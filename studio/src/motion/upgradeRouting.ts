@@ -32,11 +32,8 @@ export function upgradeDestination(): UpgradeDestination {
 /**
  * Opens the console plans dialog for a signed-in account through the local service, the same way Settings › Upgrade
  * does: the system browser that holds the OpenDesign session, with a one-time account intent when available.
+ * `hookId` becomes `od_entry_source`.
  */
-export async function openPlansDialog(source: CampaignEntrySource, entryId: string, context?: Pick<CampaignPricingContext, 'studioId' | 'modality'>) {
-  return openPlansDialogWith(campaignPlansAttribution(source, entryId, context));
-}
-/** Same, for an entry that is not a Pricing link source: `hookId` becomes `od_entry_source`. */
 export async function openPlansDialogWith(attribution: PlansAttribution) {
   const { url, opened } = await gatewayRequest<{ url: string; opened: boolean }>('settings/account/subscription', 'POST', attribution);
   if (opened) return;
@@ -104,10 +101,13 @@ async function signInThenOpenPlans(run: number, attribution: PlansAttribution, p
     summary = await gatewayRequest<AccountSummary>('settings/account/login', 'POST', attribution);
     announceAccount();
   }
-  // A newer click took over while this one was reading the account: it opens the dialog, with its own attribution.
-  if (run !== pendingSignIn) return summary.state === 'signed-in' ? 'amr_plans' : 'sign_in';
+  // A newer click took over while this one was reading the account: it opens the dialog, with its own attribution,
+  // and is the only one that reports a plans landing.
+  if (run !== pendingSignIn) return 'sign_in';
   if (summary.state === 'signed-in') {
     setMotionSignedIn(true);
+    // The page had not learned of this sign-in: let the header and the provider state catch up.
+    announceAccount();
     await openPlansDialogWith(attribution);
     return 'amr_plans';
   }

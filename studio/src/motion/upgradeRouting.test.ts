@@ -91,8 +91,13 @@ it('opens the plans dialog at once when the account is signed in but the page ha
   setMotionSignedIn(false);
   serve({ 'settings/account': [signedInAccount], 'settings/account/subscription': [plans] });
   const report = vi.fn();
+  const changed = vi.fn();
+  window.addEventListener('motion:account-changed', changed);
   routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'opengame_studio_free_gate', entryId, { report });
   await flush();
+  window.removeEventListener('motion:account-changed', changed);
+  // The header and provider state catch up with the sign-in the click found.
+  expect(changed).toHaveBeenCalled();
   expect(calls('settings/account/login')).toHaveLength(0);
   expect(calls('settings/account/subscription')).toHaveLength(1);
   expect(report).toHaveBeenCalledExactlyOnceWith('amr_plans');
@@ -136,11 +141,15 @@ it('opens the plans dialog once when two clicks race on an account the page had 
   setMotionSignedIn(false);
   serve({ 'settings/account': [signedInAccount], 'settings/account/subscription': [plans] });
   const newer = '00000000-0000-4000-8000-000000000002';
-  routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'openmotion_bf_banner', entryId);
-  routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'openmotion_bf_banner', newer);
+  const olderReport = vi.fn(), newerReport = vi.fn();
+  routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'openmotion_bf_banner', entryId, { report: olderReport });
+  routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'openmotion_bf_banner', newer, { report: newerReport });
   await flush();
   expect(calls('settings/account/subscription')).toHaveLength(1);
   expect(calls('settings/account/subscription')[0]![2]).toMatchObject({ entryId: newer });
+  // One dialog, one plans landing: the replaced click does not claim it.
+  expect(olderReport).toHaveBeenCalledExactlyOnceWith('sign_in');
+  expect(newerReport).toHaveBeenCalledExactlyOnceWith('amr_plans');
 });
 
 it('lands on Pricing when the plans dialog cannot open after the sign-in, and keeps waiting past five minutes', async () => {
