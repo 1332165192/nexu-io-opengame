@@ -333,7 +333,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                     <span className="om-game-community-author">{item.sourceName}</span>
                     <time className="om-game-community-date" dateTime={item.publishedAt}>{formatCommunityDate(item.publishedAt, locale)}</time>
                   </div>
-                  <div className="om-game-community-body">
+                  <div className="om-game-community-body" data-has-picture={item.images?.length ? true : undefined}>
                     <div className="om-game-community-text">
                       <h3 className="om-game-community-title">
                         {/* The title link stretches over the whole card, so a click anywhere on it opens the post. */}
@@ -358,18 +358,20 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                         </Button>
                       )}
                     </div>
-                    <a
-                      className="om-game-community-thumb"
-                      href={item.sourceUrl}
-                      aria-label={t('Open the post')}
-                      onClick={event => {
-                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-                        event.preventDefault();
-                        openPost(item, index + 1);
-                      }}
-                    >
-                      <CardCover item={item} />
-                    </a>
+                    {item.images && item.images.length > 0 && (
+                      <a
+                        className="om-game-community-thumb"
+                        href={item.sourceUrl}
+                        aria-label={t('Open the post')}
+                        onClick={event => {
+                          if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                          event.preventDefault();
+                          openPost(item, index + 1);
+                        }}
+                      >
+                        <CardCover item={item} />
+                      </a>
+                    )}
                   </div>
                   <div className="om-game-community-foot">
                     <span className="om-game-community-tag" data-tone="type">
@@ -555,24 +557,15 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   );
 }
 
-/**
- * The picture on a card: the first picture of the original post (with a count of the rest), or — for posts that
- * carry none — a tile with the platform's mark, so every card keeps the same shape.
- */
+/** The picture on a card: the first picture of the original post, with a count of the rest. Hidden if it fails. */
 function CardCover({ item }: { item: CommunityFeedItem }) {
   const [broken, setBroken] = useState(false);
   const first = item.images?.[0];
-  if (first && !broken) {
-    return (
-      <span className="om-game-community-cover">
-        <img src={first} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
-        {item.images!.length > 1 && <span className="om-game-community-shot-more">+{item.images!.length - 1}</span>}
-      </span>
-    );
-  }
+  if (!first) return null;
   return (
-    <span className="om-game-community-cover" data-placeholder data-platform={item.gamePlatform}>
-      <CommunityAvatar platform={item.gamePlatform} label={item.sourceName} size="lg" />
+    <span className="om-game-community-cover" data-broken={broken || undefined}>
+      <img src={first} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+      {item.images!.length > 1 && <span className="om-game-community-shot-more">+{item.images!.length - 1}</span>}
     </span>
   );
 }

@@ -120,13 +120,13 @@ it('sends only properties the tracking schema accepts', () => {
   }
 });
 
-it('puts a post\'s first picture beside its text and a platform tile when it has none', () => {
+it('puts a post\'s first picture beside its text and shows no picture slot when it has none', () => {
   const thumb = document.querySelector('[data-community-item="newest"] .om-game-community-thumb')!;
   const picture = thumb.querySelector('img')!;
   expect(picture.getAttribute('src')).toBe('https://example.com/one.jpg');
   expect(picture.getAttribute('referrerpolicy')).toBe('no-referrer');
   expect(thumb.textContent).toContain('+1');
-  expect(document.querySelector('[data-community-item="older"] .om-game-community-cover[data-placeholder]')).toBeTruthy();
+  expect(document.querySelector('[data-community-item="older"] .om-game-community-thumb')).toBeNull();
   click(thumb);
   expect(document.querySelector('[data-community-detail="newest"]')).toBeTruthy();
   click(button('Back to the feed'));
