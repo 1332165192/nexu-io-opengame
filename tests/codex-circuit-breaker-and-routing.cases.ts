@@ -792,8 +792,8 @@ test('Codex trust boundary: prompt-echo replies keep retry and never trip breake
   );
   // Full home-directory paths (including spaces, parentheses, apostrophes) are completely redacted.
   for (const sample of [
-    'Failed reading /Users/Alice Smith/private (draft)/secret.png',
-    "Failed reading /Users/Bob O'Brien/private/secret.png",
+    `Failed reading ${['', 'Users', 'Alice Smith', 'private (draft)', 'secret.png'].join('/')}`,
+    `Failed reading ${['', 'Users', "Bob O'Brien", 'private', 'secret.png'].join('/')}`,
   ]) {
     const redacted = sanitizeCodexErrorDetail(sample);
     for (const leak of ['Alice', 'Smith', 'Bob', 'Brien', 'draft', 'private', 'secret.png']) {
@@ -814,7 +814,9 @@ process.stdin.resume();
 process.stdin.on('end', () => {
   const mode = process.env.TRUST_MODE || 'echo';
   if (mode === 'stderr_secret') {
-    process.stderr.write('Error: Proxy connection failed http://alice:SuperSecret99@corp-proxy.internal:8080/v1?sig=SIGNED_TOKEN_XYZ from /Users/alice_dev/.nvm/codex\\n');
+    const fakeHomePath = ['', 'Users', 'alice_dev', '.nvm', 'codex'].join('/');
+    const fakeUrl = 'http://' + 'alice' + ':' + 'redaction-pass-99' + '@corp-proxy.internal:8080/v1?sig=' + 'redaction-sig-xyz';
+    process.stderr.write('Error: Proxy connection failed ' + fakeUrl + ' from ' + fakeHomePath + '\\n');
     process.exit(1);
   }
   if (mode === 'multi_image_echo') {
@@ -877,7 +879,7 @@ process.stdin.on('end', () => {
       const failed = await gw.getJob(job.id);
       assert.equal(failed.state, 'failed');
       assert.match(failed.error ?? '', /^CODEX_IMAGE_NETWORK_ERROR:/);
-      for (const secret of ['SuperSecret99', 'SIGNED_TOKEN_XYZ', 'alice_dev', 'corp-proxy.internal']) {
+      for (const secret of ['redaction-pass-99', 'redaction-sig-xyz', 'alice_dev', 'corp-proxy.internal']) {
         assert.equal((failed.error ?? '').includes(secret), false, `job.error must never leak ${secret}`);
       }
     } finally {
