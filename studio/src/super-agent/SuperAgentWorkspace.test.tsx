@@ -2216,8 +2216,9 @@ it('binds a standalone publish session to the conversation holding the game and 
   openPanel();
   expect(gamePublishSessionFor(gameArtifact.id)?.chatId).toBe(CHAT_ID);
 
-  // Choosing TapTap goes back to that conversation instead of starting another one.
+  // Choosing TapTap and confirming goes back to that conversation instead of starting another one.
   await act(async () => gamePublishActions.choose(gameArtifact.id, 'taptap'));
+  await act(async () => gamePublishActions.confirmAgentHandoff(gameArtifact.id));
   expect(onChatIdChange).toHaveBeenCalledWith(CHAT_ID);
   expect(postToChat).not.toHaveBeenCalledWith(chatPath, expect.anything());
   await render(CHAT_ID);

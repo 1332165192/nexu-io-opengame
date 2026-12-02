@@ -219,7 +219,7 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
           'Open Store, then Store info: the icon, the 16:9 image, 3 or more screenshots and the description go here; the Agent uploads the ones it made',
           'If players can download or play it, TapTap\'s material rules also ask for a gameplay video of 15 seconds or more',
           'Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game',
-          'The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link',
+          'If the Agent is publishing for you, it does this with TapTap CLI in the conversation; sign in when it sends you the link',
         ],
         links: [TAPTAP_CONSOLE, TAPTAP_CLI_DOCS],
         cta: 'I uploaded it',
