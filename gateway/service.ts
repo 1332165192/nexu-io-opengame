@@ -1093,6 +1093,63 @@ export class ModelGateway {
     const jobs = await this.listJobs();
     return jobs.find(j => j.idempotencyKey === input.idempotencyKey && this.inIdempotencyScope(j, input, projectId) && j.requestHash === requestHash);
   }
+  /**
+   * Refresh account billing and models once on demand, returning `{ status, models }` atomically.
+   * On unexpected errors, returns `undefined` so callers keep the last confirmed Free/Go restriction.
+   */
+  async refreshAccountState(host?: HostContext): Promise<{ status: GatewayStatus; models: Model[] } | undefined> {
+    try {
+      const status = await this.status(false, { refreshAccount: true, host });
+      const models = await this.models();
+      return { status, models };
+    } catch {
+      return undefined;
+    }
+  }
+  private async resolveSubmitPlan(
+    input: GenerateInput,
+    cloudCtx: { identity?: string; baseUrl?: string },
+    host?: HostContext,
+    prefetched?: { status: GatewayStatus; models?: Model[] },
+  ) {
+    const status = prefetched?.status ?? await this.status(false, { host });
+    const accountProvider = status.providers.find(p => p.id === 'account');
+    const resolvedAccountPlan = normalizeAccountPlan(accountProvider?.plan);
+    const capability = status.capabilities.find(c => c.modality === input.modality);
+    const routed = status.routes[input.modality];
+    const staleOpenDesignRoute = Boolean(
+      routed
+      && (routed.startsWith('account:') || routed.startsWith('opendesign:'))
+      && !capability?.modelIds.includes(routed)
+      && capability?.selectedModelId,
+    );
+    const selected = input.model
+      ?? (staleOpenDesignRoute ? capability?.selectedModelId : routed)
+      ?? capability?.selectedModelId;
+    let model = await this.resolveSubmitModel(selected, input.modality, input.mode, cloudCtx);
+    // When no model was explicitly passed and the default model serves a different operation
+    // (e.g. speech default when submitting music, or music BYOK when submitting text-to-speech),
+    // pick the first runnable model matching input.mode (preferring the same provider first).
+    if (
+      input.model === undefined
+      && input.mode
+      && model
+      && model.mode !== input.mode
+      && capability?.modelIds.length
+    ) {
+      const allModels = prefetched?.models ?? await this.models();
+      const byId = new Map(allModels.map(item => [item.id, item]));
+      const matchingSameProvider = capability.modelIds
+        .map(id => byId.get(id))
+        .find(candidate => candidate && candidate.provider === model!.provider && candidate.mode === input.mode);
+      const matchingAny = matchingSameProvider
+        ?? capability.modelIds
+          .map(id => byId.get(id))
+          .find(candidate => candidate && candidate.mode === input.mode);
+      if (matchingAny) model = matchingAny;
+    }
+    return { status, accountProvider, resolvedAccountPlan, model };
+  }
   async submit(input: GenerateInput, host?: HostContext, meta?: SubmitTrackingOptions): Promise<GenerationJob> {
     if (!input || typeof input !== 'object') throw new Error('Generation input required');
     modality(input.modality);
@@ -1120,9 +1177,16 @@ export class ModelGateway {
     let resolvedModel: Model | undefined;
     let resolvedAccountPlan: MediaGenerationAccountPlan | undefined;
     let rejection: { reason: MediaGenerationRejectionReason; category: MediaGenerationRejectionCategory } | undefined;
-    const failSubmit = (reason: MediaGenerationRejectionReason, category: MediaGenerationRejectionCategory, message: string): never => {
+    const failSubmit = (
+      reason: MediaGenerationRejectionReason,
+      category: MediaGenerationRejectionCategory,
+      message: string,
+      code?: string,
+    ): never => {
       rejection = { reason, category };
-      throw new Error(message);
+      const err = new Error(message) as Error & { code?: string };
+      if (code) err.code = code;
+      throw err;
     };
     try {
       if (typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.length > 20_000) failSubmit('INVALID_PROMPT', 'client_validation', 'Prompt must contain 1–20000 characters');
@@ -1149,48 +1213,38 @@ export class ModelGateway {
       if (cloudIdentity && targetsOpenDesign) {
         await this.ensureCloudCatalogFresh();
       }
-      const status = await this.status(false, { host: validHost });
-      const accountProvider = status.providers.find(p => p.id === 'account');
-      resolvedAccountPlan = normalizeAccountPlan(accountProvider?.plan);
-      const capability = status.capabilities.find(c => c.modality === input.modality);
-      const routed = status.routes[input.modality];
-      const staleOpenDesignRoute = Boolean(
-        routed
-        && (routed.startsWith('account:') || routed.startsWith('opendesign:'))
-        && !capability?.modelIds.includes(routed)
-        && capability?.selectedModelId,
-      );
-      const selected = input.model
-        ?? (staleOpenDesignRoute ? capability?.selectedModelId : routed)
-        ?? capability?.selectedModelId;
-      let model: Model | undefined;
+      let resolved: Awaited<ReturnType<ModelGateway['resolveSubmitPlan']>>;
       try {
-        model = await this.resolveSubmitModel(selected, input.modality, input.mode, cloudCtx);
+        resolved = await this.resolveSubmitPlan(input, cloudCtx, validHost);
       } catch (error) {
         rejection = { reason: 'MODEL_UNAVAILABLE', category: 'client_validation' };
         throw error;
       }
-      // When no model was explicitly passed and the default model serves a different operation
-      // (e.g. speech default when submitting music, or music BYOK when submitting text-to-speech),
-      // pick the first runnable model matching input.mode (preferring the same provider first).
-      if (
-        input.model === undefined
-        && input.mode
-        && model
-        && model.mode !== input.mode
-        && capability?.modelIds.length
-      ) {
-        const allModels = await this.models();
-        const byId = new Map(allModels.map(item => [item.id, item]));
-        const matchingSameProvider = capability.modelIds
-          .map(id => byId.get(id))
-          .find(candidate => candidate && candidate.provider === model!.provider && candidate.mode === input.mode);
-        const matchingAny = matchingSameProvider
-          ?? capability.modelIds
-            .map(id => byId.get(id))
-            .find(candidate => candidate && candidate.mode === input.mode);
-        if (matchingAny) model = matchingAny;
+      const explicitAccountModel = typeof input.model === 'string' && input.model.startsWith('account:');
+      const targetsAccount = resolved.model?.provider === 'account'
+        || explicitAccountModel
+        || (input.model === undefined && !resolved.model);
+      const blockedByCachedAccountEntitlement = Boolean(
+        targetsAccount
+        && resolved.accountProvider?.available
+        && resolved.accountProvider.mediaEntitlement === 'not-included'
+        && (!resolved.model || !isModelRunnableOnProvider(resolved.model, resolved.status.providers)),
+      );
+      // Refresh account billing at most once outside store.lock before rejecting so newly upgraded users succeed
+      // immediately, while preserving last confirmed Free/Go restrictions if the refresh fails transiently.
+      if (blockedByCachedAccountEntitlement && !(hasIdempotencyKey && await this.findExactReplay(input))) {
+        const refreshed = await this.refreshAccountState(validHost);
+        if (refreshed) {
+          try {
+            resolved = await this.resolveSubmitPlan(input, cloudCtx, validHost, refreshed);
+          } catch {
+            // Keep the last confirmed cached entitlement state on unexpected re-resolution errors.
+          }
+        }
       }
+      const { status, accountProvider } = resolved;
+      resolvedAccountPlan = resolved.resolvedAccountPlan;
+      let model = resolved.model;
       resolvedModel = model;
       if (input.mode !== undefined && !['text-to-image', 'text-to-video', 'text-to-audio', 'text-to-speech'].includes(input.mode)) failSubmit('INVALID_MODE', 'client_validation', 'Unsupported generation mode');
       if (input.mode && input.mode !== `text-to-${input.modality}` && !(input.modality === 'audio' && input.mode === 'text-to-speech')) failSubmit('INVALID_MODE', 'client_validation', 'Generation mode does not match modality');
@@ -1259,11 +1313,10 @@ export class ModelGateway {
         if (model?.provider === 'codex') {
           const liveCircuit = this.codexCircuitStatus();
           if (liveCircuit.open) {
-            failSubmit('CODEX_CIRCUIT_OPEN', 'provider_unavailable', this.codexCircuitMessage(liveCircuit));
+            failSubmit('CODEX_CIRCUIT_OPEN', 'provider_unavailable', this.codexCircuitMessage(liveCircuit), 'CODEX_IMAGE_CIRCUIT_OPEN');
           }
         }
-        if (!model || !providerState?.available) {
-          const explicitAccountModel = typeof input.model === 'string' && input.model.startsWith('account:');
+        if (!model || !isModelRunnableOnProvider(model, status.providers)) {
           const explicitOtherProvider = typeof input.model === 'string' && input.model.includes(':') && !explicitAccountModel
             ? input.model.slice(0, input.model.indexOf(':')) : undefined;
           const explicitOtherState = explicitOtherProvider ? status.providers.find(p => p.id === explicitOtherProvider) : undefined;
@@ -1276,7 +1329,7 @@ export class ModelGateway {
               || explicitOtherProvider === 'codex'
               || (input.model === undefined && input.modality === 'image' && codexAgentAvailable && canAutoRouteCodex(gatewayConfig, validHost)));
           if (targetsPausedCodex) {
-            failSubmit('CODEX_CIRCUIT_OPEN', 'provider_unavailable', this.codexCircuitMessage(codexCircuit));
+            failSubmit('CODEX_CIRCUIT_OPEN', 'provider_unavailable', this.codexCircuitMessage(codexCircuit), 'CODEX_IMAGE_CIRCUIT_OPEN');
           }
           const skippedCrossHostCodex = input.model === undefined
             && !model
@@ -1289,8 +1342,22 @@ export class ModelGateway {
             : 'Selected model is unavailable; configure an available provider or choose a different model';
           const targetedAccount = model?.provider === 'account' || explicitAccountModel || (input.model === undefined && !model);
           if (targetedAccount && accountProvider) {
-            if (accountProvider.mediaEntitlement === 'not-included') failSubmit('ACCOUNT_NOT_ENTITLED', 'commercial_gate', unavailableMessage);
-            if (!accountProvider.configured) failSubmit('ACCOUNT_SIGNED_OUT', 'commercial_gate', unavailableMessage);
+            if (accountProvider.mediaEntitlement === 'not-included') {
+              failSubmit(
+                'ACCOUNT_NOT_ENTITLED',
+                'commercial_gate',
+                unavailableMessage,
+                'ACCOUNT_NOT_ENTITLED',
+              );
+            }
+            if (!accountProvider.configured) {
+              failSubmit(
+                'ACCOUNT_SIGNED_OUT',
+                'commercial_gate',
+                unavailableMessage,
+                'ACCOUNT_SIGNED_OUT',
+              );
+            }
           }
           const effectiveState = providerState ?? explicitOtherState;
           if (effectiveState?.verification === 'rejected') failSubmit('KEY_REJECTED', 'auth_credential', unavailableMessage);

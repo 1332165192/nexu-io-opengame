@@ -438,6 +438,12 @@ export function classifyRejectionError(error: unknown): {
   if (code === 'OPTIONS_INVALID') {
     return { reason: 'OPTIONS_INVALID', category: 'client_validation' };
   }
+  if (code === 'ACCOUNT_NOT_ENTITLED') {
+    return { reason: 'ACCOUNT_NOT_ENTITLED', category: 'commercial_gate' };
+  }
+  if (code === 'ACCOUNT_SIGNED_OUT') {
+    return { reason: 'ACCOUNT_SIGNED_OUT', category: 'commercial_gate' };
+  }
   if (message.startsWith('CAPABILITY_NOT_FOUND:')) return { reason: 'CAPABILITY_NOT_FOUND', category: 'client_validation' };
   if (message.startsWith('CAPABILITY_COMING_SOON:')) return { reason: 'CAPABILITY_COMING_SOON', category: 'provider_unavailable' };
   if (message.startsWith('CAPABILITY_DEPRECATED:')) return { reason: 'CAPABILITY_DEPRECATED', category: 'client_validation' };
