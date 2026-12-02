@@ -1196,7 +1196,18 @@
     "Cloud models": "云端模型",
     "{count} models available": "{count} 个模型可用",
     "Cloud models are temporarily unavailable.": "云端模型暂时不可用。",
-    "Start a new conversation to use another model": "要换模型，请新开一段对话"
+    "Start a new conversation to use another model": "要换模型，请新开一段对话",
+    "The cloud Agent could not finish this message.": "云端 Agent 没能完成这条消息。",
+    "The cloud Agent could not finish this message. Try again.": "云端 Agent 没能完成这条消息，请重试。",
+    "The cloud Agent stopped this message.": "云端 Agent 已停止处理这条消息。",
+    "The cloud Agent no longer has this message. Send it again.": "云端 Agent 没有收到这条消息，请重新发送。",
+    "The cloud model is receiving too many requests. Try again in a moment.": "云端模型的请求太频繁，请稍后重试。",
+    "The cloud Agent is temporarily unavailable. Try again in a moment.": "云端 Agent 暂时不可用，请稍后重试。",
+    "The cloud Agent reached its step limit for this message. Send another message to continue.": "云端 Agent 这一轮的步数已到上限，再发一条消息让它继续。",
+    "The selected cloud model is unavailable. Choose another model.": "所选的云端模型不可用，请换一个模型。",
+    "The cloud Agent is unavailable. Try again later.": "云端 Agent 不可用，请稍后再试。",
+    "Could not reach the cloud Agent. Try again.": "连不上云端 Agent，请重试。",
+    "The previous message is still running on the cloud Agent. Try again in a moment.": "上一条消息还在云端 Agent 上运行，请稍后重试。"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2395,7 +2406,18 @@
     "Cloud models": "クラウドモデル",
     "{count} models available": "{count} 個のモデルを利用可能",
     "Cloud models are temporarily unavailable.": "クラウドモデルは一時的に利用できません。",
-    "Start a new conversation to use another model": "別のモデルを使うには新しい会話を始めてください"
+    "Start a new conversation to use another model": "別のモデルを使うには新しい会話を始めてください",
+    "The cloud Agent could not finish this message.": "クラウド Agent はこのメッセージを完了できませんでした。",
+    "The cloud Agent could not finish this message. Try again.": "クラウド Agent はこのメッセージを完了できませんでした。もう一度お試しください。",
+    "The cloud Agent stopped this message.": "クラウド Agent がこのメッセージの処理を停止しました。",
+    "The cloud Agent no longer has this message. Send it again.": "クラウド Agent にこのメッセージが残っていません。もう一度送信してください。",
+    "The cloud model is receiving too many requests. Try again in a moment.": "クラウドモデルへのリクエストが多すぎます。しばらくしてからもう一度お試しください。",
+    "The cloud Agent is temporarily unavailable. Try again in a moment.": "クラウド Agent は一時的に利用できません。しばらくしてからもう一度お試しください。",
+    "The cloud Agent reached its step limit for this message. Send another message to continue.": "クラウド Agent はこのメッセージのステップ上限に達しました。続けるにはもう一度メッセージを送信してください。",
+    "The selected cloud model is unavailable. Choose another model.": "選択したクラウドモデルは利用できません。別のモデルを選択してください。",
+    "The cloud Agent is unavailable. Try again later.": "クラウド Agent は利用できません。後でもう一度お試しください。",
+    "Could not reach the cloud Agent. Try again.": "クラウド Agent に接続できませんでした。もう一度お試しください。",
+    "The previous message is still running on the cloud Agent. Try again in a moment.": "前のメッセージがまだクラウド Agent で実行中です。しばらくしてからもう一度お試しください。"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3594,7 +3616,18 @@
     "Cloud models": "클라우드 모델",
     "{count} models available": "{count}개 모델 사용 가능",
     "Cloud models are temporarily unavailable.": "클라우드 모델을 일시적으로 사용할 수 없습니다.",
-    "Start a new conversation to use another model": "다른 모델을 사용하려면 새 대화를 시작하세요"
+    "Start a new conversation to use another model": "다른 모델을 사용하려면 새 대화를 시작하세요",
+    "The cloud Agent could not finish this message.": "클라우드 Agent가 이 메시지를 완료하지 못했습니다.",
+    "The cloud Agent could not finish this message. Try again.": "클라우드 Agent가 이 메시지를 완료하지 못했습니다. 다시 시도하세요.",
+    "The cloud Agent stopped this message.": "클라우드 Agent가 이 메시지 처리를 중지했습니다.",
+    "The cloud Agent no longer has this message. Send it again.": "클라우드 Agent에 이 메시지가 없습니다. 다시 보내 주세요.",
+    "The cloud model is receiving too many requests. Try again in a moment.": "클라우드 모델에 요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
+    "The cloud Agent is temporarily unavailable. Try again in a moment.": "클라우드 Agent를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도하세요.",
+    "The cloud Agent reached its step limit for this message. Send another message to continue.": "클라우드 Agent가 이 메시지의 단계 한도에 도달했습니다. 계속하려면 메시지를 다시 보내세요.",
+    "The selected cloud model is unavailable. Choose another model.": "선택한 클라우드 모델을 사용할 수 없습니다. 다른 모델을 선택하세요.",
+    "The cloud Agent is unavailable. Try again later.": "클라우드 Agent를 사용할 수 없습니다. 나중에 다시 시도하세요.",
+    "Could not reach the cloud Agent. Try again.": "클라우드 Agent에 연결할 수 없습니다. 다시 시도하세요.",
+    "The previous message is still running on the cloud Agent. Try again in a moment.": "이전 메시지가 아직 클라우드 Agent에서 실행 중입니다. 잠시 후 다시 시도하세요."
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -4796,7 +4829,18 @@
     "Cloud models": "Cloud-Modelle",
     "{count} models available": "{count} Modelle verfügbar",
     "Cloud models are temporarily unavailable.": "Cloud-Modelle sind vorübergehend nicht verfügbar.",
-    "Start a new conversation to use another model": "Starte ein neues Gespräch, um ein anderes Modell zu verwenden"
+    "Start a new conversation to use another model": "Starte ein neues Gespräch, um ein anderes Modell zu verwenden",
+    "The cloud Agent could not finish this message.": "Der Cloud-Agent konnte diese Nachricht nicht abschließen.",
+    "The cloud Agent could not finish this message. Try again.": "Der Cloud-Agent konnte diese Nachricht nicht abschließen. Versuche es erneut.",
+    "The cloud Agent stopped this message.": "Der Cloud-Agent hat diese Nachricht gestoppt.",
+    "The cloud Agent no longer has this message. Send it again.": "Der Cloud-Agent hat diese Nachricht nicht mehr. Sende sie erneut.",
+    "The cloud model is receiving too many requests. Try again in a moment.": "Das Cloud-Modell erhält zu viele Anfragen. Versuche es gleich noch einmal.",
+    "The cloud Agent is temporarily unavailable. Try again in a moment.": "Der Cloud-Agent ist vorübergehend nicht verfügbar. Versuche es gleich noch einmal.",
+    "The cloud Agent reached its step limit for this message. Send another message to continue.": "Der Cloud-Agent hat das Schrittlimit für diese Nachricht erreicht. Sende eine weitere Nachricht, um fortzufahren.",
+    "The selected cloud model is unavailable. Choose another model.": "Das ausgewählte Cloud-Modell ist nicht verfügbar. Wähle ein anderes Modell.",
+    "The cloud Agent is unavailable. Try again later.": "Der Cloud-Agent ist nicht verfügbar. Versuche es später erneut.",
+    "Could not reach the cloud Agent. Try again.": "Der Cloud-Agent ist nicht erreichbar. Versuche es erneut.",
+    "The previous message is still running on the cloud Agent. Try again in a moment.": "Die vorherige Nachricht läuft noch im Cloud-Agent. Versuche es gleich noch einmal."
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -5998,7 +6042,18 @@
     "Cloud models": "Modèles cloud",
     "{count} models available": "{count} modèles disponibles",
     "Cloud models are temporarily unavailable.": "Les modèles cloud sont temporairement indisponibles.",
-    "Start a new conversation to use another model": "Démarrez une nouvelle conversation pour utiliser un autre modèle"
+    "Start a new conversation to use another model": "Démarrez une nouvelle conversation pour utiliser un autre modèle",
+    "The cloud Agent could not finish this message.": "L'Agent cloud n'a pas pu terminer ce message.",
+    "The cloud Agent could not finish this message. Try again.": "L'Agent cloud n'a pas pu terminer ce message. Réessayez.",
+    "The cloud Agent stopped this message.": "L'Agent cloud a arrêté ce message.",
+    "The cloud Agent no longer has this message. Send it again.": "L'Agent cloud n'a plus ce message. Envoyez-le à nouveau.",
+    "The cloud model is receiving too many requests. Try again in a moment.": "Le modèle cloud reçoit trop de requêtes. Réessayez dans un instant.",
+    "The cloud Agent is temporarily unavailable. Try again in a moment.": "L'Agent cloud est temporairement indisponible. Réessayez dans un instant.",
+    "The cloud Agent reached its step limit for this message. Send another message to continue.": "L'Agent cloud a atteint sa limite d'étapes pour ce message. Envoyez un autre message pour continuer.",
+    "The selected cloud model is unavailable. Choose another model.": "Le modèle cloud sélectionné est indisponible. Choisissez un autre modèle.",
+    "The cloud Agent is unavailable. Try again later.": "L'Agent cloud est indisponible. Réessayez plus tard.",
+    "Could not reach the cloud Agent. Try again.": "Impossible de joindre l'Agent cloud. Réessayez.",
+    "The previous message is still running on the cloud Agent. Try again in a moment.": "Le message précédent est encore en cours sur l'Agent cloud. Réessayez dans un instant."
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7202,7 +7257,18 @@
     "Cloud models": "Облачные модели",
     "{count} models available": "Доступно моделей: {count}",
     "Cloud models are temporarily unavailable.": "Облачные модели временно недоступны.",
-    "Start a new conversation to use another model": "Чтобы выбрать другую модель, начните новый разговор"
+    "Start a new conversation to use another model": "Чтобы выбрать другую модель, начните новый разговор",
+    "The cloud Agent could not finish this message.": "Облачный Agent не смог завершить это сообщение.",
+    "The cloud Agent could not finish this message. Try again.": "Облачный Agent не смог завершить это сообщение. Повторите попытку.",
+    "The cloud Agent stopped this message.": "Облачный Agent остановил обработку этого сообщения.",
+    "The cloud Agent no longer has this message. Send it again.": "У облачного Agent больше нет этого сообщения. Отправьте его ещё раз.",
+    "The cloud model is receiving too many requests. Try again in a moment.": "Облачная модель получает слишком много запросов. Повторите попытку через некоторое время.",
+    "The cloud Agent is temporarily unavailable. Try again in a moment.": "Облачный Agent временно недоступен. Повторите попытку через некоторое время.",
+    "The cloud Agent reached its step limit for this message. Send another message to continue.": "Облачный Agent достиг лимита шагов для этого сообщения. Отправьте ещё одно сообщение, чтобы продолжить.",
+    "The selected cloud model is unavailable. Choose another model.": "Выбранная облачная модель недоступна. Выберите другую модель.",
+    "The cloud Agent is unavailable. Try again later.": "Облачный Agent недоступен. Повторите попытку позже.",
+    "Could not reach the cloud Agent. Try again.": "Не удалось связаться с облачным Agent. Повторите попытку.",
+    "The previous message is still running on the cloud Agent. Try again in a moment.": "Предыдущее сообщение всё ещё выполняется в облачном Agent. Повторите попытку через некоторое время."
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -8404,7 +8470,18 @@
     "Cloud models": "Modelos en la nube",
     "{count} models available": "{count} modelos disponibles",
     "Cloud models are temporarily unavailable.": "Los modelos en la nube no están disponibles temporalmente.",
-    "Start a new conversation to use another model": "Inicia una nueva conversación para usar otro modelo"
+    "Start a new conversation to use another model": "Inicia una nueva conversación para usar otro modelo",
+    "The cloud Agent could not finish this message.": "El Agent en la nube no pudo terminar este mensaje.",
+    "The cloud Agent could not finish this message. Try again.": "El Agent en la nube no pudo terminar este mensaje. Inténtalo de nuevo.",
+    "The cloud Agent stopped this message.": "El Agent en la nube detuvo este mensaje.",
+    "The cloud Agent no longer has this message. Send it again.": "El Agent en la nube ya no tiene este mensaje. Envíalo de nuevo.",
+    "The cloud model is receiving too many requests. Try again in a moment.": "El modelo en la nube está recibiendo demasiadas solicitudes. Inténtalo de nuevo en un momento.",
+    "The cloud Agent is temporarily unavailable. Try again in a moment.": "El Agent en la nube no está disponible temporalmente. Inténtalo de nuevo en un momento.",
+    "The cloud Agent reached its step limit for this message. Send another message to continue.": "El Agent en la nube alcanzó su límite de pasos para este mensaje. Envía otro mensaje para continuar.",
+    "The selected cloud model is unavailable. Choose another model.": "El modelo en la nube seleccionado no está disponible. Elige otro modelo.",
+    "The cloud Agent is unavailable. Try again later.": "El Agent en la nube no está disponible. Inténtalo de nuevo más tarde.",
+    "Could not reach the cloud Agent. Try again.": "No se pudo conectar con el Agent en la nube. Inténtalo de nuevo.",
+    "The previous message is still running on the cloud Agent. Try again in a moment.": "El mensaje anterior sigue ejecutándose en el Agent en la nube. Inténtalo de nuevo en un momento."
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -9606,7 +9683,18 @@
     "Cloud models": "Modelos na nuvem",
     "{count} models available": "{count} modelos disponíveis",
     "Cloud models are temporarily unavailable.": "Os modelos na nuvem estão temporariamente indisponíveis.",
-    "Start a new conversation to use another model": "Inicie uma nova conversa para usar outro modelo"
+    "Start a new conversation to use another model": "Inicie uma nova conversa para usar outro modelo",
+    "The cloud Agent could not finish this message.": "O Agent na nuvem não conseguiu concluir esta mensagem.",
+    "The cloud Agent could not finish this message. Try again.": "O Agent na nuvem não conseguiu concluir esta mensagem. Tente novamente.",
+    "The cloud Agent stopped this message.": "O Agent na nuvem interrompeu esta mensagem.",
+    "The cloud Agent no longer has this message. Send it again.": "O Agent na nuvem não tem mais esta mensagem. Envie-a novamente.",
+    "The cloud model is receiving too many requests. Try again in a moment.": "O modelo na nuvem está recebendo solicitações demais. Tente novamente em instantes.",
+    "The cloud Agent is temporarily unavailable. Try again in a moment.": "O Agent na nuvem está temporariamente indisponível. Tente novamente em instantes.",
+    "The cloud Agent reached its step limit for this message. Send another message to continue.": "O Agent na nuvem atingiu o limite de etapas desta mensagem. Envie outra mensagem para continuar.",
+    "The selected cloud model is unavailable. Choose another model.": "O modelo na nuvem selecionado está indisponível. Escolha outro modelo.",
+    "The cloud Agent is unavailable. Try again later.": "O Agent na nuvem está indisponível. Tente novamente mais tarde.",
+    "Could not reach the cloud Agent. Try again.": "Não foi possível acessar o Agent na nuvem. Tente novamente.",
+    "The previous message is still running on the cloud Agent. Try again in a moment.": "A mensagem anterior ainda está em execução no Agent na nuvem. Tente novamente em instantes."
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -10808,7 +10896,18 @@
     "Cloud models": "Modelli cloud",
     "{count} models available": "{count} modelli disponibili",
     "Cloud models are temporarily unavailable.": "I modelli cloud sono temporaneamente non disponibili.",
-    "Start a new conversation to use another model": "Avvia una nuova conversazione per usare un altro modello"
+    "Start a new conversation to use another model": "Avvia una nuova conversazione per usare un altro modello",
+    "The cloud Agent could not finish this message.": "L'Agent cloud non è riuscito a completare questo messaggio.",
+    "The cloud Agent could not finish this message. Try again.": "L'Agent cloud non è riuscito a completare questo messaggio. Riprova.",
+    "The cloud Agent stopped this message.": "L'Agent cloud ha interrotto questo messaggio.",
+    "The cloud Agent no longer has this message. Send it again.": "L'Agent cloud non ha più questo messaggio. Invialo di nuovo.",
+    "The cloud model is receiving too many requests. Try again in a moment.": "Il modello cloud sta ricevendo troppe richieste. Riprova tra poco.",
+    "The cloud Agent is temporarily unavailable. Try again in a moment.": "L'Agent cloud è temporaneamente non disponibile. Riprova tra poco.",
+    "The cloud Agent reached its step limit for this message. Send another message to continue.": "L'Agent cloud ha raggiunto il limite di passaggi per questo messaggio. Invia un altro messaggio per continuare.",
+    "The selected cloud model is unavailable. Choose another model.": "Il modello cloud selezionato non è disponibile. Scegli un altro modello.",
+    "The cloud Agent is unavailable. Try again later.": "L'Agent cloud non è disponibile. Riprova più tardi.",
+    "Could not reach the cloud Agent. Try again.": "Impossibile raggiungere l'Agent cloud. Riprova.",
+    "The previous message is still running on the cloud Agent. Try again in a moment.": "Il messaggio precedente è ancora in esecuzione sull'Agent cloud. Riprova tra poco."
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -12007,6 +12106,17 @@
     "Cloud models": "Bulut modelleri",
     "{count} models available": "{count} model kullanılabilir",
     "Cloud models are temporarily unavailable.": "Bulut modelleri geçici olarak kullanılamıyor.",
-    "Start a new conversation to use another model": "Başka bir model kullanmak için yeni bir sohbet başlatın"
+    "Start a new conversation to use another model": "Başka bir model kullanmak için yeni bir sohbet başlatın",
+    "The cloud Agent could not finish this message.": "Bulut Agent bu mesajı tamamlayamadı.",
+    "The cloud Agent could not finish this message. Try again.": "Bulut Agent bu mesajı tamamlayamadı. Yeniden deneyin.",
+    "The cloud Agent stopped this message.": "Bulut Agent bu mesajı durdurdu.",
+    "The cloud Agent no longer has this message. Send it again.": "Bulut Agent bu mesaja artık sahip değil. Yeniden gönderin.",
+    "The cloud model is receiving too many requests. Try again in a moment.": "Bulut modeli çok fazla istek alıyor. Birazdan yeniden deneyin.",
+    "The cloud Agent is temporarily unavailable. Try again in a moment.": "Bulut Agent geçici olarak kullanılamıyor. Birazdan yeniden deneyin.",
+    "The cloud Agent reached its step limit for this message. Send another message to continue.": "Bulut Agent bu mesaj için adım sınırına ulaştı. Devam etmek için başka bir mesaj gönderin.",
+    "The selected cloud model is unavailable. Choose another model.": "Seçilen bulut modeli kullanılamıyor. Başka bir model seçin.",
+    "The cloud Agent is unavailable. Try again later.": "Bulut Agent kullanılamıyor. Daha sonra yeniden deneyin.",
+    "Could not reach the cloud Agent. Try again.": "Bulut Agent'a ulaşılamadı. Yeniden deneyin.",
+    "The previous message is still running on the cloud Agent. Try again in a moment.": "Önceki mesaj hâlâ bulut Agent'ta çalışıyor. Birazdan yeniden deneyin."
   }
 }
