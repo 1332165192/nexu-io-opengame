@@ -48,6 +48,7 @@ import {
   searchGamesWithFallback,
 } from '../motion/game/gameSearch';
 import { GameSearchRecovery } from '../motion/game/GameSearchRecovery';
+import { findRemixSource, gameStatusBadge } from '../motion/game/gameStatusBadge';
 import { reportGameClick, reportGameCollectionBannerView, reportGameSearch } from '../motion/game/gameTracking';
 
 const reportGameFableBannerView = () => reportGameCollectionBannerView(FABLE_5_2_HUB_ID);
@@ -910,13 +911,6 @@ function ResourceShowcaseThumb({ item, active = true, children }: { item: SuperA
 }
 
 type GameSort = 'relevance' | 'plays' | 'newest';
-
-const GAME_STATUS_LABELS: Partial<Record<GameCard['status'], string>> = {
-  draft: 'Waiting for your Agent',
-  building: 'Agent is running',
-  ready: 'Ready to publish',
-  failed: 'Not finished',
-};
 
 type ResourceListState =
   | { status: 'loading' | 'error' }
@@ -1818,7 +1812,8 @@ export function ModeResourceShowcase({
       || (modeOptions?.gameOrientation && modeOptions.gameOrientation !== (game.orientation ?? 'landscape')),
     );
     const copiesIntoWorkspace = !isMine && !game.external && Boolean(onRemixGame) && !hasComposerOverrides;
-    const status = isMine ? GAME_STATUS_LABELS[game.status] : undefined;
+    // Tiles here play the game on click, so a remix draft copied from a playable game is not "waiting".
+    const status = gameStatusBadge(game, findRemixSource(game, gameCatalog));
     const isTopEarning = isTopEarningGame(game);
 
     return (

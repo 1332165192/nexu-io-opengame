@@ -51,6 +51,7 @@ import { useGameFeedController, type FeedTransitionDirection } from './gameFeedE
 import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG } from './gameCatalog';
 import { buildGameSearchCreatePrompt, popularGameSearchTopics, searchGamesWithFallback } from './gameSearch';
 import { GameSearchRecovery } from './GameSearchRecovery';
+import { gameStatusBadge } from './gameStatusBadge';
 import { buildGameContextTags, buildGameHiddenInstructions, buildGameUserPrompt, toGameArtifact, toGameCapabilityRef } from './gameSuperAgent';
 import { optionId as optionFilter } from '../reporting';
 import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown, reportGameHandoffShown, reportGameSearch } from './gameTracking';
@@ -787,7 +788,8 @@ const trailerSteps: Record<'recording' | 'composing' | 'rendering' | 'ready' | '
   recording: 'Recording gameplay…', composing: 'Cutting the trailer…', rendering: 'Rendering video…', ready: 'Watch the trailer', failed: 'Make a trailer' };
 
 // A draft waits for the user's Agent until the Agent itself sets building (openmotion_game_set_status).
-const statusLabels: Partial<Record<GameCard['status'], string>> = { draft: 'Waiting for your Agent', building: 'Agent is running', ready: 'Ready to publish', failed: 'Not finished' };
+// Game Studio opens a draft on its Agent handoff rather than playing it, so no remix source is passed here.
+const statusLabel = (game: GameCard) => gameStatusBadge(game) ?? undefined;
 
 function GameTile({ game, coverAspectRatio, preview, locale, onOpen }: {
   game: GameCard; coverAspectRatio: number; preview: ReactNode; locale: string; onOpen: () => void;
@@ -796,7 +798,7 @@ function GameTile({ game, coverAspectRatio, preview, locale, onOpen }: {
   const title = useGameTitle()(game);
   // A draft has no cover until the Agent makes one; the genre artwork stands in.
   const cover = coverUrl(game) ?? (game.source === 'mine' ? genreCovers[game.genre] : null);
-  const status = game.source === 'mine' ? statusLabels[game.status] : undefined;
+  const status = statusLabel(game);
   const topEarning = isTopEarningGame(game);
   const label = pending(game) || game.status === 'failed' ? t('Show the Agent instruction for {title}', { title }) : t('Play {title}', { title });
   return <article className="om-game-tile" data-status={game.status} data-orientation={game.orientation ?? 'landscape'} data-game-preview-id={game.source !== 'mine' ? game.id : undefined}>
@@ -928,7 +930,7 @@ function GameProject({
   const trailerFailureGate = trailer?.status === 'failed'
     ? detectGameMonetizationGate({ message: trailer.error }, 'video')
     : null;
-  const status = mine ? statusLabels[game.status] : undefined;
+  const status = statusLabel(game);
   useEffect(() => {
     if (!playable) { setUrl(null); return; }
     let revoked: string | null = null, cancelled = false;
@@ -1257,7 +1259,7 @@ function GameSidebar({ games, openId, onOpen }: { games: GameCard[]; openId: str
     <nav className="om-game-sidebar-list">
       {shown.map(game => {
         const cover = coverUrl(game) ?? genreCovers[game.genre];
-        const status = game.status === 'draft' ? t('Waiting for your Agent') : game.status === 'building' ? t('Agent is running') : game.status === 'failed' ? t('Not finished') : game.status === 'ready' ? t('Ready to publish') : t('Finished');
+        const status = t(statusLabel(game) ?? 'Finished');
         return <Button key={game.id} variant="plain" className="om-game-sidebar-row" aria-label={collapsed ? `${title(game)} · ${status}` : undefined} aria-current={openId === game.id ? 'page' : undefined} onClick={() => onOpen(game)}>
           <span className="om-game-sidebar-thumb">{cover && <img src={cover} alt="" />}{collapsed && pending(game) && <RemixIcon name="loader-4-line" size={12} />}</span>
           {!collapsed && <span className="om-game-sidebar-text"><strong>{title(game)}</strong>
