@@ -21,6 +21,7 @@ import { StudioRenderAttempts, StudioRenderBusy } from './studio-render-attempts
 
 import { createFontCatalog, prepareFont, preparedFontResponse } from './studio-fonts.ts';
 import { hasImportedProjectFonts, resolveProjectFont } from './export-font-repair.ts';
+import { scanHtmlOpeningTags } from '@hyperframes/parsers';
 import { createPreviewFontCache, createPreviewFontPreparation } from './preview-fonts.ts';
 
 /** Collects the entry HTML and all nested `data-composition-src` HTML files reachable from it inside the project root. */
@@ -32,18 +33,21 @@ async function collectReferencedCompositions(projectDirectory: string, entry: st
     const current = queue.shift()!;
     const html = await readFile(current, 'utf8').catch(() => '');
     if (!html) continue;
-    for (const match of html.matchAll(/data-composition-src\s*=\s*(?:"([^"]+)"|'([^']+)')/gi)) {
-      const raw = (match[1] ?? match[2] ?? '').trim();
-      if (!raw || /^(?:https?:|data:|blob:)/i.test(raw)) continue;
-      const clean = raw.split(/[?#]/, 1)[0];
-      if (!clean) continue;
-      const target = clean.startsWith('/')
-        ? path.resolve(root, clean.replace(/^\/+/, ''))
-        : path.resolve(path.dirname(current), clean);
-      if (target !== root && !target.startsWith(root + path.sep)) continue;
-      if (!visited.has(target)) {
-        visited.add(target);
-        queue.push(target);
+    for (const tag of scanHtmlOpeningTags(html)) {
+      for (const attr of tag.attributes) {
+        if (attr.kind !== 'value' || attr.name.toLowerCase() !== 'data-composition-src') continue;
+        const raw = attr.value.trim();
+        if (!raw || /^(?:https?:|data:|blob:)/i.test(raw)) continue;
+        const clean = raw.split(/[?#]/, 1)[0];
+        if (!clean) continue;
+        const target = clean.startsWith('/')
+          ? path.resolve(root, clean.replace(/^\/+/, ''))
+          : path.resolve(path.dirname(current), clean);
+        if (target !== root && !target.startsWith(root + path.sep)) continue;
+        if (!visited.has(target)) {
+          visited.add(target);
+          queue.push(target);
+        }
       }
     }
   }

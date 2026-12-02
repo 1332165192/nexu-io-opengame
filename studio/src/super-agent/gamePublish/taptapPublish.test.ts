@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { validProperties } from '../../../../tracking/core.ts';
 import { gamePublishPlatforms, studioEvents } from '../../../../tracking/events.ts';
-import { buildPlatformPackage, taptapFolderName } from './gamePackage';
+import { buildPlatformPackage, taptapFolderName, unzipArchive, zipStore } from './gamePackage';
 import { ENABLED_PUBLISH_PLATFORMS, GAME_PUBLISH_PLATFORMS, gamePublishPlatform } from './platforms';
 import { buildTaptapStoreArt, classifyEdge, coverCrop, pickGameText, screenshotSize, taptapTitleProblem, type Rasterize } from './taptapStoreArt';
 
@@ -61,6 +61,33 @@ describe('TapTap publishing', () => {
     expect((await zipNames((await buildPlatformPackage('g1', 'itch', 'g', fetchMock)).blob))).toContain('index.html');
   });
 
+  it('prefers /export for TapTap zips so _shared-assets are bundled and offline helpers are stripped', async () => {
+    const assetBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const exportZip = zipStore([
+      { name: 'index.html', data: '<!DOCTYPE html><html><head><title>Neon</title></head><body><img src="./_shared-assets/hero-v1.png"></body></html>' },
+      { name: '_shared-assets/hero-v1.png', data: assetBytes },
+      { name: 'serve.mjs', data: "console.log('Game server running at ' + url);" },
+      { name: 'Start-Mac.command', data: '#!/bin/bash\nnode serve.mjs --open\n' },
+      { name: 'Start-Windows.bat', data: '@echo off\r\nnode serve.mjs --open\r\n' },
+      { name: 'PLAY-README.txt', data: 'Play this game locally\n======================\nBrowsers block ES modules\n' },
+    ]);
+    const fetchMock: typeof fetch = async input => {
+      const url = String(input);
+      if (url.endsWith('/export')) return new Response(exportZip, { headers: { 'content-type': 'application/zip' } });
+      if (url.endsWith('/files')) return new Response(JSON.stringify({ files: [{ path: 'index.html' }] }));
+      throw new Error(`Unexpected raw fetch: ${url}`);
+    };
+    const pkg = await buildPlatformPackage('g-export', 'taptap', 'neon-hero', fetchMock, { orientation: 'portrait' });
+    expect(pkg.checks.some(check => check.tone === 'fail')).toBe(false);
+    expect(await zipNames(pkg.blob)).toEqual([
+      'neon-hero/',
+      'neon-hero/index.html',
+      'neon-hero/_shared-assets/hero-v1.png',
+    ]);
+    const extracted = await unzipArchive(new Uint8Array(await pkg.blob.arrayBuffer()));
+    expect(extracted.get('neon-hero/_shared-assets/hero-v1.png')).toEqual(assetBytes);
+  });
+
   it('keeps the zip folder name ASCII', () => {
     expect(taptapFolderName('game-1a2b3c4d')).toBe('game-1a2b3c4d');
     expect(taptapFolderName('a.b c')).toBe('a-b-c');
@@ -113,14 +140,18 @@ describe('TapTap publishing', () => {
     // Every reminder the user must act on is shown under the ready package.
     expect(result.checks.filter(check => check.tone === 'warn').every(check => check.notice)).toBe(true);
 
-    // Portrait: the playtest cannot shoot portrait frames, so the user still takes them.
+    // Portrait: the Agent shoots native 720 × 1280 portrait frames in the conversation too.
     orientation = 'portrait';
     const portrait = await buildTaptapStoreArt({
       gameId: 'g1', gameTitle: 'Studio title', slug: 'sling-castle', fetchImpl, rasterize,
-      decode: async () => ({ width: 1280, height: 720, close() {} }) as ImageBitmap,
+      decode: async () => ({ width: 720, height: 1280, close() {} }) as ImageBitmap,
       iconEdges: async () => 'art',
     });
-    expect(portrait.checks.find(check => check.label === 'Screenshots')).toMatchObject({ vars: { count: 3, width: 720, height: 1280 }, tone: 'warn', notice: true });
+    expect(portrait.checks.find(check => check.label === 'Screenshots')).toMatchObject({
+      value: 'Not in this zip: the Agent takes {count} gameplay screenshots in the conversation',
+      vars: { count: 3 },
+      tone: 'ok',
+    });
   });
 
   it('classifies white, black and transparent icon borders', () => {

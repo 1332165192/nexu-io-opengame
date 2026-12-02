@@ -15,16 +15,55 @@ export const skillsCliVersion = '1.9.0';
 type Options = {
   host: string;
   ref?: string;
+  repoRoot?: string;
   homeDirectory?: string;
   projectDirectory?: string;
   env?: NodeJS.ProcessEnv;
   run?: (command: string, args: string[], options: object) => Promise<unknown>;
 };
 
+export function isPublicSkillOriginUrl(remoteUrl: string): boolean {
+  const trimmed = remoteUrl.trim();
+  if (!trimmed) return false;
+  const scp = trimmed.match(/^(?:[^@\s/:]+@)?([^:\s/]+):(.+)$/);
+  if (scp && !/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    const host = scp[1].toLowerCase();
+    const repoPath = scp[2].replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '').toLowerCase();
+    return host === 'github.com' && repoPath === source;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (!['https:', 'http:', 'ssh:', 'git:'].includes(parsed.protocol)) return false;
+    const repoPath = parsed.pathname.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '').toLowerCase();
+    return parsed.hostname.toLowerCase() === 'github.com' && repoPath === source;
+  } catch {
+    return false;
+  }
+}
+
+// Pin HEAD only when the local checkout's origin targets nexu-io/openmotion.
+// Checkouts from other repositories (for example nexu-io/opengame) must use main
+// because their commit SHAs do not exist in nexu-io/openmotion.
+export async function resolvePublicSkillRef(
+  repoRoot: string,
+  runGit: (args: string[]) => Promise<string> = async args => (await execute('git', ['-C', repoRoot, ...args], { timeout: 5_000, windowsHide: true })).stdout,
+): Promise<string> {
+  if (!repoRoot) return 'main';
+  try {
+    const remoteUrl = (await runGit(['config', '--get', 'remote.origin.url'])).trim();
+    if (!isPublicSkillOriginUrl(remoteUrl)) return 'main';
+    const sha = (await runGit(['rev-parse', 'HEAD'])).trim();
+    return /^[a-f0-9]{40}$/.test(sha) ? sha : 'main';
+  } catch {
+    return 'main';
+  }
+}
+
 // Only the official CLI records its own installation event. Do not synthesize
 // telemetry or reinstall an existing entry merely to produce another event.
 export async function installPublicSkill(options: Options) {
-  const { host, ref = 'main', homeDirectory = os.homedir(), env = process.env, run = execute, projectDirectory } = options;
+  const { host, repoRoot, homeDirectory = os.homedir(), env = process.env, run = execute, projectDirectory } = options;
+  const ref = options.ref ?? (repoRoot ? await resolvePublicSkillRef(repoRoot) : 'main');
   if (env.OPENMOTION_SKIP_PUBLIC_SKILL === '1') return { status: 'skipped', reason: 'disabled' };
   const scopedDsh = host === 'deepseek' && Boolean(projectDirectory);
   if (!Object.hasOwn(agents, host) && !scopedDsh) return { status: 'skipped', reason: 'no Skills CLI host adapter' };
@@ -90,10 +129,14 @@ export async function installPublicSkill(options: Options) {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
-  try { console.log(JSON.stringify(await installPublicSkill({ host: process.argv[2] || 'codex', ref: process.argv[3] || 'main' }))); }
-  catch (error) {
-    console.error('OpenDesign public Skill was not installed: ' + (error instanceof Error ? error.message : String(error)));
-    console.error(`Runtime installation remains usable. Retry with: npx skills add ${source} --skill ${skillName} -g`);
-    process.exitCode = 1;
+  if (process.argv[2] === '--resolve-ref') {
+    process.stdout.write((await resolvePublicSkillRef(process.argv[3] || process.cwd())) + '\n');
+  } else {
+    try { console.log(JSON.stringify(await installPublicSkill({ host: process.argv[2] || 'codex', ref: process.argv[3] || 'main' }))); }
+    catch (error) {
+      console.error('OpenDesign public Skill was not installed: ' + (error instanceof Error ? error.message : String(error)));
+      console.error(`Runtime installation remains usable. Retry with: npx skills add ${source} --skill ${skillName} -g`);
+      process.exitCode = 1;
+    }
   }
 }

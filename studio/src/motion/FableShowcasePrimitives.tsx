@@ -1,5 +1,6 @@
+import './fableSpotlight.css';
 import { Button } from 'open-design-ui/button';
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { StoryCard } from './ModelStoryGallery';
@@ -12,8 +13,18 @@ import {
   getFableSpotlightCovers,
 } from './model-hubs/fableCollection';
 
+// One impression per page load per placement: ExploreCollection remounts on locale/community changes,
+// which is not a new arrival.
+const reportedBannerImpressions = new Set<string>();
+/** Test hook: start a fresh page load. */
+export function resetFableBannerImpressions() {
+  reportedBannerImpressions.clear();
+}
+
 export interface FableCollectionSpotlightProps {
   variant?: 'banner' | 'explore';
+  active?: boolean;
+  onImpression?: () => void;
   onOpen: () => void;
 }
 
@@ -24,12 +35,21 @@ export interface FableCollectionSpotlightProps {
  */
 export const FableCollectionSpotlight = memo(function FableCollectionSpotlight({
   variant = 'banner',
+  active = true,
+  onImpression,
   onOpen,
 }: FableCollectionSpotlightProps) {
   const { t, locale } = useI18n();
   const games = useMemo(() => getFableCollectionGames(), []);
   const spotlightCovers = useMemo(() => getFableSpotlightCovers(games), [games]);
   const stacked = useMemo(() => [...spotlightCovers].reverse(), [spotlightCovers]);
+  const impressionKey = `${variant}:${FABLE_5_2_HUB_ID}`;
+
+  useEffect(() => {
+    if (!active || !games.length || !onImpression || reportedBannerImpressions.has(impressionKey)) return;
+    reportedBannerImpressions.add(impressionKey);
+    onImpression();
+  }, [active, games.length, impressionKey, onImpression]);
 
   if (!games.length) return null;
 
@@ -68,7 +88,8 @@ export const FableCollectionSpotlight = memo(function FableCollectionSpotlight({
           <StoryCard
             key={game.id}
             title={localizedGameTitle(game, locale)}
-            label={[t(genreLabels[game.genre]), game.style ? t(styleLabels[game.style]) : ''].filter(Boolean).join(' · ')}
+            labels={game.style ? [t(genreLabels[game.genre]), t(styleLabels[game.style])] : [t(genreLabels[game.genre])]}
+            coverCaption
             poster={cover}
             credit={game.external ? `${game.external.author} · ${fableDisplayModel(game)}` : undefined}
             creditUrl={game.external?.postUrl}
@@ -81,63 +102,65 @@ export const FableCollectionSpotlight = memo(function FableCollectionSpotlight({
   }
 
   return (
-    <section
-      className="om-fable-spotlight"
-      data-variant={variant}
-      data-collection={FABLE_5_2_HUB_ID}
-      aria-labelledby={`fable-spotlight-heading-${variant}`}
-      onClick={onOpen}
-    >
-      <div className="om-fable-spotlight-deck" aria-hidden="true">
-        <div className="om-fable-cover-stack">
-          {stacked.map(({ game, cover }, index) => (
-            <div
-              key={game.id}
-              className="om-fable-cover-card"
-              data-layer={3 - stacked.length + index}
-            >
-              <img
-                src={cover}
-                alt={localizedGameTitle(game, locale)}
-                loading="lazy"
-                decoding="async"
-              />
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="om-fable-spotlight-body">
-        <div className="om-fable-spotlight-eyebrow">
-          <span className="om-fable-model-pill">
-            <RemixIcon name="sparkling-line" size={13} />
-            <span>{t('New model showcase')} · Claude Fable 5.2</span>
-          </span>
+    <div className="om-fable-spotlight-host">
+      <section
+        className="om-fable-spotlight"
+        data-variant={variant}
+        data-collection={FABLE_5_2_HUB_ID}
+        aria-labelledby={`fable-spotlight-heading-${variant}`}
+        onClick={onOpen}
+      >
+        <div className="om-fable-spotlight-deck" aria-hidden="true">
+          <div className="om-fable-cover-stack">
+            {stacked.map(({ game, cover }, index) => (
+              <div
+                key={game.id}
+                className="om-fable-cover-card"
+                data-layer={3 - stacked.length + index}
+              >
+                <img
+                  src={cover}
+                  alt={localizedGameTitle(game, locale)}
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+            ))}
+          </div>
         </div>
 
-        <h3 id={`fable-spotlight-heading-${variant}`} className="om-fable-spotlight-title">
-          {t('Fable 5.2 Game Showcase')}
-        </h3>
-        <p className="om-fable-spotlight-desc">
-          {t('Turn one prompt into a playable 3D or web game — play live or remix in one click.')}
-        </p>
-      </div>
+        <div className="om-fable-spotlight-body">
+          <div className="om-fable-spotlight-eyebrow">
+            <span className="om-fable-model-pill">
+              <RemixIcon name="sparkling-line" size={13} />
+              <span>{t('New model showcase')} · Claude Fable 5.2</span>
+            </span>
+          </div>
 
-      <div className="om-fable-spotlight-action">
-        <Button
-          type="button"
-          variant="primary"
-          className="om-button om-fable-spotlight-cta"
-          data-primary
-          onClick={event => {
-            event.stopPropagation();
-            onOpen();
-          }}
-        >
-          <span>{t('Explore collection')}</span>
-          <RemixIcon name="arrow-right-line" size={15} />
-        </Button>
-      </div>
-    </section>
+          <h3 id={`fable-spotlight-heading-${variant}`} className="om-fable-spotlight-title">
+            {t('Fable 5.2 Game Showcase')}
+          </h3>
+          <p className="om-fable-spotlight-desc">
+            {t('Turn one prompt into a playable 3D or web game — play live or remix in one click.')}
+          </p>
+        </div>
+
+        <div className="om-fable-spotlight-action">
+          <Button
+            type="button"
+            variant="primary"
+            className="om-button om-fable-spotlight-cta"
+            data-primary
+            onClick={event => {
+              event.stopPropagation();
+              onOpen();
+            }}
+          >
+            <span>{t('Explore collection')}</span>
+            <RemixIcon name="arrow-right-line" size={15} />
+          </Button>
+        </div>
+      </section>
+    </div>
   );
 });

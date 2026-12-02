@@ -71,10 +71,12 @@ import {
   toGameArtifact,
   toGameResourceAttachment,
 } from '../motion/game/gameSuperAgent';
+import { isExternalEmbedRemixBlocked } from '../motion/game/externalPlayableGames';
 import { reportGameCreate } from '../motion/game/gameTracking';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { inspectBridgeAgent, notifyRuntimesChanged } from '../motion/useAgentRuntimes';
 import { notifyAgentsChanged } from '../motion/useLocalAgents';
+import { AgentLaunchDialog } from '../motion/AgentSettings';
 import { WorkspaceBack } from '../motion/WorkspaceBack';
 import { AgentModelPicker } from './AgentModelPicker';
 import { PricingEntry } from '../motion/PricingEntry';
@@ -114,6 +116,34 @@ import {
   type ModeComposerOptions,
 } from './ModeComposerControls';
 import { CreationHome } from './CreationHome';
+
+const PRIMARY_PROJECT_ARTIFACT_KINDS = new Set<SuperAgentArtifact['kind']>([
+  'game-project',
+  'design-project',
+  'motion-project',
+]);
+
+/**
+ * Selects the primary deliverable for follow-up composer copy.
+ * Prioritizes primary project deliverables over supporting generated media,
+ * falling back to media/other deliverables when no primary project exists.
+ */
+export function selectPrimaryDeliverableArtifact(
+  artifacts: readonly SuperAgentArtifact[],
+): SuperAgentArtifact | undefined {
+  for (let i = artifacts.length - 1; i >= 0; i -= 1) {
+    if (PRIMARY_PROJECT_ARTIFACT_KINDS.has(artifacts[i].kind)) {
+      return artifacts[i];
+    }
+  }
+  for (let i = artifacts.length - 1; i >= 0; i -= 1) {
+    const kind = artifacts[i].kind;
+    if (kind !== 'workspace-file' && kind !== 'web' && kind !== 'model-catalog') {
+      return artifacts[i];
+    }
+  }
+  return undefined;
+}
 
 export function resolveCreationModeEntry(
   mode: SuperAgentCreationModeId | null,
@@ -237,6 +267,25 @@ function gameOptionsDifferFrom(
   );
 }
 
+/**
+ * True when the selected Agent runtime/engine is ready enough to pre-scaffold a workspace project
+ * before starting Turn 1. When an engine is offline, uninstalled, or known signed-out, skip
+ * pre-scaffolding so Studio does not create zombie empty drafts or emit false game_create_result events.
+ */
+export function canPreScaffoldForEngine(input: {
+  runtimeOnline: boolean;
+  agents: readonly Pick<LocalAgent, 'id' | 'installed' | 'auth'>[];
+  engine: SuperAgentEngine;
+}): boolean {
+  if (!input.runtimeOnline) return false;
+  if (input.agents.length === 0) return true;
+  const selected = input.agents.find(item => item.id === input.engine);
+  if (!selected) return false;
+  if (!selected.installed) return false;
+  if (selected.auth === 'signed-out') return false;
+  return true;
+}
+
 export function ConversationStream({
   catalogComposerRef,
   active = true,
@@ -246,6 +295,7 @@ export function ConversationStream({
   activeArtifacts = [],
   requestedMode = null,
   requestedDesignModule = null,
+  browseGameTemplates = false,
   playingGameId = null,
   loading,
   loadFailed,
@@ -321,6 +371,7 @@ export function ConversationStream({
   requestedMode?: SuperAgentCreationModeId | null;
   homeVisit?: number;
   requestedDesignModule?: SuperAgentDesignModuleId | null;
+  browseGameTemplates?: boolean;
   playingGameId?: string | null;
   loading: boolean;
   loadFailed: boolean;
@@ -374,6 +425,8 @@ export function ConversationStream({
       overrideAttachments?: SuperAgentResourceAttachment[];
       initialArtifact?: Partial<SuperAgentArtifact>;
       followUpBehavior?: SuperAgentFollowUpMode;
+      keepDraftAttachments?: boolean;
+      engine?: SuperAgentEngine;
     },
   ) => Promise<boolean>;
   onUpdateQueued?: (
@@ -487,6 +540,7 @@ export function ConversationStream({
   const layoutBeforeAdRef = useRef<ModeComposerOptions['gameOrientation'] | undefined>(undefined);
   const gameExampleDraftRef = useRef<string | null>(null);
   const [templateRevision, setTemplateRevision] = useState(0);
+  const [autoSendPromptTick, setAutoSendPromptTick] = useState(0);
   const updateModeOptions = useCallback((patch: Partial<ModeComposerOptions>) => {
     const current = modeOptionsRef.current;
     if (patch.gamePlayableAd === true) {
@@ -640,6 +694,43 @@ export function ConversationStream({
     [effectiveAgents, runtimeOnline],
   );
   const activeAgent = effectiveAgents.find(item => item.id === selection.engine) ?? effectiveAgents[0];
+  // Sign-in failure recovery: name the Agent, show its terminal sign-in command, offer ready alternatives.
+  const failedAuthEngine = chat?.state === 'failed' && chat.errorCode === 'AUTH_ERROR' ? chat.engine : undefined;
+  const failedAuthAgent = failedAuthEngine ? effectiveAgents.find(item => item.id === failedAuthEngine) : undefined;
+  const authRecovery = useMemo(() => {
+    if (!failedAuthEngine) return undefined;
+    const localAgent = failedAuthAgent as LocalAgent | undefined;
+    const localDirect = !activeRuntime || activeRuntime.kind === 'local-direct';
+    return {
+      agentLabel: failedAuthAgent?.label ?? failedAuthEngine,
+      ...(localDirect && localAgent?.bin && localAgent.loginArgs?.length
+        ? { loginCommand: [localAgent.bin, ...localAgent.loginArgs].join(' ') }
+        : {}),
+      ...(localAgent?.loginHint ? { loginHint: localAgent.loginHint } : {}),
+      alternatives: runnableEngines
+        .filter(item => item.id !== failedAuthEngine)
+        .map(item => ({ id: item.id, label: item.label })),
+    };
+  }, [activeRuntime, failedAuthAgent, failedAuthEngine, runnableEngines]);
+  const signInTarget = failedAuthAgent && (!activeRuntime || activeRuntime.kind === 'local-direct') && (failedAuthAgent as LocalAgent).bin
+    ? failedAuthAgent as LocalAgent
+    : undefined;
+  const [signInAgentId, setSignInAgentId] = useState<string | null>(null);
+  const signInDialogAgent = signInAgentId ? effectiveAgents.find(item => item.id === signInAgentId) as LocalAgent | undefined : undefined;
+  /** Re-run the failed request (same text and attachments), optionally on another Agent. */
+  const resendFailedTurn = useCallback(async (engine?: SuperAgentEngine) => {
+    const lastUser = chat ? [...chat.messages].reverse().find(message => message.role === 'user') : undefined;
+    if (!lastUser?.text.trim()) return false;
+    return onSend(lastUser.text, {
+      ...(lastUser.segments?.length ? { segments: lastUser.segments } : {}),
+      ...(lastUser.contextTags?.length ? { contextTags: lastUser.contextTags } : {}),
+      ...(lastUser.hiddenInstructions?.trim() ? { hiddenInstructions: lastUser.hiddenInstructions } : {}),
+      ...(lastUser.mode ? { mode: lastUser.mode } : {}),
+      overrideAttachments: lastUser.attachments ?? [],
+      keepDraftAttachments: true,
+      ...(engine ? { engine } : {}),
+    });
+  }, [chat, onSend]);
   const [queueCollapsed, setQueueCollapsed] = useState(false);
   const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null);
   const pendingApprovals = chat?.approvals ?? [];
@@ -690,6 +781,9 @@ export function ConversationStream({
     && localDirectAvailable && (!activeRuntime || activeRuntime.kind === 'local-direct');
   const hasDraft = Boolean(text.trim()) || hasInlineMentions || hasBrowserAnnotation || hasGameStudioBrief;
   const canSubmit = hasDraft && !sending && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
+
+  // Coding turns run without OpenMotion media tools on every engine, so the media hint does not apply.
+  const codingConversation = activeMode?.id === 'coding' || chat?.intent === 'coding';
 
   const engineChoices = useMemo(() => {
     if (activeRuntime?.kind === 'remote-service') {
@@ -949,6 +1043,11 @@ export function ConversationStream({
     if (meta?.optionsPatch) {
       updateModeOptions(meta.optionsPatch);
     }
+    if (meta?.clearGameAttachments && attachmentsRef.current.some(att => att.kind === 'game-project')) {
+      const next = attachmentsRef.current.filter(att => att.kind !== 'game-project');
+      attachmentsRef.current = next;
+      onAttachmentsChange(next);
+    }
     const prevAutoKey = autoSampleKeyRef.current;
     const ref = meta?.referenceImage ?? null;
     if (!ref) {
@@ -1166,6 +1265,11 @@ export function ConversationStream({
       // replace the attached copy: those sends take the parameterized template remix path below, which only
       // runs for a new chat. In a chat that already has messages the copy stays attached: parameter changes
       // are forwarded to the in-place edit, and a newly picked template keeps the ordinary send path.
+      const engineReadyForScaffold = canPreScaffoldForEngine({
+        runtimeOnline,
+        agents: effectiveAgents,
+        engine: selection.engine,
+      });
       const canScaffoldGame = !editingQueuedId && activeMode?.id === 'game' && !chat?.messages.length;
       const copyParamsDiffer = Boolean(attachedCopy && gameOptionsDifferFrom(activeModeOptions, attachedCopy));
       const copyPlan = planRemixCopySend({
@@ -1258,11 +1362,23 @@ export function ConversationStream({
 
       // Other attached games stay as references when a replaced copy is remixed again from its template.
       const freshRemixOfCopy = Boolean(attachedCopy && copyNeedsFreshRemix);
-      if (canScaffoldGame && (freshRemixOfCopy || !cappedAttachments.some(att => att.kind === 'game-project'))) {
-        const pickedTemplate = activeModeOptions.gameTemplate ?? copyTemplate;
-        const selectedTemplate = pickedTemplate?.multiplayer ? null : pickedTemplate;
+      const pickedGameTemplate = activeModeOptions.gameTemplate ?? copyTemplate;
+      const selectedGameTemplate = pickedGameTemplate && !pickedGameTemplate.multiplayer && !isExternalEmbedRemixBlocked(pickedGameTemplate.id)
+        ? pickedGameTemplate
+        : null;
+      // Built-in template remixes materialize a playable copy (not an empty starter draft) that must survive
+      // sign-in recovery; gate only blank-brief / external-community draft scaffolds on engine readiness.
+      const isLocalTemplateRemix = Boolean(selectedGameTemplate && !selectedGameTemplate.external);
+      if (
+        canScaffoldGame
+        && (engineReadyForScaffold || isLocalTemplateRemix)
+        && (freshRemixOfCopy || !cappedAttachments.some(att => att.kind === 'game-project'))
+      ) {
+        const selectedTemplate = selectedGameTemplate;
         setScaffoldingGame(true);
         let gameScaffoldSent = false;
+        let createdGameId: string | null = null;
+        let deleteDraftOnSendFailure = false;
         const trackedCreate = {
           ...(selectedTemplate ? { source: selectedTemplate } : {}),
           brief: {
@@ -1316,7 +1432,7 @@ export function ConversationStream({
                       playableAd: isPlayableAd(activeModeOptions),
                     },
               );
-          reportGameCreate(createRoute, { game: created.game, handoff: 'super_agent' }, trackedCreate);
+          createdGameId = created.game.id;
           rememberInstruction(created.game.id, created.agentInstruction);
           const displayTitle = localizedGameTitle(created.game, locale);
           const ready = created.game.status === 'ready' || created.game.status === 'published';
@@ -1387,6 +1503,7 @@ export function ConversationStream({
               : []),
           ];
           const nextAttachments = [...cappedAttachments, toGameResourceAttachment(effectiveGameForInstructions, displayTitle)];
+          deleteDraftOnSendFailure = !ready && !isBuiltInTemplateRemix;
           clearComposerAfterSubmit({ clearAttachments: true, resetMode: true });
           followRef.current = true;
           gameScaffoldSent = true;
@@ -1399,13 +1516,17 @@ export function ConversationStream({
             // A built-in template copy is playable before the Agent starts editing it, so open it right away.
             ...(ready || isBuiltInTemplateRemix ? { initialArtifact: toGameArtifact(effectiveGameForInstructions, displayTitle) } : {}),
           });
-          if (!ok) {
+          if (ok) {
+            reportGameCreate(createRoute, { game: created.game, handoff: 'super_agent' }, trackedCreate);
+          } else {
             restoreComposerDraft(draftSnapshot);
+            if (deleteDraftOnSendFailure) void gameApi.delete(created.game.id).catch(() => {});
           }
           return;
         } catch (error) {
           if (gameScaffoldSent) {
             restoreComposerDraft(draftSnapshot);
+            if (createdGameId && deleteDraftOnSendFailure) void gameApi.delete(createdGameId).catch(() => {});
             return;
           }
           reportGameCreate(createRoute, { error: error instanceof TypeError ? 'service_unavailable' : 'rejected' }, trackedCreate);
@@ -1465,6 +1586,7 @@ export function ConversationStream({
       if (
         !editingQueuedId
         && !chat?.messages.length
+        && engineReadyForScaffold
         && scaffoldDesignScenario
         && !cappedAttachments.some(att => att.kind === 'design-project')
       ) {
@@ -1633,6 +1755,15 @@ export function ConversationStream({
     }
   };
 
+  const handleSubmitRef = useRef<() => Promise<void>>(async () => {});
+  handleSubmitRef.current = () => handleSubmit();
+  useEffect(() => {
+    if (!autoSendPromptTick) return;
+    setAutoSendPromptTick(0);
+    if (!canSubmit || submittingRef.current) return;
+    void handleSubmitRef.current();
+  }, [autoSendPromptTick, canSubmit]);
+
   const handleFilesUpload = async (input: File[] | FileList | null) => {
     const fileList = input ? Array.from(input).slice(0, 30) : [];
     if (!fileList.length || uploading) return;
@@ -1800,6 +1931,7 @@ export function ConversationStream({
             onChangeSelection={onChangeSelection}
             onOpenRuntimeSettings={onOpenRuntimeSettings}
             onOpenAgentSettings={onOpenAgentSettings}
+            mediaToolsExpected={!codingConversation}
           />
           {chat && <span className="om-app-agent-header-sep" aria-hidden="true" />}
           {chat && renaming ? (
@@ -1998,6 +2130,7 @@ export function ConversationStream({
               activeMode ? (
             <ModeResourceShowcase
               active={active}
+              browseGameTemplates={browseGameTemplates}
               mode={activeMode}
               attachments={attachments}
               modeOptions={modeOptions}
@@ -2019,10 +2152,14 @@ export function ConversationStream({
               onApplyTemplate={() => setTemplateRevision(value => value + 1)}
               onFocusComposer={focusModeComposer}
               onPickPrompt={(prompt, meta) => {
+                if (sending || scaffoldingGame || submittingRef.current) return;
                 setText(prompt);
                 composerRef.current?.setPlainText(prompt);
                 focusModeComposer();
                 applyPickedPromptMeta(meta);
+                if (meta?.autoSend && !busy) {
+                  setAutoSendPromptTick(value => value + 1);
+                }
               }}
               onOpenAllResources={category => {
                 focusModeComposer();
@@ -2073,7 +2210,25 @@ export function ConversationStream({
             onOpenInBrandKit={onOpenInBrandKit}
             onApprove={onApprove}
             onContinue={() => void onSend(t('Continue from where you stopped and finish the task.'))}
+            agentRecovery={authRecovery}
+            onSignInAgent={signInTarget ? () => setSignInAgentId(signInTarget.id) : undefined}
+            onSwitchAgent={engineId => void resendFailedTurn(engineId)}
+            onRetryTurn={() => void resendFailedTurn()}
           />
+          )}
+          {signInDialogAgent && (
+            <AgentLaunchDialog
+              choice={{ agent: signInDialogAgent.id, model: 'default' }}
+              agent={signInDialogAgent}
+              action="login"
+              onClose={() => {
+                const agentId = signInDialogAgent.id;
+                setSignInAgentId(null);
+                void gatewayRequest(`settings/agents/${agentId}/inspect`, 'POST', {})
+                  .catch(() => undefined)
+                  .finally(() => notifyAgentsChanged());
+              }}
+            />
           )}
           </>
             )}
@@ -2514,7 +2669,7 @@ export function ConversationStream({
                   : t('Send a follow-up to steer the current run…');
               }
               if (!activeMode && chat && chat.messages.length > 0) {
-                const primaryDeliverable = [...chat.artifacts].reverse().find(a => a.kind !== 'workspace-file' && a.kind !== 'web');
+                const primaryDeliverable = selectPrimaryDeliverableArtifact(chat.artifacts);
                 if (primaryDeliverable) {
                   const rawLabel = (primaryDeliverable.title || chat.title || '').split('·')[0].trim();
                   const shortTitle = rawLabel.length > 18 ? `${rawLabel.slice(0, 18)}…` : rawLabel;
@@ -2647,6 +2802,7 @@ export function ConversationStream({
                 onChangeSelection={onChangeSelection}
                 onOpenRuntimeSettings={onOpenRuntimeSettings}
                 onOpenAgentSettings={onOpenAgentSettings}
+                mediaToolsExpected={!codingConversation}
               />
             </div>
 

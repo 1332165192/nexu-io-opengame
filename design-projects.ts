@@ -23,7 +23,7 @@ import { validateReviewAnnotation } from './shared/review-comments.ts';
 import { injectPreviewBridgeHtml, isValidPreviewBridgeToken } from './shared/preview-bridge.ts';
 import { DESIGN_DECK_INACTIVE_ATTRIBUTE, DESIGN_DECK_ISOLATION_CSS, DESIGN_DECK_SLIDE_SELECTOR } from './shared/design-deck-bridge.ts';
 import { designCatalog } from './shared/design-catalog.ts';
-import { designDeployFor } from './gateway/design-deploy.ts';
+import { DesignDeployService, designDeployFor } from './gateway/design-deploy.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import {
   designEditorHref, designExportFormats, designRoutes, designScenarios, findDesignScenario, isDesignScenario,
@@ -1789,11 +1789,12 @@ export class DesignProjects {
     const info = await stat(resolved);
     if (info.isFile()) {
       const handle = await open(resolved, constants.O_RDONLY | constants.O_NOFOLLOW);
+      let data: Buffer;
       try {
         if (info.size > MAX_IMPORT_BYTES) throw new DesignError('INVALID_ARGUMENT', 'ZIP exceeds 100 MB limit');
-        const data = await handle.readFile();
-        return this.importZip(data, { titleHint: opts.titleHint ?? path.basename(resolved, path.extname(resolved)), origin: opts.origin });
+        data = await handle.readFile();
       } finally { await handle.close(); }
+      return await this.importZip(data, { titleHint: opts.titleHint ?? path.basename(resolved, path.extname(resolved)), origin: opts.origin });
     }
     if (!info.isDirectory()) throw new DesignError('INVALID_ARGUMENT', 'sourcePath must be a ZIP file or folder');
     const map = new Map<string, Buffer>();
@@ -2288,6 +2289,7 @@ export async function dispatchDesignTool(
   dataDirectory: string,
   origin: string,
   resolveAsset?: DesignAssetResolver,
+  deployServiceOverride?: DesignDeployService,
 ): Promise<unknown> {
   const service = designProjectsFor(dataDirectory);
   const catalog = designCatalog();
@@ -2398,8 +2400,9 @@ export async function dispatchDesignTool(
       case 'deploy': {
         if (!args.projectId) throw new DesignError('INVALID_ARGUMENT', 'projectId is required');
         const project = await service.get(args.projectId, origin);
+        const deployService = deployServiceOverride ?? designDeployFor(dataDirectory);
         try {
-          return await designDeployFor(dataDirectory).deploy(project, project.path, {
+          return await deployService.deploy(project, project.path, {
             filePath: args.filePath,
             workspaceId: args.workspaceId,
             mode: args.deployMode,
@@ -2419,7 +2422,7 @@ export async function dispatchDesignTool(
       }
       case 'deploy_status': {
         if (!args.projectId) throw new DesignError('INVALID_ARGUMENT', 'projectId is required');
-        const deployService = designDeployFor(dataDirectory);
+        const deployService = deployServiceOverride ?? designDeployFor(dataDirectory);
         let project: { id: string; entry: string; path?: string; title?: string };
         try {
           project = await service.get(args.projectId, origin);
@@ -2446,7 +2449,7 @@ export async function dispatchDesignTool(
       }
       case 'unpublish': {
         if (!args.projectId) throw new DesignError('INVALID_ARGUMENT', 'projectId is required');
-        const deployService = designDeployFor(dataDirectory);
+        const deployService = deployServiceOverride ?? designDeployFor(dataDirectory);
         let project: { id: string; entry: string };
         try {
           project = await service.get(args.projectId, origin);

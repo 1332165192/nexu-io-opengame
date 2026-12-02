@@ -16,6 +16,7 @@ export const genrePlaceholders: Record<GameGenre | 'none', string> = {
   casual: 'A one-tap game you can play with one thumb',
   racing: 'A night-time street race with drifting',
   horror: 'A dark maze where something follows your torch',
+  strategy: 'A tower defense game where you place turrets to stop enemy waves',
 };
 
 /** The brief sent to the Agent: chosen options first, then the user's words. */
@@ -282,6 +283,7 @@ export const gameApi = {
     });
   },
   create: (brief: GameBrief) => motionApi<GameCreated>('/games', json(brief)),
+  delete: (id: string) => motionApi<{ deleted: boolean; id: string }>(`/games/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   remix: (id: string, overrides?: GameRemixOptions) => motionApi<GameCreated>(`/games/${encodeURIComponent(id)}/remix`, json(overrides ?? {})),
   play: (id: string) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/play`, json({})),
   react: (id: string, value: -1 | 0 | 1) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/reaction`, json({ value })),

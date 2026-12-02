@@ -1,6 +1,6 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { preconnect } from 'react-dom';
 import type { GameCard } from '../../../shared/game-contract';
 import { StudioToastViewport } from '../components/StudioToastViewport';
@@ -23,6 +23,7 @@ import { reportHubClick } from './exploreTracking';
 import { GameMasonry } from './game/GameMasonry';
 import { coverUrl, isTopEarningGame, TOP_EARNING_TAG } from './game/gameCatalog';
 import { localizedGameDescription, localizedGameTitle } from './game/gameSuperAgent';
+import './fableSpotlight.css';
 import './game/gameStudio.css';
 import {
   FABLE_CATEGORY_LABELS,
@@ -36,12 +37,15 @@ import {
 import type { ModelHub } from './modelHubs';
 import { openMonetizationGate } from './monetization/monetizationGateBus';
 import { newTrackingId } from './pageTracking';
+import { openPlansDialogWith, routeUpgradeClick } from './upgradeRouting';
 import { useLocalAgents } from './useLocalAgents';
 import { useProviderDirectory } from './useProviderDirectory';
 
 export interface FableModelHubViewProps {
   hub: ModelHub;
   signedIn: boolean;
+  bfEntryId?: string;
+  onRotateBfEntryId?: () => void;
   backLabel?: string;
   onExplore: () => void;
   onProvider: (provider: string) => void;
@@ -84,6 +88,8 @@ function preconnectExternalGame(game: GameCard) {
 export function FableModelHubView({
   hub,
   signedIn,
+  bfEntryId,
+  onRotateBfEntryId,
   backLabel,
   onExplore,
   onProvider,
@@ -99,8 +105,12 @@ export function FableModelHubView({
   const { data: agentDir } = useLocalAgents();
   const { data: providerDir } = useProviderDirectory();
   const bfActive = useBlackFridayActive();
-  const [entryId, setEntryId] = useState(newCampaignEntryId);
+  const [upgradeEntryId, setUpgradeEntryId] = useState(newCampaignEntryId);
+  const [localBfEntryId, setLocalBfEntryId] = useState(newCampaignEntryId);
+  const activeBfEntryId = bfEntryId ?? localBfEntryId;
+  const rotateBfEntryId = onRotateBfEntryId ?? (() => setLocalBfEntryId(newCampaignEntryId()));
   const markBfPillCheckoutReturn = useCheckoutReturnRefresh('model_hub', 'model_hub_bf_pill');
+  const markPlansCheckoutReturn = useCheckoutReturnRefresh('model_hub', 'model_hub_upgrade');
   const [reducedMotion] = useState(() => (
     typeof window !== 'undefined'
     && typeof window.matchMedia === 'function'
@@ -191,11 +201,18 @@ export function FableModelHubView({
     onSettings('account');
   };
 
+  // Shown only to a signed-in account: opens the console plans dialog directly, falling back to Settings › Subscription.
   const openSubscriptionUpgrade = (area: 'hub_hero' | 'hub_availability') => {
     const clickedId = newTrackingId();
-    setPendingAttribution('subscription', 'model_hub_upgrade', clickedId);
-    trackHub(area, 'view_plans', { hookId: 'model_hub_upgrade', entryId: clickedId });
-    onSettings('subscription');
+    markPlansCheckoutReturn(clickedId);
+    void openPlansDialogWith({ hookId: 'model_hub_upgrade', entryId: clickedId, studioId: 'game', modality: 'all' }).then(
+      () => trackHub(area, 'view_plans', { hookId: 'model_hub_upgrade', entryId: clickedId, destination: 'amr_plans' }),
+      () => {
+        trackHub(area, 'view_plans', { hookId: 'model_hub_upgrade', entryId: clickedId });
+        setPendingAttribution('subscription', 'model_hub_upgrade', clickedId);
+        onSettings('subscription');
+      },
+    );
   };
 
   const launchBuildWithFable = () => {
@@ -213,7 +230,7 @@ export function FableModelHubView({
       return;
     }
     if (access.requiresUpgradeGate) {
-      const clickedId = entryId;
+      const clickedId = upgradeEntryId;
       trackHub('hub_hero', 'view_plans', {
         hookId: 'model_hub_upgrade',
         entryId: clickedId,
@@ -231,7 +248,7 @@ export function FableModelHubView({
           launchBuildWithFable();
         },
       });
-      setEntryId(newCampaignEntryId());
+      setUpgradeEntryId(newCampaignEntryId());
       return;
     }
     launchBuildWithFable();
@@ -284,10 +301,29 @@ export function FableModelHubView({
     if (spotlightCount < 2) return;
     setSpotlightIndex(prev => (prev + delta + spotlightCount) % spotlightCount);
   };
-  const pricingHref = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', entryId, {
+  const pricingHref = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', activeBfEntryId, {
     studioId: 'game',
     modality: 'all',
   });
+  // Signed in, the pill opens the console plans dialog; a guest keeps the Pricing link.
+  const claimBfOffer = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    const clickedId = activeBfEntryId;
+    markBfPillCheckoutReturn(clickedId);
+    event.currentTarget.href = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', clickedId, {
+      studioId: 'game',
+      modality: 'all',
+    });
+    routeUpgradeClick(event, 'opengame_model_hub_bf_pill', clickedId, {
+      context: { studioId: 'game', modality: 'all' },
+      report: destination => trackHub('hub_header', 'claim_offer', {
+        hookId: 'model_hub_bf_pill',
+        entryId: clickedId,
+        campaignId: BLACK_FRIDAY_CAMPAIGN,
+        destination,
+      }),
+    });
+    window.setTimeout(rotateBfEntryId, 0);
+  };
 
   return (
     <main
@@ -364,20 +400,8 @@ export function FableModelHubView({
                   className="om-hub-promo-pill"
                   href={pricingHref}
                   {...pricingLinkTargetProps()}
-                  onClick={event => {
-                    const clickedId = entryId;
-                    markBfPillCheckoutReturn(clickedId);
-                    trackHub('hub_header', 'claim_offer', {
-                      hookId: 'model_hub_bf_pill',
-                      entryId: clickedId,
-                      campaignId: BLACK_FRIDAY_CAMPAIGN,
-                    });
-                    event.currentTarget.href = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', clickedId, {
-                      studioId: 'game',
-                      modality: 'all',
-                    });
-                    window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
-                  }}
+                  onAuxClick={event => { if (event.button === 1) claimBfOffer(event); }}
+                  onClick={claimBfOffer}
                 >
                   {t('Black Friday 50% Off')}
                 </a>

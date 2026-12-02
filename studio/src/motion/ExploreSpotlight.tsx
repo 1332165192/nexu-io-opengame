@@ -6,6 +6,8 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { mediaEditorDestination, motionStudio, type StudioDestination, type StudioScene } from './creativeStudios';
 import { studioExamples } from './sceneShowcase';
 import { gemini4Spotlight as geminiHub } from './gemini4Spotlight';
+import { gptImageStory, seedanceStory } from './exploreModelStories';
+import { gptImageSpotlight as gptImageHub, seedanceSpotlight as seedanceHub } from './mediaModelSpotlights';
 import { motionSkills, motionStudioCover } from './skillCatalog';
 import { useSkillPreview } from './useSkillPreview';
 import { destinationTarget, reportCreativeClick } from './exploreTracking';
@@ -53,6 +55,12 @@ const slides: FeaturedSlide[] = [{
 }, {
   id: 'hub-' + geminiHub.id, title: geminiHub.latestModel, subtitle: geminiHub.eyebrow, icon: 'sparkling-line', poster: geminiHub.poster, hub: geminiHub.id,
   hint: geminiHub.summary, scenario: 'gemini-4-neon',
+}, {
+  id: seedanceHub.id, title: seedanceHub.latestModel, subtitle: 'Video', icon: 'film-line',
+  poster: seedanceHub.poster, hub: seedanceHub.id, hint: seedanceStory.description,
+}, {
+  id: gptImageHub.id, title: gptImageHub.latestModel, subtitle: 'Image', icon: 'image-line',
+  poster: gptImageHub.poster, hub: gptImageHub.id, hint: gptImageStory.description,
 }, ...spotlightScenes.map(target => {
   const { scene } = target;
   const { id } = scene;

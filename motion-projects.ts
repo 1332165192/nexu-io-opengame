@@ -207,15 +207,59 @@ export class MotionProjectService {
     return new ProjectVersions(this.store.forProject(projectId), this.runtimeRoot, this.host.nativeUrl(projectId));
   }
 
-  async publicJob(jobId: string) {
-    const job = (await this.store.status(jobId)).exportJob;
-    if (!job) throw new Error('EXPORT_NOT_FOUND');
+  async publicJob(jobId: string, projectId?: string) {
+    const scoped = projectId ? this.store.forProject(projectId) : this.store;
+    const job = (await scoped.status(jobId)).exportJob;
+    if (!job || (projectId && job.projectId !== projectId)) {
+      throw new Error('EXPORT_NOT_FOUND: job does not belong to project');
+    }
     const { token, workerPid, trackingHost, ...safe } = job;
     return {
       ...safe,
       ...(job.state === 'completed'
         ? { path: path.join(this.store.directory, job.file!), downloadUrl: this.host.origin() + '/api/exports/' + job.id + '/file' }
         : {}),
+    };
+  }
+
+  async listExports(args: { projectId?: string; limit?: number } = {}) {
+    if (args.projectId) {
+      this.store.forProject(args.projectId);
+    }
+    const ids = await readdir(path.join(this.store.directory, 'jobs')).catch(error => {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    });
+    const matched = [];
+    for (const id of ids) {
+      const raw = await this.store.job(id).catch(() => null);
+      if (!raw) continue;
+      if (args.projectId && raw.projectId !== args.projectId) continue;
+      matched.push(raw);
+    }
+    matched.sort((a, b) => b.createdAt - a.createdAt);
+    const cap = typeof args.limit === 'number' ? Math.max(1, Math.min(100, args.limit)) : 100;
+    const jobs = [];
+    for (const raw of matched.slice(0, cap)) {
+      const targetProjectId = args.projectId ?? raw.projectId;
+      try {
+        jobs.push(await this.publicJob(raw.id, targetProjectId));
+      } catch {
+        // Fallback when a historical job references a trashed or deleted project.
+        const { token: _t, workerPid: _w, trackingHost: _h, ...safe } = raw;
+        jobs.push({
+          ...safe,
+          ...(raw.state === 'completed' && raw.file
+            ? { path: path.join(this.store.directory, raw.file), downloadUrl: this.host.origin() + '/api/exports/' + raw.id + '/file' }
+            : {}),
+        });
+      }
+    }
+    return {
+      kind: 'motion_export' as const,
+      studio: 'motion' as const,
+      ...(args.projectId ? { projectId: args.projectId } : {}),
+      jobs,
     };
   }
 
@@ -284,6 +328,46 @@ export class MotionProjectService {
     } finally {
       await handle.close();
     }
+  }
+
+  /**
+   * Read a Motion project detail or inline work round with shared session ownership
+   * and workId conflict validation used by both Legacy Phase 1 and Kernel v2.
+   */
+  async readProject(
+    projectId: string,
+    args: {
+      sessionId?: string;
+      workId?: string;
+      file?: { path: string; offset?: number; length?: number };
+      exportJobId?: string;
+      expectedRevision?: string;
+      includeVideo?: boolean;
+    } = {},
+  ) {
+    if (
+      args.sessionId
+      && !this.store.projectCatalog().sessions!.some(
+        session => session.id === args.sessionId && session.artifacts.some(artifact => artifact.projectId === projectId),
+      )
+    ) {
+      throw new Error('PROJECT_SESSION_MISMATCH');
+    }
+    if (args.workId) {
+      if (args.file || args.exportJobId || args.expectedRevision) {
+        throw new ToolInputError('workId cannot combine file or export queries', 'workId', 'invalid_combination');
+      }
+      this.store.forProject(projectId);
+      return {
+        projectId,
+        inlineWork: await this.workRounds.read(projectId, args.workId),
+        ...(args.includeVideo ? { _inlineMedia: await this.workRounds.media(projectId, args.workId) } : {}),
+      };
+    }
+    if (args.includeVideo) {
+      throw new ToolInputError('includeVideo requires workId', 'workId', 'missing');
+    }
+    return this.detail(projectId, args);
   }
 
   async detail(projectId: string, args: any = {}) {

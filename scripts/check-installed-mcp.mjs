@@ -32,12 +32,25 @@ export function sameWorkspaceDirectory(actual, expected) {
   catch { return false; }
 }
 
-export function checkTransport(config, expectedVersion, { expectedTools, dataDirectory, kernelMode } = {}) {
+export function resolveTransportEnv(transport, baseEnv = process.env) {
+  const inherited = Array.isArray(transport?.env_vars)
+    ? Object.fromEntries(
+      transport.env_vars
+        .filter(key => typeof key === 'string' && typeof baseEnv[key] === 'string' && baseEnv[key] !== '')
+        .map(key => [key, baseEnv[key]]),
+    )
+    : {};
+  return { ...baseEnv, ...inherited, ...(transport?.env || {}) };
+}
+
+export function checkTransport(config, expectedVersion, { expectedTools, dataDirectory, kernelMode, env } = {}) {
   const transport = validateTransport(config);
   const profiles = JSON.parse(fs.readFileSync(new URL('../shared/mcp-profiles.json', import.meta.url), 'utf8'));
+  const environment = resolveTransportEnv(transport, env ?? process.env);
   const explicitV2 = kernelMode === 'v2' || (Array.isArray(expectedTools) && expectedTools.includes('opendesign_discover'));
   const explicitLegacy = kernelMode === 'legacy' || (Array.isArray(expectedTools) && expectedTools.includes('openmotion_get_project'));
-  const envV2 = (transport.env?.OPENDESIGN_MCP_KERNEL ?? process.env.OPENDESIGN_MCP_KERNEL) === 'v2';
+  const effectiveKernel = environment.OPENDESIGN_MCP_KERNEL?.trim().toLowerCase();
+  const envV2 = effectiveKernel === 'v2' || effectiveKernel === '2' || effectiveKernel === 'opendesign';
   const useV2Probe = explicitV2 || (!explicitLegacy && !Array.isArray(expectedTools) && envV2);
   const probeTool = useV2Probe ? 'opendesign_discover' : 'openmotion_get_project';
   const probeArgs = useV2Probe ? { target: 'workspace' } : {};
@@ -47,7 +60,6 @@ export function checkTransport(config, expectedVersion, { expectedTools, dataDir
     { jsonrpc: '2.0', id: 2, method: 'tools/list' },
   ];
   if (dataDirectory) messages.push({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: probeTool, arguments: probeArgs, _meta: { 'openmotion/internalProbe': true } } });
-  const environment = { ...process.env, ...(transport.env || {}) };
   const result = spawnSync(transport.command, transport.args, { cwd: transport.cwd,
     env: environment, encoding: 'utf8', timeout: 15_000, maxBuffer: 4 * 1024 * 1024,
     input: messages.map(message => JSON.stringify(message)).join('\n') + '\n' });

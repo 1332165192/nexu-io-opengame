@@ -148,12 +148,8 @@ test('Studio refuses MP4 export preflight when a local image asset is missing an
   assert.equal(states().length, 1);
 }));
 
-test('Studio refuses MP4 export when a nested data-composition-src scene has missing media, but allows unrelated broken scenes', () => fixture(async ({project, states, post, request}) => {
+test('Studio refuses MP4 export when a nested data-composition-src scene (unquoted, single-quoted, or double-quoted) has missing media, but allows unrelated broken scenes', () => fixture(async ({project, states, post, request}) => {
   await mkdir(path.join(project, 'compositions'), { recursive: true });
-  await writeFile(
-    path.join(project, 'index.html'),
-    '<!doctype html><html><body><div data-composition-id="main" data-width="640" data-height="360" data-start="0" data-duration="2" data-no-timeline><div data-composition-src="compositions/child.html" data-start="0" data-duration="2"></div></div></body></html>',
-  );
   await writeFile(
     path.join(project, 'compositions/child.html'),
     '<!doctype html><html><body><div data-composition-id="child" data-width="640" data-height="360" data-start="0" data-duration="2" data-no-timeline><img src="../assets/child-missing.png" alt="child" /></div></body></html>',
@@ -163,14 +159,23 @@ test('Studio refuses MP4 export when a nested data-composition-src scene has mis
     '<!doctype html><html><body><div data-composition-id="unrelated" data-width="640" data-height="360" data-start="0" data-duration="2" data-no-timeline><img src="../assets/unrelated-missing.png" alt="unrelated" /></div></body></html>',
   );
 
-  // Nested child scene is missing media -> must refuse with 422 EXPORT_LINT_FAILED.
-  const refused = await request();
-  assert.equal(refused.status, 422);
-  const body = await refused.json();
-  assert.equal(body.code, 'EXPORT_LINT_FAILED');
-  assert.ok(Array.isArray(body.findings) && body.findings.some((finding: { code?: string; file?: string }) =>
-    finding.code === 'missing_local_asset' && finding.file?.includes('child.html')));
-  assert.equal(states().length, 0);
+  for (const attr of [
+    'data-composition-src=compositions/child.html',
+    "data-composition-src='compositions/child.html'",
+    'data-composition-src="compositions/child.html"',
+  ]) {
+    await writeFile(
+      path.join(project, 'index.html'),
+      `<!doctype html><html><body><div data-composition-id="main" data-width="640" data-height="360" data-start="0" data-duration="2" data-no-timeline><div ${attr} data-start="0" data-duration="2"></div></div></body></html>`,
+    );
+    const refused = await request();
+    assert.equal(refused.status, 422, `expected 422 for ${attr}`);
+    const body = await refused.json();
+    assert.equal(body.code, 'EXPORT_LINT_FAILED');
+    assert.ok(Array.isArray(body.findings) && body.findings.some((finding: { code?: string; file?: string }) =>
+      finding.code === 'missing_local_asset' && finding.file?.includes('child.html')));
+    assert.equal(states().length, 0);
+  }
 
   // Restoring only the nested child's image allows main export even though unrelated.html still has missing media.
   const childAsset = path.join(project, 'assets/child-missing.png');

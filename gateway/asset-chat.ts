@@ -33,10 +33,10 @@ export function classifyAgentCloseError(details: {
   }
   const lower = (details.privateStderr || '').toLowerCase();
   if (lower) {
-    if (/(?:401|403|unauthorized|not logged in|login required|please (?:log|sign) in|authentication|invalid api key|expired token|missing.*api.?key)/i.test(lower)) {
+    if (/(?:\b401\b|\b403\b|unauthorized|not logged in|login required|please (?:log|sign) in|authentication|invalid api key|expired token|missing.*api.?key)/i.test(lower)) {
       return new Error('Agent authentication required. Sign in to the local Agent CLI and try again.');
     }
-    if (/(?:429|rate limit|too many requests|quota|insufficient_quota)/i.test(lower)) {
+    if (/(?:\b429\b|rate limit|too many requests|quota|insufficient_quota)/i.test(lower)) {
       return new Error('Agent rate limit reached. Wait a moment and try again.');
     }
     if (/(?:econnreset|econnrefused|enotfound|etimedout|socket hang up|fetch failed|network|proxy|tls|ssl|\b50[234]\b)/i.test(lower)) {
@@ -86,7 +86,7 @@ export class AssetAgentRpc {
           const message = JSON.parse(line), pending = this.pending.get(message.id);
           if (!message.method && pending) {
             this.pending.delete(message.id); clearTimeout(pending.timer);
-            if (message.error) pending.reject(new Error(message.error.message || 'Agent request failed')); else pending.resolve(message.result);
+            if (message.error) pending.reject(Object.assign(new Error(message.error.message || 'Agent request failed'), Number.isSafeInteger(message.error.code) ? { rpcCode: message.error.code } : {})); else pending.resolve(message.result);
           } else onMessage(message);
         } catch { onClose(new Error('Invalid Agent protocol response')); this.close(); }
       }

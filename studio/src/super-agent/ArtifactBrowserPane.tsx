@@ -37,6 +37,7 @@ import { OpenDesignLoadingMark } from '../components/ui/OpenDesignLoadingMark';
 import { Popover } from '../components/ui/Popover';
 import { MenuPanel } from '../components/ui/MenuPanel';
 import { WebPublishPopover } from '../components/WebPublishPopover';
+import { GameShareGuide, shouldOfferShareGuide } from './GameShareGuide';
 import type { WebPublishStatusResponse } from '../../../shared/web-publish';
 import { Select } from '../components/ui/Select';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -67,8 +68,10 @@ import {
   writeGameAudioPref,
   type GameAudioPref,
 } from '../motion/game/gameAudioPref';
+import { getExternalPlayableGameById, isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
 import { reportGameAction, reportGameClick, reportGameDetailShown } from '../motion/game/gameTracking';
+import { GameBuildWaitStage } from './GameBuildWait';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
@@ -1110,6 +1113,8 @@ function GameProjectArtifactView({
   audioMuted = false,
   audioVolume = 1,
   onChangeAudioPref,
+  buildStartedAt = null,
+  onPlayWhileBuilding,
 }: {
   artifact: SuperAgentArtifact;
   bundledMatch?: GameCard;
@@ -1138,6 +1143,8 @@ function GameProjectArtifactView({
     multiplayer: boolean;
     orientation?: GameCard['orientation'];
     shareStats?: GameCard['shareStats'];
+    status?: GameCard['status'];
+    createdAt?: string;
   }) => void;
   onBuildUpdateState?: (state: { hasPendingUpdate: boolean; isOptimizing: boolean }) => void;
   onBackgroundLoadingChange?: (loading: boolean) => void;
@@ -1150,6 +1157,9 @@ function GameProjectArtifactView({
   audioMuted?: boolean;
   audioVolume?: number;
   onChangeAudioPref?: (next: GameAudioPref) => void;
+  buildStartedAt?: number | null;
+  /** 'play' leaves for a community game; 'follow' only keeps the build tracked for the ready notice. */
+  onPlayWhileBuilding?: (artifact: SuperAgentArtifact, intent?: 'play' | 'follow') => void;
 }) {
   const { t } = useI18n();
   const { account: feedAccount } = useAccountSummary({
@@ -1236,6 +1246,8 @@ function GameProjectArtifactView({
         multiplayer: instantMeta.multiplayer === true,
         orientation: instantMeta.orientation,
         shareStats: instantMeta.shareStats,
+        status: instantMeta.status,
+        createdAt: instantMeta.createdAt,
       });
     }
     let cancelled = false;
@@ -1254,6 +1266,8 @@ function GameProjectArtifactView({
           multiplayer: (found ?? bundledMatch)?.multiplayer === true,
           orientation: (found ?? bundledMatch)?.orientation,
           shareStats: found?.shareStats,
+          status: found?.status,
+          createdAt: found?.createdAt,
         });
       })
       .catch(() => {
@@ -1288,20 +1302,24 @@ function GameProjectArtifactView({
   );
   // A remix copy already holds the source game's files, so it stays playable while it is a draft or being edited.
   const playableCopy = isPlayableGameCopy(gameMeta);
+  const unfinishedBuild = Boolean(
+    projectId
+    && gameMeta?.source === 'mine'
+    && gameMeta.status === 'building'
+    && !hasPlayablePreview
+    && !playableCopy,
+  );
+  const isBuilding = unfinishedBuild && (chatId ? chatRunning === true : true);
+  // The turn ended while the gateway's waiting artifact still says building and nothing playable exists:
+  // show the stopped card, not the starter kit's unfinished /play/index.html. Artifacts without a build
+  // phase (older games left in `building`) keep falling back to their iframe once the chat is idle.
+  const stalledBuild = unfinishedBuild && !isBuilding && artifact.buildPhase === 'building';
   const isDraftOrFailed = Boolean(
     projectId
     && gameMeta?.source === 'mine'
     && (gameMeta.status === 'draft' || gameMeta.status === 'failed')
     && !playableCopy,
-  );
-  const isBuilding = Boolean(
-    projectId
-    && gameMeta?.source === 'mine'
-    && gameMeta.status === 'building'
-    && !hasPlayablePreview
-    && !playableCopy
-    && (chatId ? chatRunning === true : true),
-  );
+  ) || stalledBuild;
   const showEditProgress = Boolean(
     projectId
     && chatRunning
@@ -1601,16 +1619,24 @@ function GameProjectArtifactView({
 
   if (isBuilding && mode === 'preview') {
     return (
-      <div className="om-sa-game-draft-stage">
-        <OpenDesignLoadingMark height={28} />
-        <strong>{t('Agent is running…')}</strong>
-        <p className="om-muted">{t('The game will load here when it is ready.')}</p>
-      </div>
+      <GameBuildWaitStage
+        startedAt={buildStartedAt}
+        followKey={{ chatId, artifactId: artifact.id }}
+        onPlayWhileWaiting={onPlayWhileBuilding && gameMeta ? () => {
+          reportGameClick('game_build_wait', 'play_while_waiting', gameMeta);
+          onPlayWhileBuilding(artifact, 'play');
+        } : undefined}
+        // Both entries need a chat to follow; a standalone preview offers neither.
+        onEnableNotifications={onPlayWhileBuilding && gameMeta ? () => {
+          reportGameClick('game_build_wait', 'enable_notifications', gameMeta);
+          onPlayWhileBuilding(artifact, 'follow');
+        } : undefined}
+      />
     );
   }
 
   if (isDraftOrFailed && mode === 'preview') {
-    const stopped = gameMeta?.status === 'failed';
+    const stopped = gameMeta?.status === 'failed' || stalledBuild;
     const copyInstruction = async () => {
       if (!handoffText) return;
       try {
@@ -1655,7 +1681,7 @@ function GameProjectArtifactView({
         transitionDirection={gameFeed.transitionDirection}
         cycledNotice={gameFeed.cycledNotice}
         iframeRef={bridge.iframeRef}
-        canRemix={Boolean(canRemixFeed)}
+        canRemix={Boolean(canRemixFeed) && !isExternalEmbedRemixBlocked(resolvedFeedGame.id)}
         reloadKey={reloadKey}
         useWarmFramePool
         viewportOverride={feedViewportOverride}
@@ -2320,6 +2346,8 @@ export function ArtifactBrowserPane({
   onOpenInAssets,
   onOpenInBrandKit,
   gameFeed,
+  buildStartedAt = null,
+  onPlayWhileBuilding,
 }: {
   active?: boolean;
   studioMode?: 'default' | 'game';
@@ -2361,6 +2389,10 @@ export function ArtifactBrowserPane({
   onOpenInAssets: (assetId: string, versionId?: string) => void;
   onOpenInBrandKit: (kitId?: string) => void;
   gameFeed?: GameFeedPaneBridge;
+  /** When the running build started, for the elapsed time on the building stage. */
+  buildStartedAt?: number | null;
+  /** 'play' leaves for a community game; 'follow' only keeps the build tracked for the ready notice. */
+  onPlayWhileBuilding?: (artifact: SuperAgentArtifact, intent?: 'play' | 'follow') => void;
 }) {
   const { t } = useI18n();
   const fallbackPreviewSessionIdRef = useRef(
@@ -2375,12 +2407,15 @@ export function ArtifactBrowserPane({
     multiplayer: boolean;
     orientation?: GameCard['orientation'];
     shareStats?: GameCard['shareStats'];
+    status?: GameCard['status'];
+    createdAt?: string;
   } | null>(null);
   const [shareStatusEntry, setShareStatusEntry] = useState<{
     artifactId: string;
     status: WebPublishStatusResponse | null;
   } | null>(null);
   const [localShareAutoOpenArtifactId, setLocalShareAutoOpenArtifactId] = useState<string | null>(null);
+  const [sharePanelOpenArtifactId, setSharePanelOpenArtifactId] = useState<string | null>(null);
   const [gameBuildUpdateEntry, setGameBuildUpdateEntry] = useState<{
     artifactId: string;
     hasPendingUpdate: boolean;
@@ -2680,7 +2715,11 @@ export function ArtifactBrowserPane({
   const isMultiplayerGame = Boolean(activeArtifact?.kind === 'game-project' && (
     bundledMatch?.multiplayer || gameMeta?.multiplayer || isMultiplayerGameArtifact(activeArtifact)
   ));
-  const toolbarGameAction = isGameTrial && !isMultiplayerGame ? onUseGameInAgent : undefined;
+  const activeGameId = activeArtifact?.kind === 'game-project'
+    ? (activeArtifact.projectId || (activeArtifact.id.startsWith('game:') ? activeArtifact.id.slice('game:'.length) : activeArtifact.id))
+    : '';
+  const isPlayOnlyExternalGame = Boolean(activeGameId && isExternalEmbedRemixBlocked(activeGameId));
+  const toolbarGameAction = isGameTrial && !isMultiplayerGame && !isPlayOnlyExternalGame ? onUseGameInAgent : undefined;
 
   const webColorScheme: BrowserColorScheme = webState?.colorScheme ?? 'auto';
   const webZoom = webState?.zoom ?? 1;
@@ -2996,8 +3035,15 @@ export function ArtifactBrowserPane({
     { id: 'browser', label: 'Browser', icon: 'global-line', tone: 'video' },
   ];
 
+  const activeExternalGameId = activeArtifact?.kind === 'game-project' && !activeArtifact.projectId && activeArtifact.id.startsWith('game:ext-')
+    ? activeArtifact.id.slice('game:'.length)
+    : null;
+  const externalPlayableGames = useExternalPlayableGames(Boolean(activeExternalGameId));
   const communityMatch = activeArtifact?.kind === 'game-project' && !activeArtifact.projectId
     ? communityGames.find(game => `game:${game.id}` === activeArtifact.id)
+      ?? (activeExternalGameId
+        ? externalPlayableGames.find(game => game.id === activeExternalGameId) ?? getExternalPlayableGameById(activeExternalGameId)
+        : undefined)
     : undefined;
   const sourceCredit = communityMatch?.external;
   const externalHref = activeArtifact
@@ -3315,7 +3361,7 @@ export function ArtifactBrowserPane({
     </Tooltip>
   ) : null;
 
-  const sharePopoverNode = canCloudShare && activeArtifact && (activeArtifact.kind === 'game-project' || activeArtifact.kind === 'design-project' || activeArtifact.kind === 'motion-project') ? (
+  const sharePopoverCore = canCloudShare && activeArtifact && (activeArtifact.kind === 'game-project' || activeArtifact.kind === 'design-project' || activeArtifact.kind === 'motion-project') ? (
     <WebPublishPopover
       compact
       targetKind={activeArtifact.kind === 'game-project' ? 'game' : activeArtifact.kind === 'motion-project' ? 'motion' : 'design'}
@@ -3329,9 +3375,27 @@ export function ArtifactBrowserPane({
       revisionKey={activeArtifact.revision ?? String(activeArtifact.updatedAt)}
       triggerPlaysCount={liveSharePlays}
       onStatusChange={next => setShareStatusEntry({ artifactId: activeArtifact.id, status: next })}
+      onOpenChange={open => setSharePanelOpenArtifactId(prev => (open ? activeArtifact.id : prev === activeArtifact.id ? null : prev))}
       onOpenAccount={onOpenAccountSettings}
       onNotify={onNotify}
     />
+  ) : null;
+  // Right after the player's own game finishes building, the pointing hand suggests sharing it (once per game).
+  const shareGuideEligible = Boolean(activeArtifact?.kind === 'game-project' && activeGameProjectId && sharePopoverCore) && shouldOfferShareGuide({
+    gameId: activeGameProjectId,
+    source: gameMeta?.source,
+    status: gameMeta?.status,
+    createdAt: gameMeta?.createdAt,
+    chatRunning: Boolean(chatRunning),
+    alreadyShared: liveSharePlays !== undefined,
+    shareAvailable: !isGameTrial && viewMode === 'preview' && !publishPanelOpen
+      && pendingDeployArtifactId !== activeArtifact?.id && localShareAutoOpenArtifactId !== activeArtifact?.id
+      && sharePanelOpenArtifactId !== activeArtifact?.id,
+  });
+  const sharePopoverNode = sharePopoverCore ? (
+    <GameShareGuide gameId={activeArtifact?.kind === 'game-project' ? activeGameProjectId ?? null : null} eligible={shareGuideEligible}>
+      {sharePopoverCore}
+    </GameShareGuide>
   ) : null;
 
   const publishTriggerNode = !showNewTab && activeArtifact?.kind === 'game-project' && publishGameId ? (
@@ -4615,6 +4679,8 @@ export function ArtifactBrowserPane({
             onBuildUpdateState={handleGameBuildUpdateState}
             onBackgroundLoadingChange={setGameFrameBackgroundLoading}
             gameFeed={gameFeed}
+            buildStartedAt={buildStartedAt}
+            onPlayWhileBuilding={onPlayWhileBuilding}
             canRemixFeed={Boolean(toolbarGameAction)}
             onFeedReplay={() => setReloadKey(k => k + 1)}
             onFeedRemix={toolbarGameAction ? () => toolbarGameAction(activeArtifact) : undefined}
