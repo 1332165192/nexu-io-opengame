@@ -1263,7 +1263,16 @@
     "This Agent can’t generate AI images, video or audio here. Switch to Codex, Claude Code or OpenCode to create media.": "这个 Agent 在这里不能生成 AI 图片、视频和音频。需要素材时请切换到 Codex、Claude Code 或 OpenCode。",
     "Can’t generate AI media": "不能生成 AI 素材",
     "Switch to {agent}": "切换到 {agent}",
-    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "这个 Agent 在这里不能生成 AI 图片、视频和音频。需要素材时请切换到 {agent}。"
+    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "这个 Agent 在这里不能生成 AI 图片、视频和音频。需要素材时请切换到 {agent}。",
+    "Commands": "命令",
+    "Compact": "压缩上下文",
+    "Compact older conversation history": "压缩较早的对话历史",
+    "Download this session log as a ZIP archive": "将当前会话日志打包为 ZIP 下载",
+    "Record feedback about this session": "记录对本次会话的反馈意见",
+    "Conversations": "对话记录",
+    "Agent session was interrupted. Send a message to continue.": "Agent 会话已中断，发送消息即可继续。",
+    "Agent interrupted the turn before finishing. Click Continue to resume.": "Agent 在完成前中断了本轮回复，点击「继续」即可恢复。",
+    "Server restarted while the Agent was running. Click Continue to resume from where it left off.": "Agent 运行期间服务已重启，点击「继续」即可从中断处恢复。"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2529,7 +2538,16 @@
     "This Agent can’t generate AI images, video or audio here. Switch to Codex, Claude Code or OpenCode to create media.": "このエージェントはここで AI の画像・動画・音声を生成できません。素材が必要な場合は Codex、Claude Code、OpenCode に切り替えてください。",
     "Can’t generate AI media": "AI 素材を生成できません",
     "Switch to {agent}": "{agent} に切り替え",
-    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "このエージェントはここで AI の画像・動画・音声を生成できません。素材が必要な場合は {agent} に切り替えてください。"
+    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "このエージェントはここで AI の画像・動画・音声を生成できません。素材が必要な場合は {agent} に切り替えてください。",
+    "Commands": "コマンド",
+    "Compact": "履歴を圧縮",
+    "Compact older conversation history": "古い会話履歴を圧縮する",
+    "Download this session log as a ZIP archive": "このセッションログを ZIP 形式でダウンロード",
+    "Record feedback about this session": "このセッションに関するフィードバックを記録",
+    "Conversations": "会話",
+    "Agent session was interrupted. Send a message to continue.": "Agent セッションが中断されました。メッセージを送信して続行してください。",
+    "Agent interrupted the turn before finishing. Click Continue to resume.": "Agent が完了前にターンを中断しました。「続行」をクリックして再開してください。",
+    "Server restarted while the Agent was running. Click Continue to resume from where it left off.": "Agent の実行中にサーバーが再起動しました。「続行」をクリックして中断箇所から再開してください。"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3795,7 +3813,16 @@
     "This Agent can’t generate AI images, video or audio here. Switch to Codex, Claude Code or OpenCode to create media.": "이 에이전트는 여기서 AI 이미지, 동영상, 오디오를 생성할 수 없습니다. 미디어가 필요하면 Codex, Claude Code 또는 OpenCode로 전환하세요.",
     "Can’t generate AI media": "AI 미디어 생성 불가",
     "Switch to {agent}": "{agent}(으)로 전환",
-    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "이 에이전트는 여기서 AI 이미지, 동영상, 오디오를 생성할 수 없습니다. 미디어가 필요하면 {agent}(으)로 전환하세요."
+    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "이 에이전트는 여기서 AI 이미지, 동영상, 오디오를 생성할 수 없습니다. 미디어가 필요하면 {agent}(으)로 전환하세요.",
+    "Commands": "명령",
+    "Compact": "대화 압축",
+    "Compact older conversation history": "이전 대화 기록 압축",
+    "Download this session log as a ZIP archive": "이 세션 로그를 ZIP 파일로 다운로드",
+    "Record feedback about this session": "이 세션에 대한 피드백 남기기",
+    "Conversations": "대화",
+    "Agent session was interrupted. Send a message to continue.": "Agent 세션이 중단되었습니다. 계속하려면 메시지를 보내세요.",
+    "Agent interrupted the turn before finishing. Click Continue to resume.": "Agent가 완료 전에 응답을 중단했습니다. [계속]을 눌러 재개하세요.",
+    "Server restarted while the Agent was running. Click Continue to resume from where it left off.": "Agent 실행 중 서버가 다시 시작되었습니다. [계속]을 눌러 중단된 지점부터 이어서 진행하세요."
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -5067,7 +5094,16 @@
     "This Agent can’t generate AI images, video or audio here. Switch to Codex, Claude Code or OpenCode to create media.": "Dieser Agent kann hier keine KI-Bilder, -Videos oder -Audios erzeugen. Wechsle für Medien zu Codex, Claude Code oder OpenCode.",
     "Can’t generate AI media": "Keine KI-Medien",
     "Switch to {agent}": "Zu {agent} wechseln",
-    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "Dieser Agent kann hier keine KI-Bilder, -Videos oder -Audios erzeugen. Wechsle für Medien zu {agent}."
+    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "Dieser Agent kann hier keine KI-Bilder, -Videos oder -Audios erzeugen. Wechsle für Medien zu {agent}.",
+    "Commands": "Befehle",
+    "Compact": "Komprimieren",
+    "Compact older conversation history": "Älteren Gesprächsverlauf komprimieren",
+    "Download this session log as a ZIP archive": "Dieses Sitzungsprotokoll als ZIP-Archiv herunterladen",
+    "Record feedback about this session": "Feedback zu dieser Sitzung erfassen",
+    "Conversations": "Unterhaltungen",
+    "Agent session was interrupted. Send a message to continue.": "Die Agent-Sitzung wurde unterbrochen. Senden Sie eine Nachricht, um fortzufahren.",
+    "Agent interrupted the turn before finishing. Click Continue to resume.": "Der Agent hat den Schritt vor dem Abschluss unterbrochen. Klicken Sie auf „Weiter“, um fortzufahren.",
+    "Server restarted while the Agent was running. Click Continue to resume from where it left off.": "Der Server wurde neu gestartet, während der Agent lief. Klicken Sie auf „Weiter“, um an der unterbrochenen Stelle fortzufahren."
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -6339,7 +6375,16 @@
     "This Agent can’t generate AI images, video or audio here. Switch to Codex, Claude Code or OpenCode to create media.": "Cet agent ne peut pas générer d’images, de vidéos ni d’audio IA ici. Passez à Codex, Claude Code ou OpenCode pour créer des médias.",
     "Can’t generate AI media": "Pas de médias IA",
     "Switch to {agent}": "Passer à {agent}",
-    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "Cet agent ne peut pas générer d’images, de vidéos ni d’audio IA ici. Passez à {agent} pour créer des médias."
+    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "Cet agent ne peut pas générer d’images, de vidéos ni d’audio IA ici. Passez à {agent} pour créer des médias.",
+    "Commands": "Commandes",
+    "Compact": "Compacter",
+    "Compact older conversation history": "Compacter l’historique ancien de la conversation",
+    "Download this session log as a ZIP archive": "Télécharger le journal de cette session en archive ZIP",
+    "Record feedback about this session": "Enregistrer un retour sur cette session",
+    "Conversations": "Conversations",
+    "Agent session was interrupted. Send a message to continue.": "La session de l’Agent a été interrompue. Envoyez un message pour continuer.",
+    "Agent interrupted the turn before finishing. Click Continue to resume.": "L’Agent a interrompu le tour avant de terminer. Cliquez sur « Continuer » pour reprendre.",
+    "Server restarted while the Agent was running. Click Continue to resume from where it left off.": "Le serveur a redémarré pendant l’exécution de l’Agent. Cliquez sur « Continuer » pour reprendre là où il s’est arrêté."
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7610,7 +7655,16 @@
     "This Agent can’t generate AI images, video or audio here. Switch to Codex, Claude Code or OpenCode to create media.": "Этот агент не может создавать здесь ИИ-изображения, видео и аудио. Для медиа переключитесь на Codex, Claude Code или OpenCode.",
     "Can’t generate AI media": "Без ИИ-медиа",
     "Switch to {agent}": "Переключиться на {agent}",
-    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "Этот агент не может создавать здесь ИИ-изображения, видео и аудио. Для медиа переключитесь на {agent}."
+    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "Этот агент не может создавать здесь ИИ-изображения, видео и аудио. Для медиа переключитесь на {agent}.",
+    "Commands": "Команды",
+    "Compact": "Сжать контекст",
+    "Compact older conversation history": "Сжать раннюю историю разговора",
+    "Download this session log as a ZIP archive": "Скачать журнал этой сессии в виде ZIP-архива",
+    "Record feedback about this session": "Оставить отзыв об этой сессии",
+    "Conversations": "Диалоги",
+    "Agent session was interrupted. Send a message to continue.": "Сессия агента прервана. Отправьте сообщение, чтобы продолжить.",
+    "Agent interrupted the turn before finishing. Click Continue to resume.": "Агент прервал шаг до завершения. Нажмите «Продолжить», чтобы возобновить.",
+    "Server restarted while the Agent was running. Click Continue to resume from where it left off.": "Сервер перезапустился во время работы агента. Нажмите «Продолжить», чтобы возобновить с места остановки."
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -8882,7 +8936,16 @@
     "This Agent can’t generate AI images, video or audio here. Switch to Codex, Claude Code or OpenCode to create media.": "Este agente no puede generar imágenes, vídeo ni audio con IA aquí. Cambia a Codex, Claude Code u OpenCode para crear contenido multimedia.",
     "Can’t generate AI media": "Sin medios con IA",
     "Switch to {agent}": "Cambiar a {agent}",
-    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "Este agente no puede generar imágenes, vídeo ni audio con IA aquí. Cambia a {agent} para crear contenido multimedia."
+    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "Este agente no puede generar imágenes, vídeo ni audio con IA aquí. Cambia a {agent} para crear contenido multimedia.",
+    "Commands": "Comandos",
+    "Compact": "Compactar",
+    "Compact older conversation history": "Compactar el historial anterior de la conversación",
+    "Download this session log as a ZIP archive": "Descargar el registro de esta sesión como archivo ZIP",
+    "Record feedback about this session": "Registrar comentarios sobre esta sesión",
+    "Conversations": "Conversaciones",
+    "Agent session was interrupted. Send a message to continue.": "La sesión del Agente se interrumpió. Envía un mensaje para continuar.",
+    "Agent interrupted the turn before finishing. Click Continue to resume.": "El Agente interrumpió el turno antes de terminar. Haz clic en «Continuar» para reanudar.",
+    "Server restarted while the Agent was running. Click Continue to resume from where it left off.": "El servidor se reinició mientras el Agente estaba en ejecución. Haz clic en «Continuar» para reanudar donde se quedó."
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -10154,7 +10217,16 @@
     "This Agent can’t generate AI images, video or audio here. Switch to Codex, Claude Code or OpenCode to create media.": "Este agente não pode gerar imagens, vídeos ou áudio com IA aqui. Mude para Codex, Claude Code ou OpenCode para criar mídia.",
     "Can’t generate AI media": "Sem mídia com IA",
     "Switch to {agent}": "Mudar para {agent}",
-    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "Este agente não pode gerar imagens, vídeos ou áudio com IA aqui. Mude para {agent} para criar mídia."
+    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "Este agente não pode gerar imagens, vídeos ou áudio com IA aqui. Mude para {agent} para criar mídia.",
+    "Commands": "Comandos",
+    "Compact": "Compactar",
+    "Compact older conversation history": "Compactar histórico anterior da conversa",
+    "Download this session log as a ZIP archive": "Baixar o registro desta sessão como arquivo ZIP",
+    "Record feedback about this session": "Registrar feedback sobre esta sessão",
+    "Conversations": "Conversas",
+    "Agent session was interrupted. Send a message to continue.": "A sessão do Agent foi interrompida. Envie uma mensagem para continuar.",
+    "Agent interrupted the turn before finishing. Click Continue to resume.": "O Agent interrompeu a etapa antes de concluir. Clique em “Continuar” para retomar.",
+    "Server restarted while the Agent was running. Click Continue to resume from where it left off.": "O servidor foi reiniciado enquanto o Agent estava em execução. Clique em “Continuar” para retomar de onde parou."
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -11426,7 +11498,16 @@
     "This Agent can’t generate AI images, video or audio here. Switch to Codex, Claude Code or OpenCode to create media.": "Questo agente non può generare qui immagini, video o audio con l’IA. Passa a Codex, Claude Code o OpenCode per creare contenuti multimediali.",
     "Can’t generate AI media": "Nessun media IA",
     "Switch to {agent}": "Passa a {agent}",
-    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "Questo agente non può generare qui immagini, video o audio con l’IA. Passa a {agent} per creare contenuti multimediali."
+    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "Questo agente non può generare qui immagini, video o audio con l’IA. Passa a {agent} per creare contenuti multimediali.",
+    "Commands": "Comandi",
+    "Compact": "Compatta",
+    "Compact older conversation history": "Compatta la cronologia precedente della conversazione",
+    "Download this session log as a ZIP archive": "Scarica il log di questa sessione come archivio ZIP",
+    "Record feedback about this session": "Registra un feedback su questa sessione",
+    "Conversations": "Conversazioni",
+    "Agent session was interrupted. Send a message to continue.": "La sessione dell’Agent è stata interrotta. Invia un messaggio per continuare.",
+    "Agent interrupted the turn before finishing. Click Continue to resume.": "L’Agent ha interrotto il turno prima del completamento. Fai clic su «Continua» per riprendere.",
+    "Server restarted while the Agent was running. Click Continue to resume from where it left off.": "Il server si è riavviato mentre l’Agent era in esecuzione. Fai clic su «Continua» per riprendere dal punto di interruzione."
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -12692,6 +12773,15 @@
     "This Agent can’t generate AI images, video or audio here. Switch to Codex, Claude Code or OpenCode to create media.": "Bu ajan burada yapay zekâ görseli, videosu veya sesi üretemez. Medya için Codex, Claude Code veya OpenCode'a geçin.",
     "Can’t generate AI media": "YZ medyası üretemez",
     "Switch to {agent}": "{agent} ajanına geç",
-    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "Bu ajan burada yapay zekâ görseli, videosu veya sesi üretemez. Medya için {agent} ajanına geçin."
+    "This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.": "Bu ajan burada yapay zekâ görseli, videosu veya sesi üretemez. Medya için {agent} ajanına geçin.",
+    "Commands": "Komutlar",
+    "Compact": "Sıkıştır",
+    "Compact older conversation history": "Eski sohbet geçmişini sıkıştır",
+    "Download this session log as a ZIP archive": "Bu oturum günlüğünü ZIP arşivi olarak indir",
+    "Record feedback about this session": "Bu oturum hakkında geri bildirim kaydet",
+    "Conversations": "Sohbetler",
+    "Agent session was interrupted. Send a message to continue.": "Agent oturumu kesintiye uğradı. Devam etmek için bir mesaj gönderin.",
+    "Agent interrupted the turn before finishing. Click Continue to resume.": "Agent adımı tamamlamadan durdurdu. Devam etmek için “Devam”a tıklayın.",
+    "Server restarted while the Agent was running. Click Continue to resume from where it left off.": "Agent çalışırken sunucu yeniden başlatıldı. Kaldığı yerden devam etmek için “Devam”a tıklayın."
   }
 }

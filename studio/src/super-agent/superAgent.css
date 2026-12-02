@@ -384,8 +384,8 @@
 }
 
 .om-sa-chat-row .om-badge.om-sa-chat-status-badge {
-  min-inline-size: 0;
-  max-inline-size: 50%;
+  flex-shrink: 0;
+  white-space: nowrap;
   border: 0;
   border-radius: var(--motion-radius-full);
   padding: 1px var(--motion-space-6);
@@ -407,8 +407,7 @@
 }
 
 .om-sa-chat-status-badge > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -428,7 +427,7 @@
 }
 
 .om-sa-chat-title {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -10153,6 +10152,10 @@
   color: var(--motion-muted);
   padding: 0 4px;
   white-space: nowrap;
+}
+
+.om-sa-lightbox-control-group .om-sa-lightbox-counter {
+  background: transparent;
 }
 
 .om-sa-lightbox-zoom-readout {

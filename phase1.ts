@@ -355,18 +355,7 @@ export class Phase1Service {
     }
     if (name === 'motion_get_project') {
       if (args.cursor || args.trashed !== undefined) throw new ToolInputError('cursor and trashed are for project lists', args.cursor ? 'cursor' : 'trashed', 'invalid_combination');
-      if (args.sessionId && !this.store.projectCatalog().sessions!.some(session => session.id === args.sessionId && session.artifacts.some(artifact => artifact.projectId === args.projectId))) throw new Error('PROJECT_SESSION_MISMATCH');
-      if (args.workId) {
-        if (args.file || args.exportJobId || args.expectedRevision) throw new ToolInputError('workId cannot combine file or export queries', 'workId', 'invalid_combination');
-        this.store.forProject(args.projectId);
-        return {
-          projectId: args.projectId,
-          inlineWork: await this.workRounds.read(args.projectId, args.workId),
-          ...(args.includeVideo ? { _inlineMedia: await this.workRounds.media(args.projectId, args.workId) } : {}),
-        };
-      }
-      if (args.includeVideo) throw new ToolInputError('includeVideo requires workId', 'workId', 'missing');
-      return this.motion.detail(args.projectId, args);
+      return this.motion.readProject(args.projectId, args);
     }
     if (name === 'motion_list_versions') return this.motion.listVersions(args.projectId, args);
     if (name === 'motion_create_project') return this.motion.createProject(args);

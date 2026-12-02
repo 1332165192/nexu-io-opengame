@@ -442,7 +442,7 @@ function stripRedundantDeliverableInlineLinks(text: string, deliverables: SuperA
   );
 }
 
-function formatConsumerChatError(rawError: string, t: Translate): { summary: string; detail?: string } {
+export function formatConsumerChatError(rawError: string, t: Translate): { summary: string; detail?: string } {
   const trimmed = rawError.trim();
   if (/thread\s+[0-9a-f-]+\s+already has an active writer/i.test(trimmed)) {
     return {
@@ -454,6 +454,21 @@ function formatConsumerChatError(rawError: string, t: Translate): { summary: str
     return {
       summary: t('Connection to the local Agent service was interrupted. Check your Agent status and click Continue.'),
       detail: trimmed,
+    };
+  }
+  if (/^Agent session was interrupted\.?\s*Send a message to continue\.?$/i.test(trimmed)) {
+    return {
+      summary: t('Agent session was interrupted. Send a message to continue.'),
+    };
+  }
+  if (/^Agent interrupted the turn before finishing\.?\s*Click Continue to resume\.?$/i.test(trimmed)) {
+    return {
+      summary: t('Agent interrupted the turn before finishing. Click Continue to resume.'),
+    };
+  }
+  if (/^Server restarted while the Agent was running\.?\s*Click Continue to resume from where it left off\.?$/i.test(trimmed)) {
+    return {
+      summary: t('Server restarted while the Agent was running. Click Continue to resume from where it left off.'),
     };
   }
   return { summary: trimmed };
