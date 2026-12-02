@@ -3094,7 +3094,29 @@
       "https://fable52.games/thumbs/cold-smoke.jpg",
       "https://fable52.games/thumbs/crystal-tower-defense.jpg"
     ],
-    "topicId": "ai-built-overnight"
+    "topicId": "ai-built-overnight",
+    "keyPoints": {
+      "en": [
+        "Fable52.games hosts games an AI model built from a single prompt, each one self-contained HTML file with no external assets: procedural WebGL/Three.js geometry, canvas-drawn textures, Web Audio sound.",
+        "The example the author cites is Saltline, a 1.4MB 3D container-port shooter from an 8-hour autonomous build.",
+        "Each game page switches between the live game, the exact prompt and the raw HTML source, and shows build time, file size and token/cost estimates.",
+        "Untrusted games run in a sandboxed iframe without allow-same-origin, served from an isolated endpoint with a strict CSP, so they can lock the mouse but cannot touch the site's DOM, cookies or storage.",
+        "Stack: Cloudflare Workers (Next.js/OpenNext), D1 for metadata and R2 for the files. Front-page traffic blew through the Workers free tier; the fix was a paid plan and serving the HTML from a cached R2 route.",
+        "Free, no login; submissions are open for files under 10MB. After criticism that some entries had no prompt, the author made the prompt mandatory for new submissions and planned a prompt-only filter."
+      ],
+      "zh-CN": [
+        "Fable52.games 收录 AI 靠一次提示生成的游戏，每款只有一个不带外部资源的 HTML 文件：WebGL/Three.js 程序化建模，贴图运行时画在 canvas 上，声音用 Web Audio 合成。",
+        "作者举的例子是 Saltline：AI 自主跑了 8 小时做出的 3D 集装箱码头射击游戏，文件 1.4MB。",
+        "每款游戏页可在试玩、原始提示词、HTML 源码之间切换，并标出生成耗时、文件大小、token 与成本估算。",
+        "投稿游戏放在不带 allow-same-origin 的沙箱 iframe 里，由独立端点加严格 CSP 提供；可以锁定鼠标，但碰不到主站的 DOM、cookie 和存储。",
+        "技术栈：Cloudflare Workers（Next.js/OpenNext）、D1 存元数据、R2 存文件。上 HN 首页后流量冲破 Workers 免费额度，作者升级套餐并改由 R2 缓存路由直接提供文件。",
+        "免费、不用登录，可投稿 10MB 以内的单文件游戏。被指出部分作品没附提示词后，作者决定新投稿必须附，并打算加「只看有提示词」的筛选。"
+      ]
+    },
+    "excerpt": {
+      "text": "everything ships inside a single, self-contained .html file with zero external assets",
+      "lang": "en"
+    }
   },
   {
     "id": "v2ex-milky-frog-seed-plan-300-dau-first-ad-day-3-7-yuan",
@@ -3358,7 +3380,29 @@
       "https://howtomarketagame.com/wp-content/uploads/2026/11/image-3.png",
       "https://howtomarketagame.com/wp-content/uploads/2026/11/image-8-1024x575.png"
     ],
-    "topicId": "ai-built-overnight"
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Zukowski's baseline is unchanged: put the Steam page up early (6 months minimum), release a demo, do Steam Next Fest, launch with as many wishlists as possible. The first quality demo out wins; later ones get called clones.",
+        "Sign 1: the game rests on a gimmick, one clever mechanic that satisfies after a single try. His example is Don't Scream, which wisely shipped with no demo after only 2 weeks of marketing.",
+        "Sign 2: the art is not a differentiator. Realistic simulation and tidy-up games are easy to copy; a bold mixed style like Drunken Goddess Reflux cannot be passed off as coincidence.",
+        "Sign 3: the design sits inside a well-worn genre, such as idle games, where players can already guess every system from one screenshot.",
+        "Sign 4: content comes from simple systems rather than hand-crafted or surprising depth; Dwarf Fortress is systems-driven but could not be cloned from screenshots.",
+        "If your game matches, stay quiet and keep a finished demo ready to release the moment clones appear. He points to 2024's Banana: the copycats Egg, Burger and Dollar all failed."
+      ],
+      "zh-CN": [
+        "Zukowski 的基本打法不变：商店页尽早上线（至少提前 6 个月）、出试玩、参加 Steam 新品节、带着尽量多的愿望单发售。先拿出高质量试玩的赢，后来的会被叫作「抄袭」。",
+        "信号一：游戏靠一个噱头，玩一次就满足。例子是《Don't Scream》，它明智地没出试玩，只宣传 2 周就发售。",
+        "信号二：美术没有辨识度。写实的模拟类、整理类最容易被仿；像《Drunken Goddess Reflux》那样大胆混搭的画风，仿了没法说是巧合。",
+        "信号三：玩法完全落在成熟品类里，比如放置游戏，玩家看一张图就能猜到全部系统。",
+        "信号四：内容由简单的系统拼出来，没有手工打磨或出人意料的深度；《矮人要塞》同样靠系统驱动，但光看截图抄不走。",
+        "符合这些信号的，先别声张，把试玩版做好压在手里，仿品一出现就发布。他还提到 2024 年的《Banana》：跟风的 Egg、Burger、Dollar 都没成。"
+      ]
+    },
+    "excerpt": {
+      "text": "I firmly believe that the first game to get a QUALITY demo out will be the winner and all other games will be called “clones.”",
+      "lang": "en"
+    }
   },
   {
     "id": "reddit-launch-with-two-wishlists-to-avoid-ai-clones",
@@ -3451,7 +3495,29 @@
       "https://notesbylex.com/_media/aidens-revenge/scan-battle-wagon.jpg",
       "https://notesbylex.com/_media/aidens-revenge/scan-villains.jpg"
     ],
-    "topicId": "ai-built-overnight"
+    "topicId": "ai-built-overnight",
+    "keyPoints": {
+      "en": [
+        "The nephew drew the design himself: 5 family heroes, 12 numbered bosses and a loose story. A first version shipped for his birthday in June but was only fun for a couple of minutes.",
+        "One prompt before bed: finish the game, make it feel like a Ninja Turtles arcade beat 'em up, with image and sound-effect API keys and the scanned drawings supplied.",
+        "By morning the agent had thrown away most of the old code and rewritten the game, generating roughly 175 images and 140 audio clips, plus cutscenes, smashable crates and an ending nobody asked for.",
+        "The reasoning traces show it wrote a bot that played all twelve stages in a headless browser and checked the screenshots for problems.",
+        "Playtests with four PS4 controllers on a MacBook led to follow-up requests; unlockable family members, added from a few photos each, took the roster from 5 heroes to 18.",
+        "Final tally: about 600 Claude requests over two days (320M tokens read from cache, 19M written, 1M output), about 500 images, 11 music tracks, about 100 sound effects and 90 announcer lines."
+      ],
+      "zh-CN": [
+        "侄子自己画了设计稿：5 个家人英雄、12 个编号 Boss 和大致剧情。6 月生日时先交了一版，但玩两分钟就没意思了。",
+        "睡前只给了一段提示：把游戏做完，做出忍者神龟街机清版的感觉，并给了生图和音效的接口密钥，以及手绘稿扫描件。",
+        "早上醒来，AI 已丢掉大部分旧代码重写，生成约 175 张图和 140 段音频，还自己加了过场动画、可打碎的箱子和结局。",
+        "从推理记录看，它写了一个自动玩游戏的脚本，在无界面浏览器里跑完 12 关，再检查截图找问题。",
+        "接上 4 个 PS4 手柄在 MacBook 上试玩后继续提需求；每位家人给几张照片就做成可解锁角色，英雄从 5 个加到 18 个。",
+        "总消耗：两天约 600 次 Claude 请求（缓存读取 3.2 亿 token、写入 1900 万、输出 100 万），约 500 张图，11 首配乐、约 100 个音效、90 句播报。"
+      ]
+    },
+    "excerpt": {
+      "text": "It generated roughly 175 images and 140 audio clips.",
+      "lang": "en"
+    }
   },
   {
     "id": "roblox-iarc-age-ratings-australia-2027",
@@ -3600,7 +3666,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "roblox-creator-updates"
+    "topicId": "roblox-creator-updates",
+    "keyPoints": {
+      "en": [
+        "David Baszucki says Roblox is now paying creators north of $1.5 billion a year.",
+        "The interviewer notes the Roblox Card and Wallet will replace the existing DevEx cash-out programme next year; Baszucki calls them only the first step toward more liquidity and transparency for creators.",
+        "On standalone releases: creators asked whether a game could be both an iOS app and inside Roblox with cross-play, or exported as a PC executable. He says increasingly yes, a first release is coming, no date.",
+        "By his maths, what runs on Roblox is roughly 3.5% to 4% of a $200 billion games market; the stated goal is 10% and beyond.",
+        "On AI-made game farms: discovery is being built for a world with 100 times more games published per day or per hour than now.",
+        "Roblox Build is in testing in Serbia, Singapore, Thailand and New Zealand. A footnote adds that over 42,000 creators are in DevEx, with a median of about $1,500 for the 12 months to June 30, 2026."
+      ],
+      "zh-CN": [
+        "Roblox CEO David Baszucki 说，平台每年付给创作者的钱已经超过 15 亿美元。",
+        "主持人提到 Roblox Card 和 Wallet 明年将取代现有的 DevEx 提现计划；Baszucki 说这只是让创作者收入更透明、更易流动的第一步。",
+        "关于独立发布：创作者问能否让游戏既是独立 iOS 应用又在 Roblox 里并且互通，或导出 PC 可执行文件。他说越来越倾向于可以，首个版本在路上，不给日期。",
+        "他自己算的账：全球游戏市场约 2000 亿美元，跑在 Roblox 上的大约占 3.5%–4%，目标是 10% 以上。",
+        "谈到批量 AI 游戏农场：推荐系统要按「每天或每小时发布的游戏比现在多 100 倍」来设计。",
+        "Roblox Build 正在塞尔维亚、新加坡、泰国、新西兰测试。文末脚注：参加 DevEx 的创作者超过 4.2 万人，截至 2026 年 6 月 30 日的 12 个月里，收入中位数约 1,500 美元。"
+      ]
+    },
+    "excerpt": {
+      "text": "We’re moving north of $1.5 billion to creators every year.",
+      "lang": "en"
+    }
   },
   {
     "id": "roblox-ban-lists-cross-game-2027",
@@ -3979,7 +4067,30 @@
       "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fxz7tb132efgiu4cpq4y0.jpg",
       "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2F44y7nwl1a9qymzbcud8b.jpg"
     ],
-    "topicId": "ai-as-gameplay"
+    "topicId": "ai-as-gameplay",
+    "keyPoints": {
+      "en": [
+        "53 days and about 51,000 logged calls cost $337.21 in total, or $6.36 a day: 63% text, 28% images, 8% audio and 0.6% classifiers. About 6 unique users play per day.",
+        "A real game of 50 turns or more averages $1.49 ($1.03 text, $0.32 images, $0.13 voice) across about 165 AI turns. Each of the 651 free users may spend up to $5 of his money a day.",
+        "Free games cap bots by measured cost per turn: unlimited up to 0.3 cents, 3 bots up to 1 cent, 1 bot up to 2 cents, paid only above. Free-tier cost per turn fell from 0.91 to 0.50 cents after the switch.",
+        "Rate cards mislead: Grok 4.7 cost 2.7x what its token price implied because about 94% of its output was reasoning; Claude Sonnet 5.5 cost 17 times as much per turn as Haiku 5.5.",
+        "Only 29% of input tokens were served from cache. The median gap between a bot's calls is 4 minutes, and switching to JSON output wipes the cache on OpenAI, Google, Mistral and Meta (0-3%).",
+        "97 games ended before 10 turns and cost $17.40, of which $14.62 was images. Classifiers were 24% of all calls but only $1.96."
+      ],
+      "zh-CN": [
+        "53 天、约 5.1 万次调用共花 337.21 美元，日均 6.36 美元：文字 63%、图片 28%、语音 8%、分类器 0.6%。每天约 6 个独立用户在玩。",
+        "一局完整游戏（50 回合以上）平均 1.49 美元：文字 1.03、图片 0.32、语音 0.13，约 165 次 AI 回合。651 个免费用户每人每天最多可花他 5 美元。",
+        "免费局按实测的单回合成本限制机器人数量：0.3 美分以内不限，1 美分以内 3 个，2 美分以内 1 个，更贵的仅付费可用。改用实测后，免费档单回合成本从 0.91 降到 0.50 美分。",
+        "标价不可靠：Grok 4.7 实际成本是按 token 单价估算的 2.7 倍，因为约 94% 的输出是推理；Sonnet 5.5 每回合的成本是 Haiku 5.5 的 17 倍。",
+        "只有 29% 的输入 token 命中缓存。同一机器人两次调用的间隔中位数是 4 分钟；一切到 JSON 输出，OpenAI、Google、Mistral、Meta 的缓存命中只剩 0–3%。",
+        "97 局不到 10 回合就结束，白花 17.40 美元，其中 14.62 美元是图片。分类器占全部调用的 24%，只花了 1.96 美元。"
+      ]
+    },
+    "excerpt": {
+      "text": "In practice, only 29% of my input tokens were served from cache.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://media2.dev.to/dynamic/image/width=90,height=90,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Fuser%2Fprofile_image%2F3977796%2Fae90bc0b-4f01-4909-9094-3f9111cfca1e.png"
   },
   {
     "id": "hn-ghana-street-games-browser-arcade",
@@ -4396,7 +4507,29 @@
     "images": [
       "https://clan.fastly.steamstatic.com/images/4145017/8d97562f419d0a2762fbbf39dddd8f155659e53d.jpg"
     ],
-    "topicId": "steam-rules"
+    "topicId": "steam-rules",
+    "keyPoints": {
+      "en": [
+        "A new personalised section next to the \"More like this\" carousel highlights a few games from the sale event that are recommended for that visitor.",
+        "The event banner across the top of game pages is removed; Valve says some games sat in so many events that almost every visitor saw a banner blocking key information.",
+        "If a game is in several events at once, Steam shows the event containing the most games highly recommended for that player.",
+        "The section can appear only during the first two weeks after the sale starts, or until the sale ends if that is sooner.",
+        "Developers can see the traffic in Steamworks under \"Other Product Pages\" then \"More from sale events\".",
+        "The format covers publisher sales, themed and regional sales run by other developers, and third-party showcases. A game added without permission can be removed through a Steamworks support ticket."
+      ],
+      "zh-CN": [
+        "商店页「更多类似产品」旁新增一个个性化栏目，从该促销活动里挑几款适合当前访客的游戏展示。",
+        "原先横在游戏页顶部的活动横幅取消；Valve 说有些游戏一年参加太多活动，几乎每个访客都会看到横幅，挡住了关键信息。",
+        "一款游戏同时参加多个活动时，优先展示对该玩家「强烈推荐」游戏最多的那个活动。",
+        "这个栏目只在活动开始后的前两周内出现；活动不足两周的，到活动结束为止。",
+        "开发者可在 Steamworks 流量报告的 Other Product Pages → More from sale events 查看带来的曝光和访问。",
+        "新形式适用于发行商特卖、其他开发者组织的主题或地区特卖，以及第三方展示活动。游戏未经同意被拉进活动的，可提工单要求移除。"
+      ]
+    },
+    "excerpt": {
+      "text": "So, we're removing these banners to help players focus on what they are looking for on a store page.",
+      "lang": "en"
+    }
   },
   {
     "id": "poki-spotlight-sort-the-court",
@@ -4433,14 +4566,36 @@
       "https://hub.poki-cdn.com/cdn-cgi/image/f=auto,q=78,width=400,fit=cover/File_02a0e8edd2.png",
       "https://hub.poki-cdn.com/cdn-cgi/image/f=auto,q=78,width=400,fit=cover/Screenshot_2026_11_04_at_12_46_08_26d2e9c921.png"
     ],
-    "topicId": "web-game-homes"
+    "topicId": "web-game-homes",
+    "keyPoints": {
+      "en": [
+        "Sort the Court began as a 72-hour Ludum Dare 34 entry in December 2015, built around the jam themes \"growing\" and \"two buttons\".",
+        "It reached 7 million plays on its launch platforms and more than 100 million YouTube views from creators such as Markiplier and Jacksepticeye.",
+        "Graeme Borland rebuilt it in Unity for Poki, bringing it to mobile for the first time with side quests, a new interface, more languages and progress that follows players across devices.",
+        "Nearly half of Poki's players are on mobile, so the interface was redone for dynamic resizing, including switching between landscape and portrait mid-game, with the yes and no buttons as large as possible.",
+        "Monetisation is rewarded ads only: at the end of each in-game day, a placement Poki's team suggested, players can continue as normal or watch an ad to boost one kingdom stat.",
+        "Borland has since announced a new studio, Shining Feeling."
+      ],
+      "zh-CN": [
+        "《Sort the Court》最早是 2015 年 12 月 Ludum Dare 34 上 72 小时做出来的作品，对应当届主题「成长」和「两个按钮」。",
+        "它在首发平台累计 700 万次游玩，Markiplier、Jacksepticeye 等头部主播带来的 YouTube 播放超过 1 亿。",
+        "作者 Graeme Borland 用 Unity 为 Poki 重做，首次上手机；新增支线任务、新界面、更多语言，进度可跨设备同步。",
+        "Poki 近一半玩家在手机上，所以界面按动态尺寸重排，游戏中横竖屏切换也要正常，并把「是」「否」两个按钮做到尽量大。",
+        "变现只用激励视频：每个游戏日结束时（Poki 团队建议的位置），玩家可以直接进入下一天，也可以看一条广告给王国的一项数值加成。",
+        "Borland 之后宣布成立新工作室 Shining Feeling。"
+      ]
+    },
+    "excerpt": {
+      "text": "amassing 7 million plays on launch platforms, and more than 100 million YouTube views",
+      "lang": "en"
+    }
   },
   {
     "id": "steam-pre-release-review-checklist",
     "type": "howto",
     "title": {
-      "en": "Steam adds new items to the pre-release review checklist",
-      "zh-CN": "Steam 提审清单新增要求：先通过 Steam 跑 5 分钟"
+      "en": "Steam now requires 5 minutes of playtime through Steam before build review",
+      "zh-CN": "Steam 提审清单新增要求：先通过 Steam 跑满 5 分钟"
     },
     "summary": {
       "en": "Before submitting a build, someone must launch it through Steam for at least 5 minutes within the past 7 days.",
@@ -4468,7 +4623,29 @@
     "images": [
       "https://clan.fastly.steamstatic.com/images/4145017/47b5632b4479186332c554684baa3b4d08018489.jpg"
     ],
-    "topicId": "steam-rules"
+    "topicId": "steam-rules",
+    "keyPoints": {
+      "en": [
+        "Valve says store page and build review submissions rose sharply in recent months. Build review normally takes 3-5 business days but is currently taking up to 12, largely because of re-reviews.",
+        "New checklist item: launch the game with Steam's Play button and run it for at least 5 minutes. Any user's playtime counts, within the past 7 days or since the last build if that is older.",
+        "You must now state which common redistributables (DirectX, Visual C++, .NET, XNA) Steam should install, or declare that the game needs none.",
+        "If Steam Cloud is listed as supported, a member of your partner group must have written a save file to it; leaving cloud sync in developer mode gets flagged.",
+        "Screenshots now have categories, and 5 of them must be categorised as gameplay; menus, concept art and cinematics are allowed if labelled, but marketing copy still is not.",
+        "Reviewers check three things: a clear, complete store page; a build that matches what the page promises (features, languages); and sensitive content, including AI use, disclosed in the content survey."
+      ],
+      "zh-CN": [
+        "Valve 称近几个月商店页和构建版本的提审量明显增加。构建审核通常 3–5 个工作日，目前最长要 12 个工作日，主要耗在返工复审上。",
+        "新增检查项：用 Steam 的「开始游戏」按钮启动并运行至少 5 分钟。任何账号的游玩时间都算，须在近 7 天内；若上次上传构建早于 7 天，则从那次算起。",
+        "需要声明游戏依赖哪些常用运行库（DirectX、Visual C++、.NET、XNA 等）由 Steam 自动安装，或声明都不需要。",
+        "标注支持 Steam 云存档的，须由合作伙伴组成员实际写入过一份存档；云同步仍停在开发者模式会被提示。",
+        "截图新增分类，至少 5 张要标为「实际游玩」；菜单、概念图、过场画面可以上传但须正确归类，截图里仍不能放营销文案。",
+        "审核主要看三点：商店页清晰完整；构建内容与商店页承诺一致（功能、语言）；敏感内容和 AI 使用情况已在内容调查里如实披露。"
+      ]
+    },
+    "excerpt": {
+      "text": "The playtime must be within the past 7 days, or since your last build if it was uploaded longer than 7 days ago.",
+      "lang": "en"
+    }
   },
   {
     "id": "gamediscoverco-probably-stolen-750k",
@@ -4504,7 +4681,30 @@
       "https://substackcdn.com/image/fetch/$s_!7CkV!,w_1200,h_675,c_fill,f_jpg,q_auto:good,fl_progressive:steep,g_auto/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F8d8a7086-5a86-42d2-bcad-3c03f17385c2_1000x563.jpeg",
       "https://substackcdn.com/image/fetch/$s_!imlV!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fdd761919-4ed8-45ba-a47b-43f1c74007bb_774x717.jpeg"
     ],
-    "topicId": "steam-rules"
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Tinybuild says Probably Stolen had sold 750k copies five days after its October 28 launch. It opened at 85k concurrent players and peaked at 165k, as a single-player, menu-heavy inventory game.",
+        "The demo already held 10-20k concurrent players, spiking to 40k. Of 180,000 playtest players, 45,000 spent more than 20 hours in it.",
+        "It is a rebuild of a pitched game, Deepspace Emporium: the publisher brought in a pixel artist for a whole new look and moved the setting from generic sci-fi to cyberpunk.",
+        "Made by one solo Canadian developer plus contractors for art, music, sound and UI: a remote team of under five who have never met in person.",
+        "Announced only in late August, it had 578,528 wishlist additions the day before launch. 51% of the 246k playtest activations came from China and 17% from the US.",
+        "Prices were set mostly by hand: 55 yuan (about $8.25) in China, a 59% discount on the US price, and around $7-8 in CIS, MENA, South Asia and Latin America; the US launch price was $17.99."
+      ],
+      "zh-CN": [
+        "发行商 Tinybuild 称《Probably Stolen》10 月 28 日发售后 5 天卖出 75 万份；首发同时在线 8.5 万，峰值 16.5 万，而它只是一款菜单很重的单机库存管理游戏。",
+        "试玩版就长期有 1–2 万人同时在线，最高冲到 4 万；18 万测试玩家里，有 4.5 万人玩了超过 20 小时。",
+        "它由一款找上门的游戏《Deepspace Emporium》重做而来：发行商请来像素画师换了整套美术，并把背景从泛科幻改成赛博朋克。",
+        "开发者是一位加拿大独立开发者，加上美术、音乐、音效、界面的外包，远程团队不到 5 人，彼此从没见过面。",
+        "8 月下旬才公布，发售前一天累计新增愿望单 578,528 个。24.6 万次测试激活里 51% 来自中国、17% 来自美国。",
+        "定价基本手动设定：中国区 55 元（约 8.25 美元），比美区低 59%；独联体、中东北非、南亚、拉美约 7–8 美元；美区首发价 17.99 美元。"
+      ]
+    },
+    "excerpt": {
+      "text": "But the game has sold 750k copies, as of yesterday, and is clearly going to do multi-millions.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://substack-post-media.s3.amazonaws.com/public/images/244e7504-ba40-4456-a60a-462c99128070_546x546.jpeg"
   },
   {
     "id": "show-hn-uncracked-city-llm-detective",
@@ -4539,7 +4739,29 @@
     "images": [
       "https://uncracked.city/og/en.png"
     ],
-    "topicId": "ai-as-gameplay"
+    "topicId": "ai-as-gameplay",
+    "keyPoints": {
+      "en": [
+        "Every case is set in a real city with real public places; the crime and the people are invented.",
+        "Cases come from a pipeline: the founder picks the idea and city, develops the pitch with Claude, approves it, then the engine generates the case and several models play detective to confirm it is solvable.",
+        "Each suspect knows only their own timeline, never the truth. A server-side harness keeps them on the storyline and blocks early confessions, so they can lie but cannot change the story.",
+        "Answers come from Haiku running on Lambda in about 1-2 seconds; suspects can be questioned by voice and reply in their own voices.",
+        "The founder pays for inference himself, puts the running cost at a few thousand a year, and says premium features depend on reach and retention.",
+        "About a month of work. Launched free on Android in six languages; the iOS version and a browser version at uncracked.city/play followed during the thread."
+      ],
+      "zh-CN": [
+        "每个案件都设在真实城市、真实的公共场所，案情和人物是虚构的。",
+        "案件按流程生产：作者选题和城市，和 Claude 一起打磨梗概，确认后由引擎生成案件，再让多个模型扮侦探试玩，确认能破案才上线。",
+        "每个嫌疑人只知道自己的时间线，不知道真相；服务器端有一层约束，防止跑题和提前招供，所以他们能撒谎但改不了剧情。",
+        "回答由部署在 Lambda 上的 Haiku 生成，约 1–2 秒返回；可以语音审问，嫌疑人用各自的声音回答。",
+        "推理费用目前由作者自己出，他说一年运行成本是几千；付费功能要看传播和留存情况再做。",
+        "大约做了一个月。安卓版免费上线，支持 6 种语言；讨论期间 iOS 版通过审核，还上线了网页版 uncracked.city/play。"
+      ]
+    },
+    "excerpt": {
+      "text": "Each suspect only knows their own timeline, never the truth.",
+      "lang": "en"
+    }
   },
   {
     "id": "defold-good-practices-web-games-poki",
@@ -4805,7 +5027,30 @@
       "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2F1rgvxy9lkuipxty87gwe.jpg",
       "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fpzpiqbve2g0jifzyfyiw.jpg"
     ],
-    "topicId": "ai-built-overnight"
+    "topicId": "ai-built-overnight",
+    "keyPoints": {
+      "en": [
+        "Episode 1, \"Hold Your Change\": find the right shop, buy the right item, count the change, dodge okadas, kekes and buses, outrun the neighbour's dog, and get home before Mama's patience runs out.",
+        "Stack: Three.js, Mixamo animations, Rapier physics, Vite + TypeScript, ElevenLabs voices, and a static site with a serverless backend. An AI coding agent wrote much of the code under her precise instructions.",
+        "On launch night she hit the host's free limit of 1,000 database writes a day; she moved to the $5 plan, stopped the dashboard from writing and batched the counts.",
+        "The game hung on \"Turn your phone sideways\" inside the in-app browsers of X, TikTok, Instagram and WhatsApp, which never report rotation: 188 bounces on the title screen. She rebuilt it to play upright.",
+        "First week: 140 games started and 40 new players; only 31% finished the first errand and only 2 games got through a full day of errands.",
+        "Her UI rules afterwards: one message on screen at a time, about 12 words per card at most, and no pop-up bigger than about 60% of the screen."
+      ],
+      "zh-CN": [
+        "第一章「拿好找零」：找对店、买对东西、数清找零，躲开摩的、三轮和公交，甩掉邻居家的狗，赶在妈妈失去耐心前回家。",
+        "技术栈：Three.js、Mixamo 动画、Rapier 物理、Vite + TypeScript、ElevenLabs 配音，静态站点加无服务器后端。大量代码由 AI 编程代理按她写的精确指令完成。",
+        "上线当晚就撞上托管商免费档每天 1,000 次数据库写入的上限；她升级到 5 美元套餐，让看板只读不写，并把计数改成批量写入。",
+        "从 X、TikTok、Instagram、WhatsApp 的内置浏览器打开，游戏会卡在「请横屏」，因为这些浏览器不上报旋转：标题页流失 188 次。她把游戏重做成竖屏可玩。",
+        "首周数据：开局 140 次、新玩家 40 人；只有 31% 完成第一趟跑腿，只有 2 局玩完了一整天的任务。",
+        "她事后给界面定的规矩：屏幕上一次只出现一条信息，一张卡片最多约 12 个词，弹窗不超过屏幕的约 60%。"
+      ]
+    },
+    "excerpt": {
+      "text": "I upgraded to the $5 plan, made the dashboard read without writing, and batched the counts.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://media2.dev.to/dynamic/image/width=90,height=90,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Fuser%2Fprofile_image%2F209078%2Fe011bd79-3876-4031-bec4-6761c9fdb154.jpg"
   },
   {
     "id": "wechat-ad-skip-pass-12-9-yuan",
@@ -5638,8 +5883,8 @@
     "id": "wechat-minigame-incentive-policy",
     "type": "platform",
     "title": {
-      "en": "WeChat mini game incentive policy overview",
-      "zh-CN": "微信小游戏激励政策概要：内购与广告分成"
+      "en": "WeChat mini games: 60% cash share on purchases, 50% on ads, plus ad credits",
+      "zh-CN": "微信小游戏怎么分钱：内购现金分成 60%、广告 50%，另有广告金"
     },
     "summary": {
       "en": "Official doc: 60% cash share on in-app purchases and 50% on ads, plus ad-credit incentives for new games.",
@@ -5668,7 +5913,29 @@
       "https://res8.wxqcloud.qq.com.cn/wxdoc/f6ed3338-cb63-4950-830f-4b2ddf7f6090.png",
       "https://res8.wxqcloud.qq.com.cn/wxdoc/b00b05a9-3cd5-42fe-b809-d573f2e500bc.png"
     ],
-    "topicId": "wechat-minigame-money"
+    "topicId": "wechat-minigame-money",
+    "keyPoints": {
+      "en": [
+        "Purchase-based games get a 60% cash share, plus ad credits worth 10% of monthly net revenue once the required ad spend is met. Cash settles T+30 days; some qualifying games can move to T+1.",
+        "First-release new games pay no share on their first 10 million yuan: 40% of monthly net revenue comes back as ad credits, capped at 4 million yuan. Non-exclusive new games get the same on their first 1 million, capped at 400,000.",
+        "If a first-release game reaches 10 million yuan in a month, stage two runs for 6 months with a 16 million cap, so one game can receive up to 20 million yuan in credits.",
+        "Ad-based games get a 50% cash share, settled twice a month and arriving about 13 days after settlement starts on the 1st and 16th.",
+        "For users acquired through paid ads who stay active over 3 minutes, an ad-based game picks one plan: 40% of their day 1-30 ad revenue, or 35% of day 1-180, paid as ad credits.",
+        "Ad credits expire after 365 days. PC mini games get credits worth 10% of PC net purchase revenue, valid for 90 days, and need a compliance rating of A or above."
+      ],
+      "zh-CN": [
+        "内购类：现金分成 60%，另可按月净流水的 10% 领基础广告金（需完成对应的现金投放）。现金 T+30 日结，部分达标游戏可申请 T+1。",
+        "首发新游「首 1000 万流水不分成」：按月返月净流水 40% 的广告金，单款上限 400 万元；非首发新游是首 100 万流水，上限 40 万元。",
+        "首发新游月流水到 1000 万后解锁第二阶段，为期 6 个月、上限 1600 万元；两阶段合计单款最多 2000 万元广告金。",
+        "广告类：现金分成 50%，半月结，每月 1 号和 16 号发起结算，约 13 天到账。",
+        "广告类买量激励二选一：通过买量注册且累计活跃超过 3 分钟的用户，返其第 1–30 天广告流水的 40%，或第 1–180 天的 35%，以广告金发放。",
+        "广告金有效期 365 天，过期收回。PC 小游戏另按 PC 内购净流水的 10% 给广告金，有效期 90 天，且合规评级需在 A 及以上。"
+      ]
+    },
+    "excerpt": {
+      "text": "每款小游戏可在60%现金激励基础上，每月获得月净流水10%的基础激励金。",
+      "lang": "zh"
+    }
   },
   {
     "id": "wechat-iaa-ad-incentive-180-days-2026",
@@ -6719,7 +6986,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "roblox-creator-updates"
+    "topicId": "roblox-creator-updates",
+    "keyPoints": {
+      "en": [
+        "Since the New Zealand alpha, over 100,000 players have tried making a game with Build and about 9,000 Build games have been published; 71% of those creators had never used Roblox Studio.",
+        "Four separate scores: spec quality (0-100), static quality with an engineering lens and a design lens (0-100), playtest pass rate using taps, clicks and keystrokes, and visual quality on device-sized viewports (0-100).",
+        "Worked example, a 3D obby from one prompt: spec 91, engineering 98, design 31, playtest 9 of 9 items passed, visuals 86. The build took roughly eight minutes.",
+        "The design score of 31 came from zero marks on progression, replayability, player agency and original hook, which is why Roblox refuses to blend code and content into one number.",
+        "After alpha users complained about getting 2D games when they wanted 3D, a fix landed within two weeks; \"not what I want\" fell from 18% to 3% of complaints.",
+        "About 14% of prompted sessions and 19% of playtests end in a published game. Mechanic-heavy genres (RPGs, shooters, racing) fail playtests more often than survival or tycoon games."
+      ],
+      "zh-CN": [
+        "新西兰内测以来，超过 10 万名玩家用 Build 试着做过游戏，约 9,000 款已发布；这些创作者里 71% 从没用过 Roblox Studio。",
+        "四项分开打分：需求规格质量（0–100）、静态质量（分工程与设计两个角度，0–100）、用点按和键盘等模拟玩家操作的试玩通过率、在不同设备尺寸下的画面观感（0–100）。",
+        "文中示例是一句话生成的 3D 障碍跑：规格 91、工程 98、设计 31、试玩 9 项全过、画面 86，生成用了约 8 分钟。",
+        "设计只得 31 分，是因为成长、重玩价值、玩家自主性、原创亮点四项都是零分；Roblox 因此坚持不把代码质量和内容质量合成一个分数。",
+        "内测用户反馈想要 3D 却得到 2D 后，团队两周内改进；投诉里「不是我想要的」占比从 18% 降到 3%。",
+        "约 14% 的提示会话和 19% 的试玩最终发布。玩法机制重的品类（RPG、射击、竞速）试玩更容易出问题，生存和大亨类表现更好。"
+      ]
+    },
+    "excerpt": {
+      "text": "unintended outputs are down from 18% to 3%, and approximately 14% of prompted sessions and 19% of playtests are published",
+      "lang": "en"
+    }
   },
   {
     "id": "official-google-playground-prompt-to-game",
@@ -7536,7 +7825,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "roblox-creator-updates"
+    "topicId": "roblox-creator-updates",
+    "keyPoints": {
+      "en": [
+        "Roblox creators earned over $1.5 billion in 2025, against $923 million in 2024.",
+        "US creators generated $752 million of GDP impact in 2025, up 69% on 2024, and 7,525 full-time job equivalents, up 55%; the US study was done by Nordicity.",
+        "83% of US creators surveyed work as individuals rather than studios. 66% of 2025 US creator payments, nearly $444 million, went to areas with below-average concentrations of tech workers.",
+        "Creators eligible for payouts grew 70% a year in the EU, 83% in MENA and 84% in Mexico between 2020 and 2025.",
+        "Footnote: of the millions of creators monetising, over 42,000 are in DevEx, and the median creator received about $1,500 in the 12 months to June 30, 2026.",
+        "The post also says Build, the prompt-to-game tab in the Roblox app, is in public beta in New Zealand, Serbia and Singapore."
+      ],
+      "zh-CN": [
+        "Roblox 创作者 2025 年收入超过 15 亿美元，2024 年是 9.23 亿美元。",
+        "美国创作者 2025 年带来 7.52 亿美元 GDP 贡献，比 2024 年增长 69%；折合 7,525 个全职岗位，增长 55%。美国报告由 Nordicity 完成。",
+        "美国受访创作者中 83% 是个人而非工作室；2025 年美国创作者收款的 66%（近 4.44 亿美元）流向科技从业者密度低于全美平均的地区。",
+        "2020–2025 年，有资格提现的创作者数量年均增长：欧盟 70%、中东北非 83%、墨西哥 84%。",
+        "脚注：在数百万有变现的创作者里，参加 DevEx 的超过 4.2 万人；截至 2026 年 6 月 30 日的 12 个月，收入中位数约 1,500 美元。",
+        "文中还提到，用文字生成游戏的 Build 已在新西兰、塞尔维亚、新加坡公开测试。"
+      ]
+    },
+    "excerpt": {
+      "text": "over 42,000 are part of our DevEx program, with the median creator receiving approximately $1,500 USD during the 12 months ended June 30, 2026",
+      "lang": "en"
+    }
   },
   {
     "id": "taptap-spotlight-2026-prize-breakdown",
@@ -8477,7 +8788,25 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "wechat-minigame-money"
+    "topicId": "wechat-minigame-money",
+    "keyPoints": {
+      "en": [
+        "The author wrote the game in about a week of after-work evenings with Codex.",
+        "Everything after that took more than a month: WeChat review, platform review, developer verification and the MIIT filing.",
+        "On launch day he shared it in a few car-owner group chats and unique visitors peaked at 120; after that there were almost no organic new users.",
+        "Gameplay videos on Bilibili, Xiaohongshu and Douyin rarely passed 100 plays, and 100+ plays converted to about 5 people opening the game at best.",
+        "His plan was to reach 500 UV, the level he says is needed before ad income can be switched on, and then test a small ad buy; even that was hard to reach. He rates development at about 20% of the difficulty.",
+        "Replies add real numbers: one mini program with about 2,000 daily visitors earns under 5 yuan a day in ads; another with about 1,000 daily users earned about 50 yuan."
+      ],
+      "zh-CN": [
+        "作者下班后用 Codex 写，大约一周就把游戏做完了。",
+        "之后的流程花了一个多月：微信审核、平台审核、开发者认证、工信部备案。",
+        "上线当天发到几个车友群，UV 最高 120，此后基本没有自然新增。",
+        "在 B 站、小红书、抖音发游戏视频，播放量大多过不了 100；100 多次播放最多换来 5 个人打开游戏。",
+        "原计划先做到 500 UV（他说到这个量才能开通广告收益）再小额投流验证，结果连这一步都难。他估计开发只占整件事难度的两成左右。",
+        "回帖里的真实数字：有人日 UV 约 2000，广告收入不到 5 元；另一位几年前的小程序日活约 1000，广告收入约 50 元。"
+      ]
+    }
   },
   {
     "id": "meccha-chameleon-2-million-copies",
@@ -9019,7 +9348,27 @@
       "https://mmgame.qpic.cn/image/7b705c34d0a8139367f6ec2df65cfc2d3a847f67101c2a732fdb361fb3998ed9/0",
       "https://mmgame.qpic.cn/image/02f354e7c7c771ac11180f819453fe62efecd26db7899d9639a823ad1932a67c/0"
     ],
-    "topicId": "china-licence-filing"
+    "topicId": "china-licence-filing",
+    "keyPoints": {
+      "en": [
+        "Filing starts in the mini program admin: Home, Settings, Mini Program Filing, then click the button to complete it.",
+        "Step two is a choice of two cases: purchase-based (IAP) games pick case one, ad-based (IAA) games pick case two; each then shows its own guided flow.",
+        "Processing time: case one takes about 5-12 working days.",
+        "Case two, the route for ad-based games, takes about 10-30 working days.",
+        "For the detailed walkthrough the page points to the separate official mini program filing operation guide."
+      ],
+      "zh-CN": [
+        "入口在小程序后台：首页 → 设置 → 小程序备案 → 点击「去完善」。",
+        "第二步二选一：内购（IAP）游戏选情况一，广告变现（IAA）游戏选情况二，之后各自进入对应的流程引导页。",
+        "办结时限：情况一约 5~12 个工作日。",
+        "情况二（广告变现游戏走的这条）约 10~30 个工作日。",
+        "更细的操作步骤，页面指向另一份官方文档《小程序备案操作指引》。"
+      ]
+    },
+    "excerpt": {
+      "text": "情况二，约 10~30 个工作日",
+      "lang": "zh"
+    }
   },
   {
     "id": "v2ex-steam-football-rpg-5-wishlists-in-a-week",
@@ -9330,7 +9679,27 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "web-game-homes"
+    "topicId": "web-game-homes",
+    "keyPoints": {
+      "en": [
+        "Reddit says its Developer Funds payouts for November 2025 more than doubled from October, passing $163,000 in qualified rewards.",
+        "It credits a wave of new apps and games driving engagement and installs.",
+        "The post names a long list of rewarded apps and games; moderation tools such as Bot Bouncer and Modqueue Tools sit alongside games such as Hexaword, Quiz Planet and Pocket Grids.",
+        "Under the current programme an eligible developer can earn up to $167,500 per app.",
+        "Monetisation can start once a creation holds 500 qualified daily players for seven days."
+      ],
+      "zh-CN": [
+        "Reddit 称 2025 年 11 月开发者基金的发放额比 10 月翻了一倍多，合格奖励超过 16.3 万美元。",
+        "官方把增长归因于一批新应用和新游戏带来的互动和安装。",
+        "文中列出一长串拿到奖励的应用和游戏：既有 Bot Bouncer、Modqueue Tools 这类版主工具，也有 Hexaword、Quiz Planet、Pocket Grids 这类游戏。",
+        "按现行规则，符合条件的开发者每个应用最多可拿 16.75 万美元。",
+        "门槛：作品连续 7 天保持 500 名合格日活玩家，就可以开始拿钱。"
+      ]
+    },
+    "excerpt": {
+      "text": "Monetization can start once your creation hits just 500 qualified daily players maintained for seven days.",
+      "lang": "en"
+    }
   },
   {
     "id": "apple-mini-apps-partner-program-15-percent",
@@ -9589,7 +9958,30 @@
     "images": [
       "https://pbs.twimg.com/ext_tw_video_thumb/1899589883892543488/pu/img/YNi1pmAvO9GK6owK.jpg"
     ],
-    "topicId": "web-game-homes"
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Pieter Levels says fly.pieter.com went from $0 to $1M ARR in 17 days, which he states as $87,000 MRR.",
+        "320,000 people had flown in the game by the time of the post.",
+        "The money comes from in-game ad placements sold as subscriptions through Stripe; he says only 3 ad slots were left and that the subscriptions do renew.",
+        "After repeated hacks by 'UFO invaders' he started selling UFOs as ad space; Basecamp bought a custom one, and a blimp carries another sponsor's slogan.",
+        "He fixed more XSS holes that day and warns that AI-written code skips security unless you explicitly ask it to check; he mostly used Cursor with Claude 3.5 and was trying 3.7.",
+        "He admits he can only guess whether the MRR will hold for a full year, and estimates the game would have taken him 10-100x longer without AI."
+      ],
+      "zh-CN": [
+        "Pieter Levels 自述 fly.pieter.com 用 17 天从 0 做到年化收入 100 万美元，对应月经常性收入 8.7 万美元。",
+        "发帖时已有 32 万人在游戏里飞过。",
+        "收入来自游戏内广告位，按订阅制通过 Stripe 售卖；他说当时只剩 3 个广告位，订阅会自动续费。",
+        "游戏多次被「UFO 入侵者」黑掉，他索性把 UFO 做成广告位出售，Basecamp 买了一个定制款，飞艇上挂的是另一家赞助商的标语。",
+        "当天又修了一批 XSS 漏洞；他提醒 AI 写代码不会主动管安全，得明确要求它逐项检查。工具主要是 Cursor 加 Claude 3.5，也在试 3.7。",
+        "他承认这份月收入能否撑满一年只能猜，并估计不用 AI 的话要多花 10 到 100 倍时间。"
+      ]
+    },
+    "excerpt": {
+      "text": "💸 Revenue update: $87,000 MRR (which is $1M ARR)",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/2077111020305162240/PwddgOau_200x200.jpg"
   },
   {
     "id": "v2ex-chinese-overtime-steam-release-cost-breakdown",
