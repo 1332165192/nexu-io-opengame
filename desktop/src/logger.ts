@@ -32,6 +32,7 @@ function compilePathMatchers(extraPaths: Array<string | undefined>): RegExp[] {
     if (!normalized || normalized.length <= 1 || /^[A-Za-z]:$/.test(normalized)) continue;
     unique.add(normalized);
     if (normalized.includes('\\')) {
+      unique.add(normalized.replaceAll('\\', '\\\\'));
       unique.add(normalized.replaceAll('\\', '/'));
     }
   }
@@ -54,6 +55,72 @@ function redactWithMatchers(text: string, pathMatchers: readonly RegExp[]): stri
     .replace(SK_RE, 'sk-***');
 }
 
+function redactStructuredValue(
+  value: unknown,
+  pathMatchers: readonly RegExp[],
+  seen = new WeakSet<object>(),
+): unknown {
+  if (typeof value === 'string') {
+    return redactWithMatchers(value, pathMatchers);
+  }
+  if (typeof value === 'bigint') {
+    return String(value);
+  }
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (seen.has(value)) {
+    return '[Circular]';
+  }
+  if (value instanceof Error) {
+    seen.add(value);
+    try {
+      const errorRecord: Record<string, unknown> = {
+        name: redactWithMatchers(value.name, pathMatchers),
+        message: redactWithMatchers(value.message, pathMatchers),
+        ...(typeof value.stack === 'string'
+          ? { stack: redactWithMatchers(value.stack, pathMatchers) }
+          : {}),
+      };
+      if ('cause' in value && value.cause !== undefined) {
+        errorRecord.cause = redactStructuredValue(value.cause, pathMatchers, seen);
+      }
+      return errorRecord;
+    } finally {
+      seen.delete(value);
+    }
+  }
+  if (typeof (value as { toJSON?: unknown }).toJSON === 'function') {
+    seen.add(value);
+    try {
+      return redactStructuredValue((value as { toJSON: () => unknown }).toJSON(), pathMatchers, seen);
+    } finally {
+      seen.delete(value);
+    }
+  }
+  if (Array.isArray(value)) {
+    seen.add(value);
+    try {
+      return value.map(item =>
+        item === undefined ? null : redactStructuredValue(item, pathMatchers, seen),
+      );
+    } finally {
+      seen.delete(value);
+    }
+  }
+  seen.add(value);
+  try {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (entry === undefined || typeof entry === 'function' || typeof entry === 'symbol') continue;
+      out[redactWithMatchers(key, pathMatchers)] = redactStructuredValue(entry, pathMatchers, seen);
+    }
+    return out;
+  } finally {
+    seen.delete(value);
+  }
+}
+
 export function redactDesktopText(
   text: string,
   extraPaths: Array<string | undefined> = [],
@@ -65,7 +132,6 @@ export class DesktopLogger {
   readonly logDir: string;
   readonly maxBytes: number;
   readonly maxFiles: number;
-  private readonly extraPaths: string[];
   private readonly pathMatchers: RegExp[];
   private readonly streamSizes = new Map<DesktopLogStream, number>();
 
@@ -78,8 +144,7 @@ export class DesktopLogger {
     this.logDir = path.resolve(options.logDir);
     this.maxBytes = options.maxBytes ?? 2 * 1024 * 1024;
     this.maxFiles = options.maxFiles ?? 2;
-    this.extraPaths = options.redactPaths ?? [];
-    this.pathMatchers = compilePathMatchers(this.extraPaths);
+    this.pathMatchers = compilePathMatchers(options.redactPaths ?? []);
     mkdirSync(this.logDir, { recursive: true });
   }
 
@@ -137,7 +202,7 @@ export class DesktopLogger {
   ): void {
     const cleanMessage = redactWithMatchers(message, this.pathMatchers);
     const metaSuffix = meta
-      ? ' ' + redactWithMatchers(JSON.stringify(meta), this.pathMatchers)
+      ? ' ' + JSON.stringify(redactStructuredValue(meta, this.pathMatchers))
       : '';
     const line = `${new Date().toISOString()} [${level.toUpperCase()}] ${cleanMessage}${metaSuffix}\n`;
     const file = this.filePath(stream);
@@ -227,26 +292,15 @@ export class DesktopLogger {
 
   writeCrashMarker(reason: string, details?: unknown): void {
     const markerFile = path.join(this.logDir, 'crash-marker.json');
-    const serialized =
-      details instanceof Error
-        ? { name: details.name, message: details.message, stack: details.stack }
-        : details;
-    writeFileSync(
-      markerFile,
-      redactDesktopText(
-        JSON.stringify(
-          {
-            timestamp: new Date().toISOString(),
-            reason,
-            details: serialized ?? null,
-          },
-          null,
-          2,
-        ),
-        this.extraPaths,
-      ),
-      'utf8',
+    const payload = redactStructuredValue(
+      {
+        timestamp: new Date().toISOString(),
+        reason,
+        details: details ?? null,
+      },
+      this.pathMatchers,
     );
+    writeFileSync(markerFile, JSON.stringify(payload, null, 2), 'utf8');
   }
 }
 

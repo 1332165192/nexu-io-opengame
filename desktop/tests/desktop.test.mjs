@@ -185,6 +185,51 @@ test('DesktopLogger redacts credentials/paths, rotates logs, and records crash m
     logger.markSessionEnded('clean-exit');
     const session = JSON.parse(readFileSync(path.join(logDir, 'session-state.json'), 'utf8'));
     assert.equal(session.active, false);
+
+    // Structured log metadata and crash markers must redact Windows paths before JSON escaping
+    // while keeping emitted JSON parseable and hiding nested custom directory prefixes.
+    const winLogDir = path.join(logDir, 'win-structured');
+    const winRoot = 'C:\\Users\\alice';
+    const winNested = 'C:\\Users\\alice\\private-home';
+    const winFile = `${winNested}\\project\\scene.html`;
+    const winLogger = new DesktopLogger({
+      logDir: winLogDir,
+      maxBytes: 64 * 1024,
+      maxFiles: 2,
+      redactPaths: [winRoot, winNested],
+    });
+    winLogger.info('main', `opened ${winFile}`, {
+      file: winFile,
+      nested: [{ target: winFile }],
+      error: new Error(`failed to read ${winFile}`),
+    });
+    const winLogRaw = readFileSync(path.join(winLogDir, 'main.log'), 'utf8').trim();
+    assert.equal(winLogRaw.includes('alice'), false);
+    assert.equal(winLogRaw.includes('private-home'), false);
+    assert.ok(winLogRaw.includes('opened <REDACTED_PATH>\\project\\scene.html '));
+    const jsonStart = winLogRaw.indexOf('{');
+    assert.ok(jsonStart > 0);
+    const parsedMeta = JSON.parse(winLogRaw.slice(jsonStart));
+    assert.equal(parsedMeta.file, '<REDACTED_PATH>\\project\\scene.html');
+    assert.equal(parsedMeta.nested[0].target, '<REDACTED_PATH>\\project\\scene.html');
+    assert.equal(parsedMeta.error.message, 'failed to read <REDACTED_PATH>\\project\\scene.html');
+
+    winLogger.writeCrashMarker(`crash in ${winNested}\\bin`, {
+      sourcePath: winFile,
+      cause: new Error(`boom ${winFile}`),
+    });
+    const crashRaw = readFileSync(path.join(winLogDir, 'crash-marker.json'), 'utf8');
+    assert.equal(crashRaw.includes('alice'), false);
+    assert.equal(crashRaw.includes('private-home'), false);
+    const parsedCrash = JSON.parse(crashRaw);
+    assert.equal(parsedCrash.reason, 'crash in <REDACTED_PATH>\\bin');
+    assert.equal(parsedCrash.details.sourcePath, '<REDACTED_PATH>\\project\\scene.html');
+    assert.equal(parsedCrash.details.cause.message, 'boom <REDACTED_PATH>\\project\\scene.html');
+
+    // Plain-text redaction also handles already JSON-escaped Windows paths.
+    const escapedText = redactDesktopText(JSON.stringify({ file: winFile }), [winRoot, winNested]);
+    assert.equal(escapedText.includes('private-home'), false);
+    assert.equal(JSON.parse(escapedText).file, '<REDACTED_PATH>\\project\\scene.html');
   } finally {
     rmSync(logDir, { recursive: true, force: true });
   }
