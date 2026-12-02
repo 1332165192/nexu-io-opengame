@@ -558,10 +558,12 @@
     ctx.restore();
   }
 
+  let paused = false;
   function loop(ts) {
     const dt = Math.min(0.05, (ts - lastTs) / 1000);
     lastTs = ts;
-    update(dt);
+    // og-pause (sent by the host while it waits on something) freezes the round; drawing carries on.
+    if (!paused) update(dt);
     draw();
     requestAnimationFrame(loop);
   }
@@ -602,6 +604,8 @@
     if (m.type === 'og-skin') applySkin(m.skin);
     if (m.type === 'og-asset' && imgs[m.name] && typeof m.src === 'string') imgs[m.name].src = m.src;
     if (m.type === 'og-start' && state.mode === 'menu') startLevel(1);
+    if (m.type === 'og-pause') { paused = true; tell({ event: 'paused' }); }
+    if (m.type === 'og-resume') { paused = false; tell({ event: 'resumed' }); }
   });
   fetch(__skin + 'skin.json').then(r => r.ok ? r.json() : null).then(applySkin).catch(() => {}).finally(() => { refreshMenu(); tell({ event: 'ready' }); });
   document.getElementById('startBtn').onclick = () => { ensureAudio(); startLevel(1); };

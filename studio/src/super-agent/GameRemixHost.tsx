@@ -22,7 +22,9 @@ export type GameRemixOverrides = Pick<GameRemixOptions, 'skinId' | 'params'>;
  * Plays a remix-aware game. The look and the numbers at load time travel in the URL; later number and
  * hero changes are posted to the running game, so it never restarts for them.
  */
-export function GameRemixFrame({ gameId, title, template, selection, revision, reloadKey, audio, autoStart, onEvent }: {
+export function GameRemixFrame({ gameId, title, template, selection, revision, reloadKey, audio, autoStart, paused, onEvent }: {
+  /** Freezes the round, e.g. while the Agent works on this copy, so the clock does not run out meanwhile. */
+  paused?: boolean;
   /** Skip the game's own start screen: the player was already playing or just changed something in the panel. */
   autoStart?: boolean;
   /** The Studio's sound setting, passed on to the game like the ordinary preview does. */
@@ -65,8 +67,9 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   }, []);
   const params = allParams(template, selection);
   const paramsKey = JSON.stringify(params);
-  const liveRef = useRef({ params, hero: selection.hero, heroAsset: template.heroAsset, onEvent, audio, autoStart });
-  liveRef.current = { params, hero: selection.hero, heroAsset: template.heroAsset, onEvent, audio, autoStart };
+  const liveRef = useRef({ params, hero: selection.hero, heroAsset: template.heroAsset, onEvent, audio, autoStart, paused });
+  liveRef.current = { params, hero: selection.hero, heroAsset: template.heroAsset, onEvent, audio, autoStart, paused };
+  useEffect(() => { post({ type: paused ? 'og-pause' : 'og-resume' }); }, [paused, post]);
   const postAudio = useCallback(() => {
     const current = liveRef.current.audio;
     if (current) post({ type: 'om:preview-audio', muted: current.muted, volume: current.volume });
@@ -96,6 +99,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
         post({ type: 'og-tune', params: current.params });
         if (current.hero && current.heroAsset) post({ type: 'og-asset', name: current.heroAsset, src: current.hero });
         postAudio();
+        if (current.paused) post({ type: 'og-pause' });
         // A reload caused by the player's own change should not park them on the start screen again.
         if (current.autoStart && data.mode === 'menu') post({ type: 'og-start' });
       }
@@ -247,6 +251,7 @@ export function GameRemixHost({
 
   // Once the copy is handed to the Agent, the conversation carries every prompt and the panel steps aside.
   const handedToAgent = mode === 'copy' && Boolean(remix.agentEdits[gameId]);
+  const agentWorking = handedToAgent && !remix.agentEdits[gameId]?.finishedAt;
   // The comparison belongs to the panel; without the panel the copy itself is always what plays.
   const showOriginal = mode === 'copy' && !handedToAgent && compare === 'original' && Boolean(template);
   const touched = Boolean(template && selection && !isOriginalSelection(template, selection));
@@ -275,6 +280,7 @@ export function GameRemixHost({
             reloadKey={reloadKey}
             audio={audio}
             autoStart={inPlayRef.current}
+            paused={agentWorking}
             onEvent={showOriginal ? undefined : handleEvent}
           />
         ) : children}

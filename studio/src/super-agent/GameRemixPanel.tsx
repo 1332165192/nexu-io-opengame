@@ -6,7 +6,7 @@ import { Slider } from 'open-design-ui/slider';
 import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
 import {
-  changedParams, clearAgentEdit, defaultSelection, formatParamValue, gamePlayFileUrl, isOriginalSelection, paramValue,
+  changedParams, clearAgentEdit, defaultSelection, formatParamValue, gamePlayFileUrl, paramValue,
   startAgentEdit, type GameRemixEvent, type GameSkinSelection, type GameSkinTemplate,
 } from '../motion/game/gameSkins';
 import { reportGameRemixClick } from '../motion/game/gameTracking';
@@ -288,7 +288,6 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
   if (mode === 'trial') {
     if (!template || !effective) return null;
     const state = props.makeMineState ?? 'idle';
-    const untouched = isOriginalSelection(template, effective);
     return (
       <aside className="om-remix-panel" data-mode="trial" data-testid="game-remix-panel" aria-label={t('Make it yours')}>
         <div className="om-remix-head">
@@ -325,7 +324,7 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
                 onClick={props.onMakeMine}
               >
                 <RemixIcon name={state === 'busy' ? 'loader-4-line' : 'sparkling-fill'} size={15} />
-                <span>{state === 'busy' ? t('Making your copy…') : untouched ? t('Make my own copy') : t('Make this my game')}</span>
+                <span>{state === 'busy' ? t('Making your copy…') : t('Make this my game')}</span>
               </Button>
               {state === 'error'
                 ? <p className="om-remix-notice" data-tone="error" role="alert">{t('Could not make your copy. Try again.')}</p>

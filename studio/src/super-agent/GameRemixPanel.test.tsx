@@ -170,6 +170,13 @@ describe('GameRemixPanel', () => {
     expect(q('remix-hero-drawing')).toBeNull();
     expect(q('remix-hero-failed')).toBeNull();
   });
+  it('keeps one make-it-mine label whether or not anything was changed', () => {
+    show({});
+    expect(q('remix-make-mine')!.textContent).toBe('Make this my game');
+    show({ selection: { skinId: 'sea', params: { time: 90 } } });
+    expect(q('remix-make-mine')!.textContent).toBe('Make this my game');
+  });
+
   it('celebrates a cleared level beside the game', () => {
     show({ cleared: { event: 'level_clear', level: 2, score: 900, goal: 650 } });
     expect(q('remix-cleared')!.textContent).toContain('Level 2 cleared!');

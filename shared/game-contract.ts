@@ -122,7 +122,8 @@ export type GameCatalog = { games: GameCard[]; issues?: GameCatalogIssue[]; temp
 /**
  * Looks and tunable numbers a template lets the player change without an Agent turn.
  * A remix-aware game reads `?skin=<id>` and `?<param>=<value>` on load, applies
- * `postMessage({ type: 'og-tune', params })` and `{ type: 'og-asset', name, src }` while running, and
+ * `postMessage({ type: 'og-tune', params })` and `{ type: 'og-asset', name, src }` while running, freezes
+ * the round on `{ type: 'og-pause' }` until `{ type: 'og-resume' }`, and
  * reports `{ type: 'og-state', event }` (`ready`, `level_clear`, ...) to its parent window.
  */
 export type GameRemixSpec = {
