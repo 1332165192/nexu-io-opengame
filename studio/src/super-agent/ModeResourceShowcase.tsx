@@ -22,6 +22,8 @@ import { cinemaTemplates } from '../motion/cinemaTemplates';
 import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
 import { FableCollectionSpotlight } from '../motion/FableShowcasePrimitives';
 import { FABLE_5_2_HUB_ID } from '../motion/model-hubs/fableCollection';
+import { GameCommunityFeed } from '../motion/game/GameCommunityFeed';
+import { hasUnseenCommunityItems } from '../motion/game/gameCommunityFeedData';
 import { GameLeaderboards } from '../motion/game/GameLeaderboards';
 import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
@@ -1082,6 +1084,9 @@ export function ModeResourceShowcase({
   }, [latestRemixedGame]);
 
   const [activeFilter, setActiveFilter] = useState<string>('all');
+  // The Community tab carries a dot until it is opened once after new items arrive.
+  const [communityUnseen, setCommunityUnseen] = useState(() => hasUnseenCommunityItems());
+  useEffect(() => { if (activeFilter === 'community') setCommunityUnseen(false); }, [activeFilter]);
   const [activeSkillCategory, setActiveSkillCategory] = useState<SkillCategory | 'all'>('all');
   const [designQuery, setDesignQuery] = useState('');
   const [gameQuery, setGameQuery] = useState('');
@@ -1307,6 +1312,7 @@ export function ModeResourceShowcase({
         return [
           { id: 'all', label: 'All games', count: publishedGameTemplates.length },
           { id: 'leaderboard', label: 'Leaderboards' },
+          { id: 'community', label: 'Community' },
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: TOP_EARNING_TAG, count: topEarningCount }] : []),
           ...(myGames.length > 0 ? [{ id: 'mine', label: 'My games', count: myGames.length }] : []),
           ...gameGenres.map(g => ({
@@ -1603,7 +1609,7 @@ export function ModeResourceShowcase({
   const showGameCards = mode.id === 'game' && activeFilter !== 'brand-kit';
 
   const gameSearchOutcome = useMemo(() => {
-    if (!showGameCards || activeFilter === 'leaderboard') {
+    if (!showGameCards || activeFilter === 'leaderboard' || activeFilter === 'community') {
       return { matches: [] as GameCard[], fallbackKind: 'none' as const, fallbackGames: [] as GameCard[] };
     }
     const needle = committedGameQuery.trim();
@@ -1772,7 +1778,7 @@ export function ModeResourceShowcase({
   };
   const lastGameSearchKeyRef = useRef('');
   useEffect(() => {
-    if (!showGameCards || mode.id !== 'game' || activeFilter === 'leaderboard' || gameSearchComposing) return;
+    if (!showGameCards || mode.id !== 'game' || activeFilter === 'leaderboard' || activeFilter === 'community' || gameSearchComposing) return;
     const trimmed = committedGameQuery.trim();
     if (!trimmed) {
       lastGameSearchKeyRef.current = '';
@@ -2270,7 +2276,7 @@ export function ModeResourceShowcase({
                 role="tab"
                 aria-selected={activeFilter === id}
                 data-active={activeFilter === id || undefined}
-                data-featured={id === 'top-earning' || id === 'leaderboard' || undefined}
+                data-featured={id === 'top-earning' || id === 'leaderboard' || id === 'community' || undefined}
                 className="om-sa-showcase-tab"
                 onClick={() => {
                   if (mode.id === 'game' && activeFilter !== id) {
@@ -2316,7 +2322,9 @@ export function ModeResourceShowcase({
               >
                 {id === 'top-earning' && <RemixIcon name="money-cny-circle-fill" size={14} />}
                 {id === 'leaderboard' && <span className="om-sa-tab-rank-icon" aria-hidden="true"><RemixIcon name="bar-chart-fill" size={15} /><RemixIcon name="sparkling-fill" size={8} /></span>}
-                <span>{id === 'top-earning' ? TOP_EARNING_TAG : t(label)}</span>
+                {id === 'community' && <RemixIcon name="group-line" size={15} />}
+                <span>{id === 'top-earning' ? TOP_EARNING_TAG : id === 'community' ? t(label, undefined, 'game community') : t(label)}</span>
+                {id === 'community' && communityUnseen && activeFilter !== 'community' && <span className="om-game-community-tab-dot" aria-hidden="true" />}
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>
             ))}
@@ -2370,11 +2378,11 @@ export function ModeResourceShowcase({
                   onCompositionStart={() => { gameSearchComposingRef.current = true; setGameSearchComposing(true); }}
                   onCompositionEnd={event => {
                     commitGameQuery(event.currentTarget.value);
-                    if (activeFilter === 'leaderboard') setActiveFilter('all');
+                    if (activeFilter === 'leaderboard' || activeFilter === 'community') setActiveFilter('all');
                   }}
                   onChange={event => {
                     applyGameQuery(event.target.value);
-                    if (activeFilter === 'leaderboard') setActiveFilter('all');
+                    if (activeFilter === 'leaderboard' || activeFilter === 'community') setActiveFilter('all');
                   }}
                 />
                 {gameQuery && (
@@ -2395,7 +2403,7 @@ export function ModeResourceShowcase({
                     onCommit={next => {
                       if (next !== gameSort) reportGameClick('game_market', 'sort_option', null, optionFilter(next));
                       setGameSort(next as GameSort);
-                      if (activeFilter === 'leaderboard') setActiveFilter('all');
+                      if (activeFilter === 'leaderboard' || activeFilter === 'community') setActiveFilter('all');
                     }}
                     options={[
                       { value: 'relevance', label: t('Default sort') },
@@ -2476,7 +2484,16 @@ export function ModeResourceShowcase({
           </div>
         )}
 
-        {mode.id === 'game' && activeFilter === 'leaderboard' ? (
+        {mode.id === 'game' && activeFilter === 'community' ? (
+          <GameCommunityFeed
+            onCreate={({ prompt }) => {
+              // Seed the composer and leave sending to the reader, who usually wants to adjust the brief first.
+              onPickPrompt(prompt, { optionsPatch: { gameTemplate: null }, clearGameAttachments: true });
+              onApplyTemplate();
+              onFocusComposer?.();
+            }}
+          />
+        ) : mode.id === 'game' && activeFilter === 'leaderboard' ? (
           <GameLeaderboards
             games={publishedGameTemplates}
             externalGames={externalPlayableGames}

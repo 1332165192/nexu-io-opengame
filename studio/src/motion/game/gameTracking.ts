@@ -137,3 +137,37 @@ export function reportGameNewsSourceClick(game: GameCard, item: { id: string; so
     ...slugField('news_item_id', item.id), news_source_type: item.sample ? 'sample' : item.sourceType, news_sample: Boolean(item.sample),
   });
 }
+
+type CommunityItem = { id: string; type: NonNullable<Click['news_type']>; sourceType: 'primary' | 'official' | 'reported' };
+
+/** The Community tab of Discover templates was opened; reported once each time the tab is shown, with how many items it holds
+ * and how many of them arrived since this browser last opened the tab (0 on a first visit). */
+export function reportCommunityShown(itemCount: number, newCount: number) {
+  send('surface_view', { ...studio, area: 'game_community', element: 'library', news_item_count: itemCount, news_new_count: newCount });
+}
+
+/** A Community filter changed. `filter_value` is `<kind>-<value>` from fixed lists (for example `type-earnings`, `region-cn`). */
+export function reportCommunityFilter(kind: 'type' | 'platform' | 'region', value: string) {
+  send('ui_click', { ...studio, area: 'game_community', element: 'filter_option', ...slugField('filter_value', `${kind}-${value}`) });
+}
+
+/** The original post of a Community item was opened; `position` is its 1-based place in the filtered feed. */
+export function reportCommunitySourceClick(item: CommunityItem, position: number) {
+  send('ui_click', {
+    ...studio, area: 'game_community', element: 'open_news_source', position,
+    ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType,
+  });
+}
+
+/** "Make one like this" on a Community item seeded the composer. Only the item id and its kind are sent, never the prompt. */
+export function reportCommunityCreateClick(item: CommunityItem, position: number) {
+  send('ui_click', {
+    ...studio, area: 'game_community', element: 'try_prompt', position,
+    ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType,
+  });
+}
+
+/** The next page of the Community feed was requested. */
+export function reportCommunityShowMore() {
+  send('ui_click', { ...studio, area: 'game_community', element: 'load_more' });
+}

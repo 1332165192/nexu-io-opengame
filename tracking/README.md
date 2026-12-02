@@ -757,6 +757,17 @@ Opening a source link reports `ui_click` (`area=game_news`, `element=open_news_s
 `news_source_type` (`primary`, `reported`, `estimate` or `sample`); Remix from that block reports `ui_click`
 (`area=game_news`, `element=remix_game`). Names, amounts, headlines and source URLs are never sent.
 
+The Community tab (after Leaderboards in Discover templates, game mode) reports `surface_view` (`area=game_community`,
+`element=library`) each time the tab is shown, with `news_item_count` and `news_new_count` (items added since this
+browser last opened the tab; 0 on a first visit). Changing a filter reports `ui_click`
+(`element=filter_option`) with `filter_value` as `<kind>-<value>` from fixed lists (`type-earnings`, `platform-wechat`,
+`region-cn`, `type-reset`); opening the original post reports `ui_click` (`element=open_news_source`); "Make one like this"
+reports `ui_click` (`element=try_prompt`); paging reports `ui_click` (`element=load_more`). Item events carry `news_item_id`,
+`news_type` (`earnings`, `platform`, `howto`, `trend`), `news_source_type` (`primary`, `official`, `reported`) and the item's
+1-based `position` in the filtered feed. Titles, summaries, prompts and source URLs are never sent. Return visits are
+counted from repeated `surface_view` events per person; creation that follows a `try_prompt` click is joined through the
+session's next `game_create_result`.
+
 The shared cloud-share popover (Design, Game and Super Agent artifacts), the Game Publish panel's OpenDesign link actions (`publishLink` / `copyGamePublishLink`), and `GameShareStatsCard` link copy report `web_publish_result` per operation: `publish`,
 `resume`, `new_link`, `stop`, a user-initiated `copy_link`, and `sign_in` started from sharing (the popover also reports `ui_click`
 with `area=web_publish`, `element=open_publish` when opened). `copied` marks a publish

@@ -1,0 +1,963 @@
+[
+  {
+    "id": "roblox-web-play-public-beta",
+    "type": "platform",
+    "title": {
+      "en": "Roblox opens Web Play public beta in Chrome",
+      "zh-CN": "Roblox 网页直玩公测：Chrome 里点开就能玩"
+    },
+    "summary": {
+      "en": "Players can launch any Roblox game in Chrome on macOS, Windows and Android; rollout is gradual with a minimum device spec.",
+      "zh-CN": "玩家可在电脑和安卓的 Chrome 中直接玩，分批放量并设最低配置。"
+    },
+    "sourceUrl": "https://devforum.roblox.com/t/web-play-public-beta-now-rolling-out/5011667",
+    "sourceName": "Roblox DevForum 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-12-01",
+    "signal": "official",
+    "engagement": {
+      "likes": 149,
+      "views": 1700,
+      "comments": 41,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "gamediscoverco-steam-releases-november",
+    "type": "trend",
+    "title": {
+      "en": "Steam releases in November 2026 ran over 2.7x last year",
+      "zh-CN": "11 月 Steam 新游数量是去年同期的 2.7 倍以上"
+    },
+    "summary": {
+      "en": "GameDiscoverCo's data links the jump to AI coding tools and to Steam's slower approvals.",
+      "zh-CN": "第三方数据显示新游激增，并把它与 AI 编程工具和审核变慢联系起来。"
+    },
+    "sourceUrl": "https://newsletter.gamediscover.co/p/how-horses-of-hoofprint-bay-rode",
+    "sourceName": "GameDiscoverCo newsletter (Simon Carless)",
+    "sourceSite": "blog",
+    "sourceType": "reported",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-12-01",
+    "signal": "hot",
+    "engagement": {
+      "likes": 14,
+      "views": null,
+      "comments": 2,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "steam-next-fest-feb-2027-cancelled",
+    "type": "platform",
+    "title": {
+      "en": "Steam cancels the February 2027 Next Fest",
+      "zh-CN": "Steam 取消 2027 年 2 月新品节"
+    },
+    "summary": {
+      "en": "Valve says a surge of games and demos has slowed reviews, so it is skipping February to rework the event.",
+      "zh-CN": "Valve 称游戏和试玩版数量激增拖慢审核，2 月这届不办，先改进流程。"
+    },
+    "sourceUrl": "https://store.steampowered.com/news/group/4145017/view/696530069632320391",
+    "sourceName": "Steamworks Development 官方公告",
+    "sourceSite": "steam",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-11-30",
+    "signal": "official",
+    "engagement": {
+      "likes": 571,
+      "views": null,
+      "comments": 313,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "tiktok-minis-monetization-overview",
+    "type": "platform",
+    "title": {
+      "en": "TikTok mini games: ads and in-app purchases explained",
+      "zh-CN": "TikTok 小游戏营收文档：广告与内购两种变现"
+    },
+    "summary": {
+      "en": "TikTok's developer docs cover rewarded and interstitial ads plus one-off purchases and subscriptions; business verification is required.",
+      "zh-CN": "官方文档：小游戏可接激励和插屏广告、单次购买和订阅，需先企业认证。"
+    },
+    "sourceUrl": "https://developers.tiktok.com/docs/zh-Hans/monetization-overview",
+    "sourceName": "TikTok for Developers 官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "global",
+    "gamePlatform": "mobile",
+    "genre": null,
+    "publishedAt": "2026-11-30",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "nppa-november-2026-game-approvals",
+    "type": "platform",
+    "title": {
+      "en": "China publishes November 2026 domestic game approvals",
+      "zh-CN": "国家新闻出版署公布 11 月国产网络游戏版号"
+    },
+    "summary": {
+      "en": "The regulator posted the November list of approved domestic online games on November 30.",
+      "zh-CN": "11 月 30 日公布当月国产网游审批名单，做内购的团队可查是否过审。"
+    },
+    "sourceUrl": "https://www.nppa.gov.cn/bsfw/jggs/yxspjg/gcwlyxspxx/202611/t20261130_1018154.html",
+    "sourceName": "国家新闻出版署",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-11-30",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "v2ex-diandian-heshu-weekly-report",
+    "type": "earnings",
+    "title": {
+      "en": "WeChat merge puzzle earns 24.26 yuan in ads in a week",
+      "zh-CN": "微信小游戏《点点合数》一周广告收入 24.26 元"
+    },
+    "summary": {
+      "en": "Developer's weekly log: 81 new users, 1,114 total, 14–50 daily players, 47.29 yuan since ads were enabled on November 15.",
+      "zh-CN": "作者周报：新增 81 人、累计 1114 人，开通流量主以来共 47.29 元。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1260876",
+    "sourceName": "psm on V2EX",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "puzzle",
+    "publishedAt": "2026-11-30",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": 12,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "show-hn-bouncemarket-prediction-game",
+    "type": "trend",
+    "title": {
+      "en": "A live market game about where a bouncing ball lands",
+      "zh-CN": "实时小游戏：押注小球最后落在哪"
+    },
+    "summary": {
+      "en": "Each drop is simulated on the server and streamed to players; simple AI traders step aside once five people join.",
+      "zh-CN": "每次下落在服务端模拟并推送给玩家；满 5 个真人后，机器人交易者退出。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50667726",
+    "sourceName": "Show HN: bouncemarket",
+    "sourceSite": "hackernews",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "casual",
+    "publishedAt": "2026-11-27",
+    "signal": "hot",
+    "engagement": {
+      "likes": 432,
+      "views": null,
+      "comments": 149,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "v2ex-fridge-sorting-wechat-game",
+    "type": "howto",
+    "title": {
+      "en": "First-timer ships a fridge-sorting WeChat game with AI tools",
+      "zh-CN": "零经验用 AI 做出冰箱收纳微信小游戏并上线"
+    },
+    "summary": {
+      "en": "The author used Cocos Creator with AI for code, art and sound, and renamed the game when the first name was taken at filing.",
+      "zh-CN": "作者用 Cocos 加 AI 写代码、出美术音效；备案时原名被占，只好改名。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1260246",
+    "sourceName": "poogo on V2EX",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "puzzle",
+    "publishedAt": "2026-11-27",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": 21,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "reddit-devvit-hg-point-case-study",
+    "type": "platform",
+    "title": {
+      "en": "How an HTML5 studio brought two games to Reddit",
+      "zh-CN": "HTML5 工作室把合成与放置游戏搬上 Reddit"
+    },
+    "summary": {
+      "en": "Reddit's developer blog profiles HG POINT, which ported a merge game and an idle RPG and rewards players for posting.",
+      "zh-CN": "官方案例：HG POINT 上架合成和放置游戏，玩家发帖可得游戏内资源。"
+    },
+    "sourceUrl": "https://developers.reddit.com/docs/blog/2026/11/23/hg-point",
+    "sourceName": "Reddit for Developers 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "casual",
+    "publishedAt": "2026-11-23",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "show-hn-worker755-llm-subagent-game",
+    "type": "trend",
+    "title": {
+      "en": "Browser game casts the player as an AI manager's subagent",
+      "zh-CN": "网页游戏：你来当 AI 经理手下的子代理"
+    },
+    "summary": {
+      "en": "worker755 is an open-source browser game where an AI manager hands you tasks as if you were its subagent.",
+      "zh-CN": "开源网页游戏 worker755：AI 经理把你当作子代理来派任务。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50599762",
+    "sourceName": "Show HN: worker755",
+    "sourceSite": "hackernews",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "other",
+    "publishedAt": "2026-11-22",
+    "signal": "hot",
+    "engagement": {
+      "likes": 363,
+      "views": null,
+      "comments": 90,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "dead-keys-typing-game-hackathon",
+    "type": "trend",
+    "title": {
+      "en": "Arcade typing game rebuilt with an AI coding agent in 35 hours",
+      "zh-CN": "用 AI 编程工具 35 小时复活街机打字游戏"
+    },
+    "summary": {
+      "en": "Dead Keys, a hackathon entry, tracks missed keys on a heat map and builds the next drill around them.",
+      "zh-CN": "黑客松作品《Dead Keys》把按错的键画成热力图，并据此生成下一轮练习。"
+    },
+    "sourceUrl": "https://dev.to/earlgreyhot1701d/dead-keys-i-brought-back-the-typing-games-kiro-did-the-heavy-lifting-5gc2",
+    "sourceName": "Earl Grey on DEV",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "web",
+    "genre": "other",
+    "publishedAt": "2026-11-21",
+    "signal": "hot",
+    "engagement": {
+      "likes": 105,
+      "views": null,
+      "comments": 71,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "htmag-steam-queue-tracker",
+    "type": "howto",
+    "title": {
+      "en": "Steam approvals now take weeks; a tracker shows the wait",
+      "zh-CN": "Steam 审核排队变长，有人做了排队时长追踪工具"
+    },
+    "summary": {
+      "en": "The post reports 47 days for a new Steamworks account and 15 days for a build, based on developer-submitted numbers.",
+      "zh-CN": "文中称新开发者账号要等 47 天、构建审核 15 天，数据为开发者自报。"
+    },
+    "sourceUrl": "https://howtomarketagame.com/2026/11/19/3-new-steam-tools/",
+    "sourceName": "How To Market A Game (Chris Zukowski)",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-11-19",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "roblox-pass-free-trials",
+    "type": "platform",
+    "title": {
+      "en": "Roblox launches free trials for game passes",
+      "zh-CN": "Roblox 通行证可设免费试用，12 月 2 日对玩家生效"
+    },
+    "summary": {
+      "en": "Creators can opt passes into a one-session free trial; players see a Try button in Shop from December 2.",
+      "zh-CN": "创作者可为通行证开单局免费试用，12 月 2 日起玩家可在商店试用。"
+    },
+    "sourceUrl": "https://devforum.roblox.com/t/introducing-pass-free-trials/4995943",
+    "sourceName": "Roblox DevForum 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-11-18",
+    "signal": "official",
+    "engagement": {
+      "likes": 256,
+      "views": 5614,
+      "comments": 18,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "tencent-wefund-minigame-publishing",
+    "type": "platform",
+    "title": {
+      "en": "Tencent quietly launches WeFund for mini game publishing",
+      "zh-CN": "腾讯推出小游戏发行平台 WeFund（游可盈）"
+    },
+    "summary": {
+      "en": "Media report: one SDK integration targets both WeChat and Douyin mini games, with publishing or custom development deals.",
+      "zh-CN": "媒体报道：一次接入适配微信和抖音小游戏，提供代理发行与定制开发。"
+    },
+    "sourceUrl": "https://www.36kr.com/p/4074592225990276",
+    "sourceName": "读佳（36氪转载）",
+    "sourceSite": "news",
+    "sourceType": "reported",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-11-18",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "show-hn-type-fighter-2",
+    "type": "trend",
+    "title": {
+      "en": "Type Fighter 2: an arcade game for learning touch typing",
+      "zh-CN": "Type Fighter 2：学盲打的街机风网页游戏"
+    },
+    "summary": {
+      "en": "Free, no account, progress saved locally; playable on mobile but best with a physical keyboard.",
+      "zh-CN": "免费、无需注册，进度存在本地；手机可玩，配实体键盘体验更好。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50544821",
+    "sourceName": "Show HN: Type Fighter 2",
+    "sourceSite": "hackernews",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "other",
+    "publishedAt": "2026-11-18",
+    "signal": "hot",
+    "engagement": {
+      "likes": 152,
+      "views": null,
+      "comments": 76,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "roblox-experiments-rewarded-ad-metrics",
+    "type": "howto",
+    "title": {
+      "en": "Roblox experiments can now measure rewarded-ad earnings",
+      "zh-CN": "Roblox 实验功能可直接测激励视频广告收入"
+    },
+    "summary": {
+      "en": "A new metric set tracks ad reach, impressions per user and ad revenue against total revenue in A/B tests.",
+      "zh-CN": "A/B 实验新增激励视频指标，可看广告触达、人均曝光和收入占比。"
+    },
+    "sourceUrl": "https://devforum.roblox.com/t/experiments-measure-impact-with-custom-and-rewarded-ad-earning-metrics/4988305",
+    "sourceName": "Roblox DevForum 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-11-12",
+    "signal": "official",
+    "engagement": {
+      "likes": 84,
+      "views": 3834,
+      "comments": 6,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "show-hn-ai-arcade-single-file-games",
+    "type": "trend",
+    "title": {
+      "en": "A community arcade for one-prompt, single-file HTML games",
+      "zh-CN": "一句话生成的单文件 HTML 游戏，有了社区游戏厅"
+    },
+    "summary": {
+      "en": "A Show HN site collects games made by an AI model from a single prompt, each shipped as one self-contained HTML file.",
+      "zh-CN": "站点收集 AI 单次提示生成的游戏，每款只有一个可离线运行的网页文件。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50469007",
+    "sourceName": "Show HN: Fable52.games",
+    "sourceSite": "hackernews",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-11-12",
+    "signal": "hot",
+    "engagement": {
+      "likes": 72,
+      "views": null,
+      "comments": 61,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "htmag-clone-proof-game",
+    "type": "howto",
+    "title": {
+      "en": "Four signs your game idea is easy for AI cloners to copy",
+      "zh-CN": "4 个信号判断你的游戏会不会被 AI 快速抄走"
+    },
+    "summary": {
+      "en": "Chris Zukowski advises keeping gimmick-driven games quiet until a quality demo is ready to release first.",
+      "zh-CN": "作者建议：靠单一噱头的游戏先别宣传，备好高质量试玩版再抢先发布。"
+    },
+    "sourceUrl": "https://howtomarketagame.com/2026/11/11/how-clone-proof-is-your-game-4-signs-to-check/",
+    "sourceName": "How To Market A Game (Chris Zukowski)",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-11-11",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "fable-5-2-nephews-dream-game",
+    "type": "trend",
+    "title": {
+      "en": "An AI agent built a 12-stage family beat 'em up overnight",
+      "zh-CN": "AI 一晚做出 12 关家庭版横版格斗游戏"
+    },
+    "summary": {
+      "en": "Lex Toumbourou used Claude Code to finish his nephew's game: 18 characters, AI art and audio, about 600 requests over two days.",
+      "zh-CN": "作者用 AI 编程代理帮侄子做完游戏：18 个角色，两天约 600 次请求。"
+    },
+    "sourceUrl": "https://notesbylex.com/fable-5-2-one-shotted-my-nephews-dream-game",
+    "sourceName": "Lex Toumbourou (NotesByLex)",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "other",
+    "publishedAt": "2026-11-10",
+    "signal": "hot",
+    "engagement": {
+      "likes": 507,
+      "views": null,
+      "comments": 456,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "devto-llm-text-game-cost",
+    "type": "howto",
+    "title": {
+      "en": "What 51,000 AI calls cost in a free text game",
+      "zh-CN": "一款免费文字游戏跑了 5.1 万次 AI 调用，成本怎么算"
+    },
+    "summary": {
+      "en": "The AI Werewolf developer logged every call for 53 days across 27 models and pays for 651 free users himself.",
+      "zh-CN": "AI 狼人杀作者记录 53 天调用、覆盖 27 个模型，免费用户费用自己付。"
+    },
+    "sourceUrl": "https://dev.to/hiper2d/how-much-does-it-cost-to-run-a-text-game-with-llms-57o7",
+    "sourceName": "hiper2d on DEV",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "story",
+    "publishedAt": "2026-11-08",
+    "signal": "hot",
+    "engagement": {
+      "likes": 100,
+      "views": null,
+      "comments": 107,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "steam-sale-events-store-page",
+    "type": "platform",
+    "title": {
+      "en": "Steam changes how sale events show on store pages",
+      "zh-CN": "Steam 调整促销活动在商店页的展示方式"
+    },
+    "summary": {
+      "en": "Event banners move off the top of game pages; a personalised section now highlights relevant games from the event.",
+      "zh-CN": "活动横幅不再占商店页顶部，改为按玩家兴趣推荐活动内游戏的专区。"
+    },
+    "sourceUrl": "https://store.steampowered.com/news/group/4145017/view/696528162820981365",
+    "sourceName": "Steamworks Development 官方公告",
+    "sourceSite": "steam",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-11-04",
+    "signal": "official",
+    "engagement": {
+      "likes": 106,
+      "views": null,
+      "comments": 13,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "poki-spotlight-sort-the-court",
+    "type": "trend",
+    "title": {
+      "en": "A 2015 game jam hit is rebuilt for mobile browsers",
+      "zh-CN": "2015 年 Game Jam 名作重制登陆手机浏览器"
+    },
+    "summary": {
+      "en": "Poki interviews Graeme Borland on rebuilding Sort the Court, a 72-hour jam game with 7 million plays, in Unity for the web.",
+      "zh-CN": "官方专访：72 小时做出的老游戏曾获 700 万次游玩，现重制上手机网页。"
+    },
+    "sourceUrl": "https://poki.com/blog/developer-spotlight-graeme-borland",
+    "sourceName": "Poki 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "poki",
+    "genre": "simulation",
+    "publishedAt": "2026-11-04",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "steam-pre-release-review-checklist",
+    "type": "howto",
+    "title": {
+      "en": "Steam adds new items to the pre-release review checklist",
+      "zh-CN": "Steam 提审清单新增要求：先通过 Steam 跑 5 分钟"
+    },
+    "summary": {
+      "en": "Before submitting a build, someone must launch it through Steam for at least 5 minutes within the past 7 days.",
+      "zh-CN": "提审前，需在近 7 天内通过 Steam 启动并运行游戏至少 5 分钟。"
+    },
+    "sourceUrl": "https://store.steampowered.com/news/group/4145017/view/696528162820984745",
+    "sourceName": "Steamworks Development 官方公告",
+    "sourceSite": "steam",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-11-03",
+    "signal": "official",
+    "engagement": {
+      "likes": 134,
+      "views": null,
+      "comments": 51,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "gamediscoverco-probably-stolen-750k",
+    "type": "earnings",
+    "title": {
+      "en": "Shopkeeping sim Probably Stolen sells 750k copies in 5 days",
+      "zh-CN": "经营模拟《Probably Stolen》5 天卖出 75 万份"
+    },
+    "summary": {
+      "en": "GameDiscoverCo, citing publisher Tinybuild, says the $20 Steam game peaked at 165k concurrent players after its October 28 launch.",
+      "zh-CN": "援引发行商：20 美元，10 月 28 日发售，同时在线峰值 16.5 万。"
+    },
+    "sourceUrl": "https://newsletter.gamediscover.co/p/how-probably-stolen-traded-up-to",
+    "sourceName": "GameDiscoverCo newsletter (Simon Carless)",
+    "sourceSite": "blog",
+    "sourceType": "reported",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": "simulation",
+    "publishedAt": "2026-11-03",
+    "signal": "hot",
+    "engagement": {
+      "likes": 22,
+      "views": null,
+      "comments": 1,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "show-hn-uncracked-city-llm-detective",
+    "type": "trend",
+    "title": {
+      "en": "Detective game where the suspects are lying AI characters",
+      "zh-CN": "侦探游戏：审问会撒谎的 AI 嫌疑人"
+    },
+    "summary": {
+      "en": "A solo founder sets each invented case in a real city; free on Android, in six languages, with iOS pending review.",
+      "zh-CN": "独立创始人把虚构案件放进真实城市；安卓免费、6 种语言，iOS 待审。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50358352",
+    "sourceName": "Show HN: Uncracked City",
+    "sourceSite": "hackernews",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "mobile",
+    "genre": "story",
+    "publishedAt": "2026-11-03",
+    "signal": "hot",
+    "engagement": {
+      "likes": 129,
+      "views": null,
+      "comments": 76,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "pikin-days-nigerian-childhood-game",
+    "type": "trend",
+    "title": {
+      "en": "A non-game-developer made a 3D game about Nigerian childhood",
+      "zh-CN": "非游戏开发者做了款尼日利亚童年题材 3D 网页游戏"
+    },
+    "summary": {
+      "en": "Pikin Days is a free browser game: run errands, count your change, dodge traffic and get a trust rating from Mama.",
+      "zh-CN": "免费网页游戏：替家人跑腿买东西、数零钱、躲车，最后由妈妈打信任分。"
+    },
+    "sourceUrl": "https://dev.to/deborahemeni1/i-built-a-3d-game-about-my-nigerian-childhood-and-im-not-a-game-developer-281g",
+    "sourceName": "Deborah Emeni on DEV",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "ng",
+    "gamePlatform": "web",
+    "genre": "casual",
+    "publishedAt": "2026-11-02",
+    "signal": "hot",
+    "engagement": {
+      "likes": 54,
+      "views": null,
+      "comments": 11,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "wechat-minigame-incentive-policy",
+    "type": "platform",
+    "title": {
+      "en": "WeChat mini game incentive policy overview",
+      "zh-CN": "微信小游戏激励政策概要：内购与广告分成"
+    },
+    "summary": {
+      "en": "Official doc: 60% cash share on in-app purchases and 50% on ads, plus ad-credit incentives for new games.",
+      "zh-CN": "官方文档：内购现金分成 60%、广告现金分成 50%，另有首发新游等广告金激励。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/introduction/commercialization/",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-10-23",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "v2ex-vibe-wechat-game-200-users",
+    "type": "earnings",
+    "title": {
+      "en": "Vibe-coded WeChat game: 200 users in two weeks, no revenue",
+      "zh-CN": "AI 做的微信小游戏半个月 200 多用户，还没收入"
+    },
+    "summary": {
+      "en": "The author peaked at 120 daily users; commenters share real ad income, such as about 5 yuan a day from 2,000 daily users.",
+      "zh-CN": "作者上线当天峰值 120 人；回帖者晒广告收入，如日活 2000 约 5 元。"
+    },
+    "sourceUrl": "https://v2ex.com/t/1221245",
+    "sourceName": "vencent00 on V2EX",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "simulation",
+    "publishedAt": "2026-06-18",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": 8183,
+      "comments": 48,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "wechat-minigame-filing-guide",
+    "type": "howto",
+    "title": {
+      "en": "WeChat mini game filing: steps and how long it takes",
+      "zh-CN": "微信小游戏备案流程与办结时限"
+    },
+    "summary": {
+      "en": "Official guide: purchase-based games take about 5–12 working days; ad-based games about 10–30 working days.",
+      "zh-CN": "官方指引：内购游戏约 5–12 个工作日，广告变现游戏约 10–30 个工作日。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/introduction/guide/xcxba",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-04-01",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "reddit-developer-funds-november-payouts",
+    "type": "earnings",
+    "title": {
+      "en": "Reddit paid developers over $163,000 in one month",
+      "zh-CN": "Reddit 开发者基金单月发放超 16.3 万美元"
+    },
+    "summary": {
+      "en": "Reddit's developer blog says November 2025 payouts to apps and games more than doubled from October.",
+      "zh-CN": "官方博客称 2025 年 11 月给应用和游戏开发者的奖励比 10 月翻倍。"
+    },
+    "sourceUrl": "https://developers.reddit.com/docs/blog/2025/12/18/november-payouts",
+    "sourceName": "Reddit for Developers 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2025-12-18",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  },
+  {
+    "id": "levelsio-fly-pieter-1m-arr",
+    "type": "earnings",
+    "title": {
+      "en": "Pieter Levels: AI-built flight sim hits $1M ARR in 17 days",
+      "zh-CN": "Levels 自述：AI 做的飞行游戏 17 天年化收入 100 万美元"
+    },
+    "summary": {
+      "en": "He reports $87,000 monthly revenue from in-game ads and sponsors, with 320,000 players. Self-reported.",
+      "zh-CN": "他自述月收入 8.7 万美元，来自游戏内广告位和赞助，32 万人玩过。"
+    },
+    "sourceUrl": "https://x.com/levelsio/status/1899596115210891751",
+    "sourceName": "Pieter Levels on X",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "simulation",
+    "publishedAt": "2025-03-11",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": 3623,
+      "views": 2410379,
+      "comments": 349,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02"
+  }
+]
