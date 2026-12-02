@@ -66,8 +66,14 @@ function extractAsyncUpstreamCode(raw: unknown, numericMap?: Readonly<Record<num
 }
 function predictionData(body: any, provider: string, numericMap?: Readonly<Record<number, string>>) {
   if (body.code !== undefined && String(body.code) !== '200') {
+    const rawCode = Number(body.code);
     const upstreamCode = extractAsyncUpstreamCode(body, numericMap, true);
-    throw new ProviderError(`${provider} rejected the request`, Number(body.code), upstreamCode, 'api');
+    // Only forward valid HTTP status codes (100-599) or explicit transient service codes (5000/5003 -> 503);
+    // non-HTTP vendor business codes (e.g. 1039 content policy, 1407 insufficient balance) must not look like HTTP >=500.
+    const httpStatus = Number.isInteger(rawCode) && rawCode >= 100 && rawCode <= 599
+      ? rawCode
+      : (rawCode === 5000 || rawCode === 5003 ? 503 : undefined);
+    throw new ProviderError(`${provider} rejected the request`, httpStatus, upstreamCode, 'api');
   }
   return body.data ?? body;
 }

@@ -3160,7 +3160,7 @@ test('media-only refresh never cancels an in-flight full account models(true) sy
     }
   }));
 
-test('3d-asset terminal failure prevents double-counted failure retries, rig never skips uncompleted baseTaskId, official AMR retries submit/PUT/commit, and uploadAssetIds expires by TTL', () =>
+test('3d-asset terminal failure prevents double-counted failure retries, rig/legacy checkpoints resume safely, official AMR retries submit/PUT/commit with credential recheck, and 404 asset_not_found preserves fingerprint while invalidating upload', () =>
   fixture(async store => {
     clearOpenDesign3dDiscoveryCache();
     const events: any[] = [];
@@ -3231,7 +3231,7 @@ test('3d-asset terminal failure prevents double-counted failure retries, rig nev
 
       // 2. Rig with existing uncompleted checkpoint.baseTaskId must poll baseTaskId first and NEVER launch rig if base fails
       let rigSubmitted = false;
-      let basePolledForRig = 0;
+      let failAllPolls = true;
       gateway.options.fetcher = (async (input: string | URL, init?: RequestInit) => {
         const url = String(input);
         const method = (init?.method ?? 'GET').toUpperCase();
@@ -3247,40 +3247,76 @@ test('3d-asset terminal failure prevents double-counted failure retries, rig nev
           return Response.json({ task_id: 'tripo_base_unfin', status: 'queued' }, { status: 202 });
         }
         if (url.endsWith('/api/v1/media/3d/tasks/tripo_base_unfin')) {
-          basePolledForRig++;
-          if (basePolledForRig === 1) throw new TypeError('terminated'); // First run aborted mid-poll after saving baseTaskId
+          if (failAllPolls) throw new TypeError('terminated');
           return Response.json({ status: 'failed', error: { code: 'upstream_error', message: 'base died' } });
         }
         return new Response(`unexpected ${method} ${url}`, { status: 404 });
       }) as typeof fetch;
 
-      // Simulate crashed first attempt that left baseTaskId in checkpoint without baseCompleted
-      const rigCpDir = path.join(store.directory, 'assets', 'requests');
-      await mkdir(rigCpDir, { recursive: true });
-      // First run: submits base, then network fails during poll after retries -> leaves baseTaskId on disk without baseCompleted
-      let failAllPolls = true;
-      const origRigFetcher = gateway.options.fetcher;
-      gateway.options.fetcher = (async (input: string | URL, init?: RequestInit) => {
-        const url = String(input);
-        if (failAllPolls && url.endsWith('/api/v1/media/3d/tasks/tripo_base_unfin')) {
-          throw new TypeError('terminated');
-        }
-        return origRigFetcher(input, init);
-      }) as typeof fetch;
       await assert.rejects(
         capabilityRun(store, { action: 'run', capabilityId: '3d-asset', requestId: 'tripo-rig-guard', options: { operation: 'rig' }, prompt: 'knight', parameters: { slim: false } }, tracking, 'mcp'),
         /terminated/,
       );
-      // Second run: base poll now returns failed -> must NOT submit rig!
       failAllPolls = false;
-      basePolledForRig = 1;
       await assert.rejects(
         capabilityRun(store, { action: 'run', capabilityId: '3d-asset', requestId: 'tripo-rig-guard', options: { operation: 'rig' }, prompt: 'knight', parameters: { slim: false } }, tracking, 'mcp'),
         /terminal/i,
       );
       assert.equal(rigSubmitted, false, 'rig must never be submitted for an uncompleted/failed baseTaskId');
 
-      // 3. Official productionApi retries POST /3d/tasks on network drop + 429 server_busy, retries PUT + /commit (never /uploads create), and expires stale uploadAssetIds
+      // 3. Legacy upgrade checkpoint with { baseTaskId, rigTaskId, retargetTaskId } (no completion flags) resumes retarget directly even if baseTaskId already expired (404)
+      let legacyStep = 0;
+      let polledExpiredBase = false;
+      gateway.options.fetcher = (async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? 'GET').toUpperCase();
+        if (url.includes('/api/v1/media/models')) {
+          return Response.json({ models: [{ model: 'tripo-3.0', kind: '3d_generations', enabled: true }] });
+        }
+        if (url.endsWith('/api/v1/media/3d/tasks') && method === 'POST') {
+          const body = JSON.parse(String(init?.body ?? '{}'));
+          if (body.operation === 'text_to_model') return Response.json({ task_id: 'legacy_base_1', status: 'queued' }, { status: 202 });
+          if (body.operation === 'rig') return Response.json({ task_id: 'legacy_rig_1', status: 'queued' }, { status: 202 });
+          if (body.operation === 'retarget') return Response.json({ task_id: 'legacy_retarget_1', status: 'queued' }, { status: 202 });
+        }
+        if (url.endsWith('/api/v1/media/3d/tasks/legacy_base_1')) {
+          if (legacyStep === 1) {
+            polledExpiredBase = true;
+            return new Response(JSON.stringify({ error: { code: '3d_task_not_found' } }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+          }
+          return Response.json({ status: 'succeeded', artifacts: [] });
+        }
+        if (url.endsWith('/api/v1/media/3d/tasks/legacy_rig_1')) {
+          return Response.json({ status: 'succeeded', artifacts: [] });
+        }
+        if (url.endsWith('/api/v1/media/3d/tasks/legacy_retarget_1')) {
+          if (legacyStep === 0) throw new TypeError('terminated');
+          return Response.json({ status: 'succeeded', artifacts: [{ name: 'model', format: 'glb', content_path: '/api/v1/media/3d/content/legacy.glb' }] });
+        }
+        if (url.endsWith('/api/v1/media/3d/content/legacy.glb')) {
+          return new Response(minimalGlb, { status: 200, headers: { 'Content-Type': 'model/gltf-binary' } });
+        }
+        return new Response(`unexpected ${method} ${url}`, { status: 404 });
+      }) as typeof fetch;
+
+      await assert.rejects(
+        capabilityRun(store, { action: 'run', capabilityId: '3d-asset', requestId: 'tripo-legacy-rt', options: { rigPreset: 'mixamo-idle' }, prompt: 'hero', parameters: { slim: false } }, tracking, 'mcp'),
+        /terminated/,
+      );
+      // Strip completion flags to simulate a pre-upgrade checkpoint containing all 3 task IDs
+      const legacyCpPath = path.join(store.directory, 'assets', 'requests', `spatial-3d-${assetHash('tripo-legacy-rt')}.json`);
+      const legacyCp = JSON.parse(await readFile(legacyCpPath, 'utf8'));
+      delete legacyCp.baseCompleted;
+      delete legacyCp.rigCompleted;
+      await writeFile(legacyCpPath, JSON.stringify(legacyCp));
+
+      legacyStep = 1;
+      const legacyRes = await capabilityRun(store, { action: 'run', capabilityId: '3d-asset', requestId: 'tripo-legacy-rt', options: { rigPreset: 'mixamo-idle' }, prompt: 'hero', parameters: { slim: false } }, tracking, 'mcp');
+      assert.equal(legacyRes.executorKind, 'script');
+      assert.equal(polledExpiredBase, false, 'legacy checkpoint with retargetTaskId must resume retarget without failing on expired baseTaskId');
+
+      // 4. Official productionApi retries POST /3d/tasks on network drop + 503 server_busy, retries PUT + /commit,
+      //    invalidates uploadAssetIds on 404 asset_not_found while preserving inputFingerprint, and aborts retry if credentials rotate.
       const refPath = path.join(store.directory, 'ref-3d.png');
       await writeFile(refPath, png1x1);
       const { AssetLibrary } = await import('../gateway/asset-library.ts');
@@ -3292,7 +3328,9 @@ test('3d-asset terminal failure prevents double-counted failure retries, rig nev
       let uploadPutCalls = 0;
       let uploadCommitCalls = 0;
       let taskSubmitCalls = 0;
+      const submittedAssetIds: string[] = [];
       const submitKeys = new Set<string>();
+      let force404AssetNotFound = true;
       gateway.options.fetcher = (async (input: string | URL, init?: RequestInit) => {
         const url = String(input);
         const method = (init?.method ?? 'GET').toUpperCase();
@@ -3315,11 +3353,17 @@ test('3d-asset terminal failure prevents double-counted failure retries, rig nev
         }
         if (url.endsWith('/api/v1/media/3d/tasks') && method === 'POST') {
           taskSubmitCalls++;
+          const body = JSON.parse(String(init?.body ?? '{}'));
+          if (Array.isArray(body.image_asset_ids)) submittedAssetIds.push(body.image_asset_ids[0]);
           submitKeys.add(new Headers(init?.headers).get('idempotency-key') ?? '');
-          if (taskSubmitCalls === 1) throw new TypeError('fetch failed');
-          if (taskSubmitCalls === 2) {
+          if (force404AssetNotFound) {
+            force404AssetNotFound = false;
+            return new Response(JSON.stringify({ error: { code: 'asset_not_found' } }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+          }
+          if (taskSubmitCalls === 2) throw new TypeError('fetch failed');
+          if (taskSubmitCalls === 3) {
             return new Response(JSON.stringify({ error: { code: 'server_busy', message: 'try later' } }), {
-              status: 429,
+              status: 503,
               headers: { 'Content-Type': 'application/json', 'Retry-After': '1' },
             });
           }
@@ -3337,33 +3381,53 @@ test('3d-asset terminal failure prevents double-counted failure retries, rig nev
         return new Response(`unexpected ${method} ${url}`, { status: 404 });
       }) as typeof fetch;
 
-      // Seed a stale (>30m old) uploadAssetIds checkpoint to verify TTL expiry re-uploads fresh
-      const staleCpPath = path.join(store.directory, 'assets', 'requests', `${assetHash('spatial:3d:tripo-retry-ttl')}.json`);
-      await writeFile(staleCpPath, JSON.stringify({
-        uploadAssetIds: ['stale_expired_asset'],
-        uploadAssetIdsAt: Date.now() - 60 * 60_000,
-      }));
-
-      const okRes = await capabilityRun(store, {
-        action: 'run',
-        capabilityId: '3d-asset',
-        requestId: 'tripo-retry-ttl',
-        prompt: 'shield',
-        references: refArg,
-        parameters: { slim: false },
-      }, tracking, 'mcp');
+      // Run 1: upload succeeds (with PUT + commit retries), POST /tasks returns 404 asset_not_found -> clears uploadAssetIds but keeps inputFingerprint!
+      await assert.rejects(
+        capabilityRun(store, { action: 'run', capabilityId: '3d-asset', requestId: 'tripo-404-retry', prompt: 'shield', references: refArg, parameters: { slim: false } }, tracking, 'mcp'),
+        /HTTP 404/,
+      );
+      // Different prompt with same requestId must still be rejected as REQUEST_ID_CONFLICT even after uploadAssetIds was invalidated!
+      await assert.rejects(
+        capabilityRun(store, { action: 'run', capabilityId: '3d-asset', requestId: 'tripo-404-retry', prompt: 'different sword', references: refArg, parameters: { slim: false } }, tracking, 'mcp'),
+        /REQUEST_ID_CONFLICT/,
+      );
+      // Run 2 with original prompt re-uploads fresh asset (3d_asset_2), retries network drop + 503 server_busy with same Idempotency-Key, and succeeds!
+      const okRes = await capabilityRun(store, { action: 'run', capabilityId: '3d-asset', requestId: 'tripo-404-retry', prompt: 'shield', references: refArg, parameters: { slim: false } }, tracking, 'mcp');
       assert.equal(okRes.executorKind, 'script');
-      assert.equal(uploadCreateCalls, 1, 'stale uploadAssetIds must trigger fresh upload once');
-      assert.equal(uploadPutCalls, 2, '3D presigned PUT must retry transient drop');
-      assert.equal(uploadCommitCalls, 2, '3D /commit must retry transient drop on productionApi');
-      assert.equal(taskSubmitCalls, 3, '3D POST /tasks must retry transient network drop and 429 server_busy');
+      assert.equal(uploadCreateCalls, 2, '404 asset_not_found must invalidate cached uploadAssetIds and re-upload on retry');
+      assert.equal(submittedAssetIds[0], '3d_asset_1');
+      assert.equal(submittedAssetIds.at(-1), '3d_asset_2');
+      assert.equal(uploadPutCalls, 3, '3D presigned PUT must retry transient drop');
+      assert.equal(uploadCommitCalls, 3, '3D /commit must retry transient drop on productionApi');
+      assert.equal(taskSubmitCalls, 4, '3D POST /tasks must retry transient network drop and 503 server_busy');
       assert.equal(submitKeys.size, 1, 'all 3D submit retries must share one Idempotency-Key');
+
+      // 5. Rotating Cloud API key during 503 backoff aborts before sending a paid retry under the old key
+      let rotatedSubmitCalls = 0;
+      gateway.options.fetcher = (async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? 'GET').toUpperCase();
+        if (url.includes('/api/v1/media/models')) {
+          return Response.json({ models: [{ model: 'tripo-3.0', kind: '3d_generations', enabled: true }] });
+        }
+        if (url.endsWith('/api/v1/media/3d/tasks') && method === 'POST') {
+          rotatedSubmitCalls++;
+          await gateway.configureProvider('opendesign', { apiKey: 'od-3d-key-rotated', baseUrl: productionApi, enabled: true });
+          return new Response(JSON.stringify({ error: { code: 'server_busy' } }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response(`unexpected ${method} ${url}`, { status: 404 });
+      }) as typeof fetch;
+      await assert.rejects(
+        capabilityRun(store, { action: 'run', capabilityId: '3d-asset', requestId: 'tripo-key-rotate', prompt: 'helmet', parameters: { slim: false } }, tracking, 'mcp'),
+        /credentials changed/i,
+      );
+      assert.equal(rotatedSubmitCalls, 1, 'rotated credential must abort before retransmitting with old key');
     } finally {
       await gateway.close();
     }
   }));
 
-test('concurrent inFlightScriptRuns waiter emits REQUEST_IN_PROGRESS instead of PREFLIGHT_FAILED when primary fails remotely', () =>
+test('concurrent inFlightScriptRuns waiter emits REQUEST_IN_PROGRESS when primary fails after submission (including HTTP 415/500)', () =>
   fixture(async store => {
     const events: any[] = [];
     const tracking = createTracker({
@@ -3378,17 +3442,29 @@ test('concurrent inFlightScriptRuns waiter emits REQUEST_IN_PROGRESS instead of 
     let entered!: () => void;
     const enteredPromise = new Promise<void>(resolve => { entered = resolve; });
 
-    registerCapabilityScriptExecutor('opendesign-3d', async () => {
+    registerCapabilityScriptExecutor('opendesign-3d', async ctx => {
+      // Mark primary as submitted (e.g. entered uploading), then fail with HTTP 415 so naive classifyRejectionError would mislabel waiter as REFERENCE_INVALID_FORMAT.
+      ctx.reportStage?.('uploading');
       entered();
       await gate;
-      throw new ProviderError('3D gateway HTTP 500 on /api/v1/media/3d/tasks', 500, 'upstream_error', 'api');
+      throw new ProviderError('3D gateway HTTP 415 on /api/v1/media/uploads/x/commit', 415, 'unsupported_media_type', 'api');
     });
+    const origLock = store.lock.bind(store);
+    let lockReleases = 0;
+    let waiterAttached!: () => void;
+    const waiterAttachedPromise = new Promise<void>(resolve => { waiterAttached = resolve; });
+    store.lock = (async (fn: any) => {
+      try { return await origLock(fn); }
+      finally {
+        lockReleases++;
+        if (lockReleases === 2) waiterAttached();
+      }
+    }) as typeof store.lock;
     try {
       const p1 = capabilityRun(store, { action: 'run', capabilityId: '3d-asset', requestId: 'waiter-fail-req', prompt: 'dragon' }, tracking, 'mcp');
       await enteredPromise;
       const p2 = capabilityRun(store, { action: 'run', capabilityId: '3d-asset', requestId: 'waiter-fail-req', prompt: 'dragon' }, tracking, 'mcp');
-      // Let p2 acquire the reservation lock and attach to inFlightScriptRuns before releasing p1.
-      await new Promise(r => setTimeout(r, 40));
+      await waiterAttachedPromise;
       release();
       const [r1, r2] = await Promise.allSettled([p1, p2]);
       assert.equal(r1.status, 'rejected');
@@ -3401,6 +3477,7 @@ test('concurrent inFlightScriptRuns waiter emits REQUEST_IN_PROGRESS instead of 
       assert.equal(rejected[0].properties.rejection_reason, 'REQUEST_IN_PROGRESS');
       assert.equal(rejected[0].properties.rejection_category, 'client_validation');
     } finally {
+      store.lock = origLock;
       unregisterCapabilityScriptExecutor('opendesign-3d');
     }
   }));

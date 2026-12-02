@@ -1961,7 +1961,42 @@ test('built-in BYOK providers (atlas, wavespeed, fal) retry transient poll and r
   assert.equal(falStatusPolls, 2);
   assert.equal(falResultPolls, 2);
 
-  // 4. Built-in BYOK local-reference rejection gives actionable parameter-URL guidance while keeping REFERENCE_UNSUPPORTED
+  // 4. Permanent vendor business codes (Atlas 1039 content policy, WaveSpeed 1407 insufficient balance) must NOT be retried as HTTP >=500
+  let atlas1039Polls = 0;
+  await assert.rejects(
+    providerAdapters.atlascloud.generate(baseJob('atlascloud', 'google/nano-banana-2/text-to-image'), {
+      key: 'k-atlas',
+      signal: controller.signal,
+      pollMs: 1,
+      progress: async () => {},
+      fetcher: (async (_url: string | URL, init?: RequestInit) => {
+        if (init?.method === 'POST') return Response.json({ code: 200, data: { id: 'atlas_1039_pred' } });
+        atlas1039Polls++;
+        return Response.json({ code: 1039, message: 'Content moderation failed' });
+      }) as typeof fetch,
+    }),
+    (err: any) => err?.upstreamCode === 'content_policy_violation' && err?.status === undefined,
+  );
+  assert.equal(atlas1039Polls, 1, 'Atlas non-HTTP business code 1039 must never trigger poll retries');
+
+  let ws1407Polls = 0;
+  await assert.rejects(
+    providerAdapters.wavespeed.generate(baseJob('wavespeed', 'wavespeed-ai/flux-dev'), {
+      key: 'k-ws',
+      signal: controller.signal,
+      pollMs: 1,
+      progress: async () => {},
+      fetcher: (async (_url: string | URL, init?: RequestInit) => {
+        if (init?.method === 'POST') return Response.json({ code: 200, data: { id: 'ws_1407_pred', status: 'processing' } });
+        ws1407Polls++;
+        return Response.json({ code: 1407, message: 'Insufficient balance' });
+      }) as typeof fetch,
+    }),
+    (err: any) => err?.upstreamCode === 'insufficient_balance' && err?.status === undefined,
+  );
+  assert.equal(ws1407Polls, 1, 'WaveSpeed non-HTTP business code 1407 must never trigger poll retries');
+
+  // 5. Built-in BYOK local-reference rejection gives actionable parameter-URL guidance while keeping REFERENCE_UNSUPPORTED
   const gateway = new ModelGateway(store, { detect: async () => [] });
   try {
     await gateway.configureProvider('fal', { apiKey: 'fal-key', enabled: true });

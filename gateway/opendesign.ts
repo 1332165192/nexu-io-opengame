@@ -273,8 +273,14 @@ export async function uploadInputs(
             throw new Error('OpenDesign Cloud did not return an upload target');
           }
           // Presigned storage PUT is idempotent: retry transient network drops and 5xx/429, never 4xx (e.g. 413/403).
+          let putAttempt = 0;
           await retryRead(
             async () => {
+              if (++putAttempt > 1) {
+                // Re-verify bound credentials and provider availability before retransmitting after backoff.
+                await ctx.progress('uploading');
+                await retryOptions?.verifyBeforeRetry?.();
+              }
               const put = await fetcher(created.upload_url, {
                 method: 'PUT',
                 headers: { 'Content-Type': prepared.mimeType, 'Content-Length': String(prepared.bytes.length) },
@@ -293,7 +299,7 @@ export async function uploadInputs(
             ctx.signal,
             3,
             () => ctx.progress('reconnecting'),
-            () => ctx.progress('uploading'),
+            undefined,
             retryOptions?.baseDelayMs !== undefined ? { baseDelayMs: retryOptions.baseDelayMs } : undefined,
           );
           const committed = await retryIdempotentSubmit(

@@ -198,7 +198,7 @@ export async function retryRead<T>(
       const status = (error as { status?: number }).status;
       const transient = status === undefined
         ? isTransientNetworkError(error)
-        : status === 429 || status >= 500;
+        : status === 429 || (status >= 500 && status <= 599);
       if (signal.aborted || !transient || attempt >= attempts) throw error;
       await reconnecting?.();
       signal.throwIfAborted();
@@ -216,7 +216,9 @@ export async function retryRead<T>(
  * - If AMR replies HTTP 409 `request_in_progress` / `output_recovery_pending` (because the prior attempt
  *   is still finishing on the server), waits per `Retry-After` and retries with the SAME `Idempotency-Key`
  *   until AMR replays the original `202 { task_id }` (up to `maxInProgressRetries`, default 6).
- * - Never retries HTTP 4xx/5xx errors or non-official custom origins (`enabled: false`).
+ * - When `maxBusyRetries > 0` is explicitly set (e.g. spatial submissions), also performs bounded retries on
+ *   HTTP 429/503 responses with retryable busy codes (`server_busy`, `upstream_capacity_unavailable`, etc.).
+ * - Otherwise never retries HTTP 4xx/5xx errors or non-official custom origins (`enabled: false`).
  */
 export async function retryIdempotentSubmit<T>(
   submit: (attempt: number) => Promise<T>,
