@@ -6,10 +6,14 @@
  * it. Game metadata (`game.json`) stays on the server data disk.
  *
  * Configuration:
- * - `SHELF_URL`: the Shelf HTTP address. Without it no client is created and games keep their files on the
- *   server data disk, as before.
- * - `SHELF_SERVICE_TOKEN_FILE` or `SHELF_SERVICE_TOKEN`: the service token. Shelf does not know users, so the
- *   server checks workspace ownership itself before every Shelf call.
+ * - `SHELF_BASE_URL`: the Shelf HTTP address, e.g. `http://amr-shelf.od-test.svc.cluster.local:18220`. Without it
+ *   no client is created and games keep their files on the server data disk, as before.
+ * - `SHELF_SERVICE_TOKEN_FILE` or `SHELF_SERVICE_TOKEN`: the service token. During a rotation the value lists several
+ *   tokens separated by commas (new first); the first one is sent. Shelf does not know users, so the server checks
+ *   workspace ownership itself before every Shelf call.
+ *
+ * The variable names follow the Shelf integration guide, so the deployment configures them once for every caller.
+ * The OpenGame api pod also needs the `od.powerformer.net/amr-client: "true"` label to pass Shelf's network policy.
  */
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -30,13 +34,19 @@ export function loadShelfSdk(): typeof import('@powerformer-internal/shelf-sdk')
 export const SHELF_GAME_ENTRY = 'index.html';
 
 export function shelfAddress(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return env.SHELF_URL?.trim() || runtimeEnv.with(env).get('shelfUrl') || undefined;
+  return env.SHELF_BASE_URL?.trim() || runtimeEnv.with(env).get('shelfUrl') || undefined;
 }
 
-function authorization(env: NodeJS.ProcessEnv): () => Promise<string> {
+/** The token to send: the first non-empty entry of a comma-separated list, so rotations need no code change. */
+export function firstServiceToken(value: string | undefined): string | undefined {
+  return value?.split(',').map(item => item.trim()).find(Boolean);
+}
+
+/** The `Authorization` header value for Shelf, read from the environment on every request. */
+export function shelfAuthorization(env: NodeJS.ProcessEnv): () => Promise<string> {
   return async () => {
     const file = env.SHELF_SERVICE_TOKEN_FILE?.trim();
-    const token = file ? (await readFile(file, 'utf8')).trim() : env.SHELF_SERVICE_TOKEN?.trim();
+    const token = firstServiceToken(file ? await readFile(file, 'utf8') : env.SHELF_SERVICE_TOKEN);
     if (!token) throw new Error('Shelf service token is not configured (set SHELF_SERVICE_TOKEN_FILE or SHELF_SERVICE_TOKEN)');
     return `Bearer ${token}`;
   };
@@ -44,11 +54,11 @@ function authorization(env: NodeJS.ProcessEnv): () => Promise<string> {
 
 /** Creates a client from the environment, or returns null when no Shelf address is configured. */
 export function createGameShelfClient(env: NodeJS.ProcessEnv = process.env): ShelfClient | null {
-  const canonical = env.SHELF_URL?.trim();
-  if (canonical) return loadShelfSdk().createShelfClient({ baseUrl: canonical, getAuthorization: authorization(env) });
-  const config = runtimeEnv.with(env);
-  const baseUrl = config.get('shelfUrl');
-  const token = config.get('shelfServiceToken');
+  const baseUrl = shelfAddress(env);
+  if (env.SHELF_BASE_URL?.trim() && baseUrl) {
+    return loadShelfSdk().createShelfClient({ baseUrl, getAuthorization: shelfAuthorization(env) });
+  }
+  const token = runtimeEnv.with(env).get('shelfServiceToken');
   if (!baseUrl && !token) return null;
   if (!baseUrl || !token) throw new Error('Shelf requires both a service URL and a service token');
   return loadShelfSdk().createShelfClient({ baseUrl, getAuthorization: () => `Bearer ${token}` });
