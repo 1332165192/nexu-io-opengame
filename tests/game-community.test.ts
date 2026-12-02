@@ -86,7 +86,7 @@ test('community search filters, pages and ranks with the Community tab logic', (
   assert.equal(all.notice, COMMUNITY_FEED_NOTICE);
   assert.deepEqual(all.dataSource, { kind: 'bundled', itemCount: 3, updatedAt: null });
   const first = all.items[0];
-  assert.deepEqual(Object.keys(first).sort(), ['engagement', 'gamePlatform', 'genre', 'heat', 'id', 'lang', 'publishedAt', 'region', 'selfReported', 'sourceName', 'sourceType', 'sourceUrl', 'summary', 'tags', 'title', 'topic', 'topicId', 'type']);
+  assert.deepEqual(Object.keys(first).sort(), ['engagement', 'gamePlatform', 'genre', 'heat', 'id', 'keyPoints', 'lang', 'publishedAt', 'region', 'selfReported', 'sourceName', 'sourceType', 'sourceUrl', 'summary', 'tags', 'title', 'topic', 'topicId', 'type']);
   assert.equal(first.topic?.['zh-CN'], communityTopics['wechat-minigame-money']['zh-CN']);
   assert.equal(first.heat, 350);
 
@@ -102,6 +102,8 @@ test('community search filters, pages and ranks with the Community tab logic', (
   assert.deepEqual(searchCommunityFeed({ query: '广告' }, items).items.map(post => post.id), ['a']);
   assert.deepEqual(searchCommunityFeed({ query: '备案' }, items).items.map(post => post.id), ['c']);
   assert.deepEqual(searchCommunityFeed({ query: 'merge steam' }, items).items, []);
+  const pointed = [...items, item({ id: 'd', keyPoints: { en: ['Rewarded ads paid for the servers'], 'zh-CN': ['激励视频广告覆盖了服务器成本'] } })];
+  assert.deepEqual(searchCommunityFeed({ query: '服务器' }, pointed).items.map(post => [post.id, post.keyPoints?.en[0]]), [['d', 'Rewarded ads paid for the servers']]);
 
   const page = searchCommunityFeed({ limit: 2 }, items);
   assert.deepEqual([page.total, page.items.length, page.nextOffset], [3, 2, 2]);
@@ -143,6 +145,7 @@ test('openmotion_game_community is a read-only tool that serves the shipped feed
       assert.ok(post.title.en && post.title['zh-CN'] && post.summary.en && post.summary['zh-CN'], post.id);
       assert.ok(post.tags.includes(`type-${post.type}`) && post.tags.includes(`platform-${post.gamePlatform}`), post.id);
       assert.equal(post.images, undefined);
+      assert.equal(post.excerpt, undefined);
     }
     const wechat = await dispatchGameTool('motion_game_community', { gamePlatform: 'wechat', limit: 50 }, workspace) as any;
     assert.deepEqual(wechat.items.map((post: any) => post.id), shown.filter(entry => entry.gamePlatform === 'wechat').sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).map(entry => entry.id));

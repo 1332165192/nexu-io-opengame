@@ -6,6 +6,8 @@ import { validProperties } from '../../../../tracking/core';
 import { studioEvents } from '../../../../tracking/events';
 import { trackMotion } from '../tracking';
 import { GameCommunityFeed, type CommunityCreateRequest } from './GameCommunityFeed';
+import feedData from './game-community-feed.json';
+import { requestCommunityPost } from './gameCommunityFeedData';
 import type { CommunityFeedItem } from './gameCommunityFeedData';
 
 vi.mock('../tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
@@ -162,7 +164,7 @@ it('likes a post on OpenGame, keeps the mark and reports it without the title', 
   localStorage.removeItem('openmotion.game.community.liked');
 });
 
-it('keeps the English title of a post written in English for every reader', () => {
+it('shows titles in the reader\'s language', () => {
   expect(document.querySelector('[data-community-item="newest"] .om-game-community-open')!.textContent).toBe('Title newest');
 });
 
@@ -240,4 +242,40 @@ it('lets a reader react to a post straight from its card', () => {
   expect(reaction.getAttribute('aria-pressed')).toBe('true');
   expect(cards()).toEqual(['newest', 'policy', 'older']);
   localStorage.removeItem('openmotion.game.community.reactions');
+});
+
+it('starts the heart from the likes the original post received and adds the reader\'s own', () => {
+  localStorage.removeItem('openmotion.game.community.reactions');
+  const love = document.querySelector('[data-community-item="newest"] [data-reaction="love"]')!;
+  expect(love.textContent).toContain('1.2K');
+  expect(love.getAttribute('title')).toContain('1200');
+  expect(document.querySelector('[data-community-item="policy"] [data-reaction="love"] .om-game-community-reaction-count')).toBeNull();
+  click(love);
+  expect(love.getAttribute('aria-pressed')).toBe('true');
+  localStorage.removeItem('openmotion.game.community.reactions');
+});
+
+it('sends a signed-out reader to sign-in instead of recording a like or reaction', async () => {
+  localStorage.removeItem('openmotion.game.community.liked');
+  localStorage.removeItem('openmotion.game.community.reactions');
+  const requireSignIn = vi.fn();
+  await act(async () => { root.render(<GameCommunityFeed items={items} signedIn={false} onRequireSignIn={requireSignIn} />); });
+  const like = document.querySelector('[data-community-item="policy"] .om-game-community-like')!;
+  click(like);
+  click(document.querySelector('[data-community-item="policy"] [data-reaction="love"]')!);
+  expect(requireSignIn).toHaveBeenCalledTimes(2);
+  expect(like.getAttribute('aria-pressed')).toBe('false');
+  expect(localStorage.getItem('openmotion.game.community.liked')).toBeNull();
+  expect(localStorage.getItem('openmotion.game.community.reactions')).toBeNull();
+});
+
+it('opens straight on the post an entry asked for, and going back spends that request', async () => {
+  const bundled = (feedData as CommunityFeedItem[]).find(entry => entry.verified && /^https:/.test(entry.sourceUrl))!;
+  requestCommunityPost(bundled.id);
+  await act(async () => { root.unmount(); root = createRoot(container); root.render(<GameCommunityFeed />); });
+  expect(document.querySelector(`[data-community-detail="${bundled.id}"]`)).toBeTruthy();
+  click(button('Back to the feed'));
+  expect(document.querySelector('[data-community-detail]')).toBeNull();
+  await act(async () => { root.unmount(); root = createRoot(container); root.render(<GameCommunityFeed />); });
+  expect(document.querySelector('[data-community-detail]')).toBeNull();
 });

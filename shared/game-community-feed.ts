@@ -42,6 +42,13 @@ export type CommunityFeedItem = {
   selfReported: boolean;
   /** True only after someone read the source and confirmed the facts in the title. */
   verified: boolean;
+  /**
+   * What the post says, in our own words: up to six short points per language. Shown when the post is opened, so a
+   * reader gets the substance here and goes to the original for the rest.
+   */
+  keyPoints?: { en: string[]; 'zh-CN': string[] } | null;
+  /** One short sentence quoted from the original (200 characters at most), in its own language, shown with the source's name. */
+  excerpt?: { text: string; lang: string } | null;
   /** The author's or publisher's avatar on the source site, when the collection step read one. */
   sourceAvatar?: string | null;
   /** Up to four pictures from the original post, shown as its preview and loaded from the source's own host. */
@@ -151,6 +158,19 @@ export const communityTopics: Record<string, { en: string; 'zh-CN': string }> = 
   'roblox-creator-updates': { en: 'New Roblox creator tools', 'zh-CN': 'Roblox 创作者新功能' },
   'web-game-homes': { en: 'New homes for web games', 'zh-CN': '网页小游戏的新去处' },
   'china-licence-filing': { en: 'Licences and filing in China', 'zh-CN': '国内版号与备案' },
+  'steam-launch-week-numbers': { en: 'Steam launch-week numbers', 'zh-CN': 'Steam 首周卖了多少' },
+  'browser-toys-on-hn': { en: 'Browser toys that hit Hacker News', 'zh-CN': '冲上 HN 的网页小玩具' },
+  'ai-made-games-reality': { en: 'What AI-made games actually earn', 'zh-CN': 'AI 做的游戏实际赚多少' },
+  'engine-and-tool-updates': { en: 'Engine and tool updates', 'zh-CN': '引擎与工具更新' },
+  'steam-demo-wishlist-data': { en: 'Steam demo and wishlist data', 'zh-CN': 'Steam 试玩与愿望单数据' },
+  'ai-clone-wave': { en: 'AI clones of unreleased games', 'zh-CN': '游戏还没发售就被 AI 仿做' },
+  'mini-game-platform-rules': { en: 'Mini-game platform rules', 'zh-CN': '小游戏平台规则' },
+  'apps-in-toss-games': { en: 'Mini games inside Korea\'s Toss app', 'zh-CN': '韩国 Toss 里的小游戏' },
+  'douyin-minigame-money': { en: 'What Douyin mini games pay', 'zh-CN': '抖音小游戏怎么分钱' },
+  'taptap-ai-maker-jams': { en: 'TapTap\'s AI maker and game jams', 'zh-CN': 'TapTap 制造与创作赛' },
+  'game-jams': { en: 'Game jams and contests', 'zh-CN': 'Game Jam 与创作赛' },
+  'app-store-rules': { en: 'New app store rules', 'zh-CN': '应用商店新规' },
+  'daily-web-puzzles': { en: 'Daily web puzzles', 'zh-CN': '每日一题网页小游戏' },
 };
 
 /** A heat index for how much a post was discussed where it was published: comments x30, likes x10, views /100. An index, not a count. */
@@ -217,6 +237,8 @@ const topicTags: Record<string, string[]> = {
   'ai-built-overnight': ['build-ai-generated', 'stage-build'],
   'ai-as-gameplay': ['mechanic-ai-native'],
   'china-licence-filing': ['stage-launch'],
+  'ai-made-games-reality': ['build-ai-generated'],
+  'daily-web-puzzles': ['genre-puzzle'],
 };
 
 /**
@@ -286,6 +308,8 @@ export type CommunityPost = {
   id: string;
   title: { en: string; 'zh-CN': string };
   summary: { en: string; 'zh-CN': string };
+  /** Our own short points about the post; null when none were written. */
+  keyPoints: { en: string[]; 'zh-CN': string[] } | null;
   sourceUrl: string;
   sourceName: string;
   sourceType: CommunityFeedSourceType;
@@ -303,13 +327,17 @@ export type CommunityPost = {
   selfReported: boolean;
 };
 
-/** The fields of an item an agent may use. Pictures stay out: they are hotlinked previews, not assets to reuse. */
+/**
+ * The fields of an item an agent may use. Pictures stay out: they are hotlinked previews, not assets to reuse. The quoted
+ * excerpt stays out too: it is the original's wording, and the agent should read and cite the original instead.
+ */
 export function communityPost(item: CommunityFeedItem): CommunityPost {
   const topicId = item.topicId && communityTopics[item.topicId] ? item.topicId : null;
   return {
     id: item.id,
     title: item.title,
     summary: item.summary,
+    keyPoints: item.keyPoints && Array.isArray(item.keyPoints.en) && Array.isArray(item.keyPoints['zh-CN']) ? item.keyPoints : null,
     sourceUrl: item.sourceUrl,
     sourceName: item.sourceName,
     sourceType: item.sourceType,
@@ -333,6 +361,7 @@ function searchableText(item: CommunityFeedItem): string {
   const tags = communityItemTags(item).flatMap(id => [id, gameTag(id)?.en, gameTag(id)?.['zh-CN']]);
   return [
     item.id, item.title.en, item.title['zh-CN'], item.summary.en, item.summary['zh-CN'], item.sourceName, item.genre,
+    ...(item.keyPoints?.en ?? []), ...(item.keyPoints?.['zh-CN'] ?? []),
     communityGamePlatformLabels[item.gamePlatform], topic?.en, topic?.['zh-CN'], ...tags,
   ].filter(Boolean).join('\n').toLowerCase();
 }

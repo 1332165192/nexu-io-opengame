@@ -35,7 +35,9 @@ const sourceTypeLabels: Record<CommunityFeedItem['sourceType'], string> = {
  * One post opened inside the Community tab: its pictures, our summary and the way to the original on the left;
  * games to play right away and related posts on the right. Likes and emoji reactions are OpenGame's own.
  */
-export function GameCommunityDetail({ item, items, games, getGameTitle, liked, onBack, onOpenPost, onToggleLike, onCreate, onPlayGame }: {
+export function GameCommunityDetail({ item, items, games, getGameTitle, liked, onBack, onOpenPost, onToggleLike, onCreate, onPlayGame, signedIn, onRequireSignIn }: {
+  signedIn?: boolean;
+  onRequireSignIn?: () => void;
   item: CommunityFeedItem;
   /** The whole feed, for related posts. */
   items?: CommunityFeedItem[];
@@ -83,7 +85,7 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
         )}
 
         <h3 className="om-game-community-post-title">{communityTitle(item, lang)}</h3>
-        {item.lang === 'en' && lang !== 'en' && <p className="om-game-community-post-alt">{item.title[lang]}</p>}
+        {item.lang === 'en' && lang !== 'en' && <p className="om-game-community-post-alt" lang="en">{item.title.en}</p>}
         <div className="om-game-community-foot">
           <span className="om-game-community-tag" data-tone="type">{t(typeLabels[item.type])}</span>
           <span className="om-game-community-tag">{platform ? t(platform) : item.gamePlatform}</span>
@@ -97,6 +99,17 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
           </span>
         </div>
         <p className="om-game-community-post-body">{item.summary[lang]}</p>
+        {item.keyPoints?.[lang] && item.keyPoints[lang].length > 0 && (
+          <ul className="om-game-community-post-points" data-post-points>
+            {item.keyPoints[lang].map(point => <li key={point}>{point}</li>)}
+          </ul>
+        )}
+        {item.excerpt?.text && (
+          <figure className="om-game-community-post-quote" data-post-quote>
+            <blockquote lang={item.excerpt.lang}>{item.excerpt.text}</blockquote>
+            <figcaption>{t('From the original · {name}', { name: item.sourceName })}</figcaption>
+          </figure>
+        )}
 
         <a
           className="om-game-community-post-source"
@@ -115,7 +128,7 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
             <RemixIcon name="thumb-up-line" weight={liked ? 'fill' : undefined} size={13} />
             <span>{liked ? t('Liked') : t('Like')}</span>
           </Button>
-          <GameCommunityReactions item={item} t={t} />
+          <GameCommunityReactions item={item} t={t} locale={locale} signedIn={signedIn} onRequireSignIn={onRequireSignIn} />
           {onCreate && (
             <Button variant="plain" type="button" className="om-game-community-action" data-tone="accent" onClick={onCreate}>
               <RemixIcon name="sparkling-line" size={13} />

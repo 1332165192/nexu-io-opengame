@@ -171,9 +171,22 @@ export function formatCommunityDate(date: string, locale: string, now = new Date
   }
 }
 
-/** The title a reader sees: a post written in English keeps its English title; others use the reader's language. */
+/** The title a reader sees, in their language (English and Simplified Chinese for now). */
 export function communityTitle(item: CommunityFeedItem, lang: 'en' | 'zh-CN'): string {
-  return item.lang === 'en' ? item.title.en : item.title[lang];
+  return item.title[lang];
+}
+
+/**
+ * Reaction counts a post starts with, taken from what the original post really received: its likes show under the
+ * heart and its comments under the flame. Nothing is invented; reactions with no counterpart start at zero.
+ */
+export function communityReactionBase(item: CommunityFeedItem): Partial<Record<CommunityReactionId, number>> {
+  const e = item.engagement;
+  if (!e) return {};
+  return {
+    ...(typeof e.likes === 'number' && e.likes > 0 ? { love: e.likes } : {}),
+    ...(typeof e.comments === 'number' && e.comments > 0 ? { fire: e.comments } : {}),
+  };
 }
 
 const LIKE_KEY = 'openmotion.game.community.liked';
@@ -303,4 +316,55 @@ export function communitySourceIcon(item: CommunityFeedItem): string | null {
   } catch {
     return null;
   }
+}
+
+const PENDING_ENTRY_KEY = 'openmotion.game.community.openTarget';
+
+/** What an entry elsewhere asked the Community tab to show first: one post's detail, or the feed filtered to one topic. */
+export type CommunityEntryTarget = { postId: string } | { topicId: string };
+
+function requestCommunityEntry(target: CommunityEntryTarget): void {
+  requestCommunityTab();
+  try { globalThis.sessionStorage?.setItem(PENDING_ENTRY_KEY, JSON.stringify(target)); } catch { /* Without storage the entry opens the tab on its feed. */ }
+}
+
+/** Ask the game page to open on the Community tab with this post's detail showing. */
+export function requestCommunityPost(postId: string): void {
+  requestCommunityEntry({ postId });
+}
+
+/** Ask the game page to open on the Community tab filtered to this hot topic. */
+export function requestCommunityTopic(topicId: string): void {
+  requestCommunityEntry({ topicId });
+}
+
+let communityEntryTarget: CommunityEntryTarget | null = null;
+let communityEntryRequestedAt = 0;
+
+/**
+ * The post or topic an entry asked for, or null. Like the tab request, it is taken out of storage at once and the
+ * answer stays the same for a few seconds, so a feed that mounts more than once while the page settles agrees with
+ * itself. Ids that are not in the feed are dropped.
+ */
+export function consumeCommunityEntryTarget(now = Date.now(), items: CommunityFeedItem[] = allItems): CommunityEntryTarget | null {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(PENDING_ENTRY_KEY);
+    if (raw) {
+      globalThis.sessionStorage.removeItem(PENDING_ENTRY_KEY);
+      const parsed = JSON.parse(raw) as { postId?: unknown; topicId?: unknown } | null;
+      const postId = typeof parsed?.postId === 'string' ? parsed.postId : null;
+      const topicId = typeof parsed?.topicId === 'string' ? parsed.topicId : null;
+      if (postId && items.some(item => item.id === postId && isDisplayableCommunityItem(item))) communityEntryTarget = { postId };
+      else if (topicId && topicId in communityTopics) communityEntryTarget = { topicId };
+      else communityEntryTarget = null;
+      communityEntryRequestedAt = now;
+    }
+  } catch { /* Without storage, or with a damaged value, there is no target to honour. */ }
+  return communityEntryTarget && now - communityEntryRequestedAt < 4000 ? communityEntryTarget : null;
+}
+
+/** Forget any post or topic an earlier entry asked for, so a plain entry opens the tab on its feed. */
+export function clearCommunityEntryTarget(): void {
+  communityEntryTarget = null;
+  try { globalThis.sessionStorage?.removeItem(PENDING_ENTRY_KEY); } catch { /* Nothing stored without storage. */ }
 }
