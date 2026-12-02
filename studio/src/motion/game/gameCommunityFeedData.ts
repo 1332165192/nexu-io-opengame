@@ -234,6 +234,19 @@ export const communityTopics: Record<string, { en: string; 'zh-CN': string }> = 
   'roblox-creator-updates': { en: 'New Roblox creator tools', 'zh-CN': 'Roblox 创作者新功能' },
   'web-game-homes': { en: 'New homes for web games', 'zh-CN': '网页小游戏的新去处' },
   'china-licence-filing': { en: 'Licences and filing in China', 'zh-CN': '国内版号与备案' },
+  'steam-launch-week-numbers': { en: 'Steam launch-week numbers', 'zh-CN': 'Steam 首周卖了多少' },
+  'browser-toys-on-hn': { en: 'Browser toys that hit Hacker News', 'zh-CN': '冲上 HN 的网页小玩具' },
+  'ai-made-games-reality': { en: 'What AI-made games actually earn', 'zh-CN': 'AI 做的游戏实际赚多少' },
+  'engine-and-tool-updates': { en: 'Engine and tool updates', 'zh-CN': '引擎与工具更新' },
+  'steam-demo-wishlist-data': { en: 'Steam demo and wishlist data', 'zh-CN': 'Steam 试玩与愿望单数据' },
+  'ai-clone-wave': { en: 'AI clones of unreleased games', 'zh-CN': '游戏还没发售就被 AI 仿做' },
+  'mini-game-platform-rules': { en: 'Mini-game platform rules', 'zh-CN': '小游戏平台规则' },
+  'apps-in-toss-games': { en: 'Mini games inside Korea\'s Toss app', 'zh-CN': '韩国 Toss 里的小游戏' },
+  'douyin-minigame-money': { en: 'What Douyin mini games pay', 'zh-CN': '抖音小游戏怎么分钱' },
+  'taptap-ai-maker-jams': { en: 'TapTap\'s AI maker and game jams', 'zh-CN': 'TapTap 制造与创作赛' },
+  'game-jams': { en: 'Game jams and contests', 'zh-CN': 'Game Jam 与创作赛' },
+  'app-store-rules': { en: 'New app store rules', 'zh-CN': '应用商店新规' },
+  'daily-web-puzzles': { en: 'Daily web puzzles', 'zh-CN': '每日一题网页小游戏' },
 };
 
 /** A heat index for how much a post was discussed where it was published: comments x30, likes x10, views /100. An index, not a count. */
