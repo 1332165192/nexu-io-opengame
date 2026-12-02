@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { chmod, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fixture } from './fixtures.ts';
@@ -318,57 +319,83 @@ test('Super Agent attribution, 1-based turn_index, provider_setup_opened, intern
     }
 
     // Verify recordSuperAgentTurnTrace uses underscore mcp_client_name='openmotion_super_agent' and 1-based turn_index.
-    const traceSent: any[] = [];
-    const fakeFetch: typeof fetch = async (_url, init) => {
-      traceSent.push(...JSON.parse(String(init?.body)).batch);
-      return new Response('{"status":1}', { status: 200 });
+    // Isolate telemetry env vars so CI's OPENMOTION_TELEMETRY=0 does not disable the mocked delivery path.
+    const savedEnv: Record<string, string | undefined> = {
+      OPENMOTION_TELEMETRY: process.env.OPENMOTION_TELEMETRY,
+      DO_NOT_TRACK: process.env.DO_NOT_TRACK,
+      OPENMOTION_TRACKING_ENV: process.env.OPENMOTION_TRACKING_ENV,
+      OPENMOTION_TRACKING_TEST_RUN_ID: process.env.OPENMOTION_TRACKING_TEST_RUN_ID,
+      OPENMOTION_POSTHOG_HOST: process.env.OPENMOTION_POSTHOG_HOST,
+      OPENMOTION_POSTHOG_KEY: process.env.OPENMOTION_POSTHOG_KEY,
+      OPENMOTION_GEOIP: process.env.OPENMOTION_GEOIP,
+      OPENMOTION_LLM_TRACE_SAMPLE_RATE: process.env.OPENMOTION_LLM_TRACE_SAMPLE_RATE,
     };
-    const traceRes = await recordSuperAgentTurnTrace(store.directory, {
-      chat: afterTurn3,
-      turnUserMessageId: afterTurn3.messages.filter(m => m.role === 'user').at(-1)!.id,
-      turnIndex: 7,
-      turnMessages: [],
-      runtimeKind: 'local-direct',
-      safeEngine: 'codex',
-      safeIntent: 'game',
-      outcome: 'completed',
-      startedAt: 1000,
-      finishedAt: 2000,
-      durationMs: 1000,
-    }, { allowInTest: true, fetch: fakeFetch });
-    assert.equal(traceRes.sent, true);
-    assert.equal(traceSent.length, 1);
-    assert.equal(traceSent[0].properties.mcp_client_name, 'openmotion_super_agent');
-    assert.equal(traceSent[0].properties.host_agent, 'codex');
-    assert.equal(traceSent[0].properties.turn_index, 7);
-    assert.equal(traceSent[0].properties.$ai_span_name, 'super_agent_turn_7');
+    delete process.env.OPENMOTION_TELEMETRY;
+    delete process.env.DO_NOT_TRACK;
+    process.env.OPENMOTION_TRACKING_ENV = 'test';
+    process.env.OPENMOTION_TRACKING_TEST_RUN_ID = randomUUID();
+    process.env.OPENMOTION_POSTHOG_HOST = 'http://127.0.0.1:59996';
+    process.env.OPENMOTION_POSTHOG_KEY = 'phc_test_super_agent_12345';
+    process.env.OPENMOTION_GEOIP = '0';
+    process.env.OPENMOTION_LLM_TRACE_SAMPLE_RATE = '1';
+    try {
+      const traceSent: any[] = [];
+      const fakeFetch: typeof fetch = async (_url, init) => {
+        traceSent.push(...JSON.parse(String(init?.body)).batch);
+        return new Response('{"status":1}', { status: 200 });
+      };
+      const traceRes = await recordSuperAgentTurnTrace(store.directory, {
+        chat: afterTurn3,
+        turnUserMessageId: afterTurn3.messages.filter(m => m.role === 'user').at(-1)!.id,
+        turnIndex: 7,
+        turnMessages: [],
+        runtimeKind: 'local-direct',
+        safeEngine: 'codex',
+        safeIntent: 'game',
+        outcome: 'completed',
+        startedAt: 1000,
+        finishedAt: 2000,
+        durationMs: 1000,
+      }, { allowInTest: true, sampleRate: 1, fetch: fakeFetch });
+      assert.equal(traceRes.sent, true);
+      assert.equal(traceSent.length, 1);
+      assert.equal(traceSent[0].properties.mcp_client_name, 'openmotion_super_agent');
+      assert.equal(traceSent[0].properties.host_agent, 'codex');
+      assert.equal(traceSent[0].properties.turn_index, 7);
+      assert.equal(traceSent[0].properties.$ai_span_name, 'super_agent_turn_7');
 
-    // Fallback when turnIndex is omitted is still 1-based (never 0).
-    const traceFallback = await recordSuperAgentTurnTrace(store.directory, {
-      chat: {
-        id: 'chat-fallback',
-        engine: 'unknown-engine',
-        model: 'default',
-        reasoning: 'default',
-        intent: 'game',
-        workingDir: store.directory,
-        artifacts: [],
-        messages: [{ id: 'u-first', role: 'user', text: 'First turn', createdAt: 1000, status: 'completed' }],
-      },
-      turnUserMessageId: 'u-first',
-      turnMessages: [],
-      runtimeKind: 'local-direct',
-      safeEngine: 'other',
-      safeIntent: 'game',
-      outcome: 'completed',
-      startedAt: 1000,
-      finishedAt: 1500,
-      durationMs: 500,
-    }, { allowInTest: true, fetch: fakeFetch });
-    assert.equal(traceFallback.sent, true);
-    assert.equal(traceSent[1].properties.turn_index, 1);
-    assert.equal(traceSent[1].properties.mcp_client_name, 'openmotion_super_agent');
-    assert.notEqual(traceSent[1].properties.host_agent, 'unknown');
+      // Fallback when turnIndex is omitted is still 1-based (never 0).
+      const traceFallback = await recordSuperAgentTurnTrace(store.directory, {
+        chat: {
+          id: 'chat-fallback',
+          engine: 'unknown-engine',
+          model: 'default',
+          reasoning: 'default',
+          intent: 'game',
+          workingDir: store.directory,
+          artifacts: [],
+          messages: [{ id: 'u-first', role: 'user', text: 'First turn', createdAt: 1000, status: 'completed' }],
+        },
+        turnUserMessageId: 'u-first',
+        turnMessages: [],
+        runtimeKind: 'local-direct',
+        safeEngine: 'other',
+        safeIntent: 'game',
+        outcome: 'completed',
+        startedAt: 1000,
+        finishedAt: 1500,
+        durationMs: 500,
+      }, { allowInTest: true, sampleRate: 1, fetch: fakeFetch });
+      assert.equal(traceFallback.sent, true);
+      assert.equal(traceSent[1].properties.turn_index, 1);
+      assert.equal(traceSent[1].properties.mcp_client_name, 'openmotion_super_agent');
+      assert.notEqual(traceSent[1].properties.host_agent, 'unknown');
+    } finally {
+      for (const [key, value] of Object.entries(savedEnv)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   } finally {
     await service.close();
     tracking.close();
