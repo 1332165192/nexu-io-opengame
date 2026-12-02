@@ -273,13 +273,55 @@ export function detectDefaultTrendRegion(
   return defaultTrendRegionForLocale(locale);
 }
 
+const MAX_TREND_KEYWORDS = 6;
+const MAX_TREND_KEYWORD_LENGTH = 24;
+const SAFE_TREND_KEYWORD_RE = /^[\p{L}\p{N}][\p{L}\p{N} -]{0,23}$/u;
+const MAX_RECOMMENDED_TEMPLATE_IDS = 12;
+const SAFE_TEMPLATE_ID_RE = /^[a-z0-9][a-z0-9-]{0,79}$/i;
+
+function sanitizeTrendKeywords(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    // Reject anything containing control characters or newlines before collapsing spaces.
+    if (/[\u0000-\u001f\u007f]/.test(entry)) continue;
+    const cleaned = entry.trim().replace(/\s+/g, ' ');
+    if (!cleaned || cleaned.length > MAX_TREND_KEYWORD_LENGTH) continue;
+    if (!SAFE_TREND_KEYWORD_RE.test(cleaned)) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cleaned);
+    if (out.length >= MAX_TREND_KEYWORDS) break;
+  }
+  return out;
+}
+
+function sanitizeTemplateIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const cleaned = entry.trim();
+    if (!SAFE_TEMPLATE_ID_RE.test(cleaned) || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+    if (out.length >= MAX_RECOMMENDED_TEMPLATE_IDS) break;
+  }
+  return out;
+}
+
 export function opportunityPromptForLocale(mechanicId: MechanicId, locale: string, seoKeywords: string[]): string {
   const spec = MECHANIC_DESCRIPTORS[mechanicId];
   const base = locale === 'zh-CN' ? spec.promptZh : spec.promptEn;
-  const kwLine = seoKeywords.length
+  const safeKeywords = sanitizeTrendKeywords(seoKeywords);
+  const kwLine = safeKeywords.length
     ? locale === 'zh-CN'
-      ? `\n推荐自然玩法关键词：${seoKeywords.join('、')}`
-      : `\nSuggested generic gameplay keywords: ${seoKeywords.join(', ')}`
+      ? `\n推荐自然玩法关键词：${safeKeywords.join('、')}`
+      : `\nSuggested generic gameplay keywords: ${safeKeywords.join(', ')}`
     : '';
   return `${base}${kwLine}`;
 }
@@ -309,10 +351,8 @@ function normalizeTrendEntry(raw: unknown): DesensitizedMechanicTrend | null {
     crowdingLevel,
     opportunityScore: Number.isFinite(item.opportunityScore) ? Number(item.opportunityScore) : 50,
     platformCount: Number.isFinite(item.platformCount) ? Number(item.platformCount) : 1,
-    seoKeywords: Array.isArray(item.seoKeywords) ? item.seoKeywords.filter((k): k is string => typeof k === 'string') : [],
-    recommendedTemplateIds: Array.isArray(item.recommendedTemplateIds)
-      ? item.recommendedTemplateIds.filter((id): id is string => typeof id === 'string')
-      : [],
+    seoKeywords: sanitizeTrendKeywords(item.seoKeywords),
+    recommendedTemplateIds: sanitizeTemplateIds(item.recommendedTemplateIds),
   };
 }
 
