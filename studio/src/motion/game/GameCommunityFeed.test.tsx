@@ -7,7 +7,7 @@ import { studioEvents } from '../../../../tracking/events';
 import { trackMotion } from '../tracking';
 import { GameCommunityFeed, type CommunityCreateRequest } from './GameCommunityFeed';
 import feedData from './game-community-feed.json';
-import { requestCommunityPost } from './gameCommunityFeedData';
+import { requestCommunityFeed, requestCommunityPost } from './gameCommunityFeedData';
 import type { CommunityFeedItem } from './gameCommunityFeedData';
 
 vi.mock('../tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
@@ -291,4 +291,33 @@ it('opens straight on the post an entry asked for, and going back spends that re
   expect(document.querySelector('[data-community-detail]')).toBeNull();
   await act(async () => { root.unmount(); root = createRoot(container); root.render(<GameCommunityFeed />); });
   expect(document.querySelector('[data-community-detail]')).toBeNull();
+});
+
+it('follows a new entry while staying mounted: a post, then the plain list', async () => {
+  const bundled = (feedData as CommunityFeedItem[]).filter(entry => entry.verified && /^https:/.test(entry.sourceUrl));
+  await act(async () => { root.unmount(); root = createRoot(container); root.render(<GameCommunityFeed />); });
+  expect(document.querySelector('[data-community-detail]')).toBeNull();
+  await act(async () => { requestCommunityPost(bundled[0].id); });
+  expect(document.querySelector(`[data-community-detail="${bundled[0].id}"]`)).toBeTruthy();
+  await act(async () => { requestCommunityPost(bundled[1].id); });
+  expect(document.querySelector(`[data-community-detail="${bundled[1].id}"]`)).toBeTruthy();
+  await act(async () => { requestCommunityFeed(); });
+  expect(document.querySelector('[data-community-detail]')).toBeNull();
+});
+
+it('watches the end of the list again after a post is closed', async () => {
+  const many = Array.from({ length: 25 }, (_, index) => make(`p${index}`, { publishedAt: `2026-11-${String(index + 1).padStart(2, '0')}` }));
+  const observed: Element[] = [];
+  const Original = globalThis.IntersectionObserver;
+  globalThis.IntersectionObserver = class { constructor() {} observe(node: Element) { observed.push(node); } disconnect() {} unobserve() {} takeRecords() { return []; } } as unknown as typeof IntersectionObserver;
+  try {
+    await act(async () => { root.unmount(); root = createRoot(container); root.render(<GameCommunityFeed items={many} />); });
+    const before = observed.length;
+    click(document.querySelector('.om-game-community-open')!);
+    click(button('Back to the feed'));
+    expect(observed.length).toBeGreaterThan(before);
+    expect(observed[observed.length - 1].isConnected).toBe(true);
+  } finally {
+    globalThis.IntersectionObserver = Original;
+  }
 });

@@ -5,12 +5,11 @@ import { RemixIcon } from '../../icons/RemixIcons';
 import { ExploreGridPreview } from '../ExploreGridPreview';
 import { send, slugField } from '../reporting';
 import {
-  clearCommunityEntryTarget,
   communityHeat,
   formatCommunityCount,
   formatCommunityDate,
+  requestCommunityFeed,
   requestCommunityPost,
-  requestCommunityTab,
   type CommunityFeedItem,
 } from './gameCommunityFeedData';
 import { useCommunityText } from './gameCommunityText';
@@ -62,8 +61,7 @@ export function GameCommunityExploreSection({ onOpen }: { onOpen: () => void }) 
   };
   const openAll = () => {
     send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'open_studio', studio_id: 'game', nav_target: 'community' });
-    clearCommunityEntryTarget();
-    requestCommunityTab();
+    requestCommunityFeed();
     onOpen();
   };
 

@@ -6,6 +6,7 @@ import { Select, type SelectOption } from '../../components/ui/Select';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import {
+  COMMUNITY_ENTRY_EVENT,
   COMMUNITY_FEED_TYPES,
   clearCommunityEntryTarget,
   consumeCommunityEntryTarget,
@@ -130,6 +131,17 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   const moreRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLElement>(null);
   const [openId, setOpenId] = useState<string | null>(() => (entryTarget && 'postId' in entryTarget ? entryTarget.postId : null));
+  // A feed kept mounted while the reader is elsewhere follows each new entry: a post, a topic, or the plain list.
+  useEffect(() => {
+    const follow = () => {
+      const target = consumeCommunityEntryTarget();
+      setOpenId(target && 'postId' in target ? target.postId : null);
+      setTopicId(target && 'topicId' in target ? target.topicId : 'all');
+      setVisibleCount(PAGE_SIZE);
+    };
+    window.addEventListener(COMMUNITY_ENTRY_EVENT, follow);
+    return () => window.removeEventListener(COMMUNITY_ENTRY_EVENT, follow);
+  }, []);
   const [board, setBoard] = useState<'posts' | 'topics'>('posts');
   const [boardDays, setBoardDays] = useState<7 | 30>(30);
 
@@ -226,7 +238,8 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
     }, { rootMargin: '600px 0px' });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasMore, visibleCount]);
+  // The list unmounts while a post is open, so the observer is rebound to the new sentinel when it returns.
+  }, [hasMore, visibleCount, openId]);
 
   const create = (item: CommunityFeedItem, position: number) => {
     reportCommunityCreateClick(item, position);

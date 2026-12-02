@@ -497,9 +497,17 @@ const PENDING_ENTRY_KEY = 'openmotion.game.community.openTarget';
 /** What an entry elsewhere asked the Community tab to show first: one post's detail, or the feed filtered to one topic. */
 export type CommunityEntryTarget = { postId: string } | { topicId: string };
 
+/** Fired whenever an entry asks for the Community tab, so a feed that stays mounted can follow the new request. */
+export const COMMUNITY_ENTRY_EVENT = 'openmotion:community-entry';
+
+function announceCommunityEntry(): void {
+  try { globalThis.dispatchEvent?.(new Event(COMMUNITY_ENTRY_EVENT)); } catch { /* No window outside the browser. */ }
+}
+
 function requestCommunityEntry(target: CommunityEntryTarget): void {
   requestCommunityTab();
   try { globalThis.sessionStorage?.setItem(PENDING_ENTRY_KEY, JSON.stringify(target)); } catch { /* Without storage the entry opens the tab on its feed. */ }
+  announceCommunityEntry();
 }
 
 /** Ask the game page to open on the Community tab with this post's detail showing. */
@@ -541,6 +549,13 @@ export function consumeCommunityEntryTarget(now = Date.now(), items: CommunityFe
 export function clearCommunityEntryTarget(): void {
   communityEntryTarget = null;
   try { globalThis.sessionStorage?.removeItem(PENDING_ENTRY_KEY); } catch { /* Nothing stored without storage. */ }
+}
+
+/** A plain entry to the tab (View all): drop any earlier post or topic and tell a mounted feed to show its list. */
+export function requestCommunityFeed(): void {
+  clearCommunityEntryTarget();
+  requestCommunityTab();
+  announceCommunityEntry();
 }
 
 /**

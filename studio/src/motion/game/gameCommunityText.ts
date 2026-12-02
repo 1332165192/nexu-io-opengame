@@ -70,5 +70,6 @@ export function useCommunityText(locale: string): CommunityText {
     }).catch(() => { /* Without the file the English text stays. */ });
     return () => { live = false; };
   }, [locale]);
-  return useMemo(() => communityText(locale, pack), [locale, pack]);
+  // Only the pack for the current language counts: after a switch, the old one never stands in for the new.
+  return useMemo(() => communityText(locale, pack?.locale === locale ? pack : null), [locale, pack]);
 }
