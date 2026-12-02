@@ -7,10 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createCloudBridge, CloudBridgeConfigError, prepareCloudEnvironment, type CloudBridge } from '../gateway/cloud-bridge.ts';
+import { cloudDataDir } from '../shared/cloud-data-dir.ts';
 
 const PUBLIC_ORIGIN = 'https://app.example.test';
 const WORKSPACE_A = '00000000-0000-4000-8000-00000000000a';
 const WORKSPACE_B = '00000000-0000-4000-8000-00000000000b';
+const USER_1 = '00000000-0000-4000-8000-000000000001';
+const USER_2 = '00000000-0000-4000-8000-000000000002';
 
 describe('cloud bridge environment', () => {
   it('requires a data directory', () => {
@@ -42,9 +45,10 @@ describe('cloud bridge requests', () => {
   before(async () => {
     dataDir = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-'));
     bridge = await createCloudBridge({ dataDir, publicOrigin: PUBLIC_ORIGIN });
-    // Stands in for the cloud API: the workspace comes from the authenticated session there.
+    // Stands in for the cloud API: the workspace and user come from the authenticated session there.
     server = createServer((req, res) => {
-      bridge.handleRequest(req, res, String(req.headers['x-test-workspace'] ?? '')).catch(error => {
+      const owner = { workspaceId: String(req.headers['x-test-workspace'] ?? ''), userId: String(req.headers['x-test-user'] ?? USER_1) };
+      bridge.handleRequest(req, res, owner).catch(error => {
         res.writeHead(500).end(String(error));
       });
     });
@@ -88,8 +92,36 @@ describe('cloud bridge requests', () => {
     const idsB = ((await listB.json()) as { conversations: Array<{ id: string }> }).conversations.map(chat => chat.id);
     assert.ok(!idsB.includes(conversation.id));
 
-    assert.ok(existsSync(path.join(dataDir, 'ws', WORKSPACE_A)));
-    assert.ok(existsSync(path.join(dataDir, 'ws', WORKSPACE_B)));
+    assert.ok(existsSync(cloudDataDir(dataDir, { workspaceId: WORKSPACE_A, userId: USER_1 })));
+    assert.ok(existsSync(cloudDataDir(dataDir, { workspaceId: WORKSPACE_B, userId: USER_1 })));
+  });
+
+  it('keeps two people in the same workspace apart', async () => {
+    const asUser = (userId: string, url: string, init: RequestInit = {}) =>
+      request(WORKSPACE_A, url, { ...init, headers: { 'x-test-user': userId, ...(init.headers ?? {}) } });
+    const created = await asUser(USER_1, '/cloud-api/super-agent/chats', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(created.status, 200, await created.clone().text());
+    const { conversation } = (await created.json()) as { conversation: { id: string } };
+
+    const mine = await asUser(USER_1, `/cloud-api/super-agent/chats/${conversation.id}`);
+    assert.equal(mine.status, 200);
+    const list = await asUser(USER_2, '/cloud-api/super-agent/chats');
+    assert.equal(list.status, 200);
+    const ids = ((await list.json()) as { conversations: Array<{ id: string }> }).conversations.map(chat => chat.id);
+    assert.ok(!ids.includes(conversation.id), 'a teammate does not see the conversation in the list');
+    const theirs = await asUser(USER_2, `/cloud-api/super-agent/chats/${conversation.id}`);
+    assert.notEqual(theirs.status, 200, 'a teammate cannot open the conversation by its ID');
+    const turn = await asUser(USER_2, `/cloud-api/super-agent/chats/${conversation.id}/turn`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'hello', requestId: 'r-teammate' }),
+    });
+    assert.notEqual(turn.status, 200, 'a teammate cannot send to the conversation');
+    assert.ok(existsSync(cloudDataDir(dataDir, { workspaceId: WORKSPACE_A, userId: USER_2 })));
   });
 
   it('serves the game catalog and the Agent runtime directory', async () => {
@@ -174,10 +206,14 @@ describe('cloud bridge requests', () => {
     assert.equal(status, 200);
   });
 
-  it('rejects a workspace id that is not a UUID', async () => {
+  it('rejects a workspace or user id that is not a UUID', async () => {
     const res = await request('../escape', '/motion-api/super-agent/chats');
     assert.equal(res.status, 400);
     assert.equal(((await res.json()) as { code: string }).code, 'INVALID_WORKSPACE');
     assert.ok(!existsSync(path.join(dataDir, 'escape')));
+
+    const badUser = await request(WORKSPACE_A, '/motion-api/super-agent/chats', { headers: { 'x-test-user': '../../escape' } });
+    assert.equal(badUser.status, 400);
+    assert.ok(!existsSync(path.join(dataDir, 'ws', 'escape')));
   });
 });

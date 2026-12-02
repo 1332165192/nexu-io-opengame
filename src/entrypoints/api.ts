@@ -380,7 +380,7 @@ export type ApiEventBusPort = StudioEventBusPort &
 
 /** Shape of `gateway/cloud-bridge.ts`; declared here so the strict cloud type check never loads it. */
 interface CloudBridge {
-  handleRequest(req: IncomingMessage, res: ServerResponse, workspaceId: string, session?: AmrPilotSession): Promise<void>;
+  handleRequest(req: IncomingMessage, res: ServerResponse, owner: { workspaceId: string; userId: string }, session?: AmrPilotSession): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -3271,7 +3271,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // -------------------------------------------------------------------------
   // 7b. Conversations, games and Agent runtime directories (OPEND-5989)
   //     Authenticated requests go to `server.ts` through `gateway/cloud-bridge.ts`,
-  //     with one data directory per workspace. Without a data disk they return 503.
+  //     with one data directory per workspace and user. Without a data disk they return 503.
   // -------------------------------------------------------------------------
 
   const toCloudBridge = async (c: Context<AuthEnv>) => {
@@ -3290,7 +3290,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         return amrPilotIdentitySchema.parse(JSON.parse(raw));
       },
     } : undefined;
-    await bridge.handleRequest(bindings.incoming, bindings.outgoing, auth.workspaceId, session);
+    await bridge.handleRequest(bindings.incoming, bindings.outgoing, { workspaceId: auth.workspaceId, userId: auth.userId }, session);
     return RESPONSE_ALREADY_SENT;
   };
   for (const route of CLOUD_BRIDGE_ROUTES) app.all(route, authMiddleware, toCloudBridge);

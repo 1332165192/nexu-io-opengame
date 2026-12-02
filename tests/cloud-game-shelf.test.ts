@@ -105,17 +105,21 @@ test('a resent first-send conversation create returns the same conversation', ()
   await assert.rejects(service.create({ requestId: '../bad' }));
 }));
 
-test('play reads a Shelf game for its own workspace and finds it without sign-in on the preview origin', () => fixture(async store => {
+test('play reads a Shelf game for its creator only and finds it without sign-in on the preview origin', () => fixture(async store => {
   const { mkdir, writeFile } = await import('node:fs/promises');
   const { ShelfGameSource } = await import('../src/services/shelf-game-source.ts');
+  const { cloudDataDir } = await import('../shared/cloud-data-dir.ts');
+  const WS_A = '00000000-0000-4000-8000-00000000000a', WS_B = '00000000-0000-4000-8000-00000000000b';
+  const USER_1 = '00000000-0000-4000-8000-000000000001', USER_2 = '00000000-0000-4000-8000-000000000002';
+  const owner = { workspaceId: WS_A, userId: USER_1 };
   const dataDir = path.join(store.directory, 'data');
-  const writeGame = async (workspace: string, id: string, meta: Record<string, unknown>) => {
-    const dir = path.join(dataDir, 'ws', workspace, 'games', id);
+  const writeGame = async (id: string, meta: Record<string, unknown>) => {
+    const dir = path.join(cloudDataDir(dataDir, owner), 'games', id);
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, 'game.json'), JSON.stringify({ id, source: 'mine', title: 'Racer', status: 'ready', updatedAt: '2026-12-02T03:00:00.000Z', ...meta }));
   };
-  await writeGame('ws-a', 'g-shelf', { shelfProjectId: 'p-1' });
-  await writeGame('ws-a', 'g-disk', {});
+  await writeGame('g-shelf', { shelfProjectId: 'p-1' });
+  await writeGame('g-disk', {});
   const reads: { projectId: string; path: string }[] = [];
   const shelf = {
     async read(input: { projectId: string; path: string }) {
@@ -125,19 +129,26 @@ test('play reads a Shelf game for its own workspace and finds it without sign-in
     },
   };
   const source = new ShelfGameSource({ dataDir, shelf });
-  const auth = { workspaceId: 'ws-a', userId: 'u-1' } as never;
-  const other = { workspaceId: 'ws-b', userId: 'u-2' } as never;
+  const auth = owner as never;
+  const teammate = { workspaceId: WS_A, userId: USER_2 } as never;
+  const other = { workspaceId: WS_B, userId: USER_1 } as never;
 
   const project = await source.getProject(auth, 'g-shelf');
-  assert.equal(project?.workspaceId, 'ws-a');
+  assert.equal(project?.workspaceId, WS_A);
+  assert.equal(project?.ownerUserId, USER_1);
   assert.equal(project?.shelfProjectId, 'p-1');
+  assert.equal(await source.getProject(teammate, 'g-shelf'), null, 'a teammate in the same workspace does not see it');
+  assert.equal(await source.resolveEntry('g-shelf', { auth: teammate }), null);
+  assert.equal(await source.readFile('g-shelf', 'index.html', { auth: teammate }), null);
   assert.equal(await source.getProject(other, 'g-shelf'), null, 'another workspace does not see it');
+  assert.equal(await source.getProject({ workspaceId: '..', userId: USER_1 } as never, 'g-shelf'), null);
   assert.equal(await source.getProject(auth, 'g-disk'), null, 'games without a Shelf project use the data-disk path');
   assert.equal(await source.getProject(auth, '../g-shelf'), null);
 
   const entry = await source.resolveEntry('g-shelf');
   assert.equal(entry?.kind, 'project');
-  assert.equal(entry?.workspaceId, 'ws-a');
+  assert.equal(entry?.workspaceId, WS_A);
+  assert.equal(entry?.ownerUserId, USER_1);
   assert.equal(entry?.revision, '2026-12-02T03:00:00.000Z');
 
   const file = await source.readFile('g-shelf', 'index.html');

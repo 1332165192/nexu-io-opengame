@@ -964,6 +964,25 @@ async function publishedGameIndex(release: PrismGameRelease): Promise<GameCard[]
   return index;
 }
 
+const sharedHostedTemplates = new Map<string, HostedGameTemplates>();
+/**
+ * Downloaded templates are public content. Locally they are cached in the workspace; in the cloud, where every
+ * person has their own data directory, they all share one cache (and one downloader) at the root of the data disk.
+ */
+function hostedTemplatesFor(indexPath: string, workspace: string, usePrismBundleIndex: boolean): HostedGameTemplates {
+  const dataDir = runtimeEnv.deploymentMode() === 'cloud' ? runtimeEnv.get('dataDir') : undefined;
+  if (!dataDir) return new HostedGameTemplates(indexPath, path.resolve(workspace, 'game-template-cache'), { usePrismBundleIndex });
+  const cache = path.resolve(dataDir, 'game-template-cache'), key = [indexPath, cache, usePrismBundleIndex].join('\n');
+  let hosted = sharedHostedTemplates.get(key);
+  if (!hosted) { hosted = new HostedGameTemplates(indexPath, cache, { usePrismBundleIndex }); sharedHostedTemplates.set(key, hosted); }
+  return hosted;
+}
+/** Names the data directory a games folder is in: its path under the data disk in the cloud, its folder name elsewhere. */
+function gameOwnerKey(gamesRoot: string): string {
+  const dir = path.dirname(gamesRoot), dataDir = runtimeEnv.get('dataDir');
+  const relative = dataDir ? path.relative(path.resolve(dataDir), dir) : '';
+  return relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative.split(path.sep).join('/') : path.basename(dir);
+}
 export class GameProjects {
   root: string;
   templates: string;
@@ -991,7 +1010,7 @@ export class GameProjects {
       ? path.resolve(runtimeEnv.get('prismCacheDir') || path.join(tmpdir(), 'opengame-prism-games'))
       : path.join(this.root, '.prism');
     const indexRoot = this.prismEnvironment ? path.join(this.prismRoot, 'games') : templates;
-    this.hosted = new HostedGameTemplates(path.join(indexRoot, '..', 'game-downloads.json'), path.resolve(workspace, 'game-template-cache'), { usePrismBundleIndex: !this.prismEnvironment });
+    this.hosted = hostedTemplatesFor(path.join(indexRoot, '..', 'game-downloads.json'), workspace, !this.prismEnvironment);
   }
   private templateDirectory(): Promise<string> {
     if (!this.prismEnvironment) return Promise.resolve(this.templates);
@@ -1226,10 +1245,10 @@ export class GameProjects {
       }
       return;
     }
-    const workspaceKey = path.basename(path.dirname(this.root));
+    const ownerKey = gameOwnerKey(this.root);
     try {
       const project = await shelf.createProject({
-        requestId: shelfProjectRequestId(workspaceKey, id),
+        requestId: shelfProjectRequestId(ownerKey, id),
         title: game.title,
         files: files.map(file => ({ path: file.path, body: typeof file.body === 'string' ? file.body : new Uint8Array(file.body) })),
       });

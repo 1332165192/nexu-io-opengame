@@ -62,9 +62,9 @@ export function setGameShelfForTesting(client: ShelfClient | null | undefined): 
   shared = client;
 }
 
-/** The Shelf create request ID of a game: one project per workspace game, so a retried create never makes two. */
-export function shelfProjectRequestId(workspaceKey: string, gameId: string): string {
-  return `og-game:${workspaceKey}:${gameId}`;
+/** The Shelf create request ID of a game: one project per game of one data directory, so a retried create never makes two. */
+export function shelfProjectRequestId(ownerKey: string, gameId: string): string {
+  return `og-game:${ownerKey}:${gameId}`;
 }
 
 export type ShelfFileEntry = { path: string; size: number; etag: string };
