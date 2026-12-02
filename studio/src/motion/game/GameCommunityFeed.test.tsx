@@ -249,7 +249,7 @@ it('starts the Like count from the original post\'s likes and adds one when the 
   localStorage.removeItem('openmotion.game.community.liked');
   const like = document.querySelector('[data-community-item="newest"] .om-game-community-like')!;
   expect(like.querySelector('.om-game-community-like-count')!.textContent).toBe('1.2K');
-  expect(document.querySelector('[data-community-item="policy"] .om-game-community-like-count')).toBeNull();
+  expect(document.querySelector('[data-community-item="policy"] .om-game-community-like-count')!.textContent).toBe('0');
   const policyLike = document.querySelector('[data-community-item="policy"] .om-game-community-like')!;
   click(policyLike);
   expect(policyLike.querySelector('.om-game-community-like-count')!.textContent).toBe('1');

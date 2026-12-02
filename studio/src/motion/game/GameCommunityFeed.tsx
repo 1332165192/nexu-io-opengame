@@ -564,11 +564,10 @@ function SourceAvatar({ item }: { item: CommunityFeedItem }) {
   return <CommunityAvatar platform={item.gamePlatform} label={item.sourceName} round />;
 }
 
-/** The Like count: the original post's likes plus this reader's own. Hidden while both are zero. */
+/** The Like count on every post: the original post's likes plus this reader's own, zero when there are none. */
 export function LikeCount({ item, liked, locale, t }: { item: CommunityFeedItem; liked: boolean; locale: string; t: Translate }) {
   const base = communityLikeBase(item);
   const total = base + (liked ? 1 : 0);
-  if (total === 0) return null;
   return (
     <span className="om-game-community-like-count" title={base > 0 ? t('Includes {count} likes from the original post', { count: base }) : undefined}>
       {formatCommunityCount(total, locale)}
