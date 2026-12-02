@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { handler as serverHandler } from '../server.ts';
 import { assetHash } from '../gateway/asset-library.ts';
 import { superAgentConversations } from '../gateway/super-agent.ts';
 import { fixture } from './fixtures.ts';
@@ -13,6 +15,7 @@ import { readCappedBytes } from '../gateway/network.ts';
 import { cloudSpatialCatalog, productionApi } from '../gateway/opendesign.ts';
 import { gatewayFor } from '../gateway/service.ts';
 import { clearOpenDesign3dDiscoveryCache, discoverOpenDesign3d, discoverOpenDesignSpatial, normalizeTripoAnimation } from '../gateway/opendesign-3d.ts';
+import { sortModelsWithinProviders } from '../shared/opendesign-models.ts';
 import {
   capabilityRun,
   registerCapabilityQuoteEstimator,
@@ -2596,3 +2599,369 @@ test('capabilityRun native-audio omits generate_audio on always-on audio models 
     await gateway.close();
   }
 }));
+
+test('gateway default model ranking (Plan A) prioritizes speed/stability/cost over lexicographical sort while preserving user Settings defaults and preset recommendations', () => fixture(async store => {
+  const api = service(store);
+  const gateway = gatewayFor(store);
+  gateway.options.detect = async () => [];
+  const fullCatalog = [
+    { model: 'gpt-image-2', kind: 'image', capabilities: { edits: true, max_input_images: 5 } },
+    { model: 'gpt-image-2.6-flare', kind: 'image', capabilities: { edits: true, max_input_images: 16 } },
+    { model: 'gpt-image-2.6-sunburst', kind: 'image', capabilities: { edits: true, max_input_images: 16 } },
+    { model: 'nano-banana-2', kind: 'image', capabilities: { edits: true, max_input_images: 5 } },
+    { model: 'nano-banana-2-lite', kind: 'image', capabilities: { edits: true, max_input_images: 5 } },
+    { model: 'seedream-5.0', kind: 'image', capabilities: { edits: true, max_input_images: 5 } },
+    { model: 'seedream-5.0-flash', kind: 'image', capabilities: { edits: true, max_input_images: 10 } },
+    { model: 'seedream-5.0-pro', kind: 'image', capabilities: { edits: true, max_input_images: 5 } },
+    { model: 'seedream-5.5', kind: 'image', capabilities: { edits: true, max_input_images: 1 } },
+    { model: 'seedream-6.0-future', kind: 'image', capabilities: { edits: true, max_input_images: 4 } },
+    { model: 'gpt-image-2-6-flare', kind: 'image', capabilities: { edits: true, max_input_images: 16 } },
+    { model: 'doubao-seedance-2-5-260628', kind: 'video', capabilities: { max_input_images: 1, durations: { values: [5, 10], default: 5 }, resolutions: { values: ['720p', '1080p'], default: '720p' }, ratios: { values: ['16:9'], default: '16:9' } } },
+    { model: 'doubao-seedance-2-5-flash-261115', kind: 'video', capabilities: { max_input_images: 1, durations: { values: [5, 10], default: 5 }, resolutions: { values: ['480p', '720p'], default: '720p' }, ratios: { values: ['16:9'], default: '16:9' } } },
+    { model: 'magi-2', kind: 'video', capabilities: { max_input_images: 5, durations: { values: [4, 5], default: 4 }, resolutions: { values: ['1080p'], default: '1080p' }, ratios: { values: ['16:9'], default: '16:9' } } },
+    { model: 'wan-2.7', kind: 'video', capabilities: { max_input_images: 1, durations: { values: [5, 10], default: 5 }, resolutions: { values: ['720p', '1080p'], default: '720p' }, ratios: { values: ['16:9'], default: '16:9' } } },
+    { model: 'byteplus-tts-2', kind: 'audio_speech' },
+    { model: 'elevenlabs-v3', kind: 'audio_speech' },
+    { model: 'elevenlabs-music-v2', kind: 'audio_music' },
+  ];
+
+  gateway.options.fetcher = (async (input: string | URL) => {
+    const url = String(input);
+    if (url.includes('/api/v1/media/models')) {
+      return Response.json({ models: fullCatalog });
+    }
+    return Response.json({ error: `unexpected ${url}` }, { status: 404 });
+  }) as typeof fetch;
+
+  await gateway.configureProvider('opendesign', { apiKey: 'sk-test-plan-a', baseUrl: 'https://amr-mock.example.com', enabled: true });
+  await gateway.listModels({ provider: 'opendesign', refresh: true });
+
+  try {
+    // 1. Discover list & describe follow Plan A instead of lexicographical gpt-image-2 / byteplus-tts-2
+    const listed = await api.call('openmotion_capability_discover', { action: 'list' });
+    const byId = new Map<string, any>(listed.capabilities.map((c: any) => [c.id, c]));
+    assert.equal(byId.get('text-to-image')?.recommendedModel, 'opendesign:seedream-5.0-flash');
+    assert.equal(byId.get('image-edit')?.recommendedModel, 'opendesign:seedream-5.0-flash');
+    assert.equal(byId.get('text-to-video')?.recommendedModel, 'opendesign:doubao-seedance-2-5-flash-261115');
+    assert.equal(byId.get('image-to-video')?.recommendedModel, 'opendesign:doubao-seedance-2-5-flash-261115');
+    assert.equal(byId.get('speech')?.recommendedModel, 'opendesign:elevenlabs-v3');
+    // Dedicated presets keep their specialized recommendations
+    assert.equal(byId.get('remove-background')?.recommendedModel, 'opendesign:gpt-image-2.6-sunburst');
+    assert.equal(byId.get('relight')?.recommendedModel, 'opendesign:seedream-5.5');
+
+    const t2iDesc = await api.call('openmotion_capability_discover', { action: 'describe', capabilityId: 'text-to-image' });
+    assert.deepEqual(
+      t2iDesc.capability.compatibleModels.map((m: any) => m.modelId),
+      [
+        'seedream-5.0-flash',
+        'seedream-5.5',
+        'seedream-5.0',
+        'gpt-image-2.6-flare',
+        'nano-banana-2-lite',
+        'gpt-image-2.6-sunburst',
+        'nano-banana-2',
+        'seedream-5.0-pro',
+        'gpt-image-2-6-flare',
+        'seedream-6.0-future',
+        'gpt-image-2',
+      ],
+    );
+
+    const editDesc = await api.call('openmotion_capability_discover', { action: 'describe', capabilityId: 'image-edit' });
+    assert.deepEqual(
+      editDesc.capability.compatibleModels.map((m: any) => m.modelId),
+      [
+        'seedream-5.0-flash',
+        'gpt-image-2.6-flare',
+        'seedream-5.0',
+        'gpt-image-2.6-sunburst',
+        'seedream-5.5',
+        'nano-banana-2-lite',
+        'nano-banana-2',
+        'seedream-5.0-pro',
+        'gpt-image-2-6-flare',
+        'seedream-6.0-future',
+        'gpt-image-2',
+      ],
+    );
+
+    const vidDesc = await api.call('openmotion_capability_discover', { action: 'describe', capabilityId: 'text-to-video' });
+    assert.deepEqual(
+      vidDesc.capability.compatibleModels.map((m: any) => m.modelId),
+      ['doubao-seedance-2-5-flash-261115', 'magi-2', 'doubao-seedance-2-5-260628', 'wan-2.7'],
+    );
+
+    const speechDesc = await api.call('openmotion_capability_discover', { action: 'describe', capabilityId: 'speech' });
+    assert.deepEqual(
+      speechDesc.capability.compatibleModels.map((m: any) => m.modelId),
+      ['elevenlabs-v3', 'byteplus-tts-2'],
+    );
+
+    // 2. status().capabilities & listModels() follow Plan A within each provider and keep audio speech ahead of music
+    const status = await gateway.status();
+    assert.equal(status.capabilities.find(c => c.modality === 'image')?.selectedModelId, 'opendesign:seedream-5.0-flash');
+    assert.equal(status.capabilities.find(c => c.modality === 'video')?.selectedModelId, 'opendesign:doubao-seedance-2-5-flash-261115');
+    assert.equal(status.capabilities.find(c => c.modality === 'audio')?.selectedModelId, 'opendesign:elevenlabs-v3');
+    const listedImages = await gateway.listModels({ provider: 'opendesign', modality: 'image' });
+    assert.equal(listedImages.models[0]?.modelId, 'seedream-5.0-flash');
+    assert.equal(listedImages.models.at(-1)?.modelId, 'gpt-image-2');
+
+    // 3. Dry-run & quote without explicit model default to Plan A #1, and parameter-constrained video skips incompatible Flash
+    const dryDefault = await api.call('openmotion_capability_run', {
+      action: 'run',
+      capabilityId: 'text-to-image',
+      prompt: 'Fantasy treasure chest icon',
+      dryRun: true,
+    });
+    assert.equal(dryDefault.selectedModel, 'opendesign:seedream-5.0-flash');
+
+    const dryVideo1080p = await api.call('openmotion_capability_run', {
+      action: 'run',
+      capabilityId: 'text-to-video',
+      prompt: 'Glowing crystal floating in cave',
+      parameters: { resolution: '1080p' },
+      dryRun: true,
+    });
+    assert.equal(dryVideo1080p.selectedModel, 'opendesign:magi-2');
+
+    const dryVideo1080p10s = await api.call('openmotion_capability_run', {
+      action: 'run',
+      capabilityId: 'text-to-video',
+      prompt: 'Glowing crystal floating in cave',
+      parameters: { resolution: '1080p', duration: 10 },
+      dryRun: true,
+    });
+    assert.equal(dryVideo1080p10s.selectedModel, 'opendesign:doubao-seedance-2-5-260628');
+
+    const quoteDefault = await api.call('openmotion_capability_discover', { action: 'quote', capabilityId: 'text-to-image' });
+    assert.equal(quoteDefault.quote.selectedModel, 'opendesign:seedream-5.0-flash');
+    const quoteVideo1080p = await api.call('openmotion_capability_discover', {
+      action: 'quote',
+      capabilityId: 'text-to-video',
+      parameters: { resolution: '1080p' },
+    });
+    assert.equal(quoteVideo1080p.quote.selectedModel, 'opendesign:magi-2');
+    await assert.rejects(
+      api.call('openmotion_capability_discover', {
+        action: 'quote',
+        capabilityId: 'image-edit',
+        model: 'opendesign:seedream-5.5',
+        referenceCount: 2,
+      }),
+      /CAPABILITY_MODEL_INCOMPATIBLE/,
+    );
+
+    // 4. User Settings default route ALWAYS overrides Plan A for model capabilities, never presets, and quote honors referenceCount
+    await gateway.setRoute('image', 'opendesign:seedream-5.5');
+    const listedUserDefault = await api.call('openmotion_capability_discover', { action: 'list', modality: 'image' });
+    assert.equal(
+      listedUserDefault.capabilities.find((c: any) => c.id === 'text-to-image')?.recommendedModel,
+      'opendesign:seedream-5.5',
+    );
+    assert.equal(
+      listedUserDefault.capabilities.find((c: any) => c.id === 'remove-background')?.recommendedModel,
+      'opendesign:gpt-image-2.6-sunburst',
+    );
+    const quoteUserDefault = await api.call('openmotion_capability_discover', { action: 'quote', capabilityId: 'text-to-image' });
+    assert.equal(quoteUserDefault.quote.selectedModel, 'opendesign:seedream-5.5');
+    const quoteMultiRef = await api.call('openmotion_capability_discover', { action: 'quote', capabilityId: 'image-edit', referenceCount: 2 });
+    assert.equal(quoteMultiRef.quote.selectedModel, 'opendesign:seedream-5.0-flash');
+    const dryUserDefault = await api.call('openmotion_capability_run', {
+      action: 'run',
+      capabilityId: 'text-to-image',
+      prompt: 'Fantasy treasure chest icon',
+      dryRun: true,
+    });
+    assert.equal(dryUserDefault.selectedModel, 'opendesign:seedream-5.5');
+    assert.equal(
+      (await gateway.status()).capabilities.find(c => c.modality === 'image')?.selectedModelId,
+      'opendesign:seedream-5.5',
+    );
+
+    // 5. Local free Codex stays ahead of paid OpenDesign in status().capabilities when no user route is set
+    await gateway.setRoute('image', null);
+    gateway.options.detect = async () => [
+      { id: 'codex', label: 'Codex', installed: true, authenticated: true, imageGeneration: true, available: true, reason: 'fixture' },
+    ];
+    await gateway.agents(true);
+    assert.equal(
+      (await gateway.status()).capabilities.find(c => c.modality === 'image')?.selectedModelId,
+      'codex:image-generation',
+    );
+
+    // 6. sortModelsWithinProviders preserves exact cross-provider slot interleaving (prevents Super Agent 80-row pagination eviction)
+    const interleaved = [
+      { id: 'codex:image-generation', provider: 'codex', modelId: 'image-generation', modality: 'image', mode: 'text-to-image' },
+      { id: 'atlascloud:a0', provider: 'atlascloud', modelId: 'a0', modality: 'image', mode: 'text-to-image' },
+      { id: 'fal:fal-ai/kokoro/american-english', provider: 'fal', modelId: 'fal-ai/kokoro/american-english', modality: 'audio', mode: 'text-to-speech' },
+      { id: 'opendesign:gpt-image-2', provider: 'opendesign', modelId: 'gpt-image-2', modality: 'image', mode: 'text-to-image' },
+      ...Array.from({ length: 79 }, (_, i) => ({
+        id: `atlascloud:cached-${i}`, provider: 'atlascloud', modelId: `cached-${i}`, modality: 'image', mode: 'text-to-image',
+      })),
+      { id: 'opendesign:seedream-5.0-flash', provider: 'opendesign', modelId: 'seedream-5.0-flash', modality: 'image', mode: 'text-to-image' },
+    ];
+    const sortedInterleaved = sortModelsWithinProviders(interleaved);
+    assert.equal(sortedInterleaved[0].id, 'codex:image-generation');
+    assert.equal(sortedInterleaved[2].id, 'fal:fal-ai/kokoro/american-english');
+    assert.equal(sortedInterleaved[3].id, 'opendesign:seedream-5.0-flash');
+    assert.equal(sortedInterleaved.at(-1)?.id, 'opendesign:gpt-image-2');
+
+    // 7. Raw gateway.submit with explicit mode and omitted model swaps from default speech to matching music model
+    const rawMusicJob = await gateway.submit({
+      library: { title: 'Retro Loop' },
+      modality: 'audio',
+      mode: 'text-to-audio',
+      prompt: 'Upbeat retro game loop',
+      idempotencyKey: 'raw-audio-mode-swap-1',
+    });
+    assert.equal(rawMusicJob.model.id, 'opendesign:elevenlabs-music-v2');
+  } finally {
+    await gateway.close();
+  }
+}, false));
+
+test('capabilityRun, Phase1 v1, and POST /motion-api/capabilities/run strictly reject non-boolean dryRun values without billing', () =>
+  fixture(async store => {
+    const api = service(store);
+    const gateway = gatewayFor(store);
+    let codexInvocations = 0;
+    gateway.options.detect = async () => [
+      { id: 'codex', label: 'Codex', installed: true, authenticated: true, imageGeneration: true, available: true, reason: 'fixture' },
+    ];
+    gateway.options.codex = async () => {
+      codexInvocations += 1;
+      return readFile(await makePng(store.directory, 'should-not-bill.png', 'red'));
+    };
+
+    const invalidDryRuns: unknown[] = ['true', 'false', 1, 0, null, '', {}, []];
+    let studioAlive = true;
+    const server = createServer((req, res) => {
+      void serverHandler(req, res, store, {
+        studio: { alive: () => studioAlive } as any,
+      });
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    try {
+      // 1. Direct capabilityRun and Phase1 v1 call reject every non-boolean dryRun (including explicit null) with 0 jobs submitted
+      for (const [index, badDryRun] of invalidDryRuns.entries()) {
+        const basePayload = {
+          model: 'codex:image-generation',
+          modality: 'image',
+          prompt: 'Strict dryRun check',
+          requestId: `req-strict-dry-${index}`,
+          dryRun: badDryRun,
+        };
+        await assert.rejects(
+          capabilityRun(store, { action: 'run', ...basePayload }),
+          (err: any) => err?.code === 'INVALID_ARGUMENT' && err?.invalid_field === 'dryRun' && err?.validation_rule === 'invalid_type',
+          `capabilityRun must reject dryRun=${JSON.stringify(badDryRun)}`,
+        );
+        await assert.rejects(
+          api.call('openmotion_capability_run', basePayload),
+          (err: any) => err?.code === 'INVALID_ARGUMENT' && err?.invalid_field === 'dryRun' && err?.validation_rule === 'invalid_type',
+          `openmotion_capability_run must reject dryRun=${JSON.stringify(badDryRun)}`,
+        );
+      }
+
+      // 2. Studio HTTP POST /motion-api/capabilities/run rejects non-boolean dryRun with HTTP 400 (even with valid requestId)
+      for (const [index, badDryRun] of invalidDryRuns.entries()) {
+        const res = await fetch(`${baseUrl}/motion-api/capabilities/run`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+          body: JSON.stringify({
+            model: 'codex:image-generation',
+            modality: 'image',
+            prompt: 'HTTP strict dryRun check',
+            requestId: `req-http-dry-${index}`,
+            dryRun: badDryRun,
+          }),
+        });
+        const body = await res.json();
+        assert.equal(res.status, 400, `HTTP route must return 400 for dryRun=${JSON.stringify(badDryRun)}`);
+        assert.equal(body.code, 'INVALID_ARGUMENT');
+        assert.equal(body.invalid_field, 'dryRun');
+        assert.equal(body.validation_rule, 'invalid_type');
+      }
+
+      // 3. Valid dryRun=true succeeds with HTTP 200 without requestId; dryRun=false without requestId fails on requestId
+      const validDryRes = await fetch(`${baseUrl}/motion-api/capabilities/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+        body: JSON.stringify({
+          model: 'codex:image-generation',
+          modality: 'image',
+          prompt: 'Valid dry run',
+          dryRun: true,
+        }),
+      });
+      assert.equal(validDryRes.status, 200);
+      assert.equal((await validDryRes.json()).dryRun, true);
+
+      const explicitFalseNoReq = await fetch(`${baseUrl}/motion-api/capabilities/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+        body: JSON.stringify({
+          model: 'codex:image-generation',
+          modality: 'image',
+          prompt: 'Missing requestId',
+          dryRun: false,
+        }),
+      });
+      assert.equal(explicitFalseNoReq.status, 400);
+      assert.equal((await explicitFalseNoReq.json()).invalid_field, 'requestId');
+
+      // 4. When Studio is closed, non-boolean dryRun still returns HTTP 400 (not 503), while dryRun=true returns 200 and omitted dryRun returns 503
+      studioAlive = false;
+      for (const badDryRun of ['true', 1, null]) {
+        const closedBad = await fetch(`${baseUrl}/motion-api/capabilities/run`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+          body: JSON.stringify({
+            model: 'codex:image-generation',
+            modality: 'image',
+            prompt: 'Closed studio invalid dryRun',
+            requestId: 'req-closed-bad',
+            dryRun: badDryRun,
+          }),
+        });
+        const body = await closedBad.json();
+        assert.equal(closedBad.status, 400, `Closed studio must return 400 for dryRun=${JSON.stringify(badDryRun)}`);
+        assert.equal(body.code, 'INVALID_ARGUMENT');
+        assert.equal(body.invalid_field, 'dryRun');
+      }
+
+      const closedDry = await fetch(`${baseUrl}/motion-api/capabilities/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+        body: JSON.stringify({
+          model: 'codex:image-generation',
+          modality: 'image',
+          prompt: 'Closed studio valid dryRun',
+          dryRun: true,
+        }),
+      });
+      assert.equal(closedDry.status, 200);
+      assert.equal((await closedDry.json()).dryRun, true);
+
+      const closedLive = await fetch(`${baseUrl}/motion-api/capabilities/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+        body: JSON.stringify({
+          model: 'codex:image-generation',
+          modality: 'image',
+          prompt: 'Closed studio live run',
+          requestId: 'req-closed-live',
+        }),
+      });
+      assert.equal(closedLive.status, 503);
+
+      assert.equal(codexInvocations, 0, 'Non-boolean dryRun and dryRun=true must never invoke paid provider');
+      assert.equal((await gateway.listJobs()).length, 0, 'Zero jobs must be created');
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
+      await gateway.close();
+    }
+  }, false));

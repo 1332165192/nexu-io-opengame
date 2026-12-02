@@ -1,7 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { gameGenres, gameSettings, gameStyles, isReadyBuiltInTemplate, type GameCard, type GameCreated, type GameGenre, type GameSetting, type GameStyle } from '../../../../shared/game-contract';
 import { buildSuperAgentHandoff } from '../../../../shared/capability-hub';
@@ -25,6 +25,7 @@ import {
   pricingLinkTargetProps,
   useBlackFridayActive,
 } from '../campaignAttribution';
+import { routeUpgradeClick } from '../upgradeRouting';
 import { setPendingAttribution, useCheckoutReturnRefresh } from '../entitlementAttribution';
 import {
   detectMonetizationGateFromError,
@@ -43,6 +44,7 @@ import { useOptionalWorkspaceChrome } from '../WorkspaceChromeContext';
 import { MotionIcon } from '../icons';
 import { projectHref } from '../workspaceRouting';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from './externalPlayableGames';
 import { GameMasonry, interleavePortrait } from './GameMasonry';
 import { GameFeedStage } from './GameFeedStage';
 import { useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
@@ -54,6 +56,7 @@ import { optionId as optionFilter } from '../reporting';
 import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown, reportGameHandoffShown, reportGameSearch } from './gameTracking';
 import { newTrackingId } from '../reporting';
 import '../monetization/monetizationGate.css';
+import '../sceneDiscovery.css';
 import './gameStudio.css';
 
 type Menu = 'genre' | 'style' | 'setting';
@@ -457,7 +460,7 @@ export function GameStudio({
     finally { setSubmitting(false); }
   };
   const remix = async (game: GameCard) => {
-    if (game.multiplayer) return;
+    if (game.multiplayer || isExternalEmbedRemixBlocked(game.id)) return;
     // Community games are not copied: a new original game is briefed from their genre, style and description.
     try {
       const created = game.external
@@ -487,6 +490,7 @@ export function GameStudio({
     setOpenId(picked.id);
   };
 
+  const externalPlayableGames = useExternalPlayableGames(true);
   const applySearchQuery = (next: string) => {
     setQuery(next);
     if (!searchComposingRef.current) setSearchQuery(next);
@@ -508,7 +512,9 @@ export function GameStudio({
   // Popular games from social media lead the market, followed by the built-in templates and the user's games.
   const all = useMemo(() => [...communityGames, ...games], [games]);
   const publishedAll = useMemo(() => all.filter(game => game.source !== 'mine' && game.status === 'published'), [all]);
-  const opened = openId ? all.find(game => game.id === openId) ?? null : null;
+  const opened = openId
+    ? all.find(game => game.id === openId) ?? externalPlayableGames.find(game => game.id === openId) ?? null
+    : null;
   const fanned = all.filter(game => game.source !== 'mine' && game.status === 'published' && coverUrl(game)).slice(0, 5);
   const searchOutcome = useMemo(() => {
     const needle = searchQuery.trim();
@@ -1077,7 +1083,7 @@ function GameProject({
         {/* While the Agent works, the panel shows only status and facts; the instruction stays out of the way. */}
       </div>
       {game.external && <footer className="om-game-actions">
-        {!game.multiplayer && <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => onRemix()}><RemixIcon name="add-line" size={16} />{t('Remix')}</Button>}
+        {!game.multiplayer && !isExternalEmbedRemixBlocked(game.id) && <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => onRemix()}><RemixIcon name="add-line" size={16} />{t('Remix')}</Button>}
         <a className="om-button h-auto" href={game.external.postUrl} target="_blank" rel="noopener noreferrer"><RemixIcon name="external-link-line" size={15} />{t('Made by {author} · {model}', { author: game.external.author, model: game.external.model })}</a></footer>}
       {canTrailer && <div className="om-game-trailer">
         {trailerBusy ? <Button variant="ghost" className="om-button h-auto om-game-trailer-cta" disabled><RemixIcon name="loader-4-line" size={16} />{t(trailerSteps[trailer!.status])}{typeof trailer!.progress === 'number' ? ` · ${Math.round(trailer!.progress * 100)}%` : ''}</Button>
@@ -1210,11 +1216,11 @@ function GameProject({
                 transitionDirection={feedDirection ?? null}
                 cycledNotice={feedCycled}
                 iframeRef={frame}
-                canRemix={!game.multiplayer}
+                canRemix={!game.multiplayer && !isExternalEmbedRemixBlocked(game.id)}
                 onPrevious={onFeedPrevious}
                 onNext={onFeedNext}
                 onReplay={() => { setSource(null); setReload(value => value + 1); }}
-                onRemix={!game.multiplayer ? onRemix : undefined}
+                onRemix={!game.multiplayer && !isExternalEmbedRemixBlocked(game.id) ? onRemix : undefined}
                 onShare={() => void openCloudShare()}
                 onGameUpdated={onChange}
               >
@@ -1335,6 +1341,23 @@ function GameGuestGateCard({
     });
   }, [entryId, campaign]);
 
+  // Shared by click and middle click, so both arm the checkout-return refresh and report the click.
+  const upgrade = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    const clickedId = entryId;
+    markCheckoutReturn(clickedId);
+    routeUpgradeClick(event, 'opengame_studio_free_gate', clickedId, {
+      context: { studioId: 'game', modality: 'all' },
+      report: destination => reportEntitlementGateClick('creative_studio', 'open_pricing', 'studio_free_gate', {
+        entry_id: clickedId,
+        studio_id: 'game',
+        modality: 'all',
+        destination,
+        ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+      }),
+    });
+    window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
+  };
+
   return (
     <div className="om-creation-setup" role="status" data-testid={testId}>
       <RemixIcon name="sparkling-line" size={18} />
@@ -1367,17 +1390,8 @@ function GameGuestGateCard({
             modality: 'all',
           })}
           {...pricingLinkTargetProps()}
-          onClick={() => {
-            const clickedId = entryId;
-            markCheckoutReturn(clickedId);
-            reportEntitlementGateClick('creative_studio', 'open_pricing', 'studio_free_gate', {
-              entry_id: clickedId,
-              studio_id: 'game',
-              modality: 'all',
-              ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
-            });
-            window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
-          }}
+          onAuxClick={event => { if (event.button === 1) upgrade(event); }}
+          onClick={upgrade}
         >
           <RemixIcon name="sparkling-line" size={15} />
           {campaign ? t('Upgrade · 50% OFF') : t('Upgrade to Plus')}

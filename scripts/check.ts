@@ -45,6 +45,9 @@ export async function check() {
   assert.equal(mcp.mcpServers.openmotion.type, 'stdio');
   assert.deepEqual(mcp.mcpServers.openmotion.args, ['--experimental-strip-types', 'mcp.ts']);
   assert.equal(mcp.mcpServers.openmotion.cwd, '.');
+  assert.equal(mcp.mcpServers.openmotion.env?.OPENDESIGN_MCP_KERNEL, 'v2');
+  assert.ok(Array.isArray(mcp.mcpServers.openmotion.env_vars) && !mcp.mcpServers.openmotion.env_vars.includes('OPENDESIGN_MCP_KERNEL'),
+    '.mcp.json must not duplicate OPENDESIGN_MCP_KERNEL in both env and env_vars');
   assert.ok(!JSON.stringify(mcp).includes('${'), 'MCP launch paths cannot depend on placeholder expansion');
   assert.equal(marketplace.plugins[0].source.path, './');
   for (const folder of ['web', 'shared', 'shared/registries', 'scripts', 'tests', 'gateway', 'tracking']) {

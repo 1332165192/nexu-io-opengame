@@ -19,9 +19,8 @@ import {
   isDevServerEligibleTool,
   resolveGameArtifactPreviewUrl,
   superAgentConversations,
-  superAgentHostContext,
 } from '../gateway/super-agent.ts';
-import { validHostContext } from '../tracking/host.ts';
+import { superAgentHostContext, validHostContext } from '../tracking/host.ts';
 import { normalizeTrackingHost } from '../gateway/media-telemetry.ts';
 import {
   captureWorkspaceSnapshot,
@@ -1130,7 +1129,7 @@ test('SuperAgentConversations supports game intent, initial game artifact, openm
   await service.close();
 }));
 
-test('game generation suppresses premature starter-kit artifacts during building and auto-presents on ready or turn completion', () => fixture(async store => {
+test('game generation opens the waiting stage without delivering starter files and still presents ready games', () => fixture(async store => {
   const phase1 = new Phase1Service(store, pluginRoot, {
     origin: () => 'http://127.0.0.1:4173',
     nativeUrl: () => undefined,
@@ -1148,7 +1147,7 @@ test('game generation suppresses premature starter-kit artifacts during building
   assert.equal(draftA.game.status, 'draft');
 
   let turnCount = 0;
-  let capturedSnapshots: Array<{ step: string; count: number; active?: string }> = [];
+  let capturedSnapshots: Array<{ step: string; phase?: string; active?: string; presentedAt?: number }> = [];
   let serviceRef!: SuperAgentConversations;
   let chatIdA = '';
 
@@ -1200,7 +1199,13 @@ test('game generation suppresses premature starter-kit artifacts during building
     send(payload: any) {
       const recordAndSend = async (step: string, nextMsg: any) => {
         const snap = await serviceRef.get(chatIdA);
-        capturedSnapshots.push({ step, count: snap.artifacts.length, active: snap.activeArtifactId });
+        const artifact = snap.artifacts.find(item => item.id === `game:${gameIdA}`);
+        capturedSnapshots.push({
+          step,
+          phase: artifact?.buildPhase,
+          active: snap.activeArtifactId,
+          presentedAt: artifact?.presentedAt,
+        });
         this.onNotification(nextMsg);
       };
       if (payload.id === 301) {
@@ -1295,12 +1300,16 @@ test('game generation suppresses premature starter-kit artifacts during building
 
   const afterTurn1 = await serviceRef.get(chatIdA);
   assert.equal(afterTurn1.state, 'idle');
-  assert.equal(afterTurn1.artifacts.length, 0, 'design/style.md and building status must not prematurely register starter kit');
-  assert.equal(afterTurn1.activeArtifactId, undefined);
-  for (const snap of capturedSnapshots) {
-    assert.equal(snap.count, 0, `expected 0 artifacts at ${snap.step}`);
-    assert.equal(snap.active, undefined, `expected no activeArtifactId at ${snap.step}`);
-  }
+  assert.equal((await gameProjectsFor(store.directory).get(gameIdA)).status, 'building');
+  assert.equal(afterTurn1.artifacts.length, 1);
+  assert.equal(afterTurn1.artifacts[0].buildPhase, 'building');
+  assert.equal(afterTurn1.artifacts[0].playableRevision, undefined);
+  assert.equal(afterTurn1.activeArtifactId, `game:${gameIdA}`);
+  assert.deepEqual(capturedSnapshots.map(({ step, phase, active, presentedAt }) => [step, phase, active, presentedAt]), [
+    ['after_read', undefined, undefined, undefined],
+    ['after_building', 'building', `game:${gameIdA}`, undefined],
+    ['after_style_md', 'building', `game:${gameIdA}`, undefined],
+  ]);
 
   // Turn 2: write runnable code -> update meta -> set status=ready -> must auto-present immediately
   capturedSnapshots = [];
@@ -1321,8 +1330,8 @@ test('game generation suppresses premature starter-kit artifacts during building
 
   const afterTurn2 = await serviceRef.get(chatIdA);
   assert.equal(afterTurn2.state, 'idle');
-  assert.equal(capturedSnapshots.find(s => s.step === 'after_code_still_building')?.count, 0);
-  assert.equal(capturedSnapshots.find(s => s.step === 'after_meta_still_building')?.count, 0);
+  assert.equal(capturedSnapshots.find(s => s.step === 'after_code_still_building')?.phase, 'building');
+  assert.equal(capturedSnapshots.find(s => s.step === 'after_meta_still_building')?.phase, 'building');
   assert.equal(capturedSnapshots.find(s => s.step === 'after_ready')?.active, `game:${gameIdA}`);
   const readyArt = afterTurn2.artifacts.find(item => item.id === `game:${gameIdA}`);
   assert.ok(readyArt);
@@ -4794,6 +4803,16 @@ test('OPEND-5975: validates runnable game to unlock early playable preview, igno
         const parsed = JSON.parse(payload.result?.contentItems?.[0]?.text ?? '{}');
         createdGameId = parsed.game?.id ?? '';
         void next('after_create', {
+          id: 510,
+          method: 'item/tool/call',
+          params: {
+            callId: 'pg-building',
+            tool: 'openmotion_game_set_status',
+            arguments: { id: createdGameId, status: 'building' },
+          },
+        });
+      } else if (payload.id === 510) {
+        void next('after_building', {
           id: 502,
           method: 'item/tool/call',
           params: { callId: 'pg-val-starter', tool: 'openmotion_game_validate', arguments: { id: createdGameId } },
@@ -4889,8 +4908,14 @@ test('OPEND-5975: validates runnable game to unlock early playable preview, igno
     assert.equal(done1.state, 'idle');
     assert.ok(createdGameId);
 
-    // Unmodified starter kit validation must NOT present prematurely.
-    assert.equal(snapshots.after_starter_validate.count, 0);
+    // A draft stays hidden until the build starts. Validating the unchanged starter kit keeps the waiting stage.
+    assert.equal(snapshots.after_create.count, 0);
+    assert.equal(snapshots.after_building.activeArtifactId, `game:${createdGameId}`);
+    assert.equal(snapshots.after_building.buildPhase, 'building');
+    assert.equal(snapshots.after_starter_validate.count, 1);
+    assert.equal(snapshots.after_starter_validate.buildPhase, 'building');
+    assert.equal(snapshots.after_starter_validate.playableRevision, undefined);
+    assert.equal(snapshots.after_starter_validate.presentedAt, undefined);
 
     // Passing validate right after writing runnable code unlocks early playable preview immediately.
     assert.equal(snapshots.after_val_v1.activeArtifactId, `game:${createdGameId}`);
@@ -5673,6 +5698,103 @@ test('Super Agent automatically recovers from stale Codex thread/resume and stal
   }
 }));
 
+test('Super Agent sign-in failure records errorCode, keeps hidden instructions, and switching Agent carries the conversation', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents, entrypoint: 'worker', enabled: true, flushIntervalMs: 0,
+    send: async batch => { tracked.push(...batch); return 'accepted'; },
+  });
+  let codexPrompt = '';
+  let codexFailNextTurn = false;
+  class RecordingCodexRpc {
+    private onMessage: (m: any) => void;
+    constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) { this.onMessage = onMessage; }
+    send(_payload: any) {}
+    async request(method: string, params: any) {
+      if (method === 'initialize') return { userAgent: 'codex-cli 0.166.0' };
+      if (method === 'model/list') return { data: [] };
+      if (method === 'thread/start') return { thread: { id: 'codex-after-switch' } };
+      if (method === 'thread/resume') return { thread: { id: params.threadId } };
+      if (method === 'turn/start') {
+        codexPrompt = String(params?.input?.[0]?.text ?? '');
+        if (codexFailNextTurn) {
+          codexFailNextTurn = false;
+          throw new Error('HTTP 401 Unauthorized: please login');
+        }
+        setTimeout(() => {
+          this.onMessage({ method: 'item/completed', params: { item: { id: 'a1', type: 'agentMessage', text: 'Done on Codex' } } });
+          this.onMessage({ method: 'turn/completed', params: { turn: { id: 't1', status: 'completed' } } });
+        }, 5);
+        return { turn: { id: 't1' } };
+      }
+      return {};
+    }
+    close() {}
+  }
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/agent',
+    rpc: RecordingCodexRpc as unknown as typeof AssetAgentRpc,
+    tracking,
+    runClaude: async () => {
+      // Claude CLI exits non-zero with only its own stderr: the exit fact must survive for attribution.
+      throw Object.assign(new Error('Invalid API key · Please run /login'), { exitCode: 1 });
+    },
+  });
+  try {
+    const chat = await service.create({ engine: 'claude', permissionMode: 'auto' });
+    await service.start(chat.id, {
+      requestId: 'auth-r1', text: 'Make a neon space shooter', hiddenInstructions: 'Selected image model: test-model', mode: 'game',
+    }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const failed = await service.waitForChat(chat.id);
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.errorCode, 'AUTH_ERROR');
+    const firstUser = failed.messages.find(m => m.role === 'user');
+    assert.equal(firstUser?.hiddenInstructions, 'Selected image model: test-model');
+    assert.equal(firstUser?.mode, 'game');
+
+    // "Use Codex instead" whose first turn also fails keeps the carried conversation for the next retry.
+    codexFailNextTurn = true;
+    await service.start(chat.id, {
+      requestId: 'auth-r1b', text: 'Make a neon space shooter', engine: 'codex',
+    }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const switchFailed = await service.waitForChat(chat.id);
+    assert.equal(switchFailed.state, 'failed');
+    assert.match(codexPrompt, /continues with a different Agent/);
+    assert.ok(switchFailed.engineSwitchHistory);
+    codexPrompt = '';
+
+    // Retry on Codex: the fresh session still receives the conversation so far.
+    await service.start(chat.id, {
+      requestId: 'auth-r2', text: 'Make a neon space shooter', hiddenInstructions: 'Selected image model: test-model', engine: 'codex',
+    }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const switched = await service.waitForChat(chat.id);
+    assert.equal(switched.state, 'idle');
+    assert.equal(switched.engine, 'codex');
+    assert.equal(switched.errorCode, undefined);
+    assert.match(codexPrompt, /continues with a different Agent/);
+    assert.match(codexPrompt, /Selected image model: test-model/);
+    assert.equal(switched.engineSwitchHistory, undefined);
+
+    await tracking.flush();
+    const turnEvents = tracked.filter(e => e.event === 'super_agent_turn_result');
+    assert.equal(turnEvents[0].properties.error_code, 'AUTH_ERROR');
+    assert.equal(turnEvents[0].properties.error_detail, 'auth_rejected');
+    assert.equal(turnEvents[0].properties.error_signature, 'exit_1');
+    assert.equal(turnEvents[1].properties.error_code, 'AUTH_ERROR');
+    assert.equal(turnEvents[2].properties.outcome, 'completed');
+    assert.equal(turnEvents[2].properties.error_signature, undefined);
+  } finally {
+    await service.close();
+  }
+}));
+
 test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping untouched scaffolds in building state and emits granular turn telemetry', () => fixture(async store => {
   const phase1 = new Phase1Service(store, pluginRoot, {
     origin: () => 'http://127.0.0.1:4173',
@@ -5722,7 +5844,7 @@ test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping 
           setTimeout(() => void serviceRef.stop(activeChatId, 'Agent session timed out. Existing projects and assets remain saved.'), 15);
         }
       } else if (payload?.id === 702) {
-        setTimeout(() => void serviceRef.stop(activeChatId, 'Agent session timed out. Existing projects and assets remain saved.'), 15);
+        setTimeout(() => void serviceRef.stop(activeChatId, Object.assign(new Error('Agent session timed out. Existing projects and assets remain saved.'), { turnLimitReached: true })), 15);
       }
     }
     async request(method: string) {
@@ -5761,6 +5883,8 @@ test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping 
     });
     const done1 = await serviceRef.waitForChat(chat1.id);
     assert.equal(done1.state, 'failed');
+    assert.equal(done1.errorCode, 'TIMEOUT');
+    assert.equal(done1.turnLimitReached, true);
     const game1 = await gameProjectsFor(store.directory).get(createdGameId);
     assert.equal(game1?.status, 'ready');
     const card1 = done1.artifacts.find(a => a.id === `game:${createdGameId}`);
@@ -5778,6 +5902,8 @@ test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping 
     });
     const done2 = await serviceRef.waitForChat(chat2.id);
     assert.equal(done2.state, 'failed');
+    assert.equal(done2.errorCode, 'TIMEOUT');
+    assert.equal(done2.turnLimitReached, undefined);
     const game2 = await gameProjectsFor(store.directory).get(createdGameId);
     assert.equal(game2?.status, 'draft');
     assert.equal(done2.artifacts.find(a => a.id === `game:${createdGameId}`)?.buildPhase, undefined);
@@ -6180,6 +6306,216 @@ test('super_agent_turn_result keeps turn_index monotonic past 600-message prunin
     assert.equal(events[2].properties.outcome, 'completed');
     assert.equal(events[2].properties.turn_index, 3);
     assert.equal(events[2].properties.is_resume, true);
+  } finally {
+    await service.close();
+  }
+}));
+
+test('carries unfinished game draft across turns, reuses untouched draft on duplicate openmotion_game_create, and still creates a new game once the first is edited or ready', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents,
+    entrypoint: 'worker',
+    enabled: true,
+    flushIntervalMs: 0,
+    send: async batch => { tracked.push(...batch); return 'accepted'; },
+  });
+
+  const games = gameProjectsFor(store.directory);
+  const scaffolded = await games.create({
+    prompt: 'Neon runner',
+    genre: 'shooter',
+    style: 'pixel',
+    setting: null,
+    multiplayer: false,
+    orientation: 'portrait',
+    playableAd: true,
+  });
+  const draftId = scaffolded.game.id;
+  assert.equal(await games.isUntouchedDraft(draftId), true);
+
+  const promptsByTurn: string[] = [];
+  const createToolResponses: any[] = [];
+  let turnCounter = 0;
+
+  class DraftContinuityCodexRpc {
+    private onMessage: (m: any) => void;
+    constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) {
+      this.onMessage = onMessage;
+    }
+    send(payload: any) {
+      if (payload?.id === 951) {
+        const parsed = JSON.parse(payload?.result?.contentItems?.[0]?.text ?? '{}');
+        createToolResponses.push(parsed);
+        this.onMessage({
+          id: 952,
+          method: 'item/tool/call',
+          params: {
+            callId: 'dc-write',
+            tool: 'openmotion_game_write_files',
+            arguments: {
+              id: parsed?.game?.id,
+              files: [{ path: 'index.html', content: '<!doctype html><canvas id="game"></canvas><script>window.__ok=1;</script>' }],
+            },
+          },
+        });
+      } else if (payload?.id === 952) {
+        this.onMessage({
+          id: 953,
+          method: 'item/tool/call',
+          params: {
+            callId: 'dc-ready',
+            tool: 'openmotion_game_set_status',
+            arguments: { id: draftId, status: 'ready' },
+          },
+        });
+      } else if (payload?.id === 953) {
+        this.onMessage({ method: 'item/completed', params: { item: { id: 'a-dc-2', type: 'agentMessage', text: 'Finished draft.' } } });
+        this.onMessage({ method: 'turn/completed', params: { turn: { id: 't-dc-2', status: 'completed' } } });
+      } else if (payload?.id === 954) {
+        const parsed = JSON.parse(payload?.result?.contentItems?.[0]?.text ?? '{}');
+        createToolResponses.push(parsed);
+        this.onMessage({ method: 'item/completed', params: { item: { id: 'a-dc-3', type: 'agentMessage', text: 'Created second game.' } } });
+        this.onMessage({ method: 'turn/completed', params: { turn: { id: 't-dc-3', status: 'completed' } } });
+      }
+    }
+    async request(method: string, params?: any) {
+      if (method === 'initialize') return { userAgent: 'codex-cli 0.166.0' };
+      if (method === 'model/list') return { data: [] };
+      if (method === 'thread/start' || method === 'thread/resume') return { thread: { id: 'dc-codex-thread' }, model: 'gpt-5.3-codex' };
+      if (method === 'turn/start') {
+        turnCounter += 1;
+        const promptText = Array.isArray(params?.input)
+          ? params.input.map((part: any) => String(part?.text ?? '')).join('\n')
+          : '';
+        promptsByTurn.push(promptText);
+        if (turnCounter === 1) {
+          // Turn 1 pauses before writing any files (e.g. sign-in or clarification pause).
+          setTimeout(() => {
+            this.onMessage({ method: 'item/completed', params: { item: { id: 'a-dc-1', type: 'agentMessage', text: 'Please sign in first.' } } });
+            this.onMessage({ method: 'turn/completed', params: { turn: { id: 't-dc-1', status: 'completed' } } });
+          }, 5);
+        } else if (turnCounter === 2) {
+          // Turn 2 mistakenly calls openmotion_game_create without specifying orientation/playableAd.
+          setTimeout(() => {
+            this.onMessage({
+              id: 951,
+              method: 'item/tool/call',
+              params: {
+                callId: 'dc-create-dup',
+                tool: 'openmotion_game_create',
+                arguments: { prompt: 'Neon runner with double jump' },
+              },
+            });
+          }, 5);
+        } else if (turnCounter === 3) {
+          // Turn 3 asks for a brand-new second game after draftId is ready -> must create a new game ID.
+          setTimeout(() => {
+            this.onMessage({
+              id: 954,
+              method: 'item/tool/call',
+              params: {
+                callId: 'dc-create-second',
+                tool: 'openmotion_game_create',
+                arguments: { prompt: 'Minimalist chess puzzle' },
+              },
+            });
+          }, 5);
+        }
+        return { turn: { id: `t-dc-${turnCounter}` } };
+      }
+      return {};
+    }
+    close() {}
+  }
+
+  const service = new SuperAgentConversations(store, {
+    resolve: async bin => `/usr/local/bin/${bin}`,
+    rpc: DraftContinuityCodexRpc as unknown as typeof AssetAgentRpc,
+    tracking,
+  });
+
+  try {
+    const chat = await service.create({ engine: 'codex', model: 'default', intent: 'game', permissionMode: 'auto' });
+    await service.start(
+      chat.id,
+      {
+        requestId: 'dc-1',
+        mode: 'game',
+        text: 'Make a neon runner game',
+        attachments: [{ kind: 'game-project', id: draftId, title: 'Neon runner' }],
+      },
+      { origin: 'http://127.0.0.1:4173', phase1: () => phase1 },
+    );
+    assert.equal((await service.waitForChat(chat.id)).state, 'idle');
+
+    // Turn 2 has no explicit attachments (simulating a user replying "Continue" after sign-in/upgrade).
+    await service.start(
+      chat.id,
+      { requestId: 'dc-2', text: 'Continue building the game' },
+      { origin: 'http://127.0.0.1:4173', phase1: () => phase1 },
+    );
+    assert.equal((await service.waitForChat(chat.id)).state, 'idle');
+
+    // Turn 2 must carry the unfinished draft forward in directives and workspace manifest.
+    assert.match(promptsByTurn[1], new RegExp(`Active workspace game draft for this conversation: id="${draftId}"`));
+    assert.match(promptsByTurn[1], new RegExp(`"id":\\s*"${draftId}"`));
+
+    // Duplicate openmotion_game_create must reuse draftId in place and preserve its portrait playableAd format.
+    assert.equal(createToolResponses.length, 1);
+    assert.equal(createToolResponses[0]?.reusedExistingDraft, true);
+    assert.equal(createToolResponses[0]?.game?.id, draftId);
+    assert.equal(createToolResponses[0]?.game?.orientation, 'portrait');
+    assert.equal(createToolResponses[0]?.game?.playableAd, true);
+    assert.equal(createToolResponses[0]?.game?.description, 'Neon runner with double jump');
+    assert.equal(await games.isUntouchedDraft(draftId), false);
+    const mineAfterTurn2 = (await games.catalog()).games.filter(g => g.source === 'mine');
+    assert.equal(mineAfterTurn2.length, 1);
+    assert.equal(mineAfterTurn2[0].id, draftId);
+
+    // Turn 3: once draftId is ready/edited, it must NOT be carried as an unfinished draft and openmotion_game_create creates a new game.
+    await service.start(
+      chat.id,
+      { requestId: 'dc-3', mode: 'game', text: 'Now build a totally separate chess puzzle game' },
+      { origin: 'http://127.0.0.1:4173', phase1: () => phase1 },
+    );
+    assert.equal((await service.waitForChat(chat.id)).state, 'idle');
+
+    assert.doesNotMatch(promptsByTurn[2], /Active workspace game draft for this conversation/);
+    assert.equal(createToolResponses.length, 2);
+    assert.notEqual(createToolResponses[1]?.game?.id, draftId);
+    assert.equal(createToolResponses[1]?.reusedExistingDraft, undefined);
+    const mineAfterTurn3 = (await games.catalog()).games.filter(g => g.source === 'mine');
+    assert.equal(mineAfterTurn3.length, 2);
+
+    await tracking.flush();
+    const createEvents = tracked.filter(e => e.event === 'mcp_tool_finished' && e.properties.tool_name === 'motion_game_create');
+    assert.equal(createEvents.length, 2);
+    assert.equal(createEvents[0].properties.game_id, draftId);
+    assert.equal(createEvents[1].properties.game_id, createToolResponses[1]?.game?.id);
+
+    // Edited drafts (file edits or metadata updates) must not be reused by reuseDraft, and invalid multiplayer briefs must still throw.
+    const metaEditedDraft = await games.create({ prompt: 'Meta draft', multiplayer: false });
+    await games.updateMeta(metaEditedDraft.game.id, { title: 'Refined Game Title' });
+    assert.equal(await games.isUntouchedDraft(metaEditedDraft.game.id), false);
+    assert.equal(await games.reuseDraft(metaEditedDraft.game.id, { prompt: 'Attempt overwrite', multiplayer: false }), null);
+    assert.equal((await games.get(metaEditedDraft.game.id)).title, 'Refined Game Title');
+
+    const editedDraft = await games.create({ prompt: 'Edited draft', multiplayer: false });
+    await games.write(editedDraft.game.id, [{ path: 'index.html', content: '<!doctype html><p>custom</p>' }]);
+    assert.equal(await games.isUntouchedDraft(editedDraft.game.id), false);
+    assert.equal(await games.reuseDraft(editedDraft.game.id, { prompt: 'Attempt overwrite', multiplayer: false }), null);
+    await assert.rejects(
+      () => games.reuseDraft(editedDraft.game.id, { prompt: 'Bad', multiplayer: true }),
+      /single-player/i,
+    );
   } finally {
     await service.close();
   }

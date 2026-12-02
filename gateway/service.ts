@@ -10,6 +10,7 @@ import { detectAgents, generateCodexImage } from './agents.ts';
 import { downloadMedia, mediaType, publicProviderFetch, ProviderError, retryRead, withErrorMeta, type Fetcher } from './network.ts';
 import { providerAdapters, waveSpeedModels } from './providers.ts';
 import { cloudModels, productionApi } from './opendesign.ts';
+import { sortModelsWithinProviders } from '../shared/opendesign-models.ts';
 import { ProviderConnections, type GatewayConfig } from './connections.ts';
 import { isGatewayProvider, isMediaProvider, registeredProvider } from '../shared/provider-registry.ts';
 import { compatibleProvider } from './compatible.ts';
@@ -107,6 +108,7 @@ const MAX_CONFIGURED_BUSY_REQUEUES = 5;
 const LANE_THROTTLE_IDLE_TTL_MS = 60_000;
 const AGENT_CACHE_AVAILABLE_TTL_MS = 30_000;
 const DEFAULT_AGENT_NEGATIVE_CACHE_TTL_MS = 3_000;
+const CODEX_PRECHECK_NEGATIVE_COOLDOWN_MS = 2_000;
 const DEFAULT_AGENT_PROBE_GRACE_MS = 120_000;
 const DEFAULT_CLOUD_CATALOG_TTL_MS = 5 * 60_000;
 const CLOUD_MISS_RECHECK_COOLDOWN_MS = 30_000;
@@ -260,6 +262,7 @@ export class ModelGateway {
   get catalogVersion(): number { return this.catalogRevision; }
   private detecting?: Promise<Agent[]>;
   private agentCache?: { time: number; ttlMs: number; agents: Agent[] };
+  private lastCodexPrecheckNegativeAt = 0;
   private lastAvailableAgents = new Map<string, { time: number; agent: Agent }>();
   private laneThrottle = new Map<string, LaneThrottleState>();
   private claimSeq = 0;
@@ -392,6 +395,7 @@ export class ModelGateway {
   private credential(id: ProviderId) { return this.connections.resolveCredential(id); }
   async configureProvider(id: unknown, input: Record<string, unknown>) {
     if (typeof id !== 'string') throw new Error('Unknown model provider');
+    this.lastCodexPrecheckNegativeAt = 0;
     await this.connections.configure(id, input);
     return this.status();
   }
@@ -405,6 +409,7 @@ export class ModelGateway {
         let usedShortTtl = false;
         const effective = detected.map(agent => {
           if (agent.available) {
+            if (agent.id === 'codex') this.lastCodexPrecheckNegativeAt = 0;
             this.lastAvailableAgents.set(agent.id, { time: resolvedAt, agent });
             return agent;
           }
@@ -645,7 +650,7 @@ export class ModelGateway {
           tags: [model.modality, model.mode, model.provider],
           aliases: [model.id],
         })).map(result => result.item)
-      : scoped;
+      : sortModelsWithinProviders(scoped);
     const offset = input.offset ?? 0, limit = input.limit ?? 100;
     if (!Number.isInteger(offset) || Number(offset) < 0 || !Number.isInteger(limit) || Number(limit) < 1 || Number(limit) > 100) throw new Error('Invalid model pagination');
     return { models: all.slice(Number(offset), Number(offset) + Number(limit)), total: all.length,
@@ -713,7 +718,9 @@ export class ModelGateway {
       ...(entitledAccountModelIds.length ? { entitledModelIds: entitledAccountModelIds } : {}),
     });
     const capabilities = modalities.map(kind => {
-      const available = models.filter(model => model.modality === kind && isModelRunnableOnProvider(model, providers));
+      const available = sortModelsWithinProviders(
+        models.filter(model => model.modality === kind && isModelRunnableOnProvider(model, providers)),
+      );
       const routed = config.routes[kind];
       const staleOpenDesignProvider = routed?.startsWith('account:')
         ? 'account'
@@ -934,6 +941,27 @@ export class ModelGateway {
       } catch (error) {
         rejection = { reason: 'MODEL_UNAVAILABLE', category: 'client_validation' };
         throw error;
+      }
+      // When no model was explicitly passed and the default model serves a different operation
+      // (e.g. speech default when submitting music, or music BYOK when submitting text-to-speech),
+      // pick the first runnable model matching input.mode (preferring the same provider first).
+      if (
+        input.model === undefined
+        && input.mode
+        && model
+        && model.mode !== input.mode
+        && capability?.modelIds.length
+      ) {
+        const allModels = await this.models();
+        const byId = new Map(allModels.map(item => [item.id, item]));
+        const matchingSameProvider = capability.modelIds
+          .map(id => byId.get(id))
+          .find(candidate => candidate && candidate.provider === model!.provider && candidate.mode === input.mode);
+        const matchingAny = matchingSameProvider
+          ?? capability.modelIds
+            .map(id => byId.get(id))
+            .find(candidate => candidate && candidate.mode === input.mode);
+        if (matchingAny) model = matchingAny;
       }
       resolvedModel = model;
       if (input.mode !== undefined && !['text-to-image', 'text-to-video', 'text-to-audio', 'text-to-speech'].includes(input.mode)) failSubmit('INVALID_MODE', 'client_validation', 'Unsupported generation mode');
@@ -1606,15 +1634,33 @@ export class ModelGateway {
       let files = retained ? await this.savedOutputs(job) : null;
       if (!files) {
         stages.setActiveStage('precheck');
+        let codexPrecheckProbed = false;
         const assertProviderAvailable = async () => {
           if (job.projectId && !this.store.projectCatalog().projects.some(project => project.id === job.projectId)) throw new Error('Project not found');
+          const cacheTimeBeforeStatus = this.agentCache?.time ?? 0;
           const provider = (await this.status()).providers.find(p => p.id === job.model.provider);
           let providerAvailable = Boolean(provider?.available);
-          // For Codex jobs specifically, if status() returned a stale negative cache hit,
-          // wait for a fresh probe once so a just-completed login is picked up without stalling other providers.
+          // For queued Codex jobs, if status() returned a cached negative hit (not a fresh
+          // cold-start probe that just completed), force at most one fresh probe per job
+          // (coalesced by startAgentDetection and rate-limited across doomed queue drains)
+          // so transient unavailability or a just-completed login does not fast-fail queued jobs.
           if (!providerAvailable && job.model.provider === 'codex' && provider?.enabled !== false) {
-            const freshCodex = (await this.agents(false)).find(agent => agent.id === 'codex');
-            providerAvailable = Boolean(freshCodex?.available);
+            const statusRanFreshProbe = (this.agentCache?.time ?? 0) > cacheTimeBeforeStatus;
+            const now = Date.now();
+            if (statusRanFreshProbe) {
+              const refreshedCodex = this.agentCache?.agents.find(agent => agent.id === 'codex');
+              providerAvailable = Boolean(refreshedCodex?.available);
+              if (!providerAvailable) {
+                this.lastCodexPrecheckNegativeAt = this.agentCache?.time ?? now;
+              }
+            } else if (!codexPrecheckProbed && now - this.lastCodexPrecheckNegativeAt >= CODEX_PRECHECK_NEGATIVE_COOLDOWN_MS) {
+              codexPrecheckProbed = true;
+              const freshCodex = (await this.agents(true)).find(agent => agent.id === 'codex');
+              providerAvailable = Boolean(freshCodex?.available);
+              if (!providerAvailable) {
+                this.lastCodexPrecheckNegativeAt = this.agentCache?.time ?? Date.now();
+              }
+            }
           }
           if (!providerAvailable) {
             if (job.model.provider === 'account') {

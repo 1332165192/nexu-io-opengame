@@ -290,7 +290,7 @@ jobs:
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
         run: |
           node --test tests/design-system.test.ts
-          node --experimental-strip-types --test tests/template-attribution.test.ts tests/tracking.test.ts tests/tracking-device.test.ts tests/studio-tracking.test.ts tests/mcp-tracking-host.test.ts tests/mcp-caller-surface.test.ts tests/codex-session-tracking.test.ts tests/host-session-tracking.test.ts tests/strategy-tracking-enrichment.test.ts tests/monetization-attribution.test.ts
+          node --experimental-strip-types --test tests/template-attribution.test.ts tests/tracking.test.ts tests/tracking-device.test.ts tests/studio-tracking.test.ts tests/mcp-tracking-host.test.ts tests/mcp-caller-surface.test.ts tests/codex-session-tracking.test.ts tests/host-session-tracking.test.ts tests/strategy-tracking-enrichment.test.ts tests/monetization-attribution.test.ts tests/kernel-v2-telemetry.test.ts
       - name: OpenGame runtime regression
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
         run: |
@@ -326,7 +326,7 @@ jobs:
       - name: Super Agent regression
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
         timeout-minutes: 2
-        run: node --test tests/super-agent.test.ts
+        run: node --test tests/super-agent.test.ts tests/redaction-super-agent-attribution.test.ts
       - name: Related template preview browser regression
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
         run: node --experimental-strip-types tests/related-template-preview-browser.mjs "$RUNNER_TEMP/related-template-preview"

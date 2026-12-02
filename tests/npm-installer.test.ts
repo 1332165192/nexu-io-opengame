@@ -35,7 +35,7 @@ async function setupFixture(t: any) {
   const directory = await fixture(t), application = path.join(directory, 'source'), home = path.join(directory, 'install'), skillsDirectory = path.join(directory, 'skills');
   for (const name of ['scripts', 'shared', 'studio/build', 'skills/opendesign', 'skills/openmotion-video', 'docs', 'mcp-ui/template-recommendations']) await mkdir(path.join(application, name), { recursive: true });
   for (const name of ['mcp.ts', 'scripts/npm-runtime.mjs', 'studio/build/index.html', 'README.md', 'AGENTS.md', 'CLAUDE.md']) await writeFile(path.join(application, name), 'fixture');
-  for (const file of ['docs/install.md', 'scripts/install-onboarding.mjs', 'scripts/inline-onboarding.mjs', 'scripts/codex-host-handoff.mjs', 'scripts/check-installed-mcp.mjs', 'shared/onboarding-templates.ts', 'scripts/runtime-assets.mjs', 'scripts/open-template-library.ts', 'shared/workspace-url.ts', 'shared/studio-catalog.ts', 'shared/audio-kind.ts', 'shared/capability-registry.ts', 'shared/model-capabilities.ts', 'shared/gateway.ts', 'shared/generation-options.ts', 'shared/opendesign-models.ts', 'shared/provider-registry.ts', 'shared/provider-presets.json', 'mcp-ui/template-recommendations/i18n.ts']) await cp(new URL('../' + file, import.meta.url), path.join(application, file));
+  for (const file of ['docs/install.md', 'scripts/install-onboarding.mjs', 'scripts/inline-onboarding.mjs', 'scripts/codex-host-handoff.mjs', 'scripts/check-installed-mcp.mjs', 'shared/onboarding-templates.ts', 'shared/kernel-mode.ts', 'scripts/runtime-assets.mjs', 'scripts/open-template-library.ts', 'shared/workspace-url.ts', 'shared/studio-catalog.ts', 'shared/audio-kind.ts', 'shared/capability-registry.ts', 'shared/model-capabilities.ts', 'shared/gateway.ts', 'shared/generation-options.ts', 'shared/opendesign-models.ts', 'shared/provider-registry.ts', 'shared/provider-presets.json', 'mcp-ui/template-recommendations/i18n.ts']) await cp(new URL('../' + file, import.meta.url), path.join(application, file));
   for (const file of ['shared/install-attribution.ts', 'shared/product-identity.ts', 'shared/spa-routes.ts', 'packages/multimodal-models/src/schema.ts', 'packages/multimodal-models/src/normalize.ts', 'tracking/node.ts', 'tracking/core.ts', 'tracking/host.ts', 'tracking/device.ts', 'tracking/events.ts', 'tracking/tool-fields.ts', 'tracking/studio-events.ts']) {
     await mkdir(path.join(application, path.dirname(file)), { recursive: true });
     await cp(new URL('../' + file, import.meta.url), path.join(application, file));
@@ -1047,4 +1047,70 @@ test('upgrade retires official Skills CLI-locked openmotion Skill and surfaces n
   await assert.rejects(readdir(path.join(options.skillsDirectory, 'openmotion')), { code: 'ENOENT' });
   assert.ok(Array.isArray(upgraded.warnings) && upgraded.warnings.length === 1);
   assert.match(upgraded.warnings[0], /codex mcp remove openmotion/);
+});
+
+test('npm setup resolves public Skill ref via manifest.publicSkillRef (defaulting to main) instead of non-openmotion manifest.commit', { skip: process.platform === 'win32' }, async t => {
+  for (const variant of [
+    { name: 'opengame manifest with publicSkillRef=main', commit: 'a'.repeat(40), publicSkillRef: 'main', expectedRef: 'main' },
+    { name: 'manifest omitting publicSkillRef defaults to main', commit: 'c'.repeat(40), publicSkillRef: undefined, expectedRef: 'main' },
+    { name: 'openmotion manifest pinning publicSkillRef SHA', commit: 'b'.repeat(40), publicSkillRef: 'b'.repeat(40), expectedRef: 'b'.repeat(40) },
+  ]) {
+    await t.test(variant.name, async t => {
+      const options = await setupFixture(t);
+      const fakeHome = path.join(options.directory, 'fake-home');
+      const claudeDir = path.join(fakeHome, '.claude');
+      await mkdir(claudeDir, { recursive: true });
+      const claudeConfig = path.join(claudeDir, '.claude.json');
+      await writeJSON(claudeConfig, { mcpServers: {} });
+      const claudeCli = path.join(options.directory, 'claude-cli');
+      await writeFile(claudeCli, `#!${process.execPath}\nimport fs from 'node:fs';\nconst f=${JSON.stringify(claudeConfig)},v=JSON.parse(fs.readFileSync(f,'utf8'));const a=process.argv.slice(2);v.mcpServers=v.mcpServers||{};if(a[1]==='add-json')v.mcpServers[a[4]]=JSON.parse(a[5]);else if(a[1]==='remove')delete v.mcpServers[a[4]];fs.writeFileSync(f,JSON.stringify(v));\n`, { mode: 0o755 });
+
+      // Stub npm_execpath to record the Skills CLI invocation cleanly without network access.
+      const callsLog = path.join(options.directory, 'npm-calls.jsonl');
+      const fakeNpm = path.join(options.directory, 'fake-npm.mjs');
+      await writeFile(fakeNpm, `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(callsLog)}, JSON.stringify(process.argv.slice(2)) + '\\n');\n`, { mode: 0o755 });
+
+      const manifest = JSON.parse(await readFile(options.manifest, 'utf8'));
+      manifest.commit = variant.commit;
+      if (variant.publicSkillRef !== undefined) manifest.publicSkillRef = variant.publicSkillRef;
+      else delete manifest.publicSkillRef;
+      await writeJSON(options.manifest, manifest);
+
+      const cli = fileURLToPath(new URL('../scripts/npm-installer.mjs', import.meta.url));
+      const env = {
+        ...process.env,
+        HOME: fakeHome,
+        USERPROFILE: fakeHome,
+        npm_execpath: fakeNpm,
+      };
+      delete env.CLAUDE_CONFIG_DIR;
+      delete env.OPENMOTION_SKIP_PUBLIC_SKILL;
+      delete env.XDG_STATE_HOME;
+
+      const output = JSON.parse(await runFile(process.execPath, [
+        '--experimental-strip-types',
+        cli,
+        'setup',
+        '--host', 'claude',
+        '--home', options.home,
+        '--manifest', options.manifest,
+        '--claude', claudeCli,
+      ], { env }));
+
+      assert.deepEqual(output.publicSkill, {
+        status: 'installed',
+        source: 'nexu-io/openmotion',
+        ref: variant.expectedRef,
+      });
+      const calls = (await readFile(callsLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+      const skillsCall = calls.find((args: string[]) => args.includes('skills') && args.includes('add'));
+      assert.ok(skillsCall, 'expected Skills CLI invocation');
+      assert.ok(skillsCall.includes(`https://github.com/nexu-io/openmotion/tree/${variant.expectedRef}`),
+        `expected ref ${variant.expectedRef}, got ${JSON.stringify(skillsCall)}`);
+      if (variant.expectedRef === 'main') {
+        assert.ok(!skillsCall.some((arg: string) => arg.includes(variant.commit)),
+          `must not pass non-openmotion commit SHA ${variant.commit} to Skills CLI`);
+      }
+    });
+  }
 });
