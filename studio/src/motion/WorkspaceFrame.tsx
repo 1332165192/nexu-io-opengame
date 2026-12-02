@@ -996,8 +996,24 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     onOpenDesignProject: (id, designScene = 'projects') => navigatePage({ designScene, designProject: id, templates: false, ...lastExplore.current }),
     onOpenMotionProject: id => { void workspace.open('projects', id); },
     onOpenGame: gameId => {
-      const gameStudio = creativeStudios.find((entry): entry is TechniqueStudio => entry.id === 'game' && entry.surface === 'techniques');
-      if (gameStudio) navigatePage({ specialty: gameStudio, skill: null, gameId, templates: false, ...lastExplore.current });
+      if (gameStudioEnabled) {
+        const gameStudio = creativeStudios.find((entry): entry is TechniqueStudio => entry.id === 'game' && entry.surface === 'techniques');
+        if (gameStudio) {
+          navigatePage({ specialty: gameStudio, skill: null, gameId, templates: false, ...lastExplore.current });
+          return;
+        }
+      }
+      navigatePage({
+        superAgent: true,
+        superAgentChat: null,
+        superAgentMode: 'game',
+        gameId,
+        settings: null,
+        assets: false,
+        skills: false,
+        templates: false,
+        template: null,
+      });
     },
     onOpenBrandKit: brandKitEnabled ? kitId => navigatePage({ settings: 'brand-kit', brandKit: kitId ?? null, assets: false, skills: false, templates: false }) : undefined,
     onOpenMcp: () => openMcp(undefined, undefined, false),

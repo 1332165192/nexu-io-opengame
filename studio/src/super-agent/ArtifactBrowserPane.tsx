@@ -60,12 +60,15 @@ import {
   gameTrialPath,
   gameTrialPublication,
   genreCovers,
+  genreLabels,
   isIsolatedGameFrame,
   isPlayableRemixDraft,
   playableUrl,
   rememberInstruction,
   resolveGameFrameUrl,
   storedInstruction,
+  type GameSearchProjectItem,
+  type GameSearchTemplateItem,
 } from '../motion/game/gameCatalog';
 import {
   clampVolume,
@@ -2415,7 +2418,7 @@ export function ArtifactBrowserPane({
   /** 'play' leaves for a community game; 'follow' only keeps the build tracked for the ready notice. */
   onPlayWhileBuilding?: (artifact: SuperAgentArtifact, intent?: 'play' | 'follow') => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const cloud = useCloudDisklessMode();
   const fallbackPreviewSessionIdRef = useRef(
     `preview-${Math.random().toString(36).slice(2, 8)}`,
@@ -2989,14 +2992,134 @@ export function ArtifactBrowserPane({
     else setReloadKey(v => v + 1);
   };
 
+  const normalizedNewTabQuery = newTabQuery.trim();
+  const shouldSearchCloudGames =
+    cloud && showNewTab && (newTabFilter === 'all' || newTabFilter === 'web-apps');
+  const [cloudGameSearch, setCloudGameSearch] = useState<{
+    query: string;
+    projects: GameSearchProjectItem[];
+    templates: GameSearchTemplateItem[];
+    failed: boolean;
+  } | null>(null);
+  const [cloudGameSearchAttempt, setCloudGameSearchAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!cloud) return;
+    const onAccountChanged = () => {
+      setCloudGameSearch(null);
+      setCloudGameSearchAttempt(value => value + 1);
+    };
+    window.addEventListener('motion:account-changed', onAccountChanged);
+    return () => window.removeEventListener('motion:account-changed', onAccountChanged);
+  }, [cloud]);
+
+  useEffect(() => {
+    if (!shouldSearchCloudGames) return;
+    let activeRequest = true;
+    const controller = new AbortController();
+    const delayMs = normalizedNewTabQuery ? 180 : 0;
+    const run = async () => {
+      try {
+        const data = await gameApi.search(normalizedNewTabQuery, {
+          scope: 'all',
+          limit: 12,
+          signal: controller.signal,
+        });
+        if (!activeRequest || controller.signal.aborted) return;
+        setCloudGameSearch({
+          query: normalizedNewTabQuery,
+          projects: Array.isArray(data.projects) ? data.projects : [],
+          templates: Array.isArray(data.templates) ? data.templates : [],
+          failed: false,
+        });
+      } catch {
+        if (!activeRequest || controller.signal.aborted) return;
+        setCloudGameSearch({
+          query: normalizedNewTabQuery,
+          projects: [],
+          templates: [],
+          failed: true,
+        });
+      }
+    };
+    const timer = delayMs > 0 ? window.setTimeout(() => void run(), delayMs) : null;
+    if (delayMs === 0) void run();
+    return () => {
+      activeRequest = false;
+      if (timer !== null) window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [shouldSearchCloudGames, normalizedNewTabQuery, cloudGameSearchAttempt]);
+
+  const currentCloudGameSearch =
+    shouldSearchCloudGames && cloudGameSearch?.query === normalizedNewTabQuery
+      ? cloudGameSearch
+      : null;
+
+  const cloudQuickOpenGames = useMemo<SuperAgentResourceAttachment[]>(() => {
+    if (!currentCloudGameSearch || currentCloudGameSearch.failed) return [];
+    const pickLocalizedTitle = (item: GameSearchTemplateItem) => {
+      const exact = item.i18n?.[locale]?.title;
+      if (exact) return exact;
+      const base = locale.split('-')[0]?.toLowerCase();
+      if (base && item.i18n) {
+        const fallback = Object.entries(item.i18n).find(
+          ([key, entry]) => key.toLowerCase().startsWith(`${base}-`) && entry?.title,
+        );
+        if (fallback?.[1]?.title) return fallback[1].title;
+      }
+      return item.title;
+    };
+    const items: SuperAgentResourceAttachment[] = [];
+    const seen = new Set<string>();
+    for (const project of currentCloudGameSearch.projects) {
+      if (seen.has(project.id)) continue;
+      seen.add(project.id);
+      items.push({
+        id: project.id,
+        kind: 'game-project',
+        title: project.title || project.id,
+        subtitle: `${t(genreLabels[project.genre] ?? genreLabels.casual)} · ${t('My games')}`,
+        previewUrl: gameTrialPath(project.id),
+        tags: [project.genre, ...(project.style ? [project.style] : []), project.status, 'mine'],
+      });
+    }
+    for (const tpl of currentCloudGameSearch.templates) {
+      if (seen.has(tpl.id)) continue;
+      seen.add(tpl.id);
+      const isCommunity = tpl.source === 'community';
+      const genreLabel = t(genreLabels[tpl.genre] ?? genreLabels.casual);
+      const subtitle = isCommunity
+        ? (tpl.external?.author
+            ? `${genreLabel} · ${tpl.external.author}`
+            : `${genreLabel} · ${t('Community')}`)
+        : `${genreLabel} · ${t('Game templates')}`;
+      items.push({
+        id: tpl.id,
+        kind: 'game-project',
+        title: pickLocalizedTitle(tpl),
+        subtitle,
+        previewUrl: isCommunity
+          ? tpl.external?.url
+          : gameTrialPath(tpl.id, tpl.templatePublicationId),
+        tags: [
+          tpl.genre,
+          ...(tpl.style ? [tpl.style] : []),
+          ...(tpl.tags ?? []),
+          tpl.source,
+          ...(tpl.external?.author ? [tpl.external.author] : []),
+        ],
+      });
+    }
+    return items;
+  }, [currentCloudGameSearch, locale, t]);
+
   const quickOpenItems = useMemo(
     () =>
       workspaceItems
         .filter(item => ['design-project', 'motion-project', 'game-project', 'asset', 'brand-kit'].includes(item.kind)),
     [workspaceItems],
   );
-
-  const normalizedNewTabQuery = newTabQuery.trim();
   const displaySubtitle = (item: SuperAgentArtifact | SuperAgentResourceAttachment) =>
     isPlayableAdArtifact(item) ? t('Ad-revenue game') : item.subtitle;
   const searchableSubtitle = (item: SuperAgentArtifact | SuperAgentResourceAttachment) =>
@@ -3031,17 +3154,43 @@ export function ArtifactBrowserPane({
     [artifacts, newTabFilter, normalizedNewTabQuery, t],
   );
 
-  const filteredQuickOpen = useMemo(
-    () =>
-      rankSearchResults(quickOpenItems.filter(matchesResourceTab), normalizedNewTabQuery, item => ({
-        id: item.id,
-        title: item.title,
-        subtitle: searchableSubtitle(item),
-        tags: item.tags,
-        aliases: [item.kind, item.scenario ?? '', item.modality ?? ''],
-      })).slice(0, 12).map(r => r.item),
-    [quickOpenItems, newTabFilter, normalizedNewTabQuery, t],
-  );
+  const filteredQuickOpen = useMemo(() => {
+    const localRanked = rankSearchResults(quickOpenItems.filter(matchesResourceTab), normalizedNewTabQuery, item => ({
+      id: item.id,
+      title: item.title,
+      subtitle: searchableSubtitle(item),
+      tags: item.tags,
+      aliases: [item.kind, item.scenario ?? '', item.modality ?? ''],
+    })).map(r => r.item);
+
+    if (!cloudQuickOpenGames.length) {
+      return localRanked.slice(0, 12);
+    }
+
+    const cloudGameIds = new Set(cloudQuickOpenGames.map(item => item.id));
+    const cloudProjects = cloudQuickOpenGames.filter(item => item.tags?.includes('mine'));
+    const cloudTemplates = cloudQuickOpenGames.filter(item => !item.tags?.includes('mine'));
+    const workspacePrimary: SuperAgentResourceAttachment[] = [
+      ...cloudProjects,
+      ...localRanked.filter(item => item.kind !== 'game-project' || !cloudGameIds.has(item.id)),
+    ];
+
+    // Reserve balanced capacity so templates/community games never evict owned projects or
+    // non-game workspace resources (`design-project`, `motion-project`, `asset`, `brand-kit`).
+    const maxTotal = 12;
+    if (!workspacePrimary.length) {
+      return cloudTemplates.slice(0, maxTotal);
+    }
+    if (!cloudTemplates.length) {
+      return workspacePrimary.slice(0, maxTotal);
+    }
+    const primaryCap = Math.min(workspacePrimary.length, Math.max(6, maxTotal - cloudTemplates.length));
+    const templateCap = Math.min(cloudTemplates.length, maxTotal - primaryCap);
+    return [
+      ...workspacePrimary.slice(0, primaryCap),
+      ...cloudTemplates.slice(0, templateCap),
+    ];
+  }, [cloudQuickOpenGames, quickOpenItems, newTabFilter, normalizedNewTabQuery, t]);
 
   const shortcutTypes: {
     id: 'all' | 'web-apps' | 'motion' | 'media' | 'brand-kit' | 'browser';
@@ -4570,7 +4719,23 @@ export function ArtifactBrowserPane({
               </section>
             )}
 
-            {!filteredArtifacts.length && !filteredQuickOpen.length && (
+            {currentCloudGameSearch?.failed && (
+              <section className="om-sa-newtab-section">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="om-button"
+                  onClick={() => {
+                    setCloudGameSearch(null);
+                    setCloudGameSearchAttempt(value => value + 1);
+                  }}
+                >
+                  {t('Retry loading games')}
+                </Button>
+              </section>
+            )}
+
+            {!filteredArtifacts.length && !filteredQuickOpen.length && !currentCloudGameSearch?.failed && (
               <p className="om-sa-newtab-hint">
                 {t(newTabFilter === 'browser'
                   ? 'Type a URL above, or let Coding mode start a local dev server — it will open here automatically.'

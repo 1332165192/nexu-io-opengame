@@ -122,7 +122,13 @@ import type {
   GamePlayContentSource,
   GameProjectReadPort,
   GameShareSnapshotPort,
+  GameTemplateCatalogPort,
 } from '../services/game-ports.ts';
+import {
+  CatalogGameTemplateSearchPort,
+  CloudUserGameProjectReadPort,
+  GameSearchService,
+} from '../services/game-search-service.ts';
 import { ShelfGameSource } from '../services/shelf-game-source.ts';
 import { createGameShelfClient } from '../../gateway/cloud/shelf/client.ts';
 import { PREVIEW_BRIDGE_ASSET_RE, PREVIEW_BRIDGE_PATH } from '../studio/engine/preview-bridge.ts';
@@ -473,6 +479,7 @@ export interface CreateApiAppDeps {
   readonly gameContentSources?: readonly GamePlayContentSource[];
   readonly gameProjectReadPort?: GameProjectReadPort;
   readonly gameShareSnapshotPort?: GameShareSnapshotPort;
+  readonly gameSearchTemplateCatalog?: GameTemplateCatalogPort;
 }
 
 export interface ApiAppServices {
@@ -493,6 +500,7 @@ export interface ApiAppServices {
   readonly mcpDispatcher: McpToolDispatcher;
   readonly gameInteractions: GameInteractionService;
   readonly gamePlay: GamePlayService;
+  readonly gameSearch: GameSearchService;
 }
 
 export interface ApiServerHandle {
@@ -2381,6 +2389,30 @@ export function createApiApp(deps: CreateApiAppDeps): {
     draftPolicy: shelfGames && gameContentSources.includes(shelfGames) ? 'owner-only' : undefined,
     shares: deps.gameShareSnapshotPort,
   });
+  const gameSearchTemplates: GameTemplateCatalogPort =
+    deps.gameSearchTemplateCatalog ??
+    new CatalogGameTemplateSearchPort({
+      loadCatalog: () => templateGames.catalog(),
+      includeCommunity: true,
+    });
+  const gameSearchProjects: GameProjectReadPort | undefined =
+    deps.gameProjectReadPort ??
+    (config.APP_DATA_DIR
+      ? new CloudUserGameProjectReadPort({
+          dataDir: config.APP_DATA_DIR,
+          ...(isCloudBridgeEnabled(config)
+            ? {
+                getShelfBinding: async (owner, gameId) =>
+                  (await loadCloudBridge(config)).getShelfBinding(owner, gameId),
+              }
+            : {}),
+        })
+      : undefined);
+  const gameSearch = new GameSearchService({
+    templates: gameSearchTemplates,
+    projects: gameSearchProjects,
+    draftPolicy: 'owner-only',
+  });
 
   const services: ApiAppServices = {
     authStore,
@@ -2400,6 +2432,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     mcpDispatcher,
     gameInteractions,
     gamePlay,
+    gameSearch,
   };
 
   const amrIdentity =
@@ -3267,6 +3300,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const gamesRouter = createGamesRouter({
     interactions: gameInteractions,
     play: gamePlay,
+    search: gameSearch,
     requireAuth: authWithWelcome,
     optionalAuth: optionalGameAuth(authWithWelcome),
     isIsolatedPreviewRequest: (req) => previewHostRequests.has(req),
