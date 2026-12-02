@@ -1393,11 +1393,25 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         const requiredLockFields = (error as { requiredLockFields?: unknown })?.requiredLockFields;
         const availableActions = (error as { availableActions?: unknown })?.availableActions;
         const retrySafe = (error as { retrySafe?: boolean })?.retrySafe;
+        const retryable = typeof (error as { retryable?: unknown })?.retryable === 'boolean'
+          ? (error as { retryable: boolean }).retryable
+          : undefined;
+        const retryAfterMs = typeof (error as { retryAfterMs?: unknown })?.retryAfterMs === 'number'
+          ? (error as { retryAfterMs: number }).retryAfterMs
+          : undefined;
+        const runtimeDetails = (error_code === 'NATIVE_RUNTIME_NOT_READY' || error_code === 'ASSET_MEDIA_RUNTIME_NOT_READY')
+          && (error as { details?: unknown })?.details
+          ? (error as { details: unknown }).details
+          : undefined;
         const status = error_code === 'REQUEST_ID_CONFLICT'
           || error_code === 'REQUEST_IN_PROGRESS'
+          || error_code === 'NATIVE_RUNTIME_NOT_READY'
+          || error_code === 'ASSET_MEDIA_RUNTIME_NOT_READY'
           || message === 'REQUEST_ID_CONFLICT'
           || message.startsWith('REQUEST_ID_CONFLICT:')
           || message.startsWith('REQUEST_IN_PROGRESS:')
+          || message.startsWith('NATIVE_RUNTIME_NOT_READY:')
+          || message.startsWith('ASSET_MEDIA_RUNTIME_NOT_READY:')
           ? 409
           : 400;
         return json(res, status, { error: message, ...(error_code !== 'TOOL_FAILED' ? { code: error_code } : {}),
@@ -1406,6 +1420,9 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           ...(requiredLockFields ? { requiredLockFields } : {}),
           ...(availableActions ? { availableActions } : {}),
           ...(retrySafe !== undefined ? { retrySafe } : {}),
+          ...(retryable !== undefined ? { retryable } : {}),
+          ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+          ...(runtimeDetails ? { runtime: runtimeDetails } : {}),
           ...(invalid_field ? { invalid_field, validation_rule } : {}),
           ...(settingsHandoff ? { settingsHandoff } : {}),
           applied: (error as any)?.applied === false || /^(OPENDESIGN_SIGN_IN_REQUIRED|NATIVE_RUNTIME_NOT_READY|ASSET_MEDIA_RUNTIME_NOT_READY|OPTIONS_INVALID|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|REQUEST_IN_PROGRESS|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH|DESTRUCTIVE_DELETE_NOT_ALLOWED|UNKNOWN_STUDIO_ACTION|VERSIONING_NOT_SUPPORTED)(?::|$)/.test(error_code !== 'TOOL_FAILED' ? error_code : message) ? false : 'unknown' });

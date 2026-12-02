@@ -463,6 +463,8 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
             ...(raw?.requiredLockFields ? { requiredLockFields: raw.requiredLockFields } : {}),
             ...(raw?.availableActions ? { availableActions: raw.availableActions } : {}),
             ...(raw?.retrySafe !== undefined ? { retrySafe: raw.retrySafe } : {}),
+            ...(typeof raw?.retryable === 'boolean' ? { retryable: raw.retryable } : {}),
+            ...(typeof raw?.retryAfterMs === 'number' ? { retryAfterMs: raw.retryAfterMs } : {}),
             ...(raw?.applied === false ? { applied: false } : {}),
           });
         }
@@ -576,6 +578,12 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           code: value.code, details: value.runtime, invalid_field: value.invalid_field, validation_rule: value.validation_rule,
           ...(value.settingsHandoff ? { settingsHandoff: value.settingsHandoff } : {}),
           ...(Array.isArray(value.availableAnimations) ? { availableAnimations: value.availableAnimations } : {}),
+          ...(value.expectedSchema ? { expectedSchema: value.expectedSchema } : {}),
+          ...(value.requiredLockFields ? { requiredLockFields: value.requiredLockFields } : {}),
+          ...(value.availableActions ? { availableActions: value.availableActions } : {}),
+          ...(value.retrySafe !== undefined ? { retrySafe: value.retrySafe } : {}),
+          ...(typeof value.retryable === 'boolean' ? { retryable: value.retryable } : {}),
+          ...(typeof value.retryAfterMs === 'number' ? { retryAfterMs: value.retryAfterMs } : {}),
           ...(value.applied === false ? { applied: false } : {}),
         });
         if (finalVideo && (!value.inlineWork?.playable || value.inlineWork.state !== 'completed' || !normalized?._meta?.inlineVideo?.video))

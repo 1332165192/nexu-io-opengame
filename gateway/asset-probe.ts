@@ -584,14 +584,16 @@ function parseGifStructural(buf: Buffer, bytes: number): StaticImageProbeResult 
 
   let sawImage = false;
   let sawTrailer = false;
-  const skipSubBlocks = () => {
+  const skipSubBlocks = (): number | undefined => {
+    let total = 0;
     while (offset < buf.length) {
       const len = buf[offset++];
-      if (len === 0) return true;
+      if (len === 0) return total;
       offset += len;
-      if (offset > buf.length) return false;
+      if (offset > buf.length) return undefined;
+      total += len;
     }
-    return false;
+    return undefined;
   };
 
   while (offset < buf.length) {
@@ -603,9 +605,12 @@ function parseGifStructural(buf: Buffer, bytes: number): StaticImageProbeResult 
     if (introducer === 0x21) {
       if (offset >= buf.length) return undefined;
       offset++; // extension label
-      if (!skipSubBlocks()) return undefined;
+      if (skipSubBlocks() === undefined) return undefined;
     } else if (introducer === 0x2c) {
       if (offset + 9 > buf.length) return undefined;
+      const imgWidth = buf.readUInt16LE(offset + 4);
+      const imgHeight = buf.readUInt16LE(offset + 6);
+      if (imgWidth === 0 || imgHeight === 0) return undefined;
       const imgPacked = buf[offset + 8];
       offset += 9;
       if ((imgPacked & 0x80) !== 0) {
@@ -614,7 +619,8 @@ function parseGifStructural(buf: Buffer, bytes: number): StaticImageProbeResult 
       if (offset >= buf.length) return undefined;
       const lzwMin = buf[offset++];
       if (lzwMin > 11) return undefined;
-      if (!skipSubBlocks()) return undefined;
+      const lzwBytes = skipSubBlocks();
+      if (lzwBytes === undefined || lzwBytes === 0) return undefined;
       sawImage = true;
     } else {
       return undefined;
@@ -631,6 +637,124 @@ function parseGifStructural(buf: Buffer, bytes: number): StaticImageProbeResult 
     height,
     verification: 'structural',
   };
+}
+
+const GIF_VERIFY_CHUNK_BYTES = 64 * 1024;
+
+/**
+ * Streaming GIF87a/GIF89a container verifier used after FFmpeg decode so truncated GIFs
+ * (which FFmpeg's gif decoder can silently accept even under `-xerror -err_detect explode`
+ * when LZW sub-blocks or the `0x3b` trailer are cut off) are rejected without loading
+ * large animated GIFs into RAM.
+ */
+async function verifyGifFileStructural(file: string, size: number): Promise<boolean> {
+  if (size < 14) return false;
+  const handle = await open(file, 'r');
+  try {
+    const chunk = Buffer.allocUnsafe(Math.min(size, GIF_VERIFY_CHUNK_BYTES));
+    let chunkStart = 0;
+    let chunkEnd = 0;
+    let pos = 0;
+
+    const refill = async (): Promise<boolean> => {
+      if (pos >= size) return false;
+      const toRead = Math.min(chunk.length, size - pos);
+      const { bytesRead } = await handle.read(chunk, 0, toRead, pos);
+      if (bytesRead <= 0) return false;
+      chunkStart = pos;
+      chunkEnd = pos + bytesRead;
+      return true;
+    };
+
+    const readByte = async (): Promise<number | undefined> => {
+      if (pos < chunkStart || pos >= chunkEnd) {
+        if (!(await refill())) return undefined;
+      }
+      const value = chunk[pos - chunkStart];
+      pos += 1;
+      return value;
+    };
+
+    const readBytes = async (count: number): Promise<Buffer | undefined> => {
+      if (pos + count > size) return undefined;
+      const out = Buffer.allocUnsafe(count);
+      let written = 0;
+      while (written < count) {
+        if (pos < chunkStart || pos >= chunkEnd) {
+          if (!(await refill())) return undefined;
+        }
+        const avail = Math.min(count - written, chunkEnd - pos);
+        chunk.copy(out, written, pos - chunkStart, pos - chunkStart + avail);
+        pos += avail;
+        written += avail;
+      }
+      return out;
+    };
+
+    const skip = (count: number): boolean => {
+      if (pos + count > size) return false;
+      pos += count;
+      return true;
+    };
+
+    const skipSubBlocks = async (): Promise<number | undefined> => {
+      let total = 0;
+      while (pos < size) {
+        const len = await readByte();
+        if (len === undefined) return undefined;
+        if (len === 0) return total;
+        if (!skip(len)) return undefined;
+        total += len;
+      }
+      return undefined;
+    };
+
+    const header = await readBytes(13);
+    if (!header) return false;
+    const sig = header.toString('ascii', 0, 6);
+    if (sig !== 'GIF87a' && sig !== 'GIF89a') return false;
+    const width = header.readUInt16LE(6);
+    const height = header.readUInt16LE(8);
+    if (!validImageDimensions(width, height)) return false;
+    const packed = header[10];
+    if ((packed & 0x80) !== 0 && !skip(3 * (1 << ((packed & 0x07) + 1)))) return false;
+    if (pos >= size) return false;
+
+    let sawImage = false;
+    let sawTrailer = false;
+
+    while (pos < size) {
+      const introducer = await readByte();
+      if (introducer === undefined) return false;
+      if (introducer === 0x3b) {
+        sawTrailer = pos === size;
+        break;
+      }
+      if (introducer === 0x21) {
+        if ((await readByte()) === undefined) return false; // extension label
+        if ((await skipSubBlocks()) === undefined) return false;
+      } else if (introducer === 0x2c) {
+        const desc = await readBytes(9);
+        if (!desc) return false;
+        const imgWidth = desc.readUInt16LE(4);
+        const imgHeight = desc.readUInt16LE(6);
+        if (imgWidth === 0 || imgHeight === 0) return false;
+        const imgPacked = desc[8];
+        if ((imgPacked & 0x80) !== 0 && !skip(3 * (1 << ((imgPacked & 0x07) + 1)))) return false;
+        const lzwMin = await readByte();
+        if (lzwMin === undefined || lzwMin > 11) return false;
+        const lzwBytes = await skipSubBlocks();
+        if (lzwBytes === undefined || lzwBytes === 0) return false;
+        sawImage = true;
+      } else {
+        return false;
+      }
+    }
+
+    return sawImage && sawTrailer;
+  } finally {
+    await handle.close();
+  }
 }
 
 /**
@@ -898,6 +1022,9 @@ export async function probeLibraryMedia(
     throw error;
   }
   if (decoded.code) throw new Error('The media file could not be decoded');
+  if (kind[0] === 'image/gif' && !(await verifyGifFileStructural(file, info.size))) {
+    throw new Error('The media file could not be decoded');
+  }
   const waveform = stream.codec_type === 'audio' ? await extractAudioWaveform(binaries.ffmpeg, file, stream.index) : undefined;
   // Phone footage is stored sideways with a display matrix; players and ffmpeg turn it, so report the size it plays at.
   const turned = Math.abs(Number(stream.side_data_list?.find((data: any) => data.rotation !== undefined)?.rotation ?? 0)) % 180 === 90;
