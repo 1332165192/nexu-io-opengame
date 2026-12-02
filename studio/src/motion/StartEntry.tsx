@@ -1,8 +1,11 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Popover } from '@base-ui/react/popover';
 import { Button } from 'open-design-ui/button';
 import { RemixIcon } from '../icons/RemixIcons';
 import type { AccountSummary } from '../../../shared/provider-directory';
 import { useI18n } from '../i18n/I18n';
+import { useToast } from '../hooks/useToast';
+import { copyTextToClipboard } from '../utils/clipboard';
 import { gatewayRequest } from './gatewayClient';
 import { notifyProvidersChanged } from './useProviderDirectory';
 import type { CreativePage } from './exploreTracking';
@@ -11,17 +14,19 @@ import { trackMotion } from './tracking';
 import styles from './StartEntry.module.css';
 
 /**
- * Top-right call to action for visitors who are not signed in: it takes the avatar's place. One click starts the
- * OpenDesign browser sign-in (the same handoff as Settings > Account) and the visitor stays on the current page; the
- * header follows the sign-in and turns into the avatar once it completes. Only when sign-in cannot start does it open
- * Settings > Account, where the reason is shown. While waiting, a compact popover surfaces the activation link,
- * verification code, and cancel control so users are not stranded if the browser window did not focus.
+ * Top-right / sidebar call to action for visitors who are not signed in: it takes the avatar's place. One click starts
+ * the OpenDesign browser sign-in (the same handoff as Settings > Account) and the visitor stays on the current page;
+ * the control follows the sign-in and turns into the avatar once it completes. Only when sign-in cannot start does it
+ * open Settings > Account, where the reason is shown. While waiting, a portaled collision-aware popover surfaces the
+ * activation link, verification code, and cancel control without breaking sidebar sizing or clipping in overflow containers.
  */
 export function StartEntry({ account, trackingPage, openAccount }: { account: AccountSummary; trackingPage: CreativePage; openAccount: () => void }) {
   const { t } = useI18n();
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | undefined>(undefined);
   const authorizing = account.state === 'authorizing';
   const syncing = authorizing && account.syncing;
   const activationUrl = authorizing && !syncing ? account.authorizationUrl : undefined;
@@ -30,6 +35,10 @@ export function StartEntry({ account, trackingPage, openAccount }: { account: Ac
   useEffect(() => {
     if (!activationUrl) setCopied(false);
   }, [activationUrl]);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current);
+  }, []);
 
   function trackBrowserReopen(interactionMethod: 'keyboard' | 'pointer') {
     void trackMotion('ui_click', {
@@ -44,13 +53,19 @@ export function StartEntry({ account, trackingPage, openAccount }: { account: Ac
 
   async function copyLink() {
     if (!activationUrl) return;
-    try {
-      await navigator.clipboard?.writeText(activationUrl);
+    const ok = await copyTextToClipboard(activationUrl);
+    if (ok) {
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
-    } catch {
-      openAccount();
+      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = undefined;
+      }, 2500);
+      toast.showToast(t('Sign-in link copied'), 'info');
+      return;
     }
+    setCopied(false);
+    toast.showToast(t('Could not copy. Select and copy the text manually.'), 'error');
   }
 
   async function cancelSignIn() {
@@ -111,44 +126,52 @@ export function StartEntry({ account, trackingPage, openAccount }: { account: Ac
     }
   }
 
-  return <div className={styles.wrap}>
-    <Button variant="plain" type="button" className={styles.start} disabled={busy || syncing} onClick={event => void start(event)}>
-      <RemixIcon className={styles.icon} name="sparkling-fill" size={14} />
-      <span>{t(syncing ? 'Finishing sign-in' : activationUrl ? 'Continue in browser' : authorizing ? 'Signing in…' : 'Get started')}</span>
-    </Button>
-    {showWaitingHint && (
-      <div className={styles.popover} role="status" data-testid="start-entry-waiting-hint">
-        <p className={styles.popoverTitle}>
-          {t(account.browserOpened === false ? "Your browser didn't open — use Continue in browser." : 'Complete sign-in in your browser')}
-        </p>
-        {account.userCode && (
-          <p className={styles.popoverCode}>
-            {t('Verification code: {code}', { code: account.userCode })}
-          </p>
-        )}
-        <div className={styles.popoverActions}>
-          {activationUrl && (
-            <a
-              className={styles.popoverPrimary}
-              href={activationUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={event => trackBrowserReopen(event.detail === 0 ? 'keyboard' : 'pointer')}
-            >
-              <span>{t('Continue in browser')}</span>
-              <RemixIcon name="external-link-line" size={13} />
-            </a>
-          )}
-          {activationUrl && (
-            <Button variant="plain" type="button" className={styles.popoverSecondary} onClick={() => void copyLink()}>
-              {t(copied ? 'Sign-in link copied' : 'Copy sign-in link')}
-            </Button>
-          )}
-          <Button variant="plain" type="button" className={styles.popoverSecondary} disabled={cancelling} onClick={() => void cancelSignIn()}>
-            {t('Cancel')}
+  return (
+    <Popover.Root modal={false} open={showWaitingHint}>
+      <Popover.Trigger
+        render={
+          <Button variant="plain" type="button" className={styles.start} disabled={busy || syncing} onClick={event => void start(event)}>
+            <RemixIcon className={styles.icon} name="sparkling-fill" size={14} />
+            <span>{t(syncing ? 'Finishing sign-in' : activationUrl ? 'Continue in browser' : authorizing ? 'Signing in…' : 'Get started')}</span>
           </Button>
-        </div>
-      </div>
-    )}
-  </div>;
+        }
+      />
+      <Popover.Portal>
+        <Popover.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={12} className={styles.positioner}>
+          <Popover.Popup className={styles.popover} role="status" data-testid="start-entry-waiting-hint">
+            <p className={styles.popoverTitle}>
+              {t(account.browserOpened === false ? "Your browser didn't open — use Continue in browser." : 'Complete sign-in in your browser')}
+            </p>
+            {account.userCode && (
+              <p className={styles.popoverCode}>
+                {t('Verification code: {code}', { code: account.userCode })}
+              </p>
+            )}
+            <div className={styles.popoverActions}>
+              {activationUrl && (
+                <a
+                  className={styles.popoverPrimary}
+                  href={activationUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={event => trackBrowserReopen(event.detail === 0 ? 'keyboard' : 'pointer')}
+                >
+                  <span>{t('Continue in browser')}</span>
+                  <RemixIcon name="external-link-line" size={13} />
+                </a>
+              )}
+              {activationUrl && (
+                <Button variant="plain" type="button" className={styles.popoverSecondary} onClick={() => void copyLink()}>
+                  {t(copied ? 'Sign-in link copied' : 'Copy sign-in link')}
+                </Button>
+              )}
+              <Button variant="plain" type="button" className={styles.popoverSecondary} disabled={cancelling} onClick={() => void cancelSignIn()}>
+                {t('Cancel')}
+              </Button>
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
 }
