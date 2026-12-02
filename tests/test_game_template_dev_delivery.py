@@ -40,6 +40,27 @@ def fixture():
 
 
 class DeliveryTest(unittest.TestCase):
+    def test_head_uses_default_channel_when_omitted(self):
+        live = dict(publicationId='p', versionId='v', schemaId='s')
+        head = dict(environment='dev', current_publication_id='p', version_id='v', schema_id='s', delivery_status='succeeded')
+        resource = dict(resource=dict(id=delivery.RESOURCE, workspace_id='w'), heads=[head])
+        warp = Mock()
+        warp.query.return_value = resource
+        self.assertEqual(delivery.warp_heads(warp, live, 'w')['dev'], head)
+        head['channel'] = 'another-channel'
+        with self.assertRaisesRegex(ValueError, 'Missing dev/default head'):
+            delivery.warp_heads(warp, live, 'w')
+
+    def test_public_failure_summary_excludes_raw_exception_text(self):
+        with TemporaryDirectory() as root:
+            summary = Path(root) / 'summary'
+            with patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(summary)):
+                for message in ('FILES request returned HTTP 403', 'private diagnostic with sensitive fields'):
+                    with self.assertRaises(ValueError), delivery.report_failure('file verification'):
+                        raise ValueError(message)
+            self.assertEqual(summary.read_text().splitlines(), ['Prism dev failed during file verification (FILES HTTP 403).',
+                                                               'Prism dev failed during file verification.'])
+
     def test_merge_preserves_editorial_choices_and_translations(self):
         manifest, release = fixture()
         pages, changed, added = delivery.plan(manifest, release, player)

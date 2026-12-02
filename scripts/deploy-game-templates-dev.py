@@ -1,6 +1,7 @@
 """Import a verified public main build into Prism dev locally or through the dev gateway."""
 import argparse
 import copy
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -22,6 +23,21 @@ SLUG = r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}'
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+@contextmanager
+def report_failure(stage):
+    try:
+        yield
+    except Exception as error:
+        summary = os.getenv('GITHUB_STEP_SUMMARY')
+        if summary:
+            # Only controlled stage names and gateway HTTP codes belong in the public run.
+            http = re.fullmatch(r'(MACHINE|FILES|CHANNEL) request returned HTTP ([1-5][0-9]{2})', str(error))
+            detail = f' ({http[1]} HTTP {http[2]})' if http else ''
+            with open(summary, 'a') as out:
+                out.write(f'Prism dev failed during {stage}{detail}.\n')
+        raise
 
 
 def cli_json(*args):
@@ -132,15 +148,18 @@ def run(args):
     require(not (args.manifest and args.apply), 'Local manifests are only accepted for read-only plans')
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
-        manifest = json.loads(args.manifest.read_text()) if args.manifest else from_github(args.commit, work, getattr(args, 'build_run', None))
-        require(manifest['commit'] == args.commit, 'Artifact commit mismatch')
+        with report_failure('build artifact verification'):
+            manifest = json.loads(args.manifest.read_text()) if args.manifest else from_github(args.commit, work, getattr(args, 'build_run', None))
+            require(manifest['commit'] == args.commit, 'Artifact commit mismatch')
         warp = None
         if any(key.startswith('OPENGAME_PRISM_') and '_WARP_' in key for key in os.environ):
             from prism_dev_warp import Warp
-            warp = Warp(RESOURCE)
-            warp.preflight(args.workspace, FILES, args.player, args.apply)
-        base = published(warp) if warp else published()
-        pages, changed, added = plan(manifest, base, args.player)
+            with report_failure('gateway configuration, machine identity and player verification'):
+                warp = Warp(RESOURCE)
+                warp.preflight(args.workspace, FILES, args.player, args.apply)
+        with report_failure('dev channel read and catalog planning'):
+            base = published(warp) if warp else published()
+            pages, changed, added = plan(manifest, base, args.player)
         print(f'{args.commit[:12]} -> dev/default {base["version"]}: {len(changed)} changed, '
               f'{len(added)} newly introduced (hidden), {len(pages)} locales', flush=True)
         if os.getenv('GITHUB_STEP_SUMMARY'):
@@ -155,9 +174,11 @@ def run(args):
                         fields = sorted(k for k in row if before is None or row[k] != before.get(k))
                         print(f'{locale}/{row["id"]}: {", ".join(fields)}')
         if warp:
-            heads = warp_heads(warp, base, args.workspace)
+            with report_failure('resource and dev head verification'):
+                heads = warp_heads(warp, base, args.workspace)
             if args.apply:
-                publish_warp(warp, work, args, manifest, base, pages, heads)
+                with report_failure('archive synchronization, candidate publication and readback'):
+                    publish_warp(warp, work, args, manifest, base, pages, heads)
             return
         if not args.apply or pages == base['content']:
             return
@@ -228,7 +249,8 @@ def warp_heads(warp, live, workspace):
     resource = warp.query('resource')
     require(resource['resource']['id'] == RESOURCE and resource['resource']['workspace_id'] == workspace,
             'Unexpected Prism resource or workspace')
-    heads = {h['environment']: h for h in resource['heads'] if h['channel'] == 'default'}
+    heads = {h['environment']: h for h in resource['heads'] if h.get('channel', 'default') == 'default'}
+    require('dev' in heads, 'Missing dev/default head for the game resource')
     dev = heads['dev']
     require(dev['current_publication_id'] == live['publicationId'] and dev['version_id'] == live['versionId']
             and dev['schema_id'] == live['schemaId'] and dev['delivery_status'] == 'succeeded',
