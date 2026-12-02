@@ -109,6 +109,7 @@ import {
 } from './cloud/pilot/run.ts';
 import { checkPilotDelivery, PILOT_DELIVERY_NOTICES } from './cloud/pilot/delivery.ts';
 import { gameShelf } from './cloud/shelf/client.ts';
+import { diskAttachmentStore, type AttachmentStore } from './super-agent-attachments.ts';
 import { isClientRequestId, uuidForRequest } from './request-uuid.ts';
 import { createPilotSessions, type PilotSessions } from './cloud/pilot/sessions.ts';
 import { AssetAgentRpc } from './asset-chat.ts';
@@ -1801,6 +1802,11 @@ export class SuperAgentConversations {
     if (workDir) await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 
+  /** Where uploads and annotation screenshots keep their bytes. */
+  private attachmentStore(): AttachmentStore {
+    return diskAttachmentStore(this.store, this.root);
+  }
+
   private async writeValidatedAnnotationPng(relativeDir: string, pngBuffer: Buffer): Promise<{ id: string; filename: string; path: string }> {
     if (pngBuffer.length < 8 || !pngBuffer.subarray(0, 8).equals(PNG_SIGNATURE)) {
       throw new Error('Invalid PNG image payload');
@@ -1810,11 +1816,13 @@ export class SuperAgentConversations {
     }
     const id = randomUUID().toLowerCase();
     const filename = `${id}.png`;
-    const dir = await this.store.safePath(relativeDir, this.root);
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    const filePath = await this.store.safePath(`${relativeDir}/${filename}`, this.root);
-    await writeFile(filePath, pngBuffer, { mode: 0o600 });
-    return { id, filename, path: filePath };
+    const location = await this.attachmentStore().write({ kind: 'screenshot', dir: relativeDir, id, filename }, pngBuffer, 'image/png');
+    return { id, filename, path: location.filePath ?? '' };
+  }
+
+  private async readAnnotationPng(relativeDir: string, filename: string): Promise<Buffer> {
+    const id = filename.slice(0, -'.png'.length);
+    return this.attachmentStore().read({ kind: 'screenshot', dir: relativeDir, id, filename });
   }
 
   async saveAnnotationImage(chatId: string, pngBuffer: Buffer): Promise<{ id: string; filename: string; path: string }> {
@@ -1827,8 +1835,7 @@ export class SuperAgentConversations {
     if (!ANNOTATION_FILENAME_RE.test(filename)) {
       throw new Error('Invalid annotation filename');
     }
-    const filePath = await this.store.safePath(`work/${chatId}/annotations/${filename}`, this.root);
-    return readFile(filePath);
+    return this.readAnnotationPng(`work/${chatId}/annotations`, filename);
   }
 
   /** Save a PNG annotation or screenshot captured in a standalone preview session before a chat exists. */
@@ -1847,8 +1854,7 @@ export class SuperAgentConversations {
     if (!ANNOTATION_FILENAME_RE.test(filename)) {
       throw new Error('Invalid annotation filename');
     }
-    const filePath = await this.store.safePath(`work/preview-${sessionId}/annotations/${filename}`, this.root);
-    return readFile(filePath);
+    return this.readAnnotationPng(`work/preview-${sessionId}/annotations`, filename);
   }
 
   async saveUploadedFile(
@@ -1863,13 +1869,11 @@ export class SuperAgentConversations {
     const base = path.basename(String(rawName || '').replace(/\\/g, '/').replace(/[\x00-\x1f]/g, '')).trim();
     const safeName = (base || 'uploaded-file.txt').slice(0, 180);
     const id = randomUUID().toLowerCase();
-    const dir = await this.store.safePath(`uploads/${id}`, this.root);
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    const filePath = await this.store.safePath(`uploads/${id}/${safeName}`, this.root);
-    await writeFile(filePath, buffer, { mode: 0o600 });
     const mimeType = providedMime && /^[a-z0-9.+/-]{3,120}$/i.test(providedMime.split(';')[0].trim())
       ? providedMime.split(';')[0].trim().toLowerCase()
       : inferAttachmentMimeType(safeName);
+    const location = await this.attachmentStore().write({ kind: 'upload', id, name: safeName, relativePath: safeName }, buffer, mimeType);
+    const filePath = location.filePath ?? '';
     const meta = { id, name: safeName, mimeType, sizeBytes: buffer.length, filePath };
     await atomicAssetJson(await this.store.safePath(`uploads/${id}/meta.json`, this.root), meta);
     return {
@@ -1898,8 +1902,8 @@ export class SuperAgentConversations {
       .catch(() => null);
     if (!metaRaw) throw new Error('UPLOAD_NOT_FOUND');
     const meta = JSON.parse(metaRaw) as { id: string; name: string; mimeType: string; sizeBytes: number; filePath: string };
-    const safeFilePath = await this.store.safePath(`uploads/${uploadId}/${path.basename(meta.name)}`, this.root);
-    const buffer = await readFile(safeFilePath);
+    const name = path.basename(meta.name);
+    const buffer = await this.attachmentStore().read({ kind: 'upload', id: uploadId, name, relativePath: name });
     const sample = buffer.subarray(0, 4096);
     const looksText = (meta.mimeType.startsWith('text/')
       || /^application\/(?:json|javascript|typescript|xml|x-ndjson|yaml|x-yaml)/i.test(meta.mimeType)
