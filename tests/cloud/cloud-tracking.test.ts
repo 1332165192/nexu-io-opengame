@@ -960,6 +960,29 @@ describe('cloud tracking allowlist (shared PostHog & Tracert strict filtering)',
       }),
       makePacket('studio_edit_result', { outcome: 'success' }),
       makePacket('studio_export_result', { outcome: 'success' }),
+      makePacket('game_create_result', {
+        page_name: 'creative_studio',
+        studio_id: 'game',
+        create_route: 'brief',
+        outcome: 'success',
+      }),
+      makePacket('game_action_result', {
+        page_name: 'creative_studio',
+        studio_id: 'game',
+        action: 'play',
+        outcome: 'success',
+      }),
+      makePacket('game_search_result', {
+        page_name: 'creative_studio',
+        studio_id: 'game',
+        area: 'game_market',
+        result_count: 5,
+      }),
+      makePacket('web_publish_result', {
+        publish_target: 'game',
+        action: 'publish',
+        outcome: 'success',
+      }),
       makePacket('crash', { error_name: 'Error' }),
       makePacket('save_failure', { status_code: 500 }),
     ];
@@ -1060,7 +1083,7 @@ describe('cloud tracking allowlist (shared PostHog & Tracert strict filtering)',
       ],
     });
     assert.equal(accepted, 3);
-    assert.ok(CLOUD_ALLOWED_STUDIO_EVENTS.size <= 45);
+    assert.ok(CLOUD_ALLOWED_STUDIO_EVENTS.size <= 50);
     assert.equal(CLOUD_BLOCKED_SURFACE_AREAS.has('template_card'), true);
   });
 

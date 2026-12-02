@@ -89,7 +89,7 @@
     "@modelcontextprotocol/server": "2.4.0",
     "@powerformer-internal/pilot-sdk": "0.2.0",
     "@powerformer-internal/shelf-sdk": "0.1.0-test.3",
-    "@powerformer/tracert": "0.6.0",
+    "@powerformer/tracert": "0.8.0",
     "@zumer/snapdom": "3.8.1",
     "@powerformer/vela-cli": "0.1.12",
     "acorn": "8.19.0",
