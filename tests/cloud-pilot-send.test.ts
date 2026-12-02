@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { StreamUpdate } from '@powerformer-internal/pilot-sdk';
 import {
   PILOT_GAME_CONTEXT_MAX_BYTES,
   buildPilotInput,
@@ -296,6 +297,57 @@ test('pilot turn: stopping during the send does not retry and keeps the send rec
   assert.equal(pilot.lookups, 0);
   assert.equal(record.remote?.activeInput?.requestId, sendId);
 });
+
+for (const exit of ['wait failure', 'Stop'] as const) {
+  test(`pilot turn: after ${exit} the next turn resumes from the last applied event`, async t => {
+    const cursor = { sessionId: 's-1', value: '0' };
+    const { record, pilot, writes, turn, deps, controller } = setup({ chat: chat({ remote: { cursor } }) });
+    const subscriptions: Array<[string, string | null | undefined]> = [];
+    const messages: string[] = [];
+    const applied = Promise.withResolvers<void>();
+    let streamClosed = false;
+    t.mock.method(pilot, 'events', async function* (sessionId: string, { after, signal }: { after?: string | null; signal: AbortSignal }) {
+      subscriptions.push([sessionId, after]);
+      const firstTurn = subscriptions.length === 1;
+      for (let i = Number(after) + 1; i <= (firstTurn ? 1 : 2); i++) {
+        yield { kind: 'settled', event: {
+          v: 1, cursor: String(i), type: 'assistant', entryId: i, text: `Answer ${i}`, calls: [],
+          usage: { input: 1, output: 1, total: 2, cost: 0 }, outcome: 'stop',
+        } } satisfies StreamUpdate;
+      }
+      if (firstTurn) {
+        applied.resolve();
+        await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+        streamClosed = true;
+        throw new Error('Stream disconnected');
+      }
+    });
+    t.mock.method(pilot, 'waitForInput', async (_sessionId: string, requestId: string) => {
+      if (requestId === sendId) {
+        await applied.promise;
+        if (exit === 'wait failure') throw new Error('Could not read input state');
+        controller.abort();
+      }
+      return { requestId, state: 'completed', finalCursor: requestId === sendId ? '1' : '2', reason: null };
+    });
+    deps.onEvent = event => { if (event.type === 'message.complete') messages.push(event.text); };
+
+    assert.deepEqual(await runPilotTurn(turn, turnInput, deps), exit === 'Stop'
+      ? { state: 'stopped' } : { state: 'failed', error: PILOT_MESSAGES.sendUncertain });
+    assert.equal(streamClosed, true);
+    const persisted = writes.at(-1) as NonNullable<SuperAgentChat['remote']>;
+    assert.equal(persisted.activeInput?.requestId, sendId);
+    // Resume from the durable record after the previous input has been reconciled.
+    record.remote = { ...persisted, activeInput: undefined };
+    const next = await runPilotTurn(turn, { ...turnInput, requestId: 'req-2' }, {
+      ...deps, signal: new AbortController().signal,
+    });
+    assert.equal(next.state, 'idle');
+    assert.deepEqual(subscriptions, [['s-1', '0'], ['s-1', '1']]);
+    assert.deepEqual(messages, ['Answer 1', 'Answer 2']);
+    assert.deepEqual(record.remote.cursor, { sessionId: 's-1', value: '2' });
+  });
+}
 
 test('pilot turn: a session or game failure fails the turn before anything is recorded or sent', async () => {
   const sessionFailure = setup({ ensureError: Object.assign(new Error('x'), { code: 'model_unavailable' }) });

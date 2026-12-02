@@ -166,6 +166,8 @@ export async function followPilotTurn(input: {
   requestId: string;
   after: string | null | undefined;
   onEvent?: PilotEventSink;
+  /** Called after the sink has applied a whole settled event, including events read from history. */
+  onSettled?: (cursor: string) => void;
   signal: AbortSignal;
   settleMs: number;
   log: (message: string, detail?: Record<string, unknown>) => void;
@@ -178,13 +180,18 @@ export async function followPilotTurn(input: {
   let target: string | null = null;
   const stop = new AbortController();
   const streamSignal = AbortSignal.any([signal, stop.signal]);
+  const advance = (value: string) => {
+    cursor = value;
+    input.onSettled?.(value);
+  };
 
   const consume = translator ? (async () => {
     try {
       for await (const update of client.events(sessionId, { after: cursor, signal: streamSignal })) {
+        if (streamSignal.aborted) break;
         await translator.apply(update);
         if (update.kind === 'settled') {
-          cursor = update.event.cursor;
+          advance(update.event.cursor);
           if (target !== null && cursor === target) break;
         }
       }
@@ -216,8 +223,9 @@ export async function followPilotTurn(input: {
       for (let page = 0; page < HISTORY_PAGES && cursor !== final.finalCursor; page += 1) {
         const result = await client.readHistory(sessionId, { after, limit: HISTORY_PAGE, signal });
         for (const event of result.items) {
+          signal.throwIfAborted();
           await translator.apply({ kind: 'settled', event });
-          cursor = event.cursor;
+          advance(event.cursor);
           if (cursor === final.finalCursor) break;
         }
         if (!result.next) break;
@@ -376,6 +384,7 @@ export async function runPilotTurn(
 
     // Steps 4 and 5: show the turn's events and wait for the input's final state.
     let followed: { final: FinalInput; cursor: string | null };
+    let cursorAdvanced = false;
     try {
       followed = await followPilotTurn({
         client,
@@ -383,18 +392,27 @@ export async function runPilotTurn(
         requestId,
         after,
         onEvent: deps.onEvent,
+        onSettled(value) {
+          if (chat.remote?.activeInput !== record) return;
+          chat.remote.cursor = { sessionId: session.sessionId, value };
+          cursorAdvanced = true;
+        },
         signal,
         settleMs: deps.streamSettleMs ?? PILOT_STREAM_SETTLE_MS,
         log,
       });
+      checkStopped();
     } catch (error) {
+      // A known final state saves the cursor with the cleared input below. On interruption keep both.
+      if (cursorAdvanced && chat.remote?.activeInput === record) await deps.persist();
       checkStopped();
       log('Could not read the Pilot input state', { chatId: chat.id, requestId, code: errorCode(error) });
       return fail(PILOT_MESSAGES.sendUncertain, false);
     }
-    checkStopped();
     const { final } = followed;
-    if (followed.cursor) chat.remote = { ...chat.remote, cursor: { sessionId: session.sessionId, value: followed.cursor } };
+    if (!cursorAdvanced && followed.cursor && chat.remote?.activeInput === record) {
+      chat.remote.cursor = { sessionId: session.sessionId, value: followed.cursor };
+    }
     if (final.state === 'completed') {
       await clearActiveInput();
       return { state: 'idle', ...(session.game ? { game: session.game } : {}) };
