@@ -34,7 +34,7 @@ import {
   superAgentFailedStages,
   toolDimensions,
   toolFailureDimensions,
-} from './tool-fields.ts';
+} from './tool-field-enums.ts';
 import type { Entry, Registry } from './core.ts';
 import { studioUsageEvents } from './studio-events.ts';
 import { templateEntries } from '../shared/template-attribution.ts';
