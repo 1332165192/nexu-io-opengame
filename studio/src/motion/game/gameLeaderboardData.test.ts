@@ -299,10 +299,26 @@ it('auto-detects the default trend region locally from timezone, browser region 
 it('re-ranks blue-ocean opportunities and orders leaderboard columns for the active region', () => {
   const globalOpp = buildOpportunityBoard('global');
   const usOpp = buildOpportunityBoard('us');
+  const jpKrOpp = buildOpportunityBoard('jp-kr');
   const h5Opp = buildOpportunityBoard('h5');
   expect(globalOpp.entries[0].mechanicId).toBe('stone-gacha');
   expect(usOpp.entries[0].mechanicId).toBe('organizing-unpack');
-  expect(h5Opp.entries[0].mechanicId).toBe('screw-puzzle');
+  expect(jpKrOpp.entries[0].mechanicId).toBe('organizing-unpack');
+  expect(h5Opp.entries[0].mechanicId).toBe('parking-sort');
+  expect(h5Opp.entries[1].mechanicId).toBe('screw-puzzle');
+  // Low-supply global opportunities stay near the top rather than sinking below crowded or single-hit mechanics.
+  expect(usOpp.entries.findIndex(e => e.mechanicId === 'stone-gacha')).toBeLessThan(
+    usOpp.entries.findIndex(e => e.mechanicId === 'word-trivia'),
+  );
+  expect(usOpp.entries.findIndex(e => e.mechanicId === 'stone-gacha')).toBeLessThan(
+    usOpp.entries.findIndex(e => e.mechanicId === 'screw-puzzle'),
+  );
+  expect(jpKrOpp.entries.findIndex(e => e.mechanicId === 'stone-gacha')).toBeLessThan(
+    jpKrOpp.entries.findIndex(e => e.mechanicId === 'word-trivia'),
+  );
+  expect(h5Opp.entries.findIndex(e => e.mechanicId === 'organizing-unpack')).toBeLessThan(
+    h5Opp.entries.findIndex(e => e.mechanicId === 'word-trivia'),
+  );
   expect(usOpp.entries.map(entry => entry.rank)).toEqual(usOpp.entries.map((_, index) => index + 1));
 
   expect(boardOrderForRegion('cn')).toEqual(['h5_playable', 'market_trends', 'monetize', 'opportunities', 'social', 'new']);

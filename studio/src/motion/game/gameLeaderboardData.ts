@@ -201,7 +201,10 @@ export function boardOrderForRegion(region: MarketTrendRegion): readonly Leaderb
 /**
  * Build the Blue-Ocean Opportunity board from desensitized supply-gap metrics so creators can spot
  * underserved high-demand mechanics and start a 100% original game in one click.
- * For non-global regions, mechanics with observed demand in that region rank ahead of global fallbacks.
+ * For non-global regions, mechanics with reliable regional blue-ocean demand (>= 2 regional hits
+ * and low template supply) receive a regional relevance boost, while regionally crowded mechanics
+ * are damped so high-supply categories or isolated single-hit observations cannot invert the
+ * supply-gap ordering.
  */
 export function buildOpportunityBoard(
   region: MarketTrendRegion = 'global',
@@ -212,39 +215,42 @@ export function buildOpportunityBoard(
   );
   const candidates = snapshot.opportunities.map((opp, index) => {
     const regional = regionMap.get(opp.mechanicId);
-    const hasRegionalDemand = region !== 'global' && Boolean(regional && regional.marketHits > 0);
+    const hasReliableRegional = region !== 'global' && Boolean(regional && regional.marketHits >= 2);
+    const isRegionalOpportunity = hasReliableRegional && regional?.crowdingLevel === 'opportunity';
+    const regionalBoost = isRegionalOpportunity && regional ? Math.round(regional.opportunityScore * 0.25) : 0;
+    const crowdingPenalty =
+      hasReliableRegional && regional?.crowdingLevel === 'crowded'
+        ? Math.round((100 - regional.opportunityScore) * 0.2)
+        : 0;
+    const sortScore = opp.opportunityScore + regionalBoost - crowdingPenalty;
     return {
       index,
-      hasRegionalDemand,
-      regionalHeat: regional?.heat ?? 0,
+      sortScore,
+      regionalHits: hasReliableRegional && regional ? regional.marketHits : 0,
+      regionalHeat: hasReliableRegional && regional ? regional.heat : 0,
       entry: {
         rank: index + 1,
         mechanicId: opp.mechanicId,
         gameGenre: opp.gameGenre,
         orientation: opp.orientation,
-        opportunityScore: hasRegionalDemand && regional ? regional.opportunityScore : opp.opportunityScore,
-        marketHits: regional && regional.marketHits > 0 ? regional.marketHits : opp.marketHits,
+        opportunityScore: opp.opportunityScore,
+        marketHits: hasReliableRegional && regional ? regional.marketHits : opp.marketHits,
         templateCount: opp.templateCount,
-        crowdingLevel: opp.crowdingLevel,
-        seoKeywords: regional?.seoKeywords?.length ? regional.seoKeywords : opp.seoKeywords,
+        crowdingLevel: hasReliableRegional && regional ? regional.crowdingLevel : opp.crowdingLevel,
+        seoKeywords: hasReliableRegional && regional?.seoKeywords?.length ? regional.seoKeywords : opp.seoKeywords,
         recommendedTemplateIds: opp.recommendedTemplateIds,
       },
     };
   });
 
   if (region !== 'global') {
-    candidates.sort((a, b) => {
-      if (a.hasRegionalDemand !== b.hasRegionalDemand) return a.hasRegionalDemand ? -1 : 1;
-      if (a.hasRegionalDemand && b.hasRegionalDemand) {
-        return (
-          b.entry.opportunityScore - a.entry.opportunityScore
-          || b.regionalHeat - a.regionalHeat
-          || b.entry.marketHits - a.entry.marketHits
-          || a.index - b.index
-        );
-      }
-      return a.index - b.index;
-    });
+    candidates.sort(
+      (a, b) =>
+        b.sortScore - a.sortScore
+        || b.regionalHeat - a.regionalHeat
+        || b.regionalHits - a.regionalHits
+        || a.index - b.index,
+    );
   }
 
   const entries: OpportunityEntry[] = candidates
