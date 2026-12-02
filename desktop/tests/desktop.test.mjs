@@ -276,6 +276,34 @@ test('DesktopLogger redacts credentials/paths, rotates logs, and records crash m
     assert.equal(errnoCrash.details.code, 'ENOENT');
     assert.equal(errnoCrash.details.syscall, 'open');
     assert.equal(errnoCrash.details.path, `<REDACTED_PATH>${path.sep}absent.json`);
+
+    // Percent-encoded file:// URLs (e.g. ESM stack traces for directories containing spaces or
+    // non-ASCII characters) must redact the full custom directory prefix in crash markers and logs.
+    const spacedLogDir = path.join(logDir, 'spaced-file-urls');
+    const spacedPosixDir = path.join(os.homedir(), 'My Private Dir (2026)');
+    const spacedWinRoot = 'C:\\Users\\alice';
+    const spacedWinDir = 'C:\\Users\\alice\\My Private Dir';
+    const spacedLogger = new DesktopLogger({
+      logDir: spacedLogDir,
+      maxBytes: 64 * 1024,
+      maxFiles: 2,
+      redactPaths: [spacedPosixDir, spacedWinRoot, spacedWinDir],
+    });
+    const posixFileUrl = `${pathToFileURL(path.join(spacedPosixDir, 'app.mjs')).href}:12:4`;
+    const winFileUrl = 'file:///C:/Users/alice/My%20Private%20Dir/app.mjs:18:2';
+    const winEncodedColonUrl = 'file:///C%3A/Users/alice/My%20Private%20Dir/worker.mjs:5:1';
+    const stackErr = new Error('esm crash');
+    stackErr.stack = `Error: esm crash\n    at run (${posixFileUrl})\n    at win (${winFileUrl})\n    at alt (${winEncodedColonUrl})`;
+    spacedLogger.writeCrashMarker('esm-crash', stackErr);
+    const spacedCrashRaw = readFileSync(path.join(spacedLogDir, 'crash-marker.json'), 'utf8');
+    assert.equal(spacedCrashRaw.includes('My%20Private%20Dir'), false);
+    assert.equal(spacedCrashRaw.includes('My Private Dir'), false);
+    assert.equal(spacedCrashRaw.includes('alice'), false);
+    const spacedCrash = JSON.parse(spacedCrashRaw);
+    const expectedPosixPrefix = process.platform === 'win32' ? 'file:///<REDACTED_PATH>' : 'file://<REDACTED_PATH>';
+    assert.ok(spacedCrash.details.stack.includes(`${expectedPosixPrefix}/app.mjs:12:4`));
+    assert.ok(spacedCrash.details.stack.includes('file:///<REDACTED_PATH>/app.mjs:18:2'));
+    assert.ok(spacedCrash.details.stack.includes('file:///<REDACTED_PATH>/worker.mjs:5:1'));
   } finally {
     rmSync(logDir, { recursive: true, force: true });
   }

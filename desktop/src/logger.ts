@@ -23,6 +23,20 @@ const TOKEN_PREFIX_RE = /\b(?:om_mcp|om_brg|om_trg)_[A-Za-z0-9_-]+\b/g;
 const BEARER_RE = /\bBearer\s+[A-Za-z0-9._~+/=-]{6,}/gi;
 const SK_RE = /\bsk-[A-Za-z0-9_-]{8,}\b/g;
 
+function fileUrlPathVariant(forwardPath: string): string | undefined {
+  try {
+    // Match WHATWG / Node pathToFileURL percent-encoding (spaces -> %20, # -> %23, ? -> %3F,
+    // % -> %25, non-ASCII -> UTF-8 %XX) while keeping literal characters like (), +, @, and drive colons.
+    const raw = forwardPath.startsWith('/') ? forwardPath : `/${forwardPath}`;
+    const encoded = new URL(
+      `file://${raw.replace(/%/g, '%25').replace(/#/g, '%23').replace(/\?/g, '%3F')}`,
+    ).pathname;
+    return forwardPath.startsWith('/') ? encoded : encoded.slice(1);
+  } catch {
+    return undefined;
+  }
+}
+
 function compilePathMatchers(extraPaths: Array<string | undefined>): RegExp[] {
   const unique = new Set<string>();
   for (const raw of [os.homedir(), ...extraPaths]) {
@@ -31,9 +45,17 @@ function compilePathMatchers(extraPaths: Array<string | undefined>): RegExp[] {
     const normalized = trimmed.replace(/[\\/]+$/, '');
     if (!normalized || normalized.length <= 1 || /^[A-Za-z]:$/.test(normalized)) continue;
     unique.add(normalized);
+    const forward = normalized.includes('\\') ? normalized.replaceAll('\\', '/') : normalized;
     if (normalized.includes('\\')) {
       unique.add(normalized.replaceAll('\\', '\\\\'));
-      unique.add(normalized.replaceAll('\\', '/'));
+      unique.add(forward);
+    }
+    const urlEncoded = fileUrlPathVariant(forward);
+    if (urlEncoded && urlEncoded !== forward) {
+      unique.add(urlEncoded);
+    }
+    if (urlEncoded && /^[A-Za-z]:\//.test(urlEncoded)) {
+      unique.add(urlEncoded.replace(/^([A-Za-z]):/, '$1%3A'));
     }
   }
   // Match more specific (longer) paths before parent prefixes such as os.homedir()
