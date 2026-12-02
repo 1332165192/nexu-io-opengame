@@ -15,8 +15,8 @@ import { GameRemixPanel, GameSkinFrame } from './GameRemixPanel';
 export type GameRemixOverrides = Pick<GameRemixOptions, 'skinId' | 'params'>;
 
 export function GameRemixHost({
-  artifact, isTrial, previewing, templateGame, orientation, canRemix, chatRunning, reloadKey,
-  onMakeMine, onSendPrompt, onShare, onReplay, onSignIn, children,
+  artifact, isTrial, previewing, templateGame, orientation, canRemix, reloadKey,
+  onMakeMine, onSendPrompt, onShare, onSignIn, children,
 }: {
   artifact: SuperAgentArtifact;
   isTrial: boolean;
@@ -26,12 +26,10 @@ export function GameRemixHost({
   templateGame?: GameCard;
   orientation?: GameCard['orientation'];
   canRemix: boolean;
-  chatRunning?: boolean;
   reloadKey: number;
   onMakeMine?: (overrides: GameRemixOverrides) => void | Promise<GameCard | null | void>;
   onSendPrompt?: (prompt: string) => void | Promise<unknown>;
   onShare?: () => void;
-  onReplay?: () => void;
   onSignIn?: () => void;
   children: ReactNode;
 }) {
@@ -100,7 +98,9 @@ export function GameRemixHost({
 
   if (!mode) return <>{children}</>;
 
+  // Once the copy is handed to the Agent, the conversation carries every prompt and the panel steps aside.
   const agentEdit = mode === 'copy' ? remix.agentEdits[gameId] ?? null : null;
+  const handedToAgent = Boolean(agentEdit);
   // MOCK: once a real Agent turn has edited the copy, its own files are the truth, so the stand-in look steps aside.
   const agentChangedCopy = Boolean(agentEdit?.finishedAt && !agentEdit.mock);
   const showOriginal = mode === 'copy' && compare === 'original' && template;
@@ -123,11 +123,11 @@ export function GameRemixHost({
             onMissingParams={showOriginal ? undefined : setMissingParams}
           />
         ) : children}
-        {mode === 'copy' && template && (
+        {mode === 'copy' && template && !handedToAgent && (
           <span className="om-remix-stage-tag" data-testid="remix-stage-tag">{t(compare === 'original' ? 'Original version' : 'My version')}</span>
         )}
       </div>
-      <GameRemixPanel
+      {!handedToAgent && <GameRemixPanel
         mode={mode}
         game={templateGame ?? null}
         title={artifact.title}
@@ -158,13 +158,11 @@ export function GameRemixHost({
         compare={compare}
         onCompare={setCompare}
         canCompare={Boolean(template)}
-        chatRunning={chatRunning}
         agentEdit={agentEdit}
         onSendPrompt={onSendPrompt}
         onShare={onShare}
-        onReplay={onReplay}
         showMockControls={import.meta.env.DEV}
-      />
+      />}
     </div>
   );
 }

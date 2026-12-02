@@ -4674,12 +4674,10 @@ export function ArtifactBrowserPane({
             templateGame={isGameTrial ? bundledMatch : undefined}
             orientation={gameMeta?.orientation ?? bundledMatch?.orientation}
             canRemix={Boolean(toolbarGameAction)}
-            chatRunning={chatRunning}
             reloadKey={reloadKey}
             onMakeMine={toolbarGameAction ? overrides => toolbarGameAction(activeArtifact, overrides) : undefined}
             onSendPrompt={onSendGamePrompt ? prompt => onSendGamePrompt(activeArtifact, prompt) : undefined}
             onShare={() => viewerRef.current?.querySelector<HTMLButtonElement>('.om-sa-share-trigger')?.click()}
-            onReplay={() => setReloadKey(k => k + 1)}
             onSignIn={onOpenAccountSettings}
           >
           <GameProjectArtifactView

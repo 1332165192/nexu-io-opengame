@@ -34,6 +34,7 @@ import { Select } from '../components/ui/Select';
 import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
+import { GameRemixChatNote } from './GameRemixChatNote';
 import { DockableModeComposer, type DockableComposerHandle } from './DockableModeComposer';
 import { uploadSuperAgentFile } from './superAgentClient';
 import {
@@ -2255,6 +2256,17 @@ export function ConversationStream({
             <SuspenseMountSignal onMount={scrollTimelineToBottom} />
           </Suspense>
           )}
+          <GameRemixChatNote
+            gameId={(() => {
+              const shown = activeArtifacts?.find(item => item.id === activeViewerArtifactId);
+              return shown?.kind === 'game-project' ? shown.projectId || shown.id.replace(/^game:/, '') : null;
+            })()}
+            busy={busy || sending}
+            onSend={prompt => onSend(prompt, { followUpBehavior: 'queue' })}
+            onShare={() => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger')?.click()}
+            onReplay={() => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar [aria-label="' + t('Reload') + '"]')?.click()}
+            showMockControls={import.meta.env.DEV}
+          />
           {signInDialogAgent && (
             <AgentLaunchDialog
               choice={{ agent: signInDialogAgent.id, model: 'default' }}

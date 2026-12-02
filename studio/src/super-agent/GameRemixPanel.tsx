@@ -5,7 +5,7 @@ import { Button } from 'open-design-ui/button';
 import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
 import {
-  applyParamPatches, changedParams, clearAgentEdit, defaultSelection, finishAgentEdit, formatParamValue,
+  applyParamPatches, changedParams, defaultSelection, formatParamValue,
   isOriginalSelection, paramQuery, paramValue, skinAssetUrl, startAgentEdit, withBaseHref,
   type GameAgentEdit, type GameSkinSelection, type GameSkinTemplate,
 } from '../motion/game/gameSkins';
@@ -34,7 +34,10 @@ const SUGGESTIONS: Record<string, string[]> = {
   ],
 };
 
-const clock = (ms: number) => {
+/** Ready-made gameplay requests for a template, or the general three. */
+export const remixSuggestions = (templateId?: string | null) => SUGGESTIONS[templateId ?? ''] ?? SUGGESTIONS.default;
+
+export const clock = (ms: number) => {
   const total = Math.max(0, Math.round(ms / 1000));
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 };
@@ -288,11 +291,9 @@ export type GameRemixPanelProps = {
   compare?: 'mine' | 'original';
   onCompare?: (side: 'mine' | 'original') => void;
   canCompare?: boolean;
-  chatRunning?: boolean;
   agentEdit?: GameAgentEdit | null;
   onSendPrompt?: (prompt: string) => void | Promise<unknown>;
   onShare?: () => void;
-  onReplay?: () => void;
   /** Shows the prototype-only shortcuts (mock sign-in, mock Agent finish). */
   showMockControls?: boolean;
 };
@@ -305,26 +306,10 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
   const [subject, setSubject] = useState('');
   const [picture, setPicture] = useState<{ name: string; url: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const edit = props.agentEdit ?? null;
-  const editRunning = Boolean(edit && !edit.finishedAt);
+  const editRunning = Boolean(props.agentEdit && !props.agentEdit.finishedAt);
 
   useEffect(() => () => { if (picture) URL.revokeObjectURL(picture.url); }, [picture]);
-  useEffect(() => {
-    if (!editRunning) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [editRunning]);
-
-  // The Agent turn that this panel started has ended: show the result card.
-  const sawRunningRef = useRef(false);
-  useEffect(() => {
-    if (!props.copyId || !editRunning) { sawRunningRef.current = false; return; }
-    if (props.chatRunning) sawRunningRef.current = true;
-    else if (sawRunningRef.current) finishAgentEdit(props.copyId);
-  }, [editRunning, props.chatRunning, props.copyId]);
-
-  const suggestions = useMemo(() => SUGGESTIONS[template?.id ?? game?.remixOf ?? ''] ?? SUGGESTIONS.default, [game?.remixOf, template?.id]);
+  const suggestions = useMemo(() => remixSuggestions(template?.id ?? game?.remixOf), [game?.remixOf, template?.id]);
 
   const send = (prompt: string, kind: GameAgentEdit['kind']) => {
     if (!props.copyId || !props.onSendPrompt || editRunning) return;
@@ -428,48 +413,6 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
         )}
       </div>
 
-      {edit && (
-        <div className="om-remix-edit" data-state={editRunning ? 'running' : 'done'} data-testid={editRunning ? 'remix-agent-running' : 'remix-agent-done'} role="status">
-          {editRunning ? (
-            <>
-              <strong><RemixIcon name="loader-4-line" size={15} />{t('The Agent is working on it')}</strong>
-              <blockquote>{edit.prompt}</blockquote>
-              <p>{t('Waited {time} · usually about {minutes} minutes · you can keep playing', { time: clock(now - edit.startedAt), minutes: AGENT_EDIT_MINUTES })}</p>
-              {props.showMockControls && props.copyId && (
-                <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-mock-finish" onClick={() => finishAgentEdit(props.copyId!, true)}>
-                  <RemixIcon name="information-line" size={12} />
-                  <span>{t('Mock: finish now')}</span>
-                </Button>
-              )}
-            </>
-          ) : (
-            <>
-              <strong><RemixIcon name="sparkling-fill" size={15} />{t('Done. Your new version is ready to play')}</strong>
-              <dl>
-                <dt>{t('What changed')}</dt>
-                <dd>{edit.prompt}</dd>
-                <dt>{t('Took')}</dt>
-                <dd>{clock((edit.finishedAt ?? now) - edit.startedAt)}{edit.mock ? ` · ${t('mock')}` : ''}</dd>
-              </dl>
-              <p className="om-remix-mock"><RemixIcon name="information-line" size={12} /><span>{t('The change summary will come from the Agent. This prototype shows your request (mock).')}</span></p>
-              <div className="om-remix-row">
-                <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => { reportGameRemixClick('play_new_version', game); props.onReplay?.(); }}>
-                  <RemixIcon name="play-fill" size={14} /><span>{t('Play the new version')}</span>
-                </Button>
-                <Button variant="ghost" className="om-button h-auto" data-testid="remix-again" onClick={() => { reportGameRemixClick('remix_again', game); if (props.copyId) clearAgentEdit(props.copyId); }}>
-                  <RemixIcon name="sparkling-line" size={14} /><span>{t('Change it again')}</span>
-                </Button>
-                <Button variant="ghost" className="om-button h-auto" onClick={() => { reportGameRemixClick('share_copy', game, 'result'); props.onShare?.(); }}>
-                  <RemixIcon name="share-forward-line" size={14} /><span>{t('Send to a friend')}</span>
-                </Button>
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
-      {!edit && (
-        <>
           {template && effective && (
             <div className="om-remix-group" data-testid="remix-light-edits">
               <p className="om-remix-eyebrow">{t('Keep tweaking, no waiting')}</p>
@@ -557,8 +500,6 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
           <Button variant="ghost" className="om-button h-auto om-remix-share" data-testid="remix-share" onClick={() => { reportGameRemixClick('share_copy', game, 'panel'); props.onShare?.(); }}>
             <RemixIcon name="share-forward-line" size={15} /><span>{t('Send to a friend')}</span>
           </Button>
-        </>
-      )}
       {template && template.skins.length > 1 && mockNote}
     </aside>
   );

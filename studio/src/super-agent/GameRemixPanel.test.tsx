@@ -7,6 +7,7 @@ import { builtInSkinTemplates, getRemixState, resetGameSkinsForTest, startAgentE
 
 vi.mock('../motion/game/gameTracking', () => ({ reportGameRemixClick: vi.fn(), reportGameRemixShown: vi.fn() }));
 const { GameRemixPanel, GameSkinStrip } = await import('./GameRemixPanel');
+const { GameRemixChatNote } = await import('./GameRemixChatNote');
 type Props = import('./GameRemixPanel').GameRemixPanelProps;
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -78,16 +79,23 @@ describe('GameRemixPanel', () => {
     expect(getRemixState().agentEdits['copy-1']).toMatchObject({ kind: 'gameplay' });
   });
 
-  it('shows the result once the Agent turn it started has ended', () => {
+  it('tells progress and the result inside the conversation, with ready-made next requests', () => {
     startAgentEdit('copy-1', { prompt: 'Add a boss', kind: 'gameplay' });
-    const props = { mode: 'copy' as const, copyId: 'copy-1' };
-    show({ ...props, chatRunning: true, agentEdit: getRemixState().agentEdits['copy-1'] });
-    expect(q('remix-agent-running')!.textContent).toContain('Add a boss');
-    show({ ...props, chatRunning: false, agentEdit: getRemixState().agentEdits['copy-1'] });
-    show({ ...props, chatRunning: false, agentEdit: getRemixState().agentEdits['copy-1'] });
+    const onSend = vi.fn();
+    const note = (busy: boolean) => act(() => root.render(<I18nProvider initialLocale="en"><GameRemixChatNote gameId="copy-1" busy={busy} onSend={onSend} /></I18nProvider>));
+    note(true);
+    expect(q('remix-agent-running')!.textContent).toContain('usually about 7 minutes');
+    note(false);
+    note(false);
     expect(q('remix-agent-done')!.textContent).toContain('Add a boss');
-    click(q('remix-again'));
-    expect(getRemixState().agentEdits['copy-1']).toBeUndefined();
+    click(all('remix-again')[0]);
+    expect(onSend).toHaveBeenCalledWith('Add a 60-second countdown and a best-score board');
+    expect(getRemixState().agentEdits['copy-1'].finishedAt).toBeUndefined();
+  });
+
+  it('says nothing in the conversation for a game that was not handed to the Agent', () => {
+    act(() => root.render(<I18nProvider initialLocale="en"><GameRemixChatNote gameId="copy-9" busy={false} onSend={() => {}} /></I18nProvider>));
+    expect(container.textContent).toBe('');
   });
 
   it('keeps Agent actions but no look section for a copy of a template without looks', () => {
