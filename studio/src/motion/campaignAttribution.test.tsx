@@ -300,14 +300,20 @@ it('frames the Explore hero around game making in OpenGame and keeps the model-l
 
 it('reports checkout-return plan upgrades and billing failures for PricingEntry and BlackFridayTopBanner', async () => {
   await loadReportingTransport();
-  const responses: Record<string, unknown>[] = [
-    { state: 'signed-in', plan: 'free' },
+  // Each click reads the Free account, opens the plans dialog, then the return refresh reads the next answer.
+  const refreshed: Record<string, unknown>[] = [
     { state: 'signed-in', plan: 'plus' },
-    { state: 'signed-in', plan: 'free' },
     { state: 'signed-in', billingUnavailable: true },
   ];
-  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-    new Response(JSON.stringify(responses.shift() ?? { state: 'signed-out' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    const url = String(input);
+    const body = url.includes('/settings/account/subscription')
+      ? { url: 'https://open-design.ai/dashboard?billing=plan', opened: true }
+      : url.includes('refresh=true')
+        ? refreshed.shift() ?? { state: 'signed-out' }
+        : { state: 'signed-in', plan: 'free' };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
 
   try {
     render(<PricingEntry trackingPage="studio" />);
