@@ -93,12 +93,28 @@ import type { WorkspaceStore } from '../workspace.ts';
 import { accountMediaState } from './account-media.ts';
 import { normalizeAgentModels } from './agent-discovery.ts';
 import { agentRuntimesFor, deploymentMode, isLocalDirectEnabled } from './agent-runtimes.ts';
+import { clientDirectory } from './client-directory.ts';
+import { dataDirKey } from '../shared/cloud-data-dir.ts';
 import type { PilotAccess, PilotGrantLease } from './cloud/pilot/authorization.ts';
 import { CloudTurnError, listGrantedCloudModels, resolveCloudTurnModel } from './cloud/pilot/models.ts';
 import { conversationDigest } from './conversation-digest.ts';
 import { SUPER_AGENT_API } from '../shared/super-agent.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
-import { runPilotTurn } from './cloud/pilot/run.ts';
+import {
+  cancelPilotInput,
+  PILOT_STOP_CONFIRM_MS,
+  pilotInputRequestId,
+  resumePilotTurn,
+  runPilotTurn,
+  type PilotTurnDeps,
+  type PilotTurnOutcome,
+} from './cloud/pilot/run.ts';
+import { checkPilotDelivery, PILOT_DELIVERY_NOTICES } from './cloud/pilot/delivery.ts';
+import { gameShelf } from './cloud/shelf/client.ts';
+import { diskAttachmentStore, type AttachmentLocation, type AttachmentStore } from './super-agent-attachments.ts';
+import { pilotAttachments, type PilotAttachmentSources } from './cloud/pilot/attachments.ts';
+import { ATTACHMENT_MESSAGES, shelfAttachmentStore, type ShelfAttachmentStore } from './cloud/shelf/attachments.ts';
+import { isClientRequestId, uuidForRequest } from './request-uuid.ts';
 import { createPilotSessions, type PilotSessions } from './cloud/pilot/sessions.ts';
 import { AssetAgentRpc } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
@@ -122,7 +138,7 @@ import {
   type ProviderAdapterCallbacks,
 } from './super-agent-adapters.ts';
 import { buildResourceContextManifest, collectWorkspaceResources } from './super-agent-resources.ts';
-import { RuntimeEnv } from '../shared/runtime-env.ts';
+import { RuntimeEnv, runtimeEnv } from '../shared/runtime-env.ts';
 import {
   captureWorkspaceSnapshot,
   collectTaskProjectRoots,
@@ -155,8 +171,20 @@ export type ClaudeTurnRunner = (options: {
   signal: AbortSignal;
 }) => Promise<void>;
 
+type StopOptions = {
+  skipAutoDequeue?: boolean;
+  /** Pilot's answer for the turn's input is already known, or Pilot could not give one: end the turn here. */
+  pilotAnswered?: boolean;
+};
+
 interface ActiveSuperAgentChat {
   pilotGrant?: PilotGrantLease;
+  /** A cloud turn's attachment list for Pilot, checked when the turn started (OPEND-6095). */
+  pilotAttachments?: string;
+  /** The request ID of the input this turn sent to Pilot. */
+  pilotRequestId?: string;
+  /** Set once Stop has asked Pilot to cancel the input; keeps what Stop was called with for the turn's end. */
+  pilotStop?: { promise: Promise<SuperAgentChat>; error?: string; options?: StopOptions };
   rpc?: AssetAgentRpc;
   abortController?: AbortController;
   chat: SuperAgentChat;
@@ -191,6 +219,17 @@ interface ActiveSuperAgentChat {
   turnUserMessageId?: string;
   attachedDesignComments: ReadonlyArray<{ projectId?: string; commentId?: string }>;
   beforeSnapshot?: WorkspaceSnapshot;
+}
+
+/** A turn that runs longer than this is stopped. */
+const SUPER_AGENT_TURN_TIMEOUT_MS = 30 * 60_000;
+
+/** After Pilot could not be reached for a turn being picked up, wait this long before trying again. */
+const PILOT_RESUME_RETRY_MS = 15_000;
+
+/** A cloud turn whose input Pilot may still be running: it is picked up again instead of being marked failed. */
+function pilotTurnResumable(chat: SuperAgentChat): boolean {
+  return chat.state === 'running' && Boolean(chat.remote?.activeInput);
 }
 
 const requiresNewerCodex = (model: unknown) => model === 'gpt-6.2-astra' || model === 'gpt-6.2-sol';
@@ -697,8 +736,11 @@ function validateTurnInput(
   if (!input || typeof input.text !== 'string' || !input.text.trim() || input.text.length > 20_000) {
     throw new Error(requireRequestId ? 'A message and stable requestId are required' : 'A non-empty message is required');
   }
-  if (requireRequestId && (typeof input.requestId !== 'string' || !/^[\w-]{1,100}$/.test(input.requestId))) {
-    throw new Error('A message and stable requestId are required');
+  if (requireRequestId && !isClientRequestId(input.requestId)) {
+    // Older turn clients could start a key with a dash or underscore. Keep their retries valid.
+    if (typeof input.requestId !== 'string' || !/^[-_][\w-]{0,99}$/.test(input.requestId)) {
+      throw new Error('A message and stable requestId are required');
+    }
   }
   if (input.hiddenInstructions !== undefined && (typeof input.hiddenInstructions !== 'string' || input.hiddenInstructions.length > 20_000)) {
     throw new Error('Invalid hidden instructions');
@@ -798,6 +840,44 @@ export function extractLocalDevServerUrl(text: string, ownOrigin?: string): stri
 }
 
 const ANNOTATION_FILENAME_RE = /^[a-z0-9-]{1,80}\.png$/;
+
+/** What is recorded about an uploaded file; `shelf` is where its bytes are when they are in Shelf. */
+export type UploadMeta = {
+  id: string;
+  name: string;
+  relativePath: string;
+  mimeType: string;
+  sizeBytes: number;
+  filePath: string;
+  shelf?: { projectId: string; path: string };
+};
+
+/**
+ * The path an uploaded file keeps: its path inside the picked or dropped folder, or its name. Empty and `.`
+ * segments are dropped; `..` is refused so the path cannot point outside the upload.
+ */
+export function uploadRelativePath(rawPath: string | undefined, name: string): string {
+  const segments = String(rawPath ?? '')
+    .replace(/\\/g, '/')
+    .replace(/[\x00-\x1f]/g, '')
+    .split('/')
+    .map(segment => segment.trim())
+    .filter(segment => segment && segment !== '.');
+  if (segments.includes('..')) throw new Error(ATTACHMENT_MESSAGES.invalidPath);
+  if (!segments.length) return name;
+  segments[segments.length - 1] = name;
+  const joined = segments.map(segment => segment.slice(0, 180)).join('/');
+  if (joined.length > 260) throw new Error(ATTACHMENT_MESSAGES.invalidPath);
+  return joined;
+}
+
+function uploadFile(meta: UploadMeta) {
+  return { kind: 'upload' as const, id: meta.id, name: path.basename(meta.name), relativePath: meta.relativePath };
+}
+
+function uploadLocation(meta: UploadMeta): AttachmentLocation {
+  return meta.shelf ? { shelf: meta.shelf } : { filePath: meta.filePath };
+}
 const PREVIEW_SESSION_ID_RE = /^[a-z0-9-]{1,80}$/;
 const PREVIEW_ANNOTATION_REL_RE = /^preview-[a-z0-9-]{1,80}[\\/]annotations[\\/][a-z0-9-]{1,80}\.png$/;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -1268,6 +1348,12 @@ export class SuperAgentConversations {
   private heartbeatTimer: NodeJS.Timeout;
   private preferencesCache?: SuperAgentPreferences;
   private pilotSessions?: PilotSessions;
+  /** Cloud turns being picked up after a restart, and when a failed attempt may be repeated. */
+  private readonly resumingPilot = new Map<string, Promise<void>>();
+  private readonly pilotResumeRetryAt = new Map<string, number>();
+  private readonly bootedAt = Date.now();
+  /** Conversations being created for a request ID, so concurrent resends share one creation. */
+  private readonly creatingChats = new Map<string, Promise<SuperAgentChat>>();
   readonly options: {
     resolve?: (bin: string) => Promise<string | null>;
     resolveAgent?: (bin: string) => Promise<string | null>;
@@ -1278,6 +1364,8 @@ export class SuperAgentConversations {
     tracking?: OmTracking;
     /** Pilot session management for cloud turns; defaults to OPEND-5965's, bound to this workspace. */
     pilotSessions?: PilotSessions;
+    /** How long Stop waits for Pilot's answer; defaults to `PILOT_STOP_CONFIRM_MS`. */
+    pilotStopConfirmMs?: number;
   };
 
   constructor(store: WorkspaceStore, options: SuperAgentConversations['options'] = {}) {
@@ -1446,7 +1534,7 @@ export class SuperAgentConversations {
       const ownedElsewhere = !this.starting.has(id) && !this.steering.has(id)
         ? await this.hasLiveExternalLease(id)
         : true;
-      if (!ownedElsewhere) {
+      if (!ownedElsewhere && !pilotTurnResumable(chat)) {
         chat.state = 'failed';
         chat.error = 'Agent session was interrupted. Send a message to continue.';
         chat.approvals = [];
@@ -1521,7 +1609,33 @@ export class SuperAgentConversations {
     engine?: SuperAgentEngine;
     model?: string;
     permissionMode?: SuperAgentPermissionMode;
+    /** Creating again with the same request ID returns the conversation it created (OPEND-6092). */
+    requestId?: string;
   } = {}): Promise<SuperAgentChat> {
+    if (input.requestId !== undefined) {
+      if (!isClientRequestId(input.requestId)) throw new Error('Invalid requestId');
+      const id = uuidForRequest('og-chat', input.requestId);
+      const pending = this.creatingChats.get(id);
+      if (pending) return pending;
+      const created = (async () => {
+        try {
+          return await this.readChat(id, false);
+        } catch (error) {
+          if ((error as Error).message !== 'CONVERSATION_NOT_FOUND') throw error;
+          return this.createChat(input, id);
+        }
+      })();
+      this.creatingChats.set(id, created);
+      try {
+        return await created;
+      } finally {
+        this.creatingChats.delete(id);
+      }
+    }
+    return this.createChat(input, randomUUID());
+  }
+
+  private async createChat(input: NonNullable<Parameters<SuperAgentConversations['create']>[0]>, id: string): Promise<SuperAgentChat> {
     const now = Date.now();
     const runtimeId =
       typeof input.runtimeId === 'string'
@@ -1540,11 +1654,12 @@ export class SuperAgentConversations {
         : 'codex';
     const permissionMode: SuperAgentPermissionMode = input.permissionMode === 'on-request' ? 'on-request' : 'auto';
     const explicitTitle = typeof input.title === 'string' && input.title.trim() ? normalizeSuperAgentTitle(input.title) : undefined;
-    const workingDir = typeof input.workingDir === 'string' && input.workingDir.trim() && path.isAbsolute(input.workingDir.trim()) && !input.workingDir.includes('\0')
-      ? input.workingDir.trim().slice(0, 1024)
+    const requestedDir = clientDirectory(input.workingDir);
+    const workingDir = requestedDir && path.isAbsolute(requestedDir) && !requestedDir.includes('\0')
+      ? requestedDir.slice(0, 1024)
       : undefined;
     const chat: SuperAgentChat = {
-      id: randomUUID(),
+      id,
       title: explicitTitle ?? 'New conversation',
       ...(explicitTitle ? { titleCustomized: true } : {}),
       ...(input.intent ? { intent: input.intent } : {}),
@@ -1735,6 +1850,34 @@ export class SuperAgentConversations {
     if (workDir) await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 
+  private shelfAttachments?: { client: object; store: ShelfAttachmentStore };
+
+  /**
+   * Where uploads and annotation screenshots keep their bytes: Shelf when the deployment configures it, so the
+   * cloud Agent's sandbox can read them (OPEND-6095); otherwise the data disk.
+   */
+  private attachmentStore(): AttachmentStore {
+    return this.shelfAttachmentStore() ?? diskAttachmentStore(this.store, this.root);
+  }
+
+  /** The store that holds an upload's bytes, by where they were recorded when it was saved. */
+  private uploadStore(meta: UploadMeta): AttachmentStore {
+    if (!meta.shelf) return diskAttachmentStore(this.store, this.root);
+    const shelf = this.shelfAttachmentStore();
+    if (!shelf) throw new CloudTurnError(503, 'attachments_unavailable', ATTACHMENT_MESSAGES.unavailable);
+    return shelf;
+  }
+
+  private shelfAttachmentStore(): ShelfAttachmentStore | undefined {
+    const client = gameShelf();
+    if (!client) return undefined;
+    if (this.shelfAttachments?.client !== client) {
+      const workspaceKey = dataDirKey(path.dirname(this.root), runtimeEnv.get('dataDir'));
+      this.shelfAttachments = { client, store: shelfAttachmentStore({ client, store: this.store, root: this.root, workspaceKey }) };
+    }
+    return this.shelfAttachments.store;
+  }
+
   private async writeValidatedAnnotationPng(relativeDir: string, pngBuffer: Buffer): Promise<{ id: string; filename: string; path: string }> {
     if (pngBuffer.length < 8 || !pngBuffer.subarray(0, 8).equals(PNG_SIGNATURE)) {
       throw new Error('Invalid PNG image payload');
@@ -1744,11 +1887,13 @@ export class SuperAgentConversations {
     }
     const id = randomUUID().toLowerCase();
     const filename = `${id}.png`;
-    const dir = await this.store.safePath(relativeDir, this.root);
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    const filePath = await this.store.safePath(`${relativeDir}/${filename}`, this.root);
-    await writeFile(filePath, pngBuffer, { mode: 0o600 });
-    return { id, filename, path: filePath };
+    const location = await this.attachmentStore().write({ kind: 'screenshot', dir: relativeDir, id, filename }, pngBuffer, 'image/png');
+    return { id, filename, path: location.filePath ?? '' };
+  }
+
+  private async readAnnotationPng(relativeDir: string, filename: string): Promise<Buffer> {
+    const id = filename.slice(0, -'.png'.length);
+    return this.attachmentStore().read({ kind: 'screenshot', dir: relativeDir, id, filename });
   }
 
   async saveAnnotationImage(chatId: string, pngBuffer: Buffer): Promise<{ id: string; filename: string; path: string }> {
@@ -1761,8 +1906,7 @@ export class SuperAgentConversations {
     if (!ANNOTATION_FILENAME_RE.test(filename)) {
       throw new Error('Invalid annotation filename');
     }
-    const filePath = await this.store.safePath(`work/${chatId}/annotations/${filename}`, this.root);
-    return readFile(filePath);
+    return this.readAnnotationPng(`work/${chatId}/annotations`, filename);
   }
 
   /** Save a PNG annotation or screenshot captured in a standalone preview session before a chat exists. */
@@ -1781,14 +1925,18 @@ export class SuperAgentConversations {
     if (!ANNOTATION_FILENAME_RE.test(filename)) {
       throw new Error('Invalid annotation filename');
     }
-    const filePath = await this.store.safePath(`work/preview-${sessionId}/annotations/${filename}`, this.root);
-    return readFile(filePath);
+    return this.readAnnotationPng(`work/preview-${sessionId}/annotations`, filename);
   }
 
+  /**
+   * Saves a file the user attached to a conversation. `rawPath` is the file's path inside the folder the user
+   * picked or dropped, so files with the same name in different folders stay apart.
+   */
   async saveUploadedFile(
     rawName: string,
     buffer: Buffer,
     providedMime?: string,
+    rawPath?: string,
   ): Promise<SuperAgentResourceAttachment> {
     if (!buffer.length) throw new Error('Uploaded file cannot be empty');
     if (buffer.length > 50 * 1024 * 1024) {
@@ -1796,22 +1944,29 @@ export class SuperAgentConversations {
     }
     const base = path.basename(String(rawName || '').replace(/\\/g, '/').replace(/[\x00-\x1f]/g, '')).trim();
     const safeName = (base || 'uploaded-file.txt').slice(0, 180);
+    const relativePath = uploadRelativePath(rawPath, safeName);
     const id = randomUUID().toLowerCase();
-    const dir = await this.store.safePath(`uploads/${id}`, this.root);
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    const filePath = await this.store.safePath(`uploads/${id}/${safeName}`, this.root);
-    await writeFile(filePath, buffer, { mode: 0o600 });
     const mimeType = providedMime && /^[a-z0-9.+/-]{3,120}$/i.test(providedMime.split(';')[0].trim())
       ? providedMime.split(';')[0].trim().toLowerCase()
       : inferAttachmentMimeType(safeName);
-    const meta = { id, name: safeName, mimeType, sizeBytes: buffer.length, filePath };
+    const location = await this.attachmentStore().write({ kind: 'upload', id, name: safeName, relativePath }, buffer, mimeType);
+    const meta: UploadMeta = {
+      id,
+      name: safeName,
+      relativePath,
+      mimeType,
+      sizeBytes: buffer.length,
+      filePath: location.filePath ?? '',
+      ...(location.shelf ? { shelf: location.shelf } : {}),
+    };
     await atomicAssetJson(await this.store.safePath(`uploads/${id}/meta.json`, this.root), meta);
     return {
       id,
       kind: 'file',
-      title: safeName,
+      title: relativePath,
       subtitle: 'Uploaded file',
-      filePath,
+      // A server path only where the Agent runs on this machine; the cloud names the file by its relative path.
+      filePath: location.filePath ?? relativePath,
       rootKey: 'upload',
       sizeBytes: buffer.length,
       mimeType,
@@ -1819,21 +1974,25 @@ export class SuperAgentConversations {
     };
   }
 
+  /** The recorded metadata of an upload in this workspace, or null when there is none. */
+  async uploadMeta(uploadId: string): Promise<UploadMeta | null> {
+    if (!isSuperAgentId(uploadId)) return null;
+    const metaRaw = await readFile(await this.store.safePath(`uploads/${uploadId}/meta.json`, this.root), 'utf8')
+      .catch(() => null);
+    if (!metaRaw) return null;
+    const meta = JSON.parse(metaRaw) as UploadMeta;
+    return { ...meta, relativePath: meta.relativePath || path.basename(meta.name) };
+  }
+
   async readUploadedFile(uploadId: string): Promise<{
-    meta: { id: string; name: string; mimeType: string; sizeBytes: number; filePath: string };
+    meta: UploadMeta;
     buffer: Buffer;
     binary: boolean;
     content?: string;
   }> {
-    if (!isSuperAgentId(uploadId)) {
-      throw new Error('UPLOAD_NOT_FOUND');
-    }
-    const metaRaw = await readFile(await this.store.safePath(`uploads/${uploadId}/meta.json`, this.root), 'utf8')
-      .catch(() => null);
-    if (!metaRaw) throw new Error('UPLOAD_NOT_FOUND');
-    const meta = JSON.parse(metaRaw) as { id: string; name: string; mimeType: string; sizeBytes: number; filePath: string };
-    const safeFilePath = await this.store.safePath(`uploads/${uploadId}/${path.basename(meta.name)}`, this.root);
-    const buffer = await readFile(safeFilePath);
+    const meta = await this.uploadMeta(uploadId);
+    if (!meta) throw new Error('UPLOAD_NOT_FOUND');
+    const buffer = await this.uploadStore(meta).read(uploadFile(meta), uploadLocation(meta));
     const sample = buffer.subarray(0, 4096);
     const looksText = (meta.mimeType.startsWith('text/')
       || /^application\/(?:json|javascript|typescript|xml|x-ndjson|yaml|x-yaml)/i.test(meta.mimeType)
@@ -2151,6 +2310,45 @@ export class SuperAgentConversations {
     void this.persist(active, immediate);
   }
 
+  /** The in-memory record of a running turn. The turn is stopped when `timeoutMs` runs out. */
+  private newActiveTurn(chat: SuperAgentChat, init: {
+    pilotGrant?: PilotGrantLease;
+    pilotAttachments?: string;
+    startedAt: number;
+    attachedDesignComments: ActiveSuperAgentChat['attachedDesignComments'];
+    runtime: SuperAgentRuntimeContext;
+    runtimeId?: string;
+    bin?: string;
+    timeoutMs: number;
+  }): ActiveSuperAgentChat {
+    let finish = () => {};
+    const done = new Promise<void>(resolve => { finish = resolve; });
+    return {
+      pilotGrant: init.pilotGrant,
+      ...(init.pilotAttachments ? { pilotAttachments: init.pilotAttachments } : {}),
+      chat,
+      stopped: false,
+      writes: Promise.resolve(),
+      inFlightTools: new Set(),
+      approvals: new Map(),
+      done,
+      finish,
+      turnStartedAt: init.startedAt,
+      reasoningStartedAt: new Map(),
+      codexToolMeta: new Map(),
+      codexToolOutputs: new Map(),
+      attachedDesignComments: init.attachedDesignComments,
+      runtime: init.runtime,
+      runtimeId: init.runtimeId,
+      bin: init.bin,
+      abortController: new AbortController(),
+      timer: setTimeout(
+        () => void this.stop(chat.id, 'Agent session timed out. Existing projects and assets remain saved.'),
+        init.timeoutMs,
+      ),
+    };
+  }
+
   async start(
     id: string,
     input: SuperAgentTurnInput,
@@ -2200,7 +2398,10 @@ export class SuperAgentConversations {
 
       let resolvedRuntimeId: string;
       let resolvedBin: string | undefined;
+      let pilotAttachmentList: string | undefined;
       if (deploymentMode() === 'cloud') {
+        // Check the attachments before anything runs: one the cloud Agent cannot get fails the send (OPEND-6095).
+        pilotAttachmentList = await pilotAttachments(input.attachments, this.pilotAttachmentSources());
         // The cloud runs every turn on Pilot with a model from the cloud model list (OPEND-5964).
         startingPilot?.abort.signal.throwIfAborted();
         pilotGrant = await pilotAccess?.open();
@@ -2318,7 +2519,7 @@ export class SuperAgentConversations {
         chat.permissionMode = input.permissionMode;
       }
       if (input.workingDir !== undefined) {
-        const trimmedDir = typeof input.workingDir === 'string' ? input.workingDir.trim() : '';
+        const trimmedDir = clientDirectory(input.workingDir);
         if (!trimmedDir) {
           chat.workingDir = undefined;
         } else {
@@ -2352,21 +2553,10 @@ export class SuperAgentConversations {
 
       const activeAgentDef = localAgents.find(a => a.id === chat.engine) ?? localAgents[0];
       const startedAt = Date.now();
-      let finish = () => {};
-      const done = new Promise<void>(resolve => { finish = resolve; });
-      const active: ActiveSuperAgentChat = {
+      const active = this.newActiveTurn(chat, {
         pilotGrant,
-        chat,
-        stopped: false,
-        writes: Promise.resolve(),
-        inFlightTools: new Set(),
-        approvals: new Map(),
-        done,
-        finish,
-        turnStartedAt: startedAt,
-        reasoningStartedAt: new Map(),
-        codexToolMeta: new Map(),
-        codexToolOutputs: new Map(),
+        pilotAttachments: pilotAttachmentList,
+        startedAt,
         attachedDesignComments: (input.attachments ?? []).flatMap(attachment => {
           if (attachment?.kind !== 'browser-annotation' || attachment.annotation?.mode !== 'design-comment') return [];
           const { projectId, commentId } = attachment.annotation;
@@ -2375,9 +2565,8 @@ export class SuperAgentConversations {
         runtime,
         runtimeId: resolvedRuntimeId,
         bin: resolvedBin,
-        abortController: new AbortController(),
-        timer: setTimeout(() => void this.stop(id, 'Agent session timed out. Existing projects and assets remain saved.'), 30 * 60_000),
-      };
+        timeoutMs: SUPER_AGENT_TURN_TIMEOUT_MS,
+      });
       this.active.set(id, active);
       await this.writeLease(id, startedAt).catch(() => {});
       if (active.stopped) {
@@ -2495,7 +2684,7 @@ export class SuperAgentConversations {
     const now = Date.now();
     const trimmedModel = typeof input.model === 'string' ? input.model.trim() : undefined;
     const trimmedReasoning = typeof input.reasoning === 'string' ? input.reasoning.trim() : undefined;
-    const trimmedDir = typeof input.workingDir === 'string' ? input.workingDir.trim() : undefined;
+    const trimmedDir = clientDirectory(input.workingDir);
     const item: SuperAgentQueuedMessage = {
       id: randomUUID(),
       requestId: input.requestId,
@@ -2556,7 +2745,7 @@ export class SuperAgentConversations {
       else delete item.mode;
     }
     if (patch.workingDir !== undefined) {
-      const trimmedDir = patch.workingDir.trim();
+      const trimmedDir = clientDirectory(patch.workingDir);
       if (trimmedDir) item.workingDir = trimmedDir;
       else delete item.workingDir;
     }
@@ -2619,7 +2808,10 @@ export class SuperAgentConversations {
     if (!chat || chat.state !== 'idle' || !chat.queuedMessages?.length) return;
     const next = chat.queuedMessages[0];
     try {
-      const pilotAccess = this.queuedPilot.get(next.id)?.access;
+      // A message queued before this process started lost its credential with the restart; it is sent with the
+      // credential of the request that picked the turn up (OPEND-6093).
+      const pilotAccess = this.queuedPilot.get(next.id)?.access
+        ?? (next.createdAt < this.bootedAt ? runtime.pilotAccess : undefined);
       if (runtime.pilotAccess && !pilotAccess) {
         throw new CloudTurnError(401, 'AMR_SESSION_REQUIRED', 'Send the queued message again from an active session.');
       }
@@ -2996,7 +3188,7 @@ export class SuperAgentConversations {
     runtime: SuperAgentRuntimeContext,
   ) {
     if (active.runtimeId === PILOT_RUNTIME_ID) {
-      await this.runPilot(active, input);
+      await this.runPilot(active, input, runtime);
       return;
     }
     const scratchCwd = await this.store.safePath(`work/${active.chat.id}`, this.root);
@@ -3213,24 +3405,256 @@ export class SuperAgentConversations {
    * Runs a cloud turn on Pilot (OPEND-5966). Pilot gets the user's message and the game's facts; the
    * prompt built for local Agents (local paths, hidden instructions, local tool names) is not sent.
    */
-  private async runPilot(active: ActiveSuperAgentChat, input: SuperAgentTurnInput) {
+  private async runPilot(active: ActiveSuperAgentChat, input: SuperAgentTurnInput, runtime: SuperAgentRuntimeContext) {
+    active.pilotRequestId = pilotInputRequestId(active.chat.id, input.requestId);
+    await this.endPilotTurn(active, await runPilotTurn(active, input, this.pilotTurnDeps(active, runtime)));
+  }
+
+  /** What a cloud turn's attachment list is checked against: this workspace's uploads, screenshots and games. */
+  private pilotAttachmentSources(): PilotAttachmentSources {
+    return {
+      upload: async id => {
+        const meta = await this.uploadMeta(id);
+        if (!meta) return null;
+        // An upload kept on the data disk (saved before Shelf was configured) has no Shelf location to hand over.
+        const store = this.uploadStore(meta);
+        const located = meta.shelf ? await (store as ShelfAttachmentStore).find(uploadFile(meta), uploadLocation(meta)) : null;
+        if (meta.shelf && !located) return null;
+        return { relativePath: meta.relativePath, mimeType: meta.mimeType, sizeBytes: meta.sizeBytes, shelf: located };
+      },
+      screenshot: async (id, filename) => {
+        const shelf = this.shelfAttachmentStore();
+        if (!shelf) return { shelf: null };
+        const located = await shelf.find({ kind: 'screenshot', dir: '', id, filename });
+        return located ? { shelf: located } : null;
+      },
+      hasGame: async gameId => {
+        try {
+          await gameProjectsFor(this.store.directory).locate(gameId, true);
+          return true;
+        } catch (error) {
+          if (error instanceof GameError) return false;
+          throw error;
+        }
+      },
+    };
+  }
+
+  private pilotSessionsFor(active: ActiveSuperAgentChat): PilotSessions {
     const makeSessions = (grant?: PilotGrantLease) => createPilotSessions({
       workspaceDir: this.store.directory,
       persist: turn => this.persist(turn as ActiveSuperAgentChat, true),
       ...(grant ? { client: () => grant.client } : {}),
     });
-    const sessions = active.pilotGrant
+    return active.pilotGrant
       ? makeSessions(active.pilotGrant)
       : (this.pilotSessions ??= this.options.pilotSessions ?? makeSessions());
-    const outcome = await runPilotTurn(active, input, {
-      sessions,
+  }
+
+  private pilotTurnDeps(active: ActiveSuperAgentChat, runtime: SuperAgentRuntimeContext): PilotTurnDeps {
+    return {
+      sessions: this.pilotSessionsFor(active),
       readGame: gameId => gameProjectsFor(this.store.directory).get(gameId),
       persist: () => this.persist(active, true),
       signal: active.abortController!.signal,
+      onEvent: this.runEventHandler(active, runtime).handle,
+      ...(active.pilotAttachments ? { attachments: active.pilotAttachments } : {}),
+      stopConfirmMs: this.options.pilotStopConfirmMs,
       log: (message, detail) => console.warn(`[super-agent] ${message}`, detail ?? {}),
-    });
+    };
+  }
+
+  /** Ends a Pilot turn on what Pilot said about its input. */
+  private async endPilotTurn(active: ActiveSuperAgentChat, outcome: PilotTurnOutcome) {
     if (outcome.state === 'stopped' || active.stopped) return;
-    await this.stop(active.chat.id, outcome.state === 'failed' ? outcome.error : undefined, outcome.state);
+    if (outcome.state === 'idle' && outcome.game) await this.deliverPilotGame(active, outcome.game.gameId);
+    if (active.stopped) return;
+    const stop = active.pilotStop;
+    const error = outcome.state === 'failed' ? outcome.error : outcome.state === 'cancelled' ? stop?.error : undefined;
+    await this.stop(active.chat.id, error, outcome.state, { ...stop?.options, pilotAnswered: true });
+  }
+
+  /** Whether Pilot holds, or may hold, the input of the turn that is running here. */
+  private pilotInputRunning(active: ActiveSuperAgentChat): boolean {
+    return Boolean(active.pilotRequestId) && active.chat.remote?.activeInput?.requestId === active.pilotRequestId;
+  }
+
+  /**
+   * Stops a turn whose input Pilot holds (OPEND-6093): asks Pilot to cancel it and lets the turn end on
+   * Pilot's answer, which may be that the input had already completed. Without an answer in time the turn
+   * ends here and the input stays recorded as stopped; the next message settles it first.
+   */
+  private stopPilot(active: ActiveSuperAgentChat, error?: string, options?: StopOptions): Promise<SuperAgentChat> {
+    if (active.pilotStop) return active.pilotStop.promise;
+    const id = active.chat.id;
+    const run = async () => {
+      const record = active.chat.remote!.activeInput!;
+      record.stopRequested = true;
+      await this.persist(active, true);
+      const confirmMs = this.options.pilotStopConfirmMs ?? PILOT_STOP_CONFIRM_MS;
+      const deadline = new AbortController();
+      const timer = setTimeout(() => deadline.abort(), confirmMs);
+      try {
+        let sent: Awaited<ReturnType<typeof cancelPilotInput>> = 'unreachable';
+        try {
+          sent = await cancelPilotInput(this.pilotSessionsFor(active).createPilotClient(active), record, deadline.signal);
+        } catch {
+          // No Pilot client: the turn ends here and the input stays recorded.
+        }
+        // A deleted conversation does not wait for Pilot's answer.
+        if (sent === 'sent' && !active.deleted) {
+          await Promise.race([active.done, delay(confirmMs, undefined, { signal: deadline.signal }).catch(() => {})]);
+        }
+      } finally {
+        clearTimeout(timer);
+        deadline.abort();
+      }
+      if (this.active.get(id) === active && !active.stopped) {
+        return this.stop(id, error, 'cancelled', { ...options, pilotAnswered: true });
+      }
+      await active.done;
+      return structuredClone(active.chat);
+    };
+    const promise = run();
+    active.pilotStop = { promise, error, options };
+    return promise;
+  }
+
+  /**
+   * Stop for a cloud turn that could not be picked up, so Pilot cannot be asked now: the conversation shows
+   * it stopped and the input stays recorded as stopped; the next message cancels it first.
+   */
+  private async stopDetachedPilot(id: string): Promise<void> {
+    if (this.starting.has(id)) return;
+    const chat = await this.readChat(id, false).catch(() => null);
+    const record = chat?.remote?.activeInput;
+    if (!chat || !record || !pilotTurnResumable(chat)) return;
+    record.stopRequested = true;
+    chat.state = 'cancelled';
+    chat.turnActivity = undefined;
+    for (const message of chat.messages) {
+      if (message.status === 'streaming') message.status = 'completed';
+    }
+    await this.persistChatState(chat);
+  }
+
+  /**
+   * Lets go of a Pilot turn without ending it: the conversation stays running on disk with its input recorded,
+   * and a later request picks the turn up again. Used when this process shuts down or cannot reach Pilot.
+   */
+  private async detachPilot(active: ActiveSuperAgentChat): Promise<void> {
+    const id = active.chat.id;
+    if (active.stopped) return active.done;
+    active.stopped = true;
+    clearTimeout(active.timer);
+    active.abortController?.abort();
+    try {
+      await this.persist(active, true);
+    } finally {
+      await active.pilotGrant?.revoke();
+      this.active.delete(id);
+      await this.removeLease(id).catch(() => {});
+      active.finish();
+    }
+  }
+
+  /**
+   * Picks up a cloud turn that was running when its process went away (OPEND-6093). Called for a request to
+   * that conversation, whose Pilot credential the turn then uses. Does nothing for any other conversation.
+   */
+  async resumePilot(id: string, runtime: SuperAgentRuntimeContext): Promise<void> {
+    if (deploymentMode() !== 'cloud' || !isSuperAgentId(id)) return;
+    // A request that arrives while the turn is being picked up waits for it.
+    const pending = this.resumingPilot.get(id);
+    if (pending) return pending;
+    if (this.active.has(id) || this.starting.has(id) || this.steering.has(id)) return;
+    if ((this.pilotResumeRetryAt.get(id) ?? 0) > Date.now()) return;
+    const resume = this.pickUpPilotTurn(id, runtime).finally(() => this.resumingPilot.delete(id));
+    this.resumingPilot.set(id, resume);
+    return resume;
+  }
+
+  private async pickUpPilotTurn(id: string, runtime: SuperAgentRuntimeContext): Promise<void> {
+    this.starting.add(id);
+    let pilotGrant: PilotGrantLease | undefined;
+    try {
+      if (await this.hasLiveExternalLease(id)) return;
+      const chat = await this.readChat(id, false).catch(() => null);
+      const record = chat?.remote?.activeInput;
+      if (!chat || !record || !pilotTurnResumable(chat)) return;
+      pilotGrant = await runtime.pilotAccess?.open();
+      const active = this.newActiveTurn(chat, {
+        pilotGrant,
+        startedAt: record.startedAt,
+        attachedDesignComments: [],
+        runtime,
+        runtimeId: PILOT_RUNTIME_ID,
+        // The turn keeps its original time limit; one already past it is stopped at once.
+        timeoutMs: Math.max(0, record.startedAt + SUPER_AGENT_TURN_TIMEOUT_MS - Date.now()),
+      });
+      active.pilotRequestId = record.requestId;
+      active.turnUserMessageId = [...chat.messages].reverse().find(message => message.role === 'user')?.id;
+      this.active.set(id, active);
+      await this.writeLease(id, record.startedAt).catch(() => {});
+      void this.followPickedUpPilotTurn(active, runtime);
+    } catch (error) {
+      await pilotGrant?.revoke();
+      this.pilotResumeRetryAt.set(id, Date.now() + PILOT_RESUME_RETRY_MS);
+      console.warn('[super-agent] Could not pick up the Pilot turn', { chatId: id, error: (error as Error)?.message });
+    } finally {
+      this.starting.delete(id);
+    }
+  }
+
+  private async followPickedUpPilotTurn(active: ActiveSuperAgentChat, runtime: SuperAgentRuntimeContext) {
+    const id = active.chat.id;
+    try {
+      const outcome = await resumePilotTurn(active, this.pilotTurnDeps(active, runtime));
+      if (outcome.state === 'unreachable') {
+        // Pilot gave no answer, so nothing is concluded: the turn stays running and is picked up again later.
+        this.pilotResumeRetryAt.set(id, Date.now() + PILOT_RESUME_RETRY_MS);
+        if (active.pilotStop || active.stopped) return;
+        this.updateActivity(active, { phase: 'connecting' }, false);
+        await this.detachPilot(active);
+        return;
+      }
+      this.pilotResumeRetryAt.delete(id);
+      await this.endPilotTurn(active, outcome);
+    } catch (error) {
+      if (active.stopped || this.active.get(id) !== active) return;
+      await this.stop(id, error instanceof Error ? error.message : 'Agent failed');
+    }
+  }
+
+  /**
+   * After a completed Pilot turn, compares the game's Shelf files with the last delivery (OPEND-6092). A
+   * playable change marks the game as written this turn, so ending the turn sets it ready and shows the
+   * delivery card through the same path local Agents use.
+   */
+  private async deliverPilotGame(active: ActiveSuperAgentChat, gameId: string) {
+    const result = await checkPilotDelivery({
+      gameId,
+      games: gameProjectsFor(this.store.directory),
+      shelf: gameShelf(),
+      signal: active.abortController?.signal,
+      log: (message, detail) => console.warn(`[super-agent] ${message}`, detail ?? {}),
+    }).catch(error => {
+      console.warn('[super-agent] Pilot delivery check failed', { gameId, error: (error as Error)?.message });
+      return 'unreadable' as const;
+    });
+    if (result === 'delivered') {
+      (active.writtenGameCodeIds ??= new Set()).add(gameId);
+      return;
+    }
+    if (result === 'unreadable' || result === 'no-entry') {
+      this.pushMessage(active, {
+        id: randomUUID(),
+        role: 'assistant',
+        text: PILOT_DELIVERY_NOTICES[result],
+        createdAt: Date.now(),
+        status: 'completed',
+      }, true);
+    }
   }
 
   private async runOverRuntime(
@@ -3257,10 +3681,61 @@ export class SuperAgentConversations {
       permissionMode: active.chat.permissionMode,
     };
 
+    const events = this.runEventHandler(active, runtime);
+    const handleEvent = events.handle;
+
+    const handleToolCall = async (req: AgentToolCallRequest): Promise<AgentToolCallResponse> => {
+      const outcome = await this.executeAndRecordToolCall(
+        active,
+        req.tool,
+        req.arguments ?? {},
+        req.callId,
+        runtime,
+      );
+      return {
+        ok: outcome.success,
+        contentItems: outcome.contentItems,
+        structuredContent: outcome.storedValue,
+        ...(!outcome.success && typeof (outcome.storedValue as any)?.error === 'string'
+          ? { error: (outcome.storedValue as any).error }
+          : {}),
+      };
+    };
+
+    const registry = agentRuntimesFor(this.store.directory);
+    if (kind === 'local-bridge') {
+      await registry.dispatchBridgeRun(runtimeId, dispatch, {
+        onEvent: handleEvent,
+        onToolCall: handleToolCall,
+        signal: active.abortController!.signal,
+      });
+    } else {
+      const serviceCfg = await registry.getServiceConfig(runtimeId);
+      await executeRemoteServiceRun(serviceCfg, dispatch, {
+        onEvent: handleEvent,
+        onToolCall: handleToolCall,
+        signal: active.abortController!.signal,
+      });
+    }
+
+    if (!active.stopped) {
+      const failedMessage = events.failedMessage();
+      await this.stop(active.chat.id, failedMessage ?? undefined, failedMessage ? 'failed' : 'idle');
+    }
+  }
+
+  /**
+   * Applies Agent run events to the conversation: messages, reasoning, tool cards, plans, usage and artifacts.
+   * Shared by the runtimes that report events (local bridge, remote service, Pilot).
+   */
+  private runEventHandler(active: ActiveSuperAgentChat, runtime: SuperAgentRuntimeContext): {
+    handle: (ev: AgentRunEvent) => Promise<void>;
+    failedMessage: () => string | null;
+  } {
     let fallbackMsgId = randomUUID();
     let failedMessage: string | null = null;
 
-    const handleEvent = async (ev: AgentRunEvent) => {
+    const handle = async (ev: AgentRunEvent) => {
       if (active.stopped) return;
       if (ev.type === 'thread.started' && ev.threadId) {
         active.chat.threadId = String(ev.threadId).slice(0, 200);
@@ -3435,44 +3910,7 @@ export class SuperAgentConversations {
         failedMessage = ev.error || 'Remote Agent turn failed';
       }
     };
-
-    const handleToolCall = async (req: AgentToolCallRequest): Promise<AgentToolCallResponse> => {
-      const outcome = await this.executeAndRecordToolCall(
-        active,
-        req.tool,
-        req.arguments ?? {},
-        req.callId,
-        runtime,
-      );
-      return {
-        ok: outcome.success,
-        contentItems: outcome.contentItems,
-        structuredContent: outcome.storedValue,
-        ...(!outcome.success && typeof (outcome.storedValue as any)?.error === 'string'
-          ? { error: (outcome.storedValue as any).error }
-          : {}),
-      };
-    };
-
-    const registry = agentRuntimesFor(this.store.directory);
-    if (kind === 'local-bridge') {
-      await registry.dispatchBridgeRun(runtimeId, dispatch, {
-        onEvent: handleEvent,
-        onToolCall: handleToolCall,
-        signal: active.abortController!.signal,
-      });
-    } else {
-      const serviceCfg = await registry.getServiceConfig(runtimeId);
-      await executeRemoteServiceRun(serviceCfg, dispatch, {
-        onEvent: handleEvent,
-        onToolCall: handleToolCall,
-        signal: active.abortController!.signal,
-      });
-    }
-
-    if (!active.stopped) {
-      await this.stop(active.chat.id, failedMessage ?? undefined, failedMessage ? 'failed' : 'idle');
-    }
+    return { handle, failedMessage: () => failedMessage };
   }
 
   private async executeAndRecordToolCall(
@@ -5271,17 +5709,22 @@ export class SuperAgentConversations {
     id: string,
     error?: string,
     state: SuperAgentChat['state'] = 'cancelled',
-    options?: { skipAutoDequeue?: boolean },
+    options?: StopOptions,
   ): Promise<SuperAgentChat> {
     const active = this.active.get(id);
     if (!active) {
       this.startingPilot.get(id)?.abort.abort();
       await this.assertNotOwnedExternally(id);
+      if (state === 'cancelled') await this.stopDetachedPilot(id);
       return this.get(id);
     }
     if (active.stopped) {
       await active.done;
       return this.get(id);
+    }
+    // Abandoning a turn whose input Pilot holds: Pilot is asked to cancel it and the turn ends on its answer.
+    if (state === 'cancelled' && !options?.pilotAnswered && this.pilotInputRunning(active)) {
+      return this.stopPilot(active, error, options);
     }
     active.stopped = true;
     clearTimeout(active.timer);
@@ -5816,9 +6259,10 @@ export class SuperAgentConversations {
     for (const { abort } of this.startingPilot.values()) abort.abort();
     clearInterval(this.heartbeatTimer);
     await Promise.all(
-      [...this.active.keys()].map(id =>
-        this.stop(id, 'Server restarted while the Agent was running. Click Continue to resume from where it left off.', 'failed'),
-      ),
+      [...this.active.entries()].map(([id, active]) => this.pilotInputRunning(active)
+        // Pilot keeps running the input; the turn is picked up again after the restart (OPEND-6093).
+        ? this.detachPilot(active)
+        : this.stop(id, 'Server restarted while the Agent was running. Click Continue to resume from where it left off.', 'failed')),
     );
     for (const timer of this.emitTimers.values()) clearTimeout(timer);
     this.emitTimers.clear();

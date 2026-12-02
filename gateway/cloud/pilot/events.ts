@@ -1,0 +1,125 @@
+/**
+ * Shows a Pilot turn's progress in the conversation (OPEND-6092).
+ *
+ * Pilot streams two kinds of updates: drafts (the reply text and tool list so far, each replacing the previous
+ * one) and settled events (finished messages and tool results, each with a cursor). This module turns them
+ * into the run events the conversation already understands, so the reply streams into a message and each
+ * tool gets the usual tool card. Rendering stays in the conversation's shared event handler.
+ */
+import type { SettledEvent, StreamUpdate, ToolProgress } from '@powerformer-internal/pilot-sdk';
+import type { AgentRunEvent } from '../../../shared/agent-runtimes.ts';
+
+export type PilotEventSink = (event: AgentRunEvent) => Promise<void> | void;
+
+/** Upper bound for a tool card's title and summary taken from Pilot text. */
+const TOOL_TEXT_MAX = 240;
+
+function clip(text: string): string {
+  const trimmed = text.trim();
+  return trimmed.length > TOOL_TEXT_MAX ? `${trimmed.slice(0, TOOL_TEXT_MAX - 1)}…` : trimmed;
+}
+
+type SettledOf<T extends SettledEvent['type']> = Extract<SettledEvent, { type: T }>;
+
+export type PilotEventTranslator = {
+  apply(update: StreamUpdate): Promise<void>;
+  /** How many of the turn's replies have settled; the reply being written is numbered with it. */
+  replies(): number;
+};
+
+/** Where a turn that was already partly shown continues: its settled replies and the text of the reply in progress. */
+export type PilotTranslatorResume = { replies: number; draft: string };
+
+/** The conversation message that shows a turn's reply number `index`. */
+export function pilotMessageId(turnKey: string, index: number): string {
+  return `pilot:${turnKey}:${index}`;
+}
+
+/**
+ * Creates a translator for one turn. `turnKey` makes message IDs unique per turn; messages within the turn are
+ * numbered in order, so the same update applied twice updates the same message. `resume` continues the
+ * numbering of a turn whose earlier events are already in the conversation.
+ */
+export function createPilotEventTranslator(
+  sink: PilotEventSink,
+  turnKey: string,
+  resume?: PilotTranslatorResume,
+): PilotEventTranslator {
+  let messageIndex = resume?.replies ?? 0;
+  let messageId = pilotMessageId(turnKey, messageIndex);
+  let draftText = resume?.draft ?? '';
+  const startedTools = new Set<string>();
+  const finishedTools = new Set<string>();
+  const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+
+  const nextMessage = () => {
+    messageIndex += 1;
+    messageId = pilotMessageId(turnKey, messageIndex);
+    draftText = '';
+  };
+
+  const startTool = async (callId: string, name: string, title?: string, args?: Record<string, unknown>) => {
+    if (!callId || startedTools.has(callId)) return;
+    startedTools.add(callId);
+    await sink({
+      type: 'tool.started',
+      callId,
+      tool: name,
+      ...(title ? { title } : {}),
+      ...(args ? { args } : {}),
+    });
+  };
+
+  const applyDraft = async (text: string, tools: ToolProgress[], reset: boolean) => {
+    if (reset && !text) draftText = '';
+    if (text && text !== draftText) {
+      // Drafts replace the previous text. Usually the new text extends it, which streams as a delta.
+      if (text.startsWith(draftText)) {
+        await sink({ type: 'message.delta', messageId, delta: text.slice(draftText.length) });
+      } else {
+        await sink({ type: 'message.complete', messageId, text });
+      }
+      draftText = text;
+    }
+    for (const tool of tools) {
+      await startTool(tool.callId, tool.name, tool.text ? clip(tool.text) : undefined);
+    }
+  };
+
+  const applyAssistant = async (event: SettledOf<'assistant'>) => {
+    const text = event.text || draftText;
+    if (text.trim()) await sink({ type: 'message.complete', messageId, text });
+    nextMessage();
+    for (const call of event.calls) await startTool(call.id, call.name, undefined, call.arguments);
+    usage.inputTokens += event.usage.input;
+    usage.outputTokens += event.usage.output;
+    usage.totalTokens += event.usage.total;
+    await sink({ type: 'usage.update', usage: { ...usage } });
+  };
+
+  const applyTool = async (event: SettledOf<'tool'>) => {
+    if (finishedTools.has(event.callId)) return;
+    await startTool(event.callId, event.name);
+    finishedTools.add(event.callId);
+    await sink({
+      type: 'tool.finished',
+      callId: event.callId,
+      tool: event.name,
+      ok: event.outcome === 'ok',
+      ...(event.text.trim() ? { summary: clip(event.text) } : {}),
+    });
+  };
+
+  return {
+    replies: () => messageIndex,
+    async apply(update) {
+      if (update.kind === 'draft') return applyDraft(update.text, update.tools, update.reset);
+      const event = update.event;
+      if (event.type === 'assistant') return applyAssistant(event);
+      if (event.type === 'tool') return applyTool(event);
+      if (event.type === 'turn.start') return void (await sink({ type: 'status.update', phase: 'thinking' }));
+      // User echoes, discarded attempts, context and compaction records, turn ends and unknown types do not
+      // change what the conversation shows.
+    },
+  };
+}

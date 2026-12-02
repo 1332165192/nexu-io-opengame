@@ -109,13 +109,13 @@ describe('ArtifactDeliverableCard', () => {
     await act(async () => playBtn.click());
     expect(onOpenArtifactId).toHaveBeenCalledWith('game:g-42');
 
-    // Export ZIP hits /motion-api/games/g-42/export and notifies user
+    // Export ZIP hits /cloud-api/games/g-42/export and notifies user
     const exportBtn = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-deliverable-btn')].find(b =>
       b.textContent?.includes('Export ZIP'),
     )!;
     await act(async () => exportBtn.click());
     await flush();
-    expect(fetchSpy).toHaveBeenCalledWith('/motion-api/games/g-42/export');
+    expect(fetchSpy).toHaveBeenCalledWith('/cloud-api/games/g-42/export');
     expect(createUrlSpy).toHaveBeenCalled();
     expect(onNotify).toHaveBeenCalledWith('Exported voxel-musou.zip', 'info');
 

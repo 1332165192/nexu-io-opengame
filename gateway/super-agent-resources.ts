@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { gameProjectsFor } from '../game-projects.ts';
+import { deploymentMode } from './agent-runtimes.ts';
 import { brandCatalogFile, type BrandCatalogEntry } from '../shared/brand-catalog.ts';
 import { assetMediaUrl, assetVersion, type LibraryAsset } from '../shared/asset-library.ts';
 import { CAPABILITY_DOMAINS } from '../shared/capability-hub.ts';
@@ -166,10 +167,15 @@ export async function collectWorkspaceResources(
   const maxResourceResults = 1000;
   const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(maxResourceResults, Math.floor(rawLimit))) : 60;
 
-  const wanted = requestedKinds(kind);
+  // The cloud Agent can only use the workspace's own games: other resources name local files and
+  // services its sandbox cannot reach (OPEND-6095).
+  const cloud = deploymentMode() === 'cloud';
+  const wanted = cloud
+    ? new Set(requestedKinds(kind).has('game-project') ? ['game-project'] : [])
+    : requestedKinds(kind);
   const wantsAssets = wanted.has('asset');
-  const cachedCounts = kind !== 'all' ? readTimed(dynamicCountCache.get(dirKey)) : undefined;
-  const needAllCounts = !cachedCounts;
+  const cachedCounts = kind !== 'all' && !cloud ? readTimed(dynamicCountCache.get(dirKey)) : undefined;
+  const needAllCounts = !cachedCounts && !cloud;
 
   const [
     assetsRes,
@@ -242,7 +248,9 @@ export async function collectWorkspaceResources(
   const motionProjects = motionProjectsRes.status === 'fulfilled' && motionProjectsRes.value ? motionProjectsRes.value : null;
   const gatewayStatus = gatewayStatusRes.status === 'fulfilled' ? gatewayStatusRes.value : null;
   const modelsResult = modelsRes.status === 'fulfilled' ? modelsRes.value : null;
-  const gamesResult = gamesRes.status === 'fulfilled' ? gamesRes.value : null;
+  const gamesResult = gamesRes.status === 'fulfilled' && gamesRes.value
+    ? { ...gamesRes.value, games: cloud ? gamesRes.value.games.filter(game => game.source === 'mine') : gamesRes.value.games }
+    : null;
 
   const counts: SuperAgentResourceCounts = {
     assets: assets?.unfilteredTotal ?? cachedCounts?.assets ?? 0,
@@ -257,12 +265,12 @@ export async function collectWorkspaceResources(
     mediaProvidersAvailable: gatewayStatus
       ? gatewayStatus.providers.filter(provider => provider.available).length
       : cachedCounts?.mediaProvidersAvailable ?? 0,
-    workflows: scenarioDefinitions.length,
+    workflows: cloud ? 0 : scenarioDefinitions.length,
     models: modelsResult?.total ?? cachedCounts?.models ?? 0,
     games: gamesResult?.games.length ?? cachedCounts?.games ?? 0,
   };
 
-  if (kind === 'all') {
+  if (kind === 'all' && !cloud) {
     dynamicCountCache.set(dirKey, writeTimed(counts, DYNAMIC_SUMMARY_TTL_MS));
   }
 

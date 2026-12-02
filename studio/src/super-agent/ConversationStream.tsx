@@ -54,6 +54,8 @@ import {
   composeBrief,
   coverUrl,
   gameApi,
+  gameRemixIntent,
+  isPlayableRemixDraft,
   genreLabels,
   genrePlaceholders,
   rememberInstruction,
@@ -108,6 +110,7 @@ import {
   type ModeComposerOptions,
 } from './ModeComposerControls';
 import { CreationHome } from './CreationHome';
+import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { GamePublishThread, GamePublishTurnEntries, partitionPublishEntries } from './gamePublish/GamePublishThread';
 import { gamePublishActions, useGamePublishThread, usePublishForChat } from './gamePublish/gamePublishStore';
 
@@ -170,8 +173,27 @@ type MinimalFsEntry = {
   createReader?: () => { readEntries: (success: (entries: MinimalFsEntry[]) => void, error?: (err: unknown) => void) => void };
 };
 
-async function collectDroppedFiles(dataTransfer: DataTransfer | null): Promise<File[]> {
-  if (!dataTransfer) return [];
+/** A file to upload with its path inside the picked or dropped folder (its name when it was not in one). */
+type PendingUpload = { file: File; path: string };
+
+/** Files a turn can carry at most; the server refuses more. */
+const MAX_TURN_ATTACHMENTS = 30;
+/** How many dropped entries are looked at to count what did not fit. */
+const MAX_DROP_SCAN = 2000;
+
+function pendingUploads(input: File[] | FileList): PendingUpload[] {
+  return Array.from(input).map(file => ({
+    file,
+    path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+  }));
+}
+
+/**
+ * The files of a drop, folders walked recursively, keeping each file's folder path. Only the first
+ * `MAX_TURN_ATTACHMENTS` are read; `skipped` counts the rest so the user can be told.
+ */
+async function collectDroppedFiles(dataTransfer: DataTransfer | null): Promise<{ uploads: PendingUpload[]; skipped: number }> {
+  if (!dataTransfer) return { uploads: [], skipped: 0 };
   const items = dataTransfer.items ? Array.from(dataTransfer.items) : [];
   const entryGetters = items
     .map(item => (typeof (item as unknown as { webkitGetAsEntry?: () => MinimalFsEntry | null }).webkitGetAsEntry === 'function'
@@ -180,43 +202,55 @@ async function collectDroppedFiles(dataTransfer: DataTransfer | null): Promise<F
     .filter((entry): entry is MinimalFsEntry => Boolean(entry));
 
   if (entryGetters.length > 0) {
-    const collected: File[] = [];
-    const maxFiles = 30;
+    const collected: PendingUpload[] = [];
+    let skipped = 0;
+    let scanned = 0;
     const readEntry = async (entry: MinimalFsEntry, prefix = ''): Promise<void> => {
-      if (collected.length >= maxFiles) return;
+      if (scanned >= MAX_DROP_SCAN) return;
+      scanned += 1;
       if (entry.isFile && typeof entry.file === 'function') {
+        if (collected.length >= MAX_TURN_ATTACHMENTS) {
+          skipped += 1;
+          return;
+        }
         const file = await new Promise<File | null>(resolve => {
           entry.file!(f => resolve(f), () => resolve(null));
         });
-        if (file) {
-          const nextName = prefix ? `${prefix}/${file.name}` : file.name;
-          collected.push(nextName !== file.name ? new File([file], nextName, { type: file.type, lastModified: file.lastModified }) : file);
-        }
+        if (file) collected.push({ file, path: prefix ? `${prefix}/${file.name}` : file.name });
         return;
       }
       if (entry.isDirectory && typeof entry.createReader === 'function') {
         const reader = entry.createReader();
         const dirPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
-        while (collected.length < maxFiles) {
+        while (scanned < MAX_DROP_SCAN) {
           const batch = await new Promise<MinimalFsEntry[]>(resolve => {
             reader.readEntries(entries => resolve(entries), () => resolve([]));
           });
           if (!batch.length) break;
-          for (const child of batch) {
-            if (collected.length >= maxFiles) break;
-            await readEntry(child, dirPrefix);
-          }
+          for (const child of batch) await readEntry(child, dirPrefix);
         }
       }
     };
-    for (const entry of entryGetters) {
-      if (collected.length >= maxFiles) break;
-      await readEntry(entry);
-    }
-    if (collected.length > 0) return collected;
+    for (const entry of entryGetters) await readEntry(entry);
+    if (collected.length > 0) return { uploads: collected, skipped };
   }
 
-  return dataTransfer.files ? Array.from(dataTransfer.files).slice(0, 30) : [];
+  const files = dataTransfer.files ? pendingUploads(dataTransfer.files) : [];
+  return { uploads: files.slice(0, MAX_TURN_ATTACHMENTS), skipped: Math.max(0, files.length - MAX_TURN_ATTACHMENTS) };
+}
+
+/**
+ * The request ID for a game conversation's first send. Creating the game, creating the conversation and
+ * sending the first turn all carry it, so resending the same input after a lost answer finds the same game,
+ * conversation and turn instead of creating new ones. Changed input gets a new ID.
+ */
+function firstSendRequestId(ref: { current: { id: string; key: string } | null }, key: string): string {
+  if (ref.current?.key === key) return ref.current.id;
+  const id = `og-first:${typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`}`;
+  ref.current = { id, key };
+  return id;
 }
 
 export function ConversationStream({
@@ -348,6 +382,8 @@ export function ConversationStream({
       overrideAttachments?: SuperAgentResourceAttachment[];
       initialArtifact?: Partial<SuperAgentArtifact>;
       followUpBehavior?: SuperAgentFollowUpMode;
+      /** One ID for creating the game, the conversation and the first turn, so a resend finds all three again. */
+      requestId?: string;
     },
   ) => Promise<boolean>;
   onUpdateQueued?: (
@@ -469,6 +505,8 @@ export function ConversationStream({
   const sampleAttachSeqRef = useRef(0);
   const pendingSampleUploadRef = useRef<Promise<void> | null>(null);
   const submittingRef = useRef(false);
+  /** The ID of the game conversation's first send; an identical resend reuses it (OPEND-6092). */
+  const firstSendRef = useRef<{ id: string; key: string } | null>(null);
   const activeMode = findSuperAgentMode(activeModeId);
   const headerPresentation = chat ? superAgentChatPresentation(chat) : {
     intent: activeMode?.id === 'design' && modeOptions.designFormat === 'image'
@@ -483,6 +521,7 @@ export function ConversationStream({
   modeOptionsRef.current = modeOptions;
   const layoutBeforeAdRef = useRef<ModeComposerOptions['gameOrientation'] | undefined>(undefined);
   const gameExampleDraftRef = useRef<string | null>(null);
+  const selectedRemix = useRef<ReturnType<typeof gameRemixIntent> | null>(null);
   const [templateRevision, setTemplateRevision] = useState(0);
   const updateModeOptions = useCallback((patch: Partial<ModeComposerOptions>) => {
     const current = modeOptionsRef.current;
@@ -545,7 +584,7 @@ export function ConversationStream({
     pendingHiddenInstructionsRef.current = draftSeed.hiddenInstructions?.trim() || undefined;
     pendingContextTagsRef.current = draftSeed.contextTags?.length ? draftSeed.contextTags : undefined;
     if (draftSeed.mode && !chat?.messages.length) {
-      enterMode(draftSeed.mode, draftSeed.designModule);
+      enterMode(draftSeed.mode, draftSeed.designModule, { gameTemplate: null });
     } else if (!draftSeed.mode) {
       setActiveModeId(null);
       setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
@@ -609,6 +648,8 @@ export function ConversationStream({
     if (picked.multiplayer) return;
     if (!chat?.messages.length) {
       setActiveModeId('game');
+      firstSendRef.current = null;
+      selectedRemix.current = gameRemixIntent(picked);
       updateModeOptions({ gameTemplate: picked });
     }
     setGameExampleDraft(getGameRemixPrompt(picked));
@@ -771,6 +812,7 @@ export function ConversationStream({
   useEffect(() => {
     if (homeVisit !== previousHomeVisit.current) {
       // A starter card can change the mode without changing the home URL.
+      firstSendRef.current = null;
       setActiveModeId(null);
       setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
     } else if (requestedMode && !chat?.messages.length) {
@@ -1149,6 +1191,7 @@ export function ConversationStream({
 
       if (!editingQueuedId && activeMode?.id === 'game' && !chat?.messages.length && !cappedAttachments.some(att => att.kind === 'game-project')) {
         const selectedTemplate = activeModeOptions.gameTemplate?.multiplayer ? null : activeModeOptions.gameTemplate;
+        const firstSendId = firstSendRequestId(firstSendRef, JSON.stringify([snapText.trim(), activeModeOptions, outgoingSegments, cappedAttachments]));
         setScaffoldingGame(true);
         let gameScaffoldSent = false;
         try {
@@ -1160,8 +1203,11 @@ export function ConversationStream({
                 ...(activeModeOptions.gameOrientation ? { orientation: activeModeOptions.gameOrientation } : {}),
               }
             : undefined;
+          if (selectedTemplate && !selectedTemplate.external && selectedRemix.current?.game !== selectedTemplate) {
+            selectedRemix.current = gameRemixIntent(selectedTemplate);
+          }
           const created = selectedTemplate && !selectedTemplate.external
-            ? await gameApi.remix(selectedTemplate.id, localRemixOverrides)
+            ? await selectedRemix.current!.copy({ ...localRemixOverrides, requestId: firstSendId })
             : await gameApi.create(
                 selectedTemplate?.external
                   ? {
@@ -1175,6 +1221,7 @@ export function ConversationStream({
                       orientation: activeModeOptions.gameOrientation
                         ?? (isPlayableAd(activeModeOptions) ? 'portrait' : selectedTemplate.orientation ?? 'landscape'),
                       playableAd: isPlayableAd(activeModeOptions),
+                      requestId: firstSendId,
                     }
                   : {
                       prompt: snapText.trim() || gameBrief,
@@ -1184,11 +1231,12 @@ export function ConversationStream({
                       multiplayer: false,
                       ...(effectiveGameOrientation(activeModeOptions) ? { orientation: effectiveGameOrientation(activeModeOptions)! } : {}),
                       playableAd: isPlayableAd(activeModeOptions),
+                      requestId: firstSendId,
                     },
               );
           rememberInstruction(created.game.id, created.agentInstruction);
           const displayTitle = localizedGameTitle(created.game, locale);
-          const ready = created.game.status === 'ready' || created.game.status === 'published';
+          const ready = created.game.status === 'ready' || created.game.status === 'published' || isPlayableRemixDraft(created.game);
           const userVisiblePrompt = snapText.trim()
             || (selectedTemplate
               ? t('Remix · {title}', { title: localizedGameTitle(selectedTemplate, locale) })
@@ -1266,14 +1314,23 @@ export function ConversationStream({
             mode: 'game',
             overrideAttachments: nextAttachments,
             ...(ready ? { initialArtifact: toGameArtifact(effectiveGameForInstructions, displayTitle) } : {}),
+            requestId: firstSendId,
           });
-          if (!ok) {
-            restoreComposerDraft(draftSnapshot);
-          }
+          if (ok) firstSendRef.current = null;
+          else restoreComposerDraft(draftSnapshot);
           return;
-        } catch {
+        } catch (error) {
           if (gameScaffoldSent) {
             restoreComposerDraft(draftSnapshot);
+            return;
+          }
+          if (selectedTemplate?.templatePublicationId) {
+            onError(error instanceof Error ? error.message : t('Could not remix template'));
+            return;
+          }
+          // The cloud has no prompt-only fallback: the game must exist before the Agent can work on it.
+          if (getCachedCloudDisklessMode()) {
+            onError(t('The game could not be created: {reason}', { reason: error instanceof Error && error.message ? error.message : String(error) }));
             return;
           }
           // Fall back to prompt prefix when offline or local game service is unavailable.
@@ -1500,18 +1557,31 @@ export function ConversationStream({
     }
   };
 
-  const handleFilesUpload = async (input: File[] | FileList | null) => {
-    const fileList = input ? Array.from(input).slice(0, 30) : [];
-    if (!fileList.length || uploading) return;
+  /**
+   * Uploads picked or dropped files. Only as many as still fit the message are added, and one failed file does
+   * not stop the others; the user is told which files were left out.
+   */
+  const handleFilesUpload = async (input: File[] | FileList | null, dropped?: { uploads: PendingUpload[]; skipped: number }) => {
+    const all = dropped?.uploads ?? (input ? pendingUploads(input) : []);
+    if (!all.length || uploading) return;
+    const room = Math.max(0, MAX_TURN_ATTACHMENTS - attachmentsRef.current.length);
+    const batch = all.slice(0, room);
+    const notAdded = all.length - batch.length + (dropped?.skipped ?? 0);
+    const notify = (message: string, tone: 'info' | 'error') => (onNotify ? onNotify(message, tone) : onError(message));
     setUploading(true);
     try {
       const added: SuperAgentResourceAttachment[] = [];
+      const failed: { name: string; reason: string }[] = [];
       let uploadedMedia = false;
-      for (const file of fileList) {
-        const attachment = await uploadSuperAgentFile(file);
-        if (attachment.kind === 'asset') uploadedMedia = true;
-        added.push(attachment);
-        composerRef.current?.insertMention(attachment, { replaceTrigger: false });
+      for (const { file, path } of batch) {
+        try {
+          const attachment = await uploadSuperAgentFile(file, path);
+          if (attachment.kind === 'asset') uploadedMedia = true;
+          added.push(attachment);
+          composerRef.current?.insertMention(attachment, { replaceTrigger: false });
+        } catch (error) {
+          failed.push({ name: path, reason: t(error instanceof Error && error.message ? error.message : 'Could not upload file') });
+        }
       }
       const next = [...attachmentsRef.current];
       for (const item of added) {
@@ -1519,12 +1589,23 @@ export function ConversationStream({
           next.push(item);
         }
       }
-      onAttachmentsChange(next.slice(0, 30));
+      if (added.length) onAttachmentsChange(next.slice(0, MAX_TURN_ATTACHMENTS));
       if (uploadedMedia) onResourcesUploaded?.();
-      setMentionMenuOpen(false);
-      requestAnimationFrame(() => composerRef.current?.focus());
-    } catch (error) {
-      onError(error instanceof Error ? error.message : t('Could not upload file'));
+      // These name the user's own files, so they go through the authored-feedback toast; the toast translates
+      // the sentence and keeps the file names (see studio/src/i18n/systemMessages.ts).
+      if (failed.length) {
+        const shown = failed.slice(0, 3).map(item => `${item.name} (${item.reason})`).join('; ');
+        notify(failed.length > 3
+          ? `${failed.length} files were not uploaded: ${shown}, and more`
+          : `${failed.length} files were not uploaded: ${shown}`, 'error');
+      }
+      if (notAdded > 0) {
+        notify(`A message can carry ${MAX_TURN_ATTACHMENTS} files; ${notAdded} more were not added`, 'error');
+      }
+      if (added.length) {
+        setMentionMenuOpen(false);
+        requestAnimationFrame(() => composerRef.current?.focus());
+      }
     } finally {
       setUploading(false);
       if (uploadInputRef.current) uploadInputRef.current.value = '';
@@ -1539,6 +1620,8 @@ export function ConversationStream({
     updateModeOptions(patch);
     if (!hasGameLanding) return;
     if (patch.gameTemplate !== undefined) {
+      firstSendRef.current = null;
+      selectedRemix.current = patch.gameTemplate ? gameRemixIntent(patch.gameTemplate) : null;
       setGameExampleDraft(patch.gameTemplate ? getGameRemixPrompt(patch.gameTemplate) : '');
     } else if (!hasRemix && patch.gameGenre !== undefined) {
       setGameExampleDraft(patch.gameGenre ? t(genrePlaceholders[patch.gameGenre]) : '');
@@ -1626,7 +1709,7 @@ export function ConversationStream({
         event.preventDefault();
         setDragging(false);
         if (hasPendingApproval) return;
-        void collectDroppedFiles(event.dataTransfer).then(files => handleFilesUpload(files));
+        void collectDroppedFiles(event.dataTransfer).then(dropped => handleFilesUpload(null, dropped));
       }}
     >
       {dragging && (

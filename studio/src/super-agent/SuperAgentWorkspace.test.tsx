@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import type { GameCard } from '../../../shared/game-contract';
 import type { SuperAgentArtifact, SuperAgentChat, SuperAgentChatSummary, SuperAgentResourceCatalog } from '../../../shared/super-agent';
 import { NearScreenIntersectionObserver } from '../hooks/intersectionObserverTestUtils';
@@ -23,6 +23,7 @@ import { resetGamePublishStore } from './gamePublish/gamePublishStore';
 import { clearSuperAgentCache, peekCachedSuperAgentChat } from './superAgentClient';
 import { designClient } from '../design/designClient';
 import { setClientCacheOverrideForTest } from '../utils/clientCacheMode';
+import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { setFollowUpBehavior } from '../utils/superAgentPreferences';
 import { resetAccountHandoffSessions } from './useAccountHandoff';
 
@@ -2190,7 +2191,7 @@ async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', loo
   const chatPath = `${SUPER_AGENT_API}/chats`;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
-    if (url === '/motion-api/games') return Response.json({ games: [game] });
+    if (url === '/cloud-api/games') return Response.json({ games: [game] });
     if (url === '/motion-api/settings/account') return Response.json({ state: 'signed-out' });
     if (url.startsWith(chatPath) && init?.method === 'POST') {
       postToChat(url, JSON.parse(String(init.body)));
@@ -2376,7 +2377,7 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
     if (url === `${SUPER_AGENT_API}/chats/${GAME_CHAT_ID}`) {
       return json({ conversation: gameChat });
     }
-    if (url === `/motion-api/games/${GAME_ID}/files`) {
+    if (url === `/cloud-api/games/${GAME_ID}/files`) {
       return json({
         files: [
           { path: 'vendor/three-helper.js', bytes: 128 },
@@ -2803,14 +2804,14 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
       return json({ conversation: { ...createdChat, state: 'running' } });
     }
     if (url === `${SUPER_AGENT_API}/chats/${GAME_CHAT_ID}`) return json({ conversation: createdChat });
-    if (url.endsWith('/motion-api/games') && method === 'GET') {
+    if (url.endsWith('/cloud-api/games') && method === 'GET') {
       const template = { ...communityGames[0], external: undefined, cover: null, source: 'template', playUrl: '/api/games/example/play/index.html' };
       return json({ games: [
         { ...template, id: 'legacy-arena', title: 'Legacy Arena', multiplayer: true, maxPlayers: 4 },
         ...Array.from({ length: 26 }, (_, i) => ({ ...template, id: `example-${i}`, title: `Example ${i + 1}` })),
       ] });
     }
-    if (url.endsWith('/motion-api/games') && method === 'POST') {
+    if (url.endsWith('/cloud-api/games') && method === 'POST') {
       createGameBody = JSON.parse(String(init?.body ?? '{}'));
       return json({
         game: {
@@ -3078,7 +3079,11 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
       multiplayer: false,
       orientation: 'portrait',
       playableAd: true,
+      requestId: expect.stringMatching(/^og-first:/),
     });
+    // One first-send ID for the game, the conversation and the turn, so a resend finds all three (OPEND-6092).
+    expect(createChatBody?.requestId).toBe(createGameBody.requestId);
+    expect(turnBody?.requestId).toBe(createGameBody.requestId);
     expect(createChatBody?.intent).toBe('game');
     expect(turnBody?.mode).toBe('game');
     expect(turnBody?.attachments?.some((att: any) => att.kind === 'game-project' && att.id === CREATED_GAME_ID)).toBe(true);
@@ -3846,7 +3851,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
         }],
       });
     }
-    if (url.includes('/motion-api/games')) return jsonResponse({ games: [] });
+    if ((url.includes('/motion-api/games') || url.includes('/cloud-api/games'))) return jsonResponse({ games: [] });
     return jsonResponse({});
   });
 
@@ -4121,11 +4126,110 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(container.querySelector('.om-sa-viewer')).toBeNull();
 });
 
-it('forwards explicit composer parameter overrides when remixing a local built-in game template', async () => {
+const firstGamePublication = '55555555-5555-4555-8555-555555555555';
+const nextGamePublication = '66666666-6666-4666-8666-666666666666';
+
+it('copies the opened Prism trial immediately and sends later edits to that copy', async () => {
+  setCachedCloudDisklessMode(true);
+  onTestFinished(() => setCachedCloudDisklessMode(null));
+  const settings = window.happyDOM.settings;
+  const loadFrames = settings.enableIframePageLoading;
+  settings.enableIframePageLoading = false;
+  onTestFinished(() => { settings.enableIframePageLoading = loadFrames; });
+  const card = { ...communityGames[0], id: 'trial-lantern', title: 'Trial Lantern', genre: 'platformer' as const,
+    source: 'template' as const, external: undefined, multiplayer: false, templatePublicationId: firstGamePublication,
+    playUrl: '/api/games/trial-lantern/play/index.html' };
+  const copy = { ...card, id: 'my-trial-copy', title: 'My Trial Lantern', status: 'draft', source: 'mine', templatePublicationId: undefined,
+    remixOf: card.id, remixOfPublicationId: card.templatePublicationId, shelfProjectId: 'my-shelf-project' };
+  let catalogCard = card;
+  const requests: { templatePublicationId: string; requestId: string }[] = [];
+  const chatRequestIds: string[] = [];
+  let turn: { requestId: string; attachments: { kind: string; id: string }[] } | undefined;
+  let chat: SuperAgentChat = { ...sampleChat, id: '4ae7bcbc-ae79-40bd-97d9-563f71df4794', state: 'idle', intent: 'game', messages: [], approvals: [], artifacts: [] };
+  const fallback = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input, init) => {
+    const url = String(input);
+    if (url === '/cloud-api/games') return Response.json({ games: [catalogCard, copy], templateSource: 'prism' });
+    if (url.startsWith('/cloud-api/games?')) return Response.json({ games: [catalogCard], counts: { all: 1 }, total: 1, nextOffset: null });
+    if (url === `/cloud-api/games/${card.id}/card`) return Response.json(catalogCard);
+    if (url === `/cloud-api/games/${card.id}/card?templatePublicationId=${firstGamePublication}`) return Response.json(card);
+    if (url === `/cloud-api/games/${copy.id}/card`) return Response.json(copy);
+    if (url === `/cloud-api/games/${card.id}/remix`) {
+      requests.push(JSON.parse(String(init?.body)));
+      if (requests.length === 1) return Response.json({ error: 'Retry the copy' }, { status: 503 });
+      return Response.json({ game: requests.length === 2 ? copy : { ...copy, id: 'second-trial-copy' }, agentInstruction: 'Edit the independent game.' });
+    }
+    if (url === `${SUPER_AGENT_API}/chats` && init?.method === 'POST') {
+      const { initialArtifact, requestId } = JSON.parse(String(init.body));
+      chatRequestIds.push(requestId);
+      if (chatRequestIds.length === 1) return Response.json({ error: 'Retry the chat' }, { status: 503 });
+      chat = { ...chat, artifacts: [{ ...initialArtifact, createdAt: 1, updatedAt: 1 }] };
+      return Response.json({ conversation: chat });
+    }
+    if (url === `${SUPER_AGENT_API}/chats/${chat.id}`) return Response.json({ conversation: chat });
+    if (url.endsWith('/turn') && init?.method === 'POST') {
+      turn = JSON.parse(String(init.body));
+      return Response.json({ conversation: chat });
+    }
+    return fallback(input, init);
+  });
+  await act(async () => root.render(<I18nProvider initialLocale="en"><SuperAgentWorkspace active chatId={null} requestedMode="game" requestedGameId={card.id}
+    onChatIdChange={vi.fn()} onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()}
+    onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()} /></I18nProvider>));
+  await flush();
+  await flush();
+  const rail = container.querySelector<HTMLButtonElement>('.om-gf-rail-item[data-action="remix"] button')!;
+  expect(rail).toBeTruthy();
+  expect(container.querySelector('.om-sa-viewer iframe')?.getAttribute('src')).toContain(`templatePublicationId=${firstGamePublication}`);
+  expect(requests).toHaveLength(0);
+  catalogCard = { ...card, templatePublicationId: nextGamePublication };
+  await act(async () => { rail.click(); rail.click(); });
+  expect(requests).toEqual([{ templatePublicationId: firstGamePublication, requestId: expect.any(String) }]);
+  const toolbar = container.querySelector<HTMLButtonElement>('.om-sa-game-use-btn')!;
+  await act(async () => toolbar.click());
+  await flush();
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual(requests[0]);
+  await act(async () => toolbar.click());
+  await flush();
+  expect(requests).toHaveLength(2);
+  expect(chatRequestIds).toEqual([requests[0].requestId, requests[0].requestId]);
+  expect(chat.artifacts[0]).toMatchObject({ projectId: copy.id, url: `/motion-api/games/${copy.id}/play/index.html` });
+  expect(container.querySelector('.om-sa-viewer')?.textContent).toContain(copy.title);
+  expect(container.querySelector('.om-sa-viewer iframe')?.getAttribute('src')).toContain(`/games/${copy.id}/play/index.html`);
+  expect(turn).toBeUndefined();
+  await typeInComposer(getComposerEditor(container), 'Make the lantern blue.');
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!.click());
+  await flush();
+  expect(turn?.attachments).toEqual([expect.objectContaining({ kind: 'game-project', id: copy.id })]);
+  expect(turn?.requestId).not.toBe(requests[0].requestId);
+  expect(requests).toHaveLength(2);
+  const switcher = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+  await act(async () => switcher.click());
+  await flush();
+  const original = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-tab-select')].find(button => button.textContent?.includes(card.title) && !button.textContent?.includes(copy.title))!;
+  await act(async () => original.click());
+  await flush();
+  expect(container.querySelector('.om-sa-viewer iframe')?.getAttribute('src')).toContain(`templatePublicationId=${firstGamePublication}`);
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-game-use-btn')!.click());
+  await flush();
+  expect(requests).toHaveLength(3);
+  expect(requests[2].templatePublicationId).toBe(firstGamePublication);
+  expect(requests[2].requestId).not.toBe(requests[0].requestId);
+  expect(chatRequestIds[2]).toBe(requests[2].requestId);
+  expect(chat.artifacts[0].projectId).toBe('second-trial-copy');
+});
+
+it.each([undefined, firstGamePublication])('forwards composer remix options for publication %s and keeps the selection through retry', async (publication) => {
+  if (publication) {
+    setCachedCloudDisklessMode(true);
+    onTestFinished(() => setCachedCloudDisklessMode(null));
+  }
   const REMIX_CHAT_ID = '22222222-2222-2222-2222-222222222222';
   const REMIXED_GAME_ID = '33333333-3333-3333-3333-333333333333';
   const localTemplate = {
     id: 'local-lantern-hop',
+    templatePublicationId: publication,
     title: 'Lantern Hop',
     description: 'Leap across lantern rooftops at dusk.',
     genre: 'platformer',
@@ -4151,6 +4255,8 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
   };
   let remixEndpointCalls = 0;
   let remixRequestBody: any = null;
+  let retryId: string | undefined;
+  let chatRequestId: string | undefined;
   let turnBody: any = null;
   const createdChat: SuperAgentChat = {
     id: REMIX_CHAT_ID,
@@ -4173,6 +4279,7 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
     const url = String(input);
     const method = (init?.method || 'GET').toUpperCase();
     if (url.includes('/cloud-api/super-agent/chats') && method === 'POST' && !url.includes('/turn')) {
+      chatRequestId = JSON.parse(String(init?.body)).requestId;
       return jsonResponse({ conversation: createdChat });
     }
     if (url.includes(`/cloud-api/super-agent/chats/${REMIX_CHAT_ID}/turn`) && method === 'POST') {
@@ -4198,9 +4305,13 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
         }],
       });
     }
-    if (url.endsWith('/motion-api/games/local-lantern-hop/remix') && method === 'POST') {
+    if (url.endsWith('/cloud-api/games/local-lantern-hop/remix') && method === 'POST') {
       remixEndpointCalls += 1;
       remixRequestBody = JSON.parse(String(init?.body ?? '{}'));
+      if (publication && remixEndpointCalls === 1) {
+        retryId = remixRequestBody.requestId;
+        return jsonResponse({ error: 'Copy interrupted' }, 503);
+      }
       return jsonResponse({
         game: {
           ...localTemplate,
@@ -4213,7 +4324,9 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
         agentInstruction: 'Use openmotion_game_* tools to remix Lantern Hop.',
       });
     }
-    if (url.includes('/motion-api/games')) return jsonResponse({ games: [localTemplate] });
+    if (url.startsWith('/cloud-api/games?')) return jsonResponse({ games: [localTemplate], publicationId: localTemplate.templatePublicationId,
+      counts: { all: 1, 'genre:platformer': 1 }, total: 1, nextOffset: null });
+    if (url.includes('/cloud-api/games')) return jsonResponse({ games: [localTemplate] });
     return jsonResponse({});
   });
 
@@ -4248,6 +4361,15 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
   expect(localRemixBtn).toBeTruthy();
   await act(async () => localRemixBtn.click());
   await flush();
+  expect(remixEndpointCalls).toBe(0);
+  if (publication) {
+    localTemplate.templatePublicationId = nextGamePublication;
+    const all = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')].find(tab => tab.textContent?.includes('All games'))!;
+    await act(async () => all.click());
+    await flush();
+    expect(container.querySelector('.om-sa-game-tile-remix')?.textContent).toBe('Remix');
+    expect(container.querySelector('.om-sa-game-remix-chip')?.textContent).toContain(localTemplate.title);
+  }
 
   // Top bar stays neutral until the user explicitly chooses overrides
   const topBar = container.querySelector('.om-sa-composer-top-bar')!;
@@ -4271,11 +4393,22 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
   // Send the editable default prompt and forward explicit overrides in the hidden instructions and context tags.
   const sendBtn = container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!;
   expect(sendBtn.disabled).toBe(false);
-  await act(async () => sendBtn.click());
+  await act(async () => { sendBtn.click(); sendBtn.click(); });
   await flush();
 
   expect(remixEndpointCalls).toBe(1);
-  expect(remixRequestBody).toEqual({ style: 'pixel', orientation: 'portrait' });
+  if (publication) {
+    expect(turnBody).toBeNull();
+    expect(retryId).toMatch(/^og-first:/);
+    await act(async () => sendBtn.click());
+    await flush();
+    expect(remixEndpointCalls).toBe(2);
+    expect(remixRequestBody.requestId).toBe(retryId);
+  }
+  expect(remixRequestBody).toEqual({ style: 'pixel', orientation: 'portrait', ...(publication ? { templatePublicationId: publication } : {}), requestId: expect.stringMatching(/^og-first:/) });
+  expect(turnBody.attachments).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'game-project', id: REMIXED_GAME_ID })]));
+  expect(chatRequestId).toBe(remixRequestBody.requestId);
+  expect(turnBody?.requestId).toBe(remixRequestBody.requestId);
   expect(turnBody?.text).toBe('Make a game based on Lantern Hop.');
   expect(turnBody?.hiddenInstructions).toContain('Requested remix overrides: Style: Pixel art, Layout: Portrait (9:16).');
   expect(turnBody?.hiddenInstructions).toContain('style=pixel');
@@ -4362,7 +4495,7 @@ it('sends built-in template instant-delivery vs in-place-edit inference signals 
         }],
       });
     }
-    if (url.endsWith('/motion-api/games/local-sky-lantern-dash/remix') && method === 'POST') {
+    if (url.endsWith('/cloud-api/games/local-sky-lantern-dash/remix') && method === 'POST') {
       remixRequestBody = JSON.parse(String(init?.body ?? '{}'));
       return jsonResponse({
         game: {
@@ -4376,7 +4509,7 @@ it('sends built-in template instant-delivery vs in-place-edit inference signals 
         agentInstruction: `This workspace game ${REMIXED_GAME_ID} is a remix game copied from a complete, playable built-in template.`,
       });
     }
-    if (url.includes('/motion-api/games')) return jsonResponse({ games: [localTemplate] });
+    if ((url.includes('/motion-api/games') || url.includes('/cloud-api/games'))) return jsonResponse({ games: [localTemplate] });
     return jsonResponse({});
   });
 
@@ -4415,7 +4548,8 @@ it('sends built-in template instant-delivery vs in-place-edit inference signals 
     await act(async () => sendBtn.click());
     await flush();
 
-    expect(remixRequestBody).toEqual({});
+    expect(remixRequestBody).toEqual({ requestId: expect.stringMatching(/^og-first:/) });
+    expect(turnBody?.requestId).toBe(remixRequestBody.requestId);
     expect(turnBody?.text).toBe('Make a game based on Sky Lantern Dash.');
     expect(turnBody?.hiddenInstructions).toContain('No template parameters were overridden.');
     expect(turnBody?.hiddenInstructions).toContain('The user did not write custom modification text in this turn.');
@@ -4935,10 +5069,10 @@ it('SuperAgentWorkspace shows task project directory in header and opens changed
     if (url === `${SUPER_AGENT_API}/chats/${GAME_TREE_CHAT_ID}`) {
       return json({ conversation: chatPayload });
     }
-    if (url.includes('/motion-api/games/catalog')) {
+    if (url.includes('/cloud-api/games/catalog')) {
       return json({ games: [{ id: 'game-neon-1', title: 'Neon Runner', status: 'ready', source: 'mine', genre: 'arcade', multiplayer: false }] });
     }
-    if (url.includes('/motion-api/games/game-neon-1/files')) {
+    if (url.includes('/cloud-api/games/game-neon-1/files')) {
       return json({ files: [{ path: 'index.html', bytes: 64 }, { path: 'style.css', bytes: 42 }] });
     }
     if (url.includes('/motion-api/games/game-neon-1/play/style.css')) {
@@ -7189,6 +7323,82 @@ it('uploads arbitrary non-media files via file input, drag-and-drop, and clipboa
   expect(inlineTitles).toEqual(['spec.md', 'tokens.json', 'metrics.csv']);
 });
 
+it('keeps folder paths of a dropped folder, uploads the rest when one file fails and says which files were left out', async () => {
+  clearSuperAgentCache();
+  const uploads: { name: string; path: string }[] = [];
+
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    if (url.startsWith('/cloud-api/settings/agents')) {
+      return json({ agents: [{ id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [] }] });
+    }
+    if (url.startsWith(`${SUPER_AGENT_API}/resources`)) return json(sampleResources);
+    if (url === `${SUPER_AGENT_API}/chats`) return json({ conversations: [] });
+    if (url === `${SUPER_AGENT_API}/uploads` && init?.method === 'POST') {
+      const headers = new Headers(init.headers);
+      const name = decodeURIComponent(headers.get('X-File-Name') || '');
+      const path = decodeURIComponent(headers.get('X-File-Path') || '');
+      uploads.push({ name, path });
+      if (name === 'huge.bin') return json({ error: 'Uploaded file exceeds 50 MB limit' }, 413);
+      return json({
+        attachment: { id: `up-${uploads.length}`, kind: 'file', title: path, subtitle: 'Uploaded file', rootKey: 'upload', filePath: path },
+      });
+    }
+    return json({});
+  }) as any;
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <SuperAgentWorkspace
+          active
+          chatId={null}
+          onChatIdChange={vi.fn()}
+          onOpenDesignProject={vi.fn()}
+          onOpenMotionProject={vi.fn()}
+          onOpenAsset={vi.fn()}
+          onOpenBrandKit={vi.fn()}
+          onOpenAgentSettings={vi.fn()}
+          onOpenMcp={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+
+  type Entry = { isFile: boolean; isDirectory: boolean; name: string; file?: (ok: (file: File) => void) => void; createReader?: () => { readEntries: (ok: (entries: Entry[]) => void) => void } };
+  const file = (name: string): Entry => ({ isFile: true, isDirectory: false, name, file: ok => ok(new File(['{}'], name, { type: 'application/json' })) });
+  const folder = (name: string, children: Entry[]): Entry => ({
+    isFile: false,
+    isDirectory: true,
+    name,
+    createReader: () => {
+      let done = false;
+      return { readEntries: ok => { ok(done ? [] : children); done = true; } };
+    },
+  });
+  const levels = folder('levels', [folder('one', [file('map.json')]), folder('two', [file('map.json')]), file('huge.bin')]);
+  const streamEl = container.querySelector<HTMLElement>('.om-sa-stream')!;
+  await act(async () => {
+    const dropEv = new Event('drop', { bubbles: true, cancelable: true }) as unknown as DragEvent;
+    Object.defineProperty(dropEv, 'dataTransfer', { value: { items: [{ webkitGetAsEntry: () => levels }], files: [], types: ['Files'] } });
+    streamEl.dispatchEvent(dropEv);
+    await flush();
+  });
+  await flush();
+
+  expect(uploads).toEqual([
+    { name: 'map.json', path: 'levels/one/map.json' },
+    { name: 'map.json', path: 'levels/two/map.json' },
+    { name: 'huge.bin', path: 'levels/huge.bin' },
+  ]);
+  const inlineTitles = [...container.querySelectorAll('.om-sa-composer .om-sa-inline-mention')].map(el => el.textContent?.trim());
+  expect(inlineTitles).toEqual(['levels/one/map.json', 'levels/two/map.json']);
+  expect(document.body.textContent).toContain('1 files were not uploaded: levels/huge.bin (Uploaded file exceeds 50 MB limit)');
+});
+
 it('renders clickable inline mention chips in UserMessageBubble, previews workspace files in draft mode without creating a chat, and switches referenced conversations', async () => {
   clearSuperAgentCache();
   const REF_CHAT_ID = '88888888-8888-4888-8888-888888888888';
@@ -8720,7 +8930,7 @@ it('shows building overlay only while the chat is actively running and defaults 
 
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    if ((url.includes('/motion-api/games') || url.includes('/api/games')) && !url.includes('/play/')) {
+    if (((url.includes('/motion-api/games') || url.includes('/cloud-api/games')) || url.includes('/api/games')) && !url.includes('/play/')) {
       return json({
         games: [
           {
@@ -8883,7 +9093,7 @@ it('keeps the game building overlay mounted while a chat is waiting on approval'
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     if (url.includes(`${SUPER_AGENT_API}/chats/${waitingChatId}`)) return Response.json({ conversation: waitingChat });
     if (url.includes(`${SUPER_AGENT_API}/chats`)) return Response.json({ conversations: [summarizeSuperAgentChat(waitingChat)] });
-    if ((url.includes('/motion-api/games') || url.includes('/api/games')) && !url.includes('/play/')) {
+    if (((url.includes('/motion-api/games') || url.includes('/cloud-api/games')) || url.includes('/api/games')) && !url.includes('/play/')) {
       return Response.json({
         games: [
           {
@@ -9000,7 +9210,7 @@ it('opens the Artifact Viewer publish panel directly from the game deliverable h
     if (url === `${SUPER_AGENT_API}/chats/${chatId}` && init?.method === 'PATCH') {
       return json({ conversation: chat });
     }
-    if (url === '/motion-api/games') {
+    if (url === '/cloud-api/games') {
       return json({
         games: [
           {

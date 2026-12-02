@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.10
 # Multi-target container build for OpenMotion cloud services.
 # Node version matches .github/workflows/ci.yml.
 ARG NODE_VERSION=26.11.1
@@ -9,8 +9,11 @@ ARG NODE_VERSION=26.11.1
 FROM node:${NODE_VERSION}-bookworm-slim AS deps-build
 WORKDIR /app
 
-COPY package.json package-lock.json .npmrc ./
-RUN npm ci --no-audit --no-fund
+COPY package.json package-lock.json ./
+RUN --mount=type=secret,id=npm_registry,env=OPENGAME_NPM_REGISTRY,required=true \
+    --mount=type=cache,target=/root/.npm \
+    --mount=type=bind,source=scripts/cloud-npm-ci.sh,target=/cloud-npm-ci.sh \
+    sh /cloud-npm-ci.sh
 
 COPY . .
 ARG STUDIO_SOURCEMAP=false
@@ -69,8 +72,11 @@ RUN apt-get update \
 
 WORKDIR /app
 
-COPY package.json package-lock.json .npmrc ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+COPY package.json package-lock.json ./
+RUN --mount=type=secret,id=npm_registry,env=OPENGAME_NPM_REGISTRY,required=true \
+    --mount=type=cache,target=/root/.npm \
+    --mount=type=bind,source=scripts/cloud-npm-ci.sh,target=/cloud-npm-ci.sh \
+    sh /cloud-npm-ci.sh --omit=dev
 
 # Application source, migrations, skills, design-system, and runtime helpers.
 COPY src/ ./src/

@@ -9,19 +9,20 @@
  *   written to the conversation before Pilot is called. Pilot deduplicates by this ID, so a create whose
  *   result was lost is retried with the same ID on the next turn and returns the same session.
  * - A new session is started only when the conversation has none (first turn, or compaction cleared it),
- *   when this turn works on a different game, or when sending the turn's input finds that Pilot no longer
- *   has the session (`rebuildSession`). Timeouts and unavailability never start a new session, because a
- *   new session loses the conversation's context.
+ *   when the game or its Shelf project changes, or when Pilot no longer has a usable session.
+ *   Shelf-backed sessions must attest their project before each turn. Timeouts and unavailability
+ *   preserve the current session because a new session loses the conversation's context.
  * - A new session's first input carries a local summary of the earlier conversation (`sessionSummary`).
  *
  * Sending the turn's input belongs to OPEND-5966, which calls these functions. Functions throw
  * `PilotSessionError` with a `code` the caller maps to a message.
  */
 import { randomUUID } from 'node:crypto';
-import type { PilotClient } from '@powerformer-internal/pilot-sdk';
+import type { PilotClient, SessionConfig } from '@powerformer-internal/pilot-sdk';
 import type { SuperAgentChat, SuperAgentPilotSession } from '../../../shared/super-agent.ts';
 import { conversationDigest } from '../../conversation-digest.ts';
 import { pilotClient } from './client.ts';
+import { attachedGameId } from './attachments.ts';
 import { buildPilotInstructions, PILOT_INSTRUCTIONS_VERSION } from './instructions.ts';
 import { splitModelValue } from './models.ts';
 
@@ -50,7 +51,7 @@ export type PilotSession = {
 };
 
 /** The Pilot SDK client calls used for a cloud turn. */
-export type PilotSessionsClient = Pick<PilotClient, 'createSession' | 'sendInput' | 'getInput' | 'waitForInput'>;
+export type PilotSessionsClient = Pick<PilotClient, 'createSession' | 'getSession' | 'sendInput' | 'cancel' | 'getInput' | 'waitForInput' | 'events' | 'readHistory'>;
 
 /** Session management as used by the turn runner (OPEND-5966). */
 export interface PilotSessions {
@@ -62,7 +63,7 @@ export interface PilotSessions {
   createPilotClient(turn: PilotTurn): PilotSessionsClient;
 }
 
-export type PilotSessionErrorCode = 'game_not_found' | 'model_unavailable' | 'pilot_unavailable' | 'not_configured';
+export type PilotSessionErrorCode = 'game_not_found' | 'model_unavailable' | 'pilot_unavailable' | 'not_configured' | 'project_binding_unverified';
 
 export class PilotSessionError extends Error {
   readonly code: PilotSessionErrorCode;
@@ -94,15 +95,41 @@ function errorCode(error: unknown): string | undefined {
 }
 
 /** The game store rejects a missing or malformed game ID with a `GameError`, which carries an HTTP status. */
-function isGameStoreError(error: unknown): boolean {
+function isGameStoreError(error: unknown): error is Error & { status: number } {
   return error instanceof Error && typeof (error as { status?: unknown }).status === 'number';
 }
 
 async function storeGame(workspaceDir: string, gameId: string): Promise<PilotSessionGame> {
   const { gameProjectsFor } = await import('../../../game-projects.ts');
-  // Only the workspace's own games: templates and other workspaces' games are not bound to sessions.
-  const located = await gameProjectsFor(workspaceDir).locate(gameId, true);
-  return { gameId: located.resolvedId };
+  const games = gameProjectsFor(workspaceDir);
+  const located = await games.locate(gameId, true);
+  const project = await games.shelfProject(located.resolvedId);
+  return { gameId: located.resolvedId, ...(project ? { shelfProjectId: project.projectId } : {}) };
+}
+
+function sameGame(record: SuperAgentPilotSession, game?: PilotSessionGame): boolean {
+  return record.gameId === game?.gameId && record.shelfProjectId === game?.shelfProjectId;
+}
+
+async function verifyProject(client: PilotSessionsClient, sessionId: string, shelfProjectId: string, signal: AbortSignal) {
+  const status = await client.getSession(sessionId, signal);
+  if (status.sessionId !== sessionId || status.project?.shelfProjectId !== shelfProjectId) {
+    throw new PilotSessionError('project_binding_unverified', 'The cloud Agent could not confirm the Shelf project for this game.');
+  }
+}
+
+/** Pass the game's Shelf project so the Pilot sandbox mounts it. */
+function sessionConfig(
+  model: { provider: string; id: string },
+  instructions: string,
+  game: PilotSessionGame | undefined,
+): SessionConfig {
+  return {
+    modelProvider: model.provider,
+    modelId: model.id,
+    instructions,
+    ...(game?.shelfProjectId ? { project: { shelfProjectId: game.shelfProjectId } } : {}),
+  };
 }
 
 /** The Pilot create request ID of a conversation's session number. */
@@ -133,20 +160,24 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
       return await locateGame(gameId);
     } catch (error) {
       if (!isGameStoreError(error)) throw error;
+      if (error.status === 409) {
+        throw new PilotSessionError('project_binding_unverified', 'Could not verify the Shelf project for this workspace game.', { cause: error });
+      }
       if (!strict) return undefined;
       throw new PilotSessionError('game_not_found', "Could not find this conversation's game.", { cause: error });
     }
   }
 
   /**
-   * The game this turn works on: the game attached to the turn's message, else the game the session is bound
-   * to, else the latest game the conversation produced. Attached and bound games must exist in this workspace.
+   * The game this turn works on: the game attached to the turn's message (directly, or as the game of a preview
+   * annotation or its errors), else the game the session is bound to, else the latest game the conversation
+   * produced. Attached and bound games must exist in this workspace.
    */
   async function turnGame(turn: PilotTurn): Promise<PilotSessionGame | undefined> {
     const { chat } = turn;
     const message = turn.turnUserMessageId ? chat.messages.find(item => item.id === turn.turnUserMessageId) : undefined;
-    const attached = message?.attachments?.findLast(item => item.kind === 'game-project' && item.id);
-    if (attached) return findGame(attached.id, true);
+    const attached = attachedGameId(message?.attachments);
+    if (attached) return findGame(attached, true);
     const bound = chat.remote?.session?.gameId;
     if (bound) return findGame(bound, true);
     const produced = chat.artifacts.findLast(item => item.kind === 'game-project' && item.projectId);
@@ -165,7 +196,7 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
     const previous = chat.remote?.session;
     const resend = reason === 'retry'
       && previous?.pendingRequestId !== undefined
-      && previous.gameId === game?.gameId
+      && sameGame(previous, game)
       && previous.modelProvider === model.provider
       && previous.modelId === model.id
       && previous.instructionsVersion === PILOT_INSTRUCTIONS_VERSION;
@@ -193,8 +224,9 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
       try {
         deadline.throwIfAborted();
         const { sessionId } = await client
-          .createSession({ modelProvider: model.provider, modelId: model.id, instructions }, requestId)
+          .createSession(sessionConfig(model, instructions, game), requestId)
           .execute(deadline);
+        if (game?.shelfProjectId) await verifyProject(client, sessionId, game.shelfProjectId, deadline);
         delete record.pendingRequestId;
         chat.threadId = sessionId;
         await deps.persist(turn);
@@ -216,9 +248,13 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
           continue;
         }
         log('Pilot session not created', { chatId: chat.id, seq, reason, code: code ?? null });
-        if (code === 'unknown_model') {
+        if (code === 'unknown_model' || code === 'project_binding_unverified' || (game?.shelfProjectId && code === 'not_found')) {
+          // A deduplicated create would return the same unusable session after Pilot is upgraded.
           delete record.pendingRequestId;
           await deps.persist(turn);
+        }
+        if (error instanceof PilotSessionError) throw error;
+        if (code === 'unknown_model') {
           throw new PilotSessionError('model_unavailable', 'The selected cloud model is unavailable.', { cause: error });
         }
         if (code === 'invalid_address' || code === 'invalid_options') {
@@ -229,36 +265,54 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
     }
   }
 
+  async function rebuildSession(turn: PilotTurn): Promise<PilotSession> {
+    const game = await turnGame(turn);
+    const session = await create(turn, game, 'missing');
+    turn.chat.messages.push({
+      id: randomUUID(),
+      role: 'assistant',
+      text: PILOT_SESSION_RESTARTED_NOTICE,
+      createdAt: Date.now(),
+      status: 'completed',
+    });
+    await deps.persist(turn);
+    return session;
+  }
+
   return {
     async ensureSession(turn) {
-      requireClient();
+      const client = requireClient();
       const { chat } = turn;
       const game = await turnGame(turn);
       const current = chat.remote?.session;
-      if (chat.threadId && current && !current.pendingRequestId && current.gameId === game?.gameId) {
+      if (chat.threadId && current && !current.pendingRequestId && sameGame(current, game)) {
+        if (game?.shelfProjectId) {
+          const timeout = AbortSignal.timeout(deadlineMs);
+          const signal = turn.abortController?.signal;
+          try {
+            await verifyProject(client, chat.threadId, game.shelfProjectId, signal ? AbortSignal.any([signal, timeout]) : timeout);
+          } catch (error) {
+            signal?.throwIfAborted();
+            if (errorCode(error) === 'not_found') return rebuildSession(turn);
+            if (error instanceof PilotSessionError) {
+              chat.threadId = undefined;
+              await deps.persist(turn);
+              throw error;
+            }
+            throw new PilotSessionError('pilot_unavailable', 'The cloud Agent is unavailable.', { cause: error });
+          }
+        }
         return { sessionId: chat.threadId, fresh: false, ...(game ? { game } : {}) };
       }
       const reason: SessionReason = !current
         ? 'first'
         : current.pendingRequestId
           ? 'retry'
-          : current.gameId !== game?.gameId ? 'game-changed' : 'restarted';
+          : !sameGame(current, game) ? 'game-changed' : 'restarted';
       return create(turn, game, reason);
     },
 
-    async rebuildSession(turn) {
-      const game = await turnGame(turn);
-      const session = await create(turn, game, 'missing');
-      turn.chat.messages.push({
-        id: randomUUID(),
-        role: 'assistant',
-        text: PILOT_SESSION_RESTARTED_NOTICE,
-        createdAt: Date.now(),
-        status: 'completed',
-      });
-      await deps.persist(turn);
-      return session;
-    },
+    rebuildSession,
 
     async sessionSummary(turn) {
       try {

@@ -1,6 +1,6 @@
 import type { GameCard } from '../../../../shared/game-contract';
 import type { SuperAgentArtifact } from '../../../../shared/super-agent';
-import { bundledGames, communityGames } from '../../motion/game/gameCatalog';
+import { bundledGames, communityGames, gameTrialPublication } from '../../motion/game/gameCatalog';
 import type { GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishOpenInput } from './gamePublishStore';
 
@@ -16,6 +16,7 @@ export function isTrialGameArtifact(
   if (artifact?.kind !== 'game-project') return false;
   const projectId = artifact.projectId;
   if (!projectId) return true;
+  if (gameTrialPublication(artifact.url)) return true;
   if (catalogSource === 'template' || catalogSource === 'community') return true;
   return bundledGames.some(game => game.id === projectId)
     || communityGames.some(game => game.id === projectId);

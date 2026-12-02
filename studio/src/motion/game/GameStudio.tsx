@@ -22,7 +22,7 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { GameMasonry, interleavePortrait } from './GameMasonry';
 import { GameFeedStage } from './GameFeedStage';
 import { useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
-import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG } from './gameCatalog';
+import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameRemixIntent, gameSource, isIsolatedGameFrame, isPlayableRemixDraft, isTopEarningGame, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG } from './gameCatalog';
 import { buildGameContextTags, buildGameHiddenInstructions, buildGameUserPrompt, toGameArtifact, toGameCapabilityRef } from './gameSuperAgent';
 import { optionId as optionFilter } from '../reporting';
 import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown, reportGameHandoffShown, reportGameSearch } from './gameTracking';
@@ -31,7 +31,7 @@ import './gameStudio.css';
 
 type Menu = 'genre' | 'style' | 'setting';
 type Sort = 'relevance' | 'plays' | 'newest';
-const pending = (game: GameCard) => game.source === 'mine' && (game.status === 'draft' || game.status === 'building');
+const pending = (game: GameCard) => game.source === 'mine' && (game.status === 'draft' || game.status === 'building') && !isPlayableRemixDraft(game);
 
 /**
  * Game Studio. The page is the game market; the composer is docked at the bottom. Picking a genre, style and
@@ -71,7 +71,12 @@ export function GameStudio({
   // The open project is tracked by id so polling updates reach it.
   // ?game=<id> opens that game's detail page directly (used by links from Assets and Super Agent).
   const [openId, setOpenIdState] = useState<string | null>(() => initialGameId ?? new URLSearchParams(location.search).get('game'));
-  const setOpenId = (id: string | null) => {
+  const [trialCard, setTrialCard] = useState<GameCard | null>(null);
+  const remixIntent = useRef<ReturnType<typeof gameRemixIntent> | null>(null);
+  const remixPending = useRef(false);
+  const setOpenId = (id: string | null, card?: GameCard) => {
+    setTrialCard(card?.templatePublicationId ? card : null);
+    remixIntent.current = null;
     setOpenIdState(id);
     const url = new URL(location.href);
     if (id) url.searchParams.set('game', id); else url.searchParams.delete('game');
@@ -167,12 +172,16 @@ export function GameStudio({
   };
   const started = (
     created: GameCreated,
-    options?: { builtInTemplateRemix?: boolean },
+    options?: { builtInTemplateRemix?: boolean; openCopy?: boolean },
   ): 'super_agent' | 'detail' => {
     rememberInstruction(created.game.id, created.agentInstruction);
     statuses.current.set(created.game.id, created.game.status);
     setGames(list => [created.game, ...list.filter(game => game.id !== created.game.id)]);
     if (chrome?.openInSuperAgent) {
+      if (options?.openCopy) {
+        editInSuperAgent(created.game);
+        return 'super_agent';
+      }
       const displayTitle = getGameTitle(created.game);
       const ready = created.game.status === 'ready' || created.game.status === 'published';
       setOpenIdState(null);
@@ -240,35 +249,46 @@ export function GameStudio({
     finally { setSubmitting(false); }
   };
   const remix = async (game: GameCard) => {
-    if (game.multiplayer) return;
+    if (game.multiplayer || remixPending.current) return;
     if (deferred) { notify(t('Game Studio is coming in Phase 2.'), 'info'); return; }
     // Community games are not copied: a new original game is briefed from their genre, style and description.
+    remixPending.current = true;
     try {
+      if (remixIntent.current?.game.id !== game.id || remixIntent.current.game.templatePublicationId !== game.templatePublicationId) {
+        remixIntent.current = gameRemixIntent(game);
+      }
       const created = game.external
         ? await gameApi.create({ prompt: communityRemixPrompt(game), genre: game.genre, style: game.style, setting: game.setting, multiplayer: false, orientation: game.orientation ?? 'landscape' })
-        : await gameApi.remix(game.id);
+        : await remixIntent.current.copy();
       const builtInTemplateRemix = isReadyBuiltInTemplate(game);
-      reportGameCreate('remix', { game: created.game, handoff: started(created, { builtInTemplateRemix }) }, { source: game });
+      reportGameCreate('remix', { game: created.game, handoff: started(created, { builtInTemplateRemix, openCopy: Boolean(game.templatePublicationId) }) }, { source: game });
+      remixIntent.current = null;
     }
     catch (error) { reportGameCreate('remix', { error: createError(error) }, { source: game }); notifyCreateFailure(error); }
+    finally { remixPending.current = false; }
   };
   const gameFeed = useGameFeedController({ enabled: !deferred, currentGameId: openId });
   const open = (game: GameCard, area: 'game_market' | 'game_sidebar' = 'game_market', position?: number) => {
     reportGameClick(area, 'open_game', game, position === undefined ? {} : { position });
     gameFeed.syncExternalGame(game);
     // Sites that refuse to be embedded open in a new window; everything else plays in the project view.
-    setOpenId(game.id);
+    setOpenId(game.id, game);
   };
   const openSurpriseGame = async () => {
     const picked = await gameFeed.pickSurpriseGame(openId);
     if (!picked) return;
     reportGameClick('game_market', 'surprise_me', picked);
-    setOpenId(picked.id);
+    setOpenId(picked.id, picked);
   };
 
   // Popular games from social media lead the market, followed by the built-in templates and the user's games.
   const all = useMemo(() => [...communityGames, ...games], [games]);
-  const opened = openId ? all.find(game => game.id === openId) ?? null : null;
+  const catalogGame = all.find(game => game.id === openId);
+  const opened = trialCard && trialCard.id === openId && trialCard.templatePublicationId !== catalogGame?.templatePublicationId
+    ? trialCard : catalogGame ?? null;
+  useEffect(() => {
+    if (opened?.templatePublicationId && opened !== trialCard) setTrialCard(opened);
+  }, [opened, trialCard]);
   const fanned = all.filter(game => game.source !== 'mine' && game.status === 'published' && coverUrl(game)).slice(0, 5);
   const visible = useMemo(() => {
     const needle = query.trim();
@@ -436,12 +456,12 @@ export function GameStudio({
         onFeedNext={async () => {
           await gameFeed.preparePool();
           const next = gameFeed.goNext();
-          if (next) setOpenId(next.id);
+          if (next) setOpenId(next.id, next);
         }}
         onFeedPrevious={async () => {
           await gameFeed.preparePool();
           const previous = gameFeed.goPrevious();
-          if (previous) setOpenId(previous.id);
+          if (previous) setOpenId(previous.id, previous);
         }}
         notify={notify}
       />,
@@ -546,7 +566,7 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
       .catch(() => { if (cancelled) return; if (!playReported.current) { playReported.current = true; reportGameAction('play', 'failure', game); } notify(t('This game could not be loaded.'), 'error'); });
     return () => { cancelled = true; if (revoked) URL.revokeObjectURL(revoked); };
     // playUrl changes from the built-in copy to the served game once the catalogue loads; follow it so ./assets resolve.
-  }, [game.id, game.playUrl, playable, reload]);
+  }, [game.id, game.playUrl, game.templatePublicationId, playable, reload]);
   useEffect(() => { if (playable && !offline && !game.external) gameApi.play(game.id).then(onChange).catch(() => {}); }, [game.id, playable]);
   // Re-read the source on every reload too, so the Code tab never stays on "Loading game…" after Reload.
   useEffect(() => {

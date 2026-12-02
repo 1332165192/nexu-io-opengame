@@ -16,6 +16,8 @@ import { SettingsError } from './settingsPrimitives';
 type DevTab = 'tools' | 'compat' | 'privacy' | 'faq';
 
 const MCP_TOOL_SUMMARIES: Readonly<Record<string, string>> = {
+  openmotion_game_create: 'Create a game',
+  openmotion_game_get: 'Game info',
   openmotion_list_templates: 'Index templates from the catalog to browse IDs, summaries, and short-form metadata.',
   openmotion_get_template: 'Read one exact template by templateId along with its TEMPLATE.md guidance.',
   openmotion_list_skills: 'Index library video Skills to discover reusable editing techniques by scenario.',

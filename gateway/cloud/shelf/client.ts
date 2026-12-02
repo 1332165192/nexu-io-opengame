@@ -1,0 +1,100 @@
+/**
+ * Shelf SDK client for the cloud game files (OPEND-6092).
+ *
+ * In the cloud, a game's files (code and assets) live in one Shelf project. The OpenGame Server creates the
+ * project when the game is created and reads it after each Agent turn and for play; the Agent sandbox writes
+ * it. Game metadata (`game.json`) stays on the server data disk.
+ *
+ * Configuration:
+ * - `SHELF_BASE_URL`: the Shelf HTTP address, e.g. `http://amr-shelf.od-test.svc.cluster.local:18220`. Without it
+ *   no client is created and games keep their files on the server data disk, as before.
+ * - `SHELF_SERVICE_TOKEN_FILE` or `SHELF_SERVICE_TOKEN`: the service token. During a rotation the value lists several
+ *   tokens separated by commas (new first); the first one is sent. Shelf does not know users, so the server checks
+ *   workspace ownership itself before every Shelf call.
+ *
+ * The variable names follow the Shelf integration guide, so the deployment configures them once for every caller.
+ * The OpenGame api pod also needs the `od.powerformer.net/amr-client: "true"` label to pass Shelf's network policy.
+ */
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import type { ShelfClient } from '@powerformer-internal/shelf-sdk';
+import { runtimeEnv } from '../../../shared/runtime-env.ts';
+
+export type { ShelfClient };
+
+// Source-only template checks also import this module before npm dependencies are installed.
+// Resolve the SDK's ESM import entry only when a caller actually needs Shelf.
+const require = createRequire(import.meta.url);
+export function loadShelfSdk(): typeof import('@powerformer-internal/shelf-sdk') {
+  return require(fileURLToPath(import.meta.resolve('@powerformer-internal/shelf-sdk')));
+}
+
+/** The game page every Shelf project must contain at its root; play starts here. */
+export const SHELF_GAME_ENTRY = 'index.html';
+
+export function shelfAddress(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return env.SHELF_BASE_URL?.trim() || runtimeEnv.with(env).get('shelfUrl') || undefined;
+}
+
+/** The token to send: the first non-empty entry of a comma-separated list, so rotations need no code change. */
+export function firstServiceToken(value: string | undefined): string | undefined {
+  return value?.split(',').map(item => item.trim()).find(Boolean);
+}
+
+/** The `Authorization` header value for Shelf, read from the environment on every request. */
+export function shelfAuthorization(env: NodeJS.ProcessEnv): () => Promise<string> {
+  return async () => {
+    const file = env.SHELF_SERVICE_TOKEN_FILE?.trim();
+    const token = firstServiceToken(file ? await readFile(file, 'utf8') : env.SHELF_SERVICE_TOKEN);
+    if (!token) throw new Error('Shelf service token is not configured (set SHELF_SERVICE_TOKEN_FILE or SHELF_SERVICE_TOKEN)');
+    return `Bearer ${token}`;
+  };
+}
+
+/** Creates a client from the environment, or returns null when no Shelf address is configured. */
+export function createGameShelfClient(env: NodeJS.ProcessEnv = process.env): ShelfClient | null {
+  const baseUrl = shelfAddress(env);
+  if (env.SHELF_BASE_URL?.trim() && baseUrl) {
+    return loadShelfSdk().createShelfClient({ baseUrl, getAuthorization: shelfAuthorization(env) });
+  }
+  const token = runtimeEnv.with(env).get('shelfServiceToken');
+  if (!baseUrl && !token) return null;
+  if (!baseUrl || !token) throw new Error('Shelf requires both a service URL and a service token');
+  return loadShelfSdk().createShelfClient({ baseUrl, getAuthorization: () => `Bearer ${token}` });
+}
+
+let shared: ShelfClient | null | undefined;
+
+/** The process-wide client; created on first use. */
+export function gameShelf(): ShelfClient | null {
+  if (shared === undefined) shared = createGameShelfClient();
+  return shared;
+}
+
+/** Replaces the process-wide client; tests pass a stand-in, `undefined` resets to the environment. */
+export function setGameShelfForTesting(client: ShelfClient | null | undefined): void {
+  shared = client;
+}
+
+/** The Shelf create request ID of a game: one project per game of one data directory, so a retried create never makes two. */
+export function shelfProjectRequestId(ownerKey: string, gameId: string): string {
+  return `og-game:${ownerKey}:${gameId}`;
+}
+
+export type ShelfFileEntry = { path: string; size: number; etag: string };
+
+/** Every file of a project, across list pages, sorted by path. */
+export async function listShelfFiles(client: Pick<ShelfClient, 'list'>, projectId: string, signal?: AbortSignal): Promise<ShelfFileEntry[]> {
+  const files: ShelfFileEntry[] = [];
+  let cursor: string | undefined;
+  do {
+    signal?.throwIfAborted();
+    const page = await client.list({ projectId, recursive: true, ...(cursor ? { cursor } : {}) });
+    for (const entry of page.entries) {
+      if (entry.kind === 'file') files.push({ path: entry.path, size: entry.size, etag: entry.etag });
+    }
+    cursor = page.nextCursor;
+  } while (cursor);
+  return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}

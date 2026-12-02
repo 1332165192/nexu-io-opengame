@@ -41,6 +41,8 @@ export type GameBrief = {
   orientation?: 'landscape' | 'portrait';
   /** Portrait only: build a playable ad (instant play, hand tutorial, short levels, end card with a call to action) instead of a regular game. */
   playableAd?: boolean;
+  /** The first-send request ID: creating again with the same ID and brief returns the same game. */
+  requestId?: string;
 };
 
 export type GameCard = {
@@ -72,9 +74,16 @@ export type GameCard = {
   favorite: boolean;
   /** `template` games ship with OpenMotion; `mine` games were made in this workspace; `community` games are external links. */
   source: 'template' | 'mine' | 'community';
+  /** The Prism publication that supplied this template card and its files. */
+  templatePublicationId?: string;
   /** Community games open on the creator's own site and cannot be remixed here. */
   external?: { url: string; author: string; postUrl: string; model: string; embeddable: boolean };
   remixOf: string | null;
+  /** The selected publication of the template copied into this workspace. */
+  remixOfPublicationId?: string;
+  /** Shelf receipt for this owned game when its cloud copy completed. */
+  shelfProjectId?: string;
+  shelfRevision?: string;
   controls: string;
   /** Optional per-locale title, description and controls shipped with the game (e.g. { 'zh-CN': { title, description } }). */
   i18n?: Record<string, { title?: string; description?: string; controls?: string }>;
@@ -112,10 +121,13 @@ export type GameCatalog = { games: GameCard[]; issues?: GameCatalogIssue[]; temp
 
 /** Optional metadata overrides applied when remixing an existing local game or template. */
 export type GameRemixOptions = {
+  templatePublicationId?: string;
   genre?: GameGenre | null;
   style?: GameStyle | null;
   setting?: GameSetting | null;
   orientation?: 'landscape' | 'portrait' | null;
+  /** The first-send request ID: remixing again with the same ID and options returns the same copy. */
+  requestId?: string;
 };
 
 /** True when a game is a complete, playable built-in local template eligible for zero-rebuild remix delivery. */

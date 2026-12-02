@@ -27,7 +27,7 @@ import { superAgentConversations } from './gateway/super-agent.ts';
 import { searchModels } from './gateway/model-catalog.ts';
 import { collectWorkspaceResources } from './gateway/super-agent-resources.ts';
 import { pipeline } from 'node:stream/promises';
-import { listTaskWorkspaceEntries, openTaskWorkspaceFile, resolveBrowsableRoots, workspaceFileMetadata, workspaceFileRange } from './gateway/super-agent-workspace.ts';
+import { GAME_FILES_UNAVAILABLE, listTaskWorkspaceEntries, openTaskWorkspaceFile, resolveBrowsableRoots, workspaceFileMetadata, workspaceFileRange } from './gateway/super-agent-workspace.ts';
 import { assetHttp } from './gateway/asset-http.ts';
 import { capabilityDiscover, capabilityRun, loadCapabilityCatalog, syncCapabilityRemoteConfig } from './gateway/capability-center.ts';
 import { extractRequestReferenceMeta, isMediaTelemetryModality, recordPreGatewayRejection, spatialKindForCapability } from './gateway/media-telemetry.ts';
@@ -903,6 +903,12 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     }
     if (motionRequest && url.pathname.startsWith('/api/super-agent')) {
       const superAgent = superAgentConversations(store, context.tracking);
+      const superAgentRuntime = () => ({
+        pilotAccess,
+        origin: originUrl,
+        phase1: () => ensurePhase1(store, context, originUrl),
+        runtimeRoot: context.runtimeRoot,
+      });
       if (url.pathname === '/api/super-agent/resources' && req.method === 'GET') {
         const modality = url.searchParams.get('modality');
         return json(res, 200, await collectWorkspaceResources(store.workspaceStore ?? store, {
@@ -925,6 +931,13 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         if (!fileName || fileName.length > 260) {
           return json(res, 400, { error: 'A valid X-File-Name header is required' });
         }
+        // The file's path inside a picked or dropped folder, so same-named files in different folders stay apart.
+        let filePath: string | undefined;
+        try {
+          filePath = decodeURIComponent(String(req.headers['x-file-path'] ?? '').trim()) || undefined;
+        } catch {
+          return json(res, 400, { error: 'A valid X-File-Path header is required' });
+        }
         const maxUploadBytes = 50 * 1024 * 1024;
         if (Number(req.headers['content-length']) > maxUploadBytes) {
           res.writeHead(413, { 'Content-Type': 'application/json' });
@@ -937,10 +950,12 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
             fileName,
             buf,
             typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : undefined,
+            filePath,
           );
           return json(res, 200, { attachment });
         } catch (err) {
-          const status = (err as { status?: number })?.status === 413 ? 413 : 400;
+          const errStatus = (err as { status?: number })?.status;
+          const status = errStatus === 413 || errStatus === 503 ? errStatus : 400;
           return json(res, status, { error: err instanceof Error ? err.message : 'Upload failed' });
         }
       }
@@ -1095,7 +1110,8 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           return json(res, 200, {
             id: saved.id,
             screenshotUrl: `${SUPER_AGENT_API}/chats/${encodeURIComponent(chatId)}/annotations/${saved.filename}`,
-            screenshotPath: saved.path,
+            // Only where the Agent runs on this machine and can open the file by its path.
+            ...(saved.path ? { screenshotPath: saved.path } : {}),
           });
         }
         if (filename && req.method === 'GET') {
@@ -1118,7 +1134,8 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           return json(res, 200, {
             id: saved.id,
             screenshotUrl: `${SUPER_AGENT_API}/preview-annotations/${encodeURIComponent(sessionId)}/${saved.filename}`,
-            screenshotPath: saved.path,
+            // Only where the Agent runs on this machine and can open the file by its path.
+            ...(saved.path ? { screenshotPath: saved.path } : {}),
           });
         }
         if (filename && req.method === 'GET') {
@@ -1134,6 +1151,10 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         const [, chatId] = saPreviewSnapshot;
         await superAgent.get(chatId);
         if (req.method !== 'POST') return json(res, 405, { error: 'Unsupported Super Agent snapshot request' });
+        // The cloud service has no browser to take the screenshot; the annotation is sent without one (OPEND-6095).
+        if (deploymentMode() === 'cloud') {
+          return json(res, 501, { error: 'This game cannot be captured in the cloud. Your selection and note are sent without a screenshot.' });
+        }
         if (!context.runtimeRoot) throw new Error('浏览器服务尚未就绪');
         const data = await input(req);
         const rawPath = typeof data.path === 'string' ? data.path.trim() : '';
@@ -1158,6 +1179,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         const [, rawId, rawQueueId, action] = saQueue;
         const id = decodeURIComponent(rawId);
         const queueId = rawQueueId ? decodeURIComponent(rawQueueId) : undefined;
+        await superAgent.resumePilot(id, superAgentRuntime());
         if (!queueId && req.method === 'POST') {
           return json(res, 200, { conversation: await superAgent.enqueueMessage(id, await input(req, 512 * 1024), pilotAccess) });
         }
@@ -1171,12 +1193,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         }
         if (queueId && action === 'send' && req.method === 'POST') {
           return json(res, 200, {
-            conversation: await superAgent.sendQueuedMessageNow(id, queueId, {
-              pilotAccess,
-              origin: originUrl,
-              phase1: () => ensurePhase1(store, context, originUrl),
-              runtimeRoot: context.runtimeRoot,
-            }),
+            conversation: await superAgent.sendQueuedMessageNow(id, queueId, superAgentRuntime()),
           });
         }
         return json(res, 405, { error: 'Unsupported Super Agent queue request' });
@@ -1188,6 +1205,8 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const saChat = url.pathname.match(/^\/api\/super-agent\/chats\/([^/]+)(?:\/(events|turn|stop|approve|compact|export))?$/);
       if (saChat) {
         const [, id, action] = saChat;
+        // A cloud turn left running by a restart is picked up by the first request for its conversation.
+        await superAgent.resumePilot(id, superAgentRuntime());
         if (!action) {
           if (req.method === 'GET') return json(res, 200, { conversation: await superAgent.get(id) });
           if (req.method === 'PATCH') return json(res, 200, { conversation: await superAgent.update(id, await input(req, 64 * 1024)) });
@@ -1209,12 +1228,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           const data = req.headers['content-type']?.includes('application/json') ? await input(req, 512 * 1024) : {};
           if (action === 'turn') {
             return json(res, 200, {
-              conversation: await superAgent.start(id, data, {
-                pilotAccess,
-                origin: originUrl,
-                phase1: () => ensurePhase1(store, context, originUrl),
-                runtimeRoot: context.runtimeRoot,
-              }),
+              conversation: await superAgent.start(id, data, superAgentRuntime()),
             });
           }
           if (action === 'stop') return json(res, 200, { conversation: await superAgent.stop(id) });
@@ -1252,7 +1266,8 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const localPreviewUrl = host && /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(host)
         ? context.localGamePreview
         : undefined;
-      if (await gameHttp(req, res, url, (store.workspaceStore ?? store).directory, input, context.runtimeRoot, { localPreviewUrl })) return;
+      const gameUrl = originalUrl.pathname.startsWith('/motion-api/games') ? originalUrl : url;
+      if (await gameHttp(req, res, gameUrl, (store.workspaceStore ?? store).directory, input, context.runtimeRoot, { localPreviewUrl })) return;
     }
     if (motionRequest && url.pathname.startsWith('/api/design/') && await designHttp(req, res, url, (store.workspaceStore ?? store).directory, new URL(editorUrl).origin, input, ref => new AssetLibrary(store.workspaceStore ?? store).resolve(ref))) return;
     if (motionRequest && ['/api/diagnostics', '/api/diagnostics/events'].includes(url.pathname)) {
@@ -1785,6 +1800,8 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         || message === 'FILE_NOT_FOUND'
         || message === 'FILE_ROOT_NOT_FOUND'
           ? 404
+          : message === GAME_FILES_UNAVAILABLE
+            ? 503
           : message === 'REQUEST_ID_CONFLICT' || error instanceof Conflict || (error as any).code === 'NATIVE_RUNTIME_NOT_READY'
             ? 409
             : 400;

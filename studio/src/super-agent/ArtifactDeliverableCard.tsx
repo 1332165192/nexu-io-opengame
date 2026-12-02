@@ -16,6 +16,7 @@ import { modelDisplayLabel } from '../motion/generationLabels';
 import { isMediaArtifact } from './assetPresentation';
 import { buildGamePublishOpenInput, resolveGameCloudTarget, resolvePublishableGameId } from './gamePublish/gamePublishEntry';
 import { gamePublishActions, useGamePublishSession } from './gamePublish/gamePublishStore';
+import { apiUrl } from '../../../shared/api-paths';
 
 export type DeliverableTone = 'agent' | 'coding' | 'image' | 'video' | 'audio';
 
@@ -425,7 +426,7 @@ export function ArtifactDeliverableCard({
     try {
       const fallback = `${safeFilenameSlug(artifact.title, artifact.projectId)}.zip`;
       const filename = await triggerFetchDownload(
-        `/motion-api/games/${encodeURIComponent(artifact.projectId)}/export`,
+        apiUrl(`games/${encodeURIComponent(artifact.projectId)}/export`),
         fallback,
       );
       onNotify?.(t('Exported {name}', { name: filename }), 'info');

@@ -1,0 +1,537 @@
+// Stopping a cloud turn, picking one up after a restart, and failure messages (OPEND-6093). How a turn ends
+// is decided by Pilot's state for its input: Stop asks Pilot to cancel, a turn whose process went away is
+// continued from the recorded input and event cursor, and an input the conversation no longer follows is
+// cancelled before the next one is sent.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+import { readFile } from 'node:fs/promises';
+import type { SettledEvent, StreamUpdate } from '@powerformer-internal/pilot-sdk';
+import type { PilotAccess } from '../gateway/cloud/pilot/authorization.ts';
+import {
+  PILOT_MESSAGES,
+  pilotFailureMessage,
+  pilotInputRequestId,
+  resumePilotTurn,
+  runPilotTurn,
+  settlePilotInput,
+  type PilotSessions,
+  type PilotTurnDeps,
+} from '../gateway/cloud/pilot/run.ts';
+import { SuperAgentConversations } from '../gateway/super-agent.ts';
+import type { AgentRunEvent } from '../shared/agent-runtimes.ts';
+import type { SuperAgentChat, SuperAgentPilotInput } from '../shared/super-agent.ts';
+import { fixture } from './fixtures.ts';
+
+const sdkError = (code: string) => Object.assign(new Error(code), { code });
+const usage = { input: 1, output: 1, total: 2, cost: 0 };
+const reply = (cursor: string, text: string): SettledEvent =>
+  ({ v: 1, cursor, type: 'assistant', entryId: Number(cursor), text, calls: [], usage, outcome: 'stop' } as SettledEvent);
+
+type Held = { state: 'processing' | 'completed' | 'failed' | 'cancelled'; reason: string | null; finalCursor: string | null };
+
+/** An in-memory Pilot with one session: it holds inputs, keeps the session's events and obeys cancel. */
+class FakePilot {
+  readonly inputs = new Map<string, Held>();
+  readonly sent: string[] = [];
+  readonly streamsFrom: (string | null)[] = [];
+  events_: SettledEvent[] = [];
+  drafts: StreamUpdate[] = [];
+  cancels = 0;
+  reachable = true;
+  /** Whether a cancel ends the inputs Pilot is running. */
+  obeysCancel = true;
+  private readonly changed = new Set<() => void>();
+
+  private notify() {
+    for (const wake of [...this.changed]) wake();
+  }
+
+  private next(signal?: AbortSignal) {
+    return new Promise<void>((resolve, reject) => {
+      const wake = () => { this.changed.delete(wake); resolve(); };
+      this.changed.add(wake);
+      signal?.addEventListener('abort', () => { this.changed.delete(wake); reject(sdkError('aborted')); }, { once: true });
+    });
+  }
+
+  private ask() {
+    if (!this.reachable) throw sdkError('network');
+  }
+
+  emit(event: SettledEvent) {
+    this.events_.push(event);
+    this.notify();
+  }
+
+  finish(requestId: string, state: Held['state'], reason: string | null = null) {
+    this.inputs.set(requestId, { state, reason, finalCursor: state === 'completed' ? this.events_.at(-1)?.cursor ?? '0' : null });
+    this.notify();
+  }
+
+  async listModels() {
+    return { models: [{ provider: 'vela', id: 'model-a', label: 'Model A', default: true }] };
+  }
+
+  createSession(_config: unknown, requestId = 'session') {
+    return { requestId, execute: async () => { this.ask(); return { sessionId: 's-1' }; } };
+  }
+
+  sendInput(_sessionId: string, _text: string, requestId = 'input') {
+    return {
+      requestId,
+      execute: async () => {
+        this.ask();
+        this.sent.push(requestId);
+        if (!this.inputs.has(requestId)) this.inputs.set(requestId, { state: 'processing', reason: null, finalCursor: null });
+        return { commandId: `cmd-${requestId}` };
+      },
+    };
+  }
+
+  cancel(_sessionId: string, requestId = `cancel-${this.cancels}`) {
+    return {
+      requestId,
+      execute: async () => {
+        this.ask();
+        this.cancels += 1;
+        if (this.obeysCancel) {
+          for (const [id, held] of this.inputs) if (held.state === 'processing') this.finish(id, 'cancelled', 'aborted');
+        }
+        return { commandId: `cmd-${requestId}` };
+      },
+    };
+  }
+
+  async getInput(_sessionId: string, requestId: string) {
+    this.ask();
+    const held = this.inputs.get(requestId);
+    if (!held) throw sdkError('not_found');
+    return { requestId, ...held };
+  }
+
+  async waitForInput(_sessionId: string, requestId: string, signal?: AbortSignal) {
+    for (;;) {
+      this.ask();
+      const held = this.inputs.get(requestId);
+      if (!held) throw sdkError('not_found');
+      if (held.state !== 'processing') return { requestId, ...held };
+      await this.next(signal);
+    }
+  }
+
+  async *events(_sessionId: string, { after, signal }: { after?: string | null; signal?: AbortSignal } = {}) {
+    this.ask();
+    this.streamsFrom.push(after ?? null);
+    let index = after ? this.events_.findIndex(event => event.cursor === after) + 1 : 0;
+    for (const draft of this.drafts.splice(0)) yield draft;
+    for (;;) {
+      while (index < this.events_.length) yield { kind: 'settled' as const, event: this.events_[index++] };
+      for (const draft of this.drafts.splice(0)) yield draft;
+      try {
+        await this.next(signal);
+      } catch {
+        return;
+      }
+    }
+  }
+
+  async readHistory(_sessionId: string, { after }: { after?: string | null } = {}) {
+    this.ask();
+    const start = after ? this.events_.findIndex(event => event.cursor === after) + 1 : 0;
+    return { items: this.events_.slice(start), next: null };
+  }
+}
+
+function chatRecord(overrides: Partial<SuperAgentChat> = {}): SuperAgentChat {
+  return {
+    id: 'chat-1', title: 'Game', engine: 'pilot', permissionMode: 'default', createdAt: 0, updatedAt: 0,
+    state: 'running', messages: [], artifacts: [], approvals: [], ...overrides,
+  } as SuperAgentChat;
+}
+
+/** The turn runner against the fake, with the conversation's messages kept the way the conversation keeps them. */
+function turnSetup(chat = chatRecord()) {
+  const pilot = new FakePilot();
+  const controller = new AbortController();
+  const shown: AgentRunEvent[] = [];
+  const sessions: PilotSessions = {
+    ensureSession: async () => ({ sessionId: 's-1', fresh: !chat.remote?.cursor }),
+    rebuildSession: async () => ({ sessionId: 's-1', fresh: true }),
+    sessionSummary: async () => '',
+    createPilotClient: () => pilot as any,
+  };
+  const deps: PilotTurnDeps = {
+    sessions,
+    readGame: async () => { throw new Error('no game'); },
+    persist: async () => {},
+    signal: controller.signal,
+    onEvent: event => {
+      shown.push(event);
+      if (event.type !== 'message.delta' && event.type !== 'message.complete') return;
+      const existing = chat.messages.find(message => message.id === event.messageId);
+      const text = event.type === 'message.delta' ? (existing?.text ?? '') + event.delta : event.text;
+      if (existing) existing.text = text;
+      else chat.messages.push({ id: event.messageId!, role: 'assistant', text, createdAt: 0 });
+    },
+    stopConfirmMs: 40,
+    streamSettleMs: 40,
+  };
+  return { chat, pilot, controller, shown, deps };
+}
+
+const input = { requestId: 'req-2', text: 'Add a boss wave' };
+const sendId = pilotInputRequestId('chat-1', 'req-2');
+const earlierRecord = (): SuperAgentPilotInput => ({ requestId: 'og-turn:chat-1:req-1', sessionId: 's-1', startedAt: 1 });
+const settle = async () => { for (let i = 0; i < 5; i += 1) await delay(5); };
+/** Waits for something the service does in the background. */
+const until = async (done: () => boolean, what: string) => {
+  for (let i = 0; i < 400 && !done(); i += 1) await delay(5);
+  assert.ok(done(), `timed out waiting until ${what}`);
+};
+
+test('pilot failure messages follow Pilot\'s reason', () => {
+  assert.equal(pilotFailureMessage('rate_limited'), PILOT_MESSAGES.rateLimited);
+  for (const reason of ['upstream_unavailable', 'timeout', 'network', 'stream_error', 'worker_retry']) {
+    assert.equal(pilotFailureMessage(reason), PILOT_MESSAGES.temporarilyUnavailable, reason);
+  }
+  for (const reason of ['model_not_found', 'no_model', 'auth_failed']) {
+    assert.equal(pilotFailureMessage(reason), PILOT_MESSAGES.modelUnavailable, reason);
+  }
+  assert.equal(pilotFailureMessage('turn_limit'), PILOT_MESSAGES.stepLimit);
+  assert.equal(pilotFailureMessage('bad_request'), PILOT_MESSAGES.turnFailed);
+  // Reasons that can succeed when sent again, including ones outside Pilot's table.
+  for (const reason of ['model_error', 'interrupted', 'something_new', null]) {
+    assert.equal(pilotFailureMessage(reason), PILOT_MESSAGES.turnFailedRetry, String(reason));
+  }
+});
+
+test('every message a cloud turn can end with is translated in every language', async () => {
+  const translations = JSON.parse(await readFile(new URL('../studio/src/i18n/super-agent-ui.json', import.meta.url), 'utf8')) as Record<string, Record<string, string>>;
+  const shown = [
+    PILOT_MESSAGES.turnFailed, PILOT_MESSAGES.turnFailedRetry, PILOT_MESSAGES.turnCancelled, PILOT_MESSAGES.turnLost,
+    PILOT_MESSAGES.rateLimited, PILOT_MESSAGES.temporarilyUnavailable, PILOT_MESSAGES.stepLimit, PILOT_MESSAGES.modelUnavailable,
+    PILOT_MESSAGES.unavailable, PILOT_MESSAGES.sendUncertain, PILOT_MESSAGES.previousTurnRunning,
+  ];
+  for (const [locale, entries] of Object.entries(translations)) {
+    for (const message of shown) assert.ok(entries[message], `${locale}: ${message}`);
+  }
+});
+
+test('settling a recorded input: cancel first when stop was requested, then report Pilot\'s state', async () => {
+  const pilot = new FakePilot();
+  const signal = new AbortController().signal;
+  const record = earlierRecord();
+  assert.deepEqual(await settlePilotInput(pilot as any, record, { signal }), { kind: 'absent' });
+
+  pilot.inputs.set(record.requestId, { state: 'processing', reason: null, finalCursor: null });
+  assert.deepEqual(await settlePilotInput(pilot as any, record, { signal, waitMs: 20 }), { kind: 'running' });
+  assert.equal(pilot.cancels, 0, 'an input nobody asked to stop is not cancelled');
+
+  record.stopRequested = true;
+  assert.deepEqual(await settlePilotInput(pilot as any, record, { signal, waitMs: 20 }), { kind: 'cancelled' });
+  assert.equal(pilot.cancels, 1);
+
+  pilot.reachable = false;
+  assert.deepEqual(await settlePilotInput(pilot as any, record, { signal }), { kind: 'unreachable' });
+});
+
+test('pilot turn: an earlier input still recorded is cancelled before the next one is sent', async () => {
+  const { chat, pilot, deps } = turnSetup(chatRecord({ remote: { activeInput: earlierRecord() } }));
+  pilot.inputs.set('og-turn:chat-1:req-1', { state: 'processing', reason: null, finalCursor: null });
+  const pending = runPilotTurn({ chat }, input, deps);
+  await settle();
+  assert.equal(pilot.inputs.get('og-turn:chat-1:req-1')?.state, 'cancelled');
+  assert.deepEqual(pilot.sent, [sendId]);
+  pilot.finish(sendId, 'completed');
+  assert.deepEqual(await pending, { state: 'idle' });
+  assert.equal(chat.remote?.activeInput, undefined);
+});
+
+test('pilot turn: an earlier input Pilot never held does not block the next one', async () => {
+  const { chat, pilot, deps } = turnSetup(chatRecord({ remote: { activeInput: earlierRecord() } }));
+  const pending = runPilotTurn({ chat }, input, deps);
+  await settle();
+  pilot.finish(sendId, 'completed');
+  assert.deepEqual(await pending, { state: 'idle' });
+});
+
+test('pilot turn: settling an earlier input still requires the session binding check before a new send', async () => {
+  const earlier = earlierRecord();
+  const { chat, pilot, deps } = turnSetup(chatRecord({ remote: { activeInput: earlier } }));
+  pilot.inputs.set(earlier.requestId, { state: 'processing', reason: null, finalCursor: null });
+  deps.sessions.ensureSession = async () => {
+    assert.equal(pilot.inputs.get(earlier.requestId)?.state, 'cancelled');
+    throw Object.assign(new Error('The cloud Agent could not confirm the Shelf project for this game.'), {
+      code: 'project_binding_unverified',
+    });
+  };
+  assert.deepEqual(await runPilotTurn({ chat }, input, deps), {
+    state: 'failed', error: 'The cloud Agent could not confirm the Shelf project for this game.',
+  });
+  assert.deepEqual(pilot.sent, []);
+});
+
+test('pilot turn: nothing is sent while the earlier input cannot be settled', async () => {
+  const unreachable = turnSetup(chatRecord({ remote: { activeInput: earlierRecord() } }));
+  unreachable.pilot.reachable = false;
+  assert.deepEqual(
+    await runPilotTurn({ chat: unreachable.chat }, input, unreachable.deps),
+    { state: 'failed', error: PILOT_MESSAGES.unavailable },
+  );
+  assert.deepEqual(unreachable.chat.remote?.activeInput, { ...earlierRecord(), stopRequested: true });
+
+  const stillRunning = turnSetup(chatRecord({ remote: { activeInput: earlierRecord() } }));
+  stillRunning.pilot.inputs.set('og-turn:chat-1:req-1', { state: 'processing', reason: null, finalCursor: null });
+  stillRunning.pilot.obeysCancel = false;
+  assert.deepEqual(
+    await runPilotTurn({ chat: stillRunning.chat }, input, stillRunning.deps),
+    { state: 'failed', error: PILOT_MESSAGES.previousTurnRunning },
+  );
+  assert.deepEqual(stillRunning.pilot.sent, []);
+  assert.equal(stillRunning.chat.remote?.activeInput?.requestId, 'og-turn:chat-1:req-1');
+});
+
+test('pilot turn: after a stop request the turn ends as cancelled on Pilot\'s answer', async () => {
+  const { chat, pilot, deps } = turnSetup();
+  const pending = runPilotTurn({ chat }, input, deps);
+  await settle();
+  chat.remote!.activeInput!.stopRequested = true;
+  await pilot.cancel('s-1').execute();
+  assert.deepEqual(await pending, { state: 'cancelled' });
+  assert.equal(chat.remote?.activeInput, undefined);
+});
+
+test('pilot turn: a stop request made before Pilot held the input is repeated once it does', async () => {
+  const { chat, pilot, deps } = turnSetup();
+  const send = pilot.sendInput.bind(pilot);
+  pilot.sendInput = (sessionId: string, text: string, requestId?: string) => {
+    const command = send(sessionId, text, requestId);
+    return {
+      ...command,
+      execute: async () => {
+        // Stop arrives while the send is in flight; its cancel reaches Pilot before the input does.
+        chat.remote!.activeInput!.stopRequested = true;
+        await pilot.cancel('s-1').execute();
+        return command.execute();
+      },
+    };
+  };
+  assert.deepEqual(await runPilotTurn({ chat }, input, deps), { state: 'cancelled' });
+  assert.equal(pilot.cancels, 2);
+});
+
+test('pilot turn: Pilot completing the input wins over a stop request', async () => {
+  const { chat, pilot, deps } = turnSetup();
+  const pending = runPilotTurn({ chat }, input, deps);
+  await settle();
+  chat.remote!.activeInput!.stopRequested = true;
+  pilot.emit(reply('1', 'Done.'));
+  pilot.finish(sendId, 'completed');
+  assert.deepEqual(await pending, { state: 'idle' });
+});
+
+test('pilot turn: each shown event moves the recorded cursor and reply count', async () => {
+  const { chat, pilot, deps } = turnSetup();
+  const pending = runPilotTurn({ chat }, input, deps);
+  await settle();
+  pilot.emit(reply('1', 'Building.'));
+  await settle();
+  assert.deepEqual(chat.remote?.cursor, { sessionId: 's-1', value: '1' });
+  assert.equal(chat.remote?.activeInput?.settledReplies, 1);
+  pilot.emit(reply('2', 'Done.'));
+  pilot.finish(sendId, 'completed');
+  await pending;
+  assert.deepEqual(chat.remote?.cursor, { sessionId: 's-1', value: '2' });
+});
+
+test('picking a turn up: it continues after the recorded cursor without repeating or renumbering replies', async () => {
+  const record: SuperAgentPilotInput = { requestId: sendId, sessionId: 's-1', startedAt: 1, settledReplies: 1 };
+  const { chat, pilot, shown, deps } = turnSetup(chatRecord({
+    remote: { activeInput: record, cursor: { sessionId: 's-1', value: '1' } },
+    messages: [
+      { id: `pilot:${sendId}:0`, role: 'assistant', text: 'Building.', createdAt: 0 },
+      { id: `pilot:${sendId}:1`, role: 'assistant', text: 'Almost', createdAt: 0, status: 'streaming' },
+    ],
+  }));
+  pilot.inputs.set(sendId, { state: 'processing', reason: null, finalCursor: null });
+  pilot.events_ = [reply('1', 'Building.')];
+  pilot.drafts = [{ kind: 'draft', text: 'Almost done', tools: [], reset: false }];
+  const pending = resumePilotTurn({ chat }, deps);
+  await settle();
+  pilot.emit(reply('2', 'Almost done.'));
+  pilot.finish(sendId, 'completed');
+  assert.deepEqual(await pending, { state: 'idle' });
+  assert.deepEqual(pilot.streamsFrom, ['1']);
+  assert.deepEqual(chat.messages.map(message => [message.id, message.text]), [
+    [`pilot:${sendId}:0`, 'Building.'],
+    [`pilot:${sendId}:1`, 'Almost done.'],
+  ]);
+  assert.deepEqual(shown.find(event => event.type === 'message.delta'), { type: 'message.delta', messageId: `pilot:${sendId}:1`, delta: ' done' });
+  assert.equal(chat.remote?.activeInput, undefined);
+  assert.deepEqual(chat.remote?.cursor, { sessionId: 's-1', value: '2' });
+});
+
+test('picking a turn up: no answer from Pilot concludes nothing; an input Pilot lost fails the turn', async () => {
+  const record: SuperAgentPilotInput = { requestId: sendId, sessionId: 's-1', startedAt: 1 };
+  const unreachable = turnSetup(chatRecord({ remote: { activeInput: { ...record } } }));
+  unreachable.pilot.reachable = false;
+  assert.deepEqual(await resumePilotTurn({ chat: unreachable.chat }, unreachable.deps), { state: 'unreachable' });
+  assert.equal(unreachable.chat.remote?.activeInput?.requestId, sendId);
+
+  const lost = turnSetup(chatRecord({ remote: { activeInput: { ...record } } }));
+  assert.deepEqual(await resumePilotTurn({ chat: lost.chat }, lost.deps), { state: 'failed', error: PILOT_MESSAGES.turnLost });
+  assert.equal(lost.chat.remote?.activeInput, undefined);
+
+  const stopped = turnSetup(chatRecord({ remote: { activeInput: { ...record, stopRequested: true } } }));
+  stopped.pilot.inputs.set(sendId, { state: 'processing', reason: null, finalCursor: null });
+  assert.deepEqual(await resumePilotTurn({ chat: stopped.chat }, stopped.deps), { state: 'cancelled' });
+});
+
+/** The conversation service in cloud mode, with every request carrying a credential for the fake Pilot. */
+async function cloudService(store: any, pilot: FakePilot, run: (ctx: {
+  service: () => SuperAgentConversations;
+  restart: () => Promise<void>;
+  runtime: any;
+  grants: { opened: number; revoked: number };
+}) => Promise<void>) {
+  const saved = { ...process.env };
+  process.env.APP_DEPLOYMENT_MODE = 'cloud';
+  const grants = { opened: 0, revoked: 0 };
+  const pilotAccess: PilotAccess = {
+    sessionKey: 'session-1',
+    open: async () => {
+      grants.opened += 1;
+      return { client: pilot as any, revoke: async () => { grants.revoked += 1; } };
+    },
+  };
+  const runtime = { origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('not used'); }, pilotAccess };
+  let current = new SuperAgentConversations(store, { pilotStopConfirmMs: 60 });
+  try {
+    await run({
+      service: () => current,
+      restart: async () => {
+        await current.close();
+        current = new SuperAgentConversations(store, { pilotStopConfirmMs: 60 });
+      },
+      runtime,
+      grants,
+    });
+  } finally {
+    await current.close();
+    process.env = saved;
+  }
+}
+
+const onDisk = async (service: SuperAgentConversations, id: string) => JSON.parse(await readFile(await service.file(id), 'utf8')) as SuperAgentChat;
+
+test('cloud turn: Stop cancels the input on Pilot and the conversation can send again', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, runtime, grants }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the first input');
+    const first = pilotInputRequestId(chat.id, 'req-1');
+    assert.equal(pilot.inputs.get(first)?.state, 'processing');
+
+    const stopped = await service().stop(chat.id);
+    assert.equal(stopped.state, 'cancelled');
+    assert.equal(stopped.error, undefined);
+    assert.equal(pilot.inputs.get(first)?.state, 'cancelled', 'Pilot stopped running the input');
+    assert.equal(stopped.remote?.activeInput, undefined);
+    assert.equal(grants.revoked, grants.opened, 'the credential is given back after Pilot answered');
+
+    await service().start(chat.id, { requestId: 'req-2', text: 'Add a boss wave' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-2')), 'Pilot holds the second input');
+    pilot.emit(reply('1', 'Added.'));
+    pilot.finish(pilotInputRequestId(chat.id, 'req-2'), 'completed');
+    assert.equal((await service().waitForChat(chat.id)).state, 'idle');
+  });
+}));
+
+test('cloud turn: when Pilot does not answer Stop in time, the turn ends here and the next message settles the input first', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the first input');
+    pilot.reachable = false;
+    const stopped = await service().stop(chat.id);
+    assert.equal(stopped.state, 'cancelled');
+    assert.equal(stopped.remote?.activeInput?.stopRequested, true, 'the input stays recorded as stopped');
+
+    // Pilot is still unreachable: the next message is not sent.
+    await service().start(chat.id, { requestId: 'req-2', text: 'Add a boss wave' }, runtime).catch(() => {});
+    await service().waitForChat(chat.id);
+    assert.deepEqual(pilot.sent, [pilotInputRequestId(chat.id, 'req-1')]);
+
+    pilot.reachable = true;
+    await service().start(chat.id, { requestId: 'req-3', text: 'Add a boss wave' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-3')), 'Pilot holds the third input');
+    assert.equal(pilot.inputs.get(pilotInputRequestId(chat.id, 'req-1'))?.state, 'cancelled');
+    pilot.emit(reply('1', 'Added.'));
+    pilot.finish(pilotInputRequestId(chat.id, 'req-3'), 'completed');
+    assert.equal((await service().waitForChat(chat.id)).state, 'idle');
+  });
+}));
+
+test('cloud turn: a restart leaves the turn running and the next request picks it up to its end', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, restart, runtime }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the first input');
+    pilot.emit(reply('1', 'Building the runner.'));
+    await until(() => service().active.get(chat.id)?.chat.remote?.cursor?.value === '1', 'the first reply is shown');
+    await service().enqueueMessage(chat.id, { requestId: 'req-2', text: 'Add a boss wave' }, runtime.pilotAccess);
+
+    await restart();
+    const first = pilotInputRequestId(chat.id, 'req-1');
+    assert.equal(pilot.inputs.get(first)?.state, 'processing', 'the restart did not cancel the input');
+    assert.equal(pilot.cancels, 0);
+    const kept = await service().get(chat.id);
+    assert.equal(kept.state, 'running');
+    assert.equal(kept.remote?.activeInput?.requestId, first);
+
+    // Pilot keeps working while nobody follows the turn.
+    pilot.emit(reply('2', 'The runner is ready.'));
+    await service().resumePilot(chat.id, runtime);
+    await service().resumePilot(chat.id, runtime);
+    await until(() => service().active.get(chat.id)?.chat.remote?.cursor?.value === '2', 'the picked-up turn shows the second reply');
+    pilot.finish(first, 'completed');
+
+    // The queued message was waiting from before the restart; it goes out once the turn has ended.
+    const second = pilotInputRequestId(chat.id, 'req-2');
+    await until(() => pilot.sent.length === 2, 'the queued message is sent');
+    assert.deepEqual(pilot.sent, [first, second]);
+    pilot.finish(second, 'completed');
+    const done = await service().waitForChat(chat.id);
+    assert.equal(done.state, 'idle', done.error);
+    assert.deepEqual(
+      done.messages.filter(message => message.role === 'assistant').map(message => message.text),
+      ['Building the runner.', 'The runner is ready.'],
+    );
+    assert.deepEqual(pilot.streamsFrom.slice(0, 2), [null, '1'], 'the picked-up turn reads on from the recorded cursor');
+  });
+}));
+
+test('cloud turn: while Pilot is unreachable a picked-up turn stays running, and Stop still ends it', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, restart, runtime }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the first input');
+    await restart();
+
+    pilot.reachable = false;
+    await service().resumePilot(chat.id, runtime);
+    await until(() => !service().active.has(chat.id), 'the turn is let go again');
+    const waiting = await onDisk(service(), chat.id);
+    assert.equal(waiting.state, 'running', 'no answer from Pilot concludes nothing');
+    assert.equal(service().active.has(chat.id), false);
+
+    const stopped = await service().stop(chat.id);
+    assert.equal(stopped.state, 'cancelled');
+    assert.equal(stopped.remote?.activeInput?.stopRequested, true);
+  });
+}));

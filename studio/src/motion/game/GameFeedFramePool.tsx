@@ -19,6 +19,7 @@ import {
   coverUrl,
   fetchGameLoadStatus,
   genreCovers,
+  gameTrialPath,
   getCachedGameFrameUrl,
   isIsolatedGameFrame,
   resetGameLoad,
@@ -72,7 +73,8 @@ function buildSlotRawUrl(game: GameCard, reloadEpoch: number, startMuted: boolea
   if (game.external?.url) return game.external.url;
   const rev = encodeURIComponent(game.updatedAt || String(reloadEpoch));
   const mutedParam = startMuted ? '&audioStartMuted=1' : '';
-  return `/motion-api/games/${encodeURIComponent(game.id)}/play/index.html?rev=${rev}&r=${reloadEpoch}&gameStartup=1&omViewportGuard=1&audioBridge=1${mutedParam}`;
+  const path = gameTrialPath(game.id, game.templatePublicationId);
+  return `${path}${game.templatePublicationId ? '&' : '?'}rev=${rev}&r=${reloadEpoch}&gameStartup=1&omViewportGuard=1&audioBridge=1${mutedParam}`;
 }
 
 function resolveSlotOrientation(
@@ -892,7 +894,7 @@ export function GameFeedFramePool({
     <>
       {slots.map(slot => (
         <GameFeedWarmSlot
-          key={slot.game.id}
+          key={`${slot.game.id}:${slot.game.templatePublicationId ?? ''}`}
           game={slot.game}
           isActive={slot.role === 'active'}
           transitionDirection={transitionDirection}

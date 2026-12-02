@@ -1620,6 +1620,8 @@ export function ModeResourceShowcase({
     );
 
   const selectedKeys = useMemo(() => new Set(attachments.map(resourceKey)), [attachments]);
+  const isSelectedGameTemplate = (game: GameCard) => modeOptions?.gameTemplate?.id === game.id
+    && modeOptions.gameTemplate.templatePublicationId === game.templatePublicationId;
   const selectGameForAgent = (game: GameCard) => {
     if (game.multiplayer) return;
     const title = localizedGameTitle(game, locale);
@@ -1633,7 +1635,7 @@ export function ModeResourceShowcase({
       }
       return;
     }
-    const isSelected = modeOptions?.gameTemplate?.id === game.id;
+    const isSelected = isSelectedGameTemplate(game);
     onChangeModeOptions?.({
       gameTemplate: isSelected ? null : game,
     });
@@ -2203,7 +2205,7 @@ export function ModeResourceShowcase({
                 const mineAttachment = isMine ? toGameResourceAttachment(game, title) : null;
                 const isSelected = isMine
                   ? Boolean(mineAttachment && selectedKeys.has(resourceKey(mineAttachment)))
-                  : modeOptions?.gameTemplate?.id === game.id;
+                  : isSelectedGameTemplate(game);
                 const isPlaying = playingGameId === game.id;
                 const status = isMine ? GAME_STATUS_LABELS[game.status] : undefined;
                 const isTopEarning = isTopEarningGame(game);

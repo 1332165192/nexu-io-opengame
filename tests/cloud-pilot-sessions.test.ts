@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { SessionConfig } from '@powerformer-internal/pilot-sdk';
-import { buildPilotInstructions, PILOT_INSTRUCTIONS_MAX_BYTES } from '../gateway/cloud/pilot/instructions.ts';
+import { buildPilotInstructions, PILOT_INSTRUCTIONS_MAX_BYTES, PILOT_INSTRUCTIONS_VERSION } from '../gateway/cloud/pilot/instructions.ts';
 import {
   createPilotSessions,
   PILOT_SESSION_RESTARTED_NOTICE,
@@ -56,10 +56,18 @@ function fakePilot() {
         },
       };
     },
+    async getSession(sessionId: string) {
+      const session = [...sessions.values()].find(entry => entry.id === sessionId);
+      if (!session) throw new SdkLikeError('not_found');
+      return { sessionId, createdBy: null, state: 'idle', reason: null, queuedInput: false, project: session.config.project };
+    },
     sendInput() { throw new Error('not used'); },
+    cancel() { throw new Error('not used'); },
     getInput() { throw new Error('not used'); },
     waitForInput() { throw new Error('not used'); },
-  } as unknown as PilotSessionsClient;
+    events() { throw new Error('not used'); },
+    readHistory() { throw new Error('not used'); },
+  } satisfies PilotSessionsClient;
   return { client, calls, failures, sessions, watch(value: SuperAgentChat) { chat = value; } };
 }
 
@@ -132,7 +140,7 @@ describe('Pilot session management', () => {
     assert.deepEqual(first, { sessionId: 'session-1', fresh: true, game: { gameId: 'game-a' } });
     assert.equal(chat.threadId, 'session-1');
     assert.deepEqual(chat.remote?.session, {
-      seq: 1, gameId: 'game-a', modelProvider: 'vela', modelId: 'claude-haiku-5.5', instructionsVersion: 1,
+      seq: 1, gameId: 'game-a', modelProvider: 'vela', modelId: 'claude-haiku-5.5', instructionsVersion: PILOT_INSTRUCTIONS_VERSION,
     });
     assert.equal(pilot.calls[0].requestId, 'og-chat:chat-1:1');
     assert.equal(pilot.calls[0].config.modelProvider, 'vela');
@@ -177,6 +185,29 @@ describe('Pilot session management', () => {
     await rejectsWith(sessions.ensureSession(userTurn(chat, 'm1', 'Hi')), 'pilot_unavailable');
     assert.equal(chat.remote?.session?.pendingRequestId, 'og-chat:chat-1:1');
     assert.equal(chat.threadId, undefined);
+  });
+
+  it('retries uncertain Shelf creates against the original project and rotates requests when the owned project changes', async () => {
+    let shelfProjectId = 'shelf-a';
+    const { pilot, chat, sessions } = setup({ locateGame: async gameId => ({ gameId, shelfProjectId }) });
+    pilot.failures.push('lost');
+    await rejectsWith(sessions.ensureSession(userTurn(chat, 'm1', 'Edit', 'game-a')), 'pilot_unavailable');
+    const retry = await sessions.ensureSession(userTurn(chat, 'm2', 'Retry'));
+    assert.equal(retry.sessionId, 'session-1');
+
+    shelfProjectId = 'shelf-b';
+    pilot.failures.push('lost');
+    await rejectsWith(sessions.ensureSession(userTurn(chat, 'm3', 'Edit')), 'pilot_unavailable');
+    shelfProjectId = 'shelf-c';
+    const switched = await sessions.ensureSession(userTurn(chat, 'm4', 'Retry'));
+    assert.equal(switched.sessionId, 'session-3');
+    assert.equal(chat.remote?.session?.shelfProjectId, 'shelf-c');
+    assert.deepEqual(pilot.calls.map(call => [call.requestId, call.config.project]), [
+      ['og-chat:chat-1:1', { shelfProjectId: 'shelf-a' }],
+      ['og-chat:chat-1:1', { shelfProjectId: 'shelf-a' }],
+      ['og-chat:chat-1:2', { shelfProjectId: 'shelf-b' }],
+      ['og-chat:chat-1:3', { shelfProjectId: 'shelf-c' }],
+    ]);
   });
 
   it('takes the next session number once when Pilot reports a request conflict', async () => {

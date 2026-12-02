@@ -64,6 +64,7 @@ services:
     image: ${OPENMOTION_API_IMAGE:-openmotion-api:local}
     build:
       context: ..
+      secrets: [npm_registry]
       dockerfile: deploy/Dockerfile.services
       target: api
     restart: "no"
@@ -94,6 +95,7 @@ services:
     image: ${OPENMOTION_API_IMAGE:-openmotion-api:local}
     build:
       context: ..
+      secrets: [npm_registry]
       dockerfile: deploy/Dockerfile.services
       target: api
     restart: "no"
@@ -115,6 +117,7 @@ services:
     image: ${OPENMOTION_CATALOG_SYNC_IMAGE:-openmotion-catalog-sync:local}
     build:
       context: ..
+      secrets: [npm_registry]
       dockerfile: deploy/Dockerfile.services
       target: catalog-sync
     restart: "no"
@@ -147,6 +150,7 @@ services:
     image: ${OPENMOTION_API_IMAGE:-openmotion-api:local}
     build:
       context: ..
+      secrets: [npm_registry]
       dockerfile: deploy/Dockerfile.services
       target: api
     restart: unless-stopped
@@ -247,6 +251,7 @@ services:
     image: ${OPENMOTION_WORKER_MEDIA_IMAGE:-openmotion-worker-media:local}
     build:
       context: ..
+      secrets: [npm_registry]
       dockerfile: deploy/Dockerfile.services
       target: worker-media
     restart: unless-stopped
@@ -307,6 +312,7 @@ services:
     image: ${OPENMOTION_WORKER_RENDER_IMAGE:-openmotion-worker-render:local}
     build:
       context: ..
+      secrets: [npm_registry]
       dockerfile: deploy/Dockerfile.services
       target: worker-render
     restart: unless-stopped
@@ -362,3 +368,7 @@ volumes:
   pg_data:
   redis_data:
   s3_data:
+
+secrets:
+  npm_registry:
+    environment: OPENGAME_NPM_REGISTRY
