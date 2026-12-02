@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { resolveDesktopChrome } from '../../shared/platform-host.ts';
 import { buildAppIconSvg, packPngFramesAsIco } from '../scripts/build-icons.mjs';
 import { stageDesktopApp } from '../scripts/stage-app.mjs';
@@ -506,4 +508,87 @@ test('resolveSidecarRuntimeBinary uses LSUIElement Helper on macOS to prevent du
     }),
     '/usr/local/bin/node',
   );
+});
+
+const execFileAsync = promisify(execFile);
+
+function resolveLocalModule(repoRoot, fromRelPath, specifier) {
+  const base = path.normalize(path.join(path.dirname(fromRelPath), specifier));
+  const candidates = [base, `${base}.ts`, `${base}.mjs`, `${base}.js`, path.join(base, 'index.ts'), path.join(base, 'index.mjs'), path.join(base, 'index.js')];
+  for (const candidate of candidates) {
+    const abs = path.join(repoRoot, candidate);
+    try {
+      if (statSync(abs).isFile()) return candidate;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function collectTransitiveLocalImports(repoRoot, entrypoints) {
+  const importRe = /(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"](\.[^'"]+)['"]|import\(\s*['"](\.[^'"]+)['"]\s*\)/g;
+  const visited = new Set();
+  const queue = [...entrypoints];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (visited.has(current)) continue;
+    visited.add(current);
+    const absPath = path.join(repoRoot, current);
+    if (!existsSync(absPath)) continue;
+    const source = readFileSync(absPath, 'utf8');
+    for (const match of source.matchAll(importRe)) {
+      const spec = match[1] ?? match[2];
+      const resolved = resolveLocalModule(repoRoot, current, spec);
+      if (resolved && !visited.has(resolved)) {
+        queue.push(resolved);
+      }
+    }
+  }
+  return visited;
+}
+
+test('stageDesktopApp stages all transitive runtime modules, multimodal registry shards, and bootable server entrypoint', async () => {
+  const repoRoot = path.resolve(desktopRoot, '..');
+  const tmpStage = mkdtempSync(path.join(os.tmpdir(), 'om-desktop-stage-real-'));
+  // Keep both resources/app-server and the ../../build icon output inside tmpStage.
+  const targetDir = path.join(tmpStage, 'out', 'resources', 'app-server');
+  try {
+    const staged = stageDesktopApp({
+      repoRoot,
+      targetDir,
+      copyNodeModules: false,
+      allowMissingStudioBuild: true,
+    });
+
+    // 1. Every statically reachable local module from server/mcp/editor-server must exist in staged output.
+    const requiredModules = collectTransitiveLocalImports(repoRoot, ['server.ts', 'mcp.ts', 'editor-server.ts']);
+    const missing = [...requiredModules].filter(rel => !existsSync(path.join(staged.targetDir, rel)));
+    assert.deepEqual(missing, [], `Staged app-server is missing runtime modules: ${missing.join(', ')}`);
+
+    // Test files inside staged packages must remain excluded.
+    assert.equal(existsSync(path.join(staged.targetDir, 'packages', 'multimodal-models', 'tests', 'multimodal-models.test.ts')), false);
+
+    // 2. Staged multimodal registry shards (data/index.json + provider shards) must load cleanly at runtime.
+    const stagedQueryUrl = pathToFileURL(path.join(staged.targetDir, 'packages', 'multimodal-models', 'src', 'query.ts')).href;
+    const { loadRegistry } = await import(stagedQueryUrl);
+    const registry = loadRegistry({ forceReload: true });
+    assert.ok(Object.keys(registry.providers).length > 0, 'Expected staged multimodal registry to load providers');
+    assert.ok(Object.keys(registry.endpoints).length > 0, 'Expected staged multimodal registry to load endpoints');
+
+    // 3. When node_modules is installed in the workspace, importing staged server.ts in a clean child process must succeed.
+    const repoNodeModules = path.join(repoRoot, 'node_modules');
+    if (existsSync(repoNodeModules)) {
+      symlinkSync(repoNodeModules, path.join(staged.targetDir, 'node_modules'), 'dir');
+      const stagedServerUrl = pathToFileURL(path.join(staged.targetDir, 'server.ts')).href;
+      const { stdout } = await execFileAsync(
+        process.execPath,
+        ['--experimental-strip-types', '--input-type=module', '-e', `await import(${JSON.stringify(stagedServerUrl)}); process.stdout.write('STAGED_SERVER_IMPORT_OK');`],
+        { cwd: staged.targetDir, timeout: 20_000 },
+      );
+      assert.equal(stdout, 'STAGED_SERVER_IMPORT_OK');
+    }
+  } finally {
+    rmSync(tmpStage, { recursive: true, force: true });
+  }
 });
