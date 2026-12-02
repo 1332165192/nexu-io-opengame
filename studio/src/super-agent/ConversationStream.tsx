@@ -171,8 +171,27 @@ type MinimalFsEntry = {
   createReader?: () => { readEntries: (success: (entries: MinimalFsEntry[]) => void, error?: (err: unknown) => void) => void };
 };
 
-async function collectDroppedFiles(dataTransfer: DataTransfer | null): Promise<File[]> {
-  if (!dataTransfer) return [];
+/** A file to upload with its path inside the picked or dropped folder (its name when it was not in one). */
+type PendingUpload = { file: File; path: string };
+
+/** Files a turn can carry at most; the server refuses more. */
+const MAX_TURN_ATTACHMENTS = 30;
+/** How many dropped entries are looked at to count what did not fit. */
+const MAX_DROP_SCAN = 2000;
+
+function pendingUploads(input: File[] | FileList): PendingUpload[] {
+  return Array.from(input).map(file => ({
+    file,
+    path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+  }));
+}
+
+/**
+ * The files of a drop, folders walked recursively, keeping each file's folder path. Only the first
+ * `MAX_TURN_ATTACHMENTS` are read; `skipped` counts the rest so the user can be told.
+ */
+async function collectDroppedFiles(dataTransfer: DataTransfer | null): Promise<{ uploads: PendingUpload[]; skipped: number }> {
+  if (!dataTransfer) return { uploads: [], skipped: 0 };
   const items = dataTransfer.items ? Array.from(dataTransfer.items) : [];
   const entryGetters = items
     .map(item => (typeof (item as unknown as { webkitGetAsEntry?: () => MinimalFsEntry | null }).webkitGetAsEntry === 'function'
@@ -181,43 +200,41 @@ async function collectDroppedFiles(dataTransfer: DataTransfer | null): Promise<F
     .filter((entry): entry is MinimalFsEntry => Boolean(entry));
 
   if (entryGetters.length > 0) {
-    const collected: File[] = [];
-    const maxFiles = 30;
+    const collected: PendingUpload[] = [];
+    let skipped = 0;
+    let scanned = 0;
     const readEntry = async (entry: MinimalFsEntry, prefix = ''): Promise<void> => {
-      if (collected.length >= maxFiles) return;
+      if (scanned >= MAX_DROP_SCAN) return;
+      scanned += 1;
       if (entry.isFile && typeof entry.file === 'function') {
+        if (collected.length >= MAX_TURN_ATTACHMENTS) {
+          skipped += 1;
+          return;
+        }
         const file = await new Promise<File | null>(resolve => {
           entry.file!(f => resolve(f), () => resolve(null));
         });
-        if (file) {
-          const nextName = prefix ? `${prefix}/${file.name}` : file.name;
-          collected.push(nextName !== file.name ? new File([file], nextName, { type: file.type, lastModified: file.lastModified }) : file);
-        }
+        if (file) collected.push({ file, path: prefix ? `${prefix}/${file.name}` : file.name });
         return;
       }
       if (entry.isDirectory && typeof entry.createReader === 'function') {
         const reader = entry.createReader();
         const dirPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
-        while (collected.length < maxFiles) {
+        while (scanned < MAX_DROP_SCAN) {
           const batch = await new Promise<MinimalFsEntry[]>(resolve => {
             reader.readEntries(entries => resolve(entries), () => resolve([]));
           });
           if (!batch.length) break;
-          for (const child of batch) {
-            if (collected.length >= maxFiles) break;
-            await readEntry(child, dirPrefix);
-          }
+          for (const child of batch) await readEntry(child, dirPrefix);
         }
       }
     };
-    for (const entry of entryGetters) {
-      if (collected.length >= maxFiles) break;
-      await readEntry(entry);
-    }
-    if (collected.length > 0) return collected;
+    for (const entry of entryGetters) await readEntry(entry);
+    if (collected.length > 0) return { uploads: collected, skipped };
   }
 
-  return dataTransfer.files ? Array.from(dataTransfer.files).slice(0, 30) : [];
+  const files = dataTransfer.files ? pendingUploads(dataTransfer.files) : [];
+  return { uploads: files.slice(0, MAX_TURN_ATTACHMENTS), skipped: Math.max(0, files.length - MAX_TURN_ATTACHMENTS) };
 }
 
 /**
@@ -1527,18 +1544,31 @@ export function ConversationStream({
     }
   };
 
-  const handleFilesUpload = async (input: File[] | FileList | null) => {
-    const fileList = input ? Array.from(input).slice(0, 30) : [];
-    if (!fileList.length || uploading) return;
+  /**
+   * Uploads picked or dropped files. Only as many as still fit the message are added, and one failed file does
+   * not stop the others; the user is told which files were left out.
+   */
+  const handleFilesUpload = async (input: File[] | FileList | null, dropped?: { uploads: PendingUpload[]; skipped: number }) => {
+    const all = dropped?.uploads ?? (input ? pendingUploads(input) : []);
+    if (!all.length || uploading) return;
+    const room = Math.max(0, MAX_TURN_ATTACHMENTS - attachmentsRef.current.length);
+    const batch = all.slice(0, room);
+    const notAdded = all.length - batch.length + (dropped?.skipped ?? 0);
+    const notify = (message: string, tone: 'info' | 'error') => (onNotify ? onNotify(message, tone) : onError(message));
     setUploading(true);
     try {
       const added: SuperAgentResourceAttachment[] = [];
+      const failed: { name: string; reason: string }[] = [];
       let uploadedMedia = false;
-      for (const file of fileList) {
-        const attachment = await uploadSuperAgentFile(file);
-        if (attachment.kind === 'asset') uploadedMedia = true;
-        added.push(attachment);
-        composerRef.current?.insertMention(attachment, { replaceTrigger: false });
+      for (const { file, path } of batch) {
+        try {
+          const attachment = await uploadSuperAgentFile(file, path);
+          if (attachment.kind === 'asset') uploadedMedia = true;
+          added.push(attachment);
+          composerRef.current?.insertMention(attachment, { replaceTrigger: false });
+        } catch (error) {
+          failed.push({ name: path, reason: t(error instanceof Error && error.message ? error.message : 'Could not upload file') });
+        }
       }
       const next = [...attachmentsRef.current];
       for (const item of added) {
@@ -1546,12 +1576,23 @@ export function ConversationStream({
           next.push(item);
         }
       }
-      onAttachmentsChange(next.slice(0, 30));
+      if (added.length) onAttachmentsChange(next.slice(0, MAX_TURN_ATTACHMENTS));
       if (uploadedMedia) onResourcesUploaded?.();
-      setMentionMenuOpen(false);
-      requestAnimationFrame(() => composerRef.current?.focus());
-    } catch (error) {
-      onError(error instanceof Error ? error.message : t('Could not upload file'));
+      // These name the user's own files, so they go through the authored-feedback toast; the toast translates
+      // the sentence and keeps the file names (see studio/src/i18n/systemMessages.ts).
+      if (failed.length) {
+        const shown = failed.slice(0, 3).map(item => `${item.name} (${item.reason})`).join('; ');
+        notify(failed.length > 3
+          ? `${failed.length} files were not uploaded: ${shown}, and more`
+          : `${failed.length} files were not uploaded: ${shown}`, 'error');
+      }
+      if (notAdded > 0) {
+        notify(`A message can carry ${MAX_TURN_ATTACHMENTS} files; ${notAdded} more were not added`, 'error');
+      }
+      if (added.length) {
+        setMentionMenuOpen(false);
+        requestAnimationFrame(() => composerRef.current?.focus());
+      }
     } finally {
       setUploading(false);
       if (uploadInputRef.current) uploadInputRef.current.value = '';
@@ -1653,7 +1694,7 @@ export function ConversationStream({
         event.preventDefault();
         setDragging(false);
         if (hasPendingApproval) return;
-        void collectDroppedFiles(event.dataTransfer).then(files => handleFilesUpload(files));
+        void collectDroppedFiles(event.dataTransfer).then(dropped => handleFilesUpload(null, dropped));
       }}
     >
       {dragging && (

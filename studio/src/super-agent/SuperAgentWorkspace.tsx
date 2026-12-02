@@ -1255,7 +1255,8 @@ export function SuperAgentWorkspace({
       if (!meta?.keepDraftAttachments) setAttachments([]);
       return true;
     } catch (error) {
-      showToast(error instanceof Error ? error.message : t('Could not start Super Agent'));
+      // The server refuses a send with one of a fixed set of sentences, which are translated here.
+      showToast(error instanceof Error ? t(error.message) : t('Could not start Super Agent'));
       return false;
     } finally {
       setSending(false);

@@ -23,6 +23,7 @@ import {
 import { uploadLibraryAsset } from '../motion/assetClient';
 import { AssetUploadError } from '../motion/assetUploadError';
 import { isClientCacheEnabled } from '../utils/clientCacheMode';
+import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
 
 const MAX_CACHED_CHATS = 24;
 const CHAT_CACHE_TTL_MS = 30_000;
@@ -439,9 +440,19 @@ function isMediaLibraryCandidate(file: File): boolean {
   return /\.(?:png|jpe?g|webp|gif|avif|mp4|mov|webm|mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name);
 }
 
-/** Uploads any file: raster images/video/audio go to Asset Library when supported, other files go to general Super Agent uploads. */
-export async function uploadSuperAgentFile(file: File): Promise<SuperAgentResourceAttachment> {
-  if (isMediaLibraryCandidate(file)) {
+/** The file's path inside a picked folder, or its name. */
+function uploadPath(file: File): string {
+  const relative = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
+  return relative || file.name;
+}
+
+/**
+ * Uploads any file. Locally, raster images/video/audio go to Asset Library when supported and other files go to
+ * general Super Agent uploads. In the cloud every file goes to the conversation's uploads, where the cloud
+ * Agent can read it (OPEND-6095).
+ */
+export async function uploadSuperAgentFile(file: File, relativePath?: string): Promise<SuperAgentResourceAttachment> {
+  if (!getCachedCloudDisklessMode() && isMediaLibraryCandidate(file)) {
     try {
       const asset = await uploadLibraryAsset(file);
       const current = assetVersion(asset);
@@ -470,6 +481,7 @@ export async function uploadSuperAgentFile(file: File): Promise<SuperAgentResour
     headers: {
       'Content-Type': file.type || 'application/octet-stream',
       'X-File-Name': encodeURIComponent(file.name || 'uploaded-file.txt'),
+      'X-File-Path': encodeURIComponent(relativePath || uploadPath(file)),
     },
     body: file,
   });
