@@ -3286,10 +3286,61 @@ export class SuperAgentConversations {
       permissionMode: active.chat.permissionMode,
     };
 
+    const events = this.runEventHandler(active, runtime);
+    const handleEvent = events.handle;
+
+    const handleToolCall = async (req: AgentToolCallRequest): Promise<AgentToolCallResponse> => {
+      const outcome = await this.executeAndRecordToolCall(
+        active,
+        req.tool,
+        req.arguments ?? {},
+        req.callId,
+        runtime,
+      );
+      return {
+        ok: outcome.success,
+        contentItems: outcome.contentItems,
+        structuredContent: outcome.storedValue,
+        ...(!outcome.success && typeof (outcome.storedValue as any)?.error === 'string'
+          ? { error: (outcome.storedValue as any).error }
+          : {}),
+      };
+    };
+
+    const registry = agentRuntimesFor(this.store.directory);
+    if (kind === 'local-bridge') {
+      await registry.dispatchBridgeRun(runtimeId, dispatch, {
+        onEvent: handleEvent,
+        onToolCall: handleToolCall,
+        signal: active.abortController!.signal,
+      });
+    } else {
+      const serviceCfg = await registry.getServiceConfig(runtimeId);
+      await executeRemoteServiceRun(serviceCfg, dispatch, {
+        onEvent: handleEvent,
+        onToolCall: handleToolCall,
+        signal: active.abortController!.signal,
+      });
+    }
+
+    if (!active.stopped) {
+      const failedMessage = events.failedMessage();
+      await this.stop(active.chat.id, failedMessage ?? undefined, failedMessage ? 'failed' : 'idle');
+    }
+  }
+
+  /**
+   * Applies Agent run events to the conversation: messages, reasoning, tool cards, plans, usage and artifacts.
+   * Shared by the runtimes that report events (local bridge, remote service, Pilot).
+   */
+  private runEventHandler(active: ActiveSuperAgentChat, runtime: SuperAgentRuntimeContext): {
+    handle: (ev: AgentRunEvent) => Promise<void>;
+    failedMessage: () => string | null;
+  } {
     let fallbackMsgId = randomUUID();
     let failedMessage: string | null = null;
 
-    const handleEvent = async (ev: AgentRunEvent) => {
+    const handle = async (ev: AgentRunEvent) => {
       if (active.stopped) return;
       if (ev.type === 'thread.started' && ev.threadId) {
         active.chat.threadId = String(ev.threadId).slice(0, 200);
@@ -3464,44 +3515,7 @@ export class SuperAgentConversations {
         failedMessage = ev.error || 'Remote Agent turn failed';
       }
     };
-
-    const handleToolCall = async (req: AgentToolCallRequest): Promise<AgentToolCallResponse> => {
-      const outcome = await this.executeAndRecordToolCall(
-        active,
-        req.tool,
-        req.arguments ?? {},
-        req.callId,
-        runtime,
-      );
-      return {
-        ok: outcome.success,
-        contentItems: outcome.contentItems,
-        structuredContent: outcome.storedValue,
-        ...(!outcome.success && typeof (outcome.storedValue as any)?.error === 'string'
-          ? { error: (outcome.storedValue as any).error }
-          : {}),
-      };
-    };
-
-    const registry = agentRuntimesFor(this.store.directory);
-    if (kind === 'local-bridge') {
-      await registry.dispatchBridgeRun(runtimeId, dispatch, {
-        onEvent: handleEvent,
-        onToolCall: handleToolCall,
-        signal: active.abortController!.signal,
-      });
-    } else {
-      const serviceCfg = await registry.getServiceConfig(runtimeId);
-      await executeRemoteServiceRun(serviceCfg, dispatch, {
-        onEvent: handleEvent,
-        onToolCall: handleToolCall,
-        signal: active.abortController!.signal,
-      });
-    }
-
-    if (!active.stopped) {
-      await this.stop(active.chat.id, failedMessage ?? undefined, failedMessage ? 'failed' : 'idle');
-    }
+    return { handle, failedMessage: () => failedMessage };
   }
 
   private async executeAndRecordToolCall(
