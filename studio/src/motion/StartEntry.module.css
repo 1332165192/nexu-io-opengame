@@ -1,3 +1,8 @@
+.wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
 /* Signed-out call to action in the avatar's place: the same black chip as Pricing, with a brand-green mark. */
 .start {
   display: inline-flex;
@@ -30,3 +35,62 @@
 .start:focus-visible { outline: 1.5px solid var(--motion-brand); outline-offset: 2px; }
 .start:disabled { cursor: progress; }
 .icon { flex: none; color: var(--motion-brand); }
+.popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  width: 280px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--motion-ink, #111) 14%, transparent);
+  border-radius: var(--motion-radius-step-9, 10px);
+  background: var(--motion-surface, #fff);
+  color: var(--motion-ink, #111);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.popoverTitle {
+  margin: 0;
+  font-size: var(--motion-text-sm, 12px);
+  line-height: 1.45;
+}
+.popoverCode {
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--motion-ink, #111) 6%, transparent);
+  font-family: var(--motion-font-mono, ui-monospace, monospace);
+  font-size: var(--motion-text-sm, 12px);
+  font-weight: var(--motion-weight-medium, 500);
+  letter-spacing: 0.04em;
+}
+.popoverActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.popoverPrimary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: var(--motion-black-friday-night, #111);
+  color: var(--motion-black-friday-ink-light, #fff);
+  font-size: var(--motion-text-sm, 12px);
+  font-weight: var(--motion-weight-medium, 500);
+  text-decoration: none;
+}
+.popoverSecondary {
+  padding: 5px 9px;
+  border: 1px solid color-mix(in srgb, var(--motion-ink, #111) 16%, transparent);
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font-size: var(--motion-text-sm, 12px);
+  cursor: pointer;
+}
+.popoverSecondary:disabled { opacity: 0.6; cursor: progress; }

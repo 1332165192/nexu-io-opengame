@@ -83,5 +83,27 @@ it('keeps the activation link closed once the account is finishing sign-in', asy
     expect(open).not.toHaveBeenCalled();
     expect(openAccount).not.toHaveBeenCalled();
     expect(gatewayRequest).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="start-entry-waiting-hint"]')).toBeNull();
   } finally { open.mockRestore(); }
+});
+
+it('shows waiting-state guidance with verification code, reopen link, and cancel action while authorizing', async () => {
+  vi.mocked(gatewayRequest).mockResolvedValue({ state: 'signed-out' });
+  render({
+    state: 'authorizing',
+    signInEntryId: 'd899471b-7d36-42ea-8512-788e2e32bd40',
+    authorizationUrl: 'https://open-design.ai/cloud/cli/activate?code=ABCD-1234',
+    userCode: 'ABCD-1234',
+    browserOpened: false,
+    consoleUrl: '',
+  });
+  const hint = container.querySelector('[data-testid="start-entry-waiting-hint"]')!;
+  expect(hint).not.toBeNull();
+  expect(hint.textContent).toContain('浏览器未打开');
+  expect(hint.textContent).toContain('ABCD-1234');
+  const reopenLink = hint.querySelector('a')!;
+  expect(reopenLink.getAttribute('href')).toBe('https://open-design.ai/cloud/cli/activate?code=ABCD-1234');
+  const cancelBtn = Array.from(hint.querySelectorAll('button')).find(btn => btn.textContent === '取消')!;
+  await act(async () => { cancelBtn.click(); });
+  expect(gatewayRequest).toHaveBeenCalledWith('settings/account/cancel', 'POST');
 });
