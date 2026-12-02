@@ -21,6 +21,17 @@
   mask: url("../brand/loading-mark.svg") center / contain no-repeat;
 }
 .om-cover-placeholder--fill { position: absolute; inset: 0; }
+/* Soften the artwork under an overlaid title within its clipped cover. */
+.om-story-cover-blur {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-backdrop-filter: var(--motion-glass-backdrop);
+  backdrop-filter: var(--motion-glass-backdrop);
+  mask-image: linear-gradient(180deg, transparent 41%,
+    color-mix(in srgb, currentColor 19%, transparent) 53%,
+    color-mix(in srgb, currentColor 74%, transparent) 66%, currentColor 78%);
+}
 .om-cover-action {
   display: inline-flex;
   align-items: center;

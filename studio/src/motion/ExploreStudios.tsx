@@ -600,7 +600,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
     </section>
     {showShelves && <>
       <ExploreShelf title="Templates" categoriesLabel="Template categories" categories={shelf.categories} selected={templateFilter} plainCategoryArrows animateSelection={home}
-        filters={!home && <TemplateIndustryMenu portal industries={shelf.industries} selected={facet?.key === 'industries' ? [facet.value] : undefined}
+        filters={(!home || facet?.key === 'industries') && <TemplateIndustryMenu portal industries={shelf.industries} selected={facet?.key === 'industries' ? [facet.value] : undefined}
           onSelect={value => {
             const next = value ? industryCollection(value) : 'all';
             send('ui_click', { page_name: 'explore', area: 'explore_feed', element: 'category_select', filter_group: 'industries', ...(value ? optionId(value) : { filter_value: 'all' }), ...slugField('collection_id', next) });

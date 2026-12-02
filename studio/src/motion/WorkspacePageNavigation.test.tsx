@@ -702,6 +702,39 @@ it('restores the narrow Motion Studio landing and opens the editor from its bann
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
+it('keeps an applied industry accessible on Explore home until it is cleared', async () => {
+  const fallback = fetcher.getMockImplementation()!;
+  const items = [
+    { id: 'business', title: 'Product reveal', industries: ['Business software'] },
+    { id: 'design', title: 'Design showcase', industries: ['Design & creative tools'] },
+  ].map(item => ({ ...item, kind: 'builtin', tags: [], posterUrl: '/fixture-cover.webp' }));
+  fetcher.mockImplementation((input: string, init?: RequestInit) =>
+    new URL(input, location.origin).pathname.endsWith('/template-catalog')
+      ? Promise.resolve(Response.json({ items, next: null }))
+      : fallback(input, init),
+  );
+  history.replaceState(null, '', '/explore?medium=video');
+  await mount();
+  const shelf = () => container.querySelector('.om-explore-shelf[aria-label="Templates"]')!;
+  const templateIds = () => [...shelf().querySelectorAll<HTMLElement>('[data-template-id]')].map(card => card.dataset.templateId);
+  await click('By industry');
+  const industry = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+    .find(item => item.textContent === 'Business software')!;
+  await act(async () => industry.click());
+  expect(templateIds()).toEqual(['business']);
+
+  await click('Explore');
+  expect(page().medium).toBeNull();
+  expect(templateIds()).toEqual(['business']);
+  await click('Business software');
+  const clearIndustry = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+    .find(item => item.textContent === 'All industries')!;
+  await act(async () => clearIndustry.click());
+  expect(shelf().querySelector('.om-gallery-dropdown')).toBeNull();
+  expect(templateIds()).toEqual(['business', 'design']);
+  expect(shelf().querySelector('[aria-pressed="true"]')?.textContent).toBe('All');
+});
+
 it('surfaces a visible error toast when creating a blank project from Motion templates fails', async () => {
   const fallback = fetcher.getMockImplementation()!;
   fetcher.mockImplementation(async (input: string, init?: RequestInit) => {

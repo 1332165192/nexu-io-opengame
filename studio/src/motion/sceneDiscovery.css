@@ -598,16 +598,6 @@
   padding: var(--motion-space-32) var(--motion-space-16) var(--motion-space-12);
   color: var(--motion-overlay-ink);
 }
-.om-story-card .om-story-cover-blur {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  -webkit-backdrop-filter: var(--motion-glass-backdrop);
-  backdrop-filter: var(--motion-glass-backdrop);
-  mask-image: linear-gradient(180deg, transparent 41%,
-    color-mix(in srgb, currentColor 19%, transparent) 53%,
-    color-mix(in srgb, currentColor 74%, transparent) 66%, currentColor 78%);
-}
 .om-story-cover-caption::after {
   content: '';
   position: absolute;
