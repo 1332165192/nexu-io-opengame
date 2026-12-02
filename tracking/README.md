@@ -814,15 +814,17 @@ All plugin login and upgrade touchpoints share the closed `entitlementHookIds` e
 - `POST /api/settings/account/subscription` forwards the 4D `od_*` query parameters (`od_origin`, `od_entry_source`,
   `od_entry_id` prefixed with `opengame-` in OpenGame builds, `od_entry_at`, and `od_placement_id`) to the OpenDesign
   dashboard billing page without `utm_*` parameters.
-- Signed-in upgrade clicks: every Pricing link (header Pricing/Upgrade, Black Friday banner, Explore hero, model hub
+- Upgrade clicks: every Pricing link (header Pricing/Upgrade, Black Friday banner, Explore hero, model hub
   pill, game feed banner, Studio Free gate card, game studio gate, monetization gate modal, Agent upgrade cards, game
   publish "Upgrade to Go+") opens that same dashboard billing page through `POST /api/settings/account/subscription`
-  when the account is signed in, with the link's own `hookId` / `entryId` / `studioId` / `modality`, so
-  `od_entry_source`, `od_entry_id` and `od_placement_id` match the Pricing link. Guests keep public Pricing. The model
-  hub "View plans" button does the same with `hookId=model_hub_upgrade`. Each click reports where it actually landed
-  as `destination` (`amr_plans` | `landing_pricing`): a guest's click at once, a signed-in click once the service
-  request settles (`landing_pricing` when it fell back to Pricing; the model hub's Settings fallback omits
-  `destination`).
+  with the link's own `hookId` / `entryId` / `studioId` / `modality`, so `od_entry_source`, `od_entry_id` and
+  `od_placement_id` match the Pricing link. A guest, or an account the page does not know yet, first starts the local
+  sign-in (`POST /api/settings/account/login` with the same `hookId` / `entryId` / `studioId` / `modality`); the billing page opens by itself
+  once that sign-in finishes, and nothing opens when it is cancelled or fails. The model hub "View plans" button opens
+  the billing page with `hookId=model_hub_upgrade`. Each click reports where it actually landed as `destination`
+  (`amr_plans` | `sign_in` | `landing_pricing`) once the service request settles: `sign_in` when the click started a
+  sign-in that the billing page follows, `landing_pricing` when the service could do neither and the click fell back
+  to public Pricing (the model hub's Settings fallback omits `destination`).
 - Return refresh: returning to the window after checkout emits `entitlement_refresh_result` (`hook_id`, `entry_id`,
   `outcome`, `plan_changed`) through the shared `refreshEntitlementAfterCheckout` helper.
 
