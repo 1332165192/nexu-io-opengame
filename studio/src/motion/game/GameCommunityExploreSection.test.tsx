@@ -39,24 +39,22 @@ function render(onOpen = vi.fn()) {
   return onOpen;
 }
 
-it('previews real posts as a lead with a picture beside a ranked list, plus hot topics', () => {
+it('previews real English posts as cards with their original pictures', () => {
   render();
   const section = host.querySelector('[data-game-community-explore]')!;
   expect(section.querySelector('h2')?.textContent).toBe('What people who make games are reading');
-  const lead = section.querySelector('.om-explore-community-lead')!;
-  const img = lead.querySelector('img')!;
+  const cards = section.querySelectorAll('.om-explore-community-card');
+  expect(cards.length).toBeGreaterThan(2);
+  const img = cards[0].querySelector('img')!;
   expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
   expect(img.getAttribute('loading')).toBe('lazy');
-  expect(section.querySelectorAll('.om-explore-community-row').length).toBeGreaterThan(2);
-  expect(section.querySelectorAll('[data-community-topic]').length).toBeGreaterThan(0);
-  expect(section.querySelectorAll('[role="tab"]').length).toBeGreaterThan(1);
 });
 
 it('opens a post on the Community tab with its detail and reports the post without its title or link', async () => {
   const onOpen = render();
-  const row = host.querySelector<HTMLButtonElement>('.om-explore-community-row')!;
-  const postId = row.dataset.communityPost!;
-  act(() => row.click());
+  const card = host.querySelector<HTMLButtonElement>('.om-explore-community-card')!;
+  const postId = card.dataset.communityPost!;
+  act(() => card.click());
   expect(onOpen).toHaveBeenCalledTimes(1);
   expect(consumeCommunityTabRequest()).toBe(true);
   expect(consumeCommunityEntryTarget()).toEqual({ postId });
@@ -69,17 +67,14 @@ it('opens a post on the Community tab with its detail and reports the post witho
   expect(validProperties(studioEvents, event, properties)).toBe(true);
 });
 
-it('opens a topic filter and the whole community as separate, valid reports', async () => {
+it('opens the whole community from View all without reopening an earlier post', async () => {
   const onOpen = render();
-  const topic = host.querySelector<HTMLButtonElement>('[data-community-topic]')!;
-  act(() => topic.click());
-  expect(consumeCommunityEntryTarget()).toEqual({ topicId: topic.dataset.communityTopic });
-  act(() => host.querySelector<HTMLButtonElement>('[data-community-view-all]')!.click());
+  act(() => host.querySelector<HTMLButtonElement>('.om-explore-community-card')!.click());
+  act(() => host.querySelector<HTMLButtonElement>('.om-explore-grid-action')!.click());
   expect(onOpen).toHaveBeenCalledTimes(2);
-  // A plain entry right after a topic entry opens the feed, not the earlier topic.
   expect(consumeCommunityEntryTarget()).toBeNull();
   await flush();
   const rows = vi.mocked(trackMotion).mock.calls.map(([event, properties]) => ({ event, properties }));
-  expect(rows.map(row => (row.properties as { element: string }).element)).toEqual(['open_news_topic', 'open_studio']);
+  expect(rows.map(row => (row.properties as { element: string }).element)).toEqual(['open_post', 'open_studio']);
   for (const row of rows) expect(validProperties(studioEvents, row.event, row.properties), JSON.stringify(row)).toBe(true);
 });
