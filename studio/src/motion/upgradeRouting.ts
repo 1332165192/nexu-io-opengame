@@ -63,10 +63,13 @@ async function openPlansAfterSignIn(run: number, attribution: PlansAttribution, 
       pendingSignIn++;
       setMotionSignedIn(true);
       announceAccount();
-      // The return from the sign-in page already spent the entry's checkout-return refresh: arm it again for checkout.
-      window.dispatchEvent(new CustomEvent<UpgradePlansOpenedDetail>(UPGRADE_PLANS_OPENED_EVENT, { detail: { hookId: attribution.hookId, entryId: attribution.entryId } }));
       // The upgrade must land somewhere: Pricing when the dialog cannot open.
       await openPlansDialogWith(attribution).catch(() => openExternalUrl(pricingHref)).catch(() => {});
+      // The return from the sign-in page already spent the entry's checkout-return refresh. Arm it again only now
+      // that the page is open, so a return to Studio before then cannot spend it a second time.
+      window.dispatchEvent(new CustomEvent<UpgradePlansOpenedDetail>(UPGRADE_PLANS_OPENED_EVENT, {
+        detail: { hookId: attribution.hookId, entryId: attribution.entryId, studioId: attribution.studioId },
+      }));
       return;
     }
     // Cancelled or failed: the header and Settings › Account show why. Nothing opens behind the visitor's back.
@@ -84,8 +87,7 @@ async function openPlansAfterSignIn(run: number, attribution: PlansAttribution, 
  * with the click's attribution and opens the plans dialog once that sign-in finishes. Rejects when neither
  * could start, so the caller falls back to public Pricing.
  */
-async function signInThenOpenPlans(attribution: PlansAttribution, pricingHref: string): Promise<UpgradeDestination> {
-  const run = ++pendingSignIn;
+async function signInThenOpenPlans(run: number, attribution: PlansAttribution, pricingHref: string): Promise<UpgradeDestination> {
   let summary = await gatewayRequest<AccountSummary>('settings/account');
   if (summary.state !== 'signed-in') {
     if (run !== pendingSignIn) return 'sign_in';
@@ -95,7 +97,6 @@ async function signInThenOpenPlans(attribution: PlansAttribution, pricingHref: s
   // A newer click took over while this one was reading the account: it opens the dialog, with its own attribution.
   if (run !== pendingSignIn) return summary.state === 'signed-in' ? 'amr_plans' : 'sign_in';
   if (summary.state === 'signed-in') {
-    pendingSignIn++;
     setMotionSignedIn(true);
     await openPlansDialogWith(attribution);
     return 'amr_plans';
@@ -129,11 +130,16 @@ export function routeUpgradeClick(
   const pricingHref = event.currentTarget.href;
   event.preventDefault();
   const attribution = campaignPlansAttribution(source, entryId, options.context);
-  const landing: Promise<UpgradeDestination> = (options.signedIn ?? getMotionSignedIn()) === true
+  // Every upgrade click takes over: a sign-in still waiting for an older click no longer opens anything.
+  const run = ++pendingSignIn;
+  const signedIn = (options.signedIn ?? getMotionSignedIn()) === true;
+  const landing: Promise<UpgradeDestination> = signedIn
     ? openPlansDialogWith(attribution).then(() => 'amr_plans' as const)
-    : signInThenOpenPlans(attribution, pricingHref);
+    : signInThenOpenPlans(run, attribution, pricingHref);
   // The click's own navigation was cancelled, so a failure opens the Pricing link through the host instead.
   void landing.then(report, () => {
+    // A guest click a newer click replaced opens nothing: the newer one lands the upgrade.
+    if (!signedIn && run !== pendingSignIn) { report('sign_in'); return; }
     report('landing_pricing');
     return openExternalUrl(pricingHref);
   });

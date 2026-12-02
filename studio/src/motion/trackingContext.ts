@@ -18,4 +18,4 @@ export function getMotionSignedIn(): boolean | undefined {
  * share a hook.
  */
 export const UPGRADE_PLANS_OPENED_EVENT = 'motion:upgrade-plans-opened';
-export type UpgradePlansOpenedDetail = { hookId: string; entryId: string; claimed?: boolean };
+export type UpgradePlansOpenedDetail = { hookId: string; entryId: string; studioId?: string; claimed?: boolean };

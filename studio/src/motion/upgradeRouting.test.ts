@@ -75,7 +75,7 @@ it('signs a guest in with the click attribution, then opens the plans dialog onc
     expect(changed).toHaveBeenCalled();
     // Arms the entry's checkout-return refresh again, with the click's hook and entry.
     expect(plansOpened).toHaveBeenCalledOnce();
-    expect((plansOpened.mock.calls[0]![0] as CustomEvent).detail).toMatchObject({ hookId: 'header_pricing', entryId });
+    expect((plansOpened.mock.calls[0]![0] as CustomEvent).detail).toMatchObject({ hookId: 'header_pricing', entryId, studioId: 'header' });
     // Opens once: later polls do nothing.
     await vi.advanceTimersByTimeAsync(6000);
     expect(calls('settings/account/subscription')).toHaveLength(1);
@@ -119,6 +119,16 @@ it('opens nothing when the sign-in is cancelled, and lets a newer click replace 
   expect(calls('settings/account/subscription')[0]![2]).toMatchObject({ entryId: newer });
 });
 
+it('falls back to Pricing when the account turns out signed in but the plans dialog cannot open', async () => {
+  setMotionSignedIn(false);
+  serve({ 'settings/account': [signedInAccount], 'settings/account/subscription': [new Error('offline')] });
+  const report = vi.fn();
+  routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'openmotion_bf_banner', entryId, { report });
+  await flush();
+  expect(window.open).toHaveBeenCalledExactlyOnceWith('https://open-design.ai/pricing/', '_blank', 'noopener,noreferrer');
+  expect(report).toHaveBeenCalledExactlyOnceWith('landing_pricing');
+});
+
 it('opens the plans dialog once when two clicks race on an account the page had not learned was signed in', async () => {
   setMotionSignedIn(false);
   serve({ 'settings/account': [signedInAccount], 'settings/account/subscription': [plans] });
@@ -141,6 +151,34 @@ it('lands on Pricing when the plans dialog cannot open after the sign-in, and ke
   await vi.advanceTimersByTimeAsync(241 * 1500 + 100);
   expect(calls('settings/account/subscription')).toHaveLength(1);
   expect(window.open).toHaveBeenCalledExactlyOnceWith(pricing, '_blank', 'noopener,noreferrer');
+});
+
+it('lets a signed-in click take over a waiting sign-in, and a replaced click that fails opens nothing', async () => {
+  vi.useFakeTimers();
+  setMotionSignedIn(false);
+  const newer = '00000000-0000-4000-8000-000000000002';
+  serve({ 'settings/account': [signedOut, signedInAccount], 'settings/account/login': [authorizing], 'settings/account/subscription': [plans] });
+  routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'openmotion_bf_banner', entryId);
+  await vi.advanceTimersByTimeAsync(0);
+  // The header learned of the sign-in first and the visitor clicks again before the waiting click's next poll.
+  setMotionSignedIn(true);
+  routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'openmotion_bf_banner', newer);
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(calls('settings/account/subscription')).toHaveLength(1);
+  expect(calls('settings/account/subscription')[0]![2]).toMatchObject({ entryId: newer });
+
+  request.mockReset(); vi.mocked(window.open).mockClear();
+  setMotionSignedIn(false);
+  let failOlder!: (reason: Error) => void;
+  request.mockImplementationOnce(() => new Promise((_resolve, reject) => { failOlder = reject; }) as never);
+  serve({ 'settings/account': [signedOut], 'settings/account/login': [authorizing] });
+  const report = vi.fn();
+  routeUpgradeClick(clickOn('https://open-design.ai/pricing/?older'), 'openmotion_bf_banner', entryId, { report });
+  routeUpgradeClick(clickOn('https://open-design.ai/pricing/?newer'), 'openmotion_bf_banner', newer);
+  failOlder(new Error('offline'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(window.open).not.toHaveBeenCalled();
+  expect(report).toHaveBeenCalledExactlyOnceWith('sign_in');
 });
 
 it('opens the activation page itself when the connector could not open a browser', async () => {
