@@ -477,7 +477,7 @@ export const omEvents = {
       'submit_game', 'game_option', 'open_game', 'remix_game', 'favorite_game', 'like_game', 'dislike_game', 'copy_game_link', 'edit_in_agent', 'continue_in_agent', 'copy_host_prompt',
       'open_in_codex', 'open_external', 'reload_game', 'fullscreen_game', 'game_tab', 'open_publish', 'toggle_link_access', 'publish_link', 'new_link', 'copy_publish_link',
       'play_while_waiting', 'enable_notifications', 'back_to_build', 'play_built_game', 'dismiss_build_notice',
-      'create_trailer', 'regenerate_trailer', 'open_trailer_project', 'open_game_studio', 'view_all_games', 'open_news_source', 'open_news_topic', 'follow_community', 'choose_platform', 'open_platform_link',
+      'create_trailer', 'regenerate_trailer', 'open_trailer_project', 'open_game_studio', 'view_all_games', 'open_news_source', 'open_news_topic', 'follow_community', 'like_post', 'react_post', 'open_post', 'choose_platform', 'open_platform_link',
       'open_palette', 'select_result', 'scope_tab', 'popular_topic', 'ask_super_agent',
       'share_from_guide', 'dismiss_share_guide',
       'open_skill_fallback', 'toggle_options', 'toggle_instruction', 'run_super_agent',

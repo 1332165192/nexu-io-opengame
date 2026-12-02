@@ -147,7 +147,7 @@ export function reportCommunityShown(itemCount: number, newCount: number) {
 }
 
 /** A Community filter changed. `filter_value` is `<kind>-<value>` from fixed lists (for example `type-earnings`, `region-cn`). */
-export function reportCommunityFilter(kind: 'type' | 'platform' | 'region' | 'scope' | 'topic', value: string) {
+export function reportCommunityFilter(kind: 'type' | 'platform' | 'region' | 'scope' | 'topic' | 'board' | 'range', value: string) {
   send('ui_click', { ...studio, area: 'game_community', element: 'filter_option', ...slugField('filter_value', `${kind}-${value}`) });
 }
 
@@ -180,4 +180,36 @@ export function reportCommunityTopicClick(topicId: string, position: number) {
 /** A community was followed (`selected: true`) or unfollowed. The community is a game platform id from a fixed list. */
 export function reportCommunityFollow(communityId: string, followed: boolean) {
   send('ui_click', { ...studio, area: 'game_community', element: 'follow_community', selected: followed, ...slugField('filter_value', communityId) });
+}
+
+/** A post was liked (`selected: true`) or unliked on OpenGame. Only the item id and its kind are sent. */
+export function reportCommunityLike(item: CommunityItem, position: number, liked: boolean) {
+  send('ui_click', {
+    ...studio, area: 'game_community', element: 'like_post', position, selected: liked,
+    ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType,
+  });
+}
+
+/** A post was opened inside the Community tab; `position` is its 1-based place in the list it was opened from. */
+export function reportCommunityPostOpen(item: CommunityItem, position: number) {
+  send('ui_click', {
+    ...studio, area: 'game_community', element: 'open_post', position,
+    ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType,
+  });
+}
+
+/** An emoji reaction was added (`selected: true`) or removed on a post. The reaction is an id from a fixed list. */
+export function reportCommunityReaction(item: CommunityItem, reaction: string, on: boolean) {
+  send('ui_click', {
+    ...studio, area: 'game_community', element: 'react_post', selected: on,
+    ...slugField('news_item_id', item.id), news_type: item.type, ...slugField('filter_value', reaction),
+  });
+}
+
+/** A game suggested beside a post was opened to play; `position` is its 1-based place in the suggestions. */
+export function reportCommunityRelatedGame(item: CommunityItem, game: GameCard, position: number) {
+  send('ui_click', {
+    ...studio, area: 'game_community', element: 'open_game', position, ...gameFields(game),
+    ...slugField('news_item_id', item.id), news_type: item.type,
+  });
 }

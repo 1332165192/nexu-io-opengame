@@ -6,6 +6,7 @@
 // TODO(backend): serve these from `GET /motion-api/games/community-feed` (same fields, newest first, with
 // `type`, `gamePlatform` and `region` query filters) so the daily collection job can add and retire items
 // without a Studio release. Until then the bundled list below is the whole data source.
+import type { GameCard } from '../../../../shared/game-contract';
 import feedData from './game-community-feed.json';
 
 export type CommunityFeedType = 'earnings' | 'platform' | 'howto' | 'trend';
@@ -45,6 +46,15 @@ export type CommunityFeedItem = {
   selfReported: boolean;
   /** True only after someone read the source and confirmed the facts in the title. */
   verified: boolean;
+  /**
+   * What the post says, in our own words: up to six short points per language. Shown when the post is opened, so a
+   * reader gets the substance here and goes to the original for the rest.
+   */
+  keyPoints?: { en: string[]; 'zh-CN': string[] } | null;
+  /** A short passage quoted from the original, in its own language, shown with the source's name. Never the full text. */
+  excerpt?: { text: string; lang: string } | null;
+  /** The author's or publisher's avatar on the source site, when the collection step read one. */
+  sourceAvatar?: string | null;
   /** Up to four pictures from the original post, shown as its preview and loaded from the source's own host. */
   images?: string[];
   /** The hot topic this item belongs to (a key of `communityTopics`). */
@@ -226,11 +236,11 @@ export const communityTopics: Record<string, { en: string; 'zh-CN': string }> = 
   'china-licence-filing': { en: 'Licences and filing in China', 'zh-CN': '国内版号与备案' },
 };
 
-/** One number for how much a post was discussed where it was published. Comments weigh more than likes; views barely count. */
+/** A heat index for how much a post was discussed where it was published: comments x30, likes x10, views /100. An index, not a count. */
 export function communityHeat(item: CommunityFeedItem): number {
   const e = item.engagement;
   if (!e) return 0;
-  return (e.comments ?? 0) * 3 + (e.likes ?? 0) + Math.round((e.views ?? 0) / 1000);
+  return (e.comments ?? 0) * 30 + (e.likes ?? 0) * 10 + Math.round((e.views ?? 0) / 100);
 }
 
 export type CommunityHotTopic = { id: string; heat: number; count: number; lead: CommunityFeedItem; image: string | null };
@@ -242,9 +252,7 @@ export type CommunityHotTopic = { id: string; heat: number; count: number; lead:
 export function communityHotTopics(items: CommunityFeedItem[] = allItems, until?: Date, days = 30, limit = 6): CommunityHotTopic[] {
   const shown = items.filter(isDisplayableCommunityItem);
   // The window ends at the newest post, so a feed that has not been refreshed for a while still shows its topics.
-  const newest = shown.reduce((latest, item) => (item.publishedAt > latest ? item.publishedAt : latest), '');
-  const end = until ?? (newest ? new Date(`${newest}T00:00:00Z`) : new Date());
-  const since = new Date(end.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+  const since = communityWindowStart(shown, days, until);
   const topics = new Map<string, CommunityFeedItem[]>();
   for (const item of shown) {
     if (!item.topicId || !communityTopics[item.topicId] || item.publishedAt < since) continue;
@@ -262,6 +270,23 @@ export function communityHotTopics(items: CommunityFeedItem[] = allItems, until?
       };
     })
     .sort((a, b) => b.heat - a.heat || b.count - a.count || a.id.localeCompare(b.id))
+    .slice(0, limit);
+}
+
+/** The start of the board window: `days` days before the newest post (or before `until`). */
+function communityWindowStart(shown: CommunityFeedItem[], days: number, until?: Date): string {
+  const newest = shown.reduce((latest, item) => (item.publishedAt > latest ? item.publishedAt : latest), '');
+  const end = until ?? (newest ? new Date(`${newest}T00:00:00Z`) : new Date());
+  return new Date(end.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Posts ranked by how much they were discussed where they were published, within the same window as the topics. */
+export function communityHotPosts(items: CommunityFeedItem[] = allItems, until?: Date, days = 30, limit = 8): CommunityFeedItem[] {
+  const shown = items.filter(isDisplayableCommunityItem);
+  const since = communityWindowStart(shown, days, until);
+  return shown
+    .filter(item => item.publishedAt >= since && communityHeat(item) > 0)
+    .sort((a, b) => communityHeat(b) - communityHeat(a) || b.publishedAt.localeCompare(a.publishedAt) || a.id.localeCompare(b.id))
     .slice(0, limit);
 }
 
@@ -305,5 +330,152 @@ export function formatCommunityDate(date: string, locale: string, now = new Date
     }).format(parsed);
   } catch {
     return date;
+  }
+}
+
+/** The title a reader sees, in their language (English and Simplified Chinese for now). */
+export function communityTitle(item: CommunityFeedItem, lang: 'en' | 'zh-CN'): string {
+  return item.title[lang];
+}
+
+/**
+ * Reaction counts a post starts with, taken from what the original post really received: its likes show under the
+ * heart and its comments under the flame. Nothing is invented; reactions with no counterpart start at zero.
+ */
+export function communityReactionBase(item: CommunityFeedItem): Partial<Record<CommunityReactionId, number>> {
+  const e = item.engagement;
+  if (!e) return {};
+  return {
+    ...(typeof e.likes === 'number' && e.likes > 0 ? { love: e.likes } : {}),
+    ...(typeof e.comments === 'number' && e.comments > 0 ? { fire: e.comments } : {}),
+  };
+}
+
+const LIKE_KEY = 'openmotion.game.community.liked';
+
+/**
+ * Posts this browser liked on OpenGame (separate from the counts read on the original post).
+ * TODO(backend): record likes on the account and return per-item totals (`POST/DELETE
+ * /motion-api/games/community-feed/:id/like`), so a like counts for everyone. Until then it is this browser's own mark.
+ */
+export function readLikedCommunityItems(): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(LIKE_KEY) ?? '[]');
+    return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function writeLikedCommunityItems(ids: ReadonlySet<string>): void {
+  try { globalThis.localStorage?.setItem(LIKE_KEY, JSON.stringify([...ids])); } catch { /* Private mode: likes last for this page only. */ }
+}
+
+const PENDING_TAB_KEY = 'openmotion.game.community.openTab';
+
+/** Ask the game page to open on the Community tab the next time it shows its templates (used by entries elsewhere). */
+export function requestCommunityTab(): void {
+  try { globalThis.sessionStorage?.setItem(PENDING_TAB_KEY, '1'); } catch { /* Without storage the entry opens the game page on its default tab. */ }
+}
+
+let communityTabRequestedAt = 0;
+
+/**
+ * Whether an entry asked for the Community tab. The request is taken out of storage at once, and the answer stays
+ * true for a few seconds: the game page's effect runs more than once while it settles, and every run must agree.
+ */
+export function consumeCommunityTabRequest(now = Date.now()): boolean {
+  try {
+    if (globalThis.sessionStorage?.getItem(PENDING_TAB_KEY) === '1') {
+      globalThis.sessionStorage.removeItem(PENDING_TAB_KEY);
+      communityTabRequestedAt = now;
+    }
+  } catch { /* Without storage there is no request to honour. */ }
+  return now - communityTabRequestedAt < 8000;
+}
+
+/** Posts to read next: the same topic first, then the same game platform, newest first within each. */
+export function relatedCommunityPosts(item: CommunityFeedItem, items: CommunityFeedItem[] = allItems, limit = 5): CommunityFeedItem[] {
+  const others = communityFeed(undefined, items).filter(other => other.id !== item.id);
+  const sameTopic = item.topicId ? others.filter(other => other.topicId === item.topicId) : [];
+  const samePlatform = others.filter(other => other.gamePlatform === item.gamePlatform && !sameTopic.includes(other));
+  return [...sameTopic, ...samePlatform].slice(0, limit);
+}
+
+// Mini-game platforms that are played in portrait; a post about them suggests portrait games first.
+const portraitPlatforms: ReadonlySet<string> = new Set(['wechat', 'douyin', 'mobile', 'telegram']);
+
+/** Playable games to offer beside a post: the same genre first, then games that fit the platform, then the most played. */
+export function relatedCommunityGames(item: CommunityFeedItem, games: GameCard[], limit = 3): GameCard[] {
+  const score = (game: GameCard) =>
+    (item.genre && game.genre === item.genre ? 4 : 0)
+    + (portraitPlatforms.has(item.gamePlatform) === (game.orientation === 'portrait') ? 1 : 0);
+  return games
+    .map((game, index) => ({ game, index, score: score(game) }))
+    .sort((a, b) => b.score - a.score || (b.game.plays ?? 0) - (a.game.plays ?? 0) || a.index - b.index)
+    .slice(0, limit)
+    .map(entry => entry.game);
+}
+
+/** Quick reactions a reader can leave on a post. Ids are what tracking and storage use; the emoji is display only. */
+export const COMMUNITY_REACTIONS = [
+  { id: 'love', emoji: '💖', label: 'Love it' },
+  { id: 'unicorn', emoji: '🦄', label: 'One of a kind' },
+  { id: 'mindblown', emoji: '🤯', label: 'Mind blown' },
+  { id: 'hands', emoji: '🙌', label: 'Well done' },
+  { id: 'fire', emoji: '🔥', label: 'On fire' },
+  { id: 'money', emoji: '💰', label: 'Money maker' },
+] as const;
+export type CommunityReactionId = typeof COMMUNITY_REACTIONS[number]['id'];
+
+const REACTION_KEY = 'openmotion.game.community.reactions';
+const reactionIds: ReadonlySet<string> = new Set(COMMUNITY_REACTIONS.map(reaction => reaction.id));
+
+/**
+ * This browser's reactions, by post id.
+ * TODO(backend): store reactions on the account and return per-post totals (`PUT
+ * /motion-api/games/community-feed/:id/reactions`), so they count for everyone. Until then only the reader's own show.
+ */
+export function readCommunityReactions(): Record<string, CommunityReactionId[]> {
+  try {
+    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(REACTION_KEY) ?? '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, CommunityReactionId[]> = {};
+    for (const [id, list] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(list)) out[id] = list.filter((entry): entry is CommunityReactionId => typeof entry === 'string' && reactionIds.has(entry));
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function writeCommunityReactions(reactions: Record<string, CommunityReactionId[]>): void {
+  try { globalThis.localStorage?.setItem(REACTION_KEY, JSON.stringify(reactions)); } catch { /* Private mode: reactions last for this page only. */ }
+}
+
+const TOPIC_FOLLOW_KEY = 'openmotion.game.community.followedTopics';
+
+/** Topics this browser follows. Stored like followed communities, with the same account endpoint still to come. */
+export function readFollowedTopics(): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(TOPIC_FOLLOW_KEY) ?? '[]');
+    return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id in communityTopics) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function writeFollowedTopics(ids: ReadonlySet<string>): void {
+  try { globalThis.localStorage?.setItem(TOPIC_FOLLOW_KEY, JSON.stringify([...ids])); } catch { /* Private mode: follows last for this page only. */ }
+}
+
+/** The picture shown for a post's source: the avatar collected with it, otherwise the source site's own icon. */
+export function communitySourceIcon(item: CommunityFeedItem): string | null {
+  if (item.sourceAvatar && /^https:\/\//.test(item.sourceAvatar)) return item.sourceAvatar;
+  try {
+    return `${new URL(item.sourceUrl).origin}/favicon.ico`;
+  } catch {
+    return null;
   }
 }

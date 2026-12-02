@@ -7,6 +7,7 @@ import {
   communityFeedFacet,
   communityFeedTypeCounts,
   communityGamePlatformLabels,
+  communityHotPosts,
   communityHotTopics,
   communityList,
   communityTopics,
@@ -14,6 +15,8 @@ import {
   isDisplayableCommunityItem,
   newCommunityItemIds,
   newestCommunityAddedAt,
+  relatedCommunityGames,
+  relatedCommunityPosts,
   type CommunityFeedItem,
 } from './gameCommunityFeedData';
 
@@ -127,6 +130,16 @@ describe('game community feed', () => {
     ]);
   });
 
+  it('ranks hot posts by engagement inside the window and skips posts with none', () => {
+    const items = [
+      item({ id: 'quiet', publishedAt: '2026-11-30', engagement: null }),
+      item({ id: 'warm', publishedAt: '2026-11-29', engagement: { likes: 10, views: null, comments: 2, readAt: '2026-12-02' } }),
+      item({ id: 'hot', publishedAt: '2026-11-20', engagement: { likes: 5, views: null, comments: 40, readAt: '2026-12-02' } }),
+    ];
+    expect(communityHotPosts(items, undefined, 30).map(entry => entry.id)).toEqual(['hot', 'warm']);
+    expect(communityHotPosts(items, undefined, 7).map(entry => entry.id)).toEqual(['warm']);
+  });
+
   it('lists communities by how many items they hold and leaves out the catch-all', () => {
     const items = [item({ id: 'a', gamePlatform: 'steam' }), item({ id: 'b', gamePlatform: 'steam' }), item({ id: 'c', gamePlatform: 'wechat' }), item({ id: 'd', gamePlatform: 'multi' })];
     expect(communityList(items)).toEqual([{ id: 'steam', count: 2 }, { id: 'wechat', count: 1 }]);
@@ -166,7 +179,35 @@ describe('game community feed', () => {
     }
   });
 
+  it('keeps key points short and quoted passages brief, so an opened post never stands in for the original', () => {
+    for (const entry of shipped) {
+      for (const language of ['en', 'zh-CN'] as const) {
+        const points = entry.keyPoints?.[language] ?? [];
+        expect(points.length, entry.id).toBeLessThanOrEqual(6);
+        for (const point of points) expect(point.length, entry.id).toBeLessThanOrEqual(language === 'en' ? 240 : 120);
+      }
+      if (entry.excerpt) expect(entry.excerpt.text.length, entry.id).toBeLessThanOrEqual(400);
+    }
+  });
+
   it('gives every shipped item the day it entered the feed', () => {
     for (const entry of shipped) expect(entry.addedAt, entry.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('relates posts by topic first, then by game platform', () => {
+    const items = [
+      item({ id: 'self', topicId: 'steam-rules', gamePlatform: 'steam', publishedAt: '2026-11-30' }),
+      item({ id: 'platform', topicId: null, gamePlatform: 'steam', publishedAt: '2026-11-29' }),
+      item({ id: 'topic', topicId: 'steam-rules', gamePlatform: 'web', publishedAt: '2026-11-01' }),
+      item({ id: 'other', topicId: 'ai-as-gameplay', gamePlatform: 'wechat', publishedAt: '2026-11-28' }),
+    ];
+    expect(relatedCommunityPosts(items[0], items).map(entry => entry.id)).toEqual(['topic', 'platform']);
+  });
+
+  it('suggests games of the same genre first, then ones that fit the platform', () => {
+    const game = (id: string, genre: string, orientation: 'portrait' | 'landscape', plays: number) => ({ id, genre, orientation, plays }) as never;
+    const games = [game('a', 'racing', 'landscape', 900), game('b', 'puzzle', 'landscape', 10), game('c', 'racing', 'portrait', 50)];
+    const post = item({ genre: 'puzzle', gamePlatform: 'wechat' });
+    expect(relatedCommunityGames(post, games).map(entry => entry.id)).toEqual(['b', 'c', 'a']);
   });
 });

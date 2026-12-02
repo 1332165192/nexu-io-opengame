@@ -23,7 +23,9 @@ import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
 import { FableCollectionSpotlight } from '../motion/FableShowcasePrimitives';
 import { FABLE_5_2_HUB_ID } from '../motion/model-hubs/fableCollection';
 import { GameCommunityFeed } from '../motion/game/GameCommunityFeed';
-import { hasUnseenCommunityItems } from '../motion/game/gameCommunityFeedData';
+import { getMotionSignedIn } from '../motion/trackingContext';
+import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
+import { consumeCommunityTabRequest, hasUnseenCommunityItems } from '../motion/game/gameCommunityFeedData';
 import { GameLeaderboards } from '../motion/game/GameLeaderboards';
 import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
@@ -1085,6 +1087,7 @@ export function ModeResourceShowcase({
 
   const [activeFilter, setActiveFilter] = useState<string>('all');
   // The Community tab carries a dot until it is opened once after new items arrive.
+  const communityChrome = useOptionalWorkspaceChrome();
   const [communityUnseen, setCommunityUnseen] = useState(() => hasUnseenCommunityItems());
   useEffect(() => { if (activeFilter === 'community') setCommunityUnseen(false); }, [activeFilter]);
   const [activeSkillCategory, setActiveSkillCategory] = useState<SkillCategory | 'all'>('all');
@@ -1141,7 +1144,8 @@ export function ModeResourceShowcase({
 
   useEffect(() => {
     if (!active || mode.id !== 'game' || !browseGameTemplates) return;
-    setActiveFilter('all');
+    // An entry elsewhere (the Explore banner) may have asked for the Community tab.
+    setActiveFilter(consumeCommunityTabRequest() ? 'community' : 'all');
     commitGameQuery('');
     setGameSort('relevance');
     const frame = requestAnimationFrame(() => scrollToShowcase('templates', true));
@@ -1311,8 +1315,8 @@ export function ModeResourceShowcase({
         const portraitCount = publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
         return [
           { id: 'all', label: 'All games', count: publishedGameTemplates.length },
-          { id: 'leaderboard', label: 'Leaderboards' },
           { id: 'community', label: 'Community' },
+          { id: 'leaderboard', label: 'Leaderboards' },
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: TOP_EARNING_TAG, count: topEarningCount }] : []),
           ...(myGames.length > 0 ? [{ id: 'mine', label: 'My games', count: myGames.length }] : []),
           ...gameGenres.map(g => ({
@@ -1371,7 +1375,8 @@ export function ModeResourceShowcase({
   // Reset active tab when switching mode.
   useEffect(() => {
     if (mode.id !== 'design' && !isVideoMode) {
-      setActiveFilter(mode.id === 'game' ? 'all' : filters[0]?.id ?? 'all');
+      // On entering game mode this runs after the browse effect above, so it has to honour the same request.
+      setActiveFilter(mode.id === 'game' ? (consumeCommunityTabRequest() ? 'community' : 'all') : filters[0]?.id ?? 'all');
     }
     setActiveSkillCategory('all');
     setDesignQuery('');
@@ -2242,20 +2247,6 @@ export function ModeResourceShowcase({
       {mode.id !== 'coding' && (
       <section ref={showcaseSectionRef} className="om-sa-showcase-panel" aria-labelledby={templateHeadingId}>
         <h3 id={templateHeadingId} className="om-sa-showcase-heading">{t('Discover templates')}</h3>
-        {mode.id === 'game' && onOpenModelHub && (
-          <FableCollectionSpotlight
-            variant="banner"
-            active={active}
-            onImpression={reportGameFableBannerView}
-            onOpen={() => {
-              reportGameClick('game_market', 'open_collection', null, {
-                collection_id: FABLE_5_2_HUB_ID,
-                hub_id: FABLE_5_2_HUB_ID,
-              });
-              onOpenModelHub(FABLE_5_2_HUB_ID);
-            }}
-          />
-        )}
         {mode.id === 'game' && (
           <div ref={showcaseBarSentinelRef} className="om-sa-showcase-bar-sentinel" aria-hidden="true" />
         )}
@@ -2484,8 +2475,28 @@ export function ModeResourceShowcase({
           </div>
         )}
 
+        {/* The collection banner belongs to All games; the other tabs open straight onto their own content. */}
+        {mode.id === 'game' && activeFilter === 'all' && onOpenModelHub && (
+          <FableCollectionSpotlight
+            variant="banner"
+            active={active}
+            onImpression={reportGameFableBannerView}
+            onOpen={() => {
+              reportGameClick('game_market', 'open_collection', null, {
+                collection_id: FABLE_5_2_HUB_ID,
+                hub_id: FABLE_5_2_HUB_ID,
+              });
+              onOpenModelHub(FABLE_5_2_HUB_ID);
+            }}
+          />
+        )}
         {mode.id === 'game' && activeFilter === 'community' ? (
           <GameCommunityFeed
+            signedIn={getMotionSignedIn()}
+            onRequireSignIn={communityChrome?.openAccountSettings}
+            games={publishedGameTemplates}
+            getGameTitle={game => localizedGameTitle(game, locale)}
+            onPlayGame={game => playShowcaseGame(game)}
             onCreate={({ prompt }) => {
               // Seed the composer and leave sending to the reader, who usually wants to adjust the brief first.
               onPickPrompt(prompt, { optionsPatch: { gameTemplate: null }, clearGameAttachments: true });
