@@ -189,8 +189,8 @@ test('DesktopLogger redacts credentials/paths, rotates logs, and records crash m
     // Structured log metadata and crash markers must redact Windows paths before JSON escaping
     // while keeping emitted JSON parseable and hiding nested custom directory prefixes.
     const winLogDir = path.join(logDir, 'win-structured');
-    const winRoot = 'C:\\Users\\alice';
-    const winNested = 'C:\\Users\\alice\\private-home';
+    const winRoot = 'C:\\Workspaces\\sample-acct';
+    const winNested = 'C:\\Workspaces\\sample-acct\\private-home';
     const winFile = `${winNested}\\project\\scene.html`;
     const winLogger = new DesktopLogger({
       logDir: winLogDir,
@@ -204,7 +204,7 @@ test('DesktopLogger redacts credentials/paths, rotates logs, and records crash m
       error: new Error(`failed to read ${winFile}`),
     });
     const winLogRaw = readFileSync(path.join(winLogDir, 'main.log'), 'utf8').trim();
-    assert.equal(winLogRaw.includes('alice'), false);
+    assert.equal(winLogRaw.includes('sample-acct'), false);
     assert.equal(winLogRaw.includes('private-home'), false);
     assert.ok(winLogRaw.includes('opened <REDACTED_PATH>\\project\\scene.html '));
     const jsonStart = winLogRaw.indexOf('{');
@@ -219,7 +219,7 @@ test('DesktopLogger redacts credentials/paths, rotates logs, and records crash m
       cause: new Error(`boom ${winFile}`),
     });
     const crashRaw = readFileSync(path.join(winLogDir, 'crash-marker.json'), 'utf8');
-    assert.equal(crashRaw.includes('alice'), false);
+    assert.equal(crashRaw.includes('sample-acct'), false);
     assert.equal(crashRaw.includes('private-home'), false);
     const parsedCrash = JSON.parse(crashRaw);
     assert.equal(parsedCrash.reason, 'crash in <REDACTED_PATH>\\bin');
@@ -281,8 +281,8 @@ test('DesktopLogger redacts credentials/paths, rotates logs, and records crash m
     // non-ASCII characters) must redact the full custom directory prefix in crash markers and logs.
     const spacedLogDir = path.join(logDir, 'spaced-file-urls');
     const spacedPosixDir = path.join(os.homedir(), 'My Private Dir (2026)');
-    const spacedWinRoot = 'C:\\Users\\alice';
-    const spacedWinDir = 'C:\\Users\\alice\\My Private Dir';
+    const spacedWinRoot = 'C:\\Workspaces\\sample-acct';
+    const spacedWinDir = 'C:\\Workspaces\\sample-acct\\My Private Dir';
     const spacedLogger = new DesktopLogger({
       logDir: spacedLogDir,
       maxBytes: 64 * 1024,
@@ -290,15 +290,15 @@ test('DesktopLogger redacts credentials/paths, rotates logs, and records crash m
       redactPaths: [spacedPosixDir, spacedWinRoot, spacedWinDir],
     });
     const posixFileUrl = `${pathToFileURL(path.join(spacedPosixDir, 'app.mjs')).href}:12:4`;
-    const winFileUrl = 'file:///C:/Users/alice/My%20Private%20Dir/app.mjs:18:2';
-    const winEncodedColonUrl = 'file:///C%3A/Users/alice/My%20Private%20Dir/worker.mjs:5:1';
+    const winFileUrl = 'file:///C:/Workspaces/sample-acct/My%20Private%20Dir/app.mjs:18:2';
+    const winEncodedColonUrl = 'file:///C%3A/Workspaces/sample-acct/My%20Private%20Dir/worker.mjs:5:1';
     const stackErr = new Error('esm crash');
     stackErr.stack = `Error: esm crash\n    at run (${posixFileUrl})\n    at win (${winFileUrl})\n    at alt (${winEncodedColonUrl})`;
     spacedLogger.writeCrashMarker('esm-crash', stackErr);
     const spacedCrashRaw = readFileSync(path.join(spacedLogDir, 'crash-marker.json'), 'utf8');
     assert.equal(spacedCrashRaw.includes('My%20Private%20Dir'), false);
     assert.equal(spacedCrashRaw.includes('My Private Dir'), false);
-    assert.equal(spacedCrashRaw.includes('alice'), false);
+    assert.equal(spacedCrashRaw.includes('sample-acct'), false);
     const spacedCrash = JSON.parse(spacedCrashRaw);
     const expectedPosixPrefix = process.platform === 'win32' ? 'file:///<REDACTED_PATH>' : 'file://<REDACTED_PATH>';
     assert.ok(spacedCrash.details.stack.includes(`${expectedPosixPrefix}/app.mjs:12:4`));
