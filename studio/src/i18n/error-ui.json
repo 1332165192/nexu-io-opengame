@@ -69,7 +69,9 @@
     "Content has changed. This step cannot be redone.": "内容已变更，无法重做这一步",
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "支持的图片格式：PNG、JPG/JPEG、WebP、GIF、AVIF。",
     "Switching projects. Please try again shortly.": "正在切换项目，请稍后重试。",
-    "This page ran into a problem": "页面出错了"
+    "This page ran into a problem": "页面出错了",
+    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "还没解决？加入{platform}用户群，把诊断 ZIP 发给我们。",
+    "Join us on {platform}": "加入{platform}用户群"
   },
   "ja": {
     "Uploaded {uploaded}.": "アップロード済み：{uploaded} 件。",
@@ -141,7 +143,9 @@
     "Content has changed. This step cannot be redone.": "内容が変更されたため、この操作はやり直せません。",
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "対応する画像形式：PNG、JPG/JPEG、WebP、GIF、AVIF。",
     "Switching projects. Please try again shortly.": "プロジェクトを切り替え中です。しばらくしてからもう一度お試しください。",
-    "This page ran into a problem": "このページで問題が発生しました"
+    "This page ran into a problem": "このページで問題が発生しました",
+    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "解決しない場合は、{platform} に参加して診断 ZIP をお送りください。",
+    "Join us on {platform}": "{platform} に参加"
   },
   "ko": {
     "Uploaded {uploaded}.": "업로드됨: {uploaded}개.",
@@ -213,7 +217,9 @@
     "Content has changed. This step cannot be redone.": "내용이 변경되어 이 단계를 다시 실행할 수 없습니다.",
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "지원하는 이미지 형식: PNG, JPG/JPEG, WebP, GIF, AVIF.",
     "Switching projects. Please try again shortly.": "프로젝트를 전환하는 중입니다. 잠시 후 다시 시도하세요.",
-    "This page ran into a problem": "이 페이지에 문제가 발생했습니다"
+    "This page ran into a problem": "이 페이지에 문제가 발생했습니다",
+    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "문제가 계속되나요? {platform}에 참여해 진단 ZIP을 보내 주세요.",
+    "Join us on {platform}": "{platform} 참여하기"
   },
   "de": {
     "Uploaded {uploaded}.": "Hochgeladen: {uploaded}.",
@@ -285,7 +291,9 @@
     "Content has changed. This step cannot be redone.": "Der Inhalt wurde geändert. Dieser Schritt kann nicht wiederholt werden.",
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "Unterstützte Bildformate: PNG, JPG/JPEG, WebP, GIF und AVIF.",
     "Switching projects. Please try again shortly.": "Projekt wird gewechselt. Bitte versuchen Sie es gleich noch einmal.",
-    "This page ran into a problem": "Auf dieser Seite ist ein Problem aufgetreten"
+    "This page ran into a problem": "Auf dieser Seite ist ein Problem aufgetreten",
+    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "Weiterhin Probleme? Tritt uns auf {platform} bei und sende uns die Diagnose-ZIP.",
+    "Join us on {platform}": "Auf {platform} beitreten"
   },
   "fr": {
     "Uploaded {uploaded}.": "Téléversés : {uploaded}.",
@@ -357,7 +365,9 @@
     "Content has changed. This step cannot be redone.": "Le contenu a changé. Cette étape ne peut pas être rétablie.",
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "Formats d’image pris en charge : PNG, JPG/JPEG, WebP, GIF et AVIF.",
     "Switching projects. Please try again shortly.": "Changement de projet en cours. Veuillez réessayer dans un instant.",
-    "This page ran into a problem": "Cette page a rencontré un problème"
+    "This page ran into a problem": "Cette page a rencontré un problème",
+    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "Le problème persiste ? Rejoignez-nous sur {platform} et envoyez-nous le ZIP de diagnostic.",
+    "Join us on {platform}": "Nous rejoindre sur {platform}"
   },
   "es": {
     "Uploaded {uploaded}.": "Subidos: {uploaded}.",
@@ -429,7 +439,9 @@
     "Content has changed. This step cannot be redone.": "El contenido ha cambiado. No se puede rehacer este paso.",
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "Formatos de imagen admitidos: PNG, JPG/JPEG, WebP, GIF y AVIF.",
     "Switching projects. Please try again shortly.": "Cambiando de proyecto. Inténtalo de nuevo en unos momentos.",
-    "This page ran into a problem": "Esta página tuvo un problema"
+    "This page ran into a problem": "Esta página tuvo un problema",
+    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "¿Sigue el problema? Únete a nosotros en {platform} y envíanos el ZIP de diagnóstico.",
+    "Join us on {platform}": "Unirse en {platform}"
   },
   "pt-BR": {
     "Uploaded {uploaded}.": "Enviados: {uploaded}.",
@@ -501,7 +513,9 @@
     "Content has changed. This step cannot be redone.": "O conteúdo mudou. Não é possível refazer esta etapa.",
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "Formatos de imagem compatíveis: PNG, JPG/JPEG, WebP, GIF e AVIF.",
     "Switching projects. Please try again shortly.": "Alternando projetos. Tente novamente em instantes.",
-    "This page ran into a problem": "Esta página encontrou um problema"
+    "This page ran into a problem": "Esta página encontrou um problema",
+    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "O problema continua? Junte-se a nós no {platform} e envie o ZIP de diagnóstico.",
+    "Join us on {platform}": "Entrar no {platform}"
   },
   "it": {
     "Uploaded {uploaded}.": "Caricati: {uploaded}.",
@@ -573,7 +587,9 @@
     "Content has changed. This step cannot be redone.": "Il contenuto è cambiato. Impossibile ripetere questo passaggio.",
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "Formati immagine supportati: PNG, JPG/JPEG, WebP, GIF e AVIF.",
     "Switching projects. Please try again shortly.": "Cambio progetto in corso. Riprova tra un momento.",
-    "This page ran into a problem": "Si è verificato un problema in questa pagina"
+    "This page ran into a problem": "Si è verificato un problema in questa pagina",
+    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "Il problema persiste? Unisciti a noi su {platform} e inviaci lo ZIP di diagnostica.",
+    "Join us on {platform}": "Unisciti su {platform}"
   },
   "ru": {
     "Uploaded {uploaded}.": "Загружено: {uploaded}.",
@@ -645,7 +661,9 @@
     "Content has changed. This step cannot be redone.": "Содержимое изменилось. Этот шаг нельзя повторить.",
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "Поддерживаемые форматы изображений: PNG, JPG/JPEG, WebP, GIF и AVIF.",
     "Switching projects. Please try again shortly.": "Переключение проекта. Повторите попытку чуть позже.",
-    "This page ran into a problem": "На этой странице возникла ошибка"
+    "This page ran into a problem": "На этой странице возникла ошибка",
+    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "Проблема не исчезла? Присоединяйтесь к нам в {platform} и отправьте нам диагностический ZIP.",
+    "Join us on {platform}": "Присоединиться в {platform}"
   },
   "tr": {
     "Uploaded {uploaded}.": "Yüklenen: {uploaded}.",
@@ -717,6 +735,8 @@
     "Content has changed. This step cannot be redone.": "İçerik değişti. Bu adım yeniden uygulanamaz.",
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "Desteklenen görüntü biçimleri: PNG, JPG/JPEG, WebP, GIF ve AVIF.",
     "Switching projects. Please try again shortly.": "Proje değiştiriliyor. Lütfen birazdan tekrar deneyin.",
-    "This page ran into a problem": "Bu sayfada bir sorun oluştu"
+    "This page ran into a problem": "Bu sayfada bir sorun oluştu",
+    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "Sorun devam ediyor mu? {platform} üzerinden bize katılın ve tanılama ZIP dosyasını gönderin.",
+    "Join us on {platform}": "{platform} üzerinden katıl"
   }
 }

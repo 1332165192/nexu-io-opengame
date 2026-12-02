@@ -3,6 +3,8 @@ import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { I18nProvider, ensureLocaleLoaded, translate, type Locale } from '../i18n/I18n';
+import { discord, feishu } from '../motion/CommunityLink';
 import { readWorkspacePage } from '../motion/workspacePageRouting';
 
 vi.mock('../motion/diagnostics', () => ({ recordBrowserDiagnostic: vi.fn(), browserDiagnostics: () => [], nextDiagnosticRequest: () => 'fixture-request', diagnosticsActive: () => false }));
@@ -47,7 +49,7 @@ afterEach(() => {
   consoleError.mockRestore();
 });
 
-async function renderRoute(pathname: string, overrides: Partial<Props> = {}) {
+async function renderRoute(pathname: string, overrides: Partial<Props> = {}, locale?: Locale) {
   const noop = () => {};
   const props = {
     page: readWorkspacePage('', '', pathname),
@@ -78,7 +80,8 @@ async function renderRoute(pathname: string, overrides: Partial<Props> = {}) {
     ...overrides,
   } as unknown as Props;
   const router = createMemoryRouter([{ path: '*', element: <RouteViewport {...props} /> }], { initialEntries: [pathname] });
-  await act(async () => root.render(<RouterProvider router={router} />));
+  if (locale) await ensureLocaleLoaded(locale);
+  await act(async () => root.render(locale ? <I18nProvider initialLocale={locale}><RouterProvider router={router} /></I18nProvider> : <RouterProvider router={router} />));
 }
 
 it('shows the generic page error, not the settings error, when a game page fails to render', async () => {
@@ -97,6 +100,25 @@ it('shows the generic page error, not the settings error, when a game page fails
   expect(container.querySelector('[data-route-error]')).toBeNull();
 });
 
+it('invites the user to the locale-routed community from the page error', async () => {
+  await renderRoute('/studios/game');
+  const invite = container.querySelector('[data-route-error-community]');
+  expect(invite?.textContent).toContain('Join us on Discord and send us the diagnostic ZIP.');
+  const link = invite?.querySelector('a');
+  expect(link?.getAttribute('href')).toBe(discord.href);
+  expect(link?.getAttribute('target')).toBe('_blank');
+  expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
+  expect(link?.textContent).toBe('Join us on Discord');
+});
+
+it('sends Chinese users to the Feishu group', async () => {
+  await renderRoute('/studios/game', {}, 'zh-CN');
+  expect(container.textContent).toContain(translate('zh-CN', 'This page ran into a problem'));
+  const link = container.querySelector('[data-route-error-community] a');
+  expect(link?.getAttribute('href')).toBe(feishu.href);
+  expect(link?.textContent).toBe('加入飞书用户群');
+});
+
 it('keeps the settings error for a failing settings route', async () => {
   const page = readWorkspacePage('', '', '/settings/general');
   expect(page.settings).toBe('general');
@@ -104,5 +126,6 @@ it('keeps the settings error for a failing settings route', async () => {
   expect(container.textContent).toContain('Could not load settings');
   expect(container.textContent).not.toContain('This page ran into a problem');
   expect(container.querySelector('[data-route-error]')).toBeNull();
+  expect(container.querySelector('[data-route-error-community]')).toBeNull();
   expect(recordBrowserDiagnostic).toHaveBeenCalledWith('settings_error', 'Settings page exploded', expect.any(String));
 });
