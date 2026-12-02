@@ -45,6 +45,10 @@ export type CommunityFeedItem = {
   selfReported: boolean;
   /** True only after someone read the source and confirmed the facts in the title. */
   verified: boolean;
+  /** Up to four pictures from the original post, shown as its preview and loaded from the source's own host. */
+  images?: string[];
+  /** The hot topic this item belongs to (a key of `communityTopics`). */
+  topicId?: string | null;
   /** When the item entered this feed (YYYY-MM-DD). Shown as the feed's last update; the order follows `publishedAt`. */
   addedAt?: string;
 };
@@ -58,9 +62,17 @@ export function isDisplayableCommunityItem(item: CommunityFeedItem): boolean {
   return /^https:\/\//.test(item.sourceUrl) && item.verified === true && /^\d{4}-\d{2}-\d{2}$/.test(item.publishedAt);
 }
 
-export type CommunityFeedFilters = { type: CommunityFeedType | 'all'; gamePlatform: string; region: string };
+export type CommunityFeedFilters = {
+  type: CommunityFeedType | 'all';
+  gamePlatform: string;
+  region: string;
+  /** One hot topic, or `all`. */
+  topicId?: string;
+  /** When set, only items from these communities (the reader's followed list). */
+  following?: ReadonlySet<string> | null;
+};
 
-export const defaultCommunityFilters: CommunityFeedFilters = { type: 'all', gamePlatform: 'all', region: 'all' };
+export const defaultCommunityFilters: CommunityFeedFilters = { type: 'all', gamePlatform: 'all', region: 'all', topicId: 'all', following: null };
 
 /** Displayable items matching the filters, newest first; equal dates keep catalogue order. */
 export function communityFeed(filters: CommunityFeedFilters = defaultCommunityFilters, items: CommunityFeedItem[] = allItems): CommunityFeedItem[] {
@@ -69,6 +81,8 @@ export function communityFeed(filters: CommunityFeedFilters = defaultCommunityFi
     .filter(item => filters.type === 'all' || item.type === filters.type)
     .filter(item => filters.gamePlatform === 'all' || item.gamePlatform === filters.gamePlatform)
     .filter(item => filters.region === 'all' || item.region === filters.region)
+    .filter(item => !filters.topicId || filters.topicId === 'all' || item.topicId === filters.topicId)
+    .filter(item => !filters.following || filters.following.has(item.gamePlatform))
     .map((item, index) => ({ item, index }))
     .sort((a, b) => b.item.publishedAt.localeCompare(a.item.publishedAt) || a.index - b.index)
     .map(entry => entry.item);
@@ -140,17 +154,6 @@ export const communityRegionLabels: Record<string, string> = {
   ng: 'Nigeria',
 };
 
-/** Consecutive items published on the same day, in feed order, so the list reads as a timeline. */
-export function groupCommunityFeedByDay(items: CommunityFeedItem[]): { date: string; items: CommunityFeedItem[] }[] {
-  const groups: { date: string; items: CommunityFeedItem[] }[] = [];
-  for (const item of items) {
-    const last = groups[groups.length - 1];
-    if (last && last.date === item.publishedAt) last.items.push(item);
-    else groups.push({ date: item.publishedAt, items: [item] });
-  }
-  return groups;
-}
-
 /** A day heading in the reader's language; the year appears only when it is not the current one. */
 export function formatCommunityDay(date: string, locale: string, now = new Date()): string {
   const parsed = new Date(`${date}T00:00:00Z`);
@@ -210,4 +213,97 @@ export function hasUnseenCommunityItems(items: CommunityFeedItem[] = allItems, s
   const shown = items.filter(isDisplayableCommunityItem);
   if (shown.length === 0) return false;
   return !seen || shown.some(item => !seen.has(item.id));
+}
+
+/** Hot topics: an editorial grouping of items about the same thing. Labels are content, written in two languages. */
+export const communityTopics: Record<string, { en: string; 'zh-CN': string }> = {
+  'steam-rules': { en: 'Steam review queue and new rules', 'zh-CN': 'Steam 审核排队与新规' },
+  'ai-built-overnight': { en: 'Games built with AI overnight', 'zh-CN': 'AI 一晚做出一款游戏' },
+  'wechat-minigame-money': { en: 'What WeChat Mini Games really earn', 'zh-CN': '微信小游戏到底能赚多少' },
+  'ai-as-gameplay': { en: 'When the AI is the gameplay', 'zh-CN': '把 AI 做成玩法' },
+  'roblox-creator-updates': { en: 'New Roblox creator tools', 'zh-CN': 'Roblox 创作者新功能' },
+  'web-game-homes': { en: 'New homes for web games', 'zh-CN': '网页小游戏的新去处' },
+  'china-licence-filing': { en: 'Licences and filing in China', 'zh-CN': '国内版号与备案' },
+};
+
+/** One number for how much a post was discussed where it was published. Comments weigh more than likes; views barely count. */
+export function communityHeat(item: CommunityFeedItem): number {
+  const e = item.engagement;
+  if (!e) return 0;
+  return (e.comments ?? 0) * 3 + (e.likes ?? 0) + Math.round((e.views ?? 0) / 1000);
+}
+
+export type CommunityHotTopic = { id: string; heat: number; count: number; lead: CommunityFeedItem; image: string | null };
+
+/**
+ * Topics ranked by the summed engagement of their items published in the `days` days up to the newest post. The lead item is the
+ * most discussed one; the picture is the first any item of the topic carries.
+ */
+export function communityHotTopics(items: CommunityFeedItem[] = allItems, until?: Date, days = 30, limit = 6): CommunityHotTopic[] {
+  const shown = items.filter(isDisplayableCommunityItem);
+  // The window ends at the newest post, so a feed that has not been refreshed for a while still shows its topics.
+  const newest = shown.reduce((latest, item) => (item.publishedAt > latest ? item.publishedAt : latest), '');
+  const end = until ?? (newest ? new Date(`${newest}T00:00:00Z`) : new Date());
+  const since = new Date(end.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+  const topics = new Map<string, CommunityFeedItem[]>();
+  for (const item of shown) {
+    if (!item.topicId || !communityTopics[item.topicId] || item.publishedAt < since) continue;
+    topics.set(item.topicId, [...(topics.get(item.topicId) ?? []), item]);
+  }
+  return [...topics.entries()]
+    .map(([id, group]) => {
+      const ranked = [...group].sort((a, b) => communityHeat(b) - communityHeat(a) || b.publishedAt.localeCompare(a.publishedAt));
+      return {
+        id,
+        heat: group.reduce((sum, item) => sum + communityHeat(item), 0),
+        count: group.length,
+        lead: ranked[0],
+        image: ranked.find(item => item.images?.length)?.images?.[0] ?? null,
+      };
+    })
+    .sort((a, b) => b.heat - a.heat || b.count - a.count || a.id.localeCompare(b.id))
+    .slice(0, limit);
+}
+
+export type CommunitySummary = { id: CommunityFeedGamePlatform; count: number };
+
+/** Communities are the game platforms items are about, most items first. */
+export function communityList(items: CommunityFeedItem[] = allItems): CommunitySummary[] {
+  return communityFeedFacet('gamePlatform', items)
+    .filter(id => id !== 'multi')
+    .map(id => ({ id: id as CommunityFeedGamePlatform, count: items.filter(item => isDisplayableCommunityItem(item) && item.gamePlatform === id).length }));
+}
+
+const FOLLOW_KEY = 'openmotion.game.community.following';
+
+/**
+ * Communities this browser follows.
+ * TODO(backend): keep the list on the account (`GET/PUT /motion-api/games/community-follows`) so it follows the
+ * reader across devices and can drive notifications. Until then it lives in this browser only.
+ */
+export function readFollowedCommunities(): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(FOLLOW_KEY) ?? '[]');
+    return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id in communityGamePlatformLabels) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function writeFollowedCommunities(ids: ReadonlySet<string>): void {
+  try { globalThis.localStorage?.setItem(FOLLOW_KEY, JSON.stringify([...ids])); } catch { /* Private mode: follows last for this page only. */ }
+}
+
+/** A short date for a card header; the year appears only when it is not the current one. */
+export function formatCommunityDate(date: string, locale: string, now = new Date()): string {
+  const parsed = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return date;
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      timeZone: 'UTC', month: 'short', day: 'numeric',
+      ...(parsed.getUTCFullYear() === now.getFullYear() ? {} : { year: 'numeric' as const }),
+    }).format(parsed);
+  } catch {
+    return date;
+  }
 }

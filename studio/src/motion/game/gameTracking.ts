@@ -147,7 +147,7 @@ export function reportCommunityShown(itemCount: number, newCount: number) {
 }
 
 /** A Community filter changed. `filter_value` is `<kind>-<value>` from fixed lists (for example `type-earnings`, `region-cn`). */
-export function reportCommunityFilter(kind: 'type' | 'platform' | 'region', value: string) {
+export function reportCommunityFilter(kind: 'type' | 'platform' | 'region' | 'scope' | 'topic', value: string) {
   send('ui_click', { ...studio, area: 'game_community', element: 'filter_option', ...slugField('filter_value', `${kind}-${value}`) });
 }
 
@@ -170,4 +170,14 @@ export function reportCommunityCreateClick(item: CommunityItem, position: number
 /** The next page of the Community feed was requested. */
 export function reportCommunityShowMore() {
   send('ui_click', { ...studio, area: 'game_community', element: 'load_more' });
+}
+
+/** A hot topic was picked from the ranked list; `position` is its 1-based rank. The topic is a fixed catalogue slug. */
+export function reportCommunityTopicClick(topicId: string, position: number) {
+  send('ui_click', { ...studio, area: 'game_community', element: 'open_news_topic', position, ...slugField('filter_value', topicId) });
+}
+
+/** A community was followed (`selected: true`) or unfollowed. The community is a game platform id from a fixed list. */
+export function reportCommunityFollow(communityId: string, followed: boolean) {
+  send('ui_click', { ...studio, area: 'game_community', element: 'follow_community', selected: followed, ...slugField('filter_value', communityId) });
 }

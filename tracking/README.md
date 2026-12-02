@@ -762,7 +762,10 @@ The Community tab (after Leaderboards in Discover templates, game mode) reports 
 browser last opened the tab; 0 on a first visit). Changing a filter reports `ui_click`
 (`element=filter_option`) with `filter_value` as `<kind>-<value>` from fixed lists (`type-earnings`, `platform-wechat`,
 `region-cn`, `type-reset`); opening the original post reports `ui_click` (`element=open_news_source`); "Make one like this"
-reports `ui_click` (`element=try_prompt`); paging reports `ui_click` (`element=load_more`). Item events carry `news_item_id`,
+reports `ui_click` (`element=try_prompt`); paging reports `ui_click` (`element=load_more`). Picking a hot topic reports `ui_click` (`element=open_news_topic`) with the topic slug in
+`filter_value` and its rank in `position`; following or unfollowing a community reports `ui_click`
+(`element=follow_community`) with the platform id in `filter_value` and `selected` (true when followed). The filter kinds
+also include `scope-following`, `scope-all` and `topic-all`. Item events carry `news_item_id`,
 `news_type` (`earnings`, `platform`, `howto`, `trend`), `news_source_type` (`primary`, `official`, `reported`) and the item's
 1-based `position` in the filtered feed. Titles, summaries, prompts and source URLs are never sent. Return visits are
 counted from repeated `surface_view` events per person; creation that follows a `try_prompt` click is joined through the

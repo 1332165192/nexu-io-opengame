@@ -7,7 +7,9 @@ import {
   communityFeedFacet,
   communityFeedTypeCounts,
   communityGamePlatformLabels,
-  groupCommunityFeedByDay,
+  communityHotTopics,
+  communityList,
+  communityTopics,
   hasUnseenCommunityItems,
   isDisplayableCommunityItem,
   newCommunityItemIds,
@@ -109,16 +111,36 @@ describe('game community feed', () => {
     expect(communityEngagement(item({ engagement: { likes: 12, views: null, comments: 3, readAt: '2026-12-02' } }))).toEqual({ kind: 'likes', value: 12 });
   });
 
-  it('groups consecutive items of one day into a timeline row', () => {
-    const feed = communityFeed(undefined, [
-      item({ id: 'a', publishedAt: '2026-11-30' }),
-      item({ id: 'b', publishedAt: '2026-11-28' }),
-      item({ id: 'c', publishedAt: '2026-11-30' }),
+  it('ranks hot topics by the engagement of their recent items and leads with the most discussed one', () => {
+    const now = new Date('2026-12-02T00:00:00Z');
+    const items = [
+      item({ id: 'a', topicId: 'steam-rules', publishedAt: '2026-11-30', engagement: { likes: 10, views: null, comments: 5, readAt: '2026-12-02' }, images: ['https://example.com/a.jpg'] }),
+      item({ id: 'b', topicId: 'steam-rules', publishedAt: '2026-11-20', engagement: { likes: 100, views: null, comments: 50, readAt: '2026-12-02' } }),
+      item({ id: 'c', topicId: 'ai-built-overnight', publishedAt: '2026-11-25', engagement: { likes: 400, views: null, comments: 0, readAt: '2026-12-02' } }),
+      item({ id: 'old', topicId: 'ai-built-overnight', publishedAt: '2026-09-01', engagement: { likes: 9000, views: null, comments: 900, readAt: '2026-12-02' } }),
+      item({ id: 'unknown', topicId: 'not-a-topic', publishedAt: '2026-11-25' }),
+    ];
+    const topics = communityHotTopics(items, now);
+    expect(topics.map(topic => [topic.id, topic.count, topic.lead.id, topic.image])).toEqual([
+      ['ai-built-overnight', 1, 'c', null],
+      ['steam-rules', 2, 'b', 'https://example.com/a.jpg'],
     ]);
-    expect(groupCommunityFeedByDay(feed).map(group => [group.date, group.items.map(entry => entry.id)])).toEqual([
-      ['2026-11-30', ['a', 'c']],
-      ['2026-11-28', ['b']],
-    ]);
+  });
+
+  it('lists communities by how many items they hold and leaves out the catch-all', () => {
+    const items = [item({ id: 'a', gamePlatform: 'steam' }), item({ id: 'b', gamePlatform: 'steam' }), item({ id: 'c', gamePlatform: 'wechat' }), item({ id: 'd', gamePlatform: 'multi' })];
+    expect(communityList(items)).toEqual([{ id: 'steam', count: 2 }, { id: 'wechat', count: 1 }]);
+  });
+
+  it('narrows the feed to one topic or to followed communities', () => {
+    const items = [
+      item({ id: 'a', gamePlatform: 'steam', topicId: 'steam-rules' }),
+      item({ id: 'b', gamePlatform: 'wechat', topicId: 'wechat-minigame-money' }),
+    ];
+    const base = { type: 'all' as const, gamePlatform: 'all', region: 'all' };
+    expect(communityFeed({ ...base, topicId: 'steam-rules' }, items).map(entry => entry.id)).toEqual(['a']);
+    expect(communityFeed({ ...base, following: new Set(['wechat']) }, items).map(entry => entry.id)).toEqual(['b']);
+    expect(communityFeed({ ...base, following: new Set<string>() }, items)).toEqual([]);
   });
 
   it('marks items the last visit did not show, including ones added later the same day, and nothing on a first visit', () => {
@@ -134,6 +156,14 @@ describe('game community feed', () => {
     expect(hasUnseenCommunityItems(items, new Set(['old']))).toBe(true);
     expect(hasUnseenCommunityItems(items, new Set(['old', 'same-day']))).toBe(false);
     expect(hasUnseenCommunityItems([item({ id: 'hidden', verified: false })], null)).toBe(false);
+  });
+
+  it('ships pictures as https links, at most four per item, and only known topics', () => {
+    for (const entry of shipped) {
+      expect((entry.images ?? []).length, entry.id).toBeLessThanOrEqual(4);
+      for (const src of entry.images ?? []) expect(src, entry.id).toMatch(/^https:\/\//);
+      if (entry.topicId) expect(Object.keys(communityTopics), entry.id).toContain(entry.topicId);
+    }
   });
 
   it('gives every shipped item the day it entered the feed', () => {

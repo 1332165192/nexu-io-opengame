@@ -28,7 +28,11 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/optimized/5X/d/0/d/6/d0d6f1f68047f3d7841b9802439eafce81c97fcb_2_624x284.jpeg"
+    ],
+    "topicId": "roblox-creator-updates"
   },
   {
     "id": "gamediscoverco-steam-releases-november",
@@ -59,7 +63,13 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://substackcdn.com/image/fetch/$s_!5dGh!,w_1200,h_675,c_fill,f_jpg,q_auto:good,fl_progressive:steep,g_auto/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Facfff12d-2c38-43d8-8696-41f6e047dfe2_800x450.jpeg",
+      "https://substackcdn.com/image/fetch/$s_!uy7t!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fe982a4a4-9a37-44ea-9a98-0bb9518fae55_1280x720.jpeg",
+      "https://substackcdn.com/image/fetch/$s_!nMY-!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F9e148842-5b71-44c0-b9ce-4230c18f3de0_800x450.jpeg"
+    ],
+    "topicId": "steam-rules"
   },
   {
     "id": "steam-next-fest-feb-2027-cancelled",
@@ -90,7 +100,9 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "steam-rules"
   },
   {
     "id": "tiktok-minis-monetization-overview",
@@ -121,7 +133,9 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "web-game-homes"
   },
   {
     "id": "nppa-november-2026-game-approvals",
@@ -152,7 +166,9 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "china-licence-filing"
   },
   {
     "id": "v2ex-diandian-heshu-weekly-report",
@@ -183,7 +199,9 @@
     },
     "selfReported": true,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "wechat-minigame-money"
   },
   {
     "id": "show-hn-bouncemarket-prediction-game",
@@ -214,7 +232,9 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "web-game-homes"
   },
   {
     "id": "v2ex-fridge-sorting-wechat-game",
@@ -245,7 +265,14 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://chn.picui.cn/20765/2026/11/27/6b08e49970da8.gif",
+      "https://chn.picui.cn/20765/2026/11/27/6b08e4997a01f.png",
+      "https://chn.picui.cn/20765/2026/11/27/6b08e4997b1b8.gif",
+      "https://chn.picui.cn/20765/2026/11/27/6b08e49971af2.jpg"
+    ],
+    "topicId": "wechat-minigame-money"
   },
   {
     "id": "reddit-devvit-hg-point-case-study",
@@ -276,7 +303,9 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "web-game-homes"
   },
   {
     "id": "show-hn-worker755-llm-subagent-game",
@@ -307,7 +336,9 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "ai-as-gameplay"
   },
   {
     "id": "dead-keys-typing-game-hackathon",
@@ -338,7 +369,14 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://media2.dev.to/dynamic/image/width=1000,height=420,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fcbsnz7j5h5wxcobyj9vm.png",
+      "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fhbwhsdb2e84uk36ug9sq.gif",
+      "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2F7m4grxjpl1uyfamy54r6.png",
+      "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Ftm9wguosxolsb0cy9uli.png"
+    ],
+    "topicId": "ai-built-overnight"
   },
   {
     "id": "htmag-steam-queue-tracker",
@@ -369,7 +407,12 @@
     },
     "selfReported": true,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://howtomarketagame.com/wp-content/uploads/2026/11/image-12.png",
+      "https://howtomarketagame.com/wp-content/uploads/2026/11/smp-art-trailer.webp"
+    ],
+    "topicId": "steam-rules"
   },
   {
     "id": "roblox-pass-free-trials",
@@ -400,7 +443,12 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/optimized/5X/0/4/0/9/0409858306063c0c2d97d0e7fe2b9c8d492eed3f_2_690x319.png",
+      "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/optimized/5X/d/4/1/2/d412d866719541193cb726aee1e81d2d2968ca96_2_690x319.png"
+    ],
+    "topicId": "roblox-creator-updates"
   },
   {
     "id": "tencent-wefund-minigame-publishing",
@@ -431,7 +479,11 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://img.36krcdn.com/hsossms/20261118/v2_1b3ffd7bdfac4dcb93bd809a06f903f5@5091053@ai_oswg916207oswg1053oswg495_img_png~tplv-1marlgjv7f-ai-v3:600:400:600:400:q70.jpg"
+    ],
+    "topicId": "wechat-minigame-money"
   },
   {
     "id": "show-hn-type-fighter-2",
@@ -462,7 +514,11 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://typefighter2.com/releases/20261129T204551Z-279f71a1a745-b87c404e/assets/extras/social-card.png"
+    ],
+    "topicId": "web-game-homes"
   },
   {
     "id": "roblox-experiments-rewarded-ad-metrics",
@@ -493,7 +549,13 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/optimized/5X/0/1/7/a/017a02e45cef22c37b7f030ca23c1b912bbaf464_2_681x500.png",
+      "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/optimized/5X/0/9/a/a/09aa500071e03e42c48b9c516c18ebc9b370c1a1_2_669x500.png",
+      "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/optimized/5X/b/1/0/d/b10db9e65ea6d7686eb1e2e0ef428198b94aef23_2_657x500.png"
+    ],
+    "topicId": "roblox-creator-updates"
   },
   {
     "id": "show-hn-ai-arcade-single-file-games",
@@ -524,7 +586,9 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "ai-built-overnight"
   },
   {
     "id": "htmag-clone-proof-game",
@@ -555,7 +619,14 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://howtomarketagame.com/wp-content/uploads/2026/11/image-4.png",
+      "https://howtomarketagame.com/wp-content/uploads/2026/11/Screenshot-2026-11-11-at-10.07.09-AM-1024x673.png",
+      "https://howtomarketagame.com/wp-content/uploads/2026/11/image-3.png",
+      "https://howtomarketagame.com/wp-content/uploads/2026/11/image-8-1024x575.png"
+    ],
+    "topicId": "ai-built-overnight"
   },
   {
     "id": "fable-5-2-nephews-dream-game",
@@ -586,7 +657,14 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://notesbylex.com/_media/aidens-revenge/title.jpg",
+      "https://notesbylex.com/_media/aidens-revenge/scan-heroes.jpg",
+      "https://notesbylex.com/_media/aidens-revenge/scan-battle-wagon.jpg",
+      "https://notesbylex.com/_media/aidens-revenge/scan-villains.jpg"
+    ],
+    "topicId": "ai-built-overnight"
   },
   {
     "id": "devto-llm-text-game-cost",
@@ -617,7 +695,14 @@
     },
     "selfReported": true,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://media2.dev.to/dynamic/image/width=1000,height=420,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fazelianouski.dev%2Fimages%2Fwerewolf-costs-intro.jpg",
+      "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2F0td25mvskwcylrjt5gsg.jpg",
+      "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fxz7tb132efgiu4cpq4y0.jpg",
+      "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2F44y7nwl1a9qymzbcud8b.jpg"
+    ],
+    "topicId": "ai-as-gameplay"
   },
   {
     "id": "steam-sale-events-store-page",
@@ -648,7 +733,11 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://clan.fastly.steamstatic.com/images/4145017/8d97562f419d0a2762fbbf39dddd8f155659e53d.jpg"
+    ],
+    "topicId": "steam-rules"
   },
   {
     "id": "poki-spotlight-sort-the-court",
@@ -679,7 +768,13 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://hub.poki-cdn.com/Developer_Spotlight_b1624a066f.png",
+      "https://hub.poki-cdn.com/cdn-cgi/image/f=auto,q=78,width=400,fit=cover/File_02a0e8edd2.png",
+      "https://hub.poki-cdn.com/cdn-cgi/image/f=auto,q=78,width=400,fit=cover/Screenshot_2026_11_04_at_12_46_08_26d2e9c921.png"
+    ],
+    "topicId": "web-game-homes"
   },
   {
     "id": "steam-pre-release-review-checklist",
@@ -710,7 +805,11 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://clan.fastly.steamstatic.com/images/4145017/47b5632b4479186332c554684baa3b4d08018489.jpg"
+    ],
+    "topicId": "steam-rules"
   },
   {
     "id": "gamediscoverco-probably-stolen-750k",
@@ -741,7 +840,12 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://substackcdn.com/image/fetch/$s_!7CkV!,w_1200,h_675,c_fill,f_jpg,q_auto:good,fl_progressive:steep,g_auto/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F8d8a7086-5a86-42d2-bcad-3c03f17385c2_1000x563.jpeg",
+      "https://substackcdn.com/image/fetch/$s_!imlV!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fdd761919-4ed8-45ba-a47b-43f1c74007bb_774x717.jpeg"
+    ],
+    "topicId": "steam-rules"
   },
   {
     "id": "show-hn-uncracked-city-llm-detective",
@@ -772,7 +876,11 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://uncracked.city/og/en.png"
+    ],
+    "topicId": "ai-as-gameplay"
   },
   {
     "id": "pikin-days-nigerian-childhood-game",
@@ -803,7 +911,14 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://media2.dev.to/dynamic/image/width=1000,height=420,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2F3h9pza57hou2f27a7nhj.png",
+      "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fhb9mx7rqumvhtej1sjfb.jpg",
+      "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2F1rgvxy9lkuipxty87gwe.jpg",
+      "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fpzpiqbve2g0jifzyfyiw.jpg"
+    ],
+    "topicId": "ai-built-overnight"
   },
   {
     "id": "wechat-minigame-incentive-policy",
@@ -834,7 +949,9 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "wechat-minigame-money"
   },
   {
     "id": "v2ex-vibe-wechat-game-200-users",
@@ -865,7 +982,9 @@
     },
     "selfReported": true,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "wechat-minigame-money"
   },
   {
     "id": "wechat-minigame-filing-guide",
@@ -896,7 +1015,9 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "china-licence-filing"
   },
   {
     "id": "reddit-developer-funds-november-payouts",
@@ -927,7 +1048,9 @@
     },
     "selfReported": false,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "web-game-homes"
   },
   {
     "id": "levelsio-fly-pieter-1m-arr",
@@ -958,6 +1081,10 @@
     },
     "selfReported": true,
     "verified": true,
-    "addedAt": "2026-12-02"
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://pbs.twimg.com/ext_tw_video_thumb/1899589883892543488/pu/img/YNi1pmAvO9GK6owK.jpg"
+    ],
+    "topicId": "web-game-homes"
   }
 ]
