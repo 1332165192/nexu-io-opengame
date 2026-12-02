@@ -36,6 +36,7 @@ export interface WebPublishPopoverProps {
   triggerLabel?: string;
   triggerIcon?: string;
   triggerClassName?: string;
+  iconOnly?: boolean;
   autoOpen?: boolean;
   onAutoOpenConsumed?: () => void;
   side?: 'top' | 'bottom' | 'left' | 'right';
@@ -136,6 +137,7 @@ export function WebPublishPopover({
   triggerLabel,
   triggerIcon = 'share-forward-line',
   triggerClassName,
+  iconOnly = false,
   autoOpen = false,
   onAutoOpenConsumed,
   side = 'bottom',
@@ -472,6 +474,7 @@ export function WebPublishPopover({
       ? triggerPlaysCount
       : 0;
   const triggerLive = isPublished || (!status && typeof triggerPlaysCount === 'number');
+  const shareLabel = triggerLabel ?? t('Share');
 
   return (
     <Popover
@@ -482,7 +485,19 @@ export function WebPublishPopover({
       initialFocus={false}
       aria-label={t('Cloud share')}
       className="om-web-publish-popover"
-      trigger={
+      tooltip={iconOnly ? shareLabel : undefined}
+      trigger={iconOnly ? (
+        <IconButton
+          variant="plain"
+          type="button"
+          disabled={disabled}
+          className={triggerClassName}
+          data-active={open || undefined}
+          aria-label={shareLabel}
+          aria-expanded={open}
+          icon={<RemixIcon name={triggerIcon} size={17} />}
+        />
+      ) : (
         <Button
           variant={compact ? 'plain' : 'ghost'}
           type="button"
@@ -497,12 +512,12 @@ export function WebPublishPopover({
           data-primary={compact || triggerClassName ? undefined : true}
           data-active={open || undefined}
           data-live={triggerLive || undefined}
-          aria-label={triggerLabel ?? t('Share')}
-          title={triggerLabel ?? t('Share')}
+          aria-label={shareLabel}
+          title={shareLabel}
           aria-expanded={open}
         >
           <RemixIcon name={triggerIcon} size={14} />
-          <span className="om-web-publish-trigger-label">{triggerLabel ?? t('Share')}</span>
+          <span className="om-web-publish-trigger-label">{shareLabel}</span>
           {triggerPlays > 0 ? (
             <span className="om-web-publish-trigger-count" data-testid="web-publish-trigger-count">
               {triggerPlays.toLocaleString(locale)}
@@ -511,7 +526,7 @@ export function WebPublishPopover({
             <span className="om-web-publish-dot" aria-hidden="true" />
           ) : null}
         </Button>
-      }
+      )}
     >
       <div className="om-web-publish-head">
         <div className="om-web-publish-head-title">

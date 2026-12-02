@@ -430,6 +430,16 @@ export function classifyRejectionError(error: unknown): {
   const lower = message.toLowerCase();
 
   if (
+    code === 'WORKSPACE_LOCK_TIMEOUT'
+    || (
+      code !== 'PROCESS_LOCK_TIMEOUT'
+      && lower.includes('timed out waiting for openmotion lock')
+      && lower.includes('workspace.lock')
+    )
+  ) {
+    return { reason: 'WORKSPACE_LOCK_TIMEOUT', category: 'runtime_unavailable' };
+  }
+  if (
     code === 'NATIVE_RUNTIME_NOT_READY'
     || code === 'ASSET_MEDIA_RUNTIME_NOT_READY'
     || message.startsWith('NATIVE_RUNTIME_NOT_READY:')
