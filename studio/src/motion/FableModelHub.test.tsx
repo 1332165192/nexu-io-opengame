@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -111,14 +113,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('curates 33 clean embeddable Fable 5.2 works and resolves Fable 5.2 model pinning accurately', () => {
+it('curates 32 clean embeddable Fable 5.2 works and resolves Fable 5.2 model pinning accurately', () => {
   const hub = findModelHub(FABLE_5_2_HUB_ID);
   expect(hub).not.toBeNull();
   expect(hub?.kind).toBe('game');
 
   const games = getFableCollectionGames();
-  expect(games.length).toBe(33);
-  expect(new Set(games.map(g => g.id)).size).toBe(33);
+  expect(games.length).toBe(32);
+  expect(new Set(games.map(g => g.id)).size).toBe(32);
 
   for (const game of games) {
     expect(game.external?.embeddable).toBe(true);
@@ -248,7 +250,7 @@ it('renders native GameMasonry tiles with preview ids, routes Play to native gam
   // 1. Page view & GameMasonry tiles with data-game-preview-id for hover video playback
   expect(sent.some(r => r.event === 'page_view' && r.properties.hub_id === FABLE_5_2_HUB_ID)).toBe(true);
   const tiles = container.querySelectorAll<HTMLElement>('.om-fable-game-tile');
-  expect(tiles.length).toBe(33);
+  expect(tiles.length).toBe(32);
   expect(tiles[0].dataset.gamePreviewId).toBeTruthy();
 
   // 1b. Hero spotlight deck switches via arrow / back-card click without leaving page, and plays when front card is clicked
@@ -449,7 +451,7 @@ it('renders the concise Fable 5.2 campaign banners (banner & explore) without te
   expect(banner).not.toBeNull();
   expect(banner!.querySelectorAll('.om-fable-cover-card').length).toBe(3);
   expect(banner!.textContent).toContain('Fable 5.2 游戏专题');
-  expect(banner!.textContent).not.toContain('33');
+  expect(banner!.textContent).not.toContain('32');
 
   await act(async () => banner!.querySelector<HTMLButtonElement>('.om-fable-spotlight-cta')!.click());
   expect(onOpen).toHaveBeenCalledOnce();
@@ -466,7 +468,7 @@ it('renders the concise Fable 5.2 campaign banners (banner & explore) without te
   expect(exploreBanner).not.toBeNull();
   expect(exploreBanner!.classList.contains('om-claude-stories')).toBe(true);
   expect(exploreBanner!.querySelectorAll('.om-story-item').length).toBe(2);
-  expect(exploreBanner!.textContent).not.toContain('33');
+  expect(exploreBanner!.textContent).not.toContain('32');
   await act(async () => exploreBanner!.querySelector<HTMLButtonElement>('.om-story-card')!.click());
   expect(onOpen).toHaveBeenCalledTimes(2);
 });
@@ -589,4 +591,36 @@ it('reports schema-valid surface_view impressions for Fable 5.2 entry banners an
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('uses container queries for narrow-pane Fable banner layout, wrapping option pills, and top clearance', async () => {
+  const onOpen = vi.fn();
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <FableCollectionSpotlight variant="banner" onOpen={onOpen} />
+      </I18nProvider>,
+    );
+  });
+
+  const host = container.querySelector<HTMLElement>('.om-fable-spotlight-host');
+  const banner = host?.querySelector<HTMLElement>('.om-fable-spotlight');
+  expect(host).not.toBeNull();
+  expect(banner).not.toBeNull();
+
+  const discoveryCss = readFileSync(path.resolve(__dirname, 'sceneDiscovery.css'), 'utf8');
+  expect(discoveryCss).toMatch(/\.om-fable-spotlight-host\s*\{[^}]*container:\s*fable-spotlight\s*\/\s*inline-size/s);
+  expect(discoveryCss).toMatch(/@container fable-spotlight \(width < 680px\)/);
+  expect(discoveryCss).not.toMatch(/@media\s*\(max-width:\s*760px\)\s*\{\s*\.om-fable-spotlight\b/);
+  expect(discoveryCss).toMatch(/:root\[data-motion-ui\]\[data-motion-studio\]\s+\.om-fable-spotlight-cta[\s\S]*?white-space:\s*nowrap/);
+
+  const superAgentCss = readFileSync(path.resolve(__dirname, '../super-agent/superAgent.css'), 'utf8');
+  const narrow520Start = superAgentCss.indexOf('@container sa-stream (max-width: 520px)');
+  const narrow460Start = superAgentCss.indexOf('@container sa-stream (max-width: 460px)');
+  expect(narrow520Start).toBeGreaterThan(-1);
+  expect(narrow460Start).toBeGreaterThan(narrow520Start);
+  const narrow520Block = superAgentCss.slice(narrow520Start, narrow460Start);
+  expect(narrow520Block).toMatch(/\.om-sa-composer-top-bar\s*\{[^}]*flex-wrap:\s*wrap/s);
+  expect(narrow520Block).not.toMatch(/\.om-sa-composer-top-bar\s*\{[^}]*flex-wrap:\s*nowrap/s);
+  expect(superAgentCss).toMatch(/@container sa-stream \(max-width: 640px\)[\s\S]*?\.om-sa-stream\[data-mode='game'\]\s+\.om-sa-mode-showcase/);
 });

@@ -2911,11 +2911,12 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     await act(async () => gameStarter.click());
     await flush();
 
-    // Verifies Game Studio hero, 6 genre strip buttons, top controls, and game market template cards
+    // Verifies Game Studio hero, 7 genre strip buttons, top controls, and game market template cards
     expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Build games. Turn play into pay.');
     expect(container.querySelector('.om-sa-mode-hero-copy p')).toBeNull();
     const genreCards = [...container.querySelectorAll('.om-sa-game-genre-card')];
-    expect(genreCards.length).toBe(6);
+    expect(genreCards.length).toBe(7);
+    expect(genreCards.map(card => card.textContent?.trim())).toContain('Strategy');
     expect(genreCards.map(card => card.textContent?.trim())).toContain('Visual novel');
     expect(genreCards.map(card => card.textContent?.trim())).not.toContain('Story');
     expect(container.querySelector('.om-sa-game-genre-strip')?.textContent).not.toContain('Playable ad');

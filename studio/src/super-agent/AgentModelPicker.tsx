@@ -2,7 +2,7 @@ import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentRuntimeInfo } from '../../../shared/agent-runtimes';
-import type { AgentModel, LocalAgent } from '../../../shared/local-agents';
+import { agentSupportsOpenMotionTools, type AgentModel, type LocalAgent } from '../../../shared/local-agents';
 import type { SuperAgentEngine } from '../../../shared/super-agent';
 import { Popover } from '../components/ui/Popover';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -156,6 +156,7 @@ export function AgentModelPicker({
   onChangeSelection,
   onOpenRuntimeSettings,
   onOpenAgentSettings,
+  mediaToolsExpected = true,
   side = 'top',
 }: {
   open: boolean;
@@ -175,6 +176,8 @@ export function AgentModelPicker({
   onChangeSelection: (next: AgentSelection) => void;
   onOpenRuntimeSettings?: () => void;
   onOpenAgentSettings: () => void;
+  /** False when the current conversation runs without media tools (for example coding mode). */
+  mediaToolsExpected?: boolean;
   side?: 'top' | 'bottom';
 }) {
   const { t } = useI18n();
@@ -272,6 +275,14 @@ export function AgentModelPicker({
       onOpenChange(false);
     }
   };
+
+  // Engines without OpenMotion tools never reach the sign-in / upgrade cards, so offer the
+  // closest ready engine that does (Codex first, then Claude Code, then OpenCode, then any ACP Agent).
+  const mediaReadyChoice = useMemo(() => {
+    const preferred = ['codex', 'claude', 'opencode'];
+    const ready = engineChoices.filter(item => item.ready && agentSupportsOpenMotionTools(item.agent ?? { id: item.id }));
+    return preferred.map(id => ready.find(item => item.id === id)).find(Boolean) ?? ready[0];
+  }, [engineChoices]);
 
   const selectThinkingLevel = (engine: SuperAgentEngine, modelId: string, level: string) => {
     onChangeSelection({
@@ -460,7 +471,9 @@ export function AgentModelPicker({
               const isTabActive = !isFavoritesTab && activeRailChoice?.id === choice.id;
               const isCurrentEngine = selection.engine === choice.id;
               const statusHint = choice.ready
-                ? choice.label
+                ? !mediaToolsExpected || agentSupportsOpenMotionTools(choice.agent ?? { id: choice.id })
+                  ? choice.label
+                  : `${choice.label} · ${t('Can’t generate AI media')}`
                 : `${choice.label} · ${
                     !runtimeOnline
                       ? t('Runtime offline')
@@ -643,6 +656,27 @@ export function AgentModelPicker({
                     </div>
                   ) : (
                     <>
+                      {mediaToolsExpected && !agentSupportsOpenMotionTools(choice.agent ?? { id: choice.id }) && (
+                        <div className="om-sa-model-capability-note" data-agent-capability="no-media-tools">
+                          <RemixIcon name="information-fill" size={14} aria-hidden="true" />
+                          <span>
+                            {mediaReadyChoice
+                              ? t('This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.', { agent: mediaReadyChoice.label })
+                              : t('This Agent can’t generate AI images, video or audio here. Switch to Codex, Claude Code or OpenCode to create media.')}
+                          </span>
+                          {mediaReadyChoice && (
+                            <Button
+                              variant="plain"
+                              type="button"
+                              className="om-sa-model-capability-action"
+                              data-agent-capability-action="switch"
+                              onClick={() => selectModel(mediaReadyChoice, null)}
+                            >
+                              {t('Switch to {agent}', { agent: mediaReadyChoice.label })}
+                            </Button>
+                          )}
+                        </div>
+                      )}
                       {showDefaultRow && (
                         <div className="om-sa-model-row" data-active={isDefaultSelected || undefined}>
                           <Button

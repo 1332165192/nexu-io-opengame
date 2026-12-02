@@ -13,6 +13,21 @@ export type AgentChoice = { agent: string; model: string; reasoning?: string };
 export type AgentDirectory = { agents: LocalAgent[]; default: AgentChoice | null };
 export type AgentLaunch = { command: string; instruction: string; modelInCommand: boolean; terminalAvailable: boolean };
 
+/**
+ * Whether Super Agent can hand this Agent the OpenMotion MCP tools (media generation,
+ * sign-in and upgrade cards). Codex and Claude-style engines get them natively and ACP
+ * engines through the MCP relay. Pi's RPC mode has no MCP support and the plain CLI
+ * fallback (for example Aider) has no tool channel, so neither can generate AI media.
+ * Unknown Agent IDs are not labelled.
+ */
+export function agentSupportsOpenMotionTools(agent: Pick<AgentDefinition, 'id'>): boolean {
+  if (agent.id === 'codex' || agent.id === 'claude' || agent.id === 'openclaude') return true;
+  // Bridge and cloud runtimes strip launch fields, so judge by the shared definition, not the payload.
+  const definition = localAgents.find(item => item.id === agent.id);
+  if (!definition) return true;
+  return definition.acpArgs !== undefined || Boolean(definition.acpBin);
+}
+
 export function pickPreferredLocalAgent(
   agents: readonly LocalAgent[],
   explicitDefault?: AgentChoice | null,

@@ -12,7 +12,7 @@ import { APP_COMMIT, normalizeAppCommit, resolveAppCommit, resolveFullAppCommit 
 import { buildUnifiedAiGenerationEvent } from '../shared/session-trace-common.ts';
 import { omEvents, studioEvents, superAgentFeedbackReasons } from '../tracking/events.ts';
 import { SUPER_AGENT_FEEDBACK_REASONS } from '../shared/super-agent.ts';
-import { assetActions, gameResultStatusIsLifecycle, gameToolFields, superAgentError, superAgentErrorAttribution, superAgentErrorCodes, superAgentFailedStages, toolFailureFields, toolInputFields } from '../tracking/tool-fields.ts';
+import { assetActions, gameResultStatusIsLifecycle, gameToolFields, superAgentError, superAgentErrorAttribution, superAgentErrorCodes, superAgentErrorSignature, superAgentFailedStages, toolFailureFields, toolInputFields } from '../tracking/tool-fields.ts';
 import { closeTracking, createAppTracking, saveTrackingPreference, trackingError } from '../shared/tracking.ts';
 import { Phase1Service } from '../phase1.ts';
 import { cancelExport, renderNext, technicalCheckResult, trackExportTerminal } from '../server.ts';
@@ -1080,6 +1080,47 @@ test('super_agent_turn_result classifies granular failure codes and rejects arbi
   assert.equal(superAgentErrorAttribution('workspace routing discovery failed').error_detail, 'workspace_routing');
   assert.equal(superAgentErrorAttribution('Sub2API chat completion returned HTTP 502').error_detail, 'upstream_proxy_error');
 
+  // Adapters replace the "exited" wording with CLI stderr; structured exit facts still classify a process exit.
+  const stderrExit = Object.assign(new Error('Error: something odd happened in the CLI'), { exitCode: 1 });
+  assert.equal(superAgentError(stderrExit), 'PROCESS_EXITED');
+  assert.equal(superAgentErrorSignature(stderrExit), 'exit_1');
+  assert.equal(superAgentError(Object.assign(new Error('fatal'), { exitSignal: 'SIGKILL' })), 'PROCESS_EXITED');
+  assert.equal(superAgentErrorSignature(Object.assign(new Error('fatal'), { exitSignal: 'SIGKILL' })), 'signal_SIGKILL');
+  // Text evidence still wins over the exit fact (an auth failure that also exits stays AUTH_ERROR).
+  assert.equal(superAgentError(Object.assign(new Error('Invalid API key · Please run /login'), { exitCode: 1 })), 'AUTH_ERROR');
+  // JSON-RPC codes: -32601/-32602 are protocol faults; generic -32000 and -32603 never decide the category alone.
+  assert.equal(superAgentError(Object.assign(new Error('Session not found'), { rpcCode: -32000 })), 'RUNTIME_UNAVAILABLE');
+  assert.equal(superAgentError(Object.assign(new Error('Something went wrong'), { rpcCode: -32000 })), 'TURN_FAILED');
+  assert.equal(superAgentErrorSignature(Object.assign(new Error('Something went wrong'), { rpcCode: -32000 })), 'rpc_-32000');
+  assert.equal(superAgentError(Object.assign(new Error('Method not found'), { rpcCode: -32601 })), 'PROTOCOL_ERROR');
+  assert.equal(superAgentError(Object.assign(new Error('Internal error'), { rpcCode: -32603 })), 'TURN_FAILED');
+  assert.equal(superAgentErrorSignature(Object.assign(new Error('Internal error'), { rpcCode: -32603 })), 'rpc_-32603');
+  // Wrapped bootstrap errors keep the cause's structured facts.
+  assert.equal(superAgentErrorSignature(new Error('wrapped', { cause: Object.assign(new Error('x'), { rpcCode: -32603 }) })), 'rpc_-32603');
+  // Upstream 5xx and context limits get their own detail.
+  assert.deepEqual(superAgentErrorAttribution('API Error: 500 {"type":"api_error","message":"Internal server error"}'), {
+    error_code: 'NETWORK_ERROR', error_domain: 'external_upstream', error_detail: 'upstream_server_error',
+  });
+  assert.equal(superAgentErrorSignature('API Error: 500 {"type":"api_error"}'), 'http_500');
+  assert.deepEqual(superAgentErrorAttribution('Prompt is too long'), {
+    error_code: 'MODEL_ERROR', error_domain: 'client', error_detail: 'model_context_limit',
+  });
+  assert.equal(superAgentErrorAttribution('Agent reached its turn limit before finishing. Click Continue to keep going.').error_detail, 'model_context_limit');
+  // Billing keeps its error_code; only the detail now says the user's own Agent quota ran out.
+  assert.deepEqual(superAgentErrorAttribution('Credit balance is too low'), {
+    error_code: 'TURN_FAILED', error_domain: 'user_env', error_detail: 'quota_exhausted',
+  });
+  assert.deepEqual(superAgentErrorAttribution("You've hit your usage limit. Upgrade to Pro or try again later."), {
+    error_code: 'TURN_FAILED', error_domain: 'user_env', error_detail: 'quota_exhausted',
+  });
+  assert.equal(superAgentErrorAttribution('API Error: 429 {"type":"insufficient_quota"}').error_detail, 'quota_exhausted');
+  assert.equal(superAgentErrorAttribution(Object.assign(new Error('Credit balance is too low'), { exitCode: 1 })).error_detail, 'quota_exhausted');
+  assert.equal(superAgentErrorAttribution('429 Too Many Requests').error_detail, 'rate_limited');
+  // Signatures never carry message text, paths or secrets.
+  assert.equal(superAgentErrorSignature('Unexpected internal glitch in the project folder, token sk-abc123'), undefined);
+  assert.equal(superAgentErrorSignature(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })), 'errno_ECONNRESET');
+  assert.equal(superAgentErrorSignature(Object.assign(new Error('x'), { code: 'sk-live-secret' })), undefined);
+
 
   const baseTurn = {
     runtime_kind: 'local-direct',
@@ -1116,6 +1157,13 @@ test('super_agent_turn_result classifies granular failure codes and rejects arbi
   assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, turn_index: -1 }), false);
   assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, turn_artifact_count: 1.5 }), false);
   assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, thread_id: 'private-thread-id' }), false);
+  for (const detail of ['quota_exhausted', 'upstream_server_error', 'model_context_limit'] as const) {
+    assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, error_code: 'TURN_FAILED', error_domain: 'unknown', error_detail: detail }), true, detail);
+  }
+  for (const signature of ['exit_1', 'signal_SIGKILL', 'rpc_-32603', 'http_500', 'errno_ECONNRESET']) {
+    assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, error_code: 'TURN_FAILED', error_signature: signature }), true, signature);
+  }
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, error_signature: 'Invalid API key sk-123 in the project folder' }), false);
 });
 
 test('Phase1 export acceptance, display observation and review checks retain caller host_context', () => fixture(async store => {
