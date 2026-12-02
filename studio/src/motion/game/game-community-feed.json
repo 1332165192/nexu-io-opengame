@@ -100,6 +100,39 @@
     "topicId": "roblox-creator-updates"
   },
   {
+    "id": "wechat-minigame-changelog-dec-2026-red-packets",
+    "type": "platform",
+    "title": {
+      "en": "WeChat mini game changelog, December 2026: invite-to-win draw component live, scenario red packets previewed",
+      "zh-CN": "微信小游戏 12 月更新：邀请有礼组件上线，预告“场景红包”帮新游起量"
+    },
+    "summary": {
+      "en": "The December 2026 entry of WeChat's mini game service changelog lists three growth tools: an updated red-packet acquisition component, a preview of scenario red packets (cash red-packet entry points across WeChat that open the game), and an invite-reward draw configured in the admin console.",
+      "zh-CN": "微信小游戏功能服务更新日志 2026 年 12 月新增三项拉新能力：红包拉新组件更新（订阅消息、全场景配套资源）、“场景红包”预告（微信内多个场景出现红包入口，点开游戏直接领现金）、邀请有礼组件（后台配礼包即可上线“游戏好礼天天抽”）。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/introduction/release.html",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-12-01",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "steam-next-fest-feb-2027-cancelled",
     "type": "platform",
     "title": {
@@ -303,6 +336,41 @@
     "topicId": "wechat-minigame-money"
   },
   {
+    "id": "taptap-spotlight-2026-shortlist-2300-entries",
+    "type": "trend",
+    "title": {
+      "en": "TapTap's 21-day game jam drew nearly 2,300 games; 30 finalists get RMB 10,000 each",
+      "zh-CN": "TapTap 聚光灯 21 天挑战收到近 2300 款游戏，30 款入围各得 1 万元"
+    },
+    "summary": {
+      "en": "TapTap announced the shortlist for its 2026 Spotlight jam (theme: Emergence). Submissions closed Oct 21 with nearly 2,300 accepted games. Thirty finalists each receive a RMB 10,000 pre-tax nomination prize and compete for the juried awards; results are due Dec 22-25. Public play-testing runs to Dec 11.",
+      "zh-CN": "TapTap 公布 2026 聚光灯入围名单（主题「涌现」）。10 月 21 日截稿，近 2300 款投稿成功；30 款入围作品各得税前 1 万元提名奖，并角逐最佳游戏等专业奖项，结果 12 月 22 至 25 日公布。玩家试玩期到 12 月 11 日，人气奖不限于 30 强。"
+    },
+    "sourceUrl": "https://www.taptap.cn/moment/874260815589409985",
+    "sourceName": "TapTap · 聚光灯游戏创作挑战官方",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": null,
+    "publishedAt": "2026-11-24",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": 5576,
+      "comments": 242,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://img2-tc.tapimg.com/moment/etag/tc_1795441457900_a092943ebed4f0cd.jpg/_tap_ugc.jpg"
+    ],
+    "topicId": null
+  },
+  {
     "id": "reddit-devvit-hg-point-case-study",
     "type": "platform",
     "title": {
@@ -365,7 +433,9 @@
     "selfReported": false,
     "verified": true,
     "addedAt": "2026-12-02",
-    "images": [],
+    "images": [
+      "https://github.com/gulivan/worker755/raw/main/docs/play.png"
+    ],
     "topicId": "ai-as-gameplay"
   },
   {
@@ -441,6 +511,41 @@
       "https://howtomarketagame.com/wp-content/uploads/2026/11/smp-art-trailer.webp"
     ],
     "topicId": "steam-rules"
+  },
+  {
+    "id": "wechat-invite-reward-component-no-code",
+    "type": "platform",
+    "title": {
+      "en": "WeChat adds a no-code invite-and-draw component for mini games: configure gift packs, players recruit friends",
+      "zh-CN": "微信小游戏邀请有礼组件：后台配好礼包就能上线，不用自己开发裂变玩法"
+    },
+    "summary": {
+      "en": "WeChat's invite-reward component lets a mini game run a daily prize-draw campaign by configuring gift packs in the admin console, with no development. Players get a starter reward and one draw, then earn more draws for each new user invited; invitees can invite in turn. The permanent entry is Android and iOS only.",
+      "zh-CN": "微信小游戏推出邀请有礼组件：开发者在 MP 后台配置礼包即可上线“游戏好礼天天抽”，无需开发。玩家进活动拿开局奖励和 1 次抽奖，每邀请 1 个新用户再得抽奖机会，奖励倍数累计膨胀；被邀请者可继续邀请。常驻入口只支持安卓和 iOS，不支持鸿蒙。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/introduction/commercialization/special-abilities/Invitation_Reward.html",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-11-19",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/aa6d8172-f400-43a2-929f-364e15c05d94.png"
+    ],
+    "topicId": null
   },
   {
     "id": "roblox-pass-free-trials",
@@ -577,6 +682,74 @@
     "topicId": "roblox-creator-updates"
   },
   {
+    "id": "wechat-minigame-filing-offline-can-launch",
+    "type": "platform",
+    "title": {
+      "en": "WeChat filing guide: offline mini games can go live after the game filing; review takes 10-20 working days",
+      "zh-CN": "微信小游戏备案：单机游戏过了“小游戏备案”就能上线，主管部门审核要 10–20 个工作日"
+    },
+    "summary": {
+      "en": "WeChat's filing guide for ad-funded mini games says an offline (single-player) game may launch once its game filing passes and finish the ICP filing later; online games need both first. Platform pre-review takes 1-2 working days, the regulator 10-20. Duplicate game names are rejected.",
+      "zh-CN": "微信官方备案指引：单机小游戏完成“小游戏备案”即可发布，之后再补“小程序备案”；联机游戏两项都完成才能上线。平台初审 1–2 个工作日，主管部门审核 10–20 个工作日，驳回后重新计时。游戏名与已获批的重名会被驳回，备案期间不能改名或迁移主体。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/introduction/guide/nrjs.html",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-11-16",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/da334304-b041-425f-a500-6f0ea779f1dd.png"
+    ],
+    "topicId": "china-licence-filing"
+  },
+  {
+    "id": "wechat-cash-red-packet-no-licence-needed",
+    "type": "platform",
+    "title": {
+      "en": "WeChat mini games can hand out cash red packets without a game licence via a separate operations merchant account",
+      "zh-CN": "微信小游戏现金发放能力：申请运营商户号后，没有版号也能给玩家发现金红包"
+    },
+    "summary": {
+      "en": "WeChat's cash-payout capability lets a mini game give players cash red packets through official components such as tournaments and red-packet campaigns. It needs a separate operations sub-merchant account (companies or sole proprietors only), not a game licence; withdrawals arrive T+1 working day.",
+      "zh-CN": "微信小游戏“现金发放能力”：开发者申请运营二级商户号、充值后配置现金红包，绑定到擂台赛、平台红包玩法等官方组件的奖励库发放。官方写明无需版号即可获得该能力；主体仅限企业或个体工商户，运营资金与游戏收款分开管理，提现 T+1 个工作日到账。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/introduction/commercialization/special-abilities/activity-cash.html",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-11-16",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "roblox-news-ai-creation-next-era",
     "type": "trend",
     "title": {
@@ -671,7 +844,12 @@
     "selfReported": false,
     "verified": true,
     "addedAt": "2026-12-02",
-    "images": [],
+    "images": [
+      "https://fable52.games/thumbs/saltline-fable-5-2-fps.jpg",
+      "https://fable52.games/thumbs/cinderwatch.jpg",
+      "https://fable52.games/thumbs/cold-smoke.jpg",
+      "https://fable52.games/thumbs/crystal-tower-defense.jpg"
+    ],
     "topicId": "ai-built-overnight"
   },
   {
@@ -815,6 +993,75 @@
       "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2F44y7nwl1a9qymzbcud8b.jpg"
     ],
     "topicId": "ai-as-gameplay"
+  },
+  {
+    "id": "douyin-minigame-off-platform-item-sales-penalty",
+    "type": "platform",
+    "title": {
+      "en": "Douyin mini games: selling items outside the in-game cashier costs the reduced-cut revenue share on a second strike",
+      "zh-CN": "抖音小游戏新规：在站外卖道具或代充，第二次违规停 3 个月减免版内购分成"
+    },
+    "summary": {
+      "en": "Douyin's item-sale rule bans selling mini game items, gift codes or top-ups outside its in-game cashier, or steering players there. First strike: warning and 7 working days to fix. Second: the reduced-cut in-app-purchase share is suspended for 3 months. Third: removed permanently.",
+      "zh-CN": "抖音小游戏《道具售卖行为管理规范》：道具销售必须在抖音内购收银台完成，禁止在电商等第三方渠道卖兑换码、礼包、代充，或引导用户站外付费。首次违规站内信警告并给 7 个工作日整改；二次违规停 3 个月减免版内购收益激励；三次及以上永久取消。按单款游戏计次。"
+    },
+    "sourceUrl": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/operation1/norms/game-item-sale-policy",
+    "sourceName": "抖音开放平台 · 小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "douyin",
+    "genre": null,
+    "publishedAt": "2026-11-06",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
+    "id": "wechat-iap-incentive-2026-first-50m-no-cut",
+    "type": "platform",
+    "title": {
+      "en": "WeChat in-app-purchase mini games: 60% cash share, plus 40% ad credit on the first RMB 50M for debut titles",
+      "zh-CN": "微信内购小游戏：现金分成 60%，首发新游前 5000 万流水再返 40% 激励金，上限 2000 万"
+    },
+    "summary": {
+      "en": "WeChat's 2026 virtual-payment policy (Android, HarmonyOS, PC) pays developers 60% of revenue in cash. Every game gets 10% of monthly net revenue as base ad credit. Games debuting on WeChat get 40% ad credit on the first RMB 10M (cap 4M), then on 10M-50M (cap 16M), now claimable monthly.",
+      "zh-CN": "微信小游戏 2026 年虚拟支付激励（安卓、鸿蒙、PC）：开发者拿流水 60% 现金；每款游戏另有月净流水 10% 的基础激励金。微信首发的新游，首 1000 万流水返 40% 激励金（上限 400 万），月流水过千万后 1000 万–5000 万部分继续返 40%（上限 1600 万），现可按月申领。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/introduction/commercialization/guide/virtual-payment.html",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-11-05",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/c647ee77-44ed-4a81-a9fc-c784f157a4b5.png",
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/66f41c73-61a1-41f4-b208-71150508be17.png"
+    ],
+    "topicId": "wechat-minigame-money"
   },
   {
     "id": "steam-sale-events-store-page",
@@ -1033,6 +1280,284 @@
     "topicId": "ai-built-overnight"
   },
   {
+    "id": "wechat-ad-skip-pass-12-9-yuan",
+    "type": "platform",
+    "title": {
+      "en": "WeChat sells players an ad-skip pass from RMB 12.9 for 3 days; revenue is split to games by usage",
+      "zh-CN": "微信小游戏“畅玩权益”：玩家花 12.9 元起免广告，收入按使用次数分给各游戏"
+    },
+    "summary": {
+      "en": "WeChat's platform-wide ad-skip pass costs RMB 12.9 / 25.9 / 49.9 for 3 / 7 / 14 days and skips up to 50 rewarded ads a day across all mini games. Each day's price is split among games by skips used, then paid like ad revenue: 50% cash plus the ad-credit rebate. No integration needed.",
+      "zh-CN": "微信小游戏平台级免广告卡：3 天 12.9 元、7 天 25.9 元、14 天 49.9 元，全平台每天可跳过 50 次激励视频。每天的卡费按玩家在各游戏的跳过次数分摊，再按广告流水同样规则结算（50% 现金加广告金激励）。平台托管弹出，开发者不用接入也能生效。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/introduction/commercialization/ad/Benefits_for_Playing.html",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-11-02",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/2bedd4d7-4f4b-4db1-a069-72cf38e52a44.png",
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/068e3c09-a095-42ae-9147-8b0574c2b203.png"
+    ],
+    "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "taptap-maker-star-jam-4-voxel",
+    "type": "trend",
+    "title": {
+      "en": "TapTap's 4th AI-maker jam (theme: voxels) handed each entrant 50,000 AI credits",
+      "zh-CN": "TapTap「制造新星」第 4 期主题是体素：报名成功就领 5 万 AI 算力积分"
+    },
+    "summary": {
+      "en": "TapTap's recurring jam for games built with its AI maker tool. Round 4 was open to all users: sign up by Nov 8, create from Nov 9, publish on TapTap by Nov 29. Binding a project granted 50,000 AI credits, with top-ups on Nov 16 and 23. Shortlisted games keep getting monthly ad credit support.",
+      "zh-CN": "TapTap 持续举办的 AI 制造工具主题赛，第 4 期面向全部用户：11 月 8 日前报名，11 月 9 日开造，11 月 29 日前发布到 TapTap。绑定活动当天领 5 万 AI 算力积分，11 月 16 日、23 日还有补给。入围游戏之后每月按表现获广告激励金和积分扶持。"
+    },
+    "sourceUrl": "https://www.taptap.cn/moment/866271546321143189",
+    "sourceName": "TapTap · 聚光灯游戏创作挑战官方",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": "voxel",
+    "publishedAt": "2026-11-02",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": 8689,
+      "comments": 106,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://img2-tc.tapimg.com/moment/etag/FuMigmBbD4N7g1P-EB3NQ0J8JRx5_20261102103101.png/_tap_ugc.jpg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "douyin-minigame-settlement-guide-2026-11",
+    "type": "platform",
+    "title": {
+      "en": "Douyin mini games from Nov 1: ad revenue pays 90% cash on paid-traffic users, 60% otherwise",
+      "zh-CN": "抖音小游戏 11 月 1 日起新结算：广告收入投广场景分 90%、非投广 60%"
+    },
+    "summary": {
+      "en": "Douyin's settlement overview, effective 2026-11-01. In-app purchases pay 90%/80% cash (paid traffic / organic) for games meeting the fee-reduction terms, and 60% otherwise. Apple Pay channel fee is counted as 12%, other channels 1%. Extra ad credits and task funds run Nov 1 to Dec 31.",
+      "zh-CN": "抖音开放平台的结算总览，2026-11-01 生效。内购：满足减免版条件的游戏投广场景拿结算基数 90%、非投广 80%，一般版 60%。苹果支付渠道费按 12% 计，其他渠道 1%。投放金、任务金两项限时激励期为 11 月 1 日至 12 月 31 日。"
+    },
+    "sourceUrl": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/guide/business-guide/revenue/sharingclause/game-settlement-guide",
+    "sourceName": "抖音开放平台 · 小游戏结算政策导览",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "douyin",
+    "genre": null,
+    "publishedAt": "2026-10-30",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
+    "id": "douyin-minigame-task-fund-nov-dec-2026",
+    "type": "platform",
+    "title": {
+      "en": "Douyin mini games: creator-distribution traffic earns a 20% task-fund bonus on ad revenue through Dec 31",
+      "zh-CN": "抖音小游戏任务金：发行人计划带来的广告收入额外返 20%，活动到 12 月 31 日"
+    },
+    "summary": {
+      "en": "Limited-time rule for 2026-11-01 to 12-31. Revenue from Xingtu creator-distribution or fixed-price orders earns task funds worth 20% of ad revenue and 10% of the in-app purchase base. Paid-traffic revenue earns 5% only if the previous half-month's creator-driven revenue reached RMB 10,000.",
+      "zh-CN": "限时规则，2026-11-01 至 12-31。通过巨量星图发行人计划或一口价商单产生的广告收入返 20% 任务金，内购结算基数返 10%（需满足减免版条件）。投广场景返 5%，门槛是上个半月发行人与一口价总收入不低于 1 万元。"
+    },
+    "sourceUrl": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/guide/business-guide/revenue/sharingclause/game-task-reward-rules",
+    "sourceName": "抖音开放平台 · 小游戏任务金限时激励活动规则",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "douyin",
+    "genre": null,
+    "publishedAt": "2026-10-30",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://p9-douyin-open.byteimg.com/tos-cn-i-9nona0m7ha/14d45b6149af42e6b6f717769732c327~tplv-9nona0m7ha-image.image",
+      "https://p9-douyin-open.byteimg.com/tos-cn-i-9nona0m7ha/a13e84bd9572471dbdc6e44c8cdad87c~tplv-9nona0m7ha-image.image"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "douyin-minigame-iap-reduction-conditions",
+    "type": "platform",
+    "title": {
+      "en": "Douyin's better in-app purchase split needs 15% sidebar return rate, 8 search keywords and diamond payments",
+      "zh-CN": "抖音小游戏想拿内购高分成：侧边栏渗透率 15%、8 个搜索词、开通钻石，缺一不可"
+    },
+    "summary": {
+      "en": "Douyin checks each half-month whether a game qualifies for the reduced-fee purchase split. The game needs an average 15% of daily users returning via the home sidebar, 8 approved search keywords online all day, and diamond payments enabled. New games get 30- or 14-day grace periods. Updated terms apply from Nov 1.",
+      "zh-CN": "抖音按半月考核游戏能否享受减免版内购分成：首页侧边栏复访平均日活渗透率不低于 15%，全天有 8 个审核通过的搜索关键词在线，并开通钻石能力。新游分别有 30 天或 14 天豁免期。简化后的条件从 2026-11-01 的结算周期起生效。"
+    },
+    "sourceUrl": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/guide/business-guide/revenue/sharingclause/pay-instructions",
+    "sourceName": "抖音开放平台 · 小游戏减免版内购收益政策说明",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "douyin",
+    "genre": null,
+    "publishedAt": "2026-10-30",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://p9-douyin-open.byteimg.com/tos-cn-i-9nona0m7ha/6ca463215ce44021822b58b967da16b3~tplv-9nona0m7ha-image.image"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "taptap-maker-subscription-28-day-tiers",
+    "type": "platform",
+    "title": {
+      "en": "TapTap's AI game maker moves to subscriptions: four tiers, 28-day cycles, unused credits expire",
+      "zh-CN": "TapTap 制造改成订阅制：四个档位、28 天一期，没用完的积分不结转"
+    },
+    "summary": {
+      "en": "TapTap Maker replaced pay-as-you-go top-ups with four plans (Plus, Pro, Max, Ultra), each valid 28 days. Credits reset every cycle and do not roll over. A new cheaper 'basic credit' type only runs low-cost models; general credits run every model. Permanent top-up packs are sold separately.",
+      "zh-CN": "TapTap 制造把按量充值换成订阅：制造 Plus、Pro、Max、Ultra 四档，单次开通 28 天，积分按周期重置、不结转。新增更便宜的「基础积分」，只能用高性价比模型；通用积分可用全部模型。另可单买永久有效的通用积分补充包。"
+    },
+    "sourceUrl": "https://www.taptap.cn/moment/864868430803634394",
+    "sourceName": "TapTap · TapTap 制造官方论坛",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": null,
+    "publishedAt": "2026-10-29",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": 559,
+      "comments": 4,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://img2-tc.tapimg.com/moment/etag/7727e47bf75ec5f8509b061fec798ab8.png/_tap_ugc.jpg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "taptap-maker-ai-bot-playtest-qa",
+    "type": "howto",
+    "title": {
+      "en": "A 3D artist with no coding background has AI write bot players to test his game's balance",
+      "zh-CN": "没写过游戏的 3D 建模师，让 AI 写「机器人玩家」脚本替他测数值"
+    },
+    "summary": {
+      "en": "TapTap interviewed the maker of pixel game 'Devour Evolution'. He first asks AI for a bare HTML demo and drops ideas that are not fun. For testing, AI writes scripts that play as players of different skill, runs 10 games before and after a change on the same seeds, and reports the difference.",
+      "zh-CN": "TapTap 采访《吞噬进化论》开发者。他立项先让 AI 出一个最简 HTML 小样，不好玩就停；核心框架约一周做完。测试时让 AI 写模拟不同水平玩家的脚本，改数值前后用同一批随机种子各跑 10 局对比。他也说明机器人比真人稳，数据只用来比改前改后。"
+    },
+    "sourceUrl": "https://www.taptap.cn/moment/864179598206701441",
+    "sourceName": "TapTap 开发者服务 · 开发者实践分享",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": "roguelike",
+    "publishedAt": "2026-10-27",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": 498,
+      "comments": 5,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://img2-tc.tapimg.com/moment/etag/FtvamgI6_6Y9qtbx1qpeQjJLfkVP_20261027161816.jpg/_tap_ugc.jpg"
+    ],
+    "topicId": "ai-built-overnight"
+  },
+  {
+    "id": "wechat-channels-cps-incentive-nov-2026",
+    "type": "platform",
+    "title": {
+      "en": "WeChat aligns Channels boost and CPS rebates with paid ads: 40%/30 days or 35%/180 days from November",
+      "zh-CN": "视频号加热与 CPS 带量也能拿 40% 或 35% 广告流水激励，自 2026 年 11 月流水生效"
+    },
+    "summary": {
+      "en": "From November 2026 ad revenue, users acquired through Channels boosts, short-video CPS and live CPS earn ad-funded games the same rebate as paid ads: 40% of days 1-30 or 35% of days 1-180, paid as boost credit. Plan can be switched up to 6 times a year. In-app-purchase games get 10% on CPS revenue.",
+      "zh-CN": "微信把视频号加热、短视频 CPS、直播 CPS 的 IAA 激励比例对齐腾讯广告买量：注册后 1–30 天广告流水返 40%，或 1–180 天返 35%，以加热金发放，自 2026 年 11 月流水生效；一年最多切换 6 次方案。IAP 游戏在 CPS 渠道的内购流水另返 10%。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/introduction/commercialization/guide/channels-operational.html",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-10-26",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "wechat-minigame-money"
+  },
+  {
     "id": "wechat-minigame-incentive-policy",
     "type": "platform",
     "title": {
@@ -1062,8 +1587,114 @@
     "selfReported": false,
     "verified": true,
     "addedAt": "2026-12-02",
-    "images": [],
+    "images": [
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/f6ed3338-cb63-4950-830f-4b2ddf7f6090.png",
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/b00b05a9-3cd5-42fe-b809-d573f2e500bc.png"
+    ],
     "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "wechat-iaa-ad-incentive-180-days-2026",
+    "type": "platform",
+    "title": {
+      "en": "WeChat ad-funded mini games: 40% of 30-day ad revenue or 35% of 180-day revenue back as ad credit",
+      "zh-CN": "微信 IAA 小游戏激励：30 天广告流水返 40%，或 180 天返 35%，时长门槛降到累计 3 分钟"
+    },
+    "summary": {
+      "en": "WeChat's 2026 ad-monetisation policy (in force since 20 Aug 2026) lets ad-funded games pick an ad-credit rebate per acquired user: 40% of days 1-30 ad revenue, or 35% of days 1-180. The user only needs 3 minutes of cumulative play. Credits settle T+2 and expire after 365 days.",
+      "zh-CN": "微信小游戏 2026 年广告变现激励政策自 8 月 20 日起执行：买量或视频号带来的注册用户，可在“1–30 天广告流水返 40%”和“1–180 天返 35%”两种广告金方案里选一种；用户累计玩满 3 分钟即计入。广告金 T+2 发放，365 天内用完。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/introduction/commercialization/guide/ad-monetization.html",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-10-23",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/19599088-00d2-4c50-ba21-c00703feb06b.png"
+    ],
+    "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "taptap-six-reasons-games-get-throttled",
+    "type": "platform",
+    "title": {
+      "en": "TapTap names 6 problems that get a game's exposure cut, including obviously AI-made store art",
+      "zh-CN": "TapTap 讲清 6 类会被限流的问题：素材一眼 AI、批量上架、换皮都在内"
+    },
+    "summary": {
+      "en": "TapTap says a drop in exposure is either normal competition or deliberate throttling, and throttling may come without notice. The six triggers: store assets that mislead, low-quality or visibly AI-generated assets, bulk or repeat listings, baiting reviews, look-alike games in crowded genres, and clones.",
+      "zh-CN": "TapTap 说明曝光下降分两种：自然偏低，或被限流（不一定通知）。六类易致限流的问题：素材与实际不符、素材低质或有明显 AI 痕迹、批量和重复上架、诱导好评与刷量、热门品类高度同质化、抄袭换皮。修复后会进入后续滚动评估。"
+    },
+    "sourceUrl": "https://www.taptap.cn/moment/862739765580008419",
+    "sourceName": "TapTap 开发者服务 · 平台规则解读",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": null,
+    "publishedAt": "2026-10-23",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": 781,
+      "comments": 4,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://img2-tc.tapimg.com/moment/etag/Fk3e-tKPgv1WQaZqJEmIpqS2JUCL_20261023165825.png/_tap_ugc.jpg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "taptap-infringement-three-strikes",
+    "type": "platform",
+    "title": {
+      "en": "TapTap: third confirmed copyright strike means a permanent ban on submitting games",
+      "zh-CN": "TapTap 侵权处罚：第 3 次核实即永久禁止提审，AI 制造游戏还会收回积分"
+    },
+    "summary": {
+      "en": "In force since 2026-10-22 for every game on TapTap. First confirmed infringement: the game is delisted. Second: the publisher rating drops one level and submissions are blocked for 7 days. Third: rating falls to D and submissions are banned for good. TapTap Maker games also lose gifted credits.",
+      "zh-CN": "2026-10-22 起对 TapTap 全站游戏执行。第 1 次核实侵权：游戏下架；第 2 次：厂商评级降 1 级、禁止提审 7 天；第 3 次：评级降为 D 级并永久禁止提审。TapTap 制造的游戏另有专项处罚：首次撤销全部平台赠予积分，第 2 次收回制造资格。"
+    },
+    "sourceUrl": "https://www.taptap.cn/moment/862278689075758092",
+    "sourceName": "TapTap 开发者服务 · 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": null,
+    "publishedAt": "2026-10-22",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": 814,
+      "comments": 5,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
   },
   {
     "id": "roblox-news-build-eval-framework",
@@ -1094,6 +1725,42 @@
     "topicId": "roblox-creator-updates"
   },
   {
+    "id": "cocos-creator-build-all-publish-to-sud-3000",
+    "type": "platform",
+    "title": {
+      "en": "Cocos Creator adds one-click Build All: the same project publishes to SUD's 3,000-plus host platforms",
+      "zh-CN": "Cocos 全版本升级：Creator 新增 Build All，一个项目一键发布到 SUD 的 3000 多个平台"
+    },
+    "summary": {
+      "en": "Cocos's official upgrade guide: Dashboard 2.2.2 can upgrade any Creator version in place without changing its version number, adding a new publish target. Build All uploads the same project to SUD OpenPaaS, which syncs to more than 3,000 platforms; listing and review are then managed from the Dashboard.",
+      "zh-CN": "Cocos 官方升级指南：Dashboard 更新到 2.2.2 后可一键升级各版本 Creator，版本号不变、原有研发流程不受影响，只新增发布平台。接入 OpenPaaS 接口后，用 Build All 把同一个项目发布到 SUD，可同步到全球 3000 多个平台，提审和版本管理在 Dashboard 里完成。"
+    },
+    "sourceUrl": "https://forum.cocos.org/t/topic/177629",
+    "sourceName": "Cocos 中文社区 · COCOS官方团队",
+    "sourceSite": "forum",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-10-01",
+    "signal": "official",
+    "engagement": {
+      "likes": 18,
+      "views": 6728,
+      "comments": 75,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://forum.cocos.org/uploads/default/optimized/3X/0/3/0325ce928d9f74e591b5b25f12f25dafcf917783_2_690x431.jpeg",
+      "https://forum.cocos.org/uploads/default/optimized/3X/0/a/0a2f2c8af9b4851cfdc0262b2f2b0a9bda838a30_2_690x431.jpeg"
+    ],
+    "topicId": null
+  },
+  {
     "id": "roblox-news-creator-earnings-2025-impact",
     "type": "earnings",
     "title": {
@@ -1120,6 +1787,179 @@
     "addedAt": "2026-12-02",
     "images": [],
     "topicId": "roblox-creator-updates"
+  },
+  {
+    "id": "taptap-spotlight-2026-prize-breakdown",
+    "type": "platform",
+    "title": {
+      "en": "TapTap's 2026 jam adds an RMB 80,000 prize for games built entirely with its AI maker tool",
+      "zh-CN": "TapTap 聚光灯新设 8 万元「最佳 TapTap 制造奖」，全程用 AI 制造工具做的游戏可拿"
+    },
+    "summary": {
+      "en": "The prize list for TapTap's 21-day jam: two new RMB 80,000 awards (best game made with TapTap Maker; best mobile-plus-PC game), a RMB 200,000 pool shared by teams that finish all steps, RMB 50,000 for the most-played game, and RMB 10,000 for each of 30 finalists.",
+      "zh-CN": "聚光灯 21 天挑战的奖项说明：新设两个 8 万元奖项（最佳 TapTap 制造奖、最佳双端游戏奖）；全程参与奖由达标团队瓜分 20 万元，需发 5 篇以上开发日志且试玩人数不少于 50；人气奖 5 万元；30 款入围作品各 1 万元。"
+    },
+    "sourceUrl": "https://www.taptap.cn/moment/843504338256005704",
+    "sourceName": "TapTap · 聚光灯游戏创作挑战官方",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": null,
+    "publishedAt": "2026-09-01",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": 3388,
+      "comments": 9,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://img2-tc.tapimg.com/moment/etag/FiGNv2tcxoxmWUyFGs8VXENSrDRK_20260831150446.png/_tap_ugc.jpg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "douyin-creative-accelerator-topic-library",
+    "type": "trend",
+    "title": {
+      "en": "Douyin's Creative Accelerator gives mini game makers a daily library of trending topics, themes and hit breakdowns",
+      "zh-CN": "抖音小游戏“创意加速器”：每天更新可做成游戏的热点、题材和爆款拆解"
+    },
+    "summary": {
+      "en": "Douyin's developer console now has a Creative Accelerator: a theme-opportunity library with 7/30/90-day heat trends and audience profiles, a daily trending-content library with suggested game genres and mechanics, daily game charts with hit breakdowns, and AI plug-ins for data lookups.",
+      "zh-CN": "抖音小游戏开发者工作台上线“创意加速器”：题材机会库给出近 7/30/90 天热度和人群画像；热门内容库每天更新热点并给出适配品类与玩法建议；还有每日游戏排行榜、爆款案例拆解和 AI 插件包。提交版本时可以关联内容创意，审核通过后更容易触达相关兴趣人群。"
+    },
+    "sourceUrl": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/operation1/user-ops/game-management/hot-topics",
+    "sourceName": "抖音开放平台 · 小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "douyin",
+    "genre": null,
+    "publishedAt": "2026-08-25",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://p9-douyin-open.byteimg.com/tos-cn-i-9nona0m7ha/b2c4da29a2114cdab2ef3cfc418500cb~tplv-9nona0m7ha-image.image"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "douyin-minigame-data-cli-for-ai-agents",
+    "type": "howto",
+    "title": {
+      "en": "Douyin opens an official data CLI so AI agents can query a mini game's DAU, retention, charts and trending topics",
+      "zh-CN": "抖音小游戏官方数据 CLI：让 AI Agent 直接查你的 DAU、留存、榜单和热点"
+    },
+    "summary": {
+      "en": "Douyin's mini game platform offers an official plug-in CLI (a skill pack) that lets AI agents read a developer's own game data: DAU, retention, user sources, acquisition cost, plus leaderboards and trending topics for picking the next game. Phase one is query-only, with no write operations.",
+      "zh-CN": "抖音小游戏开放“AI 插件包”：官方数据 CLI（Skill 包）装进能跑命令行的 Agent 并授权后，可以用大白话查自己游戏的 DAU、留存、用户来源、买量成本，以及平台排行榜、抖音热点和热门题材，用来做日报和选题。一期只开放查询，不含任何写操作。"
+    },
+    "sourceUrl": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/operation1/user-ops/game-management/aipluginpackageforaifullchaincollaboration",
+    "sourceName": "抖音开放平台 · 小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "douyin",
+    "genre": null,
+    "publishedAt": "2026-08-21",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://p9-douyin-open.byteimg.com/tos-cn-i-9nona0m7ha/7db8219b610d4b5ebdbc4f2fde6d2e58~tplv-9nona0m7ha-image.image"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "wechat-pc-incentive-2026-h2-10-percent",
+    "type": "platform",
+    "title": {
+      "en": "WeChat returns 10% of PC in-app-purchase revenue as PC ad credit for July-December 2026",
+      "zh-CN": "微信小游戏 PC 激励：2026 下半年 PC 内购净流水返 10% 广告金，达标可用 12 个月"
+    },
+    "summary": {
+      "en": "For 1 July-31 December 2026 WeChat grants in-app-purchase mini games PC ad credit capped at 10% of PC net purchase revenue, released monthly on a spend-1-get-1 basis. If cash PC ad spend exceeds 20% of that month's credit quota, validity extends from 3 to 12 months.",
+      "zh-CN": "微信小游戏 2026 年下半年 PC 激励：IAP 游戏 7 月 1 日至 12 月 31 日的 PC 内购净流水，按 10% 配置 PC 广告金额度，按月发放、消 1 赠 1。当月 PC 现金直投消耗超过广告金额度的 20%，这笔广告金有效期从 3 个月延长到 12 个月。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/introduction/commercialization/guide/pc-operational.html",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-08-03",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/b7ed8fa5-f117-48b7-87d1-7062418702cf.png"
+    ],
+    "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "china-minigame-h1-2026-revenue-316b-reported",
+    "type": "trend",
+    "title": {
+      "en": "Reported: China's mini-program games earned RMB 31.66B in H1 2026, up 36%, with purchases at two-thirds",
+      "zh-CN": "游戏工委半年报（游戏陀螺转述）：2026 上半年小程序游戏收入 316.57 亿元，同比增 36%"
+    },
+    "summary": {
+      "en": "Youxituoluo's write-up of the industry committee's January-June 2026 report: mini-program games took RMB 31.657B, up 36.01%, the fastest-growing segment. In-app purchases were RMB 21.137B (66.8%), ads RMB 10.52B. Browser games fell 8.47% to RMB 2.016B. Second-hand; the original report was not read.",
+      "zh-CN": "游戏陀螺转述游戏工委《2026 年 1–6 月中国游戏产业报告》：上半年小程序游戏收入 316.57 亿元，同比增 36.01%，是增速最高的细分；其中内购 211.37 亿元（占 66.8%）、广告变现 105.20 亿元。网页游戏收入 20.16 亿元，同比降 8.47%。未读到工委报告原文，数字以媒体转述为准。"
+    },
+    "sourceUrl": "https://www.youxituoluo.com/534729.html",
+    "sourceName": "游戏陀螺",
+    "sourceSite": "media",
+    "sourceType": "reported",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-07-31",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
   },
   {
     "id": "v2ex-vibe-wechat-game-200-users",
@@ -1155,6 +1995,72 @@
     "topicId": "wechat-minigame-money"
   },
   {
+    "id": "douyin-minigame-filing-review-rules",
+    "type": "platform",
+    "title": {
+      "en": "Douyin's filing review rules: game name must match the software copyright, and no English text in the game",
+      "zh-CN": "抖音小游戏备案审核规范：名称要和软著一致，游戏里不能用英文，介绍不能套模板"
+    },
+    "summary": {
+      "en": "Douyin's filing review spec requires a mini game's name to match its software copyright exactly, bans English and coined words in names, forbids duplicate look-alike games and non-decorative foreign text in game, and rejects template descriptions. Screenshots must show the login screen with the name.",
+      "zh-CN": "抖音小游戏备案审核规范：游戏名称须与软著完全一致，不能用英文、繁体、谐音梗和生造词；不能重复上传同质化游戏，游戏内非必要不出现英文；涉及知名 IP 要提供授权。游戏介绍要写清背景、玩法和系统，不能套通用模板；截图须含带游戏名的登录界面和主要玩法界面。"
+    },
+    "sourceUrl": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/operation1/norms/game-record-spec",
+    "sourceName": "抖音开放平台 · 小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "douyin",
+    "genre": null,
+    "publishedAt": "2026-05-06",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "china-licence-filing"
+  },
+  {
+    "id": "douyin-minigame-t1-cashout-rules",
+    "type": "platform",
+    "title": {
+      "en": "Douyin mini games can cash out next day: 50% of ad income, up to RMB 200,000 per game per day",
+      "zh-CN": "抖音小游戏可次日提现：广告现金收益先结 50%，单款单日上限 20 万元"
+    },
+    "summary": {
+      "en": "Developers apply themselves in the console. A game needs 30 days without violations, refunds under 5% of spend, and at least RMB 10,000 of Ocean Engine ad spend in 90 days. Ad cash settles 50% next day and purchase income 75% of the daily-settled part; the rest follows the half-month cycle.",
+      "zh-CN": "开发者在控制台自助申请。门槛：单款游戏近 30 天无违规、退款占比不超过 5%、近 90 天在巨量引擎投放不少于 1 万元。广告现金收益次日结 50%，内购可日结部分结 75%，其余仍按半月结算；每天最多提现 1 次。"
+    },
+    "sourceUrl": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/guide/business-guide/revenue/sharingclause/douyin-game-cashout",
+    "sourceName": "抖音开放平台 · 小游戏T+1提现能力开通",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "douyin",
+    "genre": null,
+    "publishedAt": "2026-04-17",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "wechat-minigame-filing-guide",
     "type": "howto",
     "title": {
@@ -1184,8 +2090,48 @@
     "selfReported": false,
     "verified": true,
     "addedAt": "2026-12-02",
-    "images": [],
+    "images": [
+      "https://mmbiz.qpic.cn/sz_mmbiz_png/Sbw85vxU5W238rWFtV9iaicYFAt3mEHumTxM6cWbHp8HXBtsuQZsk5PfocSmPGkxc20YaBSuBe0cuiaBvic7aayJrQ/0?wx_fmt=png",
+      "https://mmgame.qpic.cn/image/c5ca920b8651ece7b36e8b0fd6eb2a9360161a243793092b8ae1dcb89a5e66b3/0",
+      "https://mmgame.qpic.cn/image/7b705c34d0a8139367f6ec2df65cfc2d3a847f67101c2a732fdb361fb3998ed9/0",
+      "https://mmgame.qpic.cn/image/02f354e7c7c771ac11180f819453fe62efecd26db7899d9639a823ad1932a67c/0"
+    ],
     "topicId": "china-licence-filing"
+  },
+  {
+    "id": "douyin-lite-coin-rewards-dau-5000-threshold",
+    "type": "platform",
+    "title": {
+      "en": "Douyin Lite coin rewards for mini games: open to titles with 5,000+ DAU, and the game pays 1.25x the payout",
+      "zh-CN": "抖音极速版金币激励：小游戏 DAU 满 5000 可报名，发出去的金币按 1.25 倍从流水里扣"
+    },
+    "summary": {
+      "en": "Mini games with 30-day Douyin DAU of at least 5,000, ARPU above 0.07 and no violations can apply to hand out Douyin Lite coins, which players cash out (10,000 coins = RMB 1). The game bears the cost: coins issued times 1.25 is deducted from monthly revenue. Android only.",
+      "zh-CN": "抖音小游戏金币激励能力：近 30 天抖小全端 DAU≥5000、ARPU>0.07 且无违规的游戏可报名，在游戏里给玩家发抖音极速版金币（10000 金币=1 元，可提现），并获得极速版任务页复访入口。金币成本由游戏承担，按发放金额的 1.25 倍每月从流水扣除；目前只支持安卓。"
+    },
+    "sourceUrl": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/operation1/ability/incentive/guidelines",
+    "sourceName": "抖音开放平台 · 小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "douyin",
+    "genre": null,
+    "publishedAt": "2026-01-19",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://p9-douyin-open.byteimg.com/tos-cn-i-9nona0m7ha/2199ba10e422452e8eaebdca8f15d3a3~tplv-9nona0m7ha-image.image"
+    ],
+    "topicId": null
   },
   {
     "id": "reddit-developer-funds-november-payouts",
