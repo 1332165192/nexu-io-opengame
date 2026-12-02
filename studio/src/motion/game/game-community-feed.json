@@ -166,6 +166,41 @@
     "topicId": null
   },
   {
+    "id": "hn-advent-of-puzzles-25-daily-mechanics",
+    "type": "trend",
+    "title": {
+      "en": "Advent of Puzzles: 25 daily logic puzzles, a new mechanic each day, drew 374 HN points on day one",
+      "zh-CN": "Advent of Puzzles：25 天每天一个新机制的逻辑谜题，上线首日拿下 HN 374 分"
+    },
+    "summary": {
+      "en": "The free browser calendar unlocks one interactive puzzle a day from 1 to 25 December, starting with Connect Dots and Leapfrog. In the thread the author defends the difficulty, saying a single puzzle a day is meant to challenge you, and fixes rule descriptions as players report confusion.",
+      "zh-CN": "这个免费网页日历从 12 月 1 日到 25 日每天解锁一道互动谜题，前两天是 Connect Dots 和 Leapfrog。作者在评论区为难度辩护：一天只有一题，就该有挑战；玩家反馈规则看不懂的地方，他当场改说明。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50708657",
+    "sourceName": "Hacker News · ruslan5t",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "puzzle",
+    "publishedAt": "2026-12-01",
+    "signal": "hot",
+    "engagement": {
+      "likes": 374,
+      "views": null,
+      "comments": 97,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://adventofpuzzles.io/images/og-preview.jpg"
+    ],
+    "topicId": null
+  },
+  {
     "id": "steam-next-fest-feb-2027-cancelled",
     "type": "platform",
     "title": {
@@ -334,6 +369,39 @@
     "topicId": null
   },
   {
+    "id": "bsky-lunistice-100k-units-zero-budget",
+    "type": "earnings",
+    "title": {
+      "en": "Lunistice's developer: almost 100k units on Steam and Switch on a $0 budget, with no gen-AI. 9,000+ likes",
+      "zh-CN": "Lunistice 开发者：0 预算、不用生成式 AI，Steam 和 Switch 卖出近 10 万份，帖子获 9000 多赞"
+    },
+    "summary": {
+      "en": "Replying to a claim that making games without AI takes ten times the time and money, the developer posted that her game sold almost 100k units across Steam and Switch in a year with a 95% positive rating and no budget. The figures are her own statement; no sales dashboard was shown.",
+      "zh-CN": "有人说不用 AI 做游戏要多花 10 倍时间和钱，这位开发者回应：她的游戏一年内在 Steam 和 Switch 卖出近 10 万份，好评率 95%，预算为 0。数字是她本人的说法，帖子里没有销售后台截图。"
+    },
+    "sourceUrl": "https://bsky.app/profile/deke.studio/post/3n3f7k3ou6s2t",
+    "sourceName": "Bluesky · Lisa (deke.studio)",
+    "sourceSite": "bluesky",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "multi",
+    "genre": "platformer",
+    "publishedAt": "2026-11-28",
+    "signal": "hot",
+    "engagement": {
+      "likes": 9061,
+      "views": null,
+      "comments": 187,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "show-hn-bouncemarket-prediction-game",
     "type": "trend",
     "title": {
@@ -477,6 +545,39 @@
     "topicId": null
   },
   {
+    "id": "hn-synth-patch-hero-learn-by-ear",
+    "type": "trend",
+    "title": {
+      "en": "Synth Patch Hero: a browser game that pays you for matching synth sounds by ear, built with Claude",
+      "zh-CN": "Synth Patch Hero：靠耳朵还原合成器音色来“接活赚钱”的网页游戏，用 Claude 做的"
+    },
+    "summary": {
+      "en": "Each 'gig' gives a reference sound; you wire modules on a virtual rack and need a 90% match to get paid, with a 2-3x bonus for working by ear. The author built it to practise patching deliberately and added lessons for hardware grooveboxes plus MIDI keyboard input.",
+      "zh-CN": "每个“活儿”给一段参考音色，玩家在虚拟机架上接模块，相似度到 90% 才拿到报酬，只靠耳朵有 2～3 倍奖励。作者为了系统练习调音色而做，还加了硬件 groovebox 课程和 MIDI 键盘输入。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50623232",
+    "sourceName": "Hacker News · kaidon (Show HN)",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "educational",
+    "publishedAt": "2026-11-24",
+    "signal": "hot",
+    "engagement": {
+      "likes": 151,
+      "views": null,
+      "comments": 31,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "reddit-devvit-hg-point-case-study",
     "type": "platform",
     "title": {
@@ -612,6 +713,41 @@
       "https://github.com/gulivan/worker755/raw/main/docs/play.png"
     ],
     "topicId": "ai-as-gameplay"
+  },
+  {
+    "id": "hn-stulle-sandwich-simulator",
+    "type": "trend",
+    "title": {
+      "en": "A German sandwich simulator where you just butter bread and add toppings hit 615 points on HN",
+      "zh-CN": "只能抹黄油、摆配料的德式三明治模拟器，在 HN 拿下 615 分"
+    },
+    "summary": {
+      "en": "Stullensimulator lets you butter a slice of bread, drag on toppings like ham, egg and gherkin, then take a photo that gets a number and a shareable link. The 207-comment thread is mostly players asking for more physics: Nutella on cheese, a top slice, cutting it in half.",
+      "zh-CN": "Stullensimulator 让你给面包抹黄油，拖上火腿、鸡蛋、酸黄瓜，再拍张照，照片会得到一个编号和可分享的链接。207 条评论大多在要更多物理细节：把榛子酱抹在奶酪上、盖上一片面包、切成两半。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50594911",
+    "sourceName": "Hacker News · subdomain",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "web",
+    "genre": "simulation",
+    "publishedAt": "2026-11-22",
+    "signal": "hot",
+    "engagement": {
+      "likes": 615,
+      "views": null,
+      "comments": 207,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://stulle.app/og.jpg"
+    ],
+    "topicId": null
   },
   {
     "id": "dead-keys-typing-game-hackathon",
@@ -1239,6 +1375,74 @@
     "addedAt": "2026-12-02",
     "images": [],
     "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "hn-last-complication-fable-built-puzzle",
+    "type": "trend",
+    "title": {
+      "en": "The Last Complication: a Zachtronics-style watchmaking puzzler whose poster credits it to Fable 5.2",
+      "zh-CN": "The Last Complication：Zachtronics 风格的制表解谜游戏，发帖人说是 Fable 5.2 做的"
+    },
+    "summary": {
+      "en": "The browser game has you assemble clock movements gear by gear. The poster's only comment is 'Fable 5.2 creation'. It reached 90 points; the main criticism is design, not code: players who do not know gear ratios get no in-game primer, which this genre normally provides.",
+      "zh-CN": "这款网页游戏让玩家一个齿轮一个齿轮地装出钟表机芯。发帖人只留了一句“Fable 5.2 creation”。帖子 90 分，主要批评在设计而不是代码：不懂齿轮比的玩家在游戏里找不到入门说明，而这类游戏通常会教。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50511718",
+    "sourceName": "Hacker News · tdeangelis (Show HN)",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "puzzle",
+    "publishedAt": "2026-11-15",
+    "signal": "hot",
+    "engagement": {
+      "likes": 90,
+      "views": null,
+      "comments": 21,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
+    "id": "hn-terminactory-terminal-idle-factory",
+    "type": "trend",
+    "title": {
+      "en": "Terminactory: an idle factory game that runs in your terminal, made to play while coding agents work",
+      "zh-CN": "Terminactory：跑在终端里的放置工厂游戏，专门在等 AI agent 干活时玩"
+    },
+    "summary": {
+      "en": "Written in Rust with ratatui, it has drills, belts, a trade post, a research tree and a fake in-game browser full of lore. A Claude Code hook delivers your agent's replies in-game as 'telegrams'. The author says the design is theirs and the implementation was mostly done with Claude.",
+      "zh-CN": "游戏用 Rust 和 ratatui 写成，有钻机、传送带、贸易站、科研树，还有一个塞满背景故事的假浏览器。通过 Claude Code 钩子，agent 的回复会以“电报”形式送进游戏。作者说设计是自己的，实现主要靠 Claude。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50497132",
+    "sourceName": "Hacker News · snipedbywifi (Show HN)",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "multi",
+    "genre": "incremental",
+    "publishedAt": "2026-11-14",
+    "signal": "hot",
+    "engagement": {
+      "likes": 175,
+      "views": null,
+      "comments": 40,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://gitlab.com/snipedbywifi/terminactory/-/raw/main/docs/screenshots/map.webp"
+    ],
+    "topicId": null
   },
   {
     "id": "roblox-news-ai-creation-next-era",
@@ -1876,6 +2080,39 @@
     "topicId": "ai-as-gameplay"
   },
   {
+    "id": "hn-ghana-street-games-browser-arcade",
+    "type": "trend",
+    "title": {
+      "en": "Ghana Street Games: 35 childhood street games from Ghana rebuilt as a 3D arcade you play in the browser",
+      "zh-CN": "Ghana Street Games：把 35 种加纳街头童年游戏做成浏览器里的 3D 游戏厅"
+    },
+    "summary": {
+      "en": "The site bundles 35 games, among them bottle-cap floor football with folded-paper goals, with a CPU opponent or pass-the-phone play for up to four friends, and it installs to the home screen. It reached 117 points on Show HN, another sign that hyper-local childhood themes travel well.",
+      "zh-CN": "网站收了 35 个小游戏，比如用瓶盖当球员、折纸当球门的地板足球，可以对电脑，也可以最多 4 人轮流传手机玩，还能装到手机桌面。它在 Show HN 拿到 117 分，说明非常本地化的童年题材同样传得开。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50414117",
+    "sourceName": "Hacker News · samuelaidoo45 (Show HN)",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "gh",
+    "gamePlatform": "web",
+    "genre": "arcade",
+    "publishedAt": "2026-11-08",
+    "signal": "hot",
+    "engagement": {
+      "likes": 117,
+      "views": null,
+      "comments": 22,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "qiita-pyxel-3-retro-3d-engine",
     "type": "howto",
     "title": {
@@ -1979,6 +2216,74 @@
       "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/optimized/5X/e/7/3/6/e7361b0b8bfb72a81c3004d2fe5cbe25c82d0b4c_2_534x298.jpeg"
     ],
     "topicId": "roblox-creator-updates"
+  },
+  {
+    "id": "hn-worldstrike-tanks-openstreetmap",
+    "type": "trend",
+    "title": {
+      "en": "World Strike: multiplayer tanks on real OpenStreetMap cities. 7,500 buildings fell as HN swamped the server",
+      "zh-CN": "World Strike：在真实 OpenStreetMap 城市里开坦克，HN 流量压垮服务器，7500 栋楼被推平"
+    },
+    "summary": {
+      "en": "The browser game began as a drivable 3D map and gained collisions, then a tank. Buildings stay destroyed for everyone. On launch day the server fell behind and yanked tanks backwards; the author traced it to collision checks scanning too many buildings and shipped fixes within the hour.",
+      "zh-CN": "这款网页游戏最初只是能开车逛的 3D 地图，后来加了碰撞，再加了坦克。楼被打倒后对所有人都保持倒塌。上线当天服务器跟不上、坦克被拉回原位，作者查出是碰撞检测扫了太多建筑，一小时内陆续修复。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50389420",
+    "sourceName": "Hacker News · n4ze3m",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "multiplayer",
+    "publishedAt": "2026-11-06",
+    "signal": "hot",
+    "engagement": {
+      "likes": 176,
+      "views": null,
+      "comments": 126,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://worldstrike.fun/og.jpg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "hn-size-it-up-daily-size-guessing",
+    "type": "trend",
+    "title": {
+      "en": "Size It Up: a daily game where you resize five silhouettes, from animals to spacecraft, for up to 500 points",
+      "zh-CN": "Size It Up：每天把 5 个剪影拉到正确大小的小游戏，从动物到航天器，满分 500"
+    },
+    "summary": {
+      "en": "Magnitudle's daily puzzle shows a target next to a known reference; you scale it until it looks right and lock in, up to 100 points per round. Items come from wiki entries. HN feedback: resizing just drags on mobile, and obscure objects such as a turbine rotor make it pure guessing.",
+      "zh-CN": "Magnitudle 的每日小游戏把目标物放在已知参照物旁，你把它缩放到看着对了再锁定，每轮最高 100 分。题目取自维基条目。HN 上的反馈：手机上缩放变成了拖动；涡轮转子这类冷门物体只能瞎猜。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50395869",
+    "sourceName": "Hacker News · whoishiding",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "puzzle",
+    "publishedAt": "2026-11-06",
+    "signal": "hot",
+    "engagement": {
+      "likes": 83,
+      "views": null,
+      "comments": 28,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
   },
   {
     "id": "wechat-iap-incentive-2026-first-50m-no-cut",
@@ -2548,6 +2853,39 @@
     "topicId": null
   },
   {
+    "id": "hn-catcopter-multiplayer-one-week",
+    "type": "howto",
+    "title": {
+      "en": "Catcopter: a browser multiplayer dogfight with flying cats, made in about a week with AI-generated models",
+      "zh-CN": "Catcopter：飞猫空战的网页多人游戏，约一周做完，模型全是 AI 生成的"
+    },
+    "summary": {
+      "en": "The developer had owned the domain for some 13 years. He reused parts of an earlier project, used Opus 5.5 for objects, rigging and motion, Tripo3D for harder assets and Fable for CPU and network tuning. Stack: Node.js, WebSockets, server-side Rapier physics, three.js front end.",
+      "zh-CN": "作者拿着这个域名约 13 年。他复用了旧项目的不少部分，用 Opus 5.5 做模型、绑定和动作，难的素材交给 Tripo3D，CPU 和网络优化交给 Fable。技术栈是 Node.js、WebSocket、服务端 Rapier 物理和 three.js 前端。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50305320",
+    "sourceName": "Hacker News · pawelwentpawel (Show HN)",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "multiplayer shooter",
+    "publishedAt": "2026-10-30",
+    "signal": "hot",
+    "engagement": {
+      "likes": 85,
+      "views": null,
+      "comments": 43,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "ai-built-overnight"
+  },
+  {
     "id": "taptap-maker-subscription-28-day-tiers",
     "type": "platform",
     "title": {
@@ -3044,6 +3382,41 @@
     "topicId": null
   },
   {
+    "id": "hn-project-hedra-100k-lines-highschool",
+    "type": "trend",
+    "title": {
+      "en": "Hedra: a 3D open-world RPG and engine its author began at 15 and wrote by hand, about 100k lines",
+      "zh-CN": "Hedra：作者 15 岁开工、纯手写约 10 万行代码的 3D 开放世界 RPG 和引擎"
+    },
+    "summary": {
+      "en": "The author (maxilevi) started the project almost ten years ago in high school to learn OpenGL; scope creep turned it into a full low-poly RPG with its own renderer, procedural worlds and quests on Windows and Linux. Sharing the source, he calls it a relic from before AI coding. The thread reached 241 points.",
+      "zh-CN": "作者 maxilevi 近十年前上高中时为了学 OpenGL 开了这个项目，范围越做越大，成了带自研渲染器、程序生成世界和任务的低多边形 RPG，支持 Windows 和 Linux。公开源码时他说这像 AI 写代码之前的遗物。帖子 241 分。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50199389",
+    "sourceName": "Hacker News · maxilevi / GitHub README",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "rpg",
+    "publishedAt": "2026-10-22",
+    "signal": "hot",
+    "engagement": {
+      "likes": 241,
+      "views": null,
+      "comments": 48,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://cdn.akamai.steamstatic.com/steam/apps/1009960/ss_4d11007f15cd0b1b5fd10e5c3464281b020d58ad.jpg?t=1675777899"
+    ],
+    "topicId": null
+  },
+  {
     "id": "v2ex-toy-to-wechat-minigame-2-days-dev-1-month-review",
     "type": "howto",
     "title": {
@@ -3144,6 +3517,115 @@
     "addedAt": "2026-12-02",
     "images": [
       "https://substackcdn.com/image/fetch/$s_!5jpM!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F5be269b4-ce85-4574-a6c3-bac03003e95b_627x533.jpeg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "devto-flutter-kart-15-prompts-zero-assets",
+    "type": "howto",
+    "title": {
+      "en": "Gemini 4 Argon built a 3D Flutter kart racer in 15 prompts and 3h26m, with zero external assets",
+      "zh-CN": "Gemini 4 Argon 用 15 条提示词、3 小时 26 分做出 3D Flutter 卡丁车游戏，不用任何外部素材"
+    },
+    "summary": {
+      "en": "Jhin Lee's stress test: no models, textures or sound files, everything generated in code. Characters are assembled from spheres, cones and capsules, textures are synthesized in memory at boot, and the agent screenshots its own window to fix cameras and collisions. 96.7% of code is shared between macOS and WebAssembly.",
+      "zh-CN": "Jhin Lee 的压力测试：不用模型、贴图和音频文件，一切由代码生成。角色用球、圆锥、胶囊体拼出来，贴图在启动时于内存中合成，agent 会给自己的窗口截图来修镜头和碰撞。macOS 与 WebAssembly 共用 96.7% 的代码。"
+    },
+    "sourceUrl": "https://dev.to/gde/stress-testing-gemini-4-argon-building-a-3d-flutter-kart-game-in-15-prompts-with-zero-assets-55ha",
+    "sourceName": "DEV Community · Jhin Lee",
+    "sourceSite": "devto",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "racing",
+    "publishedAt": "2026-10-19",
+    "signal": "hot",
+    "engagement": {
+      "likes": 66,
+      "views": null,
+      "comments": 6,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fm3fokfdx48nf7qc75g9n.png",
+      "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fexhu2d2a3kuhkzuusrp5.png",
+      "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fmjdmetgladq93thmiowf.jpg"
+    ],
+    "topicId": "ai-built-overnight"
+  },
+  {
+    "id": "hn-tiny-brutalism-itch-to-steam",
+    "type": "trend",
+    "title": {
+      "en": "Tiny Brutalism hit HN's front page from itch.io with 235 points. 17 days later it had a Steam page",
+      "zh-CN": "itch.io 上的 Tiny Brutalism 以 235 分上了 HN 首页，17 天后有了 Steam 页面"
+    },
+    "summary": {
+      "en": "A reader posted the brutalist diorama builder's itch.io page on 1 October; the developer showed up asking what Hacker News even was. On 18 October he returned with a Steam listing titled 'Thanks to HN'. He describes the idea as a cozy sandbox builder flipped into concrete.",
+      "zh-CN": "10 月 1 日有读者把这款粗野主义建筑沙盒的 itch.io 页面发到 HN，开发者跑来问“这地方到底是什么”。10 月 18 日他带着 Steam 页面回来，标题写着“多亏 HN”。他说创意就是把温馨的沙盒建造游戏翻成混凝土风。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50144144",
+    "sourceName": "Hacker News · MatiErnst",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "sandbox",
+    "publishedAt": "2026-10-18",
+    "signal": "hot",
+    "engagement": {
+      "likes": 88,
+      "views": null,
+      "comments": 10,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5426130/7d4253def6c97c69eb7ec2b1469aec99c9be66cc/ss_7d4253def6c97c69eb7ec2b1469aec99c9be66cc.1920x1080.jpg?t=1795436905",
+      "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5426130/85f886b9c640f18b6702a2aba0ae59e23995685a/ss_85f886b9c640f18b6702a2aba0ae59e23995685a.1920x1080.jpg?t=1795436905",
+      "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5426130/2943559404c90753f3d615f0a6b961faaa0af177/ss_2943559404c90753f3d615f0a6b961faaa0af177.1920x1080.jpg?t=1795436905"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "hn-weball-roll-up-any-website",
+    "type": "trend",
+    "title": {
+      "en": "Weball turns any website into a level: roll a ball over the page, pick up its text, then its images",
+      "zh-CN": "Weball 把任何网站变成关卡：滚着球先粘走文字，球大了再卷走图片"
+    },
+    "summary": {
+      "en": "The free browser toy loads a page without its JavaScript and lets you roll it up, growing from text fragments to whole images. Finishing the built-in levels unlocks 'any website you like'. The thread reached 308 points, with readers rolling up their own sites.",
+      "zh-CN": "这个免费网页玩具把目标页面去掉 JavaScript 后加载，让你滚球把页面卷起来，从文字碎片一路长到能卷走整张图。通关内置关卡后解锁“任意网站”。帖子拿到 308 分，不少读者拿自己的网站来滚。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50140584",
+    "sourceName": "Hacker News · funwithcomputervision.com",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "arcade",
+    "publishedAt": "2026-10-18",
+    "signal": "hot",
+    "engagement": {
+      "likes": 308,
+      "views": null,
+      "comments": 23,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://funwithcomputervision.com/assets/weball.png"
     ],
     "topicId": null
   },
@@ -3256,6 +3738,149 @@
     "topicId": null
   },
   {
+    "id": "hn-wonderhop-daily-game-llm-judge",
+    "type": "trend",
+    "title": {
+      "en": "Wonderhop: a daily guessing game where an LLM judges free-typed answers in 10 languages in under a second",
+      "zh-CN": "Wonderhop：每日猜题小游戏，大模型在 1 秒内判定 10 种语言的自由作答"
+    },
+    "summary": {
+      "en": "Two developers from Montreal spent about two months on a no-account browser game: four rounds of seven questions a day, where you aim for the most common answer or one nobody gives. An AI judge backed by sources like Wikipedia checks typos, plurals and nicknames; answer shares update as real players respond.",
+      "zh-CN": "两位蒙特利尔开发者花约两个月做了这款免注册网页游戏：每天 4 局、每局 7 题，要猜最多人答的或没人答的答案。AI 裁判结合维基百科等来源处理错别字、复数和昵称，答案占比随真实玩家作答实时变化。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50080246",
+    "sourceName": "Hacker News · mtlduo (Show HN)",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "ca",
+    "gamePlatform": "web",
+    "genre": "trivia",
+    "publishedAt": "2026-10-13",
+    "signal": "hot",
+    "engagement": {
+      "likes": 124,
+      "views": null,
+      "comments": 98,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://wonderhop.io/og/en.png?v=2"
+    ],
+    "topicId": "ai-as-gameplay"
+  },
+  {
+    "id": "hn-brickbrag-multiplayer-brick-world-8-days",
+    "type": "howto",
+    "title": {
+      "en": "Brickbrag: a multiplayer brick-building world for the browser, built in 8 days with Claude Code",
+      "zh-CN": "Brickbrag：8 天用 Claude Code 做出的浏览器多人积木世界"
+    },
+    "summary": {
+      "en": "What began as a cozy brick builder grew into a shared open world with cars, buses, planes, a race track and claimable lots. The developer used Claude Code (Opus 5.5), three.js, Node and SQLite, with the developer's 9-year-old as main playtester. Bricks follow stud physics, so bold builds can collapse.",
+      "zh-CN": "原本只想做个小积木玩具，结果做成了能开车、坐公交、开飞机、赛车、买地盖房的共享世界。作者用 Claude Code（Opus 5.5）、three.js、Node 和 SQLite，9 岁的孩子是主要测试员。积木按凸点咬合力计算，搭得太夸张会塌。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50063042",
+    "sourceName": "Hacker News · neuling (Show HN)",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "sandbox",
+    "publishedAt": "2026-10-12",
+    "signal": "hot",
+    "engagement": {
+      "likes": 82,
+      "views": null,
+      "comments": 40,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://brickbrag.com/assets/build/street-1600.jpg",
+      "https://brickbrag.com/assets/build/castle-960.jpg",
+      "https://brickbrag.com/assets/stills/volcano-dusk-640.jpg"
+    ],
+    "topicId": "ai-built-overnight"
+  },
+  {
+    "id": "blog-your-game-is-a-harness-kukshtel",
+    "type": "howto",
+    "title": {
+      "en": "A 15-year game programmer on why LLMs are 'bad at games' and how to make your game readable to agents",
+      "zh-CN": "做了近 15 年游戏的程序员：为什么大模型“不会做游戏”，以及怎么让游戏对 agent 可读"
+    },
+    "summary": {
+      "en": "Kyle Kukshtel turned his Indie Rodeo talk into a long post. His point: web apps are all code, but games hide state in assets and editors that an agent cannot see. He shows ways to expose it, such as letting the agent take screenshots, so day-to-day development with Claude Code holds up beyond one-shot demos.",
+      "zh-CN": "Kyle Kukshtel 把他在 Indie Rodeo 的演讲写成长文。核心观点：网页应用全是代码，游戏却把状态藏在资源和编辑器里，agent 看不到。他给出把这些暴露出来的做法（如让 agent 自己截图），让 Claude Code 能用于日常开发而不只是一次性演示。"
+    },
+    "sourceUrl": "https://kylekukshtel.com/ai-harness-engineering-game-development-claude-code",
+    "sourceName": "kylekukshtel.com · Kyle Kukshtel",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-10-10",
+    "signal": "hot",
+    "engagement": {
+      "likes": 177,
+      "views": null,
+      "comments": 90,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://media.kylekukshtel.com/2023/harness.jpg?w=1280&v=936905ea7d1f9f56ce652799bed00f57808a5442a9129f029ba846a885865db9",
+      "https://media.kylekukshtel.com/2023/Screenshot%202026-10-01%20at%2012.22.01%20PM.png?w=1280&v=4beca97e3df8f97030c57fd83a833a3305dc013235964f99e7f20f0c2e17cf76"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "hn-discretionary-review-housing-sim",
+    "type": "trend",
+    "title": {
+      "en": "A browser city-builder about getting housing approved in San Francisco drew 558 points and 194 HN comments",
+      "zh-CN": "一款讲“在旧金山把房子批下来”的网页城建游戏，在 HN 拿到 558 分、194 条评论"
+    },
+    "summary": {
+      "en": "Discretionary Review by Oliver Sin casts you as a developer facing hearings, appeals, lawsuits and investor reviews from 2015 to 2031; the city needs 82,069 homes. Players posted share-text scores and leaderboard ranks in the thread, and the game says its rules and vote counts come from the public record.",
+      "zh-CN": "Oliver Sin 做的 Discretionary Review 让玩家当开发商，在 2015 到 2031 年间应付听证、上诉、诉讼和投资人评审，全市需要 82,069 套住房。玩家在评论区贴出可分享的成绩和排行榜名次；游戏称规则和票数取自公开记录。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50036864",
+    "sourceName": "Hacker News · housing.over.pizza by Oliver Sin",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "web",
+    "genre": "simulation",
+    "publishedAt": "2026-10-10",
+    "signal": "hot",
+    "engagement": {
+      "likes": 558,
+      "views": null,
+      "comments": 194,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://housing.over.pizza/share-card.png"
+    ],
+    "topicId": null
+  },
+  {
     "id": "roblox-news-build-eval-framework",
     "type": "howto",
     "title": {
@@ -3282,6 +3907,41 @@
     "addedAt": "2026-12-02",
     "images": [],
     "topicId": "roblox-creator-updates"
+  },
+  {
+    "id": "official-google-playground-prompt-to-game",
+    "type": "platform",
+    "title": {
+      "en": "Google launches Playground: describe a game in text, publish it to a browser gallery with leaderboards",
+      "zh-CN": "Google 推出 Playground：用文字描述就能做游戏，并发布到带排行榜的网页游戏库"
+    },
+    "summary": {
+      "en": "The experimental platform builds games from prompts with no coding. Creators can keep a game private, share a link or publish to an Explore gallery ranked by ratings and play activity; published games pass safety screening. Leaderboards and multiplayer work in select genres. A Unity Spark integration is in testing.",
+      "zh-CN": "这个实验性平台靠提示词做游戏，不用写代码。作者可以私有、发链接，或发布到按评分和游玩热度排序的 Explore 游戏库，发布前要过安全审核。部分品类支持排行榜和多人。与 Unity Spark 的集成正在测试。"
+    },
+    "sourceUrl": "https://blog.google/innovation-and-ai/technology/ai/playground-experimental-gaming-platform/",
+    "sourceName": "Google · The Keyword",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-10-07",
+    "signal": "official",
+    "engagement": {
+      "likes": 168,
+      "views": null,
+      "comments": 233,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://storage.googleapis.com/gweb-uniblog-publish-prod/images/THUMBNAIL_BLOG.width-1300.png"
+    ],
+    "topicId": "web-game-homes"
   },
   {
     "id": "tiktok-mini-games-launch-markets-oct-2026",
@@ -3599,6 +4259,41 @@
     "topicId": null
   },
   {
+    "id": "hn-inflight-passenger-simulator",
+    "type": "trend",
+    "title": {
+      "en": "A flight sim where you only sit in the window seat hit 446 points on HN, then came the bandwidth bill",
+      "zh-CN": "只当乘客看窗外的“飞行模拟器”拿下 HN 446 分，作者随后被流量费难住"
+    },
+    "summary": {
+      "en": "InFlightSimulator lets you ride any route as a passenger, with terrain, weather and real-time sun position. Its maker built it for fun and said on HN he had not expected the crowd: bandwidth costs were unoptimized, so cutting them came before performance work.",
+      "zh-CN": "网页游戏 InFlightSimulator 让玩家以乘客身份飞任意航线，带地形、天气和实时日照。作者在 HN 说只是做着玩，没想到来这么多人，带宽费没优化，只能先降成本再做性能。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=49693971",
+    "sourceName": "Hacker News · rkotcher (Show HN)",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "simulation",
+    "publishedAt": "2026-09-14",
+    "signal": "hot",
+    "engagement": {
+      "likes": 446,
+      "views": null,
+      "comments": 205,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://assets.appyhq.com/remaining-27775c3f60e0/og-4f95d39e03db.png"
+    ],
+    "topicId": null
+  },
+  {
     "id": "gdco-steam-demo-ccu-3x-full-game-median",
     "type": "howto",
     "title": {
@@ -3675,6 +4370,39 @@
     "topicId": null
   },
   {
+    "id": "hn-jigsaw-haiku-claude-coded-puzzle",
+    "type": "trend",
+    "title": {
+      "en": "Jigsaw Haiku: a puzzle designer who hand-coded his last site let Claude write this one end to end",
+      "zh-CN": "Jigsaw Haiku：上一个谜题站全靠手写的作者，这次让 Claude 把代码全包了"
+    },
+    "summary": {
+      "en": "The maker of The Daily Baffle built a calm haiku jigsaw as a static React app with no backend. Claude wrote all the code from his written design spec, the art came from Gemini and ChatGPT, and he wrote the haikus by hand. He says the hand-coding days are past.",
+      "zh-CN": "The Daily Baffle 的作者做了一款安静的俳句拼图，是没有后端的静态 React 应用。代码全由 Claude 按他的设计文档写，美术来自 Gemini 和 ChatGPT，俳句是他手写的。他说手写代码的日子过去了。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=49568162",
+    "sourceName": "Hacker News · windowshopping (Show HN)",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "puzzle",
+    "publishedAt": "2026-09-04",
+    "signal": "hot",
+    "engagement": {
+      "likes": 118,
+      "views": null,
+      "comments": 34,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "roblox-news-creator-earnings-2025-impact",
     "type": "earnings",
     "title": {
@@ -3736,6 +4464,75 @@
       "https://img2-tc.tapimg.com/moment/etag/FiGNv2tcxoxmWUyFGs8VXENSrDRK_20260831150446.png/_tap_ugc.jpg"
     ],
     "topicId": null
+  },
+  {
+    "id": "blog-babylonian-twins-amiga-to-godot-llm",
+    "type": "howto",
+    "title": {
+      "en": "He wrote this Amiga game in 68000 assembly in 1993. An LLM ported it to Godot in one evening",
+      "zh-CN": "1993 年用 68000 汇编写的 Amiga 游戏，让大模型读着汇编一个晚上移植到了 Godot"
+    },
+    "summary": {
+      "en": "Rabah Shihab had Claude read the original assembly of Babylonian Twins, first rebuilding the binaries byte-for-byte, then porting to Godot. The port took an evening; getting the feel right and shipping took a few more weekends. The post walks through tiles, maps and bugs, 1993 vs 2026.",
+      "zh-CN": "作者 Rabah Shihab 让 Claude 读《Babylonian Twins》的原始汇编，先把二进制逐字节还原，再移植到 Godot。移植只用一晚，调手感和上线又花了几个周末。文章逐项对比 1993 与 2026 的图块、地图和 bug。"
+    },
+    "sourceUrl": "https://babyloniantwins.com/blog/porting-a-1993-amiga-game-to-godot/",
+    "sourceName": "Babylonian Twins blog · Rabah Shihab",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "multi",
+    "genre": "platformer",
+    "publishedAt": "2026-09-01",
+    "signal": "hot",
+    "engagement": {
+      "likes": 381,
+      "views": null,
+      "comments": 133,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://babyloniantwins.com/img/blog/doorway-1993-2026.jpg",
+      "https://babyloniantwins.com/img/blog/five-worlds.png"
+    ],
+    "topicId": "ai-built-overnight"
+  },
+  {
+    "id": "hn-fly-by-biplane-gemini-four-hours",
+    "type": "howto",
+    "title": {
+      "en": "Fly By: a retro biplane browser game built in about 4 hours and 50+ chats with Gemini Flash",
+      "zh-CN": "复古双翼机网页游戏 Fly By：约 4 小时、50 多轮 Gemini Flash 对话做出来"
+    },
+    "summary": {
+      "en": "Michael Teter, a programmer of 30 years, shipped a balloon-popping biplane game as a single HTML page. He supplied the concept and direction while Gemini Flash wrote the code. In the thread he pushes back on 'one-prompt slop': it took dozens of deliberate design decisions.",
+      "zh-CN": "写了 30 年代码的 Michael Teter 把打气球的双翼机游戏做成单个 HTML 页面：他出想法和方向，Gemini Flash 写代码。面对“一句话生成的垃圾”的质疑，他回应说这是几十轮有意识的设计决定。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=49519101",
+    "sourceName": "Hacker News · michaelteter (Show HN)",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "arcade",
+    "publishedAt": "2026-09-01",
+    "signal": "hot",
+    "engagement": {
+      "likes": 85,
+      "views": null,
+      "comments": 67,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "ai-built-overnight"
   },
   {
     "id": "toss-in-app-ads-without-business-registration",
