@@ -207,11 +207,13 @@ export function communityHotPosts(items: CommunityFeedItem[], until?: Date, days
 
 // Tags
 
-/** Tags a topic implies for every item filed under it. Only what the topic itself states. */
+/**
+ * Tags a topic implies for every item filed under it. Only what holds for each of its items: a topic about money
+ * also collects how-tos and rules, so it implies no stage (earnings posts get `stage-monetize` from their type).
+ */
 const topicTags: Record<string, string[]> = {
   'ai-built-overnight': ['build-ai-generated', 'stage-build'],
   'ai-as-gameplay': ['mechanic-ai-native'],
-  'wechat-minigame-money': ['stage-monetize'],
   'china-licence-filing': ['stage-launch'],
 };
 
