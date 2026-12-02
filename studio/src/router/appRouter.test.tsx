@@ -10,6 +10,8 @@ import {
 } from './createAppRouter';
 import { resolveLegacyQueryRedirect } from './LegacyQueryRedirect';
 import { KeepAliveSlot, useKeepAliveVisited } from './KeepAliveOutlet';
+import { ScaledPreviewThumb } from '../design/ScaledPreviewThumb';
+import { NearScreenIntersectionObserver } from '../hooks/intersectionObserverTestUtils';
 import { useWorkspaceBlocker } from './useWorkspaceBlocker';
 import type { WorkspaceRouteId } from './routeRegistry';
 import {
@@ -233,6 +235,57 @@ describe('KeepAliveSlot and useKeepAliveVisited', () => {
     await act(async () => setActive('explore'));
     expect(events).toEqual(['mount:explore', 'cleanup:explore', 'mount:agent', 'mount:assets', 'mount:explore']);
     expect(container.querySelector('[data-tracked="explore"]')?.textContent).toBe('1');
+  });
+
+  it('remounts a disposed ScaledPreviewThumb iframe when Activity re-attaches explore effects', async () => {
+    let setActive!: (id: WorkspaceRouteId) => void;
+
+    function Harness() {
+      const [activeId, setActiveId] = useState<WorkspaceRouteId>('explore');
+      setActive = setActiveId;
+      const visited = useKeepAliveVisited(activeId);
+      return (
+        <KeepAliveSlot routeId="explore" active={activeId === 'explore'} visited={visited} className="slot-explore">
+          <ScaledPreviewThumb src="/design/raw/demo" title="Demo preview" />
+        </KeepAliveSlot>
+      );
+    }
+
+    vi.stubGlobal('IntersectionObserver', NearScreenIntersectionObserver);
+    try {
+      await act(async () =>
+        root.render(
+          <StudioRouterProvider memory initialEntries={['/explore']}>
+            <Harness />
+          </StudioRouterProvider>,
+        ),
+      );
+
+      const host = container.querySelector<HTMLElement>('.om-design-card-thumb');
+      const initialIframe = container.querySelector<HTMLIFrameElement>('iframe');
+      expect(initialIframe?.getAttribute('src')).toBe('/design/raw/demo');
+      const postMessage = vi.spyOn(initialIframe!.contentWindow!, 'postMessage');
+
+      // Hiding explore suspends its effects: the preserved frame stops its rAF/WebGL work.
+      await act(async () => setActive('assets'));
+      expect(postMessage).toHaveBeenCalledWith({ type: 'om:thumb-dispose' }, '*');
+
+      // Re-attaching effects must mount a live frame instead of reusing the disposed one.
+      await act(async () => setActive('explore'));
+      const restoredIframe = container.querySelector<HTMLIFrameElement>('iframe');
+      expect(restoredIframe).toBeTruthy();
+      expect(restoredIframe).not.toBe(initialIframe);
+      expect(restoredIframe?.getAttribute('src')).toBe('/design/raw/demo');
+      expect(host?.getAttribute('data-loaded')).toBe('false');
+
+      // The fresh frame owns the load wiring again, so the preview resumes revealing content.
+      await act(async () => {
+        restoredIframe!.dispatchEvent(new Event('load'));
+      });
+      expect(host?.getAttribute('data-loaded')).toBe('true');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
