@@ -6167,6 +6167,7 @@ export class SuperAgentConversations {
         const artifactId = `game:${gameId}`;
         const existing = active.chat.artifacts.find(item => item.id === artifactId);
         const alreadyInChat = Boolean(existing);
+        const waitingForPlayable = existing?.buildPhase === 'building' && existing.presentedAt === undefined;
         const attachedToTurn = Boolean(
           active.turnUserMessageId
           && active.chat.messages
@@ -6294,7 +6295,8 @@ export class SuperAgentConversations {
         };
 
         const alreadyPresentedThisTurn = Boolean(active.presentedArtifactIds?.has(artifactId));
-        const shouldPresentEarlyPlayable = earlyPlayableValidated && !alreadyPresentedThisTurn && !alreadyInChat;
+        const shouldPresentEarlyPlayable = earlyPlayableValidated && !alreadyPresentedThisTurn
+          && (!alreadyInChat || waitingForPlayable);
         const shouldPresentFinalReady =
           (name === 'openmotion_game_publish' || (name === 'openmotion_game_set_status' && isReady))
           && !alreadyPresentedThisTurn;
@@ -6310,10 +6312,22 @@ export class SuperAgentConversations {
           return this.presentChatArtifact(active, artifactDraft);
         }
 
+        const shouldOpenBuildStage = name === 'openmotion_game_set_status'
+          && gameCard.source === 'mine' && gameCard.status === 'building'
+          && !gameCard.remixOf && !gameCard.multiplayer && !alreadyInChat;
+        if (shouldOpenBuildStage || (waitingForPlayable && titleUpdated)) {
+          // Expose the waiting stage without recording the starter kit as a delivered game.
+          upsertChatArtifact(active.chat, artifactDraft, shouldOpenBuildStage);
+          this.syncProjectDir(active.chat);
+          await this.persist(active, true);
+          return undefined;
+        }
+
         const shouldSilentUpsert =
           earlyPlayableValidated
           || ((name === 'openmotion_game_publish' || (name === 'openmotion_game_set_status' && isReady)) && alreadyPresentedThisTurn)
-          || (alreadyInChat && (name === 'openmotion_game_update_meta' || name === 'openmotion_game_capture_cover' || wroteRunnableCode));
+          || (alreadyInChat && !waitingForPlayable
+            && (name === 'openmotion_game_update_meta' || name === 'openmotion_game_capture_cover' || wroteRunnableCode));
 
         if (shouldSilentUpsert) {
           const stored = this.upsertTurnArtifact(active, artifactDraft, false);
@@ -6383,12 +6397,14 @@ export class SuperAgentConversations {
         const wroteRunnable = Boolean(active.writtenGameCodeIds?.has(gameId));
         const wroteAnyFiles = Boolean(active.wroteGameFilesIds?.has(gameId));
         const alreadyPresentedThisTurn = Boolean(active.presentedArtifactIds?.has(artifactId));
+        const wroteToDeliveredGame = wroteAnyFiles && existing
+          && (existing.buildPhase !== 'building' || existing.presentedAt !== undefined);
         // On timeout, only promote/present games that actually received runnable code or updates during this turn.
-        if (isTimeout && !wroteRunnable && !alreadyPresentedThisTurn && !(wroteAnyFiles && Boolean(existing))) continue;
+        if (isTimeout && !wroteRunnable && !alreadyPresentedThisTurn && !wroteToDeliveredGame) continue;
         let game = await games.get(gameId).catch(() => null);
         if (!game) continue;
         // Promote workspace games left in `draft` or `building` only when this turn wrote runnable code, explicitly presented the game, or wrote follow-up files to an existing delivered game.
-        if (game.source === 'mine' && (game.status === 'building' || game.status === 'draft') && (wroteRunnable || alreadyPresentedThisTurn || (wroteAnyFiles && Boolean(existing)))) {
+        if (game.source === 'mine' && (game.status === 'building' || game.status === 'draft') && (wroteRunnable || alreadyPresentedThisTurn || wroteToDeliveredGame)) {
           game = await games.status(gameId, 'ready').catch(() => game);
         }
         const isReady = game.status === 'ready' || game.status === 'published';
