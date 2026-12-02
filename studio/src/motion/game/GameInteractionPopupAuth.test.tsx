@@ -10,6 +10,7 @@ import { resetAccountSummaryCacheForTest } from '../AccountSettings';
 import { clearAuthPendingDraft, readAuthPendingDraft } from '../authRecoveryStore';
 import { EntitlementModalHost } from '../EntitlementModalHost';
 import { cancelActiveAuthPopup } from '../popupAuth';
+import { AgentTasksProvider } from '../../super-agent/AgentTasksContext';
 import { setPrivateSwrIdentity } from '../swrCache';
 import { setMotionSignedIn } from '../trackingContext';
 import { GameFeedStage } from './GameFeedStage';
@@ -561,5 +562,101 @@ describe('Game interaction Option B popup sign-in & in-place auto-resume', () =>
     // impersonate T1 and overwrite the sibling surface's committed reaction back to 0.
     expect(interactionReads).toBe(1);
     expect(onGameUpdated).not.toHaveBeenCalledWith(expect.objectContaining({ reaction: 0 }), activeToken);
+  });
+
+  it('keeps mounted children intact inside AgentTasksProvider across popup sign-in account transitions', async () => {
+    let signedIn = false;
+    let childMountCount = 0;
+    const reactionBodies: unknown[] = [];
+
+    function MountSentinel() {
+      const mountedOnce = { current: false };
+      if (!mountedOnce.current) {
+        mountedOnce.current = true;
+      }
+      return <div data-testid="sentinel-child">Alive</div>;
+    }
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const parsed = new URL(url, window.location.origin);
+        if (parsed.pathname.endsWith('/account/summary')) {
+          return signedIn
+            ? Response.json({
+                state: 'signed-in',
+                user: { id: 'user-stable-1', email: 'stable@example.test', name: 'Stable' },
+                activeWorkspace: { id: 'ws-stable-1', name: 'WS' },
+                plan: 'free',
+              })
+            : Response.json({ code: 'UNAUTHORIZED' }, { status: 401 });
+        }
+        if (parsed.pathname.endsWith('/super-agent/chats')) {
+          return Response.json({ conversations: [] });
+        }
+        if (parsed.pathname.endsWith('/games/comet-guard/reaction')) {
+          if (!signedIn) return Response.json({ code: 'UNAUTHORIZED' }, { status: 401 });
+          reactionBodies.push(JSON.parse(String(init?.body ?? '{}')));
+          return Response.json({ likes: 11, dislikes: 0, plays: 42, reaction: 1, favorite: false });
+        }
+        return Response.json({ items: {} });
+      }),
+    );
+
+    const mockPopup = { closed: false, close: vi.fn(), focus: vi.fn() };
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(mockPopup as unknown as Window);
+    const iframeRef = { current: null as HTMLIFrameElement | null };
+
+    act(() => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <AgentTasksProvider activeChatId={null}>
+            <EntitlementModalHost />
+            <GameFeedStage game={SAMPLE_GAME} iframeRef={iframeRef} onNext={() => {}} onPrevious={() => {}}>
+              <div
+                ref={el => {
+                  if (el) childMountCount += 1;
+                }}
+              >
+                <MountSentinel />
+              </div>
+            </GameFeedStage>
+          </AgentTasksProvider>
+        </I18nProvider>,
+      );
+    });
+    await flush(10);
+    const mountsBefore = childMountCount;
+    expect(mountsBefore).toBeGreaterThan(0);
+
+    act(() => host.querySelector<HTMLButtonElement>('button[data-variant="like"]')!.click());
+    await flush(10);
+
+    let signInCta: HTMLButtonElement | null = null;
+    await vi.waitFor(() => {
+      signInCta = host.querySelector<HTMLButtonElement>('.om-epm-cta');
+      expect(signInCta).not.toBeNull();
+    });
+    act(() => signInCta!.click());
+    const openedUrl = String(openSpy.mock.calls[0]?.[0] ?? '');
+    const attemptId = new URL(openedUrl, window.location.origin).searchParams.get('popup_id');
+
+    signedIn = true;
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: window.location.origin,
+          data: { type: AUTH_POPUP_MESSAGE_TYPE, status: 'success', attemptId, ts: Date.now() },
+        }),
+      );
+    });
+    await flush(12);
+
+    // AgentTasksProvider must NOT remount children on guest -> signed-in owner switch,
+    // so GameFeedStage stays mounted and replays the Like in place.
+    expect(childMountCount).toBe(mountsBefore);
+    expect(reactionBodies).toEqual([{ value: 1, source: 'template' }]);
+    expect(host.querySelector<HTMLButtonElement>('button[data-variant="like"]')?.getAttribute('aria-pressed')).toBe('true');
   });
 });
