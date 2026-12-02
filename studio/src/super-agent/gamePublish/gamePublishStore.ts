@@ -833,6 +833,34 @@ export const gamePublishActions = {
       ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
     });
   },
+  /** Trigger Clean-Room Original Remake (red) or surgical China-store compliance patch (yellow) in Super Agent. */
+  requestComplianceUpgrade(artifactId: string, mode: 'template-risk' | 'needs-compliance') {
+    const session = sessions.get(artifactId);
+    if (!session) return;
+    const isTemplateRisk = mode === 'template-risk';
+    queueSuperAgentHandoff({
+      prompt: isTemplateRisk
+        ? say('Upgrade “{title}” to a store-ready original remake', { title: session.gameTitle })
+        : say('Add China store compliance elements to “{title}”', { title: session.gameTitle }),
+      hiddenInstructions: isTemplateRisk
+        ? [
+          `The user clicked "Upgrade to original" in the Publish panel for “${session.gameTitle}” (game ID ${session.gameId}) after compliance audit detected third-party template/copyright risk.`,
+          'Read openmotion://workflow/game/remake (references/game-original-remake.md).',
+          `NEVER overwrite or edit the existing project (${session.gameId}) in place: create a fresh detached clean project via openmotion_game_create, preserve any user-authored theme/balance edits and custom uploaded assets, rebuild risky template engine/unmodified template assets cleanly, and verify with scripts/audit-original-remake.mjs --china-store.`,
+          'State clearly that automated checks are technical pre-submission aids rather than legal advice.',
+        ].join('\n')
+        : [
+          `The user clicked "Auto-fix" in the Publish panel for “${session.gameTitle}” (game ID ${session.gameId}) to add missing China store compliance items.`,
+          `Perform a surgical in-place update on game ID ${session.gameId} ONLY for missing store compliance items (visible opening 健康游戏忠告 + exact 48 characters, clickable CADPA 8+/12+/16+ badge & modal, Simplified Chinese UI, <= 4 MB budget).`,
+          'Do NOT rewrite core gameplay and do NOT replace the creator\'s existing art assets. Re-verify with scripts/audit-original-remake.mjs --china-store when finished.',
+        ].join('\n'),
+      mode: 'game',
+      newChat: !session.chatId,
+      autoSend: true,
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
+      ...(!session.chatId && session.artifact ? { initialArtifact: { ...session.artifact, id: session.artifactId }, title: session.gameTitle } : {}),
+    });
+  },
   /**
    * WeChat Mini Game: runs completely inside the right-hand publish panel using the local
    * WeChat service (gateway/wechat-minigame.ts) and silent background porting when needed.

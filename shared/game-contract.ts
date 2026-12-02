@@ -146,6 +146,16 @@ export function hasOriginalRemakeIntent(text: string | null | undefined): boolea
   return ORIGINAL_REMAKE_INTENT_RE.test(text);
 }
 
+export type GameComplianceStatus = 'clean' | 'needs-compliance' | 'template-risk';
+
+export type GameComplianceAuditSummary = {
+  status: GameComplianceStatus;
+  passed: boolean;
+  checksPassed: number;
+  checksTotal: number;
+  reasons: string[];
+};
+
 /**
  * Curated default display order for the Top-100 flagship TOP赚钱 mini-game templates when play counts are tied.
  * Balances high-recognition viral genres across 20 rows (~5 screenfuls) so discovery leads with proven hits

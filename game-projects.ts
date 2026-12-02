@@ -27,8 +27,9 @@ import { attachmentDisposition } from './shared/http-header.ts';
 import { HostedGameTemplates, type HostedTemplateLoadStatus } from './shared/hosted-game-templates.ts';
 import { lfsPointer } from './shared/repository-template-catalog.ts';
 import { zip } from './scripts/zip.mjs';
+import { auditOriginalRemake } from './scripts/audit-original-remake.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
-import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, hasOriginalRemakeIntent, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, hasOriginalRemakeIntent, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameComplianceAuditSummary, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { isGameCatalogListId } from './shared/game-tools.ts';
 import { lookupCommunityShowcaseDetail } from './shared/community-games.ts';
 import {
@@ -2417,6 +2418,69 @@ export class GameProjects {
       ...(!bundleReady ? { bundleReady: false, bundleError } : {}),
     };
   }
+  private complianceCache = new Map<string, GameComplianceAuditSummary>();
+  async complianceAudit(id: string): Promise<GameComplianceAuditSummary> {
+    const card = await this.locateCard(id);
+    const game = await this.get(card.resolvedId);
+    let dir = card.dir;
+    if (card.source === 'template') {
+      dir = await this.activeHosted().directory(card.resolvedId, card.dir);
+    }
+    const cacheKey = `${card.resolvedId}:${game.updatedAt}:${dir}`;
+    const cached = this.complianceCache.get(cacheKey);
+    if (cached) return cached;
+
+    const templateRiskIds = new Set([
+      'engine-compile-residue',
+      'sha256-dedup',
+      'ast-code-similarity',
+      'image-perceptual-dedup',
+      'protected-ip-scan',
+      'fonts-and-externals',
+    ]);
+    const storeComplianceIds = new Set(['china-store-readiness', 'platform-review-readiness']);
+
+    // Fast local pass first (~15 ms): catches compiled engine templates without scanning 500+ template images.
+    let report = await auditOriginalRemake({
+      targetDir: dir,
+      includeTemplates: false,
+      chinaStore: true,
+      disableImageDHash: true,
+    });
+    const fastTemplateFailed = report.checks.some(c => templateRiskIds.has(c.id) && !c.passed);
+    if (!fastTemplateFailed && (card.source === 'template' || Boolean(game.remixOf))) {
+      report = await auditOriginalRemake({
+        targetDir: dir,
+        includeTemplates: true,
+        templatesRoot: this.templates,
+        chinaStore: true,
+      });
+    }
+
+    const templateFails = report.checks.filter(c => templateRiskIds.has(c.id) && !c.passed);
+    const storeFails = report.checks.filter(c => storeComplianceIds.has(c.id) && !c.passed);
+    const status: GameComplianceAuditSummary['status'] = templateFails.length > 0
+      ? 'template-risk'
+      : storeFails.length > 0
+        ? 'needs-compliance'
+        : 'clean';
+    const relevantChecks = status === 'template-risk' ? templateFails : storeFails;
+    const reasons = [...new Set(relevantChecks.flatMap(c => c.findings.map(f => f.rule)))].slice(0, 3);
+    const summary: GameComplianceAuditSummary = {
+      status,
+      passed: status === 'clean',
+      checksPassed: report.summary.checksPassed,
+      checksTotal: report.summary.checksTotal,
+      reasons,
+    };
+
+    if (this.complianceCache.size >= 64) {
+      const oldest = this.complianceCache.keys().next().value;
+      if (oldest) this.complianceCache.delete(oldest);
+    }
+    this.complianceCache.set(cacheKey, summary);
+    return summary;
+  }
   async exportZip(id: string): Promise<{ filename: string; data: Buffer }> {
     const offlineServeScript = `import http from 'node:http';
 import fs from 'node:fs/promises';
@@ -3625,6 +3689,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
     if (action === 'trailer' && !rest.length && req.method==='GET')return json(200,await service.trailer(id));
     if (action === 'handoff' && !rest.length && req.method==='GET')return json(200,await service.handoff(id));
     if (action === 'files' && !rest.length && req.method==='GET')return json(200,{ files: (await service.detail(id)).files });
+    if (action === 'compliance-audit' && !rest.length && req.method==='GET')return json(200,await service.complianceAudit(id));
     if (action === 'export' && !rest.length && req.method === 'GET') {
       const archive = await service.exportZip(id);
       res.writeHead(200, {

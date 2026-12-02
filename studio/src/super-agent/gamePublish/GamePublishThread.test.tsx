@@ -885,4 +885,78 @@ describe('GamePublish right-panel consolidation', () => {
       });
     }
   });
+
+  it('shows alarm-style compliance cards for template-risk/needs-compliance and a clean passed confirmation for clean games', async () => {
+    let auditPayload: Record<string, unknown> = {
+      status: 'template-risk',
+      passed: false,
+      checksPassed: 3,
+      checksTotal: 9,
+      reasons: ['compiled-engine-residue'],
+    };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/compliance-audit')) {
+        return new Response(JSON.stringify(auditPayload), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    }));
+
+    gamePublishActions.open({
+      artifactId: 'game:tpl-red',
+      chatId: 'chat-1',
+      gameId: 'tpl-red',
+      gameTitle: 'Doomsday Copy',
+    });
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="zh-CN">
+          <GamePublishPanel artifactId="game:tpl-red" />
+        </I18nProvider>,
+      );
+      await settle();
+    });
+
+    const redBanner = host.querySelector('[data-testid="game-publish-compliance-banner"]') as HTMLElement | null;
+    expect(redBanner?.dataset.tone).toBe('danger');
+    expect(redBanner?.textContent).toContain('版权风险警报');
+    const upgradeBtn = redBanner?.querySelector('button.om-gp-compliance-btn') as HTMLButtonElement | null;
+    expect(upgradeBtn?.dataset.tone).toBe('danger');
+    expect(upgradeBtn?.textContent).toContain('立即升级为原创版');
+    await act(async () => {
+      upgradeBtn!.click();
+      await settle();
+    });
+    expect(upgradeBtn?.disabled).toBe(true);
+    expect(upgradeBtn?.textContent).toContain('已交给助手');
+
+    // Non-blocking parallel requirement: platform tiles remain interactive even with red alert active
+    const taptapTile = [...host.querySelectorAll('button, [role="radio"]')].find(el => el.textContent?.includes('TapTap')) as HTMLElement | undefined;
+    expect(taptapTile).toBeTruthy();
+    expect(taptapTile?.hasAttribute('disabled')).toBe(false);
+    expect(taptapTile?.getAttribute('aria-disabled')).not.toBe('true');
+
+    // Clean game shows a compact one-line passed confirmation with Re-check
+    auditPayload = { status: 'clean', passed: true, checksPassed: 9, checksTotal: 9, reasons: [] };
+    gamePublishActions.open({
+      artifactId: 'game:clean-ok',
+      chatId: 'chat-1',
+      gameId: 'clean-ok',
+      gameTitle: 'Astral Paw',
+    });
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="zh-CN">
+          <GamePublishPanel artifactId="game:clean-ok" />
+        </I18nProvider>,
+      );
+      await settle();
+    });
+    const cleanBanner = host.querySelector('[data-testid="game-publish-compliance-banner"]') as HTMLElement | null;
+    expect(cleanBanner?.dataset.tone).toBe('success');
+    expect(cleanBanner?.textContent).toContain('已通过上架版权与合规检测');
+  });
 });

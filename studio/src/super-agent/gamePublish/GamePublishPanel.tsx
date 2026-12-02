@@ -19,6 +19,7 @@ import { reportGamePublishClick } from './gamePublishTracking';
 import { GameShareStatsCard } from '../../components/GameShareStatsCard';
 import { webPublishClient } from '../../components/webPublishClient';
 import type { WebPublishStatusResponse } from '../../../../shared/web-publish';
+import type { GameComplianceAuditSummary } from '../../../../shared/game-contract';
 import './gamePublish.css';
 
 type Notify = (message: string, tone?: 'info' | 'error') => void;
@@ -177,6 +178,7 @@ export function GamePublishPanel({
             <p>{t('Pick one to start. Steps are shown one at a time.')}</p>
           </div>
         </div>
+        <GameComplianceBanner artifactId={session.artifactId} gameId={session.gameId} />
         {session.link && (
           <GameShareStatsCard
             gameId={session.gameId}
@@ -235,6 +237,161 @@ export function GamePublishPanel({
       <div className="om-gp-body">{body}</div>
       {foot && <footer className="om-gp-foot">{foot}</footer>}
     </aside>
+  );
+}
+
+/**
+ * Publish-time copyright & compliance check strip:
+ * 1) Tells the user a check is running first;
+ * 2) Surfaces a high-visibility alarm card for template/copyright risk (red) or missing store compliance (yellow);
+ * 3) Confirms cleanly in one compact line when all checks pass (green).
+ */
+function GameComplianceBanner({ artifactId, gameId }: { artifactId: string; gameId: string }) {
+  const { t } = useI18n();
+  const [phase, setPhase] = useState<'idle' | 'scanning' | 'done'>('idle');
+  const [audit, setAudit] = useState<GameComplianceAuditSummary | null>(null);
+  const [sent, setSent] = useState(false);
+  const [runSeq, setRunSeq] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setAudit(null);
+    setSent(false);
+    if (!gameId || typeof fetch !== 'function') {
+      setPhase('idle');
+      return;
+    }
+    const controller = new AbortController();
+    const isTestEnv = typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
+    const minScanMs = isTestEnv ? 0 : 600;
+    const startedAt = Date.now();
+    setPhase('scanning');
+
+    void fetch(`/motion-api/games/${encodeURIComponent(gameId)}/compliance-audit`, { signal: controller.signal })
+      .then(res => (res.ok ? res.json() : null))
+      .then(async (data: GameComplianceAuditSummary | null) => {
+        if (cancelled) return;
+        if (!data || typeof data.status !== 'string') {
+          setPhase('idle');
+          return;
+        }
+        const remaining = minScanMs - (Date.now() - startedAt);
+        if (remaining > 0) {
+          await new Promise<void>(resolve => window.setTimeout(resolve, remaining));
+        }
+        if (cancelled) return;
+        setAudit(data);
+        setPhase('done');
+      })
+      .catch(() => {
+        if (!cancelled) setPhase('idle');
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [gameId, runSeq]);
+
+  if (phase === 'idle') return null;
+
+  if (phase === 'scanning') {
+    return (
+      <div
+        className="om-gp-compliance om-gp-compliance-scanning"
+        data-tone="scanning"
+        data-testid="game-publish-compliance-banner"
+        role="status"
+      >
+        <RemixIcon name="loader-4-line" size={15} className="om-gp-compliance-spin" />
+        <div className="om-gp-compliance-copy">
+          <strong>{t('Checking copyright and store compliance…')}</strong>
+        </div>
+      </div>
+    );
+  }
+
+  if (!audit) return null;
+
+  if (audit.status === 'clean') {
+    return (
+      <div
+        className="om-gp-compliance om-gp-compliance-clean"
+        data-tone="success"
+        data-testid="game-publish-compliance-banner"
+      >
+        <RemixIcon name="shield-check-line" size={15} className="om-gp-compliance-icon" />
+        <span className="om-gp-compliance-clean-text">{t('Passed copyright & store compliance check')}</span>
+        <Button
+          variant="plain"
+          type="button"
+          className="om-gp-compliance-recheck"
+          aria-label={t('Re-check')}
+          title={t('Re-check')}
+          onClick={() => setRunSeq(n => n + 1)}
+        >
+          <RemixIcon name="refresh-line" size={13} />
+        </Button>
+      </div>
+    );
+  }
+
+  const isTemplateRisk = audit.status === 'template-risk';
+  return (
+    <div
+      className="om-gp-compliance om-gp-compliance-alarm"
+      data-tone={isTemplateRisk ? 'danger' : 'warning'}
+      data-testid="game-publish-compliance-banner"
+      role="alert"
+    >
+      <div className="om-gp-compliance-top">
+        <div className="om-gp-compliance-headline">
+          <span className="om-gp-compliance-badge">
+            <span className="om-gp-compliance-beacon" aria-hidden="true" />
+            <RemixIcon name="alert-fill" size={12} />
+            <span>{isTemplateRisk ? t('Copyright Risk Alert') : t('Store Compliance Warning')}</span>
+          </span>
+          <strong className="om-gp-compliance-msg">
+            {isTemplateRisk
+              ? t('Template assets detected — high store rejection risk')
+              : t('Missing China store notice & age rating')}
+          </strong>
+        </div>
+        <Button
+          variant="plain"
+          type="button"
+          className="om-gp-compliance-recheck"
+          aria-label={t('Re-check')}
+          title={t('Re-check')}
+          onClick={() => setRunSeq(n => n + 1)}
+        >
+          <RemixIcon name="refresh-line" size={13} />
+        </Button>
+      </div>
+      <Button
+        variant="plain"
+        type="button"
+        className="om-gp-compliance-btn"
+        data-tone={isTemplateRisk ? 'danger' : 'warning'}
+        disabled={sent}
+        onClick={() => {
+          setSent(true);
+          gamePublishActions.requestComplianceUpgrade(artifactId, isTemplateRisk ? 'template-risk' : 'needs-compliance');
+        }}
+      >
+        {sent ? (
+          <>
+            <RemixIcon name="check-line" size={14} />
+            <span>{t('Sent to Agent')}</span>
+          </>
+        ) : (
+          <>
+            <RemixIcon name={isTemplateRisk ? 'alert-fill' : 'sparkling-line'} size={14} />
+            <span>{isTemplateRisk ? t('Upgrade to original version') : t('Auto-fix compliance items')}</span>
+          </>
+        )}
+      </Button>
+    </div>
   );
 }
 

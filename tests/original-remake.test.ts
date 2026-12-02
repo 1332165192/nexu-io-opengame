@@ -966,3 +966,71 @@ test('exportRemakeRelease packages hardened Web + DOM-free WeChat Mini Game + 60
     /Clean-Room 8-pillar audit FAILED/,
   );
 });
+
+test('GameProjects.complianceAudit classifies template-risk, needs-compliance, and clean games accurately', async t => {
+  const workspace = await mkdtemp(path.join(tmpdir(), 'om-compliance-api-'));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const templatesDir = path.join(workspace, 'templates');
+  await mkdir(templatesDir, { recursive: true });
+  const service = new GameProjects(workspace, templatesDir);
+
+  // 1. Clean scratch game WITH China store compliance -> 'clean' (even without provenance.json)
+  const cleanGame = await service.create({
+    prompt: '原创小游戏',
+    genre: 'casual',
+    style: null,
+    setting: null,
+    multiplayer: false,
+    orientation: 'portrait',
+  });
+  await service.write(cleanGame.game.id, [
+    {
+      path: 'index.html',
+      content: `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>清茶叠叠</title></head><body><h1>清茶叠叠</h1><button id="cadpa" type="button">8+</button><div id="cadpa-modal">适龄提示说明：本游戏适用于年满8周岁及以上的用户。</div><footer><strong>健康游戏忠告</strong><p>抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。</p></footer><canvas id="game"></canvas><script type="module" src="./src/main.js"></script></body></html>`,
+    },
+    {
+      path: 'src/main.js',
+      content: 'export function start() { return "开始游戏"; }\n',
+    },
+  ]);
+  const cleanAudit = await service.complianceAudit(cleanGame.game.id);
+  assert.equal(cleanAudit.status, 'clean');
+  assert.equal(cleanAudit.passed, true);
+
+  // 2. Clean scratch game WITHOUT China store notice/CADPA -> 'needs-compliance'
+  const yellowGame = await service.create({
+    prompt: '简单原创小游戏',
+    genre: 'casual',
+    style: null,
+    setting: null,
+    multiplayer: false,
+    orientation: 'portrait',
+  });
+  await service.write(yellowGame.game.id, [
+    {
+      path: 'index.html',
+      content: '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>星光弹球</title></head><body><button id="start" type="button">开始游戏</button><canvas id="game"></canvas></body></html>',
+    },
+  ]);
+  const yellowAudit = await service.complianceAudit(yellowGame.game.id);
+  assert.equal(yellowAudit.status, 'needs-compliance');
+  assert.equal(yellowAudit.passed, false);
+
+  // 3. Game with compiled Cocos template residue -> 'template-risk'
+  const redGame = await service.create({
+    prompt: '模板测试',
+    genre: 'shooter',
+    style: null,
+    setting: null,
+    multiplayer: false,
+    orientation: 'portrait',
+  });
+  await service.write(redGame.game.id, [
+    { path: 'index.html', content: '<!doctype html><html><body><canvas id="GameCanvas"></canvas></body></html>' },
+    { path: 'cocos-js/cc.js', content: 'console.log("cocos");' },
+  ]);
+  const redAudit = await service.complianceAudit(redGame.game.id);
+  assert.equal(redAudit.status, 'template-risk');
+  assert.equal(redAudit.passed, false);
+  assert.ok(redAudit.reasons.length > 0);
+});

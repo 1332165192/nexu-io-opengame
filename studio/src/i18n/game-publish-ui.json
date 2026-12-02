@@ -767,7 +767,19 @@
     "{count} load errors detected": "检测到 {count} 次加载异常",
     "Live": "在线中",
     "Live · Ready to share": "已上线 · 快去分享",
-    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "游戏已上线，快去分享让大家来玩吧！有人打开后，人数与游玩时长会实时显示在这里。"
+    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "游戏已上线，快去分享让大家来玩吧！有人打开后，人数与游玩时长会实时显示在这里。",
+    "Sent to Agent": "已交给助手",
+    "Upgrade “{title}” to a store-ready original remake": "将《{title}》另存为新工程并升级为可上架原创版",
+    "Add China store compliance elements to “{title}”": "为《{title}》原位补齐国内上架合规元素",
+    "Checking copyright and store compliance…": "正在检测版权与国内上架风险…",
+    "Passed copyright & store compliance check": "已通过上架版权与合规检测",
+    "Re-check": "重新检测",
+    "Copyright Risk Alert": "版权风险警报",
+    "Store Compliance Warning": "上架规范预警",
+    "Auto-fix compliance items": "一键补齐上架规范",
+    "Template assets detected — high store rejection risk": "检测到模板素材，直接上架易被拒",
+    "Missing China store notice & age rating": "缺少健康忠告与适龄提示",
+    "Upgrade to original version": "立即升级为原创版"
   },
   "ja": {
     "WeChat Mini Game": "WeChat ミニゲーム",
@@ -1537,7 +1549,19 @@
     "{count} load errors detected": "{count} 件の読み込みエラーを検出",
     "Live": "公開中",
     "Live · Ready to share": "公開中 · シェアしよう",
-    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "ゲームを公開しました。シェアしてみんなを遊びに誘おう！プレイヤー数とプレイ時間がここにリアルタイム表示されます。"
+    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "ゲームを公開しました。シェアしてみんなを遊びに誘おう！プレイヤー数とプレイ時間がここにリアルタイム表示されます。",
+    "Sent to Agent": "送信済み",
+    "Upgrade “{title}” to a store-ready original remake": "「{title}」をオリジナル版として新規作成してアップグレード",
+    "Add China store compliance elements to “{title}”": "「{title}」にストア審査用の必須表示を追加",
+    "Checking copyright and store compliance…": "著作権とストア審査リスクを確認中…",
+    "Passed copyright & store compliance check": "著作権・ストア審査チェックに合格しました",
+    "Re-check": "再チェック",
+    "Copyright Risk Alert": "著作権リスク警告",
+    "Store Compliance Warning": "ストア審査アラート",
+    "Auto-fix compliance items": "必須項目を自動補完",
+    "Template assets detected — high store rejection risk": "テンプレート素材を検出（審査却下リスク高）",
+    "Missing China store notice & age rating": "健康ゲーム忠告・年齢制限表示が不足",
+    "Upgrade to original version": "今すぐオリジナル版へ"
   },
   "ko": {
     "WeChat Mini Game": "WeChat 미니게임",
@@ -2307,7 +2331,19 @@
     "{count} load errors detected": "로드 오류 {count}건 감지됨",
     "Live": "라이브",
     "Live · Ready to share": "공개됨 · 공유하기",
-    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "게임이 공개되었습니다. 링크를 공유해 사람들을 초대해 보세요! 플레이어 수와 플레이 시간이 여기에 실시간으로 표시됩니다."
+    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "게임이 공개되었습니다. 링크를 공유해 사람들을 초대해 보세요! 플레이어 수와 플레이 시간이 여기에 실시간으로 표시됩니다.",
+    "Sent to Agent": "전송됨",
+    "Upgrade “{title}” to a store-ready original remake": "“{title}”을(를) 스토어 출시용 오리지널 리메이크로 업그레이드",
+    "Add China store compliance elements to “{title}”": "“{title}”에 스토어 심사 필수 항목 추가",
+    "Checking copyright and store compliance…": "저작권 및 스토어 심사 위험을 검사하는 중…",
+    "Passed copyright & store compliance check": "저작권 및 스토어 심사 검사를 통과했습니다",
+    "Re-check": "다시 검사",
+    "Copyright Risk Alert": "저작권 위험 경보",
+    "Store Compliance Warning": "스토어 규정 경고",
+    "Auto-fix compliance items": "필수 항목 자동 보완",
+    "Template assets detected — high store rejection risk": "템플릿 리소스 감지 — 심사 반려 위험",
+    "Missing China store notice & age rating": "필수 안내 및 연령 등급 누락",
+    "Upgrade to original version": "지금 오리지널 버전으로 업그레이드"
   },
   "de": {
     "WeChat Mini Game": "WeChat-Minispiel",
@@ -3077,7 +3113,19 @@
     "{count} load errors detected": "{count} Ladefehler erkannt",
     "Live": "Live",
     "Live · Ready to share": "Live · Bereit zum Teilen",
-    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "Dein Spiel ist live — teile es und lade andere zum Spielen ein! Spielerzahlen und Spielzeit erscheinen hier in Echtzeit."
+    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "Dein Spiel ist live — teile es und lade andere zum Spielen ein! Spielerzahlen und Spielzeit erscheinen hier in Echtzeit.",
+    "Sent to Agent": "An Agent gesendet",
+    "Upgrade “{title}” to a store-ready original remake": "„{title}“ als store-fähiges Original-Remake neu erstellen",
+    "Add China store compliance elements to “{title}”": "Store-Compliance-Elemente zu „{title}“ hinzufügen",
+    "Checking copyright and store compliance…": "Urheberrecht und Store-Konformität werden geprüft…",
+    "Passed copyright & store compliance check": "Urheberrechts- & Store-Prüfung bestanden",
+    "Re-check": "Erneut prüfen",
+    "Copyright Risk Alert": "Urheberrechts-Alarm",
+    "Store Compliance Warning": "Store-Warnung",
+    "Auto-fix compliance items": "Pflichtangaben automatisch ergänzen",
+    "Template assets detected — high store rejection risk": "Vorlagen-Assets erkannt — hohes Ablehnungsrisiko",
+    "Missing China store notice & age rating": "Pflichthinweis & Altersfreigabe fehlen",
+    "Upgrade to original version": "Jetzt auf Originalversion upgraden"
   },
   "fr": {
     "WeChat Mini Game": "Mini-jeu WeChat",
@@ -3847,7 +3895,19 @@
     "{count} load errors detected": "{count} erreurs de chargement détectées",
     "Live": "En ligne",
     "Live · Ready to share": "En ligne · Prêt à partager",
-    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "Votre jeu est en ligne — partagez-le pour inviter des joueurs ! Les joueurs et le temps de jeu s’afficheront ici en direct."
+    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "Votre jeu est en ligne — partagez-le pour inviter des joueurs ! Les joueurs et le temps de jeu s’afficheront ici en direct.",
+    "Sent to Agent": "Envoyé à l’Agent",
+    "Upgrade “{title}” to a store-ready original remake": "Créer une version originale publiable de « {title} »",
+    "Add China store compliance elements to “{title}”": "Ajouter les mentions de conformité boutique à « {title} »",
+    "Checking copyright and store compliance…": "Vérification des droits d’auteur et de la conformité…",
+    "Passed copyright & store compliance check": "Contrôle droits d’auteur et conformité réussi",
+    "Re-check": "Revérifier",
+    "Copyright Risk Alert": "Alerte risque copyright",
+    "Store Compliance Warning": "Avertissement boutique",
+    "Auto-fix compliance items": "Compléter automatiquement",
+    "Template assets detected — high store rejection risk": "Modèle détecté — risque élevé de refus",
+    "Missing China store notice & age rating": "Mentions légales et âge requis manquants",
+    "Upgrade to original version": "Passer en version originale"
   },
   "ru": {
     "WeChat Mini Game": "Мини-игра WeChat",
@@ -4617,7 +4677,19 @@
     "{count} load errors detected": "Обнаружено ошибок загрузки: {count}",
     "Live": "Онлайн",
     "Live · Ready to share": "Онлайн · Поделитесь",
-    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "Игра уже онлайн — поделитесь ссылкой и пригласите игроков! Количество игроков и время игры появятся здесь в реальном времени."
+    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "Игра уже онлайн — поделитесь ссылкой и пригласите игроков! Количество игроков и время игры появятся здесь в реальном времени.",
+    "Sent to Agent": "Отправлено агенту",
+    "Upgrade “{title}” to a store-ready original remake": "Пересобрать «{title}» в оригинальный проект для публикации",
+    "Add China store compliance elements to “{title}”": "Добавить обязательные элементы модерации для «{title}»",
+    "Checking copyright and store compliance…": "Проверка авторских прав и правил сторов…",
+    "Passed copyright & store compliance check": "Проверка авторских прав и правил пройдена",
+    "Re-check": "Проверить снова",
+    "Copyright Risk Alert": "Тревога: риск авторских прав",
+    "Store Compliance Warning": "Предупреждение модерации",
+    "Auto-fix compliance items": "Автоматически исправить требования",
+    "Template assets detected — high store rejection risk": "Найдены ассеты шаблона — риск отклонения",
+    "Missing China store notice & age rating": "Не хватает уведомления и возрастного рейтинга",
+    "Upgrade to original version": "Обновить до оригинальной версии"
   },
   "es": {
     "WeChat Mini Game": "Minijuego de WeChat",
@@ -5387,7 +5459,19 @@
     "{count} load errors detected": "Se detectaron {count} errores de carga",
     "Live": "En vivo",
     "Live · Ready to share": "En vivo · Listo para compartir",
-    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "Tu juego ya está en vivo: compártelo e invita a jugar. Los jugadores y el tiempo de juego aparecerán aquí en tiempo real."
+    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "Tu juego ya está en vivo: compártelo e invita a jugar. Los jugadores y el tiempo de juego aparecerán aquí en tiempo real.",
+    "Sent to Agent": "Enviado al Agente",
+    "Upgrade “{title}” to a store-ready original remake": "Crear una versión original publicable de “{title}”",
+    "Add China store compliance elements to “{title}”": "Añadir elementos de cumplimiento de tienda a “{title}”",
+    "Checking copyright and store compliance…": "Comprobando derechos de autor y requisitos de tienda…",
+    "Passed copyright & store compliance check": "Verificación de derechos y tienda aprobada",
+    "Re-check": "Revisar de nuevo",
+    "Copyright Risk Alert": "Alerta de riesgo de copyright",
+    "Store Compliance Warning": "Aviso de requisitos de tienda",
+    "Auto-fix compliance items": "Completar requisitos automáticamente",
+    "Template assets detected — high store rejection risk": "Activos de plantilla detectados — alto riesgo",
+    "Missing China store notice & age rating": "Faltan aviso obligatorio y clasificación de edad",
+    "Upgrade to original version": "Actualizar a versión original"
   },
   "pt-BR": {
     "WeChat Mini Game": "Minijogo do WeChat",
@@ -6157,7 +6241,19 @@
     "{count} load errors detected": "{count} erros de carregamento detectados",
     "Live": "No ar",
     "Live · Ready to share": "No ar · Pronto para compartilhar",
-    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "Seu jogo está no ar — compartilhe e convide pessoas para jogar! Os jogadores e o tempo de jogo aparecerão aqui ao vivo."
+    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "Seu jogo está no ar — compartilhe e convide pessoas para jogar! Os jogadores e o tempo de jogo aparecerão aqui ao vivo.",
+    "Sent to Agent": "Enviado ao Agente",
+    "Upgrade “{title}” to a store-ready original remake": "Criar uma versão original publicável de “{title}”",
+    "Add China store compliance elements to “{title}”": "Adicionar itens de conformidade de loja em “{title}”",
+    "Checking copyright and store compliance…": "Verificando direitos autorais e conformidade…",
+    "Passed copyright & store compliance check": "Verificação autoral e de loja aprovada",
+    "Re-check": "Verificar de novo",
+    "Copyright Risk Alert": "Alerta de risco autoral",
+    "Store Compliance Warning": "Aviso de conformidade",
+    "Auto-fix compliance items": "Corrigir itens obrigatórios",
+    "Template assets detected — high store rejection risk": "Ativos de modelo detectados — alto risco",
+    "Missing China store notice & age rating": "Faltam aviso obrigatório e faixa etária",
+    "Upgrade to original version": "Atualizar para versão original"
   },
   "it": {
     "WeChat Mini Game": "Minigioco WeChat",
@@ -6927,7 +7023,19 @@
     "{count} load errors detected": "{count} errori di caricamento rilevati",
     "Live": "Online",
     "Live · Ready to share": "Online · Pronto da condividere",
-    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "Il tuo gioco è online: condividilo e invita tutti a giocare! Giocatori e durata appariranno qui in tempo reale."
+    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "Il tuo gioco è online: condividilo e invita tutti a giocare! Giocatori e durata appariranno qui in tempo reale.",
+    "Sent to Agent": "Inviato all’Agent",
+    "Upgrade “{title}” to a store-ready original remake": "Crea una versione originale pubblicabile di “{title}”",
+    "Add China store compliance elements to “{title}”": "Aggiungi gli elementi di conformità store a “{title}”",
+    "Checking copyright and store compliance…": "Verifica copyright e conformità store in corso…",
+    "Passed copyright & store compliance check": "Controllo copyright e conformità superato",
+    "Re-check": "Ricontrolla",
+    "Copyright Risk Alert": "Allarme rischio copyright",
+    "Store Compliance Warning": "Avviso conformità store",
+    "Auto-fix compliance items": "Completa automaticamente",
+    "Template assets detected — high store rejection risk": "Asset da modello rilevati — alto rischio",
+    "Missing China store notice & age rating": "Mancano avviso obbligatorio e fascia d’età",
+    "Upgrade to original version": "Passa alla versione originale"
   },
   "tr": {
     "WeChat Mini Game": "WeChat Mini Oyunu",
@@ -7697,6 +7805,18 @@
     "{count} load errors detected": "{count} yükleme hatası algılandı",
     "Live": "Yayında",
     "Live · Ready to share": "Yayında · Paylaşmaya hazır",
-    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "Oyunun yayında — paylaş ve herkesi oynamaya davet et! Oyuncu sayısı ve oyun süresi burada canlı olarak görünecek."
+    "Your game is live — share it and invite people to play! Players and play time will appear here live.": "Oyunun yayında — paylaş ve herkesi oynamaya davet et! Oyuncu sayısı ve oyun süresi burada canlı olarak görünecek.",
+    "Sent to Agent": "Asistana gönderildi",
+    "Upgrade “{title}” to a store-ready original remake": "“{title}” oyununu mağazaya hazır özgün sürüme yükselt",
+    "Add China store compliance elements to “{title}”": "“{title}” oyununa mağaza uyumluluk öğelerini ekle",
+    "Checking copyright and store compliance…": "Telif hakkı ve mağaza uyumluluğu kontrol ediliyor…",
+    "Passed copyright & store compliance check": "Telif ve mağaza uyumluluk kontrolü geçildi",
+    "Re-check": "Tekrar kontrol et",
+    "Copyright Risk Alert": "Telif Riski Alarmı",
+    "Store Compliance Warning": "Mağaza Uyumluluk Uyarısı",
+    "Auto-fix compliance items": "Uyumluluk öğelerini otomatik tamamla",
+    "Template assets detected — high store rejection risk": "Şablon varlığı tespit edildi — ret riski yüksek",
+    "Missing China store notice & age rating": "Zorunlu uyarı ve yaş derecelendirmesi eksik",
+    "Upgrade to original version": "Özgün sürüme yükselt"
   }
 }
