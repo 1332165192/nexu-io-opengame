@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -37,25 +38,39 @@ function fileUrlPathVariant(forwardPath: string): string | undefined {
   }
 }
 
+function addPathVariants(unique: Set<string>, candidate: string): void {
+  const normalized = candidate.replace(/[\\/]+$/, '');
+  if (!normalized || normalized.length <= 1 || /^[A-Za-z]:$/.test(normalized)) return;
+  unique.add(normalized);
+  const forward = normalized.includes('\\') ? normalized.replaceAll('\\', '/') : normalized;
+  if (normalized.includes('\\')) {
+    unique.add(normalized.replaceAll('\\', '\\\\'));
+    unique.add(forward);
+  }
+  const urlEncoded = fileUrlPathVariant(forward);
+  if (urlEncoded && urlEncoded !== forward) {
+    unique.add(urlEncoded);
+  }
+  if (urlEncoded && /^[A-Za-z]:\//.test(urlEncoded)) {
+    unique.add(urlEncoded.replace(/^([A-Za-z]):/, '$1%3A'));
+  }
+}
+
 function compilePathMatchers(extraPaths: Array<string | undefined>): RegExp[] {
   const unique = new Set<string>();
   for (const raw of [os.homedir(), ...extraPaths]) {
     const trimmed = raw?.trim();
     if (!trimmed || trimmed.length <= 1) continue;
-    const normalized = trimmed.replace(/[\\/]+$/, '');
-    if (!normalized || normalized.length <= 1 || /^[A-Za-z]:$/.test(normalized)) continue;
-    unique.add(normalized);
-    const forward = normalized.includes('\\') ? normalized.replaceAll('\\', '/') : normalized;
-    if (normalized.includes('\\')) {
-      unique.add(normalized.replaceAll('\\', '\\\\'));
-      unique.add(forward);
-    }
-    const urlEncoded = fileUrlPathVariant(forward);
-    if (urlEncoded && urlEncoded !== forward) {
-      unique.add(urlEncoded);
-    }
-    if (urlEncoded && /^[A-Za-z]:\//.test(urlEncoded)) {
-      unique.add(urlEncoded.replace(/^([A-Za-z]):/, '$1%3A'));
+    addPathVariants(unique, trimmed);
+    // Node's ESM loader canonicalizes symlinks (such as macOS /var -> /private/var)
+    // before formatting file:// URLs in Error.stack, so register the real path too.
+    try {
+      const canonical = realpathSync(trimmed);
+      if (canonical && canonical !== trimmed) {
+        addPathVariants(unique, canonical);
+      }
+    } catch {
+      // Synthetic or not-yet-created paths cannot be realpath-resolved; raw variants still apply.
     }
   }
   // Match more specific (longer) paths before parent prefixes such as os.homedir()

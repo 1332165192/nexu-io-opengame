@@ -140,7 +140,7 @@ test('buildMainWindowOptions enforces hardened preload and OS title bar chrome',
   assert.equal(normalizeDesktopPlatform('freebsd'), 'linux');
 });
 
-test('DesktopLogger redacts credentials/paths, rotates logs, and records crash markers', () => {
+test('DesktopLogger redacts credentials/paths, rotates logs, and records crash markers', async () => {
   const logDir = path.join(os.tmpdir(), `om-desktop-log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
   try {
     const sampleHome = path.join(os.tmpdir(), 'custom-user-home');
@@ -304,6 +304,34 @@ test('DesktopLogger redacts credentials/paths, rotates logs, and records crash m
     assert.ok(spacedCrash.details.stack.includes(`${expectedPosixPrefix}/app.mjs:12:4`));
     assert.ok(spacedCrash.details.stack.includes('file:///<REDACTED_PATH>/app.mjs:18:2'));
     assert.ok(spacedCrash.details.stack.includes('file:///<REDACTED_PATH>/worker.mjs:5:1'));
+
+    // Real ESM import from a temporary directory with spaces (including symlinked macOS /var -> /private/var)
+    // redacts the full folder name in crash-marker.json while preserving the filename and line number.
+    const realFixtureDir = path.join(logDir, 'fixture folder');
+    mkdirSync(realFixtureDir, { recursive: true });
+    const boomModule = path.join(realFixtureDir, 'boom.mjs');
+    writeFileSync(boomModule, 'export function explode() { throw new Error("boom"); }\n', 'utf8');
+    const realEsmLogDir = path.join(logDir, 'real-esm-crash');
+    const realEsmLogger = new DesktopLogger({
+      logDir: realEsmLogDir,
+      maxBytes: 64 * 1024,
+      maxFiles: 2,
+      redactPaths: [realFixtureDir],
+    });
+    let realEsmError;
+    try {
+      const mod = await import(pathToFileURL(boomModule).href);
+      mod.explode();
+    } catch (err) {
+      realEsmError = err;
+    }
+    assert.ok(realEsmError);
+    realEsmLogger.writeCrashMarker('real-esm-crash', realEsmError);
+    const realEsmRaw = readFileSync(path.join(realEsmLogDir, 'crash-marker.json'), 'utf8');
+    assert.equal(realEsmRaw.includes('fixture%20folder'), false);
+    assert.equal(realEsmRaw.includes('fixture folder'), false);
+    const realEsmCrash = JSON.parse(realEsmRaw);
+    assert.match(realEsmCrash.details.stack, /file:\/\/\/?<REDACTED_PATH>\/boom\.mjs:1:\d+/);
   } finally {
     rmSync(logDir, { recursive: true, force: true });
   }
