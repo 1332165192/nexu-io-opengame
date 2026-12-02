@@ -2190,7 +2190,7 @@ async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', loo
   const chatPath = `${SUPER_AGENT_API}/chats`;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
-    if (url === '/motion-api/games') return Response.json({ games: [game] });
+    if (url === '/cloud-api/games') return Response.json({ games: [game] });
     if (url === '/motion-api/settings/account') return Response.json({ state: 'signed-out' });
     if (url.startsWith(chatPath) && init?.method === 'POST') {
       postToChat(url, JSON.parse(String(init.body)));
@@ -2376,7 +2376,7 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
     if (url === `${SUPER_AGENT_API}/chats/${GAME_CHAT_ID}`) {
       return json({ conversation: gameChat });
     }
-    if (url === `/motion-api/games/${GAME_ID}/files`) {
+    if (url === `/cloud-api/games/${GAME_ID}/files`) {
       return json({
         files: [
           { path: 'vendor/three-helper.js', bytes: 128 },
@@ -2803,14 +2803,14 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
       return json({ conversation: { ...createdChat, state: 'running' } });
     }
     if (url === `${SUPER_AGENT_API}/chats/${GAME_CHAT_ID}`) return json({ conversation: createdChat });
-    if (url.endsWith('/motion-api/games') && method === 'GET') {
+    if (url.endsWith('/cloud-api/games') && method === 'GET') {
       const template = { ...communityGames[0], external: undefined, cover: null, source: 'template', playUrl: '/api/games/example/play/index.html' };
       return json({ games: [
         { ...template, id: 'legacy-arena', title: 'Legacy Arena', multiplayer: true, maxPlayers: 4 },
         ...Array.from({ length: 26 }, (_, i) => ({ ...template, id: `example-${i}`, title: `Example ${i + 1}` })),
       ] });
     }
-    if (url.endsWith('/motion-api/games') && method === 'POST') {
+    if (url.endsWith('/cloud-api/games') && method === 'POST') {
       createGameBody = JSON.parse(String(init?.body ?? '{}'));
       return json({
         game: {
@@ -3850,7 +3850,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
         }],
       });
     }
-    if (url.includes('/motion-api/games')) return jsonResponse({ games: [] });
+    if ((url.includes('/motion-api/games') || url.includes('/cloud-api/games'))) return jsonResponse({ games: [] });
     return jsonResponse({});
   });
 
@@ -4202,7 +4202,7 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
         }],
       });
     }
-    if (url.endsWith('/motion-api/games/local-lantern-hop/remix') && method === 'POST') {
+    if (url.endsWith('/cloud-api/games/local-lantern-hop/remix') && method === 'POST') {
       remixEndpointCalls += 1;
       remixRequestBody = JSON.parse(String(init?.body ?? '{}'));
       return jsonResponse({
@@ -4217,7 +4217,7 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
         agentInstruction: 'Use openmotion_game_* tools to remix Lantern Hop.',
       });
     }
-    if (url.includes('/motion-api/games')) return jsonResponse({ games: [localTemplate] });
+    if ((url.includes('/motion-api/games') || url.includes('/cloud-api/games'))) return jsonResponse({ games: [localTemplate] });
     return jsonResponse({});
   });
 
@@ -4367,7 +4367,7 @@ it('sends built-in template instant-delivery vs in-place-edit inference signals 
         }],
       });
     }
-    if (url.endsWith('/motion-api/games/local-sky-lantern-dash/remix') && method === 'POST') {
+    if (url.endsWith('/cloud-api/games/local-sky-lantern-dash/remix') && method === 'POST') {
       remixRequestBody = JSON.parse(String(init?.body ?? '{}'));
       return jsonResponse({
         game: {
@@ -4381,7 +4381,7 @@ it('sends built-in template instant-delivery vs in-place-edit inference signals 
         agentInstruction: `This workspace game ${REMIXED_GAME_ID} is a remix game copied from a complete, playable built-in template.`,
       });
     }
-    if (url.includes('/motion-api/games')) return jsonResponse({ games: [localTemplate] });
+    if ((url.includes('/motion-api/games') || url.includes('/cloud-api/games'))) return jsonResponse({ games: [localTemplate] });
     return jsonResponse({});
   });
 
@@ -4420,7 +4420,7 @@ it('sends built-in template instant-delivery vs in-place-edit inference signals 
     await act(async () => sendBtn.click());
     await flush();
 
-    expect(remixRequestBody).toEqual({});
+    expect(remixRequestBody).toEqual({ requestId: expect.stringMatching(/^og-first:/) });
     expect(turnBody?.text).toBe('Make a game based on Sky Lantern Dash.');
     expect(turnBody?.hiddenInstructions).toContain('No template parameters were overridden.');
     expect(turnBody?.hiddenInstructions).toContain('The user did not write custom modification text in this turn.');
@@ -4940,10 +4940,10 @@ it('SuperAgentWorkspace shows task project directory in header and opens changed
     if (url === `${SUPER_AGENT_API}/chats/${GAME_TREE_CHAT_ID}`) {
       return json({ conversation: chatPayload });
     }
-    if (url.includes('/motion-api/games/catalog')) {
+    if (url.includes('/cloud-api/games/catalog')) {
       return json({ games: [{ id: 'game-neon-1', title: 'Neon Runner', status: 'ready', source: 'mine', genre: 'arcade', multiplayer: false }] });
     }
-    if (url.includes('/motion-api/games/game-neon-1/files')) {
+    if (url.includes('/cloud-api/games/game-neon-1/files')) {
       return json({ files: [{ path: 'index.html', bytes: 64 }, { path: 'style.css', bytes: 42 }] });
     }
     if (url.includes('/motion-api/games/game-neon-1/play/style.css')) {
@@ -8725,7 +8725,7 @@ it('shows building overlay only while the chat is actively running and defaults 
 
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    if ((url.includes('/motion-api/games') || url.includes('/api/games')) && !url.includes('/play/')) {
+    if (((url.includes('/motion-api/games') || url.includes('/cloud-api/games')) || url.includes('/api/games')) && !url.includes('/play/')) {
       return json({
         games: [
           {
@@ -8888,7 +8888,7 @@ it('keeps the game building overlay mounted while a chat is waiting on approval'
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     if (url.includes(`${SUPER_AGENT_API}/chats/${waitingChatId}`)) return Response.json({ conversation: waitingChat });
     if (url.includes(`${SUPER_AGENT_API}/chats`)) return Response.json({ conversations: [summarizeSuperAgentChat(waitingChat)] });
-    if ((url.includes('/motion-api/games') || url.includes('/api/games')) && !url.includes('/play/')) {
+    if (((url.includes('/motion-api/games') || url.includes('/cloud-api/games')) || url.includes('/api/games')) && !url.includes('/play/')) {
       return Response.json({
         games: [
           {
@@ -9005,7 +9005,7 @@ it('opens the Artifact Viewer publish panel directly from the game deliverable h
     if (url === `${SUPER_AGENT_API}/chats/${chatId}` && init?.method === 'PATCH') {
       return json({ conversation: chat });
     }
-    if (url === '/motion-api/games') {
+    if (url === '/cloud-api/games') {
       return json({
         games: [
           {

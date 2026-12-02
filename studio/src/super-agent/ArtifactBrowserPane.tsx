@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { ModelAssetPreview } from '../motion/ModelAssetPreview';
 import { ModelCatalogView, type CatalogDimension } from './ModelCatalogView';
 import { GameAssetPreview } from '../motion/gameAssetPreview';
-import { apiRelativePath } from '../../../shared/api-paths';
+import { apiRelativePath, apiUrl } from '../../../shared/api-paths';
 import { detectGameAssetPreview } from '../../../shared/game-asset-preview';
 import { isMediaArtifact } from './assetPresentation';
 import { brandCatalogFile, type BrandCatalogEntry } from '../../../shared/brand-catalog';
@@ -1306,7 +1306,7 @@ function GameProjectArtifactView({
     requestedFile: requestedCodeFile,
     loadErrorFallback: t('Could not load game files'),
     loadFiles: async () => {
-      const res = await fetch(`/motion-api/games/${encodeURIComponent(projectId)}/files`);
+      const res = await fetch(apiUrl(`games/${encodeURIComponent(projectId)}/files`));
       if (!res.ok) throw new Error(t('Could not load game files'));
       const data = (await res.json()) as { files?: Array<{ path: string; bytes?: number }> };
       const codeFiles = (data.files ?? []).map(item => item.path).filter(isInspectableGameFile);

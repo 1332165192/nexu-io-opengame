@@ -39,6 +39,7 @@ export const communityGames = communityCatalog.map(game => ({
 }));
 
 import communityBriefs from './community/briefs.json';
+import { apiUrl } from '../../../../shared/api-paths';
 
 /** 做同款 for a community game: an original game built from a detailed brief (goal, controls, rules, art, assets, acceptance), never a copy. */
 export function communityRemixPrompt(game: GameCard) {
@@ -186,7 +187,7 @@ export interface GameLoadStatus {
 export async function fetchGameLoadStatus(id: string): Promise<GameLoadStatus | null> {
   if (!id) return null;
   try {
-    const response = await fetch(`/motion-api/games/${encodeURIComponent(id)}/load-status`, {
+    const response = await fetch(apiUrl(`games/${encodeURIComponent(id)}/load-status`), {
       cache: 'no-store',
     });
     if (!response.ok) return null;
@@ -211,7 +212,7 @@ export async function fetchGameLoadStatus(id: string): Promise<GameLoadStatus | 
 export async function resetGameLoad(id: string): Promise<void> {
   if (!id) return;
   try {
-    await fetch(`/motion-api/games/${encodeURIComponent(id)}/load-reset`, { method: 'POST' });
+    await fetch(apiUrl(`games/${encodeURIComponent(id)}/load-reset`), { method: 'POST' });
   } catch {
     /* Ignore transient reset failures when retrying locally. */
   }
