@@ -330,6 +330,46 @@ export class MotionProjectService {
     }
   }
 
+  /**
+   * Read a Motion project detail or inline work round with shared session ownership
+   * and workId conflict validation used by both Legacy Phase 1 and Kernel v2.
+   */
+  async readProject(
+    projectId: string,
+    args: {
+      sessionId?: string;
+      workId?: string;
+      file?: { path: string; offset?: number; length?: number };
+      exportJobId?: string;
+      expectedRevision?: string;
+      includeVideo?: boolean;
+    } = {},
+  ) {
+    if (
+      args.sessionId
+      && !this.store.projectCatalog().sessions!.some(
+        session => session.id === args.sessionId && session.artifacts.some(artifact => artifact.projectId === projectId),
+      )
+    ) {
+      throw new Error('PROJECT_SESSION_MISMATCH');
+    }
+    if (args.workId) {
+      if (args.file || args.exportJobId || args.expectedRevision) {
+        throw new ToolInputError('workId cannot combine file or export queries', 'workId', 'invalid_combination');
+      }
+      this.store.forProject(projectId);
+      return {
+        projectId,
+        inlineWork: await this.workRounds.read(projectId, args.workId),
+        ...(args.includeVideo ? { _inlineMedia: await this.workRounds.media(projectId, args.workId) } : {}),
+      };
+    }
+    if (args.includeVideo) {
+      throw new ToolInputError('includeVideo requires workId', 'workId', 'missing');
+    }
+    return this.detail(projectId, args);
+  }
+
   async detail(projectId: string, args: any = {}) {
     const versions = this.versions(projectId);
     const scoped = versions.store;

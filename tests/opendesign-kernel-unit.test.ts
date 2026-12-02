@@ -998,7 +998,7 @@ test('opendesign_publish(target="cloud_web") forwards studio/projectId to target
   assert.equal(htmlPub.publication.targetKind, 'html');
   assert.equal(htmlPub.publication.targetId, 'custom-html-override');
 
-  // 4. Design studio with injected webPublishService also maps cleanly
+  // 4. Design studio always routes through the production dispatchDesignTool deploy pipeline even with injected webPublishService
   const createdDesign: any = await phase1.callKernel('opendesign_project_write', {
     action: 'create',
     studio: 'design',
@@ -1013,8 +1013,31 @@ test('opendesign_publish(target="cloud_web") forwards studio/projectId to target
     { target: 'cloud_web', action: 'publish', studio: 'design', projectId: designId, requestId: 'pub-design-1' },
     { webPublishService: mockWebPublishService },
   );
-  assert.equal(designPub.publication.targetKind, 'design');
-  assert.equal(designPub.publication.targetId, designId);
+  assert.equal('publication' in designPub, false, 'design publish must route through dispatchDesignTool deploy envelope, not raw WebPublishService');
+  assert.equal(designPub.deployment.targetKind, 'design');
+  assert.equal(designPub.deployment.targetId, designId);
+  assert.equal(designPub.deployment.status, 'published');
+  assert.match(designPub.url, /^https:\/\/open-design\.app\/artifact\//);
+
+  const designStatus: any = await dispatchKernelTool(
+    phase1,
+    'opendesign_publish',
+    { target: 'cloud_web', action: 'status', studio: 'design', projectId: designId },
+    { webPublishService: mockWebPublishService },
+  );
+  assert.equal(designStatus.targetKind, 'design');
+  assert.equal(designStatus.targetId, designId);
+  assert.equal(designStatus.active?.status, 'published');
+
+  const designUnpub: any = await dispatchKernelTool(
+    phase1,
+    'opendesign_publish',
+    { target: 'cloud_web', action: 'unpublish', studio: 'design', projectId: designId, requestId: 'unpub-design-1' },
+    { webPublishService: mockWebPublishService },
+  );
+  assert.equal(designUnpub.deployment.targetKind, 'design');
+  assert.equal(designUnpub.deployment.targetId, designId);
+  assert.equal(designUnpub.deployment.status, 'stopped');
 
   const listed: any = await dispatchKernelTool(
     phase1,
@@ -1194,7 +1217,7 @@ test('opendesign_project_read(studio="motion", workId) mirrors phase1 inline wor
     /WORK_NOT_FOUND/,
   );
 
-  // Mismatched sessionId must fail with PROJECT_SESSION_MISMATCH
+  // Mismatched sessionId must fail with PROJECT_SESSION_MISMATCH on both workId and standard project reads (matching Phase 1)
   await assert.rejects(
     phase1.callKernel('opendesign_project_read', {
       action: 'get',
@@ -1205,6 +1228,30 @@ test('opendesign_project_read(studio="motion", workId) mirrors phase1 inline wor
     }),
     /PROJECT_SESSION_MISMATCH/,
   );
+  await assert.rejects(
+    phase1.callKernel('opendesign_project_read', {
+      action: 'get',
+      studio: 'motion',
+      projectId: motionA.projectId,
+      sessionId: motionB.sessionId,
+    }),
+    /PROJECT_SESSION_MISMATCH/,
+  );
+  await assert.rejects(
+    phase1.call('openmotion_get_project', {
+      projectId: motionA.projectId,
+      sessionId: motionB.sessionId,
+      workId,
+    }),
+    /PROJECT_SESSION_MISMATCH/,
+  );
+  const v1WorkRead: any = await phase1.call('openmotion_get_project', {
+    projectId: motionA.projectId,
+    workId,
+  });
+  assert.equal(v1WorkRead.projectId, motionA.projectId);
+  assert.equal(v1WorkRead.inlineWork.id, workId);
+  assert.equal('studio' in v1WorkRead, false, 'legacy v1 openmotion_get_project must keep v1 envelope without studio');
 });
 
 test('opendesign_job_read & opendesign_job_write support Motion export listing and strictly isolate cross-project status and cancel', async t => {
@@ -1446,4 +1493,92 @@ test('opendesign_catalog fixes workflow documentId round-trip, opendesign skill 
   });
   assert.equal(motionMiss.total, 0);
   assert.deepEqual(motionMiss.templates, []);
+
+  // 6. Truncated catalog lists return full un-truncated total and working cursor pagination
+  const fullDesignSkills = dCat.skills();
+  assert.ok(fullDesignSkills.length > 10);
+  const designSkillsPage1: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'skills',
+    action: 'list',
+    studio: 'design',
+    limit: 5,
+  });
+  assert.equal(designSkillsPage1.total, fullDesignSkills.length);
+  assert.equal(designSkillsPage1.skills.length, 5);
+  assert.equal(designSkillsPage1.nextCursor, '5');
+  const designSkillsPage2: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'skills',
+    action: 'list',
+    studio: 'design',
+    limit: 5,
+    cursor: designSkillsPage1.nextCursor,
+  });
+  assert.equal(designSkillsPage2.total, fullDesignSkills.length);
+  assert.equal(designSkillsPage2.skills.length, 5);
+  assert.equal(designSkillsPage2.nextCursor, '10');
+  assert.deepEqual(
+    designSkillsPage2.skills.map((s: any) => s.id),
+    fullDesignSkills.slice(5, 10).map(s => s.id),
+  );
+
+  const fullSystems = dCat.systems();
+  assert.ok(fullSystems.length > 10);
+  const systemsPage1: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'design_systems',
+    action: 'list',
+    limit: 4,
+  });
+  assert.equal(systemsPage1.total, fullSystems.length);
+  assert.equal(systemsPage1.systems.length, 4);
+  assert.equal(systemsPage1.nextCursor, '4');
+  const systemsPage2: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'design_systems',
+    action: 'list',
+    limit: 4,
+    cursor: systemsPage1.nextCursor,
+  });
+  assert.equal(systemsPage2.total, fullSystems.length);
+  assert.equal(systemsPage2.systems.length, 4);
+  assert.deepEqual(
+    systemsPage2.systems.map((s: any) => s.id),
+    fullSystems.slice(4, 8).map(s => s.id),
+  );
+
+  const gameSkillsPage1: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'skills',
+    action: 'list',
+    studio: 'game',
+    limit: 2,
+  });
+  assert.equal(gameSkillsPage1.total, gameSkills.skills.length);
+  assert.equal(gameSkillsPage1.workflowsTotal, gameSkills.workflows.length);
+  assert.equal(gameSkillsPage1.skills.length, 2);
+  assert.ok(gameSkillsPage1.workflows.length <= 2);
+  assert.equal(gameSkillsPage1.nextCursor, '2');
+  const gameSkillsPage2: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'skills',
+    action: 'list',
+    studio: 'game',
+    limit: 2,
+    cursor: gameSkillsPage1.nextCursor,
+  });
+  assert.equal(gameSkillsPage2.total, gameSkills.skills.length);
+  assert.equal(gameSkillsPage2.workflowsTotal, gameSkills.workflows.length);
+  assert.deepEqual(
+    gameSkillsPage2.skills.map((s: any) => s.id),
+    gameSkills.skills.slice(2, 4).map((s: any) => s.id),
+  );
+
+  const allSkillsTruncated: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'skills',
+    action: 'list',
+    limit: 3,
+  });
+  assert.equal(allSkillsTruncated.design.length, 3);
+  assert.equal(allSkillsTruncated.designTotal, fullDesignSkills.length);
+  assert.equal(allSkillsTruncated.designNextCursor, '3');
+  assert.equal(allSkillsTruncated.game.total, gameSkills.skills.length);
+  assert.equal(allSkillsTruncated.game.workflowsTotal, gameSkills.workflows.length);
+  assert.ok(allSkillsTruncated.game.skills.length <= 3);
+  assert.ok(allSkillsTruncated.game.workflows.length <= 3);
 });

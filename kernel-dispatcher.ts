@@ -9,6 +9,7 @@ import type { HostContext } from './tracking/host.ts';
 import type { McpChannel } from './gateway/media-use.ts';
 import { dispatchGameTool, gameProjectsFor } from './game-projects.ts';
 import { designProjectsFor, dispatchDesignTool } from './design-projects.ts';
+import { DesignDeployService } from './gateway/design-deploy.ts';
 import { assetManage, capabilityDiscover, capabilityRun, jobManage } from './gateway/capability-center.ts';
 import { AssetLibrary } from './gateway/asset-library.ts';
 import { brandKitOperation } from './gateway/brand-kit-operation.ts';
@@ -429,25 +430,15 @@ export async function dispatchKernelTool(
         const result = await dispatchDesignTool('motion_design_project', { action: 'get', projectId: args.projectId }, store.directory, origin);
         return { ...(result as Record<string, unknown>), studio: 'design', filePolicy: spec.filePolicy };
       }
-      if (args.sessionId && !store.projectCatalog().sessions!.some(session => session.id === args.sessionId && session.artifacts.some(artifact => artifact.projectId === args.projectId))) {
-        throw new Error('PROJECT_SESSION_MISMATCH');
-      }
-      if (args.workId) {
-        if (args.exportJobId || args.expectedRevision) {
-          throw new ToolInputError('workId cannot combine export or revision queries', 'workId', 'invalid_combination');
-        }
-        store.forProject(args.projectId);
-        return {
-          studio: 'motion',
-          projectId: args.projectId,
-          inlineWork: await phase1.workRounds.read(args.projectId, args.workId),
-        };
-      }
-      const result = await phase1.motion.detail(args.projectId, {
+      const result = await phase1.motion.readProject(args.projectId, {
+        sessionId: args.sessionId,
+        workId: args.workId,
         expectedRevision: args.expectedRevision,
         exportJobId: args.exportJobId,
       });
-      return { ...result, studio: 'motion', filePolicy: spec.filePolicy };
+      return 'inlineWork' in result
+        ? { studio: 'motion', ...result }
+        : { ...result, studio: 'motion', filePolicy: spec.filePolicy };
     }
 
     case 'opendesign_file_read': {
@@ -1219,13 +1210,18 @@ export async function dispatchKernelTool(
       }
       const targetKind = rest.targetKind ?? args.studio;
       const targetId = rest.targetId ?? args.projectId;
-      if (targetKind === 'design' && targetId && !options.webPublishService) {
+      if (targetKind === 'design' && targetId) {
         const designAction = sub === 'publish' ? 'deploy' : sub === 'status' ? 'deploy_status' : sub;
+        const designDeployService = options.webPublishService
+          ? new DesignDeployService(store.directory, options.webPublishService)
+          : undefined;
         return phase1.runSerialized(() => dispatchDesignTool(
           'motion_design_project',
           { ...rest, action: designAction, projectId: targetId, requestId: args.requestId },
           store.directory,
           origin,
+          undefined,
+          designDeployService,
         ));
       }
       const command = sub === 'deploy' ? 'publish' : sub === 'deploy_status' ? 'status' : sub;
