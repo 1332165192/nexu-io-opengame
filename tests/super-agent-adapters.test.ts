@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Phase1Service } from '../phase1.ts';
 import { pluginRoot } from '../hyperframes.ts';
 import {
@@ -207,6 +208,60 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     assert.equal(finished[0].args?.entry, 'agent_media_signed_out');
   } finally {
     await rm(scriptDir, { recursive: true, force: true });
+  }
+});
+
+test('runAcpAdapter passes a readable DeepSeek recovery overlay and removes its directory afterwards', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'openmotion-dsh-acp-fixture-'));
+  try {
+    const cli = path.join(dir, 'mock-dsh.mjs');
+    await writeFile(cli, `#!/usr/bin/env node
+import { appendFileSync, readFileSync } from 'node:fs';
+import readline from 'node:readline';
+const argv = process.argv.slice(2);
+const index = argv.indexOf('--patch');
+const patch = index === -1 ? null : JSON.parse(readFileSync(argv[index + 1], 'utf8'));
+appendFileSync('launch.jsonl', JSON.stringify({ argv, patch }) + '\\n');
+const results = {
+  initialize: { protocolVersion: 1, agentCapabilities: {} },
+  'session/new': { sessionId: 'dsh-fixture' },
+  'session/prompt': { stopReason: 'end_turn' },
+};
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const msg = JSON.parse(line);
+  if (msg.id !== undefined) console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: results[msg.method] ?? {} }));
+}
+`, { mode: 0o755 });
+    const bin = process.platform === 'win32' ? path.join(dir, 'dsh.cmd') : cli;
+    if (process.platform === 'win32') {
+      await writeFile(bin, `@"${process.execPath}" "%~dp0mock-dsh.mjs" %*\r\n`);
+    }
+    const noop = () => {};
+    await runAcpAdapter({
+      agentDef: localAgents.find(agent => agent.id === 'deepseek-harness')!,
+      bin,
+      cwd: dir,
+      prompt: 'Read the fixture',
+      permissionMode: 'auto',
+      mcpServers: [],
+      signal: AbortSignal.timeout(10_000),
+      callbacks: {
+        onThreadId: noop, onStatus: noop, onReasoningDelta: noop, onReasoningComplete: noop,
+        onMessageDelta: noop, onMessageComplete: noop, onToolStarted: noop, onToolUpdated: noop,
+        onToolFinished: noop, onPlanUpdate: noop, onUsageUpdate: noop, onApprovalRequest: async () => true,
+      },
+    });
+    const launches = (await readFile(path.join(dir, 'launch.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(launches.length, 1);
+    const { argv, patch } = launches[0];
+    assert.deepEqual(argv.slice(0, 3), ['--profile', 'acp', '--patch']);
+    assert.equal(argv.length, 4);
+    const modulePath = fileURLToPath(new URL('../gateway/dsh-tool-argument-recovery.mjs', import.meta.url));
+    assert.deepEqual(patch, [{ insert: [{ id: 'openmotion-tool-argument-recovery', name: modulePath }] }]);
+    assert.ok((await stat(modulePath)).isFile());
+    await assert.rejects(stat(path.dirname(argv[3])), { code: 'ENOENT' });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 

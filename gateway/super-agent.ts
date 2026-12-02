@@ -3914,10 +3914,6 @@ export class SuperAgentConversations {
       rpc.close();
       return;
     }
-    active.chat.threadId = result.thread.id;
-    active.chat.threadTools = toolNames;
-    await this.persist(active, true);
-    if (active.stopped) return;
 
     const fallback = result.modelProvider === 'openai'
       && isCodexBeforeGpt62(initialized?.userAgent)
@@ -3937,8 +3933,7 @@ export class SuperAgentConversations {
     }
     const turnModel = fallback?.model ?? threadModel;
     active.stage = 'turn';
-    this.updateActivity(active, { phase: 'thinking' }, true);
-    const turn = await rpc.request('turn/start', {
+    const submitted = rpc.request('turn/start', {
       threadId: result.thread.id,
       ...(turnModel ? { model: turnModel } : {}),
       effort: fallback ? fallback.effort : requestedEffort ?? null,
@@ -3946,7 +3941,11 @@ export class SuperAgentConversations {
         ? `<openmotion-compacted-history>\nThis conversation continues in a new Agent session (${carriedHistoryReason}). Earlier messages:\n${carriedHistory}\n</openmotion-compacted-history>\n\n${fullPrompt}`
         : fullPrompt }],
     });
-    active.turnId = turn.turn.id;
+    // Keep the previous thread until the replacement has been sent its first prompt and history.
+    active.chat.threadId = result.thread.id;
+    active.chat.threadTools = toolNames;
+    this.updateActivity(active, { phase: 'thinking' }, true);
+    active.turnId = (await submitted).turn.id;
   }
 
   private async runOverRuntime(

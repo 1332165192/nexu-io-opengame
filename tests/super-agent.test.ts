@@ -3581,15 +3581,28 @@ test('extractArtifactFromTool auto-presents created design and motion projects s
   await service.close();
 }));
 
-test('SuperAgentConversations starts a new Codex thread with the conversation when its tools changed since the thread began', () => fixture(async store => {
+test('Super Agent carries Codex history when reconnecting after a replacement thread starts', () => fixture(async store => {
   const requests: Array<{ method: string; params: any }> = [];
+  let startedThreads = 0;
+  let closeNextReplacement = false;
   class ToolsCodexRpc {
     private readonly onNotification: (msg: any) => void;
-    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void) { this.onNotification = onNotification; }
+    private readonly onClose: (error: Error) => void;
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void, onClose: (error: Error) => void) {
+      this.onNotification = onNotification;
+      this.onClose = onClose;
+    }
     async request(method: string, params?: any) {
       requests.push({ method, params });
       if (method === 'initialize') return { capabilities: {} };
-      if (method === 'thread/start') return { thread: { id: `thr-${requests.filter(r => r.method === 'thread/start').length}` } };
+      if (method === 'thread/start') {
+        const thread = { id: `thr-${++startedThreads}` };
+        if (closeNextReplacement) {
+          closeNextReplacement = false;
+          queueMicrotask(() => this.onClose(new AgentConnectionClosedError()));
+        }
+        return { thread };
+      }
       if (method === 'thread/resume') return { thread: { id: params.threadId } };
       if (method === 'turn/start') {
         queueMicrotask(() => {
@@ -3619,17 +3632,22 @@ test('SuperAgentConversations starts a new Codex thread with the conversation wh
   const saved = await service.get(chat.id);
   assert.equal(saved.threadId, 'thr-1');
   await (service as any).persistChatState({ ...saved, threadTools: 'openmotion_game_get' });
+  closeNextReplacement = true;
   requests.length = 0;
   await turn('req-2', 'Publish it to WeChat');
-  assert.equal(requests.some(r => r.method === 'thread/resume'), false);
-  assert.ok(requests.some(r => r.method === 'thread/start'));
-  const carried = requests.find(r => r.method === 'turn/start')!.params.input[0].text;
+  const submissions = requests.filter(r => r.method === 'turn/start');
+  assert.equal(submissions.length, 1);
+  const carried = submissions[0].params.input[0].text;
   assert.match(carried, /<openmotion-compacted-history>/);
   assert.match(carried, /Make a stacking game/);
+  assert.equal(requests.some(r => r.method === 'thread/resume'), false);
+  assert.equal(requests.filter(r => r.method === 'thread/start').length, 2);
+  assert.equal(submissions[0].params.threadId, 'thr-3');
+  assert.equal((await service.get(chat.id)).threadId, 'thr-3');
   // Same tools afterwards: the new thread is resumed as usual.
   requests.length = 0;
   await turn('req-3', 'Next step');
-  assert.ok(requests.some(r => r.method === 'thread/resume'));
+  assert.equal(requests.find(r => r.method === 'thread/resume')?.params.threadId, 'thr-3');
   assert.equal(requests.some(r => r.method === 'thread/start'), false);
   assert.doesNotMatch(requests.find(r => r.method === 'turn/start')!.params.input[0].text, /<openmotion-compacted-history>/);
   await service.close();
