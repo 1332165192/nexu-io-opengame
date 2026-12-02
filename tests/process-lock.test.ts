@@ -78,6 +78,26 @@ test('Windows sharing violations are retried during acquisition and release', as
       (err)=>err instanceof Error && err.code==='WORKSPACE_LOCK_TIMEOUT' && err.message.includes('PID 1234')
     );
     assert.equal(await fs.readFile(${JSON.stringify(lock)},'utf8'),owner);
+    // Persistent Windows EBUSY during owner read must obey the 50ms deadline and map to WORKSPACE_LOCK_TIMEOUT (not raw EBUSY after 2s).
+    fs.link=async()=>{ throw Object.assign(new Error('sharing'),{code:'EBUSY'}); };
+    fs.readFile=async()=>{ throw Object.assign(new Error('sharing'),{code:'EBUSY'}); };
+    syncBuiltinESMExports();
+    const t0=Date.now();
+    await assert.rejects(
+      withProcessLock(${JSON.stringify(lock)},async()=>assert.fail('Persistent EBUSY acquired'),50),
+      (err)=>err instanceof Error && err.code==='WORKSPACE_LOCK_TIMEOUT' && !/PID \\d+/.test(err.message)
+    );
+    assert.ok(Date.now()-t0 < 1000, 'persistent Windows EBUSY should respect the 50ms acquisition deadline');
+    // Dead owner reclaimed at deadline must not be named as the current lock holder.
+    fs.link=link; fs.readFile=readFile; fs.unlink=unlink;
+    syncBuiltinESMExports();
+    const deadPid=999999;
+    await fs.writeFile(${JSON.stringify(lock)},JSON.stringify({pid:deadPid,token:crypto.randomUUID()}));
+    process.kill=(pid)=>{ if(pid===deadPid) throw Object.assign(new Error('no such process'),{code:'ESRCH'}); return true; };
+    await assert.rejects(
+      withProcessLock(${JSON.stringify(lock)},async()=>assert.fail('Should time out at 0ms'),0),
+      (err)=>err instanceof Error && err.code==='WORKSPACE_LOCK_TIMEOUT' && !err.message.includes('PID 999999')
+    );
   `);
   await worker.exited;
 });

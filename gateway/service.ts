@@ -939,7 +939,10 @@ export class ModelGateway {
       try {
         model = await this.resolveSubmitModel(selected, input.modality, input.mode, cloudCtx);
       } catch (error) {
-        rejection = { reason: 'MODEL_UNAVAILABLE', category: 'client_validation' };
+        const classified = classifyRejectionError(error);
+        rejection = classified.reason === 'WORKSPACE_LOCK_TIMEOUT'
+          ? classified
+          : { reason: 'MODEL_UNAVAILABLE', category: 'client_validation' };
         throw error;
       }
       // When no model was explicitly passed and the default model serves a different operation
@@ -1104,7 +1107,7 @@ export class ModelGateway {
         const attemptId = randomUUID();
         const now = Date.now();
         const job: GenerationJob = { id: randomUUID(), saveToLibrary: true, ...(input.library ? { library: { ...input.library, createNew: !input.library.assetId, assetId: input.library.assetId ?? randomUUID() } } : { projectId }), state: 'queued', modality: input.modality, prompt: input.prompt.trim(), model,
-          ...(model.provider === 'account' ? { providerOrigin: await this.account.identity() } : model.provider === 'opendesign' ? { providerOrigin: await this.cloudOrigin() }
+          ...(model.provider === 'account' ? { providerOrigin: (await this.account.readLocalSessionState()).identity } : model.provider === 'opendesign' ? { providerOrigin: await this.cloudOrigin() }
             : compatibleModel ? { providerOrigin: compatibleOrigin } : {}),
           ...(compatibleModel ? { providerRevision: compatibleRevision } : {}),
           parameters: storedParameters,
@@ -1236,62 +1239,77 @@ export class ModelGateway {
       if (job) this.recordRetryRejection(job, 'resume', err);
       throw err;
     }
-    return this.store.lock(async () => {
-      const job = await this.getJob(id);
-      try {
-        if (!(job.model.provider === 'opendesign' || accountResumableMedia(job)) || !job.remoteId || !/^[a-zA-Z0-9_-]{1,180}$/.test(job.remoteId)) throw new Error('Only an existing Cloud or account media task can be resumed');
-        if (['queued', 'running', 'completed'].includes(job.state)) return job;
-        if (!resumableJob(job)) throw new Error(job.savePending ? 'Use retry_save for retained local outputs' : 'This task cannot be resumed');
-        if (job.projectId && !this.store.projectCatalog().projects.some(project => project.id === job.projectId)) throw new Error('Project not found');
-        if (job.model.provider === 'account') {
-          if (job.providerOrigin !== await this.account.identity()) throw new Error('Account changed; the original task was not resumed');
-          if ((await this.account.summary(false)).state !== 'signed-in') throw new Error('Provider is no longer available');
-        } else {
-          if (job.providerOrigin !== await this.cloudOrigin()) throw new Error('Provider API origin changed; the original task was not resumed');
-          const ctx = await this.cloudContext();
-          const saved = (await this.connections.gatewayConfig()).providers.opendesign ?? {};
-          const rejected = Boolean(ctx.key && saved.keyHash === hash(ctx.key) && saved.verification === 'rejected');
-          if (!ctx.key || saved.enabled === false || !ctx.baseUrl || rejected) throw new Error('Provider is no longer available');
-        }
-        const queueLimit = this.maxQueueDepth();
-        if ((await this.listJobs()).filter(item => ['queued', 'running'].includes(item.state)).length >= queueLimit) throw new Error(`Generation queue is full (${queueLimit} jobs). This resume did not start; the original remote task is unchanged. Retry resume for job ${job.id} once a slot opens.`);
-      } catch (error) {
-        this.recordRetryRejection(job, 'resume', error);
-        throw error;
+    const peek = await this.getJob(id).catch(() => undefined);
+    let recordedRejection = false;
+    try {
+      // Finish any legacy account adoption (`adopt.lock`) and schedule pending revocations before acquiring `workspace.lock`.
+      if (peek?.model.provider === 'account') {
+        await this.account.summary(false);
       }
-      const now = Date.now();
-      job.state = 'queued'; job.phase = 'resuming'; job.attemptKind = 'resume';
-      job.attemptCount = (job.attemptCount ?? 1) + 1; job.attemptId = randomUUID(); job.attemptCreatedAt = now;
-      delete job.startedAt; delete job.workerPid; delete job.nextAttemptAt;
-      job.updatedAt = now; delete job.error; delete job.errorCode;
-      await this.saveJob(job);
-      const retryFields = generationTrackingFields(job);
-      recordMediaGenerationRetryStarted(this.options.tracking, {
-        modality: job.modality,
-        executorKind: 'gateway',
-        providerKind: retryFields.provider_kind,
-        routeChannel: retryFields.route_channel,
-        modelProvider: retryFields.model_provider,
-        modelId: retryFields.model_id,
-        capabilityId: retryFields.capability_id,
-        entrySurface: retryFields.entry_surface,
-        destination: retryFields.destination,
-        generationMode: retryFields.generation_mode,
-        audioKind: retryFields.audio_kind,
-        referenceCount: retryFields.reference_count,
-        isEdit: retryFields.is_edit,
-        accountPlan: retryFields.account_plan,
-        parameters: job.parameters,
-        jobId: job.id,
-        requestId: job.telemetryRequestId,
-        attemptId: job.attemptId,
-        attemptNumber: job.attemptCount,
-        attemptKind: 'resume',
-        previousErrorCode: job.lastErrorCode,
-        previousFailurePhase: job.lastFailurePhase,
-      }, jobTrackingHost(job));
-      return job;
-    });
+      return await this.store.lock(async () => {
+        const job = await this.getJob(id);
+        try {
+          if (!(job.model.provider === 'opendesign' || accountResumableMedia(job)) || !job.remoteId || !/^[a-zA-Z0-9_-]{1,180}$/.test(job.remoteId)) throw new Error('Only an existing Cloud or account media task can be resumed');
+          if (['queued', 'running', 'completed'].includes(job.state)) return job;
+          if (!resumableJob(job)) throw new Error(job.savePending ? 'Use retry_save for retained local outputs' : 'This task cannot be resumed');
+          if (job.projectId && !this.store.projectCatalog().projects.some(project => project.id === job.projectId)) throw new Error('Project not found');
+          if (job.model.provider === 'account') {
+            const localAccount = await this.account.readLocalSessionState();
+            if (job.providerOrigin !== localAccount.identity) throw new Error('Account changed; the original task was not resumed');
+            if (!localAccount.signedIn) throw new Error('Provider is no longer available');
+          } else {
+            if (job.providerOrigin !== await this.cloudOrigin()) throw new Error('Provider API origin changed; the original task was not resumed');
+            const ctx = await this.cloudContext();
+            const saved = (await this.connections.gatewayConfig()).providers.opendesign ?? {};
+            const rejected = Boolean(ctx.key && saved.keyHash === hash(ctx.key) && saved.verification === 'rejected');
+            if (!ctx.key || saved.enabled === false || !ctx.baseUrl || rejected) throw new Error('Provider is no longer available');
+          }
+          const queueLimit = this.maxQueueDepth();
+          if ((await this.listJobs()).filter(item => ['queued', 'running'].includes(item.state)).length >= queueLimit) throw new Error(`Generation queue is full (${queueLimit} jobs). This resume did not start; the original remote task is unchanged. Retry resume for job ${job.id} once a slot opens.`);
+        } catch (error) {
+          this.recordRetryRejection(job, 'resume', error);
+          recordedRejection = true;
+          throw error;
+        }
+        const now = Date.now();
+        job.state = 'queued'; job.phase = 'resuming'; job.attemptKind = 'resume';
+        job.attemptCount = (job.attemptCount ?? 1) + 1; job.attemptId = randomUUID(); job.attemptCreatedAt = now;
+        delete job.startedAt; delete job.workerPid; delete job.nextAttemptAt;
+        job.updatedAt = now; delete job.error; delete job.errorCode;
+        await this.saveJob(job);
+        const retryFields = generationTrackingFields(job);
+        recordMediaGenerationRetryStarted(this.options.tracking, {
+          modality: job.modality,
+          executorKind: 'gateway',
+          providerKind: retryFields.provider_kind,
+          routeChannel: retryFields.route_channel,
+          modelProvider: retryFields.model_provider,
+          modelId: retryFields.model_id,
+          capabilityId: retryFields.capability_id,
+          entrySurface: retryFields.entry_surface,
+          destination: retryFields.destination,
+          generationMode: retryFields.generation_mode,
+          audioKind: retryFields.audio_kind,
+          referenceCount: retryFields.reference_count,
+          isEdit: retryFields.is_edit,
+          accountPlan: retryFields.account_plan,
+          parameters: job.parameters,
+          jobId: job.id,
+          requestId: job.telemetryRequestId,
+          attemptId: job.attemptId,
+          attemptNumber: job.attemptCount,
+          attemptKind: 'resume',
+          previousErrorCode: job.lastErrorCode,
+          previousFailurePhase: job.lastFailurePhase,
+        }, jobTrackingHost(job));
+        return job;
+      });
+    } catch (error) {
+      if (!recordedRejection && peek) {
+        this.recordRetryRejection(peek, 'resume', error);
+      }
+      throw error;
+    }
   }
   async cancel(id: unknown, options?: CancelTrackingOptions) {
     const job = await this.store.lock(async () => {

@@ -1370,6 +1370,22 @@ export class OpenDesignAccount {
     return readSettings<{ id?: string; catalogPlan?: string; catalogRevision?: string; models?: DirectoryModel[] }>(path.join(this.root, 'catalog-snapshot.json'), {});
   }
   async identity() { return (await this.sessionRecord()).id; }
+  /**
+   * Side-effect-free read of the local session identity and sign-in status.
+   * Callers holding `workspace.lock` must run `summary(false)` before acquiring the lock
+   * so legacy credential adoption (`adopt.lock`) and pending revocations never run inside `workspace.lock`.
+   */
+  async readLocalSessionState(): Promise<{ identity?: string; signedIn: boolean }> {
+    const [file, session] = await Promise.all([
+      readSettings<CredentialsFile>(path.join(this.home, 'config.json'), {}),
+      readSettings<{ id?: string }>(path.join(this.root, 'session.json'), {}),
+    ]);
+    const profile = file.profiles?.prod;
+    const identity = session.id;
+    const hasSession = signedInProfile(profile) && Boolean(identity);
+    const rejected = hasSession && this.rejectedKeyId === profile!.controlKeyId;
+    return { identity, signedIn: !this.connecting && hasSession && !rejected };
+  }
   async catalogVerifiedForPlan(plan?: string): Promise<boolean> {
     const target = plan?.trim().toLowerCase();
     if (!target) return false;
@@ -1476,6 +1492,14 @@ export class OpenDesignAccount {
       job.submitIdempotencyKey ?? job.id,
       { references, progress, signal },
       resolveOpenDesignUploadConstraints(job, parameters),
+      {
+        verifyBeforeRetry: async () => {
+          const latestAccess = await this.mediaAccess();
+          if (job.providerOrigin !== await this.identity() || latestAccess?.keyId !== access.keyId) {
+            throw new Error(jobMessages.accountChangedBeforeSubmit);
+          }
+        },
+      },
     ).catch(error => {
       if (error instanceof ReferencePreparationError) throw error;
       // Only AMR API rejections (ProviderError) map to account messages; presigned storage PUT failures stay storage errors.

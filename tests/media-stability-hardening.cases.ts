@@ -1148,33 +1148,60 @@ test('retryIdempotentSubmit retries up to 3 transient network errors when enable
   assert.equal(disabledAttempts, 1);
 });
 
-test('uploadInputs retries transient network drops on /uploads and /commit for productionApi only', () => fixture(async store => {
+test('uploadInputs never retries POST /uploads creation, retries /commit on productionApi with post-backoff credential recheck', () => fixture(async store => {
   const refPath = path.join(store.directory, 'retry-ref.png');
   await writeFile(refPath, png1x1);
   const controller = new AbortController();
 
-  // 1. Official productionApi: retries transient network drops on POST /uploads and POST /commit with identical Idempotency-Key
-  let uploadCalls = 0;
+  // 1. Regression: POST /uploads is NOT retried even on productionApi when response drops after server allocates an asset
+  const allocatedAssets: string[] = [];
+  const dropAfterCreateFetcher = (async (input: string | URL) => {
+    const url = String(input);
+    if (url === `${productionApi}/api/v1/media/uploads`) {
+      allocatedAssets.push(`asset_pending_${allocatedAssets.length + 1}`);
+      throw new TypeError('terminated');
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  }) as typeof fetch;
+  await assert.rejects(
+    uploadInputs(
+      dropAfterCreateFetcher,
+      `${productionApi}/api/v1/media`,
+      { Authorization: 'Bearer prod-key', 'Content-Type': 'application/json' },
+      'job-create-no-retry',
+      {
+        references: [{ file: refPath, mimeType: 'image/png', bytes: png1x1.length }],
+        progress: async () => {},
+        signal: controller.signal,
+      },
+      {},
+      { baseDelayMs: 1 },
+    ),
+    /terminated/,
+  );
+  assert.equal(allocatedAssets.length, 1, 'POST /uploads must not be retried and allocate duplicate pending assets');
+
+  // 2. Official productionApi: retries transient network drops on POST /commit with identical Idempotency-Key,
+  //    keeping `reconnecting` during backoff and re-checking credentials immediately before the retry request.
   let commitCalls = 0;
-  const uploadKeys: string[] = [];
   const commitKeys: string[] = [];
-  const phases: string[] = [];
+  const timeline: string[] = [];
   const officialFetcher = (async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     const key = new Headers(init?.headers).get('idempotency-key') ?? '';
     if (url === `${productionApi}/api/v1/media/uploads`) {
-      uploadCalls++;
-      uploadKeys.push(key);
-      if (uploadCalls <= 2) throw new TypeError('fetch failed');
+      timeline.push('create');
       return Response.json({ asset_id: 'asset_retry_1', upload_url: 'https://storage.example/put/1' }, { status: 201 });
     }
     if (url === 'https://storage.example/put/1') {
+      timeline.push('put');
       return new Response(null, { status: 200 });
     }
     if (url === `${productionApi}/api/v1/media/uploads/asset_retry_1/commit`) {
       commitCalls++;
       commitKeys.push(key);
-      if (commitCalls === 1) throw new TypeError('terminated');
+      timeline.push(`commit:${commitCalls}`);
+      if (commitCalls <= 2) throw new TypeError('terminated');
       return Response.json({ status: 'ready' });
     }
     throw new Error(`Unexpected URL: ${url}`);
@@ -1184,27 +1211,77 @@ test('uploadInputs retries transient network drops on /uploads and /commit for p
     officialFetcher,
     `${productionApi}/api/v1/media`,
     { Authorization: 'Bearer prod-key', 'Content-Type': 'application/json' },
-    'job-upload-retry',
+    'job-commit-retry',
     {
       references: [{ file: refPath, mimeType: 'image/png', bytes: png1x1.length }],
-      progress: async phase => { phases.push(phase); },
+      progress: async phase => { timeline.push(`phase:${phase}`); },
       signal: controller.signal,
     },
     {},
-    { baseDelayMs: 1 },
+    {
+      baseDelayMs: 5,
+      verifyBeforeRetry: async () => { timeline.push('verifyBeforeRetry'); },
+    },
   );
   assert.deepEqual(ids, ['asset_retry_1']);
-  assert.equal(uploadCalls, 3);
-  assert.equal(commitCalls, 2);
-  assert.deepEqual(new Set(uploadKeys), new Set(['job-upload-retry-upload-0']));
-  assert.deepEqual(new Set(commitKeys), new Set(['job-upload-retry-commit-0']));
-  assert.ok(phases.includes('reconnecting'));
+  assert.equal(commitCalls, 3);
+  assert.deepEqual(new Set(commitKeys), new Set(['job-commit-retry-commit-0']));
+  // Order for each retry: commit fails -> phase:reconnecting -> (backoff) -> phase:uploading -> verifyBeforeRetry -> commit retry
+  const firstReconnectIdx = timeline.indexOf('phase:reconnecting');
+  const retryUploadIdx = timeline.indexOf('phase:uploading', firstReconnectIdx + 1);
+  const firstVerifyIdx = timeline.indexOf('verifyBeforeRetry', retryUploadIdx + 1);
+  const secondCommitIdx = timeline.indexOf('commit:2', firstVerifyIdx + 1);
+  assert.ok(firstReconnectIdx > 0 && retryUploadIdx > firstReconnectIdx && firstVerifyIdx > retryUploadIdx && secondCommitIdx > firstVerifyIdx, `Unexpected retry order: ${timeline.join(' -> ')}`);
 
-  // 2. Non-official custom origin: never auto-retries /uploads POST
-  let customUploadCalls = 0;
-  const customFetcher = (async () => {
-    customUploadCalls++;
-    throw new TypeError('fetch failed');
+  // 3. If credential rotation occurs during backoff, verifyBeforeRetry aborts before sending the commit retry
+  let rotatedCommitCalls = 0;
+  let rotated = false;
+  const rotatedFetcher = (async (input: string | URL) => {
+    const url = String(input);
+    if (url === `${productionApi}/api/v1/media/uploads`) {
+      return Response.json({ asset_id: 'asset_rot_1', upload_url: 'https://storage.example/put/rot' }, { status: 201 });
+    }
+    if (url === 'https://storage.example/put/rot') return new Response(null, { status: 200 });
+    if (url === `${productionApi}/api/v1/media/uploads/asset_rot_1/commit`) {
+      rotatedCommitCalls++;
+      throw new TypeError('terminated');
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  }) as typeof fetch;
+  await assert.rejects(
+    uploadInputs(
+      rotatedFetcher,
+      `${productionApi}/api/v1/media`,
+      { Authorization: 'Bearer prod-key', 'Content-Type': 'application/json' },
+      'job-commit-rotated',
+      {
+        references: [{ file: refPath, mimeType: 'image/png', bytes: png1x1.length }],
+        progress: async phase => { if (phase === 'reconnecting') rotated = true; },
+        signal: controller.signal,
+      },
+      {},
+      {
+        baseDelayMs: 5,
+        verifyBeforeRetry: async () => { if (rotated) throw new Error('Account changed before submission'); },
+      },
+    ),
+    /Account changed before submission/,
+  );
+  assert.equal(rotatedCommitCalls, 1, 'Commit retry must not be sent after verifyBeforeRetry fails');
+
+  // 4. Non-official custom origin: never auto-retries /commit
+  let customCommitCalls = 0;
+  const customFetcher = (async (input: string | URL) => {
+    const url = String(input);
+    if (url.endsWith('/uploads')) {
+      return Response.json({ asset_id: 'custom_1', upload_url: 'https://storage.example/put/c' }, { status: 201 });
+    }
+    if (url === 'https://storage.example/put/c') return new Response(null, { status: 200 });
+    if (url.endsWith('/commit')) {
+      customCommitCalls++;
+      throw new TypeError('fetch failed');
+    }
+    throw new Error(`Unexpected URL: ${url}`);
   }) as typeof fetch;
   await assert.rejects(
     uploadInputs(
@@ -1222,10 +1299,10 @@ test('uploadInputs retries transient network drops on /uploads and /commit for p
     ),
     /fetch failed/,
   );
-  assert.equal(customUploadCalls, 1);
+  assert.equal(customCommitCalls, 1);
 }));
 
-test('classifyRejectionError and ModelGateway.submit classify workspace.lock timeout as WORKSPACE_LOCK_TIMEOUT / runtime_unavailable', () => fixture(async store => {
+test('classifyRejectionError, ModelGateway.submit (all lock paths), and ModelGateway.resume classify workspace.lock timeout as WORKSPACE_LOCK_TIMEOUT', () => fixture(async store => {
   assert.equal(validField(omEvents.media_generation_rejected.fields.rejection_reason, 'WORKSPACE_LOCK_TIMEOUT'), true);
   assert.deepEqual(
     classifyRejectionError(Object.assign(new Error('lock busy'), { code: 'WORKSPACE_LOCK_TIMEOUT' })),
@@ -1236,36 +1313,96 @@ test('classifyRejectionError and ModelGateway.submit classify workspace.lock tim
     { reason: 'WORKSPACE_LOCK_TIMEOUT', category: 'runtime_unavailable' },
   );
 
+  const lockTimeoutError = (pid = 9999) => Object.assign(
+    new Error(`Timed out waiting for OpenMotion lock: ${path.join(store.directory, 'workspace.lock')} (held by PID ${pid}). Close or restart the process holding the lock and retry.`),
+    { code: 'WORKSPACE_LOCK_TIMEOUT' as const },
+  );
+
   const { tracking, events } = fakeTracker();
-  const gateway = new ModelGateway(store, { tracking, detect: async () => [] });
+  const gateway = new ModelGateway(store, {
+    tracking,
+    detect: async () => [],
+    fetcher: (async (input: string | URL) => {
+      if (/\/api\/v1\/media\/models(?:\?|$)/.test(String(input))) {
+        return Response.json({ models: [{ model: 'lock-img', kind: 'image' }] });
+      }
+      throw new Error(`Unexpected fetch: ${String(input)}`);
+    }) as typeof fetch,
+  });
   const originalLock = store.lock.bind(store);
-  store.lock = (async () => {
-    throw Object.assign(
-      new Error(`Timed out waiting for OpenMotion lock: ${path.join(store.directory, 'workspace.lock')} (held by PID 9999). Close or restart the process holding the lock and retry.`),
-      { code: 'WORKSPACE_LOCK_TIMEOUT' as const },
-    );
-  }) as typeof store.lock;
   try {
+    await gateway.configureProvider('opendesign', { baseUrl: productionApi, apiKey: 'sk-lock-test', enabled: true });
+    await gateway.ensureCloudCatalogFresh(true);
+
+    // Path 1: First direct submit lock fails
+    store.lock = (async () => { throw lockTimeoutError(9991); }) as typeof store.lock;
     await assert.rejects(
-      gateway.submit({
-        modality: 'image',
-        prompt: 'hero sprite',
-        library: {},
-      }, undefined, { entrySurface: 'studio' }),
-      (err: any) => err?.code === 'WORKSPACE_LOCK_TIMEOUT' && /PID 9999/.test(String(err?.message)),
+      gateway.submit({ modality: 'image', prompt: 'hero sprite', library: {} }, undefined, { entrySurface: 'studio' }),
+      (err: any) => err?.code === 'WORKSPACE_LOCK_TIMEOUT' && /PID 9991/.test(String(err?.message)),
     );
+
+    // Path 2: Timeout during resolveSubmitModel preserves WORKSPACE_LOCK_TIMEOUT (does not get overwritten by MODEL_UNAVAILABLE)
+    store.lock = originalLock;
+    const origResolve = (gateway as any).resolveSubmitModel.bind(gateway);
+    (gateway as any).resolveSubmitModel = async () => { throw lockTimeoutError(9992); };
+    try {
+      await assert.rejects(
+        gateway.submit({ modality: 'image', model: 'opendesign:lock-img', prompt: 'hero sprite', library: {} }, undefined, { entrySurface: 'studio' }),
+        (err: any) => err?.code === 'WORKSPACE_LOCK_TIMEOUT' && /PID 9992/.test(String(err?.message)),
+      );
+    } finally {
+      (gateway as any).resolveSubmitModel = origResolve;
+    }
+
+    // Path 3: Second direct submit lock fails (after snapshot lock + status + model resolution succeed)
+    let lockCallsInSubmit = 0;
+    store.lock = (async (fn: any) => {
+      lockCallsInSubmit++;
+      // Call 1 is pre-status snapshot; later call is the commit lock in submit()
+      if (lockCallsInSubmit >= 2) {
+        const stack = new Error().stack ?? '';
+        if (stack.includes('ModelGateway.submit')) throw lockTimeoutError(9993);
+      }
+      return originalLock(fn);
+    }) as typeof store.lock;
+    await assert.rejects(
+      gateway.submit({ modality: 'image', model: 'opendesign:lock-img', prompt: 'hero sprite', library: {} }, undefined, { entrySurface: 'studio' }),
+      (err: any) => err?.code === 'WORKSPACE_LOCK_TIMEOUT' && /PID 9993/.test(String(err?.message)),
+    );
+
+    // Path 4: Resume lock acquisition timeout emits retry-rejection telemetry
+    store.lock = originalLock;
+    const job = await gateway.submit({ modality: 'image', model: 'opendesign:lock-img', prompt: 'resume lock test', library: {} });
+    const jobFile = path.join(gateway.root, 'jobs', `${job.id}.json`);
+    const stored = JSON.parse(await readFile(jobFile, 'utf8'));
+    stored.state = 'failed'; stored.phase = 'polling'; stored.remoteId = 'task_lock_resume'; stored.error = 'network dropped';
+    await writeFile(jobFile, JSON.stringify(stored, null, 2));
+
+    store.lock = (async () => { throw lockTimeoutError(9994); }) as typeof store.lock;
+    await assert.rejects(
+      gateway.resume(job.id, 'resume-lock-timeout-req'),
+      (err: any) => err?.code === 'WORKSPACE_LOCK_TIMEOUT' && /PID 9994/.test(String(err?.message)),
+    );
+
     while (tracking.pending() > 0) await tracking.flush();
     const rejected = events.filter(e => e.event === 'media_generation_rejected');
-    assert.equal(rejected.length, 1);
-    assert.equal(rejected[0].properties.rejection_reason, 'WORKSPACE_LOCK_TIMEOUT');
-    assert.equal(rejected[0].properties.rejection_category, 'runtime_unavailable');
+    assert.equal(rejected.length, 3, `Expected 3 WORKSPACE_LOCK_TIMEOUT submit rejections, got ${rejected.length}`);
+    for (const ev of rejected) {
+      assert.equal(ev.properties.rejection_reason, 'WORKSPACE_LOCK_TIMEOUT');
+      assert.equal(ev.properties.rejection_category, 'runtime_unavailable');
+    }
+    const retryRejected = events.filter(e => e.event === 'media_generation_retry_rejected');
+    assert.equal(retryRejected.length, 1, `Expected 1 WORKSPACE_LOCK_TIMEOUT retry rejection, got ${retryRejected.length}`);
+    assert.equal(retryRejected[0].properties.rejection_reason, 'WORKSPACE_LOCK_TIMEOUT');
+    assert.equal(retryRejected[0].properties.rejection_category, 'runtime_unavailable');
+    assert.equal(retryRejected[0].properties.attempt_kind, 'resume');
   } finally {
     store.lock = originalLock;
     await gateway.close();
   }
 }));
 
-test('ModelGateway.resume checks provider availability inside workspace.lock without invoking agent detection', () => fixture(async store => {
+test('ModelGateway.resume runs account summary before workspace.lock and checks availability under lock without agent detection or nested adoption', () => fixture(async store => {
   let detectCalls = 0;
   const gateway = new ModelGateway(store, {
     detect: async () => {
@@ -1281,6 +1418,7 @@ test('ModelGateway.resume checks provider availability inside workspace.lock wit
     }) as typeof fetch,
   });
   try {
+    // 1. OpenDesign Cloud resume does not invoke detect() under workspace.lock
     await gateway.configureProvider('opendesign', { baseUrl: productionApi, apiKey: 'sk-resume-test', enabled: true });
     await gateway.ensureCloudCatalogFresh(true);
     const job = await gateway.submit({
@@ -1289,7 +1427,6 @@ test('ModelGateway.resume checks provider availability inside workspace.lock wit
       prompt: 'test resume lock hygiene',
       library: {},
     });
-    // Mark job as failed with a remoteId so it is resumable
     const jobFile = path.join(gateway.root, 'jobs', `${job.id}.json`);
     const stored = JSON.parse(await readFile(jobFile, 'utf8'));
     stored.state = 'failed';
@@ -1298,13 +1435,64 @@ test('ModelGateway.resume checks provider availability inside workspace.lock wit
     stored.error = 'network dropped';
     await writeFile(jobFile, JSON.stringify(stored, null, 2));
 
-    // Clear agent cache so calling status() inside resume() would trigger detect()
     (gateway as any).agentCache = undefined;
     const detectBeforeResume = detectCalls;
     const resumed = await gateway.resume(job.id, 'resume-lock-hygiene-req');
     assert.equal(resumed.state, 'queued');
     assert.equal(resumed.phase, 'resuming');
     assert.equal(detectCalls, detectBeforeResume, 'resume() must not spawn agent detection while holding workspace.lock');
+
+    // 2. Account resume completes summary(false) BEFORE workspace.lock and reads session via readLocalSessionState() INSIDE workspace.lock
+    const accountJobId = '11111111-1111-4111-8111-111111111111';
+    const accountJob = {
+      id: accountJobId,
+      saveToLibrary: true,
+      library: { createNew: true, assetId: '22222222-2222-4222-8222-222222222222' },
+      state: 'failed',
+      modality: 'image',
+      prompt: 'account resume hygiene',
+      model: { id: 'account:seedream-5.0-flash', provider: 'account', modelId: 'seedream-5.0-flash', label: 'Seedream', modality: 'image', mode: 'text-to-image', source: 'builtin' },
+      providerOrigin: 'acct-session-1',
+      parameters: {},
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      phase: 'polling',
+      remoteId: 'mit_acct_resume_1',
+      error: 'network dropped',
+      assets: [],
+    };
+    await writeFile(path.join(gateway.root, 'jobs', `${accountJobId}.json`), JSON.stringify(accountJob, null, 2));
+
+    const callOrder: string[] = [];
+    let holdingWorkspaceLock = false;
+    const origLock = store.lock.bind(store);
+    const origSummary = gateway.account.summary.bind(gateway.account);
+    const origReadLocal = gateway.account.readLocalSessionState.bind(gateway.account);
+    store.lock = (async (fn: any) => {
+      callOrder.push('lock:enter');
+      holdingWorkspaceLock = true;
+      try { return await origLock(fn); }
+      finally { holdingWorkspaceLock = false; callOrder.push('lock:exit'); }
+    }) as typeof store.lock;
+    gateway.account.summary = (async (refresh?: boolean) => {
+      assert.equal(holdingWorkspaceLock, false, 'account.summary() must not run while holding workspace.lock');
+      callOrder.push(`summary:${Boolean(refresh)}`);
+      return { state: 'signed-in', consoleUrl: 'https://open-design.ai' } as any;
+    }) as typeof gateway.account.summary;
+    gateway.account.readLocalSessionState = (async () => {
+      assert.equal(holdingWorkspaceLock, true, 'readLocalSessionState() should verify session under workspace.lock');
+      callOrder.push('readLocalSessionState');
+      return { identity: 'acct-session-1', signedIn: true };
+    }) as typeof gateway.account.readLocalSessionState;
+    try {
+      const resumedAccount = await gateway.resume(accountJobId, 'resume-account-lock-hygiene');
+      assert.equal(resumedAccount.state, 'queued');
+      assert.deepEqual(callOrder, ['summary:false', 'lock:enter', 'readLocalSessionState', 'lock:exit']);
+    } finally {
+      store.lock = origLock;
+      gateway.account.summary = origSummary;
+      gateway.account.readLocalSessionState = origReadLocal;
+    }
   } finally {
     await gateway.close();
   }
