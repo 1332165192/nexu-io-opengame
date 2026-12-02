@@ -23,7 +23,7 @@ import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
 import { FableCollectionSpotlight } from '../motion/FableShowcasePrimitives';
 import { FABLE_5_2_HUB_ID } from '../motion/model-hubs/fableCollection';
 import { GameCommunityFeed } from '../motion/game/GameCommunityFeed';
-import { hasUnseenCommunityItems } from '../motion/game/gameCommunityFeedData';
+import { consumeCommunityTabRequest, hasUnseenCommunityItems } from '../motion/game/gameCommunityFeedData';
 import { GameLeaderboards } from '../motion/game/GameLeaderboards';
 import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
@@ -1141,7 +1141,8 @@ export function ModeResourceShowcase({
 
   useEffect(() => {
     if (!active || mode.id !== 'game' || !browseGameTemplates) return;
-    setActiveFilter('all');
+    // An entry elsewhere (the Explore banner) may have asked for the Community tab.
+    setActiveFilter(consumeCommunityTabRequest() ? 'community' : 'all');
     commitGameQuery('');
     setGameSort('relevance');
     const frame = requestAnimationFrame(() => scrollToShowcase('templates', true));
@@ -2487,6 +2488,9 @@ export function ModeResourceShowcase({
         )}
         {mode.id === 'game' && activeFilter === 'community' ? (
           <GameCommunityFeed
+            games={publishedGameTemplates}
+            getGameTitle={game => localizedGameTitle(game, locale)}
+            onPlayGame={game => playShowcaseGame(game)}
             onCreate={({ prompt }) => {
               // Seed the composer and leave sending to the reader, who usually wants to adjust the brief first.
               onPickPrompt(prompt, { optionsPatch: { gameTemplate: null }, clearGameAttachments: true });

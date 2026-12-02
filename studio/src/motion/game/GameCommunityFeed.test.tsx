@@ -80,8 +80,7 @@ it('marks self-reported amounts and links every card to its original', () => {
   expect(card.textContent).toContain('1.2K');
   const link = card.querySelector('a.om-game-community-open')!;
   expect(link.getAttribute('href')).toBe('https://example.com/newest');
-  expect(link.getAttribute('target')).toBe('_blank');
-  expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  expect(card.querySelector('a.om-game-community-source')!.getAttribute('rel')).toBe('noopener noreferrer');
   expect(document.querySelector('[data-community-item="policy"]')!.textContent).not.toContain('Self-reported');
 });
 
@@ -105,7 +104,7 @@ it('seeds the composer from an item without sending its text to tracking', () =>
 });
 
 it('reports opening the original with the item position', () => {
-  click(document.querySelector('[data-community-item="older"] a')!);
+  click(document.querySelector('[data-community-item="older"] a.om-game-community-source')!);
   const packet = packets().find(row => row.properties.element === 'open_news_source')!;
   expect(packet.properties).toMatchObject({ news_item_id: 'older', news_type: 'earnings', news_source_type: 'primary', position: 3 });
 });
@@ -127,24 +126,44 @@ it('shows a post\'s pictures as a link to the original, loaded without a referre
   expect(document.querySelector('[data-community-item="older"] .om-game-community-gallery')).toBeNull();
 });
 
-it('follows a community, keeps it for the next visit and narrows the feed to followed ones', () => {
+it('follows a community, keeps it for the next visit and does not overwrite a follow made in another tab', () => {
   localStorage.removeItem('openmotion.game.community.following');
-  click(button('Following'));
-  expect(cards()).toEqual([]);
-  expect(document.body.textContent).toContain('Follow a community to build your own feed.');
   const row = [...document.querySelectorAll('.om-game-community-follow-row')].find(node => node.textContent?.includes('WeChat Mini Games'))!;
   click(row.querySelector('.om-game-community-follow')!);
-  expect(cards()).toEqual(['policy']);
+  expect(row.querySelector('.om-game-community-follow')!.getAttribute('aria-pressed')).toBe('true');
   expect(JSON.parse(localStorage.getItem('openmotion.game.community.following')!)).toEqual(['wechat']);
-  const packet = packets().find(row => row.properties.element === 'follow_community')!;
+  const packet = packets().find(entry => entry.properties.element === 'follow_community')!;
   expect(packet.properties).toMatchObject({ area: 'game_community', filter_value: 'wechat', selected: true });
   expect(validProperties(studioEvents, packet.event, packet.properties)).toBe(true);
-  // A follow made in another tab is kept when this tab follows something else.
   localStorage.setItem('openmotion.game.community.following', JSON.stringify(['wechat', 'steam']));
   const web = [...document.querySelectorAll('.om-game-community-follow-row')].find(node => node.textContent?.includes('Web'))!;
   click(web.querySelector('.om-game-community-follow')!);
   expect(JSON.parse(localStorage.getItem('openmotion.game.community.following')!).sort()).toEqual(['steam', 'web', 'wechat']);
   localStorage.removeItem('openmotion.game.community.following');
+});
+
+it('narrows the feed to a community picked in the rail and clears it from the chip', () => {
+  const row = [...document.querySelectorAll('.om-game-community-follow-row')].find(node => node.textContent?.includes('WeChat Mini Games'))!;
+  click(row.querySelector('.om-game-community-follow-main')!);
+  expect(cards()).toEqual(['policy']);
+  click(document.querySelector('[data-community-chip]')!);
+  expect(cards()).toEqual(['newest', 'policy', 'older']);
+});
+
+it('likes a post on OpenGame, keeps the mark and reports it without the title', () => {
+  localStorage.removeItem('openmotion.game.community.liked');
+  const like = document.querySelector('[data-community-item="policy"] .om-game-community-like')!;
+  click(like);
+  expect(like.getAttribute('aria-pressed')).toBe('true');
+  expect(JSON.parse(localStorage.getItem('openmotion.game.community.liked')!)).toEqual(['policy']);
+  const packet = packets().find(entry => entry.properties.element === 'like_post')!;
+  expect(packet.properties).toMatchObject({ news_item_id: 'policy', selected: true, position: 2 });
+  expect(validProperties(studioEvents, packet.event, packet.properties)).toBe(true);
+  localStorage.removeItem('openmotion.game.community.liked');
+});
+
+it('keeps the English title of a post written in English for every reader', () => {
+  expect(document.querySelector('[data-community-item="newest"] .om-game-community-open')!.textContent).toBe('Title newest');
 });
 
 it('picks a hot topic to narrow the feed and clears it from the chip', () => {
@@ -170,4 +189,30 @@ it('ranks hot posts beside the feed, links them to the original and switches to 
   expect(document.querySelector('.om-game-community-topic')!.textContent).toContain('Steam review queue and new rules');
   const packet = packets().find(row => row.properties.element === 'filter_option' && row.properties.filter_value === 'board-topics')!;
   expect(validProperties(studioEvents, packet.event, packet.properties)).toBe(true);
+});
+
+it('opens a post inside the tab with related posts and reactions, then returns to the feed', () => {
+  localStorage.removeItem('openmotion.game.community.reactions');
+  click(document.querySelector('[data-community-item="newest"] .om-game-community-open')!);
+  const detail = document.querySelector('[data-community-detail="newest"]')!;
+  expect(detail).toBeTruthy();
+  expect(cards()).toEqual([]);
+  expect(detail.querySelector('.om-game-community-post-title')!.textContent).toBe('Title newest');
+  expect(detail.querySelector('.om-game-community-post-source')!.getAttribute('href')).toBe('https://example.com/newest');
+  expect([...detail.querySelectorAll('[data-related-post]')].map(node => node.getAttribute('data-related-post'))).toEqual(['older']);
+  const open = packets().find(entry => entry.properties.element === 'open_post')!;
+  expect(open.properties).toMatchObject({ news_item_id: 'newest', position: 1 });
+
+  click(detail.querySelector('[data-reaction="fire"]')!);
+  expect(detail.querySelector('[data-reaction="fire"]')!.getAttribute('aria-pressed')).toBe('true');
+  expect(JSON.parse(localStorage.getItem('openmotion.game.community.reactions')!)).toEqual({ newest: ['fire'] });
+  const reaction = packets().find(entry => entry.properties.element === 'react_post')!;
+  expect(reaction.properties).toMatchObject({ news_item_id: 'newest', filter_value: 'fire', selected: true });
+  for (const row of packets()) expect(validProperties(studioEvents, row.event, row.properties), JSON.stringify(row)).toBe(true);
+
+  click(detail.querySelector('[data-related-post="older"]')!);
+  expect(document.querySelector('[data-community-detail="older"]')).toBeTruthy();
+  click(button('Back to the feed'));
+  expect(cards()).toEqual(['newest', 'policy', 'older']);
+  localStorage.removeItem('openmotion.game.community.reactions');
 });
