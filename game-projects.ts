@@ -1358,9 +1358,9 @@ export class GameProjects {
     const { dir } = await this.locate(id, true); await rm(dir, { recursive: true });
     const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {}); delete state[id]; await saveJson(path.join(this.root, '.state.json'), state); return { deleted: true, id };
   }); }
-  async detail(id: string) { const game = await this.get(id); return { ...game, files: await this.files(id) }; }
+  async detail(id: string) { const game = await this.get(id); return { ...game, files: await inventory((await this.locate(id)).dir) }; }
   /** A game's files with their sizes: from its Shelf project in the cloud, from its folder otherwise. */
-  private async files(id: string): Promise<{ path: string; bytes: number }[]> {
+  async files(id: string): Promise<{ path: string; bytes: number }[]> {
     const { dir, source } = await this.locate(id);
     const shelf = source === 'mine' ? gameShelf() : null;
     const project = shelf ? await this.shelfProject(id) : undefined;
@@ -2306,7 +2306,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
     if (parts.length === 1) { if (req.method === 'GET') return json(200,await service.get(id)); if (req.method === 'DELETE') return json(200,await service.delete(id)); }
     if (action === 'trailer' && !rest.length && req.method==='GET')return json(200,await service.trailer(id));
     if (action === 'handoff' && !rest.length && req.method==='GET')return json(200,await service.handoff(id));
-    if (action === 'files' && !rest.length && req.method==='GET')return json(200,{ files: (await service.detail(id)).files });
+    if (action === 'files' && !rest.length && req.method==='GET')return json(200,{ files: await service.files(id) });
     if (action === 'export' && !rest.length && req.method === 'GET') {
       const archive = await service.exportZip(id);
       res.writeHead(200, {

@@ -124,6 +124,22 @@ describe('cloud bridge requests', () => {
     });
     assert.notEqual(turn.status, 200, 'a teammate cannot send to the conversation');
     assert.ok(existsSync(cloudDataDir(dataDir, { workspaceId: WORKSPACE_A, userId: USER_2 })));
+
+    const made = await asUser(USER_1, '/cloud-api/games', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ prompt: 'A small space racer', genre: 'racing', style: 'pixel', setting: 'space', multiplayer: false }),
+    });
+    assert.equal(made.status, 201, await made.clone().text());
+    const { game } = (await made.json()) as { game: { id: string } };
+    const gamesOf = async (userId: string) =>
+      ((await (await asUser(userId, '/cloud-api/games')).json()) as { games: Array<{ id: string }> }).games.map(item => item.id);
+    assert.ok((await gamesOf(USER_1)).includes(game.id));
+    assert.ok(!(await gamesOf(USER_2)).includes(game.id), 'a teammate does not see the game in My games');
+    assert.equal((await asUser(USER_1, `/cloud-api/games/${game.id}/files`)).status, 200);
+    for (const url of [`/cloud-api/games/${game.id}/card`, `/cloud-api/games/${game.id}/files`]) {
+      assert.equal((await asUser(USER_2, url)).status, 404, `${url} for a teammate`);
+    }
   });
 
   it('serves the game catalog and the Agent runtime directory', async () => {

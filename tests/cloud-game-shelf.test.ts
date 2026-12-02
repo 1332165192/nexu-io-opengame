@@ -68,6 +68,12 @@ test('in the cloud the starter files go to one Shelf project and the game folder
     assert.deepEqual(await games.shelfProject(game.id), { projectId: 'p-1' });
     assert.equal(game.status, 'draft');
 
+    // Renaming a cloud game changes its record only: the page in Shelf belongs to the Agent sandbox.
+    const renamed = await games.rename(game.id, 'Star Racer');
+    assert.equal(renamed.title, 'Star Racer');
+    assert.equal(shelf.calls.length, 1, 'renaming does not write to Shelf');
+    assert.deepEqual(await readdir(path.join(store.directory, 'games', game.id)), ['game.json']);
+
     const delivered = await games.recordShelfDelivery(game.id, 'digest-1', true);
     assert.equal(delivered.status, 'ready');
     assert.deepEqual(await games.shelfProject(game.id), { projectId: 'p-1', filesDigest: 'digest-1' });
@@ -235,13 +241,13 @@ test('a conversation lists and opens its game files from Shelf, and the game API
     await assert.rejects(openTaskWorkspaceFile(roots, `game:${game.id}`, '../game.json'), /INVALID_FILE_PATH/);
     await assert.rejects(openTaskWorkspaceFile(roots, 'game:someone-elses-game', 'index.html'), /FILE_ROOT_NOT_FOUND/);
 
-    assert.deepEqual((await games.detail(game.id)).files, [
+    assert.deepEqual(await games.files(game.id), [
       { path: 'assets/ship.png', bytes: 8 }, { path: 'index.html', bytes: 17 }, { path: 'src/main.js', bytes: source.length },
     ]);
 
     down = true;
     await assert.rejects(listTaskWorkspaceEntries(roots), new RegExp(GAME_FILES_UNAVAILABLE));
-    await assert.rejects(games.detail(game.id), (error: unknown) => error instanceof GameError && error.status === 503);
+    await assert.rejects(games.files(game.id), (error: unknown) => error instanceof GameError && error.status === 503);
   } finally {
     setGameShelfForTesting(undefined);
   }
