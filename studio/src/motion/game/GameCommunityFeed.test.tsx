@@ -216,3 +216,28 @@ it('opens a post inside the tab with related posts and reactions, then returns t
   expect(cards()).toEqual(['newest', 'policy', 'older']);
   localStorage.removeItem('openmotion.game.community.reactions');
 });
+
+it('shows the topic as a hashtag on the card, narrows the feed from it and lets the reader follow the topic', () => {
+  localStorage.removeItem('openmotion.game.community.followedTopics');
+  const hashtag = document.querySelector('[data-community-item="newest"] [data-hashtag="steam-rules"]')!;
+  expect(hashtag.textContent).toBe('#Steam review queue and new rules');
+  click(hashtag);
+  expect(cards()).toEqual(['newest']);
+  const follow = document.querySelector('[data-follow-topic]')!;
+  click(follow);
+  expect(follow.getAttribute('aria-pressed')).toBe('true');
+  expect(JSON.parse(localStorage.getItem('openmotion.game.community.followedTopics')!)).toEqual(['steam-rules']);
+  const packet = packets().filter(entry => entry.properties.element === 'follow_community').pop()!;
+  expect(packet.properties).toMatchObject({ filter_value: 'topic-steam-rules', selected: true });
+  expect(validProperties(studioEvents, packet.event, packet.properties)).toBe(true);
+  localStorage.removeItem('openmotion.game.community.followedTopics');
+});
+
+it('lets a reader react to a post straight from its card', () => {
+  localStorage.removeItem('openmotion.game.community.reactions');
+  const reaction = document.querySelector('[data-community-item="policy"] [data-reaction="love"]')!;
+  click(reaction);
+  expect(reaction.getAttribute('aria-pressed')).toBe('true');
+  expect(cards()).toEqual(['newest', 'policy', 'older']);
+  localStorage.removeItem('openmotion.game.community.reactions');
+});

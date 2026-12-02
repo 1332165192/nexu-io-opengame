@@ -62,12 +62,12 @@
     "Play a related game": "相关游戏，立即玩",
     "Play now (game community)": "立即玩",
     "Related posts": "相关帖子",
-    "Thumbs up (game community)": "赞同",
-    "Fire (game community)": "太火了",
-    "Funny (game community)": "好笑",
-    "Makes me think (game community)": "有启发",
-    "Congrats (game community)": "恭喜",
-    "Money (game community)": "赚到了"
+    "Love it (game community)": "喜欢",
+    "One of a kind (game community)": "独一份",
+    "Mind blown (game community)": "大开眼界",
+    "Well done (game community)": "厉害",
+    "On fire (game community)": "太火了",
+    "Money maker (game community)": "能赚钱"
   },
   "ja": {
     "Community (game community)": "コミュニティ",
@@ -132,12 +132,12 @@
     "Play a related game": "関連ゲームをプレイ",
     "Play now (game community)": "今すぐプレイ",
     "Related posts": "関連する投稿",
-    "Thumbs up (game community)": "いいね",
-    "Fire (game community)": "熱い",
-    "Funny (game community)": "笑える",
-    "Makes me think (game community)": "考えさせられる",
-    "Congrats (game community)": "おめでとう",
-    "Money (game community)": "稼げる"
+    "Love it (game community)": "大好き",
+    "One of a kind (game community)": "唯一無二",
+    "Mind blown (game community)": "衝撃",
+    "Well done (game community)": "お見事",
+    "On fire (game community)": "熱い",
+    "Money maker (game community)": "稼げる"
   },
   "ko": {
     "Community (game community)": "커뮤니티",
@@ -202,12 +202,12 @@
     "Play a related game": "관련 게임 플레이",
     "Play now (game community)": "지금 플레이",
     "Related posts": "관련 게시물",
-    "Thumbs up (game community)": "좋아요",
-    "Fire (game community)": "핫해요",
-    "Funny (game community)": "웃겨요",
-    "Makes me think (game community)": "생각하게 돼요",
-    "Congrats (game community)": "축하해요",
-    "Money (game community)": "돈 되네요"
+    "Love it (game community)": "마음에 들어요",
+    "One of a kind (game community)": "독특해요",
+    "Mind blown (game community)": "놀라워요",
+    "Well done (game community)": "대단해요",
+    "On fire (game community)": "핫해요",
+    "Money maker (game community)": "돈 되네요"
   },
   "de": {
     "Community (game community)": "Community",
@@ -272,12 +272,12 @@
     "Play a related game": "Ein verwandtes Spiel spielen",
     "Play now (game community)": "Jetzt spielen",
     "Related posts": "Verwandte Beiträge",
-    "Thumbs up (game community)": "Daumen hoch",
-    "Fire (game community)": "Heiß",
-    "Funny (game community)": "Lustig",
-    "Makes me think (game community)": "Regt zum Nachdenken an",
-    "Congrats (game community)": "Glückwunsch",
-    "Money (game community)": "Geld"
+    "Love it (game community)": "Gefällt mir sehr",
+    "One of a kind (game community)": "Einzigartig",
+    "Mind blown (game community)": "Unglaublich",
+    "Well done (game community)": "Stark gemacht",
+    "On fire (game community)": "Heiß",
+    "Money maker (game community)": "Bringt Geld"
   },
   "fr": {
     "Community (game community)": "Communauté",
@@ -342,12 +342,12 @@
     "Play a related game": "Jouer à un jeu similaire",
     "Play now (game community)": "Jouer",
     "Related posts": "Publications liées",
-    "Thumbs up (game community)": "Pouce levé",
-    "Fire (game community)": "Ça chauffe",
-    "Funny (game community)": "Drôle",
-    "Makes me think (game community)": "Fait réfléchir",
-    "Congrats (game community)": "Bravo",
-    "Money (game community)": "Ça rapporte"
+    "Love it (game community)": "J’adore",
+    "One of a kind (game community)": "Unique",
+    "Mind blown (game community)": "Bluffant",
+    "Well done (game community)": "Bravo",
+    "On fire (game community)": "Ça chauffe",
+    "Money maker (game community)": "Ça rapporte"
   },
   "ru": {
     "Community (game community)": "Сообщество",
@@ -412,12 +412,12 @@
     "Play a related game": "Сыграть в похожую игру",
     "Play now (game community)": "Играть",
     "Related posts": "Похожие посты",
-    "Thumbs up (game community)": "Нравится",
-    "Fire (game community)": "Огонь",
-    "Funny (game community)": "Смешно",
-    "Makes me think (game community)": "Заставляет задуматься",
-    "Congrats (game community)": "Поздравляю",
-    "Money (game community)": "Деньги"
+    "Love it (game community)": "Очень нравится",
+    "One of a kind (game community)": "Уникально",
+    "Mind blown (game community)": "Взрыв мозга",
+    "Well done (game community)": "Отлично",
+    "On fire (game community)": "Огонь",
+    "Money maker (game community)": "Приносит деньги"
   },
   "es": {
     "Community (game community)": "Comunidad",
@@ -482,12 +482,12 @@
     "Play a related game": "Jugar a un juego relacionado",
     "Play now (game community)": "Jugar ahora",
     "Related posts": "Publicaciones relacionadas",
-    "Thumbs up (game community)": "Pulgar arriba",
-    "Fire (game community)": "Fuego",
-    "Funny (game community)": "Gracioso",
-    "Makes me think (game community)": "Da que pensar",
-    "Congrats (game community)": "Enhorabuena",
-    "Money (game community)": "Dinero"
+    "Love it (game community)": "Me encanta",
+    "One of a kind (game community)": "Único",
+    "Mind blown (game community)": "Alucinante",
+    "Well done (game community)": "Bien hecho",
+    "On fire (game community)": "Fuego",
+    "Money maker (game community)": "Da dinero"
   },
   "pt-BR": {
     "Community (game community)": "Comunidade",
@@ -552,12 +552,12 @@
     "Play a related game": "Jogar um jogo relacionado",
     "Play now (game community)": "Jogar agora",
     "Related posts": "Publicações relacionadas",
-    "Thumbs up (game community)": "Joinha",
-    "Fire (game community)": "Demais",
-    "Funny (game community)": "Engraçado",
-    "Makes me think (game community)": "Faz pensar",
-    "Congrats (game community)": "Parabéns",
-    "Money (game community)": "Dinheiro"
+    "Love it (game community)": "Amei",
+    "One of a kind (game community)": "Único",
+    "Mind blown (game community)": "Impressionante",
+    "Well done (game community)": "Mandou bem",
+    "On fire (game community)": "Demais",
+    "Money maker (game community)": "Dá dinheiro"
   },
   "it": {
     "Community (game community)": "Community",
@@ -622,12 +622,12 @@
     "Play a related game": "Gioca a un gioco simile",
     "Play now (game community)": "Gioca ora",
     "Related posts": "Post correlati",
-    "Thumbs up (game community)": "Pollice su",
-    "Fire (game community)": "Fuoco",
-    "Funny (game community)": "Divertente",
-    "Makes me think (game community)": "Fa riflettere",
-    "Congrats (game community)": "Complimenti",
-    "Money (game community)": "Soldi"
+    "Love it (game community)": "Lo adoro",
+    "One of a kind (game community)": "Unico",
+    "Mind blown (game community)": "Sbalorditivo",
+    "Well done (game community)": "Ben fatto",
+    "On fire (game community)": "Fuoco",
+    "Money maker (game community)": "Fa guadagnare"
   },
   "tr": {
     "Community (game community)": "Topluluk",
@@ -692,11 +692,11 @@
     "Play a related game": "İlgili bir oyun oyna",
     "Play now (game community)": "Şimdi oyna",
     "Related posts": "İlgili gönderiler",
-    "Thumbs up (game community)": "Beğendim",
-    "Fire (game community)": "Ateş",
-    "Funny (game community)": "Komik",
-    "Makes me think (game community)": "Düşündürücü",
-    "Congrats (game community)": "Tebrikler",
-    "Money (game community)": "Para"
+    "Love it (game community)": "Bayıldım",
+    "One of a kind (game community)": "Eşsiz",
+    "Mind blown (game community)": "Akıl almaz",
+    "Well done (game community)": "Harika iş",
+    "On fire (game community)": "Ateş",
+    "Money maker (game community)": "Para kazandırır"
   }
 }

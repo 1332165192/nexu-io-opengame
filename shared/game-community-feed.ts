@@ -42,6 +42,8 @@ export type CommunityFeedItem = {
   selfReported: boolean;
   /** True only after someone read the source and confirmed the facts in the title. */
   verified: boolean;
+  /** The author's or publisher's avatar on the source site, when the collection step read one. */
+  sourceAvatar?: string | null;
   /** Up to four pictures from the original post, shown as its preview and loaded from the source's own host. */
   images?: string[];
   /** The hot topic this item belongs to (a key of `communityTopics`). */
