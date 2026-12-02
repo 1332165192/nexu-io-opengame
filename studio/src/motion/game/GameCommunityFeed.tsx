@@ -6,6 +6,7 @@ import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import {
   COMMUNITY_FEED_TYPES,
+  COMMUNITY_FOLLOW_KEY,
   communityFeed,
   communityFeedFacet,
   communityFeedTypeCounts,
@@ -109,6 +110,13 @@ export function GameCommunityFeed({ onCreate, items: source }: {
     writeCommunitySeenIds(source);
   }, [typeCounts.all, newIds.size, source]);
 
+  // Follows changed in another tab show up here without a reload.
+  useEffect(() => {
+    const sync = (event: StorageEvent) => { if (event.key === null || event.key === COMMUNITY_FOLLOW_KEY) setFollowing(readFollowedCommunities()); };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
+
   const regionOptions = useMemo<SelectOption[]>(() => [
     { value: 'all', label: t('All regions') },
     ...communityFeedFacet('region', source).map(value => ({ value, label: regionLabel(value, t) })),
@@ -128,8 +136,9 @@ export function GameCommunityFeed({ onCreate, items: source }: {
     reportCommunityFilter('type', 'reset');
   };
   const toggleFollow = (id: string) => {
-    const next = new Set(following);
-    const follow = !next.has(id);
+    // Apply the one change to what is stored now, so a follow made in another tab is not overwritten.
+    const next = readFollowedCommunities();
+    const follow = !following.has(id);
     if (follow) next.add(id); else next.delete(id);
     setFollowing(next);
     writeFollowedCommunities(next);

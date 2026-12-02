@@ -72,6 +72,34 @@
     "topicId": "steam-rules"
   },
   {
+    "id": "roblox-news-in-browser-play-engineering",
+    "type": "platform",
+    "title": {
+      "en": "How Roblox got its engine running in the browser for link-to-play",
+      "zh-CN": "Roblox 讲清网页直玩背后的引擎改造"
+    },
+    "summary": {
+      "en": "Engineering write-up behind the public beta that lets account holders open a link and play in Chrome on desktop or Android, with no app install. The team rebuilt the engine's task switching on a WebAssembly feature called JSPI, using about 70x less memory per task than its thread-based attempt.",
+      "zh-CN": "网页直玩公测的工程解读：有 Roblox 账号的人点链接就能在桌面或安卓的 Chrome 里玩，不用装应用，其他浏览器未来几个月跟进。团队用 WebAssembly 的 JSPI 特性重做引擎的任务调度，每个任务占用内存约为线程方案的 1/70，切换快约 14 倍。"
+    },
+    "sourceUrl": "https://about.roblox.com/newsroom/2026/12/how-roblox-made-it-possible-to-load-games-in-browser",
+    "sourceName": "Roblox Newsroom",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-12-01",
+    "signal": "official",
+    "engagement": null,
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "roblox-creator-updates"
+  },
+  {
     "id": "steam-next-fest-feb-2027-cancelled",
     "type": "platform",
     "title": {
@@ -521,6 +549,62 @@
     "topicId": "web-game-homes"
   },
   {
+    "id": "roblox-news-incubator-jumpstart-applications",
+    "type": "platform",
+    "title": {
+      "en": "Roblox opens Incubator and Jumpstart applications alongside its monthly standout games",
+      "zh-CN": "Roblox 孵化计划 Incubator 与 Jumpstart 开放申请"
+    },
+    "summary": {
+      "en": "Roblox's monthly game picks double as a call for applicants. The second Incubator cohort (two three-month sprints for novel games aimed at 18+ players) and Jumpstart, which needs no Roblox experience, are both open. One featured brawler, Cat Battles, was built in three days with Roblox Assistant.",
+      "zh-CN": "Roblox 月度精选游戏一文同时在招募：第二期 Incubator（两段各三个月的冲刺，做面向 18 岁以上玩家的新玩法）和不要求 Roblox 经验的 Jumpstart 都已开放申请。入选的格斗游戏 Cat Battles，开发者称用 Roblox Assistant 三天做完。"
+    },
+    "sourceUrl": "https://about.roblox.com/newsroom/2026/11/new-standout-games-to-check-out-on-roblox-this-month",
+    "sourceName": "Roblox Newsroom",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-11-16",
+    "signal": "official",
+    "engagement": null,
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "roblox-creator-updates"
+  },
+  {
+    "id": "roblox-news-ai-creation-next-era",
+    "type": "trend",
+    "title": {
+      "en": "Roblox says creators of over 80% of its top 100 games now build with AI",
+      "zh-CN": "Roblox：前 100 游戏中超八成的创作者已在用 AI 做游戏"
+    },
+    "summary": {
+      "en": "Roblox's chief creator officer reports that creators of over 80% of the top 100 games use AI tools. Build, its prompt-to-game tool, has passed 500,000 users and 70,000 published games in alpha. His point: once making a game is cheap, finding and keeping players is the hard part.",
+      "zh-CN": "Roblox 首席创作者官发文：按游玩时长排的前 100 游戏里，超过 80% 的创作者在用 AI 工具；用文字生成游戏的 Build 在 4 国公开测试，超 50 万人试用、发布超 7 万款游戏。他的判断：做游戏变便宜后，难点转到找到玩家并让他们回来。"
+    },
+    "sourceUrl": "https://about.roblox.com/newsroom/2026/11/building-the-next-era-of-creation-on-roblox",
+    "sourceName": "Roblox Newsroom",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-11-13",
+    "signal": "official",
+    "engagement": null,
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "roblox-creator-updates"
+  },
+  {
     "id": "roblox-experiments-rewarded-ad-metrics",
     "type": "howto",
     "title": {
@@ -665,6 +749,34 @@
       "https://notesbylex.com/_media/aidens-revenge/scan-villains.jpg"
     ],
     "topicId": "ai-built-overnight"
+  },
+  {
+    "id": "roblox-news-ceo-interview-payouts-wallet",
+    "type": "earnings",
+    "title": {
+      "en": "Roblox CEO on creator payouts, the new Card and Wallet, and standalone app releases",
+      "zh-CN": "Roblox CEO 访谈：创作者收入、提现新方式与独立应用发布"
+    },
+    "summary": {
+      "en": "In an interview transcript, Roblox's CEO says creator payouts are moving above $1.5 billion a year and calls the Roblox Card and Wallet a first step toward easier cash-out. He says standalone app releases are coming (no date) and discovery is being built to withstand floods of AI-made games.",
+      "zh-CN": "Roblox CEO 社区访谈文字稿：每年付给创作者的钱正超过 15 亿美元，Roblox Card 和 Wallet 是让收入更好提现的第一步；把游戏发成独立应用的首个版本在路上（未给日期）；推荐算法按「发布量多 100 倍」设计，以应对批量 AI 游戏。"
+    },
+    "sourceUrl": "https://about.roblox.com/newsroom/2026/11/david-baszucki-sits-down-with-bloxy-news",
+    "sourceName": "Roblox Newsroom",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-11-09",
+    "signal": "official",
+    "engagement": null,
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "roblox-creator-updates"
   },
   {
     "id": "devto-llm-text-game-cost",
@@ -952,6 +1064,62 @@
     "addedAt": "2026-12-02",
     "images": [],
     "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "roblox-news-build-eval-framework",
+    "type": "howto",
+    "title": {
+      "en": "How Roblox grades AI-generated games: four checks from spec to playtest",
+      "zh-CN": "Roblox 怎么给 AI 生成的游戏打分：四项检查"
+    },
+    "summary": {
+      "en": "Roblox explains how it grades games made by Build, its prompt-to-game tool: spec quality, a static build and design review, playtests using player-like input, and a visual score. Since the New Zealand alpha, unintended outputs fell from 18% to 3%; about 14% of prompted sessions get published.",
+      "zh-CN": "Roblox 公开它如何评估 Build（用文字生成游戏的工具）做出的游戏：需求规格、静态的工程与设计检查、模拟玩家操作的自动试玩、画面观感四项各自打分。新西兰测试以来，不符合预期的产出从 18% 降到 3%，约 14% 的生成会话最终发布。"
+    },
+    "sourceUrl": "https://about.roblox.com/newsroom/2026/10/how-roblox-evaluates-build-game-creation",
+    "sourceName": "Roblox Newsroom",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-10-08",
+    "signal": "official",
+    "engagement": null,
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "roblox-creator-updates"
+  },
+  {
+    "id": "roblox-news-creator-earnings-2025-impact",
+    "type": "earnings",
+    "title": {
+      "en": "Roblox creators earned over $1.5 billion in 2025, up from $923 million",
+      "zh-CN": "Roblox 创作者 2025 年收入超 15 亿美元，上年为 9.23 亿"
+    },
+    "summary": {
+      "en": "Roblox's annual impact reports put 2025 creator earnings above $1.5 billion, up from $923 million in 2024. In the US survey, 83% of creators work as individuals, not studios. A footnote adds scale: over 42,000 creators cash out, with a median of about $1,500 over 12 months.",
+      "zh-CN": "Roblox 年度经济影响报告：2025 年创作者收入超过 15 亿美元，2024 年为 9.23 亿美元；美国受访创作者中 83% 是个人而非工作室。文末脚注给了另一面：参加提现计划的创作者超 4.2 万人，12 个月收入中位数约 1,500 美元。"
+    },
+    "sourceUrl": "https://about.roblox.com/newsroom/2026/09/global-impact-of-creation-on-roblox",
+    "sourceName": "Roblox Newsroom",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-09-03",
+    "signal": "official",
+    "engagement": null,
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "roblox-creator-updates"
   },
   {
     "id": "v2ex-vibe-wechat-game-200-users",

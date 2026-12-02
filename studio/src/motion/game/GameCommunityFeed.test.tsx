@@ -138,6 +138,11 @@ it('follows a community, keeps it for the next visit and narrows the feed to fol
   const packet = packets().find(row => row.properties.element === 'follow_community')!;
   expect(packet.properties).toMatchObject({ area: 'game_community', filter_value: 'wechat', selected: true });
   expect(validProperties(studioEvents, packet.event, packet.properties)).toBe(true);
+  // A follow made in another tab is kept when this tab follows something else.
+  localStorage.setItem('openmotion.game.community.following', JSON.stringify(['wechat', 'steam']));
+  const web = [...document.querySelectorAll('.om-game-community-follow-row')].find(node => node.textContent?.includes('Web'))!;
+  click(web.querySelector('.om-game-community-follow')!);
+  expect(JSON.parse(localStorage.getItem('openmotion.game.community.following')!).sort()).toEqual(['steam', 'web', 'wechat']);
   localStorage.removeItem('openmotion.game.community.following');
 });
 

@@ -274,7 +274,7 @@ export function communityList(items: CommunityFeedItem[] = allItems): CommunityS
     .map(id => ({ id: id as CommunityFeedGamePlatform, count: items.filter(item => isDisplayableCommunityItem(item) && item.gamePlatform === id).length }));
 }
 
-const FOLLOW_KEY = 'openmotion.game.community.following';
+export const COMMUNITY_FOLLOW_KEY = 'openmotion.game.community.following';
 
 /**
  * Communities this browser follows.
@@ -283,7 +283,7 @@ const FOLLOW_KEY = 'openmotion.game.community.following';
  */
 export function readFollowedCommunities(): Set<string> {
   try {
-    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(FOLLOW_KEY) ?? '[]');
+    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(COMMUNITY_FOLLOW_KEY) ?? '[]');
     return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id in communityGamePlatformLabels) : []);
   } catch {
     return new Set();
@@ -291,7 +291,7 @@ export function readFollowedCommunities(): Set<string> {
 }
 
 export function writeFollowedCommunities(ids: ReadonlySet<string>): void {
-  try { globalThis.localStorage?.setItem(FOLLOW_KEY, JSON.stringify([...ids])); } catch { /* Private mode: follows last for this page only. */ }
+  try { globalThis.localStorage?.setItem(COMMUNITY_FOLLOW_KEY, JSON.stringify([...ids])); } catch { /* Private mode: follows last for this page only. */ }
 }
 
 /** A short date for a card header; the year appears only when it is not the current one. */
