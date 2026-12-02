@@ -6,6 +6,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { StoryCard } from './ModelStoryGallery';
 import { genreLabels, styleLabels } from './game/gameCatalog';
 import { localizedGameDescription, localizedGameTitle } from './game/gameSuperAgent';
+import { useBlackFridayActive } from './campaignAttribution';
 import {
   FABLE_5_2_HUB_ID,
   fableDisplayModel,
@@ -40,6 +41,7 @@ export const FableCollectionSpotlight = memo(function FableCollectionSpotlight({
   onOpen,
 }: FableCollectionSpotlightProps) {
   const { t, locale } = useI18n();
+  const bfActive = useBlackFridayActive();
   const games = useMemo(() => getFableCollectionGames(), []);
   const spotlightCovers = useMemo(() => getFableSpotlightCovers(games), [games]);
   const stacked = useMemo(() => [...spotlightCovers].reverse(), [spotlightCovers]);
@@ -142,6 +144,10 @@ export const FableCollectionSpotlight = memo(function FableCollectionSpotlight({
           </h3>
           <p className="om-fable-spotlight-desc">
             {t('Turn one prompt into a playable 3D or web game — play live or remix in one click.')}
+          </p>
+          <p className="om-fable-spotlight-offer" data-offer={bfActive ? 'campaign' : 'plan'}>
+            {bfActive && <strong>{t('Black Friday 50% Off')}</strong>}
+            <span>{t('Use {model} right away on Plus and above', { model: 'Claude Fable 5.2' })}</span>
           </p>
         </div>
 
