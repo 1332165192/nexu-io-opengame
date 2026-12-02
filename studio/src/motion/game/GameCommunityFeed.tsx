@@ -22,9 +22,7 @@ import {
   communityTopics,
   formatCommunityCount,
   formatCommunityDate,
-  formatCommunityDay,
   newCommunityItemIds,
-  newestCommunityAddedAt,
   readCommunitySeenIds,
   readFollowedCommunities,
   readFollowedTopics,
@@ -143,7 +141,6 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   // What was new is fixed when the tab opens, so the marks stay put while the reader scrolls and filters.
   const [seenIds] = useState(() => readCommunitySeenIds());
   const newIds = useMemo(() => newCommunityItemIds(seenIds, source), [seenIds, source]);
-  const newestAddedAt = useMemo(() => newestCommunityAddedAt(source), [source]);
 
   useEffect(() => {
     reportCommunityShown(typeCounts.all, newIds.size);
@@ -280,7 +277,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
             />
           </div>
 
-          {(topicId !== 'all' || community !== 'all' || newestAddedAt) && (
+          {(topicId !== 'all' || community !== 'all') && (
             <p className="om-game-community-fresh">
               {topicId !== 'all' && communityTopics[topicId] && (
                 <Button variant="plain" type="button" className="om-game-community-topic-chip" onClick={() => { setTopicId('all'); resetPage(); reportCommunityFilter('topic', 'all'); }}>
@@ -299,7 +296,6 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                   <RemixIcon name="close-line" size={12} />
                 </Button>
               )}
-              {newestAddedAt && <span>{t('Updated {date}', { date: formatCommunityDay(newestAddedAt, locale) })}</span>}
             </p>
           )}
 
