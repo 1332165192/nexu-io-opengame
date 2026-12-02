@@ -95,6 +95,7 @@ afterEach(() => {
   container.remove();
   layoutStyle?.remove();
   layoutStyle = undefined;
+  vi.unstubAllGlobals();
   setCachedCloudDisklessMode(null);
   document.head.querySelectorAll('meta[name="openmotion-runtime"]').forEach(el => el.remove());
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
@@ -214,41 +215,34 @@ it('prevents project replacement during a native render', async () => {
   expect(container.textContent).toContain('正在渲染…');
 });
 
-it('keeps project switching and MCP accessible during cloud server-side exports', () => {
-  const meta = document.createElement('meta');
-  meta.name = 'openmotion-runtime';
-  meta.content = 'cloud-diskless';
-  document.head.append(meta);
-  setCachedCloudDisklessMode(null);
+it.each([
+  { product: 'opengame', browserLocal: false },
+  { product: 'opengame', browserLocal: true },
+  { product: 'openmotion', browserLocal: false },
+  { product: 'openmotion', browserLocal: true },
+])('guards project switching and shows the available MCP action during $product cloud exports (browserLocal=$browserLocal)', ({ product, browserLocal }) => {
+  vi.stubGlobal('__OM_SOURCE_PRODUCT__', product);
+  setCachedCloudDisklessMode(true);
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
   state.renderQueue.isRendering = true;
   state.renderQueue.jobs = [
     { id: 'finished-browser-export', status: 'complete', browserLocal: true },
-    { id: 'cloud-export-1', status: 'rendering' },
+    { id: 'active-export', status: 'rendering', browserLocal },
   ];
   render();
-  openSidebar();
-  const mcpButton = container.querySelector<HTMLButtonElement>('.motion-project-agent-trigger')!;
-  expect(mcpButton.disabled).toBe(false);
-  expect(document.querySelector<HTMLButtonElement>('.motion-session')!.disabled).toBe(false);
-  expect(document.querySelector<HTMLButtonElement>('[aria-label="新建项目"]')!.disabled).toBe(false);
+  const projectList = container.querySelector('.om-project-navigation')!;
+  expect(projectList.hasAttribute('inert')).toBe(false);
+  expect(projectList.querySelector<HTMLButtonElement>('.motion-session')!.disabled).toBe(browserLocal);
+  expect(projectList.querySelector<HTMLButtonElement>('[aria-label="新建项目"]')!.disabled).toBe(browserLocal);
   expect(container.textContent).toContain('正在渲染…');
-  act(() => mcpButton.click());
-  expect(mcpButton.getAttribute('aria-expanded')).toBe('true');
-});
-
-it('keeps project switching blocked during browser-local exports in cloud mode', () => {
-  const meta = document.createElement('meta');
-  meta.name = 'openmotion-runtime';
-  meta.content = 'cloud-diskless';
-  document.head.append(meta);
-  setCachedCloudDisklessMode(null);
-  state.renderQueue.isRendering = true;
-  state.renderQueue.jobs = [{ id: 'browser-export-1', status: 'rendering', browserLocal: true }];
-  render();
-  openSidebar();
-  expect(document.querySelector<HTMLButtonElement>('.motion-session')!.disabled).toBe(true);
-  expect(document.querySelector<HTMLButtonElement>('[aria-label="新建项目"]')!.disabled).toBe(true);
-  expect(container.querySelector<HTMLButtonElement>('.motion-project-agent-trigger')!.disabled).toBe(false);
+  const mcpButton = container.querySelector<HTMLButtonElement>('.motion-studio-header button[aria-label="MCP"]');
+  if (product === 'opengame') {
+    expect(mcpButton).toBeNull();
+  } else {
+    expect(mcpButton?.disabled).toBe(false);
+    act(() => mcpButton!.click());
+    expect(mcpButton!.getAttribute('aria-expanded')).toBe('true');
+  }
 });
 
 it('prevents switching projects or issuing competing header undo while a version operation is running', () => {
@@ -605,6 +599,7 @@ it('renders non-overlapping desktop window controls while the app sidebar is exp
     initialChrome: chrome,
     getChromeState: vi.fn(async () => chrome),
     onChromeStateChange: vi.fn(() => () => {}),
+    subscribeMenuActions: vi.fn(() => () => {}),
     windowMinimize: minimize,
     windowToggleMaximize: toggleMaximize,
     windowClose: close,
@@ -653,6 +648,7 @@ it('reserves a non-overlapping titlebar strip on Windows desktop while the app s
     initialChrome: chrome,
     getChromeState: vi.fn(async () => chrome),
     onChromeStateChange: vi.fn(() => () => {}),
+    subscribeMenuActions: vi.fn(() => () => {}),
     windowMinimize: vi.fn(async () => {}),
     windowToggleMaximize: vi.fn(async () => {}),
     windowClose: vi.fn(async () => {}),

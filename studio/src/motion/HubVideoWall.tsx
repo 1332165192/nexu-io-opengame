@@ -150,6 +150,7 @@ export function HubVideoWall({ hubId, signedIn, videos, title, query = '' }: { h
 }
 
 import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { useExternalAgentSetupAvailable } from '../utils/cloudFeatures';
 
 /** Recreation brief in the same shape as template handoffs, pointing at the public post instead of a catalog resource. */
 export function hubVideoPrompt(video: HubVideo, model: string, locale: string) {
@@ -183,6 +184,7 @@ function HubVideoDetail({ videos, id, onChange, onClose, returnFocus, title, tra
 }) {
   const { t, locale } = useI18n();
   const cloudWeb = useCloudWebMode();
+  const externalAgentSetup = useExternalAgentSetupAvailable();
   const { toasts, showToast, dismissToast } = useToast();
   const dialog = useRef<HTMLDialogElement>(null), scroll = useRef<HTMLDivElement>(null), footer = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false), [manualCopy, setManualCopy] = useState(''), [downloading, setDownloading] = useState(false), [copiedHandoff, setCopiedHandoff] = useState(false);
@@ -294,7 +296,7 @@ function HubVideoDetail({ videos, id, onChange, onClose, returnFocus, title, tra
                   </div>}
                 </section>
               </div>
-              <section className={`${styles.instruction} ${styles.reviewCreation}`} aria-label={t('Template recreation instruction')}>
+              {externalAgentSetup && <section className={`${styles.instruction} ${styles.reviewCreation}`} aria-label={t('Template recreation instruction')}>
                 <header><h3>{t('Template recreation instruction')}</h3>
                   <Popover key={video.id} container={dialog} align="end" openOnHover aria-label={t('After copying')} className={styles.handoffPopover} initialFocus={false}
                     trigger={<Button variant="plain" className={`om-text-link ${styles.handoffHelp}`} data-quiet>{t('Next steps')}<MotionIcon name="info" size={14} /></Button>}>
@@ -304,13 +306,13 @@ function HubVideoDetail({ videos, id, onChange, onClose, returnFocus, title, tra
                 {manualCopy ? <textarea className={styles.manualCopy} readOnly rows={8} value={manualCopy} aria-label={t('Content to copy')} onFocus={event => event.currentTarget.select()} />
                   : <p className={expanded ? styles.fullInstruction : styles.shortInstruction}>{prompt}</p>}
                 <Button variant="plain" className={`om-text-link ${styles.expandInstruction}`} data-quiet aria-expanded={expanded} onClick={() => { track('expand_instruction', { video: video.id }); setExpanded(!expanded); }}>{t(expanded ? 'Show less' : 'Show instruction')}<MotionIcon name="chevron-down" size={14} /></Button>
-              </section>
+              </section>}
               <section className={styles.productionNotes} aria-label={t('Production details')}>
                 <h3>{t('Production details')}</h3>
                 <div className={styles.productionText}><div><h4>{t('Visual style')}</h4><p>{locale === 'zh-CN' ? video.notes : video.notesEn ?? video.notes}</p></div></div>
               </section>
             </div>
-            <div ref={footer} className={styles.reviewFooter} role="group" aria-label={t('Template actions')}>
+            {externalAgentSetup && <div ref={footer} className={styles.reviewFooter} role="group" aria-label={t('Template actions')}>
               {copiedHandoff && <TemplateCopiedHandoffCard onDismiss={() => setCopiedHandoff(false)} />}
               <div className={styles.handoffActions}>
                 <div className={styles.recreateActions}>
@@ -320,7 +322,7 @@ function HubVideoDetail({ videos, id, onChange, onClose, returnFocus, title, tra
                   </Tooltip>
                 </div>
               </div>
-            </div>
+            </div>}
           </div>
         </div>
         {similar.length > 0 && <section className={`om-gallery-results ${styles.relatedShelf}`} aria-label={t('Similar videos')}>

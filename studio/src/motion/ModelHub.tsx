@@ -7,7 +7,7 @@ import { StudioToastViewport } from '../components/StudioToastViewport';
 import { Button } from 'open-design-ui/button';
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { isDesktopApp, openBillingAndRefreshOnFocus } from '../utils/platformHost';
-import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
+import { useCloudFeatureEnabled, useExternalAgentSetupAvailable } from '../utils/cloudFeatures';
 import { MotionIcon } from './icons';
 import { GitHubLink } from './GitHubLink';
 import { useI18n } from '../i18n/I18n';
@@ -189,9 +189,10 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onOpenMcp, onMo
   const { catalog, failed, retry } = useMediaCatalog(Boolean(hub && hub.kind !== 'game'));
   const account = useAccountSummary();
   const signedIn = account.account?.state === 'signed-in';
+  const externalAgentSetup = useExternalAgentSetupAvailable();
   const activeWorkspaceId = account.account?.activeWorkspace?.id;
   useEffect(() => {
-    if (!signedIn) {
+    if (!externalAgentSetup || !signedIn) {
       setMcpConnected(false);
       return;
     }
@@ -215,7 +216,7 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onOpenMcp, onMo
         if (!controller.signal.aborted) setMcpConnected(false);
       });
     return () => { controller.abort(); };
-  }, [signedIn, activeWorkspaceId]);
+  }, [signedIn, activeWorkspaceId, externalAgentSetup]);
   const viewed = useRef<string | null>(null);
   const accountKnown = account.account !== null || account.error;
   useEffect(() => {
@@ -950,7 +951,7 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onOpenMcp, onMo
             {t('Open in {studio}', { studio: t('Motion Studio') })}
             <RemixIcon name="arrow-right-line" size={16} />
           </Button>
-          {signedIn && mcpConnected ? (
+          {externalAgentSetup && (signedIn && mcpConnected ? (
             <Button
               variant="plain"
               className="om-button om-model-hub-connected"
@@ -977,7 +978,7 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onOpenMcp, onMo
               <RemixIcon name="plug-line" size={16} />
               {t('Connect MCP')}
             </Button>
-          )}
+          ))}
           {onStartScenario && (
             <Button variant="ghost" type="button" className="om-button h-auto" onClick={() => { track('hub_hero', 'open_in_studio'); onStartScenario(); }}>
               <RemixIcon name="route-line" size={16} />{t('Start Gemini 4 Neon workflow')}

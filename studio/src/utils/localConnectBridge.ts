@@ -27,6 +27,7 @@ import {
   type ConnectScriptHealthResponse,
   type ConnectScriptInvokeRequest,
 } from '../../../shared/connect-script-protocol';
+import { externalAgentSetupAvailable } from './cloudFeatures';
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
 const DEFAULT_INTERACTIVE_INVOKE_TIMEOUT_MS = 180_000;
@@ -563,7 +564,7 @@ export function bootstrapStudioPairingFromHash(options?: {
   // Always scrub pairing hash even if desktop bridge or another helper is already connected,
   // so pairing tokens never linger in the address bar or browser history.
   const consumed = consumeStudioPairingHash();
-  if (!consumed || hasDesktopBridge || activeBridge !== null) {
+  if (!consumed || hasDesktopBridge || activeBridge !== null || !externalAgentSetupAvailable()) {
     return Promise.resolve(null);
   }
 
@@ -624,6 +625,9 @@ export function bootstrapStudioPairingFromHash(options?: {
 export async function connectLocalConnectBridge(
   config: LocalConnectBridgeConfig,
 ): Promise<ConnectLocalBridgeResult> {
+  if (!externalAgentSetupAvailable()) {
+    return { ok: false, error: { code: 'UNSUPPORTED', message: 'Local helper connections are unavailable on OpenGame Cloud.' } };
+  }
   const generation = bridgeGeneration;
   const port = normalizePort(config.port);
   if (port === null) {

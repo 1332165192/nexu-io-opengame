@@ -107,7 +107,7 @@ type ExploreProps = {
   onCreators: (trigger: HTMLElement) => void;
   onOpenBlackFriday: (trigger: HTMLButtonElement) => void;
   onBrandKit?: () => void;
-  onMcp: (client?: 'claude', example?: string) => void;
+  onMcp?: (client?: 'claude', example?: string) => void;
   onSelectDesignScene?: (scene: DesignTabId) => void;
   onOpenDesignProject?: (projectId: string) => void;
   onStartScenario?: (id: ScenarioId) => void;
@@ -397,7 +397,7 @@ const CapabilityIndex = memo(function CapabilityIndex({ active, onModel, onNavig
           {onBrandKit && <Button variant="plain" className="om-nav-item" onClick={() => { track('capability_index', 'open_brand_kit'); onBrandKit(); }}>{t('Brand Kit')}</Button>}
           <Button variant="plain" className="om-nav-item" onClick={() => { track('capability_index', 'open_assets'); openAssets(); }}>{t('Workspace assets')}</Button>
           <Button variant="plain" className="om-nav-item" onClick={() => { track('capability_index', 'open_providers'); openModelSettings(); }}>{t('Model providers')}</Button>
-          <Button variant="plain" className="om-nav-item" onClick={() => { track('capability_index', 'open_mcp'); onMcp(); }}>{t('MCP · Connect Agent')}</Button>
+          {onMcp && <Button variant="plain" className="om-nav-item" onClick={() => { track('capability_index', 'open_mcp'); onMcp(); }}>{t('MCP · Connect Agent')}</Button>}
         </div>
       </div>
     </div>
@@ -583,7 +583,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
       {props.onStartScenario && props.onOpenScenarioHub && (
         <ScenarioHighlights onStartScenario={props.onStartScenario} onOpenHub={props.onOpenScenarioHub} />
       )}
-      <ClaudeStories onConnect={() => props.onMcp('claude')} onSkill={onSkill} onNavigate={onNavigate} onStartScenario={props.onStartScenario} />
+      <ClaudeStories onConnect={props.onMcp ? () => props.onMcp?.('claude') : undefined} onSkill={onSkill} onNavigate={onNavigate} onStartScenario={props.onStartScenario} />
     </>}
     {showModelStories && medium !== 'image' && <ModelCollection story={seedanceStory} gateway={gateway} onNavigate={onNavigate} onModel={props.onModel} />}
     {home && studioSection(findMediaStudio('design')!)}

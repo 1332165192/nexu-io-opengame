@@ -5,10 +5,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { AgentModelPicker } from './AgentModelPicker';
 import { I18nProvider } from '../i18n/I18n';
 import type { LocalAgent } from '../../../shared/local-agents';
+import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root;
-afterEach(() => { act(() => root?.unmount()); document.body.innerHTML = ''; vi.restoreAllMocks(); });
+afterEach(() => { act(() => root?.unmount()); document.body.innerHTML = ''; setCachedCloudDisklessMode(null); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const agent = (id: string, label: string): LocalAgent => ({ id, label, bin: id, icon: id, website: 'https://example.invalid', installed: true, auth: 'signed-in', checkedAt: 'now', models: [] });
 const choices = [
@@ -16,7 +17,7 @@ const choices = [
   { id: 'gemini', label: 'Gemini CLI', agent: agent('gemini', 'Gemini CLI'), ready: true },
 ];
 
-async function mount(props: { mediaToolsExpected?: boolean; onChangeSelection?: (next: unknown) => void }) {
+async function mount(props: { offline?: boolean; mediaToolsExpected?: boolean; onChangeSelection?: (next: unknown) => void }) {
   const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   await act(async () => root.render(
     <I18nProvider initialLocale="en">
@@ -26,8 +27,8 @@ async function mount(props: { mediaToolsExpected?: boolean; onChangeSelection?: 
         selection={{ engine: 'pi', model: 'default', reasoning: 'default' } as never}
         activeAgent={choices[0].agent}
         activeRuntime={undefined}
-        runtimeOnline
-        engineChoices={choices}
+        runtimeOnline={!props.offline}
+        engineChoices={props.offline ? choices.map(choice => ({ ...choice, ready: false })) : choices}
         browsingEngine="pi"
         inspectingEngine={null}
         onBrowseEngine={() => {}}
@@ -52,4 +53,12 @@ it('names the engine the switch button actually offers for Agents without media 
 it('hides the media hint when the conversation runs without media tools', async () => {
   await mount({ mediaToolsExpected: false });
   expect(document.querySelector('[data-agent-capability="no-media-tools"]')).toBeNull();
+});
+
+it('shows cloud model availability while Pilot is unavailable without offering a local connection', async () => {
+  vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
+  setCachedCloudDisklessMode(true);
+  await mount({ offline: true });
+  expect(document.body.textContent).toContain('Cloud models are temporarily unavailable.');
+  expect(document.body.textContent).not.toMatch(/Connect Agent|Connected Computers|Manage Local Agents/);
 });

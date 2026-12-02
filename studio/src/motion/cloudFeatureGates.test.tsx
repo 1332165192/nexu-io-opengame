@@ -106,6 +106,7 @@ beforeAll(() => preloadAllWorkspacePages());
 
 beforeEach(() => {
   localStorage.clear();
+  vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'openmotion');
   studioMocks.transcriptCalls = [];
   studioMocks.toast.mockReset();
   setCloudFeatureOverridesForTest(null);
@@ -152,6 +153,49 @@ async function mountApp(path: string, key = 0) {
 const calledUrls = () => fetcher.mock.calls.map(([input]) => new URL(String(input), location.origin).pathname);
 
 describe('Cloud Phase 1 feature gates', () => {
+  it('keeps hosted OpenGame creation available without offering external Agent setup', async () => {
+    vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
+    setCloudFeatureOverridesForTest({ gameStudio: true, localAgents: true });
+    await mountApp('/explore');
+
+    const sidebar = container.querySelector('.om-app-sidebar')!;
+    expect(sidebar.textContent).toContain('New task');
+    expect(sidebar.textContent).not.toContain('MCP');
+    expect(container.querySelector('.om-capability-index')!.textContent).not.toContain('Connect Agent');
+    expect(container.textContent).not.toContain('Connect OpenDesign MCP');
+
+    await mountApp('/settings/general', 1);
+    expect(container.querySelector('.om-settings-sections')!.textContent).not.toMatch(/Local Agents|MCP/);
+    expect(container.querySelector('.om-settings-main')!.textContent).not.toContain('Set up connection');
+  });
+
+  it.each([
+    ['/mcp-setup/codex?setup=manual', '/agent?mode=game'],
+    ['/settings/mcp', '/settings/models'],
+    ['/settings/local', '/settings/models'],
+  ])('replaces hosted OpenGame setup link %s with %s', async (from, to) => {
+    vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
+    setCloudFeatureOverridesForTest({ gameStudio: true, localAgents: true });
+    const length = history.length;
+    await mountApp(from);
+
+    expect(location.pathname + location.search).toBe(to);
+    expect(history.length).toBe(length);
+    expect(container.querySelector('#mcp-title')).toBeNull();
+    expect(container.textContent).not.toContain('Set up connection');
+  });
+
+  it('keeps local OpenGame setup links and Settings available', async () => {
+    vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
+    setCachedCloudDisklessMode(false);
+    await mountApp('/settings/general');
+    expect(container.querySelector('.om-settings-sections')!.textContent).toContain('Local Agents');
+    expect(container.querySelector('.om-settings-main')!.textContent).toContain('Set up connection');
+    await mountApp('/mcp-setup/codex', 1);
+    expect(location.pathname).toBe('/mcp-setup/codex');
+    expect(container.querySelector('#mcp-title')).not.toBeNull();
+  });
+
   it('hides deferred P2 surfaces on Explore while keeping Image creation and core navigation intact', async () => {
     localStorage.setItem('openmotion.app-sidebar.studios-expanded', '1');
     await mountApp('/explore');

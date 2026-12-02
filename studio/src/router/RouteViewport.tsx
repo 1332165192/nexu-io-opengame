@@ -44,7 +44,7 @@ import {
 import { KeepAliveSlot, useKeepAliveVisited } from './KeepAliveOutlet';
 import { RouteErrorBoundary } from './RouteErrorBoundary';
 import { resolveActiveWorkspaceRoute } from './routeRegistry';
-import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
+import { useCloudFeatureEnabled, useExternalAgentSetupAvailable } from '../utils/cloudFeatures';
 import { GameBuildReadyNotice } from '../super-agent/GameBuildReadyNotice';
 
 function RouteLoadingFallback() {
@@ -152,6 +152,7 @@ export function RouteViewport({
   selectAssetRoute,
 }: RouteViewportProps) {
   const gameStudioEnabled = useCloudFeatureEnabled('gameStudio');
+  const externalAgentSetup = useExternalAgentSetupAvailable();
   const workflowsEnabled = useCloudFeatureEnabled('workflows');
   const designStudioEnabled = useCloudFeatureEnabled('designStudio');
   const brandKitEnabled = useCloudFeatureEnabled('brandKit');
@@ -206,7 +207,7 @@ export function RouteViewport({
   const gameStudioActive = gameStudioEnabled && page.specialty?.id === 'game' && !skillsOpen && !settings && !templatesPage;
   const adsStudioActive = workflowsEnabled && page.specialty?.id === 'ads' && !skillsOpen && !settings && !templatesPage;
   const unifiedSuperAgentActive = superAgentActive || gameStudioActive;
-  const mcpPage = settings === 'mcp' && (
+  const mcpPage = externalAgentSetup && settings === 'mcp' && (
     <LazyMcpConnectionPage
       entry={connectionEntry}
       projectId={projectId}
@@ -251,7 +252,7 @@ export function RouteViewport({
               navigatePage({ templates: true, creators: true, creator: null, template: null });
             }}
             onBrandKit={brandKitEnabled ? () => openSettings('brand-kit') : undefined}
-            onMcp={(client, example) => openMcp(client, example, true)}
+            onMcp={externalAgentSetup ? (client, example) => openMcp(client, example, true) : undefined}
             onSelectDesignScene={
               designStudioEnabled
                 ? designScene => navigatePage({ designScene, designProject: null, templates: false, ...lastExplore })

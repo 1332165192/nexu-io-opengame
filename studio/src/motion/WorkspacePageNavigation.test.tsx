@@ -13,6 +13,7 @@ import { I18nProvider } from '../i18n/I18n';
 import { preloadAllWorkspaceSurfaces, useWorkspaceChrome } from './WorkspaceFrame';
 import { readWorkspacePage, settingsSections, workspacePageHref } from './workspacePageRouting';
 import { editorProjectIdFromPath } from '../../../shared/spa-routes';
+import { apiUrl } from '../../../shared/api-paths';
 import { workspaceHistoryIndex, writeWorkspaceHistory } from '../utils/workspaceHistory';
 import { preloadAllWorkspacePages } from '../router/lazyPages';
 import { resetBannerDismissal } from './campaignAttribution';
@@ -1709,7 +1710,9 @@ it('uses browser history and the sidebar to leave standalone MCP', async () => {
   expect(button('Close settings')).toBeUndefined();
   await click('Claude Code'); await click('Manual setup');
   expect(breadcrumb()).toBeNull();
-  expect(container.querySelector('.om-mcp-page > .om-mcp-client-row:first-child')).not.toBeNull();
+  const selectedClient = container.querySelector('[role="tablist"][aria-label="Agent client"] [role="tab"][aria-selected="true"]');
+  expect(selectedClient?.textContent).toBe('Claude Code');
+  expect(button('Manual setup').getAttribute('aria-expanded')).toBe('true');
   const handbookUrl = location.href;
   await mount(1);
   await traverse(-3);
@@ -2265,7 +2268,7 @@ it('shows neutral game cover placeholders until the catalog loads', async () => 
   let resolveCatalog!: (response: Response) => void;
   const catalog = new Promise<Response>(resolve => { resolveCatalog = resolve; });
   fetcher.mockImplementation((input: string, init?: RequestInit) =>
-    new URL(input, location.origin).pathname === '/motion-api/games' ? catalog : fallback(input, init),
+    new URL(input, location.origin).pathname === apiUrl('games') ? catalog : fallback(input, init),
   );
 
   await mount();

@@ -2,6 +2,7 @@ import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PILOT_RUNTIME_ID, type AgentRuntimeInfo } from '../../../shared/agent-runtimes';
+import { useExternalAgentSetupAvailable } from '../utils/cloudFeatures';
 import { agentSupportsOpenMotionTools, type AgentModel, type LocalAgent } from '../../../shared/local-agents';
 import type { SuperAgentEngine } from '../../../shared/super-agent';
 import { Popover } from '../components/ui/Popover';
@@ -214,7 +215,8 @@ export function AgentModelPicker({
     : explicitReasoning;
 
   // The cloud offers one runtime with one Agent, so only its models are shown (OPEND-5964).
-  const cloud = activeRuntime?.id === PILOT_RUNTIME_ID;
+  const externalAgentSetup = useExternalAgentSetupAvailable();
+  const cloud = activeRuntime?.id === PILOT_RUNTIME_ID || !externalAgentSetup;
   const activeProviderRef = { id: activeAgent?.icon ?? selection.engine, custom: false };
   const triggerPrimaryLabel = selectedModelMeta?.label
     ?? (selection.model !== 'default' ? selection.model : activeAgent?.label ?? selection.engine);
@@ -646,7 +648,7 @@ export function AgentModelPicker({
                   {!choice.ready ? (
                     <div className="om-sa-model-unavailable">
                       <p className="om-muted">
-                        {cloud && !runtimeOnline
+                        {!externalAgentSetup || (cloud && !runtimeOnline)
                           ? t('Cloud models are temporarily unavailable.')
                           : !runtimeOnline
                           ? t('This runtime is currently offline.')
@@ -654,7 +656,7 @@ export function AgentModelPicker({
                             ? t('Not installed')
                             : t('Sign-in required')}
                       </p>
-                      <Button
+                      {externalAgentSetup && <Button
                         variant="plain"
                         type="button"
                         className="om-sa-model-empty-cta"
@@ -665,7 +667,7 @@ export function AgentModelPicker({
                       >
                         <RemixIcon name="plug-line" size={13} />
                         <span>{t('Connect Agent')}</span>
-                      </Button>
+                      </Button>}
                     </div>
                   ) : (
                     <>

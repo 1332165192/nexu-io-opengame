@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { I18nProvider, useI18n, type Locale } from '../i18n/I18n';
 import { translate } from '../i18n/messages';
 import { TemplateLibraryDialog } from './TemplateLibraryDialog';
+import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { MAX_TEMPLATE_PLAYERS } from './useTemplatePlayback';
 import { validProperties } from '../../../tracking/core.ts';
 import { studioEvents } from '../../../tracking/events.ts';
@@ -49,7 +50,7 @@ beforeEach(() => {
   fetchItems();
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
-afterEach(() => { act(() => root.unmount()); host.remove(); sessionStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { act(() => root.unmount()); host.remove(); sessionStorage.clear(); setCachedCloudDisklessMode(null); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const button = (label: string, scope: ParentNode = host) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find(node => node.getAttribute('aria-label') === label || node.textContent === label)!;
 const cards = () => [...host.querySelectorAll('[data-template-id]')].map(el => el.getAttribute('data-template-id'));
 const current = () => host.querySelector('dialog[aria-label="Template preview"] h2')?.textContent;
@@ -83,7 +84,8 @@ function mountWorkspace(templateId?: string) {
     templateId={templateId} error="" onClose={() => {}} onOpen={() => {}} /></I18nProvider>));
 }
 
-it('renders a small first page, searches later pages and mounts more cards near the end of the gallery', async () => {
+it('renders a small first page in the hosted gallery, searches later pages and mounts more cards near the end', async () => {
+  setCachedCloudDisklessMode(true);
   const catalog = Array.from({ length: 40 }, (_, index) => ({ ...items[1], id: `item-${index}`, sortOrder: index,
     title: index === 39 ? 'Talking Head Animation' : `Template ${index}`, uses: index >= 16 ? ['Brand promotion'] : ['Product launch'] }));
   let finish!: (response: Response) => void;
@@ -126,7 +128,8 @@ it('renders a small first page, searches later pages and mounts more cards near 
   expect(cards()[0]).toBe('item-39');
 });
 
-it('keeps cold builtins usable, preserves a search through failure, and recovers without scrolling', async () => {
+it('keeps hosted cold builtins usable, preserves a search through failure, and recovers without scrolling', async () => {
+  setCachedCloudDisklessMode(true);
   vi.useFakeTimers();
   setSwrCacheEnabledForTests(true);
   const key = 'template-catalog:en:1';
@@ -950,6 +953,7 @@ it.each([
   ['Orbit｜大会预告', 'motion-3b955ba8-2f6f-47ef-910c-79115843bd6b'],
   ['Custom Agents.', 'motion-c74e1725-6fd2-4885-be7f-f1f705e9af66'],
 ])('shows and copies the public recreation instruction for %s as a guest', async (title, id) => {
+  vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'openmotion');
   const runtime = document.createElement('meta');
   runtime.name = 'openmotion-runtime';
   runtime.content = 'cloud-diskless';
@@ -971,6 +975,22 @@ it.each([
     expect(handoffCard?.textContent).toContain('30s plugin install guide');
     expect(handoffCard?.querySelector('a')?.getAttribute('href')).toBe(location.origin + '/install.md');
     expect(request.mock.calls.some(([url]) => url.endsWith('/integration'))).toBe(false);
+  } finally { runtime.remove(); }
+});
+
+it('keeps the template preview available without local Agent instructions on hosted OpenGame', async () => {
+  vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
+  const runtime = document.createElement('meta');
+  runtime.name = 'openmotion-runtime';
+  runtime.content = 'cloud-diskless';
+  document.head.append(runtime);
+  try {
+    await mount();
+    await act(async () => preview('First'));
+    const detail = host.querySelector('dialog[aria-label="Template preview"]')!;
+    expect(detail.textContent).toContain('Open and edit');
+    expect(detail.textContent).not.toContain('Copy for local Agent');
+    expect(detail.querySelector('[aria-label="Template recreation instruction"]')).toBeNull();
   } finally { runtime.remove(); }
 });
 

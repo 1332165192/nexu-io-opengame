@@ -123,7 +123,7 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
 });
 
 export const ClaudeStories = memo(function ClaudeStories({ onConnect, onSkill, onNavigate, onStartScenario }: {
-  onConnect: () => void;
+  onConnect?: () => void;
   onSkill: (id: string) => void;
   onNavigate: StoryActions['onNavigate'];
   onStartScenario?: (id: ScenarioId) => void;
@@ -161,7 +161,7 @@ export const ClaudeStories = memo(function ClaudeStories({ onConnect, onSkill, o
     },
   ];
   return <ModelFeature heading="explore-claude" title="Claude Fable 5.2" tone="agent"
-    action={<Button type="button" variant="primary" size="lg" data-tone="brand" className="max-w-full rounded-xl" onClick={onConnect}><RemixIcon name="plug-line" size={16} />{t('Connect OpenDesign MCP')}</Button>}>
+    action={onConnect && <Button type="button" variant="primary" size="lg" data-tone="brand" className="max-w-full rounded-xl" onClick={onConnect}><RemixIcon name="plug-line" size={16} />{t('Connect OpenDesign MCP')}</Button>}>
     {examples.map(({ title, studio, poster, action, open }) => (
       <StoryCard key={title} title={title} labels={[t('Claude Code'), t(studio)]}
         poster={poster} coverCaption coverAction={t(action)} onClick={open} />
