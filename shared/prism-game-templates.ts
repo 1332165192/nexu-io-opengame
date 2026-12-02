@@ -13,6 +13,8 @@ import { RuntimeEnv } from './runtime-env.ts';
 const publicationIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 export const isGamePublicationId = (value: unknown): value is string => typeof value === 'string' && publicationIdPattern.test(value);
 const retirementGraceMs = 60 * 60 * 1000;
+const pinRetryMs = 5000;
+const copyLock = (releases: string, publicationId: string) => path.join(releases, `.${publicationId}.copy.lock`);
 const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
 type Card = {
   id: string; name: string; summary: string; controls: string; isVisible?: boolean;
@@ -102,7 +104,9 @@ async function retireCachedGames(root: string, current: Publication) {
   for (const entry of await readdir(releases, { withFileTypes: true })) {
     if (!entry.isDirectory() || !publicationIdPattern.test(entry.name) || entry.name === current.publicationId) continue;
     const dir = path.join(releases, entry.name);
-    if ((await stat(dir)).mtimeMs < cutoff) await rm(dir, { recursive: true, force: true });
+    if ((await stat(dir)).mtimeMs < cutoff) {
+      await withProcessLock(copyLock(releases, entry.name), () => rm(dir, { recursive: true, force: true }));
+    }
   }
 
   // Objects are shared between environments. An unreadable snapshot must prevent object eviction.
@@ -137,15 +141,19 @@ export function syncPrismGameTemplates(environment: string, root: string, previo
 }
 
 export type PrismGameRelease = Awaited<ReturnType<typeof syncPrismGameTemplates>>;
-type ReleaseCache = { current?: PrismGameRelease; pending?: Promise<PrismGameRelease>; error?: unknown; checkAfter: number };
+type ReleaseCache = { current?: PrismGameRelease; pending?: Promise<PrismGameRelease>; error?: unknown; checkAfter: number; pinCheckAfter: number };
 const releaseCaches = new Map<string, ReleaseCache>();
 
-export function getPrismGameRelease(environment: string, root: string): Promise<PrismGameRelease> {
+function readRelease(environment: string, root: string, missingPin?: string): Promise<PrismGameRelease> {
   const key = path.join(root, environment);
-  const cache: ReleaseCache = releaseCaches.get(key) ?? { checkAfter: 0 };
+  const cache: ReleaseCache = releaseCaches.get(key) ?? { checkAfter: 0, pinCheckAfter: 0 };
   releaseCaches.set(key, cache);
-  if (!cache.pending && Date.now() >= cache.checkAfter) {
-    cache.pending = syncPrismGameTemplates(environment, root, cache.current).then(release => {
+  const now = Date.now();
+  // A peer may already be showing the next release. Coalesce and rate-limit probes across all supplied UUIDs.
+  const probe = missingPin && cache.current && now >= cache.pinCheckAfter;
+  if (!cache.pending && (now >= cache.checkAfter || probe)) {
+    const previous = cache.current?.publicationId === missingPin ? undefined : cache.current;
+    cache.pending = syncPrismGameTemplates(environment, root, previous).then(release => {
       cache.current = release;
       cache.error = undefined;
       cache.checkAfter = Date.now() + (release.issues.length ? 5000 : 300000);
@@ -154,24 +162,40 @@ export function getPrismGameRelease(environment: string, root: string): Promise<
       cache.error = error;
       cache.checkAfter = Date.now() + 5000;
       throw error;
-    }).finally(() => { cache.pending = undefined; });
-    // Readers with an existing snapshot do not wait for revalidation.
+    }).finally(() => {
+      if (missingPin) cache.pinCheckAfter = Date.now() + pinRetryMs;
+      cache.pending = undefined;
+    });
     if (cache.current) void cache.pending.catch(() => {});
   }
+  if (missingPin && cache.pending) return cache.pending;
   return cache.current ? Promise.resolve(cache.current) : cache.pending ?? Promise.reject(cache.error);
+}
+
+export function getPrismGameRelease(environment: string, root: string): Promise<PrismGameRelease> {
+  return readRelease(environment, root);
 }
 
 /** Resolve only a materialized card present in both the selected and currently active catalogs. */
 export async function withPinnedPrismGame<T>(environment: string, root: string, id: string, publicationId: string, read: (dir: string) => Promise<T>, holdForCopy = false): Promise<T | undefined> {
   if (!isGamePublicationId(publicationId) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || !isListedGameTemplate(id)) return;
-  const current = await getPrismGameRelease(environment, root);
-  if (!current.gameIds.has(id)) return;
+  assert(environment === 'dev' || environment === 'prod', `Invalid ${RuntimeEnv.nameOf('prismEnv')}`);
+  const committed = await lstat(path.join(root, environment, publicationId, 'listed-games.json')).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  });
+  if (committed) {
+    // The committed indexes can serve a restarted worker while its first network check is pending.
+    void getPrismGameRelease(environment, root).catch(() => {});
+  } else await readRelease(environment, root, publicationId);
+  if ((await lstat(root)).isSymbolicLink()) return;
   const releases = path.join(await realpath(root), environment);
+  if (await realpath(releases) !== releases) return;
   const release = path.join(releases, publicationId);
   const dir = path.join(release, 'games', id);
   const readListed = async () => {
     try {
-      if ((await lstat(root)).isSymbolicLink() || await realpath(dir) !== dir) return;
+      if (await realpath(dir) !== dir) return;
       // Another worker may have observed a withdrawal since this worker fetched its catalog.
       for (const index of [path.join(release, 'listed-games.json'), path.join(releases, 'active-games.json')]) {
         if (await realpath(index) !== index) return;
@@ -183,7 +207,7 @@ export async function withPinnedPrismGame<T>(environment: string, root: string, 
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
   };
-  return holdForCopy ? withProcessLock(path.join(root, '.sync.lock'), readListed, 10 * 60_000) : readListed();
+  return holdForCopy ? withProcessLock(copyLock(releases, publicationId), readListed) : readListed();
 }
 
 async function syncPublication(environment: string, root: string, previous?: SyncResult) {

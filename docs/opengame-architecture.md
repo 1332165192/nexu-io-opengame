@@ -63,6 +63,8 @@ The game service serializes mutations within its service instance, restricts wri
 
 An official Prism card includes the publication ID used for its preview. The entry page and its relative assets resolve within that publication. Selecting the card in the composer holds the selection until the user sends a request. Remix in the trial viewer immediately creates an owned copy. Both entry points submit the selected publication and a request ID to the game service. A retry reopens the same copy. A withdrawn or expired selection requires selecting an available card again. Community links keep their existing reference-based creation flow.
 
+Before a copy is created, a previous publication can be opened on replicas that retained it. If the request reaches a new replica after the catalog changes, the selected version may be unavailable. Refresh the catalog and select the card again to authorize a different version. [Deployment and routing](../deploy/services.md#game-studio-catalog)
+
 For the cloud bridge, a successful copy records the OpenGame ID, source template and publication, Shelf project ID, and initial Shelf revision. The server seeds Shelf with playable files, including binary assets. Published-template and user-project metadata stay in OpenGame. A Shelf failure leaves the copied game out of the workspace listing. The preview reads committed bytes from the owned Shelf project. A follow-up Pilot turn verifies the binding to that project before forwarding the user's input. [Cloud service configuration](../deploy/services.md#shelf-backed-game-remix)
 
 ## Media supply
