@@ -579,16 +579,22 @@ it('reports schema-valid surface_view impressions for Fable 5.2 entry banners an
 
     const bfPill = container.querySelector<HTMLAnchorElement>('.om-hub-promo-pill')!;
     expect(bfPill).not.toBeNull();
+    // The local service is unreachable here, so the click settles on its Pricing fallback before it reports.
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+    vi.spyOn(window.location, 'assign').mockImplementation(() => {});
     await act(async () => {
       bfPill.addEventListener('click', event => event.preventDefault(), { once: true });
       bfPill.click();
     });
 
-    const bfClick = clicks().find(c => c.element === 'claim_offer' && c.hook_id === 'model_hub_bf_pill');
-    expect(bfClick).toBeDefined();
+    const findBfClick = () => clicks().find(c => c.element === 'claim_offer' && c.hook_id === 'model_hub_bf_pill');
+    await vi.waitFor(() => expect(findBfClick()).toBeDefined());
+    const bfClick = findBfClick();
+    expect(bfClick?.destination).toBe('landing_pricing');
     expect(bfClick?.entry_id).toBe(bfViews[0].properties.entry_id);
     expect(validProperties(studioEvents, 'ui_click', bfClick!)).toBe(true);
   } finally {
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   }
 });
