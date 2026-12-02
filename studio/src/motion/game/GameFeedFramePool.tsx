@@ -513,7 +513,7 @@ function GameFeedWarmSlot({
     const frame = iframeRef.current;
     if (!frame || !sourceReady || !hasSource) return;
     const onNativeError = () => {
-      setStartup({ frame: frameIdentity, state: 'failed' });
+      setStartup(prev => (prev?.frame === frameIdentity && prev.state === 'ready' ? prev : { frame: frameIdentity, state: 'failed' }));
     };
     frame.addEventListener('error', onNativeError);
     return () => frame.removeEventListener('error', onNativeError);
@@ -673,7 +673,7 @@ function GameFeedWarmSlot({
           }}
           onError={() => {
             if (!sourceReady || !hasSource) return;
-            setStartup({ frame: frameIdentity, state: 'failed' });
+            setStartup(prev => (prev?.frame === frameIdentity && prev.state === 'ready' ? prev : { frame: frameIdentity, state: 'failed' }));
           }}
         />
       </div>

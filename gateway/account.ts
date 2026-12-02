@@ -49,6 +49,19 @@ import { connectorAdvice, connectorRuntime, connectorVersion, ConnectorUnavailab
 
 const execute = promisify(execFile);
 const DEFAULT_PROFILE_READ_RETRY_DELAYS_MS = [25, 50, 100] as const;
+/** Bump whenever parsed media model fields change so upgraded installs refresh stale snapshots once automatically. */
+const ACCOUNT_MEDIA_CATALOG_SCHEMA_VERSION = 2;
+const DEFAULT_ACCOUNT_MEDIA_CATALOG_TTL_MS = 15 * 60_000;
+const ACCOUNT_MEDIA_CATALOG_FAILURE_COOLDOWN_MS = 60_000;
+
+type AccountCatalogSnapshot = {
+  id?: string;
+  catalogPlan?: string;
+  catalogRevision?: string;
+  mediaCatalogSchemaVersion?: number;
+  mediaCatalogFetchedAt?: number;
+  models?: DirectoryModel[];
+};
 
 export type Ipv4ConnectProxy = {
   url: string;
@@ -218,6 +231,8 @@ type AccountOptions = {
   spawn?: typeof spawn;
   fetcher?: Fetcher;
   download?: typeof import('./network.ts').streamMedia;
+  /** Override account media catalog TTL in ms (default 15 minutes). */
+  mediaCatalogTtlMs?: number;
   /** Receives one record per finished sign-in attempt. */
   track?: (record: SignInRecord, host?: HostContext) => void;
 };
@@ -473,6 +488,8 @@ export class OpenDesignAccount {
   private quota?: { value: NonNullable<AccountSummary['quota']>; keyId?: string };
   private billingRequestId = 0;
   private billingModelRefresh?: Promise<unknown>;
+  private mediaCatalogRefresh?: Promise<void>;
+  private mediaCatalogFailedUntil = 0;
   private billingUnavailable = false;
   private billingError?: { status: number; code?: string };
   /** Control key the account service rejected; cleared by a successful read or a new sign-in. */
@@ -484,6 +501,7 @@ export class OpenDesignAccount {
   private catalogSyncedKeyId?: string;
   private catalogBindNextBilling = false;
   private modelRequestId = 0;
+  private fullModelSyncsInFlight = 0;
   /** In-flight `logout --retry-pending`. The connector rewrites the credentials file, so sign-in and sign-out wait for it. */
   private revoking?: Promise<void>;
   private revocationChecked = false;
@@ -1011,6 +1029,15 @@ export class OpenDesignAccount {
           if (this.billingModelRefresh === sync) this.billingModelRefresh = undefined;
         });
         this.billingModelRefresh = sync;
+      } else if (
+        session.id
+        && await this.mediaAccess()
+        && (this.isMediaCatalogSchemaStale(snapshot, session.id) || this.isMediaCatalogTtlStale(snapshot, session.id))
+      ) {
+        const sync = this.refreshMediaCatalog(session.id).catch(() => {}).finally(() => {
+          if (this.billingModelRefresh === sync) this.billingModelRefresh = undefined;
+        });
+        this.billingModelRefresh = sync;
       }
     } catch (error) {
       if (!isCurrent()) return;
@@ -1035,7 +1062,7 @@ export class OpenDesignAccount {
       return this.summary();
     }
     this.connecting = true; this.error = undefined; this.errorCode = undefined; this.connectorProblem = undefined; this.cachedModels = []; this.cachedIdentity = undefined; this.cachedCatalogRevision = undefined; this.catalogPlan = undefined; this.catalogSyncedKeyId = undefined; this.catalogBindNextBilling = false;
-    this.billing = undefined; this.quota = undefined; this.billingModelRefresh = undefined; this.billingUnavailable = false; this.billingError = undefined; this.rejectedKeyId = undefined;
+    this.billing = undefined; this.quota = undefined; this.billingModelRefresh = undefined; this.mediaCatalogRefresh = undefined; this.mediaCatalogFailedUntil = 0; this.billingUnavailable = false; this.billingError = undefined; this.rejectedKeyId = undefined;
     this.authorizationUrl = undefined; this.userCode = undefined; this.syncing = false;
     const generation = ++this.generation;
     this.attempt = { id: randomUUID(), stages: [], persisted: false };
@@ -1376,7 +1403,7 @@ export class OpenDesignAccount {
     this.signingOut = true;
     try {
       await this.cancel();
-      this.billing = undefined; this.quota = undefined; this.billingModelRefresh = undefined; this.cachedModels = []; this.cachedIdentity = undefined; this.cachedCatalogRevision = undefined; this.catalogPlan = undefined; this.catalogSyncedKeyId = undefined; this.catalogBindNextBilling = false; this.error = undefined; this.errorCode = undefined; this.connectorProblem = undefined; this.attempt = undefined;
+      this.billing = undefined; this.quota = undefined; this.billingModelRefresh = undefined; this.mediaCatalogRefresh = undefined; this.mediaCatalogFailedUntil = 0; this.cachedModels = []; this.cachedIdentity = undefined; this.cachedCatalogRevision = undefined; this.catalogPlan = undefined; this.catalogSyncedKeyId = undefined; this.catalogBindNextBilling = false; this.error = undefined; this.errorCode = undefined; this.connectorProblem = undefined; this.attempt = undefined;
       this.billingUnavailable = false; this.billingError = undefined; this.rejectedKeyId = undefined;
       await this.commit(this.generation, async () => {
         await writeSettings(path.join(this.root, 'session.json'), {});
@@ -1424,81 +1451,208 @@ export class OpenDesignAccount {
       return access ? withBuiltinAudio(stored) : stored.filter(model => model.kind === 'text');
     }
     const requestId = ++this.modelRequestId;
-    // Capture billing before the network fetch so a plan change during the fetch cannot mislabel the returned catalog.
-    const billingAtStart = access && this.billing?.keyId === access.keyId
-      ? { keyId: this.billing.keyId, plan: this.billing.plan.trim().toLowerCase() }
-      : undefined;
-    const data = JSON.parse(await this.run(['model', 'list', '--all', '--format', 'json']));
-    if (data.source !== 'remote' || !Array.isArray(data.data)) throw new Error('OpenDesign model catalogue is unavailable');
-    const models: DirectoryModel[] = data.data.filter((row: any) => typeof row.id === 'string' && /^[\w./:-]{1,180}$/.test(row.id)).map((row: any) => ({
-      id: 'account:' + row.id, provider: 'account', modelId: row.id, label: String(row.label || row.id), kind: 'text', enabled: row.enabled !== false, source: 'live',
-    }));
-    // Media discovery shares the exact same production access predicate as 3D (`controlAccess`) and media generation (`mediaAccess`).
-    // Non-production/custom connector profiles do not advertise account media models that direct HTTP generation cannot submit.
-    if (access) {
-      const media = await apiJson(
-        this.options.fetcher ?? fetch,
-        `${access.baseUrl}${OPEN_DESIGN_MEDIA_MODELS_PATH}`,
-        { headers: { Authorization: `Bearer ${access.key}` } },
-        { timeoutMs: 15_000, maxBytes: 16 * 1024 * 1024 },
-      );
-      if (!Array.isArray(media.models)) throw new Error('OpenDesign media catalogue is unavailable');
-      for (const parsed of parseOpenDesignMediaCatalog(media.models, 'account')) {
-        const { modality, ...rest } = parsed;
-        models.push({ ...rest, kind: modality });
+    this.fullModelSyncsInFlight += 1;
+    try {
+      // Capture billing before the network fetch so a plan change during the fetch cannot mislabel the returned catalog.
+      const billingAtStart = access && this.billing?.keyId === access.keyId
+        ? { keyId: this.billing.keyId, plan: this.billing.plan.trim().toLowerCase() }
+        : undefined;
+      const data = JSON.parse(await this.run(['model', 'list', '--all', '--format', 'json']));
+      if (data.source !== 'remote' || !Array.isArray(data.data)) throw new Error('OpenDesign model catalogue is unavailable');
+      const models: DirectoryModel[] = data.data.filter((row: any) => typeof row.id === 'string' && /^[\w./:-]{1,180}$/.test(row.id)).map((row: any) => ({
+        id: 'account:' + row.id, provider: 'account', modelId: row.id, label: String(row.label || row.id), kind: 'text', enabled: row.enabled !== false, source: 'live',
+      }));
+      // Media discovery shares the exact same production access predicate as 3D (`controlAccess`) and media generation (`mediaAccess`).
+      // Non-production/custom connector profiles do not advertise account media models that direct HTTP generation cannot submit.
+      if (access) {
+        const media = await apiJson(
+          this.options.fetcher ?? fetch,
+          `${access.baseUrl}${OPEN_DESIGN_MEDIA_MODELS_PATH}`,
+          { headers: { Authorization: `Bearer ${access.key}` } },
+          { timeoutMs: 15_000, maxBytes: 16 * 1024 * 1024 },
+        );
+        if (!Array.isArray(media.models)) throw new Error('OpenDesign media catalogue is unavailable');
+        for (const parsed of parseOpenDesignMediaCatalog(media.models, 'account')) {
+          const { modality, ...rest } = parsed;
+          models.push({ ...rest, kind: modality });
+        }
       }
-    }
-    if (generation !== this.generation) return [];
-    const billingUnchanged = Boolean(
-      billingAtStart
-      && this.billing?.keyId === billingAtStart.keyId
-      && this.billing.plan.trim().toLowerCase() === billingAtStart.plan,
-    );
-    const syncedPlan = billingUnchanged ? billingAtStart!.plan : undefined;
-    await this.commit(generation, async () => {
-      await withProcessLock(path.join(this.root, 'catalog.lock'), async () => {
-        // A sync started before the upgrade must not replace the newly entitled catalogue.
-        // Nor may a catalogue read before another workspace signed in again replace the new account's.
-        if (requestId !== this.modelRequestId || await this.identity() !== identity) return;
-        const catalogRevision = randomUUID();
-        const latestSession = await this.sessionRecord();
-        this.cachedModels = [...new Map(models.map(model => [model.id, model])).values()];
-        this.cachedIdentity = identity;
-        this.cachedCatalogRevision = catalogRevision;
-        if (access) {
-          this.catalogSyncedKeyId = access.keyId;
-          this.catalogPlan = syncedPlan;
-          this.catalogBindNextBilling = false;
-        }
-        // Write models.json for legacy readers, plus an atomic single-file catalog-snapshot.json binding rows and plan together.
-        await writeSettings(path.join(this.root, 'models.json'), this.cachedModels);
-        if (access) {
-          await writeSettings(path.join(this.root, 'catalog-snapshot.json'), {
-            id: identity,
-            ...(syncedPlan ? { catalogPlan: syncedPlan } : {}),
-            catalogRevision,
-            models: this.cachedModels,
+      if (generation !== this.generation) return [];
+      const billingUnchanged = Boolean(
+        billingAtStart
+        && this.billing?.keyId === billingAtStart.keyId
+        && this.billing.plan.trim().toLowerCase() === billingAtStart.plan,
+      );
+      const syncedPlan = billingUnchanged ? billingAtStart!.plan : undefined;
+      await this.commit(generation, async () => {
+        await withProcessLock(path.join(this.root, 'catalog.lock'), async () => {
+          // A sync started before the upgrade must not replace the newly entitled catalogue.
+          // Nor may a catalogue read before another workspace signed in again replace the new account's.
+          if (requestId !== this.modelRequestId || await this.identity() !== identity) return;
+          const latestSession = await this.sessionRecord();
+          await this.persistCatalogSnapshot({
+            identity,
+            models,
+            syncedPlan,
+            latestSession,
+            accessKeyId: access?.keyId,
+            clearBindNextBilling: Boolean(access),
           });
-          await writeSettings(path.join(this.root, 'session.json'), {
-            id: identity,
-            ...(syncedPlan ? { catalogPlan: syncedPlan } : {}),
-            ...(latestSession.confirmedPlan ? { confirmedPlan: latestSession.confirmedPlan } : {}),
-            catalogRevision,
-          });
-        }
+        });
       });
-    });
-    return generation === this.generation ? (access ? withBuiltinAudio(this.cachedModels) : this.cachedModels) : [];
+      return generation === this.generation ? (access ? withBuiltinAudio(this.cachedModels) : this.cachedModels) : [];
+    } finally {
+      this.fullModelSyncsInFlight = Math.max(0, this.fullModelSyncsInFlight - 1);
+    }
   }
   private async sessionRecord(): Promise<{ id?: string; catalogPlan?: string; confirmedPlan?: string; catalogRevision?: string }> {
     await this.adopt();
     return readSettings<{ id?: string; catalogPlan?: string; confirmedPlan?: string; catalogRevision?: string }>(path.join(this.root, 'session.json'), {});
   }
-  private async catalogSnapshot(): Promise<{ id?: string; catalogPlan?: string; catalogRevision?: string; models?: DirectoryModel[] }> {
+  private async catalogSnapshot(): Promise<AccountCatalogSnapshot> {
     await this.adopt();
-    return readSettings<{ id?: string; catalogPlan?: string; catalogRevision?: string; models?: DirectoryModel[] }>(path.join(this.root, 'catalog-snapshot.json'), {});
+    return readSettings<AccountCatalogSnapshot>(path.join(this.root, 'catalog-snapshot.json'), {});
+  }
+  private mediaCatalogTtlMs(): number {
+    const configured = this.options.mediaCatalogTtlMs;
+    return typeof configured === 'number' && Number.isFinite(configured) && configured > 0
+      ? configured
+      : DEFAULT_ACCOUNT_MEDIA_CATALOG_TTL_MS;
+  }
+  private isMediaCatalogSchemaStale(snapshot: AccountCatalogSnapshot, identity: string): boolean {
+    return snapshot.id === identity
+      && Array.isArray(snapshot.models)
+      && snapshot.mediaCatalogSchemaVersion !== ACCOUNT_MEDIA_CATALOG_SCHEMA_VERSION;
+  }
+  private isMediaCatalogTtlStale(snapshot: AccountCatalogSnapshot, identity: string): boolean {
+    return snapshot.id === identity
+      && Array.isArray(snapshot.models)
+      && (typeof snapshot.mediaCatalogFetchedAt !== 'number'
+        || !Number.isFinite(snapshot.mediaCatalogFetchedAt)
+        || (Date.now() - snapshot.mediaCatalogFetchedAt) >= this.mediaCatalogTtlMs());
+  }
+  /** Shared writer used inside `catalog.lock` by both full `models(true)` syncs and media-only refreshes. */
+  private async persistCatalogSnapshot(input: {
+    identity: string;
+    models: readonly DirectoryModel[];
+    syncedPlan: string | undefined;
+    latestSession: { id?: string; catalogPlan?: string; confirmedPlan?: string; catalogRevision?: string };
+    accessKeyId?: string;
+    clearBindNextBilling?: boolean;
+  }): Promise<void> {
+    const catalogRevision = randomUUID();
+    const deduped = [...new Map(input.models.map(model => [model.id, model])).values()];
+    this.cachedModels = deduped;
+    this.cachedIdentity = input.identity;
+    this.cachedCatalogRevision = catalogRevision;
+    if (input.accessKeyId) {
+      this.catalogSyncedKeyId = input.accessKeyId;
+      this.catalogPlan = input.syncedPlan;
+      if (input.clearBindNextBilling) this.catalogBindNextBilling = false;
+    }
+    // Write models.json for legacy readers, plus an atomic single-file catalog-snapshot.json binding rows and plan together.
+    await writeSettings(path.join(this.root, 'models.json'), deduped);
+    if (input.accessKeyId) {
+      this.mediaCatalogFailedUntil = 0;
+      await writeSettings(path.join(this.root, 'catalog-snapshot.json'), {
+        id: input.identity,
+        ...(input.syncedPlan ? { catalogPlan: input.syncedPlan } : {}),
+        catalogRevision,
+        mediaCatalogSchemaVersion: ACCOUNT_MEDIA_CATALOG_SCHEMA_VERSION,
+        mediaCatalogFetchedAt: Date.now(),
+        models: deduped,
+      });
+      await writeSettings(path.join(this.root, 'session.json'), {
+        id: input.identity,
+        ...(input.syncedPlan ? { catalogPlan: input.syncedPlan } : {}),
+        ...(input.latestSession.confirmedPlan ? { confirmedPlan: input.latestSession.confirmedPlan } : {}),
+        catalogRevision,
+      });
+    }
+  }
+  /**
+   * Lightweight HTTP-only refresh for `/api/v1/media/models` so signed-in accounts automatically pick up
+   * newly onboarded AMR models and updated routing metadata (`description` / `recommendedCapabilities`)
+   * without spawning `vela model list` or requiring re-login. Never throws, wipes cached models on failure,
+   * or cancels an in-flight full `models(true)` sync.
+   */
+  private refreshMediaCatalog(expectedIdentity: string): Promise<void> {
+    if (this.mediaCatalogRefresh) return this.mediaCatalogRefresh;
+    if (this.fullModelSyncsInFlight > 0 || this.closing.signal.aborted || this.mediaCatalogFailedUntil > Date.now()) {
+      return Promise.resolve();
+    }
+    const generation = this.generation;
+    const task = (async () => {
+      try {
+        if (this.fullModelSyncsInFlight > 0 || generation !== this.generation || this.closing.signal.aborted) return;
+        const access = await this.mediaAccess();
+        if (!access || this.fullModelSyncsInFlight > 0 || generation !== this.generation || this.closing.signal.aborted) return;
+        // Capture without bumping so an in-flight or newer full `models(true)` sync always wins over a media-only refresh.
+        const requestId = this.modelRequestId;
+        const billingAtStart = this.billing?.keyId === access.keyId
+          ? { keyId: this.billing.keyId, plan: this.billing.plan.trim().toLowerCase() }
+          : undefined;
+        const media = await apiJson(
+          this.options.fetcher ?? fetch,
+          `${access.baseUrl}${OPEN_DESIGN_MEDIA_MODELS_PATH}`,
+          { headers: { Authorization: `Bearer ${access.key}` }, signal: this.closing.signal },
+          { timeoutMs: 8_000, maxBytes: 16 * 1024 * 1024 },
+        );
+        if (!Array.isArray(media.models) || generation !== this.generation || this.closing.signal.aborted) return;
+        const freshMedia: DirectoryModel[] = parseOpenDesignMediaCatalog(media.models, 'account').map(({ modality, ...rest }) => ({
+          ...rest,
+          kind: modality,
+        }));
+        const billingUnchanged = Boolean(
+          billingAtStart
+          && this.billing?.keyId === billingAtStart.keyId
+          && this.billing.plan.trim().toLowerCase() === billingAtStart.plan,
+        );
+        await this.commit(generation, async () => {
+          await withProcessLock(path.join(this.root, 'catalog.lock'), async () => {
+            if (this.fullModelSyncsInFlight > 0 || requestId !== this.modelRequestId || await this.identity() !== expectedIdentity) return;
+            const latestSnapshot = await this.catalogSnapshot();
+            if (latestSnapshot.id !== expectedIdentity || !Array.isArray(latestSnapshot.models)) return;
+            const latestSession = await this.sessionRecord();
+            const textRows = latestSnapshot.models.filter(model => model.kind === 'text');
+            const syncedPlan = billingUnchanged ? billingAtStart!.plan : latestSnapshot.catalogPlan;
+            await this.persistCatalogSnapshot({
+              identity: expectedIdentity,
+              models: [...textRows, ...freshMedia],
+              syncedPlan,
+              latestSession,
+              accessKeyId: access.keyId,
+            });
+          });
+        });
+      } catch {
+        if (generation === this.generation) {
+          this.mediaCatalogFailedUntil = Date.now() + ACCOUNT_MEDIA_CATALOG_FAILURE_COOLDOWN_MS;
+        }
+      }
+    })().finally(() => {
+      if (this.mediaCatalogRefresh === task) this.mediaCatalogRefresh = undefined;
+    });
+    this.mediaCatalogRefresh = task;
+    return task;
   }
   async identity() { return (await this.sessionRecord()).id; }
+  /**
+   * Side-effect-free read of the local session identity and sign-in status.
+   * Callers holding `workspace.lock` must run `summary(false)` before acquiring the lock
+   * so legacy credential adoption (`adopt.lock`) and pending revocations never run inside `workspace.lock`.
+   */
+  async readLocalSessionState(): Promise<{ identity?: string; signedIn: boolean }> {
+    const [file, session] = await Promise.all([
+      readSettings<CredentialsFile>(path.join(this.home, 'config.json'), {}),
+      readSettings<{ id?: string }>(path.join(this.root, 'session.json'), {}),
+    ]);
+    const profile = file.profiles?.prod;
+    const identity = session.id;
+    const hasSession = signedInProfile(profile) && Boolean(identity);
+    const rejected = hasSession && this.rejectedKeyId === profile!.controlKeyId;
+    return { identity, signedIn: !this.connecting && hasSession && !rejected };
+  }
   async catalogVerifiedForPlan(plan?: string): Promise<boolean> {
     const target = plan?.trim().toLowerCase();
     if (!target) return false;
@@ -1605,6 +1759,14 @@ export class OpenDesignAccount {
       job.submitIdempotencyKey ?? job.id,
       { references, progress, signal },
       resolveOpenDesignUploadConstraints(job, parameters),
+      {
+        verifyBeforeRetry: async () => {
+          const latestAccess = await this.mediaAccess();
+          if (job.providerOrigin !== await this.identity() || latestAccess?.keyId !== access.keyId) {
+            throw new Error(jobMessages.accountChangedBeforeSubmit);
+          }
+        },
+      },
     ).catch(error => {
       if (error instanceof ReferencePreparationError) throw error;
       // Only AMR API rejections (ProviderError) map to account messages; presigned storage PUT failures stay storage errors.
@@ -1641,7 +1803,7 @@ export class OpenDesignAccount {
     let body: { task_id?: unknown; error?: string | { code?: unknown }; code?: unknown } | undefined;
     try {
       // Safe idempotent submit on official AMR: mediaSubmitHeaders carries Idempotency-Key = job.id,
-      // so a pre-response/mid-body drop retries once and waits out HTTP 409 `request_in_progress` /
+      // so a pre-response/mid-body drop retries up to 3 times and waits out HTTP 409 `request_in_progress` /
       // `output_recovery_pending` until AMR replays the original 202 `{ task_id }`.
       body = await retryIdempotentSubmit(async attempt => {
         const latestAccess = await this.mediaAccess();
@@ -1743,6 +1905,15 @@ export class OpenDesignAccount {
     return removed;
   }
   async mediaModels(): Promise<Model[]> {
+    const identity = await this.identity();
+    if (identity && await this.mediaAccess()) {
+      const snapshot = await this.catalogSnapshot();
+      if (this.isMediaCatalogSchemaStale(snapshot, identity)) {
+        await this.refreshMediaCatalog(identity);
+      } else if (this.isMediaCatalogTtlStale(snapshot, identity)) {
+        void this.refreshMediaCatalog(identity);
+      }
+    }
     return (await this.models()).filter(model => model.enabled && ['image', 'video', 'audio'].includes(model.kind)).map(model => {
       const maxInputs = model.kind === 'video' && model.maxInputImages === undefined && Number.isInteger(model.nativeOptions?.max_input_images) && (model.nativeOptions!.max_input_images as number) > 0 ? 1 : model.maxInputImages;
       return { ...model, ...(maxInputs !== undefined ? { maxInputImages: maxInputs } : {}), modality: model.kind as Model['modality'], mode: model.mode! };
