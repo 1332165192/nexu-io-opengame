@@ -1,24 +1,21 @@
 import { Button } from 'open-design-ui/button';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { GameCard } from '../../../../shared/game-contract';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { coverUrl, genreLabels } from './gameCatalog';
 import {
-  COMMUNITY_REACTIONS,
   communityGamePlatformLabels,
   communityRegionLabels,
   communityTitle,
   formatCommunityCount,
   formatCommunityDate,
-  readCommunityReactions,
   relatedCommunityGames,
   relatedCommunityPosts,
-  writeCommunityReactions,
   type CommunityFeedItem,
-  type CommunityReactionId,
 } from './gameCommunityFeedData';
-import { reportCommunityReaction, reportCommunityRelatedGame, reportCommunitySourceClick } from './gameTracking';
+import { GameCommunityReactions } from './GameCommunityReactions';
+import { reportCommunityRelatedGame, reportCommunitySourceClick } from './gameTracking';
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -55,21 +52,8 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
   const { t: translate, locale } = useI18n();
   const t = useMemo<Translate>(() => (key, vars) => translate(key, vars, 'game community'), [translate]);
   const lang = locale === 'zh-CN' ? 'zh-CN' : 'en';
-  const [reactions, setReactions] = useState(() => readCommunityReactions());
-  const mine = reactions[item.id] ?? [];
   const relatedPosts = useMemo(() => relatedCommunityPosts(item, items), [item, items]);
   const relatedGames = useMemo(() => relatedCommunityGames(item, games ?? []), [item, games]);
-
-  const react = (id: CommunityReactionId) => {
-    const stored = readCommunityReactions();
-    const current = new Set(stored[item.id] ?? []);
-    const on = !current.has(id);
-    if (on) current.add(id); else current.delete(id);
-    const next = { ...stored, [item.id]: [...current] };
-    setReactions(next);
-    writeCommunityReactions(next);
-    reportCommunityReaction(item, id, on);
-  };
 
   const platform = communityGamePlatformLabels[item.gamePlatform];
   const region = communityRegionLabels[item.region];
@@ -131,24 +115,7 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
             <RemixIcon name="thumb-up-line" weight={liked ? 'fill' : undefined} size={13} />
             <span>{liked ? t('Liked') : t('Like')}</span>
           </Button>
-          <div className="om-game-community-reactions" role="group" aria-label={t('React')}>
-            {COMMUNITY_REACTIONS.map(reaction => (
-              <Button
-                key={reaction.id}
-                variant="plain"
-                type="button"
-                className="om-game-community-reaction"
-                aria-pressed={mine.includes(reaction.id)}
-                aria-label={t(reaction.label)}
-                title={t(reaction.label)}
-                data-reaction={reaction.id}
-                onClick={() => react(reaction.id)}
-              >
-                <span aria-hidden="true">{reaction.emoji}</span>
-                {mine.includes(reaction.id) && <span className="om-game-community-reaction-count">1</span>}
-              </Button>
-            ))}
-          </div>
+          <GameCommunityReactions item={item} t={t} />
           {onCreate && (
             <Button variant="plain" type="button" className="om-game-community-action" data-tone="accent" onClick={onCreate}>
               <RemixIcon name="sparkling-line" size={13} />

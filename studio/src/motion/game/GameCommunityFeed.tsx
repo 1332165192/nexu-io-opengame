@@ -26,9 +26,11 @@ import {
   newestCommunityAddedAt,
   readCommunitySeenIds,
   readFollowedCommunities,
+  readFollowedTopics,
   readLikedCommunityItems,
   writeCommunitySeenIds,
   writeFollowedCommunities,
+  writeFollowedTopics,
   writeLikedCommunityItems,
   type CommunityFeedGamePlatform,
   type CommunityFeedItem,
@@ -46,6 +48,7 @@ import {
   reportCommunityTopicClick,
 } from './gameTracking';
 import { GameCommunityDetail } from './GameCommunityDetail';
+import { GameCommunityReactions } from './GameCommunityReactions';
 import './gameCommunityFeed.css';
 
 const typeCopy: Record<CommunityFeedType, { label: string; icon: string }> = {
@@ -116,6 +119,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [following, setFollowing] = useState(() => readFollowedCommunities());
   const [liked, setLiked] = useState(() => readLikedCommunityItems());
+  const [followedTopics, setFollowedTopics] = useState(() => readFollowedTopics());
   const moreRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLElement>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -174,6 +178,15 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
     setFollowing(next);
     writeFollowedCommunities(next);
     reportCommunityFollow(id, follow);
+  };
+
+  const toggleTopicFollow = (id: string) => {
+    const next = readFollowedTopics();
+    const follow = !followedTopics.has(id);
+    if (follow) next.add(id); else next.delete(id);
+    setFollowedTopics(next);
+    writeFollowedTopics(next);
+    reportCommunityFollow(`topic-${id}`, follow);
   };
 
   const openPost = (item: CommunityFeedItem, position: number) => {
@@ -267,6 +280,11 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                   <RemixIcon name="close-line" size={12} />
                 </Button>
               )}
+              {topicId !== 'all' && communityTopics[topicId] && (
+                <Button variant="plain" type="button" className="om-game-community-follow" data-follow-topic aria-pressed={followedTopics.has(topicId)} onClick={() => toggleTopicFollow(topicId)}>
+                  {followedTopics.has(topicId) ? t('Following') : t('Follow')}
+                </Button>
+              )}
               {community !== 'all' && (
                 <Button variant="plain" type="button" className="om-game-community-topic-chip" data-community-chip onClick={() => pickCommunity('all')}>
                   <span>{platformName(community as CommunityFeedGamePlatform, t)}</span>
@@ -306,6 +324,12 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                     {newIds.has(item.id) && <span className="om-game-community-tag" data-tone="new">{t('New')}</span>}
                   </h3>
                   <p className="om-game-community-summary">{item.summary[lang]}</p>
+                  {item.topicId && communityTopics[item.topicId] && (
+                    <Button variant="plain" type="button" className="om-game-community-hashtag" data-hashtag={item.topicId}
+                      onClick={() => { setTopicId(item.topicId!); resetPage(); reportCommunityTopicClick(item.topicId!, index + 1); }}>
+                      #{communityTopics[item.topicId][lang]}
+                    </Button>
+                  )}
                   {item.images && item.images.length > 0 && (
                     <a
                       className="om-game-community-gallery"
@@ -368,6 +392,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                       <RemixIcon name="external-link-line" size={12} />
                       <span>{t('{kind} · {name}', { kind: t(sourceTypeLabels[item.sourceType]), name: item.sourceName })}</span>
                     </a>
+                    <GameCommunityReactions item={item} t={t} />
                     <Button
                       variant="plain"
                       type="button"

@@ -356,11 +356,13 @@ export function requestCommunityTab(): void {
   try { globalThis.sessionStorage?.setItem(PENDING_TAB_KEY, '1'); } catch { /* Without storage the entry opens the game page on its default tab. */ }
 }
 
-/** Whether an entry asked for the Community tab; the request is used once. */
+/** Whether an entry asked for the Community tab; the request expires right after it is read. */
 export function consumeCommunityTabRequest(): boolean {
   try {
     const pending = globalThis.sessionStorage?.getItem(PENDING_TAB_KEY) === '1';
-    if (pending) globalThis.sessionStorage?.removeItem(PENDING_TAB_KEY);
+    // Cleared a moment later rather than at once: the page's effect can run twice while it mounts, and both
+    // runs must agree on the tab.
+    if (pending) setTimeout(() => { try { globalThis.sessionStorage?.removeItem(PENDING_TAB_KEY); } catch { /* ignore */ } }, 1500);
     return pending;
   } catch {
     return false;
@@ -392,12 +394,12 @@ export function relatedCommunityGames(item: CommunityFeedItem, games: GameCard[]
 
 /** Quick reactions a reader can leave on a post. Ids are what tracking and storage use; the emoji is display only. */
 export const COMMUNITY_REACTIONS = [
-  { id: 'like', emoji: '👍', label: 'Thumbs up' },
-  { id: 'fire', emoji: '🔥', label: 'Fire' },
-  { id: 'laugh', emoji: '😂', label: 'Funny' },
-  { id: 'think', emoji: '🤔', label: 'Makes me think' },
-  { id: 'party', emoji: '🎉', label: 'Congrats' },
-  { id: 'money', emoji: '💰', label: 'Money' },
+  { id: 'love', emoji: '💖', label: 'Love it' },
+  { id: 'unicorn', emoji: '🦄', label: 'One of a kind' },
+  { id: 'mindblown', emoji: '🤯', label: 'Mind blown' },
+  { id: 'hands', emoji: '🙌', label: 'Well done' },
+  { id: 'fire', emoji: '🔥', label: 'On fire' },
+  { id: 'money', emoji: '💰', label: 'Money maker' },
 ] as const;
 export type CommunityReactionId = typeof COMMUNITY_REACTIONS[number]['id'];
 
@@ -425,4 +427,20 @@ export function readCommunityReactions(): Record<string, CommunityReactionId[]> 
 
 export function writeCommunityReactions(reactions: Record<string, CommunityReactionId[]>): void {
   try { globalThis.localStorage?.setItem(REACTION_KEY, JSON.stringify(reactions)); } catch { /* Private mode: reactions last for this page only. */ }
+}
+
+const TOPIC_FOLLOW_KEY = 'openmotion.game.community.followedTopics';
+
+/** Topics this browser follows. Stored like followed communities, with the same account endpoint still to come. */
+export function readFollowedTopics(): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(TOPIC_FOLLOW_KEY) ?? '[]');
+    return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id in communityTopics) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function writeFollowedTopics(ids: ReadonlySet<string>): void {
+  try { globalThis.localStorage?.setItem(TOPIC_FOLLOW_KEY, JSON.stringify([...ids])); } catch { /* Private mode: follows last for this page only. */ }
 }
