@@ -195,15 +195,23 @@ test('pilot failure messages follow Pilot\'s reason', () => {
   for (const reason of ['upstream_unavailable', 'timeout', 'network', 'stream_error', 'worker_retry']) {
     assert.equal(pilotFailureMessage(reason), PILOT_MESSAGES.temporarilyUnavailable, reason);
   }
-  for (const reason of ['model_not_found', 'no_model', 'auth_failed']) {
+  for (const reason of ['model_not_found', 'no_model']) {
     assert.equal(pilotFailureMessage(reason), PILOT_MESSAGES.modelUnavailable, reason);
   }
+  // Account problems are not fixed by another model or by sending again.
+  assert.equal(pilotFailureMessage('auth_failed', false), PILOT_MESSAGES.authFailed);
+  assert.equal(pilotFailureMessage('quota_exceeded', false), PILOT_MESSAGES.quotaExceeded);
   assert.equal(pilotFailureMessage('turn_limit'), PILOT_MESSAGES.stepLimit);
-  assert.equal(pilotFailureMessage('bad_request'), PILOT_MESSAGES.turnFailed);
+  for (const reason of ['bad_request', 'restart_limit']) {
+    assert.equal(pilotFailureMessage(reason), PILOT_MESSAGES.turnFailed, reason);
+  }
   // Reasons that can succeed when sent again, including ones outside Pilot's table.
   for (const reason of ['model_error', 'interrupted', 'something_new', null]) {
     assert.equal(pilotFailureMessage(reason), PILOT_MESSAGES.turnFailedRetry, String(reason));
   }
+  // For a reason outside the table, Pilot's retryable flag decides.
+  assert.equal(pilotFailureMessage('something_new', false), PILOT_MESSAGES.turnFailed);
+  assert.equal(pilotFailureMessage('something_new', true), PILOT_MESSAGES.turnFailedRetry);
 });
 
 test('every message a cloud turn can end with is translated in every language', async () => {
@@ -212,6 +220,7 @@ test('every message a cloud turn can end with is translated in every language', 
     PILOT_MESSAGES.turnFailed, PILOT_MESSAGES.turnFailedRetry, PILOT_MESSAGES.turnCancelled, PILOT_MESSAGES.turnLost,
     PILOT_MESSAGES.rateLimited, PILOT_MESSAGES.temporarilyUnavailable, PILOT_MESSAGES.stepLimit, PILOT_MESSAGES.modelUnavailable,
     PILOT_MESSAGES.unavailable, PILOT_MESSAGES.sendUncertain, PILOT_MESSAGES.previousTurnRunning,
+    PILOT_MESSAGES.quotaExceeded, PILOT_MESSAGES.authFailed, PILOT_MESSAGES.noWorkspaceAccess,
   ];
   for (const [locale, entries] of Object.entries(translations)) {
     for (const message of shown) assert.ok(entries[message], `${locale}: ${message}`);

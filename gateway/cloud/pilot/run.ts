@@ -104,6 +104,9 @@ export const PILOT_MESSAGES = {
   notConfigured: 'The cloud Agent is not configured.',
   unavailable: 'The cloud Agent is unavailable. Try again later.',
   modelUnavailable: 'The selected cloud model is unavailable. Choose another model.',
+  quotaExceeded: 'Your cloud model balance or plan quota is used up. Top up or upgrade your plan, then try again.',
+  authFailed: 'The cloud model could not verify your account. Sign in again, then try again.',
+  noWorkspaceAccess: 'Your account cannot use the cloud Agent in this workspace.',
 } as const;
 
 /** The Pilot input request ID of a turn. */
@@ -125,6 +128,7 @@ function sessionErrorMessage(error: unknown): string {
   switch (errorCode(error)) {
     case 'game_not_found': return PILOT_MESSAGES.gameNotFound;
     case 'model_unavailable': return PILOT_MESSAGES.modelUnavailable;
+    case 'no_workspace_access': return PILOT_MESSAGES.noWorkspaceAccess;
     case 'pilot_unavailable': return PILOT_MESSAGES.unavailable;
     case 'not_configured': return PILOT_MESSAGES.notConfigured;
     default: return error instanceof Error && error.message ? error.message : PILOT_MESSAGES.unavailable;
@@ -139,7 +143,14 @@ function rejectionMessage(error: unknown): string {
     case 'unavailable':
     case 'stream_limit':
     case 'rate_limited':
+    case 'authorization_unavailable':
       return PILOT_MESSAGES.unavailable;
+    case 'unknown_model':
+      return PILOT_MESSAGES.modelUnavailable;
+    case 'quota_exceeded':
+      return PILOT_MESSAGES.quotaExceeded;
+    case 'workspace_forbidden':
+      return PILOT_MESSAGES.noWorkspaceAccess;
     default:
       return PILOT_MESSAGES.rejected;
   }
@@ -147,9 +158,11 @@ function rejectionMessage(error: unknown): string {
 
 /**
  * The message for an input Pilot reports as failed, by Pilot's reason (protocol v1, "input and session failure").
- * Reasons outside the table count as retryable, as the protocol says.
+ * Pilot's own `error.message` is a fixed Chinese sentence, so the conversation shows these translated sentences
+ * instead. For a reason outside the table, Pilot's `error.retryable` decides whether to suggest trying again;
+ * without it the reason counts as retryable, as the protocol says.
  */
-export function pilotFailureMessage(reason: string | null | undefined): string {
+export function pilotFailureMessage(reason: string | null | undefined, retryable?: boolean): string {
   switch (reason) {
     case 'rate_limited':
       return PILOT_MESSAGES.rateLimited;
@@ -161,17 +174,21 @@ export function pilotFailureMessage(reason: string | null | undefined): string {
       return PILOT_MESSAGES.temporarilyUnavailable;
     case 'model_not_found':
     case 'no_model':
-    case 'auth_failed':
       return PILOT_MESSAGES.modelUnavailable;
+    case 'auth_failed':
+      return PILOT_MESSAGES.authFailed;
+    case 'quota_exceeded':
+      return PILOT_MESSAGES.quotaExceeded;
     case 'turn_limit':
       return PILOT_MESSAGES.stepLimit;
     case 'bad_request':
     case 'task_too_old':
     case 'migration_failed':
     case 'nothing_to_answer':
+    case 'restart_limit':
       return PILOT_MESSAGES.turnFailed;
     default:
-      return PILOT_MESSAGES.turnFailedRetry;
+      return retryable === false ? PILOT_MESSAGES.turnFailed : PILOT_MESSAGES.turnFailedRetry;
   }
 }
 
@@ -433,7 +450,7 @@ async function followToEnd(input: {
   log('Pilot did not complete the input', { chatId: chat.id, requestId: record.requestId, state: final.state, reason: final.reason });
   return {
     state: 'failed',
-    error: final.state === 'cancelled' ? PILOT_MESSAGES.turnCancelled : pilotFailureMessage(final.reason),
+    error: final.state === 'cancelled' ? PILOT_MESSAGES.turnCancelled : pilotFailureMessage(final.reason, final.error?.retryable),
   };
 }
 

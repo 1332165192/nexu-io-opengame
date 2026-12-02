@@ -58,7 +58,10 @@ function chat(overrides: Partial<SuperAgentChat> = {}): SuperAgentChat {
   } as SuperAgentChat;
 }
 
-type Step = 'ok' | 'uncertain' | 'hang' | 'not_found' | 'request_conflict' | 'input_too_large';
+/** A send Pilot refuses with this code. */
+type Refusal = 'request_conflict' | 'input_too_large' | 'quota_exceeded' | 'workspace_forbidden' | 'authorization_unavailable' | 'unknown_model';
+type Step = 'ok' | 'uncertain' | 'hang' | 'not_found' | Refusal;
+const REFUSALS = new Set<Step>(['request_conflict', 'input_too_large', 'quota_exceeded', 'workspace_forbidden', 'authorization_unavailable', 'unknown_model']);
 
 /** A Pilot stand-in that records which inputs it holds and can fail sends on request. */
 class FakePilot implements PilotInputClient {
@@ -97,7 +100,7 @@ class FakePilot implements PilotInputClient {
           await new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new FakeSdkError('aborted')), { once: true }));
         }
         if (step === 'not_found' || !this.sessions.has(sessionId)) throw new FakeSdkError('not_found');
-        if (step === 'request_conflict' || step === 'input_too_large') throw new FakeSdkError(step);
+        if (REFUSALS.has(step)) throw new FakeSdkError(step);
         const inputs = this.held.get(sessionId) ?? new Map<string, string>();
         this.held.set(sessionId, inputs);
         if (!inputs.has(requestId)) inputs.set(requestId, text);
@@ -379,6 +382,19 @@ test('pilot turn: an explicit rejection clears the send record; an ID conflict k
   assert.equal(rejected.pilot.sends.length, 1);
   assert.equal(rejected.record.remote?.activeInput, undefined);
 
+  // Codes Pilot answers a send with; workspace_forbidden and authorization_unavailable arrive from SDK 0.2.1.
+  for (const [code, message] of [
+    ['quota_exceeded', PILOT_MESSAGES.quotaExceeded],
+    ['workspace_forbidden', PILOT_MESSAGES.noWorkspaceAccess],
+    ['authorization_unavailable', PILOT_MESSAGES.unavailable],
+    ['unknown_model', PILOT_MESSAGES.modelUnavailable],
+  ] as const) {
+    const refused = setup();
+    refused.pilot.steps = [code];
+    assert.deepEqual(await runPilotTurn(refused.turn, turnInput, refused.deps), { state: 'failed', error: message }, code);
+    assert.equal(refused.record.remote?.activeInput, undefined, code);
+  }
+
   const conflict = setup();
   conflict.pilot.steps = ['request_conflict'];
   assert.deepEqual(
@@ -393,6 +409,20 @@ test('pilot turn: a failed or cancelled input fails the turn and clears the send
   failed.pilot.final = { requestId: '', state: 'failed', finalCursor: null, reason: 'provider_error' };
   assert.deepEqual(await runPilotTurn(failed.turn, turnInput, failed.deps), { state: 'failed', error: PILOT_MESSAGES.turnFailedRetry });
   assert.equal(failed.record.remote?.activeInput, undefined);
+
+  const quota = setup();
+  quota.pilot.final = {
+    requestId: '', state: 'failed', finalCursor: null, reason: 'quota_exceeded',
+    error: { code: 'quota_exceeded', message: '余额或订阅额度不足，请充值后重试。', retryable: false },
+  };
+  assert.deepEqual(await runPilotTurn(quota.turn, turnInput, quota.deps), { state: 'failed', error: PILOT_MESSAGES.quotaExceeded });
+
+  const notRetryable = setup();
+  notRetryable.pilot.final = {
+    requestId: '', state: 'failed', finalCursor: null, reason: 'new_reason',
+    error: { code: 'new_reason', message: '新的失败原因。', retryable: false },
+  };
+  assert.deepEqual(await runPilotTurn(notRetryable.turn, turnInput, notRetryable.deps), { state: 'failed', error: PILOT_MESSAGES.turnFailed });
 
   const cancelled = setup();
   cancelled.pilot.final = { requestId: '', state: 'cancelled', finalCursor: null, reason: 'cancelled' };
