@@ -18,7 +18,7 @@ import {
 } from '../shared/super-agent.ts';
 import { SuperAgentConversations, extractActionCardFromTool } from '../gateway/super-agent.ts';
 import { resolveAcpModelAndEffort, runAcpAdapter, runAgyPrintStreamAdapter, type ProviderAdapterCallbacks } from '../gateway/super-agent-adapters.ts';
-import { AssetAgentRpc, classifyAgentCloseError } from '../gateway/asset-chat.ts';
+import { AgentConnectionClosedError, AssetAgentRpc, classifyAgentCloseError } from '../gateway/asset-chat.ts';
 import { superAgentError, superAgentErrorAttribution } from '../tracking/tool-fields.ts';
 import { agentSupportsOpenMotionTools, localAgents } from '../shared/local-agents.ts';
 import { fixture } from './fixtures.ts';
@@ -880,6 +880,12 @@ test('AssetAgentRpc classifies spawn failures, exit codes, and private stderr wi
   // Real spawned child process: stderr flush on immediate non-zero exit must classify safely and never leak raw stderr.
   const tempDir = await mkdtemp(path.join(os.tmpdir(), 'openmotion-rpc-close-'));
   try {
+    const { promise: closed, resolve: reportClose } = Promise.withResolvers<Error>();
+    const rpc = new AssetAgentRpc(process.execPath, tempDir, () => {}, reportClose, ['-e', 'process.exit(0);']);
+    const closeError = await closed;
+    assert.ok(closeError instanceof AgentConnectionClosedError);
+    await assert.rejects(rpc.request('thread/start', {}), error => error === closeError);
+
     const authCloseErr = await new Promise<Error>(resolve => {
       new AssetAgentRpc(
         process.execPath,

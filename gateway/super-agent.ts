@@ -121,7 +121,7 @@ import { accountMediaState } from './account-media.ts';
 import { adoptAgentProcess, agentInvocation, claudeCliInvocation, normalizeAgentModels, withCallerSurfaceEnv } from './agent-discovery.ts';
 import { agentRuntimesFor, isLocalDirectEnabled } from './agent-runtimes.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
-import { AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
+import { AgentConnectionClosedError, AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
 import { resolveAssetPresentation, type AssetPresentationSource } from './asset-presentation.ts';
 import { acquireCatalogFile, catalogDimension, catalogQuery } from './model-catalog.ts';
@@ -3771,26 +3771,54 @@ export class SuperAgentConversations {
       }
     }
 
+    const disableMcp = isCoding && !hasNonBrowserAttachments;
+    try {
+      await this.runCodex(active, bin, cwd, fullPrompt, runtime, isCoding, disableMcp);
+    } catch (error) {
+      if (!(error instanceof AgentConnectionClosedError)
+        || (active.stage !== 'initialize' && active.stage !== 'session')
+        || active.stopped || active.abortController?.signal.aborted) throw error;
+      // Reconnect before submitting the prompt. After turn/start, replay could duplicate work.
+      const closedRpc = active.rpc;
+      active.rpc = undefined;
+      await closeRpcAndWait(closedRpc);
+      if (!active.stopped) await this.runCodex(active, bin, cwd, fullPrompt, runtime, isCoding, disableMcp);
+    }
+  }
+
+  private async runCodex(
+    active: ActiveSuperAgentChat,
+    bin: string,
+    cwd: string,
+    fullPrompt: string,
+    runtime: SuperAgentRuntimeContext,
+    isCoding: boolean,
+    disableMcp: boolean,
+  ) {
     // Windows npm installs expose codex.cmd, which Node refuses to spawn directly (spawn EINVAL).
     active.stage = 'spawn';
     const command = await agentInvocation(bin, codexAppServerArgs, { allowShell: true });
     if (active.stopped) return;
+    let startupCloseError: AgentConnectionClosedError | undefined;
     const rpc = new (this.options.rpc ?? AssetAgentRpc)(
       command.bin,
       cwd,
       message => {
-        if (!active.stopped && this.active.get(active.chat.id) === active) {
+        if (!active.stopped && active.rpc === rpc && this.active.get(active.chat.id) === active) {
           void this.receiveCodex(active, message, runtime).catch(error => {
-            if (!active.stopped && this.active.get(active.chat.id) === active) {
+            if (!active.stopped && active.rpc === rpc && this.active.get(active.chat.id) === active) {
               return this.stop(active.chat.id, error instanceof Error ? error : String(error));
             }
           });
         }
       },
       error => {
-        if (!active.stopped && this.active.get(active.chat.id) === active) {
-          void this.stop(active.chat.id, error);
+        if (active.stopped || active.rpc !== rpc || this.active.get(active.chat.id) !== active) return;
+        if (error instanceof AgentConnectionClosedError && (active.stage === 'initialize' || active.stage === 'session')) {
+          startupCloseError = error;
+          return;
         }
+        void this.stop(active.chat.id, error);
       },
       command.args,
       withCallerSurfaceEnv(command.spawnOptions, 'studio_super_agent'),
@@ -3806,7 +3834,7 @@ export class SuperAgentConversations {
       return;
     }
     rpc.send({ method: 'initialized' });
-    const dynamicTools = isCoding && !hasNonBrowserAttachments ? [] : this.buildDynamicTools();
+    const dynamicTools = disableMcp ? [] : this.buildDynamicTools();
     const requestedModel = active.chat.model !== 'default' ? active.chat.model : undefined;
     const requestedEffort = active.chat.reasoning !== 'default' ? active.chat.reasoning : undefined;
     const signal = active.abortController?.signal;
@@ -3820,12 +3848,12 @@ export class SuperAgentConversations {
       developerInstructions: isCoding ? CODING_AGENT_INSTRUCTIONS : SUPER_AGENT_INSTRUCTIONS,
       ...(threadModel ? { model: threadModel } : {}),
     };
-    const resumeThreadWithRetry = async () => {
+    const resumeThreadWithRetry = async (threadId: string) => {
       const retryDelaysMs = [200, 400, 800, 1500, 2000];
       for (let attempt = 0; ; attempt += 1) {
         if (active.stopped) return null;
         try {
-          return await rpc.request('thread/resume', { ...options, threadId: active.chat.threadId });
+          return await rpc.request('thread/resume', { ...options, threadId });
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           if (active.stopped) return null;
@@ -3847,15 +3875,15 @@ export class SuperAgentConversations {
     let carriedHistoryReason = 'new tools are available';
     // Threads from before this record (threadTools undefined) restart only when tools are offered now.
     const toolsChanged = active.chat.threadTools !== undefined ? active.chat.threadTools !== toolNames : dynamicTools.length > 0;
-    if (active.chat.threadId && toolsChanged) {
+    const threadId = active.chat.threadId;
+    if (threadId && toolsChanged) {
       carriedHistory = conversationDigest(active.chat);
-      active.chat.threadId = undefined;
     }
     active.stage = 'session';
     let result: any;
-    if (active.chat.threadId) {
+    if (threadId && !toolsChanged) {
       try {
-        result = await resumeThreadWithRetry();
+        result = await resumeThreadWithRetry(threadId);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const category = superAgentError(error);
@@ -3870,7 +3898,6 @@ export class SuperAgentConversations {
         if (!canRestartFresh) throw error;
         active.resumedFromStale = true;
         carriedHistory = conversationDigest(active.chat);
-        active.chat.threadId = undefined;
         result = await rpc.request('thread/start', { ...options, dynamicTools });
       }
       if (result === 'active_writer_conflict') {
@@ -3878,7 +3905,6 @@ export class SuperAgentConversations {
         active.threadLockRecovered = true;
         carriedHistory = carriedHistory || conversationDigest(active.chat);
         carriedHistoryReason = 'the previous session lock did not release in time';
-        active.chat.threadId = undefined;
         result = await rpc.request('thread/start', { ...options, dynamicTools });
       }
     } else {
@@ -3899,6 +3925,7 @@ export class SuperAgentConversations {
       ? await pickCodexCatalogModel(rpc, requestedEffort, { excludeGpt62: true, signal })
       : undefined;
     if (active.stopped) return;
+    if (startupCloseError) throw startupCloseError;
     const runtimeModel = typeof result.model === 'string'
       ? result.model.trim()
       : typeof result.thread?.model === 'string'

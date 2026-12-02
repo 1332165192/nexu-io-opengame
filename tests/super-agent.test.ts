@@ -43,7 +43,7 @@ import {
 import { designScenarios } from '../shared/design-project.ts';
 import { execute } from '../hyperframes.ts';
 import { verificationBinaries } from '../scripts/verify-export.ts';
-import { AssetAgentRpc } from '../gateway/asset-chat.ts';
+import { AgentConnectionClosedError, AssetAgentRpc } from '../gateway/asset-chat.ts';
 import { buildSuperAgentHandoff } from '../shared/capability-hub.ts';
 import { createTracker, type PendingEvent } from '../tracking/core.ts';
 import { omEvents } from '../tracking/events.ts';
@@ -5563,6 +5563,64 @@ test('inferLiveMediaModality resolves modality from the capability registry with
   assert.equal(inferLiveMediaModality({}, '3d'), '3d');
   assert.equal(inferLiveMediaModality({ capabilityId: 'unknown-custom-cap' }), null);
 });
+
+test('Local Codex reconnects once before submitting a prompt after an unexplained app-server close', () => fixture(async store => {
+  const runtime = { origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('Unexpected tool call'); } };
+  for (const scenario of [
+    { method: 'initialize', failure: 'close', connections: 2, turns: 1, state: 'idle' },
+    { method: 'thread/start', failure: 'close', connections: 2, turns: 1, state: 'idle' },
+    { method: 'thread/start', failure: 'repeat', connections: 2, turns: 0, state: 'failed' },
+    { method: 'initialize', failure: 'auth', connections: 1, turns: 0, state: 'failed' },
+    { method: 'turn/start', failure: 'close', connections: 1, turns: 1, state: 'failed' },
+  ]) {
+    let connections = 0;
+    let turns = 0;
+    class StartupRpc {
+      private readonly connection = ++connections;
+      private readonly onMessage: (message: unknown) => void;
+      private readonly onClose: (error: Error) => void;
+      constructor(_bin: string, _cwd: string, onMessage: (message: unknown) => void, onClose: (error: Error) => void) {
+        this.onMessage = onMessage;
+        this.onClose = onClose;
+      }
+      send() {}
+      close() {}
+      async request(method: string) {
+        if (method === 'turn/start') turns++;
+        if (method === scenario.method && (this.connection === 1 || scenario.failure === 'repeat')) {
+          const error = scenario.failure === 'auth'
+            ? new Error('Agent authentication required')
+            : new AgentConnectionClosedError();
+          this.onClose(error);
+          throw error;
+        }
+        if (method === 'thread/start') return { thread: { id: 'codex-thread' } };
+        if (method === 'model/list') return { data: [] };
+        if (method === 'turn/start') {
+          setImmediate(() => this.onMessage({ method: 'turn/completed', params: { turn: { id: 'codex-turn', status: 'completed' } } }));
+          return { turn: { id: 'codex-turn' } };
+        }
+        return {};
+      }
+    }
+    const service = new SuperAgentConversations(store, {
+      resolve: async () => process.execPath,
+      rpc: StartupRpc as unknown as typeof AssetAgentRpc,
+    });
+    try {
+      const chat = await service.create({ engine: 'codex', permissionMode: 'auto' });
+      await service.start(chat.id, { requestId: 'startup-close-fixture', text: 'Reply with an example' }, runtime);
+      const result = await service.waitForChat(chat.id);
+      const label = `${scenario.method}: ${scenario.failure}`;
+      assert.equal(result.state, scenario.state, label);
+      assert.equal(connections, scenario.connections, label);
+      assert.equal(turns, scenario.turns, label);
+      assert.equal(result.messages.filter(message => message.role === 'user').length, 1, label);
+    } finally {
+      await service.close();
+    }
+  }
+}));
 
 test('Super Agent automatically recovers from stale Codex thread/resume and stale Claude --resume sessions', () => fixture(async store => {
   const phase1 = new Phase1Service(store, pluginRoot, {
