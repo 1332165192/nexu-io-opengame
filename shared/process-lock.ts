@@ -72,6 +72,10 @@ export async function withProcessLock<T>(filename: string, work: () => Promise<T
   const token = randomUUID(), candidate = filename + '.' + token;
   await writeFile(candidate, JSON.stringify({ pid: process.pid, token }), { mode: 0o600, flag: 'wx' });
   const deadline = Date.now() + timeoutMs;
+  const lockBaseName = path.basename(filename);
+  const timeoutCode = lockBaseName === 'workspace.lock' || lockBaseName === 'workspace.lock.reclaim'
+    ? ('WORKSPACE_LOCK_TIMEOUT' as const)
+    : ('PROCESS_LOCK_TIMEOUT' as const);
   const throwLockTimeout = (holder?: Owner): never => {
     const liveHolder = holder && alive(holder.pid) ? holder : undefined;
     const holderNote = liveHolder ? ` (held by PID ${liveHolder.pid})` : '';
@@ -80,7 +84,7 @@ export async function withProcessLock<T>(filename: string, work: () => Promise<T
       : 'Close or restart any running OpenMotion/OpenGame process holding the lock and retry.';
     throw Object.assign(
       new Error(`Timed out waiting for OpenMotion lock: ${filename}${holderNote}. ${guidance}`),
-      { code: 'WORKSPACE_LOCK_TIMEOUT' as const },
+      { code: timeoutCode },
     );
   };
   try {
@@ -131,5 +135,5 @@ export async function withProcessLock<T>(filename: string, work: () => Promise<T
     }
     try { return await work(); }
     finally { if ((await ownerOf(filename))?.token === token) await retryBusy(() => unlink(filename)); }
-  } finally { await rm(candidate, { force: true }); }
+  } finally { await rm(candidate, { force: true }).catch(() => {}); }
 }

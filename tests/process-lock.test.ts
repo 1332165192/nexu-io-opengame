@@ -98,6 +98,25 @@ test('Windows sharing violations are retried during acquisition and release', as
       withProcessLock(${JSON.stringify(lock)},async()=>assert.fail('Should time out at 0ms'),0),
       (err)=>err instanceof Error && err.code==='WORKSPACE_LOCK_TIMEOUT' && !err.message.includes('PID 999999')
     );
+    // Candidate cleanup EBUSY in finally must not mask WORKSPACE_LOCK_TIMEOUT.
+    const origRm=fs.rm;
+    await fs.writeFile(${JSON.stringify(lock)},owner);
+    process.kill=()=>true;
+    fs.rm=async()=>{ throw Object.assign(new Error('sharing'),{code:'EBUSY'}); };
+    syncBuiltinESMExports();
+    await assert.rejects(
+      withProcessLock(${JSON.stringify(lock)},async()=>assert.fail('Should time out'),30),
+      (err)=>err instanceof Error && err.code==='WORKSPACE_LOCK_TIMEOUT' && err.message.includes('PID 1234')
+    );
+    fs.rm=origRm;
+    syncBuiltinESMExports();
+    // Non-workspace process locks (e.g. catalog.lock) receive PROCESS_LOCK_TIMEOUT, not WORKSPACE_LOCK_TIMEOUT.
+    const catalogLock=${JSON.stringify(path.join(root, 'catalog.lock'))};
+    await fs.writeFile(catalogLock,owner);
+    await assert.rejects(
+      withProcessLock(catalogLock,async()=>assert.fail('Catalog lock acquired'),30),
+      (err)=>err instanceof Error && err.code==='PROCESS_LOCK_TIMEOUT'
+    );
   `);
   await worker.exited;
 });

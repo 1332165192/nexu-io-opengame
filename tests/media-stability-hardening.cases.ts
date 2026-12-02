@@ -1045,7 +1045,7 @@ test('generateCodexImage encodes real 401/quota CLI failures structurally while 
     await runCase('quota-msg', JSON.stringify({ type: 'turn.failed', error: { message: 'You exceeded your current quota, please check your plan.' } }), 'insufficient_balance', 'BALANCE_LOW');
     await runCase('quota-code-with-429', JSON.stringify({ type: 'turn.failed', error: { status: 429, code: 'insufficient_quota', message: 'Billing limit hit' } }), 'insufficient_balance', 'BALANCE_LOW');
     await runCase('structured-503', JSON.stringify({ type: 'turn.failed', error: { status: 503, code: 'service_unavailable', message: 'Upstream temporarily overloaded' } }), 'service_unavailable', 'UPSTREAM_5XX');
-    await runCase('turn-failed-network', JSON.stringify({ type: 'turn.failed', message: 'fetch failed: ECONNRESET' }), 'upstream_error', 'NETWORK_ERROR');
+    await runCase('turn-failed-network', JSON.stringify({ type: 'turn.failed', message: 'fetch failed: ECONNRESET' }), 'codex_network_error', 'NETWORK_ERROR');
     await runCase('stderr-image-gen-503', '', 'upstream_error', 'PROVIDER_UNAVAILABLE', 'image generation failed: 503 Service Unavailable');
     await runCase('empty-chat-credentials', JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'I cannot render an image; verify your credentials or balance.' } }), 'codex_empty_output', 'EMPTY_OUTPUT');
   } finally {
@@ -1312,6 +1312,24 @@ test('classifyRejectionError, ModelGateway.submit (all lock paths), and ModelGat
     classifyRejectionError(new Error('Timed out waiting for OpenMotion lock: C:\\Users\\test\\workspace.lock (held by PID 4321). Close or restart the process holding the lock and retry.')),
     { reason: 'WORKSPACE_LOCK_TIMEOUT', category: 'runtime_unavailable' },
   );
+  // Non-workspace process locks (e.g. catalog.lock) must not be misclassified as WORKSPACE_LOCK_TIMEOUT.
+  assert.notEqual(
+    classifyRejectionError(Object.assign(new Error('Timed out waiting for OpenMotion lock: /tmp/catalog.lock'), { code: 'PROCESS_LOCK_TIMEOUT' })).reason,
+    'WORKSPACE_LOCK_TIMEOUT',
+  );
+  assert.notEqual(
+    classifyRejectionError(new Error('Timed out waiting for OpenMotion lock: /tmp/catalog.lock')).reason,
+    'WORKSPACE_LOCK_TIMEOUT',
+  );
+  // Local lock timeouts must never be classified as transient network errors despite containing "Timed out".
+  assert.equal(
+    isTransientNetworkError(Object.assign(new Error('Timed out waiting for OpenMotion lock: /tmp/workspace.lock'), { code: 'WORKSPACE_LOCK_TIMEOUT' })),
+    false,
+  );
+  assert.equal(
+    isTransientNetworkError(Object.assign(new Error('Timed out waiting for OpenMotion lock: /tmp/catalog.lock'), { code: 'PROCESS_LOCK_TIMEOUT' })),
+    false,
+  );
 
   const lockTimeoutError = (pid = 9999) => Object.assign(
     new Error(`Timed out waiting for OpenMotion lock: ${path.join(store.directory, 'workspace.lock')} (held by PID ${pid}). Close or restart the process holding the lock and retry.`),
@@ -1488,6 +1506,16 @@ test('ModelGateway.resume runs account summary before workspace.lock and checks 
       const resumedAccount = await gateway.resume(accountJobId, 'resume-account-lock-hygiene');
       assert.equal(resumedAccount.state, 'queued');
       assert.deepEqual(callOrder, ['summary:false', 'lock:enter', 'readLocalSessionState', 'lock:exit']);
+
+      // 3. Repeated resume on an already-completed Account job stays idempotent even if pre-lock summary(false) throws (e.g. unreadable config.json).
+      const completedAccountId = '33333333-3333-4333-8333-333333333333';
+      await writeFile(
+        path.join(gateway.root, 'jobs', `${completedAccountId}.json`),
+        JSON.stringify({ ...accountJob, id: completedAccountId, state: 'completed', phase: 'completed' }, null, 2),
+      );
+      gateway.account.summary = (async () => { throw new Error('Settings could not be read'); }) as typeof gateway.account.summary;
+      const completedResult = await gateway.resume(completedAccountId, 'resume-completed-idempotent');
+      assert.equal(completedResult.state, 'completed');
     } finally {
       store.lock = origLock;
       gateway.account.summary = origSummary;
@@ -1579,4 +1607,98 @@ test('gateway/providers.ts passes explicit BUILTIN_SUBMIT_TIMEOUT_MS (> 30s) to 
   } finally {
     (AbortSignal as { timeout: typeof AbortSignal.timeout }).timeout = originalTimeout;
   }
+});
+
+test('syncCloudModels lock timeout preserves listModels degradation, skips cloudFailure cooldown, and propagates WORKSPACE_LOCK_TIMEOUT to submit()', () => fixture(async store => {
+  const { tracking, events } = fakeTracker();
+  const gateway = new ModelGateway(store, {
+    tracking,
+    detect: async () => [],
+    fetcher: (async (input: string | URL) => {
+      if (/\/api\/v1\/media\/models(?:\?|$)/.test(String(input))) {
+        return Response.json({ models: [{ model: 'fresh-cloud-img', kind: 'image' }] });
+      }
+      throw new Error(`Unexpected fetch: ${String(input)}`);
+    }) as typeof fetch,
+  });
+  const origLock = store.lock.bind(store);
+  try {
+    await gateway.configureProvider('opendesign', { baseUrl: productionApi, apiKey: 'sk-catalog-lock', enabled: true });
+    let failPersistLock = true;
+    store.lock = (async (fn: any) => {
+      const stack = new Error().stack ?? '';
+      // Fail the post-fetch persistence lock inside syncCloudModels (not the initial cloudContext read).
+      if (failPersistLock && stack.includes('syncCloudModels') && fn.toString().includes('cloud-catalog.json')) {
+        throw Object.assign(new Error(`Timed out waiting for OpenMotion lock: ${path.join(store.directory, 'workspace.lock')}`), { code: 'WORKSPACE_LOCK_TIMEOUT' as const });
+      }
+      return origLock(fn);
+    }) as typeof store.lock;
+
+    // 1. listModels() still degrades gracefully to a warning and does NOT poison cloudFailure cooldown.
+    const listed = await gateway.listModels({ provider: 'opendesign', refresh: true });
+    assert.ok(listed.warnings.some(w => w.includes('catalogue unavailable')));
+    assert.equal((gateway as any).cloudFailure, undefined, 'local lock timeout must not set Cloud failure cooldown');
+
+    // 2. submit() for a newly discovered Cloud model propagates WORKSPACE_LOCK_TIMEOUT instead of MODEL_UNAVAILABLE.
+    await assert.rejects(
+      gateway.submit({ modality: 'image', model: 'opendesign:fresh-cloud-img', prompt: 'hero', library: {} }, undefined, { entrySurface: 'studio' }),
+      (err: any) => err?.code === 'WORKSPACE_LOCK_TIMEOUT',
+    );
+    while (tracking.pending() > 0) await tracking.flush();
+    const rejected = events.filter(e => e.event === 'media_generation_rejected');
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].properties.rejection_reason, 'WORKSPACE_LOCK_TIMEOUT');
+
+    // 3. Once the lock clears, immediate retry succeeds with no cooldown penalty.
+    failPersistLock = false;
+    const queued = await gateway.submit({ modality: 'image', model: 'opendesign:fresh-cloud-img', prompt: 'hero', library: {} });
+    assert.equal(queued.model.id, 'opendesign:fresh-cloud-img');
+  } finally {
+    store.lock = origLock;
+    await gateway.close();
+  }
+}));
+
+test('official OpenDesign generate retry re-runs progress(submitting) after backoff and aborts if provider was disabled or workspace lock timed out', async () => {
+  const controller = new AbortController();
+  let postCalls = 0;
+  let submittingCalls = 0;
+  const phases: string[] = [];
+  const job = {
+    id: '44444444-4444-4444-8444-444444444444',
+    state: 'running' as const,
+    modality: 'image' as const,
+    prompt: 'retro robot',
+    model: { id: 'opendesign:seedream-5.0-flash', provider: 'opendesign' as const, modelId: 'seedream-5.0-flash', label: 'Seedream', modality: 'image' as const, mode: 'text-to-image' as const, source: 'builtin' as const },
+    parameters: {},
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    phase: 'queued',
+    assets: [],
+  };
+  await assert.rejects(
+    providerAdapters.opendesign.generate(job, {
+      key: 'sk-retry-submit-check',
+      baseUrl: productionApi,
+      signal: controller.signal,
+      pollMs: 1,
+      progress: async phase => {
+        phases.push(phase);
+        if (phase === 'submitting') {
+          submittingCalls++;
+          if (submittingCalls === 2) {
+            throw Object.assign(new Error('Timed out waiting for OpenMotion lock: /tmp/workspace.lock'), { code: 'WORKSPACE_LOCK_TIMEOUT' as const });
+          }
+        }
+      },
+      fetcher: (async () => {
+        postCalls++;
+        throw new TypeError('fetch failed');
+      }) as typeof fetch,
+    }),
+    (err: any) => err?.code === 'WORKSPACE_LOCK_TIMEOUT',
+  );
+  assert.equal(postCalls, 1, 'second POST must not be sent after post-backoff progress(submitting) fails');
+  assert.equal(submittingCalls, 2, 'progress(submitting) must run once initially and once before retry, without re-entering network retries on WORKSPACE_LOCK_TIMEOUT');
+  assert.deepEqual(phases, ['submitting', 'reconnecting', 'submitting']);
 });

@@ -830,9 +830,9 @@ it('reports Explore once per arrival and its spotlight, index links and sidebar 
   const inside = (selector: string, label: string) => [...container.querySelectorAll<HTMLButtonElement>(selector + ' button')]
     .find(node => node.getAttribute('aria-label') === label || node.textContent?.trim() === label)!;
   await mount(); await click('Explore');
-  expect(clicks().at(-1)).toMatchObject({ page_name: 'studio', area: 'creative_nav', element: 'nav_explore', nav_target: 'explore' });
+  expect(clicks().at(-1)).toMatchObject({ page_name: 'studio', area: 'creative_nav', element: 'nav_explore', nav_target: 'explore', nav_layout: 'sidebar' });
   expect(exploreViews()).toHaveLength(1);
-  expect(exploreViews()[0].properties).toMatchObject({ medium: 'all', has_project: true });
+  expect(exploreViews()[0].properties).toMatchObject({ medium: 'all', has_project: true, nav_layout: 'sidebar' });
   await act(async () => inside('.om-explore-shelf[aria-label="Templates"]', 'Editable templates').click());
   expect(clicks().at(-1)).toMatchObject({ page_name: 'explore', area: 'explore_feed', element: 'category_select', collection_id: 'builtin' });
   await act(async () => inside('.om-explore-shelf[aria-label="Skills"]', 'Motion techniques').click());
@@ -851,7 +851,7 @@ it('reports Explore once per arrival and its spotlight, index links and sidebar 
   await act(async () => inside('.om-cinema-home', 'Create video').click());
   expect(location.pathname).toBe('/create/text-to-video');
   await click('Design Studio');
-  expect(clicks().at(-1)).toMatchObject({ page_name: 'creative_studio', area: 'creative_nav', element: 'nav_studio', studio_id: 'design', nav_target: 'design' });
+  expect(clicks().at(-1)).toMatchObject({ page_name: 'creative_studio', area: 'creative_nav', element: 'nav_studio', studio_id: 'design', nav_target: 'design', nav_layout: 'sidebar' });
   const { validProperties } = await import('../../../tracking/core.ts');
   const { studioEvents } = await import('../../../tracking/events.ts');
   for (const row of rows()) expect(validProperties(studioEvents, row.event as keyof typeof studioEvents, row.properties), JSON.stringify(row)).toBe(true);

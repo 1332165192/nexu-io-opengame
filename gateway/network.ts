@@ -41,6 +41,7 @@ export type ErrorTelemetryMeta = {
   retryable?: boolean;
   invalidParam?: string;
   invalidReason?: InvalidRequestReason;
+  exitCode?: number;
 };
 const upstreamCodePattern = /^[A-Za-z0-9_-]{1,64}$/;
 /** Fixed allowlist of media request parameter names that may be surfaced from upstream 400 validation issues. */
@@ -128,6 +129,9 @@ export function withErrorMeta<T extends Error>(error: T, meta: ErrorTelemetryMet
   if (meta.invalidReason === 'model_unavailable' || meta.invalidReason === 'model_edits_unsupported') {
     (error as T & { invalidReason?: InvalidRequestReason }).invalidReason = meta.invalidReason;
   }
+  if (meta.exitCode !== undefined && Number.isSafeInteger(meta.exitCode) && meta.exitCode >= -2_147_483_648 && meta.exitCode <= 4_294_967_295) {
+    (error as T & { exitCode?: number }).exitCode = meta.exitCode;
+  }
   return error;
 }
 export type Fetcher = typeof fetch;
@@ -161,6 +165,7 @@ export function isTransientNetworkError(error: unknown): boolean {
   if (status !== undefined) return false;
   const cause = (error as { cause?: { code?: unknown; message?: unknown; cause?: { code?: unknown; message?: unknown } } })?.cause;
   const code = String((error as { code?: unknown })?.code ?? cause?.code ?? cause?.cause?.code ?? '');
+  if (code === 'WORKSPACE_LOCK_TIMEOUT' || code === 'PROCESS_LOCK_TIMEOUT') return false;
   if (TRANSIENT_NETWORK_CODE.test(code) || TRANSIENT_TLS_CODE.test(code)) return true;
   if (code && PERMANENT_TRANSPORT_CODE.test(code)) return false;
   const messages = [(error as Error)?.message, cause?.message, cause?.cause?.message];
@@ -267,7 +272,7 @@ export async function apiJson(fetcher: Fetcher, url: string, init: RequestInit =
   // Extract only a bounded structured error code from JSON envelopes for telemetry attribution.
   if (!response.ok) {
     const { upstreamCode, invalidParam, invalidReason } = await readUpstreamErrorDetails(response);
-    const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), 60_000);
+    const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), 600_000);
     throw new ProviderError(`Provider HTTP ${response.status}${response.status === 401 || response.status === 403 ? ': credentials or permissions rejected' : ''}`, response.status, upstreamCode, 'api', retryAfterMs, invalidParam, invalidReason);
   }
   const body = await readCappedText(response, maxBytes);
