@@ -302,7 +302,7 @@ export class ModelGateway {
   account: OpenDesignAccount;
   active = new Map<string, { controller: AbortController; done: Promise<void>; snapshotTimings?: () => LiveTimings; provider: ProviderId; lane: string; claimSeq: number }>();
   private cloudFailure?: { identity: string; time: number };
-  private cloudReads = new Map<string, Promise<string | undefined>>();
+  private cloudReads = new Map<string, Promise<{ warning?: string; lockTimeoutError?: unknown }>>();
   private cloudCatalogVersion = 0;
   private catalogRevision = 0;
   get catalogVersion(): number { return this.catalogRevision; }
@@ -620,6 +620,13 @@ export class ModelGateway {
     return this.status();
   }
   private cloudOrigin() { return this.connections.baseUrl('opendesign'); }
+  private async requireCloudCredentials() {
+    const ctx = await this.cloudContext();
+    const saved = (await this.connections.gatewayConfig()).providers.opendesign ?? {};
+    const rejected = Boolean(ctx.key && saved.keyHash === hash(ctx.key) && saved.verification === 'rejected');
+    if (!ctx.key || saved.enabled === false || !ctx.baseUrl || rejected) throw new Error('Provider is no longer available');
+    return ctx;
+  }
   private startAgentDetection(): Promise<Agent[]> {
     if (!this.detecting) {
       this.detecting = (this.options.detect ?? detectAgents)().then(detected => {
@@ -724,7 +731,10 @@ export class ModelGateway {
       });
     });
   }
-  private async syncCloudModels(refresh: boolean, options: { respectFailureCooldown?: boolean } = {}): Promise<string | undefined> {
+  private async syncCloudModels(
+    refresh: boolean,
+    options: { respectFailureCooldown?: boolean; throwOnLockTimeout?: boolean } = {},
+  ): Promise<string | undefined> {
     if (this.closed) return;
     const context = await this.store.lock(() => this.cloudContext());
     if (!context.identity || this.closed) return;
@@ -734,41 +744,58 @@ export class ModelGateway {
       return 'OpenDesign Cloud catalogue unavailable; sync models to retry';
     }
     const current = this.cloudReads.get(context.identity);
-    if (current) return current;
+    if (current) {
+      const shared = await current;
+      if (options.throwOnLockTimeout && shared.lockTimeoutError) throw shared.lockTimeoutError;
+      return shared.warning;
+    }
     const startVersion = this.cloudCatalogVersion;
-    const read = (async (): Promise<string | undefined> => {
+    const read = (async (): Promise<{ warning?: string; lockTimeoutError?: unknown }> => {
       try {
         const models = await cloudModels(context.baseUrl!, context.key, this.options.fetcher ?? publicProviderFetch, this.closing.signal);
-        if (this.closed) return undefined;
-        return await this.store.lock(async () => {
+        if (this.closed) return {};
+        await this.store.lock(async () => {
           const latestContext = await this.cloudContext();
-          if (this.closed || this.cloudCatalogVersion !== startVersion || latestContext.identity !== context.identity) return undefined;
+          if (this.closed || this.cloudCatalogVersion !== startVersion || latestContext.identity !== context.identity) return;
           const prev = await this.readCloudCatalogFile();
           const changed = prev.identity !== context.identity || !Array.isArray(prev.models) || JSON.stringify(prev.models) !== JSON.stringify(models);
           await atomic(path.join(this.root, 'cloud-catalog.json'), { identity: context.identity, models, fetchedAt: Date.now() });
           if (changed) this.catalogRevision++;
           this.cloudFailure = undefined;
-          return undefined;
         });
-      } catch {
+        return {};
+      } catch (error) {
+        const warning = 'OpenDesign Cloud catalogue unavailable; only cached models for the current connection and built-in models are shown';
+        if (classifyRejectionError(error).reason === 'WORKSPACE_LOCK_TIMEOUT') {
+          return { warning, lockTimeoutError: error };
+        }
         const latestContext = await this.cloudContext().catch(() => ({ identity: undefined }));
-        if (this.closed || latestContext.identity !== context.identity) return;
+        if (this.closed || latestContext.identity !== context.identity) return {};
         this.cloudFailure = { identity: context.identity, time: Date.now() };
-        return 'OpenDesign Cloud catalogue unavailable; only cached models for the current connection and built-in models are shown';
+        return { warning };
       }
     })();
     this.cloudReads.set(context.identity, read);
-    try { return await read; } finally { this.cloudReads.delete(context.identity); }
+    try {
+      const result = await read;
+      if (options.throwOnLockTimeout && result.lockTimeoutError) throw result.lockTimeoutError;
+      return result.warning;
+    } finally {
+      this.cloudReads.delete(context.identity);
+    }
   }
   /** Refresh OpenDesign Cloud's cached model catalogue when stale (or when official AMR has not synced yet). */
-  async ensureCloudCatalogFresh(refresh = false): Promise<string | undefined> {
+  async ensureCloudCatalogFresh(
+    refresh = false,
+    options: { throwOnLockTimeout?: boolean } = {},
+  ): Promise<string | undefined> {
     const context = await this.store.lock(() => this.cloudContext());
     if (!context.identity) return;
     if (!refresh && context.baseUrl !== productionApi) {
       const cached = await this.readCloudCatalogFile();
       if (cached.identity !== context.identity || !Array.isArray(cached.models)) return;
     }
-    return this.syncCloudModels(refresh);
+    return this.syncCloudModels(refresh, options);
   }
   /** Non-blocking stale-while-revalidate refresh for general discovery paths that must never stall on Cloud I/O. */
   refreshCloudCatalogBackground(): void {
@@ -796,7 +823,7 @@ export class ModelGateway {
         (!hasSyncedCatalog || !cached.fetchedAt || Date.now() - cached.fetchedAt >= CLOUD_MISS_RECHECK_COOLDOWN_MS)
         && !this.isCloudFailureCoolingDown(effectiveCloud.identity)
       ) {
-        await this.syncCloudModels(true, { respectFailureCooldown: true });
+        await this.syncCloudModels(true, { respectFailureCooldown: true, throwOnLockTimeout: true });
         model = (await this.models()).find(m => m.id === selected && m.modality === kind);
         if (model) return model;
       }
@@ -1234,13 +1261,16 @@ export class ModelGateway {
         ? input.model.startsWith('opendesign:')
         : Boolean(configuredRoute?.startsWith('opendesign:'));
       if (cloudIdentity && targetsOpenDesign) {
-        await this.ensureCloudCatalogFresh();
+        await this.ensureCloudCatalogFresh(false, { throwOnLockTimeout: true });
       }
       let resolved: Awaited<ReturnType<ModelGateway['resolveSubmitPlan']>>;
       try {
         resolved = await this.resolveSubmitPlan(input, cloudCtx, validHost);
       } catch (error) {
-        rejection = { reason: 'MODEL_UNAVAILABLE', category: 'client_validation' };
+        const classified = classifyRejectionError(error);
+        rejection = classified.reason === 'WORKSPACE_LOCK_TIMEOUT'
+          ? classified
+          : { reason: 'MODEL_UNAVAILABLE', category: 'client_validation' };
         throw error;
       }
       const explicitAccountModel = typeof input.model === 'string' && input.model.startsWith('account:');
@@ -1450,7 +1480,7 @@ export class ModelGateway {
         const attemptId = randomUUID();
         const now = this.clockNow();
         const job: GenerationJob = { id: randomUUID(), saveToLibrary: true, ...(input.library ? { library: { ...input.library, createNew: !input.library.assetId, assetId: input.library.assetId ?? randomUUID() } } : { projectId }), state: 'queued', modality: input.modality, prompt: input.prompt.trim(), model,
-          ...(model.provider === 'account' ? { providerOrigin: await this.account.identity() } : model.provider === 'opendesign' ? { providerOrigin: await this.cloudOrigin() }
+          ...(model.provider === 'account' ? { providerOrigin: (await this.account.readLocalSessionState()).identity } : model.provider === 'opendesign' ? { providerOrigin: await this.cloudOrigin() }
             : compatibleModel ? { providerOrigin: compatibleOrigin } : {}),
           ...(compatibleModel ? { providerRevision: compatibleRevision } : {}),
           parameters: storedParameters,
@@ -1522,8 +1552,7 @@ export class ModelGateway {
         } catch (error) { await rm(work, { recursive: true, force: true }); throw error; }
       });
     } catch (error) {
-      const reason: MediaGenerationRejectionReason = rejection?.reason ?? 'PREFLIGHT_FAILED';
-      const category: MediaGenerationRejectionCategory = rejection?.category ?? 'other';
+      const { reason, category } = rejection ?? classifyRejectionError(error);
       const modelMeta = resolvedModel ? providerTrackingMeta(resolvedModel) : undefined;
       recordMediaGenerationRejected(this.options.tracking, {
         modality: input.modality,
@@ -1583,57 +1612,76 @@ export class ModelGateway {
       if (job) this.recordRetryRejection(job, 'resume', err);
       throw err;
     }
-    return this.store.lock(async () => {
-      const job = await this.getJob(id);
-      try {
-        if (!(job.model.provider === 'opendesign' || accountResumableMedia(job)) || !job.remoteId || !/^[a-zA-Z0-9_-]{1,180}$/.test(job.remoteId)) throw new Error('Only an existing Cloud or account media task can be resumed');
-        if (['queued', 'running', 'completed'].includes(job.state)) return job;
-        if (!resumableJob(job)) throw new Error(job.savePending ? 'Use retry_save for retained local outputs' : 'This task cannot be resumed');
-        if (job.projectId && !this.store.projectCatalog().projects.some(project => project.id === job.projectId)) throw new Error('Project not found');
-        if (job.model.provider === 'account') {
-          if (job.providerOrigin !== await this.account.identity()) throw new Error('Account changed; the original task was not resumed');
-        } else if (job.providerOrigin !== await this.cloudOrigin()) throw new Error('Provider API origin changed; the original task was not resumed');
-        if (job.model.provider === 'opendesign' && !(await this.credential('opendesign')).key || !(await this.status()).providers.find(provider => provider.id === job.model.provider)?.available) throw new Error('Provider is no longer available');
-        const queueLimit = this.maxQueueDepth();
-        if ((await this.listJobs()).filter(item => ['queued', 'running'].includes(item.state)).length >= queueLimit) throw new Error(`Generation queue is full (${queueLimit} jobs). This resume did not start; the original remote task is unchanged. Retry resume for job ${job.id} once a slot opens.`);
-      } catch (error) {
-        this.recordRetryRejection(job, 'resume', error);
-        throw error;
+    const peek = await this.getJob(id).catch(() => undefined);
+    let recordedRejection = false;
+    try {
+      // Best-effort warm-up: finish any legacy account adoption (`adopt.lock`) and schedule pending revocations
+      // before acquiring `workspace.lock`; authoritative credential/state checks happen inside the lock.
+      if (peek?.model.provider === 'account') {
+        await this.account.summary(false).catch(() => {});
       }
-      const now = this.clockNow();
-      job.state = 'queued'; job.phase = 'resuming'; job.attemptKind = 'resume';
-      job.attemptCount = (job.attemptCount ?? 1) + 1; job.attemptId = randomUUID(); job.attemptCreatedAt = now;
-      job.queuedSinceAt = now; job.queueWaitAccumMs = 0;
-      delete job.startedAt; delete job.workerPid; delete job.nextAttemptAt;
-      job.updatedAt = now; delete job.error; delete job.errorCode;
-      await this.saveJob(job);
-      const retryFields = generationTrackingFields(job);
-      recordMediaGenerationRetryStarted(this.options.tracking, {
-        modality: job.modality,
-        executorKind: 'gateway',
-        providerKind: retryFields.provider_kind,
-        routeChannel: retryFields.route_channel,
-        modelProvider: retryFields.model_provider,
-        modelId: retryFields.model_id,
-        capabilityId: retryFields.capability_id,
-        entrySurface: retryFields.entry_surface,
-        destination: retryFields.destination,
-        generationMode: retryFields.generation_mode,
-        audioKind: retryFields.audio_kind,
-        referenceCount: retryFields.reference_count,
-        isEdit: retryFields.is_edit,
-        accountPlan: retryFields.account_plan,
-        parameters: job.parameters,
-        jobId: job.id,
-        requestId: job.telemetryRequestId,
-        attemptId: job.attemptId,
-        attemptNumber: job.attemptCount,
-        attemptKind: 'resume',
-        previousErrorCode: job.lastErrorCode,
-        previousFailurePhase: job.lastFailurePhase,
-      }, jobTrackingHost(job));
-      return job;
-    });
+      return await this.store.lock(async () => {
+        const job = await this.getJob(id);
+        try {
+          if (!(job.model.provider === 'opendesign' || accountResumableMedia(job)) || !job.remoteId || !/^[a-zA-Z0-9_-]{1,180}$/.test(job.remoteId)) throw new Error('Only an existing Cloud or account media task can be resumed');
+          if (['queued', 'running', 'completed'].includes(job.state)) return job;
+          if (!resumableJob(job)) throw new Error(job.savePending ? 'Use retry_save for retained local outputs' : 'This task cannot be resumed');
+          if (job.projectId && !this.store.projectCatalog().projects.some(project => project.id === job.projectId)) throw new Error('Project not found');
+          if (job.model.provider === 'account') {
+            const localAccount = await this.account.readLocalSessionState();
+            if (job.providerOrigin !== localAccount.identity) throw new Error('Account changed; the original task was not resumed');
+            if (!localAccount.signedIn) throw new Error('Provider is no longer available');
+          } else {
+            if (job.providerOrigin !== await this.cloudOrigin()) throw new Error('Provider API origin changed; the original task was not resumed');
+            await this.requireCloudCredentials();
+          }
+          const queueLimit = this.maxQueueDepth();
+          if ((await this.listJobs()).filter(item => ['queued', 'running'].includes(item.state)).length >= queueLimit) throw new Error(`Generation queue is full (${queueLimit} jobs). This resume did not start; the original remote task is unchanged. Retry resume for job ${job.id} once a slot opens.`);
+        } catch (error) {
+          this.recordRetryRejection(job, 'resume', error);
+          recordedRejection = true;
+          throw error;
+        }
+        const now = this.clockNow();
+        job.state = 'queued'; job.phase = 'resuming'; job.attemptKind = 'resume';
+        job.attemptCount = (job.attemptCount ?? 1) + 1; job.attemptId = randomUUID(); job.attemptCreatedAt = now;
+        job.queuedSinceAt = now; job.queueWaitAccumMs = 0;
+        delete job.startedAt; delete job.workerPid; delete job.nextAttemptAt;
+        job.updatedAt = now; delete job.error; delete job.errorCode;
+        await this.saveJob(job);
+        const retryFields = generationTrackingFields(job);
+        recordMediaGenerationRetryStarted(this.options.tracking, {
+          modality: job.modality,
+          executorKind: 'gateway',
+          providerKind: retryFields.provider_kind,
+          routeChannel: retryFields.route_channel,
+          modelProvider: retryFields.model_provider,
+          modelId: retryFields.model_id,
+          capabilityId: retryFields.capability_id,
+          entrySurface: retryFields.entry_surface,
+          destination: retryFields.destination,
+          generationMode: retryFields.generation_mode,
+          audioKind: retryFields.audio_kind,
+          referenceCount: retryFields.reference_count,
+          isEdit: retryFields.is_edit,
+          accountPlan: retryFields.account_plan,
+          parameters: job.parameters,
+          jobId: job.id,
+          requestId: job.telemetryRequestId,
+          attemptId: job.attemptId,
+          attemptNumber: job.attemptCount,
+          attemptKind: 'resume',
+          previousErrorCode: job.lastErrorCode,
+          previousFailurePhase: job.lastFailurePhase,
+        }, jobTrackingHost(job));
+        return job;
+      });
+    } catch (error) {
+      if (!recordedRejection && peek) {
+        this.recordRetryRejection(peek, 'resume', error);
+      }
+      throw error;
+    }
   }
   async cancel(id: unknown, options?: CancelTrackingOptions) {
     const job = await this.store.lock(async () => {
@@ -1933,10 +1981,7 @@ export class ModelGateway {
     }, 500);
     const verifyDispatchLocked = async (): Promise<{ key: string; cloudIdentity?: string }> => {
       if (job.model.provider === 'opendesign') {
-        const ctx = await this.cloudContext();
-        const saved = (await this.connections.gatewayConfig()).providers.opendesign ?? {};
-        const rejected = Boolean(ctx.key && saved.keyHash === hash(ctx.key) && saved.verification === 'rejected');
-        if (!ctx.key || saved.enabled === false || !ctx.baseUrl || rejected) throw new Error('Provider is no longer available');
+        const ctx = await this.requireCloudCredentials();
         if (job.providerOrigin !== ctx.baseUrl) throw new Error('Provider API origin changed; the queued task was not submitted');
         return { key: ctx.key, cloudIdentity: ctx.identity };
       }
