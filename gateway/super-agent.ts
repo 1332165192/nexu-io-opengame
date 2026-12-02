@@ -5455,12 +5455,13 @@ export class SuperAgentConversations {
               : jobStateRaw === 'queued'
                 ? 'queued'
                 : 'running';
+        const jobPhaseRaw = typeof job.phase === 'string' ? job.phase.toLowerCase() : '';
         const stage = state === 'completed'
           ? 'completed'
           : state === 'failed'
             ? 'failed'
             : state === 'queued'
-              ? 'queued'
+              ? (jobPhaseRaw === 'queued_busy' ? 'queued_busy' : 'queued')
               : 'generating';
         const firstRef = Array.isArray(job.libraryAssets) ? job.libraryAssets[0] : undefined;
         const artifactId = firstRef?.assetId && firstRef?.versionId

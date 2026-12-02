@@ -217,7 +217,11 @@ export function normalizeAccountPlan(plan: unknown): MediaGenerationAccountPlan 
 
 export function normalizeCancelPhase(phase: unknown): MediaGenerationCancelPhase {
   if (typeof phase !== 'string') return 'unknown';
-  const normalized = phase === 'provider-queue' ? 'provider_queue' : phase;
+  const normalized = phase === 'provider-queue'
+    ? 'provider_queue'
+    : phase === 'queued_busy'
+      ? 'queued'
+      : phase;
   return (mediaGenerationCancelPhases as readonly string[]).includes(normalized)
     ? normalized as MediaGenerationCancelPhase
     : 'unknown';

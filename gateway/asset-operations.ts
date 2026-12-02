@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { WorkspaceStore } from '../workspace.ts';
 import { AssetLibrary } from './asset-library.ts';
 import { preflightAssetCapabilityGenerate } from './capability-center.ts';
-import { balanceLowTopupForJob, type McpChannel } from './media-use.ts';
+import { balanceLowTopupForJob, busyQueueGuidanceForJob, type McpChannel } from './media-use.ts';
 import {
   classifyRejectionError,
   extractRequestReferenceMeta,
@@ -68,7 +68,7 @@ export async function assetOperation(
           ...(args.capabilityId ? { capabilityId: args.capabilityId } : {}),
           ...(effectiveOptions ? { capabilityOptions: effectiveOptions } : {}),
           references: args.references, conversationId: args.conversationId } }, host, { entrySurface });
-      return { job, next: { action: 'status', jobId: job.id } };
+      return { job, ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)), next: { action: 'status', jobId: job.id } };
     } catch (error) {
       if (!enteredGatewaySubmit) {
         const cap = typeof args.capabilityId === 'string' ? findCapability(args.capabilityId) : undefined;
@@ -118,7 +118,7 @@ export async function assetOperation(
       host,
       emitUpgradeLinkResult,
     });
-    return { job, ...topupFields };
+    return { job, ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)), ...topupFields };
   }
   if (args.action === 'import_to_project') {
     if (!importProject || !args.projectId || !args.requestId) throw new Error('Explicit projectId and requestId are required');
