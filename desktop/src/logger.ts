@@ -56,6 +56,34 @@ function addPathVariants(unique: Set<string>, candidate: string): void {
   }
 }
 
+function resolveCanonicalPath(candidate: string): string | undefined {
+  if (!path.isAbsolute(candidate)) return undefined;
+  try {
+    return realpathSync(candidate);
+  } catch {
+    // Walk up to the nearest existing ancestor so paths that do not exist yet
+    // still inherit symlink canonicalization (e.g. macOS /var -> /private/var
+    // or a directory alias whose child folder is created after logger startup).
+  }
+  const missingSegments: string[] = [];
+  let current = candidate;
+  while (true) {
+    const parent = path.dirname(current);
+    if (parent === current) return undefined;
+    const base = path.basename(current);
+    if (base) missingSegments.unshift(base);
+    current = parent;
+    try {
+      const realAncestor = realpathSync(current);
+      return missingSegments.length > 0
+        ? path.join(realAncestor, ...missingSegments)
+        : realAncestor;
+    } catch {
+      // Continue walking toward the filesystem root.
+    }
+  }
+}
+
 function compilePathMatchers(extraPaths: Array<string | undefined>): RegExp[] {
   const unique = new Set<string>();
   for (const raw of [os.homedir(), ...extraPaths]) {
@@ -63,14 +91,10 @@ function compilePathMatchers(extraPaths: Array<string | undefined>): RegExp[] {
     if (!trimmed || trimmed.length <= 1) continue;
     addPathVariants(unique, trimmed);
     // Node's ESM loader canonicalizes symlinks (such as macOS /var -> /private/var)
-    // before formatting file:// URLs in Error.stack, so register the real path too.
-    try {
-      const canonical = realpathSync(trimmed);
-      if (canonical && canonical !== trimmed) {
-        addPathVariants(unique, canonical);
-      }
-    } catch {
-      // Synthetic or not-yet-created paths cannot be realpath-resolved; raw variants still apply.
+    // before formatting file:// URLs in Error.stack, so register the canonical path too.
+    const canonical = resolveCanonicalPath(trimmed);
+    if (canonical && canonical !== trimmed) {
+      addPathVariants(unique, canonical);
     }
   }
   // Match more specific (longer) paths before parent prefixes such as os.homedir()
@@ -181,7 +205,8 @@ export class DesktopLogger {
   readonly logDir: string;
   readonly maxBytes: number;
   readonly maxFiles: number;
-  private readonly pathMatchers: RegExp[];
+  private readonly extraPaths: string[];
+  private pathMatchers: RegExp[];
   private readonly streamSizes = new Map<DesktopLogStream, number>();
 
   constructor(options: {
@@ -193,7 +218,8 @@ export class DesktopLogger {
     this.logDir = path.resolve(options.logDir);
     this.maxBytes = options.maxBytes ?? 2 * 1024 * 1024;
     this.maxFiles = options.maxFiles ?? 2;
-    this.pathMatchers = compilePathMatchers(options.redactPaths ?? []);
+    this.extraPaths = [...(options.redactPaths ?? [])];
+    this.pathMatchers = compilePathMatchers(this.extraPaths);
     mkdirSync(this.logDir, { recursive: true });
   }
 
@@ -249,9 +275,13 @@ export class DesktopLogger {
     message: string,
     meta?: Record<string, unknown>,
   ): void {
-    const cleanMessage = redactWithMatchers(message, this.pathMatchers);
+    const matchers =
+      (level === 'error' || level === 'warn') && this.extraPaths.length > 0
+        ? (this.pathMatchers = compilePathMatchers(this.extraPaths))
+        : this.pathMatchers;
+    const cleanMessage = redactWithMatchers(message, matchers);
     const metaSuffix = meta
-      ? ' ' + JSON.stringify(redactStructuredValue(meta, this.pathMatchers))
+      ? ' ' + JSON.stringify(redactStructuredValue(meta, matchers))
       : '';
     const line = `${new Date().toISOString()} [${level.toUpperCase()}] ${cleanMessage}${metaSuffix}\n`;
     const file = this.filePath(stream);
@@ -341,6 +371,9 @@ export class DesktopLogger {
 
   writeCrashMarker(reason: string, details?: unknown): void {
     const markerFile = path.join(this.logDir, 'crash-marker.json');
+    // Re-resolve configured paths at crash time so symlinks or directories created after
+    // DesktopLogger startup are canonicalized before redacting ESM file:// stack traces.
+    this.pathMatchers = compilePathMatchers(this.extraPaths);
     const payload = redactStructuredValue(
       {
         timestamp: new Date().toISOString(),

@@ -332,6 +332,79 @@ test('DesktopLogger redacts credentials/paths, rotates logs, and records crash m
     assert.equal(realEsmRaw.includes('fixture folder'), false);
     const realEsmCrash = JSON.parse(realEsmRaw);
     assert.match(realEsmCrash.details.stack, /file:\/\/\/?<REDACTED_PATH>\/boom\.mjs:1:\d+/);
+
+    // Deferred creation through a directory alias: logger starts BEFORE the configured
+    // redact directory (and even BEFORE a symlink alias itself) exists.
+    const deferredRealRoot = path.join(logDir, 'deferred-real-target');
+    const deferredAliasRoot = path.join(logDir, 'deferred-alias');
+    mkdirSync(deferredRealRoot, { recursive: true });
+    symlinkSync(deferredRealRoot, deferredAliasRoot, 'junction');
+    const deferredFolder = path.join(deferredAliasRoot, 'deferred folder');
+    const deferredLogDir = path.join(logDir, 'deferred-alias-logs');
+    const deferredLogger = new DesktopLogger({
+      logDir: deferredLogDir,
+      maxBytes: 64 * 1024,
+      maxFiles: 2,
+      redactPaths: [deferredFolder],
+    });
+    // Create the folder only AFTER DesktopLogger has already started.
+    mkdirSync(deferredFolder, { recursive: true });
+    const deferredMod = path.join(deferredFolder, 'deferred-boom.mjs');
+    writeFileSync(deferredMod, 'export function run() { throw new Error("deferred boom"); }\n', 'utf8');
+    let deferredErr;
+    try {
+      const mod = await import(pathToFileURL(deferredMod).href);
+      mod.run();
+    } catch (err) {
+      deferredErr = err;
+    }
+    assert.ok(deferredErr);
+    deferredLogger.writeCrashMarker('deferred-crash', deferredErr);
+    deferredLogger.info('main', deferredErr.stack ?? '');
+    const deferredCrashRaw = readFileSync(path.join(deferredLogDir, 'crash-marker.json'), 'utf8');
+    const deferredLogRaw = readFileSync(path.join(deferredLogDir, 'main.log'), 'utf8');
+    for (const raw of [deferredCrashRaw, deferredLogRaw]) {
+      assert.equal(raw.includes('deferred%20folder'), false);
+      assert.equal(raw.includes('deferred folder'), false);
+      assert.equal(raw.includes('deferred-real-target'), false);
+    }
+    assert.match(JSON.parse(deferredCrashRaw).details.stack, /file:\/\/\/?<REDACTED_PATH>\/deferred-boom\.mjs:1:\d+/);
+
+    // Even when the symlink alias itself is created AFTER DesktopLogger starts, crash markers
+    // and error logs refresh matchers and still redact the canonical target directory.
+    const lateRealRoot = path.join(logDir, 'late-real-target');
+    const lateAliasRoot = path.join(logDir, 'late-alias');
+    const lateFolder = path.join(lateAliasRoot, 'late folder');
+    const lateLogDir = path.join(logDir, 'late-alias-logs');
+    const lateLogger = new DesktopLogger({
+      logDir: lateLogDir,
+      maxBytes: 64 * 1024,
+      maxFiles: 2,
+      redactPaths: [lateFolder],
+    });
+    mkdirSync(lateRealRoot, { recursive: true });
+    symlinkSync(lateRealRoot, lateAliasRoot, 'junction');
+    mkdirSync(lateFolder, { recursive: true });
+    const lateMod = path.join(lateFolder, 'late-boom.mjs');
+    writeFileSync(lateMod, 'export function run() { throw new Error("late boom"); }\n', 'utf8');
+    let lateErr;
+    try {
+      const mod = await import(pathToFileURL(lateMod).href);
+      mod.run();
+    } catch (err) {
+      lateErr = err;
+    }
+    assert.ok(lateErr);
+    lateLogger.writeCrashMarker('late-crash', lateErr);
+    lateLogger.error('main', 'late failure', { error: lateErr });
+    const lateCrashRaw = readFileSync(path.join(lateLogDir, 'crash-marker.json'), 'utf8');
+    const lateLogRaw = readFileSync(path.join(lateLogDir, 'main.log'), 'utf8');
+    for (const raw of [lateCrashRaw, lateLogRaw]) {
+      assert.equal(raw.includes('late%20folder'), false);
+      assert.equal(raw.includes('late folder'), false);
+      assert.equal(raw.includes('late-real-target'), false);
+    }
+    assert.match(JSON.parse(lateCrashRaw).details.stack, /file:\/\/\/?<REDACTED_PATH>\/late-boom\.mjs:1:\d+/);
   } finally {
     rmSync(logDir, { recursive: true, force: true });
   }
