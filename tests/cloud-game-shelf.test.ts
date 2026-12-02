@@ -147,3 +147,19 @@ test('play reads a Shelf game for its own workspace and finds it without sign-in
   assert.equal(await source.readFile('g-shelf', 'missing.png'), null);
   assert.equal(await source.readFile('g-disk', 'index.html'), null);
 }));
+
+test('the Shelf client reads the guide variable names and sends the first token of a rotation list', async () => {
+  const { mkdtemp, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { createGameShelfClient, shelfAddress, shelfAuthorization } = await import('../gateway/cloud/shelf/client.ts');
+  assert.equal(shelfAddress({ SHELF_BASE_URL: ' http://amr-shelf:8080 ' }), 'http://amr-shelf:8080');
+  assert.equal(shelfAddress({ SHELF_URL: 'http://old' }), undefined, 'only the guide name is read');
+  assert.equal(createGameShelfClient({}), null);
+  assert.equal(await shelfAuthorization({ SHELF_SERVICE_TOKEN: ' tok_new , tok_old ' })(), 'Bearer tok_new');
+  assert.equal(await shelfAuthorization({ SHELF_SERVICE_TOKEN: ',tok_only' })(), 'Bearer tok_only');
+  const dir = await mkdtemp(path.join(tmpdir(), 'shelf-token-'));
+  const file = path.join(dir, 'token');
+  await writeFile(file, 'tok_file,tok_previous\n');
+  assert.equal(await shelfAuthorization({ SHELF_SERVICE_TOKEN_FILE: file, SHELF_SERVICE_TOKEN: 'ignored' })(), 'Bearer tok_file');
+  await assert.rejects(shelfAuthorization({ SHELF_SERVICE_TOKEN: ' , ' })(), /not configured/);
+});
