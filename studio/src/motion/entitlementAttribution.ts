@@ -155,10 +155,15 @@ export function useCheckoutReturnRefresh(
     const onPlansOpened = (event: Event) => {
       const detail = (event as CustomEvent<UpgradePlansOpenedDetail>).detail;
       if (!detail || detail.claimed || detail.hookId !== hookId) return;
-      // Entries sharing a hook (the header banner and the game feed banner) differ by studio: only the clicked one takes it.
-      if (studioId && detail.studioId && studioId !== detail.studioId) return;
-      detail.claimed = true;
-      pendingRef.current = { entryId: detail.entryId, prevPlanPromise: captureCurrentPlan() };
+      const claim = () => {
+        if (detail.claimed) return;
+        detail.claimed = true;
+        pendingRef.current = { entryId: detail.entryId, prevPlanPromise: captureCurrentPlan() };
+      };
+      // Entries sharing a hook (the header banner and the game feed banner) differ by studio. The entry of the
+      // clicked studio takes it at once; an entry with no studio of its own only when none of them did.
+      if (studioId && detail.studioId) { if (studioId === detail.studioId) claim(); }
+      else queueMicrotask(claim);
     };
     window.addEventListener('focus', onReturn);
     document.addEventListener('visibilitychange', onReturn);

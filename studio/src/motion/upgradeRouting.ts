@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import { campaignPlansAttribution, type CampaignEntrySource, type CampaignPricingContext } from './campaignAttribution';
+import { campaignPlansAttribution, pricingLinkTargetProps, type CampaignEntrySource, type CampaignPricingContext } from './campaignAttribution';
 import { gatewayRequest } from './gatewayClient';
 import { UPGRADE_PLANS_OPENED_EVENT, getMotionSignedIn, setMotionSignedIn, type UpgradePlansOpenedDetail } from './trackingContext';
 import { notifyProvidersChanged } from './useProviderDirectory';
@@ -44,6 +44,16 @@ export async function openPlansDialogWith(attribution: PlansAttribution) {
   await openExternalUrl(url);
 }
 
+/**
+ * Opens the Pricing link a cancelled click would have opened. In a top-level browser tab that link navigates the tab
+ * itself, which still works after the click's activation has expired (a late `window.open` would be blocked as a
+ * popup); the desktop app and embedded frames open it through the host.
+ */
+async function openPricingFallback(pricingHref: string) {
+  if (pricingLinkTargetProps().target) return openExternalUrl(pricingHref);
+  window.location.assign(pricingHref);
+}
+
 function announceAccount() {
   notifyProvidersChanged();
   window.dispatchEvent(new Event('motion:account-changed'));
@@ -64,7 +74,7 @@ async function openPlansAfterSignIn(run: number, attribution: PlansAttribution, 
       setMotionSignedIn(true);
       announceAccount();
       // The upgrade must land somewhere: Pricing when the dialog cannot open.
-      await openPlansDialogWith(attribution).catch(() => openExternalUrl(pricingHref)).catch(() => {});
+      await openPlansDialogWith(attribution).catch(() => openPricingFallback(pricingHref)).catch(() => {});
       // The return from the sign-in page already spent the entry's checkout-return refresh. Arm it again only now
       // that the page is open, so a return to Studio before then cannot spend it a second time.
       window.dispatchEvent(new CustomEvent<UpgradePlansOpenedDetail>(UPGRADE_PLANS_OPENED_EVENT, {
@@ -141,6 +151,6 @@ export function routeUpgradeClick(
     // A guest click a newer click replaced opens nothing: the newer one lands the upgrade.
     if (!signedIn && run !== pendingSignIn) { report('sign_in'); return; }
     report('landing_pricing');
-    return openExternalUrl(pricingHref);
+    return openPricingFallback(pricingHref);
   });
 }

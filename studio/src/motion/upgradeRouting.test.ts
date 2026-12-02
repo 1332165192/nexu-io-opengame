@@ -21,7 +21,9 @@ function clickOn(href: string) {
 }
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
-beforeEach(() => { request.mockReset(); vi.spyOn(window, 'open').mockReturnValue(null); });
+// A top-level browser tab: the Pricing fallback navigates the tab itself, so no popup blocker can swallow it.
+let assign: ReturnType<typeof vi.fn>;
+beforeEach(() => { request.mockReset(); vi.spyOn(window, 'open').mockReturnValue(null); assign = vi.fn(); vi.spyOn(window.location, 'assign').mockImplementation(assign as never); });
 afterEach(() => { resetPendingUpgradeSignIn(); setMotionSignedIn(undefined); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const signedOut = { state: 'signed-out', consoleUrl: 'https://open-design.ai' };
@@ -125,7 +127,8 @@ it('falls back to Pricing when the account turns out signed in but the plans dia
   const report = vi.fn();
   routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'openmotion_bf_banner', entryId, { report });
   await flush();
-  expect(window.open).toHaveBeenCalledExactlyOnceWith('https://open-design.ai/pricing/', '_blank', 'noopener,noreferrer');
+  expect(assign).toHaveBeenCalledExactlyOnceWith('https://open-design.ai/pricing/');
+  expect(window.open).not.toHaveBeenCalled();
   expect(report).toHaveBeenCalledExactlyOnceWith('landing_pricing');
 });
 
@@ -150,7 +153,8 @@ it('lands on Pricing when the plans dialog cannot open after the sign-in, and ke
   // Six minutes of authorizing polls, then the sign-in finishes.
   await vi.advanceTimersByTimeAsync(241 * 1500 + 100);
   expect(calls('settings/account/subscription')).toHaveLength(1);
-  expect(window.open).toHaveBeenCalledExactlyOnceWith(pricing, '_blank', 'noopener,noreferrer');
+  expect(assign).toHaveBeenCalledExactlyOnceWith(pricing);
+  expect(window.open).not.toHaveBeenCalled();
 });
 
 it('lets a signed-in click take over a waiting sign-in, and a replaced click that fails opens nothing', async () => {
@@ -178,6 +182,7 @@ it('lets a signed-in click take over a waiting sign-in, and a replaced click tha
   failOlder(new Error('offline'));
   await vi.advanceTimersByTimeAsync(0);
   expect(window.open).not.toHaveBeenCalled();
+  expect(assign).not.toHaveBeenCalled();
   expect(report).toHaveBeenCalledExactlyOnceWith('sign_in');
 });
 
@@ -193,14 +198,15 @@ it('opens the activation page itself when the connector could not open a browser
 
 it('falls back to the Pricing link when a guest sign-in cannot start', async () => {
   for (const login of [new Error('offline'), { ...signedOut, errorCode: 'connector_unavailable' }]) {
-    request.mockReset(); vi.mocked(window.open).mockClear();
+    request.mockReset(); assign.mockClear();
     setMotionSignedIn(false);
     serve({ 'settings/account': [signedOut], 'settings/account/login': [login] });
     const pricing = campaignPricingUrl('en', 'opengame_publish_unlisted', entryId, { studioId: 'game', modality: 'all' });
     const report = vi.fn();
     routeUpgradeClick(clickOn(pricing), 'opengame_publish_unlisted', entryId, { context: { studioId: 'game', modality: 'all' }, report });
     await flush();
-    expect(window.open).toHaveBeenCalledExactlyOnceWith(pricing, '_blank', 'noopener,noreferrer');
+    expect(assign).toHaveBeenCalledExactlyOnceWith(pricing);
+  expect(window.open).not.toHaveBeenCalled();
     expect(report).toHaveBeenCalledExactlyOnceWith('landing_pricing');
   }
 });
@@ -230,7 +236,8 @@ it('honours an entry that knows its own sign-in state, and falls back to Pricing
   const report = vi.fn();
   routeUpgradeClick(clickOn(pricing), 'opengame_agent_upgrade', entryId, { context: { studioId: 'game', modality: 'all' }, signedIn: true, report });
   await flush();
-  expect(window.open).toHaveBeenCalledWith(pricing, '_blank', 'noopener,noreferrer');
+  expect(assign).toHaveBeenCalledWith(pricing);
+  expect(window.open).not.toHaveBeenCalled();
   // The click landed on Pricing, so it reports Pricing.
   expect(report).toHaveBeenCalledExactlyOnceWith('landing_pricing');
 });

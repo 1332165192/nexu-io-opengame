@@ -581,7 +581,7 @@ it('reports schema-valid surface_view impressions for Fable 5.2 entry banners an
     expect(bfPill).not.toBeNull();
     // The local service is unreachable here, so the click settles on its Pricing fallback before it reports.
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
-    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.spyOn(window.location, 'assign').mockImplementation(() => {});
     await act(async () => {
       bfPill.addEventListener('click', event => event.preventDefault(), { once: true });
       bfPill.click();
