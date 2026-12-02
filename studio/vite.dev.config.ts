@@ -48,6 +48,10 @@ export default mergeConfig(studioConfig, defineConfig({
             '^/connect/': backendProxy,
             '/guide-assets/': backendProxy,
             '/web/catalog/': backendProxy,
+            // PROTOTYPE: prebuilt game looks are read from a local preview folder (see motion/game/gameSkins.ts).
+            ...(process.env.OPENGAME_SKIN_PREVIEW ? {
+              '/game-skins/': { target: process.env.OPENGAME_SKIN_PREVIEW, changeOrigin: true, rewrite: (path: string) => path.replace(/^\/game-skins/, '') },
+            } : {}),
           },
         },
       };

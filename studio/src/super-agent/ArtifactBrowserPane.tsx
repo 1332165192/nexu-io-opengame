@@ -75,6 +75,8 @@ import { reportGameAction, reportGameClick, reportGameDetailShown } from '../mot
 import { GameBuildWaitStage } from './GameBuildWait';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { getMotionSignedIn } from '../motion/trackingContext';
+import { GameRemixHost, type GameRemixOverrides } from './GameRemixHost';
+import { findSkinTemplate, useSkinCatalog } from '../motion/game/gameSkins';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
 import { GAME_EDIT_STEPS, type GameEditProgress, isMultiplayerGameArtifact, isPlayableGameCopy } from '../motion/game/gameSuperAgent';
 import { diagnosticsActive, recordBrowserDiagnostic } from '../motion/diagnostics';
@@ -2337,6 +2339,7 @@ export function ArtifactBrowserPane({
   onClosePane,
   onAttachArtifact,
   onUseGameInAgent,
+  onSendGamePrompt,
   pendingDeployArtifactId,
   onConsumeDeployRequest,
   pendingCodeFile,
@@ -2379,7 +2382,9 @@ export function ArtifactBrowserPane({
   onToggleExpand: () => void;
   onClosePane: () => void;
   onAttachArtifact: (artifact: SuperAgentArtifact) => void;
-  onUseGameInAgent?: (artifact: SuperAgentArtifact) => void;
+  onUseGameInAgent?: (artifact: SuperAgentArtifact, overrides?: GameRemixOverrides) => void | Promise<GameCard | null | void>;
+  /** Sends a ready-made edit request about the game on screen straight to the Agent. */
+  onSendGamePrompt?: (artifact: SuperAgentArtifact, prompt: string) => void | Promise<unknown>;
   pendingDeployArtifactId?: string | null;
   onConsumeDeployRequest?: () => void;
   pendingCodeFile?: { artifactId: string; filePath: string; seq: number } | null;
@@ -2501,6 +2506,7 @@ export function ArtifactBrowserPane({
   const returnCatalog = (activeArtifact?.kind === 'asset-3d' || (activeArtifact?.kind === 'workspace-file' && ['glb', 'model', 'image'].includes(detectGameAssetPreview(activeArtifact.filePath ?? '', '') ?? '')))
     ? openTabs.find(tab => tab.kind === 'model-catalog') : undefined;
   const bundledMatch = activeGameProjectId ? bundledGames.find(game => game.id === activeGameProjectId) : undefined;
+  const skinCatalog = useSkinCatalog();
   const gameMeta = gameMetaEntry && gameMetaEntry.artifactId === activeArtifact?.id ? gameMetaEntry : null;
   const gameBuildUpdate = gameBuildUpdateEntry && gameBuildUpdateEntry.artifactId === activeArtifact?.id
     ? gameBuildUpdateEntry
@@ -3288,7 +3294,9 @@ export function ArtifactBrowserPane({
     </Tooltip>
   ) : null;
 
-  const remixButtonNode = toolbarGameAction && activeArtifact ? (
+  // A template with prebuilt looks keeps one remix button: the panel's, which carries the chosen look and numbers.
+  const remixPanelOwnsRemix = isGameTrial && Boolean(findSkinTemplate(skinCatalog.templates, activeGameProjectId));
+  const remixButtonNode = toolbarGameAction && activeArtifact && !remixPanelOwnsRemix ? (
     <Tooltip label={t('Remix')}>
       <Button
         variant="plain"
@@ -4659,6 +4667,21 @@ export function ArtifactBrowserPane({
             onOpenFilePath={onOpenFilePath}
           />
         ) : activeArtifact.kind === 'game-project' && (activeArtifact.projectId || activeArtifact.url) ? (
+          <GameRemixHost
+            artifact={activeArtifact}
+            isTrial={isGameTrial}
+            previewing={isGameTrial || viewMode === 'preview'}
+            templateGame={isGameTrial ? bundledMatch : undefined}
+            orientation={gameMeta?.orientation ?? bundledMatch?.orientation}
+            canRemix={Boolean(toolbarGameAction)}
+            chatRunning={chatRunning}
+            reloadKey={reloadKey}
+            onMakeMine={toolbarGameAction ? overrides => toolbarGameAction(activeArtifact, overrides) : undefined}
+            onSendPrompt={onSendGamePrompt ? prompt => onSendGamePrompt(activeArtifact, prompt) : undefined}
+            onShare={() => viewerRef.current?.querySelector<HTMLButtonElement>('.om-sa-share-trigger')?.click()}
+            onReplay={() => setReloadKey(k => k + 1)}
+            onSignIn={onOpenAccountSettings}
+          >
           <GameProjectArtifactView
             artifact={activeArtifact}
             bundledMatch={bundledMatch}
@@ -4707,6 +4730,7 @@ export function ArtifactBrowserPane({
             audioVolume={gameAudioVolume}
             onChangeAudioPref={applyGameAudioPref}
           />
+          </GameRemixHost>
         ) : activeArtifact.kind === 'web' && activeArtifact.url ? (
           (() => {
             const activeWebChatId = localPreviewArtifactIds?.has(activeArtifact.id) ? null : chatId;

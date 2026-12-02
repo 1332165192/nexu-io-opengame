@@ -30,6 +30,18 @@ export function reportGameClick(area: GameArea, element: Click['element'], game?
   send('ui_click', { ...studio, area, element, ...(game ? gameFields(game) : {}), ...extra });
 }
 
+/** One click in the remix panel (looks, numbers, make it mine, Agent hand-offs). `value` is a look or number id, never free text. */
+export function reportGameRemixClick(
+  element: Extract<Click['element'], 'skin_option' | 'param_slider' | 'reset_params' | 'make_mine' | 'compare_toggle' | 'swap_hero' | 'agent_suggestion' | 'share_copy' | 'remix_again' | 'play_new_version'>,
+  game?: GameCard | null, value?: string, position?: number) {
+  send('ui_click', { ...studio, area: 'game_remix', element, ...(game ? gameFields(game) : {}), ...(value ? optionId(value) : {}), ...(position ? { position } : {}) });
+}
+
+/** The remix panel became visible beside a template trial or a copy. */
+export function reportGameRemixShown(game: GameCard) {
+  send('surface_view', { ...studio, area: 'game_remix', element: 'detail', ...gameFields(game) });
+}
+
 export function reportGameCollectionBannerView(collectionId: string) {
   send('surface_view', {
     ...studio,

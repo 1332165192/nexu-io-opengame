@@ -125,6 +125,10 @@ export type GameRemixOptions = {
   orientation?: 'landscape' | 'portrait' | null;
   /** Promote a pristine built-in template copy straight to ready when no agent build turn follows. */
   ready?: boolean;
+  /** Prebuilt look to apply to the copy. PROTOTYPE: sent by the Studio, not yet read by the service. */
+  skinId?: string;
+  /** Tunable numbers that differ from the template defaults. PROTOTYPE: sent by the Studio, not yet read by the service. */
+  params?: Record<string, number>;
 };
 
 /** True when a game is a complete, playable built-in local template eligible for zero-rebuild remix delivery. */

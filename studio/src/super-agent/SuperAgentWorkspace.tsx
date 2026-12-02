@@ -49,6 +49,8 @@ import {
   isExternalEmbedRemixBlocked,
 } from '../motion/game/externalPlayableGames';
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
+import { ORIGINAL_SKIN_ID, recordGameCopy } from '../motion/game/gameSkins';
+import type { GameRemixOverrides } from './GameRemixHost';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
 import { reportGameAction, reportGameClick, reportGameCreate } from '../motion/game/gameTracking';
@@ -2298,11 +2300,14 @@ export function SuperAgentWorkspace({
   const remixInFlightRef = useRef(false);
   const remixedCopyIdRef = useRef<string | null>(null);
 
-  const handleRemixGame = useCallback(async (game: GameCard): Promise<GameCard | null> => {
+  const handleRemixGame = useCallback(async (game: GameCard, overrides?: GameRemixOverrides): Promise<GameCard | null> => {
     if (game.multiplayer || isExternalEmbedRemixBlocked(game.id) || remixInFlightRef.current) return null;
     remixInFlightRef.current = true;
     try {
-      const created = await gameApi.remix(game.id, { ready: true });
+      // skinId / params: the chosen prebuilt look and numbers. PROTOTYPE: the service ignores them today,
+      // so the Studio remembers them per copy (recordGameCopy) until the copy itself stores them.
+      const created = await gameApi.remix(game.id, { ready: true, ...overrides });
+      recordGameCopy(created.game.id, { templateId: game.id, skinId: overrides?.skinId ?? ORIGINAL_SKIN_ID, params: overrides?.params ?? {} });
       reportGameCreate('remix', { game: created.game, handoff: 'super_agent' }, { source: game });
       const previousCopyId = remixedCopyIdRef.current;
       remixedCopyIdRef.current = created.game.id;
@@ -2398,7 +2403,7 @@ export function SuperAgentWorkspace({
     }
   }, [onOpenAccountSettings, onOpenModelSettings, onOpenProviderSettings]);
 
-  const handleUseGameInAgent = useCallback(async (artifact: SuperAgentArtifact) => {
+  const handleUseGameInAgent = useCallback(async (artifact: SuperAgentArtifact, overrides?: GameRemixOverrides): Promise<GameCard | null | void> => {
     if (isMultiplayerGameArtifact(artifact)) return;
     const gameId = artifact.projectId || (artifact.id.startsWith('game:') ? artifact.id.slice('game:'.length) : '');
     if (gameId && isExternalEmbedRemixBlocked(gameId)) return;
@@ -2420,8 +2425,7 @@ export function SuperAgentWorkspace({
     if (game && isExternalEmbedRemixBlocked(game.id)) return;
     if (game && game.source !== 'mine') {
       if (!game.external) {
-        await handleRemixGame(game);
-        return;
+        return handleRemixGame(game, overrides);
       }
       const displayTitle = localizedGameTitle(game, locale);
       setGameTemplateSeed({ id: ++handoffSeqRef.current, game });
@@ -3240,7 +3244,13 @@ export function SuperAgentWorkspace({
               onToggleExpand={() => setViewerExpanded(v => !v)}
               onClosePane={closeViewer}
               onAttachArtifact={handleAttachArtifact}
-              onUseGameInAgent={artifact => void handleUseGameInAgent(artifact)}
+              onUseGameInAgent={(artifact, overrides) => handleUseGameInAgent(artifact, overrides)}
+              onSendGamePrompt={(artifact, prompt) => {
+                const id = artifact.projectId || artifact.id.replace(/^game:/, '');
+                const game = playedGamesRef.current.get(id) ?? null;
+                const att = game ? toGameResourceAttachment(game, localizedGameTitle(game, locale)) : artifactToResourceAttachment(artifact);
+                return handleSend(prompt, { ...(att ? { overrideAttachments: [att] } : {}), followUpBehavior: 'queue' });
+              }}
               pendingDeployArtifactId={pendingDeployArtifactId}
               onConsumeDeployRequest={() => setPendingDeployArtifactId(null)}
               pendingCodeFile={pendingCodeFile}

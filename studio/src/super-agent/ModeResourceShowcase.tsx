@@ -25,6 +25,8 @@ import { FableCollectionSpotlight } from '../motion/FableShowcasePrimitives';
 import { FABLE_5_2_HUB_ID } from '../motion/model-hubs/fableCollection';
 import { GameLeaderboards } from '../motion/game/GameLeaderboards';
 import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
+import { findSkinTemplate, getRemixState, setSkinSelection, useSkinCatalog } from '../motion/game/gameSkins';
+import { GameSkinStrip } from './GameRemixPanel';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
 import {
   bundledGames,
@@ -50,7 +52,7 @@ import {
 } from '../motion/game/gameSearch';
 import { GameSearchRecovery } from '../motion/game/GameSearchRecovery';
 import { findRemixSource, gameStatusBadge } from '../motion/game/gameStatusBadge';
-import { reportGameClick, reportGameCollectionBannerView, reportGameSearch } from '../motion/game/gameTracking';
+import { reportGameClick, reportGameCollectionBannerView, reportGameSearch, reportGameRemixClick } from '../motion/game/gameTracking';
 
 const reportGameFableBannerView = () => reportGameCollectionBannerView(FABLE_5_2_HUB_ID);
 import { newTrackingId, optionId as optionFilter } from '../motion/reporting';
@@ -1069,6 +1071,7 @@ export function ModeResourceShowcase({
   const [loadingKind, setLoadingKind] = useState<string | null>(null);
   // Template tile whose "Remix" click is still creating the copy.
   const [remixingGameId, setRemixingGameId] = useState<string | null>(null);
+  const skinCatalog = useSkinCatalog();
   const remixingRef = useRef(false);
 
   useEffect(() => {
@@ -1923,6 +1926,18 @@ export function ModeResourceShowcase({
               </Button>
             )}
           </div>
+        )}
+
+        {!isMine && onPlayGame && findSkinTemplate(skinCatalog.templates, game.id) && (
+          <GameSkinStrip
+            template={findSkinTemplate(skinCatalog.templates, game.id)!}
+            onPick={skinId => {
+              // Opens the trial with this look already on; numbers the player set earlier are kept.
+              setSkinSelection(game.id, { skinId, params: getRemixState().selections[game.id]?.params ?? {} });
+              reportGameRemixClick('skin_option', game, skinId);
+              playShowcaseGame(game);
+            }}
+          />
         )}
 
         <div className="om-sa-game-tile-meta">
