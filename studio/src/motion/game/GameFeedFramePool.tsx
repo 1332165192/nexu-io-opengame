@@ -298,6 +298,7 @@ function GameFeedWarmSlot({
   const [stalledAttempt, setStalledAttempt] = useState<string | null>(null);
   const [showProgressAttempt, setShowProgressAttempt] = useState<string | null>(null);
   const [dismissedSlowBarAttempt, setDismissedSlowBarAttempt] = useState<string | null>(null);
+  const [interactedExternalAttempt, setInteractedExternalAttempt] = useState<string | null>(null);
   const [brokenPosterSrc, setBrokenPosterSrc] = useState<string | null>(null);
   const [loadStatusState, setLoadStatusState] = useState<{ attempt: string; data: GameLoadStatus } | null>(null);
   const [elapsedState, setElapsedState] = useState<{ attempt: string; ms: number }>({
@@ -337,17 +338,33 @@ function GameFeedWarmSlot({
       ? revealTimedOut
       : (loadedIdentity === frameIdentity && effectiveStalled && !isFailed));
   const frameReady = posterDismissed && !isFailed;
-  const backgroundLoading = isActive && posterDismissed && !frameLoaded && !isFailed;
+  const loadingIndicatorDismissed =
+    dismissedSlowBarAttempt === attemptIdentity
+    || interactedExternalAttempt === attemptIdentity;
+  const backgroundLoading =
+    isActive && posterDismissed && !frameLoaded && !isFailed && !loadingIndicatorDismissed;
   const showSlowBar =
     backgroundLoading
-    && (!game.external || quickSkipReady)
-    && dismissedSlowBarAttempt !== attemptIdentity;
+    && (!game.external || quickSkipReady);
   const isDownloadingBundle =
     isActive
     && isLocalServiceGame
     && !frameLoaded
     && !isFailed
     && activeLoadStatus?.phase === 'downloading';
+
+  useEffect(() => {
+    if (!isActive || !game.external || !posterDismissed || frameLoaded || isFailed) return;
+    const handleWindowBlur = () => {
+      if (iframeRef.current && document.activeElement === iframeRef.current) {
+        setInteractedExternalAttempt(attemptIdentity);
+      }
+    };
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      window.removeEventListener('blur', handleWindowBlur);
+    };
+  }, [attemptIdentity, frameLoaded, game.external, isActive, isFailed, posterDismissed]);
 
   useEffect(() => {
     onReadyChange?.(game.id, frameReady);
@@ -630,7 +647,7 @@ function GameFeedWarmSlot({
         />
       </div>
 
-      {isActive && !frameLoaded && !isFailed && (
+      {isActive && !frameLoaded && !isFailed && !loadingIndicatorDismissed && (
         <div
           className="om-gf-poster-progress"
           role="progressbar"
