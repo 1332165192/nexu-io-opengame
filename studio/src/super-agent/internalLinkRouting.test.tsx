@@ -235,7 +235,7 @@ describe('SimpleMarkdown & PreviewLink internal app link integration', () => {
     expect(isRelativeInternalAppHref('/?templates=1')).toBe(true);
     expect(isRelativeInternalAppHref('/assets/hero.glb')).toBe(false);
     expect(isRelativeInternalAppHref('/project/hero.glb')).toBe(false);
-    expect(isRelativeInternalAppHref('/Users/alice/video.mp4')).toBe(false);
+    expect(isRelativeInternalAppHref('/workspace/demo/video.mp4')).toBe(false);
   });
 
   it('routes relative Markdown links to onOpenWebUrl and rewrites stale loopback ports on PreviewLink href', async () => {

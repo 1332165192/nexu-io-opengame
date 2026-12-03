@@ -236,7 +236,7 @@ function hasRootOpenDesignParams(parsed: URL): boolean {
 /**
  * Returns true when a relative `/` link in Markdown refers to an OpenDesign API
  * or SPA route (such as `/settings/models` or `/editor/<id>`) rather than a
- * local filesystem path (such as `/Users/.../file.mp4` or `/assets/hero.glb`).
+ * local filesystem path (such as `/workspace/project/file.mp4` or `/assets/hero.glb`).
  */
 export function isRelativeInternalAppHref(raw: string): boolean {
   const trimmed = raw.trim();

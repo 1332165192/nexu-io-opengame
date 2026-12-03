@@ -182,16 +182,15 @@ export function GameCreatorProfilePage({
   const activeConfigured = !isOwner ? isGamePersonaConfigured(persona) : (configured || isGamePersonaConfigured(persona));
 
   const myGames = useMemo(
-    () => catalogGames.filter(game => game.source === 'mine'),
-    [catalogGames],
+    () => (isOwner ? catalogGames.filter(game => game.source === 'mine') : []),
+    [catalogGames, isOwner],
   );
 
-  const followingCount = readFollowedCommunities().size;
-  const likedCount = readLikedCommunityItems().size;
-  const totalPlays = myGames.reduce(
-    (sum, game) => sum + displayGamePlays(game),
-    0,
-  );
+  const followingCount = isOwner ? readFollowedCommunities().size : 0;
+  const likedCount = isOwner ? readLikedCommunityItems().size : 0;
+  const totalPlays = isOwner
+    ? myGames.reduce((sum, game) => sum + displayGamePlays(game), 0)
+    : 0;
 
   useEffect(() => {
     if (!isOwner) {
@@ -462,6 +461,7 @@ export function GameCreatorProfilePage({
                 <p className="om-creator-profile-bio">
                   {persona.bio || t('Your public pixel identity and created games.')}
                 </p>
+                {isOwner && (
                 <div className="om-creator-kpi-strip">
                   <div className="om-creator-kpi-card">
                     <span className="om-creator-kpi-icon" data-tone="accent" aria-hidden="true">
@@ -500,6 +500,7 @@ export function GameCreatorProfilePage({
                     </div>
                   </div>
                 </div>
+                )}
                 {isOwner && (
                   <div className="om-creator-profile-actions">
                     <Button
@@ -646,6 +647,7 @@ export function GameCreatorProfilePage({
               )}
             </section>
 
+            {isOwner && (
             <section className="om-persona-section" aria-label={t('Published & workspace games ({count})', { count: myGames.length })}>
               <div className="om-persona-section-head">
                 <span className="om-persona-section-label">
@@ -749,6 +751,7 @@ export function GameCreatorProfilePage({
                 </div>
               )}
             </section>
+            )}
           </>
         )}
       </main>
