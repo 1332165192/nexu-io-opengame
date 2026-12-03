@@ -213,7 +213,6 @@ export function GameThemeAiPicker({ gameId, template, selection, onChange, game,
           </div>
           {gate ? (
             <div className="om-remix-hero-gate" data-testid="remix-theme-gate" data-gate={gate}>
-              <p className="om-remix-hint">{t('Your theme, hero, numbers and this description are kept. Drawing starts as soon as this is done.')}</p>
               <blockquote>{(partialRef.current?.prompt ?? prompt).trim()}</blockquote>
               <RemixGateCard
                 key={`${gate}:${gateRound}`}

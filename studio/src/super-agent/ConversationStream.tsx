@@ -709,20 +709,6 @@ export function ConversationStream({
     composerRef.current?.setPlainText(next);
   }, [text]);
 
-  const appliedGameTemplateSeedRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!gameTemplateSeed || appliedGameTemplateSeedRef.current === gameTemplateSeed.id) return;
-    appliedGameTemplateSeedRef.current = gameTemplateSeed.id;
-    const picked = gameTemplateSeed.game;
-    if (picked.multiplayer) return;
-    if (!chat?.messages.length) {
-      setActiveModeId('game');
-      updateModeOptions({ gameTemplate: picked });
-    }
-    setGameExampleDraft(getGameRemixPrompt(picked));
-    requestAnimationFrame(focusModeComposer);
-  }, [gameTemplateSeed, chat?.messages.length, focusModeComposer, getGameRemixPrompt, setGameExampleDraft, updateModeOptions]);
-
   useEffect(() => {
     if (folderInputRef.current) {
       folderInputRef.current.setAttribute('webkitdirectory', '');
@@ -962,6 +948,30 @@ export function ConversationStream({
     }
     followRef.current = true;
   }, [chat?.id]);
+
+  // The remix panel's "make it mine" just made a copy: it replaces a template staged by 做同款, so the next
+  // send edits that copy (with its theme and numbers) instead of starting another remix from the template.
+  const clearedForCopyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!latestRemixedGame || clearedForCopyRef.current === latestRemixedGame.id) return;
+    clearedForCopyRef.current = latestRemixedGame.id;
+    if (!modeOptionsRef.current.gameTemplate) return;
+    setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
+    // Its prefilled "make a game based on …" goes too, unless the player has written their own words.
+    setGameExampleDraft('');
+  }, [latestRemixedGame, setGameExampleDraft]);
+
+  const appliedGameTemplateSeedRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!gameTemplateSeed || appliedGameTemplateSeedRef.current === gameTemplateSeed.id) return;
+    appliedGameTemplateSeedRef.current = gameTemplateSeed.id;
+    const picked = gameTemplateSeed.game;
+    if (picked.multiplayer) return;
+    setActiveModeId('game');
+    updateModeOptions({ gameTemplate: picked });
+    setGameExampleDraft(getGameRemixPrompt(picked));
+    requestAnimationFrame(focusModeComposer);
+  }, [gameTemplateSeed, focusModeComposer, getGameRemixPrompt, setGameExampleDraft, updateModeOptions]);
 
   const handleComposerSnapshotChange = useCallback(
     (snap: ComposerSnapshot) => {

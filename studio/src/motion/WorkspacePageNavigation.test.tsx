@@ -861,7 +861,10 @@ it('shows community templates and media examples in Explore and opens Skills fro
   await mount(); await click('Explore');
   const explore = container.querySelector('.om-explore')!;
   expect(explore.querySelector('nav[aria-label="Communities"], [aria-label="Media type"]')).toBeNull();
-  const sections = [...explore.querySelector('.om-explore-sections')!.children];
+  const allSections = [...explore.querySelector('.om-explore-sections')!.children];
+  // The game community section sits right after the game leaderboards; the rest of the order is checked without it.
+  expect(allSections[2].getAttribute('aria-labelledby')).toBe('explore-game-community');
+  const sections = allSections.filter(section => section.getAttribute('aria-labelledby') !== 'explore-game-community');
   expect(sections[0].classList.contains('om-explore-features')).toBe(true);
   expect(sections[0].getAttribute('data-split')).toBe('false');
   expect(sections[0].querySelector('.om-feature-slide:not([inert]) h2')?.textContent).toBe('Game Studio');
@@ -1473,7 +1476,9 @@ it('recovers community templates and opens the library from the bottom of the Co
   expect(feed.textContent).toContain('Templates could not be loaded.');
   expect(feed.querySelector('.om-feed-group [data-scene="image-edit"]')).not.toBeNull();
   await click('Retry');
-  const sections = [...container.querySelector('.om-explore-sections')!.children].slice(0, 8);
+  const allSections = [...container.querySelector('.om-explore-sections')!.children];
+  expect(allSections[2].getAttribute('aria-labelledby')).toBe('explore-game-community');
+  const sections = allSections.filter(section => section.getAttribute('aria-labelledby') !== 'explore-game-community').slice(0, 8);
   expect(sections.map(section => section.getAttribute('aria-labelledby') ?? section.getAttribute('data-studio') ?? section.className))
     .toEqual(['om-explore-features', 'explore-game-templates', 'explore-claude', 'explore-seedance', 'image', 'explore-gpt-image', 'explore-featured-studios', 'om-feed-heading']);
   const modelHeaders = container.querySelectorAll('.om-model-feature-copy');

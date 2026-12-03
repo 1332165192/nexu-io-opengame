@@ -9,7 +9,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GameCard } from '../../../shared/game-contract';
 import type { LocalAgent } from '../../../shared/local-agents';
-import type { SuperAgentDesignModuleId, SuperAgentResourceAttachment } from '../../../shared/super-agent';
+import type { SuperAgentChat, SuperAgentDesignModuleId, SuperAgentResourceAttachment } from '../../../shared/super-agent';
 import { designClient } from '../design/designClient';
 import { NearScreenIntersectionObserver } from '../hooks/intersectionObserverTestUtils';
 import { I18nProvider } from '../i18n/I18n';
@@ -71,6 +71,7 @@ function renderForSubmit(options: {
   agents: LocalAgent[];
   engine: string;
   onSendResult: boolean;
+  chat?: SuperAgentChat;
   requestedMode?: SuperAgentCreationModeId;
   requestedDesignModule?: SuperAgentDesignModuleId;
   attachments?: SuperAgentResourceAttachment[];
@@ -85,7 +86,7 @@ function renderForSubmit(options: {
         <ConversationStream
           key={draftSeedId}
           active
-          chat={null}
+          chat={options.chat ?? null}
           requestedMode={options.requestedMode ?? 'game'}
           requestedDesignModule={options.requestedDesignModule ?? null}
           loading={false}
@@ -195,6 +196,28 @@ it('does NOT pre-scaffold a blank Game project on Turn 1 when no template is sel
   expect(sends[0].meta?.hiddenInstructions).toContain('openmotion_game_create');
   expect(fetchCalls.some(call => call.method === 'POST' && /\/motion-api\/games\/?$/.test(call.url))).toBe(false);
   expect(trackedEvents.filter(e => e.event === 'game_create_result')).toHaveLength(0);
+});
+
+it('stages the selected remix in an existing chat and sends its template with the next turn', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ games: [externalCommunityTemplate] })));
+  const { sends } = renderForSubmit({
+    agents: [{ id: 'codex', label: 'Codex', icon: 'codex', installed: true, auth: 'signed-in', models: [] }],
+    engine: 'codex',
+    onSendResult: true,
+    chat: {
+      id: 'ongoing', title: 'Ongoing chat', engine: 'codex', permissionMode: 'auto', state: 'idle',
+      createdAt: 1, updatedAt: 1, artifacts: [], approvals: [],
+      messages: [{ id: 'first', role: 'user', text: 'An earlier request', createdAt: 1 }],
+    },
+    gameTemplateSeed: { id: 13, game: externalCommunityTemplate },
+  });
+
+  expect(container!.querySelector('.om-sa-game-remix-chip')?.textContent).toContain('Orb Dash');
+  expect(sends).toHaveLength(0);
+  await clickSend();
+  expect(sends).toHaveLength(1);
+  expect(sends[0].meta?.mode).toBe('game');
+  expect(sends[0].meta?.hiddenInstructions).toContain('Template: Orb Dash');
 });
 
 it('skips external template gameApi.create and game_create_result when the selected engine is signed out while another agent is runnable', async () => {
