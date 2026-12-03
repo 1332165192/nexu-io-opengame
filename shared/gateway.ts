@@ -1,4 +1,5 @@
 import type { LibraryGeneration } from './asset-library.ts';
+import type { ModelAudioKind } from './audio-kind.ts';
 import type { GenerationOptions } from './generation-options.ts';
 import { openDesignImageReferenceCap } from './opendesign-models.ts';
 import type {
@@ -16,7 +17,11 @@ export type ProviderId = string;
 export type Model = {
   id: string; provider: ProviderId; modelId: string; label: string; modality: Modality;
   source: 'builtin' | 'live' | 'custom'; mode: string;
+  /** Provider-published audio domain (`speech` | `music` | `sfx`) when known from catalog metadata. */
+  audioKind?: ModelAudioKind;
   defaults?: Record<string, unknown>; description?: string;
+  /** Provider-published routing tags (e.g. `fast`, `budget`, `high_quality`, `multi_reference`, `1080p`, `long_duration`). */
+  recommendedCapabilities?: string[];
   /** Cloud: true/false is explicit provider evidence; absent means editing capability is unknown. */
   supportsImageReference?: boolean;
   /** Most input images the provider accepts: edit references for images, a first frame for video. */
@@ -76,12 +81,20 @@ export type GenerationJob = { id: string; projectId?: string; library?: LibraryG
   nextAttemptAt?: number;
   /** Number of automatic bounded requeues after confirmed server-busy / rate-limit rejections. */
   busyRequeueCount?: number;
+  /** Timestamp (ms) when the current bounded busy-requeue window started. */
+  busyRequeueStartedAt?: number;
+  /** Cumulative busy-attempt execution + backoff delay (ms) consumed by this job's own server-busy retries (excludes local queue wait behind other jobs). */
+  busyRequeueBudgetMs?: number;
+  /** Timestamp (ms) when the current queued interval started (for accurate multi-requeue queue_wait_ms telemetry). */
+  queuedSinceAt?: number;
+  /** Accumulated pure queued wait duration (ms) across claims in the current attempt. */
+  queueWaitAccumMs?: number;
   /** Rotated submission idempotency key used after a confirmed retryable terminal remote task so AMR creates a fresh task while X-OpenMotion-Job-Id stays job.id. */
   submitIdempotencyKey?: string;
   /** Original account image transfer; signed URLs and credentials are never persisted. */
   download?: { assetId: string; receivedBytes: number; totalBytes: number };
   createdAt: number; updatedAt: number; startedAt?: number; workerPid?: number;
-  phase: string; error?: string; errorCode?: string; remoteId?: string; assets: GeneratedAsset[];
+  phase: string; error?: string; errorCode?: string; retryable?: boolean; remoteId?: string; assets: GeneratedAsset[];
   /** Internal telemetry metadata; never contains credentials, prompts or user content. */
   attemptKind?: 'initial' | 'resume' | 'retry_save';
   telemetryRequestId?: string;
@@ -132,6 +145,7 @@ export function resumableJob(job: GenerationJob): boolean {
   return (job.model.provider === 'opendesign' || accountResumableMedia(job))
     && typeof job.remoteId === 'string' && /^[a-zA-Z0-9_-]{1,180}$/.test(job.remoteId)
     && job.state === 'failed' && !job.savePending && !job.remoteTerminal
+    && job.retryable !== false
     && !legacyRemoteTerminal(job);
 }
 /** Earlier adapters recorded a Cloud-confirmed failure/cancellation only in the error message. */

@@ -35,13 +35,14 @@ const inputs: Record<string, object> = {
   openmotion_design_project: { action: 'list' },
   openmotion_design_edit: { action: 'list_versions', projectId },
   openmotion_design_comments: { action: 'list', projectId },
+  openmotion_design_verify: { projectId },
 };
 
-test('all twenty-six registered domain names reuse public schemas and forward unchanged inputs and results', async () => {
+test('all twenty-seven registered domain names reuse public schemas and forward unchanged inputs and results', async () => {
   const calls: { url: string; init?: RequestInit }[] = [];
   const result = { projectId, previewHandoff: { state: 'pending' }, nested: { value: 42 } };
   const tools = buildOpenMotionWebMcpTools(async (url, init) => { calls.push({ url, init }); return Response.json(result); });
-  assert.equal(tools.length, 26);
+  assert.equal(tools.length, 27);
   assert.deepEqual(tools.map(tool => tool.name).sort(), Object.keys(inputs).sort());
   // Game tools are external-Agent-only and deliberately excluded from WebMCP.
   const browserTools = phase1Tools.filter(tool => !tool.name.startsWith('openmotion_game_'));
@@ -97,9 +98,10 @@ test('service refusals, lost replies and cancellation resolve with actionable er
   const result = await tool.execute(inputs[tool.name], { signal: controller.signal });
   assert.equal(result.error.code, 'ABORTED'); assert.equal(result.error.applied, 'unknown');
   const unavailable = buildOpenMotionWebMcpTools(async () => Response.json({ error: 'Prepare the runtime',
-    code: 'NATIVE_RUNTIME_NOT_READY', applied: false, runtime: { components: ['ffmpeg'] } }, { status: 409 }))[0];
+    code: 'NATIVE_RUNTIME_NOT_READY', applied: false, retryable: true, retryAfterMs: 3000, runtime: { components: ['ffmpeg'] } }, { status: 409 }))[0];
   const refused = await unavailable.execute(inputs[unavailable.name]);
   assert.equal(refused.error.code, 'NATIVE_RUNTIME_NOT_READY'); assert.equal(refused.error.applied, false);
+  assert.equal(refused.error.retryable, true); assert.equal(refused.error.retryAfterMs, 3000);
   assert.deepEqual(refused.runtime, { components: ['ffmpeg'] });
 });
 
