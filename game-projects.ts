@@ -4849,7 +4849,14 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
   const json = (status: number, data: unknown) => { res.writeHead(status, { 'Content-Type':'application/json', 'Cache-Control':'no-store' }); res.end(JSON.stringify(data)); return true; };
   try {
     const service = gameProjectsFor(workspace, runtimeRoot), parts = url.pathname.slice(prefix.length).split('/').filter(Boolean).map(decodeURIComponent);
-    if (!parts.length) { if (req.method === 'GET') return json(200, await service.catalog()); if (req.method === 'POST') return json(201,await createSinglePlayerGame(service, await input(req, LIMIT))); }
+    if (!parts.length) {
+      if (req.method === 'GET') return json(200, await service.catalog());
+      if (req.method === 'POST') {
+        const created = await createSinglePlayerGame(service, await input(req, LIMIT));
+        await service.markStudioOrigin(created.game.id);
+        return json(201, created);
+      }
+    }
     if (parts.length === 1 && parts[0] === 'external-feed' && req.method === 'GET') {
       const feed = await loadExternalPlayableFeed();
       return json(200, feed);
@@ -5043,7 +5050,9 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       if (action === 'playtest') return json(200,await service.playtest(id,await input(req, LIMIT)));
       if (action === 'update-meta') return json(200,await service.updateMeta(id,await input(req, LIMIT)));
       if (action === 'remix') {
-        return json(201, await service.remix(id, await optionalJsonInput(req, LIMIT) as GameRemixOptions | undefined));
+        const remixed = await service.remix(id, await optionalJsonInput(req, LIMIT) as GameRemixOptions | undefined);
+        await service.markStudioOrigin(remixed.game.id);
+        return json(201, remixed);
       }
       if (action === 'play') return json(200,await service.interact(id,'play'));
       if (action === 'reaction') return json(200,await service.interact(id,'reaction',(await input(req,1024))?.value));

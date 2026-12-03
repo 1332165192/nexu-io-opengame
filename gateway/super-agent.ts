@@ -2777,10 +2777,13 @@ export class SuperAgentConversations {
       this.emitTimers.delete(id);
     }
     await rm(file, { force: true });
-    if (existingBeforeDelete && !existingBeforeDelete.externalHandoff) {
+    if (existingBeforeDelete) {
+      const handoffGameId = existingBeforeDelete.externalHandoff?.projectId;
       const studioGameIds = new Set<string>();
       for (const artifact of existingBeforeDelete.artifacts) {
-        if (artifact.kind === 'game-project' && artifact.projectId) studioGameIds.add(artifact.projectId);
+        if (artifact.kind === 'game-project' && artifact.projectId && artifact.projectId !== handoffGameId) {
+          studioGameIds.add(artifact.projectId);
+        }
       }
       if (studioGameIds.size > 0) {
         const games = gameProjectsFor(this.store.directory);
