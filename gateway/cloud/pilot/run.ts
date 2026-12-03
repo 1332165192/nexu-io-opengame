@@ -17,9 +17,12 @@
  * the next one is sent.
  */
 import { setTimeout as delay } from 'node:timers/promises';
-import type { InputStatus, PilotClient } from '@powerformer-internal/pilot-sdk';
+import type { AttachmentRef, InputStatus, PilotClient } from '@powerformer-internal/pilot-sdk';
 import type { SuperAgentChat, SuperAgentPilotInput } from '../../../shared/super-agent.ts';
+import type { PilotHandover } from './attachments.ts';
 import { createPilotEventTranslator, pilotMessageId, type PilotEventSink, type PilotTranslatorResume } from './events.ts';
+import { ATTACHMENT_MESSAGES } from '../shelf/attachments.ts';
+import { CloudTurnError } from './models.ts';
 import { buildPilotInput, stripNul, type PilotGame } from './input.ts';
 import type { PilotSession, PilotSessionGame, PilotSessions, PilotTurn } from './sessions.ts';
 
@@ -55,8 +58,11 @@ export type PilotTurnDeps = {
   signal: AbortSignal;
   /** Receives the turn's progress as conversation run events; without it progress is not shown. */
   onEvent?: PilotEventSink;
-  /** The turn's attachment list, checked when the turn started (OPEND-6095). */
-  attachments?: string;
+  /**
+   * The turn's attachments, checked when the turn started (OPEND-6095): copies them into the session's project
+   * and returns the attachment list and the images to show the model.
+   */
+  attachments?: { handOver(projectId: string | undefined): Promise<PilotHandover> };
   sendDeadlineMs?: number;
   streamSettleMs?: number;
   streamResubscribeMs?: number;
@@ -97,6 +103,7 @@ export const PILOT_MESSAGES = {
   emptyMessage: 'A non-empty message is required.',
   inputTooLarge: 'This message is too long for the cloud Agent. Shorten it and try again.',
   rejected: 'The cloud Agent could not accept this message. Try again.',
+  attachmentUnsupported: 'The cloud model cannot take these attachments. Choose another model or remove them.',
   turnFailed: 'The cloud Agent could not finish this message.',
   turnFailedRetry: 'The cloud Agent could not finish this message. Try again.',
   turnCancelled: 'The cloud Agent stopped this message.',
@@ -154,6 +161,8 @@ function rejectionMessage(error: unknown): string {
       return PILOT_MESSAGES.quotaExceeded;
     case 'workspace_forbidden':
       return PILOT_MESSAGES.noWorkspaceAccess;
+    case 'unsupported_attachment':
+      return PILOT_MESSAGES.attachmentUnsupported;
     default:
       return PILOT_MESSAGES.rejected;
   }
@@ -193,6 +202,11 @@ export function pilotFailureMessage(reason: string | null | undefined, retryable
     default:
       return retryable === false ? PILOT_MESSAGES.turnFailed : PILOT_MESSAGES.turnFailedRetry;
   }
+}
+
+/** The message for attachments that could not be put into the game's project. */
+function handOverErrorMessage(error: unknown): string {
+  return error instanceof CloudTurnError ? error.message : ATTACHMENT_MESSAGES.unavailable;
 }
 
 class TurnStopped extends Error {}
@@ -502,8 +516,14 @@ export async function runPilotTurn(
    * Sends the input, settling an uncertain result: resend the same command once, then ask Pilot whether
    * it holds the input; if it does not, send one last time.
    */
-  const deliver = async (client: PilotInputClient, sessionId: string, text: string, requestId: string): Promise<SendResult> => {
-    const command = client.sendInput(sessionId, text, requestId);
+  const deliver = async (
+    client: PilotInputClient,
+    sessionId: string,
+    text: string,
+    requestId: string,
+    attachments: readonly AttachmentRef[],
+  ): Promise<SendResult> => {
+    const command = client.sendInput(sessionId, text, requestId, attachments.length ? { attachments } : undefined);
     let result = await attempt(command);
     if (result.kind !== 'uncertain') return result;
     result = await attempt(command);
@@ -568,14 +588,24 @@ export async function runPilotTurn(
       }
     }
 
-    // Step 2: the input.
-    const buildText = async (current: PilotSession) => buildPilotInput({
-      text: input.text,
-      attachments: deps.attachments,
-      game,
-      summary: current.fresh ? await sessions.sessionSummary(turn) : '',
-    });
-    let text = await buildText(session);
+    // Step 2: the input. Attachments go into the session's project first, where Pilot reads them.
+    const buildInput = async (current: PilotSession): Promise<{ text: string; attachments: AttachmentRef[] }> => {
+      const handed = deps.attachments ? await deps.attachments.handOver(current.game?.shelfProjectId) : undefined;
+      const text = await buildPilotInput({
+        text: input.text,
+        attachments: handed?.text,
+        game,
+        summary: current.fresh ? await sessions.sessionSummary(turn) : '',
+      });
+      return { text, attachments: handed?.attachments ?? [] };
+    };
+    let built: Awaited<ReturnType<typeof buildInput>>;
+    try {
+      built = await buildInput(session);
+    } catch (error) {
+      checkStopped();
+      return { state: 'failed', error: handOverErrorMessage(error) };
+    }
     checkStopped();
 
     let after = await startCursor(client, session, chat.remote?.cursor, signal);
@@ -590,7 +620,7 @@ export async function runPilotTurn(
     };
     await deps.persist();
 
-    let result = await deliver(client, session.sessionId, text, requestId);
+    let result = await deliver(client, session.sessionId, built.text, requestId, built.attachments);
     if (result.kind === 'session-missing') {
       log('Pilot session missing; rebuilding', { chatId: chat.id, sessionId: session.sessionId });
       try {
@@ -603,9 +633,14 @@ export async function runPilotTurn(
       record.sessionId = session.sessionId;
       after = null;
       await deps.persist();
-      text = await buildText(session);
+      try {
+        built = await buildInput(session);
+      } catch (error) {
+        checkStopped();
+        return fail(handOverErrorMessage(error), true);
+      }
       checkStopped();
-      result = await deliver(client, session.sessionId, text, requestId);
+      result = await deliver(client, session.sessionId, built.text, requestId, built.attachments);
       if (result.kind === 'session-missing') return fail(PILOT_MESSAGES.sessionLost, true);
     }
     switch (result.kind) {

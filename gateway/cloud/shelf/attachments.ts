@@ -10,13 +10,17 @@
  * `attachmentPath`). Until the Shelf owners settle it, each workspace has one attachments project and a
  * file lives at `<attachment ID>/<relative path>`. The project ID is recorded per workspace, so files
  * written earlier stay readable if the rule changes.
+ *
+ * Pilot reads attachments only from the project its session is bound to (`shelf://` references, Pilot SDK 0.3.0),
+ * so before a turn the attachments it uses are copied into the game's project under `SHELF_ATTACHMENTS_DIR`.
  */
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { atomicAssetJson } from '../../asset-library.ts';
 import type { AttachmentFile, AttachmentLocation, AttachmentStore } from '../../super-agent-attachments.ts';
 import type { WorkspaceStore } from '../../../workspace.ts';
 import { CloudTurnError } from '../pilot/models.ts';
-import { loadShelfSdk, type ShelfClient } from './client.ts';
+import { loadShelfSdk, SHELF_ATTACHMENTS_DIR, type ShelfClient } from './client.ts';
 
 export const ATTACHMENT_MESSAGES = {
   full: 'The upload space is full. Remove some files and try again.',
@@ -36,6 +40,11 @@ export function attachmentPath(file: AttachmentFile): string {
 
 type ShelfLocation = { projectId: string; path: string };
 
+/** Where an attachment stored at `path` of its attachments project is copied in a game's project. */
+export function gameAttachmentPath(path: string): string {
+  return `${SHELF_ATTACHMENTS_DIR}/${path}`;
+}
+
 /** Maps a Shelf failure to what the server answers: a full project, a bad path, or Shelf being unavailable. */
 function shelfFailure(error: unknown): Error {
   if (error instanceof CloudTurnError) return error;
@@ -47,8 +56,13 @@ function shelfFailure(error: unknown): Error {
 }
 
 export type ShelfAttachmentStore = AttachmentStore & {
-  /** Where a stored file is, or null when Shelf does not have it. */
-  find(file: AttachmentFile, location?: AttachmentLocation): Promise<ShelfLocation | null>;
+  /** Where a stored file is and its size, or null when Shelf does not have it. */
+  find(file: AttachmentFile, location?: AttachmentLocation): Promise<(ShelfLocation & { size: number }) | null>;
+  /**
+   * Copies stored attachments into a game's project at `gameAttachmentPath(<their path>)`, so the Agent of a
+   * session bound to that project can read them. Files already there are not written again.
+   */
+  copyToGame(projectId: string, files: readonly { from: ShelfLocation; contentType: string }[]): Promise<void>;
 };
 
 /**
@@ -108,11 +122,30 @@ export function shelfAttachmentStore(input: {
     async find(file, location) {
       try {
         const target = await locate(file, location);
-        return (await client.stat(target)) ? target : null;
+        const meta = await client.stat(target);
+        return meta ? { ...target, size: meta.size } : null;
       } catch (error) {
         const failure = shelfFailure(error);
         if (failure.message === 'UPLOAD_NOT_FOUND') return null;
         throw failure;
+      }
+    },
+    async copyToGame(gameProjectId, files) {
+      try {
+        const puts = [];
+        for (const file of files) {
+          const path = gameAttachmentPath(file.from.path);
+          if (await client.stat({ projectId: gameProjectId, path })) continue;
+          const result = await client.read(file.from);
+          if (result.status !== 'ok') throw new Error('UPLOAD_NOT_FOUND');
+          puts.push({ path, body: new Uint8Array(result.body), contentType: file.contentType });
+        }
+        if (!puts.length) return;
+        // The same files copied again, after an uncertain result, are one commit.
+        const requestId = createHash('sha256').update(puts.map(put => put.path).join('\n')).digest('hex').slice(0, 32);
+        await client.commit({ projectId: gameProjectId, requestId: `og-attachment-copy:${requestId}`, puts });
+      } catch (error) {
+        throw shelfFailure(error);
       }
     },
   };

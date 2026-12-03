@@ -33,6 +33,13 @@ export function loadShelfSdk(): typeof import('@powerformer-internal/shelf-sdk')
 /** The game page every Shelf project must contain at its root; play starts here. */
 export const SHELF_GAME_ENTRY = 'index.html';
 
+/**
+ * The folder of a game's Shelf project that holds what the user attached in the conversation (OPEND-6095). Pilot
+ * reads attachments only from the project its session is bound to, so they are copied here before a turn. The
+ * files are the user's material, not game output: the delivery check leaves them out.
+ */
+export const SHELF_ATTACHMENTS_DIR = '.openmotion/attachments';
+
 export function shelfAddress(env: NodeJS.ProcessEnv = process.env): string | undefined {
   return env.SHELF_BASE_URL?.trim() || runtimeEnv.with(env).get('shelfUrl') || undefined;
 }

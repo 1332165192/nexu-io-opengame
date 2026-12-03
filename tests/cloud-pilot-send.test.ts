@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { StreamUpdate } from '@powerformer-internal/pilot-sdk';
+import type { AttachmentRef, StreamUpdate } from '@powerformer-internal/pilot-sdk';
 import {
   PILOT_GAME_CONTEXT_MAX_BYTES,
   buildPilotInput,
@@ -18,6 +18,7 @@ import {
   type PilotTurn,
   type PilotTurnDeps,
 } from '../gateway/cloud/pilot/run.ts';
+import { ATTACHMENT_MESSAGES } from '../gateway/cloud/shelf/attachments.ts';
 import type { SuperAgentChat } from '../shared/super-agent.ts';
 
 class FakeSdkError extends Error {
@@ -59,14 +60,18 @@ function chat(overrides: Partial<SuperAgentChat> = {}): SuperAgentChat {
 }
 
 /** A send Pilot refuses with this code. */
-type Refusal = 'request_conflict' | 'input_too_large' | 'quota_exceeded' | 'workspace_forbidden' | 'authorization_unavailable' | 'unknown_model';
+type Refusal = 'request_conflict' | 'input_too_large' | 'quota_exceeded' | 'workspace_forbidden' | 'authorization_unavailable' | 'unknown_model'
+  | 'unsupported_attachment';
 type Step = 'ok' | 'uncertain' | 'hang' | 'not_found' | Refusal;
-const REFUSALS = new Set<Step>(['request_conflict', 'input_too_large', 'quota_exceeded', 'workspace_forbidden', 'authorization_unavailable', 'unknown_model']);
+const REFUSALS = new Set<Step>([
+  'request_conflict', 'input_too_large', 'quota_exceeded', 'workspace_forbidden', 'authorization_unavailable', 'unknown_model',
+  'unsupported_attachment',
+]);
 
 /** A Pilot stand-in that records which inputs it holds and can fail sends on request. */
 class FakePilot implements PilotInputClient {
   readonly held = new Map<string, Map<string, string>>(); // sessionId -> requestId -> text
-  readonly sends: { sessionId: string; requestId: string; text: string; persisted: unknown }[] = [];
+  readonly sends: { sessionId: string; requestId: string; text: string; persisted: unknown; attachments?: readonly AttachmentRef[] }[] = [];
   readonly sessions = new Set<string>(['s-1']);
   steps: Step[] = [];
   readonly cancellations: string[] = [];
@@ -90,11 +95,13 @@ class FakePilot implements PilotInputClient {
     } };
   }
 
-  sendInput(sessionId: string, text: string, requestId = 'generated') {
+  sendInput(sessionId: string, text: string, requestId = 'generated', options?: { attachments?: readonly AttachmentRef[] }) {
     return {
       requestId,
       execute: async (signal?: AbortSignal) => {
-        this.sends.push({ sessionId, requestId, text, persisted: this.persisted() });
+        this.sends.push({
+          sessionId, requestId, text, persisted: this.persisted(), ...(options?.attachments ? { attachments: options.attachments } : {}),
+        });
         const step = this.steps.shift() ?? 'ok';
         if (step === 'hang') {
           await new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new FakeSdkError('aborted')), { once: true }));
@@ -382,8 +389,9 @@ test('pilot turn: an explicit rejection clears the send record; an ID conflict k
   assert.equal(rejected.pilot.sends.length, 1);
   assert.equal(rejected.record.remote?.activeInput, undefined);
 
-  // Codes Pilot answers a send with; workspace_forbidden and authorization_unavailable arrive from SDK 0.2.1.
+  // Codes Pilot answers a send with; SDK 0.3.0 passes workspace_forbidden and authorization_unavailable through.
   for (const [code, message] of [
+    ['unsupported_attachment', PILOT_MESSAGES.attachmentUnsupported],
     ['quota_exceeded', PILOT_MESSAGES.quotaExceeded],
     ['workspace_forbidden', PILOT_MESSAGES.noWorkspaceAccess],
     ['authorization_unavailable', PILOT_MESSAGES.unavailable],
@@ -402,6 +410,35 @@ test('pilot turn: an explicit rejection clears the send record; an ID conflict k
     { state: 'failed', error: PILOT_MESSAGES.rejected },
   );
   assert.equal(conflict.record.remote?.activeInput?.requestId, sendId);
+});
+
+test('pilot turn: attachments are handed over to the session\'s project before the send, with the images to show', async () => {
+  const bound = setup({ session: { game: { gameId: 'g-1', shelfProjectId: 'game-project-1' } } });
+  const projects: (string | undefined)[] = [];
+  const image: AttachmentRef = { kind: 'image', uri: 'shelf://.openmotion/attachments/u-1/hero.png', mimeType: 'image/png', name: 'hero.png' };
+  bound.deps.attachments = {
+    async handOver(projectId) {
+      projects.push(projectId);
+      return { text: '<openmotion-attachments>\n[]\n</openmotion-attachments>', attachments: [image] };
+    },
+  };
+  assert.equal((await runPilotTurn(bound.turn, turnInput, bound.deps)).state, 'idle');
+  assert.deepEqual(projects, ['game-project-1']);
+  assert.deepEqual(bound.pilot.sends[0].attachments, [image]);
+  assert.match(bound.pilot.sends[0].text, /<openmotion-attachments>/);
+
+  // Without images to show, the input carries no attachment option.
+  const plain = setup();
+  plain.deps.attachments = { handOver: async () => ({ text: '', attachments: [] }) };
+  assert.equal((await runPilotTurn(plain.turn, turnInput, plain.deps)).state, 'idle');
+  assert.equal(plain.pilot.sends[0].attachments, undefined);
+
+  // Attachments that cannot be copied fail the turn before anything is recorded or sent.
+  const failing = setup();
+  failing.deps.attachments = { handOver: async () => { throw new Error('Shelf is down'); } };
+  assert.deepEqual(await runPilotTurn(failing.turn, turnInput, failing.deps), { state: 'failed', error: ATTACHMENT_MESSAGES.unavailable });
+  assert.equal(failing.pilot.sends.length, 0);
+  assert.equal(failing.record.remote?.activeInput, undefined);
 });
 
 test('pilot turn: a failed or cancelled input fails the turn and clears the send record', async () => {

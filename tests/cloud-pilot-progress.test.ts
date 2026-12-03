@@ -8,6 +8,7 @@ import type { AgentRunEvent } from '../shared/agent-runtimes.ts';
 import { createPilotEventTranslator } from '../gateway/cloud/pilot/events.ts';
 import { followPilotTurn, type PilotInputClient } from '../gateway/cloud/pilot/run.ts';
 import { checkPilotDelivery, shelfFilesDigest } from '../gateway/cloud/pilot/delivery.ts';
+import { SHELF_ATTACHMENTS_DIR } from '../gateway/cloud/shelf/client.ts';
 
 const usage = { input: 10, output: 5, total: 15, cost: 0 };
 const settled = (cursor: string, event: Record<string, unknown>): SettledEvent => ({ v: 1, cursor, ...event } as SettledEvent);
@@ -201,6 +202,11 @@ test('pilot delivery: changed files with the game page deliver; the same files a
   const again = fakeGames({ projectId: 'p-1', filesDigest: digest });
   assert.equal(await checkPilotDelivery({ gameId: 'g', games: again.games, shelf: shelfWith(files) }), 'unchanged');
   assert.deepEqual(again.recorded, []);
+
+  // Attachments copied into the project before the turn are not game changes.
+  const attached = fakeGames({ projectId: 'p-1', filesDigest: digest });
+  const withAttachment = [`${SHELF_ATTACHMENTS_DIR}/u-1/hero.png`, ...files];
+  assert.equal(await checkPilotDelivery({ gameId: 'g', games: attached.games, shelf: shelfWith(withAttachment) }), 'unchanged');
 });
 
 test('pilot delivery: a missing game page, an unreadable list and a game outside Shelf are not delivered', async () => {
