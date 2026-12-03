@@ -60,7 +60,7 @@ import {
   reportGameSearch,
   type LeaderboardOrigin,
 } from '../motion/game/gameTracking';
-import { resolveStarters, starterPage, starterPageSize, type ResolvedStarter } from '../motion/game/gameStarters';
+import { resolveStarters, starterPage, type ResolvedStarter } from '../motion/game/gameStarters';
 
 import { newTrackingId, optionId as optionFilter } from '../motion/reporting';
 import { gamePreviewUrl } from '../motion/game/gamePreviewUrl';
@@ -2254,7 +2254,7 @@ export function ModeResourceShowcase({
         {composer}
         {mode.id === 'game' && visibleGameStarters.length > 0 && (
         <div className="om-sa-mode-ideas om-sa-game-starters" role="group" aria-label={t('Start from a popular template')} data-composer-source>
-          {visibleGameStarters.map((starter, index) => {
+          {visibleGameStarters.map(starter => {
             const cover = coverUrl(starter.game);
             return (
               <Button
@@ -2264,7 +2264,7 @@ export function ModeResourceShowcase({
                 className="om-sa-idea-chip om-sa-game-starter"
                 aria-pressed={modeOptions?.gameTemplate?.id === starter.templateId}
                 title={t('Start from {title}', { title: localizedGameTitle(starter.game, locale) })}
-                onClick={() => pickGameStarter(starter, starterRotation * starterPageSize + index)}
+                onClick={() => pickGameStarter(starter, gameStarterOptions.indexOf(starter))}
               >
                 <span className="om-sa-game-starter-art" aria-hidden="true">
                   {cover ? <img src={cover} alt="" loading="lazy" decoding="async" /> : <RemixIcon name="gamepad-line" size={12} />}
