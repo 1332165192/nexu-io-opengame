@@ -1559,7 +1559,7 @@ function GameAuthModal({
                 type="button"
                 className="om-mg-secondary"
                 onClick={() => {
-                  setPendingAttribution('sign_in', request.hookId, entryId, { studioId: 'game' });
+                  setPendingAttribution('sign_in', request.hookId, entryId, { studioId: 'game', ...(safeGameId ? { gameId: safeGameId } : {}) });
                   reportEntitlementModalClick('creative_studio', 'start_sign_in', request.hookId, {
                     studio_id: 'game',
                     entry_id: entryId,
