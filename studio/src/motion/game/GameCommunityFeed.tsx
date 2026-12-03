@@ -51,6 +51,7 @@ import {
 } from './gameTracking';
 import { GameCommunityDetail } from './GameCommunityDetail';
 import { GameCommunityReactions } from './GameCommunityReactions';
+import { communityServerLikes, loadCommunityServer, saveFollow, saveLike, useCommunityServer } from './gameCommunityServer';
 import { useCommunityText } from './gameCommunityText';
 import './gameCommunityFeed.css';
 
@@ -99,7 +100,7 @@ export type CommunityCreateRequest = { item: CommunityFeedItem; prompt: string }
  * a reader can follow. Each post is our own short summary linking to the original, with one action that starts a
  * new game from it.
  */
-export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle, onPlayGame, signedIn, onRequireSignIn }: {
+export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTitle, onPlayGame, signedIn, onRequireSignIn }: {
   /** Whether the reader is signed in; `false` sends a like or reaction to sign-in first. Unknown is treated as signed in. */
   signedIn?: boolean;
   onRequireSignIn?: () => void;
@@ -108,9 +109,20 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   games?: GameCard[];
   getGameTitle?: (game: GameCard) => string;
   onPlayGame?: (game: GameCard) => void;
-  /** Items to show instead of the bundled list (the future API response, and tests). */
+  /** Items to show instead of the server's or the bundled list (tests). */
   items?: CommunityFeedItem[];
 }) {
+  // The server's list and every reader's totals; until they arrive the bundled list and this browser's marks show.
+  const server = useCommunityServer();
+  useEffect(() => { if (!itemsProp) void loadCommunityServer(); }, [itemsProp]);
+  // Signing in or out changes whose marks the server returns, so load them again.
+  const lastSignedIn = useRef(signedIn);
+  useEffect(() => {
+    if (lastSignedIn.current === signedIn) return;
+    lastSignedIn.current = signedIn;
+    if (!itemsProp) void loadCommunityServer({ force: true });
+  }, [signedIn, itemsProp]);
+  const source = itemsProp;
   const { t: translate, locale } = useI18n();
   // Labels shared with other screens (Community, Region, Global, China) read differently here, so every string
   // asks for this placement first and falls back to the shared entry.
@@ -147,22 +159,30 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
 
   const items = useMemo(
     () => communityFeed({ type, gamePlatform: community, region, topicId, following: null }, source),
-    [type, community, region, topicId, source],
+    [type, community, region, topicId, source, server.version],
   );
-  const typeCounts = useMemo(() => communityFeedTypeCounts(source), [source]);
-  const communities = useMemo(() => communityList(source), [source]);
-  const hotTopics = useMemo(() => communityHotTopics(source, undefined, boardDays), [source, boardDays]);
-  const hotPosts = useMemo(() => communityHotPosts(source, undefined, boardDays), [source, boardDays]);
+  const typeCounts = useMemo(() => communityFeedTypeCounts(source), [source, server.version]);
+  const communities = useMemo(() => communityList(source), [source, server.version]);
+  const hotTopics = useMemo(() => communityHotTopics(source, undefined, boardDays), [source, boardDays, server.version]);
+  const hotPosts = useMemo(() => communityHotPosts(source, undefined, boardDays), [source, boardDays, server.version]);
   const shown = items.slice(0, visibleCount);
 
   // What was new is fixed when the tab opens, so the marks stay put while the reader scrolls and filters.
   const [seenIds] = useState(() => readCommunitySeenIds());
-  const newIds = useMemo(() => newCommunityItemIds(seenIds, source), [seenIds, source]);
+  const newIds = useMemo(() => newCommunityItemIds(seenIds, source), [seenIds, source, server.version]);
 
   useEffect(() => {
     reportCommunityShown(typeCounts.all, newIds.size);
     writeCommunitySeenIds(source);
-  }, [typeCounts.all, newIds.size, source]);
+  }, [typeCounts.all, newIds.size, source, server.version]);
+
+  // Marks brought back from the server (likes, follows made on another device) replace this browser's copy.
+  useEffect(() => {
+    if (server.status !== 'ready') return;
+    setLiked(readLikedCommunityItems());
+    setFollowedTopics(readFollowedTopics());
+    setFollowing(readFollowedCommunities());
+  }, [server.status]);
 
   // Follows changed in another tab show up here without a reload.
   useEffect(() => {
@@ -174,7 +194,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   const regionOptions = useMemo<SelectOption[]>(() => [
     { value: 'all', label: t('All regions') },
     ...communityFeedFacet('region', source).map(value => ({ value, label: regionLabel(value, t) })),
-  ], [t, source]);
+  ], [t, source, server.version]);
 
   const resetPage = () => setVisibleCount(PAGE_SIZE);
   const pickCommunity = (id: string) => { setCommunity(id); resetPage(); reportCommunityFilter('platform', id); };
@@ -195,6 +215,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
     if (follow) next.add(id); else next.delete(id);
     setFollowing(next);
     writeFollowedCommunities(next);
+    void saveFollow('communities', id, follow);
     reportCommunityFollow(id, follow);
   };
 
@@ -204,6 +225,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
     if (follow) next.add(id); else next.delete(id);
     setFollowedTopics(next);
     writeFollowedTopics(next);
+    void saveFollow('topics', id, follow);
     reportCommunityFollow(`topic-${id}`, follow);
   };
 
@@ -212,7 +234,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
     setOpenId(item.id);
     rootRef.current?.scrollIntoView?.({ block: 'start' });
   };
-  const openItem = useMemo(() => (openId ? communityFeed(undefined, source).find(item => item.id === openId) ?? null : null), [openId, source]);
+  const openItem = useMemo(() => (openId ? communityFeed(undefined, source).find(item => item.id === openId) ?? null : null), [openId, source, server.version]);
 
   const toggleLike = (item: CommunityFeedItem, position: number) => {
     // Liking is an account action: a signed-out reader is taken to sign-in and the like is not recorded.
@@ -222,6 +244,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
     if (like) next.add(item.id); else next.delete(item.id);
     setLiked(next);
     writeLikedCommunityItems(next);
+    void saveLike(item.id, like);
     reportCommunityLike(item, position, like);
   };
 
@@ -333,7 +356,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                     <span className="om-game-community-author">{item.sourceName}</span>
                     <time className="om-game-community-date" dateTime={item.publishedAt}>{formatCommunityDate(item.publishedAt, locale)}</time>
                   </div>
-                  <div className="om-game-community-body">
+                  <div className="om-game-community-body" data-has-picture={item.images?.length ? true : undefined}>
                     <div className="om-game-community-text">
                       <h3 className="om-game-community-title">
                         {/* The title link stretches over the whole card, so a click anywhere on it opens the post. */}
@@ -358,18 +381,20 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                         </Button>
                       )}
                     </div>
-                    <a
-                      className="om-game-community-thumb"
-                      href={item.sourceUrl}
-                      aria-label={t('Open the post')}
-                      onClick={event => {
-                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-                        event.preventDefault();
-                        openPost(item, index + 1);
-                      }}
-                    >
-                      <CardCover item={item} />
-                    </a>
+                    {item.images && item.images.length > 0 && (
+                      <a
+                        className="om-game-community-thumb"
+                        href={item.sourceUrl}
+                        aria-label={t('Open the post')}
+                        onClick={event => {
+                          if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                          event.preventDefault();
+                          openPost(item, index + 1);
+                        }}
+                      >
+                        <CardCover item={item} />
+                      </a>
+                    )}
                   </div>
                   <div className="om-game-community-foot">
                     <span className="om-game-community-tag" data-tone="type">
@@ -403,18 +428,20 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                       <RemixIcon name="external-link-line" size={12} />
                       <span>{t('{kind} · {name}', { kind: t(sourceTypeLabels[item.sourceType]), name: item.sourceName })}</span>
                     </a>
-                    <GameCommunityReactions item={item} t={t} locale={locale} signedIn={signedIn} onRequireSignIn={onRequireSignIn} compact />
-                    <Button
-                      variant="plain"
-                      type="button"
-                      className="om-game-community-action om-game-community-like"
-                      aria-pressed={liked.has(item.id)}
-                      aria-label={liked.has(item.id) ? t('Liked') : t('Like')}
-                      onClick={() => toggleLike(item, index + 1)}
-                    >
-                      <RemixIcon name="thumb-up-line" weight={liked.has(item.id) ? 'fill' : undefined} size={14} />
-                      <LikeCount item={item} liked={liked.has(item.id)} locale={locale} t={t} />
-                    </Button>
+                    <span className="om-game-community-card-reacts">
+                      <GameCommunityReactions item={item} t={t} locale={locale} signedIn={signedIn} onRequireSignIn={onRequireSignIn} compact />
+                      <Button
+                        variant="plain"
+                        type="button"
+                        className="om-game-community-action om-game-community-like"
+                        aria-pressed={liked.has(item.id)}
+                        aria-label={liked.has(item.id) ? t('Liked') : t('Like')}
+                        onClick={() => toggleLike(item, index + 1)}
+                      >
+                        <RemixIcon name="thumb-up-line" weight={liked.has(item.id) ? 'fill' : undefined} size={14} />
+                        <LikeCount item={item} liked={liked.has(item.id)} locale={locale} t={t} />
+                      </Button>
+                    </span>
                     {onCreate && (
                       <Button variant="plain" type="button" className="om-game-community-action" data-tone="accent" onClick={() => create(item, index + 1)}>
                         <RemixIcon name="sparkling-line" size={13} />
@@ -555,24 +582,32 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   );
 }
 
-/**
- * The picture on a card: the first picture of the original post (with a count of the rest), or — for posts that
- * carry none — a tile with the platform's mark, so every card keeps the same shape.
- */
+/** Small or square pictures are usually a site logo or a placeholder, not the post's own picture. */
+export function looksLikeLogo(image: { naturalWidth: number; naturalHeight: number }): boolean {
+  const { naturalWidth: width, naturalHeight: height } = image;
+  if (!width || !height) return true;
+  if (width < 320 || height < 160) return true;
+  const ratio = width / height;
+  return ratio > 0.85 && ratio < 1.18 && width < 720;
+}
+
+/** The picture on a card: the first picture of the original post, with a count of the rest. Hidden if it fails or looks like a logo. */
 function CardCover({ item }: { item: CommunityFeedItem }) {
   const [broken, setBroken] = useState(false);
   const first = item.images?.[0];
-  if (first && !broken) {
-    return (
-      <span className="om-game-community-cover">
-        <img src={first} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
-        {item.images!.length > 1 && <span className="om-game-community-shot-more">+{item.images!.length - 1}</span>}
-      </span>
-    );
-  }
+  if (!first) return null;
   return (
-    <span className="om-game-community-cover" data-placeholder data-platform={item.gamePlatform}>
-      <CommunityAvatar platform={item.gamePlatform} label={item.sourceName} size="lg" />
+    <span className="om-game-community-cover" data-broken={broken || undefined}>
+      <img
+        src={first}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => setBroken(true)}
+        onLoad={event => { if (looksLikeLogo(event.currentTarget)) setBroken(true); }}
+      />
+      {item.images!.length > 1 && <span className="om-game-community-shot-more">+{item.images!.length - 1}</span>}
     </span>
   );
 }
@@ -591,10 +626,14 @@ function SourceAvatar({ item }: { item: CommunityFeedItem }) {
   return <CommunityAvatar platform={item.gamePlatform} label={item.sourceName} round />;
 }
 
-/** The Like count on every post: the original post's likes plus this reader's own, zero when there are none. */
+/**
+ * The Like count on every post: the original post's likes plus the likes recorded on this Studio server, zero when there are none.
+ * Until the server answers, only this reader's own like is added.
+ */
 export function LikeCount({ item, liked, locale, t }: { item: CommunityFeedItem; liked: boolean; locale: string; t: Translate }) {
+  useCommunityServer();
   const base = communityLikeBase(item);
-  const total = base + (liked ? 1 : 0);
+  const total = base + (communityServerLikes(item.id) ?? (liked ? 1 : 0));
   return (
     <span className="om-game-community-like-count" title={base > 0 && item.engagement?.likes ? t('Includes {count} likes from the original post', { count: base }) : undefined}>
       {formatCommunityCount(total, locale)}

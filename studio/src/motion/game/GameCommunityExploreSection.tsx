@@ -1,5 +1,5 @@
 import { Button } from 'open-design-ui/button';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { ExploreGridPreview } from '../ExploreGridPreview';
@@ -12,6 +12,7 @@ import {
   requestCommunityPost,
   type CommunityFeedItem,
 } from './gameCommunityFeedData';
+import { loadCommunityServer, useCommunityServer } from './gameCommunityServer';
 import { useCommunityText } from './gameCommunityText';
 import { communityCover, exploreCommunityCards } from './gameCommunityExplore';
 import './gameCommunityExplore.css';
@@ -48,7 +49,10 @@ export function GameCommunityExploreSection({ onOpen }: { onOpen: () => void }) 
   const { t, locale } = useI18n();
   // Titles are editorial content written in two languages; other locales read English.
   const text = useCommunityText(locale);
-  const cards = useMemo(() => exploreCommunityCards(), []);
+  // The server's list (with posts added after this release) replaces the bundled one once it loads.
+  const server = useCommunityServer();
+  useEffect(() => { void loadCommunityServer(); }, []);
+  const cards = useMemo(() => exploreCommunityCards(), [server.version]);
   if (cards.length === 0) return null;
 
   const openPost = (item: CommunityFeedItem, rank: number) => {

@@ -1,5 +1,6 @@
 import { Button } from 'open-design-ui/button';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { GameCard } from '../../../../shared/game-contract';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
@@ -17,6 +18,50 @@ import { LikeCount } from './GameCommunityFeed';
 import { GameCommunityReactions } from './GameCommunityReactions';
 import { useCommunityText } from './gameCommunityText';
 import { reportCommunityRelatedGame, reportCommunitySourceClick } from './gameTracking';
+
+/**
+ * Where the post's action bar sits: right above the floating prompt box at the bottom of the screen, moving with it,
+ * like the action bar above a reply box on post pages. When the prompt box is not floating (it is in the page above),
+ * the bar sticks to the bottom of the screen on its own.
+ */
+/** A docked bar renders at the Studio root, so no transformed ancestor shifts its fixed position. */
+function DockedBar({ style, children }: { style?: CSSProperties; children: ReactNode }) {
+  const target = style ? document.querySelector('[data-motion-studio]') ?? document.body : null;
+  return target ? createPortal(children, target) : <>{children}</>;
+}
+
+function useDockedBarStyle(): CSSProperties | undefined {
+  const [style, setStyle] = useState<CSSProperties>();
+  const last = useRef('');
+  useEffect(() => {
+    let frame = 0;
+    const place = () => {
+      frame = 0;
+      const dock = document.querySelector<HTMLElement>('.om-sa-dock-slot:not([data-position="inline"]) .om-sa-dock-frame');
+      const rect = dock?.getBoundingClientRect();
+      const floating = rect && rect.height > 0 && rect.top < window.innerHeight;
+      const next: CSSProperties | undefined = floating
+        ? { position: 'fixed', left: Math.round(rect.left + rect.width / 2), bottom: Math.round(window.innerHeight - rect.top + 8), transform: 'translateX(-50%)' }
+        : undefined;
+      const key = JSON.stringify(next ?? null);
+      if (key !== last.current) { last.current = key; setStyle(next); }
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(place); };
+    place();
+    window.addEventListener('scroll', schedule, true);
+    window.addEventListener('resize', schedule);
+    // The prompt box changes size and docks or undocks without a scroll (typing, expanding).
+    const observer = typeof MutationObserver === 'undefined' ? null : new MutationObserver(schedule);
+    observer?.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-position', 'style', 'class'] });
+    return () => {
+      window.removeEventListener('scroll', schedule, true);
+      window.removeEventListener('resize', schedule);
+      observer?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, []);
+  return style;
+}
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -60,6 +105,8 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
 
   const platform = communityGamePlatformLabels[item.gamePlatform];
   const region = communityRegionLabels[item.region];
+
+  const barStyle = useDockedBarStyle();
 
   return (
     <div className="om-game-community-layout" data-community-detail={item.id}>
@@ -124,10 +171,12 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
           <RemixIcon name="external-link-line" size={14} />
         </a>
 
-        <div className="om-game-community-post-actions">
-          <Button variant="plain" type="button" className="om-game-community-action om-game-community-like" aria-pressed={liked} onClick={onToggleLike}>
-            <RemixIcon name="thumb-up-line" weight={liked ? 'fill' : undefined} size={13} />
-            <span>{liked ? t('Liked') : t('Like')}</span>
+        {/* Like, reactions and Make one like this float at the bottom of the screen while the post is read. */}
+        <DockedBar style={barStyle}>
+        <div className="om-game-community-post-bar-bottom" data-post-reacts data-docked={barStyle ? '' : undefined} style={barStyle}>
+          <Button variant="plain" type="button" className="om-game-community-action om-game-community-like" aria-pressed={liked}
+            aria-label={liked ? t('Liked') : t('Like')} onClick={onToggleLike}>
+            <RemixIcon name="thumb-up-line" weight={liked ? 'fill' : undefined} size={14} />
             <LikeCount item={item} liked={liked} locale={locale} t={t} />
           </Button>
           <GameCommunityReactions item={item} t={t} locale={locale} signedIn={signedIn} onRequireSignIn={onRequireSignIn} />
@@ -138,6 +187,7 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
             </Button>
           )}
         </div>
+        </DockedBar>
       </article>
 
       <aside className="om-game-community-rail">
@@ -169,13 +219,13 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
             <ul className="om-game-community-topics">
               {relatedPosts.map(post => (
                 <li key={post.id}>
-                  <Button variant="plain" type="button" className="om-game-community-topic" data-related-post={post.id} onClick={() => onOpenPost(post)}>
+                  <Button variant="plain" type="button" className="om-game-community-topic" data-related-post={post.id} data-text-only={post.images?.[0] ? undefined : true} onClick={() => onOpenPost(post)}>
                     {post.images?.[0] ? (
                       <span className="om-game-community-topic-thumb" data-leading>
                         <img src={post.images[0]} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
                           onError={event => { event.currentTarget.parentElement?.setAttribute('data-broken', ''); }} />
                       </span>
-                    ) : <span className="om-game-community-topic-rank"><RemixIcon name="chat-1-line" size={14} /></span>}
+                    ) : null}
                     <span className="om-game-community-topic-body">
                       <strong>{text.title(post)}</strong>
                       <span className="om-game-community-topic-meta">{post.sourceName} · {formatCommunityDate(post.publishedAt, locale)}</span>
