@@ -118,7 +118,7 @@ describe('GameRemixPanel', () => {
     expect(container.contains(q('remix-hero-drawn'))).toBe(true);
   });
 
-  it('opens drawing as a popover; closing it keeps the description and lets the drawing finish in the panel', async () => {
+  it('opens drawing as a popover; closing it keeps the description and lets the drawing finish in the panel', { timeout: 10000 }, async () => {
     draw.setup.account = undefined;
     let finish!: (value: unknown) => void;
     draw.result = new Promise(resolve => { finish = resolve; });
@@ -135,8 +135,9 @@ describe('GameRemixPanel', () => {
     expect((q('remix-hero-prompt') as HTMLInputElement).value).toBe('A panda in a hot-air balloon');
     await act(async () => { q('remix-hero-generate')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
     expect(q('remix-hero-drawing')).toBeTruthy();
-    click(q('remix-hero-ai-close'));
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+    // The popover closes by itself a few seconds after the drawing starts.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 3400)); });
+    expect(q('remix-hero-ai')!.getAttribute('aria-expanded')).toBe('false');
     expect(q('remix-hero-drawing-inline')).toBeTruthy();
     finish({ hero: 'data:image/png;base64,PANDA', model: 'account:gpt-image-2.6-flare', jobId: 'job-2', durationMs: 28000 });
     await flush();

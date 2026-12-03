@@ -20,6 +20,8 @@ import { AccountHandoffCard } from './AccountHandoffCard';
 
 /** Shown to the player as the usual wait for one drawing (gpt-image-2.6-flare, low quality). */
 export const HERO_AI_SECONDS = 40;
+/** How long the popover stays open after a drawing starts. */
+export const HERO_POPOVER_AUTO_CLOSE_MS = 3000;
 const EXAMPLES = ['A corgi driving a tiny excavator', 'A robot miner with a glowing helmet', 'A panda in a hot-air balloon'];
 type Gate = Extract<SuperAgentActionCard['kind'], 'sign_in' | 'upgrade_free' | 'upgrade_go'>;
 const GATE_ENTRY = { sign_in: 'agent_media_signed_out', upgrade_free: 'agent_media_upgrade_free', upgrade_go: 'agent_media_upgrade_go' } as const;
@@ -65,6 +67,12 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
   const ai = template.heroAi;
 
   useEffect(() => () => abortRef.current?.abort(), []);
+  // Once a drawing is under way the popover gets out of the way by itself; progress and the result show in the panel.
+  useEffect(() => {
+    if (drawing !== 'busy' || !aiOpen) return;
+    const timer = window.setTimeout(() => setAiOpen(false), HERO_POPOVER_AUTO_CLOSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [aiOpen, drawing]);
   useEffect(() => {
     if (drawing !== 'busy') return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
