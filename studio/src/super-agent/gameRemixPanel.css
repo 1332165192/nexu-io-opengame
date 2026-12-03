@@ -759,8 +759,10 @@
    It is always on screen; the two buttons beside it come in on hover; the open strip takes the row. */
 .om-sa-game-tile-actions .om-remix-strip { position: static; }
 .om-sa-game-tile-actions:has(.om-remix-strip) { opacity: 1; }
-.om-sa-game-tile-actions:has(.om-remix-strip) > :not(.om-remix-strip) { display: none; }
-.om-sa-game-tile:is(:hover, :focus-within) .om-sa-game-tile-actions:has(.om-remix-strip:not([data-open])) > :not(.om-remix-strip) { display: inline-flex; }
+/* The buttons keep their place while hidden, so the remix entry never moves under the pointer. */
+.om-sa-game-tile-actions:has(.om-remix-strip) > :not(.om-remix-strip) { opacity: 0; pointer-events: none; transition: opacity var(--motion-duration-fast) var(--motion-ease-out); }
+.om-sa-game-tile:is(:hover, :focus-within) .om-sa-game-tile-actions:has(.om-remix-strip:not([data-open])) > :not(.om-remix-strip) { opacity: 1; pointer-events: auto; }
+.om-sa-game-tile-actions:has(.om-remix-strip[data-open]) > :not(.om-remix-strip) { display: none; }
 
 /* On narrow tiles the open strip stays inside the card: the label gives way, the fold button never does. */
 .om-remix-strip { max-width: calc(100% - 2 * var(--motion-space-8)); }
