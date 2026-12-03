@@ -2944,14 +2944,15 @@ server.listen(port, '127.0.0.1', () => {
     }
     return entries;
   }
-  async read(id: string, relative: string) {
+  /** Reads one text source file; `revision` pins a Shelf-bound game's read to that Shelf revision. */
+  async read(id: string, relative: string, revision?: string) {
     if (!textExtensions.test(relative) || relative.toLowerCase() === 'game.json' || relative.toLowerCase().startsWith('trailer/')) throw new GameError('Only game text source may be read');
     cleanGamePath(relative);
     const { dir, source } = await this.locate(id);
     const projectId = source === 'mine' ? await this.getShelfBinding(id) : undefined;
     if (projectId) {
       if (internalShelfPath(relative)) throw new GameError('Private game metadata', 404);
-      const data = await this.readShelfFile(projectId, relative);
+      const data = await this.readShelfFile(projectId, relative, revision);
       if (data.length > LIMIT) throw new GameError('Text file exceeds 8 MiB');
       return { path: relative, content: data.toString('utf8') };
     }
@@ -3207,16 +3208,20 @@ server.listen(port, '127.0.0.1', () => {
     if (status === 'building' || status === 'failed') delete game.pristineTemplateCopy;
     game.status = status as GameCard['status']; game.updatedAt = new Date().toISOString(); await this.save(id, game); return this.get(id);
   }); }
-  async publish(id: string) { return this.mutate(async () => {
-    const { dir } = await this.locate(id, true), validation = await this.validate(id);
+  /**
+   * Publishes the game. `content` supplies the files that are validated and read; it defaults to the game's own
+   * files, and the cloud passes a snapshot of the Shelf revision the Agent committed.
+   */
+  async publish(id: string, content: Pick<GameProjects, 'validate' | 'read'> = this) { return this.mutate(async () => {
+    const { dir } = await this.locate(id, true), validation = await content.validate(id);
     if (!validation.passed) throw new GameError('Game validation failed: ' + JSON.stringify(validation.diagnostics), 409, 'GAME_VALIDATION_FAILED', false);
     const game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
     const warnings: string[] = [...validation.warnings];
     const prompt = game.rawPrompt ?? game.description;
     if (game.title === prompt || game.title === prompt.slice(0,80)) warnings.push('The title still matches the raw prompt; set a concise title with openmotion_game_update_meta.');
-    if (game.multiplayer) game.maxPlayers = new GameRuntime((await this.read(id,'logic.js')).content, 'publication').meta.maxPlayers;
+    if (game.multiplayer) game.maxPlayers = new GameRuntime((await content.read(id,'logic.js')).content, 'publication').meta.maxPlayers;
     game.status = 'published'; game.updatedAt = new Date().toISOString(); await this.save(id, game);
-    let plan='';try{plan=(await this.read(id,'design/plan.md')).content;}catch{/* Optional planning input; missing artifacts already have validation reminders. */}
+    let plan='';try{plan=(await content.read(id,'design/plan.md')).content;}catch{/* Optional planning input; missing artifacts already have validation reminders. */}
     const nextSteps=gameNextSteps(plan);nextSteps[2]='Make a gameplay trailer for this game with openmotion_game_trailer.';
     const card = await this.get(id); return { game: card, playUrl: card.playUrl, warnings, nextSteps, ...(card.multiplayer ? { roomInviteUrlPattern: card.playUrl + '?room={room}' } : {}) };
   }); }
@@ -3989,6 +3994,10 @@ const services = new Map<string, GameProjects>();
 export function gameProjectsFor(workspace: string, runtimeRoot?: string) {
   const key = path.resolve(workspace); if (!services.has(key)) services.set(key,new GameProjects(key));
   const service = services.get(key)!; if (runtimeRoot) service.runtimeRoot = runtimeRoot; return service;
+}
+/** Drops the cached service of a short-lived workspace, such as a temporary snapshot, once it is removed. */
+export function forgetGameProjects(workspace: string) {
+  services.delete(path.resolve(workspace));
 }
 /** Canonical lowercase non-playable auxiliary directories excluded from web exports and status downgrades on write. */
 const nonPlayableAuxiliaryPath = /^(?:trailer|design|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$)/;

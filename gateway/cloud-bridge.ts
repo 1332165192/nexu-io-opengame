@@ -15,6 +15,7 @@ import { access, mkdir } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-auth.ts';
+import type { PilotTurnClaims } from '../src/auth/pilot-turn-token.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
 import { configuredRemixShelf } from './cloud/shelf-remix.ts';
 import { cloudDataDir, cloudDataKey, isCloudDataOwner, type CloudDataOwner } from '../shared/cloud-data-dir.ts';
@@ -38,6 +39,13 @@ export type CloudBridge = {
   /** Runs one request through `server.ts` against the signed-in person's own data directory. */
   handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
+  /** True while the Pilot turn the token names is still running for that chat and game. */
+  isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
+  /**
+   * Runs one game tool against the Shelf revision Pilot committed. Throws an Error with numeric `status` (and
+   * optional string `code`) on failure.
+   */
+  callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;
   /** Stops running conversations and ends open event streams before the HTTP server closes. */
   close(): Promise<void>;
 };
@@ -94,12 +102,13 @@ export async function createCloudBridge(
   }
 
   const shelf = configuredRemixShelf(env);
-  const [server, workspace, superAgent, runtimes, games] = await Promise.all([
+  const [server, workspace, superAgent, runtimes, games, gameToolsModule] = await Promise.all([
     import('../server.ts') as Promise<ServerModule>,
     import('../workspace.ts') as Promise<WorkspaceModule>,
     import('./super-agent.ts') as Promise<SuperAgentModule>,
     import('./agent-runtimes.ts'),
     import('../game-projects.ts'),
+    import('./cloud/game-tools.ts'),
   ]);
   if (runtimes.isLocalDirectEnabled(env)) {
     throw new CloudBridgeConfigError('local Agent CLIs are still enabled after setting the cloud deployment mode');
@@ -130,6 +139,7 @@ export async function createCloudBridge(
   const context: Parameters<ServerModule['handler']>[3] = {};
   const pilotAuthorization = options.amrPilotAuth && createPilotAuthorization(options.amrPilotAuth, env);
   let closing = false;
+  const gameTools = gameToolsModule.createCloudGameTools({ storeFor, shelf });
 
   return {
     async getShelfBinding(owner, gameId) {
@@ -153,6 +163,14 @@ export async function createCloudBridge(
       req.headers.host = publicOrigin.host;
       const pilotAccess = pilotAuthorization?.access(session);
       await server.handler(req, res, store, context, pilotAccess);
+    },
+    async isPilotTurnActive(claims) {
+      if (closing) return false;
+      return gameTools.isPilotTurnActive(claims);
+    },
+    async callGameTool(claims, call) {
+      if (closing) throw new games.GameError('The server is shutting down', 503, 'SHUTTING_DOWN', false);
+      return gameTools.callGameTool(claims, call);
     },
     async stopPilotSession(sessionKey) {
       await Promise.all([
