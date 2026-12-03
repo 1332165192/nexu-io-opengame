@@ -374,7 +374,13 @@
     "For players": "喜欢玩",
     "For creators": "喜欢做",
     "OpenAds": "宣发工作室",
-    "Ads Studio": "宣发工作室"
+    "Ads Studio": "宣发工作室",
+    "Created via {client} MCP": "由 {client} 通过 MCP 创建",
+    "External workspace game": "外部工作区游戏",
+    "External game actions": "外部游戏操作",
+    "Hide from Tasks": "从任务列表隐藏",
+    "Hidden from Tasks. Still available in Library.": "已从任务列表隐藏，仍可在库中打开。",
+    "Could not hide external game": "无法隐藏该外部游戏"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -751,7 +757,13 @@
     "For players": "遊びたい",
     "For creators": "作りたい",
     "OpenAds": "OpenAds",
-    "Ads Studio": "OpenAds"
+    "Ads Studio": "OpenAds",
+    "Created via {client} MCP": "{client} MCP で作成",
+    "External workspace game": "外部ワークスペースゲーム",
+    "External game actions": "外部ゲームの操作",
+    "Hide from Tasks": "タスクから非表示",
+    "Hidden from Tasks. Still available in Library.": "タスクから非表示にしました。ライブラリから引き続き開けます。",
+    "Could not hide external game": "外部ゲームを非表示にできませんでした"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1128,7 +1140,13 @@
     "For players": "플레이하기",
     "For creators": "만들기",
     "OpenAds": "OpenAds",
-    "Ads Studio": "OpenAds"
+    "Ads Studio": "OpenAds",
+    "Created via {client} MCP": "{client} MCP로 생성됨",
+    "External workspace game": "외부 워크스페이스 게임",
+    "External game actions": "외부 게임 작업",
+    "Hide from Tasks": "작업 목록에서 숨기기",
+    "Hidden from Tasks. Still available in Library.": "작업 목록에서 숨겼습니다. 라이브러리에서 계속 열 수 있습니다.",
+    "Could not hide external game": "외부 게임을 숨길 수 없습니다"
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -1505,7 +1523,13 @@
     "For players": "Spielen",
     "For creators": "Erstellen",
     "OpenAds": "OpenAds",
-    "Ads Studio": "OpenAds"
+    "Ads Studio": "OpenAds",
+    "Created via {client} MCP": "Über {client} MCP erstellt",
+    "External workspace game": "Externes Workspace-Spiel",
+    "External game actions": "Aktionen für externes Spiel",
+    "Hide from Tasks": "Aus Aufgaben ausblenden",
+    "Hidden from Tasks. Still available in Library.": "Aus Aufgaben ausgeblendet. Weiterhin in der Bibliothek verfügbar.",
+    "Could not hide external game": "Externes Spiel konnte nicht ausgeblendet werden"
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -1882,7 +1906,13 @@
     "For players": "Jouer",
     "For creators": "Créer",
     "OpenAds": "OpenAds",
-    "Ads Studio": "OpenAds"
+    "Ads Studio": "OpenAds",
+    "Created via {client} MCP": "Créé via {client} MCP",
+    "External workspace game": "Jeu d’espace de travail externe",
+    "External game actions": "Actions du jeu externe",
+    "Hide from Tasks": "Masquer des tâches",
+    "Hidden from Tasks. Still available in Library.": "Masqué des tâches. Toujours disponible dans la bibliothèque.",
+    "Could not hide external game": "Impossible de masquer le jeu externe"
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -2259,7 +2289,13 @@
     "For players": "Играть",
     "For creators": "Создавать",
     "OpenAds": "OpenAds",
-    "Ads Studio": "OpenAds"
+    "Ads Studio": "OpenAds",
+    "Created via {client} MCP": "Создано через {client} MCP",
+    "External workspace game": "Внешняя игра рабочего пространства",
+    "External game actions": "Действия внешней игры",
+    "Hide from Tasks": "Скрыть из задач",
+    "Hidden from Tasks. Still available in Library.": "Скрыто из задач. По-прежнему доступно в библиотеке.",
+    "Could not hide external game": "Не удалось скрыть внешнюю игру"
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -2636,7 +2672,13 @@
     "For players": "Jugar",
     "For creators": "Crear",
     "OpenAds": "OpenAds",
-    "Ads Studio": "OpenAds"
+    "Ads Studio": "OpenAds",
+    "Created via {client} MCP": "Creado mediante {client} MCP",
+    "External workspace game": "Juego externo del espacio de trabajo",
+    "External game actions": "Acciones del juego externo",
+    "Hide from Tasks": "Ocultar de Tareas",
+    "Hidden from Tasks. Still available in Library.": "Ocultado de Tareas. Sigue disponible en la Biblioteca.",
+    "Could not hide external game": "No se pudo ocultar el juego externo"
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -3013,7 +3055,13 @@
     "For players": "Jogar",
     "For creators": "Criar",
     "OpenAds": "OpenAds",
-    "Ads Studio": "OpenAds"
+    "Ads Studio": "OpenAds",
+    "Created via {client} MCP": "Criado via {client} MCP",
+    "External workspace game": "Jogo externo do workspace",
+    "External game actions": "Ações do jogo externo",
+    "Hide from Tasks": "Ocultar de Tarefas",
+    "Hidden from Tasks. Still available in Library.": "Ocultado de Tarefas. Continua disponível na Biblioteca.",
+    "Could not hide external game": "Não foi possível ocultar o jogo externo"
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -3390,7 +3438,13 @@
     "For players": "Giocare",
     "For creators": "Creare",
     "OpenAds": "OpenAds",
-    "Ads Studio": "OpenAds"
+    "Ads Studio": "OpenAds",
+    "Created via {client} MCP": "Creato tramite {client} MCP",
+    "External workspace game": "Gioco esterno dello spazio di lavoro",
+    "External game actions": "Azioni del gioco esterno",
+    "Hide from Tasks": "Nascondi da Attività",
+    "Hidden from Tasks. Still available in Library.": "Nascosto da Attività. Ancora disponibile nella Libreria.",
+    "Could not hide external game": "Impossibile nascondere il gioco esterno"
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -3767,6 +3821,12 @@
     "For players": "Oynamak",
     "For creators": "Yapmak",
     "OpenAds": "OpenAds",
-    "Ads Studio": "OpenAds"
+    "Ads Studio": "OpenAds",
+    "Created via {client} MCP": "{client} MCP ile oluşturuldu",
+    "External workspace game": "Harici çalışma alanı oyunu",
+    "External game actions": "Harici oyun işlemleri",
+    "Hide from Tasks": "Görevlerden gizle",
+    "Hidden from Tasks. Still available in Library.": "Görevlerden gizlendi. Kitaplıkta hâlâ kullanılabilir.",
+    "Could not hide external game": "Harici oyun gizlenemedi"
   }
 }

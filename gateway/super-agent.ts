@@ -1,4 +1,10 @@
 import { gameIntentPrecedenceInstructions, wechatPublishInstructions } from '../shared/game-contract.ts';
+import {
+  describeExternalMcpOrigin,
+  sanitizeExternalHandoff,
+  type SuperAgentExternalHandoff,
+  type SuperAgentExternalTaskSummary,
+} from '../shared/external-mcp-origin.ts';
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -2458,17 +2464,21 @@ export class SuperAgentConversations {
     return chat;
   }
 
-  async list(gameId?: string): Promise<SuperAgentChatSummary[]> {
+  private async loadAllChats(): Promise<SuperAgentChat[]> {
     const dir = path.join(this.root, 'chats');
     const names = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return [];
       throw error;
     });
-    const chats = await Promise.all(
+    return Promise.all(
       names
         .filter(name => name.endsWith('.json') && isSuperAgentId(name.slice(0, -5)))
         .map(name => this.readChat(name.slice(0, -5), false)),
     );
+  }
+
+  async list(gameId?: string): Promise<SuperAgentChatSummary[]> {
+    const chats = await this.loadAllChats();
     if (gameId) {
       return chats.flatMap(chat => {
         const artifact = chat.artifacts.find(item => item.kind === 'game-project' && item.projectId === gameId);
@@ -2490,10 +2500,66 @@ export class SuperAgentConversations {
       .map(summarizeSuperAgentChat);
   }
 
+  /** Return Super Agent chats alongside unlinked external MCP workspace games as read-only sidebar mirrors. */
+  async listWithExternal(): Promise<{
+    conversations: SuperAgentChatSummary[];
+    externalTasks: SuperAgentExternalTaskSummary[];
+  }> {
+    const chats = await this.loadAllChats();
+    const linkedGameIds = new Set<string>();
+    for (const chat of chats) {
+      for (const artifact of chat.artifacts) {
+        if (artifact.kind === 'game-project' && artifact.projectId) linkedGameIds.add(artifact.projectId);
+      }
+      if (chat.externalHandoff?.studio === 'game' && chat.externalHandoff.projectId) {
+        linkedGameIds.add(chat.externalHandoff.projectId);
+      }
+      for (const message of chat.messages) {
+        for (const attachment of message.attachments ?? []) {
+          if (attachment.kind === 'game-project' && attachment.id) linkedGameIds.add(attachment.id);
+        }
+      }
+    }
+    const conversations = chats
+      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt)
+      .slice(0, 200)
+      .map(summarizeSuperAgentChat);
+
+    const mirrorGames = await gameProjectsFor(this.store.directory).listExternalMirrorGames().catch(() => []);
+    const externalTasks: SuperAgentExternalTaskSummary[] = mirrorGames
+      .filter(game => !linkedGameIds.has(game.id))
+      .map(game => {
+        const updatedMs = Math.max(
+          Date.parse(game.updatedAt) || 0,
+          game.mcpOrigin?.lastUpdatedAt ? (Date.parse(game.mcpOrigin.lastUpdatedAt) || 0) : 0,
+        ) || Date.now();
+        const createdMs = Date.parse(game.createdAt) || updatedMs;
+        return {
+          id: `ext-game:${game.id}`,
+          studio: 'game' as const,
+          projectId: game.id,
+          title: game.title,
+          status: game.status,
+          ...(game.orientation ? { orientation: game.orientation } : {}),
+          ...(game.playableAd ? { playableAd: true } : {}),
+          ...(game.description ? { description: game.description } : {}),
+          ...(game.cover ? { cover: game.cover } : {}),
+          ...(game.mcpOrigin ? { origin: game.mcpOrigin } : {}),
+          updatedAt: updatedMs,
+          createdAt: createdMs,
+        };
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 50);
+
+    return { conversations, externalTasks };
+  }
+
   async create(input: {
     title?: string;
     intent?: SuperAgentIntent;
     initialArtifact?: Partial<SuperAgentArtifact>;
+    externalHandoff?: SuperAgentExternalHandoff;
     workingDir?: string;
     runtimeId?: string;
     engine?: SuperAgentEngine;
@@ -2521,6 +2587,7 @@ export class SuperAgentConversations {
     const workingDir = typeof input.workingDir === 'string' && input.workingDir.trim() && path.isAbsolute(input.workingDir.trim()) && !input.workingDir.includes('\0')
       ? input.workingDir.trim().slice(0, 1024)
       : undefined;
+    const externalHandoff = sanitizeExternalHandoff(input.externalHandoff);
     const chat: SuperAgentChat = {
       id: randomUUID(),
       title: explicitTitle ?? 'New conversation',
@@ -2537,6 +2604,7 @@ export class SuperAgentConversations {
       messages: [],
       artifacts: [],
       approvals: [],
+      ...(externalHandoff ? { externalHandoff } : {}),
     };
     if (input.initialArtifact?.kind) {
       const stored = upsertChatArtifact(chat, buildValidatedArtifact(input.initialArtifact, now), true);
@@ -2696,6 +2764,7 @@ export class SuperAgentConversations {
       }
       await live.writes.catch(() => {});
     }
+    const existingBeforeDelete = await this.readChat(id, false).catch(() => null);
     const file = await this.file(id);
     const set = this.listeners.get(id);
     if (set) {
@@ -2708,6 +2777,16 @@ export class SuperAgentConversations {
       this.emitTimers.delete(id);
     }
     await rm(file, { force: true });
+    if (existingBeforeDelete && !existingBeforeDelete.externalHandoff) {
+      const studioGameIds = new Set<string>();
+      for (const artifact of existingBeforeDelete.artifacts) {
+        if (artifact.kind === 'game-project' && artifact.projectId) studioGameIds.add(artifact.projectId);
+      }
+      if (studioGameIds.size > 0) {
+        const games = gameProjectsFor(this.store.directory);
+        await Promise.allSettled([...studioGameIds].map(gameId => games.markStudioOrigin(gameId)));
+      }
+    }
     const workDir = await this.store.safePath(`work/${id}`, this.root).catch(() => null);
     if (workDir) await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
@@ -4513,6 +4592,13 @@ export class SuperAgentConversations {
     if (carriedDraftGame) {
       taskDirectiveParts.push(
         `Active workspace game draft for this conversation: id="${carriedDraftGame.id}" (title="${carriedDraftGame.title}", status="${carriedDraftGame.status}"). Continue working in this existing game project using id="${carriedDraftGame.id}" (openmotion_game_get / openmotion_game_write_files / openmotion_game_validate); do not call openmotion_game_create to create a duplicate draft.`,
+      );
+    }
+    if (active.chat.externalHandoff && !active.chat.threadId) {
+      const handoff = active.chat.externalHandoff;
+      const clientLabel = describeExternalMcpOrigin(handoff.origin).label;
+      taskDirectiveParts.push(
+        `External MCP handoff: this conversation took over existing local Game Studio project id="${handoff.projectId}" (title="${handoff.title || active.chat.title}", originally authored via ${clientLabel}). Inspect the existing project with openmotion_game_get(id="${handoff.projectId}") and read only the files needed before making focused in-place edits via openmotion_game_write_files. Do NOT call openmotion_game_create to start a duplicate game, and preserve the game's existing design and progress unless the user explicitly asks to replace it.`,
       );
     }
     if (!isCoding) {

@@ -1192,3 +1192,62 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* External MCP mirror origin mark inside AppSidebar task rows */
+:root[data-motion-ui][data-motion-studio] .om-app-sidebar .om-sa-external-origin-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-external-origin-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: var(--motion-muted);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-external-origin-mark[data-size='sm'] {
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-external-origin-mark[data-size='sm'] .om-provider-avatar {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  border: 0;
+  border-radius: var(--motion-radius-xs);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-external-origin-mark[data-size='sm'] .om-provider-avatar img {
+  width: 14px;
+  height: 14px;
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-external-origin-mark[data-size='md'] {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-panel);
+  color: var(--motion-text);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-external-origin-mark[data-size='md'] .om-provider-avatar {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  border: 0;
+  border-radius: var(--motion-radius-sm);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-external-origin-mark[data-size='md'] .om-provider-avatar img {
+  width: 20px;
+  height: 20px;
+}
