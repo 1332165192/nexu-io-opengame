@@ -1,8 +1,8 @@
 import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { markAuthenticatedSession } from './authRecoveryStore';
 import { setPrivateSwrIdentity } from './swrCache';
-import { isBrowserTrackingSuppressed } from './tracking';
-import { getBrowserTrackingDeviceId } from './trackingDeviceId';
+import { startAccountLogin } from './accountLogin';
+export { buildLoginUrl } from './accountLogin';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import * as tracking from './pageTracking';
@@ -149,19 +149,6 @@ function normalizeAccountSummary(raw: CloudSummaryApiResponse): CloudAccountSumm
     mediaEntitlement: raw.billing?.mediaEntitlement,
     modelGateway: raw.modelGateway,
   };
-}
-
-export function buildLoginUrl(returnTo?: string, attribution?: { hookId?: string; entryId?: string; deviceId?: string }): string {
-  const target = returnTo ?? (typeof window !== 'undefined'
-    ? `${window.location.pathname}${window.location.search}${window.location.hash}`
-    : '/');
-  const params = new URLSearchParams({ returnTo: target || '/' });
-  if (attribution?.hookId) params.set('hook_id', attribution.hookId);
-  if (attribution?.entryId) params.set('entry_id', attribution.entryId);
-  const deviceId = attribution?.deviceId
-    ?? (typeof window !== 'undefined' && !isBrowserTrackingSuppressed() ? getBrowserTrackingDeviceId() : undefined);
-  if (deviceId) params.set('device_id', deviceId);
-  return `/auth/login?${params.toString()}`;
 }
 
 export type ResolutionTier = '1K' | '2K' | '4K';
@@ -471,14 +458,10 @@ export function useAccountSignIn(area: GuideArea, showToast: ShowToast, provider
     if (!cardAttribution) trackAction(name === 'login' ? 'sign_in' : name === 'logout' ? 'sign_out' : 'cancel_sign_in', true, attribution);
     setBusy(true);
     try {
-      const payload = attribution ? {
-        hookId: attribution.hookId,
-        entryId: attribution.entryId,
-        ...(attribution.studioId ? { studioId: attribution.studioId } : {}),
-        ...(attribution.modality ? { modality: attribution.modality } : {}),
-        ...(attribution.entryFrom ? { entryFrom: attribution.entryFrom } : {}),
-      } : {};
-      state.setAccount(await gatewayRequest<AccountSummary>('settings/account/' + name, 'POST', payload));
+      const updated = attribution ? await startAccountLogin(attribution)
+        : await gatewayRequest<AccountSummary>('settings/account/' + name, 'POST', {});
+      if (!updated) return;
+      state.setAccount(updated);
       if (!inGenerator) notifyProvidersChanged();
       window.dispatchEvent(new Event('motion:account-changed'));
     }

@@ -748,6 +748,43 @@ describe('GameFeedStage', () => {
     }
   });
 
+  it.each([true, false])('starts hosted guest sign-in from the game nudge with canRemix=%s', async canRemix => {
+    const originalUrl = window.location.href;
+    const returnTo = '/agent?mode=game&game=feed-game-1#play';
+    window.history.replaceState(null, '', returnTo);
+    setCachedCloudDisklessMode(true);
+    vi.useFakeTimers();
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+    const onRemix = vi.fn();
+    const onSignIn = vi.fn();
+    const iframeRef = createRef<HTMLIFrameElement>();
+    try {
+      await act(async () => root.render(<I18nProvider initialLocale="en">
+        <GameFeedStage game={sampleGame()} totalPoolCount={2} transitionDirection={null} iframeRef={iframeRef}
+          canRemix={canRemix} isSignedIn={false} onNext={() => {}} onPrevious={() => {}} onReplay={() => {}}
+          onRemix={onRemix} onSignIn={onSignIn}>
+          <iframe ref={iframeRef} title="Feed Runner" src="about:blank" />
+        </GameFeedStage>
+      </I18nProvider>));
+      await act(async () => { vi.advanceTimersByTime(FEED_HIGH_INTENT_PLAY_MS + 100); });
+      const label = canRemix ? '1-Click Remix & Sign In' : 'Sign in to save & remix';
+      await act(async () => container.querySelector<HTMLButtonElement>(`[role="tab"][aria-label="${label}"]`)!.click());
+      await act(async () => container.querySelector<HTMLButtonElement>(`.om-gf-nudge-slide[aria-label="${label}"]`)!.click());
+      const login = new URL(String(assign.mock.calls[0]?.[0]), window.location.origin);
+      expect(login.pathname).toBe('/auth/login');
+      expect(login.searchParams.get('returnTo')).toBe(returnTo);
+      expect(login.searchParams.get('hook_id')).toBe('template_use');
+      expect(login.searchParams.get('entry_id')).toMatch(/^[0-9a-f-]{36}$/);
+      expect(onRemix).not.toHaveBeenCalled();
+      expect(onSignIn).not.toHaveBeenCalled();
+    } finally {
+      assign.mockRestore();
+      setCachedCloudDisklessMode(null);
+      vi.useRealTimers();
+      window.history.replaceState(null, '', originalUrl);
+    }
+  });
+
   it('shows 1-Click Remix for signed-in users, gates remix/sign-in nudges off owned games, and offers sign-in fallback only on non-mine games', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(BLACK_FRIDAY_ENDS_AT + 1000);

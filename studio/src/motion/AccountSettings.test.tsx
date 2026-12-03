@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AccountSummary } from '../../../shared/provider-directory';
 import { I18nProvider, type Locale } from '../i18n/I18n';
+import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { AccountSettings, fetchAccountSummary } from './AccountSettings';
 import { setPendingAttribution } from './entitlementAttribution';
 import { GITHUB_REPOSITORY } from './githubRepository';
@@ -13,7 +14,7 @@ import { trackMotion } from './tracking';
 const hooks = vi.hoisted(() => ({ account: undefined as unknown, request: vi.fn() }));
 vi.mock('./gatewayClient', () => ({ gatewayRequest: hooks.request }));
 vi.mock('./useProviderDirectory', () => ({ notifyProvidersChanged: vi.fn() }));
-vi.mock('./tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
+vi.mock('./tracking', () => ({ trackMotion: vi.fn(async () => 'queued'), isBrowserTrackingSuppressed: () => true }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | undefined;
 afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ''; vi.clearAllMocks(); });
@@ -29,6 +30,29 @@ async function open(account: Partial<AccountSummary>, locale: Locale = 'en', sec
 const button = (container: HTMLElement, label: string) => [...container.querySelectorAll<HTMLElement>('.om-settings-actions :is(button, a)')].find(item => item.textContent === label);
 const actions = (container: HTMLElement) => [...container.querySelectorAll('.om-settings-actions :is(button, a)')].map(item => item.textContent);
 const uuid = /^[0-9a-f-]{36}$/;
+
+it('opens hosted sign-in from the Account offer with its referring entry and current settings URL', async () => {
+  const originalUrl = window.location.href;
+  const returnTo = '/settings/account?entry=provider#models';
+  const entryId = crypto.randomUUID();
+  window.history.replaceState(null, '', returnTo);
+  setCachedCloudDisklessMode(true);
+  const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+  try {
+    const page = await open({ state: 'signed-out' });
+    setPendingAttribution('sign_in', 'studio_generate', entryId);
+    await act(async () => button(page, 'Sign in now')!.click());
+    expect(assign).toHaveBeenCalledTimes(1);
+    const login = new URL(String(assign.mock.calls[0]?.[0]), window.location.origin);
+    expect(login.pathname).toBe('/auth/login');
+    expect(Object.fromEntries(login.searchParams)).toEqual({ returnTo, hook_id: 'studio_generate', entry_id: entryId });
+    expect(hooks.request.mock.calls.every(([, method]) => method !== 'POST')).toBe(true);
+  } finally {
+    assign.mockRestore();
+    setCachedCloudDisklessMode(null);
+    window.history.replaceState(null, '', originalUrl);
+  }
+});
 
 it('leaves the activation page to the browser and leads with the link only when the browser did not open', async () => {
   let page = await open({ state: 'authorizing', authorizationUrl: activation, userCode: 'TEST-123', browserOpened: true });
