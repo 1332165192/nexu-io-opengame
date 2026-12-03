@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18n';
-import { getRemixState, remixTemplateFor, resetGameSkinsForTest, startAgentEdit } from '../motion/game/gameSkins';
+import { claimAgentEdit, getRemixState, remixTemplateFor, resetGameSkinsForTest, startAgentEdit } from '../motion/game/gameSkins';
 
 vi.mock('../motion/game/gameTracking', () => ({ reportGameRemixClick: vi.fn(), reportGameRemixShown: vi.fn(), reportGameRemixResult: vi.fn() }));
 // The drawing service: what stands in the way, and what one drawing returns.
@@ -375,6 +375,70 @@ describe('GameRemixPanel', () => {
     click(all('remix-again')[0]);
     expect(onSend).toHaveBeenCalledWith('Add a 60-second countdown and a best-score board');
     expect(getRemixState().agentEdits['copy-1'].finishedAt).toBeUndefined();
+  });
+
+  it('clears a hand-off whose queued request was removed, as soon as it leaves the queue', () => {
+    startAgentEdit('copy-q', { prompt: 'Add a boss', kind: 'gameplay' });
+    claimAgentEdit('copy-q', 'chat-a');
+    const render = (busy: boolean, queued: boolean) => act(() => root.render(
+      <I18nProvider initialLocale="en"><GameRemixChatNote gameId="copy-q" chatId="chat-a" busy={busy} wasSent={() => false} wasQueued={() => queued} onSend={() => {}} /></I18nProvider>,
+    ));
+    render(true, true);
+    render(true, false);
+    render(false, false);
+    expect(getRemixState().agentEdits['copy-q']).toBeUndefined();
+  });
+
+  it('settles a hand-off it never saw running from the turn outcome, after a short grace period', () => {
+    vi.useFakeTimers();
+    try {
+      const render = (gameId: string, props: { failed?: boolean; sent?: boolean }) => act(() => root.render(
+        <I18nProvider initialLocale="en"><GameRemixChatNote gameId={gameId} busy={false} failed={props.failed} wasSent={() => props.sent ?? true} onSend={() => {}} /></I18nProvider>,
+      ));
+      // Restored after a reload: the turn had failed, so nothing changed and the panel comes back.
+      startAgentEdit('copy-f', { prompt: 'Add a boss', kind: 'gameplay' });
+      render('copy-f', { failed: true });
+      expect(q('remix-agent-running')).not.toBeNull();
+      act(() => { vi.advanceTimersByTime(3100); });
+      expect(getRemixState().agentEdits['copy-f']).toBeUndefined();
+      // A queued request that was removed never ran.
+      startAgentEdit('copy-r', { prompt: 'Add a boss', kind: 'gameplay' });
+      render('copy-r', { sent: false });
+      act(() => { vi.advanceTimersByTime(3100); });
+      expect(getRemixState().agentEdits['copy-r']).toBeUndefined();
+      // A sent turn that ended before it ever showed as busy is finished, not left running.
+      startAgentEdit('copy-s', { prompt: 'Add a boss', kind: 'gameplay' });
+      render('copy-s', {});
+      act(() => { vi.advanceTimersByTime(3100); });
+      expect(getRemixState().agentEdits['copy-s'].finishedAt).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves a hand-off alone in a conversation that does not hold its request', () => {
+    vi.useFakeTimers();
+    try {
+      startAgentEdit('copy-x', { prompt: 'Add a boss', kind: 'gameplay' });
+      // The send binds the hand-off to the conversation it went to.
+      claimAgentEdit('copy-x', 'chat-a');
+      const render = (chatId: string, sent: boolean, busy = false) => act(() => root.render(
+        <I18nProvider initialLocale="en"><GameRemixChatNote gameId="copy-x" chatId={chatId} busy={busy} wasSent={() => sent} onSend={() => {}} /></I18nProvider>,
+      ));
+      render('chat-a', true, true);
+      // Conversation B shows the same copy (it even sent the same words once) and runs a turn of its own: nothing settles.
+      render('chat-b', true, true);
+      render('chat-b', true, false);
+      act(() => { vi.advanceTimersByTime(3100); });
+      expect(getRemixState().agentEdits['copy-x']).toMatchObject({ chatId: 'chat-a' });
+      expect(getRemixState().agentEdits['copy-x'].finishedAt).toBeUndefined();
+      // Back in A, the turn ends: the result shows there.
+      render('chat-a', true, true);
+      render('chat-a', true, false);
+      expect(getRemixState().agentEdits['copy-x'].finishedAt).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says nothing in the conversation for a game that was not handed to the Agent', () => {
