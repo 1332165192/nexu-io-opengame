@@ -71,7 +71,7 @@ test('presentation capability is connection-local and cleared by reinitializatio
   assert.equal(denied.result.structuredContent.error.code, 'MCP_TOOL_NOT_EXPOSED');
   assert.equal(denied.result.structuredContent.error.applied, false);
   assert.equal((await call(b, 'resources/read', { uri })).error.code, -32602);
-  assert.equal((await call(a, 'tools/list', {}, mcpRegistry('legacy'))).result.tools.length, 42);
+  assert.equal((await call(a, 'tools/list', {}, mcpRegistry('legacy'))).result.tools.length, 43);
   const baseResources = await call(b, 'resources/list');
   assert.ok(baseResources.result.resources.some((item: any) => item.uri.startsWith('openmotion://workflow/')));
   for (const invalid of [{}, { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html+skybridge'] } } }, { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: 'text/html;profile=mcp-app' } } }]) {
