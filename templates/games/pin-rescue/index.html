@@ -275,7 +275,7 @@ function setup() { pins = [{ x: 35, y: 245, w: 110, k: 'water', out: false }, { 
     pins.push({ x: 215, y: 310, w: 110, k: 'lava', out: false }); drops = []; for (const [k, x, count, y] of [['water', 90, 24, 160], ['lava', 270, Math.round((12 + level * 2) * OG_TUNE.lava), 160], ['gold', 180, 10, 320]])
     for (let i = 0; i < count; i++)
         drops.push({ k, x: x + (i % 5 - 2) * 13, y: y - Math.floor(i / 5) * 13, vy: 0, done: false }); delivered = 0; stones = 0; levelTime = 0; transition = 0; }
-window.__ogTuned = (id, o, n) => { if (id !== 'lava') return; if (phase === 'ready') { setup(); return; } if (phase !== 'playing' || transition) return; const want = Math.round((12 + level * 2) * n), have = drops.filter(d => d.k === 'lava' || d.k === 'stone').length; for (let i = have; i < want; i++) drops.push({ k: 'lava', x: 270 + (i % 5 - 2) * 13, y: 160 - Math.floor(i / 5) * 13, vy: 0, done: false }); for (let i = drops.length - 1, extra = have - want; i >= 0 && extra > 0; i--) if (drops[i].k === 'lava' && !drops[i].done && drops[i].y < 240) { drops.splice(i, 1); extra--; } };
+window.__ogTuned = (id, o, n) => { if (id !== 'lava') return; if (phase === 'ready') { setup(); return; } if (phase !== 'playing' || transition) return; const want = Math.round((12 + level * 2) * n), have = drops.filter(d => d.k === 'lava' || d.k === 'stone').length; for (let i = have; i < want; i++) drops.push({ k: 'lava', x: 270 + (i % 5 - 2) * 13, y: 160 - Math.floor(i / 5) * 13, vy: 0, done: false }); for (let i = drops.length - 1, extra = have - want; i >= 0 && extra > 0; i--) if (drops[i].k === 'lava' && !drops[i].done && drops[i].y <= 240) { drops.splice(i, 1); extra--; } };
 function init() { level = 0; totalGold = 0; setup(); }
 function input(p, down) { if (!down || transition)
     return; let pin = pins.find(q => !q.out && Math.abs(p.y - q.y) < 24 && p.x > q.x - 12 && p.x < q.x + q.w + 20); if (pin) {
@@ -299,7 +299,7 @@ function update(dt) {
         return;
     }
     levelTime += dt;
-    if (levelTime >= OG_TUNE.time || elapsed >= OG_TUNE.time * 5 + 4) {
+    if (levelTime >= OG_TUNE.time) {
         end(false, T('时间用尽，请重新拔针', 'Time up — try another pin order'));
         return;
     }
