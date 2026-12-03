@@ -477,6 +477,8 @@ describe('gamePublishStore', () => {
     expect(payload.hiddenInstructions).toContain('install the official @taptap/cli automatically');
     expect(payload.hiddenInstructions).toContain('auth status --offline --json');
     expect(payload.hiddenInstructions).toContain('FINISH ALL LOCAL PREP FIRST');
+    expect(payload.hiddenInstructions).toContain('Single-Checkpoint Zero-Interruption Rule');
+    expect(payload.hiddenInstructions).toContain('one single consolidated checkpoint message');
     expect(payload.hiddenInstructions).toContain('detached: true');
     expect(payload.hiddenInstructions).toContain('HTTP GET only');
     expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 1 (portrait)');
