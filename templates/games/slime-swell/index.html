@@ -3,9 +3,10 @@
    ?skin=<id> reads the pictures below from skins/<id>/assets/ (a picture the look lacks stays the original),
    and the Studio's remix panel is told when the game is ready, and can start it with og-start. */
 (function () {
-  var cfg = {"skins":["dino","halloween"],"files":["00.webp","01.webp","02.webp","03.webp","04.webp","05.webp","06.webp","07.webp","08.webp","09.webp","10.webp","11.webp","12.webp","13.webp","14.webp","15.webp"],"params":[["time",30,120,60],["speed",0.5,2,1],["rival",0.5,3,1]]};
+  var cfg = {"skins":["dino","halloween"],"files":["00.webp","01.webp","02.webp","03.webp","04.webp","05.webp","06.webp","07.webp","08.webp","09.webp","10.webp","11.webp","12.webp","13.webp","14.webp","15.webp"],"hero":{"file":"02.webp","name":"02","align":"center"},"params":[["time",30,120,60],["speed",0.5,2,1],["rival",0.5,3,1]]};
   var q = new URLSearchParams(location.search).get("skin");
   var skin = q && cfg.skins.indexOf(q) >= 0 ? q : "";
+  window.OG_SKIN = skin; // the theme in play ("" for the original), for games that tone their scene by theme
   var src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src"), heroImages = [];
   if (skin || cfg.hero) {
     Object.defineProperty(HTMLImageElement.prototype, "src", {
@@ -39,6 +40,9 @@
     addEventListener("resize", function again() { if (innerWidth && innerHeight) { removeEventListener("resize", again); location.reload(); } });
     return;
   }
+  // The same can happen mid-game when the Studio lays the panel out again: the frame is 0×0 for a moment and the
+  // game's resize handler divides by zero. Such a resize never reaches the game; the next real size does.
+  addEventListener("resize", function (e) { if (!innerWidth || !innerHeight) e.stopImmediatePropagation(); }, true);
   var tell = function (event, mode) { try { parent.postMessage({ type: "og-state", event: event, mode: mode }, "*"); } catch (e) {} };
   var button = function () { var b = document.getElementById("start"); return b && !b.disabled && b.offsetParent !== null ? b : null; };
   var started = false;
@@ -48,13 +52,17 @@
   var heroTurn = 0;
   var swapHero = function (url) {
     var pic = new Image(), turn = ++heroTurn;
+    // The theme's own hero is a file under assets/; anything else (a preset, an upload, an AI drawing) is the
+    // player's. Games whose hero has several poses draw the player's one picture with code motion instead.
+    window.__ogHeroCustom = String(url).split(/[?#]/)[0].slice(-("/assets/" + cfg.hero.file).length) !== "/assets/" + cfg.hero.file;
     pic.onload = function () {
       if (turn !== heroTurn) return; // a later pick arrived first; it wins
 
       heroImages.forEach(function (img) {
         var w = img.naturalWidth || pic.naturalWidth, h = img.naturalHeight || pic.naturalHeight;
         var c = document.createElement("canvas"); c.width = w; c.height = h;
-        var k = Math.min(w / pic.naturalWidth, h / pic.naturalHeight), dw = pic.naturalWidth * k, dh = pic.naturalHeight * k;
+        // "fill" (a texture, like Stack the Moon's stone) covers the whole picture; otherwise proportions are kept.
+        var fill = cfg.hero.align === "fill", k = Math.min(w / pic.naturalWidth, h / pic.naturalHeight), dw = fill ? w : pic.naturalWidth * k, dh = fill ? h : pic.naturalHeight * k;
         c.getContext("2d").drawImage(pic, (w - dw) / 2, cfg.hero.align === "bottom" ? h - dh : (h - dh) / 2, dw, dh);
         // A frame without its own origin cannot read the canvas back; then the picture goes in as it is.
         try { src.set.call(img, c.toDataURL("image/png")); } catch (err) { src.set.call(img, url); }
@@ -357,7 +365,7 @@ function draw() { rect(0, 0, 360, 640, '#b8d4b9'); c.save(); c.translate(180, 35
     const idx = [8, 7, 9, 10, 11, 11][o.kind], sz = Math.max(14, o.size * 1.9);
     if (!sprite(idx, o.x - sz / 2, o.y - sz / 2, sz, sz))
         circle(o.x, o.y, o.size, '#789d7d');
-} blobs.forEach((b, i) => { const r = radius(b), chew = b.chew || 0, sy = chew ? 1 + Math.sin(chew * 25) * .13 : 1; circle(b.x, b.y + r * .42, r * .87, '#325e6a42'); c.save(); c.translate(b.x, b.y); c.scale(chew ? 1.13 : 1, sy); if (!sprite(i ? i + 3 : chew ? 3 : 2, -r, -r, r * 2, r * 2))
+} blobs.forEach((b, i) => { const r = radius(b), chew = b.chew || 0, sy = chew ? 1 + Math.sin(chew * 25) * .13 : 1; circle(b.x, b.y + r * .42, r * .87, '#325e6a42'); c.save(); c.translate(b.x, b.y); c.scale(chew ? 1.13 : 1, sy); if (!sprite(i ? i + 3 : chew && !window.__ogHeroCustom ? 3 : 2, -r, -r, r * 2, r * 2))
     circle(0, 0, r, b.color); c.restore(); panel(b.x - 33, b.y - r - 28, 66, 22, '#173c40'); text(i ? 'AI ' + i : T('你', 'YOU'), b.x, b.y - r - 12, 11, '#fff5c9'); }); c.restore(); panel(48, 102, 264, 29, '#244d46'); text(T('吞吃小物体 · 60 秒争第一', 'EAT SMALL OBJECTS · RANK #1'), 180, 122, 11, '#edffe5'); }
 init();
 requestAnimationFrame(frame);

@@ -168,7 +168,16 @@
     "Rival speed": "对手速度",
     "Lives": "生命数",
     "Enemy speed": "敌人速度",
-    "Enemy rate": "敌人密度"
+    "Enemy rate": "敌人密度",
+    "Miner boy": "矿工小子",
+    "Robot helper": "机器人助手",
+    "Viking warrior": "维京战士",
+    "Elf archer": "精灵弓手",
+    "Strawberry slime": "草莓史莱姆",
+    "Droplet slime": "水滴史莱姆",
+    "Flame cannon": "火焰炮",
+    "Laser turret": "激光炮塔",
+    "turret": "炮台"
   },
   "ja": {
     "Original version": "オリジナル版",
@@ -339,7 +348,16 @@
     "Rival speed": "ライバルのスピード",
     "Lives": "ライフ",
     "Enemy speed": "敵のスピード",
-    "Enemy rate": "敵の出現頻度"
+    "Enemy rate": "敵の出現頻度",
+    "Miner boy": "鉱夫の少年",
+    "Robot helper": "ロボット助手",
+    "Viking warrior": "ヴァイキング戦士",
+    "Elf archer": "エルフの弓使い",
+    "Strawberry slime": "いちごスライム",
+    "Droplet slime": "しずくスライム",
+    "Flame cannon": "火炎キャノン",
+    "Laser turret": "レーザー砲台",
+    "turret": "砲台"
   },
   "ko": {
     "Original version": "원본 버전",
@@ -510,7 +528,16 @@
     "Rival speed": "라이벌 속도",
     "Lives": "생명",
     "Enemy speed": "적 속도",
-    "Enemy rate": "적 출현 빈도"
+    "Enemy rate": "적 출현 빈도",
+    "Miner boy": "광부 소년",
+    "Robot helper": "로봇 도우미",
+    "Viking warrior": "바이킹 전사",
+    "Elf archer": "엘프 궁수",
+    "Strawberry slime": "딸기 슬라임",
+    "Droplet slime": "물방울 슬라임",
+    "Flame cannon": "화염포",
+    "Laser turret": "레이저 포탑",
+    "turret": "포탑"
   },
   "de": {
     "Original version": "Originalversion",
@@ -681,7 +708,16 @@
     "Rival speed": "Rivalen-Tempo",
     "Lives": "Leben",
     "Enemy speed": "Gegnertempo",
-    "Enemy rate": "Gegnerrate"
+    "Enemy rate": "Gegnerrate",
+    "Miner boy": "Bergmannjunge",
+    "Robot helper": "Roboterhelfer",
+    "Viking warrior": "Wikingerkrieger",
+    "Elf archer": "Elfenschützin",
+    "Strawberry slime": "Erdbeerschleim",
+    "Droplet slime": "Tropfenschleim",
+    "Flame cannon": "Flammenkanone",
+    "Laser turret": "Laserturm",
+    "turret": "Geschütz"
   },
   "fr": {
     "Original version": "Version d’origine",
@@ -852,7 +888,16 @@
     "Rival speed": "Vitesse des rivaux",
     "Lives": "Vies",
     "Enemy speed": "Vitesse des ennemis",
-    "Enemy rate": "Fréquence des ennemis"
+    "Enemy rate": "Fréquence des ennemis",
+    "Miner boy": "Petit mineur",
+    "Robot helper": "Robot assistant",
+    "Viking warrior": "Guerrier viking",
+    "Elf archer": "Archère elfe",
+    "Strawberry slime": "Slime fraise",
+    "Droplet slime": "Slime goutte",
+    "Flame cannon": "Canon à flammes",
+    "Laser turret": "Tourelle laser",
+    "turret": "tourelle"
   },
   "ru": {
     "Original version": "Оригинальная версия",
@@ -1023,7 +1068,16 @@
     "Rival speed": "Скорость соперников",
     "Lives": "Жизни",
     "Enemy speed": "Скорость врагов",
-    "Enemy rate": "Частота врагов"
+    "Enemy rate": "Частота врагов",
+    "Miner boy": "Юный шахтёр",
+    "Robot helper": "Робот-помощник",
+    "Viking warrior": "Викинг",
+    "Elf archer": "Эльф-лучник",
+    "Strawberry slime": "Клубничный слайм",
+    "Droplet slime": "Слайм-капелька",
+    "Flame cannon": "Огненная пушка",
+    "Laser turret": "Лазерная турель",
+    "turret": "турель"
   },
   "es": {
     "Original version": "Versión original",
@@ -1194,7 +1248,16 @@
     "Rival speed": "Velocidad de los rivales",
     "Lives": "Vidas",
     "Enemy speed": "Velocidad de enemigos",
-    "Enemy rate": "Frecuencia de enemigos"
+    "Enemy rate": "Frecuencia de enemigos",
+    "Miner boy": "Niño minero",
+    "Robot helper": "Robot ayudante",
+    "Viking warrior": "Guerrero vikingo",
+    "Elf archer": "Arquera elfa",
+    "Strawberry slime": "Slime de fresa",
+    "Droplet slime": "Slime gota",
+    "Flame cannon": "Cañón de fuego",
+    "Laser turret": "Torreta láser",
+    "turret": "torreta"
   },
   "pt-BR": {
     "Original version": "Versão original",
@@ -1365,7 +1428,16 @@
     "Rival speed": "Velocidade dos rivais",
     "Lives": "Vidas",
     "Enemy speed": "Velocidade dos inimigos",
-    "Enemy rate": "Frequência de inimigos"
+    "Enemy rate": "Frequência de inimigos",
+    "Miner boy": "Menino mineiro",
+    "Robot helper": "Robô ajudante",
+    "Viking warrior": "Guerreiro viking",
+    "Elf archer": "Arqueira elfa",
+    "Strawberry slime": "Slime de morango",
+    "Droplet slime": "Slime gota",
+    "Flame cannon": "Canhão de fogo",
+    "Laser turret": "Torre laser",
+    "turret": "torre"
   },
   "it": {
     "Original version": "Versione originale",
@@ -1536,7 +1608,16 @@
     "Rival speed": "Velocità dei rivali",
     "Lives": "Vite",
     "Enemy speed": "Velocità dei nemici",
-    "Enemy rate": "Frequenza dei nemici"
+    "Enemy rate": "Frequenza dei nemici",
+    "Miner boy": "Piccolo minatore",
+    "Robot helper": "Robot aiutante",
+    "Viking warrior": "Guerriero vichingo",
+    "Elf archer": "Arciera elfica",
+    "Strawberry slime": "Slime alla fragola",
+    "Droplet slime": "Slime goccia",
+    "Flame cannon": "Cannone di fuoco",
+    "Laser turret": "Torretta laser",
+    "turret": "torretta"
   },
   "tr": {
     "Original version": "Orijinal sürüm",
@@ -1707,6 +1788,15 @@
     "Rival speed": "Rakip hızı",
     "Lives": "Can",
     "Enemy speed": "Düşman hızı",
-    "Enemy rate": "Düşman sıklığı"
+    "Enemy rate": "Düşman sıklığı",
+    "Miner boy": "Madenci çocuk",
+    "Robot helper": "Robot yardımcı",
+    "Viking warrior": "Viking savaşçı",
+    "Elf archer": "Elf okçu",
+    "Strawberry slime": "Çilekli balçık",
+    "Droplet slime": "Damla balçık",
+    "Flame cannon": "Alev topu",
+    "Laser turret": "Lazer kulesi",
+    "turret": "kule"
   }
 }

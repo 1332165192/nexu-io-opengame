@@ -29,17 +29,56 @@
       {
         "id": "original",
         "name": "Slime city",
-        "thumb": "assets/02.webp"
+        "thumb": "themes/original.webp",
+        "hero": "assets/02.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Strawberry slime",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Droplet slime",
+            "src": "heroes/h1.webp"
+          }
+        ]
       },
       {
         "id": "dino",
         "name": "Dino island",
-        "thumb": "skins/dino/assets/02.webp"
+        "thumb": "themes/dino.webp",
+        "hero": "skins/dino/assets/02.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Strawberry slime",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Droplet slime",
+            "src": "heroes/h1.webp"
+          }
+        ]
       },
       {
         "id": "halloween",
         "name": "Halloween",
-        "thumb": "skins/halloween/assets/02.webp"
+        "thumb": "themes/halloween.webp",
+        "hero": "skins/halloween/assets/02.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Strawberry slime",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Droplet slime",
+            "src": "heroes/h1.webp"
+          }
+        ]
       }
     ],
     "params": [
@@ -70,6 +109,11 @@
         "step": 0.1,
         "default": 1
       }
-    ]
+    ],
+    "heroAsset": "02",
+    "heroAi": {
+      "enabled": true,
+      "view": "front"
+    }
   }
 }
