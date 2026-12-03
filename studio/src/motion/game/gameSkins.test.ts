@@ -101,6 +101,11 @@ describe('game remix spec', () => {
     ]);
   });
 
+  it('offers the remix panel to a template that only declares an AI theme', () => {
+    const template = readRemixSpec({ id: 'only-theme', orientation: 'landscape', remix: { skins: [], params: [], themeAi: { enabled: true, parts: [{ asset: 'bg', role: 'scene' }] } } });
+    expect(template?.themeAi?.parts).toHaveLength(1);
+  });
+
   it('plays a drawn theme on the original files and shows it like any other look', () => {
     const template = readRemixSpec({ ...card, remix: { ...card.remix, themeAi: { enabled: true, parts: [{ asset: 'car', role: 'hero' }] } } })!;
     const theme: AiTheme = { id: 'ai-1', templateId: 'demo', name: 'Night market', prompt: 'Cyberpunk night market', assets: { bg: 'data:image/webp;base64,BG', car: 'data:image/png;base64,CAR' }, thumb: 'data:image/webp;base64,T', thumbFrom: 'pictures', createdAt: 1 };
@@ -155,6 +160,19 @@ describe('game remix spec', () => {
     expect(getRemixState().aiThemes['ai-2']).toBeTruthy();
     // A theme left out of storage for room leaves the list too, so it cannot be picked and lost on reload.
     expect(getRemixState().aiThemes['ai-1']).toBeUndefined();
+  });
+
+  it('drops a theme from the list when saving a thumbnail pushes it out of storage', () => {
+    saveAiTheme({ id: 'ai-1', templateId: 'demo', name: 'N', prompt: 'N', assets: { bg: 'data:,' }, createdAt: 1 });
+    saveAiTheme({ id: 'ai-2', templateId: 'demo', name: 'M', prompt: 'M', assets: { bg: 'data:,' }, createdAt: 2 });
+    const setItem = localStorage.setItem.bind(localStorage);
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === 'og.remix-flow.ai-themes.v1' && value.includes('ai-1') && value.includes('SHOT')) throw new DOMException('full', 'QuotaExceededError');
+      setItem(key, value);
+    });
+    try { setAiThemeThumb('ai-2', 'data:image/webp;base64,SHOT'); } finally { spy.mockRestore(); }
+    expect(getRemixState().aiThemes['ai-1']).toBeUndefined();
+    expect(getRemixState().aiThemes['ai-2'].thumbFrom).toBe('game');
   });
 
   it('keeps the newest drawn themes per template, and always the ones a copy or the current pick uses', () => {

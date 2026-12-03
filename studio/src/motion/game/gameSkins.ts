@@ -88,7 +88,7 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
       // Without its own description the hero is named the way the panel names it (heroNoun, e.g. "rocket").
       ...(!part.describe && heroNoun ? { describe: `The player's ${heroNoun}` } : {}),
     }));
-  if (skins.length < 2 && params.length === 0 && !heroAsset) return null;
+  if (skins.length < 2 && params.length === 0 && !heroAsset && themeParts.length === 0) return null;
   return {
     id: card.id,
     orientation: card.orientation,
@@ -288,11 +288,19 @@ const setState = (next: RemixState) => {
     const { copies, aiThemes, ...session } = next;
     write('sessionStorage', SESSION_KEY, session);
     write('localStorage', COPIES_KEY, copies);
-    // Pictures are large: written only when the themes themselves changed.
-    if (themesChanged) writeThemes(aiThemes);
+    // Pictures are large: written only when the themes themselves changed. Themes left out of storage for room
+    // leave the list too, so none can be picked that a reload would lose (except one just drawn, which stays for
+    // this visit while the player is told it is not kept).
+    if (themesChanged) {
+      writeThemes(aiThemes);
+      const stored = read<Record<string, AiTheme>>('localStorage', AI_THEMES_KEY, {});
+      const evicted = Object.keys(aiThemes).filter(id => id !== keepThemeInMemory && !stored[id]);
+      if (evicted.length) state = { ...state, aiThemes: Object.fromEntries(Object.entries(aiThemes).filter(([id]) => !evicted.includes(id))) };
+    }
   }
   emit();
 };
+let keepThemeInMemory: string | null = null;
 
 export const useRemixState = () => useSyncExternalStore(subscribe, () => state, () => state);
 export const getRemixState = () => state;
@@ -319,17 +327,10 @@ export function saveAiTheme(theme: AiTheme): boolean {
   const others = aiThemesFor(theme.templateId, latest).filter(item => item.id !== theme.id);
   const dropped = new Set(others.slice(AI_THEMES_PER_TEMPLATE - 1).filter(item => !inUse.has(item.id)).map(item => item.id));
   const aiThemes = Object.fromEntries(Object.entries(latest).filter(([id]) => !dropped.has(id)));
+  keepThemeInMemory = theme.id;
   setState({ ...state, aiThemes: { ...aiThemes, [theme.id]: theme } });
   if (typeof window === 'undefined') return true;
-  const stored = read<Record<string, AiTheme>>('localStorage', AI_THEMES_KEY, {});
-  // Themes left out of storage for room are dropped from the list too, so none can be picked that a reload would lose.
-  // The new one stays for this visit; the caller tells the player it is not kept.
-  const evicted = Object.keys(state.aiThemes).filter(id => id !== theme.id && !stored[id]);
-  if (evicted.length) {
-    state = { ...state, aiThemes: Object.fromEntries(Object.entries(state.aiThemes).filter(([id]) => !evicted.includes(id))) };
-    emit();
-  }
-  return Boolean(stored[theme.id]);
+  return Boolean(read<Record<string, AiTheme>>('localStorage', AI_THEMES_KEY, {})[theme.id]);
 }
 /** Replaces a theme's stand-in thumbnail with a frame the game took while playing it; a frame already taken stays. */
 export function setAiThemeThumb(themeId: string, thumb: string) {

@@ -27,6 +27,8 @@ export class HeroDrawError extends Error {
     readonly saved?: AssetReference,
     /** A job whose picture was produced but not saved yet (`savePending`): save it with `recoverPicture`, never draw again. */
     readonly unsavedJobId?: string,
+    /** A job still running when the wait gave up: wait on it again with `resumePicture`, never submit another. */
+    readonly runningJobId?: string,
   ) {
     super(message ?? reason);
   }
@@ -182,10 +184,18 @@ export async function recoverPicture(jobId: string, options: { signal?: AbortSig
   return finishJob(saved.job, startedAt, options.signal);
 }
 
+/** Waits again on a job that was still running when an earlier wait timed out: no new model request. */
+export async function resumePicture(jobId: string, options: { signal?: AbortSignal } = {}): Promise<DrawnPicture> {
+  const startedAt = Date.now();
+  if (options.signal?.aborted) throw new HeroDrawError('cancelled');
+  const current = await assetRequest<{ job: GenerationJob }>({ action: 'status', jobId });
+  return finishJob(current.job, startedAt, options.signal);
+}
+
 async function finishJob(first: GenerationJob, startedAt: number, signal?: AbortSignal): Promise<DrawnPicture> {
   let job = first;
   while (job.state === 'queued' || job.state === 'running') {
-    if (Date.now() - startedAt > HERO_DRAW_TIMEOUT_MS) throw new HeroDrawError('timeout');
+    if (Date.now() - startedAt > HERO_DRAW_TIMEOUT_MS) throw new HeroDrawError('timeout', undefined, false, undefined, undefined, job.id);
     try {
       await sleep(POLL_MS, signal);
     } catch (error) {

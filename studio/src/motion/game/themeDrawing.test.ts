@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ThemeAiPart } from './gameSkins';
 
-const calls = vi.hoisted(() => ({ list: [] as Array<{ prompt: string; references?: unknown[]; parameters?: Record<string, unknown> }>, fail: new Set<string>(), flaky: new Set<string>(), unsaved: new Set<string>(), recovered: [] as string[] }));
+const calls = vi.hoisted(() => ({ list: [] as Array<{ prompt: string; references?: unknown[]; parameters?: Record<string, unknown> }>, fail: new Set<string>(), flaky: new Set<string>(), unsaved: new Set<string>(), recovered: [] as string[], resumed: [] as string[], slow: new Set<string>(), flakyThenUnsaved: new Map<string, number>() }));
 vi.mock('./heroDrawing', async importOriginal => ({
   ...(await importOriginal<typeof import('./heroDrawing')>()),
   drawPicture: vi.fn(async (_model: unknown, prompt: string, options: { references?: unknown[]; parameters?: Record<string, unknown>; title?: string }) => {
@@ -10,7 +10,20 @@ vi.mock('./heroDrawing', async importOriginal => ({
     if (calls.fail.has(asset)) throw new Error('model refused ' + asset);
     if (calls.flaky.delete(asset)) throw new (await import('./heroDrawing')).HeroDrawError('failed', 'provider_error', true);
     if (calls.unsaved.delete(asset)) throw new (await import('./heroDrawing')).HeroDrawError('failed', 'save failed', false, undefined, `job-${asset}`);
+    if (calls.slow.delete(asset)) throw new (await import('./heroDrawing')).HeroDrawError('timeout', undefined, false, undefined, undefined, `job-${asset}`);
+    if (calls.flakyThenUnsaved.has(asset)) {
+      const first = calls.flakyThenUnsaved.get(asset)!;
+      calls.flakyThenUnsaved.set(asset, first + 1);
+      if (first === 0) throw new (await import('./heroDrawing')).HeroDrawError('failed', 'provider_error', true);
+      calls.flakyThenUnsaved.delete(asset);
+      throw new (await import('./heroDrawing')).HeroDrawError('failed', 'save failed', false, undefined, `job2-${asset}`);
+    }
     return { blob: new Blob([asset]), saved: { assetId: `asset-${asset}`, versionId: 'v1' }, jobId: `job-${asset}`, durationMs: 10 };
+  }),
+  resumePicture: vi.fn(async (jobId: string) => {
+    calls.resumed.push(jobId);
+    const asset = jobId.replace('job-', '');
+    return { blob: new Blob([asset]), saved: { assetId: `asset-${asset}`, versionId: 'v1' }, jobId, durationMs: 5 };
   }),
   recoverPicture: vi.fn(async (jobId: string) => {
     calls.recovered.push(jobId);
@@ -36,7 +49,29 @@ const model = {
 const finish = async (part: ThemeAiPart) => `data:image/webp;base64,${part.asset}`;
 
 describe('drawTheme', () => {
-  beforeEach(() => { calls.list = []; calls.fail.clear(); calls.flaky.clear(); calls.unsaved.clear(); });
+  beforeEach(() => { calls.list = []; calls.fail.clear(); calls.flaky.clear(); calls.unsaved.clear(); calls.slow.clear(); calls.flakyThenUnsaved.clear(); calls.recovered = []; calls.resumed = []; });
+
+  it('waits on a timed-out job again instead of submitting another one', async () => {
+    calls.slow.add('car');
+    let error: InstanceType<typeof ThemeDrawError> | undefined;
+    try { await drawTheme(model as never, parts, 'Night market', { finish }); } catch (caught) { error = caught as never; }
+    expect(error!.running).toEqual({ car: 'job-car' });
+    calls.list = [];
+    await drawTheme(model as never, parts, 'Night market', { finish, have: error!.assets, running: error!.running, reference: error!.reference });
+    expect(calls.list).toHaveLength(0);
+    expect(calls.resumed).toEqual(['job-car']);
+  });
+
+  it('keeps what the automatic redraw left behind, so the next retry saves it instead of paying again', async () => {
+    calls.flakyThenUnsaved.set('sky', 0);
+    let error: InstanceType<typeof ThemeDrawError> | undefined;
+    try { await drawTheme(model as never, parts, 'Night market', { finish }); } catch (caught) { error = caught as never; }
+    expect(error!.unsaved).toEqual({ sky: 'job2-sky' });
+    calls.list = [];
+    await drawTheme(model as never, parts, 'Night market', { finish, have: error!.assets, unsaved: error!.unsaved, reference: error!.reference });
+    expect(calls.list).toHaveLength(0);
+    expect(calls.recovered).toEqual(['job2-sky']);
+  });
 
   it('never draws a picture again when the provider may have produced it, and a retry saves it instead (no double charge)', async () => {
     calls.unsaved.add('sky');
