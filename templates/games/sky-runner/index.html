@@ -60,6 +60,8 @@
   // Let the game draw a couple of frames of its own first; starting before its first frame can stall its loop.
   var later = function (fn) { requestAnimationFrame(function () { requestAnimationFrame(function () { setTimeout(fn, 150); }); }); };
   var running = function () { try { return ["playing", "play", "upgrade"].indexOf(state) >= 0; } catch (e) { return false; } };
+  // Only a pause, never a finished round: resuming an ended game would replay its fall.
+  var pausedNow = function () { try { return ["paused", "pause"].indexOf(state) >= 0; } catch (e) { return false; } };
   addEventListener("message", function (e) {
     var type = e.data && e.data.type;
     // While the Agent edits a copy the panel asks the game to hold still; games with their own pause() follow.
@@ -71,7 +73,7 @@
       swapHero(e.data.src);
       // Picking a hero in the panel takes focus from the game, and these games pause themselves on blur;
       // unless the panel holds the game, carry on so the player sees the new hero running.
-      if (!panelHold && started && !running() && typeof window.resume === "function") window.resume();
+      if (!panelHold && started && pausedNow() && typeof window.resume === "function") window.resume();
       return;
     }
     if (type !== "og-start" || started) return;
