@@ -24,7 +24,7 @@ import { groupBrandSeries, rankDiscoverySeries } from '../motion/brandStoryData'
 import { cinemaTemplates } from '../motion/cinemaTemplates';
 import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
 import { GameCommunityFeed } from '../motion/game/GameCommunityFeed';
-import { consumeCommunityTabRequest, hasUnseenCommunityItems } from '../motion/game/gameCommunityFeedData';
+import { clearCommunityTabRequest, consumeCommunityTabRequest, hasUnseenCommunityItems } from '../motion/game/gameCommunityFeedData';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { GameLeaderboards } from '../motion/game/GameLeaderboards';
@@ -1082,6 +1082,8 @@ export function ModeResourceShowcase({
   const communityChrome = useOptionalWorkspaceChrome();
   const [communityUnseen, setCommunityUnseen] = useState(() => hasUnseenCommunityItems());
   useEffect(() => { if (activeFilter === 'community') setCommunityUnseen(false); }, [activeFilter]);
+  // A request that has been answered must not steer the next visit (e.g. Explore → "View all" a few seconds later).
+  useEffect(() => { if (!active || mode.id !== 'game') clearCommunityTabRequest(); }, [active, mode.id]);
   const [activeSkillCategory, setActiveSkillCategory] = useState<SkillCategory | 'all'>('all');
   const [designQuery, setDesignQuery] = useState('');
   const [gameQuery, setGameQuery] = useState('');

@@ -397,7 +397,7 @@ export function requestCommunityTab(): void {
   try { globalThis.sessionStorage?.setItem(PENDING_TAB_KEY, '1'); } catch { /* Without storage the entry opens the game page on its default tab. */ }
 }
 
-let communityTabRequestedAt = 0;
+let communityTabRequestedAt = Number.NEGATIVE_INFINITY;
 
 /**
  * Whether an entry asked for the Community tab. The request is taken out of storage at once, and the answer stays
@@ -411,6 +411,11 @@ export function consumeCommunityTabRequest(now = Date.now()): boolean {
     }
   } catch { /* Without storage there is no request to honour. */ }
   return now - communityTabRequestedAt < 8000;
+}
+
+/** Forget an answered request once the game page is put away, so a later plain visit opens on its default tab. */
+export function clearCommunityTabRequest(): void {
+  communityTabRequestedAt = Number.NEGATIVE_INFINITY;
 }
 
 /** Posts to read next: the same topic first, then the same game platform, newest first within each. */

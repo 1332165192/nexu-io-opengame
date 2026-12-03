@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import feedData from './game-community-feed.json';
 import {
   COMMUNITY_FEED_TYPES,
+  clearCommunityTabRequest,
+  consumeCommunityTabRequest,
   communityEngagement,
   communityFeed,
   communityFeedFacet,
@@ -20,6 +22,7 @@ import {
   newestCommunityAddedAt,
   relatedCommunityGames,
   relatedCommunityPosts,
+  requestCommunityTab,
   type CommunityFeedItem,
 } from './gameCommunityFeedData';
 
@@ -230,5 +233,26 @@ describe('game community feed', () => {
     expect(communityDemoLikes(hot)).toBeGreaterThan(communityDemoLikes(quiet));
     const real = item({ id: 'real', engagement: { likes: 42, views: null, comments: null, readAt: '2026-12-02' } });
     expect(communityLikeBase(real, true)).toBe(42);
+  });
+});
+
+describe('Community tab request', () => {
+  it('stays answered while the page settles and is forgotten once the game page is put away', () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } };
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+    Object.defineProperty(globalThis, 'sessionStorage', { value: storage, configurable: true });
+    try {
+      clearCommunityTabRequest();
+      expect(consumeCommunityTabRequest(1_000)).toBe(false);
+      requestCommunityTab();
+      expect(consumeCommunityTabRequest(2_000)).toBe(true);
+      expect(consumeCommunityTabRequest(3_000)).toBe(true);
+      clearCommunityTabRequest();
+      expect(consumeCommunityTabRequest(4_000)).toBe(false);
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'sessionStorage', original);
+      else delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
+    }
   });
 });
