@@ -2085,7 +2085,11 @@ export function SuperAgentWorkspace({
     data: LeaderboardOrigin['data'];
   } | null>(null);
 
+  const playRequestSeqRef = useRef(0);
+
   const handlePlayGame = useCallback(async (game: GameCard, options?: { skipFeedSync?: boolean; leaderboardOrigin?: LeaderboardOrigin }) => {
+    const reqSeq = ++playRequestSeqRef.current;
+    ArtifactBrowserPane.preload?.();
     playedGamesRef.current.set(game.id, game);
     if (options?.leaderboardOrigin) {
       setActiveLeaderboardOrigin({ gameId: game.id, ...options.leaderboardOrigin });
@@ -2119,12 +2123,55 @@ export function SuperAgentWorkspace({
     };
 
     if (activeChat) {
+      const targetChatId = activeChat.id;
+      const wasPersisted = activeChat.artifacts.some(item => item.id === fullArtifact.id);
+      const wasOpen = openTabIds.includes(fullArtifact.id);
+      const prevActiveTabId = activeTabId;
+      const wasViewerOpen = viewerOpen;
+      // Open the trial viewer optimistically so slow chat persistence never delays iframe mount.
+      if (!wasPersisted) {
+        previewArtifactIdsRef.current.add(fullArtifact.id);
+        setPreviewArtifacts(prev => {
+          const next = prev.filter(item => item.id !== fullArtifact.id);
+          next.push(fullArtifact);
+          return next;
+        });
+      }
+      setOpenTabIds(prev => (prev.includes(fullArtifact.id) ? prev : [...prev, fullArtifact.id]));
+      setActiveTabId(fullArtifact.id);
+      setViewerOpen(true);
+      if (narrow) setViewerExpanded(true);
       try {
-        const res = await updateSuperAgentChat(activeChat.id, { addArtifact: patch });
+        const res = await updateSuperAgentChat(targetChatId, { addArtifact: patch });
+        // Drop stale responses if the user navigated to Home or another chat while persistence ran.
+        if (routedChatIdRef.current !== targetChatId) {
+          return artifactId;
+        }
+        if (!wasPersisted) {
+          previewArtifactIdsRef.current.delete(fullArtifact.id);
+          setPreviewArtifacts(prev => prev.filter(item => item.id !== fullArtifact.id));
+        }
         applyChatSnapshot(res.conversation, false);
-        setViewerOpen(true);
+        if (playRequestSeqRef.current === reqSeq) {
+          setViewerOpen(true);
+        }
         return artifactId;
       } catch (error) {
+        if (
+          routedChatIdRef.current === targetChatId
+          && !wasPersisted
+          && previewArtifactIdsRef.current.has(fullArtifact.id)
+        ) {
+          previewArtifactIdsRef.current.delete(fullArtifact.id);
+          setPreviewArtifacts(prev => prev.filter(item => item.id !== fullArtifact.id));
+          if (!wasOpen) {
+            setOpenTabIds(prev => prev.filter(id => id !== fullArtifact.id));
+            if (activeTabIdRef.current === fullArtifact.id && playRequestSeqRef.current === reqSeq) {
+              setActiveTabId(prevActiveTabId);
+              if (!wasViewerOpen) setViewerOpen(false);
+            }
+          }
+        }
         reportGameAction('play', 'failure', game);
         showToast(error instanceof Error ? error.message : t('Could not preview resource'));
         return null;
@@ -2142,9 +2189,10 @@ export function SuperAgentWorkspace({
     setViewerOpen(true);
     if (narrow) setViewerExpanded(true);
     return fullArtifact.id;
-  }, [activeChat, activeTabId, applyChatSnapshot, locale, narrow, previewArtifacts, showToast, syncExternalGame, t, viewerOpen]);
+  }, [activeChat, activeTabId, applyChatSnapshot, locale, narrow, openTabIds, previewArtifacts, showToast, syncExternalGame, t, viewerOpen]);
 
   const handleSwitchFeedGame = useCallback(async (game: GameCard) => {
+    playRequestSeqRef.current += 1;
     setActiveLeaderboardOrigin(null);
     playedGamesRef.current.set(game.id, game);
     if (game.source !== 'community') {
@@ -2567,6 +2615,7 @@ export function SuperAgentWorkspace({
   }, [active, requestedGameId, handlePlayGame]);
 
   const closeViewer = useCallback(() => {
+    playRequestSeqRef.current += 1;
     setPendingDeployArtifactId(null);
     setViewerExpanded(false);
     setViewerOpen(false);

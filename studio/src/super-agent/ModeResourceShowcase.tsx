@@ -1,7 +1,6 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { preconnect } from 'react-dom';
 import { blackFridayTemplates } from '../../../shared/black-friday-collection';
 import type { GalleryTemplate } from '../../../shared/catalog';
 import { designScenarios, isDesignScenario } from '../../../shared/design-project';
@@ -28,7 +27,11 @@ import { clearCommunityTabRequest, consumeCommunityTabRequest, hasUnseenCommunit
 import { getMotionSignedIn } from '../motion/trackingContext';
 import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { GameLeaderboards } from '../motion/game/GameLeaderboards';
-import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
+import {
+  isExternalEmbedRemixBlocked,
+  useExternalPlayableGames,
+  warmExternalGameOrigins,
+} from '../motion/game/externalPlayableGames';
 import { getRemixState, remixTemplateFor, setSkinSelection } from '../motion/game/gameSkins';
 import { GameSkinStrip } from './GameRemixPanel';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
@@ -43,6 +46,7 @@ import {
   genreLabels,
   isMarketGame,
   isTopEarningGame,
+  prefetchGameFrameUrl,
 } from '../motion/game/gameCatalog';
 import {
   localizedGameTitle,
@@ -98,9 +102,13 @@ import { fetchWorkspaceResources } from './superAgentClient';
 import { PublishTargets } from './PublishTargets';
 
 function preconnectGame(game: GameCard) {
-  if (!game.external?.embeddable) return;
-  const url = new URL(game.external.url);
-  if (url.protocol === 'https:') preconnect(url.origin);
+  if (game.external?.embeddable) {
+    warmExternalGameOrigins(game.external.url, { includeGameSubdomain: true });
+    return;
+  }
+  if (!game.external && game.source !== 'mine' && game.id) {
+    prefetchGameFrameUrl(game.id, { warm: false });
+  }
 }
 
 export type SuperAgentCreationModeId = 'coding' | 'design' | 'research' | 'visualization' | 'game' | 'website' | 'motion' | 'deck' | 'document' | 'image' | 'media' | 'audio';
@@ -1831,8 +1839,14 @@ export function ModeResourceShowcase({
           style={{ aspectRatio: coverAspectRatio }}
           aria-label={onPlayGame ? t('Try game: {title}', { title }) : t('Play {title}', { title })}
           disabled={game.multiplayer && !onPlayGame}
-          onPointerEnter={() => preconnectGame(game)}
-          onFocus={() => preconnectGame(game)}
+          onPointerEnter={() => {
+            onPreloadGameFeed?.();
+            preconnectGame(game);
+          }}
+          onFocus={() => {
+            onPreloadGameFeed?.();
+            preconnectGame(game);
+          }}
           onClick={() => {
             const position = sourceList.indexOf(game);
             playShowcaseGame(game, position >= 0 ? { position } : undefined);
@@ -2022,6 +2036,7 @@ export function ModeResourceShowcase({
             games={publishedGameTemplates}
             externalGames={externalPlayableGames}
             getTitle={game => localizedGameTitle(game, locale)}
+            onPreloadGameFeed={onPreloadGameFeed}
             onOpen={(game, leaderboardOrigin) => playShowcaseGame(game, { fromLeaderboard: true, leaderboardOrigin })}
             onRemix={game => {
               if (game.multiplayer || isExternalEmbedRemixBlocked(game.id)) return;
