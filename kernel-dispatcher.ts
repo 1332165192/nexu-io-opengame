@@ -1094,6 +1094,9 @@ export async function dispatchKernelTool(
         {
           action: args.action,
           ...(args.jobId ? { jobId: args.jobId } : {}),
+          ...(args.jobIds !== undefined ? { jobIds: args.jobIds } : {}),
+          ...(args.waitMs !== undefined ? { waitMs: args.waitMs } : {}),
+          ...(args.mode !== undefined ? { mode: args.mode } : {}),
           ...(args.requestId ? { requestId: args.requestId } : {}),
           ...(args.projectId ? { projectId: args.projectId } : {}),
           ...(args.conversationId ? { conversationId: args.conversationId } : {}),

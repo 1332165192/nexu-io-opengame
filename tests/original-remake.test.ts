@@ -146,10 +146,13 @@ test('hasOriginalRemakeIntent routes commercial/IP/de-templating requests away f
     '把这个模板一键翻新，去模板化重做',
     '帮我把这个游戏去 Cocos 重写',
     '这个模板直接用算不算侵权？',
+    '去模板化，不商用，但我要避免侵权',
+    '不商用，帮我去模板化避免版权风险',
     'Clean-room original remake for commercial release on WeChat',
     'Help me de-template this game so it is copyright-safe',
   ]) {
     assert.equal(hasOriginalRemakeIntent(positive), true, `Expected true for: ${positive}`);
+    assert.equal(hasOriginalRemakeIntent(positive, { isTemplateContext: true }), true, `Expected true on template for: ${positive}`);
   }
 
   // Commercial / store release prompts trigger remake ONLY in built-in template contexts, NOT on 0->1 scratch games
