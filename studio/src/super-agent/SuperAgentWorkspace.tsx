@@ -52,7 +52,7 @@ import {
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
-import { reportGameAction, reportGameClick } from '../motion/game/gameTracking';
+import { reportGameAction, reportGameClick, type LeaderboardOrigin } from '../motion/game/gameTracking';
 import { GameBuildWaitBanner, notifyBuildFinishedInBackground } from './GameBuildWait';
 import { buildWaitTitleFrom, finishedBuildPhase, updateBuildWait, useBuildWait, writeBuildWait } from './buildWaitStore';
 import { gatewayRequest } from '../motion/gatewayClient';
@@ -2071,8 +2071,19 @@ export function SuperAgentWorkspace({
     goPrevious: goPreviousFeedGame,
   } = gameFeed;
 
-  const handlePlayGame = useCallback(async (game: GameCard, options?: { skipFeedSync?: boolean }) => {
+  const [activeLeaderboardOrigin, setActiveLeaderboardOrigin] = useState<{
+    gameId: string;
+    id: LeaderboardOrigin['id'];
+    data: LeaderboardOrigin['data'];
+  } | null>(null);
+
+  const handlePlayGame = useCallback(async (game: GameCard, options?: { skipFeedSync?: boolean; leaderboardOrigin?: LeaderboardOrigin }) => {
     playedGamesRef.current.set(game.id, game);
+    if (options?.leaderboardOrigin) {
+      setActiveLeaderboardOrigin({ gameId: game.id, ...options.leaderboardOrigin });
+    } else if (!options?.skipFeedSync) {
+      setActiveLeaderboardOrigin(null);
+    }
     if (!options?.skipFeedSync) {
       syncExternalGame(game);
     }
@@ -2126,6 +2137,7 @@ export function SuperAgentWorkspace({
   }, [activeChat, activeTabId, applyChatSnapshot, locale, narrow, previewArtifacts, showToast, syncExternalGame, t, viewerOpen]);
 
   const handleSwitchFeedGame = useCallback(async (game: GameCard) => {
+    setActiveLeaderboardOrigin(null);
     playedGamesRef.current.set(game.id, game);
     if (game.source !== 'community') {
       void gameApi.play(game.id).then(updateGameRecord).catch(() => {});
@@ -3076,7 +3088,7 @@ export function SuperAgentWorkspace({
               setDraftSeed(null);
               onChangeRequestedMode?.(mode);
             }}
-            onPlayGame={game => void handlePlayGame(game)}
+            onPlayGame={(game, leaderboardOrigin) => void handlePlayGame(game, leaderboardOrigin ? { leaderboardOrigin } : undefined)}
             onDeployGame={game => void handleDeployGame(game)}
             onSurpriseMe={handleSurpriseMe}
             onPreloadGameFeed={() => { ArtifactBrowserPane.preload?.(); }}
@@ -3272,6 +3284,9 @@ export function SuperAgentWorkspace({
                 },
                 onSurpriseMe: handleSurpriseMe,
                 onGameUpdated: updateGameRecord,
+                leaderboardOrigin: activeLeaderboardOrigin && activeLeaderboardOrigin.gameId === gameFeed.currentGame?.id
+                  ? { id: activeLeaderboardOrigin.id, data: activeLeaderboardOrigin.data }
+                  : null,
               } : undefined}
               buildStartedAt={buildStartedAt}
               // Only a build running in this chat can be followed; a standalone preview has no chat to come back to.

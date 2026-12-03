@@ -3539,7 +3539,16 @@ server.listen(port, '127.0.0.1', () => {
     if (typeof status !== 'string' || !['building','ready','failed'].includes(status)) throw new GameError('Invalid game status');
     const { dir } = await this.locate(id, true), game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
     if (status === 'building' || status === 'failed') delete game.pristineTemplateCopy;
-    game.status = status as GameCard['status']; game.updatedAt = new Date().toISOString(); await this.save(id, game); return this.get(id);
+    // Re-confirming the current status, or delivering a pristine template copy as-is (draft -> ready with its files
+    // untouched), changes no content, so it keeps updatedAt: the studio reads updatedAt > createdAt as "the player
+    // actually made this game". Playable edits clear pristineTemplateCopy, so a changed copy still moves it.
+    const contentUnchanged = game.status === status || (status === 'ready' && game.pristineTemplateCopy === true);
+    if (!contentUnchanged) game.updatedAt = new Date().toISOString();
+    game.status = status as GameCard['status']; await this.save(id, game); return this.get(id);
+  }); }
+  async touch(id: string) { return this.mutate(async () => {
+    const { dir } = await this.locate(id, true), game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
+    game.updatedAt = new Date().toISOString(); await this.save(id, game);
   }); }
   async publish(id: string) { return this.mutate(async () => {
     const { dir } = await this.locate(id, true), validation = await this.validate(id);
