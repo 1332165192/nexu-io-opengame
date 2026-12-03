@@ -248,14 +248,15 @@ export class OidcService {
 
   async startLogin(
     returnTo?: string | null,
-    options: { prompt?: string | null; popup?: boolean; popupAttemptId?: string } = {},
+    options: { prompt?: string | null; statePrefix?: string; popup?: boolean; popupAttemptId?: string } = {},
   ): Promise<{
     authorizationUrl: string;
     state: string;
     txCookieValue: string;
   }> {
     const doc = await this.discover();
-    const state = randomBase64Url(24);
+    // An optional prefix lets the callback classify the attempt (e.g. silent sign-in) before reading any cookie.
+    const state = `${options.statePrefix ?? ''}${randomBase64Url(24)}`;
     const nonce = randomBase64Url(24);
     const txCookieValue = randomBase64Url(24);
     const { codeVerifier, codeChallenge } = generatePkcePair();
@@ -280,7 +281,9 @@ export class OidcService {
     authUrl.searchParams.set('nonce', nonce);
     authUrl.searchParams.set('code_challenge', codeChallenge);
     authUrl.searchParams.set('code_challenge_method', 'S256');
-    if (options.prompt && ['login', 'select_account', 'consent'].includes(options.prompt)) {
+    // `none` asks the identity provider to answer without any interaction: an existing OpenDesign session
+    // signs the user in silently, otherwise it returns `login_required` (see OIDC_CANCELLED_ERRORS).
+    if (options.prompt && ['none', 'login', 'select_account', 'consent'].includes(options.prompt)) {
       authUrl.searchParams.set('prompt', options.prompt);
     }
 

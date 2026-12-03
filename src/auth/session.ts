@@ -48,6 +48,15 @@ export function oidcIdTokenCacheKey(rawSessionToken: string): string {
   return `oidc:id_token:${sha256Hex(rawSessionToken)}`;
 }
 
+/**
+ * Marks a desktop-client session whose logout must also end the upstream OpenDesign session (OPEND-5726).
+ * Hosted Studio browser sessions never carry it: signing out of a sub-product keeps the OpenDesign website
+ * signed in (OPEND-6189 REQ-03).
+ */
+export function oidcEndSessionOnLogoutCacheKey(rawSessionToken: string): string {
+  return `oidc:end_session_on_logout:${sha256Hex(rawSessionToken)}`;
+}
+
 export function isHttpsOrigin(origin: string): boolean {
   try {
     return new URL(origin).protocol === 'https:';

@@ -12,6 +12,7 @@ import { Tooltip } from '../components/ui/Tooltip';
 import { languages, useI18n, type Locale } from '../i18n/I18n';
 import { setStudioTheme, useStudioThemePreference } from '../utils/studioTheme';
 import { exportDesktopDiagnosticBundle, getDesktopBridge, isDesktopApp } from '../utils/platformHost';
+import { useOdSilentSignInPending } from './odSilentSignIn';
 import { markHostedAccountSignedOut, useAccountSummary } from './AccountSettings';
 import { dispatchCloudSignOutAccountChanged } from '../utils/cloudRuntime';
 import { clickMethod, clickOption, trackStudioClick } from './editorTracking';
@@ -57,6 +58,7 @@ export function ApplicationAccountMenu({
   const { t, locale, setLocale } = useI18n();
   const brandKitEnabled = useCloudFeatureEnabled('brandKit');
   const desktopApp = isDesktopApp();
+  const silentSignInPending = useOdSilentSignInPending();
   const { account, refresh } = useAccountSummary();
   useEffect(() => {
     if (!account?.authMode) return;
@@ -100,9 +102,9 @@ export function ApplicationAccountMenu({
       if (!response.ok) throw new Error('Could not sign out');
       suppressOneTapAfterConfirmedLogout();
       markAuthenticatedSession(false);
+      markHostedAccountSignedOut();
       clearPrivateSwrCache();
       resetMotionTrackingIdentity();
-      markHostedAccountSignedOut();
       dispatchCloudSignOutAccountChanged();
     } catch {
       openSettings('account');
@@ -158,6 +160,8 @@ export function ApplicationAccountMenu({
 
   const avatarGlyph = signedIn ? (
     <AccountAvatar initial={avatarInitial} share={share} />
+  ) : silentSignInPending ? (
+    <span className="ui-skeleton om-avatar-skeleton" data-testid="od-silent-signin-avatar" />
   ) : (
     <>
       <RemixIcon className="om-default-avatar-icon om-default-avatar-icon-outline" name="user-3-line" size={14} />
@@ -166,7 +170,7 @@ export function ApplicationAccountMenu({
   );
 
   if (variant === 'sidebar') {
-    if (trackingPage && account && account.state !== 'signed-in') {
+    if (trackingPage && account && account.state !== 'signed-in' && !silentSignInPending) {
       return (
         <div className="om-app-sidebar-auth-row">
           <div className="om-app-sidebar-start-wrap">
@@ -214,7 +218,7 @@ export function ApplicationAccountMenu({
             onPointerEnter={() => preloadWorkspacePage('settings')}
             onFocus={() => preloadWorkspacePage('settings')}
           >
-            <span className="om-avatar" aria-hidden="true" data-round={signedIn || undefined}>
+            <span className="om-avatar" aria-hidden="true" data-round={signedIn || silentSignInPending || undefined}>
               {avatarGlyph}
             </span>
             <span className="om-app-sidebar-account-copy">
@@ -231,8 +235,8 @@ export function ApplicationAccountMenu({
   }
 
   // Not signed in: the avatar becomes the sign-in call to action. While the account loads the avatar stays, so it never flashes.
-  if (trackingPage && account && account.state !== 'signed-in') return <StartEntry account={account} trackingPage={trackingPage} openAccount={() => openSettings('account')} />;
-  return <Menu tooltip={t('Account menu')} modal={false} side="bottom" align="end" aria-label={t('Account menu')} className="om-account-menu om-selection-panel om-menu-panel" trigger={<Button variant="plain" type="button" className="om-nav-item om-account-trigger" aria-current={settings === 'account' || settings === 'subscription' ? 'page' : undefined} aria-label={t('Account menu')} onPointerEnter={() => preloadWorkspacePage('settings')} onFocus={() => preloadWorkspacePage('settings')}><span className="om-avatar" aria-hidden="true" data-round={signedIn || undefined}>{avatarGlyph}</span></Button>}>
+  if (trackingPage && account && account.state !== 'signed-in' && !silentSignInPending) return <StartEntry account={account} trackingPage={trackingPage} openAccount={() => openSettings('account')} />;
+  return <Menu tooltip={t('Account menu')} modal={false} side="bottom" align="end" aria-label={t('Account menu')} className="om-account-menu om-selection-panel om-menu-panel" trigger={<Button variant="plain" type="button" className="om-nav-item om-account-trigger" aria-current={settings === 'account' || settings === 'subscription' ? 'page' : undefined} aria-label={t('Account menu')} onPointerEnter={() => preloadWorkspacePage('settings')} onFocus={() => preloadWorkspacePage('settings')}><span className="om-avatar" aria-hidden="true" data-round={signedIn || silentSignInPending || undefined}>{avatarGlyph}</span></Button>}>
       {menuBody}
     </Menu>;
 }

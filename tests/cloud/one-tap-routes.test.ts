@@ -18,6 +18,7 @@ import {
   createAuthRoutes,
   createBrowserSession,
   createPat,
+  oidcIdTokenCacheKey,
   oneTapChallengeCookieName,
   oneTapSessionProofCacheKey,
   type AuthEnv,
@@ -1356,7 +1357,7 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
     assert.ok(extractCookieValue(c2ExchangeRes.headers.getSetCookie(), SESSION_COOKIE_NAME));
   });
 
-  it('ends the IdP session server-side with id_token_hint on OIDC logout and skips end-session for One Tap sessions without an id_token', async () => {
+  it('keeps the OpenDesign session on a hosted Studio logout and never exposes an end-session URL, with or without an id_token', async () => {
     const config = makeConfig();
     const store = new InMemoryAuthStore();
     const cache = new InMemoryAuthCache();
@@ -1423,7 +1424,9 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
     assert.equal(cbRes.status, 302);
     const oidcSessionToken = extractCookieValue(cbRes.headers.getSetCookie(), SESSION_COOKIE_NAME)!;
 
-    // 2. Logout ends the IdP session server-side with id_token_hint and never exposes endSessionUrl to the browser
+    // 2. A hosted Studio logout signs out of Studio only: the OpenDesign session stays (OPEND-6189 REQ-03), the
+    //    cached id_token is dropped and no endSessionUrl reaches the browser. Desktop-client logout still ends
+    //    the upstream session (see desktop-handoff.test.ts, OPEND-5726).
     const logoutRes = await app.request('/auth/logout', {
       method: 'POST',
       headers: {
@@ -1435,11 +1438,8 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
     const logoutPayload = (await logoutRes.json()) as { ok: boolean; endSessionUrl?: string };
     assert.equal(logoutPayload.ok, true);
     assert.equal(logoutPayload.endSessionUrl, undefined);
-    assert.equal(endSessionCalls.length, 1);
-    const endUrl = endSessionCalls[0]!;
-    assert.equal(endUrl.origin + endUrl.pathname, 'https://amr-api.open-design.ai/oauth/end-session');
-    assert.equal(endUrl.searchParams.get('id_token_hint'), issuedIdToken);
-    assert.equal(endUrl.searchParams.get('od_onetap_suppress'), null, 'Must not append od_onetap_suppress to end_session_endpoint');
+    assert.equal(endSessionCalls.length, 0);
+    assert.equal(await cache.get(oidcIdTokenCacheKey(oidcSessionToken)), null);
 
     // 3. Session created without OIDC id_token (e.g. One Tap) does NOT call end_session_endpoint
     const noIdTokenConfig = makeConfig();
@@ -1460,7 +1460,7 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
     assert.equal(oneTapLogout.status, 200);
     const oneTapPayload = (await oneTapLogout.json()) as { ok: boolean; endSessionUrl?: string };
     assert.equal(oneTapPayload.endSessionUrl, undefined);
-    assert.equal(endSessionCalls.length, 1);
+    assert.equal(endSessionCalls.length, 0);
   });
 
   it('attributes One Tap tracking only to the live session, never to a browser-claimed user id, across guest->login, A->B switch and logout', async () => {
