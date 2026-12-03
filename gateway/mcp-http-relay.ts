@@ -3,6 +3,7 @@ import { RuntimeEnv, runtimeEnv } from '../shared/runtime-env.ts';
 
 const mcpUrl = runtimeEnv.raw('mcpUrl');
 const mcpToken = runtimeEnv.raw('mcpToken');
+const callerSurface = (process.env.OPENGAME_CALLER_SURFACE || process.env.OPENMOTION_CALLER_SURFACE || '').trim();
 
 if (!mcpUrl || !mcpToken) {
   process.stderr.write(`mcp-http-relay requires ${RuntimeEnv.nameOf('mcpUrl')} and ${RuntimeEnv.nameOf('mcpToken')}\n`);
@@ -31,6 +32,7 @@ async function forwardLine(line: string) {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${mcpToken}`,
+        ...(callerSurface ? { 'X-OpenGame-Caller-Surface': callerSurface } : {}),
       },
       body: JSON.stringify(payload),
     });

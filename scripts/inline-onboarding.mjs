@@ -11,6 +11,7 @@ import {
   normalizeOnboardingLanguage,
   renderInlineOnboardingDocument,
 } from '../shared/inline-onboarding-renderer.ts';
+import { isKernelLegacyExplicit } from '../shared/kernel-mode.ts';
 
 // A current host can render this read-only production view without loading a
 // new MCP tool. Domain work continues through the installation's existing CLI.
@@ -54,7 +55,7 @@ export async function renderInlineOnboarding({ appRoot, output, language = 'en',
       templateIds: [...rendered.templateIds], language: rendered.language,
       welcomeMarkdown: welcomeMarkdown(rendered.language),
       publicationRequired: false, nativeMcpSessionVerified: false,
-      presentation: { tool: 'openmotion_show_template_recommendations', arguments: { templateIds, language: rendered.language, onboarding: true } },
+      presentation: { tool: isKernelLegacyExplicit() ? 'openmotion_show_template_recommendations' : 'opendesign_show_templates', arguments: { templateIds, language: rendered.language, onboarding: true } },
       instructions: onboardingPresentationInstructions('native_required') };
   }
   await mkdir(path.dirname(output), { recursive: true });

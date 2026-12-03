@@ -9,11 +9,12 @@ export interface UseNearViewportOptions {
 /** Keep metadata work out of long off-screen asset/composition lists (and hibernate while hidden). */
 export function useNearViewport(
   element: Element | null,
-  enabled = true,
+  enabledOrMargin: boolean | string = true,
   options?: UseNearViewportOptions,
 ) {
+  const enabled = enabledOrMargin !== false;
   const rootSelector = options?.rootSelector;
-  const rootMargin = options?.rootMargin ?? "80px";
+  const rootMargin = typeof enabledOrMargin === "string" ? enabledOrMargin : options?.rootMargin ?? "80px";
   const [visible, setVisible] = useState(() => enabled && typeof IntersectionObserver === "undefined");
   useEffect(() => {
     if (!enabled || !element) {

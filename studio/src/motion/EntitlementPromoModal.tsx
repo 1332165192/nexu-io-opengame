@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
+import { StudioToastViewport } from '../components/StudioToastViewport';
+import { useToast } from '../hooks/useToast';
 import { useI18n } from '../i18n/I18n';
-import { buildLoginUrl } from './AccountSettings';
+import { isDesktopApp } from '../utils/platformHost';
+import { buildLoginUrl, syncHostedAccountAfterSignIn } from './AccountSettings';
+import { clearAuthPendingDraft, saveAuthPendingDraft, type AuthPendingDraft } from './authRecoveryStore';
 import { campaignPricingUrl, newCampaignEntryId, productCampaignSource, useBlackFridayActive } from './campaignAttribution';
 import {
   entitlementAttributionFields,
@@ -11,6 +15,7 @@ import {
   type EntitlementModalMode,
 } from './entitlementModalBus';
 import { PromoClip, usePromoPlayback } from './EntitlementPromoMedia';
+import { cancelActiveAuthPopup, createAuthPopupAttemptId, openAuthPopup } from './popupAuth';
 import { trackMotion } from './tracking';
 import './EntitlementPromoModal.css';
 
@@ -56,8 +61,14 @@ export interface EntitlementPromoModalProps {
   entryId?: string;
   attribution?: EntitlementAttributionContext;
   returnTo?: string;
+  preferPopup?: boolean;
+  pendingRedirectDraft?: Omit<AuthPendingDraft, 'returnTo' | 'idempotencyKey' | 'savedAt' | 'homeDraftSnapshot'>;
+  onAuthSuccess?: () => void | Promise<void>;
+  onCompleted?: () => void;
   onClose: () => void;
 }
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export function EntitlementPromoModal({
   open,
@@ -66,42 +77,85 @@ export function EntitlementPromoModal({
   entryId: initialEntryId,
   attribution,
   returnTo,
+  preferPopup = false,
+  pendingRedirectDraft,
+  onAuthSuccess,
+  onCompleted,
   onClose,
 }: EntitlementPromoModalProps) {
   const { t, locale } = useI18n();
+  const toast = useToast();
   const blackFridayActive = useBlackFridayActive();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const mountedRef = useRef(true);
+  const signInCommittedRef = useRef(false);
+  const activeAttemptIdRef = useRef<string | null>(null);
   const [entryId, setEntryId] = useState(() => initialEntryId ?? newCampaignEntryId());
+  const mountedKeyRef = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const playable = usePromoPlayback(dialogRef, open);
   const attrFields = entitlementAttributionFields(attribution);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      activeAttemptIdRef.current = null;
+      cancelActiveAuthPopup();
+    };
+  }, []);
+
+  // Promote native <dialog> to the top layer before first paint so opening avoids a blank frame and double layout.
+  useIsomorphicLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open) {
-      const nextEntry = initialEntryId ?? newCampaignEntryId();
-      setEntryId(nextEntry);
       if (!dialog.open) dialog.showModal();
-      void trackMotion('surface_view', {
-        page_name: 'studio',
-        area: 'entitlement_modal',
-        element: 'modal',
-        hook_id: hookId,
-        entry_id: nextEntry,
-        ...attrFields,
-      });
-    } else {
-      if (dialog.open) dialog.close();
-      setBusy(false);
+    } else if (dialog.open) {
+      dialog.close();
     }
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      mountedKeyRef.current = null;
+      setBusy(false);
+      return;
+    }
+    const openKey = `${mode}:${hookId}:${initialEntryId ?? ''}`;
+    let nextEntry = entryId;
+    if (mountedKeyRef.current !== null && mountedKeyRef.current !== openKey) {
+      nextEntry = initialEntryId ?? newCampaignEntryId();
+      if (nextEntry !== entryId) setEntryId(nextEntry);
+    }
+    mountedKeyRef.current = openKey;
+    void trackMotion('surface_view', {
+      page_name: 'studio',
+      area: 'entitlement_modal',
+      element: 'modal',
+      hook_id: hookId,
+      entry_id: nextEntry,
+      ...attrFields,
+    });
   }, [open, mode, hookId, initialEntryId]);
 
   if (!open) return null;
 
   const isGuest = mode === 'guest';
-  const renderClip = (file: string, priority: 'high' | 'auto' | 'low' = 'auto', slot = file) => (
-    <PromoClip src={mediaUrl(file)} slot={slot} playable={playable.has(slot)} priority={priority} />
+  const renderClip = (
+    file: string,
+    priority: 'high' | 'auto' | 'low' = 'auto',
+    slot = file,
+    tier?: 'high' | 'auto' | 'low',
+  ) => (
+    <PromoClip
+      src={mediaUrl(file)}
+      slot={slot}
+      playable={playable.has(slot)}
+      staggerRank={playable.get(slot) ?? 0}
+      priority={priority}
+      tier={tier}
+    />
   );
 
   const handleClose = () => {
@@ -113,6 +167,14 @@ export function EntitlementPromoModal({
       entry_id: entryId,
       ...attrFields,
     });
+    // If popup sign-in has already succeeded and is finishing its async replay, close
+    // visually without firing onAuthCancel / cancelling the committed login.
+    if (signInCommittedRef.current) {
+      (onCompleted ?? onClose)();
+      return;
+    }
+    activeAttemptIdRef.current = null;
+    cancelActiveAuthPopup();
     onClose();
   };
 
@@ -128,7 +190,101 @@ export function EntitlementPromoModal({
       ...attrFields,
     });
     if (isGuest) {
-      window.location.assign(buildLoginUrl(returnTo, { hookId, entryId }));
+      const fullPageUrl = buildLoginUrl(returnTo, { hookId, entryId });
+      if (preferPopup && !isDesktopApp()) {
+        const attemptId = createAuthPopupAttemptId();
+        activeAttemptIdRef.current = attemptId;
+        let sessionAnnounced = false;
+        const popupUrl = buildLoginUrl(returnTo, { hookId, entryId, popup: true, popupAttemptId: attemptId });
+        void openAuthPopup(popupUrl, {
+          attemptId,
+          verifySessionOnClose: async () => {
+            const ok = Boolean(await syncHostedAccountAfterSignIn());
+            // If the modal closed or a retry superseded this attempt while `/account/summary`
+            // was in flight, still broadcast the live session so the shell never stalls in a
+            // half-signed-in split-brain state.
+            if (ok && (!mountedRef.current || activeAttemptIdRef.current !== attemptId)) {
+              sessionAnnounced = true;
+              clearAuthPendingDraft();
+              window.dispatchEvent(new Event('motion:account-changed'));
+            }
+            return ok;
+          },
+          onPopupDisconnected: () => {
+            if (mountedRef.current && activeAttemptIdRef.current === attemptId && !signInCommittedRef.current) {
+              setBusy(false);
+            }
+          },
+        }).then(async (outcome) => {
+          if (outcome.kind === 'blocked') {
+            if (!mountedRef.current || activeAttemptIdRef.current !== attemptId) return;
+            activeAttemptIdRef.current = null;
+            // Popup blocked by browser or mobile WebView: persist fallback draft ONLY now
+            // right before full-page redirect so WorkspaceFrame never races with a live popup.
+            if (pendingRedirectDraft) {
+              saveAuthPendingDraft({
+                ...pendingRedirectDraft,
+                returnTo,
+                autoResume: true,
+              });
+            }
+            window.location.assign(fullPageUrl);
+            return;
+          }
+          if (outcome.kind === 'success') {
+            signInCommittedRef.current = true;
+            const account = outcome.verifiedViaSession
+              ? true
+              : Boolean(await syncHostedAccountAfterSignIn());
+            if (!account) {
+              signInCommittedRef.current = false;
+              if (mountedRef.current && activeAttemptIdRef.current === attemptId) {
+                activeAttemptIdRef.current = null;
+                setBusy(false);
+                toast.showToast(t('Sign-in failed. Please try again or choose another sign-in method.'), 'error');
+              }
+              return;
+            }
+            if (!sessionAnnounced) {
+              sessionAnnounced = true;
+              clearAuthPendingDraft();
+              // Always dispatch `motion:account-changed` once a session is live — even if the
+              // user closed the modal while `/account/summary` was in-flight — so the shell
+              // never stalls in a half-signed-in state. Firing it BEFORE `onAuthSuccess` lets
+              // GameFeedStage / GameStudio advance their accountEpoch first so the replayed
+              // mutation commits cleanly into the new epoch without being wiped or double-counted.
+              window.dispatchEvent(new Event('motion:account-changed'));
+            }
+            if (activeAttemptIdRef.current === attemptId || signInCommittedRef.current) {
+              try {
+                await onAuthSuccess?.();
+              } catch {
+                // Resume callbacks surface their own user feedback; still finish closing the modal.
+              }
+            }
+            if (!mountedRef.current || activeAttemptIdRef.current !== attemptId) return;
+            activeAttemptIdRef.current = null;
+            setBusy(false);
+            (onCompleted ?? onClose)();
+            return;
+          }
+          if (!mountedRef.current || activeAttemptIdRef.current !== attemptId) return;
+          activeAttemptIdRef.current = null;
+          setBusy(false);
+          if (outcome.kind === 'error' || outcome.kind === 'timeout') {
+            toast.showToast(t('Sign-in failed. Please try again or choose another sign-in method.'), 'error');
+          }
+        });
+        return;
+      }
+      if (pendingRedirectDraft) {
+        saveAuthPendingDraft({
+          ...pendingRedirectDraft,
+          returnTo,
+          autoResume: true,
+        });
+      }
+      window.location.assign(fullPageUrl);
       return;
     }
     markExternalCheckoutPending(hookId, entryId, attribution);
@@ -145,9 +301,9 @@ export function EntitlementPromoModal({
         {[...list, ...list].map((item, idx) => (
           <div className="om-epm-tile" key={`${side}-${idx}`}>
             {item.v ? (
-              renderClip(item.v, 'low', `${side}-${idx}`)
+              renderClip(item.v, 'low', `${side}-${idx}`, 'low')
             ) : (
-              <img src={mediaUrl(item.i!)} alt="" loading="lazy" fetchPriority="low" />
+              <img src={mediaUrl(item.i!)} alt="" loading="lazy" fetchPriority="low" decoding="async" />
             )}
             <span className="om-epm-chip">{t(item.c)}</span>
           </div>
@@ -157,6 +313,8 @@ export function EntitlementPromoModal({
   );
 
   return (
+    <>
+    <StudioToastViewport toasts={toast.toasts} dismissToast={toast.dismissToast} />
     <dialog
       ref={dialogRef}
       className="om-epm-dialog"
@@ -186,9 +344,9 @@ export function EntitlementPromoModal({
                           <span>{t('Create your first game, website, or motion video in one prompt')}</span>
                         </div>
                         <div className="om-epm-fan">
-                          <img src={mediaUrl('graphic-1.webp')} alt="" />
-                          <img src={mediaUrl('game-setting-cyberpunk.webp')} alt="" />
-                          <img src={mediaUrl('graphic-2.webp')} alt="" />
+                          <img src={mediaUrl('graphic-1-thumb.webp')} width={58} height={72} fetchPriority="high" decoding="async" alt="" />
+                          <img src={mediaUrl('card-media.webp')} width={58} height={72} fetchPriority="high" decoding="async" alt="" />
+                          <img src={mediaUrl('strip-image-thumb.webp')} width={58} height={72} fetchPriority="high" decoding="async" alt="" />
                         </div>
                       </div>
                     ) : null
@@ -203,22 +361,22 @@ export function EntitlementPromoModal({
 
                 <div className="om-epm-grid">
                   <div className="om-epm-card">
-                    <div className="om-epm-vis">{renderClip('hadal-play.mp4', 'high')}</div>
+                    <div className="om-epm-vis">{renderClip('hadal-play.mp4', 'high', 'hadal-play.mp4', 'high')}</div>
                     <h4>{t('Playable games')}</h4>
                     <p>{t('One prompt, playable on mobile')}</p>
                   </div>
                   <div className="om-epm-card">
-                    <div className="om-epm-vis"><img className="om-epm-kb" src={mediaUrl('card-media.webp')} fetchPriority="high" loading="lazy" alt="" /></div>
+                    <div className="om-epm-vis"><img className="om-epm-kb" src={mediaUrl('card-media.webp')} fetchPriority="high" decoding="async" alt="" /></div>
                     <h4>{t('Images, video & audio')}</h4>
                     <p>{t('Covers, characters, promos & music')}</p>
                   </div>
                   <div className="om-epm-card">
-                    <div className="om-epm-vis">{renderClip('top1-figma.mp4')}</div>
+                    <div className="om-epm-vis">{renderClip('top1-figma.mp4', 'auto', 'top1-figma.mp4', 'high')}</div>
                     <h4>{t('Remix viral videos')}</h4>
                     <p>{t('Paste a link to recreate & export MP4')}</p>
                   </div>
                   <div className="om-epm-card">
-                    <div className="om-epm-vis is-crop">{renderClip('happy-faces-landing-page.webm')}</div>
+                    <div className="om-epm-vis is-crop">{renderClip('happy-faces-landing-page.webm', 'auto', 'happy-faces-landing-page.webm', 'high')}</div>
                     <h4>{t('Prototypes & websites')}</h4>
                     <p>{t('Build and share with one click')}</p>
                   </div>
@@ -230,11 +388,11 @@ export function EntitlementPromoModal({
                         <span>{t('Code')}</span>
                       </div>
                       <div className="om-epm-strip-cell">
-                        <img className="om-epm-kb" src={mediaUrl('strip-image-thumb.webp')} loading="lazy" alt="" />
+                        <img className="om-epm-kb" src={mediaUrl('strip-image-thumb.webp')} decoding="async" alt="" />
                         <span>{t('Image')}</span>
                       </div>
                       <div className="om-epm-strip-cell">
-                        {renderClip('spotify-next-level.mp4')}
+                        {renderClip('spotify-next-level.mp4', 'auto', 'spotify-next-level.mp4', 'high')}
                         <span>{t('Video')}</span>
                       </div>
                       <div className="om-epm-strip-cell om-epm-strip-audio">
@@ -257,22 +415,22 @@ export function EntitlementPromoModal({
                   </div>
 
                   <div className="om-epm-card is-res">
-                    <div className="om-epm-vis">{renderClip('themes-animated-gallery.webm')}</div>
+                    <div className="om-epm-vis">{renderClip('themes-animated-gallery.webm', 'auto', 'themes-animated-gallery.webm', 'auto')}</div>
                     <h4><span className="om-epm-num">291</span> {t('Motion templates')}</h4>
                     <p>{t('Ready to edit & export')}</p>
                   </div>
                   <div className="om-epm-card is-res">
-                    <div className="om-epm-vis">{renderClip('blurry-text-spin.webm')}</div>
+                    <div className="om-epm-vis">{renderClip('blurry-text-spin.webm', 'auto', 'blurry-text-spin.webm', 'auto')}</div>
                     <h4><span className="om-epm-num">104</span> {t('Skills')}</h4>
                     <p>{t('Guided Agent workflows')}</p>
                   </div>
                   <div className="om-epm-card is-res">
-                    <div className="om-epm-vis">{renderClip('animated-ui-kit.webm')}</div>
+                    <div className="om-epm-vis">{renderClip('animated-ui-kit.webm', 'auto', 'animated-ui-kit.webm', 'auto')}</div>
                     <h4><span className="om-epm-num">890+</span> {t('Creative assets')}</h4>
                     <p>{t('Motion components & clips')}</p>
                   </div>
                   <div className="om-epm-card is-res">
-                    <div className="om-epm-vis">{renderClip('type-trail.webm')}</div>
+                    <div className="om-epm-vis">{renderClip('type-trail.webm', 'auto', 'type-trail.webm', 'auto')}</div>
                     <h4><span className="om-epm-num">100+</span> {t('Brand Kit')}</h4>
                     <p>{t('Colors, typography & logos')}</p>
                   </div>
@@ -282,5 +440,6 @@ export function EntitlementPromoModal({
         </div>
       </div>
     </dialog>
+    </>
   );
 }

@@ -40,6 +40,7 @@ import type { WorkspaceChrome } from './WorkspaceChromeContext';
 import { useAccountSummary } from './AccountSettings';
 import { hasEntitlementModalListeners, openEntitlementModal, useCloudWebMode } from './entitlementModalBus';
 import { isDesktopApp } from '../utils/platformHost';
+import '../../../packages/design-system/studio/mcp.css';
 import './McpConnectionPage.css';
 
 const cloudFaqQuestions = new Set<string>([
@@ -176,8 +177,10 @@ export function McpConnectionPage({
   const signedOut = account?.state === 'signed-out';
   const [galleryPosition] = useState(readMcpGalleryPosition);
   const example = (route ?? localRoute).mcpExample;
+  const availableCloudTools = new Set(info?.tools.map(tool => tool.name));
   const matchedExample = example
-    ? mcpScenarios.find(item => item.id === example) ?? (httpTransport && cloudMcpCapabilities.find(item => item.id === example)) ?? mcpCapabilities.find(item => item.id === example)
+    ? (httpTransport ? [...cloudMcpCapabilities, ...mcpScenarios, ...mcpCapabilities] : [...mcpScenarios, ...mcpCapabilities])
+      .find(item => item.id === example && (!httpTransport || item.tools.every(tool => availableCloudTools.has(tool))))
     : undefined;
 
   useEffect(() => {
@@ -254,8 +257,8 @@ export function McpConnectionPage({
     }
   }
 
-  const copyCreation = (text: string, includeSetup: boolean, kind: 'starter' | 'capability_example', capability: string) =>
-    copy(includeSetup ? `${examplePrompt}\n\n${t(text)}` : t(text), { kind, capability, includesSetup: includeSetup });
+  const capabilityPrompt = (item: { prompt: string; remixPrompt?: string }) =>
+    item.remixPrompt ? `${t(item.prompt)}\n\n${t(item.remixPrompt)}` : t(item.prompt);
 
   const copyCapability = async (item: (typeof mcpCapabilities)[number] | (typeof cloudMcpCapabilities)[number] | (typeof mcpScenarios)[number]) => {
     let instruction: string;
@@ -286,7 +289,9 @@ export function McpConnectionPage({
     } else if (item.id === 'platform-export') {
       instruction = platformExportExample(locale, info ?? undefined);
     } else {
-      await copyCreation(item.prompt, item.id !== 'media', 'capability_example', item.id);
+      const includesSetup = item.id !== 'media';
+      const prompt = capabilityPrompt(item);
+      await copy(includesSetup ? `${examplePrompt}\n\n${prompt}` : prompt, { kind: 'capability_example', capability: item.id, includesSetup });
       return;
     }
     setManualScenario(null);
@@ -620,7 +625,7 @@ export function McpConnectionPage({
             </div>
             <h2 className="om-subtitle">{t(matchedExample.title)}</h2>
             <p className="om-muted">{t(matchedExample.description)}</p>
-            <pre className="om-code-block">{t(matchedExample.prompt)}</pre>
+            <pre className="om-code-block">{capabilityPrompt(matchedExample)}</pre>
             <div className="om-control-row">
               <Button
                 variant="ghost"

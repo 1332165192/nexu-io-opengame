@@ -2,7 +2,8 @@ import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PILOT_RUNTIME_ID, type AgentRuntimeInfo } from '../../../shared/agent-runtimes';
-import type { AgentModel, LocalAgent } from '../../../shared/local-agents';
+import { useExternalAgentSetupAvailable } from '../utils/cloudFeatures';
+import { agentSupportsOpenMotionTools, type AgentModel, type LocalAgent } from '../../../shared/local-agents';
 import type { SuperAgentEngine } from '../../../shared/super-agent';
 import { Popover } from '../components/ui/Popover';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -149,6 +150,7 @@ export function AgentModelPicker({
   runtimes,
   runtimeOnline,
   engineChoices,
+  noRunnableAgent = false,
   browsingEngine,
   inspectingEngine,
   onBrowseEngine,
@@ -156,6 +158,8 @@ export function AgentModelPicker({
   onOpenRuntimeSettings,
   onOpenAgentSettings,
   modelLocked,
+  mediaToolsExpected = true,
+  side = 'top',
 }: {
   open: boolean;
   onOpenChange: (next: boolean) => void;
@@ -168,12 +172,17 @@ export function AgentModelPicker({
   runtimes?: AgentRuntimeInfo[];
   runtimeOnline: boolean;
   engineChoices: EngineChoice[];
+  /** Nothing can run here: show a neutral placeholder instead of an uninstalled Agent. */
+  noRunnableAgent?: boolean;
   browsingEngine: SuperAgentEngine;
   inspectingEngine: SuperAgentEngine | null;
   onBrowseEngine: (engine: SuperAgentEngine) => void;
   onChangeSelection: (next: AgentSelection) => void;
   onOpenRuntimeSettings?: () => void;
   onOpenAgentSettings: () => void;
+  /** False when the current conversation runs without media tools (for example coding mode). */
+  mediaToolsExpected?: boolean;
+  side?: 'top' | 'bottom';
 }) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<string>(() => browsingEngine);
@@ -198,10 +207,16 @@ export function AgentModelPicker({
 
   const selectedModelMeta = activeAgent?.models.find(m => m.id === selection.model);
   const selectedModelReasoning = selectedModelMeta?.reasoning ?? [];
-  const activeReasoningMatched = matchSupportedReasoning(selectedModelReasoning, selection.reasoning);
+  const explicitReasoning = selection.reasoning && selection.reasoning !== 'default'
+    ? selection.reasoning
+    : null;
+  const activeReasoningMatched = selectedModelMeta
+    ? matchSupportedReasoning(selectedModelReasoning, selection.reasoning)
+    : explicitReasoning;
 
   // The cloud offers one runtime with one Agent, so only its models are shown (OPEND-5964).
-  const cloud = activeRuntime?.id === PILOT_RUNTIME_ID;
+  const externalAgentSetup = useExternalAgentSetupAvailable();
+  const cloud = activeRuntime?.id === PILOT_RUNTIME_ID || !externalAgentSetup;
   const activeProviderRef = { id: activeAgent?.icon ?? selection.engine, custom: false };
   const triggerPrimaryLabel = selectedModelMeta?.label
     ?? (selection.model !== 'default' ? selection.model : activeAgent?.label ?? selection.engine);
@@ -269,6 +284,14 @@ export function AgentModelPicker({
       onOpenChange(false);
     }
   };
+
+  // Engines without OpenMotion tools never reach the sign-in / upgrade cards, so offer the
+  // closest ready engine that does (Codex first, then Claude Code, then OpenCode, then any ACP Agent).
+  const mediaReadyChoice = useMemo(() => {
+    const preferred = ['codex', 'claude', 'opencode'];
+    const ready = engineChoices.filter(item => item.ready && agentSupportsOpenMotionTools(item.agent ?? { id: item.id }));
+    return preferred.map(id => ready.find(item => item.id === id)).find(Boolean) ?? ready[0];
+  }, [engineChoices]);
 
   const selectThinkingLevel = (engine: SuperAgentEngine, modelId: string, level: string) => {
     onChangeSelection({
@@ -344,7 +367,7 @@ export function AgentModelPicker({
     <Popover
       open={open}
       onOpenChange={onOpenChange}
-      side="top"
+      side={side}
       align="start"
       initialFocus={false}
       aria-label={t('Agent & model')}
@@ -360,20 +383,25 @@ export function AgentModelPicker({
               ? t('Start a new conversation to use another model')
               : cloud
                 ? triggerPrimaryLabel
-                : activeReasoningMatched
-              ? `${activeAgent?.label ?? selection.engine} · ${triggerPrimaryLabel} · ${formatReasoningLabel(activeReasoningMatched, t)}`
-              : `${activeAgent?.label ?? selection.engine} · ${triggerPrimaryLabel}`
+                : noRunnableAgent
+                  ? t('Connect Agent')
+                  : activeReasoningMatched
+                    ? `${activeAgent?.label ?? selection.engine} · ${triggerPrimaryLabel} · ${formatReasoningLabel(activeReasoningMatched, t)}`
+                    : `${activeAgent?.label ?? selection.engine} · ${triggerPrimaryLabel}`
           }
+          data-unavailable={noRunnableAgent || undefined}
         >
-          <span className="om-sa-model-avatar" data-engine={selection.engine} aria-hidden="true">
+          {noRunnableAgent ? (
+            <span className="om-sa-model-avatar" aria-hidden="true"><RemixIcon name="plug-line" size={14} /></span>
+          ) : <span className="om-sa-model-avatar" data-engine={selection.engine} aria-hidden="true">
             {selection.model !== 'default' ? (
               <ModelAvatar name={triggerPrimaryLabel} modelId={selection.model} provider={activeProviderRef} />
             ) : (
               <ProviderAvatar name={activeAgent?.label ?? selection.engine} provider={activeProviderRef} />
             )}
-          </span>
-          <span className="om-sa-model-trigger-name">{triggerPrimaryLabel}</span>
-          {triggerSecondaryLabel && (
+          </span>}
+          <span className="om-sa-model-trigger-name">{noRunnableAgent ? t('Connect Agent') : triggerPrimaryLabel}</span>
+          {!noRunnableAgent && triggerSecondaryLabel && (
             <span className="om-sa-model-trigger-sub" data-tone={triggerSecondaryTone}>
               {triggerSecondaryLabel}
             </span>
@@ -456,7 +484,9 @@ export function AgentModelPicker({
               const isTabActive = !isFavoritesTab && activeRailChoice?.id === choice.id;
               const isCurrentEngine = selection.engine === choice.id;
               const statusHint = choice.ready
-                ? choice.label
+                ? !mediaToolsExpected || agentSupportsOpenMotionTools(choice.agent ?? { id: choice.id })
+                  ? choice.label
+                  : `${choice.label} · ${t('Can’t generate AI media')}`
                 : `${choice.label} · ${
                     !runtimeOnline
                       ? t('Runtime offline')
@@ -618,7 +648,7 @@ export function AgentModelPicker({
                   {!choice.ready ? (
                     <div className="om-sa-model-unavailable">
                       <p className="om-muted">
-                        {cloud && !runtimeOnline
+                        {!externalAgentSetup || (cloud && !runtimeOnline)
                           ? t('Cloud models are temporarily unavailable.')
                           : !runtimeOnline
                           ? t('This runtime is currently offline.')
@@ -626,9 +656,42 @@ export function AgentModelPicker({
                             ? t('Not installed')
                             : t('Sign-in required')}
                       </p>
+                      {externalAgentSetup && <Button
+                        variant="plain"
+                        type="button"
+                        className="om-sa-model-empty-cta"
+                        onClick={() => {
+                          onOpenChange(false);
+                          (!runtimeOnline && onOpenRuntimeSettings ? onOpenRuntimeSettings : onOpenAgentSettings)();
+                        }}
+                      >
+                        <RemixIcon name="plug-line" size={13} />
+                        <span>{t('Connect Agent')}</span>
+                      </Button>}
                     </div>
                   ) : (
                     <>
+                      {mediaToolsExpected && !agentSupportsOpenMotionTools(choice.agent ?? { id: choice.id }) && (
+                        <div className="om-sa-model-capability-note" data-agent-capability="no-media-tools">
+                          <RemixIcon name="information-fill" size={14} aria-hidden="true" />
+                          <span>
+                            {mediaReadyChoice
+                              ? t('This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.', { agent: mediaReadyChoice.label })
+                              : t('This Agent can’t generate AI images, video or audio here. Switch to Codex, Claude Code or OpenCode to create media.')}
+                          </span>
+                          {mediaReadyChoice && (
+                            <Button
+                              variant="plain"
+                              type="button"
+                              className="om-sa-model-capability-action"
+                              data-agent-capability-action="switch"
+                              onClick={() => selectModel(mediaReadyChoice, null)}
+                            >
+                              {t('Switch to {agent}', { agent: mediaReadyChoice.label })}
+                            </Button>
+                          )}
+                        </div>
+                      )}
                       {showDefaultRow && (
                         <div className="om-sa-model-row" data-active={isDefaultSelected || undefined}>
                           <Button

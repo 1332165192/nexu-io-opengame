@@ -6,7 +6,7 @@
  * and the conversation shows the delivery card; otherwise the game's state stays as it was.
  */
 import { createHash } from 'node:crypto';
-import { listShelfFiles, SHELF_GAME_ENTRY, type ShelfClient, type ShelfFileEntry } from '../shelf/client.ts';
+import { listShelfFiles, SHELF_ATTACHMENTS_DIR, SHELF_GAME_ENTRY, type ShelfClient, type ShelfFileEntry } from '../shelf/client.ts';
 
 export type PilotDeliveryGames = {
   /** The game's Shelf project and the file-list digest recorded at its last delivery. */
@@ -32,10 +32,16 @@ export const PILOT_DELIVERY_NOTICES = {
   'no-entry': `This turn did not produce a playable game: ${SHELF_GAME_ENTRY} is missing from the game files.`,
 } as const;
 
-/** A digest of a file list that changes when any file is added, removed or rewritten. */
+/**
+ * A digest of a file list that changes when any file is added, removed or rewritten. Attachments copied into the
+ * project before a turn are not game files and do not count.
+ */
 export function shelfFilesDigest(files: readonly ShelfFileEntry[]): string {
   const hash = createHash('sha256');
-  for (const file of files) hash.update(`${file.path}\t${file.size}\t${file.etag}\n`);
+  for (const file of files) {
+    if (file.path.startsWith(`${SHELF_ATTACHMENTS_DIR}/`)) continue;
+    hash.update(`${file.path}\t${file.size}\t${file.etag}\n`);
+  }
   return hash.digest('hex');
 }
 
@@ -48,7 +54,13 @@ export async function checkPilotDelivery(input: {
 }): Promise<PilotDelivery> {
   const { gameId, games, shelf } = input;
   const log = input.log ?? (() => {});
-  const project = await games.shelfProject(gameId).catch(() => undefined);
+  let project;
+  try {
+    project = await games.shelfProject(gameId);
+  } catch (error) {
+    log('Could not verify the Shelf project for this game', { gameId, error: (error as Error)?.message });
+    return 'unreadable';
+  }
   if (!project) return 'not-in-shelf';
   if (!shelf) return 'unreadable';
   let files: ShelfFileEntry[];

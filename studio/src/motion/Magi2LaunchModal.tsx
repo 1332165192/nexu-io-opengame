@@ -5,6 +5,7 @@ import { useI18n } from '../i18n/I18n';
 import magi2PosterUrl from './black-friday-modal/magi2-planet-poster.webp';
 import { blackFridayActive, newCampaignEntryId, pricingLinkTargetProps } from './campaignAttribution';
 import { useCheckoutReturnRefresh } from './entitlementAttribution';
+import { ENTITLEMENT_MODAL_OPEN_EVENT, isEntitlementModalOpen } from './entitlementModalBus';
 import type { CreativePage } from './exploreTracking';
 import {
   MAGI2_MODAL_CAMPAIGN_ID,
@@ -13,7 +14,9 @@ import {
   isMagi2PreviewForced,
   isMagi2SuppressedByFatigue,
   markMagi2ModalSeen,
+  modalArmHookId,
   readMagi2CountdownParts,
+  resolveMagi2ModalArm,
   resolveMagi2ModalCopy,
   setMagi2ModalOpenSignal,
 } from './magi2LaunchModalConfig';
@@ -43,10 +46,12 @@ export function Magi2LaunchModal({
   const [open, setOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [entryId, setEntryId] = useState(newCampaignEntryId);
+  const [arm] = useState(() => resolveMagi2ModalArm());
+  const hookId = modalArmHookId(arm);
 
   const externallySuppressed = suppressed || (!forcePreview && !blackFridayActive());
   const canOpen = !dismissed && !externallySuppressed;
-  const markCheckoutReturn = useCheckoutReturnRefresh(trackingPage, 'bf_banner');
+  const markCheckoutReturn = useCheckoutReturnRefresh(trackingPage, hookId);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hrsRef = useRef<HTMLSpanElement | null>(null);
@@ -85,7 +90,7 @@ export function Magi2LaunchModal({
           area: 'campaign_banner',
           element: 'close_banner',
           campaign_id: MAGI2_MODAL_CAMPAIGN_ID,
-          hook_id: 'bf_banner',
+          hook_id: hookId,
           interaction_method: method,
         });
       }
@@ -99,7 +104,7 @@ export function Magi2LaunchModal({
         prefersReducedMotion() ? 0 : 280,
       );
     },
-    [forcePreview, trackingPage],
+    [forcePreview, hookId, trackingPage],
   );
 
   useEffect(() => {
@@ -139,10 +144,10 @@ export function Magi2LaunchModal({
         area: 'campaign_banner',
         element: 'modal',
         campaign_id: MAGI2_MODAL_CAMPAIGN_ID,
-        hook_id: 'bf_banner',
+        hook_id: hookId,
       });
     }
-  }, [canOpen, forcePreview, mounted, trackingPage]);
+  }, [canOpen, forcePreview, hookId, mounted, trackingPage]);
 
   useEffect(() => {
     setMagi2ModalOpenSignal(mounted);
@@ -182,9 +187,11 @@ export function Magi2LaunchModal({
       }
     };
 
+    const isOccluded = () => document.hidden || isEntitlementModalOpen();
+
     const playVideoIfAllowed = () => {
       const video = videoRef.current;
-      if (!video || prefersReducedMotion() || document.hidden) return;
+      if (!video || prefersReducedMotion() || isOccluded()) return;
       try {
         const result = video.play();
         if (result && typeof result.catch === 'function') result.catch(() => {});
@@ -197,13 +204,13 @@ export function Magi2LaunchModal({
       if (closingRef.current) return;
       const reduced = prefersReducedMotion();
       setOpen(true);
-      setPlaying(!reduced && !document.hidden);
+      setPlaying(!reduced && !isOccluded());
       playVideoIfAllowed();
     });
 
     const intervalMs = prefersReducedMotion() ? 1000 : 40;
     const clockTimer = window.setInterval(() => {
-      if (document.hidden) return;
+      if (isOccluded()) return;
       if (!forcePreview && !blackFridayActive()) {
         unmountImmediately();
         return;
@@ -211,9 +218,9 @@ export function Magi2LaunchModal({
       renderCountdown();
     }, intervalMs);
 
-    const onVisibilityChange = () => {
+    const onPauseStateChange = () => {
       const video = videoRef.current;
-      if (document.hidden) {
+      if (isOccluded()) {
         setPlaying(false);
         try { video?.pause(); } catch { /* ignore */ }
       } else if (!closingRef.current) {
@@ -222,12 +229,14 @@ export function Magi2LaunchModal({
         renderCountdown();
       }
     };
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('visibilitychange', onPauseStateChange);
+    window.addEventListener(ENTITLEMENT_MODAL_OPEN_EVENT, onPauseStateChange);
 
     return () => {
       window.cancelAnimationFrame(rafId);
       window.clearInterval(clockTimer);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('visibilitychange', onPauseStateChange);
+      window.removeEventListener(ENTITLEMENT_MODAL_OPEN_EVENT, onPauseStateChange);
       try { videoRef.current?.pause(); } catch { /* ignore */ }
     };
   }, [mounted, forcePreview, unmountImmediately]);
@@ -237,7 +246,7 @@ export function Magi2LaunchModal({
     return null;
   }
 
-  const copy = resolveMagi2ModalCopy(locale, t);
+  const copy = resolveMagi2ModalCopy(locale, t, arm);
   const ctaHref = buildMagi2ConsolePlanUrl(entryId);
   if (!initialCountdownRef.current) {
     initialCountdownRef.current = readMagi2CountdownParts(Date.now(), forcePreview);
@@ -254,7 +263,7 @@ export function Magi2LaunchModal({
       element: 'claim_offer',
       campaign_id: MAGI2_MODAL_CAMPAIGN_ID,
       entry_id: clickedEntryId,
-      hook_id: 'bf_banner',
+      hook_id: hookId,
       interaction_method: method,
     });
     event.currentTarget.href = buildMagi2ConsolePlanUrl(clickedEntryId);
@@ -287,6 +296,7 @@ export function Magi2LaunchModal({
             data-script={copy.script}
             data-playing={playing ? 'true' : 'false'}
             data-testid="magi2-launch-modal"
+            data-modal-arm={arm}
             aria-label={copy.dialogLabel}
           >
             <div className={styles.mediaPane}>

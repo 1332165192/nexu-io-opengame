@@ -19,7 +19,7 @@ For an owned game, call `openmotion_assets_use` with `action="web_publish"` and 
 
 Open an owned game in Studio and choose **Publish → WeChat Mini Game**. Select the upload key in Studio. An authorized Agent can read the same progress with `openmotion_game_wechat` using `id` and `action="status"`. Ask for approval of the version before uploading. If WeChat disconnects during upload, check Development versions in the WeChat console and reconcile the outcome with `confirm_upload`.
 
-Configure `APP_DATA_DIR` and apply migration `0007_wechat_cloud_publish`. Set the same `WECHAT_CREDENTIAL_ENCRYPTION_KEY` on every API replica using a secret generated from at least 32 random bytes. Keep the secret available when restoring the database. Replacing it requires re-encrypting saved keys or asking their owners to save them again. A deterministic fallback is available outside production with development authentication enabled. Set `WECHAT_EGRESS_IP` to the cluster's fixed outbound IP when available. The IP check contacts WeChat and uses its observed address when a rejection includes one.
+Configure `APP_DATA_DIR` and apply migration `0008_wechat_cloud_publish`. Set the same `WECHAT_CREDENTIAL_ENCRYPTION_KEY` on every API replica using a secret generated from at least 32 random bytes. Keep the secret available when restoring the database. Replacing it requires re-encrypting saved keys or asking their owners to save them again. A deterministic fallback is available outside production with development authentication enabled. Set `WECHAT_EGRESS_IP` to the cluster's fixed outbound IP when available. The IP check contacts WeChat and uses its observed address when a rejection includes one.
 
 ## Agent rules
 

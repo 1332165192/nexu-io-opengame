@@ -7,9 +7,12 @@ import { PublishError } from '../shared/wechat-publish.ts';
 /** SDK subprocess failures, noisy logs and unhandled rejections cannot reach the daemon. */
 export function runWechatCiJob(job: WechatCiJob, options: { workerPath?: string; workerTimeoutMs?: number; cwd?: string; workerEnv?: NodeJS.ProcessEnv } = {}): Promise<unknown> {
   return new Promise((resolve, reject) => {
+    const scrubTemp = (message: string) => options.cwd
+      ? [options.cwd, options.cwd.replaceAll('\\', '/'), options.cwd.replaceAll('\\', '\\\\')].reduce((text, dir) => text.replaceAll(dir, '[redacted temp path]'), message)
+      : message;
     const child = spawn(process.execPath, ['--experimental-strip-types',
       options.workerPath ?? fileURLToPath(new URL('./wechat-ci-worker.ts', import.meta.url))],
-    { cwd: options.cwd, env: options.workerEnv, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] });
+    { cwd: options.cwd, env: options.workerEnv, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] });
     let stderr = Buffer.alloc(0), protocol = '';
     let result: WechatCiResult | undefined, failure: Error | undefined;
     let settled = false;
@@ -18,10 +21,10 @@ export function runWechatCiJob(job: WechatCiJob, options: { workerPath?: string;
       settled = true;
       clearTimeout(timer);
       if (failure) return reject(failure);
-      if (!result) return reject(new Error(`WeChat worker exited without a result${stderr.length ? ': ' + stderr.toString('utf8').slice(-1900) : ''}`));
+      if (!result) return reject(new Error(`WeChat worker exited without a result${stderr.length ? ': ' + scrubTemp(stderr.toString('utf8').slice(-1900)) : ''}`));
       if (result.ok === false) {
         if (result.errCode === 'WECHAT_CI_MISSING') return reject(new PublishError(500, 'WECHAT_CI_MISSING', 'miniprogram-ci could not be loaded'));
-        return reject(Object.assign(new Error(result.message), { code: result.errCode }));
+        return reject(Object.assign(new Error(scrubTemp(result.message)), { code: result.errCode }));
       }
       resolve(result.data);
     };

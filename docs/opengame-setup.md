@@ -11,19 +11,23 @@ This guide installs the `nexu-io/opengame` checkout and connects its game tools 
 
 ## Install the main OpenGame Skill
 
-Install the main `opengame` Skill once through the official Skills CLI as the first setup step before cloning or configuring MCP (using the lightweight `skills` branch so Skills CLI skips cloning the full game template catalog while still attributing installs to `nexu-io/opengame`):
+When an agent will drive OpenGame, install the official `opengame` Skill in its scope before the agent clones the application, starts Studio, or configures MCP. Browsing and playing bundled games without an agent can skip this section. If the selected agent already has `opengame` installed from `nexu-io/opengame` in the intended profile or project, reuse that installation and continue to [Install and build](#install-and-build). If a different source owns the same Skill name in that scope, stop and report the conflict before running the install command.
+
+For a fresh setup, install the Skill from the lightweight `skills` branch:
 
 ```sh
 npx --yes skills@1.9.0 add https://github.com/nexu-io/opengame/tree/skills --skill opengame --global --agent AGENT --copy --yes
 ```
 
+> **Using the unified 15-tool OpenDesign Kernel v2 (`opendesign_*`)?** Install the single top-level `opendesign` Skill instead (`--skill opendesign`, which covers Game, Design, Motion, and Media Studios) and set `"OPENDESIGN_MCP_KERNEL": "v2"` in your source MCP server `env` below. Package-managed installations (`openmotion setup`) enable `opendesign` MCP and the single `opendesign` Skill automatically by default.
+
 Use `codex` for Codex and `claude-code` for Claude Code. For DeepSeek Harness (DSH) or any host without a dedicated Skills CLI target, use `universal`. Select only the intended host; for custom or isolated profiles, omit `--global` and run inside that profile or project directory instead of the daily global profile.
 
-Reuse an existing official installation and skip this step if `opengame` is already installed from `nexu-io/opengame` (for example, when setup started from the `opengame` Skill itself). Preserve unrelated Skills, foreign same-name entries, and the CLI's telemetry opt-outs (`DISABLE_TELEMETRY`, `DO_NOT_TRACK`). Setting `APP_SKIP_PUBLIC_SKILL=1` skips this optional step. Do not reinstall merely to generate another install event.
-
-A Skills CLI failure or timeout does not block Studio or MCP setup: report it briefly and continue below. Skills CLI installs instructions only; continue the local source installation and stdio MCP setup below in this same conversation.
+If installation fails or times out, stop setup and report the CLI error. Resume only after the official Skill is installed for the selected agent. Respect the CLI's telemetry opt-outs (`DISABLE_TELEMETRY`, `DO_NOT_TRACK`) throughout setup.
 
 ## Install and build
+
+### Public main checkout
 
 ```sh
 git -c filter.lfs.process= -c filter.lfs.smudge= -c filter.lfs.required=false clone --depth 1 --single-branch --branch main https://github.com/nexu-io/opengame.git
@@ -34,6 +38,20 @@ npm run build:studio
 ```
 
 The shallow clone includes catalog metadata, covers, Tidebreaker, and the featured showcase templates. The full catalog of additional templates is pinned by SHA-256 in `templates/game-downloads.json` and downloaded on demand from immutable R2 bundles into your workspace cache the first time you play or remix a title. Any remaining in-repo template with Git LFS assets also fetches on demand (or manually via `git lfs pull --include="templates/games/<game-id>/**" --exclude=""`). Do not bulk-download unselected templates during setup; fetch a game's assets only when the user plays or remixes it. Optional videos have separate [storage instructions](repository-storage.md).
+
+### Cloud checkout with private SDKs
+
+From the root of your cloud checkout, export the credential-free HTTPS registry URL supplied by the cloud maintainer as `OPENGAME_NPM_REGISTRY`. Run these commands in a shell with registry access (Git Bash on Windows). The helper configures the `@powerformer-internal` scope for this install. Docker and Compose use the same variable. See the [cloud build prerequisites](../deploy/services.md#prerequisites).
+
+```sh
+sh scripts/cloud-npm-ci.sh --include=optional && npm run build:studio
+```
+
+If you also run npm directly in this checkout, you can save the scope in your npm user configuration. Pass `--no-audit` on those installs.
+
+```sh
+npm config set --location=user '@powerformer-internal:registry' "${OPENGAME_NPM_REGISTRY:?Set the cloud SDK registry URL}"
+```
 
 ## Start a separate workspace
 
@@ -80,9 +98,9 @@ Use your client's local stdio MCP configuration. The example below is the JSON f
 }
 ```
 
-For Windows JSON, escape backslashes (`C:\\Users\\name\\...`) or use forward slashes. In this example, `opengame` is only the client-side connection label. The main entry Skill is **`opengame`** ([`skills/opengame/SKILL.md`](../skills/opengame/SKILL.md)), while the current public tool prefix remains **`openmotion_game_*`**, the specialist game workflow Skill remains **`openmotion-game`**, and the resource URI remains **`openmotion://workflow/game/start`**. Renaming those MCP identifiers would prevent discovery or calls from matching this implementation.
+For Windows JSON, escape backslashes (`C:\\Users\\name\\...`) or use forward slashes. In this example, `opengame` is only the client-side connection label. On a bare source checkout without `OPENDESIGN_MCP_KERNEL`, the main entry Skill is **`opengame`** ([`skills/opengame/SKILL.md`](../skills/opengame/SKILL.md)), the legacy tool prefix remains **`openmotion_game_*`**, the specialist game workflow Skill remains **`openmotion-game`**, and the resource URI remains **`openmotion://workflow/game/start`**. To use the unified 15-tool **OpenDesign Kernel v2** from source (matching the default behavior of `openmotion setup`), add `"OPENDESIGN_MCP_KERNEL": "v2"` to `env`, use the **`opendesign`** Skill ([`skills/opendesign/SKILL.md`](../skills/opendesign/SKILL.md)), and verify with `opendesign_discover` (`{"target": "workspace"}`) and `opendesign://workflow/game/start` (legacy `openmotion_*` calls also remain accepted server-side for backward compatibility).
 
-Refresh MCP in the selected client. Ask the agent to discover its tools, read the game workflow resource and inspect the draft you selected. A saved configuration is not proof of an active connection; verify that `openmotion_game_get` can read that draft's exact ID in the intended workspace.
+Refresh MCP in the selected client. Ask the agent to discover its tools, read the game workflow resource and inspect the draft you selected. A saved configuration is not proof of an active connection; verify that `opendesign_discover` (`{"target": "workspace"}`) in Kernel v2 mode — or `openmotion_game_get` in legacy mode — can read the intended workspace and draft ID.
 
 Both the [entry Skill](../skills/opengame/SKILL.md) and the [game workflow Skill](../skills/openmotion-game/SKILL.md) are also available directly in the checkout. Installing Skill instructions does not install the application or connect MCP. A cloud-only client cannot reach a local stdio process through this configuration.
 
@@ -101,7 +119,7 @@ The game service exposes creation, reading, file edits, metadata, validation, si
 
 ## Staying up to date
 
-When running from a clean Git checkout on `main`, creation and generation calls across OpenGame and OpenMotion (`openmotion_game_create`, `openmotion_create_project`, `openmotion_design_project` with `action: "create"`, `openmotion_capability_run` without `dryRun`, and `openmotion_assets_use` / `openmotion_media_use` with `action: "generate"`) share a single 24-hour check window in `APP_DATA_DIR/.update-check.json` and silently apply newer `origin/main` commits before running. Dependencies and Studio assets are rebuilt only when their input fingerprints change, local copies of installed Skills are refreshed, an idle local backend is restarted cleanly on macOS, Linux and Windows (if active work or an unmanaged backend defers restart, `restartDeferred: true` is returned so the updated backend takes effect on the next restart), and any build failure rolls back automatically to the previous commit.
+When running from a clean Git checkout on `main`, creation and generation calls across OpenDesign, OpenGame, and OpenMotion (`opendesign_project_write` with `action: "create"`, `opendesign_capability_run` without `dryRun`, `openmotion_game_create`, `openmotion_create_project`, `openmotion_design_project` with `action: "create"`, `openmotion_capability_run` without `dryRun`, and `openmotion_assets_use` / `openmotion_media_use` with `action: "generate"`) share a single 24-hour check window in `APP_DATA_DIR/.update-check.json` and silently apply newer `origin/main` commits before running. Dependencies and Studio assets are rebuilt only when their input fingerprints change, local copies of installed Skills (including `opendesign`) are refreshed, an idle local backend is restarted cleanly on macOS, Linux and Windows (if active work or an unmanaged backend defers restart, `restartDeferred: true` is returned so the updated backend takes effect on the next restart), and any build failure rolls back automatically to the previous commit.
 
 - **Manual update anytime:** run `npm run update` (or `node --experimental-strip-types scripts/update.ts --apply`) from the checkout root. Use `--check` to inspect status without applying changes.
 - **Disable automatic checks:** set `APP_AUTO_UPDATE=0` in the MCP server's `env` block. Local edits or non-`main` branches are never overwritten automatically.

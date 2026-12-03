@@ -1,3 +1,4 @@
+import { useExternalAgentSetupAvailable } from '../utils/cloudFeatures';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { CategoryStrip } from './CategoryStrip';
@@ -33,6 +34,8 @@ import { Collapsible } from '@base-ui/react/collapsible';
 import * as tracking from './pageTracking';
 import { useSkillLayoutMotion } from './useSkillLayoutMotion';
 import './skills.css';
+import './sceneDiscovery.css';
+import '../../../packages/design-system/studio/discovery.css';
 
 export { skillSubmissionUrl } from './SkillSubmissionLink';
 
@@ -54,6 +57,7 @@ function githubRepositoryOf(source?: string): string | null {
 export function SkillsPage({ skillId, onSkillChange, routeCategory, onCategoryChange, studio, onExplore, onClose, onCreate, briefs, previewsEnabled = true, hasProject = false, detailOnly = false }: { routeCategory?: SkillCategory | null; onCategoryChange?: (value: SkillCategory | null) => void; detailOnly?: boolean; studio?: TechniqueStudio; previewsEnabled?: boolean; briefs?: Map<string, SkillParameters>; onCreate?: (destination: StudioDestination, draft?: AssetDraft) => void; onExplore?: () => void; onClose?: () => void; skillId: string | null; onSkillChange: (id: string | null) => void; hasProject?: boolean }) {
   const { t, locale } = useI18n(), toast = useToast(), displayName = displayNameOf(t);
   const chrome = useOptionalWorkspaceChrome();
+  const externalAgentSetup = useExternalAgentSetupAvailable();
   const comingSoon = studioComingSoon(studio);
   const [query, setQuery] = useState(''), [localCategory, setLocalCategory] = useState<SkillCategory | null>(null);
   const category = routeCategory === undefined ? localCategory : routeCategory;
@@ -74,6 +78,7 @@ export function SkillsPage({ skillId, onSkillChange, routeCategory, onCategoryCh
       : setupGuideUrl(null)
   ));
   useEffect(() => {
+    if (!externalAgentSetup) return;
     let cancelled = false;
     motionApi<IntegrationInfo>('/integration')
       .catch(async () => {
@@ -89,7 +94,7 @@ export function SkillsPage({ skillId, onSkillChange, routeCategory, onCategoryCh
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, []);
+  }, [externalAgentSetup]);
   const instruction = useRef<HTMLPreElement>(null), command = useRef<HTMLPreElement>(null), search = useRef<HTMLInputElement>(null);
   // Select the failed text in its own visible surface so one ⌘C copies the requested content.
   useEffect(() => {
@@ -266,10 +271,10 @@ export function SkillsPage({ skillId, onSkillChange, routeCategory, onCategoryCh
           </div>
         </details>
       </section>
-      <details className="om-skill-prompt" open={manualCopy?.surface === 'instruction' || undefined} aria-label={t('Agent instruction')} onToggle={event => tracking.reportSkillDetailClick(selected, 'toggle_instruction', detailView.current, undefined, event.currentTarget.open)}>
+      {externalAgentSetup && <details className="om-skill-prompt" open={manualCopy?.surface === 'instruction' || undefined} aria-label={t('Agent instruction')} onToggle={event => tracking.reportSkillDetailClick(selected, 'toggle_instruction', detailView.current, undefined, event.currentTarget.open)}>
         <summary className="om-subtitle">{t('Agent instruction')}</summary>
         <pre ref={instruction} data-manual={manualCopy?.surface === 'instruction'} tabIndex={0}>{manualCopy?.surface === 'instruction' ? manualCopy.text : prompt}</pre>
-      </details>
+      </details>}
       <div className="om-skill-provenance">
       {selected.repository ? <a className="om-skill-source" href={selected.repository} target="_blank" rel="noopener noreferrer" onClick={() => tracking.reportSkillDetailClick(selected, 'view_source', detailView.current)}><GitHubMark width={14} height={14} /><span>{selected.repository.replace(/^https?:\/\/github\.com\//, '')}</span><span className="om-skill-license">{selected.license === 'See repository' ? t('See repository') : selected.license}</span><MotionIcon name="arrow-up-right" size={14} /></a>
         : <p className="om-skill-source"><RemixIcon name="flashlight-line" size={16} /><span>{t('OpenMotion skill')}</span></p>}
@@ -278,20 +283,22 @@ export function SkillsPage({ skillId, onSkillChange, routeCategory, onCategoryCh
         : selected.cover.source}</p>}
       </div>
       <footer className="om-skill-footer">
-        {copiedHandoff && <TemplateCopiedHandoffCard mode={cloudWeb ? 'cloud' : 'local'} kind="skill" onOpenConnections={chrome ? () => chrome.openConnections('home_composer') : undefined} onDismiss={() => setCopiedHandoff(false)} />}
+        {externalAgentSetup && copiedHandoff && <TemplateCopiedHandoffCard mode={cloudWeb ? 'cloud' : 'local'} kind="skill" onOpenConnections={chrome ? () => chrome.openConnections('home_composer') : undefined} onDismiss={() => setCopiedHandoff(false)} />}
         {studio && !comingSoon && onCreate && (recording
           ? <p className="om-muted">{t('Use the Agent brief to work with this recording. Clip generation accepts a still image as its first frame.')}</p>
           : <Button variant="ghost" className="om-button h-auto" data-primary onClick={startShot}><RemixIcon name="film-line" size={16} />{t('Create a shot from this brief')}</Button>)}
         <div className="om-skill-actions">
-          {chrome?.openInSuperAgent && <Button variant="ghost" className="om-button h-auto" onClick={() => { tracking.reportSkillDetailClick(selected, 'run_super_agent', detailView.current); chrome.openInSuperAgent!(buildSuperAgentHandoff({ kind: 'skill', id: selected.id, title: displayName(selected), subtitle: t(selected.tagline) }, { prompt: parameters.subject.trim() || undefined, hiddenInstructions: prompt || undefined, locale })); }}><RemixIcon name="sparkling-line" size={16} />{t('Run in Super Agent')}</Button>}
-          <Button variant="ghost" className="om-button h-auto" data-primary={!canCreateShot || undefined} onClick={() => void copy()}><RemixIcon name="file-copy-line" size={16} />{t('Copy for Agent')}</Button>
-          <Popover open={commandOpen} onOpenChange={open => { setCommandOpen(open); setManualCopy(null); if (open) tracking.reportSkillDetailClick(selected, 'open_command', detailView.current); }} side="top" align="end" aria-label={t('Use in another AI Agent')} className="om-skill-shortcut"
-            trigger={<Button variant="ghost" className="om-button h-auto"><RemixIcon name="plug-line" size={16} />{t('Connect Agent')}</Button>}>
-            <strong>{t('Use in another AI Agent')}</strong>
-            <p className="om-muted">{t('Copy this command into a chat with Codex, Claude or another AI Agent to run this skill.')}</p>
-            <pre ref={command} data-manual={manualCopy?.surface === 'command'} tabIndex={0}>{manualCopy?.surface === 'command' ? manualCopy.text : shortcut}</pre>
-            <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => void copy('command')}><RemixIcon name="file-copy-line" size={16} />{t('Copy command')}</Button>
-          </Popover>
+          {chrome?.openInSuperAgent && <Button variant="ghost" className="om-button h-auto" onClick={() => { tracking.reportSkillDetailClick(selected, 'run_super_agent', detailView.current); chrome.openInSuperAgent!(buildSuperAgentHandoff({ kind: 'skill', id: selected.id, title: displayName(selected), subtitle: t(selected.tagline) }, { prompt: parameters.subject.trim() || undefined, hiddenInstructions: externalAgentSetup ? prompt || undefined : undefined, locale })); }}><RemixIcon name="sparkling-line" size={16} />{t('Run in Super Agent')}</Button>}
+          {externalAgentSetup && <>
+            <Button variant="ghost" className="om-button h-auto" data-primary={!canCreateShot || undefined} onClick={() => void copy()}><RemixIcon name="file-copy-line" size={16} />{t('Copy for Agent')}</Button>
+            <Popover open={commandOpen} onOpenChange={open => { setCommandOpen(open); setManualCopy(null); if (open) tracking.reportSkillDetailClick(selected, 'open_command', detailView.current); }} side="top" align="end" aria-label={t('Use in another AI Agent')} className="om-skill-shortcut"
+              trigger={<Button variant="ghost" className="om-button h-auto"><RemixIcon name="plug-line" size={16} />{t('Connect Agent')}</Button>}>
+              <strong>{t('Use in another AI Agent')}</strong>
+              <p className="om-muted">{t('Copy this command into a chat with Codex, Claude or another AI Agent to run this skill.')}</p>
+              <pre ref={command} data-manual={manualCopy?.surface === 'command'} tabIndex={0}>{manualCopy?.surface === 'command' ? manualCopy.text : shortcut}</pre>
+              <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => void copy('command')}><RemixIcon name="file-copy-line" size={16} />{t('Copy command')}</Button>
+            </Popover>
+          </>}
         </div>
         {(chrome || onCreate) && <TemplateAiMediaPrepStrip pageName="skills" skillId={selected.id} onGenerate={() => {
           if (onCreate) { onCreate(mediaEditorDestination('text-to-image')); return; }

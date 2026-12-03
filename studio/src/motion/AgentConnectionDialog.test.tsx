@@ -39,6 +39,7 @@ it('opens connection setup in the MVP and copies public installation instruction
 });
 
 it('falls back from account discovery to the public cloud connection guide for guests', async () => {
+  vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'openmotion');
   setCachedCloudDisklessMode(true);
   const cloudInfo = buildCloudIntegrationInfo({
     publicOrigin: 'https://studio.example.com', version: '1.2.3', authMode: 'oidc', tools: [],
@@ -56,6 +57,16 @@ it('falls back from account discovery to the public cloud connection guide for g
 it('keeps template browsing separate from connection setup', async () => {
   const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
   await mount('templates'); expect(document.body.textContent).toBe('Template library fixture'); expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('skips the external connection dialog and discovery on hosted OpenGame', async () => {
+  vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
+  setCachedCloudDisklessMode(true);
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  await mount();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
 });
 
 it('recovers from an unavailable integration without showing stale configuration', async () => {

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createCloudBridge, CloudBridgeConfigError, prepareCloudEnvironment, type CloudBridge } from '../gateway/cloud-bridge.ts';
+import { configuredRemixShelf, shelfRemixFileList, shelfRemixWriter } from '../gateway/cloud/shelf-remix.ts';
 import { cloudDataDir } from '../shared/cloud-data-dir.ts';
 import { CLIENT_DIRECTORY_REFUSED, clientDirectory } from '../gateway/client-directory.ts';
 import { resolveBrowsableRoots } from '../gateway/super-agent-workspace.ts';
@@ -18,6 +19,18 @@ const USER_1 = '00000000-0000-4000-8000-000000000001';
 const USER_2 = '00000000-0000-4000-8000-000000000002';
 
 describe('cloud bridge environment', () => {
+  it('requires explicit Shelf configuration and a real creation receipt', async () => {
+    assert.equal(configuredRemixShelf({}), undefined);
+    assert.throws(() => configuredRemixShelf({ APP_SHELF_URL: 'http://127.0.0.1' }), /service token/);
+    const writer = shelfRemixWriter({ createProject: async () => ({ projectId: 'stub-test', revision: '0' }) }, WORKSPACE_A);
+    await assert.rejects(writer({ requestId: 'retry', title: 'Game', files: new Map() }), /persisted project/);
+  });
+
+  it('rejects a changing Shelf revision across directory pages', async () => {
+    const list = shelfRemixFileList({ list: async ({ cursor }) => cursor
+      ? { revision: '2', entries: [] } : { revision: '1', entries: [], nextCursor: 'next' } });
+    await assert.rejects(list('project'), { status: 409 });
+  });
   it('requires a data directory', () => {
     assert.throws(() => prepareCloudEnvironment({ dataDir: ' ', publicOrigin: PUBLIC_ORIGIN }, {}), CloudBridgeConfigError);
   });
@@ -154,6 +167,25 @@ describe('cloud bridge requests', () => {
     assert.deepEqual(directory.runtimes.map(runtime => [runtime.id, runtime.status]), [['service:pilot', 'offline']]);
   });
 
+  it('requires a receipt in the caller’s own store for a Shelf binding', async () => {
+    const owner = { workspaceId: WORKSPACE_A, userId: USER_1 };
+    const teammate = { ...owner, userId: USER_2 };
+    const gameId = 'unverified-shelf';
+    const metadata = JSON.stringify({ id: gameId, source: 'mine', shelfProjectId: 'unverified-project' });
+
+    const legacyDir = path.join(dataDir, 'ws', WORKSPACE_A, 'games', gameId);
+    await mkdir(legacyDir, { recursive: true });
+    await writeFile(path.join(legacyDir, 'game.json'), metadata);
+    assert.equal((await request(WORKSPACE_A, `/cloud-api/games/${gameId}/card`)).status, 404);
+    await assert.rejects(bridge.getShelfBinding(owner, gameId), { status: 404 });
+
+    const personDir = path.join(cloudDataDir(dataDir, owner), 'games', gameId);
+    await mkdir(personDir, { recursive: true });
+    await writeFile(path.join(personDir, 'game.json'), metadata);
+    await assert.rejects(bridge.getShelfBinding(owner, gameId), { status: 409 });
+    await assert.rejects(bridge.getShelfBinding(teammate, gameId), { status: 404 });
+  });
+
   it('serves the Agent directories under the cloud-api prefix and closes local Agent changes', async () => {
     const runtimes = await request(WORKSPACE_A, '/cloud-api/agent-runtimes');
     assert.equal(runtimes.status, 200, await runtimes.clone().text());
@@ -273,7 +305,7 @@ describe('cloud data directory keys', () => {
       dataDirKey(cloudDataDir('/data', { workspaceId: WORKSPACE_B, userId: USER_1 }), '/data'),
       'the same person in two workspaces gets two keys',
     );
-    assert.equal(dataDirKey('/home/me/OpenDesign', undefined), 'OpenDesign');
+    assert.equal(dataDirKey('/example/OpenDesign', undefined), 'OpenDesign');
     assert.equal(dataDirKey('/elsewhere/store', '/data'), 'store');
   });
 });

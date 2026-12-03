@@ -4,7 +4,9 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { SimpleMarkdown } from './SimpleMarkdown';
 import { PreviewLink, PreviewLinkContext } from './PreviewLink';
+import { resolveInternalArtifactRoute } from './SuperAgentWorkspace';
 import type { DesktopBridgeApi } from '../../../shared/platform-host';
+import type { SuperAgentArtifact } from '../../../shared/super-agent';
 
 it('opens local game asset references through the file viewer and preserves web links and other text', async () => {
   const host = document.createElement('div');
@@ -75,6 +77,144 @@ it.each(['ctrlKey', 'metaKey'] as const)('keeps %s navigation outside the right 
     expect(onPane.mock.calls).toEqual([['./notes.txt', 'Asset notes'], ['https://example.org/play'], ['/motion-api/games/hero/play/index.html'], ['run']]);
   } finally {
     window.__OPENMOTION_DESKTOP__ = originalBridge;
+    await act(async () => root.unmount());
+  }
+});
+
+it('resolves library asset URLs, /media aliases, same-origin/loopback URLs, and game play asset files instead of falling back to WebBrowser', () => {
+  const artifacts: SuperAgentArtifact[] = [
+    {
+      id: 'game:pond-1',
+      kind: 'game-project',
+      title: '小鸭捞金',
+      projectId: 'pond-1',
+      url: '/motion-api/games/pond-1/play/index.html',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 'asset:bgm-1:v1',
+      kind: 'asset-audio',
+      title: '轻快背景音乐',
+      assetId: 'bgm-1',
+      versionId: 'v1',
+      url: '/motion-api/assets/bgm-1/versions/v1/file',
+      createdAt: 2,
+      updatedAt: 2,
+    },
+  ];
+  const origin = 'http://localhost:4188';
+
+  expect(resolveInternalArtifactRoute('/motion-api/assets/bgm-1/versions/v1/file', artifacts, origin)).toEqual({
+    kind: 'artifact',
+    artifactId: 'asset:bgm-1:v1',
+  });
+  expect(resolveInternalArtifactRoute('/motion-api/assets/bgm-1/versions/v1/media', artifacts, origin)).toEqual({
+    kind: 'artifact',
+    artifactId: 'asset:bgm-1:v1',
+  });
+  expect(resolveInternalArtifactRoute('http://localhost:4188/motion-api/assets/bgm-1/versions/v1/media', artifacts, origin)).toEqual({
+    kind: 'artifact',
+    artifactId: 'asset:bgm-1:v1',
+  });
+  expect(resolveInternalArtifactRoute('http://127.0.0.1:4188/api/assets/bgm-1/versions/v1/file', artifacts, origin)).toEqual({
+    kind: 'artifact',
+    artifactId: 'asset:bgm-1:v1',
+  });
+  expect(resolveInternalArtifactRoute('http://localhost:4188/motion-api/assets/duck-3d/versions/v9/media', artifacts, origin)).toEqual({
+    kind: 'library-asset',
+    assetId: 'duck-3d',
+    versionId: 'v9',
+    canonicalUrl: '/motion-api/assets/duck-3d/versions/v9/file',
+  });
+  expect(resolveInternalArtifactRoute('https://example.com/motion-api/assets/duck-3d/versions/v9/file', artifacts, origin)).toBeNull();
+  expect(resolveInternalArtifactRoute('http://localhost:9999/motion-api/assets/duck-3d/versions/v9/file', artifacts, origin)).toBeNull();
+  expect(resolveInternalArtifactRoute('/motion-api/games/pond-1/play/assets/duck.glb', artifacts, origin)).toEqual({
+    kind: 'workspace-file',
+    path: 'assets/duck.glb',
+    rootKey: 'game:pond-1',
+  });
+  expect(resolveInternalArtifactRoute('http://localhost:4188/motion-api/games/pond-1/play/assets/bgm.mp3', artifacts, origin)).toEqual({
+    kind: 'workspace-file',
+    path: 'assets/bgm.mp3',
+    rootKey: 'game:pond-1',
+  });
+  expect(resolveInternalArtifactRoute('/motion-api/games/pond-1/play/index.html', artifacts, origin)).toEqual({
+    kind: 'artifact',
+    artifactId: 'game:pond-1',
+  });
+  expect(resolveInternalArtifactRoute('/motion-api/super-agent/file-content?path=assets%2Fcoin.wav&rootKey=game%3Apond-1&raw=1', artifacts, origin)).toEqual({
+    kind: 'workspace-file',
+    path: 'assets/coin.wav',
+    rootKey: 'game:pond-1',
+  });
+});
+
+it('resolves local asset-library disk paths (POSIX, file://, Windows, and spaces) into native library assets instead of INVALID_FILE_PATH', async () => {
+  const assetId = 'e60723b5-ffff-4cd8-813c-2c79d90359d8';
+  const versionId = 'f44d5656-de6d-46ba-bc14-ecd4ff0880c1';
+  const sfxId = '4238ea98-d704-4f58-ad8f-5af0c752a938';
+  const sfxVer = 'de85c6da-ccda-482a-a13a-902552cf6004';
+  const artifacts: SuperAgentArtifact[] = [
+    {
+      id: `asset:${assetId}:${versionId}`,
+      kind: 'asset-3d',
+      title: '白天鹅 · 3D 主角',
+      assetId,
+      url: `/motion-api/assets/${assetId}/versions/${versionId}/file`,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ];
+  const origin = 'http://localhost:4188';
+
+  // Existing session artifact (even without stored versionId field) resolves directly to the artifact
+  expect(resolveInternalArtifactRoute(
+    `/data/Library/Application Support/OpenDesign-dev/asset-library/files/${assetId}/${versionId}/media.glb`,
+    artifacts,
+    origin,
+  )).toEqual({
+    kind: 'artifact',
+    artifactId: `asset:${assetId}:${versionId}`,
+  });
+
+  // file:// URL with %20-encoded spaces resolves cleanly
+  expect(resolveInternalArtifactRoute(
+    `file:///data/Library/Application%20Support/OpenDesign-dev/asset-library/files/${assetId}/${versionId}/media.glb`,
+    artifacts,
+    origin,
+  )).toEqual({
+    kind: 'artifact',
+    artifactId: `asset:${assetId}:${versionId}`,
+  });
+
+  // Unlisted library asset (and Windows backslash path) resolves to canonical library-asset media endpoint
+  expect(resolveInternalArtifactRoute(
+    `D:\\Data\\AppData\\Roaming\\OpenDesign\\asset-library\\files\\${sfxId}\\${sfxVer}\\media.mp3`,
+    artifacts,
+    origin,
+  )).toEqual({
+    kind: 'library-asset',
+    assetId: sfxId,
+    versionId: sfxVer,
+    canonicalUrl: `/motion-api/assets/${sfxId}/versions/${sfxVer}/file`,
+  });
+
+  // PreviewLink also upgrades local asset-library disk paths to canonical /motion-api/assets/... hrefs
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(
+      <PreviewLinkContext.Provider value={{ chatId: 'chat-1' }}>
+        <SimpleMarkdown
+          content={`[白天鹅 3D 模型](</data/Library/Application Support/OpenDesign-dev/asset-library/files/${assetId}/${versionId}/media.glb>)`}
+          onOpenFilePath={vi.fn()}
+        />
+      </PreviewLinkContext.Provider>,
+    ));
+    const link = host.querySelector('a');
+    expect(link?.getAttribute('href')).toBe(`/motion-api/assets/${assetId}/versions/${versionId}/file`);
+  } finally {
     await act(async () => root.unmount());
   }
 });

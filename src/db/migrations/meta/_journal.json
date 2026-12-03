@@ -47,15 +47,22 @@
     {
       "idx": 6,
       "version": "7",
-      "when": 1796184000000,
-      "tag": "0006_game_web_publications",
+      "when": 1795522000000,
+      "tag": "0006_game_interactions",
       "breakpoints": true
     },
     {
       "idx": 7,
       "version": "7",
+      "when": 1796184000000,
+      "tag": "0007_game_web_publications",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
       "when": 1796270400000,
-      "tag": "0007_wechat_cloud_publish",
+      "tag": "0008_wechat_cloud_publish",
       "breakpoints": true
     }
   ]

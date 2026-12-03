@@ -187,13 +187,17 @@ jobs:
       - name: Build and push ${{ matrix.target }}
         id: build
         uses: docker/build-push-action@v6
+        env:
+          OPENGAME_NPM_REGISTRY: ${{ vars.OPENGAME_NPM_REGISTRY }}
         with:
           context: .
           file: deploy/Dockerfile.services
           target: ${{ matrix.target }}
           platforms: linux/amd64
           push: true
+          secret-envs: npm_registry=OPENGAME_NPM_REGISTRY
           build-args: |
+            APP_PRODUCT=openmotion
             STUDIO_SOURCEMAP=${{ matrix.target == 'api' && 'hidden' || 'false' }}
           cache-from: type=gha,scope=openmotion-${{ matrix.target }}
           cache-to: type=gha,mode=max,ignore-error=true,scope=openmotion-${{ matrix.target }}
@@ -207,6 +211,7 @@ jobs:
         if: matrix.target == 'api'
         shell: bash
         env:
+          OPENGAME_NPM_REGISTRY: ${{ vars.OPENGAME_NPM_REGISTRY }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           SENTRY_WEB_PROJECT: ${{ vars.SENTRY_WEB_PROJECT }}
@@ -223,6 +228,8 @@ jobs:
           docker buildx build \
             -f deploy/Dockerfile.services \
             --target studio-sourcemaps \
+            --build-arg APP_PRODUCT=openmotion \
+            --secret id=npm_registry,env=OPENGAME_NPM_REGISTRY \
             --build-arg STUDIO_SOURCEMAP=hidden \
             --cache-from "type=gha,scope=openmotion-api" \
             --output "type=local,dest=${SOURCEMAP_DIR}" \

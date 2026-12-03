@@ -1,3 +1,4 @@
+import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import {
   useCallback,
   useEffect,
@@ -14,11 +15,13 @@ import { OpenDesignLoadingMark } from '../../components/ui/OpenDesignLoadingMark
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { useDeferredIframeSource } from '../../utils/useDeferredIframeSource';
+import { warmExternalGameOrigins } from './externalPlayableGames';
 import { postGameAudioState, type GameAudioPref } from './gameAudioPref';
 import {
   coverUrl,
   fetchGameLoadStatus,
   genreCovers,
+  gameTrialPath,
   getCachedGameFrameUrl,
   isIsolatedGameFrame,
   resetGameLoad,
@@ -29,7 +32,7 @@ import type { FeedTransitionDirection } from './gameFeedEngine';
 
 const POSTER_PROGRESS_DELAY_MS = 220;
 const QUICK_SKIP_DELAY_MS = 3000;
-const EXTERNAL_REVEAL_TIMEOUT_MS = 3500;
+const EXTERNAL_REVEAL_TIMEOUT_MS = 800;
 const LOCAL_SLOW_HINT_MS = 5000;
 const STALLED_ESCALATION_MS = 8000;
 const DOWNLOAD_STALL_GAP_MS = 6000;
@@ -53,6 +56,7 @@ export interface GameFeedFramePoolProps {
   onNext?: () => void;
   onActiveBackgroundLoadingChange?: (loading: boolean) => void;
   onActiveLoadedChange?: (loaded: boolean) => void;
+  onActivePlayOutcome?: (game: GameCard, outcome: 'success' | 'failure', attemptKey: string) => void;
 }
 
 type WarmSlotRole = 'active' | 'next' | 'next2' | 'prev';
@@ -72,7 +76,8 @@ function buildSlotRawUrl(game: GameCard, reloadEpoch: number, startMuted: boolea
   if (game.external?.url) return game.external.url;
   const rev = encodeURIComponent(game.updatedAt || String(reloadEpoch));
   const mutedParam = startMuted ? '&audioStartMuted=1' : '';
-  return `/motion-api/games/${encodeURIComponent(game.id)}/play/index.html?updatedAt=${rev}&r=${reloadEpoch}&gameStartup=1&omViewportGuard=1&audioBridge=1${mutedParam}`;
+  const path = gameTrialPath(game.id, game.templatePublicationId);
+  return `${path}${game.templatePublicationId ? '&' : '?'}${getCachedCloudDisklessMode() ? 'updatedAt' : 'rev'}=${rev}&r=${reloadEpoch}&gameStartup=1&omViewportGuard=1&audioBridge=1${mutedParam}`;
 }
 
 function resolveSlotOrientation(
@@ -221,6 +226,7 @@ interface GameFeedWarmSlotProps {
   onActiveFrameLoad?: () => void;
   onReadyChange?: (gameId: string, ready: boolean) => void;
   onLoadedChange?: (gameId: string, loaded: boolean) => void;
+  onPlayOutcome?: (game: GameCard, outcome: 'success' | 'failure', attemptKey: string) => void;
   onDownloadBusyChange?: (gameId: string, busy: boolean) => void;
   onBackgroundLoadingChange?: (gameId: string, loading: boolean) => void;
   onNext?: () => void;
@@ -237,6 +243,7 @@ function GameFeedWarmSlot({
   onActiveFrameLoad,
   onReadyChange,
   onLoadedChange,
+  onPlayOutcome,
   onDownloadBusyChange,
   onBackgroundLoadingChange,
   onNext,
@@ -294,6 +301,7 @@ function GameFeedWarmSlot({
   const [stalledAttempt, setStalledAttempt] = useState<string | null>(null);
   const [showProgressAttempt, setShowProgressAttempt] = useState<string | null>(null);
   const [dismissedSlowBarAttempt, setDismissedSlowBarAttempt] = useState<string | null>(null);
+  const [interactedExternalAttempt, setInteractedExternalAttempt] = useState<string | null>(null);
   const [brokenPosterSrc, setBrokenPosterSrc] = useState<string | null>(null);
   const [loadStatusState, setLoadStatusState] = useState<{ attempt: string; data: GameLoadStatus } | null>(null);
   const [elapsedState, setElapsedState] = useState<{ attempt: string; ms: number }>({
@@ -333,8 +341,14 @@ function GameFeedWarmSlot({
       ? revealTimedOut
       : (loadedIdentity === frameIdentity && effectiveStalled && !isFailed));
   const frameReady = posterDismissed && !isFailed;
-  const backgroundLoading = isActive && posterDismissed && !frameLoaded && !isFailed;
-  const showSlowBar = backgroundLoading && dismissedSlowBarAttempt !== attemptIdentity;
+  const loadingIndicatorDismissed =
+    dismissedSlowBarAttempt === attemptIdentity
+    || interactedExternalAttempt === attemptIdentity;
+  const backgroundLoading =
+    isActive && posterDismissed && !frameLoaded && !isFailed && !loadingIndicatorDismissed;
+  const showSlowBar =
+    backgroundLoading
+    && (!game.external || quickSkipReady);
   const isDownloadingBundle =
     isActive
     && isLocalServiceGame
@@ -343,12 +357,58 @@ function GameFeedWarmSlot({
     && activeLoadStatus?.phase === 'downloading';
 
   useEffect(() => {
+    if (!isActive || !game.external || !posterDismissed || frameLoaded || isFailed) return;
+    let timer: number | undefined;
+    const clearPending = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+    const handleWindowBlur = () => {
+      clearPending();
+      // Defer 0ms so tab/app switches, DevTools, or OS dialogs update visibilityState/hasFocus()
+      // before we check whether focus stayed inside this window's child iframe.
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        if (
+          document.visibilityState === 'visible'
+          && document.hasFocus()
+          && iframeRef.current
+          && document.activeElement === iframeRef.current
+        ) {
+          setInteractedExternalAttempt(attemptIdentity);
+        }
+      }, 0);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') clearPending();
+    };
+    window.addEventListener('blur', handleWindowBlur);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      clearPending();
+      window.removeEventListener('blur', handleWindowBlur);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [attemptIdentity, frameLoaded, game.external, isActive, isFailed, posterDismissed]);
+
+  useEffect(() => {
     onReadyChange?.(game.id, frameReady);
   }, [frameReady, game.id, onReadyChange]);
 
   useEffect(() => {
     onLoadedChange?.(game.id, frameLoaded);
   }, [frameLoaded, game.id, onLoadedChange]);
+
+  useEffect(() => {
+    if (!isActive) return;
+    if (frameLoaded) {
+      onPlayOutcome?.(game, 'success', attemptIdentity);
+    } else if (isFailed) {
+      onPlayOutcome?.(game, 'failure', attemptIdentity);
+    }
+  }, [attemptIdentity, frameLoaded, game, isActive, isFailed, onPlayOutcome]);
 
   useEffect(() => {
     onDownloadBusyChange?.(game.id, isDownloadingBundle);
@@ -614,7 +674,7 @@ function GameFeedWarmSlot({
         />
       </div>
 
-      {isActive && !frameLoaded && !isFailed && (
+      {isActive && !frameLoaded && !isFailed && !loadingIndicatorDismissed && (
         <div
           className="om-gf-poster-progress"
           role="progressbar"
@@ -745,6 +805,7 @@ export function GameFeedFramePool({
   onNext,
   onActiveBackgroundLoadingChange,
   onActiveLoadedChange,
+  onActivePlayOutcome,
 }: GameFeedFramePoolProps) {
   const [readyById, setReadyById] = useState<Record<string, boolean>>({});
   const [loadedById, setLoadedById] = useState<Record<string, boolean>>({});
@@ -768,6 +829,14 @@ export function GameFeedFramePool({
     onActiveBackgroundLoadingChange?.(false);
     onActiveLoadedChange?.(false);
   }, [onActiveBackgroundLoadingChange, onActiveLoadedChange]);
+
+  // Preconnect upcoming external H5 hosts so swiping skips DNS + TLS handshake latency.
+  useEffect(() => {
+    const upcoming = [activeGame, nextGame, ...(nextGames ?? [])];
+    for (const candidate of upcoming) {
+      if (candidate?.external?.embeddable) warmExternalGameOrigins(candidate.external.url);
+    }
+  }, [activeGame, nextGame, nextGames]);
 
   const [warmState, setWarmState] = useState<{ activeId: string; stage: 0 | 1 | 2 }>(() => ({
     activeId: activeGame.id,
@@ -892,7 +961,7 @@ export function GameFeedFramePool({
     <>
       {slots.map(slot => (
         <GameFeedWarmSlot
-          key={slot.game.id}
+          key={`${slot.game.id}:${slot.game.templatePublicationId ?? ''}`}
           game={slot.game}
           isActive={slot.role === 'active'}
           transitionDirection={transitionDirection}
@@ -903,6 +972,7 @@ export function GameFeedFramePool({
           onActiveFrameLoad={slot.role === 'active' ? onActiveFrameLoad : undefined}
           onReadyChange={handleReadyChange}
           onLoadedChange={handleLoadedChange}
+          onPlayOutcome={slot.role === 'active' ? onActivePlayOutcome : undefined}
           onDownloadBusyChange={handleDownloadBusyChange}
           onBackgroundLoadingChange={handleBackgroundLoadingChange}
           onNext={slot.role === 'active' ? onNext : undefined}

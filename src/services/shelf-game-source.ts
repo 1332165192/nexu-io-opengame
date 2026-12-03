@@ -51,12 +51,14 @@ export class ShelfGameSource implements GamePlayContentSource, GameProjectReadPo
   private readonly dataDir: string;
   private readonly shelf: Pick<ShelfClient, 'read'> | null;
   private readonly files?: GameBundleFiles;
+  private readonly getShelfBinding: (owner: CloudDataOwner, gameId: string) => Promise<string | undefined>;
   /** Who created a game, with the IDs as the signed-in user's session spells them. */
   private readonly owners = new Map<string, CloudDataOwner>();
 
-  constructor(options: { dataDir: string; shelf: Pick<ShelfClient, 'read'> | null; files?: GameBundleFiles }) {
+  constructor(options: { dataDir: string; shelf: Pick<ShelfClient, 'read'> | null; files?: GameBundleFiles; getShelfBinding: ShelfGameSource['getShelfBinding'] }) {
     this.dataDir = path.resolve(options.dataDir);
     this.shelf = options.shelf;
+    this.getShelfBinding = options.getShelfBinding;
     this.files = options.files;
   }
 
@@ -75,12 +77,14 @@ export class ShelfGameSource implements GamePlayContentSource, GameProjectReadPo
     if (!GAME_ID.test(gameId) || !isCloudDataOwner(owner)) return null;
     const meta = await this.readMeta(owner, gameId);
     if (!meta || (!this.files && !meta.shelfProjectId) || (meta.source && meta.source !== 'mine')) return null;
+    if (meta.shelfProjectId && await this.getShelfBinding(owner, gameId) !== meta.shelfProjectId) return null;
     this.owners.set(gameId, { workspaceId: owner.workspaceId, userId: owner.userId });
     return { owner: { workspaceId: owner.workspaceId, userId: owner.userId }, meta };
   }
 
-  /** Finds a game's creator without a signed-in user (play requests on the isolated preview origin). */
-  private async locate(gameId: string): Promise<LocatedGame | null> {
+  private async locate(gameId: string, options?: GameSourceReadOptions): Promise<LocatedGame | null> {
+    const owner = options?.previewOwner ?? options?.auth ?? options?.tokenOwner;
+    if (owner) return this.ownedBy(owner, gameId);
     if (!GAME_ID.test(gameId)) return null;
     const known = this.owners.get(gameId);
     if (known) return this.ownedBy(known, gameId);
@@ -122,8 +126,8 @@ export class ShelfGameSource implements GamePlayContentSource, GameProjectReadPo
   }
 
   async resolveEntry(gameId: string, options?: GameSourceReadOptions): Promise<GamePlayEntryResolution | null> {
-    const owner = options?.auth ?? options?.tokenOwner;
-    const located = owner ? await this.ownedBy(owner, gameId) : await this.locate(gameId);
+    const owner = options?.previewOwner ?? options?.auth ?? options?.tokenOwner;
+    const located = await this.locate(gameId, options);
     if (!located) return null;
     return {
       id: gameId,
@@ -140,8 +144,7 @@ export class ShelfGameSource implements GamePlayContentSource, GameProjectReadPo
   }
 
   async readFile(gameId: string, relativePath: string, options?: GameSourceReadOptions): Promise<GamePlayResolvedFile | null> {
-    const owner = options?.auth ?? options?.tokenOwner;
-    const located = owner ? await this.ownedBy(owner, gameId) : await this.locate(gameId);
+    const located = await this.locate(gameId, options);
     if (!located) return null;
     try {
       if (!this.shelf || !located.meta.shelfProjectId) {

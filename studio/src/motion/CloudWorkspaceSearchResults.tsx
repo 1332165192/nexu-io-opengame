@@ -15,8 +15,22 @@ import { motionSkills } from './skillCatalog';
 import { ModelAvatar } from './settingsPrimitives';
 import { useMediaCatalog } from './useMediaCatalog';
 import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
+import {
+  gameApi,
+  genreLabels,
+  type GameSearchProjectItem,
+  type GameSearchTemplateItem,
+} from './game/gameCatalog';
 
-type Result = { id: string; label: string; detail?: string; modality?: Modality; icon: ReactNode; open: () => void };
+type Result = {
+  id: string;
+  label: string;
+  detail?: string;
+  badge?: string;
+  modality?: Modality;
+  icon: ReactNode;
+  open: () => void;
+};
 
 function searchIcon(name: string, tone: Modality | 'agent' | '3d') {
   return <span className="om-creation-icon" data-tone={tone} aria-hidden="true"><RemixIcon name={name} size={16} /></span>;
@@ -45,21 +59,94 @@ function useAssetMatches(query: string, offset: number) {
   return { result: result?.query === query && result.offset === offset ? result : undefined, retry: () => { setResult(undefined); setAttempt(value => value + 1); } };
 }
 
-export default function WorkspaceSearchResults({ onSkill, onScene, onStudio, onAsset, onCommunity, destination, onLibrary, onAccount, onChoose, query, offset, setOffset }: WorkspaceSearchProps & {
+function localizedGameSearchTitle(item: GameSearchTemplateItem, locale: string): string {
+  const exact = item.i18n?.[locale]?.title;
+  if (exact) return exact;
+  const base = locale.split('-')[0]?.toLowerCase();
+  if (base && item.i18n) {
+    const fallback = Object.entries(item.i18n).find(
+      ([key, entry]) => key.toLowerCase().startsWith(`${base}-`) && entry?.title,
+    );
+    if (fallback?.[1]?.title) return fallback[1].title;
+  }
+  return item.title;
+}
+
+function useGameSearchMatches(query: string, enabled: boolean) {
+  const [result, setResult] = useState<{
+    query: string;
+    templates?: GameSearchTemplateItem[];
+    projects?: GameSearchProjectItem[];
+    failed?: boolean;
+  }>();
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const onAccountChanged = () => {
+      setResult(undefined);
+      setAttempt(value => value + 1);
+    };
+    window.addEventListener('motion:account-changed', onAccountChanged);
+    return () => window.removeEventListener('motion:account-changed', onAccountChanged);
+  }, []);
+
+  useEffect(() => {
+    if (!query || !enabled) return;
+    let current = true;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const data = await gameApi.search(query, {
+          scope: 'all',
+          limit: 12,
+          signal: controller.signal,
+        });
+        if (current && !controller.signal.aborted) {
+          setResult({
+            query,
+            templates: Array.isArray(data.templates) ? data.templates : [],
+            projects: Array.isArray(data.projects) ? data.projects : [],
+            failed: false,
+          });
+        }
+      } catch {
+        if (current && !controller.signal.aborted) setResult({ query, failed: true });
+      }
+    }, 180);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, enabled, attempt]);
+
+  return {
+    result: enabled && result?.query === query ? result : undefined,
+    retry: () => {
+      setResult(undefined);
+      setAttempt(value => value + 1);
+    },
+  };
+}
+
+export default function WorkspaceSearchResults({ onSkill, onScene, onStudio, onAsset, onCommunity, onOpenGame, destination, onLibrary, onAccount, onChoose, query, offset, setOffset }: WorkspaceSearchProps & {
   query: string;
   offset: number;
   setOffset: (offset: number) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const gameStudioEnabled = useCloudFeatureEnabled('gameStudio');
+  const workflowsEnabled = useCloudFeatureEnabled('workflows');
   const designStudioEnabled = useCloudFeatureEnabled('designStudio');
+  const canSearchGames = Boolean(onOpenGame);
   const catalog = useMediaCatalog(Boolean(query)), assets = useAssetMatches(query, offset);
+  const games = useGameSearchMatches(query, canSearchGames);
   const terms = query.split(/\s+/).filter(Boolean);
   const pattern = query ? new RegExp('(' + [...terms].sort((a, b) => b.length - a.length).map(escapeRegex).join('|') + ')', 'iu') : null;
   const matches = (...fields: string[]) => terms.every(term => fields.join(' ').toLocaleLowerCase().includes(term));
   const providers = new Map(catalog.catalog?.status.providers.map(provider => [provider.id, provider.label]));
   const visibleStudios = creativeStudios.filter(studio =>
-    (gameStudioEnabled || studio.id !== 'game') && (designStudioEnabled || studio.id !== 'design'),
+    (gameStudioEnabled || studio.id !== 'game') && (designStudioEnabled || studio.id !== 'design') && (workflowsEnabled || studio.id !== 'ads'),
   );
   const groups: [string, Result[]][] = [
     ['Studios', visibleStudios.filter(studio => matches(studio.title, t(studio.title))).map(studio =>
@@ -75,27 +162,48 @@ export default function WorkspaceSearchResults({ onSkill, onScene, onStudio, onA
         icon: <ModelAvatar name={model.label} modelId={model.modelId} provider={{ id: model.provider, custom: false }} />, open: () => onScene(modelDestination(model, destination)) }))],
     ['Workspace assets', (assets.result?.assets ?? []).map(asset =>
       ({ id: asset.id, label: asset.name, detail: asset.modality === '3d' ? '3D GLB' : t(mediaLabels[asset.modality]), icon: searchIcon(creationKinds.find(kind => kind.id === asset.modality)?.icon ?? 'folder-open-line', asset.modality), open: () => onAsset(asset.id, asset.currentVersionId) }))],
+    ['My games', canSearchGames ? (games.result?.projects ?? []).map(project =>
+      ({
+        id: `game-project:${project.id}`,
+        label: project.title,
+        detail: t(genreLabels[project.genre] ?? genreLabels.casual),
+        icon: searchIcon('gamepad-line', 'video'),
+        open: () => onOpenGame?.(project.id),
+      })) : []],
+    ['Game templates', canSearchGames ? (games.result?.templates ?? []).map(template =>
+      ({
+        id: `game-template:${template.id}`,
+        label: localizedGameSearchTitle(template, locale),
+        detail: template.source === 'community' && template.external?.author
+          ? `${t(genreLabels[template.genre] ?? genreLabels.casual)} · ${template.external.author}`
+          : t(genreLabels[template.genre] ?? genreLabels.casual),
+        ...(template.source === 'community' ? { badge: t('Community') } : {}),
+        icon: searchIcon('gamepad-line', 'video'),
+        open: () => onOpenGame?.(template.id),
+      })) : []],
   ];
   const choose = (action: () => void) => { onChoose?.(); action(); };
-  const loading = query && ((!catalog.catalog && !catalog.failed) || !assets.result);
+  const loading = query && ((!catalog.catalog && !catalog.failed) || !assets.result || (canSearchGames && !games.result));
   return <>
       <div className="om-search-shortcuts"><Button variant="plain" className="om-nav-item" onClick={() => choose(onLibrary)}>{searchIcon('folder-open-line', 'audio')}{t('Workspace assets')}</Button><Button variant="plain" className="om-nav-item" onClick={() => choose(onAccount)}>{searchIcon('user-3-line', 'agent')}{t('Account')}</Button></div>
       <div className="om-search-results">{groups.map(([title, rows]) => rows.length > 0 && <section key={title} aria-label={t(title)}><h2 className="om-eyebrow">{t(title)}</h2>
-        {rows.map(row => <Button variant="plain" className="om-nav-item" key={row.id} aria-label={[row.label, row.detail, row.modality && t(mediaLabels[row.modality])].filter(Boolean).join(', ')} onClick={() => choose(row.open)}>
+        {rows.map(row => <Button variant="plain" className="om-nav-item" key={row.id} aria-label={[row.label, row.detail, row.badge, row.modality && t(mediaLabels[row.modality])].filter(Boolean).join(', ')} onClick={() => choose(row.open)}>
           {row.icon}
           <span className="om-search-result-copy"><strong>{highlight(row.label, pattern)}</strong>{row.detail && <small className="om-muted">{highlight(row.detail, pattern)}</small>}</span>
           {row.modality && <span className="om-badge" data-tone={row.modality}>{t(mediaLabels[row.modality])}</span>}
+          {!row.modality && row.badge && <span className="om-badge">{row.badge}</span>}
         </Button>)}
       </section>)}
         {loading && <Skeleton className="om-creative-model-skeleton" />}
         {query && catalog.failed && <Button type="button" variant="ghost" className="om-button" onClick={catalog.retry}>{t('Retry loading models')}</Button>}
         {query && assets.result && !assets.result.assets && <Button type="button" variant="ghost" className="om-button" onClick={assets.retry}>{t('Retry loading assets')}</Button>}
+        {query && canSearchGames && games.result?.failed && <Button type="button" variant="ghost" className="om-button" onClick={games.retry}>{t('Retry loading games')}</Button>}
         {query && (offset > 0 || assets.result?.nextOffset != null) && <div className="om-asset-pagination">
           <Button variant="ghost" className="om-button h-auto" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - assetPageSize))}>{t('Previous')}</Button>
           <span className="om-muted">{Math.floor(offset / assetPageSize) + 1}</span>
           <Button variant="ghost" className="om-button h-auto" disabled={assets.result?.nextOffset == null} onClick={() => { if (assets.result?.nextOffset != null) setOffset(assets.result.nextOffset); }}>{t('Next')}</Button>
         </div>}
-        {query && !loading && !catalog.failed && assets.result?.assets && groups.every(([, rows]) => rows.length === 0) && <p className="om-muted">{t('No matches')}</p>}
+        {query && !loading && !catalog.failed && assets.result?.assets && (!canSearchGames || !games.result?.failed) && groups.every(([, rows]) => rows.length === 0) && <p className="om-muted">{t('No matches')}</p>}
       </div>
   </>;
 }

@@ -6,3 +6,4 @@ export * from './jobs.ts';
 export * from './text-boundaries.ts';
 export * from './game-publications.ts';
 export * from './wechat-publish.ts';
+export * from './games.ts';

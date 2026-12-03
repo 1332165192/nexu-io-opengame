@@ -15,12 +15,17 @@ A single multi-target [Dockerfile.services](Dockerfile.services) (`node:26.11.1-
 
 Both `api` and `worker-render` bake the exact same `/app/fonts/` catalog (bundled Studio/template fonts and Noto Core/CJK/Color Emoji) so preview typography matches headless Chromium exports without placing browser or media binaries on `api`.
 
+Service images built from this repository default to `APP_PRODUCT=opengame`. The Docker build argument selects the product for both the Vite Studio bundle and the Node service environment. To build OpenMotion, pass `--build-arg APP_PRODUCT=openmotion` to each target, including `studio-sourcemaps` when exporting matching source maps. The OpenMotion-only container publishing workflow passes this argument explicitly.
+
 ## Local Docker Compose Quick Start (`AUTH_MODE=dev`)
 
 ### Prerequisites
 
 - Docker Engine + Docker Compose v2+.
+- A builder with network access to the internal SDK registry. Export `OPENGAME_NPM_REGISTRY` with the credential-free HTTPS URL supplied by the cloud maintainer. Compose passes it to BuildKit for dependency installation. For GitHub Actions, set the repository variable of the same name under **Settings → Secrets and variables → Actions → Variables**.
 - **Memory recommendation (Colima / Docker Desktop):** Allocate at least **8 GiB RAM** to your Linux VM for smooth 1080p Chromium + FFmpeg exports (e.g., `colima start --cpu 4 --memory 8`). On smaller 3.8 GiB Colima dev VMs, the default Compose limits (`RENDER_SHM_SIZE=512m`, `RENDER_MEM_LIMIT=2g`) remain bootable; raise them to `RENDER_SHM_SIZE=1g` and `RENDER_MEM_LIMIT=4g` on `>= 8 GiB` hosts.
+
+Full CI for same-repository PRs targeting `cloud/main` automatically reads the Pilot and Shelf SDK archives. Configure the `opengame-ci-npm` environment with the `refs/pull/*/merge` branch policy and no required reviewers. Set `OPENGAME_WARP_NPM_BASE_URL` to the gateway rule URL and `OPENGAME_WARP_NPM_TOKEN` to its rule token. The rule permits only GET requests from GitHub Actions for those two SDKs. CI uses `deployment: false` and verifies the archives against the versions and integrity hashes in the lockfile. Rotate the environment secret before its Warp token expires.
 
 ### Start the Local Stack
 
@@ -118,8 +123,8 @@ SHA="$(git rev-parse --short HEAD)"
 IMAGE_TAG="openmotion-${SHA}"
 SENTRY_RELEASE="openmotion@${SHA}"
 
-docker buildx build -f deploy/Dockerfile.services --target api --build-arg STUDIO_SOURCEMAP=hidden -t "openmotion-api:${IMAGE_TAG}" .
-docker buildx build -f deploy/Dockerfile.services --target studio-sourcemaps --build-arg STUDIO_SOURCEMAP=hidden --output type=local,dest=./dist/studio-sourcemaps .
+docker buildx build -f deploy/Dockerfile.services --target api --secret id=npm_registry,env=OPENGAME_NPM_REGISTRY --build-arg STUDIO_SOURCEMAP=hidden -t "openmotion-api:${IMAGE_TAG}" .
+docker buildx build -f deploy/Dockerfile.services --target studio-sourcemaps --secret id=npm_registry,env=OPENGAME_NPM_REGISTRY --build-arg STUDIO_SOURCEMAP=hidden --output type=local,dest=./dist/studio-sourcemaps .
 
 sentry-cli sourcemaps upload --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" --release "$SENTRY_RELEASE" --url-prefix "~/editor-assets" ./dist/studio-sourcemaps
 rm -rf ./dist/studio-sourcemaps
@@ -184,4 +189,14 @@ While an API instance waits for its first validated Prism publication, lists tha
 
 ### Game Studio catalog
 
-On the cloud API with the game bridge enabled, set `APP_PRISM_ENV` to the game catalog environment (`dev` for integration or `prod` for production) and `APP_PRISM_INTERNAL_ORIGIN` to the internal HTTPS file origin for that publication. Mount the persistent `APP_DATA_DIR` on all API replicas. Drafts and remixes are stored under each workspace. Set `APP_PRISM_CACHE_DIR` to a writable, pod-local volume sized for the archives and overlapping extracted releases. All workspaces on one API pod reuse this official catalog cache. Keep each pod’s cache separate because the sync lock tracks local processes. The default is `opengame-prism-games` under the system temporary directory. Allow outbound access to the catalog delivery host and the internal archive origin. The API image includes the starter kits for new projects.
+On the cloud API with the game bridge enabled, set `APP_PRISM_ENV` to the game catalog environment (`dev` for integration or `prod` for production) and `APP_PRISM_INTERNAL_ORIGIN` to the internal HTTPS file origin for that publication. Mount the persistent `APP_DATA_DIR` on all API replicas. Drafts and remixes are stored under `ws/<workspace-id>/u/<user-id>/` on that disk. Members of a team share quota and have separate game and conversation directories. Set `APP_PRISM_CACHE_DIR` to a writable, pod-local volume sized for the archives and overlapping extracted releases. All workspaces on one API pod reuse this official catalog cache. Keep each pod’s cache separate because the sync lock tracks local processes. The default is `opengame-prism-games` under the system temporary directory. Allow outbound access to the catalog delivery host and the internal archive origin. The API image includes the starter kits for new projects.
+
+**Availability of a selected publication.** On a cache miss, the API checks the trusted channel manifest for the selected publication. Concurrent requests share the refresh and repeated misses are rate-limited. Each replica serves historical pins from releases it has already materialized in its own cache. An existing replica may still have publication A after the channel advances to B. A replacement pod starting on B may have only B. The retirement grace period applies to the local cache and gives no cluster-wide retention guarantee. To keep historical previews and Remix available across requests, route the catalog, pinned preview (including its relative assets), and Remix requests to the same cache-bearing replica, including across the isolated preview origin. If your ingress cannot provide that affinity or the pod is replaced, a missing historical pin returns HTTP 404. Refresh the catalog and explicitly select the desired card again. A completed Remix uses its workspace receipt and Shelf project independently of the template cache.
+
+### Shelf-backed game Remix
+
+Configure `SHELF_BASE_URL` and either `SHELF_SERVICE_TOKEN_FILE` or `SHELF_SERVICE_TOKEN` on the OpenGame API service for first-send games, Prism template copies and preview. During rotation, put the current token first in the comma-separated list. The existing pair `APP_SHELF_URL` and `APP_SHELF_SERVICE_TOKEN` also works. Supply the token through the deployment's secret store. The authenticated cloud bridge scopes Shelf creation keys and receipts to the workspace and user. The browser can browse and select templates before Shelf is available. A cloud Prism copy requires a confirmed Shelf create receipt. Local standalone copies use the workspace game directory.
+
+The pinned Shelf HTTP client (`@powerformer-internal/shelf-sdk@0.1.0-test.3`) sends small files inline. For a file of at least 1 MiB, or a batch totaling at least 4 MiB, it uploads missing content-addressed blobs and sends their hashes in the create request. The integration service accepts up to 2,000 files, 64 MiB per file, and 256 MiB per project. The OpenGame ZIP export limit is 64 MiB. Pilot must accept the Shelf project binding on session creation and return the same binding on session lookup.
+
+For upgrades from the original cloud first-send implementation, check for existing games whose `game.json` only records a `shelfProjectId`. Such a record lacks the workspace creation receipt used to authorize Shelf access. Verify the workspace-to-project mapping against Shelf's durable create records before migrating these games. A missing receipt causes a binding conflict. Local games with no Shelf binding and games with intact workspace receipts can be opened directly.

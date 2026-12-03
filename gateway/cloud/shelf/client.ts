@@ -16,17 +16,33 @@
  * The OpenGame api pod also needs the `od.powerformer.net/amr-client: "true"` label to pass Shelf's network policy.
  */
 import { readFile } from 'node:fs/promises';
-import { createShelfClient, ShelfError, type ShelfClient } from '@powerformer-internal/shelf-sdk';
-
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import type { ShelfClient } from '@powerformer-internal/shelf-sdk';
+import { runtimeEnv } from '../../../shared/runtime-env.ts';
 import { gameServiceFetch } from './request-context.ts';
 
 export type { ShelfClient };
 
+// Source-only template checks also import this module before npm dependencies are installed.
+// Resolve the SDK's ESM import entry only when a caller actually needs Shelf.
+const require = createRequire(import.meta.url);
+export function loadShelfSdk(): typeof import('@powerformer-internal/shelf-sdk') {
+  return require(fileURLToPath(import.meta.resolve('@powerformer-internal/shelf-sdk')));
+}
+
 /** The game page every Shelf project must contain at its root; play starts here. */
 export const SHELF_GAME_ENTRY = 'index.html';
 
+/**
+ * The folder of a game's Shelf project that holds what the user attached in the conversation (OPEND-6095). Pilot
+ * reads attachments only from the project its session is bound to, so they are copied here before a turn. The
+ * files are the user's material, not game output: the delivery check leaves them out.
+ */
+export const SHELF_ATTACHMENTS_DIR = '.openmotion/attachments';
+
 export function shelfAddress(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return env.SHELF_BASE_URL?.trim() || undefined;
+  return env.SHELF_BASE_URL?.trim() || runtimeEnv.with(env).get('shelfUrl') || undefined;
 }
 
 /** The token to send: the first non-empty entry of a comma-separated list, so rotations need no code change. */
@@ -47,8 +63,13 @@ export function shelfAuthorization(env: NodeJS.ProcessEnv): () => Promise<string
 /** Creates a client from the environment, or returns null when no Shelf address is configured. */
 export function createGameShelfClient(env: NodeJS.ProcessEnv = process.env): ShelfClient | null {
   const baseUrl = shelfAddress(env);
-  if (!baseUrl) return null;
-  return createShelfClient({ baseUrl, getAuthorization: shelfAuthorization(env), fetch: gameServiceFetch });
+  if (env.SHELF_BASE_URL?.trim() && baseUrl) {
+    return loadShelfSdk().createShelfClient({ baseUrl, fetch: gameServiceFetch, getAuthorization: shelfAuthorization(env) });
+  }
+  const token = runtimeEnv.with(env).get('shelfServiceToken');
+  if (!baseUrl && !token) return null;
+  if (!baseUrl || !token) throw new Error('Shelf requires both a service URL and a service token');
+  return loadShelfSdk().createShelfClient({ baseUrl, fetch: gameServiceFetch, getAuthorization: () => `Bearer ${token}` });
 }
 
 let shared: ShelfClient | null | undefined;
@@ -72,7 +93,7 @@ export function shelfProjectRequestId(ownerKey: string, gameId: string): string 
 export type ShelfFileEntry = { path: string; size: number; etag: string };
 
 export function verifyShelfRevision(expected: string | undefined, actual: string): void {
-  if (expected && expected !== actual) throw new ShelfError('unavailable', 'Shelf did not return the requested revision.');
+  if (expected && expected !== actual) throw new (loadShelfSdk().ShelfError)('unavailable', 'Shelf did not return the requested revision.');
 }
 
 /** Every file of a project, across list pages, sorted by path. */
@@ -90,7 +111,7 @@ export async function listShelfFiles(client: Pick<ShelfClient, 'list'>, projectI
     revision ??= page.revision;
     cursor = page.nextCursor;
     if (cursor) {
-      if (seen.has(cursor)) throw new ShelfError('unavailable', 'Shelf returned a repeated directory cursor.');
+      if (seen.has(cursor)) throw new (loadShelfSdk().ShelfError)('unavailable', 'Shelf returned a repeated directory cursor.');
       seen.add(cursor);
     }
   } while (cursor);

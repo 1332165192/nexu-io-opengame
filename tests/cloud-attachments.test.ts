@@ -9,9 +9,10 @@ import { ShelfError } from '@powerformer-internal/shelf-sdk';
 import { gameProjectsFor } from '../game-projects.ts';
 import {
   PILOT_ATTACHMENTS_MAX_BYTES,
+  PILOT_ATTACHMENT_LIMITS,
   PILOT_ATTACHMENT_MESSAGES,
   attachedGameId,
-  pilotAttachments,
+  preparePilotAttachments,
   type PilotAttachmentSources,
 } from '../gateway/cloud/pilot/attachments.ts';
 import { CloudTurnError } from '../gateway/cloud/pilot/models.ts';
@@ -27,6 +28,7 @@ function fakeShelf(options: { full?: boolean } = {}) {
   const projects = new Map<string, string>();
   const files = new Map<string, Uint8Array>();
   const creates: string[] = [];
+  const commits: string[] = [];
   const key = (projectId: string, path: string) => `${projectId}:${path}`;
   const client = {
     async createProject(input: { requestId: string }) {
@@ -38,8 +40,9 @@ function fakeShelf(options: { full?: boolean } = {}) {
       }
       return { projectId, revision: '1' };
     },
-    async commit(input: { projectId: string; puts?: { path: string; body: Uint8Array | string }[] }) {
+    async commit(input: { projectId: string; requestId: string; puts?: { path: string; body: Uint8Array | string }[] }) {
       if (options.full) throw new ShelfError('too_large', 'Project quota exceeded', { status: 413 });
+      commits.push(input.requestId);
       for (const put of input.puts ?? []) {
         files.set(key(input.projectId, put.path), typeof put.body === 'string' ? new TextEncoder().encode(put.body) : put.body);
       }
@@ -51,10 +54,11 @@ function fakeShelf(options: { full?: boolean } = {}) {
       return { status: 'ok', body, revision: '1', etag: 'e' };
     },
     async stat(input: { projectId: string; path: string }) {
-      return files.has(key(input.projectId, input.path)) ? { path: input.path, size: 1, etag: 'e' } : null;
+      const body = files.get(key(input.projectId, input.path));
+      return body ? { path: input.path, size: body.byteLength, etag: 'e' } : null;
     },
   } as unknown as ShelfClient;
-  return { client, files, creates, has: (projectId: string, path: string) => files.has(key(projectId, path)) };
+  return { client, files, creates, commits, has: (projectId: string, path: string) => files.has(key(projectId, path)) };
 }
 
 test('an upload keeps its folder path; .. and empty segments are not kept', () => {
@@ -77,10 +81,20 @@ test('the Shelf store writes each file under its own ID in one workspace project
   assert.equal((await attachments.read({ kind: 'upload', id: 'u-2', name: 'x.txt', relativePath: 'b/x.txt' }, two)).toString(), 'second');
   assert.equal(await attachments.find({ kind: 'upload', id: 'u-3', name: 'y.txt', relativePath: 'y.txt' }), null);
 
+  // Copied into a game's project under the attachments folder; a file already there is not written again.
+  await attachments.copyToGame('game-p', [{ from: one.shelf!, contentType: 'text/plain' }, { from: two.shelf!, contentType: 'text/plain' }]);
+  assert.equal(new TextDecoder().decode(shelf.files.get('game-p:.openmotion/attachments/u-1/a/x.txt')), 'first');
+  assert.equal(new TextDecoder().decode(shelf.files.get('game-p:.openmotion/attachments/u-2/b/x.txt')), 'second');
+  const commits = shelf.commits.length;
+  await attachments.copyToGame('game-p', [{ from: one.shelf!, contentType: 'text/plain' }]);
+  assert.equal(shelf.commits.length, commits, 'nothing new to copy');
+
   const full = shelfAttachmentStore({ client: fakeShelf({ full: true }).client, store, root: `${store.directory}/super-agent`, workspaceKey: 'ws-1' });
   await assert.rejects(full.write({ kind: 'upload', id: 'u-4', name: 'z.txt', relativePath: 'z.txt' }, Buffer.from('z'), 'text/plain'),
     (error: unknown) => error instanceof CloudTurnError && error.status === 413 && error.message === ATTACHMENT_MESSAGES.full);
 }));
+
+const copied: { projectId: string; paths: string[] }[] = [];
 
 const sources = (overrides: Partial<PilotAttachmentSources> = {}): PilotAttachmentSources => ({
   upload: async id => (id === 'u-1'
@@ -88,8 +102,9 @@ const sources = (overrides: Partial<PilotAttachmentSources> = {}): PilotAttachme
     : id === 'u-2'
       ? { relativePath: 'levels/two/map.json', mimeType: 'application/json', sizeBytes: 14, shelf: { projectId: 'p-1', path: 'u-2/levels/two/map.json' } }
       : null),
-  screenshot: async id => (id === 'shot-1' ? { shelf: { projectId: 'p-1', path: 'shot-1/shot-1.png' } } : null),
+  screenshot: async id => (id === 'shot-1' ? { shelf: { projectId: 'p-1', path: 'shot-1/shot-1.png' }, sizeBytes: 2048 } : null),
   hasGame: async gameId => gameId === 'game-1',
+  copyToGame: async (projectId, files) => { copied.push({ projectId, paths: files.map(file => file.from.path) }); },
   ...overrides,
 });
 
@@ -117,33 +132,91 @@ function parse(text: string): Array<Record<string, any>> {
   return JSON.parse(match[1]);
 }
 
-test('the attachment list names same-named uploads by path and writes out annotations and errors', async () => {
-  const text = await pilotAttachments([
+/** What a turn hands Pilot for these attachments, with the session bound to `projectId`. */
+async function handOver(
+  attachments: SuperAgentResourceAttachment[],
+  options: { projectId?: string; showImages?: boolean; sources?: PilotAttachmentSources } = {},
+) {
+  const prepared = await preparePilotAttachments(attachments, options.sources ?? sources());
+  assert.ok(prepared);
+  return prepared.handOver({ projectId: options.projectId, showImages: options.showImages ?? false });
+}
+
+test('the attachment list names same-named uploads by name and path in the game project, and writes out annotations and errors', async () => {
+  copied.length = 0;
+  const { text, attachments } = await handOver([
     { id: 'u-1', kind: 'file', title: 'map.json', rootKey: 'upload', filePath: '/etc/passwd' },
     { id: 'u-2', kind: 'file', title: 'map.json', rootKey: 'upload' },
     { id: 'game:game-1:src/main.js', kind: 'file', title: 'main.js', rootKey: 'game:game-1', filePath: 'src/main.js' },
     { id: 'game-1', kind: 'game-project', title: 'Game' },
     annotation(),
     annotation({ mode: 'console', screenshotUrl: undefined, comment: undefined, consoleErrors: ['[error] Boom (main.js:3)'] }),
-  ], sources());
+  ], { projectId: 'game-p', showImages: true });
   const entries = parse(text);
   assert.deepEqual(entries.map(entry => entry.type), ['uploaded-file', 'uploaded-file', 'project-file', 'preview-annotation', 'runtime-errors']);
-  assert.deepEqual(entries.slice(0, 2).map(entry => [entry.path, entry.shelf.path]), [
-    ['levels/one/map.json', 'u-1/levels/one/map.json'],
-    ['levels/two/map.json', 'u-2/levels/two/map.json'],
+  assert.deepEqual(entries.slice(0, 2).map(entry => [entry.name, entry.path]), [
+    ['levels/one/map.json', '.openmotion/attachments/u-1/levels/one/map.json'],
+    ['levels/two/map.json', '.openmotion/attachments/u-2/levels/two/map.json'],
   ]);
   assert.deepEqual(entries[2], { type: 'project-file', gameId: 'game-1', path: 'src/main.js' });
   assert.equal(entries[3].gameId, 'game-1');
   assert.equal(entries[3].comment, 'Move this button to the left');
-  assert.deepEqual(entries[3].screenshot, { shelf: { projectId: 'p-1', path: 'shot-1/shot-1.png' } });
+  assert.deepEqual(entries[3].screenshot, { path: '.openmotion/attachments/shot-1/shot-1.png', shownToModel: true });
   assert.deepEqual(entries[4].errors, ['[error] Boom (main.js:3)']);
   assert.doesNotMatch(text, /etc\/passwd|omb_secret|\/data\/ws/, 'paths and tokens from the browser are not passed on');
-  assert.equal(await pilotAttachments([{ id: 'game-1', kind: 'game-project', title: 'Game' }], sources()), '');
+  assert.deepEqual(copied, [{ projectId: 'game-p', paths: ['u-1/levels/one/map.json', 'u-2/levels/two/map.json', 'shot-1/shot-1.png'] }]);
+  assert.deepEqual(attachments, [{
+    kind: 'image', uri: 'shelf://.openmotion/attachments/shot-1/shot-1.png', mimeType: 'image/png', name: 'shot-1.png', sizeBytes: 2048,
+  }]);
+  assert.equal(await preparePilotAttachments([{ id: 'game-1', kind: 'game-project', title: 'Game' }], sources()), undefined);
+});
+
+test('without a game project nothing is copied and the files are named without a path', async () => {
+  copied.length = 0;
+  const { text, attachments } = await handOver([{ id: 'u-1', kind: 'file', title: 'map.json', rootKey: 'upload' }, annotation()], { showImages: true });
+  const entries = parse(text);
+  assert.equal(entries[0].name, 'levels/one/map.json');
+  assert.equal(entries[0].path, undefined);
+  assert.equal(entries[1].screenshot, undefined);
+  assert.deepEqual(copied, []);
+  assert.deepEqual(attachments, []);
+});
+
+test('images are shown to the model only when it takes them, by type and within Pilot\'s limits', async () => {
+  const MiB = 1024 * 1024;
+  const images: Record<string, { mimeType: string; sizeBytes: number }> = {
+    'i-1': { mimeType: 'image/png', sizeBytes: 4 * MiB },
+    'i-2': { mimeType: 'image/svg+xml', sizeBytes: 1000 },
+    'i-3': { mimeType: 'image/jpeg', sizeBytes: 6 * MiB },
+    ...Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`s-${index}`, { mimeType: 'image/webp', sizeBytes: 1 * MiB }])),
+  };
+  const imageSources = sources({
+    upload: async id => (images[id] ? { relativePath: `${id}.img`, ...images[id], shelf: { projectId: 'p-1', path: `${id}/${id}.img` } } : null),
+  });
+  const items = Object.keys(images).map((id): SuperAgentResourceAttachment => ({ id, kind: 'file', title: id, rootKey: 'upload' }));
+  const prepared = await preparePilotAttachments(items, imageSources);
+  assert.equal(prepared?.hasImages, true);
+
+  const shown = await handOver(items, { projectId: 'game-p', showImages: true, sources: imageSources });
+  const names = shown.attachments.map(item => item.name);
+  // The SVG is not an image type models take and the 6 MiB JPEG is over the per-image limit; the 4 MiB PNG and
+  // twelve 1 MiB images stop at the per-input count.
+  assert.equal(shown.attachments.length, PILOT_ATTACHMENT_LIMITS.count);
+  assert.deepEqual(names.slice(0, 2), ['i-1.img', 's-0.img']);
+  assert.ok(!names.includes('i-2.img') && !names.includes('i-3.img'));
+  assert.ok(shown.attachments.every(item => item.kind === 'image' && item.uri.startsWith('shelf://.openmotion/attachments/')));
+  const bytes = shown.attachments.reduce((sum, item) => sum + (item.sizeBytes ?? 0), 0);
+  assert.ok(bytes <= PILOT_ATTACHMENT_LIMITS.inputImageBytes);
+  assert.equal(parse(shown.text).filter(entry => entry.shownToModel).length, PILOT_ATTACHMENT_LIMITS.count);
+
+  const textOnly = await handOver(items, { projectId: 'game-p', showImages: false, sources: imageSources });
+  assert.deepEqual(textOnly.attachments, []);
+  assert.ok(parse(textOnly.text).every(entry => entry.path && !entry.shownToModel), 'the files are still in the project');
 });
 
 test('an attachment the cloud Agent cannot get stops the send', async () => {
   const rejects = (attachments: SuperAgentResourceAttachment[], status: number, message: string) => assert.rejects(
-    pilotAttachments(attachments, sources()),
+    preparePilotAttachments(attachments, sources()),
     (error: unknown) => error instanceof CloudTurnError && error.status === status && error.message === message,
   );
   await rejects([{ id: 'u-9', kind: 'file', title: 'gone.txt', rootKey: 'upload' }], 400, PILOT_ATTACHMENT_MESSAGES.missing);
@@ -159,7 +232,7 @@ test('a long attachment list is shortened to its byte budget without leaving any
   const items = Array.from({ length: 12 }, (_, index) => annotation({
     mode: 'code-selection', screenshotUrl: undefined, codeSnippet: `${index}${big}`, filePath: `src/file-${index}.js`,
   }));
-  const text = await pilotAttachments(items, sources());
+  const { text } = await handOver(items, { projectId: 'game-p' });
   assert.ok(Buffer.byteLength(text, 'utf8') <= PILOT_ATTACHMENTS_MAX_BYTES);
   assert.deepEqual(parse(text).map(entry => entry.filePath), items.map((_, index) => `src/file-${index}.js`));
 });
@@ -231,8 +304,10 @@ test('a cloud turn hands Pilot its uploads from Shelf, and an unknown upload fai
     assert.equal(pilot.received.length, 1);
     const [sent] = pilot.received;
     assert.ok(sent.text.startsWith('Use these level maps\n\n<openmotion-attachments>'), sent.text);
-    assert.match(sent.text, new RegExp(`"path": "${first.id}/levels/one/map.json"`));
-    assert.match(sent.text, new RegExp(`"path": "${second.id}/levels/two/map.json"`));
+    // This conversation has no game, so the files are named but cannot be put where Pilot reads them.
+    assert.match(sent.text, /"name": "levels\/one\/map.json"/);
+    assert.match(sent.text, /"name": "levels\/two\/map.json"/);
+    assert.doesNotMatch(sent.text, /\.openmotion\/attachments/);
 
     const missing = { ...first, id: '00000000-0000-4000-8000-000000000999' };
     await assert.rejects(service.start(chat.id, { requestId: 'req-2', text: 'And this one', attachments: [missing] }, runtime),

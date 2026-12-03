@@ -1,21 +1,31 @@
 /**
  * Hands a cloud turn's attachments to Pilot (OPEND-6095).
  *
- * The Agent runs in a Pilot sandbox, so it cannot open the server paths a local Agent gets. Each turn's text
- * carries an attachment list instead:
- * - an uploaded file or a preview screenshot gives its name and where it is in Shelf, for Pilot to bring into
- *   the sandbox;
+ * The Agent runs in a Pilot sandbox, so it cannot open the server paths a local Agent gets. Pilot reads files
+ * only from the Shelf project its session is bound to, the game's project. So before the turn is sent:
+ * - uploaded files and preview screenshots are copied into the game's project (`gameAttachmentPath`), and the
+ *   turn's text lists each with its path there;
+ * - images the turn's model can see are also passed as `shelf://` attachment references (Pilot SDK 0.3.0),
+ *   within Pilot's limits; the others stay readable as files;
  * - a file or folder of the game's project gives its path in the project the sandbox already mounts;
  * - a preview annotation or runtime errors are written out, because they are text.
  *
  * The server looks every upload and screenshot up by its own ID; paths and locations sent by the browser are
  * not used. Kinds the cloud Agent cannot use are refused, so nothing the user attached is silently dropped.
  */
+import type { AttachmentRef } from '@powerformer-internal/pilot-sdk';
 import type { SuperAgentResourceAttachment } from '../../../shared/super-agent.ts';
+import { gameAttachmentPath } from '../shelf/attachments.ts';
 import { CloudTurnError } from './models.ts';
 
 /** Upper bound for the attachment list, in UTF-8 bytes. */
 export const PILOT_ATTACHMENTS_MAX_BYTES = 16 * 1024;
+
+/** Pilot's limits on attachment references (SDK 0.3.0): per input, per image and for all images of an input. */
+export const PILOT_ATTACHMENT_LIMITS = { count: 10, imageBytes: 5 * 1024 * 1024, inputImageBytes: 16 * 1024 * 1024 } as const;
+
+/** Image types passed to the model; other images stay files the Agent can read. */
+const MODEL_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
 /** The attachment kinds a cloud turn accepts; a game attachment only picks the turn's game. */
 const CLOUD_ATTACHMENT_KINDS = new Set(['file', 'folder', 'browser-annotation', 'game-project']);
@@ -35,12 +45,29 @@ export type PilotAttachmentSources = {
   /** An upload of this workspace by its ID, with where its bytes are in Shelf; null when there is none. */
   upload(id: string): Promise<{ relativePath: string; mimeType: string; sizeBytes: number; shelf: ShelfLocation | null } | null>;
   /**
-   * An annotation screenshot by its ID and file name, with its Shelf location (null when the deployment keeps
-   * attachments on the data disk); null when it is missing.
+   * An annotation screenshot by its ID and file name, with its Shelf location and size (null when the deployment
+   * keeps attachments on the data disk); null when it is missing.
    */
-  screenshot(id: string, filename: string): Promise<{ shelf: ShelfLocation | null } | null>;
+  screenshot(id: string, filename: string): Promise<{ shelf: ShelfLocation | null; sizeBytes?: number } | null>;
   /** Whether the game belongs to this workspace. */
   hasGame(gameId: string): Promise<boolean>;
+  /** Copies stored attachments into a game's project at `gameAttachmentPath(<their path>)`. */
+  copyToGame(projectId: string, files: readonly { from: ShelfLocation; contentType: string }[]): Promise<void>;
+};
+
+/** What a turn hands Pilot: the attachment list for the input text, and the images the model is shown. */
+export type PilotHandover = { text: string; attachments: AttachmentRef[] };
+
+/** A turn's attachments, checked when the turn starts and handed over once its session is known. */
+export type PilotTurnAttachments = {
+  /** Whether the turn has a file the model could be shown as an image. */
+  readonly hasImages: boolean;
+  /**
+   * Copies the turn's files into the game's project (`projectId`, the session's project) and returns what to send.
+   * Without a project the files cannot reach the Agent; the list then names them without a path. Images are shown
+   * to the model only when `showImages` is set.
+   */
+  handOver(input: { projectId?: string; showImages: boolean }): Promise<PilotHandover>;
 };
 
 /** `/…/annotations/<id>.png` or `/…/preview-annotations/<session>/<id>.png`, as the annotation routes serve them. */
@@ -75,7 +102,7 @@ function clip(value: string | undefined, max: number): string | undefined {
 }
 
 /** The annotation's facts, with long texts cut to `max` characters. */
-function annotationEntry(attachment: SuperAgentResourceAttachment, max: number, screenshot: ShelfLocation | null, gameId?: string): Entry {
+function annotationEntry(attachment: SuperAgentResourceAttachment, max: number, screenshot: Entry | null, gameId?: string): Entry {
   const annotation = attachment.annotation!;
   const element = annotation.element;
   return {
@@ -103,14 +130,17 @@ function annotationEntry(attachment: SuperAgentResourceAttachment, max: number, 
     ...(annotation.consoleErrors?.length ? { errors: annotation.consoleErrors.map(line => clip(line, max)) } : {}),
     ...(annotation.filePath ? { filePath: annotation.filePath, lineRange: annotation.lineRange } : {}),
     ...(annotation.codeSnippet ? { code: clip(annotation.codeSnippet, max) } : {}),
-    ...(screenshot ? { screenshot: { shelf: screenshot } } : {}),
+    ...(screenshot ? { screenshot } : {}),
   };
 }
 
+/** A stored file of the turn: an upload or an annotation screenshot. */
+type Stored = { shelf: ShelfLocation | null; mimeType: string; sizeBytes?: number };
+
 type Resolved =
-  | { kind: 'upload'; title: string; file: NonNullable<Awaited<ReturnType<PilotAttachmentSources['upload']>>> }
+  | { kind: 'upload'; name: string; file: Stored & { sizeBytes: number } }
   | { kind: 'project'; type: 'project-file' | 'project-folder'; gameId: string; path: string }
-  | { kind: 'annotation'; attachment: SuperAgentResourceAttachment; screenshot: ShelfLocation | null; gameId?: string };
+  | { kind: 'annotation'; attachment: SuperAgentResourceAttachment; screenshot: Stored | null; gameId?: string };
 
 /** Checks every attachment against what the server stored; throws a `CloudTurnError` for one it cannot hand over. */
 async function resolve(attachments: readonly SuperAgentResourceAttachment[], sources: PilotAttachmentSources): Promise<Resolved[]> {
@@ -126,11 +156,11 @@ async function resolve(attachments: readonly SuperAgentResourceAttachment[], sou
         throw new CloudTurnError(404, 'annotation_game_not_found', PILOT_ATTACHMENT_MESSAGES.gameNotFound);
       }
       const shot = annotation.screenshotUrl ? SCREENSHOT_URL_RE.exec(annotation.screenshotUrl) : null;
-      let screenshot: ShelfLocation | null = null;
+      let screenshot: Stored | null = null;
       if (shot) {
         const found = await sources.screenshot(shot[1], `${shot[1]}.png`);
         if (!found) throw missing();
-        screenshot = found.shelf;
+        screenshot = { shelf: found.shelf, mimeType: 'image/png', ...(found.sizeBytes !== undefined ? { sizeBytes: found.sizeBytes } : {}) };
       }
       resolved.push({ kind: 'annotation', attachment, screenshot, ...(gameId ? { gameId } : {}) });
       continue;
@@ -139,7 +169,7 @@ async function resolve(attachments: readonly SuperAgentResourceAttachment[], sou
       if (attachment.kind !== 'file') throw unsupported();
       const file = await sources.upload(attachment.id);
       if (!file) throw missing();
-      resolved.push({ kind: 'upload', title: file.relativePath, file });
+      resolved.push({ kind: 'upload', name: file.relativePath, file });
       continue;
     }
     const gameId = projectGameId(attachment);
@@ -154,39 +184,85 @@ async function resolve(attachments: readonly SuperAgentResourceAttachment[], sou
   return resolved;
 }
 
-function render(resolved: Resolved[], max: number): string {
+/** Where a stored file is in the game's project, and whether the model is shown it; null when it is not there. */
+type Placed = Map<Stored, { path: string; shown: boolean }>;
+
+/** A stored file's entry fields: its path in the game's project, when it is there. */
+function placedFields(file: Stored, placed: Placed): Entry {
+  const at = placed.get(file);
+  return at ? { path: at.path, ...(at.shown ? { shownToModel: true } : {}) } : {};
+}
+
+function render(resolved: Resolved[], placed: Placed, max: number): string {
   const entries: Entry[] = resolved.map(item => {
     if (item.kind === 'upload') {
       return {
         type: 'uploaded-file',
-        path: item.file.relativePath,
+        name: item.name,
         mimeType: item.file.mimeType,
         sizeBytes: item.file.sizeBytes,
-        ...(item.file.shelf ? { shelf: item.file.shelf } : {}),
+        ...placedFields(item.file, placed),
       };
     }
     if (item.kind === 'project') return { type: item.type, gameId: item.gameId, path: item.path };
-    return annotationEntry(item.attachment, max, item.screenshot, item.gameId);
+    const shot = item.screenshot ? placedFields(item.screenshot, placed) : null;
+    return annotationEntry(item.attachment, max, shot && Object.keys(shot).length ? shot : null, item.gameId);
   });
   return `<${ATTACHMENTS_TAG}>\n${JSON.stringify(entries, null, 2)}\n</${ATTACHMENTS_TAG}>`;
 }
 
+/** The images the model is shown: model-readable types, in order, within Pilot's limits. */
+function shownImages(files: readonly Stored[]): Set<Stored> {
+  const shown = new Set<Stored>();
+  let total = 0;
+  for (const file of files) {
+    const size = file.sizeBytes;
+    if (!MODEL_IMAGE_TYPES.has(file.mimeType) || size === undefined) continue;
+    if (shown.size >= PILOT_ATTACHMENT_LIMITS.count) break;
+    if (size > PILOT_ATTACHMENT_LIMITS.imageBytes || total + size > PILOT_ATTACHMENT_LIMITS.inputImageBytes) continue;
+    shown.add(file);
+    total += size;
+  }
+  return shown;
+}
+
 /**
- * The attachment list of a cloud turn, or '' when the turn has none to hand over. Long texts (element
- * markup, code, error lines) are cut until the list fits PILOT_ATTACHMENTS_MAX_BYTES; no attachment is left out.
+ * Checks a cloud turn's attachments against what the server stored; throws a `CloudTurnError` for one the cloud
+ * Agent cannot get. Returns undefined when the turn has nothing to hand over.
  */
-export async function pilotAttachments(
+export async function preparePilotAttachments(
   attachments: readonly SuperAgentResourceAttachment[] | undefined,
   sources: PilotAttachmentSources,
-): Promise<string> {
+): Promise<PilotTurnAttachments | undefined> {
   const resolved = await resolve(attachments ?? [], sources);
-  if (!resolved.length) return '';
-  let text = '';
-  for (const max of [4000, 1000, 300, 80]) {
-    text = render(resolved, max);
-    if (Buffer.byteLength(text, 'utf8') <= PILOT_ATTACHMENTS_MAX_BYTES) return text;
-  }
-  return text;
+  if (!resolved.length) return undefined;
+  const stored = resolved.flatMap(item =>
+    item.kind === 'upload' ? [item.file] : item.kind === 'annotation' && item.screenshot ? [item.screenshot] : []);
+  return {
+    hasImages: stored.some(file => MODEL_IMAGE_TYPES.has(file.mimeType)),
+    async handOver({ projectId, showImages }) {
+      const copied = projectId ? stored.filter(file => file.shelf) : [];
+      if (projectId && copied.length) {
+        await sources.copyToGame(projectId, copied.map(file => ({ from: file.shelf!, contentType: file.mimeType })));
+      }
+      const shown = showImages ? shownImages(copied) : new Set<Stored>();
+      const placed: Placed = new Map(copied.map(file => [file, { path: gameAttachmentPath(file.shelf!.path), shown: shown.has(file) }]));
+      // Long texts (element markup, code, error lines) are cut until the list fits; no attachment is left out.
+      let text = '';
+      for (const max of [4000, 1000, 300, 80]) {
+        text = render(resolved, placed, max);
+        if (Buffer.byteLength(text, 'utf8') <= PILOT_ATTACHMENTS_MAX_BYTES) break;
+      }
+      const references = copied.filter(file => shown.has(file)).map((file): AttachmentRef => ({
+        kind: 'image',
+        uri: `shelf://${placed.get(file)!.path}`,
+        mimeType: file.mimeType,
+        name: file.shelf!.path.split('/').pop()!,
+        ...(file.sizeBytes ? { sizeBytes: file.sizeBytes } : {}),
+      }));
+      return { text, attachments: references };
+    },
+  };
 }
 
 /** The game an attachment of the turn points at: an attached game, or the game of a preview annotation. */

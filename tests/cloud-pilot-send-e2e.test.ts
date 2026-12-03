@@ -4,22 +4,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gameProjectsFor } from '../game-projects.ts';
 import { createCloudBridge } from '../gateway/cloud-bridge.ts';
+import { createPilotClient } from '../gateway/cloud/pilot/client.ts';
 import { AmrPilotAuthClient } from '../src/auth/amr-pilot-auth.ts';
 import { SuperAgentConversations } from '../gateway/super-agent.ts';
 import { PILOT_RUNTIME_ID } from '../shared/agent-runtimes.ts';
 import { fixture } from './fixtures.ts';
 
 type Received = { sessionId: string; requestId: string; text: string; recordOnDisk: any };
-type Created = { requestId: string; modelProvider: string; modelId: string; instructions: string };
+type Created = { requestId: string; modelProvider: string; modelId: string; instructions: string; project?: { shelfProjectId: string } };
 
 /** Pilot's HTTP protocol, reduced to the calls a send makes. */
-function startPilot(readRecord: () => Promise<any>, isComplete = () => true) {
-  const requests: Array<{ path: string; method?: string; authorization?: string }> = [];
+function startPilot(readRecord: () => Promise<any>, isComplete = () => true,
+  readProject: (session: Created) => Created['project'] = session => session.project) {
+  const requests: Array<{ path: string; method: string; authorization?: string }> = [];
   const sessions = new Map<string, Map<string, string>>();
   const created = new Map<string, Created & { sessionId: string }>();
   const received: Received[] = [];
@@ -34,7 +37,7 @@ function startPilot(readRecord: () => Promise<any>, isComplete = () => true) {
   };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://pilot.test');
-    requests.push({ path: url.pathname, method: req.method, authorization: req.headers.authorization });
+    requests.push({ path: url.pathname, method: req.method ?? '', authorization: req.headers.authorization });
     if (req.method === 'GET' && url.pathname === '/v1/models') {
       return reply(res, 200, { models: [{ provider: 'vela', id: 'claude-haiku-5.5', label: 'Claude Haiku', default: true }] });
     }
@@ -48,10 +51,28 @@ function startPilot(readRecord: () => Promise<any>, isComplete = () => true) {
       }
       return reply(res, 200, { sessionId: session.sessionId });
     }
-    const match = /^\/v1\/sessions\/([^/]+)\/inputs$/.exec(url.pathname);
+    const lookup = /^\/v1\/sessions\/([^/]+)$/.exec(url.pathname);
+    if (req.method === 'GET' && lookup) {
+      const sessionId = decodeURIComponent(lookup[1]);
+      const session = [...created.values()].find(entry => entry.sessionId === sessionId);
+      if (!session || !sessions.has(sessionId)) return reply(res, 404, { error: { code: 'not_found' } });
+      return reply(res, 200, { sessionId, state: 'idle', createdBy: null, reason: null, queuedInput: false, project: readProject(session) });
+    }
+    const match = /^\/v1\/sessions\/([^/]+)\/(inputs|events|history)$/.exec(url.pathname);
     const inputs = match ? sessions.get(decodeURIComponent(match[1])) : undefined;
     if (!match || !inputs) return reply(res, 404, { error: { code: 'not_found' } });
     const sessionId = decodeURIComponent(match[1]);
+    if (req.method === 'GET' && match[2] !== 'inputs') {
+      const events = [...inputs.keys()].map((requestId, index) => ({
+        v: 1, cursor: String(index + 1), type: 'assistant', entryId: index + 1,
+        text: `Pilot finished ${requestId}`, calls: [], usage: { input: 1, output: 1, total: 2, cost: 0 }, outcome: 'stop',
+      })).slice(Number(url.searchParams.get('after')));
+      if (match[2] === 'history') return reply(res, 200, { items: events, next: null });
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.flushHeaders();
+      for (const event of events) res.write(`id: ${event.cursor}\nevent: settled\ndata: ${JSON.stringify(event)}\n\n`);
+      return;
+    }
     if (req.method === 'POST') {
       const body = await readBody(req);
       if (typeof body.text !== 'string' || body.text.includes('\0')) return reply(res, 400, { error: { code: 'invalid_request' } });
@@ -61,7 +82,9 @@ function startPilot(readRecord: () => Promise<any>, isComplete = () => true) {
     }
     const requestId = url.searchParams.get('requestId') ?? '';
     if (!inputs.has(requestId)) return reply(res, 404, { error: { code: 'not_found' } });
-    return reply(res, 200, { requestId, state: isComplete() ? 'completed' : 'processing', finalCursor: '1', reason: null });
+    const completed = isComplete();
+    const finalCursor = completed ? String([...inputs.keys()].indexOf(requestId) + 1) : null;
+    return reply(res, 200, { requestId, state: completed ? 'completed' : 'processing', finalCursor, reason: null });
   });
   return { server, sessions, created, received, requests };
 }
@@ -84,15 +107,21 @@ test('cloud turn: the message reaches Pilot once, with game facts, after the sen
     chatFile = await service.file(chat.id);
     const input = {
       requestId: 'req-1',
+      runtimeId: 'local',
       text: 'Make the ship faster',
       hiddenInstructions: 'Call openmotion_game_get before editing.',
       attachments: [{ id: gameId, kind: 'game-project' as const, title: 'Game' }],
     };
+    await assert.rejects(service.start(chat.id, { ...input, runtimeId: 'bridge:user-machine' }, runtime), {
+      code: 'RUNTIME_NOT_AVAILABLE',
+    });
+    assert.equal(pilot.created.size, 0);
     await service.start(chat.id, input, runtime);
     const done = await service.waitForChat(chat.id);
 
     assert.equal(done.runtimeId, PILOT_RUNTIME_ID);
     assert.equal(pilot.created.size, 1, 'one Pilot session for the conversation');
+    assert.equal('project' in [...pilot.created.values()][0], false);
     assert.equal(done.threadId, 's-1');
     assert.equal(done.remote?.session?.gameId, gameId);
     assert.equal(done.state, 'idle', done.error);
@@ -123,6 +152,102 @@ test('cloud turn: the message reaches Pilot once, with game facts, after the sen
     ]);
     assert.ok(pilot.received[1].text.startsWith('Add a boss wave\n\n<openmotion-game-context>'));
     assert.doesNotMatch(pilot.received[1].text, /openmotion-compacted-history/);
+    assert.deepEqual(second.remote?.cursor, { sessionId: 's-1', value: '2' });
+    assert.deepEqual(second.messages.filter(item => item.role === 'assistant' && item.text.startsWith('Pilot finished ')).map(item => item.text),
+      pilot.received.map(item => `Pilot finished ${item.requestId}`));
+  } finally {
+    process.env = saved;
+    await new Promise<void>(resolve => pilot.server.close(() => resolve()));
+  }
+}));
+
+test('a Shelf-backed turn sends input only after Pilot confirms the owned project on create, reuse and rebuild', t => fixture(async store => {
+  const saved = { ...process.env };
+  let readback: 'stored' | 'missing' | 'wrong' = 'missing';
+  const pilot = startPilot(async () => null, () => true, session => {
+    if (readback === 'missing') return undefined;
+    return readback === 'wrong' ? { shelfProjectId: 'another-project' } : session.project;
+  });
+  await new Promise<void>(resolve => pilot.server.listen(0, '127.0.0.1', resolve));
+  try {
+    process.env.APP_DEPLOYMENT_MODE = 'cloud';
+    process.env.PILOT_URLS = `http://127.0.0.1:${(pilot.server.address() as AddressInfo).port}`;
+    process.env.PILOT_TICKET = 'test-ticket';
+    const games = gameProjectsFor(store.directory);
+    const { game: source } = await games.create({ prompt: 'Shelf runner', multiplayer: false });
+    const snapshot = { ...source, source: 'template' as const, status: 'published' as const };
+    t.mock.method(games, 'readRemixSource', async () => ({ game: snapshot, files: new Map([
+      ['game.json', Buffer.from(JSON.stringify(snapshot))], ['index.html', Buffer.from('<canvas></canvas>')],
+    ]) }));
+    games.setShelfRemixWriter(async () => ({ projectId: 'owned-project', revision: 'seed' }));
+    const { game } = await games.remix(source.id, {
+      templatePublicationId: '00000000-0000-4000-8000-000000000001', requestId: 'remix-for-pilot',
+    });
+    const service = new SuperAgentConversations(store);
+    const client = createPilotClient()!;
+    const runtime = {
+      origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('not used'); },
+      pilotAccess: { open: async () => ({ client, revoke: async () => {} }) },
+    };
+    const chat = await service.create({ engine: 'codex', permissionMode: 'on-request' });
+    const turn = async (requestId: string, conversations = service, chatId = chat.id) => {
+      const input = { requestId, text: 'Edit the game', attachments: [{
+        kind: 'game-project' as const, id: game.id, title: 'Game', shelfProjectId: 'browser-project',
+      }] };
+      await conversations.start(chatId, input, runtime);
+      return conversations.waitForChat(chatId);
+    };
+
+    for (const mode of ['missing', 'wrong'] as const) {
+      readback = mode;
+      const failed = await turn(mode);
+      assert.equal(failed.state, 'failed');
+      assert.match(failed.error ?? '', /could not confirm the Shelf project/);
+      assert.equal(failed.threadId, undefined);
+      assert.equal(failed.remote?.session?.pendingRequestId, undefined);
+      assert.equal(pilot.received.length, 0);
+    }
+    readback = 'stored';
+    const first = await turn('retry');
+    assert.equal(first.state, 'idle', first.error);
+    assert.equal(first.remote?.session?.shelfProjectId, 'owned-project');
+    assert.equal(first.threadId, 's-3');
+    assert.equal((await turn('edit')).threadId, first.threadId);
+    readback = 'wrong';
+    assert.equal((await turn('wrong-on-reuse')).state, 'failed');
+    assert.equal(pilot.received.length, 2);
+    readback = 'stored';
+    assert.equal((await turn('restore')).threadId, 's-4');
+    pilot.sessions.delete('s-4');
+    const rebuilt = await turn('rebuild');
+    assert.equal(rebuilt.state, 'idle', rebuilt.error);
+    assert.equal(pilot.created.size, 5);
+    for (const session of pilot.created.values()) assert.deepEqual(session.project, { shelfProjectId: 'owned-project' });
+    assert.deepEqual(pilot.received.map(sent => sent.sessionId), ['s-3', 's-3', 's-4', 's-5']);
+    const writes = pilot.requests.filter(call => call.method === 'POST' && call.path.endsWith('/inputs'));
+    for (const write of writes) {
+      const previous = pilot.requests[pilot.requests.indexOf(write) - 1];
+      assert.deepEqual([previous.method, previous.path], ['GET', write.path.replace(/\/inputs$/, '')]);
+    }
+
+    const gameFile = path.join(games.root, game.id, 'game.json');
+    const metadata = JSON.parse(await readFile(gameFile, 'utf8'));
+    const sessionsBeforeTampering = pilot.requests.filter(call => call.path.startsWith('/v1/sessions')).length;
+    await fixture(async otherStore => {
+      const foreignGame = path.join(gameProjectsFor(otherStore.directory).root, game.id);
+      await mkdir(foreignGame, { recursive: true });
+      await writeFile(path.join(foreignGame, 'game.json'), JSON.stringify(metadata));
+      const other = new SuperAgentConversations(otherStore);
+      const otherChat = await other.create({ engine: 'codex', permissionMode: 'on-request' });
+      const foreign = await turn('foreign-workspace', other, otherChat.id);
+      assert.equal(foreign.state, 'failed');
+      assert.match(foreign.error ?? '', /verify the Shelf project/);
+    });
+    await writeFile(gameFile, JSON.stringify({ ...metadata, shelfProjectId: 'forged-project' }));
+    const tampered = await turn('tampered-metadata');
+    assert.equal(tampered.state, 'failed');
+    assert.match(tampered.error ?? '', /verify the Shelf project/);
+    assert.equal(pilot.requests.filter(call => call.path.startsWith('/v1/sessions')).length, sessionsBeforeTampering);
   } finally {
     process.env = saved;
     await new Promise<void>(resolve => pilot.server.close(() => resolve()));

@@ -1,47 +1,115 @@
 /** Local-only WeChat Mini Game publication. No credentials leave this service's responses. */
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { runWechatCiJob } from './wechat-ci-process.ts';
-import { PublishError, appId, deriveWechatGuidance, keyRejection, newVersionUploaded, previewUrl, unknownUpload, updateManualSteps, validateWechatAction, validAppid, type PublishState } from '../shared/wechat-publish.ts';
-export { PublishError, type ConfirmStep } from '../shared/wechat-publish.ts';
+import { resolveWechatCiModule, type WechatCiJob, type WechatCiMethod, type WechatCiSdk } from './wechat-ci-worker.ts';
 import { randomUUID } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { GameError, gameProjectsFor } from '../game-projects.ts';
 
+import { appId, validAppid, keyRejection, unknownUpload, newVersionUploaded, previewUrl, PublishError,
+  updateManualSteps, validateWechatAction, wechatPublishStatus, type PublishState } from '../shared/wechat-publish.ts';
+export { deriveWechatGuidance, PublishError, type ConfirmStep, type StepKey, type WechatGuidanceOwner,
+  type WechatCallableAction, type WechatPublishGuidance } from '../shared/wechat-publish.ts';
 const gameBusy = new Set<string>();
-type Ci = {
-  Project: new (options: { appid: string; type: 'miniGame'; projectPath: string; privateKeyPath: string; ignores: string[] }) => unknown;
-  preview: (options: any) => Promise<unknown>;
-  upload: (options: any) => Promise<any>;
-};
+const TEMP_CLEANUP_OPTIONS = { recursive: true, force: true, maxRetries: 5, retryDelay: 50 } as const;
+
+function buildWorkerEnv(workerCwd: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    // Strip all case variants of TMPDIR/TEMP/TMP so Windows does not keep a duplicate Temp entry.
+    if (/^(?:TMPDIR|TEMP|TMP)$/i.test(key)) continue;
+    env[key] = value;
+  }
+  env.TMPDIR = workerCwd;
+  env.TEMP = workerCwd;
+  env.TMP = workerCwd;
+  if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
+  return env;
+}
+
+function scrubPath(text: string, dir: string, placeholder: string): string {
+  let result = text;
+  for (const variant of [dir, dir.replaceAll('\\', '/'), dir.replaceAll('\\', '\\\\')]) {
+    result = result.split(variant).join(placeholder);
+  }
+  return result;
+}
+
+type Ci = WechatCiSdk;
 type Options = {
   keyDirectory?: string;
-  loadCi?: () => Promise<Ci>;
+  loadCi?: () => Promise<any>;
   workerPath?: string;
   workerTimeoutMs?: number;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
 };
+/** WeChat Mini Game package limits: the main package is capped at 4 MB, all packages together at 30 MB. */
+export const WECHAT_MAIN_PACKAGE_LIMIT_BYTES = 4 * 1024 * 1024;
+export const WECHAT_TOTAL_PACKAGE_LIMIT_BYTES = 30 * 1024 * 1024;
+/** Root-level files miniprogram-ci is told to skip (see the `ignores` passed to ci.Project); they never count toward package size. */
+const isIgnoredUploadFile = (relative: string) => relative === 'port-report.json' || /^mock-[^/]*\.js$/.test(relative);
+/** Subpackage roots declared in game.json (`subpackages` / `subPackages`); a root is a folder or a single .js entry file. */
+function subpackageRoots(gameJson: unknown): string[] {
+  const config = gameJson && typeof gameJson === 'object' ? gameJson as Record<string, unknown> : {};
+  const list = Array.isArray(config.subpackages) ? config.subpackages : Array.isArray(config.subPackages) ? config.subPackages : [];
+  const roots: string[] = [];
+  for (const entry of list) {
+    const raw = entry && typeof entry === 'object' ? (entry as Record<string, unknown>).root : undefined;
+    if (typeof raw !== 'string') continue;
+    const root = raw.replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/\/+$/, '');
+    if (root && !root.split('/').includes('..')) roots.push(root);
+  }
+  return roots;
+}
+/**
+ * The common `packOptions.ignore` rules (folder/file/suffix/prefix) from project.config.json, for the size estimate only.
+ * glob/regexp rules and `packOptions.include` are not modelled; the estimate never blocks preview/upload.
+ */
+type PackIgnore = { type: 'folder' | 'file' | 'suffix' | 'prefix'; value: string };
+function packIgnores(projectConfig: unknown): PackIgnore[] {
+  const config = projectConfig && typeof projectConfig === 'object' ? projectConfig as Record<string, any> : {};
+  const list = Array.isArray(config.packOptions?.ignore) ? config.packOptions.ignore : [];
+  const rules: PackIgnore[] = [];
+  for (const entry of list) {
+    const type = entry?.type, value = entry?.value;
+    if (!['folder', 'file', 'suffix', 'prefix'].includes(type) || typeof value !== 'string' || !value) continue;
+    rules.push({ type, value: type === 'folder' || type === 'file' ? value.replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/\/+$/, '') : value });
+  }
+  return rules;
+}
+const packIgnored = (relative: string, rules: PackIgnore[]) => rules.some(({ type, value }) => {
+  const name = relative.slice(relative.lastIndexOf('/') + 1);
+  if (type === 'folder') return relative.startsWith(`${value}/`);
+  if (type === 'file') return relative === value;
+  if (type === 'suffix') return name.toLowerCase().endsWith(value.toLowerCase());
+  return name.toLowerCase().startsWith(value.toLowerCase());
+});
+const inSubpackage = (relative: string, roots: string[]) => roots.some(root => relative === root || relative.startsWith(`${root}/`));
+const mib = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+
 const busy = new Set<string>();
 const services = new Map<string, WechatMinigame>();
 async function info(file: string) {
   try { return await lstat(file); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
 }
-function scrub(message: string, keyPath = '', key = '') {
+function scrub(message: string, keyPath = '', key = '', tempDir = '') {
   let result = message;
   if (key) result = result.split(key).join('[redacted key]');
   if (keyPath) for (const source of [keyPath, path.dirname(keyPath)]) {
-    for (const value of [source, source.replaceAll('\\', '/'), source.replaceAll('\\', '\\\\')]) result = result.split(value).join('[redacted key path]');
+    result = scrubPath(result, source, '[redacted key path]');
   }
+  if (tempDir) result = scrubPath(result, tempDir, '[redacted temp path]');
   // Also remove PEM bodies echoed with escaped newlines, or truncated by the SDK.
   return result.replace(/-----BEGIN[\s\S]*?(?:-----END[^\r\n]*?-----|$)/g, '[redacted key]');
 }
-function ciMessage(error: unknown, keyPath: string, key: string) {
+function ciMessage(error: unknown, keyPath: string, key: string, tempDir = '') {
   const value = error as { message?: unknown; errCode?: unknown; errMsg?: unknown } | null;
   const message = String(value?.message ?? error).replace(/^(?:(?:Error|CodeError):\s*)+/, '');
   const detail = value?.errCode !== undefined || value?.errMsg !== undefined ? `${String(value?.errCode ?? '')}: ${String(value?.errMsg ?? '')}` : '';
-  return scrub(detail ? `${message}; ${detail}` : message, keyPath, key);
+  return scrub(detail ? `${message}; ${detail}` : message, keyPath, key, tempDir);
 }
 
 export class WechatMinigame {
@@ -92,14 +160,18 @@ export class WechatMinigame {
     const state = await this.readState(id);
     const project = await this.project(id);
     const game = await gameProjectsFor(this.workspace).get(id);
-    let smokeTest: unknown;
-    try { smokeTest = JSON.parse(await readFile(path.join(project.projectDir, 'port-report.json'), 'utf8')).smokeTest; }
-    catch { /* Missing or malformed reports do not establish a verified port. */ }
-    const portReady = project.hasGameJs && project.hasGameJson && project.totalBytes <= project.mainPackageLimitBytes && smokeTest === 'passed';
+    // Step unlock follows the verified port only; the size estimate is returned as a warning (WeChat CI enforces the real limit).
+    const portReady = (await this.portCheck(project, { checkSize: false })).ready;
+    const sizeCheck = portReady ? await this.portCheck(project) : { ready: true };
+    const sizeWarning = sizeCheck.ready ? null : sizeCheck.reason!;
     const keyEntry = state.appid ? await this.keyInfo(state.appid) : undefined;
     const hasKey = Boolean(keyEntry);
     const keyRejected = Boolean(hasKey && state.keyRejected && keyEntry!.mtime.getTime() <= Date.parse(state.keyRejected.at));
-    return deriveWechatGuidance(id, state, { ...project, portReady }, game, hasKey, keyRejected);
+    const status = wechatPublishStatus(id, state, { ...project, portReady }, game, hasKey, keyRejected);
+    return { ...status, project: { ...status.project,
+      mainPackageBytes: project.mainPackageBytes, totalLimitBytes: project.totalLimitBytes,
+      subpackageRoots: project.subpackageRoots, missingSubpackageEntries: project.missingSubpackageEntries, sizeWarning,
+    } };
   }
   /** Shared MCP and panel operation; only CI internals ever receive credential paths/text. */
   async action(input: any) {
@@ -113,12 +185,12 @@ export class WechatMinigame {
       const now = new Date().toISOString();
       let result: Record<string, unknown> | undefined;
       if (input.action === 'set_appid' || input.action === 'confirm' || input.action === 'confirm_upload') {
-        const oldAppid = state.appid;
+        const previousAppid = state.appid;
         result = updateManualSteps(state, input, now);
-        if (state.appid !== oldAppid) await rm(await this.publishFile(input.id, 'wechat-preview.png'), { force: true });
+        if (state.appid !== previousAppid) await rm(await this.publishFile(input.id, 'wechat-preview.png'), { force: true });
       } else {
         if (!state.appid) throw new PublishError(400, 'APPID_REQUIRED', 'Set the game AppID first');
-        // A refused key is recorded before the error goes back, so the page can offer to replace the key file.
+        // A refused key is recorded before the error goes back, so Studio's Publish panel can offer to replace the key file.
         const keyRefused = async (error: unknown) => {
           if (error instanceof PublishError && error.code === 'WECHAT_CI_ERROR' && keyRejection.test(error.message)) {
             state.keyRejected = { at: new Date().toISOString() };
@@ -189,6 +261,8 @@ export class WechatMinigame {
     const root = await info(projectDir);
     if (root?.isSymbolicLink() || (root && !root.isDirectory())) throw new PublishError(400, 'PROJECT_MISSING', 'Invalid WeChat project directory');
     const files: { path: string; bytes: number }[] = [];
+    // Every uploaded file (uncapped), used to split main-package bytes from subpackage bytes.
+    const sized: { path: string; bytes: number }[] = [];
     let totalBytes = 0;
     const walk = async (prefix = '') => {
       for (const entry of await readdir(path.join(projectDir, prefix), { withFileTypes: true })) {
@@ -202,8 +276,10 @@ export class WechatMinigame {
         if (entry.isDirectory()) await walk(relative);
         else if (entry.isFile()) {
           const bytes = (await lstat(path.join(projectDir, relative))).size;
-          totalBytes += bytes;
           if (files.length < 500) files.push({ path: relative, bytes });
+          if (isIgnoredUploadFile(relative)) continue;
+          totalBytes += bytes;
+          sized.push({ path: relative, bytes });
         }
       }
     };
@@ -217,8 +293,47 @@ export class WechatMinigame {
     };
     if (root) await walk();
     const hasFile = async (name: string) => Boolean((await info(path.join(projectDir, name)))?.isFile());
-    return { gameId, projectDir, exists: Boolean(root), files, totalBytes, mainPackageLimitBytes: 4194304,
-      hasGameJs: await hasFile('game.js'), hasGameJson: await hasFile('game.json'), hasProjectConfig: await hasFile('project.config.json') };
+    const hasGameJson = await hasFile('game.json');
+    const readJson = async (name: string) => {
+      try { return JSON.parse(await readFile(path.join(projectDir, name), 'utf8')); }
+      catch { return undefined; /* Missing or malformed: WeChat CI reports syntax errors itself. */ }
+    };
+    const roots = hasGameJson ? subpackageRoots(await readJson('game.json')) : [];
+    const ignores = packIgnores(await readJson('project.config.json'));
+    const packed = sized.filter(file => !packIgnored(file.path, ignores));
+    totalBytes = packed.reduce((sum, file) => sum + file.bytes, 0);
+    const mainPackageBytes = packed.reduce((sum, file) => inSubpackage(file.path, roots) ? sum : sum + file.bytes, 0);
+    // A folder subpackage needs its own game.js entry; a .js root is itself the entry.
+    const missingSubpackageEntries: string[] = [];
+    for (const subRoot of roots) {
+      const entry = /\.js$/.test(subRoot) ? subRoot : `${subRoot}/game.js`;
+      if (!(await info(path.join(projectDir, entry)))?.isFile()) missingSubpackageEntries.push(entry);
+    }
+    return { gameId, projectDir, exists: Boolean(root), files, totalBytes, mainPackageBytes, mainPackageLimitBytes: WECHAT_MAIN_PACKAGE_LIMIT_BYTES,
+      totalLimitBytes: WECHAT_TOTAL_PACKAGE_LIMIT_BYTES, subpackageRoots: roots, missingSubpackageEntries,
+      hasGameJs: await hasFile('game.js'), hasGameJson, hasProjectConfig: await hasFile('project.config.json') };
+  }
+  /**
+   * Port readiness: entry files, a game.js in every folder subpackage, and a passed smoke test.
+   * Sizes here are source-file estimates (before WeChat's minify and its full packOptions rules), so `checkSize: false` —
+   * used for portReady and preview/upload — skips them and lets miniprogram-ci enforce the real 4 MB / 30 MB limits.
+   */
+  private async portCheck(project: Awaited<ReturnType<WechatMinigame['project']>>, { checkSize = true } = {}): Promise<{ ready: boolean; reason?: string }> {
+    if (!project.exists || !project.hasGameJs || !project.hasGameJson) return { ready: false, reason: 'WeChat project requires game.js and game.json' };
+    if (project.missingSubpackageEntries.length) {
+      return { ready: false, reason: `Subpackage entry missing: ${project.missingSubpackageEntries.join(', ')}; every folder subpackage declared in game.json needs its own game.js (an empty file is fine for asset-only subpackages)` };
+    }
+    if (checkSize && project.mainPackageBytes > project.mainPackageLimitBytes) {
+      return { ready: false, reason: `Main package is ${mib(project.mainPackageBytes)}, over the WeChat ${mib(project.mainPackageLimitBytes)} limit; compress assets or move them into subpackages declared in game.json` };
+    }
+    if (checkSize && project.totalBytes > project.totalLimitBytes) {
+      return { ready: false, reason: `All packages total ${mib(project.totalBytes)}, over the WeChat ${mib(project.totalLimitBytes)} limit; compress images and audio` };
+    }
+    let smokeTest: unknown;
+    try { smokeTest = JSON.parse(await readFile(path.join(project.projectDir, 'port-report.json'), 'utf8')).smokeTest; }
+    catch { /* Missing or malformed reports do not establish a verified port. */ }
+    if (smokeTest !== 'passed') return { ready: false, reason: 'Port is not verified: run the smoke test and write port-report.json with "smokeTest":"passed" first' };
+    return { ready: true };
   }
   private async save(body: any) {
     const appid = appId(body?.appid);
@@ -236,6 +351,31 @@ export class WechatMinigame {
       return { appid, hasKey: true, savedAt: (await this.keyInfo(appid))!.mtime.toISOString() };
     } finally { await rm(temp, { force: true }); }
   }
+  /** Shared injected-SDK loader for publish() and ipCheck() so missing-module and shape errors classify identically. */
+  private async loadInjectedCi(requiredMethods: readonly WechatCiMethod[]): Promise<Ci> {
+    let raw: unknown;
+    try { raw = await this.options.loadCi!(); }
+    catch { throw new PublishError(500, 'WECHAT_CI_MISSING', 'miniprogram-ci could not be loaded'); }
+    return resolveWechatCiModule(raw, requiredMethods);
+  }
+  /**
+   * SDK subprocess failures, noisy logs and unhandled rejections cannot reach the daemon.
+   * Each invocation runs inside its own writable temp cwd/TMPDIR so miniprogram-ci's relative
+   * compile cache never hits EROFS under read-only bundles or pollutes the workspace root.
+   */
+  private async runWorker(job: WechatCiJob): Promise<unknown> {
+    const rawWorkerCwd = await mkdtemp(path.join(tmpdir(), 'openmotion-wechat-ci-'));
+    const workerCwd = await realpath(rawWorkerCwd).catch(() => rawWorkerCwd);
+    try {
+      return await runWechatCiJob(job, {
+        workerPath: this.options.workerPath, workerTimeoutMs: this.options.workerTimeoutMs,
+        cwd: workerCwd, workerEnv: buildWorkerEnv(workerCwd),
+      });
+    } finally {
+      // Await cleanup after child exit while guarding against Windows EBUSY so a committed upload or real error is never overwritten.
+      await rm(workerCwd, TEMP_CLEANUP_OPTIONS).catch(() => {});
+    }
+  }
   private async publish(kind: 'preview' | 'upload', body: any) {
     const appid = appId(body?.appid);
     if (kind === 'upload') {
@@ -249,6 +389,8 @@ export class WechatMinigame {
       if (!await this.keyInfo(appid)) throw new PublishError(400, 'KEY_MISSING', 'Save a private key first');
       const projectInfo = await this.project(body?.gameId);
       if (!projectInfo.exists || !projectInfo.hasGameJs || !projectInfo.hasGameJson) throw new PublishError(400, 'PROJECT_MISSING', 'WeChat project requires game.js and game.json');
+      const port = await this.portCheck(projectInfo, { checkSize: false });
+      if (!port.ready) throw new PublishError(409, 'PORT_NOT_READY', port.reason!);
       const privateKeyPath = this.keyPath(appid);
       const key = await readFile(privateKeyPath, 'utf8');
       try {
@@ -256,26 +398,24 @@ export class WechatMinigame {
         const png = temp ? path.join(temp, 'qrcode.png') : undefined;
         let result: any;
         if (this.options.loadCi) {
-          let ci: Ci;
-          try { ci = await this.options.loadCi(); }
-          catch { throw new PublishError(500, 'WECHAT_CI_MISSING', 'miniprogram-ci could not be loaded'); }
+          const ci = await this.loadInjectedCi([kind]);
           const project = new ci.Project({ appid, type: 'miniGame', projectPath: projectInfo.projectDir, privateKeyPath, ignores: ['node_modules/**/*', 'mock-*.js', 'port-report.json'] });
           const common = { project, setting: { es6: true, minify: true }, robot: 1, onProgressUpdate: () => {} };
           result = kind === 'preview'
             ? await ci.preview({ ...common, desc: 'OpenDesign preview', qrcodeFormat: 'image', qrcodeOutputDest: png })
             : await ci.upload({ ...common, version: body.version, desc: body.desc });
         } else {
-          result = await runWechatCiJob({ kind, appid, projectPath: projectInfo.projectDir, privateKeyPath,
-            ...(kind === 'preview' ? { qrcodeOutputDest: png } : { version: body.version, desc: body.desc }) }, this.options);
+          result = await this.runWorker({ kind, appid, projectPath: projectInfo.projectDir, privateKeyPath,
+            ...(kind === 'preview' ? { qrcodeOutputDest: png } : { version: body.version, desc: body.desc }) });
         }
         if (kind === 'preview') return { appid, qrcode: `data:image/png;base64,${(await readFile(png!)).toString('base64')}`, createdAt: new Date().toISOString() };
         return { appid, version: body.version, uploadedAt: new Date().toISOString(), ...(result?.subPackageInfo !== undefined ? { subPackageInfo: result.subPackageInfo } : {}) };
       } catch (error) {
         if (error instanceof PublishError && error.code === 'WECHAT_CI_MISSING') throw error;
-        throw new PublishError(502, 'WECHAT_CI_ERROR', ciMessage(error, privateKeyPath, key));
+        throw new PublishError(502, 'WECHAT_CI_ERROR', ciMessage(error, privateKeyPath, key, temp ?? ''));
       }
     } finally {
-      try { if (temp) await rm(temp, { recursive: true, force: true }); }
+      try { if (temp) await rm(temp, TEMP_CLEANUP_OPTIONS).catch(() => {}); }
       finally { busy.delete(appid); }
     }
   }
@@ -300,22 +440,22 @@ export class WechatMinigame {
       const png = path.join(temp, 'qrcode.png');
       try {
         if (this.options.loadCi) {
-          const ci = await this.options.loadCi();
+          const ci = await this.loadInjectedCi(['preview']);
           const project = new ci.Project({ appid, type: 'miniGame', projectPath, privateKeyPath, ignores: [] });
           await ci.preview({ project, setting: { es6: true, minify: true }, robot: 2, desc: 'OpenDesign IP check', qrcodeFormat: 'image', qrcodeOutputDest: png, onProgressUpdate: () => {} });
         } else {
-          await runWechatCiJob({ kind: 'preview', appid, projectPath, privateKeyPath, qrcodeOutputDest: png, desc: 'OpenDesign IP check' }, this.options);
+          await this.runWorker({ kind: 'preview', appid, projectPath, privateKeyPath, qrcodeOutputDest: png, desc: 'OpenDesign IP check' });
         }
         return { appid, allowed: true, checkedAt: new Date().toISOString() };
       } catch (error) {
         if (error instanceof PublishError && error.code === 'WECHAT_CI_MISSING') throw error;
-        const message = ciMessage(error, privateKeyPath, key);
+        const message = ciMessage(error, privateKeyPath, key, temp ?? '');
         const ip = /invalid ip:\s*([0-9a-f:.]*[0-9a-f])/i.exec(message)?.[1];
         if (ip) return { appid, allowed: false, ip, checkedAt: new Date().toISOString() };
         throw new PublishError(502, 'WECHAT_CI_ERROR', message);
       }
     } finally {
-      try { if (temp) await rm(temp, { recursive: true, force: true }); }
+      try { if (temp) await rm(temp, TEMP_CLEANUP_OPTIONS).catch(() => {}); }
       finally { busy.delete(appid); }
     }
   }
@@ -332,8 +472,16 @@ export class WechatMinigame {
       if (method === 'GET' && suffix === '/environment') data = await this.environment();
       else if (method === 'GET' && /^\/state\/[^/]+$/.test(suffix)) data = await this.action({ id: decodeURIComponent(suffix.slice('/state/'.length)), action: 'status' });
       else if (method === 'POST' && /^\/state\/[^/]+\/(appid|confirm|confirm-upload|ip-check|preview|upload)$/.test(suffix)) {
-        const [, , id, action] = suffix.split('/');
-        data = await this.action({ ...body, id: decodeURIComponent(id), action: action === 'appid' ? 'set_appid' : action.replace('-', '_') });
+        const [, , id, rawAction] = suffix.split('/');
+        const actionMap: Record<string, string> = {
+          appid: 'set_appid',
+          confirm: 'confirm',
+          'confirm-upload': 'confirm_upload',
+          'ip-check': 'ip_check',
+          preview: 'preview',
+          upload: 'upload',
+        };
+        data = await this.action({ ...body, id: decodeURIComponent(id), action: actionMap[rawAction] });
       } else if (method === 'GET' && /^\/preview-image\/[^/]+$/.test(suffix)) {
         const id = decodeURIComponent(suffix.slice('/preview-image/'.length));
         const state = await this.readState(id);

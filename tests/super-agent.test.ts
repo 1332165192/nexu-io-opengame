@@ -15,9 +15,13 @@ import {
   collectAllowedAnnotationDirs,
   extractLocalDevServerUrl,
   formatBrowserAnnotationsContext,
+  inferLiveMediaModality,
+  isDevServerEligibleTool,
   resolveGameArtifactPreviewUrl,
   superAgentConversations,
 } from '../gateway/super-agent.ts';
+import { superAgentHostContext, validHostContext } from '../tracking/host.ts';
+import { normalizeTrackingHost } from '../gateway/media-telemetry.ts';
 import {
   captureWorkspaceSnapshot,
   collectTaskProjectRoots,
@@ -39,10 +43,38 @@ import {
 import { designScenarios } from '../shared/design-project.ts';
 import { execute } from '../hyperframes.ts';
 import { verificationBinaries } from '../scripts/verify-export.ts';
-import { AssetAgentRpc } from '../gateway/asset-chat.ts';
+import { AgentConnectionClosedError, AssetAgentRpc } from '../gateway/asset-chat.ts';
 import { buildSuperAgentHandoff } from '../shared/capability-hub.ts';
+import { createTracker, type PendingEvent } from '../tracking/core.ts';
+import { omEvents } from '../tracking/events.ts';
 import { fixture } from './fixtures.ts';
 import { transport } from './http.ts';
+import { applyChatPatch } from '../shared/super-agent-stream.ts';
+
+/**
+ * Replays a conversation event stream the way Studio does: a `chat` event is the whole conversation and a
+ * `chat-patch` event changes the conversation shown before it (OPEND-6160).
+ */
+function conversationStreamReader(onChat: (chat: SuperAgentChat) => void) {
+  let current: SuperAgentChat | undefined;
+  return (chunk: string) => {
+    for (const frame of String(chunk).split('\n\n')) {
+      const event = /^event: (.+)$/m.exec(frame)?.[1];
+      const data = /^data: (.*)$/m.exec(frame)?.[1];
+      if (!data) continue;
+      let parsed: unknown;
+      try { parsed = JSON.parse(data); } catch { continue; }
+      if (event === 'chat-patch') {
+        const next = current && applyChatPatch(current, parsed as Parameters<typeof applyChatPatch>[1]);
+        if (!next) continue;
+        current = next;
+      } else {
+        current = parsed as SuperAgentChat;
+      }
+      onChat(current);
+    }
+  };
+}
 
 test('Super Agent uses distinct task icons for design scenarios, media, and standalone modes', () => {
   const chat: SuperAgentChat = {
@@ -84,6 +116,24 @@ test('Super Agent uses distinct task icons for design scenarios, media, and stan
     artifacts: [{ id: 'report', kind: 'design-project', title: 'Report', scenario: 'document', createdAt: 1, updatedAt: 1 }],
     messages: [{ ...firstPrompt, contextTags: [{ kind: 'mode', label: 'Research', icon: 'book-open-line' }] }],
   }), 'book-open-line');
+  assert.equal(icon({
+    intent: 'audio',
+    artifacts: [{ id: 'bgm', kind: 'asset-audio', title: 'Pond BGM', createdAt: 1, updatedAt: 1 }],
+    messages: [{ id: 'u-game', role: 'user', text: '做一个 3D 白天鹅池塘收集金币小游戏，再配一段轻快背景音乐', createdAt: 1 }],
+  }), 'gamepad-line');
+  assert.equal(icon({
+    intent: 'image',
+    artifacts: [
+      { id: 'game:duck', kind: 'game-project', projectId: 'duck', title: 'Duck Pond', createdAt: 1, updatedAt: 1 },
+      { id: 'cover', kind: 'asset-image', title: 'Cover', createdAt: 2, updatedAt: 2 },
+    ],
+    messages: [{ id: 'u-game-2', role: 'user', text: 'hello', createdAt: 1 }],
+  }), 'gamepad-line');
+  assert.equal(icon({
+    intent: 'audio',
+    artifacts: [{ id: 'bgm', kind: 'asset-audio', title: 'Ambient Track', createdAt: 1, updatedAt: 1 }],
+    messages: [{ id: 'u-audio', role: 'user', text: '生成一段轻快背景音乐', createdAt: 1 }],
+  }), 'music-2-line');
 });
 
 test('collectWorkspaceResources and buildResourceContextManifest aggregate workspace inputs and filter cleanly', () => fixture(async store => {
@@ -251,7 +301,9 @@ test('SuperAgentConversations runs Codex RPC dynamic tools, extracts artifacts, 
     sent: any[] = [];
     closed = false;
 
-    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void, _onError: (err: Error) => void) {
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void, _onError: (err: Error) => void, args?: string[]) {
+      // Super Agent must forward the resolved launch arguments (Windows .cmd shims rewrite them).
+      assert.deepEqual(args, ['app-server', '--listen', 'stdio://']);
       this.onNotification = onNotification;
     }
 
@@ -345,15 +397,16 @@ test('SuperAgentConversations runs Codex RPC dynamic tools, extracts artifacts, 
     rpc: FakeRpc as unknown as typeof AssetAgentRpc,
   });
 
-  const chat = await service.create({ engine: 'codex', permissionMode: 'on-request' });
+  const requestId = 'og-first:217aa10c-fbb0-42e6-b98a-8153f1cd703c';
+  const chat = await service.create({ engine: 'codex', permissionMode: 'on-request', requestId });
   const runtime = { origin: 'http://127.0.0.1:4173', phase1: () => phase1 };
-  const turnInput = { requestId: 'req-turn-1', text: 'Build a retro arcade shooter game' };
+  const turnInput = { requestId, text: 'Build a retro arcade shooter game' };
 
   await service.start(chat.id, turnInput, runtime);
   // Idempotent retry with identical requestId succeeds; mismatched input fails with REQUEST_ID_CONFLICT
   await service.start(chat.id, turnInput, runtime);
   await assert.rejects(
-    () => service.start(chat.id, { requestId: 'req-turn-1', text: 'Different prompt' }, runtime),
+    () => service.start(chat.id, { ...turnInput, text: 'Different prompt' }, runtime),
     /REQUEST_ID_CONFLICT/,
   );
 
@@ -409,6 +462,7 @@ test('SuperAgentConversations resolves local Codex Default and compatibility fro
     expectedThreadModel?: string;
     expectedTurnModel?: string;
     expectedEffort?: string | null;
+    rejectSelectedModel?: boolean;
   }> = [
     {
       name: 'old CLI Default prefers a visible catalog default on a later page',
@@ -454,6 +508,12 @@ test('SuperAgentConversations resolves local Codex Default and compatibility fro
       version: '0.163.0', provider: 'custom', userModel: requestedModel, userEffort: 'high',
       expectedThreadModel: requestedModel, expectedTurnModel: requestedModel, expectedEffort: 'high',
     },
+    {
+      name: 'an account that rejects the chosen model sees a model error without another request',
+      version: '0.169.1', userModel: 'deepseek/deepseek-flash',
+      expectedThreadModel: 'deepseek/deepseek-flash', expectedTurnModel: 'deepseek/deepseek-flash',
+      rejectSelectedModel: true,
+    },
   ];
 
   for (const scenario of cases) {
@@ -489,7 +549,11 @@ test('SuperAgentConversations resolves local Codex Default and compatibility fro
             return { data: catalog[page], nextCursor: page + 1 < catalog.length ? String(page + 1) : null };
           }
           if (method === 'turn/start') {
-            const turn = { id: 'codex-game-turn', status: 'completed' };
+            const turn = scenario.rejectSelectedModel
+              ? { id: 'codex-game-turn', status: 'failed', error: {
+                  message: 'unexpected status 404 Not Found: Model "deepseek/deepseek-flash" is not supported by the selected account, request_id: private-fixture',
+                } }
+              : { id: 'codex-game-turn', status: 'completed' };
             queueMicrotask(() => this.notify({ method: 'turn/completed', params: { turn } }));
             return { turn };
           }
@@ -526,7 +590,12 @@ test('SuperAgentConversations resolves local Codex Default and compatibility fro
           ...(scenario.userEffort ? { reasoning: scenario.userEffort } : {}),
         }, runtime);
         const done = await service.waitForChat(chat.id);
-        assert.equal(done.state, 'idle', done.error);
+        assert.equal(done.state, scenario.rejectSelectedModel ? 'failed' : 'idle', done.error);
+        if (scenario.rejectSelectedModel) {
+          assert.equal(done.errorCode, 'MODEL_ERROR');
+          assert.match(done.error ?? '', /choose a supported model/i);
+          assert.doesNotMatch(done.error ?? '', /private-fixture/);
+        }
         assert.equal(done.model, scenario.userModel);
         assert.equal(done.reasoning, scenario.userEffort);
         assert.equal(done.messages.filter(message => message.role === 'user').length, scenario.resume ? 2 : 1);
@@ -1091,10 +1160,20 @@ test('SuperAgentConversations supports game intent, initial game artifact, openm
   assert.match((await gameProjectsFor(store.directory).read(gameId, 'index.html')).content, /<title>新游戏名<\/title>/);
   assert.equal((await service.get(chat.id)).artifacts.find(item => item.id === gameArtifact.id)?.title, renamed.title);
 
+  // Authoritative artifact hydration clears stale playableAd=true and syncs scenario/subtitle after updateMeta.
+  await gameProjectsFor(store.directory).updateMeta(gameId, { playableAd: false, orientation: 'landscape' });
+  const clearedArtifact = (await service.get(chat.id)).artifacts.find(item => item.id === gameArtifact.id);
+  assert.equal(clearedArtifact?.playableAd, false);
+  assert.equal(clearedArtifact?.scenario, 'landscape');
+  assert.equal(clearedArtifact?.subtitle, 'shooter · Game Studio');
+
+  assert.match(SUPER_AGENT_INSTRUCTIONS, /Treat UI composer selections .* as neutral metadata, never hard overrides/);
+  assert.match(CLAUDE_SUPER_AGENT_INSTRUCTIONS, /Treat UI composer selections .* as neutral metadata, never hard overrides/);
+
   await service.close();
 }));
 
-test('game generation suppresses premature starter-kit artifacts during building and auto-presents on ready or turn completion', () => fixture(async store => {
+test('game generation opens the waiting stage without delivering starter files and still presents ready games', () => fixture(async store => {
   const phase1 = new Phase1Service(store, pluginRoot, {
     origin: () => 'http://127.0.0.1:4173',
     nativeUrl: () => undefined,
@@ -1112,7 +1191,7 @@ test('game generation suppresses premature starter-kit artifacts during building
   assert.equal(draftA.game.status, 'draft');
 
   let turnCount = 0;
-  let capturedSnapshots: Array<{ step: string; count: number; active?: string }> = [];
+  let capturedSnapshots: Array<{ step: string; phase?: string; active?: string; presentedAt?: number }> = [];
   let serviceRef!: SuperAgentConversations;
   let chatIdA = '';
 
@@ -1164,7 +1243,13 @@ test('game generation suppresses premature starter-kit artifacts during building
     send(payload: any) {
       const recordAndSend = async (step: string, nextMsg: any) => {
         const snap = await serviceRef.get(chatIdA);
-        capturedSnapshots.push({ step, count: snap.artifacts.length, active: snap.activeArtifactId });
+        const artifact = snap.artifacts.find(item => item.id === `game:${gameIdA}`);
+        capturedSnapshots.push({
+          step,
+          phase: artifact?.buildPhase,
+          active: snap.activeArtifactId,
+          presentedAt: artifact?.presentedAt,
+        });
         this.onNotification(nextMsg);
       };
       if (payload.id === 301) {
@@ -1259,12 +1344,16 @@ test('game generation suppresses premature starter-kit artifacts during building
 
   const afterTurn1 = await serviceRef.get(chatIdA);
   assert.equal(afterTurn1.state, 'idle');
-  assert.equal(afterTurn1.artifacts.length, 0, 'design/style.md and building status must not prematurely register starter kit');
-  assert.equal(afterTurn1.activeArtifactId, undefined);
-  for (const snap of capturedSnapshots) {
-    assert.equal(snap.count, 0, `expected 0 artifacts at ${snap.step}`);
-    assert.equal(snap.active, undefined, `expected no activeArtifactId at ${snap.step}`);
-  }
+  assert.equal((await gameProjectsFor(store.directory).get(gameIdA)).status, 'building');
+  assert.equal(afterTurn1.artifacts.length, 1);
+  assert.equal(afterTurn1.artifacts[0].buildPhase, 'building');
+  assert.equal(afterTurn1.artifacts[0].playableRevision, undefined);
+  assert.equal(afterTurn1.activeArtifactId, `game:${gameIdA}`);
+  assert.deepEqual(capturedSnapshots.map(({ step, phase, active, presentedAt }) => [step, phase, active, presentedAt]), [
+    ['after_read', undefined, undefined, undefined],
+    ['after_building', 'building', `game:${gameIdA}`, undefined],
+    ['after_style_md', 'building', `game:${gameIdA}`, undefined],
+  ]);
 
   // Turn 2: write runnable code -> update meta -> set status=ready -> must auto-present immediately
   capturedSnapshots = [];
@@ -1285,8 +1374,8 @@ test('game generation suppresses premature starter-kit artifacts during building
 
   const afterTurn2 = await serviceRef.get(chatIdA);
   assert.equal(afterTurn2.state, 'idle');
-  assert.equal(capturedSnapshots.find(s => s.step === 'after_code_still_building')?.count, 0);
-  assert.equal(capturedSnapshots.find(s => s.step === 'after_meta_still_building')?.count, 0);
+  assert.equal(capturedSnapshots.find(s => s.step === 'after_code_still_building')?.phase, 'building');
+  assert.equal(capturedSnapshots.find(s => s.step === 'after_meta_still_building')?.phase, 'building');
   assert.equal(capturedSnapshots.find(s => s.step === 'after_ready')?.active, `game:${gameIdA}`);
   const readyArt = afterTurn2.artifacts.find(item => item.id === `game:${gameIdA}`);
   assert.ok(readyArt);
@@ -1720,7 +1809,7 @@ test('extractLocalDevServerUrl, annotation image persistence, and lean Coding pr
   await service.close();
 }));
 
-test('Claude tool_result and Codex streaming command output auto-present local dev servers', () => fixture(async store => {
+test('Coding tool output auto-presents local dev servers while Game Studio keeps test URLs internal', () => fixture(async store => {
   const phase1: any = { call: async () => ({ ok: true }) };
   const claudeService = new SuperAgentConversations(store, {
     resolveAgent: async () => '/usr/local/bin/claude',
@@ -1804,7 +1893,68 @@ test('Claude tool_result and Codex streaming command output auto-present local d
   }
   const doneCodex = await codexService.get(codexChat.id);
   assert.equal(doneCodex.artifacts.some(a => a.kind === 'web' && a.url === 'http://localhost:5175/'), true);
+
+  const gameChat = await codexService.create({ engine: 'codex', intent: 'game', permissionMode: 'auto' });
+  await codexService.start(gameChat.id, { requestId: 'req-codex-game-dev-1', mode: 'game', text: 'Test the TapTap H5 package' }, {
+    origin: 'http://127.0.0.1:4173',
+    phase1: () => phase1,
+  });
+  for (let i = 0; i < 60; i++) {
+    if ((await codexService.get(gameChat.id)).state === 'idle') break;
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  const doneGame = await codexService.get(gameChat.id);
+  assert.equal(doneGame.state, 'idle');
+  assert.equal(doneGame.artifacts.some(a => a.kind === 'web'), false);
   await codexService.close();
+
+  // Read-only file inspection / test / VCS commands and non-shell tools never trigger fake dev-server cards
+  assert.equal(isDevServerEligibleTool({ category: 'file', tool: 'Read' }), false);
+  assert.equal(isDevServerEligibleTool({ tool: 'Grep' }), false);
+  assert.equal(isDevServerEligibleTool({ category: 'command', command: '/bin/zsh -lc "sed -n \'2135,2186p\' tests/super-agent.test.ts"' }), false);
+  assert.equal(isDevServerEligibleTool({ category: 'command', command: 'cd repo && cat README.md | grep localhost' }), false);
+  assert.equal(isDevServerEligibleTool({ category: 'command', command: 'git diff HEAD~1' }), false);
+  assert.equal(isDevServerEligibleTool({ category: 'command', command: 'curl -sS http://127.0.0.1:4173/health' }), false);
+  assert.equal(isDevServerEligibleTool({ category: 'command', command: 'npm test' }), false);
+  assert.equal(isDevServerEligibleTool({ category: 'command', command: 'npm run dev' }), true);
+  assert.equal(isDevServerEligibleTool({ category: 'command', command: '/bin/zsh -lc "cd app && PORT=3000 python3 -m http.server 3000"' }), true);
+
+  const readOnlyClaudeService = new SuperAgentConversations(store, {
+    resolveAgent: async () => '/usr/local/bin/claude',
+    runClaude: async ({ onEvent }) => {
+      await onEvent({
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'tool_use', id: 'read-1', name: 'Read', input: { file_path: 'tests/super-agent.test.ts' } },
+            { type: 'tool_use', id: 'sed-1', name: 'Bash', input: { command: '/bin/zsh -lc "sed -n \'2135,2186p\' tests/super-agent.test.ts"' } },
+          ],
+        },
+      });
+      await onEvent({
+        type: 'user',
+        message: {
+          content: [
+            { type: 'tool_result', tool_use_id: 'read-1', content: "origin: () => 'http://127.0.0.1:5174'" },
+            { type: 'tool_result', tool_use_id: 'sed-1', content: "origin: () => 'http://127.0.0.1:5175'" },
+          ],
+        },
+      });
+    },
+  });
+  const codingInspectChat = await readOnlyClaudeService.create({ engine: 'claude', intent: 'coding', permissionMode: 'auto' });
+  await readOnlyClaudeService.start(codingInspectChat.id, { requestId: 'req-claude-readonly-1', mode: 'coding', text: 'Inspect test file' }, {
+    origin: 'http://127.0.0.1:4188',
+    phase1: () => phase1,
+  });
+  for (let i = 0; i < 60; i++) {
+    const snap = await readOnlyClaudeService.get(codingInspectChat.id);
+    if (snap.state === 'idle' || snap.state === 'failed') break;
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  const doneInspect = await readOnlyClaudeService.get(codingInspectChat.id);
+  assert.equal(doneInspect.artifacts.some(a => a.kind === 'web'), false);
+  await readOnlyClaudeService.close();
 }));
 
 test('shared preview-bridge injects safely under strict CSP on Design/Game previews and preview-snapshot blocks SSRF paths', () => fixture(async store => {
@@ -2505,10 +2655,19 @@ test('Codex and Claude Super Agent prompts share unified gameAssetInstructions w
     assert.doesNotMatch(prompt, /Game Studio no-nag boundary/);
     assert.match(prompt, /including Game Studio multimodal-first builds[\s\S]*MUST call openmotion_open_preview/);
     assert.match(prompt, /requires subscribing to OpenDesign Plus/);
+    assert.doesNotMatch(prompt, /also offer building a code-placeholder prototype first/i);
+    assert.doesNotMatch(prompt, /build a playable code-placeholder prototype first/i);
+    assert.doesNotMatch(prompt, /Pause in one turn with two clear choices/i);
+    assert.match(prompt, /do not proactively offer or fall back to code-placeholder assets to bypass official multimodal generation/i);
     assert.match(prompt, /Built-in template remix fast path/);
     assert.match(prompt, /deliver immediately with zero rebuild/);
     assert.match(prompt, /never say you copied a template/i);
     assert.match(prompt, /edit the existing files in place/);
+    assert.match(prompt, /openmotion_game_simulate only when hasLogicModule is true/i);
+    assert.match(prompt, /openmotion_read_workflow\(workflow="game", section="wechat"\)/);
+    assert.match(prompt, /Publish → WeChat Mini Game panel/);
+    assert.doesNotMatch(prompt, /panel shows only progress/i);
+    assert.doesNotMatch(prompt, /key-file chooser and the preview QR under your message/i);
   }
 });
 
@@ -3058,11 +3217,11 @@ test('Referenced chats (<openmotion-referenced-conversations>), uploaded textExc
   await service.close();
 }));
 
-test('asset presentations keep the most recent 40 artifacts and clean evicted message references', () => fixture(async store => {
+test('asset presentations keep the most recent 80 artifacts and clean evicted message references', () => fixture(async store => {
   const service = new SuperAgentConversations(store);
   const chat = await service.create({ workingDir: store.directory });
   const ids: string[] = [];
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 80; i++) {
     const filename = `image-${i}.png`;
     await writeFile(path.join(store.directory, filename), 'preview');
     ids.push((await service.presentAsset(chat.id, { path: filename })).artifact.id);
@@ -3121,8 +3280,10 @@ test('SuperAgentConversations accepts asset-* present aliases, extracts multiple
   let statusCalls = 0;
   let presentedResponse: any;
   let statusResponse: any;
+  const seenHosts: any[] = [];
   const mockPhase1: any = {
-    call: async (name: string, args: any) => {
+    call: async (name: string, args: any, host?: any) => {
+      seenHosts.push(host);
       if (name === 'openmotion_assets_use' && args.action === 'status') {
         statusCalls += 1;
         if (statusCalls === 1) {
@@ -3208,6 +3369,16 @@ test('SuperAgentConversations accepts asset-* present aliases, extracts multiple
   });
   const done = await service.waitForChat(chat.id);
   assert.equal(statusCalls, 2);
+  assert.equal(seenHosts.length, 2);
+  for (const h of seenHosts) {
+    assert.deepEqual(h, { host_agent: 'codex', host_agent_source: 'mcp_client_info', mcp_client_name: 'openmotion_super_agent' });
+    assert.equal(validHostContext(h), true);
+    assert.deepEqual(normalizeTrackingHost(h), h);
+  }
+  const unknownFallback = superAgentHostContext('');
+  assert.deepEqual(unknownFallback, { host_agent: 'other', host_agent_source: 'mcp_client_info', mcp_client_name: 'openmotion_super_agent' });
+  assert.equal(validHostContext(unknownFallback), true);
+  assert.deepEqual(normalizeTrackingHost(unknownFallback), unknownFallback);
   assert.equal(statusResponse?.success, true);
   assert.equal(presentedResponse?.success, true);
   assert.equal(done.artifacts.length, 2);
@@ -3438,15 +3609,28 @@ test('extractArtifactFromTool auto-presents created design and motion projects s
   await service.close();
 }));
 
-test('SuperAgentConversations starts a new Codex thread with the conversation when its tools changed since the thread began', () => fixture(async store => {
+test('Super Agent carries Codex history when reconnecting after a replacement thread starts', () => fixture(async store => {
   const requests: Array<{ method: string; params: any }> = [];
+  let startedThreads = 0;
+  let closeNextReplacement = false;
   class ToolsCodexRpc {
     private readonly onNotification: (msg: any) => void;
-    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void) { this.onNotification = onNotification; }
+    private readonly onClose: (error: Error) => void;
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void, onClose: (error: Error) => void) {
+      this.onNotification = onNotification;
+      this.onClose = onClose;
+    }
     async request(method: string, params?: any) {
       requests.push({ method, params });
       if (method === 'initialize') return { capabilities: {} };
-      if (method === 'thread/start') return { thread: { id: `thr-${requests.filter(r => r.method === 'thread/start').length}` } };
+      if (method === 'thread/start') {
+        const thread = { id: `thr-${++startedThreads}` };
+        if (closeNextReplacement) {
+          closeNextReplacement = false;
+          queueMicrotask(() => this.onClose(new AgentConnectionClosedError()));
+        }
+        return { thread };
+      }
       if (method === 'thread/resume') return { thread: { id: params.threadId } };
       if (method === 'turn/start') {
         queueMicrotask(() => {
@@ -3476,17 +3660,22 @@ test('SuperAgentConversations starts a new Codex thread with the conversation wh
   const saved = await service.get(chat.id);
   assert.equal(saved.threadId, 'thr-1');
   await (service as any).persistChatState({ ...saved, threadTools: 'openmotion_game_get' });
+  closeNextReplacement = true;
   requests.length = 0;
   await turn('req-2', 'Publish it to WeChat');
-  assert.equal(requests.some(r => r.method === 'thread/resume'), false);
-  assert.ok(requests.some(r => r.method === 'thread/start'));
-  const carried = requests.find(r => r.method === 'turn/start')!.params.input[0].text;
+  const submissions = requests.filter(r => r.method === 'turn/start');
+  assert.equal(submissions.length, 1);
+  const carried = submissions[0].params.input[0].text;
   assert.match(carried, /<openmotion-compacted-history>/);
   assert.match(carried, /Make a stacking game/);
+  assert.equal(requests.some(r => r.method === 'thread/resume'), false);
+  assert.equal(requests.filter(r => r.method === 'thread/start').length, 2);
+  assert.equal(submissions[0].params.threadId, 'thr-3');
+  assert.equal((await service.get(chat.id)).threadId, 'thr-3');
   // Same tools afterwards: the new thread is resumed as usual.
   requests.length = 0;
   await turn('req-3', 'Next step');
-  assert.ok(requests.some(r => r.method === 'thread/resume'));
+  assert.equal(requests.find(r => r.method === 'thread/resume')?.params.threadId, 'thr-3');
   assert.equal(requests.some(r => r.method === 'thread/start'), false);
   assert.doesNotMatch(requests.find(r => r.method === 'turn/start')!.params.input[0].text, /<openmotion-compacted-history>/);
   await service.close();
@@ -4573,6 +4762,1974 @@ test('Super Agent preserves running state when an active external process lease 
     const secondStart = service.start(chat.id, { requestId: 'req-concurrent-2', text: 'second turn' }, runtime);
     await assert.rejects(() => secondStart, /This Agent is already working/);
     await firstStart.catch(() => {});
+  } finally {
+    await service.close();
+  }
+}));
+
+test('OPEND-5975: validates runnable game to unlock early playable preview, ignores unchanged metadata steps, and advances playableRevision silently on gameplay fixes', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+
+  const playableHtmlV1 = [
+    '<!doctype html>',
+    '<html lang="en"><head><meta charset="utf-8"><title>Duck Dash</title></head>',
+    '<body>',
+    '<canvas id="stage" width="800" height="450"></canvas>',
+    '<script type="module" src="./game.js"></script>',
+    '</body></html>',
+  ].join('\n');
+  const playableJsV1 = Array.from({ length: 28 }, (_, idx) => `const lane${idx} = ${idx * 12};`).join('\n')
+    + '\nwindow.addEventListener("keydown", () => { document.body.dataset.played = "1"; });\n'
+    + 'const ctx = document.getElementById("stage").getContext("2d");\n'
+    + 'ctx.fillStyle = "#facc15"; ctx.fillRect(0, 0, 800, 450);\n';
+  const playableJsV2 = playableJsV1 + '\n// Polish pass: boost jump height and duck trail\nconst jumpBoost = 1.35;\n';
+
+  let createdGameId = '';
+  let turnNum = 0;
+  let serviceRef!: SuperAgentConversations;
+  let chatId = '';
+  const snapshots: Record<string, {
+    count: number;
+    activeArtifactId?: string;
+    buildPhase?: string;
+    playableRevision?: string;
+    presentedAt?: number;
+  }> = {};
+
+  const capture = async (key: string) => {
+    const snap = await serviceRef.get(chatId);
+    const art = snap.artifacts.find(item => item.kind === 'game-project');
+    snapshots[key] = {
+      count: snap.artifacts.length,
+      activeArtifactId: snap.activeArtifactId,
+      buildPhase: art?.buildPhase,
+      playableRevision: art?.playableRevision,
+      presentedAt: art?.presentedAt,
+    };
+  };
+
+  class ProgressiveGameRpc {
+    onNotification: (msg: any) => void;
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void) {
+      this.onNotification = onNotification;
+    }
+    async request(method: string) {
+      if (method === 'initialize') return {};
+      if (method === 'thread/start' || method === 'thread/resume') return { thread: { id: 'thread-progressive-game' } };
+      if (method === 'turn/start') {
+        turnNum += 1;
+        if (turnNum === 1) {
+          queueMicrotask(() => {
+            this.onNotification({
+              id: 501,
+              method: 'item/tool/call',
+              params: {
+                callId: 'pg-create',
+                tool: 'openmotion_game_create',
+                arguments: { prompt: 'Yellow duck casual runner', genre: 'casual', orientation: 'landscape', multiplayer: false },
+              },
+            });
+          });
+        } else {
+          queueMicrotask(() => {
+            this.onNotification({
+              id: 520,
+              method: 'item/tool/call',
+              params: {
+                callId: 'pg-turn2-write',
+                tool: 'openmotion_game_write_files',
+                arguments: {
+                  id: createdGameId,
+                  files: [{ path: 'game.js', content: playableJsV2 + '\nconst turnTwoExtra = true;\n' }],
+                },
+              },
+            });
+          });
+        }
+        return { turn: { id: `turn-pg-${turnNum}` } };
+      }
+      return {};
+    }
+    send(payload: any) {
+      const next = async (label: string, msg: any) => {
+        await capture(label);
+        this.onNotification(msg);
+      };
+      if (payload.id === 501) {
+        const parsed = JSON.parse(payload.result?.contentItems?.[0]?.text ?? '{}');
+        createdGameId = parsed.game?.id ?? '';
+        void next('after_create', {
+          id: 510,
+          method: 'item/tool/call',
+          params: {
+            callId: 'pg-building',
+            tool: 'openmotion_game_set_status',
+            arguments: { id: createdGameId, status: 'building' },
+          },
+        });
+      } else if (payload.id === 510) {
+        void next('after_building', {
+          id: 502,
+          method: 'item/tool/call',
+          params: { callId: 'pg-val-starter', tool: 'openmotion_game_validate', arguments: { id: createdGameId } },
+        });
+      } else if (payload.id === 502) {
+        void next('after_starter_validate', {
+          id: 503,
+          method: 'item/tool/call',
+          params: {
+            callId: 'pg-write-v1',
+            tool: 'openmotion_game_write_files',
+            arguments: {
+              id: createdGameId,
+              files: [
+                { path: 'index.html', content: playableHtmlV1 },
+                { path: 'game.js', content: playableJsV1 },
+              ],
+            },
+          },
+        });
+      } else if (payload.id === 503) {
+        void next('after_write_v1', {
+          id: 504,
+          method: 'item/tool/call',
+          params: { callId: 'pg-val-v1', tool: 'openmotion_game_validate', arguments: { id: createdGameId } },
+        });
+      } else if (payload.id === 504) {
+        void next('after_val_v1', {
+          id: 505,
+          method: 'item/tool/call',
+          params: {
+            callId: 'pg-meta',
+            tool: 'openmotion_game_update_meta',
+            arguments: { id: createdGameId, title: 'Duck Dash Deluxe', description: 'Arcade runner' },
+          },
+        });
+      } else if (payload.id === 505) {
+        void next('after_meta', {
+          id: 506,
+          method: 'item/tool/call',
+          params: { callId: 'pg-val-unchanged', tool: 'openmotion_game_validate', arguments: { id: createdGameId } },
+        });
+      } else if (payload.id === 506) {
+        void next('after_val_unchanged', {
+          id: 507,
+          method: 'item/tool/call',
+          params: {
+            callId: 'pg-write-v2',
+            tool: 'openmotion_game_write_files',
+            arguments: { id: createdGameId, files: [{ path: 'game.js', content: playableJsV2 }] },
+          },
+        });
+      } else if (payload.id === 507) {
+        void next('after_write_v2', {
+          id: 508,
+          method: 'item/tool/call',
+          params: { callId: 'pg-val-v2', tool: 'openmotion_game_validate', arguments: { id: createdGameId } },
+        });
+      } else if (payload.id === 508) {
+        void next('after_val_v2', {
+          id: 509,
+          method: 'item/tool/call',
+          params: { callId: 'pg-ready', tool: 'openmotion_game_set_status', arguments: { id: createdGameId, status: 'ready' } },
+        });
+      } else if (payload.id === 509) {
+        void next('after_ready', {
+          method: 'turn/completed',
+          params: { turn: { id: 'turn-pg-1', status: 'completed' } },
+        });
+      } else if (payload.id === 520) {
+        void next('after_turn2_write', {
+          method: 'turn/completed',
+          params: { turn: { id: 'turn-pg-2', status: 'completed' } },
+        });
+      }
+    }
+    close() {}
+  }
+
+  serviceRef = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/codex',
+    rpc: ProgressiveGameRpc as unknown as typeof AssetAgentRpc,
+  });
+
+  try {
+    const chat = await serviceRef.create({ engine: 'codex', intent: 'game', permissionMode: 'auto' });
+    chatId = chat.id;
+    await serviceRef.start(chat.id, { requestId: 'req-pg-1', mode: 'game', text: 'Build a yellow duck runner game' }, {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => phase1,
+    });
+    const done1 = await serviceRef.waitForChat(chat.id);
+    assert.equal(done1.state, 'idle');
+    assert.ok(createdGameId);
+
+    // A draft stays hidden until the build starts. Validating the unchanged starter kit keeps the waiting stage.
+    assert.equal(snapshots.after_create.count, 0);
+    assert.equal(snapshots.after_building.activeArtifactId, `game:${createdGameId}`);
+    assert.equal(snapshots.after_building.buildPhase, 'building');
+    assert.equal(snapshots.after_starter_validate.count, 1);
+    assert.equal(snapshots.after_starter_validate.buildPhase, 'building');
+    assert.equal(snapshots.after_starter_validate.playableRevision, undefined);
+    assert.equal(snapshots.after_starter_validate.presentedAt, undefined);
+
+    // Passing validate right after writing runnable code unlocks early playable preview immediately.
+    assert.equal(snapshots.after_val_v1.activeArtifactId, `game:${createdGameId}`);
+    assert.equal(snapshots.after_val_v1.buildPhase, 'playable_preview');
+    assert.ok(snapshots.after_val_v1.playableRevision);
+    assert.equal(typeof snapshots.after_val_v1.presentedAt, 'number');
+
+    // Metadata update + re-validate with unchanged gameplay files must keep the exact same playableRevision and presentedAt.
+    assert.equal(snapshots.after_val_unchanged.playableRevision, snapshots.after_val_v1.playableRevision);
+    assert.equal(snapshots.after_val_unchanged.presentedAt, snapshots.after_val_v1.presentedAt);
+
+    // Gameplay edit + validate advances playableRevision silently without bumping presentedAt.
+    assert.notEqual(snapshots.after_val_v2.playableRevision, snapshots.after_val_v1.playableRevision);
+    assert.equal(snapshots.after_val_v2.buildPhase, 'playable_preview');
+    assert.equal(snapshots.after_val_v2.presentedAt, snapshots.after_val_v1.presentedAt);
+
+    // Final set_status(ready) promotes buildPhase to ready silently when already presented this turn.
+    assert.equal(snapshots.after_ready.buildPhase, 'ready');
+    assert.equal(snapshots.after_ready.playableRevision, snapshots.after_val_v2.playableRevision);
+    assert.equal(snapshots.after_ready.presentedAt, snapshots.after_val_v1.presentedAt);
+
+    // Follow-up edit turn (which demotes game.status back to building) must keep playable_preview instead of regressing to building.
+    await serviceRef.start(chat.id, { requestId: 'req-pg-2', mode: 'game', text: 'Add double jump' }, {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => phase1,
+    });
+    const done2 = await serviceRef.waitForChat(chat.id);
+    assert.equal(done2.state, 'idle');
+    assert.equal(snapshots.after_turn2_write.buildPhase, 'playable_preview');
+  } finally {
+    await serviceRef.close();
+  }
+}));
+
+test('OPEND-5974: streams real capability progress into liveMediaJobs, marks superseded failures, unlocks asset-3d silently, and keeps game focus', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const lib = new AssetLibrary(store);
+  const asyncImgPath = path.join(store.directory, 'sky-backdrop.png');
+  const pngRes = await execute(
+    verificationBinaries().ffmpeg,
+    ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=32x24', '-frames:v', '1', '-y', asyncImgPath],
+    store.directory,
+    20_000,
+  );
+  assert.equal(pngRes.code, 0, pngRes.stderr);
+  const importedImg = await lib.importFile(asyncImgPath, { requestId: 'sa-live-img', name: 'Sky Backdrop' });
+
+  // Register deterministic script executors for failure -> 3D fallback with live progress telemetry.
+  const failScriptId = 'test-live-fail-image';
+  const duck3dScriptId = 'test-live-duck-3d';
+  const observedLiveJobs: Array<{ stage?: string; progress?: number; state?: string; superseded?: boolean; modality?: string }> = [];
+
+  registerCapabilityScriptExecutor(failScriptId, async () => {
+    throw new Error('Upstream provider rejected prompt');
+  });
+  registerCapabilityScriptExecutor(duck3dScriptId, async ctx => {
+    ctx.reportStage?.('uploading', { provider: 'opendesign-3d' });
+    await new Promise(resolve => setTimeout(resolve, 15));
+    ctx.reportStage?.('polling', { provider: 'opendesign-3d', pipelineStep: 'base', progress: 45 });
+    await new Promise(resolve => setTimeout(resolve, 15));
+    const jsonChunk = Buffer.from('{"asset":{"version":"2.0"}} ', 'utf8');
+    const header = Buffer.alloc(20);
+    header.write('glTF', 0, 4, 'ascii');
+    header.writeUInt32LE(2, 4);
+    header.writeUInt32LE(20 + jsonChunk.length, 8);
+    header.writeUInt32LE(jsonChunk.length, 12);
+    header.write('JSON', 16, 4, 'ascii');
+    const glbPath = path.join(store.directory, 'yellow-duck.glb');
+    await writeFile(glbPath, Buffer.concat([header, jsonChunk]));
+    return { sourcePath: glbPath, name: 'Yellow Duck 3D' };
+  });
+
+  await saveCapabilityOverrides(store, [
+    { id: 'text-to-image', executor: { kind: 'script', scriptId: failScriptId } },
+    { id: '3d-asset', executor: { kind: 'script', scriptId: duck3dScriptId } },
+  ]);
+
+  let statusPollCount = 0;
+  const wrappedPhase1: any = {
+    call: async (name: string, args: any) => {
+      if (name === 'openmotion_capability_run' && args.capabilityId === 'sound-effects') {
+        return { capabilityId: 'sound-effects', job: { id: 'job-sfx-live', state: 'queued', modality: 'audio', title: 'Quack SFX' } };
+      }
+      if (name === 'openmotion_job_manage' && args.action === 'status' && args.jobId === 'job-sfx-live') {
+        statusPollCount += 1;
+        if (statusPollCount === 1) {
+          return { job: { id: 'job-sfx-live', state: 'running', modality: 'audio', title: 'Quack SFX' } };
+        }
+        return {
+          job: {
+            id: 'job-sfx-live',
+            state: 'completed',
+            modality: 'image',
+            title: 'Sky Backdrop',
+            libraryAssets: [{ assetId: importedImg.id, versionId: importedImg.currentVersionId }],
+          },
+        };
+      }
+      return phase1.call(name, args);
+    },
+  };
+
+  let serviceRef!: SuperAgentConversations;
+  let chatId = '';
+  const seenStagesDuringRun = new Set<string>();
+  const seenProgressDuringRun = new Set<number>();
+
+  class LiveMediaRpc {
+    onNotification: (msg: any) => void;
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void) {
+      this.onNotification = onNotification;
+    }
+    async request(method: string) {
+      if (method === 'initialize') return {};
+      if (method === 'thread/start') return { thread: { id: 'thread-live-media' } };
+      if (method === 'turn/start') {
+        queueMicrotask(() => {
+          this.onNotification({
+            id: 601,
+            method: 'item/tool/call',
+            params: {
+              callId: 'lm-fail-1',
+              tool: 'openmotion_capability_run',
+              arguments: { capabilityId: 'text-to-image', prompt: 'yellow duck sprite', name: 'Duck Sprite' },
+            },
+          });
+        });
+        return { turn: { id: 'turn-live-media' } };
+      }
+      return {};
+    }
+    send(payload: any) {
+      if (payload.id === 601) {
+        queueMicrotask(() => {
+          this.onNotification({
+            id: 602,
+            method: 'item/tool/call',
+            params: {
+              callId: 'lm-3d-1',
+              tool: 'openmotion_capability_run',
+              arguments: { capabilityId: '3d-asset', prompt: 'cute yellow duck 3d model', name: 'Yellow Duck 3D' },
+            },
+          });
+        });
+      } else if (payload.id === 602) {
+        queueMicrotask(() => {
+          this.onNotification({
+            id: 603,
+            method: 'item/tool/call',
+            params: {
+              callId: 'lm-async-1',
+              tool: 'openmotion_capability_run',
+              arguments: { capabilityId: 'sound-effects', prompt: 'cartoon duck quack', name: 'Quack SFX' },
+            },
+          });
+        });
+      } else if (payload.id === 603) {
+        queueMicrotask(() => {
+          this.onNotification({
+            id: 604,
+            method: 'item/tool/call',
+            params: {
+              callId: 'lm-async-status',
+              tool: 'openmotion_job_manage',
+              arguments: { action: 'status', jobId: 'job-sfx-live' },
+            },
+          });
+        });
+      } else if (payload.id === 604) {
+        void (async () => {
+          const snap = await serviceRef.get(chatId);
+          for (const job of snap.turnActivity?.liveMediaJobs ?? []) {
+            observedLiveJobs.push({
+              stage: job.stage,
+              progress: job.progress,
+              state: job.state,
+              superseded: job.superseded,
+              modality: job.modality,
+            });
+          }
+          this.onNotification({
+            method: 'turn/completed',
+            params: { turn: { id: 'turn-live-media', status: 'completed' } },
+          });
+        })();
+      }
+    }
+    close() {}
+  }
+
+  serviceRef = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/codex',
+    rpc: LiveMediaRpc as unknown as typeof AssetAgentRpc,
+    statusPollWaitMs: 3_000,
+  });
+
+  try {
+    const gameCreated = await gameProjectsFor(store.directory).create({
+      prompt: 'Duck pond game',
+      genre: 'casual',
+      orientation: 'landscape',
+      multiplayer: false,
+    });
+    const gameArtifactId = `game:${gameCreated.game.id}`;
+    const chat = await serviceRef.create({
+      engine: 'codex',
+      intent: 'game',
+      permissionMode: 'auto',
+      initialArtifact: {
+        id: gameArtifactId,
+        kind: 'game-project',
+        projectId: gameCreated.game.id,
+        title: 'Duck Pond',
+        url: `/motion-api/games/${gameCreated.game.id}/play/index.html`,
+        buildPhase: 'playable_preview',
+        playableRevision: 'fp-init',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        presentedAt: Date.now(),
+      },
+    });
+    chatId = chat.id;
+
+    const closeListeners: Array<() => void> = [];
+    const mockSseRes: any = {
+      destroyed: false,
+      writableEnded: false,
+      writableLength: 0,
+      writeHead: () => {},
+      write: (() => {
+        const read = conversationStreamReader(parsed => {
+          for (const job of parsed.turnActivity?.liveMediaJobs ?? []) {
+            if (job.stage) seenStagesDuringRun.add(job.stage);
+            if (typeof job.progress === 'number') seenProgressDuringRun.add(job.progress);
+          }
+        });
+        return (chunk: string) => {
+          read(chunk);
+          return true;
+        };
+      })(),
+      end: () => { mockSseRes.writableEnded = true; },
+      on: (event: string, fn: () => void) => {
+        if (event === 'close') closeListeners.push(fn);
+      },
+      once: (event: string, fn: () => void) => {
+        if (event === 'close') closeListeners.push(fn);
+      },
+    };
+    await serviceRef.subscribe(chat.id, mockSseRes);
+    const unsub = () => {
+      mockSseRes.writableEnded = true;
+      for (const fn of closeListeners) fn();
+    };
+
+    try {
+      await serviceRef.start(chat.id, { requestId: 'req-live-media-1', mode: 'game', text: 'Replace hero with a 3D yellow duck' }, {
+        origin: 'http://127.0.0.1:4173',
+        phase1: () => wrappedPhase1,
+      });
+      const done = await serviceRef.waitForChat(chat.id);
+      assert.equal(done.state, 'idle');
+
+      // Real 3D capability progress streamed live into turnActivity.liveMediaJobs.
+      assert.ok(seenStagesDuringRun.has('base'), `expected 'base' stage in ${[...seenStagesDuringRun].join(', ')}`);
+      assert.ok(seenProgressDuringRun.has(45), `expected progress 45 in ${[...seenProgressDuringRun].join(', ')}`);
+
+      // Earlier failed attempt was marked superseded once the fallback 3D job started; async job was deduplicated into 3 total entries.
+      assert.equal(observedLiveJobs.length, 3);
+      assert.equal(observedLiveJobs[0]?.state, 'failed');
+      assert.equal(observedLiveJobs[0]?.superseded, true);
+      assert.equal(observedLiveJobs[1]?.modality, '3d');
+      assert.equal(observedLiveJobs[1]?.state, 'completed');
+      assert.equal(observedLiveJobs[2]?.state, 'completed');
+
+      // Completed 3D and image artifacts were added silently WITHOUT hijacking activeArtifactId away from the live game.
+      assert.equal(done.activeArtifactId, gameArtifactId);
+      const modelArtifact = done.artifacts.find(item => item.kind === 'asset-3d' && item.title === 'Yellow Duck 3D');
+      assert.ok(modelArtifact);
+      assert.ok(!modelArtifact.subtitle?.startsWith('script:'), `expected cleaned 3D subtitle, got ${modelArtifact.subtitle}`);
+      assert.ok(done.artifacts.some(item => item.kind === 'asset-image' && item.assetId === importedImg.id));
+    } finally {
+      unsub();
+    }
+  } finally {
+    unregisterCapabilityScriptExecutor(failScriptId);
+    unregisterCapabilityScriptExecutor(duck3dScriptId);
+    await serviceRef.close();
+  }
+}));
+
+test('supporting asset artifacts propagate dimensions, audio waveform/kind, 3D reference poster, and keep up to 80 artifacts with workspace-file eviction priority', () => fixture(async store => {
+  const library = new AssetLibrary(store);
+  const imgPath = path.join(store.directory, 'duck-ref.png');
+  const glbPath = path.join(store.directory, 'duck-hero.glb');
+  // Valid 1x1 PNG (width=1, height=1)
+  await writeFile(
+    imgPath,
+    Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8b8AAAAASUVORK5CYII=', 'base64'),
+  );
+  const glbJsonChunk = Buffer.from('{"asset":{"version":"2.0"}} ', 'utf8');
+  const glbHeader = Buffer.alloc(20);
+  glbHeader.write('glTF', 0, 4, 'ascii');
+  glbHeader.writeUInt32LE(2, 4);
+  glbHeader.writeUInt32LE(20 + glbJsonChunk.length, 8);
+  glbHeader.writeUInt32LE(glbJsonChunk.length, 12);
+  glbHeader.write('JSON', 16, 4, 'ascii');
+  await writeFile(glbPath, Buffer.concat([glbHeader, glbJsonChunk]));
+  const refImg = await library.importFile(imgPath, { requestId: 'rich-ref-img', name: 'Duck Concept' });
+
+  const richScriptId = `test-rich-3d-${Date.now()}`;
+  registerCapabilityScriptExecutor(richScriptId, async () => ({
+    sourcePath: glbPath,
+    name: 'Duck Hero 3D',
+    result: {
+      bytes: 1_500_000,
+      triangles: 14_200,
+      animations: 3,
+    },
+  }));
+  await saveCapabilityOverrides(store, [
+    { id: '3d-asset', executor: { kind: 'script', scriptId: richScriptId } },
+  ]);
+
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const wrappedPhase1: any = {
+    call: async (name: string, args: any) => {
+      if (name === 'openmotion_capability_run' && args.capabilityId === 'sound-effects') {
+        return {
+          capabilityId: 'sound-effects',
+          asset: {
+            id: 'aud-coin',
+            name: 'Coin Ding',
+            modality: 'audio',
+            currentVersionId: 'v-coin',
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            versions: [
+              {
+                id: 'v-coin',
+                createdAt: Date.now(),
+                source: 'generated',
+                filename: 'coin.mp3',
+                mimeType: 'audio/mpeg',
+                bytes: 24_000,
+                sha256: 'abc',
+                duration: 1.8,
+                audioKind: 'sfx',
+                waveform: Array.from({ length: 64 }, (_, i) => (i * 7) % 100),
+                model: 'account:elevenlabs-sound-v3',
+                references: [],
+              },
+            ],
+          },
+        };
+      }
+      return phase1.call(name, args);
+    },
+  };
+
+  class RichMetaRpc {
+    onNotification: (msg: any) => void;
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void) {
+      this.onNotification = onNotification;
+    }
+    async request(method: string) {
+      if (method === 'initialize') return {};
+      if (method === 'thread/start') return { thread: { id: 'thread-rich-meta' } };
+      if (method === 'turn/start') {
+        queueMicrotask(() => {
+          this.onNotification({
+            id: 701,
+            method: 'item/tool/call',
+            params: {
+              callId: 'rich-3d',
+              tool: 'openmotion_capability_run',
+              arguments: {
+                capabilityId: '3d-asset',
+                prompt: 'yellow duck 3D hero',
+                references: [{ assetId: refImg.id, versionId: refImg.currentVersionId }],
+              },
+            },
+          });
+        });
+        return { turn: { id: 'turn-rich-meta' } };
+      }
+      return {};
+    }
+    send(payload: any) {
+      if (payload.id === 701) {
+        queueMicrotask(() => {
+          this.onNotification({
+            id: 702,
+            method: 'item/tool/call',
+            params: {
+              callId: 'rich-audio',
+              tool: 'openmotion_capability_run',
+              arguments: { capabilityId: 'sound-effects', prompt: 'coin pickup' },
+            },
+          });
+        });
+      } else if (payload.id === 702) {
+        queueMicrotask(() => {
+          this.onNotification({
+            method: 'turn/completed',
+            params: { turn: { id: 'turn-rich-meta', status: 'completed' } },
+          });
+        });
+      }
+    }
+    close() {}
+  }
+
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/codex',
+    rpc: RichMetaRpc as unknown as typeof AssetAgentRpc,
+  });
+
+  try {
+    const chat = await service.create({ engine: 'codex', intent: 'game', permissionMode: 'auto' });
+    // Pre-populate 79 artifacts (30 workspace-file + 49 asset-image) to verify cap=80 evicts workspace-file first.
+    const existing = await service.get(chat.id);
+    for (let i = 1; i <= 30; i += 1) {
+      existing.artifacts.push({
+        id: `file:f-${i}`,
+        kind: 'workspace-file',
+        title: `file-${i}.js`,
+        createdAt: i,
+        updatedAt: i,
+      });
+    }
+    for (let i = 1; i <= 49; i += 1) {
+      existing.artifacts.push({
+        id: `asset:img-${i}:v1`,
+        kind: 'asset-image',
+        title: `Image ${i}`,
+        createdAt: 100 + i,
+        updatedAt: 100 + i,
+      });
+    }
+    await writeFile(
+      path.join(store.directory, 'super-agent', 'chats', `${chat.id}.json`),
+      JSON.stringify(existing, null, 2),
+    );
+
+    await service.start(chat.id, { requestId: 'req-rich-meta', mode: 'game', text: 'Create 3D duck and coin SFX' }, {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => wrappedPhase1,
+    });
+    const done = await service.waitForChat(chat.id);
+    assert.equal(done.state, 'idle');
+
+    // Cap stays at 80 and evicts oldest workspace-file before touching existing media assets.
+    assert.equal(done.artifacts.length, 80);
+    assert.equal(done.artifacts.filter(a => a.kind === 'asset-image').length, 49);
+    assert.equal(done.artifacts.filter(a => a.kind === 'workspace-file').length, 29);
+
+    // 3D artifact carries reference image poster, size/geometry summary, and cleaned subtitle.
+    const modelArt = done.artifacts.find(a => a.kind === 'asset-3d');
+    assert.ok(modelArt);
+    assert.equal(modelArt.previewUrl, `/motion-api/assets/${encodeURIComponent(refImg.id)}/versions/${encodeURIComponent(refImg.currentVersionId)}/file`);
+    assert.equal(modelArt.subtitle, 'OpenDesign 3D');
+    assert.equal(modelArt.animationCount, 3);
+    assert.equal(modelArt.triangleCount, 14_200);
+    assert.ok((modelArt.sizeBytes ?? 0) > 0);
+
+    // Audio artifact carries durationSec, audioKind, and 24-bar downsampled waveform.
+    const audioArt = done.artifacts.find(a => a.kind === 'asset-audio');
+    assert.ok(audioArt);
+    assert.equal(audioArt.durationSec, 1.8);
+    assert.equal(audioArt.audioKind, 'sfx');
+    assert.equal(audioArt.waveform?.length, 24);
+  } finally {
+    unregisterCapabilityScriptExecutor(richScriptId);
+    await service.close();
+  }
+}));
+
+test('SuperAgentConversations preserves Codex agentMessage phase across item/started, deltas, and completion', () => fixture(async store => {
+  const streamedSnapshots: Array<{ id: string; phase?: string; status?: string }> = [];
+
+  class FakePhaseRpc {
+    onNotification: (msg: any) => void;
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void) {
+      this.onNotification = onNotification;
+    }
+
+    async request(method: string) {
+      if (method === 'initialize') return {};
+      if (method === 'thread/start') return { thread: { id: 'codex-phase-thread' } };
+      if (method === 'turn/start') {
+        void (async () => {
+          this.onNotification({
+            method: 'item/started',
+            params: { item: { id: 'msg-commentary', type: 'agentMessage', text: '', phase: 'commentary' } },
+          });
+          this.onNotification({
+            method: 'item/agentMessage/delta',
+            params: { itemId: 'msg-commentary', delta: 'Planning the duck pond.' },
+          });
+          await new Promise(r => setTimeout(r, 80));
+          this.onNotification({
+            method: 'item/completed',
+            params: { item: { id: 'msg-commentary', type: 'agentMessage', text: 'Planning the duck pond.', phase: 'commentary' } },
+          });
+          this.onNotification({
+            method: 'item/started',
+            params: { item: { id: 'msg-final', type: 'agentMessage', text: '', phase: 'final_answer' } },
+          });
+          this.onNotification({
+            method: 'item/agentMessage/delta',
+            params: { itemId: 'msg-final', delta: 'Duck pond game is ready.' },
+          });
+          await new Promise(r => setTimeout(r, 80));
+          this.onNotification({
+            method: 'item/completed',
+            params: { item: { id: 'msg-final', type: 'agentMessage', text: 'Duck pond game is ready.', phase: 'final_answer' } },
+          });
+          this.onNotification({
+            method: 'turn/completed',
+            params: { turn: { id: 'turn-phase-1', status: 'completed' } },
+          });
+        })();
+        return { turn: { id: 'turn-phase-1' } };
+      }
+      return {};
+    }
+
+    send() {}
+    close() {}
+  }
+
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/codex',
+    rpc: FakePhaseRpc as unknown as typeof AssetAgentRpc,
+  });
+
+  try {
+    const chat = await service.create({ engine: 'codex', permissionMode: 'auto' });
+    const closeHandlers: Array<() => void> = [];
+    const fakeRes = {
+      destroyed: false,
+      writableLength: 0,
+      writeHead: () => {},
+      end: () => {},
+      write: conversationStreamReader(snapshot => {
+        for (const msg of snapshot.messages ?? []) {
+          if (msg.role === 'assistant' && msg.status === 'streaming') {
+            streamedSnapshots.push({ id: msg.id, phase: msg.phase, status: msg.status });
+          }
+        }
+      }),
+      on: (event: string, fn: () => void) => {
+        if (event === 'close') closeHandlers.push(fn);
+      },
+      once: (event: string, fn: () => void) => {
+        if (event === 'close') closeHandlers.push(fn);
+      },
+    };
+    await service.subscribe(chat.id, fakeRes as any);
+    try {
+      await service.start(chat.id, { requestId: 'req-phase-1', text: 'Make a duck pond game' }, {
+        origin: 'http://127.0.0.1:4173',
+        phase1: () => ({} as any),
+      });
+      for (let i = 0; i < 60; i++) {
+        if ((await service.get(chat.id)).state === 'idle') break;
+        await new Promise(r => setTimeout(r, 15));
+      }
+    } finally {
+      fakeRes.destroyed = true;
+      for (const fn of closeHandlers) fn();
+    }
+
+    assert.ok(
+      streamedSnapshots.some(entry => entry.id === 'msg-commentary' && entry.phase === 'commentary'),
+      'streaming commentary delta should carry phase from item/started',
+    );
+    assert.ok(
+      streamedSnapshots.some(entry => entry.id === 'msg-final' && entry.phase === 'final_answer'),
+      'streaming final delta should carry phase from item/started',
+    );
+    const final = await service.get(chat.id);
+    assert.equal(final.messages.find(m => m.id === 'msg-commentary')?.phase, 'commentary');
+    assert.equal(final.messages.find(m => m.id === 'msg-final')?.phase, 'final_answer');
+  } finally {
+    await service.close();
+  }
+}));
+
+test('inferLiveMediaModality resolves modality from the capability registry with exclusions and fallback', () => {
+  // Built-in capabilities whose IDs do not contain their modality name derive modality from the registry.
+  assert.equal(inferLiveMediaModality({ capabilityId: 'inpainting' }), 'image');
+  assert.equal(inferLiveMediaModality({ capabilityId: 'upscale-4k' }), 'image');
+  assert.equal(inferLiveMediaModality({ capabilityId: 'lipsync' }), 'video');
+  assert.equal(inferLiveMediaModality({ capabilityId: 'native-audio' }), 'video');
+  assert.equal(inferLiveMediaModality({ capabilityId: 'music' }), 'audio');
+  assert.equal(inferLiveMediaModality({ capabilityId: 'sound-effects' }), 'audio');
+  assert.equal(inferLiveMediaModality({ capabilityId: '3d-asset' }), '3d');
+  assert.equal(inferLiveMediaModality({ capabilityId: '3d-world' }), '3d');
+
+  // Transcription service capabilities stay excluded from the live media shelf.
+  assert.equal(inferLiveMediaModality({ capabilityId: 'asr-transcribe' }), null);
+
+  // Custom catalog entries and explicit args/fallback modalities still resolve cleanly.
+  assert.equal(
+    inferLiveMediaModality(
+      { capabilityId: 'custom-motion-pass' },
+      undefined,
+      [{
+        id: 'custom-motion-pass',
+        title: 'Custom Motion',
+        summary: 'Custom video pass',
+        modality: 'video',
+        category: 'generate',
+        icon: 'film-line',
+        status: 'live',
+        channels: { gui: true, mcp: true },
+        costTier: 'medium',
+        requiresExplicitApproval: true,
+        input: { promptRequired: true, minReferences: 0, maxReferences: 1 },
+        executor: { kind: 'model', mode: 'text-to-video' },
+      }],
+    ),
+    'video',
+  );
+  assert.equal(inferLiveMediaModality({ modality: 'sfx' }), 'audio');
+  assert.equal(inferLiveMediaModality({}, '3d'), '3d');
+  assert.equal(inferLiveMediaModality({ capabilityId: 'unknown-custom-cap' }), null);
+});
+
+test('Local Codex reconnects once before submitting a prompt after an unexplained app-server close', () => fixture(async store => {
+  const runtime = { origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('Unexpected tool call'); } };
+  for (const scenario of [
+    { method: 'initialize', failure: 'close', connections: 2, turns: 1, state: 'idle' },
+    { method: 'thread/start', failure: 'close', connections: 2, turns: 1, state: 'idle' },
+    { method: 'thread/start', failure: 'repeat', connections: 2, turns: 0, state: 'failed' },
+    { method: 'initialize', failure: 'auth', connections: 1, turns: 0, state: 'failed' },
+    { method: 'turn/start', failure: 'close', connections: 1, turns: 1, state: 'failed' },
+  ]) {
+    let connections = 0;
+    let turns = 0;
+    class StartupRpc {
+      private readonly connection = ++connections;
+      private readonly onMessage: (message: unknown) => void;
+      private readonly onClose: (error: Error) => void;
+      constructor(_bin: string, _cwd: string, onMessage: (message: unknown) => void, onClose: (error: Error) => void) {
+        this.onMessage = onMessage;
+        this.onClose = onClose;
+      }
+      send() {}
+      close() {}
+      async request(method: string) {
+        if (method === 'turn/start') turns++;
+        if (method === scenario.method && (this.connection === 1 || scenario.failure === 'repeat')) {
+          const error = scenario.failure === 'auth'
+            ? new Error('Agent authentication required')
+            : new AgentConnectionClosedError();
+          this.onClose(error);
+          throw error;
+        }
+        if (method === 'thread/start') return { thread: { id: 'codex-thread' } };
+        if (method === 'model/list') return { data: [] };
+        if (method === 'turn/start') {
+          setImmediate(() => this.onMessage({ method: 'turn/completed', params: { turn: { id: 'codex-turn', status: 'completed' } } }));
+          return { turn: { id: 'codex-turn' } };
+        }
+        return {};
+      }
+    }
+    const service = new SuperAgentConversations(store, {
+      resolve: async () => process.execPath,
+      rpc: StartupRpc as unknown as typeof AssetAgentRpc,
+    });
+    try {
+      const chat = await service.create({ engine: 'codex', permissionMode: 'auto' });
+      await service.start(chat.id, { requestId: 'startup-close-fixture', text: 'Reply with an example' }, runtime);
+      const result = await service.waitForChat(chat.id);
+      const label = `${scenario.method}: ${scenario.failure}`;
+      assert.equal(result.state, scenario.state, label);
+      assert.equal(connections, scenario.connections, label);
+      assert.equal(turns, scenario.turns, label);
+      assert.equal(result.messages.filter(message => message.role === 'user').length, 1, label);
+    } finally {
+      await service.close();
+    }
+  }
+}));
+
+test('Super Agent automatically recovers from stale Codex thread/resume and stale Claude --resume sessions', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents,
+    entrypoint: 'worker',
+    enabled: true,
+    flushIntervalMs: 0,
+    send: async batch => { tracked.push(...batch); return 'accepted'; },
+  });
+
+  // 1) Codex stale thread/resume -> automatic fallback to thread/start carrying conversation digest
+  let codexResumeAttempts = 0;
+  let codexStartAttempts = 0;
+  let capturedTurnPrompt = '';
+  class StaleResumeCodexRpc {
+    private onMessage: (m: any) => void;
+    constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) {
+      this.onMessage = onMessage;
+    }
+    send(_payload: any) {}
+    async request(method: string, params: any) {
+      if (method === 'initialize') return { userAgent: 'codex-cli 0.166.0' };
+      if (method === 'model/list') return { data: [] };
+      if (method === 'thread/resume') {
+        codexResumeAttempts++;
+        if (codexResumeAttempts === 1) throw new Error('Thread not found: stale-codex-thread');
+        return { thread: { id: params.threadId } };
+      }
+      if (method === 'thread/start') {
+        codexStartAttempts++;
+        return { thread: { id: `fresh-codex-${codexStartAttempts}` } };
+      }
+      if (method === 'turn/start') {
+        capturedTurnPrompt = String(params?.input?.[0]?.text ?? '');
+        setTimeout(() => {
+          this.onMessage({ method: 'item/completed', params: { item: { id: 'a1', type: 'agentMessage', text: 'Recovered Codex reply' } } });
+          this.onMessage({ method: 'turn/completed', params: { turn: { id: 't1', status: 'completed' } } });
+        }, 5);
+        return { turn: { id: 't1' } };
+      }
+      return {};
+    }
+    close() {}
+  }
+
+  // 2) Claude stale --resume -> retries once without threadId carrying conversation digest; auth error does NOT retry
+  const claudeCalls: Array<{ threadId?: string; prompt: string }> = [];
+  let claudeFailMode: 'stale' | 'auth' = 'stale';
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/agent',
+    rpc: StaleResumeCodexRpc as unknown as typeof AssetAgentRpc,
+    tracking,
+    runClaude: async opts => {
+      claudeCalls.push({ threadId: opts.threadId, prompt: opts.prompt });
+      if (opts.threadId && claudeFailMode === 'stale') {
+        throw new Error(`No conversation found with session ID ${opts.threadId}`);
+      }
+      if (opts.threadId && claudeFailMode === 'auth') {
+        throw new Error('HTTP 401 Unauthorized: please login');
+      }
+      await opts.onEvent({ type: 'system', session_id: 'fresh-claude-sess-2' });
+      await opts.onEvent({ type: 'assistant', message: { content: [{ type: 'text', text: 'Recovered Claude reply' }] } });
+      await opts.onEvent({ type: 'result', subtype: 'success', result: 'Recovered Claude reply' });
+    },
+  });
+
+  try {
+    // Codex turn 1 creates thread, turn 2 hits stale thread/resume and recovers cleanly.
+    const codexChat = await service.create({ engine: 'codex', permissionMode: 'auto' });
+    await service.start(codexChat.id, { requestId: 'codex-r1', text: 'Initial message' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    assert.equal((await service.waitForChat(codexChat.id)).state, 'idle');
+
+    await service.start(codexChat.id, { requestId: 'codex-r2', text: 'Follow up after rotation' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const codexAfter = await service.waitForChat(codexChat.id);
+    assert.equal(codexAfter.state, 'idle');
+    assert.equal(codexResumeAttempts, 1);
+    assert.equal(codexStartAttempts, 2);
+    assert.equal(codexAfter.threadId, 'fresh-codex-2');
+    assert.match(capturedTurnPrompt, /<openmotion-compacted-history>/);
+
+    // Claude turn 1 creates session, turn 2 hits stale --resume and recovers cleanly.
+    const claudeChat = await service.create({ engine: 'claude', permissionMode: 'auto' });
+    await service.start(claudeChat.id, { requestId: 'claude-r1', text: 'First Claude turn' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    assert.equal((await service.waitForChat(claudeChat.id)).state, 'idle');
+
+    await service.start(claudeChat.id, { requestId: 'claude-r2', text: 'Second Claude turn' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const claudeAfter = await service.waitForChat(claudeChat.id);
+    assert.equal(claudeAfter.state, 'idle');
+    assert.equal(claudeCalls.length, 3);
+    assert.equal(claudeCalls[1].threadId, 'fresh-claude-sess-2');
+    assert.equal(claudeCalls[2].threadId, undefined);
+    assert.match(claudeCalls[2].prompt, /<openmotion-compacted-history>/);
+
+    // Auth errors on --resume must NEVER retry blindly.
+    claudeFailMode = 'auth';
+    await service.start(claudeChat.id, { requestId: 'claude-r3', text: 'Third Claude turn' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const claudeAuthFail = await service.waitForChat(claudeChat.id);
+    assert.equal(claudeAuthFail.state, 'failed');
+    assert.equal(claudeCalls.length, 4);
+
+    await tracking.flush();
+    const turnEvents = tracked.filter(e => e.event === 'super_agent_turn_result');
+    assert.equal(turnEvents.length, 5);
+    assert.equal(turnEvents[0].properties.turn_index, 1);
+    assert.equal(turnEvents[0].properties.is_resume, false);
+    assert.equal(turnEvents[0].properties.resumed_from_stale, false);
+    assert.equal(turnEvents[0].properties.failed_stage, undefined);
+    assert.equal(turnEvents[1].properties.turn_index, 2);
+    assert.equal(turnEvents[1].properties.is_resume, true);
+    assert.equal(turnEvents[1].properties.resumed_from_stale, true);
+    assert.equal(turnEvents[1].properties.failed_stage, undefined);
+    assert.equal(turnEvents[2].properties.turn_index, 1);
+    assert.equal(turnEvents[2].properties.is_resume, false);
+    assert.equal(turnEvents[2].properties.resumed_from_stale, false);
+    assert.equal(turnEvents[3].properties.turn_index, 2);
+    assert.equal(turnEvents[3].properties.is_resume, true);
+    assert.equal(turnEvents[3].properties.resumed_from_stale, true);
+    assert.equal(turnEvents[4].properties.turn_index, 3);
+    assert.equal(turnEvents[4].properties.is_resume, true);
+    assert.equal(turnEvents[4].properties.resumed_from_stale, false);
+    assert.equal(turnEvents[4].properties.error_code, 'AUTH_ERROR');
+    assert.equal(turnEvents[4].properties.failed_stage, 'spawn');
+  } finally {
+    await service.close();
+  }
+}));
+
+test('Super Agent sign-in failure records errorCode, keeps hidden instructions, and switching Agent carries the conversation', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents, entrypoint: 'worker', enabled: true, flushIntervalMs: 0,
+    send: async batch => { tracked.push(...batch); return 'accepted'; },
+  });
+  let codexPrompt = '';
+  let codexFailNextTurn = false;
+  class RecordingCodexRpc {
+    private onMessage: (m: any) => void;
+    constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) { this.onMessage = onMessage; }
+    send(_payload: any) {}
+    async request(method: string, params: any) {
+      if (method === 'initialize') return { userAgent: 'codex-cli 0.166.0' };
+      if (method === 'model/list') return { data: [] };
+      if (method === 'thread/start') return { thread: { id: 'codex-after-switch' } };
+      if (method === 'thread/resume') return { thread: { id: params.threadId } };
+      if (method === 'turn/start') {
+        codexPrompt = String(params?.input?.[0]?.text ?? '');
+        if (codexFailNextTurn) {
+          codexFailNextTurn = false;
+          throw new Error('HTTP 401 Unauthorized: please login');
+        }
+        setTimeout(() => {
+          this.onMessage({ method: 'item/completed', params: { item: { id: 'a1', type: 'agentMessage', text: 'Done on Codex' } } });
+          this.onMessage({ method: 'turn/completed', params: { turn: { id: 't1', status: 'completed' } } });
+        }, 5);
+        return { turn: { id: 't1' } };
+      }
+      return {};
+    }
+    close() {}
+  }
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/agent',
+    rpc: RecordingCodexRpc as unknown as typeof AssetAgentRpc,
+    tracking,
+    runClaude: async () => {
+      // Claude CLI exits non-zero with only its own stderr: the exit fact must survive for attribution.
+      throw Object.assign(new Error('Invalid API key · Please run /login'), { exitCode: 1 });
+    },
+  });
+  try {
+    const chat = await service.create({ engine: 'claude', permissionMode: 'auto' });
+    await service.start(chat.id, {
+      requestId: 'auth-r1', text: 'Make a neon space shooter', hiddenInstructions: 'Selected image model: test-model', mode: 'game',
+    }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const failed = await service.waitForChat(chat.id);
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.errorCode, 'AUTH_ERROR');
+    const firstUser = failed.messages.find(m => m.role === 'user');
+    assert.equal(firstUser?.hiddenInstructions, 'Selected image model: test-model');
+    assert.equal(firstUser?.mode, 'game');
+
+    // "Use Codex instead" whose first turn also fails keeps the carried conversation for the next retry.
+    codexFailNextTurn = true;
+    await service.start(chat.id, {
+      requestId: 'auth-r1b', text: 'Make a neon space shooter', engine: 'codex',
+    }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const switchFailed = await service.waitForChat(chat.id);
+    assert.equal(switchFailed.state, 'failed');
+    assert.match(codexPrompt, /continues with a different Agent/);
+    assert.ok(switchFailed.engineSwitchHistory);
+    codexPrompt = '';
+
+    // Retry on Codex: the fresh session still receives the conversation so far.
+    await service.start(chat.id, {
+      requestId: 'auth-r2', text: 'Make a neon space shooter', hiddenInstructions: 'Selected image model: test-model', engine: 'codex',
+    }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const switched = await service.waitForChat(chat.id);
+    assert.equal(switched.state, 'idle');
+    assert.equal(switched.engine, 'codex');
+    assert.equal(switched.errorCode, undefined);
+    assert.match(codexPrompt, /continues with a different Agent/);
+    assert.match(codexPrompt, /Selected image model: test-model/);
+    assert.equal(switched.engineSwitchHistory, undefined);
+
+    await tracking.flush();
+    const turnEvents = tracked.filter(e => e.event === 'super_agent_turn_result');
+    assert.equal(turnEvents[0].properties.error_code, 'AUTH_ERROR');
+    assert.equal(turnEvents[0].properties.error_detail, 'auth_rejected');
+    assert.equal(turnEvents[0].properties.error_signature, 'exit_1');
+    assert.equal(turnEvents[1].properties.error_code, 'AUTH_ERROR');
+    assert.equal(turnEvents[2].properties.outcome, 'completed');
+    assert.equal(turnEvents[2].properties.error_signature, undefined);
+  } finally {
+    await service.close();
+  }
+}));
+
+test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping untouched scaffolds in building state and emits granular turn telemetry', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents,
+    entrypoint: 'worker',
+    enabled: true,
+    flushIntervalMs: 0,
+    send: async batch => { tracked.push(...batch); return 'accepted'; },
+  });
+
+  let serviceRef!: SuperAgentConversations;
+  let activeChatId = '';
+  let writeRunnableCode = true;
+  let createdGameId = '';
+
+  class TimeoutGameRpc {
+    private onMessage: (m: any) => void;
+    constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) {
+      this.onMessage = onMessage;
+    }
+    send(payload: any) {
+      if (payload?.id === 701) {
+        const text = payload?.result?.contentItems?.[0]?.text ?? '{}';
+        const parsed = JSON.parse(text);
+        createdGameId = String(parsed?.game?.id || '');
+        if (writeRunnableCode) {
+          this.onMessage({
+            id: 702,
+            method: 'item/tool/call',
+            params: {
+              callId: 'timeout-write-1',
+              tool: 'openmotion_game_write_files',
+              arguments: {
+                id: createdGameId,
+                files: [{ path: 'index.html', content: '<!doctype html><canvas id="game"></canvas><script>console.log("ok")</script>' }],
+              },
+            },
+          });
+        } else {
+          setTimeout(() => void serviceRef.stop(activeChatId, 'Agent session timed out. Existing projects and assets remain saved.'), 15);
+        }
+      } else if (payload?.id === 702) {
+        setTimeout(() => void serviceRef.stop(activeChatId, Object.assign(new Error('Agent session timed out. Existing projects and assets remain saved.'), { turnLimitReached: true })), 15);
+      }
+    }
+    async request(method: string) {
+      if (method === 'initialize') return { userAgent: 'codex-cli 0.166.0' };
+      if (method === 'model/list') return { data: [] };
+      if (method === 'thread/start') return { thread: { id: 'timeout-thread-1' } };
+      if (method === 'turn/start') {
+        setTimeout(() => {
+          this.onMessage({
+            id: 701,
+            method: 'item/tool/call',
+            params: { callId: 'timeout-create-1', tool: 'openmotion_game_create', arguments: { prompt: 'Space dodge arcade game' } },
+          });
+        }, 5);
+        return { turn: { id: 'timeout-turn-1' } };
+      }
+      return {};
+    }
+    close() {}
+  }
+
+  serviceRef = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/codex',
+    rpc: TimeoutGameRpc as unknown as typeof AssetAgentRpc,
+    tracking,
+  });
+
+  try {
+    // 1) Turn wrote runnable game code before timing out -> game promoted to ready & playable card presented.
+    writeRunnableCode = true;
+    const chat1 = await serviceRef.create({ engine: 'codex', intent: 'game', permissionMode: 'auto' });
+    activeChatId = chat1.id;
+    await serviceRef.start(chat1.id, { requestId: 'to-runnable-1', mode: 'game', text: 'Build a space dodge game' }, {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => phase1,
+    });
+    const done1 = await serviceRef.waitForChat(chat1.id);
+    assert.equal(done1.state, 'failed');
+    assert.equal(done1.errorCode, 'TIMEOUT');
+    assert.equal(done1.turnLimitReached, true);
+    const game1 = await gameProjectsFor(store.directory).get(createdGameId);
+    assert.equal(game1?.status, 'ready');
+    const card1 = done1.artifacts.find(a => a.id === `game:${createdGameId}`);
+    assert.ok(card1, 'timed-out turn with written runnable code should preserve a playable game artifact card');
+    assert.equal(card1.buildPhase, 'ready');
+
+    // 2) Turn only created an untouched scaffold before timing out -> remains building and is NOT promoted.
+    writeRunnableCode = false;
+    createdGameId = '';
+    const chat2 = await serviceRef.create({ engine: 'codex', intent: 'game', permissionMode: 'auto' });
+    activeChatId = chat2.id;
+    await serviceRef.start(chat2.id, { requestId: 'to-empty-2', mode: 'game', text: 'Build another game' }, {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => phase1,
+    });
+    const done2 = await serviceRef.waitForChat(chat2.id);
+    assert.equal(done2.state, 'failed');
+    assert.equal(done2.errorCode, 'TIMEOUT');
+    assert.equal(done2.turnLimitReached, undefined);
+    const game2 = await gameProjectsFor(store.directory).get(createdGameId);
+    assert.equal(game2?.status, 'draft');
+    assert.equal(done2.artifacts.find(a => a.id === `game:${createdGameId}`)?.buildPhase, undefined);
+
+    await tracking.flush();
+    const timeoutEvents = tracked.filter(e => e.event === 'super_agent_turn_result');
+    assert.equal(timeoutEvents.length, 2);
+    assert.equal(timeoutEvents[0].properties.error_code, 'TIMEOUT');
+    assert.equal(timeoutEvents[0].properties.failed_stage, 'turn');
+    assert.equal(timeoutEvents[0].properties.turn_artifact_count, 1);
+    assert.equal(timeoutEvents[0].properties.game_ready_after_turn, true);
+    assert.ok(Number(timeoutEvents[0].properties.artifact_count) >= 1);
+    assert.equal(timeoutEvents[1].properties.error_code, 'TIMEOUT');
+    assert.equal(timeoutEvents[1].properties.failed_stage, 'turn');
+    assert.equal(timeoutEvents[1].properties.turn_artifact_count, 0);
+    assert.equal(timeoutEvents[1].properties.game_ready_after_turn, false);
+  } finally {
+    await serviceRef.close();
+  }
+}));
+
+test('A successful ACP turn is persisted before the MCP relay finishes closing', () => fixture(async store => {
+  const closing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => process.execPath,
+    runAcp: async ({ callbacks }) => {
+      await callbacks.onStage?.('turn');
+      await callbacks.onMessageComplete('acp-answer', 'Finished the draft.');
+      await callbacks.onStage?.('finalize');
+    },
+  });
+  Object.assign(service, {
+    startClaudeMcpServer: async () => ({
+      url: 'http://127.0.0.1:4173/mcp',
+      token: 'relay-test-token',
+      close: async () => { closing.resolve(); await release.promise; },
+    }),
+  });
+  try {
+    const chat = await service.create({ engine: 'deepseek-harness' });
+    await service.start(chat.id, { requestId: 'acp-relay-teardown', text: 'Finish a draft' }, {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => { throw new Error('Unexpected MCP tool call'); },
+    });
+    const result = await service.waitForChat(chat.id, AbortSignal.timeout(2000));
+    await closing.promise;
+    assert.equal(result.state, 'idle');
+    assert.ok(result.messages.some(message => message.text === 'Finished the draft.'));
+    assert.equal(result.error, undefined);
+  } finally {
+    release.resolve();
+    await service.close();
+  }
+}));
+
+test('DeepSeek malformed tool arguments preserve a validated game and leave an untouched draft unpromoted', () => fixture(async store => {
+  const origin = 'http://127.0.0.1:4173';
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => origin,
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  let variant: 'runnable' | 'invalid' | 'untouched' = 'runnable';
+  let gameId = '';
+  let promptCalls = 0;
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => process.execPath,
+    runAcp: async ({ mcpServers, callbacks }) => {
+      promptCalls++;
+      await callbacks.onStage?.('turn');
+      const env = Object.fromEntries(mcpServers[0].env!.map(({ name, value }) => [name, value]));
+      const call = async (id: number, name: string, args: Record<string, unknown>) => {
+        const response = await fetch(env.APP_MCP_URL, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${env.APP_MCP_TOKEN}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }),
+        });
+        const packet = await response.json();
+        const result = JSON.parse(packet.result?.content?.[0]?.text ?? '{}');
+        assert.equal(packet.result?.isError, false, JSON.stringify(result));
+        return result;
+      };
+      const created = await call(1, 'openmotion_game_create', { prompt: 'Create a small canvas game' });
+      gameId = created.game.id;
+      if (variant !== 'untouched') {
+        await call(2, 'openmotion_game_write_files', {
+          id: gameId,
+          files: [
+            { path: 'index.html', content: '<!doctype html><canvas id="game"></canvas><script type="module" src="./main.js"></script>' },
+            { path: 'main.js', content: variant === 'invalid' ? 'import "./missing-module.js";' : 'document.querySelector("canvas").getContext("2d").fillRect(0, 0, 20, 20);' },
+          ],
+        });
+      }
+      throw Object.assign(new Error('Internal error: Tool input is invalid JSON'), { rpcCode: -32603 });
+    },
+  });
+  try {
+    for (const scenario of ['runnable', 'invalid', 'untouched'] as const) {
+      variant = scenario;
+      const chat = await service.create({ engine: 'deepseek-harness', intent: 'game', permissionMode: 'auto' });
+      await service.start(chat.id, { requestId: `deepseek-malformed-${scenario}`, mode: 'game', text: 'Create a small game' }, {
+        origin, phase1: () => phase1,
+      });
+      const result = await service.waitForChat(chat.id);
+      assert.equal(result.state, 'failed', result.error);
+      assert.equal(result.errorCode, 'MODEL_ERROR', result.error);
+      const game = await gameProjectsFor(store.directory).get(gameId);
+      const artifact = result.artifacts.find(item => item.id === `game:${gameId}`);
+      assert.equal(game?.status === 'ready', scenario === 'runnable', scenario);
+      assert.equal(artifact?.buildPhase === 'ready', scenario === 'runnable', scenario);
+    }
+    assert.equal(promptCalls, 3);
+  } finally {
+    await service.close();
+  }
+}));
+
+test('Super Agent real-process failures emit granular SPAWN_FAILED and PROCESS_EXITED telemetry end-to-end', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents,
+    entrypoint: 'worker',
+    enabled: true,
+    flushIntervalMs: 0,
+    send: async batch => { tracked.push(...batch); return 'accepted'; },
+  });
+
+  // Case A: Real AssetAgentRpc spawn ENOENT -> SPAWN_FAILED
+  const spawnService = new SuperAgentConversations(store, {
+    resolve: async () => path.join(store.directory, 'nonexistent-codex-bin'),
+    tracking,
+  });
+  // Case B: Real Claude CLI process exiting with code 1 -> PROCESS_EXITED
+  const exitService = new SuperAgentConversations(store, {
+    resolve: async () => '/bin/sh',
+    tracking,
+    runClaude: async () => {
+      throw new Error('Claude Code exited with status 1');
+    },
+  });
+  try {
+    const c1 = await spawnService.create({ engine: 'codex', permissionMode: 'auto' });
+    await spawnService.start(c1.id, { requestId: 'real-spawn-1', text: 'Hello' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const d1 = await spawnService.waitForChat(c1.id);
+    assert.equal(d1.state, 'failed');
+    assert.match(d1.error ?? '', /Could not start Agent process \(ENOENT\)/);
+
+    const c2 = await exitService.create({ engine: 'claude', permissionMode: 'auto' });
+    await exitService.start(c2.id, { requestId: 'real-exit-1', text: 'Hello' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const d2 = await exitService.waitForChat(c2.id);
+    assert.equal(d2.state, 'failed');
+
+    await tracking.flush();
+    const events = tracked.filter(e => e.event === 'super_agent_turn_result');
+    assert.equal(events.length, 2);
+    assert.equal(events[0].properties.error_code, 'SPAWN_FAILED');
+    assert.equal(events[0].properties.failed_stage, 'spawn');
+    assert.equal(events[1].properties.error_code, 'PROCESS_EXITED');
+    assert.equal(events[1].properties.failed_stage, 'spawn');
+  } finally {
+    await spawnService.close();
+    await exitService.close();
+  }
+}));
+
+test('super_agent_turn_result isolates per-turn deliverables, backfills runtime model_id, and tags lifecycle failed_stage', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents,
+    entrypoint: 'worker',
+    enabled: true,
+    flushIntervalMs: 0,
+    send: async batch => { tracked.push(...batch); return 'accepted'; },
+  });
+
+  let codexMode: 'game_ok' | 'fail_session' | 'fail_init' = 'game_ok';
+  let createdGameId = '';
+  class TelemetryCodexRpc {
+    private onMessage: (m: any) => void;
+    constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) {
+      this.onMessage = onMessage;
+    }
+    send(payload: any) {
+      if (payload?.id === 801) {
+        const parsed = JSON.parse(payload?.result?.contentItems?.[0]?.text ?? '{}');
+        createdGameId = String(parsed?.game?.id || '');
+        this.onMessage({
+          id: 802,
+          method: 'item/tool/call',
+          params: {
+            callId: 'tel-write',
+            tool: 'openmotion_game_write_files',
+            arguments: {
+              id: createdGameId,
+              files: [{ path: 'index.html', content: '<!doctype html><canvas id="game"></canvas>' }],
+            },
+          },
+        });
+      } else if (payload?.id === 802) {
+        this.onMessage({
+          id: 803,
+          method: 'item/tool/call',
+          params: {
+            callId: 'tel-ready',
+            tool: 'openmotion_game_set_status',
+            arguments: { id: createdGameId, status: 'ready' },
+          },
+        });
+      } else if (payload?.id === 803) {
+        this.onMessage({ method: 'item/completed', params: { item: { id: 'a1', type: 'agentMessage', text: 'Game ready.' } } });
+        this.onMessage({ method: 'turn/completed', params: { turn: { id: 't1', status: 'completed' } } });
+      }
+    }
+    async request(method: string) {
+      if (method === 'initialize') {
+        if (codexMode === 'fail_init') throw new Error('Invalid Agent protocol response');
+        return { userAgent: 'codex-cli 0.166.0' };
+      }
+      if (method === 'model/list') return { data: [] };
+      if (method === 'thread/start') return { thread: { id: 'tel-codex-thread' }, model: 'gpt-5.3-codex' };
+      if (method === 'thread/resume') {
+        if (codexMode === 'fail_session') throw new Error('401 Unauthorized');
+        return { thread: { id: 'tel-codex-thread' }, model: 'gpt-5.3-codex' };
+      }
+      if (method === 'turn/start') {
+        setTimeout(() => {
+          this.onMessage({
+            id: 801,
+            method: 'item/tool/call',
+            params: { callId: 'tel-create', tool: 'openmotion_game_create', arguments: { prompt: 'Pixel dash' } },
+          });
+        }, 5);
+        return { turn: { id: 't1' } };
+      }
+      return {};
+    }
+    close() {}
+  }
+
+  let claudeMode: 'ok' | 'fail_finalize' | 'fail_runtime' = 'ok';
+  const service = new SuperAgentConversations(store, {
+    resolve: async bin => `/usr/local/bin/${bin}`,
+    rpc: TelemetryCodexRpc as unknown as typeof AssetAgentRpc,
+    tracking,
+    runClaude: async ({ onEvent, onStage }) => {
+      if (claudeMode === 'fail_runtime') {
+        throw new Error('Bridge machine is offline');
+      }
+      onStage?.('initialize');
+      await onEvent({ type: 'system', session_id: 'tel-claude-1', model: 'claude-sonnet-4-5-20250929' });
+      await onEvent({ type: 'assistant', message: { content: [{ type: 'text', text: 'Done.' }] } });
+      await onEvent({ type: 'result', is_error: false, usage: { input_tokens: 10, output_tokens: 5 } });
+      if (claudeMode === 'fail_finalize') {
+        throw new Error('Claude Code exited with status 1');
+      }
+    },
+  });
+
+  try {
+    // 1) Codex turn 1 on default model creates ready game -> backfills model_id, turn_artifact_count=1, game_ready_after_turn=true
+    const chat = await service.create({ engine: 'codex', model: 'default', intent: 'game', permissionMode: 'auto' });
+    await service.start(chat.id, { requestId: 'tel-1', mode: 'game', text: 'Build pixel dash' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    assert.equal((await service.waitForChat(chat.id)).state, 'idle');
+
+    // 2) Codex turn 2 on same chat fails at thread/resume -> cumulative artifact_count stays 1, but turn_artifact_count=0 and game_ready_after_turn=false
+    codexMode = 'fail_session';
+    await service.start(chat.id, { requestId: 'tel-2', text: 'Add powerups' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    assert.equal((await service.waitForChat(chat.id)).state, 'failed');
+
+    // 3) Codex failure during initialize -> failed_stage='initialize' and unset model_id (never literal 'default')
+    codexMode = 'fail_init';
+    const initChat = await service.create({ engine: 'codex', model: 'default', permissionMode: 'auto' });
+    await service.start(initChat.id, { requestId: 'tel-3', text: 'Hello' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    assert.equal((await service.waitForChat(initChat.id)).state, 'failed');
+
+    // 4) Runtime unavailable during turn dispatch -> error_code='RUNTIME_UNAVAILABLE', failed_stage='resolve'
+    claudeMode = 'fail_runtime';
+    const unavailableChat = await service.create({ engine: 'claude', model: 'default', permissionMode: 'auto' });
+    await service.start(unavailableChat.id, { requestId: 'tel-4', text: 'Hello' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    assert.equal((await service.waitForChat(unavailableChat.id)).state, 'failed');
+
+    // 5) Claude default model backfills model_id from system event; clean turn has no failed_stage
+    claudeMode = 'ok';
+    const claudeChat = await service.create({ engine: 'claude', model: 'default', permissionMode: 'auto' });
+    await service.start(claudeChat.id, { requestId: 'tel-5', text: 'Summarize' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    assert.equal((await service.waitForChat(claudeChat.id)).state, 'idle');
+
+    // 6) Claude non-zero exit after result event -> failed_stage='finalize', model_id still backfilled
+    claudeMode = 'fail_finalize';
+    await service.start(claudeChat.id, { requestId: 'tel-6', text: 'Follow up' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    assert.equal((await service.waitForChat(claudeChat.id)).state, 'failed');
+
+    await tracking.flush();
+    const events = tracked.filter(e => e.event === 'super_agent_turn_result');
+    assert.equal(events.length, 6);
+
+    assert.equal(events[0].properties.outcome, 'completed');
+    assert.equal(events[0].properties.model_id, 'gpt-5.3-codex');
+    assert.equal(events[0].properties.artifact_count, 1);
+    assert.equal(events[0].properties.turn_artifact_count, 1);
+    assert.equal(events[0].properties.game_ready_after_turn, true);
+    assert.equal(events[0].properties.turn_index, 1);
+    assert.equal(events[0].properties.is_resume, false);
+    assert.equal(events[0].properties.resumed_from_stale, false);
+    assert.equal(events[0].properties.failed_stage, undefined);
+
+    assert.equal(events[1].properties.outcome, 'failed');
+    assert.equal(events[1].properties.model_id, undefined);
+    assert.equal(events[1].properties.artifact_count, 1);
+    assert.equal(events[1].properties.turn_artifact_count, 0);
+    assert.equal(events[1].properties.game_ready_after_turn, false);
+    assert.equal(events[1].properties.turn_index, 2);
+    assert.equal(events[1].properties.is_resume, true);
+    assert.equal(events[1].properties.resumed_from_stale, false);
+    assert.equal(events[1].properties.error_code, 'AUTH_ERROR');
+    assert.equal(events[1].properties.failed_stage, 'session');
+
+    assert.equal(events[2].properties.model_id, undefined);
+    assert.equal(events[2].properties.error_code, 'PROTOCOL_ERROR');
+    assert.equal(events[2].properties.failed_stage, 'initialize');
+
+    assert.equal(events[3].properties.model_id, undefined);
+    assert.equal(events[3].properties.error_code, 'RUNTIME_UNAVAILABLE');
+    assert.equal(events[3].properties.failed_stage, 'resolve');
+
+    assert.equal(events[4].properties.outcome, 'completed');
+    assert.equal(events[4].properties.model_id, 'claude-sonnet-4-5-20250929');
+    assert.equal(events[4].properties.turn_index, 1);
+    assert.equal(events[4].properties.is_resume, false);
+    assert.equal(events[4].properties.failed_stage, undefined);
+
+    assert.equal(events[5].properties.outcome, 'failed');
+    assert.equal(events[5].properties.model_id, 'claude-sonnet-4-5-20250929');
+    assert.equal(events[5].properties.turn_index, 2);
+    assert.equal(events[5].properties.is_resume, true);
+    assert.equal(events[5].properties.error_code, 'PROCESS_EXITED');
+    assert.equal(events[5].properties.failed_stage, 'finalize');
+  } finally {
+    await service.close();
+  }
+}));
+
+test('super_agent_turn_result keeps turn_index monotonic past 600-message pruning and excludes read-only game lookups from game_ready_after_turn', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents,
+    entrypoint: 'worker',
+    enabled: true,
+    flushIntervalMs: 0,
+    send: async batch => { tracked.push(...batch); return 'accepted'; },
+  });
+
+  let createdGameId = '';
+  let turnCounter = 0;
+  class PruneAndReadOnlyCodexRpc {
+    private onMessage: (m: any) => void;
+    constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) {
+      this.onMessage = onMessage;
+    }
+    send(payload: any) {
+      if (payload?.id === 901) {
+        const parsed = JSON.parse(payload?.result?.contentItems?.[0]?.text ?? '{}');
+        createdGameId = String(parsed?.game?.id || '');
+        this.onMessage({
+          id: 902,
+          method: 'item/tool/call',
+          params: {
+            callId: 'pr-write',
+            tool: 'openmotion_game_write_files',
+            arguments: {
+              id: createdGameId,
+              files: [{ path: 'index.html', content: '<!doctype html><canvas id="game"></canvas>' }],
+            },
+          },
+        });
+      } else if (payload?.id === 902) {
+        this.onMessage({
+          id: 903,
+          method: 'item/tool/call',
+          params: {
+            callId: 'pr-ready',
+            tool: 'openmotion_game_set_status',
+            arguments: { id: createdGameId, status: 'ready' },
+          },
+        });
+      } else if (payload?.id === 903) {
+        this.onMessage({ method: 'item/completed', params: { item: { id: 'a1', type: 'agentMessage', text: 'Created game.' } } });
+        this.onMessage({ method: 'turn/completed', params: { turn: { id: 't1', status: 'completed' } } });
+      } else if (payload?.id === 904) {
+        this.onMessage({ method: 'item/completed', params: { item: { id: 'a2', type: 'agentMessage', text: 'Read game status.' } } });
+        this.onMessage({ method: 'turn/completed', params: { turn: { id: 't2', status: 'completed' } } });
+      }
+    }
+    async request(method: string) {
+      if (method === 'initialize') return { userAgent: 'codex-cli 0.166.0' };
+      if (method === 'model/list') return { data: [] };
+      if (method === 'thread/start' || method === 'thread/resume') return { thread: { id: 'prune-codex-thread' }, model: 'gpt-5.3-codex' };
+      if (method === 'turn/start') {
+        turnCounter += 1;
+        if (turnCounter === 1) {
+          setTimeout(() => {
+            this.onMessage({
+              id: 901,
+              method: 'item/tool/call',
+              params: { callId: 'pr-create', tool: 'openmotion_game_create', arguments: { prompt: 'Brick breaker' } },
+            });
+          }, 5);
+        } else if (turnCounter === 2) {
+          // Follow-up turn only performs a read-only openmotion_game_get against the already-ready game from Turn 1.
+          setTimeout(() => {
+            this.onMessage({
+              id: 904,
+              method: 'item/tool/call',
+              params: { callId: 'pr-get', tool: 'openmotion_game_get', arguments: { id: createdGameId } },
+            });
+          }, 5);
+        } else {
+          setTimeout(() => {
+            this.onMessage({ method: 'item/completed', params: { item: { id: `a-${turnCounter}`, type: 'agentMessage', text: 'Done.' } } });
+            this.onMessage({ method: 'turn/completed', params: { turn: { id: `t-${turnCounter}`, status: 'completed' } } });
+          }, 5);
+        }
+        return { turn: { id: `t-${turnCounter}` } };
+      }
+      return {};
+    }
+    close() {}
+  }
+
+  const service = new SuperAgentConversations(store, {
+    resolve: async bin => `/usr/local/bin/${bin}`,
+    rpc: PruneAndReadOnlyCodexRpc as unknown as typeof AssetAgentRpc,
+    tracking,
+  });
+
+  try {
+    // Turn 1: creates and delivers a ready game.
+    const chat = await service.create({ engine: 'codex', model: 'default', intent: 'game', permissionMode: 'auto' });
+    await service.start(chat.id, { requestId: 'pr-1', mode: 'game', text: 'Build brick breaker' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    assert.equal((await service.waitForChat(chat.id)).state, 'idle');
+
+    // Turn 2: succeeds with a read-only openmotion_game_get -> must NOT report game_ready_after_turn=true or turn_artifact_count>0.
+    await service.start(chat.id, { requestId: 'pr-2', text: 'What is the title of the game?' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    assert.equal((await service.waitForChat(chat.id)).state, 'idle');
+
+    // Push chat history past the 600-message pruning limit so earlier user messages are evicted on the next pushMessage.
+    const chatFile = await service.file(chat.id);
+    const persisted = JSON.parse(await readFile(chatFile, 'utf8'));
+    for (let i = 0; i < 605; i += 1) {
+      persisted.messages.push({ id: `filler-${i}`, role: 'assistant', text: 'step', createdAt: 1000 + i, status: 'completed' });
+    }
+    await writeFile(chatFile, JSON.stringify(persisted));
+
+    // Turn 3: after pruning removes the earlier user messages, turn_index must still advance monotonically to 3.
+    await service.start(chat.id, { requestId: 'pr-3', text: 'Third user turn after prune' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const afterTurn3 = await service.waitForChat(chat.id);
+    assert.equal(afterTurn3.state, 'idle');
+    assert.equal(afterTurn3.turnCount, 3);
+    assert.ok(afterTurn3.messages.filter(m => m.role === 'user').length < 3, 'expected earlier user messages to be pruned');
+
+    await tracking.flush();
+    const events = tracked.filter(e => e.event === 'super_agent_turn_result');
+    assert.equal(events.length, 3);
+
+    assert.equal(events[0].properties.turn_index, 1);
+    assert.equal(events[0].properties.turn_artifact_count, 1);
+    assert.equal(events[0].properties.game_ready_after_turn, true);
+
+    assert.equal(events[1].properties.outcome, 'completed');
+    assert.equal(events[1].properties.turn_index, 2);
+    assert.equal(events[1].properties.artifact_count, 1);
+    assert.equal(events[1].properties.turn_artifact_count, 0);
+    assert.equal(events[1].properties.game_ready_after_turn, false);
+
+    assert.equal(events[2].properties.outcome, 'completed');
+    assert.equal(events[2].properties.turn_index, 3);
+    assert.equal(events[2].properties.is_resume, true);
+  } finally {
+    await service.close();
+  }
+}));
+
+test('carries unfinished game draft across turns, reuses untouched draft on duplicate openmotion_game_create, and still creates a new game once the first is edited or ready', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents,
+    entrypoint: 'worker',
+    enabled: true,
+    flushIntervalMs: 0,
+    send: async batch => { tracked.push(...batch); return 'accepted'; },
+  });
+
+  const games = gameProjectsFor(store.directory);
+  const scaffolded = await games.create({
+    prompt: 'Neon runner',
+    genre: 'shooter',
+    style: 'pixel',
+    setting: null,
+    multiplayer: false,
+    orientation: 'portrait',
+    playableAd: true,
+  });
+  const draftId = scaffolded.game.id;
+  assert.equal(await games.isUntouchedDraft(draftId), true);
+
+  const promptsByTurn: string[] = [];
+  const createToolResponses: any[] = [];
+  let turnCounter = 0;
+
+  class DraftContinuityCodexRpc {
+    private onMessage: (m: any) => void;
+    constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) {
+      this.onMessage = onMessage;
+    }
+    send(payload: any) {
+      if (payload?.id === 951) {
+        const parsed = JSON.parse(payload?.result?.contentItems?.[0]?.text ?? '{}');
+        createToolResponses.push(parsed);
+        this.onMessage({
+          id: 952,
+          method: 'item/tool/call',
+          params: {
+            callId: 'dc-write',
+            tool: 'openmotion_game_write_files',
+            arguments: {
+              id: parsed?.game?.id,
+              files: [{ path: 'index.html', content: '<!doctype html><canvas id="game"></canvas><script>window.__ok=1;</script>' }],
+            },
+          },
+        });
+      } else if (payload?.id === 952) {
+        this.onMessage({
+          id: 953,
+          method: 'item/tool/call',
+          params: {
+            callId: 'dc-ready',
+            tool: 'openmotion_game_set_status',
+            arguments: { id: draftId, status: 'ready' },
+          },
+        });
+      } else if (payload?.id === 953) {
+        this.onMessage({ method: 'item/completed', params: { item: { id: 'a-dc-2', type: 'agentMessage', text: 'Finished draft.' } } });
+        this.onMessage({ method: 'turn/completed', params: { turn: { id: 't-dc-2', status: 'completed' } } });
+      } else if (payload?.id === 954) {
+        const parsed = JSON.parse(payload?.result?.contentItems?.[0]?.text ?? '{}');
+        createToolResponses.push(parsed);
+        this.onMessage({ method: 'item/completed', params: { item: { id: 'a-dc-3', type: 'agentMessage', text: 'Created second game.' } } });
+        this.onMessage({ method: 'turn/completed', params: { turn: { id: 't-dc-3', status: 'completed' } } });
+      }
+    }
+    async request(method: string, params?: any) {
+      if (method === 'initialize') return { userAgent: 'codex-cli 0.166.0' };
+      if (method === 'model/list') return { data: [] };
+      if (method === 'thread/start' || method === 'thread/resume') return { thread: { id: 'dc-codex-thread' }, model: 'gpt-5.3-codex' };
+      if (method === 'turn/start') {
+        turnCounter += 1;
+        const promptText = Array.isArray(params?.input)
+          ? params.input.map((part: any) => String(part?.text ?? '')).join('\n')
+          : '';
+        promptsByTurn.push(promptText);
+        if (turnCounter === 1) {
+          // Turn 1 pauses before writing any files (e.g. sign-in or clarification pause).
+          setTimeout(() => {
+            this.onMessage({ method: 'item/completed', params: { item: { id: 'a-dc-1', type: 'agentMessage', text: 'Please sign in first.' } } });
+            this.onMessage({ method: 'turn/completed', params: { turn: { id: 't-dc-1', status: 'completed' } } });
+          }, 5);
+        } else if (turnCounter === 2) {
+          // Turn 2 mistakenly calls openmotion_game_create without specifying orientation/playableAd.
+          setTimeout(() => {
+            this.onMessage({
+              id: 951,
+              method: 'item/tool/call',
+              params: {
+                callId: 'dc-create-dup',
+                tool: 'openmotion_game_create',
+                arguments: { prompt: 'Neon runner with double jump' },
+              },
+            });
+          }, 5);
+        } else if (turnCounter === 3) {
+          // Turn 3 asks for a brand-new second game after draftId is ready -> must create a new game ID.
+          setTimeout(() => {
+            this.onMessage({
+              id: 954,
+              method: 'item/tool/call',
+              params: {
+                callId: 'dc-create-second',
+                tool: 'openmotion_game_create',
+                arguments: { prompt: 'Minimalist chess puzzle' },
+              },
+            });
+          }, 5);
+        }
+        return { turn: { id: `t-dc-${turnCounter}` } };
+      }
+      return {};
+    }
+    close() {}
+  }
+
+  const service = new SuperAgentConversations(store, {
+    resolve: async bin => `/usr/local/bin/${bin}`,
+    rpc: DraftContinuityCodexRpc as unknown as typeof AssetAgentRpc,
+    tracking,
+  });
+
+  try {
+    const chat = await service.create({ engine: 'codex', model: 'default', intent: 'game', permissionMode: 'auto' });
+    await service.start(
+      chat.id,
+      {
+        requestId: 'dc-1',
+        mode: 'game',
+        text: 'Make a neon runner game',
+        attachments: [{ kind: 'game-project', id: draftId, title: 'Neon runner' }],
+      },
+      { origin: 'http://127.0.0.1:4173', phase1: () => phase1 },
+    );
+    assert.equal((await service.waitForChat(chat.id)).state, 'idle');
+
+    // Turn 2 has no explicit attachments (simulating a user replying "Continue" after sign-in/upgrade).
+    await service.start(
+      chat.id,
+      { requestId: 'dc-2', text: 'Continue building the game' },
+      { origin: 'http://127.0.0.1:4173', phase1: () => phase1 },
+    );
+    assert.equal((await service.waitForChat(chat.id)).state, 'idle');
+
+    // Turn 2 must carry the unfinished draft forward in directives and workspace manifest.
+    assert.match(promptsByTurn[1], new RegExp(`Active workspace game draft for this conversation: id="${draftId}"`));
+    assert.match(promptsByTurn[1], new RegExp(`"id":\\s*"${draftId}"`));
+
+    // Duplicate openmotion_game_create must reuse draftId in place and preserve its portrait playableAd format.
+    assert.equal(createToolResponses.length, 1);
+    assert.equal(createToolResponses[0]?.reusedExistingDraft, true);
+    assert.equal(createToolResponses[0]?.game?.id, draftId);
+    assert.equal(createToolResponses[0]?.game?.orientation, 'portrait');
+    assert.equal(createToolResponses[0]?.game?.playableAd, true);
+    assert.equal(createToolResponses[0]?.game?.description, 'Neon runner with double jump');
+    assert.equal(await games.isUntouchedDraft(draftId), false);
+    const mineAfterTurn2 = (await games.catalog()).games.filter(g => g.source === 'mine');
+    assert.equal(mineAfterTurn2.length, 1);
+    assert.equal(mineAfterTurn2[0].id, draftId);
+
+    // Turn 3: once draftId is ready/edited, it must NOT be carried as an unfinished draft and openmotion_game_create creates a new game.
+    await service.start(
+      chat.id,
+      { requestId: 'dc-3', mode: 'game', text: 'Now build a totally separate chess puzzle game' },
+      { origin: 'http://127.0.0.1:4173', phase1: () => phase1 },
+    );
+    assert.equal((await service.waitForChat(chat.id)).state, 'idle');
+
+    assert.doesNotMatch(promptsByTurn[2], /Active workspace game draft for this conversation/);
+    assert.equal(createToolResponses.length, 2);
+    assert.notEqual(createToolResponses[1]?.game?.id, draftId);
+    assert.equal(createToolResponses[1]?.reusedExistingDraft, undefined);
+    const mineAfterTurn3 = (await games.catalog()).games.filter(g => g.source === 'mine');
+    assert.equal(mineAfterTurn3.length, 2);
+
+    await tracking.flush();
+    const createEvents = tracked.filter(e => e.event === 'mcp_tool_finished' && e.properties.tool_name === 'motion_game_create');
+    assert.equal(createEvents.length, 2);
+    assert.equal(createEvents[0].properties.game_id, draftId);
+    assert.equal(createEvents[1].properties.game_id, createToolResponses[1]?.game?.id);
+
+    // Edited drafts (file edits or metadata updates) must not be reused by reuseDraft, and invalid multiplayer briefs must still throw.
+    const metaEditedDraft = await games.create({ prompt: 'Meta draft', multiplayer: false });
+    await games.updateMeta(metaEditedDraft.game.id, { title: 'Refined Game Title' });
+    assert.equal(await games.isUntouchedDraft(metaEditedDraft.game.id), false);
+    assert.equal(await games.reuseDraft(metaEditedDraft.game.id, { prompt: 'Attempt overwrite', multiplayer: false }), null);
+    assert.equal((await games.get(metaEditedDraft.game.id)).title, 'Refined Game Title');
+
+    const editedDraft = await games.create({ prompt: 'Edited draft', multiplayer: false });
+    await games.write(editedDraft.game.id, [{ path: 'index.html', content: '<!doctype html><p>custom</p>' }]);
+    assert.equal(await games.isUntouchedDraft(editedDraft.game.id), false);
+    assert.equal(await games.reuseDraft(editedDraft.game.id, { prompt: 'Attempt overwrite', multiplayer: false }), null);
+    await assert.rejects(
+      () => games.reuseDraft(editedDraft.game.id, { prompt: 'Bad', multiplayer: true }),
+      /single-player/i,
+    );
   } finally {
     await service.close();
   }

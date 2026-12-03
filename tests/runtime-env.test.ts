@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -70,6 +70,31 @@ describe('runtime environment', () => {
 });
 
 describe('runtime environment check', () => {
+  it('keeps the deployed Prism secret binding and flags retired process keys in the same files', async (t) => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'runtime-env-prism-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const current = RuntimeEnv.nameOf('prismInternalOrigin');
+    const old = Object.keys(RETIRED_NAMES).find(name => RETIRED_NAMES[name] === current);
+    assert.ok(old);
+    const workflow = '.github/workflows/deploy-game-templates-dev.yml';
+    const binding = `${current}: \${{ secrets.${old} }}`;
+    const deployedWorkflow = await readFile(new URL(`../${workflow}`, import.meta.url), 'utf8');
+    assert.ok(deployedWorkflow.split('\n').some(line => line.trim() === binding));
+    const docs = 'docs/repository-storage.md';
+    await mkdir(path.join(root, '.github/workflows'), { recursive: true });
+    await mkdir(path.join(root, 'docs'));
+    await writeFile(path.join(root, workflow), [
+      `  ${binding}`,
+      `  ${old}: \${{ secrets.${old} }}`,
+    ].join('\n'));
+    await writeFile(path.join(root, docs), `Read \`secrets.${old}\` and set ${old}.`);
+    await writeFile(path.join(root, 'importer.py'), `origin = os.getenv('${old}')`);
+    const found = await findRuntimeEnvViolations(root);
+    assert.deepEqual(found.map(v => `${v.file}:${v.line}:${v.name}`).sort(), [
+      `${workflow}:2:${old}`, `${workflow}:2:${old}`, `${docs}:1:${old}`, `importer.py:1:${old}`,
+    ].sort());
+  });
+
   it('flags direct access, retired names in tests, and ignores comments and other names', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'runtime-env-check-'));
     const retired = 'MOTION_' + 'DATA_DIR';

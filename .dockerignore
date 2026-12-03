@@ -36,10 +36,15 @@ scratch
 outputs
 research
 
-# Official game templates are delivered by Prism.
-templates/games
+# Prism delivers playable templates. Studio imports these four showcase covers during its build.
+templates/games/**
+!templates/games/ball-match/cover.webp
+!templates/games/catch-fish/cover.webp
+!templates/games/catch-piggy/cover.webp
+!templates/games/snow-dash-runner/cover.webp
 
 # Secrets and local environment overrides (keep .env.example files for reference)
+**/.npmrc
 .env
 .env.*
 !.env.example

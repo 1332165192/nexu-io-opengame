@@ -9,6 +9,7 @@ import type { AuthContext } from '../../contracts/auth.ts';
 import { CloudError, isCloudError } from '../../contracts/errors.ts';
 import type { GamePlayKind } from '../../services/game-ports.ts';
 import type { GamePlayService } from '../../services/game-play-service.ts';
+import { isGamePublicationId } from '../../../shared/prism-game-templates.ts';
 
 export interface GamePlayRoutesLogger {
   error(message: string, meta?: Record<string, unknown>): void;
@@ -58,19 +59,19 @@ function safeDecodeSegment(segment: string): string {
  * `play` (e.g. `playground`) parse cleanly, trimming trailing slashes so directory URLs resolve to `index.html`,
  * and rejecting obfuscated `/play` segments or encoded traversal (`%2e%2e`).
  */
-function extractPlayRelativePath(requestUrl: string): string {
+function extractPlayPath(requestUrl: string): { base: string; relativePath: string } {
   const pathname = new URL(requestUrl).pathname;
-  const playMatch = /(?:^|\/)(?:motion-api\/games|cloud-api\/games|api\/games|games)\/[^/]+\/play(?:\/(.*))?$/.exec(pathname)
-    ?? /^\/[^/]+\/play(?:\/(.*))?$/.exec(pathname);
+  const playMatch = /^(.*?\/(?:motion-api\/games|cloud-api\/games|api\/games|games)\/[^/]+\/play)(?:\/(.*))?$/.exec(pathname)
+    ?? /^(\/[^/]+\/play)(?:\/(.*))?$/.exec(pathname);
   if (!playMatch) {
     throw new CloudError('INVALID_PATH', 'Malformed game play path', {
       status: 400,
       applied: false,
     });
   }
-  const rawTail = playMatch[1] ?? '';
+  const [, base, rawTail = ''] = playMatch;
   const tail = rawTail.replace(/^\/+|\/+$/g, '');
-  if (!tail) return 'index.html';
+  if (!tail) return { base, relativePath: 'index.html' };
 
   const rawSegments = tail.split('/');
   const decoded: string[] = [];
@@ -89,7 +90,7 @@ function extractPlayRelativePath(requestUrl: string): string {
     }
     decoded.push(seg);
   }
-  return decoded.length > 0 ? decoded.join('/') : 'index.html';
+  return { base, relativePath: decoded.join('/') || 'index.html' };
 }
 
 /**
@@ -127,6 +128,10 @@ export function createGamePlayRoutes(deps: GamePlayRoutesDeps): Hono<AuthEnv> {
     const id = c.req.param('id') ?? '';
     const rev = c.req.query('revision') || c.req.query('rev') || undefined;
     const kind = parseOptionalKind(c.req.query('kind'));
+    const pin = c.req.query('templatePublicationId');
+    if (pin !== undefined && (!isGamePublicationId(pin) || kind && kind !== 'template')) {
+      throw new CloudError('INVALID_ARGUMENT', 'Invalid templatePublicationId', { status: 400, applied: false });
+    }
     const warm = c.req.query('warm') === '1';
 
     try {
@@ -134,6 +139,7 @@ export function createGamePlayRoutes(deps: GamePlayRoutesDeps): Hono<AuthEnv> {
         auth,
         gameId: id,
         revision: rev,
+        templatePublicationId: pin,
         kind,
         warm,
       });
@@ -149,7 +155,7 @@ export function createGamePlayRoutes(deps: GamePlayRoutesDeps): Hono<AuthEnv> {
         200,
       );
     } catch (error) {
-      if (shouldFallthrough(error, false)) {
+      if (!pin && shouldFallthrough(error, false)) {
         await next();
         return;
       }
@@ -217,12 +223,37 @@ export function createGamePlayRoutes(deps: GamePlayRoutesDeps): Hono<AuthEnv> {
       );
     }
 
-    const relativePath = extractPlayRelativePath(c.req.url);
+    const { base, relativePath: playPath } = extractPlayPath(c.req.url);
     const reqUrl = new URL(c.req.url);
+    const segments = playPath.split('/');
+    const versioned = segments[0] === '.publication';
+    const selected = reqUrl.searchParams.get('templatePublicationId');
+    const pin = versioned ? segments[1] : selected;
+    if ((versioned || selected !== null) && (!isGamePublicationId(pin) || (selected !== null && pin !== selected))) {
+      throw new CloudError('INVALID_ARGUMENT', 'Invalid templatePublicationId', { status: 400, applied: false });
+    }
+    if (pin && verifiedToken && verifiedToken.kind !== 'template') {
+      throw new CloudError('FORBIDDEN', 'Preview token does not match the template publication', { status: 403, applied: false });
+    }
+    const relativePath = versioned ? segments.slice(2).join('/') || 'index.html' : playPath;
+
+    if (pin && !versioned && relativePath === 'index.html') {
+      // Keep the frame on its original host. Relative requests inherit both the pin and any preview token.
+      await deps.play.resolvePublishedTemplate(id, pin);
+      const credential = rawToken ? `~t/${encodeURIComponent(rawToken)}/` : '';
+      reqUrl.pathname = `${base}/${credential}.publication/${pin}/index.html`;
+      reqUrl.searchParams.delete('templatePublicationId');
+      reqUrl.searchParams.delete('gpt');
+      c.header('Cache-Control', 'no-store');
+      if (!isolatedPreview) c.header('Access-Control-Allow-Origin', '*');
+      c.header('Referrer-Policy', 'no-referrer');
+      return c.redirect(reqUrl.pathname + reqUrl.search, 302);
+    }
 
     try {
       const served = await deps.play.servePlayFile({
         gameId: id,
+        templatePublicationId: pin ?? undefined,
         relativePath,
         isolatedPreview,
         auth: isolatedPreview ? null : getOptionalAuth(c),
@@ -245,7 +276,7 @@ export function createGamePlayRoutes(deps: GamePlayRoutesDeps): Hono<AuthEnv> {
         headers: served.headers,
       });
     } catch (error) {
-      if (!verifiedToken && !reqUrl.searchParams.has('revision') && !reqUrl.searchParams.has('rev') && shouldFallthrough(error, isolatedPreview)) {
+      if (!pin && !verifiedToken && !reqUrl.searchParams.has('revision') && !reqUrl.searchParams.has('rev') && shouldFallthrough(error, isolatedPreview)) {
         await next();
         return;
       }

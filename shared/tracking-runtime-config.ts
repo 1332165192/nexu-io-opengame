@@ -56,6 +56,11 @@ export const CLOUD_ALLOWED_STUDIO_EVENTS: ReadonlySet<string> = new Set([
   'studio_io_result',
   'studio_feedback',
   'diagnostic_export_result',
+  // OpenGame Studio & web publish funnel outcomes
+  'game_create_result',
+  'game_action_result',
+  'game_search_result',
+  'web_publish_result',
   // Critical reliability guardrails
   'crash',
   'unhandled_error',

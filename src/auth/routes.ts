@@ -5,6 +5,13 @@ import { sanitizeBrowserDeviceId, sanitizeEntryId, sanitizeHookId, type CloudTra
 import type { AppConfig } from '../infra/config.ts';
 import { createLogger } from '../infra/logger.ts';
 import { isUuid } from '../../shared/project-validation.ts';
+import {
+  AUTH_POPUP_CHANNEL_NAME,
+  AUTH_POPUP_MESSAGE_TYPE,
+  AUTH_POPUP_STORAGE_KEY,
+  sanitizeAuthPopupAttemptId,
+  type AuthPopupStatus,
+} from '../../shared/auth-popup.ts';
 import { amrPilotAuthFromConfig } from './amr-pilot-auth.ts';
 import { isAmrOneTapError, type AmrOneTapAttribution, type AmrOneTapError } from './amr-identity.ts';
 import {
@@ -523,6 +530,118 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
     return c.json(buildAuthorizationServerMetadata(oauthCfg), 200);
   });
 
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function serializeScriptJson(value: unknown): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c');
+}
+
+function renderAuthPopupCallbackResponse(options: {
+  readonly status: AuthPopupStatus;
+  readonly attemptId?: string;
+  readonly targetOrigin: string;
+  readonly returnTo: string;
+  readonly httpStatus?: number;
+  readonly headers?: Headers;
+}): Response {
+  const safeReturnTo = assertSafeReturnTo(options.returnTo);
+  const safeAttemptId = sanitizeAuthPopupAttemptId(options.attemptId);
+  const nonce = randomBase64Url(18);
+  const title =
+    options.status === 'success'
+      ? 'Sign-in complete'
+      : options.status === 'cancelled'
+        ? 'Sign-in cancelled'
+        : 'Sign-in failed';
+  const copy =
+    options.status === 'success'
+      ? 'You are signed in. This window will close automatically.'
+      : options.status === 'cancelled'
+        ? 'Sign-in was cancelled. You can close this window.'
+        : 'We could not complete sign-in. You can close this window and try again.';
+
+  const attemptField = safeAttemptId ? `, attemptId: ${serializeScriptJson(safeAttemptId)}` : '';
+  const scriptBody = `(() => {
+  const payload = { type: ${serializeScriptJson(AUTH_POPUP_MESSAGE_TYPE)}, status: ${serializeScriptJson(options.status)}${attemptField}, ts: Date.now() };
+  const targetOrigin = ${serializeScriptJson(options.targetOrigin)};
+  let deliveredToOpener = false;
+  try {
+    if (window.opener && !window.opener.closed) {
+      window.opener.postMessage(payload, targetOrigin);
+      deliveredToOpener = true;
+    }
+  } catch {}
+  try {
+    if (typeof BroadcastChannel === 'function') {
+      const channel = new BroadcastChannel(${serializeScriptJson(AUTH_POPUP_CHANNEL_NAME)});
+      channel.postMessage(payload);
+      channel.close();
+    }
+  } catch {}
+  try {
+    window.localStorage.setItem(${serializeScriptJson(AUTH_POPUP_STORAGE_KEY)}, JSON.stringify(payload));
+    window.localStorage.removeItem(${serializeScriptJson(AUTH_POPUP_STORAGE_KEY)});
+  } catch {}
+  try { window.close(); } catch {}
+  if (!deliveredToOpener && ${serializeScriptJson(options.status === 'success')}) {
+    window.setTimeout(() => {
+      if (!window.closed) {
+        const link = document.getElementById('om-popup-continue');
+        if (link) link.style.display = 'inline-block';
+      }
+    }, 350);
+  }
+})();`;
+
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>${escapeHtmlAttr(title)}</title>
+  <style>
+    :root { color-scheme: dark light; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #111214; color: #f3f4f6; }
+    main { max-width: 360px; text-align: center; }
+    h1 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+    p { margin: 0 0 16px; font-size: 14px; opacity: 0.78; line-height: 1.5; }
+    a { display: none; padding: 8px 16px; border-radius: 999px; background: #f3f4f6; color: #111214; text-decoration: none; font-size: 13px; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>${escapeHtmlAttr(title)}</h1>
+    <p>${escapeHtmlAttr(copy)}</p>
+    <a id="om-popup-continue" href="${escapeHtmlAttr(safeReturnTo)}">Continue to OpenDesign</a>
+  </main>
+  <script nonce="${nonce}">${scriptBody}</script>
+</body>
+</html>`;
+
+  const headers = options.headers ?? new Headers();
+  headers.set('Content-Type', 'text/html; charset=utf-8');
+  headers.set('Cache-Control', 'no-store');
+  headers.set('Referrer-Policy', 'no-referrer');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Frame-Options', 'DENY');
+  // Keep COOP unsafe-none on the callback page so returning from a cross-origin
+  // IdP with default COOP does not trigger a BCG switch that severs window.opener.
+  headers.set('Cross-Origin-Opener-Policy', 'unsafe-none');
+  headers.set(
+    'Content-Security-Policy',
+    `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
+  );
+  return new Response(html, { status: options.httpStatus ?? 200, headers });
+}
+
   // -------------------------------------------------------------------------
   // Browser OIDC Login / Callback / Logout / Me
   // -------------------------------------------------------------------------
@@ -534,6 +653,8 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
     const deviceId = sanitizeBrowserDeviceId(c.req.query('device_id'));
     const switchAccount = c.req.query('switch') === '1';
     const prompt = c.req.query('prompt') ?? (switchAccount ? 'login' : null);
+    const popup = c.req.query('popup') === '1' && !parseDesktopStartReturnTo(returnTo);
+    const popupAttemptId = popup ? sanitizeAuthPopupAttemptId(c.req.query('popup_id')) : undefined;
 
     if (switchAccount) {
       const cookies = parseCookies(c.req.header('cookie'));
@@ -545,12 +666,21 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
     }
 
     if (deps.config.AUTH_MODE === 'dev') {
+      if (popup) {
+        const devOrigin = new URL(c.req.url).origin;
+        return renderAuthPopupCallbackResponse({
+          status: 'success',
+          attemptId: popupAttemptId,
+          targetOrigin: devOrigin,
+          returnTo,
+        });
+      }
       return c.redirect(returnTo, 302);
     }
     if (!deps.oidc) {
       return c.json({ code: 'SERVICE_UNAVAILABLE', error: 'OIDC service is not configured' }, 503);
     }
-    const { authorizationUrl, txCookieValue } = await deps.oidc.startLogin(returnTo, { prompt });
+    const { authorizationUrl, txCookieValue } = await deps.oidc.startLogin(returnTo, { prompt, popup, popupAttemptId });
     const headers = new Headers();
     if (switchAccount) {
       headers.append('Set-Cookie', clearCookie(SESSION_COOKIE_NAME, secureCookie, '/'));
@@ -601,14 +731,19 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
     const cookies = parseCookies(c.req.header('cookie'));
     const txCookieValue = cookies[OIDC_TX_COOKIE_NAME] ?? null;
     const authAttribution = parseAuthAttributionCookie(cookies[AUTH_ATTR_COOKIE_NAME]);
+    const canonicalAppOrigin = new URL(deps.config.APP_PUBLIC_ORIGIN).origin;
+    let verifiedPopupMeta: { popup: boolean; popupAttemptId?: string; returnTo: string } | null = null;
 
     try {
       if (oauthError) {
-        const { returnTo, verified } = await deps.oidc.resolveCancelledCallback({
+        const { returnTo, verified, popup, popupAttemptId } = await deps.oidc.resolveCancelledCallback({
           state,
           txCookieValue,
           iss,
           error: oauthError,
+          onTransactionVerified: (meta) => {
+            verifiedPopupMeta = meta;
+          },
         });
         if (verified && (authAttribution.hookId || authAttribution.entryId || authAttribution.deviceId)) {
           deps.cloudTracking?.trackWebSignInResult({
@@ -619,19 +754,28 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
             durationMs: authAttribution.startedAt ? Date.now() - authAttribution.startedAt : 0,
           });
         }
-        const redirectTarget = new URL(assertSafeReturnTo(returnTo), 'http://local.invalid');
-        redirectTarget.searchParams.set('auth_cancelled', '1');
-        const location = `${redirectTarget.pathname}${redirectTarget.search}${redirectTarget.hash}`;
         const headers = new Headers();
         if (verified) {
           headers.append('Set-Cookie', clearCookie(OIDC_TX_COOKIE_NAME, secureCookie, '/auth'));
           headers.append('Set-Cookie', clearCookie(AUTH_ATTR_COOKIE_NAME, secureCookie, '/auth'));
         }
+        if (verified && popup) {
+          return renderAuthPopupCallbackResponse({
+            status: 'cancelled',
+            attemptId: popupAttemptId,
+            targetOrigin: canonicalAppOrigin,
+            returnTo,
+            headers,
+          });
+        }
+        const redirectTarget = new URL(assertSafeReturnTo(returnTo), 'http://local.invalid');
+        redirectTarget.searchParams.set('auth_cancelled', '1');
+        const location = `${redirectTarget.pathname}${redirectTarget.search}${redirectTarget.hash}`;
         headers.set('Location', location);
         return new Response(null, { status: 302, headers });
       }
 
-      const { membership, returnTo, oneTapVerified, idToken, motionSessionProof, amrPilotIdentity } = await deps.oidc.completeCallback(deps.store, {
+      const { membership, returnTo, popup, popupAttemptId, oneTapVerified, idToken, motionSessionProof, amrPilotIdentity } = await deps.oidc.completeCallback(deps.store, {
         code,
         state,
         txCookieValue,
@@ -639,6 +783,9 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
         error: oauthError,
         amrIdentity: deps.amrIdentity,
         amrPilotAuth,
+        onTransactionVerified: (meta) => {
+          verifiedPopupMeta = meta;
+        },
       });
 
       if (amrPilotIdentity && !deps.cache) {
@@ -707,12 +854,41 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
           }),
         );
       }
+      if (popup && !desktopTarget) {
+        return renderAuthPopupCallbackResponse({
+          status: 'success',
+          attemptId: popupAttemptId,
+          targetOrigin: canonicalAppOrigin,
+          returnTo,
+          headers,
+        });
+      }
       headers.set('Location', returnTo);
       return new Response(null, { status: 302, headers });
     } catch (error) {
+      const verifiedPopup = verifiedPopupMeta as { popup: boolean; popupAttemptId?: string; returnTo: string } | null;
+      if (verifiedPopup?.popup) {
+        const clearHeaders = new Headers();
+        clearHeaders.append('Set-Cookie', clearCookie(OIDC_TX_COOKIE_NAME, secureCookie, '/auth'));
+        clearHeaders.append('Set-Cookie', clearCookie(AUTH_ATTR_COOKIE_NAME, secureCookie, '/auth'));
+        if (!isCloudError(error)) {
+          oauthLog.error('Unhandled error during verified popup OIDC callback', { error });
+        }
+        return renderAuthPopupCallbackResponse({
+          status: 'error',
+          attemptId: verifiedPopup.popupAttemptId,
+          targetOrigin: canonicalAppOrigin,
+          returnTo: verifiedPopup.returnTo,
+          httpStatus: isCloudError(error) ? (error.status as 400 | 401 | 403 | 500 | 502 | 503) : 500,
+          headers: clearHeaders,
+        });
+      }
       if (isCloudError(error)) {
-        c.header('Set-Cookie', clearCookie(OIDC_TX_COOKIE_NAME, secureCookie, '/auth'), { append: true });
-        c.header('Set-Cookie', clearCookie(AUTH_ATTR_COOKIE_NAME, secureCookie, '/auth'), { append: true });
+        // Only clear OIDC cookies when the transaction cookie was verified (avoid unauthenticated Login DoS).
+        if (verifiedPopup) {
+          c.header('Set-Cookie', clearCookie(OIDC_TX_COOKIE_NAME, secureCookie, '/auth'), { append: true });
+          c.header('Set-Cookie', clearCookie(AUTH_ATTR_COOKIE_NAME, secureCookie, '/auth'), { append: true });
+        }
         return c.json(error.toJSON(), error.status as 400 | 401 | 403 | 500 | 502 | 503);
       }
       throw error;

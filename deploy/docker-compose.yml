@@ -6,6 +6,7 @@ services:
     image: ${OPENMOTION_IMAGE:-openmotion:local}
     build:
       context: ..
+      secrets: [npm_registry]
       dockerfile: deploy/Dockerfile
     restart: unless-stopped
     environment:
@@ -14,6 +15,12 @@ services:
       PORT: ${OPENMOTION_PORT:-4173}
       # Used by Studio's host-side MCP commands to enter this exact container.
       APP_CONTAINER_NAME: openmotion
+      # Design Studio visual export (pdf/png/pptx) renders with headless Chromium.
+      # An unprivileged container cannot create a Chromium sandbox: seccomp and
+      # no-new-privileges block the namespaces it needs. The container itself is the
+      # isolation boundary here, so default the renderer to unsandboxed mode on
+      # Linux. Set OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT= (empty) or 0 to fail closed.
+      OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT: ${OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT-1}
       DO_NOT_TRACK: ${DO_NOT_TRACK:-}
     ports:
       # Loopback only. This is what keeps other machines out: the Studio has no
@@ -29,3 +36,7 @@ services:
 
 volumes:
   openmotion_data:
+
+secrets:
+  npm_registry:
+    environment: OPENGAME_NPM_REGISTRY

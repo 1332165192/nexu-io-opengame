@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { AttachmentRef, StreamUpdate } from '@powerformer-internal/pilot-sdk';
 import {
   PILOT_GAME_CONTEXT_MAX_BYTES,
   buildPilotInput,
@@ -17,6 +18,7 @@ import {
   type PilotTurn,
   type PilotTurnDeps,
 } from '../gateway/cloud/pilot/run.ts';
+import { ATTACHMENT_MESSAGES } from '../gateway/cloud/shelf/attachments.ts';
 import type { SuperAgentChat } from '../shared/super-agent.ts';
 
 class FakeSdkError extends Error {
@@ -57,14 +59,22 @@ function chat(overrides: Partial<SuperAgentChat> = {}): SuperAgentChat {
   } as SuperAgentChat;
 }
 
-type Step = 'ok' | 'uncertain' | 'hang' | 'not_found' | 'request_conflict' | 'input_too_large';
+/** A send Pilot refuses with this code. */
+type Refusal = 'request_conflict' | 'input_too_large' | 'quota_exceeded' | 'workspace_forbidden' | 'authorization_unavailable' | 'unknown_model'
+  | 'unsupported_attachment';
+type Step = 'ok' | 'uncertain' | 'hang' | 'not_found' | Refusal;
+const REFUSALS = new Set<Step>([
+  'request_conflict', 'input_too_large', 'quota_exceeded', 'workspace_forbidden', 'authorization_unavailable', 'unknown_model',
+  'unsupported_attachment',
+]);
 
 /** A Pilot stand-in that records which inputs it holds and can fail sends on request. */
 class FakePilot implements PilotInputClient {
   readonly held = new Map<string, Map<string, string>>(); // sessionId -> requestId -> text
-  readonly sends: { sessionId: string; requestId: string; text: string; persisted: unknown }[] = [];
+  readonly sends: { sessionId: string; requestId: string; text: string; persisted: unknown; attachments?: readonly AttachmentRef[] }[] = [];
   readonly sessions = new Set<string>(['s-1']);
   steps: Step[] = [];
+  readonly cancellations: string[] = [];
   lookups = 0;
   lookupError?: FakeSdkError;
   final: Extract<PilotInputState, { state: 'completed' | 'failed' | 'cancelled' }> | 'hang' = {
@@ -73,17 +83,31 @@ class FakePilot implements PilotInputClient {
   /** Snapshot of the persisted conversation record, taken by each send. */
   persisted: () => unknown = () => undefined;
 
-  sendInput(sessionId: string, text: string, requestId = 'generated') {
+  createSession(): never { throw new Error('Session creation belongs to the session fixture'); }
+  getSession(): never { throw new Error('Session verification belongs to the session fixture'); }
+  events(): never { throw new Error('No event sink is configured'); }
+  async readHistory() { return { items: [], next: null }; }
+
+  cancel(sessionId: string, requestId = 'cancel') {
+    return { requestId, execute: async () => {
+      this.cancellations.push(sessionId);
+      return { commandId: `cmd-${requestId}` };
+    } };
+  }
+
+  sendInput(sessionId: string, text: string, requestId = 'generated', options?: { attachments?: readonly AttachmentRef[] }) {
     return {
       requestId,
       execute: async (signal?: AbortSignal) => {
-        this.sends.push({ sessionId, requestId, text, persisted: this.persisted() });
+        this.sends.push({
+          sessionId, requestId, text, persisted: this.persisted(), ...(options?.attachments ? { attachments: options.attachments } : {}),
+        });
         const step = this.steps.shift() ?? 'ok';
         if (step === 'hang') {
           await new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new FakeSdkError('aborted')), { once: true }));
         }
         if (step === 'not_found' || !this.sessions.has(sessionId)) throw new FakeSdkError('not_found');
-        if (step === 'request_conflict' || step === 'input_too_large') throw new FakeSdkError(step);
+        if (REFUSALS.has(step)) throw new FakeSdkError(step);
         const inputs = this.held.get(sessionId) ?? new Map<string, string>();
         this.held.set(sessionId, inputs);
         if (!inputs.has(requestId)) inputs.set(requestId, text);
@@ -180,7 +204,7 @@ test('pilot input: the game context block stays within its byte budget', () => {
 test('pilot turn: records the send ID before sending, then sends user text with game facts', async () => {
   const { record, pilot, writes, turn, deps } = setup();
   const outcome = await runPilotTurn(turn, turnInput, deps);
-  assert.equal(outcome.state, 'idle');
+  assert.deepEqual(outcome, { state: 'idle', game: { gameId: 'g-1' } });
   assert.equal(sendId, 'og-turn:chat-1:req-1');
   assert.equal(pilot.sends.length, 1);
   const [send] = pilot.sends;
@@ -206,7 +230,7 @@ test('pilot turn: an uncertain send is resent with the same ID and Pilot holds t
   const { record, pilot, turn, deps } = setup();
   pilot.steps = ['uncertain'];
   const outcome = await runPilotTurn(turn, turnInput, deps);
-  assert.equal(outcome.state, 'idle');
+  assert.deepEqual(outcome, { state: 'idle', game: { gameId: 'g-1' } });
   assert.equal(pilot.sends.length, 2);
   assert.deepEqual(pilot.sends.map(send => send.requestId), [sendId, sendId]);
   assert.equal(pilot.sends[0].text, pilot.sends[1].text);
@@ -217,7 +241,7 @@ test('pilot turn: an uncertain send is resent with the same ID and Pilot holds t
 test('pilot turn: after two uncertain sends, Pilot is asked whether it holds the input', async () => {
   const { pilot, turn, deps } = setup();
   pilot.steps = ['uncertain', 'uncertain'];
-  assert.equal((await runPilotTurn(turn, turnInput, deps)).state, 'idle');
+  assert.deepEqual(await runPilotTurn(turn, turnInput, deps), { state: 'idle', game: { gameId: 'g-1' } });
   assert.equal(pilot.sends.length, 2);
   assert.equal(pilot.lookups, 1);
 });
@@ -225,7 +249,7 @@ test('pilot turn: after two uncertain sends, Pilot is asked whether it holds the
 test('pilot turn: when Pilot does not hold the input after uncertain sends, it is sent once more', async () => {
   const { pilot, turn, deps } = setup();
   pilot.steps = ['hang', 'hang', 'ok'];
-  assert.equal((await runPilotTurn(turn, turnInput, deps)).state, 'idle');
+  assert.deepEqual(await runPilotTurn(turn, turnInput, deps), { state: 'idle', game: { gameId: 'g-1' } });
   assert.equal(pilot.sends.length, 3);
   assert.equal(pilot.lookups, 1);
   assert.equal(pilot.held.get('s-1')?.size, 1);
@@ -251,7 +275,7 @@ test('pilot turn: a missing session is rebuilt and the same ID is sent to it wit
   const { record, pilot, writes, calls, turn, deps } = setup();
   pilot.sessions.delete('s-1');
   const outcome = await runPilotTurn(turn, turnInput, deps);
-  assert.equal(outcome.state, 'idle');
+  assert.deepEqual(outcome, { state: 'idle', game: { gameId: 'g-1' } });
   assert.deepEqual(calls, ['ensure', 'rebuild', 'summary']);
   assert.deepEqual(pilot.sends.map(send => [send.sessionId, send.requestId]), [['s-1', sendId], ['s-2', sendId]]);
   assert.equal((pilot.sends[1].persisted as any).activeInput.sessionId, 's-2');
@@ -282,6 +306,61 @@ test('pilot turn: stopping during the send does not retry and keeps the send rec
   assert.equal(record.remote?.activeInput?.requestId, sendId);
 });
 
+for (const exit of ['wait failure', 'local Stop'] as const) {
+  test(`pilot turn: after ${exit} the next turn resumes from the last applied event`, async t => {
+    const cursor = { sessionId: 's-1', value: '0' };
+    const { record, pilot, writes, turn, deps, controller } = setup({ chat: chat({ remote: { cursor } }) });
+    const subscriptions: Array<[string, string | null | undefined]> = [];
+    const messages: string[] = [];
+    const applied = Promise.withResolvers<void>();
+    let streamClosed = false;
+    t.mock.method(pilot, 'events', async function* (sessionId: string, { after, signal }: { after?: string | null; signal: AbortSignal }) {
+      subscriptions.push([sessionId, after]);
+      const firstTurn = subscriptions.length === 1;
+      for (let i = Number(after) + 1; i <= (firstTurn ? 1 : 2); i++) {
+        yield { kind: 'settled', event: {
+          v: 1, cursor: String(i), type: 'assistant', entryId: i, text: `Answer ${i}`, calls: [],
+          usage: { input: 1, output: 1, total: 2, cost: 0 }, outcome: 'stop',
+        } } satisfies StreamUpdate;
+      }
+      if (firstTurn) {
+        applied.resolve();
+        await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+        streamClosed = true;
+        throw new Error('Stream disconnected');
+      }
+    });
+    t.mock.method(pilot, 'waitForInput', async (_sessionId: string, requestId: string) => {
+      if (requestId === sendId) {
+        if (pilot.cancellations.length) return { requestId, state: 'cancelled', finalCursor: null, reason: 'aborted' };
+        await applied.promise;
+        if (exit === 'wait failure') throw new Error('Could not read input state');
+        record.remote!.activeInput!.stopRequested = true;
+        controller.abort();
+      }
+      return { requestId, state: 'completed', finalCursor: requestId === sendId ? '1' : '2', reason: null };
+    });
+    deps.onEvent = event => { if (event.type === 'message.complete') messages.push(event.text); };
+
+    assert.deepEqual(await runPilotTurn(turn, turnInput, deps), exit === 'local Stop'
+      ? { state: 'stopped' } : { state: 'failed', error: PILOT_MESSAGES.sendUncertain });
+    assert.equal(streamClosed, true);
+    const persisted = writes.at(-1) as NonNullable<SuperAgentChat['remote']>;
+    assert.equal(persisted.activeInput?.requestId, sendId);
+    assert.equal(persisted.activeInput?.settledReplies, 1);
+    // The next turn reads the durable record and reconciles the earlier input itself.
+    record.remote = structuredClone(persisted);
+    const next = await runPilotTurn(turn, { ...turnInput, requestId: 'req-2' }, {
+      ...deps, signal: new AbortController().signal,
+    });
+    assert.equal(next.state, 'idle');
+    assert.deepEqual(pilot.cancellations, ['s-1']);
+    assert.deepEqual(subscriptions, [['s-1', '0'], ['s-1', '1']]);
+    assert.deepEqual(messages, ['Answer 1', 'Answer 2']);
+    assert.deepEqual(record.remote.cursor, { sessionId: 's-1', value: '2' });
+  });
+}
+
 test('pilot turn: a session or game failure fails the turn before anything is recorded or sent', async () => {
   const sessionFailure = setup({ ensureError: Object.assign(new Error('x'), { code: 'model_unavailable' }) });
   assert.deepEqual(
@@ -310,6 +389,20 @@ test('pilot turn: an explicit rejection clears the send record; an ID conflict k
   assert.equal(rejected.pilot.sends.length, 1);
   assert.equal(rejected.record.remote?.activeInput, undefined);
 
+  // Codes Pilot answers a send with; SDK 0.3.0 passes workspace_forbidden and authorization_unavailable through.
+  for (const [code, message] of [
+    ['unsupported_attachment', PILOT_MESSAGES.attachmentUnsupported],
+    ['quota_exceeded', PILOT_MESSAGES.quotaExceeded],
+    ['workspace_forbidden', PILOT_MESSAGES.noWorkspaceAccess],
+    ['authorization_unavailable', PILOT_MESSAGES.unavailable],
+    ['unknown_model', PILOT_MESSAGES.modelUnavailable],
+  ] as const) {
+    const refused = setup();
+    refused.pilot.steps = [code];
+    assert.deepEqual(await runPilotTurn(refused.turn, turnInput, refused.deps), { state: 'failed', error: message }, code);
+    assert.equal(refused.record.remote?.activeInput, undefined, code);
+  }
+
   const conflict = setup();
   conflict.pilot.steps = ['request_conflict'];
   assert.deepEqual(
@@ -319,11 +412,54 @@ test('pilot turn: an explicit rejection clears the send record; an ID conflict k
   assert.equal(conflict.record.remote?.activeInput?.requestId, sendId);
 });
 
+test('pilot turn: attachments are handed over to the session\'s project before the send, with the images to show', async () => {
+  const bound = setup({ session: { game: { gameId: 'g-1', shelfProjectId: 'game-project-1' } } });
+  const projects: (string | undefined)[] = [];
+  const image: AttachmentRef = { kind: 'image', uri: 'shelf://.openmotion/attachments/u-1/hero.png', mimeType: 'image/png', name: 'hero.png' };
+  bound.deps.attachments = {
+    async handOver(projectId) {
+      projects.push(projectId);
+      return { text: '<openmotion-attachments>\n[]\n</openmotion-attachments>', attachments: [image] };
+    },
+  };
+  assert.equal((await runPilotTurn(bound.turn, turnInput, bound.deps)).state, 'idle');
+  assert.deepEqual(projects, ['game-project-1']);
+  assert.deepEqual(bound.pilot.sends[0].attachments, [image]);
+  assert.match(bound.pilot.sends[0].text, /<openmotion-attachments>/);
+
+  // Without images to show, the input carries no attachment option.
+  const plain = setup();
+  plain.deps.attachments = { handOver: async () => ({ text: '', attachments: [] }) };
+  assert.equal((await runPilotTurn(plain.turn, turnInput, plain.deps)).state, 'idle');
+  assert.equal(plain.pilot.sends[0].attachments, undefined);
+
+  // Attachments that cannot be copied fail the turn before anything is recorded or sent.
+  const failing = setup();
+  failing.deps.attachments = { handOver: async () => { throw new Error('Shelf is down'); } };
+  assert.deepEqual(await runPilotTurn(failing.turn, turnInput, failing.deps), { state: 'failed', error: ATTACHMENT_MESSAGES.unavailable });
+  assert.equal(failing.pilot.sends.length, 0);
+  assert.equal(failing.record.remote?.activeInput, undefined);
+});
+
 test('pilot turn: a failed or cancelled input fails the turn and clears the send record', async () => {
   const failed = setup();
   failed.pilot.final = { requestId: '', state: 'failed', finalCursor: null, reason: 'provider_error' };
   assert.deepEqual(await runPilotTurn(failed.turn, turnInput, failed.deps), { state: 'failed', error: PILOT_MESSAGES.turnFailedRetry });
   assert.equal(failed.record.remote?.activeInput, undefined);
+
+  const quota = setup();
+  quota.pilot.final = {
+    requestId: '', state: 'failed', finalCursor: null, reason: 'quota_exceeded',
+    error: { code: 'quota_exceeded', message: '余额或订阅额度不足，请充值后重试。', retryable: false },
+  };
+  assert.deepEqual(await runPilotTurn(quota.turn, turnInput, quota.deps), { state: 'failed', error: PILOT_MESSAGES.quotaExceeded });
+
+  const notRetryable = setup();
+  notRetryable.pilot.final = {
+    requestId: '', state: 'failed', finalCursor: null, reason: 'new_reason',
+    error: { code: 'new_reason', message: '新的失败原因。', retryable: false },
+  };
+  assert.deepEqual(await runPilotTurn(notRetryable.turn, turnInput, notRetryable.deps), { state: 'failed', error: PILOT_MESSAGES.turnFailed });
 
   const cancelled = setup();
   cancelled.pilot.final = { requestId: '', state: 'cancelled', finalCursor: null, reason: 'cancelled' };

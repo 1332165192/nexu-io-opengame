@@ -16,7 +16,8 @@ export type WorkspacePresentation = { embedded: boolean; sidebar: boolean; conve
 export function isWorkspaceSettingsPage(search: string, hash = '', capabilities?: readonly CapabilityDefinition[]) {
   const query = new URLSearchParams(search), page = workspacePageName(query, hash);
   if (page === 'model') return Boolean(query.get('model'));
-  if (page === 'model-hub') return Boolean(query.get('hub'));
+  // Every model hub URL resolves to a hub or to Explore (see readWorkspacePage), never to a project.
+  if (page === 'model-hub') return true;
   if (page === 'create') return Boolean(findLandingScene(query.get('scene'), capabilities));
   return page === '404' || page === 'settings' || page === 'mcp' || page === 'assets' || page === 'skills' || page === 'brand-kit' || page === 'explore' || page === 'motion' || page === 'audio' || page === 'agent' || page === 'scenario' || page === 'scenarios' || Boolean(findMediaStudio(page) || findTechniqueStudio(page));
 }

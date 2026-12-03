@@ -17,10 +17,13 @@
  * the next one is sent.
  */
 import { setTimeout as delay } from 'node:timers/promises';
-import type { InputStatus, PilotClient } from '@powerformer-internal/pilot-sdk';
+import type { AttachmentRef, InputStatus, PilotClient } from '@powerformer-internal/pilot-sdk';
 import type { SuperAgentChat, SuperAgentPilotInput } from '../../../shared/super-agent.ts';
+import type { PilotHandover } from './attachments.ts';
 import { createPilotEventTranslator, pilotMessageId, type PilotEventSink, type PilotTranslatorResume } from './events.ts';
 import { taptapPublishInstructions } from '../../../shared/taptap-publish.ts';
+import { ATTACHMENT_MESSAGES } from '../shelf/attachments.ts';
+import { CloudTurnError } from './models.ts';
 import { buildPilotInput, stripNul, taptapTurnAttachment, type PilotGame } from './input.ts';
 import type { PilotSession, PilotSessionGame, PilotSessions, PilotTurn } from './sessions.ts';
 
@@ -34,6 +37,8 @@ export const PILOT_STOP_CONFIRM_MS = 10_000;
 
 /** After the input completes, how long the event stream gets to deliver the rest before history fills it in. */
 export const PILOT_STREAM_SETTLE_MS = 5_000;
+/** After the SDK gives up reconnecting, the turn's events are subscribed to again after this pause. */
+export const PILOT_STREAM_RESUBSCRIBE_MS = 2_000;
 
 /** Page size and page limit when reading a session's history. */
 const HISTORY_PAGE = 200;
@@ -54,11 +59,15 @@ export type PilotTurnDeps = {
   signal: AbortSignal;
   /** Receives the turn's progress as conversation run events; without it progress is not shown. */
   onEvent?: PilotEventSink;
-  /** The turn's attachment list, checked when the turn started (OPEND-6095). */
-  attachments?: string;
+  /**
+   * The turn's attachments, checked when the turn started (OPEND-6095): copies them into the session's project
+   * and returns the attachment list and the images to show the model.
+   */
+  attachments?: { handOver(projectId: string | undefined): Promise<PilotHandover> };
   appOrigin?: string;
   sendDeadlineMs?: number;
   streamSettleMs?: number;
+  streamResubscribeMs?: number;
   stopConfirmMs?: number;
   log?: (message: string, detail?: Record<string, unknown>) => void;
 };
@@ -96,6 +105,7 @@ export const PILOT_MESSAGES = {
   emptyMessage: 'A non-empty message is required.',
   inputTooLarge: 'This message is too long for the cloud Agent. Shorten it and try again.',
   rejected: 'The cloud Agent could not accept this message. Try again.',
+  attachmentUnsupported: 'The cloud model cannot take these attachments. Choose another model or remove them.',
   turnFailed: 'The cloud Agent could not finish this message.',
   turnFailedRetry: 'The cloud Agent could not finish this message. Try again.',
   turnCancelled: 'The cloud Agent stopped this message.',
@@ -106,6 +116,9 @@ export const PILOT_MESSAGES = {
   notConfigured: 'The cloud Agent is not configured.',
   unavailable: 'The cloud Agent is unavailable. Try again later.',
   modelUnavailable: 'The selected cloud model is unavailable. Choose another model.',
+  quotaExceeded: 'Your cloud model balance or plan quota is used up. Top up or upgrade your plan, then try again.',
+  authFailed: 'The cloud model could not verify your account. Sign in again, then try again.',
+  noWorkspaceAccess: 'Your account cannot use the cloud Agent in this workspace.',
 } as const;
 
 /** The Pilot input request ID of a turn. */
@@ -127,6 +140,7 @@ function sessionErrorMessage(error: unknown): string {
   switch (errorCode(error)) {
     case 'game_not_found': return PILOT_MESSAGES.gameNotFound;
     case 'model_unavailable': return PILOT_MESSAGES.modelUnavailable;
+    case 'no_workspace_access': return PILOT_MESSAGES.noWorkspaceAccess;
     case 'pilot_unavailable': return PILOT_MESSAGES.unavailable;
     case 'not_configured': return PILOT_MESSAGES.notConfigured;
     default: return error instanceof Error && error.message ? error.message : PILOT_MESSAGES.unavailable;
@@ -141,7 +155,16 @@ function rejectionMessage(error: unknown): string {
     case 'unavailable':
     case 'stream_limit':
     case 'rate_limited':
+    case 'authorization_unavailable':
       return PILOT_MESSAGES.unavailable;
+    case 'unknown_model':
+      return PILOT_MESSAGES.modelUnavailable;
+    case 'quota_exceeded':
+      return PILOT_MESSAGES.quotaExceeded;
+    case 'workspace_forbidden':
+      return PILOT_MESSAGES.noWorkspaceAccess;
+    case 'unsupported_attachment':
+      return PILOT_MESSAGES.attachmentUnsupported;
     default:
       return PILOT_MESSAGES.rejected;
   }
@@ -149,9 +172,11 @@ function rejectionMessage(error: unknown): string {
 
 /**
  * The message for an input Pilot reports as failed, by Pilot's reason (protocol v1, "input and session failure").
- * Reasons outside the table count as retryable, as the protocol says.
+ * Pilot's own `error.message` is a fixed Chinese sentence, so the conversation shows these translated sentences
+ * instead. For a reason outside the table, Pilot's `error.retryable` decides whether to suggest trying again;
+ * without it the reason counts as retryable, as the protocol says.
  */
-export function pilotFailureMessage(reason: string | null | undefined): string {
+export function pilotFailureMessage(reason: string | null | undefined, retryable?: boolean): string {
   switch (reason) {
     case 'rate_limited':
       return PILOT_MESSAGES.rateLimited;
@@ -163,18 +188,27 @@ export function pilotFailureMessage(reason: string | null | undefined): string {
       return PILOT_MESSAGES.temporarilyUnavailable;
     case 'model_not_found':
     case 'no_model':
-    case 'auth_failed':
       return PILOT_MESSAGES.modelUnavailable;
+    case 'auth_failed':
+      return PILOT_MESSAGES.authFailed;
+    case 'quota_exceeded':
+      return PILOT_MESSAGES.quotaExceeded;
     case 'turn_limit':
       return PILOT_MESSAGES.stepLimit;
     case 'bad_request':
     case 'task_too_old':
     case 'migration_failed':
     case 'nothing_to_answer':
+    case 'restart_limit':
       return PILOT_MESSAGES.turnFailed;
     default:
-      return PILOT_MESSAGES.turnFailedRetry;
+      return retryable === false ? PILOT_MESSAGES.turnFailed : PILOT_MESSAGES.turnFailedRetry;
   }
+}
+
+/** The message for attachments that could not be put into the game's project. */
+function handOverErrorMessage(error: unknown): string {
+  return error instanceof CloudTurnError ? error.message : ATTACHMENT_MESSAGES.unavailable;
 }
 
 class TurnStopped extends Error {}
@@ -296,6 +330,8 @@ export async function followPilotTurn(input: {
   onProgress?: (cursor: string, replies: number) => void;
   signal: AbortSignal;
   settleMs: number;
+  /** Pause before subscribing again when the stream ends early; defaults to PILOT_STREAM_RESUBSCRIBE_MS. */
+  resubscribeMs?: number;
   log: (message: string, detail?: Record<string, unknown>) => void;
 }): Promise<{ final: FinalInput; cursor: string | null }> {
   const { client, sessionId, requestId, signal } = input;
@@ -311,17 +347,25 @@ export async function followPilotTurn(input: {
   const stop = new AbortController();
   const streamSignal = AbortSignal.any([signal, stop.signal]);
 
+  // The SDK reconnects by itself and gives up after several attempts without progress. Until the turn ends,
+  // subscribe again after the last shown event, so the conversation keeps showing progress.
+  const resubscribeMs = input.resubscribeMs ?? PILOT_STREAM_RESUBSCRIBE_MS;
   const consume = translator ? (async () => {
-    try {
-      for await (const update of client.events(sessionId, { after: cursor, signal: streamSignal })) {
-        await translator.apply(update);
-        if (update.kind === 'settled') {
-          shown(update.event.cursor);
-          if (target !== null && cursor === target) break;
+    while (!streamSignal.aborted) {
+      try {
+        for await (const update of client.events(sessionId, { after: cursor, signal: streamSignal })) {
+          if (streamSignal.aborted) return;
+          await translator.apply(update);
+          if (update.kind === 'settled') {
+            shown(update.event.cursor);
+            if (target !== null && cursor === target) return;
+          }
         }
+      } catch (error) {
+        if (streamSignal.aborted) return;
+        input.log('Pilot event stream ended early; subscribing again', { sessionId, after: cursor, error: (error as Error)?.message });
       }
-    } catch (error) {
-      if (!streamSignal.aborted) input.log('Pilot event stream ended early', { sessionId, error: (error as Error)?.message });
+      await delay(resubscribeMs, undefined, { signal: streamSignal }).catch(() => {});
     }
   })() : Promise.resolve();
 
@@ -348,6 +392,7 @@ export async function followPilotTurn(input: {
       for (let page = 0; page < HISTORY_PAGES && cursor !== final.finalCursor; page += 1) {
         const result = await client.readHistory(sessionId, { after, limit: HISTORY_PAGE, signal });
         for (const event of result.items) {
+          signal.throwIfAborted();
           await translator.apply({ kind: 'settled', event });
           shown(event.cursor);
           if (cursor === final.finalCursor) break;
@@ -396,6 +441,7 @@ async function followToEnd(input: {
   const { checkStopped, clearActiveInput } = turnGuards(chat, deps);
   const log: Log = deps.log ?? (() => {});
   let final: FinalInput;
+  let cursorAdvanced = false;
   try {
     ({ final } = await followPilotTurn({
       client,
@@ -405,28 +451,35 @@ async function followToEnd(input: {
       onEvent: deps.onEvent,
       resume: input.resume,
       onProgress: (cursor, replies) => {
-        chat.remote = { ...chat.remote, cursor: { sessionId: record.sessionId, value: cursor } };
+        if (chat.remote?.activeInput !== record) return;
+        chat.remote.cursor = { sessionId: record.sessionId, value: cursor };
         record.settledReplies = replies;
+        cursorAdvanced = true;
       },
       signal: deps.signal,
       settleMs: deps.streamSettleMs ?? PILOT_STREAM_SETTLE_MS,
+      resubscribeMs: deps.streamResubscribeMs ?? PILOT_STREAM_RESUBSCRIBE_MS,
       log,
     }));
+    checkStopped();
   } catch (error) {
+    if (!deps.signal.aborted && errorCode(error) === 'not_found') {
+      await clearActiveInput(record.requestId);
+      return { state: 'failed', error: PILOT_MESSAGES.turnLost };
+    }
+    // The stream has drained. Keep its last applied cursor and reply count with the recoverable input.
+    if (cursorAdvanced && chat.remote?.activeInput === record) await deps.persist();
     checkStopped();
     log('Could not read the Pilot input state', { chatId: chat.id, requestId: record.requestId, code: errorCode(error) });
-    if (errorCode(error) !== 'not_found') return { state: 'unreachable' };
-    await clearActiveInput(record.requestId);
-    return { state: 'failed', error: PILOT_MESSAGES.turnLost };
+    return { state: 'unreachable' };
   }
-  checkStopped();
   await clearActiveInput(record.requestId);
   if (final.state === 'completed') return { state: 'idle', ...(input.game ? { game: input.game } : {}) };
   if (final.state === 'cancelled' && record.stopRequested) return { state: 'cancelled' };
   log('Pilot did not complete the input', { chatId: chat.id, requestId: record.requestId, state: final.state, reason: final.reason });
   return {
     state: 'failed',
-    error: final.state === 'cancelled' ? PILOT_MESSAGES.turnCancelled : pilotFailureMessage(final.reason),
+    error: final.state === 'cancelled' ? PILOT_MESSAGES.turnCancelled : pilotFailureMessage(final.reason, final.error?.retryable),
   };
 }
 
@@ -465,8 +518,14 @@ export async function runPilotTurn(
    * Sends the input, settling an uncertain result: resend the same command once, then ask Pilot whether
    * it holds the input; if it does not, send one last time.
    */
-  const deliver = async (client: PilotInputClient, sessionId: string, text: string, requestId: string): Promise<SendResult> => {
-    const command = client.sendInput(sessionId, text, requestId);
+  const deliver = async (
+    client: PilotInputClient,
+    sessionId: string,
+    text: string,
+    requestId: string,
+    attachments: readonly AttachmentRef[],
+  ): Promise<SendResult> => {
+    const command = client.sendInput(sessionId, text, requestId, attachments.length ? { attachments } : undefined);
     let result = await attempt(command);
     if (result.kind !== 'uncertain') return result;
     result = await attempt(command);
@@ -531,18 +590,28 @@ export async function runPilotTurn(
       }
     }
 
-    // Step 2: the input.
+    // Step 2: the input. Attachments go into the session's project first, where Pilot reads them.
     const publish = taptapTurnAttachment(turn, session.game?.gameId);
-    const buildText = async (current: PilotSession) => buildPilotInput({
-      text: input.text,
-      attachments: deps.attachments,
-      publishInstructions: publish && deps.appOrigin
-        ? taptapPublishInstructions(publish.id, deps.appOrigin, typeof publish.versionId === 'string' ? publish.versionId : undefined, game?.orientation)
-        : undefined,
-      game,
-      summary: current.fresh ? await sessions.sessionSummary(turn) : '',
-    });
-    let text = await buildText(session);
+    const buildInput = async (current: PilotSession): Promise<{ text: string; attachments: AttachmentRef[] }> => {
+      const handed = deps.attachments ? await deps.attachments.handOver(current.game?.shelfProjectId) : undefined;
+      const text = await buildPilotInput({
+        text: input.text,
+        attachments: handed?.text,
+        publishInstructions: publish && deps.appOrigin
+          ? taptapPublishInstructions(publish.id, deps.appOrigin, typeof publish.versionId === 'string' ? publish.versionId : undefined, game?.orientation)
+          : undefined,
+        game,
+        summary: current.fresh ? await sessions.sessionSummary(turn) : '',
+      });
+      return { text, attachments: handed?.attachments ?? [] };
+    };
+    let built: Awaited<ReturnType<typeof buildInput>>;
+    try {
+      built = await buildInput(session);
+    } catch (error) {
+      checkStopped();
+      return { state: 'failed', error: handOverErrorMessage(error) };
+    }
     checkStopped();
 
     let after = await startCursor(client, session, chat.remote?.cursor, signal);
@@ -557,7 +626,7 @@ export async function runPilotTurn(
     };
     await deps.persist();
 
-    let result = await deliver(client, session.sessionId, text, requestId);
+    let result = await deliver(client, session.sessionId, built.text, requestId, built.attachments);
     if (result.kind === 'session-missing') {
       log('Pilot session missing; rebuilding', { chatId: chat.id, sessionId: session.sessionId });
       try {
@@ -570,9 +639,14 @@ export async function runPilotTurn(
       record.sessionId = session.sessionId;
       after = null;
       await deps.persist();
-      text = await buildText(session);
+      try {
+        built = await buildInput(session);
+      } catch (error) {
+        checkStopped();
+        return fail(handOverErrorMessage(error), true);
+      }
       checkStopped();
-      result = await deliver(client, session.sessionId, text, requestId);
+      result = await deliver(client, session.sessionId, built.text, requestId, built.attachments);
       if (result.kind === 'session-missing') return fail(PILOT_MESSAGES.sessionLost, true);
     }
     switch (result.kind) {

@@ -1,3 +1,4 @@
+import { useExternalAgentSetupAvailable } from '../utils/cloudFeatures';
 import { Popover } from '@base-ui/react/popover';
 import { useEffect, useRef, useState } from 'react';
 import { projectAgentPrompt } from '../../../shared/project-agent-prompt';
@@ -15,6 +16,7 @@ import { useWorkspaceChrome } from './WorkspaceChromeContext';
 import { SettingsError, SettingsLoading } from './settingsPrimitives';
 
 export function ProjectAgentAction() {
+  const externalAgentSetup = useExternalAgentSetupAvailable();
   const { t } = useI18n();
   const { projectId, writeBlockedReason } = useStudioShellContext();
   const { workspace, switchingDisabled, settingsOpen } = useWorkspaceChrome();
@@ -44,6 +46,7 @@ export function ProjectAgentAction() {
     );
   }
 
+  if (!externalAgentSetup) return null;
   return <Popover.Root modal={false} open={open} onOpenChange={next => {
     if (next) setHasOpened(true);
     setOpen(next);

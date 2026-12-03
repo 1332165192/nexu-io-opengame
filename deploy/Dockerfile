@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.10
 # Node version follows scripts/runtime-lock.json and CI.
 ARG NODE_VERSION=26.11.1
 
@@ -5,7 +6,10 @@ ARG NODE_VERSION=26.11.1
 FROM node:${NODE_VERSION}-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN --mount=type=secret,id=npm_registry,env=OPENGAME_NPM_REGISTRY,required=true \
+    --mount=type=cache,target=/root/.npm \
+    --mount=type=bind,source=scripts/cloud-npm-ci.sh,target=/cloud-npm-ci.sh \
+    sh /cloud-npm-ci.sh
 COPY . .
 RUN npm run build:studio
 
@@ -17,7 +21,10 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+RUN --mount=type=secret,id=npm_registry,env=OPENGAME_NPM_REGISTRY,required=true \
+    --mount=type=cache,target=/root/.npm \
+    --mount=type=bind,source=scripts/cloud-npm-ci.sh,target=/cloud-npm-ci.sh \
+    sh /cloud-npm-ci.sh --omit=dev
 COPY . .
 COPY --from=build /app/studio/build ./studio/build
 COPY --from=build /app/web/inline-video.html ./web/inline-video.html

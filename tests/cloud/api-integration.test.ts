@@ -14,9 +14,11 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
+import { isIntegrationInfo } from '../../shared/integration.ts';
 import {
   InMemoryAuthCache,
   InMemoryAuthStore,
+  OidcService,
   SESSION_COOKIE_NAME,
   createBrowserSession,
   createPat,
@@ -27,6 +29,8 @@ import {
   verifyPreviewToken,
 } from '../../src/auth/preview-token.ts';
 import { extractGamePreviewToken } from '../../src/auth/game-preview-token.ts';
+import { InMemoryGameInteractionStore } from '../../src/services/game-interaction-service.ts';
+import { InMemoryGameProjectReadPort } from '../../src/services/game-search-service.ts';
 import { DEFAULT_PAT_SCOPES, type AuthContext } from '../../src/contracts/auth.ts';
 import { CloudError } from '../../src/contracts/errors.ts';
 import type { RenderWorkerHealth } from '../../src/contracts/events.ts';
@@ -733,6 +737,7 @@ function makeConfig(overrides: Record<string, string | undefined> = {}): AppConf
   return parseConfig({
     NODE_ENV: 'test',
     WORKER_ROLE: 'api',
+    APP_PRODUCT: 'openmotion',
     APP_PUBLIC_ORIGIN: 'https://motion.example.test',
     AUTH_MODE: 'dev',
     DEV_PAT: 'om_pat_devlocal_123456789012345678901234',
@@ -1486,6 +1491,63 @@ describe('Cloud API Entrypoint — Health Probes', () => {
 // ---------------------------------------------------------------------------
 
 describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstrap', () => {
+  it('keeps OpenGame Studio and browser sign-in available while disabling external Agent connections', async (t) => {
+    const { app, authStore, config } = createApiFixture({ config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc' } });
+    for (const path of ['/api/health', '/motion-api/health']) {
+      const health = await (await app.request(path)).json();
+      assert.deepEqual(health.mcp, { available: false, tools: [] });
+    }
+    const authorizationUrl = `${config.OIDC_ISSUER}/authorize`;
+    t.mock.method(OidcService.prototype, 'startLogin', async () => ({ authorizationUrl, state: 'state', txCookieValue: 'test-login' }));
+    const login = await app.request('/auth/login');
+    assert.equal(login.status, 302);
+    assert.equal(login.headers.get('location'), authorizationUrl);
+    const userId = config.DEV_USER_ID;
+    const workspaceId = config.DEV_WORKSPACE_ID;
+    authStore.seedWorkspace({ userId, workspaceId, oidcSub: 'game-creator', role: 'owner', slug: 'game', name: 'Game' });
+    const session = await createBrowserSession(authStore, { userId, workspaceId });
+    const cookie = `${SESSION_COOKIE_NAME}=${session.token}`;
+    const pat = await createPat(authStore, {
+      userId, workspaceId, role: 'owner', scopes: [...DEFAULT_PAT_SCOPES], authMode: 'oidc', authMethod: 'session_cookie',
+    }, { name: 'Existing Agent', scopes: [...DEFAULT_PAT_SCOPES] });
+
+    for (const [method, path] of [
+      ['POST', '/mcp'], ['GET', '/mcp'], ['DELETE', '/mcp'], ['GET', '/install.md'],
+      ['GET', '/connect/config'], ['GET', '/connect/guide'], ['GET', '/connect/integration'],
+      ['GET', '/api/onboarding/prepare'], ['GET', '/api/onboarding/cards.html'],
+      ['GET', '/.well-known/oauth-protected-resource/mcp'], ['GET', '/.well-known/oauth-protected-resource'],
+      ['GET', '/.well-known/oauth-authorization-server'], ['POST', '/oauth/register'],
+      ['GET', '/oauth/authorize'], ['POST', '/oauth/token'],
+    ]) {
+      const res = await app.request(`${path}?product=openmotion`, {
+        method, headers: { Authorization: `Bearer ${pat.token}`, 'X-OpenMotion-Product': 'openmotion' },
+      });
+      assert.equal(res.status, 404, `${method} ${path}`);
+      assert.equal((await res.json()).code, 'EXTERNAL_AGENT_UNAVAILABLE');
+      assert.equal(res.headers.get('www-authenticate'), null);
+    }
+
+    assert.equal((await app.request('/auth/me', { headers: { Cookie: cookie } })).status, 200);
+    for (const path of ['/motion-api/account/integration', '/motion-api/integration', '/api/integration']) {
+      const res = await app.request(path, { headers: { Cookie: cookie } });
+      assert.equal(res.status, 200, path);
+      const info = await res.json();
+      assert.ok(isIntegrationInfo(info));
+      assert.equal(info.workspaceId, workspaceId);
+      assert.deepEqual(info.transport, { type: 'unavailable' });
+      assert.ok(info.tools.some((tool: { name: string }) => tool.name === 'openmotion_get_project'));
+    }
+
+    const call = (headers: Record<string, string>) => app.request('/motion-api/phase1/call', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ name: 'openmotion_assets_use', arguments: { action: 'jobs' } }),
+    });
+    assert.equal((await call({})).status, 401);
+    const jobs = await call({ Cookie: cookie, Origin: config.APP_PUBLIC_ORIGIN });
+    assert.equal(jobs.status, 200);
+    assert.deepEqual((await jobs.json()).jobs, []);
+  });
+
   it('enforces AUTH_MODE=oidc on protected APIs, rejects browser cookie on /mcp, and accepts PAT Bearer', async () => {
     const fixture = createApiFixture({ config: { AUTH_MODE: 'oidc' } });
     const { app, authStore, pgClient } = fixture;
@@ -1528,7 +1590,9 @@ describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
     assert.equal('hasBalance' in publicStatus.providers[0]!, false);
 
     // Public read-only cloud MCP discovery, install guide & connect routes work without authentication (no workspaceId leaked)
-    const publicIntegrationRes = await app.request('/connect/integration');
+    const publicIntegrationRes = await app.request('/connect/integration?product=opengame', {
+      headers: { 'X-OpenMotion-Product': 'opengame' },
+    });
     assert.equal(publicIntegrationRes.status, 200);
     const publicIntegration = (await publicIntegrationRes.json()) as {
       workspaceId?: string;
@@ -4171,6 +4235,262 @@ describe('Cloud API Entrypoint — Cloud game play isolated preview gate', () =>
     assert.equal(badWorkspace.status, 400);
     assert.equal(((await badWorkspace.json()) as { code: string }).code, 'INVALID_ARGUMENT');
   });
+
+  it('wires SC-1 game interactions across /cloud-api/games and /motion-api/games with OIDC auth, CSRF, guest read, and preview-host isolation', async () => {
+    const fixture = createApiFixture({
+      config: {
+        AUTH_MODE: 'oidc',
+        APP_PUBLIC_ORIGIN: MAIN_ORIGIN,
+        PREVIEW_PUBLIC_ORIGIN: PREVIEW_ORIGIN,
+      },
+      deps: {
+        gameInteractionStore: new InMemoryGameInteractionStore(),
+      },
+    });
+    const { app, authStore, pgClient } = fixture;
+
+    const userId = randomUUID();
+    const workspaceId = randomUUID();
+    authStore.seedWorkspace({
+      workspaceId,
+      userId,
+      oidcSub: 'oidc-game-interactions-1',
+      email: 'interactions@example.test',
+      displayName: 'Interactions Player',
+      role: 'owner',
+      slug: 'interactions-ws',
+      name: 'Interactions Workspace',
+    });
+    pgClient.seed('workspaces', {
+      id: workspaceId,
+      slug: 'interactions-ws',
+      name: 'Interactions Workspace',
+      owner_user_id: userId,
+      active_project_id: null,
+      default_models: {},
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    const liveSession = await createBrowserSession(authStore, { userId, workspaceId });
+
+    // Anonymous writes are rejected with 401 on both prefixes.
+    for (const prefix of ['/cloud-api/games', '/motion-api/games']) {
+      const anonReact = await app.request(`${MAIN_ORIGIN}${prefix}/neon-drift/reaction`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: MAIN_ORIGIN },
+        body: JSON.stringify({ value: 1 }),
+      });
+      assert.equal(anonReact.status, 401);
+    }
+
+    // Cross-origin cookie write is blocked by CSRF Origin check (403).
+    const csrfReact = await app.request(`${MAIN_ORIGIN}/cloud-api/games/neon-drift/reaction`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `${SESSION_COOKIE_NAME}=${liveSession.token}`,
+        Origin: 'https://evil.example.test',
+      },
+      body: JSON.stringify({ value: 1 }),
+    });
+    assert.equal(csrfReact.status, 403);
+
+    // Same-origin authenticated reaction + favorite succeed and persist across prefixes.
+    const reactRes = await app.request(`${MAIN_ORIGIN}/cloud-api/games/neon-drift/reaction`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `${SESSION_COOKIE_NAME}=${liveSession.token}`,
+        Origin: MAIN_ORIGIN,
+      },
+      body: JSON.stringify({ value: 1, source: 'template' }),
+    });
+    assert.equal(reactRes.status, 200);
+    const reactBody = (await reactRes.json()) as { reaction: number; likes: number };
+    assert.equal(reactBody.reaction, 1);
+    assert.equal(reactBody.likes, 1);
+
+    const favRes = await app.request(`${MAIN_ORIGIN}/motion-api/games/neon-drift/favorite`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `${SESSION_COOKIE_NAME}=${liveSession.token}`,
+        Origin: MAIN_ORIGIN,
+      },
+      body: JSON.stringify({ favorite: true, source: 'template' }),
+    });
+    assert.equal(favRes.status, 200);
+    assert.equal(((await favRes.json()) as { favorite: boolean }).favorite, true);
+
+    // Expired session cookie degrades cleanly to guest on GET /interactions (counts visible, personal state cleared).
+    const guestBatch = await app.request(`${MAIN_ORIGIN}/cloud-api/games/interactions?ids=neon-drift`, {
+      headers: { Cookie: `${SESSION_COOKIE_NAME}=expired-session-token` },
+    });
+    assert.equal(guestBatch.status, 200);
+    const guestItem = ((await guestBatch.json()) as { items: Record<string, { likes: number; reaction: number; favorite: boolean }> }).items['neon-drift'];
+    assert.equal(guestItem.likes, 1);
+    assert.equal(guestItem.reaction, 0);
+    assert.equal(guestItem.favorite, false);
+
+    // Authenticated GET /interactions returns the user's saved reaction and favorite.
+    const authedBatch = await app.request(`${MAIN_ORIGIN}/cloud-api/games/interactions?ids=neon-drift`, {
+      headers: { Cookie: `${SESSION_COOKIE_NAME}=${liveSession.token}` },
+    });
+    assert.equal(authedBatch.status, 200);
+    const authedItem = ((await authedBatch.json()) as { items: Record<string, { likes: number; reaction: number; favorite: boolean }> }).items['neon-drift'];
+    assert.equal(authedItem.reaction, 1);
+    assert.equal(authedItem.favorite, true);
+
+    // Expired session cookie degrades cleanly to guest on POST /:id/play (200),
+    // while cross-origin live cookie POST /:id/play is still blocked by CSRF (403).
+    const expiredCookiePlay = await app.request(`${MAIN_ORIGIN}/cloud-api/games/neon-drift/play`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `${SESSION_COOKIE_NAME}=expired-session-token`,
+        Origin: MAIN_ORIGIN,
+      },
+      body: JSON.stringify({ source: 'template' }),
+    });
+    assert.equal(expiredCookiePlay.status, 200);
+    assert.equal(((await expiredCookiePlay.json()) as { plays: number }).plays, 1);
+
+    const csrfPlay = await app.request(`${MAIN_ORIGIN}/cloud-api/games/neon-drift/play`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `${SESSION_COOKIE_NAME}=${liveSession.token}`,
+        Origin: 'https://evil.example.test',
+      },
+      body: JSON.stringify({ source: 'template' }),
+    });
+    assert.equal(csrfPlay.status, 403);
+
+    // All interaction routes are blocked on the isolated preview origin (403 PREVIEW_ORIGIN_ISOLATED).
+    const isoBatch = await app.request(`${PREVIEW_ORIGIN}/cloud-api/games/interactions?ids=neon-drift`);
+    assert.equal(isoBatch.status, 403);
+    assert.equal(((await isoBatch.json()) as { code: string }).code, 'PREVIEW_ORIGIN_ISOLATED');
+
+    const isoPlay = await app.request(`${PREVIEW_ORIGIN}/motion-api/games/neon-drift/play`, { method: 'POST' });
+    assert.equal(isoPlay.status, 403);
+    assert.equal(((await isoPlay.json()) as { code: string }).code, 'PREVIEW_ORIGIN_ISOLATED');
+  });
+
+  it('wires SC-3 game search across /cloud-api/games and /motion-api/games with OIDC guest degradation, per-user isolation, community games, and preview-host isolation', async () => {
+    const ownerUserId = randomUUID();
+    const teammateUserId = randomUUID();
+    const workspaceId = randomUUID();
+    const fixture = createApiFixture({
+      config: {
+        AUTH_MODE: 'oidc',
+        APP_PUBLIC_ORIGIN: MAIN_ORIGIN,
+        PREVIEW_PUBLIC_ORIGIN: PREVIEW_ORIGIN,
+      },
+      deps: {
+        gameProjectReadPort: new InMemoryGameProjectReadPort(
+          [
+            {
+              id: 'owner-orbit',
+              workspaceId,
+              ownerUserId,
+              title: 'Owner Orbit Runner',
+              description: 'Private draft for owner',
+              genre: 'platformer',
+              style: 'pixel',
+              status: 'ready',
+              cover: null,
+              revision: 'r1',
+              updatedAt: '2026-12-02T10:00:00.000Z',
+            },
+            {
+              id: 'teammate-orbit',
+              workspaceId,
+              ownerUserId: teammateUserId,
+              title: 'Teammate Orbit Runner',
+              description: 'Private draft for teammate in same workspace',
+              genre: 'platformer',
+              style: 'pixel',
+              status: 'ready',
+              cover: null,
+              revision: 'r1',
+              updatedAt: '2026-12-02T11:00:00.000Z',
+            },
+          ],
+          'workspace-member',
+        ),
+      },
+    });
+    const { app, authStore, pgClient } = fixture;
+
+    authStore.seedWorkspace({
+      workspaceId,
+      userId: ownerUserId,
+      oidcSub: 'oidc-game-search-owner',
+      email: 'search-owner@example.test',
+      displayName: 'Search Owner',
+      role: 'owner',
+      slug: 'search-ws',
+      name: 'Search Workspace',
+    });
+    authStore.seedWorkspace({
+      workspaceId,
+      userId: teammateUserId,
+      oidcSub: 'oidc-game-search-teammate',
+      email: 'search-teammate@example.test',
+      displayName: 'Search Teammate',
+      role: 'editor',
+      slug: 'search-ws',
+      name: 'Search Workspace',
+    });
+    pgClient.seed('workspaces', {
+      id: workspaceId,
+      slug: 'search-ws',
+      name: 'Search Workspace',
+      owner_user_id: ownerUserId,
+      active_project_id: null,
+      default_models: {},
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    const ownerSession = await createBrowserSession(authStore, { userId: ownerUserId, workspaceId });
+
+    // 1. Guest & expired cookie degrade cleanly on both prefixes: returns community games, zero private projects.
+    for (const prefix of ['/motion-api/games', '/cloud-api/games']) {
+      const guestRes = await app.request(`${MAIN_ORIGIN}${prefix}/search?q=${encodeURIComponent('小王子')}`, {
+        headers: { Cookie: `${SESSION_COOKIE_NAME}=expired-session-token` },
+      });
+      assert.equal(guestRes.status, 200);
+      assert.equal(guestRes.headers.get('cache-control'), 'private, no-store');
+      const guestBody = (await guestRes.json()) as {
+        templates: Array<{ id: string; source: string; external?: { url: string } }>;
+        projects: unknown[];
+      };
+      assert.equal(guestBody.projects.length, 0);
+      assert.equal(
+        guestBody.templates.some(
+          (item) => item.id === 'community-little-prince' && item.source === 'community' && item.external?.url === 'https://littleprince.dev/',
+        ),
+        true,
+      );
+    }
+
+    // 2. Authenticated owner sees ONLY own project (teammate in same workspace filtered out by owner-only defense-in-depth).
+    const authedRes = await app.request(`${MAIN_ORIGIN}/cloud-api/games/search?q=orbit&scope=projects`, {
+      headers: { Cookie: `${SESSION_COOKIE_NAME}=${ownerSession.token}` },
+    });
+    assert.equal(authedRes.status, 200);
+    assert.equal(authedRes.headers.get('cache-control'), 'private, no-store');
+    const authedBody = (await authedRes.json()) as { projects: Array<{ id: string }>; templates: unknown[] };
+    assert.deepEqual(authedBody.projects.map((p) => p.id), ['owner-orbit']);
+    assert.deepEqual(authedBody.templates, []);
+
+    // 3. Isolated preview origin blocks /games/search on both prefixes with 403 PREVIEW_ORIGIN_ISOLATED.
+    for (const prefix of ['/motion-api/games', '/cloud-api/games']) {
+      const isoSearch = await app.request(`${PREVIEW_ORIGIN}${prefix}/search?q=orbit`);
+      assert.equal(isoSearch.status, 403);
+      assert.equal(((await isoSearch.json()) as { code: string }).code, 'PREVIEW_ORIGIN_ISOLATED');
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -5208,7 +5528,13 @@ describe('Cloud game publication', () => {
     const headers = await session(actor);
     const root = path.join(cloudDataDir(dataDir, actor), 'games', 'arcade');
     await mkdir(root, { recursive: true });
-    await writeFile(path.join(root, 'game.json'), JSON.stringify({ title: 'Arcade', source: 'mine', ...(shelf ? { shelfProjectId: 'project-1' } : {}) }));
+    const key = createHash('sha256').update('create-arcade').digest('hex');
+    const game = { id: 'arcade', title: 'Arcade', source: 'mine',
+      ...(shelf ? { shelfProjectId: 'project-1', shelfRevision: '1', shelfRemixReceiptKey: key } : {}) };
+    await writeFile(path.join(root, 'game.json'), JSON.stringify(game));
+    if (shelf) await writeFile(path.join(root, '..', `.remix-${key}.json`), JSON.stringify({
+      fingerprint: key, gameId: game.id, shelfRequestId: 'create-arcade', result: { game },
+    }));
     const request = (url: string, init?: RequestInit) => fixture.app.request(new URL(url, origin).href, init);
     const publication = '/motion-api/web-publish/game/arcade';
     const publish = (deployMode = 'publish') => request(publication, { headers, method: 'POST', body: JSON.stringify({ deployMode }) });

@@ -1,9 +1,18 @@
 import { CLOUD_P1_FEATURES, type CloudFeatureKey } from '../../../shared/cloud-features';
+import { currentProductId } from '../../../shared/product-identity';
 import { getCachedCloudDisklessMode, useCloudDisklessMode } from './cloudRuntime';
 
 export { CLOUD_P1_FEATURES, type CloudFeatureKey };
 
 let testOverrides: Partial<Record<CloudFeatureKey, boolean>> | null = null;
+
+export function externalAgentSetupAvailable(cloudDiskless = getCachedCloudDisklessMode()): boolean {
+  return !cloudDiskless || currentProductId() !== 'opengame';
+}
+
+export function useExternalAgentSetupAvailable(): boolean {
+  return externalAgentSetupAvailable(useCloudDisklessMode());
+}
 
 /** Test-only override helper; pass `null` to restore runtime defaults. */
 export function setCloudFeatureOverridesForTest(
@@ -28,6 +37,7 @@ export function isCloudFeatureEnabled(
   feature: CloudFeatureKey,
   cloudDiskless = getCachedCloudDisklessMode(),
 ): boolean {
+  if (feature === 'localAgents' && !externalAgentSetupAvailable(cloudDiskless)) return false;
   if (testOverrides && feature in testOverrides) {
     return Boolean(testOverrides[feature]);
   }

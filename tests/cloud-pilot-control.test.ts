@@ -22,6 +22,7 @@ import {
 import { SuperAgentConversations } from '../gateway/super-agent.ts';
 import type { AgentRunEvent } from '../shared/agent-runtimes.ts';
 import type { SuperAgentChat, SuperAgentPilotInput } from '../shared/super-agent.ts';
+import { applyChatPatch, type SuperAgentChatPatch } from '../shared/super-agent-stream.ts';
 import { fixture } from './fixtures.ts';
 
 const sdkError = (code: string) => Object.assign(new Error(code), { code });
@@ -74,6 +75,11 @@ class FakePilot {
 
   async listModels() {
     return { models: [{ provider: 'vela', id: 'model-a', label: 'Model A', default: true }] };
+  }
+
+  async getSession(sessionId: string) {
+    this.ask();
+    return { sessionId, project: (this.sessionConfig as { project?: { shelfProjectId: string } }).project };
   }
 
   createSession(config: unknown, requestId = 'session') {
@@ -200,15 +206,23 @@ test('pilot failure messages follow Pilot\'s reason', () => {
   for (const reason of ['upstream_unavailable', 'timeout', 'network', 'stream_error', 'worker_retry']) {
     assert.equal(pilotFailureMessage(reason), PILOT_MESSAGES.temporarilyUnavailable, reason);
   }
-  for (const reason of ['model_not_found', 'no_model', 'auth_failed']) {
+  for (const reason of ['model_not_found', 'no_model']) {
     assert.equal(pilotFailureMessage(reason), PILOT_MESSAGES.modelUnavailable, reason);
   }
+  // Account problems are not fixed by another model or by sending again.
+  assert.equal(pilotFailureMessage('auth_failed', false), PILOT_MESSAGES.authFailed);
+  assert.equal(pilotFailureMessage('quota_exceeded', false), PILOT_MESSAGES.quotaExceeded);
   assert.equal(pilotFailureMessage('turn_limit'), PILOT_MESSAGES.stepLimit);
-  assert.equal(pilotFailureMessage('bad_request'), PILOT_MESSAGES.turnFailed);
+  for (const reason of ['bad_request', 'restart_limit']) {
+    assert.equal(pilotFailureMessage(reason), PILOT_MESSAGES.turnFailed, reason);
+  }
   // Reasons that can succeed when sent again, including ones outside Pilot's table.
   for (const reason of ['model_error', 'interrupted', 'something_new', null]) {
     assert.equal(pilotFailureMessage(reason), PILOT_MESSAGES.turnFailedRetry, String(reason));
   }
+  // For a reason outside the table, Pilot's retryable flag decides.
+  assert.equal(pilotFailureMessage('something_new', false), PILOT_MESSAGES.turnFailed);
+  assert.equal(pilotFailureMessage('something_new', true), PILOT_MESSAGES.turnFailedRetry);
 });
 
 test('every message a cloud turn can end with is translated in every language', async () => {
@@ -217,6 +231,7 @@ test('every message a cloud turn can end with is translated in every language', 
     PILOT_MESSAGES.turnFailed, PILOT_MESSAGES.turnFailedRetry, PILOT_MESSAGES.turnCancelled, PILOT_MESSAGES.turnLost,
     PILOT_MESSAGES.rateLimited, PILOT_MESSAGES.temporarilyUnavailable, PILOT_MESSAGES.stepLimit, PILOT_MESSAGES.modelUnavailable,
     PILOT_MESSAGES.unavailable, PILOT_MESSAGES.sendUncertain, PILOT_MESSAGES.previousTurnRunning,
+    PILOT_MESSAGES.quotaExceeded, PILOT_MESSAGES.authFailed, PILOT_MESSAGES.noWorkspaceAccess,
   ];
   for (const [locale, entries] of Object.entries(translations)) {
     for (const message of shown) assert.ok(entries[message], `${locale}: ${message}`);
@@ -259,6 +274,22 @@ test('pilot turn: an earlier input Pilot never held does not block the next one'
   await settle();
   pilot.finish(sendId, 'completed');
   assert.deepEqual(await pending, { state: 'idle' });
+});
+
+test('pilot turn: settling an earlier input still requires the session binding check before a new send', async () => {
+  const earlier = earlierRecord();
+  const { chat, pilot, deps } = turnSetup(chatRecord({ remote: { activeInput: earlier } }));
+  pilot.inputs.set(earlier.requestId, { state: 'processing', reason: null, finalCursor: null });
+  deps.sessions.ensureSession = async () => {
+    assert.equal(pilot.inputs.get(earlier.requestId)?.state, 'cancelled');
+    throw Object.assign(new Error('The cloud Agent could not confirm the Shelf project for this game.'), {
+      code: 'project_binding_unverified',
+    });
+  };
+  assert.deepEqual(await runPilotTurn({ chat }, input, deps), {
+    state: 'failed', error: 'The cloud Agent could not confirm the Shelf project for this game.',
+  });
+  assert.deepEqual(pilot.sent, []);
 });
 
 test('pilot turn: nothing is sent while the earlier input cannot be settled', async () => {
@@ -438,6 +469,60 @@ test('cloud turn: Stop cancels the input on Pilot and the conversation can send 
   });
 }));
 
+/** A stand-in for the browser's event stream that keeps the frames the service writes. */
+function streamRecorder() {
+  const frames: { id?: string; event: string; data: string }[] = [];
+  const res = {
+    destroyed: false,
+    writableLength: 0,
+    writeHead() { return res; },
+    write(chunk: string) {
+      const fields = Object.fromEntries(chunk.trim().split('\n').map(line => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 2)]));
+      frames.push({ ...(fields.id ? { id: fields.id } : {}), event: fields.event, data: fields.data });
+      return true;
+    },
+    once() { return res; },
+    end() { res.destroyed = true; },
+  };
+  return { res, frames };
+}
+
+test('cloud turn: while a reply streams, the conversation stream sends only what changed', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the input');
+
+    const first = streamRecorder();
+    await service().subscribe(chat.id, first.res as any);
+    pilot.emit(reply('1', 'Building the runner.'));
+    await until(() => first.frames.some(frame => frame.event === 'chat-patch'), 'a patch is sent');
+    // A view that joins now starts from the state the next patch applies to.
+    const second = streamRecorder();
+    await service().subscribe(chat.id, second.res as any);
+    pilot.finish(pilotInputRequestId(chat.id, 'req-1'), 'completed');
+    const done = await service().waitForChat(chat.id);
+    await settle();
+
+    for (const { frames } of [first, second]) {
+      let shown = JSON.parse(frames[0].data) as SuperAgentChat;
+      let eventId = frames[0].id ?? '';
+      for (const frame of frames.slice(1)) {
+        if (frame.event === 'chat') shown = JSON.parse(frame.data) as SuperAgentChat;
+        else {
+          const patch = JSON.parse(frame.data) as SuperAgentChatPatch;
+          assert.equal(patch.base, eventId, 'every patch follows the event before it');
+          shown = applyChatPatch(shown, patch)!;
+        }
+        eventId = frame.id ?? eventId;
+      }
+      assert.deepEqual(shown, JSON.parse(JSON.stringify(done)));
+    }
+    assert.ok(second.frames[0].id, 'a view joining a running turn learns which event it starts from');
+  });
+}));
+
 test('cloud turn: when Pilot does not answer Stop in time, the turn ends here and the next message settles the input first', () => fixture(async store => {
   const pilot = new FakePilot();
   await cloudService(store, pilot, async ({ service, runtime }) => {
@@ -531,8 +616,12 @@ test('standalone TapTap publishing mounts the owned Shelf game and preserves its
     const id = 'space-game';
     const dir = path.join(store.directory, 'games', id);
     await mkdir(dir, { recursive: true });
-    await writeFile(path.join(dir, 'game.json'), JSON.stringify({
-      id, title: 'Space Game', description: 'Fly home', source: 'mine', status: 'ready', shelfProjectId: 'owned-shelf',
+    const key = '1'.repeat(64);
+    const game = { id, title: 'Space Game', description: 'Fly home', source: 'mine', status: 'ready',
+      shelfProjectId: 'owned-shelf', shelfRevision: '17', shelfRemixReceiptKey: key };
+    await writeFile(path.join(dir, 'game.json'), JSON.stringify(game));
+    await writeFile(path.join(dir, '..', `.remix-${key}.json`), JSON.stringify({
+      fingerprint: key, gameId: id, shelfRequestId: 'create-space-game', result: { game },
     }));
     const url = '/motion-api/games/space-game/play/index.html?revision=17';
     const artifact = { id: 'preview-game', kind: 'game-project' as const, projectId: id, url, title: 'Space Game' };

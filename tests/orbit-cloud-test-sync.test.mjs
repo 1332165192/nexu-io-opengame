@@ -635,6 +635,8 @@ test("release and container image workflows wire CI + 4-image gate, manifests, a
 		"utf8",
 	);
 	assert.doesNotMatch(imagesWorkflow, /^  push:\s*$/m);
+	assert.match(imagesWorkflow, /^\s+APP_PRODUCT=openmotion$/m);
+	assert.match(imagesWorkflow, /^\s+--build-arg APP_PRODUCT=openmotion \\$/m);
 	const digestIfMatches = imagesWorkflow.match(
 		/^\s+if:.*github\.ref == 'refs\/heads\/main'$/gm,
 	);

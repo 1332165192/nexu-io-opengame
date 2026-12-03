@@ -1,8 +1,8 @@
 import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { markAuthenticatedSession } from './authRecoveryStore';
-import { setPrivateSwrIdentity } from './swrCache';
-import { isBrowserTrackingSuppressed } from './tracking';
-import { getBrowserTrackingDeviceId } from './trackingDeviceId';
+import { clearPrivateSwrCache, setPrivateSwrIdentity } from './swrCache';
+import { startAccountLogin } from './accountLogin';
+export { buildLoginUrl } from './accountLogin';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import * as tracking from './pageTracking';
@@ -27,6 +27,7 @@ import { ModelAvatar, SettingsError, SettingsLoading } from './settingsPrimitive
 import offerStyles from './GenerationOffer.module.css';
 import { consumePendingAttribution, evaluateEntitlementRefresh, readAccountPlan, resolveSettingsAttribution, type EntryAttribution } from './entitlementAttribution';
 import { setMotionSignedIn } from './trackingContext';
+import { copyTextToClipboard } from '../utils/clipboard';
 
 type GuideArea = 'account' | 'provider_detail' | StudioDestination;
 type ShowToast = ReturnType<typeof useToast>['showToast'];
@@ -148,19 +149,6 @@ function normalizeAccountSummary(raw: CloudSummaryApiResponse): CloudAccountSumm
     mediaEntitlement: raw.billing?.mediaEntitlement,
     modelGateway: raw.modelGateway,
   };
-}
-
-export function buildLoginUrl(returnTo?: string, attribution?: { hookId?: string; entryId?: string; deviceId?: string }): string {
-  const target = returnTo ?? (typeof window !== 'undefined'
-    ? `${window.location.pathname}${window.location.search}${window.location.hash}`
-    : '/');
-  const params = new URLSearchParams({ returnTo: target || '/' });
-  if (attribution?.hookId) params.set('hook_id', attribution.hookId);
-  if (attribution?.entryId) params.set('entry_id', attribution.entryId);
-  const deviceId = attribution?.deviceId
-    ?? (typeof window !== 'undefined' && !isBrowserTrackingSuppressed() ? getBrowserTrackingDeviceId() : undefined);
-  if (deviceId) params.set('device_id', deviceId);
-  return `/auth/login?${params.toString()}`;
 }
 
 export type ResolutionTier = '1K' | '2K' | '4K';
@@ -313,6 +301,68 @@ function subscribeHostedAccount(listener: () => void) {
   return () => { hostedAccountListeners.delete(listener); };
 }
 export function resetAccountSummaryCacheForTest() { publishHostedAccount(null); }
+let pendingAccountSummary: Promise<AccountSummary> | null = null;
+
+/** Coalesces simultaneous cold-start `settings/account` reads without caching settled responses. */
+export function fetchAccountSummary(options?: { billing?: boolean; coalesce?: boolean }): Promise<AccountSummary> {
+  if (options?.billing) {
+    pendingAccountSummary = null;
+    return gatewayRequest<AccountSummary>('settings/account?refresh=true');
+  }
+  if (!options?.coalesce) {
+    pendingAccountSummary = null;
+    return gatewayRequest<AccountSummary>('settings/account');
+  }
+  if (!pendingAccountSummary) {
+    const request = gatewayRequest<AccountSummary>('settings/account').finally(() => {
+      if (pendingAccountSummary === request) pendingAccountSummary = null;
+    });
+    pendingAccountSummary = request;
+  }
+  return pendingAccountSummary;
+}
+
+export function getHostedAccountState(): CloudAccountSummary['state'] | null {
+  return hostedAccountSummary?.state ?? null;
+}
+
+export function markHostedAccountSignedOut(): void {
+  setMotionSignedIn(false);
+  setPrivateSwrIdentity(null);
+  publishHostedAccount({ state: 'signed-out', consoleUrl: DEFAULT_CONSOLE_URL, authMode: 'oidc' });
+}
+
+/**
+ * Refresh the hosted cloud account state in place after a popup sign-in completes.
+ * Updates identity scope, hosted summary store, and provider directory without
+ * clearing SWR caches prematurely if the summary request fails transiently.
+ */
+export async function syncHostedAccountAfterSignIn(): Promise<CloudAccountSummary | null> {
+  try {
+    const raw = await gatewayRequest<CloudSummaryApiResponse>(
+      'account/summary?refresh=true',
+      'GET',
+      undefined,
+      { suppressAuthRecovery: true },
+    );
+    const value = normalizeAccountSummary(raw);
+    if (value.state !== 'signed-in') {
+      return null;
+    }
+    clearPrivateSwrCache();
+    setMotionSignedIn(true);
+    markAuthenticatedSession(true);
+    setPrivateSwrIdentity({
+      userId: value.userId ?? value.user?.email ?? 'signed-in',
+      workspaceId: value.activeWorkspace?.id ?? 'default',
+    });
+    publishHostedAccount(value);
+    notifyProvidersChanged();
+    return value;
+  } catch {
+    return null;
+  }
+}
 
 export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean }) {
   const cloud = useCloudDisklessMode();
@@ -324,13 +374,13 @@ export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean
   const updateAccount = cloud ? publishHostedAccount : setLocalAccount;
   const request = useRef(0);
   const setAccount = useCallback((value: AccountSummary) => { request.current++; setMotionSignedIn(value.state === 'signed-in'); updateAccount(value); setError(false); }, [updateAccount]);
-  const refresh = useCallback(async (billing = false) => {
+  const refresh = useCallback(async (billing = false, coalesce = false) => {
     const current = ++request.current;
     try {
       const query = billing ? '?refresh=true' : '';
-      const value = cloud
+      const value: CloudAccountSummary = cloud
         ? normalizeAccountSummary(await gatewayRequest<CloudSummaryApiResponse>('account/summary' + query))
-        : await gatewayRequest<CloudAccountSummary>('settings/account' + query);
+        : await fetchAccountSummary({ billing, coalesce });
       if (current !== request.current) return;
       setMotionSignedIn(value.state === 'signed-in');
       if (cloud) {
@@ -355,7 +405,7 @@ export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean
   }, [cloud, setAccount, updateAccount]);
   useEffect(() => {
     if (!enabled) return;
-    if (eager) void refresh();
+    if (eager) void refresh(false, true);
     const update = () => void refresh();
     window.addEventListener('motion:account-changed', update);
     return () => {
@@ -365,8 +415,24 @@ export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean
   }, [enabled, eager, refresh]);
   useEffect(() => {
     if (!enabled || account?.state !== 'authorizing') return;
-    const timer = setInterval(() => void refresh(), 1500); return () => clearInterval(timer);
-  }, [account, enabled, refresh]);
+    let reading = false;
+    const readStatus = async () => {
+      if (reading) return;
+      reading = true;
+      try { await refresh(); } finally { reading = false; }
+    };
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') void readStatus();
+    };
+    const timer = setInterval(readStatus, 1500);
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [enabled, account?.state, refresh]);
   return { account, error, refresh, setAccount };
 }
 type AccountAction = 'login' | 'logout' | 'cancel';
@@ -444,14 +510,10 @@ export function useAccountSignIn(area: GuideArea, showToast: ShowToast, provider
     if (!cardAttribution) trackAction(name === 'login' ? 'sign_in' : name === 'logout' ? 'sign_out' : 'cancel_sign_in', true, attribution);
     setBusy(true);
     try {
-      const payload = attribution ? {
-        hookId: attribution.hookId,
-        entryId: attribution.entryId,
-        ...(attribution.studioId ? { studioId: attribution.studioId } : {}),
-        ...(attribution.modality ? { modality: attribution.modality } : {}),
-        ...(attribution.entryFrom ? { entryFrom: attribution.entryFrom } : {}),
-      } : {};
-      state.setAccount(await gatewayRequest<AccountSummary>('settings/account/' + name, 'POST', payload));
+      const updated = attribution ? await startAccountLogin(attribution)
+        : await gatewayRequest<AccountSummary>('settings/account/' + name, 'POST', {});
+      if (!updated) return;
+      state.setAccount(updated);
       if (!inGenerator) notifyProvidersChanged();
       window.dispatchEvent(new Event('motion:account-changed'));
     }
@@ -468,8 +530,21 @@ export function AccountStatus({ account, busy, action, showToast, renderSignIn, 
   renderSignIn?: () => ReactNode; onOpenBrowserSignIn?: () => void;
 }) {
   const { t } = useI18n();
+  const [linkCopied, setLinkCopied] = useState(false);
+  const copyTimerRef = useRef<number | undefined>(undefined);
   const signedIn = account.state === 'signed-in', pending = account.state === 'authorizing', expired = account.state === 'reauth-required';
   const syncing = pending && account.syncing, failure = !pending && !signedIn ? account.errorCode : undefined;
+  const authUrl = pending && !syncing ? account.authorizationUrl : undefined;
+  useEffect(() => {
+    setLinkCopied(false);
+    if (copyTimerRef.current !== undefined) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = undefined;
+    }
+  }, [authUrl]);
+  useEffect(() => () => {
+    if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current);
+  }, []);
   const retry = failure === 'setup_failed' || failure === 'connector_unavailable';
   const signInIcon = expired || failure
     ? <RemixIcon name={retry ? 'refresh-line' : 'login-box-line'} size={17} />
@@ -482,14 +557,32 @@ export function AccountStatus({ account, busy, action, showToast, renderSignIn, 
     try { await navigator.clipboard.writeText(command!); showToast(t('Command copied'), 'info'); }
     catch { showToast(t('Copy failed. Check clipboard permissions and try again.'), 'error'); }
   }
+  async function copyAuthorizationUrl() {
+    if (!authUrl) return;
+    const copied = await copyTextToClipboard(authUrl);
+    if (copied) {
+      setLinkCopied(true);
+      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setLinkCopied(false);
+        copyTimerRef.current = undefined;
+      }, 2500);
+      showToast(t('Sign-in link copied'), 'info');
+      return;
+    }
+    setLinkCopied(false);
+    showToast(t('Could not copy. Select and copy the text manually.'), 'error');
+  }
   // The connector opens the activation page itself; the link is the fallback, and leads only when opening failed.
-  const browserLink = account.authorizationUrl && !syncing && <a className="om-button" data-primary={account.browserOpened === false || undefined} href={account.authorizationUrl} target="_blank" rel="noreferrer" onClick={() => (onOpenBrowserSignIn ? onOpenBrowserSignIn() : tracking.reportSettingsClick('account', 'open_browser_signin'))}>{t(account.browserOpened === false ? 'Continue in browser' : "Didn't open? Click here")}<RemixIcon name="external-link-line" size={15} /></a>;
+  const browserLink = authUrl && <a className="om-button" data-primary={account.browserOpened === false || undefined} href={authUrl} target="_blank" rel="noreferrer" onClick={() => (onOpenBrowserSignIn ? onOpenBrowserSignIn() : tracking.reportSettingsClick('account', 'open_browser_signin'))}>{t('Continue in browser')}<RemixIcon name="external-link-line" size={15} /></a>;
+  const copyAuthLinkButton = authUrl && <Button variant="ghost" className="om-button h-auto" onClick={() => void copyAuthorizationUrl()}><RemixIcon name={linkCopied ? 'check-line' : 'file-copy-line'} size={15} />{t(linkCopied ? 'Sign-in link copied' : 'Copy sign-in link')}</Button>;
   if (!signedIn && !pending && !expired && !failure) return renderSignIn ? renderSignIn() : <SignInGuide action={signIn} />;
   return <section className="om-card om-account-summary"><div><h2 className="om-subtitle">{t(signedIn ? 'Connected to OpenDesign' : syncing ? 'Finishing sign-in' : pending ? 'Complete sign-in in your browser' : expired ? 'OpenDesign sign-in expired' : 'Sign in to OpenDesign')}</h2><p className="om-muted">{t(signedIn ? 'Account models and your own providers can be selected side by side.' : expired ? 'Sign in again to keep using your account models, subscription and usage.' : 'Sign in with OpenDesign to sync your models, subscription and usage.')}</p>
     {pending && <p className="om-muted" role="status">{t(syncing ? 'Authorized. Syncing your account…' : account.authorizationUrl ? 'Waiting for browser authorization…' : 'Connecting to OpenDesign. Please wait…')}{account.userCode && !syncing && <strong className="om-account-code">{account.userCode}</strong>}</p>}
+    {authUrl && <><p className="om-muted">{t('Or copy this link to open it in another browser:')}</p><pre className="om-code-block" data-account-auth-url>{authUrl}</pre></>}
     {account.error && <p className="om-muted" role="alert">{t(account.error)}</p>}
     {command && <pre className="om-code-block">{command}</pre>}</div>
-    <div className="om-settings-actions">{signedIn ? <Button variant="ghost" className="om-button h-auto" onClick={() => void action('logout')} disabled={busy}>{t('Sign out')}</Button> : pending ? <>{browserLink}<Button variant="ghost" className="om-button h-auto" disabled={busy || syncing} onClick={() => void action('cancel')}>{t('Cancel')}</Button></> : expired ? <>{signIn}<Button variant="ghost" className="om-button h-auto" onClick={() => void action('logout')} disabled={busy}>{t('Sign out')}</Button></> : <>{signIn}{command && <Button variant="ghost" className="om-button h-auto" onClick={() => void copyCommand()}>{t('Copy command')}</Button>}{failure === 'credentials_rejected' && <a className="om-button" href={`${GITHUB_REPOSITORY}/issues/new/choose`} target="_blank" rel="noreferrer">{t('Report an issue')}<RemixIcon name="external-link-line" size={15} /></a>}</>}</div>
+    <div className="om-settings-actions">{signedIn ? <Button variant="ghost" className="om-button h-auto" onClick={() => void action('logout')} disabled={busy}>{t('Sign out')}</Button> : pending ? <>{browserLink}{copyAuthLinkButton}<Button variant="ghost" className="om-button h-auto" disabled={busy || syncing} onClick={() => void action('cancel')}>{t('Cancel')}</Button></> : expired ? <>{signIn}<Button variant="ghost" className="om-button h-auto" onClick={() => void action('logout')} disabled={busy}>{t('Sign out')}</Button></> : <>{signIn}{command && <Button variant="ghost" className="om-button h-auto" onClick={() => void copyCommand()}>{t('Copy command')}</Button>}{failure === 'credentials_rejected' && <a className="om-button" href={`${GITHUB_REPOSITORY}/issues/new/choose`} target="_blank" rel="noreferrer">{t('Report an issue')}<RemixIcon name="external-link-line" size={15} /></a>}</>}</div>
   </section>;
 }
 

@@ -12,16 +12,18 @@ import { CloudWorkspaceSearchResults, loadCloudWorkspaceSearchResults, preloadOn
 const warmResults = () => preloadOnIntent(loadCloudWorkspaceSearchResults);
 
 export type WorkspaceSearchProps = {
+  initialOpenMethod?: 'keyboard' | 'pointer';
   onChoose?: () => void;
   onSkill: (id: string) => void; onScene: (scene: StudioDestination) => void; onStudio: (studio: CreativeStudio) => void;
   onAsset: (id: string, version: string) => void; onCommunity: (community: ExploreCommunity) => void;
+  onOpenGame?: (gameId: string) => void;
   destination: StudioDestination | null; onLibrary: () => void; onAccount: () => void;
 };
 
 export function CloudWorkspaceSearch(props: WorkspaceSearchProps) {
   const { t } = useI18n();
   const { onChoose } = props;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(props.initialOpenMethod));
   const [input, setInput] = useState('');
   const [offset, setOffset] = useState(0);
   return <Popover tooltip={onChoose ? undefined : t('Search workspace')} modal={false} open={open} onOpenChange={setOpen} align="end" aria-label={t('Search workspace')} className="om-selection-panel om-workspace-search"

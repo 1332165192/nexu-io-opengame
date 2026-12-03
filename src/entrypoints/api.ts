@@ -48,6 +48,7 @@ import type { CanvasFit, CanvasRatio } from '../../shared/composition-canvas.ts'
 import type { AudioKind } from '../../shared/audio-kind.ts';
 import {
   buildCloudIntegrationInfo,
+  externalAgentUnavailable,
   integrationConfig,
   integrationHost,
 } from '../../shared/integration.ts';
@@ -58,7 +59,6 @@ import { cloudProjectArchiveDownloadInstructions } from '../../shared/project-ar
 import { isUuid, validateStableRequestId } from '../../shared/project-validation.ts';
 import { loadCaptionSourceOperations } from '../../shared/transcript-captions.ts';
 import { VERSION } from '../../shared/version.ts';
-import { resolveNodeProductId } from '../../shared/product-identity.ts';
 import { editorProjectIdFromPath, isEditorSpaPath, isNotFoundSpaPath } from '../../shared/spa-routes.ts';
 import {
   providerSettingsPreview,
@@ -66,6 +66,10 @@ import {
   templateLibraryPreview,
 } from '../../shared/workspace-url.ts';
 import { CLOUD_P1_FEATURES } from '../../shared/cloud-features.ts';
+import type { CloudDataOwner } from '../../shared/cloud-data-dir.ts';
+import { communityGames } from '../../shared/community-games.ts';
+import { gameGalleryPage } from '../../shared/game-gallery.ts';
+import { isGamePublicationId } from '../../shared/prism-game-templates.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 import {
   AmrIdentityClient,
@@ -105,6 +109,11 @@ import {
 import { extractGamePreviewToken } from '../auth/game-preview-token.ts';
 import { createGamesRouter } from '../routes/games/index.ts';
 import {
+  GameInteractionService,
+  PgGameInteractionStore,
+  type GameInteractionStore,
+} from '../services/game-interaction-service.ts';
+import {
   BuiltinTemplateGameSource,
   createGameTemplateRootResolver,
   GamePlayService,
@@ -113,6 +122,7 @@ import type {
   GamePlayContentSource,
   GameProjectReadPort,
   GameShareSnapshotPort,
+  GameTemplateCatalogPort,
 } from '../services/game-ports.ts';
 import { GameBundleFiles } from '../services/game-bundle-files.ts';
 import { GameWebPublishService } from '../services/game-web-publish.ts';
@@ -123,6 +133,11 @@ import { wechatPublishRoutes } from '../routes/games/wechat-publish.ts';
 import { pgGamePublications } from '../services/game-publication-store.ts';
 import { fleetRetireWorkspace } from '../../gateway/cloud/shelf/retire.ts';
 import { publicGameRoutes, gamePublicationRoutes, gameRequestContext } from '../routes/games/publication.ts';
+import {
+  CatalogGameTemplateSearchPort,
+  CloudUserGameProjectReadPort,
+  GameSearchService,
+} from '../services/game-search-service.ts';
 import { ShelfGameSource } from '../services/shelf-game-source.ts';
 import { gameShelf } from '../../gateway/cloud/shelf/client.ts';
 import { PREVIEW_BRIDGE_ASSET_RE, PREVIEW_BRIDGE_PATH } from '../studio/engine/preview-bridge.ts';
@@ -137,6 +152,7 @@ import { jobs } from '../db/schema/jobs.ts';
 import { projects } from '../db/schema/projects.ts';
 import { getConfig, type AppConfig } from '../infra/config.ts';
 import { createLogger, type Logger } from '../infra/logger.ts';
+import { WindowedRateLimiter, resolveTrustedClientIp } from '../infra/request-rate-limit.ts';
 import { QueueService } from '../infra/queues.ts';
 import {
   workspaceCatalogChannel,
@@ -389,7 +405,8 @@ export type ApiEventBusPort = StudioEventBusPort &
 
 /** Shape of `gateway/cloud-bridge.ts`; declared here so the strict cloud type check never loads it. */
 interface CloudBridge {
-  handleRequest(req: IncomingMessage, res: ServerResponse, owner: { workspaceId: string; userId: string }, session?: AmrPilotSession): Promise<void>;
+  getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
+  handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -467,10 +484,12 @@ export interface CreateApiAppDeps {
   readonly checkDbHealth?: () => Promise<boolean>;
   readonly checkRedisHealth?: () => Promise<boolean>;
   readonly checkStorageHealth?: () => Promise<boolean>;
+  readonly gameInteractionStore?: GameInteractionStore;
   readonly gameContentSources?: readonly GamePlayContentSource[];
   readonly wechatCiRunner?: import('../services/wechat-ci-runner.ts').WechatCiRunner;
   readonly gameProjectReadPort?: GameProjectReadPort;
   readonly gameShareSnapshotPort?: GameShareSnapshotPort;
+  readonly gameSearchTemplateCatalog?: GameTemplateCatalogPort;
 }
 
 export interface ApiAppServices {
@@ -489,7 +508,9 @@ export interface ApiAppServices {
   readonly importAssets: CloudImportAssetsService;
   readonly mediaJobs: MediaJobPort;
   readonly mcpDispatcher: McpToolDispatcher;
+  readonly gameInteractions: GameInteractionService;
   readonly gamePlay: GamePlayService;
+  readonly gameSearch: GameSearchService;
 }
 
 export interface ApiServerHandle {
@@ -2328,7 +2349,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const shelfForGames = isCloudBridgeEnabled(config) ? gameShelf() : null;
   const bundleFiles = config.APP_DATA_DIR ? new GameBundleFiles(config.APP_DATA_DIR, shelfForGames) : null;
   const shelfGames = bundleFiles && config.APP_DATA_DIR
-    ? new ShelfGameSource({ dataDir: config.APP_DATA_DIR, shelf: shelfForGames, files: bundleFiles })
+    ? new ShelfGameSource({ dataDir: config.APP_DATA_DIR, shelf: shelfForGames, files: bundleFiles,
+        getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config)).getShelfBinding(owner, gameId),
+      })
     : null;
   const shareOrigin = new URL(config.WEB_PUBLISH_PUBLIC_ORIGIN ?? config.APP_GAME_PREVIEW_ORIGIN ?? config.PREVIEW_PUBLIC_ORIGIN ?? config.APP_PUBLIC_ORIGIN);
   const publication = bundleFiles && shelfGames ? new GameWebPublishService({
@@ -2365,14 +2388,18 @@ export function createApiApp(deps: CreateApiAppDeps): {
     { cloudTracking },
   );
 
+  const templateGames = new BuiltinTemplateGameSource({
+    templatesRoot: effectiveGameTemplatesRoot,
+    resolveTemplatesRoot: resolveGameTemplateRoot,
+    usePrismBundleIndex: !prismEnvActive,
+  });
   const gameContentSources: readonly GamePlayContentSource[] = deps.gameContentSources ?? [
-    new BuiltinTemplateGameSource({
-      templatesRoot: effectiveGameTemplatesRoot,
-      resolveTemplatesRoot: resolveGameTemplateRoot,
-      usePrismBundleIndex: !prismEnvActive,
-    }),
+    templateGames,
     ...(shelfGames ? [shelfGames] : []),
   ];
+  const gameInteractions = new GameInteractionService({
+    store: deps.gameInteractionStore ?? new PgGameInteractionStore(db),
+  });
   const gamePlay = new GamePlayService({
     sources: gameContentSources,
     tokenSecret: previewTokenSecret,
@@ -2380,7 +2407,32 @@ export function createApiApp(deps: CreateApiAppDeps): {
     appOrigin: config.APP_PUBLIC_ORIGIN,
     previewOrigin: config.PREVIEW_PUBLIC_ORIGIN,
     projects: deps.gameProjectReadPort ?? shelfGames ?? undefined,
+    draftPolicy: shelfGames && gameContentSources.includes(shelfGames) ? 'owner-only' : undefined,
     shares: deps.gameShareSnapshotPort ?? publication,
+  });
+  const gameSearchTemplates: GameTemplateCatalogPort =
+    deps.gameSearchTemplateCatalog ??
+    new CatalogGameTemplateSearchPort({
+      loadCatalog: () => templateGames.catalog(),
+      includeCommunity: true,
+    });
+  const gameSearchProjects: GameProjectReadPort | undefined =
+    deps.gameProjectReadPort ??
+    (config.APP_DATA_DIR
+      ? new CloudUserGameProjectReadPort({
+          dataDir: config.APP_DATA_DIR,
+          ...(isCloudBridgeEnabled(config)
+            ? {
+                getShelfBinding: async (owner, gameId) =>
+                  (await loadCloudBridge(config)).getShelfBinding(owner, gameId),
+              }
+            : {}),
+        })
+      : undefined);
+  const gameSearch = new GameSearchService({
+    templates: gameSearchTemplates,
+    projects: gameSearchProjects,
+    draftPolicy: 'owner-only',
   });
 
   const services: ApiAppServices = {
@@ -2399,7 +2451,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
     importAssets,
     mediaJobs,
     mcpDispatcher,
+    gameInteractions,
     gamePlay,
+    gameSearch,
   };
 
   const amrIdentity =
@@ -2704,6 +2758,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // 1. Unauthenticated Health Probes (`/api/health/live`, `/api/health/ready`, `/api/health`)
   // -------------------------------------------------------------------------
 
+  const runtimeProductId = config.APP_PRODUCT;
+  const externalMcpCapabilities = runtimeProductId === 'opengame'
+    ? { available: false, tools: [] }
+    : mcpCapabilities;
+
   const checkReadiness = async () => {
     const errors: string[] = [];
     const checkPg = async (): Promise<boolean> => {
@@ -2766,7 +2825,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     return c.json(
       {
         ...report,
-        mcp: mcpCapabilities,
+        mcp: externalMcpCapabilities,
       },
       report.ok ? 200 : 503,
     );
@@ -2777,7 +2836,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     return c.json(
       {
         ...report,
-        mcp: mcpCapabilities,
+        mcp: externalMcpCapabilities,
       },
       report.ok ? 200 : 503,
     );
@@ -2786,6 +2845,17 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // -------------------------------------------------------------------------
   // 2. Auth & OAuth 2.1 Routes (`/auth/*`, `/.well-known/*`, `/oauth/*`, `/motion-api/tokens*`)
   // -------------------------------------------------------------------------
+
+  if (runtimeProductId === 'opengame') {
+    // Browser sign-in and Studio's phase1 dispatcher have separate routes from external Agent setup.
+    for (const route of [
+      '/mcp', '/connect/integration', '/connect/config', '/connect/guide', '/install.md', '/api/onboarding/*',
+      '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp',
+      '/.well-known/oauth-authorization-server', '/oauth/register', '/oauth/authorize', '/oauth/token',
+    ]) {
+      app.all(route, c => c.json({ code: 'EXTERNAL_AGENT_UNAVAILABLE', error: externalAgentUnavailable }, 404));
+    }
+  }
 
   app.route('/', createAuthRoutes({
     ...authDeps,
@@ -2818,7 +2888,6 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // 4. Static Design System, Studio Assets, MCP UI & Read-Only Vendor GSAP
   // -------------------------------------------------------------------------
 
-  const runtimeProductId = resolveNodeProductId();
   const allowSourcemaps = config.NODE_ENV !== 'production';
   const browserObservabilityConfig = buildBrowserObservabilityConfig({
     dsn: config.SENTRY_WEB_DSN,
@@ -2878,6 +2947,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const buildIntegrationPayload = (auth?: AuthContext) =>
     buildCloudIntegrationInfo({
       publicOrigin: config.APP_PUBLIC_ORIGIN,
+      product: runtimeProductId,
       version: VERSION,
       ...(auth ? { workspaceId: auth.workspaceId } : {}),
       authMode: config.AUTH_MODE,
@@ -2959,42 +3029,16 @@ export function createApiApp(deps: CreateApiAppDeps): {
     });
   });
 
-  const localTrackingHits = new Map<string, { count: number; resetAt: number }>();
+  // Tracking ingestion and guest game plays share one limiter and one client-IP resolver so the
+  // proxy hops, header fallbacks and bucket eviction never drift between the two surfaces.
+  const requestRateLimiter = new WindowedRateLimiter({ rateLimiter: deps.rateLimiter });
   const TRACKING_RATE_LIMIT_PER_MIN = 60;
   const TRACKING_GLOBAL_LIMIT_PER_MIN = 1200;
-  const consumeLocalWindow = (key: string, limit: number): boolean => {
-    const now = Date.now();
-    if (localTrackingHits.size > 4096) {
-      for (const [k, v] of localTrackingHits) {
-        if (now >= v.resetAt) localTrackingHits.delete(k);
-      }
-      if (localTrackingHits.size > 4096) localTrackingHits.clear();
-    }
-    const entry = localTrackingHits.get(key);
-    if (!entry || now >= entry.resetAt) {
-      localTrackingHits.set(key, { count: 1, resetAt: now + 60_000 });
-      return true;
-    }
-    if (entry.count >= limit) return false;
-    entry.count += 1;
-    return true;
-  };
-  const checkTrackingRateLimit = async (rawIp: string): Promise<boolean> => {
-    const ip = rawIp.trim() || 'unknown';
-    const ipHash = createHash('sha256').update(ip).digest('hex').slice(0, 24);
-    if (deps.rateLimiter) {
-      try {
-        const [perIp, globalBudget] = await Promise.all([
-          deps.rateLimiter.consume(`tracking:${ipHash}`, TRACKING_RATE_LIMIT_PER_MIN, 60_000),
-          deps.rateLimiter.consume('tracking:global', TRACKING_GLOBAL_LIMIT_PER_MIN, 60_000),
-        ]);
-        return perIp.allowed && globalBudget.allowed;
-      } catch {
-        // Fall through to process-local bounded counter if Redis is briefly unavailable.
-      }
-    }
-    return consumeLocalWindow(ipHash, TRACKING_RATE_LIMIT_PER_MIN) && consumeLocalWindow('__global__', TRACKING_GLOBAL_LIMIT_PER_MIN);
-  };
+  const checkTrackingRateLimit = (rawIp: string): Promise<boolean> =>
+    requestRateLimiter.allow('tracking', rawIp, {
+      perKeyLimit: TRACKING_RATE_LIMIT_PER_MIN,
+      globalLimit: TRACKING_GLOBAL_LIMIT_PER_MIN,
+    });
 
   app.get('/motion-api/tracking', (c) => {
     return c.json(cloudTracking.browserConfig());
@@ -3016,23 +3060,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
         return c.json({ error: 'Cross-origin tracking rejected' }, 403);
       }
     }
-    const resolveClientIp = (): string => {
-      if (config.TRUST_PROXY_HOPS > 0) {
-        const forwarded = c.req.header('x-forwarded-for');
-        if (forwarded) {
-          const hops = forwarded
-            .split(',')
-            .map((part) => part.trim())
-            .filter(Boolean);
-          if (hops.length > 0) {
-            return hops[Math.max(0, hops.length - config.TRUST_PROXY_HOPS)] ?? 'local';
-          }
-        }
-        const realIp = c.req.header('x-real-ip')?.trim();
-        if (realIp) return realIp;
-      }
-      return 'local';
-    };
+    const resolveClientIp = (): string =>
+      resolveTrustedClientIp(c.req.raw.headers, {
+        trustProxyHops: config.TRUST_PROXY_HOPS,
+        fallback: 'local',
+      });
     if (!(await checkTrackingRateLimit(resolveClientIp()))) {
       return c.json({ error: 'Too many tracking requests' }, 429);
     }
@@ -3248,7 +3280,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
 
   const cloudBridgeEnabled = isCloudBridgeEnabled(config);
 
-  const optionalGameAuth = async (c: Context<AuthEnv>, next: () => Promise<void>) => {
+  const optionalGameAuth = (authenticate: typeof authMiddleware) => async (c: Context<AuthEnv>, next: () => Promise<void>) => {
     if (previewHostRequests.has(c.req.raw)) {
       await next();
       return;
@@ -3261,24 +3293,28 @@ export function createApiApp(deps: CreateApiAppDeps): {
         await next();
         return;
       }
-      // Degrade expired/revoked session cookies gracefully to guest on read-only public game play routes
-      // (built-in/Prism templates, covers), while preserving 400/403/503 responses and CSRF rejections.
-      const isReadOnlyMethod =
-        c.req.method === 'GET' || c.req.method === 'HEAD' || c.req.method === 'OPTIONS';
+      if (hasAuthHeader) return authenticate(c, next);
+      // Degrade expired/revoked session cookies gracefully to guest on read-only public game routes
+      // and optional-auth play pings (`POST /:id/play`), while preserving 400/403/503 responses and CSRF rejections.
+      const isGuestFallbackRoute =
+        c.req.method === 'GET' ||
+        c.req.method === 'HEAD' ||
+        c.req.method === 'OPTIONS' ||
+        (c.req.method === 'POST' && /^\/(?:motion-api|cloud-api)\/games\/[^/]+\/play$/.test(c.req.path));
       let authPassed = false;
       try {
-        const authRes = await authWithWelcome(c, async () => {
+        const authRes = await authenticate(c, async () => {
           authPassed = true;
         });
         if (!authPassed) {
-          if (authRes && (!isReadOnlyMethod || authRes.status !== 401)) {
+          if (authRes && (!isGuestFallbackRoute || authRes.status !== 401)) {
             return authRes;
           }
           await next();
           return;
         }
       } catch (err) {
-        if (!isReadOnlyMethod || !isCloudError(err) || err.status !== 401) {
+        if (!isGuestFallbackRoute || !isCloudError(err) || err.status !== 401) {
           throw err;
         }
         await next();
@@ -3287,19 +3323,31 @@ export function createApiApp(deps: CreateApiAppDeps): {
       await next();
       return;
     }
-    return authWithWelcome(c, next);
+    return authenticate(c, next);
   };
 
+  const GUEST_PLAY_RATE_LIMIT_PER_MIN = 60;
+  const GUEST_PLAY_GLOBAL_LIMIT_PER_MIN = 600;
+  const checkGuestPlayRateLimit = (actorKey: string): Promise<boolean> =>
+    requestRateLimiter.allow('game-play', actorKey, {
+      perKeyLimit: GUEST_PLAY_RATE_LIMIT_PER_MIN,
+      globalLimit: GUEST_PLAY_GLOBAL_LIMIT_PER_MIN,
+    });
+
   const gamesRouter = createGamesRouter({
+    interactions: gameInteractions,
     play: gamePlay,
     publication,
+    search: gameSearch,
     requireAuth: authWithWelcome,
-    optionalAuth: optionalGameAuth,
+    optionalAuth: optionalGameAuth(authWithWelcome),
     isIsolatedPreviewRequest: (req) => previewHostRequests.has(req),
     // Non-isolated NOT_FOUND requests fall through to Cloud Bridge so workspace games whose files are on the
     // data disk (remixes and games created before Shelf) and trailers keep working. Games with a Shelf
     // project are found by the project source first (OPEND-6092).
     fallbackToNextOnNotFound: cloudBridgeEnabled,
+    trustProxyHops: config.TRUST_PROXY_HOPS,
+    checkGuestPlayRateLimit,
     logger,
   });
   // Mount under both `/motion-api/games` (current Studio calls) and `/cloud-api/games`
@@ -3337,6 +3385,31 @@ export function createApiApp(deps: CreateApiAppDeps): {
     await bridge.handleRequest(bindings.incoming, bindings.outgoing, { workspaceId: auth.workspaceId, userId: auth.userId }, session);
     return RESPONSE_ALREADY_SENT;
   };
+  const gallery = new Hono<AuthEnv>();
+  gallery.get('/', optionalGameAuth(authMiddleware), async c => {
+    if (c.get('auth')) return toCloudBridge(c);
+    c.header('Cache-Control', 'private, no-store');
+    const { games, publicationId, templateSource, issues } = await templateGames.catalog();
+    const params = new URL(c.req.url).searchParams;
+    if (!params.has('limit')) return c.json({ games, templateSource, issues });
+    try {
+      return c.json({ ...gameGalleryPage([...communityGames, ...games], params), publicationId, issues });
+    } catch (error) {
+      if (error instanceof RangeError) return c.json({ error: error.message }, 400);
+      throw error;
+    }
+  });
+  gallery.get('/:id/card', optionalGameAuth(authMiddleware), async c => {
+    if (c.get('auth')) return toCloudBridge(c);
+    c.header('Cache-Control', 'private, no-store');
+    const pin = c.req.query('templatePublicationId');
+    if (pin !== undefined && !isGamePublicationId(pin)) return c.json({ error: 'Invalid templatePublicationId' }, 400);
+    const id = c.req.param('id') ?? '';
+    const card = await templateGames.getCard(id, pin) ?? (pin === undefined ? communityGames.find(game => game.id === id) : undefined);
+    return card ? c.json(card) : c.json({ error: 'Game not found' }, 404);
+  });
+  app.route('/cloud-api/games', gallery);
+  app.route('/motion-api/games', gallery);
   for (const route of CLOUD_BRIDGE_ROUTES) app.all(route, authMiddleware, toCloudBridge);
 
   // -------------------------------------------------------------------------

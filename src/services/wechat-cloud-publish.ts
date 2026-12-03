@@ -1,4 +1,4 @@
-import { appId, deriveWechatGuidance, newVersionUploaded, previewUrl, PublishError, updateManualSteps, validateWechatAction } from '../../shared/wechat-publish.ts';
+import { appId, wechatPublishStatus, newVersionUploaded, previewUrl, PublishError, updateManualSteps, validateWechatAction } from '../../shared/wechat-publish.ts';
 import { hasMinRole, hasScope, type AuthContext } from '../contracts/auth.ts';
 import type { GameBundleFiles } from './game-bundle-files.ts';
 import { canReadGameDraft, type GameProjectReadPort } from './game-ports.ts';
@@ -109,7 +109,7 @@ export class WechatCloudPublishService {
       if (legacyAppid) updateManualSteps(state, { id, action: 'set_appid', appid: legacyAppid }, now());
       const project = await inspectWechatProject(this.options.files, game);
       let credential = state.appid ? await access.credential(state.appid) : undefined;
-      const status = () => deriveWechatGuidance(id, state, project.status, game, Boolean(credential),
+      const status = () => wechatPublishStatus(id, state, project.status, game, Boolean(credential),
         Boolean(credential && state.keyRejected && credential.updatedAt.getTime() <= Date.parse(state.keyRejected.at)));
       if (action === 'status') return status();
       if (action === 'set_appid' || action === 'confirm' || action === 'confirm_upload') {

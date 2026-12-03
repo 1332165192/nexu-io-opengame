@@ -1,11 +1,10 @@
-import { findScenario } from '../../../shared/scenarios';
 import { exploreCommunities } from '../../../shared/studio-catalog';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { restoreWorkspaceSource, type WorkspaceSource } from '../utils/workspaceHistory';
+import { findScenarioRouting, modelHubLatestModel } from './routingMeta';
 import { settingsSectionLabel } from './settingsMeta';
 import { readWorkspacePage } from './workspacePageRouting';
-import { modelHubLatestModel } from './modelHubMeta';
 
 function sourceLabel(href: string): string {
   const url = new URL(href);
@@ -15,7 +14,7 @@ function sourceLabel(href: string): string {
   if (page.settings === 'mcp') return 'MCP';
   if (page.settings === 'brand-kit') return 'Brand Kit';
   if (page.settings) return settingsSectionLabel(page.settings);
-  if (page.scenario) return findScenario(page.scenario)?.title ?? 'Workflows';
+  if (page.scenario) return findScenarioRouting(page.scenario)?.title ?? 'Workflows';
   if (page.scenarioHub) return 'Workflows';
   if (page.studio) return page.studio.scene.label;
   if (page.designScene) return 'Design Studio';

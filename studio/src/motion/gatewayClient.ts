@@ -25,6 +25,8 @@ export type CloudApiError = Error & {
 let inflightModels: Promise<Model[]> | null = null;
 let inflightGateway: Promise<LoadedGateway> | null = null;
 let gatewayListenerRegistered = false;
+let lastCatalogVersion: string | undefined;
+let lastModelsRefreshing = false;
 
 export function invalidateGatewayCache(): void {
   clearGatewayCacheState();
@@ -67,6 +69,15 @@ export async function gatewayRequest<T>(
     headers: Object.keys(headers).length ? headers : undefined,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  const catalogVersion = response.headers?.get?.('X-Gateway-Catalog-Version') ?? undefined;
+  if (catalogVersion) {
+    const changed = lastCatalogVersion !== undefined && catalogVersion !== lastCatalogVersion;
+    lastCatalogVersion = catalogVersion;
+    if (changed) {
+      invalidateGatewayCache();
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('motion:gateway-changed'));
+    }
+  }
   let data: Record<string, unknown> = {};
   try {
     data = (await response.json()) as Record<string, unknown>;
@@ -108,13 +119,16 @@ export async function loadModels(options?: { refresh?: boolean }): Promise<Model
   const run = (async () => {
     const models: Model[] = [];
     let offset: number | null = 0;
+    let refreshing = false;
     do {
-      const query = new URLSearchParams({ offset: String(offset) });
+      const query = new URLSearchParams({ offset: String(offset), limit: '100' });
       if (options?.refresh) query.set('refresh', 'true');
-      const page: { models?: Model[]; nextOffset?: number | null } = await gatewayRequest(`models?${query.toString()}`);
+      const page: { models?: Model[]; nextOffset?: number | null; catalogRefreshing?: boolean } = await gatewayRequest(`models?${query.toString()}`);
+      if (page.catalogRefreshing) refreshing = true;
       if (Array.isArray(page.models)) models.push(...page.models);
       offset = typeof page.nextOffset === 'number' ? page.nextOffset : null;
     } while (offset !== null && models.length < 5000);
+    lastModelsRefreshing = refreshing;
     return models;
   })();
   if (!options?.refresh) inflightModels = run;
@@ -151,7 +165,8 @@ export async function loadGateway(): Promise<LoadedGateway> {
   ]).then(
     ([status, catalog, capabilities]) => {
       const result: LoadedGateway = { status: normalizeStatus(status), ...catalog, ...(capabilities ? { capabilities } : {}) };
-      saveCachedGateway(result, generation);
+      if (!cloud && lastModelsRefreshing) result.catalogRefreshing = true;
+      else saveCachedGateway(result, generation);
       return result;
     },
   );

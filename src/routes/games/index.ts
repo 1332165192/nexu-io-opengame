@@ -1,9 +1,13 @@
 import { Hono, type MiddlewareHandler } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { AuthEnv } from '../../auth/index.ts';
-import { isCloudError } from '../../contracts/errors.ts';
+import { CloudError, isCloudError } from '../../contracts/errors.ts';
+import type { GameInteractionService } from '../../services/game-interaction-service.ts';
 import type { GamePlayService } from '../../services/game-play-service.ts';
+import type { GameSearchService } from '../../services/game-search-service.ts';
+import { createGameInteractionRoutes } from './interactions.ts';
 import { createGamePlayRoutes, type GamePlayRoutesLogger } from './play.ts';
+import { createGameSearchRoutes } from './search.ts';
 
 import { gameFileRoutes, gameRequestContext } from './publication.ts';
 import type { GameWebPublishService } from '../../services/game-web-publish.ts';
@@ -11,15 +15,27 @@ import type { GameWebPublishService } from '../../services/game-web-publish.ts';
 export interface GamesRouterDeps {
   readonly publication?: GameWebPublishService;
   readonly play: GamePlayService;
+  readonly interactions?: GameInteractionService;
+  readonly search?: GameSearchService;
   readonly requireAuth?: MiddlewareHandler<AuthEnv>;
   readonly optionalAuth?: MiddlewareHandler<AuthEnv>;
   readonly isIsolatedPreviewRequest?: (request: Request) => boolean;
   readonly fallbackToNextOnNotFound?: boolean;
+  readonly trustProxyHops?: number;
+  readonly checkGuestPlayRateLimit?: (clientKey: string) => Promise<boolean>;
   readonly logger?: GamePlayRoutesLogger;
 }
 
+const FAIL_CLOSED_AUTH: MiddlewareHandler<AuthEnv> = async () => {
+  throw new CloudError('UNAUTHORIZED', 'Authentication required', {
+    status: 401,
+    applied: false,
+  });
+};
+
 /**
  * Modular `/motion-api/games` & `/cloud-api/games` sub-router for self-contained cloud game routes:
+ * - Interactions (`GET /interactions`, `POST /:id/reaction`, `POST /:id/favorite`, `POST /:id/play`)
  * - Play & isolated preview (`GET /:id/preview-url`, `GET /:id/play[/*]`, `GET /:id/load-status`, `POST /:id/load-reset`)
  *
  * Unhandled catalog/project routes (`GET /motion-api/games`, etc.) intentionally fall through
@@ -41,6 +57,30 @@ export function createGamesRouter(deps: GamesRouterDeps): Hono<AuthEnv> {
 
   router.use('*', gameRequestContext);
   if (deps.publication) router.route('/', gameFileRoutes(deps.publication, deps.requireAuth));
+  if (deps.search) {
+    router.route(
+      '/',
+      createGameSearchRoutes({
+        search: deps.search,
+        optionalAuth: deps.optionalAuth,
+        logger: deps.logger,
+      }),
+    );
+  }
+
+  if (deps.interactions) {
+    router.route(
+      '/',
+      createGameInteractionRoutes({
+        interactions: deps.interactions,
+        requireAuth: deps.requireAuth ?? FAIL_CLOSED_AUTH,
+        optionalAuth: deps.optionalAuth,
+        trustProxyHops: deps.trustProxyHops,
+        checkGuestPlayRateLimit: deps.checkGuestPlayRateLimit,
+        logger: deps.logger,
+      }),
+    );
+  }
 
   router.route(
     '/',
