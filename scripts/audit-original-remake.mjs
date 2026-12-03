@@ -41,6 +41,9 @@ const NON_PUBLISHABLE_TOP_DIRS = new Set([
 ]);
 
 const NON_PUBLISHABLE_FILES = new Set([
+  'game.json',
+  'template.json',
+  'kit.json',
   'provenance.json',
   'COMMERCIAL_AUDIT.md',
   'serve.mjs',

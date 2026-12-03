@@ -1034,5 +1034,25 @@ describe('GamePublish right-panel consolidation', () => {
     const cleanBanner = host.querySelector('[data-testid="game-publish-compliance-banner"]') as HTMLElement | null;
     expect(cleanBanner?.dataset.tone).toBe('success');
     expect(cleanBanner?.textContent).toContain('已通过上架版权与合规检测');
+
+    // Exact backend rule IDs (`cocos-runtime-dir` + `unauthorized-external-cdn-or-sdk`) prioritize template risk
+    auditPayload = { status: 'template-risk', passed: false, checksPassed: 6, checksTotal: 8, reasons: ['cocos-runtime-dir', 'unauthorized-external-cdn-or-sdk'] };
+    gamePublishActions.open({
+      artifactId: 'game:cocos-real',
+      chatId: 'chat-1',
+      gameId: 'cocos-real',
+      gameTitle: 'Cocos Remix',
+    });
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="zh-CN">
+          <GamePublishPanel artifactId="game:cocos-real" />
+        </I18nProvider>,
+      );
+      await settle();
+    });
+    const cocosBanner = host.querySelector('[data-testid="game-publish-compliance-banner"]') as HTMLElement | null;
+    expect(cocosBanner?.dataset.tone).toBe('danger');
+    expect(cocosBanner?.textContent).toContain('检测到模板素材');
   });
 });

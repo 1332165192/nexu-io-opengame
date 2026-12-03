@@ -1532,7 +1532,7 @@
   display: flex;
   align-items: center;
   gap: var(--motion-space-8);
-  margin-top: var(--motion-space-12);
+  margin: var(--motion-space-12) 0;
   padding: var(--motion-space-10) var(--motion-space-12);
   border-radius: var(--motion-radius-xl);
   border: 1px solid var(--motion-border-subtle);

@@ -797,7 +797,7 @@ console.log('PASS mock-wx-test drawImageCalls=' + drawImageCalls);
   const provenanceFiles = [];
   for (const [rel, item] of Object.entries(textFiles)) {
     await writeFile(path.join(dir, rel), item.content, 'utf8');
-    if (rel.startsWith('wechat-minigame/')) continue;
+    if (rel === 'game.json' || rel.startsWith('wechat-minigame/')) continue;
     provenanceFiles.push({
       path: rel,
       category: item.category,
@@ -1134,9 +1134,43 @@ test('GameProjects.complianceAudit & MCP motion_game_compliance_audit scope Chin
   };
   assert.equal(mcpTriage.status, 'clean');
   assert.equal(mcpTriage.passed, true);
+  assert.equal('game.json' in mcpTriage.fileDigests, false, 'Studio internal root game.json must stay excluded from publishable fileDigests');
   assert.equal(mcpTriage.fileDigests['index.html'], sha256(chinaCleanHtml));
   assert.equal(mcpTriage.fileDigests['src/main.js'], sha256(chinaCleanJs));
   assert.match(mcpTriage.markdownReport ?? '', /健康游戏忠告|中国区平台|Clean-Room/);
+
+  // 3b. Zero-shell provenance round-trip: Agent writes provenance.json purely from server fileDigests,
+  //     then setStatus('ready') mutates root game.json — strict non-triage audit must still PASS 9/9!
+  const provenanceFiles = Object.entries(mcpTriage.fileDigests).map(([rel, digest]) => ({
+    path: rel,
+    category: rel.endsWith('.svg') ? 'art' : 'code',
+    origin: 'original-authored',
+    license: 'Proprietary-Creator-Original',
+    authorOrTool: 'Clean-room scratch authorship',
+    sha256: digest,
+  }));
+  await service.write(chinaCleanGame.game.id, [
+    {
+      path: 'provenance.json',
+      content: JSON.stringify({
+        schemaVersion: 1,
+        project: { id: chinaCleanGame.game.id, title: '清茶叠叠' },
+        fonts: [{ family: 'system-ui', type: 'system-safe', license: 'OS-provided system font stack' }],
+        files: provenanceFiles,
+      }, null, 2),
+    },
+    { path: 'COMMERCIAL_AUDIT.md', content: mcpTriage.markdownReport ?? '' },
+  ]);
+  await dispatchGameTool('motion_game_set_status', { id: chinaCleanGame.game.id, status: 'ready' }, workspace);
+  const mcpStrict = await dispatchGameTool('motion_game_compliance_audit', {
+    id: chinaCleanGame.game.id,
+    chinaStore: true,
+    includeTemplates: false,
+  }, workspace) as { passed: boolean; status: string; summary: { checksPassed: number; checksFailed: number } };
+  assert.equal(mcpStrict.passed, true, JSON.stringify(mcpStrict));
+  assert.equal(mcpStrict.status, 'clean');
+  assert.equal(mcpStrict.summary.checksPassed, 9);
+  assert.equal(mcpStrict.summary.checksFailed, 0);
 
   // 4. Game with compiled Cocos template residue -> 'template-risk'
   const redGame = await service.create({

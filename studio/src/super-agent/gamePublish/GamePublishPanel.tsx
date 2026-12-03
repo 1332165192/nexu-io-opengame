@@ -258,16 +258,20 @@ export function GamePublishPanel({
 
 const TEMPLATE_RESIDUE_REASONS = new Set([
   'built-in-template-uncached',
-  'compiled-engine-residue',
-  'cocos-build-residue',
-  'unity-webgl-residue',
-  'laya-engine-residue',
-  'egret-engine-residue',
-  'sharded-bundle-residue',
-  'oversized-minified-bundle',
+  'cocos-runtime-dir',
+  'cocos-uuid-asset-bundles',
+  'cocos-src-scaffolding',
+  'cocos-application-bootstrap',
+  'cocos-settings-signature',
+  'sharded-binary-chunks',
+  'compiled-third-party-wasm',
+  'unity-webgl-build',
+  'other-compiled-engine',
+  'minified-non-vendor-bundle',
+  'html-engine-container',
   'sha256-exact-duplicate',
   'ast-structural-clone',
-  'perceptual-image-duplicate',
+  'image-perceptual-clone',
 ]);
 
 const FONT_RISK_REASONS = new Set([
@@ -280,7 +284,12 @@ const FONT_RISK_REASONS = new Set([
 const EXTERNAL_CDN_REASONS = new Set([
   'unauthorized-external-cdn-or-sdk',
   'external-runtime-url',
-  'third-party-sdk-residue',
+  'third-party-sdk-bundle',
+]);
+
+const IP_RISK_REASONS = new Set([
+  'protected-ip-in-path',
+  'protected-ip-in-content',
 ]);
 
 const CHINA_STORE_REASONS = new Set([
@@ -309,7 +318,7 @@ function complianceSummaryMessageKey(audit: GameComplianceAuditSummary): string 
     if (reasons.some(r => EXTERNAL_CDN_REASONS.has(r))) {
       return 'External CDN or third-party SDK detected';
     }
-    if (reasons.includes('protected-ip-term')) {
+    if (reasons.some(r => IP_RISK_REASONS.has(r))) {
       return 'Protected IP or brand term detected';
     }
     return 'Template assets detected — high store rejection risk';
