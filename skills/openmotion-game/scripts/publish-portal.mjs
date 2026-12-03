@@ -33,7 +33,7 @@ export const PORTAL_URLS = Object.freeze({
   gamedistribution: 'https://developer.gamedistribution.com/',
   itch: 'https://itch.io/game/new',
   applovin: 'https://dash.applovin.com/',
-  'applovin-preview': 'https://p.applov.in/playablePreview',
+  'applovin-preview': 'https://p.applov.in/playablePreview?create=1',
   'google-ads': 'https://ads.google.com/',
   'google-ads-preview': 'https://h5validator.appspot.com/adwords/asset',
   meta: 'https://adsmanager.facebook.com/',
@@ -58,9 +58,9 @@ export const PORTAL_AUTH_HINTS = Object.freeze({
     loginNote: "adv.mintegral.com is Mintegral's B2B advertiser console requiring company/developer qualification docs and approval. To validate a Mintegral playable ZIP with zero login and no business docs, run open mintegral-preview (https://www.playturbo.com/review).",
   },
   applovin: {
-    previewUrl: 'https://p.applov.in/playablePreview',
+    previewUrl: 'https://p.applov.in/playablePreview?create=1',
     previewCommand: 'node skills/openmotion-game/scripts/publish-portal.mjs open applovin-preview',
-    loginNote: 'dash.applovin.com requires an AppLovin advertiser account. To test an AppLovin playable HTML free with zero login, run open applovin-preview (https://p.applov.in/playablePreview).',
+    loginNote: 'dash.applovin.com requires an AppLovin advertiser account. To test an AppLovin playable HTML free with zero login, run open applovin-preview (https://p.applov.in/playablePreview?create=1).',
   },
   'google-ads': {
     previewUrl: 'https://h5validator.appspot.com/adwords/asset',
