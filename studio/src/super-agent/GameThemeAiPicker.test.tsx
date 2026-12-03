@@ -16,10 +16,11 @@ const draw = vi.hoisted(() => ({
   gate: 'sign_in' as string | null,
   calls: [] as Array<{ description: string; have?: Record<string, string> }>,
   next: null as null | ((options: { onProgress?: (p: unknown) => void; have?: Record<string, string> }) => Promise<unknown>),
+  hold: null as null | Promise<void>,
 }));
 vi.mock('./GameRemixGate', async importOriginal => ({
   ...(await importOriginal<typeof import('./GameRemixGate')>()),
-  remixDrawGate: vi.fn(async () => (draw.gate ? { gate: draw.gate } : { gate: null, model: { id: 'account:gpt-image-2.6-flare', provider: 'account', modelId: 'gpt-image-2.6-flare', mode: 'text-to-image' } })),
+  remixDrawGate: vi.fn(async () => (await draw.hold, draw.gate ? { gate: draw.gate } : { gate: null, model: { id: 'account:gpt-image-2.6-flare', provider: 'account', modelId: 'gpt-image-2.6-flare', mode: 'text-to-image' } })),
 }));
 vi.mock('../motion/game/themeDrawing', async importOriginal => ({
   ...(await importOriginal<typeof import('../motion/game/themeDrawing')>()),
@@ -67,7 +68,7 @@ async function askForTheme(example = 1) {
 describe('Draw a theme with AI', () => {
   beforeEach(() => {
     sessionStorage.clear(); localStorage.clear(); resetGameSkinsForTest();
-    draw.calls = []; draw.next = null; tracking.clicks = []; tracking.results = [];
+    draw.calls = []; draw.next = null; draw.hold = null; tracking.clicks = []; tracking.results = [];
     selection = { skinId: 'sea', params: { time: 120 }, hero: 'heroes/h2.png' };
     onChangeSelection.mockClear();
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
@@ -151,6 +152,19 @@ describe('Draw a theme with AI', () => {
     expect(draw.calls.at(-1)!.have).toEqual({ bg: 'data:bg', sky: 'data:sky' });
     expect(tracking.clicks.some(args => args[0] === 'theme_ai_generate' && args[2] === 'retry')).toBe(true);
     expect(Object.keys(getRemixState().aiThemes)).toHaveLength(1);
+  });
+
+  it('draws nothing when the panel goes away while the account check is still on its way', async () => {
+    draw.gate = null;
+    let release!: () => void;
+    draw.hold = new Promise(resolve => { release = resolve; });
+    render();
+    await askForTheme();
+    act(() => root.unmount());
+    release();
+    await flush();
+    expect(draw.calls).toHaveLength(0);
+    root = createRoot(container);
   });
 
   it('shows the top-up card when the service refuses for the balance', async () => {

@@ -119,9 +119,10 @@ export async function drawTheme(model: HeroDrawModel, parts: ThemeAiPart[], desc
     try {
       picture = await request(references);
     } catch (error) {
-      // A provider hiccup on one picture is retried once (without the reference, which some providers reject)
-      // before the theme is reported as unfinished. Refusals, timeouts and stops are not retried.
-      if (!(error instanceof HeroDrawError && error.reason === 'failed') || options.signal?.aborted) throw error;
+      // A provider failure on one picture is retried once (without the reference, which some providers reject)
+      // before the theme is reported as unfinished, but only when the provider confirmed nothing was produced:
+      // a picture that was drawn and then not saved, a refusal, a timeout or a stop is never drawn again here.
+      if (!(error instanceof HeroDrawError && error.reason === 'failed' && error.retrySafe) || options.signal?.aborted) throw error;
       picture = await request(undefined);
     }
     if (options.signal?.aborted) throw new HeroDrawError('cancelled');

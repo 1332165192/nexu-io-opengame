@@ -18,7 +18,11 @@ export type HeroDrawAccount = 'sign-in' | 'upgrade' | undefined;
 export type HeroDrawModel = Pick<Model, 'id' | 'provider' | 'modelId' | 'mode' | 'generationOptions'> & Partial<Pick<Model, 'modality' | 'supportsImageReference' | 'maxInputImages' | 'nativeOptions'>>;
 export type HeroDrawResult = { hero: string; model: string; jobId: string; durationMs: number };
 export class HeroDrawError extends Error {
-  constructor(readonly reason: 'no_model' | 'failed' | 'timeout' | 'cancelled' | 'unreadable', message?: string) {
+  constructor(
+    readonly reason: 'no_model' | 'failed' | 'timeout' | 'cancelled' | 'unreadable', message?: string,
+    /** True only when the provider confirmed the task failed without producing a picture, so drawing again cannot charge twice. */
+    readonly retrySafe = false,
+  ) {
     super(message ?? reason);
   }
 }
@@ -156,7 +160,7 @@ export async function drawPicture(model: HeroDrawModel, prompt: string, options:
     job = (await assetRequest<{ job: GenerationJob }>({ action: 'status', jobId: job.id })).job;
   }
   if (job.state === 'cancelled') throw new HeroDrawError('cancelled');
-  if (job.state !== 'completed') throw new HeroDrawError('failed', job.error);
+  if (job.state !== 'completed') throw new HeroDrawError('failed', job.error, Boolean(job.remoteTerminal && job.retryable !== false && !job.savePending));
   const saved = job.libraryAssets?.[0];
   if (!saved) throw new HeroDrawError('unreadable');
   const response = await fetch(assetMediaUrl(saved.assetId, saved.versionId));

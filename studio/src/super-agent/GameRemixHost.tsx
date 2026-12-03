@@ -23,7 +23,9 @@ export type GameRemixOverrides = Pick<GameRemixOptions, 'skinId' | 'params'>;
  * Plays a remix-aware game. The look and the numbers at load time travel in the URL; later number and
  * hero changes are posted to the running game, so it never restarts for them.
  */
-export function GameRemixFrame({ gameId, title, template, selection, revision, reloadKey, audio, autoStart, paused, onEvent }: {
+export function GameRemixFrame({ gameId, title, template, selection, revision, reloadKey, audio, autoStart, paused, onEvent, ownHeroFile }: {
+  /** The Agent redrew the hero in this game's own files: a drawn theme's hero is not posted over it. */
+  ownHeroFile?: boolean;
   /** Freezes the round, e.g. while the Agent works on this copy, so the clock does not run out meanwhile. */
   paused?: boolean;
   /** Skip the game's own start screen: the player was already playing or just changed something in the panel. */
@@ -71,7 +73,12 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   const params = allParams(template, selection);
   const paramsKey = JSON.stringify(params);
   const look = lookFor(template, selection.skinId, remix.aiThemes);
-  const themeAssets = look.ai?.assets;
+  const themeAssets = useMemo(() => {
+    const assets = look.ai?.assets;
+    if (!assets || !ownHeroFile || !template.heroAsset) return assets;
+    const { [template.heroAsset]: _hero, ...rest } = assets;
+    return rest;
+  }, [look.ai?.assets, ownHeroFile, template.heroAsset]);
   const liveRef = useRef({ params, hero: selection.hero, heroAsset: template.heroAsset, themeAssets, onEvent, audio, autoStart, paused });
   liveRef.current = { params, hero: selection.hero, heroAsset: template.heroAsset, themeAssets, onEvent, audio, autoStart, paused };
   /** Every picture of the drawn theme, then the player's own hero on top of the theme's. */
@@ -92,7 +99,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   useEffect(() => { post({ type: 'og-tune', params: liveRef.current.params }); }, [paramsKey, post]);
   // Going back to the look's own hero posts that file again (freshly, in case the Agent redrew it), so
   // the game keeps running either way. A drawn theme's hero is a data URL and is posted as it is.
-  const ownHero = look.hero;
+  const ownHero = ownHeroFile ? template.skins[0]?.hero ?? (template.heroAsset ? `assets/${template.heroAsset}.png` : undefined) : look.hero;
   const hadHeroRef = useRef(Boolean(selection.hero));
   useEffect(() => {
     if (!template.heroAsset) return;
@@ -351,6 +358,7 @@ export function GameRemixHost({
         autoStart={inPlayRef.current}
         paused={agentWorking}
         onEvent={showOriginal ? undefined : handleEvent}
+        ownHeroFile={!showOriginal && mode === 'copy' && Boolean(copy?.agentHero)}
       />
   ) : null;
 

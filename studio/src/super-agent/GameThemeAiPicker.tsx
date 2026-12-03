@@ -45,6 +45,7 @@ export function GameThemeAiPicker({ gameId, template, selection, onChange, game,
   // Unique per attempt, also across remounts, so the card's hand-off never resumes an earlier attempt's key.
   const [gateRound, setGateRound] = useState('');
   const [justDrawn, setJustDrawn] = useState<string | null>(null);
+  const [notStored, setNotStored] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const startedAtRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -56,7 +57,8 @@ export function GameThemeAiPicker({ gameId, template, selection, onChange, game,
 
   const runRef = useRef(0);
   const shownGameRef = useRef(gameId);
-  useEffect(() => () => abortRef.current?.abort(), []);
+  // Leaving also invalidates an account check still on its way, so nothing is drawn for a panel that is gone.
+  useEffect(() => () => { runRef.current += 1; abortRef.current?.abort(); }, []);
   // Moving to another game stops the drawing under way and forgets its card, error and pictures.
   useEffect(() => {
     if (shownGameRef.current === gameId) return;
@@ -119,7 +121,7 @@ export function GameThemeAiPicker({ gameId, template, selection, onChange, game,
       partialRef.current = null;
       const id = `${AI_THEME_PREFIX}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
       const thumb = await composeThemeThumb(parts, result.assets);
-      saveAiTheme({ id, templateId: template.id, name: themeName(sentence), prompt: sentence, assets: result.assets, ...(thumb ? { thumb, thumbFrom: 'pictures' as const } : {}), createdAt: Date.now() });
+      setNotStored(!saveAiTheme({ id, templateId: template.id, name: themeName(sentence), prompt: sentence, assets: result.assets, ...(thumb ? { thumb, thumbFrom: 'pictures' as const } : {}), createdAt: Date.now() }));
       const { selection: current, onChange: change, gameId: shown } = latest.current;
       if (shown === askedFor) change({ ...current, skinId: id });
       setJustDrawn(themeName(sentence));
@@ -309,6 +311,12 @@ export function GameThemeAiPicker({ gameId, template, selection, onChange, game,
         <p className="om-remix-notice om-remix-skins-note" data-tone="success" data-testid="remix-theme-drawn">
           <RemixIcon name="check-line" size={14} />
           <span>{t('“{name}” is in the game and stays among your themes.', { name: justDrawn })}</span>
+        </p>
+      )}
+      {justDrawn && notStored && (
+        <p className="om-remix-notice om-remix-skins-note" data-tone="error" role="alert" data-testid="remix-theme-not-stored">
+          <RemixIcon name="error-warning-line" size={14} />
+          <span>{t('This browser is out of room for more themes, so this one lasts until you close the page.')}</span>
         </p>
       )}
     </>

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   aiThemesFor, allParams, baseSkinId, changedParams, defaultSelection, gamePlayFileUrl, getRemixState, heroPreviewUrl, isOriginalSelection, lookFor, playQuery, readRemixSpec,
-  recordGameCopy, remixTemplateFor, resetGameSkinsForTest, saveAiTheme, setAiThemeThumb, setSkinSelection, updateGameCopy, type AiTheme,
+  finishAgentEdit, recordGameCopy, remixTemplateFor, resetGameSkinsForTest, saveAiTheme, setAiThemeThumb, setSkinSelection, startAgentEdit, updateGameCopy, type AiTheme,
 } from './gameSkins';
 
 const card = {
@@ -104,6 +104,31 @@ describe('game remix spec', () => {
     setAiThemeThumb('ai-1', 'data:image/webp;base64,LATER');
     const stored = JSON.parse(localStorage.getItem('og.remix-flow.ai-themes.v1')!);
     expect(stored['ai-1']).toMatchObject({ thumb: 'data:image/webp;base64,SHOT', thumbFrom: 'game' });
+  });
+
+  it('keeps an Agent-redrawn hero in a copy made with a drawn theme until another theme is picked', () => {
+    saveAiTheme({ id: 'ai-1', templateId: 'demo', name: 'N', prompt: 'N', assets: { car: 'data:,' }, createdAt: 1 });
+    recordGameCopy('copy-1', { templateId: 'demo', skinId: 'ai-1', params: {} });
+    startAgentEdit('copy-1', { prompt: 'swap', kind: 'swap' });
+    finishAgentEdit('copy-1');
+    expect(getRemixState().copies['copy-1'].agentHero).toBe(true);
+    updateGameCopy('copy-1', { skinId: 'ai-1', params: { time: 90 } });
+    expect(getRemixState().copies['copy-1'].agentHero).toBe(true);
+    updateGameCopy('copy-1', { skinId: 'sea', params: {} });
+    expect(getRemixState().copies['copy-1'].agentHero).toBeUndefined();
+  });
+
+  it('says when the browser could not keep a drawn theme', () => {
+    expect(saveAiTheme({ id: 'ai-1', templateId: 'demo', name: 'N', prompt: 'N', assets: { bg: 'data:,' }, createdAt: 1 })).toBe(true);
+    const setItem = localStorage.setItem.bind(localStorage);
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === 'og.remix-flow.ai-themes.v1' && value.includes('ai-2')) throw new DOMException('full', 'QuotaExceededError');
+      setItem(key, value);
+    });
+    try {
+      expect(saveAiTheme({ id: 'ai-2', templateId: 'demo', name: 'M', prompt: 'M', assets: { bg: 'data:,' }, createdAt: 2 })).toBe(false);
+    } finally { spy.mockRestore(); }
+    expect(getRemixState().aiThemes['ai-2']).toBeTruthy();
   });
 
   it('keeps the newest drawn themes per template, and always the ones a copy or the current pick uses', () => {

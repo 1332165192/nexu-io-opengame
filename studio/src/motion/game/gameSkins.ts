@@ -14,7 +14,11 @@ export type GameSkinTemplate = GameRemixSpec & { id: string; orientation?: GameC
 /** `hero` replaces the template's hero picture: a file in the game's bundle, or a small data URL the player uploaded. */
 export type GameSkinSelection = { skinId: string; params: Record<string, number>; hero?: string };
 /** What a copy was made from. The service should store this on the game record instead. */
-export type GameCopyRecord = GameSkinSelection & { templateId: string; createdAt: number };
+export type GameCopyRecord = GameSkinSelection & {
+  templateId: string; createdAt: number;
+  /** The Agent redrew the hero inside the copy's own files: a drawn theme's hero must not cover it. Cleared by picking another theme. */
+  agentHero?: boolean;
+};
 export type GameAgentEdit = { prompt: string; kind: 'swap' | 'gameplay'; startedAt: number; finishedAt?: number };
 /** What a remix-aware game reports to the Studio (`postMessage` with `type: 'og-state'`). */
 export type GameRemixEvent = { event: string; mode?: string; level?: number; score?: number; goal?: number; timeLeft?: number };
@@ -224,17 +228,17 @@ const initialState = (): RemixState => {
   return { ...session, copies, aiThemes };
 };
 let state: RemixState = initialState();
-/** Local storage holds a few megabytes: when the themes do not fit, the oldest unused ones are left out of it. */
-function writeThemes(themes: Record<string, AiTheme>) {
+/** Local storage holds a few megabytes: when the themes do not fit, the oldest unused ones are left out of it. Returns the ids kept. */
+function writeThemes(themes: Record<string, AiTheme>): Set<string> {
   const inUse = new Set([...Object.values(state.copies).map(copy => copy.skinId), ...Object.values(state.selections).map(pick => pick.skinId)]);
   let kept = Object.values(themes).sort((a, b) => b.createdAt - a.createdAt);
   for (;;) {
     try {
       window.localStorage.setItem(AI_THEMES_KEY, JSON.stringify(Object.fromEntries(kept.map(theme => [theme.id, theme]))));
-      return;
+      return new Set(kept.map(theme => theme.id));
     } catch {
       const drop = [...kept].reverse().find(theme => !inUse.has(theme.id));
-      if (!drop) return;
+      if (!drop) return new Set();
       kept = kept.filter(theme => theme !== drop);
     }
   }
@@ -267,13 +271,18 @@ export function addHeroToLibrary(templateId: string, src: string, kind: 'upload'
   // Newest first, and only a handful: uploads are data URLs kept in browser storage.
   setState({ ...state, heroLibrary: { ...state.heroLibrary, [templateId]: [{ id: `${kind}-${Date.now().toString(36)}`, src, kind }, ...existing].slice(0, 4) } });
 }
-/** Keeps a newly drawn theme (and trims the oldest ones nobody uses). */
-export function saveAiTheme(theme: AiTheme) {
+/**
+ * Keeps a newly drawn theme (and trims the oldest ones nobody uses). Returns false when the browser could not
+ * store it: the theme then plays in this visit only, and a copy made with it falls back to the original after a reload.
+ */
+export function saveAiTheme(theme: AiTheme): boolean {
   const inUse = new Set([...Object.values(state.copies).map(copy => copy.skinId), ...Object.values(state.selections).map(pick => pick.skinId), theme.id]);
   const others = aiThemesFor(theme.templateId).filter(item => item.id !== theme.id);
   const dropped = new Set(others.slice(AI_THEMES_PER_TEMPLATE - 1).filter(item => !inUse.has(item.id)).map(item => item.id));
   const aiThemes = Object.fromEntries(Object.entries(state.aiThemes).filter(([id]) => !dropped.has(id)));
   setState({ ...state, aiThemes: { ...aiThemes, [theme.id]: theme } });
+  if (typeof window === 'undefined') return true;
+  try { return Boolean(JSON.parse(window.localStorage.getItem(AI_THEMES_KEY) ?? '{}')[theme.id]); } catch { return false; }
 }
 /** Replaces a theme's stand-in thumbnail with a frame the game took while playing it; a frame already taken stays. */
 export function setAiThemeThumb(themeId: string, thumb: string) {
@@ -288,7 +297,8 @@ export function recordGameCopy(copyId: string, record: Omit<GameCopyRecord, 'cre
 export function updateGameCopy(copyId: string, selection: GameSkinSelection) {
   const existing = state.copies[copyId];
   if (!existing) return;
-  setState({ ...state, copies: { ...state.copies, [copyId]: { templateId: existing.templateId, createdAt: existing.createdAt, ...selection } } });
+  const agentHero = existing.agentHero && existing.skinId === selection.skinId && !selection.hero;
+  setState({ ...state, copies: { ...state.copies, [copyId]: { templateId: existing.templateId, createdAt: existing.createdAt, ...selection, ...(agentHero ? { agentHero } : {}) } } });
 }
 export function startAgentEdit(copyId: string, edit: Pick<GameAgentEdit, 'prompt' | 'kind'>) {
   setState({ ...state, agentEdits: { ...state.agentEdits, [copyId]: { ...edit, startedAt: Date.now() } } });
@@ -298,8 +308,8 @@ export function finishAgentEdit(copyId: string) {
   if (!edit || edit.finishedAt) return;
   // The Agent redrew the hero inside the copy's own files: the picture picked earlier must not cover it.
   const copy = state.copies[copyId];
-  const copies = edit.kind === 'swap' && copy?.hero
-    ? { ...state.copies, [copyId]: { templateId: copy.templateId, createdAt: copy.createdAt, skinId: copy.skinId, params: copy.params } }
+  const copies = edit.kind === 'swap' && copy && (copy.hero || isAiThemeId(copy.skinId))
+    ? { ...state.copies, [copyId]: { templateId: copy.templateId, createdAt: copy.createdAt, skinId: copy.skinId, params: copy.params, ...(isAiThemeId(copy.skinId) ? { agentHero: true } : {}) } }
     : state.copies;
   setState({ ...state, copies, agentEdits: { ...state.agentEdits, [copyId]: { ...edit, finishedAt: Date.now() } } });
 }

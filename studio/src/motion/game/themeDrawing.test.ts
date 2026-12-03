@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ThemeAiPart } from './gameSkins';
 
-const calls = vi.hoisted(() => ({ list: [] as Array<{ prompt: string; references?: unknown[]; parameters?: Record<string, unknown> }>, fail: new Set<string>(), flaky: new Set<string>() }));
+const calls = vi.hoisted(() => ({ list: [] as Array<{ prompt: string; references?: unknown[]; parameters?: Record<string, unknown> }>, fail: new Set<string>(), flaky: new Set<string>(), unsaved: new Set<string>() }));
 vi.mock('./heroDrawing', async importOriginal => ({
   ...(await importOriginal<typeof import('./heroDrawing')>()),
   drawPicture: vi.fn(async (_model: unknown, prompt: string, options: { references?: unknown[]; parameters?: Record<string, unknown>; title?: string }) => {
     calls.list.push({ prompt, references: options.references, parameters: options.parameters });
     const asset = options.title?.split(' · ').at(-1) ?? '';
     if (calls.fail.has(asset)) throw new Error('model refused ' + asset);
-    if (calls.flaky.delete(asset)) throw new (await import('./heroDrawing')).HeroDrawError('failed', 'provider_error');
+    if (calls.flaky.delete(asset)) throw new (await import('./heroDrawing')).HeroDrawError('failed', 'provider_error', true);
+    if (calls.unsaved.delete(asset)) throw new (await import('./heroDrawing')).HeroDrawError('failed', 'save failed', false);
     return { blob: new Blob([asset]), saved: { assetId: `asset-${asset}`, versionId: 'v1' }, jobId: `job-${asset}`, durationMs: 10 };
   }),
 }));
@@ -30,7 +31,13 @@ const model = {
 const finish = async (part: ThemeAiPart) => `data:image/webp;base64,${part.asset}`;
 
 describe('drawTheme', () => {
-  beforeEach(() => { calls.list = []; calls.fail.clear(); calls.flaky.clear(); });
+  beforeEach(() => { calls.list = []; calls.fail.clear(); calls.flaky.clear(); calls.unsaved.clear(); });
+
+  it('never draws a picture again when the provider may have produced it (no double charge)', async () => {
+    calls.unsaved.add('sky');
+    await expect(drawTheme(model as never, parts, 'Night market', { finish })).rejects.toBeInstanceOf(ThemeDrawError);
+    expect(calls.list.filter(call => call.prompt.includes('panoramic sky'))).toHaveLength(1);
+  });
 
   it('retries a picture once without the reference when the provider fails it', async () => {
     calls.flaky.add('sky');
