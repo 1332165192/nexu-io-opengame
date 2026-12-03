@@ -1729,7 +1729,7 @@ export function ModeResourceShowcase({
   const visibleGameStarters = starterPage(gameStarterOptions, starterRotation);
   const pickGameStarter = (starter: ResolvedStarter, position: number) => {
     reportGameClick('game_composer', 'prompt_starter', starter.game, { position });
-    onPickPrompt(t(starter.prompt), { optionsPatch: { gameTemplate: starter.game }, referenceImage: null });
+    onPickPrompt(t(starter.prompt), { optionsPatch: { gameTemplate: starter.game }, referenceImage: null, clearGameAttachments: true });
   };
   const selectGameForAgent = (game: GameCard) => {
     if (game.multiplayer || isExternalEmbedRemixBlocked(game.id)) return;
