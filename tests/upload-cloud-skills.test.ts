@@ -60,7 +60,7 @@ test('dry run writes the repository Skill manifest and --publish fails without g
   assert.equal(dry.status, 0, dry.stderr);
   assert.match(dry.stdout, /Dry run: nothing was uploaded\./);
   const manifest = JSON.parse(await readFile(out, 'utf8'));
-  assert.equal(manifest.resourceId, '3d5e078c-771c-48b2-870a-addb1b5ada7f');
+  assert.equal(manifest.resourceId, '01306d95-1eac-45cd-a2f4-35759cd20c0d');
   assert.deepEqual(manifest.skills.map((skill: { name: string }) => skill.name), [...CLOUD_SKILLS]);
   for (const skill of manifest.skills) {
     for (const file of skill.files) assert.equal(file.sha256, createHash('sha256').update(await readFile(path.join('skills', file.path))).digest('hex'));

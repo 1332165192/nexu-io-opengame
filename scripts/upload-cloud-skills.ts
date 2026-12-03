@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
-export const DEFAULT_RESOURCE_ID = '3d5e078c-771c-48b2-870a-addb1b5ada7f';
+export const DEFAULT_RESOURCE_ID = '01306d95-1eac-45cd-a2f4-35759cd20c0d';
 export const CLOUD_SKILLS = ['openmotion-game'] as const;
 export const USAGE = 'Usage: node --experimental-strip-types scripts/upload-cloud-skills.ts [--out FILE] [--resource-id UUID] [--publish]';
 export const PUBLISH_UNSETTLED = "Pilot's Skill package format and the Prism publish command are not settled yet";
@@ -92,11 +92,11 @@ export function summarize(manifest: SkillManifest, digest: string, out: string):
 }
 
 // Prism CLI 0.13 has the building blocks (`resources files upload`, `resources versions create`,
-// `resources apply` save-content / publish-dev, `resources submit` for prod), but the agent-skills
+// `resources apply` save-content / publish-dev, `resources submit` for prod), but the game-skills
 // resource's content schema and Pilot's package format are not agreed, so publishing fails instead of guessing.
 function publish(): never {
   throw new Error(`${PUBLISH_UNSETTLED}. Missing: the package format Pilot loads (file list or archive), `
-    + 'the content schema of the agent-skills Prism resource, and the agreed upload/version/publish sequence. '
+    + 'the content schema of the game-skills Prism resource, and the agreed upload/version/publish sequence. '
     + 'Run without --publish to build the manifest.');
 }
 

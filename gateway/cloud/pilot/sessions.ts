@@ -47,11 +47,11 @@ export interface PilotTurn {
 
 export type PilotSessionGame = { gameId: string; shelfProjectId?: string };
 
-/** OpenGame's game and media Skills package in Prism, pinned to one version per environment. */
+/** OpenGame's game Skills package in Prism, pinned to one version per environment. */
 export type PilotSkills = { resourceId: string; version: string };
 
 /** The Prism resource of OpenGame's Skills package, unless `APP_PILOT_SKILLS_RESOURCE_ID` names another. */
-export const DEFAULT_PILOT_SKILLS_RESOURCE_ID = '3d5e078c-771c-48b2-870a-addb1b5ada7f';
+export const DEFAULT_PILOT_SKILLS_RESOURCE_ID = '01306d95-1eac-45cd-a2f4-35759cd20c0d';
 
 /**
  * Session fields Pilot is adding for OPEND-6188: the Skills package to install and the MCP server the Agent
