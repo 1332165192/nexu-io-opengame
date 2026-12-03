@@ -99,7 +99,44 @@
         ]
       }
     ],
-    "params": [],
+    "params": [
+      {
+        "id": "ship",
+        "label": "Ship speed",
+        "unit": "×",
+        "min": 0.5,
+        "max": 2,
+        "step": 0.1,
+        "default": 1
+      },
+      {
+        "id": "fire",
+        "label": "Fire rate",
+        "unit": "×",
+        "min": 0.5,
+        "max": 3,
+        "step": 0.1,
+        "default": 1
+      },
+      {
+        "id": "comet",
+        "label": "Comet speed",
+        "unit": "×",
+        "min": 0.5,
+        "max": 2,
+        "step": 0.1,
+        "default": 1
+      },
+      {
+        "id": "spawn",
+        "label": "Comet rate",
+        "unit": "×",
+        "min": 0.5,
+        "max": 3,
+        "step": 0.1,
+        "default": 1
+      }
+    ],
     "heroAsset": "interceptor"
   }
 }

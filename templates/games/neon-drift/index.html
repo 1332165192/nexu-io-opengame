@@ -4,7 +4,7 @@
    ?skin=<id> reads the pictures below from skins/<id>/assets/ (a picture the look lacks stays the original),
    and the Studio's remix panel is told when the game is ready, and can start it with og-start. */
 (function () {
-  var cfg = {"skins":["rally","snow","toy"],"files":["player-car.webp","skyline.webp","traffic-amber.webp","traffic-violet.webp"],"keyart":"skyline.webp","hero":{"file":"player-car.webp","name":"player-car","align":"bottom"}};
+  var cfg = {"skins":["rally","snow","toy"],"files":["player-car.webp","skyline.webp","traffic-amber.webp","traffic-violet.webp"],"keyart":"skyline.webp","hero":{"file":"player-car.webp","name":"player-car","align":"bottom"},"params":[["speed",0.5,2,1],["traffic",0.5,3,1],["steer",0.5,2,1],["recharge",0.5,3,1]]};
   var q = new URLSearchParams(location.search).get("skin");
   var skin = q && cfg.skins.indexOf(q) >= 0 ? q : "";
   var src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src"), heroImages = [];
@@ -26,6 +26,13 @@
     });
     if (skin && cfg.keyart) document.write("<style>.keyart{background-image:url('skins/" + skin + "/assets/" + cfg.keyart + "')!important}</style>");
   }
+  // Tunable numbers: the game reads OG_TUNE; the address carries the player's values on load (?speed=1.4),
+  // and the remix panel changes them live with og-tune, without restarting the round.
+  var tune = window.OG_TUNE = {};
+  (cfg.params || []).forEach(function (p) {
+    var v = parseFloat(new URLSearchParams(location.search).get(p[0]));
+    tune[p[0]] = isFinite(v) ? Math.min(p[2], Math.max(p[1], v)) : p[3];
+  });
   if (parent === window) return;
   // The remix panel sometimes loads this frame before it has a size; games that size their canvas from the
   // window then start with NaN and stop. Start over once the frame has been laid out.
@@ -63,6 +70,30 @@
   var running = function () { try { return ["playing", "play", "upgrade"].indexOf(state) >= 0; } catch (e) { return false; } };
   // Only a pause, never a finished round: resuming an ended game would replay its fall.
   var pausedNow = function () { try { return ["paused", "pause"].indexOf(state) >= 0; } catch (e) { return false; } };
+  // In Studio, grabbing a slider takes focus from the game, and these games pause themselves on blur.
+  // Players tune while they play: a number that arrives right after such a blur carries the game on.
+  // Any other blur (another window, a hidden tab) and the panel's own hold keep the game's pause.
+  var blurPaused = false;
+  addEventListener("blur", function (e) {
+    if (e.target !== window) return;
+    blurPaused = running() && !panelHold;
+    if (!blurPaused) return;
+    // The game's own blur pause focuses its menu button. Hiding that focused button on resume would pull focus
+    // into this frame, away from the slider, so the button is not focused for this one pause.
+    var focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function () {};
+    setTimeout(function () { HTMLElement.prototype.focus = focus; }, 0);
+  }, true);
+  // Back in the game, a pause the player then chooses is theirs. (A game focusing its own pause menu is not that.)
+  addEventListener("focus", function (e) { if (e.target === window) blurPaused = false; }, true);
+  var carryOn = function () {
+    if (!blurPaused || panelHold || document.hidden || !pausedNow() || typeof window.resume !== "function") return;
+    blurPaused = false;
+    // resume() may focus the canvas; that would pull focus back from the slider the player is using.
+    var focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function () {};
+    try { window.resume(); } finally { HTMLElement.prototype.focus = focus; }
+  };
   addEventListener("message", function (e) {
     var type = e.data && e.data.type;
     // While the Agent edits a copy the panel asks the game to hold still; games with their own pause() follow.
@@ -70,6 +101,19 @@
     // A start asked for while the panel holds the game waits for og-resume.
     if (type === "og-pause") { panelHold = true; if (!heldByPanel && running() && typeof window.pause === "function") { window.pause(); heldByPanel = !running(); } return; }
     if (type === "og-resume") { panelHold = false; if (heldByPanel && !running()) (typeof window.resume === "function" ? window.resume : window.pause)(); heldByPanel = false; if (startWanted) later(go); return; }
+    if (type === "og-tune" && e.data.params && typeof e.data.params === "object") {
+      (cfg.params || []).forEach(function (p) {
+        var v = Number(e.data.params[p[0]]), old = tune[p[0]];
+        if (!isFinite(v)) return;
+        v = Math.min(p[2], Math.max(p[1], v));
+        if (v === old) return;
+        tune[p[0]] = v;
+        // Numbers a game only reads at the start of a round (a time limit) get the difference applied right away.
+        if (typeof window.__ogTuned === "function") window.__ogTuned(p[0], old, v);
+        carryOn();
+      });
+      return;
+    }
     if (type === "og-asset" && cfg.hero && e.data.name === cfg.hero.name && typeof e.data.src === "string") {
       swapHero(e.data.src);
       // Picking a hero in the panel takes focus from the game, and these games pause themselves on blur;
@@ -101,10 +145,10 @@ const CFG={"title": "Neon Drift", "accent": "#99eceb", "number": "03", "category
 
 let lane,speed,distance,cars,spawnTimer,boostFuel,best=0,roll,roadTime,nearMiss;
 function reset(){lane=0;speed=0;distance=0;cars=[{lane:-.62,z:.82,type:0,passed:false},{lane:.62,z:.98,type:1,passed:false}];spawnTimer=2;boostFuel=1;roll=0;roadTime=0;nearMiss=0}
-function action(k){if(k==='press'&&state==='playing'){lane=clamp(lane+(pointer.x<W/2?-.62:.62),-.7,.7)}}
+function action(k){if(k==='press'&&state==='playing'){lane=clamp(lane+(pointer.x<W/2?-.62:.62)*OG_TUNE.steer,-.7,.7)}}
 function project(l,z){const s=Math.pow(Math.max(0,1-z),2);return{x:W/2+l*(W*.65*s+W*.012),y:H*.42+H*.62*s,s}}
-function update(dt){const steer=Number(keys.has('arrowright')||keys.has('d'))-Number(keys.has('arrowleft')||keys.has('a'));lane=clamp(lane+steer*dt*1.15,-.72,.72);roll+=(steer*.065-roll)*(1-Math.exp(-dt*9));const boost=(keys.has('arrowup')||keys.has('w')||keys.has(' '))&&boostFuel>.01;boostFuel=clamp(boostFuel+(boost?-.25:.12)*dt,0,1);const target=boost?1:.72;speed+=(target-speed)*(1-Math.exp(-dt*1.3));distance+=speed*dt*.055;roadTime+=dt*speed*1.3;nearMiss=Math.max(0,nearMiss-dt);spawnTimer-=dt;if(spawnTimer<=0){spawnTimer=rand(1.25,2);cars.push({lane:[-.62,0,.62][Math.floor(rand(0,3))],z:1,type:Math.random()<.5?0:1,passed:false})}
-for(const car of cars){car.z-=dt*(.1+speed*.15);if(car.z<.045&&car.z>-.07){const delta=Math.abs(car.lane-lane);if(delta<.23){burst(project(lane,0).x,H*.86,'#ffc087',45,300);flash=1;best=Math.max(best,distance);end(`${distance.toFixed(2)} km driven · best ${best.toFixed(2)} km. There is always another midnight.`);break}else if(!car.passed){car.passed=true;if(delta<.49){nearMiss=1.2;boostFuel=clamp(boostFuel+.12,0,1);floatText(W/2,H*.35,'CLOSE CALL + BOOST','#99eff0');tone(780,.15,'triangle',.05,1100)}}} }cars=cars.filter(car=>car.z>-.16);if(boost&&Math.random()<.5)burst(project(lane,0).x,H*.94,'#8af3f2',1,80)}
+function update(dt){const steer=Number(keys.has('arrowright')||keys.has('d'))-Number(keys.has('arrowleft')||keys.has('a'));lane=clamp(lane+steer*dt*1.15*OG_TUNE.steer,-.72,.72);roll+=(steer*.065-roll)*(1-Math.exp(-dt*9));const boost=(keys.has('arrowup')||keys.has('w')||keys.has(' '))&&boostFuel>.01;boostFuel=clamp(boostFuel+(boost?-.25:.12*OG_TUNE.recharge)*dt,0,1);const target=boost?1:.72;speed+=(target-speed)*(1-Math.exp(-dt*1.3));distance+=speed*dt*.055*OG_TUNE.speed;roadTime+=dt*speed*1.3*OG_TUNE.speed;nearMiss=Math.max(0,nearMiss-dt);spawnTimer-=dt;if(spawnTimer<=0){spawnTimer=rand(1.25,2)/OG_TUNE.traffic;cars.push({lane:[-.62,0,.62][Math.floor(rand(0,3))],z:1,type:Math.random()<.5?0:1,passed:false})}
+for(const car of cars){car.z-=dt*(.1+speed*.15)*OG_TUNE.speed;if(car.z<.045&&car.z>-.07){const delta=Math.abs(car.lane-lane);if(delta<.23){burst(project(lane,0).x,H*.86,'#ffc087',45,300);flash=1;best=Math.max(best,distance);end(`${distance.toFixed(2)} km driven · best ${best.toFixed(2)} km. There is always another midnight.`);break}else if(!car.passed){car.passed=true;if(delta<.49){nearMiss=1.2;boostFuel=clamp(boostFuel+.12,0,1);floatText(W/2,H*.35,'CLOSE CALL + BOOST','#99eff0');tone(780,.15,'triangle',.05,1100)}}} }cars=cars.filter(car=>car.z>-.16);if(boost&&Math.random()<.5)burst(project(lane,0).x,H*.94,'#8af3f2',1,80)}
 function quad(a,b,c,d,color){ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.lineTo(c.x,c.y);ctx.lineTo(d.x,d.y);ctx.fill()}
 function draw(){ctx.drawImage(images.city,0,0,W,H*.61);ctx.fillStyle='#090e23';ctx.fillRect(0,H*.42,W,H*.58);const road=ctx.createLinearGradient(0,H*.42,0,H);road.addColorStop(0,'#32233c');road.addColorStop(1,'#14162a');quad(project(-1,0),project(1,0),project(1,1),project(-1,1),road);
 for(let i=0;i<45;i++){const z0=i/45,z1=(i+1)/45;const a=project(-1,z0),b=project(-1,z1),c=project(1,z0),d=project(1,z1);const on=Math.floor(i-roadTime*22)%3===0;line(a.x,a.y,b.x,b.y,'#ff7695',2+a.s*4);line(c.x,c.y,d.x,d.y,'#66e5e4',2+a.s*4);for(const side of [-1,1]){const p=project(side*1.12,z0),q=project(side*1.12,z1);line(p.x,p.y,q.x,q.y,'#382a4f',1+a.s*6);if(i%3===0){line(p.x,p.y,p.x,p.y-55*a.s,'#9cc9ed',1+a.s*3);glow(p.x,p.y-55*a.s,18*a.s+1,'#9deafa44')}}if(on)for(const l of [-.33,.33]){const p=project(l,z0),q=project(l,z1);line(p.x,p.y,q.x,q.y,'#b3a9be99',1+a.s*3)}if(i%2===0)line(a.x,a.y,c.x,c.y,'#f08cbc08',1)}
