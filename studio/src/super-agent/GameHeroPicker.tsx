@@ -139,20 +139,21 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
     setMissed(false);
     autoClosedRef.current = false;
     setDrawing('checking');
-    // A result for a game the player has since left (even if they came back) is dropped.
+    // A result for a game the player has since left (even if they came back) is dropped, and only the current
+    // run may change the drawing state: an old run ending must not clear a newer one's progress.
     const askedFor = gameId;
     const run = ++runRef.current;
     const stale = () => runRef.current !== run;
     // DEV ONLY: `?remixSignedOut=1` / `?remixPlan=free` preview the account steps without changing the account.
     const forced = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
     let setup: Awaited<ReturnType<typeof heroDrawSetup>>;
-    try { setup = await heroDrawSetup(); } catch { if (stale()) setDrawing('idle'); else showFailure('failed'); return; }
-    if (stale()) { setDrawing('idle'); return; }
+    try { setup = await heroDrawSetup(); } catch { if (!stale()) showFailure('failed'); return; }
+    if (stale()) return;
     const account = forced?.has('remixSignedOut') ? 'sign-in' : forced?.get('remixPlan') ? 'upgrade' : setup.account;
     if (account === 'sign-in') { showGate('sign_in'); return; }
     if (account === 'upgrade') {
       const plan = forced?.get('remixPlan') ?? (await gatewayRequest<AccountSummary>('settings/account').catch(() => null))?.plan;
-      if (stale()) { setDrawing('idle'); return; }
+      if (stale()) return;
       showGate((plan ?? '').toLowerCase() === 'go' ? 'upgrade_go' : 'upgrade_free');
       return;
     }
@@ -185,7 +186,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
       showFailure(reason === 'timeout' ? 'timeout' : 'failed');
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
-      setDrawing(current => (current === 'busy' ? 'idle' : current));
+      if (!stale()) setDrawing(current => (current === 'busy' ? 'idle' : current));
     }
   }, [game, gameId, setHero, showFailure, showGate, skin.name, t, template.id]);
 

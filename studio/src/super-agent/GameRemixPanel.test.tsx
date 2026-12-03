@@ -269,6 +269,26 @@ describe('GameRemixPanel', () => {
     expect(q('remix-hero-drawn')).toBeNull();
   });
 
+  it("keeps a new game's drawing in progress when the old game's drawing ends late", async () => {
+    draw.setup.account = undefined;
+    let failOld!: (error: Error) => void;
+    const old = new Promise((_resolve, reject) => { failOld = reject; });
+    const heroDrawing = await import('../motion/game/heroDrawing');
+    vi.mocked(heroDrawing.drawHero)
+      .mockImplementationOnce(async () => old as never)
+      .mockImplementationOnce(async () => new Promise(() => {}) as never);
+    show({});
+    await askForHero();
+    show({ gameId: 'gold-miner-copy' });
+    await flush();
+    await act(async () => { q('remix-hero-generate')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
+    expect(q('remix-hero-drawing')).toBeTruthy();
+    failOld(new Error('provider error'));
+    await flush();
+    expect(q('remix-hero-drawing')).toBeTruthy();
+    expect(q('remix-hero-failed')).toBeNull();
+  });
+
   it('shows nothing for a refusal that comes back after the player stopped the drawing', async () => {
     draw.setup.account = undefined;
     let fail!: (error: Error) => void;
