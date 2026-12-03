@@ -542,6 +542,10 @@ describe('gamePublishStore', () => {
     expect(agentPayload.hiddenInstructions).toContain('openmotion_read_workflow(workflow="game", section="playable")');
     expect(agentPayload.hiddenInstructions).toContain('Target ad network spec — Mintegral');
     expect(agentPayload.hiddenInstructions).toContain('Store links provided: iOS=https://apps.apple.com/app/id1');
+    expect(agentPayload.hiddenInstructions).toContain('open mintegral-preview');
+    expect(agentPayload.hiddenInstructions).toContain('https://www.playturbo.com/review');
+    expect(agentPayload.hiddenInstructions).toContain('Mode A');
+    expect(agentPayload.hiddenInstructions).toContain('Mode B');
     expect(agentPayload.hiddenInstructions).toContain('publish-portal.mjs open mintegral');
   });
 

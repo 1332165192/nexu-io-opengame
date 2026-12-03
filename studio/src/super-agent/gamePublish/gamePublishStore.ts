@@ -360,6 +360,21 @@ function playablePortalTarget(network?: PlayableNetwork): string | undefined {
   return network.id === 'google' ? 'google-ads' : network.id;
 }
 
+function playablePreviewGuidance(network?: PlayableNetwork): string {
+  switch (network?.id) {
+    case 'mintegral':
+      return 'Mode A (default for testing/verifying or when the user has no B2B advertiser account): open Mintegral/Mindworks Playturbo zero-login official validator via `node skills/openmotion-game/scripts/publish-portal.mjs open mintegral-preview` (https://www.playturbo.com/review) to upload the ZIP and verify gameReady/gameEnd/install green checks without corporate docs.';
+    case 'applovin':
+      return 'Mode A (default for testing/verifying or when the user has no B2B advertiser account): open AppLovin zero-login Playable Preview via `node skills/openmotion-game/scripts/publish-portal.mjs open applovin-preview` (https://p.applov.in/playablePreview) to upload the HTML and verify orientation & CTA.';
+    case 'google':
+      return 'Mode A (default for testing/verifying or when the user has no B2B advertiser account): open Google HTML5 Validator via `node skills/openmotion-game/scripts/publish-portal.mjs open google-ads-preview` (https://h5validator.appspot.com/adwords/asset) to upload the ZIP and verify ExitApi & spec compliance.';
+    case 'meta':
+      return 'Mode A (default for testing/verifying or when the user has no B2B advertiser account): use Meta Playable Preview (https://developers.facebook.com/tools/playable-preview/, personal Facebook login works with no business license needed).';
+    default:
+      return 'Mode A (default for testing/verifying or when the user has no B2B advertiser account): prefer an official free zero-login playable validator first (e.g. `open mintegral-preview`, `open applovin-preview`, or `open google-ads-preview`) instead of funneling the user into a corporate advertiser signup.';
+  }
+}
+
 function playablePortalCommand(network?: PlayableNetwork): string {
   const portal = playablePortalTarget(network);
   if (!portal) return 'node skills/openmotion-game/scripts/publish-portal.mjs open <network>';
@@ -439,7 +454,9 @@ function buildPlayableSkillInstructions(
     lines.push(
       `Auto-complete all required hooks and container rules for ${networkLabel} directly in the game files (Mintegral: call window.gameReady?.(), window.gameEnd?.(), window.gameRetry?.(), and window.install() without mraid.js; TikTok / Pangle: include lowercase https://sf16-muse-va.ibytedtos.com/obj/union-fe-nc-i18n/playable/sdk/playable-sdk.js, config.json orientation, and window.openAppStore?.() without mraid.js; AppLovin / Unity / Liftoff / MRAID: wire mraid.open(url) with Liftoff mraidReady && mraidViewable dual-gate and keep mraid.js omitted on Unity; Meta / Moloco: wire FbPlayableAd.onCTAClick() without mraid.js or Moloco XMLHttpRequest; Google Ads: wire ExitApi.exit(), exitapi.js, and ad.orientation meta).`,
       `Build and verify the compliant local deliverable via ${classicExportUrl} (do not pack raw /files — ?bundle=classic materializes AI _shared-assets/ and compiles ESM/importmap into classic IIFE scripts; produce the network's single HTML or ZIP file such as ${slug}-${network?.id ?? 'playable'}.${network?.id === 'google' || network?.id === 'tiktok' ? 'zip' : 'html'}, switching Meta 2–5 MB to ZIP automatically, with zero unresolved /motion-api/ paths and size under limit).`,
-      `Once the local playable package passes checks, proactively offer to open ${network ? network.console.label : 'the ad network console'} in a visible persistent Chrome window via \`${portalCmd}\` to inspect the upload page, fill creative fields, and upload the local package for the user.`,
+      `Two-Mode Portal Rule (NEVER funnel users who only want to test or lack a B2B ad account into a corporate business-license signup page like adv.mintegral.com/cn/signup):`,
+      `- ${playablePreviewGuidance(network)}`,
+      `- Mode B (production ad-campaign upload): ONLY open ${network ? network.console.label : 'the B2B ad network console'} in a visible persistent Chrome window via \`${portalCmd}\` AFTER confirming the user already holds an active advertiser account on that network, then inspect the upload page, fill creative fields, and upload the local package.`,
       'Human-in-the-loop guardrails for publish-portal.mjs: never ask for or fill passwords, SMS codes, or cookies; pause immediately whenever login or CAPTCHA/anti-bot verification appears so the user completes it in Chrome; and always stop before clicking final launch, publish, submit, agreement, payment, or delete confirmation so the user reviews and confirms personally.',
     );
   }
