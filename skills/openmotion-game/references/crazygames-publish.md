@@ -12,22 +12,39 @@ Official documentation (verified 2026-12-02):
 
 ## Basic Launch vs Full Launch
 
-| Dimension | Basic Launch (Soft Test) | Full Launch (Monetized Global Release) |
+| Dimension | Basic Launch (Mandatory First Stage) | Full Launch (Monetized Global Release) |
 | --- | --- | --- |
-| Purpose | 7–21 day traffic evaluation (auto-completes after ≥7 days and 500+ plays) | Permanent global catalog release after CrazyGames QA approval |
-| CrazyGames SDK v3 | **Optional** (ship clean HTML5 build immediately) | **Mandatory** (`init`, lifecycle hooks, settings mute sync, video ads) |
-| Monetization | Ads disabled by platform during test | Midgame & rewarded video ads enabled (optional IAP via Xsolla) |
-| Max total ZIP size | **≤ 50 MB** (strict limit without SDK) | **≤ 250 MB** total (initial download **≤ 50 MB**, **≤ 20 MB** for mobile homepage) |
+| Purpose | 7–21 day soft launch test (auto-completes after ≥7 days and 500+ plays) | Permanent global catalog release after CrazyGames QA approval |
+| CrazyGames SDK v3 | **Not required** (default fast path for brand-new titles) | **Mandatory** (`init`, lifecycle hooks, settings mute sync, video ads) |
+| Monetization | **`Ads are not allowed in basic launch`** (zero SDK ad hooks, external ads, or external logins) | Midgame & rewarded video ads enabled (optional IAP via Xsolla) |
+| Max build size | **≤ 50 MB** (pure HTML5 unzipped folder, no SDK) | **≤ 250 MB** total (initial download **≤ 50 MB**, **≤ 20 MB** for mobile homepage) |
 | Max file count | **≤ 1,500 files** | **≤ 1,500 files** |
+
+**Official 2-Stage Launch Rule (Basic Launch FIRST for every new game):** CrazyGames requires every brand-new title to pass **Basic Launch** first (7–21 day soft launch test; no SDK required, **`Ads are not allowed in basic launch`**, pure HTML5 unzipped folder `≤ 50 MB`, zero external ads and zero external logins). Only add `crazygames-sdk-v3.js` + `requestAd('midgame' | 'rewarded')` when the user explicitly asks for **Full Launch / SDK v3 monetization** (or clicks an SDK v3 assist button) or is upgrading a game that has already graduated from Basic Launch. When the user picks CrazyGames on a brand-new title without explicitly asking for ads or Full Launch, default to the fast **Basic Launch** path: export a clean SDK-free, ad-free HTML5 build (`≤ 50 MB`) and upload the unzipped folder via `input[webkitdirectory]` without adding SDK ad hooks that could conflict with Basic Launch.
 
 ## Technical & Package Requirements
 
-1. **Root `index.html` layout:** Place `index.html` directly at the ZIP archive root (not wrapped inside a top-level subdirectory).
+1. **Root `index.html` layout:** Place `index.html` directly at the unzipped build/archive root (not wrapped inside a top-level subdirectory).
 2. **Relative paths only:** All HTML, CSS, JS, JSON, image, audio, and 3D asset references must resolve cleanly inside the unzipped root (`./_shared-assets/...`, `./assets/...`). Never leave leading-slash host paths (`/assets/...`) or Studio URLs (`/motion-api/assets/...`, `/motion-api/games/.../play/...`, `localhost`, `127.0.0.1`).
 3. **Build from `/export`, never raw files:** Studio's CrazyGames package builder (and manual CLI packaging) must fetch `/motion-api/games/:id/export` so workspace library media are bundled under `_shared-assets/` and Studio URLs are rewritten automatically. Remove export-injected local-run helpers (`serve.mjs`, `Start-Mac.command`, `Start-Windows.bat`, `PLAY-README.txt`) unless the game itself ships a file at that path in `/files`, and exclude Studio metadata (`game.json`, `publish/`, `design/`, `trailer/`, `wechat-minigame/`, `assets/playtests/`).
-4. **No competing portal links or broken offline behavior:** Remove outbound links/logos pointing to other web portals, avoid blocking alerts (`alert`/`confirm`/`prompt`), and ensure audio starts only after a player gesture.
+4. **No competing portal links, external ads/logins, or broken offline behavior:** Remove outbound links/logos pointing to other web portals, remove third-party ad scripts and external logins, avoid blocking alerts (`alert`/`confirm`/`prompt`), and ensure audio starts only after a player gesture.
 
-## CrazyGames SDK v3 Integration Recipe
+## Official Store Cover Images & Preview Videos (Step 3 Details)
+
+Keep every Step 3 store-media spec inline here so zero `webSearch` calls are needed:
+
+- **3 Mandatory Cover Images:**
+  - **Landscape (`16:9`):** **`1920 × 1080`**
+  - **Portrait (`2:3`):** **`800 × 1200`**
+  - **Square (`1:1`):** **`800 × 800`**
+- **2 Preview Videos** (Landscape `16:9` 1080p + Portrait `2:3` 1080p):
+  - **Duration:** **`15–20 seconds` max** (clips longer than 20 s get auto-trimmed by CrazyGames).
+  - **File size:** **`≤ 50 MB`** each.
+  - **Composition & audio rules:** **muted / zero audio track**, no black bars, no default mouse cursor, no promotional text like `"Play Now"`, and an opening frame matching the static cover image for a seamless hover-to-play transition.
+
+## CrazyGames SDK v3 Integration Recipe (Full Launch Only)
+
+Apply this recipe **only** when the user explicitly requests **Full Launch / SDK v3 monetization** (or clicked an SDK v3 assist button, or is upgrading a game that already passed Basic Launch). Skip SDK ad hooks for brand-new Basic Launch submissions.
 
 Add the official v3 SDK script inside `<head>` of `index.html` (before game boot modules):
 
@@ -236,7 +253,7 @@ Live-verified portal rules (tested directly on `developer.crazygames.com/submit`
 When the user picks **CrazyGames** or asks to package, integrate SDK v3, or publish to CrazyGames:
 
 1. **Launch portal Chrome immediately:** Run `publish-portal.mjs open crazygames` first. Pause for login/CAPTCHA (`wait-login crazygames --timeout 180`), and if `"Before you submit"` appears, immediately output the 3-line summary for its 6 checkboxes.
-2. **Inspect & adapt project on demand:** Call `openmotion_game_get` and `openmotion_game_read_file` on `index.html` and JS entries. Keep Basic Launch SDK-free only when the user specifically wants a quick no-SDK test `≤ 50 MB`; wire `crazygames-sdk-v3.js` + defensive `cgSdk.js` for Full Launch monetization when requested or partial hooks exist. Keep `/motion-api/assets/.../media` literals intact, fix any leading-slash `/assets/...` paths to `./...`, run `openmotion_game_validate` + `openmotion_game_playtest`, update English metadata via `openmotion_game_update_meta`, and restore status via `openmotion_game_set_status("ready")`.
-3. **Export via HTTP `GET` into BOTH clean staging folder AND backup ZIP:** Fetch `<origin>/motion-api/games/<gameId>/export` using HTTP **`GET`** (never `HEAD` / `curl --head`, never raw `/files`; stop on `413` to compress media non-destructively). Unzip into a clean folder, delete export-injected helpers (`serve.mjs`, `Start-Mac.command`, `Start-Windows.bat`, `PLAY-README.txt`) absent from `GET <origin>/motion-api/games/<gameId>/files`, prune Studio folders (`game.json`, `publish/`, `design/`, `trailer/`, `wechat-minigame/`, `assets/playtests/`), verify root `index.html` + `≤ 1,500` files + `≤ 50 MB` Basic (`≤ 250 MB` Full), keep this unzipped folder ready for `input[webkitdirectory]`, and also save `<slug>-crazygames.zip` locally as archive/QA backup alongside local cover artwork (`cover.png`) and prepared English `Title` (`≤ 35` chars), `Description`, `Tags`, and `Controls`.
+2. **Inspect & default to Basic Launch for brand-new titles:** Call `openmotion_game_get` and `openmotion_game_read_file` on `index.html` and JS entries. For a brand-new title where the user did not explicitly request ads or Full Launch (and did not click an SDK v3 assist button), default to the fast **Basic Launch** path: clean SDK-free, ad-free HTML5 build (`≤ 50 MB`, zero external ads or external logins; skip unnecessary SDK ad hooks since `Ads are not allowed in basic launch`). Wire `crazygames-sdk-v3.js` + defensive `cgSdk.js` **only** when the user explicitly requests **Full Launch / SDK v3 monetization**, clicked the SDK v3 assist button, or is upgrading a game that already passed Basic Launch. Keep `/motion-api/assets/.../media` literals intact, fix any leading-slash `/assets/...` paths to `./...`, run `openmotion_game_validate` + `openmotion_game_playtest`, update English metadata via `openmotion_game_update_meta`, and restore status via `openmotion_game_set_status("ready")`.
+3. **Export via HTTP `GET` into BOTH clean staging folder AND backup ZIP:** Fetch `<origin>/motion-api/games/<gameId>/export` using HTTP **`GET`** (never `HEAD` / `curl --head`, never raw `/files`; stop on `413` to compress media non-destructively). Unzip into a clean folder, delete export-injected helpers (`serve.mjs`, `Start-Mac.command`, `Start-Windows.bat`, `PLAY-README.txt`) absent from `GET <origin>/motion-api/games/<gameId>/files`, prune Studio folders (`game.json`, `publish/`, `design/`, `trailer/`, `wechat-minigame/`, `assets/playtests/`), verify root `index.html` + `≤ 1,500` files + `≤ 50 MB` Basic (`≤ 250 MB` Full), keep this unzipped folder ready for `input[webkitdirectory]`, and also save `<slug>-crazygames.zip` locally as archive/QA backup alongside prepared Step 3 store media (`1920 × 1080` 16:9, `800 × 1200` 2:3, `800 × 800` 1:1 covers; optional muted 15–20 s `≤ 50 MB` 1080p landscape + portrait preview videos with zero audio track, no black bars/cursor/`"Play Now"`, opening frame matching static cover) and English `Title` (`≤ 35` chars), `Description`, `Tags`, and `Controls`.
 4. **Drive `/submit` in exact reset-safe order & run Step 2 QA:** Using `--ref` / `role` / `value` from `inspect crazygames`, fill `Game name*`, open `[role="combobox"]` and select **`HTML5`** **before** setting save-progress radio (`NOTNEEDED` / `SDKPS` / `LOCALSTORAGE`) and checkboxes (`Mobile support`, `CrazyGames SDK mute`), upload the **unzipped build folder** via `--selector 'input[webkitdirectory]' --file "<unzippedFolder>"` (never `.zip`), click `Preview` (`预览`), trigger Play briefly in QA preview so `First gameplay start` turns `Yes (automatic)`, and click `Continue` to reach `QA Results`.
-5. **Pause cleanly on `QA Results` (never auto-attest or submit):** Report measured size, file count, SDK v3 status, QA automatic checks, and prepared English metadata, then ask the user to review `QA Results`, tick the confirmation checkbox, and proceed to Step 3 Details / Step 4 Submit (replying `"已继续"` if they want you to auto-upload the 3 covers, preview videos, and English metadata in Step 3). Never fabricate portal actions.
+5. **Pause cleanly on `QA Results` (never auto-attest or submit):** Report measured size, file count, launch stage (`Basic Launch` SDK-free vs `Full Launch` SDK v3), QA automatic checks, and prepared English metadata, then ask the user to review `QA Results`, tick the confirmation checkbox, and proceed to Step 3 Details / Step 4 Submit (replying `"已继续"` if they want you to auto-upload the 3 covers [`1920 × 1080`, `800 × 1200`, `800 × 800`], muted 15–20 s preview videos, and English metadata in Step 3). Never fabricate portal actions.

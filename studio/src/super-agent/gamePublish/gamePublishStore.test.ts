@@ -941,6 +941,11 @@ describe('gamePublishStore', () => {
     expect(autoPayload.hiddenInstructions).toContain('HTTP GET');
     expect(autoPayload.hiddenInstructions).toContain('Submit for review');
     expect(autoPayload.hiddenInstructions).toContain('SAFETY_STOP_FINAL_SUBMIT');
+    expect(autoPayload.hiddenInstructions).toContain('Ads are not allowed in basic launch');
+    expect(autoPayload.hiddenInstructions).toContain('1920 × 1080');
+    expect(autoPayload.hiddenInstructions).toContain('800 × 1200');
+    expect(autoPayload.hiddenInstructions).toContain('800 × 800');
+    expect(autoPayload.hiddenInstructions).toContain('muted / zero audio track');
     await settle();
 
     const session = gamePublishSessionFor(input.artifactId)!;
