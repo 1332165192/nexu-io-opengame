@@ -90,6 +90,18 @@ export async function listGrantedCloudModels(client: PilotClient, signal?: Abort
   }
 }
 
+/**
+ * Whether a cloud model takes images, by the `inputModalities` Pilot lists for it (SDK 0.3.0). A model that does
+ * not list them takes text only.
+ */
+export async function cloudModelAcceptsImages(client: Pick<PilotClient, 'listModels'>, value: string, signal?: AbortSignal): Promise<boolean> {
+  const model = splitModelValue(value);
+  if (!model) return false;
+  const deadline = AbortSignal.timeout(3_000);
+  const { models } = await client.listModels(signal ? AbortSignal.any([signal, deadline]) : deadline);
+  return models.some(item => item.provider === model.provider && item.id === model.id && Boolean(item.inputModalities?.includes('image')));
+}
+
 async function pilotModelSource(signal: AbortSignal): Promise<{ models: unknown }> {
   const client = pilotClient();
   if (!client) throw new Error('Pilot is not configured (set PILOT_URLS)');

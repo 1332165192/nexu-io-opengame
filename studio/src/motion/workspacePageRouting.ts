@@ -151,8 +151,6 @@ export function readWorkspacePage(search: string, hash = '', pathname = '', capa
   const studio = landing ? sceneDestination(landing, null, model)
     : studioKind ? { ...studioDestination(studioKind, extendedSoundTab?.backingScene ?? sceneId, model, capabilities), ...(home ? { home: true as const } : {}), ...(isAudioTab ? { mediaTab: true as const } : {}) } : null;
   const specialty = studio ? null : collection ?? null;
-  const gameId = specialty?.id === 'game' ? query.get('game') || null : null;
-  const gameTemplates = specialty?.id === 'game' && !gameId && query.get('view') === 'templates';
   const community = exploreCommunities.find(item => item.id === query.get('community'))?.id ?? null;
   const medium = (['image', 'video', 'audio'] as const).find(value => value === query.get('medium')) ?? null;
   const skill = query.get('skill') || null;
@@ -173,6 +171,10 @@ export function readWorkspacePage(search: string, hash = '', pathname = '', capa
   const rawSuperAgentDesignModule = page === 'agent' && superAgentMode === 'design' ? query.get('scene') : null;
   const superAgentDesignModule: SuperAgentDesignModuleId | null =
     isSuperAgentDesignModule(rawSuperAgentDesignModule) ? rawSuperAgentDesignModule : null;
+  const gameId = (specialty?.id === 'game' || (page === 'agent' && superAgentMode === 'game'))
+    ? query.get('game') || null
+    : null;
+  const gameTemplates = specialty?.id === 'game' && !gameId && query.get('view') === 'templates';
   // Hubs have no index page of their own: Explore lists them, so a bare or unknown hub URL lands there.
   const modelHub = page === 'model-hub' ? resolveModelHubRoute(query.get('hub')) : null;
   const modelHubIndex = page === 'model-hub' && !modelHub;
@@ -247,7 +249,9 @@ export function workspacePageHref(
     page.modelOverview = patch.modelOverview ?? null;
     page.modelHub = patch.modelHub ?? null;
     page.specialty = patch.specialty ?? null;
-    page.gameId = page.specialty?.id === 'game' ? (patch.gameId ?? null) : null;
+    page.gameId = (page.specialty?.id === 'game' || (page.superAgent && page.superAgentMode === 'game'))
+      ? (patch.gameId ?? null)
+      : null;
     page.gameTemplates = patch.gameTemplates;
     page.assets = Boolean(patch.assets);
     page.skills = Boolean(patch.skills);
@@ -257,12 +261,15 @@ export function workspacePageHref(
     if ('soundTab' in patch) {
       page.soundTab = page.studio?.studio.id === 'sound' && !page.studio.landing && isExtendedSoundTab(patch.soundTab) ? patch.soundTab : null;
     }
-    if ('gameId' in patch) {
-      page.gameId = page.specialty?.id === 'game' ? (patch.gameId ?? null) : null;
-    }
     if ('superAgentMode' in patch) {
       page.superAgentMode = page.superAgent ? (patch.superAgentMode ?? null) : null;
       if (page.superAgentMode !== 'design') page.superAgentDesignModule = null;
+      if (page.superAgentMode !== 'game' && page.specialty?.id !== 'game') page.gameId = null;
+    }
+    if ('gameId' in patch) {
+      page.gameId = (page.specialty?.id === 'game' || (page.superAgent && page.superAgentMode === 'game'))
+        ? (patch.gameId ?? null)
+        : null;
     }
     if ('superAgentDesignModule' in patch) {
       page.superAgentDesignModule = page.superAgent && page.superAgentMode === 'design'
@@ -270,7 +277,12 @@ export function workspacePageHref(
         : null;
     }
   }
-  if (current.specialty?.id === 'game' || page.specialty?.id === 'game') {
+  if (
+    current.specialty?.id === 'game'
+    || page.specialty?.id === 'game'
+    || (current.superAgent && current.superAgentMode === 'game')
+    || (page.superAgent && page.superAgentMode === 'game')
+  ) {
     url.searchParams.delete('game');
     if (url.searchParams.get('view') === 'templates') url.searchParams.delete('view');
   }
@@ -292,6 +304,9 @@ export function workspacePageHref(
     if (page.superAgentMode) url.searchParams.set('mode', page.superAgentMode);
     if (page.superAgentMode === 'design' && page.superAgentDesignModule) {
       url.searchParams.set('scene', page.superAgentDesignModule);
+    }
+    if (page.superAgentMode === 'game' && page.gameId) {
+      url.searchParams.set('game', page.gameId);
     }
   } else if (page.cinemaLanding) {
     url.pathname = '/cinema';

@@ -26,6 +26,7 @@ export interface GamePlayEntryResolution {
   readonly id: string;
   readonly kind: GamePlayKind;
   readonly revision: string;
+  readonly templatePublicationId?: string;
   readonly workspaceId?: string;
   readonly ownerUserId?: string;
   readonly title?: string;
@@ -94,6 +95,14 @@ export interface ShelfGameFilePort {
   list(projectId: string, prefix?: string): Promise<readonly ShelfGameFileStat[]>;
 }
 
+export interface GameTemplateSearchExternal {
+  readonly url: string;
+  readonly author: string;
+  readonly postUrl: string;
+  readonly model: string;
+  readonly embeddable: boolean;
+}
+
 export interface GameTemplateSearchRecord {
   readonly id: string;
   readonly title: string;
@@ -104,6 +113,8 @@ export interface GameTemplateSearchRecord {
   readonly tags?: readonly string[];
   readonly listed: boolean;
   readonly source: 'template' | 'community';
+  readonly templatePublicationId?: string;
+  readonly external?: GameTemplateSearchExternal;
   readonly i18n?: Readonly<Record<string, { title?: string; description?: string }>>;
   readonly plays?: number;
   readonly likes?: number;

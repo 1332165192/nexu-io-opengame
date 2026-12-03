@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   CloudTurnError,
+  cloudModelAcceptsImages,
   createCloudModelReader,
   normalizeModelList,
   resolveCloudTurnModel,
@@ -151,5 +152,19 @@ describe('cloud turn model', () => {
   it('lets the user pick again when no session was created yet', async () => {
     const chat = { runtimeId: PILOT_RUNTIME_ID, model: 'vela/claude-haiku-5.5' };
     assert.equal(await resolveCloudTurnModel(chat, { model: 'vela/claude-sonnet-5.5' }, PILOT_RUNTIME_ID, load(MODELS)), 'vela/claude-sonnet-5.5');
+  });
+});
+
+describe('cloud model image input', () => {
+  it('reads whether a model takes images from Pilot\'s input modalities; a model without them takes text only', async () => {
+    const client = {
+      async listModels() {
+        return { models: [{ ...HAIKU, inputModalities: ['text' as const, 'image' as const] }, SONNET] };
+      },
+    };
+    assert.equal(await cloudModelAcceptsImages(client, 'vela/claude-haiku-5.5'), true);
+    assert.equal(await cloudModelAcceptsImages(client, 'vela/claude-sonnet-5.5'), false);
+    assert.equal(await cloudModelAcceptsImages(client, 'vela/missing'), false);
+    assert.equal(await cloudModelAcceptsImages(client, 'not-a-model-value'), false);
   });
 });

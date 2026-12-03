@@ -27,6 +27,10 @@ import {
 } from './campaignAttribution';
 import { useCheckoutReturnRefresh } from './entitlementAttribution';
 import {
+  ENTITLEMENT_MODAL_OPEN_EVENT,
+  isEntitlementModalOpen,
+} from './entitlementModalBus';
+import {
   MAGI2_MODAL_OPEN_EVENT,
   isMagi2ModalOpen,
   shouldSkipExploreHeroIntro,
@@ -446,6 +450,8 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
     shouldSkipExploreHeroIntro()
   ));
   const [magi2ModalOpen, setMagi2ModalOpen] = useState(() => isMagi2ModalOpen());
+  const [entitlementModalOpen, setEntitlementModalOpen] = useState(() => isEntitlementModalOpen());
+  const blockingModalOpen = magi2ModalOpen || entitlementModalOpen;
   const [collapsed, setCollapsed] = useState(startedCollapsed);
   const collapsedRef = useRef(collapsed);
   collapsedRef.current = collapsed;
@@ -490,6 +496,18 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
     return () => window.removeEventListener(MAGI2_MODAL_OPEN_EVENT, onModalChange);
   }, []);
 
+  // Pause background 3D corridor rendering while the entitlement/login modal covers the viewport.
+  useEffect(() => {
+    const syncEntitlementOpen = (open: boolean) => setEntitlementModalOpen(open);
+    syncEntitlementOpen(isEntitlementModalOpen());
+    const onEntitlementChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ open?: boolean }>).detail;
+      syncEntitlementOpen(typeof detail?.open === 'boolean' ? detail.open : isEntitlementModalOpen());
+    };
+    window.addEventListener(ENTITLEMENT_MODAL_OPEN_EVENT, onEntitlementChange);
+    return () => window.removeEventListener(ENTITLEMENT_MODAL_OPEN_EVENT, onEntitlementChange);
+  }, []);
+
   // Trigger the full-screen opening choreography the first time Explore actually becomes active,
   // instead of burning through the intro/auto-collapse timer while Explore sits mounted behind another tab.
   useEffect(() => {
@@ -522,7 +540,7 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
     update();
     return () => { observer?.disconnect(); document.removeEventListener('visibilitychange', update); };
   }, [active]);
-  const playing = active && visible && !magi2ModalOpen;
+  const playing = active && visible && !blockingModalOpen;
 
   // Interactive physics state kept in refs to avoid React re-renders at 60fps
   const interactionRef = useRef({
@@ -739,7 +757,7 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
       }
     };
 
-    if (prefersReduced || magi2ModalOpen) {
+    if (prefersReduced || blockingModalOpen) {
       applyStatic();
       return;
     }
@@ -836,7 +854,7 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [active, geometry, magi2ModalOpen, visible]);
+  }, [active, blockingModalOpen, geometry, visible]);
 
   // Passive wheel listener for kinetic corridor speed nudge; downward scroll while expanded immediately triggers collapse.
   useEffect(() => {

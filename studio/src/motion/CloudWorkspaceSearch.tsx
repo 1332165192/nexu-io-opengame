@@ -16,6 +16,7 @@ export type WorkspaceSearchProps = {
   onChoose?: () => void;
   onSkill: (id: string) => void; onScene: (scene: StudioDestination) => void; onStudio: (studio: CreativeStudio) => void;
   onAsset: (id: string, version: string) => void; onCommunity: (community: ExploreCommunity) => void;
+  onOpenGame?: (gameId: string) => void;
   destination: StudioDestination | null; onLibrary: () => void; onAccount: () => void;
 };
 

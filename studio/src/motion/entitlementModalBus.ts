@@ -69,6 +69,22 @@ export function useCloudWebMode(): boolean {
   return useCloudDisklessMode();
 }
 
+export const ENTITLEMENT_MODAL_OPEN_EVENT = 'om:entitlement-modal-change';
+
+export function isEntitlementModalOpen(): boolean {
+  return typeof document !== 'undefined' && document.documentElement.dataset.entitlementModalOpen === 'true';
+}
+
+export function setEntitlementModalOpenSignal(open: boolean): void {
+  if (typeof document !== 'undefined') {
+    if (open) document.documentElement.dataset.entitlementModalOpen = 'true';
+    else delete document.documentElement.dataset.entitlementModalOpen;
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(ENTITLEMENT_MODAL_OPEN_EVENT, { detail: { open } }));
+  }
+}
+
 export function openEntitlementModal(request: EntitlementModalRequest): void {
   for (const listener of listeners) {
     listener(request);

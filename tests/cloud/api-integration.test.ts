@@ -25,6 +25,7 @@ import {
 } from '../../src/auth/preview-token.ts';
 import { extractGamePreviewToken } from '../../src/auth/game-preview-token.ts';
 import { InMemoryGameInteractionStore } from '../../src/services/game-interaction-service.ts';
+import { InMemoryGameProjectReadPort } from '../../src/services/game-search-service.ts';
 import { DEFAULT_PAT_SCOPES, type AuthContext } from '../../src/contracts/auth.ts';
 import { CloudError } from '../../src/contracts/errors.ts';
 import type { RenderWorkerHealth } from '../../src/contracts/events.ts';
@@ -4350,6 +4351,122 @@ describe('Cloud API Entrypoint — Cloud game play isolated preview gate', () =>
     const isoPlay = await app.request(`${PREVIEW_ORIGIN}/motion-api/games/neon-drift/play`, { method: 'POST' });
     assert.equal(isoPlay.status, 403);
     assert.equal(((await isoPlay.json()) as { code: string }).code, 'PREVIEW_ORIGIN_ISOLATED');
+  });
+
+  it('wires SC-3 game search across /cloud-api/games and /motion-api/games with OIDC guest degradation, per-user isolation, community games, and preview-host isolation', async () => {
+    const ownerUserId = randomUUID();
+    const teammateUserId = randomUUID();
+    const workspaceId = randomUUID();
+    const fixture = createApiFixture({
+      config: {
+        AUTH_MODE: 'oidc',
+        APP_PUBLIC_ORIGIN: MAIN_ORIGIN,
+        PREVIEW_PUBLIC_ORIGIN: PREVIEW_ORIGIN,
+      },
+      deps: {
+        gameProjectReadPort: new InMemoryGameProjectReadPort(
+          [
+            {
+              id: 'owner-orbit',
+              workspaceId,
+              ownerUserId,
+              title: 'Owner Orbit Runner',
+              description: 'Private draft for owner',
+              genre: 'platformer',
+              style: 'pixel',
+              status: 'ready',
+              cover: null,
+              revision: 'r1',
+              updatedAt: '2026-12-02T10:00:00.000Z',
+            },
+            {
+              id: 'teammate-orbit',
+              workspaceId,
+              ownerUserId: teammateUserId,
+              title: 'Teammate Orbit Runner',
+              description: 'Private draft for teammate in same workspace',
+              genre: 'platformer',
+              style: 'pixel',
+              status: 'ready',
+              cover: null,
+              revision: 'r1',
+              updatedAt: '2026-12-02T11:00:00.000Z',
+            },
+          ],
+          'workspace-member',
+        ),
+      },
+    });
+    const { app, authStore, pgClient } = fixture;
+
+    authStore.seedWorkspace({
+      workspaceId,
+      userId: ownerUserId,
+      oidcSub: 'oidc-game-search-owner',
+      email: 'search-owner@example.test',
+      displayName: 'Search Owner',
+      role: 'owner',
+      slug: 'search-ws',
+      name: 'Search Workspace',
+    });
+    authStore.seedWorkspace({
+      workspaceId,
+      userId: teammateUserId,
+      oidcSub: 'oidc-game-search-teammate',
+      email: 'search-teammate@example.test',
+      displayName: 'Search Teammate',
+      role: 'editor',
+      slug: 'search-ws',
+      name: 'Search Workspace',
+    });
+    pgClient.seed('workspaces', {
+      id: workspaceId,
+      slug: 'search-ws',
+      name: 'Search Workspace',
+      owner_user_id: ownerUserId,
+      active_project_id: null,
+      default_models: {},
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    const ownerSession = await createBrowserSession(authStore, { userId: ownerUserId, workspaceId });
+
+    // 1. Guest & expired cookie degrade cleanly on both prefixes: returns community games, zero private projects.
+    for (const prefix of ['/motion-api/games', '/cloud-api/games']) {
+      const guestRes = await app.request(`${MAIN_ORIGIN}${prefix}/search?q=${encodeURIComponent('小王子')}`, {
+        headers: { Cookie: `${SESSION_COOKIE_NAME}=expired-session-token` },
+      });
+      assert.equal(guestRes.status, 200);
+      assert.equal(guestRes.headers.get('cache-control'), 'private, no-store');
+      const guestBody = (await guestRes.json()) as {
+        templates: Array<{ id: string; source: string; external?: { url: string } }>;
+        projects: unknown[];
+      };
+      assert.equal(guestBody.projects.length, 0);
+      assert.equal(
+        guestBody.templates.some(
+          (item) => item.id === 'community-little-prince' && item.source === 'community' && item.external?.url === 'https://littleprince.dev/',
+        ),
+        true,
+      );
+    }
+
+    // 2. Authenticated owner sees ONLY own project (teammate in same workspace filtered out by owner-only defense-in-depth).
+    const authedRes = await app.request(`${MAIN_ORIGIN}/cloud-api/games/search?q=orbit&scope=projects`, {
+      headers: { Cookie: `${SESSION_COOKIE_NAME}=${ownerSession.token}` },
+    });
+    assert.equal(authedRes.status, 200);
+    assert.equal(authedRes.headers.get('cache-control'), 'private, no-store');
+    const authedBody = (await authedRes.json()) as { projects: Array<{ id: string }>; templates: unknown[] };
+    assert.deepEqual(authedBody.projects.map((p) => p.id), ['owner-orbit']);
+    assert.deepEqual(authedBody.templates, []);
+
+    // 3. Isolated preview origin blocks /games/search on both prefixes with 403 PREVIEW_ORIGIN_ISOLATED.
+    for (const prefix of ['/motion-api/games', '/cloud-api/games']) {
+      const isoSearch = await app.request(`${PREVIEW_ORIGIN}${prefix}/search?q=orbit`);
+      assert.equal(isoSearch.status, 403);
+      assert.equal(((await isoSearch.json()) as { code: string }).code, 'PREVIEW_ORIGIN_ISOLATED');
+    }
   });
 });
 

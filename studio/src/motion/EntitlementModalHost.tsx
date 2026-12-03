@@ -1,10 +1,11 @@
 import { readWorkspacePage } from './workspacePageRouting';
 import { resolveNavTrackingPage } from '../router/routeRegistry';
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cancelAuthPendingIntent } from './authRecoveryStore';
 import {
   consumeExternalCheckoutPending,
   entitlementAttributionFields,
+  setEntitlementModalOpenSignal,
   subscribeEntitlementModal,
   type EntitlementModalRequest,
 } from './entitlementModalBus';
@@ -12,9 +13,32 @@ import { gatewayRequest } from './gatewayClient';
 import { cancelActiveAuthPopup } from './popupAuth';
 import { notifyProvidersChanged } from './useProviderDirectory';
 
-const LazyEntitlementPromoModal = lazy(() =>
-  import('./EntitlementPromoModal').then(mod => ({ default: mod.EntitlementPromoModal })),
-);
+type EntitlementPromoModalComponent = typeof import('./EntitlementPromoModal').EntitlementPromoModal;
+
+let loadedEntitlementPromoModal: EntitlementPromoModalComponent | null = null;
+let entitlementPromoModalPromise: Promise<EntitlementPromoModalComponent> | null = null;
+
+function loadEntitlementPromoModal(): Promise<EntitlementPromoModalComponent> {
+  if (loadedEntitlementPromoModal) return Promise.resolve(loadedEntitlementPromoModal);
+  entitlementPromoModalPromise ??= import('./EntitlementPromoModal')
+    .then(mod => {
+      loadedEntitlementPromoModal = mod.EntitlementPromoModal;
+      return mod.EntitlementPromoModal;
+    })
+    .catch(error => {
+      entitlementPromoModalPromise = null;
+      throw error;
+    });
+  return entitlementPromoModalPromise;
+}
+
+/** Warms the lazy entitlement modal chunk & stylesheet off the critical path so the first click opens immediately. */
+export function preloadEntitlementPromoModal(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (connection?.saveData) return Promise.resolve();
+  return loadEntitlementPromoModal().then(() => undefined, () => undefined);
+}
 
 /**
  * Lightweight global host mounted in WorkspaceFrame:
@@ -27,6 +51,7 @@ export function EntitlementModalHost() {
   const nextIdRef = useRef(0);
   const activeRef = useRef<{ id: number; request: EntitlementModalRequest } | null>(null);
   activeRef.current = active;
+  const [loadedModal, setLoadedModal] = useState<EntitlementPromoModalComponent | null>(() => loadedEntitlementPromoModal);
 
   useEffect(() => {
     return subscribeEntitlementModal(next => {
@@ -40,6 +65,75 @@ export function EntitlementModalHost() {
       const id = ++nextIdRef.current;
       setActive({ id, request: next });
     });
+  }, []);
+
+  useEffect(() => {
+    setEntitlementModalOpenSignal(Boolean(active));
+    return () => setEntitlementModalOpenSignal(false);
+  }, [active]);
+
+  // Resolve the modal chunk without <Suspense> so preloaded opens commit synchronously and cold opens avoid React's 300ms Suspense reveal throttle.
+  const Modal = loadedEntitlementPromoModal ?? loadedModal;
+  useEffect(() => {
+    if (!active || Modal) return;
+    const activeId = active.id;
+    const activeRequest = active.request;
+    let cancelled = false;
+    void loadEntitlementPromoModal()
+      .then(component => {
+        if (!cancelled) setLoadedModal(() => component);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          if (activeRequest.mode === 'guest') {
+            cancelAuthPendingIntent();
+            activeRequest.onAuthCancel?.();
+          }
+          setActive(current => (current?.id === activeId ? null : current));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active, Modal]);
+
+  // Warm the modal JS/CSS chunk during browser idle after initial page load so first open avoids a cold network round-trip.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let idleId: number | null = null;
+    let timerId: number | null = null;
+    const scheduleWarmup = () => {
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (typeof win.requestIdleCallback === 'function') {
+        idleId = win.requestIdleCallback(() => {
+          idleId = null;
+          preloadEntitlementPromoModal();
+        }, { timeout: 2500 });
+      } else {
+        timerId = window.setTimeout(() => {
+          timerId = null;
+          preloadEntitlementPromoModal();
+        }, 1200);
+      }
+    };
+    if (document.readyState === 'complete') {
+      scheduleWarmup();
+      return () => {
+        const win = window as Window & { cancelIdleCallback?: (id: number) => void };
+        if (idleId !== null) win.cancelIdleCallback?.(idleId);
+        if (timerId !== null) window.clearTimeout(timerId);
+      };
+    }
+    window.addEventListener('load', scheduleWarmup, { once: true });
+    return () => {
+      window.removeEventListener('load', scheduleWarmup);
+      const win = window as Window & { cancelIdleCallback?: (id: number) => void };
+      if (idleId !== null) win.cancelIdleCallback?.(idleId);
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
   }, []);
 
   useEffect(() => {
@@ -95,34 +189,32 @@ export function EntitlementModalHost() {
     };
   }, []);
 
-  if (!active) return null;
+  if (!active || !Modal) return null;
 
   const { id, request } = active;
   const clearIfCurrent = () => setActive(current => (current?.id === id ? null : current));
 
   return (
-    <Suspense fallback={null}>
-      <LazyEntitlementPromoModal
-        key={id}
-        open
-        mode={request.mode}
-        hookId={request.hookId}
-        entryId={request.entryId}
-        attribution={request.attribution}
-        returnTo={request.returnTo}
-        preferPopup={request.preferPopup}
-        pendingRedirectDraft={request.pendingRedirectDraft}
-        onAuthSuccess={request.onAuthSuccess}
-        onCompleted={clearIfCurrent}
-        onClose={() => {
-          // Dismissing the guest sign-in prompt cancels the login intent saved by the click.
-          if (request.mode === 'guest') {
-            cancelAuthPendingIntent();
-            request.onAuthCancel?.();
-          }
-          clearIfCurrent();
-        }}
-      />
-    </Suspense>
+    <Modal
+      key={id}
+      open
+      mode={request.mode}
+      hookId={request.hookId}
+      entryId={request.entryId}
+      attribution={request.attribution}
+      returnTo={request.returnTo}
+      preferPopup={request.preferPopup}
+      pendingRedirectDraft={request.pendingRedirectDraft}
+      onAuthSuccess={request.onAuthSuccess}
+      onCompleted={clearIfCurrent}
+      onClose={() => {
+        // Dismissing the guest sign-in prompt cancels the login intent saved by the click.
+        if (request.mode === 'guest') {
+          cancelAuthPendingIntent();
+          request.onAuthCancel?.();
+        }
+        clearIfCurrent();
+      }}
+    />
   );
 }

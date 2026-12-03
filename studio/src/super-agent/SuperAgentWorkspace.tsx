@@ -43,7 +43,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { RouteSurfaceFallback } from '../motion/RouteSurfaceFallback';
 import { consumeSuperAgentHandoff, holdSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
 import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAgentPromptLink';
-import { bundledGames, communityGames, gameApi, gameRemixIntent, mergeGameInteraction, recordsGamePlay, rememberInstruction } from '../motion/game/gameCatalog';
+import { bundledGames, communityGames, gameApi, gameRemixIntent, gameTrialPath, mergeGameInteraction, recordsGamePlay, rememberInstruction } from '../motion/game/gameCatalog';
 import { getCachedCloudDisklessMode, useCloudDisklessMode } from '../utils/cloudRuntime';
 import {
   fetchExternalPlayableCatalog,
@@ -420,6 +420,50 @@ function resourceToArtifactPatch(
     };
   }
   if (item.kind === 'game-project') {
+    const isCommunityExternal = item.id.startsWith('community-') || Boolean(item.tags?.includes('community'));
+    if (isCommunityExternal) {
+      let safeExternalUrl: string | null = null;
+      if (item.previewUrl) {
+        try {
+          const parsed = new URL(item.previewUrl);
+          if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+            safeExternalUrl = parsed.href;
+          }
+        } catch {
+          safeExternalUrl = null;
+        }
+      }
+      if (!safeExternalUrl) return null;
+      return {
+        id: `game:${item.id}`,
+        kind: 'game-project',
+        title: item.title,
+        subtitle: item.subtitle || 'Game Studio',
+        playableAd: item.playableAd,
+        url: safeExternalUrl,
+      };
+    }
+
+    // Regular game attachments may carry a cover thumbnail in `previewUrl`; only extract a
+    // verified `templatePublicationId` when `previewUrl` is an exact play entry URL for `item.id`.
+    let pinnedPublicationId: string | undefined;
+    if (item.previewUrl && item.previewUrl.startsWith('/')) {
+      try {
+        const parsed = new URL(item.previewUrl, 'https://studio.invalid');
+        const expectedSuffix = `/games/${encodeURIComponent(item.id)}/play/index.html`;
+        if (
+          parsed.pathname === `/motion-api${expectedSuffix}`
+          || parsed.pathname === `/cloud-api${expectedSuffix}`
+        ) {
+          const pub = parsed.searchParams.get('templatePublicationId') ?? '';
+          if (/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(pub)) {
+            pinnedPublicationId = pub;
+          }
+        }
+      } catch {
+        pinnedPublicationId = undefined;
+      }
+    }
     return {
       id: `game:${item.id}`,
       kind: 'game-project',
@@ -427,7 +471,7 @@ function resourceToArtifactPatch(
       subtitle: item.subtitle || 'Game Studio',
       playableAd: item.playableAd,
       projectId: item.id,
-      url: `/motion-api/games/${encodeURIComponent(item.id)}/play/index.html`,
+      url: gameTrialPath(item.id, pinnedPublicationId),
     };
   }
   if (item.kind === 'file' && (item.filePath || item.rootKey === 'upload')) {
@@ -2085,8 +2129,13 @@ export function SuperAgentWorkspace({
     const displayTitle = localizedGameTitle(game, locale);
     const patch = toGameArtifact(game, displayTitle);
     const artifactId = patch.id || `game:${game.id}`;
-    if (game.external?.embeddable && viewerOpen && activeTabId === artifactId
-      && (activeChat?.artifacts ?? previewArtifacts).some(item => item.id === artifactId && item.url === patch.url)) {
+    // Only bind the artifact to `activeChat` when the current route is still on that chat;
+    // navigating from `/agent/<chatId>` to `/agent?mode=game&game=<id>` clears `routedChatIdRef`
+    // synchronously before the chat-reset effect flushes `activeChat` to null.
+    const liveActiveChat = activeChat && routedChatIdRef.current === activeChat.id ? activeChat : null;
+    const leavingStaleChat = Boolean(activeChat && !liveActiveChat);
+    if (!leavingStaleChat && game.external?.embeddable && viewerOpen && activeTabId === artifactId
+      && (liveActiveChat?.artifacts ?? previewArtifacts).some(item => item.id === artifactId && item.url === patch.url)) {
       return artifactId;
     }
     const now = Date.now();
@@ -2105,9 +2154,9 @@ export function SuperAgentWorkspace({
       presentedAt: now,
     };
 
-    if (activeChat) {
+    if (liveActiveChat) {
       try {
-        const res = await updateSuperAgentChat(activeChat.id, { addArtifact: patch });
+        const res = await updateSuperAgentChat(liveActiveChat.id, { addArtifact: patch });
         applyChatSnapshot(res.conversation, false);
         setViewerOpen(true);
         return artifactId;

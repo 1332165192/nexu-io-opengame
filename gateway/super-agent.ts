@@ -126,7 +126,8 @@ import { agentRuntimesFor, deploymentMode, isLocalDirectEnabled } from './agent-
 import { clientDirectory } from './client-directory.ts';
 import { dataDirKey } from '../shared/cloud-data-dir.ts';
 import type { PilotAccess, PilotGrantLease } from './cloud/pilot/authorization.ts';
-import { CloudTurnError, listGrantedCloudModels, resolveCloudTurnModel } from './cloud/pilot/models.ts';
+import { pilotClient } from './cloud/pilot/client.ts';
+import { CloudTurnError, cloudModelAcceptsImages, listGrantedCloudModels, resolveCloudTurnModel } from './cloud/pilot/models.ts';
 import { conversationDigest } from './conversation-digest.ts';
 import { SUPER_AGENT_API } from '../shared/super-agent.ts';
 import { chatStreamSnapshot, chatStreamUpdate, type ChatStreamState } from '../shared/super-agent-stream.ts';
@@ -143,7 +144,7 @@ import {
 import { checkPilotDelivery, PILOT_DELIVERY_NOTICES } from './cloud/pilot/delivery.ts';
 import { gameShelf } from './cloud/shelf/client.ts';
 import { diskAttachmentStore, type AttachmentLocation, type AttachmentStore } from './super-agent-attachments.ts';
-import { pilotAttachments, type PilotAttachmentSources } from './cloud/pilot/attachments.ts';
+import { preparePilotAttachments, type PilotAttachmentSources } from './cloud/pilot/attachments.ts';
 import { ATTACHMENT_MESSAGES, shelfAttachmentStore, type ShelfAttachmentStore } from './cloud/shelf/attachments.ts';
 import { isClientRequestId, uuidForRequest } from './request-uuid.ts';
 import { createPilotSessions, type PilotSessions } from './cloud/pilot/sessions.ts';
@@ -214,8 +215,8 @@ type StopOptions = {
 
 interface ActiveSuperAgentChat {
   pilotGrant?: PilotGrantLease;
-  /** A cloud turn's attachment list for Pilot, checked when the turn started (OPEND-6095). */
-  pilotAttachments?: string;
+  /** A cloud turn's attachments for Pilot, checked when the turn started (OPEND-6095). */
+  pilotAttachments?: PilotTurnDeps['attachments'];
   /** The request ID of the input this turn sent to Pilot. */
   pilotRequestId?: string;
   /** Set once Stop has asked Pilot to cancel the input; keeps what Stop was called with for the turn's end. */
@@ -2834,7 +2835,7 @@ export class SuperAgentConversations {
   /** The in-memory record of a running turn. The turn is stopped when `timeoutMs` runs out. */
   private newActiveTurn(chat: SuperAgentChat, init: {
     pilotGrant?: PilotGrantLease;
-    pilotAttachments?: string;
+    pilotAttachments?: PilotTurnDeps['attachments'];
     startedAt: number;
     attachedDesignComments: ActiveSuperAgentChat['attachedDesignComments'];
     runtime: SuperAgentRuntimeContext;
@@ -2923,10 +2924,10 @@ export class SuperAgentConversations {
 
       let resolvedRuntimeId: string;
       let resolvedBin: string | undefined;
-      let pilotAttachmentList: string | undefined;
+      let pilotAttachmentList: PilotTurnDeps['attachments'];
       if (deploymentMode() === 'cloud') {
         // Check the attachments before anything runs: one the cloud Agent cannot get fails the send (OPEND-6095).
-        pilotAttachmentList = await pilotAttachments(input.attachments, this.pilotAttachmentSources());
+        const preparedAttachments = await preparePilotAttachments(input.attachments, this.pilotAttachmentSources());
         // The cloud runs every turn on Pilot with a model from the cloud model list (OPEND-5964).
         startingPilot?.abort.signal.throwIfAborted();
         pilotGrant = await pilotAccess?.open();
@@ -2946,6 +2947,12 @@ export class SuperAgentConversations {
           chat.threadId = undefined;
         }
         chat.reasoning = undefined;
+        if (preparedAttachments) {
+          // Images are shown to the model only when it takes them; otherwise they stay files the Agent can use.
+          const showImages = preparedAttachments.hasImages
+            && await this.cloudModelTakesImages(client ?? pilotClient(), chat.model, startingPilot?.abort.signal);
+          pilotAttachmentList = { handOver: projectId => preparedAttachments.handOver({ projectId, showImages }) };
+        }
       } else {
         const rawRuntimeId = typeof input.runtimeId === 'string' && input.runtimeId.trim()
           ? input.runtimeId.trim()
@@ -4228,13 +4235,19 @@ export class SuperAgentConversations {
         const store = this.uploadStore(meta);
         const located = meta.shelf ? await (store as ShelfAttachmentStore).find(uploadFile(meta), uploadLocation(meta)) : null;
         if (meta.shelf && !located) return null;
-        return { relativePath: meta.relativePath, mimeType: meta.mimeType, sizeBytes: meta.sizeBytes, shelf: located };
+        const shelf = located ? { projectId: located.projectId, path: located.path } : null;
+        return { relativePath: meta.relativePath, mimeType: meta.mimeType, sizeBytes: meta.sizeBytes, shelf };
       },
       screenshot: async (id, filename) => {
         const shelf = this.shelfAttachmentStore();
         if (!shelf) return { shelf: null };
         const located = await shelf.find({ kind: 'screenshot', dir: '', id, filename });
-        return located ? { shelf: located } : null;
+        return located ? { shelf: { projectId: located.projectId, path: located.path }, sizeBytes: located.size } : null;
+      },
+      copyToGame: async (projectId, files) => {
+        const shelf = this.shelfAttachmentStore();
+        if (!shelf) throw new CloudTurnError(503, 'attachments_unavailable', ATTACHMENT_MESSAGES.unavailable);
+        await shelf.copyToGame(projectId, files);
       },
       hasGame: async gameId => {
         try {
@@ -4246,6 +4259,20 @@ export class SuperAgentConversations {
         }
       },
     };
+  }
+
+  /**
+   * Whether the turn's cloud model takes images, by Pilot's model list. When the list cannot be read, images are
+   * not shown to the model; the turn still hands them over as files.
+   */
+  private async cloudModelTakesImages(client: Pick<NonNullable<ReturnType<typeof pilotClient>>, 'listModels'> | null | undefined, model: string | undefined, signal?: AbortSignal): Promise<boolean> {
+    if (!client || !model) return false;
+    try {
+      return await cloudModelAcceptsImages(client, model, signal);
+    } catch (error) {
+      console.warn('[super-agent] Could not read whether the cloud model takes images', { model, error: (error as Error)?.message });
+      return false;
+    }
   }
 
   private pilotSessionsFor(active: ActiveSuperAgentChat): PilotSessions {

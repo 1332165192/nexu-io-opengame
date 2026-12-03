@@ -219,6 +219,15 @@ export function getPrismGameRelease(environment: string, root: string): Promise<
   return readRelease(environment, root);
 }
 
+/** A peer can withdraw a template before this worker refreshes its cached release. */
+export async function activePrismGameIds(release: PrismGameRelease, root: string): Promise<Set<string>> {
+  const index = path.join(await realpath(root), release.environment, 'active-games.json');
+  assert(await realpath(index) === index, 'Invalid active game index path');
+  const active: unknown = JSON.parse(await readFile(index, 'utf8'));
+  assert(Array.isArray(active), 'Invalid active game index');
+  return new Set(active.filter((id): id is string => typeof id === 'string' && release.gameIds.has(id)));
+}
+
 /** Resolve only a materialized card present in both the selected and currently active catalogs. */
 export async function withPinnedPrismGame<T>(environment: string, root: string, id: string, publicationId: string, read: (dir: string) => Promise<T>, holdForCopy = false): Promise<T | undefined> {
   if (!isGamePublicationId(publicationId) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || !isListedGameTemplate(id)) return;

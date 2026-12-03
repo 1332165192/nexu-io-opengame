@@ -50,8 +50,9 @@ import {
 import { routeUpgradeClick } from '../upgradeRouting';
 import { useCheckoutReturnRefresh } from '../entitlementAttribution';
 import { useAccountSummary } from '../AccountSettings';
+import { startAccountLogin } from '../accountLogin';
 import { getMotionSignedIn } from '../trackingContext';
-import { send as sendMotionReport } from '../reporting';
+import { newTrackingId, send as sendMotionReport } from '../reporting';
 import { GameFeedFramePool } from './GameFeedFramePool';
 import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
 import { GameEarningsNews } from './GameEarningsNews';
@@ -1155,6 +1156,12 @@ export function GameFeedStage({
     const list: FeedNudgeItem[] = [];
     if (highIntentReached) {
       if (game.source !== 'mine') {
+        const signInToRemix = isCloudMode && !isSignedIn ? () => {
+          const hookId = 'template_use';
+          const entryId = newTrackingId();
+          sendMotionReport('ui_click', { page_name: 'creative_studio', area: 'game_detail', element: 'sign_in', studio_id: 'game', hook_id: hookId, entry_id: entryId });
+          void startAccountLogin({ hookId, entryId }).catch(() => toast.showToast(t('Could not update account'), 'error'));
+        } : undefined;
         if (canRemix && onRemix) {
           list.push({
             id: 'remix-convert',
@@ -1162,16 +1169,16 @@ export function GameFeedStage({
             label: t(isSignedIn ? '1-Click Remix' : '1-Click Remix & Sign In'),
             badge: t('Remix'),
             tone: 'accent',
-            onAction: onRemix,
+            onAction: signInToRemix ?? onRemix,
           });
-        } else if (!isSignedIn && onSignIn) {
+        } else if (!isSignedIn && (signInToRemix || onSignIn)) {
           list.push({
             id: 'remix-convert',
             icon: 'sparkling-fill',
             label: t('Sign in to save & remix'),
             badge: t('Sign in'),
             tone: 'accent',
-            onAction: onSignIn,
+            onAction: signInToRemix ?? onSignIn,
           });
         }
       }
@@ -1224,10 +1231,12 @@ export function GameFeedStage({
     handleBlackFridayClick,
     handleReact,
     highIntentReached,
+    isCloudMode,
     isLiked,
     isSignedIn,
     onRemix,
     onSignIn,
+    toast.showToast,
     t,
   ]);
 

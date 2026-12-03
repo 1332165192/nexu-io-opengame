@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { StudioToastViewport } from '../components/StudioToastViewport';
 import { useToast } from '../hooks/useToast';
@@ -68,6 +68,8 @@ export interface EntitlementPromoModalProps {
   onClose: () => void;
 }
 
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
 export function EntitlementPromoModal({
   open,
   mode,
@@ -89,6 +91,7 @@ export function EntitlementPromoModal({
   const signInCommittedRef = useRef(false);
   const activeAttemptIdRef = useRef<string | null>(null);
   const [entryId, setEntryId] = useState(() => initialEntryId ?? newCampaignEntryId());
+  const mountedKeyRef = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const playable = usePromoPlayback(dialogRef, open);
   const attrFields = entitlementAttributionFields(attribution);
@@ -102,32 +105,57 @@ export function EntitlementPromoModal({
     };
   }, []);
 
-  useEffect(() => {
+  // Promote native <dialog> to the top layer before first paint so opening avoids a blank frame and double layout.
+  useIsomorphicLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open) {
-      const nextEntry = initialEntryId ?? newCampaignEntryId();
-      setEntryId(nextEntry);
       if (!dialog.open) dialog.showModal();
-      void trackMotion('surface_view', {
-        page_name: 'studio',
-        area: 'entitlement_modal',
-        element: 'modal',
-        hook_id: hookId,
-        entry_id: nextEntry,
-        ...attrFields,
-      });
-    } else {
-      if (dialog.open) dialog.close();
-      setBusy(false);
+    } else if (dialog.open) {
+      dialog.close();
     }
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      mountedKeyRef.current = null;
+      setBusy(false);
+      return;
+    }
+    const openKey = `${mode}:${hookId}:${initialEntryId ?? ''}`;
+    let nextEntry = entryId;
+    if (mountedKeyRef.current !== null && mountedKeyRef.current !== openKey) {
+      nextEntry = initialEntryId ?? newCampaignEntryId();
+      if (nextEntry !== entryId) setEntryId(nextEntry);
+    }
+    mountedKeyRef.current = openKey;
+    void trackMotion('surface_view', {
+      page_name: 'studio',
+      area: 'entitlement_modal',
+      element: 'modal',
+      hook_id: hookId,
+      entry_id: nextEntry,
+      ...attrFields,
+    });
   }, [open, mode, hookId, initialEntryId]);
 
   if (!open) return null;
 
   const isGuest = mode === 'guest';
-  const renderClip = (file: string, priority: 'high' | 'auto' | 'low' = 'auto', slot = file) => (
-    <PromoClip src={mediaUrl(file)} slot={slot} playable={playable.has(slot)} priority={priority} />
+  const renderClip = (
+    file: string,
+    priority: 'high' | 'auto' | 'low' = 'auto',
+    slot = file,
+    tier?: 'high' | 'auto' | 'low',
+  ) => (
+    <PromoClip
+      src={mediaUrl(file)}
+      slot={slot}
+      playable={playable.has(slot)}
+      staggerRank={playable.get(slot) ?? 0}
+      priority={priority}
+      tier={tier}
+    />
   );
 
   const handleClose = () => {
@@ -273,9 +301,9 @@ export function EntitlementPromoModal({
         {[...list, ...list].map((item, idx) => (
           <div className="om-epm-tile" key={`${side}-${idx}`}>
             {item.v ? (
-              renderClip(item.v, 'low', `${side}-${idx}`)
+              renderClip(item.v, 'low', `${side}-${idx}`, 'low')
             ) : (
-              <img src={mediaUrl(item.i!)} alt="" loading="lazy" fetchPriority="low" />
+              <img src={mediaUrl(item.i!)} alt="" loading="lazy" fetchPriority="low" decoding="async" />
             )}
             <span className="om-epm-chip">{t(item.c)}</span>
           </div>
@@ -316,9 +344,9 @@ export function EntitlementPromoModal({
                           <span>{t('Create your first game, website, or motion video in one prompt')}</span>
                         </div>
                         <div className="om-epm-fan">
-                          <img src={mediaUrl('graphic-1.webp')} alt="" />
-                          <img src={mediaUrl('game-setting-cyberpunk.webp')} alt="" />
-                          <img src={mediaUrl('graphic-2.webp')} alt="" />
+                          <img src={mediaUrl('graphic-1-thumb.webp')} width={58} height={72} fetchPriority="high" decoding="async" alt="" />
+                          <img src={mediaUrl('card-media.webp')} width={58} height={72} fetchPriority="high" decoding="async" alt="" />
+                          <img src={mediaUrl('strip-image-thumb.webp')} width={58} height={72} fetchPriority="high" decoding="async" alt="" />
                         </div>
                       </div>
                     ) : null
@@ -333,22 +361,22 @@ export function EntitlementPromoModal({
 
                 <div className="om-epm-grid">
                   <div className="om-epm-card">
-                    <div className="om-epm-vis">{renderClip('hadal-play.mp4', 'high')}</div>
+                    <div className="om-epm-vis">{renderClip('hadal-play.mp4', 'high', 'hadal-play.mp4', 'high')}</div>
                     <h4>{t('Playable games')}</h4>
                     <p>{t('One prompt, playable on mobile')}</p>
                   </div>
                   <div className="om-epm-card">
-                    <div className="om-epm-vis"><img className="om-epm-kb" src={mediaUrl('card-media.webp')} fetchPriority="high" loading="lazy" alt="" /></div>
+                    <div className="om-epm-vis"><img className="om-epm-kb" src={mediaUrl('card-media.webp')} fetchPriority="high" decoding="async" alt="" /></div>
                     <h4>{t('Images, video & audio')}</h4>
                     <p>{t('Covers, characters, promos & music')}</p>
                   </div>
                   <div className="om-epm-card">
-                    <div className="om-epm-vis">{renderClip('top1-figma.mp4')}</div>
+                    <div className="om-epm-vis">{renderClip('top1-figma.mp4', 'auto', 'top1-figma.mp4', 'high')}</div>
                     <h4>{t('Remix viral videos')}</h4>
                     <p>{t('Paste a link to recreate & export MP4')}</p>
                   </div>
                   <div className="om-epm-card">
-                    <div className="om-epm-vis is-crop">{renderClip('happy-faces-landing-page.webm')}</div>
+                    <div className="om-epm-vis is-crop">{renderClip('happy-faces-landing-page.webm', 'auto', 'happy-faces-landing-page.webm', 'high')}</div>
                     <h4>{t('Prototypes & websites')}</h4>
                     <p>{t('Build and share with one click')}</p>
                   </div>
@@ -360,11 +388,11 @@ export function EntitlementPromoModal({
                         <span>{t('Code')}</span>
                       </div>
                       <div className="om-epm-strip-cell">
-                        <img className="om-epm-kb" src={mediaUrl('strip-image-thumb.webp')} loading="lazy" alt="" />
+                        <img className="om-epm-kb" src={mediaUrl('strip-image-thumb.webp')} decoding="async" alt="" />
                         <span>{t('Image')}</span>
                       </div>
                       <div className="om-epm-strip-cell">
-                        {renderClip('spotify-next-level.mp4')}
+                        {renderClip('spotify-next-level.mp4', 'auto', 'spotify-next-level.mp4', 'high')}
                         <span>{t('Video')}</span>
                       </div>
                       <div className="om-epm-strip-cell om-epm-strip-audio">
@@ -387,22 +415,22 @@ export function EntitlementPromoModal({
                   </div>
 
                   <div className="om-epm-card is-res">
-                    <div className="om-epm-vis">{renderClip('themes-animated-gallery.webm')}</div>
+                    <div className="om-epm-vis">{renderClip('themes-animated-gallery.webm', 'auto', 'themes-animated-gallery.webm', 'auto')}</div>
                     <h4><span className="om-epm-num">291</span> {t('Motion templates')}</h4>
                     <p>{t('Ready to edit & export')}</p>
                   </div>
                   <div className="om-epm-card is-res">
-                    <div className="om-epm-vis">{renderClip('blurry-text-spin.webm')}</div>
+                    <div className="om-epm-vis">{renderClip('blurry-text-spin.webm', 'auto', 'blurry-text-spin.webm', 'auto')}</div>
                     <h4><span className="om-epm-num">104</span> {t('Skills')}</h4>
                     <p>{t('Guided Agent workflows')}</p>
                   </div>
                   <div className="om-epm-card is-res">
-                    <div className="om-epm-vis">{renderClip('animated-ui-kit.webm')}</div>
+                    <div className="om-epm-vis">{renderClip('animated-ui-kit.webm', 'auto', 'animated-ui-kit.webm', 'auto')}</div>
                     <h4><span className="om-epm-num">890+</span> {t('Creative assets')}</h4>
                     <p>{t('Motion components & clips')}</p>
                   </div>
                   <div className="om-epm-card is-res">
-                    <div className="om-epm-vis">{renderClip('type-trail.webm')}</div>
+                    <div className="om-epm-vis">{renderClip('type-trail.webm', 'auto', 'type-trail.webm', 'auto')}</div>
                     <h4><span className="om-epm-num">100+</span> {t('Brand Kit')}</h4>
                     <p>{t('Colors, typography & logos')}</p>
                   </div>
