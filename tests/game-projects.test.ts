@@ -2643,6 +2643,14 @@ test('writing non-playable auxiliary files preserves ready/published status and 
   ]);
   assert.match((await service.handoff(remixed.game.id)).agentInstruction, /deliver immediately with zero rebuild/);
 
+  // Delivering the untouched draft copy as-is promotes it to ready without moving updatedAt (the Share hand reads it).
+  const draftCopy = await service.remix('aux-pristine-tpl');
+  assert.equal(draftCopy.game.status, 'draft');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const delivered = await service.status(draftCopy.game.id, 'ready');
+  assert.equal(delivered.status, 'ready');
+  assert.equal(delivered.updatedAt, draftCopy.game.updatedAt);
+
   await service.write(remixed.game.id, [
     { path: 'index.html', content: '<!doctype html><title>Edited</title>' },
   ]);

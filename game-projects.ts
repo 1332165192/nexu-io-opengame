@@ -3020,9 +3020,11 @@ server.listen(port, '127.0.0.1', () => {
     if (typeof status !== 'string' || !['building','ready','failed'].includes(status)) throw new GameError('Invalid game status');
     const { dir } = await this.locate(id, true), game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
     if (status === 'building' || status === 'failed') delete game.pristineTemplateCopy;
-    // Re-confirming the current status (e.g. a 1-click remix delivered as-is calling set_status("ready")) changes nothing,
-    // so it keeps updatedAt: the studio reads updatedAt > createdAt as "the player actually made this game".
-    if (game.status !== status) game.updatedAt = new Date().toISOString();
+    // Re-confirming the current status, or delivering a pristine template copy as-is (draft -> ready with its files
+    // untouched), changes no content, so it keeps updatedAt: the studio reads updatedAt > createdAt as "the player
+    // actually made this game". Playable edits clear pristineTemplateCopy, so a changed copy still moves it.
+    const contentUnchanged = game.status === status || (status === 'ready' && game.pristineTemplateCopy === true);
+    if (!contentUnchanged) game.updatedAt = new Date().toISOString();
     game.status = status as GameCard['status']; await this.save(id, game); return this.get(id);
   }); }
   async touch(id: string) { return this.mutate(async () => {
