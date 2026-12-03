@@ -131,6 +131,20 @@ export class CommunityFeedLoader {
 }
 const feedLoader = new CommunityFeedLoader();
 
+/**
+ * The Community feed as the server serves it: the remote collection (`OPENGAME_COMMUNITY_FEED_URL`, cached five minutes)
+ * or the shipped snapshot. The read-only `openmotion_game_community` MCP tool reads through this same loader, so an
+ * Agent sees the posts the Community tab shows.
+ */
+export function loadCommunityFeed(): Promise<Feed> {
+  return feedLoader.load();
+}
+
+/** Whether an error is the loader's own "no feed available" failure (missing or invalid shipped snapshot). */
+export function isCommunityFeedUnavailable(error: unknown): boolean {
+  return error instanceof CommunityError && error.status === 503;
+}
+
 function followsInput(value: unknown): Follows {
   if (!object(value)) throw new CommunityError('Expected communities and topics arrays');
   const list = (entries: unknown) => {

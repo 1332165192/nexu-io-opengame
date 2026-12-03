@@ -14,9 +14,11 @@ import {
   communityHotPosts,
   communityLikeBase,
   communityHotTopics,
+  communityItemTags,
   communityList,
   communityTopics,
   hasUnseenCommunityItems,
+  invalidCommunityItemTags,
   isDisplayableCommunityItem,
   newCommunityItemIds,
   newestCommunityAddedAt,
@@ -72,6 +74,15 @@ describe('game community feed', () => {
       expect(entry.summary.en.length, entry.id).toBeLessThanOrEqual(320);
       expect(entry.summary['zh-CN'].length, entry.id).toBeLessThanOrEqual(160);
     }
+  });
+
+  it('only carries hand-added tags that exist in the shared tag table', () => {
+    for (const entry of shipped) {
+      expect(invalidCommunityItemTags(entry), entry.id).toEqual([]);
+      // Every shipped item is at least tagged with its type, platform and admission signal.
+      expect(communityItemTags(entry), entry.id).toEqual(expect.arrayContaining([`type-${entry.type}`, `platform-${entry.gamePlatform}`, `signal-${entry.signal}`]));
+    }
+    expect(invalidCommunityItemTags(item({ tags: ['monetization-ads', 'Monetization Ads', 'not-a-tag'] }))).toEqual(['Monetization Ads', 'not-a-tag']);
   });
 
   it('hides items without a confirmed read, an https link or a full date', () => {

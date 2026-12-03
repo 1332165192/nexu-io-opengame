@@ -11,65 +11,22 @@ import { isValidCommunityItem } from '../../../../shared/game-community-contract
 import { communityGeneratedLikes, communityPresetLikes, communityPresetReactions } from '../../../../shared/game-community-presets';
 import feedData from '../../../../shared/game-community-feed.json';
 
-export type CommunityFeedType = 'earnings' | 'platform' | 'howto' | 'trend';
-export type CommunityFeedSourceType = 'primary' | 'official' | 'reported';
-export type CommunityFeedSignal = 'hot' | 'official' | 'evergreen';
-export type CommunityFeedGamePlatform =
-  | 'wechat' | 'douyin' | 'taptap' | 'telegram' | 'itch' | 'steam' | 'web' | 'roblox' | 'poki' | 'crazygames'
-  | 'youtube' | 'discord' | 'mobile' | 'multi';
+import * as shared from '../../../../shared/game-community-feed';
+import type { CommunityFeedFilters, CommunityFeedGamePlatform, CommunityFeedItem, CommunityFeedType, CommunityHotTopic } from '../../../../shared/game-community-feed';
 
-/** One feed item. Field names match the planned API response. */
-export type CommunityFeedItem = {
-  id: string;
-  type: CommunityFeedType;
-  /** Our own wording, never the original headline copied over. */
-  title: { en: string; 'zh-CN': string };
-  summary: { en: string; 'zh-CN': string };
-  sourceUrl: string;
-  sourceName: string;
-  /** Where the original lives (x, reddit, bilibili, official, ...). Display only. */
-  sourceSite: string;
-  /** primary: the person it is about; official: the platform itself; reported: someone else's account of it. */
-  sourceType: CommunityFeedSourceType;
-  /** Language of the original, as a BCP 47 primary tag. */
-  lang: string;
-  /** Where the author or programme is based: `global`, or a lower-case region code. */
-  region: string;
-  /** The game platform the item is about. */
-  gamePlatform: CommunityFeedGamePlatform;
-  genre?: string | null;
-  /** When the original was published (YYYY-MM-DD). */
-  publishedAt: string;
-  /** Why it was admitted: hot on its platform, published by the platform, or a long-cited reference. */
-  signal: CommunityFeedSignal;
-  /** Counts read on the original on `readAt`; null when the source does not show one. */
-  engagement?: { likes: number | null; views: number | null; comments: number | null; readAt: string } | null;
-  /** Starting Like count set by operations; otherwise one is derived (see `shared/game-community-presets.ts`). */
-  presetLikes?: number | null;
-  /** Starting reaction counts set by operations; otherwise derived from the Like count. */
-  presetReactions?: Partial<Record<string, number>> | null;
-  /** True when an amount in the title is only the author's own claim. */
-  selfReported: boolean;
-  /** True only after someone read the source and confirmed the facts in the title. */
-  verified: boolean;
-  /**
-   * What the post says, in our own words: up to six short points per language. Shown when the post is opened, so a
-   * reader gets the substance here and goes to the original for the rest.
-   */
-  keyPoints?: { en: string[]; 'zh-CN': string[] } | null;
-  /** One short sentence quoted from the original (200 characters at most), in its own language, shown with the source's name. */
-  excerpt?: { text: string; lang: string } | null;
-  /** The author's or publisher's avatar on the source site, when the collection step read one. */
-  sourceAvatar?: string | null;
-  /** Up to four pictures from the original post, shown as its preview and loaded from the source's own host. */
-  images?: string[];
-  /** The hot topic this item belongs to (a key of `communityTopics`). */
-  topicId?: string | null;
-  /** When the item entered this feed (YYYY-MM-DD). Shown as the feed's last update; the order follows `publishedAt`. */
-  addedAt?: string;
-};
+// The contract and the pure ranking, filtering and tagging logic live in `shared/game-community-feed.ts`, where the
+// read-only `openmotion_game_community` MCP tool uses the same code. This module binds them to the bundled list and
+// keeps what only a browser needs (formatting, seen marks, follows).
+export type {
+  CommunityFeedFilters, CommunityFeedGamePlatform, CommunityFeedItem, CommunityFeedSignal, CommunityFeedSourceType, CommunityFeedType,
+  CommunityHotTopic,
+} from '../../../../shared/game-community-feed';
+export {
+  COMMUNITY_FEED_TYPES, communityGamePlatformLabels, communityHeat, communityItemTags, communityRegionLabels, communityTopics,
+  defaultCommunityFilters, deriveCommunityItemTags, invalidCommunityItemTags, isDisplayableCommunityItem,
+} from '../../../../shared/game-community-feed';
 
-export const COMMUNITY_FEED_TYPES: CommunityFeedType[] = ['earnings', 'platform', 'howto', 'trend'];
+const { communityGamePlatformLabels, communityTopics, defaultCommunityFilters, isDisplayableCommunityItem } = shared;
 
 /** The list shipped with Studio: shown first, and the fallback when the server cannot be reached. */
 export const bundledCommunityItems = feedData as CommunityFeedItem[];
@@ -85,42 +42,14 @@ export function replaceCommunityItems(items: CommunityFeedItem[]): void {
   allItems = items.filter(isValidCommunityItem);
 }
 
-/** Whether an item may be shown: it needs a link to the original and a confirmed read of it. */
-export function isDisplayableCommunityItem(item: CommunityFeedItem): boolean {
-  return /^https:\/\//.test(item.sourceUrl) && item.verified === true && /^\d{4}-\d{2}-\d{2}$/.test(item.publishedAt);
-}
-
-export type CommunityFeedFilters = {
-  type: CommunityFeedType | 'all';
-  gamePlatform: string;
-  region: string;
-  /** One hot topic, or `all`. */
-  topicId?: string;
-  /** When set, only items from these communities (the reader's followed list). */
-  following?: ReadonlySet<string> | null;
-};
-
-export const defaultCommunityFilters: CommunityFeedFilters = { type: 'all', gamePlatform: 'all', region: 'all', topicId: 'all', following: null };
-
 /** Displayable items matching the filters, newest first; equal dates keep catalogue order. */
 export function communityFeed(filters: CommunityFeedFilters = defaultCommunityFilters, items: CommunityFeedItem[] = allItems): CommunityFeedItem[] {
-  return items
-    .filter(isDisplayableCommunityItem)
-    .filter(item => filters.type === 'all' || item.type === filters.type)
-    .filter(item => filters.gamePlatform === 'all' || item.gamePlatform === filters.gamePlatform)
-    .filter(item => filters.region === 'all' || item.region === filters.region)
-    .filter(item => !filters.topicId || filters.topicId === 'all' || item.topicId === filters.topicId)
-    .filter(item => !filters.following || filters.following.has(item.gamePlatform))
-    .map((item, index) => ({ item, index }))
-    .sort((a, b) => b.item.publishedAt.localeCompare(a.item.publishedAt) || a.index - b.index)
-    .map(entry => entry.item);
+  return shared.communityFeed(filters, items);
 }
 
 /** Values of one field that occur in displayable items, most common first, so a filter never offers an empty choice. */
 export function communityFeedFacet(field: 'gamePlatform' | 'region', items: CommunityFeedItem[] = allItems): string[] {
-  const counts = new Map<string, number>();
-  for (const item of items.filter(isDisplayableCommunityItem)) counts.set(item[field], (counts.get(item[field]) ?? 0) + 1);
-  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([value]) => value);
+  return shared.communityFeedFacet(field, items);
 }
 
 export function communityFeedTypeCounts(items: CommunityFeedItem[] = allItems): Record<CommunityFeedType | 'all', number> {
@@ -148,42 +77,6 @@ export function formatCommunityCount(value: number, locale: string): string {
   }
 }
 
-/** Display names of the game platforms. Product names are not translated. */
-export const communityGamePlatformLabels: Record<CommunityFeedGamePlatform, string> = {
-  wechat: 'WeChat Mini Games',
-  douyin: 'Douyin Mini Games',
-  taptap: 'TapTap',
-  telegram: 'Telegram',
-  itch: 'itch.io',
-  steam: 'Steam',
-  web: 'Web',
-  roblox: 'Roblox',
-  poki: 'Poki',
-  crazygames: 'CrazyGames',
-  youtube: 'YouTube Playables',
-  discord: 'Discord Activities',
-  mobile: 'App stores',
-  multi: 'Several platforms',
-};
-
-/** Region labels as translation keys; unknown codes fall back to the upper-cased code. */
-export const communityRegionLabels: Record<string, string> = {
-  global: 'Global',
-  cn: 'China',
-  us: 'United States',
-  jp: 'Japan',
-  kr: 'South Korea',
-  sea: 'Southeast Asia',
-  tr: 'Türkiye',
-  eu: 'Europe',
-  in: 'India',
-  br: 'Brazil',
-  uk: 'United Kingdom',
-  ng: 'Nigeria',
-  ca: 'Canada',
-  gh: 'Ghana',
-};
-
 /** A day heading in the reader's language; the year appears only when it is not the current one. */
 export function formatCommunityDay(date: string, locale: string, now = new Date()): string {
   const parsed = new Date(`${date}T00:00:00Z`);
@@ -198,15 +91,9 @@ export function formatCommunityDay(date: string, locale: string, now = new Date(
   }
 }
 
-const dayPattern = /^\d{4}-\d{2}-\d{2}$/;
-
 /** The latest `addedAt` among displayable items; null when none carries one. */
 export function newestCommunityAddedAt(items: CommunityFeedItem[] = allItems): string | null {
-  let newest: string | null = null;
-  for (const item of items.filter(isDisplayableCommunityItem)) {
-    if (item.addedAt && dayPattern.test(item.addedAt) && (!newest || item.addedAt > newest)) newest = item.addedAt;
-  }
-  return newest;
+  return shared.newestCommunityAddedAt(items);
 }
 
 const SEEN_KEY = 'openmotion.game.community.seenIds';
@@ -245,82 +132,14 @@ export function hasUnseenCommunityItems(items: CommunityFeedItem[] = allItems, s
   return !seen || shown.some(item => !seen.has(item.id));
 }
 
-/** Hot topics: an editorial grouping of items about the same thing. Labels are content, written in two languages. */
-export const communityTopics: Record<string, { en: string; 'zh-CN': string }> = {
-  'steam-rules': { en: 'Steam review queue and new rules', 'zh-CN': 'Steam 审核排队与新规' },
-  'ai-built-overnight': { en: 'Games built with AI overnight', 'zh-CN': 'AI 一晚做出一款游戏' },
-  'wechat-minigame-money': { en: 'What WeChat Mini Games really earn', 'zh-CN': '微信小游戏到底能赚多少' },
-  'ai-as-gameplay': { en: 'When the AI is the gameplay', 'zh-CN': '把 AI 做成玩法' },
-  'roblox-creator-updates': { en: 'New Roblox creator tools', 'zh-CN': 'Roblox 创作者新功能' },
-  'web-game-homes': { en: 'New homes for web games', 'zh-CN': '网页小游戏的新去处' },
-  'china-licence-filing': { en: 'Licences and filing in China', 'zh-CN': '国内版号与备案' },
-  'steam-launch-week-numbers': { en: 'Steam launch-week numbers', 'zh-CN': 'Steam 首周卖了多少' },
-  'browser-toys-on-hn': { en: 'Browser toys that hit Hacker News', 'zh-CN': '冲上 HN 的网页小玩具' },
-  'ai-made-games-reality': { en: 'What AI-made games actually earn', 'zh-CN': 'AI 做的游戏实际赚多少' },
-  'engine-and-tool-updates': { en: 'Engine and tool updates', 'zh-CN': '引擎与工具更新' },
-  'steam-demo-wishlist-data': { en: 'Steam demo and wishlist data', 'zh-CN': 'Steam 试玩与愿望单数据' },
-  'ai-clone-wave': { en: 'AI clones of unreleased games', 'zh-CN': '游戏还没发售就被 AI 仿做' },
-  'mini-game-platform-rules': { en: 'Mini-game platform rules', 'zh-CN': '小游戏平台规则' },
-  'apps-in-toss-games': { en: 'Mini games inside Korea\'s Toss app', 'zh-CN': '韩国 Toss 里的小游戏' },
-  'douyin-minigame-money': { en: 'What Douyin mini games pay', 'zh-CN': '抖音小游戏怎么分钱' },
-  'taptap-ai-maker-jams': { en: 'TapTap\'s AI maker and game jams', 'zh-CN': 'TapTap 制造与创作赛' },
-  'game-jams': { en: 'Game jams and contests', 'zh-CN': 'Game Jam 与创作赛' },
-  'app-store-rules': { en: 'New app store rules', 'zh-CN': '应用商店新规' },
-  'daily-web-puzzles': { en: 'Daily web puzzles', 'zh-CN': '每日一题网页小游戏' },
-};
-
-/** A heat index for how much a post was discussed where it was published: comments x30, likes x10, views /100. An index, not a count. */
-export function communityHeat(item: CommunityFeedItem): number {
-  const e = item.engagement;
-  if (!e) return 0;
-  return (e.comments ?? 0) * 30 + (e.likes ?? 0) * 10 + Math.round((e.views ?? 0) / 100);
-}
-
-export type CommunityHotTopic = { id: string; heat: number; count: number; lead: CommunityFeedItem; image: string | null };
-
-/**
- * Topics ranked by the summed engagement of their items published in the `days` days up to the newest post. The lead item is the
- * most discussed one; the picture is the first any item of the topic carries.
- */
+/** Topics ranked by summed engagement in the `days` days up to the newest post; see the shared implementation. */
 export function communityHotTopics(items: CommunityFeedItem[] = allItems, until?: Date, days = 30, limit = 6): CommunityHotTopic[] {
-  const shown = items.filter(isDisplayableCommunityItem);
-  // The window ends at the newest post, so a feed that has not been refreshed for a while still shows its topics.
-  const since = communityWindowStart(shown, days, until);
-  const topics = new Map<string, CommunityFeedItem[]>();
-  for (const item of shown) {
-    if (!item.topicId || !communityTopics[item.topicId] || item.publishedAt < since) continue;
-    topics.set(item.topicId, [...(topics.get(item.topicId) ?? []), item]);
-  }
-  return [...topics.entries()]
-    .map(([id, group]) => {
-      const ranked = [...group].sort((a, b) => communityHeat(b) - communityHeat(a) || b.publishedAt.localeCompare(a.publishedAt));
-      return {
-        id,
-        heat: group.reduce((sum, item) => sum + communityHeat(item), 0),
-        count: group.length,
-        lead: ranked[0],
-        image: ranked.find(item => item.images?.length)?.images?.[0] ?? null,
-      };
-    })
-    .sort((a, b) => b.heat - a.heat || b.count - a.count || a.id.localeCompare(b.id))
-    .slice(0, limit);
-}
-
-/** The start of the board window: `days` days before the newest post (or before `until`). */
-function communityWindowStart(shown: CommunityFeedItem[], days: number, until?: Date): string {
-  const newest = shown.reduce((latest, item) => (item.publishedAt > latest ? item.publishedAt : latest), '');
-  const end = until ?? (newest ? new Date(`${newest}T00:00:00Z`) : new Date());
-  return new Date(end.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+  return shared.communityHotTopics(items, until, days, limit);
 }
 
 /** Posts ranked by how much they were discussed where they were published, within the same window as the topics. */
 export function communityHotPosts(items: CommunityFeedItem[] = allItems, until?: Date, days = 30, limit = 8): CommunityFeedItem[] {
-  const shown = items.filter(isDisplayableCommunityItem);
-  const since = communityWindowStart(shown, days, until);
-  return shown
-    .filter(item => item.publishedAt >= since && communityHeat(item) > 0)
-    .sort((a, b) => communityHeat(b) - communityHeat(a) || b.publishedAt.localeCompare(a.publishedAt) || a.id.localeCompare(b.id))
-    .slice(0, limit);
+  return shared.communityHotPosts(items, until, days, limit);
 }
 
 export type CommunitySummary = { id: CommunityFeedGamePlatform; count: number };
