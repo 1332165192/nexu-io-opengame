@@ -123,6 +123,17 @@ export const mediaGenerationUpstreamErrorCodes = [
   'cancelled', 'internal_error', 'service_unavailable', 'other',
 ] as const;
 export type MediaGenerationUpstreamErrorCode = typeof mediaGenerationUpstreamErrorCodes[number];
+export const mediaGenerationInvalidParams = [
+  'model', 'prompt', 'images', 'ratio', 'aspect_ratio', 'duration',
+  'resolution', 'generate_audio', 'size', 'output', 'quality',
+  'background', 'voice', 'music_length_ms', 'duration_seconds',
+  'loop', 'prompt_influence', 'text',
+] as const;
+export type MediaGenerationInvalidParam = typeof mediaGenerationInvalidParams[number];
+export const mediaGenerationInvalidReasons = [
+  'model_unavailable', 'model_edits_unsupported',
+] as const;
+export type MediaGenerationInvalidReason = typeof mediaGenerationInvalidReasons[number];
 export const mediaGenerationErrorCodes = [
   'AUTH_REJECTED', 'PLAN_NOT_ENTITLED', 'BALANCE_LOW', 'RATE_LIMITED', 'INVALID_REQUEST',
   'CONTENT_BLOCKED', 'UPSTREAM_5XX', 'NETWORK_ERROR', 'UPLOAD_FAILED', 'EMPTY_OUTPUT',
@@ -300,15 +311,16 @@ export const invalidFields = [
   'scenario.activeOnly', 'scenario.includeStandaloneHtml', 'scenario.includeMotionSource',
   // Game tool input fields (kept in sync with shared/game-tools.ts via unit test)
   'multiplayer', 'genre', 'style', 'setting', 'orientation', 'playableAd',
+  'deletePaths', 'deletePaths[]', 'replaceAll',
   'description', 'controls', 'cover', 'i18n', 'room', 'delayMs', 'waitForReadyMs',
   'actions', 'actions[]', 'actions[].type', 'actions[].key', 'actions[].event', 'actions[].x', 'actions[].y',
   'actions[].selector', 'actions[].button', 'actions[].ms', 'actions[].label', 'actions[].count',
-  'actions[].intervalMs', 'actions[].action',
+  'actions[].intervalMs', 'actions[].repeat', 'actions[].action',
   'clients', 'durationMs', 'movementThreshold', 'expectedPhase',
   'scripts', 'scripts[]', 'scripts[][]',
   'scripts[][].type', 'scripts[][].key', 'scripts[][].event', 'scripts[][].x', 'scripts[][].y',
   'scripts[][].selector', 'scripts[][].button', 'scripts[][].ms', 'scripts[][].label', 'scripts[][].count',
-  'scripts[][].intervalMs', 'scripts[][].action',
+  'scripts[][].intervalMs', 'scripts[][].repeat', 'scripts[][].action',
   'scripts[][].fromTick', 'scripts[][].toTick',
   'players', 'maxTicks', 'appid', 'step', 'version', 'desc', 'confirmMissing', 'present',
   'patch', 'focusIds', 'focusIds[]', 'presets', 'presetId', 'note',
@@ -322,7 +334,7 @@ export const invalidFields = [
   'params.actions[]', 'params.actions[].type', 'params.actions[].key', 'params.actions[].event',
   'params.actions[].x', 'params.actions[].y', 'params.actions[].selector', 'params.actions[].button',
   'params.actions[].ms', 'params.actions[].label', 'params.actions[].count', 'params.actions[].intervalMs',
-  'params.actions[].action',
+  'params.actions[].repeat', 'params.actions[].action',
   // Design verify input fields (kept in sync with shared/design-tools.ts and shared/opendesign-kernel-tools.ts)
   'viewports', 'viewports[]', 'viewports[].width', 'viewports[].height', 'viewports[].label',
   'steps', 'steps[]', 'steps[].type', 'steps[].selector', 'steps[].value', 'steps[].ms',
