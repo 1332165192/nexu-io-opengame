@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18n';
-import { getRemixState, remixTemplateFor, resetGameSkinsForTest, startAgentEdit } from '../motion/game/gameSkins';
+import { claimAgentEdit, getRemixState, remixTemplateFor, resetGameSkinsForTest, startAgentEdit } from '../motion/game/gameSkins';
 
 vi.mock('../motion/game/gameTracking', () => ({ reportGameRemixClick: vi.fn(), reportGameRemixShown: vi.fn(), reportGameRemixResult: vi.fn() }));
 // The drawing service: what stands in the way, and what one drawing returns.
@@ -377,6 +377,18 @@ describe('GameRemixPanel', () => {
     expect(getRemixState().agentEdits['copy-1'].finishedAt).toBeUndefined();
   });
 
+  it('clears a hand-off whose queued request was removed, as soon as it leaves the queue', () => {
+    startAgentEdit('copy-q', { prompt: 'Add a boss', kind: 'gameplay' });
+    claimAgentEdit('copy-q', 'chat-a');
+    const render = (busy: boolean, queued: boolean) => act(() => root.render(
+      <I18nProvider initialLocale="en"><GameRemixChatNote gameId="copy-q" chatId="chat-a" busy={busy} wasSent={() => false} wasQueued={() => queued} onSend={() => {}} /></I18nProvider>,
+    ));
+    render(true, true);
+    render(true, false);
+    render(false, false);
+    expect(getRemixState().agentEdits['copy-q']).toBeUndefined();
+  });
+
   it('settles a hand-off it never saw running from the turn outcome, after a short grace period', () => {
     vi.useFakeTimers();
     try {
@@ -408,14 +420,15 @@ describe('GameRemixPanel', () => {
     vi.useFakeTimers();
     try {
       startAgentEdit('copy-x', { prompt: 'Add a boss', kind: 'gameplay' });
+      // The send binds the hand-off to the conversation it went to.
+      claimAgentEdit('copy-x', 'chat-a');
       const render = (chatId: string, sent: boolean, busy = false) => act(() => root.render(
         <I18nProvider initialLocale="en"><GameRemixChatNote gameId="copy-x" chatId={chatId} busy={busy} wasSent={() => sent} onSend={() => {}} /></I18nProvider>,
       ));
       render('chat-a', true, true);
-      expect(getRemixState().agentEdits['copy-x'].chatId).toBe('chat-a');
-      // Conversation B shows the same copy, has no such request and runs a turn of its own: nothing settles.
-      render('chat-b', false, true);
-      render('chat-b', false, false);
+      // Conversation B shows the same copy (it even sent the same words once) and runs a turn of its own: nothing settles.
+      render('chat-b', true, true);
+      render('chat-b', true, false);
       act(() => { vi.advanceTimersByTime(3100); });
       expect(getRemixState().agentEdits['copy-x']).toMatchObject({ chatId: 'chat-a' });
       expect(getRemixState().agentEdits['copy-x'].finishedAt).toBeUndefined();

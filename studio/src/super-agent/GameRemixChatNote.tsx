@@ -9,11 +9,11 @@ import { reportGameRemixClick } from '../motion/game/gameTracking';
 import { AGENT_EDIT_MINUTES, clock, remixSuggestions } from './GameRemixPanel';
 import './gameRemixPanel.css';
 
-export function GameRemixChatNote({ gameId, chatId, busy, failed, wasSent, wasQueued, onSend, onShare, onReplay }: {
+export function GameRemixChatNote({ gameId, chatId, busy, failed, wasSent, wasQueued, onSend, onSendBindsChat, onShare, onReplay }: {
   /** This conversation. A hand-off is settled only by the conversation that holds its request. */
   chatId?: string;
-  /** Whether the conversation holds this request. A queued request that was removed never ran. */
-  wasSent?: (prompt: string) => boolean;
+  /** Whether the conversation holds this request, sent at or after `since`. A queued request that was removed never ran. */
+  wasSent?: (prompt: string, since: number) => boolean;
   /** Whether the request is waiting in this conversation's queue. */
   wasQueued?: (prompt: string) => boolean;
   /** The turn ended without finishing (it failed or was stopped). */
@@ -23,6 +23,8 @@ export function GameRemixChatNote({ gameId, chatId, busy, failed, wasSent, wasQu
   /** The conversation's Agent turn is running. */
   busy: boolean;
   onSend: (prompt: string) => void | Promise<unknown>;
+  /** `onSend` binds the hand-off to the conversation it sends to (the workspace's game prompt path). */
+  onSendBindsChat?: boolean;
   onShare?: () => void;
   onReplay?: () => void;
 }) {
@@ -48,15 +50,18 @@ export function GameRemixChatNote({ gameId, chatId, busy, failed, wasSent, wasQu
   // Re-checks once the grace period after a fresh hand-off has passed, so a turn that ended before it ever
   // showed as busy still settles.
   const [graceTick, setGraceTick] = useState(0);
+  // Re-run when this request reaches the conversation or leaves the queue, not only when a turn starts or ends.
+  const sentNow = Boolean(edit && (wasSent ? wasSent(edit.prompt, edit.startedAt) : true));
+  const queuedNow = Boolean(edit && wasQueued?.(edit.prompt));
   useEffect(() => {
     if (!gameId || !running || !edit) { sawBusyRef.current = false; return; }
-    const sent = wasSent ? wasSent(edit.prompt) : true;
-    const held = sent || Boolean(wasQueued?.(edit.prompt));
-    if (chatId && held && !edit.chatId) claimAgentEdit(gameId, chatId);
-    // Another conversation showing the same copy neither tracks nor settles this hand-off.
-    const owner = !chatId || (edit.chatId ? edit.chatId === chatId : held);
-    if (!owner) { sawBusyRef.current = false; return; }
+    // The hand-off belongs to the conversation its request was sent to; another one showing the same copy
+    // neither tracks nor settles it.
+    if (chatId && edit.chatId !== chatId) { sawBusyRef.current = false; return; }
     if (busy) { sawBusyRef.current = true; return; }
+    // Only this hand-off's own request counts (sent after it started, or still waiting in the queue).
+    const sent = sentNow;
+    if (queuedNow) return;
     // A turn that failed, was stopped, or never ran (a queued request that was removed) changed nothing:
     // give the panel back instead of a result card. Only a sent turn that did not fail is finished.
     const settle = () => { if (failed || !sent) clearAgentEdit(gameId); else finishAgentEdit(gameId); };
@@ -68,7 +73,7 @@ export function GameRemixChatNote({ gameId, chatId, busy, failed, wasSent, wasQu
     const timer = window.setTimeout(() => setGraceTick(value => value + 1), graceLeft + 50);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busy, failed, gameId, running, graceTick]);
+  }, [busy, failed, gameId, running, graceTick, sentNow, queuedNow, edit?.chatId]);
 
   if (!gameId || !edit) return null;
   const templateId = remix.copies[gameId]?.templateId;
@@ -111,6 +116,7 @@ export function GameRemixChatNote({ gameId, chatId, busy, failed, wasSent, wasQu
             onClick={() => {
               reportGameRemixClick('remix_again', null, undefined, index + 1);
               startAgentEdit(gameId, { prompt: t(item), kind: 'gameplay' });
+              if (chatId && !onSendBindsChat) claimAgentEdit(gameId, chatId);
               void Promise.resolve(onSend(t(item))).then(sent => { if (sent === false) clearAgentEdit(gameId); }, () => clearAgentEdit(gameId));
             }}
           >

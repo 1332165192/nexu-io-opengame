@@ -50,7 +50,7 @@ import {
   isExternalEmbedRemixBlocked,
 } from '../motion/game/externalPlayableGames';
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
-import { ORIGINAL_SKIN_ID, getRemixState, recordGameCopy } from '../motion/game/gameSkins';
+import { ORIGINAL_SKIN_ID, claimAgentEdit, clearAgentEdit, getRemixState, recordGameCopy } from '../motion/game/gameSkins';
 import type { GameRemixOverrides } from './GameRemixHost';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
@@ -1477,6 +1477,8 @@ export function SuperAgentWorkspace({
       followUpBehavior?: SuperAgentFollowUpMode;
       /** Reuse a caller-owned requestId so retries of the same logical send are deduplicated by the gateway. */
       requestId?: string;
+      /** Told which conversation the message goes to (the running one, or the one created for it), before it is sent. */
+      onTargetChat?: (chatId: string) => void;
       /** Leave the composer's draft attachments untouched (system-initiated sends such as account resume). */
       keepDraftAttachments?: boolean;
       /** Run this turn on another Agent (recovery after a sign-in failure); the selection follows it. */
@@ -1509,6 +1511,7 @@ export function SuperAgentWorkspace({
         setSelection(prev => ({ ...prev, engine: meta.engine!, model: 'default', reasoning: 'default' }));
       }
       if (activeChat?.state === 'running' && !(activeChat.approvals?.length)) {
+        meta?.onTargetChat?.(activeChat.id);
         const effectiveBehavior = meta?.followUpBehavior ?? followUpBehavior;
         if (effectiveBehavior === 'queue') {
           const result = await enqueueSuperAgentMessage(activeChat.id, turnPayload);
@@ -1534,6 +1537,7 @@ export function SuperAgentWorkspace({
             }
           : undefined,
       );
+      meta?.onTargetChat?.(target.id);
       const result = await startSuperAgentTurn(target.id, turnPayload);
       applyChatSnapshot(result.conversation, false);
       if (!meta?.keepDraftAttachments) setAttachments([]);
@@ -2372,7 +2376,17 @@ export function SuperAgentWorkspace({
     const id = artifact.projectId || artifact.id.replace(/^game:/, '');
     const game = playedGamesRef.current.get(id) ?? null;
     const att = game ? toGameResourceAttachment(game, localizedGameTitle(game, locale)) : artifactToResourceAttachment(artifact);
-    return handleSend(prompt, { ...(att ? { overrideAttachments: [att], keepDraftAttachments: true } : {}), followUpBehavior: 'queue' });
+    // A hand-off of this copy belongs to the conversation the request goes to; if it is never sent, it is cleared.
+    const handOff = getRemixState().agentEdits[id];
+    const ownsHandOff = Boolean(handOff && !handOff.finishedAt && !handOff.chatId);
+    return handleSend(prompt, {
+      ...(att ? { overrideAttachments: [att], keepDraftAttachments: true } : {}),
+      followUpBehavior: 'queue',
+      ...(ownsHandOff ? { onTargetChat: (chatId: string) => claimAgentEdit(id, chatId) } : {}),
+    }).then(sent => {
+      if (ownsHandOff && !sent) clearAgentEdit(id);
+      return sent;
+    });
   };
 
   const handleDeployGame = useCallback(async (game: GameCard) => {
