@@ -302,6 +302,9 @@ export function formatPlays(value: number, locale: string) {
 /** Prominent curated badge/filter tag for high-grossing mini-game templates. */
 export const TOP_EARNING_TAG = 'TOP赚钱';
 
+/** Translatable UI label for the `TOP赚钱` featured tag/filter. */
+export const TOP_EARNING_LABEL = 'Top earning';
+
 /** Match both canonical `TOP赚钱` and legacy lowercase `top赚钱` tags on game cards. */
 export function isTopEarningGame(game: Pick<GameCard, 'tags'>): boolean {
   const needle = TOP_EARNING_TAG.toLowerCase();

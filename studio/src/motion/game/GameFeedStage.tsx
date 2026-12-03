@@ -27,7 +27,7 @@ import {
   writeGameAudioPref,
   type GameAudioPref,
 } from './gameAudioPref';
-import { gameApi, genreLabels, isTopEarningGame, TOP_EARNING_TAG } from './gameCatalog';
+import { gameApi, genreLabels, isTopEarningGame, TOP_EARNING_LABEL } from './gameCatalog';
 import {
   computeSeededLikeBaseline,
   formatFeedLikeCount,
@@ -973,7 +973,7 @@ export function GameFeedStage({
               {isTopEarningGame(game) && (
                 <span className="om-gf-info-badge" data-tone="top">
                   <RemixIcon name="sparkling-fill" size={11} />
-                  <span>{TOP_EARNING_TAG}</span>
+                  <span>{t(TOP_EARNING_LABEL)}</span>
                 </span>
               )}
               <span className="om-gf-info-badge">{t(genreLabels[game.genre])}</span>

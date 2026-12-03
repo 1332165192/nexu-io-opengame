@@ -1289,7 +1289,9 @@
     "Live game tuning": "游戏实时调参",
     "Loading tuning parameters…": "正在加载手感参数…",
     "No tuning.json parameters found for this game.": "当前游戏尚未配置 tuning.json 参数。",
-    "Live feel tuning applied": "已应用实时手感调参"
+    "Live feel tuning applied": "已应用实时手感调参",
+    "Code files": "代码文件",
+    "{shown} code files of {total} project files": "当前显示 {shown} 个代码文件（项目共 {total} 个文件，含素材与配置）"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2581,7 +2583,9 @@
     "Live game tuning": "ゲームのライブ調整",
     "Loading tuning parameters…": "調整パラメータを読み込み中…",
     "No tuning.json parameters found for this game.": "このゲームには tuning.json パラメータがありません。",
-    "Live feel tuning applied": "ライブ調整を適用しました"
+    "Live feel tuning applied": "ライブ調整を適用しました",
+    "Code files": "コードファイル",
+    "{shown} code files of {total} project files": "プロジェクト全 {total} 件中 {shown} 件のコードファイルを表示"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3873,7 +3877,9 @@
     "Live game tuning": "게임 실시간 튜닝",
     "Loading tuning parameters…": "튜닝 파라미터 불러오는 중…",
     "No tuning.json parameters found for this game.": "이 게임에는 tuning.json 파라미터가 없습니다.",
-    "Live feel tuning applied": "실시간 손맛 튜닝이 적용되었습니다"
+    "Live feel tuning applied": "실시간 손맛 튜닝이 적용되었습니다",
+    "Code files": "코드 파일",
+    "{shown} code files of {total} project files": "전체 프로젝트 파일 {total}개 중 코드 파일 {shown}개 표시"
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -5171,7 +5177,9 @@
     "Live game tuning": "Live-Spiel-Tuning",
     "Loading tuning parameters…": "Tuning-Parameter werden geladen…",
     "No tuning.json parameters found for this game.": "Für dieses Spiel sind keine tuning.json-Parameter definiert.",
-    "Live feel tuning applied": "Live-Tuning angewendet"
+    "Live feel tuning applied": "Live-Tuning angewendet",
+    "Code files": "Codedateien",
+    "{shown} code files of {total} project files": "{shown} Codedateien von insgesamt {total} Projektdateien"
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -6469,7 +6477,9 @@
     "Live game tuning": "Réglage en direct du jeu",
     "Loading tuning parameters…": "Chargement des paramètres…",
     "No tuning.json parameters found for this game.": "Aucun paramètre tuning.json trouvé pour ce jeu.",
-    "Live feel tuning applied": "Réglage en direct appliqué"
+    "Live feel tuning applied": "Réglage en direct appliqué",
+    "Code files": "Fichiers de code",
+    "{shown} code files of {total} project files": "{shown} fichiers de code sur {total} fichiers du projet"
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7766,7 +7776,9 @@
     "Live game tuning": "Живая настройка игры",
     "Loading tuning parameters…": "Загрузка параметров…",
     "No tuning.json parameters found for this game.": "Для этой игры не найдены параметры tuning.json.",
-    "Live feel tuning applied": "Живая настройка применена"
+    "Live feel tuning applied": "Живая настройка применена",
+    "Code files": "Файлы кода",
+    "{shown} code files of {total} project files": "{shown} файлов кода из {total} файлов проекта"
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -9064,7 +9076,9 @@
     "Live game tuning": "Ajuste en vivo del juego",
     "Loading tuning parameters…": "Cargando parámetros…",
     "No tuning.json parameters found for this game.": "No se encontraron parámetros tuning.json para este juego.",
-    "Live feel tuning applied": "Ajuste en vivo aplicado"
+    "Live feel tuning applied": "Ajuste en vivo aplicado",
+    "Code files": "Archivos de código",
+    "{shown} code files of {total} project files": "{shown} archivos de código de {total} archivos del proyecto"
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -10362,7 +10376,9 @@
     "Live game tuning": "Ajuste ao vivo do jogo",
     "Loading tuning parameters…": "Carregando parâmetros…",
     "No tuning.json parameters found for this game.": "Nenhum parâmetro tuning.json encontrado para este jogo.",
-    "Live feel tuning applied": "Ajuste ao vivo aplicado"
+    "Live feel tuning applied": "Ajuste ao vivo aplicado",
+    "Code files": "Arquivos de código",
+    "{shown} code files of {total} project files": "{shown} arquivos de código de {total} arquivos do projeto"
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -11660,7 +11676,9 @@
     "Live game tuning": "Regolazione live del gioco",
     "Loading tuning parameters…": "Caricamento parametri…",
     "No tuning.json parameters found for this game.": "Nessun parametro tuning.json trovato per questo gioco.",
-    "Live feel tuning applied": "Regolazione live applicata"
+    "Live feel tuning applied": "Regolazione live applicata",
+    "Code files": "File di codice",
+    "{shown} code files of {total} project files": "{shown} file di codice su {total} file del progetto"
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -12952,6 +12970,8 @@
     "Live game tuning": "Canlı oyun ayarı",
     "Loading tuning parameters…": "Ayar parametreleri yükleniyor…",
     "No tuning.json parameters found for this game.": "Bu oyun için tuning.json parametresi bulunamadı.",
-    "Live feel tuning applied": "Canlı ayar uygulandı"
+    "Live feel tuning applied": "Canlı ayar uygulandı",
+    "Code files": "Kod dosyaları",
+    "{shown} code files of {total} project files": "Toplam {total} proje dosyasından {shown} kod dosyası"
   }
 }
