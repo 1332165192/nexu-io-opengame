@@ -9,6 +9,7 @@ import {
   isValidPreviewBridgeToken,
   sanitizePreviewBridgeText,
   sanitizePreviewPageUrl,
+  sanitizeResourceAttachment,
 } from '../shared/preview-bridge.ts';
 import { Phase1Service } from '../phase1.ts';
 import { AssetLibrary } from '../gateway/asset-library.ts';
@@ -2107,6 +2108,135 @@ test('shared preview-bridge injects safely under strict CSP on Design/Game previ
     assert.ok(badRes.status >= 400);
   }
   await superAgentConversations(store).close();
+}));
+
+test('sanitizeResourceAttachment keeps selector and title subtitles literal while still redacting URL subtitles', () => {
+  const isolatedOrigin = 'https://preview.opengame.test';
+  const base = {
+    id: 'annot-subtitle',
+    kind: 'browser-annotation' as const,
+    title: 'Game Alpha',
+    annotation: {
+      mode: 'select' as const,
+      pageUrl: '/motion-api/games/alpha/play/index.html',
+      pageTitle: 'Game Alpha',
+    },
+  };
+
+  // A CSS selector subtitle is plain text and must never be turned into an app-relative URL.
+  assert.equal(sanitizeResourceAttachment({ ...base, subtitle: '#start-btn' }, isolatedOrigin).subtitle, '#start-btn');
+  // A page title subtitle without tokens is preserved verbatim (no `/Game%20Alpha` re-encoding).
+  assert.equal(sanitizeResourceAttachment({ ...base, subtitle: 'Game Alpha' }, isolatedOrigin).subtitle, 'Game Alpha');
+  // A page title subtitle with embedded tokens keeps its literal text and only loses the tokens.
+  assert.equal(
+    sanitizeResourceAttachment({
+      ...base,
+      subtitle: 'Game Alpha om_gpt_abc.def and https://preview.opengame.test/motion-api/games/alpha/play/~t/om_gpt_abc.def/index.html?omBridge=omb_valid1234',
+    }, isolatedOrigin).subtitle,
+    'Game Alpha [redacted] and /motion-api/games/alpha/play/index.html',
+  );
+  // Absolute preview URLs still normalize to a canonical app-relative path.
+  assert.equal(
+    sanitizeResourceAttachment({
+      ...base,
+      subtitle: 'https://preview.opengame.test/motion-api/games/alpha/play/~t/om_gpt_abc.def/index.html?rev=r7&omBridge=omb_valid1234',
+    }, isolatedOrigin).subtitle,
+    '/motion-api/games/alpha/play/index.html?rev=r7',
+  );
+  // Root-relative preview paths keep URL handling too.
+  assert.equal(
+    sanitizeResourceAttachment({
+      ...base,
+      subtitle: '/motion-api/games/alpha/play/t/om_gpt_abc.def-/index.html?omBridge=omb_valid1234',
+    }, isolatedOrigin).subtitle,
+    '/motion-api/games/alpha/play/index.html',
+  );
+  // Empty and whitespace-only subtitles stay safe instead of collapsing into '/'.
+  assert.equal(sanitizeResourceAttachment({ ...base, subtitle: '' }, isolatedOrigin).subtitle, '');
+  assert.equal(sanitizeResourceAttachment({ ...base, subtitle: '   ' }, isolatedOrigin).subtitle, '   ');
+  // Non browser-annotation attachments are untouched.
+  const asset = { id: 'asset-a', kind: 'asset' as const, title: 'Poster.png', subtitle: '  Game Alpha  ' };
+  assert.equal(sanitizeResourceAttachment(asset, isolatedOrigin), asset);
+});
+
+test('SuperAgentConversations redacts signed preview tokens from queued and updated follow-up annotations', context => fixture(async store => {
+  const previousPreviewOrigin = process.env.PREVIEW_PUBLIC_ORIGIN;
+  process.env.PREVIEW_PUBLIC_ORIGIN = 'https://preview.opengame.test';
+  context.after(() => {
+    if (previousPreviewOrigin === undefined) delete process.env.PREVIEW_PUBLIC_ORIGIN;
+    else process.env.PREVIEW_PUBLIC_ORIGIN = previousPreviewOrigin;
+  });
+
+  const signedPageUrl = 'https://preview.opengame.test/motion-api/games/alpha/play/~t/om_gpt_abc.def/index.html?rev=r7&omBridge=omb_valid1234';
+  const annotationAttachments = (pageUrl: string) => ([
+    {
+      id: 'annot-queue-1',
+      kind: 'browser-annotation' as const,
+      title: `Fix Game Alpha ${pageUrl}`,
+      subtitle: pageUrl,
+      annotation: {
+        mode: 'select' as const,
+        pageUrl,
+        pageTitle: 'Game Alpha',
+        comment: 'Boss overlaps the HUD',
+        element: {
+          tagName: 'button',
+          selector: '#start-btn',
+          label: 'Start',
+          text: 'Start',
+          htmlPreview: '<button id="start-btn">Start</button>',
+          styles: { color: 'rgb(255, 255, 255)' },
+          rect: { x: 0, y: 0, width: 80, height: 32 },
+          viewport: { width: 640, height: 360 },
+          pageUrl,
+          sourceFile: pageUrl,
+        },
+      },
+    },
+  ]);
+
+  let releaseHold: (() => void) | null = null;
+  const service = new SuperAgentConversations(store, {
+    resolveAgent: async () => '/fake/claude',
+    runClaude: async ({ signal }) => {
+      releaseHold?.();
+      releaseHold = null;
+      await new Promise<void>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('Agent conversation stopped')), { once: true });
+      });
+    },
+  });
+  context.after(() => service.close());
+  const runtime = { origin: 'http://127.0.0.1:4120', phase1: () => ({} as Phase1Service) };
+
+  const chat = await service.create({ engine: 'claude' });
+  const turnStarted = new Promise<void>(resolve => { releaseHold = resolve; });
+  await service.start(chat.id, { requestId: 'req-queue-annotation-init', text: 'Hold the turn open' }, runtime);
+  await turnStarted;
+
+  const queued = await service.start(chat.id, {
+    requestId: 'req-queue-annotation',
+    text: 'Queued annotation follow-up',
+    followUpBehavior: 'queue',
+    attachments: annotationAttachments(signedPageUrl),
+  }, runtime);
+  assert.equal(queued.queuedMessages?.length, 1);
+  assert.doesNotMatch(JSON.stringify(queued.queuedMessages), /om_gpt_|omBridge|preview\.opengame\.test/);
+  assert.equal(queued.queuedMessages?.[0]?.attachments?.[0]?.subtitle, '/motion-api/games/alpha/play/index.html?rev=r7');
+
+  const queueId = queued.queuedMessages![0].id;
+  const updated = await service.updateQueuedMessage(chat.id, queueId, {
+    text: 'Updated queued annotation follow-up',
+    attachments: annotationAttachments(`${signedPageUrl}&gpt=om_gpt_replacement.def`),
+  });
+  assert.doesNotMatch(JSON.stringify(updated.queuedMessages), /om_gpt_|omBridge|preview\.opengame\.test/);
+
+  // The persisted chat file must hold no signed tokens either, not just the in-memory response.
+  const persistedRaw = await readFile(path.join(store.directory, 'super-agent', 'chats', `${chat.id}.json`), 'utf8');
+  assert.doesNotMatch(persistedRaw, /om_gpt_|omBridge|preview\.opengame\.test/);
+  const persisted = await service.get(chat.id);
+  assert.doesNotMatch(JSON.stringify(persisted.queuedMessages), /om_gpt_|omBridge|preview\.opengame\.test/);
+  assert.equal(persisted.queuedMessages?.[0]?.text, 'Updated queued annotation follow-up');
 }));
 
 test('SuperAgentConversations marks interrupted shutdown runs failed and resets tool activity phase back to thinking', () => fixture(async store => {

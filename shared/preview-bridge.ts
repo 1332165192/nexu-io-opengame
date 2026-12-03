@@ -138,6 +138,19 @@ export function sanitizeBrowserAnnotation(
   };
 }
 
+/**
+ * A browser annotation subtitle is either a preview URL or plain text (an element selector or a page title), so a
+ * subtitle only goes through URL normalization when it actually starts an absolute or app-relative URL. Anything else
+ * keeps its literal text and only loses embedded tokens.
+ */
+function sanitizeAnnotationSubtitle(subtitle: string, isolatedOrigin?: string | null): string {
+  const trimmed = subtitle.trim();
+  if (trimmed && (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/'))) {
+    return sanitizePreviewPageUrl(trimmed, isolatedOrigin);
+  }
+  return sanitizePreviewBridgeText(subtitle, isolatedOrigin);
+}
+
 /** Redact preview tokens inside browser-annotation attachments before persisting or forwarding them. */
 export function sanitizeResourceAttachment(
   attachment: SuperAgentResourceAttachment,
@@ -149,7 +162,7 @@ export function sanitizeResourceAttachment(
   return {
     ...attachment,
     title: sanitizePreviewBridgeText(attachment.title, isolatedOrigin),
-    ...(attachment.subtitle !== undefined ? { subtitle: sanitizePreviewPageUrl(attachment.subtitle, isolatedOrigin) } : {}),
+    ...(attachment.subtitle !== undefined ? { subtitle: sanitizeAnnotationSubtitle(attachment.subtitle, isolatedOrigin) } : {}),
     annotation: sanitizeBrowserAnnotation(attachment.annotation, isolatedOrigin),
   };
 }

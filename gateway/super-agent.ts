@@ -752,6 +752,17 @@ function sanitizePromptSegments(raw: unknown): SuperAgentPromptSegment[] | undef
   return out.length ? out : undefined;
 }
 
+/**
+ * Redact signed preview tokens and isolated preview origins from browser-annotation attachments at every persistence
+ * boundary (turn start, queue enqueue, queue update), so `om_gpt_`/`omBridge` secrets never reach stored chat state.
+ */
+function sanitizeSuperAgentAttachments(
+  attachments: SuperAgentResourceAttachment[] | undefined,
+): SuperAgentResourceAttachment[] | undefined {
+  if (!attachments?.length) return undefined;
+  return attachments.map(att => sanitizeResourceAttachment(att, process.env.PREVIEW_PUBLIC_ORIGIN));
+}
+
 function sanitizeContextTags(raw: unknown): SuperAgentContextTag[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) return undefined;
   const allowedKinds = new Set<SuperAgentContextTag['kind']>(['mode', 'param', 'skill']);
@@ -3170,9 +3181,7 @@ export class SuperAgentConversations {
       chat.turnCount = priorUserTurns + 1;
       active.turnIndex = chat.turnCount;
       const sanitizedSegments = sanitizePromptSegments(input.segments);
-      const sanitizedAttachments = input.attachments?.length
-        ? input.attachments.map(att => sanitizeResourceAttachment(att, process.env.PREVIEW_PUBLIC_ORIGIN))
-        : undefined;
+      const sanitizedAttachments = sanitizeSuperAgentAttachments(input.attachments);
       const runInput = sanitizedAttachments ? { ...input, attachments: sanitizedAttachments } : input;
       this.pushMessage(active, {
         id: userMessageId,
@@ -3247,6 +3256,7 @@ export class SuperAgentConversations {
     }
     const sanitizedContextTags = validateTurnInput(input);
     const sanitizedSegments = sanitizePromptSegments(input.segments);
+    const sanitizedAttachments = sanitizeSuperAgentAttachments(input.attachments);
     await this.assertNotOwnedExternally(id);
     const live = this.active.get(id);
     const chat = live ? live.chat : await this.get(id);
@@ -3272,7 +3282,7 @@ export class SuperAgentConversations {
       ...(trimmedModel && trimmedModel !== 'default' ? { model: trimmedModel } : {}),
       ...(trimmedReasoning && trimmedReasoning !== 'default' ? { reasoning: trimmedReasoning } : {}),
       ...(input.permissionMode === 'on-request' || input.permissionMode === 'auto' ? { permissionMode: input.permissionMode } : {}),
-      ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+      ...(sanitizedAttachments?.length ? { attachments: sanitizedAttachments } : {}),
       ...(sanitizedSegments?.length ? { segments: sanitizedSegments } : {}),
       ...(sanitizedContextTags?.length ? { contextTags: sanitizedContextTags } : {}),
       createdAt: now,
@@ -3303,7 +3313,8 @@ export class SuperAgentConversations {
       else delete item.hiddenInstructions;
     }
     if (patch.attachments !== undefined) {
-      if (patch.attachments.length) item.attachments = patch.attachments;
+      const sanitizedAttachments = sanitizeSuperAgentAttachments(patch.attachments);
+      if (sanitizedAttachments?.length) item.attachments = sanitizedAttachments;
       else delete item.attachments;
     }
     if (patch.segments !== undefined) {
