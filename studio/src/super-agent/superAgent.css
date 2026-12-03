@@ -14920,8 +14920,6 @@
 
 .om-sa-audio-row--live[data-live-state='running'],
 .om-sa-audio-row--live[data-live-state='queued'] {
-  min-height: 44px;
-  padding: 6px 10px;
   background: var(--motion-panel);
 }
 
@@ -15124,14 +15122,11 @@
 
 .om-sa-visual-card--live[data-loading-scheme='particles'],
 .om-sa-audio-row--live[data-loading-scheme='particles'] {
-  position: relative;
   background: var(--motion-bg);
-  border: 1px solid color-mix(in srgb, var(--motion-text) 9%, transparent);
 }
 
 .om-sa-visual-card--live[data-loading-scheme='particles'] .om-sa-visual-card-foot {
   background: var(--motion-inset);
-  border-top: 1px solid color-mix(in srgb, var(--motion-text) 6%, transparent);
 }
 
 .om-sa-particles-canvas {
