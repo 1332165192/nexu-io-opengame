@@ -122,12 +122,14 @@ function Section({ icon, title, hint, children, testId }: { icon: string; title:
 }
 
 /** The edits that never wait for an Agent: look, hero picture, numbers. */
-function LightEdits({ gameId, template, selection, onChange, game, account }: {
+function LightEdits({ gameId, template, selection, onChange, onPreview, game, account }: {
   account?: GameRemixAccount;
   gameId: string;
   template: GameSkinTemplate;
   selection: GameSkinSelection;
   onChange: (next: GameSkinSelection) => void;
+  /** A slider step while dragging: shown in the game, not stored. Falls back to onChange. */
+  onPreview?: (next: GameSkinSelection) => void;
   game: GameCard | null;
 }) {
   const { t } = useI18n();
@@ -192,7 +194,7 @@ function LightEdits({ gameId, template, selection, onChange, game, account }: {
                     step={param.step}
                     value={value}
                     // Every step reaches the running game; the report is sent once, when the thumb is let go.
-                    onPreview={next => onChange({ ...selection, params: { ...selection.params, [param.id]: next } })}
+                    onPreview={next => (onPreview ?? onChange)({ ...selection, params: { ...selection.params, [param.id]: next } })}
                     onCommit={next => onChange({ ...selection, params: { ...selection.params, [param.id]: next } })}
                     onTrack={() => reportGameRemixClick('param_slider', game, param.id)}
                   />
@@ -251,6 +253,8 @@ export type GameRemixPanelProps = {
   template: GameSkinTemplate | null;
   selection: GameSkinSelection | null;
   onChangeSelection: (next: GameSkinSelection) => void;
+  /** A slider step while dragging: the game follows it, nothing is stored until the thumb is let go. */
+  onPreviewSelection?: (next: GameSkinSelection) => void;
   /** The level the player just cleared in the game beside the panel. */
   cleared?: GameRemixEvent | null;
   // trial
@@ -308,7 +312,7 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
             <span>{t('Signed in. Your pick is still here: {summary}', { summary: summary || t('Original version') })}</span>
           </p>
         )}
-        <LightEdits gameId={gameId} template={template} selection={effective} game={game} account={props.account} onChange={props.onChangeSelection} />
+        <LightEdits gameId={gameId} template={template} selection={effective} game={game} account={props.account} onChange={props.onChangeSelection} onPreview={props.onPreviewSelection} />
         <div className="om-remix-cta">
           {state === 'needs-sign-in' ? (
             <div className="om-remix-gate" data-testid="remix-sign-in-gate" role="group" aria-label={t('Sign in to keep this game')}>
@@ -377,7 +381,7 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
       {template && effective && (
         <div className="om-remix-group" data-testid="remix-light-edits">
           <p className="om-remix-eyebrow">{t('Keep tweaking, no waiting')}</p>
-          <LightEdits gameId={gameId} template={template} selection={effective} game={game} account={props.account} onChange={props.onChangeSelection} />
+          <LightEdits gameId={gameId} template={template} selection={effective} game={game} account={props.account} onChange={props.onChangeSelection} onPreview={props.onPreviewSelection} />
         </div>
       )}
       <Section

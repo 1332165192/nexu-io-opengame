@@ -141,7 +141,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
 const REMIX_STACKED_QUERY = '(max-width: 900px)';
 
 export function GameRemixHost({
-  artifact, isTrial, previewing, annotating, templateGame, orientation, canRemix, reloadKey, audio, feedRail,
+  artifact, isTrial, previewing, annotating, templateGame: trialTemplateGame, templateCatalog, orientation, canRemix, reloadKey, audio, feedRail,
   onMakeMine, onSendPrompt, onShare, onSignIn, onOpenCardSettings, children,
 }: {
   artifact: SuperAgentArtifact;
@@ -152,6 +152,8 @@ export function GameRemixHost({
   annotating?: boolean;
   /** The template card when the game on screen is a built-in template trial. */
   templateGame?: GameCard;
+  /** Built-in template cards, so a remix copy's panel and reports are attributed to the template it came from. */
+  templateCatalog?: readonly GameCard[];
   orientation?: GameCard['orientation'];
   canRemix: boolean;
   reloadKey: number;
@@ -170,13 +172,18 @@ export function GameRemixHost({
   const gameId = artifact.projectId || (artifact.id.startsWith('game:') ? artifact.id.slice('game:'.length) : '');
   const copy = !isTrial && gameId ? remix.copies[gameId] : undefined;
   const template = remixTemplateFor(isTrial ? gameId : copy?.templateId);
+  const templateGame = trialTemplateGame ?? (template ? templateCatalog?.find(card => card.id === template.id) : undefined);
   const mode: 'trial' | 'copy' | null = !previewing || !gameId ? null
     : isTrial ? (template && canRemix ? 'trial' : null)
       : copy ? 'copy' : null;
 
-  const selection: GameSkinSelection | null = !template ? null
+  const storedSelection: GameSkinSelection | null = !template ? null
     : mode === 'copy' ? { skinId: copy!.skinId, params: copy!.params, ...(copy!.hero ? { hero: copy!.hero } : {}) }
       : remix.selections[template.id] ?? defaultSelection(template);
+  // While a slider is being dragged the game follows the thumb from this in-memory value; nothing is
+  // stored until the thumb is let go (the slider's commit), so a drag is not one storage write per step.
+  const [preview, setPreview] = useState<{ gameId: string; selection: GameSkinSelection } | null>(null);
+  const selection = preview && preview.gameId === gameId && storedSelection ? preview.selection : storedSelection;
   const [compare, setCompare] = useState<'mine' | 'original'>('mine');
   const [cleared, setCleared] = useState<GameRemixEvent | null>(null);
   const [makeState, setMakeState] = useState<'idle' | 'busy' | 'error'>('idle');
@@ -333,7 +340,9 @@ export function GameRemixHost({
           template={template}
           selection={selection}
           cleared={cleared}
+          onPreviewSelection={next => { inPlayRef.current = true; setCompare('mine'); setPreview({ gameId, selection: next }); }}
           onChangeSelection={next => {
+            setPreview(null);
             if (!template) return;
             inPlayRef.current = true;
             setCompare('mine');

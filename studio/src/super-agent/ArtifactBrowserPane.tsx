@@ -4815,6 +4815,7 @@ export function ArtifactBrowserPane({
             previewing={isGameTrial || viewMode === 'preview'}
             annotating={supportsAnnotate && annotateActive}
             templateGame={isGameTrial ? bundledMatch : undefined}
+            templateCatalog={bundledGames}
             orientation={gameMeta?.orientation ?? bundledMatch?.orientation}
             canRemix={Boolean(toolbarGameAction)}
             reloadKey={reloadKey}
