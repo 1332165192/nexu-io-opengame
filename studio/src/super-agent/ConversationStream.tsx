@@ -502,6 +502,8 @@ export function ConversationStream({
   onOpenMcp: () => void;
   onError: (message: string) => void;
 }) {
+  /** Per conversation: the last game its remix note followed (see the note below the timeline). */
+  const lastNoteGameRef = useRef(new Map<string, string>());
   const { t, locale } = useI18n();
   const [text, setText] = useState('');
   const [segments, setSegments] = useState<SuperAgentPromptSegment[]>([]);
@@ -2264,21 +2266,34 @@ export function ConversationStream({
             <SuspenseMountSignal onMount={scrollTimelineToBottom} />
           </Suspense>
           )}
+          {(() => {
+            // The note follows the game in the viewer; with none on screen it keeps the last game this
+            // conversation showed, so a hand-off does not vanish when the viewer closes. Its buttons act
+            // on that game, never on whatever else the viewer holds.
+            const gameIdOf = (item?: SuperAgentArtifact) => item?.kind === 'game-project' ? item.projectId || item.id.replace(/^game:/, '') : null;
+            const shown = activeArtifacts?.find(item => item.id === activeViewerArtifactId);
+            const chatKey = displayChat.id;
+            const shownGameId = gameIdOf(shown);
+            if (shownGameId) lastNoteGameRef.current.set(chatKey, shownGameId);
+            const noteGameId = shownGameId ?? lastNoteGameRef.current.get(chatKey) ?? null;
+            const noteArtifact = noteGameId ? activeArtifacts?.find(item => gameIdOf(item) === noteGameId) : undefined;
+            const onScreen = Boolean(shownGameId && shownGameId === noteGameId);
+            return (
           <GameRemixChatNote
-            gameId={(() => {
-              const shown = activeArtifacts?.find(item => item.id === activeViewerArtifactId);
-              return shown?.kind === 'game-project' ? shown.projectId || shown.id.replace(/^game:/, '') : null;
-            })()}
+            gameId={noteGameId}
             busy={busy || sending}
             failed={displayChat.state === 'failed' || displayChat.state === 'cancelled'}
             wasSent={prompt => displayChat.messages.some(message => message.role === 'user' && message.text === prompt)}
-            onSend={prompt => {
-              const shown = activeArtifacts?.find(item => item.id === activeViewerArtifactId);
-              return shown && onSendGamePrompt ? onSendGamePrompt(shown, prompt) : onSend(prompt, { followUpBehavior: 'queue' });
-            }}
-            onShare={() => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger')?.click()}
-            onReplay={() => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar [aria-label="' + t('Reload') + '"]')?.click()}
+            onSend={prompt => (noteArtifact && onSendGamePrompt ? onSendGamePrompt(noteArtifact, prompt) : onSend(prompt, { followUpBehavior: 'queue' }))}
+            onShare={onScreen
+              ? () => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger')?.click()
+              : noteArtifact ? () => onOpenArtifactId(noteArtifact.id) : undefined}
+            onReplay={onScreen
+              ? () => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar [aria-label="' + t('Reload') + '"]')?.click()
+              : noteArtifact ? () => onOpenArtifactId(noteArtifact.id) : undefined}
           />
+            );
+          })()}
           {signInDialogAgent && (
             <AgentLaunchDialog
               choice={{ agent: signInDialogAgent.id, model: 'default' }}

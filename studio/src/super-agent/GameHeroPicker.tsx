@@ -8,6 +8,7 @@ import { IconButton } from 'open-design-ui/icon-button';
 import { Popover } from '../components/ui/Popover';
 import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
+import { ensureActiveLocaleNamespaces } from '../i18n/messages';
 import { addHeroToLibrary, heroDataUrl, heroPreviewUrl, useRemixState, type GameSkinSelection, type GameSkinTemplate } from '../motion/game/gameSkins';
 import { drawHero, heroDrawSetup, heroPrompt, HeroDrawError } from '../motion/game/heroDrawing';
 import { reportGameRemixClick, reportGameRemixResult } from '../motion/game/gameTracking';
@@ -20,7 +21,10 @@ import { AccountHandoffCard } from './AccountHandoffCard';
 
 /** Shown to the player as the usual wait for one drawing (gpt-image-2.6-flare, low quality). */
 // Loaded on demand like the conversation's own timeline, so its media strings stay out of this route's first bundle.
-const GateActionCard = lazy(() => import('./ExecutionTimeline').then(module => ({ default: module.GateActionCard })));
+const GateActionCard = lazy(() => Promise.all([
+  import('./ExecutionTimeline'),
+  ensureActiveLocaleNamespaces(['assets']).catch(() => {}),
+]).then(([module]) => ({ default: module.GateActionCard })));
 
 export const HERO_AI_SECONDS = 40;
 /** How long the popover stays open after a drawing starts. */

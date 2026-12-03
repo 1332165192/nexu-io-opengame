@@ -9,12 +9,12 @@ import { reportGameRemixClick } from '../motion/game/gameTracking';
 import { AGENT_EDIT_MINUTES, clock, remixSuggestions } from './GameRemixPanel';
 import './gameRemixPanel.css';
 
-export function GameRemixChatNote({ gameId: shownGameId, busy, failed, wasSent, onSend, onShare, onReplay }: {
+export function GameRemixChatNote({ gameId, busy, failed, wasSent, onSend, onShare, onReplay }: {
   /** Whether the conversation holds this request. A queued request that was removed never ran. */
   wasSent?: (prompt: string) => boolean;
   /** The turn ended without finishing (it failed or was stopped). */
   failed?: boolean;
-  /** The game open in the viewer, when it is one; otherwise the conversation's latest handed-off copy is used. */
+  /** The game open in the viewer, or else the last game this conversation showed (its hand-off may still run). */
   gameId: string | null;
   /** The conversation's Agent turn is running. */
   busy: boolean;
@@ -24,13 +24,6 @@ export function GameRemixChatNote({ gameId: shownGameId, busy, failed, wasSent, 
 }) {
   const { t } = useI18n();
   const remix = useRemixState();
-  // The game open in the viewer; with none (viewer closed or another artifact open) the latest copy this
-  // conversation handed to the Agent, so the note does not vanish while that turn runs or after it ends.
-  const gameId = shownGameId ?? (wasSent
-    ? Object.entries(remix.agentEdits)
-      .filter(([, edit]) => wasSent(edit.prompt))
-      .sort(([, a], [, b]) => b.startedAt - a.startedAt)[0]?.[0] ?? null
-    : null);
   const edit = gameId ? remix.agentEdits[gameId] ?? null : null;
   const running = Boolean(edit && !edit.finishedAt);
   const [now, setNow] = useState(() => Date.now());
