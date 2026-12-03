@@ -3,7 +3,7 @@
    ?skin=<id> reads the pictures below from skins/<id>/assets/ (a picture the look lacks stays the original),
    and the Studio's remix panel is told when the game is ready, and can start it with og-start. */
 (function () {
-  var cfg = {"skins":["ice","tropic","sunset"],"files":["archipelago.webp","speedboat.webp"],"keyart":"archipelago.webp","hero":{"file":"speedboat.webp","name":"speedboat","align":"center"}};
+  var cfg = {"skins":["ice","tropic","sunset"],"files":["archipelago.webp","speedboat.webp"],"keyart":"archipelago.webp","hero":{"file":"speedboat.webp","name":"speedboat","align":"center"},"params":[["time",30,120,65],["speed",0.6,2,1],["steer",0.5,2,1]]};
   var q = new URLSearchParams(location.search).get("skin");
   var skin = q && cfg.skins.indexOf(q) >= 0 ? q : "";
   var src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src"), heroImages = [];
@@ -25,6 +25,13 @@
     });
     if (skin && cfg.keyart) document.write("<style>.keyart{background-image:url('skins/" + skin + "/assets/" + cfg.keyart + "')!important}</style>");
   }
+  // Tunable numbers: the game reads OG_TUNE; the address carries the player's values on load (?speed=1.4),
+  // and the remix panel changes them live with og-tune, without restarting the round.
+  var tune = window.OG_TUNE = {};
+  (cfg.params || []).forEach(function (p) {
+    var v = parseFloat(new URLSearchParams(location.search).get(p[0]));
+    tune[p[0]] = isFinite(v) ? Math.min(p[2], Math.max(p[1], v)) : p[3];
+  });
   if (parent === window) return;
   // The remix panel sometimes loads this frame before it has a size; games that size their canvas from the
   // window then start with NaN and stop. Start over once the frame has been laid out.
@@ -62,6 +69,13 @@
   var running = function () { try { return ["playing", "play", "upgrade"].indexOf(state) >= 0; } catch (e) { return false; } };
   // Only a pause, never a finished round: resuming an ended game would replay its fall.
   var pausedNow = function () { try { return ["paused", "pause"].indexOf(state) >= 0; } catch (e) { return false; } };
+  // In Studio, dragging a slider or tapping a look takes focus from the game, and these games pause themselves on blur.
+  // Players tune while they play: let the game's blur handler run (it clears held keys), then carry on.
+  // A hidden tab, a pause the player chose, or the panel's own hold stay paused.
+  addEventListener("blur", function () {
+    if (!running() || panelHold) return;
+    setTimeout(function () { if (!panelHold && !document.hidden && pausedNow() && typeof window.resume === "function") window.resume(); }, 0);
+  }, true);
   addEventListener("message", function (e) {
     var type = e.data && e.data.type;
     // While the Agent edits a copy the panel asks the game to hold still; games with their own pause() follow.
@@ -69,6 +83,18 @@
     // A start asked for while the panel holds the game waits for og-resume.
     if (type === "og-pause") { panelHold = true; if (!heldByPanel && running() && typeof window.pause === "function") { window.pause(); heldByPanel = !running(); } return; }
     if (type === "og-resume") { panelHold = false; if (heldByPanel && !running()) (typeof window.resume === "function" ? window.resume : window.pause)(); heldByPanel = false; if (startWanted) later(go); return; }
+    if (type === "og-tune" && e.data.params && typeof e.data.params === "object") {
+      (cfg.params || []).forEach(function (p) {
+        var v = Number(e.data.params[p[0]]), old = tune[p[0]];
+        if (!isFinite(v)) return;
+        v = Math.min(p[2], Math.max(p[1], v));
+        if (v === old) return;
+        tune[p[0]] = v;
+        // Numbers a game only reads at the start of a round (a time limit) get the difference applied right away.
+        if (typeof window.__ogTuned === "function") window.__ogTuned(p[0], old, v);
+      });
+      return;
+    }
     if (type === "og-asset" && cfg.hero && e.data.name === cfg.hero.name && typeof e.data.src === "string") {
       swapHero(e.data.src);
       // Picking a hero in the panel takes focus from the game, and these games pause themselves on blur;
@@ -95,10 +121,11 @@
 const ASSETS=[['sea','archipelago.webp'],['boat','speedboat.webp']],CTA='Break the tide →';
 let distance,speed,lane,hull,timer,passed,gate,objects,jump,jumpCooldown,boost,invuln,sprayTick;
 function course(z){return Math.sin(z*.005)*.32+Math.sin(z*.012)*.12}
-function reset(){distance=0;speed=32;lane=0;hull=100;timer=65;passed=0;gate=0;jump=jumpCooldown=boost=invuln=sprayTick=0;objects=[];for(let i=0;i<8;i++){objects.push({kind:'gate',z:160+i*150,lane:Math.sin(i*1.5)*.42,index:i,done:false});for(let k=0;k<3;k++)objects.push({kind:k===0?'wave':'rock',z:100+i*150+k*31,lane:Math.sin(i*2+k*2.4)*.78,done:false})}$('hint').textContent='8 CHECKPOINTS · STEER INTO THE MINT GATES · SPACE TO JUMP WAVES'}
+window.__ogTuned=function(id,o,n){if(id==='time'&&state==='playing')timer=Math.max(1,timer+n-o)};
+function reset(){distance=0;speed=32;lane=0;hull=100;timer=OG_TUNE.time;passed=0;gate=0;jump=jumpCooldown=boost=invuln=sprayTick=0;objects=[];for(let i=0;i<8;i++){objects.push({kind:'gate',z:160+i*150,lane:Math.sin(i*1.5)*.42,index:i,done:false});for(let k=0;k<3;k++)objects.push({kind:k===0?'wave':'rock',z:100+i*150+k*31,lane:Math.sin(i*2+k*2.4)*.78,done:false})}$('hint').textContent='8 CHECKPOINTS · STEER INTO THE MINT GATES · SPACE TO JUMP WAVES'}
 function action(k){if((k===' '||k==='jump')&&jumpCooldown<=0){jump=1;jumpCooldown=1.5;tone(260,.2,'triangle',.035,630);notice('Ride the swell',.6)}}
 function project(z,l=0){const p=1-clamp((z-distance)/300,0,1),w=W*.05+W*.44*p;return{x:W/2+(l+course(z)-course(distance))*w,y:255+Math.pow(p,1.75)*425,s:p,w}}
-function update(dt){timer-=dt;const steer=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));lane+=steer*dt*1.22;if(pointer.down)lane+=(clamp((pointer.x-W/2)/(W*.33),-1,1)-lane)*Math.min(1,dt*5);lane-=Math.cos(distance*.005)*.025*speed*dt*.03;lane=clamp(lane,-1.13,1.13);const target=(keys.has('s')||keys.has('arrowdown')?25:keys.has('w')||keys.has('arrowup')?48:40)+passed*1.4+(boost>0?17:0);speed+=(target-speed)*dt*2;if(Math.abs(lane)>1){speed*=Math.exp(-dt*1.7);hull-=dt*6}distance+=speed*dt;jump=Math.max(0,jump-dt*1.45);jumpCooldown=Math.max(0,jumpCooldown-dt);boost=Math.max(0,boost-dt);invuln=Math.max(0,invuln-dt);sprayTick+=dt;if(sprayTick>.055){sprayTick=0;burst(W/2+lane*W*.43,656,'#abebe5',2,70)}
+function update(dt){timer-=dt;const steer=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));lane+=steer*dt*1.22*OG_TUNE.steer;if(pointer.down)lane+=(clamp((pointer.x-W/2)/(W*.33),-1,1)-lane)*Math.min(1,dt*5);lane-=Math.cos(distance*.005)*.025*speed*dt*.03;lane=clamp(lane,-1.13,1.13);const target=(keys.has('s')||keys.has('arrowdown')?25:keys.has('w')||keys.has('arrowup')?48:40)+passed*1.4+(boost>0?17:0);speed+=(target-speed)*dt*2;if(Math.abs(lane)>1){speed*=Math.exp(-dt*1.7);hull-=dt*6}distance+=speed*dt*OG_TUNE.speed;jump=Math.max(0,jump-dt*1.45);jumpCooldown=Math.max(0,jumpCooldown-dt);boost=Math.max(0,boost-dt);invuln=Math.max(0,invuln-dt);sprayTick+=dt;if(sprayTick>.055){sprayTick=0;burst(W/2+lane*W*.43,656,'#abebe5',2,70)}
 for(const o of objects){if(o.done||o.z>distance)continue;o.done=true;if(o.kind==='gate'){const ok=Math.abs(lane-o.lane)<(.62-o.index*.025);gate++;if(ok){passed++;timer+=3;burst(W/2+lane*W*.43,590,'#a3f5ce',38);floatText(W/2,340,'CHECKPOINT '+gate+' / 8  ·  +3s');tone(620,.2,'sine',.05,980)}else{timer-=4;floatText(W/2,350,'MISSED GATE  ·  −4s','#ffbd91');tone(140,.15,'triangle')}if(gate===8){if(passed>=6)finish('The storm is behind you.',passed+'/8 gates · '+Math.round(hull)+'% hull · '+Math.max(0,Math.ceil(timer))+' seconds left. Six gates were needed to qualify.');else finish('One more run.',passed+'/8 gates. Reach at least six gates to qualify; brake before the narrow turns.');return}}
 else if(Math.abs(lane-o.lane)<(o.kind==='wave'?.45:.23)){if(jump>.06){boost=2.1;floatText(W/2+lane*W*.33,475,'WAVE JUMP  +BOOST');tone(780,.15,'sine',.04,1200);burst(W/2+lane*W*.43,590,'#c5fff2',24)}else if(invuln<=0){hull-=o.kind==='rock'?24:9;speed*=.55;invuln=.8;shake=14;flash=.9;floatText(W/2+lane*W*.31,460,o.kind==='rock'?'REEF IMPACT −24':'ROUGH WATER −9','#ffd0a1');tone(90,.2,'sawtooth',.03)}}}
 if(hull<=0)finish('The sea takes its toll.','Your hull gave way. Jump the marked wave crests and steer clear of the dark reefs.');else if(timer<=0)finish('The tide ran out.','The checkpoints went dark. Take the gates for extra time and use wave jumps to gain speed.');$('progress').style.width=clamp(distance/1210*100,0,100)+'%'}
