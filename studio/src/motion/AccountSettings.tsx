@@ -1,4 +1,11 @@
-import { useCloudDisklessMode } from '../utils/cloudRuntime';
+import {
+  hasDocumentCloudAuthMeta,
+  isCloudSignOutDispatch,
+  isKnownCloudGuest,
+  setCloudAuthHint,
+  useCloudDisklessMode,
+  useIsKnownCloudGuest,
+} from '../utils/cloudRuntime';
 import { markAuthenticatedSession } from './authRecoveryStore';
 import { clearPrivateSwrCache, setPrivateSwrIdentity } from './swrCache';
 import { startAccountLogin } from './accountLogin';
@@ -290,6 +297,12 @@ export function UpgradeGuide({ plan, subscription }: UpgradeGuideProps) {
   </section>;
 }
 
+const DEFAULT_CLOUD_GUEST_ACCOUNT: CloudAccountSummary = Object.freeze({
+  state: 'signed-out',
+  consoleUrl: DEFAULT_CONSOLE_URL,
+  authMode: 'oidc',
+});
+
 let hostedAccountSummary: CloudAccountSummary | null = null;
 const hostedAccountListeners = new Set<() => void>();
 function publishHostedAccount(value: CloudAccountSummary | null) {
@@ -300,8 +313,31 @@ function subscribeHostedAccount(listener: () => void) {
   hostedAccountListeners.add(listener);
   return () => { hostedAccountListeners.delete(listener); };
 }
-export function resetAccountSummaryCacheForTest() { publishHostedAccount(null); }
+let pendingCloudAccountSummary: Promise<CloudSummaryApiResponse> | null = null;
+export function resetAccountSummaryCacheForTest() {
+  pendingCloudAccountSummary = null;
+  setCloudAuthHint(null);
+  publishHostedAccount(null);
+}
 let pendingAccountSummary: Promise<AccountSummary> | null = null;
+
+function fetchCloudAccountSummary(options?: { billing?: boolean; coalesce?: boolean }): Promise<CloudSummaryApiResponse> {
+  if (options?.billing) {
+    pendingCloudAccountSummary = null;
+    return gatewayRequest<CloudSummaryApiResponse>('account/summary?refresh=true');
+  }
+  if (!options?.coalesce) {
+    pendingCloudAccountSummary = null;
+    return gatewayRequest<CloudSummaryApiResponse>('account/summary');
+  }
+  if (!pendingCloudAccountSummary) {
+    const request = gatewayRequest<CloudSummaryApiResponse>('account/summary').finally(() => {
+      if (pendingCloudAccountSummary === request) pendingCloudAccountSummary = null;
+    });
+    pendingCloudAccountSummary = request;
+  }
+  return pendingCloudAccountSummary;
+}
 
 /** Coalesces simultaneous cold-start `settings/account` reads without caching settled responses. */
 export function fetchAccountSummary(options?: { billing?: boolean; coalesce?: boolean }): Promise<AccountSummary> {
@@ -323,13 +359,15 @@ export function fetchAccountSummary(options?: { billing?: boolean; coalesce?: bo
 }
 
 export function getHostedAccountState(): CloudAccountSummary['state'] | null {
-  return hostedAccountSummary?.state ?? null;
+  return hostedAccountSummary?.state ?? (isKnownCloudGuest() ? 'signed-out' : null);
 }
 
 export function markHostedAccountSignedOut(): void {
+  pendingCloudAccountSummary = null;
+  if (hasDocumentCloudAuthMeta()) setCloudAuthHint('guest');
   setMotionSignedIn(false);
   setPrivateSwrIdentity(null);
-  publishHostedAccount({ state: 'signed-out', consoleUrl: DEFAULT_CONSOLE_URL, authMode: 'oidc' });
+  publishHostedAccount(DEFAULT_CLOUD_GUEST_ACCOUNT);
 }
 
 /**
@@ -350,6 +388,8 @@ export async function syncHostedAccountAfterSignIn(): Promise<CloudAccountSummar
       return null;
     }
     clearPrivateSwrCache();
+    pendingCloudAccountSummary = null;
+    setCloudAuthHint('authenticated');
     setMotionSignedIn(true);
     markAuthenticatedSession(true);
     setPrivateSwrIdentity({
@@ -366,10 +406,15 @@ export async function syncHostedAccountAfterSignIn(): Promise<CloudAccountSummar
 
 export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean }) {
   const cloud = useCloudDisklessMode();
+  const cloudGuest = useIsKnownCloudGuest();
   const enabled = options?.enabled ?? true;
   const eager = options?.eager ?? true;
   const [localAccount, setLocalAccount] = useState<CloudAccountSummary | null>(null), [error, setError] = useState(false);
-  const hostedAccount = useSyncExternalStore(subscribeHostedAccount, () => hostedAccountSummary, () => null);
+  const hostedAccount = useSyncExternalStore(
+    subscribeHostedAccount,
+    () => hostedAccountSummary ?? (cloud && cloudGuest ? DEFAULT_CLOUD_GUEST_ACCOUNT : null),
+    () => null,
+  );
   const account = cloud ? hostedAccount : localAccount;
   const updateAccount = cloud ? publishHostedAccount : setLocalAccount;
   const request = useRef(0);
@@ -377,14 +422,18 @@ export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean
   const refresh = useCallback(async (billing = false, coalesce = false) => {
     const current = ++request.current;
     try {
-      const query = billing ? '?refresh=true' : '';
       const value: CloudAccountSummary = cloud
-        ? normalizeAccountSummary(await gatewayRequest<CloudSummaryApiResponse>('account/summary' + query))
+        ? normalizeAccountSummary(await fetchCloudAccountSummary({ billing, coalesce }))
         : await fetchAccountSummary({ billing, coalesce });
       if (current !== request.current) return;
       setMotionSignedIn(value.state === 'signed-in');
       if (cloud) {
-        if (value.state === 'signed-in') markAuthenticatedSession(true);
+        if (value.state === 'signed-in') {
+          setCloudAuthHint('authenticated');
+          markAuthenticatedSession(true);
+        } else if (hasDocumentCloudAuthMeta()) {
+          setCloudAuthHint('guest');
+        }
         const changed = setPrivateSwrIdentity(value.state === 'signed-in' ? {
           userId: value.userId ?? value.user?.email ?? 'signed-in', workspaceId: value.activeWorkspace?.id ?? 'default',
         } : null);
@@ -395,24 +444,42 @@ export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean
     } catch (error) {
       if (current !== request.current) return;
       if (cloud && error instanceof Error && 'status' in error && error.status === 401) {
+        if (hasDocumentCloudAuthMeta()) setCloudAuthHint('guest');
         setPrivateSwrIdentity(null);
-        const guest: CloudAccountSummary = { state: 'signed-out', consoleUrl: DEFAULT_CONSOLE_URL, authMode: 'oidc' };
-        setAccount(guest);
-        return guest;
+        setAccount(DEFAULT_CLOUD_GUEST_ACCOUNT);
+        return DEFAULT_CLOUD_GUEST_ACCOUNT;
       }
       setError(true);
     }
   }, [cloud, setAccount, updateAccount]);
   useEffect(() => {
     if (!enabled) return;
-    if (eager) void refresh(false, true);
-    const update = () => void refresh();
+    if (eager) {
+      if (cloud && isKnownCloudGuest()) {
+        setMotionSignedIn(false);
+        setPrivateSwrIdentity(null);
+        if (hostedAccountSummary?.state !== 'signed-out') {
+          publishHostedAccount(DEFAULT_CLOUD_GUEST_ACCOUNT);
+        }
+        setError(false);
+      } else {
+        void refresh(false, true);
+      }
+    }
+    const update = () => {
+      if (cloud && isCloudSignOutDispatch()) return;
+      if (cloud && isKnownCloudGuest()) {
+        pendingCloudAccountSummary = null;
+        setCloudAuthHint('unknown');
+      }
+      void refresh(false, true);
+    };
     window.addEventListener('motion:account-changed', update);
     return () => {
       request.current++;
       window.removeEventListener('motion:account-changed', update);
     };
-  }, [enabled, eager, refresh]);
+  }, [enabled, eager, cloud, refresh]);
   useEffect(() => {
     if (!enabled || account?.state !== 'authorizing') return;
     let reading = false;

@@ -13,6 +13,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { summarizeSuperAgentChat, type SuperAgentChat, type SuperAgentChatSummary } from '../../../shared/super-agent';
+import { isKnownCloudGuest, useIsKnownCloudGuest } from '../utils/cloudRuntime';
 import {
   deleteSuperAgentChat,
   getSuperAgentChat,
@@ -117,14 +118,15 @@ export function AgentTasksProvider({
   // Scope task list state to the active account owner in place rather than remounting the entire
   // WorkspaceFrame subtree via a React `key`, so in-place sign-in (e.g. popup OIDC while playing a
   // game) preserves active routes, iframes, and pending replay callbacks.
+  const cloudGuest = useIsKnownCloudGuest();
   const owner = useSyncExternalStore(subscribeAccountChange, superAgentCacheOwner, () => 'local');
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
   const prevOwnerRef = useRef(owner);
   const refreshSeqRef = useRef(0);
-  const initialCached = peekCachedSuperAgentChatList();
+  const initialCached = cloudGuest ? undefined : peekCachedSuperAgentChatList();
   const [conversations, setConversations] = useState<SuperAgentChatSummary[]>(() => initialCached ?? []);
-  const [loading, setLoading] = useState(() => !initialCached);
+  const [loading, setLoading] = useState(() => !cloudGuest && !initialCached);
   const hasLoadedRef = useRef(Boolean(initialCached));
   const [viewedChat, setViewedChatState] = useState<SuperAgentChat | null>(null);
 
@@ -133,6 +135,14 @@ export function AgentTasksProvider({
   }, []);
 
   const refresh = useCallback(() => {
+    if (isKnownCloudGuest()) {
+      refreshSeqRef.current++;
+      hasLoadedRef.current = false;
+      setConversations([]);
+      setLoading(false);
+      setViewedChatState(null);
+      return;
+    }
     const requestOwner = ownerRef.current;
     const seq = ++refreshSeqRef.current;
     if (!hasLoadedRef.current) setLoading(true);
@@ -151,6 +161,14 @@ export function AgentTasksProvider({
   }, []);
 
   useEffect(() => {
+    if (cloudGuest) {
+      refreshSeqRef.current++;
+      hasLoadedRef.current = false;
+      setConversations([]);
+      setLoading(false);
+      setViewedChatState(null);
+      return;
+    }
     if (prevOwnerRef.current !== owner) {
       prevOwnerRef.current = owner;
       const cached = peekCachedSuperAgentChatList();
@@ -160,7 +178,7 @@ export function AgentTasksProvider({
       setViewedChatState(null);
     }
     refresh();
-  }, [owner, refresh]);
+  }, [cloudGuest, owner, refresh]);
 
   useBackgroundTasksPolling(conversations, activeChatId, setConversations, true, owner);
 

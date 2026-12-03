@@ -5,6 +5,7 @@ import { CloudError, isCloudError } from '../../contracts/errors.ts';
 import type { GameInteractionService } from '../../services/game-interaction-service.ts';
 import type { GamePlayService } from '../../services/game-play-service.ts';
 import type { GameSearchService } from '../../services/game-search-service.ts';
+import { createGameExternalRoutes } from './external.ts';
 import { createGameInteractionRoutes } from './interactions.ts';
 import { createGamePlayRoutes, type GamePlayRoutesLogger } from './play.ts';
 import { createGameSearchRoutes } from './search.ts';
@@ -56,6 +57,7 @@ export function createGamesRouter(deps: GamesRouterDeps): Hono<AuthEnv> {
   });
 
   router.use('*', gameRequestContext);
+  router.route('/', createGameExternalRoutes());
   if (deps.publication) router.route('/', gameFileRoutes(deps.publication, deps.requireAuth));
   if (deps.search) {
     router.route(

@@ -2,9 +2,15 @@ import { useEffect, useState } from "react";
 import { isolatedPreviewOrigin } from "../player/lib/previewLease";
 import { studioApiFetch } from "./studioApiFetch";
 
+export type CloudAuthHint = "guest" | "authenticated" | "unknown";
+
 let cachedCloudMode: boolean | null = null;
 let inflightDetection: Promise<boolean> | null = null;
 const listeners = new Set<(cloud: boolean) => void>();
+
+let runtimeCloudAuthHint: CloudAuthHint | null = null;
+const authHintListeners = new Set<(hint: CloudAuthHint) => void>();
+let cloudSignOutDispatchDepth = 0;
 
 function notify(cloud: boolean): void {
   for (const listener of listeners) {
@@ -13,6 +19,98 @@ function notify(cloud: boolean): void {
     } catch {
       // Ignore subscriber errors.
     }
+  }
+}
+
+function notifyAuthHint(hint: CloudAuthHint): void {
+  for (const listener of authHintListeners) {
+    try {
+      listener(hint);
+    } catch {
+      // Ignore subscriber errors.
+    }
+  }
+}
+
+/** True when the serving cloud HTML declared `<meta name="openmotion-auth">`. */
+export function hasDocumentCloudAuthMeta(): boolean {
+  if (typeof document === "undefined") return false;
+  return Boolean(document.head?.querySelector('meta[name="openmotion-auth"]'));
+}
+
+function readDocumentCloudAuthHint(): CloudAuthHint {
+  if (typeof document === "undefined") return "unknown";
+  const content = document.head
+    ?.querySelector('meta[name="openmotion-auth"]')
+    ?.getAttribute("content");
+  if (content === "guest") return "guest";
+  return "unknown";
+}
+
+/** Current cloud auth hint: runtime transition state if set, otherwise the server-injected HTML meta tag. */
+export function getCloudAuthHint(): CloudAuthHint {
+  if (!getCachedCloudDisklessMode()) return "unknown";
+  return runtimeCloudAuthHint ?? readDocumentCloudAuthHint();
+}
+
+/** Update the in-memory cloud auth hint (e.g., on sign-in, confirmed 401, logout, or test reset). */
+export function setCloudAuthHint(next: CloudAuthHint | null): void {
+  const prev = getCloudAuthHint();
+  runtimeCloudAuthHint = next;
+  const resolved = getCloudAuthHint();
+  if (resolved !== prev) notifyAuthHint(resolved);
+}
+
+export function subscribeCloudAuthHint(listener: (hint: CloudAuthHint) => void): () => void {
+  authHintListeners.add(listener);
+  return () => {
+    authHintListeners.delete(listener);
+  };
+}
+
+/** True only in cloud-diskless mode when the visitor is known to be an unauthenticated guest. */
+export function isKnownCloudGuest(): boolean {
+  return getCachedCloudDisklessMode() && getCloudAuthHint() === "guest";
+}
+
+/** React hook tracking whether the current cloud visitor is a known unauthenticated guest. */
+export function useIsKnownCloudGuest(): boolean {
+  const [guest, setGuest] = useState<boolean>(() => isKnownCloudGuest());
+  useEffect(() => {
+    const sync = () => setGuest(isKnownCloudGuest());
+    sync();
+    const unsubCloud = subscribeCloudDisklessMode(sync);
+    const unsubAuth = subscribeCloudAuthHint(sync);
+    return () => {
+      unsubCloud();
+      unsubAuth();
+    };
+  }, []);
+  return guest;
+}
+
+/** True when the cloud shell explicitly declares that Google One Tap is not configured. */
+export function isCloudOneTapDisabled(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.head
+    ?.querySelector('meta[name="openmotion-auth"]')
+    ?.getAttribute("data-one-tap") === "0";
+}
+
+/** True while a confirmed cloud sign-out is synchronously dispatching `motion:account-changed`. */
+export function isCloudSignOutDispatch(): boolean {
+  return cloudSignOutDispatchDepth > 0;
+}
+
+/** Dispatch `motion:account-changed` for a confirmed cloud sign-out without re-entering authenticated fetches. */
+export function dispatchCloudSignOutAccountChanged(): void {
+  setCloudAuthHint("guest");
+  if (typeof window === "undefined") return;
+  cloudSignOutDispatchDepth += 1;
+  try {
+    window.dispatchEvent(new Event("motion:account-changed"));
+  } finally {
+    cloudSignOutDispatchDepth = Math.max(0, cloudSignOutDispatchDepth - 1);
   }
 }
 
@@ -43,6 +141,7 @@ export function resolvePendingCloudDisklessMode(): Promise<boolean> {
 export function setCachedCloudDisklessMode(value: boolean | null): void {
   cachedCloudMode = value;
   inflightDetection = null;
+  if (value === null) runtimeCloudAuthHint = null;
   if (value !== null) notify(value);
 }
 

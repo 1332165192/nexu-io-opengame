@@ -7,6 +7,7 @@ import type {
   CustomAgentServiceInput,
 } from '../../../shared/agent-runtimes';
 import type { LocalAgent } from '../../../shared/local-agents';
+import { isKnownCloudGuest, useIsKnownCloudGuest } from '../utils/cloudRuntime';
 import { gatewayRequest } from './gatewayClient';
 
 let pendingRuntimesView = false;
@@ -46,12 +47,19 @@ export const openAgentRuntimesSettings = () => {
 };
 
 export function useAgentRuntimes() {
+  const cloudGuest = useIsKnownCloudGuest();
   const [data, setData] = useState<AgentRuntimeDirectory | null>(null);
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision(value => value + 1), []);
 
   useEffect(() => {
+    if (cloudGuest) {
+      inflightRuntimes = null;
+      setData(null);
+      setError(false);
+      return;
+    }
     let active = true;
     setError(false);
     void loadAgentRuntimes()
@@ -66,15 +74,20 @@ export function useAgentRuntimes() {
     return () => {
       active = false;
     };
-  }, [revision]);
+  }, [cloudGuest, revision]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const onAccountChanged = () => {
+      if (!isKnownCloudGuest()) refresh();
+    };
     window.addEventListener('motion:runtimes-changed', refresh);
     window.addEventListener('motion:agents-changed', refresh);
+    window.addEventListener('motion:account-changed', onAccountChanged);
     return () => {
       window.removeEventListener('motion:runtimes-changed', refresh);
       window.removeEventListener('motion:agents-changed', refresh);
+      window.removeEventListener('motion:account-changed', onAccountChanged);
     };
   }, [refresh]);
 

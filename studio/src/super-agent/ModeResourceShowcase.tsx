@@ -529,14 +529,17 @@ function EpicGameCoverStage() {
   const { setStage, playback } = useGameHeroPlayback();
   return (
     <div className="om-sa-game-cover-stage" ref={setStage} aria-hidden="true">
-      {EPIC_HERO_IDS.map(id => (
-        <figure key={id} className="om-sa-game-hero-cover">
-          {playback !== 'hidden' && (
-            <video key={playback} className="om-sa-game-highlight" src={gamePreviewUrl(`hero-${id}`)}
-              autoPlay={playback === 'play'} muted loop playsInline preload={playback === 'play' ? 'auto' : 'metadata'} />
-          )}
-        </figure>
-      ))}
+      {EPIC_HERO_IDS.map(id => {
+        const clip = gamePreviewUrl(`hero-${id}`);
+        return (
+          <figure key={id} className="om-sa-game-hero-cover">
+            {playback !== 'hidden' && clip && (
+              <video key={playback} className="om-sa-game-highlight" src={clip}
+                autoPlay={playback === 'play'} muted loop playsInline preload={playback === 'play' ? 'auto' : 'metadata'} />
+            )}
+          </figure>
+        );
+      })}
     </div>
   );
 }

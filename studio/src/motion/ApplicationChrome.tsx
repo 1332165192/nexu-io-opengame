@@ -12,7 +12,8 @@ import { Tooltip } from '../components/ui/Tooltip';
 import { languages, useI18n, type Locale } from '../i18n/I18n';
 import { setStudioTheme, useStudioThemePreference } from '../utils/studioTheme';
 import { exportDesktopDiagnosticBundle, getDesktopBridge, isDesktopApp } from '../utils/platformHost';
-import { useAccountSummary } from './AccountSettings';
+import { markHostedAccountSignedOut, useAccountSummary } from './AccountSettings';
+import { dispatchCloudSignOutAccountChanged } from '../utils/cloudRuntime';
 import { clickMethod, clickOption, trackStudioClick } from './editorTracking';
 import type { CreativePage } from './exploreTracking';
 import { send } from './reporting';
@@ -101,7 +102,8 @@ export function ApplicationAccountMenu({
       markAuthenticatedSession(false);
       clearPrivateSwrCache();
       resetMotionTrackingIdentity();
-      window.dispatchEvent(new Event('motion:account-changed'));
+      markHostedAccountSignedOut();
+      dispatchCloudSignOutAccountChanged();
     } catch {
       openSettings('account');
     }

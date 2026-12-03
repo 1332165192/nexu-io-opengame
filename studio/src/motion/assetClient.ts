@@ -4,7 +4,7 @@ import type { GenerationJob } from '../../../shared/gateway';
 import { MAX_ASSET_BYTES } from '../../../shared/asset-limits';
 import type { AssetChatSummary } from './assetTasks';
 import { AssetUploadError, uploadResponseError } from './assetUploadError';
-import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { getCachedCloudDisklessMode, isKnownCloudGuest } from '../utils/cloudRuntime';
 import { isClientCacheEnabled } from '../utils/clientCacheMode';
 import {
   assetListCacheKey,
@@ -43,7 +43,7 @@ export async function listAssetsCached(
 }
 
 export function prefetchAssetList(args: AssetListArgs): void {
-  if (!isClientCacheEnabled()) return;
+  if (!isClientCacheEnabled() || isKnownCloudGuest()) return;
   if (getFreshCachedAssetList(args)) return;
   void listAssetsCached(args).catch(() => {});
 }

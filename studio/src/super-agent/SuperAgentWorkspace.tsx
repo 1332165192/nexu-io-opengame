@@ -44,7 +44,7 @@ import { RouteSurfaceFallback } from '../motion/RouteSurfaceFallback';
 import { consumeSuperAgentHandoff, holdSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
 import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAgentPromptLink';
 import { bundledGames, communityGames, gameApi, gameRemixIntent, gameTrialPath, mergeGameInteraction, recordsGamePlay, rememberInstruction } from '../motion/game/gameCatalog';
-import { getCachedCloudDisklessMode, useCloudDisklessMode } from '../utils/cloudRuntime';
+import { getCachedCloudDisklessMode, isKnownCloudGuest, useCloudDisklessMode, useIsKnownCloudGuest } from '../utils/cloudRuntime';
 import {
   fetchExternalPlayableCatalog,
   getExternalPlayableGameById,
@@ -605,6 +605,7 @@ export function SuperAgentWorkspace({
 }) {
   const { t, locale } = useI18n();
   const cloud = useCloudDisklessMode();
+  const cloudGuest = useIsKnownCloudGuest();
   const { toasts, showToast, dismissToast } = useToast();
   const { data: agentDir, refresh: refreshAgents } = useLocalAgents();
   const { data: runtimesDir, error: runtimesError, refresh: refreshRuntimes } = useAgentRuntimes();
@@ -1020,6 +1021,10 @@ export function SuperAgentWorkspace({
   }, [agentDir, agents, activeChat, launchHostAgent]);
 
   const refreshResources = useCallback(() => {
+    if (isKnownCloudGuest()) {
+      setResourcesCatalog(null);
+      return;
+    }
     void fetchWorkspaceResources({ limit: 48 })
       .then(setResourcesCatalog)
       .catch(() => { /* keep previous counts */ });
@@ -1031,6 +1036,12 @@ export function SuperAgentWorkspace({
   const refreshConversations = useCallback(() => {
     if (refreshGlobalConversations) {
       refreshGlobalConversations();
+      return;
+    }
+    if (isKnownCloudGuest()) {
+      hasLoadedListRef.current = false;
+      setLocalConversations([]);
+      setLocalLoadingList(false);
       return;
     }
     if (!hasLoadedListRef.current) setLocalLoadingList(true);
@@ -1095,6 +1106,11 @@ export function SuperAgentWorkspace({
       }
       return;
     }
+    if (cloudGuest) {
+      lastActivationRefreshRef.current = 0;
+      setResourcesCatalog(null);
+      return;
+    }
     const now = Date.now();
     const stale = lastActivationRefreshRef.current === 0 || now - lastActivationRefreshRef.current > 15_000;
     refreshConversations();
@@ -1104,7 +1120,7 @@ export function SuperAgentWorkspace({
       refreshAgents();
       refreshRuntimes();
     }
-  }, [active, refreshConversations, refreshResources, refreshAgents, refreshRuntimes]);
+  }, [active, cloudGuest, refreshConversations, refreshResources, refreshAgents, refreshRuntimes]);
 
   // Apply chat snapshot and sync tabs / agent choices
   const applyChatSnapshot = useCallback((next: SuperAgentChat, isInitialLoad = false) => {

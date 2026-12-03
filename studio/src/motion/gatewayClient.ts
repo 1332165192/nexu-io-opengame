@@ -154,14 +154,18 @@ export async function loadGateway(): Promise<LoadedGateway> {
   const generation = getGatewayCacheGeneration();
   const cloud = getCachedCloudDisklessMode();
   const statusRequest = () => gatewayRequest<GatewayStatus>('models/capabilities');
+  // Cloud API exposes public `models/status` + `models/catalog`, not `models/capabilities`
+  // or `capabilities?action=catalog` (which would 401/404 on cloud guests and signed-in users).
   const run = Promise.all([
-    cloud ? gatewayRequest<GatewayStatus>('models/status').catch(statusRequest) : statusRequest(),
+    cloud ? gatewayRequest<GatewayStatus>('models/status') : statusRequest(),
     cloud ? gatewayRequest<{ models?: Model[]; mode?: 'opendesign' | 'mock' }>('models/catalog')
       .then(async catalog => ({ models: catalog.models ?? await loadModels(), mode: catalog.mode }))
       : loadModels().then(models => ({ models, mode: undefined })),
-    gatewayRequest<{ capabilities: CapabilityDefinition[] }>('capabilities?action=catalog')
-      .then(res => (Array.isArray(res?.capabilities) ? res.capabilities : undefined))
-      .catch(() => undefined),
+    cloud
+      ? Promise.resolve(undefined)
+      : gatewayRequest<{ capabilities: CapabilityDefinition[] }>('capabilities?action=catalog')
+          .then(res => (Array.isArray(res?.capabilities) ? res.capabilities : undefined))
+          .catch(() => undefined),
   ]).then(
     ([status, catalog, capabilities]) => {
       const result: LoadedGateway = { status: normalizeStatus(status), ...catalog, ...(capabilities ? { capabilities } : {}) };

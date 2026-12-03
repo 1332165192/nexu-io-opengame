@@ -24,7 +24,7 @@ import { GitHubMark } from '../../../packages/design-system/react/GitHubMark';
 import { MotionIcon } from './icons';
 import { motionApi } from './useWorkspace';
 import { isStreamableHttpTransport, setupGuideUrl, type IntegrationInfo } from '../../../shared/integration';
-import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { getCachedCloudDisklessMode, isKnownCloudGuest } from '../utils/cloudRuntime';
 import { hasDismissedLocalAgentHandoff, TemplateAiMediaPrepStrip, TemplateCopiedHandoffCard } from './TemplateHandoffInfo';
 import { useCloudWebMode } from './entitlementModalBus';
 import { AssetPicker } from './AssetBrowser';
@@ -80,12 +80,15 @@ export function SkillsPage({ skillId, onSkillChange, routeCategory, onCategoryCh
   useEffect(() => {
     if (!externalAgentSetup) return;
     let cancelled = false;
-    motionApi<IntegrationInfo>('/integration')
-      .catch(async () => {
-        const res = await fetch('/connect/integration');
-        if (!res.ok) throw new Error('Unavailable');
-        return res.json() as Promise<IntegrationInfo>;
-      })
+    const fetchPublicConnect = async () => {
+      const res = await fetch('/connect/integration');
+      if (!res.ok) throw new Error('Unavailable');
+      return res.json() as Promise<IntegrationInfo>;
+    };
+    const load = isKnownCloudGuest()
+      ? fetchPublicConnect()
+      : motionApi<IntegrationInfo>('/integration').catch(fetchPublicConnect);
+    load
       .then(info => {
         if (cancelled) return;
         const isCloud = isStreamableHttpTransport(info.transport);

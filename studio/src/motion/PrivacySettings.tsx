@@ -9,15 +9,22 @@ import { useToast } from '../hooks/useToast';
 import { StudioToastViewport } from '../components/StudioToastViewport';
 import { Toggle } from './settingsPrimitives';
 import { syncDesktopTelemetryEnabled } from '../utils/platformHost';
+import { useIsKnownCloudGuest } from '../utils/cloudRuntime';
 
 type Status = { enabled: boolean; preference: boolean; locked: boolean; reason?: 'test_build' | 'environment' | 'deployment' | null };
 export function PrivacySettings({ onClose, embedded = false }: { onClose: () => void; embedded?: boolean }) {
   const { t } = useI18n(), dialog = useRef<HTMLDialogElement>(null);
   const toast = useToast();
+  const cloudGuest = useIsKnownCloudGuest();
   const showDiagnostics = useDiagnosticExportAvailable();
   const [status, setStatus] = useState<Status | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
   useEffect(() => { if (!embedded) dialog.current?.showModal(); return () => dialog.current?.close(); }, [embedded]);
   useEffect(() => {
+    if (cloudGuest) {
+      setError('');
+      setStatus({ enabled: false, preference: false, locked: true, reason: 'deployment' });
+      return;
+    }
     const controller = new AbortController();
     void motionApi<Status>('/tracking/preferences', { signal: controller.signal }).then(next => {
       setStatus(next);
@@ -25,7 +32,7 @@ export function PrivacySettings({ onClose, embedded = false }: { onClose: () => 
     })
       .catch(() => { if (!controller.signal.aborted) setError('Could not load privacy settings.'); });
     return () => controller.abort();
-  }, []);
+  }, [cloudGuest]);
   async function change(enabled: boolean) {
     if (!enabled) {
       setMotionTrackingEnabled(false);
