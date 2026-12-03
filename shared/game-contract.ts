@@ -130,6 +130,9 @@ export type GameCatalog = { games: GameCard[]; issues?: GameCatalogIssue[]; temp
  * the round on `{ type: 'og-pause' }` until `{ type: 'og-resume' }`, and
  * reports `{ type: 'og-state', event }` (`ready`, `level_clear`, ...) to its parent window.
  */
+export type HeroAiView = 'side' | 'top-down' | 'rear' | 'front';
+export type HeroAiSubject = 'character' | 'vehicle' | 'object';
+
 export type GameRemixSpec = {
   /**
    * The first look is the original. `thumb`, `hero` (the look's own hero picture) and each ready-made
@@ -139,8 +142,12 @@ export type GameRemixSpec = {
   params: Array<{ id: string; label: string; min: number; max: number; step: number; default: number; unit?: string }>;
   /** Name of the picture the player may replace with their own. */
   heroAsset?: string;
-  /** Offers drawing a hero with the account's image models; it follows the account rules of AI media generation. */
-  heroAi?: { enabled: boolean };
+  /**
+   * Offers drawing a hero with the account's image models; it follows the account rules of AI media generation.
+   * `view` is how the game shows its hero (default side view facing right); `subject` is what the hero is:
+   * a character (default), a vehicle, or a plain object such as a block or a rune.
+   */
+  heroAi?: { enabled: boolean; view?: HeroAiView; subject?: HeroAiSubject };
   /**
    * Offers drawing a whole new theme with the account's image models, under the same account rules as `heroAi`.
    * Each part is one picture of the bundle the game swaps live (`og-asset`): `scene` is the backdrop the play

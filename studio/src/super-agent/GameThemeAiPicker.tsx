@@ -226,6 +226,11 @@ export function GameThemeAiPicker({ gameId, template, selection, onChange, game,
                 }}
                 onOpenSettings={onOpenSettings}
                 onOpenAccount={onOpenAccount}
+                copy={gate === 'sign_in'
+                  ? { title: t('Sign in to draw a theme with AI'), description: t('Drawing uses your account credits. It starts by itself once you are signed in.') }
+                  : { description: t(gate === 'upgrade_go'
+                    ? 'The Go plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.'
+                    : 'The Free plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.') }}
               />
               <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-theme-keep-current" onClick={() => { reportGameRemixClick('theme_ai_keep_current', game); setGate(null); setOpen(false); }}>
                 <span>{t('Carry on with the themes I have')}</span>

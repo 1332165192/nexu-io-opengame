@@ -37,7 +37,7 @@ export async function remixDrawGate(): Promise<{ gate: RemixGate | null; model?:
 }
 
 /** The Super Agent's own card for one gate: same copy, same sign-in / plans / top-up flow, same tracking. */
-export function RemixGateCard({ gate, cardId, handoffKey, onResume, onOpenSettings, onOpenAccount }: {
+export function RemixGateCard({ gate, cardId, handoffKey, onResume, onOpenSettings, onOpenAccount, copy }: {
   gate: RemixGate;
   /** Stable per surface, e.g. `game-remix-theme-sign_in`. */
   cardId: string;
@@ -46,6 +46,8 @@ export function RemixGateCard({ gate, cardId, handoffKey, onResume, onOpenSettin
   onResume: () => void;
   onOpenSettings?: (card: SuperAgentActionCard, target: 'account' | 'api_key') => void;
   onOpenAccount?: () => void;
+  /** First-view title / description for the sign-in and upgrade cards, so the card speaks to its own scene. */
+  copy?: { title?: string; description?: string };
 }) {
   if (gate === 'top_up') {
     return (
@@ -60,6 +62,7 @@ export function RemixGateCard({ gate, cardId, handoffKey, onResume, onOpenSettin
       handoffKey={handoffKey}
       onResume={onResume}
       onOpenSettings={(card, target) => (onOpenSettings ? onOpenSettings(card, target) : onOpenAccount?.())}
+      copy={copy}
     />
   );
 }

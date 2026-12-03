@@ -85,6 +85,7 @@ export interface GameRankingsResponse {
 }
 
 export const LEADERBOARD_SIZE = 10;
+export const H5_LEADERBOARD_SIZE = 24;
 
 /**
  * Games whose name, characters or art imitate a commercial game or film stay in the template grid but are kept off every
@@ -111,8 +112,12 @@ function hashed(id: string, salt: string) {
 }
 const sampleOrder = (games: GameCard[], salt: string) => [...games].sort((a, b) => hashed(a.id, salt) - hashed(b.id, salt));
 
-const ranked = (games: GameCard[], metric: (game: GameCard, index: number) => LeaderboardEntry['metric']): LeaderboardEntry[] =>
-  games.slice(0, LEADERBOARD_SIZE).map((game, index) => ({ rank: index + 1, prevRank: null, game, metric: metric(game, index) }));
+const ranked = (
+  games: GameCard[],
+  metric: (game: GameCard, index: number) => LeaderboardEntry['metric'],
+  limit = LEADERBOARD_SIZE,
+): LeaderboardEntry[] =>
+  games.slice(0, limit).map((game, index) => ({ rank: index + 1, prevRank: null, game, metric: metric(game, index) }));
 
 /**
  * Build the desensitized Regional Gameplay Trends board: ranks OpenGame's own IP-clean playable templates
@@ -188,21 +193,14 @@ export function buildRegionalTrendEntries(
 }
 
 /**
- * Display order of the live/curated leaderboard tabs for the active region.
- * Lead with OpenGame's localized, playable + remixable regional trends board so the landing view
- * always opens on crisp covers and immediately responds to region switching. China-located users
- * see WeChat Mini Game earners right beside China trends; other regions surface blue-ocean
- * opportunities and global H5 games next.
+ * Display order of the live/curated leaderboard columns for the active region.
+ * China-located users see WeChat Mini Game earners alongside China trends; other regions
+ * surface Global H5, regional trends, blue-ocean opportunities, social hits, and new games first.
  */
 export function boardOrderForRegion(region: MarketTrendRegion): readonly LeaderboardId[] {
   return region === 'cn'
-    ? ['market_trends', 'monetize', 'opportunities', 'h5_playable', 'social', 'new']
-    : ['market_trends', 'opportunities', 'h5_playable', 'social', 'new', 'monetize'];
-}
-
-/** Boards whose rankings or supply-gap scores change when the user switches the trend region. */
-export function isRegionScopedBoard(id: LeaderboardId): boolean {
-  return id === 'market_trends' || id === 'opportunities';
+    ? ['h5_playable', 'market_trends', 'monetize', 'opportunities', 'social', 'new']
+    : ['h5_playable', 'market_trends', 'opportunities', 'social', 'new', 'monetize'];
 }
 
 /**
@@ -314,7 +312,7 @@ export function buildGameLeaderboards(
       entries: ranked(h5Playable, game => ({
         value: game.genre,
         unit: 'h5_source',
-      })),
+      }), H5_LEADERBOARD_SIZE),
     },
     { id: 'market_trends', data: 'live', entries: marketTrends },
     { id: 'monetize', data: 'curated', entries: ranked(monetize, game => ({ value: game.genre, unit: 'genre' })) },
@@ -327,13 +325,10 @@ export function buildGameLeaderboards(
 }
 
 /**
- * MOCK: built-in templates carry no creator yet, so the preview shows sample UGC handles. These are not real users.
- * TODO(backend): replace with `author{id, handle, claimed}` from GET /motion-api/game-rankings.
+ * Attribution for a leaderboard entry: community and external games display their verified creator/provider,
+ * while official built-in templates display `OpenGame` instead of fabricated placeholder handles.
  */
-const sampleCreators = ['@小鹿做游戏', '@pixel_lin', '@橘子汽水工作室', '@moonbyte', '@阿杰的游戏铺', '@nightowl_dev', '@一只咸鱼不想写码', '@tofu_games', '@星野Hoshino', '@jiayi.makes'];
 export function leaderboardAuthor(game: GameCard): { handle: string; mock: boolean } {
   if (game.external?.author) return { handle: game.external.author, mock: false };
-  let h = 0;
-  for (const char of game.id) h = (Math.imul(h, 31) + char.charCodeAt(0)) >>> 0;
-  return { handle: sampleCreators[h % sampleCreators.length], mock: true };
+  return { handle: 'OpenGame', mock: false };
 }

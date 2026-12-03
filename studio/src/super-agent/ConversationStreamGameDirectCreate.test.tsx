@@ -11,8 +11,6 @@ import { ConversationStream } from './ConversationStream';
 
 vi.mock('../motion/tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
 
-type SendPayload = { text: string; hiddenInstructions?: string; contextTags?: { label: string }[] };
-
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
@@ -160,9 +158,9 @@ it('auto-sends a leaderboard Create-original pick exactly once while clearing pr
   await flush();
   await openLeaderboards();
 
-  const opportunitiesTab = container!.querySelector<HTMLButtonElement>('[role="tab"][data-board-tab="opportunities"]');
-  expect(opportunitiesTab).toBeTruthy();
-  await act(async () => { opportunitiesTab!.click(); });
+  const oppTab = container!.querySelector<HTMLButtonElement>('[data-view-tab="opportunities"]');
+  expect(oppTab).toBeTruthy();
+  await act(async () => { oppTab!.click(); });
   await flush();
 
   const createOriginal = boardAction('opportunities');
