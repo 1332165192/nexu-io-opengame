@@ -122,6 +122,7 @@ export type SuperAgentBrowserAnnotation = {
   artifactId?: string;
   artifactKind?: SuperAgentArtifactKind;
   projectId?: string;
+  revision?: string;
   filePath?: string;
   lineRange?: { start: number; end: number };
   codeSnippet?: string;

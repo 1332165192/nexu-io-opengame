@@ -4,7 +4,13 @@ import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { designHttp, designProjectsFor } from '../design-projects.ts';
 import { GameProjects, gameHttp, gameProjectsFor } from '../game-projects.ts';
-import { injectPreviewBridgeHtml, isValidPreviewBridgeToken } from '../shared/preview-bridge.ts';
+import {
+  injectPreviewBridgeHtml,
+  isValidPreviewBridgeToken,
+  sanitizePreviewBridgeText,
+  sanitizePreviewPageUrl,
+  sanitizeResourceAttachment,
+} from '../shared/preview-bridge.ts';
 import { Phase1Service } from '../phase1.ts';
 import { AssetLibrary } from '../gateway/asset-library.ts';
 import { pluginRoot } from '../hyperframes.ts';
@@ -1962,15 +1968,83 @@ test('shared preview-bridge injects safely under strict CSP on Design/Game previ
   assert.equal(isValidPreviewBridgeToken('bad'), false);
   assert.equal(isValidPreviewBridgeToken('bad<script>'), false);
 
-  const injected = injectPreviewBridgeHtml('<html><body><div id="app">Hi</div></body></html>\n', 'omb_valid1234').toString('utf8');
+  const injected = injectPreviewBridgeHtml('<html><body><div id="app">Hi</div></body></html>\n', 'omb_valid1234', false, 'https://app.opengame.test').toString('utf8');
   assert.ok(injected.includes('data-om-preview-bridge'));
   assert.ok(injected.includes("'__reactFiber$'"));
+  assert.ok(injected.includes('var PARENT_ORIGIN = "https://app.opengame.test";'));
   const scriptMatch = /<script data-om-preview-bridge>\s*([\s\S]*?)\s*<\/script>/.exec(injected);
   assert.ok(scriptMatch?.[1]);
   assert.doesNotThrow(() => new Function(scriptMatch![1]));
   assert.ok(injected.includes('om:preview-pick'));
   assert.ok(injected.includes('om:preview-console'));
   assert.ok(injected.includes('om:preview-capture'));
+
+  assert.equal(
+    sanitizePreviewPageUrl(
+      'https://preview.opengame.test/motion-api/games/g1/play/~t/om_gpt_abc.def/index.html?rev=r1&omBridge=omb_valid1234&gpt=om_gpt_q',
+      'https://preview.opengame.test',
+    ),
+    '/motion-api/games/g1/play/index.html?rev=r1',
+  );
+  assert.equal(
+    sanitizePreviewBridgeText(
+      'Error at https://preview.opengame.test/motion-api/games/space-invaders/play/t/om_gpt_abc.def-/main.js?omBridge=omb_valid1234:12:4 (token om_gpt_aaa.bbb-)',
+      'https://preview.opengame.test',
+    ),
+    'Error at /motion-api/games/space-invaders/play/main.js:12:4 (token [redacted])',
+  );
+
+  // Verify the emitted client bridge sanitizeText regex properly escapes \s (handles game IDs containing 's')
+  // and redacts tokens ending in '-'.
+  const sanitizeFnMatch = /function sanitizeText\(raw\) \{[\s\S]*?\n  \}/.exec(scriptMatch![1]);
+  assert.ok(sanitizeFnMatch?.[0], 'emitted script must contain sanitizeText');
+  const runEmittedSanitize = new Function(
+    'PARENT_ORIGIN',
+    'location',
+    `${sanitizeFnMatch![0]}; return sanitizeText;`,
+  )('https://app.opengame.test', { origin: 'https://preview.opengame.test' }) as (raw: string) => string;
+  assert.equal(
+    runEmittedSanitize(
+      'Failed to load https://preview.opengame.test/motion-api/games/space-invaders/play/~t/om_gpt_abc.def-/hero.png?omBridge=omb_valid1234 raw om_gpt_aaa.bbb-',
+    ),
+    'Failed to load /motion-api/games/space-invaders/play/hero.png raw [redacted]',
+  );
+
+  const formattedCtx = formatBrowserAnnotationsContext([
+    {
+      id: 'annot-sc4',
+      kind: 'browser-annotation',
+      title: 'Fix boss',
+      annotation: {
+        mode: 'select',
+        pageUrl: 'https://preview.opengame.test/motion-api/games/space-invaders/play/index.html',
+        pageTitle: 'Boss https://preview.opengame.test/motion-api/games/space-invaders/play/~t/om_gpt_title.sig-/index.html',
+        comment: 'Fix image om_gpt_comment.sig-',
+        element: {
+          tagName: 'img',
+          selector: '#boss-img',
+          label: 'Boss om_gpt_lbl.sig-',
+          text: 'Loaded from https://preview.opengame.test/motion-api/games/space-invaders/play/~t/om_gpt_txt.sig-/boss.png',
+          htmlPreview: '<img id="boss-img" src="https://preview.opengame.test/motion-api/games/space-invaders/play/~t/om_gpt_html.sig-/boss.png?omBridge=omb_valid1234">',
+          styles: { backgroundImage: 'url("https://preview.opengame.test/motion-api/games/space-invaders/play/~t/om_gpt_css.sig-/bg.png")' },
+          rect: { x: 0, y: 0, width: 64, height: 64 },
+          viewport: { width: 640, height: 360 },
+          pageUrl: 'https://preview.opengame.test/motion-api/games/space-invaders/play/~t/om_gpt_el.sig-/index.html?omBridge=omb_valid1234',
+          sourceFile: 'https://preview.opengame.test/motion-api/games/space-invaders/play/~t/om_gpt_src.sig-/src/Boss.tsx',
+        },
+        consoleErrors: ['[error] Failed https://preview.opengame.test/motion-api/games/space-invaders/play/~t/om_gpt_abc.def-/a.png?omBridge=omb_valid1234'],
+        artifactId: 'game:space-invaders',
+        artifactKind: 'game-project',
+        projectId: 'space-invaders',
+        revision: 'rev-7',
+      },
+    },
+  ], undefined, 'https://preview.opengame.test');
+  assert.ok(formattedCtx.includes('"artifactId": "game:space-invaders"'));
+  assert.ok(formattedCtx.includes('"revision": "rev-7"'));
+  assert.ok(formattedCtx.includes('"/motion-api/games/space-invaders/play/index.html"'));
+  assert.ok(formattedCtx.includes('/motion-api/games/space-invaders/play/boss.png'));
+  assert.doesNotMatch(formattedCtx, /om_gpt_|omBridge|preview\.opengame\.test/);
 
   const uninjected = injectPreviewBridgeHtml('<html><body>Hi</body></html>', 'bad!').toString('utf8');
   assert.equal(uninjected, '<html><body>Hi</body></html>');
@@ -2034,6 +2108,135 @@ test('shared preview-bridge injects safely under strict CSP on Design/Game previ
     assert.ok(badRes.status >= 400);
   }
   await superAgentConversations(store).close();
+}));
+
+test('sanitizeResourceAttachment keeps selector and title subtitles literal while still redacting URL subtitles', () => {
+  const isolatedOrigin = 'https://preview.opengame.test';
+  const base = {
+    id: 'annot-subtitle',
+    kind: 'browser-annotation' as const,
+    title: 'Game Alpha',
+    annotation: {
+      mode: 'select' as const,
+      pageUrl: '/motion-api/games/alpha/play/index.html',
+      pageTitle: 'Game Alpha',
+    },
+  };
+
+  // A CSS selector subtitle is plain text and must never be turned into an app-relative URL.
+  assert.equal(sanitizeResourceAttachment({ ...base, subtitle: '#start-btn' }, isolatedOrigin).subtitle, '#start-btn');
+  // A page title subtitle without tokens is preserved verbatim (no `/Game%20Alpha` re-encoding).
+  assert.equal(sanitizeResourceAttachment({ ...base, subtitle: 'Game Alpha' }, isolatedOrigin).subtitle, 'Game Alpha');
+  // A page title subtitle with embedded tokens keeps its literal text and only loses the tokens.
+  assert.equal(
+    sanitizeResourceAttachment({
+      ...base,
+      subtitle: 'Game Alpha om_gpt_abc.def and https://preview.opengame.test/motion-api/games/alpha/play/~t/om_gpt_abc.def/index.html?omBridge=omb_valid1234',
+    }, isolatedOrigin).subtitle,
+    'Game Alpha [redacted] and /motion-api/games/alpha/play/index.html',
+  );
+  // Absolute preview URLs still normalize to a canonical app-relative path.
+  assert.equal(
+    sanitizeResourceAttachment({
+      ...base,
+      subtitle: 'https://preview.opengame.test/motion-api/games/alpha/play/~t/om_gpt_abc.def/index.html?rev=r7&omBridge=omb_valid1234',
+    }, isolatedOrigin).subtitle,
+    '/motion-api/games/alpha/play/index.html?rev=r7',
+  );
+  // Root-relative preview paths keep URL handling too.
+  assert.equal(
+    sanitizeResourceAttachment({
+      ...base,
+      subtitle: '/motion-api/games/alpha/play/t/om_gpt_abc.def-/index.html?omBridge=omb_valid1234',
+    }, isolatedOrigin).subtitle,
+    '/motion-api/games/alpha/play/index.html',
+  );
+  // Empty and whitespace-only subtitles stay safe instead of collapsing into '/'.
+  assert.equal(sanitizeResourceAttachment({ ...base, subtitle: '' }, isolatedOrigin).subtitle, '');
+  assert.equal(sanitizeResourceAttachment({ ...base, subtitle: '   ' }, isolatedOrigin).subtitle, '   ');
+  // Non browser-annotation attachments are untouched.
+  const asset = { id: 'asset-a', kind: 'asset' as const, title: 'Poster.png', subtitle: '  Game Alpha  ' };
+  assert.equal(sanitizeResourceAttachment(asset, isolatedOrigin), asset);
+});
+
+test('SuperAgentConversations redacts signed preview tokens from queued and updated follow-up annotations', context => fixture(async store => {
+  const previousPreviewOrigin = process.env.PREVIEW_PUBLIC_ORIGIN;
+  process.env.PREVIEW_PUBLIC_ORIGIN = 'https://preview.opengame.test';
+  context.after(() => {
+    if (previousPreviewOrigin === undefined) delete process.env.PREVIEW_PUBLIC_ORIGIN;
+    else process.env.PREVIEW_PUBLIC_ORIGIN = previousPreviewOrigin;
+  });
+
+  const signedPageUrl = 'https://preview.opengame.test/motion-api/games/alpha/play/~t/om_gpt_abc.def/index.html?rev=r7&omBridge=omb_valid1234';
+  const annotationAttachments = (pageUrl: string) => ([
+    {
+      id: 'annot-queue-1',
+      kind: 'browser-annotation' as const,
+      title: `Fix Game Alpha ${pageUrl}`,
+      subtitle: pageUrl,
+      annotation: {
+        mode: 'select' as const,
+        pageUrl,
+        pageTitle: 'Game Alpha',
+        comment: 'Boss overlaps the HUD',
+        element: {
+          tagName: 'button',
+          selector: '#start-btn',
+          label: 'Start',
+          text: 'Start',
+          htmlPreview: '<button id="start-btn">Start</button>',
+          styles: { color: 'rgb(255, 255, 255)' },
+          rect: { x: 0, y: 0, width: 80, height: 32 },
+          viewport: { width: 640, height: 360 },
+          pageUrl,
+          sourceFile: pageUrl,
+        },
+      },
+    },
+  ]);
+
+  let releaseHold: (() => void) | null = null;
+  const service = new SuperAgentConversations(store, {
+    resolveAgent: async () => '/fake/claude',
+    runClaude: async ({ signal }) => {
+      releaseHold?.();
+      releaseHold = null;
+      await new Promise<void>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('Agent conversation stopped')), { once: true });
+      });
+    },
+  });
+  context.after(() => service.close());
+  const runtime = { origin: 'http://127.0.0.1:4120', phase1: () => ({} as Phase1Service) };
+
+  const chat = await service.create({ engine: 'claude' });
+  const turnStarted = new Promise<void>(resolve => { releaseHold = resolve; });
+  await service.start(chat.id, { requestId: 'req-queue-annotation-init', text: 'Hold the turn open' }, runtime);
+  await turnStarted;
+
+  const queued = await service.start(chat.id, {
+    requestId: 'req-queue-annotation',
+    text: 'Queued annotation follow-up',
+    followUpBehavior: 'queue',
+    attachments: annotationAttachments(signedPageUrl),
+  }, runtime);
+  assert.equal(queued.queuedMessages?.length, 1);
+  assert.doesNotMatch(JSON.stringify(queued.queuedMessages), /om_gpt_|omBridge|preview\.opengame\.test/);
+  assert.equal(queued.queuedMessages?.[0]?.attachments?.[0]?.subtitle, '/motion-api/games/alpha/play/index.html?rev=r7');
+
+  const queueId = queued.queuedMessages![0].id;
+  const updated = await service.updateQueuedMessage(chat.id, queueId, {
+    text: 'Updated queued annotation follow-up',
+    attachments: annotationAttachments(`${signedPageUrl}&gpt=om_gpt_replacement.def`),
+  });
+  assert.doesNotMatch(JSON.stringify(updated.queuedMessages), /om_gpt_|omBridge|preview\.opengame\.test/);
+
+  // The persisted chat file must hold no signed tokens either, not just the in-memory response.
+  const persistedRaw = await readFile(path.join(store.directory, 'super-agent', 'chats', `${chat.id}.json`), 'utf8');
+  assert.doesNotMatch(persistedRaw, /om_gpt_|omBridge|preview\.opengame\.test/);
+  const persisted = await service.get(chat.id);
+  assert.doesNotMatch(JSON.stringify(persisted.queuedMessages), /om_gpt_|omBridge|preview\.opengame\.test/);
+  assert.equal(persisted.queuedMessages?.[0]?.text, 'Updated queued annotation follow-up');
 }));
 
 test('SuperAgentConversations marks interrupted shutdown runs failed and resets tool activity phase back to thinking', () => fixture(async store => {

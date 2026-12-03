@@ -10,6 +10,11 @@ import type { SuperAgentArtifactKind } from '../../../shared/super-agent';
 import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
+import {
+  sanitizeGamePickedElement,
+  sanitizeGamePreviewPageUrl,
+  sanitizeGamePreviewText,
+} from '../motion/game/gameCatalog';
 
 export type AnnotationOverlayTool = 'select' | 'region' | 'draw' | 'erase';
 
@@ -41,6 +46,7 @@ export type BrowserAnnotationSubmitPayload = {
   artifactId?: string;
   artifactKind?: SuperAgentArtifactKind;
   projectId?: string;
+  revision?: string;
 };
 
 async function compositeAnnotationScreenshot(
@@ -137,6 +143,7 @@ export function BrowserAnnotationOverlay({
   artifactId,
   artifactKind,
   projectId,
+  revision,
   canSelectElement,
   inspectAt,
   externalPickedElement,
@@ -152,6 +159,7 @@ export function BrowserAnnotationOverlay({
   artifactId?: string;
   artifactKind?: SuperAgentArtifactKind;
   projectId?: string;
+  revision?: string;
   canSelectElement: boolean;
   inspectAt?: (x: number, y: number) => Promise<BrowserInspectResult | null>;
   externalPickedElement?: BrowserPickedElement | null;
@@ -339,21 +347,27 @@ export function BrowserAnnotationOverlay({
         }
       }
 
+      const sanitizedElement = pinnedElement
+        ? sanitizeGamePickedElement(pinnedElement)
+        : undefined;
+      const sanitizedComment = sanitizeGamePreviewText(comment.trim());
+      const sanitizedPageTitle = sanitizeGamePreviewText(pinnedElement?.pageTitle || pageTitle || '');
       await onSubmitAnnotation(
         {
           mode: annotationMode,
-          comment: comment.trim(),
-          ...(pinnedElement ? { element: pinnedElement } : {}),
+          comment: sanitizedComment,
+          ...(sanitizedElement ? { element: sanitizedElement } : {}),
           ...(pinnedRegion ? { region: pinnedRegion } : {}),
           viewport: { width: vpWidth, height: vpHeight },
           ...(strokes.length > 0 ? { strokeCount: strokes.length } : {}),
           ...(strokeBounds ? { strokeBounds } : {}),
           compositedDataUrl,
-          pageUrl: pinnedElement?.pageUrl || pageUrl,
-          pageTitle: pinnedElement?.pageTitle || pageTitle,
+          pageUrl: sanitizeGamePreviewPageUrl(pinnedElement?.pageUrl || pageUrl),
+          pageTitle: sanitizedPageTitle,
           artifactId,
           artifactKind,
           projectId,
+          ...(revision ? { revision } : {}),
         },
         sendImmediately,
       );

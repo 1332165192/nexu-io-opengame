@@ -895,16 +895,17 @@ export class GamePlayService {
       const wantsViewportGuard =
         hasBridge || Boolean(input.query.omViewportGuard) || Boolean(input.query.isIframeDest);
 
+      const bridgeParentOrigin = input.isolatedPreview ? this.appOrigin : undefined;
       if (hasBridge && bridgeToken) {
-        payload = injectPreviewBridgeHtml(payload, bridgeToken);
+        payload = injectPreviewBridgeHtml(payload, bridgeToken, false, bridgeParentOrigin);
       }
       if (wantsAudioBridge) {
-        payload = injectGameAudioBridgeHtml(payload);
+        payload = injectGameAudioBridgeHtml(payload, bridgeParentOrigin);
       }
       if (wantsViewportGuard) {
         payload = injectViewportGuardHtml(payload);
         if (!wantsAudioBridge) {
-          payload = injectAudioGuardHtml(payload);
+          payload = injectAudioGuardHtml(payload, bridgeParentOrigin);
         }
       }
     }

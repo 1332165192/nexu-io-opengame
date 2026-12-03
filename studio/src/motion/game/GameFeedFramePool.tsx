@@ -23,6 +23,7 @@ import {
   genreCovers,
   gameTrialPath,
   getCachedGameFrameUrl,
+  invalidateGamePreviewOriginCache,
   isIsolatedGameFrame,
   resetGameLoad,
   resolveGameFrameUrl,
@@ -527,6 +528,7 @@ function GameFeedWarmSlot({
     setDismissedSlowBarAttempt(null);
     setLoadStatusState(null);
     if (isLocalServiceGame) {
+      invalidateGamePreviewOriginCache(game.id);
       void resetGameLoad(game.id).finally(() => {
         setRetrySeq(v => v + 1);
       });
