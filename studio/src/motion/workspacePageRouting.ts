@@ -107,7 +107,7 @@ export function readWorkspacePage(search: string, hash = '', pathname = '', capa
   const studio = landing ? sceneDestination(landing, null, model)
     : studioKind ? { ...studioDestination(studioKind, extendedSoundTab?.backingScene ?? sceneId, model, capabilities), ...(home ? { home: true as const } : {}), ...(isAudioTab ? { mediaTab: true as const } : {}) } : null;
   const specialty = studio ? null : collection ?? null;
-  const gameId = specialty?.id === 'game' ? query.get('game') || null : null;
+  const gameId = specialty?.id === 'game' ? (query.get('game') || query.get('id') || null) : null;
   const gameTemplates = specialty?.id === 'game' && !gameId && query.get('view') === 'templates';
   const community = exploreCommunities.find(item => item.id === query.get('community'))?.id ?? null;
   const medium = (['image', 'video', 'audio'] as const).find(value => value === query.get('medium')) ?? null;
@@ -225,6 +225,7 @@ export function workspacePageHref(
   }
   if (current.specialty?.id === 'game' || page.specialty?.id === 'game') {
     url.searchParams.delete('game');
+    url.searchParams.delete('id');
     if (url.searchParams.get('view') === 'templates') url.searchParams.delete('view');
   }
   const inSettings = Boolean(page.settings) && page.settings !== 'brand-kit' && (page.settings !== 'mcp' || page.mcpInSettings);
