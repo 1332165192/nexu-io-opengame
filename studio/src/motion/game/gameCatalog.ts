@@ -299,6 +299,46 @@ export interface GameInteractionSummary {
   plays: number;
 }
 
+export interface GameSearchExternalInfo {
+  url: string;
+  author: string;
+  postUrl: string;
+  model: string;
+  embeddable: boolean;
+}
+
+export interface GameSearchTemplateItem {
+  id: string;
+  title: string;
+  description: string;
+  genre: GameGenre;
+  style: GameStyle | null;
+  cover: string | null;
+  source: 'template' | 'community';
+  templatePublicationId?: string;
+  external?: GameSearchExternalInfo;
+  tags?: string[];
+  i18n?: Record<string, { title?: string; description?: string }>;
+}
+
+export interface GameSearchProjectItem {
+  id: string;
+  title: string;
+  description: string;
+  genre: GameGenre;
+  style: GameStyle | null;
+  status: GameCard['status'];
+  cover: string | null;
+  revision: string;
+  updatedAt: string;
+}
+
+export interface GameSearchResponse {
+  query: string;
+  templates: GameSearchTemplateItem[];
+  projects: GameSearchProjectItem[];
+}
+
 /** Merge either a full `GameCard` (local service) or a cloud `GameInteractionSummary` into an existing card. */
 export function mergeGameInteraction(
   game: GameCard,
@@ -500,6 +540,22 @@ export const gameApi = {
     if (templatePublicationId) return motionApi<GameCard>(`/games/${encodeURIComponent(id)}/card?templatePublicationId=${encodeURIComponent(templatePublicationId)}`);
     if (getCachedCloudDisklessMode()) return motionApi<GameCard>(`/games/${encodeURIComponent(id)}/card`);
     return (await gameApi.catalog()).games.find(game => game.id === id);
+  },
+  search: (
+    query: string,
+    options?: { scope?: 'all' | 'templates' | 'projects'; limit?: number; signal?: AbortSignal },
+  ) => {
+    const params = new URLSearchParams();
+    if (query.trim()) params.set('q', query.trim());
+    if (options?.scope) params.set('scope', options.scope);
+    if (typeof options?.limit === 'number' && Number.isFinite(options.limit)) {
+      params.set('limit', String(Math.max(1, Math.trunc(options.limit))));
+    }
+    const qs = params.toString();
+    return motionApi<GameSearchResponse>(qs ? `/games/search?${qs}` : '/games/search', {
+      signal: options?.signal,
+      suppressAuthRecovery: true,
+    });
   },
   create: (brief: GameBrief) => motionApi<GameCreated>('/games', json(brief)),
   delete: (id: string) => motionApi<{ deleted: boolean; id: string }>(`/games/${encodeURIComponent(id)}`, { method: 'DELETE' }),

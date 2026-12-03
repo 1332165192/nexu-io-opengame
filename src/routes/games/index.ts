@@ -4,12 +4,15 @@ import type { AuthEnv } from '../../auth/index.ts';
 import { CloudError, isCloudError } from '../../contracts/errors.ts';
 import type { GameInteractionService } from '../../services/game-interaction-service.ts';
 import type { GamePlayService } from '../../services/game-play-service.ts';
+import type { GameSearchService } from '../../services/game-search-service.ts';
 import { createGameInteractionRoutes } from './interactions.ts';
 import { createGamePlayRoutes, type GamePlayRoutesLogger } from './play.ts';
+import { createGameSearchRoutes } from './search.ts';
 
 export interface GamesRouterDeps {
   readonly play: GamePlayService;
   readonly interactions?: GameInteractionService;
+  readonly search?: GameSearchService;
   readonly requireAuth?: MiddlewareHandler<AuthEnv>;
   readonly optionalAuth?: MiddlewareHandler<AuthEnv>;
   readonly isIsolatedPreviewRequest?: (request: Request) => boolean;
@@ -47,6 +50,17 @@ export function createGamesRouter(deps: GamesRouterDeps): Hono<AuthEnv> {
     });
     return c.json({ code: 'INTERNAL_ERROR', error: 'Internal server error' }, 500);
   });
+
+  if (deps.search) {
+    router.route(
+      '/',
+      createGameSearchRoutes({
+        search: deps.search,
+        optionalAuth: deps.optionalAuth,
+        logger: deps.logger,
+      }),
+    );
+  }
 
   if (deps.interactions) {
     router.route(
