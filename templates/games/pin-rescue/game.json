@@ -47,6 +47,34 @@
         "thumb": "skins/sea/assets/02.webp"
       }
     ],
-    "params": []
+    "params": [
+      {
+        "id": "time",
+        "label": "Time per level",
+        "unit": "s",
+        "min": 8,
+        "max": 40,
+        "step": 1,
+        "default": 17
+      },
+      {
+        "id": "fall",
+        "label": "Fall speed",
+        "unit": "×",
+        "min": 0.5,
+        "max": 2,
+        "step": 0.1,
+        "default": 1
+      },
+      {
+        "id": "lava",
+        "label": "Lava amount",
+        "unit": "×",
+        "min": 0.5,
+        "max": 2,
+        "step": 0.1,
+        "default": 1
+      }
+    ]
   }
 }

@@ -3,7 +3,7 @@
    ?skin=<id> reads the pictures below from skins/<id>/assets/ (a picture the look lacks stays the original),
    and the Studio's remix panel is told when the game is ready, and can start it with og-start. */
 (function () {
-  var cfg = {"skins":["dino","halloween"],"files":["00.webp","01.webp","02.webp","03.webp","04.webp","05.webp","06.webp","07.webp","08.webp","09.webp","10.webp","11.webp","12.webp","13.webp","14.webp","15.webp"]};
+  var cfg = {"skins":["dino","halloween"],"files":["00.webp","01.webp","02.webp","03.webp","04.webp","05.webp","06.webp","07.webp","08.webp","09.webp","10.webp","11.webp","12.webp","13.webp","14.webp","15.webp"],"params":[["time",30,120,60],["speed",0.5,2,1],["rival",0.5,3,1]]};
   var q = new URLSearchParams(location.search).get("skin");
   var skin = q && cfg.skins.indexOf(q) >= 0 ? q : "";
   var src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src"), heroImages = [];
@@ -25,6 +25,13 @@
     });
     if (skin && cfg.keyart) document.write("<style>.keyart{background-image:url('skins/" + skin + "/assets/" + cfg.keyart + "')!important}</style>");
   }
+  // Tunable numbers: the game reads OG_TUNE; the address carries the player's values on load (?speed=1.4),
+  // and the remix panel changes them live with og-tune, without restarting the round.
+  var tune = window.OG_TUNE = {};
+  (cfg.params || []).forEach(function (p) {
+    var v = parseFloat(new URLSearchParams(location.search).get(p[0]));
+    tune[p[0]] = isFinite(v) ? Math.min(p[2], Math.max(p[1], v)) : p[3];
+  });
   if (parent === window) return;
   // The remix panel sometimes loads this frame before it has a size; games that size their canvas from the
   // window then start with NaN and stop. Start over once the frame has been laid out.
@@ -62,6 +69,32 @@
   var running = function () { try { return ["playing", "play", "upgrade"].indexOf(state) >= 0; } catch (e) { return false; } };
   // Only a pause, never a finished round: resuming an ended game would replay its fall.
   var pausedNow = function () { try { return ["paused", "pause"].indexOf(state) >= 0; } catch (e) { return false; } };
+  // In Studio, grabbing a slider takes focus from the game, and these games pause themselves on blur.
+  // Players tune while they play: a number that arrives right after such a blur carries the game on.
+  // Any other blur (another window, a hidden tab) and the panel's own hold keep the game's pause.
+  var blurPaused = false;
+  addEventListener("blur", function (e) {
+    if (e.target !== window) return;
+    blurPaused = running() && !panelHold;
+    if (!blurPaused) return;
+    // The game's own blur pause focuses its menu button. Hiding that focused button on resume would pull focus
+    // into this frame, away from the slider, so the button is not focused for this one pause.
+    var focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function () {};
+    setTimeout(function () { HTMLElement.prototype.focus = focus; }, 0);
+  }, true);
+  // Back in the game, a pause the player then chooses is theirs. (A game focusing its own pause menu is not that.)
+  addEventListener("focus", function (e) { if (e.target === window) blurPaused = false; }, true);
+  var carryOn = function () {
+    // Games without resume() toggle with pause(); pausedNow() makes sure that toggle resumes.
+    var go = typeof window.resume === "function" ? window.resume : typeof window.pause === "function" ? window.pause : null;
+    if (!blurPaused || panelHold || document.hidden || !pausedNow() || !go) return;
+    blurPaused = false;
+    // resume() may focus the canvas; that would pull focus back from the slider the player is using.
+    var focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function () {};
+    try { go(); } finally { HTMLElement.prototype.focus = focus; }
+  };
   addEventListener("message", function (e) {
     var type = e.data && e.data.type;
     // While the Agent edits a copy the panel asks the game to hold still; games with their own pause() follow.
@@ -69,6 +102,19 @@
     // A start asked for while the panel holds the game waits for og-resume.
     if (type === "og-pause") { panelHold = true; if (!heldByPanel && running() && typeof window.pause === "function") { window.pause(); heldByPanel = !running(); } return; }
     if (type === "og-resume") { panelHold = false; if (heldByPanel && !running()) (typeof window.resume === "function" ? window.resume : window.pause)(); heldByPanel = false; if (startWanted) later(go); return; }
+    if (type === "og-tune" && e.data.params && typeof e.data.params === "object") {
+      (cfg.params || []).forEach(function (p) {
+        var v = Number(e.data.params[p[0]]), old = tune[p[0]];
+        if (!isFinite(v)) return;
+        v = Math.min(p[2], Math.max(p[1], v));
+        if (v === old) return;
+        tune[p[0]] = v;
+        // Numbers a game only reads at the start of a round (a time limit) get the difference applied right away.
+        if (typeof window.__ogTuned === "function") window.__ogTuned(p[0], old, v);
+        carryOn();
+      });
+      return;
+    }
     if (type === "og-asset" && cfg.hero && e.data.name === cfg.hero.name && typeof e.data.src === "string") {
       swapHero(e.data.src);
       // Picking a hero in the panel takes focus from the game, and these games pause themselves on blur;
@@ -232,7 +278,7 @@ function init() { blobs = [{ x: 600, y: 600, v: 120, color: '#8bea9b' }, { x: 25
 } camX = 600; camY = 600; }
 function input() { }
 const radius = b => Math.sqrt(b.v) * 1.3;
-function snapshot() { return { remaining: Math.max(0, 60 - elapsed), volume: Math.round(blobs[0].v), rank: 1 + blobs.slice(1).filter(b => b.v > blobs[0].v).length, rivals: blobs.slice(1).map(b => Math.round(b.v)), aiCap: 1100, aiRange: 125, objects: objects.length }; }
+function snapshot() { return { remaining: Math.max(0, OG_TUNE.time - elapsed), volume: Math.round(blobs[0].v), rank: 1 + blobs.slice(1).filter(b => b.v > blobs[0].v).length, rivals: blobs.slice(1).map(b => Math.round(b.v)), aiCap: 1100, aiRange: 125, objects: objects.length }; }
 function hud() { let s = snapshot(); return Math.ceil(s.remaining) + 's   ' + T('体积 ', 'VOL ') + s.volume + '   #' + s.rank + '/4'; }
 function update(dt) {
     blobs.forEach((b, i) => { b.chew = Math.max(0, (b.chew || 0) - dt); b.eatCooldown = Math.max(0, (b.eatCooldown || 0) - dt); let dx = 0, dy = 0; if (!i && activePointer !== null) {
@@ -254,7 +300,7 @@ function update(dt) {
             dy = target.y - b.y;
         }
     } const len = Math.hypot(dx, dy); if (len > 5) {
-        const speed = i ? 42 : 175;
+        const speed = i ? 42 * OG_TUNE.rival : 175 * OG_TUNE.speed;
         b.x = Math.max(15, Math.min(1185, b.x + dx / len * Math.min(len, speed * dt)));
         b.y = Math.max(15, Math.min(1185, b.y + dy / len * Math.min(len, speed * dt)));
     } if (i && (b.eatCooldown > 0 || b.v >= b.cap))
@@ -286,7 +332,7 @@ function update(dt) {
     }
     camX = blobs[0].x;
     camY = blobs[0].y;
-    if (elapsed >= 60) {
+    if (elapsed >= OG_TUNE.time) {
         const rank = snapshot().rank;
         score = Math.round(blobs[0].v);
         end(rank === 1, T('体积排名 ', 'VOLUME RANK ') + rank + '/4');

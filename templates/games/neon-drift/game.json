@@ -99,7 +99,44 @@
         ]
       }
     ],
-    "params": [],
+    "params": [
+      {
+        "id": "speed",
+        "label": "Car speed",
+        "unit": "×",
+        "min": 0.5,
+        "max": 2,
+        "step": 0.1,
+        "default": 1
+      },
+      {
+        "id": "traffic",
+        "label": "Traffic",
+        "unit": "×",
+        "min": 0.5,
+        "max": 3,
+        "step": 0.1,
+        "default": 1
+      },
+      {
+        "id": "steer",
+        "label": "Steering",
+        "unit": "×",
+        "min": 0.5,
+        "max": 2,
+        "step": 0.1,
+        "default": 1
+      },
+      {
+        "id": "recharge",
+        "label": "Boost recharge",
+        "unit": "×",
+        "min": 0.5,
+        "max": 3,
+        "step": 0.1,
+        "default": 1
+      }
+    ],
     "heroAsset": "player-car"
   }
 }

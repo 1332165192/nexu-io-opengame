@@ -4,7 +4,7 @@
    ?skin=<id> reads the pictures below from skins/<id>/assets/ (a picture the look lacks stays the original),
    and the Studio's remix panel is told when the game is ready, and can start it with og-start. */
 (function () {
-  var cfg = {"skins":["jungle","snow","desert"],"files":["city.webp","courier.webp"],"hero":{"file":"courier.webp","name":"courier","align":"bottom"}};
+  var cfg = {"skins":["jungle","snow","desert"],"files":["city.webp","courier.webp"],"hero":{"file":"courier.webp","name":"courier","align":"bottom"},"params":[["time",30,180,90],["run",0.6,1.8,1],["jump",0.7,1.4,1],["gravity",0.6,1.4,1]]};
   var q = new URLSearchParams(location.search).get("skin");
   var skin = q && cfg.skins.indexOf(q) >= 0 ? q : "";
   var src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src"), heroImages = [];
@@ -26,6 +26,13 @@
     });
     if (skin && cfg.keyart) document.write("<style>.keyart{background-image:url('skins/" + skin + "/assets/" + cfg.keyart + "')!important}</style>");
   }
+  // Tunable numbers: the game reads OG_TUNE; the address carries the player's values on load (?speed=1.4),
+  // and the remix panel changes them live with og-tune, without restarting the round.
+  var tune = window.OG_TUNE = {};
+  (cfg.params || []).forEach(function (p) {
+    var v = parseFloat(new URLSearchParams(location.search).get(p[0]));
+    tune[p[0]] = isFinite(v) ? Math.min(p[2], Math.max(p[1], v)) : p[3];
+  });
   if (parent === window) return;
   // The remix panel sometimes loads this frame before it has a size; games that size their canvas from the
   // window then start with NaN and stop. Start over once the frame has been laid out.
@@ -63,6 +70,32 @@
   var running = function () { try { return ["playing", "play", "upgrade"].indexOf(state) >= 0; } catch (e) { return false; } };
   // Only a pause, never a finished round: resuming an ended game would replay its fall.
   var pausedNow = function () { try { return ["paused", "pause"].indexOf(state) >= 0; } catch (e) { return false; } };
+  // In Studio, grabbing a slider takes focus from the game, and these games pause themselves on blur.
+  // Players tune while they play: a number that arrives right after such a blur carries the game on.
+  // Any other blur (another window, a hidden tab) and the panel's own hold keep the game's pause.
+  var blurPaused = false;
+  addEventListener("blur", function (e) {
+    if (e.target !== window) return;
+    blurPaused = running() && !panelHold;
+    if (!blurPaused) return;
+    // The game's own blur pause focuses its menu button. Hiding that focused button on resume would pull focus
+    // into this frame, away from the slider, so the button is not focused for this one pause.
+    var focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function () {};
+    setTimeout(function () { HTMLElement.prototype.focus = focus; }, 0);
+  }, true);
+  // Back in the game, a pause the player then chooses is theirs. (A game focusing its own pause menu is not that.)
+  addEventListener("focus", function (e) { if (e.target === window) blurPaused = false; }, true);
+  var carryOn = function () {
+    // Games without resume() toggle with pause(); pausedNow() makes sure that toggle resumes.
+    var go = typeof window.resume === "function" ? window.resume : typeof window.pause === "function" ? window.pause : null;
+    if (!blurPaused || panelHold || document.hidden || !pausedNow() || !go) return;
+    blurPaused = false;
+    // resume() may focus the canvas; that would pull focus back from the slider the player is using.
+    var focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function () {};
+    try { go(); } finally { HTMLElement.prototype.focus = focus; }
+  };
   addEventListener("message", function (e) {
     var type = e.data && e.data.type;
     // While the Agent edits a copy the panel asks the game to hold still; games with their own pause() follow.
@@ -70,6 +103,19 @@
     // A start asked for while the panel holds the game waits for og-resume.
     if (type === "og-pause") { panelHold = true; if (!heldByPanel && running() && typeof window.pause === "function") { window.pause(); heldByPanel = !running(); } return; }
     if (type === "og-resume") { panelHold = false; if (heldByPanel && !running()) (typeof window.resume === "function" ? window.resume : window.pause)(); heldByPanel = false; if (startWanted) later(go); return; }
+    if (type === "og-tune" && e.data.params && typeof e.data.params === "object") {
+      (cfg.params || []).forEach(function (p) {
+        var v = Number(e.data.params[p[0]]), old = tune[p[0]];
+        if (!isFinite(v)) return;
+        v = Math.min(p[2], Math.max(p[1], v));
+        if (v === old) return;
+        tune[p[0]] = v;
+        // Numbers a game only reads at the start of a round (a time limit) get the difference applied right away.
+        if (typeof window.__ogTuned === "function") window.__ogTuned(p[0], old, v);
+        carryOn();
+      });
+      return;
+    }
     if (type === "og-asset" && cfg.hero && e.data.name === cfg.hero.name && typeof e.data.src === "string") {
       swapHero(e.data.src);
       // Picking a hero in the panel takes focus from the game, and these games pause themselves on blur;
@@ -125,12 +171,13 @@ let hudClock=0;function frame(ms){const dt=Math.min((ms-last)/1000||0,.034);last
 
 const roofs=[{x:0,w:420,y:550},{x:510,w:260,y:495},{x:850,w:240,y:425},{x:1170,w:230,y:350},{x:1480,w:190,y:450},{x:1750,w:170,y:315},{x:2000,w:260,y:420},{x:2340,w:180,y:360},{x:2600,w:180,y:300},{x:2860,w:460,y:400}];
 let player,camera=0,remaining=90,delivered=0,parcels=[],coyote=0,jumpBuffer=0,wall=0,wallGrace=0,wallDir=0,lock=0,fallCount=0,trail=[],invincible=0;
-function reset(){player={x:95,y:500,vx:0,vy:0,ground:false};camera=0;remaining=90;delivered=0;fallCount=0;trail=[];coyote=0;jumpBuffer=0;wall=0;wallGrace=0;lock=0;invincible=0;parcels=[{x:967,y:385,got:false},{x:1825,y:275,got:false},{x:3115,y:360,got:false}];$('caption').textContent='Move A / D · Jump Space · Jump against a wall to kick off';$('chapter').textContent='NIGHT SHIFT / THREE DELIVERIES'}
+window.__ogTuned=function(id,o,n){if(id==='time'&&(state==='play'||state==='paused'))remaining+=n-o};
+function reset(){player={x:95,y:500,vx:0,vy:0,ground:false};camera=0;remaining=OG_TUNE.time;delivered=0;fallCount=0;trail=[];coyote=0;jumpBuffer=0;wall=0;wallGrace=0;lock=0;invincible=0;parcels=[{x:967,y:385,got:false},{x:1825,y:275,got:false},{x:3115,y:360,got:false}];$('caption').textContent='Move A / D · Jump Space · Jump against a wall to kick off';$('chapter').textContent='NIGHT SHIFT / THREE DELIVERIES'}
 function action(k){if([' ','w','arrowup'].includes(k))jumpBuffer=.15}
 function release(){}pad('left','a');pad('right','d');pad('jump',' ');
 canvas.onpointerdown=e=>{if(state==='play'){wake();jumpBuffer=.15}};
-function jump(){if(jumpBuffer<=0)return;if(coyote>0){player.vy=-625;coyote=0;player.ground=false;jumpBuffer=0;tone(380,.1);burst(player.x-camera,player.y,'#b0f6e3',9)}else if(wallGrace>0){player.vy=-650;player.vx=-wallDir*390;lock=.17;jumpBuffer=0;wallGrace=0;shake=4;tone(580,.12);burst(player.x-camera,player.y-20,'#ed9abe',18);notice('Wall kick')}}
-function update(dt){remaining-=dt;invincible=Math.max(0,invincible-dt);jumpBuffer=Math.max(0,jumpBuffer-dt);coyote=Math.max(0,coyote-dt);wallGrace=Math.max(0,wallGrace-dt);lock=Math.max(0,lock-dt);const p=player;let dir=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);if(!lock)p.vx+=(dir*320-p.vx)*Math.min(1,dt*14);jump();const ox=p.x;p.x=clamp(p.x+p.vx*dt,18,3300);wall=0;for(const r of roofs){if(p.y>r.y+6&&p.y-48<760&&p.x+15>r.x&&p.x-15<r.x+r.w){if(ox+15<=r.x+2){p.x=r.x-15;wall=1}else if(ox-15>=r.x+r.w-2){p.x=r.x+r.w+15;wall=-1}if(wall){p.vx=0;wallDir=wall;wallGrace=.12}}}p.vy+=1500*dt;if(wall&&p.vy>110)p.vy=110;const oldY=p.y;p.y+=p.vy*dt;p.ground=false;for(const r of roofs){if(p.x+12>r.x&&p.x-12<r.x+r.w&&oldY<=r.y+1&&p.y>=r.y&&p.vy>=0){p.y=r.y;p.vy=0;p.ground=true;coyote=.11;break}}jump();camera+=(clamp(p.x-W*.32,0,Math.max(0,3400-W))-camera)*Math.min(1,dt*8);for(const d of parcels)if(!d.got&&Math.abs(p.x-d.x)<45&&Math.abs(p.y-27-d.y)<60){d.got=true;delivered++;burst(d.x-camera,d.y,'#a4f8da',40);float(d.x-camera,d.y-40,'DELIVERED');tone(820,.25);notice('Delivery '+delivered+' / 3 · thank you, courier');if(delivered===3){end('Right on time.','Three parcels. Three lights left on. You crossed the city with '+Math.ceil(remaining)+' seconds to spare.');return}}if(p.y>810){fallCount++;remaining-=7;p.x=delivered===0?95:delivered===1?950:1820;p.y=delivered===0?500:delivered===1?370:260;p.vy=0;p.vx=0;invincible=1;shake=12;notice('Rerouted · −7 seconds');tone(130,.3,'triangle')}if(remaining<=0){remaining=0;end('The city can wait.','Your shift ended with '+delivered+' / 3 deliveries. Try another route; wall kicks reach the high roof.');return}if(!reduced){trail.push({x:p.x,y:p.y-25,life:.22});for(let i=trail.length-1;i>=0;i--){trail[i].life-=dt;if(trail[i].life<=0)trail.splice(i,1)}}}
+function jump(){if(jumpBuffer<=0)return;if(coyote>0){player.vy=-625*OG_TUNE.jump;coyote=0;player.ground=false;jumpBuffer=0;tone(380,.1);burst(player.x-camera,player.y,'#b0f6e3',9)}else if(wallGrace>0){player.vy=-650*OG_TUNE.jump;player.vx=-wallDir*390;lock=.17;jumpBuffer=0;wallGrace=0;shake=4;tone(580,.12);burst(player.x-camera,player.y-20,'#ed9abe',18);notice('Wall kick')}}
+function update(dt){if(remaining<=0)dt=0;remaining-=dt;invincible=Math.max(0,invincible-dt);jumpBuffer=Math.max(0,jumpBuffer-dt);coyote=Math.max(0,coyote-dt);wallGrace=Math.max(0,wallGrace-dt);lock=Math.max(0,lock-dt);const p=player;let dir=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);if(!lock)p.vx+=(dir*320*OG_TUNE.run-p.vx)*Math.min(1,dt*14);jump();const ox=p.x;p.x=clamp(p.x+p.vx*dt,18,3300);wall=0;for(const r of roofs){if(p.y>r.y+6&&p.y-48<760&&p.x+15>r.x&&p.x-15<r.x+r.w){if(ox+15<=r.x+2){p.x=r.x-15;wall=1}else if(ox-15>=r.x+r.w-2){p.x=r.x+r.w+15;wall=-1}if(wall){p.vx=0;wallDir=wall;wallGrace=.12}}}p.vy+=1500*dt*OG_TUNE.gravity;if(wall&&p.vy>110)p.vy=110;const oldY=p.y;p.y+=p.vy*dt;p.ground=false;for(const r of roofs){if(p.x+12>r.x&&p.x-12<r.x+r.w&&oldY<=r.y+1&&p.y>=r.y&&p.vy>=0){p.y=r.y;p.vy=0;p.ground=true;coyote=.11;break}}jump();camera+=(clamp(p.x-W*.32,0,Math.max(0,3400-W))-camera)*Math.min(1,dt*8);for(const d of parcels)if(!d.got&&Math.abs(p.x-d.x)<45&&Math.abs(p.y-27-d.y)<60){d.got=true;delivered++;burst(d.x-camera,d.y,'#a4f8da',40);float(d.x-camera,d.y-40,'DELIVERED');tone(820,.25);notice('Delivery '+delivered+' / 3 · thank you, courier');if(delivered===3){end('Right on time.','Three parcels. Three lights left on. You crossed the city with '+Math.ceil(remaining)+' seconds to spare.');return}}if(p.y>810){fallCount++;remaining-=7;p.x=delivered===0?95:delivered===1?950:1820;p.y=delivered===0?500:delivered===1?370:260;p.vy=0;p.vx=0;invincible=1;shake=12;notice('Rerouted · −7 seconds');tone(130,.3,'triangle')}if(remaining<=0){remaining=0;end('The city can wait.','Your shift ended with '+delivered+' / 3 deliveries. Try another route; wall kicks reach the high roof.');return}if(!reduced){trail.push({x:p.x,y:p.y-25,life:.22});for(let i=trail.length-1;i>=0;i--){trail[i].life-=dt;if(trail[i].life<=0)trail.splice(i,1)}}}
 function hud(){$('hud').innerHTML='<div class="stat">DELIVERIES<strong>'+delivered+' / 3</strong></div><div class="stat">SHIFT LEFT<strong>'+Math.max(0,Math.ceil(remaining))+' s</strong></div><div class="stat">DISTANCE<strong>'+Math.floor(player.x)+' m</strong></div>'}
 function draw(){bg(art.city);ctx.fillStyle='#0b172a40';ctx.fillRect(0,0,W,H);for(const r of roofs){const x=r.x-camera;if(x>W+50||x+r.w<0)continue;ctx.fillStyle='#111f31';ctx.fillRect(x,r.y,r.w,720-r.y);ctx.fillStyle='#273c52';ctx.beginPath();ctx.moveTo(x,r.y);ctx.lineTo(x+19,r.y-12);ctx.lineTo(x+r.w+19,r.y-12);ctx.lineTo(x+r.w,r.y);ctx.closePath();ctx.fill();ctx.fillStyle='#192c43';ctx.beginPath();ctx.moveTo(x+r.w,r.y);ctx.lineTo(x+r.w+19,r.y-12);ctx.lineTo(x+r.w+19,720);ctx.lineTo(x+r.w,720);ctx.closePath();ctx.fill();line(x,r.y,x+r.w,r.y,'#97ece0',3);for(let xx=20;xx<r.w-10;xx+=34){line(x+xx,r.y+35,x+xx,r.y+51,'#607a89',3);line(x+xx,r.y+100,x+xx,r.y+116,'#b87c8d',3)}box(x+30,r.y-16,35,15,'#385365',2)}for(let i=0;i<parcels.length;i++){const d=parcels[i],x=d.x-camera,y=d.y+Math.sin(clock*3+i)*5;if(d.got){text('✓',x,y,30,'#b4efcf','center');continue}glow(x,y,65,'#9beacb32');ctx.save();ctx.translate(x,y);ctx.rotate(Math.sin(clock)*.05);box(-18,-18,36,36,'#b7efe0',4);line(-18,-8,18,-8,'#4b867e',2);line(0,-18,0,18,'#4b867e',2);ctx.restore();text('0'+(i+1),x,y-34,13,'#e6f8e5','center')}for(const p of trail){ctx.globalAlpha=p.life;box(p.x-camera-10,p.y-8,20,16,'#8fe9d8',4)}ctx.globalAlpha=invincible>0?.6:1;const p=player,bob=p.ground?Math.sin(clock*24)*2:0;ctx.save();ctx.translate(p.x-camera,p.y-31+bob);if(p.vx< -10)ctx.scale(-1,1);ctx.rotate(clamp(p.vx/4000,-.1,.1));ctx.drawImage(art.courier,-27,-40,54,74);ctx.restore();ctx.globalAlpha=1;glow(p.x-camera,p.y-25,60,'#87eedd14');if(!reduced)for(let i=0;i<45;i++){const x=((i*127+clock*90)% (W+50))-25,y=(i*97+clock*520)%720;line(x,y,x-9,y+32,'#b0cee32d')}if(W>850){text('WALL KICK ↑',1750-camera,250,13,'#eeb0cb','center');line(1750-camera,265,1750-camera,300,'#eeb0cb',1)}const bw=Math.min(380,W*.5);box((W-bw)/2,640,bw,3,'#344457',2);box((W-bw)/2,640,bw*clamp(p.x/3200,0,1),3,'#99dfce',2)}
 

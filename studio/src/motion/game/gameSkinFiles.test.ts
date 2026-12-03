@@ -48,6 +48,21 @@ describe('built-in template looks', () => {
       });
     }
 
+    if (card.remix.params?.length) {
+      it(`${id}: every number the panel offers is read by the game`, () => {
+        const template = readRemixSpec({ id, orientation: card.orientation, remix: card.remix })!;
+        expect(template.params.map(param => param.id)).toEqual(card.remix.params.map((param: { id: string }) => param.id));
+        const html = readFileSync(path.join(games, id, 'index.html'), 'utf8');
+        for (const param of template.params) {
+          expect(param.default, param.id).toBeGreaterThanOrEqual(param.min);
+          expect(param.default, param.id).toBeLessThanOrEqual(param.max);
+          // The adapter keeps OG_TUNE in step with og-tune; the game multiplies by it where the number is used.
+          expect(html, param.id).toContain(`["${param.id}",${param.min},${param.max},${param.default}]`);
+          expect(html, param.id).toContain(`OG_TUNE.${param.id}`);
+        }
+      });
+    }
+
     it(`${id}: the game reads the look from the address`, () => {
       expect(readFileSync(path.join(games, id, 'index.html'), 'utf8')).toMatch(/<script data-og-skin>[\s\S]*?get\("skin"\)[\s\S]*?<\/script>/);
     });
