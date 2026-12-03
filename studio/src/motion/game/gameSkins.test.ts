@@ -138,6 +138,8 @@ describe('game remix spec', () => {
       expect(saveAiTheme({ id: 'ai-2', templateId: 'demo', name: 'M', prompt: 'M', assets: { bg: 'data:,' }, createdAt: 2 })).toBe(false);
     } finally { spy.mockRestore(); }
     expect(getRemixState().aiThemes['ai-2']).toBeTruthy();
+    // A theme left out of storage for room leaves the list too, so it cannot be picked and lost on reload.
+    expect(getRemixState().aiThemes['ai-1']).toBeUndefined();
   });
 
   it('keeps the newest drawn themes per template, and always the ones a copy or the current pick uses', () => {

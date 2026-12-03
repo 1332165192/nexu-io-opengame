@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ThemeAiPart } from './gameSkins';
 
-const calls = vi.hoisted(() => ({ list: [] as Array<{ prompt: string; references?: unknown[]; parameters?: Record<string, unknown> }>, fail: new Set<string>(), flaky: new Set<string>(), unsaved: new Set<string>() }));
+const calls = vi.hoisted(() => ({ list: [] as Array<{ prompt: string; references?: unknown[]; parameters?: Record<string, unknown> }>, fail: new Set<string>(), flaky: new Set<string>(), unsaved: new Set<string>(), recovered: [] as string[] }));
 vi.mock('./heroDrawing', async importOriginal => ({
   ...(await importOriginal<typeof import('./heroDrawing')>()),
   drawPicture: vi.fn(async (_model: unknown, prompt: string, options: { references?: unknown[]; parameters?: Record<string, unknown>; title?: string }) => {
@@ -9,8 +9,13 @@ vi.mock('./heroDrawing', async importOriginal => ({
     const asset = options.title?.split(' · ').at(-1) ?? '';
     if (calls.fail.has(asset)) throw new Error('model refused ' + asset);
     if (calls.flaky.delete(asset)) throw new (await import('./heroDrawing')).HeroDrawError('failed', 'provider_error', true);
-    if (calls.unsaved.delete(asset)) throw new (await import('./heroDrawing')).HeroDrawError('failed', 'save failed', false);
+    if (calls.unsaved.delete(asset)) throw new (await import('./heroDrawing')).HeroDrawError('failed', 'save failed', false, undefined, `job-${asset}`);
     return { blob: new Blob([asset]), saved: { assetId: `asset-${asset}`, versionId: 'v1' }, jobId: `job-${asset}`, durationMs: 10 };
+  }),
+  recoverPicture: vi.fn(async (jobId: string) => {
+    calls.recovered.push(jobId);
+    const asset = jobId.replace('job-', '');
+    return { blob: new Blob([asset]), saved: { assetId: `asset-${asset}`, versionId: 'v1' }, jobId, durationMs: 5 };
   }),
 }));
 const { drawTheme, themeName, themePartPrompt, ThemeDrawError } = await import('./themeDrawing');
@@ -33,10 +38,19 @@ const finish = async (part: ThemeAiPart) => `data:image/webp;base64,${part.asset
 describe('drawTheme', () => {
   beforeEach(() => { calls.list = []; calls.fail.clear(); calls.flaky.clear(); calls.unsaved.clear(); });
 
-  it('never draws a picture again when the provider may have produced it (no double charge)', async () => {
+  it('never draws a picture again when the provider may have produced it, and a retry saves it instead (no double charge)', async () => {
     calls.unsaved.add('sky');
-    await expect(drawTheme(model as never, parts, 'Night market', { finish })).rejects.toBeInstanceOf(ThemeDrawError);
+    let error: InstanceType<typeof ThemeDrawError> | undefined;
+    try { await drawTheme(model as never, parts, 'Night market', { finish }); } catch (caught) { error = caught as never; }
+    expect(error).toBeInstanceOf(ThemeDrawError);
     expect(calls.list.filter(call => call.prompt.includes('panoramic sky'))).toHaveLength(1);
+    expect(error!.unsaved).toEqual({ sky: 'job-sky' });
+    calls.list = [];
+    calls.recovered = [];
+    const result = await drawTheme(model as never, parts, 'Night market', { finish, have: error!.assets, saved: error!.saved, unsaved: error!.unsaved, reference: error!.reference });
+    expect(calls.list).toHaveLength(0);
+    expect(calls.recovered).toEqual(['job-sky']);
+    expect(Object.keys(result.assets).sort()).toEqual(['bg', 'car', 'sky']);
   });
 
   it('retries a picture once without the reference when the provider fails it', async () => {

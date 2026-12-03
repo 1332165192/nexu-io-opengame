@@ -24,6 +24,8 @@ export class HeroDrawError extends Error {
     readonly retrySafe = false,
     /** The picture the model did produce, when only reading it back failed: read it again instead of drawing again. */
     readonly saved?: AssetReference,
+    /** A job whose picture was produced but not saved yet (`savePending`): save it with `recoverPicture`, never draw again. */
+    readonly unsavedJobId?: string,
   ) {
     super(message ?? reason);
   }
@@ -150,11 +152,26 @@ export async function drawPicture(model: HeroDrawModel, prompt: string, options:
     parameters: options.parameters ?? drawingParameters(model), ...(options.title ? { name: options.title } : {}),
     ...(options.references?.length ? { references: options.references } : {}),
   });
-  let job = submitted.job;
+  return finishJob(submitted.job, startedAt, options.signal);
+}
+
+/**
+ * Saves a picture the model already produced but the service could not save (`savePending`), through the
+ * service's own `retry_save`: no model request, nothing charged again.
+ */
+export async function recoverPicture(jobId: string, options: { signal?: AbortSignal } = {}): Promise<DrawnPicture> {
+  const startedAt = Date.now();
+  if (options.signal?.aborted) throw new HeroDrawError('cancelled');
+  const saved = await assetRequest<{ job: GenerationJob }>({ action: 'retry_save', jobId, requestId: crypto.randomUUID() });
+  return finishJob(saved.job, startedAt, options.signal);
+}
+
+async function finishJob(first: GenerationJob, startedAt: number, signal?: AbortSignal): Promise<DrawnPicture> {
+  let job = first;
   while (job.state === 'queued' || job.state === 'running') {
     if (Date.now() - startedAt > HERO_DRAW_TIMEOUT_MS) throw new HeroDrawError('timeout');
     try {
-      await sleep(POLL_MS, options.signal);
+      await sleep(POLL_MS, signal);
     } catch (error) {
       void assetRequest({ action: 'cancel', jobId: job.id }).catch(() => undefined);
       throw error;
@@ -162,7 +179,9 @@ export async function drawPicture(model: HeroDrawModel, prompt: string, options:
     job = (await assetRequest<{ job: GenerationJob }>({ action: 'status', jobId: job.id })).job;
   }
   if (job.state === 'cancelled') throw new HeroDrawError('cancelled');
-  if (job.state !== 'completed') throw new HeroDrawError('failed', job.error, Boolean(job.remoteTerminal && job.retryable !== false && !job.savePending));
+  if (job.state !== 'completed') {
+    throw new HeroDrawError('failed', job.error, Boolean(job.remoteTerminal && job.retryable !== false && !job.savePending), undefined, job.savePending ? job.id : undefined);
+  }
   const saved = job.libraryAssets?.[0];
   if (!saved) throw new HeroDrawError('unreadable');
   const response = await fetch(assetMediaUrl(saved.assetId, saved.versionId));

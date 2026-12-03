@@ -299,7 +299,15 @@ export function saveAiTheme(theme: AiTheme): boolean {
   const aiThemes = Object.fromEntries(Object.entries(latest).filter(([id]) => !dropped.has(id)));
   setState({ ...state, aiThemes: { ...aiThemes, [theme.id]: theme } });
   if (typeof window === 'undefined') return true;
-  try { return Boolean(JSON.parse(window.localStorage.getItem(AI_THEMES_KEY) ?? '{}')[theme.id]); } catch { return false; }
+  const stored = read<Record<string, AiTheme>>('localStorage', AI_THEMES_KEY, {});
+  // Themes left out of storage for room are dropped from the list too, so none can be picked that a reload would lose.
+  // The new one stays for this visit; the caller tells the player it is not kept.
+  const evicted = Object.keys(state.aiThemes).filter(id => id !== theme.id && !stored[id]);
+  if (evicted.length) {
+    state = { ...state, aiThemes: Object.fromEntries(Object.entries(state.aiThemes).filter(([id]) => !evicted.includes(id))) };
+    emit();
+  }
+  return Boolean(stored[theme.id]);
 }
 /** Replaces a theme's stand-in thumbnail with a frame the game took while playing it; a frame already taken stays. */
 export function setAiThemeThumb(themeId: string, thumb: string) {
