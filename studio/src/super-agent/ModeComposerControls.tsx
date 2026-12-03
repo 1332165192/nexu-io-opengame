@@ -3498,14 +3498,7 @@ export function ModeComposerTopBar({
       <div className="om-sa-composer-top-bar" role="group" aria-label={t('Game studio options')}>
         {renderGameArtPicker({
           menuKey: 'game-genre',
-          fallbackIcon: size => (
-            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M8 5.5h8c2.5 0 4 1.6 4.6 4l1.3 5.8c.6 2.7-2.1 4.4-4 2.6L15 15H9l-2.9 2.9c-1.9 1.8-4.6.1-4-2.6l1.3-5.8c.6-2.4 2.1-4 4.6-4Z" />
-              <path d="M8 8.5v5m-2.5-2.5h5" />
-              <circle cx={15.5} cy={12} r={1} fill="currentColor" stroke="none" />
-              <circle cx={18} cy={9.5} r={1} fill="currentColor" stroke="none" />
-            </svg>
-          ),
+          fallbackIcon: size => <RemixIcon name="stack-line" size={size} />,
           label: t('Genre'),
           clearLabel: t('Any genre'),
           selectedId: options.gameGenre,

@@ -17,6 +17,7 @@ import { useI18n } from '../i18n/I18n';
 import { useNearViewport } from '../hooks/useNearViewport';
 import { AssetHoverVideo } from '../motion/AssetHoverVideo';
 import { GameModeIcon } from '../../../packages/design-system/react/GameModeIcon';
+import { GamepadIcon } from '../icons/GamepadIcon';
 import { RemixIcon } from '../icons/RemixIcons';
 import { groupBrandSeries, rankDiscoverySeries } from '../motion/brandStoryData';
 import { cinemaTemplates } from '../motion/cinemaTemplates';
@@ -1986,19 +1987,23 @@ export function ModeResourceShowcase({
             <Tab value="leaderboards" className="om-sa-game-showcase-tab">
               <span className="om-sa-tab-rank-icon" aria-hidden="true"><RemixIcon name="bar-chart-fill" size={15} /><RemixIcon name="sparkling-fill" size={8} /></span>
               {t('Leaderboards')}
+              <RemixIcon className="om-sa-game-showcase-tab-arrow" name="arrow-up-fill" size={12} />
             </Tab>
-            <Tab value="templates" className="om-sa-game-showcase-tab">{t('Templates')}</Tab>
+            <Tab value="templates" className="om-sa-game-showcase-tab">
+              {t('Templates')}
+              <RemixIcon className="om-sa-game-showcase-tab-arrow" name="arrow-up-fill" size={12} />
+            </Tab>
           </TabsList>
           {onSurpriseMe && (
             <Button
-              variant="plain"
+              variant="ghost"
               type="button"
               className="om-sa-game-bar-surprise"
               onPointerEnter={() => onPreloadGameFeed?.()}
               onFocus={() => onPreloadGameFeed?.()}
               onClick={onSurpriseMe}
             >
-              <RemixIcon name="sparkling-fill" size={14} />
+              <GamepadIcon size={14} />
               <span>{t('Play a random game')}</span>
             </Button>
           )}

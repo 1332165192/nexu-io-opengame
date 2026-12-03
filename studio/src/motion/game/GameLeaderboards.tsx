@@ -570,7 +570,6 @@ function OpportunityColumn({
                 type="button"
                 className="om-game-board-action"
                 data-action={createsOriginal ? undefined : 'play'}
-                data-tone={createsOriginal ? 'accent' : undefined}
                 data-guided={guidedItemKey === entry.mechanicId || undefined}
                 title={`${ctaLabel}: ${title}`}
                 aria-label={`${ctaLabel}: ${title}`}
