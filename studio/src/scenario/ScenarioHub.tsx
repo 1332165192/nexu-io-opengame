@@ -4,7 +4,7 @@ import { IconButton } from 'open-design-ui/icon-button';
 import type { ScenarioCategory, ScenarioId } from '../../../shared/scenarios';
 import type { TechniqueStudio } from '../../../shared/studio-catalog';
 import { CoverPlaceholder } from '../components/ui/CoverPlaceholder';
-import { useI18n } from '../i18n/I18n';
+import { ensureActiveLocaleNamespaces, useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import type { AssetDraft } from '../motion/AssetComposer';
 import {
@@ -37,7 +37,10 @@ import '../design/design.css';
 import './scenario.css';
 
 const LazySkillsPage = lazy(() =>
-  import('../motion/SkillsPage').then(module => ({ default: module.SkillsPage })),
+  Promise.all([
+    import('../motion/SkillsPage'),
+    ensureActiveLocaleNamespaces(['skills', 'assets']).catch(() => {}),
+  ]).then(([module]) => ({ default: module.SkillsPage })),
 );
 
 const SHORT_CARD_COPY: Record<

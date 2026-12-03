@@ -305,7 +305,7 @@ export function FableModelHubView({
     studioId: 'game',
     modality: 'all',
   });
-  // Signed in, the pill opens the console plans dialog; a guest keeps the Pricing link.
+  // The pill opens the console plans dialog; a guest signs in first and the dialog follows.
   const claimBfOffer = (event: ReactMouseEvent<HTMLAnchorElement>) => {
     const clickedId = activeBfEntryId;
     markBfPillCheckoutReturn(clickedId);

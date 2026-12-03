@@ -19,7 +19,7 @@
 
 .om-game-boards-scroll { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - var(--motion-space-16)) / 2); gap: var(--motion-space-16);
   overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: thin; padding-block-end: var(--motion-space-4); }
-.om-game-board { position: relative; display: flex; flex-direction: column; min-width: 0; padding: var(--motion-space-20) var(--motion-space-16) 0;
+.om-game-board { position: relative; display: flex; flex-direction: column; min-width: 0; padding: var(--motion-space-20) var(--motion-space-16) var(--motion-space-12);
   padding-inline-start: var(--motion-space-20);
   border: 0; border-radius: var(--motion-radius-xl); background: var(--motion-panel); scroll-snap-align: start; }
 .om-game-board-header { margin-block-end: var(--motion-space-8); padding-inline: var(--motion-space-10); }
@@ -114,8 +114,9 @@
   animation: om-game-board-hand-fade 4.6s var(--motion-ease-out) forwards, om-game-board-hand-nudge 1.05s var(--motion-ease-out) 4; }
 .om-game-board-guide-hand img { display: block; width: 100%; height: 100%; object-fit: contain; }
 
-.om-game-board-formula { margin: var(--motion-space-8) 0 0; padding: var(--motion-space-12) var(--motion-space-10) var(--motion-space-16);
-  border-block-start: 1px solid color-mix(in srgb, var(--motion-text) 8%, transparent); color: var(--motion-dim); font-size: var(--motion-text-xs); line-height: var(--motion-leading-tight); text-align: start; }
+.om-game-boards-footnote { margin: 0; padding: 0 var(--motion-space-8); border: 0; background: transparent;
+  color: var(--motion-dim); font-size: var(--motion-text-xs); font-weight: var(--motion-weight-regular);
+  line-height: 1.4; text-align: center; }
 
 @keyframes om-game-board-hand-fade {
   0% { opacity: 0; }

@@ -33,6 +33,14 @@ describe('TapTap publishing', () => {
     expect(taptap.steps.flatMap(step => step.links ?? []).every(link => link.href.startsWith('https://developer.taptap.cn/'))).toBe(true);
   });
 
+  it('never describes a running Agent in the TapTap steps, because the user may only be reading them', () => {
+    const taptap = gamePublishPlatform('taptap')!;
+    const copy = taptap.steps.flatMap(step => [step.title, step.why, ...step.todo]);
+    const aboutAgent = copy.filter(line => /\bAgent\b/.test(line));
+    expect(aboutAgent).toHaveLength(4);
+    for (const line of aboutAgent) expect(line).toMatch(/[Ii]f the Agent is publishing for you|If publishing without the Agent/);
+  });
+
   it('puts the whole game directory inside one top-level folder, as TapTap requires', async () => {
     const disk: Record<string, string> = {
       'index.html': '<!DOCTYPE html><html><head><title>t</title></head><body><script src="cocos-js/cc.js"></script></body></html>',

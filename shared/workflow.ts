@@ -116,6 +116,7 @@ export const workflowRegistry = {
       lookup: 'skills/openmotion-game/references/game-lookup.md',
       sourcing: 'skills/openmotion-game/references/game-model-sourcing.md',
       genres: 'skills/openmotion-game/references/game-genres.md',
+      minigame: 'skills/openmotion-game/references/game-portrait-minigame.md',
       playable: 'skills/openmotion-game/references/game-playable-ad.md',
       flow: 'skills/openmotion-game/references/game-flow.md',
       design: 'skills/openmotion-game/references/game-design-system.md',
@@ -176,6 +177,7 @@ const LEGACY_TO_KERNEL_V2_TOOLS: Readonly<Record<string, KernelV2ToolReplacement
   openmotion_game_playtest: { bare: 'opendesign_verify', label: 'opendesign_verify(studio="game", verifier="playtest")' },
   openmotion_game_capture_cover: { bare: 'opendesign_studio_action', label: 'opendesign_studio_action(studio="game", action="capture_cover")' },
   openmotion_game_trailer: { bare: 'opendesign_studio_action', label: 'opendesign_studio_action(studio="game", action="trailer")' },
+  openmotion_game_tune: { bare: 'opendesign_studio_action', label: 'opendesign_studio_action(studio="game", action="tune")' },
   openmotion_game_publish: { bare: 'opendesign_publish', label: 'opendesign_publish(target="local_market", action="publish", studio="game")' },
   openmotion_game_wechat: { bare: 'opendesign_publish', label: 'opendesign_publish(target="wechat_minigame", action="status", studio="game")' },
   // Design Studio
@@ -315,8 +317,18 @@ export function adaptWorkflowForOpendesignKernel(content: string): string {
     'opendesign_project_write(action="set_status", studio="game", status="$1")',
   );
   adapted = adapted.replace(
+    /\bopenmotion_game_update_meta\(\s*/g,
+    'opendesign_project_write(action="update_meta", studio="game", ',
+  );
+  adapted = adapted.replace(
     /`openmotion_game_trailer`\s*\(`action:\s*"start"\s*\|\s*"status"`\)/g,
     '`opendesign_studio_action(studio="game", action="trailer")` (`params: { subAction: "start" | "status" }`)',
+  );
+  adapted = adapted.replace(
+    /\bopenmotion_game_tune\(\s*id\s*,\s*action="([^"]+)"(?:\s*,\s*([^)]*))?\)/g,
+    (_m, subAction, rest) => (rest
+      ? `opendesign_studio_action(studio="game", action="tune", projectId=id, params={subAction:"${subAction}", ${rest.trim()}})`
+      : `opendesign_studio_action(studio="game", action="tune", projectId=id, params={subAction:"${subAction}"})`),
   );
   adapted = adapted.replace(
     /`openmotion_assets_use`\s+`action:"web_publish"`,\s*`targetKind:"game"`/g,
