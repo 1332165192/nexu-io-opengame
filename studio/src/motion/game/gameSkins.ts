@@ -65,6 +65,7 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
   const params = (Array.isArray(spec.params) ? spec.params : []).filter(param => param && safeId.test(param.id) && typeof param.label === 'string'
     && finite(param.min) && finite(param.max) && param.max > param.min && finite(param.step) && param.step > 0 && finite(param.default));
   const heroAsset = typeof spec.heroAsset === 'string' && safeId.test(spec.heroAsset) ? spec.heroAsset : undefined;
+  const heroNoun = heroAsset && typeof spec.heroNoun === 'string' && /^[a-z][a-z -]{0,31}$/.test(spec.heroNoun) ? spec.heroNoun : undefined;
   const themeParts: ThemeAiPart[] = (spec.themeAi?.enabled && Array.isArray(spec.themeAi.parts) ? spec.themeAi.parts : [])
     .filter(part => part && safeId.test(part.asset) && ['scene', 'sky', 'hero', 'prop'].includes(part.role))
     .map(part => ({
@@ -84,6 +85,8 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
       ...part,
       ...(!part.view && heroViews.includes(spec.heroAi?.view as HeroAiView) ? { view: spec.heroAi!.view } : {}),
       ...(!part.subject && heroSubjects.includes(spec.heroAi?.subject as HeroAiSubject) ? { subject: spec.heroAi!.subject } : {}),
+      // Without its own description the hero is named the way the panel names it (heroNoun, e.g. "rocket").
+      ...(!part.describe && heroNoun ? { describe: `The player's ${heroNoun}` } : {}),
     }));
   if (skins.length < 2 && params.length === 0 && !heroAsset) return null;
   return {
@@ -92,6 +95,7 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
     skins: skins.length ? skins : [{ id: ORIGINAL_SKIN_ID, name: 'Original version', thumb: 'cover.webp' }],
     params,
     ...(heroAsset ? { heroAsset } : {}),
+    ...(heroNoun ? { heroNoun } : {}),
     ...(heroAsset && spec.heroAi?.enabled ? { heroAi: {
       enabled: true,
       ...(heroViews.includes(spec.heroAi.view as HeroAiView) ? { view: spec.heroAi.view } : {}),

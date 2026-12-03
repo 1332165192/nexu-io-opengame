@@ -26,6 +26,13 @@ describe('hero drawing prompt', () => {
     expect(heroPrompt('a guard', 'Fort', { view: 'front' })).toContain('Front view facing the viewer');
   });
 
+  it('keeps a well-formed heroNoun only for a game with a replaceable picture', () => {
+    const card = (remix: unknown) => ({ id: 'demo', remix: { skins: [], params: [], ...(remix as object) } }) as never;
+    expect(readRemixSpec(card({ heroAsset: 'hero', heroNoun: 'flower' }))!.heroNoun).toBe('flower');
+    expect(readRemixSpec(card({ heroAsset: 'hero', heroNoun: '<b>x</b>' }))!.heroNoun).toBeUndefined();
+    expect(readRemixSpec(card({ heroAsset: 'hero' }))!.heroNoun).toBeUndefined();
+  });
+
   it('reads view and subject from a card and drops unknown values', () => {
     const card = (heroAi: unknown) => ({ id: 'demo', remix: { skins: [], params: [], heroAsset: 'hero', heroAi } }) as never;
     expect(readRemixSpec(card({ enabled: true, view: 'top-down', subject: 'object' }))!.heroAi).toEqual({ enabled: true, view: 'top-down', subject: 'object' });

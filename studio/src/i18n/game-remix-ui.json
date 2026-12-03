@@ -119,7 +119,9 @@
     "Sign in to draw a theme with AI": "登录后用 AI 生成一套主题",
     "The Go plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Go 套餐不含 AI 生成主题。升级到 Plus 后，马上为你生成。",
     "The Free plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Free 套餐不含 AI 生成主题。升级到 Plus 后，马上为你生成。",
-    "prop": "道具"
+    "prop": "道具",
+    "Put your own {noun} in": "换成我的{noun}",
+    "Tap a {noun} and it swaps in right away. Upload your own, or have one drawn.": "点一个{noun}立刻换上；也可以传自己的图，或让 AI 生成一个。"
   },
   "ja": {
     "Original version": "オリジナル版",
@@ -241,7 +243,9 @@
     "Sign in to draw a theme with AI": "サインインして AI でテーマを生成",
     "The Go plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Go プランには AI テーマ生成が含まれません。Plus にアップグレードするとすぐに生成します。",
     "The Free plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Free プランには AI テーマ生成が含まれません。Plus にアップグレードするとすぐに生成します。",
-    "prop": "アイテム"
+    "prop": "アイテム",
+    "Put your own {noun} in": "{noun}を自分のものに",
+    "Tap a {noun} and it swaps in right away. Upload your own, or have one drawn.": "{noun}をタップするとすぐに切り替わります。自分の画像をアップロードするか、AI に描いてもらうこともできます。"
   },
   "ko": {
     "Original version": "원본 버전",
@@ -363,7 +367,9 @@
     "Sign in to draw a theme with AI": "로그인하고 AI로 테마 생성",
     "The Go plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Go 플랜에는 AI 테마 생성이 없어요. Plus로 업그레이드하면 바로 그려 드려요.",
     "The Free plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Free 플랜에는 AI 테마 생성이 없어요. Plus로 업그레이드하면 바로 그려 드려요.",
-    "prop": "소품"
+    "prop": "소품",
+    "Put your own {noun} in": "{noun}을 내 것으로",
+    "Tap a {noun} and it swaps in right away. Upload your own, or have one drawn.": "{noun}을 누르면 바로 바뀝니다. 내 사진을 올리거나 AI에게 그려 달라고 할 수도 있어요."
   },
   "de": {
     "Original version": "Originalversion",
@@ -485,7 +491,9 @@
     "Sign in to draw a theme with AI": "Anmelden und Thema mit KI zeichnen",
     "The Go plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Der Go-Tarif enthält kein KI-Themenzeichnen. Mit Plus wird dein Thema direkt danach gezeichnet.",
     "The Free plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Der Free-Tarif enthält kein KI-Themenzeichnen. Mit Plus wird dein Thema direkt danach gezeichnet.",
-    "prop": "Objekt"
+    "prop": "Objekt",
+    "Put your own {noun} in": "{noun}: deine eigene Version",
+    "Tap a {noun} and it swaps in right away. Upload your own, or have one drawn.": "Tippe auf eine Option ({noun}) und sie wird sofort eingesetzt. Lade ein eigenes Bild hoch oder lass dir eines zeichnen."
   },
   "fr": {
     "Original version": "Version d’origine",
@@ -607,7 +615,9 @@
     "Sign in to draw a theme with AI": "Connectez-vous pour dessiner un thème avec l’IA",
     "The Go plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Le forfait Go n’inclut pas le dessin de thèmes par IA. Passez à Plus et votre thème sera dessiné juste après.",
     "The Free plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Le forfait Free n’inclut pas le dessin de thèmes par IA. Passez à Plus et votre thème sera dessiné juste après.",
-    "prop": "objet"
+    "prop": "objet",
+    "Put your own {noun} in": "{noun} : votre version",
+    "Tap a {noun} and it swaps in right away. Upload your own, or have one drawn.": "Touchez une option ({noun}) et elle est remplacée aussitôt. Importez votre image ou faites-en dessiner une."
   },
   "ru": {
     "Original version": "Оригинальная версия",
@@ -729,7 +739,9 @@
     "Sign in to draw a theme with AI": "Войдите, чтобы нарисовать тему с ИИ",
     "The Go plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Тариф Go не включает рисование тем ИИ. Перейдите на Plus — и тема будет нарисована сразу.",
     "The Free plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Тариф Free не включает рисование тем ИИ. Перейдите на Plus — и тема будет нарисована сразу.",
-    "prop": "объект"
+    "prop": "объект",
+    "Put your own {noun} in": "{noun}: свой вариант",
+    "Tap a {noun} and it swaps in right away. Upload your own, or have one drawn.": "Нажмите на вариант ({noun}) — он сразу появится в игре. Загрузите свою картинку или попросите нарисовать."
   },
   "es": {
     "Original version": "Versión original",
@@ -851,7 +863,9 @@
     "Sign in to draw a theme with AI": "Inicia sesión para dibujar un tema con IA",
     "The Go plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "El plan Go no incluye el dibujo de temas con IA. Pasa a Plus y tu tema se dibuja enseguida.",
     "The Free plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "El plan Free no incluye el dibujo de temas con IA. Pasa a Plus y tu tema se dibuja enseguida.",
-    "prop": "objeto"
+    "prop": "objeto",
+    "Put your own {noun} in": "{noun}: tu versión",
+    "Tap a {noun} and it swaps in right away. Upload your own, or have one drawn.": "Toca una opción ({noun}) y se cambia al instante. Sube tu propia imagen o pide que te dibujen una."
   },
   "pt-BR": {
     "Original version": "Versão original",
@@ -973,7 +987,9 @@
     "Sign in to draw a theme with AI": "Entre para desenhar um tema com IA",
     "The Go plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "O plano Go não inclui desenho de temas com IA. Faça upgrade para o Plus e seu tema é desenhado logo em seguida.",
     "The Free plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "O plano Free não inclui desenho de temas com IA. Faça upgrade para o Plus e seu tema é desenhado logo em seguida.",
-    "prop": "objeto"
+    "prop": "objeto",
+    "Put your own {noun} in": "{noun}: sua versão",
+    "Tap a {noun} and it swaps in right away. Upload your own, or have one drawn.": "Toque em uma opção ({noun}) e ela entra na hora. Envie a sua imagem ou peça para desenhar uma."
   },
   "it": {
     "Original version": "Versione originale",
@@ -1095,7 +1111,9 @@
     "Sign in to draw a theme with AI": "Accedi per disegnare un tema con l’IA",
     "The Go plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Il piano Go non include il disegno di temi con IA. Passa a Plus e il tuo tema viene disegnato subito dopo.",
     "The Free plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Il piano Free non include il disegno di temi con IA. Passa a Plus e il tuo tema viene disegnato subito dopo.",
-    "prop": "oggetto"
+    "prop": "oggetto",
+    "Put your own {noun} in": "{noun}: la tua versione",
+    "Tap a {noun} and it swaps in right away. Upload your own, or have one drawn.": "Tocca un’opzione ({noun}) e viene sostituita subito. Carica la tua immagine o fattene disegnare una."
   },
   "tr": {
     "Original version": "Orijinal sürüm",
@@ -1217,6 +1235,8 @@
     "Sign in to draw a theme with AI": "Yapay zekâyla tema çizmek için giriş yap",
     "The Go plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Go planında yapay zekâyla tema çizimi yok. Plus'a geç, teman hemen ardından çizilsin.",
     "The Free plan does not include AI theme drawing. Upgrade to Plus and your theme is drawn right after.": "Free planında yapay zekâyla tema çizimi yok. Plus'a geç, teman hemen ardından çizilsin.",
-    "prop": "nesne"
+    "prop": "nesne",
+    "Put your own {noun} in": "{noun}: kendi versiyonun",
+    "Tap a {noun} and it swaps in right away. Upload your own, or have one drawn.": "Bir seçeneğe ({noun}) dokun, hemen değişsin. Kendi resmini yükle ya da bir tane çizdir."
   }
 }

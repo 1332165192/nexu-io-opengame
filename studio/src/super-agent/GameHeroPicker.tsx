@@ -188,13 +188,18 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
     ...library.map(item => ({ key: item.id, hero: item.src, label: t(item.kind === 'ai' ? 'Drawn with AI' : 'Your picture'), kind: item.kind })),
   ];
 
+  // A game whose replaceable picture is not a hero names it ("Put your own block in" / 换成我的方块).
+  const sectionTitle = template.heroNoun ? t('Put your own {noun} in', { noun: t(template.heroNoun) }) : t('Put your own hero in');
+
   return (
     <section className="om-remix-section" data-testid="remix-hero">
       <header>
         <RemixIcon name="user-3-line" size={15} />
-        <strong>{t('Put your own hero in')}</strong>
+        <strong>{sectionTitle}</strong>
       </header>
-      <p className="om-remix-hint">{t('Tap a hero and it swaps in right away. Upload your own, or have one drawn.')}</p>
+      <p className="om-remix-hint">{template.heroNoun
+        ? t('Tap a {noun} and it swaps in right away. Upload your own, or have one drawn.', { noun: t(template.heroNoun) })
+        : t('Tap a hero and it swaps in right away. Upload your own, or have one drawn.')}</p>
       <input
         ref={fileRef}
         type="file"
@@ -214,7 +219,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
           }).catch(() => setUploadFailed(true));
         }}
       />
-      <div className="om-remix-heroes" role="radiogroup" aria-label={t('Put your own hero in')}>
+      <div className="om-remix-heroes" role="radiogroup" aria-label={sectionTitle}>
         {options.map((option, index) => {
           const active = (selection.hero ?? undefined) === option.hero;
           const src = option.hero ? heroPreviewUrl(gameId, option.hero) : look.hero ? heroPreviewUrl(gameId, look.hero) : null;

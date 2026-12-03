@@ -104,9 +104,24 @@ export function reportGameAssetClick(element: Extract<Click['element'], 'open_ga
   send('ui_click', { page_name: 'assets', area: 'assets_library', element, ...(game ? gameFields(game) : {}) });
 }
 
-export function reportGameSearch(searchId: string, query: string, resultCount: number, category?: string) {
+/** Wait after the last keystroke before recording an implicit market search. */
+export const GAME_SEARCH_SETTLE_MS = 1500;
+
+const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
+/**
+ * Single non-CJK characters (such as a lone Latin letter or digit mid-typing or
+ * mid-backspace) are incomplete fragments rather than settled search queries.
+ */
+export function isReportableGameSearchQuery(query: string): boolean {
   const keyword = searchKeyword(query);
-  if (!keyword) return;
+  if (!keyword) return false;
+  return keyword.length >= 2 || CJK_CHAR_RE.test(keyword);
+}
+
+export function reportGameSearch(searchId: string, query: string, resultCount: number, category?: string) {
+  if (!isReportableGameSearchQuery(query)) return;
+  const keyword = searchKeyword(query);
   send('game_search_result', {
     ...studio, area: 'game_market', search_id: searchId, search_keyword: keyword,
     query_length: query.trim().length, result_count: resultCount, outcome: 'success',
