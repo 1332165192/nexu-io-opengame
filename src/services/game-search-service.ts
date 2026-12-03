@@ -277,9 +277,13 @@ function normalizeUserCover(gameId: string, cover: unknown): string | null {
   if (!trimmed || /^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('\\')) {
     return null;
   }
-  const normalized = normalizeGamePlayAssetPath(trimmed);
-  if (!normalized) return null;
-  return `/motion-api/games/${encodeURIComponent(gameId)}/play/${normalized}`;
+  try {
+    const normalized = normalizeGamePlayAssetPath(trimmed);
+    if (!normalized) return null;
+    return `/motion-api/games/${encodeURIComponent(gameId)}/play/${normalized}`;
+  } catch {
+    return null;
+  }
 }
 
 function revisionFromUpdatedAt(updatedAt: string): string {

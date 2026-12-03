@@ -168,6 +168,15 @@ describe('GameSearchService + CatalogGameTemplateSearchPort + CloudUserGameProje
         cover: '//evil.example/cover.png',
         updatedAt: '2026-12-02T08:00:00.000Z',
       });
+      await writeUserGame(ownerA, 'traversal-cover-puzzle', {
+        id: 'traversal-cover-puzzle',
+        title: 'Traversal Cover Puzzle',
+        genre: 'casual',
+        status: 'draft',
+        source: 'mine',
+        cover: '../cover.png',
+        updatedAt: '2026-12-02T07:00:00.000Z',
+      });
       // Malformed JSON array must be rejected instead of producing a synthetic entry.
       const arrayGameDir = path.join(cloudDataDir(tmpRoot, ownerA), 'games', 'array-json-game');
       await mkdir(arrayGameDir, { recursive: true });
@@ -240,11 +249,16 @@ describe('GameSearchService + CatalogGameTemplateSearchPort + CloudUserGameProje
       });
       assert.deepEqual(
         userAResult.projects.map((p) => p.id),
-        ['star-runner', 'disk-puzzle', 'slash-cover-puzzle'],
+        ['star-runner', 'disk-puzzle', 'slash-cover-puzzle', 'traversal-cover-puzzle'],
       );
       assert.equal(userAResult.projects[0]?.cover, '/motion-api/games/star-runner/play/cover.png');
       assert.equal(userAResult.projects[1]?.cover, null);
       assert.equal(userAResult.projects[2]?.cover, null);
+      assert.equal(userAResult.projects[3]?.cover, null);
+
+      const traversalProject = await projectPort.getProject(makeAuth(WS_A, USER_A), 'traversal-cover-puzzle');
+      assert.equal(traversalProject?.id, 'traversal-cover-puzzle');
+      assert.equal(traversalProject?.cover, null);
 
       const userBResult = await service.search({
         auth: makeAuth(WS_A, USER_B),
