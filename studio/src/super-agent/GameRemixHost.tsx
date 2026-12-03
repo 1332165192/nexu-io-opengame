@@ -12,6 +12,7 @@ import {
   allParams, baseSkinId, changedParams, defaultSelection, isOriginalSelection, lookFor, playQuery, remixTemplateFor, setAiThemeThumb, setPendingMakeMine,
   setSkinSelection, updateGameCopy, useRemixState, type GameRemixEvent, type GameSkinSelection, type GameSkinTemplate,
 } from '../motion/game/gameSkins';
+import { partFit } from '../motion/game/themeDrawing';
 import { reportGameRemixClick, reportGameRemixResult, reportGameRemixShown } from '../motion/game/gameTracking';
 import type { GameCard, GameRemixOptions } from '../../../shared/game-contract';
 import type { SuperAgentActionCard, SuperAgentArtifact } from '../../../shared/super-agent';
@@ -85,10 +86,11 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   const postTheme = useCallback(() => {
     const current = liveRef.current;
     for (const [name, src] of Object.entries(current.themeAssets ?? {})) {
-      if (name !== current.heroAsset || !current.hero) post({ type: 'og-asset', name, src });
+      const fit = partFit(template.themeAi?.parts.find(part => part.asset === name));
+      if (name !== current.heroAsset || !current.hero) post({ type: 'og-asset', name, src, fit });
     }
     if (current.hero && current.heroAsset) post({ type: 'og-asset', name: current.heroAsset, src: current.hero });
-  }, [post]);
+  }, [post, template.themeAi]);
   useEffect(() => { post({ type: paused ? 'og-pause' : 'og-resume' }); }, [paused, post]);
   const postAudio = useCallback(() => {
     const current = liveRef.current.audio;
@@ -117,8 +119,8 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
     if (!previous) return;
     for (const name of Object.keys(previous)) {
       if (name === template.heroAsset && selection.hero) continue;
-      const file = template.themeAi?.parts.find(part => part.asset === name)?.file ?? `assets/${name}.png`;
-      post({ type: 'og-asset', name, src: `${file}?t=${Date.now()}` });
+      const part = template.themeAi?.parts.find(item => item.asset === name);
+      post({ type: 'og-asset', name, src: `${part?.file ?? `assets/${name}.png`}?t=${Date.now()}`, fit: partFit(part) });
     }
     // The ready handler of a reloaded frame posts nothing for the original: only a live switch gets here.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -163,11 +163,13 @@ export type GameRemixSpec = {
  * - `width` × `height`: the picture the game gets; `transparent`: a cut-out on a transparent background (default for
  *   `hero` and `prop`); `clearTop`: share of a scene's top edge faded out so a sky drawn behind it shows through.
  * - `describe`: what the picture shows in this game (English, sent to the image model with the player's theme).
+ * - `fit`: how the game fits the picture into the original's frame: `cover` fills it (default for backdrops, and for
+ *   tiles that must join), `contain` keeps the whole picture (default for cut-outs).
  */
 export type ThemeAiPartSpec = {
   asset: string; role: 'scene' | 'sky' | 'hero' | 'prop'; file?: string;
   width?: number; height?: number; transparent?: boolean; clearTop?: number;
-  describe?: string; view?: HeroAiView; subject?: HeroAiSubject;
+  describe?: string; view?: HeroAiView; subject?: HeroAiSubject; fit?: 'cover' | 'contain';
 };
 
 /** Optional metadata overrides applied when remixing an existing local game or template. */

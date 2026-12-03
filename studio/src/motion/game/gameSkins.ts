@@ -77,6 +77,7 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
       ...(typeof part.describe === 'string' && part.describe.trim() ? { describe: part.describe.trim().slice(0, 400) } : {}),
       ...(heroViews.includes(part.view as HeroAiView) ? { view: part.view } : {}),
       ...(heroSubjects.includes(part.subject as HeroAiSubject) ? { subject: part.subject } : {}),
+      ...(part.fit === 'cover' || part.fit === 'contain' ? { fit: part.fit } : {}),
     }))
     // The hero picture is seen and shaped as the hero drawing says, unless the part says otherwise.
     .map(part => (part.role !== 'hero' ? part : {

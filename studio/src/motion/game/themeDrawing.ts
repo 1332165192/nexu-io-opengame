@@ -17,6 +17,9 @@ export function themeStyle(description: string) {
 /** True when a part is drawn as a cut-out on a transparent background. */
 export const isCutOut = (part: ThemeAiPart) => part.transparent ?? (part.role === 'hero' || part.role === 'prop');
 
+/** How the game fits a part into the original picture's frame (sent with `og-asset`). */
+export const partFit = (part: ThemeAiPart | undefined): 'cover' | 'contain' => part?.fit ?? (part && !isCutOut(part) ? 'cover' : 'contain');
+
 /** The size of the picture the game gets for a part. */
 export function partSize(part: ThemeAiPart) {
   if (part.width && part.height) return { width: part.width, height: part.height };
