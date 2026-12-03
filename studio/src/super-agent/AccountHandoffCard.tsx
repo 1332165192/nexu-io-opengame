@@ -3,10 +3,16 @@ import { Button } from 'open-design-ui/button';
 import type { SuperAgentActionCard } from '../../../shared/super-agent';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
-import { BLACK_FRIDAY_CAMPAIGN, campaignPricingUrl, useBlackFridayActive } from '../motion/campaignAttribution';
-import { routeUpgradeClick } from '../motion/upgradeRouting';
-import { reportEntitlementGateClick, reportEntitlementGateView } from '../motion/pageTracking';
+import { BLACK_FRIDAY_CAMPAIGN, campaignPlansAttribution, campaignPricingUrl, useBlackFridayActive } from '../motion/campaignAttribution';
+import { openPlansDialogWith, routeUpgradeClick } from '../motion/upgradeRouting';
+import { reportEntitlementGateClick, reportEntitlementGateView, reportUpgradeResumeOpen } from '../motion/pageTracking';
+import { UPGRADE_PLANS_OPENED_EVENT, type UpgradePlansOpenedDetail } from '../motion/trackingContext';
 import { useAccountHandoff, type AccountHandoffResume } from './useAccountHandoff';
+
+// Entries whose finished sign-in already opened the plans dialog by itself (survives remounts of the stream).
+const autoOpenedEntries = new Set<string>();
+/** Test-only: forget which sign-ins already opened the plans dialog. */
+export function resetAccountHandoffAutoOpen() { autoOpenedEntries.clear(); }
 
 export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings }: {
   card: SuperAgentActionCard;
@@ -65,6 +71,25 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings 
     });
     openPlans(pricingUrl);
   };
+  // A sign-in this card just finished on Free or Go goes straight on to the plans dialog, the way an upgrade click
+  // does (#347): the visitor asked for media, and Free/Go cannot generate it. Once per entry; the card keeps its
+  // Upgrade button for a dialog that could not open, and only a successful open starts the upgrade wait.
+  const previousStatus = useRef(state.status);
+  useEffect(() => {
+    const from = previousStatus.current;
+    previousStatus.current = state.status;
+    if (state.status !== 'opening_plan' || from !== 'authorizing' || !entryId || !pricingUrl) return;
+    if (autoOpenedEntries.has(entryId)) return;
+    autoOpenedEntries.add(entryId);
+    const attribution = campaignPlansAttribution('opengame_agent_upgrade', entryId, { studioId: 'game', modality: 'all' });
+    void openPlansDialogWith(attribution).then(() => {
+      reportUpgradeResumeOpen(attribution, 'agent_card_sign_in');
+      window.dispatchEvent(new CustomEvent<UpgradePlansOpenedDetail>(UPGRADE_PLANS_OPENED_EVENT, {
+        detail: { hookId: attribution.hookId, entryId: attribution.entryId, studioId: attribution.studioId },
+      }));
+      openPlans(pricingUrl);
+    }, () => { /* the Upgrade button stays */ });
+  }, [state.status, entryId, pricingUrl, openPlans]);
   let title = t(publish ? 'Sign in to publish online' : signIn ? 'Sign in with OpenDesign' : 'Upgrade to OpenDesign Plus');
   let description = t(publish
     ? "Sign in with OpenDesign to get a shareable web link. I'll publish again automatically once you're signed in."

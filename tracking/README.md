@@ -836,6 +836,16 @@ All plugin login and upgrade touchpoints share the closed `entitlementHookIds` e
   (`amr_plans` | `sign_in` | `landing_pricing`) once the service request settles: `sign_in` when the click started a
   sign-in that the billing page follows, `landing_pricing` when the service could do neither and the click fell back
   to public Pricing (the model hub's Settings fallback omits `destination`).
+- Upgrade resumed after sign-in: three sign-ins that did not open the billing page by themselves now continue to it
+  once when the account comes back on Free or Go, and emit `upgrade_resume_open` (`hook_id`, `entry_id`,
+  `destination=plans_dialog`, `resume_reason`, optional `studio_id` / `modality`; same event name as OpenMotion):
+  `agent_card_sign_in` when a Super Agent account card's browser sign-in finishes (the card's own `studio_free_gate`
+  attribution; an account that was already signed in still gets the Upgrade button); `agent_media_sign_in` when the
+  sign-in started on Model providers opened with `entry_from=agent_media_signed_out` (`hook_id=agent_media_gate`, the
+  sign-in's `entry_id`); `upgrade_sign_in_retry` when an upgrade click's sign-in was cancelled, failed or expired and
+  the visitor then signed in with Get started or Settings (the click's own attribution). The last two are kept for
+  30 minutes in localStorage (hook, entry id, studio, modality only), used once, dropped for Plus and above, and
+  replaced by any newer upgrade click.
 - Return refresh: returning to the window after checkout emits `entitlement_refresh_result` (`hook_id`, `entry_id`,
   `outcome`, `plan_changed`) through the shared `refreshEntitlementAfterCheckout` helper.
 

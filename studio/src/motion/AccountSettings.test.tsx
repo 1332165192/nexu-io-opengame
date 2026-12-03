@@ -9,6 +9,7 @@ import { setPendingAttribution } from './entitlementAttribution';
 import { GITHUB_REPOSITORY } from './githubRepository';
 import { notifyProvidersChanged } from './useProviderDirectory';
 import { trackMotion } from './tracking';
+import { peekUpgradeIntent, resetUpgradeIntent } from './upgradeIntent';
 
 const hooks = vi.hoisted(() => ({ account: undefined as unknown, request: vi.fn() }));
 vi.mock('./gatewayClient', () => ({ gatewayRequest: hooks.request }));
@@ -273,6 +274,30 @@ it('starts login from the signed-out subscription offer and switches to upgrade 
   expect(upgrade.className).toBe(guide.className);
   expect(upgrade.querySelector('ul')?.getAttribute('aria-label')).toBe('Subscription offers');
   expect(actions(upgrade)).toEqual(['Upgrade to Plus']);
+});
+
+it('remembers the upgrade when an Agent media request opened the page signed out, and not for a plain sign-in', async () => {
+  const originalUrl = window.location.href;
+  try {
+    resetUpgradeIntent();
+    window.history.replaceState(null, '', '/settings/providers?provider=account&entry_from=agent_media_signed_out');
+    let page = await open({ state: 'signed-out' }, 'en', 'subscription');
+    hooks.account = { state: 'authorizing', authorizationUrl: activation };
+    await act(async () => button(page.querySelector<HTMLElement>('[data-guide="sign-in"]')!, 'Sign in now')!.click());
+    const login = hooks.request.mock.calls.find(call => call[0] === 'settings/account/login')!;
+    // The plans dialog later opens under the Agent media hook with the sign-in's own entry id.
+    expect(peekUpgradeIntent()).toMatchObject({ reason: 'agent_media_sign_in', attribution: { hookId: 'agent_media_gate', entryId: (login[2] as { entryId: string }).entryId } });
+
+    act(() => root!.unmount()); document.body.innerHTML = ''; resetUpgradeIntent();
+    window.history.replaceState(null, '', '/settings/account');
+    page = await open({ state: 'signed-out' }, 'en', 'subscription');
+    hooks.account = { state: 'authorizing', authorizationUrl: activation };
+    await act(async () => button(page.querySelector<HTMLElement>('[data-guide="sign-in"]')!, 'Sign in now')!.click());
+    expect(peekUpgradeIntent()).toBeNull();
+  } finally {
+    window.history.replaceState(null, '', originalUrl);
+    resetUpgradeIntent();
+  }
 });
 
 it.each(['account', 'subscription'] as const)('shows the localized seven-day upgrade offer on the %s page', async section => {

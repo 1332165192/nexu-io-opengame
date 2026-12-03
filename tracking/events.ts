@@ -194,6 +194,8 @@ export const entitlementHookIds = [
   'balance_gate_topup', 'concurrency_gate_upgrade',
   'game_publish_panel_signin', 'game_publish_unlisted_upgrade',
   'game_publish_failed_signin', 'game_publish_post_signin', 'game_publish_telegram_signin',
+  // An Agent asked for media while signed out and opened Model providers (entry_from=agent_media_signed_out).
+  'agent_media_gate',
   // OpenGame Black Friday modal A/B arms (studio/src/motion/magi2LaunchModalConfig.ts).
   'bf_modal_image', 'bf_modal_discount',
 ] as const;
@@ -638,6 +640,14 @@ export const omEvents = {
     account_state: ['signed_in', 'signed_out', 'authorizing', 'reauth_required', 'unknown'], is_guest: 'boolean',
     hook_id: entitlementHookIds, entry_id: 'uuid' },
     required: ['publish_target', 'action', 'outcome', 'publish_attempt_id'] },
+  // The upgrade step continued after a sign-in that did not open the plans dialog by itself: the visitor signed in from
+  // a Super Agent account card (`agent_card_sign_in`), on Model providers after an Agent media request
+  // (`agent_media_sign_in`), or retried a failed upgrade sign-in with
+  // Get started / Settings (`upgrade_sign_in_retry`), and came back on Free or Go. hook_id / entry_id are the original
+  // upgrade's, so sign-in -> plans dialog -> checkout joins one entry. Same event name as OpenMotion.
+  upgrade_resume_open: { producers: ['studio'], fields: { page_name: pages, hook_id: entitlementHookIds, entry_id: 'uuid',
+    destination: ['plans_dialog'], resume_reason: ['agent_card_sign_in', 'agent_media_sign_in', 'upgrade_sign_in_retry'], studio_id: 'slug', modality: attributionModality },
+    required: ['hook_id', 'destination', 'resume_reason'] },
   // Reported when the user returns from an external Pricing / subscription checkout and Studio refreshes their billing entitlement.
   entitlement_refresh_result: { producers: ['studio'], fields: { page_name: pages, hook_id: entitlementHookIds, entry_id: 'uuid',
     entry_from: providerSetupEntries, studio_id: 'slug', modality: attributionModality,

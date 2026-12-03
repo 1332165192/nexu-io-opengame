@@ -23,6 +23,7 @@ import offerStyles from './GenerationOffer.module.css';
 import { consumePendingAttribution, evaluateEntitlementRefresh, readAccountPlan, resolveSettingsAttribution, type EntryAttribution } from './entitlementAttribution';
 import { setMotionSignedIn } from './trackingContext';
 import { copyTextToClipboard } from '../utils/clipboard';
+import { saveUpgradeIntent } from './upgradeIntent';
 
 type GuideArea = 'account' | 'provider_detail' | StudioDestination;
 type ShowToast = ReturnType<typeof useToast>['showToast'];
@@ -243,6 +244,14 @@ export function useAccountSignIn(area: GuideArea, showToast: ShowToast, provider
       ? resolveSettingsAttribution(cardAttribution ?? consumePendingAttribution('sign_in', fallbackSignInHook))
       : undefined;
     if (name === 'login') lastSignInAttributionRef.current = attribution;
+    // Model providers opened by an Agent media request while signed out: the visitor signs in to generate media, which
+    // Free and Go cannot do, so a Free/Go sign-in continues to the plans dialog (upgradeIntent.ts).
+    if (name === 'login' && attribution?.entryFrom === 'agent_media_signed_out') {
+      saveUpgradeIntent({ hookId: 'agent_media_gate', entryId: attribution.entryId,
+        ...(attribution.studioId ? { studioId: attribution.studioId } : {}),
+        ...(attribution.modality ? { modality: attribution.modality } : {}),
+        ...(attribution.gameId ? { gameId: attribution.gameId } : {}) }, 'agent_media_sign_in');
+    }
     if (!cardAttribution) trackAction(name === 'login' ? 'sign_in' : name === 'logout' ? 'sign_out' : 'cancel_sign_in', true, attribution);
     setBusy(true);
     try {
