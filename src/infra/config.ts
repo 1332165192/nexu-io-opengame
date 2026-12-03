@@ -49,6 +49,8 @@ const rawConfigSchema = z.object({
   PREVIEW_PUBLIC_ORIGIN: optionalUrl,
   WEB_PUBLISH_PUBLIC_ORIGIN: optionalUrl,
   APP_GAME_PREVIEW_ORIGIN: optionalUrl,
+  // Optional comma/whitespace-separated extra HTTPS origins appended to Studio CSP `frame-src`.
+  STUDIO_CSP_EXTRA_FRAME_ORIGINS: optionalNonEmptyString,
   PRISM_CONTENT_ENV: z.preprocess(value => value === '' ? undefined : value, z.enum(['dev', 'prod']).optional()),
   PRISM_PUBLIC_ORIGIN: optionalUrl,
   CATALOG_FILMSTRIP_AUTO_BAKE: booleanEnv.default(true),
