@@ -179,7 +179,7 @@
   border-radius: var(--motion-radius-sm);
 }
 
-/* A theme's thumbnail is a picture of its scene, so it fills the tile. */
+/* A theme's thumbnail is a picture of a round in it (scene and hero), so it fills the tile. */
 .om-remix-skin-thumb img {
   width: 100%;
   height: 56px;
@@ -546,7 +546,7 @@
   object-fit: cover;
 }
 
-/* Hero options: the template's own hero, ready-made ones, the player's pictures, upload and AI. */
+/* Hero options: the look's own hero, ready-made ones, the player's pictures, upload and AI. */
 .om-remix-heroes {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

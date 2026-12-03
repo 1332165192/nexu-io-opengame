@@ -97,10 +97,7 @@ describe('GameRemixPanel', () => {
     const onChangeSelection = vi.fn();
     show({ selection: { skinId: 'sea', params: { time: 90 } }, onChangeSelection });
     const heroes = [...container.querySelectorAll<HTMLElement>('.om-remix-hero[data-kind]')].map(el => el.dataset.hero);
-    // A theme never changes the hero: every theme offers the same ready-made heroes, once each,
-    // the former theme heroes first, and the original hero stays the template's own.
-    expect(heroes).toEqual(['default', 'submarine', 'moon-rover', 'ice-cream-truck', 'h0', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7']);
-    expect(container.querySelector('.om-remix-hero[data-hero="default"] img')!.getAttribute('src')).toContain('assets/car.png');
+    expect(heroes).toEqual(['default', 'h2', 'h3']);
     click(container.querySelector('.om-remix-hero[data-hero="h2"]'));
     expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'sea', params: { time: 90 }, hero: 'heroes/h2.png' });
     show({ selection: { skinId: 'sea', params: { time: 90 }, hero: 'heroes/h2.png' }, onChangeSelection });

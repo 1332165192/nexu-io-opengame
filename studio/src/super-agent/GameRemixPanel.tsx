@@ -137,7 +137,7 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
   return (
     <>
       {template.skins.length > 1 && (
-        <Section icon="palette-line" title={t('Pick a theme')} hint={t('Swaps the background, scene and colors as a set. Your hero stays.')} testId="remix-skins">
+        <Section icon="palette-line" title={t('Pick a theme')} hint={t('Swaps the background, scene and hero as a set.')} testId="remix-skins">
           <div className="om-remix-skins" role="radiogroup" aria-label={t('Pick a theme')}>
             {template.skins.map((skin, index) => (
               <Button

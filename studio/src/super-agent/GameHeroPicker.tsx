@@ -1,4 +1,4 @@
-// The hero row of the remix panel: the template's own hero, the ready-made ones, an upload, and "draw one
+// The hero row of the remix panel: the look's own hero, two ready-made ones, an upload, and "draw one
 // with AI". Ready-made and uploaded heroes swap in at once without an account. Drawing uses the account's
 // image models (motion/game/heroDrawing.ts) and the same account rules as media generation: when sign-in
 // or an upgrade stands in the way it shows the Super Agent's own card, then draws once that card resumes.
@@ -74,8 +74,6 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
   }, []);
 
   const skin = template.skins.find(item => item.id === selection.skinId) ?? template.skins[0];
-  /** The template's own hero: the same under every theme. */
-  const originalHero = template.skins[0]?.hero;
   const library = remix.heroLibrary[template.id] ?? [];
   const ai = template.heroAi;
 
@@ -205,10 +203,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
 
   const options: Array<{ key: string; hero?: string; label: string; kind: 'default' | 'preset' | 'upload' | 'ai' }> = [
     { key: 'default', label: t('Original hero'), kind: 'default' },
-    // A theme never changes the hero, so every ready-made hero is offered whichever theme is on (once each).
-    ...template.skins.flatMap(item => item.heroes ?? [])
-      .filter((item, index, all) => all.findIndex(other => other.src === item.src) === index)
-      .map(item => ({ key: item.id, hero: item.src, label: t(item.name), kind: 'preset' as const })),
+    ...(skin.heroes ?? []).map(item => ({ key: item.id, hero: item.src, label: t(item.name), kind: 'preset' as const })),
     ...library.map(item => ({ key: item.id, hero: item.src, label: t(item.kind === 'ai' ? 'Drawn with AI' : 'Your picture'), kind: item.kind })),
   ];
 
@@ -241,7 +236,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
       <div className="om-remix-heroes" role="radiogroup" aria-label={t('Put your own hero in')}>
         {options.map((option, index) => {
           const active = (selection.hero ?? undefined) === option.hero;
-          const src = option.hero ? heroPreviewUrl(gameId, option.hero) : originalHero ? heroPreviewUrl(gameId, originalHero) : null;
+          const src = option.hero ? heroPreviewUrl(gameId, option.hero) : skin.hero ? heroPreviewUrl(gameId, skin.hero) : null;
           return (
             <Button
               key={option.key}
