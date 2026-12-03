@@ -475,6 +475,10 @@ describe('gamePublishStore', () => {
     expect(payload.hiddenInstructions).toContain(`/motion-api/games/${input.gameId}/export`);
     expect(payload.hiddenInstructions).toContain(`Studio play URL at ${location.origin}/motion-api/games/${input.gameId}/play/`);
     expect(payload.hiddenInstructions).toContain('install the official @taptap/cli automatically');
+    expect(payload.hiddenInstructions).toContain('auth status --offline --json');
+    expect(payload.hiddenInstructions).toContain('FINISH ALL LOCAL PREP FIRST');
+    expect(payload.hiddenInstructions).toContain('detached: true');
+    expect(payload.hiddenInstructions).toContain('HTTP GET only');
     expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 1 (portrait)');
     expect(payload.hiddenInstructions).toContain('never submit for review');
     // Portrait game: the Agent shoots native 720 × 1280 portrait screenshots itself with one playtest.
