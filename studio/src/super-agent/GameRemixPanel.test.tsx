@@ -341,6 +341,13 @@ describe('GameRemixPanel', () => {
     expect(q('remix-cleared')!.textContent).toContain('$900');
   });
 
+  it('omits the money sentence for score-less level_clear events', () => {
+    show({ cleared: { event: 'level_clear', level: 1, mode: 'play' } });
+    expect(q('remix-cleared')!.textContent).toContain('Level 1 cleared!');
+    expect(q('remix-cleared')!.textContent).not.toContain('$0');
+    expect(q('remix-cleared')!.querySelector('p')).toBeNull();
+  });
+
   it('holds the pick behind sign-in and shows what was kept', () => {
     const onSignIn = vi.fn();
     show({ selection: { skinId: 'sea', params: {} }, makeMineState: 'needs-sign-in', account: { signedIn: false, onSignIn } });
