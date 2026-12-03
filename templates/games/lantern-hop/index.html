@@ -39,9 +39,12 @@
   var markStarted = function () { if (!started) { started = true; tell("level_start", "play"); } };
   addEventListener("click", function (e) { if (e.target && e.target.closest && e.target.closest("#start")) markStarted(); }, true);
   // The player's hero: fitted into the original picture's size (keeping its proportions) so the game draws it unstretched.
+  var heroTurn = 0;
   var swapHero = function (url) {
-    var pic = new Image();
+    var pic = new Image(), turn = ++heroTurn;
     pic.onload = function () {
+      if (turn !== heroTurn) return; // a later pick arrived first; it wins
+
       heroImages.forEach(function (img) {
         var w = img.naturalWidth || pic.naturalWidth, h = img.naturalHeight || pic.naturalHeight;
         var c = document.createElement("canvas"); c.width = w; c.height = h;
@@ -65,7 +68,13 @@
     // A start asked for while the panel holds the game waits for og-resume.
     if (type === "og-pause") { panelHold = true; if (!heldByPanel && running() && typeof window.pause === "function") { window.pause(); heldByPanel = !running(); } return; }
     if (type === "og-resume") { panelHold = false; if (heldByPanel && !running()) (typeof window.resume === "function" ? window.resume : window.pause)(); heldByPanel = false; if (startWanted) later(go); return; }
-    if (type === "og-asset" && cfg.hero && e.data.name === cfg.hero.name && typeof e.data.src === "string") { swapHero(e.data.src); return; }
+    if (type === "og-asset" && cfg.hero && e.data.name === cfg.hero.name && typeof e.data.src === "string") {
+      swapHero(e.data.src);
+      // Picking a hero in the panel takes focus from the game, and these games pause themselves on blur;
+      // unless the panel holds the game, carry on so the player sees the new hero running.
+      if (!panelHold && started && !running() && typeof window.resume === "function") window.resume();
+      return;
+    }
     if (type !== "og-start" || started) return;
     startWanted = true;
     later(go);
