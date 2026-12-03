@@ -15,7 +15,8 @@ export type GameSkinTemplate = GameRemixSpec & { id: string; orientation?: GameC
 export type GameSkinSelection = { skinId: string; params: Record<string, number>; hero?: string };
 /** What a copy was made from. The service should store this on the game record instead. */
 export type GameCopyRecord = GameSkinSelection & { templateId: string; createdAt: number };
-export type GameAgentEdit = { prompt: string; kind: 'swap' | 'gameplay'; startedAt: number; finishedAt?: number };
+/** `chatId`: the conversation that holds the request, once one has seen it; only that one settles the edit. */
+export type GameAgentEdit = { prompt: string; kind: 'swap' | 'gameplay'; startedAt: number; finishedAt?: number; chatId?: string };
 /** What a remix-aware game reports to the Studio (`postMessage` with `type: 'og-state'`). */
 export type GameRemixEvent = { event: string; mode?: string; level?: number; score?: number; goal?: number; timeLeft?: number };
 
@@ -203,6 +204,12 @@ export function updateGameCopy(copyId: string, selection: GameSkinSelection) {
 }
 export function startAgentEdit(copyId: string, edit: Pick<GameAgentEdit, 'prompt' | 'kind'>) {
   setState({ ...state, agentEdits: { ...state.agentEdits, [copyId]: { ...edit, startedAt: Date.now() } } });
+}
+/** The conversation that holds this hand-off's request claims it, so another one showing the copy leaves it alone. */
+export function claimAgentEdit(copyId: string, chatId: string) {
+  const edit = state.agentEdits[copyId];
+  if (!edit || edit.finishedAt || edit.chatId) return;
+  setState({ ...state, agentEdits: { ...state.agentEdits, [copyId]: { ...edit, chatId } } });
 }
 export function finishAgentEdit(copyId: string) {
   const edit = state.agentEdits[copyId];

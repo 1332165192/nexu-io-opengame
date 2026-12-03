@@ -2323,7 +2323,10 @@ export function ConversationStream({
             gameId={noteGameId}
             busy={busy || sending}
             failed={displayChat.state === 'failed' || displayChat.state === 'cancelled'}
-            wasSent={prompt => displayChat.messages.some(message => message.role === 'user' && message.text === prompt)}
+            wasSent={(prompt, since) => displayChat.messages.some(message => message.role === 'user' && message.text === prompt && message.createdAt >= since - 5000)}
+            onSendBindsChat={Boolean(noteArtifact && onSendGamePrompt)}
+            chatId={displayChat.id}
+            wasQueued={prompt => queuedMessages.some(item => item.text === prompt)}
             onSend={prompt => (noteArtifact && onSendGamePrompt ? onSendGamePrompt(noteArtifact, prompt) : onSend(prompt, { followUpBehavior: 'queue' }))}
             onShare={onScreen
               ? () => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger')?.click()
