@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import './transparent-background-fallback.cases.ts';
 import { assertOpenDesignMediaRequestParameters, compatibleImageResolutions, generationOptions, modelDefaults, resolveGenerationParameters, usesInputImageRatio, validateGenerationOptions } from '../shared/generation-options.ts';
 import { builtinModels } from '../gateway/catalog.ts';
 import { fixture } from './fixtures.ts';

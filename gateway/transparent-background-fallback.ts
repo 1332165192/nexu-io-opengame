@@ -7,7 +7,7 @@
  * 1. AMR `baseImageGenerationSchema` / `imageEditsSchema` accepts `background` and forwards it
  *    in `ImageTaskWorker` parameters.
  * 2. Live `/api/v1/public/media/catalog` publishes `background` for GPT Image 2.6 models.
- * 3. Delete this file, its 1-line call in `gateway/service.ts`, and `tests/transparent-background-fallback.test.ts`.
+ * 3. Delete this file, its 1-line call in `gateway/service.ts`, and `tests/transparent-background-fallback.cases.ts` (plus its import in `tests/generation-options.test.ts`).
  *
  * Self-disabling behavior:
  * - Returns original bytes untouched whenever the output PNG already contains transparent pixels.
