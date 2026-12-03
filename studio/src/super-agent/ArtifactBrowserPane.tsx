@@ -2330,6 +2330,68 @@ function ImageArtifactView({ url, title }: { url: string; title: string }) {
   );
 }
 
+function mapCloudGameSearchToResources(
+  projects: readonly GameSearchProjectItem[],
+  templates: readonly GameSearchTemplateItem[],
+  locale: string,
+  t: (key: string) => string,
+): SuperAgentResourceAttachment[] {
+  const pickLocalizedTitle = (item: GameSearchTemplateItem) => {
+    const exact = item.i18n?.[locale]?.title;
+    if (exact) return exact;
+    const base = locale.split('-')[0]?.toLowerCase();
+    if (base && item.i18n) {
+      const fallback = Object.entries(item.i18n).find(
+        ([key, entry]) => key.toLowerCase().startsWith(`${base}-`) && entry?.title,
+      );
+      if (fallback?.[1]?.title) return fallback[1].title;
+    }
+    return item.title;
+  };
+  const items: SuperAgentResourceAttachment[] = [];
+  const seen = new Set<string>();
+  for (const project of projects) {
+    if (seen.has(project.id)) continue;
+    seen.add(project.id);
+    items.push({
+      id: project.id,
+      kind: 'game-project',
+      title: project.title || project.id,
+      subtitle: `${t(genreLabels[project.genre] ?? genreLabels.casual)} · ${t('My games')}`,
+      previewUrl: gameTrialPath(project.id),
+      tags: [project.genre, ...(project.style ? [project.style] : []), project.status, 'mine'],
+    });
+  }
+  for (const tpl of templates) {
+    if (seen.has(tpl.id)) continue;
+    seen.add(tpl.id);
+    const isCommunity = tpl.source === 'community';
+    const genreLabel = t(genreLabels[tpl.genre] ?? genreLabels.casual);
+    const subtitle = isCommunity
+      ? (tpl.external?.author
+          ? `${genreLabel} · ${tpl.external.author}`
+          : `${genreLabel} · ${t('Community')}`)
+      : `${genreLabel} · ${t('Game templates')}`;
+    items.push({
+      id: tpl.id,
+      kind: 'game-project',
+      title: pickLocalizedTitle(tpl),
+      subtitle,
+      previewUrl: isCommunity
+        ? tpl.external?.url
+        : gameTrialPath(tpl.id, tpl.templatePublicationId),
+      tags: [
+        tpl.genre,
+        ...(tpl.style ? [tpl.style] : []),
+        ...(tpl.tags ?? []),
+        tpl.source,
+        ...(tpl.external?.author ? [tpl.external.author] : []),
+      ],
+    });
+  }
+  return items;
+}
+
 export function ArtifactBrowserPane({
   active = true,
   studioMode = 'default',
@@ -3001,12 +3063,19 @@ export function ArtifactBrowserPane({
     templates: GameSearchTemplateItem[];
     failed: boolean;
   } | null>(null);
+  const [gameSwitcherSearchQuery, setGameSwitcherSearchQuery] = useState('');
+  const [cloudAddressGameSearch, setCloudAddressGameSearch] = useState<{
+    query: string;
+    projects: GameSearchProjectItem[];
+    templates: GameSearchTemplateItem[];
+  } | null>(null);
   const [cloudGameSearchAttempt, setCloudGameSearchAttempt] = useState(0);
 
   useEffect(() => {
     if (!cloud) return;
     const onAccountChanged = () => {
       setCloudGameSearch(null);
+      setCloudAddressGameSearch(null);
       setCloudGameSearchAttempt(value => value + 1);
     };
     window.addEventListener('motion:account-changed', onAccountChanged);
@@ -3051,6 +3120,54 @@ export function ArtifactBrowserPane({
     };
   }, [shouldSearchCloudGames, normalizedNewTabQuery, cloudGameSearchAttempt]);
 
+  const trimmedAddressQuery = addressDraft.trim();
+  const inGameStudioMode = studioMode === 'game';
+  const nonGameAddressQuery =
+    !inGameStudioMode
+    && addressEditing
+    && trimmedAddressQuery
+    && !(activeArtifact && activeArtifact.kind !== 'web' && trimmedAddressQuery === (catalogAddress || artifactAddressDisplay(activeArtifact)))
+    && !INTERNAL_ARTIFACT_ADDRESS.test(trimmedAddressQuery)
+    && !normalizeBrowserAddress(trimmedAddressQuery)
+      ? trimmedAddressQuery
+      : '';
+  const activeAddressGameQuery = cloud
+    ? (inGameStudioMode ? gameSwitcherSearchQuery : nonGameAddressQuery)
+    : '';
+
+  useEffect(() => {
+    if (!activeAddressGameQuery) return;
+    let activeRequest = true;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const data = await gameApi.search(activeAddressGameQuery, {
+          scope: 'all',
+          limit: 6,
+          signal: controller.signal,
+        });
+        if (!activeRequest || controller.signal.aborted) return;
+        setCloudAddressGameSearch({
+          query: activeAddressGameQuery,
+          projects: Array.isArray(data.projects) ? data.projects : [],
+          templates: Array.isArray(data.templates) ? data.templates : [],
+        });
+      } catch {
+        if (!activeRequest || controller.signal.aborted) return;
+        setCloudAddressGameSearch({
+          query: activeAddressGameQuery,
+          projects: [],
+          templates: [],
+        });
+      }
+    }, 180);
+    return () => {
+      activeRequest = false;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeAddressGameQuery, cloudGameSearchAttempt]);
+
   const currentCloudGameSearch =
     shouldSearchCloudGames && cloudGameSearch?.query === normalizedNewTabQuery
       ? cloudGameSearch
@@ -3058,61 +3175,23 @@ export function ArtifactBrowserPane({
 
   const cloudQuickOpenGames = useMemo<SuperAgentResourceAttachment[]>(() => {
     if (!currentCloudGameSearch || currentCloudGameSearch.failed) return [];
-    const pickLocalizedTitle = (item: GameSearchTemplateItem) => {
-      const exact = item.i18n?.[locale]?.title;
-      if (exact) return exact;
-      const base = locale.split('-')[0]?.toLowerCase();
-      if (base && item.i18n) {
-        const fallback = Object.entries(item.i18n).find(
-          ([key, entry]) => key.toLowerCase().startsWith(`${base}-`) && entry?.title,
-        );
-        if (fallback?.[1]?.title) return fallback[1].title;
-      }
-      return item.title;
-    };
-    const items: SuperAgentResourceAttachment[] = [];
-    const seen = new Set<string>();
-    for (const project of currentCloudGameSearch.projects) {
-      if (seen.has(project.id)) continue;
-      seen.add(project.id);
-      items.push({
-        id: project.id,
-        kind: 'game-project',
-        title: project.title || project.id,
-        subtitle: `${t(genreLabels[project.genre] ?? genreLabels.casual)} · ${t('My games')}`,
-        previewUrl: gameTrialPath(project.id),
-        tags: [project.genre, ...(project.style ? [project.style] : []), project.status, 'mine'],
-      });
-    }
-    for (const tpl of currentCloudGameSearch.templates) {
-      if (seen.has(tpl.id)) continue;
-      seen.add(tpl.id);
-      const isCommunity = tpl.source === 'community';
-      const genreLabel = t(genreLabels[tpl.genre] ?? genreLabels.casual);
-      const subtitle = isCommunity
-        ? (tpl.external?.author
-            ? `${genreLabel} · ${tpl.external.author}`
-            : `${genreLabel} · ${t('Community')}`)
-        : `${genreLabel} · ${t('Game templates')}`;
-      items.push({
-        id: tpl.id,
-        kind: 'game-project',
-        title: pickLocalizedTitle(tpl),
-        subtitle,
-        previewUrl: isCommunity
-          ? tpl.external?.url
-          : gameTrialPath(tpl.id, tpl.templatePublicationId),
-        tags: [
-          tpl.genre,
-          ...(tpl.style ? [tpl.style] : []),
-          ...(tpl.tags ?? []),
-          tpl.source,
-          ...(tpl.external?.author ? [tpl.external.author] : []),
-        ],
-      });
-    }
-    return items;
+    return mapCloudGameSearchToResources(
+      currentCloudGameSearch.projects,
+      currentCloudGameSearch.templates,
+      locale,
+      t,
+    );
   }, [currentCloudGameSearch, locale, t]);
+
+  const cloudAddressGameSuggestions = useMemo<SuperAgentResourceAttachment[]>(() => {
+    if (!activeAddressGameQuery || cloudAddressGameSearch?.query !== activeAddressGameQuery) return [];
+    return mapCloudGameSearchToResources(
+      cloudAddressGameSearch.projects,
+      cloudAddressGameSearch.templates,
+      locale,
+      t,
+    );
+  }, [activeAddressGameQuery, cloudAddressGameSearch, locale, t]);
 
   const quickOpenItems = useMemo(
     () =>
@@ -4152,6 +4231,8 @@ export function ArtifactBrowserPane({
           onSubmitAddress={submitAddress}
           normalizeAddress={normalizeBrowserAddress}
           quickOpenItems={quickOpenItems}
+          remoteSuggestions={cloudAddressGameSuggestions}
+          onSearchQueryChange={setGameSwitcherSearchQuery}
           webTabTitles={webTabTitles}
           canGoBack={Boolean(webState?.canGoBack)}
           canGoForward={Boolean(webState?.canGoForward)}
@@ -4396,9 +4477,24 @@ export function ArtifactBrowserPane({
                 const trimmed = addressDraft.trim();
                 const normalized = normalizeBrowserAddress(trimmed);
                 const q = trimmed.toLowerCase();
-                const matchedResources = quickOpenItems
-                  .filter(item => `${item.title} ${searchableSubtitle(item)}`.toLowerCase().includes(q))
-                  .slice(0, 3);
+                const localMatches = quickOpenItems.filter(item =>
+                  `${item.title} ${searchableSubtitle(item)}`.toLowerCase().includes(q),
+                );
+                const matchedResources = (() => {
+                  if (!cloudAddressGameSuggestions.length) return localMatches.slice(0, 3);
+                  const merged: SuperAgentResourceAttachment[] = [];
+                  const seen = new Set<string>();
+                  const pushUnique = (item: SuperAgentResourceAttachment) => {
+                    const key = `${item.kind}:${item.id}`;
+                    if (seen.has(key)) return;
+                    seen.add(key);
+                    merged.push(item);
+                  };
+                  for (const item of cloudAddressGameSuggestions.filter(entry => entry.tags?.includes('mine'))) pushUnique(item);
+                  for (const item of localMatches) pushUnique(item);
+                  for (const item of cloudAddressGameSuggestions.filter(entry => !entry.tags?.includes('mine'))) pushUnique(item);
+                  return merged.slice(0, 5);
+                })();
                 return (
                   <div className="om-sa-address-suggest" role="listbox" aria-label={t('Suggestions')}>
                     {normalized ? (

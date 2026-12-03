@@ -52,6 +52,8 @@ export interface GameStudioTopbarProps {
   onSubmitAddress: (raw: string) => void;
   normalizeAddress: (raw: string) => string | null;
   quickOpenItems: SuperAgentResourceAttachment[];
+  remoteSuggestions?: SuperAgentResourceAttachment[];
+  onSearchQueryChange?: (query: string) => void;
   webTabTitles: Record<string, string>;
   canGoBack: boolean;
   canGoForward: boolean;
@@ -117,6 +119,8 @@ export function GameStudioTopbar({
   onSubmitAddress,
   normalizeAddress,
   quickOpenItems,
+  remoteSuggestions,
+  onSearchQueryChange,
   webTabTitles,
   canGoBack,
   canGoForward,
@@ -208,6 +212,10 @@ export function GameStudioTopbar({
     && trimmedDraft
     && !/^(?:design|motion|game|export|asset|brand):\/\//i.test(trimmedDraft),
   );
+  const remoteSearchQuery = switcherOpen && showAddressSuggestions && !normalizedDraft ? trimmedDraft : '';
+  useEffect(() => {
+    onSearchQueryChange?.(remoteSearchQuery);
+  }, [onSearchQueryChange, remoteSearchQuery]);
   const filteredOpenTabs = useMemo(() => {
     if (!filterQuery) return openTabs;
     return openTabs.filter(tab => {
@@ -220,10 +228,27 @@ export function GameStudioTopbar({
   const matchedResources = useMemo(() => {
     if (!showAddressSuggestions) return [];
     const q = trimmedDraft.toLowerCase();
-    return quickOpenItems
-      .filter(item => `${item.title} ${item.subtitle ?? ''}`.toLowerCase().includes(q))
-      .slice(0, 3);
-  }, [quickOpenItems, showAddressSuggestions, trimmedDraft]);
+    const localMatches = quickOpenItems.filter(item =>
+      `${item.title} ${item.subtitle ?? ''}`.toLowerCase().includes(q),
+    );
+    if (!remoteSuggestions?.length) {
+      return localMatches.slice(0, 3);
+    }
+    const merged: SuperAgentResourceAttachment[] = [];
+    const seen = new Set<string>();
+    const pushUnique = (item: SuperAgentResourceAttachment) => {
+      const key = `${item.kind}:${item.id}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      merged.push(item);
+    };
+    const remoteProjects = remoteSuggestions.filter(item => item.tags?.includes('mine'));
+    const remoteTemplates = remoteSuggestions.filter(item => !item.tags?.includes('mine'));
+    for (const item of remoteProjects) pushUnique(item);
+    for (const item of localMatches) pushUnique(item);
+    for (const item of remoteTemplates) pushUnique(item);
+    return merged.slice(0, 5);
+  }, [quickOpenItems, remoteSuggestions, showAddressSuggestions, trimmedDraft]);
 
   return (
     <header className="om-sa-viewer-toolbar om-sa-game-studio-bar" data-game-studio>

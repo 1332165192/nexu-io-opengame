@@ -292,4 +292,117 @@ describe('ArtifactBrowserPane cloud quick-open games', () => {
       await act(async () => root.unmount());
     }
   });
+
+  it('searches cloud games inside GameStudioTopbar switcher and opens selected community game', async () => {
+    const searchSpy = vi.spyOn(gameApi, 'search').mockResolvedValue({
+      query: '小王子',
+      projects: [],
+      templates: [
+        {
+          id: 'community-little-prince',
+          title: 'The Little Prince: Star Journey',
+          description: 'Watercolour 3D planet exploration',
+          genre: 'story',
+          style: '3d',
+          cover: null,
+          source: 'community',
+          external: {
+            url: 'https://littleprince.dev/',
+            author: '@Saccc_c',
+            postUrl: 'https://x.com/Saccc_c/status/2109962425512734739',
+            model: 'Opus 5.5',
+            embeddable: true,
+          },
+        },
+      ],
+    });
+
+    const openArtifact: SuperAgentArtifact = {
+      id: 'game:comet-guard',
+      kind: 'game-project',
+      title: 'Comet Guard',
+      projectId: 'comet-guard',
+      url: '/motion-api/games/comet-guard/play/index.html',
+      createdAt: 1,
+      updatedAt: 1,
+    };
+
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const noop = vi.fn();
+    const onOpenResource = vi.fn();
+
+    try {
+      await act(async () => {
+        root.render(
+          <I18nProvider>
+            <ArtifactBrowserPane
+              chatId="chat-1"
+              studioMode="game"
+              artifacts={[openArtifact]}
+              openTabIds={[openArtifact.id]}
+              activeTabId={openArtifact.id}
+              expanded={false}
+              workspaceItems={[]}
+              onSelectTab={noop}
+              onCloseTab={noop}
+              onNewTab={noop}
+              onOpenWebUrl={noop}
+              onOpenArtifact={noop}
+              onOpenResource={onOpenResource}
+              onToggleExpand={noop}
+              onClosePane={noop}
+              onAttachArtifact={noop}
+              onAttachBrowserAnnotation={noop}
+              onOpenInDesignStudio={noop}
+              onOpenInMotionStudio={noop}
+              onOpenInAssets={noop}
+              onOpenInBrandKit={noop}
+            />
+          </I18nProvider>,
+        );
+      });
+
+      // No cloud search at rest when viewing an open tab
+      expect(searchSpy).not.toHaveBeenCalled();
+
+      // Open GameStudioTopbar switcher popover and type a Chinese community query
+      const trigger = container.querySelector<HTMLButtonElement>('.om-sa-game-target-trigger')!;
+      expect(trigger).toBeTruthy();
+      await act(async () => {
+        trigger.click();
+      });
+
+      const input = document.querySelector<HTMLInputElement>('.om-sa-game-url-form input')!;
+      expect(input).toBeTruthy();
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '小王子');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+
+      expect(searchSpy).toHaveBeenCalledWith('小王子', expect.objectContaining({ scope: 'all', limit: 6 }));
+
+      const suggestRow = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-suggest-row')].find(
+        btn => btn.textContent?.includes('The Little Prince: Star Journey'),
+      )!;
+      expect(suggestRow).toBeTruthy();
+      await act(async () => {
+        suggestRow.click();
+      });
+
+      expect(onOpenResource).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'community-little-prince',
+          kind: 'game-project',
+          previewUrl: 'https://littleprince.dev/',
+        }),
+      );
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
 });
