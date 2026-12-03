@@ -2287,7 +2287,17 @@ export function ConversationStream({
             onSend={prompt => (noteArtifact && onSendGamePrompt ? onSendGamePrompt(noteArtifact, prompt) : onSend(prompt, { followUpBehavior: 'queue' }))}
             onShare={onScreen
               ? () => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger')?.click()
-              : noteArtifact ? () => onOpenArtifactId(noteArtifact.id) : undefined}
+              : noteArtifact ? () => {
+                // Open the game first, then share it once its viewer toolbar is on screen.
+                onOpenArtifactId(noteArtifact.id);
+                const startedAt = Date.now();
+                const tryShare = () => {
+                  const trigger = document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger');
+                  if (trigger) trigger.click();
+                  else if (Date.now() - startedAt < 3000) window.setTimeout(tryShare, 100);
+                };
+                window.setTimeout(tryShare, 100);
+              } : undefined}
             onReplay={onScreen
               ? () => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar [aria-label="' + t('Reload') + '"]')?.click()
               : noteArtifact ? () => onOpenArtifactId(noteArtifact.id) : undefined}
