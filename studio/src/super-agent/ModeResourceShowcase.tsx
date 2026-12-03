@@ -55,7 +55,14 @@ import {
 } from '../motion/game/gameSearch';
 import { GameSearchRecovery } from '../motion/game/GameSearchRecovery';
 import { findRemixSource, gameStatusBadge } from '../motion/game/gameStatusBadge';
-import { reportGameClick, reportGameSearch, reportGameRemixClick, type LeaderboardOrigin } from '../motion/game/gameTracking';
+import {
+  GAME_SEARCH_SETTLE_MS,
+  isReportableGameSearchQuery,
+  reportGameClick,
+  reportGameSearch,
+  reportGameRemixClick,
+  type LeaderboardOrigin,
+} from '../motion/game/gameTracking';
 
 import { newTrackingId, optionId as optionFilter } from '../motion/reporting';
 import { gamePreviewUrl } from '../motion/game/gamePreviewUrl';
@@ -1747,6 +1754,24 @@ export function ModeResourceShowcase({
     else selectGameForAgent(game);
   };
   const lastGameSearchKeyRef = useRef('');
+  const gameSearchTimerRef = useRef<number | null>(null);
+  const clearGameSearchTimer = () => {
+    if (gameSearchTimerRef.current !== null) {
+      window.clearTimeout(gameSearchTimerRef.current);
+      gameSearchTimerRef.current = null;
+    }
+  };
+  const flushSettledGameSearch = () => {
+    if (!showGameCards || showGameLeaderboards || activeFilter === 'community' || gameSearchComposingRef.current) return;
+    const trimmed = committedGameQuery.trim();
+    if (!isReportableGameSearchQuery(trimmed)) return;
+    const categoryKey = activeFilter.startsWith('genre:') ? activeFilter.slice(6) : activeFilter;
+    const key = `${trimmed}\0${categoryKey}\0${filteredGames.length}`;
+    if (key === lastGameSearchKeyRef.current) return;
+    clearGameSearchTimer();
+    lastGameSearchKeyRef.current = key;
+    reportGameSearch(newTrackingId(), trimmed, filteredGames.length, categoryKey);
+  };
   useEffect(() => {
     if (!showGameCards || showGameLeaderboards || activeFilter === 'community' || gameSearchComposing) return;
     const trimmed = committedGameQuery.trim();
@@ -1754,14 +1779,16 @@ export function ModeResourceShowcase({
       lastGameSearchKeyRef.current = '';
       return;
     }
+    if (!isReportableGameSearchQuery(trimmed)) return;
     const categoryKey = activeFilter.startsWith('genre:') ? activeFilter.slice(6) : activeFilter;
     const key = `${trimmed}\0${categoryKey}\0${filteredGames.length}`;
     if (key === lastGameSearchKeyRef.current) return;
-    const timer = window.setTimeout(() => {
+    gameSearchTimerRef.current = window.setTimeout(() => {
+      gameSearchTimerRef.current = null;
       lastGameSearchKeyRef.current = key;
       reportGameSearch(newTrackingId(), trimmed, filteredGames.length, categoryKey);
-    }, 400);
-    return () => window.clearTimeout(timer);
+    }, GAME_SEARCH_SETTLE_MS);
+    return clearGameSearchTimer;
   }, [showGameCards, showGameLeaderboards, committedGameQuery, gameSearchComposing, activeFilter, filteredGames.length]);
   const isImageMode = mode.id === 'image' || (mode.id === 'design' && modeOptions?.designFormat === 'image');
   const showPromptCue = isImageMode || isVideoMode;
@@ -2398,6 +2425,16 @@ export function ModeResourceShowcase({
                   placeholder={t('Search')}
                   aria-label={t('Search games')}
                   onFocus={() => reportGameClick('game_market', 'search_focus')}
+                  onBlur={event => {
+                    const nextFocus = event.relatedTarget as Element | null;
+                    if (nextFocus?.closest('.om-sa-game-search-clear')) return;
+                    flushSettledGameSearch();
+                  }}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing && !gameSearchComposingRef.current) {
+                      flushSettledGameSearch();
+                    }
+                  }}
                   onCompositionStart={() => { gameSearchComposingRef.current = true; setGameSearchComposing(true); }}
                   onCompositionEnd={event => {
                     commitGameQuery(event.currentTarget.value);
@@ -2413,6 +2450,7 @@ export function ModeResourceShowcase({
                     variant="plain"
                     className="om-sa-game-search-clear"
                     aria-label={t('Clear')}
+                    onMouseDown={event => event.preventDefault()}
                     onClick={() => commitGameQuery('')}
                     icon={<RemixIcon name="close-line" size={12} />}
                   />
