@@ -640,7 +640,10 @@ export function generationOptions(model: Model, hasInputImage = false): Generati
   // Both account (`--duration`) and Cloud API (`duration` -> `music_length_ms`) accept whole-second music durations.
   // Dedicated sound-effects models (e.g. elevenlabs-sound-v3) use /audio/sound-effects with duration_seconds/loop/prompt_influence instead.
   if (isOpenDesignMedia(model) && model.modality === 'audio' && !isSpeechModel(model) && !isSfxModel(model)) {
-    fields = [number('duration', 'Duration (seconds)', undefined, 1)];
+    const isElevenLabsMusic = /^elevenlabs-music/i.test(model.modelId);
+    fields = [isElevenLabsMusic
+      ? number('duration', 'Duration (seconds)', undefined, 3, 300)
+      : number('duration', 'Duration (seconds)', undefined, 1)];
   }
   // OpenAI-compatible audio endpoints (`compatibleProvider` in gateway/service.ts) require a non-empty `voice` for all audio models.
   if (model.modality === 'audio' && model.provider !== 'account' && !isGatewayProvider(model.provider)) {
@@ -764,6 +767,9 @@ export function assertOpenDesignMediaRequestParameters(
       const ms = resolvedParameters.music_length_ms;
       if (typeof ms !== 'number' || !Number.isInteger(ms) || ms <= 0) {
         throw new Error('Invalid Music length: music_length_ms (expected positive integer milliseconds).');
+      }
+      if (/^elevenlabs-music/i.test(model.modelId) && (ms < 3_000 || ms > 300_000)) {
+        throw new Error('Invalid Music length: music_length_ms (expected integer milliseconds between 3000 and 300000).');
       }
     }
   }

@@ -11,8 +11,6 @@ import { ConversationStream } from './ConversationStream';
 
 vi.mock('../motion/tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
 
-type SendPayload = { text: string; hiddenInstructions?: string; contextTags?: { label: string }[] };
-
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
@@ -159,6 +157,11 @@ it('auto-sends a leaderboard Create-original pick exactly once while clearing pr
   const harness = renderStream([staleGame]);
   await flush();
   await openLeaderboards();
+
+  const oppTab = container!.querySelector<HTMLButtonElement>('[data-view-tab="opportunities"]');
+  expect(oppTab).toBeTruthy();
+  await act(async () => { oppTab!.click(); });
+  await flush();
 
   const createOriginal = boardAction('opportunities');
   expect(createOriginal?.getAttribute('title')).toMatch(/^Create a game: /);
