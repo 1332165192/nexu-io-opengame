@@ -165,6 +165,10 @@ import {
 import { ShutdownCoordinator } from '../infra/shutdown.ts';
 import { StorageService, resolveCorsAllowedOrigins } from '../infra/storage.ts';
 import {
+  DEFAULT_EMBEDDABLE_GAME_FRAME_ORIGINS,
+  parseStudioCspExtraFrameOrigins,
+} from '../infra/studio-csp.ts';
+import {
   CloudImportAssetsService,
   InMemoryMcpSessionStore,
   McpToolDispatcher,
@@ -239,20 +243,35 @@ function normalizeCspOrigin(raw: string | null | undefined): string | null {
 }
 
 /**
- * Main-document security headers required by Google Identity Services (GIS) One Tap + FedCM.
- * Enforces the `identity-credentials-get` Permissions-Policy and
- * `Cross-Origin-Opener-Policy: same-origin-allow-popups` (never `same-origin`). The document CSP
- * (GIS script/style/frame/connect allowances) is report-only: Studio still embeds third-party
- * frames (for example external playable games) that this allowlist does not cover yet, and GIS
- * itself does not need a CSP. Enforce it only after every embedded frame source is listed.
+ * Main-document security headers required by Google Identity Services (GIS) One Tap + FedCM
+ * and Studio's embedded game/preview frames. Enforces the `identity-credentials-get`
+ * Permissions-Policy and `Cross-Origin-Opener-Policy: same-origin-allow-popups` (never
+ * `same-origin`). The document CSP `frame-src` allowlist merges `'self'`, `blob:`, GIS,
+ * `previewOrigin`, server-derived embeddable game origins (embeddable community games plus
+ * approved external playable H5 embed hosts), and validated HTTPS origins from
+ * `STUDIO_CSP_EXTRA_FRAME_ORIGINS` so new embeddable partners can be onboarded via server
+ * config without a frontend or desktop release. The CSP remains report-only until ops signs
+ * off on flipping to enforcing `Content-Security-Policy`.
  */
 export function buildStudioDocumentSecurityHeaders(
-  options: { previewOrigin?: string | null; storagePublicOrigin?: string | null } = {},
+  options: {
+    previewOrigin?: string | null;
+    storagePublicOrigin?: string | null;
+    extraFrameOrigins?: string | readonly string[] | null;
+  } = {},
 ): Record<string, string> {
   const preview = normalizeCspOrigin(options.previewOrigin) ?? '';
   const storageOrigin = normalizeCspOrigin(options.storagePublicOrigin) ?? '';
+  const extraFrames = parseStudioCspExtraFrameOrigins(options.extraFrameOrigins).origins;
   const uniqueSources = (sources: string[]) => [...new Set(sources.filter(Boolean))].join(' ');
-  const frameSrc = uniqueSources(["'self'", 'blob:', 'https://accounts.google.com/gsi/', preview]);
+  const frameSrc = uniqueSources([
+    "'self'",
+    'blob:',
+    'https://accounts.google.com/gsi/',
+    preview,
+    ...DEFAULT_EMBEDDABLE_GAME_FRAME_ORIGINS,
+    ...extraFrames,
+  ]);
   const connectSrc = uniqueSources([
     "'self'",
     'https://accounts.google.com/gsi/',
@@ -2507,6 +2526,17 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const previewHostIsolationEnabled = Boolean(
     previewOriginUrl && previewOriginUrl.host.toLowerCase() !== appOriginUrl.host.toLowerCase(),
   );
+  const parsedExtraFrameOrigins = parseStudioCspExtraFrameOrigins(config.STUDIO_CSP_EXTRA_FRAME_ORIGINS);
+  if (parsedExtraFrameOrigins.rejected.length > 0) {
+    logger.warn('Ignoring invalid STUDIO_CSP_EXTRA_FRAME_ORIGINS entries; only exact https:// origins are allowed', {
+      rejected: parsedExtraFrameOrigins.rejected,
+    });
+  }
+  const studioDocumentSecurityHeaders = buildStudioDocumentSecurityHeaders({
+    previewOrigin: previewHostIsolationEnabled && previewOriginUrl ? previewOriginUrl.origin : null,
+    storagePublicOrigin: normalizeCspOrigin(config.S3_PUBLIC_ENDPOINT ?? config.S3_ENDPOINT),
+    extraFrameOrigins: parsedExtraFrameOrigins.origins,
+  });
   const corsAllowedOrigins = resolveApiCorsAllowedOrigins(config);
   const corsAllowedOriginSet = new Set(corsAllowedOrigins);
   const previewHostRequests = new WeakSet<Request>();
@@ -3719,15 +3749,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
       const originAgentClusterHeaders: Record<string, string> = previewHostIsolationEnabled
         ? { 'Origin-Agent-Cluster': '?1' }
         : {};
-      const documentSecurityHeaders = buildStudioDocumentSecurityHeaders({
-        previewOrigin: previewHostIsolationEnabled && previewOriginUrl ? previewOriginUrl.origin : null,
-        storagePublicOrigin: normalizeCspOrigin(config.S3_PUBLIC_ENDPOINT ?? config.S3_ENDPOINT),
-      });
       if (!notFoundRoute && c.req.header('if-none-match')?.trim() === etag) {
         return new Response(null, {
           status: 304,
           headers: {
-            ...documentSecurityHeaders,
+            ...studioDocumentSecurityHeaders,
             ETag: etag,
             'Cache-Control': 'no-cache',
             'X-Content-Type-Options': 'nosniff',
@@ -3738,7 +3764,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       return new Response(headOnly ? null : bytes, {
         status: notFoundRoute ? 404 : 200,
         headers: {
-          ...documentSecurityHeaders,
+          ...studioDocumentSecurityHeaders,
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Length': String(bytes.byteLength),
           ...(notFoundRoute ? { 'Cache-Control': 'no-store' } : { ETag: etag, 'Cache-Control': 'no-cache' }),
