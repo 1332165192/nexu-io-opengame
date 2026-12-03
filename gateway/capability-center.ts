@@ -66,6 +66,7 @@ import {
 import { balanceLowTopupForJob, busyQueueGuidanceForJob, codexCircuitRejectionFields, codexRecoveryHandoffForJob, mediaUse, type McpChannel } from './media-use.ts';
 import { canAutoRouteCodex } from './connections.ts';
 import { discoverOpenDesign3d, discoverOpenDesignSpatial, discoverOpenDesignWorld, type OpenDesign3dDiscovery } from './opendesign-3d.ts';
+import { extractSchemaParameterSummary } from './opendesign.ts';
 import { gatewayFor } from './service.ts';
 import { transcriptOperation } from './transcript-operations.ts';
 import { transcriptsFor } from './transcription.ts';
@@ -462,39 +463,54 @@ export async function capabilityDiscover(
       if (live3d.available && live3d.provider) {
         byProvider.set(live3d.provider, [
           ...(byProvider.get(live3d.provider) ?? []),
-          ...live3d.models.map(item => ({
-            id: `${live3d.provider}:${item.modelId}`,
-            provider: live3d.provider,
-            modelId: item.modelId,
-            label: item.label,
-            modality: '3d',
-            mode: 'text-to-3d',
-            capabilityId: '3d-asset',
-            source: 'live',
-            ...(item.tier ? { tier: item.tier } : {}),
-            ...(item.bestFor?.length ? { bestFor: item.bestFor } : {}),
-            ...(item.description ? { description: item.description } : {}),
-            ...(item.capabilities ? { nativeOptions: item.capabilities } : {}),
-          })),
+          ...live3d.models.map(item => {
+            const schemaParams = extractSchemaParameterSummary(item.inputSchema);
+            return {
+              id: `${live3d.provider}:${item.modelId}`,
+              provider: live3d.provider,
+              modelId: item.modelId,
+              label: item.label,
+              modality: '3d',
+              mode: 'text-to-3d',
+              capabilityId: '3d-asset',
+              source: 'live',
+              ...(item.tier ? { tier: item.tier } : {}),
+              ...(item.bestFor?.length ? { bestFor: item.bestFor } : {}),
+              ...(item.description ? { description: item.description } : {}),
+              ...(item.recommendedCapabilities?.length ? { recommendedCapabilities: item.recommendedCapabilities } : {}),
+              ...(item.operations?.length ? { operations: item.operations } : {}),
+              ...(item.limits ? { limits: item.limits } : {}),
+              ...(schemaParams?.length ? { parameters: schemaParams } : {}),
+              ...(item.capabilities ? { nativeOptions: item.capabilities } : {}),
+            };
+          }),
         ]);
       }
       if (liveWorld.available && liveWorld.provider) {
         byProvider.set(liveWorld.provider, [
           ...(byProvider.get(liveWorld.provider) ?? []),
-          ...liveWorld.models.map(item => ({
-            id: `${liveWorld.provider}:${item.modelId}`,
-            provider: liveWorld.provider,
-            modelId: item.modelId,
-            label: item.label,
-            modality: '3d',
-            mode: 'text-to-world',
-            capabilityId: '3d-world',
-            source: 'live',
-            ...(item.tier ? { tier: item.tier } : {}),
-            ...(item.bestFor?.length ? { bestFor: item.bestFor } : {}),
-            ...(item.description ? { description: item.description } : {}),
-            ...(item.capabilities ? { nativeOptions: item.capabilities } : {}),
-          })),
+          ...liveWorld.models.map(item => {
+            // TODO(OPEND-5839): remove worldlabs-atlas guard once Admin replaces its Marble v1 parameters_schema with Atlas v2 fields (OPEND-6182).
+            const schemaParams = item.modelId === 'worldlabs-atlas' ? undefined : extractSchemaParameterSummary(item.inputSchema);
+            return {
+              id: `${liveWorld.provider}:${item.modelId}`,
+              provider: liveWorld.provider,
+              modelId: item.modelId,
+              label: item.label,
+              modality: '3d',
+              mode: 'text-to-world',
+              capabilityId: '3d-world',
+              source: 'live',
+              ...(item.tier ? { tier: item.tier } : {}),
+              ...(item.bestFor?.length ? { bestFor: item.bestFor } : {}),
+              ...(item.description ? { description: item.description } : {}),
+              ...(item.recommendedCapabilities?.length ? { recommendedCapabilities: item.recommendedCapabilities } : {}),
+              ...(item.operations?.length ? { operations: item.operations } : {}),
+              ...(item.limits ? { limits: item.limits } : {}),
+              ...(schemaParams?.length ? { parameters: schemaParams } : {}),
+              ...(item.capabilities ? { nativeOptions: item.capabilities } : {}),
+            };
+          }),
         ]);
       }
       if (byProvider.size === 0) {
@@ -716,15 +732,25 @@ export async function capabilityDiscover(
         ? (() => {
             const discovery = scriptId === 'opendesign-world' ? liveWorld : live3d;
             return discovery.available && discovery.provider
-              ? discovery.models.map(m => ({
-                  id: `${discovery.provider}:${m.modelId}`,
-                  provider: discovery.provider,
-                  modelId: m.modelId,
-                  label: m.label,
-                  mode: scriptId === 'opendesign-world' ? 'text-to-world' : 'text-to-3d',
-                  ...(trimDesc(m.description) ? { description: trimDesc(m.description) } : {}),
-                  ...(m.recommendedCapabilities?.length ? { recommendedCapabilities: m.recommendedCapabilities } : {}),
-                }))
+              ? discovery.models.map(m => {
+                  // TODO(OPEND-5839): remove worldlabs-atlas guard once Admin replaces its Marble v1 parameters_schema (OPEND-6182).
+                  const paramSummary = scriptId === 'opendesign-world' && m.modelId === 'worldlabs-atlas'
+                    ? undefined
+                    : extractSchemaParameterSummary(m.inputSchema);
+                  const parameterKeys = paramSummary?.map(p => p.key);
+                  return {
+                    id: `${discovery.provider}:${m.modelId}`,
+                    provider: discovery.provider,
+                    modelId: m.modelId,
+                    label: m.label,
+                    mode: scriptId === 'opendesign-world' ? 'text-to-world' : 'text-to-3d',
+                    ...(trimDesc(m.description) ? { description: trimDesc(m.description) } : {}),
+                    ...(m.recommendedCapabilities?.length ? { recommendedCapabilities: m.recommendedCapabilities } : {}),
+                    ...(m.operations?.length ? { operations: m.operations } : {}),
+                    ...(parameterKeys?.length ? { parameterKeys } : {}),
+                    ...(m.limits ? { limits: m.limits } : {}),
+                  };
+                })
               : [];
           })()
         : [];

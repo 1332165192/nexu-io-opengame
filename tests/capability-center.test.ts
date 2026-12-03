@@ -1950,7 +1950,7 @@ test('direct account sound-effects discovers via control-key probe, enforces 450
       if (url === `${productionApi}/api/v1/billing/summary`) {
         return Response.json({ membershipTier: 'plus', balanceUsd: '10.00', totalAvailableCreditsUsd: '10.00' });
       }
-      if (url === `${productionApi}/api/v1/media/models?include_audio=true`) {
+      if (url === `${productionApi}/api/v1/media/models?include_audio=true&expand=schema`) {
         assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer acct-sfx-control');
         return Response.json({
           models: [{ model: 'elevenlabs-sound-v3', kind: 'audio_sound_effects' }],
@@ -2304,7 +2304,7 @@ test('capability discovery and execution unlock live AMR-entitled account models
       if (url === `${productionApi}/api/v1/billing/summary`) {
         return Response.json({ membershipTier: 'go', balanceUsd: '0.00' });
       }
-      if (url === `${productionApi}/api/v1/media/models?include_audio=true`) {
+      if (url === `${productionApi}/api/v1/media/models?include_audio=true&expand=schema`) {
         return Response.json({
           models: [{
             model: 'magi-2',
@@ -2511,7 +2511,7 @@ test('capabilityRun native-audio omits generate_audio on always-on audio models 
   const gateway = gatewayFor(store);
   gateway.options.fetcher = (async (input: any) => {
     const url = String(input);
-    if (url.endsWith('/api/v1/media/models?include_audio=true')) {
+    if (url.endsWith('/api/v1/media/models?include_audio=true&expand=schema')) {
       return Response.json({
         models: [
           {
@@ -3726,6 +3726,257 @@ test('non-Tripo 3D models use minimal safe operations, honor capabilities.operat
           parameters: { slim: false },
         }),
         /without a downloadable GLB model artifact.*model\(obj\).*preview\(png\)/,
+      );
+    } finally {
+      clearOpenDesign3dDiscoveryCache();
+      await gateway.close();
+    }
+  }));
+
+test('expand=schema Phase 1 unlocks 3D operations/parameters/8-view multiview without model glue while shielding worldlabs-atlas', () =>
+  fixture(async store => {
+    clearOpenDesign3dDiscoveryCache();
+    const api = service(store);
+    const gateway = gatewayFor(store);
+    gateway.options.detect = async () => [];
+    gateway.options.pollMs = 1;
+    const { AssetLibrary } = await import('../gateway/asset-library.ts');
+    const library = new AssetLibrary(store);
+    const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const refs: { assetId: string; versionId: string }[] = [];
+    for (let i = 0; i < 6; i++) {
+      const refPath = path.join(store.directory, `view-${i}.png`);
+      await writeFile(refPath, Buffer.from(pngBase64, 'base64'));
+      const saved = await library.importFile(refPath, {
+        requestId: `import-mv-view-${i}`,
+        name: `view-${i}`,
+      });
+      refs.push({ assetId: saved.id, versionId: saved.currentVersionId });
+    }
+
+    const hy3dLongDesc =
+      'Tencent Hunyuan Hy3D 3.6 flagship 3D generation and post-processing suite (1,000-2,000,000 faces, 2K/4K/8K PBR textures, de-lighting, GLB/OBJ/FBX/STL/USDZ). '
+      + 'Supported operations: text_to_model (prompt <=1024 Unicode chars), image_to_model (128-5000px image), multiview_to_model (1 front + up to 7 extra views, default view_types order: back, left, right, top, bottom, left_front, right_front), '
+      + 'retopology (PolyGen 2.0, uses file_3d or original_model_task_id), component (PartGen 2.0, uses file or original_model_task_id), '
+      + 'texture (uses file_3d or original_model_task_id, optional image and texture_size), uv (AutoUV, uses file or original_model_task_id), '
+      + 'rig (uses file_3d or original_model_task_id), motion (text-to-motion, prompt <=128 chars), format (uses file or original_model_task_id + uppercase format).';
+    assert.ok(hy3dLongDesc.length > 600, 'fixture description must exceed the old 500-char cap');
+
+    const submitted: { body: any; contentType: string | null }[] = [];
+    const glbBytes = makeTinyGlb();
+    let uploadSeq = 0;
+    let rigFbxOnly = false;
+    let sawExpandSchemaQuery = false;
+
+    gateway.options.fetcher = (async (url, init = {}) => {
+      const target = String(url);
+      if (target.includes('/api/v1/media/models')) {
+        if (target.includes('expand=schema')) sawExpandSchemaQuery = true;
+        return Response.json({
+          models: [
+            {
+              model: 'hy-3d-3.6',
+              display_name: 'Hunyuan 3D 3.6',
+              kind: '3d_generations',
+              capabilities: {},
+              description: hy3dLongDesc,
+              llm_description: hy3dLongDesc,
+              recommended_capabilities: ['text_to_3d', 'image_to_3d', 'multiview_to_3d', 'high_quality'],
+              limits: { max_prompt_length: 1024, allowed_mime_types: ['image/jpeg', 'image/png', 'image/webp'] },
+              endpoints: [
+                { method: 'POST', path: '/api/v1/media/3d/tasks' },
+                { method: 'GET', path: '/api/v1/media/3d/tasks/{taskId}' },
+              ],
+              input_schema: {
+                type: 'object',
+                properties: {
+                  model: { type: 'string', const: 'hy-3d-3.6' },
+                  operation: {
+                    type: 'string',
+                    enum: ['text_to_model', 'image_to_model', 'multiview_to_model', 'retopology', 'component', 'texture', 'uv', 'rig', 'motion', 'format'],
+                  },
+                  prompt: { type: 'string' },
+                  image_asset_ids: { type: 'array' },
+                  parameters: {
+                    type: 'object',
+                    properties: {
+                      face_count: { type: 'integer', minimum: 1000, maximum: 2000000, default: 2000000, description: 'Target polygon count' },
+                      enable_pbr: { type: 'boolean', default: false, description: 'Generate PBR maps' },
+                      tex_res: { type: 'string', enum: ['2k', '4k', '8k'], default: '4k' },
+                      original_model_task_id: { type: 'string', description: 'Upstream task ID for post-processing chaining' },
+                    },
+                  },
+                },
+              },
+            },
+            {
+              model: 'tripo-3.0',
+              kind: '3d_generations',
+              capabilities: {},
+            },
+            {
+              model: 'worldlabs-atlas',
+              kind: 'world_generations',
+              capabilities: {},
+              input_schema: {
+                type: 'object',
+                properties: {
+                  operation: { type: 'string', enum: ['atlasTextToImage', 'images2PosedRGBD', 'atlasGenerate', 'posedImages2Splats', 'splats2Mesh'] },
+                  parameters: {
+                    type: 'object',
+                    properties: {
+                      seed: { type: 'integer' },
+                      display_name: { type: 'string' },
+                    },
+                  },
+                },
+              },
+            },
+            {
+              model: 'future-world-v2',
+              display_name: 'Future World v2',
+              kind: 'world_generations',
+              capabilities: {},
+              input_schema: {
+                type: 'object',
+                properties: {
+                  operation: { type: 'string', enum: ['scene_generate', 'scene_mesh'] },
+                  parameters: {
+                    type: 'object',
+                    properties: {
+                      voxel_size: { type: 'number', default: 0.05 },
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        });
+      }
+      if (target.endsWith('/api/v1/media/uploads') && init.method === 'POST') {
+        uploadSeq++;
+        return Response.json({ asset_id: `up_${uploadSeq}`, upload_url: `https://storage.example/put/${uploadSeq}` });
+      }
+      if (target.startsWith('https://storage.example/put/') && init.method === 'PUT') {
+        return new Response(null, { status: 200 });
+      }
+      if (/\/api\/v1\/media\/uploads\/up_\d+\/commit$/.test(target) && init.method === 'POST') {
+        return Response.json({ committed: true });
+      }
+      if (target.endsWith('/api/v1/media/3d/tasks') && init.method === 'POST') {
+        const headers = new Headers(init.headers);
+        submitted.push({ body: JSON.parse(String(init.body ?? '{}')), contentType: headers.get('content-type') });
+        return Response.json({ task_id: `hy_schema_task_${submitted.length}` });
+      }
+      if (target.includes('/api/v1/media/3d/tasks/hy_schema_task_')) {
+        if (rigFbxOnly) {
+          return Response.json({
+            status: 'succeeded',
+            artifacts: [{ name: 'fbx', format: 'fbx', content_path: '/api/v1/media/3d/content/rig.fbx' }],
+          });
+        }
+        return Response.json({
+          status: 'succeeded',
+          artifacts: [{ name: 'glb', format: 'glb', content_path: '/api/v1/media/3d/content/out.glb' }],
+        });
+      }
+      if (target.includes('/api/v1/media/3d/content/out.glb')) {
+        return new Response(glbBytes, { status: 200, headers: { 'Content-Type': 'model/gltf-binary' } });
+      }
+      if (target.includes('/api/v1/media/3d/content/rig.fbx')) {
+        throw new Error('must never download FBX artifact when GLB is required');
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as Fetcher;
+
+    try {
+      await gateway.configureProvider('opendesign', { apiKey: 'od_expand_schema_key', baseUrl: productionApi });
+
+      // 1) action=models modality=3d surfaces operations, full >500-char description, limits, display_name, and schema parameters
+      const models3d = await api.call('openmotion_capability_discover', { action: 'models', modality: '3d', refresh: true });
+      assert.equal(sawExpandSchemaQuery, true, 'spatial discovery must request expand=schema');
+      const discovered = models3d.catalogs[0].models as any[];
+      const hy = discovered.find(m => m.modelId === 'hy-3d-3.6');
+      assert.ok(hy);
+      assert.equal(hy.label, 'Hunyuan 3D 3.6');
+      assert.equal(hy.description, hy3dLongDesc, 'description >500 chars must not be truncated before post-processing docs');
+      assert.deepEqual(hy.recommendedCapabilities, ['text_to_3d', 'image_to_3d', 'multiview_to_3d', 'high_quality']);
+      assert.equal(hy.operations.length, 10);
+      assert.ok(hy.operations.includes('retopology') && hy.operations.includes('component') && hy.operations.includes('uv'));
+      assert.equal(hy.limits.max_prompt_length, 1024);
+      const faceParam = hy.parameters.find((p: any) => p.key === 'face_count');
+      assert.equal(faceParam?.default, 2000000);
+      assert.equal(faceParam?.min, 1000);
+      assert.equal(faceParam?.max, 2000000);
+      assert.equal(hy.parameters.find((p: any) => p.key === 'enable_pbr')?.default, false);
+
+      // worldlabs-atlas broken Marble v1 parameters_schema stays shielded in Phase 1, while new world models expose theirs
+      const worldAtlas = discovered.find(m => m.modelId === 'worldlabs-atlas');
+      assert.equal(worldAtlas.parameters, undefined, 'worldlabs-atlas Marble v1 schema must be shielded until OPEND-6182');
+      assert.ok(worldAtlas.operations.includes('splats2Mesh'));
+      const futureWorld = discovered.find(m => m.modelId === 'future-world-v2');
+      assert.equal(futureWorld.label, 'Future World v2');
+      assert.equal(futureWorld.parameters?.[0]?.key, 'voxel_size');
+
+      // 2) action=describe exposes maxReferences=8, operations, and parameterKeys
+      const described3d = await api.call('openmotion_capability_discover', { action: 'describe', capabilityId: '3d-asset' });
+      assert.equal(described3d.capability.input.maxReferences, 8);
+      const hyCompat = described3d.capability.compatibleModels.find((m: any) => m.modelId === 'hy-3d-3.6');
+      assert.ok(hyCompat.operations.includes('retopology'));
+      assert.ok(hyCompat.parameterKeys.includes('face_count'));
+      assert.ok(hyCompat.parameterKeys.includes('original_model_task_id'));
+
+      // 3) Empty capabilities={} STILL unlocks retopology & component via input_schema.properties.operation.enum, with UTF-8 header
+      const retopo = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'hy3d-schema-retopo',
+        capabilityId: '3d-asset',
+        model: 'opendesign:hy-3d-3.6',
+        parameters: { operation: 'retopology', original_model_task_id: 'hy_base_1', polygon_type: 'quadrilateral', face_level: 'low', slim: false },
+      });
+      assert.equal(retopo.result.operation, 'retopology');
+      assert.match(String(submitted[0].contentType), /application\/json;\s*charset=utf-8/i);
+      assert.deepEqual(submitted[0].body, {
+        model: 'hy-3d-3.6',
+        operation: 'retopology',
+        parameters: { original_model_task_id: 'hy_base_1', polygon_type: 'quadrilateral', face_level: 'low' },
+      });
+
+      // 4) 6-view multiview_to_model works on hy-3d-3.6, while tripo-3.0 still enforces its 4-image cap
+      const mv6 = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'hy3d-schema-mv6',
+        capabilityId: '3d-asset',
+        model: 'opendesign:hy-3d-3.6',
+        references: refs,
+        parameters: { enable_pbr: true, face_count: 18000, slim: false },
+      });
+      assert.equal(mv6.result.operation, 'multiview_to_model');
+      assert.equal(submitted[1].body.image_asset_ids.length, 6);
+
+      await assert.rejects(
+        api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'tripo-mv6-reject',
+          capabilityId: '3d-asset',
+          model: 'opendesign:tripo-3.0',
+          references: refs,
+          parameters: { slim: false },
+        }),
+        /tripo-3\.0 accepts at most 4 reference image assets/,
+      );
+
+      // 5) FBX-only rig output fails clearly with actionable GLB guidance without downloading the FBX
+      rigFbxOnly = true;
+      await assert.rejects(
+        api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'hy3d-rig-fbx-only',
+          capabilityId: '3d-asset',
+          model: 'opendesign:hy-3d-3.6',
+          parameters: { operation: 'rig', original_model_task_id: 'hy_base_1', slim: false },
+        }),
+        /without a downloadable GLB model artifact.*fbx\(fbx\).*binary \.glb mesh for Three\.js import/,
       );
     } finally {
       clearOpenDesign3dDiscoveryCache();

@@ -21,6 +21,9 @@ import { imageFeatureCapable, imageFeatureSupported, type ImageFeatureId } from 
 import { modelCapabilities } from '../shared/model-capabilities.ts';
 import { openDesignImageReferenceCap, openDesignModels } from '../shared/opendesign-models.ts';
 import { OpenDesignAccount } from '../gateway/account.ts';
+import { parseOpenDesignMediaCatalog, sanitizeInputSchema } from '../gateway/opendesign.ts';
+import { resolveOpenDesignUploadConstraints } from '../gateway/reference-upload.ts';
+import { compactModelForDiscovery } from '../gateway/media-use.ts';
 import type { AccountSummary } from '../shared/provider-directory.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -347,7 +350,7 @@ test('account catalogue preserves capabilities and submits video duration and na
   const fetcher = (async (input: any, init: any = {}) => {
     const url = String(input), method = (init.method ?? 'GET').toUpperCase();
     const apiPath = url.replace('https://amr-api.open-design.ai/api/v1/media', '');
-    if (method === 'GET' && apiPath === '/models?include_audio=true') {
+    if (method === 'GET' && apiPath === '/models?include_audio=true&expand=schema') {
       return Response.json({
         models: [
           {
@@ -612,7 +615,7 @@ test('OpenDesign Cloud packs image aspect_ratio and resolution into output, pres
 test('account media model sync preserves capabilities in nativeOptions for generationOptions and exposes first-frame maxInputImages', () => fixture(async store => {
   const account = new OpenDesignAccount(store.directory, {
     fetcher: (async (input: any) => {
-      assert.equal(String(input), 'https://amr-api.open-design.ai/api/v1/media/models?include_audio=true');
+      assert.equal(String(input), 'https://amr-api.open-design.ai/api/v1/media/models?include_audio=true&expand=schema');
       return Response.json({
         models: [
           { model: 'wan-2.7', kind: 'video', capabilities: { max_input_images: 1, ratios: { values: ['16:9', '9:16'], default: '16:9' }, durations: { values: [5, 10], default: 5 } } },
@@ -1629,4 +1632,113 @@ test('elevenlabs-music enforces 3s-300s (3000-300000ms) bounds while non-ElevenL
   };
   assert.equal(generationOptions(genericMusic)?.fields.find(field => field.key === 'duration')?.min, 1);
   assert.doesNotThrow(() => assertOpenDesignMediaRequestParameters(genericMusic, { music_length_ms: 2000 }, 'short stinger'));
+});
+
+test('OPEND-5839 Phase 1: parses expand=schema limits/inputSchema, unlocks new speech voices, and shields unfixed OPEND-6182 models', () => {
+  const parsed = parseOpenDesignMediaCatalog([
+    {
+      model: 'byteplus-tts-2',
+      kind: 'audio_speech',
+      limits: { max_prompt_length: 1024 },
+      endpoints: [{ method: 'POST', path: '/api/v1/media/audio/speech' }],
+      input_schema: {
+        type: 'object',
+        properties: {
+          // Exact broken OPEND-6182 production TTS 1.0 voice enum that fails upstream on seed-tts-2.0
+          voice: { type: 'string', enum: ['en_female_candice_emo_v2_mars_bigtts', 'zh_female_shuangkuaisisi_emo_v2_mars_bigtts'] },
+        },
+      },
+    },
+    {
+      model: 'doubao-seed-audio-1.5',
+      display_name: 'Doubao Seed Audio 1.5',
+      kind: 'audio_speech',
+      limits: { max_prompt_length: 2048 },
+      input_schema: {
+        type: 'object',
+        properties: {
+          voice: { type: 'string', enum: ['zh_female_qingxin_v2', 'en_male_narrator_v2'] },
+        },
+      },
+    },
+    {
+      model: 'elevenlabs-music-v2',
+      kind: 'audio_music',
+      limits: { max_prompt_length: 2000 },
+      input_schema: {
+        type: 'object',
+        properties: {
+          // Unfixed OPEND-6182 stale voice field on audio_music
+          voice: { type: 'string' },
+          parameters: { type: 'object', properties: { music_length_ms: { type: 'integer' } } },
+        },
+      },
+    },
+    {
+      model: 'wan-2.7',
+      kind: 'video',
+      capabilities: { durations: [5, 10], resolutions: ['720p', '1080p'], ratios: ['16:9'] },
+      limits: {
+        max_file_bytes: 31_457_280,
+        allowed_mime_types: ['image/png', 'image/jpeg'],
+        by_modality: { image: { max_file_bytes: 10_485_760, allowed_mime_types: ['image/png'] } },
+      },
+      input_schema: {
+        type: 'object',
+        properties: {
+          videos: { type: 'array' },
+          audios: { type: 'array' },
+          generate_audio: { type: 'boolean' },
+        },
+      },
+    },
+    {
+      model: 'gpt-image-2.6-flare',
+      kind: 'image',
+      capabilities: { edits: true, quality: { values: ['low', 'medium', 'high'], default: 'low' } },
+      limits: { max_file_bytes: 31_457_280 },
+      input_schema: { type: 'object', properties: { size: { type: 'string' } } },
+    },
+  ], 'opendesign');
+
+  // 1) OPEND-6182 shield: byteplus-tts-2 ignores broken *_mars_bigtts schema voices and keeps verified *_uranus_bigtts
+  const byteplus = parsed.find(m => m.modelId === 'byteplus-tts-2')!;
+  assert.equal(byteplus.limits?.max_prompt_length, 1024);
+  assert.equal(byteplus.endpoints?.[0]?.path, '/api/v1/media/audio/speech');
+  const bpVoices = generationOptions(byteplus)?.fields.find(f => f.key === 'voice');
+  assert.equal(bpVoices?.default, 'zh_female_vv_uranus_bigtts');
+  assert.equal(bpVoices?.choices?.some(c => String(c.value).includes('mars_bigtts')), false);
+  assert.equal(modelDefaults(byteplus).voice, 'zh_female_vv_uranus_bigtts');
+
+  // 2) Zero-glue onboarding: newly onboarded speech model (doubao-seed-audio-1.5) discovers voices directly from inputSchema
+  const newSpeech = parsed.find(m => m.modelId === 'doubao-seed-audio-1.5')!;
+  assert.equal(newSpeech.label, 'Doubao Seed Audio 1.5');
+  const newVoiceField = generationOptions(newSpeech)?.fields.find(f => f.key === 'voice');
+  assert.equal(newVoiceField?.kind, 'choice');
+  assert.equal(newVoiceField?.default, 'zh_female_qingxin_v2');
+  assert.equal(newVoiceField?.allowCustom, true);
+  assert.deepEqual(newVoiceField?.choices?.map(c => c.value), ['zh_female_qingxin_v2', 'en_male_narrator_v2']);
+  assert.equal(modelDefaults(newSpeech).voice, 'zh_female_qingxin_v2');
+
+  // 3) OPEND-6182 shield: elevenlabs-music-v2 does not surface stale voice; wan-2.7 keeps locked audio; gpt-image-2.6 keeps transparent background
+  const music = parsed.find(m => m.modelId === 'elevenlabs-music-v2')!;
+  assert.equal(generationOptions(music)?.fields.some(f => f.key === 'voice'), false);
+  const wan = parsed.find(m => m.modelId === 'wan-2.7')!;
+  assert.equal(generationOptions(wan)?.fields.some(f => f.key === 'videos' || f.key === 'audios' || f.key === 'generate_audio'), false);
+  const gptImg = parsed.find(m => m.modelId === 'gpt-image-2.6-flare')!;
+  assert.equal(generationOptions(gptImg)?.fields.some(f => f.key === 'background'), true);
+
+  // 4) Upload constraints consume schema limits (by_modality.image first, then top-level max_file_bytes)
+  assert.equal(resolveOpenDesignUploadConstraints({ model: wan }, {}).maxInputImageBytes, 10_485_760);
+  assert.equal(resolveOpenDesignUploadConstraints({ model: gptImg }, {}).maxInputImageBytes, 31_457_280);
+  const compact = compactModelForDiscovery(byteplus);
+  assert.deepEqual(compact.limits, { max_prompt_length: 1024 });
+
+  // 5) Schema sanitizer strips prototype-pollution keys and rejects oversized >64 KiB schemas
+  const tainted = JSON.parse('{"type":"object","properties":{"ok":{"type":"string"},"__proto__":{"polluted":true},"constructor":{"bad":1}}}');
+  const cleaned = sanitizeInputSchema(tainted) as any;
+  assert.ok(cleaned?.properties?.ok);
+  assert.equal(Object.hasOwn(cleaned.properties, '__proto__'), false);
+  assert.equal(Object.hasOwn(cleaned.properties, 'constructor'), false);
+  assert.equal(sanitizeInputSchema({ type: 'object', properties: { huge: { type: 'string', description: 'x'.repeat(70_000) } } }), undefined);
 });

@@ -51,7 +51,7 @@ function spatialPipelineStepFor(operation: unknown, isWorld: boolean): MediaGene
   if (isWorld) return 'world';
   const op = typeof operation === 'string' ? operation.trim().toLowerCase() : '';
   if (op === 'rig') return 'rig';
-  if (op === 'retarget' || op === 'rig_retarget') return 'retarget';
+  if (op === 'retarget' || op === 'rig_retarget' || op === 'motion') return 'retarget';
   if (op === 'text_to_model' || op === 'image_to_model' || op === 'multiview_to_model' || op === 'image_to_splat') return 'base';
   return 'postprocess';
 }
@@ -66,7 +66,7 @@ function spatialModeFor(operation: unknown, isWorld: boolean): MediaGenerationMo
   if (op === 'text_to_model') return 'text-to-3d';
   if (op === 'image_to_model' || op === 'multiview_to_model' || op === 'image_to_splat') return 'image-to-3d';
   if (op === 'rig') return 'rig-3d';
-  if (op === 'retarget' || op === 'rig_retarget') return 'retarget-3d';
+  if (op === 'retarget' || op === 'rig_retarget' || op === 'motion') return 'retarget-3d';
   return 'edit-3d';
 }
 
@@ -499,7 +499,7 @@ async function tripoJson<T = any>(
     redirect: 'error',
     headers: {
       Authorization: `Bearer ${config.apiKey}`,
-      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init.body ? { 'Content-Type': 'application/json; charset=utf-8' } : {}),
       ...(init.headers ?? {}),
     },
     signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
@@ -841,7 +841,9 @@ function selectGlbArtifact(artifacts: TripoArtifact[], allowLegacyNameFallback =
   }
 
   const summary = artifacts.map(a => `${a.name ?? 'unnamed'}(${a.format ?? a.content_type ?? 'unknown'})`).join(', ') || 'none';
-  throw new Error(`3D task completed without a downloadable GLB model artifact (returned: ${summary})`);
+  throw new Error(
+    `3D task completed without a downloadable GLB model artifact (returned: ${summary}). OpenGame 3d-asset requires a binary .glb mesh for Three.js import; choose a GLB-producing operation/model or convert the output to GLB.`,
+  );
 }
 
 function resolveArtifactDownloadTarget(config: Resolved3dEndpoint, artifact: TripoArtifact): { url: string; headers: Record<string, string> } {
@@ -940,14 +942,25 @@ function isTripoModel(modelId: string): boolean {
 
 function resolveAllowedGeneric3dOperations(modelEntry?: Cloud3dModelEntry): Set<string> {
   const allowed = new Set<string>(GENERIC_3D_BASE_OPERATIONS);
-  const rawOps = modelEntry?.capabilities?.operations;
-  if (Array.isArray(rawOps)) {
-    for (const op of rawOps) {
+  const addOps = (raw: unknown) => {
+    if (!Array.isArray(raw)) return;
+    for (const op of raw) {
       if (typeof op === 'string') {
         const trimmed = op.trim();
         if (SAFE_3D_OPERATION_PATTERN.test(trimmed)) allowed.add(trimmed);
       }
     }
+  };
+  addOps(modelEntry?.operations);
+  addOps(modelEntry?.capabilities?.operations);
+  const schemaProps = modelEntry?.inputSchema && typeof modelEntry.inputSchema === 'object' && !Array.isArray(modelEntry.inputSchema)
+    ? (modelEntry.inputSchema as Record<string, unknown>).properties
+    : undefined;
+  const opField = schemaProps && typeof schemaProps === 'object' && !Array.isArray(schemaProps)
+    ? (schemaProps as Record<string, unknown>).operation
+    : undefined;
+  if (opField && typeof opField === 'object' && !Array.isArray(opField)) {
+    addOps((opField as Record<string, unknown>).enum);
   }
   return allowed;
 }
@@ -1413,6 +1426,9 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
     if (effectiveOp === 'multiview_to_model' && ctx.references.length < 2 && !Array.isArray(params.files)) {
       throw new Error('3d-asset operation=multiview_to_model requires at least 2 reference image assets (or parameters.files)');
     }
+    if (effectiveOp === 'multiview_to_model' && ctx.references.length > 4) {
+      throw new Error('3d-asset operation=multiview_to_model on tripo-3.0 accepts at most 4 reference image assets');
+    }
     const passthrough = stripLocal3dControlParameters(params, tripoModel);
     let uploadedIds: string[] | undefined = checkpoint.uploadAssetIds?.length === ctx.references.length ? checkpoint.uploadAssetIds : undefined;
     if (!uploadedIds && ctx.references.length > 0 && !checkpoint.baseTaskId) {
@@ -1468,7 +1484,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
     throw new Error(
       tripoModel
         ? `Unsupported 3d-asset operation: ${effectiveOp} (3d-asset only supports GLB-producing Tripo operations)`
-        : `Unsupported 3d-asset operation: ${effectiveOp} (model ${modelId} supports ${[...(allowedGenericOps ?? GENERIC_3D_BASE_OPERATIONS)].join(', ')}; rig/retarget and chained operations require ${DEFAULT_TRIPO_MODEL} or server-advertised capabilities.operations)`,
+        : `Unsupported 3d-asset operation: ${effectiveOp} (model ${modelId} supports ${[...(allowedGenericOps ?? GENERIC_3D_BASE_OPERATIONS)].join(', ')}; chained operations require ${DEFAULT_TRIPO_MODEL} or server-advertised operations from capabilities.operations / expand=schema)`,
     );
   }
 

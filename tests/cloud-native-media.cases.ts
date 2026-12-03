@@ -595,7 +595,7 @@ test('Cloud discovery replaces legacy and removed rows, preserves unknown versus
   ];
   let reads = 0;
   gateway.options.fetcher = (async (url, init) => {
-    assert.equal(String(url), 'https://cloud.example/api/v1/media/models?include_audio=true');
+    assert.equal(String(url), 'https://cloud.example/api/v1/media/models?include_audio=true&expand=schema');
     assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer catalogue-fixture-key'); reads++;
     return Response.json({ models: rows });
   }) as Fetcher;
@@ -759,7 +759,7 @@ test('Cloud catalogue filters disabled models, refreshes automatically after TTL
   ];
   let reads = 0;
   gateway.options.fetcher = (async (url) => {
-    assert.match(String(url), /\/api\/v1\/media\/models\?include_audio=true$/);
+    assert.match(String(url), /\/api\/v1\/media\/models\?include_audio=true&expand=schema$/);
     reads++;
     return Response.json({ models: rows });
   }) as Fetcher;
@@ -972,5 +972,47 @@ test('runtime HTTP 400 invalid_request separates unavailable model, edits-unsupp
   assert.equal(proxyJob.state, 'failed');
   assert.doesNotMatch(proxyJob.error!, /OpenDesign Cloud/);
   assert.equal((await gateway.models()).some(m => m.id === 'opendesign:magi-2'), true);
+  await gateway.close();
+}));
+
+test('Cloud catalogue cache auto-refreshes once when pre-upgrade cloud-catalog.json lacks schemaVersion', () => fixture(async store => {
+  const gateway = gatewayFor(store);
+  gateway.options.detect = async () => [];
+  let fetches = 0;
+  gateway.options.fetcher = (async (url) => {
+    assert.match(String(url), /\/api\/v1\/media\/models\?include_audio=true&expand=schema$/);
+    fetches++;
+    return Response.json({
+      models: [
+        {
+          model: 'doubao-seed-audio-1.5',
+          kind: 'audio_speech',
+          limits: { max_prompt_length: 2048 },
+          input_schema: {
+            type: 'object',
+            properties: { voice: { type: 'string', enum: ['v_live_1'] } },
+          },
+        },
+      ],
+    });
+  }) as Fetcher;
+
+  await gateway.configureProvider('opendesign', { apiKey: 'schema-upgrade-key', baseUrl: productionApi });
+  await gateway.listModels({ provider: 'opendesign', refresh: true });
+  assert.equal(fetches, 1);
+
+  // Strip schemaVersion to simulate a pre-upgrade cache written before Phase 1 expand=schema migration.
+  const catalogPath = path.join(gateway.root, 'cloud-catalog.json');
+  const saved = JSON.parse(await readFile(catalogPath, 'utf8'));
+  assert.equal(saved.schemaVersion, 2);
+  delete saved.schemaVersion;
+  saved.fetchedAt = Date.now();
+  await writeFile(catalogPath, JSON.stringify(saved), 'utf8');
+
+  const listed = (await gateway.listModels({ provider: 'opendesign', modality: 'audio' })).models;
+  assert.equal(fetches, 2, 'stale schemaVersion cache must trigger one automatic refresh');
+  const speech = listed.find(m => m.modelId === 'doubao-seed-audio-1.5');
+  assert.equal(speech?.limits?.max_prompt_length, 2048);
+  assert.equal(speech?.generationOptions?.fields.find(f => f.key === 'voice')?.default, 'v_live_1');
   await gateway.close();
 }));

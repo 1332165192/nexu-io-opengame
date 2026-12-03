@@ -1,4 +1,5 @@
 import type { ModelAudioKind } from './audio-kind.ts';
+import type { MediaModelEndpoint, MediaModelLimits } from './gateway.ts';
 
 /** Settings contracts contain public metadata only. Credentials remain service-owned. */
 export const modelKinds = ['text', 'image', 'video', 'audio', 'transcription', 'embedding', 'reranker'] as const;
@@ -45,6 +46,12 @@ export type DirectoryModel = ModelMetadata & {
   maxInputImages?: number;
   /** Provider-published native options (durations, resolutions, ratios, quality, sizes, profiles). */
   nativeOptions?: Record<string, unknown>;
+  /** Server-published input limits from `expand=schema`. */
+  limits?: MediaModelLimits;
+  /** Server-published API endpoints from `expand=schema`. */
+  endpoints?: MediaModelEndpoint[];
+  /** Sanitized JSON Schema published by `expand=schema` (`input_schema`). */
+  inputSchema?: Record<string, unknown>;
 };
 export type ProviderDirectory = {
   providers: ProviderConnection[]; models: DirectoryModel[];

@@ -111,10 +111,28 @@ export function defaultSpeechVoiceId(modelId?: string): string | undefined {
 const cloudSpeech = (model: Model) => ['opendesign', 'account'].includes(model.provider) && isSpeechModel(model);
 // Own keys only: a model ID such as `constructor` must not resolve to an Object prototype member.
 const checkedVoices = (model: Model) => Object.hasOwn(cloudSpeechVoices, model.modelId) ? cloudSpeechVoices[model.modelId] : undefined;
-/** Parameters a request starts from: the model's saved defaults, and for OpenDesign speech its first checked voice.
+/** Phase 1 OPEND-5839: read server-published `inputSchema.properties.voice.enum` ONLY for speech models
+ * without a verified interim list in `cloudSpeechVoices`, so newly onboarded speech models work out of
+ * the box while keeping `byteplus-tts-2` shielded from the unfixed OPEND-6182 TTS 1.0 voice catalog bug. */
+function schemaSpeechVoices(model: Model): { value: string; label: string }[] | undefined {
+  const props = isRecord(model.inputSchema?.properties) ? model.inputSchema!.properties : undefined;
+  const voiceField = isRecord(props?.voice) ? props!.voice : undefined;
+  const rawEnum = Array.isArray(voiceField?.enum) ? voiceField!.enum : undefined;
+  if (!rawEnum) return undefined;
+  const values = [...new Set(
+    rawEnum
+      .filter((v): v is string => typeof v === 'string')
+      .map(v => v.trim())
+      .filter(Boolean),
+  )];
+  if (!values.length) return undefined;
+  return values.map(value => ({ value, label: knownSpeechVoiceName(value) ?? value }));
+}
+const resolvedCloudSpeechVoices = (model: Model) => checkedVoices(model) ?? schemaSpeechVoices(model);
+/** Parameters a request starts from: the model's saved defaults, and for OpenDesign speech its first checked or schema-published voice.
  * The voice stays out of `model.defaults`, so Settings never shows or saves it as a user override. */
 export function modelDefaults(model: Model): Record<string, unknown> {
-  const voice = cloudSpeech(model) ? checkedVoices(model)?.[0].value : undefined;
+  const voice = cloudSpeech(model) ? resolvedCloudSpeechVoices(model)?.[0]?.value : undefined;
   return voice ? { voice, ...model.defaults } : { ...model.defaults };
 }
 
@@ -634,8 +652,8 @@ export function generationOptions(model: Model, hasInputImage = false): Generati
     if (audio) videoFields.push(toggle('generate_audio', 'Generate audio', audio.default));
     if (videoFields.length) fields = videoFields;
   }
-  // Speech models without checked voices keep a free voice ID: the API publishes no voice list.
-  if (cloudSpeech(model)) { const voices = checkedVoices(model); fields = [voices ? { key: 'voice', label: 'Speech voice', kind: 'choice', choices: voices, default: voices[0].value, allowCustom: true } : text('voice', 'Voice ID', true)]; }
+  // Speech models use verified interim voices first (shielding byteplus-tts-2 until OPEND-6182), then server expand=schema voices for newly onboarded models.
+  if (cloudSpeech(model)) { const voices = resolvedCloudSpeechVoices(model); fields = [voices ? { key: 'voice', label: 'Speech voice', kind: 'choice', choices: voices, default: voices[0].value, allowCustom: true } : text('voice', 'Voice ID', true)]; }
   // TODO(OPEND-5839): interim fallback until audio_music publishes duration range in schema instead of `{}`.
   // Both account (`--duration`) and Cloud API (`duration` -> `music_length_ms`) accept whole-second music durations.
   // Dedicated sound-effects models (e.g. elevenlabs-sound-v3) use /audio/sound-effects with duration_seconds/loop/prompt_influence instead.
