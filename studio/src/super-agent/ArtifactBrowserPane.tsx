@@ -100,6 +100,7 @@ import {
   type AnnotationOverlayTool,
   type BrowserAnnotationSubmitPayload,
 } from './BrowserAnnotationOverlay';
+import { compressAnnotationPngDataUrl } from './annotationImageCompression';
 import { fileAttachmentIcon, resourceIcon } from './ResourcePickerDialog';
 import { GamePublishPanel } from './gamePublish/GamePublishPanel';
 import { buildGamePublishOpenInput, isTrialGameArtifact, resolveGameCloudTarget, resolvePublishableGameId, resolvePublishCoverUrl } from './gamePublish/gamePublishEntry';
@@ -3000,9 +3001,10 @@ export function ArtifactBrowserPane({
     let screenshotPath: string | undefined;
     if (payload.compositedDataUrl) {
       try {
+        const uploadDataUrl = await compressAnnotationPngDataUrl(payload.compositedDataUrl);
         const uploaded = await uploadSuperAgentAnnotationImage(
           chatId,
-          payload.compositedDataUrl,
+          uploadDataUrl,
           effectivePreviewBrowserSessionId,
         );
         screenshotUrl = uploaded.screenshotUrl;
@@ -3093,7 +3095,8 @@ export function ArtifactBrowserPane({
         throw new Error(t('Could not capture screenshot'));
       }
 
-      const uploaded = await uploadSuperAgentAnnotationImage(chatId, dataUrl, effectivePreviewBrowserSessionId);
+      const uploadDataUrl = await compressAnnotationPngDataUrl(dataUrl);
+      const uploaded = await uploadSuperAgentAnnotationImage(chatId, uploadDataUrl, effectivePreviewBrowserSessionId);
       const screenshotUrl = uploaded.screenshotUrl;
       const screenshotPath = uploaded.screenshotPath;
       const safePageUrl = sanitizeGamePreviewPageUrl(pageUrl);

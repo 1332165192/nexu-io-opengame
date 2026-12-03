@@ -15,6 +15,11 @@ import {
   sanitizeGamePreviewPageUrl,
   sanitizeGamePreviewText,
 } from '../motion/game/gameCatalog';
+import {
+  compressAnnotationPngDataUrl,
+  loadImageElement,
+  renderBoundedAnnotationPng,
+} from './annotationImageCompression';
 
 export type AnnotationOverlayTool = 'select' | 'region' | 'draw' | 'erase';
 
@@ -49,7 +54,7 @@ export type BrowserAnnotationSubmitPayload = {
   revision?: string;
 };
 
-async function compositeAnnotationScreenshot(
+export async function compositeAnnotationScreenshot(
   baseDataUrl: string,
   vpWidth: number,
   vpHeight: number,
@@ -60,79 +65,76 @@ async function compositeAnnotationScreenshot(
   onActionColor: string,
 ): Promise<string | null> {
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Failed to load screenshot for compositing'));
-      el.src = baseDataUrl;
-    });
-    const canvas = document.createElement('canvas');
-    canvas.width = img.naturalWidth || Math.max(1, Math.round(vpWidth));
-    canvas.height = img.naturalHeight || Math.max(1, Math.round(vpHeight));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return baseDataUrl;
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const img = await loadImageElement(baseDataUrl);
+    if (!img) {
+      return compressAnnotationPngDataUrl(baseDataUrl);
+    }
+    const sourceWidth = img.naturalWidth || Math.max(1, Math.round(vpWidth));
+    const sourceHeight = img.naturalHeight || Math.max(1, Math.round(vpHeight));
+    const composited = renderBoundedAnnotationPng(sourceWidth, sourceHeight, (ctx, width, height) => {
+      ctx.drawImage(img, 0, 0, width, height);
 
-    const sx = canvas.width / Math.max(1, vpWidth);
-    const sy = canvas.height / Math.max(1, vpHeight);
-    ctx.save();
-    ctx.scale(sx, sy);
+      const sx = width / Math.max(1, vpWidth);
+      const sy = height / Math.max(1, vpHeight);
+      ctx.save();
+      ctx.scale(sx, sy);
 
-    const box = element?.rect ?? region;
-    if (box && box.width > 0 && box.height > 0) {
-      ctx.strokeStyle = accentColor;
-      ctx.lineWidth = 2;
-      ctx.fillStyle = accentColor;
-      ctx.globalAlpha = 0.14;
-      ctx.fillRect(box.x, box.y, box.width, box.height);
-      ctx.globalAlpha = 1;
-      ctx.strokeRect(box.x, box.y, box.width, box.height);
-
-      if (element) {
-        const tagLabel = element.componentName
-          ? `${element.componentName} · ${element.tagName}`
-          : element.selector.slice(0, 48);
-        ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
-        const metrics = ctx.measureText(tagLabel);
-        const padX = 8;
-        const badgeW = Math.min(vpWidth - 8, metrics.width + padX * 2);
-        const badgeH = 22;
-        const badgeX = Math.max(4, Math.min(vpWidth - badgeW - 4, box.x));
-        const badgeY = box.y >= badgeH + 6
-          ? box.y - badgeH - 4
-          : box.y + box.height + badgeH + 6 <= vpHeight
-            ? box.y + box.height + 4
-            : Math.max(4, box.y + 4);
+      const box = element?.rect ?? region;
+      if (box && box.width > 0 && box.height > 0) {
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 2;
         ctx.fillStyle = accentColor;
-        ctx.beginPath();
-        ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 6);
-        ctx.fill();
-        ctx.fillStyle = onActionColor;
-        ctx.textBaseline = 'middle';
-        ctx.fillText(tagLabel, badgeX + padX, badgeY + badgeH / 2, badgeW - padX * 2);
-      }
-    }
+        ctx.globalAlpha = 0.14;
+        ctx.fillRect(box.x, box.y, box.width, box.height);
+        ctx.globalAlpha = 1;
+        ctx.strokeRect(box.x, box.y, box.width, box.height);
 
-    if (strokes.length > 0) {
-      ctx.strokeStyle = accentColor;
-      ctx.lineWidth = 3;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      for (const stroke of strokes) {
-        if (stroke.points.length < 2) continue;
-        ctx.beginPath();
-        ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
-        for (let i = 1; i < stroke.points.length; i += 1) {
-          ctx.lineTo(stroke.points[i].x, stroke.points[i].y);
+        if (element) {
+          const tagLabel = element.componentName
+            ? `${element.componentName} · ${element.tagName}`
+            : element.selector.slice(0, 48);
+          ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+          const metrics = ctx.measureText(tagLabel);
+          const padX = 8;
+          const badgeW = Math.min(vpWidth - 8, metrics.width + padX * 2);
+          const badgeH = 22;
+          const badgeX = Math.max(4, Math.min(vpWidth - badgeW - 4, box.x));
+          const badgeY = box.y >= badgeH + 6
+            ? box.y - badgeH - 4
+            : box.y + box.height + badgeH + 6 <= vpHeight
+              ? box.y + box.height + 4
+              : Math.max(4, box.y + 4);
+          ctx.fillStyle = accentColor;
+          ctx.beginPath();
+          ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 6);
+          ctx.fill();
+          ctx.fillStyle = onActionColor;
+          ctx.textBaseline = 'middle';
+          ctx.fillText(tagLabel, badgeX + padX, badgeY + badgeH / 2, badgeW - padX * 2);
         }
-        ctx.stroke();
       }
-    }
 
-    ctx.restore();
-    return canvas.toDataURL('image/png');
+      if (strokes.length > 0) {
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (const stroke of strokes) {
+          if (stroke.points.length < 2) continue;
+          ctx.beginPath();
+          ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
+          for (let i = 1; i < stroke.points.length; i += 1) {
+            ctx.lineTo(stroke.points[i].x, stroke.points[i].y);
+          }
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+    });
+    return composited ?? compressAnnotationPngDataUrl(baseDataUrl);
   } catch {
-    return baseDataUrl;
+    return compressAnnotationPngDataUrl(baseDataUrl);
   }
 }
 
@@ -324,6 +326,8 @@ export function BrowserAnnotationOverlay({
           computedAccent,
           computedOnAction,
         );
+      } else if (baseShot) {
+        compositedDataUrl = await compressAnnotationPngDataUrl(baseShot);
       }
       const annotationMode: 'select' | 'region' | 'draw' = pinnedElement
         ? 'select'

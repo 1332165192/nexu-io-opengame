@@ -491,4 +491,105 @@ describe('SC-4 ArtifactBrowserPane cross-origin preview bridge hardening', () =>
     expect(JSON.stringify(shotAttachment)).not.toMatch(/om_gpt_|omBridge|gpt=|preview\.opengame\.test/);
     expect(postSpy).toHaveBeenCalled();
   });
+
+  it('compresses oversized screenshots in handleCaptureScreenshot before uploading to annotations endpoint', async () => {
+    const gameA = makeGameArtifact('artifact-game-compress', 'proj-game-compress', 'Game 4K', 'rev-4k');
+    const onAttach = vi.fn();
+    const uploadedDataUrls: string[] = [];
+
+    const buf4k = Buffer.alloc(64, 0x42);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]).copy(buf4k, 0);
+    buf4k.write('IHDR', 12, 'ascii');
+    buf4k.writeUInt32BE(3840, 16);
+    buf4k.writeUInt32BE(2160, 20);
+    const oversized4kPng = `data:image/png;base64,${buf4k.toString('base64')}`;
+
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      clearRect: vi.fn(),
+      drawImage: vi.fn(),
+      imageSmoothingEnabled: true,
+      imageSmoothingQuality: 'high',
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(function (this: HTMLCanvasElement) {
+      const out = Buffer.alloc(64, 0x43);
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]).copy(out, 0);
+      out.write('IHDR', 12, 'ascii');
+      out.writeUInt32BE(this.width, 16);
+      out.writeUInt32BE(this.height, 20);
+      return `data:image/png;base64,${out.toString('base64')}`;
+    });
+    vi.stubGlobal('Image', class MockImage {
+      naturalWidth = 3840;
+      naturalHeight = 2160;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/games/proj-game-compress/preview-url')) {
+          return new Response(
+            JSON.stringify({
+              url: `${PREVIEW_ORIGIN}/motion-api/games/proj-game-compress/play/~t/om_gpt_4k.sig/index.html`,
+              expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (url.includes('/games/proj-game-compress/card')) {
+          return new Response(JSON.stringify({ id: 'proj-game-compress', title: 'Game 4K', source: 'mine', status: 'ready' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.includes('/annotations') && init?.method === 'POST') {
+          const parsed = JSON.parse(String(init.body || '{}')) as { dataUrl?: string };
+          if (parsed.dataUrl) uploadedDataUrls.push(parsed.dataUrl);
+          return new Response(
+            JSON.stringify({
+              id: 'shot-4k',
+              screenshotUrl: '/cloud-api/super-agent/chats/chat-sc4/annotations/shot-4k.png',
+              screenshotPath: '/tmp/shot-4k.png',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+      }),
+    );
+
+    await renderPane({
+      artifacts: [gameA],
+      activeTabId: gameA.id,
+      onAttachBrowserAnnotation: onAttach,
+    });
+    await flush(6);
+
+    const iframe = container.querySelector<HTMLIFrameElement>('iframe[title="Game 4K"]')!;
+    const token = new URL(iframe.getAttribute('src')!).searchParams.get('omBridge')!;
+    vi.spyOn(iframe.contentWindow!, 'postMessage').mockImplementation((message: unknown) => {
+      const msg = message as { type?: string; requestId?: string };
+      if (msg?.type === 'om:preview-capture' && msg.requestId) {
+        window.dispatchEvent(new MessageEvent('message', {
+          source: iframe.contentWindow,
+          origin: PREVIEW_ORIGIN,
+          data: { type: 'om:preview-capture-result', token, requestId: msg.requestId, dataUrl: oversized4kPng, width: 3840, height: 2160 },
+        }));
+      }
+    });
+
+    const captureBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Capture screenshot to chat"]')!;
+    await act(async () => captureBtn.click());
+    await flush(8);
+
+    expect(uploadedDataUrls).toHaveLength(1);
+    const decoded = Buffer.from(uploadedDataUrls[0]!.slice('data:image/png;base64,'.length), 'base64');
+    expect(decoded.readUInt32BE(16)).toBe(1600);
+    expect(decoded.readUInt32BE(20)).toBe(900);
+  });
 });

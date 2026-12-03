@@ -10,7 +10,7 @@ import path from 'node:path';
 import { createServer, request } from 'node:http';
 import { once } from 'node:events';
 import vm from 'node:vm';
-import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableFeed, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml, inspectPublishPortability } from '../game-projects.ts';
+import { BoundedExternalCoverCache, EXTERNAL_COVER_CACHE_TTL_MS, EXTERNAL_COVER_MAX_BYTES, EXTERNAL_COVER_MAX_ENTRIES, GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableCover, loadExternalPlayableFeed, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml, inspectPublishPortability } from '../game-projects.ts';
 import { readCachedWebPublishShareStats } from '../gateway/web-publish.ts';
 import { gameTools } from '../shared/game-tools.ts';
 import { normalizeToolInput, phase1Tools, validateInput } from '../shared/phase1-tools.ts';
@@ -2522,6 +2522,86 @@ test('external feed negative-caches an unreachable configured feed and serves th
   } finally {
     globalThis.fetch = originalFetch;
     runtimeEnv.set('externalFeedUrl', previousUrl);
+  }
+});
+
+test('external cover cache uses true LRU eviction and purges expired entries on lookup and failed re-fetch', async () => {
+  assert.equal(EXTERNAL_COVER_MAX_ENTRIES, 64);
+  assert.equal(EXTERNAL_COVER_MAX_BYTES, 512 * 1024);
+
+  const cache = new BoundedExternalCoverCache(3, 1000);
+  const entry = (label: string) => ({ data: Buffer.from(label), contentType: 'image/png' });
+  cache.set('a', entry('A'), 100);
+  cache.set('b', entry('B'), 110);
+  cache.set('c', entry('C'), 120);
+
+  // Accessing 'a' refreshes its recency so 'b' becomes the least recently used entry.
+  assert.equal(cache.get('a', 200)?.data.toString(), 'A');
+  cache.set('d', entry('D'), 210);
+  assert.equal(cache.has('a'), true);
+  assert.equal(cache.has('b'), false);
+  assert.equal(cache.has('c'), true);
+  assert.equal(cache.has('d'), true);
+
+  // Lookup past TTL immediately deletes the expired entry instead of leaving a dead buffer behind.
+  assert.equal(cache.get('a', 1200), null);
+  assert.equal(cache.has('a'), false);
+  assert.equal(cache.size, 2);
+
+  // Capacity insertion reclaims expired entries before evicting fresh entries.
+  cache.set('fresh', entry('F'), 1150);
+  cache.set('new', entry('N'), 1500); // 'c' (exp 1120) and 'd' (exp 1210) are expired; 'fresh' (exp 2150) survives.
+  assert.equal(cache.has('fresh'), true);
+  assert.equal(cache.has('new'), true);
+  assert.equal(cache.has('c'), false);
+  assert.equal(cache.has('d'), false);
+
+  // End-to-end loadExternalPlayableCover: cached hit avoids fetch, expired lookup purges and re-fetches,
+  // and a failed upstream re-fetch does not preserve the stale expired entry.
+  const feed = await loadExternalPlayableFeed();
+  const sample = feed.games.find((g, idx) => idx > 0 && typeof g.coverUrl === 'string' && g.coverUrl) ?? feed.games.find(g => g.coverUrl);
+  assert.ok(sample);
+
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  let now = originalNow();
+  let fetchCount = 0;
+  let shouldFail = false;
+  const pngA = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
+  const pngB = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x02]);
+  Date.now = () => now;
+  globalThis.fetch = (async () => {
+    fetchCount += 1;
+    if (shouldFail) return new Response('unavailable', { status: 503 });
+    const payload = fetchCount === 1 ? pngA : pngB;
+    return new Response(payload, {
+      status: 200,
+      headers: { 'content-type': 'image/png', 'content-length': String(payload.length) },
+    });
+  }) as typeof fetch;
+  try {
+    const first = await loadExternalPlayableCover(sample.id);
+    assert.deepEqual(first?.data, pngA);
+    assert.equal(fetchCount, 1);
+
+    const hit = await loadExternalPlayableCover(sample.id);
+    assert.deepEqual(hit?.data, pngA);
+    assert.equal(fetchCount, 1);
+
+    // Advance past 6h TTL; upstream fails -> returns null and deletes stale expired entry.
+    now += EXTERNAL_COVER_CACHE_TTL_MS + 1;
+    shouldFail = true;
+    assert.equal(await loadExternalPlayableCover(sample.id), null);
+    assert.equal(fetchCount, 2);
+
+    // Upstream recovers -> next call fetches fresh payload cleanly.
+    shouldFail = false;
+    const recovered = await loadExternalPlayableCover(sample.id);
+    assert.deepEqual(recovered?.data, pngB);
+    assert.equal(fetchCount, 3);
+  } finally {
+    Date.now = originalNow;
+    globalThis.fetch = originalFetch;
   }
 });
 
