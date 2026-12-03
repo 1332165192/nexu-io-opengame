@@ -87,12 +87,14 @@
   // Back in the game, a pause the player then chooses is theirs. (A game focusing its own pause menu is not that.)
   addEventListener("focus", function (e) { if (e.target === window) blurPaused = false; }, true);
   var carryOn = function () {
-    if (!blurPaused || panelHold || document.hidden || !pausedNow() || typeof window.resume !== "function") return;
+    // Games without resume() toggle with pause(); pausedNow() makes sure that toggle resumes.
+    var go = typeof window.resume === "function" ? window.resume : typeof window.pause === "function" ? window.pause : null;
+    if (!blurPaused || panelHold || document.hidden || !pausedNow() || !go) return;
     blurPaused = false;
     // resume() may focus the canvas; that would pull focus back from the slider the player is using.
     var focus = HTMLElement.prototype.focus;
     HTMLElement.prototype.focus = function () {};
-    try { window.resume(); } finally { HTMLElement.prototype.focus = focus; }
+    try { go(); } finally { HTMLElement.prototype.focus = focus; }
   };
   addEventListener("message", function (e) {
     var type = e.data && e.data.type;
