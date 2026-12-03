@@ -1,5 +1,6 @@
 import { Button } from 'open-design-ui/button';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { RemixIcon } from '../../icons/RemixIcons';
 import {
   COMMUNITY_REACTIONS,
   communityReactionBase,
@@ -9,18 +10,41 @@ import {
   type CommunityFeedItem,
   type CommunityReactionId,
 } from './gameCommunityFeedData';
+import { communityServerReactions, saveReaction, useCommunityServer } from './gameCommunityServer';
 import { reportCommunityReaction } from './gameTracking';
 
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
 /**
- * Emoji reactions on a post. The heart and the flame start from the likes and comments the original post really
- * received (said in their tooltip); the reader's own reaction adds one. Totals from other readers need the server.
+ * Emoji reactions on a post. Counts start from a seeded share of the Like count (see `communityReactionBase`) plus
+ * the reactions recorded on this Studio server; until the server answers, only this reader's own adds one.
+ *
+ * `compact` (feed cards) shows the top three emoji stacked with one total; a click opens the full set;
+ * the post detail shows the full row.
  */
-export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onRequireSignIn }: {
-  item: CommunityFeedItem; t: (key: string, vars?: Record<string, string | number>) => string; locale?: string;
-  signedIn?: boolean; onRequireSignIn?: () => void;
+export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onRequireSignIn, compact = false }: {
+  item: CommunityFeedItem; t: Translate; locale?: string;
+  signedIn?: boolean; onRequireSignIn?: () => void; compact?: boolean;
 }) {
   const base = communityReactionBase(item);
   const [mine, setMine] = useState<CommunityReactionId[]>(() => readCommunityReactions()[item.id] ?? []);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const server = useCommunityServer();
+  // The server may bring back reactions made on another device.
+  useEffect(() => { if (server.status === 'ready') setMine(readCommunityReactions()[item.id] ?? []); }, [server.status, item.id]);
+  const serverCounts = communityServerReactions(item.id);
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const close = (event: PointerEvent) => { if (!rootRef.current?.contains(event.target as Node)) setPickerOpen(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setPickerOpen(false); };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape); };
+  }, [pickerOpen]);
+
+  const count = (id: CommunityReactionId) => (base[id] ?? 0) + (serverCounts ? serverCounts[id] ?? 0 : mine.includes(id) ? 1 : 0);
   const react = (id: CommunityReactionId) => {
     if (signedIn === false && onRequireSignIn) { onRequireSignIn(); return; }
     const stored = readCommunityReactions();
@@ -29,28 +53,62 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
     if (on) current.add(id); else current.delete(id);
     writeCommunityReactions({ ...stored, [item.id]: [...current] });
     setMine([...current]);
+    void saveReaction(item.id, id, on);
     reportCommunityReaction(item, id, on);
   };
+
+  const reactionButton = (reaction: typeof COMMUNITY_REACTIONS[number], onPick?: () => void) => (
+    <Button
+      key={reaction.id}
+      variant="plain"
+      type="button"
+      className="om-game-community-reaction"
+      aria-pressed={mine.includes(reaction.id)}
+      aria-label={t(reaction.label)}
+      title={base[reaction.id] ? t('{label} · includes {count} from the original post', { label: t(reaction.label), count: base[reaction.id]! }) : t(reaction.label)}
+      data-reaction={reaction.id}
+      onClick={() => { react(reaction.id); onPick?.(); }}
+    >
+      <span aria-hidden="true">{reaction.emoji}</span>
+      {count(reaction.id) > 0 && <span className="om-game-community-reaction-count">{formatCommunityCount(count(reaction.id), locale)}</span>}
+    </Button>
+  );
+
+  if (!compact) {
+    return (
+      <div className="om-game-community-reactions" role="group" aria-label={t('React')}>
+        {COMMUNITY_REACTIONS.map(reaction => reactionButton(reaction))}
+      </div>
+    );
+  }
+
+  // Cards: the three most-used emoji stacked together with one total beside them; a click opens all six.
+  const top = COMMUNITY_REACTIONS.filter(reaction => count(reaction.id) > 0).sort((a, b) => count(b.id) - count(a.id)).slice(0, 3);
+  const total = COMMUNITY_REACTIONS.reduce((sum, reaction) => sum + count(reaction.id), 0);
   return (
-    <div className="om-game-community-reactions" role="group" aria-label={t('React')}>
-      {COMMUNITY_REACTIONS.map(reaction => (
-        <Button
-          key={reaction.id}
-          variant="plain"
-          type="button"
-          className="om-game-community-reaction"
-          aria-pressed={mine.includes(reaction.id)}
-          aria-label={t(reaction.label)}
-          title={base[reaction.id] ? t('{label} · includes {count} from the original post', { label: t(reaction.label), count: base[reaction.id]! }) : t(reaction.label)}
-          data-reaction={reaction.id}
-          onClick={() => react(reaction.id)}
-        >
-          <span aria-hidden="true">{reaction.emoji}</span>
-          {(base[reaction.id] ?? 0) + (mine.includes(reaction.id) ? 1 : 0) > 0 && (
-            <span className="om-game-community-reaction-count">{formatCommunityCount((base[reaction.id] ?? 0) + (mine.includes(reaction.id) ? 1 : 0), locale)}</span>
-          )}
-        </Button>
-      ))}
+    <div ref={rootRef} className="om-game-community-reactions" data-compact role="group" aria-label={t('React')}>
+      <Button
+        variant="plain"
+        type="button"
+        className="om-game-community-reaction om-game-community-reaction-summary"
+        aria-label={t('Add a reaction')}
+        title={t('Add a reaction')}
+        aria-expanded={pickerOpen}
+        aria-haspopup="true"
+        aria-pressed={mine.length > 0}
+        data-reaction-add
+        onClick={() => setPickerOpen(open => !open)}
+      >
+        <span className="om-game-community-reaction-stack" aria-hidden="true">
+          {top.length > 0 ? top.map(reaction => <span key={reaction.id}>{reaction.emoji}</span>) : <span>🙂</span>}
+        </span>
+        {total > 0 ? <span className="om-game-community-reaction-count" data-reaction-total>{formatCommunityCount(total, locale)}</span> : <RemixIcon name="add-line" size={11} />}
+      </Button>
+      {pickerOpen && (
+        <div className="om-game-community-reaction-picker" role="group" aria-label={t('Add a reaction')} data-reaction-picker>
+          {COMMUNITY_REACTIONS.map(reaction => reactionButton(reaction, () => setPickerOpen(false)))}
+        </div>
+      )}
     </div>
   );
 }

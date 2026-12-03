@@ -38,6 +38,10 @@ export type CommunityFeedItem = {
   signal: CommunityFeedSignal;
   /** Counts read on the original on `readAt`; null when the source does not show one. */
   engagement?: { likes: number | null; views: number | null; comments: number | null; readAt: string } | null;
+  /** Starting Like count set by operations; otherwise one is derived (see `shared/game-community-presets.ts`). Display only, never ranked on. */
+  presetLikes?: number | null;
+  /** Starting reaction counts set by operations; otherwise derived from the Like count. Display only, never ranked on. */
+  presetReactions?: Partial<Record<string, number>> | null;
   /** True when an amount in the title is only the author's own claim. */
   selfReported: boolean;
   /** True only after someone read the source and confirmed the facts in the title. */
@@ -400,8 +404,11 @@ function matchingCommunityItems(query: CommunityFeedQuery, items: CommunityFeedI
 const clamp = (value: unknown, fallback: number, min: number, max: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.floor(value))) : fallback;
 
-function dataSource(items: CommunityFeedItem[]) {
-  return { kind: 'bundled' as const, itemCount: items.filter(isDisplayableCommunityItem).length, updatedAt: newestCommunityAddedAt(items) };
+/** Where the list came from: the snapshot shipped with the installation, or the server's configured remote feed. */
+export type CommunityFeedSourceKind = 'bundled' | 'remote';
+
+function dataSource(items: CommunityFeedItem[], kind: CommunityFeedSourceKind) {
+  return { kind, itemCount: items.filter(isDisplayableCommunityItem).length, updatedAt: newestCommunityAddedAt(items) };
 }
 
 /**
@@ -409,8 +416,8 @@ function dataSource(items: CommunityFeedItem[]) {
  * `offset`/`limit`. `hot_posts` and `hot_topics` rank the same filtered items with the Community tab's own heat
  * formula and window. `tags` lists the tag table, topics and filter values with how many posts each has.
  */
-export function searchCommunityFeed(query: CommunityFeedQuery, items: CommunityFeedItem[]) {
-  const source = dataSource(items);
+export function searchCommunityFeed(query: CommunityFeedQuery, items: CommunityFeedItem[], sourceKind: CommunityFeedSourceKind = 'bundled') {
+  const source = dataSource(items, sourceKind);
   if (query.id) {
     const item = items.filter(isDisplayableCommunityItem).find(entry => entry.id === query.id);
     if (!item) throw new CommunityFeedQueryError(`No community post with id "${query.id}".`, 'id');

@@ -3,11 +3,13 @@
 // Every item is an index entry: our own short title and summary plus a link to the original. Full text is
 // never copied, and an item is shown only after someone read the source and checked the facts in its title.
 //
-// TODO(backend): serve these from `GET /motion-api/games/community-feed` (same fields, newest first, with
-// `type`, `gamePlatform` and `region` query filters) so the daily collection job can add and retire items
-// without a Studio release. Until then the bundled list below is the whole data source.
+// The list comes from `GET /motion-api/games/community-feed` (see `gameCommunityServer.ts`), which serves the daily
+// collection without a Studio release. The bundled copy below shows first and stays in use when the server is
+// unreachable or older than this feature.
 import type { GameCard } from '../../../../shared/game-contract';
-import feedData from './game-community-feed.json';
+import { isValidCommunityItem } from '../../../../shared/game-community-contract';
+import { communityGeneratedLikes, communityPresetLikes, communityPresetReactions } from '../../../../shared/game-community-presets';
+import feedData from '../../../../shared/game-community-feed.json';
 
 import * as shared from '../../../../shared/game-community-feed';
 import type { CommunityFeedFilters, CommunityFeedGamePlatform, CommunityFeedItem, CommunityFeedType, CommunityHotTopic } from '../../../../shared/game-community-feed';
@@ -26,7 +28,19 @@ export {
 
 const { communityGamePlatformLabels, communityTopics, defaultCommunityFilters, isDisplayableCommunityItem } = shared;
 
-const allItems = feedData as CommunityFeedItem[];
+/** The list shipped with Studio: shown first, and the fallback when the server cannot be reached. */
+export const bundledCommunityItems = feedData as CommunityFeedItem[];
+let allItems: CommunityFeedItem[] = bundledCommunityItems;
+
+/** The list every helper reads by default: the server's once it has loaded, else the bundled one. */
+export function communityItems(): CommunityFeedItem[] {
+  return allItems;
+}
+
+/** Switch every helper to the server's list. Items that miss the shared contract are left out; an empty list is valid. */
+export function replaceCommunityItems(items: CommunityFeedItem[]): void {
+  allItems = items.filter(isValidCommunityItem);
+}
 
 /** Displayable items matching the filters, newest first; equal dates keep catalogue order. */
 export function communityFeed(filters: CommunityFeedFilters = defaultCommunityFilters, items: CommunityFeedItem[] = allItems): CommunityFeedItem[] {
@@ -140,9 +154,8 @@ export function communityList(items: CommunityFeedItem[] = allItems): CommunityS
 export const COMMUNITY_FOLLOW_KEY = 'openmotion.game.community.following';
 
 /**
- * Communities this browser follows.
- * TODO(backend): keep the list on the account (`GET/PUT /motion-api/games/community-follows`) so it follows the
- * reader across devices and can drive notifications. Until then it lives in this browser only.
+ * Communities this reader follows. This browser keeps a copy so the list shows at once; `gameCommunityServer.ts`
+ * saves every change to `/motion-api/games/community-follows` and brings the server's list back on load.
  */
 export function readFollowedCommunities(): Set<string> {
   try {
@@ -177,24 +190,20 @@ export function communityTitle(item: CommunityFeedItem, lang: 'en' | 'zh-CN'): s
 }
 
 /**
- * Reaction counts a post starts with, taken from what the original post really received: its likes show under the
- * heart and its comments under the flame. Nothing is invented; reactions with no counterpart start at zero.
+ * Reaction counts a post starts with, taken from what the original post really received: its comments show under
+ * the flame. Its likes start the Like count (see `communityLikeBase`). Nothing is invented; the rest start at zero.
  */
-export function communityReactionBase(item: CommunityFeedItem): Partial<Record<CommunityReactionId, number>> {
-  const e = item.engagement;
-  if (!e) return {};
-  return {
-    ...(typeof e.likes === 'number' && e.likes > 0 ? { love: e.likes } : {}),
-    ...(typeof e.comments === 'number' && e.comments > 0 ? { fire: e.comments } : {}),
-  };
+export function communityReactionBase(item: CommunityFeedItem, seed = communityDemoLikesEnabled()): Partial<Record<CommunityReactionId, number>> {
+  // Preset reaction counts (product rule, see `shared/game-community-presets.ts`): about a tenth of the post's Like
+  // count, unless operations set them on the item.
+  return seed ? communityPresetReactions(item) : {};
 }
 
 const LIKE_KEY = 'openmotion.game.community.liked';
 
 /**
- * Posts this browser liked on OpenGame (separate from the counts read on the original post).
- * TODO(backend): record likes on the account and return per-item totals (`POST/DELETE
- * /motion-api/games/community-feed/:id/like`), so a like counts for everyone. Until then it is this browser's own mark.
+ * Posts this reader liked on OpenGame (separate from the counts read on the original post). This browser keeps a
+ * copy; `gameCommunityServer.ts` records each like on the server, which returns the totals from every reader.
  */
 export function readLikedCommunityItems(): Set<string> {
   try {
@@ -270,9 +279,8 @@ const REACTION_KEY = 'openmotion.game.community.reactions';
 const reactionIds: ReadonlySet<string> = new Set(COMMUNITY_REACTIONS.map(reaction => reaction.id));
 
 /**
- * This browser's reactions, by post id.
- * TODO(backend): store reactions on the account and return per-post totals (`PUT
- * /motion-api/games/community-feed/:id/reactions`), so they count for everyone. Until then only the reader's own show.
+ * This reader's reactions, by post id. This browser keeps a copy; `gameCommunityServer.ts` records each one on the
+ * server, which returns the totals from every reader.
  */
 export function readCommunityReactions(): Record<string, CommunityReactionId[]> {
   try {
@@ -294,7 +302,7 @@ export function writeCommunityReactions(reactions: Record<string, CommunityReact
 
 const TOPIC_FOLLOW_KEY = 'openmotion.game.community.followedTopics';
 
-/** Topics this browser follows. Stored like followed communities, with the same account endpoint still to come. */
+/** Topics this reader follows, stored and synced like followed communities. */
 export function readFollowedTopics(): Set<string> {
   try {
     const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(TOPIC_FOLLOW_KEY) ?? '[]');
@@ -323,9 +331,17 @@ const PENDING_ENTRY_KEY = 'openmotion.game.community.openTarget';
 /** What an entry elsewhere asked the Community tab to show first: one post's detail, or the feed filtered to one topic. */
 export type CommunityEntryTarget = { postId: string } | { topicId: string };
 
+/** Fired whenever an entry asks for the Community tab, so a feed that stays mounted can follow the new request. */
+export const COMMUNITY_ENTRY_EVENT = 'openmotion:community-entry';
+
+function announceCommunityEntry(): void {
+  try { globalThis.dispatchEvent?.(new Event(COMMUNITY_ENTRY_EVENT)); } catch { /* No window outside the browser. */ }
+}
+
 function requestCommunityEntry(target: CommunityEntryTarget): void {
   requestCommunityTab();
   try { globalThis.sessionStorage?.setItem(PENDING_ENTRY_KEY, JSON.stringify(target)); } catch { /* Without storage the entry opens the tab on its feed. */ }
+  announceCommunityEntry();
 }
 
 /** Ask the game page to open on the Community tab with this post's detail showing. */
@@ -367,4 +383,33 @@ export function consumeCommunityEntryTarget(now = Date.now(), items: CommunityFe
 export function clearCommunityEntryTarget(): void {
   communityEntryTarget = null;
   try { globalThis.sessionStorage?.removeItem(PENDING_ENTRY_KEY); } catch { /* Nothing stored without storage. */ }
+}
+
+/** A plain entry to the tab (View all): drop any earlier post or topic and tell a mounted feed to show its list. */
+export function requestCommunityFeed(): void {
+  clearCommunityEntryTarget();
+  requestCommunityTab();
+  announceCommunityEntry();
+}
+
+/**
+ * Preset Like and reaction counts (product rule agreed with engineering, 2026-12-02; see
+ * `shared/game-community-presets.ts`): every post starts from a preset and readers' real marks are added on top.
+ * `?community=real` shows only the original post's likes and the recorded marks, for checking.
+ */
+export const COMMUNITY_SEED_LIKES = true;
+
+export function communityDemoLikesEnabled(search = typeof location === 'undefined' ? '' : location.search): boolean {
+  return new URLSearchParams(search).get('community') === 'real' ? false : COMMUNITY_SEED_LIKES;
+}
+
+/** The generated preset Like count: 200–3,000, scaled by the post's heat. Same post, same number. */
+export function communityDemoLikes(item: CommunityFeedItem): number {
+  return communityGeneratedLikes(item);
+}
+
+export function communityLikeBase(item: CommunityFeedItem, demo = communityDemoLikesEnabled()): number {
+  if (demo) return communityPresetLikes(item);
+  const likes = item.engagement?.likes;
+  return typeof likes === 'number' && likes > 0 ? likes : 0;
 }

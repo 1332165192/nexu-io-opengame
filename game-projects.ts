@@ -15,6 +15,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { browserExecutable, browserAutomation } from './browser.ts';
 import type { Page, Browser, ElementHandle, KeyInput } from 'puppeteer-core';
 import { assetHttp } from './gateway/asset-http.ts';
+import { gameCommunityHttp, isCommunityFeedUnavailable, loadCommunityFeed } from './gateway/game-community.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
 import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
@@ -3511,31 +3512,26 @@ const nonPlayableAuxiliaryPath = /^(?:trailer|design|wechat-minigame|assets\/pla
 /** publish/ holds this computer's publish records (WeChat AppID, preview code): never served, exported or remixed. */
 function isPublishRecord(relative: string) { return /^publish(?:\/|$)/i.test(path.posix.normalize(relative.replace(/\\/g, '/')).replace(/^(?:\.\/|\/)+/, '')); }
 
-const COMMUNITY_FEED_FILE = fileURLToPath(new URL('./studio/src/motion/game/game-community-feed.json', import.meta.url));
-let communityFeedItems: Promise<CommunityFeedItem[]> | undefined;
-
 /**
- * The community feed's single data access point for the server side. Today it reads the list bundled with the
- * installation (the same file Studio's Community tab imports).
- * TODO(backend): replace the file read with `GET /motion-api/games/community-feed` once the collection job serves it.
+ * The community feed for the read-only MCP tool. It reads through the server's own loader (`gateway/game-community.ts`):
+ * the remote collection when `OPENGAME_COMMUNITY_FEED_URL` is set, else the shipped snapshot, with the same contract
+ * check and cache, so the Agent and the Community tab see the same posts.
  */
-function loadCommunityFeedItems(): Promise<CommunityFeedItem[]> {
-  communityFeedItems ??= readFile(COMMUNITY_FEED_FILE, 'utf8').then(text => {
-    const parsed: unknown = JSON.parse(text);
-    if (!Array.isArray(parsed)) throw new Error('The community feed is not a list');
-    return parsed as CommunityFeedItem[];
-  }).catch(error => {
-    communityFeedItems = undefined;
-    throw new GameError(`The community feed is unavailable in this installation: ${error instanceof Error ? error.message : String(error)}`, 503, 'COMMUNITY_FEED_UNAVAILABLE');
-  });
-  return communityFeedItems;
+async function loadCommunityFeedItems(): Promise<{ items: CommunityFeedItem[]; source: 'bundled' | 'remote' }> {
+  try {
+    const feed = await loadCommunityFeed();
+    return { items: feed.items as unknown as CommunityFeedItem[], source: feed.source };
+  } catch (error) {
+    if (isCommunityFeedUnavailable(error)) throw new GameError('The community feed is unavailable in this installation', 503, 'COMMUNITY_FEED_UNAVAILABLE');
+    throw error;
+  }
 }
 
 /** Read-only community feed query shared by openmotion_game_community and opendesign_catalog(kind="community"). */
 export async function queryGameCommunityFeed(query: CommunityFeedQuery) {
-  const items = await loadCommunityFeedItems();
+  const { items, source } = await loadCommunityFeedItems();
   try {
-    return searchCommunityFeed(query ?? {}, items);
+    return searchCommunityFeed(query ?? {}, items, source);
   } catch (error) {
     if (error instanceof CommunityFeedQueryError) throw new GameError(error.message, error.field === 'id' ? 404 : 400, error.field === 'id' ? 'NOT_FOUND' : 'INVALID_ARGUMENT');
     throw error;
@@ -3616,7 +3612,9 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
   if (!prefix) return false;
   const json = (status: number, data: unknown) => { res.writeHead(status, { 'Content-Type':'application/json', 'Cache-Control':'no-store' }); res.end(JSON.stringify(data)); return true; };
   try {
-    const service = gameProjectsFor(workspace, runtimeRoot), parts = url.pathname.slice(prefix.length).split('/').filter(Boolean).map(decodeURIComponent);
+    const parts = url.pathname.slice(prefix.length).split('/').filter(Boolean).map(decodeURIComponent);
+    if (await gameCommunityHttp(req, res, parts, workspace, input)) return true;
+    const service = gameProjectsFor(workspace, runtimeRoot);
     if (!parts.length) { if (req.method === 'GET') return json(200, await service.catalog()); if (req.method === 'POST') return json(201,await createSinglePlayerGame(service, await input(req, LIMIT))); }
     if (parts.length === 1 && parts[0] === 'external-feed' && req.method === 'GET') {
       const feed = await loadExternalPlayableFeed();

@@ -1,185 +1,463 @@
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, readdir, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { dispatchGameTool } from '../game-projects.ts';
-import { dispatchCatalogQuery } from '../catalog-service.ts';
-import { mcpRegistry, rpc } from '../mcp.ts';
-import { WorkspaceStore } from '../workspace.ts';
-import { gameTools } from '../shared/game-tools.ts';
-import { normalizeToolInput, validateInput } from '../shared/phase1-tools.ts';
-import { gameGenres } from '../shared/game-contract.ts';
-import {
-  GAME_TAG_ID_PATTERN, gameGenreTag, gameMechanicTag, gamePublishPlatformTag, gameTagDimensions, gameTags, gameTrendRegionTags, normalizeGameTags,
-} from '../shared/game-tags.ts';
-import {
-  COMMUNITY_FEED_NOTICE, COMMUNITY_FEED_TYPES, CommunityFeedQueryError, communityGamePlatformLabels, communityHotPosts, communityHotTopics,
-  communityItemTags, communityTopics, deriveCommunityItemTags, invalidCommunityItemTags, isDisplayableCommunityItem, searchCommunityFeed,
-  type CommunityFeedItem,
-} from '../shared/game-community-feed.ts';
+import { Readable } from 'node:stream';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { CommunityFeedLoader, CommunityStore, communityViewerId, parseCommunityFeed } from '../gateway/game-community.ts';
+import { gameHttp, gameProjectsFor } from '../game-projects.ts';
+import { communityPresetLikes, communityPresetReactions } from '../shared/game-community-presets.ts';
 
-const shipped = JSON.parse(await readFile(new URL('../studio/src/motion/game/game-community-feed.json', import.meta.url), 'utf8')) as CommunityFeedItem[];
-const tool = gameTools.find(entry => entry.name === 'openmotion_game_community')!;
+async function bundledPreset(id: string) {
+  const raw = JSON.parse(await readFile(new URL('../shared/game-community-feed.json', import.meta.url), 'utf8'));
+  const item = raw.find((entry: { id: string }) => entry.id === id);
+  return { likes: communityPresetLikes(item), reactions: communityPresetReactions(item) as Record<string, number> };
+}
+const plus = (base: Record<string, number>, extra: Record<string, number>) => {
+  const out: Record<string, number> = { ...base };
+  for (const [id, value] of Object.entries(extra)) out[id] = (out[id] ?? 0) + value;
+  return out;
+};
 
-const item = (patch: Partial<CommunityFeedItem>): CommunityFeedItem => ({
-  id: 'sample-item', type: 'earnings', title: { en: 'A title', 'zh-CN': '标题' }, summary: { en: 'A summary', 'zh-CN': '摘要' },
-  sourceUrl: 'https://example.com/post', sourceName: 'Example', sourceSite: 'blog', sourceType: 'primary', lang: 'en', region: 'us',
-  gamePlatform: 'web', publishedAt: '2026-11-20', signal: 'hot', engagement: null, selfReported: false, verified: true, ...patch,
+beforeEach(t => {
+  const remote = process.env.OPENGAME_COMMUNITY_FEED_URL;
+  const account = process.env.MOTION_ACCOUNT_DIR;
+  delete process.env.OPENGAME_COMMUNITY_FEED_URL;
+  delete process.env.MOTION_ACCOUNT_DIR;
+  t.after(() => {
+    if (remote === undefined) delete process.env.OPENGAME_COMMUNITY_FEED_URL; else process.env.OPENGAME_COMMUNITY_FEED_URL = remote;
+    if (account === undefined) delete process.env.MOTION_ACCOUNT_DIR; else process.env.MOTION_ACCOUNT_DIR = account;
+  });
+  // All remote responses are mocked. No test may access the network.
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('Network disabled in community tests'); });
 });
 
-test('the shared tag table has stable hyphenated ids, both names and covers the values content already uses', () => {
-  const dimensions = new Set(gameTagDimensions.map(dimension => dimension.id));
-  const ids = new Set<string>();
-  for (const tag of gameTags) {
-    assert.match(tag.id, GAME_TAG_ID_PATTERN, tag.id);
-    assert.ok(tag.id.startsWith(`${tag.dimension}-`), tag.id);
-    assert.ok(dimensions.has(tag.dimension), tag.id);
-    assert.ok(tag.en.trim() && tag['zh-CN'].trim(), tag.id);
-    assert.ok(!ids.has(tag.id), `duplicate ${tag.id}`);
-    ids.add(tag.id);
-  }
-  for (const dimension of gameTagDimensions) assert.ok(gameTags.some(tag => tag.dimension === dimension.id), dimension.id);
-  // Values that already exist for templates, boards and posts all map onto a tag.
-  for (const genre of gameGenres) assert.equal(gameGenreTag(genre), `genre-${genre}`);
-  for (const type of COMMUNITY_FEED_TYPES) assert.ok(ids.has(`type-${type}`));
-  for (const platform of Object.keys(communityGamePlatformLabels)) assert.ok(ids.has(`platform-${platform}`), platform);
-  for (const mechanic of ['match-merge', 'screw-puzzle', 'parking-sort', 'roguelike-td', 'organizing-unpack', 'simulation', 'puzzle-casual', 'action-arcade', 'rpg-idle', 'word-trivia', 'slg-sim', 'stone-gacha']) {
-    assert.equal(gameMechanicTag(mechanic), `mechanic-${mechanic}`);
-  }
-  for (const platform of ['wechat', 'douyin-minigame', 'qq', 'taptap', 'xiaohongshu', 'douyin', 'itch', 'telegram', 'playable-ad']) assert.ok(gamePublishPlatformTag(platform), platform);
-  assert.equal(gamePublishPlatformTag('douyin-minigame'), 'platform-douyin');
-  assert.equal(gamePublishPlatformTag('douyin'), 'platform-douyin-interactive');
-  assert.deepEqual(gameTrendRegionTags('jp-kr'), ['region-jp', 'region-kr']);
-  assert.deepEqual(gameTrendRegionTags('h5'), ['platform-web']);
-  assert.equal(gameGenreTag('other'), null);
-  assert.deepEqual(normalizeGameTags(['stage-build', 'nope', 'type-trend', 'stage-build', 7]), ['type-trend', 'stage-build']);
-});
-
-test('community tags are derived deterministically from existing fields and merged with hand-added tags', () => {
-  const post = item({ type: 'earnings', gamePlatform: 'wechat', region: 'cn', genre: 'puzzle', topicId: 'wechat-minigame-money', selfReported: true });
-  assert.deepEqual(deriveCommunityItemTags(post), ['type-earnings', 'platform-wechat', 'region-cn', 'genre-puzzle', 'stage-monetize', 'signal-hot', 'signal-self-reported']);
-  assert.deepEqual(deriveCommunityItemTags(post), deriveCommunityItemTags({ ...post }));
-  // Unknown values add no tag instead of inventing one.
-  assert.deepEqual(deriveCommunityItemTags(item({ type: 'trend', region: 'zz', genre: 'other', signal: 'evergreen' })), ['type-trend', 'platform-web', 'signal-evergreen']);
-  assert.deepEqual(deriveCommunityItemTags(item({ type: 'trend', topicId: 'ai-built-overnight' })).filter(id => /^(?:build|stage)-/.test(id)), ['build-ai-generated', 'stage-build']);
-  const tagged = item({ type: 'howto', tags: ['monetization-ads', 'type-howto', 'stage-launch', 'unknown-tag'] });
-  assert.deepEqual(communityItemTags(tagged), ['type-howto', 'platform-web', 'region-us', 'monetization-ads', 'stage-launch', 'signal-hot']);
-  assert.deepEqual(invalidCommunityItemTags(tagged), ['unknown-tag']);
-  assert.deepEqual(invalidCommunityItemTags(item({})), []);
-});
-
-test('the shipped feed only carries known hand-added tags', () => {
-  for (const entry of shipped) assert.deepEqual(invalidCommunityItemTags(entry), [], entry.id);
-});
-
-test('community search filters, pages and ranks with the Community tab logic', () => {
-  const items = [
-    item({ id: 'a', type: 'earnings', gamePlatform: 'wechat', region: 'cn', publishedAt: '2026-11-30', topicId: 'wechat-minigame-money', title: { en: 'Merge puzzle ad revenue', 'zh-CN': '合成小游戏广告收入' }, engagement: { likes: 5, views: null, comments: 10, readAt: '2026-12-02' }, selfReported: true, tags: ['monetization-ads'] }),
-    item({ id: 'b', type: 'platform', gamePlatform: 'steam', region: 'global', publishedAt: '2026-11-20', topicId: 'steam-rules', signal: 'official', engagement: { likes: 100, views: 9000, comments: 1, readAt: '2026-12-02' } }),
-    item({ id: 'c', type: 'howto', gamePlatform: 'wechat', region: 'cn', publishedAt: '2026-10-01', topicId: 'china-licence-filing', signal: 'evergreen' }),
-    item({ id: 'hidden', verified: false }),
-  ];
-  const all = searchCommunityFeed({}, items);
-  assert.equal(all.view, 'posts');
-  assert.deepEqual(all.items.map(post => post.id), ['a', 'b', 'c']);
-  assert.equal(all.notice, COMMUNITY_FEED_NOTICE);
-  assert.deepEqual(all.dataSource, { kind: 'bundled', itemCount: 3, updatedAt: null });
-  const first = all.items[0];
-  assert.deepEqual(Object.keys(first).sort(), ['engagement', 'gamePlatform', 'genre', 'heat', 'id', 'keyPoints', 'lang', 'publishedAt', 'region', 'selfReported', 'sourceName', 'sourceType', 'sourceUrl', 'summary', 'tags', 'title', 'topic', 'topicId', 'type']);
-  assert.equal(first.topic?.['zh-CN'], communityTopics['wechat-minigame-money']['zh-CN']);
-  assert.equal(first.heat, 350);
-
-  assert.deepEqual(searchCommunityFeed({ gamePlatform: 'wechat' }, items).items.map(post => post.id), ['a', 'c']);
-  assert.deepEqual(searchCommunityFeed({ type: 'platform' }, items).items.map(post => post.id), ['b']);
-  assert.deepEqual(searchCommunityFeed({ region: 'cn', since: '2026-11-01' }, items).items.map(post => post.id), ['a']);
-  assert.deepEqual(searchCommunityFeed({ until: '2026-11-20' }, items).items.map(post => post.id), ['b', 'c']);
-  assert.deepEqual(searchCommunityFeed({ topicId: 'steam-rules' }, items).items.map(post => post.id), ['b']);
-  assert.deepEqual(searchCommunityFeed({ tags: ['monetization-ads', 'platform-wechat'] }, items).items.map(post => post.id), ['a']);
-  assert.deepEqual(searchCommunityFeed({ tags: ['stage-launch'] }, items).items.map(post => post.id), ['c']);
-  // Every word must match; titles, topic names and tag names are searched in both languages.
-  assert.deepEqual(searchCommunityFeed({ query: 'MERGE revenue' }, items).items.map(post => post.id), ['a']);
-  assert.deepEqual(searchCommunityFeed({ query: '广告' }, items).items.map(post => post.id), ['a']);
-  assert.deepEqual(searchCommunityFeed({ query: '备案' }, items).items.map(post => post.id), ['c']);
-  assert.deepEqual(searchCommunityFeed({ query: 'merge steam' }, items).items, []);
-  const pointed = [...items, item({ id: 'd', keyPoints: { en: ['Rewarded ads paid for the servers'], 'zh-CN': ['激励视频广告覆盖了服务器成本'] } })];
-  assert.deepEqual(searchCommunityFeed({ query: '服务器' }, pointed).items.map(post => [post.id, post.keyPoints?.en[0]]), [['d', 'Rewarded ads paid for the servers']]);
-
-  const page = searchCommunityFeed({ limit: 2 }, items);
-  assert.deepEqual([page.total, page.items.length, page.nextOffset], [3, 2, 2]);
-  const rest = searchCommunityFeed({ limit: 2, offset: 2 }, items);
-  assert.deepEqual([rest.items.map(post => post.id), rest.nextOffset], [['c'], null]);
-
-  const hot = searchCommunityFeed({ view: 'hot_posts' }, items);
-  assert.deepEqual(hot.items.map(post => [post.rank, post.id]), communityHotPosts(items).map((post, index) => [index + 1, post.id]));
-  assert.deepEqual(hot.items.map(post => post.id), ['b', 'a']);
-  const topics = searchCommunityFeed({ view: 'hot_topics' }, items);
-  assert.deepEqual(topics.topics.map(topic => [topic.id, topic.heat, topic.postCount, topic.lead.id]), communityHotTopics(items).map(topic => [topic.id, topic.heat, topic.count, topic.lead.id]));
-
-  const vocabulary = searchCommunityFeed({ view: 'tags' }, items);
-  assert.equal(vocabulary.dimensions.length, gameTagDimensions.length);
-  assert.equal(vocabulary.dimensions.flatMap(dimension => dimension.tags).find(tag => tag.id === 'platform-wechat')?.postCount, 2);
-  assert.deepEqual(vocabulary.gamePlatforms, [{ id: 'wechat', postCount: 2 }, { id: 'steam', postCount: 1 }]);
-
-  assert.equal(searchCommunityFeed({ id: 'b' }, items).post.id, 'b');
-  for (const [query, field] of [[{ tags: ['nope'] }, 'tags'], [{ topicId: 'nope' }, 'topicId'], [{ id: 'hidden' }, 'id'], [{ since: 'yesterday' }, 'since']] as const) {
-    assert.throws(() => searchCommunityFeed(query, items), (error: unknown) => error instanceof CommunityFeedQueryError && error.field === field);
-  }
-});
-
-test('openmotion_game_community is a read-only tool that serves the shipped feed', async () => {
-  assert.deepEqual(tool.annotations, { readOnlyHint: true, openWorldHint: false });
-  for (const promise of ['sourceUrl', 'selfReported', 'never a promise of earnings', 'original art, names and levels', 'never fetches a page']) assert.ok(tool.description.includes(promise), promise);
-  validateInput(tool.inputSchema, normalizeToolInput(tool.inputSchema, {}));
-  validateInput(tool.inputSchema, { view: 'hot_posts', gamePlatform: 'wechat', type: 'earnings', region: 'cn', tags: ['monetization-ads'], since: '2026-11-01', until: '2026-12-01', days: 7, limit: 5, offset: 0, query: 'ad' });
-  for (const bad of [{ view: 'post' }, { gamePlatform: 'xbox' }, { limit: 0 }, { limit: 51 }, { since: '2026/11/01' }, { tags: ['Not A Tag'] }, { write: true }]) assert.throws(() => validateInput(tool.inputSchema, bad), JSON.stringify(bad));
-
+async function fixture(run: (workspace: string) => Promise<void>) {
   const workspace = await mkdtemp(path.join(tmpdir(), 'openmotion-community-'));
-  try {
-    const shown = shipped.filter(isDisplayableCommunityItem);
-    const listed = await dispatchGameTool('openmotion_game_community', { limit: 50 }, workspace) as any;
-    assert.equal(listed.total, shown.length);
-    assert.equal(listed.dataSource.itemCount, shown.length);
-    for (const post of listed.items) {
-      assert.match(post.sourceUrl, /^https:\/\//, post.id);
-      assert.ok(post.title.en && post.title['zh-CN'] && post.summary.en && post.summary['zh-CN'], post.id);
-      assert.ok(post.tags.includes(`type-${post.type}`) && post.tags.includes(`platform-${post.gamePlatform}`), post.id);
-      assert.equal(post.images, undefined);
-      assert.equal(post.excerpt, undefined);
+  try { await run(workspace); } finally { await rm(workspace, { recursive: true, force: true }); }
+}
+const item = (id = 'post', publishedAt = '2026-12-01') => ({
+  id, type: 'howto', sourceUrl: 'https://example.invalid/post', publishedAt,
+  verified: true, title: { en: 'A community post', 'zh-CN': '一条社区帖子' }, summary: { en: 'A verified summary', 'zh-CN': '核实过的摘要' },
+  sourceName: 'Example', sourceSite: 'official', sourceType: 'official', gamePlatform: 'web', region: 'global',
+});
+const statePath = (workspace: string) => path.join(workspace, '.community-state.json');
+const persistedViewer = (liked: string[] = [], reactions: Record<string, string[]> = {}) => ({
+  liked, reactions, follows: { communities: [], topics: [] }, updatedAt: '2026-12-01T00:00:00.000Z',
+});
+
+async function route(workspace: string, method: string, endpoint: string, body?: unknown, raw?: string) {
+  const request = Readable.from([raw ?? JSON.stringify(body ?? {})]) as IncomingMessage;
+  request.method = method;
+  let status = 0;
+  let result: any;
+  let bodyLimit: number | undefined;
+  const headers: Record<string, string> = {};
+  const response = {
+    setHeader(name: string, value: string) { headers[name] = value; },
+    writeHead(code: number, values: Record<string, string>) { status = code; Object.assign(headers, values); },
+    end(value: string) { result = JSON.parse(value); },
+  } as unknown as ServerResponse;
+  const handled = await gameHttp(request, response, new URL(endpoint, 'http://localhost'), workspace, async (req, maxBytes) => {
+    bodyLimit = maxBytes;
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      const bytes = Buffer.from(chunk);
+      size += bytes.length;
+      if (size > maxBytes!) throw new Error('Payload too large');
+      chunks.push(bytes);
     }
-    const wechat = await dispatchGameTool('motion_game_community', { gamePlatform: 'wechat', limit: 50 }, workspace) as any;
-    assert.deepEqual(wechat.items.map((post: any) => post.id), shown.filter(entry => entry.gamePlatform === 'wechat').sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).map(entry => entry.id));
-    const hot = await dispatchGameTool('openmotion_game_community', { view: 'hot_posts' }, workspace) as any;
-    assert.deepEqual(hot.items.map((post: any) => post.id), communityHotPosts(shipped).map(entry => entry.id));
-    const topics = await dispatchGameTool('openmotion_game_community', { view: 'hot_topics' }, workspace) as any;
-    assert.deepEqual(topics.topics.map((topic: any) => topic.id), communityHotTopics(shipped).map(topic => topic.id));
-    await assert.rejects(dispatchGameTool('openmotion_game_community', { tags: ['nope'] }, workspace), (error: any) => error.code === 'INVALID_ARGUMENT' && error.status === 400);
-    await assert.rejects(dispatchGameTool('openmotion_game_community', { id: 'no-such-post' }, workspace), (error: any) => error.code === 'NOT_FOUND' && error.status === 404);
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  });
+  assert.equal(handled, true);
+  return { status, body: result, headers, bodyLimit };
+}
 
-    // The full MCP path: discovery lists it, the host authorizes it as read-only, and the result is structured.
-    const store = new WorkspaceStore(workspace);
-    let authorized = false;
-    const reply = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'openmotion_game_community', arguments: { query: 'steam', limit: 3 } } }, store, mcpRegistry('phase1'), undefined, undefined, {
-      authorizeToolCall: listedTool => { authorized = true; assert.equal(listedTool.annotations?.readOnlyHint, true); },
-      callPhase1: async payload => dispatchGameTool(payload.name, payload.arguments, workspace),
-    });
-    assert(authorized);
-    assert.notEqual(reply.result.isError, true);
-    assert.equal(reply.result.structuredContent.view, 'posts');
-    assert.ok(reply.result.structuredContent.items.length > 0 && reply.result.structuredContent.items.length <= 3);
-    assert.deepEqual(JSON.parse(reply.result.content[0].text), reply.result.structuredContent);
+async function bundledItem() {
+  return (await new CommunityFeedLoader().load()).items[0].id;
+}
 
-    // The OpenDesign kernel reaches the same query through its catalog.
-    const options = { origin: 'http://127.0.0.1', importAssets: async () => ({}) };
-    const catalog = await dispatchCatalogQuery(store, { kind: 'community', action: 'search', query: 'steam', limit: 3 } as any, options) as any;
-    assert.equal(catalog.kind, 'community');
-    assert.deepEqual(catalog.items, reply.result.structuredContent.items);
-    assert.equal(catalog.nextCursor, catalog.nextOffset === null ? null : String(catalog.nextOffset));
-    const filtered = await dispatchCatalogQuery(store, { kind: 'community', action: 'list', filters: { view: 'hot_topics', gamePlatform: 'roblox' } } as any, options) as any;
-    assert.equal(filtered.view, 'hot_topics');
-    const one = await dispatchCatalogQuery(store, { kind: 'community', action: 'get', id: listed.items[0].id } as any, options) as any;
-    assert.equal(one.post.id, listed.items[0].id);
-  } finally {
-    await rm(workspace, { recursive: true, force: true });
+test('bundled snapshot loads its array shape, validates items and sorts newest first', async () => {
+  const raw = JSON.parse(await readFile(new URL('../shared/game-community-feed.json', import.meta.url), 'utf8'));
+  assert.ok(Array.isArray(raw));
+  const feed = await new CommunityFeedLoader().load();
+  assert.equal(feed.source, 'bundled');
+  assert.ok(feed.items.length > 0);
+  assert.deepEqual(feed.items, parseCommunityFeed(raw));
+  assert.equal(new Set(feed.items.map(entry => entry.id)).size, feed.items.length);
+  assert.ok(Number.isFinite(Date.parse(feed.generatedAt)));
+  for (let index = 1; index < feed.items.length; index++) {
+    assert.ok(Date.parse(feed.items[index - 1].publishedAt) >= Date.parse(feed.items[index].publishedAt));
   }
 });
+
+test('feed drops invalid fields, invalid calendar dates and duplicates while preserving authored fields', () => {
+  const valid = item('old', '2026-01-01');
+  const invalid = [null, {}, { ...valid, id: 1 }, { ...valid, type: 'unknown' },
+    { ...valid, sourceUrl: 'http://example.invalid' }, { ...valid, verified: false },
+    { ...valid, publishedAt: '2026-02-30' }, { ...valid, publishedAt: '12/01/2026' },
+    { ...valid, title: {} }, { ...valid, summary: { en: 1 } }, { ...valid, title: { en: 'English only' } },
+    { ...valid, region: undefined }, { ...valid, gamePlatform: '' }, { ...valid, sourceType: 'rumour' },
+    // Studio shows YYYY-MM-DD dates only, so the server serves only those.
+    item('timestamped', '2026-12-01T00:00:00Z')];
+  assert.deepEqual(parseCommunityFeed([valid, ...invalid, { ...valid, summary: { en: 'duplicate', 'zh-CN': '重复' } }, item('new', '2026-12-01')]),
+    [item('new', '2026-12-01'), valid]);
+  assert.equal(parseCommunityFeed({ items: [valid] }), null);
+});
+
+test('bundled cache expires after five minutes and filters invalid snapshot entries', t => fixture(async workspace => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const snapshot = path.join(workspace, 'feed.json');
+  await writeFile(snapshot, JSON.stringify([item(), { ...item('bad'), verified: false }]));
+  const loader = new CommunityFeedLoader(snapshot);
+  assert.deepEqual((await loader.load()).items.map(entry => entry.id), ['post']);
+  await writeFile(snapshot, JSON.stringify([item('updated')]));
+  assert.equal((await loader.load()).items[0].id, 'post');
+  now += 300001;
+  assert.equal((await loader.load()).items[0].id, 'updated');
+}));
+
+test('remote success uses HTTPS with no redirects, deduplicates in-flight requests and caches for five minutes', async t => {
+  process.env.OPENGAME_COMMUNITY_FEED_URL = 'https://community.invalid/feed.json';
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    calls++;
+    assert.equal(url, process.env.OPENGAME_COMMUNITY_FEED_URL);
+    assert.equal(options.redirect, 'error');
+    assert.ok(options.signal instanceof AbortSignal);
+    return new Response(JSON.stringify([item('remote'), { ...item('bad'), verified: false }]));
+  });
+  const loader = new CommunityFeedLoader();
+  const feeds = await Promise.all(Array.from({ length: 8 }, () => loader.load()));
+  assert.equal(calls, 1);
+  for (const feed of feeds) {
+    assert.equal(feed.source, 'remote');
+    assert.deepEqual(feed.items, [item('remote')]);
+  }
+  await loader.load();
+  assert.equal(calls, 1);
+  now += 300001;
+  await loader.load();
+  assert.equal(calls, 2);
+});
+
+test('remote failure falls back and is negatively cached for one minute before recovery', async t => {
+  process.env.OPENGAME_COMMUNITY_FEED_URL = 'https://community.invalid/failing.json';
+  let now = 1000;
+  let fail = true;
+  let calls = 0;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    if (fail) throw new Error('Offline');
+    return new Response(JSON.stringify([item('recovered')]));
+  });
+  const loader = new CommunityFeedLoader();
+  assert.equal((await loader.load()).source, 'bundled');
+  fail = false;
+  assert.equal((await loader.load()).source, 'bundled');
+  assert.equal(calls, 1);
+  now += 60001;
+  assert.equal((await loader.load()).items[0].id, 'recovered');
+  assert.equal(calls, 2);
+});
+
+test('unsafe remote URLs never fetch and remote URL changes bypass unrelated caches', async t => {
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return new Response(JSON.stringify([item('remote')])); });
+  const loader = new CommunityFeedLoader();
+  for (const url of ['http://example.invalid', 'https://user:password@example.invalid', 'https://example.invalid:444/feed', 'invalid']) {
+    process.env.OPENGAME_COMMUNITY_FEED_URL = url;
+    assert.equal((await loader.load()).source, 'bundled');
+  }
+  assert.equal(calls, 0);
+  for (const url of ['https://one.invalid/feed', 'https://two.invalid/feed']) {
+    process.env.OPENGAME_COMMUNITY_FEED_URL = url;
+    assert.equal((await loader.load()).source, 'remote');
+  }
+  assert.equal(calls, 2);
+});
+
+test('remote HTTP errors, bad JSON, wrong shape and oversized declared or streamed bodies fall back', async t => {
+  process.env.OPENGAME_COMMUNITY_FEED_URL = 'https://community.invalid/bad.json';
+  const responses = [
+    () => new Response('', { status: 302, headers: { location: 'https://other.invalid' } }),
+    () => new Response('', { status: 503 }),
+    () => new Response('{'),
+    () => new Response(JSON.stringify({ items: [item()] })),
+    () => new Response('[]', { headers: { 'content-length': String(8 * 1024 * 1024 + 1) } }),
+    () => new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(new Uint8Array(8 * 1024 * 1024));
+      controller.enqueue(new Uint8Array(1));
+      controller.close();
+    } })),
+  ];
+  for (const response of responses) {
+    t.mock.method(globalThis, 'fetch', async () => response());
+    assert.equal((await new CommunityFeedLoader().load()).source, 'bundled');
+  }
+});
+
+test('missing bundled snapshot produces an explicit server error', () => fixture(async workspace => {
+  await assert.rejects(new CommunityFeedLoader(path.join(workspace, 'missing.json')).load(), { status: 503 });
+}));
+
+test('likes are idempotent, totals aggregate viewers and writes survive reload', () => fixture(async workspace => {
+  const store = new CommunityStore(workspace);
+  assert.deepEqual(await store.snapshot('one'), { totals: {}, viewer: { liked: [], reactions: {}, follows: { communities: [], topics: [] } } });
+  assert.deepEqual(await store.like('one', 'post', true), { itemId: 'post', liked: true, likes: 1 });
+  assert.equal((await store.like('one', 'post', true)).likes, 1);
+  assert.equal((await store.like('two', 'post', true)).likes, 2);
+  assert.equal((await store.like('one', 'post', false)).likes, 1);
+  assert.equal((await store.like('one', 'post', false)).likes, 1);
+  const reloaded = new CommunityStore(workspace);
+  assert.deepEqual((await reloaded.snapshot('two')).viewer.liked, ['post']);
+  assert.equal((await reloaded.snapshot('one')).totals.post.likes, 1);
+  await reloaded.like('two', 'post', false);
+  assert.deepEqual((await reloaded.snapshot('two')).totals, {});
+  const saved = JSON.parse(await readFile(statePath(workspace), 'utf8'));
+  assert.equal(saved.version, 1);
+  assert.ok(Number.isFinite(Date.parse(saved.viewers.one.updatedAt)));
+  assert.equal((await readdir(workspace)).filter(name => name.endsWith('.tmp')).length, 0);
+}));
+
+test('concurrent likes and reactions preserve all viewers and share real totals', () => fixture(async workspace => {
+  const store = new CommunityStore(workspace);
+  await Promise.all(Array.from({ length: 20 }, (_, index) => store.like(`viewer-${index}`, 'post', true)));
+  await Promise.all(Array.from({ length: 20 }, (_, index) => store.react(`viewer-${index}`, 'post', 'fire', true)));
+  const { totals } = await store.snapshot('viewer-0');
+  assert.deepEqual(totals.post, { likes: 20, reactions: { fire: 20 } });
+}));
+
+test('reactions validate IDs, are idempotent and remove empty totals', () => fixture(async workspace => {
+  const store = new CommunityStore(workspace);
+  for (const reaction of ['love', 'unicorn', 'mindblown', 'hands', 'fire', 'money']) {
+    const result = await store.react('one', 'post', reaction, true);
+    assert.equal(result.reactions[reaction], 1);
+    assert.equal((await store.react('one', 'post', reaction, true)).reactions[reaction], 1);
+  }
+  assert.equal((await store.react('two', 'post', 'love', true)).reactions.love, 2);
+  assert.equal((await store.react('one', 'post', 'love', false)).reactions.love, 1);
+  assert.equal((await store.react('one', 'post', 'love', false)).reactions.love, 1);
+  assert.throws(() => store.react('one', 'post', 'invalid', true), { status: 400 });
+  for (const reaction of ['unicorn', 'mindblown', 'hands', 'fire', 'money']) await store.react('one', 'post', reaction, false);
+  await store.react('two', 'post', 'love', false);
+  assert.deepEqual((await store.snapshot('one')).totals, {});
+  assert.deepEqual((await store.snapshot('one')).viewer.reactions, {});
+}));
+
+test('arbitrary feed IDs remain data rather than object prototype keys', () => fixture(async workspace => {
+  const store = new CommunityStore(workspace);
+  for (const id of ['__proto__', 'constructor', 'toString']) {
+    await store.like('one', id, true);
+    assert.equal((await store.react('one', id, 'love', true)).reactions.love, 1);
+    assert.equal((await store.snapshot('one')).totals[id].likes, 1);
+  }
+  assert.equal((await new CommunityStore(workspace).snapshot('one')).totals.__proto__.likes, 1);
+}));
+
+test('follows validate array size and identifier syntax, deduplicate and replace', () => fixture(async workspace => {
+  const store = new CommunityStore(workspace);
+  assert.deepEqual(await store.follow('one', { communities: ['A.b_1-x', 'A.b_1-x'], topics: ['topic'] }), { communities: ['A.b_1-x'], topics: ['topic'] });
+  await store.follow('one', { communities: [], topics: ['new'] });
+  assert.deepEqual((await new CommunityStore(workspace).snapshot('one')).viewer.follows, { communities: [], topics: ['new'] });
+  for (const bad of [null, {}, { communities: 'bad', topics: [] }, { communities: [], topics: [null] },
+    ...['', '-bad', 'a b', 'a/b', 'a'.repeat(65)].map(id => ({ communities: [id], topics: [] })),
+    { communities: Array.from({ length: 201 }, (_, index) => `a${index}`), topics: [] }]) {
+    assert.throws(() => store.follow('one', bad), { status: 400 });
+  }
+  await store.follow('one', { communities: Array.from({ length: 200 }, (_, index) => `a${index}`), topics: ['a'.repeat(64)] });
+}));
+
+test('likes and individual reaction assignments are capped at 2000 without applying rejected writes', () => fixture(async workspace => {
+  const liked = Array.from({ length: 2000 }, (_, index) => `post-${index}`);
+  const reactions = Object.fromEntries(Array.from({ length: 1000 }, (_, index) => [`post-${index}`, ['love', 'fire']]));
+  await writeFile(statePath(workspace), JSON.stringify({ version: 1, viewers: { local: persistedViewer(liked, reactions) } }));
+  const store = new CommunityStore(workspace);
+  assert.equal((await store.like('local', 'post-0', true)).liked, true);
+  assert.equal((await store.react('local', 'post-0', 'love', true)).mine.length, 2);
+  for (const operation of [() => store.like('local', 'overflow', true), () => store.react('local', 'post-0', 'money', true), () => store.react('local', 'overflow', 'love', true)]) {
+    await assert.rejects(operation(), { status: 409, code: 'COMMUNITY_STATE_FULL' });
+  }
+  const saved = JSON.parse(await readFile(statePath(workspace), 'utf8'));
+  assert.equal(saved.viewers.local.liked.length, 2000);
+  assert.equal(saved.viewers.local.reactions.overflow, undefined);
+  await store.like('local', 'post-0', false);
+  await store.like('local', 'replacement', true);
+  await store.react('local', 'post-0', 'fire', false);
+  await store.react('local', 'replacement', 'fire', true);
+}));
+
+test('corrupt JSON and invalid schemas are backed up before starting with empty state', () => fixture(async workspace => {
+  for (const content of ['{bad json', JSON.stringify({ version: 2, viewers: {} }), JSON.stringify({ version: 1, viewers: { local: { liked: 'invalid' } } })]) {
+    await writeFile(statePath(workspace), content);
+    const store = new CommunityStore(workspace);
+    assert.deepEqual((await store.snapshot('local')).totals, {});
+    await store.like('local', 'recovered', true);
+    const backups = (await readdir(workspace)).filter(name => name.startsWith('.community-state.json.corrupt-'));
+    assert.ok((await Promise.all(backups.map(name => readFile(path.join(workspace, name), 'utf8')))).includes(content));
+    assert.equal((await new CommunityStore(workspace).snapshot('local')).totals.recovered.likes, 1);
+  }
+}));
+
+test('state file, workspace and ancestor symlinks are refused, including after a cached read', () => fixture(async workspace => {
+  const target = path.join(workspace, 'target.json');
+  await writeFile(target, '{}');
+  const store = new CommunityStore(workspace);
+  await store.snapshot('local');
+  await symlink(target, statePath(workspace));
+  await assert.rejects(store.like('local', 'post', true), /Symlink/);
+  await assert.rejects(store.snapshot('local'), /Symlink/);
+  assert.equal(await readFile(target, 'utf8'), '{}');
+  await rm(statePath(workspace));
+  const real = path.join(workspace, 'real');
+  const link = path.join(workspace, 'link');
+  await mkdir(path.join(real, 'nested'), { recursive: true });
+  await symlink(real, link, 'dir');
+  await assert.rejects(new CommunityStore(link).snapshot('local'), /Symlink/);
+  await assert.rejects(new CommunityStore(path.join(link, 'nested')).snapshot('local'), /Symlink/);
+}));
+
+test('viewer IDs hash stable signed-in account IDs, survive session rotation and fall back locally', () => fixture(async workspace => {
+  process.env.MOTION_ACCOUNT_DIR = path.join(workspace, 'account');
+  const credentials = path.join(process.env.MOTION_ACCOUNT_DIR, 'credentials');
+  await mkdir(credentials, { recursive: true });
+  assert.equal(await communityViewerId(workspace), 'local');
+  const profile = { controlKey: 'test-control', controlKeyId: 'test-key-id', runtimeKey: 'test-runtime', user: { id: 'account-id', email: 'private@example.invalid' } };
+  const save = async (value: unknown) => writeFile(path.join(credentials, 'config.json'), JSON.stringify({ profiles: { prod: value } }));
+  await save(profile);
+  await writeFile(path.join(process.env.MOTION_ACCOUNT_DIR, 'session.json'), JSON.stringify({ id: 'session-one' }));
+  const viewer = await communityViewerId(workspace);
+  assert.match(viewer, /^account-[a-f0-9]{64}$/);
+  await writeFile(path.join(process.env.MOTION_ACCOUNT_DIR, 'session.json'), JSON.stringify({ id: 'session-two' }));
+  assert.equal(await communityViewerId(workspace), viewer);
+  await save({ ...profile, user: { id: 'other-account' } });
+  assert.notEqual(await communityViewerId(workspace), viewer);
+  await save({ ...profile, pendingLogin: true });
+  assert.equal(await communityViewerId(workspace), 'local');
+  await save({ ...profile, runtimeKey: undefined });
+  assert.equal(await communityViewerId(workspace), 'local');
+  await new CommunityStore(workspace).like(viewer, 'post', true);
+  const saved = await readFile(statePath(workspace), 'utf8');
+  for (const privateValue of ['private@example.invalid', 'test-control', 'test-runtime', 'account-id']) assert.ok(!saved.includes(privateValue));
+}));
+
+test('both feed route prefixes reserve the namespace and never call game service.get', t => fixture(async workspace => {
+  const get = t.mock.method(gameProjectsFor(workspace), 'get', async () => { throw new Error('Community route treated as a game ID'); });
+  for (const prefix of ['/api/games', '/motion-api/games']) {
+    const result = await route(workspace, 'GET', `${prefix}/community-feed`);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.source, 'bundled');
+    assert.ok(result.body.items.length > 0);
+    // Shown totals carry every post's preset; recorded marks start empty.
+    assert.deepEqual(result.body.recorded, {});
+    const first = result.body.items[0];
+    assert.equal(result.body.totals[first.id].likes, (await bundledPreset(first.id)).likes);
+    assert.ok(result.body.totals[first.id].likes > 0);
+    assert.deepEqual(result.body.viewer, { liked: [], reactions: {}, follows: { communities: [], topics: [] } });
+    assert.equal(result.headers['Cache-Control'], 'no-store');
+    assert.equal((await route(workspace, 'GET', `${prefix}/community-follows`)).status, 200);
+  }
+  assert.equal(get.mock.callCount(), 0);
+}));
+
+test('HTTP like, reactions and follows implement their exact response shapes and persist viewer state', () => fixture(async workspace => {
+  const id = await bundledItem();
+  const preset = await bundledPreset(id);
+  const base = `/motion-api/games/community-feed/${encodeURIComponent(id)}`;
+  for (let index = 0; index < 2; index++) {
+    const result = await route(workspace, 'PUT', `${base}/like`, { liked: true });
+    assert.equal(result.status, 200);
+    assert.equal(result.bodyLimit, 4096);
+    assert.deepEqual(result.body, { itemId: id, liked: true, likes: preset.likes + 1, recordedLikes: 1 });
+  }
+  const reaction = await route(workspace, 'PUT', `${base}/reactions`, { reaction: 'fire', on: true });
+  assert.equal(reaction.status, 200);
+  assert.deepEqual(reaction.body, { itemId: id, mine: ['fire'], reactions: plus(preset.reactions, { fire: 1 }), recordedReactions: { fire: 1 } });
+  const follows = { communities: ['official'], topics: ['web'] };
+  assert.deepEqual((await route(workspace, 'PUT', '/api/games/community-follows', follows)).body, follows);
+  assert.deepEqual((await route(workspace, 'GET', '/motion-api/games/community-follows')).body, follows);
+  const feed = (await route(workspace, 'GET', '/api/games/community-feed')).body;
+  assert.deepEqual(feed.recorded, { [id]: { likes: 1, reactions: { fire: 1 } } });
+  assert.deepEqual(feed.totals[id], { likes: preset.likes + 1, reactions: plus(preset.reactions, { fire: 1 }) });
+  assert.deepEqual(feed.viewer, { liked: [id], reactions: { [id]: ['fire'] }, follows });
+  assert.deepEqual((await route(workspace, 'PUT', `${base}/like`, { liked: false })).body, { itemId: id, liked: false, likes: preset.likes, recordedLikes: 0 });
+  assert.deepEqual((await route(workspace, 'PUT', `${base}/reactions`, { reaction: 'fire', on: false })).body, { itemId: id, mine: [], reactions: preset.reactions, recordedReactions: {} });
+}));
+
+test('HTTP unknown items, malformed or oversized bodies, invalid fields and unsupported methods return JSON errors', () => fixture(async workspace => {
+  const id = await bundledItem();
+  for (const prefix of ['/api/games', '/motion-api/games']) {
+    const base = `${prefix}/community-feed/${encodeURIComponent(id)}`;
+    for (const action of ['like', 'reactions']) {
+      assert.equal((await route(workspace, 'PUT', `${prefix}/community-feed/unknown/${action}`, {})).status, 404);
+      for (const method of ['GET', 'POST', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']) {
+        const result = await route(workspace, method, `${base}/${action}`);
+        assert.equal(result.status, 405);
+        assert.equal(result.headers.Allow, 'PUT');
+        assert.equal(typeof result.body.error, 'string');
+      }
+      assert.equal((await route(workspace, 'PUT', `${base}/${action}`, undefined, '{')).status, 400);
+      assert.equal((await route(workspace, 'PUT', `${base}/${action}`, { value: 'x'.repeat(4096) })).status, 400);
+    }
+    for (const bad of [null, [], {}, { liked: 'true' }, { liked: 1 }]) {
+      assert.equal((await route(workspace, 'PUT', `${base}/like`, bad)).status, 400);
+    }
+    for (const bad of [{ reaction: 'invalid', on: true }, { reaction: 'fire', on: 'true' }, { on: true }, null]) {
+      assert.equal((await route(workspace, 'PUT', `${base}/reactions`, bad)).status, 400);
+    }
+    for (const method of ['PUT', 'POST', 'DELETE', 'HEAD', 'OPTIONS']) assert.equal((await route(workspace, method, `${prefix}/community-feed`)).status, 405);
+    for (const method of ['POST', 'DELETE', 'HEAD', 'OPTIONS']) assert.equal((await route(workspace, method, `${prefix}/community-follows`)).status, 405);
+    assert.equal((await route(workspace, 'PUT', `${prefix}/community-follows`, { communities: ['a/b'], topics: [] })).status, 400);
+    assert.equal((await route(workspace, 'PUT', `${prefix}/community-follows`, undefined, '{')).status, 400);
+    assert.equal((await route(workspace, 'GET', `${prefix}/community-feed/unknown`)).status, 404);
+    assert.equal((await route(workspace, 'GET', `${prefix}/community-follows/unknown`)).status, 404);
+  }
+}));
+
+test('HTTP capacity errors expose COMMUNITY_STATE_FULL and anonymous cloud writes remain functional', t => fixture(async workspace => {
+  const mode = process.env.MOTION_DEPLOYMENT_MODE;
+  t.after(() => { if (mode === undefined) delete process.env.MOTION_DEPLOYMENT_MODE; else process.env.MOTION_DEPLOYMENT_MODE = mode; });
+  process.env.MOTION_DEPLOYMENT_MODE = 'cloud';
+  const id = await bundledItem();
+  await writeFile(statePath(workspace), JSON.stringify({ version: 1, viewers: { local: persistedViewer(Array.from({ length: 2000 }, (_, index) => `old-${index}`)) } }));
+  const result = await route(workspace, 'PUT', `/api/games/community-feed/${encodeURIComponent(id)}/like`, { liked: true });
+  assert.equal(result.status, 409);
+  assert.equal(result.body.code, 'COMMUNITY_STATE_FULL');
+  assert.equal((await route(workspace, 'PUT', '/api/games/community-follows', { communities: ['cloud'], topics: [] })).status, 200);
+}));
+
+test('HTTP viewers stay separate across accounts while totals combine their likes', () => fixture(async workspace => {
+  process.env.MOTION_ACCOUNT_DIR = path.join(workspace, 'account');
+  const credentials = path.join(process.env.MOTION_ACCOUNT_DIR, 'credentials');
+  await mkdir(credentials, { recursive: true });
+  await writeFile(path.join(process.env.MOTION_ACCOUNT_DIR, 'session.json'), JSON.stringify({ id: 'active-session' }));
+  const signIn = async (id: string) => writeFile(path.join(credentials, 'config.json'), JSON.stringify({ profiles: { prod: {
+    controlKey: 'test-control', controlKeyId: 'test-key-id', runtimeKey: 'test-runtime', user: { id },
+  } } }));
+  const id = await bundledItem();
+  const like = `/api/games/community-feed/${encodeURIComponent(id)}/like`;
+  await signIn('account-one');
+  assert.equal((await route(workspace, 'PUT', like, { liked: true })).body.recordedLikes, 1);
+  await route(workspace, 'PUT', '/api/games/community-follows', { communities: ['one'], topics: [] });
+  await signIn('account-two');
+  let feed = (await route(workspace, 'GET', '/api/games/community-feed')).body;
+  assert.deepEqual(feed.viewer.liked, []);
+  assert.deepEqual(feed.viewer.follows, { communities: [], topics: [] });
+  assert.equal(feed.recorded[id].likes, 1);
+  assert.equal((await route(workspace, 'PUT', like, { liked: true })).body.recordedLikes, 2);
+  await signIn('account-one');
+  feed = (await route(workspace, 'GET', '/api/games/community-feed')).body;
+  assert.deepEqual(feed.viewer.liked, [id]);
+  assert.deepEqual(feed.viewer.follows.communities, ['one']);
+  assert.equal(feed.recorded[id].likes, 2);
+  await rm(path.join(process.env.MOTION_ACCOUNT_DIR, 'session.json'));
+  feed = (await route(workspace, 'GET', '/api/games/community-feed')).body;
+  assert.deepEqual(feed.viewer.liked, []);
+  assert.equal(feed.recorded[id].likes, 2);
+}));

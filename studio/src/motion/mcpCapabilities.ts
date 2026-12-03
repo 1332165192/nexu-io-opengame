@@ -49,7 +49,7 @@ export const animeOpeningScenario = {
 
 export const mcpScenarios = [animeOpeningScenario, {
   id: 'game-community-ideas', icon: 'fire-line', title: 'Find a game idea in community posts',
-  description: 'Search the Community tab from your Agent: who earned what, platform rules, publishing how-tos and what is trending, with tags for platform, monetization and stage. It reads the list bundled with this installation, so it works offline and never posts or fetches pages. Every result links the original post. Earnings may be the author\'s own claim and are not a promise.',
+  description: 'Search the Community tab from your Agent: who earned what, platform rules, publishing how-tos and what is trending, with tags for platform, monetization and stage. It reads the same list as the Community tab and never posts or opens pages. Every result links the original post. Earnings may be the author\'s own claim and are not a promise.',
   tools: ['openmotion_game_community', 'openmotion_game_create'],
   prompt: 'Before creating a game, use openmotion_game_community to look for ideas: show the hot posts, then search posts about WeChat Mini Games that mention ad revenue. Suggest three directions, each with the post title, why it fits and its sourceUrl, and say which numbers are self-reported. Take the ideas only and keep art, names and levels original. Wait for my choice before calling openmotion_game_create.',
 }, {

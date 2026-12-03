@@ -50,6 +50,7 @@
     "Liked (game community)": "已赞",
     "On the original": "原帖",
     "What people who make games are reading": "做游戏的人都在看",
+    "Earnings, platform programs, publishing tips and trends from around the world, updated daily.": "谁赚了多少、平台激励、上架经验和最近火的玩法，海内外内容每天更新。",
     "Open the community": "进入社区",
     "Back to the feed": "返回社区",
     "Read the original": "阅读原文",
@@ -65,7 +66,10 @@
     "On fire (game community)": "太火了",
     "Money maker (game community)": "能赚钱",
     "From the original · {name}": "摘自原文 · {name}",
-    "{label} · includes {count} from the original post": "{label} · 含原帖的 {count} 个"
+    "{label} · includes {count} from the original post": "{label} · 含原帖的 {count} 个",
+    "Includes {count} likes from the original post": "含原帖的 {count} 个赞",
+    "Original post: {url}": "原帖：{url}",
+    "Add a reaction": "添加表情"
   },
   "ja": {
     "Community (game community)": "コミュニティ",
@@ -118,6 +122,7 @@
     "Liked (game community)": "いいね済み",
     "On the original": "元の投稿",
     "What people who make games are reading": "ゲームを作る人が読んでいる話題",
+    "Earnings, platform programs, publishing tips and trends from around the world, updated daily.": "世界中の収益事例、プラットフォーム施策、公開のコツ、トレンドを毎日更新。",
     "Open the community": "コミュニティを開く",
     "Back to the feed": "フィードに戻る",
     "Read the original": "元の投稿を読む",
@@ -133,7 +138,10 @@
     "On fire (game community)": "熱い",
     "Money maker (game community)": "稼げる",
     "From the original · {name}": "元の投稿より · {name}",
-    "{label} · includes {count} from the original post": "{label} · 元の投稿の {count} 件を含む"
+    "{label} · includes {count} from the original post": "{label} · 元の投稿の {count} 件を含む",
+    "Includes {count} likes from the original post": "元の投稿のいいね {count} 件を含む",
+    "Original post: {url}": "元の投稿：{url}",
+    "Add a reaction": "リアクションを追加"
   },
   "ko": {
     "Community (game community)": "커뮤니티",
@@ -186,6 +194,7 @@
     "Liked (game community)": "좋아요 누름",
     "On the original": "원문",
     "What people who make games are reading": "게임을 만드는 사람들이 읽는 소식",
+    "Earnings, platform programs, publishing tips and trends from around the world, updated daily.": "전 세계의 수익 사례, 플랫폼 프로그램, 출시 팁, 트렌드를 매일 업데이트합니다.",
     "Open the community": "커뮤니티 열기",
     "Back to the feed": "피드로 돌아가기",
     "Read the original": "원문 읽기",
@@ -201,7 +210,10 @@
     "On fire (game community)": "핫해요",
     "Money maker (game community)": "돈 되네요",
     "From the original · {name}": "원문에서 발췌 · {name}",
-    "{label} · includes {count} from the original post": "{label} · 원문 {count}개 포함"
+    "{label} · includes {count} from the original post": "{label} · 원문 {count}개 포함",
+    "Includes {count} likes from the original post": "원문 좋아요 {count}개 포함",
+    "Original post: {url}": "원문: {url}",
+    "Add a reaction": "반응 추가"
   },
   "de": {
     "Community (game community)": "Community",
@@ -254,6 +266,7 @@
     "Liked (game community)": "Gefällt dir",
     "On the original": "Im Original",
     "What people who make games are reading": "Was Spielemacher gerade lesen",
+    "Earnings, platform programs, publishing tips and trends from around the world, updated daily.": "Einnahmen, Plattformprogramme, Veröffentlichungstipps und Trends aus aller Welt, täglich aktualisiert.",
     "Open the community": "Community öffnen",
     "Back to the feed": "Zurück zum Feed",
     "Read the original": "Original lesen",
@@ -269,7 +282,10 @@
     "On fire (game community)": "Heiß",
     "Money maker (game community)": "Bringt Geld",
     "From the original · {name}": "Aus dem Original · {name}",
-    "{label} · includes {count} from the original post": "{label} · enthält {count} vom Originalbeitrag"
+    "{label} · includes {count} from the original post": "{label} · enthält {count} vom Originalbeitrag",
+    "Includes {count} likes from the original post": "Enthält {count} Likes vom Originalbeitrag",
+    "Original post: {url}": "Originalbeitrag: {url}",
+    "Add a reaction": "Reaktion hinzufügen"
   },
   "fr": {
     "Community (game community)": "Communauté",
@@ -322,6 +338,7 @@
     "Liked (game community)": "Aimé",
     "On the original": "Sur l’original",
     "What people who make games are reading": "Ce que lisent les créateurs de jeux",
+    "Earnings, platform programs, publishing tips and trends from around the world, updated daily.": "Revenus, programmes des plateformes, conseils de publication et tendances du monde entier, mis à jour chaque jour.",
     "Open the community": "Ouvrir la communauté",
     "Back to the feed": "Retour au fil",
     "Read the original": "Lire l’original",
@@ -337,7 +354,10 @@
     "On fire (game community)": "Ça chauffe",
     "Money maker (game community)": "Ça rapporte",
     "From the original · {name}": "Extrait de l’original · {name}",
-    "{label} · includes {count} from the original post": "{label} · dont {count} de la publication d’origine"
+    "{label} · includes {count} from the original post": "{label} · dont {count} de la publication d’origine",
+    "Includes {count} likes from the original post": "Dont {count} mentions J’aime de la publication d’origine",
+    "Original post: {url}": "Publication d’origine : {url}",
+    "Add a reaction": "Ajouter une réaction"
   },
   "ru": {
     "Community (game community)": "Сообщество",
@@ -390,6 +410,7 @@
     "Liked (game community)": "Понравилось",
     "On the original": "В оригинале",
     "What people who make games are reading": "Что читают те, кто делает игры",
+    "Earnings, platform programs, publishing tips and trends from around the world, updated daily.": "Заработок, программы платформ, советы по публикации и тренды со всего мира — обновляется ежедневно.",
     "Open the community": "Открыть сообщество",
     "Back to the feed": "Назад к ленте",
     "Read the original": "Читать оригинал",
@@ -405,7 +426,10 @@
     "On fire (game community)": "Огонь",
     "Money maker (game community)": "Приносит деньги",
     "From the original · {name}": "Из оригинала · {name}",
-    "{label} · includes {count} from the original post": "{label} · включая {count} из оригинала"
+    "{label} · includes {count} from the original post": "{label} · включая {count} из оригинала",
+    "Includes {count} likes from the original post": "Включая {count} лайков из оригинала",
+    "Original post: {url}": "Оригинал: {url}",
+    "Add a reaction": "Добавить реакцию"
   },
   "es": {
     "Community (game community)": "Comunidad",
@@ -458,6 +482,7 @@
     "Liked (game community)": "Te gusta",
     "On the original": "En el original",
     "What people who make games are reading": "Lo que leen quienes crean juegos",
+    "Earnings, platform programs, publishing tips and trends from around the world, updated daily.": "Ingresos, programas de plataformas, consejos de publicación y tendencias de todo el mundo, actualizados a diario.",
     "Open the community": "Abrir la comunidad",
     "Back to the feed": "Volver al feed",
     "Read the original": "Leer el original",
@@ -473,7 +498,10 @@
     "On fire (game community)": "Fuego",
     "Money maker (game community)": "Da dinero",
     "From the original · {name}": "Del original · {name}",
-    "{label} · includes {count} from the original post": "{label} · incluye {count} de la publicación original"
+    "{label} · includes {count} from the original post": "{label} · incluye {count} de la publicación original",
+    "Includes {count} likes from the original post": "Incluye {count} me gusta de la publicación original",
+    "Original post: {url}": "Publicación original: {url}",
+    "Add a reaction": "Añadir reacción"
   },
   "pt-BR": {
     "Community (game community)": "Comunidade",
@@ -526,6 +554,7 @@
     "Liked (game community)": "Curtiu",
     "On the original": "No original",
     "What people who make games are reading": "O que quem faz jogos está lendo",
+    "Earnings, platform programs, publishing tips and trends from around the world, updated daily.": "Ganhos, programas das plataformas, dicas de publicação e tendências do mundo todo, atualizados diariamente.",
     "Open the community": "Abrir a comunidade",
     "Back to the feed": "Voltar ao feed",
     "Read the original": "Ler o original",
@@ -541,7 +570,10 @@
     "On fire (game community)": "Demais",
     "Money maker (game community)": "Dá dinheiro",
     "From the original · {name}": "Do original · {name}",
-    "{label} · includes {count} from the original post": "{label} · inclui {count} da publicação original"
+    "{label} · includes {count} from the original post": "{label} · inclui {count} da publicação original",
+    "Includes {count} likes from the original post": "Inclui {count} curtidas da publicação original",
+    "Original post: {url}": "Publicação original: {url}",
+    "Add a reaction": "Adicionar reação"
   },
   "it": {
     "Community (game community)": "Community",
@@ -594,6 +626,7 @@
     "Liked (game community)": "Ti piace",
     "On the original": "Sull’originale",
     "What people who make games are reading": "Cosa legge chi crea giochi",
+    "Earnings, platform programs, publishing tips and trends from around the world, updated daily.": "Guadagni, programmi delle piattaforme, consigli di pubblicazione e tendenze da tutto il mondo, aggiornati ogni giorno.",
     "Open the community": "Apri la community",
     "Back to the feed": "Torna al feed",
     "Read the original": "Leggi l’originale",
@@ -609,7 +642,10 @@
     "On fire (game community)": "Fuoco",
     "Money maker (game community)": "Fa guadagnare",
     "From the original · {name}": "Dall’originale · {name}",
-    "{label} · includes {count} from the original post": "{label} · include {count} dal post originale"
+    "{label} · includes {count} from the original post": "{label} · include {count} dal post originale",
+    "Includes {count} likes from the original post": "Include {count} Mi piace dal post originale",
+    "Original post: {url}": "Post originale: {url}",
+    "Add a reaction": "Aggiungi reazione"
   },
   "tr": {
     "Community (game community)": "Topluluk",
@@ -662,6 +698,7 @@
     "Liked (game community)": "Beğenildi",
     "On the original": "Özgün gönderide",
     "What people who make games are reading": "Oyun yapanların okudukları",
+    "Earnings, platform programs, publishing tips and trends from around the world, updated daily.": "Dünyanın dört bir yanından kazançlar, platform programları, yayınlama ipuçları ve trendler; her gün güncellenir.",
     "Open the community": "Topluluğu aç",
     "Back to the feed": "Akışa dön",
     "Read the original": "Özgün gönderiyi oku",
@@ -677,6 +714,9 @@
     "On fire (game community)": "Ateş",
     "Money maker (game community)": "Para kazandırır",
     "From the original · {name}": "Özgün gönderiden · {name}",
-    "{label} · includes {count} from the original post": "{label} · özgün gönderiden {count} dahil"
+    "{label} · includes {count} from the original post": "{label} · özgün gönderiden {count} dahil",
+    "Includes {count} likes from the original post": "Özgün gönderiden {count} beğeni dahil",
+    "Original post: {url}": "Özgün gönderi: {url}",
+    "Add a reaction": "Tepki ekle"
   }
 }

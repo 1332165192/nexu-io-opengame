@@ -5,9 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { validProperties } from '../../../../tracking/core';
 import { studioEvents } from '../../../../tracking/events';
 import { trackMotion } from '../tracking';
-import { GameCommunityFeed, type CommunityCreateRequest } from './GameCommunityFeed';
-import feedData from './game-community-feed.json';
-import { requestCommunityPost } from './gameCommunityFeedData';
+import { GameCommunityFeed, looksLikeLogo, type CommunityCreateRequest } from './GameCommunityFeed';
+import feedData from '../../../../shared/game-community-feed.json';
+import { requestCommunityFeed, requestCommunityPost } from './gameCommunityFeedData';
 import type { CommunityFeedItem } from './gameCommunityFeedData';
 
 vi.mock('../tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
@@ -100,6 +100,7 @@ it('seeds the composer from an item without sending its text to tracking', () =>
   expect(created[0].item.id).toBe('policy');
   expect(created[0].prompt).toContain('WeChat Mini Games');
   expect(created[0].prompt).toContain('Title policy');
+  expect(created[0].prompt).toContain('https://example.com/policy');
   const packet = packets().find(row => row.properties.element === 'try_prompt')!;
   expect(packet.properties).toMatchObject({ area: 'game_community', news_item_id: 'policy', news_type: 'platform', news_source_type: 'official', position: 2 });
   expect(JSON.stringify(packet.properties)).not.toContain('Title policy');
@@ -119,13 +120,16 @@ it('sends only properties the tracking schema accepts', () => {
   }
 });
 
-it('shows a post\'s pictures as a link to the original, loaded without a referrer', () => {
-  const gallery = document.querySelector('[data-community-item="newest"] .om-game-community-gallery')!;
-  expect(gallery.getAttribute('href')).toBe('https://example.com/newest');
-  const pictures = [...gallery.querySelectorAll('img')];
-  expect(pictures.map(node => node.getAttribute('src'))).toEqual(['https://example.com/one.jpg', 'https://example.com/two.jpg']);
-  expect(pictures.every(node => node.getAttribute('referrerpolicy') === 'no-referrer' && node.getAttribute('loading') === 'lazy')).toBe(true);
-  expect(document.querySelector('[data-community-item="older"] .om-game-community-gallery')).toBeNull();
+it('puts a post\'s first picture beside its text and shows no picture slot when it has none', () => {
+  const thumb = document.querySelector('[data-community-item="newest"] .om-game-community-thumb')!;
+  const picture = thumb.querySelector('img')!;
+  expect(picture.getAttribute('src')).toBe('https://example.com/one.jpg');
+  expect(picture.getAttribute('referrerpolicy')).toBe('no-referrer');
+  expect(thumb.textContent).toContain('+1');
+  expect(document.querySelector('[data-community-item="older"] .om-game-community-thumb')).toBeNull();
+  click(thumb);
+  expect(document.querySelector('[data-community-detail="newest"]')).toBeTruthy();
+  click(button('Back to the feed'));
 });
 
 it('follows a community, keeps it for the next visit and does not overwrite a follow made in another tab', () => {
@@ -185,6 +189,9 @@ it('ranks hot posts beside the feed, links them to the original and switches to 
   const rows = [...document.querySelectorAll('[data-board-post]')];
   expect(rows.map(node => node.getAttribute('data-board-post'))).toEqual(['newest', 'older']);
   expect(rows[0].getAttribute('href')).toBe('https://example.com/newest');
+  click(rows[0]);
+  expect(document.querySelector('[data-community-detail="newest"]')).toBeTruthy();
+  click(button('Back to the feed'));
   expect(document.querySelector('.om-game-community-topic[aria-pressed]')).toBeNull();
   click(button('Hot topics'));
   expect(document.querySelectorAll('[data-board-post]')).toHaveLength(0);
@@ -235,24 +242,41 @@ it('shows the topic as a hashtag on the card, narrows the feed from it and lets 
   localStorage.removeItem('openmotion.game.community.followedTopics');
 });
 
-it('lets a reader react to a post straight from its card', () => {
+it('stacks the top reactions on a card with one total about a tenth of the Like count, and opens all six', () => {
   localStorage.removeItem('openmotion.game.community.reactions');
-  const reaction = document.querySelector('[data-community-item="policy"] [data-reaction="love"]')!;
-  click(reaction);
-  expect(reaction.getAttribute('aria-pressed')).toBe('true');
-  expect(cards()).toEqual(['newest', 'policy', 'older']);
+  const card = document.querySelector('[data-community-item="policy"]')!;
+  const likes = Number(card.querySelector('.om-game-community-like-count')!.textContent!.replace(/,/g, ''));
+  const total = Number(card.querySelector('[data-reaction-total]')!.textContent!.replace(/,/g, ''));
+  expect(total).toBeGreaterThanOrEqual(1);
+  expect(total).toBeLessThanOrEqual(Math.ceil(likes / 10 * 1.4) + 1);
+  expect(card.querySelectorAll('.om-game-community-reaction-stack > span').length).toBeLessThanOrEqual(3);
+  click(card.querySelector('[data-reaction-add]')!);
+  expect(card.querySelectorAll('[data-reaction-picker] [data-reaction]')).toHaveLength(6);
+  click(card.querySelector('[data-reaction-picker] [data-reaction="love"]')!);
+  expect(card.querySelector('[data-reaction-picker]')).toBeNull();
+  expect(Number(card.querySelector('[data-reaction-total]')!.textContent!.replace(/,/g, ''))).toBe(total + 1);
   localStorage.removeItem('openmotion.game.community.reactions');
 });
 
-it('starts the heart from the likes the original post received and adds the reader\'s own', () => {
-  localStorage.removeItem('openmotion.game.community.reactions');
-  const love = document.querySelector('[data-community-item="newest"] [data-reaction="love"]')!;
-  expect(love.textContent).toContain('1.2K');
-  expect(love.getAttribute('title')).toContain('1200');
-  expect(document.querySelector('[data-community-item="policy"] [data-reaction="love"] .om-game-community-reaction-count')).toBeNull();
-  click(love);
-  expect(love.getAttribute('aria-pressed')).toBe('true');
-  localStorage.removeItem('openmotion.game.community.reactions');
+it('treats small or square pictures as logos', () => {
+  expect(looksLikeLogo({ naturalWidth: 200, naturalHeight: 200 })).toBe(true);
+  expect(looksLikeLogo({ naturalWidth: 600, naturalHeight: 600 })).toBe(true);
+  expect(looksLikeLogo({ naturalWidth: 1200, naturalHeight: 630 })).toBe(false);
+  expect(looksLikeLogo({ naturalWidth: 0, naturalHeight: 0 })).toBe(true);
+});
+
+it('starts the Like count from the original post\'s likes and adds one when the reader likes it', () => {
+  localStorage.removeItem('openmotion.game.community.liked');
+  const like = document.querySelector('[data-community-item="newest"] .om-game-community-like')!;
+  expect(like.querySelector('.om-game-community-like-count')!.textContent).toBe('1.2K');
+  // A post without likes on its original starts from a seeded count and gains one when the reader likes it.
+  const policyLike = document.querySelector('[data-community-item="policy"] .om-game-community-like')!;
+  const seeded = Number(policyLike.querySelector('.om-game-community-like-count')!.textContent!.replace(/,/g, ''));
+  expect(seeded).toBeGreaterThanOrEqual(200);
+  click(policyLike);
+  expect(Number(policyLike.querySelector('.om-game-community-like-count')!.textContent!.replace(/,/g, ''))).toBe(seeded + 1);
+  expect(document.querySelector('[data-community-item="newest"] [data-reaction="love"] .om-game-community-reaction-count')).toBeNull();
+  localStorage.removeItem('openmotion.game.community.liked');
 });
 
 it('sends a signed-out reader to sign-in instead of recording a like or reaction', async () => {
@@ -262,7 +286,8 @@ it('sends a signed-out reader to sign-in instead of recording a like or reaction
   await act(async () => { root.render(<GameCommunityFeed items={items} signedIn={false} onRequireSignIn={requireSignIn} />); });
   const like = document.querySelector('[data-community-item="policy"] .om-game-community-like')!;
   click(like);
-  click(document.querySelector('[data-community-item="policy"] [data-reaction="love"]')!);
+  click(document.querySelector('[data-community-item="policy"] [data-reaction-add]')!);
+  click(document.querySelector('[data-community-item="policy"] [data-reaction-picker] [data-reaction="love"]')!);
   expect(requireSignIn).toHaveBeenCalledTimes(2);
   expect(like.getAttribute('aria-pressed')).toBe('false');
   expect(localStorage.getItem('openmotion.game.community.liked')).toBeNull();
@@ -278,4 +303,33 @@ it('opens straight on the post an entry asked for, and going back spends that re
   expect(document.querySelector('[data-community-detail]')).toBeNull();
   await act(async () => { root.unmount(); root = createRoot(container); root.render(<GameCommunityFeed />); });
   expect(document.querySelector('[data-community-detail]')).toBeNull();
+});
+
+it('follows a new entry while staying mounted: a post, then the plain list', async () => {
+  const bundled = (feedData as CommunityFeedItem[]).filter(entry => entry.verified && /^https:/.test(entry.sourceUrl));
+  await act(async () => { root.unmount(); root = createRoot(container); root.render(<GameCommunityFeed />); });
+  expect(document.querySelector('[data-community-detail]')).toBeNull();
+  await act(async () => { requestCommunityPost(bundled[0].id); });
+  expect(document.querySelector(`[data-community-detail="${bundled[0].id}"]`)).toBeTruthy();
+  await act(async () => { requestCommunityPost(bundled[1].id); });
+  expect(document.querySelector(`[data-community-detail="${bundled[1].id}"]`)).toBeTruthy();
+  await act(async () => { requestCommunityFeed(); });
+  expect(document.querySelector('[data-community-detail]')).toBeNull();
+});
+
+it('watches the end of the list again after a post is closed', async () => {
+  const many = Array.from({ length: 25 }, (_, index) => make(`p${index}`, { publishedAt: `2026-11-${String(index + 1).padStart(2, '0')}` }));
+  const observed: Element[] = [];
+  const Original = globalThis.IntersectionObserver;
+  globalThis.IntersectionObserver = class { constructor() {} observe(node: Element) { observed.push(node); } disconnect() {} unobserve() {} takeRecords() { return []; } } as unknown as typeof IntersectionObserver;
+  try {
+    await act(async () => { root.unmount(); root = createRoot(container); root.render(<GameCommunityFeed items={many} />); });
+    const before = observed.length;
+    click(document.querySelector('.om-game-community-open')!);
+    click(button('Back to the feed'));
+    expect(observed.length).toBeGreaterThan(before);
+    expect(observed[observed.length - 1].isConnected).toBe(true);
+  } finally {
+    globalThis.IntersectionObserver = Original;
+  }
 });
