@@ -77,7 +77,7 @@ describe('GameRemixPanel', () => {
     show({ onChangeSelection, onMakeMine });
     click(container.querySelector('.om-remix-skin[data-skin="sea"]'));
     expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'sea', params: {} });
-    expect(container.querySelector<HTMLImageElement>('.om-remix-skin[data-skin="sea"] img')!.getAttribute('src')).toBe('/motion-api/games/gold-miner/play/skins/sea/assets/mo_big_gold.png');
+    expect(container.querySelector<HTMLImageElement>('.om-remix-skin[data-skin="sea"] img')!.getAttribute('src')).toBe('/motion-api/games/gold-miner/play/themes/sea.webp');
     click(q('remix-make-mine'));
     expect(onMakeMine).toHaveBeenCalledTimes(1);
   });
@@ -97,7 +97,10 @@ describe('GameRemixPanel', () => {
     const onChangeSelection = vi.fn();
     show({ selection: { skinId: 'sea', params: { time: 90 } }, onChangeSelection });
     const heroes = [...container.querySelectorAll<HTMLElement>('.om-remix-hero[data-kind]')].map(el => el.dataset.hero);
-    expect(heroes).toEqual(['default', 'h2', 'h3']);
+    // A theme never changes the hero: every theme offers the same ready-made heroes, once each,
+    // the former theme heroes first, and the original hero stays the template's own.
+    expect(heroes).toEqual(['default', 'submarine', 'moon-rover', 'ice-cream-truck', 'h0', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7']);
+    expect(container.querySelector('.om-remix-hero[data-hero="default"] img')!.getAttribute('src')).toContain('assets/car.png');
     click(container.querySelector('.om-remix-hero[data-hero="h2"]'));
     expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'sea', params: { time: 90 }, hero: 'heroes/h2.png' });
     show({ selection: { skinId: 'sea', params: { time: 90 }, hero: 'heroes/h2.png' }, onChangeSelection });
@@ -336,7 +339,7 @@ describe('GameRemixPanel', () => {
   it('holds the pick behind sign-in and shows what was kept', () => {
     const onSignIn = vi.fn();
     show({ selection: { skinId: 'sea', params: {} }, makeMineState: 'needs-sign-in', account: { signedIn: false, onSignIn } });
-    expect(q('remix-sign-in-gate')!.textContent).toContain('Deep-sea treasure look');
+    expect(q('remix-sign-in-gate')!.textContent).toContain('Deep-sea treasure theme');
     expect(q('remix-make-mine')).toBeNull();
     click(q('remix-sign-in-gate')!.querySelector('button'));
     expect(onSignIn).toHaveBeenCalled();

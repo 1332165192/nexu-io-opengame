@@ -52,7 +52,7 @@ export function GameSkinStrip({ template, onPick }: { template: GameSkinTemplate
   const [open, setOpenState] = useState(readStripOpen);
   const setOpen = (next: boolean) => { setOpenState(next); writeStripOpen(next); };
   if (template.skins.length < 2) return null;
-  const label = t('{count} looks', { count: template.skins.length });
+  const label = t('{count} themes', { count: template.skins.length });
   if (!open) {
     return (
       <div className="om-remix-strip" data-open={undefined} role="group" aria-label={label}>
@@ -81,8 +81,8 @@ export function GameSkinStrip({ template, onPick }: { template: GameSkinTemplate
           type="button"
           className="om-remix-strip-item"
           data-skin={skin.id}
-          title={t('Try the {skin} look', { skin: t(skin.name) })}
-          aria-label={t('Try the {skin} look', { skin: t(skin.name) })}
+          title={t('Try the {skin} theme', { skin: t(skin.name) })}
+          aria-label={t('Try the {skin} theme', { skin: t(skin.name) })}
           onClick={event => {
             event.stopPropagation();
             onPick(skin.id);
@@ -97,8 +97,8 @@ export function GameSkinStrip({ template, onPick }: { template: GameSkinTemplate
         type="button"
         className="om-remix-strip-fold"
         data-testid="remix-strip-close"
-        aria-label={t('Fold the looks')}
-        title={t('Fold the looks')}
+        aria-label={t('Fold the themes')}
+        title={t('Fold the themes')}
         aria-expanded
         onClick={event => { event.stopPropagation(); setOpen(false); }}
       >
@@ -137,8 +137,8 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
   return (
     <>
       {template.skins.length > 1 && (
-        <Section icon="palette-line" title={t('Pick a look')} hint={t('Tap one and the game changes right away. No waiting.')} testId="remix-skins">
-          <div className="om-remix-skins" role="radiogroup" aria-label={t('Pick a look')}>
+        <Section icon="palette-line" title={t('Pick a theme')} hint={t('Swaps the background, scene and colors as a set. Your hero stays.')} testId="remix-skins">
+          <div className="om-remix-skins" role="radiogroup" aria-label={t('Pick a theme')}>
             {template.skins.map((skin, index) => (
               <Button
                 key={skin.id}
@@ -228,7 +228,7 @@ export function selectionSummary(template: GameSkinTemplate | null, selection: G
   const skin = template.skins.find(item => item.id === selection.skinId) ?? template.skins[0];
   const count = Object.keys(changedParams(template, selection)).length;
   return [
-    template.skins.length > 1 ? t('{skin} look', { skin: t(skin.name) }) : '',
+    template.skins.length > 1 ? t('{skin} theme', { skin: t(skin.name) }) : '',
     selection.hero ? t('your own hero') : '',
     count > 0 ? t('{count} numbers changed', { count }) : '',
   ].filter(Boolean).join(' · ');
@@ -303,7 +303,7 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
       <aside className="om-remix-panel" data-mode="trial" data-testid="game-remix-panel" aria-label={t('Make it yours')}>
         <div className="om-remix-head">
           <strong>{t('Make it yours')}</strong>
-          <p>{t('Change the look, the hero or the numbers first, then keep it as your own game.')}</p>
+          <p>{t('Change the theme, the hero or the numbers first, then keep it as your own game.')}</p>
         </div>
         {clearedCard}
         {props.resumedAfterSignIn && (
@@ -339,7 +339,7 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
               </Button>
               {state === 'error'
                 ? <p className="om-remix-notice" data-tone="error" role="alert">{t('Could not make your copy. Try again.')}</p>
-                : <p className="om-remix-hint">{t('Keeps this look and these numbers as your own game. About 3 seconds.')}</p>}
+                : <p className="om-remix-hint">{t('Keeps this theme, hero and these numbers as your own game. About 3 seconds.')}</p>}
             </>
           )}
         </div>

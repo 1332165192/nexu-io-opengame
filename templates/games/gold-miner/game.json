@@ -32,9 +32,24 @@
       {
         "id": "original",
         "name": "Classic mine",
-        "thumb": "assets/mo_big_gold.png",
+        "thumb": "themes/original.webp",
         "hero": "assets/car.png",
         "heroes": [
+          {
+            "id": "submarine",
+            "name": "Submarine",
+            "src": "heroes/submarine.png"
+          },
+          {
+            "id": "moon-rover",
+            "name": "Moon rover",
+            "src": "heroes/moon-rover.png"
+          },
+          {
+            "id": "ice-cream-truck",
+            "name": "Ice-cream truck",
+            "src": "heroes/ice-cream-truck.png"
+          },
           {
             "id": "h0",
             "name": "Mine-cart cat",
@@ -44,15 +59,7 @@
             "id": "h1",
             "name": "Digging mole",
             "src": "heroes/h1.png"
-          }
-        ]
-      },
-      {
-        "id": "sea",
-        "name": "Deep-sea treasure",
-        "thumb": "skins/sea/assets/mo_big_gold.png",
-        "hero": "skins/sea/assets/car.png",
-        "heroes": [
+          },
           {
             "id": "h2",
             "name": "Duck boat",
@@ -62,15 +69,7 @@
             "id": "h3",
             "name": "Pirate ship",
             "src": "heroes/h3.png"
-          }
-        ]
-      },
-      {
-        "id": "space",
-        "name": "Space mining",
-        "thumb": "skins/space/assets/mo_big_gold.png",
-        "hero": "skins/space/assets/car.png",
-        "heroes": [
+          },
           {
             "id": "h4",
             "name": "Flying saucer",
@@ -80,15 +79,7 @@
             "id": "h5",
             "name": "Tracked robot",
             "src": "heroes/h5.png"
-          }
-        ]
-      },
-      {
-        "id": "candy",
-        "name": "Candy land",
-        "thumb": "skins/candy/assets/mo_big_gold.png",
-        "hero": "skins/candy/assets/car.png",
-        "heroes": [
+          },
           {
             "id": "h6",
             "name": "Cupcake truck",
@@ -100,6 +91,21 @@
             "src": "heroes/h7.png"
           }
         ]
+      },
+      {
+        "id": "sea",
+        "name": "Deep-sea treasure",
+        "thumb": "themes/sea.webp"
+      },
+      {
+        "id": "space",
+        "name": "Space mining",
+        "thumb": "themes/space.webp"
+      },
+      {
+        "id": "candy",
+        "name": "Candy land",
+        "thumb": "themes/candy.webp"
       }
     ],
     "params": [

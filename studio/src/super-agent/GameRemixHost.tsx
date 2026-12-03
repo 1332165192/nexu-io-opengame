@@ -78,9 +78,9 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   useEffect(() => { postAudio(); }, [audio?.muted, audio?.volume, postAudio]);
 
   useEffect(() => { post({ type: 'og-tune', params: liveRef.current.params }); }, [paramsKey, post]);
-  // Going back to the look's own hero posts that file again (freshly, in case the Agent redrew it), so
-  // the game keeps running either way.
-  const ownHero = (template.skins.find(skin => skin.id === selection.skinId) ?? template.skins[0])?.hero;
+  // Going back to the template's own hero posts that file again (freshly, in case the Agent redrew it), so
+  // the game keeps running either way. A theme never carries a hero of its own, so it is the same under every theme.
+  const ownHero = template.skins[0]?.hero;
   const hadHeroRef = useRef(Boolean(selection.hero));
   useEffect(() => {
     if (!template.heroAsset) return;
@@ -114,7 +114,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
     return (
       <div className="om-remix-frame-state" role="alert">
         <RemixIcon name="error-warning-line" size={22} />
-        <p>{t('Could not load this look.')}</p>
+        <p>{t('Could not load this theme.')}</p>
         <Button variant="ghost" className="om-button h-auto" onClick={() => setRetry(v => v + 1)}>{t('Retry')}</Button>
       </div>
     );
