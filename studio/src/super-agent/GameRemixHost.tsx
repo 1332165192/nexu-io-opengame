@@ -14,7 +14,7 @@ import {
 } from '../motion/game/gameSkins';
 import { reportGameRemixClick, reportGameRemixResult, reportGameRemixShown } from '../motion/game/gameTracking';
 import type { GameCard, GameRemixOptions } from '../../../shared/game-contract';
-import type { SuperAgentArtifact } from '../../../shared/super-agent';
+import type { SuperAgentActionCard, SuperAgentArtifact } from '../../../shared/super-agent';
 import { GameRemixPanel } from './GameRemixPanel';
 
 export type GameRemixOverrides = Pick<GameRemixOptions, 'skinId' | 'params'>;
@@ -139,7 +139,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
 
 export function GameRemixHost({
   artifact, isTrial, previewing, annotating, templateGame, orientation, canRemix, reloadKey, audio, feedRail,
-  onMakeMine, onSendPrompt, onShare, onSignIn, children,
+  onMakeMine, onSendPrompt, onShare, onSignIn, onOpenCardSettings, children,
 }: {
   artifact: SuperAgentArtifact;
   isTrial: boolean;
@@ -159,6 +159,7 @@ export function GameRemixHost({
   onSendPrompt?: (prompt: string) => void | Promise<unknown>;
   onShare?: () => void;
   onSignIn?: () => void;
+  onOpenCardSettings?: (card: SuperAgentActionCard, target: 'account' | 'api_key') => void;
   children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -327,7 +328,7 @@ export function GameRemixHost({
           resumedAfterSignIn={resumed && makeState !== 'error'}
           makeMineState={pendingHere && !signedIn ? 'needs-sign-in' : makeState}
           onMakeMine={handleMakeMine}
-          account={{ signedIn, onSignIn }}
+          account={{ signedIn, onSignIn, onOpenCardSettings }}
           compare={compare}
           onCompare={side => { inPlayRef.current = true; setCompare(side); }}
           canCompare={Boolean(template)}

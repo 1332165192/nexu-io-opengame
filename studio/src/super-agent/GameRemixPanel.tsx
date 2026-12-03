@@ -11,6 +11,7 @@ import {
 } from '../motion/game/gameSkins';
 import { reportGameRemixClick } from '../motion/game/gameTracking';
 import type { GameCard } from '../../../shared/game-contract';
+import type { SuperAgentActionCard } from '../../../shared/super-agent';
 import { GameHeroPicker } from './GameHeroPicker';
 import './gameRemixPanel.css';
 
@@ -170,6 +171,7 @@ function LightEdits({ gameId, template, selection, onChange, game, account }: {
           onChange={onChange}
           game={game}
           onOpenAccount={account?.onSignIn}
+          onOpenSettings={account?.onOpenCardSettings}
         />
       )}
       {template.params.length > 0 && (
@@ -231,7 +233,12 @@ export function selectionSummary(template: GameSkinTemplate | null, selection: G
 }
 
 /** Who is playing, for the steps that need an account. */
-export type GameRemixAccount = { signedIn: boolean; onSignIn?: () => void };
+export type GameRemixAccount = {
+  signedIn: boolean;
+  onSignIn?: () => void;
+  /** The Super Agent's card settings handler ("use your own key" opens Model providers). */
+  onOpenCardSettings?: (card: SuperAgentActionCard, target: 'account' | 'api_key') => void;
+};
 
 export type GameRemixPanelProps = {
   account?: GameRemixAccount;

@@ -3261,6 +3261,7 @@ export function SuperAgentWorkspace({
               pendingCodeFile={pendingCodeFile}
               onConsumePendingCodeFile={() => setPendingCodeFile(null)}
               onOpenAccountSettings={onOpenAccountSettings}
+              onOpenActionCardSettings={handleOpenActionCardSettings}
               onAttachBrowserAnnotation={handleAttachBrowserAnnotation}
               onNotify={(msg, tone) => showToast(msg, tone === 'error' ? 'error' : 'info', 'feedback')}
               onOpenInDesignStudio={onOpenDesignProject}

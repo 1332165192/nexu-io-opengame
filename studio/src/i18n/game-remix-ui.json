@@ -89,7 +89,8 @@
     "Waited {seconds} s": "已等 {seconds} 秒",
     "Stop drawing": "停止生成",
     "This is taking too long. Try again in a moment.": "这次等太久了，稍后再试一次",
-    "No image model is available. Check your account or model settings.": "没有可用的图片模型，检查账号或模型设置"
+    "No image model is available. Check your account or model settings.": "没有可用的图片模型，检查账号或模型设置",
+    "Another drawing is still running. Try again when it finishes.": "上一个主角还在生成，等它好了再试"
   },
   "ja": {
     "Original version": "オリジナル版",
@@ -181,7 +182,8 @@
     "Waited {seconds} s": "{seconds} 秒経過",
     "Stop drawing": "生成を止める",
     "This is taking too long. Try again in a moment.": "時間がかかりすぎています。少し後でもう一度お試しください",
-    "No image model is available. Check your account or model settings.": "使える画像モデルがありません。アカウントかモデル設定を確認してください"
+    "No image model is available. Check your account or model settings.": "使える画像モデルがありません。アカウントかモデル設定を確認してください",
+    "Another drawing is still running. Try again when it finishes.": "別の主人公をまだ描いています。終わってからもう一度お試しください。"
   },
   "ko": {
     "Original version": "원본 버전",
@@ -273,7 +275,8 @@
     "Waited {seconds} s": "{seconds}초 지남",
     "Stop drawing": "생성 중지",
     "This is taking too long. Try again in a moment.": "시간이 너무 오래 걸립니다. 잠시 후 다시 시도하세요",
-    "No image model is available. Check your account or model settings.": "사용할 수 있는 이미지 모델이 없습니다. 계정이나 모델 설정을 확인하세요"
+    "No image model is available. Check your account or model settings.": "사용할 수 있는 이미지 모델이 없습니다. 계정이나 모델 설정을 확인하세요",
+    "Another drawing is still running. Try again when it finishes.": "다른 주인공을 아직 그리고 있습니다. 끝난 뒤 다시 시도해 보세요."
   },
   "de": {
     "Original version": "Originalversion",
@@ -365,7 +368,8 @@
     "Waited {seconds} s": "{seconds} s gewartet",
     "Stop drawing": "Erstellung stoppen",
     "This is taking too long. Try again in a moment.": "Das dauert zu lange. Versuch es gleich noch einmal",
-    "No image model is available. Check your account or model settings.": "Kein Bildmodell verfügbar. Prüfe dein Konto oder die Modelleinstellungen"
+    "No image model is available. Check your account or model settings.": "Kein Bildmodell verfügbar. Prüfe dein Konto oder die Modelleinstellungen",
+    "Another drawing is still running. Try again when it finishes.": "Ein anderer Held wird noch gezeichnet. Versuch es danach noch einmal."
   },
   "fr": {
     "Original version": "Version d’origine",
@@ -457,7 +461,8 @@
     "Waited {seconds} s": "{seconds} s d’attente",
     "Stop drawing": "Arrêter la création",
     "This is taking too long. Try again in a moment.": "C’est trop long. Réessaie dans un instant",
-    "No image model is available. Check your account or model settings.": "Aucun modèle d’image disponible. Vérifie ton compte ou les réglages des modèles"
+    "No image model is available. Check your account or model settings.": "Aucun modèle d’image disponible. Vérifie ton compte ou les réglages des modèles",
+    "Another drawing is still running. Try again when it finishes.": "Un autre héros est encore en cours de dessin. Réessayez quand il sera terminé."
   },
   "ru": {
     "Original version": "Оригинальная версия",
@@ -549,7 +554,8 @@
     "Waited {seconds} s": "Ждём {seconds} с",
     "Stop drawing": "Остановить генерацию",
     "This is taking too long. Try again in a moment.": "Слишком долго. Попробуйте чуть позже",
-    "No image model is available. Check your account or model settings.": "Нет доступной модели изображений. Проверьте аккаунт или настройки моделей"
+    "No image model is available. Check your account or model settings.": "Нет доступной модели изображений. Проверьте аккаунт или настройки моделей",
+    "Another drawing is still running. Try again when it finishes.": "Другой герой ещё рисуется. Попробуйте снова, когда он будет готов."
   },
   "es": {
     "Original version": "Versión original",
@@ -641,7 +647,8 @@
     "Waited {seconds} s": "{seconds} s de espera",
     "Stop drawing": "Detener la creación",
     "This is taking too long. Try again in a moment.": "Está tardando demasiado. Vuelve a intentarlo en un momento",
-    "No image model is available. Check your account or model settings.": "No hay ningún modelo de imagen disponible. Revisa tu cuenta o los ajustes de modelos"
+    "No image model is available. Check your account or model settings.": "No hay ningún modelo de imagen disponible. Revisa tu cuenta o los ajustes de modelos",
+    "Another drawing is still running. Try again when it finishes.": "Todavía se está dibujando otro héroe. Inténtalo de nuevo cuando termine."
   },
   "pt-BR": {
     "Original version": "Versão original",
@@ -733,7 +740,8 @@
     "Waited {seconds} s": "{seconds} s de espera",
     "Stop drawing": "Parar a criação",
     "This is taking too long. Try again in a moment.": "Está demorando demais. Tente de novo daqui a pouco",
-    "No image model is available. Check your account or model settings.": "Nenhum modelo de imagem disponível. Verifique sua conta ou as configurações de modelos"
+    "No image model is available. Check your account or model settings.": "Nenhum modelo de imagem disponível. Verifique sua conta ou as configurações de modelos",
+    "Another drawing is still running. Try again when it finishes.": "Outro herói ainda está sendo desenhado. Tente de novo quando terminar."
   },
   "it": {
     "Original version": "Versione originale",
@@ -825,7 +833,8 @@
     "Waited {seconds} s": "{seconds} s di attesa",
     "Stop drawing": "Interrompi la creazione",
     "This is taking too long. Try again in a moment.": "Ci sta mettendo troppo. Riprova tra poco",
-    "No image model is available. Check your account or model settings.": "Nessun modello di immagini disponibile. Controlla l’account o le impostazioni dei modelli"
+    "No image model is available. Check your account or model settings.": "Nessun modello di immagini disponibile. Controlla l’account o le impostazioni dei modelli",
+    "Another drawing is still running. Try again when it finishes.": "Un altro eroe è ancora in disegno. Riprova quando ha finito."
   },
   "tr": {
     "Original version": "Orijinal sürüm",
@@ -917,6 +926,7 @@
     "Waited {seconds} s": "{seconds} sn beklendi",
     "Stop drawing": "Çizimi durdur",
     "This is taking too long. Try again in a moment.": "Çok uzun sürüyor. Birazdan tekrar dene",
-    "No image model is available. Check your account or model settings.": "Kullanılabilir görsel modeli yok. Hesabını veya model ayarlarını kontrol et"
+    "No image model is available. Check your account or model settings.": "Kullanılabilir görsel modeli yok. Hesabını veya model ayarlarını kontrol et",
+    "Another drawing is still running. Try again when it finishes.": "Başka bir kahraman hâlâ çiziliyor. Bittiğinde tekrar dene."
   }
 }

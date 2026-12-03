@@ -17,25 +17,30 @@ import type { AccountSummary } from '../../../shared/provider-directory';
 import type { GameCard } from '../../../shared/game-contract';
 import type { SuperAgentActionCard } from '../../../shared/super-agent';
 import { AccountHandoffCard } from './AccountHandoffCard';
+import { GateActionCard } from './ExecutionTimeline';
 
 /** Shown to the player as the usual wait for one drawing (gpt-image-2.6-flare, low quality). */
 export const HERO_AI_SECONDS = 40;
 /** How long the popover stays open after a drawing starts. */
 export const HERO_POPOVER_AUTO_CLOSE_MS = 3000;
 const EXAMPLES = ['A corgi driving a tiny excavator', 'A robot miner with a glowing helmet', 'A panda in a hot-air balloon'];
-type Gate = Extract<SuperAgentActionCard['kind'], 'sign_in' | 'upgrade_free' | 'upgrade_go'>;
-const GATE_ENTRY = { sign_in: 'agent_media_signed_out', upgrade_free: 'agent_media_upgrade_free', upgrade_go: 'agent_media_upgrade_go' } as const;
-type Failure = 'failed' | 'timeout' | 'no_model';
+type Gate = Extract<SuperAgentActionCard['kind'], 'sign_in' | 'upgrade_free' | 'upgrade_go' | 'top_up'>;
+const GATE_ENTRY = {
+  sign_in: 'agent_media_signed_out', upgrade_free: 'agent_media_upgrade_free', upgrade_go: 'agent_media_upgrade_go', top_up: 'agent_media_balance_low',
+} as const;
+type Failure = 'failed' | 'timeout' | 'no_model' | 'concurrency';
 
-export function GameHeroPicker({ gameId, template, selection, onChange, game, onOpenAccount }: {
+export function GameHeroPicker({ gameId, template, selection, onChange, game, onOpenAccount, onOpenSettings }: {
   /** The game whose bundle the hero pictures are read from. */
   gameId: string;
   template: GameSkinTemplate;
   selection: GameSkinSelection;
   onChange: (next: GameSkinSelection) => void;
   game: GameCard | null;
-  /** Opens account settings, for the card's "use your own key" path. */
+  /** Opens account settings; the fallback when `onOpenSettings` is not wired. */
   onOpenAccount?: () => void;
+  /** The Super Agent's card settings handler: "use your own key" opens Model providers with the card's entry. */
+  onOpenSettings?: (card: SuperAgentActionCard, target: 'account' | 'api_key') => void;
 }) {
   const { t } = useI18n();
   const remix = useRemixState();
@@ -79,10 +84,17 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
     return () => window.clearInterval(timer);
   }, [drawing]);
 
+  // The popover closes itself 3 s into a drawing, so a card or an error that arrives later opens it again.
   const showGate = useCallback((next: Gate) => {
     setDrawing('idle');
     setGateRound(v => v + 1);
     setGate(next);
+    setAiOpen(true);
+  }, []);
+  const showFailure = useCallback((next: Failure) => {
+    setDrawing('idle');
+    setFailure(next);
+    setAiOpen(true);
   }, []);
 
   const start = useCallback(async (sentence: string) => {
@@ -93,7 +105,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
     // DEV ONLY: `?remixSignedOut=1` / `?remixPlan=free` preview the account steps without changing the account.
     const forced = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
     let setup: Awaited<ReturnType<typeof heroDrawSetup>>;
-    try { setup = await heroDrawSetup(); } catch { setDrawing('idle'); setFailure('failed'); return; }
+    try { setup = await heroDrawSetup(); } catch { showFailure('failed'); return; }
     const account = forced?.has('remixSignedOut') ? 'sign-in' : forced?.get('remixPlan') ? 'upgrade' : setup.account;
     if (account === 'sign-in') { showGate('sign_in'); return; }
     if (account === 'upgrade') {
@@ -101,7 +113,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
       showGate((plan ?? '').toLowerCase() === 'go' ? 'upgrade_go' : 'upgrade_free');
       return;
     }
-    if (!setup.model) { setDrawing('idle'); setFailure('no_model'); return; }
+    if (!setup.model) { showFailure('no_model'); return; }
     const controller = new AbortController();
     abortRef.current = controller;
     const askedFor = gameId;
@@ -118,14 +130,17 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
     } catch (error) {
       const reason = error instanceof HeroDrawError ? error.reason : 'failed';
       reportGameRemixResult('hero_ai_generate', game, Date.now() - startedAtRef.current, reason === 'cancelled' ? 'unavailable' : 'failure', setup.model.id);
-      // A plan or balance refusal from the service shows the same upgrade card instead of an error.
-      if (detectMonetizationGateFromError(error as { status?: number; code?: string; message?: string })) { showGate('upgrade_free'); return; }
-      if (reason !== 'cancelled') setFailure(reason === 'timeout' ? 'timeout' : 'failed');
+      // A balance refusal shows the Super Agent's top-up card (the plan itself already passed the check above);
+      // too many drawings at once is a plain notice, there is nothing to buy.
+      const refusal = detectMonetizationGateFromError(error as { status?: number; code?: string; message?: string });
+      if (refusal?.kind === 'balance') { showGate('top_up'); return; }
+      if (refusal?.kind === 'concurrency') { showFailure('concurrency'); return; }
+      if (reason !== 'cancelled') showFailure(reason === 'timeout' ? 'timeout' : 'failed');
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
       setDrawing(current => (current === 'busy' ? 'idle' : current));
     }
-  }, [game, gameId, setHero, showGate, skin.name, t, template.id]);
+  }, [game, gameId, setHero, showFailure, showGate, skin.name, t, template.id]);
 
   const options: Array<{ key: string; hero?: string; label: string; kind: 'default' | 'preset' | 'upload' | 'ai' }> = [
     { key: 'default', label: t('Original hero'), kind: 'default' },
@@ -227,17 +242,29 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
                 <div className="om-remix-hero-gate" data-testid="remix-hero-gate" data-gate={gate}>
                   <p className="om-remix-hint">{t('Your look, numbers and this description are kept. The drawing starts as soon as this is done.')}</p>
                   <blockquote>{prompt.trim()}</blockquote>
-                  {/* The Super Agent's own sign-in / upgrade card: same copy, same sign-in and plans flow, same tracking. */}
-                  <AccountHandoffCard
-                    key={`${gate}:${gateRound}`}
-                    card={{ id: `game-remix-hero-${gate}`, kind: gate, entry: GATE_ENTRY[gate] }}
-                    handoffKey={`game-remix-hero:${gameId}:${gate}:${gateRound}`}
-                    onResume={() => {
-                      reportGameRemixResult('hero_ai_sign_in', game);
-                      void start(prompt.trim());
-                    }}
-                    onOpenSettings={() => onOpenAccount?.()}
-                  />
+                  {/* The Super Agent's own cards: same copy, same sign-in / plans / top-up flow, same tracking. */}
+                  {gate === 'top_up' ? (
+                    <GateActionCard
+                      key={`${gate}:${gateRound}`}
+                      card={{ id: `game-remix-hero-${gate}`, kind: gate, entry: GATE_ENTRY[gate], provider: 'account' }}
+                      handoffKey={`game-remix-hero:${gameId}:${gate}:${gateRound}`}
+                      onResume={() => {
+                        reportGameRemixResult('hero_ai_sign_in', game);
+                        void start(prompt.trim());
+                      }}
+                    />
+                  ) : (
+                    <AccountHandoffCard
+                      key={`${gate}:${gateRound}`}
+                      card={{ id: `game-remix-hero-${gate}`, kind: gate, entry: GATE_ENTRY[gate] }}
+                      handoffKey={`game-remix-hero:${gameId}:${gate}:${gateRound}`}
+                      onResume={() => {
+                        reportGameRemixResult('hero_ai_sign_in', game);
+                        void start(prompt.trim());
+                      }}
+                      onOpenSettings={(card, target) => (onOpenSettings ? onOpenSettings(card, target) : onOpenAccount?.())}
+                    />
+                  )}
                   <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-keep-current" onClick={() => { reportGameRemixClick('hero_ai_keep_current', game); setGate(null); setAiOpen(false); }}>
                     <span>{t('Carry on with the pictures I have')}</span>
                   </Button>
@@ -287,7 +314,10 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
                   <p className="om-remix-hint">{t('About {seconds} seconds each. Needs sign-in and a plan with AI media.', { seconds: HERO_AI_SECONDS })}</p>
                   {failure && (
                     <p className="om-remix-notice" data-tone="error" role="alert" data-testid="remix-hero-failed">
-                      {t(failure === 'timeout' ? 'This is taking too long. Try again in a moment.' : failure === 'no_model' ? 'No image model is available. Check your account or model settings.' : 'Could not draw this hero. Try again.')}
+                      {t(failure === 'timeout' ? 'This is taking too long. Try again in a moment.'
+                        : failure === 'no_model' ? 'No image model is available. Check your account or model settings.'
+                          : failure === 'concurrency' ? 'Another drawing is still running. Try again when it finishes.'
+                            : 'Could not draw this hero. Try again.')}
                     </p>
                   )}
                 </>

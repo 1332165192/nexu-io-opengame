@@ -29,6 +29,7 @@ import {
   formatAttachmentBytes,
   isPlayableAdArtifact,
   safeBrowserTabId,
+  type SuperAgentActionCard,
   type SuperAgentArtifact,
   type SuperAgentArtifactKind,
   type SuperAgentResourceAttachment,
@@ -2353,6 +2354,7 @@ export function ArtifactBrowserPane({
   pendingCodeFile,
   onConsumePendingCodeFile,
   onOpenAccountSettings,
+  onOpenActionCardSettings,
   onAttachBrowserAnnotation,
   onNotify,
   onOpenInDesignStudio,
@@ -2398,6 +2400,8 @@ export function ArtifactBrowserPane({
   pendingCodeFile?: { artifactId: string; filePath: string; seq: number } | null;
   onConsumePendingCodeFile?: () => void;
   onOpenAccountSettings?: () => void;
+  /** Opens the settings a Super Agent account card points at (account or Model providers). */
+  onOpenActionCardSettings?: (card: SuperAgentActionCard, target: 'account' | 'api_key') => void;
   onAttachBrowserAnnotation?: (attachment: SuperAgentResourceAttachment, sendImmediately?: boolean) => void;
   onNotify?: (message: string, tone?: 'info' | 'error') => void;
   onOpenInDesignStudio: (projectId: string) => void;
@@ -4696,6 +4700,7 @@ export function ArtifactBrowserPane({
             onSendPrompt={onSendGamePrompt ? prompt => onSendGamePrompt(activeArtifact, prompt) : undefined}
             onShare={() => viewerRef.current?.querySelector<HTMLButtonElement>('.om-sa-share-trigger')?.click()}
             onSignIn={onOpenAccountSettings}
+            onOpenCardSettings={onOpenActionCardSettings}
           >
           <GameProjectArtifactView
             artifact={activeArtifact}

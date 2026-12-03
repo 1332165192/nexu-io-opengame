@@ -26,9 +26,23 @@ vi.mock('../motion/game/heroDrawing', async importOriginal => ({
   }),
 }));
 // The Super Agent's own card is covered by its own tests; here it only needs to show which card was asked for.
+type MockCardProps = {
+  card: { kind: string; entry: string };
+  onResume?: (card: unknown, account: { key: string }) => void;
+  onOpenSettings?: (card: unknown, target: 'account' | 'api_key') => void;
+};
 vi.mock('./AccountHandoffCard', () => ({
-  AccountHandoffCard: ({ card, onResume }: { card: { kind: string; entry: string }; onResume?: (card: unknown, account: { key: string }) => void }) => (
-    <button data-testid="handoff-card" data-kind={card.kind} data-entry={card.entry} onClick={() => onResume?.(card, { key: 'k' })}>handoff</button>
+  AccountHandoffCard: ({ card, onResume, onOpenSettings }: MockCardProps) => (
+    <>
+      <button data-testid="handoff-card" data-kind={card.kind} data-entry={card.entry} onClick={() => onResume?.(card, { key: 'k' })}>handoff</button>
+      <button data-testid="handoff-key" onClick={() => onOpenSettings?.(card, 'api_key')}>key</button>
+    </>
+  ),
+}));
+// The Super Agent's top-up card (opens the balance dialog) is covered with ExecutionTimeline.
+vi.mock('./ExecutionTimeline', () => ({
+  GateActionCard: ({ card, onResume }: MockCardProps) => (
+    <button data-testid="gate-action-card" data-kind={card.kind} data-entry={card.entry} onClick={() => onResume?.(card, { key: 'k' })}>top up</button>
   ),
 }));
 const { GameRemixPanel, GameSkinStrip } = await import('./GameRemixPanel');
@@ -171,6 +185,51 @@ describe('GameRemixPanel', () => {
     expect(q('remix-hero-drawing')).toBeNull();
     expect(q('remix-hero-failed')).toBeNull();
   });
+  it('opens the popover again for a balance refusal that arrives after it closed, with the top-up card', { timeout: 10000 }, async () => {
+    draw.setup.account = undefined;
+    let fail!: (error: Error) => void;
+    draw.result = new Promise((_resolve, reject) => { fail = reject; });
+    show({});
+    await askForHero();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 3400)); });
+    expect(q('remix-hero-ai')!.getAttribute('aria-expanded')).toBe('false');
+    fail(new Error('Insufficient balance. Top up to continue.'));
+    await flush();
+    expect(q('remix-hero-ai')!.getAttribute('aria-expanded')).toBe('true');
+    expect(q('gate-action-card')!.dataset.kind).toBe('top_up');
+    expect(q('gate-action-card')!.dataset.entry).toBe('agent_media_balance_low');
+    expect(q('handoff-card')).toBeNull();
+    draw.result = Promise.resolve({ hero: 'data:image/png;base64,HERO', model: 'm', jobId: 'job-3', durationMs: 20000 });
+    click(q('gate-action-card'));
+    await flush();
+    expect(draw.prompts.at(-1)).toContain('A robot miner with a glowing helmet');
+  });
+
+  it('opens the popover again for a failure that arrives after it closed', { timeout: 10000 }, async () => {
+    draw.setup.account = undefined;
+    let fail!: (error: Error) => void;
+    draw.result = new Promise((_resolve, reject) => { fail = reject; });
+    show({});
+    await askForHero();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 3400)); });
+    expect(q('remix-hero-ai')!.getAttribute('aria-expanded')).toBe('false');
+    fail(new Error('concurrency limit reached'));
+    await flush();
+    expect(q('remix-hero-ai')!.getAttribute('aria-expanded')).toBe('true');
+    expect(q('remix-hero-failed')!.textContent).toContain('Another drawing is still running');
+  });
+
+  it("sends the card's own-key path to the Super Agent settings handler", async () => {
+    draw.setup.account = 'upgrade';
+    const onOpenCardSettings = vi.fn();
+    const onSignIn = vi.fn();
+    show({ account: { signedIn: true, onSignIn, onOpenCardSettings } });
+    await askForHero();
+    click(q('handoff-key'));
+    expect(onOpenCardSettings).toHaveBeenCalledWith(expect.objectContaining({ kind: 'upgrade_free', entry: 'agent_media_upgrade_free' }), 'api_key');
+    expect(onSignIn).not.toHaveBeenCalled();
+  });
+
   it('keeps one make-it-mine label whether or not anything was changed', () => {
     show({});
     expect(q('remix-make-mine')!.textContent).toBe('Make this my game');
