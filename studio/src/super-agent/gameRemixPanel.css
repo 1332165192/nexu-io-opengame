@@ -783,4 +783,4 @@
   scrollbar-width: none;
 }
 /* Out of the feed's own container its short-window rules no longer apply, so a short window scrolls the rail. */
-.om-remix-rail-slot > .om-gf-rail { height: auto; min-height: 100%; }
+.om-remix-rail-slot > .om-gf-rail { align-self: flex-start; height: auto; min-height: 100%; }

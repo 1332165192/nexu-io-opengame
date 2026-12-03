@@ -606,6 +606,9 @@ export function GameFeedStage({
     (event: ReactWheelEvent<HTMLElement>) => {
       const target = event.target as HTMLElement | null;
       if (target?.closest('.om-gf-info-card, .om-gf-more-menu')) return;
+      // A rail moved out to a scrolling slot (short window) scrolls itself instead of switching games.
+      const slot = target?.closest<HTMLElement>('.om-remix-rail-slot');
+      if (slot && slot.scrollHeight > slot.clientHeight) return;
       if (Math.abs(event.deltaY) < 30 || Math.abs(event.deltaY) < Math.abs(event.deltaX)) {
         return;
       }
