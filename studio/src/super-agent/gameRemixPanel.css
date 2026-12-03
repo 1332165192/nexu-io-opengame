@@ -735,3 +735,14 @@
 }
 
 .om-remix-hero-progress .om-remix-link { margin-top: 0; }
+
+/* The trial's "make it mine" button stays pinned to the bottom of the panel while the edits above scroll. */
+.om-remix-panel[data-mode='trial'] .om-remix-cta {
+  position: sticky;
+  bottom: calc(-1 * var(--motion-space-16));
+  z-index: 2;
+  margin: auto calc(-1 * var(--motion-space-16)) calc(-1 * var(--motion-space-16));
+  padding: var(--motion-space-12) var(--motion-space-16) var(--motion-space-16);
+  border-top: 1px solid var(--motion-border);
+  background: var(--motion-panel);
+}
