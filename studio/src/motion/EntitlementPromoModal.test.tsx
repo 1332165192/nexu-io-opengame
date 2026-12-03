@@ -123,3 +123,62 @@ it('keeps posters for reduced motion, Save-Data, and background tabs', async () 
   act(() => document.dispatchEvent(new Event('visibilitychange')));
   expect(host.querySelectorAll('video')).toHaveLength(1);
 });
+
+it('keeps animations compositor-only and avoids full-layer CSS blur in EntitlementPromoModal.css', () => {
+  const css = readFileSync(resolve(import.meta.dirname, './EntitlementPromoModal.css'), 'utf8');
+  expect(css).not.toMatch(/filter\s*:\s*blur\(/i);
+  const waveKeyframes = css.match(/@keyframes\s+omEpmWv\s*\{[\s\S]*?\}\s*\}/)?.[0]
+    ?? css.match(/@keyframes\s+omEpmWv\s*\{[^\n]+\}/)?.[0]
+    ?? '';
+  expect(waveKeyframes).toContain('scaleY(');
+  expect(waveKeyframes).not.toMatch(/\bheight\s*:/);
+  expect(css).toMatch(/@keyframes\s+omEpmKb\s*\{[\s\S]*?from\s*\{/);
+  expect(css).toContain(':not(.om-epm-kb)');
+});
+
+it('uses slot-matched thumbnails for the gift fan and avoids lazy loading on visible main cards', () => {
+  render();
+  const fanImages = [...host.querySelectorAll<HTMLImageElement>('.om-epm-fan img')];
+  expect(fanImages.map(img => img.getAttribute('src'))).toEqual([
+    '/editor-assets/epm-graphic-1-thumb.webp',
+    '/editor-assets/epm-card-media.webp',
+    '/editor-assets/epm-strip-image-thumb.webp',
+  ]);
+  for (const img of fanImages) {
+    expect(img.getAttribute('width')).toBe('58');
+    expect(img.getAttribute('height')).toBe('72');
+    expect(img.getAttribute('decoding')).toBe('async');
+  }
+  for (const img of host.querySelectorAll<HTMLImageElement>('.om-epm-main img')) {
+    expect(img.getAttribute('loading')).not.toBe('lazy');
+  }
+});
+
+it('preserves active side-rail slot ownership and staggers secondary waves via timers without rAF bursts', async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
+  render();
+
+  // Duplicate side-rail slot left-4 starts active first; when left-0 enters later, left-4 retains playback ownership.
+  intersect('left-4', true);
+  await act(async () => finishDecode());
+  act(() => vi.advanceTimersToNextFrame());
+  act(() => vi.advanceTimersToNextFrame());
+  expect(host.querySelector('[data-promo-slot="left-4"] video')).not.toBeNull();
+  expect(host.querySelector('[data-promo-slot="left-0"] video')).toBeNull();
+
+  intersect('left-0', true);
+  expect(host.querySelector('[data-promo-slot="left-4"] video')).not.toBeNull();
+  expect(host.querySelector('[data-promo-slot="left-0"] video')).toBeNull();
+
+  // Leading high-tier clip attaches after 2 rAFs, while secondary high-tier clip waits for its timer wave.
+  intersect('hadal-play.mp4', true);
+  intersect('top1-figma.mp4', true);
+  await act(async () => finishDecode());
+  act(() => vi.advanceTimersToNextFrame());
+  act(() => vi.advanceTimersToNextFrame());
+  expect(host.querySelector('[data-promo-slot="hadal-play.mp4"] video')).not.toBeNull();
+  expect(host.querySelector('[data-promo-slot="top1-figma.mp4"] video')).toBeNull();
+  act(() => vi.advanceTimersByTime(310));
+  expect(host.querySelector('[data-promo-slot="top1-figma.mp4"] video')).not.toBeNull();
+});

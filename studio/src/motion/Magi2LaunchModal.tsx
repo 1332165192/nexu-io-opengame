@@ -5,6 +5,7 @@ import { useI18n } from '../i18n/I18n';
 import magi2PosterUrl from './black-friday-modal/magi2-planet-poster.webp';
 import { blackFridayActive, newCampaignEntryId, pricingLinkTargetProps } from './campaignAttribution';
 import { useCheckoutReturnRefresh } from './entitlementAttribution';
+import { ENTITLEMENT_MODAL_OPEN_EVENT, isEntitlementModalOpen } from './entitlementModalBus';
 import type { CreativePage } from './exploreTracking';
 import {
   MAGI2_MODAL_CAMPAIGN_ID,
@@ -186,9 +187,11 @@ export function Magi2LaunchModal({
       }
     };
 
+    const isOccluded = () => document.hidden || isEntitlementModalOpen();
+
     const playVideoIfAllowed = () => {
       const video = videoRef.current;
-      if (!video || prefersReducedMotion() || document.hidden) return;
+      if (!video || prefersReducedMotion() || isOccluded()) return;
       try {
         const result = video.play();
         if (result && typeof result.catch === 'function') result.catch(() => {});
@@ -201,13 +204,13 @@ export function Magi2LaunchModal({
       if (closingRef.current) return;
       const reduced = prefersReducedMotion();
       setOpen(true);
-      setPlaying(!reduced && !document.hidden);
+      setPlaying(!reduced && !isOccluded());
       playVideoIfAllowed();
     });
 
     const intervalMs = prefersReducedMotion() ? 1000 : 40;
     const clockTimer = window.setInterval(() => {
-      if (document.hidden) return;
+      if (isOccluded()) return;
       if (!forcePreview && !blackFridayActive()) {
         unmountImmediately();
         return;
@@ -215,9 +218,9 @@ export function Magi2LaunchModal({
       renderCountdown();
     }, intervalMs);
 
-    const onVisibilityChange = () => {
+    const onPauseStateChange = () => {
       const video = videoRef.current;
-      if (document.hidden) {
+      if (isOccluded()) {
         setPlaying(false);
         try { video?.pause(); } catch { /* ignore */ }
       } else if (!closingRef.current) {
@@ -226,12 +229,14 @@ export function Magi2LaunchModal({
         renderCountdown();
       }
     };
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('visibilitychange', onPauseStateChange);
+    window.addEventListener(ENTITLEMENT_MODAL_OPEN_EVENT, onPauseStateChange);
 
     return () => {
       window.cancelAnimationFrame(rafId);
       window.clearInterval(clockTimer);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('visibilitychange', onPauseStateChange);
+      window.removeEventListener(ENTITLEMENT_MODAL_OPEN_EVENT, onPauseStateChange);
       try { videoRef.current?.pause(); } catch { /* ignore */ }
     };
   }, [mounted, forcePreview, unmountImmediately]);

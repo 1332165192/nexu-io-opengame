@@ -49,6 +49,7 @@ vi.mock('./entitlementAttribution', async importOriginal => {
 
 import { ExploreBlackFridayHero } from './ExploreBlackFridayHero';
 import { Magi2LaunchModal } from './Magi2LaunchModal';
+import { setEntitlementModalOpenSignal } from './entitlementModalBus';
 import { trackMotion } from './tracking';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -500,5 +501,42 @@ describe('OpenGame Black Friday modal A/B test', () => {
     expect(document.querySelector('[data-testid="magi2-launch-modal"]')?.getAttribute('data-modal-arm')).toBe('image_unlimited');
     expect(document.querySelector('[data-testid="magi2-launch-modal-headline"]')?.textContent).toBe('做游戏素材，7 天无限生图');
     expect(trackMotion).toHaveBeenCalledWith('surface_view', expect.objectContaining({ element: 'modal', hook_id: 'bf_modal_image' }));
+  });
+
+  it('pauses background video playback and countdown mutations while EntitlementPromoModal is open', () => {
+    vi.useFakeTimers();
+    try {
+      const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+      const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+      renderWithI18n(<Magi2LaunchModal trackingPage="explore" />);
+      act(() => {
+        vi.advanceTimersByTime(32);
+      });
+      const modal = document.querySelector('[data-testid="magi2-launch-modal"]');
+      expect(modal?.getAttribute('data-playing')).toBe('true');
+
+      const msEl = document.querySelector('[data-testid="magi2-launch-modal-ms"]')!;
+      act(() => {
+        setEntitlementModalOpenSignal(true);
+      });
+      expect(modal?.getAttribute('data-playing')).toBe('false');
+      expect(pauseSpy).toHaveBeenCalled();
+
+      const frozenMs = msEl.textContent;
+      act(() => {
+        vi.advanceTimersByTime(240);
+      });
+      expect(msEl.textContent).toBe(frozenMs);
+
+      playSpy.mockClear();
+      act(() => {
+        setEntitlementModalOpenSignal(false);
+      });
+      expect(modal?.getAttribute('data-playing')).toBe('true');
+      expect(playSpy).toHaveBeenCalled();
+    } finally {
+      setEntitlementModalOpenSignal(false);
+      vi.useRealTimers();
+    }
   });
 });
