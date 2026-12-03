@@ -127,18 +127,31 @@ export function refreshEntitlementAfterCheckout(
     });
 }
 
-/** Shared checkout-return listener for PricingEntry, BlackFridayTopBanner, and Studio gates. */
+type TrackingPageName = NonNullable<Fields<'entitlement_refresh_result'>['page_name']>;
+
+/**
+ * Arms one checkout return for a single touchpoint entry.
+ *
+ * State stays local to the hook call, so unmounting an entry (or hiding it inside a React
+ * `<Activity mode="hidden">` boundary along with its effects) cannot leave a stale refresh behind for
+ * another entry or a later test. A parent that stays mounted across route switches owns the listener
+ * for a child that lives inside `<Activity>`; the child then defers to it with `{ enabled: false }`
+ * instead of attaching a second listener for the same hook.
+ */
 export function useCheckoutReturnRefresh(
-  trackingPage: NonNullable<Fields<'entitlement_refresh_result'>['page_name']>,
+  trackingPage: TrackingPageName,
   hookId: EntitlementHookId,
   context?: AttributionContext,
+  options?: { enabled?: boolean },
 ) {
+  const enabled = options?.enabled ?? true;
   const pendingRef = useRef<{ entryId: string; prevPlanPromise: Promise<string | undefined> } | undefined>(undefined);
   const studioId = context?.studioId;
   const modality = context?.modality;
   const entryFrom = context?.entryFrom;
 
   useEffect(() => {
+    if (!enabled) return;
     const refreshContext: AttributionContext = {
       ...(studioId ? { studioId } : {}),
       ...(modality ? { modality } : {}),
@@ -173,9 +186,10 @@ export function useCheckoutReturnRefresh(
       document.removeEventListener('visibilitychange', onReturn);
       window.removeEventListener(UPGRADE_PLANS_OPENED_EVENT, onPlansOpened);
     };
-  }, [trackingPage, hookId, studioId, modality, entryFrom]);
+  }, [enabled, trackingPage, hookId, studioId, modality, entryFrom]);
 
   return useCallback((entryId: string) => {
+    if (!enabled) return;
     pendingRef.current = { entryId, prevPlanPromise: captureCurrentPlan() };
-  }, []);
+  }, [enabled]);
 }

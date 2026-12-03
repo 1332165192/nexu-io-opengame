@@ -85,13 +85,20 @@ import { hostAppLabel } from '../../../shared/host-default-agent';
 import { compactDirLabel, isInternalManagedStorageDir } from './changedFilePaths';
 import type { AccountHandoffResume } from './useAccountHandoff';
 import type { SuperAgentTurnFeedbackSubmit } from './ExecutionTimeline';
+import { ensureActiveLocaleNamespaces } from '../i18n/messages';
 import { preloadableLazyWithChunkReload } from '../utils/chunkReload';
 
 const LazyExecutionTimeline = preloadableLazyWithChunkReload(() =>
-  import('./ExecutionTimeline').then(module => ({ default: module.ExecutionTimeline })),
+  Promise.all([
+    import('./ExecutionTimeline'),
+    ensureActiveLocaleNamespaces(['assets']).catch(() => {}),
+  ]).then(([module]) => ({ default: module.ExecutionTimeline })),
 );
 const LazyApprovalCard = preloadableLazyWithChunkReload(() =>
-  import('./ExecutionTimeline').then(module => ({ default: module.ApprovalCard })),
+  Promise.all([
+    import('./ExecutionTimeline'),
+    ensureActiveLocaleNamespaces(['assets']).catch(() => {}),
+  ]).then(([module]) => ({ default: module.ApprovalCard })),
 );
 
 function SuspenseMountSignal({ onMount }: { onMount: () => void }) {
@@ -2659,7 +2666,12 @@ export function ConversationStream({
             query={mentionQuery}
             category={mentionCategory}
             currentChatId={chat?.id}
-            workingDir={activeMode?.id === 'coding' ? modeOptions.codingWorkdir.trim() || chat?.workingDir : chat?.workingDir}
+            workingDir={
+              activeMode?.id === 'coding' && modeOptions.codingWorkdir.trim()
+                && (!chat?.id || modeOptions.codingWorkdir.trim() !== (chat.workingDir ?? '').trim())
+                ? modeOptions.codingWorkdir.trim()
+                : undefined
+            }
             activeArtifacts={activeArtifacts}
             conversations={conversations}
             selected={attachments}

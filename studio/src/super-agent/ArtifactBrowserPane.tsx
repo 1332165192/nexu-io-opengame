@@ -2,6 +2,7 @@ import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { assetMediaUrl } from '../../../shared/asset-library';
+import { ensureActiveLocaleNamespaces } from '../i18n/messages';
 import { ModelAssetPreview } from '../motion/ModelAssetPreview';
 import { ModelCatalogView, type CatalogDimension } from './ModelCatalogView';
 import { GameAssetPreview } from '../motion/gameAssetPreview';
@@ -125,7 +126,10 @@ const CodeViewer = preloadableLazyWithChunkReload(() =>
   import('../design/CodeViewer').then(m => ({ default: m.CodeViewer })),
 );
 const EmbeddedDesignProjectEditor = preloadableLazyWithChunkReload(() =>
-  import('../design/DesignProjectEditor').then(m => ({ default: m.DesignProjectEditor })),
+  Promise.all([
+    import('../design/DesignProjectEditor'),
+    ensureActiveLocaleNamespaces(['design']).catch(() => {}),
+  ]).then(([m]) => ({ default: m.DesignProjectEditor })),
 );
 const WebBrowser = lazyWithChunkReload(() =>
   import('../motion/WebBrowser').then(m => ({ default: m.WebBrowser })),
@@ -2109,7 +2113,7 @@ function WorkspaceFileArtifactView({
 
     readSuperAgentFileContent({
       chatId,
-      workingDir,
+      workingDir: chatId ? undefined : workingDir,
       rootKey: artifact.rootKey,
       path: relPath,
       uploadId,
@@ -2143,6 +2147,8 @@ function WorkspaceFileArtifactView({
     ? data.previewUrl : undefined;
   const documentRootKey = previewUrl?.startsWith(`${SUPER_AGENT_API}/file-content?`)
     ? new URL(previewUrl, location.origin).searchParams.get('rootKey') ?? artifact.rootKey : undefined;
+  const documentRootId = previewUrl?.startsWith(`${SUPER_AGENT_API}/file-content?`)
+    ? new URL(previewUrl, location.origin).searchParams.get('rootId') ?? undefined : undefined;
   const resolveFileUrl = useCallback((path: string) => {
     if (!previewUrl || !previewUrl.startsWith(`${SUPER_AGENT_API}/file-content?`)) return null;
     if (!path || /[:?#%\\\x00-\x1f]/.test(path) || path.split('/').some(part => !part || part === '..' || part === '.')) return null;
@@ -2274,7 +2280,7 @@ function WorkspaceFileArtifactView({
           </div>
         ) : isMarkdown && !data?.binary && data?.content !== undefined && mdViewMode === 'preview' ? (
           <div className="om-sa-markdown-doc">
-            <PreviewLinkContext.Provider value={{ chatId, workingDir, rootKey: documentRootKey,
+            <PreviewLinkContext.Provider value={{ chatId, rootId: documentRootId, rootKey: documentRootKey,
               resolvePath: path => resolveRelativeDocPath(data.path, path), onNotify }}>
             <SimpleMarkdown
               content={data.content}

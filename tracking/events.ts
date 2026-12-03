@@ -34,7 +34,7 @@ import {
   superAgentFailedStages,
   toolDimensions,
   toolFailureDimensions,
-} from './tool-fields.ts';
+} from './tool-field-enums.ts';
 import type { Entry, Registry } from './core.ts';
 import { studioUsageEvents } from './studio-events.ts';
 import { templateEntries } from '../shared/template-attribution.ts';
@@ -258,6 +258,12 @@ export const sourceUpdateErrorKinds = [
 export type SourceUpdateErrorKind = (typeof sourceUpdateErrorKinds)[number];
 export const sourceUpdateRegistryKinds = ['custom', 'npmjs', 'npmmirror', 'unknown'] as const;
 export type SourceUpdateRegistryKind = (typeof sourceUpdateRegistryKinds)[number];
+export const sourceUpdateCheckSources = ['cdn_manifest', 'git_ls_remote', 'cache', 'none'] as const;
+export type SourceUpdateCheckSource = (typeof sourceUpdateCheckSources)[number];
+export const sourceUpdateFetchSources = ['origin', 'origin_retry', 'cdn_bundle', 'mirror', 'none'] as const;
+export type SourceUpdateFetchSource = (typeof sourceUpdateFetchSources)[number];
+export const sourceUpdateBuildSources = ['prebuilt_cdn', 'local_build', 'none'] as const;
+export type SourceUpdateBuildSource = (typeof sourceUpdateBuildSources)[number];
 
 const task = { task_id: 'uuid', task_type: ['asset_import', 'edit', 'export'], project_id: 'code', run_id: 'uuid', operation_id: 'uuid' } as const;
 const check = { check_id: 'uuid', check_type: ['technical_export', 'preview_observed', 'content_review', 'local_modification_preservation', 'preview_export_consistency', 'required_content'],
@@ -643,6 +649,7 @@ export const omEvents = {
     update_available: 'boolean',
     pending_apply: 'boolean',
     reason: sourceUpdateCheckReasons,
+    check_source: sourceUpdateCheckSources,
     duration_ms: 'integer',
     from_commit: 'code',
     remote_commit: 'code',
@@ -670,6 +677,8 @@ export const omEvents = {
     failure_stage: sourceUpdateFailureStages,
     error_kind: sourceUpdateErrorKinds,
     npm_registry_kind: sourceUpdateRegistryKinds,
+    fetch_source: sourceUpdateFetchSources,
+    studio_build_source: sourceUpdateBuildSources,
   }, required: ['trigger', 'status', 'automatic', 'updated', 'duration_ms'] },
   brand_kit_action_result: { producers: ['studio'], fields: { page_name: ['brand_kit'], ...brand,
     action: ['edit', 'context', 'rescan', 'retry', 'cancel', 'delete'], outcome: ['success', 'failure'], detail_view_id: 'uuid' },

@@ -8,8 +8,8 @@ import { workspacePageName, type ProviderSetupEntry } from '../../../shared/work
 import { isValidProjectId, parseProjectIdFromHash } from '../utils/projectRouting';
 import { mcpClients, type McpClient } from './mcpClients';
 import { exploreCommunities, findLandingScene, findMediaStudio, findTechniqueStudio, type ExploreCommunity, type TechniqueStudio, type StudioScene } from '../../../shared/studio-catalog';
-import { hasStudioHome, isStudioTechnique, sceneDestination, studioDestination, type StudioDestination } from './creativeStudios';
-import { findSoundTab, isExtendedSoundTab, type SoundTabId } from './soundTabs';
+import { hasStudioHome, isStudioTechnique, sceneDestination, studioDestination, type StudioDestination } from './studioDestinations';
+import { findSoundTab, isExtendedSoundTab, type SoundTabId } from './soundTabMeta';
 import type { ScenarioCategory, ScenarioId } from '../../../shared/scenarios';
 import {
   BLACK_FRIDAY_SKILL_IDS,

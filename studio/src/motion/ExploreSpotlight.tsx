@@ -85,14 +85,20 @@ function FeaturedClip({ src, playing }: { src: string; playing: boolean }) {
   useEffect(() => { if (playing) setStarted(true); }, [playing]);
   useEffect(() => {
     const video = player.current;
+    if (!video || !videoSource || failed) return;
+    // Restore src when an <Activity> or StrictMode cycle re-attaches after releaseMediaElement().
+    if (video.getAttribute('src') !== videoSource) {
+      setReady(false);
+      video.setAttribute('src', videoSource);
+    }
+    return () => releaseMediaElement(video);
+  }, [videoSource, failed]);
+  useEffect(() => {
+    const video = player.current;
     if (!video) return;
     if (playing) void video.play().catch(() => { /* The poster remains available if autoplay is blocked. */ });
     else video.pause();
   }, [playing, videoSource]);
-  useEffect(() => {
-    const video = player.current;
-    return () => releaseMediaElement(video);
-  }, [videoSource, failed]);
   return videoSource && !failed ? <video ref={player} src={videoSource} muted loop playsInline preload="none" aria-hidden="true"
     style={{ opacity: ready ? 1 : 0 }} onLoadedData={() => setReady(true)} onError={() => setFailed(true)} /> : null;
 }

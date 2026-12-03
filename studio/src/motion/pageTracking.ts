@@ -2,7 +2,8 @@
 // same page_name + area + element convention as the template library, so the funnels read alike.
 // The pages call these and own no tracking code of their own; nothing here may throw into them.
 import { slug } from '../../../tracking/core.ts';
-import { providerSetupEntries, type EntitlementHookId, type ProviderSetupEntry } from '../../../tracking/events.ts';
+import { providerSetupEntries, type ProviderSetupEntry } from '../../../shared/workspace-url';
+import type { EntitlementHookId } from '../../../tracking/events.ts';
 import type { BrandKit } from '../../../shared/brand-kit';
 import type { AccountSummary } from '../../../shared/provider-directory';
 import type { CopyMethod } from '../utils/clipboard';

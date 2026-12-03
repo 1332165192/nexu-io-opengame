@@ -6,7 +6,7 @@ import { transcriptsFor, closeTranscripts } from './gateway/transcription.ts';
 import { projectArchiveHttp } from './gateway/project-archive-http.ts';
 import { modelMetadata } from './gateway/model-metadata.ts';
 import { assetConversations } from './gateway/asset-chat.ts';
-import { agentRuntimesFor, isHostAllowed, isLocalDirectEnabled, resolvePublicOrigin } from './gateway/agent-runtimes.ts';
+import { agentRuntimesFor, deploymentMode, isHostAllowed, isLocalDirectEnabled, resolvePublicOrigin } from './gateway/agent-runtimes.ts';
 import { renderBridgeInstallPowerShellScript, renderBridgeInstallShellScript, renderStandaloneBridgeScript } from './gateway/agent-bridge-script.ts';
 import { mcpHttpFor } from './gateway/mcp-http.ts';
 import { contentBatchesFor } from './gateway/content-batch.ts';
@@ -30,7 +30,14 @@ import { superAgentConversations } from './gateway/super-agent.ts';
 import { searchModels } from './gateway/model-catalog.ts';
 import { collectWorkspaceResources } from './gateway/super-agent-resources.ts';
 import { pipeline } from 'node:stream/promises';
-import { listTaskWorkspaceEntries, openTaskWorkspaceFile, resolveBrowsableRoots, workspaceFileMetadata, workspaceFileRange } from './gateway/super-agent-workspace.ts';
+import {
+  listTaskWorkspaceEntries,
+  openTaskWorkspaceFile,
+  resolveAuthorizedWorkspaceRoots,
+  superAgentFileRootsFor,
+  workspaceFileMetadata,
+  workspaceFileRange,
+} from './gateway/super-agent-workspace.ts';
 import { assetHttp } from './gateway/asset-http.ts';
 import { capabilityDiscover, capabilityRun, loadCapabilityCatalog, syncCapabilityRemoteConfig } from './gateway/capability-center.ts';
 import { extractRequestReferenceMeta, isMediaTelemetryModality, recordPreGatewayRejection, spatialKindForCapability } from './gateway/media-telemetry.ts';
@@ -578,7 +585,34 @@ function ensurePhase1(store: WorkspaceStore, context: Service, origin: string) {
 // /api/models forwards refresh=true into provider discovery, which reads stored keys and rewrites caches.
 const sideEffectingGet = [/^\/api\/settings\/account$/, /^\/api\/models$/, /^\/api\/models\/capabilities$/, /^\/api\/project\/status$/,
   /^\/api\/publish\/wechat\/(?:state|preview-image)\//,
-  /^\/api\/brand-kits\/(?:catalog\/)?[^/]+\/(?:cover|favicon)$/];
+  /^\/api\/brand-kits\/(?:catalog\/)?[^/]+\/(?:cover|favicon)$/,
+  /^\/api\/super-agent\/files$/,
+  /^\/api\/super-agent\/file-content$/];
+
+function requestOriginContext(req: IncomingMessage, host: string | undefined) {
+  const protoHeader = Array.isArray(req.headers['x-forwarded-proto']) ? req.headers['x-forwarded-proto'][0] : req.headers['x-forwarded-proto'];
+  const trustForwardedProto = deploymentMode() !== 'local' || Boolean(process.env.MOTION_PUBLIC_ORIGIN?.trim());
+  const proto = protoHeader?.split(',')[0]?.trim().toLowerCase() === 'https' && trustForwardedProto ? 'https' : 'http';
+  const originUrl = new URL(`${proto}://${host || 'localhost'}`).origin;
+  const publicOrigin = resolvePublicOrigin(originUrl);
+  return { proto, originUrl, publicOrigin };
+}
+
+function requestOriginMatches(
+  rawOrigin: string | string[] | undefined,
+  expectedOrigin: string,
+  publicOrigin?: string,
+): boolean {
+  const value = Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin;
+  if (typeof value !== 'string' || !value.trim()) return false;
+  try {
+    const parsed = new URL(value.trim()).origin;
+    if (parsed === 'null') return false;
+    return parsed === expectedOrigin || (Boolean(publicOrigin) && parsed === publicOrigin);
+  } catch {
+    return false;
+  }
+}
 
 export async function handler(req: IncomingMessage, res: ServerResponse, store = sharedStore, context = service) {
   res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Cache-Control', 'no-store');
@@ -595,16 +629,14 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
   try {
     const host = req.headers.host;
     if (host && !isHostAllowed(host)) return json(res, 403, { error: '只允许本地访问' });
+    const { proto, originUrl, publicOrigin } = requestOriginContext(req, host);
     if (rawPath === MCP_HTTP_PATH) {
-      const mcpProtoHeader = Array.isArray(req.headers['x-forwarded-proto']) ? req.headers['x-forwarded-proto'][0] : req.headers['x-forwarded-proto'];
-      const mcpProto = mcpProtoHeader?.split(',')[0]?.trim().toLowerCase() === 'https' && (process.env.MOTION_PUBLIC_ORIGIN || process.env.MOTION_DEPLOYMENT_MODE) ? 'https' : 'http';
-      const mcpOrigin = new URL(`${mcpProto}://${host || 'localhost'}`).origin;
       const kernelMode = resolveDefaultV2KernelMode(process.env);
       await mcpHttpFor(store).handle(req, res, {
         editorToken: context.editorToken,
-        previewOrigin: resolvePublicOrigin(mcpOrigin),
+        previewOrigin: publicOrigin,
         env: { ...process.env, OPENDESIGN_MCP_KERNEL: kernelMode },
-        invokePhase1: payload => invokePhase1WithTracking(store, context, mcpOrigin, payload),
+        invokePhase1: payload => invokePhase1WithTracking(store, context, originUrl, payload),
       });
       return;
     }
@@ -616,7 +648,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       /^\/(?:motion|design)-api\/triggers\/[a-f0-9-]{36}\/fire$/.test(rawPath)
       && ((typeof req.headers.authorization === 'string' && /^Bearer\s+/i.test(req.headers.authorization))
         || typeof req.headers['x-openmotion-signature'] === 'string');
-    if (!['GET', 'HEAD'].includes(req.method || '') && !isBridgeDaemonRoute && !isTriggerWebhookRoute && (!req.headers.origin || new URL(req.headers.origin).host !== host)) {
+    if (!['GET', 'HEAD'].includes(req.method || '') && !isBridgeDaemonRoute && !isTriggerWebhookRoute && !requestOriginMatches(req.headers.origin, originUrl, publicOrigin)) {
       return json(res, 403, { error: '仅允许当前预览页面发起修改' });
     }
     const projectHeader = req.headers['x-opendesign-project-id'];
@@ -650,14 +682,16 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       }
     }
     if (motionRequest) url.pathname = url.pathname.replace(/^\/(?:motion|design)-api\//, '/api/');
-    const fetchSite = req.headers['sec-fetch-site'];
-    if ((req.method === 'GET' || req.method === 'HEAD') && fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none'
-      && sideEffectingGet.some(pattern => pattern.test(url.pathname))) return json(res, 403, { error: '仅允许当前预览页面读取' });
-    const protoHeader = Array.isArray(req.headers['x-forwarded-proto']) ? req.headers['x-forwarded-proto'][0] : req.headers['x-forwarded-proto'];
-    const proto = protoHeader?.split(',')[0]?.trim().toLowerCase() === 'https' && (process.env.MOTION_PUBLIC_ORIGIN || process.env.MOTION_DEPLOYMENT_MODE) ? 'https' : 'http';
     const editorUrl = `${proto}://${host || 'localhost'}/#project/${store.projectId}`;
-    const originUrl = new URL(editorUrl).origin;
-    const publicOrigin = resolvePublicOrigin(originUrl);
+    const fetchSite = Array.isArray(req.headers['sec-fetch-site']) ? req.headers['sec-fetch-site'][0] : req.headers['sec-fetch-site'];
+    if ((req.method === 'GET' || req.method === 'HEAD') && sideEffectingGet.some(pattern => pattern.test(url.pathname))) {
+      if (fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+        return json(res, 403, { error: '仅允许当前预览页面读取' });
+      }
+      if (req.headers.origin !== undefined && !requestOriginMatches(req.headers.origin, originUrl, publicOrigin)) {
+        return json(res, 403, { error: '仅允许当前预览页面读取' });
+      }
+    }
     if (motionRequest && url.pathname.startsWith('/api/agent-runtimes')) {
       const runtimeDir = (store.workspaceStore ?? store).directory;
       const registry = agentRuntimesFor(runtimeDir);
@@ -1048,36 +1082,63 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         else res.end(loaded.buffer);
         return;
       }
+      if (url.pathname === '/api/super-agent/file-roots' && req.method === 'POST') {
+        if (!requestOriginMatches(req.headers.origin, originUrl, publicOrigin)
+          || (fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none')) {
+          return json(res, 403, { error: '仅允许当前预览页面登记目录' });
+        }
+        if (!isLocalDirectEnabled()) {
+          return json(res, 403, { error: 'UNAUTHORIZED_FILE_ROOT' });
+        }
+        const data = req.headers['content-type']?.includes('application/json') ? await input(req, 16 * 1024) : {};
+        const authorityDir = (store.workspaceStore ?? store).directory;
+        const registered = await superAgentFileRootsFor(authorityDir).register(data?.workingDir);
+        return json(res, 200, {
+          rootId: registered.rootId,
+          rootKey: registered.rootKey,
+          label: registered.label,
+          expiresAt: registered.expiresAt,
+        });
+      }
       if (url.pathname === '/api/super-agent/files' && req.method === 'GET') {
+        const authorityDir = (store.workspaceStore ?? store).directory;
         const chatId = url.searchParams.get('chatId')?.trim() || undefined;
+        const rootId = url.searchParams.get('rootId')?.trim() || undefined;
         const workingDir = url.searchParams.get('workingDir')?.trim() || undefined;
         const query = url.searchParams.get('query') ?? undefined;
         const limit = url.searchParams.has('limit') ? Number(url.searchParams.get('limit')) : undefined;
         const chat = chatId ? await superAgent.get(chatId).catch(() => null) : null;
-        const roots = await resolveBrowsableRoots(
-          (store.workspaceStore ?? store).directory,
+        const { roots } = await resolveAuthorizedWorkspaceRoots({
+          storeDir: authorityDir,
+          chatId,
           chat,
+          rootId,
           workingDir,
-          process.cwd(),
-        );
+          registry: superAgentFileRootsFor(authorityDir),
+          requireScope: false,
+        });
         return json(res, 200, {
-          items: await listTaskWorkspaceEntries(roots, { query, limit }),
+          items: roots.length ? await listTaskWorkspaceEntries(roots, { query, limit, storeDir: authorityDir }) : [],
         });
       }
       if (url.pathname === '/api/super-agent/file-content' && (req.method === 'GET' || (req.method === 'HEAD' && url.searchParams.get('raw') === '1'))) {
+        const authorityDir = (store.workspaceStore ?? store).directory;
         const chatId = url.searchParams.get('chatId')?.trim() || undefined;
+        const rootId = url.searchParams.get('rootId')?.trim() || undefined;
         const workingDir = url.searchParams.get('workingDir')?.trim() || undefined;
         const rootKey = url.searchParams.get('rootKey')?.trim() || '';
         const relPath = url.searchParams.get('path')?.trim() || '';
         const chat = chatId ? await superAgent.get(chatId).catch(() => null) : null;
-        if (chatId && !chat) throw new Error('FILE_ROOT_NOT_FOUND');
-        const roots = await resolveBrowsableRoots(
-          (store.workspaceStore ?? store).directory,
+        const { roots, scope } = await resolveAuthorizedWorkspaceRoots({
+          storeDir: authorityDir,
+          chatId,
           chat,
-          chat ? undefined : workingDir,
-          chat || workingDir ? undefined : process.cwd(),
-        );
-        const file = await openTaskWorkspaceFile(roots, rootKey, relPath);
+          rootId,
+          workingDir,
+          registry: superAgentFileRootsFor(authorityDir),
+          requireScope: true,
+        });
+        const file = await openTaskWorkspaceFile(roots, rootKey, relPath, { storeDir: authorityDir });
         try {
           if (url.searchParams.get('raw') === '1') {
             const range = req.headers.range === undefined ? undefined : workspaceFileRange(req.headers.range, file.sizeBytes);
@@ -1102,8 +1163,13 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
             return;
           }
           const previewParams = new URLSearchParams({ rootKey: file.rootKey, path: file.path, raw: '1' });
-          if (chatId) previewParams.set('chatId', chatId);
-          else if (workingDir) previewParams.set('workingDir', workingDir);
+          if (file.rootKey.startsWith('registered:') && scope.rootId) {
+            previewParams.set('rootId', scope.rootId);
+          } else if (scope.chatId) {
+            previewParams.set('chatId', scope.chatId);
+          } else if (scope.rootId) {
+            previewParams.set('rootId', scope.rootId);
+          }
           return json(res, 200, {
             path: file.path,
             ...await workspaceFileMetadata(file),
@@ -1958,7 +2024,9 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         ? ((error as any).code || (message.startsWith('ASSET_MEDIA_RUNTIME_NOT_READY:') ? 'ASSET_MEDIA_RUNTIME_NOT_READY' : 'NATIVE_RUNTIME_NOT_READY'))
         : undefined;
       const status =
-        message === 'CONVERSATION_NOT_FOUND'
+        message === 'UNAUTHORIZED_FILE_ROOT'
+          ? 403
+          : message === 'CONVERSATION_NOT_FOUND'
         || message === 'UPLOAD_NOT_FOUND'
         || message === 'FILE_NOT_FOUND'
         || message === 'FILE_ROOT_NOT_FOUND'
