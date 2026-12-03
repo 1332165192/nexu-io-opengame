@@ -29,6 +29,8 @@ import { getMotionSignedIn } from '../motion/trackingContext';
 import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { GameLeaderboards } from '../motion/game/GameLeaderboards';
 import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
+import { getRemixState, remixTemplateFor, setSkinSelection } from '../motion/game/gameSkins';
+import { GameSkinStrip } from './GameRemixPanel';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
 import {
   bundledGames,
@@ -58,6 +60,7 @@ import {
   isReportableGameSearchQuery,
   reportGameClick,
   reportGameSearch,
+  reportGameRemixClick,
   type LeaderboardOrigin,
 } from '../motion/game/gameTracking';
 
@@ -1883,6 +1886,18 @@ export function ModeResourceShowcase({
                 icon={<RemixIcon name="share-forward-line" size={13} />}
               />
             )}
+            {/* The 1-click remix entry sits between share and remix; it stays on screen, they show on hover. */}
+            {!isMine && onPlayGame && remixTemplateFor(game.id) && (
+              <GameSkinStrip
+                template={remixTemplateFor(game.id)!}
+                onPick={skinId => {
+                  // Opens the trial with this look already on; numbers the player set earlier are kept.
+                  setSkinSelection(game.id, { ...getRemixState().selections[game.id], skinId, params: getRemixState().selections[game.id]?.params ?? {} });
+                  reportGameRemixClick('skin_option', game, skinId);
+                  playShowcaseGame(game);
+                }}
+              />
+            )}
             {!game.multiplayer && !isExternalEmbedRemixBlocked(game.id) && (
               <Button
                 variant="plain"
@@ -1909,6 +1924,7 @@ export function ModeResourceShowcase({
             )}
           </div>
         )}
+
 
         <div className="om-sa-game-tile-meta">
           {cover && (

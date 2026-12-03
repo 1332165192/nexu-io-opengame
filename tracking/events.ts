@@ -471,7 +471,7 @@ export const omEvents = {
       'project_manager', 'version_history',
       'creative_nav', 'explore_tabs', 'explore_spotlight', 'explore_featured', 'explore_feed', 'explore_collection', 'capability_index', 'studio_bar', 'model_overview',
       'hub_header', 'hub_hero', 'hub_videos', 'hub_video_detail', 'hub_availability', 'campaign_banner',
-      'game_composer', 'game_market', 'game_leaderboard', 'game_community', 'game_detail', 'game_news', 'game_handoff', 'game_sidebar', 'game_build_wait', 'web_publish', 'game_publish',
+      'game_composer', 'game_market', 'game_leaderboard', 'game_community', 'game_detail', 'game_news', 'game_handoff', 'game_sidebar', 'game_build_wait', 'game_remix', 'web_publish', 'game_publish',
       'command_palette', 'template_zero_result_skills', 'entitlement_modal', 'entitlement_gate',
       'game_share_guide', 'ads_hero', 'ads_kits', 'ads_templates', 'ads_recreate', 'ads_workbench'],
     element: ['new_creation', 'recent_session', 'open_project', 'select_template', 'copy_template',
@@ -507,6 +507,8 @@ export const omEvents = {
       'submit_game', 'game_option', 'open_game', 'remix_game', 'favorite_game', 'like_game', 'dislike_game', 'copy_game_link', 'edit_in_agent', 'continue_in_agent', 'copy_host_prompt',
       'open_in_codex', 'open_external', 'reload_game', 'fullscreen_game', 'game_tab', 'open_publish', 'toggle_link_access', 'publish_link', 'new_link', 'copy_publish_link',
       'play_while_waiting', 'enable_notifications', 'back_to_build', 'play_built_game', 'dismiss_build_notice',
+      'skin_option', 'param_slider', 'reset_params', 'make_mine', 'compare_toggle', 'swap_hero', 'agent_suggestion', 'share_copy', 'remix_again', 'play_new_version',
+      'hero_option', 'hero_ai_open', 'hero_ai_generate', 'hero_ai_keep_current',
       'create_trailer', 'regenerate_trailer', 'open_trailer_project', 'open_game_studio', 'view_all_games', 'open_news_source', 'open_news_topic', 'follow_community', 'like_post', 'react_post', 'open_post', 'choose_platform', 'open_platform_link',
       'open_palette', 'select_result', 'scope_tab', 'popular_topic', 'ask_super_agent',
       'share_from_guide', 'dismiss_share_guide',
@@ -556,7 +558,7 @@ export const omEvents = {
     required: ['outcome', 'entry_point', 'requested_count', 'added_count', 'failed_count'] },
   // A surface that became visible: the library, a template card, one template's detail, or the instruction to copy.
   // A card counts once it is at least half visible for a second, once per result set.
-  surface_view: { producers: ['studio'], fields: { page_name: pages, area: ['template_library', 'template_card', 'template_detail', 'template_instruction', 'template_discovery', 'template_related', 'template_guide', 'skill_detail', 'brand_detail', 'template_series_card', 'template_series_detail', 'template_series_work', 'campaign_banner', 'command_palette', 'template_zero_result_skills', 'asset_create', 'account', 'entitlement_modal', 'entitlement_gate', 'explore_collection', 'game_market', 'game_detail', 'game_news', 'game_handoff', 'game_leaderboard', 'game_community', 'hub_header', 'provider_detail', 'ads_recreate', 'ads_workbench'],
+  surface_view: { producers: ['studio'], fields: { page_name: pages, area: ['template_library', 'template_card', 'template_detail', 'template_instruction', 'template_discovery', 'template_related', 'template_guide', 'skill_detail', 'brand_detail', 'template_series_card', 'template_series_detail', 'template_series_work', 'campaign_banner', 'command_palette', 'template_zero_result_skills', 'asset_create', 'account', 'entitlement_modal', 'entitlement_gate', 'explore_collection', 'game_market', 'game_detail', 'game_news', 'game_handoff', 'game_leaderboard', 'game_community', 'game_remix', 'hub_header', 'provider_detail', 'ads_recreate', 'ads_workbench'],
     element: ['library', 'card', 'detail', 'instruction', 'search_recovery', 'reference', 'related', 'guide', 'banner', 'palette', 'skill_fallback', 'modal', 'gate_card', 'handoff', 'news', 'leaderboard'], ...generationOffer, settings_section: settingsSection, scene_id: creative.scene_id, collection_id: creative.collection_id, ...campaign, filter_value: 'slug', placement, position: 'integer', source_template_id: 'slug', ...templateList, ...templateDetail, ...template, ...templateSeries,
     ...skill, ...brand, ...referenceEntry, brand_state: brandState, recovery_reason: ['no_results', 'unsuitable', 'catalog_empty'],
     studio_id: creative.studio_id, modality: attributionModality, ...game, ...gameLeaderboard, ...gameNews, publish_target: webPublishTargets, hub_id: modelHub.hub_id, signed_in: modelHub.signed_in },
@@ -629,8 +631,8 @@ export const omEvents = {
     required: ['page_name', 'create_attempt_id', 'create_route', 'outcome'] },
   // An observed result in a game's detail page: the game loaded for play, a reaction saved, a trailer started/opened, or a link/instruction copied.
   game_action_result: { producers: ['studio'], fields: { page_name: ['creative_studio'], studio_id: creative.studio_id,
-    action: ['play', 'favorite', 'unfavorite', 'like', 'dislike', 'clear_reaction', 'copy_link', 'copy_instruction', 'start_trailer', 'regenerate_trailer', 'open_trailer_project'],
-    outcome: ['success', 'failure', 'unavailable'], ...game }, required: ['page_name', 'action', 'outcome'] },
+    action: ['play', 'favorite', 'unfavorite', 'like', 'dislike', 'clear_reaction', 'copy_link', 'copy_instruction', 'start_trailer', 'regenerate_trailer', 'open_trailer_project', 'remix_ready', 'level_clear', 'hero_ai_generate', 'hero_ai_sign_in'],
+    outcome: ['success', 'failure', 'unavailable'], duration_ms: 'integer', model_id: 'model_id', ...game }, required: ['page_name', 'action', 'outcome'] },
   // Game Studio market search. One per settled query, never per keystroke.
   game_search_result: { producers: ['studio'], fields: { page_name: ['creative_studio'], studio_id: creative.studio_id, area: ['game_market'],
     search_id: 'uuid', search_keyword: 'text', query_length: 'integer', result_count: 'integer', outcome: ['success'],

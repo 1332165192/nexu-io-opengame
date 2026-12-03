@@ -15,8 +15,10 @@ const autoOpenedEntries = new Set<string>();
 /** Test-only: forget which sign-ins already opened the plans dialog. */
 export function resetAccountHandoffAutoOpen() { autoOpenedEntries.clear(); }
 
-export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings }: {
+export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings, copy }: {
   card: SuperAgentActionCard;
+  /** Already-translated wording for the first view, for a card shown outside the chat (e.g. drawing a game hero). */
+  copy?: { title?: string; description?: string };
   /** Unique per chat + turn; gateway card ids repeat across turns and chats. */
   handoffKey?: string;
   onResume?: AccountHandoffResume;
@@ -102,6 +104,8 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings 
       : card.kind === 'upgrade_go'
         ? "Go plan does not include AI media generation. Upgrade to Plus and I'll continue automatically."
         : "Free plan does not include AI media generation. Upgrade to Plus and I'll continue automatically.");
+  if (copy?.title) title = copy.title;
+  if (copy?.description) description = copy.description;
   let label = publish ? t('Sign in & publish') : signIn ? t('Sign in & continue') : upgradeLabel;
   let action = () => { track(signIn ? 'start_sign_in' : 'open_pricing', beginAttempt()); void start(card); };
   const retryAction = () => { track(signIn ? 'start_sign_in' : 'open_pricing', beginAttempt()); void retry(); };

@@ -41,6 +41,23 @@ export function reportGameClick(area: GameArea, element: Click['element'], game?
   send('ui_click', { ...studio, area, element, ...(game ? gameFields(game) : {}), ...extra });
 }
 
+/** One click in the remix panel (looks, numbers, make it mine, Agent hand-offs). `value` is a look or number id, never free text. */
+export function reportGameRemixClick(
+  element: Extract<Click['element'], 'skin_option' | 'param_slider' | 'reset_params' | 'make_mine' | 'compare_toggle' | 'swap_hero' | 'agent_suggestion' | 'share_copy' | 'remix_again' | 'play_new_version' | 'hero_option' | 'hero_ai_open' | 'hero_ai_generate' | 'hero_ai_keep_current'>,
+  game?: GameCard | null, value?: string, position?: number) {
+  send('ui_click', { ...studio, area: 'game_remix', element, ...(game ? gameFields(game) : {}), ...(value ? optionId(value) : {}), ...(position ? { position } : {}) });
+}
+
+/** A remix-aware game told the Studio it is playable (`remix_ready`, with the time since its frame was asked for) or that a level was cleared. */
+export function reportGameRemixResult(action: 'remix_ready' | 'level_clear' | 'hero_ai_generate' | 'hero_ai_sign_in', game?: GameCard | null, durationMs?: number, outcome: Outcome = 'success', model?: string) {
+  send('game_action_result', { ...studio, action, outcome, ...(model ? { model_id: model } : {}), ...(game ? gameFields(game) : {}), ...(durationMs !== undefined ? { duration_ms: Math.max(0, Math.round(durationMs)) } : {}) });
+}
+
+/** The remix panel became visible beside a template trial or a copy. */
+export function reportGameRemixShown(game: GameCard) {
+  send('surface_view', { ...studio, area: 'game_remix', element: 'detail', ...gameFields(game) });
+}
+
 export function reportGameCollectionBannerView(collectionId: string) {
   send('surface_view', {
     ...studio,

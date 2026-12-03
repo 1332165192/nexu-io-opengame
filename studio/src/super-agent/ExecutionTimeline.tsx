@@ -3061,7 +3061,7 @@ function TurnTimeoutCard({
   );
 }
 
-function GateActionCard({
+export function GateActionCard({
   card,
   handoffKey,
   onTrigger,
