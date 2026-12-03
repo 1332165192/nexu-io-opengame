@@ -140,7 +140,10 @@
     "Steering": "转向灵敏度",
     "Car speed": "车速",
     "Traffic": "车流密度",
-    "Boost recharge": "加速回能"
+    "Boost recharge": "加速回能",
+    "ship": "飞船",
+    "boat": "快艇",
+    "car": "赛车"
   },
   "ja": {
     "Original version": "オリジナル版",
@@ -283,7 +286,10 @@
     "Steering": "ハンドル感度",
     "Car speed": "車の速さ",
     "Traffic": "交通量",
-    "Boost recharge": "ブースト回復"
+    "Boost recharge": "ブースト回復",
+    "ship": "機体",
+    "boat": "ボート",
+    "car": "車"
   },
   "ko": {
     "Original version": "원본 버전",
@@ -426,7 +432,10 @@
     "Steering": "조향 감도",
     "Car speed": "차 속도",
     "Traffic": "교통량",
-    "Boost recharge": "부스트 충전"
+    "Boost recharge": "부스트 충전",
+    "ship": "우주선",
+    "boat": "보트",
+    "car": "차"
   },
   "de": {
     "Original version": "Originalversion",
@@ -569,7 +578,10 @@
     "Steering": "Lenkung",
     "Car speed": "Autotempo",
     "Traffic": "Verkehr",
-    "Boost recharge": "Boost-Aufladung"
+    "Boost recharge": "Boost-Aufladung",
+    "ship": "Schiff",
+    "boat": "Boot",
+    "car": "Auto"
   },
   "fr": {
     "Original version": "Version d’origine",
@@ -712,7 +724,10 @@
     "Steering": "Direction",
     "Car speed": "Vitesse de la voiture",
     "Traffic": "Trafic",
-    "Boost recharge": "Recharge du boost"
+    "Boost recharge": "Recharge du boost",
+    "ship": "vaisseau",
+    "boat": "bateau",
+    "car": "voiture"
   },
   "ru": {
     "Original version": "Оригинальная версия",
@@ -855,7 +870,10 @@
     "Steering": "Руление",
     "Car speed": "Скорость машины",
     "Traffic": "Трафик",
-    "Boost recharge": "Перезарядка ускорения"
+    "Boost recharge": "Перезарядка ускорения",
+    "ship": "корабль",
+    "boat": "лодку",
+    "car": "машину"
   },
   "es": {
     "Original version": "Versión original",
@@ -998,7 +1016,10 @@
     "Steering": "Dirección",
     "Car speed": "Velocidad del coche",
     "Traffic": "Tráfico",
-    "Boost recharge": "Recarga de turbo"
+    "Boost recharge": "Recarga de turbo",
+    "ship": "nave",
+    "boat": "lancha",
+    "car": "coche"
   },
   "pt-BR": {
     "Original version": "Versão original",
@@ -1141,7 +1162,10 @@
     "Steering": "Direção",
     "Car speed": "Velocidade do carro",
     "Traffic": "Trânsito",
-    "Boost recharge": "Recarga do turbo"
+    "Boost recharge": "Recarga do turbo",
+    "ship": "nave",
+    "boat": "lancha",
+    "car": "carro"
   },
   "it": {
     "Original version": "Versione originale",
@@ -1284,7 +1308,10 @@
     "Steering": "Sterzata",
     "Car speed": "Velocità dell’auto",
     "Traffic": "Traffico",
-    "Boost recharge": "Ricarica turbo"
+    "Boost recharge": "Ricarica turbo",
+    "ship": "navicella",
+    "boat": "barca",
+    "car": "auto"
   },
   "tr": {
     "Original version": "Orijinal sürüm",
@@ -1427,6 +1454,9 @@
     "Steering": "Direksiyon",
     "Car speed": "Araç hızı",
     "Traffic": "Trafik",
-    "Boost recharge": "Turbo dolumu"
+    "Boost recharge": "Turbo dolumu",
+    "ship": "gemi",
+    "boat": "tekne",
+    "car": "araba"
   }
 }
