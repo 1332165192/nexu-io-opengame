@@ -2,7 +2,7 @@
 // with AI". Ready-made and uploaded heroes swap in at once without an account. Drawing uses the account's
 // image models (motion/game/heroDrawing.ts) and the same account rules as media generation: when sign-in
 // or an upgrade stands in the way it shows the Super Agent's own card, then draws once that card resumes.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Popover } from '../components/ui/Popover';
@@ -17,9 +17,11 @@ import type { AccountSummary } from '../../../shared/provider-directory';
 import type { GameCard } from '../../../shared/game-contract';
 import type { SuperAgentActionCard } from '../../../shared/super-agent';
 import { AccountHandoffCard } from './AccountHandoffCard';
-import { GateActionCard } from './ExecutionTimeline';
 
 /** Shown to the player as the usual wait for one drawing (gpt-image-2.6-flare, low quality). */
+// Loaded on demand like the conversation's own timeline, so its media strings stay out of this route's first bundle.
+const GateActionCard = lazy(() => import('./ExecutionTimeline').then(module => ({ default: module.GateActionCard })));
+
 export const HERO_AI_SECONDS = 40;
 /** How long the popover stays open after a drawing starts. */
 export const HERO_POPOVER_AUTO_CLOSE_MS = 3000;
@@ -297,7 +299,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
                   <blockquote>{prompt.trim()}</blockquote>
                   {/* The Super Agent's own cards: same copy, same sign-in / plans / top-up flow, same tracking. */}
                   {gate === 'top_up' ? (
-                    <GateActionCard
+                    <Suspense fallback={null}><GateActionCard
                       key={`${gate}:${gateRound}`}
                       card={{ id: `game-remix-hero-${gate}`, kind: gate, entry: GATE_ENTRY[gate], provider: 'account' }}
                       handoffKey={`game-remix-hero:${gameId}:${gate}:${gateRound}`}
@@ -305,7 +307,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
                         reportGameRemixResult('hero_ai_sign_in', game);
                         void start(prompt.trim());
                       }}
-                    />
+                    /></Suspense>
                   ) : (
                     <AccountHandoffCard
                       key={`${gate}:${gateRound}`}
