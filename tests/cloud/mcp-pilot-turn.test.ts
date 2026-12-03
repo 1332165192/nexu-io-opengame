@@ -1,0 +1,269 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { Hono } from 'hono';
+import {
+  InMemoryAuthStore,
+  createAuthMiddleware,
+  createPat,
+  type AuthEnv,
+} from '../../src/auth/index.ts';
+import { signPilotTurnToken, type PilotTurnClaims } from '../../src/auth/pilot-turn-token.ts';
+import { PAT_SCOPES } from '../../src/contracts/auth.ts';
+import { parseConfig, type AppConfig } from '../../src/infra/config.ts';
+import {
+  InMemoryMcpSessionStore,
+  McpToolDispatcher,
+  createMcpHttpRoutes,
+} from '../../src/mcp/index.ts';
+import { PILOT_TURN_GAME_TOOL_NAMES } from '../../src/mcp/tool-dispatcher.ts';
+
+const SECRET = '0'.repeat(32);
+const GAME_ID = 'game-1';
+
+function makeConfig(): AppConfig {
+  return parseConfig({
+    NODE_ENV: 'test',
+    WORKER_ROLE: 'api',
+    APP_PUBLIC_ORIGIN: 'https://motion.example.test',
+    AUTH_MODE: 'oidc',
+    OIDC_ISSUER: 'https://idp.example.test',
+    OIDC_CLIENT_ID: 'openmotion-cloud',
+    SESSION_SECRET: SECRET,
+    MODEL_GATEWAY_MODE: 'mock',
+    DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+    REDIS_URL: 'redis://127.0.0.1:6379',
+  });
+}
+
+type BridgeCall = { claims: PilotTurnClaims; call: { name: string; args: Record<string, unknown>; revision: string } };
+
+function setup(options: { active?: boolean; withBridge?: boolean; bridgeError?: Error } = {}) {
+  const config = makeConfig();
+  const store = new InMemoryAuthStore();
+  const tenant = store.seedWorkspace({ displayName: 'Pilot Tester' });
+  const claims: PilotTurnClaims = {
+    workspaceId: tenant.workspace.id,
+    userId: tenant.user.id,
+    gameId: GAME_ID,
+    chatId: 'chat-1',
+    turnId: 'turn-1',
+  };
+  const activeChecks: PilotTurnClaims[] = [];
+  const bridgeCalls: BridgeCall[] = [];
+  const withBridge = options.withBridge ?? true;
+  const auth = {
+    config,
+    store,
+    ...(withBridge
+      ? {
+          isPilotTurnActive: async (c: PilotTurnClaims) => {
+            activeChecks.push(c);
+            return options.active ?? true;
+          },
+        }
+      : {}),
+  };
+  const dispatcher = new McpToolDispatcher(config, {
+    pilotGames: {
+      async callGameTool(c, call) {
+        bridgeCalls.push({ claims: c, call });
+        if (options.bridgeError) throw options.bridgeError;
+        return { id: call.args.id, revision: call.revision, ok: true };
+      },
+    },
+  });
+  const app = createMcpHttpRoutes({ config, dispatcher, sessionStore: new InMemoryMcpSessionStore(), auth });
+  return { config, store, tenant, claims, token: signPilotTurnToken(claims, SECRET), app, auth, activeChecks, bridgeCalls };
+}
+
+async function rpc(
+  app: Hono<AuthEnv>,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<Response> {
+  return app.request('https://motion.example.test/mcp', {
+    method: 'POST',
+    headers: {
+      Host: 'motion.example.test',
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+type ToolResult = {
+  result: {
+    isError?: boolean;
+    structuredContent: Record<string, unknown> & {
+      error?: { code: string; status: number; applied?: unknown; details?: Record<string, unknown> };
+    };
+  };
+};
+
+async function callTool(
+  app: Hono<AuthEnv>,
+  token: string,
+  name: string,
+  args: Record<string, unknown>,
+  revision: string | null = 'rev-42',
+): Promise<ToolResult> {
+  const res = await rpc(
+    app,
+    { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+    { Authorization: `Bearer ${token}`, ...(revision === null ? {} : { 'X-Shelf-Revision': revision }) },
+  );
+  assert.equal(res.status, 200);
+  return (await res.json()) as ToolResult;
+}
+
+async function listToolNames(app: Hono<AuthEnv>, token: string): Promise<string[]> {
+  const res = await rpc(
+    app,
+    { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+    { Authorization: `Bearer ${token}` },
+  );
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { result: { tools: Array<{ name: string }> } };
+  return body.result.tools.map(tool => tool.name);
+}
+
+describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
+  it('rejects a bad or expired token with 401', async () => {
+    const { app, claims } = setup();
+    const forged = signPilotTurnToken(claims, '1'.repeat(32));
+    const expired = signPilotTurnToken(claims, SECRET, { ttlSec: 60, nowMs: Date.now() - 3_600_000 });
+    for (const token of [forged, expired, 'og_ptt_garbage']) {
+      const res = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, { Authorization: `Bearer ${token}` });
+      assert.equal(res.status, 401);
+      assert.match(res.headers.get('www-authenticate') ?? '', /invalid_token/);
+    }
+  });
+
+  it('rejects a valid token with 401 when the cloud bridge is not configured', async () => {
+    const { app, token } = setup({ withBridge: false });
+    const res = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, { Authorization: `Bearer ${token}` });
+    assert.equal(res.status, 401);
+  });
+
+  it('rejects a valid token with 401 when the user is no longer a workspace member', async () => {
+    const { app, claims } = setup();
+    const token = signPilotTurnToken({ ...claims, userId: 'someone-else' }, SECRET);
+    const res = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, { Authorization: `Bearer ${token}` });
+    assert.equal(res.status, 401);
+  });
+
+  it('rejects a valid token with 403 pilot_turn_ended once the turn is no longer running', async () => {
+    const { app, token, activeChecks, claims } = setup({ active: false });
+    const res = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, { Authorization: `Bearer ${token}` });
+    assert.equal(res.status, 403);
+    const body = (await res.json()) as { errorCode: string };
+    assert.equal(body.errorCode, 'pilot_turn_ended');
+    assert.deepEqual(activeChecks, [claims]);
+  });
+
+  it('rejects a valid token on API routes other than /mcp', async () => {
+    const { auth, token } = setup();
+    const api = new Hono<AuthEnv>();
+    api.get('/motion-api/projects', createAuthMiddleware(auth), c => c.json({ ok: true }));
+    const res = await api.request('https://motion.example.test/motion-api/projects', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(res.status, 401);
+  });
+
+  it('lists the nine game tools for a Pilot turn and none of them for a PAT', async () => {
+    const { app, token, store, tenant } = setup();
+    const pilotNames = await listToolNames(app, token);
+    for (const name of PILOT_TURN_GAME_TOOL_NAMES) assert.ok(pilotNames.includes(name), name);
+    assert.equal(PILOT_TURN_GAME_TOOL_NAMES.size, 9);
+    for (const name of ['openmotion_game_create', 'openmotion_game_write_files', 'openmotion_game_trailer']) {
+      assert.ok(!pilotNames.includes(name), name);
+    }
+
+    const pat = await createPat(
+      store,
+      {
+        workspaceId: tenant.workspace.id,
+        userId: tenant.user.id,
+        role: 'owner',
+        scopes: [...PAT_SCOPES],
+        authMode: 'oidc',
+        authMethod: 'session_cookie',
+      },
+      { name: 'PAT' },
+    );
+    const patNames = await listToolNames(app, pat.token);
+    assert.ok(patNames.every(name => !PILOT_TURN_GAME_TOOL_NAMES.has(name)));
+    assert.deepEqual(pilotNames.filter(name => !PILOT_TURN_GAME_TOOL_NAMES.has(name)), patNames);
+
+    const patCall = await callTool(app, pat.token, 'openmotion_game_get', { id: GAME_ID });
+    assert.equal(patCall.result.isError, true);
+    assert.equal(patCall.result.structuredContent.error?.status, 404);
+  });
+
+  it('requires the X-Shelf-Revision header without calling the bridge', async () => {
+    const { app, token, bridgeCalls } = setup();
+    const body = await callTool(app, token, 'openmotion_game_validate', { id: GAME_ID }, null);
+    assert.equal(body.result.isError, true);
+    assert.equal(body.result.structuredContent.error?.code, 'shelf_revision_required');
+    assert.equal(body.result.structuredContent.error?.status, 400);
+    assert.equal(bridgeCalls.length, 0);
+  });
+
+  it('rejects a malformed X-Shelf-Revision header', async () => {
+    const { app, token } = setup();
+    const res = await rpc(
+      app,
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'openmotion_game_get', arguments: {} } },
+      { Authorization: `Bearer ${token}`, 'X-Shelf-Revision': 'a'.repeat(201) },
+    );
+    assert.equal(res.status, 400);
+  });
+
+  it('rejects a game other than the turn game with 403 game_not_in_turn', async () => {
+    const { app, token, bridgeCalls } = setup();
+    const body = await callTool(app, token, 'openmotion_game_read_file', { id: 'other-game', path: 'index.html' });
+    assert.equal(body.result.isError, true);
+    assert.equal(body.result.structuredContent.error?.code, 'game_not_in_turn');
+    assert.equal(body.result.structuredContent.error?.status, 403);
+    assert.equal(bridgeCalls.length, 0);
+  });
+
+  it('passes the claims, revision and arguments to the bridge and returns its result', async () => {
+    const { app, token, bridgeCalls, claims } = setup();
+    const body = await callTool(app, token, 'openmotion_game_read_file', { id: GAME_ID, path: 'index.html' });
+    assert.notEqual(body.result.isError, true);
+    assert.deepEqual(body.result.structuredContent, { id: GAME_ID, revision: 'rev-42', ok: true });
+    assert.deepEqual(bridgeCalls, [{
+      claims,
+      call: { name: 'openmotion_game_read_file', args: { id: GAME_ID, path: 'index.html' }, revision: 'rev-42' },
+    }]);
+
+    // openmotion_game_get without an id reads the turn's game.
+    await callTool(app, token, 'openmotion_game_get', {});
+    assert.deepEqual(bridgeCalls[1]?.call, { name: 'openmotion_game_get', args: { id: GAME_ID }, revision: 'rev-42' });
+  });
+
+  it('surfaces a bridge 503 as a retryable tool error', async () => {
+    const error = Object.assign(new Error('Shelf revision rev-42 is not visible yet.'), { status: 503, code: 'SHELF_REVISION_PENDING' });
+    const { app, token } = setup({ bridgeError: error });
+    const body = await callTool(app, token, 'openmotion_game_validate', { id: GAME_ID });
+    assert.equal(body.result.isError, true);
+    const payload = body.result.structuredContent.error!;
+    assert.equal(payload.status, 503);
+    assert.equal(payload.code, 'SHELF_REVISION_PENDING');
+    assert.equal(payload.applied, false);
+    assert.equal(payload.details?.retryable, true);
+  });
+
+  it('maps a bridge game error status and code to the tool error', async () => {
+    const error = Object.assign(new Error('Game is locked.'), { status: 423, code: 'GAME_LOCKED' });
+    const { app, token } = setup({ bridgeError: error });
+    const body = await callTool(app, token, 'openmotion_game_set_status', { id: GAME_ID, status: 'ready' });
+    assert.equal(body.result.isError, true);
+    assert.equal(body.result.structuredContent.error?.status, 423);
+    assert.equal(body.result.structuredContent.error?.code, 'GAME_LOCKED');
+  });
+});

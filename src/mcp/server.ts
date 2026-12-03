@@ -14,7 +14,7 @@ import {
   readCloudMcpResource,
   type McpTemplatePresentation,
 } from './resources.ts';
-import type { McpToolDispatcher } from './tool-dispatcher.ts';
+import { pilotTurnGameTools, type McpToolDispatcher } from './tool-dispatcher.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 
 export interface McpSessionState {
@@ -38,6 +38,8 @@ export interface CreatePerRequestMcpServerOptions {
   publicOrigin: string;
   templatePresentation?: McpTemplatePresentation | null;
   onBindSelection?: (selection: { projectId: string; sessionId: string }) => Promise<void> | void;
+  /** The validated `X-Shelf-Revision` of this request (Pilot turns only). */
+  shelfRevision?: string;
 }
 
 let cachedTemplatePresentation: McpTemplatePresentation | null | undefined;
@@ -110,10 +112,17 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
 
   const gameTools = options.dispatcher.supportsWechatPublish ? [wechatGameTool] : [];
   const registry = createToolRegistry(cloudPhase1Tools(options.publicOrigin), 'phase1-cloud', [...gameTools, ...extensions]);
+  // A cloud Pilot turn additionally gets the workspace game tools for its one game (OPEND-6188).
+  const pilotTurn = options.auth.authMethod === 'pilot_turn' ? options.auth.pilotTurn : undefined;
+  const tools = pilotTurn ? [...registry.tools, ...pilotTurnGameTools] : registry.tools;
   const envLine = `Connected cloud server origin: ${options.publicOrigin.replace(/\/+$/, '')} (workspace: ${options.auth.workspaceId}, auth: ${options.auth.authMode}).`;
+  const pilotLine = pilotTurn
+    ? `Game tools act only on game ${pilotTurn.gameId} and read the Shelf revision named by the X-Shelf-Revision header.`
+    : null;
   const instructions = [
     registry.instructions,
     envLine,
+    pilotLine,
     cloudMcpLocalMigrationInstructions(options.publicOrigin),
     cloudMcpPostAuthorizationInstructions(options.publicOrigin),
   ].filter(Boolean).join('\n\n');
@@ -135,7 +144,7 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
 
   server.setRequestHandler('tools/list', async () => {
     return {
-      tools: registry.tools.map((tool) => ({
+      tools: tools.map((tool) => ({
         name: tool.name,
         title: tool.title,
         description: tool.description,
@@ -158,6 +167,7 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
         templatePresentation,
         renderTemplateRecommendations: cachedShowTemplateRecommendations ?? undefined,
         onBindSelection: options.onBindSelection,
+        ...(options.shelfRevision ? { shelfRevision: options.shelfRevision } : {}),
       },
     );
     return result;

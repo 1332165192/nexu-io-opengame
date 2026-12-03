@@ -107,6 +107,7 @@ import {
   verifyPreviewToken,
 } from '../auth/preview-token.ts';
 import { extractGamePreviewToken } from '../auth/game-preview-token.ts';
+import type { PilotTurnClaims } from '../auth/pilot-turn-token.ts';
 import { createGamesRouter } from '../routes/games/index.ts';
 import {
   GameInteractionService,
@@ -408,6 +409,10 @@ interface CloudBridge {
   getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
   handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
+  /** True while the Pilot turn the token names is still running for that chat and game. */
+  isPilotTurnActive(claims: PilotTurnClaims): Promise<boolean>;
+  /** Runs one game tool against the Shelf revision Pilot committed. Throws an Error with numeric `status` on failure. */
+  callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;
   close(): Promise<void>;
 }
 interface CloudBridgeModule {
@@ -2384,7 +2389,14 @@ export function createApiApp(deps: CreateApiAppDeps): {
       importAssets,
       gateway,
       mediaJobs,
-    }), gamePublication: publication, wechatPublish },
+    }), gamePublication: publication, wechatPublish,
+    // The cloud Pilot Agent's game tools run in the bridge against the Shelf revision Pilot committed (OPEND-6188).
+    ...(isCloudBridgeEnabled(config)
+      ? { pilotGames: {
+          callGameTool: async (claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }) =>
+            (await loadCloudBridge(config)).callGameTool(claims, call),
+        } }
+      : {}) },
     { cloudTracking },
   );
 
@@ -2468,6 +2480,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
     oauth21,
     amrIdentity,
     requireBearerOnDevMcp: deps.requireBearerOnDevMcp,
+    // Pilot turn tokens need the cloud bridge to confirm the turn is running; without it they are rejected.
+    ...(isCloudBridgeEnabled(config)
+      ? { isPilotTurnActive: async (claims: PilotTurnClaims) => (await loadCloudBridge(config)).isPilotTurnActive(claims) }
+      : {}),
   };
   const authMiddleware = createAuthMiddleware(authDeps);
 

@@ -13,6 +13,7 @@ export const AUTH_METHODS = [
   'oidc_jwt',
   'preview_token',
   'dev_bypass',
+  'pilot_turn',
 ] as const;
 export type AuthMethod = (typeof AUTH_METHODS)[number];
 
@@ -75,6 +76,8 @@ export interface AuthContext {
   readonly email?: string | null;
   readonly displayName?: string;
   readonly avatarUrl?: string | null;
+  /** Set only for `pilot_turn`: the one game, chat and Pilot turn the per-turn MCP token was minted for. */
+  readonly pilotTurn?: { readonly gameId: string; readonly chatId: string; readonly turnId: string };
 }
 
 export function hasScope(ctx: Pick<AuthContext, 'scopes'>, required: PatScope): boolean {
