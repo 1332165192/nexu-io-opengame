@@ -216,9 +216,15 @@ async function finishJob(first: GenerationJob, startedAt: number, signal?: Abort
   }
   const saved = job.libraryAssets?.[0];
   if (!saved) throw new HeroDrawError('unreadable');
-  const response = await fetch(assetMediaUrl(saved.assetId, saved.versionId));
-  if (!response.ok) throw new HeroDrawError('unreadable', undefined, false, { assetId: saved.assetId, versionId: saved.versionId });
-  return { blob: await response.blob(), saved: { assetId: saved.assetId, versionId: saved.versionId }, jobId: job.id, durationMs: Date.now() - startedAt };
+  const ref = { assetId: saved.assetId, versionId: saved.versionId };
+  // The picture exists (and was charged): any failure reading it back keeps its reference, so a retry reads it again.
+  try {
+    const response = await fetch(assetMediaUrl(saved.assetId, saved.versionId));
+    if (!response.ok) throw new Error(String(response.status));
+    return { blob: await response.blob(), saved: ref, jobId: job.id, durationMs: Date.now() - startedAt };
+  } catch (error) {
+    throw new HeroDrawError('unreadable', error instanceof Error ? error.message : undefined, false, ref);
+  }
 }
 
 /** Submits one hero drawing and waits for it. Rejects with a HeroDrawError on failure, timeout or cancellation. */

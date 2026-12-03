@@ -44,6 +44,14 @@ describe('a picture job is never submitted twice', () => {
     expect(service.calls.map(call => call.action)).toEqual(['generate', 'retry_save']);
   });
 
+  it('keeps a finished picture when reading it back fails, so a retry reads it again', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network down'); }));
+    service.answers.push(() => job('completed', { libraryAssets: [{ assetId: 'a1', versionId: 'v1' }] }));
+    const error = await drawPicture(model, 'a', {}).catch(caught => caught);
+    expect(error.reason).toBe('unreadable');
+    expect(error.saved).toEqual({ assetId: 'a1', versionId: 'v1' });
+  });
+
   it('allows a redraw only when the provider confirmed nothing was produced', async () => {
     service.answers.push(() => job('failed', { remoteTerminal: true, retryable: true }));
     const error = await drawPicture(model, 'a', {}).catch(caught => caught);

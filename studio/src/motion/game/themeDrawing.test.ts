@@ -62,6 +62,15 @@ describe('drawTheme', () => {
     expect(calls.resumed).toEqual(['job-car']);
   });
 
+  it('keeps a running job when checking on it fails during a retry', async () => {
+    const hero = await import('./heroDrawing');
+    vi.mocked(hero.resumePicture).mockRejectedValueOnce(new TypeError('network down'));
+    let error: InstanceType<typeof ThemeDrawError> | undefined;
+    try { await drawTheme(model as never, parts, 'Night market', { finish, have: { bg: 'a', sky: 'b' }, running: { car: 'job-car' } }); } catch (caught) { error = caught as never; }
+    expect(error!.running).toEqual({ car: 'job-car' });
+    expect(calls.list).toHaveLength(0);
+  });
+
   it('keeps what the automatic redraw left behind, so the next retry saves it instead of paying again', async () => {
     calls.flakyThenUnsaved.set('sky', 0);
     let error: InstanceType<typeof ThemeDrawError> | undefined;

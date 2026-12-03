@@ -154,9 +154,13 @@ export async function drawTheme(model: HeroDrawModel, parts: ThemeAiPart[], desc
     if (error.runningJobId) running[asset] = error.runningJobId;
   };
   const readBack = async (ref: AssetReference) => {
-    const response = await fetch(assetMediaUrl(ref.assetId, ref.versionId));
-    if (!response.ok) throw new HeroDrawError('unreadable', undefined, false, ref);
-    return { blob: await response.blob(), saved: ref };
+    try {
+      const response = await fetch(assetMediaUrl(ref.assetId, ref.versionId));
+      if (!response.ok) throw new Error(String(response.status));
+      return { blob: await response.blob(), saved: ref };
+    } catch (error) {
+      throw new HeroDrawError('unreadable', error instanceof Error ? error.message : undefined, false, ref);
+    }
   };
   const missing = parts.filter(part => !assets[part.asset]);
   const ordered = [...missing.filter(part => part.role === 'scene'), ...missing.filter(part => part.role !== 'scene')];
@@ -174,12 +178,13 @@ export async function drawTheme(model: HeroDrawModel, parts: ThemeAiPart[], desc
     let picture: { blob: Blob; saved: AssetReference };
     try {
       const unsavedJob = unsaved[part.asset], runningJob = running[part.asset];
-      delete unsaved[part.asset];
-      delete running[part.asset];
+      // A job being recovered keeps its id until it is recovered: a failed check leaves it for the next retry.
       picture = saved[part.asset] ? await readBack(saved[part.asset])
         : unsavedJob ? await recoverPicture(unsavedJob, { signal: options.signal })
           : runningJob ? await resumePicture(runningJob, { signal: options.signal })
             : await request(references);
+      delete unsaved[part.asset];
+      delete running[part.asset];
     } catch (error) {
       keep(part.asset, error);
       // A provider failure on one picture is retried once (without the reference, which some providers reject)
