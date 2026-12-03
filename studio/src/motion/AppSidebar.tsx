@@ -251,7 +251,7 @@ const SidebarTasksSection = memo(function SidebarTasksSection({
   const renderExternalRow = (item: SuperAgentExternalTaskSummary) => {
     const isActive = item.studio === 'game' && item.projectId === activeGameId;
     return (
-      <div key={item.id} className="om-sa-chat-row om-sa-chat-row--external" data-active={isActive || undefined}>
+      <div key={item.id} className="om-sa-chat-row" data-external="true" data-active={isActive || undefined}>
         <Button
           variant="plain"
           type="button"

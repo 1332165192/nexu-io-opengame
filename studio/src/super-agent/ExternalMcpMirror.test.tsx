@@ -156,7 +156,7 @@ describe('External MCP mirror sidebar and explicit handoff', () => {
     await flush();
     await flush();
 
-    const externalRow = container.querySelector<HTMLElement>('.om-sa-chat-row--external');
+    const externalRow = container.querySelector<HTMLElement>('[data-external="true"]');
     expect(externalRow).toBeTruthy();
     expect(externalRow?.textContent).toContain('Desk Escape');
     expect(externalRow?.getAttribute('data-active')).toBe('true');
