@@ -1,6 +1,7 @@
-// Package the repository game-making Skills for the cloud Pilot Agent and publish them to Prism (OPEND-6188).
-// The Skills ship byte-for-byte unchanged, openmotion_* tool names included. The server pins the published
-// version per environment through APP_PILOT_SKILLS_VERSION.
+// Package the repository game-making Skill for the cloud Pilot Agent and publish it to Prism (OPEND-6188).
+// The Skill ships byte-for-byte unchanged, openmotion_* tool names included. openmotion-media is not packaged:
+// it covers the local asset library and bring-your-own-key generation, while in the cloud Pilot generates game
+// assets itself. The server pins the published version per environment through APP_PILOT_SKILLS_VERSION.
 // Run from the repository root: node --experimental-strip-types scripts/upload-cloud-skills.ts [--out FILE]
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -10,7 +11,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 
 export const DEFAULT_RESOURCE_ID = '3d5e078c-771c-48b2-870a-addb1b5ada7f';
-export const CLOUD_SKILLS = ['openmotion-game', 'openmotion-media'] as const;
+export const CLOUD_SKILLS = ['openmotion-game'] as const;
 export const USAGE = 'Usage: node --experimental-strip-types scripts/upload-cloud-skills.ts [--out FILE] [--resource-id UUID] [--publish]';
 export const PUBLISH_UNSETTLED = "Pilot's Skill package format and the Prism publish command are not settled yet";
 
