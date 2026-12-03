@@ -134,16 +134,27 @@ export function isReadyBuiltInTemplate(
   return !game.external && game.source === 'template' && (game.status === 'ready' || game.status === 'published');
 }
 
-const ORIGINAL_REMAKE_INTENT_RE = /(?:原创重制|商业重制|商业化|商业发行|直接商用|拿去商用|商用|去模板化?|脱离模板|去侵权|防侵权|避免侵权|算不算侵权|版权风险|版权合规|版权清理|侵权|软著|软件著作权|洁净室|(?:上架|上线|提审|发行|变现).{0,10}(?:微信小游戏|抖音小游戏|小游戏|TapTap|商店|平台)|(?:微信小游戏|抖音小游戏).{0,8}(?:上架|上线|商用|提审|发行|变现)|clean[- ]?room\b|original\s+remake\b|de-?templat(?:e|ing)\b|commercial(?:\s+(?:use|release|launch|publish|remake|version)|ize|ization)\b|copyright[- ]?(?:safe|clean|risk|infringement|compliance)\b|avoid(?:ing)?\s+(?:copyright|ip)\s+infringement\b|software\s+copyright\b)/i;
+const REMAKE_NEGATION_RE = /(?:(?:不|不用|不需要|无需|不必|非)\s*(?:商用|商业化|商业发行|上架|提审|重制|去模板|翻新)|自己玩|随便玩玩|玩玩而已|自娱自乐|just\s+for\s+fun\b|personal\s+use\s+only\b|not\s+for\s+commercial\b|non-?commercial\b)/i;
+
+const EXPLICIT_REMAKE_OR_IP_RE = /(?:原创重制|商业重制|一键翻新|去模板化?|脱离模板|去\s*cocos|去\s*unity|去侵权|防侵权|避免侵权|算不算侵权|版权风险|版权合规|版权清理|侵权|软著|软件著作权|洁净室|clean[- ]?room\b|original\s+remake\b|de-?templat(?:e|ing)\b|copyright[- ]?(?:safe|clean|risk|infringement|compliance)\b|avoid(?:ing)?\s+(?:copyright|ip)\s+infringement\b|software\s+copyright\b)/i;
+
+const TEMPLATE_COMMERCIAL_STORE_RE = /(?:商业化|商业发行|直接商用|拿去商用|商用|(?:上架|上线|发布|提审|发行|变现).{0,10}(?:微信小游戏|抖音小游戏|小游戏|TapTap|商店|平台)|(?:微信小游戏|抖音小游戏).{0,8}(?:上架|上线|发布|商用|提审|发行|变现)|commercial(?:\s+(?:use|release|launch|publish|remake|version)|ize|ization)\b)/i;
 
 /**
- * True when a user prompt/brief expresses commercial release, store submission, copyright/IP risk avoidance,
- * de-templating, or original remake intent — which MUST bypass built-in template Fast Path in-place edits
- * and route to the detached Clean-Room Original Remake workflow (`openmotion://workflow/game/remake`).
+ * True when a user prompt/brief expresses Clean-Room Original Remake, copyright/IP cleanup,
+ * de-templating, or (when operating on a built-in template copy) commercial/store release intent.
+ * New 0->1 scratch games asking for commercial/store features return false unless explicit
+ * remake/de-templating/IP terms are present, preserving Fast Track performance.
  */
-export function hasOriginalRemakeIntent(text: string | null | undefined): boolean {
+export function hasOriginalRemakeIntent(
+  text: string | null | undefined,
+  options: { isTemplateContext?: boolean } = {},
+): boolean {
   if (typeof text !== 'string' || !text.trim()) return false;
-  return ORIGINAL_REMAKE_INTENT_RE.test(text);
+  if (REMAKE_NEGATION_RE.test(text)) return false;
+  if (EXPLICIT_REMAKE_OR_IP_RE.test(text)) return true;
+  if (options.isTemplateContext && TEMPLATE_COMMERCIAL_STORE_RE.test(text)) return true;
+  return false;
 }
 
 export type GameComplianceStatus = 'clean' | 'needs-compliance' | 'template-risk';

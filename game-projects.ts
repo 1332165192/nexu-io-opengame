@@ -28,7 +28,7 @@ import { attachmentDisposition } from './shared/http-header.ts';
 import { HostedGameTemplates, type HostedTemplateLoadStatus } from './shared/hosted-game-templates.ts';
 import { lfsPointer } from './shared/repository-template-catalog.ts';
 import { zip } from './scripts/zip.mjs';
-import { auditOriginalRemake } from './scripts/audit-original-remake.mjs';
+import { auditOriginalRemake, renderAuditMarkdown } from './scripts/audit-original-remake.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, hasOriginalRemakeIntent, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameComplianceAuditSummary, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { isGameCatalogListId } from './shared/game-tools.ts';
@@ -823,14 +823,14 @@ function instruction(game: GameCard, brief: GameBrief, remix = false, templateCo
     return [
       `This workspace game ${game.id} is a remix game copied from a complete, playable built-in template (code, assets, cover, controls, and metadata are already in place). Brief: ${summary ? summary + '. ' : ''}${prompt}${overrideLine}`,
       `First, infer from the user's message in this turn, any parameter overrides, and any attached resources whether the user asks for commercial release / original remake / IP cleanup, OR any custom modifications to this game (gameplay, mechanics, rules, theme, visuals/art, audio, language/UI copy, difficulty, layout/orientation, genre/style/setting, or new features).`,
-      `- If commercial release, WeChat Mini Game / store publication, software copyright filing (软著), copyright/IP risk avoidance, de-templating, or original remake intent is expressed (e.g. 商用 / 上架微信小游戏 / 软著 / 去侵权 / 去模板化 / 原创重制 / commercial release / clean-room original remake): DO NOT use the zero-rebuild fast path and DO NOT edit copied template files in place. Read openmotion://workflow/game/remake (references/game-original-remake.md), create a detached clean project via openmotion_game_create, follow the 5-stage Clean-Room Original Remake workflow (abstract gameplay spec -> original world/naming/assets -> scratch rewrite -> scripts/audit-original-remake.mjs emitting provenance.json + COMMERCIAL_AUDIT.md -> validate & playtest), and note clearly that the audit is a technical self-check aid rather than legal advice.`,
+      `- If commercial release, WeChat Mini Game / store publication, software copyright filing (软著), copyright/IP risk avoidance, de-templating, or original remake intent is expressed on this template copy (e.g. 商用 / 一键翻新 / 发布到微信小游戏 / 软著 / 去侵权 / 去 Cocos / 去模板化 / 原创重制 / commercial release / clean-room original remake): DO NOT use the zero-rebuild fast path and DO NOT edit copied template files in place. Read openmotion://workflow/game/remake, create a detached clean project via openmotion_game_create, follow the 5-stage Clean-Room Original Remake workflow, and verify via openmotion_game_compliance_audit (writing provenance.json and COMMERCIAL_AUDIT.md via openmotion_game_write_files). Always note that automated checks are technical pre-submission aids, not legal advice.`,
       `- If NO custom modifications are requested (e.g. empty message, unchanged game description, or generic requests like "build/make/remix this game" as-is, with no parameter overrides and no custom assets to integrate): deliver immediately with zero rebuild. Do NOT read openmotion://workflow/game/start or skill docs, do NOT edit files (openmotion_game_write_files), and do NOT run openmotion_game_validate, openmotion_game_playtest, openmotion_game_simulate, or openmotion_game_capture_cover. Call openmotion_game_set_status(id="${game.id}", status="ready") and openmotion_present_artifact(kind="game-project", projectId="${game.id}") silently right away without a pre-tool "opening preview" filler message (only call openmotion_game_get(id="${game.id}") first if you still need the game's controls or details to describe it).`,
       `- If custom modifications ARE requested: ${remixCopyEditSteps(game.id)} Build a single-player game. ${assetInstructions} Then set ready (and call openmotion_game_publish only when the user explicitly asks to publish), and present via openmotion_present_artifact(kind="game-project", projectId="${game.id}"). Never operate the user's visible browser or desktop.`,
       `- User-facing voice (applies to BOTH paths above): whether delivered as-is or customized in place, always open your final reply in the user's language as the builder who just coded and finished this game for them (e.g. "《<title>》已为你制作完成……" / "I've built <title> for you — ..."), summarize the gameplay highlights, any customized features, and real controls, invite them to play, and offer follow-up tweaks. Never open with passive "opened the preview" / "updated the existing game" wording, never mention templates, copying source files, reusing existing project files, internal skills/tools, or skipping build/test steps, and never fabricate checks you did not run.`,
     ].join('\n');
   }
-  const remakeDirective = hasOriginalRemakeIntent(brief.prompt)
-    ? '\nCommercial / Clean-Room Original Remake intent detected: ALSO read openmotion://workflow/game/remake (references/game-original-remake.md), keep read-only Q&A read-only, work from an abstract gameplay spec with original naming/art/audio/system-safe fonts (or audit existing clean projects first instead of rewriting), and pass scripts/audit-original-remake.mjs with provenance.json and COMMERCIAL_AUDIT.md.'
+  const remakeDirective = remix && hasOriginalRemakeIntent(brief.prompt, { isTemplateContext: true })
+    ? '\nClean-Room Original Remake intent detected on remix: ALSO read openmotion://workflow/game/remake, run openmotion_game_compliance_audit(id, triage=true) first before rewriting, and complete the detached clean-room workflow only if template/copyright risks are present.'
     : '';
   return `Use the openmotion-game Skill to ${remix ? 'remix' : 'build'} game ${game.id} in this workspace. Read openmotion://workflow/game/start and openmotion_game_get(id=${game.id}). Brief: ${summary ? summary + '. ' : ''}${prompt}${remakeDirective}\nBuild a single-player game. ${assetInstructions} Follow the skill workflow: openmotion_game_set_status("building"), author files via openmotion_game_write_files, verify via openmotion_game_validate and openmotion_game_playtest (only call openmotion_game_simulate when the game has a deterministic logic.js module, i.e. hasLogicModule=true), capture a game-only cover with openmotion_game_capture_cover, update metadata via openmotion_game_update_meta, then set ready (and call openmotion_game_publish only when the user explicitly asks to publish). Never operate the user's visible browser or desktop.`;
 }
@@ -2553,17 +2553,145 @@ export class GameProjects {
     };
   }
   private complianceCache = new Map<string, GameComplianceAuditSummary>();
-  async complianceAudit(id: string): Promise<GameComplianceAuditSummary> {
+  private complianceInFlight = new Map<string, Promise<GameComplianceAuditSummary>>();
+  private async resolveAuditDirNoDownload(card: { dir: string; source: 'mine' | 'template'; resolvedId: string }): Promise<{ dir: string; cached: boolean }> {
+    if (card.source !== 'template') return { dir: card.dir, cached: true };
+    const hosted = this.activeHosted();
+    const alreadyResolved = hosted.cachedDirectory(card.dir);
+    if (alreadyResolved) return { dir: alreadyResolved, cached: true };
+    const status = await hosted.getStatus(card.resolvedId);
+    if (!status.cached) {
+      // Read-only compliance checks must NEVER silently trigger a large hosted template download.
+      return { dir: card.dir, cached: false };
+    }
+    const dir = await hosted.directory(card.resolvedId, card.dir);
+    return { dir, cached: true };
+  }
+  async complianceAudit(
+    id: string,
+    options: { chinaStore?: boolean; refresh?: boolean } = {},
+  ): Promise<GameComplianceAuditSummary> {
     const card = await this.locateCard(id);
     const game = await this.get(card.resolvedId);
-    let dir = card.dir;
-    if (card.source === 'template') {
-      dir = await this.activeHosted().directory(card.resolvedId, card.dir);
+    const { dir, cached: templateCached } = await this.resolveAuditDirNoDownload(card);
+    const chinaStore = Boolean(options.chinaStore);
+    const refresh = Boolean(options.refresh);
+    const cacheKey = `${card.resolvedId}:${game.updatedAt}:${dir}:cn=${chinaStore ? 1 : 0}`;
+    if (!refresh) {
+      const cached = this.complianceCache.get(cacheKey);
+      if (cached) return cached;
+      const pending = this.complianceInFlight.get(cacheKey);
+      if (pending) return pending;
     }
-    const cacheKey = `${card.resolvedId}:${game.updatedAt}:${dir}`;
-    const cached = this.complianceCache.get(cacheKey);
-    if (cached) return cached;
 
+    const task = (async (): Promise<GameComplianceAuditSummary> => {
+      if (card.source === 'template' && !templateCached) {
+        return {
+          status: 'template-risk',
+          passed: false,
+          checksPassed: 0,
+          checksTotal: chinaStore ? 9 : 8,
+          reasons: ['built-in-template-uncached'],
+        };
+      }
+
+      const templateRiskIds = new Set([
+        'engine-compile-residue',
+        'sha256-dedup',
+        'ast-code-similarity',
+        'image-perceptual-dedup',
+        'protected-ip-scan',
+        'fonts-and-externals',
+      ]);
+      const storeComplianceIds = new Set(
+        chinaStore ? ['china-store-readiness', 'platform-review-readiness'] : ['platform-review-readiness'],
+      );
+
+      // Fast local pass first (~15 ms): catches compiled engine templates without scanning template images.
+      let report = await auditOriginalRemake({
+        targetDir: dir,
+        includeTemplates: false,
+        chinaStore,
+        triage: true,
+        disableImageDHash: true,
+      });
+      const fastTemplateFailed = report.checks.some(c => templateRiskIds.has(c.id) && !c.passed);
+      if (!fastTemplateFailed && (card.source === 'template' || Boolean(game.remixOf))) {
+        report = await auditOriginalRemake({
+          targetDir: dir,
+          includeTemplates: true,
+          templatesRoot: this.templates,
+          chinaStore,
+          triage: true,
+        });
+      }
+
+      const templateFails = report.checks.filter(c => templateRiskIds.has(c.id) && !c.passed);
+      const storeFails = report.checks.filter(c => storeComplianceIds.has(c.id) && !c.passed);
+      const status: GameComplianceAuditSummary['status'] = templateFails.length > 0
+        ? 'template-risk'
+        : storeFails.length > 0
+          ? 'needs-compliance'
+          : 'clean';
+      const relevantChecks = status === 'template-risk' ? templateFails : storeFails;
+      const reasons = [...new Set(relevantChecks.flatMap(c => c.findings.map(f => f.rule)))].slice(0, 4);
+      const summary: GameComplianceAuditSummary = {
+        status,
+        passed: status === 'clean',
+        checksPassed: report.summary.checksPassed,
+        checksTotal: report.summary.checksTotal,
+        reasons,
+      };
+
+      if (this.complianceCache.size >= 64) {
+        const oldest = this.complianceCache.keys().next().value;
+        if (oldest) this.complianceCache.delete(oldest);
+      }
+      this.complianceCache.set(cacheKey, summary);
+      return summary;
+    })();
+
+    this.complianceInFlight.set(cacheKey, task);
+    try {
+      return await task;
+    } finally {
+      if (this.complianceInFlight.get(cacheKey) === task) {
+        this.complianceInFlight.delete(cacheKey);
+      }
+    }
+  }
+  /** Full read-only server-side compliance verifier for Studio MCP / Kernel v2 (works inside read-only Agent sandboxes). */
+  async complianceAuditReport(
+    id: string,
+    options: {
+      chinaStore?: boolean;
+      triage?: boolean;
+      includeTemplates?: boolean;
+      sourceGameId?: string;
+      includeMarkdown?: boolean;
+    } = {},
+  ) {
+    const card = await this.locateCard(id);
+    const { dir, cached } = await this.resolveAuditDirNoDownload(card);
+    if (card.source === 'template' && !cached) {
+      throw new GameError('Built-in template bundle is not cached locally yet; remix or open it first before auditing.');
+    }
+    let sourceDir: string | null = null;
+    if (typeof options.sourceGameId === 'string' && options.sourceGameId.trim()) {
+      const srcCard = await this.locateCard(options.sourceGameId.trim());
+      const srcResolved = await this.resolveAuditDirNoDownload(srcCard);
+      if (srcResolved.cached) sourceDir = srcResolved.dir;
+    }
+    const chinaStore = Boolean(options.chinaStore);
+    const triage = Boolean(options.triage);
+    const report = await auditOriginalRemake({
+      targetDir: dir,
+      sourceDir,
+      includeTemplates: options.includeTemplates !== false,
+      templatesRoot: this.templates,
+      chinaStore,
+      triage,
+    });
     const templateRiskIds = new Set([
       'engine-compile-residue',
       'sha256-dedup',
@@ -2572,25 +2700,9 @@ export class GameProjects {
       'protected-ip-scan',
       'fonts-and-externals',
     ]);
-    const storeComplianceIds = new Set(['china-store-readiness', 'platform-review-readiness']);
-
-    // Fast local pass first (~15 ms): catches compiled engine templates without scanning 500+ template images.
-    let report = await auditOriginalRemake({
-      targetDir: dir,
-      includeTemplates: false,
-      chinaStore: true,
-      disableImageDHash: true,
-    });
-    const fastTemplateFailed = report.checks.some(c => templateRiskIds.has(c.id) && !c.passed);
-    if (!fastTemplateFailed && (card.source === 'template' || Boolean(game.remixOf))) {
-      report = await auditOriginalRemake({
-        targetDir: dir,
-        includeTemplates: true,
-        templatesRoot: this.templates,
-        chinaStore: true,
-      });
-    }
-
+    const storeComplianceIds = new Set(
+      chinaStore ? ['china-store-readiness', 'platform-review-readiness'] : ['platform-review-readiness'],
+    );
     const templateFails = report.checks.filter(c => templateRiskIds.has(c.id) && !c.passed);
     const storeFails = report.checks.filter(c => storeComplianceIds.has(c.id) && !c.passed);
     const status: GameComplianceAuditSummary['status'] = templateFails.length > 0
@@ -2598,22 +2710,19 @@ export class GameProjects {
       : storeFails.length > 0
         ? 'needs-compliance'
         : 'clean';
-    const relevantChecks = status === 'template-risk' ? templateFails : storeFails;
-    const reasons = [...new Set(relevantChecks.flatMap(c => c.findings.map(f => f.rule)))].slice(0, 3);
-    const summary: GameComplianceAuditSummary = {
+    const reasons = [...new Set(report.checks.filter(c => !c.passed).flatMap(c => c.findings.map(f => f.rule)))];
+    const skippedBlocks = !triage && (report.summary.checksSkipped ?? 0) > 0;
+    return {
+      gameId: card.resolvedId,
       status,
-      passed: status === 'clean',
-      checksPassed: report.summary.checksPassed,
-      checksTotal: report.summary.checksTotal,
+      passed: report.passed && !skippedBlocks,
+      summary: report.summary,
       reasons,
+      checks: report.checks,
+      fileDigests: report.fileDigests,
+      disclaimer: report.disclaimer,
+      ...(options.includeMarkdown !== false ? { markdownReport: renderAuditMarkdown(report) } : {}),
     };
-
-    if (this.complianceCache.size >= 64) {
-      const oldest = this.complianceCache.keys().next().value;
-      if (oldest) this.complianceCache.delete(oldest);
-    }
-    this.complianceCache.set(cacheKey, summary);
-    return summary;
   }
   async exportZip(id: string): Promise<{ filename: string; data: Buffer }> {
     const offlineServeScript = `import http from 'node:http';
@@ -4196,6 +4305,7 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
     case 'playtest': return service.playtest(args.id,args);
     case 'update_meta': { const { id, ...patch } = args; return service.updateMeta(id,patch); }
     case 'validate': return service.validate(args.id);
+    case 'compliance_audit': return service.complianceAuditReport(args.id, args);
     case 'set_status':
       if (args.status === 'building') assertSinglePlayerAuthoring((await service.get(args.id)).multiplayer);
       return service.status(args.id,args.status);
@@ -4311,7 +4421,11 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
     }
     if (action === 'handoff' && !rest.length && req.method==='GET')return json(200,await service.handoff(id));
     if (action === 'files' && !rest.length && req.method==='GET')return json(200,{ files: (await service.detail(id)).files });
-    if (action === 'compliance-audit' && !rest.length && req.method==='GET')return json(200,await service.complianceAudit(id));
+    if (action === 'compliance-audit' && !rest.length && req.method === 'GET') {
+      const chinaStore = url.searchParams.get('chinaStore') === '1' || url.searchParams.get('chinaStore') === 'true';
+      const refresh = url.searchParams.get('refresh') === '1' || url.searchParams.get('refresh') === 'true';
+      return json(200, await service.complianceAudit(id, { chinaStore, refresh }));
+    }
     if (action === 'export' && !rest.length && req.method === 'GET') {
       const format = url.searchParams.get('format') as GameChannelExportFormat | null;
       if (format && format !== 'zip') {

@@ -153,10 +153,19 @@ export function GamePublishPanel({
   let foot: ReactNode;
   let head: ReactNode;
 
+  const isChinaStorePlatform = Boolean(
+    platform && ['wechat', 'douyin-minigame', 'taptap', 'qq', 'xiaohongshu', 'douyin'].includes(platform.id),
+  );
+
   if (platform?.id === 'wechat' && session.view !== 'list') {
     // WeChat Mini Game runs end-to-end inside the right-hand publish panel (3-step stepper).
     head = header(platformTitle, { label: t('Platforms'), onClick: () => gamePublishActions.showList(artifactId) });
-    body = <WechatProgress session={session} accountState={resolvedAccountState} onNotify={onNotify} />;
+    body = (
+      <>
+        <GameComplianceBanner artifactId={session.artifactId} gameId={session.gameId} chinaStore />
+        <WechatProgress session={session} accountState={resolvedAccountState} onNotify={onNotify} />
+      </>
+    );
     foot = (
       <>
         <Button variant="plain" type="button" className="om-gp-secondary" onClick={close}>{t('Hide for now')}</Button>
@@ -216,7 +225,14 @@ export function GamePublishPanel({
   } else {
     // All 7 non-WeChat platforms run end-to-end inside the right-hand publish panel.
     head = header(platformTitle, { label: t('Platforms'), onClick: () => gamePublishActions.showList(artifactId) });
-    body = <PlatformStepFlow session={session} accountState={resolvedAccountState} onNotify={onNotify} />;
+    body = (
+      <>
+        {isChinaStorePlatform && (
+          <GameComplianceBanner artifactId={session.artifactId} gameId={session.gameId} chinaStore />
+        )}
+        <PlatformStepFlow session={session} accountState={resolvedAccountState} onNotify={onNotify} />
+      </>
+    );
     foot = session.view === 'result' ? (
       <>
         <Button variant="plain" type="button" className="om-gp-secondary" onClick={() => gamePublishActions.showList(artifactId)}>{t('Publish to another platform')}</Button>
@@ -240,58 +256,149 @@ export function GamePublishPanel({
   );
 }
 
+const TEMPLATE_RESIDUE_REASONS = new Set([
+  'built-in-template-uncached',
+  'compiled-engine-residue',
+  'cocos-build-residue',
+  'unity-webgl-residue',
+  'laya-engine-residue',
+  'egret-engine-residue',
+  'sharded-bundle-residue',
+  'oversized-minified-bundle',
+  'sha256-exact-duplicate',
+  'ast-structural-clone',
+  'perceptual-image-duplicate',
+]);
+
+const FONT_RISK_REASONS = new Set([
+  'external-web-font',
+  'unlicensed-font-binary',
+  'sharded-unlicensed-font',
+  'missing-font-license-notice',
+]);
+
+const EXTERNAL_CDN_REASONS = new Set([
+  'unauthorized-external-cdn-or-sdk',
+  'external-runtime-url',
+  'third-party-sdk-residue',
+]);
+
+const CHINA_STORE_REASONS = new Set([
+  'missing-health-game-notice',
+  'missing-cadpa-age-rating',
+  'insufficient-simplified-chinese-ui',
+  'forbidden-real-currency-symbol',
+  'forbidden-inducement-copy',
+  'wechat-package-exceeds-4mb',
+  'wechat-invalid-game-json',
+  'wechat-missing-capsule-safe-area',
+  'wechat-missing-hide-show-lifecycle',
+  'wechat-missing-audio-interruption',
+  'wechat-missing-splash-compliance',
+]);
+
+function complianceSummaryMessageKey(audit: GameComplianceAuditSummary): string {
+  const reasons = Array.isArray(audit.reasons) ? audit.reasons : [];
+  if (audit.status === 'template-risk') {
+    if (reasons.some(r => TEMPLATE_RESIDUE_REASONS.has(r))) {
+      return 'Template assets detected — high store rejection risk';
+    }
+    if (reasons.some(r => FONT_RISK_REASONS.has(r))) {
+      return 'Unlicensed or external web fonts detected';
+    }
+    if (reasons.some(r => EXTERNAL_CDN_REASONS.has(r))) {
+      return 'External CDN or third-party SDK detected';
+    }
+    if (reasons.includes('protected-ip-term')) {
+      return 'Protected IP or brand term detected';
+    }
+    return 'Template assets detected — high store rejection risk';
+  }
+  if (reasons.some(r => CHINA_STORE_REASONS.has(r))) {
+    return 'Missing China store notice & age rating';
+  }
+  return 'Store technical readiness issues found';
+}
+
 /**
  * Publish-time copyright & compliance check strip:
- * 1) Tells the user a check is running first;
- * 2) Surfaces a high-visibility alarm card for template/copyright risk (red) or missing store compliance (yellow);
- * 3) Confirms cleanly in one compact line when all checks pass (green).
+ * 1) Runs general copyright/template/font checks on the platform list, and adds China store compliance
+ *    only when targeting China store channels (`chinaStore=true`);
+ * 2) Maps alert copy directly from backend `audit.reasons`, surfaces errors cleanly, and supports refresh/retry;
+ * 3) Stays 100% non-blocking so all platform tiles and publish steps remain usable in parallel.
  */
-function GameComplianceBanner({ artifactId, gameId }: { artifactId: string; gameId: string }) {
+function GameComplianceBanner({
+  artifactId,
+  gameId,
+  chinaStore = false,
+}: {
+  artifactId: string;
+  gameId: string;
+  chinaStore?: boolean;
+}) {
   const { t } = useI18n();
-  const [phase, setPhase] = useState<'idle' | 'scanning' | 'done'>('idle');
+  const [phase, setPhase] = useState<'idle' | 'scanning' | 'done' | 'error'>('idle');
   const [audit, setAudit] = useState<GameComplianceAuditSummary | null>(null);
   const [sent, setSent] = useState(false);
   const [runSeq, setRunSeq] = useState(0);
+  const sentResetRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (sentResetRef.current !== null) {
+        window.clearTimeout(sentResetRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     setAudit(null);
     setSent(false);
+    if (sentResetRef.current !== null) {
+      window.clearTimeout(sentResetRef.current);
+      sentResetRef.current = null;
+    }
     if (!gameId || typeof fetch !== 'function') {
       setPhase('idle');
       return;
     }
     const controller = new AbortController();
-    const isTestEnv = typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
-    const minScanMs = isTestEnv ? 0 : 600;
-    const startedAt = Date.now();
     setPhase('scanning');
 
-    void fetch(`/motion-api/games/${encodeURIComponent(gameId)}/compliance-audit`, { signal: controller.signal })
-      .then(res => (res.ok ? res.json() : null))
-      .then(async (data: GameComplianceAuditSummary | null) => {
+    const params = new URLSearchParams();
+    if (chinaStore) params.set('chinaStore', '1');
+    if (runSeq > 0) params.set('refresh', '1');
+    const query = params.toString();
+    const url = `/motion-api/games/${encodeURIComponent(gameId)}/compliance-audit${query ? `?${query}` : ''}`;
+
+    void fetch(url, { signal: controller.signal })
+      .then(async res => {
+        if (!res.ok) return null;
+        try {
+          return (await res.json()) as GameComplianceAuditSummary | null;
+        } catch {
+          return null;
+        }
+      })
+      .then((data: GameComplianceAuditSummary | null) => {
         if (cancelled) return;
         if (!data || typeof data.status !== 'string') {
-          setPhase('idle');
+          setPhase('error');
           return;
         }
-        const remaining = minScanMs - (Date.now() - startedAt);
-        if (remaining > 0) {
-          await new Promise<void>(resolve => window.setTimeout(resolve, remaining));
-        }
-        if (cancelled) return;
         setAudit(data);
         setPhase('done');
       })
       .catch(() => {
-        if (!cancelled) setPhase('idle');
+        if (!cancelled) setPhase('error');
       });
 
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [gameId, runSeq]);
+  }, [gameId, chinaStore, runSeq]);
 
   if (phase === 'idle') return null;
 
@@ -307,6 +414,30 @@ function GameComplianceBanner({ artifactId, gameId }: { artifactId: string; game
         <div className="om-gp-compliance-copy">
           <strong>{t('Checking copyright and store compliance…')}</strong>
         </div>
+      </div>
+    );
+  }
+
+  if (phase === 'error') {
+    return (
+      <div
+        className="om-gp-compliance om-gp-compliance-error"
+        data-tone="error"
+        data-testid="game-publish-compliance-banner"
+        role="status"
+      >
+        <RemixIcon name="error-warning-line" size={15} className="om-gp-compliance-icon" />
+        <span className="om-gp-compliance-clean-text">{t('Compliance check unavailable')}</span>
+        <Button
+          variant="plain"
+          type="button"
+          className="om-gp-compliance-recheck"
+          aria-label={t('Re-check')}
+          title={t('Re-check')}
+          onClick={() => setRunSeq(n => n + 1)}
+        >
+          <RemixIcon name="refresh-line" size={13} />
+        </Button>
       </div>
     );
   }
@@ -337,6 +468,7 @@ function GameComplianceBanner({ artifactId, gameId }: { artifactId: string; game
   }
 
   const isTemplateRisk = audit.status === 'template-risk';
+  const messageKey = complianceSummaryMessageKey(audit);
   return (
     <div
       className="om-gp-compliance om-gp-compliance-alarm"
@@ -351,11 +483,7 @@ function GameComplianceBanner({ artifactId, gameId }: { artifactId: string; game
             <RemixIcon name="alert-fill" size={12} />
             <span>{isTemplateRisk ? t('Copyright Risk Alert') : t('Store Compliance Warning')}</span>
           </span>
-          <strong className="om-gp-compliance-msg">
-            {isTemplateRisk
-              ? t('Template assets detected — high store rejection risk')
-              : t('Missing China store notice & age rating')}
-          </strong>
+          <strong className="om-gp-compliance-msg">{t(messageKey)}</strong>
         </div>
         <Button
           variant="plain"
@@ -376,7 +504,16 @@ function GameComplianceBanner({ artifactId, gameId }: { artifactId: string; game
         disabled={sent}
         onClick={() => {
           setSent(true);
-          gamePublishActions.requestComplianceUpgrade(artifactId, isTemplateRisk ? 'template-risk' : 'needs-compliance');
+          if (sentResetRef.current !== null) window.clearTimeout(sentResetRef.current);
+          sentResetRef.current = window.setTimeout(() => {
+            sentResetRef.current = null;
+            setSent(false);
+          }, 4000);
+          gamePublishActions.requestComplianceUpgrade(
+            artifactId,
+            isTemplateRisk ? 'template-risk' : 'needs-compliance',
+            { chinaStore, reasons: audit.reasons },
+          );
         }}
       >
         {sent ? (

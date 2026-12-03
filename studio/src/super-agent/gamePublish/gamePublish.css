@@ -1568,6 +1568,17 @@
   color: var(--motion-text);
 }
 
+.om-gp-compliance-error {
+  align-items: center;
+  padding: var(--motion-space-8) var(--motion-space-12);
+  border-color: var(--motion-border);
+  background: var(--motion-inset);
+}
+
+.om-gp-compliance-error .om-gp-compliance-icon {
+  color: var(--motion-muted);
+}
+
 .om-gp-compliance-alarm {
   flex-direction: column;
   align-items: stretch;

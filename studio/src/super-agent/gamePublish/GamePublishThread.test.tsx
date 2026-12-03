@@ -924,19 +924,22 @@ describe('GamePublish right-panel consolidation', () => {
     }
   });
 
-  it('shows alarm-style compliance cards for template-risk/needs-compliance and a clean passed confirmation for clean games', async () => {
+  it('maps audit.reasons accurately, scopes China checks to China channels, passes refresh=1 on Re-check, and surfaces fetch errors', async () => {
+    const requestedUrls: string[] = [];
+    let auditStatus = 200;
     let auditPayload: Record<string, unknown> = {
       status: 'template-risk',
       passed: false,
-      checksPassed: 3,
-      checksTotal: 9,
-      reasons: ['compiled-engine-residue'],
+      checksPassed: 7,
+      checksTotal: 8,
+      reasons: ['external-web-font'],
     };
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('/compliance-audit')) {
+        requestedUrls.push(url);
         return new Response(JSON.stringify(auditPayload), {
-          status: 200,
+          status: auditStatus,
           headers: { 'content-type': 'application/json' },
         });
       }
@@ -944,32 +947,35 @@ describe('GamePublish right-panel consolidation', () => {
     }));
 
     gamePublishActions.open({
-      artifactId: 'game:tpl-red',
+      artifactId: 'game:font-red',
       chatId: 'chat-1',
-      gameId: 'tpl-red',
-      gameTitle: 'Doomsday Copy',
+      gameId: 'font-red',
+      gameTitle: 'Neon Pong',
     });
     await act(async () => {
       root.render(
         <I18nProvider initialLocale="zh-CN">
-          <GamePublishPanel artifactId="game:tpl-red" />
+          <GamePublishPanel artifactId="game:font-red" />
         </I18nProvider>,
       );
       await settle();
     });
 
+    // Platform list view requests general audit (no chinaStore=1) and maps external-web-font accurately
+    expect(requestedUrls.at(-1)).toBe('/motion-api/games/font-red/compliance-audit');
     const redBanner = host.querySelector('[data-testid="game-publish-compliance-banner"]') as HTMLElement | null;
     expect(redBanner?.dataset.tone).toBe('danger');
     expect(redBanner?.textContent).toContain('版权风险警报');
-    const upgradeBtn = redBanner?.querySelector('button.om-gp-compliance-btn') as HTMLButtonElement | null;
-    expect(upgradeBtn?.dataset.tone).toBe('danger');
-    expect(upgradeBtn?.textContent).toContain('立即升级为原创版');
+    expect(redBanner?.textContent).toContain('检测到未授权或外链字体');
+    expect(redBanner?.textContent).not.toContain('检测到模板素材');
+
+    // Re-check appends refresh=1 to bypass backend cache
+    const recheckBtn = redBanner?.querySelector('button.om-gp-compliance-recheck') as HTMLButtonElement | null;
     await act(async () => {
-      upgradeBtn!.click();
+      recheckBtn!.click();
       await settle();
     });
-    expect(upgradeBtn?.disabled).toBe(true);
-    expect(upgradeBtn?.textContent).toContain('已交给助手');
+    expect(requestedUrls.at(-1)).toBe('/motion-api/games/font-red/compliance-audit?refresh=1');
 
     // Non-blocking parallel requirement: platform tiles remain interactive even with red alert active
     const taptapTile = [...host.querySelectorAll('button, [role="radio"]')].find(el => el.textContent?.includes('TapTap')) as HTMLElement | undefined;
@@ -977,8 +983,40 @@ describe('GamePublish right-panel consolidation', () => {
     expect(taptapTile?.hasAttribute('disabled')).toBe(false);
     expect(taptapTile?.getAttribute('aria-disabled')).not.toBe('true');
 
+    // Clicking into TapTap channel requests chinaStore=1
+    auditPayload = { status: 'needs-compliance', passed: false, checksPassed: 8, checksTotal: 9, reasons: ['missing-health-game-notice'] };
+    await act(async () => {
+      taptapTile!.click();
+      await settle();
+    });
+    expect(requestedUrls.at(-1)).toBe('/motion-api/games/font-red/compliance-audit?chinaStore=1');
+    const cnBanner = host.querySelector('[data-testid="game-publish-compliance-banner"]') as HTMLElement | null;
+    expect(cnBanner?.dataset.tone).toBe('warning');
+    expect(cnBanner?.textContent).toContain('缺少健康忠告与适龄提示');
+
+    // Fetch failure surfaces retryable error state instead of disappearing silently
+    auditStatus = 500;
+    gamePublishActions.open({
+      artifactId: 'game:err-case',
+      chatId: 'chat-1',
+      gameId: 'err-case',
+      gameTitle: 'Broken Audit',
+    });
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="zh-CN">
+          <GamePublishPanel artifactId="game:err-case" />
+        </I18nProvider>,
+      );
+      await settle();
+    });
+    const errBanner = host.querySelector('[data-testid="game-publish-compliance-banner"]') as HTMLElement | null;
+    expect(errBanner?.dataset.tone).toBe('error');
+    expect(errBanner?.textContent).toContain('合规检测暂不可用');
+
     // Clean game shows a compact one-line passed confirmation with Re-check
-    auditPayload = { status: 'clean', passed: true, checksPassed: 9, checksTotal: 9, reasons: [] };
+    auditStatus = 200;
+    auditPayload = { status: 'clean', passed: true, checksPassed: 8, checksTotal: 8, reasons: [] };
     gamePublishActions.open({
       artifactId: 'game:clean-ok',
       chatId: 'chat-1',

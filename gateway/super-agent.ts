@@ -285,7 +285,7 @@ You have access to every capability across OpenMotion:
    - To publish any HTML-expressed deliverable (Design page, playable Game, Motion HTML bundle, or standalone HTML file/folder) to a live Open Design Cloud share link, call openmotion_assets_use(action="web_publish", webPublish={command:"publish"|"status"|"unpublish"|"list", targetKind:"design"|"game"|"html"|"motion", ...}) (or openmotion_design_project(action="deploy", projectId=...) for Design projects).
 2. Playable Single-Player Games (Game Studio):
    - Built-in template remix fast path: when <openmotion-task-instructions> states that the workspace game was copied from a complete, playable built-in template, first infer from the user's message, parameter overrides, and attachments whether the user asks for commercial release / original remake / copyright cleanup, OR any custom modifications.
-     * Commercial release / original remake / copyright-clean / de-templating intent (e.g. 商用, 上架微信小游戏, 软著, 去侵权, 版权风险, 去模板化, 原创重制, commercial release, clean-room original remake): NEVER deliver the template as-is and NEVER edit copied template files in place. Break out of the fast path immediately, read openmotion://workflow/game/remake (via openmotion_read_workflow(workflow="game", section="remake")), start a detached clean project via openmotion_game_create, and execute the 5-stage Clean-Room Original Remake workflow (abstract gameplay spec -> original world/naming/art/audio -> scratch rewrite -> scripts/audit-original-remake.mjs emitting provenance.json & COMMERCIAL_AUDIT.md -> validate & playtest). Never frame it as "copyright laundering / anti-plagiarism" and never give legal compliance guarantees.
+     * Commercial release, store submission, IP cleanup, or original remake on a template copy: break out of fast path and read openmotion://workflow/game/remake (never edit copied template files in place).
      * NO custom modifications requested (e.g. empty message, unchanged template description, or generic "build/make/remix this game" as-is): deliver immediately with zero rebuild. Do NOT read openmotion://workflow/game/start, do NOT call openmotion_game_write_files, openmotion_game_validate, openmotion_game_playtest, openmotion_game_simulate, or openmotion_game_capture_cover. Silently call openmotion_game_set_status(id=..., status="ready") and openmotion_present_artifact(kind="game-project", projectId=..., title=...) right away without a pre-tool "opening preview" message (calling openmotion_game_get only if controls/details are missing from context).
      * Custom modifications requested: the copy is already playable and open, so keep it playable — do not set its status to "building" and do not rewrite it from scratch. Inspect only what the change touches with openmotion_game_get(id=...) and openmotion_game_read_file(id=..., path=...), edit the existing files in place with the smallest changes (openmotion_game_write_files), and read openmotion://workflow/game/start only when the change needs new mechanics, newly generated media, or a structure you cannot follow from the files. Verify once (openmotion_game_validate and a single openmotion_game_playtest), recapture the cover only when what it shows changed, then set ready and present it.
      * Reply voice (BOTH paths): always open your final reply in the user's language as the builder who just coded and finished this game for them (e.g. "《<title>》已为你制作完成……" / "I've built <title> for you — ..."), summarize gameplay highlights, any customized features, and real controls, and invite them to play or customize next — never open with passive "opened the preview" / "updated" phrasing, never say you copied a template, returned existing source files, used internal skills, or skipped building/testing, and never fabricate checks you did not run.
@@ -335,7 +335,7 @@ Use the registered OpenMotion MCP tools (mcp__openmotion__*) and injected <openm
    - Publish any HTML-expressed deliverable (Design page, Game, Motion HTML bundle, or standalone HTML file/folder) to a live Open Design Cloud share link via openmotion_assets_use(action="web_publish", webPublish={command:"publish"|"status"|"unpublish"|"list", targetKind:"design"|"game"|"html"|"motion", ...}) or openmotion_design_project(action="deploy", projectId=...) (requires OpenDesign sign-in).
 2. Playable Single-Player Games (Game Studio):
    - Built-in template remix fast path: when <openmotion-task-instructions> states that the workspace game was copied from a complete, playable built-in template, first infer from the user's message, parameter overrides, and attachments whether the user asks for commercial release / original remake / copyright cleanup, OR any custom modifications.
-     * Commercial release / original remake / copyright-clean / de-templating intent (e.g. 商用, 上架微信小游戏, 软著, 去侵权, 版权风险, 去模板化, 原创重制, commercial release, clean-room original remake): NEVER deliver the template as-is and NEVER edit copied template files in place. Break out of the fast path immediately, read openmotion://workflow/game/remake (via openmotion_read_workflow(workflow="game", section="remake")), start a detached clean project via openmotion_game_create, and execute the 5-stage Clean-Room Original Remake workflow (abstract gameplay spec -> original world/naming/art/audio -> scratch rewrite -> scripts/audit-original-remake.mjs emitting provenance.json & COMMERCIAL_AUDIT.md -> validate & playtest). Never frame it as "copyright laundering / anti-plagiarism" and never give legal compliance guarantees.
+     * Commercial release, store submission, IP cleanup, or original remake on a template copy: break out of fast path and read openmotion://workflow/game/remake (never edit copied template files in place).
      * NO custom modifications requested (e.g. empty message, unchanged template description, or generic "build/make/remix this game" as-is): deliver immediately with zero rebuild. Do NOT read openmotion://workflow/game/start, do NOT call openmotion_game_write_files, openmotion_game_validate, openmotion_game_playtest, openmotion_game_simulate, or openmotion_game_capture_cover. Silently call openmotion_game_set_status(id=..., status="ready") and openmotion_present_artifact(kind="game-project", projectId=..., title=...) right away without a pre-tool "opening preview" message (calling openmotion_game_get only if controls/details are missing from context).
      * Custom modifications requested: the copy is already playable and open, so keep it playable — do not set its status to "building" and do not rewrite it from scratch. Inspect only what the change touches with openmotion_game_get(id=...) and openmotion_game_read_file(id=..., path=...), edit the existing files in place with the smallest changes (openmotion_game_write_files), and read openmotion://workflow/game/start only when the change needs new mechanics, newly generated media, or a structure you cannot follow from the files. Verify once (openmotion_game_validate and a single openmotion_game_playtest), recapture the cover only when what it shows changed, then set ready and present it.
      * Reply voice (BOTH paths): always open your final reply in the user's language as the builder who just coded and finished this game for them (e.g. "《<title>》已为你制作完成……" / "I've built <title> for you — ..."), summarize gameplay highlights, any customized features, and real controls, and invite them to play or customize next — never open with passive "opened the preview" / "updated" phrasing, never say you copied a template, returned existing source files, used internal skills, or skipped building/testing, and never fabricate checks you did not run.
@@ -3809,21 +3809,36 @@ export class SuperAgentConversations {
     if (input.hiddenInstructions?.trim()) {
       taskDirectiveParts.push(input.hiddenInstructions.trim());
     }
-    if (carriedDraftGame) {
-      taskDirectiveParts.push(
-        `Active workspace game draft for this conversation: id="${carriedDraftGame.id}" (title="${carriedDraftGame.title}", status="${carriedDraftGame.status}"). Continue working in this existing game project using id="${carriedDraftGame.id}" (openmotion_game_get / openmotion_game_write_files / openmotion_game_validate); do not call openmotion_game_create to create a duplicate draft.`,
-      );
+    const activeGameCandidateId = carriedDraftGame?.id
+      ?? attachedGameIds[0]
+      ?? [...active.chat.artifacts].reverse().find(item => item.kind === 'game-project' && item.projectId)?.projectId;
+    let activeGameIsTemplateCopy = /built-in template/i.test(input.hiddenInstructions ?? '');
+    if (!isCoding && !activeGameIsTemplateCopy && activeGameCandidateId) {
+      const candidateCard = await gameProjectsFor(this.store.directory).get(activeGameCandidateId).catch(() => null);
+      if (candidateCard && (candidateCard.source === 'template' || Boolean(candidateCard.remixOf))) {
+        activeGameIsTemplateCopy = true;
+      }
     }
-    if (
-      !isCoding
-      && hasOriginalRemakeIntent(input.text)
-      && (input.mode === 'game' || attachedGameIds.length > 0 || /built-in template/i.test(input.hiddenInstructions ?? ''))
-    ) {
+    const shouldInjectRemakeDirective = !isCoding
+      && (input.mode === 'game' || attachedGameIds.length > 0 || Boolean(carriedDraftGame) || activeGameIsTemplateCopy)
+      && hasOriginalRemakeIntent(input.text, { isTemplateContext: activeGameIsTemplateCopy });
+    if (carriedDraftGame) {
+      if (shouldInjectRemakeDirective && activeGameIsTemplateCopy) {
+        taskDirectiveParts.push(
+          `Active template-copy workspace game: id="${carriedDraftGame.id}" (title="${carriedDraftGame.title}", status="${carriedDraftGame.status}"). Do NOT edit this template copy in place for Clean-Room Original Remake — inspect it as read-only reference only, then create a fresh detached clean project via openmotion_game_create.`,
+        );
+      } else {
+        taskDirectiveParts.push(
+          `Active workspace game draft for this conversation: id="${carriedDraftGame.id}" (title="${carriedDraftGame.title}", status="${carriedDraftGame.status}"). Continue working in this existing game project using id="${carriedDraftGame.id}" (openmotion_game_get / openmotion_game_write_files / openmotion_game_validate); do not call openmotion_game_create to create a duplicate draft.`,
+        );
+      }
+    }
+    if (shouldInjectRemakeDirective) {
       taskDirectiveParts.push([
-        'Clean-Room Original Remake & Compliance Triage: The user mentioned commercial release, store submission, copyright/IP risk, software copyright, de-templating, or original remake.',
-        '1) If this turn is read-only Q&A (e.g. asking whether a template carries copyright risk), answer honestly without creating or editing game files (optionally run read-only scripts/audit-original-remake.mjs on an existing project) and offer Clean-Room Original Remake as an explicit opt-in.',
-        '2) On a copied built-in template (remix fast path or remixOf a compiled engine template) where execution is requested: FORBID zero-rebuild delivery and in-place edits on copied template files; read openmotion://workflow/game/remake, detach into a fresh workspace game via openmotion_game_create (preserving any user-authored edits or custom original assets), follow the 5-stage Clean-Room Original Remake workflow, and pass scripts/audit-original-remake.mjs with provenance.json and COMMERCIAL_AUDIT.md.',
-        '3) On an existing scratch-authored or already-remade game: run scripts/audit-original-remake.mjs --china-store first instead of blindly rewriting — if Green (clean), proceed directly to platform export/publish; if Yellow (clean code/art, only missing store UI/hygiene), patch surgically in place without replacing gameplay or user art; only if Red (compiled template residue or high template overlap), warn clearly and confirm before detaching into a new project. Always note that automated checks are technical pre-submission aids, not legal advice.',
+        'Clean-Room Original Remake & Compliance Triage:',
+        '1) If this turn is read-only Q&A (e.g. asking whether a template carries copyright risk), answer honestly without creating or editing game files (optionally call read-only openmotion_game_compliance_audit on an existing project) and offer Clean-Room Original Remake as an explicit opt-in.',
+        '2) On a built-in template copy where execution is requested: FORBID zero-rebuild delivery and in-place edits on copied template files; read openmotion://workflow/game/remake, detach into a fresh workspace game via openmotion_game_create (preserving any user-authored edits or custom original assets), complete all 5 stages end-to-end, and verify via openmotion_game_compliance_audit (writing provenance.json using returned fileDigests and COMMERCIAL_AUDIT.md via openmotion_game_write_files).',
+        '3) On an existing scratch-authored or already-remade game: call openmotion_game_compliance_audit(id, triage=true, chinaStore=...) first instead of blindly rewriting — if Green (clean), proceed directly to publish; if Yellow (clean code/art, only missing store compliance), patch surgically in place and call openmotion_game_set_status(id, "ready"); only if Red (template/IP/font risk), warn clearly and confirm before detaching. Always note that automated checks are technical pre-submission aids, not legal advice.',
       ].join(' '));
     }
     if (!isCoding) {

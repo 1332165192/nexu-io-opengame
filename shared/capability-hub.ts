@@ -71,6 +71,7 @@ export const CAPABILITY_DOMAINS: readonly CapabilityDomain[] = [
       'openmotion_game_simulate',
       'openmotion_game_trailer',
       'openmotion_game_validate',
+      'openmotion_game_compliance_audit',
       'openmotion_game_set_status',
       'openmotion_game_publish',
       'openmotion_game_wechat',
