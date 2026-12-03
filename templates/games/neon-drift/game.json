@@ -23,5 +23,30 @@
       "controls": "← → 或 A / D 转向 · ↑ / W / 空格加速 · 点击屏幕左右两侧转向 · 触屏 BOOST 加速 · P / Esc 暂停 · R 重开"
     }
   },
-  "orientation": "landscape"
+  "orientation": "landscape",
+  "remix": {
+    "skins": [
+      {
+        "id": "original",
+        "name": "Neon highway",
+        "thumb": "assets/player-car.webp"
+      },
+      {
+        "id": "rally",
+        "name": "Desert rally",
+        "thumb": "skins/rally/assets/player-car.webp"
+      },
+      {
+        "id": "snow",
+        "name": "Snowy night",
+        "thumb": "skins/snow/assets/player-car.webp"
+      },
+      {
+        "id": "toy",
+        "name": "Toy cars",
+        "thumb": "skins/toy/assets/player-car.webp"
+      }
+    ],
+    "params": []
+  }
 }

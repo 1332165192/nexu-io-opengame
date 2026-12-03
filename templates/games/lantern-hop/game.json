@@ -23,5 +23,30 @@
       "controls": "空格 / ↑ / W / 点击 跳跃 · 按住跳更高 · 空中再按一次二段跳 · P / Esc 暂停 · R 重开"
     }
   },
-  "orientation": "landscape"
+  "orientation": "landscape",
+  "remix": {
+    "skins": [
+      {
+        "id": "original",
+        "name": "Lantern village",
+        "thumb": "assets/fox.webp"
+      },
+      {
+        "id": "xmas",
+        "name": "Christmas",
+        "thumb": "skins/xmas/assets/fox.webp"
+      },
+      {
+        "id": "space",
+        "name": "Outer space",
+        "thumb": "skins/space/assets/fox.webp"
+      },
+      {
+        "id": "sea",
+        "name": "Under the sea",
+        "thumb": "skins/sea/assets/fox.webp"
+      }
+    ],
+    "params": []
+  }
 }

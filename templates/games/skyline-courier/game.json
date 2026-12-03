@@ -23,5 +23,30 @@
       "controls": "A / D 或方向键移动 · W / 上方向键 / 空格跳跃、蹬墙跳 · 鼠标或触屏按住方向按钮，点击跳跃 · P / Esc 暂停 · R 重开"
     }
   },
-  "orientation": "landscape"
+  "orientation": "landscape",
+  "remix": {
+    "skins": [
+      {
+        "id": "original",
+        "name": "Neon courier",
+        "thumb": "assets/courier.webp"
+      },
+      {
+        "id": "jungle",
+        "name": "Jungle courier",
+        "thumb": "skins/jungle/assets/courier.webp"
+      },
+      {
+        "id": "snow",
+        "name": "Mountain postman",
+        "thumb": "skins/snow/assets/courier.webp"
+      },
+      {
+        "id": "desert",
+        "name": "Desert messenger",
+        "thumb": "skins/desert/assets/courier.webp"
+      }
+    ],
+    "params": []
+  }
 }

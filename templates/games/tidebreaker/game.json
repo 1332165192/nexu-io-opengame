@@ -23,5 +23,30 @@
       "controls": "A / D 或左右方向键转向 · W 加速 · S 减速 · 空格跳浪 · 鼠标按住移动转向 · 触屏拖动或使用按钮 · P / Esc 暂停 · R 重开"
     }
   },
-  "orientation": "landscape"
+  "orientation": "landscape",
+  "remix": {
+    "skins": [
+      {
+        "id": "original",
+        "name": "Storm islands",
+        "thumb": "assets/speedboat.webp"
+      },
+      {
+        "id": "ice",
+        "name": "Polar sea",
+        "thumb": "skins/ice/assets/speedboat.webp"
+      },
+      {
+        "id": "tropic",
+        "name": "Tropical lagoon",
+        "thumb": "skins/tropic/assets/speedboat.webp"
+      },
+      {
+        "id": "sunset",
+        "name": "Sunset harbor",
+        "thumb": "skins/sunset/assets/speedboat.webp"
+      }
+    ],
+    "params": []
+  }
 }

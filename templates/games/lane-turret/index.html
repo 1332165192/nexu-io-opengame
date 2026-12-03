@@ -1,4 +1,65 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><link rel="icon" href="data:,"><title>Lane Turret</title><style>/* Standalone authored game artwork; independent of Studio chrome. */
+<!doctype html><html lang="en"><head><script data-og-skin>
+/* 1-click remix adapter, same in every template that ships looks; the game itself is untouched.
+   ?skin=<id> reads the pictures below from skins/<id>/assets/ (a picture the look lacks stays the original),
+   and the Studio's remix panel is told when the game is ready, and can start it with og-start. */
+(function () {
+  var cfg = {"skins":["navy","garden","castle"],"files":["00.webp","01.webp","02.webp","03.webp","04.webp","05.webp","06.webp","07.webp","08.webp","09.webp","10.webp","11.webp","12.webp","13.webp","14.webp","15.webp"]};
+  var q = new URLSearchParams(location.search).get("skin");
+  var skin = q && cfg.skins.indexOf(q) >= 0 ? q : "";
+  if (skin) {
+    var src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+    Object.defineProperty(HTMLImageElement.prototype, "src", {
+      configurable: true, enumerable: src.enumerable, get: src.get,
+      set: function (value) {
+        var m = /^(\.\/)?assets\/([^\/?#]+)$/.exec(String(value));
+        if (m && cfg.files.indexOf(m[2]) >= 0) {
+          // If the look's copy fails, retry the original before the game's own onerror hears about it.
+          var img = this, original = String(value), gameOnError = img.onerror;
+          img.onerror = function () { img.onerror = gameOnError; src.set.call(img, original); };
+          value = (m[1] || "") + "skins/" + skin + "/assets/" + m[2];
+        }
+        src.set.call(this, value);
+      },
+    });
+    if (cfg.keyart) document.write("<style>.keyart{background-image:url('skins/" + skin + "/assets/" + cfg.keyart + "')!important}</style>");
+  }
+  if (parent === window) return;
+  // The remix panel sometimes loads this frame before it has a size; games that size their canvas from the
+  // window then start with NaN and stop. Start over once the frame has been laid out.
+  if (!innerWidth || !innerHeight) {
+    addEventListener("resize", function again() { if (innerWidth && innerHeight) { removeEventListener("resize", again); location.reload(); } });
+    return;
+  }
+  var tell = function (event, mode) { try { parent.postMessage({ type: "og-state", event: event, mode: mode }, "*"); } catch (e) {} };
+  var button = function () { var b = document.getElementById("start"); return b && !b.disabled && b.offsetParent !== null ? b : null; };
+  var started = false;
+  var markStarted = function () { if (!started) { started = true; tell("level_start", "play"); } };
+  addEventListener("click", function (e) { if (e.target && e.target.closest && e.target.closest("#start")) markStarted(); }, true);
+  var heldByPanel = false, panelHold = false, startWanted = false;
+  var go = function () { if (started || panelHold) return; startWanted = false; if (window.__omGame) { window.__omGame.start(); markStarted(); } else if (button()) button().click(); };
+  // Let the game draw a couple of frames of its own first; starting before its first frame can stall its loop.
+  var later = function (fn) { requestAnimationFrame(function () { requestAnimationFrame(function () { setTimeout(fn, 150); }); }); };
+  var running = function () { try { return ["playing", "play", "upgrade"].indexOf(state) >= 0; } catch (e) { return false; } };
+  addEventListener("message", function (e) {
+    var type = e.data && e.data.type;
+    // While the Agent edits a copy the panel asks the game to hold still; games with their own pause() follow.
+    // Some games' pause() toggles, and they pause themselves on blur: only pause a running game, only undo our own pause.
+    // A start asked for while the panel holds the game waits for og-resume.
+    if (type === "og-pause") { panelHold = true; if (!heldByPanel && running() && typeof window.pause === "function") { window.pause(); heldByPanel = !running(); } return; }
+    if (type === "og-resume") { panelHold = false; if (heldByPanel && !running()) (typeof window.resume === "function" ? window.resume : window.pause)(); heldByPanel = false; if (startWanted) later(go); return; }
+    if (type !== "og-start" || started) return;
+    startWanted = true;
+    later(go);
+  });
+  var wait = setInterval(function () {
+    var game = window.__omGame, ready = document.readyState === "complete" && (game ? game.state().assetsReady >= 16 : button());
+    if (!ready) return;
+    clearInterval(wait);
+    var phase = game ? game.state().phase : "";
+    tell("ready", game ? (phase === "ready" ? "menu" : "play") : "menu");
+  }, 100);
+})();
+</script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><link rel="icon" href="data:,"><title>Lane Turret</title><style>/* Standalone authored game artwork; independent of Studio chrome. */
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090f1c;touch-action:none}body{display:flex;align-items:center;justify-content:center}canvas{display:block;width:min(100vw,56.25vh);height:min(100vh,177.77778vw);width:min(100vw,56.25dvh);height:min(100dvh,177.77778vw);touch-action:none;user-select:none;image-rendering:pixelated}</style></head><body><canvas aria-label="Lane Turret"></canvas><script>
 const META = { "id": "lane-turret", "title": "Lane Turret", "zh": "星港三线炮台", "hint": "左右拖动瞄准，拾取卡片后三选一升级", "enHint": "Drag to aim. Tap one of three upgrade cards." };
 const canvas = document.querySelector('canvas'), c = canvas.getContext('2d');

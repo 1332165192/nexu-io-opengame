@@ -23,5 +23,30 @@
       "controls": "左右拖动带领军团"
     }
   },
-  "orientation": "portrait"
+  "orientation": "portrait",
+  "remix": {
+    "skins": [
+      {
+        "id": "original",
+        "name": "Grassland legion",
+        "thumb": "assets/02.webp"
+      },
+      {
+        "id": "robot",
+        "name": "Robot legion",
+        "thumb": "skins/robot/assets/02.webp"
+      },
+      {
+        "id": "pirate",
+        "name": "Pirate crew",
+        "thumb": "skins/pirate/assets/02.webp"
+      },
+      {
+        "id": "ninja",
+        "name": "Ninja clan",
+        "thumb": "skins/ninja/assets/02.webp"
+      }
+    ],
+    "params": []
+  }
 }

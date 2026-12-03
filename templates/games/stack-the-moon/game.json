@@ -23,5 +23,30 @@
       "controls": "点击、轻触或空格放下石块 · P / Esc 暂停 · R 重开 · 第一次操作后开启声音"
     }
   },
-  "orientation": "landscape"
+  "orientation": "landscape",
+  "remix": {
+    "skins": [
+      {
+        "id": "original",
+        "name": "Moon tower",
+        "thumb": "assets/stone.webp"
+      },
+      {
+        "id": "candy",
+        "name": "Cake tower",
+        "thumb": "skins/candy/assets/stone.webp"
+      },
+      {
+        "id": "ice",
+        "name": "Ice tower",
+        "thumb": "skins/ice/assets/stone.webp"
+      },
+      {
+        "id": "pagoda",
+        "name": "Wooden pagoda",
+        "thumb": "skins/pagoda/assets/stone.webp"
+      }
+    ],
+    "params": []
+  }
 }

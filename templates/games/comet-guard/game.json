@@ -23,5 +23,30 @@
       "controls": "WASD / 方向键移动 · 鼠标瞄准、按住左键开火 · 空格自动瞄准开火 · 触屏拖动飞行并自动开火 · P / Esc 暂停 · R 重开"
     }
   },
-  "orientation": "landscape"
+  "orientation": "landscape",
+  "remix": {
+    "skins": [
+      {
+        "id": "original",
+        "name": "Orbital station",
+        "thumb": "assets/interceptor.webp"
+      },
+      {
+        "id": "sea",
+        "name": "Deep sea",
+        "thumb": "skins/sea/assets/interceptor.webp"
+      },
+      {
+        "id": "candy",
+        "name": "Candy nebula",
+        "thumb": "skins/candy/assets/interceptor.webp"
+      },
+      {
+        "id": "forest",
+        "name": "Dusk forest",
+        "thumb": "skins/forest/assets/interceptor.webp"
+      }
+    ],
+    "params": []
+  }
 }
