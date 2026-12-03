@@ -204,7 +204,8 @@
     "Your game": "你的游戏",
     "Your game stopped building": "游戏生成中断了",
     "Your game is ready": "你的游戏做好了",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "游戏会在后台继续生成。上下滑动可以切换游戏，做好了叫你回来。"
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "游戏会在后台继续生成。上下滑动可以切换游戏，做好了叫你回来。",
+    "Top earning": "TOP赚钱"
   },
   "ja": {
     "3D": "3D",
@@ -411,7 +412,8 @@
     "Your game": "あなたのゲーム",
     "Your game stopped building": "ゲームの作成が止まりました",
     "Your game is ready": "ゲームが完成しました",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "ゲームはバックグラウンドで作成を続けます。上下にスワイプでゲームを切り替えられます。完成したらお知らせします。"
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "ゲームはバックグラウンドで作成を続けます。上下にスワイプでゲームを切り替えられます。完成したらお知らせします。",
+    "Top earning": "トップ収益"
   },
   "ko": {
     "3D": "3D",
@@ -618,7 +620,8 @@
     "Your game": "내 게임",
     "Your game stopped building": "게임 생성이 중단되었습니다",
     "Your game is ready": "게임이 완성되었습니다",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "게임은 백그라운드에서 계속 만들어집니다. 위아래로 넘겨 게임을 바꿀 수 있고, 완성되면 알려 드릴게요."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "게임은 백그라운드에서 계속 만들어집니다. 위아래로 넘겨 게임을 바꿀 수 있고, 완성되면 알려 드릴게요.",
+    "Top earning": "인기 수익"
   },
   "de": {
     "3D": "3D",
@@ -825,7 +828,8 @@
     "Your game": "Dein Spiel",
     "Your game stopped building": "Erstellung abgebrochen",
     "Your game is ready": "Dein Spiel ist fertig",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Dein Spiel wird im Hintergrund weiter erstellt. Wische nach oben oder unten, um Spiele zu wechseln – wir holen dich zurück, sobald es fertig ist."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Dein Spiel wird im Hintergrund weiter erstellt. Wische nach oben oder unten, um Spiele zu wechseln – wir holen dich zurück, sobald es fertig ist.",
+    "Top earning": "Top-Umsatz"
   },
   "fr": {
     "3D": "3D",
@@ -1032,7 +1036,8 @@
     "Your game": "Votre jeu",
     "Your game stopped building": "La création s’est arrêtée",
     "Your game is ready": "Votre jeu est prêt",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Votre jeu continue de se créer. Balayez vers le haut ou le bas pour changer de jeu — on vous rappelle quand il est prêt."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Votre jeu continue de se créer. Balayez vers le haut ou le bas pour changer de jeu — on vous rappelle quand il est prêt.",
+    "Top earning": "Top revenus"
   },
   "ru": {
     "3D": "3D",
@@ -1239,7 +1244,8 @@
     "Your game": "Ваша игра",
     "Your game stopped building": "Создание игры остановлено",
     "Your game is ready": "Ваша игра готова",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Игра продолжает создаваться. Листайте вверх или вниз, чтобы менять игры, — мы позовём вас, когда она будет готова."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Игра продолжает создаваться. Листайте вверх или вниз, чтобы менять игры, — мы позовём вас, когда она будет готова.",
+    "Top earning": "Топ дохода"
   },
   "es": {
     "3D": "3D",
@@ -1446,7 +1452,8 @@
     "Your game": "Tu juego",
     "Your game stopped building": "La creación se detuvo",
     "Your game is ready": "Tu juego está listo",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Tu juego sigue creándose. Desliza arriba o abajo para cambiar de juego: te avisaremos cuando esté listo."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Tu juego sigue creándose. Desliza arriba o abajo para cambiar de juego: te avisaremos cuando esté listo.",
+    "Top earning": "Más rentables"
   },
   "pt-BR": {
     "3D": "3D",
@@ -1653,7 +1660,8 @@
     "Your game": "Seu jogo",
     "Your game stopped building": "A criação parou",
     "Your game is ready": "Seu jogo está pronto",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Seu jogo continua sendo criado. Deslize para cima ou para baixo para trocar de jogo — avisamos quando ficar pronto."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Seu jogo continua sendo criado. Deslize para cima ou para baixo para trocar de jogo — avisamos quando ficar pronto.",
+    "Top earning": "Mais lucrativos"
   },
   "it": {
     "3D": "3D",
@@ -1860,7 +1868,8 @@
     "Your game": "Il tuo gioco",
     "Your game stopped building": "Creazione interrotta",
     "Your game is ready": "Il tuo gioco è pronto",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Il tuo gioco continua a essere creato. Scorri su o giù per cambiare gioco: ti avvisiamo quando è pronto."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Il tuo gioco continua a essere creato. Scorri su o giù per cambiare gioco: ti avvisiamo quando è pronto.",
+    "Top earning": "Più redditizi"
   },
   "tr": {
     "3D": "3D",
@@ -2067,6 +2076,7 @@
     "Your game": "Oyunun",
     "Your game stopped building": "Oluşturma durdu",
     "Your game is ready": "Oyunun hazır",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Oyunun arka planda oluşturulmaya devam ediyor. Oyun değiştirmek için yukarı ya da aşağı kaydır; hazır olunca seni çağırırız."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Oyunun arka planda oluşturulmaya devam ediyor. Oyun değiştirmek için yukarı ya da aşağı kaydır; hazır olunca seni çağırırız.",
+    "Top earning": "En çok kazandıran"
   }
 }
