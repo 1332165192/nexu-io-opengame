@@ -3,7 +3,7 @@
 // picture is charged to the player's own account by the service. One shared style sentence keeps the set
 // consistent, and when the model takes references the first picture (the scene) steers the others.
 import { assetMediaUrl, type AssetReference } from '../../../../shared/asset-library';
-import { drawingParameters, drawPicture, recoverPicture, heroPictureFrom, HeroDrawError, takesReference, type HeroDrawModel } from './heroDrawing';
+import { drawingParameters, drawPicture, recoverPicture, heroPictureFrom, HeroDrawError, subjectNouns, takesReference, viewLines, type HeroDrawModel } from './heroDrawing';
 import type { ThemeAiPart } from './gameSkins';
 
 /** Shown to the player as the usual wait for a whole theme: three pictures, the last two side by side (45–157 s measured 2026-12-03). */
@@ -14,32 +14,51 @@ export function themeStyle(description: string) {
   return `Theme: "${description.trim()}". Style: flat 2D cartoon game art, bold dark outlines, bright saturated colours, soft cel shading, the same palette in every picture of this set.`;
 }
 
-/** The sentence for one part of the theme. */
+/** True when a part is drawn as a cut-out on a transparent background. */
+export const isCutOut = (part: ThemeAiPart) => part.transparent ?? (part.role === 'hero' || part.role === 'prop');
+
+/** The size of the picture the game gets for a part. */
+export function partSize(part: ThemeAiPart) {
+  if (part.width && part.height) return { width: part.width, height: part.height };
+  const fallback = part.role === 'scene' ? { width: 1136, height: 640 } : part.role === 'sky' ? { width: 1136, height: 460 } : { width: 256, height: 256 };
+  if (part.width) return { width: part.width, height: Math.round((part.width * fallback.height) / fallback.width) };
+  if (part.height) return { width: Math.round((part.height * fallback.width) / fallback.height), height: part.height };
+  return fallback;
+}
+
+/**
+ * The sentence for one part of the theme: what the picture is in this game (the card's `describe`), how it is seen,
+ * and the shared style. The game's own pieces are kept out of backdrops so they stay readable on top of them.
+ */
 export function themePartPrompt(part: ThemeAiPart, description: string) {
   const style = themeStyle(description);
+  const what = part.describe ? `${part.describe.replace(/[.\s]+$/, '')}.` : '';
   if (part.role === 'scene') {
     return [
-      'Side-view cross-section backdrop for a 2D claw-grabbing arcade game, wide landscape picture.',
-      'A thin ground surface line runs across the very top; everything below it is the deep underground layer where',
-      'treasures hide: rich textured earth, rock strata and small decorative details along the bottom edge.',
-      'Keep the middle area calm and fairly even so game items placed on it stay readable.',
-      'No characters, no vehicles, no treasure items, no text, no frame.',
+      what || 'The background the play happens on in a 2D arcade game.',
+      'Wide game backdrop. Keep the area where the game is played calm and fairly even so the pieces drawn on top stay readable.',
+      'No characters, no vehicles, no game items, no text, no frame.',
       style,
     ].join(' ');
   }
   if (part.role === 'sky') {
     return [
-      'Wide panoramic sky and distant horizon for the top strip of a 2D side-view arcade game.',
+      what || 'Wide panoramic sky and distant horizon for the top strip of a 2D side-view arcade game.',
       'Open sky with a few clouds or atmosphere details, low distant scenery along the bottom edge only.',
       'No characters, no vehicles, no text, no frame.',
       style,
     ].join(' ');
   }
+  const view = viewLines[part.view ?? 'side'] ?? viewLines.side;
+  const subject = part.subject ?? (part.role === 'hero' ? 'character' : 'object');
+  const noun = subjectNouns[subject] ?? 'game object';
+  const one = subject === 'object' ? 'object' : subject === 'vehicle' ? 'vehicle' : 'character';
   return [
-    'The single vehicle or machine the player rides at the top of a 2D claw-grabbing arcade game, which lowers the claw.',
-    'Side view facing right, full body, centered, one object only, no ground, no shadow, no text, on a transparent background.',
+    `A single ${noun} for a ${view.game} arcade game${part.role === 'hero' ? ', the hero the player controls' : ''}.`,
+    what,
+    `${view.pose}, ${subject === 'character' ? 'full body' : 'the whole ' + one}, centered, one ${one} only, no text, no ground, no shadow${isCutOut(part) ? ', on a transparent background' : ''}.`,
     style,
-  ].join(' ');
+  ].filter(Boolean).join(' ');
 }
 
 export type ThemeProgress = { done: number; total: number; drawing: string[] };
@@ -91,11 +110,13 @@ async function coverPicture(blob: Blob, width: number, height: number, clearTop 
 }
 
 async function finishPart(part: ThemeAiPart, blob: Blob) {
-  if (part.role === 'hero') return heroPictureFrom(blob);
-  return coverPicture(blob, part.width ?? 1136, part.height ?? (part.role === 'sky' ? 460 : 640), part.role === 'scene' ? part.clearTop ?? 0 : 0);
+  const { width, height } = partSize(part);
+  // Cut-outs keep their proportions (the game fits them into its own frame); backdrops fill their size.
+  if (isCutOut(part)) return heroPictureFrom(blob, Math.max(width, height));
+  return coverPicture(blob, width, height, part.role === 'scene' ? part.clearTop ?? 0 : 0);
 }
 
-const ratioFor = (part: ThemeAiPart) => (part.role === 'hero' ? 1 : (part.width ?? 1136) / (part.height ?? (part.role === 'sky' ? 460 : 640)));
+const ratioFor = (part: ThemeAiPart) => { const { width, height } = partSize(part); return width / height; };
 
 /**
  * Draws every part not in `have`, the scene first (it becomes the style reference), then the rest side by side.
@@ -129,7 +150,7 @@ export async function drawTheme(model: HeroDrawModel, parts: ThemeAiPart[], desc
   const drawOne = async (part: ThemeAiPart) => {
     drawing.add(part.asset);
     report();
-    const parameters = drawingParameters(model, { transparent: part.role === 'hero', ratio: ratioFor(part) });
+    const parameters = drawingParameters(model, { transparent: isCutOut(part), ratio: ratioFor(part) });
     const references = withReference && reference && part.role !== 'scene' ? [reference] : undefined;
     const request = (refs?: AssetReference[]) => drawPicture(model, themePartPrompt(part, description), {
       signal: options.signal, parameters, references: refs, title: `${description.trim().slice(0, 40)} · ${part.asset}`,
@@ -187,13 +208,16 @@ export async function composeThemeThumb(parts: ThemeAiPart[], assets: Record<str
     const sky = parts.find(part => part.role === 'sky');
     const scene = parts.find(part => part.role === 'scene');
     const hero = parts.find(part => part.role === 'hero');
-    // Same proportions as the game's 1136 × 640 frame: sky on the top 31%, scene from 18% down, hero on the ground.
-    if (sky && assets[sky.asset]) context.drawImage(await load(assets[sky.asset]), 0, 0, width, height * 0.31);
-    if (scene && assets[scene.asset]) context.drawImage(await load(assets[scene.asset]), 0, height * 0.184, width, height * 0.816);
+    const withSky = Boolean(sky && assets[sky.asset]);
+    // With a sky strip, the gold miner's layout: sky on the top 31%, scene from 18% down, hero on the ground line.
+    // Otherwise the scene fills the card and the hero stands in its middle.
+    if (withSky) context.drawImage(await load(assets[sky!.asset]), 0, 0, width, height * 0.31);
+    if (scene && assets[scene.asset]) context.drawImage(await load(assets[scene.asset]), 0, withSky ? height * 0.184 : 0, width, withSky ? height * 0.816 : height);
     if (hero && assets[hero.asset]) {
       const image = await load(assets[hero.asset]);
-      const k = Math.min((width * 0.167) / image.naturalWidth, (height * 0.16) / image.naturalHeight);
-      context.drawImage(image, width / 2 - (image.naturalWidth * k) / 2, height * 0.26 - image.naturalHeight * k, image.naturalWidth * k, image.naturalHeight * k);
+      const k = Math.min((width * (withSky ? 0.167 : 0.3)) / image.naturalWidth, (height * (withSky ? 0.16 : 0.4)) / image.naturalHeight);
+      const bottom = withSky ? height * 0.26 : height * 0.78;
+      context.drawImage(image, width / 2 - (image.naturalWidth * k) / 2, bottom - image.naturalHeight * k, image.naturalWidth * k, image.naturalHeight * k);
     }
     return canvas.toDataURL('image/webp', 0.7);
   } catch {

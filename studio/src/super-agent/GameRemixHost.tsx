@@ -117,7 +117,8 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
     if (!previous) return;
     for (const name of Object.keys(previous)) {
       if (name === template.heroAsset && selection.hero) continue;
-      post({ type: 'og-asset', name, src: `assets/${name}.png?t=${Date.now()}` });
+      const file = template.themeAi?.parts.find(part => part.asset === name)?.file ?? `assets/${name}.png`;
+      post({ type: 'og-asset', name, src: `${file}?t=${Date.now()}` });
     }
     // The ready handler of a reloaded frame posts nothing for the original: only a live switch gets here.
     // eslint-disable-next-line react-hooks/exhaustive-deps

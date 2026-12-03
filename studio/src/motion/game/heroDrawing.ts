@@ -49,13 +49,13 @@ export async function heroDrawSetup(): Promise<{ account: HeroDrawAccount; model
 }
 
 /** The sentence sent to the model: the player's words plus what makes it fit the game. */
-const viewLines: Record<HeroAiView, { game: string; pose: string }> = {
+export const viewLines: Record<HeroAiView, { game: string; pose: string }> = {
   side: { game: '2D side-view', pose: 'Side view facing right' },
   'top-down': { game: '2D top-down', pose: 'Top-down view from directly above, facing up' },
   rear: { game: '2D behind-the-player', pose: 'Seen from behind, facing away into the screen' },
   front: { game: '2D front-facing', pose: 'Front view facing the viewer' },
 };
-const subjectNouns: Record<HeroAiSubject, string> = { character: 'game character', vehicle: 'game vehicle', object: 'game object' };
+export const subjectNouns: Record<HeroAiSubject, string> = { character: 'game character', vehicle: 'game vehicle', object: 'game object' };
 
 /**
  * The drawing request for a hero. The game's `heroAi` card says how it shows its hero (`view`) and what the hero

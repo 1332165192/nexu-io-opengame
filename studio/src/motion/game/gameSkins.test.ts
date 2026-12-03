@@ -86,6 +86,21 @@ describe('game remix spec', () => {
     expect(remixTemplateFor('gold-miner')!.themeAi?.parts.map(part => part.asset)).toEqual(['bg', 'sky', 'car']);
   });
 
+  it('reads every picture of a drawn theme from the card, and the hero part follows heroAi unless it says otherwise', () => {
+    const template = readRemixSpec({ ...card, remix: { ...card.remix, heroAi: { enabled: true, view: 'top-down', subject: 'vehicle' }, themeAi: { enabled: true, parts: [
+      { asset: 'village', role: 'scene', file: 'assets/village.webp', width: 800, height: 450, describe: '  A moonlit village skyline  ' },
+      { asset: 'roof', role: 'prop', file: '../x.webp', width: 360, height: 331, transparent: true, view: 'sideways' as never },
+      { asset: 'car', role: 'hero', file: 'assets/car.webp' },
+      { asset: 'fox', role: 'hero', view: 'side', subject: 'character' },
+    ] } } })!;
+    expect(template.themeAi!.parts).toEqual([
+      { asset: 'village', role: 'scene', file: 'assets/village.webp', width: 800, height: 450, describe: 'A moonlit village skyline' },
+      { asset: 'roof', role: 'prop', width: 360, height: 331, transparent: true },
+      { asset: 'car', role: 'hero', file: 'assets/car.webp', view: 'top-down', subject: 'vehicle' },
+      { asset: 'fox', role: 'hero', view: 'side', subject: 'character' },
+    ]);
+  });
+
   it('plays a drawn theme on the original files and shows it like any other look', () => {
     const template = readRemixSpec({ ...card, remix: { ...card.remix, themeAi: { enabled: true, parts: [{ asset: 'car', role: 'hero' }] } } })!;
     const theme: AiTheme = { id: 'ai-1', templateId: 'demo', name: 'Night market', prompt: 'Cyberpunk night market', assets: { bg: 'data:image/webp;base64,BG', car: 'data:image/png;base64,CAR' }, thumb: 'data:image/webp;base64,T', thumbFrom: 'pictures', createdAt: 1 };

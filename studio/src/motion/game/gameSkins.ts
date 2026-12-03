@@ -65,13 +65,24 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
   const params = (Array.isArray(spec.params) ? spec.params : []).filter(param => param && safeId.test(param.id) && typeof param.label === 'string'
     && finite(param.min) && finite(param.max) && param.max > param.min && finite(param.step) && param.step > 0 && finite(param.default));
   const heroAsset = typeof spec.heroAsset === 'string' && safeId.test(spec.heroAsset) ? spec.heroAsset : undefined;
-  const themeParts = (spec.themeAi?.enabled && Array.isArray(spec.themeAi.parts) ? spec.themeAi.parts : [])
-    .filter(part => part && safeId.test(part.asset) && (part.role === 'scene' || part.role === 'sky' || part.role === 'hero'))
+  const themeParts: ThemeAiPart[] = (spec.themeAi?.enabled && Array.isArray(spec.themeAi.parts) ? spec.themeAi.parts : [])
+    .filter(part => part && safeId.test(part.asset) && ['scene', 'sky', 'hero', 'prop'].includes(part.role))
     .map(part => ({
       asset: part.asset, role: part.role,
-      ...(finite(part.width) && part.width > 0 ? { width: Math.round(part.width) } : {}),
-      ...(finite(part.height) && part.height > 0 ? { height: Math.round(part.height) } : {}),
+      ...(safePath(part.file) ? { file: part.file } : {}),
+      ...(finite(part.width) && part.width > 0 && part.width <= 4096 ? { width: Math.round(part.width) } : {}),
+      ...(finite(part.height) && part.height > 0 && part.height <= 4096 ? { height: Math.round(part.height) } : {}),
+      ...(typeof part.transparent === 'boolean' ? { transparent: part.transparent } : {}),
       ...(finite(part.clearTop) && part.clearTop > 0 && part.clearTop < 0.5 ? { clearTop: part.clearTop } : {}),
+      ...(typeof part.describe === 'string' && part.describe.trim() ? { describe: part.describe.trim().slice(0, 400) } : {}),
+      ...(heroViews.includes(part.view as HeroAiView) ? { view: part.view } : {}),
+      ...(heroSubjects.includes(part.subject as HeroAiSubject) ? { subject: part.subject } : {}),
+    }))
+    // The hero picture is seen and shaped as the hero drawing says, unless the part says otherwise.
+    .map(part => (part.role !== 'hero' ? part : {
+      ...part,
+      ...(!part.view && heroViews.includes(spec.heroAi?.view as HeroAiView) ? { view: spec.heroAi!.view } : {}),
+      ...(!part.subject && heroSubjects.includes(spec.heroAi?.subject as HeroAiSubject) ? { subject: spec.heroAi!.subject } : {}),
     }));
   if (skins.length < 2 && params.length === 0 && !heroAsset) return null;
   return {

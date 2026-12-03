@@ -21,7 +21,7 @@ vi.mock('./heroDrawing', async importOriginal => ({
 const { drawTheme, themeName, themePartPrompt, ThemeDrawError } = await import('./themeDrawing');
 
 const parts: ThemeAiPart[] = [
-  { asset: 'bg', role: 'scene', width: 1136, height: 640, clearTop: 0.11 },
+  { asset: 'bg', role: 'scene', width: 1136, height: 640, clearTop: 0.11, describe: 'A side-view underground cross-section where treasures hide' },
   { asset: 'sky', role: 'sky', width: 1136, height: 460 },
   { asset: 'car', role: 'hero' },
 ];
@@ -127,12 +127,25 @@ describe('drawTheme', () => {
 });
 
 describe('theme naming and prompts', () => {
+  it('draws a prop or a hero as the card says: view, subject and cut-out', () => {
+    const roof = themePartPrompt({ asset: 'roof', role: 'prop', describe: 'One tile of the rooftop the hero runs on', view: 'side' }, 'Snowy village');
+    expect(roof).toContain('A single game object for a 2D side-view arcade game.');
+    expect(roof).toContain('One tile of the rooftop');
+    expect(roof).toContain('on a transparent background');
+    const car = themePartPrompt({ asset: 'car', role: 'hero', view: 'top-down', subject: 'vehicle' }, 'Neon');
+    expect(car).toContain('A single game vehicle for a 2D top-down arcade game, the hero the player controls.');
+    expect(car).toContain('Top-down view from directly above');
+    const opaque = themePartPrompt({ asset: 'tile', role: 'prop', transparent: false }, 'x');
+    expect(opaque).not.toContain('transparent background');
+  });
+
   it('names a theme after the first words of its description', () => {
     expect(themeName('赛博朋克夜市')).toBe('赛博朋克夜市');
     expect(themeName('赛博朋克风格的热闹夜市小吃街')).toBe('赛博朋克风格的热…');
     expect(themeName('Snowy North Pole workshop')).toBe('Snowy North Pole…');
   });
   it('asks for a scene without the items the game draws itself', () => {
-    expect(themePartPrompt(parts[0], 'x')).toContain('No characters, no vehicles, no treasure items');
+    expect(themePartPrompt(parts[0], 'x')).toContain('No characters, no vehicles, no game items');
+    expect(themePartPrompt(parts[0], 'x')).toContain('underground cross-section');
   });
 });

@@ -22,7 +22,7 @@ import { RemixGateCard, remixDrawGate, type RemixGate } from './GameRemixGate';
 /** How long the popover stays open after drawing starts; progress then shows in the panel. */
 export const THEME_POPOVER_AUTO_CLOSE_MS = 3000;
 const EXAMPLES = ['Cyberpunk night market', 'Candy volcano island', 'Ancient Egyptian tomb', 'Snowy North Pole workshop'];
-const PART_LABEL: Record<ThemeAiPart['role'], string> = { scene: 'scene', sky: 'sky', hero: 'hero' };
+const PART_LABEL: Record<ThemeAiPart['role'], string> = { scene: 'scene', sky: 'sky', hero: 'hero', prop: 'prop' };
 type Failure = 'failed' | 'timeout' | 'no_model' | 'concurrency';
 
 export function GameThemeAiPicker({ gameId, template, selection, onChange, game, onOpenAccount, onOpenSettings }: {
