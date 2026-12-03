@@ -156,7 +156,8 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
                 }}
               >
                 <span className="om-remix-skin-thumb">
-                  <img src={gamePlayFileUrl(gameId, skin.thumb)} alt="" decoding="async" />
+                  {/* Thumbnails are the template's own pictures, so a copy made before a thumbnail changed still shows them. */}
+                  <img src={gamePlayFileUrl(template.id, skin.thumb)} alt="" decoding="async" />
                 </span>
                 <span className="om-remix-skin-name">{t(skin.name)}</span>
                 {index === 0 && <small>{t('Original version')}</small>}
