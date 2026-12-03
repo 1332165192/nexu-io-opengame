@@ -118,6 +118,15 @@ describe('game remix spec', () => {
     expect(getRemixState().copies['copy-1'].agentHero).toBeUndefined();
   });
 
+  it('never drops a theme another tab stored meanwhile', () => {
+    saveAiTheme({ id: 'ai-1', templateId: 'demo', name: 'N', prompt: 'N', assets: { bg: 'data:,' }, createdAt: 1 });
+    const stored = JSON.parse(localStorage.getItem('og.remix-flow.ai-themes.v1')!);
+    stored['ai-other'] = { id: 'ai-other', templateId: 'demo', name: 'O', prompt: 'O', assets: { bg: 'data:,' }, createdAt: 2 };
+    localStorage.setItem('og.remix-flow.ai-themes.v1', JSON.stringify(stored));
+    saveAiTheme({ id: 'ai-2', templateId: 'demo', name: 'M', prompt: 'M', assets: { bg: 'data:,' }, createdAt: 3 });
+    expect(Object.keys(JSON.parse(localStorage.getItem('og.remix-flow.ai-themes.v1')!)).sort()).toEqual(['ai-1', 'ai-2', 'ai-other']);
+  });
+
   it('says when the browser could not keep a drawn theme', () => {
     expect(saveAiTheme({ id: 'ai-1', templateId: 'demo', name: 'N', prompt: 'N', assets: { bg: 'data:,' }, createdAt: 1 })).toBe(true);
     const setItem = localStorage.setItem.bind(localStorage);

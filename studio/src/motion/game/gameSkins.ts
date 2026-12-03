@@ -228,6 +228,22 @@ const initialState = (): RemixState => {
   return { ...session, copies, aiThemes };
 };
 let state: RemixState = initialState();
+/**
+ * The themes this page knows plus any another tab stored since, so writing never drops another tab's theme
+ * (the themes are stored as one entry).
+ */
+function withStoredThemes(): Record<string, AiTheme> {
+  if (typeof window === 'undefined') return state.aiThemes;
+  return { ...read<Record<string, AiTheme>>('localStorage', AI_THEMES_KEY, {}), ...state.aiThemes };
+}
+// Another tab drew or captured a theme: show it here too.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', event => {
+    if (event.key !== AI_THEMES_KEY) return;
+    state = { ...state, aiThemes: withStoredThemes() };
+    emit();
+  });
+}
 /** Local storage holds a few megabytes: when the themes do not fit, the oldest unused ones are left out of it. Returns the ids kept. */
 function writeThemes(themes: Record<string, AiTheme>): Set<string> {
   const inUse = new Set([...Object.values(state.copies).map(copy => copy.skinId), ...Object.values(state.selections).map(pick => pick.skinId)]);
@@ -276,10 +292,11 @@ export function addHeroToLibrary(templateId: string, src: string, kind: 'upload'
  * store it: the theme then plays in this visit only, and a copy made with it falls back to the original after a reload.
  */
 export function saveAiTheme(theme: AiTheme): boolean {
+  const latest = withStoredThemes();
   const inUse = new Set([...Object.values(state.copies).map(copy => copy.skinId), ...Object.values(state.selections).map(pick => pick.skinId), theme.id]);
-  const others = aiThemesFor(theme.templateId).filter(item => item.id !== theme.id);
+  const others = aiThemesFor(theme.templateId, latest).filter(item => item.id !== theme.id);
   const dropped = new Set(others.slice(AI_THEMES_PER_TEMPLATE - 1).filter(item => !inUse.has(item.id)).map(item => item.id));
-  const aiThemes = Object.fromEntries(Object.entries(state.aiThemes).filter(([id]) => !dropped.has(id)));
+  const aiThemes = Object.fromEntries(Object.entries(latest).filter(([id]) => !dropped.has(id)));
   setState({ ...state, aiThemes: { ...aiThemes, [theme.id]: theme } });
   if (typeof window === 'undefined') return true;
   try { return Boolean(JSON.parse(window.localStorage.getItem(AI_THEMES_KEY) ?? '{}')[theme.id]); } catch { return false; }
@@ -288,7 +305,7 @@ export function saveAiTheme(theme: AiTheme): boolean {
 export function setAiThemeThumb(themeId: string, thumb: string) {
   const theme = state.aiThemes[themeId];
   if (!theme || theme.thumbFrom === 'game') return;
-  setState({ ...state, aiThemes: { ...state.aiThemes, [themeId]: { ...theme, thumb, thumbFrom: 'game' } } });
+  setState({ ...state, aiThemes: { ...withStoredThemes(), [themeId]: { ...theme, thumb, thumbFrom: 'game' } } });
 }
 /** Remembers which look, numbers and hero a copy was made with, until the service stores them. */
 export function recordGameCopy(copyId: string, record: Omit<GameCopyRecord, 'createdAt'>) {

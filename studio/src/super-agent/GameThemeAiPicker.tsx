@@ -50,7 +50,7 @@ export function GameThemeAiPicker({ gameId, template, selection, onChange, game,
   const startedAtRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   // Pictures already drawn for this description: a retry only draws the missing ones.
-  const partialRef = useRef<{ prompt: string; assets: Record<string, string>; reference?: AssetReference } | null>(null);
+  const partialRef = useRef<{ prompt: string; assets: Record<string, string>; reference?: AssetReference; saved?: Record<string, AssetReference> } | null>(null);
   // The latest pick, so the finished theme keeps the hero and numbers chosen while it was drawn.
   const latest = useRef({ selection, onChange, gameId });
   latest.current = { selection, onChange, gameId };
@@ -114,7 +114,7 @@ export function GameThemeAiPicker({ gameId, template, selection, onChange, game,
     setDrawing('busy');
     try {
       const result = await drawTheme(model, parts, sentence, {
-        signal: controller.signal, have: partial.assets, reference: partial.reference,
+        signal: controller.signal, have: partial.assets, reference: partial.reference, saved: partial.saved,
         onProgress: next => { if (!stale()) setProgress(next); },
       });
       if (controller.signal.aborted || stale()) return;
@@ -132,6 +132,7 @@ export function GameThemeAiPicker({ gameId, template, selection, onChange, game,
       if (error instanceof ThemeDrawError && partialRef.current === partial) {
         partial.assets = error.assets;
         if (error.reference) partial.reference = error.reference;
+        partial.saved = error.saved;
         if (!stale()) setProgress({ done: Object.keys(error.assets).length, total: parts.length, drawing: [] });
       }
       const reason = cause instanceof HeroDrawError ? cause.reason : 'failed';

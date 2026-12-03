@@ -2,7 +2,7 @@
 // (`remix.themeAi.parts`), each through the same asset-library generation the hero drawing uses, so every
 // picture is charged to the player's own account by the service. One shared style sentence keeps the set
 // consistent, and when the model takes references the first picture (the scene) steers the others.
-import type { AssetReference } from '../../../../shared/asset-library';
+import { assetMediaUrl, type AssetReference } from '../../../../shared/asset-library';
 import { drawingParameters, drawPicture, heroPictureFrom, HeroDrawError, takesReference, type HeroDrawModel } from './heroDrawing';
 import type { ThemeAiPart } from './gameSkins';
 
@@ -44,9 +44,12 @@ export function themePartPrompt(part: ThemeAiPart, description: string) {
 
 export type ThemeProgress = { done: number; total: number; drawing: string[] };
 export type ThemeDrawResult = { assets: Record<string, string>; durationMs: number; model: string };
-/** Thrown when some pictures are missing; `assets` keeps the ones already drawn so a retry only draws the rest. */
+/**
+ * Thrown when some pictures are missing; `assets` keeps the ones already finished and `saved` the library pictures
+ * the model produced, so a retry only reads back or draws what is still missing and never pays twice for one picture.
+ */
 export class ThemeDrawError extends Error {
-  constructor(readonly cause: unknown, readonly assets: Record<string, string>, readonly reference?: AssetReference) {
+  constructor(readonly cause: unknown, readonly assets: Record<string, string>, readonly reference?: AssetReference, readonly saved: Record<string, AssetReference> = {}) {
     super(cause instanceof Error ? cause.message : 'failed');
   }
 }
@@ -95,6 +98,8 @@ const ratioFor = (part: ThemeAiPart) => (part.role === 'hero' ? 1 : (part.width 
  */
 export async function drawTheme(model: HeroDrawModel, parts: ThemeAiPart[], description: string, options: {
   signal?: AbortSignal; have?: Record<string, string>; reference?: AssetReference; onProgress?: (progress: ThemeProgress) => void;
+  /** Pictures the model already produced in an earlier attempt: read back, not drawn again. */
+  saved?: Record<string, AssetReference>;
   /** Turns a drawn picture into what the game gets; the default fits it to the part's size (test seam). */
   finish?: (part: ThemeAiPart, blob: Blob) => Promise<string>;
 } = {}): Promise<ThemeDrawResult> {
@@ -102,6 +107,12 @@ export async function drawTheme(model: HeroDrawModel, parts: ThemeAiPart[], desc
   const startedAt = Date.now();
   const assets: Record<string, string> = { ...(options.have ?? {}) };
   let reference = options.reference;
+  const saved: Record<string, AssetReference> = { ...(options.saved ?? {}) };
+  const readBack = async (ref: AssetReference) => {
+    const response = await fetch(assetMediaUrl(ref.assetId, ref.versionId));
+    if (!response.ok) throw new HeroDrawError('unreadable', undefined, false, ref);
+    return { blob: await response.blob(), saved: ref };
+  };
   const missing = parts.filter(part => !assets[part.asset]);
   const ordered = [...missing.filter(part => part.role === 'scene'), ...missing.filter(part => part.role !== 'scene')];
   const drawing = new Set<string>();
@@ -115,16 +126,18 @@ export async function drawTheme(model: HeroDrawModel, parts: ThemeAiPart[], desc
     const request = (refs?: AssetReference[]) => drawPicture(model, themePartPrompt(part, description), {
       signal: options.signal, parameters, references: refs, title: `${description.trim().slice(0, 40)} · ${part.asset}`,
     });
-    let picture;
+    let picture: { blob: Blob; saved: AssetReference };
     try {
-      picture = await request(references);
+      picture = saved[part.asset] ? await readBack(saved[part.asset]) : await request(references);
     } catch (error) {
+      if (error instanceof HeroDrawError && error.saved) saved[part.asset] = error.saved;
       // A provider failure on one picture is retried once (without the reference, which some providers reject)
       // before the theme is reported as unfinished, but only when the provider confirmed nothing was produced:
       // a picture that was drawn and then not saved, a refusal, a timeout or a stop is never drawn again here.
       if (!(error instanceof HeroDrawError && error.reason === 'failed' && error.retrySafe) || options.signal?.aborted) throw error;
       picture = await request(undefined);
     }
+    saved[part.asset] = picture.saved;
     if (options.signal?.aborted) throw new HeroDrawError('cancelled');
     assets[part.asset] = await finish(part, picture.blob);
     if (part.role === 'scene') reference = picture.saved;
@@ -138,7 +151,7 @@ export async function drawTheme(model: HeroDrawModel, parts: ThemeAiPart[], desc
     const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
     if (failed) throw failed.reason;
   } catch (error) {
-    throw new ThemeDrawError(error, { ...assets }, reference);
+    throw new ThemeDrawError(error, { ...assets }, reference, { ...saved });
   }
   return { assets, durationMs: Date.now() - startedAt, model: model.id };
 }

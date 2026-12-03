@@ -87,6 +87,25 @@ describe('drawTheme', () => {
     expect(Object.keys(result.assets).sort()).toEqual(['bg', 'car', 'sky']);
   });
 
+  it('reads back a picture the model produced when only finishing it failed, instead of drawing it again', async () => {
+    const fetchMock = vi.fn(async () => new Response(new Blob(['car'])));
+    vi.stubGlobal('fetch', fetchMock);
+    let failOnce = true;
+    const flakyFinish = async (part: ThemeAiPart) => {
+      if (part.asset === 'car' && failOnce) { failOnce = false; throw new Error('decode failed'); }
+      return finish(part);
+    };
+    let error: InstanceType<typeof ThemeDrawError> | undefined;
+    try { await drawTheme(model as never, parts, 'Night market', { finish: flakyFinish }); } catch (caught) { error = caught as never; }
+    expect(error!.saved.car).toEqual({ assetId: 'asset-car', versionId: 'v1' });
+    calls.list = [];
+    const result = await drawTheme(model as never, parts, 'Night market', { finish: flakyFinish, have: error!.assets, saved: error!.saved, reference: error!.reference });
+    expect(calls.list).toHaveLength(0);
+    expect(fetchMock).toHaveBeenCalledWith('/motion-api/assets/asset-car/versions/v1/file');
+    expect(Object.keys(result.assets).sort()).toEqual(['bg', 'car', 'sky']);
+    vi.unstubAllGlobals();
+  });
+
   it('sends no reference to a model that cannot take one', async () => {
     await drawTheme({ ...model, supportsImageReference: false } as never, parts, 'Ancient Egyptian tomb', { finish });
     expect(calls.list.every(call => call.references === undefined)).toBe(true);

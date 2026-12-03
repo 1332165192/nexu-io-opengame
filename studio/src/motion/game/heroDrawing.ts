@@ -22,6 +22,8 @@ export class HeroDrawError extends Error {
     readonly reason: 'no_model' | 'failed' | 'timeout' | 'cancelled' | 'unreadable', message?: string,
     /** True only when the provider confirmed the task failed without producing a picture, so drawing again cannot charge twice. */
     readonly retrySafe = false,
+    /** The picture the model did produce, when only reading it back failed: read it again instead of drawing again. */
+    readonly saved?: AssetReference,
   ) {
     super(message ?? reason);
   }
@@ -164,7 +166,7 @@ export async function drawPicture(model: HeroDrawModel, prompt: string, options:
   const saved = job.libraryAssets?.[0];
   if (!saved) throw new HeroDrawError('unreadable');
   const response = await fetch(assetMediaUrl(saved.assetId, saved.versionId));
-  if (!response.ok) throw new HeroDrawError('unreadable');
+  if (!response.ok) throw new HeroDrawError('unreadable', undefined, false, { assetId: saved.assetId, versionId: saved.versionId });
   return { blob: await response.blob(), saved: { assetId: saved.assetId, versionId: saved.versionId }, jobId: job.id, durationMs: Date.now() - startedAt };
 }
 
