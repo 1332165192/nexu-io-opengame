@@ -71,11 +71,26 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
   const library = remix.heroLibrary[template.id] ?? [];
   const ai = template.heroAi;
 
+  // Where a late result lands: the popover opens again only if it closed by itself; a player who closed it
+  // gets one line in the panel instead (`missed`), cleared the next time the popover opens.
+  const autoClosedRef = useRef(false);
+  const openRef = useRef(aiOpen);
+  openRef.current = aiOpen;
+  const [missed, setMissed] = useState(false);
+  const changeOpen = useCallback((next: boolean) => {
+    autoClosedRef.current = false;
+    setAiOpen(next);
+  }, []);
+  useEffect(() => { if (aiOpen) setMissed(false); }, [aiOpen]);
+
   useEffect(() => () => abortRef.current?.abort(), []);
   // Once a drawing is under way the popover gets out of the way by itself; progress and the result show in the panel.
   useEffect(() => {
     if (drawing !== 'busy' || !aiOpen) return;
-    const timer = window.setTimeout(() => setAiOpen(false), HERO_POPOVER_AUTO_CLOSE_MS);
+    const timer = window.setTimeout(() => {
+      autoClosedRef.current = true;
+      setAiOpen(false);
+    }, HERO_POPOVER_AUTO_CLOSE_MS);
     return () => window.clearTimeout(timer);
   }, [aiOpen, drawing]);
   useEffect(() => {
@@ -84,63 +99,83 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
     return () => window.clearInterval(timer);
   }, [drawing]);
 
-  // The popover closes itself 3 s into a drawing, so a card or an error that arrives later opens it again.
+  const reveal = useCallback(() => {
+    if (openRef.current) return;
+    if (autoClosedRef.current) changeOpen(true);
+    else setMissed(true);
+  }, [changeOpen]);
   const showGate = useCallback((next: Gate) => {
     setDrawing('idle');
     setGateRound(v => v + 1);
     setGate(next);
-    setAiOpen(true);
-  }, []);
+    reveal();
+  }, [reveal]);
   const showFailure = useCallback((next: Failure) => {
     setDrawing('idle');
     setFailure(next);
-    setAiOpen(true);
-  }, []);
+    reveal();
+  }, [reveal]);
 
   const start = useCallback(async (sentence: string) => {
     setGate(null);
     setFailure(null);
     setJustDrawn(false);
+    setMissed(false);
+    autoClosedRef.current = false;
     setDrawing('checking');
+    // A result for a game the player has since left is dropped: no hero, card or notice on the new game.
+    const askedFor = gameId;
+    const stale = () => latest.current.gameId !== askedFor;
     // DEV ONLY: `?remixSignedOut=1` / `?remixPlan=free` preview the account steps without changing the account.
     const forced = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
     let setup: Awaited<ReturnType<typeof heroDrawSetup>>;
-    try { setup = await heroDrawSetup(); } catch { showFailure('failed'); return; }
+    try { setup = await heroDrawSetup(); } catch { if (stale()) setDrawing('idle'); else showFailure('failed'); return; }
+    if (stale()) { setDrawing('idle'); return; }
     const account = forced?.has('remixSignedOut') ? 'sign-in' : forced?.get('remixPlan') ? 'upgrade' : setup.account;
     if (account === 'sign-in') { showGate('sign_in'); return; }
     if (account === 'upgrade') {
       const plan = forced?.get('remixPlan') ?? (await gatewayRequest<AccountSummary>('settings/account').catch(() => null))?.plan;
+      if (stale()) { setDrawing('idle'); return; }
       showGate((plan ?? '').toLowerCase() === 'go' ? 'upgrade_go' : 'upgrade_free');
       return;
     }
     if (!setup.model) { showFailure('no_model'); return; }
     const controller = new AbortController();
     abortRef.current = controller;
-    const askedFor = gameId;
     const lookName = t(skin.name);
     startedAtRef.current = Date.now();
     setNow(Date.now());
     setDrawing('busy');
     try {
       const result = await drawHero(setup.model, heroPrompt(sentence, lookName), { signal: controller.signal, title: sentence.slice(0, 60) });
+      // Stopped, or the player moved to another game: the drawing is not used.
+      if (controller.signal.aborted || stale()) return;
       addHeroToLibrary(template.id, result.hero, 'ai');
       setHero(result.hero, askedFor);
       setJustDrawn(true);
       reportGameRemixResult('hero_ai_generate', game, result.durationMs, 'success', result.model);
     } catch (error) {
       const reason = error instanceof HeroDrawError ? error.reason : 'failed';
-      reportGameRemixResult('hero_ai_generate', game, Date.now() - startedAtRef.current, reason === 'cancelled' ? 'unavailable' : 'failure', setup.model.id);
+      const stopped = reason === 'cancelled' || controller.signal.aborted;
+      reportGameRemixResult('hero_ai_generate', game, Date.now() - startedAtRef.current, stopped ? 'unavailable' : 'failure', setup.model.id);
+      // The submit request does not take the stop signal, so a refusal can still come back after Stop.
+      if (stopped || stale()) return;
       // A balance refusal shows the Super Agent's top-up card (the plan itself already passed the check above);
       // too many drawings at once is a plain notice, there is nothing to buy.
       const refusal = detectMonetizationGateFromError(error as { status?: number; code?: string; message?: string });
       if (refusal?.kind === 'balance') { showGate('top_up'); return; }
       if (refusal?.kind === 'concurrency') { showFailure('concurrency'); return; }
-      if (reason !== 'cancelled') showFailure(reason === 'timeout' ? 'timeout' : 'failed');
+      showFailure(reason === 'timeout' ? 'timeout' : 'failed');
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
       setDrawing(current => (current === 'busy' ? 'idle' : current));
     }
   }, [game, gameId, setHero, showFailure, showGate, skin.name, t, template.id]);
+
+  const failureText = failure && t(failure === 'timeout' ? 'This is taking too long. Try again in a moment.'
+    : failure === 'no_model' ? 'No image model is available. Check your account or model settings.'
+      : failure === 'concurrency' ? 'Another drawing is still running. Try again when it finishes.'
+        : 'Could not draw this hero. Try again.');
 
   const options: Array<{ key: string; hero?: string; label: string; kind: 'default' | 'preset' | 'upload' | 'ai' }> = [
     { key: 'default', label: t('Original hero'), kind: 'default' },
@@ -210,7 +245,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
             open={aiOpen}
             onOpenChange={next => {
               if (next && !aiOpen) reportGameRemixClick('hero_ai_open', game);
-              setAiOpen(next);
+              changeOpen(next);
             }}
             side="left"
             align="start"
@@ -236,7 +271,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
             <div className="om-remix-hero-ai" data-testid="remix-hero-ai-panel">
               <div className="om-remix-hero-ai-head">
                 <strong>{t('Draw with AI')}</strong>
-                <IconButton variant="plain" className="om-nav-item" aria-label={t('Close')} data-testid="remix-hero-ai-close" onClick={() => setAiOpen(false)} icon={<RemixIcon name="close-line" size={16} />} />
+                <IconButton variant="plain" className="om-nav-item" aria-label={t('Close')} data-testid="remix-hero-ai-close" onClick={() => changeOpen(false)} icon={<RemixIcon name="close-line" size={16} />} />
               </div>
               {gate ? (
                 <div className="om-remix-hero-gate" data-testid="remix-hero-gate" data-gate={gate}>
@@ -265,7 +300,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
                       onOpenSettings={(card, target) => (onOpenSettings ? onOpenSettings(card, target) : onOpenAccount?.())}
                     />
                   )}
-                  <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-keep-current" onClick={() => { reportGameRemixClick('hero_ai_keep_current', game); setGate(null); setAiOpen(false); }}>
+                  <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-keep-current" onClick={() => { reportGameRemixClick('hero_ai_keep_current', game); setGate(null); changeOpen(false); }}>
                     <span>{t('Carry on with the pictures I have')}</span>
                   </Button>
                 </div>
@@ -314,10 +349,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
                   <p className="om-remix-hint">{t('About {seconds} seconds each. Needs sign-in and a plan with AI media.', { seconds: HERO_AI_SECONDS })}</p>
                   {failure && (
                     <p className="om-remix-notice" data-tone="error" role="alert" data-testid="remix-hero-failed">
-                      {t(failure === 'timeout' ? 'This is taking too long. Try again in a moment.'
-                        : failure === 'no_model' ? 'No image model is available. Check your account or model settings.'
-                          : failure === 'concurrency' ? 'Another drawing is still running. Try again when it finishes.'
-                            : 'Could not draw this hero. Try again.')}
+                      {failureText}
                     </p>
                   )}
                 </>
@@ -332,6 +364,12 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
         <p className="om-remix-notice" data-testid="remix-hero-drawing-inline" role="status">
           <RemixIcon name="loader-4-line" size={14} />
           <span>{t('Drawing your hero. About {seconds} seconds; keep playing meanwhile.', { seconds: HERO_AI_SECONDS })}</span>
+        </p>
+      )}
+      {missed && !aiOpen && (gate || failure) && (
+        <p className="om-remix-notice" data-tone={failure ? 'error' : undefined} role="alert" data-testid="remix-hero-missed">
+          <RemixIcon name={failure ? 'error-warning-line' : 'information-line'} size={14} />
+          <span>{failure ? failureText : t('One more step before your hero is drawn. Open Draw with AI to continue.')}</span>
         </p>
       )}
       {justDrawn && (

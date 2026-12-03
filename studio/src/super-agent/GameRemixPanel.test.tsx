@@ -219,6 +219,56 @@ describe('GameRemixPanel', () => {
     expect(q('remix-hero-failed')!.textContent).toContain('Another drawing is still running');
   });
 
+  it('keeps the popover shut for a late result after the player closed it, and says so in the panel', async () => {
+    draw.setup.account = undefined;
+    let fail!: (error: Error) => void;
+    draw.result = new Promise((_resolve, reject) => { fail = reject; });
+    show({});
+    await askForHero();
+    click(q('remix-hero-ai-close'));
+    fail(new Error('Insufficient balance. Top up to continue.'));
+    await flush();
+    expect(q('remix-hero-ai')!.getAttribute('aria-expanded')).toBe('false');
+    expect(q('remix-hero-missed')!.textContent).toContain('One more step');
+    await act(async () => { q('remix-hero-ai')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
+    expect(q('gate-action-card')!.dataset.kind).toBe('top_up');
+    expect(q('remix-hero-missed')).toBeNull();
+  });
+
+  it('drops a late refusal for a game the player has left', async () => {
+    draw.setup.account = undefined;
+    let fail!: (error: Error) => void;
+    draw.result = new Promise((_resolve, reject) => { fail = reject; });
+    show({});
+    await askForHero();
+    show({ gameId: 'gold-miner-copy' });
+    fail(new Error('Insufficient balance. Top up to continue.'));
+    await flush();
+    expect(q('gate-action-card')).toBeNull();
+    expect(q('remix-hero-missed')).toBeNull();
+    expect(q('remix-hero-drawing-inline')).toBeNull();
+  });
+
+  it('shows nothing for a refusal that comes back after the player stopped the drawing', async () => {
+    draw.setup.account = undefined;
+    let fail!: (error: Error) => void;
+    draw.result = new Promise((_resolve, reject) => { fail = reject; });
+    const heroDrawing = await import('../motion/game/heroDrawing');
+    // The submit request ignores the stop signal: the refusal is what comes back.
+    vi.mocked(heroDrawing.drawHero).mockImplementationOnce(async () => draw.result as never);
+    show({});
+    await askForHero();
+    click(q('remix-hero-cancel'));
+    click(q('remix-hero-ai-close'));
+    fail(new Error('Insufficient balance. Top up to continue.'));
+    await flush();
+    expect(q('remix-hero-ai')!.getAttribute('aria-expanded')).toBe('false');
+    expect(q('remix-hero-missed')).toBeNull();
+    await act(async () => { q('remix-hero-ai')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
+    expect(q('gate-action-card')).toBeNull();
+    expect(q('remix-hero-failed')).toBeNull();
+  });
+
   it("sends the card's own-key path to the Super Agent settings handler", async () => {
     draw.setup.account = 'upgrade';
     const onOpenCardSettings = vi.fn();
