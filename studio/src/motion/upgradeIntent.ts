@@ -3,7 +3,8 @@ import type { AccountSummary } from '../../../shared/provider-directory';
 import type { EntitlementHookId } from '../../../tracking/events.ts';
 import type { MonetizationModality } from '../../../shared/product-identity';
 import { gatewayRequest } from './gatewayClient';
-import { reportUpgradeResumeOpen } from './pageTracking';
+import { reportUpgradeResumeOpen, settingsEntryFrom } from './pageTracking';
+import { refreshEntitlementAfterCheckout } from './entitlementAttribution';
 import { UPGRADE_PLANS_OPENED_EVENT, type UpgradePlansOpenedDetail } from './trackingContext';
 import { openPlansDialogWith } from './upgradeRouting';
 
@@ -71,14 +72,18 @@ export function resumeUpgradeIntent(): Promise<boolean> {
       if (!intent) return false;
       if (summary.billingUnavailable) return false; // keep the note: the plan is unknown, a later sign-in event may know it
       const entitlement = planMediaEntitlement(summary.plan);
-      if (entitlement !== 'not-included') { clearUpgradeIntent(); return false; }
-      clearUpgradeIntent();
+      if (entitlement === 'included') { clearUpgradeIntent(); return false; }
+      if (entitlement !== 'not-included') return false; // plan not known yet: keep the note for a later read
       await openPlansDialogWith(intent.attribution);
+      // Consumed only once the dialog opened; a newer note saved meanwhile stays.
+      if (read()?.savedAt === intent.savedAt) clearUpgradeIntent();
       reportUpgradeResumeOpen(intent.attribution, intent.reason);
       // Same signal as an upgrade click that opened the dialog: the entry's checkout-return refresh is armed again.
-      window.dispatchEvent(new CustomEvent<UpgradePlansOpenedDetail>(UPGRADE_PLANS_OPENED_EVENT, {
-        detail: { hookId: intent.attribution.hookId, entryId: intent.attribution.entryId, studioId: intent.attribution.studioId },
-      }));
+      const detail: UpgradePlansOpenedDetail = { hookId: intent.attribution.hookId, entryId: intent.attribution.entryId, studioId: intent.attribution.studioId };
+      window.dispatchEvent(new CustomEvent<UpgradePlansOpenedDetail>(UPGRADE_PLANS_OPENED_EVENT, { detail }));
+      // Entries claim it in a microtask. No live entry owns this hook (e.g. agent_media_gate): refresh on return here.
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (!detail.claimed) armReturnRefresh(intent.attribution, summary.plan);
       return true;
     } catch {
       return false;
@@ -87,6 +92,28 @@ export function resumeUpgradeIntent(): Promise<boolean> {
     }
   })();
   return resuming;
+}
+
+let disarmReturn: (() => void) | null = null;
+/** One checkout-return refresh for a plans dialog no entry on screen claimed: reads the plan, reports, updates providers. */
+function armReturnRefresh(attribution: UpgradeIntentAttribution, planBefore?: string) {
+  disarmReturn?.();
+  const page = settingsEntryFrom() ? 'settings' as const : 'studio' as const;
+  const onReturn = () => {
+    if (document.visibilityState !== 'visible') return;
+    disarmReturn?.();
+    void refreshEntitlementAfterCheckout(page, attribution.hookId, attribution.entryId, Promise.resolve(planBefore?.trim().toLowerCase() || undefined), undefined, {
+      ...(attribution.studioId ? { studioId: attribution.studioId } : {}),
+      ...(attribution.modality ? { modality: attribution.modality } : {}),
+    });
+  };
+  window.addEventListener('focus', onReturn);
+  document.addEventListener('visibilitychange', onReturn);
+  disarmReturn = () => {
+    window.removeEventListener('focus', onReturn);
+    document.removeEventListener('visibilitychange', onReturn);
+    disarmReturn = null;
+  };
 }
 
 let installed = false;
@@ -104,6 +131,7 @@ export function installUpgradeIntentResume() {
 export function resetUpgradeIntent() {
   clearUpgradeIntent();
   resuming = null;
+  disarmReturn?.();
   if (installed) window.removeEventListener('motion:account-changed', onAccountChanged);
   installed = false;
 }

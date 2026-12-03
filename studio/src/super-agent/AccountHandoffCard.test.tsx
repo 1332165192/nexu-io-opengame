@@ -128,7 +128,7 @@ describe('AccountHandoffCard', () => {
     expect(reportEntitlementRefresh).toHaveBeenCalledWith('creative_studio', 'studio_generate', loginEntry, 'success', true);
     expect(onResume).toHaveBeenCalledExactlyOnceWith(card, { plan: 'plus', key: card.id });
   });
-  it('keeps the Upgrade button when the plans dialog cannot open after sign-in, and opens it on click', async () => {
+  it('keeps waiting with a working Continue in browser link when the plans dialog cannot open after sign-in', async () => {
     const original = request.getMockImplementation()!;
     let failOpen = true;
     request.mockImplementation(async (...args) => {
@@ -139,11 +139,32 @@ describe('AccountHandoffCard', () => {
     await click('Sign in & continue');
     account = { ...account, state: 'signed-in', plan: 'free' };
     await tick(2_000);
-    expect(status()).toBe('opening_plan');
+    expect(status()).toBe('awaiting_upgrade');
     expect(reportUpgradeResumeOpen).not.toHaveBeenCalled();
     failOpen = false;
-    await openPlansLink('Upgrade to Plus');
+    const before = request.mock.calls.filter(call => call[0] === 'settings/account/subscription').length;
+    await openPlansLink('Continue in browser');
+    expect(request.mock.calls.filter(call => call[0] === 'settings/account/subscription')).toHaveLength(before + 1);
+  });
+  it('keeps waiting for the upgrade when the card remounts while the plans dialog is opening', async () => {
+    const original = request.getMockImplementation()!;
+    let release!: () => void;
+    request.mockImplementation(async (...args) => {
+      if (args[0] === 'settings/account/subscription') { await new Promise<void>(resolve => { release = resolve; }); }
+      return original(...args);
+    });
+    await render();
+    await click('Sign in & continue');
+    account = { ...account, state: 'signed-in', plan: 'free' };
+    await tick(2_000);
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render();
+    release();
     expect(status()).toBe('awaiting_upgrade');
+    account = { ...account, plan: 'plus' };
+    await tick(5_000);
+    expect(onResume).toHaveBeenCalledOnce();
   });
   it('does not open the plans dialog by itself for an account that was already signed in', async () => {
     account = { state: 'signed-in', plan: 'free', consoleUrl: '' };

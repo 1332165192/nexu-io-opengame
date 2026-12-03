@@ -76,6 +76,35 @@ it('keeps the note while signed out or while billing is unavailable', async () =
   expect(calls('settings/account/subscription')).toHaveLength(0);
 });
 
+it('keeps the note when the plan is still unknown or the dialog fails to open, and opens it on a later sign-in event', async () => {
+  saveUpgradeIntent(attribution, 'agent_media_sign_in');
+  serve({ 'settings/account': [account()], 'settings/account?refresh=true': [new Error('billing read failed')] });
+  expect(await resumeUpgradeIntent()).toBe(false);
+  expect(peekUpgradeIntent()).not.toBeNull();
+  serve({ 'settings/account': [account('free')], 'settings/account/subscription': [new Error('service down')] });
+  expect(await resumeUpgradeIntent()).toBe(false);
+  expect(peekUpgradeIntent()).not.toBeNull();
+  serve({ 'settings/account': [account('free')], 'settings/account/subscription': [plans] });
+  expect(await resumeUpgradeIntent()).toBe(true);
+  expect(peekUpgradeIntent()).toBeNull();
+});
+
+it('refreshes billing on return when no entry on screen claims the opened dialog', async () => {
+  saveUpgradeIntent(attribution, 'agent_media_sign_in');
+  serve({ 'settings/account': [account('free')], 'settings/account/subscription': [plans], 'settings/account?refresh=true': [account('plus')] });
+  expect(await resumeUpgradeIntent()).toBe(true);
+  expect(calls('settings/account?refresh=true')).toHaveLength(0);
+  window.dispatchEvent(new Event('focus'));
+  await flush(); await flush();
+  expect(calls('settings/account?refresh=true')).toHaveLength(1);
+  const refresh = vi.mocked(send).mock.calls.find(call => call[0] === 'entitlement_refresh_result')!;
+  expect(refresh[1]).toMatchObject({ hook_id: 'agent_media_gate', entry_id: entryId, outcome: 'success', plan_changed: true });
+  // One shot.
+  window.dispatchEvent(new Event('focus'));
+  await flush();
+  expect(calls('settings/account?refresh=true')).toHaveLength(1);
+});
+
 it('expires after 30 minutes', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   saveUpgradeIntent(attribution, 'agent_media_sign_in');

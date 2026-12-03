@@ -72,8 +72,7 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings 
     openPlans(pricingUrl);
   };
   // A sign-in this card just finished on Free or Go goes straight on to the plans dialog, the way an upgrade click
-  // does (#347): the visitor asked for media, and Free/Go cannot generate it. Once per entry; the card keeps its
-  // Upgrade button for a dialog that could not open, and only a successful open starts the upgrade wait.
+  // does (#347): the visitor asked for media, and Free/Go cannot generate it. Once per entry.
   const previousStatus = useRef(state.status);
   useEffect(() => {
     const from = previousStatus.current;
@@ -82,13 +81,15 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings 
     if (autoOpenedEntries.has(entryId)) return;
     autoOpenedEntries.add(entryId);
     const attribution = campaignPlansAttribution('opengame_agent_upgrade', entryId, { studioId: 'game', modality: 'all' });
+    // Start the upgrade wait first: it lives in the shared handoff session, so a card remounted while the dialog is
+    // opening keeps waiting and still resumes after payment. "Continue in browser" reopens the dialog if it did not open.
+    openPlans(pricingUrl);
     void openPlansDialogWith(attribution).then(() => {
       reportUpgradeResumeOpen(attribution, 'agent_card_sign_in');
       window.dispatchEvent(new CustomEvent<UpgradePlansOpenedDetail>(UPGRADE_PLANS_OPENED_EVENT, {
         detail: { hookId: attribution.hookId, entryId: attribution.entryId, studioId: attribution.studioId },
       }));
-      openPlans(pricingUrl);
-    }, () => { /* the Upgrade button stays */ });
+    }, () => { /* the card's Continue in browser link opens it */ });
   }, [state.status, entryId, pricingUrl, openPlans]);
   let title = t(publish ? 'Sign in to publish online' : signIn ? 'Sign in with OpenDesign' : 'Upgrade to OpenDesign Plus');
   let description = t(publish
