@@ -128,7 +128,7 @@ it('opens verified single external H5 games directly in frame and never exposes 
   for (const row of packets()) expect(validProperties(studioEvents, row.event, row.properties)).toBe(true);
 });
 
-it('shows game initials instead of a shared genre image when external covers fail', async () => {
+it('shows the same OpenDesign mark when external covers fail', async () => {
   const rows = [...document.querySelectorAll('[data-board="h5_playable"] .om-game-board-row')];
   const covers = ['High School Popular Girls', 'Mahjong Classic'].map(title => {
     const row = rows.find(candidate => candidate.querySelector('strong')?.textContent === title)!;
@@ -137,8 +137,10 @@ it('shows game initials instead of a shared genre image when external covers fai
   const images = covers.map(cover => cover.querySelector('img')!);
   expect(images[0].src).not.toBe(images[1].src);
   await act(async () => images.forEach(image => image.dispatchEvent(new Event('error'))));
-  expect(covers.map(cover => cover.textContent?.trim())).toEqual(['HS', 'MC']);
-  expect(covers.every(cover => !cover.querySelector('img'))).toBe(true);
+  for (const cover of covers) {
+    expect(cover.querySelector('.om-game-board-thumb-placeholder')).not.toBeNull();
+    expect(cover.querySelector('img')).toBeNull();
+  }
 });
 
 it('reports chip presses, game opens, inline Remix, and original opportunity creation within the tracking contract', async () => {
@@ -196,13 +198,17 @@ it('prevents duplicate Remix triggers on rapid double clicks and avoids dead opp
   for (const row of packets()) expect(validProperties(studioEvents, row.event, row.properties)).toBe(true);
 });
 
-it('shows one pointing-hand cue on a random top-3 CTA once scrolled into view and dismisses automatically', () => {
+it('shows one pointing-hand cue only on a fully visible top-three action and dismisses automatically', () => {
   expect(document.querySelector('.om-game-board-guide-hand')).toBeNull();
-  const boardsRoot = document.querySelector('.om-game-boards')!;
-  act(() => { observed.get(boardsRoot)!(0.35); });
+  const offscreenAction = document.querySelector('[data-board="opportunities"] .om-game-board-action')!;
+  const visibleAction = document.querySelector('[data-board="h5_playable"] .om-game-board-action')!;
+  act(() => { observed.get(offscreenAction)!(0.35); });
+  expect(document.querySelector('.om-game-board-guide-hand')).toBeNull();
+  act(() => { observed.get(visibleAction)!(1); });
   const hands = document.querySelectorAll('.om-game-board-guide-hand');
   expect(hands).toHaveLength(1);
   expect(hands[0].querySelector('img')?.getAttribute('src')).toBeTruthy();
+  expect(hands[0].previousElementSibling).toBe(visibleAction);
   const guidedRow = hands[0].closest('.om-game-board-row')!;
   expect(guidedRow.getAttribute('data-top')).toBe('true');
   advance(5000);

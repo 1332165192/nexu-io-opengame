@@ -35,7 +35,6 @@ import {
   genreLabels,
   isMarketGame,
   isTopEarningGame,
-  TOP_EARNING_TAG,
 } from '../motion/game/gameCatalog';
 import {
   localizedGameTitle,
@@ -1294,7 +1293,7 @@ export function ModeResourceShowcase({
         const portraitCount = publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
         return [
           { id: 'all', label: 'All', count: publishedGameTemplates.length },
-          ...(topEarningCount > 0 ? [{ id: 'top-earning', label: TOP_EARNING_TAG, count: topEarningCount }] : []),
+          ...(topEarningCount > 0 ? [{ id: 'top-earning', label: 'Top earning', count: topEarningCount }] : []),
           ...(myGames.length > 0 ? [{ id: 'mine', label: 'My games', count: myGames.length }] : []),
           ...gameGenres.map(g => ({
             id: `genre:${g}`,
@@ -1844,7 +1843,7 @@ export function ModeResourceShowcase({
           {isTopEarning && !status && !(game.external && !game.external.embeddable) && !game.multiplayer && (
             <span className="om-sa-game-top-badge">
               <RemixIcon name="sparkling-fill" size={11} />
-              <span>{TOP_EARNING_TAG}</span>
+              <span>{t('Top earning')}</span>
             </span>
           )}
           {status && (
@@ -2363,7 +2362,7 @@ export function ModeResourceShowcase({
                 }}
               >
                 {id === 'top-earning' && <RemixIcon name="money-cny-circle-fill" size={14} />}
-                <span>{id === 'top-earning' ? TOP_EARNING_TAG : t(label)}</span>
+                <span>{t(label)}</span>
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>
             ))}

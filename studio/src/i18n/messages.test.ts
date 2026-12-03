@@ -252,14 +252,16 @@ it('localizes audited controls and history without translating authored names', 
   }
 });
 
-it('localizes the Visual novel game genre across all supported locales', () => {
+it('localizes game template filters across all supported locales', () => {
   expect(gameGenreLabels.story).toBe('Visual novel');
   expect(translate('en', gameGenreLabels.story)).toBe('Visual novel');
   expect(translate('zh-CN', gameGenreLabels.story)).toBe('视觉小说');
   expect(translate('ja', gameGenreLabels.story)).toBe('ビジュアルノベル');
+  expect(translate('en', 'Top earning')).toBe('Top earning');
+  expect(translate('zh-CN', 'Top earning')).toBe('TOP赚钱');
   for (const { locale } of languages.filter(language => language.locale !== 'en')) {
     const entries = gameStudioUi[locale as keyof typeof gameStudioUi] as Record<string, string>;
-    for (const label of Object.values(gameGenreLabels)) {
+    for (const label of [...Object.values(gameGenreLabels), 'Top earning']) {
       expect(entries[label]?.trim(), `${locale}: ${label}`).toBeTruthy();
       expect(translate(locale, label), `${locale}: ${label}`).toBe(entries[label]);
     }
