@@ -35,6 +35,7 @@ import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { GameRemixChatNote } from './GameRemixChatNote';
+import { getRemixState } from '../motion/game/gameSkins';
 import { DockableModeComposer, type DockableComposerHandle } from './DockableModeComposer';
 import { uploadSuperAgentFile } from './superAgentClient';
 import {
@@ -504,6 +505,25 @@ export function ConversationStream({
 }) {
   /** Per conversation: the last game its remix note followed (see the note below the timeline). */
   const lastNoteGameRef = useRef(new Map<string, string>());
+  /** A share asked for from the remix note while its game was not in the viewer. */
+  const pendingShareRef = useRef<{ chatId: string; artifactId: string; at: number } | null>(null);
+  useEffect(() => {
+    const pending = pendingShareRef.current;
+    if (!pending) return;
+    // Another conversation or another artifact took over, or it never came: drop the request.
+    if (pending.chatId !== chat?.id || Date.now() - pending.at > 5000) { pendingShareRef.current = null; return; }
+    if (activeViewerArtifactId !== pending.artifactId) return;
+    let timer = 0;
+    const tryShare = () => {
+      if (pendingShareRef.current !== pending) return;
+      const trigger = document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger');
+      if (trigger) { pendingShareRef.current = null; trigger.click(); }
+      else if (Date.now() - pending.at < 5000) timer = window.setTimeout(tryShare, 100);
+      else pendingShareRef.current = null;
+    };
+    timer = window.setTimeout(tryShare, 50);
+    return () => window.clearTimeout(timer);
+  }, [activeViewerArtifactId, chat?.id]);
   const { t, locale } = useI18n();
   const [text, setText] = useState('');
   const [segments, setSegments] = useState<SuperAgentPromptSegment[]>([]);
@@ -2275,7 +2295,18 @@ export function ConversationStream({
             const chatKey = displayChat.id;
             const shownGameId = gameIdOf(shown);
             if (shownGameId) lastNoteGameRef.current.set(chatKey, shownGameId);
-            const noteGameId = shownGameId ?? lastNoteGameRef.current.get(chatKey) ?? null;
+            // After a reload nothing is remembered yet: take the latest copy among this conversation's own
+            // artifacts that has a hand-off whose request this conversation sent.
+            const restoredGameId = (() => {
+              const edits = getRemixState().agentEdits;
+              const sent = (prompt: string) => displayChat.messages.some(message => message.role === 'user' && message.text === prompt);
+              return (activeArtifacts ?? [])
+                .map(item => gameIdOf(item))
+                .filter((id): id is string => Boolean(id && edits[id] && sent(edits[id].prompt)))
+                .sort((a, b) => edits[b].startedAt - edits[a].startedAt)[0] ?? null;
+            })();
+            const noteGameId = shownGameId ?? lastNoteGameRef.current.get(chatKey) ?? restoredGameId;
+            if (!shownGameId && noteGameId) lastNoteGameRef.current.set(chatKey, noteGameId);
             const noteArtifact = noteGameId ? activeArtifacts?.find(item => gameIdOf(item) === noteGameId) : undefined;
             const onScreen = Boolean(shownGameId && shownGameId === noteGameId);
             return (
@@ -2288,15 +2319,9 @@ export function ConversationStream({
             onShare={onScreen
               ? () => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger')?.click()
               : noteArtifact ? () => {
-                // Open the game first, then share it once its viewer toolbar is on screen.
+                // Open the game first; the share panel opens once the viewer shows that very game.
+                pendingShareRef.current = { chatId: displayChat.id, artifactId: noteArtifact.id, at: Date.now() };
                 onOpenArtifactId(noteArtifact.id);
-                const startedAt = Date.now();
-                const tryShare = () => {
-                  const trigger = document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger');
-                  if (trigger) trigger.click();
-                  else if (Date.now() - startedAt < 3000) window.setTimeout(tryShare, 100);
-                };
-                window.setTimeout(tryShare, 100);
               } : undefined}
             onReplay={onScreen
               ? () => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar [aria-label="' + t('Reload') + '"]')?.click()
