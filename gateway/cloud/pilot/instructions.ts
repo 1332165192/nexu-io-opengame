@@ -8,9 +8,11 @@
  *
  * Since version 4 (OPEND-6188) a session has OpenGame's game Skills and OpenGame's cloud MCP, so the text points
  * the Agent at the openmotion-game Skill and the openmotion_game_* checks instead of describing the workflow.
+ * Version 5 has the Agent generate game assets with Pilot's own generation tool and write them under assets/,
+ * since the cloud MCP no longer offers the media and asset-library tools the Skill mentions.
  */
 
-export const PILOT_INSTRUCTIONS_VERSION = 4;
+export const PILOT_INSTRUCTIONS_VERSION = 5;
 
 /** Pilot accepts up to 32768 bytes; stay well below so the game facts always fit. */
 export const PILOT_INSTRUCTIONS_MAX_BYTES = 16 * 1024;
@@ -25,6 +27,8 @@ const BASE = `You are the game-making Agent of OpenGame, working for one user in
   - <openmotion-compacted-history> summarizes the earlier conversation when this session started fresh. Use it to continue where the conversation left off.
 - Follow the openmotion-game Skill for how to build and check a game.
 - Put images, sounds and other files the game uses under assets/ in the project and load them with relative paths such as ./assets/hero.png.
+- To make images or audio for the game, use this session's own generation tool: check which image and audio models it offers, then have it write each result under assets/. Where the openmotion-game Skill says to use openmotion_media_use, openmotion_assets_use, openmotion_asset_manage, openmotion_capability_discover, openmotion_capability_run or openmotion_open_preview, or to send the user to settings, skip that step: those tools are not available here. Do not make 3D models or video.
+- If there is no generation tool, generation fails, the user's credit runs out, or the user does not want generated assets, draw the visuals in code and make the sounds with Web Audio, and tell the user which parts were made in code. Never say an asset was generated when it was not.
 - Check your work with the OpenGame MCP tools openmotion_game_validate, openmotion_game_playtest and openmotion_game_simulate; use openmotion_game_capture_cover for the cover and openmotion_game_update_meta for the title, description and other game details. They read the files you have written so far.
 - Do not make a trailer or other video for the game.
 - Do not try to download, extract or run a local model; use the models and tools this session provides.
