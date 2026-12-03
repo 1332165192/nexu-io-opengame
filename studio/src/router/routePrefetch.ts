@@ -4,6 +4,8 @@ import { prefetchGateway } from '../motion/gatewayClient';
 import { prefetchIntegrationInfo } from '../motion/useIntegrationInfo';
 import { prefetchSuperAgentWorkspace } from '../super-agent/superAgentClient';
 import { isClientCacheEnabled } from '../utils/clientCacheMode';
+import { externalAgentSetupAvailable } from '../utils/cloudFeatures';
+import { isKnownCloudGuest } from '../utils/cloudRuntime';
 import { preloadStudioRoute } from './lazyPages';
 
 function shouldSkipPrefetch(): boolean {
@@ -41,11 +43,13 @@ export function prefetchStudioTarget(target: string): void {
     return;
   }
   if (target === 'workflows') {
-    void import('../scenario/scenarioClient').then(mod => mod.prefetchScenarioHub()).catch(() => {});
+    if (!isKnownCloudGuest()) {
+      void import('../scenario/scenarioClient').then(mod => mod.prefetchScenarioHub()).catch(() => {});
+    }
     return;
   }
   if (target === 'mcp') {
-    prefetchIntegrationInfo();
+    if (externalAgentSetupAvailable()) prefetchIntegrationInfo();
     return;
   }
   if (target === 'agent' || target === 'game') {
@@ -53,8 +57,8 @@ export function prefetchStudioTarget(target: string): void {
     return;
   }
   if (target === 'design') {
-    prefetchDesignScene('prototype');
-    prefetchIntegrationInfo();
+    if (!isKnownCloudGuest()) prefetchDesignScene('prototype');
+    if (externalAgentSetupAvailable()) prefetchIntegrationInfo();
     return;
   }
   if (target === 'explore' || target === 'motion' || target === 'cinema') {
@@ -87,7 +91,11 @@ export function scheduleIdleRouteWarmup(): () => void {
 
   const tasks: Array<() => void> = [
     () => prefetchGateway(),
-    () => prefetchIntegrationInfo(),
+    () => {
+      if (!isKnownCloudGuest() && externalAgentSetupAvailable()) {
+        prefetchIntegrationInfo();
+      }
+    },
   ];
 
   let index = 0;

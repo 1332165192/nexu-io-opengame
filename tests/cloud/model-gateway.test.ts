@@ -692,6 +692,9 @@ describe('Hono Routes: /motion-api/models/* & /motion-api/account/*', () => {
       headers: { Cookie: `${SESSION_COOKIE_NAME}=${session.token}` },
     });
     assert.equal(statusRes.status, 200);
+    // Signed-in answers carry per-user billing/defaults: shared caches must never reuse them.
+    assert.equal(statusRes.headers.get('cache-control'), 'private, no-store');
+    assert.equal(statusRes.headers.get('vary'), 'Cookie, Authorization');
     const statusBody = (await statusRes.json()) as {
       consoleUrl?: string;
       providers: Array<{ available: boolean; plan?: string; reason: string }>;
@@ -719,6 +722,8 @@ describe('Hono Routes: /motion-api/models/* & /motion-api/account/*', () => {
       headers: { Cookie: `${SESSION_COOKIE_NAME}=${session.token}` },
     });
     assert.equal(unavailableCatalogRes.status, 200);
+    assert.equal(unavailableCatalogRes.headers.get('cache-control'), 'private, no-store');
+    assert.equal(unavailableCatalogRes.headers.get('vary'), 'Cookie, Authorization');
     const unavailableCatalogBody = (await unavailableCatalogRes.json()) as { models: unknown[] };
     assert.equal(unavailableCatalogBody.models.length, 0);
   });

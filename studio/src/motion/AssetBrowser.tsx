@@ -16,6 +16,7 @@ import { ModelAssetPreview } from './ModelAssetPreview';
 import { AssetHoverVideo } from './AssetHoverVideo';
 import { releaseMediaElement } from '../utils/releaseMediaElement';
 import { SettingsDialog } from './settingsPrimitives';
+import { useIsKnownCloudGuest } from '../utils/cloudRuntime';
 import { assetRequest } from './assetClient';
 import { invalidateAssetListCache, peekCachedAssetList, runCachedAssetList, type AssetListArgs, type AssetListResult } from './assetCache';
 import { AssetsGuestEmptyState } from './EntitlementTouchpointCards';
@@ -109,11 +110,12 @@ export function useAssetBrowser({ kind, revision = 0, active = true, lockedSourc
     limit: 40,
   }), [kind, effectiveAudioKind, query, source, sort, page]);
   const initialCached = !query ? peekCachedAssetList(listArgs) : undefined;
+  const cloudGuest = useIsKnownCloudGuest();
   const [result, setResult] = useState<{ key: string; assets: LibraryAsset[]; total: number; nextOffset: number | null } | undefined>(() =>
-    initialCached ? { ...initialCached, key: requestKey } : undefined,
+    initialCached && !cloudGuest ? { ...initialCached, key: requestKey } : undefined,
   );
-  const [error, setError] = useState(false), [loading, setLoading] = useState(() => !initialCached), [retry, setRetry] = useState(0);
-  const [authRequired, setAuthRequired] = useState(false);
+  const [error, setError] = useState(false), [loading, setLoading] = useState(() => !cloudGuest && !initialCached), [retry, setRetry] = useState(0);
+  const [authRequired, setAuthRequired] = useState(() => cloudGuest);
   useEffect(() => {
     const onAccountChanged = () => {
       invalidateAssetListCache();
@@ -131,6 +133,14 @@ export function useAssetBrowser({ kind, revision = 0, active = true, lockedSourc
   const stale = Boolean(data && data.key !== requestKey);
   useEffect(() => {
     if (!active) return;
+    if (cloudGuest) {
+      invalidateAssetListCache();
+      setResult(undefined);
+      setAuthRequired(true);
+      setError(false);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     const cached = !query && revision === 0 && retry === 0 ? peekCachedAssetList(listArgs) : undefined;
     if (cached) {
@@ -165,7 +175,7 @@ export function useAssetBrowser({ kind, revision = 0, active = true, lockedSourc
         .finally(() => { if (!cancelled) setLoading(false); });
     }, query ? 180 : 0);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [active, listArgs, query, revision, retry, requestKey]);
+  }, [active, cloudGuest, listArgs, query, revision, retry, requestKey]);
   return { kind, audioKind: effectiveAudioKind, setAudioKind, query, setQuery, source, setSource, sort, setSort, data, stale, loading: loading || (stale && !error && !authRequired), error, authRequired, page, setPage, retry: () => setRetry(v => v + 1) };
 }
 type BrowserActions = {

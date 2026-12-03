@@ -3,6 +3,7 @@ import type { PreviewKind } from '../../../shared/game-asset-preview';
 import { assetMediaUrl, assetVersion } from '../../../shared/asset-library';
 import type { Modality } from '../../../shared/gateway';
 import {
+  DEFAULT_SUPER_AGENT_PREFERENCES,
   SUPER_AGENT_API,
   type SuperAgentArtifact,
   type SuperAgentChat,
@@ -24,7 +25,7 @@ import { applyChatPatch, type SuperAgentChatPatch } from '../../../shared/super-
 import { uploadLibraryAsset } from '../motion/assetClient';
 import { AssetUploadError } from '../motion/assetUploadError';
 import { isClientCacheEnabled } from '../utils/clientCacheMode';
-import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { getCachedCloudDisklessMode, isKnownCloudGuest } from '../utils/cloudRuntime';
 import { getPrivateSwrIdentity } from '../motion/swrCache';
 
 const MAX_CACHED_CHATS = 24;
@@ -144,7 +145,7 @@ export function peekCachedWorkspaceResources(params: WorkspaceResourceQuery = {}
 
 export function prefetchSuperAgentWorkspace(): void {
   synchronizeCacheOwner();
-  if (!isClientCacheEnabled()) return;
+  if (!isClientCacheEnabled() || isKnownCloudGuest()) return;
   if (!chatListCache || chatListCache.expiresAt <= Date.now()) {
     void listSuperAgentChats().catch(() => {});
   }
@@ -176,8 +177,34 @@ async function saRequest<T>(path: string, method = 'GET', body?: unknown, signal
   return data as T;
 }
 
+function emptyGuestResourceCatalog(params: WorkspaceResourceQuery = {}): SuperAgentResourceCatalog {
+  return {
+    counts: {
+      assets: 0,
+      brandKits: 0,
+      officialBrandKits: 0,
+      motionTemplates: 0,
+      designTemplates: 0,
+      skills: 0,
+      designSkills: 0,
+      designProjects: 0,
+      motionProjects: 0,
+      mediaProvidersAvailable: 0,
+      workflows: 0,
+      models: 0,
+      games: 0,
+    },
+    items: [],
+    generatedAt: Date.now(),
+    ...(params.kind === 'asset' ? { assetPage: { total: 0, nextOffset: null } } : {}),
+  };
+}
+
 export async function fetchWorkspaceResources(params: WorkspaceResourceQuery & { signal?: AbortSignal } = {}) {
   synchronizeCacheOwner();
+  if (isKnownCloudGuest()) {
+    return emptyGuestResourceCatalog(params);
+  }
   const key = resourcesCacheKey(params);
   if (isClientCacheEnabled()) {
     const cached = resourcesCache.get(key);
@@ -211,6 +238,9 @@ export async function fetchWorkspaceResources(params: WorkspaceResourceQuery & {
 }
 
 export async function getSuperAgentPreferences() {
+  if (isKnownCloudGuest()) {
+    return { preferences: { ...DEFAULT_SUPER_AGENT_PREFERENCES } };
+  }
   return saRequest<{ preferences: SuperAgentPreferences }>('/preferences');
 }
 
@@ -285,6 +315,9 @@ function filterVisibleChats(list: SuperAgentChatSummary[] | undefined): SuperAge
 
 export async function listSuperAgentChats(gameId?: string) {
   synchronizeCacheOwner();
+  if (isKnownCloudGuest()) {
+    return { conversations: [] };
+  }
   if (gameId) {
     const res = await saRequest<{ conversations: SuperAgentChatSummary[] }>(`/chats?${new URLSearchParams({ gameId })}`);
     return { conversations: filterVisibleChats(res?.conversations) };
@@ -631,6 +664,7 @@ export async function fetchSuperAgentWorkspaceFiles(params: {
   query?: string;
   limit?: number;
 } = {}): Promise<SuperAgentResourceAttachment[]> {
+  if (isKnownCloudGuest()) return [];
   const sp = new URLSearchParams();
   if (params.chatId) sp.set('chatId', params.chatId);
   if (params.workingDir?.trim()) sp.set('workingDir', params.workingDir.trim());

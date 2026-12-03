@@ -15,6 +15,7 @@ import { motionSkills } from './skillCatalog';
 import { ModelAvatar } from './settingsPrimitives';
 import { useMediaCatalog } from './useMediaCatalog';
 import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
+import { useIsKnownCloudGuest } from '../utils/cloudRuntime';
 import {
   gameApi,
   genreLabels,
@@ -43,10 +44,15 @@ function highlight(text: string, pattern: RegExp | null) {
 
 const assetPageSize = 24;
 function useAssetMatches(query: string, offset: number) {
+  const cloudGuest = useIsKnownCloudGuest();
   const [result, setResult] = useState<{ query: string; offset: number; assets?: LibraryAsset[]; nextOffset?: number | null }>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!query) return;
+    if (cloudGuest) {
+      setResult({ query, offset, assets: [], nextOffset: null });
+      return;
+    }
     let current = true;
     const timer = window.setTimeout(async () => {
       try {
@@ -55,7 +61,7 @@ function useAssetMatches(query: string, offset: number) {
       } catch { if (current) setResult({ query, offset }); }
     }, 180);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [query, offset, attempt]);
+  }, [cloudGuest, query, offset, attempt]);
   return { result: result?.query === query && result.offset === offset ? result : undefined, retry: () => { setResult(undefined); setAttempt(value => value + 1); } };
 }
 

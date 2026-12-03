@@ -95,7 +95,12 @@ import {
   type AmrPilotAuthClient,
   type AmrPilotSession,
 } from '../auth/amr-pilot-auth.ts';
-import { amrPilotSessionCacheKey } from '../auth/session.ts';
+import {
+  amrPilotSessionCacheKey,
+  hasActiveBrowserSessionToken,
+  parseCookies,
+  SESSION_COOKIE_NAME,
+} from '../auth/session.ts';
 import { resolveOptionalTrackingAuth } from '../auth/middleware.ts';
 import {
   PREVIEW_TOKEN_QUERY_PARAM,
@@ -3272,6 +3277,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.use('/motion-api/assets/*', authWithWelcome);
   app.use('/motion-api/exports/*', authWithWelcome);
   app.use('/motion-api/render/*', authWithWelcome);
+  const oneTapEnabled = Boolean(
+    config.AUTH_MODE === 'oidc' && authDeps.amrIdentity?.isOneTapConfigured(),
+  );
+
   app.use('/motion-api/models/*', async (c, next) => {
     const isPublicCatalogRead =
       c.req.method === 'GET' &&
@@ -3279,10 +3288,33 @@ export function createApiApp(deps: CreateApiAppDeps): {
         c.req.path === '/motion-api/models/status');
     if (isPublicCatalogRead && config.AUTH_MODE === 'oidc') {
       const hasAuthHeader = c.req.header('authorization') !== undefined;
-      const cookieHeader = c.req.header('cookie') ?? '';
-      const hasSessionCookie = /(?:^|;\s*)om_session=/.test(cookieHeader);
+      const hasSessionCookie = Boolean(parseCookies(c.req.header('cookie'))[SESSION_COOKIE_NAME]);
       if (!hasAuthHeader && !hasSessionCookie) {
-        return next();
+        await next();
+        return;
+      }
+      if (!hasAuthHeader && hasSessionCookie) {
+        let authPassed = false;
+        try {
+          const authRes = await authWithWelcome(c, async () => {
+            authPassed = true;
+          });
+          if (!authPassed) {
+            if (authRes && authRes.status !== 401) {
+              return authRes;
+            }
+            await next();
+            return;
+          }
+        } catch (err) {
+          if (!isCloudError(err) || err.status !== 401) {
+            throw err;
+          }
+          await next();
+          return;
+        }
+        await next();
+        return;
       }
     }
     return authWithWelcome(c, next);
@@ -3318,9 +3350,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       authStore,
       gateway,
       cache: authCache,
-      upgradeHandoffEnabled: Boolean(
-        config.AUTH_MODE === 'oidc' && authDeps.amrIdentity?.isOneTapConfigured(),
-      ),
+      upgradeHandoffEnabled: oneTapEnabled,
     }),
   );
 
@@ -3749,29 +3779,50 @@ export function createApiApp(deps: CreateApiAppDeps): {
       const previewOriginMeta = previewHostIsolationEnabled && previewOriginUrl
         ? `<meta name="openmotion-preview-origin" content="${previewOriginUrl.origin}">`
         : '';
+      // Expose the browser request's auth hint (`guest` when OIDC has no session cookie or
+      // Authorization header) and One Tap availability so Studio skips auth-only cold-load
+      // fetches for guests without delaying sign-in transitions.
+      // A present `om_session` cookie is NOT proof of a session: validate it against the local
+      // auth store (shared short-lived cache, no upstream call) so an expired or revoked cookie
+      // renders the guest shell and cannot fire 401s through the editor preloads below.
+      const hasAuthHeader = c.req.header('authorization') !== undefined;
+      const rawSessionCookie = parseCookies(c.req.header('cookie'))[SESSION_COOKIE_NAME];
+      const hasValidBrowserSession = rawSessionCookie
+        ? await hasActiveBrowserSessionToken(authStore, rawSessionCookie, {
+            authMode: config.AUTH_MODE,
+            cache: authCache,
+          })
+        : false;
+      const cloudAuthState = config.AUTH_MODE === 'dev'
+        ? 'dev'
+        : (hasAuthHeader || hasValidBrowserSession ? 'session' : 'guest');
+      const authMeta = `<meta name="openmotion-auth" content="${cloudAuthState}" data-one-tap="${oneTapEnabled ? '1' : '0'}">`;
       // Only a direct, explicit project open needs the editor inventory and root source.
       // The normal authenticated GETs consume these navigation-scoped browser preloads.
       const projectId = editorProjectIdFromPath(pathname) ?? requestUrl.searchParams.get('project');
       const sessionId = requestUrl.searchParams.get('session');
-      const projectHints = isEditorSpaPath(pathname, requestUrl.search) && isUuid(projectId)
+      const projectHints = cloudAuthState !== 'guest' && isEditorSpaPath(pathname, requestUrl.search) && isUuid(projectId)
         && (!sessionId || isUuid(sessionId)) && requestUrl.searchParams.get('templates') !== '1'
         ? `<link rel="preload" as="fetch" crossorigin data-editor-bootstrap href="/api/projects/${projectId}?view=editor" fetchpriority="high"><link rel="preload" as="fetch" crossorigin data-editor-bootstrap href="${projectSourceReadUrl(projectId, 'index.html')}">`
         : '';
       const productScript = `<script>window.__OM_SOURCE_PRODUCT__=${JSON.stringify(runtimeProductId)};</script>`;
       const studioHtml = renderedHtml.replace('</head>',
-        `${productScript}${preconnectHints}${projectHints}<meta name="openmotion-runtime" content="cloud-diskless" data-editor-open="1" data-file-source="query">${cloudFeaturesMeta}${previewOriginMeta}</head>`);
+        `${productScript}${preconnectHints}${projectHints}<meta name="openmotion-runtime" content="cloud-diskless" data-editor-open="1" data-file-source="query">${authMeta}${cloudFeaturesMeta}${previewOriginMeta}</head>`);
       const bytes = Buffer.from(studioHtml, 'utf8');
       const etag = `"sha256:${createHash('sha256').update(bytes).digest('hex')}"`;
       const originAgentClusterHeaders: Record<string, string> = previewHostIsolationEnabled
         ? { 'Origin-Agent-Cluster': '?1' }
         : {};
+      const htmlCacheHeaders: Record<string, string> = config.AUTH_MODE === 'oidc'
+        ? { 'Cache-Control': 'private, no-cache', Vary: 'Cookie' }
+        : { 'Cache-Control': 'no-cache' };
       if (!notFoundRoute && c.req.header('if-none-match')?.trim() === etag) {
         return new Response(null, {
           status: 304,
           headers: {
             ...studioDocumentSecurityHeaders,
             ETag: etag,
-            'Cache-Control': 'no-cache',
+            ...htmlCacheHeaders,
             'X-Content-Type-Options': 'nosniff',
             ...originAgentClusterHeaders,
           },
@@ -3783,7 +3834,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
           ...studioDocumentSecurityHeaders,
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Length': String(bytes.byteLength),
-          ...(notFoundRoute ? { 'Cache-Control': 'no-store' } : { ETag: etag, 'Cache-Control': 'no-cache' }),
+          ...(notFoundRoute ? { 'Cache-Control': 'no-store' } : { ETag: etag, ...htmlCacheHeaders }),
           'X-Content-Type-Options': 'nosniff',
           ...originAgentClusterHeaders,
         },

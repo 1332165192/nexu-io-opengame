@@ -19,7 +19,7 @@ import {
 } from './authRecoveryStore';
 import { clearPrivateSwrCache, readSwrCache, writeSwrCache } from './swrCache';
 import { apiUrl } from '../../../shared/api-paths';
-import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { getCachedCloudDisklessMode, isKnownCloudGuest, useIsKnownCloudGuest } from '../utils/cloudRuntime';
 
 const WORKSPACE_CATALOG_CACHE_KEY = 'workspace-catalog';
 
@@ -122,8 +122,9 @@ export function useWorkspace(
     const trashed = new Set(projects.filter(project => project.trashedAt).map(project => project.id));
     return sessions.flatMap(session => availableSession(session, trashed) ?? []);
   }, [projects, sessions]);
+  const cloudGuest = useIsKnownCloudGuest();
   const [status, setStatus] = useState<WorkspaceStatus | null>(null);
-  const [authRequired, setAuthRequired] = useState(false);
+  const [authRequired, setAuthRequired] = useState(() => isKnownCloudGuest());
   const [catalogLoaded, setCatalogLoaded] = useState(() => Boolean(initialCachedCatalog.current));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -213,6 +214,16 @@ export function useWorkspace(
   // schedule when switching between projects in the same mounted workspace.
   const editingProject = Boolean(effectiveProjectId);
   useEffect(() => {
+    if (cloudGuest) {
+      setAuthRequired(true);
+      setCatalogLoaded(false);
+      setProjects([]);
+      setActiveProjectId(null);
+      setSessions([]);
+      setCatalogRead({ attempt: connectionCheck, error: '' });
+      refreshWorkspaceCatalog.current = null;
+      return;
+    }
     const controller = new AbortController();
     const openedAt = Date.now();
     const refreshCatalog = watchWorkspaceRead(controller.signal, async () => {
@@ -257,9 +268,15 @@ export function useWorkspace(
       controller.abort();
       refreshWorkspaceCatalog.current = null;
     };
-  }, [editingProject, sessionWithoutProject, updateCatalog, connectionCheck, navigate]);
+  }, [cloudGuest, editingProject, sessionWithoutProject, updateCatalog, connectionCheck, navigate]);
 
   useEffect(() => {
+    if (cloudGuest) {
+      setAuthRequired(true);
+      setStatus(null);
+      setStatusRead({ attempt: connectionCheck, error: '' });
+      return;
+    }
     const controller = new AbortController();
     const refreshStatus = watchWorkspaceRead(controller.signal, async () => {
       let data: WorkspaceStatus;
@@ -318,6 +335,7 @@ export function useWorkspace(
       } else if (event === 'render-updated') refreshStatus(activeWorkspaceInterval);
     });
     const handleAccountChanged = () => {
+      if (isKnownCloudGuest()) return;
       setProjects([]);
       setActiveProjectId(null);
       setSessions([]);
@@ -333,7 +351,7 @@ export function useWorkspace(
       unsubscribeActivity();
       window.removeEventListener('motion:account-changed', handleAccountChanged);
     };
-  }, [effectiveProjectId, request, connectionCheck, sessionWithoutProject]);
+  }, [cloudGuest, effectiveProjectId, request, connectionCheck, sessionWithoutProject]);
 
   const transition = useCallback(async (path?: string, options?: { instruction?: string; mode?: string; templateId?: string; projectId?: string; requestId?: string }, route: { session?: boolean; revealArtifact?: boolean; existing?: OpenTarget } = {}) => {
     if (acting.current) return false;

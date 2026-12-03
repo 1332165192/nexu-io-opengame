@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import {
+  InMemoryAuthCache,
+  InMemoryAuthStore,
+  SESSION_COOKIE_NAME,
+  createBrowserSession,
+} from '../../src/auth/index.ts';
+import type { StoragePort } from '../../src/contracts/storage.ts';
+import type { Database } from '../../src/db/client.ts';
+import {
+  createApiApp,
+  type ApiEventBusPort,
+  type ApiQueuesPort,
+} from '../../src/entrypoints/api.ts';
+import { parseConfig } from '../../src/infra/config.ts';
+import { MockModelGateway } from '../../src/services/mock-model-adapter.ts';
+
+function createOidcTestApi(
+  runtimeRoot: string,
+  envOverrides: Record<string, string | undefined> = {},
+) {
+  const config = parseConfig({
+    NODE_ENV: 'test',
+    WORKER_ROLE: 'api',
+    APP_PRODUCT: 'opengame',
+    APP_PUBLIC_ORIGIN: 'https://opengame.example.test',
+    AUTH_MODE: 'oidc',
+    OIDC_ISSUER: 'https://amr-api.example.test/oauth',
+    OIDC_CLIENT_ID: 'opengame-test-client',
+    OIDC_CLIENT_SECRET: 'opengame-test-secret',
+    SESSION_SECRET: 'a'.repeat(32),
+    MODEL_GATEWAY_MODE: 'mock',
+    DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
+    REDIS_URL: 'redis://127.0.0.1:6379',
+    S3_ENDPOINT: 'http://127.0.0.1:9000',
+    S3_BUCKET: 'openmotion',
+    ...envOverrides,
+  });
+
+  const db = {} as unknown as Database;
+  const storage = {} as unknown as StoragePort;
+  const queues = {} as unknown as ApiQueuesPort;
+  const authStore = new InMemoryAuthStore();
+  const eventBus = {
+    publish: async () => {},
+    subscribe: () => () => {},
+    checkHealth: async () => true,
+  } as unknown as ApiEventBusPort;
+
+  return {
+    ...createApiApp({
+      config,
+      db,
+      storage,
+      queues,
+      eventBus,
+      authStore,
+      authCache: new InMemoryAuthCache(),
+      gateway: new MockModelGateway(),
+      runtimeRoot,
+      disableWelcomeBootstrap: true,
+    }),
+    // The seeded in-memory store stays available so tests can create and revoke real sessions.
+    authStore,
+  };
+}
+
+describe('Cloud guest public external playable routes, HTML auth hints, and auth isolation', () => {
+  it('serves external-feed and allowlisted external-cover publicly under /cloud-api and /motion-api without auth', async (t) => {
+    const runtimeRoot = await mkdtemp(path.join(tmpdir(), 'om-guest-ext-'));
+    t.after(() => rm(runtimeRoot, { recursive: true, force: true }));
+
+    const { app } = createOidcTestApi(runtimeRoot);
+
+    let sampleWithCover: { id: string; coverUrl: string } | undefined;
+    for (const endpoint of ['/cloud-api/games/external-feed', '/motion-api/games/external-feed']) {
+      const res = await app.request(endpoint);
+      assert.equal(res.status, 200, `expected 200 for guest ${endpoint}`);
+      assert.match(res.headers.get('cache-control') ?? '', /public/);
+      const feed = (await res.json()) as {
+        schemaVersion: number;
+        sourceMode: string;
+        games: Array<{ id: string; coverUrl: string | null; allowRemix: boolean; ipClean: boolean }>;
+      };
+      assert.equal(feed.schemaVersion, 1);
+      assert.equal(feed.sourceMode, 'external-embed');
+      assert.ok(Array.isArray(feed.games) && feed.games.length > 0, 'expected non-empty verified external feed');
+      assert.ok(feed.games.every((item) => item.allowRemix === false && item.ipClean === true));
+      sampleWithCover ??= feed.games.find((item): item is { id: string; coverUrl: string; allowRemix: boolean; ipClean: boolean } => Boolean(item.coverUrl));
+    }
+    assert.ok(sampleWithCover, 'expected at least one external feed game with an allowlisted coverUrl');
+
+    // Unknown, traversal, and route-collision IDs fail closed with 404 (never 401 or SSRF fetch).
+    const originalFetch = globalThis.fetch;
+    const fetchedUrls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      fetchedUrls.push(url);
+      if (url === sampleWithCover!.coverUrl) {
+        return new Response(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x01, 0x02]), {
+          status: 200,
+          headers: { 'content-type': 'image/webp' },
+        });
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+    t.after(() => {
+      globalThis.fetch = originalFetch;
+    });
+
+    for (const badId of ['unknown-nonexistent-id', 'files', 'export', 'https%3A%2F%2Fevil.invalid']) {
+      const badRes = await app.request(`/cloud-api/games/external-cover/${badId}`);
+      assert.equal(badRes.status, 404, `expected 404 for unknown cover id ${badId}`);
+    }
+    assert.equal(fetchedUrls.length, 0, 'unknown cover IDs must never trigger upstream fetches');
+
+    for (const prefix of ['/cloud-api/games/external-cover', '/motion-api/games/external-cover']) {
+      const coverRes = await app.request(`${prefix}/${encodeURIComponent(sampleWithCover.id)}`);
+      assert.equal(coverRes.status, 200, `expected 200 for allowlisted guest cover on ${prefix}`);
+      assert.equal(coverRes.headers.get('content-type'), 'image/webp');
+      assert.equal(coverRes.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(coverRes.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+      assert.deepEqual(new Uint8Array(await coverRes.arrayBuffer()), new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x01, 0x02]));
+    }
+    assert.deepEqual(fetchedUrls, [sampleWithCover.coverUrl], 'allowlisted cover should be fetched once and cached');
+  });
+
+  it('preserves strict 401 auth isolation on protected APIs while degrading stale cookies on public model catalog/status', async (t) => {
+    const runtimeRoot = await mkdtemp(path.join(tmpdir(), 'om-guest-auth-'));
+    t.after(() => rm(runtimeRoot, { recursive: true, force: true }));
+
+    const { app } = createOidcTestApi(runtimeRoot);
+
+    for (const [method, url] of [
+      ['GET', '/motion-api/account/summary'],
+      ['GET', '/motion-api/projects'],
+      ['GET', '/motion-api/project/status?view=summary'],
+      ['GET', '/cloud-api/super-agent/chats'],
+      ['GET', '/cloud-api/super-agent/resources?limit=48'],
+      ['GET', '/cloud-api/agent-runtimes'],
+      ['GET', '/cloud-api/settings/agents'],
+      ['POST', '/motion-api/diagnostics/events'],
+      ['POST', '/motion-api/phase1/call'],
+      ['POST', '/cloud-api/games/ball-match/reaction'],
+    ] as const) {
+      const res = await app.request(url, {
+        method,
+        ...(method === 'POST' ? { headers: { 'content-type': 'application/json' }, body: '{}' } : {}),
+      });
+      assert.equal(res.status, 401, `expected 401 for unauthenticated ${method} ${url}`);
+    }
+
+    // Expired/revoked om_session cookies degrade cleanly to guest read on public model catalog/status,
+    // while explicit invalid Bearer headers remain strictly 401.
+    for (const url of ['/motion-api/models/catalog', '/motion-api/models/status']) {
+      const expiredCookieRes = await app.request(url, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=expired-session-token` },
+      });
+      assert.equal(expiredCookieRes.status, 200, `expected expired cookie fallback 200 for ${url}`);
+
+      const invalidBearerRes = await app.request(url, {
+        headers: { authorization: 'Bearer invalid-token' },
+      });
+      assert.equal(invalidBearerRes.status, 401, `expected invalid Bearer 401 for ${url}`);
+    }
+  });
+
+  it('injects openmotion-auth meta tag and private cache headers on Studio SPA HTML', async (t) => {
+    const runtimeRoot = await mkdtemp(path.join(tmpdir(), 'om-guest-html-'));
+    t.after(() => rm(runtimeRoot, { recursive: true, force: true }));
+    await mkdir(path.join(runtimeRoot, 'studio/build'), { recursive: true });
+    await writeFile(
+      path.join(runtimeRoot, 'studio/build/index.html'),
+      '<!doctype html><html><head><title>Studio</title></head><body><div id="root"></div></body></html>',
+      'utf8',
+    );
+
+    const { app, authStore } = createOidcTestApi(runtimeRoot);
+    const projectId = '10000000-0000-4000-8000-000000000001';
+
+    // 1. OIDC guest (no cookie) receives content="guest", data-one-tap="0", Vary: Cookie, and no editor preloads.
+    const guestRes = await app.request(`/editor/${projectId}`);
+    assert.equal(guestRes.status, 200);
+    assert.equal(guestRes.headers.get('cache-control'), 'private, no-cache');
+    assert.equal(guestRes.headers.get('vary'), 'Cookie');
+    const guestHtml = await guestRes.text();
+    assert.ok(guestHtml.includes('<meta name="openmotion-runtime" content="cloud-diskless" data-editor-open="1" data-file-source="query">'));
+    assert.ok(guestHtml.includes('<meta name="openmotion-auth" content="guest" data-one-tap="0">'));
+    assert.ok(!guestHtml.includes('data-editor-bootstrap'), 'guests must not receive authenticated editor fetch preloads');
+
+    // 2. A verified om_session cookie receives content="session" and a distinct ETag.
+    const ws = authStore.seedWorkspace({ role: 'owner', name: 'Hint Workspace' });
+    const session = await createBrowserSession(authStore, {
+      userId: ws.user.id,
+      workspaceId: ws.workspace.id,
+    });
+    const sessionRes = await app.request(`/editor/${projectId}`, {
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${session.token}` },
+    });
+    assert.equal(sessionRes.status, 200);
+    assert.notEqual(sessionRes.headers.get('etag'), guestRes.headers.get('etag'));
+    const sessionHtml = await sessionRes.text();
+    assert.ok(sessionHtml.includes('<meta name="openmotion-auth" content="session" data-one-tap="0">'));
+    assert.ok(sessionHtml.includes('data-editor-bootstrap'));
+
+    // 3. A present-but-unverifiable cookie is not a session: an expired or revoked om_session
+    //    renders the guest shell, so auth-only editor preloads never fire 401s.
+    const revokedSession = await createBrowserSession(authStore, {
+      userId: ws.user.id,
+      workspaceId: ws.workspace.id,
+    });
+    await authStore.revokeSessionByTokenHash(revokedSession.tokenHash);
+    for (const staleToken of ['expired-session-token-value-1234', revokedSession.token]) {
+      const staleRes = await app.request(`/editor/${projectId}`, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${staleToken}` },
+      });
+      assert.equal(staleRes.status, 200);
+      const staleHtml = await staleRes.text();
+      assert.ok(
+        staleHtml.includes('<meta name="openmotion-auth" content="guest" data-one-tap="0">'),
+        'stale or revoked om_session cookies must degrade to the guest shell',
+      );
+      assert.ok(!staleHtml.includes('data-editor-bootstrap'), 'stale cookies must not receive editor preloads');
+      assert.equal(staleRes.headers.get('etag'), guestRes.headers.get('etag'));
+    }
+
+    // 4. OIDC deployment with One Tap configured advertises data-one-tap="1".
+    const { app: oneTapApp } = createOidcTestApi(runtimeRoot, {
+      OPENDESIGN_API_URL: 'https://amr-api.example.test',
+      OPENDESIGN_INTERNAL_API_TOKEN: 'test-internal-token',
+      OPENDESIGN_ONE_TAP_INTERNAL_URL: 'http://amr-api.internal:8080',
+      OPENDESIGN_ONE_TAP_INTERNAL_TOKEN: 'test-onetap-token',
+    });
+    const oneTapHtml = await (await oneTapApp.request('/agent?mode=game')).text();
+    assert.ok(oneTapHtml.includes('<meta name="openmotion-auth" content="guest" data-one-tap="1">'));
+
+    // 5. AUTH_MODE=dev advertises content="dev".
+    const { app: devApp } = createOidcTestApi(runtimeRoot, { AUTH_MODE: 'dev' });
+    const devHtml = await (await devApp.request('/agent?mode=game')).text();
+    assert.ok(devHtml.includes('<meta name="openmotion-auth" content="dev" data-one-tap="0">'));
+  });
+});

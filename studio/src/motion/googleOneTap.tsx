@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { normalizeDesktopHandoffPlanTier } from '../../../shared/desktop-auth-handoff';
+import { isCloudOneTapDisabled, setCloudAuthHint } from '../utils/cloudRuntime';
 import { isDesktopApp } from '../utils/platformHost';
 import type { CloudAccountSummary } from './AccountSettings';
 import { campaignPricingHref, newCampaignEntryId, productCampaignSource } from './campaignAttribution';
@@ -742,6 +743,7 @@ export function useMotionGoogleOneTap({
   const eligible =
     !hostChrome &&
     !isDesktopApp() &&
+    !isCloudOneTapDisabled() &&
     typeof window !== 'undefined' &&
     window.parent === window &&
     !isKnownCrawler() &&
@@ -1061,6 +1063,7 @@ export function useMotionGoogleOneTap({
             removeOneTapAnchor();
             onSuccessRef.current?.();
             clearPrivateSwrCache();
+            setCloudAuthHint('authenticated');
             await refreshRef.current();
             window.dispatchEvent(new Event('motion:account-changed'));
 

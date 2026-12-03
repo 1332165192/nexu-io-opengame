@@ -21,16 +21,29 @@ export function useMediaCatalog(active: boolean, resolveAccountPlan = false) {
   );
   const [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
   const sequence = useRef(0);
+  // Marks the single reload that follows `motion:account-changed`, so that reload also resolves
+  // the new account's plan instead of publishing the catalog without it.
+  const accountChanged = useRef(false);
   const retry = useCallback(() => {
     sequence.current++;
     setCatalog(undefined);
     setFailed(false);
     setAttempt(value => value + 1);
   }, []);
+  const reloadAccount = useCallback(() => {
+    // A sign-in or in-place sign-out changes the account behind the same gateway catalog, so the
+    // panel reloads instead of showing the guest or previous user's models, providers and billing.
+    accountChanged.current = true;
+    retry();
+  }, [retry]);
   useEffect(() => {
     window.addEventListener('motion:gateway-changed', retry);
-    return () => window.removeEventListener('motion:gateway-changed', retry);
-  }, [retry]);
+    window.addEventListener('motion:account-changed', reloadAccount);
+    return () => {
+      window.removeEventListener('motion:gateway-changed', retry);
+      window.removeEventListener('motion:account-changed', reloadAccount);
+    };
+  }, [retry, reloadAccount]);
   useEffect(() => {
     setFailed(false);
     if (!active) {
@@ -48,10 +61,16 @@ export function useMediaCatalog(active: boolean, resolveAccountPlan = false) {
     const fetchCatalog = (allowFollowUp: boolean) => {
       void loadGateway().then(async value => {
         if (sequence.current !== request) return;
-        const needsPlan = resolveAccountPlan && value.status.providers.some(provider =>
-          provider.id === 'account' && provider.available && provider.mediaEntitlement === 'unknown');
-        // Resolve a restored sign-in before choosing a default provider. If billing is
-        // unreachable, the original catalog still offers the available providers.
+        // Resolve a restored sign-in before choosing a default provider. An account change must
+        // never publish available account models with unknown billing either: that drops the
+        // sign-in and upgrade guidance, which owns the plan resolution of the new account.
+        // The gateway reports 'unknown' or omits the hint while billing has not been read yet.
+        const resolvePlan = resolveAccountPlan || accountChanged.current;
+        accountChanged.current = false;
+        const needsPlan = resolvePlan && value.status.providers.some(provider =>
+          provider.id === 'account' && provider.available
+          && provider.mediaEntitlement !== 'included' && provider.mediaEntitlement !== 'not-included');
+        // If billing is unreachable, the original catalog still offers the available providers.
         const resolved = needsPlan ? await resolveAccountCatalog().catch(() => value) : value;
         if (sequence.current !== request) return;
         setCatalog(resolved);

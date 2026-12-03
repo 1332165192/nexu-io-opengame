@@ -1,5 +1,5 @@
 import { useGameGallery } from '../motion/game/useGameGallery';
-import { useCloudDisklessMode } from '../utils/cloudRuntime';
+import { useCloudAccountEpoch, useCloudDisklessMode, useIsKnownCloudGuest } from '../utils/cloudRuntime';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -529,14 +529,17 @@ function EpicGameCoverStage() {
   const { setStage, playback } = useGameHeroPlayback();
   return (
     <div className="om-sa-game-cover-stage" ref={setStage} aria-hidden="true">
-      {EPIC_HERO_IDS.map(id => (
-        <figure key={id} className="om-sa-game-hero-cover">
-          {playback !== 'hidden' && (
-            <video key={playback} className="om-sa-game-highlight" src={gamePreviewUrl(`hero-${id}`)}
-              autoPlay={playback === 'play'} muted loop playsInline preload={playback === 'play' ? 'auto' : 'metadata'} />
-          )}
-        </figure>
-      ))}
+      {EPIC_HERO_IDS.map(id => {
+        const clip = gamePreviewUrl(`hero-${id}`);
+        return (
+          <figure key={id} className="om-sa-game-hero-cover">
+            {playback !== 'hidden' && clip && (
+              <video key={playback} className="om-sa-game-highlight" src={clip}
+                autoPlay={playback === 'play'} muted loop playsInline preload={playback === 'play' ? 'auto' : 'metadata'} />
+            )}
+          </figure>
+        );
+      })}
     </div>
   );
 }
@@ -924,6 +927,10 @@ const loadingResources: ResourceListState = { status: 'loading' };
 
 function useShowcaseResourceList(kind: 'asset' | 'brand-kit', enabled: boolean, modality?: Modality, query = '') {
   const key = JSON.stringify([kind, modality, query]);
+  const cloudGuest = useIsKnownCloudGuest();
+  // The shell keeps this workspace mounted, so a guest that signs in (or a user who signs out
+  // in place) only re-reads these private lists when the account epoch changes.
+  const accountEpoch = useCloudAccountEpoch();
   const initial: { key: string; state: ResourceListState; offset: number; attempt: number } = {
     key, state: loadingResources, offset: 0, attempt: 0,
   };
@@ -934,6 +941,16 @@ function useShowcaseResourceList(kind: 'asset' | 'brand-kit', enabled: boolean, 
 
   useEffect(() => {
     if (!enabled) return;
+    // A confirmed guest owns no private resources: show the empty list instead of keeping the
+    // previous account's assets or brand kits on screen.
+    if (cloudGuest) {
+      setRequest(previous => previous.key !== key ? previous : {
+        ...previous,
+        offset: 0,
+        state: { status: 'ready', items: [], total: 0, nextOffset: null },
+      });
+      return;
+    }
     const controller = new AbortController();
     const load = () => {
       void fetchWorkspaceResources({
@@ -968,7 +985,7 @@ function useShowcaseResourceList(kind: 'asset' | 'brand-kit', enabled: boolean, 
       clearTimeout(timer);
       controller.abort();
     };
-  }, [kind, enabled, modality, query, key, offset, attempt]);
+  }, [kind, enabled, modality, query, key, offset, attempt, cloudGuest, accountEpoch]);
 
   const loadMore = useCallback(() => {
     if (state.status !== 'ready' || state.nextOffset === null || loadingMore) return;
@@ -1086,6 +1103,8 @@ export function ModeResourceShowcase({
   const [designProjects, setDesignProjects] = useState<SuperAgentResourceAttachment[] | null>(null);
   const [designSkills, setDesignSkills] = useState<SuperAgentResourceAttachment[] | null>(null);
   const cloud = useCloudDisklessMode();
+  const cloudGuest = useIsKnownCloudGuest();
+  const accountEpoch = useCloudAccountEpoch();
   const [gameCatalog, setGameCatalog] = useState<GameCard[]>(() => cloud ? communityGames : [...communityGames, ...bundledGames]);
   // External H5 single games stay isolated from Explore's template grid and only feed the dedicated leaderboard column.
   const externalPlayableGames = useExternalPlayableGames(mode.id === 'game');
@@ -1462,6 +1481,15 @@ export function ModeResourceShowcase({
   useEffect(() => {
     setVisibleCount(PAGE_BATCH_SIZE);
   }, [activeFilter, activeSkillCategory, designQuery, committedGameQuery, gameSort]);
+
+  // A sign-in must replace the guest's empty design catalogs with the real workspace lists, and an
+  // in-place sign-out must drop the previous account's private designs and skills. KeepAliveSlot
+  // keeps this component mounted, so nothing else would re-read them across the transition.
+  useEffect(() => {
+    setDesignTemplates(null);
+    setDesignProjects(null);
+    setDesignSkills(null);
+  }, [cloudGuest, accountEpoch]);
 
   // Fetch the remaining design and game catalogs as needed.
   useEffect(() => {

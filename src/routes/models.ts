@@ -51,6 +51,19 @@ function handleRouteError(c: { json: (body: unknown, status?: 400 | 401 | 402 | 
 }
 
 /**
+ * Mark a per-visitor model read as uncacheable by shared proxies and browsers.
+ *
+ * `/catalog` and `/status` answer on the same URL for guests (empty defaults, no billing)
+ * and for signed-in users (workspace defaults, plan, balance presence), so a shared cache
+ * could otherwise hand a guest the previous user's billing/defaults or keep serving a stale
+ * guest answer after sign-in.
+ */
+function markPerVisitorRead(c: { header: (name: string, value: string) => void }): void {
+  c.header('Cache-Control', 'private, no-store');
+  c.header('Vary', 'Cookie, Authorization');
+}
+
+/**
  * Hono routes mounted at `/motion-api/models`.
  * Exposes the unified OpenDesign model catalogue, workspace default routing,
  * provider reference guide, and media job lifecycle (ZERO BYOK secret endpoints).
@@ -124,6 +137,7 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
     try {
       const auth = getOptionalAuth(c);
       if (!auth) {
+        markPerVisitorRead(c);
         const liveModels = await loadPublicModels(c.req.raw.signal);
         const models = liveModels.length > 0 ? liveModels : buildOpenDesignPreviewModels();
         return c.json({
@@ -134,6 +148,7 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
         });
       }
       assertScope(auth, 'assets:read');
+      markPerVisitorRead(c);
       const refresh = c.req.query('refresh') === 'true';
       const ctx = gatewayCallContextFromAuth(auth, { signal: c.req.raw.signal });
       const [liveModels, defaults] = await Promise.all([
@@ -169,6 +184,7 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
     try {
       const auth = getOptionalAuth(c);
       if (!auth) {
+        markPerVisitorRead(c);
         const models = await loadPublicModels(c.req.raw.signal);
         return c.json({
           ...buildGatewayStatus(models, {}, null),
@@ -176,6 +192,7 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
         });
       }
       assertScope(auth, 'assets:read');
+      markPerVisitorRead(c);
       const ctx = gatewayCallContextFromAuth(auth, { signal: c.req.raw.signal });
       const [models, defaults, billing] = await Promise.all([
         deps.gateway.listMediaModels(ctx),

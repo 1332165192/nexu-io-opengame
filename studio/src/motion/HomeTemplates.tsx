@@ -5,6 +5,8 @@ import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useEffect, useRef, useState } from 'react';
 import { isEditableTemplate, formatTemplateViews, type GalleryTemplate, type TemplatePage } from '../../../shared/catalog';
+import { externalAgentSetupAvailable } from '../utils/cloudFeatures';
+import { isKnownCloudGuest } from '../utils/cloudRuntime';
 import { hostNames, templatePrompt, type IntegrationHost, type IntegrationInfo } from '../../../shared/integration';
 import { useI18n } from '../i18n/I18n';
 import { MotionIcon } from './icons';
@@ -60,7 +62,7 @@ export function HomeTemplates({ onSelect }: { onSelect?: (template: GalleryTempl
     return () => { clearInterval(timer); controller.abort(); };
   }, [page?.catalogVersion]);
   useEffect(() => {
-    if (onSelect) return;
+    if (onSelect || isKnownCloudGuest() || !externalAgentSetupAvailable()) return;
     const controller = new AbortController();
     void motionApi<IntegrationInfo>('/integration', { signal: controller.signal }).then(data => {
       if (!controller.signal.aborted) setInfo(data);

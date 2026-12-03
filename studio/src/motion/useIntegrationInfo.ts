@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { isIntegrationInfo, type IntegrationInfo } from '../../../shared/integration';
-import { resolvePendingCloudDisklessMode } from '../utils/cloudRuntime';
+import { externalAgentSetupAvailable } from '../utils/cloudFeatures';
+import { getCachedCloudDisklessMode, isKnownCloudGuest, resolvePendingCloudDisklessMode } from '../utils/cloudRuntime';
 import { isClientCacheEnabled } from '../utils/clientCacheMode';
 
 const INTEGRATION_CACHE_TTL_MS = 30_000;
@@ -16,15 +17,25 @@ export function clearIntegrationInfoCache(): void {
 
 export function prefetchIntegrationInfo(): void {
   if (!isClientCacheEnabled()) return;
+  const cloud = getCachedCloudDisklessMode();
+  if (cloud && isKnownCloudGuest() && !externalAgentSetupAvailable(cloud)) return;
   if (cachedIntegration && cachedIntegration.expiresAt > Date.now()) return;
   void subscribeIntegration(false).promise.catch(() => {});
 }
 
 async function fetchIntegration(signal: AbortSignal): Promise<IntegrationInfo> {
   const cloud = await resolvePendingCloudDisklessMode();
+  const canUsePublicConnect = externalAgentSetupAvailable(cloud);
   const endpoints = cloud
-    ? ['/motion-api/account/integration', '/motion-api/integration', '/connect/integration']
+    ? isKnownCloudGuest()
+      ? (canUsePublicConnect ? ['/connect/integration'] : [])
+      : (canUsePublicConnect
+        ? ['/motion-api/account/integration', '/motion-api/integration', '/connect/integration']
+        : ['/motion-api/account/integration', '/motion-api/integration'])
     : ['/motion-api/integration', '/connect/integration'];
+  if (endpoints.length === 0) {
+    throw new Error('Unavailable');
+  }
   const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
   for (const endpoint of endpoints) {
     try {
@@ -107,5 +118,13 @@ export function useIntegrationInfo() {
       sub.cancel();
     };
   }, [attempt]);
+  useEffect(() => {
+    const onAccountChanged = () => {
+      clearIntegrationInfoCache();
+      retry(value => value + 1);
+    };
+    window.addEventListener('motion:account-changed', onAccountChanged);
+    return () => window.removeEventListener('motion:account-changed', onAccountChanged);
+  }, []);
   return { info, failed, retry: () => retry(value => value + 1) };
 }
