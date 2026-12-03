@@ -273,7 +273,7 @@ export type SourceUpdateOptions = {
   fetcher?: typeof fetch;
   /** Override CDN origin (or pass null to disable CDN lookups). */
   cdnOrigin?: string | null;
-  /** Maximum age in ms before a CDN manifest claiming up_to_date falls through to git ls-remote (default: 6h). */
+  /** Maximum age in ms before a CDN manifest claiming up_to_date falls through to git ls-remote (default: 30h). */
   manifestMaxAgeMs?: number;
   /** Override backoff delay in ms before retrying a transient network error (default: 1500ms). */
   networkRetryDelayMs?: number;

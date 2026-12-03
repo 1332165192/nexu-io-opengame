@@ -4,6 +4,9 @@ run-name: Source update artifacts · ${{ github.sha }}
 on:
   push:
     branches: [main]
+  schedule:
+    # Periodic heartbeat keeps latest.json publishedAt fresh on quiet days while reusing immutable bundles.
+    - cron: '0 */6 * * *'
   workflow_dispatch:
 
 permissions:

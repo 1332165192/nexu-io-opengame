@@ -2559,6 +2559,31 @@ test('P0: checkSourceUpdate prefers CDN manifest, guards against CI publish lag,
   assert.equal(lagCheck.checkSource, 'cdn_manifest');
   assert.equal(tracker.gitCalls.filter(args => args.includes('ls-remote')).length, 0);
 
+  // 2b) A 24h-old manifest naming the current commit is still served from the CDN without falling back to git ls-remote
+  const quietDayPublishedAt = new Date(fixedNow - DEFAULT_UPDATE_CHECK_INTERVAL_MS).toISOString();
+  const quietDayCheck = await checkSourceUpdate({
+    repoRoot: checkout,
+    dataDirectory: dataDir,
+    force: false,
+    automatic: true,
+    intervalMs: 0,
+    now: () => fixedNow,
+    env,
+    exec: tracker.exec,
+    cdnOrigin,
+    fetcher: async () => new Response(JSON.stringify({
+      schemaVersion: 1,
+      repo: 'nexu-io/opengame',
+      branch: 'main',
+      commit: upstreamCommit,
+      publishedAt: quietDayPublishedAt,
+    }), { status: 200 }),
+  });
+  assert.equal(quietDayCheck.status, 'up_to_date');
+  assert.equal(quietDayCheck.updateAvailable, false);
+  assert.equal(quietDayCheck.checkSource, 'cdn_manifest');
+  assert.equal(tracker.gitCalls.filter(args => args.includes('ls-remote')).length, 0);
+
   // 3) Stale CDN manifest (older than manifestMaxAgeMs) + newer upstream commit -> falls through to git ls-remote
   const newerUpstreamCommit = await commitUpstream({ 'game-projects.ts': 'export const gameVersion = 51;\n' }, 'Upstream v51');
   const stalePublishedAt = new Date(fixedNow - DEFAULT_MANIFEST_MAX_AGE_MS - 60_000).toISOString();
@@ -2905,7 +2930,14 @@ test('P1: applySourceUpdate installs verified prebuilt Studio bundle without run
   assert.equal(
     isSourceUpdateManifestFresh(
       { schemaVersion: 1, repo: 'nexu-io/opengame', branch: 'main', commit: 'a'.repeat(40), publishedAt: '2026-12-03T00:00:00.000Z' },
-      Date.parse('2026-12-03T07:00:00.000Z'),
+      Date.parse('2026-12-04T00:00:00.000Z'), // 24h old -> fresh within 30h bound
+    ),
+    true,
+  );
+  assert.equal(
+    isSourceUpdateManifestFresh(
+      { schemaVersion: 1, repo: 'nexu-io/opengame', branch: 'main', commit: 'a'.repeat(40), publishedAt: '2026-12-03T00:00:00.000Z' },
+      Date.parse('2026-12-04T07:00:00.000Z'), // 31h old -> stale
     ),
     false,
   );

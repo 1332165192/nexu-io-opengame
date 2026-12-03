@@ -21,6 +21,7 @@ import {
   SOURCE_UPDATE_GIT_PREFIX,
   SOURCE_UPDATE_MANIFEST_KEY,
   fetchPrebuiltStudioBundleMeta,
+  fetchSourceUpdateManifest,
   isAllowedPrebuiltOutputPath,
   validateGitBundleMeta,
   validatePrebuiltStudioBundleMeta,
@@ -268,19 +269,24 @@ export async function publishSourceUpdateArtifacts(
       uploadedStudioBundle = true;
     }
 
-    const gitBundlePkg = await createRecentGitBundle(root, resolvedCommit, { origin: storage.origin, run });
+    const existingManifest = await fetchSourceUpdateManifest(storage.origin, { fetcher });
+    let gitBundleMeta = existingManifest?.commit === resolvedCommit ? existingManifest.gitBundle : undefined;
     let uploadedGitBundle = false;
-    if (gitBundlePkg) {
-      uploadedGitBundle = await putBuffer(
-        workDir,
-        'recent.bundle',
-        gitBundlePkg.key,
-        gitBundlePkg.bytes,
-        'application/octet-stream',
-        IMMUTABLE_CACHE,
-        true,
-      );
-      await verifyPublicBytes(gitBundlePkg.key, gitBundlePkg.meta.sha256, gitBundlePkg.meta.bytes);
+    if (!gitBundleMeta) {
+      const gitBundlePkg = await createRecentGitBundle(root, resolvedCommit, { origin: storage.origin, run });
+      if (gitBundlePkg) {
+        uploadedGitBundle = await putBuffer(
+          workDir,
+          'recent.bundle',
+          gitBundlePkg.key,
+          gitBundlePkg.bytes,
+          'application/octet-stream',
+          IMMUTABLE_CACHE,
+          true,
+        );
+        await verifyPublicBytes(gitBundlePkg.key, gitBundlePkg.meta.sha256, gitBundlePkg.meta.bytes);
+        gitBundleMeta = gitBundlePkg.meta;
+      }
     }
 
     const manifest = validateSourceUpdateManifest({
@@ -290,7 +296,7 @@ export async function publishSourceUpdateArtifacts(
       commit: resolvedCommit,
       publishedAt,
       ...(studioBundle ? { studioBundle } : {}),
-      ...(gitBundlePkg ? { gitBundle: gitBundlePkg.meta } : {}),
+      ...(gitBundleMeta ? { gitBundle: gitBundleMeta } : {}),
     }, storage.origin);
     const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf8');
     await putBuffer(workDir, 'latest.json', SOURCE_UPDATE_MANIFEST_KEY, manifestBytes, 'application/json; charset=utf-8', MANIFEST_CACHE, false);

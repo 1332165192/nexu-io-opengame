@@ -175,4 +175,17 @@ test('createRecentGitBundle and publishSourceUpdateArtifacts publish once and re
   assert.equal(second.manifest.commit, nextCommit);
   assert.equal(second.manifest.studioBundle.inputsSha256, first.manifest.studioBundle.inputsSha256);
   assert.equal(putKeys.some(k => k.endsWith('.zip')), false);
+
+  // Heartbeat publish on the same commit reuses both Studio and git bundles, rewriting only latest.json
+  putKeys.length = 0;
+  const heartbeat = await publishSourceUpdateArtifacts(root, config, {
+    commit: nextCommit,
+    run: mockRun,
+    fetcher: mockFetch,
+    publishedAt: '2026-12-03T06:00:00.000Z',
+  });
+  assert.equal(heartbeat.uploadedStudioBundle, false);
+  assert.equal(heartbeat.uploadedGitBundle, false);
+  assert.equal(heartbeat.manifest.publishedAt, '2026-12-03T06:00:00.000Z');
+  assert.deepEqual(putKeys, [SOURCE_UPDATE_MANIFEST_KEY]);
 });
