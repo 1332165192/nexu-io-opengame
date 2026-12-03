@@ -28,8 +28,14 @@ export function useMediaCatalog(active: boolean, resolveAccountPlan = false) {
     setAttempt(value => value + 1);
   }, []);
   useEffect(() => {
+    // A sign-in or in-place sign-out changes the account behind the same gateway catalog, so the
+    // picker must reload instead of showing the guest or previous user's providers and billing.
     window.addEventListener('motion:gateway-changed', retry);
-    return () => window.removeEventListener('motion:gateway-changed', retry);
+    window.addEventListener('motion:account-changed', retry);
+    return () => {
+      window.removeEventListener('motion:gateway-changed', retry);
+      window.removeEventListener('motion:account-changed', retry);
+    };
   }, [retry]);
   useEffect(() => {
     setFailed(false);

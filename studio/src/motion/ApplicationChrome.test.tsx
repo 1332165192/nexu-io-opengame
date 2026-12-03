@@ -15,10 +15,19 @@ const accountHook = vi.hoisted(() => ({
   account: null as Record<string, unknown> | null,
   syncIdentity: vi.fn(),
   resetIdentity: vi.fn(),
+  markHostedAccountSignedOut: vi.fn(),
   tracertEnabled: false,
 }));
 vi.mock('./WorkspaceFrame', () => ({ useWorkspaceChrome: () => ({ openHome: vi.fn(), openLibrary: vi.fn(), switchingDisabled: false, navigationCollapsed: false }) }));
-vi.mock('./AccountSettings', () => ({ useAccountSummary: () => ({ account: accountHook.account }), AccountSettings: () => null, buildLoginUrl: () => '/auth/login' }));
+// Keep the real module surface so header sign-out can reach markHostedAccountSignedOut and the
+// remaining account helpers a new consumer may import, while the summary stays test-controlled.
+vi.mock('./AccountSettings', async importOriginal => ({
+  ...await importOriginal<typeof import('./AccountSettings')>(),
+  useAccountSummary: () => ({ account: accountHook.account }),
+  AccountSettings: () => null,
+  buildLoginUrl: () => '/auth/login',
+  markHostedAccountSignedOut: accountHook.markHostedAccountSignedOut,
+}));
 vi.mock('./tracertClient', () => ({
   captureTracertEvent: vi.fn(),
   configureTracert: vi.fn(),
@@ -40,6 +49,7 @@ beforeEach(() => {
   accountHook.tracertEnabled = false;
   accountHook.syncIdentity.mockClear();
   accountHook.resetIdentity.mockClear();
+  accountHook.markHostedAccountSignedOut.mockClear();
   localStorage.clear();
   sessionStorage.clear();
   delete window.google;
@@ -153,6 +163,7 @@ it('checks response.ok before suppressing One Tap and broadcasting sign-out from
     expect(sessionStorage.getItem('od_onetap_suppressed_once')).toBeNull();
     expect(disableAutoSelect).not.toHaveBeenCalled();
     expect(accountChanged).not.toHaveBeenCalled();
+    expect(accountHook.markHostedAccountSignedOut).not.toHaveBeenCalled();
     expect(openSettings).toHaveBeenCalledWith('account');
 
     // 2. Confirmed logout (HTTP 200) writes od_onetap_suppressed_once, disables auto-select, and dispatches motion:account-changed
@@ -163,6 +174,9 @@ it('checks response.ok before suppressing One Tap and broadcasting sign-out from
     await click(signOutOk);
     expect(sessionStorage.getItem('od_onetap_suppressed_once')).toBe('1');
     expect(disableAutoSelect).toHaveBeenCalledTimes(1);
+    // The full confirmed sign-out chain runs once: hosted account cleared, then the
+    // single motion:account-changed broadcast that downstream stores listen to.
+    expect(accountHook.markHostedAccountSignedOut).toHaveBeenCalledTimes(1);
     expect(accountChanged).toHaveBeenCalledTimes(1);
     expect(openSettings).not.toHaveBeenCalled();
   } finally {

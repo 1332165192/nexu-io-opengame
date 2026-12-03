@@ -45,6 +45,10 @@ function ensureGatewayInvalidationListener(): void {
   if (gatewayListenerRegistered || typeof window === 'undefined') return;
   gatewayListenerRegistered = true;
   window.addEventListener('motion:gateway-changed', invalidateGatewayCache);
+  // One Tap sign-in and in-place sign-out only announce `motion:account-changed`; the gateway
+  // answers per account on the same URL, so cached guest or previous-user models, defaults and
+  // billing must never survive the transition.
+  window.addEventListener('motion:account-changed', invalidateGatewayCache);
 }
 
 function currentTrackingContext(): string | undefined {

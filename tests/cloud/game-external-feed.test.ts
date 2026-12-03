@@ -7,6 +7,7 @@ import {
   InMemoryAuthCache,
   InMemoryAuthStore,
   SESSION_COOKIE_NAME,
+  createBrowserSession,
 } from '../../src/auth/index.ts';
 import type { StoragePort } from '../../src/contracts/storage.ts';
 import type { Database } from '../../src/db/client.ts';
@@ -43,24 +44,29 @@ function createOidcTestApi(
   const db = {} as unknown as Database;
   const storage = {} as unknown as StoragePort;
   const queues = {} as unknown as ApiQueuesPort;
+  const authStore = new InMemoryAuthStore();
   const eventBus = {
     publish: async () => {},
     subscribe: () => () => {},
     checkHealth: async () => true,
   } as unknown as ApiEventBusPort;
 
-  return createApiApp({
-    config,
-    db,
-    storage,
-    queues,
-    eventBus,
-    authStore: new InMemoryAuthStore(),
-    authCache: new InMemoryAuthCache(),
-    gateway: new MockModelGateway(),
-    runtimeRoot,
-    disableWelcomeBootstrap: true,
-  });
+  return {
+    ...createApiApp({
+      config,
+      db,
+      storage,
+      queues,
+      eventBus,
+      authStore,
+      authCache: new InMemoryAuthCache(),
+      gateway: new MockModelGateway(),
+      runtimeRoot,
+      disableWelcomeBootstrap: true,
+    }),
+    // The seeded in-memory store stays available so tests can create and revoke real sessions.
+    authStore,
+  };
 }
 
 describe('Cloud guest public external playable routes, HTML auth hints, and auth isolation', () => {
@@ -173,7 +179,7 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
       'utf8',
     );
 
-    const { app } = createOidcTestApi(runtimeRoot);
+    const { app, authStore } = createOidcTestApi(runtimeRoot);
     const projectId = '10000000-0000-4000-8000-000000000001';
 
     // 1. OIDC guest (no cookie) receives content="guest", data-one-tap="0", Vary: Cookie, and no editor preloads.
@@ -186,9 +192,14 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
     assert.ok(guestHtml.includes('<meta name="openmotion-auth" content="guest" data-one-tap="0">'));
     assert.ok(!guestHtml.includes('data-editor-bootstrap'), 'guests must not receive authenticated editor fetch preloads');
 
-    // 2. Request with om_session cookie receives content="session" and a distinct ETag.
+    // 2. A verified om_session cookie receives content="session" and a distinct ETag.
+    const ws = authStore.seedWorkspace({ role: 'owner', name: 'Hint Workspace' });
+    const session = await createBrowserSession(authStore, {
+      userId: ws.user.id,
+      workspaceId: ws.workspace.id,
+    });
     const sessionRes = await app.request(`/editor/${projectId}`, {
-      headers: { cookie: `${SESSION_COOKIE_NAME}=active-cookie` },
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${session.token}` },
     });
     assert.equal(sessionRes.status, 200);
     assert.notEqual(sessionRes.headers.get('etag'), guestRes.headers.get('etag'));
@@ -196,7 +207,28 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
     assert.ok(sessionHtml.includes('<meta name="openmotion-auth" content="session" data-one-tap="0">'));
     assert.ok(sessionHtml.includes('data-editor-bootstrap'));
 
-    // 3. OIDC deployment with One Tap configured advertises data-one-tap="1".
+    // 3. A present-but-unverifiable cookie is not a session: an expired or revoked om_session
+    //    renders the guest shell, so auth-only editor preloads never fire 401s.
+    const revokedSession = await createBrowserSession(authStore, {
+      userId: ws.user.id,
+      workspaceId: ws.workspace.id,
+    });
+    await authStore.revokeSessionByTokenHash(revokedSession.tokenHash);
+    for (const staleToken of ['expired-session-token-value-1234', revokedSession.token]) {
+      const staleRes = await app.request(`/editor/${projectId}`, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${staleToken}` },
+      });
+      assert.equal(staleRes.status, 200);
+      const staleHtml = await staleRes.text();
+      assert.ok(
+        staleHtml.includes('<meta name="openmotion-auth" content="guest" data-one-tap="0">'),
+        'stale or revoked om_session cookies must degrade to the guest shell',
+      );
+      assert.ok(!staleHtml.includes('data-editor-bootstrap'), 'stale cookies must not receive editor preloads');
+      assert.equal(staleRes.headers.get('etag'), guestRes.headers.get('etag'));
+    }
+
+    // 4. OIDC deployment with One Tap configured advertises data-one-tap="1".
     const { app: oneTapApp } = createOidcTestApi(runtimeRoot, {
       OPENDESIGN_API_URL: 'https://amr-api.example.test',
       OPENDESIGN_INTERNAL_API_TOKEN: 'test-internal-token',
@@ -206,7 +238,7 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
     const oneTapHtml = await (await oneTapApp.request('/agent?mode=game')).text();
     assert.ok(oneTapHtml.includes('<meta name="openmotion-auth" content="guest" data-one-tap="1">'));
 
-    // 4. AUTH_MODE=dev advertises content="dev".
+    // 5. AUTH_MODE=dev advertises content="dev".
     const { app: devApp } = createOidcTestApi(runtimeRoot, { AUTH_MODE: 'dev' });
     const devHtml = await (await devApp.request('/agent?mode=game')).text();
     assert.ok(devHtml.includes('<meta name="openmotion-auth" content="dev" data-one-tap="0">'));

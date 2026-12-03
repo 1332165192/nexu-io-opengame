@@ -7,7 +7,10 @@ import { I18nProvider } from '../i18n/I18n';
 import { gameApi } from '../motion/game/gameCatalog';
 import { ArtifactBrowserPane, NEW_VIEWER_TAB_ID } from './ArtifactBrowserPane';
 
-vi.mock('../utils/cloudRuntime', () => ({
+// Keep the real module surface so newly added cloud-runtime exports (such as
+// useIsKnownCloudGuest) stay available to transitively imported components.
+vi.mock('../utils/cloudRuntime', async importOriginal => ({
+  ...await importOriginal<typeof import('../utils/cloudRuntime')>(),
   useCloudDisklessMode: () => true,
   getCachedCloudDisklessMode: () => true,
   isCloudDisklessMode: () => true,

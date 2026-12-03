@@ -1570,6 +1570,9 @@ describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
     // Public read-only model catalog & status for guest parameter preview (no defaults or billing leaked)
     const publicCatalogRes = await app.request('/motion-api/models/catalog');
     assert.equal(publicCatalogRes.status, 200);
+    // The same URL answers guests and signed-in users, so shared caches must vary and not store it.
+    assert.equal(publicCatalogRes.headers.get('cache-control'), 'private, no-store');
+    assert.equal(publicCatalogRes.headers.get('vary'), 'Cookie, Authorization');
     const publicCatalog = (await publicCatalogRes.json()) as {
       defaults?: Record<string, unknown>;
       models?: Array<{ modality?: string }>;
@@ -1582,6 +1585,8 @@ describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
 
     const publicStatusRes = await app.request('/motion-api/models/status');
     assert.equal(publicStatusRes.status, 200);
+    assert.equal(publicStatusRes.headers.get('cache-control'), 'private, no-store');
+    assert.equal(publicStatusRes.headers.get('vary'), 'Cookie, Authorization');
     const publicStatus = (await publicStatusRes.json()) as {
       providers?: Array<Record<string, unknown>>;
     };

@@ -306,6 +306,29 @@ export async function resolveBrowserSession(
   };
 }
 
+/**
+ * Boolean-only browser session probe for document-level auth hints (`<meta name="openmotion-auth">`
+ * and the navigation-scoped editor preloads it gates).
+ *
+ * A cookie being present proves nothing: expired or revoked `om_session` tokens must resolve to
+ * guest so auth-only preloads never fire 401s on a stale cookie. Uses the same authoritative local
+ * PG `auth_sessions` lookup as `/motion-api/*` (with the shared short-lived cache) and never throws.
+ */
+export async function hasActiveBrowserSessionToken(
+  store: AuthStore,
+  rawToken: string,
+  options: {
+    authMode: AuthMode;
+    cache?: AuthKeyValueCache;
+  },
+): Promise<boolean> {
+  try {
+    return Boolean(await resolveBrowserSession(store, rawToken, options));
+  } catch {
+    return false;
+  }
+}
+
 export async function revokeBrowserSession(
   store: AuthStore,
   input: { sessionId?: string; rawToken?: string; tokenHash?: string },

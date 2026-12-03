@@ -95,7 +95,12 @@ import {
   type AmrPilotAuthClient,
   type AmrPilotSession,
 } from '../auth/amr-pilot-auth.ts';
-import { amrPilotSessionCacheKey, parseCookies, SESSION_COOKIE_NAME } from '../auth/session.ts';
+import {
+  amrPilotSessionCacheKey,
+  hasActiveBrowserSessionToken,
+  parseCookies,
+  SESSION_COOKIE_NAME,
+} from '../auth/session.ts';
 import { resolveOptionalTrackingAuth } from '../auth/middleware.ts';
 import {
   PREVIEW_TOKEN_QUERY_PARAM,
@@ -3730,12 +3735,21 @@ export function createApiApp(deps: CreateApiAppDeps): {
         : '';
       // Expose the browser request's auth hint (`guest` when OIDC has no session cookie or
       // Authorization header) and One Tap availability so Studio skips auth-only cold-load
-      // fetches for guests without delaying sign-in transitions or adding DB lookups here.
+      // fetches for guests without delaying sign-in transitions.
+      // A present `om_session` cookie is NOT proof of a session: validate it against the local
+      // auth store (shared short-lived cache, no upstream call) so an expired or revoked cookie
+      // renders the guest shell and cannot fire 401s through the editor preloads below.
       const hasAuthHeader = c.req.header('authorization') !== undefined;
-      const hasSessionCookie = Boolean(parseCookies(c.req.header('cookie'))[SESSION_COOKIE_NAME]);
+      const rawSessionCookie = parseCookies(c.req.header('cookie'))[SESSION_COOKIE_NAME];
+      const hasValidBrowserSession = rawSessionCookie
+        ? await hasActiveBrowserSessionToken(authStore, rawSessionCookie, {
+            authMode: config.AUTH_MODE,
+            cache: authCache,
+          })
+        : false;
       const cloudAuthState = config.AUTH_MODE === 'dev'
         ? 'dev'
-        : (hasAuthHeader || hasSessionCookie ? 'session' : 'guest');
+        : (hasAuthHeader || hasValidBrowserSession ? 'session' : 'guest');
       const authMeta = `<meta name="openmotion-auth" content="${cloudAuthState}" data-one-tap="${oneTapEnabled ? '1' : '0'}">`;
       // Only a direct, explicit project open needs the editor inventory and root source.
       // The normal authenticated GETs consume these navigation-scoped browser preloads.

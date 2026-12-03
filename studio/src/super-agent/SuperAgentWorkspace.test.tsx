@@ -25,7 +25,7 @@ import { gamePublishActions, gamePublishSessionFor, resetGamePublishStore } from
 import { clearSuperAgentCache, peekCachedSuperAgentChat } from './superAgentClient';
 import { designClient } from '../design/designClient';
 import { setClientCacheOverrideForTest } from '../utils/clientCacheMode';
-import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { dispatchCloudSignOutAccountChanged, setCachedCloudDisklessMode, setCloudAuthHint } from '../utils/cloudRuntime';
 import { setFollowUpBehavior } from '../utils/superAgentPreferences';
 import { resetAccountHandoffSessions } from './useAccountHandoff';
 
@@ -10629,4 +10629,50 @@ it('opens inline 3D and audio library asset links in native 3D and audio viewers
   expect(audio).not.toBeNull();
   expect(audio?.getAttribute('src')).toBe('/motion-api/assets/bgm-1/versions/v1/file');
   expect(container.querySelector('.om-sa-web-stage')).toBeNull();
+});
+
+it('closes the private chat and its SSE stream when the visitor signs out in place', async () => {
+  clearSuperAgentCache();
+  setCachedCloudDisklessMode(true);
+  onTestFinished(() => {
+    setCachedCloudDisklessMode(null);
+    setCloudAuthHint(null);
+  });
+  setCloudAuthHint('authenticated');
+
+  const chatRequests: string[] = [];
+  const fallback = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === `${SUPER_AGENT_API}/chats/${CHAT_ID}`) chatRequests.push(url);
+    return fallback(input, init);
+  });
+
+  await act(async () => root.render(
+    <I18nProvider initialLocale="en">
+      <SuperAgentWorkspace active chatId={CHAT_ID} onChatIdChange={vi.fn()}
+        onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()}
+        onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()}
+      />
+    </I18nProvider>,
+  ));
+  await flush();
+
+  // Signed in: the private conversation renders and its SSE subscription is live.
+  expect(container.textContent).toContain('Build me a playable neon game');
+  const stream = MockEventSource.instances.at(-1)!;
+  expect(stream.closed).toBe(false);
+
+  // In-place sign-out while the conversation route stays mounted.
+  const requestsBeforeSignOut = chatRequests.length;
+  await act(async () => {
+    dispatchCloudSignOutAccountChanged();
+  });
+  await flush();
+
+  // The stream is closed and the conversation is gone: no reconnecting EventSource and no resync GET.
+  expect(stream.closed).toBe(true);
+  expect(container.textContent).not.toContain('Build me a playable neon game');
+  expect(MockEventSource.instances.filter(instance => !instance.closed)).toEqual([]);
+  expect(chatRequests.length).toBe(requestsBeforeSignOut);
 });

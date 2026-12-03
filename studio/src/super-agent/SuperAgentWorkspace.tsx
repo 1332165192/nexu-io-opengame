@@ -1235,6 +1235,18 @@ export function SuperAgentWorkspace({
 
   // Load selected chat & keep SSE alive while active or while a task is running in the background
   useEffect(() => {
+    // A confirmed guest has no access to any conversation: close the SSE subscription, drop the
+    // previous account's chat and viewer tabs, and never fetch or resync (which would 401-loop
+    // on an in-place sign-out while `/agent/<chatId>` stays mounted).
+    if (cloudGuest) {
+      setActiveChat(null);
+      setLoadingChat(false);
+      setLoadFailed(false);
+      if (lastArtifactStateRef.current.chatId !== null) {
+        resetViewerState(lastArtifactStateRef.current.artifactIds);
+      }
+      return;
+    }
     if (!active && !subscribedChatId) return;
     if (active && !subscribedChatId) {
       setActiveChat(null);
@@ -1317,7 +1329,7 @@ export function SuperAgentWorkspace({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       unsubscribe();
     };
-  }, [active, subscribedChatId, chatRetry, applyChatSnapshot, resetViewerState]);
+  }, [active, subscribedChatId, chatRetry, applyChatSnapshot, resetViewerState, cloudGuest]);
 
   useEffect(() => {
     if (viewerOpen || (activeChat?.artifacts.length ?? 0) > 0) {

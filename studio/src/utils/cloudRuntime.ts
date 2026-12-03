@@ -89,6 +89,22 @@ export function useIsKnownCloudGuest(): boolean {
   return guest;
 }
 
+/**
+ * Monotonic counter that changes on every `motion:account-changed` event: popup or One Tap
+ * sign-in, in-place sign-out and account switches. Depend on it to re-read per-account data
+ * in components the shell keeps mounted (KeepAliveSlot), where a stale effect never re-runs.
+ */
+export function useCloudAccountEpoch(): number {
+  const [epoch, setEpoch] = useState(0);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const bump = () => setEpoch((value) => value + 1);
+    window.addEventListener("motion:account-changed", bump);
+    return () => window.removeEventListener("motion:account-changed", bump);
+  }, []);
+  return epoch;
+}
+
 /** True when the cloud shell explicitly declares that Google One Tap is not configured. */
 export function isCloudOneTapDisabled(): boolean {
   if (typeof document === "undefined") return false;
