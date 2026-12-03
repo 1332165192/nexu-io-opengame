@@ -113,6 +113,32 @@ it('does not reuse a note another tab already used', async () => {
   expect(request).not.toHaveBeenCalled();
 });
 
+it('tries once more for a sign-in announced while an attempt was still reading the account', async () => {
+  saveUpgradeIntent(attribution, 'upgrade_sign_in_retry');
+  let release!: (value: unknown) => void;
+  const first = new Promise(resolve => { release = resolve; });
+  let reads = 0;
+  request.mockImplementation(async (path: string) => {
+    if (path === 'settings/account') return (reads++ === 0 ? first : account('free')) as never;
+    if (path === 'settings/account/subscription') return plans as never;
+    throw new Error('unexpected ' + path);
+  });
+  const attempt = resumeUpgradeIntent();
+  const again = resumeUpgradeIntent();
+  release({ state: 'authorizing', consoleUrl: 'https://open-design.ai' });
+  expect(await attempt).toBe(true);
+  expect(await again).toBe(true);
+  expect(calls('settings/account/subscription')).toHaveLength(1);
+});
+
+it('keeps the in-memory note when it could not be written to storage', async () => {
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+  saveUpgradeIntent(attribution, 'agent_media_sign_in');
+  expect(peekUpgradeIntent()).toMatchObject({ reason: 'agent_media_sign_in' });
+  serve({ 'settings/account': [account('free')], 'settings/account/subscription': [plans] });
+  expect(await resumeUpgradeIntent()).toBe(true);
+});
+
 it('expires after 30 minutes', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   saveUpgradeIntent(attribution, 'agent_media_sign_in');

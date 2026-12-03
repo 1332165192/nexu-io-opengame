@@ -31,14 +31,17 @@ const STORAGE_KEY = 'opengame.upgradeIntent.v1';
 export const UPGRADE_INTENT_TTL_MS = 30 * 60_000;
 
 let memory: StoredIntent | null = null;
+// False when the last save could not be written: storage then cannot speak for this page's note.
+let persisted = true;
 let resuming: Promise<boolean> | null = null;
+let retryAfter = false;
 
 function read(): StoredIntent | null {
   let stored: StoredIntent | null;
   try {
     // Storage is the source of truth when readable: another tab may already have used or replaced the note.
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    stored = raw ? JSON.parse(raw) as StoredIntent : null;
+    stored = raw ? JSON.parse(raw) as StoredIntent : persisted ? null : memory;
   } catch {
     stored = memory; // storage blocked or unreadable: the in-memory copy still covers this page
   }
@@ -49,11 +52,12 @@ function read(): StoredIntent | null {
 
 export function saveUpgradeIntent(attribution: UpgradeIntentAttribution, reason: UpgradeIntentReason) {
   memory = { attribution: { ...attribution }, reason, savedAt: Date.now() };
-  try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(memory)); } catch { /* in-memory only */ }
+  try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(memory)); persisted = true; } catch { persisted = false; /* in-memory only */ }
 }
 
 export function clearUpgradeIntent() {
   memory = null;
+  persisted = true;
   try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* nothing stored */ }
 }
 
@@ -65,7 +69,9 @@ export function peekUpgradeIntent(): Readonly<StoredIntent> | null { return read
  */
 export function resumeUpgradeIntent(): Promise<boolean> {
   if (!read()) return Promise.resolve(false);
-  resuming ??= (async () => {
+  // A sign-in announced while an attempt is still reading the account gets one more attempt afterwards.
+  if (resuming) { retryAfter = true; return resuming; }
+  resuming = (async () => {
     try {
       let summary = await gatewayRequest<AccountSummary>('settings/account');
       if (summary.state !== 'signed-in') return false;
@@ -93,7 +99,11 @@ export function resumeUpgradeIntent(): Promise<boolean> {
     } finally {
       resuming = null;
     }
-  })();
+  })().then(opened => {
+    if (opened || !retryAfter) { retryAfter = false; return opened; }
+    retryAfter = false;
+    return resumeUpgradeIntent();
+  });
   return resuming;
 }
 
@@ -134,6 +144,7 @@ export function installUpgradeIntentResume() {
 export function resetUpgradeIntent() {
   clearUpgradeIntent();
   resuming = null;
+  retryAfter = false;
   disarmReturn?.();
   if (installed) window.removeEventListener('motion:account-changed', onAccountChanged);
   installed = false;
