@@ -124,13 +124,22 @@ import type {
   GameShareSnapshotPort,
   GameTemplateCatalogPort,
 } from '../services/game-ports.ts';
+import { GameBundleFiles } from '../services/game-bundle-files.ts';
+import { GameWebPublishService } from '../services/game-web-publish.ts';
+import { WechatCredentialCipher } from '../services/wechat-credentials.ts';
+import { WechatCloudPublishService } from '../services/wechat-cloud-publish.ts';
+import { WechatPublishStore } from '../services/wechat-publish-store.ts';
+import { wechatPublishRoutes } from '../routes/games/wechat-publish.ts';
+import { pgGamePublications } from '../services/game-publication-store.ts';
+import { fleetRetireWorkspace } from '../../gateway/cloud/shelf/retire.ts';
+import { publicGameRoutes, gamePublicationRoutes, gameRequestContext } from '../routes/games/publication.ts';
 import {
   CatalogGameTemplateSearchPort,
   CloudUserGameProjectReadPort,
   GameSearchService,
 } from '../services/game-search-service.ts';
 import { ShelfGameSource } from '../services/shelf-game-source.ts';
-import { createGameShelfClient } from '../../gateway/cloud/shelf/client.ts';
+import { gameShelf } from '../../gateway/cloud/shelf/client.ts';
 import { PREVIEW_BRIDGE_ASSET_RE, PREVIEW_BRIDGE_PATH } from '../studio/engine/preview-bridge.ts';
 import { BROWSER_EXPORT_VENDOR_PATH } from '../studio/routes/preview.ts';
 import { isAssetLease, renewAssetLease, resolveAssetWorkspace } from '../auth/preview-asset-lease.ts';
@@ -477,6 +486,7 @@ export interface CreateApiAppDeps {
   readonly checkStorageHealth?: () => Promise<boolean>;
   readonly gameInteractionStore?: GameInteractionStore;
   readonly gameContentSources?: readonly GamePlayContentSource[];
+  readonly wechatCiRunner?: import('../services/wechat-ci-runner.ts').WechatCiRunner;
   readonly gameProjectReadPort?: GameProjectReadPort;
   readonly gameShareSnapshotPort?: GameShareSnapshotPort;
   readonly gameSearchTemplateCatalog?: GameTemplateCatalogPort;
@@ -2325,9 +2335,39 @@ export function createApiApp(deps: CreateApiAppDeps): {
   });
   const mediaJobs = createCloudMediaJobsPort({ db, queues, eventBus, assets, cloudTracking });
 
+  const previewTokenSecret = resolvePreviewTokenSecret(config);
+  const defaultGameTemplatesRoot = path.join(runtimeRoot, 'templates', 'games');
+  const prismTemplateDirOverride = runtimeEnv.get('prismTemplateDir')?.trim() || '';
+  const effectiveGameTemplatesRoot = prismTemplateDirOverride || defaultGameTemplatesRoot;
+  const prismEnvActive = Boolean(
+    !prismTemplateDirOverride && runtimeEnv.raw('prismEnv')?.trim(),
+  );
+  const resolveGameTemplateRoot = createGameTemplateRootResolver({
+    fallbackRoot: defaultGameTemplatesRoot,
+  });
+  // Cloud workspace games keep their files in Shelf when it is configured (OPEND-6092).
+  const shelfForGames = isCloudBridgeEnabled(config) ? gameShelf() : null;
+  const bundleFiles = config.APP_DATA_DIR ? new GameBundleFiles(config.APP_DATA_DIR, shelfForGames) : null;
+  const shelfGames = bundleFiles && config.APP_DATA_DIR
+    ? new ShelfGameSource({ dataDir: config.APP_DATA_DIR, shelf: shelfForGames, files: bundleFiles,
+        getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config)).getShelfBinding(owner, gameId),
+      })
+    : null;
+  const shareOrigin = new URL(config.WEB_PUBLISH_PUBLIC_ORIGIN ?? config.APP_GAME_PREVIEW_ORIGIN ?? config.PREVIEW_PUBLIC_ORIGIN ?? config.APP_PUBLIC_ORIGIN);
+  const publication = bundleFiles && shelfGames ? new GameWebPublishService({
+    projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: pgGamePublications(db),
+    origin: shareOrigin.origin, retire: fleetRetireWorkspace(),
+  }) : undefined;
+  const wechatPublish = bundleFiles && shelfGames ? new WechatCloudPublishService({
+    projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: new WechatPublishStore(db),
+    runner: deps.wechatCiRunner, cipher: new WechatCredentialCipher(config), egressIp: config.WECHAT_EGRESS_IP,
+  }) : undefined;
+  const mcpCapabilities = wechatPublish
+    ? { ...cloudPhase1McpCapabilities, tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, true).map(tool => tool.name) }
+    : cloudPhase1McpCapabilities;
   const mcpDispatcher = new McpToolDispatcher(
     config,
-    createMcpDomainPorts({
+    { ...createMcpDomainPorts({
       db, storage,
       config,
       runtimeRoot,
@@ -2344,29 +2384,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
       importAssets,
       gateway,
       mediaJobs,
-    }),
+    }), gamePublication: publication, wechatPublish },
     { cloudTracking },
   );
 
-  const previewTokenSecret = resolvePreviewTokenSecret(config);
-  const defaultGameTemplatesRoot = path.join(runtimeRoot, 'templates', 'games');
-  const prismTemplateDirOverride = runtimeEnv.get('prismTemplateDir')?.trim() || '';
-  const effectiveGameTemplatesRoot = prismTemplateDirOverride || defaultGameTemplatesRoot;
-  const prismEnvActive = Boolean(
-    !prismTemplateDirOverride && runtimeEnv.raw('prismEnv')?.trim(),
-  );
-  const resolveGameTemplateRoot = createGameTemplateRootResolver({
-    fallbackRoot: defaultGameTemplatesRoot,
-  });
-  // Cloud workspace games keep their files in Shelf when it is configured (OPEND-6092).
-  const shelfForGames = isCloudBridgeEnabled(config) ? createGameShelfClient() : null;
-  const shelfGames = shelfForGames && config.APP_DATA_DIR
-    ? new ShelfGameSource({
-        dataDir: config.APP_DATA_DIR,
-        shelf: shelfForGames,
-        getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config)).getShelfBinding(owner, gameId),
-      })
-    : null;
   const templateGames = new BuiltinTemplateGameSource({
     templatesRoot: effectiveGameTemplatesRoot,
     resolveTemplatesRoot: resolveGameTemplateRoot,
@@ -2387,7 +2408,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     previewOrigin: config.PREVIEW_PUBLIC_ORIGIN,
     projects: deps.gameProjectReadPort ?? shelfGames ?? undefined,
     draftPolicy: shelfGames && gameContentSources.includes(shelfGames) ? 'owner-only' : undefined,
-    shares: deps.gameShareSnapshotPort,
+    shares: deps.gameShareSnapshotPort ?? publication,
   });
   const gameSearchTemplates: GameTemplateCatalogPort =
     deps.gameSearchTemplateCatalog ??
@@ -2517,6 +2538,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
 
   const app = new Hono<AuthEnv>();
 
+  app.use('/mcp', gameRequestContext);
+  app.use('/motion-api/phase1/call', gameRequestContext);
+
   app.onError((error, c) => {
     const auth = c.get('auth') as AuthContext | undefined;
     if (isCloudError(error)) {
@@ -2568,6 +2592,19 @@ export function createApiApp(deps: CreateApiAppDeps): {
   });
 
   // -------------------------------------------------------------------------
+  // Handle public games before session resolution, including when development shares the app host.
+  app.use('*', async (c, next) => {
+    const incoming = normalizeHostForOrigin(resolveIncomingRequestHost(c.req.raw, config.TRUST_PROXY_HOPS), shareOrigin);
+    const shareHost = incoming === shareOrigin.host.toLowerCase();
+    if (c.req.path.startsWith('/share/game/')) {
+      if (!shareHost || !publication) return c.notFound();
+    } else if (shareHost && shareOrigin.host !== appOriginUrl.host && shareOrigin.host !== previewOriginUrl?.host) {
+      return c.notFound();
+    }
+    return next();
+  });
+  if (publication) app.route('/share/game', publicGameRoutes(publication, appOriginUrl.origin));
+
   // 0. Cookie-less Preview Subdomain Isolation Middleware (c5)
   //    Active whenever PREVIEW_PUBLIC_ORIGIN is configured on a distinct host.
   //    Never reads or sets session cookies; blocks all API/Auth/MCP/mutating routes.
@@ -2724,7 +2761,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const runtimeProductId = config.APP_PRODUCT;
   const externalMcpCapabilities = runtimeProductId === 'opengame'
     ? { available: false, tools: [] }
-    : cloudPhase1McpCapabilities;
+    : mcpCapabilities;
 
   const checkReadiness = async () => {
     const errors: string[] = [];
@@ -2918,7 +2955,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       patEnabled: true,
       authorizationServerUrl: oauth21.issuer,
       resourceMetadataUrl: oauth21.resourceMetadataUrl,
-      tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN).map(tool => ({ name: tool.name, description: tool.description })),
+      tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, Boolean(wechatPublish)).map(tool => ({ name: tool.name, description: tool.description })),
     });
 
   app.get('/motion-api/integration', authWithWelcome, (c) => {
@@ -3300,6 +3337,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const gamesRouter = createGamesRouter({
     interactions: gameInteractions,
     play: gamePlay,
+    publication,
     search: gameSearch,
     requireAuth: authWithWelcome,
     optionalAuth: optionalGameAuth(authWithWelcome),
@@ -3315,6 +3353,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // Mount under both `/motion-api/games` (current Studio calls) and `/cloud-api/games`
   // (platform-neutral prefix, OPEND-5964) before `CLOUD_BRIDGE_ROUTES` so play routes
   // stay stateless and cookie-isolated while unowned catalog/project routes fall through.
+  const wechatRouter = wechatPublishRoutes(wechatPublish, authWithWelcome);
+  app.route('/motion-api/publish/wechat', wechatRouter);
+  app.route('/cloud-api/publish/wechat', wechatRouter);
+  if (publication) app.route('/motion-api/web-publish/game', gamePublicationRoutes(publication, authWithWelcome));
   app.route('/motion-api/games', gamesRouter);
   app.route('/cloud-api/games', gamesRouter);
 

@@ -16,6 +16,7 @@ vi.mock('../motion/reporting', async importOriginal => {
 });
 
 import { I18nProvider } from '../i18n/I18n';
+import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { publishAccountAttribution } from '../motion/pageTracking';
 import { buildShareOnXUrl, WebPublishPopover } from './WebPublishPopover';
 
@@ -55,6 +56,7 @@ afterEach(async () => {
   }
   container?.remove();
   container = null;
+  setCachedCloudDisklessMode(null);
   vi.restoreAllMocks();
 });
 
@@ -468,6 +470,32 @@ it('displays pack optimization summary badge when game bundle reduces file count
   expect(optSummary?.textContent).toContain('Optimized · 1,084 → 24 files');
   expect(optSummary?.textContent).toContain('Saved 4.8 MB');
   expect(popover.textContent).toContain('24 files');
+});
+
+it('publishes with the hosted web session and refreshes an outdated game without desktop account calls', async () => {
+  setCachedCloudDisklessMode(true);
+  const url = 'https://preview.games.test/share/game/slug/index.html';
+  const publication = { url, status: 'published', filePath: 'index.html', sourceRevision: '2' };
+  const methods: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    expect(String(input)).toBe('/motion-api/web-publish/game/game-1');
+    expect(init?.credentials).toBe('same-origin');
+    methods.push(init?.method ?? 'GET');
+    if (init?.method === 'POST') expect(JSON.parse(String(init.body)).revision).toBe('2');
+    return jsonResponse(init?.method === 'POST' ? { publication, deployment: publication, url, updated: true }
+      : { active: publication, accountSignedIn: true, publications: [publication], freshness: 'outdated' });
+  }));
+  await act(async () => root!.render(
+    <I18nProvider initialLocale="en"><WebPublishPopover targetKind="game" targetId="game-1" revision="2" autoOpen /></I18nProvider>,
+  ));
+  await flushUi();
+  expect(document.body.textContent).toContain('Changes pending');
+  const update = [...document.body.querySelectorAll('button')].find(button => button.textContent?.includes('Update live link'));
+  expect(update).toBeTruthy();
+  await act(async () => update!.click());
+  await flushUi();
+  expect(document.body.textContent).toContain('Up to date');
+  expect(methods).toEqual(['GET', 'POST']);
 });
 
 it('does not claim clipboard success when async post-publish copy is rejected, shows confirmation state with manual copy and Share on X, and reports real copy outcome', async () => {

@@ -1,3 +1,4 @@
+import { isolatedPreviewOrigin } from '../../player/lib/previewLease';
 import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import { readSwrCache, writeSwrCache } from '../swrCache';
 import { apiUrl } from '../../../../shared/api-paths';
@@ -182,7 +183,20 @@ export function prefetchGameFrameUrl(id: string, options?: { warm?: boolean }): 
   void fetchPreviewOrigin(id, false);
 }
 
-export async function resolveGameFrameUrl(id: string, path: string) {
+export async function resolveGameFrameUrl(id: string, path: string, revision?: string) {
+  if (revision && getCachedCloudDisklessMode()) {
+    const original = new URL(path, window.location.href);
+    const result = await motionApi<{ url: string; revision: string }>(
+      `/games/${encodeURIComponent(id)}/preview-url?revision=${encodeURIComponent(revision)}&kind=project`,
+    );
+    const signed = new URL(result.url, window.location.origin);
+    const configuredOrigin = isolatedPreviewOrigin();
+    if (result.revision !== revision || (signed.origin !== window.location.origin && signed.origin !== configuredOrigin)) {
+      throw new Error('The selected game revision is unavailable. Select an available revision and retry.');
+    }
+    original.searchParams.forEach((value, key) => signed.searchParams.set(key, value));
+    return signed.origin === window.location.origin ? signed.pathname + signed.search : signed.href;
+  }
   try {
     const originHref = await fetchPreviewOrigin(id);
     return applyPreviewOrigin(originHref, path);

@@ -1,3 +1,5 @@
+import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
+import { downloadPackage } from './gamePackage';
 import { Button } from 'open-design-ui/button';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useI18n } from '../../i18n/I18n';
@@ -12,7 +14,7 @@ import { ENABLED_PUBLISH_PLATFORMS, GAME_PUBLISH_PLATFORMS, sessionPublishPlatfo
 import { PLAYABLE_NETWORKS, type PlayableNetworkId } from './playableNetworks';
 import { ChoiceTiles } from '../../components/ui/ChoiceTiles';
 import { PlatformIcon } from '../../../../packages/design-system/react/PlatformIcon';
-import { CompactLink, WechatProgress } from './WechatProgress';
+import { CompactLink, OpenDesignProgress, WechatProgress } from './WechatProgress';
 import { PlatformStepFlow } from './PlatformStepControls';
 import { useOpenDesignPublishSignIn } from './useOpenDesignPublishSignIn';
 import { reportGamePublishClick } from './gamePublishTracking';
@@ -160,6 +162,23 @@ export function GamePublishPanel({
       <>
         <Button variant="plain" type="button" className="om-gp-secondary" onClick={close}>{t('Hide for now')}</Button>
         <span className="om-gp-spacer" />
+      </>
+    );
+  } else if (getCachedCloudDisklessMode() && platform?.id === 'taptap' && session.view !== 'list') {
+    head = header(platform.name, { label: t('Platforms'), onClick: () => gamePublishActions.showList(artifactId) });
+    const download = async (target: 'taptap' | 'taptap-store') => {
+      const result = await gamePublishActions.buildPackage(artifactId, target);
+      if (result) downloadPackage(result);
+    };
+    body = (
+      <>
+        <div className="om-gp-inline-row">
+          <Button variant="plain" type="button" className="om-gp-secondary" disabled={session.package?.state === 'building'} onClick={() => void download('taptap')}>{t('Download H5 package')}</Button>
+          <Button variant="plain" type="button" className="om-gp-secondary" disabled={session.package?.state === 'building'} onClick={() => void download('taptap-store')}>{t('Download store art')}</Button>
+        </div>
+        {session.package?.state === 'building' && <p role="status">{t('Building the package')}</p>}
+        {session.package?.error && <p role="alert" className="om-gp-error">{session.package.error}</p>}
+        <OpenDesignProgress session={session} onNotify={onNotify} />
       </>
     );
   } else if (session.view === 'list' || !platform) {

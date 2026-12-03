@@ -141,6 +141,8 @@ export type SuperAgentBrowserAnnotation = {
 export type SuperAgentResourceAttachment = {
   id: string;
   kind: SuperAgentResourceKind;
+  /** A game attachment selected for a TapTap publish turn. versionId pins the game files. */
+  publishTarget?: 'taptap';
   title: string;
   subtitle?: string;
   playableAd?: boolean;

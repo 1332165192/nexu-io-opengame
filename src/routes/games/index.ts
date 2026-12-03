@@ -9,7 +9,11 @@ import { createGameInteractionRoutes } from './interactions.ts';
 import { createGamePlayRoutes, type GamePlayRoutesLogger } from './play.ts';
 import { createGameSearchRoutes } from './search.ts';
 
+import { gameFileRoutes, gameRequestContext } from './publication.ts';
+import type { GameWebPublishService } from '../../services/game-web-publish.ts';
+
 export interface GamesRouterDeps {
+  readonly publication?: GameWebPublishService;
   readonly play: GamePlayService;
   readonly interactions?: GameInteractionService;
   readonly search?: GameSearchService;
@@ -51,6 +55,8 @@ export function createGamesRouter(deps: GamesRouterDeps): Hono<AuthEnv> {
     return c.json({ code: 'INTERNAL_ERROR', error: 'Internal server error' }, 500);
   });
 
+  router.use('*', gameRequestContext);
+  if (deps.publication) router.route('/', gameFileRoutes(deps.publication, deps.requireAuth));
   if (deps.search) {
     router.route(
       '/',

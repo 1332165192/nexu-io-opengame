@@ -6,6 +6,7 @@
  * instructions, the resource manifest, browser annotations) are not forwarded: they name local tools and
  * paths that do not exist in the Pilot sandbox.
  */
+import type { PilotTurn } from './sessions.ts';
 import type { GameCard } from '../../../shared/game-contract.ts';
 
 /** Upper bound for the game context block, in UTF-8 bytes. */
@@ -80,11 +81,20 @@ function stripJsonNul(value: Record<string, unknown>): Record<string, unknown> {
   );
 }
 
+/** A publish turn operates on the selected artifact without delivering a new game revision. */
+export function taptapTurnAttachment(turn: PilotTurn, gameId?: string) {
+  if (!gameId) return undefined;
+  return turn.chat.messages.find(item => item.id === turn.turnUserMessageId)?.attachments?.find(item =>
+    item.kind === 'game-project' && item.id === gameId && item.publishTarget === 'taptap');
+}
+
 export type PilotInputParts = {
   /** The user's message exactly as sent. */
   text: string;
   /** The turn's attachment list (OPEND-6095); omitted when the turn has none. */
   attachments?: string;
+  /** Server-generated instructions for this publish turn. */
+  publishInstructions?: string;
   /** The conversation's game; omitted when the conversation has none. */
   game?: PilotGame | null;
   /** Summary of the earlier conversation; only for a new Pilot session. */
@@ -92,10 +102,11 @@ export type PilotInputParts = {
 };
 
 /** The text sent as one Pilot input. */
-export function buildPilotInput({ text, attachments, game, summary }: PilotInputParts): string {
+export function buildPilotInput({ text, attachments, game, publishInstructions, summary }: PilotInputParts): string {
   const blocks = [stripNul(text)];
   if (attachments) blocks.push(stripNul(attachments));
   if (game) blocks.push(formatGameContext(game));
+  if (publishInstructions) blocks.push(stripNul(publishInstructions));
   const history = stripNul(summary ?? '').trim();
   if (history) {
     blocks.push(wrap(HISTORY_TAG, `Earlier messages in this conversation were compacted into this summary:\n${history}`));

@@ -607,7 +607,7 @@ export function SuperAgentWorkspace({
   const cloud = useCloudDisklessMode();
   const { toasts, showToast, dismissToast } = useToast();
   const { data: agentDir, refresh: refreshAgents } = useLocalAgents();
-  const { data: runtimesDir, refresh: refreshRuntimes } = useAgentRuntimes();
+  const { data: runtimesDir, error: runtimesError, refresh: refreshRuntimes } = useAgentRuntimes();
   const launchHostAgent = useLaunchHostAgent();
   const agents = agentDir?.agents ?? [];
 
@@ -760,8 +760,8 @@ export function SuperAgentWorkspace({
   previewArtifactsRef.current = previewArtifacts;
   const previewArtifactIdsRef = useRef<Set<string>>(new Set());
   const localPreviewArtifactIds = useMemo(
-    () => new Set(previewArtifacts.map(item => item.id)),
-    [previewArtifacts],
+    () => new Set(previewArtifacts.filter(item => item.kind !== 'game-project' || !activeChat?.artifacts.some(artifact => artifact.id === item.id)).map(item => item.id)),
+    [previewArtifacts, activeChat?.artifacts],
   );
   const activeChatRunning = activeChat?.state === 'running' || activeChat?.state === 'waiting';
   const gameEdit = useMemo(
@@ -2697,7 +2697,10 @@ export function SuperAgentWorkspace({
     if (!active || !pendingAutoSend || sending) return;
     const { payload } = pendingAutoSend;
     const existingChatId = payload.existingChatId;
-    if (!existingChatId && !agentsLoaded) return;
+    const publishArtifactId = payload.attachments?.some(item => item.publishTarget === 'taptap')
+      ? payload.initialArtifact?.id : undefined;
+    const needsCloudRuntime = publishArtifactId && getCachedCloudDisklessMode() && !runtimesDir && !runtimesError;
+    if (!existingChatId && ((!agentsLoaded && !runtimesError) || needsCloudRuntime)) return;
     // The default-Agent and runtime effects may have just queued a new engine in this same commit
     // (including the fallback for a Bridge or hosted runtime that cannot run the pick); send once it lands.
     const targetRuntime = availableRuntimes.find(item => item.id === (selection.runtimeId ?? LOCAL_DIRECT_RUNTIME_ID));
@@ -2756,6 +2759,7 @@ export function SuperAgentWorkspace({
         })
           .then(created => {
             applyChatSnapshot(created.conversation, true);
+            if (publishArtifactId) bindGamePublishChatIfUnbound(publishArtifactId, created.conversation.id);
             if (created.conversation.artifacts.length > 0) setViewerOpen(true);
             onChatIdChange(created.conversation.id, true);
           })
@@ -2787,6 +2791,7 @@ export function SuperAgentWorkspace({
 
         if (target.id !== activeChat?.id) {
           applyChatSnapshot(target, true);
+          if (publishArtifactId) bindGamePublishChatIfUnbound(publishArtifactId, target.id);
           if (target.artifacts.length > 0) setViewerOpen(true);
           onChatIdChange(target.id, true);
         }
@@ -2843,6 +2848,7 @@ export function SuperAgentWorkspace({
     agentDir,
     agents,
     runtimesDir,
+    runtimesError,
     agentStatus.ready,
     activeChat,
     launchHostAgent,

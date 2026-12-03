@@ -5,7 +5,7 @@ import * as schema from './schema/index.ts';
 const { Pool } = pg;
 
 export type DbSchema = typeof schema;
-export type Database = NodePgDatabase<DbSchema>;
+export type Database = NodePgDatabase<DbSchema> & { $client: pg.Pool };
 export type DbTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 export type DbExecutor = Database | DbTransaction;
 

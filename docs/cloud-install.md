@@ -11,6 +11,16 @@ OpenMotion runs as a hosted **Streamable HTTP MCP** service with **OAuth 2.1** a
 > - When reading the unrendered source file directly from GitHub (the `ORIGIN` placeholder has not been expanded yet) and the user has not specified a staging, test, or self-hosted origin, fetch `https://releases.open-design.ai/open-motion/desktop/config/stable.json` and read `payload.studioUrl` as `<ORIGIN>`, then fetch `<ORIGIN>/install.md` (or substitute `<ORIGIN>` for the placeholder everywhere below).
 > - If the user explicitly asks to connect to a staging, test, or self-hosted origin, substitute that exact origin everywhere below. Never guess a host URL or silently switch environments.
 
+## Game sharing
+
+For an owned game, call `openmotion_assets_use` with `action="web_publish"` and a `webPublish` object containing `targetKind="game"`, `targetId` and `command`. Use `files` with an optional `revision` for the directory and an authenticated ZIP download URL (64 MiB maximum). Use `status` for freshness, `publish` to freeze the latest playable revision, and `unpublish` to disable the public URL. With `command="publish"`, `deployMode="resume"` reopens the frozen revision and `new_link` replaces its URL.
+
+### WeChat Mini Game publishing
+
+Open an owned game in Studio and choose **Publish → WeChat Mini Game**. Select the upload key in Studio. An authorized Agent can read the same progress with `openmotion_game_wechat` using `id` and `action="status"`. Ask for approval of the version before uploading. If WeChat disconnects during upload, check Development versions in the WeChat console and reconcile the outcome with `confirm_upload`.
+
+Configure `APP_DATA_DIR` and apply migration `0008_wechat_cloud_publish`. Set the same `WECHAT_CREDENTIAL_ENCRYPTION_KEY` on every API replica using a secret generated from at least 32 random bytes. Keep the secret available when restoring the database. Replacing it requires re-encrypting saved keys or asking their owners to save them again. A deterministic fallback is available outside production with development authentication enabled. Set `WECHAT_EGRESS_IP` to the cluster's fixed outbound IP when available. The IP check contacts WeChat and uses its observed address when a rejection includes one.
+
 ## Agent rules
 
 1. **Derive `LANG` first** from the user's latest message (supported: `zh`, `en`, `ja`, `ko`, `fr`, `es`, `pt`; normalize `zh-CN` → `zh`, default `en`).

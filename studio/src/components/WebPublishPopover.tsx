@@ -11,7 +11,8 @@ import type {
 } from '../../../shared/web-publish';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
-import { useAccountSummary } from '../motion/AccountSettings';
+import { useCloudDisklessMode } from '../utils/cloudRuntime';
+import { buildLoginUrl, useAccountSummary } from '../motion/AccountSettings';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { notifyProvidersChanged } from '../motion/useProviderDirectory';
 import { publishAccountAttribution } from '../motion/pageTracking';
@@ -30,6 +31,7 @@ export interface WebPublishPopoverProps {
   embedUrl?: string;
   title?: string;
   revisionKey?: string;
+  revision?: string;
   compact?: boolean;
   lazy?: boolean;
   disabled?: boolean;
@@ -131,6 +133,7 @@ export function WebPublishPopover({
   embedUrl,
   title,
   revisionKey,
+  revision,
   compact = false,
   lazy = false,
   disabled = false,
@@ -163,11 +166,14 @@ export function WebPublishPopover({
     openRef.current = next;
     setOpenState(next);
   }, [targetKind]);
-  const { account, refresh: refreshAccount, setAccount } = useAccountSummary({ eager: !lazy });
+  const hosted = useCloudDisklessMode();
+  const cloudGame = hosted && targetKind === 'game';
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const { account, refresh: refreshAccount, setAccount } = useAccountSummary({ eager: !lazy, enabled: !cloudGame });
   const publishHookId = targetKind === 'game' ? 'game_publish_signin' as const : 'cloud_share_signin' as const;
   const [status, setStatus] = useState<WebPublishStatusResponse | null>(null);
   const resolvedAccountState: AccountSummary['state'] | undefined =
-    account?.state ?? status?.accountState ?? (status ? (status.accountSignedIn ? 'signed-in' : 'signed-out') : undefined);
+    cloudGame ? (sessionExpired ? 'signed-out' : 'signed-in') : account?.state ?? status?.accountState ?? (status ? (status.accountSignedIn ? 'signed-in' : 'signed-out') : undefined);
   const accountStateRef = useRef<AccountSummary['state'] | undefined>(resolvedAccountState);
   accountStateRef.current = resolvedAccountState;
   const reportPublish = useCallback((action: 'publish' | 'resume' | 'new_link' | 'stop' | 'copy_link' | 'sign_in', outcome: 'success' | 'failure' | 'cancelled',
@@ -236,12 +242,14 @@ export function WebPublishPopover({
         refresh: refreshRemote,
       });
       if (requestGeneration !== statusGenerationRef.current) return;
+      setSessionExpired(false);
       setStatus(next);
       if (refreshRemote && !options.silent && next.refreshFailed) {
         onNotifyRef.current?.(t('Could not refresh play stats. Showing last known data.'), 'error');
       }
     } catch (err) {
       if (requestGeneration !== statusGenerationRef.current) return;
+      setSessionExpired(err instanceof WebPublishApiError && err.status === 401);
       if (!options.silent) {
         const msg = formatPublishError(err, t('Could not check share status'), t);
         if (refreshRemote) onNotifyRef.current?.(msg, 'error');
@@ -260,9 +268,9 @@ export function WebPublishPopover({
       autoRefreshedKeyRef.current = null;
       return;
     }
-    void refreshAccount();
+    if (!cloudGame) void refreshAccount();
     void refreshStatus(false);
-  }, [open, targetId, filePath, revisionKey, refreshAccount, refreshStatus]);
+  }, [cloudGame, open, targetId, filePath, revisionKey, refreshAccount, refreshStatus]);
 
   const copyUrl = useCallback(async (url: string, notifyUser = true) => {
     let copiedLink = false;
@@ -321,6 +329,7 @@ export function WebPublishPopover({
         sourcePath,
         embedUrl,
         deployMode: op,
+        ...(cloudGame && revision ? { revision } : {}),
         name: title,
       });
       statusGenerationRef.current += 1;
@@ -333,7 +342,7 @@ export function WebPublishPopover({
           targetKind,
           targetId,
           published.publication,
-          published.publication.contentFingerprint ? 'fresh' : (prev?.freshness ?? 'unknown'),
+          cloudGame && op !== 'resume' ? 'current' : published.publication.contentFingerprint ? 'fresh' : (prev?.freshness ?? 'unknown'),
         ),
       );
 
@@ -356,7 +365,8 @@ export function WebPublishPopover({
       const errorKind = webPublishErrorKind(err);
       reportPublish(op, 'failure', { error_kind: errorKind });
       if (errorKind === 'auth_required') {
-        void refreshAccount();
+        if (cloudGame) setSessionExpired(true);
+        else void refreshAccount();
       }
       if (errorKind === 'conflict') {
         void refreshStatus(false);
@@ -364,10 +374,11 @@ export function WebPublishPopover({
     } finally {
       setActiveOp(null);
     }
-  }, [activeOp, copyUrl, currentTargetKey, embedUrl, filePath, onNotify, refreshAccount, refreshStatus, reportPublish, sourcePath, t, targetId, targetKind, title]);
+  }, [cloudGame, revision, activeOp, copyUrl, currentTargetKey, embedUrl, filePath, onNotify, refreshAccount, refreshStatus, reportPublish, sourcePath, t, targetId, targetKind, title]);
 
   // Automatically continue deploying as soon as an in-popover OpenDesign sign-in completes for this exact target.
   useEffect(() => {
+    if (cloudGame) return;
     const nextState = account?.state;
     const prevState = prevAccountStateRef.current;
     prevAccountStateRef.current = nextState;
@@ -381,9 +392,13 @@ export function WebPublishPopover({
         void refreshStatus(false);
       }
     }
-  }, [account?.state, currentTargetKey, open, refreshStatus, runMutation]);
+  }, [cloudGame, account?.state, currentTargetKey, open, refreshStatus, runMutation]);
 
   const handleAccountAction = async (action: 'login' | 'cancel') => {
+    if (cloudGame) {
+      window.location.assign(buildLoginUrl(undefined, { hookId: publishHookId }));
+      return;
+    }
     setAuthBusy(true);
     setError(null);
     const targetAtSignIn = currentTargetKey;
@@ -536,7 +551,7 @@ export function WebPublishPopover({
               {t('Changes pending')}
             </span>
           )}
-          {isPublished && status?.freshness === 'fresh' && (
+          {isPublished && (status?.freshness === 'fresh' || status?.freshness === 'current') && (
             <span className="om-web-publish-freshness" data-state="fresh">
               {t('Up to date')}
             </span>
@@ -706,7 +721,7 @@ export function WebPublishPopover({
                 type="button"
                 className="om-button om-web-publish-full"
                 data-primary
-                disabled={mutating || loading || !prepublishEnabled}
+                disabled={mutating || loading || !prepublishEnabled || (cloudGame && !status)}
                 onClick={() => void runMutation('publish', true)}
               >
                 <RemixIcon

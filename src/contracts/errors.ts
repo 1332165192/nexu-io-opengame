@@ -16,6 +16,7 @@ export const CLOUD_ERROR_CODES = [
   'ASSET_NOT_FOUND',
   'ASSET_VERSION_UNAVAILABLE',
   'EXPORT_BUSY',
+  'GAME_LOCKED',
   'EXPORT_NOT_FOUND',
   'REQUEST_ID_CONFLICT',
   'INVALID_ARGUMENT',
@@ -106,6 +107,8 @@ export function defaultStatusForErrorCode(code: CloudErrorCode): number {
     case 'ASSET_VERSION_UNAVAILABLE':
     case 'EXPORT_NOT_FOUND':
       return 404;
+    case 'GAME_LOCKED':
+      return 423;
     case 'QUOTA_EXCEEDED':
     case 'RATE_LIMITED':
       return 429;
