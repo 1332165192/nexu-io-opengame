@@ -364,8 +364,9 @@ export async function syncHostedAccountAfterSignIn(): Promise<CloudAccountSummar
   }
 }
 
-export function useAccountSummary(options?: { eager?: boolean }) {
+export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean }) {
   const cloud = useCloudDisklessMode();
+  const enabled = options?.enabled ?? true;
   const eager = options?.eager ?? true;
   const [localAccount, setLocalAccount] = useState<CloudAccountSummary | null>(null), [error, setError] = useState(false);
   const hostedAccount = useSyncExternalStore(subscribeHostedAccount, () => hostedAccountSummary, () => null);
@@ -402,9 +403,18 @@ export function useAccountSummary(options?: { eager?: boolean }) {
       setError(true);
     }
   }, [cloud, setAccount, updateAccount]);
-  useEffect(() => { if (eager) void refresh(false, true); const update = () => void refresh(); window.addEventListener('motion:account-changed', update); return () => { request.current++; window.removeEventListener('motion:account-changed', update); }; }, [eager, refresh]);
   useEffect(() => {
-    if (account?.state !== 'authorizing') return;
+    if (!enabled) return;
+    if (eager) void refresh(false, true);
+    const update = () => void refresh();
+    window.addEventListener('motion:account-changed', update);
+    return () => {
+      request.current++;
+      window.removeEventListener('motion:account-changed', update);
+    };
+  }, [enabled, eager, refresh]);
+  useEffect(() => {
+    if (!enabled || account?.state !== 'authorizing') return;
     let reading = false;
     const readStatus = async () => {
       if (reading) return;
@@ -422,7 +432,7 @@ export function useAccountSummary(options?: { eager?: boolean }) {
       window.removeEventListener('focus', onReturn);
       document.removeEventListener('visibilitychange', onReturn);
     };
-  }, [account?.state, refresh]);
+  }, [enabled, account?.state, refresh]);
   return { account, error, refresh, setAccount };
 }
 type AccountAction = 'login' | 'logout' | 'cancel';

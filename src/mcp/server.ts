@@ -4,6 +4,7 @@ import {
   cloudMcpLocalMigrationInstructions,
   cloudMcpPostAuthorizationInstructions,
 } from '../../shared/integration.ts';
+import { wechatGameTool } from '../../shared/game-tools.ts';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
 import { finalVideoTool } from '../../shared/phase1-tools.ts';
 import { VERSION } from '../../shared/version.ts';
@@ -107,7 +108,8 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
     ? [...(templatePresentation ? [templatePresentation.tool] : []), finalVideoTool]
     : [];
 
-  const registry = createToolRegistry(cloudPhase1Tools(options.publicOrigin), 'phase1-cloud', extensions);
+  const gameTools = options.dispatcher.supportsWechatPublish ? [wechatGameTool] : [];
+  const registry = createToolRegistry(cloudPhase1Tools(options.publicOrigin), 'phase1-cloud', [...gameTools, ...extensions]);
   const envLine = `Connected cloud server origin: ${options.publicOrigin.replace(/\/+$/, '')} (workspace: ${options.auth.workspaceId}, auth: ${options.auth.authMode}).`;
   const instructions = [
     registry.instructions,

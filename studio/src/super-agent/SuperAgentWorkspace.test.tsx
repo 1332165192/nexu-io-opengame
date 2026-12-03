@@ -2295,6 +2295,86 @@ async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', loo
   return { render, panel, chatPath, linkedChat, onChatIdChange, lookupChat, loadLinkedChat, postToChat };
 }
 
+it('keeps the standalone TapTap preview and manual downloads with the new cloud conversation', async () => {
+  const shell = document.createElement('meta');
+  shell.name = 'openmotion-runtime';
+  shell.content = 'cloud-diskless';
+  document.head.append(shell);
+  onTestFinished(() => shell.remove());
+  resetGamePublishStore();
+  clearSuperAgentCache();
+  const game = {
+    id: 'cloud-taptap', title: 'Sky Runner', genre: 'casual', source: 'mine', status: 'ready',
+    orientation: 'landscape', cover: null, updatedAt: 'delivery-time',
+    playUrl: '/motion-api/games/cloud-taptap/play/index.html?revision=17',
+  };
+  const model = { id: 'provider/game', label: 'Game', default: true };
+  const agent = { id: 'pilot', label: 'Pilot', installed: true, auth: 'signed-in', models: [model] };
+  const chatPath = SUPER_AGENT_API + '/chats';
+  const chat: SuperAgentChat = { ...sampleChat, id: 'taptap-new', title: game.title, intent: 'game',
+    state: 'idle', artifacts: [], messages: [], approvals: [] };
+  const creates = vi.fn();
+  const turns = vi.fn();
+  const fallback = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith('/cloud-api/games?')) return Response.json({ games: [game], counts: { mine: 1 }, total: 1, nextOffset: null });
+    if (url === '/cloud-api/games') return Response.json({ games: [game] });
+    if (url === '/cloud-api/games/cloud-taptap/card') return Response.json(game);
+    if (url.includes('/preview-url?revision=17')) return Response.json({ revision: '17', url: '/motion-api/games/cloud-taptap/play/~t/pinned/index.html?rev=17' });
+    if (url.startsWith('/cloud-api/settings/agents')) return Response.json({ agents: [agent] });
+    if (url.startsWith('/cloud-api/agent-runtimes')) return Response.json({
+      deploymentMode: 'cloud', localDirectAvailable: false, defaultRuntimeId: 'service:pilot',
+      runtimes: [{ id: 'service:pilot', kind: 'remote-service', name: 'Cloud', status: 'online', agents: [agent], runnableAgentIds: ['pilot'] }],
+    });
+    if (url === '/motion-api/settings/account') return Response.json({ state: 'signed-out' });
+    if (url === chatPath && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body));
+      creates(body);
+      chat.artifacts = [body.initialArtifact];
+      chat.activeArtifactId = body.initialArtifact.id;
+      return Response.json({ conversation: chat });
+    }
+    if (url === chatPath + '/' + chat.id + '/turn') {
+      turns(JSON.parse(String(init?.body)));
+      return Response.json({ conversation: chat });
+    }
+    if (url === chatPath + '/' + chat.id) return Response.json({ conversation: chat });
+    return fallback(input, init);
+  };
+  const changeChat = vi.fn();
+  const render = (id: string | null) => act(async () => root.render(<I18nProvider initialLocale="en">
+    <SuperAgentWorkspace active chatId={id} requestedMode="game" requestedGameId={id ? null : game.id}
+      onChatIdChange={changeChat} onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()}
+      onOpenAsset={vi.fn()} onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()} />
+  </I18nProvider>));
+  await render(null);
+  const publish = () => container.querySelector<HTMLButtonElement>('.om-sa-publish-trigger');
+  await vi.waitFor(() => expect(publish()).toBeTruthy());
+  await act(async () => publish()!.click());
+  await act(async () => container.querySelector<HTMLElement>('[role="radio"][aria-label="TapTap"]')!.click());
+  await vi.waitFor(() => expect(turns).toHaveBeenCalledOnce());
+  expect(creates).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    title: game.title, runtimeId: 'service:pilot', initialArtifact: expect.objectContaining({
+      id: 'game:cloud-taptap', projectId: game.id, url: game.playUrl, title: game.title, revision: game.updatedAt,
+    }),
+  }));
+  expect(turns.mock.calls[0][0].attachments).toEqual([{ id: game.id, title: game.title, kind: 'game-project', publishTarget: 'taptap', versionId: '17' }]);
+  expect(changeChat).toHaveBeenCalledWith(chat.id, true);
+  await render(chat.id);
+  const panel = container.querySelector('aside[aria-label="Publish panel"]');
+  expect(panel?.textContent).toContain('Download H5 package');
+  expect(container.querySelector('iframe[src*="/play/~t/pinned/"]')).toBeTruthy();
+  expect(panel?.textContent).toContain('Download store art');
+  expect(gamePublishSessionFor('game:cloud-taptap')).toMatchObject({ chatId: chat.id, revision: '17', open: true });
+  const platforms = [...panel!.querySelectorAll('button')].find(button => button.textContent?.includes('Platforms'));
+  await act(async () => platforms!.click());
+  await act(async () => panel!.querySelector<HTMLElement>('[role="radio"][aria-label="TapTap"]')!.click());
+  await vi.waitFor(() => expect(turns).toHaveBeenCalledTimes(2));
+  expect(creates).toHaveBeenCalledOnce();
+  expect(turns.mock.calls[1][0]).toMatchObject({ followUpBehavior: 'queue', attachments: turns.mock.calls[0][0].attachments });
+});
+
 it('completes Douyin Mini Game publishing directly inside the right-hand panel without switching chats or posting turns', async () => {
   const { panel, onChatIdChange, lookupChat, loadLinkedChat, postToChat } = await openDouyinPublishPanel('linked');
   expect(lookupChat).not.toHaveBeenCalled();

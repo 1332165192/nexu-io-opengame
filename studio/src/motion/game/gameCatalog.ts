@@ -1,5 +1,5 @@
-import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import { isolatedPreviewOrigin } from '../../player/lib/previewLease';
+import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import { readSwrCache, writeSwrCache } from '../swrCache';
 import { apiUrl } from '../../../../shared/api-paths';
 import { compareGameCatalogOrder, gameGenreLabels, gameGenres, gameSettings, gameStyles, isListedGameTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCreated, type GameGenre, type GameRemixOptions, type GameSetting, type GameStyle, type GameTrailer, type GameHandoff } from '../../../../shared/game-contract';
@@ -426,8 +426,28 @@ export function prefetchGameFrameUrl(
 export async function resolveGameFrameUrl(
   id: string,
   path: string,
-  options?: { rev?: string; kind?: PreviewUrlKind; templatePublicationId?: string; forceRefresh?: boolean },
+  options?: {
+    rev?: string;
+    kind?: PreviewUrlKind;
+    templatePublicationId?: string;
+    forceRefresh?: boolean;
+    /** Cloud revision pin; resolved through the server-signed preview URL when available. */
+    revision?: string;
+  },
 ) {
+  if (options?.revision && getCachedCloudDisklessMode()) {
+    const original = new URL(path, window.location.href);
+    const result = await motionApi<{ url: string; revision: string }>(
+      `/games/${encodeURIComponent(id)}/preview-url?revision=${encodeURIComponent(options.revision)}&kind=project`,
+    );
+    const signed = new URL(result.url, window.location.origin);
+    const configuredOrigin = isolatedPreviewOrigin();
+    if (result.revision !== options.revision || (signed.origin !== window.location.origin && signed.origin !== configuredOrigin)) {
+      throw new Error('The selected game revision is unavailable. Select an available revision and retry.');
+    }
+    original.searchParams.forEach((value, key) => signed.searchParams.set(key, value));
+    return signed.origin === window.location.origin ? signed.pathname + signed.search : signed.href;
+  }
   try {
     const rev = options?.rev?.trim() || extractRevisionFromPath(path);
     const templatePublicationId = options?.templatePublicationId?.trim() || extractPublicationFromPath(path);

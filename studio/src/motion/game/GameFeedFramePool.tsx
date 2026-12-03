@@ -1,3 +1,4 @@
+import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import {
   useCallback,
   useEffect,
@@ -77,7 +78,7 @@ function buildSlotRawUrl(game: GameCard, reloadEpoch: number, startMuted: boolea
   const rev = encodeURIComponent(game.updatedAt || String(reloadEpoch));
   const mutedParam = startMuted ? '&audioStartMuted=1' : '';
   const path = gameTrialPath(game.id, game.templatePublicationId);
-  return `${path}${game.templatePublicationId ? '&' : '?'}rev=${rev}&r=${reloadEpoch}&gameStartup=1&omViewportGuard=1&audioBridge=1${mutedParam}`;
+  return `${path}${game.templatePublicationId ? '&' : '?'}${getCachedCloudDisklessMode() ? 'updatedAt' : 'rev'}=${rev}&r=${reloadEpoch}&gameStartup=1&omViewportGuard=1&audioBridge=1${mutedParam}`;
 }
 
 function resolveSlotOrientation(

@@ -1,3 +1,4 @@
+import type { WechatStepKey } from './wechatClient';
 /**
  * Publish targets for the game "Publish" wizard.
  *
@@ -450,3 +451,18 @@ export function storeLinkProblem(inputs: Record<string, string>): string | undef
   }
   return undefined;
 }
+
+export const WECHAT_STEPS: ReadonlyArray<{ key: WechatStepKey; name: string; later?: boolean; byUser?: boolean }> = [
+  { key: 'account', name: 'Mini Game account', byUser: true },
+  { key: 'appid', name: 'AppID' },
+  { key: 'key', name: 'Upload key' },
+  { key: 'ip', name: 'IP allowlist' },
+  { key: 'port', name: 'Port to Mini Game' },
+  { key: 'preview', name: 'Preview code' },
+  { key: 'upload', name: 'Upload' },
+  { key: 'testers', name: 'Trial version and testers', byUser: true },
+  { key: 'category', name: 'Service category', later: true, byUser: true },
+  { key: 'review', name: 'Review', later: true, byUser: true },
+  { key: 'filing', name: 'Filing (owner only)', later: true, byUser: true },
+  { key: 'release', name: 'Release on WeChat', later: true, byUser: true },
+];

@@ -126,7 +126,7 @@ export function createGamePlayRoutes(deps: GamePlayRoutesDeps): Hono<AuthEnv> {
   router.get('/:id/preview-url', maybeAuth, async (c, next) => {
     const auth = getOptionalAuth(c);
     const id = c.req.param('id') ?? '';
-    const rev = c.req.query('rev') || undefined;
+    const rev = c.req.query('revision') || c.req.query('rev') || undefined;
     const kind = parseOptionalKind(c.req.query('kind'));
     const pin = c.req.query('templatePublicationId');
     if (pin !== undefined && (!isGamePublicationId(pin) || kind && kind !== 'template')) {
@@ -261,7 +261,7 @@ export function createGamePlayRoutes(deps: GamePlayRoutesDeps): Hono<AuthEnv> {
         ifNoneMatch: c.req.header('if-none-match') ?? null,
         rangeHeader: c.req.header('range') ?? null,
         query: {
-          rev: reqUrl.searchParams.get('rev') || undefined,
+          rev: reqUrl.searchParams.get('revision') || reqUrl.searchParams.get('rev') || undefined,
           gameStartup: reqUrl.searchParams.get('gameStartup') === '1',
           omBridge: reqUrl.searchParams.get('omBridge'),
           audioBridge: reqUrl.searchParams.get('audioBridge') === '1',
@@ -276,7 +276,7 @@ export function createGamePlayRoutes(deps: GamePlayRoutesDeps): Hono<AuthEnv> {
         headers: served.headers,
       });
     } catch (error) {
-      if (!pin && shouldFallthrough(error, isolatedPreview)) {
+      if (!pin && !verifiedToken && !reqUrl.searchParams.has('revision') && !reqUrl.searchParams.has('rev') && shouldFallthrough(error, isolatedPreview)) {
         await next();
         return;
       }

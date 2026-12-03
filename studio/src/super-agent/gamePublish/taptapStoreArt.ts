@@ -14,7 +14,7 @@
  * POST /motion-api/games/:id/capture-screenshots { count: 3, orientation } →
  * { screenshots: Array<{ url: string; width: number; height: number }> }. When it exists, add the frames here.
  */
-import { formatBytes, zipStore, type GamePackageCheck, type GamePackageResult } from './gamePackage';
+import { gameReader, formatBytes, zipStore, type GamePackageCheck, type GamePackageResult } from './gamePackage';
 
 export const TAPTAP_ICON_SIZE = 512;
 export const TAPTAP_PROMO = { width: 1920, height: 1080 } as const;
@@ -32,6 +32,9 @@ export interface TaptapGameMeta {
 export type Rasterize = (source: ImageBitmap, width: number, height: number, type: 'image/png' | 'image/jpeg', quality?: number) => Promise<Blob>;
 
 export interface TaptapStoreArtInput {
+  revision?: string;
+  coverPath?: string;
+  fromInventory?: boolean;
   gameId: string;
   /** Title shown in the Studio; the game's own metadata wins when it has one. */
   gameTitle: string;
@@ -155,6 +158,24 @@ function storeText(meta: TaptapGameMeta, orientation?: 'portrait' | 'landscape')
   ].join('\n\n') + '\n';
 }
 
+async function revisionCover(gameId: string, revision: string | undefined, coverPath: string | undefined, fetchImpl: typeof fetch) {
+  const reader = gameReader(gameId, revision, fetchImpl);
+  const files = await reader.inventory();
+  // Metadata may name a relative asset or use the game's same-origin play route.
+  const play = new URL('/motion-api/games/' + encodeURIComponent(gameId) + '/play/', location.origin);
+  const ref = (coverPath || '').replace(/^\/(?:cloud-)?api\//, '/motion-api/');
+  const candidate = URL.canParse(ref, play) ? new URL(ref, play) : undefined;
+  const cover = files.find(({ path }) => path === coverPath)
+    ?? files.find(({ path }) => {
+      const encoded = path.split('/').map(encodeURIComponent).join('/');
+      return candidate?.origin === play.origin && candidate.pathname === play.pathname + encoded;
+    })
+    ?? files.find(file => file.path === 'assets/cover.png')
+    ?? files.find(file => /^(?:assets\/)?cover\.(?:png|jpe?g|webp)$/i.test(file.path));
+  if (!cover) throw new Error('No game cover in this revision. Add assets/cover.png and select the updated revision.');
+  return (await reader.readFile(cover.path)).blob();
+}
+
 /** Builds the TapTap store art zip: icon, 16:9 image and the store text. */
 export async function buildTaptapStoreArt(input: TaptapStoreArtInput): Promise<GamePackageResult> {
   const fetchImpl = input.fetchImpl ?? fetch;
@@ -164,50 +185,59 @@ export async function buildTaptapStoreArt(input: TaptapStoreArtInput): Promise<G
 
   let card: { title?: string; description?: string; cover?: string | null; orientation?: 'portrait' | 'landscape'; i18n?: Record<string, { title?: string; description?: string }> } = {};
   try {
-    const res = await fetchImpl(base, { cache: 'no-store' });
-    if (res.ok) card = await res.json();
+    const res = !input.fromInventory && await fetchImpl(base, { cache: 'no-store' });
+    if (res && res.ok) card = await res.json();
   } catch { /* fall back to the Studio title and the default cover path */ }
   const text = pickGameText(card, input.locale, input.gameTitle);
   const orientation = input.orientation ?? card.orientation;
   const meta: TaptapGameMeta = { ...text, orientation };
 
-  const coverUrl = card.cover && !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(card.cover)
-    ? (card.cover.startsWith('/') ? card.cover.replace(/^\/api\//, '/motion-api/') : `${base}/play/${card.cover}`)
-    : `${base}/play/assets/cover.png`;
-  const coverRes = await fetchImpl(coverUrl, { cache: 'no-store' });
-  if (!coverRes.ok) throw new Error('The game has no cover yet; capture one first');
-  const cover = await decode(await coverRes.blob());
+  let coverBlob: Blob;
+  if (input.fromInventory || input.revision) {
+    coverBlob = await revisionCover(input.gameId, input.revision, input.coverPath ?? card.cover ?? undefined, fetchImpl);
+  } else {
+    const coverUrl = card.cover && !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(card.cover)
+      ? (card.cover.startsWith('/') ? card.cover.replace(/^\/api\//, '/motion-api/') : `${base}/play/${card.cover}`)
+      : `${base}/play/assets/cover.png`;
+    const response = await fetchImpl(coverUrl, { cache: 'no-store' });
+    if (!response.ok) throw new Error('The game has no cover yet; capture one first');
+    coverBlob = await response.blob();
+  }
+  const cover = await decode(coverBlob);
+  try {
+    const icon = await rasterize(cover, TAPTAP_ICON_SIZE, TAPTAP_ICON_SIZE, 'image/png');
+    const edge = await (input.iconEdges ?? canvasIconEdges)(icon).catch((): IconEdge => 'art');
+    const promo = await underLimit(quality => rasterize(cover, TAPTAP_PROMO.width, TAPTAP_PROMO.height, 'image/jpeg', quality));
+    const files = [
+      { name: 'icon-512.png', data: new Uint8Array(await icon.arrayBuffer()) },
+      { name: 'promo-1920x1080.jpg', data: new Uint8Array(await promo.arrayBuffer()) },
+      { name: 'store-text.txt', data: storeText(meta, orientation) },
+    ];
+    const data = zipStore(files);
 
-  const icon = await rasterize(cover, TAPTAP_ICON_SIZE, TAPTAP_ICON_SIZE, 'image/png');
-  const edge = await (input.iconEdges ?? canvasIconEdges)(icon).catch((): IconEdge => 'art');
-  const promo = await underLimit(quality => rasterize(cover, TAPTAP_PROMO.width, TAPTAP_PROMO.height, 'image/jpeg', quality));
-  const files = [
-    { name: 'icon-512.png', data: new Uint8Array(await icon.arrayBuffer()) },
-    { name: 'promo-1920x1080.jpg', data: new Uint8Array(await promo.arrayBuffer()) },
-    { name: 'store-text.txt', data: storeText(meta, orientation) },
-  ];
-  const data = zipStore(files);
-
-  const badSymbols = taptapTitleProblem(meta.title);
-  const upscaled = cover.width < TAPTAP_PROMO.width || cover.height < TAPTAP_PROMO.height;
-  const checks: GamePackageCheck[] = [
-    icon.size > TAPTAP_IMAGE_LIMIT_BYTES
-      ? { label: 'Icon', value: '{size} · over 2 MB', vars: { size: formatBytes(icon.size) }, tone: 'fail' }
-      : edge !== 'art'
-        ? { label: 'Icon', value: ICON_EDGE_PROBLEM[edge], tone: 'warn', notice: true }
-        : { label: 'Icon', value: '{size} · 512 × 512 PNG, square corners, cover colour behind the art', vars: { size: formatBytes(icon.size) }, tone: 'ok' },
-    { label: '16:9 image', value: '{size} · 1920 × 1080 JPEG', vars: { size: formatBytes(promo.size) }, tone: promo.size <= TAPTAP_IMAGE_LIMIT_BYTES ? 'ok' : 'fail' },
-    { label: 'Name on the 16:9 image', value: 'TapTap asks for the game name to show clearly and no other slogans; check the cover', tone: 'warn', notice: true },
-    upscaled
-      ? { label: 'Cover', value: 'The cover is {width} × {height}; scaled up, so check it is sharp enough', vars: { width: cover.width, height: cover.height }, tone: 'warn', notice: true }
-      : { label: 'Cover', value: '{width} × {height}', vars: { width: cover.width, height: cover.height }, tone: 'ok' },
-    badSymbols.length
-      ? { label: 'Game name', value: 'TapTap does not allow {symbols} in the name', vars: { symbols: badSymbols.join(' ') }, tone: 'warn', notice: true }
-      : { label: 'Game name', value: '{title}', vars: { title: meta.title }, tone: 'ok' },
-    meta.description
-      ? { label: 'Description', value: 'Copied into store-text.txt; keep the key point in the first 50 characters', tone: 'ok' }
-      : { label: 'Description', value: 'The game has no description; write one in store-text.txt', tone: 'warn', notice: true },
-    { label: 'Screenshots', value: 'Not in this zip: the Agent takes {count} gameplay screenshots in the conversation', vars: { count: TAPTAP_SCREENSHOT_COUNT }, tone: 'ok' },
-  ];
-  return { fileName: `${input.slug}-taptap-store-art.zip`, bytes: data.length, checks, blob: new Blob([data], { type: 'application/zip' }) };
+    const badSymbols = taptapTitleProblem(meta.title);
+    const upscaled = cover.width < TAPTAP_PROMO.width || cover.height < TAPTAP_PROMO.height;
+    const checks: GamePackageCheck[] = [
+      icon.size > TAPTAP_IMAGE_LIMIT_BYTES
+        ? { label: 'Icon', value: '{size} · over 2 MB', vars: { size: formatBytes(icon.size) }, tone: 'fail' }
+        : edge !== 'art'
+          ? { label: 'Icon', value: ICON_EDGE_PROBLEM[edge], tone: 'warn', notice: true }
+          : { label: 'Icon', value: '{size} · 512 × 512 PNG, square corners, cover colour behind the art', vars: { size: formatBytes(icon.size) }, tone: 'ok' },
+      { label: '16:9 image', value: '{size} · 1920 × 1080 JPEG', vars: { size: formatBytes(promo.size) }, tone: promo.size <= TAPTAP_IMAGE_LIMIT_BYTES ? 'ok' : 'fail' },
+      { label: 'Name on the 16:9 image', value: 'TapTap asks for the game name to show clearly and no other slogans; check the cover', tone: 'warn', notice: true },
+      upscaled
+        ? { label: 'Cover', value: 'The cover is {width} × {height}; scaled up, so check it is sharp enough', vars: { width: cover.width, height: cover.height }, tone: 'warn', notice: true }
+        : { label: 'Cover', value: '{width} × {height}', vars: { width: cover.width, height: cover.height }, tone: 'ok' },
+      badSymbols.length
+        ? { label: 'Game name', value: 'TapTap does not allow {symbols} in the name', vars: { symbols: badSymbols.join(' ') }, tone: 'warn', notice: true }
+        : { label: 'Game name', value: '{title}', vars: { title: meta.title }, tone: 'ok' },
+      meta.description
+        ? { label: 'Description', value: 'Copied into store-text.txt; keep the key point in the first 50 characters', tone: 'ok' }
+        : { label: 'Description', value: 'The game has no description; write one in store-text.txt', tone: 'warn', notice: true },
+      { label: 'Screenshots', value: 'Not in this zip: the Agent takes {count} gameplay screenshots in the conversation', vars: { count: TAPTAP_SCREENSHOT_COUNT }, tone: 'ok' },
+    ];
+    return { fileName: `${input.slug}-taptap-store-art.zip`, bytes: data.length, checks, blob: new Blob([data], { type: 'application/zip' }) };
+  } finally {
+    cover.close?.();
+  }
 }

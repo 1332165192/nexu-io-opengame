@@ -1,3 +1,4 @@
+import { PublishError } from '../../shared/wechat-publish.ts';
 import { randomUUID } from 'node:crypto';
 import { installMotionComponent, listMotionComponents, type MotionComponentFiles } from '../services/motion-component-registry.ts';
 import { readFile } from 'node:fs/promises';
@@ -42,6 +43,8 @@ import {
 // ---------------------------------------------------------------------------
 
 export interface McpDomainPorts {
+  wechatPublish?: import('../services/wechat-cloud-publish.ts').WechatCloudPublishService;
+  gamePublication?: import('../services/game-web-publish.ts').GameWebPublishService;
   componentFiles?: MotionComponentFiles;
   projects?: {
     getProject(auth: AuthContext, args: Record<string, unknown>): Promise<Record<string, unknown>>;
@@ -244,8 +247,10 @@ export class McpToolDispatcher {
     this.config = config;
     this.ports = ports;
     this.cloudTracking = options?.cloudTracking;
-    this.phase1ByName = new Map(cloudPhase1Tools(config.APP_PUBLIC_ORIGIN).map(tool => [tool.name, tool]));
+    this.phase1ByName = new Map(cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, Boolean(ports.wechatPublish)).map(tool => [tool.name, tool]));
   }
+
+  get supportsWechatPublish() { return Boolean(this.ports.wechatPublish); }
 
   async dispatch(
     rawToolName: string,
@@ -356,7 +361,7 @@ export class McpToolDispatcher {
         };
       }
 
-      // 2. Domain tools (all 22 registered `openmotion_*` names).
+      // 2. Domain tools.
       const definition = this.phase1ByName.get(name);
       if (!definition) {
         throw new CloudError('NOT_FOUND', `MCP_TOOL_NOT_EXPOSED: ${rawToolName}`, {
@@ -481,6 +486,18 @@ export class McpToolDispatcher {
     const { auth } = ctx;
 
     switch (name) {
+      case 'openmotion_game_wechat': {
+        requireToolScopes(auth, [args.action === 'status' ? 'projects:read' : 'projects:write']);
+        if (!this.ports.wechatPublish) throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.');
+        try {
+          return await this.ports.wechatPublish.action(auth, args);
+        } catch (error) {
+          if (error instanceof PublishError) {
+            throw new CloudError('INVALID_ARGUMENT', error.message, { status: error.status, details: { legacyCode: error.code } });
+          }
+          throw new CloudError('SERVICE_UNAVAILABLE', 'WeChat publishing could not complete the request.');
+        }
+      }
       case 'openmotion_design_catalog': {
         requireToolScopes(auth, ['projects:read']);
         return handleStaticDesignCatalog(args);
@@ -778,6 +795,20 @@ export class McpToolDispatcher {
     compatAlias: boolean,
   ): Promise<Record<string, unknown>> {
     const action = String(args.action ?? '');
+
+    if (action === 'web_publish') {
+      const service = this.ports.gamePublication;
+      if (!service) throw new CloudError('SERVICE_UNAVAILABLE', 'Workspace game storage is unavailable.');
+      const input = args.webPublish as { targetId: string; command: string; deployMode?: 'publish' | 'resume' | 'new_link'; revision?: string };
+      if (input.command === 'status') return service.status(auth, input.targetId);
+      if (input.command === 'files') {
+        const game = await service.project(auth, input.targetId);
+        const url = new URL('/motion-api/games/' + encodeURIComponent(game.id) + '/export', this.config.APP_PUBLIC_ORIGIN);
+        if (input.revision) url.searchParams.set('revision', input.revision);
+        return { files: await service.files.list(game, input.revision), downloadUrl: url.href };
+      }
+      return service.change(auth, input.targetId, input.command === 'unpublish' ? 'stop' : input.deployMode ?? 'publish', input.revision);
+    }
 
     if (action === 'list_components') {
       requireToolScopes(auth, ['projects:read']);

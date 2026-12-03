@@ -220,7 +220,7 @@ function sanitizeRevisionToken(raw: string | undefined | null): string {
   return cleaned || 'v1';
 }
 
-async function resolveSafeDiskFile(rootDir: string, relativePath: string): Promise<string | null> {
+export async function resolveSafeDiskFile(rootDir: string, relativePath: string): Promise<string | null> {
   try {
     const rootInfo = await lstat(rootDir);
     if (rootInfo.isSymbolicLink()) {
@@ -613,6 +613,7 @@ export class GamePlayService {
     options: {
       auth: AuthContext | null;
       preferredKind?: GamePlayKind;
+      pinLatest?: boolean;
       revision?: string;
       previewToken?: GamePreviewTokenPayload | null;
     },
@@ -634,6 +635,7 @@ export class GamePlayService {
         const entry = await source.resolveEntry(gameId, {
           revision: options.revision ?? options.previewToken?.rev,
           auth: options.auth,
+          pinLatest: options.pinLatest,
           ...(token?.kind === 'project' && token.wid && token.uid ? { previewOwner: { workspaceId: token.wid, userId: token.uid } } : {}),
         });
         if (!entry) continue;
@@ -768,7 +770,7 @@ export class GamePlayService {
     const gameId = normalizeGameId(input.gameId);
     const { entry, source } = input.templatePublicationId
       ? await this.resolvePublishedTemplate(gameId, input.templatePublicationId)
-      : await this.resolveAuthorizedEntry(gameId, { auth: input.auth, preferredKind: input.kind, revision: input.revision });
+      : await this.resolveAuthorizedEntry(gameId, { pinLatest: true, auth: input.auth, preferredKind: input.kind, revision: input.revision });
 
     if (input.warm && !entry.templatePublicationId && source.prewarm) {
       source.prewarm(gameId);
@@ -855,11 +857,13 @@ export class GamePlayService {
         // Pinned templates and shares always read their resolved snapshot revision.
         revision: input.templatePublicationId || resolved.entry.kind === 'share'
           ? resolved.entry.revision
-          : (input.previewToken?.rev ?? input.query.rev ?? resolved.entry.revision),
+          : (input.previewToken?.rev ?? input.query.rev ?? (resolved.entry.kind === 'template' ? resolved.entry.revision : undefined)),
         templatePublicationId: input.templatePublicationId ?? resolved.entry.templatePublicationId,
         ...(resolved.entry.kind === 'project' && resolved.entry.workspaceId && resolved.entry.ownerUserId
           ? { previewOwner: { workspaceId: resolved.entry.workspaceId, userId: resolved.entry.ownerUserId } } : {}),
         auth: input.isolatedPreview ? null : input.auth,
+        tokenOwner: input.previewToken && resolved.entry.workspaceId && resolved.entry.ownerUserId
+          ? { workspaceId: resolved.entry.workspaceId, userId: resolved.entry.ownerUserId } : undefined,
       });
     } catch (error) {
       if (studioEntry) {

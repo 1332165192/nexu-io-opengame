@@ -159,7 +159,7 @@ export function createAccountRoutes(deps: AccountRoutesDeps): Hono<AuthEnv> {
       patEnabled: true,
       authorizationServerUrl: oauthCfg.issuer,
       resourceMetadataUrl: oauthCfg.resourceMetadataUrl,
-      tools: cloudPhase1Tools(deps.config.APP_PUBLIC_ORIGIN).map(tool => ({ name: tool.name, description: tool.description })),
+      tools: cloudPhase1Tools(deps.config.APP_PUBLIC_ORIGIN, Boolean(deps.config.APP_DATA_DIR)).map(tool => ({ name: tool.name, description: tool.description })),
     });
     return c.json(info);
   });

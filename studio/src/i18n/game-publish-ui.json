@@ -776,7 +776,14 @@
     "Developer verification, signing in and submitting for review stay with you.": "开发者认证、登录授权和提交审核仍由你自己完成。",
     "Start with the Agent": "让 Agent 开始",
     "Just show me the steps": "先不用，只看步骤",
-    "Let the Agent publish it for me": "让 Agent 帮我上架"
+    "Let the Agent publish it for me": "让 Agent 帮我上架",
+    "Your workspace stores the key encrypted.": "工作区会加密保存密钥。",
+    "Check IP allowlist": "检查 IP 白名单",
+    "Version found": "已找到该版本",
+    "Version missing": "未找到该版本",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "请阅读 openmotion://workflow/game/wechat，用我的游戏 ID 调用 openmotion_game_wechat（action=status），指导我完成当前步骤。我会在 Studio 中选择上传密钥。上传版本前先征得我的同意；如果结果不确定，先查看开发版本。",
+    "Download H5 package": "下载 H5 游戏包",
+    "Download store art": "下载商店素材"
   },
   "ja": {
     "WeChat Mini Game": "WeChat ミニゲーム",
@@ -1555,7 +1562,14 @@
     "Developer verification, signing in and submitting for review stay with you.": "開発者認証、ログイン、審査への提出はご自身で行います。",
     "Start with the Agent": "Agent に任せる",
     "Just show me the steps": "手順だけ見る",
-    "Let the Agent publish it for me": "Agent に公開を任せる"
+    "Let the Agent publish it for me": "Agent に公開を任せる",
+    "Your workspace stores the key encrypted.": "ワークスペースに鍵を暗号化して保存します。",
+    "Check IP allowlist": "IP 許可リストを確認",
+    "Version found": "バージョンあり",
+    "Version missing": "バージョンなし",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "openmotion://workflow/game/wechat を読み、私のゲーム ID と action=status で openmotion_game_wechat を呼び出して、現在の手順を案内してください。アップロード鍵は Studio で選びます。アップロード前に確認し、結果が不明なら開発版一覧を確認してください。",
+    "Download H5 package": "H5 パッケージをダウンロード",
+    "Download store art": "ストア用画像をダウンロード"
   },
   "ko": {
     "WeChat Mini Game": "WeChat 미니게임",
@@ -2334,7 +2348,14 @@
     "Developer verification, signing in and submitting for review stay with you.": "개발자 인증, 로그인, 심사 제출은 직접 하셔야 합니다.",
     "Start with the Agent": "Agent로 시작",
     "Just show me the steps": "단계만 볼게요",
-    "Let the Agent publish it for me": "Agent에게 출시 맡기기"
+    "Let the Agent publish it for me": "Agent에게 출시 맡기기",
+    "Your workspace stores the key encrypted.": "워크스페이스에 키를 암호화해 저장합니다.",
+    "Check IP allowlist": "IP 허용 목록 확인",
+    "Version found": "버전 있음",
+    "Version missing": "버전 없음",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "openmotion://workflow/game/wechat를 읽고 내 게임 ID와 action=status로 openmotion_game_wechat를 호출해 현재 단계를 안내해 주세요. 업로드 키는 Studio에서 선택할게요. 버전을 업로드하기 전에 동의를 구하고 결과가 불확실하면 개발 버전 목록을 확인해 주세요.",
+    "Download H5 package": "H5 패키지 다운로드",
+    "Download store art": "스토어 이미지 다운로드"
   },
   "de": {
     "WeChat Mini Game": "WeChat-Minispiel",
@@ -3113,7 +3134,14 @@
     "Developer verification, signing in and submitting for review stay with you.": "Entwicklerverifizierung, Anmeldung und Einreichung zur Prüfung bleiben bei dir.",
     "Start with the Agent": "Mit dem Agent starten",
     "Just show me the steps": "Nur die Schritte zeigen",
-    "Let the Agent publish it for me": "Agent veröffentlichen lassen"
+    "Let the Agent publish it for me": "Agent veröffentlichen lassen",
+    "Your workspace stores the key encrypted.": "Dein Arbeitsbereich speichert den Schlüssel verschlüsselt.",
+    "Check IP allowlist": "IP-Freigabeliste prüfen",
+    "Version found": "Version gefunden",
+    "Version missing": "Version fehlt",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "Lies openmotion://workflow/game/wechat und rufe openmotion_game_wechat mit meiner Spiel-ID und action=status auf. Führe mich durch den aktuellen Schritt. Den Upload-Schlüssel wähle ich in Studio. Frage vor dem Hochladen und prüfe bei unklarem Ergebnis die Entwicklungsversionen.",
+    "Download H5 package": "H5-Paket herunterladen",
+    "Download store art": "Store-Grafiken herunterladen"
   },
   "fr": {
     "WeChat Mini Game": "Mini-jeu WeChat",
@@ -3892,7 +3920,14 @@
     "Developer verification, signing in and submitting for review stay with you.": "La vérification développeur, la connexion et la soumission à la validation restent à votre charge.",
     "Start with the Agent": "Démarrer avec l’Agent",
     "Just show me the steps": "Voir seulement les étapes",
-    "Let the Agent publish it for me": "Laisser l’Agent le publier"
+    "Let the Agent publish it for me": "Laisser l’Agent le publier",
+    "Your workspace stores the key encrypted.": "Votre espace de travail conserve la clé chiffrée.",
+    "Check IP allowlist": "Vérifier les IP autorisées",
+    "Version found": "Version trouvée",
+    "Version missing": "Version absente",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "Lis openmotion://workflow/game/wechat et appelle openmotion_game_wechat avec mon ID de jeu et action=status. Guide-moi pour cette étape. Je choisirai la clé dans Studio. Demande mon accord avant tout envoi et vérifie les versions de développement si le résultat est incertain.",
+    "Download H5 package": "Télécharger le paquet H5",
+    "Download store art": "Télécharger les visuels de la boutique"
   },
   "ru": {
     "WeChat Mini Game": "Мини-игра WeChat",
@@ -4671,7 +4706,14 @@
     "Developer verification, signing in and submitting for review stay with you.": "Верификация разработчика, вход и отправка на проверку остаются за вами.",
     "Start with the Agent": "Начать с Agent",
     "Just show me the steps": "Только показать шаги",
-    "Let the Agent publish it for me": "Поручить публикацию Agent"
+    "Let the Agent publish it for me": "Поручить публикацию Agent",
+    "Your workspace stores the key encrypted.": "Ключ хранится в рабочем пространстве в зашифрованном виде.",
+    "Check IP allowlist": "Проверить разрешённые IP",
+    "Version found": "Версия найдена",
+    "Version missing": "Версии нет",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "Прочитай openmotion://workflow/game/wechat и вызови openmotion_game_wechat с ID моей игры и action=status. Помоги пройти текущий шаг. Ключ загрузки я выберу в Studio. Спроси перед загрузкой версии. Если результат неясен, проверь список версий для разработки.",
+    "Download H5 package": "Скачать H5-пакет",
+    "Download store art": "Скачать изображения для магазина"
   },
   "es": {
     "WeChat Mini Game": "Minijuego de WeChat",
@@ -5450,7 +5492,14 @@
     "Developer verification, signing in and submitting for review stay with you.": "La verificación de desarrollador, el inicio de sesión y el envío a revisión siguen siendo cosa tuya.",
     "Start with the Agent": "Empezar con el Agent",
     "Just show me the steps": "Solo ver los pasos",
-    "Let the Agent publish it for me": "Que el Agent lo publique"
+    "Let the Agent publish it for me": "Que el Agent lo publique",
+    "Your workspace stores the key encrypted.": "Tu espacio de trabajo guarda la clave cifrada.",
+    "Check IP allowlist": "Comprobar las IP permitidas",
+    "Version found": "Versión encontrada",
+    "Version missing": "Versión ausente",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "Lee openmotion://workflow/game/wechat y llama a openmotion_game_wechat con el ID de mi juego y action=status. Guíame en el paso actual. Elegiré la clave en Studio. Pide permiso antes de subir una versión y revisa las versiones de desarrollo si el resultado es incierto.",
+    "Download H5 package": "Descargar el paquete H5",
+    "Download store art": "Descargar las imágenes de la tienda"
   },
   "pt-BR": {
     "WeChat Mini Game": "Minijogo do WeChat",
@@ -6229,7 +6278,14 @@
     "Developer verification, signing in and submitting for review stay with you.": "A verificação de desenvolvedor, o login e o envio para revisão continuam com você.",
     "Start with the Agent": "Começar com o Agent",
     "Just show me the steps": "Só mostrar os passos",
-    "Let the Agent publish it for me": "Deixar o Agent publicar"
+    "Let the Agent publish it for me": "Deixar o Agent publicar",
+    "Your workspace stores the key encrypted.": "Seu espaço de trabalho armazena a chave criptografada.",
+    "Check IP allowlist": "Verificar IPs permitidos",
+    "Version found": "Versão encontrada",
+    "Version missing": "Versão ausente",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "Leia openmotion://workflow/game/wechat e chame openmotion_game_wechat com o ID do meu jogo e action=status. Oriente-me na etapa atual. Vou selecionar a chave no Studio. Peça autorização antes do envio e verifique as versões de desenvolvimento se o resultado for incerto.",
+    "Download H5 package": "Baixar pacote H5",
+    "Download store art": "Baixar imagens da loja"
   },
   "it": {
     "WeChat Mini Game": "Minigioco WeChat",
@@ -7008,7 +7064,14 @@
     "Developer verification, signing in and submitting for review stay with you.": "Verifica sviluppatore, accesso e invio in revisione restano a te.",
     "Start with the Agent": "Inizia con l’Agent",
     "Just show me the steps": "Mostra solo i passaggi",
-    "Let the Agent publish it for me": "Fallo pubblicare all’Agent"
+    "Let the Agent publish it for me": "Fallo pubblicare all’Agent",
+    "Your workspace stores the key encrypted.": "Lo spazio di lavoro conserva la chiave cifrata.",
+    "Check IP allowlist": "Verifica gli IP consentiti",
+    "Version found": "Versione trovata",
+    "Version missing": "Versione assente",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "Leggi openmotion://workflow/game/wechat e chiama openmotion_game_wechat con il mio ID gioco e action=status. Guidami nel passaggio corrente. Selezionerò la chiave in Studio. Chiedimi prima di caricare una versione e verifica le versioni di sviluppo se l’esito è incerto.",
+    "Download H5 package": "Scarica il pacchetto H5",
+    "Download store art": "Scarica le immagini dello store"
   },
   "tr": {
     "WeChat Mini Game": "WeChat Mini Oyunu",
@@ -7787,6 +7850,13 @@
     "Developer verification, signing in and submitting for review stay with you.": "Geliştirici doğrulaması, giriş ve incelemeye gönderme sizde kalır.",
     "Start with the Agent": "Agent ile başla",
     "Just show me the steps": "Yalnızca adımları göster",
-    "Let the Agent publish it for me": "Agent yayınlasın"
+    "Let the Agent publish it for me": "Agent yayınlasın",
+    "Your workspace stores the key encrypted.": "Anahtar çalışma alanınızda şifrelenerek saklanır.",
+    "Check IP allowlist": "İzin verilen IP listesini kontrol et",
+    "Version found": "Sürüm bulundu",
+    "Version missing": "Sürüm bulunamadı",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "openmotion://workflow/game/wechat kılavuzunu oku ve oyun kimliğimle action=status kullanarak openmotion_game_wechat aracını çağır. Bu adımda bana yol göster. Yükleme anahtarını Studio’da seçeceğim. Sürümü yüklemeden önce onayımı al. Sonuç belirsizse geliştirme sürümlerini kontrol et.",
+    "Download H5 package": "H5 paketini indir",
+    "Download store art": "Mağaza görsellerini indir"
   }
 }

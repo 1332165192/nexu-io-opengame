@@ -1,0 +1,139 @@
+import { randomUUID } from 'node:crypto';
+import type { WebPublicationRecord, WebPublishStatusResponse } from '../../shared/web-publish.ts';
+import { hasMinRole, hasScope, type AuthContext } from '../contracts/auth.ts';
+import { CloudError } from '../contracts/errors.ts';
+import { canReadGameDraft, type GameProjectReadPort, type GameProjectRecord, type GameShareSnapshotPort } from './game-ports.ts';
+import type { GamePublication, GamePublicationStore } from './game-publication-store.ts';
+import type { GameBundleFiles } from './game-bundle-files.ts';
+
+const forbidden = () => new CloudError('FORBIDDEN', 'You do not have access to this game.');
+const notFound = () => new CloudError('NOT_FOUND', 'Game share was not found.');
+function locked(error?: unknown) {
+  const ms = (error as { retryAfterMs?: number })?.retryAfterMs;
+  return new CloudError('GAME_LOCKED', 'The game workspace is still saving changes. Try publishing again shortly.', {
+    applied: false, details: { retryAfterSeconds: Math.max(1, Math.ceil((ms ?? 3000) / 1000)) },
+  });
+}
+export class GameWebPublishService implements GameShareSnapshotPort {
+  readonly files: GameBundleFiles;
+  readonly origin: string;
+  private readonly projects: GameProjectReadPort;
+  private readonly store: GamePublicationStore;
+  private readonly retire?: (projectId: string) => Promise<void>;
+  constructor(options: {
+    files: GameBundleFiles; projects: GameProjectReadPort; store: GamePublicationStore;
+    origin: string; retire?: (projectId: string) => Promise<void>;
+  }) {
+    this.files = options.files;
+    this.projects = options.projects;
+    this.store = options.store;
+    this.origin = new URL(options.origin).origin;
+    this.retire = options.retire;
+  }
+
+  async project(auth: AuthContext | null | undefined, id: string, write = false) {
+    if (!auth) throw new CloudError('UNAUTHORIZED', 'Sign in to access game files.');
+    if (!hasScope(auth, write ? 'projects:write' : 'projects:read')) throw forbidden();
+    const project = await this.projects.getProject(auth, id);
+    if (!project) throw write ? forbidden() : new CloudError('NOT_FOUND', 'Game not found.');
+    if (!canReadGameDraft(auth, project, 'owner-only')) throw forbidden();
+    if (write && (!hasMinRole(auth, 'editor') || (auth.effectiveWriteAccess !== undefined && auth.effectiveWriteAccess !== 'writable'))) throw forbidden();
+    return project;
+  }
+
+  private record(row: GamePublication): WebPublicationRecord {
+    return {
+      schemaVersion: 1, targetKind: 'game', targetId: row.gameId, projectId: row.gameId, cloudProjectId: row.id,
+      name: row.title, filePath: 'index.html', entryPath: 'index.html', workspaceId: row.workspaceId,
+      ownerMemberId: row.ownerId, resourceId: row.id, sourceFileId: row.gameId, sourceKey: row.gameId,
+      slug: row.slug, status: row.status, url: row.status === 'published' ? this.origin + '/share/game/' + row.slug + '/index.html' : null,
+      sourceRevision: row.frozenRevision, version: row.version, versionId: row.frozenRevision,
+      publishedAt: row.publishedAt.getTime(), updatedAt: row.updatedAt.getTime(), fileCount: row.fileCount, totalBytes: row.totalBytes,
+    };
+  }
+
+  async status(auth: AuthContext, id: string): Promise<WebPublishStatusResponse> {
+    const game = await this.project(auth, id);
+    const row = await this.store.byGame(id);
+    if (row && (row.ownerId !== auth.userId || row.workspaceId !== auth.workspaceId)) throw forbidden();
+    const active = row ? this.record(row) : null;
+    const list = active ? [active] : [];
+    const latest = row ? await this.files.inspect(game, false) : null;
+    const current = row && latest && row.frozenRevision === latest.revision
+      && row.shelfProjectId === (game.shelfProjectId ?? null);
+    return {
+      targetKind: 'game', targetId: id, projectId: id, title: game.title, entryPath: 'index.html',
+      accountSignedIn: true, accountState: 'signed-in', publications: list, deployments: list, active,
+      freshness: latest ? (current ? 'current' : 'outdated') : 'unknown',
+      fileCount: latest?.fileCount, totalBytes: latest?.totalBytes,
+    };
+  }
+
+  private async freeze(game: GameProjectRecord) {
+    const projectId = game.shelfProjectId;
+    const shelf = this.files.shelf;
+    if (!projectId || !shelf) return this.files.inspect(game, true);
+    const inspect = async () => {
+      const lock = await shelf.getLockState?.({ projectId });
+      if (lock?.locked) throw locked();
+      return this.files.inspect(game, true);
+    };
+    try { return await inspect(); }
+    catch (error) {
+      if ((error as { status?: number }).status !== 423) throw error;
+      if (!this.retire) throw locked(error);
+      // A concurrent release or a timed-out retirement may already have cleared the lock.
+      await this.retire(projectId).catch(() => undefined);
+      try { return await inspect(); }
+      catch (retryError) {
+        if ((retryError as { status?: number }).status === 423) throw locked(retryError);
+        throw retryError;
+      }
+    }
+  }
+
+  async change(auth: AuthContext, id: string, mode: 'publish' | 'new_link' | 'resume' | 'stop', expectedRevision?: string) {
+    const game = await this.project(auth, id, true);
+    let updated = false;
+    const next = await this.store.mutate(id, async previous => {
+      if (previous && (previous.ownerId !== auth.userId || previous.workspaceId !== auth.workspaceId)) throw forbidden();
+      updated = Boolean(previous);
+      const now = new Date();
+      if (mode === 'stop' || mode === 'resume') {
+        if (!previous) throw notFound();
+        return { ...previous, status: mode === 'stop' ? 'stopped' : 'published', updatedAt: now };
+      }
+      const snapshot = await this.freeze(game);
+      if (expectedRevision && expectedRevision !== snapshot.revision) {
+        throw new CloudError('REVISION_CONFLICT', 'The selected game revision is no longer current. Refresh the game before publishing.',
+          { applied: false, details: { currentRevision: snapshot.revision } });
+      }
+      return {
+        id: previous?.id ?? randomUUID(), gameId: id, ownerId: auth.userId, workspaceId: auth.workspaceId,
+        targetKind: 'game', title: game.title, shelfProjectId: this.files.shelf ? game.shelfProjectId ?? null : null,
+        slug: mode === 'new_link' ? randomUUID() : previous?.slug ?? randomUUID(),
+        frozenRevision: snapshot.revision, status: 'published', publishedAt: now, updatedAt: now,
+        version: (previous?.version ?? 0) + 1, fileCount: snapshot.fileCount, totalBytes: snapshot.totalBytes,
+      };
+    });
+    const publication = this.record(next);
+    return { publication, deployment: publication, url: publication.url, updated };
+  }
+
+  async getShareSnapshot(slug: string) {
+    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(slug)) return null;
+    const row = await this.store.bySlug(slug);
+    return row && {
+      slug, gameId: row.gameId, title: row.title, description: '', coverUrl: null, revision: row.frozenRevision,
+      status: row.status === 'published' ? 'active' as const : 'revoked' as const, updatedAt: row.updatedAt.toISOString(),
+      location: { id: row.gameId, ownerUserId: row.ownerId, workspaceId: row.workspaceId, shelfProjectId: row.shelfProjectId },
+    };
+  }
+
+  async readShare(slug: string, path: string) {
+    const snapshot = await this.getShareSnapshot(slug);
+    if (!snapshot || snapshot.status !== 'active') throw notFound();
+    if (snapshot.location.shelfProjectId && !this.files.shelf) throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.');
+    return this.files.read(snapshot.location, path, snapshot.revision);
+  }
+}

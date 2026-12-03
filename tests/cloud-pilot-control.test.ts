@@ -5,7 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { SettledEvent, StreamUpdate } from '@powerformer-internal/pilot-sdk';
 import type { PilotAccess } from '../gateway/cloud/pilot/authorization.ts';
 import {
@@ -35,6 +36,8 @@ type Held = { state: 'processing' | 'completed' | 'failed' | 'cancelled'; reason
 class FakePilot {
   readonly inputs = new Map<string, Held>();
   readonly sent: string[] = [];
+  readonly texts: string[] = [];
+  sessionConfig?: unknown;
   readonly streamsFrom: (string | null)[] = [];
   events_: SettledEvent[] = [];
   drafts: StreamUpdate[] = [];
@@ -74,16 +77,23 @@ class FakePilot {
     return { models: [{ provider: 'vela', id: 'model-a', label: 'Model A', default: true }] };
   }
 
-  createSession(_config: unknown, requestId = 'session') {
+  async getSession(sessionId: string) {
+    this.ask();
+    return { sessionId, project: (this.sessionConfig as { project?: { shelfProjectId: string } }).project };
+  }
+
+  createSession(config: unknown, requestId = 'session') {
+    this.sessionConfig = config;
     return { requestId, execute: async () => { this.ask(); return { sessionId: 's-1' }; } };
   }
 
-  sendInput(_sessionId: string, _text: string, requestId = 'input') {
+  sendInput(_sessionId: string, text: string, requestId = 'input') {
     return {
       requestId,
       execute: async () => {
         this.ask();
         this.sent.push(requestId);
+        this.texts.push(text);
         if (!this.inputs.has(requestId)) this.inputs.set(requestId, { state: 'processing', reason: null, finalCursor: null });
         return { commandId: `cmd-${requestId}` };
       },
@@ -597,5 +607,45 @@ test('cloud turn: while Pilot is unreachable a picked-up turn stays running, and
     const stopped = await service().stop(chat.id);
     assert.equal(stopped.state, 'cancelled');
     assert.equal(stopped.remote?.activeInput?.stopRequested, true);
+  });
+}));
+
+test('standalone TapTap publishing mounts the owned Shelf game and preserves its pinned preview after the turn', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, runtime }) => {
+    const id = 'space-game';
+    const dir = path.join(store.directory, 'games', id);
+    await mkdir(dir, { recursive: true });
+    const key = '1'.repeat(64);
+    const game = { id, title: 'Space Game', description: 'Fly home', source: 'mine', status: 'ready',
+      shelfProjectId: 'owned-shelf', shelfRevision: '17', shelfRemixReceiptKey: key };
+    await writeFile(path.join(dir, 'game.json'), JSON.stringify(game));
+    await writeFile(path.join(dir, '..', `.remix-${key}.json`), JSON.stringify({
+      fingerprint: key, gameId: id, shelfRequestId: 'create-space-game', result: { game },
+    }));
+    const url = '/motion-api/games/space-game/play/index.html?revision=17';
+    const artifact = { id: 'preview-game', kind: 'game-project' as const, projectId: id, url, title: 'Space Game' };
+    const chat = await service().create({ title: artifact.title, initialArtifact: artifact });
+    const text = 'Publish Space Game to TapTap';
+    await service().start(chat.id, { requestId: 'publish', text, hiddenInstructions: 'local-only-marker',
+      attachments: [{ id, title: artifact.title, kind: 'game-project', publishTarget: 'taptap', versionId: '17' }],
+    }, { ...runtime, origin: 'https://studio.example' });
+    const requestId = pilotInputRequestId(chat.id, 'publish');
+    await until(() => pilot.inputs.has(requestId), 'Pilot received the TapTap turn');
+    assert.deepEqual((pilot.sessionConfig as { project: unknown }).project, { shelfProjectId: 'owned-shelf' });
+    assert.match(pilot.texts[0], /"title": "Space Game"/);
+    for (const resource of ['files', 'export', 'play/']) {
+      assert.ok(pilot.texts[0].includes('https://studio.example/motion-api/games/space-game/' + resource + '?revision=17'));
+    }
+    assert.match(pilot.texts[0], /exact blocker.*Download H5 package.*Download store art.*Never claim upload success/s);
+    assert.doesNotMatch(pilot.texts[0], /local-only-marker/);
+    pilot.emit(reply('1', 'The sandbox could not reach TapTap.'));
+    pilot.finish(requestId, 'completed');
+    const done = await service().waitForChat(chat.id);
+    assert.equal(done.state, 'idle', done.error);
+    assert.equal(done.remote?.session?.gameId, id);
+    assert.equal(done.activeArtifactId, artifact.id);
+    assert.deepEqual(done.artifacts.map(item => item.url), [url]);
+    assert.deepEqual(done.messages.map(item => item.text), [text, 'The sandbox could not reach TapTap.']);
   });
 }));

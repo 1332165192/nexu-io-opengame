@@ -1,0 +1,187 @@
+import { appId, wechatPublishStatus, newVersionUploaded, previewUrl, PublishError, updateManualSteps, validateWechatAction } from '../../shared/wechat-publish.ts';
+import { hasMinRole, hasScope, type AuthContext } from '../contracts/auth.ts';
+import type { GameBundleFiles } from './game-bundle-files.ts';
+import { canReadGameDraft, type GameProjectReadPort } from './game-ports.ts';
+import { classifyWechatFailure, DefaultWechatCiRunner, inspectWechatProject, type WechatCiRunner } from './wechat-ci-runner.ts';
+import { validateWechatKey, type WechatCredentialCipher } from './wechat-credentials.ts';
+import type { WechatPublishStore, WechatStateAccess } from './wechat-publish-store.ts';
+
+type Options = {
+  store: Pick<WechatPublishStore, 'list' | 'save' | 'remove' | 'access' | 'locked' | 'credential'>;
+  files: GameBundleFiles; projects: GameProjectReadPort; cipher: WechatCredentialCipher;
+  runner?: WechatCiRunner; egressIp?: string;
+};
+const now = () => new Date().toISOString();
+function authorize(actor: AuthContext, write: boolean) {
+  if (!actor) throw new PublishError(401, 'UNAUTHORIZED', 'Sign in to publish this game.');
+  if (!hasScope(actor, write ? 'projects:write' : 'projects:read') ||
+      write && (!hasMinRole(actor, 'editor') || actor.effectiveWriteAccess && actor.effectiveWriteAccess !== 'writable')) {
+    throw new PublishError(403, 'FORBIDDEN', 'Your workspace permissions do not allow this operation.');
+  }
+}
+
+export class WechatCloudPublishService {
+  private readonly active = new Set<string>();
+  private readonly options: Options;
+  private readonly runner: WechatCiRunner;
+  constructor(options: Options) {
+    this.options = options;
+    this.runner = options.runner ?? new DefaultWechatCiRunner();
+  }
+
+  async credentials(actor: AuthContext) {
+    authorize(actor, false);
+    return { saved: await this.options.store.list(actor) };
+  }
+
+  async credentialInfo(actor: AuthContext, id: string) {
+    authorize(actor, false);
+    const appid = appId(id);
+    const row = await this.options.store.credential(actor, appid);
+    return { appid, hasKey: Boolean(row), savedAt: row?.updatedAt.toISOString() ?? null };
+  }
+
+  async saveKey(actor: AuthContext, input: Record<string, unknown>) {
+    authorize(actor, true);
+    const appid = appId(input.appid);
+    validateWechatKey(input.privateKey);
+    return this.options.store.save(actor, appid, this.options.cipher.seal(actor, appid, input.privateKey));
+  }
+
+  async removeKey(actor: AuthContext, id: string) {
+    authorize(actor, true);
+    return this.options.store.remove(actor, appId(id));
+  }
+
+  private async project(actor: AuthContext, id: string, write = false) {
+    authorize(actor, write);
+    const game = await this.options.projects.getProject(actor, id);
+    if (!game) throw new PublishError(404, 'NOT_FOUND', 'Game not found.');
+    if (!canReadGameDraft(actor, game, 'owner-only')) throw new PublishError(403, 'FORBIDDEN', 'You do not own this game.');
+    return game;
+  }
+
+  async previewImage(actor: AuthContext, id: string) {
+    await this.project(actor, id);
+    const { preview } = await this.options.store.access(actor, id).read();
+    if (!preview) throw new PublishError(404, 'NOT_FOUND', 'WeChat preview image not found.');
+    return Buffer.from(preview.png, 'base64');
+  }
+
+  /** Older clients probe a saved AppID before selecting a game. This check creates no game state. */
+  async probeIp(actor: AuthContext, id: unknown) {
+    authorize(actor, true);
+    const appid = appId(id);
+    const saved = await this.options.store.credential(actor, appid);
+    if (!saved) throw new PublishError(400, 'KEY_MISSING', 'Save a private key first.');
+    try {
+      await this.runner.run({ kind: 'ip_check', appid, openKey: () => this.options.cipher.open(actor, appid, saved),
+        materialize: async () => {} });
+      return { appid, allowed: true, ip: this.options.egressIp, checkedAt: now() };
+    } catch (error) {
+      if (error instanceof PublishError) throw error;
+      const failure = classifyWechatFailure(error, this.options.egressIp);
+      if (failure.code === 'IP_BLOCKED') return { appid, allowed: false, ip: failure.ip, checkedAt: now() };
+      throw new PublishError(502, failure.code, failure.message);
+    }
+  }
+
+  async legacyPublish(actor: AuthContext, kind: 'upload' | 'preview', body: Record<string, unknown>) {
+    const appid = appId(body.appid);
+    if (kind === 'upload' && (body.version === undefined || body.desc === undefined)) {
+      throw new PublishError(400, 'INVALID_REQUEST', 'A version and description are required.');
+    }
+    const result = await this.execute(actor, { action: kind, id: body.gameId, version: body.version, desc: body.desc }, appid);
+    if ('qrcode' in result || 'uploadedAt' in result) return result;
+    throw new PublishError(502, 'WECHAT_CI_ERROR', 'WeChat did not confirm the operation.');
+  }
+
+  async action(actor: AuthContext, input: unknown) {
+    return this.execute(actor, input);
+  }
+
+  private async execute(actor: AuthContext, input: unknown, legacyAppid?: string) {
+    validateWechatAction(input);
+    const { id, action } = input;
+    const game = await this.project(actor, id, action !== 'status');
+    const run = async (access: WechatStateAccess) => {
+      const state = await access.read();
+      if (legacyAppid) updateManualSteps(state, { id, action: 'set_appid', appid: legacyAppid }, now());
+      const project = await inspectWechatProject(this.options.files, game);
+      let credential = state.appid ? await access.credential(state.appid) : undefined;
+      const status = () => wechatPublishStatus(id, state, project.status, game, Boolean(credential),
+        Boolean(credential && state.keyRejected && credential.updatedAt.getTime() <= Date.parse(state.keyRejected.at)));
+      if (action === 'status') return status();
+      if (action === 'set_appid' || action === 'confirm' || action === 'confirm_upload') {
+        const result = updateManualSteps(state, input, now());
+        credential = state.appid ? await access.credential(state.appid) : undefined;
+        await access.write(state, credential);
+        return { ...status(), ...(result && { result }) };
+      }
+      const appid = state.appid;
+      if (!appid) throw new PublishError(400, 'APPID_REQUIRED', 'Set the game AppID first.');
+      if (!credential) throw new PublishError(400, 'KEY_MISSING', 'Save a private key first.');
+      const saved = credential;
+      const version = input.version ?? status().nextVersion;
+      const desc = input.desc ?? 'OpenDesign upload';
+      if (/-----BEGIN/.test(desc)) throw new PublishError(400, 'INVALID_DESC', 'Use a plain-text upload description.');
+      if (action === 'upload') {
+        if (state.upload?.state === 'unknown' && !(input.confirmMissing && state.upload.version === version)) {
+          throw new PublishError(409, 'UPLOAD_UNCONFIRMED', 'Check Development versions and confirm the previous upload before retrying.');
+        }
+        state.upload = { state: 'unknown', version, desc, at: now() };
+        await access.write(state, credential);
+      }
+      let result: Record<string, unknown>;
+      try {
+        const { png } = await this.runner.run({ kind: action, appid, version, desc, materialize: project.materialize,
+          openKey: () => this.options.cipher.open(actor, appid, saved) });
+        if (action === 'ip_check') {
+          state.ipCheck = { allowed: true, ip: this.options.egressIp, checkedAt: now() };
+          result = { allowed: true, ip: state.ipCheck.ip };
+        } else if (action === 'preview') {
+          if (!png?.length) throw new Error('Missing preview image');
+          state.preview = { createdAt: now(), png: png.toString('base64') };
+          result = { createdAt: state.preview.createdAt, qrcodeUrl: previewUrl(id) };
+        } else {
+          state.upload = { state: 'done', version, desc, at: now() };
+          newVersionUploaded(state, version);
+          result = { outcome: 'done', version };
+        }
+        delete state.keyRejected;
+      } catch (error) {
+        const failure = classifyWechatFailure(error, this.options.egressIp);
+        const expected = error instanceof PublishError ? error : new PublishError(502, failure.code, failure.message);
+        if (failure.code === 'IP_BLOCKED') state.ipCheck = { allowed: false, ip: failure.ip, checkedAt: now() };
+        if (failure.code === 'KEY_REJECTED') state.keyRejected = { at: now() };
+        if (action === 'upload') {
+          const outcome = failure.code === 'CI_DISCONNECTED' ? 'unknown' : 'failed';
+          state.upload = { state: outcome, version, desc, at: now(), error: expected.message };
+          result = outcome === 'unknown' ? { outcome, version, checkWhere: 'Mini Program console → Management → Version management → Development versions' }
+            : { outcome, message: expected.message };
+          if (expected.status === 503) { await access.write(state, saved); throw expected; }
+        } else if (action === 'ip_check' && failure.code === 'IP_BLOCKED') {
+          result = { allowed: false, ip: failure.ip };
+        } else {
+          await access.write(state, saved);
+          throw expected;
+        }
+      }
+      await access.write(state, saved);
+      if (legacyAppid) {
+        if (action === 'preview' && state.preview) {
+          return { appid, qrcode: 'data:image/png;base64,' + state.preview.png, createdAt: state.preview.createdAt };
+        }
+        if (state.upload?.state === 'done') return { appid, version, uploadedAt: state.upload.at };
+        throw new PublishError(502, 'WECHAT_CI_ERROR', state.upload?.error ?? 'WeChat did not confirm the upload.');
+      }
+      return { ...status(), result };
+    };
+    if (action === 'status') return run(this.options.store.access(actor, id));
+    const lock = actor.workspaceId + ':' + id;
+    if (this.active.has(lock)) throw new PublishError(409, 'BUSY', 'A WeChat operation is already running for this game.');
+    this.active.add(lock);
+    try { return await this.options.store.locked(actor, id, run); }
+    finally { this.active.delete(lock); }
+  }
+}
