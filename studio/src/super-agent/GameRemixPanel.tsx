@@ -285,10 +285,17 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
     void Promise.resolve(props.onSendPrompt(prompt)).then(sent => { if (sent === false) clearAgentEdit(gameId); }, () => clearAgentEdit(gameId));
   };
 
+  const hasScoreGoal = Boolean(
+    cleared
+    && typeof cleared.score === 'number' && Number.isFinite(cleared.score)
+    && typeof cleared.goal === 'number' && Number.isFinite(cleared.goal),
+  );
   const clearedCard = cleared ? (
     <div className="om-remix-cleared" data-testid="remix-cleared" role="status">
       <strong><RemixIcon name="sparkling-fill" size={16} />{t('Level {level} cleared!', { level: cleared.level ?? 1 })}</strong>
-      <p>{t('You made {score} against a goal of {goal}.', { score: `$${cleared.score ?? 0}`, goal: `$${cleared.goal ?? 0}` })}</p>
+      {hasScoreGoal && (
+        <p>{t('You made {score} against a goal of {goal}.', { score: `$${cleared.score}`, goal: `$${cleared.goal}` })}</p>
+      )}
       {mode === 'copy' && (
         <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => { reportGameRemixClick('share_copy', game, 'cleared'); props.onShare?.(); }}>
           <RemixIcon name="share-forward-line" size={14} /><span>{t('Send to a friend')}</span>
