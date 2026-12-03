@@ -105,6 +105,14 @@ it('refreshes billing on return when no entry on screen claims the opened dialog
   expect(calls('settings/account?refresh=true')).toHaveLength(1);
 });
 
+it('does not reuse a note another tab already used', async () => {
+  saveUpgradeIntent(attribution, 'agent_media_sign_in');
+  window.localStorage.removeItem('opengame.upgradeIntent.v1');
+  serve({ 'settings/account': [account('free')], 'settings/account/subscription': [plans] });
+  expect(await resumeUpgradeIntent()).toBe(false);
+  expect(request).not.toHaveBeenCalled();
+});
+
 it('expires after 30 minutes', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   saveUpgradeIntent(attribution, 'agent_media_sign_in');

@@ -34,11 +34,14 @@ let memory: StoredIntent | null = null;
 let resuming: Promise<boolean> | null = null;
 
 function read(): StoredIntent | null {
-  let stored = memory;
+  let stored: StoredIntent | null;
   try {
+    // Storage is the source of truth when readable: another tab may already have used or replaced the note.
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) stored = JSON.parse(raw) as StoredIntent;
-  } catch { /* storage blocked: the in-memory copy still covers this page */ }
+    stored = raw ? JSON.parse(raw) as StoredIntent : null;
+  } catch {
+    stored = memory; // storage blocked or unreadable: the in-memory copy still covers this page
+  }
   if (!stored?.attribution?.hookId || !stored.attribution.entryId || typeof stored.savedAt !== 'number') return null;
   if (Date.now() - stored.savedAt > UPGRADE_INTENT_TTL_MS || stored.savedAt > Date.now() + 60_000) { clearUpgradeIntent(); return null; }
   return stored;

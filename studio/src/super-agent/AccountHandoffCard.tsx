@@ -7,6 +7,7 @@ import { BLACK_FRIDAY_CAMPAIGN, campaignPlansAttribution, campaignPricingUrl, us
 import { openPlansDialogWith, routeUpgradeClick } from '../motion/upgradeRouting';
 import { reportEntitlementGateClick, reportEntitlementGateView, reportUpgradeResumeOpen } from '../motion/pageTracking';
 import { UPGRADE_PLANS_OPENED_EVENT, type UpgradePlansOpenedDetail } from '../motion/trackingContext';
+import { clearUpgradeIntent } from '../motion/upgradeIntent';
 import { useAccountHandoff, type AccountHandoffResume } from './useAccountHandoff';
 
 // Entries whose finished sign-in already opened the plans dialog by itself (survives remounts of the stream).
@@ -83,6 +84,8 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings 
     const attribution = campaignPlansAttribution('opengame_agent_upgrade', entryId, { studioId: 'game', modality: 'all' });
     // Start the upgrade wait first: it lives in the shared handoff session, so a card remounted while the dialog is
     // opening keeps waiting and still resumes after payment. "Continue in browser" reopens the dialog if it did not open.
+    // This card owns the upgrade now: an older remembered upgrade must not open a second dialog for the same sign-in.
+    clearUpgradeIntent();
     openPlans(pricingUrl);
     void openPlansDialogWith(attribution).then(() => {
       reportUpgradeResumeOpen(attribution, 'agent_card_sign_in');

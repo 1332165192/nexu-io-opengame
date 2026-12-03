@@ -9,6 +9,7 @@ import { I18nProvider } from '../i18n/I18n';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { reportEntitlementGateClick, reportEntitlementGateView, reportEntitlementRefresh, reportUpgradeResumeOpen } from '../motion/pageTracking';
 import { resetAccountHandoffAutoOpen } from './AccountHandoffCard';
+import { peekUpgradeIntent, saveUpgradeIntent } from '../motion/upgradeIntent';
 import { notifyProvidersChanged } from '../motion/useProviderDirectory';
 import { AccountHandoffCard } from './AccountHandoffCard';
 import { resetAccountHandoffSessions } from './useAccountHandoff';
@@ -165,6 +166,15 @@ describe('AccountHandoffCard', () => {
     account = { ...account, plan: 'plus' };
     await tick(5_000);
     expect(onResume).toHaveBeenCalledOnce();
+  });
+  it('takes over an upgrade remembered from an earlier failed sign-in, so only one dialog opens', async () => {
+    saveUpgradeIntent({ hookId: 'header_pricing', entryId: '00000000-0000-4000-8000-000000000009' }, 'upgrade_sign_in_retry');
+    await render();
+    await click('Sign in & continue');
+    account = { ...account, state: 'signed-in', plan: 'free' };
+    await tick(2_000);
+    expect(peekUpgradeIntent()).toBeNull();
+    expect(request.mock.calls.filter(call => call[0] === 'settings/account/subscription')).toHaveLength(1);
   });
   it('does not open the plans dialog by itself for an account that was already signed in', async () => {
     account = { state: 'signed-in', plan: 'free', consoleUrl: '' };
