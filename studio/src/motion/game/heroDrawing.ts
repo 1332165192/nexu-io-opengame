@@ -3,6 +3,7 @@
 // that fits a postMessage to the game and browser storage.
 import { assetMediaUrl } from '../../../../shared/asset-library';
 import type { GenerationJob, Model, ProviderState } from '../../../../shared/gateway';
+import type { HeroAiSubject, HeroAiView } from '../../../../shared/game-contract';
 import { assetRequest } from '../assetClient';
 import { loadGateway } from '../gatewayClient';
 import { generationAccountPrompt } from '../imageMenuModels';
@@ -39,11 +40,26 @@ export async function heroDrawSetup(): Promise<{ account: HeroDrawAccount; model
 }
 
 /** The sentence sent to the model: the player's words plus what makes it fit the game. */
-export function heroPrompt(description: string, lookName: string) {
+const viewLines: Record<HeroAiView, { game: string; pose: string }> = {
+  side: { game: '2D side-view', pose: 'Side view facing right' },
+  'top-down': { game: '2D top-down', pose: 'Top-down view from directly above, facing up' },
+  rear: { game: '2D behind-the-player', pose: 'Seen from behind, facing away into the screen' },
+  front: { game: '2D front-facing', pose: 'Front view facing the viewer' },
+};
+const subjectNouns: Record<HeroAiSubject, string> = { character: 'game character', vehicle: 'game vehicle', object: 'game object' };
+
+/**
+ * The drawing request for a hero. The game's `heroAi` card says how it shows its hero (`view`) and what the hero
+ * is (`subject`); without them it is a side-view character, as in the gold miner.
+ */
+export function heroPrompt(description: string, lookName: string, options: { view?: HeroAiView; subject?: HeroAiSubject } = {}) {
+  const view = viewLines[options.view ?? 'side'] ?? viewLines.side;
+  const subject = options.subject && subjectNouns[options.subject] ? options.subject : 'character';
+  const noun = subjectNouns[subject];
   return [
-    `A single game character for a 2D side-view arcade game: ${description.trim()}.`,
-    'Side view facing right, full body, centered, flat cartoon style with bold dark outlines and bright colors,',
-    `matching a "${lookName}" theme. One character only, no text, no ground, no shadow, on a transparent background.`,
+    `A single ${noun} for a ${view.game} arcade game: ${description.trim()}.`,
+    `${view.pose}, ${subject === 'object' ? 'the whole object' : 'full body'}, centered, flat cartoon style with bold dark outlines and bright colors,`,
+    `matching a "${lookName}" theme. One ${subject === 'object' ? 'object' : subject === 'vehicle' ? 'vehicle' : 'character'} only, no text, no ground, no shadow, on a transparent background.`,
   ].join(' ');
 }
 

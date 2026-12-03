@@ -32,7 +32,7 @@
       {
         "id": "original",
         "name": "Classic mine",
-        "thumb": "assets/mo_big_gold.png",
+        "thumb": "themes/original.webp",
         "hero": "assets/car.png",
         "heroes": [
           {
@@ -50,7 +50,7 @@
       {
         "id": "sea",
         "name": "Deep-sea treasure",
-        "thumb": "skins/sea/assets/mo_big_gold.png",
+        "thumb": "themes/sea.webp",
         "hero": "skins/sea/assets/car.png",
         "heroes": [
           {
@@ -68,7 +68,7 @@
       {
         "id": "space",
         "name": "Space mining",
-        "thumb": "skins/space/assets/mo_big_gold.png",
+        "thumb": "themes/space.webp",
         "hero": "skins/space/assets/car.png",
         "heroes": [
           {
@@ -86,7 +86,7 @@
       {
         "id": "candy",
         "name": "Candy land",
-        "thumb": "skins/candy/assets/mo_big_gold.png",
+        "thumb": "themes/candy.webp",
         "hero": "skins/candy/assets/car.png",
         "heroes": [
           {

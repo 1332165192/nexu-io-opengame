@@ -29,7 +29,7 @@
       {
         "id": "original",
         "name": "Storm islands",
-        "thumb": "assets/speedboat.webp",
+        "thumb": "themes/original.webp",
         "hero": "assets/speedboat.webp",
         "heroes": [
           {
@@ -47,7 +47,7 @@
       {
         "id": "ice",
         "name": "Polar sea",
-        "thumb": "skins/ice/assets/speedboat.webp",
+        "thumb": "themes/ice.webp",
         "hero": "skins/ice/assets/speedboat.webp",
         "heroes": [
           {
@@ -65,7 +65,7 @@
       {
         "id": "tropic",
         "name": "Tropical lagoon",
-        "thumb": "skins/tropic/assets/speedboat.webp",
+        "thumb": "themes/tropic.webp",
         "hero": "skins/tropic/assets/speedboat.webp",
         "heroes": [
           {
@@ -83,7 +83,7 @@
       {
         "id": "sunset",
         "name": "Sunset harbor",
-        "thumb": "skins/sunset/assets/speedboat.webp",
+        "thumb": "themes/sunset.webp",
         "hero": "skins/sunset/assets/speedboat.webp",
         "heroes": [
           {
@@ -128,6 +128,12 @@
         "default": 1
       }
     ],
-    "heroAsset": "speedboat"
+    "heroAsset": "speedboat",
+    "heroNoun": "boat",
+    "heroAi": {
+      "enabled": true,
+      "view": "rear",
+      "subject": "vehicle"
+    }
   }
 }

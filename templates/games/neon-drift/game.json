@@ -29,7 +29,7 @@
       {
         "id": "original",
         "name": "Neon highway",
-        "thumb": "assets/player-car.webp",
+        "thumb": "themes/original.webp",
         "hero": "assets/player-car.webp",
         "heroes": [
           {
@@ -47,7 +47,7 @@
       {
         "id": "rally",
         "name": "Desert rally",
-        "thumb": "skins/rally/assets/player-car.webp",
+        "thumb": "themes/rally.webp",
         "hero": "skins/rally/assets/player-car.webp",
         "heroes": [
           {
@@ -65,7 +65,7 @@
       {
         "id": "snow",
         "name": "Snowy night",
-        "thumb": "skins/snow/assets/player-car.webp",
+        "thumb": "themes/snow.webp",
         "hero": "skins/snow/assets/player-car.webp",
         "heroes": [
           {
@@ -83,7 +83,7 @@
       {
         "id": "toy",
         "name": "Toy cars",
-        "thumb": "skins/toy/assets/player-car.webp",
+        "thumb": "themes/toy.webp",
         "hero": "skins/toy/assets/player-car.webp",
         "heroes": [
           {
@@ -137,6 +137,12 @@
         "default": 1
       }
     ],
-    "heroAsset": "player-car"
+    "heroAsset": "player-car",
+    "heroNoun": "car",
+    "heroAi": {
+      "enabled": true,
+      "view": "rear",
+      "subject": "vehicle"
+    }
   }
 }
