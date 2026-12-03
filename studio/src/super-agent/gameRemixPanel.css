@@ -179,10 +179,12 @@
   border-radius: var(--motion-radius-sm);
 }
 
+/* A theme's thumbnail is a picture of a round in it (scene and hero), so it fills the tile. */
 .om-remix-skin-thumb img {
   width: 100%;
-  height: 48px;
-  object-fit: contain;
+  height: 56px;
+  border-radius: var(--motion-radius-sm);
+  object-fit: cover;
 }
 
 .om-remix-skin-name {
@@ -540,7 +542,8 @@
 .om-remix-strip-item img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  border-radius: var(--motion-radius-full);
+  object-fit: cover;
 }
 
 /* Hero options: the look's own hero, ready-made ones, the player's pictures, upload and AI. */
@@ -655,6 +658,10 @@
 }
 
 .om-remix-hero-gate .om-sa-action-card { width: 100%; }
+/* In the narrow popover the card's copy stacks: the title takes its own height, not the chat's row basis. */
+.om-remix-hero-gate .om-sa-action-card-title { flex: 0 0 auto; }
+/* The sign-in card is the minimal one-row card: no extra dark box around it inside the popover. */
+.om-remix-hero-gate .om-sa-action-card:not([data-paid]) { padding: 0; background: transparent; }
 .om-remix-hero-gate .om-remix-link { margin-top: 0; }
 
 /* "Draw with AI" opens as a popover beside the hero row; the panel keeps only its tile. */

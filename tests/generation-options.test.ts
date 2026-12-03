@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import './transparent-background-fallback.cases.ts';
 import { assertOpenDesignMediaRequestParameters, compatibleImageResolutions, generationOptions, modelDefaults, resolveGenerationParameters, usesInputImageRatio, validateGenerationOptions } from '../shared/generation-options.ts';
 import { builtinModels } from '../gateway/catalog.ts';
 import { fixture } from './fixtures.ts';
@@ -1591,4 +1592,41 @@ test('OpenAI-compatible audio models publish a required Voice ID field and valid
     source: 'custom',
   };
   assert.equal(generationOptions(compatibleImage), undefined);
+});
+
+test('elevenlabs-music enforces 3s-300s (3000-300000ms) bounds while non-ElevenLabs music keeps 1s min', () => {
+  const elevenMusic: Model = {
+    id: 'account:elevenlabs-music-v2',
+    provider: 'account',
+    modelId: 'elevenlabs-music-v2',
+    label: 'ElevenLabs Music',
+    modality: 'audio',
+    mode: 'text-to-audio',
+    source: 'live',
+  };
+  const durationField = generationOptions(elevenMusic)?.fields.find(field => field.key === 'duration');
+  assert.equal(durationField?.min, 3);
+  assert.equal(durationField?.max, 300);
+
+  assert.throws(() => validateGenerationOptions(elevenMusic, { duration: 2 }), /Invalid Duration/);
+  assert.throws(() => validateGenerationOptions(elevenMusic, { duration: 301 }), /Invalid Duration/);
+  assert.doesNotThrow(() => validateGenerationOptions(elevenMusic, { duration: 3 }));
+  assert.doesNotThrow(() => validateGenerationOptions(elevenMusic, { duration: 300 }));
+
+  assert.throws(() => assertOpenDesignMediaRequestParameters(elevenMusic, { music_length_ms: 2000 }, 'ambient synth'), /between 3000 and 300000/);
+  assert.throws(() => assertOpenDesignMediaRequestParameters(elevenMusic, { music_length_ms: 300001 }, 'ambient synth'), /between 3000 and 300000/);
+  assert.doesNotThrow(() => assertOpenDesignMediaRequestParameters(elevenMusic, { music_length_ms: 3000 }, 'ambient synth'));
+  assert.doesNotThrow(() => assertOpenDesignMediaRequestParameters(elevenMusic, { music_length_ms: 300000 }, 'ambient synth'));
+
+  const genericMusic: Model = {
+    id: 'account:future-music-v1',
+    provider: 'account',
+    modelId: 'future-music-v1',
+    label: 'Future Music',
+    modality: 'audio',
+    mode: 'text-to-audio',
+    source: 'live',
+  };
+  assert.equal(generationOptions(genericMusic)?.fields.find(field => field.key === 'duration')?.min, 1);
+  assert.doesNotThrow(() => assertOpenDesignMediaRequestParameters(genericMusic, { music_length_ms: 2000 }, 'short stinger'));
 });

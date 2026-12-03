@@ -58,6 +58,8 @@ describe('game remix spec', () => {
     expect(template.params.map(param => param.id)).toEqual(['time', 'hook', 'swing', 'gold', 'goal', 'bombs']);
     expect(template.heroAsset).toBe('car');
     expect(template.skins.every(skin => skin.heroes?.length === 2 && skin.hero)).toBe(true);
+    // A theme's thumbnail is a picture of a round in that theme: its scene with its own hero.
+    expect(template.skins.every(skin => skin.thumb === `themes/${skin.id}.webp`)).toBe(true);
     expect(template.heroAi?.enabled).toBe(true);
     expect(remixTemplateFor('block-blast')).toBeNull();
   });

@@ -77,7 +77,7 @@ describe('GameRemixPanel', () => {
     show({ onChangeSelection, onMakeMine });
     click(container.querySelector('.om-remix-skin[data-skin="sea"]'));
     expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'sea', params: {} });
-    expect(container.querySelector<HTMLImageElement>('.om-remix-skin[data-skin="sea"] img')!.getAttribute('src')).toBe('/motion-api/games/gold-miner/play/skins/sea/assets/mo_big_gold.png');
+    expect(container.querySelector<HTMLImageElement>('.om-remix-skin[data-skin="sea"] img')!.getAttribute('src')).toBe('/motion-api/games/gold-miner/play/themes/sea.webp');
     click(q('remix-make-mine'));
     expect(onMakeMine).toHaveBeenCalledTimes(1);
   });
@@ -91,6 +91,14 @@ describe('GameRemixPanel', () => {
     expect(container.querySelector('[data-param="goal"] output')!.textContent).toBe('×1.0');
     click(q('remix-reset-params'));
     expect(onChangeSelection).toHaveBeenLastCalledWith({ skinId: 'original', params: {} });
+  });
+
+  it('names the hero section after what the game lets the player replace', () => {
+    show({});
+    expect(q('remix-hero')!.querySelector('header')!.textContent).toBe('Put your own hero in');
+    show({ template: { ...goldMiner, heroNoun: 'block' } });
+    expect(q('remix-hero')!.querySelector('header')!.textContent).toBe('Put your own block in');
+    expect(q('remix-hero')!.querySelector('.om-remix-hint')!.textContent).toContain('Tap a block');
   });
 
   it('swaps in a ready-made hero at once and keeps the rest of the pick', () => {
@@ -336,7 +344,7 @@ describe('GameRemixPanel', () => {
   it('holds the pick behind sign-in and shows what was kept', () => {
     const onSignIn = vi.fn();
     show({ selection: { skinId: 'sea', params: {} }, makeMineState: 'needs-sign-in', account: { signedIn: false, onSignIn } });
-    expect(q('remix-sign-in-gate')!.textContent).toContain('Deep-sea treasure look');
+    expect(q('remix-sign-in-gate')!.textContent).toContain('Deep-sea treasure theme');
     expect(q('remix-make-mine')).toBeNull();
     click(q('remix-sign-in-gate')!.querySelector('button'));
     expect(onSignIn).toHaveBeenCalled();
