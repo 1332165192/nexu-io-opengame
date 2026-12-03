@@ -202,7 +202,13 @@ async function finishJob(first: GenerationJob, startedAt: number, signal?: Abort
       void assetRequest({ action: 'cancel', jobId: job.id }).catch(() => undefined);
       throw error;
     }
-    job = (await assetRequest<{ job: GenerationJob }>({ action: 'status', jobId: job.id })).job;
+    try {
+      job = (await assetRequest<{ job: GenerationJob }>({ action: 'status', jobId: job.id })).job;
+    } catch (error) {
+      // The job was accepted and may still finish and be charged: keep it, so a retry waits on it instead of
+      // submitting another one.
+      throw new HeroDrawError('failed', error instanceof Error ? error.message : undefined, false, undefined, undefined, job.id);
+    }
   }
   if (job.state === 'cancelled') throw new HeroDrawError('cancelled');
   if (job.state !== 'completed') {

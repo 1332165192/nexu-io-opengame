@@ -262,7 +262,11 @@ function withStoredThemes(): Record<string, AiTheme> {
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', event => {
     if (event.key !== AI_THEMES_KEY) return;
-    state = { ...state, aiThemes: withStoredThemes() };
+    // What is stored now is the truth: a theme another tab evicted leaves here too, except one just drawn here
+    // that only lives for this visit.
+    const stored = read<Record<string, AiTheme>>('localStorage', AI_THEMES_KEY, {});
+    const kept = keepThemeInMemory && state.aiThemes[keepThemeInMemory] && !stored[keepThemeInMemory] ? { [keepThemeInMemory]: state.aiThemes[keepThemeInMemory] } : {};
+    state = { ...state, aiThemes: { ...stored, ...kept } };
     emit();
   });
 }
