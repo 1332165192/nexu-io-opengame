@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { normalizeDesktopHandoffPlanTier } from '../../../shared/desktop-auth-handoff';
 import { isCloudOneTapDisabled, setCloudAuthHint } from '../utils/cloudRuntime';
 import { isDesktopApp } from '../utils/platformHost';
+import { optOutOfOdSilentSignIn, isOdSilentSignInOptedOut } from './odSilentSignIn';
 import type { CloudAccountSummary } from './AccountSettings';
 import { campaignPricingHref, newCampaignEntryId, productCampaignSource } from './campaignAttribution';
 import { clearPrivateSwrCache } from './swrCache';
@@ -196,6 +197,7 @@ function cancelLocalOneTapRuntime(): void {
  * cancellation across sibling browser tabs.
  */
 export function suppressOneTapAfterConfirmedLogout(): void {
+  optOutOfOdSilentSignIn();
   suppressedAfterLogoutInPage = true;
   cancelLocalOneTapRuntime();
 
@@ -782,7 +784,9 @@ export function useMotionGoogleOneTap({
     const deviceType: 'desktop' | 'mobile' =
       window.innerWidth >= ONETAP_DESKTOP_MIN_WIDTH ? 'desktop' : 'mobile';
 
-    if (!isExplicitRetry && consumeOneTapLogoutSuppression()) {
+    // After a manual Studio sign-out One Tap stays hidden until the user signs in again (product requirement:
+    // signing out must not invite an immediate re-login); the one-shot flag still covers in-place logout.
+    if (!isExplicitRetry && (consumeOneTapLogoutSuppression() || isOdSilentSignInOptedOut())) {
       void trackMotion('onetap_prompt_attempt', {
         surface: 'motion_web',
         attempt_id: attemptId,

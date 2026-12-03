@@ -69,6 +69,8 @@
   transition: background var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
 [data-motion-studio] .om-app-header .om-account-trigger .om-default-avatar-icon { color: currentColor; }
+/* Silent OpenDesign sign-in in progress: the shared skeleton fills the avatar slot until the page navigates. */
+[data-motion-studio] .om-app-header .om-account-trigger .om-avatar-skeleton { width: 100%; height: 100%; }
 [data-motion-studio] .om-app-header .om-account-trigger .om-default-avatar-icon-solid { display: none; }
 [data-motion-studio] .om-app-header .om-account-trigger:is(:hover, :focus-visible, [aria-expanded="true"]) .om-avatar {
   background: var(--motion-header-pill-hover-bg);

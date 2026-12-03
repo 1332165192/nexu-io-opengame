@@ -20,6 +20,8 @@ export const ENTITLEMENT_HOOK_IDS = [
   'mcp_oauth',
   'template_prep_ai_media',
   'export_done_upsell',
+  // Not a paywall: attributes sign-ins synced in the background from an existing OpenDesign session.
+  'silent_sync',
 ] as const;
 
 export type EntitlementHookId = (typeof ENTITLEMENT_HOOK_IDS)[number];

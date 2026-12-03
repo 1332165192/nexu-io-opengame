@@ -18,6 +18,7 @@ import {
   clearCookie,
   createBrowserSession,
   isHttpsOrigin,
+  oidcEndSessionOnLogoutCacheKey,
   oidcIdTokenCacheKey,
   parseCookies,
   resolveBrowserSession,
@@ -649,6 +650,7 @@ export function mountDesktopHandoffRoutes(
     });
     if (record.idToken) {
       await deps.cache?.set(oidcIdTokenCacheKey(session.token), record.idToken, DEFAULT_SESSION_TTL_SEC).catch(() => {});
+      await deps.cache?.set(oidcEndSessionOnLogoutCacheKey(session.token), '1', DEFAULT_SESSION_TTL_SEC).catch(() => {});
     }
 
     let planTier: DesktopHandoffPlanTier = 'unknown';

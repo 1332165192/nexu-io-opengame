@@ -24,6 +24,8 @@ import {
   exchangeOAuthToken,
   generatePkcePair,
   getAuthContext,
+  oidcEndSessionOnLogoutCacheKey,
+  oidcIdTokenCacheKey,
   registerOAuthClient,
   requireScope,
   revokeOAuthToken,
@@ -431,7 +433,7 @@ describe('AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWK
     assert.equal(afterLogoutMe.status, 401);
   });
 
-  it('calls IdP end_session_endpoint server-side with id_token_hint on logout without exposing endSessionUrl to the browser (OPEND-5726)', async () => {
+  it('keeps the OpenDesign session on a hosted Studio logout, and ends it server-side only for desktop-client sessions (OPEND-6189 / OPEND-5726)', async () => {
     const config = makeConfig();
     const store = new InMemoryAuthStore();
     const cache = new InMemoryAuthCache();
@@ -511,9 +513,30 @@ describe('AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWK
       return extractCookieValue(cbRes.headers.getSetCookie(), SESSION_COOKIE_NAME)!;
     }
 
-    // 1. Normal logout revokes local session AND calls IdP end-session server-side with id_token_hint.
+    // 1. A hosted Studio logout revokes the local session and drops the cached id_token, but keeps the
+    //    OpenDesign session: the OpenDesign website stays signed in (OPEND-6189 REQ-03).
+    const session0 = await loginAndGetSession();
+    const logout0 = await app.request('/auth/logout', {
+      method: 'POST',
+      headers: {
+        Cookie: `${SESSION_COOKIE_NAME}=${session0}`,
+        Origin: 'https://motion.example.test',
+      },
+    });
+    assert.equal(logout0.status, 200);
+    assert.deepEqual(await logout0.json(), { ok: true });
+    assert.equal(endSessionRequests.length, 0);
+    assert.equal(await cache.get(oidcIdTokenCacheKey(session0)), null);
+    const afterLogout0 = await app.request('/auth/me', {
+      headers: { Cookie: `${SESSION_COOKIE_NAME}=${session0}` },
+    });
+    assert.equal(afterLogout0.status, 401);
+
+    // 2. A desktop-client session (marked by the desktop handoff exchange) still ends the upstream session
+    //    server-side with id_token_hint and never exposes an endSessionUrl to the client (OPEND-5726).
     const session1 = await loginAndGetSession();
     const idToken1 = issuedIdToken;
+    await cache.set(oidcEndSessionOnLogoutCacheKey(session1), '1', 600);
     const logout1 = await app.request('/auth/logout', {
       method: 'POST',
       headers: {
@@ -528,10 +551,12 @@ describe('AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWK
     assert.equal(endSessionRequests.length, 1);
     assert.equal(endSessionRequests[0]!.searchParams.get('id_token_hint'), idToken1);
     assert.equal(endSessionRequests[0]!.searchParams.get('client_id'), 'openmotion-web');
+    assert.equal(await cache.get(oidcEndSessionOnLogoutCacheKey(session1)), null);
 
-    // 2. Upstream end-session failure does NOT fail local logout or return a broken browser redirect.
+    // 3. Upstream end-session failure does NOT fail local logout or return a broken browser redirect.
     endSessionStatus = 500;
     const session2 = await loginAndGetSession();
+    await cache.set(oidcEndSessionOnLogoutCacheKey(session2), '1', 600);
     const logout2 = await app.request('/auth/logout', {
       method: 'POST',
       headers: {
@@ -1082,6 +1107,247 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
     assert.equal(me.user.email, 'vela.alice@example.test');
     assert.equal(me.user.displayName, 'Alice Vela');
   });
+
+  it('signs in silently with prompt=none and returns quietly with od_sso=miss when no OpenDesign session exists', async () => {
+    const config = makeVelaConfig();
+    const store = new InMemoryAuthStore();
+    const cache = new InMemoryAuthCache();
+    let capturedNonce = '';
+    let tokenMode: 'ok' | 'fail' = 'ok';
+    const oidc = new OidcService(
+      {
+        issuer: VELA_ISSUER,
+        clientId: VELA_CLIENT_ID,
+        clientSecret: VELA_CLIENT_SECRET,
+        callbackUrl: 'https://motion.example.test/auth/callback',
+        scopes: 'openid profile email',
+        claimSub: 'sub',
+        claimEmail: 'email',
+        claimName: 'name',
+        discovery: {
+          issuer: VELA_ISSUER,
+          authorization_endpoint: `${VELA_ISSUER}/oauth2/authorize`,
+          token_endpoint: `${VELA_ISSUER}/oauth2/token`,
+          id_token_signing_alg_values_supported: ['HS256'],
+        },
+        fetcher: async (url) => {
+          if (String(url) !== `${VELA_ISSUER}/oauth2/token`) return new Response('Not Found', { status: 404 });
+          if (tokenMode === 'fail') return new Response('upstream down', { status: 500 });
+          const idToken = await signHs256Jwt({
+            sub: 'vela_user_silent', email: 'silent@example.test', name: 'Silent', sid: 'sid_silent', nonce: capturedNonce,
+          });
+          return Response.json({ id_token: idToken, access_token: 'opaque_at', token_type: 'Bearer' });
+        },
+      },
+      cache,
+    );
+    const signIns: Array<{ outcome: string; hookId?: string }> = [];
+    const cloudTracking = {
+      trackWebSignInResult: (event: { outcome: string; hookId?: string }) => { signIns.push({ outcome: event.outcome, hookId: event.hookId }); },
+    } as unknown as Parameters<typeof createAuthRoutes>[0]['cloudTracking'];
+    const app = new Hono<AuthEnv>();
+    app.route('/', createAuthRoutes({ config, store, cache, oidc, cloudTracking }));
+
+    const isSilentCookie = (c: string) => c.startsWith('om_oidc_silent_');
+    const touchesInteractiveCookies = (setCookies: string[]) =>
+      setCookies.some((c) => c.startsWith('om_oidc_tx=') || c.startsWith('om_auth_attr='));
+
+    async function startSilent(returnTo: string) {
+      const res = await app.request(`/auth/login?returnTo=${encodeURIComponent(returnTo)}&prompt=none&hook_id=silent_sync`);
+      assert.equal(res.status, 302);
+      const authorizeUrl = new URL(res.headers.get('location')!);
+      assert.equal(authorizeUrl.searchParams.get('prompt'), 'none');
+      const state = authorizeUrl.searchParams.get('state')!;
+      assert.ok(state.startsWith('s.'), 'silent attempts carry a recognizable state prefix');
+      const setCookies = res.headers.getSetCookie();
+      // Silent attempts never write or clear the shared interactive transaction/attribution cookies.
+      assert.equal(touchesInteractiveCookies(setCookies), false);
+      const silentHeader = setCookies.find(isSilentCookie);
+      assert.ok(silentHeader, 'silent attempt sets its own state-named transaction cookie');
+      assert.match(silentHeader!, /HttpOnly/i);
+      assert.match(silentHeader!, /Path=\/auth/i);
+      assert.match(silentHeader!, /Max-Age=120/i);
+      const [nameValue] = silentHeader!.split(';');
+      return { state, nonce: authorizeUrl.searchParams.get('nonce')!, cookie: nameValue!, cookieName: nameValue!.split('=')[0]! };
+    }
+
+    async function startInteractive(returnTo: string) {
+      const res = await app.request(`/auth/login?returnTo=${encodeURIComponent(returnTo)}&hook_id=header_signin`);
+      assert.equal(res.status, 302);
+      const authorizeUrl = new URL(res.headers.get('location')!);
+      assert.equal(authorizeUrl.searchParams.get('prompt'), null);
+      const setCookies = res.headers.getSetCookie();
+      assert.equal(setCookies.some(isSilentCookie), false);
+      return {
+        state: authorizeUrl.searchParams.get('state')!,
+        nonce: authorizeUrl.searchParams.get('nonce')!,
+        cookie: [
+          `om_oidc_tx=${encodeURIComponent(extractCookieValue(setCookies, 'om_oidc_tx')!)}`,
+          `om_auth_attr=${encodeURIComponent(extractCookieValue(setCookies, 'om_auth_attr')!)}`,
+        ].join('; '),
+      };
+    }
+
+    // The hidden-frame landing page is tiny, uncached and frameable only by Studio itself.
+    const landing = await app.request('/auth/silent-complete?od_sso=miss');
+    assert.equal(landing.status, 200);
+    assert.equal(landing.headers.get('x-frame-options'), 'SAMEORIGIN');
+    assert.match(landing.headers.get('content-security-policy') ?? '', /frame-ancestors 'self'/);
+    assert.equal(landing.headers.get('cache-control'), 'no-store');
+
+    // Interactive sign-in never sends prompt=none and never uses the silent prefix or cookie.
+    {
+      const interactive = await startInteractive('/create');
+      assert.ok(!interactive.state.startsWith('s.'));
+    }
+    // switch=1 always forces an interactive login, even when prompt=none is supplied.
+    {
+      const switching = await app.request('/auth/login?returnTo=%2Fcreate&switch=1&prompt=none');
+      const switchingUrl = new URL(switching.headers.get('location')!);
+      assert.equal(switchingUrl.searchParams.get('prompt'), 'login');
+      assert.ok(!switchingUrl.searchParams.get('state')!.startsWith('s.'));
+      assert.ok(switching.headers.getSetCookie().some((c) => c.startsWith('om_oidc_tx=') && !c.startsWith('om_oidc_tx=;')));
+    }
+
+    // 1. Existing OpenDesign session: the IdP returns a code and the user lands signed in on the original page.
+    {
+      const attempt = await startSilent('/create/image?tab=draft');
+      capturedNonce = attempt.nonce;
+      const cb = await app.request(
+        `/auth/callback?code=silent-code&state=${encodeURIComponent(attempt.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
+        { headers: { Cookie: attempt.cookie } },
+      );
+      assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get('location'), '/create/image?tab=draft');
+      const setCookies = cb.headers.getSetCookie();
+      assert.ok(extractCookieValue(setCookies, SESSION_COOKIE_NAME));
+      assert.ok(setCookies.some((c) => c.startsWith(`${attempt.cookieName}=;`)));
+      assert.equal(touchesInteractiveCookies(setCookies), false);
+    }
+
+    // 2. No OpenDesign session: login_required returns with od_sso=miss (not auth_cancelled) and no session.
+    {
+      const attempt = await startSilent('/auth/silent-complete');
+      const cb = await app.request(
+        `/auth/callback?error=login_required&state=${encodeURIComponent(attempt.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
+        { headers: { Cookie: attempt.cookie } },
+      );
+      assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get('location'), '/auth/silent-complete?od_sso=miss');
+      const setCookies = cb.headers.getSetCookie();
+      assert.ok(!setCookies.some((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`) && !c.startsWith(`${SESSION_COOKIE_NAME}=;`)));
+      assert.ok(setCookies.some((c) => c.startsWith(`${attempt.cookieName}=;`)));
+      assert.equal(touchesInteractiveCookies(setCookies), false);
+      // Success and "no OpenDesign session" are both attributed to the silent hook, never to a user cancel.
+      assert.deepEqual(signIns, [
+        { outcome: 'success', hookId: 'silent_sync' },
+        { outcome: 'cancelled', hookId: 'silent_sync' },
+      ]);
+    }
+
+    // 3. Any other failure during a silent attempt returns quietly instead of rendering an error page.
+    {
+      tokenMode = 'fail';
+      const attempt = await startSilent('/explore');
+      const cb = await app.request(
+        `/auth/callback?code=silent-code-2&state=${encodeURIComponent(attempt.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
+        { headers: { Cookie: attempt.cookie } },
+      );
+      assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get('location'), '/explore?od_sso=miss');
+      assert.equal(touchesInteractiveCookies(cb.headers.getSetCookie()), false);
+      tokenMode = 'ok';
+    }
+
+    // 4. Tab A starts an interactive sign-in, then an ordinary Studio visit in tab B runs a silent attempt that
+    //    misses. Tab A's callback must still complete with its own transaction and attribution.
+    {
+      signIns.length = 0;
+      const tabA = await startInteractive('/assets');
+      const tabB = await startSilent('/auth/silent-complete');
+      const browserCookies = `${tabA.cookie}; ${tabB.cookie}`;
+      const miss = await app.request(
+        `/auth/callback?error=login_required&state=${encodeURIComponent(tabB.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
+        { headers: { Cookie: browserCookies } },
+      );
+      assert.equal(miss.headers.get('location'), '/auth/silent-complete?od_sso=miss');
+      assert.equal(touchesInteractiveCookies(miss.headers.getSetCookie()), false);
+
+      capturedNonce = tabA.nonce;
+      const cb = await app.request(
+        `/auth/callback?code=interactive-code&state=${encodeURIComponent(tabA.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
+        { headers: { Cookie: tabA.cookie } },
+      );
+      assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get('location'), '/assets');
+      assert.ok(extractCookieValue(cb.headers.getSetCookie(), SESSION_COOKIE_NAME));
+      assert.deepEqual(signIns, [
+        { outcome: 'cancelled', hookId: 'silent_sync' },
+        { outcome: 'success', hookId: 'header_signin' },
+      ]);
+    }
+
+    // 5. The reverse ordering: a silent attempt is in flight when tab A starts and finishes an interactive sign-in.
+    //    The interactive callback leaves the silent cookie alone, and the silent attempt still completes on its own.
+    {
+      const silentAttempt = await startSilent('/auth/silent-complete');
+      const tabA = await startInteractive('/library');
+      capturedNonce = tabA.nonce;
+      const interactiveCb = await app.request(
+        `/auth/callback?code=interactive-code-2&state=${encodeURIComponent(tabA.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
+        { headers: { Cookie: `${tabA.cookie}; ${silentAttempt.cookie}` } },
+      );
+      assert.equal(interactiveCb.headers.get('location'), '/library');
+      assert.equal(interactiveCb.headers.getSetCookie().some(isSilentCookie), false);
+
+      capturedNonce = silentAttempt.nonce;
+      const silentCb = await app.request(
+        `/auth/callback?code=silent-code-3&state=${encodeURIComponent(silentAttempt.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
+        { headers: { Cookie: silentAttempt.cookie } },
+      );
+      assert.equal(silentCb.headers.get('location'), '/auth/silent-complete');
+      assert.ok(extractCookieValue(silentCb.headers.getSetCookie(), SESSION_COOKIE_NAME));
+    }
+
+    // 6. Another tab's interactive cancellation keeps auth_cancelled even while a silent attempt is pending.
+    {
+      const silentAttempt = await startSilent('/explore');
+      const tabA = await startInteractive('/assets');
+      const cb = await app.request(
+        `/auth/callback?error=access_denied&state=${encodeURIComponent(tabA.state)}`,
+        { headers: { Cookie: `${tabA.cookie}; ${silentAttempt.cookie}` } },
+      );
+      assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get('location'), '/assets?auth_cancelled=1');
+      assert.equal(cb.headers.getSetCookie().some(isSilentCookie), false);
+    }
+
+    // 7. A silent callback whose cookie expired (or was never set) stays silent and never touches interactive cookies.
+    {
+      const attempt = await startSilent('/explore');
+      const tabA = await startInteractive('/assets');
+      const cb = await app.request(
+        `/auth/callback?code=late-code&state=${encodeURIComponent(attempt.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
+        { headers: { Cookie: tabA.cookie } },
+      );
+      assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get('location'), '/auth/silent-complete?od_sso=miss');
+      assert.equal(touchesInteractiveCookies(cb.headers.getSetCookie()), false);
+    }
+
+    // 8. A tampered cookie cannot redirect off-origin: returnTo is revalidated when read.
+    {
+      const attempt = await startSilent('/explore');
+      const forged = encodeURIComponent(JSON.stringify({ tx: 'forged', returnTo: 'https://evil.example.net/' }));
+      const cb = await app.request(
+        `/auth/callback?error=login_required&state=${encodeURIComponent(attempt.state)}`,
+        { headers: { Cookie: `${attempt.cookieName}=${forged}` } },
+      );
+      assert.equal(cb.status, 302);
+      assert.equal(cb.headers.get('location'), '/?od_sso=miss');
+    }
+  });
+
 
   it('rejects wrong HS256 secret, algorithm confusion against RS256 JWKS IdP, RFC 9207 iss mismatch, OAuth error, and missing jwks_uri/secret discovery', async () => {
     const config = makeVelaConfig();
