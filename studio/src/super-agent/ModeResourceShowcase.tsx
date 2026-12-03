@@ -1003,7 +1003,6 @@ export function ModeResourceShowcase({
   onToggleAttachment,
   onPlayGame,
   onDeployGame,
-  onRemixGame,
   latestRemixedGame = null,
   onSurpriseMe,
   onPreloadGameFeed,
@@ -1062,9 +1061,6 @@ export function ModeResourceShowcase({
   // External H5 single games stay isolated from Explore's template grid and only feed the dedicated leaderboard column.
   const externalPlayableGames = useExternalPlayableGames(mode.id === 'game');
   const [loadingKind, setLoadingKind] = useState<string | null>(null);
-  // Template tile whose "Remix" click is still creating the copy.
-  const [remixingGameId, setRemixingGameId] = useState<string | null>(null);
-  const remixingRef = useRef(false);
 
   useEffect(() => {
     if (!latestRemixedGame) return;
@@ -1735,24 +1731,6 @@ export function ModeResourceShowcase({
     if (onPlayGame) onPlayGame(game, options?.leaderboardOrigin);
     else selectGameForAgent(game);
   };
-  // Remixing a template used to only queue it for the composer; the tile now copies it
-  // into the user's own games right away, which is what makes this a workbench.
-  const remixShowcaseGame = (game: GameCard) => {
-    if (!onRemixGame || remixingGameId || remixingRef.current) return;
-    remixingRef.current = true;
-    reportGameClick('game_market', 'remix_game', game);
-    setRemixingGameId(game.id);
-    void Promise.resolve(onRemixGame(game))
-      .then(created => {
-        if (created) {
-          setGameCatalog(prev => [created, ...prev.filter(item => item.id !== created.id)]);
-        }
-      })
-      .finally(() => {
-        remixingRef.current = false;
-        setRemixingGameId(null);
-      });
-  };
   const lastGameSearchKeyRef = useRef('');
   useEffect(() => {
     if (!showGameCards || showGameLeaderboards || gameSearchComposing) return;
@@ -1791,16 +1769,6 @@ export function ModeResourceShowcase({
       ? Boolean(mineAttachment && selectedKeys.has(resourceKey(mineAttachment)))
       : modeOptions?.gameTemplate?.id === game.id;
     const isPlaying = playingGameId === game.id;
-    // A template the workspace can copy is a real 1-click remix target unless the user has
-    // already chosen explicit composer overrides (genre/style/setting/orientation) that differ
-    // from the template, in which case we keep the composer-parameterized remix path.
-    const hasComposerOverrides = Boolean(
-      (modeOptions?.gameGenre && modeOptions.gameGenre !== game.genre)
-      || (modeOptions?.gameStyle && modeOptions.gameStyle !== game.style)
-      || (modeOptions?.gameSetting && modeOptions.gameSetting !== game.setting)
-      || (modeOptions?.gameOrientation && modeOptions.gameOrientation !== (game.orientation ?? 'landscape')),
-    );
-    const copiesIntoWorkspace = !isMine && !game.external && Boolean(onRemixGame) && !hasComposerOverrides;
     // Tiles here play the game on click, so a remix draft copied from a playable game is not "waiting".
     const status = gameStatusBadge(game, findRemixSource(game, gameCatalog));
     const isTopEarning = isTopEarningGame(game);
@@ -1882,31 +1850,21 @@ export function ModeResourceShowcase({
                 type="button"
                 className="om-sa-game-tile-remix"
                 data-composer-source
-                data-selected={!copiesIntoWorkspace && isSelected ? true : undefined}
-                data-busy={remixingGameId === game.id || undefined}
-                aria-pressed={!copiesIntoWorkspace ? isSelected : undefined}
-                disabled={copiesIntoWorkspace && remixingGameId !== null}
+                data-selected={isSelected ? true : undefined}
+                aria-pressed={isSelected}
                 title={`${t(isMine ? 'Attach' : 'Remix')}: ${title}`}
                 aria-label={`${t(isMine ? 'Attach' : 'Remix')}: ${title}`}
                 onClick={() => {
-                  if (copiesIntoWorkspace) {
-                    remixShowcaseGame(game);
-                  } else {
-                    if (!isMine && !isSelected) reportGameClick('game_market', 'remix_game', game);
-                    selectGameForAgent(game);
-                  }
+                  if (!isMine && !isSelected) reportGameClick('game_market', 'remix_game', game);
+                  selectGameForAgent(game);
                 }}
               >
                 <RemixIcon
-                  name={remixingGameId === game.id
-                    ? 'loader-4-line'
-                    : isMine ? (isSelected ? 'check-line' : 'add-line') : 'sparkling-line'}
+                  name={isMine ? (isSelected ? 'check-line' : 'add-line') : 'sparkling-line'}
                   size={12}
                 />
                 <span>
-                  {remixingGameId === game.id
-                    ? t('Remix')
-                    : isMine ? (isSelected ? t('Selected') : t('Attach')) : t('Remix')}
+                  {isMine ? (isSelected ? t('Selected') : t('Attach')) : t('Remix')}
                 </span>
               </Button>
             )}
@@ -2011,17 +1969,13 @@ export function ModeResourceShowcase({
             getTitle={game => localizedGameTitle(game, locale)}
             onOpen={(game, leaderboardOrigin) => playShowcaseGame(game, { fromLeaderboard: true, leaderboardOrigin })}
             onRemix={game => {
-              if (isExternalEmbedRemixBlocked(game.id)) return;
-              // Start remix creation directly with the template attached and its prompt auto-sent,
-              // rather than opening the game player sidebar.
-              const title = localizedGameTitle(game, locale);
-              onPickPrompt(t('Make a game based on {title}.', { title }), {
-                optionsPatch: { gameTemplate: game },
-                autoSend: true,
-              });
+              if (game.multiplayer || isExternalEmbedRemixBlocked(game.id)) return;
+              // Attach the template as a reference, prefill an editable prompt, and focus the composer
+              // so the user can review or customize their request before sending.
+              onChangeModeOptions?.({ gameTemplate: game });
               onApplyTemplate();
+              onFocusComposer?.();
             }}
-            remixingGameId={remixingGameId}
             onCreateFromTrend={(opportunity) => {
               onPickPrompt(opportunity.prompt, {
                 optionsPatch: {
