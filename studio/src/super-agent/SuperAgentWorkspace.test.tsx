@@ -2471,6 +2471,9 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
   expect(sidebarIconSvg?.getAttribute('data-remix-icon')).toBe('gamepad-line');
   const headerIconSvg = document.querySelector('.om-sa-stream-title-icon svg');
   expect(headerIconSvg?.getAttribute('data-remix-icon')).toBe('gamepad-line');
+  expect(container.querySelector('.om-sa-stream-head .om-sa-model-trigger')).toBeNull();
+  expect(container.querySelector('.om-sa-stream-head .om-app-agent-header-sep')).toBeNull();
+  expect(container.querySelector('.om-sa-composer .om-sa-model-trigger')).toBeTruthy();
   expect(container.querySelector('.om-sa-stream-head button[aria-label="Artifact Viewer"]')).toBeTruthy();
 
   // Viewer opens game iframe in portrait viewport & supports Code inspection + Open in Game Studio
@@ -3960,15 +3963,10 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await flush();
   await flush();
 
-  // Auto-switched into Game mode with a two-row cover gallery, search input, sort combobox, and masonry waterfall
+  // Opening a game directly leaves the composer and template browser available beside the trial.
   expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
-  expect(container.querySelectorAll('.om-sa-game-cover-grid img')).toHaveLength(8);
-  const covers = [...container.querySelectorAll<HTMLElement>('.om-sa-game-cover-grid [data-cover-id]')];
-  const sources = covers.map(cover => cover.querySelector('video')?.getAttribute('src'));
-  expect(sources).toEqual(covers.map(cover => gamePreviewUrl(`hero-${cover.dataset.coverId}`)));
-  expect(new Set(sources).size).toBe(8);
-  expect(container.querySelectorAll('.om-sa-game-cover-grid figcaption')).toHaveLength(4);
-  expect(container.querySelector('.om-sa-game-cover-column > :last-child figcaption')).toBeNull();
+  expect(container.querySelector('.om-sa-mode-hero')).toBeNull();
+  expect(container.querySelector('.om-sa-stream-head')).toBeNull();
   expect(container.querySelector('.om-sa-game-search input')).toBeTruthy();
   expect(container.querySelector('.om-sa-game-sort [role="combobox"]')).toBeTruthy();
   const landscapeCover = container.querySelector<HTMLElement>('.om-sa-game-tile[data-orientation="landscape"] .om-sa-game-tile-cover');
@@ -3982,6 +3980,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   const viewer = container.querySelector('.om-sa-viewer');
   expect(viewer).toBeTruthy();
   expect(viewer?.textContent).toContain('The Little Prince: Star Journey');
+  expect(viewer?.querySelector('button[aria-label="Close viewer"]')).toBeTruthy();
   expect(viewer?.querySelector('.om-sa-publish-trigger')).toBeNull();
   const targetTrigger = viewer?.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
   expect(targetTrigger?.textContent).toContain('The Little Prince: Star Journey');
@@ -4019,20 +4018,6 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await flush();
   expect(container.querySelector('.om-sa-composer-chips')).toBeNull();
   expect(gameInput.textContent).toBe('');
-
-  // The hero switch moves to the AAA headline and display cards, then back
-  const [moneyKey, epicKey] = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-sa-game-mode-option'));
-  expect(moneyKey.getAttribute('aria-checked')).toBe('true');
-  await act(async () => epicKey.click());
-  await flush();
-  expect(epicKey.getAttribute('aria-checked')).toBe('true');
-  expect(container.querySelectorAll('.om-sa-game-cover-stage figure')).toHaveLength(7);
-  expect(container.querySelector('.om-sa-game-cover-stage img, .om-sa-game-cover-stage video[poster]')).toBeNull();
-  expect(container.querySelectorAll('.om-sa-game-cover-stage video[autoplay]')).toHaveLength(7);
-  expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Make your next viral game.');
-  await act(async () => moneyKey.click());
-  await flush();
-  expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Build games. Turn play into pay.');
 
   // Selecting a gallery template fills an editable draft and preserves user edits across toggles.
   // The list pages its results, so search for this community racer.
@@ -4077,6 +4062,8 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   const gameFrame = () => container.querySelector<HTMLIFrameElement>(`iframe[title="${sampleCommunity.title}"]`);
   const originalFrame = gameFrame();
   expect(originalFrame?.getAttribute('src')).toBe(sampleCommunity.external!.url);
+  expect(container.querySelector('.om-sa-mode-hero')).toBeNull();
+  expect(container.querySelector('.om-sa-stream-head')).toBeNull();
   expect(communityCover.closest('.om-sa-game-tile')?.querySelector('.om-sa-game-tile-play-meta [data-playing]')?.textContent).toBe('Playing');
 
   expect(viewer?.querySelector('button[aria-label="Browser options"]')).toBeNull();
@@ -4155,6 +4142,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
     expect(viewer?.querySelector('[data-testid="mock-web-browser"]')?.textContent).toContain('https://example.com/');
   }, { timeout: 5000 });
   expect(viewer?.querySelector('[data-testid="mock-web-browser"]')?.getAttribute('data-endpoint')).toContain('/motion-api/super-agent/browser/');
+  expect(container.querySelector('.om-sa-stream-head')).toBeTruthy();
   expect(chatCreateCalls).toBe(0);
   expect(gameInput.textContent).toBe('Keep my draft intact');
   expect(container.querySelector('.om-sa-deliverables')).toBeNull();
@@ -4168,6 +4156,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await act(async () => gameTabOption.click());
   await flush();
   expect(viewer?.querySelector('iframe[title="Gate Legion"]')).toBeTruthy();
+  expect(container.querySelector('.om-sa-stream-head')).toBeNull();
 
   // Closing the last game preview tab via the switcher collapses the split viewer back to the full homepage
   const closeAllPreviewTabs = async () => {
@@ -4187,6 +4176,29 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   };
   await closeAllPreviewTabs();
   expect(container.querySelector('.om-sa-viewer')).toBeNull();
+
+  // The landing hero returns after closing the trial.
+  expect(container.querySelectorAll('.om-sa-game-cover-grid img')).toHaveLength(8);
+  const covers = [...container.querySelectorAll<HTMLElement>('.om-sa-game-cover-grid [data-cover-id]')];
+  const sources = covers.map(cover => cover.querySelector('video')?.getAttribute('src'));
+  expect(sources).toEqual(covers.map(cover => gamePreviewUrl(`hero-${cover.dataset.coverId}`)));
+  expect(new Set(sources).size).toBe(8);
+  expect(container.querySelectorAll('.om-sa-game-cover-grid figcaption')).toHaveLength(4);
+  expect(container.querySelector('.om-sa-game-cover-column > :last-child figcaption')).toBeNull();
+
+  // The hero switch moves to the AAA headline and display cards, then back
+  const [moneyKey, epicKey] = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-sa-game-mode-option'));
+  expect(moneyKey.getAttribute('aria-checked')).toBe('true');
+  await act(async () => epicKey.click());
+  await flush();
+  expect(epicKey.getAttribute('aria-checked')).toBe('true');
+  expect(container.querySelectorAll('.om-sa-game-cover-stage figure')).toHaveLength(7);
+  expect(container.querySelector('.om-sa-game-cover-stage img, .om-sa-game-cover-stage video[poster]')).toBeNull();
+  expect(container.querySelectorAll('.om-sa-game-cover-stage video[autoplay]')).toHaveLength(7);
+  expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Make your next viral game.');
+  await act(async () => moneyKey.click());
+  await flush();
+  expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Build games. Turn play into pay.');
 
   // Random play from the primary navigation opens the right-hand viewer directly on a game from the feed pool without creating a chat,
   // and clicking "Next game" switches in-place cleanly without stacking extra tabs.

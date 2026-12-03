@@ -641,7 +641,7 @@ describe('ArtifactBrowserPane external game iframe reveal', () => {
     expect(container.querySelector('[data-game-loading]')).toBeNull();
   });
 
-  it('renders GameFeedStage controls for game trials and Surprise Me triggers in tab strip and new tab view', async () => {
+  it('keeps Surprise me in the game trial navigation rail and the new tab quick launch', async () => {
     const sample = bundledGames[0];
     const onNextGame = vi.fn();
     const onPreviousGame = vi.fn();
@@ -672,11 +672,14 @@ describe('ArtifactBrowserPane external game iframe reveal', () => {
 
     expect(container.querySelector('[data-game-feed-stage]')).not.toBeNull();
     expect(container.querySelector(`iframe[title="${sample.title}"]`)?.getAttribute('src')).toContain('audioBridge=1');
+    expect(container.querySelector('[data-browser-game-surprise]')).toBeNull();
+    const nextGame = container.querySelector<HTMLButtonElement>('button[aria-label="Next game"]')!;
+    expect(nextGame.closest('[data-action="next"]')?.textContent?.trim()).toBe('');
 
     act(() => {
-      container.querySelector<HTMLButtonElement>('button[aria-label="Next game"]')!.click();
+      nextGame.click();
       container.querySelector<HTMLButtonElement>('button[aria-label="Previous game"]')!.click();
-      container.querySelector<HTMLButtonElement>('[data-browser-game-surprise]')!.click();
+      container.querySelector<HTMLButtonElement>('.om-gf-nav-group button[aria-label="Surprise me"]')!.click();
     });
 
     expect(onNextGame).toHaveBeenCalledTimes(1);
@@ -729,10 +732,11 @@ describe('ArtifactBrowserPane external game iframe reveal', () => {
     expect(rail.querySelector('button[aria-label="Share"]')).not.toBeNull();
     await act(async () => rail.querySelector<HTMLButtonElement>('button[aria-label="Remix"]')!.click());
     expect(onUseGameInAgent).toHaveBeenCalledWith(artifact);
-    expect(container.querySelector('button[aria-label="Open external"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Open external"]')).toBeNull();
 
     expect(container.querySelector('button[aria-label="Browser options"]')).toBeNull();
-    expect(container.querySelector('.om-sa-game-studio-center button[aria-label="Surprise me"]')).not.toBeNull();
+    expect(container.querySelector('.om-sa-game-studio-center button[aria-label="Surprise me"]')).toBeNull();
+    expect(rail.querySelector('.om-gf-nav-group button[aria-label="Surprise me"]')).not.toBeNull();
     expect(container.querySelector('.om-sa-game-studio-actions button[aria-label="Close viewer"]')).not.toBeNull();
 
     const more = rail.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!;
@@ -868,6 +872,12 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     await act(async () => previewTab.click());
     expect(stage.getAttribute('data-publish-studio')).toBeNull();
     expect(viewer.querySelector('aside[aria-label="Publish panel"]')).toBeNull();
+
+    const publishAction = viewer.querySelector<HTMLButtonElement>('.om-sa-game-studio-actions button[aria-label="Publish"]')!;
+    await act(async () => publishAction.click());
+    expect(publishTab.getAttribute('aria-selected')).toBe('true');
+    expect(publishAction.getAttribute('aria-pressed')).toBe('true');
+    expect(viewer.querySelector('aside[aria-label="Publish panel"]')).not.toBeNull();
   });
 
   it.each([

@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { assetMediaUrl } from '../../../shared/asset-library';
 import { ensureActiveLocaleNamespaces } from '../i18n/messages';
 import { ModelAssetPreview } from '../motion/ModelAssetPreview';
+import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { ModelCatalogView, type CatalogDimension } from './ModelCatalogView';
 import { GameAssetPreview } from '../motion/gameAssetPreview';
 import { detectGameAssetPreview } from '../../../shared/game-asset-preview';
@@ -1677,6 +1678,7 @@ function GameProjectArtifactView({
         onActivePlayOutcome={handleReportedPlayOutcome}
         onPrevious={feed.onPreviousGame}
         onNext={feed.onNextGame}
+        onSurpriseMe={feed.onSurpriseMe}
         onReplay={onFeedReplay ?? (() => {})}
         onRemix={onFeedRemix ? (area => {
           reportGameClick(
@@ -3167,7 +3169,7 @@ export function ArtifactBrowserPane({
           ? (webState?.url || activeArtifact.url)
           : undefined
     : undefined;
-  const browserMenuExternalHref = hasTrialActionRail ? undefined : externalHref;
+  const toolbarExternalHref = hasTrialActionRail ? undefined : externalHref;
   const openInGameStudio = activeGameProjectId && onOpenInGameStudio
     ? () => onOpenInGameStudio(activeGameProjectId)
     : undefined;
@@ -3179,6 +3181,7 @@ export function ArtifactBrowserPane({
     ?? (resolvedMediaUrl ? `${resolvedMediaUrl}?download=1` : undefined);
 
   const isGameStudio = studioMode === 'game';
+  const sourceUpdateAnchor = useOptionalWorkspaceChrome()?.setSourceUpdateAnchor;
   const hasModeSwitch = activeArtifact?.kind === 'design-project' || Boolean(activeGameProjectId && !isGameTrial);
   const gameCloudTarget = resolveGameCloudTarget(activeArtifact);
   const canCloudShare = !showNewTab && (
@@ -3188,9 +3191,6 @@ export function ArtifactBrowserPane({
   const activeDeviceIcon = activeArtifact?.kind === 'web'
     ? (webDevicePreset === 'mobile' ? 'smartphone-line' : webDevicePreset === 'tablet' ? 'tablet-line' : 'computer-line')
     : (viewport === 'mobile' ? 'smartphone-line' : viewport === 'tablet' ? 'tablet-line' : 'computer-line');
-  const isConstrainedViewport = activeArtifact?.kind === 'web'
-    ? webDevicePreset !== 'responsive'
-    : viewport !== 'desktop';
   const viewModeOptions: Array<{ id: 'preview' | 'code' | 'trailer'; label: string; icon: string }> = [
     { id: 'preview', label: t('Preview'), icon: 'eye-line' },
     { id: 'code', label: t('Code'), icon: 'code-s-slash-line' },
@@ -3268,7 +3268,6 @@ export function ArtifactBrowserPane({
           type="button"
           className="om-sa-device-trigger"
           data-active={deviceMenuOpen || undefined}
-          data-constrained={isConstrainedViewport || undefined}
           aria-label={t('Viewport presets')}
           aria-expanded={deviceMenuOpen}
         >
@@ -3561,6 +3560,7 @@ export function ArtifactBrowserPane({
       type="button"
       className="om-sa-share-trigger om-sa-publish-trigger"
       data-active={publishPanelOpen || undefined}
+      aria-label={t('Publish')}
       aria-pressed={publishPanelOpen}
       onClick={() => {
         const input = buildGamePublishOpenInput(activeArtifact, {
@@ -3572,7 +3572,7 @@ export function ArtifactBrowserPane({
         if (input) gamePublishActions.toggle(input);
       }}
     >
-      <RemixIcon name="upload-2-line" size={14} />
+      {!isGameStudio && <RemixIcon name="upload-2-line" size={14} />}
       <span>{t('Publish')}</span>
     </Button>
   ) : null;
@@ -3723,7 +3723,7 @@ export function ArtifactBrowserPane({
           </Button>
         )}
 
-        {browserMenuExternalHref && (
+        {toolbarExternalHref && (
           <Button
             variant="plain"
             type="button"
@@ -3731,7 +3731,7 @@ export function ArtifactBrowserPane({
             className="om-sa-browser-menu-item"
             onClick={() => {
               setBrowserMenuOpen(false);
-              window.open(browserMenuExternalHref, '_blank', 'noopener,noreferrer');
+              window.open(toolbarExternalHref, '_blank', 'noopener,noreferrer');
             }}
           >
             <RemixIcon name="external-link-line" size={14} />
@@ -3768,7 +3768,7 @@ export function ArtifactBrowserPane({
 
         {activeArtifact.kind !== 'web' && (
           <>
-            {(supportsAnnotate || browserMenuExternalHref || sourceCredit || downloadHref)
+            {(supportsAnnotate || toolbarExternalHref || sourceCredit || downloadHref)
               // Games only have "Open in Game Studio" below; skip the separator when it is absent.
               && (activeArtifact.kind !== 'game-project' || openInGameStudio) && (
               <div role="separator" />
@@ -4147,7 +4147,7 @@ export function ArtifactBrowserPane({
           onSelectStudioTab={handleSelectGameStudioTab}
           onToggleExpand={onToggleExpand}
           onClosePane={onClosePane}
-          onSurpriseMe={gameFeed ? () => gameFeed.onSurpriseMe() : undefined}
+          onSurpriseMe={hasTrialActionRail ? undefined : gameFeed?.onSurpriseMe}
           showAudioControl={showGameAudioControl}
           audioMuted={gameAudioMuted}
           audioVolume={gameAudioVolume}
@@ -4156,7 +4156,7 @@ export function ArtifactBrowserPane({
             const clamped = clampVolume(nextVolume);
             applyGameAudioPref({ muted: clamped <= 0.001, volume: clamped });
           }}
-          externalHref={externalHref}
+          externalHref={toolbarExternalHref}
           viewerProgressLoading={viewerProgressLoading}
           compactToolbar={compactToolbar}
           viewportNode={viewportPopoverNode}
@@ -4254,7 +4254,7 @@ export function ArtifactBrowserPane({
                   icon={<RemixIcon name="add-line" size={15} />}
                 />
               </Tooltip>
-              {gameFeed && (
+              {gameFeed && !hasTrialActionRail && (
                 <Tooltip label={t('Surprise me')}>
                   <IconButton
                     variant="plain"
@@ -4526,6 +4526,7 @@ export function ArtifactBrowserPane({
       )}
 
       <div
+        ref={isGameStudio && active ? sourceUpdateAnchor : undefined}
         className="om-sa-viewer-stage"
         data-console={consoleOpen && supportsAnnotate ? 'true' : undefined}
         data-publish-open={publishPanelOpen || undefined}

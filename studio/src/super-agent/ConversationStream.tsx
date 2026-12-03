@@ -563,6 +563,7 @@ export function ConversationStream({
       || (activeMode?.id === 'media' && modeOptions.mediaSubMode === 'video'),
   };
   const headerIntentMeta = superAgentIntentMeta(headerPresentation.intent, headerPresentation);
+  const showHeaderModelPicker = headerPresentation.intent !== 'game';
   const modeOptionsRef = useRef<ModeComposerOptions>(modeOptions);
   modeOptionsRef.current = modeOptions;
   const layoutBeforeMoneyModeRef = useRef<ModeComposerOptions['gameOrientation']>(null);
@@ -636,13 +637,14 @@ export function ConversationStream({
   }, [draftSeed, chat?.messages.length, enterMode]);
 
   useEffect(() => {
+    if (!active || !showHeaderModelPicker) setHeaderModelMenuOpen(false);
     if (!active) {
       setMentionMenuOpen(false);
       setModelMenuOpen(false);
       setApprovalMenuOpen(false);
       setPreviewingChipKey(null);
     }
-  }, [active]);
+  }, [active, showHeaderModelPicker]);
 
   useEffect(() => {
     if (previewingChipKey && !attachments.some(att => resourceKey(att) === previewingChipKey)) {
@@ -1836,7 +1838,7 @@ export function ConversationStream({
 
   const hasModeLanding = Boolean(activeMode && !chat?.messages.length && !pendingSubmission && !loading && !loadFailed);
   const hasGameLanding = activeMode?.id === 'game' && hasModeLanding;
-  const hideGameLandingHeader = hasGameLanding && sidebarOpen && !chat && !viewerOpen;
+  const hideGameLandingHeader = hasGameLanding && (playingGameId !== null || (sidebarOpen && !chat && !viewerOpen));
   const changeLandingOptions = (patch: Partial<ModeComposerOptions>) => {
     const hasRemix = Boolean(modeOptionsRef.current.gameTemplate);
     updateModeOptions(patch);
@@ -1952,27 +1954,31 @@ export function ConversationStream({
               />
             </Tooltip>
           )}
-          <AgentModelPicker
-            open={headerModelMenuOpen}
-            onOpenChange={setHeaderModelMenuOpen}
-            side="bottom"
-            disabled={busy || sending}
-            selection={selection}
-            activeAgent={activeAgent}
-            activeRuntime={activeRuntime}
-            runtimes={runtimes}
-            runtimeOnline={runtimeOnline}
-            engineChoices={engineChoices}
-            noRunnableAgent={agentsLoaded && runnableEngines.length === 0}
-            browsingEngine={browsingEngine}
-            inspectingEngine={inspectingEngine}
-            onBrowseEngine={setBrowsingEngine}
-            onChangeSelection={onChangeSelection}
-            onOpenRuntimeSettings={onOpenRuntimeSettings}
-            onOpenAgentSettings={onOpenAgentSettings}
-            mediaToolsExpected={!codingConversation}
-          />
-          {chat && <span className="om-app-agent-header-sep" aria-hidden="true" />}
+          {showHeaderModelPicker && (
+            <>
+              <AgentModelPicker
+                open={headerModelMenuOpen}
+                onOpenChange={setHeaderModelMenuOpen}
+                side="bottom"
+                disabled={busy || sending}
+                selection={selection}
+                activeAgent={activeAgent}
+                activeRuntime={activeRuntime}
+                runtimes={runtimes}
+                runtimeOnline={runtimeOnline}
+                engineChoices={engineChoices}
+                noRunnableAgent={agentsLoaded && runnableEngines.length === 0}
+                browsingEngine={browsingEngine}
+                inspectingEngine={inspectingEngine}
+                onBrowseEngine={setBrowsingEngine}
+                onChangeSelection={onChangeSelection}
+                onOpenRuntimeSettings={onOpenRuntimeSettings}
+                onOpenAgentSettings={onOpenAgentSettings}
+                mediaToolsExpected={!codingConversation}
+              />
+              {chat && <span className="om-app-agent-header-sep" aria-hidden="true" />}
+            </>
+          )}
           {chat && renaming ? (
             <form
               className="om-sa-head-rename"

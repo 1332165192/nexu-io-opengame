@@ -3657,6 +3657,10 @@
   background: var(--motion-bg);
 }
 
+.om-sa-viewer-stage[data-publish-studio] > .om-header-update-notice {
+  display: none;
+}
+
 /* Keep clicks over preview iframes from swallowing outside-click dismissal while a toolbar popover is open. */
 .om-sa-viewer:has(.om-sa-viewer-toolbar [aria-expanded='true']) .om-sa-viewer-stage iframe {
   pointer-events: none;
@@ -4598,8 +4602,6 @@
   min-width: 0;
   max-width: min(440px, 100%);
   padding: 0 3px;
-  border-radius: var(--motion-radius-full);
-  background: var(--motion-inset);
   flex: 0 1 auto;
   overflow: hidden;
 }
@@ -4780,6 +4782,16 @@
     grid-column: 4;
     justify-self: center;
   }
+}
+
+.om-sa-game-studio-actions .om-sa-publish-trigger {
+  background: var(--motion-brand);
+  color: var(--motion-on-brand);
+}
+
+.om-sa-game-studio-actions .om-sa-publish-trigger:is(:hover, :focus-visible, [data-active]) {
+  background: color-mix(in srgb, var(--motion-brand) 82%, var(--motion-panel));
+  color: var(--motion-on-brand);
 }
 
 .om-sa-game-studio-actions:has(.om-sa-publish-trigger) .om-sa-share-trigger:not(.om-sa-publish-trigger) {
@@ -6404,11 +6416,10 @@
 }
 
 .om-sa-game-showcase-tabs .om-sa-game-showcase-tab {
-  position: relative;
   height: auto;
   min-height: var(--motion-control);
   gap: var(--motion-space-8);
-  padding: var(--motion-space-8) var(--motion-space-2) var(--motion-space-12);
+  padding: var(--motion-space-8) var(--motion-space-2);
   border-radius: 0;
   background: transparent;
   color: var(--motion-dim);
@@ -6422,31 +6433,6 @@
 
 .om-sa-game-showcase-tabs .om-sa-game-showcase-tab[aria-selected='true'] {
   color: var(--motion-accent);
-}
-
-.om-sa-game-showcase-tab-arrow {
-  display: none;
-  position: absolute;
-  inset-block-end: 0;
-  left: 50%;
-  translate: -50% 0;
-  pointer-events: none;
-}
-
-.om-sa-game-showcase-tab[aria-selected='true'] > .om-sa-game-showcase-tab-arrow {
-  display: block;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .om-sa-game-showcase-tab[aria-selected='true']:not(:focus-visible) > .om-sa-game-showcase-tab-arrow {
-    animation: om-sa-game-tab-point 360ms var(--motion-ease-out);
-  }
-}
-
-@keyframes om-sa-game-tab-point {
-  from { transform: translateY(4px); }
-  55% { transform: translateY(-2px); }
-  to { transform: translateY(0); }
 }
 
 .om-sa-showcase-bar {
@@ -7780,14 +7766,12 @@
     max-width: 160px;
   }
 
-  .om-sa-game-studio-actions .om-sa-share-trigger > span:not(.om-web-publish-dot),
-  .om-sa-game-studio-actions .om-sa-publish-trigger > span,
+  .om-sa-game-studio-actions .om-sa-share-trigger:not(.om-sa-publish-trigger) > span:not(.om-web-publish-dot),
   .om-sa-game-studio-actions .om-sa-game-use-btn > span {
     display: none;
   }
 
-  .om-sa-game-studio-actions .om-sa-share-trigger,
-  .om-sa-game-studio-actions .om-sa-publish-trigger,
+  .om-sa-game-studio-actions .om-sa-share-trigger:not(.om-sa-publish-trigger),
   .om-sa-game-studio-actions .om-sa-game-use-btn {
     width: 28px;
     min-width: 28px;

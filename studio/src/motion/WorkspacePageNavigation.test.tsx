@@ -2284,7 +2284,8 @@ it.each([
   const gameHeader = container.querySelector('.om-sa-stream[data-mode="game"] .om-sa-stream-head-actions');
   const pricingEntry = 'a[data-layout="sidebar"]';
 
-  expect(Boolean(gameHeader)).toBe(viewerOpen);
+  expect(gameHeader).toBeNull();
+  expect(Boolean(container.querySelector('.om-sa-viewer-slot'))).toBe(viewerOpen);
   expect(container.querySelectorAll(`.om-app-collapsed-bar ${pricingEntry}`)).toHaveLength(1);
   expect(container.querySelectorAll(pricingEntry)).toHaveLength(1);
 });
