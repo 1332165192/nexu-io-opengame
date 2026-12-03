@@ -84,6 +84,22 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
   useEffect(() => { if (aiOpen) setMissed(false); }, [aiOpen]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+  // Each game gets its own drawings: moving to another game stops the one under way and forgets its card or
+  // error, so nothing from it shows up later, here or after coming back.
+  const runRef = useRef(0);
+  const shownGameRef = useRef(gameId);
+  useEffect(() => {
+    if (shownGameRef.current === gameId) return;
+    shownGameRef.current = gameId;
+    runRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setDrawing('idle');
+    setGate(null);
+    setFailure(null);
+    setMissed(false);
+    setJustDrawn(false);
+  }, [gameId]);
   // Once a drawing is under way the popover gets out of the way by itself; progress and the result show in the panel.
   useEffect(() => {
     if (drawing !== 'busy' || !aiOpen) return;
@@ -123,9 +139,10 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
     setMissed(false);
     autoClosedRef.current = false;
     setDrawing('checking');
-    // A result for a game the player has since left is dropped: no hero, card or notice on the new game.
+    // A result for a game the player has since left (even if they came back) is dropped.
     const askedFor = gameId;
-    const stale = () => latest.current.gameId !== askedFor;
+    const run = ++runRef.current;
+    const stale = () => runRef.current !== run;
     // DEV ONLY: `?remixSignedOut=1` / `?remixPlan=free` preview the account steps without changing the account.
     const forced = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
     let setup: Awaited<ReturnType<typeof heroDrawSetup>>;

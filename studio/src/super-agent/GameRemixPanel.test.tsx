@@ -239,6 +239,9 @@ describe('GameRemixPanel', () => {
     draw.setup.account = undefined;
     let fail!: (error: Error) => void;
     draw.result = new Promise((_resolve, reject) => { fail = reject; });
+    const heroDrawing = await import('../motion/game/heroDrawing');
+    // The submit request ignores the stop signal: the refusal is what comes back.
+    vi.mocked(heroDrawing.drawHero).mockImplementationOnce(async () => draw.result as never);
     show({});
     await askForHero();
     show({ gameId: 'gold-miner-copy' });
@@ -247,6 +250,23 @@ describe('GameRemixPanel', () => {
     expect(q('gate-action-card')).toBeNull();
     expect(q('remix-hero-missed')).toBeNull();
     expect(q('remix-hero-drawing-inline')).toBeNull();
+  });
+
+  it('drops a late drawing even after the player came back to its game', async () => {
+    draw.setup.account = undefined;
+    let finish!: (value: unknown) => void;
+    draw.result = new Promise(resolve => { finish = resolve; });
+    const heroDrawing = await import('../motion/game/heroDrawing');
+    vi.mocked(heroDrawing.drawHero).mockImplementationOnce(async () => draw.result as never);
+    const onChangeSelection = vi.fn();
+    show({ onChangeSelection });
+    await askForHero();
+    show({ onChangeSelection, gameId: 'gold-miner-copy' });
+    show({ onChangeSelection });
+    finish({ hero: 'data:image/png;base64,LATE', model: 'm', jobId: 'job-late', durationMs: 1000 });
+    await flush();
+    expect(onChangeSelection).not.toHaveBeenCalledWith(expect.objectContaining({ hero: 'data:image/png;base64,LATE' }));
+    expect(q('remix-hero-drawn')).toBeNull();
   });
 
   it('shows nothing for a refusal that comes back after the player stopped the drawing', async () => {
