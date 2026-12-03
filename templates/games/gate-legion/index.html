@@ -280,9 +280,17 @@ function draw() { rect(0, 0, 360, 640, '#518542'); tile(0, 0, 95, 360, 545, 110,
     sprite(10, 3, (i * 113 + elapsed * 92) % 700 - 30, 34, 38);
     sprite(10, 324, (i * 97 + elapsed * 92) % 700 - 30, 35, 40);
 } if (!battle) {
-    sprite(8, 125, 112, 110, 85);
-    panel(87, 103, 186, 27, '#422c30');
-    text(T('敌军营地 ', 'ENEMY CAMP ') + targetEnemy, 180, 122, 13);
+    // The camp fades out while a gate scrolls across it, so the two never stack.
+    let campA = 1;
+    for (const g of gates)
+        if (!g.done) campA = Math.min(campA, Math.max(0, Math.min(1, (Math.max(103 - (g.y + 50), g.y - 50 - 197)) / 40)));
+    if (campA > 0) {
+        c.save(); c.globalAlpha = campA;
+        sprite(8, 125, 112, 110, 85, campA);
+        panel(87, 103, 186, 27, '#422c30');
+        text(T('敌军营地 ', 'ENEMY CAMP ') + targetEnemy, 180, 122, 13);
+        c.restore();
+    }
     for (const g of gates)
         if (!g.done && g.y > -80 && g.y < 650)
             g.ops.forEach((op, i) => { const bad = op[0] === '−' || op[0] === '÷', x = 45 + i * 136; rect(x + 7, g.y - 33, 118, 56, bad ? '#a24e50' : '#367ba0'); sprite(bad ? 7 : 6, x, g.y - 50, 132, 100); text(op, x + 66, g.y + 1, 29); });
