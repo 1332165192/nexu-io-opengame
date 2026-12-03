@@ -2923,7 +2923,7 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     expect(container.querySelectorAll('.om-sa-game-showcase-card').length).toBeGreaterThan(0);
 
     const filters = container.querySelector('.om-sa-showcase-tabs')!;
-    const gameTab = [...filters.querySelectorAll('button')].find(tab => tab.textContent?.includes('All games'))!;
+    const gameTab = [...filters.querySelectorAll('button')].find(tab => tab.querySelector('span')?.textContent === 'All')!;
     expect([...filters.querySelectorAll('button')].find(tab => tab.textContent?.includes('Brand Kits'))).toBeUndefined();
     const gameCount = Number(gameTab.querySelector('.om-sa-tab-count')?.textContent);
     expect(container.querySelector('.om-sa-showcase-bar .om-sa-showcase-more')).toBeNull();
@@ -2965,7 +2965,7 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     });
     expect(shooterBadge.getAttribute('aria-pressed')).toBe('true');
     // Picking a genre figure only sets the brief's genre: the template list and scroll position stay put.
-    expect(filters.querySelector('[aria-selected="true"]')?.textContent).toContain('All games');
+    expect(filters.querySelector('[aria-selected="true"]')).toBe(gameTab);
     expect(scrollToSpy).not.toHaveBeenCalled();
     expect(genrePicker.textContent).toBe('Shooter');
     const shooterFigure = shooterBadge.querySelector('img')?.getAttribute('src');
@@ -4187,9 +4187,9 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await closeAllPreviewTabs();
   expect(container.querySelector('.om-sa-viewer')).toBeNull();
 
-  // Random play from the template toolbar opens the right-hand viewer directly on a game from the feed pool without creating a chat,
+  // Random play from the primary navigation opens the right-hand viewer directly on a game from the feed pool without creating a chat,
   // and clicking "Next game" switches in-place cleanly without stacking extra tabs.
-  const randomPlay = container.querySelector<HTMLButtonElement>('.om-sa-game-bar-controls .om-sa-game-bar-surprise')!;
+  const randomPlay = container.querySelector<HTMLButtonElement>('.om-sa-game-showcase-nav .om-sa-game-bar-surprise')!;
   expect(randomPlay.textContent).toBe('Play a random game');
   await act(async () => randomPlay.click());
   await flush();

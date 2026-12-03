@@ -28,7 +28,8 @@ describe('editor language resources', () => {
 
   it('keeps the Explore play cue separate from the leaderboard label', () => {
     expect(translate('zh-CN', 'Play now', undefined, 'Explore game')).toBe('立刻试玩');
-    expect(translate('zh-CN', 'Play now')).toBe('试玩');
+    expect(translate('en', 'Play', undefined, 'game')).toBe('Play');
+    expect(translate('zh-CN', 'Play', undefined, 'game')).toBe('试玩');
   });
 
   it('keeps Studio navigation and handbook messages complete in each supported locale', () => {

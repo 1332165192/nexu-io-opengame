@@ -122,15 +122,20 @@ it('reports Super Agent game market open, filter, search, and remix events match
     }),
   ]);
 
-  // Switching to Leaderboards while a query remains in the search box must NOT emit a spurious search result.
-  const leaderboardTab = tabs.find(tab => /leaderboard/i.test(tab.textContent ?? ''));
-  if (leaderboardTab) {
-    const countBeforeLeaderboard = sent.filter(row => row.event === 'game_search_result').length;
-    await act(async () => { leaderboardTab.click(); });
-    await act(async () => { vi.advanceTimersByTime(450); });
-    const afterLeaderboard = sent.filter(row => row.event === 'game_search_result');
-    expect(afterLeaderboard.length).toBe(countBeforeLeaderboard);
-  }
+  const [leaderboardTab, templatesTab] = container!.querySelectorAll<HTMLButtonElement>('.om-sa-game-showcase-tabs [role="tab"]');
+  expect(leaderboardTab?.textContent).toBe('Leaderboards');
+  expect(templatesTab?.textContent).toBe('Templates');
+  expect(templatesTab?.getAttribute('aria-selected')).toBe('true');
+
+  // Visiting Leaderboards must not reset the template query or emit another search result.
+  await act(async () => { leaderboardTab!.click(); });
+  const activePanel = '[role="tabpanel"]:not([inert]):not([hidden])';
+  expect(container!.querySelector(`${activePanel} .om-game-boards`)).not.toBeNull();
+  expect(container!.querySelector(`${activePanel} input[aria-label="Search games"]`)).toBeNull();
+  await act(async () => { templatesTab!.click(); });
+  expect(container!.querySelector<HTMLInputElement>(`${activePanel} input[aria-label="Search games"]`)?.value).toBe('zzznomatch');
+  await act(async () => { vi.advanceTimersByTime(450); });
+  expect(sent.filter(row => row.event === 'game_search_result')).toHaveLength(searches.length);
 
   for (const row of sent) {
     expect(validProperties(studioEvents, row.event, row.properties), `${row.event} ${JSON.stringify(row.properties)}`).toBe(true);

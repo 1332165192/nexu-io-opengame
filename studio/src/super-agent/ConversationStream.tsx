@@ -1793,6 +1793,7 @@ export function ConversationStream({
 
   const hasModeLanding = Boolean(activeMode && !chat?.messages.length && !pendingSubmission && !loading && !loadFailed);
   const hasGameLanding = activeMode?.id === 'game' && hasModeLanding;
+  const showStreamHeader = !(isGameStudioRoute && hasGameLanding && !chat && sidebarOpen);
   const changeLandingOptions = (patch: Partial<ModeComposerOptions>) => {
     const hasRemix = Boolean(modeOptionsRef.current.gameTemplate);
     updateModeOptions(patch);
@@ -1894,7 +1895,7 @@ export function ConversationStream({
         </div>
       )}
 
-      <header className="om-sa-stream-head">
+      {showStreamHeader && <header className="om-sa-stream-head">
         <div className="om-sa-stream-head-left">
           {onBack && <WorkspaceBack inline fallback={onBack} />}
           {!sidebarOpen && (
@@ -2044,7 +2045,7 @@ export function ConversationStream({
             />
           </Tooltip>
         </div>
-      </header>
+      </header>}
 
       <div
         ref={listRef}

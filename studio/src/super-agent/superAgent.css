@@ -5960,7 +5960,7 @@
 }
 
 .om-sa-stream[data-mode='game'] .om-sa-showcase-panel {
-  margin-block-start: var(--motion-space-24);
+  margin-block-start: var(--motion-space-48);
   scroll-margin-top: var(--motion-space-16);
 }
 
@@ -6293,6 +6293,51 @@
   font-weight: var(--motion-weight-semibold);
 }
 
+.om-sa-game-showcase,
+.om-sa-game-template-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--motion-space-16);
+  min-width: 0;
+}
+
+.om-sa-game-showcase-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--motion-space-8) var(--motion-space-16);
+}
+
+.om-sa-game-showcase-tabs {
+  gap: var(--motion-space-24);
+}
+
+.om-sa-game-showcase-tabs .om-sa-game-showcase-tab {
+  height: auto;
+  min-height: var(--motion-control);
+  gap: var(--motion-space-8);
+  padding: var(--motion-space-8) var(--motion-space-2) var(--motion-space-4);
+  border-block-end: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--motion-muted);
+  font-size: var(--motion-text-heading);
+  line-height: var(--motion-leading-tight);
+}
+
+.om-sa-game-showcase .om-sa-game-showcase-tab:is(:hover, :active, [aria-selected='true']) {
+  background: transparent;
+  color: var(--motion-strong);
+}
+
+.om-sa-game-showcase-tabs .om-sa-game-showcase-tab[aria-selected='true'] {
+  border-block-end-color: var(--motion-accent);
+}
+
+.om-sa-game-showcase-tab .om-sa-tab-rank-icon {
+  color: var(--motion-warning);
+}
+
 .om-sa-showcase-bar {
   display: flex;
   align-items: center;
@@ -6312,16 +6357,15 @@
   top: calc(-1 * var(--sa-messages-pad-y, var(--motion-space-20)));
   z-index: 4;
   margin-inline: calc(-1 * var(--motion-space-16));
-  padding: var(--motion-space-10) var(--motion-space-16);
-  border-bottom: 1px solid transparent;
+  padding: var(--motion-space-2) var(--motion-space-16);
   background: transparent;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
-    border-color var(--motion-duration-fast) var(--motion-ease-out);
+    box-shadow var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .om-sa-stream[data-mode='game'] .om-sa-showcase-bar[data-stuck='true'] {
   background: var(--motion-bg);
-  border-bottom-color: var(--motion-border-subtle);
+  box-shadow: inset 0 -1px var(--motion-border-subtle);
 }
 
 .om-sa-showcase-tabs {
@@ -6379,8 +6423,7 @@
   font-weight: var(--motion-weight-semibold);
 }
 
-/* Featured tabs (Leaderboards, TOP赚钱) stand out through colored text only; a fill means selected, so an unselected
-   featured tab must not look selected. */
+/* The unselected TOP earning filter stands out through colored text only. */
 .om-sa-showcase-tab[data-featured] {
   background: transparent;
   color: var(--motion-warning);
@@ -13610,6 +13653,7 @@
 .om-sa-game-bar-surprise.om-sa-game-bar-surprise {
   height: var(--motion-control);
   min-height: var(--motion-control);
+  margin-inline-start: auto;
   padding: 0 12px;
   border: 0;
   border-radius: var(--motion-radius-full);

@@ -109,7 +109,8 @@ it('opens verified single external H5 games directly in frame and never exposes 
   expect(h5Actions.length).toBeGreaterThanOrEqual(5);
   for (const btn of h5Actions) {
     expect(btn.getAttribute('data-action')).toBe('play');
-    expect(btn.textContent).toContain('Play now');
+    expect(btn.textContent).toBe('Play');
+    expect(btn.querySelector('svg')).toBeNull();
   }
   expect(document.querySelector('[data-board="h5_playable"] .om-game-board-action[data-action="remix"]')).toBeNull();
 
@@ -127,8 +128,21 @@ it('opens verified single external H5 games directly in frame and never exposes 
   for (const row of packets()) expect(validProperties(studioEvents, row.event, row.properties)).toBe(true);
 });
 
+it('shows game initials instead of a shared genre image when external covers fail', async () => {
+  const rows = [...document.querySelectorAll('[data-board="h5_playable"] .om-game-board-row')];
+  const covers = ['High School Popular Girls', 'Mahjong Classic'].map(title => {
+    const row = rows.find(candidate => candidate.querySelector('strong')?.textContent === title)!;
+    return row.querySelector('.om-game-board-thumb')!;
+  });
+  const images = covers.map(cover => cover.querySelector('img')!);
+  expect(images[0].src).not.toBe(images[1].src);
+  await act(async () => images.forEach(image => image.dispatchEvent(new Event('error'))));
+  expect(covers.map(cover => cover.textContent?.trim())).toEqual(['HS', 'MC']);
+  expect(covers.every(cover => !cover.querySelector('img'))).toBe(true);
+});
+
 it('reports chip presses, game opens, inline Remix, and original opportunity creation within the tracking contract', async () => {
-  const chips = [...document.querySelectorAll<HTMLButtonElement>('.om-game-boards-chip')];
+  const chips = [...document.querySelectorAll<HTMLButtonElement>('.om-game-boards-chips [aria-pressed]')];
   await act(async () => chips[4].click());
 
   const secondPlay = document.querySelectorAll<HTMLButtonElement>('[data-board="social"] .om-game-board-main')[1];
@@ -173,7 +187,7 @@ it('prevents duplicate Remix triggers on rapid double clicks and avoids dead opp
   ));
   expect(document.querySelector('[data-opportunity="stone-gacha"]')).toBeNull();
   const oppAction = document.querySelector<HTMLButtonElement>('[data-board="opportunities"] .om-game-board-action')!;
-  expect(oppAction.textContent).toContain('Play now');
+  expect(oppAction.textContent).toBe('Play');
   await act(async () => oppAction.click());
   expect(openedGames).toHaveLength(1);
   expect(packets().filter(row => row.event === 'ui_click')).toEqual([

@@ -157,16 +157,11 @@ export function GameLeaderboards({
       .filter((board): board is GameLeaderboard | OpportunityLeaderboard => Boolean(board));
   }, [gameBoards, opportunityBoard]);
 
-  const regionOptions = useMemo<SelectOption[]>(() => MARKET_TREND_REGIONS.map(id => {
-    const count = trendsSnapshot.regionSamples?.[id] ?? 0;
-    return {
-      value: id,
-      label: count > 0
-        ? `${t(REGION_LABELS[id])} (${formatPlays(count, locale)})`
-        : t(REGION_LABELS[id]),
-      icon: <RemixIcon name="global-line" size={13} />,
-    };
-  }), [locale, t, trendsSnapshot.regionSamples]);
+  const regionOptions = useMemo<SelectOption[]>(() => MARKET_TREND_REGIONS.map(id => ({
+    value: id,
+    label: t(REGION_LABELS[id]),
+    icon: <RemixIcon name="global-line" size={13} />,
+  })), [t]);
 
   const boardsRef = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -293,8 +288,9 @@ export function GameLeaderboards({
             key={board.id}
             variant="plain"
             type="button"
-            className="om-game-boards-chip"
+            className="om-sa-showcase-tab"
             aria-pressed={active === board.id}
+            data-active={active === board.id || undefined}
             onClick={() => {
               dismissGuide();
               reportLeaderboardChipClick(board);
@@ -401,7 +397,7 @@ function LeaderboardColumn({
   useCardImpressions(ref, board.id, true, board.data, () => { reportLeaderboardShown(board); return true; }, 'data-leaderboard-id');
   return <section className="om-game-board" data-board={board.id} data-data={board.data} aria-label={t(copy.title)}>
     <header ref={ref} className="om-game-board-header" data-leaderboard-id={board.id}>
-      <h3><RemixIcon name="sparkling-line" size={14} />{t(copy.title)}<RemixIcon name="sparkling-line" size={14} /></h3>
+      <h3>{t(copy.title)}</h3>
     </header>
     <ol className="om-game-board-list">
       {board.entries.map(entry => <li key={entry.game.id}>
@@ -438,15 +434,18 @@ function LeaderboardRow({
   onRemix?: () => void;
 }) {
   const { t, locale } = useI18n();
-  const fallbackCover = genreCovers[entry.game.genre];
-  const resolvedCover = coverUrl(entry.game) ?? fallbackCover;
+  const externalMeta = getExternalPlayableMetaById(entry.game.id);
+  const isExternal = Boolean(externalMeta || entry.game.external);
+  const fallbackCover = isExternal ? null : genreCovers[entry.game.genre];
+  const resolvedCover = isExternal && entry.game.cover === genreCovers[entry.game.genre]
+    ? null
+    : coverUrl(entry.game) ?? fallbackCover;
   const [coverFailed, setCoverFailed] = useState(false);
   useEffect(() => {
     setCoverFailed(false);
   }, [resolvedCover]);
   const cover = coverFailed ? fallbackCover : resolvedCover;
   const metric = formatMetric(entry.metric, locale, t, entry.trendMeta);
-  const externalMeta = getExternalPlayableMetaById(entry.game.id);
   const remixBlocked = isExternalEmbedRemixBlocked(entry.game.id);
   const subtitle = entry.trendMeta
     ? `${t(MECHANIC_DESCRIPTORS[entry.trendMeta.mechanicId]?.title ?? entry.trendMeta.mechanicId)} · ${t('{value} chart hits', { value: entry.trendMeta.marketHits })}`
@@ -472,27 +471,31 @@ function LeaderboardRow({
       onFocus={warmExternalOrigin}
       onClick={onOpen}
     >
-      <span className="om-game-board-rank" aria-hidden="true">{entry.rank}</span>
+      <span className="om-game-board-rank" data-rank={entry.rank} aria-hidden="true">{entry.rank}</span>
       <span className="om-game-board-thumb" aria-hidden="true">
-        {cover && (
+        {cover ? (
           <img
             src={cover}
             alt=""
             loading={entry.rank <= 6 ? 'eager' : 'lazy'}
             decoding="async"
             onError={() => {
-              if (!coverFailed && fallbackCover && cover !== fallbackCover) setCoverFailed(true);
+              if (cover !== fallbackCover) setCoverFailed(true);
             }}
           />
-        )}
-        <span className="om-game-board-thumb-badge" data-kind="game">
-          <RemixIcon name="gamepad-line" size={11} />
-        </span>
+        ) : isExternal ? (
+          <span className="om-game-board-thumb-initials">
+            {title.trim().split(/\s+/).slice(0, 2)
+              .map(word => Array.from(word)[0] ?? '').join('').toLocaleUpperCase(locale)}
+          </span>
+        ) : null}
       </span>
       <span className="om-game-board-name">
         <strong>{title}</strong>
-        <span className="om-game-board-metric" aria-hidden="true">{metric}</span>
-        <span className="om-game-board-author" aria-hidden="true">{subtitle}</span>
+        <span className="om-game-board-meta" aria-hidden="true">
+          <span className="om-game-board-metric" title={metric}>{metric}</span>
+          <span title={subtitle}>{subtitle}</span>
+        </span>
       </span>
     </Button>
     {remixBlocked ? (
@@ -507,8 +510,7 @@ function LeaderboardRow({
           aria-label={t('Play {title}', { title })}
           onClick={onOpen}
         >
-          <RemixIcon name="play-fill" size={12} />
-          <span>{t('Play now')}</span>
+          <span>{t('Play', {}, 'game')}</span>
         </Button>
         {guided && <PointingHandCue />}
       </span>
@@ -520,14 +522,13 @@ function LeaderboardRow({
           className="om-game-board-action"
           data-action="remix"
           data-composer-source
-          data-busy={remixing || undefined}
+          aria-busy={remixing || undefined}
           data-guided={guided || undefined}
           disabled={remixBusy}
           title={`${t('Remix')}: ${title}`}
           aria-label={`${t('Remix')}: ${title}`}
           onClick={onRemix}
         >
-          <RemixIcon name={remixing ? 'loader-4-line' : 'sparkling-line'} size={12} />
           <span>{t('Remix')}</span>
         </Button>
         {guided && <PointingHandCue />}
@@ -554,7 +555,7 @@ function OpportunityColumn({
 
   return <section className="om-game-board" data-board={board.id} data-data={board.data} aria-label={t(copy.title)}>
     <header ref={ref} className="om-game-board-header" data-leaderboard-id={board.id}>
-      <h3><RemixIcon name="flashlight-line" size={14} />{t(copy.title)}<RemixIcon name="flashlight-line" size={14} /></h3>
+      <h3>{t(copy.title)}</h3>
     </header>
     <ol className="om-game-board-list">
       {board.entries.map(entry => {
@@ -569,7 +570,7 @@ function OpportunityColumn({
           count: entry.templateCount,
         });
         const keywords = entry.seoKeywords.slice(0, 2).join(' · ');
-        const ctaLabel = createsOriginal ? t('Create original') : t('Play now');
+        const ctaLabel = createsOriginal ? t('Create original') : t('Play', {}, 'game');
         return <li key={entry.mechanicId}>
           <div className="om-game-board-row" data-top={entry.rank <= 3 || undefined} data-guided-row={guidedItemKey === entry.mechanicId || undefined} data-opportunity={entry.mechanicId}>
             <Button
@@ -579,17 +580,16 @@ function OpportunityColumn({
               aria-label={`${t('Rank {rank}', { rank: entry.rank })} · ${title} · ${gapText}`}
               onClick={() => onCreate(entry)}
             >
-              <span className="om-game-board-rank" aria-hidden="true">{entry.rank}</span>
+              <span className="om-game-board-rank" data-rank={entry.rank} aria-hidden="true">{entry.rank}</span>
               <span className="om-game-board-thumb" aria-hidden="true">
                 {cover && <img src={cover} alt="" loading="lazy" decoding="async" />}
-                <span className="om-game-board-thumb-badge" data-kind="mechanic">
-                  <RemixIcon name="puzzle-fill" size={11} />
-                </span>
               </span>
               <span className="om-game-board-name">
                 <strong>{title}</strong>
-                <span className="om-game-board-metric" aria-hidden="true">{gapText}</span>
-                <span className="om-game-board-author" aria-hidden="true">{keywords}</span>
+                <span className="om-game-board-meta" aria-hidden="true">
+                  <span className="om-game-board-metric" title={gapText}>{gapText}</span>
+                  {keywords && <span title={keywords}>{keywords}</span>}
+                </span>
               </span>
             </Button>
             <span className="om-game-board-action-wrap">
@@ -597,13 +597,14 @@ function OpportunityColumn({
                 variant="plain"
                 type="button"
                 className="om-game-board-action"
+                data-action={createsOriginal ? undefined : 'play'}
                 data-tone={createsOriginal ? 'accent' : undefined}
                 data-guided={guidedItemKey === entry.mechanicId || undefined}
                 title={`${ctaLabel}: ${title}`}
                 aria-label={`${ctaLabel}: ${title}`}
                 onClick={() => onCreate(entry)}
               >
-                <RemixIcon name={createsOriginal ? 'flashlight-line' : 'play-fill'} size={12} />
+                {createsOriginal && <RemixIcon name="flashlight-line" size={12} />}
                 <span>{ctaLabel}</span>
               </Button>
               {guidedItemKey === entry.mechanicId && <PointingHandCue />}

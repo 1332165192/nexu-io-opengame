@@ -10,6 +10,7 @@ import type { Modality } from '../../../shared/gateway';
 import type { SuperAgentDesignModuleId, SuperAgentResourceAttachment } from '../../../shared/super-agent';
 import { Select } from '../components/ui/Select';
 import { Skeleton } from '../components/ui/Skeleton';
+import { Tab, TabPanel, Tabs, TabsList } from '../components/ui/Tabs';
 import { VideoFrameThumbnail } from '../components/ui/VideoFrameThumbnail';
 import { ScaledPreviewThumb } from '../design/ScaledPreviewThumb';
 import { useI18n } from '../i18n/I18n';
@@ -1076,6 +1077,8 @@ export function ModeResourceShowcase({
   }, [latestRemixedGame]);
 
   const [activeFilter, setActiveFilter] = useState<string>('all');
+  const [gameShowcaseTab, setGameShowcaseTab] = useState('templates');
+  const showGameLeaderboards = mode.id === 'game' && gameShowcaseTab === 'leaderboards';
   const [activeSkillCategory, setActiveSkillCategory] = useState<SkillCategory | 'all'>('all');
   const [designQuery, setDesignQuery] = useState('');
   const [gameQuery, setGameQuery] = useState('');
@@ -1130,6 +1133,7 @@ export function ModeResourceShowcase({
 
   useEffect(() => {
     if (!active || mode.id !== 'game' || !browseGameTemplates) return;
+    setGameShowcaseTab('templates');
     setActiveFilter('all');
     commitGameQuery('');
     setGameSort('relevance');
@@ -1289,8 +1293,7 @@ export function ModeResourceShowcase({
         const topEarningCount = publishedGameTemplates.filter(isTopEarningGame).length;
         const portraitCount = publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
         return [
-          { id: 'all', label: 'All games', count: publishedGameTemplates.length },
-          { id: 'leaderboard', label: 'Leaderboards' },
+          { id: 'all', label: 'All', count: publishedGameTemplates.length },
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: TOP_EARNING_TAG, count: topEarningCount }] : []),
           ...(myGames.length > 0 ? [{ id: 'mine', label: 'My games', count: myGames.length }] : []),
           ...gameGenres.map(g => ({
@@ -1352,6 +1355,7 @@ export function ModeResourceShowcase({
       setActiveFilter(mode.id === 'game' ? 'all' : filters[0]?.id ?? 'all');
     }
     setActiveSkillCategory('all');
+    setGameShowcaseTab('templates');
     setDesignQuery('');
     commitGameQuery('');
     setGameSort('relevance');
@@ -1587,7 +1591,7 @@ export function ModeResourceShowcase({
   const showGameCards = mode.id === 'game' && activeFilter !== 'brand-kit';
 
   const gameSearchOutcome = useMemo(() => {
-    if (!showGameCards || activeFilter === 'leaderboard') {
+    if (!showGameCards || showGameLeaderboards) {
       return { matches: [] as GameCard[], fallbackKind: 'none' as const, fallbackGames: [] as GameCard[] };
     }
     const needle = committedGameQuery.trim();
@@ -1619,7 +1623,7 @@ export function ModeResourceShowcase({
       fallbackKind: result.fallbackKind,
       fallbackGames: result.fallbackGames,
     };
-  }, [showGameCards, activeFilter, publishedGameTemplates, myGames, committedGameQuery, gameSort, locale, t]);
+  }, [showGameCards, showGameLeaderboards, activeFilter, publishedGameTemplates, myGames, committedGameQuery, gameSort, locale, t]);
   const filteredGames = gameSearchOutcome.matches;
   const popularGameTopics = useMemo(() => popularGameSearchTopics(locale), [locale]);
 
@@ -1653,7 +1657,7 @@ export function ModeResourceShowcase({
 
   // Track when the game showcase filter bar pins to the top of the scroll viewport so it gains a frosted backdrop only while stuck.
   useEffect(() => {
-    if (mode.id !== 'game') {
+    if (mode.id !== 'game' || showGameLeaderboards) {
       setShowcaseBarStuck(false);
       return;
     }
@@ -1672,7 +1676,7 @@ export function ModeResourceShowcase({
       scroller.removeEventListener('scroll', syncStuck);
       observer?.disconnect();
     };
-  }, [mode.id]);
+  }, [mode.id, showGameLeaderboards]);
 
   // Track horizontal overflow on the filter tab strip to reveal subtle edge fades without extra chrome.
   useEffect(() => {
@@ -1692,7 +1696,7 @@ export function ModeResourceShowcase({
       el.removeEventListener('scroll', syncOverflow);
       observer?.disconnect();
     };
-  }, [filters, mode.id]);
+  }, [filters, mode.id, showGameLeaderboards]);
 
   const isLoading = activeResourceList ? activeResourceList.state.status === 'loading' : !curatedCards
     && (
@@ -1756,7 +1760,7 @@ export function ModeResourceShowcase({
   };
   const lastGameSearchKeyRef = useRef('');
   useEffect(() => {
-    if (!showGameCards || mode.id !== 'game' || activeFilter === 'leaderboard' || gameSearchComposing) return;
+    if (!showGameCards || showGameLeaderboards || gameSearchComposing) return;
     const trimmed = committedGameQuery.trim();
     if (!trimmed) {
       lastGameSearchKeyRef.current = '';
@@ -1770,7 +1774,7 @@ export function ModeResourceShowcase({
       reportGameSearch(newTrackingId(), trimmed, filteredGames.length, categoryKey);
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [showGameCards, mode.id, committedGameQuery, gameSearchComposing, activeFilter, filteredGames.length]);
+  }, [showGameCards, showGameLeaderboards, committedGameQuery, gameSearchComposing, activeFilter, filteredGames.length]);
   const isImageMode = mode.id === 'image' || (mode.id === 'design' && modeOptions?.designFormat === 'image');
   const showPromptCue = isImageMode || isVideoMode;
   function applyCardPrompt(card: CuratedShowcaseCard) {
@@ -1963,6 +1967,79 @@ export function ModeResourceShowcase({
   const visibleResources = !showGameCards && !curatedCards
     ? assetPage ? resourceItems : resourceItems.slice(0, visibleCount)
     : [];
+
+  function renderShowcaseTabs(templates: ReactNode) {
+    if (mode.id !== 'game') return templates;
+    return (
+      <Tabs
+        value={gameShowcaseTab}
+        className="om-sa-game-showcase"
+        onValueChange={tab => {
+          if (tab === gameShowcaseTab) return;
+          setGameShowcaseTab(tab);
+          if (tab === 'leaderboards') {
+            reportGameClick('game_market', 'category_select', null, optionFilter('leaderboard'));
+          }
+        }}
+      >
+        <div className="om-sa-game-showcase-nav">
+          <TabsList className="om-sa-game-showcase-tabs flex rounded-none bg-transparent p-0" aria-label={t('Game Studio')}>
+            <Tab value="leaderboards" className="om-sa-game-showcase-tab">
+              <span className="om-sa-tab-rank-icon" aria-hidden="true"><RemixIcon name="bar-chart-fill" size={15} /><RemixIcon name="sparkling-fill" size={8} /></span>
+              {t('Leaderboards')}
+            </Tab>
+            <Tab value="templates" className="om-sa-game-showcase-tab">{t('Templates')}</Tab>
+          </TabsList>
+          {onSurpriseMe && (
+            <Button
+              variant="plain"
+              type="button"
+              className="om-sa-game-bar-surprise"
+              onPointerEnter={() => onPreloadGameFeed?.()}
+              onFocus={() => onPreloadGameFeed?.()}
+              onClick={onSurpriseMe}
+            >
+              <RemixIcon name="sparkling-fill" size={14} />
+              <span>{t('Play a random game')}</span>
+            </Button>
+          )}
+        </div>
+        <TabPanel value="leaderboards">
+          <GameLeaderboards
+            games={publishedGameTemplates}
+            externalGames={externalPlayableGames}
+            getTitle={game => localizedGameTitle(game, locale)}
+            onOpen={game => playShowcaseGame(game, { fromLeaderboard: true })}
+            onRemix={game => {
+              if (isExternalEmbedRemixBlocked(game.id)) return;
+              // Start remix creation directly with the template attached and its prompt auto-sent,
+              // rather than opening the game player sidebar.
+              const title = localizedGameTitle(game, locale);
+              onPickPrompt(t('Make a game based on {title}.', { title }), {
+                optionsPatch: { gameTemplate: game },
+                autoSend: true,
+              });
+              onApplyTemplate();
+            }}
+            remixingGameId={remixingGameId}
+            onCreateFromTrend={(opportunity) => {
+              onPickPrompt(opportunity.prompt, {
+                optionsPatch: {
+                  gameGenre: opportunity.gameGenre,
+                  gameOrientation: opportunity.orientation,
+                  gameTemplate: null,
+                },
+                clearGameAttachments: true,
+                autoSend: true,
+              });
+              onApplyTemplate();
+            }}
+          />
+        </TabPanel>
+        <TabPanel value="templates" className="om-sa-game-template-panel">{templates}</TabPanel>
+      </Tabs>
+    );
+  }
 
   const heroCopy = (
     <div
@@ -2219,7 +2296,8 @@ export function ModeResourceShowcase({
 
       {mode.id !== 'coding' && (
       <section ref={showcaseSectionRef} className="om-sa-showcase-panel" aria-labelledby={templateHeadingId}>
-        <h3 id={templateHeadingId} className="om-sa-showcase-heading">{t('Discover templates')}</h3>
+        <h3 id={templateHeadingId} className={mode.id === 'game' ? 'sr-only' : 'om-sa-showcase-heading'}>{t('Discover templates')}</h3>
+        {renderShowcaseTabs(<>
         {mode.id === 'game' && (
           <div ref={showcaseBarSentinelRef} className="om-sa-showcase-bar-sentinel" aria-hidden="true" />
         )}
@@ -2240,7 +2318,7 @@ export function ModeResourceShowcase({
                 role="tab"
                 aria-selected={activeFilter === id}
                 data-active={activeFilter === id || undefined}
-                data-featured={id === 'top-earning' || id === 'leaderboard' || undefined}
+                data-featured={id === 'top-earning' || undefined}
                 className="om-sa-showcase-tab"
                 onClick={() => {
                   if (mode.id === 'game' && activeFilter !== id) {
@@ -2285,7 +2363,6 @@ export function ModeResourceShowcase({
                 }}
               >
                 {id === 'top-earning' && <RemixIcon name="money-cny-circle-fill" size={14} />}
-                {id === 'leaderboard' && <span className="om-sa-tab-rank-icon" aria-hidden="true"><RemixIcon name="bar-chart-fill" size={15} /><RemixIcon name="sparkling-fill" size={8} /></span>}
                 <span>{id === 'top-earning' ? TOP_EARNING_TAG : t(label)}</span>
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>
@@ -2340,11 +2417,9 @@ export function ModeResourceShowcase({
                   onCompositionStart={() => { gameSearchComposingRef.current = true; setGameSearchComposing(true); }}
                   onCompositionEnd={event => {
                     commitGameQuery(event.currentTarget.value);
-                    if (activeFilter === 'leaderboard') setActiveFilter('all');
                   }}
                   onChange={event => {
                     applyGameQuery(event.target.value);
-                    if (activeFilter === 'leaderboard') setActiveFilter('all');
                   }}
                 />
                 {gameQuery && (
@@ -2365,7 +2440,6 @@ export function ModeResourceShowcase({
                     onCommit={next => {
                       if (next !== gameSort) reportGameClick('game_market', 'sort_option', null, optionFilter(next));
                       setGameSort(next as GameSort);
-                      if (activeFilter === 'leaderboard') setActiveFilter('all');
                     }}
                     options={[
                       { value: 'relevance', label: t('Default sort') },
@@ -2374,19 +2448,6 @@ export function ModeResourceShowcase({
                     ]}
                   />
                 </div>
-              )}
-              {onSurpriseMe && (
-                <Button
-                  variant="plain"
-                  type="button"
-                  className="om-sa-game-bar-surprise"
-                  onPointerEnter={() => onPreloadGameFeed?.()}
-                  onFocus={() => onPreloadGameFeed?.()}
-                  onClick={() => onSurpriseMe()}
-                >
-                  <RemixIcon name="sparkling-fill" size={14} />
-                  <span>{t('Play a random game')}</span>
-                </Button>
               )}
             </div>
           ) : (
@@ -2446,38 +2507,7 @@ export function ModeResourceShowcase({
           </div>
         )}
 
-        {mode.id === 'game' && activeFilter === 'leaderboard' ? (
-          <GameLeaderboards
-            games={publishedGameTemplates}
-            externalGames={externalPlayableGames}
-            getTitle={game => localizedGameTitle(game, locale)}
-            onOpen={game => playShowcaseGame(game, { fromLeaderboard: true })}
-            onRemix={game => {
-              if (isExternalEmbedRemixBlocked(game.id)) return;
-              // Start remix creation directly with the template attached and its prompt auto-sent,
-              // rather than opening the game player sidebar.
-              const title = localizedGameTitle(game, locale);
-              onPickPrompt(t('Make a game based on {title}.', { title }), {
-                optionsPatch: { gameTemplate: game },
-                autoSend: true,
-              });
-              onApplyTemplate();
-            }}
-            remixingGameId={remixingGameId}
-            onCreateFromTrend={(opportunity) => {
-              onPickPrompt(opportunity.prompt, {
-                optionsPatch: {
-                  gameGenre: opportunity.gameGenre,
-                  gameOrientation: opportunity.orientation,
-                  gameTemplate: null,
-                },
-                clearGameAttachments: true,
-                autoSend: true,
-              });
-              onApplyTemplate();
-            }}
-          />
-        ) : visibleGames ? (
+        {visibleGames ? (
           visibleGames.length === 0 ? (
             committedGameQuery.trim() ? (
               <div className="om-game-search-recovery" data-fallback-kind={gameSearchOutcome.fallbackKind}>
@@ -2656,6 +2686,7 @@ export function ModeResourceShowcase({
             </Button>
           </div>
         )}
+        </>)}
       </section>
       )}
     </div>
