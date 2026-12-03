@@ -299,7 +299,6 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
               </div>
               {gate ? (
                 <div className="om-remix-hero-gate" data-testid="remix-hero-gate" data-gate={gate}>
-                  <p className="om-remix-hint">{t('Your theme, numbers and this description are kept. The drawing starts as soon as this is done.')}</p>
                   <blockquote>{prompt.trim()}</blockquote>
                   {/* The Super Agent's own cards: same copy, same sign-in / plans / top-up flow, same tracking. */}
                   {gate === 'top_up' ? (
@@ -322,6 +321,11 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
                         void start(prompt.trim());
                       }}
                       onOpenSettings={(card, target) => (onOpenSettings ? onOpenSettings(card, target) : onOpenAccount?.())}
+                      copy={gate === 'sign_in'
+                        ? { title: t('Sign in to draw your hero with AI'), description: t('Drawing uses your account credits. It starts by itself once you are signed in.') }
+                        : { description: t(gate === 'upgrade_go'
+                          ? 'The Go plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.'
+                          : 'The Free plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.') }}
                     />
                   )}
                   <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-keep-current" onClick={() => { reportGameRemixClick('hero_ai_keep_current', game); setGate(null); changeOpen(false); }}>

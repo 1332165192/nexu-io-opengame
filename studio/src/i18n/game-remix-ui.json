@@ -83,7 +83,6 @@
     "Cupcake truck": "纸杯蛋糕车",
     "Gummy car": "软糖车",
     "1-click remix": "一键 Remix",
-    "Your theme, numbers and this description are kept. The drawing starts as soon as this is done.": "主题、数值和这句描述都会保留，完成这一步后直接开始生成。",
     "About {seconds} seconds each. Needs sign-in and a plan with AI media.": "每次大约 {seconds} 秒。需要登录，并且套餐包含 AI 生成。",
     "Fold the themes": "收起主题",
     "Waited {seconds} s": "已等 {seconds} 秒",
@@ -91,7 +90,11 @@
     "This is taking too long. Try again in a moment.": "这次等太久了，稍后再试一次",
     "No image model is available. Check your account or model settings.": "没有可用的图片模型，检查账号或模型设置",
     "Another drawing is still running. Try again when it finishes.": "上一个主角还在生成，等它好了再试",
-    "One more step before your hero is drawn. Open Draw with AI to continue.": "生成主角还差一步，点「AI 生成」继续"
+    "One more step before your hero is drawn. Open Draw with AI to continue.": "生成主角还差一步，点「AI 生成」继续",
+    "Sign in to draw your hero with AI": "登录后用 AI 生成主角",
+    "Drawing uses your account credits. It starts by itself once you are signed in.": "生成会消耗账户额度，登录完成后自动开始。",
+    "The Free plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Free 套餐不含 AI 生成主角。升级到 Plus 后，马上为你生成。",
+    "The Go plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Go 套餐不含 AI 生成主角。升级到 Plus 后，马上为你生成。"
   },
   "ja": {
     "Original version": "オリジナル版",
@@ -177,7 +180,6 @@
     "Cupcake truck": "カップケーキトラック",
     "Gummy car": "グミカー",
     "1-click remix": "ワンクリックでリミックス",
-    "Your theme, numbers and this description are kept. The drawing starts as soon as this is done.": "テーマ・数値・この説明は保持されます。このステップが済むとすぐに生成が始まります。",
     "About {seconds} seconds each. Needs sign-in and a plan with AI media.": "1 回あたり約 {seconds} 秒。ログインと、AI メディアを含むプランが必要です。",
     "Fold the themes": "テーマを閉じる",
     "Waited {seconds} s": "{seconds} 秒経過",
@@ -185,7 +187,11 @@
     "This is taking too long. Try again in a moment.": "時間がかかりすぎています。少し後でもう一度お試しください",
     "No image model is available. Check your account or model settings.": "使える画像モデルがありません。アカウントかモデル設定を確認してください",
     "Another drawing is still running. Try again when it finishes.": "別の主人公をまだ描いています。終わってからもう一度お試しください。",
-    "One more step before your hero is drawn. Open Draw with AI to continue.": "主人公を描く前にあと一歩です。「AI で描く」を開いて続けてください。"
+    "One more step before your hero is drawn. Open Draw with AI to continue.": "主人公を描く前にあと一歩です。「AI で描く」を開いて続けてください。",
+    "Sign in to draw your hero with AI": "ログインして AI で主人公を描く",
+    "Drawing uses your account credits. It starts by itself once you are signed in.": "生成にはアカウントのクレジットを使います。ログインすると自動で始まります。",
+    "The Free plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Free プランには AI 主人公生成が含まれません。Plus にアップグレードするとすぐに生成します。",
+    "The Go plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Go プランには AI 主人公生成が含まれません。Plus にアップグレードするとすぐに生成します。"
   },
   "ko": {
     "Original version": "원본 버전",
@@ -271,7 +277,6 @@
     "Cupcake truck": "컵케이크 트럭",
     "Gummy car": "젤리 자동차",
     "1-click remix": "원클릭 리믹스",
-    "Your theme, numbers and this description are kept. The drawing starts as soon as this is done.": "테마, 수치, 이 설명은 그대로 유지됩니다. 이 단계가 끝나면 바로 생성이 시작됩니다.",
     "About {seconds} seconds each. Needs sign-in and a plan with AI media.": "한 번에 약 {seconds}초. 로그인과 AI 미디어가 포함된 요금제가 필요합니다.",
     "Fold the themes": "테마 접기",
     "Waited {seconds} s": "{seconds}초 지남",
@@ -279,7 +284,11 @@
     "This is taking too long. Try again in a moment.": "시간이 너무 오래 걸립니다. 잠시 후 다시 시도하세요",
     "No image model is available. Check your account or model settings.": "사용할 수 있는 이미지 모델이 없습니다. 계정이나 모델 설정을 확인하세요",
     "Another drawing is still running. Try again when it finishes.": "다른 주인공을 아직 그리고 있습니다. 끝난 뒤 다시 시도해 보세요.",
-    "One more step before your hero is drawn. Open Draw with AI to continue.": "주인공을 그리기 전에 한 단계가 남았습니다. 「AI로 그리기」를 열어 계속하세요."
+    "One more step before your hero is drawn. Open Draw with AI to continue.": "주인공을 그리기 전에 한 단계가 남았습니다. 「AI로 그리기」를 열어 계속하세요.",
+    "Sign in to draw your hero with AI": "로그인하고 AI로 주인공 그리기",
+    "Drawing uses your account credits. It starts by itself once you are signed in.": "생성에는 계정 크레딧이 사용됩니다. 로그인하면 자동으로 시작돼요.",
+    "The Free plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Free 요금제에는 AI 주인공 생성이 포함되지 않아요. Plus로 업그레이드하면 바로 생성합니다.",
+    "The Go plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Go 요금제에는 AI 주인공 생성이 포함되지 않아요. Plus로 업그레이드하면 바로 생성합니다."
   },
   "de": {
     "Original version": "Originalversion",
@@ -365,7 +374,6 @@
     "Cupcake truck": "Cupcake-Laster",
     "Gummy car": "Gummibärchen-Auto",
     "1-click remix": "Remix mit einem Klick",
-    "Your theme, numbers and this description are kept. The drawing starts as soon as this is done.": "Thema, Werte und diese Beschreibung bleiben erhalten. Die Erstellung startet, sobald dieser Schritt erledigt ist.",
     "About {seconds} seconds each. Needs sign-in and a plan with AI media.": "Jeweils etwa {seconds} Sekunden. Erfordert Anmeldung und einen Tarif mit AI-Medien.",
     "Fold the themes": "Themen einklappen",
     "Waited {seconds} s": "{seconds} s gewartet",
@@ -373,7 +381,11 @@
     "This is taking too long. Try again in a moment.": "Das dauert zu lange. Versuch es gleich noch einmal",
     "No image model is available. Check your account or model settings.": "Kein Bildmodell verfügbar. Prüfe dein Konto oder die Modelleinstellungen",
     "Another drawing is still running. Try again when it finishes.": "Ein anderer Held wird noch gezeichnet. Versuch es danach noch einmal.",
-    "One more step before your hero is drawn. Open Draw with AI to continue.": "Noch ein Schritt, bevor dein Held gezeichnet wird. Öffne „Mit AI zeichnen“, um fortzufahren."
+    "One more step before your hero is drawn. Open Draw with AI to continue.": "Noch ein Schritt, bevor dein Held gezeichnet wird. Öffne „Mit AI zeichnen“, um fortzufahren.",
+    "Sign in to draw your hero with AI": "Anmelden und den Helden mit KI zeichnen",
+    "Drawing uses your account credits. It starts by itself once you are signed in.": "Das Zeichnen verbraucht Guthaben deines Kontos. Es startet von selbst, sobald du angemeldet bist.",
+    "The Free plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Der Free-Tarif enthält kein KI-Heldenzeichnen. Upgrade auf Plus, dann wird dein Held sofort gezeichnet.",
+    "The Go plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Der Go-Tarif enthält kein KI-Heldenzeichnen. Upgrade auf Plus, dann wird dein Held sofort gezeichnet."
   },
   "fr": {
     "Original version": "Version d’origine",
@@ -459,7 +471,6 @@
     "Cupcake truck": "Camion cupcake",
     "Gummy car": "Voiture en gélifié",
     "1-click remix": "Remix en un clic",
-    "Your theme, numbers and this description are kept. The drawing starts as soon as this is done.": "Votre thème, vos valeurs et cette description sont conservés. La création démarre dès que cette étape est terminée.",
     "About {seconds} seconds each. Needs sign-in and a plan with AI media.": "Environ {seconds} secondes à chaque fois. Nécessite une connexion et une offre incluant les médias AI.",
     "Fold the themes": "Replier les thèmes",
     "Waited {seconds} s": "{seconds} s d’attente",
@@ -467,7 +478,11 @@
     "This is taking too long. Try again in a moment.": "C’est trop long. Réessaie dans un instant",
     "No image model is available. Check your account or model settings.": "Aucun modèle d’image disponible. Vérifie ton compte ou les réglages des modèles",
     "Another drawing is still running. Try again when it finishes.": "Un autre héros est encore en cours de dessin. Réessayez quand il sera terminé.",
-    "One more step before your hero is drawn. Open Draw with AI to continue.": "Encore une étape avant de dessiner votre héros. Ouvrez « Dessiner avec l’AI » pour continuer."
+    "One more step before your hero is drawn. Open Draw with AI to continue.": "Encore une étape avant de dessiner votre héros. Ouvrez « Dessiner avec l’AI » pour continuer.",
+    "Sign in to draw your hero with AI": "Connectez-vous pour dessiner votre héros avec l’IA",
+    "Drawing uses your account credits. It starts by itself once you are signed in.": "Le dessin utilise les crédits de votre compte. Il démarre tout seul une fois connecté.",
+    "The Free plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Le forfait Free n’inclut pas le dessin de héros par IA. Passez à Plus et votre héros est dessiné aussitôt.",
+    "The Go plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Le forfait Go n’inclut pas le dessin de héros par IA. Passez à Plus et votre héros est dessiné aussitôt."
   },
   "ru": {
     "Original version": "Оригинальная версия",
@@ -553,7 +568,6 @@
     "Cupcake truck": "Капкейк-фургон",
     "Gummy car": "Мармеладная машинка",
     "1-click remix": "Ремикс в один клик",
-    "Your theme, numbers and this description are kept. The drawing starts as soon as this is done.": "Тема, параметры и это описание сохранятся. Генерация начнётся сразу после этого шага.",
     "About {seconds} seconds each. Needs sign-in and a plan with AI media.": "Около {seconds} секунд каждый раз. Нужны вход и тариф с AI-медиа.",
     "Fold the themes": "Свернуть темы",
     "Waited {seconds} s": "Ждём {seconds} с",
@@ -561,7 +575,11 @@
     "This is taking too long. Try again in a moment.": "Слишком долго. Попробуйте чуть позже",
     "No image model is available. Check your account or model settings.": "Нет доступной модели изображений. Проверьте аккаунт или настройки моделей",
     "Another drawing is still running. Try again when it finishes.": "Другой герой ещё рисуется. Попробуйте снова, когда он будет готов.",
-    "One more step before your hero is drawn. Open Draw with AI to continue.": "Остался один шаг до рисования героя. Откройте «Нарисовать с AI», чтобы продолжить."
+    "One more step before your hero is drawn. Open Draw with AI to continue.": "Остался один шаг до рисования героя. Откройте «Нарисовать с AI», чтобы продолжить.",
+    "Sign in to draw your hero with AI": "Войдите, чтобы нарисовать героя с ИИ",
+    "Drawing uses your account credits. It starts by itself once you are signed in.": "Генерация расходует кредиты аккаунта. Она начнётся сама после входа.",
+    "The Free plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Тариф Free не включает рисование героя ИИ. Перейдите на Plus — и герой будет нарисован сразу.",
+    "The Go plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Тариф Go не включает рисование героя ИИ. Перейдите на Plus — и герой будет нарисован сразу."
   },
   "es": {
     "Original version": "Versión original",
@@ -647,7 +665,6 @@
     "Cupcake truck": "Camión de cupcakes",
     "Gummy car": "Coche de gominola",
     "1-click remix": "Remix en un clic",
-    "Your theme, numbers and this description are kept. The drawing starts as soon as this is done.": "Tu tema, tus valores y esta descripción se conservan. La creación empieza en cuanto termines este paso.",
     "About {seconds} seconds each. Needs sign-in and a plan with AI media.": "Unos {seconds} segundos cada vez. Requiere iniciar sesión y un plan con medios AI.",
     "Fold the themes": "Plegar temas",
     "Waited {seconds} s": "{seconds} s de espera",
@@ -655,7 +672,11 @@
     "This is taking too long. Try again in a moment.": "Está tardando demasiado. Vuelve a intentarlo en un momento",
     "No image model is available. Check your account or model settings.": "No hay ningún modelo de imagen disponible. Revisa tu cuenta o los ajustes de modelos",
     "Another drawing is still running. Try again when it finishes.": "Todavía se está dibujando otro héroe. Inténtalo de nuevo cuando termine.",
-    "One more step before your hero is drawn. Open Draw with AI to continue.": "Falta un paso para dibujar tu héroe. Abre «Dibujar con AI» para continuar."
+    "One more step before your hero is drawn. Open Draw with AI to continue.": "Falta un paso para dibujar tu héroe. Abre «Dibujar con AI» para continuar.",
+    "Sign in to draw your hero with AI": "Inicia sesión para dibujar tu héroe con IA",
+    "Drawing uses your account credits. It starts by itself once you are signed in.": "Dibujar usa los créditos de tu cuenta. Empieza solo en cuanto inicies sesión.",
+    "The Free plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "El plan Free no incluye dibujar héroes con IA. Mejora a Plus y tu héroe se dibuja enseguida.",
+    "The Go plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "El plan Go no incluye dibujar héroes con IA. Mejora a Plus y tu héroe se dibuja enseguida."
   },
   "pt-BR": {
     "Original version": "Versão original",
@@ -741,7 +762,6 @@
     "Cupcake truck": "Caminhão de cupcake",
     "Gummy car": "Carro de jujuba",
     "1-click remix": "Remix em um clique",
-    "Your theme, numbers and this description are kept. The drawing starts as soon as this is done.": "Seu tema, seus valores e esta descrição ficam guardados. A criação começa assim que esta etapa terminar.",
     "About {seconds} seconds each. Needs sign-in and a plan with AI media.": "Cerca de {seconds} segundos cada. Requer login e um plano com mídia AI.",
     "Fold the themes": "Recolher temas",
     "Waited {seconds} s": "{seconds} s de espera",
@@ -749,7 +769,11 @@
     "This is taking too long. Try again in a moment.": "Está demorando demais. Tente de novo daqui a pouco",
     "No image model is available. Check your account or model settings.": "Nenhum modelo de imagem disponível. Verifique sua conta ou as configurações de modelos",
     "Another drawing is still running. Try again when it finishes.": "Outro herói ainda está sendo desenhado. Tente de novo quando terminar.",
-    "One more step before your hero is drawn. Open Draw with AI to continue.": "Falta um passo para desenhar seu herói. Abra “Desenhar com AI” para continuar."
+    "One more step before your hero is drawn. Open Draw with AI to continue.": "Falta um passo para desenhar seu herói. Abra “Desenhar com AI” para continuar.",
+    "Sign in to draw your hero with AI": "Entre para desenhar seu herói com IA",
+    "Drawing uses your account credits. It starts by itself once you are signed in.": "O desenho usa os créditos da sua conta. Começa sozinho assim que você entrar.",
+    "The Free plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "O plano Free não inclui desenhar heróis com IA. Faça upgrade para o Plus e seu herói é desenhado em seguida.",
+    "The Go plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "O plano Go não inclui desenhar heróis com IA. Faça upgrade para o Plus e seu herói é desenhado em seguida."
   },
   "it": {
     "Original version": "Versione originale",
@@ -835,7 +859,6 @@
     "Cupcake truck": "Furgone dei cupcake",
     "Gummy car": "Auto di caramella gommosa",
     "1-click remix": "Remix in un clic",
-    "Your theme, numbers and this description are kept. The drawing starts as soon as this is done.": "Tema, valori e questa descrizione vengono mantenuti. La creazione parte appena completi questo passaggio.",
     "About {seconds} seconds each. Needs sign-in and a plan with AI media.": "Circa {seconds} secondi ogni volta. Richiede l’accesso e un piano con contenuti AI.",
     "Fold the themes": "Chiudi i temi",
     "Waited {seconds} s": "{seconds} s di attesa",
@@ -843,7 +866,11 @@
     "This is taking too long. Try again in a moment.": "Ci sta mettendo troppo. Riprova tra poco",
     "No image model is available. Check your account or model settings.": "Nessun modello di immagini disponibile. Controlla l’account o le impostazioni dei modelli",
     "Another drawing is still running. Try again when it finishes.": "Un altro eroe è ancora in disegno. Riprova quando ha finito.",
-    "One more step before your hero is drawn. Open Draw with AI to continue.": "Manca un passaggio prima di disegnare il tuo eroe. Apri «Disegna con AI» per continuare."
+    "One more step before your hero is drawn. Open Draw with AI to continue.": "Manca un passaggio prima di disegnare il tuo eroe. Apri «Disegna con AI» per continuare.",
+    "Sign in to draw your hero with AI": "Accedi per disegnare il tuo eroe con l’IA",
+    "Drawing uses your account credits. It starts by itself once you are signed in.": "Il disegno usa i crediti del tuo account. Parte da solo appena accedi.",
+    "The Free plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Il piano Free non include il disegno dell’eroe con l’IA. Passa a Plus e il tuo eroe viene disegnato subito.",
+    "The Go plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Il piano Go non include il disegno dell’eroe con l’IA. Passa a Plus e il tuo eroe viene disegnato subito."
   },
   "tr": {
     "Original version": "Orijinal sürüm",
@@ -929,7 +956,6 @@
     "Cupcake truck": "Cupcake kamyonu",
     "Gummy car": "Jelibon araba",
     "1-click remix": "Tek tıkla remix",
-    "Your theme, numbers and this description are kept. The drawing starts as soon as this is done.": "Teman, değerlerin ve bu açıklama saklanır. Bu adım biter bitmez çizim başlar.",
     "About {seconds} seconds each. Needs sign-in and a plan with AI media.": "Her biri yaklaşık {seconds} saniye. Oturum açmak ve AI medya içeren bir plan gerekir.",
     "Fold the themes": "Temaları kapat",
     "Waited {seconds} s": "{seconds} sn beklendi",
@@ -937,6 +963,10 @@
     "This is taking too long. Try again in a moment.": "Çok uzun sürüyor. Birazdan tekrar dene",
     "No image model is available. Check your account or model settings.": "Kullanılabilir görsel modeli yok. Hesabını veya model ayarlarını kontrol et",
     "Another drawing is still running. Try again when it finishes.": "Başka bir kahraman hâlâ çiziliyor. Bittiğinde tekrar dene.",
-    "One more step before your hero is drawn. Open Draw with AI to continue.": "Kahramanın çizilmeden önce bir adım kaldı. Devam etmek için “AI ile çiz” düğmesini aç."
+    "One more step before your hero is drawn. Open Draw with AI to continue.": "Kahramanın çizilmeden önce bir adım kaldı. Devam etmek için “AI ile çiz” düğmesini aç.",
+    "Sign in to draw your hero with AI": "Kahramanını yapay zekâyla çizmek için giriş yap",
+    "Drawing uses your account credits. It starts by itself once you are signed in.": "Çizim hesap kredini kullanır. Giriş yapınca kendiliğinden başlar.",
+    "The Free plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Free planı yapay zekâyla kahraman çizimini içermez. Plus’a yükselt, kahramanın hemen çizilsin.",
+    "The Go plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.": "Go planı yapay zekâyla kahraman çizimini içermez. Plus’a yükselt, kahramanın hemen çizilsin."
   }
 }
