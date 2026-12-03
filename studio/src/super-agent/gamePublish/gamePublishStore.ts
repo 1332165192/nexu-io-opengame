@@ -363,7 +363,7 @@ function playablePortalTarget(network?: PlayableNetwork): string | undefined {
 function playablePreviewGuidance(network?: PlayableNetwork): string {
   switch (network?.id) {
     case 'mintegral':
-      return 'Mode A (default for testing/verifying or when the user has no B2B advertiser account): open Mintegral/Mindworks Playturbo zero-login official validator via `node skills/openmotion-game/scripts/publish-portal.mjs open mintegral-preview` (https://www.playturbo.com/review) to upload the ZIP and verify gameReady/gameEnd/install green checks without corporate docs.';
+      return 'Mode A (default for testing/verifying or when the user has no B2B advertiser account): open Mintegral/Mindworks Playturbo zero-login official validator via `node skills/openmotion-game/scripts/publish-portal.mjs open mintegral-preview` (https://www.playturbo.com/review), upload `<Name>.zip` (<= 5 MB, `[A-Za-z0-9_]+` identical ZIP & HTML basename wrapping `<Name>.html`), and play through to end card + tap CTA so `Game End Call method` and `CTA Call method` flip from Undetected to Done (all 9 checks green) without corporate docs.';
     case 'applovin':
       return 'Mode A (default for testing/verifying or when the user has no B2B advertiser account): open AppLovin zero-login Playable Preview via `node skills/openmotion-game/scripts/publish-portal.mjs open applovin-preview` (https://p.applov.in/playablePreview) to upload the HTML and verify orientation & CTA.';
     case 'google':
@@ -444,7 +444,7 @@ function buildPlayableSkillInstructions(
     if (!iosUrl && !androidUrl) {
       lines.push(
         'Store links: neither iOS App Store nor Google Play URL is filled in the publish panel yet.',
-        'Do not block or reject the user with raw error messages. Ask gently in ONE concise sentence for their App Store or Google Play link, and offer to build a local playable preview package first using a temporary placeholder store URL (e.g. https://apps.apple.com/app/id000000000) once they agree, then swap in the real store link before final ad upload.',
+        'NEVER stall waiting for missing store links: immediately default to a temporary placeholder store URL (https://apps.apple.com/app/id000000000) and proceed straight into packaging + Mode A zero-login preview validation; mention in one short line that the user can supply real store links before paid campaigns go live.',
       );
     } else {
       lines.push(
@@ -452,8 +452,9 @@ function buildPlayableSkillInstructions(
       );
     }
     lines.push(
-      `Auto-complete all required hooks and container rules for ${networkLabel} directly in the game files (Mintegral: call window.gameReady?.(), window.gameEnd?.(), window.gameRetry?.(), and window.install() without mraid.js; TikTok / Pangle: include lowercase https://sf16-muse-va.ibytedtos.com/obj/union-fe-nc-i18n/playable/sdk/playable-sdk.js, config.json orientation, and window.openAppStore?.() without mraid.js; AppLovin / Unity / Liftoff / MRAID: wire mraid.open(url) with Liftoff mraidReady && mraidViewable dual-gate and keep mraid.js omitted on Unity; Meta / Moloco: wire FbPlayableAd.onCTAClick() without mraid.js or Moloco XMLHttpRequest; Google Ads: wire ExitApi.exit(), exitapi.js, and ad.orientation meta).`,
-      `Build and verify the compliant local deliverable via ${classicExportUrl} (do not pack raw /files — ?bundle=classic materializes AI _shared-assets/ and compiles ESM/importmap into classic IIFE scripts; produce the network's single HTML or ZIP file such as ${slug}-${network?.id ?? 'playable'}.${network?.id === 'google' || network?.id === 'tiktok' ? 'zip' : 'html'}, switching Meta 2–5 MB to ZIP automatically, with zero unresolved /motion-api/ paths and size under limit).`,
+      'Zero-waste rule: do NOT waste turns running redundant web searches or sed/rg on publish-portal.mjs, and ALWAYS use HTTP GET (never HEAD / curl --head) on /motion-api/games/:id/export?bundle=classic.',
+      `Auto-complete all required hooks and container rules for ${networkLabel} directly in the game files (Mintegral: define window.gameStart/window.gameClose callbacks + call window.gameReady?.(), window.gameEnd?.(), window.gameRetry?.(), and window.install() without mraid.js, and wrap <Name>.html in <Name>.zip <= 5 MB with [A-Za-z0-9_]+ identical ZIP & HTML basename for Playturbo; TikTok / Pangle: include lowercase https://sf16-muse-va.ibytedtos.com/obj/union-fe-nc-i18n/playable/sdk/playable-sdk.js, config.json orientation, and window.openAppStore?.() without mraid.js; AppLovin / Unity / Liftoff / MRAID: wire mraid.open(url) with Liftoff mraidReady && mraidViewable dual-gate and keep mraid.js omitted on Unity; Meta / Moloco: wire FbPlayableAd.onCTAClick() without mraid.js or Moloco XMLHttpRequest; Google Ads: wire ExitApi.exit(), exitapi.js, and ad.orientation meta).`,
+      `Build and verify the compliant local deliverable via HTTP GET on ${classicExportUrl} (do not pack raw /files — ?bundle=classic materializes AI _shared-assets/ and compiles ESM/importmap into classic IIFE scripts; produce the network's single HTML or ZIP file such as ${slug}-${network?.id ?? 'playable'}.${network?.id === 'google' || network?.id === 'tiktok' || network?.id === 'mintegral' ? 'zip' : 'html'}, switching Meta 2–5 MB to ZIP automatically, with zero unresolved /motion-api/ paths and size under limit).`,
       `Two-Mode Portal Rule (NEVER funnel users who only want to test or lack a B2B ad account into a corporate business-license signup page like adv.mintegral.com/cn/signup):`,
       `- ${playablePreviewGuidance(network)}`,
       `- Mode B (production ad-campaign upload): ONLY open ${network ? network.console.label : 'the B2B ad network console'} in a visible persistent Chrome window via \`${portalCmd}\` AFTER confirming the user already holds an active advertiser account on that network, then inspect the upload page, fill creative fields, and upload the local package.`,

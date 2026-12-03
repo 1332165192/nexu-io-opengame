@@ -487,7 +487,12 @@ describe('gamePublishStore', () => {
       expect(payload.initialArtifact).toMatchObject({ id: input.artifactId });
       expect(payload.hiddenInstructions).toContain('openmotion_read_workflow(workflow="game", section="playable")');
       expect(payload.hiddenInstructions).toContain('neither iOS App Store nor Google Play URL is filled');
+      expect(payload.hiddenInstructions).toContain('NEVER stall waiting for missing store links');
       expect(payload.hiddenInstructions).toContain('temporary placeholder store URL');
+      expect(payload.hiddenInstructions).toContain('HTTP GET');
+      expect(payload.hiddenInstructions).toContain('gameStart');
+      expect(payload.hiddenInstructions).toContain('gameClose');
+      expect(payload.hiddenInstructions).toContain('[A-Za-z0-9_]+');
       expect(payload.hiddenInstructions).toContain('/export?bundle=classic');
       expect(payload.hiddenInstructions).toContain(tc.portalCmd);
       expect(payload.hiddenInstructions).toContain(tc.extraCheck);

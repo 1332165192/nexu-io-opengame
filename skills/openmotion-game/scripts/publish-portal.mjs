@@ -48,9 +48,9 @@ export const PORTAL_URLS = Object.freeze({
 /** Platform-specific sign-in / registration / preview hints surfaced whenever needsLogin is true. */
 export const PORTAL_AUTH_HINTS = Object.freeze({
   gamedistribution: {
-    registerUrl: 'https://developer.gamedistribution.com/register/developer/',
+    registerUrl: 'https://gamedistribution.com/developers/partnership/',
     registerCommand: 'node skills/openmotion-game/scripts/publish-portal.mjs open gamedistribution --register',
-    loginNote: 'Azerion Connect (idp.azerionconnect.com) is sign-in only and has no Register/Sign Up button. First-time developers must register at https://developer.gamedistribution.com/register/developer/ (tick both GameDistribution and Azerion Connect terms checkboxes and verify email) before logging in. If Google sign-in loops or fails, disable ad blockers / allow third-party cookies for azerionconnect.com and gamedistribution.com, or sign in with email and password.',
+    loginNote: 'Azerion Connect (idp.azerionconnect.com) is sign-in only and has no Register/Sign Up button (and developer.gamedistribution.com/register/developer/ redirects back to login). First-time developers must register via the public form at https://gamedistribution.com/developers/partnership/ (supports individuals: "Do you have a registered company? No"; tick both GameDistribution and Azerion Connect terms checkboxes) before logging in. If Google sign-in loops or fails, disable ad blockers / allow third-party cookies for azerionconnect.com and gamedistribution.com, or sign in with email and password.',
   },
   mintegral: {
     previewUrl: 'https://www.playturbo.com/review',
@@ -326,7 +326,7 @@ function pageDomHelper(opts = {}) {
       }
       return best;
     };
-    const primaryInteractive = Array.from(document.querySelectorAll('a[href], button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="radio"], [role="checkbox"], label, [data-om-portal-ref]'));
+    const primaryInteractive = Array.from(document.querySelectorAll('a[href], button, [role="button"], [role="combobox"], [role="tab"], [role="menuitem"], [role="option"], [role="radio"], [role="checkbox"], label, [data-om-portal-ref]'));
     const tagPills = Array.from(document.querySelectorAll(tagPillSelector)).filter(isTagPill);
     const primary = pickBest([...primaryInteractive, ...tagPills]);
     const chosen = primary || pickBest(Array.from(document.querySelectorAll('div, span, li, p')));
@@ -349,7 +349,10 @@ function pageDomHelper(opts = {}) {
     return null;
   }
 
-  const baseSelector = 'a[href], button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="radio"], [role="checkbox"], input, textarea, select, [contenteditable="true"]';
+  for (const stale of document.querySelectorAll('[data-om-portal-ref]')) {
+    stale.removeAttribute('data-om-portal-ref');
+  }
+  const baseSelector = 'a[href], button, [role="button"], [role="combobox"], [role="tab"], [role="menuitem"], [role="option"], [role="radio"], [role="checkbox"], input, textarea, select, [contenteditable="true"]';
   const rawEls = Array.from(document.querySelectorAll(`${baseSelector}, ${tagPillSelector}`));
   const elements = [];
   const fileInputs = [];
@@ -359,7 +362,9 @@ function pageDomHelper(opts = {}) {
     const tag = el.tagName.toLowerCase();
     const type = (el.getAttribute('type') || '').toLowerCase();
     const isFile = tag === 'input' && type === 'file';
-    if (!isFile && !isVisible(el)) continue;
+    const isWebkitDirectory = isFile && (Boolean(el.webkitdirectory) || el.hasAttribute('webkitdirectory'));
+    const isHiddenToggle = tag === 'input' && (type === 'radio' || type === 'checkbox') && Boolean(el.closest('label') && isVisible(el.closest('label')));
+    if (!isFile && !isHiddenToggle && !isVisible(el)) continue;
     if (!el.matches(baseSelector) && !isTagPill(el)) continue;
 
     el.setAttribute('data-om-portal-ref', String(ref));
@@ -375,6 +380,7 @@ function pageDomHelper(opts = {}) {
       placeholder: el.getAttribute('placeholder') || undefined,
       name: el.getAttribute('name') || undefined,
       accept: el.getAttribute('accept') || undefined,
+      webkitdirectory: isWebkitDirectory ? true : undefined,
       value: (tag === 'input' || tag === 'textarea' || tag === 'select') && type !== 'password'
         ? String(el.value || '').slice(0, 120)
         : undefined,
@@ -412,8 +418,27 @@ function pageDomHelper(opts = {}) {
   };
 }
 
+const NAV_RETRY_RE = /(?:Execution context was destroyed|Cannot find context|frame was detached|Inspected target navigated or closed)/i;
+
+async function evaluateWithNavRetry(page, fn, arg, attempts = 4) {
+  let lastErr;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      return await page.evaluate(fn, arg);
+    } catch (err) {
+      lastErr = err;
+      if (!NAV_RETRY_RE.test(err instanceof Error ? err.message : String(err)) || i === attempts - 1) {
+        throw err;
+      }
+      await page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 5000 }).catch(() => {});
+      await new Promise(r => setTimeout(r, 900));
+    }
+  }
+  throw lastErr;
+}
+
 async function inspectPageState(page, platform, screenshotOverride) {
-  const snapshot = await page.evaluate(pageDomHelper, {});
+  const snapshot = await evaluateWithNavRetry(page, pageDomHelper, {});
 
   const needsLogin = snapshot.hasPasswordInput
     || LOGIN_URL_RE.test(snapshot.url)
@@ -491,13 +516,13 @@ async function resolveElementSelector(page, flags) {
   if (selector) return String(selector);
   const text = firstFlag(flags, 'text') || firstFlag(flags, 'click-text');
   if (text) {
-    const matchedRef = await page.evaluate(pageDomHelper, { findText: String(text) });
+    const matchedRef = await evaluateWithNavRetry(page, pageDomHelper, { findText: String(text) });
     if (matchedRef) return matchedRef;
     throw new Error(`No visible element matching text "${text}"`);
   }
   const label = firstFlag(flags, 'label');
   if (label) {
-    const matchedRef = await page.evaluate(pageDomHelper, { findLabel: String(label) });
+    const matchedRef = await evaluateWithNavRetry(page, pageDomHelper, { findLabel: String(label) });
     if (matchedRef) return matchedRef;
     throw new Error(`No form field matching label "${label}"`);
   }
@@ -596,12 +621,21 @@ async function runCli(argv) {
     if (cmd === 'click') {
       await page.bringToFront().catch(() => {});
       const selector = await resolveElementSelector(page, flags);
-      const targetInfo = await page.$eval(selector, el => ({
-        tag: el.tagName.toLowerCase(),
-        text: (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim(),
-        ariaLabel: el.getAttribute('aria-label') || '',
-        disabled: Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true'),
-      }));
+      const targetInfo = await page.$eval(selector, el => {
+        const type = (el.getAttribute('type') || '').toLowerCase();
+        const lbl = el.closest('label');
+        const style = window.getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        const inputHidden = style.opacity === '0' || style.display === 'none' || style.visibility === 'hidden' || rect.width <= 1 || rect.height <= 1;
+        return {
+          tag: el.tagName.toLowerCase(),
+          type,
+          text: (el.innerText || el.textContent || lbl?.innerText || '').replace(/\s+/g, ' ').trim(),
+          ariaLabel: el.getAttribute('aria-label') || '',
+          disabled: Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true'),
+          useLabelClick: el.tagName.toLowerCase() === 'input' && (type === 'radio' || type === 'checkbox') && Boolean(lbl) && inputHidden,
+        };
+      });
       const combinedLabel = `${targetInfo.text} ${targetInfo.ariaLabel}`.trim();
       if (BLOCKED_ACTION_RE.test(combinedLabel)) {
         console.log(JSON.stringify({
@@ -616,7 +650,11 @@ async function runCli(argv) {
       if (targetInfo.disabled) {
         throw new Error(`Target element "${combinedLabel || selector}" is disabled.`);
       }
-      await page.click(selector);
+      if (targetInfo.useLabelClick) {
+        await page.$eval(selector, el => { (el.closest('label') || el).click(); });
+      } else {
+        await page.click(selector);
+      }
       await new Promise(r => setTimeout(r, 1000));
       const state = await inspectPageState(page, platform, firstFlag(flags, 'screenshot'));
       console.log(JSON.stringify({ ...state, clicked: combinedLabel || selector }, null, 2));
@@ -690,8 +728,10 @@ async function runCli(argv) {
         if (!inputEl) throw new Error(`No file input found for selector "${selector}". Try --click-text "<upload button label>".`);
         await inputEl.uploadFile(...files);
         await page.$eval(selector, el => {
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-          el.dispatchEvent(new Event('change', { bubbles: true }));
+          if (el.files && el.files.length > 0) {
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+          }
         }).catch(() => {});
       }
       await new Promise(r => setTimeout(r, 1200));
