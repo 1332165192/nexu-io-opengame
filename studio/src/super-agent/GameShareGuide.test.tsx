@@ -39,6 +39,7 @@ const base = {
   status: 'ready' as const,
   createdAt: new Date(NOW - 5 * 60_000).toISOString(),
   chatRunning: false,
+  builtThisSession: true,
   alreadyShared: false,
   shareAvailable: true,
   now: NOW,
@@ -63,6 +64,10 @@ afterEach(() => {
 describe('shouldOfferShareGuide', () => {
   it('offers the tip for the player’s own game that just finished building', () => {
     expect(shouldOfferShareGuide(base)).toBe(true);
+  });
+
+  it('waits for a build turn: a 1-click remix copy or an opened template that arrives ready shows nothing', () => {
+    expect(shouldOfferShareGuide({ ...base, builtThisSession: false })).toBe(false);
   });
 
   it('skips other people’s games, unfinished builds, shared games and old games', () => {

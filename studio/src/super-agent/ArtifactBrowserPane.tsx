@@ -3483,6 +3483,10 @@ export function ArtifactBrowserPane({
       onNotify={onNotify}
     />
   ) : null;
+  // Games the chat has built while on screen. A 1-click remix copy is playable without a build turn, so the
+  // share tip waits for the player to actually make the game rather than showing the moment the copy opens.
+  const builtGameIdsRef = useRef<Set<string>>(new Set());
+  if (chatRunning && activeGameProjectId) builtGameIdsRef.current.add(activeGameProjectId);
   // Right after the player's own game finishes building, the pointing hand suggests sharing it (once per game).
   const shareGuideEligible = Boolean(activeArtifact?.kind === 'game-project' && activeGameProjectId && sharePopoverCore) && shouldOfferShareGuide({
     gameId: activeGameProjectId,
@@ -3490,6 +3494,7 @@ export function ArtifactBrowserPane({
     status: gameMeta?.status,
     createdAt: gameMeta?.createdAt,
     chatRunning: Boolean(chatRunning),
+    builtThisSession: Boolean(activeGameProjectId && builtGameIdsRef.current.has(activeGameProjectId)),
     alreadyShared: liveSharePlays !== undefined,
     shareAvailable: !isGameTrial && viewMode === 'preview' && !publishPanelOpen
       && pendingDeployArtifactId !== activeArtifact?.id && localShareAutoOpenArtifactId !== activeArtifact?.id

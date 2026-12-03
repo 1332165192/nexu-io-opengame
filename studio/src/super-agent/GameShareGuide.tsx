@@ -63,15 +63,20 @@ export interface ShareGuideCandidate {
   chatRunning: boolean;
   /** The game already has a live share link. */
   alreadyShared: boolean;
+  /**
+   * The chat ran a build turn for this game while it was on screen. A 1-click remix copy (or an opened
+   * template) arrives already playable without one, so the tip waits until the player has actually made it.
+   */
+  builtThisSession: boolean;
   /** Share is offered for this game (cloud sharing available, preview on screen, nothing covering it). */
   shareAvailable: boolean;
   now?: number;
 }
 
-/** Whether a game qualifies for the tip: the player's own game, just finished building, never shared. */
+/** Whether a game qualifies for the tip: the player's own game, just finished a build turn, never shared. */
 export function shouldOfferShareGuide(input: ShareGuideCandidate): boolean {
   if (!input.gameId || input.source !== 'mine' || input.status !== 'ready') return false;
-  if (input.chatRunning || input.alreadyShared || !input.shareAvailable) return false;
+  if (input.chatRunning || !input.builtThisSession || input.alreadyShared || !input.shareAvailable) return false;
   const created = input.createdAt ? Date.parse(input.createdAt) : Number.NaN;
   if (!Number.isFinite(created) || (input.now ?? Date.now()) - created > SHARE_GUIDE_RECENT_MS) return false;
   return !hasSeenShareGuide(input.gameId);
