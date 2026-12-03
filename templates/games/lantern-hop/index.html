@@ -70,19 +70,30 @@
   var running = function () { try { return ["playing", "play", "upgrade"].indexOf(state) >= 0; } catch (e) { return false; } };
   // Only a pause, never a finished round: resuming an ended game would replay its fall.
   var pausedNow = function () { try { return ["paused", "pause"].indexOf(state) >= 0; } catch (e) { return false; } };
-  // In Studio, dragging a slider or tapping a look takes focus from the game, and these games pause themselves on blur.
-  // Players tune while they play: let the game's blur handler run (it clears held keys), then carry on.
-  // A hidden tab, a pause the player chose, or the panel's own hold stay paused.
-  addEventListener("blur", function () {
-    if (!running() || panelHold) return;
-    setTimeout(function () {
-      if (panelHold || document.hidden || !pausedNow() || typeof window.resume !== "function") return;
-      // resume() may focus the canvas; here that would pull focus back from the slider the player is using.
-      var focus = HTMLElement.prototype.focus;
-      HTMLElement.prototype.focus = function () {};
-      try { window.resume(); } finally { HTMLElement.prototype.focus = focus; }
-    }, 0);
+  // In Studio, grabbing a slider takes focus from the game, and these games pause themselves on blur.
+  // Players tune while they play: a number that arrives right after such a blur carries the game on.
+  // Any other blur (another window, a hidden tab) and the panel's own hold keep the game's pause.
+  var blurPaused = false;
+  addEventListener("blur", function (e) {
+    if (e.target !== window) return;
+    blurPaused = running() && !panelHold;
+    if (!blurPaused) return;
+    // The game's own blur pause focuses its menu button. Hiding that focused button on resume would pull focus
+    // into this frame, away from the slider, so the button is not focused for this one pause.
+    var focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function () {};
+    setTimeout(function () { HTMLElement.prototype.focus = focus; }, 0);
   }, true);
+  // Back in the game, a pause the player then chooses is theirs. (A game focusing its own pause menu is not that.)
+  addEventListener("focus", function (e) { if (e.target === window) blurPaused = false; }, true);
+  var carryOn = function () {
+    if (!blurPaused || panelHold || document.hidden || !pausedNow() || typeof window.resume !== "function") return;
+    blurPaused = false;
+    // resume() may focus the canvas; that would pull focus back from the slider the player is using.
+    var focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function () {};
+    try { window.resume(); } finally { HTMLElement.prototype.focus = focus; }
+  };
   addEventListener("message", function (e) {
     var type = e.data && e.data.type;
     // While the Agent edits a copy the panel asks the game to hold still; games with their own pause() follow.
@@ -99,6 +110,7 @@
         tune[p[0]] = v;
         // Numbers a game only reads at the start of a round (a time limit) get the difference applied right away.
         if (typeof window.__ogTuned === "function") window.__ogTuned(p[0], old, v);
+        carryOn();
       });
       return;
     }
