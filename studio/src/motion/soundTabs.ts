@@ -1,4 +1,4 @@
-import { classifyAudioKind, isAudioKind, isSfxModelText, type AudioKind } from '../../../shared/audio-kind';
+import { classifyAudioKind, isAudioKind, isModelAudioKind, isSfxModelText, type AudioKind } from '../../../shared/audio-kind';
 import { defaultCapabilities, findCapability, type CapabilityDefinition } from '../../../shared/capability-registry';
 import type { Model } from '../../../shared/gateway';
 import { SOUND_TABS, type SoundTabDefinition } from './soundTabMeta';
@@ -38,7 +38,8 @@ export function findResolvedSoundTab(
 }
 
 /** Identify dedicated sound-effects / foley endpoints without misclassifying music generators. */
-export function isSfxModel(model: Pick<Model, 'id' | 'modelId' | 'label'>): boolean {
+export function isSfxModel(model: Pick<Model, 'id' | 'modelId' | 'label' | 'audioKind'>): boolean {
+  if (isModelAudioKind(model.audioKind)) return model.audioKind === 'sfx';
   return isSfxModelText(`${model.id} ${model.modelId} ${model.label}`);
 }
 
@@ -54,7 +55,7 @@ export function classifyAudioTrackTab(
   if (!modelId) return 'upload';
   const matched = models?.find(model => model.id === modelId);
   if (matched) {
-    return classifyAudioKind(matched.id, matched.mode, source, `${matched.modelId} ${matched.label}`);
+    return classifyAudioKind(matched.id, matched.mode, source, `${matched.modelId} ${matched.label}`, matched.audioKind);
   }
   return classifyAudioKind(modelId, undefined, source);
 }
