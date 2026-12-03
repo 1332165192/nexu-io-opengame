@@ -327,6 +327,30 @@ export function GameRemixHost({
     }
   }, [gameId, selection?.skinId, templateGame]);
 
+  // A copy handed off with no theme or number changed still plays in the ordinary preview, which the remix
+  // frame's og-pause does not reach: hold that very game (same iframe, round kept) while the turn runs.
+  const stageRef = useRef<HTMLDivElement>(null);
+  // Same conditions as below (the hook has to run before the early return).
+  const holdOrdinary = (() => {
+    if (mode !== 'copy') return false;
+    const edit = remix.agentEdits[gameId];
+    if (!edit || edit.finishedAt) return false;
+    const changed = Boolean(template && selection && !isOriginalSelection(template, selection)) || engagedFor === gameId;
+    return !(template && selection && !annotating && changed);
+  })();
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || !holdOrdinary) return;
+    const path = `/games/${encodeURIComponent(gameId)}/play/`;
+    const frames = () => [...stage.querySelectorAll('iframe')].filter(frame => (frame.getAttribute('src') ?? '').includes(path));
+    const tell = (type: 'og-pause' | 'og-resume') => frames().forEach(frame => { try { frame.contentWindow?.postMessage({ type }, '*'); } catch { /* gone */ } });
+    tell('og-pause');
+    // The game reloads (or loads late): hold it again once it is there.
+    const onLoad = (event: Event) => { if (frames().includes(event.target as HTMLIFrameElement)) (event.target as HTMLIFrameElement).contentWindow?.postMessage({ type: 'og-pause' }, '*'); };
+    stage.addEventListener('load', onLoad, true);
+    return () => { stage.removeEventListener('load', onLoad, true); tell('og-resume'); };
+  }, [gameId, holdOrdinary]);
+
   if (!mode) return <>{children}</>;
 
   // Once the copy is handed to the Agent, the conversation carries every prompt and the panel steps aside.
@@ -377,7 +401,7 @@ export function GameRemixHost({
 
   return (
     <div className="om-remix-layout" data-testid="game-remix-layout" data-mode={mode}>
-      <div className="om-remix-stage" data-skinned={(remixFrame && !inFeed) || undefined} data-orientation={template?.orientation ?? orientation ?? 'landscape'}>
+      <div ref={stageRef} className="om-remix-stage" data-skinned={(remixFrame && !inFeed) || undefined} data-orientation={template?.orientation ?? orientation ?? 'landscape'}>
         {/* Always wrapped, so the feed stage is not remounted when the remix picture takes over. */}
         {frameNode && !inFeed ? frameNode : (
           <GameStageOverrideContext.Provider value={inFeed ? { stage: frameNode, onRemix: handleMakeMine, railTarget: stacked ? null : railSlot } : null}>{children}</GameStageOverrideContext.Provider>
