@@ -4,14 +4,18 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
-import { clearAgentEdit, finishAgentEdit, startAgentEdit, useRemixState } from '../motion/game/gameSkins';
+import { claimAgentEdit, clearAgentEdit, finishAgentEdit, startAgentEdit, useRemixState } from '../motion/game/gameSkins';
 import { reportGameRemixClick } from '../motion/game/gameTracking';
 import { AGENT_EDIT_MINUTES, clock, remixSuggestions } from './GameRemixPanel';
 import './gameRemixPanel.css';
 
-export function GameRemixChatNote({ gameId, busy, failed, wasSent, onSend, onShare, onReplay }: {
+export function GameRemixChatNote({ gameId, chatId, busy, failed, wasSent, wasQueued, onSend, onShare, onReplay }: {
+  /** This conversation. A hand-off is settled only by the conversation that holds its request. */
+  chatId?: string;
   /** Whether the conversation holds this request. A queued request that was removed never ran. */
   wasSent?: (prompt: string) => boolean;
+  /** Whether the request is waiting in this conversation's queue. */
+  wasQueued?: (prompt: string) => boolean;
   /** The turn ended without finishing (it failed or was stopped). */
   failed?: boolean;
   /** The game open in the viewer, or else the last game this conversation showed (its hand-off may still run). */
@@ -46,8 +50,13 @@ export function GameRemixChatNote({ gameId, busy, failed, wasSent, onSend, onSha
   const [graceTick, setGraceTick] = useState(0);
   useEffect(() => {
     if (!gameId || !running || !edit) { sawBusyRef.current = false; return; }
-    if (busy) { sawBusyRef.current = true; return; }
     const sent = wasSent ? wasSent(edit.prompt) : true;
+    const held = sent || Boolean(wasQueued?.(edit.prompt));
+    if (chatId && held && !edit.chatId) claimAgentEdit(gameId, chatId);
+    // Another conversation showing the same copy neither tracks nor settles this hand-off.
+    const owner = !chatId || (edit.chatId ? edit.chatId === chatId : held);
+    if (!owner) { sawBusyRef.current = false; return; }
+    if (busy) { sawBusyRef.current = true; return; }
     // A turn that failed, was stopped, or never ran (a queued request that was removed) changed nothing:
     // give the panel back instead of a result card. Only a sent turn that did not fail is finished.
     const settle = () => { if (failed || !sent) clearAgentEdit(gameId); else finishAgentEdit(gameId); };

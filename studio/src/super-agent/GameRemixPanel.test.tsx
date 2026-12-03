@@ -404,6 +404,30 @@ describe('GameRemixPanel', () => {
     }
   });
 
+  it('leaves a hand-off alone in a conversation that does not hold its request', () => {
+    vi.useFakeTimers();
+    try {
+      startAgentEdit('copy-x', { prompt: 'Add a boss', kind: 'gameplay' });
+      const render = (chatId: string, sent: boolean, busy = false) => act(() => root.render(
+        <I18nProvider initialLocale="en"><GameRemixChatNote gameId="copy-x" chatId={chatId} busy={busy} wasSent={() => sent} onSend={() => {}} /></I18nProvider>,
+      ));
+      render('chat-a', true, true);
+      expect(getRemixState().agentEdits['copy-x'].chatId).toBe('chat-a');
+      // Conversation B shows the same copy, has no such request and runs a turn of its own: nothing settles.
+      render('chat-b', false, true);
+      render('chat-b', false, false);
+      act(() => { vi.advanceTimersByTime(3100); });
+      expect(getRemixState().agentEdits['copy-x']).toMatchObject({ chatId: 'chat-a' });
+      expect(getRemixState().agentEdits['copy-x'].finishedAt).toBeUndefined();
+      // Back in A, the turn ends: the result shows there.
+      render('chat-a', true, true);
+      render('chat-a', true, false);
+      expect(getRemixState().agentEdits['copy-x'].finishedAt).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('says nothing in the conversation for a game that was not handed to the Agent', () => {
     act(() => root.render(<I18nProvider initialLocale="en"><GameRemixChatNote gameId="copy-9" busy={false} onSend={() => {}} /></I18nProvider>));
     expect(container.textContent).toBe('');
