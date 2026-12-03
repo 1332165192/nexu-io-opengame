@@ -38,8 +38,8 @@ const base = {
   source: 'mine' as const,
   status: 'ready' as const,
   createdAt: new Date(NOW - 5 * 60_000).toISOString(),
+  updatedAt: new Date(NOW - 60_000).toISOString(),
   chatRunning: false,
-  builtThisSession: true,
   alreadyShared: false,
   shareAvailable: true,
   now: NOW,
@@ -66,8 +66,9 @@ describe('shouldOfferShareGuide', () => {
     expect(shouldOfferShareGuide(base)).toBe(true);
   });
 
-  it('waits for a build turn: a 1-click remix copy or an opened template that arrives ready shows nothing', () => {
-    expect(shouldOfferShareGuide({ ...base, builtThisSession: false })).toBe(false);
+  it('waits until the game was made: an untouched 1-click remix copy shows nothing', () => {
+    expect(shouldOfferShareGuide({ ...base, updatedAt: base.createdAt })).toBe(false);
+    expect(shouldOfferShareGuide({ ...base, updatedAt: undefined })).toBe(false);
   });
 
   it('skips other people’s games, unfinished builds, shared games and old games', () => {
