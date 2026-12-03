@@ -1347,6 +1347,11 @@ test('the subscription page opens in the system browser through a one-time accou
   assert.equal(new URL(gameGate.url).searchParams.get('game_id'), 'gold-miner');
   const badGameGate = await account.openSubscription(launch, { hookId: 'studio_free_gate', entryId: randomUUID(), studioId: 'game', modality: 'all', gameId: 'bad id/1' });
   assert.equal(new URL(badGameGate.url).searchParams.has('game_id'), false);
+  // A motion template upgrade forwards its template_id to console billing; malformed ids are omitted.
+  const templateGate = await account.openSubscription(launch, { hookId: 'openmotion_manage_subscription', entryId: randomUUID(), studioId: 'motion', modality: 'all', templateId: 'kinetic-promo-01' });
+  assert.equal(new URL(templateGate.url).searchParams.get('template_id'), 'kinetic-promo-01');
+  const badTemplateGate = await account.openSubscription(launch, { hookId: 'openmotion_manage_subscription', entryId: randomUUID(), studioId: 'motion', modality: 'all', templateId: 'bad template/1' });
+  assert.equal(new URL(badTemplateGate.url).searchParams.has('template_id'), false);
   // A launcher failure hands the link back to Studio.
   response = () => Response.json({ intentId: 'intent-2' });
   assert.deepEqual(await account.openSubscription(async () => { throw new Error('no browser'); }), { url: 'https://open-design.ai/cloud/login?intentId=intent-2', opened: false });
