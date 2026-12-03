@@ -42,6 +42,34 @@
         "thumb": "skins/halloween/assets/02.webp"
       }
     ],
-    "params": []
+    "params": [
+      {
+        "id": "time",
+        "label": "Round time",
+        "unit": "s",
+        "min": 30,
+        "max": 120,
+        "step": 5,
+        "default": 60
+      },
+      {
+        "id": "speed",
+        "label": "Slime speed",
+        "unit": "×",
+        "min": 0.5,
+        "max": 2,
+        "step": 0.1,
+        "default": 1
+      },
+      {
+        "id": "rival",
+        "label": "Rival speed",
+        "unit": "×",
+        "min": 0.5,
+        "max": 3,
+        "step": 0.1,
+        "default": 1
+      }
+    ]
   }
 }

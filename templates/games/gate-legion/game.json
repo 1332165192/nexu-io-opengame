@@ -47,6 +47,34 @@
         "thumb": "skins/ninja/assets/02.webp"
       }
     ],
-    "params": []
+    "params": [
+      {
+        "id": "speed",
+        "label": "March speed",
+        "unit": "×",
+        "min": 0.5,
+        "max": 2,
+        "step": 0.1,
+        "default": 1
+      },
+      {
+        "id": "army",
+        "label": "Starting army",
+        "unit": "",
+        "min": 4,
+        "max": 40,
+        "step": 1,
+        "default": 12
+      },
+      {
+        "id": "foe",
+        "label": "Enemy army",
+        "unit": "×",
+        "min": 0.5,
+        "max": 1.5,
+        "step": 0.05,
+        "default": 1
+      }
+    ]
   }
 }

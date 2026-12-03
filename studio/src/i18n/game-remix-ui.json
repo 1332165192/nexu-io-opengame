@@ -149,7 +149,18 @@
     "Steering": "转向灵敏度",
     "Car speed": "车速",
     "Traffic": "车流密度",
-    "Boost recharge": "加速回能"
+    "Boost recharge": "加速回能",
+    "March speed": "行军速度",
+    "Starting army": "初始兵力",
+    "Enemy army": "敌军规模",
+    "Fall speed": "下落速度",
+    "Lava amount": "熔岩量",
+    "Round time": "每局时间",
+    "Slime speed": "史莱姆速度",
+    "Rival speed": "对手速度",
+    "Lives": "生命数",
+    "Enemy speed": "敌人速度",
+    "Enemy rate": "敌人密度"
   },
   "ja": {
     "Original version": "オリジナル版",
@@ -301,7 +312,18 @@
     "Steering": "ハンドル感度",
     "Car speed": "車の速さ",
     "Traffic": "交通量",
-    "Boost recharge": "ブースト回復"
+    "Boost recharge": "ブースト回復",
+    "March speed": "行軍スピード",
+    "Starting army": "初期の兵数",
+    "Enemy army": "敵軍の規模",
+    "Fall speed": "落下スピード",
+    "Lava amount": "溶岩の量",
+    "Round time": "1ラウンドの時間",
+    "Slime speed": "スライムのスピード",
+    "Rival speed": "ライバルのスピード",
+    "Lives": "ライフ",
+    "Enemy speed": "敵のスピード",
+    "Enemy rate": "敵の出現頻度"
   },
   "ko": {
     "Original version": "원본 버전",
@@ -453,7 +475,18 @@
     "Steering": "조향 감도",
     "Car speed": "차 속도",
     "Traffic": "교통량",
-    "Boost recharge": "부스트 충전"
+    "Boost recharge": "부스트 충전",
+    "March speed": "행군 속도",
+    "Starting army": "시작 병력",
+    "Enemy army": "적군 규모",
+    "Fall speed": "낙하 속도",
+    "Lava amount": "용암 양",
+    "Round time": "라운드 시간",
+    "Slime speed": "슬라임 속도",
+    "Rival speed": "라이벌 속도",
+    "Lives": "생명",
+    "Enemy speed": "적 속도",
+    "Enemy rate": "적 출현 빈도"
   },
   "de": {
     "Original version": "Originalversion",
@@ -605,7 +638,18 @@
     "Steering": "Lenkung",
     "Car speed": "Autotempo",
     "Traffic": "Verkehr",
-    "Boost recharge": "Boost-Aufladung"
+    "Boost recharge": "Boost-Aufladung",
+    "March speed": "Marschtempo",
+    "Starting army": "Start-Armee",
+    "Enemy army": "Gegnerarmee",
+    "Fall speed": "Fallgeschwindigkeit",
+    "Lava amount": "Lavamenge",
+    "Round time": "Rundenzeit",
+    "Slime speed": "Schleim-Tempo",
+    "Rival speed": "Rivalen-Tempo",
+    "Lives": "Leben",
+    "Enemy speed": "Gegnertempo",
+    "Enemy rate": "Gegnerrate"
   },
   "fr": {
     "Original version": "Version d’origine",
@@ -757,7 +801,18 @@
     "Steering": "Direction",
     "Car speed": "Vitesse de la voiture",
     "Traffic": "Trafic",
-    "Boost recharge": "Recharge du boost"
+    "Boost recharge": "Recharge du boost",
+    "March speed": "Vitesse de marche",
+    "Starting army": "Armée de départ",
+    "Enemy army": "Armée ennemie",
+    "Fall speed": "Vitesse de chute",
+    "Lava amount": "Quantité de lave",
+    "Round time": "Durée de la manche",
+    "Slime speed": "Vitesse du slime",
+    "Rival speed": "Vitesse des rivaux",
+    "Lives": "Vies",
+    "Enemy speed": "Vitesse des ennemis",
+    "Enemy rate": "Fréquence des ennemis"
   },
   "ru": {
     "Original version": "Оригинальная версия",
@@ -909,7 +964,18 @@
     "Steering": "Руление",
     "Car speed": "Скорость машины",
     "Traffic": "Трафик",
-    "Boost recharge": "Перезарядка ускорения"
+    "Boost recharge": "Перезарядка ускорения",
+    "March speed": "Скорость марша",
+    "Starting army": "Начальная армия",
+    "Enemy army": "Армия врага",
+    "Fall speed": "Скорость падения",
+    "Lava amount": "Количество лавы",
+    "Round time": "Время раунда",
+    "Slime speed": "Скорость слизня",
+    "Rival speed": "Скорость соперников",
+    "Lives": "Жизни",
+    "Enemy speed": "Скорость врагов",
+    "Enemy rate": "Частота врагов"
   },
   "es": {
     "Original version": "Versión original",
@@ -1061,7 +1127,18 @@
     "Steering": "Dirección",
     "Car speed": "Velocidad del coche",
     "Traffic": "Tráfico",
-    "Boost recharge": "Recarga de turbo"
+    "Boost recharge": "Recarga de turbo",
+    "March speed": "Velocidad de marcha",
+    "Starting army": "Ejército inicial",
+    "Enemy army": "Ejército enemigo",
+    "Fall speed": "Velocidad de caída",
+    "Lava amount": "Cantidad de lava",
+    "Round time": "Tiempo de ronda",
+    "Slime speed": "Velocidad del slime",
+    "Rival speed": "Velocidad de los rivales",
+    "Lives": "Vidas",
+    "Enemy speed": "Velocidad de enemigos",
+    "Enemy rate": "Frecuencia de enemigos"
   },
   "pt-BR": {
     "Original version": "Versão original",
@@ -1213,7 +1290,18 @@
     "Steering": "Direção",
     "Car speed": "Velocidade do carro",
     "Traffic": "Trânsito",
-    "Boost recharge": "Recarga do turbo"
+    "Boost recharge": "Recarga do turbo",
+    "March speed": "Velocidade da marcha",
+    "Starting army": "Exército inicial",
+    "Enemy army": "Exército inimigo",
+    "Fall speed": "Velocidade de queda",
+    "Lava amount": "Quantidade de lava",
+    "Round time": "Tempo da rodada",
+    "Slime speed": "Velocidade do slime",
+    "Rival speed": "Velocidade dos rivais",
+    "Lives": "Vidas",
+    "Enemy speed": "Velocidade dos inimigos",
+    "Enemy rate": "Frequência de inimigos"
   },
   "it": {
     "Original version": "Versione originale",
@@ -1365,7 +1453,18 @@
     "Steering": "Sterzata",
     "Car speed": "Velocità dell’auto",
     "Traffic": "Traffico",
-    "Boost recharge": "Ricarica turbo"
+    "Boost recharge": "Ricarica turbo",
+    "March speed": "Velocità di marcia",
+    "Starting army": "Esercito iniziale",
+    "Enemy army": "Esercito nemico",
+    "Fall speed": "Velocità di caduta",
+    "Lava amount": "Quantità di lava",
+    "Round time": "Durata del round",
+    "Slime speed": "Velocità dello slime",
+    "Rival speed": "Velocità dei rivali",
+    "Lives": "Vite",
+    "Enemy speed": "Velocità dei nemici",
+    "Enemy rate": "Frequenza dei nemici"
   },
   "tr": {
     "Original version": "Orijinal sürüm",
@@ -1517,6 +1616,17 @@
     "Steering": "Direksiyon",
     "Car speed": "Araç hızı",
     "Traffic": "Trafik",
-    "Boost recharge": "Turbo dolumu"
+    "Boost recharge": "Turbo dolumu",
+    "March speed": "Yürüyüş hızı",
+    "Starting army": "Başlangıç ordusu",
+    "Enemy army": "Düşman ordusu",
+    "Fall speed": "Düşme hızı",
+    "Lava amount": "Lav miktarı",
+    "Round time": "Tur süresi",
+    "Slime speed": "Balçık hızı",
+    "Rival speed": "Rakip hızı",
+    "Lives": "Can",
+    "Enemy speed": "Düşman hızı",
+    "Enemy rate": "Düşman sıklığı"
   }
 }
