@@ -52,7 +52,7 @@ import {
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
-import { reportGameAction, reportGameClick, reportGameCreate, type LeaderboardOrigin } from '../motion/game/gameTracking';
+import { reportGameAction, reportGameClick, type LeaderboardOrigin } from '../motion/game/gameTracking';
 import { GameBuildWaitBanner, notifyBuildFinishedInBackground } from './GameBuildWait';
 import { buildWaitTitleFrom, finishedBuildPhase, updateBuildWait, useBuildWait, writeBuildWait } from './buildWaitStore';
 import { gatewayRequest } from '../motion/gatewayClient';
@@ -631,7 +631,6 @@ export function SuperAgentWorkspace({
     designModule?: SuperAgentDesignModuleId;
   } | null>(null);
   const [gameTemplateSeed, setGameTemplateSeed] = useState<{ id: number; game: GameCard } | null>(null);
-  const [latestRemixedGame, setLatestRemixedGame] = useState<GameCard | null>(null);
   const playedGamesRef = useRef<Map<string, GameCard>>(new Map());
   const handoffSeqRef = useRef(0);
   const appliedExternalRemixIdRef = useRef<number | null>(null);
@@ -2328,38 +2327,6 @@ export function SuperAgentWorkspace({
     && !(viewerOpen && activeTabId === buildWait.artifactId),
   );
 
-  const remixInFlightRef = useRef(false);
-  const remixedCopyIdRef = useRef<string | null>(null);
-
-  const handleRemixGame = useCallback(async (game: GameCard): Promise<GameCard | null> => {
-    if (game.multiplayer || isExternalEmbedRemixBlocked(game.id) || remixInFlightRef.current) return null;
-    remixInFlightRef.current = true;
-    try {
-      const created = await gameApi.remix(game.id, { ready: true });
-      reportGameCreate('remix', { game: created.game, handoff: 'super_agent' }, { source: game });
-      const previousCopyId = remixedCopyIdRef.current;
-      remixedCopyIdRef.current = created.game.id;
-      setLatestRemixedGame(created.game);
-      updateGameRecord(created.game);
-      // Attach the playable copy so the next prompt edits it in place instead of starting a new game.
-      const copyAttachment = toGameResourceAttachment(created.game, localizedGameTitle(created.game, locale));
-      // Reserve a slot so the copy is never trimmed by the 30-attachment cap.
-      setAttachments(prev => [
-        ...prev.filter(att => !(att.kind === 'game-project' && (att.id === previousCopyId || att.id === created.game.id))).slice(0, 29),
-        copyAttachment,
-      ]);
-      showToast(t('Remixed into your games: {title}', { title: localizedGameTitle(created.game, locale) }), 'info', 'feedback');
-      await handlePlayGame(created.game);
-      return created.game;
-    } catch (error) {
-      reportGameCreate('remix', { error: error instanceof TypeError ? 'service_unavailable' : 'rejected' }, { source: game });
-      showToast(t('Could not remix template'), 'error');
-      return null;
-    } finally {
-      remixInFlightRef.current = false;
-    }
-  }, [handlePlayGame, locale, showToast, t, updateGameRecord]);
-
   const handleDeployGame = useCallback(async (game: GameCard) => {
     const openedArtifactId = await handlePlayGame(game);
     if (openedArtifactId) {
@@ -2469,10 +2436,6 @@ export function SuperAgentWorkspace({
     if (game?.multiplayer) return;
     if (game && isExternalEmbedRemixBlocked(game.id)) return;
     if (game && game.source !== 'mine') {
-      if (!game.external) {
-        await handleRemixGame(game);
-        return;
-      }
       const displayTitle = localizedGameTitle(game, locale);
       setGameTemplateSeed({ id: ++handoffSeqRef.current, game });
       showToast(t('Remix · {title}', { title: displayTitle }), 'info', 'feedback');
@@ -2489,7 +2452,7 @@ export function SuperAgentWorkspace({
         : [...prev, att].slice(0, 30),
     );
     showToast(t('Attached "{title}" to prompt', { title: att.title }), 'info', 'feedback');
-  }, [handleRemixGame, locale, showToast, t]);
+  }, [locale, showToast, t]);
 
   useEffect(() => {
     if (!active || !requestedGameId) {
@@ -3127,8 +3090,6 @@ export function SuperAgentWorkspace({
             }}
             onPlayGame={(game, leaderboardOrigin) => void handlePlayGame(game, leaderboardOrigin ? { leaderboardOrigin } : undefined)}
             onDeployGame={game => void handleDeployGame(game)}
-            onRemixGame={handleRemixGame}
-            latestRemixedGame={latestRemixedGame}
             onSurpriseMe={handleSurpriseMe}
             onPreloadGameFeed={() => { ArtifactBrowserPane.preload?.(); }}
             onRetryLoad={() => setChatRetry(value => value + 1)}
