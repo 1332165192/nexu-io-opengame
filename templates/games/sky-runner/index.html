@@ -294,7 +294,7 @@ let lane, items, spawn, hits, coins, boost, invuln, distance;
 function init() { lane = 1; items = []; spawn = .5; hits = 0; coins = 0; boost = 0; invuln = 0; distance = 0; }
 function input(p) { lane = Math.max(0, Math.min(2, Math.floor(p.x / 120))); }
 function snapshot() { return { lane, hits, coins, boost: Math.max(0, boost), distance: Math.floor(distance), remaining: Math.max(0, OG_TUNE.time - elapsed), speed: Number((config.baseSpeed + elapsed * .004 + (boost > 0 ? config.boostBonus : 0)).toFixed(2)) }; }
-function hud() { const hearts = Math.max(0, OG_TUNE.lives - hits); return '♥'.repeat(hearts) + '   ' + T('金币 ', 'COINS ') + coins + '   ' + Math.ceil(Math.max(0, OG_TUNE.time - elapsed)) + 's'; }
+function hud() { const hearts = Math.max(0, Math.max(1, Math.round(config.maxHits) + OG_TUNE.lives - 3) - hits); return '♥'.repeat(hearts) + '   ' + T('金币 ', 'COINS ') + coins + '   ' + Math.ceil(Math.max(0, OG_TUNE.time - elapsed)) + 's'; }
 function update(dt) { boost = Math.max(0, boost - dt); invuln = Math.max(0, invuln - dt); let speed = (config.baseSpeed + elapsed * .004 + (boost > 0 ? config.boostBonus : 0)) * OG_TUNE.speed; distance += speed * dt * 120; score = Math.floor(distance) + coins * 10; spawn -= dt; if (spawn <= 0) {
     spawn = (elapsed < 5 ? 1 : elapsed < 15 ? Math.max(0.7, config.spawnInterval * 1.9) : Math.max(0.35, config.spawnInterval - Math.min(.28, (elapsed - 15) * .004))) / OG_TUNE.spawn;
     let obstacleLane = Math.floor(Math.random() * 3);
@@ -314,7 +314,7 @@ function update(dt) { boost = Math.max(0, boost - dt); invuln = Math.max(0, invu
                     boost = 0;
                     hit();
                     pop(T('碰撞！', 'HIT!'), 180, 390, '#ff9ba8');
-                    if (hits >= OG_TUNE.lives) {
+                    if (hits >= Math.max(1, Math.round(config.maxHits) + OG_TUNE.lives - 3)) {
                         end(false, T('护盾耗尽 · 距离 ', 'Shields depleted · distance ') + Math.floor(distance));
                         return;
                     }
