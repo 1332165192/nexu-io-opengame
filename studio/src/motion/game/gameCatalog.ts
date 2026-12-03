@@ -7,6 +7,15 @@ import { isLocalGamePreviewUrl } from '../../../../shared/local-game-preview';
 export const genreLabels: Record<GameGenre, string> = gameGenreLabels;
 export const styleLabels: Record<GameStyle, string> = { pixel: 'Pixel art', minimal: 'Minimalist', ascii: 'ASCII art', voxel: 'Voxel', anime: 'Anime', '3d': '3D' };
 export const settingLabels: Record<GameSetting, string> = { medieval: 'Medieval', cyberpunk: 'Cyberpunk', retro: 'Retro', modern: 'Modern', space: 'Outer space', fantasy: 'Fantasy' };
+/** Descriptions of the scenes shown in the world setting picker. */
+export const worldSettingLabels: Record<GameSetting, string> = {
+  medieval: 'Medieval castle',
+  cyberpunk: 'Cyberpunk city',
+  retro: 'Retro arcade',
+  modern: 'Modern city',
+  space: 'Deep space',
+  fantasy: 'Enchanted forest',
+};
 /** Example briefs for each genre and the generic game input placeholder. */
 export const genrePlaceholders: Record<GameGenre | 'none', string> = {
   none: 'Describe the game you want to make',
@@ -263,7 +272,7 @@ export async function gameSource(game: GameCard) {
 }
 
 // A relative cover is a file inside the game folder, served next to the game.
-export const coverUrl = (game: GameCard) => game.cover && !game.cover.startsWith('/') && !/^(blob|data|https?):/.test(game.cover)
+export const coverUrl = (game: Pick<GameCard, 'id' | 'cover'>) => game.cover && !game.cover.startsWith('/') && !/^(blob|data|https?):/.test(game.cover)
   ?`/motion-api/games/${encodeURIComponent(game.id)}/play/${game.cover}` : game.cover?.replace(/^\/api\//, '/motion-api/') ?? null;
 
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -283,6 +292,7 @@ export const gameApi = {
     });
   },
   create: (brief: GameBrief) => motionApi<GameCreated>('/games', json(brief)),
+  delete: (id: string) => motionApi<{ deleted: boolean; id: string }>(`/games/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   remix: (id: string, overrides?: GameRemixOptions) => motionApi<GameCreated>(`/games/${encodeURIComponent(id)}/remix`, json(overrides ?? {})),
   play: (id: string) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/play`, json({})),
   react: (id: string, value: -1 | 0 | 1) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/reaction`, json({ value })),

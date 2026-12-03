@@ -12,7 +12,7 @@
  *    (miniprogram-ci `ci.upload`, `cli upload`, tt-minigame-ide-cli `tmg upload`);
  *  - itch.io `butler push`, Telegram bot creation, review-status callbacks.
  */
-import { WebPublishApiError, webPublishClient } from '../../components/webPublishClient';
+import { webPublishClient, webPublishErrorKind } from '../../components/webPublishClient';
 
 export interface GamePublishLinkTarget {
   /** Game ID used by the toolbar Share button. */
@@ -43,6 +43,6 @@ export async function publishGameLink(
 }
 
 export function describeLinkError(error: unknown): GamePublishLinkError {
-  const authRequired = error instanceof WebPublishApiError && (error.status === 401 || error.code === 'AUTH_REQUIRED');
+  const authRequired = webPublishErrorKind(error) === 'auth_required';
   return { message: error instanceof Error ? error.message : String(error), authRequired };
 }

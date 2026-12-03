@@ -1,6 +1,7 @@
 /** Shared local Game Studio service. HTTP and MCP operate on the same projects. */
 import { syncPrismGameTemplates } from './shared/prism-game-templates.ts';
 import { randomUUID, createHash } from 'node:crypto';
+import { inflateSync } from 'node:zlib';
 import { mkdir, readdir, readFile, writeFile, rename, rm, lstat, realpath, copyFile, access, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -16,6 +17,7 @@ import type { Page, Browser, ElementHandle, KeyInput } from 'puppeteer-core';
 import { assetHttp } from './gateway/asset-http.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
+import { buildChannelExportPackage, type ChannelExportOptions, type ChannelExportPackage, type GameChannelExportFormat } from './gateway/playable-exporter.ts';
 import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
 import { WorkspaceStore } from './workspace.ts';
 import { ensureRuntime, execute, pluginRoot, HYPERFRAMES_VERSION } from './hyperframes.ts';
@@ -29,6 +31,8 @@ import { zip } from './scripts/zip.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { isGameCatalogListId } from './shared/game-tools.ts';
+import { isGameTuningFilePath } from './shared/game-tuning.ts';
+import { GameTuningError, gameTuningStoreFor } from './gateway/game-tuning.ts';
 import { lookupCommunityShowcaseDetail } from './shared/community-games.ts';
 import {
   emptyExternalPlayableCatalog,
@@ -49,6 +53,8 @@ const EXTERNAL_FEED_LOCAL_TTL_MS = 30 * 1000;
 const EXTERNAL_FEED_REMOTE_FAILURE_TTL_MS = 60 * 1000;
 const EXTERNAL_FEED_MAX_BYTES = 1024 * 1024;
 const EXTERNAL_COVER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const EXTERNAL_COVER_FAILURE_TTL_MS = 60 * 1000;
+const EXTERNAL_COVER_FETCH_TIMEOUT_MS = 3500;
 const EXTERNAL_COVER_MAX_ENTRIES = 64;
 const EXTERNAL_COVER_MAX_BYTES = 512 * 1024;
 const EXTERNAL_COVER_ALLOWED_MIMES = new Set(['image/webp', 'image/avif', 'image/png', 'image/jpeg', 'image/gif']);
@@ -57,8 +63,8 @@ let cachedRemoteFeedFailure: { url: string; expiresAt: number } | null = null;
 let cachedLocalExternalFeed: { expiresAt: number; catalog: ExternalPlayableCatalog } | null = null;
 let inflightExternalFeedLoad: { key: string; promise: Promise<ExternalPlayableCatalog> } | null = null;
 const externalCoverCache = new Map<string, { data: Buffer; contentType: string; expiresAt: number }>();
+const externalCoverFailures = new Map<string, number>();
 const externalCoverInflight = new Map<string, Promise<{ data: Buffer; contentType: string } | null>>();
-let externalCoverWarmStartedFor = '';
 
 async function readBoundedResponseBody(response: Response, maxBytes: number): Promise<Buffer | null> {
   const declared = Number(response.headers.get('content-length'));
@@ -98,6 +104,8 @@ async function fetchExternalCoverByUrl(
   const now = Date.now();
   const cached = externalCoverCache.get(cacheKey);
   if (cached && cached.expiresAt > now) return { data: cached.data, contentType: cached.contentType };
+  const failedUntil = externalCoverFailures.get(cacheKey);
+  if (failedUntil && failedUntil > now) return null;
   const inflight = externalCoverInflight.get(cacheKey);
   if (inflight) return inflight;
 
@@ -106,7 +114,7 @@ async function fetchExternalCoverByUrl(
       const response = await fetch(coverUrl, {
         headers: { Accept: 'image/webp,image/avif,image/png,image/jpeg,image/gif' },
         redirect: 'error',
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(EXTERNAL_COVER_FETCH_TIMEOUT_MS),
       });
       if (!response.ok) return null;
       const contentType = (response.headers.get('content-type')?.split(';')[0]?.trim() || '').toLowerCase();
@@ -116,6 +124,7 @@ async function fetchExternalCoverByUrl(
       }
       const data = await readBoundedResponseBody(response, EXTERNAL_COVER_MAX_BYTES);
       if (!data) return null;
+      externalCoverFailures.delete(cacheKey);
       externalCoverCache.delete(cacheKey);
       if (externalCoverCache.size >= EXTERNAL_COVER_MAX_ENTRIES) {
         const oldestKey = externalCoverCache.keys().next().value;
@@ -124,6 +133,11 @@ async function fetchExternalCoverByUrl(
       externalCoverCache.set(cacheKey, { data, contentType, expiresAt: Date.now() + EXTERNAL_COVER_CACHE_TTL_MS });
       return { data, contentType };
     } catch {
+      if (externalCoverFailures.size >= EXTERNAL_COVER_MAX_ENTRIES) {
+        const oldestKey = externalCoverFailures.keys().next().value;
+        if (oldestKey) externalCoverFailures.delete(oldestKey);
+      }
+      externalCoverFailures.set(cacheKey, Date.now() + EXTERNAL_COVER_FAILURE_TTL_MS);
       return null;
     } finally {
       externalCoverInflight.delete(cacheKey);
@@ -132,27 +146,6 @@ async function fetchExternalCoverByUrl(
 
   externalCoverInflight.set(cacheKey, task);
   return task;
-}
-
-/**
- * Lazily pre-warm the top verified external game covers with low concurrency (3 at a time)
- * so slow overseas image CDNs never throttle the browser into rendering empty black thumbnails.
- */
-function prewarmExternalCovers(catalog: ExternalPlayableCatalog): void {
-  if (!catalog.games.length || externalCoverWarmStartedFor === catalog.generatedAt) return;
-  if (process.argv.some(arg => arg.endsWith('.test.ts') || arg === '--test')) return;
-  externalCoverWarmStartedFor = catalog.generatedAt;
-  const targets = catalog.games
-    .slice(0, 12)
-    .filter(item => isAllowedExternalCoverUrl(item.coverUrl, item.provider));
-  let idx = 0;
-  const worker = async () => {
-    while (idx < targets.length) {
-      const item = targets[idx++];
-      if (item.coverUrl) await fetchExternalCoverByUrl(item.id, item.provider, item.coverUrl);
-    }
-  };
-  void Promise.all(Array.from({ length: 3 }, () => worker())).catch(() => {});
 }
 
 /**
@@ -270,9 +263,33 @@ export const GAME_BROWSER_BASE_ARGS = [
   '--no-default-browser-check',
 ] as const;
 
+export type GameViewport = { width: number; height: number; deviceScaleFactor: number };
+
+export const LANDSCAPE_GAME_VIEWPORT: Readonly<GameViewport> = Object.freeze({ width: 1280, height: 720, deviceScaleFactor: 1 });
+export const PORTRAIT_GAME_VIEWPORT: Readonly<GameViewport> = Object.freeze({ width: 720, height: 1280, deviceScaleFactor: 1 });
+
+/** Resolve headless browser/capture viewport for a game's orientation, honoring optional caller overrides. */
+export function gameViewportFor(
+  game?: Pick<GameCard, 'orientation'> | null,
+  override?: Partial<GameViewport>,
+): GameViewport {
+  const base = game?.orientation === 'portrait' ? PORTRAIT_GAME_VIEWPORT : LANDSCAPE_GAME_VIEWPORT;
+  if (!override) return { ...base };
+  const width = override.width ?? base.width;
+  const height = override.height ?? base.height;
+  const deviceScaleFactor = override.deviceScaleFactor ?? base.deviceScaleFactor;
+  if (!Number.isInteger(width) || width < 240 || width > 2560 || !Number.isInteger(height) || height < 240 || height > 2560) {
+    throw new GameError('Viewport width and height must be integers between 240 and 2560', 400, 'GAME_SCRIPT_INVALID', false);
+  }
+  if (!Number.isFinite(deviceScaleFactor) || deviceScaleFactor < 1 || deviceScaleFactor > 3) {
+    throw new GameError('Viewport deviceScaleFactor must be between 1 and 3', 400, 'GAME_SCRIPT_INVALID', false);
+  }
+  return { width, height, deviceScaleFactor };
+}
+
 export async function launchGameBrowser(
   puppeteer: { launch: (options: Record<string, unknown>) => Promise<Browser> },
-  options: { executablePath: string; userDataDir: string; timeout?: number },
+  options: { executablePath: string; userDataDir: string; timeout?: number; defaultViewport?: GameViewport },
   platform: NodeJS.Platform = process.platform,
 ): Promise<Browser> {
   const baseArgs = platform === 'linux'
@@ -284,7 +301,7 @@ export async function launchGameBrowser(
     pipe: true,
     userDataDir: options.userDataDir,
     timeout: options.timeout ?? 20000,
-    defaultViewport: { width: 1280, height: 720, deviceScaleFactor: 1 },
+    defaultViewport: options.defaultViewport ? { ...options.defaultViewport } : { ...LANDSCAPE_GAME_VIEWPORT },
     args: baseArgs,
   };
   try {
@@ -524,6 +541,137 @@ function stripJsComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1');
 }
 
+/** Static audit for cloud-publish (`web_publish`) asset-loading portability hazards. */
+export function inspectPublishPortability(
+  moduleSources: Map<string, string>,
+  indexHtml: string,
+): { diagnostics: { path: string; message: string }[]; warnings: string[] } {
+  const diagnostics: { path: string; message: string }[] = [];
+  const warnings: string[] = [];
+  const dynamicAssetConcat = /\/(?:motion-api|api)\/assets\/(?:['"`]\s*\+|\$\{)/;
+  const rootPrefixGate = /\.(?:startsWith)\(\s*['"`]\/(?:motion-api)?['"`]\s*\)|\[\s*0\s*\]\s*===?\s*['"`]\/['"`]|\.charAt\(\s*0\s*\)\s*===?\s*['"`]\/['"`]/;
+  const formSubmitHandler = /addEventListener\(\s*['"`]submit['"`]|\bonsubmit\s*=/i;
+  const dialogFormAttr = /\bmethod\s*=\s*(?:["']dialog["']|dialog(?=\s|\/|>|$))/i;
+  const nonDialogFormOpen = /<form\b(?![^>]*\bmethod\s*=\s*(?:["']dialog["']|dialog(?=\s|\/|>|$)))/i;
+  const dialogFormOpen = /<form\b[^>]*\bmethod\s*=\s*(?:["']dialog["']|dialog(?=\s|\/|>|$))/i;
+  const dynamicFormCreate = /createElement\(\s*['"`]form['"`]\s*\)/i;
+  const hasNonDialogFormSubmit = (markup: string): boolean => {
+    const formBlock = /<form\b([^>]*)>([\s\S]*?)<\/form>/gi;
+    for (const match of markup.matchAll(formBlock)) {
+      const attrs = match[1] ?? '';
+      if (dialogFormAttr.test(attrs)) continue;
+      const body = match[2] ?? '';
+      if (/<input\b[^>]*\btype\s*=\s*(?:["']submit["']|submit(?=\s|\/|>|$))/i.test(body)) return true;
+      if (/<button\b(?![^>]*\btype\s*=\s*(?:["'](?:button|reset)["']|(?:button|reset)(?=\s|\/|>|$)))/i.test(body)) return true;
+    }
+    return false;
+  };
+  const hasNonDialogInlineSubmit = (markup: string): boolean => {
+    for (const match of markup.matchAll(/<form\b([^>]*)>/gi)) {
+      const attrs = match[1] ?? '';
+      if (!dialogFormAttr.test(attrs) && /\bonsubmit\s*=/i.test(attrs)) return true;
+    }
+    return false;
+  };
+  const isHiddenOpeningTag = (attrs: string): boolean => {
+    if (/\bstyle\s*=\s*(?:"[^"]*\bdisplay\s*:\s*none\b[^"]*"|'[^']*\bdisplay\s*:\s*none\b[^']*')/i.test(attrs)) return true;
+    const withoutValues = attrs.replace(/=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/g, '');
+    return /(?:^|\s)hidden(?=\s|$|\/)/i.test(withoutValues);
+  };
+
+  if (hasNonDialogFormSubmit(indexHtml) || hasNonDialogInlineSubmit(indexHtml)) {
+    diagnostics.push({
+      path: 'index.html',
+      message: 'HTML <form> submit buttons/handlers are silently blocked inside cloud share iframes that omit sandbox allow-forms; use <button type="button"> with a click listener instead.',
+    });
+  }
+
+  // Detect <img> elements with standalone hidden / style="display:none" or nested inside such containers in index.html
+  const VOID_HTML_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+  const hiddenImgIds = new Set<string>();
+  const htmlMarkup = indexHtml
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+  const tagStack: { tag: string; hidden: boolean }[] = [];
+  let hiddenDepth = 0;
+  for (const match of htmlMarkup.matchAll(/<(\/?)([a-z0-9-]+)\b([^>]*)>/gi)) {
+    const closing = match[1] === '/';
+    const tag = match[2].toLowerCase();
+    const attrs = match[3] ?? '';
+    if (closing) {
+      let idx = -1;
+      for (let i = tagStack.length - 1; i >= 0; i--) {
+        if (tagStack[i].tag === tag) { idx = i; break; }
+      }
+      if (idx >= 0) {
+        for (let i = tagStack.length - 1; i >= idx; i--) {
+          if (tagStack.pop()!.hidden) hiddenDepth--;
+        }
+      }
+      continue;
+    }
+    const tagHidden = isHiddenOpeningTag(attrs);
+    if (tag === 'img') {
+      if (hiddenDepth > 0 || tagHidden) {
+        const idMatch = attrs.match(/\bid\s*=\s*(?:["']([a-zA-Z0-9_-]+)["']|([a-zA-Z0-9_-]+)(?=\s|\/|>|$))/i);
+        const id = idMatch?.[1] || idMatch?.[2];
+        if (id) hiddenImgIds.add(id);
+      }
+      continue;
+    }
+    if (!/\/\s*$/.test(attrs) && !VOID_HTML_TAGS.has(tag)) {
+      tagStack.push({ tag, hidden: tagHidden });
+      if (tagHidden) hiddenDepth++;
+    }
+  }
+
+  let allCode = '';
+  const strippedSources = new Map<string, string>();
+  for (const [relative, raw] of moduleSources.entries()) {
+    if (relative === 'logic.js' || relative.startsWith('vendor/')) continue;
+    const code = stripJsComments(raw);
+    strippedSources.set(relative, code);
+    allCode += `\n${code}`;
+  }
+  const hasAnyDialogForm = dialogFormOpen.test(indexHtml) || dialogFormOpen.test(allCode);
+  const hasAnyNonDialogForm = nonDialogFormOpen.test(indexHtml) || nonDialogFormOpen.test(allCode) || dynamicFormCreate.test(allCode);
+  const onlyDialogForms = hasAnyDialogForm && !hasAnyNonDialogForm;
+
+  for (const [relative, code] of strippedSources.entries()) {
+    if (dynamicAssetConcat.test(code)) {
+      diagnostics.push({
+        path: relative,
+        message: 'Dynamic concatenation of /motion-api/assets/ URLs breaks cloud web_publish rewriting; embed each /motion-api/assets/<assetId>/versions/<versionId>/media URL as one whole literal string.',
+      });
+    }
+    if (hasNonDialogFormSubmit(code) || hasNonDialogInlineSubmit(code) || (!onlyDialogForms && formSubmitHandler.test(code))) {
+      diagnostics.push({
+        path: relative,
+        message: 'Form submit events (<form> / addEventListener("submit")) are silently blocked inside cloud share iframes without sandbox allow-forms; wire <button type="button"> click listeners instead.',
+      });
+    }
+    if (rootPrefixGate.test(code) && /\/motion-api\/assets\/|\bASSETS\b|\bassets\b|new\s+(?:Image|Audio)\b|\.src\s*=/.test(code)) {
+      warnings.push(
+        `Cloud-publish portability warning in ${relative}: guarding asset URLs with startsWith('/') or [0] === '/' breaks after web_publish rewrites /motion-api/assets/... to relative ./_shared-assets/... paths; check non-empty strings with if (url) instead.`,
+      );
+    }
+  }
+
+  if (hiddenImgIds.size > 0 && /\bdrawImage\s*\(/.test(allCode)) {
+    for (const id of hiddenImgIds) {
+      const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const refPattern = new RegExp(`(?:getElementById|querySelector|\\$)\\s*\\(\\s*['"\`]#?${escaped}['"\`]\\s*\\)`);
+      if (refPattern.test(allCode)) {
+        warnings.push(
+          `Cloud-publish portability warning: canvas drawing references hidden DOM <img id="${id}"> inside a hidden/display:none container, which can defer decoding or stall iframe load on cloud share pages; load canvas sprites via offscreen new Image() instead.`,
+        );
+      }
+    }
+  }
+
+  return { diagnostics, warnings };
+}
+
 /** Advisory static audit for high-frequency 3D humanoid kinematics anti-patterns. */
 export function inspect3dKinematicsWarnings(
   moduleSources: Map<string, string>,
@@ -727,7 +875,10 @@ export type GameBrowserAction =
   | { type: 'burst'; count: number; intervalMs?: number; label?: string }
   | { type: 'action'; action: Record<string, unknown> };
 
-export function validateGameScript(value: unknown): GameBrowserAction[] {
+export function validateGameScript(
+  value: unknown,
+  viewport: Pick<GameViewport, 'width' | 'height'> = LANDSCAPE_GAME_VIEWPORT,
+): GameBrowserAction[] {
   if (!Array.isArray(value) || value.length > 100) throw new GameError('Use at most 100 input actions per client', 400, 'GAME_SCRIPT_INVALID', false);
   let waits = 0;
   let screenshots = 0;
@@ -738,7 +889,7 @@ export function validateGameScript(value: unknown): GameBrowserAction[] {
     } else if (a.type === 'mouse') {
       if (!['move','down','up','click'].includes(a.event) || !['left','middle','right'].includes(a.button ?? 'left')) throw new GameError('Invalid scripted mouse action', 400, 'GAME_SCRIPT_INVALID', false);
       if (a.selector !== undefined) { if (a.event !== 'click' || typeof a.selector !== 'string' || !/^#[a-zA-Z][\w-]{0,79}$/.test(a.selector)) throw new GameError('Click selectors must be simple element ids', 400, 'GAME_SCRIPT_INVALID', false); }
-      else if (![a.x,a.y].every(Number.isFinite) || a.x < 0 || a.x > 1280 || a.y < 0 || a.y > 720) throw new GameError('Mouse coordinates must be inside 1280x720', 400, 'GAME_SCRIPT_INVALID', false);
+      else if (![a.x,a.y].every(Number.isFinite) || a.x < 0 || a.x > viewport.width || a.y < 0 || a.y > viewport.height) throw new GameError(`Mouse coordinates must be inside ${viewport.width}x${viewport.height}`, 400, 'GAME_SCRIPT_INVALID', false);
     } else if (a.type === 'wait') {
       if (!Number.isInteger(a.ms) || a.ms < 0 || a.ms > 10000) throw new GameError('Each wait must be 0–10000 ms', 400, 'GAME_SCRIPT_INVALID', false);
       waits += a.ms;
@@ -768,13 +919,14 @@ export function validateGameScript(value: unknown): GameBrowserAction[] {
 export async function buildPlaytestContactSheet(
   shots: Array<{ label: string; path: string }>,
   outputPath: string,
-  options: { ffmpeg?: string } = {},
+  options: { ffmpeg?: string; viewport?: Pick<GameViewport, 'width' | 'height'> } = {},
 ): Promise<{ path: string; legend: string; grid: { cols: number; rows: number } } | null> {
   if (shots.length < 2) return null;
   const cols = shots.length <= 4 ? 2 : 3;
   const rows = Math.ceil(shots.length / cols);
-  const cellW = cols === 2 ? 640 : 480;
-  const cellH = cols === 2 ? 360 : 270;
+  const portrait = Boolean(options.viewport && options.viewport.height > options.viewport.width);
+  const cellW = portrait ? (cols === 2 ? 360 : 270) : (cols === 2 ? 640 : 480);
+  const cellH = portrait ? (cols === 2 ? 640 : 480) : (cols === 2 ? 360 : 270);
   const pad = 6;
   const margin = 6;
   const ffmpegBin = options.ffmpeg ?? verificationBinaries().ffmpeg;
@@ -831,8 +983,300 @@ export function gameCoverDimensions(bytes: Buffer, extension: string): { width: 
   if(!Number.isFinite(width+height)||width<=0||height<=0)throw new GameError('Cannot read cover dimensions; use a PNG/JPEG/WebP/GIF/SVG image or openmotion_game_capture_cover');
   return {width,height};
 }
-export function assertGameCoverSize(size: {width:number;height:number}) {
-  if(size.width<960||size.height<540||Math.abs(size.width/size.height/(16/9)-1)>.05) throw new GameError('Cover must be at least 960x540 and 16:9 ±5%; use openmotion_game_capture_cover');
+export function assertGameCoverSize(
+  size: { width: number; height: number },
+  orientation: 'landscape' | 'portrait' = 'landscape',
+) {
+  const isLandscape16x9 = size.width >= 960 && size.height >= 540 && Math.abs(size.width / size.height / (16 / 9) - 1) <= 0.05;
+  if (orientation === 'portrait') {
+    const isPortrait9x16 = size.width >= 540 && size.height >= 960 && Math.abs(size.width / size.height / (9 / 16) - 1) <= 0.05;
+    if (!isPortrait9x16 && !isLandscape16x9) {
+      throw new GameError('Portrait cover must be at least 540x960 (9:16 ±5%) or 960x540 (16:9 ±5%); use openmotion_game_capture_cover');
+    }
+    return;
+  }
+  if (!isLandscape16x9) {
+    throw new GameError('Cover must be at least 960x540 and 16:9 ±5%; use openmotion_game_capture_cover');
+  }
+}
+
+export const BLANK_SCREEN_UNIFORMITY_THRESHOLD = 0.995;
+
+export type DecodedPngPixels = { width: number; height: number; rgba: Uint8Array };
+
+export type PngFrameAnalysis = {
+  dominantRatio: number;
+  dominantColor: string;
+  isBlank: boolean;
+};
+
+export type PngFrameDiff = {
+  changedPixels: number;
+  changedRatio: number;
+  hasVisualChange: boolean;
+};
+
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+/** Pure-Node PNG decoder (8-bit non-interlaced Gray/RGB/Palette/GrayA/RGBA) for headless visual quality checks. */
+export function decodePngPixels(bytes: Buffer): DecodedPngPixels | null {
+  if (bytes.length < 33 || !bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return null;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = -1;
+  let compression = 0;
+  let filter = 0;
+  let interlace = 0;
+  let palette: Buffer | null = null;
+  let transparency: Buffer | null = null;
+  const idatChunks: Buffer[] = [];
+  let offset = 8;
+  while (offset + 12 <= bytes.length) {
+    const length = bytes.readUInt32BE(offset);
+    const type = bytes.toString('ascii', offset + 4, offset + 8);
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + length;
+    if (dataEnd + 4 > bytes.length) return null;
+    if (type === 'IHDR') {
+      if (length < 13) return null;
+      width = bytes.readUInt32BE(dataStart);
+      height = bytes.readUInt32BE(dataStart + 4);
+      bitDepth = bytes[dataStart + 8];
+      colorType = bytes[dataStart + 9];
+      compression = bytes[dataStart + 10];
+      filter = bytes[dataStart + 11];
+      interlace = bytes[dataStart + 12];
+    } else if (type === 'PLTE') {
+      palette = bytes.subarray(dataStart, dataEnd);
+    } else if (type === 'tRNS') {
+      transparency = bytes.subarray(dataStart, dataEnd);
+    } else if (type === 'IDAT') {
+      idatChunks.push(bytes.subarray(dataStart, dataEnd));
+    } else if (type === 'IEND') {
+      break;
+    }
+    offset = dataEnd + 4;
+  }
+  if (!width || !height || width * height > 16_000_000) return null;
+  if (bitDepth !== 8 || compression !== 0 || filter !== 0 || interlace !== 0 || idatChunks.length === 0) return null;
+  const bpp = colorType === 0 || colorType === 3 ? 1 : colorType === 4 ? 2 : colorType === 2 ? 3 : colorType === 6 ? 4 : 0;
+  if (!bpp || (colorType === 3 && !palette)) return null;
+  const stride = width * bpp;
+  const expectedLength = height * (1 + stride);
+  let raw: Buffer;
+  try {
+    raw = inflateSync(Buffer.concat(idatChunks), { maxOutputLength: expectedLength + 64 });
+  } catch {
+    return null;
+  }
+  if (raw.length < expectedLength) return null;
+  const rgba = new Uint8Array(width * height * 4);
+  const prevRow = new Uint8Array(stride);
+  const curRow = new Uint8Array(stride);
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * (1 + stride);
+    const filterType = raw[rowStart];
+    if (filterType > 4) return null;
+    for (let x = 0; x < stride; x++) {
+      const rawByte = raw[rowStart + 1 + x];
+      const a = x >= bpp ? curRow[x - bpp] : 0;
+      const b = y > 0 ? prevRow[x] : 0;
+      const c = y > 0 && x >= bpp ? prevRow[x - bpp] : 0;
+      let val: number;
+      if (filterType === 0) val = rawByte;
+      else if (filterType === 1) val = (rawByte + a) & 0xff;
+      else if (filterType === 2) val = (rawByte + b) & 0xff;
+      else if (filterType === 3) val = (rawByte + ((a + b) >>> 1)) & 0xff;
+      else {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        const pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+        val = (rawByte + pr) & 0xff;
+      }
+      curRow[x] = val;
+    }
+    const outRow = y * width * 4;
+    if (colorType === 6) {
+      rgba.set(curRow, outRow);
+    } else if (colorType === 2) {
+      for (let x = 0; x < width; x++) {
+        const s = x * 3;
+        const d = outRow + x * 4;
+        rgba[d] = curRow[s];
+        rgba[d + 1] = curRow[s + 1];
+        rgba[d + 2] = curRow[s + 2];
+        rgba[d + 3] = 255;
+      }
+    } else if (colorType === 0) {
+      for (let x = 0; x < width; x++) {
+        const v = curRow[x];
+        const d = outRow + x * 4;
+        rgba[d] = v;
+        rgba[d + 1] = v;
+        rgba[d + 2] = v;
+        rgba[d + 3] = 255;
+      }
+    } else if (colorType === 4) {
+      for (let x = 0; x < width; x++) {
+        const v = curRow[x * 2];
+        const d = outRow + x * 4;
+        rgba[d] = v;
+        rgba[d + 1] = v;
+        rgba[d + 2] = v;
+        rgba[d + 3] = curRow[x * 2 + 1];
+      }
+    } else if (colorType === 3 && palette) {
+      for (let x = 0; x < width; x++) {
+        const idx = curRow[x];
+        const pIdx = idx * 3;
+        const d = outRow + x * 4;
+        rgba[d] = pIdx + 2 < palette.length ? palette[pIdx] : 0;
+        rgba[d + 1] = pIdx + 2 < palette.length ? palette[pIdx + 1] : 0;
+        rgba[d + 2] = pIdx + 2 < palette.length ? palette[pIdx + 2] : 0;
+        rgba[d + 3] = transparency && idx < transparency.length ? transparency[idx] : 255;
+      }
+    }
+    prevRow.set(curRow);
+  }
+  return { width, height, rgba };
+}
+
+function packRgbaPixel(rgba: Uint8Array, offset: number): number {
+  const a = rgba[offset + 3];
+  if (a === 0) return 0;
+  return (((rgba[offset] << 24) | (rgba[offset + 1] << 16) | (rgba[offset + 2] << 8) | a) >>> 0);
+}
+
+function formatPackedColor(key: number): string {
+  const r = (key >>> 24) & 0xff;
+  const g = (key >>> 16) & 0xff;
+  const b = (key >>> 8) & 0xff;
+  const a = key & 0xff;
+  const hex = (n: number) => n.toString(16).padStart(2, '0');
+  return a === 255 ? `#${hex(r)}${hex(g)}${hex(b)}` : `#${hex(r)}${hex(g)}${hex(b)}${hex(a)}`;
+}
+
+/** Analyze a decoded or raw PNG frame for monochrome blank screens (>99.5% single uniform color). */
+export function analyzePngFrame(
+  input: Buffer | DecodedPngPixels,
+  threshold = BLANK_SCREEN_UNIFORMITY_THRESHOLD,
+): PngFrameAnalysis | null {
+  const decoded = Buffer.isBuffer(input) ? decodePngPixels(input) : input;
+  if (!decoded) return null;
+  const { width, height, rgba } = decoded;
+  const totalPixels = width * height;
+  if (totalPixels <= 0) return null;
+
+  // Boyer-Moore majority vote guarantees finding any color exceeding 50% (and thus >99.5%) in O(1) memory.
+  let candidate = 0;
+  let votes = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    const key = packRgbaPixel(rgba, i);
+    if (votes === 0) {
+      candidate = key;
+      votes = 1;
+    } else if (key === candidate) {
+      votes++;
+    } else {
+      votes--;
+    }
+  }
+
+  let dominantCount = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    if (packRgbaPixel(rgba, i) === candidate) dominantCount++;
+  }
+  const dominantRatio = dominantCount / totalPixels;
+
+  return {
+    dominantRatio,
+    dominantColor: formatPackedColor(candidate),
+    isBlank: dominantRatio > threshold,
+  };
+}
+
+/** Compare two PNG frames pixel-by-pixel to verify real visual rendering/input activity. */
+export function comparePngFrames(
+  beforeInput: Buffer | DecodedPngPixels,
+  afterInput: Buffer | DecodedPngPixels,
+): PngFrameDiff | null {
+  const before = Buffer.isBuffer(beforeInput) ? decodePngPixels(beforeInput) : beforeInput;
+  const after = Buffer.isBuffer(afterInput) ? decodePngPixels(afterInput) : afterInput;
+  if (!before || !after) return null;
+  if (before.width !== after.width || before.height !== after.height) {
+    const totalPixels = after.width * after.height;
+    return {
+      changedPixels: totalPixels,
+      changedRatio: 1,
+      hasVisualChange: true,
+    };
+  }
+  const totalPixels = after.width * after.height;
+  let changedPixels = 0;
+  const a = before.rgba;
+  const b = after.rgba;
+  for (let i = 0; i < a.length; i += 4) {
+    const dr = Math.abs(a[i] - b[i]);
+    const dg = Math.abs(a[i + 1] - b[i + 1]);
+    const db = Math.abs(a[i + 2] - b[i + 2]);
+    const da = Math.abs(a[i + 3] - b[i + 3]);
+    if (dr + dg + db + da >= 12) changedPixels++;
+  }
+  return {
+    changedPixels,
+    changedRatio: totalPixels > 0 ? changedPixels / totalPixels : 0,
+    hasVisualChange: changedPixels >= 16,
+  };
+}
+
+/** Safely read state from a window.__omGame hook supporting both getState() and legacy state(). */
+export function readGameHookState(hook: unknown): unknown {
+  if (!hook || typeof hook !== 'object') return undefined;
+  const record = hook as { getState?: unknown; state?: unknown };
+  if (typeof record.getState === 'function') return (record.getState as () => unknown)();
+  if (typeof record.state === 'function') return (record.state as () => unknown)();
+  return undefined;
+}
+
+/** Determine whether two __omGame authoritative snapshots represent a meaningful state change. */
+export function hasHookStateChanged(before: unknown, after: unknown): boolean {
+  if (!before && !after) return false;
+  if (!before || !after) return true;
+  const prev = before as { state?: unknown; error?: unknown };
+  const next = after as { state?: unknown; error?: unknown };
+  if (prev.error || next.error) return false;
+  if (prev.state === null && next.state === null) return false;
+  if (prev.state === undefined && next.state === undefined) return false;
+  try {
+    return JSON.stringify(prev.state) !== JSON.stringify(next.state);
+  } catch {
+    return false;
+  }
+}
+
+const CRITICAL_GAME_ASSET_EXT_RE = /\.(?:m?js|cjs|css|png|jpe?g|webp|gif|svg|avif|bmp|mp3|ogg|wav|m4a|flac|aac|opus|woff2?|ttf|otf|eot|glb|gltf|json|wasm)$/i;
+const CRITICAL_GAME_ASSET_RESOURCE_TYPES = new Set(['script', 'stylesheet', 'image', 'media', 'font']);
+
+/** Identify same-origin core game asset failures while ignoring client-aborted requests, favicon.ico, and third-party URLs. */
+export function isCriticalGameAssetFailure(
+  requestUrl: string,
+  origin: string,
+  resourceType?: string,
+  errorText?: string,
+): boolean {
+  // Client-cancelled requests (AbortController, src swaps, reload retries, media range probes) are not broken assets.
+  if (errorText === 'net::ERR_ABORTED') return false;
+  let parsed: URL;
+  try { parsed = new URL(requestUrl); } catch { return false; }
+  if (parsed.origin !== origin) return false;
+  const lowerPath = parsed.pathname.toLowerCase();
+  if (lowerPath === '/favicon.ico' || lowerPath.endsWith('/favicon.ico')) return false;
+  if (CRITICAL_GAME_ASSET_EXT_RE.test(lowerPath)) return true;
+  if (resourceType && CRITICAL_GAME_ASSET_RESOURCE_TYPES.has(resourceType.toLowerCase())) return true;
+  return false;
 }
 /** Approximate changed lines, ignoring whitespace and line ordering; advisory, never a quality score. */
 export function gameChangedLines(source: string, kit: string) {
@@ -1001,53 +1445,263 @@ export function normalizeKinematicsAssertions(raw: unknown): Array<{ name: strin
   return rows;
 }
 
-export function gamePlaytestAssertions(input: {before:any;after:any;clients:number;script:GameBrowserAction[];mobile:{width:number;height:number;scrollWidth:number;overflowElements?:string[]};movementThreshold?:number;expectedPhase?:string;autoJoin?:{joined:boolean;elapsedMs:number|null};selfTests?:unknown}) {
+export type PlaytestVisualCheck = {
+  blankScreen: boolean;
+  dominantRatio: number;
+  dominantColor: string;
+  hasVisualChange: boolean;
+  changedPixels: number;
+  changedRatio: number;
+  stateChanged: boolean;
+  explicitInputsRun: boolean;
+};
+
+export type PlaytestContainerAudit = {
+  mraidDualGate?: { passed: boolean; stayedPausedBeforeReady: boolean; unpausedAfterReady: boolean; detail: string };
+  backgroundFreeze: { passed: boolean; pausedOnHide: boolean; audioSuspended: boolean; resumedCleanly: boolean; consoleErrors: string[]; detail: string };
+};
+
+export type PlaytestAudioAudit = {
+  contextsCreated: number;
+  preGestureRunning: boolean;
+  peakLinear: number;
+  peakDb: number;
+  clippedSamples: number;
+  unlocked: boolean;
+  muted: boolean;
+  bgmRunning: boolean;
+};
+
+export type PlaytestPersonaEntry = {
+  persona: 'idle' | 'masher' | 'edge_sweeper' | 'hesitant';
+  passed: boolean;
+  consoleErrors: string[];
+  finiteState: boolean;
+  overflowClean: boolean;
+  responsive?: boolean;
+  detail: string;
+};
+
+export type PlaytestPersonaReport = {
+  passedCount: number;
+  totalCount: number;
+  personas: PlaytestPersonaEntry[];
+};
+
+export function normalizePlaytestQuery(query: unknown): URLSearchParams {
+  const out = new URLSearchParams();
+  if (query === undefined || query === null || query === '') return out;
+  if (typeof query === 'string') {
+    const trimmed = query.trim().replace(/^\?/, '');
+    if (trimmed.length > 500) throw new GameError('query must be at most 500 characters', 400, 'GAME_SCRIPT_INVALID', false);
+    const parsed = new URLSearchParams(trimmed);
+    for (const [k, v] of parsed.entries()) out.set(k, v);
+    return out;
+  }
+  if (typeof query === 'object' && !Array.isArray(query)) {
+    const entries = Object.entries(query as Record<string, unknown>);
+    if (entries.length > 20) throw new GameError('query supports at most 20 parameters', 400, 'GAME_SCRIPT_INVALID', false);
+    for (const [key, value] of entries) {
+      if (value === undefined || value === null) continue;
+      if (!/^[a-zA-Z0-9_.-]{1,40}$/.test(key)) throw new GameError(`Invalid query key "${key}"`, 400, 'GAME_SCRIPT_INVALID', false);
+      const str = String(value);
+      if (str.length > 200) throw new GameError(`Query value for "${key}" is too long`, 400, 'GAME_SCRIPT_INVALID', false);
+      out.set(key, str);
+    }
+    return out;
+  }
+  throw new GameError('query must be a query string or flat key-value object', 400, 'GAME_SCRIPT_INVALID', false);
+}
+
+export function inspectPlayableAdCompliance(
+  sources: Map<string, string>,
+  indexHtml: string,
+): { diagnostics: { path: string; message: string }[]; warnings: string[] } {
+  const diagnostics: { path: string; message: string }[] = [];
+  const warnings: string[] = [];
+  const rules: Array<{ label: string; re: RegExp; hint: string }> = [
+    { label: 'localStorage', re: /\blocalStorage\b/, hint: 'Playable ads must not use localStorage (use in-memory state only).' },
+    { label: 'sessionStorage', re: /\bsessionStorage\b/, hint: 'Playable ads must not use sessionStorage (use in-memory state only).' },
+    { label: 'document.cookie', re: /\bdocument\.cookie\b/, hint: 'Playable ads must not read or write cookies.' },
+    { label: 'blocking dialog', re: /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/, hint: 'Playable ads must not call alert/confirm/prompt.' },
+    { label: 'page navigation', re: /\blocation\.(?:href\s*=|reload\s*\(|assign\s*\(|replace\s*\()/, hint: 'Playable ads must not redirect or reload; replay is an in-memory reset.' },
+  ];
+  const checkSource = (relPath: string, raw: string) => {
+    const cleaned = relPath.endsWith('.html') ? raw : stripJsComments(raw);
+    for (const rule of rules) {
+      if (rule.re.test(cleaned)) {
+        diagnostics.push({ path: relPath, message: `Playable-ad compliance violation (${rule.label}): ${rule.hint}` });
+      }
+    }
+  };
+  if (indexHtml) checkSource('index.html', indexHtml);
+  for (const [relPath, src] of sources.entries()) {
+    if (relPath === 'kits/PlayableShell.js') continue;
+    checkSource(relPath, src);
+  }
+  const combined = `${indexHtml}\n${[...sources.values()].join('\n')}`;
+  if (!/openStore|PlayableShell|data-cta|cta-end|__omCta/i.test(combined)) {
+    warnings.push('Playable ad does not appear to wire a store CTA hook (openStore / PlayableShell / data-cta).');
+  }
+  return { diagnostics, warnings };
+}
+
+export function gamePlaytestAssertions(input: {
+  before:any;
+  after:any;
+  clients:number;
+  script:GameBrowserAction[];
+  mobile:{width:number;height:number;scrollWidth:number;overflowElements?:string[]};
+  movementThreshold?:number;
+  expectedPhase?:string;
+  autoJoin?:{joined:boolean;elapsedMs:number|null};
+  selfTests?:unknown;
+  visualCheck?:PlaytestVisualCheck;
+  criticalAssetFailures?:Array<{url:string;error:string;resourceType?:string}>;
+  containerAudit?:PlaytestContainerAudit;
+  audioAudit?:PlaytestAudioAudit;
+  personaReport?:PlaytestPersonaReport;
+}) {
   const state=input.after?.state,players=state?.players;
   const count=players&&typeof players==='object'?Object.values(players).filter((p:any)=>p?.connected!==false).length:0;
   const self=state?.selfId,before=input.before?.state?.players?.[self],after=players?.[self];
   const scripted=input.script.some(a=>a.type==='key'&&/^(?:[wasdWASD]|Arrow(?:Up|Down|Left|Right))$/.test(a.key));
   const distance=before&&after&&[before.x,before.z,after.x,after.z].every(Number.isFinite)?Math.hypot(after.x-before.x,after.z-before.z):null;
   const phase=state?.result??state?.phase,expected=input.expectedPhase??'active game phase';
+  const qualityAssertions: Array<{ name: string; passed: boolean; skipped?: boolean; expected: string; actual: unknown; reason?: string }> = [];
+  if (input.criticalAssetFailures !== undefined) {
+    const failed = input.criticalAssetFailures.length > 0;
+    qualityAssertions.push({
+      name: 'criticalAssetsLoaded',
+      passed: !failed,
+      expected: 'zero same-origin core asset load failures',
+      actual: input.criticalAssetFailures.map(f => `${f.error} ${f.url}`),
+      ...(failed ? { reason: `Critical same-origin asset failed to load: ${input.criticalAssetFailures.slice(0, 3).map(f => `${f.error} ${f.url}`).join('; ')}` } : {}),
+    });
+  }
+  if (input.visualCheck) {
+    const v = input.visualCheck;
+    qualityAssertions.push({
+      name: 'nonBlankScreen',
+      passed: !v.blankScreen,
+      expected: `dominant uniform color ratio <= ${(BLANK_SCREEN_UNIFORMITY_THRESHOLD * 100).toFixed(1)}%`,
+      actual: { dominantRatio: +v.dominantRatio.toFixed(4), dominantColor: v.dominantColor },
+      ...(v.blankScreen ? { reason: `Screen is blank/monochrome (${(v.dominantRatio * 100).toFixed(2)}% uniform ${v.dominantColor})` } : {}),
+    });
+    const activityObserved = v.hasVisualChange || v.stateChanged;
+    if (!v.explicitInputsRun && !activityObserved) {
+      qualityAssertions.push({
+        name: 'visualActivity',
+        passed: true,
+        skipped: true,
+        expected: 'visual or state change when scripted inputs run (static idle allowed without inputs)',
+        actual: { hasVisualChange: v.hasVisualChange, changedPixels: v.changedPixels, stateChanged: v.stateChanged, explicitInputsRun: false },
+        reason: 'Screen is non-blank and static while no scripted inputs were run',
+      });
+    } else {
+      qualityAssertions.push({
+        name: 'visualActivity',
+        passed: activityObserved,
+        expected: 'visual pixel change or __omGame state change in response to scripted inputs',
+        actual: { hasVisualChange: v.hasVisualChange, changedPixels: v.changedPixels, changedRatio: +v.changedRatio.toFixed(4), stateChanged: v.stateChanged, explicitInputsRun: v.explicitInputsRun },
+        ...(activityObserved ? {} : { reason: 'Scripted inputs produced neither visual pixel change nor __omGame state change' }),
+      });
+    }
+  }
   return [
     ...(input.autoJoin?[{name:'autoJoin',passed:input.autoJoin.joined&&input.autoJoin.elapsedMs!==null&&input.autoJoin.elapsedMs<=5000,expected:'joined within 5000ms without clicks or typing',actual:input.autoJoin,reason:input.autoJoin.joined?undefined:'No joined socket message or authoritative self player before inputs'}]:[]),
     {name:'playerCount',passed:count===input.clients,expected:input.clients,actual:count,reason:state?undefined:'Missing authoritative __omGame state'},
-    {name:'phase',passed:input.expectedPhase?phase===input.expectedPhase:['breather','combat','playing','explore','sandbox','win','loss','over'].includes(phase),expected,actual:phase??null},
+    {name:'phase',passed:input.expectedPhase?phase===input.expectedPhase:['breather','combat','playing','explore','sandbox','win','loss','over','won','lost'].includes(phase),expected,actual:phase??null},
     // movementThreshold 0 marks a game with no moving player (tap puzzles, pull-the-pin). Movement is then not asserted, and the
     // record says so; authoritative state is still required, so a missing hook or selfId fails instead of passing silently.
     input.movementThreshold===0
       ?{name:'scriptedMovement',passed:Boolean(state&&self),skipped:true,expected:'movement not asserted (threshold 0)',actual:distance,reason:state&&self?undefined:'Missing authoritative __omGame state or selfId'}
       :{name:'scriptedMovement',passed:scripted&&distance!==null&&distance>(input.movementThreshold??.5),expected:`net displacement > ${input.movementThreshold??.5} world units`,actual:distance,reason:scripted?(distance===null?'Missing selfId or authoritative coordinates':undefined):'No directional key input was scripted'},
     {name:'mobileHorizontalOverflow',passed:input.mobile.width===390&&input.mobile.height===844&&input.mobile.scrollWidth<=391&&!(input.mobile.overflowElements?.length),expected:'390x844 viewport without horizontal overflow',actual:input.mobile},
+    ...qualityAssertions,
+    ...(input.containerAudit ? [
+      ...(input.containerAudit.mraidDualGate ? [{
+        name: 'container:dualGate',
+        passed: input.containerAudit.mraidDualGate.passed,
+        expected: 'MRAID stays paused until both ready and viewableChange(true)',
+        actual: input.containerAudit.mraidDualGate,
+        ...(input.containerAudit.mraidDualGate.passed ? {} : { reason: input.containerAudit.mraidDualGate.detail }),
+      }] : []),
+      {
+        name: 'container:backgroundFreeze',
+        passed: input.containerAudit.backgroundFreeze.passed,
+        expected: 'game freezes and resumes cleanly on visibilitychange + blur/focus',
+        actual: input.containerAudit.backgroundFreeze,
+        ...(input.containerAudit.backgroundFreeze.passed ? {} : { reason: input.containerAudit.backgroundFreeze.detail }),
+      },
+    ] : []),
+    ...(input.audioAudit ? [
+      {
+        name: 'audio:silentBeforeGesture',
+        passed: !input.audioAudit.preGestureRunning,
+        expected: 'AudioContext remains silent/suspended prior to first user gesture',
+        actual: { preGestureRunning: input.audioAudit.preGestureRunning, contextsCreated: input.audioAudit.contextsCreated },
+        ...(input.audioAudit.preGestureRunning ? { reason: 'AudioContext became running before the first user gesture' } : {}),
+      },
+      {
+        name: 'audio:noHardClip',
+        passed: input.audioAudit.clippedSamples === 0 && input.audioAudit.peakLinear < 0.995,
+        expected: 'zero hard-clipped Web Audio samples (peakLinear < 0.995)',
+        actual: { peakLinear: input.audioAudit.peakLinear, peakDb: input.audioAudit.peakDb, clippedSamples: input.audioAudit.clippedSamples },
+        ...(input.audioAudit.clippedSamples > 0 || input.audioAudit.peakLinear >= 0.995 ? { reason: `Audio clipped (${input.audioAudit.clippedSamples} samples, peak ${input.audioAudit.peakDb} dB)` } : {}),
+      },
+      {
+        name: 'audio:singleContextBudget',
+        passed: input.audioAudit.contextsCreated <= 2,
+        expected: 'at most 2 AudioContext instances created across run/replay',
+        actual: input.audioAudit.contextsCreated,
+        ...(input.audioAudit.contextsCreated > 2 ? { reason: `Leaked ${input.audioAudit.contextsCreated} AudioContext instances` } : {}),
+      },
+    ] : []),
+    ...(input.personaReport ? input.personaReport.personas.map(p => ({
+      name: `persona:${p.persona}`,
+      passed: p.passed,
+      expected: 'zero console errors, finite state, and clean viewport under synthetic persona',
+      actual: { consoleErrors: p.consoleErrors.length, finiteState: p.finiteState, overflowClean: p.overflowClean, ...(p.responsive !== undefined ? { responsive: p.responsive } : {}) },
+      ...(p.passed ? {} : { reason: p.detail }),
+    })) : []),
     ...normalizeKinematicsAssertions(input.after?.stats?.kinematics),
     ...normalizeSelfTestAssertions(input.selfTests),
   ];
 }
 
-export function gameTrailerComposition(game: Pick<GameCard,'title'|'description'|'controls'|'genre'|'multiplayer'|'i18n'>, clips: string[], cover: string) {
+export function gameTrailerComposition(game: Pick<GameCard,'title'|'description'|'controls'|'genre'|'multiplayer'|'i18n'|'orientation'>, clips: string[], cover: string, options: { withAudio?: boolean; mode?: 'default' | 'playable_fail_close' } = {}) {
   if(clips.length<2||clips.length>3)throw new GameError('A trailer requires 2–3 gameplay clips');
   clips.forEach(cleanGamePath);cleanGamePath(cover);
+  const { width, height } = gameViewportFor(game);
+  const portrait = height > width;
+  const cardPad = portrait ? 64 : 100;
+  const maxTextW = width - cardPad * 2;
   const escape=(text:string)=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
   const title=game.i18n?.['zh-CN']?.title||game.title,description=game.i18n?.['zh-CN']?.description||game.description,controls=game.i18n?.['zh-CN']?.controls||game.controls||'WASD / arrows · Space · click / tap';
   const clipDuration=clips.length===3?4.5:5;
   const endStart=3+clips.length*clipDuration,duration=endStart+2.5;
-  const captions=[gameGenreLabels[game.genre],description.slice(0,100),game.multiplayer?'Join the team':'Find your rhythm'];
-  const composition={title,width:1280,height:720,fps:30,duration,cover,segments:[{kind:'title',start:0,duration:3},...clips.map((src,i)=>({kind:'gameplay',src,start:3+i*clipDuration,duration:clipDuration,caption:captions[i]})),{kind:'end',start:endStart,duration:2.5,caption:'Play now',controls}]};
-  const videos=clips.map((src,i)=>`<video id="highlight-${i}" class="clip" src="${escape(src)}" data-start="${3+i*clipDuration}" data-duration="${clipDuration}" data-media-start="0" data-track-index="0" muted playsinline style="position:absolute;inset:0;width:1280px;height:720px;object-fit:cover"></video><div id="caption-${i}" class="clip caption" data-start="${3+i*clipDuration}" data-duration="${clipDuration}" data-track-index="2">${escape(captions[i])}</div>`).join('\n');
+  const captions = options.mode === 'playable_fail_close'
+    ? ['Instant first touch', 'So close — one move away!', 'Can you beat it?']
+    : [gameGenreLabels[game.genre],description.slice(0,100),game.multiplayer?'Join the team':'Find your rhythm'];
+  const composition={title,width,height,fps:30,duration,cover,mode:options.mode??'default',withAudio:Boolean(options.withAudio),segments:[{kind:'title',start:0,duration:3},...clips.map((src,i)=>({kind:'gameplay',src,start:3+i*clipDuration,duration:clipDuration,caption:captions[i]})),{kind:'end',start:endStart,duration:2.5,caption:'Play now',controls}]};
+  const muteAttr = options.withAudio ? '' : ' muted';
+  const videos=clips.map((src,i)=>`<video id="highlight-${i}" class="clip" src="${escape(src)}" data-start="${3+i*clipDuration}" data-duration="${clipDuration}" data-media-start="0" data-track-index="0"${muteAttr} playsinline style="position:absolute;inset:0;width:${width}px;height:${height}px;object-fit:cover"></video><div id="caption-${i}" class="clip caption" data-start="${3+i*clipDuration}" data-duration="${clipDuration}" data-track-index="2">${escape(captions[i])}</div>`).join('\n');
   // Multi-element cards are scenes. Their clocks are local to each mount, not root time.
   const card=(id:string,seconds:number,content:string,animation:string)=>`<template>
 <style>
-#${id}{position:absolute;inset:0;box-sizing:border-box;padding:100px;display:flex;flex-direction:column;justify-content:center;overflow:hidden;background:${id==='title-card'?'linear-gradient(90deg,#132033 0%,#132033cc 65%,#13203366 100%)':'#132033'};color:#edf4ff;font-family:system-ui,sans-serif}
-#${id} h1{font-size:76px;line-height:1.1;margin:0 0 24px;max-width:1080px;overflow-wrap:anywhere}
-#${id} p{font-size:28px;max-width:1080px;overflow-wrap:anywhere}
-#${id} strong{font-size:68px;color:#78daff}
+#${id}{position:absolute;inset:0;box-sizing:border-box;padding:${cardPad}px;display:flex;flex-direction:column;justify-content:center;overflow:hidden;background:${id==='title-card'?'linear-gradient(90deg,#132033 0%,#132033cc 65%,#13203366 100%)':'#132033'};color:#edf4ff;font-family:system-ui,sans-serif}
+#${id} h1{font-size:${portrait?56:76}px;line-height:1.1;margin:0 0 24px;max-width:${maxTextW}px;overflow-wrap:anywhere}
+#${id} p{font-size:${portrait?24:28}px;max-width:${maxTextW}px;overflow-wrap:anywhere}
+#${id} strong{font-size:${portrait?52:68}px;color:#78daff}
 </style>
-<div id="${id}" data-composition-id="${id}" data-width="1280" data-height="720" data-duration="${seconds}">${content}</div>
+<div id="${id}" data-composition-id="${id}" data-width="${width}" data-height="${height}" data-duration="${seconds}">${content}</div>
 <script>const tl=gsap.timeline({paused:true});${animation}window.__timelines=window.__timelines||{};window.__timelines['${id}']=tl;</script>
 </template>`;
   const titleCard=card('title-card',3,`<h1 id="title-text">${escape(title)}</h1><p>${escape(description.slice(0,160))}</p>`,"tl.fromTo('#title-text',{opacity:0,y:24},{opacity:1,y:0,duration:.4},.1);");
   const endCard=card('end-card',2.5,`<strong id="end-cta">Play now</strong><p>${escape(title)}</p><p>${escape(controls.slice(0,300))}</p>`,"tl.fromTo('#end-cta',{opacity:0},{opacity:1,duration:.3},0);");
-  const mount=(id:string,start:number,seconds:number)=>`<div id="${id}" class="clip" data-composition-id="${id}" data-composition-src="compositions/${id}.html" data-start="${start}" data-duration="${seconds}" data-track-index="1" data-width="1280" data-height="720" style="position:absolute;inset:0;z-index:1"></div>`;
-  const html=`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escape(title)} · Trailer</title><script src="assets/gsap.min.js"></script><style>body{margin:0}#game-trailer{position:relative;width:1280px;height:720px;overflow:hidden;background:#132033;color:#edf4ff;font-family:system-ui,sans-serif}.caption{position:absolute;left:48px;bottom:48px;max-width:1100px;padding:14px 24px;background:#132033;font-size:30px;border-radius:12px;overflow-wrap:anywhere}</style></head><body><main id="game-trailer" data-composition-id="game-trailer" data-start="0" data-duration="${duration}" data-width="1280" data-height="720" data-fps="30"><img id="cover" class="clip" src="${escape(cover)}" data-start="0" data-duration="3" data-track-index="0" style="position:absolute;inset:0;width:1280px;height:720px;object-fit:cover">${mount('title-card',0,3)}${videos}${mount('end-card',endStart,2.5)}</main><script>const timeline=gsap.timeline({paused:true});${clips.map((_,i)=>`timeline.fromTo('#caption-${i}',{y:16},{y:0,duration:.2},${3+i*clipDuration});`).join('')}window.__timelines=window.__timelines||{};window.__timelines['game-trailer']=timeline;</script></body></html>`;
+  const mount=(id:string,start:number,seconds:number)=>`<div id="${id}" class="clip" data-composition-id="${id}" data-composition-src="compositions/${id}.html" data-start="${start}" data-duration="${seconds}" data-track-index="1" data-width="${width}" data-height="${height}" style="position:absolute;inset:0;z-index:1"></div>`;
+  const html=`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escape(title)} · Trailer</title><script src="assets/gsap.min.js"></script><style>body{margin:0}#game-trailer{position:relative;width:${width}px;height:${height}px;overflow:hidden;background:#132033;color:#edf4ff;font-family:system-ui,sans-serif}.caption{position:absolute;left:${portrait?36:48}px;bottom:48px;max-width:${portrait?width-72:1100}px;padding:14px 24px;background:#132033;font-size:${portrait?26:30}px;border-radius:12px;overflow-wrap:anywhere}</style></head><body><main id="game-trailer" data-composition-id="game-trailer" data-start="0" data-duration="${duration}" data-width="${width}" data-height="${height}" data-fps="30"><img id="cover" class="clip" src="${escape(cover)}" data-start="0" data-duration="3" data-track-index="0" style="position:absolute;inset:0;width:${width}px;height:${height}px;object-fit:cover">${mount('title-card',0,3)}${videos}${mount('end-card',endStart,2.5)}</main><script>const timeline=gsap.timeline({paused:true});${clips.map((_,i)=>`timeline.fromTo('#caption-${i}',{y:16},{y:0,duration:.2},${3+i*clipDuration});`).join('')}window.__timelines=window.__timelines||{};window.__timelines['game-trailer']=timeline;</script></body></html>`;
   const files=[{path:'index.html',content:html},{path:'compositions/title-card.html',content:titleCard},{path:'compositions/end-card.html',content:endCard},{path:'trailer.json',content:JSON.stringify(composition,null,2)}];
   return {composition,html,files};
 }
@@ -1065,14 +1719,16 @@ async function waitForGameReady(page: Pick<Page, 'evaluate' | 'waitForFunction'>
   if (waitForReadyMs <= 0) return;
   const needsWait = await page.evaluate(() => {
     const hook = (window as any).__omGame;
-    if (hook?.getState?.()?.phase === 'loading') return true;
+    const state = typeof hook?.getState === 'function' ? hook.getState() : typeof hook?.state === 'function' ? hook.state() : undefined;
+    if (state?.phase === 'loading') return true;
     const btn = document.querySelector('#start, #play, [data-action="start"]') as HTMLButtonElement | null;
     return Boolean(btn && btn.disabled);
   }).catch(() => false);
   if (!needsWait) return;
   await page.waitForFunction(() => {
     const hook = (window as any).__omGame;
-    if (hook?.getState?.()?.phase === 'loading') return false;
+    const state = typeof hook?.getState === 'function' ? hook.getState() : typeof hook?.state === 'function' ? hook.state() : undefined;
+    if (state?.phase === 'loading') return false;
     const btn = document.querySelector('#start, #play, [data-action="start"]') as HTMLButtonElement | null;
     return !(btn && btn.disabled);
   }, { timeout: waitForReadyMs }).catch(() => {});
@@ -1164,10 +1820,12 @@ async function selectVisibleCaptureTarget(page: Page): Promise<{ target: Element
 export async function startGameBrowserPage(
   page: Pick<Page, '$' | 'evaluate' | 'waitForFunction' | 'keyboard' | 'mouse'>,
   recording = false,
+  viewport: Pick<GameViewport, 'width' | 'height'> = LANDSCAPE_GAME_VIEWPORT,
 ): Promise<{ autoStarted: boolean; autoStartTimedOut: boolean }> {
   const initialTick = await page.evaluate(() => {
     const hook = (window as any).__omGame;
-    return hook?.getState?.()?.tick ?? hook?.getStats?.()?.tick ?? null;
+    const state = typeof hook?.getState === 'function' ? hook.getState() : typeof hook?.state === 'function' ? hook.state() : undefined;
+    return state?.tick ?? hook?.getStats?.()?.tick ?? null;
   });
   let clicked = false;
   const startCandidates = typeof (page as any).$$ === 'function'
@@ -1204,7 +1862,8 @@ export async function startGameBrowserPage(
         return true;
       }
       if (typeof hook?.sendAction === 'function') {
-        const phase = hook.getState?.()?.phase;
+        const state = typeof hook.getState === 'function' ? hook.getState() : typeof hook.state === 'function' ? hook.state() : undefined;
+        const phase = state?.phase;
         if (['title', 'menu', 'idle', 'ready'].includes(phase)) {
           try {
             await hook.sendAction({ type: 'start' });
@@ -1216,15 +1875,20 @@ export async function startGameBrowserPage(
       }
       return false;
     });
-    if (!started && recording) { await page.keyboard.press('Enter'); await page.keyboard.press('Space'); await page.mouse.click(640, 360); }
+    if (!started && recording) {
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Space');
+      await page.mouse.click(Math.round(viewport.width / 2), Math.round(viewport.height / 2));
+    }
   }
   try {
     await page.waitForFunction((tick: number | null) => {
       const hook = (window as any).__omGame;
       if (!hook) return true; // Legacy games have no authoritative startup observation.
-      const state = hook.getState?.(), current = state?.tick ?? hook.getStats?.()?.tick;
+      const state = typeof hook.getState === 'function' ? hook.getState() : typeof hook.state === 'function' ? hook.state() : undefined;
+      const current = state?.tick ?? hook.getStats?.()?.tick;
       if (tick !== null && typeof current === 'number') return current > tick;
-      return state?.running === true || ['playing', 'running', 'explore', 'sandbox', 'win', 'loss'].includes(state?.phase);
+      return state?.running === true || ['playing', 'running', 'explore', 'sandbox', 'win', 'loss', 'won', 'lost'].includes(state?.phase);
     }, { timeout: 5000 }, initialTick);
     return { autoStarted: true, autoStartTimedOut: false };
   } catch {
@@ -1235,7 +1899,7 @@ export async function startGameBrowserPage(
   }
 }
 
-type StoredGame = GameCard & { rawPrompt?: string; kit?: 'coop-3d' | 'arcade-2d' | 'starter'; pristineTemplateCopy?: boolean };
+type StoredGame = GameCard & { rawPrompt?: string; kit?: 'coop-3d' | 'arcade-2d' | 'starter'; pristineTemplateCopy?: boolean; metadataEdited?: boolean };
 type GameMetaPatch = Pick<Partial<GameCard>, 'title' | 'description' | 'controls' | 'cover' | 'i18n' | 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd'>;
 type Viewer = { plays: number; reaction: -1 | 0 | 1; favorite: boolean };
 
@@ -1337,6 +2001,23 @@ export function injectCocosChunkGuardHtml(payload: Buffer): Buffer {
   if (!match) return payload;
   const insertAt = match.index + match[0].length;
   return Buffer.from(html.slice(0, insertAt) + cocosChunkGuardScript + html.slice(insertAt), 'utf8');
+}
+
+/** Check whether a stored project-relative cover file satisfies the target orientation dimensions. */
+async function storedCoverMatchesOrientation(
+  dir: string,
+  cover: string | null | undefined,
+  orientation: 'landscape' | 'portrait',
+): Promise<boolean> {
+  if (!cover || /^(?:[a-z]+:|\/)/i.test(cover)) return true;
+  try {
+    const target = await safeFile(dir, cover);
+    if (!(await lstat(target)).isFile()) return false;
+    assertGameCoverSize(gameCoverDimensions(await readFile(target), path.extname(cover)), orientation);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export class GameProjects {
@@ -1507,7 +2188,7 @@ export class GameProjects {
   async get(id: string): Promise<GameCard> {
     await this.ensureStorage();
     const { dir, source, resolvedId } = await this.locateCard(id);
-    const { rawPrompt: _rawPrompt, kit: _kit, trailer:_storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, shareStats: _storedShareStats, ...stored } = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+    const { rawPrompt: _rawPrompt, kit: _kit, trailer:_storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, metadataEdited: _metadataEdited, shareStats: _storedShareStats, ...stored } = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
     // Prism uses a lowercase region tag; Studio uses the canonical spelling.
     if (stored.i18n?.['pt-br']) stored.i18n['pt-BR'] ??= stored.i18n['pt-br'];
     const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
@@ -1577,6 +2258,124 @@ export class GameProjects {
     return { game: await this.get(id), agentInstruction: instruction(game, { ...brief, prompt: rawPrompt }) };
     });
   }); }
+  private async isUntouchedDraftUnlocked(id: string): Promise<boolean> {
+    let dir: string;
+    try {
+      dir = (await this.locate(id, true)).dir;
+    } catch {
+      return false;
+    }
+    const stored = await jsonFile<StoredGame>(path.join(dir, 'game.json')).catch(() => null);
+    if (
+      !stored
+      || stored.source !== 'mine'
+      || (stored.status !== 'draft' && stored.status !== 'building')
+      || stored.remixOf
+      || stored.multiplayer
+      || stored.metadataEdited
+      || stored.titleCustomized
+    ) {
+      return false;
+    }
+    const files = (await inventory(dir)).filter(file => file.path !== 'game.json');
+    if (stored.kit === 'arcade-2d') {
+      const kitDir = path.join(this.kits, 'arcade-2d');
+      const kitFiles = await inventory(kitDir).catch(() => null);
+      if (!kitFiles?.length) return false;
+      const expected = new Map<string, string>();
+      for (const file of kitFiles) expected.set(file.path, path.join(kitDir, file.path));
+      const actualPaths = new Set(files.map(file => file.path));
+      for (const rel of expected.keys()) {
+        if (!actualPaths.has(rel)) return false;
+      }
+      const vendorDir = path.join(this.kits, 'vendor');
+      for (const file of files) {
+        let baselinePath = expected.get(file.path);
+        if (!baselinePath && file.path.startsWith('vendor/')) {
+          baselinePath = await safeFile(vendorDir, file.path.slice('vendor/'.length)).catch(() => undefined);
+        }
+        if (!baselinePath) return false;
+        const [actualBuf, kitBuf] = await Promise.all([
+          readFile(await safeFile(dir, file.path)),
+          readFile(baselinePath).catch(() => null),
+        ]);
+        if (!kitBuf || Buffer.compare(actualBuf, kitBuf) !== 0) return false;
+      }
+      return true;
+    }
+    if (stored.kit === 'starter' || !stored.kit) {
+      const starterFiles = starter(false);
+      if (files.length !== starterFiles.length) return false;
+      const expected = new Map(starterFiles.map(file => [file.path, Buffer.from(file.content, 'utf8')]));
+      for (const file of files) {
+        const expectedBuf = expected.get(file.path);
+        if (!expectedBuf) return false;
+        const actualBuf = await readFile(await safeFile(dir, file.path));
+        if (Buffer.compare(actualBuf, expectedBuf) !== 0) return false;
+      }
+      return true;
+    }
+    return false;
+  }
+  /** True when a workspace game is still an unmodified single-player starter draft. */
+  async isUntouchedDraft(id: string): Promise<boolean> {
+    await this.ensureStorage();
+    return this.isUntouchedDraftUnlocked(id);
+  }
+  /**
+   * Reuse an unmodified single-player workspace draft in place instead of creating a duplicate folder.
+   * Returns null when the draft no longer exists or has already been edited/promoted.
+   */
+  async reuseDraft(id: string, raw: any): Promise<GameCreated | null> { return this.mutate(async () => {
+    assertSinglePlayerAuthoring(raw?.multiplayer !== undefined && raw.multiplayer !== false);
+    const brief = briefInput({ ...raw, multiplayer: false });
+    if (!(await this.isUntouchedDraftUnlocked(id))) return null;
+    const { dir } = await this.locate(id, true);
+    const stored = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+    const nextGenre = raw?.genre != null ? brief.genre! : (stored.genre ?? 'casual');
+    const nextStyle = raw?.style != null ? brief.style : (stored.style ?? brief.style ?? null);
+    const nextSetting = raw?.setting != null ? brief.setting : (stored.setting ?? null);
+    const nextOrientation = raw?.orientation != null ? brief.orientation : (stored.orientation ?? brief.orientation);
+    const nextPlayableAd = raw?.playableAd != null
+      ? (raw.playableAd === true && nextOrientation === 'portrait')
+      : (nextOrientation === 'portrait' ? Boolean(stored.playableAd) : false);
+    if (nextStyle === '3d' && stored.kit === 'arcade-2d') {
+      const vendorFiles = await inventory(path.join(this.kits, 'vendor')).catch(() => []);
+      for (const file of vendorFiles) {
+        const target = path.join(dir, 'vendor', file.path);
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(target, await readFile(await safeFile(path.join(this.kits, 'vendor'), file.path)));
+      }
+    }
+    const rawPrompt = formatGameBriefPrompt(brief.prompt, { orientation: nextOrientation, playableAd: nextPlayableAd });
+    const now = new Date().toISOString();
+    const updated: StoredGame = {
+      ...stored,
+      rawPrompt,
+      title: stored.titleCustomized ? stored.title : brief.prompt.slice(0, 80),
+      description: brief.prompt,
+      genre: nextGenre,
+      style: nextStyle,
+      setting: nextSetting,
+      orientation: nextOrientation,
+      ...(nextPlayableAd ? { playableAd: true } : { playableAd: undefined }),
+      updatedAt: now,
+    };
+    if (!nextPlayableAd) delete updated.playableAd;
+    await this.save(id, updated);
+    return {
+      game: await this.get(id),
+      agentInstruction: instruction(updated, {
+        ...brief,
+        prompt: rawPrompt,
+        genre: nextGenre,
+        style: nextStyle,
+        setting: nextSetting,
+        orientation: nextOrientation,
+        playableAd: nextPlayableAd,
+      }),
+    };
+  }); }
   private async save(id: string, game: StoredGame) {
     idPart(id);
     const { reaction: _reaction, favorite: _favorite, trailer:_trailer, shareStats: _shareStats, ...stored } = game;
@@ -1617,7 +2416,11 @@ export class GameProjects {
       ? templateOverrideSummary(originalMeta, { genre, style, setting, orientation, playableAd })
       : [];
     const promoteToReady = Boolean(overrides.ready && readyBuiltInTemplate && templateOverrides.length === 0);
-    const game: StoredGame = { ...original, genre, style, setting, orientation, playableAd, titleCustomized: undefined, tags: undefined, kit: originalMeta.kit, cover: originalMeta.cover ?? null, ...(rawPrompt ? { rawPrompt } : {}), ...(readyBuiltInTemplate ? { pristineTemplateCopy: true } : {}), id: newId, title: readyBuiltInTemplate ? original.title : `${original.title.slice(0,72)} remix`, source: 'mine' as const, status: promoteToReady ? ('ready' as const) : ('draft' as const), plays: 0, likes: 0, dislikes: 0, reaction: 0 as const, favorite: false, remixOf: id, createdAt: now, updatedAt: now };
+    const keepOriginalCover = Boolean(
+      originalMeta.cover
+      && (orientation === original.orientation || await storedCoverMatchesOrientation(target, originalMeta.cover, orientation)),
+    );
+    const game: StoredGame = { ...original, genre, style, setting, orientation, playableAd, titleCustomized: undefined, tags: undefined, kit: originalMeta.kit, cover: keepOriginalCover ? (originalMeta.cover ?? null) : null, ...(rawPrompt ? { rawPrompt } : {}), ...(readyBuiltInTemplate ? { pristineTemplateCopy: true } : {}), id: newId, title: readyBuiltInTemplate ? original.title : `${original.title.slice(0,72)} remix`, source: 'mine' as const, status: promoteToReady ? ('ready' as const) : ('draft' as const), plays: 0, likes: 0, dislikes: 0, reaction: 0 as const, favorite: false, remixOf: id, createdAt: now, updatedAt: now };
     await this.save(newId, game);
     const templateContext: TemplateInstructionContext | undefined = readyBuiltInTemplate
       ? { readyBuiltInTemplate: true, templateOverrides }
@@ -1828,7 +2631,7 @@ server.listen(port, '127.0.0.1', () => {
       for (const item of files) {
         // WeChat publish progress belongs to this computer, not to the game source.
         if (isPublishRecord(item.path)) continue;
-        if (/^(?:game\.json$|(?:trailer|design|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$))/i.test(item.path)) continue;
+        if (item.path.toLowerCase() === 'game.json' || nonPlayableAuxiliaryPath.test(item.path.toLowerCase())) continue;
         total += item.bytes;
         if (total > maxExportBytes) throw new GameError('Game export exceeds 64 MiB limit', 413);
         entries.push({ name: item.path, data: await readFile(await safeFile(dir, item.path)) });
@@ -1849,6 +2652,80 @@ server.listen(port, '127.0.0.1', () => {
       .replace(/^-+|-+$/g, '')
       .slice(0, 60) || game.id;
     return { filename: `${slug}.zip`, data: zip(entries) };
+  }
+  async exportChannel(
+    id: string,
+    rawOptions: Partial<Omit<ChannelExportOptions, 'slug'>> & { format?: GameChannelExportFormat; outputPath?: string } = {},
+  ): Promise<ChannelExportPackage & { id: string; outputPath: string }> {
+    const format: GameChannelExportFormat = rawOptions.format ?? 'playable';
+    if (!['playable', 'douyin_minigame', 'taptap', 'zip'].includes(format)) {
+      throw new GameError(`Unsupported export format "${String(format)}". Use playable, douyin_minigame, taptap, or zip.`, 400, 'GAME_EXPORT_INVALID', false);
+    }
+    const game = await this.get(id);
+    const { dir, source, resolvedId } = await this.locate(id);
+    const slug = (game.title || game.id)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60) || game.id;
+
+    let pkg: ChannelExportPackage;
+    if (format === 'zip') {
+      const archive = await this.exportZip(id);
+      pkg = {
+        fileName: archive.filename,
+        mimeType: 'application/zip',
+        data: archive.data,
+        bytes: archive.data.length,
+        format: 'zip',
+        passed: true,
+        checks: [{ id: 'package_size', label: 'Package size', tone: 'ok', detail: `${archive.data.length} B` }],
+      };
+    } else {
+      let staged: Array<{ path: string; data: Buffer }>;
+      try {
+        const bundle = await buildPublishBundle({
+          dataDirectory: path.dirname(this.root),
+          kind: 'game',
+          targetId: id,
+          sourcePath: dir,
+          entryPath: 'index.html',
+          maxBytes: 64 * 1024 * 1024,
+        });
+        staged = bundle.files.map(item => ({ path: item.file, data: item.data }));
+      } catch (error) {
+        if (!/Entry HTML file "index\.html" does not exist/i.test((error as Error).message)) throw error;
+        const files = await inventory(dir);
+        staged = [];
+        for (const item of files) {
+          if (isPublishRecord(item.path)) continue;
+          if (item.path.toLowerCase() === 'game.json' || nonPlayableAuxiliaryPath.test(item.path.toLowerCase())) continue;
+          staged.push({ path: item.path, data: await readFile(await safeFile(dir, item.path)) });
+        }
+      }
+      pkg = await buildChannelExportPackage(staged, {
+        slug,
+        format,
+        network: rawOptions.network,
+        orientation: rawOptions.orientation ?? game.orientation ?? 'portrait',
+        ios: rawOptions.ios,
+        android: rawOptions.android,
+        lang: rawOptions.lang,
+        difficulty: rawOptions.difficulty,
+        ctaText: rawOptions.ctaText,
+        startLevel: rawOptions.startLevel,
+        mode: rawOptions.mode,
+      });
+    }
+
+    const relativeTarget = rawOptions.outputPath
+      ? cleanGamePath(rawOptions.outputPath)
+      : `exports/${pkg.fileName}`;
+    const exportRoot = source === 'mine' ? dir : path.join(path.dirname(this.root), 'game-exports', resolvedId);
+    const targetFile = await safeFile(exportRoot, relativeTarget, true);
+    await mkdir(path.dirname(targetFile), { recursive: true });
+    await writeFile(targetFile, pkg.data);
+    return { ...pkg, id, outputPath: targetFile };
   }
   async read(id: string, relative: string) {
     if (!textExtensions.test(relative) || relative.toLowerCase() === 'game.json' || relative.toLowerCase().startsWith('trailer/')) throw new GameError('Only game text source may be read');
@@ -1887,7 +2764,7 @@ server.listen(port, '127.0.0.1', () => {
       if (names[i] === names[j] || names[i].startsWith(names[j] + '/') || names[j].startsWith(names[i] + '/')) throw new GameError('Conflicting or duplicate source paths');
     }
     for (const [i, file] of files.entries()) {
-      if (!file || typeof file.content !== 'string' || !textExtensions.test(file.path) || names[i] === 'game.json' || names[i] === 'trailer' || names[i].startsWith('trailer/')) throw new GameError('Only game text source may be written');
+      if (!file || typeof file.content !== 'string' || !textExtensions.test(file.path) || names[i] === 'game.json' || names[i] === 'trailer' || names[i].startsWith('trailer/') || isPublishRecord(names[i])) throw new GameError('Only game text source may be written');
       let content = file.content;
       if (stored.titleCustomized && file.path === 'index.html') {
         const runtimeRoot = this.runtimeRoot === pluginRoot ? await ensureRuntime(path.dirname(this.root), false) : this.runtimeRoot;
@@ -1900,7 +2777,11 @@ server.listen(port, '127.0.0.1', () => {
       targets.push({ file: target, content, previous: !!info });
     }
     stored.updatedAt = new Date().toISOString();
-    if (title === undefined) {
+    const modifiesPlayableSource = files.some(file => {
+      const clean = cleanGamePath(file.path);
+      return !nonPlayableAuxiliaryPath.test(clean) && !isGameTuningFilePath(clean);
+    });
+    if (title === undefined && modifiesPlayableSource) {
       delete stored.pristineTemplateCopy;
       if (stored.status === 'published' || stored.status === 'ready') stored.status = 'building';
     }
@@ -1970,12 +2851,19 @@ server.listen(port, '127.0.0.1', () => {
       if (typeof patch.playableAd !== 'boolean') throw new GameError('Invalid metadata playableAd');
       changes.playableAd = patch.playableAd;
     }
+    const game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
+    const nextOrientation = changes.orientation ?? game.orientation ?? 'landscape';
+    let clearMismatchedCover = false;
     if (Object.hasOwn(patch,'cover')) {
       const cover = cleanGamePath(patch.cover);
       if (/[?#]/.test(cover) || !/\.(?:png|jpe?g|webp|avif|gif|svg|ico)$/i.test(cover)) throw new GameError('cover must be a project-relative image path');
       if (!(await lstat(await safeFile(dir,cover))).isFile()) throw new GameError('cover must be an existing game image file');
-      assertGameCoverSize(gameCoverDimensions(await readFile(await safeFile(dir,cover)),path.extname(cover)));
+      assertGameCoverSize(gameCoverDimensions(await readFile(await safeFile(dir,cover)),path.extname(cover)), nextOrientation);
       changes.cover = cover;
+    } else if (Object.hasOwn(changes, 'orientation') && changes.orientation !== (game.orientation ?? 'landscape') && game.cover) {
+      if (!(await storedCoverMatchesOrientation(dir, game.cover, nextOrientation))) {
+        clearMismatchedCover = true;
+      }
     }
     if (Object.hasOwn(patch,'i18n')) {
       if (!patch.i18n || typeof patch.i18n !== 'object' || Array.isArray(patch.i18n) || Object.keys(patch.i18n).length > 50) throw new GameError('Invalid metadata i18n');
@@ -1987,8 +2875,6 @@ server.listen(port, '127.0.0.1', () => {
         changes.i18n[locale] = result;
       }
     }
-    const game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
-    const nextOrientation = changes.orientation ?? game.orientation ?? 'landscape';
     if (Object.hasOwn(changes, 'playableAd') && changes.playableAd === true) {
       if (game.multiplayer || nextOrientation !== 'portrait') {
         throw new GameError('playableAd requires a single-player portrait game');
@@ -2007,6 +2893,7 @@ server.listen(port, '127.0.0.1', () => {
     }
     if (game.titleCustomized) delete changes.title;
     Object.assign(game,changes);
+    if (clearMismatchedCover) game.cover = null;
     if (formatChanged) {
       game.rawPrompt = formatGameBriefPrompt(stripGameBriefPromptSuffixes(prePatchPrompt), {
         orientation: game.orientation,
@@ -2014,6 +2901,7 @@ server.listen(port, '127.0.0.1', () => {
       });
     }
     if (game.titleCustomized) syncLocalizedTitles(game);
+    game.metadataEdited = true;
     game.updatedAt = new Date().toISOString();
     await this.save(id, game); return this.get(id);
   }); }
@@ -2022,13 +2910,15 @@ server.listen(port, '127.0.0.1', () => {
     const { dir } = await this.locate(id);
     // Playable ads may name app-store destinations for a user-initiated CTA.
     const allowedHosts = game.playableAd ? adStoreHosts : gameCdnHosts;
-    for(const file of ['design/plan.md','design/assets.csv','design/verification.md'])try{await this.read(id,file);}catch(error){warnings.push(`Missing or unreadable ${file}: ${(error as Error).message}`);}
+    for(const file of ['design/plan.md','design/assets.csv','design/verification.md'])try{await this.read(id,file);}catch(error){warnings.push(`Optional planning artifact ${file} not present (skip on Fast Track/Remix): ${(error as Error).message}`);}
     if(!game.cover) warnings.push('No cover image is set; use openmotion_game_capture_cover.');
+    let indexHtmlSource = '';
     let entryScripts: string[] = [];
     let inlineScripts: string[] = [];
     for (const relative of ['index.html','client.js']) try {
       const source = (await this.read(id, relative)).content;
       if (relative === 'index.html') {
+        indexHtmlSource = source;
         const deps = await gameEntryDependencies(source, dir, game, this.runtimeRoot);
         entryScripts = deps.entryScripts;
         inlineScripts = deps.inlineScripts;
@@ -2069,12 +2959,62 @@ server.listen(port, '127.0.0.1', () => {
       runtime.setup(players);
       for (let tick = 0; tick < 50; tick++) { runtime.tick(tick); for (const player of players) { runtime.apply(player, { type: 'noop' }, game.multiplayer); runtime.view(player); } if (runtime.over().over) break; }
     } catch (e) { diagnostics.push({ path: 'logic.js', message: (e as Error).message }); }
+    const portability = inspectPublishPortability(moduleGraph.moduleSources, indexHtmlSource);
+    for (const item of portability.diagnostics) {
+      warnings.push(`Cloud-publish portability warning in ${item.path}: ${item.message}`);
+    }
+    warnings.push(...portability.warnings);
     if (game.style === '3d' || moduleGraph.importsThree) {
       const hasFixedLogicTick = logicInfo.hasLogicModule
         || [...moduleGraph.moduleSources.values()].some(src => /\btickRate\b|1\s*\/\s*(?:20|30)\b/.test(src));
       warnings.push(...inspect3dKinematicsWarnings(moduleGraph.moduleSources, { hasFixedLogicTick }));
     }
-    return { id, passed: diagnostics.length === 0, hasLogicModule: logicInfo.hasLogicModule, diagnostics, warnings };
+    let playableBudget: { estimatedBytes: number; over2MbMeta: boolean; over3MbCn: boolean; over5MbGlobal: boolean } | undefined;
+    if (game.playableAd) {
+      const compliance = inspectPlayableAdCompliance(moduleGraph.moduleSources, indexHtmlSource);
+      diagnostics.push(...compliance.diagnostics);
+      warnings.push(...compliance.warnings);
+      const files = await inventory(dir);
+      const estimatedBytes = files
+        .filter(f => f.path.toLowerCase() !== 'game.json' && !isPublishRecord(f.path) && !nonPlayableAuxiliaryPath.test(f.path.toLowerCase()))
+        .reduce((sum, f) => sum + f.bytes, 0);
+      playableBudget = {
+        estimatedBytes,
+        over2MbMeta: estimatedBytes > 2 * 1024 * 1024,
+        over3MbCn: estimatedBytes > 3 * 1024 * 1024,
+        over5MbGlobal: estimatedBytes > 5 * 1024 * 1024,
+      };
+      if (playableBudget.over5MbGlobal) {
+        warnings.push(`Playable ad raw assets (${estimatedBytes} B) exceed 5 MB global cap; compress assets before export.`);
+      } else if (playableBudget.over3MbCn) {
+        warnings.push(`Playable ad raw assets (${estimatedBytes} B) exceed 3 MB CN (Douyin/Tencent) cap.`);
+      } else if (playableBudget.over2MbMeta) {
+        warnings.push(`Playable ad raw assets (${estimatedBytes} B) exceed 2 MB Meta single-HTML cap (backend export will auto-split into zip).`);
+      }
+    }
+    let revisionContract: Record<string, unknown> | undefined;
+    try {
+      const rawContract = (await this.read(id, 'design/contract.json')).content;
+      const parsed = JSON.parse(rawContract);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        revisionContract = parsed as Record<string, unknown>;
+      } else {
+        diagnostics.push({ path: 'design/contract.json', message: 'Revision baseline contract must be a JSON object.' });
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        diagnostics.push({ path: 'design/contract.json', message: `Invalid JSON in design/contract.json: ${(error as Error).message}` });
+      }
+    }
+    return {
+      id,
+      passed: diagnostics.length === 0,
+      hasLogicModule: logicInfo.hasLogicModule,
+      diagnostics,
+      warnings,
+      ...(playableBudget ? { playableBudget } : {}),
+      ...(revisionContract ? { revisionContract } : {}),
+    };
   }
   async status(id: string, status: unknown) { return this.mutate(async () => {
     if (typeof status !== 'string' || !['building','ready','failed'].includes(status)) throw new GameError('Invalid game status');
@@ -2172,7 +3112,8 @@ server.listen(port, '127.0.0.1', () => {
     if(patch.status&&patch.status!==job.status&&!trailerTransition(job.status,patch.status))throw new GameError(`Invalid trailer transition: ${job.status} → ${patch.status}`);
     await saveJson(file,{...job,...patch,updatedAt:new Date().toISOString()});
   }
-  async startTrailer(id:string):Promise<GameTrailer> {return this.mutate(()=>new WorkspaceStore(path.dirname(this.root)).lock(async()=>{
+  async startTrailer(id:string, options: { mode?: 'default' | 'playable_fail_close' } = {}):Promise<GameTrailer> {return this.mutate(()=>new WorkspaceStore(path.dirname(this.root)).lock(async()=>{
+    const mode = options.mode === 'playable_fail_close' ? 'playable_fail_close' : 'default';
     const game=await this.get(id);
     if(!['ready','published'].includes(game.status))throw new GameError('The game must be ready or published before recording a trailer',409);
     if(game.external)throw new GameError('External games cannot be recorded locally. Import a playable local game first.',409);
@@ -2183,11 +3124,11 @@ server.listen(port, '127.0.0.1', () => {
     await saveJson(await safeFile(root,'trailer/job.json',true),job);
     const promise=Promise.resolve().then(async()=>{
       try{
-        const clips=await this.recordTrailer(id,root,runId,async current=>this.updateTrailer(id,runId,{progress:.1+current.length*.08,clips:current.map(file=>`/api/games/${id}/play/${file}`)}));
+        const recorded=await this.recordTrailer(id,root,runId,async current=>this.updateTrailer(id,runId,{progress:.1+current.length*.08,clips:current.map(file=>`/api/games/${id}/play/${file}`)}),{mode});
         await this.updateTrailer(id,runId,{status:'composing',progress:.4});
-        const projectId=await this.composeTrailer(game,root,clips,async projectId=>this.updateTrailer(id,runId,{projectId}));
+        const projectId=await this.composeTrailer(game,root,recorded.clips,async projectId=>this.updateTrailer(id,runId,{projectId}),{mode,withAudio:recorded.hasAudio});
         await this.updateTrailer(id,runId,{status:'rendering',progress:.7,projectId});
-        const rendered=await this.renderTrailer(projectId);
+        const rendered=await this.renderTrailer(projectId,{withAudio:recorded.hasAudio});
         const output=await safeFile(root,'trailer/trailer.mp4',true);await copyFile(rendered,output);
         await this.updateTrailer(id,runId,{status:'ready',progress:1,videoUrl:`/api/games/${id}/play/trailer/trailer.mp4`});
       }catch(error){const stage=(await this.readTrailer(id))?.status??'Trailer';await this.updateTrailer(id,runId,{status:'failed',error:(stage+' failed: '+(error instanceof Error?error.message:String(error))).slice(0,2000)});}
@@ -2195,18 +3136,19 @@ server.listen(port, '127.0.0.1', () => {
     activeGameTrailers.set(root,{runId,promise});void promise.catch(()=>{});
     return publicTrailer(job);
   }));}
-  protected async recordTrailer(id:string,root:string,runId:string,onClip:(clips:string[])=>Promise<void>):Promise<string[]> {
+  protected async recordTrailer(id:string,root:string,runId:string,onClip:(clips:string[])=>Promise<void>,options:{mode?:'default'|'playable_fail_close'}={}):Promise<{clips:string[];hasAudio:boolean}> {
     const {ffmpeg}=verificationBinaries();
     const available=await execute(ffmpeg,['-version'],pluginRoot,10000);if(available.code)throw new GameError('Local ffmpeg is unavailable; configure FFMPEG_PATH. No download was attempted.');
-    const result=await this.runBrowser(id,1,[[]],0,undefined,true,{}, {root,runId,ffmpeg,onClip});
-    return result.recordedClips;
+    const mode = options.mode === 'playable_fail_close' ? 'playable_fail_close' : 'default';
+    const result=await this.runBrowser(id,1,[[]],0,undefined,true,mode==='playable_fail_close'?{viewport:{width:720,height:1280}}:{}, {root,runId,ffmpeg,onClip,mode});
+    return {clips:result.recordedClips,hasAudio:Boolean(result.recordedWithAudio)};
   }
-  protected async composeTrailer(game:GameCard,root:string,clips:string[],onProject:(id:string)=>Promise<void>):Promise<string> {
+  protected async composeTrailer(game:GameCard,root:string,clips:string[],onProject:(id:string)=>Promise<void>,options:{mode?:'default'|'playable_fail_close';withAudio?:boolean}={}):Promise<string> {
     const {Phase1Service}=await import('./phase1.ts');
     const store=new WorkspaceStore(path.dirname(this.root));
     const phase1=new Phase1Service(store,this.runtimeRoot,{origin:()=> 'http://127.0.0.1',nativeUrl:()=>undefined,openProject:async()=>{},mutation:async task=>task(),cancel:async()=>{throw new Error('Trailer composition does not cancel exports');}});
     const title=((game.i18n?.['zh-CN']?.title||game.title)+' · Trailer').replace(/[\x00-\x1f]/g,' ').slice(0,100);
-    const created=await phase1.call('openmotion_create_project',{projectType:'natural_language',title,namingLanguage:'zh-CN',requirements:`Editable gameplay trailer for local game ${game.id}. Title, gameplay highlights and Play now end card. Silent capture; no music generated.`,requestId:randomUUID()});
+    const created=await phase1.call('openmotion_create_project',{projectType:'natural_language',title,namingLanguage:'zh-CN',requirements:`Editable gameplay trailer for local game ${game.id}. Title, gameplay highlights and Play now end card. ${options.withAudio ? 'Captured in-page gameplay audio.' : 'Silent capture; no music generated.'}`,requestId:randomUUID()});
     const projectId=created.projectId as string;await onProject(projectId);
     const project=store.forProject(projectId),media:string[]=[];
     for(let i=0;i<clips.length;i++){
@@ -2223,11 +3165,11 @@ server.listen(port, '127.0.0.1', () => {
       if(poster.code)throw new GameError('Could not create a local gameplay poster: '+poster.stderr.slice(-500));
     }
     await project.importAsset((await project.get()).revision,coverSource,coverPath);
-    const {files}=gameTrailerComposition(game,media,coverPath);
+    const {files}=gameTrailerComposition(game,media,coverPath,{withAudio:options.withAudio,mode:options.mode});
     await project.writeFiles((await project.get()).revision,files);
     return projectId;
   }
-  protected async renderTrailer(projectId:string):Promise<string> {
+  protected async renderTrailer(projectId:string,options:{withAudio?:boolean}={}):Promise<string> {
     // Preflight existing files so exportExpectation's ensureRuntime(false) cannot install dependencies.
     const installed=JSON.parse(await readFile(path.join(this.runtimeRoot,'node_modules/hyperframes/package.json'),'utf8'));
     if(installed.version!==HYPERFRAMES_VERSION)throw new GameError('The pinned HyperFrames runtime is not installed; trailer rendering did not install anything.');
@@ -2236,7 +3178,7 @@ server.listen(port, '127.0.0.1', () => {
     const {nativeRuntimeStatus}=await import('./scripts/npm-runtime.mjs');const native=await nativeRuntimeStatus(pluginRoot);
     if(native.managed&&!native.capabilities.export)throw new GameError('Existing native export components are unavailable. Prepare them separately; this trailer did not download or install anything.');
     const store=new WorkspaceStore(path.dirname(this.root)),project=store.forProject(projectId);
-    const job=await project.requestExport((await project.get()).revision,{phase1:true,audio:'silent',requestId:randomUUID()});
+    const job=await project.requestExport((await project.get()).revision,{phase1:true,audio:options.withAudio?'optional':'silent',requestId:randomUUID()});
     const {renderNext}=await import('./server.ts');
     const end=Date.now()+30*60*1000;
     while(Date.now()<end){
@@ -2288,16 +3230,19 @@ server.listen(port, '127.0.0.1', () => {
     }
   }
 
-  async captureCover(id: string, options: {room?: string;actions?:GameBrowserAction[];delayMs?:number;waitForReadyMs?:number} = {}) {
-    const actions=validateGameScript(options.actions??[]),delay=options.delayMs??1000;
+  async captureCover(id: string, options: {room?: string;actions?:GameBrowserAction[];delayMs?:number;waitForReadyMs?:number;viewport?:Partial<GameViewport>} = {}) {
+    const delay=options.delayMs??1000;
     const waitForReadyMs = options.waitForReadyMs ?? 10000;
     if(!Number.isInteger(delay)||delay<0||delay>10000)throw new GameError('delayMs must be 0–10000', 400, 'GAME_SCRIPT_INVALID', false);
     if(!Number.isInteger(waitForReadyMs)||waitForReadyMs<0||waitForReadyMs>30000)throw new GameError('waitForReadyMs must be 0–30000', 400, 'GAME_SCRIPT_INVALID', false);
-    const result=await this.runBrowser(id,1,[actions],delay,options.room,true,{waitForReadyMs});
+    const current = await this.get(id);
+    const viewport = gameViewportFor(current, options.viewport);
+    const actions=validateGameScript(options.actions??[], viewport);
+    const result=await this.runBrowser(id,1,[actions],delay,options.room,true,{waitForReadyMs,viewport});
     const game=await this.updateMeta(id,{cover:'assets/cover.png'});
-    return {game,cover:'assets/cover.png',screenshotPath:result.clients[0].screenshotPath,width:1280,height:720,diagnostics:result.clients[0]};
+    return {game,cover:'assets/cover.png',screenshotPath:result.clients[0].screenshotPath,width:viewport.width,height:viewport.height,diagnostics:result.clients[0]};
   }
-  async playtest(id: string, options: {clients?:number;scripts?:GameBrowserAction[][]|GameBrowserAction[];durationMs?:number;room?:string;movementThreshold?:number;expectedPhase?:string;waitForReadyMs?:number} = {}) {
+  async playtest(id: string, options: {clients?:number;scripts?:GameBrowserAction[][]|GameBrowserAction[];durationMs?:number;room?:string;movementThreshold?:number;expectedPhase?:string;waitForReadyMs?:number;viewport?:Partial<GameViewport>;query?:string|Record<string,string|number|boolean>;containerAudit?:boolean;audioAudit?:boolean;personaAudit?:boolean} = {}) {
     const clients=options.clients??1,duration=options.durationMs??3000;
     if(!Number.isInteger(clients)||clients<1||clients>4)throw new GameError('clients must be 1–4', 400, 'GAME_SCRIPT_INVALID', false);
     if(!Number.isInteger(duration)||duration<0||duration>60000)throw new GameError('durationMs must be 0–60000', 400, 'GAME_SCRIPT_INVALID', false);
@@ -2311,54 +3256,117 @@ server.listen(port, '127.0.0.1', () => {
     if(options.movementThreshold!==undefined&&(!Number.isFinite(options.movementThreshold)||options.movementThreshold<0||options.movementThreshold>100))throw new GameError('movementThreshold must be 0–100', 400, 'GAME_SCRIPT_INVALID', false);
     if(options.expectedPhase!==undefined&&(typeof options.expectedPhase!=='string'||!options.expectedPhase||options.expectedPhase.length>64))throw new GameError('Invalid expectedPhase', 400, 'GAME_SCRIPT_INVALID', false);
     if(options.waitForReadyMs!==undefined&&(!Number.isInteger(options.waitForReadyMs)||options.waitForReadyMs<0||options.waitForReadyMs>30000))throw new GameError('waitForReadyMs must be 0–30000', 400, 'GAME_SCRIPT_INVALID', false);
+    const queryParams = normalizePlaytestQuery(options.query);
+    const current = await this.get(id);
+    const viewport = gameViewportFor(current, options.viewport);
     const defaultMove:GameBrowserAction[]=[{type:'key',key:'d',event:'down'},{type:'wait',ms:350},{type:'key',key:'d',event:'up'}];
-    const scripts=Array.from({length:clients},(_,i)=>validateGameScript(normalizedScripts?.[i]??(normalizedScripts?[]:defaultMove)));
-    return this.runBrowser(id,clients,scripts,duration,options.room,false,options);
+    const scripts=Array.from({length:clients},(_,i)=>validateGameScript(normalizedScripts?.[i]??(normalizedScripts?[]:defaultMove), viewport));
+    const explicitScriptInputs = Array.from({ length: clients }, (_, i) =>
+      Boolean(normalizedScripts?.[i]?.some(a => a.type === 'key' || a.type === 'mouse' || a.type === 'action')),
+    );
+    return this.runBrowser(id,clients,scripts,duration,options.room,false,{...options,queryParams,viewport,explicitScriptInputs});
   }
-  private async recordGameClips(page:Page,recording:{root:string;runId:string;ffmpeg:string;onClip:(clips:string[])=>Promise<void>},drive:(page:Page,actions:GameBrowserAction[])=>Promise<void>,clips:string[],report:{consoleErrors:string[];failedRequests:{url:string;error:string}[]}) {
+  private async recordGameClips(page:Page,recording:{root:string;runId:string;ffmpeg:string;onClip:(clips:string[])=>Promise<void>;mode?:'default'|'playable_fail_close'},drive:(page:Page,actions:GameBrowserAction[])=>Promise<void>,clips:string[],report:{consoleErrors:string[];failedRequests:{url:string;error:string}[]},viewport:GameViewport = LANDSCAPE_GAME_VIEWPORT):Promise<boolean> {
     if(report.consoleErrors.length||report.failedRequests.length)throw new GameError('Game failed to load for recording: '+[...report.consoleErrors,...report.failedRequests.map(r=>r.error+' '+r.url)].join('; ').slice(0,1200));
     await page.waitForSelector('canvas, #game',{timeout:5000});
-    await new Promise(resolve=>setTimeout(resolve,2000));
+    await new Promise(resolve=>setTimeout(resolve,recording.mode==='playable_fail_close'?800:2000));
     const keys=['w','d','s','a'];
+    const cx = Math.round(viewport.width / 2);
+    const cy = Math.round(viewport.height / 2);
+    const scaleFilter = `fps=30,scale=${viewport.width}:${viewport.height}:force_original_aspect_ratio=decrease,pad=${viewport.width}:${viewport.height}:(ow-iw)/2:(oh-ih)/2,tpad=stop_mode=clone:stop_duration=5`;
+    const frameScaleFilter = `fps=30,scale=${viewport.width}:${viewport.height}`;
+    let anyAudioMuxed = false;
     for(let index=0;index<3;index++){
-      if(index)await new Promise(resolve=>setTimeout(resolve,2000+index*1000));
-      const ended=await page.evaluate(()=>Boolean((window as any).__omGame?.getState()?.result));
-      if(ended){const restart=await page.$('#restart:not([disabled])');if(restart)await restart.click();}
-      const isKit=await page.evaluate(()=>Boolean((window as any).__omGame?.getState()?.rules));
-      const actions:GameBrowserAction[]=[
-        {type:'key',key:keys[index],event:'down'},{type:'wait',ms:900},{type:'key',key:keys[index],event:'up'},
-        {type:'key',key:keys[(index+1)%4],event:'down'},{type:'wait',ms:800},{type:'key',key:'Space'},{type:'key',key:keys[(index+1)%4],event:'up'},
-        {type:'key',key:'e'},{type:'key',key:keys[(index+2)%4],event:'down'},{type:'wait',ms:1000},{type:'key',key:keys[(index+2)%4],event:'up'},
-        {type:'key',key:keys[(index+3)%4],event:'down'},{type:'wait',ms:900},{type:'key',key:keys[(index+3)%4],event:'up'},{type:'wait',ms:1400},
-      ];
-      if(!isKit){actions.unshift({type:'mouse',event:'down',x:640,y:360});actions.push({type:'mouse',event:'up',x:640,y:360});}
+      if(index)await new Promise(resolve=>setTimeout(resolve,recording.mode==='playable_fail_close'?900:2000+index*1000));
+      const ended=await page.evaluate(()=>{const h=(window as any).__omGame;const s=typeof h?.getState==='function'?h.getState():typeof h?.state==='function'?h.state():undefined;return Boolean(s?.result);});
+      if(ended && (recording.mode !== 'playable_fail_close' || index < 2)){const restart=await page.$('#restart:not([disabled]), #play-again:not([disabled])');if(restart)await restart.click();}
+      const isKit=await page.evaluate(()=>{const h=(window as any).__omGame;const s=typeof h?.getState==='function'?h.getState():typeof h?.state==='function'?h.state():undefined;return Boolean(s?.rules);});
+      const actions:GameBrowserAction[] = recording.mode === 'playable_fail_close'
+        ? (index === 0
+          ? [
+            {type:'mouse',event:'down',x:cx,y:Math.round(viewport.height*0.68)},
+            {type:'mouse',event:'move',x:Math.round(viewport.width*0.72),y:Math.round(viewport.height*0.64)},
+            {type:'wait',ms:650},
+            {type:'mouse',event:'move',x:Math.round(viewport.width*0.28),y:Math.round(viewport.height*0.60)},
+            {type:'wait',ms:750},
+            {type:'mouse',event:'up',x:Math.round(viewport.width*0.28),y:Math.round(viewport.height*0.60)},
+            {type:'mouse',event:'click',x:cx,y:Math.round(viewport.height*0.52)},
+            {type:'wait',ms:1800},
+          ]
+          : index === 1
+            ? [
+              {type:'mouse',event:'down',x:Math.round(viewport.width*0.35),y:Math.round(viewport.height*0.70)},
+              {type:'mouse',event:'move',x:Math.round(viewport.width*0.78),y:Math.round(viewport.height*0.66)},
+              {type:'wait',ms:550},
+              {type:'mouse',event:'move',x:Math.round(viewport.width*0.22),y:Math.round(viewport.height*0.62)},
+              {type:'wait',ms:550},
+              {type:'mouse',event:'move',x:Math.round(viewport.width*0.68),y:Math.round(viewport.height*0.58)},
+              {type:'wait',ms:650},
+              {type:'mouse',event:'up',x:Math.round(viewport.width*0.68),y:Math.round(viewport.height*0.58)},
+              {type:'wait',ms:1800},
+            ]
+            : [
+              // Fail-close finale: intentional hesitation so near-miss hazard / end-card CTA lands cleanly on camera.
+              {type:'mouse',event:'click',x:Math.round(viewport.width*0.52),y:Math.round(viewport.height*0.64)},
+              {type:'wait',ms:3600},
+            ])
+        : [
+          {type:'key',key:keys[index],event:'down'},{type:'wait',ms:900},{type:'key',key:keys[index],event:'up'},
+          {type:'key',key:keys[(index+1)%4],event:'down'},{type:'wait',ms:800},{type:'key',key:'Space'},{type:'key',key:keys[(index+1)%4],event:'up'},
+          {type:'key',key:'e'},{type:'key',key:keys[(index+2)%4],event:'down'},{type:'wait',ms:1000},{type:'key',key:keys[(index+2)%4],event:'up'},
+          {type:'key',key:keys[(index+3)%4],event:'down'},{type:'wait',ms:900},{type:'key',key:keys[(index+3)%4],event:'up'},{type:'wait',ms:1400},
+        ];
+      if(recording.mode !== 'playable_fail_close' && !isKit){actions.unshift({type:'mouse',event:'down',x:cx,y:cy});actions.push({type:'mouse',event:'up',x:cx,y:cy});}
       const relative=`trailer/clips/${recording.runId}-${index+1}.mp4`,target=await safeFile(recording.root,relative,true);
       await mkdir(path.dirname(target),{recursive:true});
       const temp=await mkdtemp(path.join(tmpdir(),'openmotion-trailer-frames-'));
       try{
         const raw=path.join(temp,'recording.webm');let recorded=false;
+        const captureInPageAudio = recording.mode === 'playable_fail_close';
+        if (captureInPageAudio) {
+          await page.evaluate(() => { (window as any).__omTrailerAudio?.start?.(); }).catch(() => {});
+        }
+        const stopInPageAudio = async (): Promise<string | null> => {
+          if (!captureInPageAudio) return null;
+          const b64 = await page.evaluate(async () => (window as any).__omTrailerAudio?.stop?.() ?? null).catch(() => null);
+          if (typeof b64 !== 'string' || b64.length < 64) return null;
+          const audioPath = path.join(temp, 'clip-audio.webm');
+          await writeFile(audioPath, Buffer.from(b64, 'base64'));
+          return audioPath;
+        };
+        const encodeClip = async (inputArgs: string[], vf: string, audioPath: string | null) => {
+          if (audioPath) {
+            const withAudio = await execute(recording.ffmpeg, ['-y', ...inputArgs, '-i', audioPath, '-vf', vf, '-t', '5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-shortest', '-movflags', '+faststart', target], recording.root, 60000);
+            if (!withAudio.code) { anyAudioMuxed = true; return withAudio; }
+          }
+          return execute(recording.ffmpeg, ['-y', ...inputArgs, '-an', '-vf', vf, '-t', '5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', target], recording.root, 60000);
+        };
         try{
           const recorder=await page.screencast({path:raw as `${string}.webm`,format:'webm',fps:30,ffmpegPath:recording.ffmpeg});
           recorder.on('error',()=>{});
           try{await drive(page,actions);}finally{await recorder.stop();}
-          const converted=await execute(recording.ffmpeg,['-y','-i',raw,'-an','-vf','fps=30,scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,tpad=stop_mode=clone:stop_duration=5','-t','5','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',target],recording.root,60000);
+          const audioPath = await stopInPageAudio();
+          const converted=await encodeClip(['-i', raw], scaleFilter, audioPath);
           if(converted.code)throw new Error(converted.stderr.slice(-800));recorded=true;
         }catch{
           // Browser builds without screencast support still use real page frames, never placeholder video.
           let frames=0;const start=performance.now();
           await Promise.all([drive(page,actions),(async()=>{while(performance.now()-start<5000){await page.screenshot({path:path.join(temp,`frame-${String(frames++).padStart(4,'0')}.jpg`) as `${string}.jpg`,type:'jpeg',quality:85});const wait=frames*100-(performance.now()-start);if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));}})()]);
+          const audioPath = await stopInPageAudio();
           if(frames<2)throw new GameError('Too few real gameplay frames were captured');
-          const converted=await execute(recording.ffmpeg,['-y','-framerate',String(frames/5),'-i',path.join(temp,'frame-%04d.jpg'),'-an','-vf','fps=30,scale=1280:720','-t','5','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',target],recording.root,60000);
+          const converted=await encodeClip(['-framerate', String(frames/5), '-i', path.join(temp,'frame-%04d.jpg')], frameScaleFilter, audioPath);
           if(converted.code)throw new GameError('Gameplay frame encoding failed: '+converted.stderr.slice(-800));recorded=true;
         }
         if(recorded){if(!(await lstat(target)).size)throw new GameError('Gameplay encoder produced an empty clip');clips.push(relative);await recording.onClip([...clips]);}
       }finally{await rm(temp,{recursive:true,force:true});}
     }
+    return anyAudioMuxed;
   }
 
-  private async runBrowser(id: string, clients: number, scripts: GameBrowserAction[][], durationMs: number, requestedRoom: string | undefined, cover: boolean, expectations: {movementThreshold?:number;expectedPhase?:string;waitForReadyMs?:number} = {}, recording?:{root:string;runId:string;ffmpeg:string;onClip:(clips:string[])=>Promise<void>}) {
+  private async runBrowser(id: string, clients: number, scripts: GameBrowserAction[][], durationMs: number, requestedRoom: string | undefined, cover: boolean, expectations: {movementThreshold?:number;expectedPhase?:string;waitForReadyMs?:number;viewport?:Partial<GameViewport>;explicitScriptInputs?:boolean[];queryParams?:URLSearchParams;containerAudit?:boolean;audioAudit?:boolean;personaAudit?:boolean} = {}, recording?:{root:string;runId:string;ffmpeg:string;onClip:(clips:string[])=>Promise<void>;mode?:'default'|'playable_fail_close'}) {
     const located=await this.locate(id,!recording),dir=recording?.root??located.dir,game=await this.get(id);
     if(clients>game.maxPlayers)throw new GameError('Requested clients exceed game capacity', 400, 'GAME_SCRIPT_INVALID', false);
+    const viewport = gameViewportFor(game, expectations.viewport);
     const room=requestedRoom===undefined?'test-'+randomUUID():idPart(requestedRoom);
     let browser:Browser|undefined,profile:string|undefined;
     const store = new WorkspaceStore(path.dirname(this.root));
@@ -2397,17 +3405,36 @@ server.listen(port, '127.0.0.1', () => {
       await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
       const address=server.address();if(!address||typeof address==='string')throw new GameError('Local game server failed to listen');
       const origin=`http://127.0.0.1:${address.port}`;
-      browser = await launchGameBrowser(puppeteer, { executablePath, userDataDir: profile, timeout: 20000 });
+      browser = await launchGameBrowser(puppeteer, { executablePath, userDataDir: profile, timeout: 20000, defaultViewport: viewport });
       const waitForReadyMs = expectations.waitForReadyMs ?? 10000;
       const rootTimeoutMs = Math.max(8000, Math.min(waitForReadyMs || 10000, 15000));
       const pages:Page[]=[];
       const reports=await Promise.all(Array.from({length:clients},async(_,i)=>{
         const context=await browser!.createBrowserContext(),page=await context.newPage();pages[i]=page;
+        await page.setViewport(viewport);
         const consoleErrors:string[]=[],failedRequests:{url:string;error:string}[]=[];
+        const criticalAssetFailures:{url:string;error:string;resourceType:string}[]=[];
         page.on('console',m=>{if(m.type()==='error'&&consoleErrors.length<100)consoleErrors.push(m.text().slice(0,2000));});
         page.on('pageerror',e=>{if(consoleErrors.length<100)consoleErrors.push(String(e).slice(0,2000));});
-        page.on('requestfailed',r=>{if(failedRequests.length<100)failedRequests.push({url:r.url().slice(0,2000),error:r.failure()?.errorText??'Request failed'});});
-        page.on('response',r=>{if(r.status()>=400&&failedRequests.length<100)failedRequests.push({url:r.url().slice(0,2000),error:`HTTP ${r.status()}`});});
+        page.on('requestfailed',r=>{
+          const reqUrl = r.url().slice(0,2000);
+          const error = r.failure()?.errorText??'Request failed';
+          const resourceType = r.resourceType();
+          if(failedRequests.length<100)failedRequests.push({url:reqUrl,error});
+          if(criticalAssetFailures.length<50 && isCriticalGameAssetFailure(reqUrl, origin, resourceType, error)) {
+            criticalAssetFailures.push({url:reqUrl,error,resourceType});
+          }
+        });
+        page.on('response',r=>{
+          if(r.status()<400)return;
+          const reqUrl = r.url().slice(0,2000);
+          const error = `HTTP ${r.status()}`;
+          const resourceType = r.request().resourceType();
+          if(failedRequests.length<100)failedRequests.push({url:reqUrl,error});
+          if(criticalAssetFailures.length<50 && isCriticalGameAssetFailure(reqUrl, origin, resourceType)) {
+            criticalAssetFailures.push({url:reqUrl,error,resourceType});
+          }
+        });
         page.on('dialog',d=>{void d.dismiss();});
         page.on('popup',p=>{void p?.close();});
         await page.setRequestInterception(true);
@@ -2420,11 +3447,74 @@ server.listen(port, '127.0.0.1', () => {
           const joined=()=>{probe.roomJoined=true;if(probe.joinedAtMs===null)probe.joinedAtMs=performance.now();};
           const Original=window.WebSocket;
           window.WebSocket=class extends Original{constructor(...args){super(...args);this.addEventListener('message',event=>{try{const m=JSON.parse(event.data);if(m.type==='joined'){joined();probe.playerCount=m.players?.length??0;}if(m.type==='state'&&m.view?.players)probe.playerCount=Object.values(m.view.players).filter(p=>p.connected!==false).length;}catch{}});}};
-          function frame(){probe.frames++;try{const state=window.__omGame?.getState();if(state?.selfId&&state.players?.[state.selfId]&&state.players[state.selfId].connected!==false)joined();}catch{}requestAnimationFrame(frame);}requestAnimationFrame(frame);
+          function frame(){probe.frames++;try{const hook=window.__omGame;const state=typeof hook?.getState==='function'?hook.getState():typeof hook?.state==='function'?hook.state():undefined;if(state?.selfId&&state.players?.[state.selfId]&&state.players[state.selfId].connected!==false)joined();}catch{}requestAnimationFrame(frame);}requestAnimationFrame(frame);
         })();`);
+        if (expectations.audioAudit) {
+          await page.evaluateOnNewDocument(`(()=>{
+            const audioProbe = window.__openmotionAudioProbe = { contextsCreated: 0, firstGestureAtMs: null, preGestureRunning: false, peakLinear: 0, clippedSamples: 0, contexts: [] };
+            const markGesture = () => { if (audioProbe.firstGestureAtMs === null) audioProbe.firstGestureAtMs = performance.now(); };
+            for (const ev of ['pointerdown','mousedown','touchstart','keydown']) window.addEventListener(ev, markGesture, { capture: true, passive: true });
+            const OrigAudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (OrigAudioCtx) {
+              const WrappedAudioCtx = class extends OrigAudioCtx {
+                constructor(...args) {
+                  super(...args);
+                  audioProbe.contextsCreated += 1;
+                  audioProbe.contexts.push(this);
+                  if (audioProbe.firstGestureAtMs === null && this.state === 'running') audioProbe.preGestureRunning = true;
+                  this.addEventListener?.('statechange', () => {
+                    if (audioProbe.firstGestureAtMs === null && this.state === 'running') audioProbe.preGestureRunning = true;
+                  });
+                }
+              };
+              window.AudioContext = WrappedAudioCtx;
+              if (window.webkitAudioContext) window.webkitAudioContext = WrappedAudioCtx;
+            }
+          })();`);
+        }
+        if (recording?.mode === 'playable_fail_close') {
+          await page.evaluateOnNewDocument(`(()=>{
+            let mediaRec = null, recChunks = [];
+            window.__omTrailerAudio = {
+              start() {
+                try {
+                  const kit = window.__omAudioKit;
+                  const stream = kit && typeof kit.getMediaStream === 'function' ? kit.getMediaStream() : null;
+                  if (!stream || typeof MediaRecorder !== 'function') return false;
+                  recChunks = [];
+                  mediaRec = new MediaRecorder(stream, MediaRecorder.isTypeSupported('audio/webm') ? { mimeType: 'audio/webm' } : undefined);
+                  mediaRec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) recChunks.push(ev.data); };
+                  mediaRec.start(150);
+                  return true;
+                } catch { return false; }
+              },
+              stop() {
+                return new Promise((resolve) => {
+                  if (!mediaRec || mediaRec.state === 'inactive') return resolve(null);
+                  mediaRec.onstop = () => {
+                    try {
+                      const blob = new Blob(recChunks, { type: 'audio/webm' });
+                      const reader = new FileReader();
+                      reader.onloadend = () => {
+                        const s = String(reader.result || '');
+                        const idx = s.indexOf(',');
+                        resolve(idx >= 0 ? s.slice(idx + 1) : null);
+                      };
+                      reader.readAsDataURL(blob);
+                    } catch { resolve(null); }
+                  };
+                  try { mediaRec.stop(); } catch { resolve(null); }
+                });
+              },
+            };
+          })();`);
+        }
         // Live games may keep polling while playable. Wait for document resources,
         // then use the canvas, room and startup checks instead of network silence.
-        await page.goto(origin+game.playUrl+(game.multiplayer?'?room='+encodeURIComponent(room):''),{waitUntil:'load',timeout:20000});
+        const playSearch = new URLSearchParams(expectations.queryParams?.toString() ?? '');
+        if (game.multiplayer) playSearch.set('room', room);
+        const searchSuffix = playSearch.toString() ? `?${playSearch.toString()}` : '';
+        await page.goto(origin+game.playUrl+searchSuffix,{waitUntil:'load',timeout:20000});
         let captureRootFallback = false;
         const primaryGraceMs = Math.min(1500, rootTimeoutMs);
         let surface = await page.waitForFunction(
@@ -2447,19 +3537,20 @@ server.listen(port, '127.0.0.1', () => {
           ).then(async handle => { try { return await handle.jsonValue() as 'primary' | 'start' | 'dom' | null; } finally { await handle.dispose(); } }, () => null);
         }
         if (!surface) {
-          throw new GameError(`Game page rendered no visible canvas, #game, #app, #root, main, or svg element within ${rootTimeoutMs}ms`, 422, 'GAME_ROOT_NOT_FOUND', false);
+          const errSuffix = consoleErrors.length ? ` Console/page errors: ${consoleErrors.slice(0, 3).join('; ').slice(0, 400)}` : '';
+          throw new GameError(`Game page rendered no visible canvas, #game, #app, #root, main, or svg element within ${rootTimeoutMs}ms.${errSuffix}`, 422, 'GAME_ROOT_NOT_FOUND', false);
         }
         if (surface === 'dom') captureRootFallback = true;
         if(game.multiplayer)await page.waitForFunction('window.__openmotionGameProbe.roomJoined',{timeout:5000}).catch(()=>{});
         const autoJoin=await page.evaluate(()=>{const p=(window as any).__openmotionGameProbe;return {joined:p.roomJoined,elapsedMs:p.joinedAtMs as number|null};});
-        return {consoleErrors,failedRequests,autoJoin,autoStartTimedOut:false,captureRootFallback};
+        return {consoleErrors,failedRequests,criticalAssetFailures,autoJoin,autoStartTimedOut:false,captureRootFallback};
       }));
       // Wait for every multiplayer join before starting; each solo page starts independently.
       const startTargets = game.multiplayer ? [0] : pages.map((_, idx) => idx);
       await Promise.all(startTargets.map(async idx => {
         const page = pages[idx];
         await waitForGameReady(page, waitForReadyMs);
-        const startResult = await startGameBrowserPage(page, !!recording);
+        const startResult = await startGameBrowserPage(page, !!recording, viewport);
         if (startResult.autoStartTimedOut) reports[idx].autoStartTimedOut = true;
         await page.waitForFunction(
           detectVisibleGameSurface,
@@ -2471,7 +3562,7 @@ server.listen(port, '127.0.0.1', () => {
         ).catch(() => {});
       }));
       const readHook=async(page:Page)=>{
-        try{return await page.evaluate(async()=>{const hook=(window as any).__omGame;if(!hook||typeof hook.getState!=='function')return null;const value={state:await hook.getState(),stats:typeof hook.getStats==='function'?await hook.getStats():null};const json=JSON.stringify(value);if(json.length>65536)throw Error('Test hook state exceeds 64 KiB');return JSON.parse(json);});}
+        try{return await page.evaluate(async()=>{const hook=(window as any).__omGame;const readState=typeof hook?.getState==='function'?()=>hook.getState():typeof hook?.state==='function'?()=>hook.state():null;if(!readState)return null;const value={state:await readState(),stats:typeof hook.getStats==='function'?await hook.getStats():null};const json=JSON.stringify(value);if(json.length>65536)throw Error('Test hook state exceeds 64 KiB');return JSON.parse(json);});}
         catch(error){return {state:null,error:String(error)};}
       };
       const runSelfTests = async (page: Page) => {
@@ -2492,8 +3583,14 @@ server.listen(port, '127.0.0.1', () => {
           return { __error: String(error) };
         }
       };
-      await Promise.all(pages.map(page=>page.waitForFunction('!window.__omGame || window.__omGame.getState()!==null',{timeout:5000}).catch(()=>{})));
+      await Promise.all(pages.map(page=>page.waitForFunction(()=>{const hook=(window as any).__omGame;if(!hook)return true;const state=typeof hook.getState==='function'?hook.getState():typeof hook.state==='function'?hook.state():undefined;return state!==null;},{timeout:5000}).catch(()=>{})));
       const before=await Promise.all(pages.map(readHook));
+      const initialFrames: Array<Buffer | null> = !cover && !recording
+        ? await Promise.all(pages.map(async page => {
+          await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))).catch(() => {});
+          return Buffer.from(await page.screenshot({ type: 'png' }));
+        }))
+        : pages.map(() => null);
       const recordedClips:string[]=[];
       const clientScreenshots: Array<Array<{ label: string; path: string }>> = Array.from({ length: clients }, () => []);
       const started=performance.now();
@@ -2540,10 +3637,242 @@ server.listen(port, '127.0.0.1', () => {
         }
       };
       await Promise.all([new Promise(resolve=>setTimeout(resolve,durationMs)),...pages.map((page,i)=>execute(page,scripts[i],i).catch(error=>{reports[i].consoleErrors.push('Input script: '+String(error));}))]);
-      if(recording)await this.recordGameClips(pages[0],recording,execute,recordedClips,reports[0]);
+      let recordedWithAudio = false;
+      if(recording)recordedWithAudio = await this.recordGameClips(pages[0],recording,execute,recordedClips,reports[0],viewport);
       const elapsed=performance.now()-started;
+      const postInputFrames: Array<Buffer | null> = !cover && !recording
+        ? await Promise.all(pages.map(async page => {
+          await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))).catch(() => {});
+          return Buffer.from(await page.screenshot({ type: 'png' }));
+        }))
+        : pages.map(() => null);
+      const runContainerAudit = async (): Promise<PlaytestContainerAudit> => {
+        const auditPlaySearch = new URLSearchParams(expectations.queryParams?.toString() ?? '');
+        if (game.multiplayer) auditPlaySearch.set('room', room);
+        const auditUrl = origin + game.playUrl + (auditPlaySearch.toString() ? `?${auditPlaySearch.toString()}` : '');
+        const ctx = await browser!.createBrowserContext();
+        const p = await ctx.newPage();
+        await p.setViewport(viewport);
+        const errs: string[] = [];
+        p.on('console', m => { if (m.type() === 'error') errs.push(m.text().slice(0, 400)); });
+        p.on('pageerror', e => errs.push(String(e).slice(0, 400)));
+        await p.setRequestInterception(true);
+        p.on('request', r => { const u = r.url(); void (u.startsWith(origin + '/') || u.startsWith('data:') || u.startsWith('blob:') ? r.continue() : r.abort('blockedbyclient')).catch(() => {}); });
+        await p.evaluateOnNewDocument(`(()=>{
+          let hidden = false;
+          Object.defineProperty(document,'hidden',{get:()=>hidden,configurable:true});
+          Object.defineProperty(document,'visibilityState',{get:()=>hidden?'hidden':'visible',configurable:true});
+          window.__omSetHidden = (v) => { hidden = Boolean(v); document.dispatchEvent(new Event('visibilitychange')); };
+          ${game.playableAd ? `
+          const ls = new Map();
+          let mState = 'loading', mView = false;
+          window.mraid = {
+            getState: () => mState,
+            isViewable: () => mView,
+            addEventListener: (ev, fn) => { const a = ls.get(ev) || []; a.push(fn); ls.set(ev, a); },
+            open: (u) => { window.__omMockMraidOpen = u; },
+          };
+          window.__omEmitMraid = (ev, val) => {
+            if (ev === 'viewableChange') mView = Boolean(val);
+            if (ev === 'ready') mState = 'default';
+            for (const fn of ls.get(ev) || []) fn(val);
+          };
+          ` : ''}
+        })();`);
+        try {
+          await p.goto(auditUrl, { waitUntil: 'load', timeout: 20000 });
+          let mraidDualGate: PlaytestContainerAudit['mraidDualGate'];
+          if (game.playableAd) {
+            await new Promise(resolve => setTimeout(resolve, 150));
+            const beforeReady = await p.evaluate(() => {
+              (window as any).__omEmitMraid?.('viewableChange', true);
+              const s = (window as any).__omGame?.getState?.();
+              return { paused: s?.paused };
+            });
+            await new Promise(resolve => setTimeout(resolve, 150));
+            const afterReady = await p.evaluate(() => {
+              (window as any).__omEmitMraid?.('ready');
+              const s = (window as any).__omGame?.getState?.();
+              return { paused: s?.paused };
+            });
+            const stayedPausedBeforeReady = beforeReady.paused !== false;
+            const unpausedAfterReady = afterReady.paused !== true;
+            mraidDualGate = {
+              passed: stayedPausedBeforeReady && unpausedAfterReady && errs.length === 0,
+              stayedPausedBeforeReady,
+              unpausedAfterReady,
+              detail: stayedPausedBeforeReady && unpausedAfterReady
+                ? 'MRAID dual-gate held pause until ready+viewableChange(true)'
+                : `stayedPausedBeforeReady=${stayedPausedBeforeReady}, unpausedAfterReady=${unpausedAfterReady}`,
+            };
+          } else {
+            await waitForGameReady(p, Math.min(waitForReadyMs, 5000));
+            await startGameBrowserPage(p, false, viewport);
+          }
+          await p.mouse.click(Math.round(viewport.width / 2), Math.round(viewport.height / 2)).catch(() => {});
+          await new Promise(resolve => setTimeout(resolve, 180));
+          const hiddenState = await p.evaluate(async () => {
+            const readTick = () => {
+              const h = (window as any).__omGame;
+              const s = h?.getState?.();
+              const st = h?.getStats?.();
+              return { tick: st?.tick ?? s?.tick ?? null, time: s?.elapsed ?? s?.time ?? s?.remaining ?? null, raw: JSON.stringify(s ?? null) };
+            };
+            (window as any).__omSetHidden?.(true);
+            window.dispatchEvent(new Event('blur'));
+            await new Promise(r => setTimeout(r, 90));
+            const snapA = readTick();
+            await new Promise(r => setTimeout(r, 260));
+            const snapB = readTick();
+            const s = (window as any).__omGame?.getState?.();
+            const kit = (window as any).__omAudioKit?.getAudioHealth?.();
+            const tickFrozen = (snapA.tick !== null && snapA.tick === snapB.tick)
+              || (snapA.time !== null && snapA.time === snapB.time)
+              || (snapA.raw !== 'null' && snapA.raw === snapB.raw);
+            return {
+              paused: Boolean(s?.paused),
+              audioSuspended: Boolean(kit?.paused || kit?.contextState === 'suspended' || s?.audio?.paused),
+              tickFrozen,
+            };
+          });
+          const resumedState = await p.evaluate(async () => {
+            (window as any).__omSetHidden?.(false);
+            window.dispatchEvent(new Event('focus'));
+            await new Promise(r => setTimeout(r, 200));
+            const s = (window as any).__omGame?.getState?.();
+            const kit = (window as any).__omAudioKit?.getAudioHealth?.();
+            return { paused: Boolean(s?.paused), audioPaused: Boolean(kit?.paused) };
+          });
+          const pausedOnHide = hiddenState.paused || hiddenState.audioSuspended || hiddenState.tickFrozen;
+          const resumedCleanly = !resumedState.paused && !resumedState.audioPaused && errs.length === 0;
+          return {
+            ...(mraidDualGate ? { mraidDualGate } : {}),
+            backgroundFreeze: {
+              passed: pausedOnHide && resumedCleanly,
+              pausedOnHide,
+              audioSuspended: hiddenState.audioSuspended,
+              resumedCleanly,
+              consoleErrors: errs.slice(0, 10),
+              detail: pausedOnHide && resumedCleanly
+                ? 'visibilitychange + blur paused cleanly and resumed without errors'
+                : `pausedOnHide=${pausedOnHide} (expose __omGame.getState().paused=true, suspend SafeAudioKit, or freeze tick/timer on hidden/blur), resumedCleanly=${resumedCleanly}, errors=${errs.length}`,
+            },
+          };
+        } finally {
+          await ctx.close().catch(() => {});
+        }
+      };
+
+      const runPersonaAudit = async (): Promise<PlaytestPersonaReport> => {
+        const auditPlaySearch = new URLSearchParams(expectations.queryParams?.toString() ?? '');
+        if (game.multiplayer) auditPlaySearch.set('room', room);
+        const auditUrl = origin + game.playUrl + (auditPlaySearch.toString() ? `?${auditPlaySearch.toString()}` : '');
+        const personas: PlaytestPersonaEntry[] = [];
+        const checkFinite = (state: any): boolean => {
+          if (!state || typeof state !== 'object') return true;
+          const players = state.players;
+          if (!players || typeof players !== 'object') return true;
+          for (const pl of Object.values(players) as any[]) {
+            for (const axis of ['x', 'y', 'z']) {
+              if (pl?.[axis] !== undefined && !Number.isFinite(pl[axis])) return false;
+            }
+          }
+          return true;
+        };
+        for (const name of ['idle', 'masher', 'edge_sweeper', 'hesitant'] as const) {
+          const ctx = await browser!.createBrowserContext();
+          const p = await ctx.newPage();
+          const pv = name === 'edge_sweeper' && viewport.height > viewport.width ? { width: 390, height: 844, deviceScaleFactor: 1 } : viewport;
+          await p.setViewport(pv);
+          const errs: string[] = [];
+          p.on('console', m => { if (m.type() === 'error') errs.push(m.text().slice(0, 300)); });
+          p.on('pageerror', e => errs.push(String(e).slice(0, 300)));
+          await p.setRequestInterception(true);
+          p.on('request', r => { const u = r.url(); void (u.startsWith(origin + '/') || u.startsWith('data:') || u.startsWith('blob:') ? r.continue() : r.abort('blockedbyclient')).catch(() => {}); });
+          try {
+            await p.goto(auditUrl, { waitUntil: 'load', timeout: 20000 });
+            await waitForGameReady(p, Math.min(waitForReadyMs, 5000));
+            if (name !== 'idle') await startGameBrowserPage(p, false, pv);
+            const preState = await p.evaluate(() => (window as any).__omGame?.getState?.() ?? null).catch(() => null);
+            const w = pv.width, h = pv.height;
+            if (name === 'idle') {
+              await new Promise(resolve => setTimeout(resolve, 1100));
+            } else if (name === 'masher') {
+              for (let k = 0; k < 10; k += 1) {
+                const mx = Math.round(w * (0.2 + ((k * 37) % 60) / 100));
+                const my = Math.round(h * (0.3 + ((k * 29) % 45) / 100));
+                await p.mouse.click(mx, my).catch(() => {});
+                if (k % 3 === 0) await p.keyboard.press('Space').catch(() => {});
+                await new Promise(resolve => setTimeout(resolve, 55));
+              }
+            } else if (name === 'edge_sweeper') {
+              await p.mouse.move(10, Math.round(h * 0.5));
+              await p.mouse.down();
+              await p.mouse.move(w - 10, Math.round(h * 0.5), { steps: 6 });
+              await p.mouse.move(Math.round(w * 0.5), 24, { steps: 5 });
+              await p.mouse.move(Math.round(w * 0.5), h - 24, { steps: 5 });
+              await p.mouse.up();
+              await new Promise(resolve => setTimeout(resolve, 200));
+            } else {
+              await new Promise(resolve => setTimeout(resolve, 450));
+              await p.mouse.move(Math.round(w * 0.5), Math.round(h * 0.62));
+              await p.mouse.down();
+              await p.mouse.move(Math.round(w * 0.7), Math.round(h * 0.58), { steps: 4 });
+              await p.mouse.up();
+              await new Promise(resolve => setTimeout(resolve, 400));
+              await p.mouse.click(Math.round(w * 0.5), Math.round(h * 0.55));
+              await new Promise(resolve => setTimeout(resolve, 250));
+            }
+            const postState = await p.evaluate(() => (window as any).__omGame?.getState?.() ?? null).catch(() => null);
+            const overflowClean = await p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) <= innerWidth + 1).catch(() => true);
+            const finiteState = checkFinite(postState);
+            const responsive = name === 'hesitant'
+              ? (JSON.stringify(preState) !== JSON.stringify(postState) || Boolean(postState))
+              : undefined;
+            const passed = errs.length === 0 && finiteState && overflowClean && (responsive === undefined || responsive);
+            personas.push({
+              persona: name,
+              passed,
+              consoleErrors: errs.slice(0, 5),
+              finiteState,
+              overflowClean,
+              ...(responsive !== undefined ? { responsive } : {}),
+              detail: passed ? 'clean' : `errors=${errs.length}, finite=${finiteState}, overflowClean=${overflowClean}`,
+            });
+          } finally {
+            await ctx.close().catch(() => {});
+          }
+        }
+        return {
+          passedCount: personas.filter(p => p.passed).length,
+          totalCount: personas.length,
+          personas,
+        };
+      };
+
+      const containerAuditResult = !cover && !recording && expectations.containerAudit ? await runContainerAudit() : undefined;
+      const personaReportResult = !cover && !recording && expectations.personaAudit ? await runPersonaAudit() : undefined;
+
       const output=await Promise.all(pages.map(async(page,i)=>{
         const metrics=await page.evaluate('({...window.__openmotionGameProbe})') as {frames:number;roomJoined:boolean;playerCount:number};
+        const audioAudit: PlaytestAudioAudit | undefined = !cover && !recording && expectations.audioAudit
+          ? await page.evaluate(() => {
+            const p = (window as any).__openmotionAudioProbe ?? {};
+            const kit = (window as any).__omAudioKit?.getAudioHealth?.() ?? null;
+            const peakLinear = Math.max(Number(p.peakLinear) || 0, Number(kit?.peakLinear) || 0);
+            const peakDb = peakLinear > 1e-6 ? +(20 * Math.log10(peakLinear)).toFixed(2) : (kit?.peakDb ?? -120);
+            return {
+              contextsCreated: Math.max(Number(p.contextsCreated) || 0, Number(kit?.contextsCreated) || 0),
+              preGestureRunning: Boolean(p.preGestureRunning),
+              peakLinear: +peakLinear.toFixed(4),
+              peakDb,
+              clippedSamples: Math.max(Number(p.clippedSamples) || 0, Number(kit?.clippedSamples) || 0),
+              unlocked: Boolean(kit?.unlocked || (Number(p.contextsCreated) || 0) > 0),
+              muted: Boolean(kit?.muted),
+              bgmRunning: Boolean(kit?.bgmRunning),
+            };
+          }).catch(() => undefined)
+          : undefined;
         const authoritative=await readHook(page);
         const selfTests = cover ? null : await runSelfTests(page);
         const selected = await selectVisibleCaptureTarget(page);
@@ -2552,33 +3881,105 @@ server.listen(port, '127.0.0.1', () => {
         if (fallback) reports[i].captureRootFallback = true;
         const relative=recording?'trailer/recording-preview.png':cover?'assets/cover.png':`assets/playtests/${room}-${i+1}-${randomUUID()}.png`;
         const screenshotPath=await safeFile(dir,relative,true);await mkdir(path.dirname(screenshotPath),{recursive:true});
+        const stagedCoverPath = cover && !recording
+          ? path.join(path.dirname(screenshotPath), `.cover-capture-${randomUUID()}.png`)
+          : null;
+        const capturePath = stagedCoverPath ?? screenshotPath;
+        let promotedCover = false;
+        let finalBytes: Buffer;
+        let finalAnalysis: ReturnType<typeof analyzePngFrame>;
         try {
-          const originalStyle=await target.evaluate(element=>element.getAttribute('style'));
-          await target.evaluate(element=>{const style=(element as HTMLElement).style;Object.assign(style,{position:'fixed',left:'0',top:'0',width:'1280px',height:'720px',maxWidth:'none',maxHeight:'none',margin:'0',border:'0',padding:'0',transform:'none',boxSizing:'border-box'});});
-          await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
-          await target.screenshot({path:screenshotPath as `${string}.png`,type:'png'});
-          await target.evaluate((element,style)=>{if(style===null)element.removeAttribute('style');else element.setAttribute('style',style);},originalStyle);
+          try {
+            const originalStyle=await target.evaluate(element=>element.getAttribute('style'));
+            await target.evaluate((element,dims)=>{const style=(element as HTMLElement).style;Object.assign(style,{position:'fixed',left:'0',top:'0',width:`${dims.width}px`,height:`${dims.height}px`,maxWidth:'none',maxHeight:'none',margin:'0',border:'0',padding:'0',transform:'none',boxSizing:'border-box'});},{width:viewport.width,height:viewport.height});
+            await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+            await target.screenshot({path:capturePath as `${string}.png`,type:'png'});
+            await target.evaluate((element,style)=>{if(style===null)element.removeAttribute('style');else element.setAttribute('style',style);},originalStyle);
+          } finally {
+            await target.dispose();
+          }
+          finalBytes = await readFile(capturePath);
+          finalAnalysis = analyzePngFrame(finalBytes);
+          if (cover && !recording) {
+            if (finalAnalysis?.isBlank) {
+              const errSuffix = reports[i].consoleErrors.length ? ` Console/page errors: ${reports[i].consoleErrors.slice(0, 3).join('; ').slice(0, 400)}.` : '';
+              throw new GameError(`Cover capture failed: captured cover is blank/monochrome (${(finalAnalysis.dominantRatio * 100).toFixed(2)}% uniform ${finalAnalysis.dominantColor} at ${viewport.width}x${viewport.height}).${errSuffix}`, 422, 'GAME_BLANK_SCREEN', false);
+            }
+            assertGameCoverSize(gameCoverDimensions(finalBytes, '.png'), game.orientation ?? 'landscape');
+            if (stagedCoverPath) {
+              await rename(stagedCoverPath, screenshotPath);
+              promotedCover = true;
+            }
+          }
         } finally {
-          await target.dispose();
+          if (stagedCoverPath && !promotedCover) {
+            await rm(stagedCoverPath, { force: true }).catch(() => {});
+          }
+        }
+        const stateChanged = hasHookStateChanged(before[i], authoritative);
+        let frameDiff = initialFrames[i] && postInputFrames[i] ? comparePngFrames(initialFrames[i]!, postInputFrames[i]!) : null;
+        if (frameDiff && !frameDiff.hasVisualChange && initialFrames[i] && clientScreenshots[i].length > 0) {
+          const initialDecoded = decodePngPixels(initialFrames[i]!);
+          if (initialDecoded) {
+            for (const shot of clientScreenshots[i]) {
+              const midBytes = await readFile(shot.path).catch(() => null);
+              const midDiff = midBytes ? comparePngFrames(initialDecoded, midBytes) : null;
+              if (midDiff?.hasVisualChange) {
+                frameDiff = midDiff;
+                break;
+              }
+            }
+          }
+        }
+        const explicitInputsRun = Boolean(expectations.explicitScriptInputs?.[i]);
+        const visualCheck: PlaytestVisualCheck | undefined = finalAnalysis
+          ? {
+            blankScreen: finalAnalysis.isBlank,
+            dominantRatio: +finalAnalysis.dominantRatio.toFixed(4),
+            dominantColor: finalAnalysis.dominantColor,
+            hasVisualChange: frameDiff?.hasVisualChange ?? false,
+            changedPixels: frameDiff?.changedPixels ?? 0,
+            changedRatio: +(frameDiff?.changedRatio ?? 0).toFixed(4),
+            stateChanged,
+            explicitInputsRun,
+          }
+          : undefined;
+        const warnings: string[] = [];
+        if (!cover && !recording) {
+          if (reports[i].criticalAssetFailures.length > 0) {
+            const summary = reports[i].criticalAssetFailures.slice(0, 5).map(f => `${f.error} ${f.url}`).join('; ');
+            throw new GameError(`Playtest failed: critical same-origin asset(s) failed to load (${summary}). Screenshot: ${screenshotPath}`, 422, 'GAME_ASSET_LOAD_FAILED', false);
+          }
+          if (finalAnalysis?.isBlank) {
+            const errSuffix = reports[i].consoleErrors.length ? ` Console/page errors: ${reports[i].consoleErrors.slice(0, 3).join('; ').slice(0, 400)}.` : '';
+            throw new GameError(`Playtest failed: captured screen is blank/monochrome (${(finalAnalysis.dominantRatio * 100).toFixed(2)}% uniform ${finalAnalysis.dominantColor} at ${viewport.width}x${viewport.height}).${errSuffix} Screenshot: ${screenshotPath}`, 422, 'GAME_BLANK_SCREEN', false);
+          }
+          if (explicitInputsRun && !visualCheck?.hasVisualChange && !stateChanged) {
+            const errSuffix = reports[i].consoleErrors.length ? ` Console/page errors: ${reports[i].consoleErrors.slice(0, 3).join('; ').slice(0, 400)}.` : '';
+            throw new GameError(`Playtest failed: scripted inputs produced no visual pixel change and no __omGame state change at ${viewport.width}x${viewport.height}.${errSuffix} Screenshot: ${screenshotPath}`, 422, 'GAME_NO_VISUAL_RESPONSE', false);
+          }
+          if (!explicitInputsRun && !visualCheck?.hasVisualChange && !stateChanged) {
+            warnings.push('Screen is non-blank and remained visually static while no scripted inputs were run (expected for idle turn-based or menu-waiting games; supply scripted inputs to verify interactive response).');
+          }
         }
         let assertions:ReturnType<typeof gamePlaytestAssertions>=[];
         if(!cover){
           await page.setViewport({width:390,height:844,deviceScaleFactor:1});
           await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
           const mobile=await page.evaluate(()=>({width:innerWidth,height:innerHeight,scrollWidth:Math.max(document.documentElement.scrollWidth,document.body.scrollWidth),overflowElements:[...document.querySelectorAll('body > *')].filter(e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect();return s.display!=='none'&&s.visibility!=='hidden'&&r.width>0&&(r.left< -1||r.right>innerWidth+1);}).map(e=>e.id||e.tagName).slice(0,10)}));
-          assertions=gamePlaytestAssertions({before:before[i],after:authoritative,clients,script:scripts[i],mobile,movementThreshold:expectations.movementThreshold,expectedPhase:expectations.expectedPhase,autoJoin:game.multiplayer?reports[i].autoJoin:undefined,selfTests});
-          await page.setViewport({width:1280,height:720,deviceScaleFactor:1});
+          assertions=gamePlaytestAssertions({before:before[i],after:authoritative,clients,script:scripts[i],mobile,movementThreshold:expectations.movementThreshold,expectedPhase:expectations.expectedPhase,autoJoin:game.multiplayer?reports[i].autoJoin:undefined,selfTests,visualCheck,criticalAssetFailures:reports[i].criticalAssetFailures,containerAudit:i===0?containerAuditResult:undefined,audioAudit,personaReport:i===0?personaReportResult:undefined});
+          await page.setViewport(viewport);
         }
         let contactSheet: { path: string; legend: string; grid: { cols: number; rows: number } } | null = null;
         if (!cover && clientScreenshots[i].length >= 2) {
           const sheetRel = `assets/playtests/${room}-${i+1}-sheet-${randomUUID().slice(0,8)}.png`;
           const sheetPath = await safeFile(dir, sheetRel, true);
-          contactSheet = await buildPlaytestContactSheet(clientScreenshots[i], sheetPath);
+          contactSheet = await buildPlaytestContactSheet(clientScreenshots[i], sheetPath, { viewport });
         }
-        const { autoStartTimedOut, captureRootFallback, ...baseReport } = reports[i];
-        return {...baseReport,...(autoStartTimedOut?{autoStartTimedOut:true}:{}),...(captureRootFallback?{captureRootFallback:true}:{}),screenshotPath,...(clientScreenshots[i].length?{screenshots:clientScreenshots[i]}:{}),...(contactSheet?{contactSheetPath:contactSheet.path,contactSheetLegend:contactSheet.legend}:{}),...(selfTests!==null?{selfTests}:{}),authoritative,assertions,metrics:{fpsEstimate:+((metrics.frames-initial[i])*1000/Math.max(1,elapsed)).toFixed(1),roomJoined:metrics.roomJoined,playerCount:metrics.playerCount,frames:metrics.frames-initial[i]}};
+        const { autoStartTimedOut, captureRootFallback, criticalAssetFailures: _criticalAssetFailures, ...baseReport } = reports[i];
+        return {...baseReport,...(autoStartTimedOut?{autoStartTimedOut:true}:{}),...(captureRootFallback?{captureRootFallback:true}:{}),...(warnings.length?{warnings}:{}),...(visualCheck?{visualCheck}:{}),...(audioAudit?{audioAudit}:{}),screenshotPath,...(clientScreenshots[i].length?{screenshots:clientScreenshots[i]}:{}),...(contactSheet?{contactSheetPath:contactSheet.path,contactSheetLegend:contactSheet.legend}:{}),...(selfTests!==null?{selfTests}:{}),authoritative,assertions,metrics:{fpsEstimate:+((metrics.frames-initial[i])*1000/Math.max(1,elapsed)).toFixed(1),roomJoined:metrics.roomJoined,playerCount:metrics.playerCount,frames:metrics.frames-initial[i]}};
       }));
-      return {recordedClips,room,durationMs:Math.round(elapsed),clients:output,scope:'Each run has its own temporary room server; the room name does not attach to live user rooms. Isolated server-owned headless Chrome; canvas/root screenshots only; offline requests; no user profile. Client visibility is forced for concurrent rendering; background suspension is not tested. FPS is requestAnimationFrame pacing, not GPU performance acceptance.'};
+      return {recordedClips,recordedWithAudio,room,viewport:{width:viewport.width,height:viewport.height},durationMs:Math.round(elapsed),...(expectations.queryParams?.toString()?{query:expectations.queryParams.toString()}:{}),...(containerAuditResult?{containerAudit:containerAuditResult}:{}),...(personaReportResult?{personaReport:personaReportResult}:{}),clients:output,scope:'Each run has its own temporary room server; the room name does not attach to live user rooms. Isolated server-owned headless Chrome; canvas/root screenshots only; offline requests; no user profile. Client visibility is forced for concurrent rendering; background suspension is not tested unless containerAudit=true. FPS is requestAnimationFrame pacing, not GPU performance acceptance.'};
     } finally {
       try {
         try { if (browser) await browser.close(); } catch {}
@@ -2704,6 +4105,8 @@ export function gameProjectsFor(workspace: string, runtimeRoot?: string) {
   const key = path.resolve(workspace); if (!services.has(key)) services.set(key,new GameProjects(key));
   const service = services.get(key)!; if (runtimeRoot) service.runtimeRoot = runtimeRoot; return service;
 }
+/** Canonical lowercase non-playable auxiliary directories excluded from web exports and status downgrades on write. */
+const nonPlayableAuxiliaryPath = /^(?:trailer|design|exports|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$)/;
 /** publish/ holds this computer's publish records (WeChat AppID, preview code): never served, exported or remixed. */
 function isPublishRecord(relative: string) { return /^publish(?:\/|$)/i.test(path.posix.normalize(relative.replace(/\\/g, '/')).replace(/^(?:\.\/|\/)+/, '')); }
 
@@ -2720,7 +4123,7 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
       assertSinglePlayerAuthoring((await service.get(args.id)).multiplayer);
       return service.write(args.id,args.files);
     case 'capture_cover': return service.captureCover(args.id,args);
-    case 'trailer': if(args.action==='start')return service.startTrailer(args.id);if(args.action==='status')return service.trailer(args.id);throw new GameError('Trailer action must be start or status');
+    case 'trailer': if(args.action==='start')return service.startTrailer(args.id,{mode:args.mode});if(args.action==='status')return service.trailer(args.id);throw new GameError('Trailer action must be start or status');
     case 'simulate': return service.simulate(args.id,args);
     case 'playtest': return service.playtest(args.id,args);
     case 'update_meta': { const { id, ...patch } = args; return service.updateMeta(id,patch); }
@@ -2744,6 +4147,7 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
       }
     }
     case 'wechat': return (await import('./gateway/wechat-minigame.ts')).wechatMinigameFor(workspace).action(args);
+    case 'tune': return gameTuningStoreFor(service).toolAction(args);
     default: throw new GameError('Unknown game tool');
   }
 }
@@ -2783,7 +4187,6 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
     if (!parts.length) { if (req.method === 'GET') return json(200, await service.catalog()); if (req.method === 'POST') return json(201,await createSinglePlayerGame(service, await input(req, LIMIT))); }
     if (parts.length === 1 && parts[0] === 'external-feed' && req.method === 'GET') {
       const feed = await loadExternalPlayableFeed();
-      prewarmExternalCovers(feed);
       return json(200, feed);
     }
     if (parts.length === 2 && parts[0] === 'external-cover' && req.method === 'GET') {
@@ -2816,9 +4219,54 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
     }
     if (parts.length === 1) { if (req.method === 'GET') return json(200,await service.get(id)); if (req.method === 'DELETE') return json(200,await service.delete(id)); }
     if (action === 'trailer' && !rest.length && req.method==='GET')return json(200,await service.trailer(id));
+    if (action === 'tuning') {
+      const tuning = gameTuningStoreFor(service);
+      if (!rest.length && req.method === 'GET') return json(200, await tuning.get(id));
+      if (rest.length === 1 && rest[0] === 'draft' && (req.method === 'PUT' || req.method === 'POST')) {
+        const body = (await optionalJsonInput(req, 64 * 1024)) ?? {};
+        const result = await tuning.applyDraft(id, body as Parameters<typeof tuning.applyDraft>[1]);
+        return json(200, result.state);
+      }
+      if (rest.length === 1 && rest[0] === 'presets' && req.method === 'POST') {
+        const body = (await optionalJsonInput(req, 64 * 1024)) ?? {};
+        const result = await tuning.proposePresets(id, body as Parameters<typeof tuning.proposePresets>[1]);
+        return json(200, result.state);
+      }
+      if (rest.length === 1 && rest[0] === 'reset' && req.method === 'POST') {
+        return json(200, await tuning.resetDraft(id));
+      }
+      if (rest.length === 1 && rest[0] === 'commit' && req.method === 'POST') {
+        const body = (await optionalJsonInput(req, 64 * 1024)) ?? {};
+        const result = await tuning.commit(id, body as Parameters<typeof tuning.commit>[1]);
+        return json(200, result.state);
+      }
+    }
     if (action === 'handoff' && !rest.length && req.method==='GET')return json(200,await service.handoff(id));
     if (action === 'files' && !rest.length && req.method==='GET')return json(200,{ files: (await service.detail(id)).files });
     if (action === 'export' && !rest.length && req.method === 'GET') {
+      const format = url.searchParams.get('format') as GameChannelExportFormat | null;
+      if (format && format !== 'zip') {
+        const exported = await service.exportChannel(id, {
+          format,
+          network: url.searchParams.get('network') ?? undefined,
+          ios: url.searchParams.get('ios') ?? undefined,
+          android: url.searchParams.get('android') ?? undefined,
+          lang: url.searchParams.get('lang') ?? undefined,
+          difficulty: url.searchParams.get('difficulty') ?? undefined,
+          ctaText: url.searchParams.get('ctaText') ?? undefined,
+          mode: url.searchParams.get('mode') ?? undefined,
+        });
+        res.writeHead(200, {
+          'Content-Type': exported.mimeType,
+          'Content-Length': exported.data.length,
+          'Content-Disposition': attachmentDisposition(exported.fileName, `${id}.${exported.mimeType.includes('zip') ? 'zip' : 'html'}`),
+          'X-OpenMotion-Export-Passed': exported.passed ? 'true' : 'false',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end(exported.data);
+        return true;
+      }
       const archive = await service.exportZip(id);
       res.writeHead(200, {
         'Content-Type': 'application/zip',
@@ -2928,8 +4376,8 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
     return json(404,{ error:'Unknown game endpoint' });
   } catch (e) {
     return json(
-      e instanceof GameError ? e.status : (e as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 400,
-      { error: (e as Error).message, ...(e instanceof GameError && e.code ? { code: e.code } : {}) },
+      e instanceof GameError || e instanceof GameTuningError ? e.status : (e as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 400,
+      { error: (e as Error).message, ...((e instanceof GameError || e instanceof GameTuningError) && e.code ? { code: e.code } : {}) },
     );
   }
 }

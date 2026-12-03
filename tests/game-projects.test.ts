@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createServer, request } from 'node:http';
 import { once } from 'node:events';
 import vm from 'node:vm';
-import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableFeed, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml } from '../game-projects.ts';
+import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableFeed, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml, inspectPublishPortability } from '../game-projects.ts';
 import { readCachedWebPublishShareStats } from '../gateway/web-publish.ts';
 import { gameTools } from '../shared/game-tools.ts';
 import { normalizeToolInput, phase1Tools, validateInput } from '../shared/phase1-tools.ts';
@@ -184,7 +184,8 @@ test('multiplayer validation, determinism, contract errors, CDN rules and public
 }));
 
 test('MCP game tools author single-player games and preserve access to existing multiplayer games',()=>fixture(async(service,workspace)=>{
-  assert.equal(gameTools.length,13);
+  assert.equal(gameTools.length,14);
+  assert.ok(gameTools.some(tool=>tool.name==='openmotion_game_tune'));
   for(const tool of gameTools) assert.match(tool.title,/^OpenMotion · /);
   validateInput(gameTools[0].inputSchema,brief);
   validateInput(gameTools[0].inputSchema,{prompt:brief.prompt});
@@ -917,7 +918,7 @@ test('headless capture reaches a playable canvas while background polling remain
     {path:'index.html',content:'<!doctype html><canvas id="game" width="1280" height="720"></canvas><script src="./client.js"></script>'},
     {path:'client.js',content:`const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');let heartbeats=0;
       window.__omGame={getState:()=>({running:true,heartbeats})};
-      function frame(){ctx.fillStyle='#246';ctx.fillRect(0,0,canvas.width,canvas.height);requestAnimationFrame(frame);}frame();
+      function frame(){ctx.fillStyle='#246';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#fbbf24';ctx.fillRect(240,180,320,240);requestAnimationFrame(frame);}frame();
       setInterval(()=>fetch('./heartbeat.txt?tick='+Date.now()).then(response=>{if(response.ok)heartbeats++;}).catch(()=>{}),100);`},
     {path:'heartbeat.txt',content:'alive'},
   ]);
@@ -1219,7 +1220,7 @@ test('actual headless join probe observes sockets and authoritative hooks withou
     assert.equal(window.__openmotionGameProbe.roomJoined,true);assert.equal(window.__openmotionGameProbe.joinedAtMs,420);
     now=6000;frames.shift()!();assert.equal(window.__openmotionGameProbe.joinedAtMs,420);
   }
-  assert(source.indexOf('const autoJoin=await page.evaluate')<source.indexOf('startGameBrowserPage(page, !!recording)'));
+  assert(source.indexOf('const autoJoin=await page.evaluate')<source.indexOf('startGameBrowserPage(page, !!recording'));
 });
 
 test('basic multiplayer starter auto-joins a generated room and exposes copy/start without room inputs',()=>fixture(async(service)=>{
@@ -1449,6 +1450,8 @@ test('headless playtest loads workspace asset versions via GET, HEAD, Range and 
   const {game}=await service.create(brief);
   await service.write(game.id,[{path:'index.html',content:`<!doctype html><canvas id="game" width="1280" height="720"></canvas>
     <script>
+      const g = document.getElementById('game').getContext('2d');
+      g.fillStyle = '#0f172a'; g.fillRect(0, 0, 1280, 720); g.fillStyle = '#38bdf8'; g.fillRect(200, 160, 400, 280);
       let state = null;
       window.__omGame = {getState: () => state};
       (async () => {
@@ -1479,6 +1482,8 @@ test('headless playtest lets native dialog form close modals while form-action n
   await service.write(game.id,[{path:'index.html',content:`<!doctype html><canvas id="game" width="640" height="360"></canvas>
     <dialog id="rules"><form method="dialog"><button id="close-btn">×</button></form></dialog>
     <script>
+      const g = document.getElementById('game').getContext('2d');
+      g.fillStyle = '#0f172a'; g.fillRect(0, 0, 640, 360); g.fillStyle = '#22c55e'; g.fillRect(100, 80, 220, 140);
       const d = document.getElementById('rules');
       d.showModal();
       const opened = d.open;
@@ -1493,6 +1498,8 @@ test('headless playtest lets native dialog form close modals while form-action n
   await service.write(game.id,[{path:'index.html',content:`<!doctype html><canvas id="game" width="640" height="360"></canvas>
     <form id="ext" action="https://example.com/collect" method="post"><button id="send">Send</button></form>
     <script>
+      const g = document.getElementById('game').getContext('2d');
+      g.fillStyle = '#0f172a'; g.fillRect(0, 0, 640, 360); g.fillStyle = '#f97316'; g.fillRect(100, 80, 220, 140);
       let blockedDirective = null;
       document.addEventListener('securitypolicyviolation', e => { blockedDirective = e.effectiveDirective; });
       document.getElementById('send').click();
@@ -2363,6 +2370,7 @@ test('GET /api/games/external-feed and /motion-api/games/external-feed serve ver
       assert.match(game.embedUrl, /^https:\/\//);
     }
     assert.doesNotMatch(body, /gamemonetize|gamepix|crazygames|poki\.com|wgplayground/i);
+    assert.doesNotMatch(body, /steal-an-egg|ride-your-pet/i);
   }
 
   let coverStatus = 0;
@@ -2466,3 +2474,177 @@ test('external feed negative-caches an unreachable OPENGAME_EXTERNAL_FEED_URL an
     else process.env.OPENGAME_EXTERNAL_FEED_URL = previousUrl;
   }
 });
+
+test('inspectPublishPortability catches dynamic asset concatenation, startsWith("/") guards, and hidden DOM <img> canvas sprites', () => {
+  // 1. Dynamic /motion-api/assets/ concatenation -> error diagnostic
+  const concatRes = inspectPublishPortability(
+    new Map([['client.js', 'const u = `/motion-api/assets/${id}/versions/${ver}/media`;']]),
+    '<!doctype html><canvas id="c"></canvas>',
+  );
+  assert.equal(concatRes.diagnostics.length, 1);
+  assert.match(concatRes.diagnostics[0].message, /Dynamic concatenation/);
+
+  // 2. Prefix guard startsWith('/') on asset URL -> warning
+  const prefixRes = inspectPublishPortability(
+    new Map([['client.js', 'const ASSETS={bg:"/motion-api/assets/a/versions/b/media"}; function load(src){ const i=new Image(); if(src.startsWith("/")) i.src=src; return i; }']]),
+    '<!doctype html><canvas id="c"></canvas>',
+  );
+  assert.equal(prefixRes.diagnostics.length, 0);
+  assert.equal(prefixRes.warnings.length, 1);
+  assert.match(prefixRes.warnings[0], /startsWith\('\/'\)/);
+
+  // 3. Hidden DOM <img> reused for canvas drawImage (including inside full <html><body><main> nesting) -> warning; attribute values containing "hidden" do NOT false-flag
+  const hiddenImgRes = inspectPublishPortability(
+    new Map([['client.js', 'const pup = document.getElementById("mascot"); pup.src = assets.pup; ctx.drawImage(pup, 0, 0);']]),
+    '<!doctype html><html><head><title>t</title></head><body><main><canvas id="board"></canvas><div id="end" hidden><div class="inner"><img id="mascot" alt=""></div></div></main></body></html>',
+  );
+  assert.equal(hiddenImgRes.diagnostics.length, 0);
+  assert.equal(hiddenImgRes.warnings.length, 1);
+  assert.match(hiddenImgRes.warnings[0], /hidden DOM <img id="mascot">/);
+
+  const visibleClassImgRes = inspectPublishPortability(
+    new Map([['client.js', 'const logo = document.getElementById("logo"); ctx.drawImage(logo, 0, 0);']]),
+    '<!doctype html><html><body><canvas id="board"></canvas><div class="hidden-xs" data-state="hidden"><img class="hidden-sm" alt="hidden badge" id="logo"></div></body></html>',
+  );
+  assert.equal(visibleClassImgRes.diagnostics.length, 0);
+  assert.equal(visibleClassImgRes.warnings.length, 0);
+
+  // 4. Form submit handler / non-dialog submit button (explicit or implicit) -> diagnostic; <form method="dialog"> / method=dialog allowed consistently
+  const formRes = inspectPublishPortability(
+    new Map([['client.js', 'document.addEventListener("submit", e => { e.preventDefault(); start(); });']]),
+    '<!doctype html><form id="seed"><button id="start" type="submit">Start</button></form>',
+  );
+  assert.equal(formRes.diagnostics.length, 2);
+  assert.match(formRes.diagnostics[0].message, /allow-forms/);
+  assert.match(formRes.diagnostics[1].message, /allow-forms/);
+
+  const implicitSubmitRes = inspectPublishPortability(
+    new Map([['client.js', 'console.log("ok");']]),
+    '<!doctype html><form id="seed"><button id="start">Start</button></form>',
+  );
+  assert.equal(implicitSubmitRes.diagnostics.length, 1);
+  assert.match(implicitSubmitRes.diagnostics[0].message, /allow-forms/);
+
+  const dialogFormRes = inspectPublishPortability(
+    new Map([['client.js', 'document.querySelector("#start").addEventListener("click", () => start());']]),
+    '<!doctype html><form id="inert"><button type="button">No-op</button></form><dialog><form method="dialog"><button type="submit">Close</button></form></dialog><button id="start" type="button">Start</button>',
+  );
+  assert.equal(dialogFormRes.diagnostics.length, 0);
+
+  const unquotedDialogSubmitRes = inspectPublishPortability(
+    new Map([['client.js', 'document.querySelector("form").addEventListener("submit", () => logClose());']]),
+    '<!doctype html><dialog><form method=dialog onsubmit="void 0"><button type=submit>Close</button></form></dialog>',
+  );
+  assert.equal(unquotedDialogSubmitRes.diagnostics.length, 0);
+
+  // 5. Clean literal URL + if (url) + offscreen new Image() -> 0 errors, 0 warnings
+  const cleanRes = inspectPublishPortability(
+    new Map([['client.js', 'const ASSETS={bg:"/motion-api/assets/a/versions/b/media"}; const img=new Image(); if(ASSETS.bg) img.src=ASSETS.bg; ctx.drawImage(img,0,0);']]),
+    '<!doctype html><canvas id="board"></canvas>',
+  );
+  assert.equal(cleanRes.diagnostics.length, 0);
+  assert.equal(cleanRes.warnings.length, 0);
+});
+
+test('validate surfaces cloud-publish portability hazards as warnings without blocking local publish', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'openmotion-portability-local-'));
+  try {
+    const games = new GameProjects(dir);
+    const { game } = await games.create({ prompt: 'Local form test', genre: 'casual', style: 'pixel', setting: 'modern', multiplayer: false });
+    await games.write(game.id, [
+      { path: 'index.html', content: '<!doctype html><canvas id="c"></canvas><form id="f"><button type="submit">Go</button></form><script type="module" src="./client.js"></script>' },
+      { path: 'client.js', content: 'document.getElementById("f").addEventListener("submit", e => e.preventDefault());' },
+    ]);
+    const validation = await games.validate(game.id);
+    assert.equal(validation.passed, true);
+    assert.ok(validation.warnings.some(w => /Cloud-publish portability warning in index\.html:.*allow-forms/.test(w)));
+    assert.ok(validation.warnings.some(w => /Cloud-publish portability warning in client\.js:.*allow-forms/.test(w)));
+    const published = await games.publish(game.id);
+    assert.equal(published.game.status, 'published');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('writing non-playable auxiliary files preserves ready/published status and pristine template copy flag', () => fixture(async service => {
+  const { game } = await service.create({
+    prompt: 'Arcade rhythm tapper',
+    genre: 'casual',
+    style: 'pixel',
+    setting: 'retro',
+    multiplayer: false,
+  });
+  await service.status(game.id, 'ready');
+
+  // Writing WeChat port and design/playtest auxiliary files on a ready game must not downgrade it to building.
+  await service.write(game.id, [
+    { path: 'wechat-minigame/game.js', content: 'console.log("wx");' },
+    { path: 'wechat-minigame/port-report.json', content: '{"smokeTest":"passed"}' },
+    { path: 'design/notes.md', content: '# Notes' },
+    { path: 'assets/playtests/summary.json', content: '{"ok":true}' },
+    { path: 'assets-raw/brief.txt', content: 'brief' },
+  ]);
+  assert.equal((await service.get(game.id)).status, 'ready');
+
+  // Same for a published game: canonical lowercase auxiliary writes preserve published status.
+  await service.publish(game.id);
+  assert.equal((await service.get(game.id)).status, 'published');
+  await service.write(game.id, [
+    { path: 'wechat-minigame/game.json', content: '{"deviceOrientation":"portrait"}' },
+  ]);
+  assert.equal((await service.get(game.id)).status, 'published');
+
+  // Private local publish records under publish/ cannot be written via writeSourceFiles.
+  await assert.rejects(
+    service.write(game.id, [{ path: 'publish/wechat.json', content: '{"appid":"wx1234567890abcdef"}' }]),
+    /Only game text source may be written/,
+  );
+  assert.equal((await service.get(game.id)).status, 'published');
+
+  // Non-canonical case variants (which create distinct directories on case-sensitive Linux filesystems) still downgrade status.
+  await service.write(game.id, [
+    { path: 'WECHAT-MINIGAME/Helper.js', content: 'export const ok = true;' },
+  ]);
+  assert.equal((await service.get(game.id)).status, 'building');
+  await service.status(game.id, 'ready');
+  await service.publish(game.id);
+
+  // A prefix-lookalike directory outside the auxiliary allowlist still downgrades status to building.
+  await service.write(game.id, [
+    { path: 'wechat-minigame-extra/helper.js', content: 'export const x = 1;' },
+  ]);
+  assert.equal((await service.get(game.id)).status, 'building');
+
+  // A mixed batch containing both auxiliary and playable files still downgrades status to building.
+  await service.status(game.id, 'ready');
+  await service.write(game.id, [
+    { path: 'wechat-minigame/game.js', content: 'console.log("wx2");' },
+    { path: 'index.html', content: '<!doctype html><title>Updated</title>' },
+  ]);
+  assert.equal((await service.get(game.id)).status, 'building');
+
+  // Auxiliary writes on a pristine built-in template copy keep pristineTemplateCopy intact, while playable edits clear it.
+  const templateDir = path.join(service.templates, 'aux-pristine-tpl');
+  await mkdir(templateDir, { recursive: true });
+  await writeFile(path.join(templateDir, 'game.json'), JSON.stringify({
+    ...game,
+    id: 'aux-pristine-tpl',
+    title: 'Pristine Template',
+    status: 'ready',
+    source: 'template',
+    cover: null,
+  }));
+  await writeFile(path.join(templateDir, 'index.html'), '<!doctype html><title>Pristine</title>');
+  const remixed = await service.remix('aux-pristine-tpl');
+  assert.match((await service.handoff(remixed.game.id)).agentInstruction, /deliver immediately with zero rebuild/);
+
+  await service.write(remixed.game.id, [
+    { path: 'wechat-minigame/game.js', content: 'console.log("wx");' },
+  ]);
+  assert.match((await service.handoff(remixed.game.id)).agentInstruction, /deliver immediately with zero rebuild/);
+
+  await service.write(remixed.game.id, [
+    { path: 'index.html', content: '<!doctype html><title>Edited</title>' },
+  ]);
+  assert.doesNotMatch((await service.handoff(remixed.game.id)).agentInstruction, /deliver immediately with zero rebuild/);
+}));

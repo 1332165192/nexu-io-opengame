@@ -7,12 +7,16 @@
  * packages, and WeChat local-service actions (gateway/wechat-minigame.ts).
  */
 import { useSyncExternalStore } from 'react';
+import type { AccountSummary } from '../../../../shared/provider-directory';
 import { buildPlatformPackage, buildPlayablePackage, formatBytes, gameSlug, taptapFolderName, type GamePackageResult, type GamePackageTarget } from './gamePackage';
 import { buildTaptapStoreArt } from './taptapStoreArt';
+import { webPublishErrorKind } from '../../components/webPublishClient';
 import { describeLinkError, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishDevToolId } from './devTools';
 import { sessionPublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
 import { playableNetwork, type PlayableNetworkId } from './playableNetworks';
+import { publishAccountAttribution } from '../../motion/pageTracking';
+import { newTrackingId, send } from '../../motion/reporting';
 import { queueSuperAgentHandoff } from '../../motion/superAgentHandoff';
 import type { SuperAgentArtifact } from '../../../../shared/super-agent';
 import { startBackgroundSuperAgentTask } from '../backgroundSuperAgentTask';
@@ -20,6 +24,7 @@ import { deleteSuperAgentChat, getSuperAgentChat, SILENT_PUBLISH_CHAT_PREFIX, st
 import { wechatClient, wechatSizeIssue, type WechatConfirmStepKey, type WechatPublishStatus } from './wechatClient';
 import { readLocale, translate } from '../../i18n/I18n';
 import wechatPortGuide from '../../../../skills/openmotion-game/references/wechat-minigame-port.md?raw';
+import { registerGamePublishLifecycle } from './gamePublishLifecycle';
 
 export type GamePublishView = 'list' | 'step' | 'result';
 
@@ -114,6 +119,11 @@ export interface GamePublishSession {
   published: GamePublishPlatformId[];
   /** Developer tool the user must confirm before the platform steps. */
   toolCheck?: { toolId: GamePublishDevToolId; state: 'checking' | 'missing' | 'ok'; path?: string };
+  /**
+   * TapTap: the Agent publishes in the conversation, but only after the user confirms it in the panel.
+   * 'pending' shows the confirmation card; 'declined' means the user is only reading the steps.
+   */
+  agentOffer?: 'pending' | 'declined';
   package?: GamePublishPackageState;
   wechat?: GamePublishWechatState;
 }
@@ -455,7 +465,11 @@ export const gamePublishActions = {
     update(artifactId, { linkToo: false, linkDeferred: false, linkError: undefined });
   },
   /** Publishes (or resumes) the game on OpenDesign Cloud, the same way the toolbar Share button does. */
-  async publishLink(artifactId: string, deployMode: 'publish' | 'resume' = 'publish'): Promise<void> {
+  async publishLink(
+    artifactId: string,
+    deployMode: 'publish' | 'resume' = 'publish',
+    options?: { accountState?: AccountSummary['state'] },
+  ): Promise<void> {
     const session = sessions.get(artifactId);
     if (!session || session.linkPublishing) return;
     if (!session.link) {
@@ -467,9 +481,25 @@ export const gamePublishActions = {
     try {
       const { url } = await publishGameLink(session.link, deployMode);
       update(artifactId, { linkUrl: url, linkPublishing: false });
+      send('web_publish_result', {
+        publish_target: 'game',
+        action: deployMode,
+        outcome: 'success',
+        copied: false,
+        publish_attempt_id: newTrackingId(),
+        ...publishAccountAttribution(options?.accountState ?? 'signed-in'),
+      });
     } catch (error) {
       const linkError = describeLinkError(error);
       update(artifactId, { linkPublishing: false, linkError });
+      send('web_publish_result', {
+        publish_target: 'game',
+        action: deployMode,
+        outcome: 'failure',
+        error_kind: webPublishErrorKind(error),
+        publish_attempt_id: newTrackingId(),
+        ...publishAccountAttribution(options?.accountState ?? (linkError.authRequired ? 'signed-out' : undefined)),
+      });
     }
   },
   choose(artifactId: string, platformId: GamePublishPlatformId, options?: GamePublishChooseOptions) {
@@ -492,6 +522,7 @@ export const gamePublishActions = {
       view: 'step',
       stepProblem: undefined,
       toolCheck: undefined,
+      agentOffer: undefined,
       package: undefined,
       status: WAITING,
       linkDeferred: Boolean(options?.deferLink),
@@ -509,9 +540,10 @@ export const gamePublishActions = {
       return;
     }
     if (platform.id === 'taptap') {
-      // The Agent publishes with TapTap's CLI in the conversation; the panel keeps the same steps for reference.
+      // The Agent publishes with TapTap's CLI in the conversation, but choosing the card must not send anything by
+      // itself: the panel first shows what the Agent will do and waits for the user to confirm (confirmAgentHandoff).
       enterStep(artifactId, platform, 0);
-      gamePublishActions.startTaptapAgent(artifactId);
+      update(artifactId, { agentOffer: 'pending' });
       return;
     }
     if (platform.devTool) {
@@ -741,12 +773,31 @@ export const gamePublishActions = {
       void gamePublishActions.buildPackage(artifactId);
     }
   },
+  /** TapTap: the user confirmed the card's offer, so the Agent starts publishing in the conversation. */
+  confirmAgentHandoff(artifactId: string) {
+    const session = sessions.get(artifactId);
+    if (!session || session.platformId !== 'taptap' || session.agentOffer !== 'pending') return;
+    update(artifactId, { agentOffer: undefined });
+    gamePublishActions.startTaptapAgent(artifactId);
+  },
+  /** TapTap: the user only wants to read the steps. Nothing is sent to the conversation. */
+  declineAgentHandoff(artifactId: string) {
+    const session = sessions.get(artifactId);
+    if (!session || session.platformId !== 'taptap' || session.agentOffer !== 'pending') return;
+    update(artifactId, { agentOffer: 'declined' });
+  },
+  /** TapTap: show the confirmation card again after the user declined it. */
+  offerAgentHandoff(artifactId: string) {
+    const session = sessions.get(artifactId);
+    if (!session || session.platformId !== 'taptap' || session.agentOffer !== 'declined') return;
+    update(artifactId, { agentOffer: 'pending' });
+  },
   /**
-   * TapTap: choosing the card hands the whole publish to the Agent in the game's conversation (a new one when the
+   * TapTap: confirming the card's offer hands the whole publish to the Agent in the game's conversation (a new one when the
    * game has none). The Agent follows skills/openmotion-game/references/taptap-h5-publish.md with TapTap's official
    * CLI: installs it, sends the sign-in link, creates the game, builds and uploads the H5 package, binds it and fills
-   * the store fields. Each explicit choice of the card hands off again, so a failed send can be retried by choosing
-   * TapTap once more (the handoff queue reports no delivery result).
+   * the store fields. Each confirmation hands off again, so a failed send can be retried by choosing
+   * TapTap and confirming once more (the handoff queue reports no delivery result).
    */
   startTaptapAgent(artifactId: string) {
     const session = sessions.get(artifactId);
@@ -757,7 +808,7 @@ export const gamePublishActions = {
     const gameUrl = `${origin}/motion-api/games/${encodeURIComponent(session.gameId)}`;
     const orientation = session.orientation === 'landscape' ? '0 (landscape)' : session.orientation === 'portrait' ? '1 (portrait)' : 'unknown: ask the user or check the game';
     const landscapeShots = 'one openmotion_game_playtest whose script captures 3 clearly different moments (1280 × 720 each, under 2 MB)';
-    const portraitShots = 'the playtest only shoots landscape 1280 × 720, so ask the user to take 3 portrait screenshots in the preview, each at least 720 × 1280 and under 2 MB, and tell you where they are; check their size and file size, and copy them into the taptap-cli folder as screenshot-1 … screenshot-3 like the playtest frames';
+    const portraitShots = 'one openmotion_game_playtest whose script captures 3 clearly different moments (720 × 1280 each, under 2 MB)';
     update(artifactId, { status: { tone: 'running', key: 'The Agent is guiding you in the conversation' } });
     queueSuperAgentHandoff({
       prompt: say('Publish “{title}” to TapTap', { title: session.gameTitle }),
@@ -1303,6 +1354,15 @@ export function useGamePublishSession(artifactId: string | null | undefined): Ga
 
 export function gamePublishSessionFor(artifactId: string): GamePublishSession | undefined { return sessions.get(artifactId); }
 
+registerGamePublishLifecycle({
+  close: artifactId => gamePublishActions.close(artifactId),
+  unbindChat: chatId => gamePublishActions.unbindChat(chatId),
+  bindChatIfUnbound: (artifactId, chatId) => {
+    const publish = sessions.get(artifactId);
+    if (publish && !publish.chatId) gamePublishActions.bindChat(artifactId, chatId);
+  },
+});
+
 /** Test helper. */
 export function resetGamePublishStore() {
   for (const key of [...autoFixCleanups.keys()]) cancelAutoFix(key);
@@ -1313,13 +1373,34 @@ export function resetGamePublishStore() {
 }
 
 /** Copies the published link and reports the real outcome. */
-export async function copyGamePublishLink(url: string | undefined, notify: ((message: string, tone?: 'info' | 'error') => void) | undefined, t: (key: string) => string) {
+export async function copyGamePublishLink(
+  url: string | undefined,
+  notify: ((message: string, tone?: 'info' | 'error') => void) | undefined,
+  t: (key: string) => string,
+  accountState?: AccountSummary['state'],
+) {
   if (!url) return;
   const full = /^https?:\/\//i.test(url) ? url : `https://${url}`;
   try {
     await navigator.clipboard.writeText(full);
     notify?.(t('Link copied'));
+    send('web_publish_result', {
+      publish_target: 'game',
+      action: 'copy_link',
+      outcome: 'success',
+      copied: true,
+      publish_attempt_id: newTrackingId(),
+      ...publishAccountAttribution(accountState),
+    });
   } catch {
     notify?.(t('Could not copy the link'), 'error');
+    send('web_publish_result', {
+      publish_target: 'game',
+      action: 'copy_link',
+      outcome: 'failure',
+      copied: false,
+      publish_attempt_id: newTrackingId(),
+      ...publishAccountAttribution(accountState),
+    });
   }
 }

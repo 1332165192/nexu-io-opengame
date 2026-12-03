@@ -5,6 +5,7 @@ import { projectArchive } from './project-archive.ts';
 import { isFontFilePath } from './shared/import-font.ts';
 import { publicToolName, legacyToolName, publicToolResult } from './shared/public-names.mjs';
 import { requireNativeRuntime } from './scripts/npm-runtime.mjs';
+import { isStaticImageOrGlbFilename } from './gateway/asset-probe.ts';
 import { recordDiagnostic } from './scripts/diagnostics.mjs';
 import { mediaUse, type McpChannel } from './gateway/media-use.ts';
 import { assetOperation } from './gateway/asset-operations.ts';
@@ -30,7 +31,7 @@ import { explorePreview, templateLibraryPreview, providerSettingsPreview } from 
 import { phase1Tools, validateInput, normalizeToolInput } from './shared/phase1-tools.ts';
 import { atomicJson, jsonFile, ProjectVersions, recoverProjectTransactions } from './phase1-versions.ts';
 import type { ContentVersion } from './phase1-versions.ts';
-import { trackPhase1Result, trackingError, type OmTracking } from './shared/tracking.ts';
+import { mapKernelPhase1Tracking, trackPhase1Result, trackingError, type OmTracking } from './shared/tracking.ts';
 import type { HostContext } from './tracking/host.ts';
 import { WorkRounds } from './inline-video.ts';
 
@@ -102,8 +103,36 @@ export class Phase1Service {
   /** Parallel thin entry for OpenDesign Kernel v2 (15 O(1) tools) calling Domain Services directly. */
   async callKernel(name: string, args: any, host?: HostContext, options?: KernelDispatchOptions) {
     try {
-      return await dispatchKernelTool(this, name, args, { ...options, host });
+      const result = await dispatchKernelTool(this, name, args, { ...options, host });
+      const mapped = mapKernelPhase1Tracking(name, args, result);
+      if (mapped) {
+        if (mapped.name === 'motion_restore_version' && mapped.args?.projectId) {
+          this.restoreErrors.delete(mapped.args.projectId);
+        }
+        trackPhase1Result(this.context.tracking, mapped.name, mapped.args, result, undefined, host);
+      }
+      return result;
     } catch (error) {
+      let isMotionExportCancel = false;
+      if (name === 'opendesign_job_write' && args?.action === 'cancel' && args?.studio !== 'motion' && typeof args?.jobId === 'string') {
+        const maybeExport = await this.store.job(args.jobId).catch(() => null);
+        isMotionExportCancel = Boolean(maybeExport);
+      }
+      const mapped = mapKernelPhase1Tracking(name, args, undefined, { isMotionExportCancel });
+      if (mapped) {
+        if (mapped.name === 'motion_restore_version' && errorText(error).startsWith('VERSION_NOT_RESTORABLE:') && mapped.args?.projectId) {
+          this.restoreErrors.set(mapped.args.projectId, { requestId: mapped.args.requestId, message: errorText(error) });
+        }
+        trackPhase1Result(this.context.tracking, mapped.name, mapped.args, undefined, error, host);
+        const workId = mapped.args?.workId;
+        if (this.context.tracking && workId && mapped.name !== 'motion_export_cancel') {
+          const work = await this.workRounds.get(mapped.args.projectId, workId).catch(() => null);
+          this.context.tracking.track('host_run_failed', { run_id: workId, task_type: work?.mode ?? 'modify', error_code: trackingError(error), stage: name }, undefined, undefined, host);
+          if (work?.state === 'failed') {
+            this.context.tracking.track('host_state_changed', { run_id: workId, sequence: 2, state: 'failed', phase: name }, undefined, undefined, host);
+          }
+        }
+      }
       await recordDiagnostic(this.store.directory, {
         kind: 'mcp_failure', tool: name, requestId: args?.requestId,
         projectId: args?.projectId, message: errorText(error), stack: error instanceof Error ? error.stack : undefined,
@@ -112,7 +141,7 @@ export class Phase1Service {
     }
   }
 
-  async call(name: string, args: any, host?: HostContext, options?: { attributeEntry?: boolean; channel?: 'gui' | 'mcp'; mcpChannel?: McpChannel; emitUpgradeLinkResult?: boolean }) {
+  async call(name: string, args: any, host?: HostContext, options?: { attributeEntry?: boolean; channel?: 'gui' | 'mcp'; mcpChannel?: McpChannel; emitUpgradeLinkResult?: boolean; signal?: AbortSignal }) {
     const requestedName = publicToolName(name);
     name = legacyToolName(name);
     try {
@@ -140,7 +169,7 @@ export class Phase1Service {
     }
   }
 
-  private async invoke(name: string, args: any, host?: HostContext, requestedName = publicToolName(name), options?: { attributeEntry?: boolean; channel?: 'gui' | 'mcp'; mcpChannel?: McpChannel; emitUpgradeLinkResult?: boolean }) {
+  private async invoke(name: string, args: any, host?: HostContext, requestedName = publicToolName(name), options?: { attributeEntry?: boolean; channel?: 'gui' | 'mcp'; mcpChannel?: McpChannel; emitUpgradeLinkResult?: boolean; signal?: AbortSignal }) {
     const definition = phase1Tools.find(tool => tool.name === requestedName);
     if (!definition) throw new Error('MCP_TOOL_NOT_EXPOSED: ' + name);
     args = normalizeToolInput(definition.inputSchema, args);
@@ -163,8 +192,12 @@ export class Phase1Service {
     if (name === 'motion_list_skills') return templateCatalogFor(this.store.directory).skillIndex();
     if (name === 'motion_get_skill') return templateCatalogFor(this.store.directory).skillDetail(args.skillId);
     if (name === 'motion_get_project' && !args.projectId) return this.dispatch(name, args, host);
+    // Read-only batch job waits must never hold the serialized project transaction queue while sleeping.
+    if ((name === 'motion_assets' || name === 'motion_job_manage') && args.action === 'wait_all') {
+      return this.dispatch(name, args, host, options?.channel ?? 'mcp', options?.mcpChannel ?? 'mcp_stdio', options?.emitUpgradeLinkResult ?? true, options?.signal);
+    }
     return this.runSerialized(async () => {
-      const result = await this.dispatch(name, args, host, options?.channel ?? 'mcp', options?.mcpChannel ?? 'mcp_stdio', options?.emitUpgradeLinkResult ?? true);
+      const result = await this.dispatch(name, args, host, options?.channel ?? 'mcp', options?.mcpChannel ?? 'mcp_stdio', options?.emitUpgradeLinkResult ?? true, options?.signal);
       if (name === 'motion_edit_project' || name === 'motion_restore_version') {
         const owner = this.store.projectCatalog().sessions!.find(session => session.artifacts.some(artifact => artifact.projectId === args.projectId))!;
         result.previewHandoff = motionPreviewHandoff(this.context.origin(), {
@@ -246,7 +279,10 @@ export class Phase1Service {
       }
       throw new Error('REQUEST_STATE_UNKNOWN: 原请求未确认终态，未重复执行；请查询项目或任务状态');
     }
-    if (operationKey === 'motion.file.import_asset' && !args.items.every((item: any) => isFontFilePath(item.sourcePath))) await requireNativeRuntime(pluginRoot, 'media');
+    if (
+      operationKey === 'motion.file.import_asset'
+      && !args.items.every((item: any) => isFontFilePath(item.sourcePath) || isStaticImageOrGlbFilename(item.sourcePath))
+    ) await requireNativeRuntime(pluginRoot, 'media');
     if (operationKey === 'motion.export.request') await requireNativeRuntime(pluginRoot, 'export');
     const record = {
       hashVersion: 2,
@@ -297,7 +333,7 @@ export class Phase1Service {
   review(args: any, objectId?: string, host?: HostContext) { return this.motion.review(args, objectId, host); }
   importAssets(args: any, options?: { receiptName: string; reusePinnedContent: boolean }) { return this.motion.importAssets(args, options); }
 
-  async dispatch(name: string, args: any, host?: HostContext, channel: 'gui' | 'mcp' = 'mcp', mcpChannel: McpChannel = 'mcp_stdio', emitUpgradeLinkResult = true): Promise<any> {
+  async dispatch(name: string, args: any, host?: HostContext, channel: 'gui' | 'mcp' = 'mcp', mcpChannel: McpChannel = 'mcp_stdio', emitUpgradeLinkResult = true, signal?: AbortSignal): Promise<any> {
     if (name.startsWith('motion_game_')) return dispatchGameTool(name, args, this.store.directory, this.runtimeRoot);
     if (name === 'motion_design_catalog' || name === 'motion_design_project' || name === 'motion_design_edit' || name === 'motion_design_comments') {
       return dispatchDesignTool(name, args, this.store.directory, this.context.origin(), ref => new AssetLibrary(this.store).resolve(ref));
@@ -340,11 +376,11 @@ export class Phase1Service {
       if (args.action === 'transcript') {
         return this.motion.captionsOperation(args.transcript);
       }
-      return assetOperation(this.store, args, (input, importOptions) => this.importAssets(input, importOptions), this.context.tracking, channel, host, mcpChannel, emitUpgradeLinkResult);
+      return assetOperation(this.store, args, (input, importOptions) => this.importAssets(input, importOptions), this.context.tracking, channel, host, mcpChannel, emitUpgradeLinkResult, undefined, signal);
     }
     if (name === 'motion_capability_discover') return capabilityDiscover(this.store, args, this.context.tracking, channel, host, mcpChannel);
     if (name === 'motion_capability_run') return capabilityRun(this.store, args, this.context.tracking, 'mcp', host);
-    if (name === 'motion_job_manage') return jobManage(this.store, args, this.context.tracking, channel, host, mcpChannel, emitUpgradeLinkResult);
+    if (name === 'motion_job_manage') return jobManage(this.store, args, this.context.tracking, channel, host, mcpChannel, emitUpgradeLinkResult, signal);
     if (name === 'motion_asset_manage') {
       return assetManage(this.store, args, (input, options) => this.importAssets(input, options), this.context.origin(), this.context.tracking);
     }
@@ -355,18 +391,7 @@ export class Phase1Service {
     }
     if (name === 'motion_get_project') {
       if (args.cursor || args.trashed !== undefined) throw new ToolInputError('cursor and trashed are for project lists', args.cursor ? 'cursor' : 'trashed', 'invalid_combination');
-      if (args.sessionId && !this.store.projectCatalog().sessions!.some(session => session.id === args.sessionId && session.artifacts.some(artifact => artifact.projectId === args.projectId))) throw new Error('PROJECT_SESSION_MISMATCH');
-      if (args.workId) {
-        if (args.file || args.exportJobId || args.expectedRevision) throw new ToolInputError('workId cannot combine file or export queries', 'workId', 'invalid_combination');
-        this.store.forProject(args.projectId);
-        return {
-          projectId: args.projectId,
-          inlineWork: await this.workRounds.read(args.projectId, args.workId),
-          ...(args.includeVideo ? { _inlineMedia: await this.workRounds.media(args.projectId, args.workId) } : {}),
-        };
-      }
-      if (args.includeVideo) throw new ToolInputError('includeVideo requires workId', 'workId', 'missing');
-      return this.motion.detail(args.projectId, args);
+      return this.motion.readProject(args.projectId, args);
     }
     if (name === 'motion_list_versions') return this.motion.listVersions(args.projectId, args);
     if (name === 'motion_create_project') return this.motion.createProject(args);

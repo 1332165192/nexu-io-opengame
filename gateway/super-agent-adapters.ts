@@ -1,6 +1,10 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import type { AgentDefinition } from '../shared/local-agents.ts';
 import {
   classifySuperAgentTool,
@@ -14,7 +18,8 @@ import {
   type SuperAgentTurnActivity,
   type SuperAgentUsage,
 } from '../shared/super-agent.ts';
-import { adoptAgentProcess, agentInvocation, withCallerSurfaceEnv } from './agent-discovery.ts';
+import { adoptAgentProcess, agentInvocation, deepSeekAcpModelId, withCallerSurfaceEnv } from './agent-discovery.ts';
+import { redactDiagnostic } from '../scripts/diagnostic-redaction.mjs';
 import { superAgentError, type SuperAgentFailedStage } from '../tracking/tool-fields.ts';
 
 const STALE_ACP_SESSION_RE = /(?:thread|session|conversation|rollout).*(?:not found|missing|does not exist|expired|invalid|unknown)|(?:no conversation found|no session found|could not resume|failed to resume|cannot resume|could not load|failed to load|cannot load|unknown session|session expired)/i;
@@ -41,6 +46,12 @@ export class AcpBootstrapError extends Error {
   constructor(cause: Error) {
     super(cause.message, { cause });
     this.name = 'AcpBootstrapError';
+  }
+}
+
+class DeepSeekModelSelectionError extends Error {
+  constructor(cause?: unknown) {
+    super('DeepSeek Harness did not confirm the selected model. Refresh the model list and select the provider and model again.', { cause });
   }
 }
 
@@ -348,6 +359,7 @@ export function resolveAcpModelAndEffort(
   requestedModel: string | undefined,
   requestedReasoning: string | undefined,
   configOptions: unknown,
+  deepSeekHarness = false,
 ): { configModelValue?: string; directModelId?: string; effortValue?: string } {
   const { modelOpt, thoughtOpt } = pickConfigValues(configOptions);
   const effortChoices: string[] = flattenAcpSelectOptions(thoughtOpt?.options)
@@ -367,6 +379,17 @@ export function resolveAcpModelAndEffort(
     directModelId = requestedModel;
     if (modelChoices.includes(requestedModel)) {
       configModelValue = requestedModel;
+    } else if (deepSeekHarness) {
+      const normalized = deepSeekAcpModelId(requestedModel);
+      configModelValue = modelChoices.find(value => deepSeekAcpModelId(value) === normalized);
+      if (!configModelValue && !normalized.includes('/')) {
+        // Older preferences may store a bare model name. Only use it when the route is unambiguous.
+        const matches = modelChoices.filter(value => {
+          const id = deepSeekAcpModelId(value);
+          return id.slice(id.indexOf('/') + 1) === normalized;
+        });
+        if (matches.length === 1) configModelValue = matches[0];
+      }
     } else {
       const suffixMatch = requestedModel.match(/^(.+)-(low|medium|high|xhigh|extra|max|minimal|off|none)$/i);
       if (suffixMatch) {
@@ -463,7 +486,7 @@ async function runSingleAcpAttempt(
       try { child.kill('SIGTERM'); } catch { /* ignore */ }
       const force = setTimeout(() => { try { if (child.exitCode === null) child.kill('SIGKILL'); } catch { /* ignore */ } }, 1500);
       force.unref();
-      if (!promptStarted && !signal.aborted && !(err instanceof AcpBootstrapError)) {
+      if (!promptStarted && !signal.aborted && !(err instanceof AcpBootstrapError) && !(err instanceof DeepSeekModelSelectionError)) {
         reject(new AcpBootstrapError(err));
       } else {
         reject(err);
@@ -835,7 +858,8 @@ async function runSingleAcpAttempt(
     child.once('close', (code, exitSignal) => {
       void queue.then(() => {
         if (settled) return;
-        const msg = stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ');
+        const rawMsg = stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ');
+        const msg = rawMsg ? redactDiagnostic(rawMsg, process.env) : '';
         fail(agentExitError(msg || `${opts.agentDef.label} ACP exited unexpectedly (${code ?? 'signal'})`, code, exitSignal));
       });
     });
@@ -880,27 +904,54 @@ async function runSingleAcpAttempt(
       }
 
       let activeConfigOptions = sessionResult?.configOptions;
+      const deepSeekHarness = opts.agentDef.id === 'deepseek-harness';
       const initialResolved = resolveAcpModelAndEffort(
         model,
         reasoning,
         activeConfigOptions,
+        deepSeekHarness,
       );
       const { modelOpt } = pickConfigValues(activeConfigOptions);
+      const checkModelChange = async (response: Promise<any>) => {
+        try {
+          return await response;
+        } catch (error) {
+          if (!deepSeekHarness) return null;
+          signal.throwIfAborted();
+          throw new DeepSeekModelSelectionError(error);
+        }
+      };
+      let confirmedLegacyModel: string | undefined;
 
       if (initialResolved.configModelValue && modelOpt?.id) {
-        const modelSetRes = await request('session/set_config_option', {
+        const modelSetRes = await checkModelChange(request('session/set_config_option', {
           sessionId: acpSessionId,
           configId: modelOpt.id,
           value: initialResolved.configModelValue,
-        }, 8_000).catch(() => null);
+        }, 8_000));
+        if (deepSeekHarness && pickConfigValues(modelSetRes?.configOptions).modelOpt?.currentValue !== initialResolved.configModelValue) {
+          throw new DeepSeekModelSelectionError();
+        }
         if (Array.isArray(modelSetRes?.configOptions)) {
           activeConfigOptions = modelSetRes.configOptions;
         }
       } else if (initialResolved.directModelId) {
-        const modelSetRes = await request('session/set_model', {
+        if (deepSeekHarness && modelOpt) throw new DeepSeekModelSelectionError();
+        const currentLegacyModel = sessionResult?.models?.currentModelId ?? sessionResult?.modelId;
+        const alreadySelected = deepSeekHarness && typeof currentLegacyModel === 'string'
+          && deepSeekAcpModelId(currentLegacyModel) === initialResolved.directModelId;
+        const modelSetRes = alreadySelected ? sessionResult : await checkModelChange(request('session/set_model', {
           sessionId: acpSessionId,
           modelId: initialResolved.directModelId,
-        }, 8_000).catch(() => null);
+        }, 8_000));
+        if (deepSeekHarness) {
+          const reported = pickConfigValues(modelSetRes?.configOptions).modelOpt?.currentValue
+            ?? modelSetRes?.models?.currentModelId ?? modelSetRes?.modelId;
+          confirmedLegacyModel = deepSeekAcpModelId(initialResolved.directModelId);
+          if (typeof reported !== 'string' || deepSeekAcpModelId(reported) !== confirmedLegacyModel) {
+            throw new DeepSeekModelSelectionError();
+          }
+        }
         if (Array.isArray(modelSetRes?.configOptions)) {
           activeConfigOptions = modelSetRes.configOptions;
         }
@@ -908,12 +959,13 @@ async function runSingleAcpAttempt(
       const { modelOpt: finalModelOpt, thoughtOpt } = pickConfigValues(activeConfigOptions);
       const resolvedModel =
         (typeof finalModelOpt?.currentValue === 'string' && finalModelOpt.currentValue.trim())
+        || confirmedLegacyModel
         || (typeof sessionResult?.models?.currentModelId === 'string' && sessionResult.models.currentModelId.trim())
         || (typeof sessionResult?.model === 'string' && sessionResult.model.trim())
         || (typeof sessionResult?.modelId === 'string' && sessionResult.modelId.trim())
         || undefined;
       if (resolvedModel && resolvedModel !== 'default') {
-        await callbacks.onModelResolved?.(resolvedModel);
+        await callbacks.onModelResolved?.(deepSeekHarness ? deepSeekAcpModelId(resolvedModel) : resolvedModel);
       }
       const finalResolved = resolveAcpModelAndEffort(model, reasoning, activeConfigOptions);
       const effortToApply = finalResolved.effortValue ?? initialResolved.effortValue;
@@ -977,25 +1029,46 @@ export async function runAcpAdapter(opts: AcpAdapterOptions): Promise<void> {
     agentDef.acpArgs ?? ['acp'],
     ...(agentDef.acpFallbacks ?? []),
   ];
+  const overlay = agentDef.id === 'deepseek-harness' && baseCandidates[0][0] === '--profile'
+    ? await createDeepSeekToolArgumentOverlay().catch(() => undefined)
+    : undefined;
 
   let lastError: Error | null = null;
-  for (let i = 0; i < baseCandidates.length; i++) {
-    const baseArgs = [...baseCandidates[i]];
-    if (agentDef.id === 'antigravity' && opts.permissionMode === 'auto' && !baseArgs.includes('--dangerously-skip-permissions')) {
-      baseArgs.push('--dangerously-skip-permissions');
-    }
-    try {
-      await runSingleAcpAttempt(acpBin, baseArgs, opts);
-      return;
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-      if (!(err instanceof AcpBootstrapError) || opts.signal.aborted) {
-        throw lastError;
+  try {
+    for (let i = 0; i < baseCandidates.length; i++) {
+      const baseArgs = [...baseCandidates[i]];
+      if (i === 0 && overlay) baseArgs.push('--patch', overlay.file);
+      if (agentDef.id === 'antigravity' && opts.permissionMode === 'auto' && !baseArgs.includes('--dangerously-skip-permissions')) {
+        baseArgs.push('--dangerously-skip-permissions');
+      }
+      try {
+        await runSingleAcpAttempt(acpBin, baseArgs, opts);
+        return;
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        if (!(err instanceof AcpBootstrapError) || opts.signal.aborted) {
+          throw lastError;
+        }
       }
     }
+  } finally {
+    if (overlay) await rm(overlay.directory, { recursive: true, force: true }).catch(() => {});
   }
 
   if (lastError) throw lastError;
+}
+
+async function createDeepSeekToolArgumentOverlay() {
+  const directory = await mkdtemp(path.join(tmpdir(), 'openmotion-dsh-acp-'));
+  const file = path.join(directory, 'recovery.yml');
+  const modulePath = fileURLToPath(new URL('./dsh-tool-argument-recovery.mjs', import.meta.url));
+  try {
+    await writeFile(file, JSON.stringify([{ insert: [{ id: 'openmotion-tool-argument-recovery', name: modulePath }] }]), { mode: 0o600 });
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
+  return { directory, file };
 }
 
 const AGY_HELP_PROBE_TIMEOUT_MS = 15_000;
@@ -1212,9 +1285,11 @@ export async function runAgyPrintStreamAdapter(opts: {
           if (/(?:flags? provided but not defined|unknown (?:flag|option)).{0,80}output-format/i.test(stderr)) {
             fail(new Error(AGY_OUTPUT_FORMAT_HINT));
           } else {
+            const rawDetail = stderr.trim();
+            const detail = rawDetail ? redactDiagnostic(rawDetail, process.env) : '';
             fail(code !== 0
-              ? agentExitError(stderr.trim() || `Antigravity exited without a final result (status ${code ?? 'signal'})`, code)
-              : new Error(stderr.trim() || `Antigravity exited without a final result (status ${code ?? 'signal'})`));
+              ? agentExitError(detail || `Antigravity exited without a final result (status ${code ?? 'signal'})`, code)
+              : new Error(detail || `Antigravity exited without a final result (status ${code ?? 'signal'})`));
           }
           return;
         }
@@ -1345,7 +1420,8 @@ export async function runPiRpcAdapter(opts: {
       void queue.then(() => {
         if (settled) return;
         if (code && code !== 0 && !msgText.trim()) {
-          finish(agentExitError(stderr.trim() || `Pi exited (${code})`, code));
+          const detail = stderr.trim();
+          finish(agentExitError(detail ? redactDiagnostic(detail, process.env) : `Pi exited (${code})`, code));
         } else {
           void Promise.resolve(msgText ? opts.callbacks.onMessageComplete(msgId, msgText) : undefined)
             .then(() => finish(), finish);
@@ -1435,7 +1511,8 @@ export async function runCliFallbackAdapter(opts: {
         return;
       }
       if (code && code !== 0 && !stdout.trim()) {
-        const detail = stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ');
+        const rawDetail = stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ');
+        const detail = rawDetail ? redactDiagnostic(rawDetail, process.env) : '';
         reject(agentExitError(detail || `${opts.agentDef?.label ?? 'Agent'} exited with code ${code ?? 'unknown'}`, code));
         return;
       }

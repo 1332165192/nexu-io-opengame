@@ -1,4 +1,5 @@
 import { Button } from 'open-design-ui/button';
+import type { AccountSummary } from '../../../../shared/provider-directory';
 import { Select } from '../../components/ui/Select';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
@@ -20,8 +21,9 @@ type Notify = (message: string, tone?: 'info' | 'error') => void;
  * earlier steps) above one active step card; packaging checks stay hidden on clean builds and
  * blocking issues trigger silent background adaptation automatically.
  */
-export function PlatformStepFlow({ session, onNotify }: {
+export function PlatformStepFlow({ session, accountState, onNotify }: {
   session: GamePublishSession;
+  accountState?: AccountSummary['state'];
   onNotify?: Notify;
 }) {
   const { t } = useI18n();
@@ -33,6 +35,8 @@ export function PlatformStepFlow({ session, onNotify }: {
   const waitingForTool = session.toolCheck?.state === 'missing';
   const tool = waitingForTool ? gamePublishDevTool(session.toolCheck?.toolId) : undefined;
   const currentStep = !isResult ? platform.steps[session.stepIndex] : undefined;
+  // TapTap is published by the Agent, but only after the user confirms it here; reading the steps sends nothing.
+  const agentOffer = platform.id === 'taptap' && !isResult ? session.agentOffer : undefined;
 
   const progressCaption = isResult
     ? t('All {total} steps done', { total })
@@ -103,11 +107,13 @@ export function PlatformStepFlow({ session, onNotify }: {
       </ol>
 
       {platform.id !== 'telegram' && (
-        <OpenDesignLinkStrip session={session} onNotify={onNotify} />
+        <OpenDesignLinkStrip session={session} accountState={accountState} onNotify={onNotify} />
       )}
 
       {tool ? (
         <DevToolCard session={session} tool={tool} />
+      ) : agentOffer === 'pending' ? (
+        <AgentOfferCard session={session} />
       ) : isResult ? (
         <div className="om-gp-result-card">
           <RemixIcon name="checkbox-circle-fill" size={22} className="om-gp-result-icon" />
@@ -123,27 +129,37 @@ export function PlatformStepFlow({ session, onNotify }: {
             platform={platform}
             step={currentStep}
             stepIndex={session.stepIndex}
+            accountState={accountState}
             onNotify={onNotify}
           />
         </div>
       ) : null}
+
+      {agentOffer === 'declined' && (
+        <Button variant="plain" type="button" className="om-gp-help-btn" onClick={() => gamePublishActions.offerAgentHandoff(session.artifactId)}>
+          <RemixIcon name="sparkling-line" size={13} />
+          <span>{t('Let the Agent publish it for me')}</span>
+        </Button>
+      )}
     </div>
   );
 }
 
 /** Companion OpenDesign play link status bar rendered at the top of the panel body. */
-export function OpenDesignLinkStrip({ session, onNotify }: {
+export function OpenDesignLinkStrip({ session, accountState, onNotify }: {
   session: GamePublishSession;
+  accountState?: AccountSummary['state'];
   onNotify?: Notify;
 }) {
   const { t } = useI18n();
   const shouldShow = Boolean(session.linkToo || session.linkUrl || session.linkPublishing || session.linkError);
-  const { authorizing, signingIn, startSignIn } = useOpenDesignPublishSignIn(
+  const { account, authorizing, signingIn, startSignIn } = useOpenDesignPublishSignIn(
     session.artifactId,
     onNotify,
     'game_publish_failed_signin',
     Boolean(session.linkError?.authRequired && !session.linkUrl),
   );
+  const resolvedAccountState = account?.state ?? accountState;
   if (!shouldShow) return null;
 
   if (session.linkUrl) {
@@ -151,7 +167,7 @@ export function OpenDesignLinkStrip({ session, onNotify }: {
       <div className="om-gp-strip" data-state="done">
         <RemixIcon name="checkbox-circle-fill" size={14} className="om-gp-strip-icon" />
         <span className="om-gp-strip-label">OpenDesign · {t('Play link')}</span>
-        <CompactLink url={session.linkUrl} onNotify={onNotify} />
+        <CompactLink url={session.linkUrl} accountState={resolvedAccountState} onNotify={onNotify} />
       </div>
     );
   }
@@ -194,7 +210,7 @@ export function OpenDesignLinkStrip({ session, onNotify }: {
               variant="plain"
               type="button"
               className="om-gp-secondary om-gp-btn-sm"
-              onClick={() => void gamePublishActions.publishLink(session.artifactId)}
+              onClick={() => void gamePublishActions.publishLink(session.artifactId, 'publish', { accountState: resolvedAccountState })}
             >
               {t('Try again')}
             </Button>
@@ -247,12 +263,49 @@ function DevToolCard({ session, tool }: {
   );
 }
 
+/**
+ * TapTap confirmation card: choosing the TapTap tile only opens this card. It says what the Agent will send and do;
+ * the conversation is touched only when the user confirms, and "Just show me the steps" sends nothing.
+ */
+function AgentOfferCard({ session }: { session: GamePublishSession }) {
+  const { t } = useI18n();
+  return (
+    <div className="om-gp-step-card" data-testid="game-publish-agent-offer">
+      <div className="om-gp-step-head">
+        <RemixIcon name="sparkling-line" size={16} />
+        <strong>{t('Let the Agent publish this to TapTap?')}</strong>
+      </div>
+      <p className="om-gp-step-desc">
+        {t('It sends “{prompt}” in this game’s conversation and starts working right away. The Agent will:', {
+          prompt: t('Publish “{title}” to TapTap', { title: session.gameTitle }),
+        })}
+      </p>
+      <ol className="om-gp-step-todo">
+        <li>{t('Install TapTap’s official CLI if it is missing and send you the sign-in link')}</li>
+        <li>{t('Build the H5 package and upload it')}</li>
+        <li>{t('Take 3 gameplay screenshots and fill in the store page')}</li>
+      </ol>
+      <p className="om-gp-step-desc">{t('Developer verification, signing in and submitting for review stay with you.')}</p>
+      <div className="om-gp-card-stack-actions">
+        <Button variant="plain" type="button" className="om-gp-primary om-gp-btn-full" onClick={() => gamePublishActions.confirmAgentHandoff(session.artifactId)}>
+          <RemixIcon name="sparkling-line" size={14} />
+          <span>{t('Start with the Agent')}</span>
+        </Button>
+        <Button variant="plain" type="button" className="om-gp-text-button om-gp-btn-full" onClick={() => gamePublishActions.declineAgentHandoff(session.artifactId)}>
+          {t('Just show me the steps')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** Active step card containing the form, package download, link sign-in, or console checklist. */
-function ActiveStepCard({ session, platform, step, stepIndex, onNotify }: {
+function ActiveStepCard({ session, platform, step, stepIndex, accountState, onNotify }: {
   session: GamePublishSession;
   platform: GamePublishPlatform;
   step: GamePublishStep;
   stepIndex: number;
+  accountState?: AccountSummary['state'];
   onNotify?: Notify;
 }) {
   const { t } = useI18n();
@@ -321,7 +374,7 @@ function ActiveStepCard({ session, platform, step, stepIndex, onNotify }: {
         <PackageStepBody session={session} platform={platform} stepRef={{ platformId: platform.id, stepIndex }} />
       )}
 
-      {isLinkStep && <LinkStepBody session={session} onNotify={onNotify} />}
+      {isLinkStep && <LinkStepBody session={session} accountState={accountState} onNotify={onNotify} />}
 
       {!isPackageStep && !isLinkStep && !isFormStep && step.todo.length > 0 && (
         <ol className="om-gp-step-todo">
@@ -384,7 +437,7 @@ function ActiveStepCard({ session, platform, step, stepIndex, onNotify }: {
               variant="plain"
               type="button"
               className="om-gp-help-btn"
-              onClick={() => void copyGamePublishLink(reusableLink, onNotify, t)}
+              onClick={() => void copyGamePublishLink(reusableLink, onNotify, t, accountState)}
             >
               <RemixIcon name="file-copy-line" size={13} />
               <span>{t('Copy link')}</span>
@@ -595,7 +648,11 @@ function PackageStepBody({ session, platform, stepRef }: {
 }
 
 /** Step that needs the real OpenDesign link (Telegram Step 1). */
-function LinkStepBody({ session, onNotify }: { session: GamePublishSession; onNotify?: Notify }) {
+function LinkStepBody({ session, accountState, onNotify }: {
+  session: GamePublishSession;
+  accountState?: AccountSummary['state'];
+  onNotify?: Notify;
+}) {
   const { t } = useI18n();
   const { account, signedIn, authorizing, signingIn, startSignIn } = useOpenDesignPublishSignIn(
     session.artifactId,
@@ -603,13 +660,14 @@ function LinkStepBody({ session, onNotify }: { session: GamePublishSession; onNo
     'game_publish_telegram_signin',
     !session.linkUrl,
   );
+  const resolvedAccountState = account?.state ?? accountState;
 
   if (session.linkUrl) {
     return (
       <div className="om-gp-surface-row" data-state="done">
         <RemixIcon name="checkbox-circle-fill" size={14} className="om-gp-file-ok" />
         <span className="om-gp-surface-row-label">{t('Live on OpenDesign')}</span>
-        <CompactLink url={session.linkUrl} onNotify={onNotify} />
+        <CompactLink url={session.linkUrl} accountState={resolvedAccountState} onNotify={onNotify} />
       </div>
     );
   }
@@ -645,7 +703,7 @@ function LinkStepBody({ session, onNotify }: { session: GamePublishSession; onNo
         type="button"
         className="om-gp-secondary om-gp-btn-full"
         disabled={session.linkPublishing}
-        onClick={() => void gamePublishActions.publishLink(session.artifactId)}
+        onClick={() => void gamePublishActions.publishLink(session.artifactId, 'publish', { accountState: resolvedAccountState })}
       >
         {session.linkPublishing ? t('Publishing on OpenDesign…') : session.linkError ? t('Try again') : t('Publish on OpenDesign')}
       </Button>

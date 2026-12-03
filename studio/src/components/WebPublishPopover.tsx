@@ -17,8 +17,9 @@ import { notifyProvidersChanged } from '../motion/useProviderDirectory';
 import { publishAccountAttribution } from '../motion/pageTracking';
 import { newTrackingId, send } from '../motion/reporting';
 import { Popover } from './ui/Popover';
-import { WebPublishApiError, webPublishClient } from './webPublishClient';
+import { WebPublishApiError, webPublishClient, webPublishErrorKind, type WebPublishErrorKind } from './webPublishClient';
 import { WebPublishStatsStrip } from './WebPublishStatsStrip';
+import { normalizeWebPublishStats } from './webPublishStats';
 import './webPublishPopover.css';
 
 export interface WebPublishPopoverProps {
@@ -35,6 +36,7 @@ export interface WebPublishPopoverProps {
   triggerLabel?: string;
   triggerIcon?: string;
   triggerClassName?: string;
+  iconOnly?: boolean;
   autoOpen?: boolean;
   onAutoOpenConsumed?: () => void;
   side?: 'top' | 'bottom' | 'left' | 'right';
@@ -135,6 +137,7 @@ export function WebPublishPopover({
   triggerLabel,
   triggerIcon = 'share-forward-line',
   triggerClassName,
+  iconOnly = false,
   autoOpen = false,
   onAutoOpenConsumed,
   side = 'bottom',
@@ -168,7 +171,7 @@ export function WebPublishPopover({
   const accountStateRef = useRef<AccountSummary['state'] | undefined>(resolvedAccountState);
   accountStateRef.current = resolvedAccountState;
   const reportPublish = useCallback((action: 'publish' | 'resume' | 'new_link' | 'stop' | 'copy_link' | 'sign_in', outcome: 'success' | 'failure' | 'cancelled',
-    extra: { copied?: boolean; error_kind?: 'auth_required' | 'conflict' | 'other'; hook_id?: typeof publishHookId; entry_id?: string; accountState?: AccountSummary['state'] } = {}) => {
+    extra: { copied?: boolean; error_kind?: WebPublishErrorKind; hook_id?: typeof publishHookId; entry_id?: string; accountState?: AccountSummary['state'] } = {}) => {
     const { accountState: explicitAccountState, ...rest } = extra;
     send('web_publish_result', {
       publish_target: targetKind,
@@ -350,12 +353,12 @@ export function WebPublishPopover({
     } catch (err) {
       const msg = formatPublishError(err, t('Cloud share operation failed'), t);
       setError(msg);
-      const authRequired = err instanceof WebPublishApiError && (err.status === 401 || err.code === 'AUTH_REQUIRED');
-      reportPublish(op, 'failure', { error_kind: authRequired ? 'auth_required' : err instanceof WebPublishApiError && err.status === 409 ? 'conflict' : 'other' });
-      if (err instanceof WebPublishApiError && (err.status === 401 || err.code === 'AUTH_REQUIRED')) {
+      const errorKind = webPublishErrorKind(err);
+      reportPublish(op, 'failure', { error_kind: errorKind });
+      if (errorKind === 'auth_required') {
         void refreshAccount();
       }
-      if (err instanceof WebPublishApiError && err.status === 409) {
+      if (errorKind === 'conflict') {
         void refreshStatus(false);
       }
     } finally {
@@ -466,11 +469,12 @@ export function WebPublishPopover({
     optimization && (optimization.originalFileCount > fileCount || optimization.savedBytes >= 1024),
   );
   const triggerPlays = isPublished
-    ? (pub?.stats?.plays ?? triggerPlaysCount ?? 0)
+    ? (normalizeWebPublishStats(pub?.stats)?.plays ?? triggerPlaysCount ?? 0)
     : !status && typeof triggerPlaysCount === 'number'
       ? triggerPlaysCount
       : 0;
   const triggerLive = isPublished || (!status && typeof triggerPlaysCount === 'number');
+  const shareLabel = triggerLabel ?? t('Share');
 
   return (
     <Popover
@@ -481,7 +485,19 @@ export function WebPublishPopover({
       initialFocus={false}
       aria-label={t('Cloud share')}
       className="om-web-publish-popover"
-      trigger={
+      tooltip={iconOnly ? shareLabel : undefined}
+      trigger={iconOnly ? (
+        <IconButton
+          variant="plain"
+          type="button"
+          disabled={disabled}
+          className={triggerClassName}
+          data-active={open || undefined}
+          aria-label={shareLabel}
+          aria-expanded={open}
+          icon={<RemixIcon name={triggerIcon} size={17} />}
+        />
+      ) : (
         <Button
           variant={compact ? 'plain' : 'ghost'}
           type="button"
@@ -496,12 +512,12 @@ export function WebPublishPopover({
           data-primary={compact || triggerClassName ? undefined : true}
           data-active={open || undefined}
           data-live={triggerLive || undefined}
-          aria-label={triggerLabel ?? t('Share')}
-          title={triggerLabel ?? t('Share')}
+          aria-label={shareLabel}
+          title={shareLabel}
           aria-expanded={open}
         >
           <RemixIcon name={triggerIcon} size={14} />
-          <span className="om-web-publish-trigger-label">{triggerLabel ?? t('Share')}</span>
+          <span className="om-web-publish-trigger-label">{shareLabel}</span>
           {triggerPlays > 0 ? (
             <span className="om-web-publish-trigger-count" data-testid="web-publish-trigger-count">
               {triggerPlays.toLocaleString(locale)}
@@ -510,7 +526,7 @@ export function WebPublishPopover({
             <span className="om-web-publish-dot" aria-hidden="true" />
           ) : null}
         </Button>
-      }
+      )}
     >
       <div className="om-web-publish-head">
         <div className="om-web-publish-head-title">

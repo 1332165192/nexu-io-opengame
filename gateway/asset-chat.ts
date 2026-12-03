@@ -15,6 +15,12 @@ import { adoptAgentProcess, agentInvocation, withCallerSurfaceEnv, type AgentInv
 
 export const codexAppServerArgs = ['app-server', '--listen', 'stdio://'];
 
+export class AgentConnectionClosedError extends Error {
+  constructor() {
+    super('Agent connection closed');
+  }
+}
+
 /**
  * Maps an unexpected Agent RPC process failure to a safe, bounded user message without ever exposing raw stderr text.
  */
@@ -33,10 +39,10 @@ export function classifyAgentCloseError(details: {
   }
   const lower = (details.privateStderr || '').toLowerCase();
   if (lower) {
-    if (/(?:401|403|unauthorized|not logged in|login required|please (?:log|sign) in|authentication|invalid api key|expired token|missing.*api.?key)/i.test(lower)) {
+    if (/(?:\b401\b|\b403\b|unauthorized|not logged in|login required|please (?:log|sign) in|authentication|invalid api key|expired token|missing.*api.?key)/i.test(lower)) {
       return new Error('Agent authentication required. Sign in to the local Agent CLI and try again.');
     }
-    if (/(?:429|rate limit|too many requests|quota|insufficient_quota)/i.test(lower)) {
+    if (/(?:\b429\b|rate limit|too many requests|quota|insufficient_quota)/i.test(lower)) {
       return new Error('Agent rate limit reached. Wait a moment and try again.');
     }
     if (/(?:econnreset|econnrefused|enotfound|etimedout|socket hang up|fetch failed|network|proxy|tls|ssl|\b50[234]\b)/i.test(lower)) {
@@ -52,7 +58,7 @@ export function classifyAgentCloseError(details: {
   if (details.signal) {
     return new Error(`Agent process terminated unexpectedly (${details.signal})`);
   }
-  return new Error('Agent connection closed');
+  return new AgentConnectionClosedError();
 }
 
 /** Line-delimited app-server JSON-RPC; raw stderr is buffered privately for classification and never returned to the browser. */
@@ -62,6 +68,7 @@ export class AssetAgentRpc {
   private buffer = '';
   private privateStderr = '';
   private exited = false;
+  private terminalError?: Error;
   private intentionalClose = false;
   private killTimer?: NodeJS.Timeout;
   private readonly exitPromise: Promise<void>;
@@ -102,6 +109,7 @@ export class AssetAgentRpc {
         privateStderr: this.privateStderr,
         intentional: this.intentionalClose,
       });
+      this.terminalError = error;
       for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(error); }
       this.pending.clear();
       resolveExit();
@@ -113,6 +121,7 @@ export class AssetAgentRpc {
   }
   send(value: unknown) { if (!this.child.stdin.destroyed) this.child.stdin.write(JSON.stringify(value) + '\n'); }
   request(method: string, params: unknown): Promise<any> {
+    if (this.terminalError) return Promise.reject(this.terminalError);
     const id = ++this.sequence;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`Agent ${method} timed out`)); }, 30_000);

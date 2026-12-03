@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { installPublicSkill, skillsCliVersion } from '../scripts/install-public-skill.ts';
+import { installPublicSkill, isPublicSkillOriginUrl, resolvePublicSkillRef, skillsCliVersion } from '../scripts/install-public-skill.ts';
 
 async function fixture(t: any) {
   const homeDirectory = await mkdtemp(path.join(tmpdir(), 'openmotion-public-skill-'));
@@ -130,4 +130,92 @@ test('DSH installs the official universal Skill in the selected profile without 
   await writeFile(path.join(projectDirectory, 'skills-lock.json'), JSON.stringify({ version: 2, skills: { opendesign: { source: 'nexu-io/openmotion' } } }));
   assert.equal((await installPublicSkill(scoped)).status, 'present');
   assert.equal(options.calls.length, 1);
+});
+
+test('origin matching accepts only nexu-io/openmotion on github.com', () => {
+  for (const valid of [
+    'https://github.com/nexu-io/openmotion.git',
+    'https://github.com/nexu-io/openmotion',
+    'https://GITHUB.COM/Nexu-IO/OpenMotion/',
+    'https://token@github.com/nexu-io/openmotion.git',
+    'git@github.com:nexu-io/openmotion.git',
+    'git@github.com:nexu-io/openmotion',
+    'ssh://git@github.com/nexu-io/openmotion.git',
+    'git://github.com/nexu-io/openmotion.git',
+  ]) {
+    assert.equal(isPublicSkillOriginUrl(valid), true, valid);
+  }
+  for (const invalid of [
+    '',
+    'https://github.com/nexu-io/opengame.git',
+    'git@github.com:nexu-io/opengame.git',
+    'https://github.com/other-org/openmotion.git',
+    'https://evil-github.com/nexu-io/openmotion.git',
+    'https://github.com/nexu-io/openmotion-fork.git',
+    'https://github.com/nexu-io/openmotion/extra',
+    '/tmp/openmotion',
+  ]) {
+    assert.equal(isPublicSkillOriginUrl(invalid), false, invalid);
+  }
+});
+
+test('public Skill ref pins HEAD only for nexu-io/openmotion checkouts and defaults to main for nexu-io/opengame', async t => {
+  const work = await mkdtemp(path.join(tmpdir(), 'openmotion-skill-ref-'));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  const makeRepo = async (name: string, originUrl: string) => {
+    const dir = path.join(work, name);
+    await mkdir(dir, { recursive: true });
+    const gitEnv = {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'Test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    };
+    const git = (args: string[]) => {
+      const res = spawnSync('git', ['-C', dir, ...args], { env: gitEnv, encoding: 'utf8' });
+      assert.equal(res.status, 0, res.stderr);
+      return res.stdout.trim();
+    };
+    git(['init']);
+    await writeFile(path.join(dir, 'README.md'), name + '\n');
+    git(['add', 'README.md']);
+    git(['commit', '-m', 'init']);
+    git(['remote', 'add', 'origin', originUrl]);
+    return { dir, sha: git(['rev-parse', 'HEAD']) };
+  };
+
+  const opengameHttps = await makeRepo('opengame-https', 'https://github.com/nexu-io/opengame.git');
+  const opengameSsh = await makeRepo('opengame-ssh', 'git@github.com:nexu-io/opengame.git');
+  const openmotionHttps = await makeRepo('openmotion-https', 'https://github.com/nexu-io/openmotion.git');
+  const openmotionSsh = await makeRepo('openmotion-ssh', 'git@github.com:nexu-io/openmotion.git');
+  const plainDir = path.join(work, 'non-git');
+  await mkdir(plainDir, { recursive: true });
+
+  assert.equal(await resolvePublicSkillRef(opengameHttps.dir), 'main');
+  assert.equal(await resolvePublicSkillRef(opengameSsh.dir), 'main');
+  assert.equal(await resolvePublicSkillRef(openmotionHttps.dir), openmotionHttps.sha);
+  assert.equal(await resolvePublicSkillRef(openmotionSsh.dir), openmotionSsh.sha);
+  assert.equal(await resolvePublicSkillRef(plainDir), 'main');
+
+  const scriptPath = fileURLToPath(new URL('../scripts/install-public-skill.ts', import.meta.url));
+  const cliGame = spawnSync(process.execPath, ['--experimental-strip-types', scriptPath, '--resolve-ref', opengameHttps.dir], { encoding: 'utf8' });
+  assert.equal(cliGame.status, 0, cliGame.stderr);
+  assert.equal(cliGame.stdout.trim(), 'main');
+
+  const cliMotion = spawnSync(process.execPath, ['--experimental-strip-types', scriptPath, '--resolve-ref', openmotionHttps.dir], { encoding: 'utf8' });
+  assert.equal(cliMotion.status, 0, cliMotion.stderr);
+  assert.equal(cliMotion.stdout.trim(), openmotionHttps.sha);
+
+  const gameInstall = await fixture(t);
+  const gameResult = await installPublicSkill({ ...gameInstall, repoRoot: opengameHttps.dir });
+  assert.equal(gameResult.status, 'installed');
+  assert.equal(gameResult.ref, 'main');
+  assert.ok(gameInstall.calls[0].args.includes('https://github.com/nexu-io/openmotion/tree/main'));
+
+  const motionInstall = await fixture(t);
+  const motionResult = await installPublicSkill({ ...motionInstall, repoRoot: openmotionHttps.dir });
+  assert.equal(motionResult.status, 'installed');
+  assert.equal(motionResult.ref, openmotionHttps.sha);
+  assert.ok(motionInstall.calls[0].args.includes(`https://github.com/nexu-io/openmotion/tree/${openmotionHttps.sha}`));
 });
