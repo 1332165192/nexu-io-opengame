@@ -29,6 +29,8 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
   const base = communityReactionBase(item);
   const [mine, setMine] = useState<CommunityReactionId[]>(() => readCommunityReactions()[item.id] ?? []);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // The reaction just added by this reader, replayed as a short pop (count bumps the key so a repeat plays again).
+  const [burst, setBurst] = useState<{ id: CommunityReactionId; count: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const server = useCommunityServer();
   // The server may bring back reactions made on another device.
@@ -53,6 +55,7 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
     if (on) current.add(id); else current.delete(id);
     writeCommunityReactions({ ...stored, [item.id]: [...current] });
     setMine([...current]);
+    if (on) setBurst(previous => ({ id, count: (previous?.count ?? 0) + 1 }));
     void saveReaction(item.id, id, on);
     reportCommunityReaction(item, id, on);
   };
@@ -65,11 +68,11 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
       className="om-game-community-reaction"
       aria-pressed={mine.includes(reaction.id)}
       aria-label={t(reaction.label)}
-      title={base[reaction.id] ? t('{label} · includes {count} from the original post', { label: t(reaction.label), count: base[reaction.id]! }) : t(reaction.label)}
+      title={t(reaction.label)}
       data-reaction={reaction.id}
       onClick={() => { react(reaction.id); onPick?.(); }}
     >
-      <span aria-hidden="true">{reaction.emoji}</span>
+      <span key={burst?.id === reaction.id ? burst.count : 0} className={burst?.id === reaction.id ? 'om-game-community-pop' : undefined} aria-hidden="true">{reaction.emoji}</span>
       {count(reaction.id) > 0 && <span className="om-game-community-reaction-count">{formatCommunityCount(count(reaction.id), locale)}</span>}
     </Button>
   );
@@ -99,7 +102,7 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
         data-reaction-add
         onClick={() => setPickerOpen(open => !open)}
       >
-        <span className="om-game-community-reaction-stack" aria-hidden="true">
+        <span key={burst?.count ?? 0} className={burst ? 'om-game-community-reaction-stack om-game-community-pop' : 'om-game-community-reaction-stack'} aria-hidden="true">
           {top.length > 0 ? top.map(reaction => <span key={reaction.id}>{reaction.emoji}</span>) : <span>🙂</span>}
         </span>
         {total > 0 ? <span className="om-game-community-reaction-count" data-reaction-total>{formatCommunityCount(total, locale)}</span> : <RemixIcon name="add-line" size={11} />}

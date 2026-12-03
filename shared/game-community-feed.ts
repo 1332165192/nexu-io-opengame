@@ -142,6 +142,8 @@ export const communityRegionLabels: Record<string, string> = {
   br: 'Brazil',
   uk: 'United Kingdom',
   ng: 'Nigeria',
+  ca: 'Canada',
+  gh: 'Ghana',
 };
 
 /** The latest `addedAt` among displayable items; null when none carries one. */

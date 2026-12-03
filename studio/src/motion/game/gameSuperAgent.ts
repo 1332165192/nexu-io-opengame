@@ -1,8 +1,8 @@
 import { gameAssetInstructions, gameGenreLabels, gameGenres, gameSettings, gameStyles, stripGameBriefPromptSuffixes } from '../../../../shared/game-contract';
 import type { CapabilityResourceRef } from '../../../../shared/capability-hub';
-import type { GameCard, GameGenre, GameSetting, GameStyle } from '../../../../shared/game-contract';
+import type { GameCard, GameEditableKind, GameGenre, GameSetting, GameStyle } from '../../../../shared/game-contract';
 import type { SuperAgentArtifact, SuperAgentContextTag, SuperAgentResourceAttachment } from '../../../../shared/super-agent';
-import { coverUrl, genreLabels, settingLabels, styleLabels } from './gameCatalog';
+import { coverUrl, genreLabels, styleLabels, worldSettingLabels } from './gameCatalog';
 
 export function gamePlayPath(id: string): string {
   return `/motion-api/games/${encodeURIComponent(id)}/play/index.html`;
@@ -89,7 +89,7 @@ export function buildGameContextTags(
     { kind: 'param', label: t(genreLabels[game.genre]) },
   ];
   if (game.style) tags.push({ kind: 'param', label: t(styleLabels[game.style]) });
-  if (game.setting) tags.push({ kind: 'param', label: t(settingLabels[game.setting]) });
+  if (game.setting) tags.push({ kind: 'param', label: t(worldSettingLabels[game.setting]) });
   tags.push({ kind: 'param', label: game.orientation === 'portrait' ? '9:16' : '16:9' });
   tags.push({
     kind: 'param',
@@ -110,6 +110,8 @@ export function buildGameUserPrompt(game: GameCard, locale: string, userNotes?: 
 }
 
 export type GameHiddenInstructionOptions = {
+  /** The composer selected the money-making mode for a full mini-game. */
+  monetizableMiniGame?: boolean;
   /** True when the project was copied from a ready/published built-in local template. */
   builtInTemplateRemix?: boolean;
   /** True when the user supplied their own custom prompt text beyond the default template description. */
@@ -120,6 +122,8 @@ export type GameHiddenInstructionOptions = {
   hasExtraAttachments?: boolean;
   /** Active UI locale, used to surface localized title/controls for instant delivery. */
   locale?: string;
+  /** Optional explicit editableKind override (`source` or `compiled-bundle`) for template remixes. */
+  editableKind?: GameEditableKind;
 };
 
 export function buildGameHiddenInstructions(
@@ -140,7 +144,8 @@ export function buildGameHiddenInstructions(
     `multiplayer=${game.multiplayer}`,
     `orientation=${layout}`,
     // Carry UI format as neutral metadata so explicit user intent overrides default composer flags.
-    game.playableAd ? 'format=playable ad (UI composer hint, non-binding — apply references/game-playable-ad.md only when the user actually wants a short buy-side interactive ad creative; for full/commercial mini-games or non-build questions follow the user\'s request and clear playableAd=false via openmotion_game_update_meta)' : '',
+    game.playableAd ? 'format=playable ad (UI composer hint, non-binding — apply references/game-playable-ad.md only when the user actually wants a 30-60s buy-side interactive ad creative; for 9:16 portrait casual or commercial mini-games clear playableAd=false via openmotion_game_update_meta and load references/game-portrait-minigame.md; for long-session standalone games or non-build questions clear playableAd=false and follow the user\'s request)' : '',
+    options?.monetizableMiniGame ? 'goal=publishable mini-game with monetization potential' : '',
   ].filter(Boolean);
   if (options?.builtInTemplateRemix) {
     const locale = options.locale || 'en';
@@ -162,14 +167,20 @@ export function buildGameHiddenInstructions(
       `Display title: ${JSON.stringify(displayTitle)}`,
       controls ? `Controls: ${controls}` : '',
     ].filter(Boolean).join('. ');
+    const effectiveEditableKind: GameEditableKind = options.editableKind ?? game.editableKind ?? 'source';
+    const customEditClause = effectiveEditableKind === 'compiled-bundle'
+      ? `If custom modifications ARE requested, this copy holds a pre-compiled engine bundle (editableKind="compiled-bundle") that cannot be safely patched in place: do NOT patch minified bundle files — read openmotion://workflow/game/start, call openmotion_game_set_status(id="${game.id}", status="building"), rebuild cleanly from scratch with openmotion_game_write_files(id="${game.id}", replaceAll=true, files=[...]) so all stale compiled bundle files are removed while preserving game.json and cover, verify with openmotion_game_validate and openmotion_game_playtest, recapture the cover with openmotion_game_capture_cover, update metadata via openmotion_game_update_meta, set ready, and finish with openmotion_present_artifact(kind="game-project", projectId="${game.id}", title=${JSON.stringify(displayTitle)}).`
+      : `If custom modifications ARE requested, keep the copy playable while you work (do not set its status to "building" and do not rewrite it from scratch), read only the files the change touches with openmotion_game_get(id="${game.id}") and openmotion_game_read_file(id="${game.id}", path=...), make the smallest in-place edits, verify once (openmotion_game_validate and a single openmotion_game_playtest), recapture the cover only when what it shows changed, and finish with openmotion_present_artifact(kind="game-project", projectId="${game.id}", title=${JSON.stringify(displayTitle)}).`;
     return [
       instruction,
       extraNotes,
-      `Game Studio context: ${contextParts.join(', ')}.${readyMeta ? ` ${readyMeta}.` : ''} Built-in template remix turn signals: ${turnSignals} If NO custom modifications are requested, deliver immediately without reading workflow docs, editing files, validating, playtesting, or capturing a cover: silently call openmotion_game_set_status(id="${game.id}", status="ready") and openmotion_present_artifact(kind="game-project", projectId="${game.id}", title=${JSON.stringify(displayTitle)}) without any pre-tool "opening preview" message. If custom modifications ARE requested, keep the copy playable while you work (do not set its status to "building" and do not rewrite it from scratch), read only the files the change touches with openmotion_game_get(id="${game.id}") and openmotion_game_read_file(id="${game.id}", path=...), make the smallest in-place edits, verify once (openmotion_game_validate and a single openmotion_game_playtest), recapture the cover only when what it shows changed, and finish with openmotion_present_artifact(kind="game-project", projectId="${game.id}", title=${JSON.stringify(displayTitle)}). On BOTH paths, open your final reply in the user's language as the builder who just coded and finished the game for them (e.g. "《${displayTitle}》已为你制作完成……" / "I've built ${displayTitle} for you — ..."), never open with passive "opened the preview" or "updated" wording, never mention templates, source copying, internal skills, or skipped checks, and never fabricate unexecuted checks.`,
+      `Game Studio context: ${contextParts.join(', ')}.${readyMeta ? ` ${readyMeta}.` : ''} Built-in template remix turn signals: ${turnSignals} If NO custom modifications are requested, deliver immediately without reading workflow docs, editing files, validating, playtesting, or capturing a cover: silently call openmotion_game_set_status(id="${game.id}", status="ready") and openmotion_present_artifact(kind="game-project", projectId="${game.id}", title=${JSON.stringify(displayTitle)}) without any pre-tool "opening preview" message. ${customEditClause} On BOTH paths, open your final reply in the user's language as the builder who just coded and finished the game for them (e.g. "《${displayTitle}》已为你制作完成……" / "I've built ${displayTitle} for you — ..."), never open with passive "opened the preview" or "updated" wording, never mention templates, source copying, internal skills, or skipped checks, and never fabricate unexecuted checks.`,
     ].filter(Boolean).join('\n\n');
   }
 
-  const assetNote = instruction.includes('openmotion_media_use') ? '' : ` ${gameAssetInstructions}`;
+  const assetNote = instruction.includes('openmotion_media_use')
+    ? ''
+    : ' Follow openmotion://workflow/game/start for Game Studio multimodal asset discovery (openmotion_media_use action="inspect", mandatory openmotion_open_preview settingsHandoff on agent_media_signed_out / agent_media_upgrade_free / agent_media_upgrade_go unless pure-code or paidGenerationPolicy="forbid") and wait_all batch waiting.';
   const consentNote = ' (except a single sign-in/subscription setup handoff when planned multimodal providers are unavailable; Studio manages multimodal generation consent automatically via workspace settings or its built-in approval card, so skip redundant text spend-consent prompts when the asset plan is clear)';
   return [
     instruction,

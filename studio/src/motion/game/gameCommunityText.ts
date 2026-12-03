@@ -55,6 +55,11 @@ export function communityText(locale: string, pack: CommunityLocalePack | null):
 }
 
 /** Post text in the reader's language; renders English first and switches once the language file has loaded. */
+/** Only the pack for the current language counts: after a switch, the old one never stands in for the new. */
+export function communityPackFor(locale: string, pack: CommunityLocalePack | null): CommunityLocalePack | null {
+  return pack?.locale === locale ? pack : null;
+}
+
 export function useCommunityText(locale: string): CommunityText {
   const [pack, setPack] = useState<CommunityLocalePack | null>(() => cache.get(locale) ?? null);
   useEffect(() => {
@@ -70,6 +75,5 @@ export function useCommunityText(locale: string): CommunityText {
     }).catch(() => { /* Without the file the English text stays. */ });
     return () => { live = false; };
   }, [locale]);
-  // Only the pack for the current language counts: after a switch, the old one never stands in for the new.
-  return useMemo(() => communityText(locale, pack?.locale === locale ? pack : null), [locale, pack]);
+  return useMemo(() => communityText(locale, communityPackFor(locale, pack)), [locale, pack]);
 }

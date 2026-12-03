@@ -1,5 +1,5 @@
 import { Button } from 'open-design-ui/button';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { ExploreGridPreview } from '../ExploreGridPreview';
@@ -17,16 +17,18 @@ import { useCommunityText } from './gameCommunityText';
 import { communityCover, exploreCommunityCards } from './gameCommunityExplore';
 import './gameCommunityExplore.css';
 
-/** A picture from the original post in a fixed-ratio slot. It loads from the source's own host; a failed load leaves the slot's neutral tone. */
-function PostCover({ src }: { src: string }) {
+/** A picture from the original post in a fixed-ratio slot. It loads from the source's own host; a failed load drops the card (see below). */
+function PostCover({ src, onBroken }: { src: string; onBroken: () => void }) {
   return (
     <>
       <RemixIcon className="om-explore-community-cover-mark" name="image-line" size={20} aria-hidden="true" />
       <img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
-        onError={event => { event.currentTarget.hidden = true; }} />
+        onError={event => { event.currentTarget.hidden = true; onBroken(); }} />
     </>
   );
 }
+
+const EXPLORE_COMMUNITY_LIMIT = 8;
 
 function PostMeta({ item }: { item: CommunityFeedItem }) {
   const { locale } = useI18n();
@@ -52,7 +54,13 @@ export function GameCommunityExploreSection({ onOpen }: { onOpen: () => void }) 
   // The server's list (with posts added after this release) replaces the bundled one once it loads.
   const server = useCommunityServer();
   useEffect(() => { void loadCommunityServer(); }, []);
-  const cards = useMemo(() => exploreCommunityCards(), [server.version]);
+  // A post whose picture fails to load leaves the row and the next hot post takes its place, so no card shows an
+  // empty picture slot.
+  const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
+  const cards = useMemo(
+    () => exploreCommunityCards(undefined, 60, EXPLORE_COMMUNITY_LIMIT + broken.size).filter(({ item }) => !broken.has(item.id)).slice(0, EXPLORE_COMMUNITY_LIMIT),
+    [server.version, broken],
+  );
   if (cards.length === 0) return null;
 
   const openPost = (item: CommunityFeedItem, rank: number) => {
@@ -81,7 +89,7 @@ export function GameCommunityExploreSection({ onOpen }: { onOpen: () => void }) 
         cards={cards.map(({ item, rank }) => (
           <Button key={item.id} variant="plain" type="button" className="om-scene-tile om-explore-community-card" data-community-post={item.id}
             onClick={() => openPost(item, rank)}>
-            <span className="om-scene-tile-art"><PostCover src={communityCover(item)!} /></span>
+            <span className="om-scene-tile-art"><PostCover src={communityCover(item)!} onBroken={() => setBroken(previous => new Set(previous).add(item.id))} /></span>
             <span className="om-explore-community-copy">
               <strong>{text.title(item)}</strong>
               <PostMeta item={item} />

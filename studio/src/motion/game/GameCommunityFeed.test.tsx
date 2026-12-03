@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { validProperties } from '../../../../tracking/core';
 import { studioEvents } from '../../../../tracking/events';
 import { trackMotion } from '../tracking';
-import { GameCommunityFeed, looksLikeLogo, type CommunityCreateRequest } from './GameCommunityFeed';
+import { GameCommunityFeed, looksLikeLogo, regionLabel, type CommunityCreateRequest } from './GameCommunityFeed';
 import feedData from '../../../../shared/game-community-feed.json';
 import { requestCommunityFeed, requestCommunityPost } from './gameCommunityFeedData';
 import type { CommunityFeedItem } from './gameCommunityFeedData';
@@ -132,20 +132,10 @@ it('puts a post\'s first picture beside its text and shows no picture slot when 
   click(button('Back to the feed'));
 });
 
-it('follows a community, keeps it for the next visit and does not overwrite a follow made in another tab', () => {
-  localStorage.removeItem('openmotion.game.community.following');
-  const row = [...document.querySelectorAll('.om-game-community-follow-row')].find(node => node.textContent?.includes('WeChat Mini Games'))!;
-  click(row.querySelector('.om-game-community-follow')!);
-  expect(row.querySelector('.om-game-community-follow')!.getAttribute('aria-pressed')).toBe('true');
-  expect(JSON.parse(localStorage.getItem('openmotion.game.community.following')!)).toEqual(['wechat']);
-  const packet = packets().find(entry => entry.properties.element === 'follow_community')!;
-  expect(packet.properties).toMatchObject({ area: 'game_community', filter_value: 'wechat', selected: true });
-  expect(validProperties(studioEvents, packet.event, packet.properties)).toBe(true);
-  localStorage.setItem('openmotion.game.community.following', JSON.stringify(['wechat', 'steam']));
-  const web = [...document.querySelectorAll('.om-game-community-follow-row')].find(node => node.textContent?.includes('Web'))!;
-  click(web.querySelector('.om-game-community-follow')!);
-  expect(JSON.parse(localStorage.getItem('openmotion.game.community.following')!).sort()).toEqual(['steam', 'web', 'wechat']);
-  localStorage.removeItem('openmotion.game.community.following');
+it('lists communities in the rail without Follow controls, since nothing reads follows yet', () => {
+  const rows = [...document.querySelectorAll('.om-game-community-follow-row')];
+  expect(rows.length).toBeGreaterThan(0);
+  expect(document.querySelector('.om-game-community-follow-list .om-game-community-follow')).toBeNull();
 });
 
 it('narrows the feed to a community picked in the rail and clears it from the chip', () => {
@@ -162,6 +152,11 @@ it('likes a post on OpenGame, keeps the mark and reports it without the title', 
   click(like);
   expect(like.getAttribute('aria-pressed')).toBe('true');
   expect(JSON.parse(localStorage.getItem('openmotion.game.community.liked')!)).toEqual(['policy']);
+  // The reader's own like plays a pop and a rising +1; taking it back plays nothing new.
+  expect(like.getAttribute('data-burst')).toBe('1');
+  expect(like.querySelector('.om-game-community-pop')).toBeTruthy();
+  expect(like.querySelector('.om-game-community-plus')?.textContent).toBe('+1');
+  expect(document.querySelector('[data-community-item="newest"] .om-game-community-like .om-game-community-pop')).toBeNull();
   const packet = packets().find(entry => entry.properties.element === 'like_post')!;
   expect(packet.properties).toMatchObject({ news_item_id: 'policy', selected: true, position: 2 });
   expect(validProperties(studioEvents, packet.event, packet.properties)).toBe(true);
@@ -226,20 +221,12 @@ it('opens a post inside the tab with related posts and reactions, then returns t
   localStorage.removeItem('openmotion.game.community.reactions');
 });
 
-it('shows the topic as a hashtag on the card, narrows the feed from it and lets the reader follow the topic', () => {
-  localStorage.removeItem('openmotion.game.community.followedTopics');
+it('shows the topic as a hashtag on the card and narrows the feed from it', () => {
   const hashtag = document.querySelector('[data-community-item="newest"] [data-hashtag="steam-rules"]')!;
   expect(hashtag.textContent).toBe('#Steam review queue and new rules');
   click(hashtag);
   expect(cards()).toEqual(['newest']);
-  const follow = document.querySelector('[data-follow-topic]')!;
-  click(follow);
-  expect(follow.getAttribute('aria-pressed')).toBe('true');
-  expect(JSON.parse(localStorage.getItem('openmotion.game.community.followedTopics')!)).toEqual(['steam-rules']);
-  const packet = packets().filter(entry => entry.properties.element === 'follow_community').pop()!;
-  expect(packet.properties).toMatchObject({ filter_value: 'topic-steam-rules', selected: true });
-  expect(validProperties(studioEvents, packet.event, packet.properties)).toBe(true);
-  localStorage.removeItem('openmotion.game.community.followedTopics');
+  expect(document.querySelector('[data-follow-topic]')).toBeNull();
 });
 
 it('stacks the top reactions on a card with one total about a tenth of the Like count, and opens all six', () => {
@@ -332,4 +319,12 @@ it('watches the end of the list again after a post is closed', async () => {
   } finally {
     globalThis.IntersectionObserver = Original;
   }
+});
+
+it('names every region in the reader\'s language, falling back to the browser\'s country names', () => {
+  const t = (key: string) => key;
+  expect(regionLabel('ca', t, 'en')).toBe('Canada');
+  expect(regionLabel('gh', t, 'en')).toBe('Ghana');
+  expect(regionLabel('mx', t, 'zh-CN')).toBe('墨西哥');
+  expect(regionLabel('mx', t, 'en')).toBe('Mexico');
 });
