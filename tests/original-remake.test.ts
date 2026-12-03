@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditOriginalRemake, renderAuditMarkdown } from '../scripts/audit-original-remake.mjs';
+import { auditOriginalRemake, readZipArchive, renderAuditMarkdown } from '../scripts/audit-original-remake.mjs';
 import { exportRemakeRelease } from '../scripts/export-remake-release.mjs';
 import { zip } from '../scripts/zip.mjs';
 import { GameProjects } from '../game-projects.ts';
@@ -16,6 +16,7 @@ import { getWorkflow, readWorkflowResource } from '../shared/workflow.ts';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const auditScript = path.join(repoRoot, 'scripts/audit-original-remake.mjs');
+const exportScript = path.join(repoRoot, 'scripts/export-remake-release.mjs');
 
 function sha256(content: string | Buffer): string {
   return createHash('sha256').update(content).digest('hex');
@@ -965,6 +966,179 @@ test('exportRemakeRelease packages hardened Web + DOM-free WeChat Mini Game + 60
     () => exportRemakeRelease({ projectDir: badDir, outDir: path.join(outSandbox, 'bad-kit'), includeTemplates: false }),
     /Clean-Room 8-pillar audit FAILED/,
   );
+
+  // Review regression #1 [P1]: reject destructive outDir equal to, containing, or overwriting non-publish project paths
+  await assert.rejects(
+    () => exportRemakeRelease({ projectDir: fixtureDir, outDir: fixtureDir, includeTemplates: false }),
+    /equals or contains source project/,
+  );
+  await assert.rejects(
+    () => exportRemakeRelease({ projectDir: fixtureDir, outDir: path.dirname(fixtureDir), includeTemplates: false }),
+    /equals or contains source project/,
+  );
+  await assert.rejects(
+    () => exportRemakeRelease({ projectDir: fixtureDir, outDir: path.join(fixtureDir, 'src'), includeTemplates: false }),
+    /in-project exports must target a dedicated directory under/,
+  );
+  // Source files must remain completely untouched after rejected exports
+  assert.match(await readFile(path.join(fixtureDir, 'index.html'), 'utf8'), /星穹喵导士/);
+  assert.match(await readFile(path.join(fixtureDir, 'src/main.js'), 'utf8'), /bootStarlightGame/);
+
+  // Review regression #2 [P2]: fail export when image dHash pillar is skipped unless explicitly opted in
+  const skippedKitDir = path.join(outSandbox, 'skipped-pillar-kit');
+  await assert.rejects(
+    () => exportRemakeRelease({
+      projectDir: fixtureDir,
+      outDir: skippedKitDir,
+      includeTemplates: false,
+      disableImageDHash: true,
+    }),
+    /skipped 1 required pillar\(s\) \(image-perceptual-dedup\)/,
+  );
+  const degradedManifest = await exportRemakeRelease({
+    projectDir: fixtureDir,
+    outDir: skippedKitDir,
+    includeTemplates: false,
+    disableImageDHash: true,
+    allowDegradedAudit: true,
+  });
+  assert.equal(degradedManifest.audit.checksSkipped, 1);
+
+  // Review regression #3 [P2]: export CLI loads esbuild lazily so --help works without static esbuild import
+  const exportSource = await readFile(exportScript, 'utf8');
+  assert.doesNotMatch(exportSource, /^\s*import\s+[^;]*from\s+['"]esbuild['"]/m);
+  const helpRun = spawnSync(process.execPath, [exportScript, '--help'], { encoding: 'utf8' });
+  assert.equal(helpRun.status, 0, helpRun.stderr || helpRun.stdout);
+  assert.match(helpRun.stdout, /--allow-degraded-audit/);
+
+  // Review regressions #4 & #5 [P2]: copy all audited publishable root assets (fonts/, data/, WeChat extras)
+  // AND include nested src/** + wechat-minigame/game.js in soft-copyright 60-page source kit
+  const richDir = path.join(outSandbox, 'rich-assets-project');
+  await createFullChinaStoreFixture(richDir);
+  await mkdir(path.join(richDir, 'fonts'), { recursive: true });
+  await mkdir(path.join(richDir, 'data'), { recursive: true });
+  await mkdir(path.join(richDir, 'src/engine'), { recursive: true });
+  await mkdir(path.join(richDir, 'wechat-minigame/audio'), { recursive: true });
+  await mkdir(path.join(richDir, 'wechat-minigame/modules'), { recursive: true });
+  const fontBuf = Buffer.from('wOF2-demo-ofl-font-payload', 'utf8');
+  const oflText = 'SIL Open Font License 1.1\n';
+  const levelsJson = JSON.stringify({ stages: [{ id: 1, name: '星海初章' }] }, null, 2) + '\n';
+  const nestedPhysicsJs = 'export function computeCleanRoomOrbitPhysics(t) { return Math.cos(t * 0.5) * 42; }\n';
+  await writeFile(path.join(richDir, 'fonts/demo.woff2'), fontBuf);
+  await writeFile(path.join(richDir, 'fonts/OFL.txt'), oflText, 'utf8');
+  await writeFile(path.join(richDir, 'data/levels.json'), levelsJson, 'utf8');
+  await writeFile(path.join(richDir, 'src/engine/physics.js'), nestedPhysicsJs, 'utf8');
+  await writeFile(path.join(richDir, 'wechat-minigame/audio/hit.wav'), Buffer.from('RIFF-demo-sfx', 'utf8'));
+  await writeFile(path.join(richDir, 'wechat-minigame/modules/helper.js'), 'module.exports = { bonus: 7 };\n', 'utf8');
+  const richProv = JSON.parse(await readFile(path.join(richDir, 'provenance.json'), 'utf8'));
+  richProv.files.push(
+    { path: 'fonts/demo.woff2', category: 'font', origin: 'open-source-licensed', license: 'SIL OFL 1.1', sha256: sha256(fontBuf), notes: 'Bundled OFL font' },
+    { path: 'fonts/OFL.txt', category: 'data', origin: 'open-source-licensed', license: 'SIL OFL 1.1', sha256: sha256(oflText), notes: 'Font license notice' },
+    { path: 'data/levels.json', category: 'data', origin: 'original-authored', license: 'Proprietary-Creator-Original', sha256: sha256(levelsJson), notes: 'Stage data' },
+    { path: 'src/engine/physics.js', category: 'code', origin: 'original-authored', license: 'Proprietary-Creator-Original', sha256: sha256(nestedPhysicsJs), notes: 'Nested engine physics module' },
+  );
+  await writeFile(path.join(richDir, 'provenance.json'), JSON.stringify(richProv, null, 2) + '\n', 'utf8');
+
+  const richKitDir = path.join(outSandbox, 'rich-assets-kit');
+  const richManifest = await exportRemakeRelease({
+    projectDir: richDir,
+    outDir: richKitDir,
+    includeTemplates: false,
+    chinaStore: true,
+  });
+  const webZipEntries = readZipArchive(await readFile(path.join(richKitDir, 'web-release.zip')));
+  assert.ok(webZipEntries.has('fonts/demo.woff2'), 'Expected fonts/demo.woff2 in web-release.zip');
+  assert.ok(webZipEntries.has('fonts/OFL.txt'), 'Expected fonts/OFL.txt in web-release.zip');
+  assert.ok(webZipEntries.has('data/levels.json'), 'Expected data/levels.json in web-release.zip');
+  const wxZipEntries = readZipArchive(await readFile(path.join(richKitDir, 'wechat-release.zip')));
+  assert.ok(wxZipEntries.has('audio/hit.wav'), 'Expected audio/hit.wav in wechat-release.zip');
+  assert.ok(wxZipEntries.has('modules/helper.js'), 'Expected modules/helper.js in wechat-release.zip');
+  assert.ok(!wxZipEntries.has('mock-wx-test.js'), 'mock-wx-test.js must stay excluded from wechat-release.zip');
+
+  const richFirst30 = await readFile(path.join(richKitDir, richManifest.softCopyright.firstPagesFile), 'utf8');
+  const richLast30 = await readFile(path.join(richKitDir, richManifest.softCopyright.lastPagesFile), 'utf8');
+  const richCombinedSc = richFirst30 + '\n' + richLast30;
+  assert.match(richCombinedSc, /File: src\/engine\/physics\.js/);
+  assert.match(richCombinedSc, /computeCleanRoomOrbitPhysics/);
+  assert.match(richCombinedSc, /File: wechat-minigame\/game\.js/);
+  assert.match(richCombinedSc, /File: wechat-minigame\/modules\/helper\.js/);
+});
+
+test('auditOriginalRemake handles nested font notices, regex $1 replacement tokens, and Canvas-rendered Chinese UI cleanly', async t => {
+  const sandbox = await mkdtemp(path.join(tmpdir(), 'om-review-edge-'));
+  t.after(() => rm(sandbox, { recursive: true, force: true }));
+
+  // 1. Nested font license notice (assets/fonts/demo.woff2 + assets/fonts/OFL.txt — 2 levels deep, no root LICENSE)
+  // 2. JS regex dollar-group replacement tokens ('$1_clean', '$2-$1') must NOT trigger forbidden-real-currency-symbol
+  // 3. Canvas-rendered Chinese UI (minimal HTML body with <title> + <canvas>, Chinese copy drawn via JS fillText)
+  await mkdir(path.join(sandbox, 'src'), { recursive: true });
+  await mkdir(path.join(sandbox, 'assets/fonts'), { recursive: true });
+
+  const canvasHtml = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>星海冲刺</title></head><body><canvas id="game" width="390" height="844"></canvas><script type="module" src="./src/main.js"></script></body></html>\n';
+  const canvasMainJs = [
+    'const canvas = document.getElementById("game");',
+    'const ctx = canvas.getContext("2d");',
+    'export function sanitizeLabel(input) {',
+    '  return input.replace(/(p)/, "$1_clean").replace(/(a)(b)/, "$2-$1");',
+    '}',
+    'const UI_TEXT = {',
+    '  title: "星海冲刺",',
+    '  play: "开始冒险",',
+    '  noticeTitle: "健康游戏忠告",',
+    '  noticeBody: "抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。",',
+    '  cadpaBadge: "8+",',
+    '  cadpaDesc: "适龄提示说明：本游戏适用于年满8周岁及以上的用户，不含充值及外链。",',
+    '};',
+    'export function renderCanvasUi() {',
+    '  ctx.fillText(UI_TEXT.title, 20, 40);',
+    '  ctx.fillText(UI_TEXT.play, 20, 90);',
+    '  ctx.fillText(UI_TEXT.noticeTitle, 20, 740);',
+    '  ctx.fillText(UI_TEXT.noticeBody, 20, 770);',
+    '  ctx.fillText(UI_TEXT.cadpaBadge + UI_TEXT.cadpaDesc, 20, 810);',
+    '}',
+  ].join('\n') + '\n';
+  const nestedFontBuf = Buffer.from('wOF2-nested-font-bytes', 'utf8');
+  const nestedOflText = 'SIL Open Font License Version 1.1\n';
+
+  await writeFile(path.join(sandbox, 'index.html'), canvasHtml, 'utf8');
+  await writeFile(path.join(sandbox, 'src/main.js'), canvasMainJs, 'utf8');
+  await writeFile(path.join(sandbox, 'assets/fonts/demo.woff2'), nestedFontBuf);
+  await writeFile(path.join(sandbox, 'assets/fonts/OFL.txt'), nestedOflText, 'utf8');
+  await writeFile(
+    path.join(sandbox, 'provenance.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      project: { id: 'canvas-cn-test', title: 'Star Dash', titleZh: '星海冲刺', remakeMethod: 'clean-room-original-remake' },
+      fonts: [{ family: 'DemoOFL', type: 'open-source-licensed', license: 'SIL OFL 1.1', file: 'assets/fonts/demo.woff2' }],
+      files: [
+        { path: 'index.html', category: 'code', origin: 'original-authored', license: 'Proprietary-Creator-Original', sha256: sha256(canvasHtml), notes: 'Canvas-only HTML shell' },
+        { path: 'src/main.js', category: 'code', origin: 'original-authored', license: 'Proprietary-Creator-Original', sha256: sha256(canvasMainJs), notes: 'Canvas Chinese UI + regex replacement' },
+        { path: 'assets/fonts/demo.woff2', category: 'font', origin: 'open-source-licensed', license: 'SIL OFL 1.1', sha256: sha256(nestedFontBuf), notes: 'Nested OFL font' },
+        { path: 'assets/fonts/OFL.txt', category: 'data', origin: 'open-source-licensed', license: 'SIL OFL 1.1', sha256: sha256(nestedOflText), notes: 'Nested OFL notice' },
+      ],
+    }, null, 2) + '\n',
+    'utf8',
+  );
+
+  const passReport = await auditOriginalRemake({
+    targetDir: sandbox,
+    includeTemplates: false,
+    chinaStore: true,
+  });
+  assert.equal(passReport.passed, true, JSON.stringify(passReport.checks.filter(c => !c.passed), null, 2));
+  assert.equal(passReport.checks.find(c => c.id === 'fonts-and-externals')?.passed, true);
+  assert.equal(passReport.checks.find(c => c.id === 'china-store-readiness')?.passed, true);
+
+  // Positive check: actual USD decimal price ($4.99) still fires forbidden-real-currency-symbol
+  await writeFile(path.join(sandbox, 'src/main.js'), canvasMainJs + 'export const iapLabel = "Starter Pack $4.99";\n', 'utf8');
+  const usdReport = await auditOriginalRemake({
+    targetDir: sandbox,
+    includeTemplates: false,
+    chinaStore: true,
+  });
+  const usdChina = usdReport.checks.find(c => c.id === 'china-store-readiness');
+  assert.equal(usdChina?.passed, false);
+  assert.ok(usdChina?.findings.some(f => f.rule === 'forbidden-real-currency-symbol'));
 });
 
 test('GameProjects.complianceAudit classifies template-risk, needs-compliance, and clean games accurately', async t => {

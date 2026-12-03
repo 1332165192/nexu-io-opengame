@@ -171,7 +171,7 @@ function sha256Buffer(buf) {
   return createHash('sha256').update(buf).digest('hex');
 }
 
-function isPublishablePath(relPath) {
+export function isPublishablePath(relPath) {
   const norm = normalizeRelPath(relPath);
   if (!norm) return false;
   const segments = norm.split('/');
@@ -829,7 +829,17 @@ function runFontsAndExternalsCheck(allFiles, provenance) {
       if (item && typeof item.path === 'string') provFileMap.set(normalizeRelPath(item.path), item);
     }
   }
-  const hasRootLicenseFile = [...allFiles.keys()].some(p => /^(?:[^/]+\/)?(?:LICENSE|OFL|NOTICE)(?:\.[a-z0-9]+)?$/i.test(p));
+  const LICENSE_FILE_BASENAME_RE = /^(?:LICENSE|OFL|NOTICE)(?:\.[a-z0-9]+)?$/i;
+  const hasLicenseNoticeForFont = (fontRel) => {
+    const fontDir = path.posix.dirname(fontRel);
+    return [...allFiles.keys()].some(p => {
+      if (!LICENSE_FILE_BASENAME_RE.test(path.posix.basename(p))) return false;
+      const top = p.split('/')[0];
+      if (top === '.git' || top === 'node_modules' || top === 'publish') return false;
+      const dir = path.posix.dirname(p);
+      return dir === '.' || dir === fontDir || fontRel.startsWith(`${dir}/`) || isPublishablePath(p);
+    });
+  };
 
   for (const [rel, buf] of allFiles) {
     if (!isPublishablePath(rel)) continue;
@@ -863,7 +873,7 @@ function runFontsAndExternalsCheck(allFiles, provenance) {
           detail: `Bundled font file (${rel}) lacks an explicit commercial-safe open-source license declaration in provenance.json.`,
           remediation: 'Switch to OS system-safe font stacks, or declare a verified SIL OFL 1.1 / Apache 2.0 / MIT license in provenance.json and include its LICENSE file.',
         });
-      } else if (!hasRootLicenseFile) {
+      } else if (!hasLicenseNoticeForFont(rel)) {
         findings.push({
           checkId: 'fonts-and-externals',
           severity: 'fail',
@@ -1455,7 +1465,11 @@ const CHINA_HEALTH_NOTICE_LINE1 = '抵制不良游戏，拒绝盗版游戏。注
 const CHINA_HEALTH_NOTICE_LINE2 = '适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。';
 const CHINA_HEALTH_NOTICE_48 = CHINA_HEALTH_NOTICE_LINE1 + CHINA_HEALTH_NOTICE_LINE2;
 const CHINA_FORBIDDEN_COPY_CHECKS = [
-  { rule: 'forbidden-real-currency-symbol', re: /(?:[￥¥]\s*\d|\bRMB\s*\d|\$\s*\d+(?:\.\d+)?)/i, label: 'Real currency symbol (`￥`/`¥`/`RMB`/`$`) in game UI/copy (rejected by Douyin & WeChat for non-IAP games)' },
+  {
+    rule: 'forbidden-real-currency-symbol',
+    re: /(?:[￥¥]\s*\d|\b(?:RMB|CNY|USD)\s*\d|\bUS\$\s*\d+(?:\.\d{1,2})?|\$\s*\d+\.\d{2}(?!\w)|\$\s*\d+(?:\.\d{1,2})?\s*(?:USD|dollars?|美元|元)\b)/i,
+    label: 'Real currency symbol (`￥`/`¥`/`RMB`/`USD`/`$X.XX`) in game UI/copy (rejected by Douyin & WeChat for non-IAP games)',
+  },
   { rule: 'forbidden-inducement-copy', re: /分享到群|分享复活|免费领红包|领现金|提现|折版|最高级/, label: 'Forbidden inducement-share, cash-out, or advertising-law superlative copy' },
 ];
 
@@ -1468,14 +1482,15 @@ function runChinaStoreComplianceCheck(allFiles) {
   const indexBuf = allFiles.get('index.html');
   const indexText = indexBuf ? indexBuf.toString('utf8') : '';
 
-  let clientUiText = indexText;
+  let jsUiText = '';
   for (const [rel, buf] of allFiles) {
     if (!isPublishablePath(rel)) continue;
     if (isLikelyVendorLibrary(rel)) continue;
     if (isJsFile(rel)) {
-      clientUiText += '\n' + stripJsComments(buf.toString('utf8'));
+      jsUiText += '\n' + stripJsComments(buf.toString('utf8'));
     }
   }
+  const clientUiText = indexText + jsUiText;
 
   // 1. Mandatory Health Game Notice heading + exact 48 characters on opening UI
   const hasHealthTitle = clientUiText.includes(CHINA_HEALTH_NOTICE_TITLE);
@@ -1507,18 +1522,18 @@ function runChinaStoreComplianceCheck(allFiles) {
     });
   }
 
-  // 3. Simplified Chinese UI check (prevent English-only rejection on China stores)
+  // 3. Simplified Chinese UI check (prevent English-only rejection on China stores; counts DOM + Canvas-rendered JS UI)
   const titleMatch = /<title>([\s\S]*?)<\/title>/i.exec(indexText);
   const hasChineseTitle = Boolean(titleMatch && /\p{Script=Han}/u.test(titleMatch[1]));
   const indexVisibleText = indexText.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ');
-  const hanCount = (indexVisibleText.match(/\p{Script=Han}/gu) ?? []).length;
+  const hanCount = ((indexVisibleText + '\n' + jsUiText).match(/\p{Script=Han}/gu) ?? []).length;
   if (!hasChineseTitle || hanCount < 20) {
     findings.push({
       checkId: 'china-store-readiness',
       severity: 'fail',
       rule: 'insufficient-simplified-chinese-ui',
       file: 'index.html',
-      detail: `China store build requires Simplified Chinese title & UI (found ${hanCount} Chinese characters in visible HTML).`,
+      detail: `China store build requires Simplified Chinese title & UI (found ${hanCount} Chinese characters across visible HTML and client JS UI).`,
       remediation: 'Localize HTML <title>, primary CTA buttons, HUD labels, and settlement screens into Simplified Chinese.',
     });
   }

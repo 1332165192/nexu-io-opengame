@@ -19,19 +19,103 @@ import { realpathSync } from 'node:fs';
 import { cp, lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import esbuild from 'esbuild';
-import { auditOriginalRemake, renderAuditMarkdown } from './audit-original-remake.mjs';
+import { auditOriginalRemake, isPublishablePath, renderAuditMarkdown } from './audit-original-remake.mjs';
 import { zip } from './zip.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const WECHAT_MAX_BYTES = 4 * 1024 * 1024;
 const FORBIDDEN_EVAL_RE = /(?:\beval\s*\(|\(\s*0\s*,\s*eval\s*\)\s*\(|\bnew\s+Function\s*\()/;
+const DEV_OR_TEST_FILE_RE = /(?:^|\/)(?:mock-[^/]+\.(?:js|mjs|cjs)|[^/]+\.(?:test|spec)\.[a-z]+)$/i;
+const MINIFIED_OR_VENDOR_RE = /(?:^|\/)(?:vendor\/|[^/]+\.min\.(?:js|css)$)/i;
 const LINES_PER_PAGE = 50;
 const PAGES_PER_HALF = 30;
 const HALF_LINE_LIMIT = LINES_PER_PAGE * PAGES_PER_HALF; // 1,500 lines
 
 async function exists(p) {
   return Boolean(await lstat(p).catch(() => null));
+}
+
+function resolveCanonicalOrParent(targetPath) {
+  const abs = path.resolve(targetPath);
+  try {
+    return realpathSync(abs);
+  } catch {
+    const tail = [];
+    let cur = abs;
+    while (true) {
+      const parent = path.dirname(cur);
+      if (parent === cur) return abs;
+      tail.unshift(path.basename(cur));
+      cur = parent;
+      try {
+        return path.join(realpathSync(cur), ...tail);
+      } catch {
+        // Keep walking up until an existing ancestor is found.
+      }
+    }
+  }
+}
+
+export function validateSafeOutDir(projectDir, outDir) {
+  const canonProject = resolveCanonicalOrParent(projectDir);
+  const canonOut = resolveCanonicalOrParent(outDir);
+  if (canonOut === path.parse(canonOut).root) {
+    throw new Error(`Refusing destructive export output path "${outDir}": cannot target filesystem root.`);
+  }
+  const relFromOutToProject = path.relative(canonOut, canonProject);
+  const outEqualsOrContainsProject = relFromOutToProject === ''
+    || (!relFromOutToProject.startsWith('..') && !path.isAbsolute(relFromOutToProject));
+  if (outEqualsOrContainsProject) {
+    throw new Error(
+      `Refusing destructive export output path "${outDir}": output directory equals or contains source project "${projectDir}". `
+      + `Pass a dedicated output directory (for example "${path.join(projectDir, 'publish/release-kit')}" or a separate sibling directory).`,
+    );
+  }
+  const relFromProjectToOut = path.relative(canonProject, canonOut);
+  const outInsideProject = relFromProjectToOut !== ''
+    && !relFromProjectToOut.startsWith('..')
+    && !path.isAbsolute(relFromProjectToOut);
+  if (outInsideProject) {
+    const firstSeg = relFromProjectToOut.split(path.sep)[0];
+    if (firstSeg !== 'publish') {
+      throw new Error(
+        `Refusing destructive export output path "${outDir}": in-project exports must target a dedicated directory under "${path.join(projectDir, 'publish')}" to protect source assets.`,
+      );
+    }
+  }
+  return { projectDir: canonProject, outDir: canonOut };
+}
+
+async function loadEsbuild() {
+  try {
+    const mod = await import('esbuild');
+    return mod.default ?? mod;
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `esbuild is required to bundle and minify release packages, but could not be loaded (${detail}). `
+      + 'Install esbuild (for example `npm install --no-save esbuild`, or run from a dev checkout installed with `npm install`) and retry.',
+    );
+  }
+}
+
+async function listRelativeFiles(rootDir, prefix = '') {
+  const out = [];
+  const dirAbs = prefix ? path.join(rootDir, prefix) : rootDir;
+  const entries = (await readdir(dirAbs, { withFileTypes: true }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    if (entry.name === '.DS_Store' || entry.name === 'Thumbs.db' || entry.name === '.git' || entry.name === 'node_modules') {
+      continue;
+    }
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      out.push(...await listRelativeFiles(rootDir, rel));
+    } else if (entry.isFile()) {
+      out.push(rel);
+    }
+  }
+  return out;
 }
 
 async function collectFilesFlat(rootDir, prefix = '') {
@@ -97,14 +181,40 @@ async function generateSoftCopyrightKit(projectDir, outDir, meta) {
   const titleEn = resolveLocalizedMeta(meta, 'title', 'en', titleZh);
   const softwareTitle = titleZh === titleEn ? titleZh : `${titleZh}（${titleEn}）`;
 
+  const allProjectFiles = await listRelativeFiles(projectDir);
   const sourceFiles = [];
+  const seenSourceFiles = new Set();
+  const pushSourceFile = (rel) => {
+    if (!seenSourceFiles.has(rel)) {
+      seenSourceFiles.add(rel);
+      sourceFiles.push(rel);
+    }
+  };
+
   for (const fixed of ['index.html', 'style.css']) {
-    if (await exists(path.join(projectDir, fixed))) sourceFiles.push(fixed);
+    if (allProjectFiles.includes(fixed)) pushSourceFile(fixed);
   }
-  const srcDir = path.join(projectDir, 'src');
-  if (await exists(srcDir)) {
-    const entries = (await readdir(srcDir)).filter(f => /\.(?:js|mjs|ts|css)$/.test(f)).sort();
-    for (const f of entries) sourceFiles.push(`src/${f}`);
+  // Walk all publishable authored source files recursively (including nested src/** modules)
+  for (const rel of allProjectFiles) {
+    if (!isPublishablePath(rel)) continue;
+    if (!/\.(?:html|htm|css|js|mjs|cjs|ts)$/i.test(rel)) continue;
+    if (DEV_OR_TEST_FILE_RE.test(rel) || MINIFIED_OR_VENDOR_RE.test(rel)) continue;
+    pushSourceFile(rel);
+  }
+  // Include WeChat Mini Game runtime sources (excluding mock-wx-test.js & test/minified helpers)
+  const wxSourceFiles = allProjectFiles.filter(rel => {
+    if (!rel.startsWith('wechat-minigame/')) return false;
+    const subRel = rel.slice('wechat-minigame/'.length);
+    if (subRel.split('/').some(seg => seg.startsWith('.'))) return false;
+    if (!/\.(?:js|mjs|cjs|ts|json)$/i.test(rel)) return false;
+    if (DEV_OR_TEST_FILE_RE.test(subRel) || MINIFIED_OR_VENDOR_RE.test(subRel)) return false;
+    return true;
+  });
+  if (wxSourceFiles.includes('wechat-minigame/game.js')) {
+    pushSourceFile('wechat-minigame/game.js');
+  }
+  for (const rel of wxSourceFiles) {
+    pushSourceFile(rel);
   }
 
   const cleanLines = [];
@@ -226,8 +336,9 @@ async function generateSubmissionKit(outDir, meta, stats) {
 }
 
 export async function exportRemakeRelease(options) {
-  const projectDir = path.resolve(options.projectDir);
-  const outDir = path.resolve(options.outDir ?? path.join(projectDir, 'publish/release-kit'));
+  const rawProjectDir = path.resolve(options.projectDir);
+  const rawOutDir = path.resolve(options.outDir ?? path.join(rawProjectDir, 'publish/release-kit'));
+  const { projectDir, outDir } = validateSafeOutDir(rawProjectDir, rawOutDir);
 
   // 1. Mandatory 8-pillar (or 9-pillar with chinaStore) Clean-Room compliance audit on untouched source
   const auditReport = await auditOriginalRemake({
@@ -236,11 +347,22 @@ export async function exportRemakeRelease(options) {
     sourceZip: options.sourceZip ?? null,
     includeTemplates: options.includeTemplates !== false,
     chinaStore: Boolean(options.chinaStore),
+    disableImageDHash: Boolean(options.disableImageDHash),
   });
   if (!auditReport.passed) {
     const failedIds = auditReport.checks.filter(c => !c.passed).map(c => c.id).join(', ');
     throw new Error(`Clean-Room ${auditReport.summary.checksTotal}-pillar audit FAILED (${failedIds}). Fix all blocking findings before exporting release.`);
   }
+  const skippedChecks = auditReport.checks.filter(c => c.skipped === true);
+  if (skippedChecks.length > 0 && !options.allowDegradedAudit) {
+    const skippedIds = skippedChecks.map(c => c.id).join(', ');
+    throw new Error(
+      `Clean-Room audit skipped ${skippedChecks.length} required pillar(s) (${skippedIds}). `
+      + 'Install missing optional audit dependencies (e.g. sharp for image dHash) or pass --allow-degraded-audit to explicitly opt into a degraded audit.',
+    );
+  }
+
+  const esbuild = await loadEsbuild();
 
   await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
@@ -257,20 +379,23 @@ export async function exportRemakeRelease(options) {
   const rawIndexHtml = await readFile(path.join(projectDir, 'index.html'), 'utf8');
   const scriptTagRe = /<script\s+type=["']module["']\s+src=["'](?:\.\/)?([^"']+)["']\s*><\/script>/i;
   const scriptMatch = scriptTagRe.exec(rawIndexHtml);
-  const jsEntryRel = scriptMatch ? scriptMatch[1] : 'src/main.js';
+  const jsEntryRel = (scriptMatch ? scriptMatch[1] : 'src/main.js').replace(/^\.\/+/, '');
   const jsEntryAbs = path.join(projectDir, jsEntryRel);
   if (!(await exists(jsEntryAbs))) {
     throw new Error(`Cannot locate JS entry point for web release: ${jsEntryAbs}`);
   }
 
-  // Measure source JS bytes
+  const allProjectFiles = await listRelativeFiles(projectDir);
+
+  // Measure source JS bytes recursively across src/ (and the entry script if outside src/)
   let webSourceJsBytes = 0;
-  const srcDir = path.join(projectDir, 'src');
-  if (await exists(srcDir)) {
-    for (const f of await readdir(srcDir)) {
-      if (/\.(?:js|mjs)$/.test(f)) {
-        webSourceJsBytes += (await stat(path.join(srcDir, f))).size;
-      }
+  const countedJs = new Set();
+  for (const rel of allProjectFiles) {
+    if (!isPublishablePath(rel)) continue;
+    if (rel === jsEntryRel || (rel.startsWith('src/') && /\.(?:js|mjs|cjs|ts)$/i.test(rel))) {
+      if (countedJs.has(rel)) continue;
+      countedJs.add(rel);
+      webSourceJsBytes += (await stat(path.join(projectDir, rel))).size;
     }
   }
 
@@ -300,7 +425,8 @@ export async function exportRemakeRelease(options) {
   }
 
   const styleCssPath = path.join(projectDir, 'style.css');
-  if (await exists(styleCssPath)) {
+  const hasRootStyleCss = await exists(styleCssPath);
+  if (hasRootStyleCss) {
     const rawCss = await readFile(styleCssPath, 'utf8');
     const minCss = await esbuild.transform(rawCss, { loader: 'css', minify: true });
     await writeFile(path.join(webOutDir, 'style.min.css'), minCss.code, 'utf8');
@@ -318,8 +444,17 @@ export async function exportRemakeRelease(options) {
     delete cleanMeta.status;
     await writeFile(path.join(webOutDir, 'game.json'), JSON.stringify(cleanMeta, null, 2) + '\n', 'utf8');
   }
-  if (await exists(path.join(projectDir, 'assets'))) {
-    await cp(path.join(projectDir, 'assets'), path.join(webOutDir, 'assets'), { recursive: true });
+
+  // Copy all remaining audited publishable files (assets/, fonts/, data/, audio/, vendor/, notices, etc.)
+  for (const rel of allProjectFiles) {
+    if (!isPublishablePath(rel)) continue;
+    if (rel === 'index.html' || rel === 'game.json' || (hasRootStyleCss && rel === 'style.css')) continue;
+    if (rel === jsEntryRel || (rel.startsWith('src/') && /\.(?:js|mjs|cjs|ts)$/i.test(rel))) continue;
+    if (DEV_OR_TEST_FILE_RE.test(rel)) continue;
+    if (!rel.includes('/') && /\.md$/i.test(rel)) continue;
+    const destAbs = path.join(webOutDir, rel);
+    await mkdir(path.dirname(destAbs), { recursive: true });
+    await cp(path.join(projectDir, rel), destAbs);
   }
 
   const webReleaseFiles = await collectFilesFlat(webOutDir);
@@ -396,13 +531,15 @@ export async function exportRemakeRelease(options) {
       throw new Error('Exported wechat-release/game.js contains forbidden eval/new Function');
     }
 
-    for (const cfg of ['game.json', 'project.config.json']) {
-      if (await exists(path.join(wxSrcDir, cfg))) {
-        await cp(path.join(wxSrcDir, cfg), path.join(wxOutDir, cfg));
-      }
-    }
-    if (await exists(path.join(wxSrcDir, 'images'))) {
-      await cp(path.join(wxSrcDir, 'images'), path.join(wxOutDir, 'images'), { recursive: true });
+    // Copy all publishable WeChat runtime files (configs, images/, audio/, fonts/, subpackages/, helper modules)
+    const wxFiles = await listRelativeFiles(wxSrcDir);
+    for (const rel of wxFiles) {
+      if (rel === 'game.js') continue;
+      if (rel.split('/').some(seg => seg.startsWith('.'))) continue;
+      if (DEV_OR_TEST_FILE_RE.test(rel) || /\.md$/i.test(rel)) continue;
+      const destAbs = path.join(wxOutDir, rel);
+      await mkdir(path.dirname(destAbs), { recursive: true });
+      await cp(path.join(wxSrcDir, rel), destAbs);
     }
 
     // Re-run mock-wx-test.js directly against the MINIFIED wechat-release/game.js!
@@ -487,6 +624,7 @@ function parseArgs(argv) {
     outDir: null,
     includeTemplates: true,
     chinaStore: false,
+    allowDegradedAudit: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -495,15 +633,17 @@ function parseArgs(argv) {
     else if (arg === '--out-dir') opts.outDir = argv[++i];
     else if (arg === '--no-templates') opts.includeTemplates = false;
     else if (arg === '--china-store') opts.chinaStore = true;
+    else if (arg === '--allow-degraded-audit') opts.allowDegradedAudit = true;
     else if (arg === '-h' || arg === '--help') {
       console.log(`Usage: node scripts/export-remake-release.mjs <project-dir> [options]
 
 Options:
-  --source-dir <dir>   Reference template directory for pre-export audit
-  --source-zip <zip>   Reference template .zip for pre-export audit
-  --out-dir <dir>      Output directory (default: <project-dir>/publish/release-kit)
-  --no-templates       Skip repository templates/games/ scan during audit
-  --china-store        Enforce Pillar 9 China store checks (Health Notice, CADPA 8+/12+, WeChat lifecycle)
+  --source-dir <dir>       Reference template directory for pre-export audit
+  --source-zip <zip>       Reference template .zip for pre-export audit
+  --out-dir <dir>          Output directory (default: <project-dir>/publish/release-kit)
+  --no-templates           Skip repository templates/games/ scan during audit
+  --china-store            Enforce Pillar 9 China store checks (Health Notice, CADPA 8+/12+, WeChat lifecycle)
+  --allow-degraded-audit   Explicitly opt in when optional audit pillars (e.g. sharp image dHash) are skipped
 `);
       process.exit(0);
     } else if (!arg.startsWith('-') && !opts.projectDir) {
