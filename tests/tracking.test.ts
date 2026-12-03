@@ -1506,11 +1506,13 @@ test('source_update_check_result and source_update_apply_result enforce closed e
     update_available: true,
     pending_apply: true,
     reason: 'none',
+    check_source: 'cdn_manifest',
     duration_ms: 350,
     from_commit: 'bdf0223',
     remote_commit: '3c2e172',
   };
   assert.equal(validProperties(omEvents, 'source_update_check_result', validCheck), true);
+  assert.equal(validProperties(omEvents, 'source_update_check_result', { ...validCheck, check_source: 'https://evil.example/latest.json' }), false);
   assert.equal(validProperties(omEvents, 'source_update_check_result', { ...validCheck, reason: 'checked_out_on_feat/secret-branch' }), false);
   assert.equal(validProperties(omEvents, 'source_update_check_result', { ...validCheck, error: 'raw git stderr' }), false);
 
@@ -1537,8 +1539,12 @@ test('source_update_check_result and source_update_apply_result enforce closed e
     failure_stage: 'busy',
     error_kind: 'file_locked',
     npm_registry_kind: 'npmmirror',
+    fetch_source: 'cdn_bundle',
+    studio_build_source: 'prebuilt_cdn',
   };
   assert.equal(validProperties(omEvents, 'source_update_apply_result', validApply), true);
+  assert.equal(validProperties(omEvents, 'source_update_apply_result', { ...validApply, fetch_source: 'https://mirror.example/repo.git' }), false);
+  assert.equal(validProperties(omEvents, 'source_update_apply_result', { ...validApply, studio_build_source: 'custom_zip' }), false);
   assert.equal(validProperties(omEvents, 'source_update_apply_result', { ...validApply, failure_stage: 'C:\\Users\\secret\\repo' }), false);
   assert.equal(validProperties(omEvents, 'source_update_apply_result', { ...validApply, error_kind: 'EBUSY unlink node_modules' }), false);
   assert.equal(validProperties(omEvents, 'source_update_apply_result', { ...validApply, dirty_files: ['secret.txt'] }), false);
