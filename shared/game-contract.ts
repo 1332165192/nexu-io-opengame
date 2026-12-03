@@ -143,6 +143,11 @@ export type GameRemixSpec = {
   /** Name of the picture the player may replace with their own. */
   heroAsset?: string;
   /**
+   * What the replaceable picture is, when it is not a hero: an English i18n key such as "block" or "flower".
+   * The section then reads "Put your own block in" (换成我的方块); without it, "Put your own hero in" (换成我的).
+   */
+  heroNoun?: string;
+  /**
    * Offers drawing a hero with the account's image models; it follows the account rules of AI media generation.
    * `view` is how the game shows its hero (default side view facing right); `subject` is what the hero is:
    * a character (default), a vehicle, or a plain object such as a block or a rune.

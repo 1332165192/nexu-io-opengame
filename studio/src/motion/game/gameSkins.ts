@@ -40,6 +40,7 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
   const params = (Array.isArray(spec.params) ? spec.params : []).filter(param => param && safeId.test(param.id) && typeof param.label === 'string'
     && finite(param.min) && finite(param.max) && param.max > param.min && finite(param.step) && param.step > 0 && finite(param.default));
   const heroAsset = typeof spec.heroAsset === 'string' && safeId.test(spec.heroAsset) ? spec.heroAsset : undefined;
+  const heroNoun = heroAsset && typeof spec.heroNoun === 'string' && /^[a-z][a-z -]{0,31}$/.test(spec.heroNoun) ? spec.heroNoun : undefined;
   if (skins.length < 2 && params.length === 0 && !heroAsset) return null;
   return {
     id: card.id,
@@ -47,6 +48,7 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
     skins: skins.length ? skins : [{ id: ORIGINAL_SKIN_ID, name: 'Original version', thumb: 'cover.webp' }],
     params,
     ...(heroAsset ? { heroAsset } : {}),
+    ...(heroNoun ? { heroNoun } : {}),
     ...(heroAsset && spec.heroAi?.enabled ? { heroAi: {
       enabled: true,
       ...(heroViews.includes(spec.heroAi.view as HeroAiView) ? { view: spec.heroAi.view } : {}),

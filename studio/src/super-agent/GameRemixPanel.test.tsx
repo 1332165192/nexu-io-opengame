@@ -93,6 +93,14 @@ describe('GameRemixPanel', () => {
     expect(onChangeSelection).toHaveBeenLastCalledWith({ skinId: 'original', params: {} });
   });
 
+  it('names the hero section after what the game lets the player replace', () => {
+    show({});
+    expect(q('remix-hero')!.querySelector('header')!.textContent).toBe('Put your own hero in');
+    show({ template: { ...goldMiner, heroNoun: 'block' } });
+    expect(q('remix-hero')!.querySelector('header')!.textContent).toBe('Put your own block in');
+    expect(q('remix-hero')!.querySelector('.om-remix-hint')!.textContent).toContain('Tap a block');
+  });
+
   it('swaps in a ready-made hero at once and keeps the rest of the pick', () => {
     const onChangeSelection = vi.fn();
     show({ selection: { skinId: 'sea', params: { time: 90 } }, onChangeSelection });
