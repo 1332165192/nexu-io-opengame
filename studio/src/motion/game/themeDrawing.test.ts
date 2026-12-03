@@ -1,0 +1,98 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ThemeAiPart } from './gameSkins';
+
+const calls = vi.hoisted(() => ({ list: [] as Array<{ prompt: string; references?: unknown[]; parameters?: Record<string, unknown> }>, fail: new Set<string>(), flaky: new Set<string>() }));
+vi.mock('./heroDrawing', async importOriginal => ({
+  ...(await importOriginal<typeof import('./heroDrawing')>()),
+  drawPicture: vi.fn(async (_model: unknown, prompt: string, options: { references?: unknown[]; parameters?: Record<string, unknown>; title?: string }) => {
+    calls.list.push({ prompt, references: options.references, parameters: options.parameters });
+    const asset = options.title?.split(' · ').at(-1) ?? '';
+    if (calls.fail.has(asset)) throw new Error('model refused ' + asset);
+    if (calls.flaky.delete(asset)) throw new (await import('./heroDrawing')).HeroDrawError('failed', 'provider_error');
+    return { blob: new Blob([asset]), saved: { assetId: `asset-${asset}`, versionId: 'v1' }, jobId: `job-${asset}`, durationMs: 10 };
+  }),
+}));
+const { drawTheme, themeName, themePartPrompt, ThemeDrawError } = await import('./themeDrawing');
+
+const parts: ThemeAiPart[] = [
+  { asset: 'bg', role: 'scene', width: 1136, height: 640, clearTop: 0.11 },
+  { asset: 'sky', role: 'sky', width: 1136, height: 460 },
+  { asset: 'car', role: 'hero' },
+];
+const model = {
+  id: 'account:gpt-image-2.6-flare', provider: 'account', modelId: 'gpt-image-2.6-flare', mode: 'text-to-image', modality: 'image' as const, supportsImageReference: true,
+  generationOptions: { fields: [
+    { key: 'background', choices: [{ value: 'auto' }, { value: 'transparent' }] },
+    { key: 'quality', choices: [{ value: 'low' }, { value: 'high' }] },
+    { key: 'aspect_ratio', choices: [{ value: '1:1' }, { value: '3:2' }, { value: '16:9' }] },
+  ] },
+};
+const finish = async (part: ThemeAiPart) => `data:image/webp;base64,${part.asset}`;
+
+describe('drawTheme', () => {
+  beforeEach(() => { calls.list = []; calls.fail.clear(); calls.flaky.clear(); });
+
+  it('retries a picture once without the reference when the provider fails it', async () => {
+    calls.flaky.add('sky');
+    const result = await drawTheme(model as never, parts, 'Night market', { finish });
+    expect(Object.keys(result.assets).sort()).toEqual(['bg', 'car', 'sky']);
+    const skies = calls.list.filter(call => call.prompt.includes('panoramic sky'));
+    expect(skies).toHaveLength(2);
+    expect(skies[0].references).toHaveLength(1);
+    expect(skies[1].references).toBeUndefined();
+  });
+
+  it('draws the scene first, then the rest with the scene as their style reference, and reports each picture', async () => {
+    const progress: Array<{ done: number; drawing: string[] }> = [];
+    const result = await drawTheme(model as never, parts, 'Cyberpunk night market', { finish, onProgress: next => progress.push({ done: next.done, drawing: next.drawing }) });
+    expect(Object.keys(result.assets).sort()).toEqual(['bg', 'car', 'sky']);
+    expect(calls.list[0].prompt).toContain('cross-section');
+    expect(calls.list[0].references).toBeUndefined();
+    expect(calls.list.slice(1).every(call => JSON.stringify(call.references) === JSON.stringify([{ assetId: 'asset-bg', versionId: 'v1' }]))).toBe(true);
+    // One shared style sentence keeps the set consistent.
+    expect(calls.list.every(call => call.prompt.includes('Theme: "Cyberpunk night market"'))).toBe(true);
+    // Wide pictures ask for the widest ratio offered; only the hero asks for a transparent background.
+    expect(calls.list[0].parameters).toEqual({ quality: 'low', aspect_ratio: '16:9' });
+    expect(calls.list.find(call => call.prompt.includes('Side view facing right'))!.parameters).toEqual({ background: 'transparent', quality: 'low', aspect_ratio: '1:1' });
+    expect(progress[0]).toEqual({ done: 0, drawing: ['bg'] });
+    expect(progress.at(-1)!.done).toBe(3);
+  });
+
+  it('keeps the pictures already drawn when one fails, and a retry only draws the missing one', async () => {
+    calls.fail.add('car');
+    let kept: Record<string, string> = {};
+    let reference: unknown;
+    try {
+      await drawTheme(model as never, parts, 'Candy volcano island', { finish });
+      throw new Error('expected a failure');
+    } catch (error) {
+      expect(error).toBeInstanceOf(ThemeDrawError);
+      kept = (error as InstanceType<typeof ThemeDrawError>).assets;
+      reference = (error as InstanceType<typeof ThemeDrawError>).reference;
+    }
+    expect(Object.keys(kept).sort()).toEqual(['bg', 'sky']);
+    calls.fail.clear();
+    calls.list = [];
+    const result = await drawTheme(model as never, parts, 'Candy volcano island', { finish, have: kept, reference: reference as never });
+    expect(calls.list).toHaveLength(1);
+    expect(calls.list[0].prompt).toContain('Side view facing right');
+    expect(calls.list[0].references).toEqual([{ assetId: 'asset-bg', versionId: 'v1' }]);
+    expect(Object.keys(result.assets).sort()).toEqual(['bg', 'car', 'sky']);
+  });
+
+  it('sends no reference to a model that cannot take one', async () => {
+    await drawTheme({ ...model, supportsImageReference: false } as never, parts, 'Ancient Egyptian tomb', { finish });
+    expect(calls.list.every(call => call.references === undefined)).toBe(true);
+  });
+});
+
+describe('theme naming and prompts', () => {
+  it('names a theme after the first words of its description', () => {
+    expect(themeName('赛博朋克夜市')).toBe('赛博朋克夜市');
+    expect(themeName('赛博朋克风格的热闹夜市小吃街')).toBe('赛博朋克风格的热…');
+    expect(themeName('Snowy North Pole workshop')).toBe('Snowy North Pole…');
+  });
+  it('asks for a scene without the items the game draws itself', () => {
+    expect(themePartPrompt(parts[0], 'x')).toContain('No characters, no vehicles, no treasure items');
+  });
+});

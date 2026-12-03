@@ -18,6 +18,27 @@ export type GameCopyRecord = GameSkinSelection & { templateId: string; createdAt
 export type GameAgentEdit = { prompt: string; kind: 'swap' | 'gameplay'; startedAt: number; finishedAt?: number };
 /** What a remix-aware game reports to the Studio (`postMessage` with `type: 'og-state'`). */
 export type GameRemixEvent = { event: string; mode?: string; level?: number; score?: number; goal?: number; timeLeft?: number };
+export type ThemeAiPart = NonNullable<GameRemixSpec['themeAi']>['parts'][number];
+/**
+ * A theme the player had drawn with AI. Its pictures are small data URLs swapped into the running game by name
+ * (`og-asset`), on top of the original look's files. Kept in this browser until the service stores theme files
+ * in the copy's bundle (see GameRemixOptions.skinId).
+ */
+export type AiTheme = {
+  id: string;
+  templateId: string;
+  /** The first words of the description, shown under the thumbnail. */
+  name: string;
+  prompt: string;
+  /** Picture name in the game's bundle → data URL. */
+  assets: Record<string, string>;
+  /** A frame of the game playing this theme (`thumbFrom: 'game'`), or until one is taken, the pictures laid out like one. */
+  thumb?: string;
+  thumbFrom?: 'game' | 'pictures';
+  createdAt: number;
+};
+/** How a look appears in the panel, whether the template ships it or the player had it drawn. */
+export type RemixLook = { id: string; name: string; thumbUrl: string | null; hero?: string; ai?: AiTheme };
 
 export const ORIGINAL_SKIN_ID = 'original';
 
@@ -38,6 +59,14 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
   const params = (Array.isArray(spec.params) ? spec.params : []).filter(param => param && safeId.test(param.id) && typeof param.label === 'string'
     && finite(param.min) && finite(param.max) && param.max > param.min && finite(param.step) && param.step > 0 && finite(param.default));
   const heroAsset = typeof spec.heroAsset === 'string' && safeId.test(spec.heroAsset) ? spec.heroAsset : undefined;
+  const themeParts = (spec.themeAi?.enabled && Array.isArray(spec.themeAi.parts) ? spec.themeAi.parts : [])
+    .filter(part => part && safeId.test(part.asset) && (part.role === 'scene' || part.role === 'sky' || part.role === 'hero'))
+    .map(part => ({
+      asset: part.asset, role: part.role,
+      ...(finite(part.width) && part.width > 0 ? { width: Math.round(part.width) } : {}),
+      ...(finite(part.height) && part.height > 0 ? { height: Math.round(part.height) } : {}),
+      ...(finite(part.clearTop) && part.clearTop > 0 && part.clearTop < 0.5 ? { clearTop: part.clearTop } : {}),
+    }));
   if (skins.length < 2 && params.length === 0 && !heroAsset) return null;
   return {
     id: card.id,
@@ -46,6 +75,7 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
     params,
     ...(heroAsset ? { heroAsset } : {}),
     ...(heroAsset && spec.heroAi?.enabled ? { heroAi: { enabled: true } } : {}),
+    ...(themeParts.length ? { themeAi: { enabled: true, parts: themeParts } } : {}),
   };
 }
 
@@ -64,6 +94,35 @@ export function defaultSelection(template: GameSkinTemplate): GameSkinSelection 
 export function paramValue(param: GameParam, selection: GameSkinSelection | null | undefined): number {
   const value = selection?.params[param.id];
   return finite(value) ? Math.min(param.max, Math.max(param.min, value)) : param.default;
+}
+
+export const AI_THEME_PREFIX = 'ai-';
+export const isAiThemeId = (skinId: string | undefined): skinId is string => Boolean(skinId?.startsWith(AI_THEME_PREFIX));
+
+/**
+ * The look whose own files the game loads. A drawn theme plays on the original look's files with its pictures
+ * swapped in live, so moving between the original and drawn themes never restarts the round.
+ */
+export function baseSkinId(template: GameSkinTemplate, skinId: string | undefined): string {
+  const first = template.skins[0]?.id ?? ORIGINAL_SKIN_ID;
+  if (!skinId || isAiThemeId(skinId)) return first;
+  return template.skins.some(skin => skin.id === skinId) ? skinId : first;
+}
+
+/** The look a selection plays: a template look, or a theme the player had drawn (falls back to the original). */
+export function lookFor(template: GameSkinTemplate, skinId: string | undefined, themes: Record<string, AiTheme> = state.aiThemes): RemixLook {
+  const ai = isAiThemeId(skinId) ? themes[skinId] : undefined;
+  if (ai && ai.templateId === template.id) {
+    const heroAsset = template.heroAsset;
+    return { id: ai.id, name: ai.name, thumbUrl: ai.thumb ?? null, ...(heroAsset && ai.assets[heroAsset] ? { hero: ai.assets[heroAsset] } : {}), ai };
+  }
+  const skin = template.skins.find(item => item.id === skinId) ?? template.skins[0];
+  return { id: skin?.id ?? ORIGINAL_SKIN_ID, name: skin?.name ?? 'Original version', thumbUrl: skin ? gamePlayFileUrl(template.id, skin.thumb) : null, ...(skin?.hero ? { hero: skin.hero } : {}) };
+}
+
+/** Drawn themes for one template, newest first. */
+export function aiThemesFor(templateId: string, themes: Record<string, AiTheme> = state.aiThemes): AiTheme[] {
+  return Object.values(themes).filter(theme => theme.templateId === templateId).sort((a, b) => b.createdAt - a.createdAt);
 }
 
 /** Only the numbers that differ from the template defaults; this is what travels to `gameApi.remix`. */
@@ -132,6 +191,8 @@ type RemixState = {
   pendingMakeMine: string | null;
   /** Heroes the player uploaded or had drawn, per template, so they stay among the options. */
   heroLibrary: Record<string, Array<{ id: string; src: string; kind: 'upload' | 'ai' }>>;
+  /** Themes the player had drawn, kept in local storage so a copy made with one still has it after a reload. */
+  aiThemes: Record<string, AiTheme>;
 };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach(listener => listener());
@@ -141,6 +202,9 @@ const subscribe = (listener: () => void) => {
 };
 const SESSION_KEY = 'og.remix-flow.session.v3';
 const COPIES_KEY = 'og.remix-flow.copies.v2';
+const AI_THEMES_KEY = 'og.remix-flow.ai-themes.v1';
+/** Drawn themes kept per template; themes a copy or the current pick uses are always kept on top of these. */
+const AI_THEMES_PER_TEMPLATE = 6;
 const read = <T,>(storage: 'sessionStorage' | 'localStorage', key: string, fallback: T): T => {
   try {
     const raw = window[storage].getItem(key);
@@ -150,21 +214,40 @@ const read = <T,>(storage: 'sessionStorage' | 'localStorage', key: string, fallb
 const write = (storage: 'sessionStorage' | 'localStorage', key: string, value: unknown) => {
   try { window[storage].setItem(key, JSON.stringify(value)); } catch { /* private mode or full storage: state stays in memory */ }
 };
-const emptySession = (): Omit<RemixState, 'copies'> => ({ selections: {}, agentEdits: {}, pendingMakeMine: null, heroLibrary: {} });
+const emptySession = (): Omit<RemixState, 'copies' | 'aiThemes'> => ({ selections: {}, agentEdits: {}, pendingMakeMine: null, heroLibrary: {} });
 const initialState = (): RemixState => {
   const session = typeof window === 'undefined'
     ? emptySession()
     : read('sessionStorage', SESSION_KEY, emptySession());
   const copies = typeof window === 'undefined' ? {} : read<Record<string, GameCopyRecord>>('localStorage', COPIES_KEY, {});
-  return { ...session, copies };
+  const aiThemes = typeof window === 'undefined' ? {} : read<Record<string, AiTheme>>('localStorage', AI_THEMES_KEY, {});
+  return { ...session, copies, aiThemes };
 };
 let state: RemixState = initialState();
+/** Local storage holds a few megabytes: when the themes do not fit, the oldest unused ones are left out of it. */
+function writeThemes(themes: Record<string, AiTheme>) {
+  const inUse = new Set([...Object.values(state.copies).map(copy => copy.skinId), ...Object.values(state.selections).map(pick => pick.skinId)]);
+  let kept = Object.values(themes).sort((a, b) => b.createdAt - a.createdAt);
+  for (;;) {
+    try {
+      window.localStorage.setItem(AI_THEMES_KEY, JSON.stringify(Object.fromEntries(kept.map(theme => [theme.id, theme]))));
+      return;
+    } catch {
+      const drop = [...kept].reverse().find(theme => !inUse.has(theme.id));
+      if (!drop) return;
+      kept = kept.filter(theme => theme !== drop);
+    }
+  }
+}
 const setState = (next: RemixState) => {
+  const themesChanged = next.aiThemes !== state.aiThemes;
   state = next;
   if (typeof window !== 'undefined') {
-    const { copies, ...session } = next;
+    const { copies, aiThemes, ...session } = next;
     write('sessionStorage', SESSION_KEY, session);
     write('localStorage', COPIES_KEY, copies);
+    // Pictures are large: written only when the themes themselves changed.
+    if (themesChanged) writeThemes(aiThemes);
   }
   emit();
 };
@@ -183,6 +266,20 @@ export function addHeroToLibrary(templateId: string, src: string, kind: 'upload'
   if (existing.some(item => item.src === src)) return;
   // Newest first, and only a handful: uploads are data URLs kept in browser storage.
   setState({ ...state, heroLibrary: { ...state.heroLibrary, [templateId]: [{ id: `${kind}-${Date.now().toString(36)}`, src, kind }, ...existing].slice(0, 4) } });
+}
+/** Keeps a newly drawn theme (and trims the oldest ones nobody uses). */
+export function saveAiTheme(theme: AiTheme) {
+  const inUse = new Set([...Object.values(state.copies).map(copy => copy.skinId), ...Object.values(state.selections).map(pick => pick.skinId), theme.id]);
+  const others = aiThemesFor(theme.templateId).filter(item => item.id !== theme.id);
+  const dropped = new Set(others.slice(AI_THEMES_PER_TEMPLATE - 1).filter(item => !inUse.has(item.id)).map(item => item.id));
+  const aiThemes = Object.fromEntries(Object.entries(state.aiThemes).filter(([id]) => !dropped.has(id)));
+  setState({ ...state, aiThemes: { ...aiThemes, [theme.id]: theme } });
+}
+/** Replaces a theme's stand-in thumbnail with a frame the game took while playing it; a frame already taken stays. */
+export function setAiThemeThumb(themeId: string, thumb: string) {
+  const theme = state.aiThemes[themeId];
+  if (!theme || theme.thumbFrom === 'game') return;
+  setState({ ...state, aiThemes: { ...state.aiThemes, [themeId]: { ...theme, thumb, thumbFrom: 'game' } } });
 }
 /** Remembers which look, numbers and hero a copy was made with, until the service stores them. */
 export function recordGameCopy(copyId: string, record: Omit<GameCopyRecord, 'createdAt'>) {
@@ -215,6 +312,6 @@ export function clearAgentEdit(copyId: string) {
 
 /** Test seam. */
 export function resetGameSkinsForTest() {
-  state = { ...emptySession(), copies: {} };
+  state = { ...emptySession(), copies: {}, aiThemes: {} };
   emit();
 }

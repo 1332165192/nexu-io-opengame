@@ -504,7 +504,7 @@ export const omEvents = {
       'open_in_codex', 'open_external', 'reload_game', 'fullscreen_game', 'game_tab', 'open_publish', 'toggle_link_access', 'publish_link', 'new_link', 'copy_publish_link',
       'play_while_waiting', 'enable_notifications', 'back_to_build', 'play_built_game', 'dismiss_build_notice',
       'skin_option', 'param_slider', 'reset_params', 'make_mine', 'compare_toggle', 'swap_hero', 'agent_suggestion', 'share_copy', 'remix_again', 'play_new_version',
-      'hero_option', 'hero_ai_open', 'hero_ai_generate', 'hero_ai_keep_current',
+      'hero_option', 'hero_ai_open', 'hero_ai_generate', 'hero_ai_keep_current', 'theme_ai_open', 'theme_ai_generate', 'theme_ai_keep_current',
       'create_trailer', 'regenerate_trailer', 'open_trailer_project', 'open_game_studio', 'view_all_games', 'open_news_source', 'choose_platform', 'open_platform_link',
       'open_palette', 'select_result', 'scope_tab', 'popular_topic', 'ask_super_agent',
       'share_from_guide', 'dismiss_share_guide',
@@ -627,7 +627,7 @@ export const omEvents = {
     required: ['page_name', 'create_attempt_id', 'create_route', 'outcome'] },
   // An observed result in a game's detail page: the game loaded for play, a reaction saved, a trailer started/opened, or a link/instruction copied.
   game_action_result: { producers: ['studio'], fields: { page_name: ['creative_studio'], studio_id: creative.studio_id,
-    action: ['play', 'favorite', 'unfavorite', 'like', 'dislike', 'clear_reaction', 'copy_link', 'copy_instruction', 'start_trailer', 'regenerate_trailer', 'open_trailer_project', 'remix_ready', 'level_clear', 'hero_ai_generate', 'hero_ai_sign_in'],
+    action: ['play', 'favorite', 'unfavorite', 'like', 'dislike', 'clear_reaction', 'copy_link', 'copy_instruction', 'start_trailer', 'regenerate_trailer', 'open_trailer_project', 'remix_ready', 'level_clear', 'hero_ai_generate', 'hero_ai_sign_in', 'theme_ai_generate', 'theme_ai_sign_in'],
     outcome: ['success', 'failure', 'unavailable'], duration_ms: 'integer', model_id: 'model_id', ...game }, required: ['page_name', 'action', 'outcome'] },
   // Game Studio market search. One per settled query, never per keystroke.
   game_search_result: { producers: ['studio'], fields: { page_name: ['creative_studio'], studio_id: creative.studio_id, area: ['game_market'],

@@ -201,6 +201,22 @@
   font-size: var(--motion-text-xs);
 }
 
+/* "Draw a theme with AI" reads like the hero row's AI button: the accent sparkle on a quiet tile. */
+.om-remix-skin[data-action='ai'] .om-remix-skin-thumb {
+  gap: var(--motion-space-2);
+  align-content: center;
+  border: 1px dashed var(--motion-border);
+  background: var(--motion-accent-soft);
+  color: var(--motion-accent);
+}
+.om-remix-skin[data-action='ai'] .om-remix-skin-thumb small { color: var(--motion-accent); font-weight: var(--motion-weight-semibold); }
+.om-remix-skin[data-action='ai'][data-busy] .om-remix-skin-thumb svg { animation: om-remix-spin 0.9s linear infinite; }
+
+/* Notes about a theme being drawn take the whole row under the tiles. */
+.om-remix-skins-note { grid-column: 1 / -1; margin: 0; }
+div.om-remix-skins-note { flex-wrap: wrap; }
+div.om-remix-skins-note .om-remix-link { margin-top: 0; margin-left: auto; }
+
 .om-remix-params {
   display: flex;
   flex-direction: column;

@@ -1,0 +1,189 @@
+// Draws a whole theme for a game with the account's image models: one picture per part the template declares
+// (`remix.themeAi.parts`), each through the same asset-library generation the hero drawing uses, so every
+// picture is charged to the player's own account by the service. One shared style sentence keeps the set
+// consistent, and when the model takes references the first picture (the scene) steers the others.
+import type { AssetReference } from '../../../../shared/asset-library';
+import { drawingParameters, drawPicture, heroPictureFrom, HeroDrawError, takesReference, type HeroDrawModel } from './heroDrawing';
+import type { ThemeAiPart } from './gameSkins';
+
+/** Shown to the player as the usual wait for a whole theme: three pictures, the last two side by side (45–157 s measured 2026-12-03). */
+export const THEME_AI_SECONDS = 120;
+
+/** The style every picture of one theme shares, so they read as a set. */
+export function themeStyle(description: string) {
+  return `Theme: "${description.trim()}". Style: flat 2D cartoon game art, bold dark outlines, bright saturated colours, soft cel shading, the same palette in every picture of this set.`;
+}
+
+/** The sentence for one part of the theme. */
+export function themePartPrompt(part: ThemeAiPart, description: string) {
+  const style = themeStyle(description);
+  if (part.role === 'scene') {
+    return [
+      'Side-view cross-section backdrop for a 2D claw-grabbing arcade game, wide landscape picture.',
+      'A thin ground surface line runs across the very top; everything below it is the deep underground layer where',
+      'treasures hide: rich textured earth, rock strata and small decorative details along the bottom edge.',
+      'Keep the middle area calm and fairly even so game items placed on it stay readable.',
+      'No characters, no vehicles, no treasure items, no text, no frame.',
+      style,
+    ].join(' ');
+  }
+  if (part.role === 'sky') {
+    return [
+      'Wide panoramic sky and distant horizon for the top strip of a 2D side-view arcade game.',
+      'Open sky with a few clouds or atmosphere details, low distant scenery along the bottom edge only.',
+      'No characters, no vehicles, no text, no frame.',
+      style,
+    ].join(' ');
+  }
+  return [
+    'The single vehicle or machine the player rides at the top of a 2D claw-grabbing arcade game, which lowers the claw.',
+    'Side view facing right, full body, centered, one object only, no ground, no shadow, no text, on a transparent background.',
+    style,
+  ].join(' ');
+}
+
+export type ThemeProgress = { done: number; total: number; drawing: string[] };
+export type ThemeDrawResult = { assets: Record<string, string>; durationMs: number; model: string };
+/** Thrown when some pictures are missing; `assets` keeps the ones already drawn so a retry only draws the rest. */
+export class ThemeDrawError extends Error {
+  constructor(readonly cause: unknown, readonly assets: Record<string, string>, readonly reference?: AssetReference) {
+    super(cause instanceof Error ? cause.message : 'failed');
+  }
+}
+
+/** Covers `width` × `height` with the picture (cropping the overflow) and returns a compact data URL. */
+async function coverPicture(blob: Blob, width: number, height: number, clearTop = 0) {
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d')!;
+  const scale = Math.max(width / bitmap.width, height / bitmap.height);
+  const w = bitmap.width * scale, h = bitmap.height * scale;
+  // Scenes keep their top edge (the ground line); skies keep their bottom edge (the horizon).
+  context.drawImage(bitmap, (width - w) / 2, clearTop > 0 ? 0 : height - h, w, h);
+  bitmap.close?.();
+  if (clearTop > 0) {
+    // The bundled scenes are transparent above the ground so the sky strip shows through: fade the top out the same way.
+    const edge = Math.round(height * clearTop);
+    const fade = Math.max(4, Math.round(height * 0.025));
+    context.globalCompositeOperation = 'destination-out';
+    context.fillStyle = 'black';
+    context.fillRect(0, 0, width, Math.max(0, edge - fade));
+    const gradient = context.createLinearGradient(0, edge - fade, 0, edge + fade);
+    gradient.addColorStop(0, 'black');
+    gradient.addColorStop(1, 'transparent');
+    context.fillStyle = gradient;
+    context.fillRect(0, edge - fade, width, fade * 2);
+    context.globalCompositeOperation = 'source-over';
+  }
+  // WebP keeps the transparency at a fraction of PNG's size; browsers without it fall back to PNG.
+  const webp = canvas.toDataURL('image/webp', 0.82);
+  return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png');
+}
+
+async function finishPart(part: ThemeAiPart, blob: Blob) {
+  if (part.role === 'hero') return heroPictureFrom(blob);
+  return coverPicture(blob, part.width ?? 1136, part.height ?? (part.role === 'sky' ? 460 : 640), part.role === 'scene' ? part.clearTop ?? 0 : 0);
+}
+
+const ratioFor = (part: ThemeAiPart) => (part.role === 'hero' ? 1 : (part.width ?? 1136) / (part.height ?? (part.role === 'sky' ? 460 : 640)));
+
+/**
+ * Draws every part not in `have`, the scene first (it becomes the style reference), then the rest side by side.
+ * Reports progress after each picture. Pictures already drawn are kept on failure (ThemeDrawError.assets).
+ */
+export async function drawTheme(model: HeroDrawModel, parts: ThemeAiPart[], description: string, options: {
+  signal?: AbortSignal; have?: Record<string, string>; reference?: AssetReference; onProgress?: (progress: ThemeProgress) => void;
+  /** Turns a drawn picture into what the game gets; the default fits it to the part's size (test seam). */
+  finish?: (part: ThemeAiPart, blob: Blob) => Promise<string>;
+} = {}): Promise<ThemeDrawResult> {
+  const finish = options.finish ?? finishPart;
+  const startedAt = Date.now();
+  const assets: Record<string, string> = { ...(options.have ?? {}) };
+  let reference = options.reference;
+  const missing = parts.filter(part => !assets[part.asset]);
+  const ordered = [...missing.filter(part => part.role === 'scene'), ...missing.filter(part => part.role !== 'scene')];
+  const drawing = new Set<string>();
+  const report = () => options.onProgress?.({ done: parts.length - parts.filter(part => !assets[part.asset]).length, total: parts.length, drawing: [...drawing] });
+  const withReference = takesReference(model);
+  const drawOne = async (part: ThemeAiPart) => {
+    drawing.add(part.asset);
+    report();
+    const parameters = drawingParameters(model, { transparent: part.role === 'hero', ratio: ratioFor(part) });
+    const references = withReference && reference && part.role !== 'scene' ? [reference] : undefined;
+    const request = (refs?: AssetReference[]) => drawPicture(model, themePartPrompt(part, description), {
+      signal: options.signal, parameters, references: refs, title: `${description.trim().slice(0, 40)} · ${part.asset}`,
+    });
+    let picture;
+    try {
+      picture = await request(references);
+    } catch (error) {
+      // A provider hiccup on one picture is retried once (without the reference, which some providers reject)
+      // before the theme is reported as unfinished. Refusals, timeouts and stops are not retried.
+      if (!(error instanceof HeroDrawError && error.reason === 'failed') || options.signal?.aborted) throw error;
+      picture = await request(undefined);
+    }
+    if (options.signal?.aborted) throw new HeroDrawError('cancelled');
+    assets[part.asset] = await finish(part, picture.blob);
+    if (part.role === 'scene') reference = picture.saved;
+    drawing.delete(part.asset);
+    report();
+  };
+  try {
+    const first = ordered[0]?.role === 'scene' ? ordered.shift() : undefined;
+    if (first) await drawOne(first);
+    const results = await Promise.allSettled(ordered.map(drawOne));
+    const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+    if (failed) throw failed.reason;
+  } catch (error) {
+    throw new ThemeDrawError(error, { ...assets }, reference);
+  }
+  return { assets, durationMs: Date.now() - startedAt, model: model.id };
+}
+
+/**
+ * A thumbnail made from the theme's own pictures, laid out like the game's opening frame. Used when the game
+ * on screen cannot hand over a frame of its own (an older copy without `og-snapshot`).
+ */
+export async function composeThemeThumb(parts: ThemeAiPart[], assets: Record<string, string>, width = 320, height = 180): Promise<string | null> {
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d')!;
+    const load = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = reject;
+      image.src = src;
+    });
+    const sky = parts.find(part => part.role === 'sky');
+    const scene = parts.find(part => part.role === 'scene');
+    const hero = parts.find(part => part.role === 'hero');
+    // Same proportions as the game's 1136 × 640 frame: sky on the top 31%, scene from 18% down, hero on the ground.
+    if (sky && assets[sky.asset]) context.drawImage(await load(assets[sky.asset]), 0, 0, width, height * 0.31);
+    if (scene && assets[scene.asset]) context.drawImage(await load(assets[scene.asset]), 0, height * 0.184, width, height * 0.816);
+    if (hero && assets[hero.asset]) {
+      const image = await load(assets[hero.asset]);
+      const k = Math.min((width * 0.167) / image.naturalWidth, (height * 0.16) / image.naturalHeight);
+      context.drawImage(image, width / 2 - (image.naturalWidth * k) / 2, height * 0.26 - image.naturalHeight * k, image.naturalWidth * k, image.naturalHeight * k);
+    }
+    return canvas.toDataURL('image/webp', 0.7);
+  } catch {
+    return null;
+  }
+}
+
+/** The first few words of the description, used as the theme's name. */
+export function themeName(description: string) {
+  const text = description.trim().replace(/\s+/g, ' ');
+  // Chinese, Japanese and Korean read per character; other languages per word.
+  if (/[぀-ヿ㐀-鿿가-힯]/.test(text)) {
+    const chars = [...text];
+    return chars.length > 8 ? `${chars.slice(0, 8).join('')}…` : text;
+  }
+  const words = text.split(' ');
+  const short = words.slice(0, 3).join(' ');
+  return words.length > 3 || short.length > 22 ? `${short.slice(0, 22)}…` : short;
+}

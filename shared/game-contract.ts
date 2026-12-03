@@ -141,6 +141,13 @@ export type GameRemixSpec = {
   heroAsset?: string;
   /** Offers drawing a hero with the account's image models; it follows the account rules of AI media generation. */
   heroAi?: { enabled: boolean };
+  /**
+   * Offers drawing a whole new theme with the account's image models, under the same account rules as `heroAi`.
+   * Each part is one picture of the bundle the game swaps live (`og-asset`): `scene` is the backdrop the play
+   * happens on, `sky` the strip above it, `hero` the hero picture. `clearTop` makes that share of the scene's top
+   * edge transparent so the sky shows through, as the bundled scenes do.
+   */
+  themeAi?: { enabled: boolean; parts: Array<{ asset: string; role: 'scene' | 'sky' | 'hero'; width?: number; height?: number; clearTop?: number }> };
 };
 
 /** Optional metadata overrides applied when remixing an existing local game or template. */

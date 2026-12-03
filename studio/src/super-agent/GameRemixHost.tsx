@@ -9,7 +9,7 @@ import { useI18n } from '../i18n/I18n';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import { isIsolatedGameFrame, resolveGameFrameUrl } from '../motion/game/gameCatalog';
 import {
-  allParams, changedParams, defaultSelection, isOriginalSelection, playQuery, remixTemplateFor, setPendingMakeMine,
+  allParams, baseSkinId, changedParams, defaultSelection, isOriginalSelection, lookFor, playQuery, remixTemplateFor, setAiThemeThumb, setPendingMakeMine,
   setSkinSelection, updateGameCopy, useRemixState, type GameRemixEvent, type GameSkinSelection, type GameSkinTemplate,
 } from '../motion/game/gameSkins';
 import { reportGameRemixClick, reportGameRemixResult, reportGameRemixShown } from '../motion/game/gameTracking';
@@ -41,8 +41,10 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
 }) {
   const { t } = useI18n();
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const remix = useRemixState();
   const [retry, setRetry] = useState(0);
-  const loadKey = `${gameId}|${selection.skinId}|${revision}|${reloadKey}|${retry}`;
+  // A drawn theme plays on the original look's files with its pictures swapped in live, so it never reloads the game.
+  const loadKey = `${gameId}|${baseSkinId(template, selection.skinId)}|${revision}|${reloadKey}|${retry}`;
   const path = useMemo(() => {
     const query = playQuery(template, selection);
     return `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?${query ? `${query}&` : ''}rev=${encodeURIComponent(revision || String(reloadKey))}&r=${reloadKey}.${retry}&omViewportGuard=1&audioBridge=1`;
@@ -68,8 +70,18 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   }, []);
   const params = allParams(template, selection);
   const paramsKey = JSON.stringify(params);
-  const liveRef = useRef({ params, hero: selection.hero, heroAsset: template.heroAsset, onEvent, audio, autoStart, paused });
-  liveRef.current = { params, hero: selection.hero, heroAsset: template.heroAsset, onEvent, audio, autoStart, paused };
+  const look = lookFor(template, selection.skinId, remix.aiThemes);
+  const themeAssets = look.ai?.assets;
+  const liveRef = useRef({ params, hero: selection.hero, heroAsset: template.heroAsset, themeAssets, onEvent, audio, autoStart, paused });
+  liveRef.current = { params, hero: selection.hero, heroAsset: template.heroAsset, themeAssets, onEvent, audio, autoStart, paused };
+  /** Every picture of the drawn theme, then the player's own hero on top of the theme's. */
+  const postTheme = useCallback(() => {
+    const current = liveRef.current;
+    for (const [name, src] of Object.entries(current.themeAssets ?? {})) {
+      if (name !== current.heroAsset || !current.hero) post({ type: 'og-asset', name, src });
+    }
+    if (current.hero && current.heroAsset) post({ type: 'og-asset', name: current.heroAsset, src: current.hero });
+  }, [post]);
   useEffect(() => { post({ type: paused ? 'og-pause' : 'og-resume' }); }, [paused, post]);
   const postAudio = useCallback(() => {
     const current = liveRef.current.audio;
@@ -79,15 +91,47 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
 
   useEffect(() => { post({ type: 'og-tune', params: liveRef.current.params }); }, [paramsKey, post]);
   // Going back to the look's own hero posts that file again (freshly, in case the Agent redrew it), so
-  // the game keeps running either way.
-  const ownHero = (template.skins.find(skin => skin.id === selection.skinId) ?? template.skins[0])?.hero;
+  // the game keeps running either way. A drawn theme's hero is a data URL and is posted as it is.
+  const ownHero = look.hero;
   const hadHeroRef = useRef(Boolean(selection.hero));
   useEffect(() => {
     if (!template.heroAsset) return;
     if (selection.hero) post({ type: 'og-asset', name: template.heroAsset, src: selection.hero });
-    else if (hadHeroRef.current && ownHero) post({ type: 'og-asset', name: template.heroAsset, src: `${ownHero}?t=${Date.now()}` });
+    else if (hadHeroRef.current && ownHero) post({ type: 'og-asset', name: template.heroAsset, src: ownHero.startsWith('data:') ? ownHero : `${ownHero}?t=${Date.now()}` });
     hadHeroRef.current = Boolean(selection.hero);
   }, [ownHero, post, selection.hero, template.heroAsset]);
+  // Moving onto a drawn theme posts its pictures; moving off one (onto the original, which needs no reload)
+  // puts the original files back.
+  const shownThemeRef = useRef<Record<string, string> | undefined>(undefined);
+  useEffect(() => {
+    const previous = shownThemeRef.current;
+    shownThemeRef.current = themeAssets;
+    if (themeAssets) { postTheme(); return; }
+    if (!previous) return;
+    for (const name of Object.keys(previous)) {
+      if (name === template.heroAsset && selection.hero) continue;
+      post({ type: 'og-asset', name, src: `assets/${name}.png?t=${Date.now()}` });
+    }
+    // The ready handler of a reloaded frame posts nothing for the original: only a live switch gets here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [themeAssets, postTheme]);
+  // The theme's card shows a frame of the game playing it: asked for once its pictures are in.
+  const themeId = look.ai?.id;
+  const needsShot = Boolean(look.ai && look.ai.thumbFrom !== 'game');
+  useEffect(() => {
+    if (!themeId || !needsShot) return;
+    const request = `${themeId}:${Date.now()}`;
+    const onShot = (event: MessageEvent) => {
+      const data = event.data as { type?: unknown; id?: unknown; src?: unknown } | null;
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow || data?.type !== 'og-snapshot' || data.id !== request) return;
+      if (typeof data.src === 'string' && data.src.startsWith('data:image/')) setAiThemeThumb(themeId, data.src);
+    };
+    window.addEventListener('message', onShot);
+    // Long enough for the pictures to decode and a few frames to be drawn with them; asked again in case the
+    // frame was still loading. A game without `og-snapshot` never answers and the stand-in thumbnail stays.
+    const timers = [1500, 4000, 8000].map(delay => window.setTimeout(() => post({ type: 'og-snapshot', id: request, width: 320, height: 180 }), delay));
+    return () => { timers.forEach(timer => window.clearTimeout(timer)); window.removeEventListener('message', onShot); };
+  }, [needsShot, post, themeId, loadKey]);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
@@ -98,7 +142,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
         // The game just started: hand it everything the player has set so far.
         const current = liveRef.current;
         post({ type: 'og-tune', params: current.params });
-        if (current.hero && current.heroAsset) post({ type: 'og-asset', name: current.heroAsset, src: current.hero });
+        postTheme();
         postAudio();
         if (current.paused) post({ type: 'og-pause' });
         // A reload caused by the player's own change should not park them on the start screen again.
@@ -108,7 +152,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [post, postAudio]);
+  }, [post, postAudio, postTheme]);
 
   if (frame.key === loadKey && frame.failed) {
     return (

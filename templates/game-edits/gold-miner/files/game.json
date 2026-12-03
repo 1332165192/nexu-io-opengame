@@ -160,6 +160,14 @@
     "heroAsset": "car",
     "heroAi": {
       "enabled": true
+    },
+    "themeAi": {
+      "enabled": true,
+      "parts": [
+        { "asset": "bg", "role": "scene", "width": 1136, "height": 640, "clearTop": 0.11 },
+        { "asset": "sky", "role": "sky", "width": 1136, "height": 460 },
+        { "asset": "car", "role": "hero" }
+      ]
     }
   }
 }

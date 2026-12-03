@@ -2,7 +2,8 @@
 // Assets page uses (no film project needed). The picture comes back as a small transparent PNG data URL
 // that fits a postMessage to the game and browser storage.
 import { assetMediaUrl } from '../../../../shared/asset-library';
-import type { GenerationJob, Model, ProviderState } from '../../../../shared/gateway';
+import type { AssetReference } from '../../../../shared/asset-library';
+import { modelReferenceLimit, type GenerationJob, type Model, type ProviderState } from '../../../../shared/gateway';
 import { assetRequest } from '../assetClient';
 import { loadGateway } from '../gatewayClient';
 import { generationAccountPrompt } from '../imageMenuModels';
@@ -14,7 +15,7 @@ const POLL_MS = 1500;
 export const HERO_DRAW_TIMEOUT_MS = 180_000;
 
 export type HeroDrawAccount = 'sign-in' | 'upgrade' | undefined;
-export type HeroDrawModel = Pick<Model, 'id' | 'provider' | 'modelId' | 'mode' | 'generationOptions'>;
+export type HeroDrawModel = Pick<Model, 'id' | 'provider' | 'modelId' | 'mode' | 'generationOptions'> & Partial<Pick<Model, 'modality' | 'supportsImageReference' | 'maxInputImages' | 'nativeOptions'>>;
 export type HeroDrawResult = { hero: string; model: string; jobId: string; durationMs: number };
 export class HeroDrawError extends Error {
   constructor(readonly reason: 'no_model' | 'failed' | 'timeout' | 'cancelled' | 'unreadable', message?: string) {
@@ -47,16 +48,37 @@ export function heroPrompt(description: string, lookName: string) {
   ].join(' ');
 }
 
-function heroParameters(model: HeroDrawModel): Record<string, unknown> {
+/** Reads "16:9" or "1536x1024" as width / height. */
+const ratioOf = (value: unknown) => {
+  const match = typeof value === 'string' ? /^(\d+(?:\.\d+)?)\s*[:x×]\s*(\d+(?:\.\d+)?)$/.exec(value) : null;
+  return match && Number(match[2]) > 0 ? Number(match[1]) / Number(match[2]) : null;
+};
+
+/**
+ * The model's own options closest to what a game picture needs: a transparent background when asked for,
+ * low quality (fast and cheap) and the offered aspect ratio or size nearest `ratio` (width / height).
+ */
+export function drawingParameters(model: HeroDrawModel, options: { transparent?: boolean; ratio?: number } = {}): Record<string, unknown> {
   const fields = model.generationOptions?.fields ?? [];
+  const ratio = options.ratio ?? 1;
   const params: Record<string, unknown> = {};
   for (const field of fields) {
-    if (field.key === 'background' && field.choices?.some(choice => choice.value === 'transparent')) params.background = 'transparent';
-    else if (field.key === 'quality' && field.choices?.some(choice => choice.value === 'low')) params.quality = 'low';
-    else if (field.key === 'aspect_ratio' && field.choices?.some(choice => choice.value === '1:1')) params.aspect_ratio = '1:1';
+    const choices = field.choices ?? [];
+    if (field.key === 'background' && options.transparent !== false && choices.some(choice => choice.value === 'transparent')) params.background = 'transparent';
+    else if (field.key === 'quality' && choices.some(choice => choice.value === 'low')) params.quality = 'low';
+    else if (field.key === 'aspect_ratio' || field.key === 'size') {
+      const best = choices
+        .map(choice => ({ value: choice.value, ratio: ratioOf(choice.value) }))
+        .filter((choice): choice is { value: string; ratio: number } => typeof choice.value === 'string' && choice.ratio !== null)
+        .sort((a, b) => Math.abs(Math.log(a.ratio / ratio)) - Math.abs(Math.log(b.ratio / ratio)))[0];
+      if (best) params[field.key] = best.value;
+    }
   }
   return params;
 }
+
+/** True when the model can take a picture already in the library as a style reference. */
+export const takesReference = (model: HeroDrawModel) => model.modality === 'image' && modelReferenceLimit(model as Model) >= 1;
 
 const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
   const timer = window.setTimeout(resolve, ms);
@@ -105,12 +127,22 @@ export function clearEdgeBackground(image: ImageData, tolerance = 40) {
   }
 }
 
-/** Submits one drawing and waits for it. Rejects with a HeroDrawError on failure, timeout or cancellation. */
-export async function drawHero(model: HeroDrawModel, prompt: string, options: { signal?: AbortSignal; title?: string } = {}): Promise<HeroDrawResult> {
+export type DrawnPicture = { blob: Blob; saved: AssetReference; jobId: string; durationMs: number };
+
+/**
+ * Submits one picture to the account's image model, which charges the account like any media generation, and
+ * waits for it. Rejects with a HeroDrawError on failure, timeout or cancellation; a refusal from the service
+ * (sign-in, plan, balance) is rethrown as it came.
+ */
+export async function drawPicture(model: HeroDrawModel, prompt: string, options: {
+  signal?: AbortSignal; title?: string; parameters?: Record<string, unknown>; references?: AssetReference[];
+} = {}): Promise<DrawnPicture> {
   const startedAt = Date.now();
+  if (options.signal?.aborted) throw new HeroDrawError('cancelled');
   const submitted = await assetRequest<{ job: GenerationJob }>({
     action: 'generate', requestId: crypto.randomUUID(), modality: 'image', prompt, model: model.id, mode: model.mode,
-    parameters: heroParameters(model), ...(options.title ? { name: options.title } : {}),
+    parameters: options.parameters ?? drawingParameters(model), ...(options.title ? { name: options.title } : {}),
+    ...(options.references?.length ? { references: options.references } : {}),
   });
   let job = submitted.job;
   while (job.state === 'queued' || job.state === 'running') {
@@ -129,6 +161,13 @@ export async function drawHero(model: HeroDrawModel, prompt: string, options: { 
   if (!saved) throw new HeroDrawError('unreadable');
   const response = await fetch(assetMediaUrl(saved.assetId, saved.versionId));
   if (!response.ok) throw new HeroDrawError('unreadable');
-  const hero = await heroPictureFrom(await response.blob());
-  return { hero, model: model.id, jobId: job.id, durationMs: Date.now() - startedAt };
+  return { blob: await response.blob(), saved: { assetId: saved.assetId, versionId: saved.versionId }, jobId: job.id, durationMs: Date.now() - startedAt };
+}
+
+/** Submits one hero drawing and waits for it. Rejects with a HeroDrawError on failure, timeout or cancellation. */
+export async function drawHero(model: HeroDrawModel, prompt: string, options: { signal?: AbortSignal; title?: string } = {}): Promise<HeroDrawResult> {
+  const startedAt = Date.now();
+  const picture = await drawPicture(model, prompt, { ...options, parameters: drawingParameters(model) });
+  const hero = await heroPictureFrom(picture.blob);
+  return { hero, model: model.id, jobId: picture.jobId, durationMs: Date.now() - startedAt };
 }
