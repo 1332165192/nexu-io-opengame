@@ -221,6 +221,40 @@
     return { r: p[0], g: p[1], b: p[2] };
   };
 
+  window.__OG_ARROW3D_READY_SENT = false;
+  window.__OG_ARROW3D_CLEARED = false;
+  function postOgState(payload) {
+    try { window.parent && window.parent.postMessage(payload, '*'); } catch (_) {}
+  }
+  window.__OG_ARROW3D_EMIT = function(kind, level) {
+    var lv = typeof level === 'number' && isFinite(level) ? level : 1;
+    if (kind === 'spawn') {
+      window.__OG_ARROW3D_CLEARED = false;
+      if (!window.__OG_ARROW3D_READY_SENT) {
+        window.__OG_ARROW3D_READY_SENT = true;
+        postOgState({ type: 'og-state', event: 'ready', mode: 'play', level: lv });
+      }
+      postOgState({ type: 'og-state', event: 'level_start', mode: 'play', level: lv });
+    } else if (kind === 'clear') {
+      window.__OG_ARROW3D_CLEARED = true;
+      postOgState({ type: 'og-state', event: 'level_clear', mode: 'play', level: lv });
+    }
+  };
+  window.addEventListener('message', function(ev) {
+    var d = ev && ev.data;
+    if (!d || typeof d !== 'object') return;
+    if (d.type === 'og-start') {
+      var sp = window.__OG_ARROW3D_SPAWNER;
+      if (sp) {
+        if (window.__OG_ARROW3D_CLEARED && typeof sp.nextLevel === 'function') {
+          sp.nextLevel();
+        } else {
+          postOgState({ type: 'og-state', event: 'level_start', mode: 'play', level: sp.currentLevelIndex || 1 });
+        }
+      }
+    }
+  });
+
   if (cfg) {
     var arrowUrl = 'skins/' + sid + '/arrow.jpg';
     var bgUrl = 'skins/' + sid + '/bg.jpg';
