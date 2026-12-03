@@ -143,6 +143,39 @@
       "enabled": true,
       "view": "top-down",
       "subject": "vehicle"
+    },
+    "themeAi": {
+      "enabled": true,
+      "parts": [
+        {
+          "asset": "nebula",
+          "role": "scene",
+          "file": "assets/nebula.webp",
+          "width": 800,
+          "height": 450,
+          "describe": "The deep background of a shooter where incoming comets are blasted: a wide sky or space field with soft glowing clouds, darker in the middle"
+        },
+        {
+          "asset": "station",
+          "role": "prop",
+          "file": "assets/station.webp",
+          "width": 341,
+          "height": 360,
+          "view": "top-down",
+          "subject": "object",
+          "describe": "The base the player defends, seen from above: a round station or fortress"
+        },
+        {
+          "asset": "interceptor",
+          "role": "hero",
+          "file": "assets/interceptor.webp",
+          "width": 258,
+          "height": 360,
+          "view": "top-down",
+          "subject": "vehicle",
+          "describe": "The small fighter craft the player flies, nose pointing up"
+        }
+      ]
     }
   }
 }

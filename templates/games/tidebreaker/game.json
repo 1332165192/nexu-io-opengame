@@ -134,6 +134,29 @@
       "enabled": true,
       "view": "rear",
       "subject": "vehicle"
+    },
+    "themeAi": {
+      "enabled": true,
+      "parts": [
+        {
+          "asset": "archipelago",
+          "role": "scene",
+          "file": "assets/archipelago.webp",
+          "width": 800,
+          "height": 450,
+          "describe": "A water course seen from above that a boat races across: open water with small islands and waves"
+        },
+        {
+          "asset": "speedboat",
+          "role": "hero",
+          "file": "assets/speedboat.webp",
+          "width": 248,
+          "height": 430,
+          "view": "top-down",
+          "subject": "vehicle",
+          "describe": "The fast boat the player steers, bow pointing up"
+        }
+      ]
     }
   }
 }
