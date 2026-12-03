@@ -97,8 +97,9 @@ export interface McpDomainPorts {
 }
 
 /**
- * Workspace game tools exposed to the cloud Pilot Agent during a turn (`pilot_turn` auth only). The Agent
- * writes files directly in its sandbox, so create, write_files and trailer are not offered.
+ * The only tools exposed to the cloud Pilot Agent during a turn (`pilot_turn` auth only). The Agent writes files
+ * and generates assets directly in its sandbox, so create, write_files, trailer and the media and asset-library
+ * tools are not offered.
  */
 export const PILOT_TURN_GAME_TOOL_NAMES: ReadonlySet<string> = new Set([
   'openmotion_game_get',
@@ -345,7 +346,16 @@ export class McpToolDispatcher {
       });
     };
 
+    const pilotTurn = ctx.auth.authMethod === 'pilot_turn' ? ctx.auth.pilotTurn : undefined;
     try {
+      // 0. A cloud Pilot turn can call only its game tools.
+      if (pilotTurn && !PILOT_TURN_GAME_TOOL_NAMES.has(name)) {
+        throw new CloudError('NOT_FOUND', `MCP_TOOL_NOT_EXPOSED: ${rawToolName}`, {
+          status: 404,
+          applied: false,
+        });
+      }
+
       // 1. Optional negotiated MCP Apps presentation tools.
       if (name === TEMPLATE_PRESENTATION_TOOL_NAME) {
         if (!ctx.supportsMcpAppsUi || !ctx.templatePresentation || !ctx.renderTemplateRecommendations) {
@@ -421,8 +431,7 @@ export class McpToolDispatcher {
       }
 
       // 2. Workspace game tools of a cloud Pilot turn, run against the Shelf revision Pilot committed.
-      const pilotTurn = ctx.auth.authMethod === 'pilot_turn' ? ctx.auth.pilotTurn : undefined;
-      if (pilotTurn && PILOT_TURN_GAME_TOOL_NAMES.has(name)) {
+      if (pilotTurn) {
         const pilotDefinition = pilotTurnGameTools.find(tool => tool.name === name)!;
         requireToolScopes(ctx.auth, [pilotDefinition.annotations.readOnlyHint ? 'projects:read' : 'projects:write']);
         if (name === 'openmotion_game_get' && argsObj.id === undefined) argsObj.id = pilotTurn.gameId;

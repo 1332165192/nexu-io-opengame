@@ -173,14 +173,11 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     assert.equal(res.status, 401);
   });
 
-  it('lists the nine game tools for a Pilot turn and none of them for a PAT', async () => {
+  it('lists only the nine game tools for a Pilot turn and none of them for a PAT', async () => {
     const { app, token, store, tenant } = setup();
     const pilotNames = await listToolNames(app, token);
-    for (const name of PILOT_TURN_GAME_TOOL_NAMES) assert.ok(pilotNames.includes(name), name);
     assert.equal(PILOT_TURN_GAME_TOOL_NAMES.size, 9);
-    for (const name of ['openmotion_game_create', 'openmotion_game_write_files', 'openmotion_game_trailer']) {
-      assert.ok(!pilotNames.includes(name), name);
-    }
+    assert.deepEqual([...pilotNames].sort(), [...PILOT_TURN_GAME_TOOL_NAMES].sort());
 
     const pat = await createPat(
       store,
@@ -196,11 +193,21 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     );
     const patNames = await listToolNames(app, pat.token);
     assert.ok(patNames.every(name => !PILOT_TURN_GAME_TOOL_NAMES.has(name)));
-    assert.deepEqual(pilotNames.filter(name => !PILOT_TURN_GAME_TOOL_NAMES.has(name)), patNames);
+    assert.ok(patNames.includes('openmotion_media_use'));
 
     const patCall = await callTool(app, pat.token, 'openmotion_game_get', { id: GAME_ID });
     assert.equal(patCall.result.isError, true);
     assert.equal(patCall.result.structuredContent.error?.status, 404);
+  });
+
+  it('rejects media, asset-library and other non-game tools in a Pilot turn with 404', async () => {
+    const { app, token, bridgeCalls } = setup();
+    for (const name of ['openmotion_media_use', 'openmotion_assets_use', 'openmotion_assets', 'openmotion_open_preview', 'openmotion_game_write_files']) {
+      const body = await callTool(app, token, name, {});
+      assert.equal(body.result.isError, true, name);
+      assert.equal(body.result.structuredContent.error?.status, 404, name);
+    }
+    assert.equal(bridgeCalls.length, 0);
   });
 
   it('requires the X-Shelf-Revision header without calling the bridge', async () => {

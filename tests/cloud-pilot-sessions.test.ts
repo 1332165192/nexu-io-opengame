@@ -339,6 +339,13 @@ describe('Pilot session management', () => {
     assert.match(buildPilotInstructions(), /no game yet/);
   });
 
+  it('has the Agent generate assets into assets/ and fall back to code-drawn visuals', () => {
+    const text = buildPilotInstructions({ gameId: 'game-a' });
+    assert.match(text, /own generation tool/);
+    assert.match(text, /openmotion_media_use/);
+    assert.match(text, /Web Audio/);
+  });
+
   it('gives new sessions the configured Skills package and the OpenGame MCP endpoint', async () => {
     const skills = { resourceId: 'skills-resource', version: '1.4.0' };
     const { pilot, chat, sessions } = setup({ skills, mcpUrl: 'https://opengame.example/mcp' });
