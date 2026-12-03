@@ -5,6 +5,7 @@ import { localGamePreviewHostPattern } from './local-game-preview.ts';
 import type { SuperAgentBrowserAnnotation, SuperAgentResourceAttachment } from './super-agent.ts';
 
 const BRIDGE_TOKEN_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+export const PREVIEW_CAPTURE_MAX_EDGE = 1600;
 const PREVIEW_PATH_TOKEN_RE = /(\/play\/)(?:~t\/[^/\s?#)'"]+|t\/om_gpt_[^/\s?#)'"]+)(?:\/|$)/g;
 const PREVIEW_PATH_HAS_TOKEN_RE = /\/play\/(?:~t\/[^/?#]+|t\/om_gpt_[^/?#]+)(?:\/|$)/;
 const GAME_PLAY_PATH_RE = /^\/(?:motion-api|cloud-api|api)\/games\/[^/]+\/play(?:\/|$)/;
@@ -509,8 +510,37 @@ ${designAnnotations ? DESIGN_ANNOTATION_BRIDGE + DESIGN_DECK_BRIDGE : ''}
           window.parent.postMessage({ type: 'om:preview-capture-result', token: TOKEN, requestId: requestId, dataUrl: null, width: innerWidth, height: innerHeight }, TARGET_ORIGIN);
           return;
         }
-        var dataUrl = best.toDataURL('image/png');
-        window.parent.postMessage({ type: 'om:preview-capture-result', token: TOKEN, requestId: requestId, dataUrl: dataUrl, width: best.width || innerWidth, height: best.height || innerHeight }, TARGET_ORIGIN);
+        var srcW = best.width || 0;
+        var srcH = best.height || 0;
+        var outW = srcW || innerWidth;
+        var outH = srcH || innerHeight;
+        var dataUrl = null;
+        if (srcW > ${PREVIEW_CAPTURE_MAX_EDGE} || srcH > ${PREVIEW_CAPTURE_MAX_EDGE}) {
+          try {
+            var scale = ${PREVIEW_CAPTURE_MAX_EDGE} / Math.max(srcW, srcH);
+            var targetW = Math.max(1, Math.min(${PREVIEW_CAPTURE_MAX_EDGE}, Math.round(srcW * scale)));
+            var targetH = Math.max(1, Math.min(${PREVIEW_CAPTURE_MAX_EDGE}, Math.round(srcH * scale)));
+            var offscreen = document.createElement('canvas');
+            offscreen.width = targetW;
+            offscreen.height = targetH;
+            var octx = offscreen.getContext('2d');
+            if (octx) {
+              octx.imageSmoothingEnabled = true;
+              if ('imageSmoothingQuality' in octx) octx.imageSmoothingQuality = 'high';
+              octx.drawImage(best, 0, 0, targetW, targetH);
+              var scaledUrl = offscreen.toDataURL('image/png');
+              if (typeof scaledUrl === 'string' && scaledUrl.indexOf('data:image/png;base64,') === 0) {
+                dataUrl = scaledUrl;
+                outW = targetW;
+                outH = targetH;
+              }
+            }
+          } catch (e) {}
+        }
+        if (!dataUrl) {
+          dataUrl = best.toDataURL('image/png');
+        }
+        window.parent.postMessage({ type: 'om:preview-capture-result', token: TOKEN, requestId: requestId, dataUrl: dataUrl, width: outW, height: outH }, TARGET_ORIGIN);
       } catch (e) {
         window.parent.postMessage({ type: 'om:preview-capture-result', token: TOKEN, requestId: requestId, dataUrl: null, width: innerWidth, height: innerHeight }, TARGET_ORIGIN);
       }

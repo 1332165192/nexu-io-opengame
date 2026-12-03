@@ -2010,6 +2010,84 @@ test('shared preview-bridge injects safely under strict CSP on Design/Game previ
     'Failed to load /motion-api/games/space-invaders/play/hero.png raw [redacted]',
   );
 
+  // Verify emitted captureLargestCanvas downscales >1600px canvases onto an offscreen canvas
+  // before PNG serialization and safely falls back to direct toDataURL if offscreen draw fails.
+  const captureFnMatch = /function captureLargestCanvas\(requestId\) \{[\s\S]*?\n  \}/.exec(scriptMatch![1]);
+  assert.ok(captureFnMatch?.[0], 'emitted script must contain captureLargestCanvas');
+  const runCapture = (opts: { width: number; height: number; offscreenFails?: boolean }) => {
+    const posted: Array<{ msg: any; origin: string }> = [];
+    const createdCanvases: Array<{ width: number; height: number }> = [];
+    let bestToDataUrlCalls = 0;
+    const bestCanvas = {
+      width: opts.width,
+      height: opts.height,
+      getBoundingClientRect: () => ({ width: opts.width, height: opts.height }),
+      toDataURL: () => {
+        bestToDataUrlCalls += 1;
+        return 'data:image/png;base64,RAW_DIRECT';
+      },
+    };
+    const fakeDocument = {
+      querySelectorAll: () => [bestCanvas],
+      createElement: () => {
+        const offscreen = {
+          width: 0,
+          height: 0,
+          getContext: () => (opts.offscreenFails ? null : {
+            imageSmoothingEnabled: true,
+            imageSmoothingQuality: 'high',
+            drawImage: () => {},
+          }),
+          toDataURL: () => {
+            createdCanvases.push({ width: offscreen.width, height: offscreen.height });
+            return `data:image/png;base64,SCALED_${offscreen.width}x${offscreen.height}`;
+          },
+        };
+        return offscreen;
+      },
+    };
+    const fn = new Function(
+      'TOKEN',
+      'TARGET_ORIGIN',
+      'innerWidth',
+      'innerHeight',
+      'window',
+      'document',
+      'requestAnimationFrame',
+      'canvasHasVisiblePixels',
+      `${captureFnMatch![0]}; return captureLargestCanvas;`,
+    )(
+      'omb_valid1234',
+      'https://app.opengame.test',
+      1280,
+      720,
+      { parent: { postMessage: (msg: any, origin: string) => posted.push({ msg, origin }) } },
+      fakeDocument,
+      (cb: () => void) => cb(),
+      () => true,
+    ) as (requestId: string) => void;
+    fn('req-1');
+    return { posted, createdCanvases, bestToDataUrlCalls };
+  };
+
+  const scaled4k = runCapture({ width: 3840, height: 2160 });
+  assert.deepEqual(scaled4k.createdCanvases, [{ width: 1600, height: 900 }]);
+  assert.equal(scaled4k.bestToDataUrlCalls, 0);
+  assert.equal(scaled4k.posted[0]?.msg.dataUrl, 'data:image/png;base64,SCALED_1600x900');
+  assert.equal(scaled4k.posted[0]?.msg.width, 1600);
+  assert.equal(scaled4k.posted[0]?.msg.height, 900);
+
+  const bounded720p = runCapture({ width: 1280, height: 720 });
+  assert.deepEqual(bounded720p.createdCanvases, []);
+  assert.equal(bounded720p.bestToDataUrlCalls, 1);
+  assert.equal(bounded720p.posted[0]?.msg.dataUrl, 'data:image/png;base64,RAW_DIRECT');
+
+  const fallback4k = runCapture({ width: 3840, height: 2160, offscreenFails: true });
+  assert.equal(fallback4k.bestToDataUrlCalls, 1);
+  assert.equal(fallback4k.posted[0]?.msg.dataUrl, 'data:image/png;base64,RAW_DIRECT');
+  assert.equal(fallback4k.posted[0]?.msg.width, 3840);
+  assert.equal(fallback4k.posted[0]?.msg.height, 2160);
+
   const formattedCtx = formatBrowserAnnotationsContext([
     {
       id: 'annot-sc4',
