@@ -201,7 +201,18 @@
     "Move speed": "移动速度",
     "Stone speed": "石块速度",
     "Stone width": "石块宽度",
-    "Perfect window": "完美判定范围"
+    "Perfect window": "完美判定范围",
+    "Neon skater": "霓虹滑手",
+    "Robot rider": "机器人骑手",
+    "Sunflower": "向日葵",
+    "Sakura": "樱花",
+    "flower": "花",
+    "Silver knight": "银甲骑士",
+    "Star mage": "星光法师",
+    "Chocolate cookie": "巧克力饼干",
+    "Toy brick": "积木砖",
+    "Target height": "目标高度",
+    "stone": "石块"
   },
   "ja": {
     "Original version": "オリジナル版",
@@ -405,7 +416,18 @@
     "Move speed": "移動スピード",
     "Stone speed": "石のスピード",
     "Stone width": "石の幅",
-    "Perfect window": "パーフェクト判定幅"
+    "Perfect window": "パーフェクト判定幅",
+    "Neon skater": "ネオンスケーター",
+    "Robot rider": "ロボットライダー",
+    "Sunflower": "ひまわり",
+    "Sakura": "桜",
+    "flower": "花",
+    "Silver knight": "銀の騎士",
+    "Star mage": "星の魔法使い",
+    "Chocolate cookie": "チョコクッキー",
+    "Toy brick": "おもちゃブロック",
+    "Target height": "目標の高さ",
+    "stone": "石"
   },
   "ko": {
     "Original version": "원본 버전",
@@ -609,7 +631,18 @@
     "Move speed": "이동 속도",
     "Stone speed": "돌 속도",
     "Stone width": "돌 너비",
-    "Perfect window": "퍼펙트 판정 범위"
+    "Perfect window": "퍼펙트 판정 범위",
+    "Neon skater": "네온 스케이터",
+    "Robot rider": "로봇 라이더",
+    "Sunflower": "해바라기",
+    "Sakura": "벚꽃",
+    "flower": "꽃",
+    "Silver knight": "은빛 기사",
+    "Star mage": "별빛 마법사",
+    "Chocolate cookie": "초코 쿠키",
+    "Toy brick": "장난감 블록",
+    "Target height": "목표 높이",
+    "stone": "돌"
   },
   "de": {
     "Original version": "Originalversion",
@@ -813,7 +846,18 @@
     "Move speed": "Bewegungstempo",
     "Stone speed": "Steintempo",
     "Stone width": "Steinbreite",
-    "Perfect window": "Perfekt-Fenster"
+    "Perfect window": "Perfekt-Fenster",
+    "Neon skater": "Neon-Skaterin",
+    "Robot rider": "Roboterfahrer",
+    "Sunflower": "Sonnenblume",
+    "Sakura": "Kirschblüte",
+    "flower": "Blume",
+    "Silver knight": "Silberritter",
+    "Star mage": "Sternenmagierin",
+    "Chocolate cookie": "Schokokeks",
+    "Toy brick": "Spielzeugstein",
+    "Target height": "Zielhöhe",
+    "stone": "Stein"
   },
   "fr": {
     "Original version": "Version d’origine",
@@ -1017,7 +1061,18 @@
     "Move speed": "Vitesse de déplacement",
     "Stone speed": "Vitesse de la pierre",
     "Stone width": "Largeur de la pierre",
-    "Perfect window": "Marge parfaite"
+    "Perfect window": "Marge parfaite",
+    "Neon skater": "Skateuse néon",
+    "Robot rider": "Robot pilote",
+    "Sunflower": "Tournesol",
+    "Sakura": "Fleur de cerisier",
+    "flower": "fleur",
+    "Silver knight": "Chevalier d’argent",
+    "Star mage": "Mage des étoiles",
+    "Chocolate cookie": "Cookie au chocolat",
+    "Toy brick": "Brique jouet",
+    "Target height": "Hauteur cible",
+    "stone": "pierre"
   },
   "ru": {
     "Original version": "Оригинальная версия",
@@ -1221,7 +1276,18 @@
     "Move speed": "Скорость движения",
     "Stone speed": "Скорость камня",
     "Stone width": "Ширина камня",
-    "Perfect window": "Окно идеальной укладки"
+    "Perfect window": "Окно идеальной укладки",
+    "Neon skater": "Неоновая скейтерша",
+    "Robot rider": "Робот-райдер",
+    "Sunflower": "Подсолнух",
+    "Sakura": "Сакура",
+    "flower": "цветок",
+    "Silver knight": "Серебряный рыцарь",
+    "Star mage": "Звёздный маг",
+    "Chocolate cookie": "Шоколадное печенье",
+    "Toy brick": "Кубик-конструктор",
+    "Target height": "Целевая высота",
+    "stone": "камень"
   },
   "es": {
     "Original version": "Versión original",
@@ -1425,7 +1491,18 @@
     "Move speed": "Velocidad de movimiento",
     "Stone speed": "Velocidad de la piedra",
     "Stone width": "Ancho de la piedra",
-    "Perfect window": "Margen perfecto"
+    "Perfect window": "Margen perfecto",
+    "Neon skater": "Patinadora neón",
+    "Robot rider": "Robot piloto",
+    "Sunflower": "Girasol",
+    "Sakura": "Flor de cerezo",
+    "flower": "flor",
+    "Silver knight": "Caballero plateado",
+    "Star mage": "Maga estelar",
+    "Chocolate cookie": "Galleta de chocolate",
+    "Toy brick": "Bloque de juguete",
+    "Target height": "Altura objetivo",
+    "stone": "piedra"
   },
   "pt-BR": {
     "Original version": "Versão original",
@@ -1629,7 +1706,18 @@
     "Move speed": "Velocidade de movimento",
     "Stone speed": "Velocidade da pedra",
     "Stone width": "Largura da pedra",
-    "Perfect window": "Margem perfeita"
+    "Perfect window": "Margem perfeita",
+    "Neon skater": "Skatista neon",
+    "Robot rider": "Robô piloto",
+    "Sunflower": "Girassol",
+    "Sakura": "Flor de cerejeira",
+    "flower": "flor",
+    "Silver knight": "Cavaleiro prateado",
+    "Star mage": "Maga estelar",
+    "Chocolate cookie": "Biscoito de chocolate",
+    "Toy brick": "Bloco de brinquedo",
+    "Target height": "Altura-alvo",
+    "stone": "pedra"
   },
   "it": {
     "Original version": "Versione originale",
@@ -1833,7 +1921,18 @@
     "Move speed": "Velocità di movimento",
     "Stone speed": "Velocità della pietra",
     "Stone width": "Larghezza della pietra",
-    "Perfect window": "Margine perfetto"
+    "Perfect window": "Margine perfetto",
+    "Neon skater": "Skater al neon",
+    "Robot rider": "Robot pilota",
+    "Sunflower": "Girasole",
+    "Sakura": "Fiore di ciliegio",
+    "flower": "fiore",
+    "Silver knight": "Cavaliere d’argento",
+    "Star mage": "Maga stellare",
+    "Chocolate cookie": "Biscotto al cioccolato",
+    "Toy brick": "Mattoncino giocattolo",
+    "Target height": "Altezza obiettivo",
+    "stone": "pietra"
   },
   "tr": {
     "Original version": "Orijinal sürüm",
@@ -2037,6 +2136,17 @@
     "Move speed": "Hareket hızı",
     "Stone speed": "Taş hızı",
     "Stone width": "Taş genişliği",
-    "Perfect window": "Mükemmel aralığı"
+    "Perfect window": "Mükemmel aralığı",
+    "Neon skater": "Neon kaykaycı",
+    "Robot rider": "Robot sürücü",
+    "Sunflower": "Ayçiçeği",
+    "Sakura": "Sakura",
+    "flower": "çiçek",
+    "Silver knight": "Gümüş şövalye",
+    "Star mage": "Yıldız büyücüsü",
+    "Chocolate cookie": "Çikolatalı kurabiye",
+    "Toy brick": "Oyuncak tuğla",
+    "Target height": "Hedef yükseklik",
+    "stone": "taş"
   }
 }

@@ -3,9 +3,10 @@
    ?skin=<id> reads the pictures below from skins/<id>/assets/ (a picture the look lacks stays the original),
    and the Studio's remix panel is told when the game is ready, and can start it with og-start. */
 (function () {
-  var cfg = {"skins":["forest","lava","ice"],"files":["arena.webp","crystal.webp"],"keyart":"arena.webp","params":[["move",0.5,2,1],["fire",0.5,3,1],["enemy",0.5,2,1],["spawn",0.5,2,1]]};
+  var cfg = {"skins":["forest","lava","ice"],"files":["arena.webp","crystal.webp"],"keyart":"arena.webp","hero":{"file":"hero.webp","name":"hero","align":"center"},"params":[["move",0.5,2,1],["fire",0.5,3,1],["enemy",0.5,2,1],["spawn",0.5,2,1]]};
   var q = new URLSearchParams(location.search).get("skin");
   var skin = q && cfg.skins.indexOf(q) >= 0 ? q : "";
+  window.OG_SKIN = skin; // the theme in play ("" for the original), for games that tone their scene by theme
   var src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src"), heroImages = [];
   if (skin || cfg.hero) {
     Object.defineProperty(HTMLImageElement.prototype, "src", {
@@ -39,6 +40,9 @@
     addEventListener("resize", function again() { if (innerWidth && innerHeight) { removeEventListener("resize", again); location.reload(); } });
     return;
   }
+  // The same can happen mid-game when the Studio lays the panel out again: the frame is 0×0 for a moment and the
+  // game's resize handler divides by zero. Such a resize never reaches the game; the next real size does.
+  addEventListener("resize", function (e) { if (!innerWidth || !innerHeight) e.stopImmediatePropagation(); }, true);
   var tell = function (event, mode) { try { parent.postMessage({ type: "og-state", event: event, mode: mode }, "*"); } catch (e) {} };
   var button = function () { var b = document.getElementById("start"); return b && !b.disabled && b.offsetParent !== null ? b : null; };
   var started = false;
@@ -48,13 +52,17 @@
   var heroTurn = 0;
   var swapHero = function (url) {
     var pic = new Image(), turn = ++heroTurn;
+    // The theme's own hero is a file under assets/; anything else (a preset, an upload, an AI drawing) is the
+    // player's. Games whose hero has several poses draw the player's one picture with code motion instead.
+    window.__ogHeroCustom = String(url).split(/[?#]/)[0].slice(-("/assets/" + cfg.hero.file).length) !== "/assets/" + cfg.hero.file;
     pic.onload = function () {
       if (turn !== heroTurn) return; // a later pick arrived first; it wins
 
       heroImages.forEach(function (img) {
         var w = img.naturalWidth || pic.naturalWidth, h = img.naturalHeight || pic.naturalHeight;
         var c = document.createElement("canvas"); c.width = w; c.height = h;
-        var k = Math.min(w / pic.naturalWidth, h / pic.naturalHeight), dw = pic.naturalWidth * k, dh = pic.naturalHeight * k;
+        // "fill" (a texture, like Stack the Moon's stone) covers the whole picture; otherwise proportions are kept.
+        var fill = cfg.hero.align === "fill", k = Math.min(w / pic.naturalWidth, h / pic.naturalHeight), dw = fill ? w : pic.naturalWidth * k, dh = fill ? h : pic.naturalHeight * k;
         c.getContext("2d").drawImage(pic, (w - dw) / 2, cfg.hero.align === "bottom" ? h - dh : (h - dh) / 2, dw, dh);
         // A frame without its own origin cannot read the canvas back; then the picture goes in as it is.
         try { src.set.call(img, c.toDataURL("image/png")); } catch (err) { src.set.call(img, url); }
@@ -149,7 +157,7 @@ for(const b of bullets){b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;for(const e of enem
 bullets=bullets.filter(b=>b.life>0&&b.x>-40&&b.x<W+40&&b.y>-40&&b.y<H+40);for(const e of enemies){if(e.hp<=0)continue;e.hit=Math.max(0,e.hit-dt);const tx=e.target==='player'?player.x:W/2,ty=e.target==='player'?player.y:365,a=Math.atan2(ty-e.y,tx-e.x);e.a=a;e.x+=Math.cos(a)*(34+wave*9)*OG_TUNE.enemy*(e.elite?.75:1)*dt;e.y+=Math.sin(a)*(34+wave*9)*OG_TUNE.enemy*(e.elite?.75:1)*dt;if(Math.hypot(e.x-W/2,e.y-365)<58){crystal-=12*shield;e.hp=0;shake=10;flash=.6;burst(e.x,e.y,'#ffe4af',24);tone(90,.22,'sawtooth',.025)}else if(Math.hypot(e.x-player.x,e.y-player.y)<32&&invuln<=0){player.hp-=18*shield;invuln=.8;shake=8;flash=.7;e.x-=Math.cos(a)*35;e.y-=Math.sin(a)*35;tone(110,.14,'sawtooth',.02)}}enemies=enemies.filter(e=>e.hp>0);if(crystal<=0||player.hp<=0){finish(crystal<=0?'The crystal falls quiet.':'Your watch is over.','Wave '+wave+' / 5 · '+score+' points. Keep moving, intercept crystal-bound enemies and choose your upgrades carefully.');return}if(!remaining&&!enemies.length){if(wave>=5){finish('A new constellation.','All five waves repelled · '+score+' points · '+Math.ceil(crystal)+'% crystal integrity. The light survives because you stayed.');return}setState('upgrade');$('upgrades').hidden=false;$('wave-label').textContent='WAVE 0'+wave+' CLEARED';$('rapid-detail').textContent='Fire interval '+Math.round(rate*1000)+' → '+Math.round(Math.max(.08,rate*.72)*1000)+' ms';$('charge-detail').textContent='Damage '+damage+' → '+(damage+1);$('upgrade-0').focus({preventScroll:true});tone(600,.3,'sine',.05,1000)}}
 function cube(x,y,s,color){ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x,y-s);ctx.lineTo(x+s,y-s*.45);ctx.lineTo(x,y+s*.1);ctx.lineTo(x-s,y-s*.45);ctx.closePath();ctx.fill();ctx.fillStyle='#304257';ctx.beginPath();ctx.moveTo(x-s,y-s*.45);ctx.lineTo(x,y+s*.1);ctx.lineTo(x,y+s);ctx.lineTo(x-s,y+s*.45);ctx.closePath();ctx.fill();ctx.fillStyle=color;ctx.globalAlpha=.7;ctx.beginPath();ctx.moveTo(x,y+s*.1);ctx.lineTo(x+s,y-s*.45);ctx.lineTo(x+s,y+s*.45);ctx.lineTo(x,y+s);ctx.closePath();ctx.fill();ctx.globalAlpha=1}
 function draw(){bg('arena');ctx.fillStyle='#0a132c44';ctx.fillRect(0,0,W,H);glow(W/2,365,190,'#56e3ff20');ctx.strokeStyle='#81e9e96a';ctx.lineWidth=2;ctx.setLineDash([6,10]);ctx.beginPath();ctx.ellipse(W/2,382,95,59,0,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);sprite('crystal',W/2,345+Math.sin(clock*2)*5,110,200);ctx.textAlign='center';ctx.font='9px Arial';ctx.fillStyle='#a7eeea';ctx.fillText('L U M E N  /  0 7',W/2,454);ctx.fillStyle='#102b3a';ctx.fillRect(W/2-50,467,100,4);ctx.fillStyle='#b0ffda';ctx.fillRect(W/2-50,467,Math.max(0,crystal),4);
-for(const e of enemies){glow(e.x,e.y,50,e.elite?'#ffb95626':'#ca75ff18');ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(e.x,e.y+19,25,9,0,0,7);ctx.fill();cube(e.x,e.y+Math.sin(clock*5+e.phase)*3,e.elite?27:21,e.hit>0?'#fff9ee':e.elite?'#efb96e':'#b77ce9');const ex=e.x+Math.cos(e.a)*10,ey=e.y+Math.sin(e.a)*10;glow(ex,ey,14,'#ff6cbd5c');ctx.fillStyle='#fff1d8';ctx.fillRect(ex-3,ey-3,6,6);if(e.hp<e.max){ctx.fillStyle='#f9b6da';ctx.fillRect(e.x-18,e.y-35,36*e.hp/e.max,3)}}ctx.shadowColor='#baffee';ctx.shadowBlur=12;for(const b of bullets)line(b.x,b.y,b.x-b.vx*.018,b.y-b.vy*.018,'#d7fff1',4);ctx.shadowBlur=0;glow(player.x,player.y,65,'#94e5ff28');if(invuln<=0||Math.sin(clock*40)>0){ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(player.x,player.y+24,27,9,0,0,7);ctx.fill();cube(player.x,player.y,24,'#e3f0e1');cube(player.x,player.y-26,16,'#9ee4e1');ctx.strokeStyle='#fff0b2';ctx.lineWidth=8;ctx.beginPath();ctx.moveTo(player.x,player.y);ctx.lineTo(player.x+Math.cos(player.a)*34,player.y+Math.sin(player.a)*34);ctx.stroke();line(player.x,player.y,player.x+Math.cos(player.a)*30,player.y+Math.sin(player.a)*30,'#356779',4)}ctx.fillStyle='#0c2035';ctx.fillRect(player.x-25,player.y+38,50,4);ctx.fillStyle='#d0ffe2';ctx.fillRect(player.x-25,player.y+38,Math.max(0,player.hp)*.5,4);if(pointer.used&&!pointer.touch&&state==='playing'){ctx.strokeStyle='#dcfff19a';ctx.lineWidth=1;ctx.beginPath();ctx.arc(pointer.x,pointer.y,12,0,7);ctx.stroke();line(pointer.x-19,pointer.y,pointer.x+19,pointer.y,'#dcfff16a',1);line(pointer.x,pointer.y-19,pointer.x,pointer.y+19,'#dcfff16a',1)}if(pointer.touch&&pointer.down){ctx.strokeStyle='#d3ffec70';ctx.lineWidth=2;ctx.beginPath();ctx.arc(pointer.ox,pointer.oy,65,0,7);ctx.stroke();ctx.beginPath();ctx.arc(pointer.x,pointer.y,19,0,7);ctx.stroke()}}
+for(const e of enemies){glow(e.x,e.y,50,e.elite?'#ffb95626':'#ca75ff18');ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(e.x,e.y+19,25,9,0,0,7);ctx.fill();cube(e.x,e.y+Math.sin(clock*5+e.phase)*3,e.elite?27:21,e.hit>0?'#fff9ee':e.elite?'#efb96e':'#b77ce9');const ex=e.x+Math.cos(e.a)*10,ey=e.y+Math.sin(e.a)*10;glow(ex,ey,14,'#ff6cbd5c');ctx.fillStyle='#fff1d8';ctx.fillRect(ex-3,ey-3,6,6);if(e.hp<e.max){ctx.fillStyle='#f9b6da';ctx.fillRect(e.x-18,e.y-35,36*e.hp/e.max,3)}}ctx.shadowColor='#baffee';ctx.shadowBlur=12;for(const b of bullets)line(b.x,b.y,b.x-b.vx*.018,b.y-b.vy*.018,'#d7fff1',4);ctx.shadowBlur=0;glow(player.x,player.y,65,'#94e5ff28');if(invuln<=0||Math.sin(clock*40)>0){ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(player.x,player.y+24,27,9,0,0,7);ctx.fill();if(window.__ogHeroCustom&&ogHero.naturalWidth)ctx.drawImage(ogHero,player.x-34,player.y-58,68,80);else{cube(player.x,player.y,24,'#e3f0e1');cube(player.x,player.y-26,16,'#9ee4e1')}ctx.strokeStyle='#fff0b2';ctx.lineWidth=8;ctx.beginPath();ctx.moveTo(player.x,player.y);ctx.lineTo(player.x+Math.cos(player.a)*34,player.y+Math.sin(player.a)*34);ctx.stroke();line(player.x,player.y,player.x+Math.cos(player.a)*30,player.y+Math.sin(player.a)*30,'#356779',4)}ctx.fillStyle='#0c2035';ctx.fillRect(player.x-25,player.y+38,50,4);ctx.fillStyle='#d0ffe2';ctx.fillRect(player.x-25,player.y+38,Math.max(0,player.hp)*.5,4);if(pointer.used&&!pointer.touch&&state==='playing'){ctx.strokeStyle='#dcfff19a';ctx.lineWidth=1;ctx.beginPath();ctx.arc(pointer.x,pointer.y,12,0,7);ctx.stroke();line(pointer.x-19,pointer.y,pointer.x+19,pointer.y,'#dcfff16a',1);line(pointer.x,pointer.y-19,pointer.x,pointer.y+19,'#dcfff16a',1)}if(pointer.touch&&pointer.down){ctx.strokeStyle='#d3ffec70';ctx.lineWidth=2;ctx.beginPath();ctx.arc(pointer.ox,pointer.oy,65,0,7);ctx.stroke();ctx.beginPath();ctx.arc(pointer.x,pointer.y,19,0,7);ctx.stroke()}}
 function hud(){$('wave').textContent=wave+' / 5';$('core').textContent=Math.max(0,Math.ceil(crystal))+'%';$('health').textContent=Math.max(0,Math.ceil(player.hp))+'%';$('score').textContent=String(score).padStart(4,'0')}
 function setup(){for(let i=0;i<3;i++)$('upgrade-'+i).onclick=()=>upgrade(i);bindTouch('fire','fire')}
 
@@ -160,6 +168,7 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const pointer={x:W/2,y:360,down:false,touch:false,used:false,ox:0,oy:0,id:null};
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),rand=(a,b)=>a+Math.random()*(b-a);
 function fit(){W=H*innerWidth/innerHeight;const d=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(innerWidth*d);canvas.height=Math.round(innerHeight*d)}fit();addEventListener('resize',fit);
+const ogHero=new Image();ogHero.src='./assets/hero.webp';
 function image(name,file){return new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>{images[name]=im;resolve()};im.onerror=()=>reject(new Error('Could not load '+file));im.src='./assets/'+file})}
 function bg(name){const im=images[name];if(!im)return;const s=Math.max(W/im.width,H/im.height);ctx.drawImage(im,(W-im.width*s)/2,(H-im.height*s)/2,im.width*s,im.height*s)}
 function sprite(name,x,y,w,h,a=0){const im=images[name];if(!im)return;ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.drawImage(im,-w/2,-h/2,w,h);ctx.restore()}
