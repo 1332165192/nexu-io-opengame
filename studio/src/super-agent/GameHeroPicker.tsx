@@ -171,7 +171,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
     setNow(Date.now());
     setDrawing('busy');
     try {
-      const result = await drawHero(setup.model, heroPrompt(sentence, lookName), { signal: controller.signal, title: sentence.slice(0, 60) });
+      const result = await drawHero(setup.model, heroPrompt(sentence, lookName, { view: template.heroAi?.view, subject: template.heroAi?.subject }), { signal: controller.signal, title: sentence.slice(0, 60) });
       // Stopped, or the player moved to another game: the drawing is not used.
       if (controller.signal.aborted || stale()) return;
       addHeroToLibrary(template.id, result.hero, 'ai');
@@ -194,7 +194,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
       if (abortRef.current === controller) abortRef.current = null;
       if (!stale()) setDrawing(current => (current === 'busy' ? 'idle' : current));
     }
-  }, [game, gameId, setHero, showFailure, showGate, skin.name, t, template.id]);
+  }, [game, gameId, setHero, showFailure, showGate, skin.name, t, template.heroAi?.subject, template.heroAi?.view, template.id]);
 
   const failureText = failure && t(failure === 'timeout' ? 'This is taking too long. Try again in a moment.'
     : failure === 'no_model' ? 'No image model is available. Check your account or model settings.'
@@ -207,13 +207,18 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
     ...library.map(item => ({ key: item.id, hero: item.src, label: t(item.kind === 'ai' ? 'Drawn with AI' : 'Your picture'), kind: item.kind })),
   ];
 
+  // A game whose replaceable picture is not a hero names it ("Put your own block in" / 换成我的方块).
+  const sectionTitle = template.heroNoun ? t('Put your own {noun} in', { noun: t(template.heroNoun) }) : t('Put your own hero in');
+
   return (
     <section className="om-remix-section" data-testid="remix-hero">
       <header>
         <RemixIcon name="user-3-line" size={15} />
-        <strong>{t('Put your own hero in')}</strong>
+        <strong>{sectionTitle}</strong>
       </header>
-      <p className="om-remix-hint">{t('Tap a hero and it swaps in right away. Upload your own, or have one drawn.')}</p>
+      <p className="om-remix-hint">{template.heroNoun
+        ? t('Tap a {noun} and it swaps in right away. Upload your own, or have one drawn.', { noun: t(template.heroNoun) })
+        : t('Tap a hero and it swaps in right away. Upload your own, or have one drawn.')}</p>
       <input
         ref={fileRef}
         type="file"
@@ -233,7 +238,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
           }).catch(() => setUploadFailed(true));
         }}
       />
-      <div className="om-remix-heroes" role="radiogroup" aria-label={t('Put your own hero in')}>
+      <div className="om-remix-heroes" role="radiogroup" aria-label={sectionTitle}>
         {options.map((option, index) => {
           const active = (selection.hero ?? undefined) === option.hero;
           const src = option.hero ? heroPreviewUrl(gameId, option.hero) : skin.hero ? heroPreviewUrl(gameId, skin.hero) : null;
@@ -299,7 +304,6 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
               </div>
               {gate ? (
                 <div className="om-remix-hero-gate" data-testid="remix-hero-gate" data-gate={gate}>
-                  <p className="om-remix-hint">{t('Your look, numbers and this description are kept. The drawing starts as soon as this is done.')}</p>
                   <blockquote>{prompt.trim()}</blockquote>
                   {/* The Super Agent's own cards: same copy, same sign-in / plans / top-up flow, same tracking. */}
                   {gate === 'top_up' ? (
@@ -322,6 +326,11 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
                         void start(prompt.trim());
                       }}
                       onOpenSettings={(card, target) => (onOpenSettings ? onOpenSettings(card, target) : onOpenAccount?.())}
+                      copy={gate === 'sign_in'
+                        ? { title: t('Sign in to draw your hero with AI'), description: t('Drawing uses your account credits. It starts by itself once you are signed in.') }
+                        : { description: t(gate === 'upgrade_go'
+                          ? 'The Go plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.'
+                          : 'The Free plan does not include AI hero drawing. Upgrade to Plus and your hero is drawn right after.') }}
                     />
                   )}
                   <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-keep-current" onClick={() => { reportGameRemixClick('hero_ai_keep_current', game); setGate(null); changeOpen(false); }}>

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createServer, request } from 'node:http';
 import { once } from 'node:events';
 import vm from 'node:vm';
-import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableFeed, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml, inspectPublishPortability } from '../game-projects.ts';
+import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableFeed, loadMarketTrendsFeed, loadTrendBoardFeed, resolveRemoteFeedUrl, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml, inspectPublishPortability } from '../game-projects.ts';
 import { readCachedWebPublishShareStats } from '../gateway/web-publish.ts';
 import { gameTools } from '../shared/game-tools.ts';
 import { normalizeToolInput, phase1Tools, validateInput } from '../shared/phase1-tools.ts';
@@ -184,7 +184,8 @@ test('multiplayer validation, determinism, contract errors, CDN rules and public
 }));
 
 test('MCP game tools author single-player games and preserve access to existing multiplayer games',()=>fixture(async(service,workspace)=>{
-  assert.equal(gameTools.length,14);
+  assert.equal(gameTools.length,15);
+  assert.ok(gameTools.some(tool=>tool.name==='openmotion_game_community'));
   assert.ok(gameTools.some(tool=>tool.name==='openmotion_game_tune'));
   for(const tool of gameTools) assert.match(tool.title,/^OpenMotion · /);
   validateInput(gameTools[0].inputSchema,brief);
@@ -2475,6 +2476,154 @@ test('external feed negative-caches an unreachable OPENGAME_EXTERNAL_FEED_URL an
   }
 });
 
+test('GET /api/games/market-trends and /api/games/trend-board serve validated cached feeds preserving all 11 snake_case tag axes', () => fixture(async (_, workspace) => {
+  const prevBoardUrl = process.env.OPENGAME_TREND_BOARD_URL;
+  const prevTrendsUrl = process.env.OPENGAME_MARKET_TRENDS_URL;
+  const prevOffline = process.env.OPENGAME_FEEDS_OFFLINE;
+  const originalFetch = globalThis.fetch;
+
+  try {
+    // Automated test runtime defaults to local-only unless explicitly configured.
+    delete process.env.OPENGAME_TREND_BOARD_URL;
+    delete process.env.OPENGAME_MARKET_TRENDS_URL;
+    delete process.env.OPENGAME_FEEDS_OFFLINE;
+    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+
+    // Explicit env override works, while offline flag and private/non-HTTPS URLs are rejected.
+    process.env.OPENGAME_TREND_BOARD_URL = 'https://feeds.example.com/trend-board.json';
+    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), 'https://feeds.example.com/trend-board.json');
+    process.env.OPENGAME_FEEDS_OFFLINE = '1';
+    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    delete process.env.OPENGAME_FEEDS_OFFLINE;
+    process.env.OPENGAME_TREND_BOARD_URL = 'off';
+    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    process.env.OPENGAME_TREND_BOARD_URL = 'https://127.0.0.1/private.json';
+    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    process.env.OPENGAME_TREND_BOARD_URL = 'https://localhost./private.json';
+    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    delete process.env.OPENGAME_TREND_BOARD_URL;
+
+    // Market trends serves the local bundled snapshot without network calls in test mode.
+    let mtStatus = 0;
+    let mtBody = '';
+    const mtHandled = await gameHttp(
+      { method: 'GET' } as any,
+      { writeHead(code: number) { mtStatus = code; }, end(value: any) { mtBody = String(value ?? ''); } } as any,
+      new URL('/motion-api/games/market-trends', 'http://localhost'),
+      workspace,
+      async () => ({}),
+    );
+    assert.equal(mtHandled, true);
+    assert.equal(mtStatus, 200);
+    const parsedTrends = JSON.parse(mtBody);
+    assert.equal(parsedTrends.schemaVersion, 1);
+    assert.ok(Array.isArray(parsedTrends.regions.global) && parsedTrends.regions.global.length > 0);
+    assert.ok(await loadMarketTrendsFeed());
+
+    // Live trend board fetches remote feed, drops blocked items, preserves all 11 tag axes including snake_case keys, and caches results.
+    process.env.OPENGAME_TREND_BOARD_URL = 'https://feeds.example.com/live-trend-board.json';
+    let boardFetchCalls = 0;
+    globalThis.fetch = (async (_input: any, init: any) => {
+      boardFetchCalls += 1;
+      assert.equal(init?.redirect, 'error');
+      return new Response(JSON.stringify({
+        schemaVersion: 1,
+        generatedAt: '2026-12-03T04:00:00.000Z',
+        snapshotDate: '2026-12-03',
+        surface: 'trend_board',
+        totalPublished: 2,
+        items: [
+          {
+            canonicalId: 'r2-top-game',
+            title: 'R2 Top Game',
+            tier: 'S',
+            ageRating: 'all',
+            trendScore7d: 79.3,
+            trendScore1d: 66.3,
+            rankDelta7d: 16,
+            isNewEntry: false,
+            primaryPlatform: 'google-play-gb',
+            platforms: ['google-play-gb', 'ios-us'],
+            regions: ['us-eu'],
+            iconUrl: 'https://releases.open-design.ai/open-game/feeds/covers/tb-top.jpg',
+            trendReason: '7日飙升 +16名',
+            tags: {
+              region: ['us-eu'],
+              genre: ['screw-puzzle'],
+              monetization: ['iaa'],
+              mechanic: ['screw-pull'],
+              audience: ['casual-mass'],
+              theme: ['daily-life'],
+              art_style: ['cute-2d'],
+              view_control: ['portrait-onehand'],
+              session: ['stage'],
+              viral_hook: ['asmr-satisfaction'],
+              build_complexity: ['light'],
+            },
+          },
+          {
+            canonicalId: 'blocked-entry',
+            title: 'Blocked Entry',
+            tier: 'S',
+            ageRating: 'blocked',
+            trendScore7d: 99,
+            primaryPlatform: 'poki',
+            platforms: ['poki'],
+            regions: ['global-h5'],
+          },
+        ],
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+
+    let tbStatus = 0;
+    let tbBody = '';
+    const tbHandled = await gameHttp(
+      { method: 'GET' } as any,
+      { writeHead(code: number) { tbStatus = code; }, end(value: any) { tbBody = String(value ?? ''); } } as any,
+      new URL('/api/games/trend-board', 'http://localhost'),
+      workspace,
+      async () => ({}),
+    );
+    assert.equal(tbHandled, true);
+    assert.equal(tbStatus, 200);
+    const parsedBoard = JSON.parse(tbBody);
+    assert.equal(parsedBoard.items.length, 1);
+    assert.equal(parsedBoard.items[0].canonicalId, 'r2-top-game');
+    assert.deepEqual(parsedBoard.items[0].tags.art_style, ['cute-2d']);
+    assert.deepEqual(parsedBoard.items[0].tags.view_control, ['portrait-onehand']);
+    assert.deepEqual(parsedBoard.items[0].tags.viral_hook, ['asmr-satisfaction']);
+    assert.deepEqual(parsedBoard.items[0].tags.build_complexity, ['light']);
+    assert.equal(Object.keys(parsedBoard.items[0].tags).length, 11);
+    assert.equal(boardFetchCalls, 1);
+
+    // Second call hits the 5-minute TTL cache without re-fetching.
+    const cachedBoard = await loadTrendBoardFeed();
+    assert.equal(cachedBoard.items.length, 1);
+    assert.equal(boardFetchCalls, 1);
+
+    // Unreachable trend-board URL negative-caches cleanly and returns an empty catalog.
+    process.env.OPENGAME_TREND_BOARD_URL = 'https://trend-board-down.invalid/live.json';
+    let failCalls = 0;
+    globalThis.fetch = (async () => {
+      failCalls += 1;
+      throw new Error('offline');
+    }) as typeof fetch;
+    const failedFirst = await loadTrendBoardFeed();
+    const failedSecond = await loadTrendBoardFeed();
+    assert.equal(failCalls, 1);
+    assert.deepEqual(failedFirst.items, []);
+    assert.deepEqual(failedSecond.items, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevBoardUrl === undefined) delete process.env.OPENGAME_TREND_BOARD_URL;
+    else process.env.OPENGAME_TREND_BOARD_URL = prevBoardUrl;
+    if (prevTrendsUrl === undefined) delete process.env.OPENGAME_MARKET_TRENDS_URL;
+    else process.env.OPENGAME_MARKET_TRENDS_URL = prevTrendsUrl;
+    if (prevOffline === undefined) delete process.env.OPENGAME_FEEDS_OFFLINE;
+    else process.env.OPENGAME_FEEDS_OFFLINE = prevOffline;
+  }
+}));
+
 test('inspectPublishPortability catches dynamic asset concatenation, startsWith("/") guards, and hidden DOM <img> canvas sprites', () => {
   // 1. Dynamic /motion-api/assets/ concatenation -> error diagnostic
   const concatRes = inspectPublishPortability(
@@ -2643,8 +2792,28 @@ test('writing non-playable auxiliary files preserves ready/published status and 
   ]);
   assert.match((await service.handoff(remixed.game.id)).agentInstruction, /deliver immediately with zero rebuild/);
 
+  // Delivering the untouched draft copy as-is promotes it to ready without moving updatedAt (the Share hand reads it).
+  const draftCopy = await service.remix('aux-pristine-tpl');
+  assert.equal(draftCopy.game.status, 'draft');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const delivered = await service.status(draftCopy.game.id, 'ready');
+  assert.equal(delivered.status, 'ready');
+  assert.equal(delivered.updatedAt, draftCopy.game.updatedAt);
+
   await service.write(remixed.game.id, [
     { path: 'index.html', content: '<!doctype html><title>Edited</title>' },
   ]);
   assert.doesNotMatch((await service.handoff(remixed.game.id)).agentInstruction, /deliver immediately with zero rebuild/);
+}));
+
+test('re-confirming the current status keeps updatedAt, a real status change moves it', () => fixture(async service => {
+  const { game } = await service.create(brief);
+  const ready = await service.status(game.id, 'ready');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const again = await service.status(game.id, 'ready');
+  assert.equal(again.status, 'ready');
+  assert.equal(again.updatedAt, ready.updatedAt);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const building = await service.status(game.id, 'building');
+  assert.notEqual(building.updatedAt, ready.updatedAt);
 }));

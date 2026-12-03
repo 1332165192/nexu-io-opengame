@@ -54,7 +54,7 @@ import { ORIGINAL_SKIN_ID, getRemixState, recordGameCopy } from '../motion/game/
 import type { GameRemixOverrides } from './GameRemixHost';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
-import { reportGameAction, reportGameClick, reportGameCreate } from '../motion/game/gameTracking';
+import { reportGameAction, reportGameClick, reportGameCreate, type LeaderboardOrigin } from '../motion/game/gameTracking';
 import { GameBuildWaitBanner, notifyBuildFinishedInBackground } from './GameBuildWait';
 import { buildWaitTitleFrom, finishedBuildPhase, updateBuildWait, useBuildWait, writeBuildWait } from './buildWaitStore';
 import { gatewayRequest } from '../motion/gatewayClient';
@@ -520,6 +520,7 @@ export function SuperAgentWorkspace({
   requestedGameId = null,
   browseGameTemplates = false,
   isGameStudioRoute,
+  pricingInWorkspaceHeader = false,
   onBack,
   onChangeRequestedMode,
   onChatIdChange,
@@ -545,6 +546,7 @@ export function SuperAgentWorkspace({
   requestedGameId?: string | null;
   browseGameTemplates?: boolean;
   isGameStudioRoute?: boolean;
+  pricingInWorkspaceHeader?: boolean;
   onBack?: () => void;
   onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
   onChatIdChange: (id: string | null, replace?: boolean, mode?: SuperAgentCreationModeId | null) => void;
@@ -631,6 +633,7 @@ export function SuperAgentWorkspace({
     designModule?: SuperAgentDesignModuleId;
   } | null>(null);
   const [gameTemplateSeed, setGameTemplateSeed] = useState<{ id: number; game: GameCard } | null>(null);
+  // The copy the remix panel's "make it mine" just made, so the next prompt edits it in place.
   const [latestRemixedGame, setLatestRemixedGame] = useState<GameCard | null>(null);
   const playedGamesRef = useRef<Map<string, GameCard>>(new Map());
   const handoffSeqRef = useRef(0);
@@ -2072,8 +2075,19 @@ export function SuperAgentWorkspace({
     goPrevious: goPreviousFeedGame,
   } = gameFeed;
 
-  const handlePlayGame = useCallback(async (game: GameCard, options?: { skipFeedSync?: boolean }) => {
+  const [activeLeaderboardOrigin, setActiveLeaderboardOrigin] = useState<{
+    gameId: string;
+    id: LeaderboardOrigin['id'];
+    data: LeaderboardOrigin['data'];
+  } | null>(null);
+
+  const handlePlayGame = useCallback(async (game: GameCard, options?: { skipFeedSync?: boolean; leaderboardOrigin?: LeaderboardOrigin }) => {
     playedGamesRef.current.set(game.id, game);
+    if (options?.leaderboardOrigin) {
+      setActiveLeaderboardOrigin({ gameId: game.id, ...options.leaderboardOrigin });
+    } else if (!options?.skipFeedSync) {
+      setActiveLeaderboardOrigin(null);
+    }
     if (!options?.skipFeedSync) {
       syncExternalGame(game);
     }
@@ -2127,6 +2141,7 @@ export function SuperAgentWorkspace({
   }, [activeChat, activeTabId, applyChatSnapshot, locale, narrow, previewArtifacts, showToast, syncExternalGame, t, viewerOpen]);
 
   const handleSwitchFeedGame = useCallback(async (game: GameCard) => {
+    setActiveLeaderboardOrigin(null);
     playedGamesRef.current.set(game.id, game);
     if (game.source !== 'community') {
       void gameApi.play(game.id).then(updateGameRecord).catch(() => {});
@@ -2469,7 +2484,9 @@ export function SuperAgentWorkspace({
     if (game?.multiplayer) return;
     if (game && isExternalEmbedRemixBlocked(game.id)) return;
     if (game && game.source !== 'mine') {
-      if (!game.external) {
+      // The remix panel's "make it mine" passes the theme and numbers: that copies the template at once.
+      // A plain 做同款 (no overrides) stages the template in the composer, like every other entry.
+      if (!game.external && overrides) {
         return handleRemixGame(game, overrides);
       }
       const displayTitle = localizedGameTitle(game, locale);
@@ -3094,6 +3111,7 @@ export function SuperAgentWorkspace({
             requestedDesignModule={requestedDesignModule}
             browseGameTemplates={browseGameTemplates}
             isGameStudioRoute={isGameStudioRoute}
+            pricingInWorkspaceHeader={pricingInWorkspaceHeader}
             playingGameId={playingGameId}
             loading={loadingChat}
             loadFailed={loadFailed}
@@ -3123,7 +3141,7 @@ export function SuperAgentWorkspace({
               setDraftSeed(null);
               onChangeRequestedMode?.(mode);
             }}
-            onPlayGame={game => void handlePlayGame(game)}
+            onPlayGame={(game, leaderboardOrigin) => void handlePlayGame(game, leaderboardOrigin ? { leaderboardOrigin } : undefined)}
             onDeployGame={game => void handleDeployGame(game)}
             onRemixGame={handleRemixGame}
             onSendGamePrompt={handleSendGamePrompt}
@@ -3324,6 +3342,9 @@ export function SuperAgentWorkspace({
                 },
                 onSurpriseMe: handleSurpriseMe,
                 onGameUpdated: updateGameRecord,
+                leaderboardOrigin: activeLeaderboardOrigin && activeLeaderboardOrigin.gameId === gameFeed.currentGame?.id
+                  ? { id: activeLeaderboardOrigin.id, data: activeLeaderboardOrigin.data }
+                  : null,
               } : undefined}
               buildStartedAt={buildStartedAt}
               // Only a build running in this chat can be followed; a standalone preview has no chat to come back to.

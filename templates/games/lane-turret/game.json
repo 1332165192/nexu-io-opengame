@@ -29,22 +29,74 @@
       {
         "id": "original",
         "name": "Starport",
-        "thumb": "assets/02.webp"
+        "thumb": "themes/original.webp",
+        "hero": "assets/02.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Flame cannon",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Laser turret",
+            "src": "heroes/h1.webp"
+          }
+        ]
       },
       {
         "id": "navy",
         "name": "Naval battle",
-        "thumb": "skins/navy/assets/02.webp"
+        "thumb": "themes/navy.webp",
+        "hero": "skins/navy/assets/02.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Flame cannon",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Laser turret",
+            "src": "heroes/h1.webp"
+          }
+        ]
       },
       {
         "id": "garden",
         "name": "Garden",
-        "thumb": "skins/garden/assets/02.webp"
+        "thumb": "themes/garden.webp",
+        "hero": "skins/garden/assets/02.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Flame cannon",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Laser turret",
+            "src": "heroes/h1.webp"
+          }
+        ]
       },
       {
         "id": "castle",
         "name": "Castle",
-        "thumb": "skins/castle/assets/02.webp"
+        "thumb": "themes/castle.webp",
+        "hero": "skins/castle/assets/02.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Flame cannon",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Laser turret",
+            "src": "heroes/h1.webp"
+          }
+        ]
       }
     ],
     "params": [
@@ -84,6 +136,13 @@
         "step": 0.1,
         "default": 1
       }
-    ]
+    ],
+    "heroAsset": "02",
+    "heroNoun": "turret",
+    "heroAi": {
+      "enabled": true,
+      "view": "front",
+      "subject": "object"
+    }
   }
 }

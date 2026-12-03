@@ -3,9 +3,10 @@
    ?skin=<id> reads the pictures below from skins/<id>/assets/ (a picture the look lacks stays the original),
    and the Studio's remix panel is told when the game is ready, and can start it with og-start. */
 (function () {
-  var cfg = {"skins":["navy","garden","castle"],"files":["00.webp","01.webp","02.webp","03.webp","04.webp","05.webp","06.webp","07.webp","08.webp","09.webp","10.webp","11.webp","12.webp","13.webp","14.webp","15.webp"],"params":[["lives",1,15,7],["fire",0.5,3,1],["enemy",0.5,2,1],["spawn",0.5,2,1]]};
+  var cfg = {"skins":["navy","garden","castle"],"files":["00.webp","01.webp","02.webp","03.webp","04.webp","05.webp","06.webp","07.webp","08.webp","09.webp","10.webp","11.webp","12.webp","13.webp","14.webp","15.webp"],"hero":{"file":"02.webp","name":"02","align":"bottom"},"params":[["lives",1,15,7],["fire",0.5,3,1],["enemy",0.5,2,1],["spawn",0.5,2,1]]};
   var q = new URLSearchParams(location.search).get("skin");
   var skin = q && cfg.skins.indexOf(q) >= 0 ? q : "";
+  window.OG_SKIN = skin; // the theme in play ("" for the original), for games that tone their scene by theme
   var src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src"), heroImages = [];
   if (skin || cfg.hero) {
     Object.defineProperty(HTMLImageElement.prototype, "src", {
@@ -39,6 +40,9 @@
     addEventListener("resize", function again() { if (innerWidth && innerHeight) { removeEventListener("resize", again); location.reload(); } });
     return;
   }
+  // The same can happen mid-game when the Studio lays the panel out again: the frame is 0×0 for a moment and the
+  // game's resize handler divides by zero. Such a resize never reaches the game; the next real size does.
+  addEventListener("resize", function (e) { if (!innerWidth || !innerHeight) e.stopImmediatePropagation(); }, true);
   var tell = function (event, mode) { try { parent.postMessage({ type: "og-state", event: event, mode: mode }, "*"); } catch (e) {} };
   var button = function () { var b = document.getElementById("start"); return b && !b.disabled && b.offsetParent !== null ? b : null; };
   var started = false;
@@ -48,13 +52,17 @@
   var heroTurn = 0;
   var swapHero = function (url) {
     var pic = new Image(), turn = ++heroTurn;
+    // The theme's own hero is a file under assets/; anything else (a preset, an upload, an AI drawing) is the
+    // player's. Games whose hero has several poses draw the player's one picture with code motion instead.
+    window.__ogHeroCustom = String(url).split(/[?#]/)[0].slice(-("/assets/" + cfg.hero.file).length) !== "/assets/" + cfg.hero.file;
     pic.onload = function () {
       if (turn !== heroTurn) return; // a later pick arrived first; it wins
 
       heroImages.forEach(function (img) {
         var w = img.naturalWidth || pic.naturalWidth, h = img.naturalHeight || pic.naturalHeight;
         var c = document.createElement("canvas"); c.width = w; c.height = h;
-        var k = Math.min(w / pic.naturalWidth, h / pic.naturalHeight), dw = pic.naturalWidth * k, dh = pic.naturalHeight * k;
+        // "fill" (a texture, like Stack the Moon's stone) covers the whole picture; otherwise proportions are kept.
+        var fill = cfg.hero.align === "fill", k = Math.min(w / pic.naturalWidth, h / pic.naturalHeight), dw = fill ? w : pic.naturalWidth * k, dh = fill ? h : pic.naturalHeight * k;
         c.getContext("2d").drawImage(pic, (w - dw) / 2, cfg.hero.align === "bottom" ? h - dh : (h - dh) / 2, dw, dh);
         // A frame without its own origin cannot read the canvas back; then the picture goes in as it is.
         try { src.set.call(img, c.toDataURL("image/png")); } catch (err) { src.set.call(img, url); }
@@ -386,7 +394,7 @@ function draw() { rect(0, 0, 360, 640, '#10172e'); tile(0, 0, 95, 360, 545, 180,
     sprite(7, a.x - 17, a.y - 22, 34, 44); for (const ex of explosions) {
     const frame = Math.min(3, Math.floor(ex.t / .1)), sz = 50 + frame * 12;
     sprite(8 + frame, ex.x - sz / 2, ex.y - sz / 2, sz, sz);
-} sprite(spread > 1 ? 3 : 2, turret - 32, 536, 64, 74); if (choices) {
+} if (window.__ogHeroCustom) sprite(2, turret - 32 - (spread > 1 ? 4 : 0), 536 - (spread > 1 ? 6 : 0), 64 + (spread > 1 ? 8 : 0), 74 + (spread > 1 ? 6 : 0)); else sprite(spread > 1 ? 3 : 2, turret - 32, 536, 64, 74); if (choices) {
     rect(0, 100, 360, 540, '#091326ed');
     text(T('选择一张升级卡', 'CHOOSE ONE UPGRADE'), 180, 235, 20);
     const titles = [T('火力 +1', 'POWER +1'), T('射速 +28%', 'RATE +28%'), T('散射 + 修复', 'SPREAD + HP')];

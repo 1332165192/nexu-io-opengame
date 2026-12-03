@@ -5,7 +5,7 @@
 // What the player picked is remembered in this browser only: the service does not yet store the
 // pick on the copy (see GameRemixOptions.skinId / params). The state below stands in until it does.
 import { useSyncExternalStore } from 'react';
-import type { GameCard, GameRemixSpec } from '../../../../shared/game-contract';
+import type { GameCard, GameRemixSpec, HeroAiSubject, HeroAiView } from '../../../../shared/game-contract';
 import { bundledGames } from './gameCatalog';
 
 export type GameSkin = GameRemixSpec['skins'][number];
@@ -23,6 +23,8 @@ export const ORIGINAL_SKIN_ID = 'original';
 
 const safeId = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const safePath = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_./-]*$/.test(value) && !value.includes('..');
+const heroViews: HeroAiView[] = ['side', 'top-down', 'rear', 'front'];
+const heroSubjects: HeroAiSubject[] = ['character', 'vehicle', 'object'];
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 /** Keeps only well-formed looks and numbers from a card; a card without them yields null. */
@@ -38,6 +40,7 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
   const params = (Array.isArray(spec.params) ? spec.params : []).filter(param => param && safeId.test(param.id) && typeof param.label === 'string'
     && finite(param.min) && finite(param.max) && param.max > param.min && finite(param.step) && param.step > 0 && finite(param.default));
   const heroAsset = typeof spec.heroAsset === 'string' && safeId.test(spec.heroAsset) ? spec.heroAsset : undefined;
+  const heroNoun = heroAsset && typeof spec.heroNoun === 'string' && /^[a-z][a-z -]{0,31}$/.test(spec.heroNoun) ? spec.heroNoun : undefined;
   if (skins.length < 2 && params.length === 0 && !heroAsset) return null;
   return {
     id: card.id,
@@ -45,7 +48,12 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
     skins: skins.length ? skins : [{ id: ORIGINAL_SKIN_ID, name: 'Original version', thumb: 'cover.webp' }],
     params,
     ...(heroAsset ? { heroAsset } : {}),
-    ...(heroAsset && spec.heroAi?.enabled ? { heroAi: { enabled: true } } : {}),
+    ...(heroNoun ? { heroNoun } : {}),
+    ...(heroAsset && spec.heroAi?.enabled ? { heroAi: {
+      enabled: true,
+      ...(heroViews.includes(spec.heroAi.view as HeroAiView) ? { view: spec.heroAi.view } : {}),
+      ...(heroSubjects.includes(spec.heroAi.subject as HeroAiSubject) ? { subject: spec.heroAi.subject } : {}),
+    } } : {}),
   };
 }
 

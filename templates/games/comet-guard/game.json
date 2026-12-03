@@ -29,7 +29,7 @@
       {
         "id": "original",
         "name": "Orbital station",
-        "thumb": "assets/interceptor.webp",
+        "thumb": "themes/original.webp",
         "hero": "assets/interceptor.webp",
         "heroes": [
           {
@@ -47,7 +47,7 @@
       {
         "id": "sea",
         "name": "Deep sea",
-        "thumb": "skins/sea/assets/interceptor.webp",
+        "thumb": "themes/sea.webp",
         "hero": "skins/sea/assets/interceptor.webp",
         "heroes": [
           {
@@ -65,7 +65,7 @@
       {
         "id": "candy",
         "name": "Candy nebula",
-        "thumb": "skins/candy/assets/interceptor.webp",
+        "thumb": "themes/candy.webp",
         "hero": "skins/candy/assets/interceptor.webp",
         "heroes": [
           {
@@ -83,7 +83,7 @@
       {
         "id": "forest",
         "name": "Dusk forest",
-        "thumb": "skins/forest/assets/interceptor.webp",
+        "thumb": "themes/forest.webp",
         "hero": "skins/forest/assets/interceptor.webp",
         "heroes": [
           {
@@ -137,6 +137,12 @@
         "default": 1
       }
     ],
-    "heroAsset": "interceptor"
+    "heroAsset": "interceptor",
+    "heroNoun": "ship",
+    "heroAi": {
+      "enabled": true,
+      "view": "top-down",
+      "subject": "vehicle"
+    }
   }
 }

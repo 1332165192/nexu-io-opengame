@@ -29,7 +29,7 @@
       {
         "id": "original",
         "name": "Neon courier",
-        "thumb": "assets/courier.webp",
+        "thumb": "themes/original.webp",
         "hero": "assets/courier.webp",
         "heroes": [
           {
@@ -47,7 +47,7 @@
       {
         "id": "jungle",
         "name": "Jungle courier",
-        "thumb": "skins/jungle/assets/courier.webp",
+        "thumb": "themes/jungle.webp",
         "hero": "skins/jungle/assets/courier.webp",
         "heroes": [
           {
@@ -65,7 +65,7 @@
       {
         "id": "snow",
         "name": "Mountain postman",
-        "thumb": "skins/snow/assets/courier.webp",
+        "thumb": "themes/snow.webp",
         "hero": "skins/snow/assets/courier.webp",
         "heroes": [
           {
@@ -83,7 +83,7 @@
       {
         "id": "desert",
         "name": "Desert messenger",
-        "thumb": "skins/desert/assets/courier.webp",
+        "thumb": "themes/desert.webp",
         "hero": "skins/desert/assets/courier.webp",
         "heroes": [
           {
