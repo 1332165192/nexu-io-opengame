@@ -770,6 +770,26 @@ Opening a source link reports `ui_click` (`area=game_news`, `element=open_news_s
 `news_source_type` (`primary`, `reported`, `estimate` or `sample`); Remix from that block reports `ui_click`
 (`area=game_news`, `element=remix_game`). Names, amounts, headlines and source URLs are never sent.
 
+The Community tab (right after All games in Discover templates, game mode) reports `surface_view` (`area=game_community`,
+`element=library`) each time the tab is shown, with `news_item_count` and `news_new_count` (items added since this
+browser last opened the tab; 0 on a first visit). Changing a filter reports `ui_click`
+(`element=filter_option`) with `filter_value` as `<kind>-<value>` from fixed lists (`type-earnings`, `platform-wechat`,
+`region-cn`, `type-reset`); opening the original post reports `ui_click` (`element=open_news_source`); "Make one like this"
+reports `ui_click` (`element=try_prompt`); paging reports `ui_click` (`element=load_more`). Picking a hot topic reports `ui_click` (`element=open_news_topic`) with the topic slug in
+`filter_value` and its rank in `position`; following or unfollowing a community reports `ui_click`
+(`element=follow_community`) with the platform id in `filter_value` and `selected` (true when followed). Following a topic uses the same event with `filter_value` as `topic-<slug>`. The filter kinds
+also include `topic-all`, the board tabs `board-posts` / `board-topics` and their window
+`range-7` / `range-30`. A post opened from the hot posts board opens its detail in the tab and reports `open_post` with its rank as `position`. Liking a post on OpenGame reports `ui_click` (`element=like_post`) with the item fields and `selected`.
+Opening a post inside the tab reports `ui_click` (`element=open_post`); an emoji reaction on it reports
+`ui_click` (`element=react_post`) with the reaction id in `filter_value` and `selected`; a game played from the post's
+suggestions reports `ui_click` (`element=open_game`) with the game fields, the post's `news_item_id` and `position`.
+The next page loads on its own near the end of the list and reports `load_more` each time. The Explore banner that
+leads here reports `ui_click` (`page_name=explore`, `area=explore_featured`, `element=open_studio`, `nav_target=community`). Item events carry `news_item_id`,
+`news_type` (`earnings`, `platform`, `howto`, `trend`), `news_source_type` (`primary`, `official`, `reported`) and the item's
+1-based `position` in the filtered feed. Titles, summaries, prompts and source URLs are never sent. Return visits are
+counted from repeated `surface_view` events per person; creation that follows a `try_prompt` click is joined through the
+session's next `game_create_result`.
+
 The shared cloud-share popover (Design, Game and Super Agent artifacts), the Game Publish panel's OpenDesign link actions (`publishLink` / `copyGamePublishLink`), and `GameShareStatsCard` link copy report `web_publish_result` per operation: `publish`,
 `resume`, `new_link`, `stop`, a user-initiated `copy_link`, and `sign_in` started from sharing (the popover also reports `ui_click`
 with `area=web_publish`, `element=open_publish` when opened). `copied` marks a publish

@@ -25,6 +25,7 @@ import { editingPresets, motionSkills, skillCategories, type SkillCategory, type
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
 import { ExploreActionLabel, ExploreTemplateCard, TemplatePromptAction, useExploreTemplates, useExploreTemplateShelf, type ExploreTemplateFilter } from './ExploreTemplates';
 import { ExploreFableGames, ExploreGameTemplates, ModelCollection } from './ExploreStories';
+import { GameCommunityExploreSection } from './game/GameCommunityExploreSection';
 import { StoryCard } from './ModelStoryGallery';
 import { gptImageStory, seedanceStory } from './exploreModelStories';
 import { ExploreSpotlight, featuredSceneIds } from './ExploreSpotlight';
@@ -544,6 +545,14 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
     const studio = findTechniqueStudio('game');
     if (studio) onChooseStudio(studio);
   }, [onChooseStudio, onOpenGameStudio]);
+  const openGameCommunity = useCallback(() => {
+    if (onOpenGameStudio) {
+      onOpenGameStudio(undefined, 'templates');
+      return;
+    }
+    const studio = findTechniqueStudio('game');
+    if (studio) onChooseStudio(studio);
+  }, [onChooseStudio, onOpenGameStudio]);
   const openGameInSuperAgent = useMemo(() => onBuildGameInSuperAgent
     ? () => {
         track('explore_featured', 'open_studio', { studio: 'game', navTarget: 'super_agent' });
@@ -574,6 +583,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
     </div>}
     {home && <>
       <ExploreGameTemplates onOpenGame={openGameStudio} />
+      <GameCommunityExploreSection onOpen={openGameCommunity} />
       <ExploreFableGames onOpenGame={openGameStudio} onOpenCollection={props.onModelHub} />
     </>}
     {showModelStories && medium !== 'image' && <ModelCollection story={seedanceStory} gateway={gateway} onNavigate={onNavigate} onModel={props.onModel} />}

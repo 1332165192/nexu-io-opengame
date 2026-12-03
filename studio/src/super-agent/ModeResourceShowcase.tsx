@@ -23,6 +23,10 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { groupBrandSeries, rankDiscoverySeries } from '../motion/brandStoryData';
 import { cinemaTemplates } from '../motion/cinemaTemplates';
 import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
+import { GameCommunityFeed } from '../motion/game/GameCommunityFeed';
+import { clearCommunityTabRequest, consumeCommunityTabRequest, hasUnseenCommunityItems } from '../motion/game/gameCommunityFeedData';
+import { getMotionSignedIn } from '../motion/trackingContext';
+import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { GameLeaderboards } from '../motion/game/GameLeaderboards';
 import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
@@ -1070,6 +1074,12 @@ export function ModeResourceShowcase({
   const [activeFilter, setActiveFilter] = useState<string>('all');
   const [gameShowcaseTab, setGameShowcaseTab] = useState('templates');
   const showGameLeaderboards = mode.id === 'game' && gameShowcaseTab === 'leaderboards';
+  // The Community tab carries a dot until it is opened once after new items arrive.
+  const communityChrome = useOptionalWorkspaceChrome();
+  const [communityUnseen, setCommunityUnseen] = useState(() => hasUnseenCommunityItems());
+  useEffect(() => { if (activeFilter === 'community') setCommunityUnseen(false); }, [activeFilter]);
+  // A request that has been answered must not steer the next visit (e.g. Explore → "View all" a few seconds later).
+  useEffect(() => { if (!active || mode.id !== 'game') clearCommunityTabRequest(); }, [active, mode.id]);
   const [activeSkillCategory, setActiveSkillCategory] = useState<SkillCategory | 'all'>('all');
   const [designQuery, setDesignQuery] = useState('');
   const [gameQuery, setGameQuery] = useState('');
@@ -1125,7 +1135,8 @@ export function ModeResourceShowcase({
   useEffect(() => {
     if (!active || mode.id !== 'game' || !browseGameTemplates) return;
     setGameShowcaseTab('templates');
-    setActiveFilter('all');
+    // An entry elsewhere (the Explore banner) may have asked for the Community tab.
+    setActiveFilter(consumeCommunityTabRequest() ? 'community' : 'all');
     commitGameQuery('');
     setGameSort('relevance');
     const frame = requestAnimationFrame(() => scrollToShowcase('templates', true));
@@ -1285,6 +1296,7 @@ export function ModeResourceShowcase({
         const portraitCount = publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
         return [
           { id: 'all', label: 'All', count: publishedGameTemplates.length },
+          { id: 'community', label: 'Community' },
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: 'Top earning', count: topEarningCount }] : []),
           ...(myGames.length > 0 ? [{ id: 'mine', label: 'My games', count: myGames.length }] : []),
           ...gameGenres.map(g => ({
@@ -1343,7 +1355,8 @@ export function ModeResourceShowcase({
   // Reset active tab when switching mode.
   useEffect(() => {
     if (mode.id !== 'design' && !isVideoMode) {
-      setActiveFilter(mode.id === 'game' ? 'all' : filters[0]?.id ?? 'all');
+      // On entering game mode this runs after the browse effect above, so it has to honour the same request.
+      setActiveFilter(mode.id === 'game' ? (consumeCommunityTabRequest() ? 'community' : 'all') : filters[0]?.id ?? 'all');
     }
     setActiveSkillCategory('all');
     setGameShowcaseTab('templates');
@@ -1582,7 +1595,7 @@ export function ModeResourceShowcase({
   const showGameCards = mode.id === 'game' && activeFilter !== 'brand-kit';
 
   const gameSearchOutcome = useMemo(() => {
-    if (!showGameCards || showGameLeaderboards) {
+    if (!showGameCards || showGameLeaderboards || activeFilter === 'community') {
       return { matches: [] as GameCard[], fallbackKind: 'none' as const, fallbackGames: [] as GameCard[] };
     }
     const needle = committedGameQuery.trim();
@@ -1733,7 +1746,7 @@ export function ModeResourceShowcase({
   };
   const lastGameSearchKeyRef = useRef('');
   useEffect(() => {
-    if (!showGameCards || showGameLeaderboards || gameSearchComposing) return;
+    if (!showGameCards || showGameLeaderboards || activeFilter === 'community' || gameSearchComposing) return;
     const trimmed = committedGameQuery.trim();
     if (!trimmed) {
       lastGameSearchKeyRef.current = '';
@@ -2272,7 +2285,7 @@ export function ModeResourceShowcase({
                 role="tab"
                 aria-selected={activeFilter === id}
                 data-active={activeFilter === id || undefined}
-                data-featured={id === 'top-earning' || undefined}
+                data-featured={id === 'top-earning' || id === 'community' || undefined}
                 className="om-sa-showcase-tab"
                 onClick={() => {
                   if (mode.id === 'game' && activeFilter !== id) {
@@ -2317,7 +2330,9 @@ export function ModeResourceShowcase({
                 }}
               >
                 {id === 'top-earning' && <RemixIcon name="money-cny-circle-fill" size={14} />}
-                <span>{t(label)}</span>
+                {id === 'community' && <RemixIcon name="group-line" size={15} />}
+                <span>{id === 'community' ? t(label, undefined, 'game community') : t(label)}</span>
+                {id === 'community' && communityUnseen && activeFilter !== 'community' && <span className="om-game-community-tab-dot" aria-hidden="true" />}
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>
             ))}
@@ -2371,9 +2386,11 @@ export function ModeResourceShowcase({
                   onCompositionStart={() => { gameSearchComposingRef.current = true; setGameSearchComposing(true); }}
                   onCompositionEnd={event => {
                     commitGameQuery(event.currentTarget.value);
+                    if (activeFilter === 'community') setActiveFilter('all');
                   }}
                   onChange={event => {
                     applyGameQuery(event.target.value);
+                    if (activeFilter === 'community') setActiveFilter('all');
                   }}
                 />
                 {gameQuery && (
@@ -2394,6 +2411,7 @@ export function ModeResourceShowcase({
                     onCommit={next => {
                       if (next !== gameSort) reportGameClick('game_market', 'sort_option', null, optionFilter(next));
                       setGameSort(next as GameSort);
+                      if (activeFilter === 'community') setActiveFilter('all');
                     }}
                     options={[
                       { value: 'relevance', label: t('Default sort') },
@@ -2461,7 +2479,21 @@ export function ModeResourceShowcase({
           </div>
         )}
 
-        {visibleGames ? (
+        {mode.id === 'game' && activeFilter === 'community' ? (
+          <GameCommunityFeed
+            signedIn={getMotionSignedIn()}
+            onRequireSignIn={communityChrome?.openAccountSettings}
+            games={publishedGameTemplates}
+            getGameTitle={game => localizedGameTitle(game, locale)}
+            onPlayGame={game => playShowcaseGame(game)}
+            onCreate={({ prompt }) => {
+              // Seed the composer and leave sending to the reader, who usually wants to adjust the brief first.
+              onPickPrompt(prompt, { optionsPatch: { gameTemplate: null }, clearGameAttachments: true });
+              onApplyTemplate();
+              onFocusComposer?.();
+            }}
+          />
+        ) : visibleGames ? (
           visibleGames.length === 0 ? (
             committedGameQuery.trim() ? (
               <div className="om-game-search-recovery" data-fallback-kind={gameSearchOutcome.fallbackKind}>
