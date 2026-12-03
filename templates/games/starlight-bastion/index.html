@@ -3,7 +3,7 @@
    ?skin=<id> reads the pictures below from skins/<id>/assets/ (a picture the look lacks stays the original),
    and the Studio's remix panel is told when the game is ready, and can start it with og-start. */
 (function () {
-  var cfg = {"skins":["forest","lava","ice"],"files":["arena.webp","crystal.webp"],"keyart":"arena.webp"};
+  var cfg = {"skins":["forest","lava","ice"],"files":["arena.webp","crystal.webp"],"keyart":"arena.webp","params":[["move",0.5,2,1],["fire",0.5,3,1],["enemy",0.5,2,1],["spawn",0.5,2,1]]};
   var q = new URLSearchParams(location.search).get("skin");
   var skin = q && cfg.skins.indexOf(q) >= 0 ? q : "";
   var src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src"), heroImages = [];
@@ -25,6 +25,13 @@
     });
     if (skin && cfg.keyart) document.write("<style>.keyart{background-image:url('skins/" + skin + "/assets/" + cfg.keyart + "')!important}</style>");
   }
+  // Tunable numbers: the game reads OG_TUNE; the address carries the player's values on load (?speed=1.4),
+  // and the remix panel changes them live with og-tune, without restarting the round.
+  var tune = window.OG_TUNE = {};
+  (cfg.params || []).forEach(function (p) {
+    var v = parseFloat(new URLSearchParams(location.search).get(p[0]));
+    tune[p[0]] = isFinite(v) ? Math.min(p[2], Math.max(p[1], v)) : p[3];
+  });
   if (parent === window) return;
   // The remix panel sometimes loads this frame before it has a size; games that size their canvas from the
   // window then start with NaN and stop. Start over once the frame has been laid out.
@@ -62,6 +69,32 @@
   var running = function () { try { return ["playing", "play", "upgrade"].indexOf(state) >= 0; } catch (e) { return false; } };
   // Only a pause, never a finished round: resuming an ended game would replay its fall.
   var pausedNow = function () { try { return ["paused", "pause"].indexOf(state) >= 0; } catch (e) { return false; } };
+  // In Studio, grabbing a slider takes focus from the game, and these games pause themselves on blur.
+  // Players tune while they play: a number that arrives right after such a blur carries the game on.
+  // Any other blur (another window, a hidden tab) and the panel's own hold keep the game's pause.
+  var blurPaused = false;
+  addEventListener("blur", function (e) {
+    if (e.target !== window) return;
+    blurPaused = running() && !panelHold;
+    if (!blurPaused) return;
+    // The game's own blur pause focuses its menu button. Hiding that focused button on resume would pull focus
+    // into this frame, away from the slider, so the button is not focused for this one pause.
+    var focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function () {};
+    setTimeout(function () { HTMLElement.prototype.focus = focus; }, 0);
+  }, true);
+  // Back in the game, a pause the player then chooses is theirs. (A game focusing its own pause menu is not that.)
+  addEventListener("focus", function (e) { if (e.target === window) blurPaused = false; }, true);
+  var carryOn = function () {
+    // Games without resume() toggle with pause(); pausedNow() makes sure that toggle resumes.
+    var go = typeof window.resume === "function" ? window.resume : typeof window.pause === "function" ? window.pause : null;
+    if (!blurPaused || panelHold || document.hidden || !pausedNow() || !go) return;
+    blurPaused = false;
+    // resume() may focus the canvas; that would pull focus back from the slider the player is using.
+    var focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function () {};
+    try { go(); } finally { HTMLElement.prototype.focus = focus; }
+  };
   addEventListener("message", function (e) {
     var type = e.data && e.data.type;
     // While the Agent edits a copy the panel asks the game to hold still; games with their own pause() follow.
@@ -69,6 +102,19 @@
     // A start asked for while the panel holds the game waits for og-resume.
     if (type === "og-pause") { panelHold = true; if (!heldByPanel && running() && typeof window.pause === "function") { window.pause(); heldByPanel = !running(); } return; }
     if (type === "og-resume") { panelHold = false; if (heldByPanel && !running()) (typeof window.resume === "function" ? window.resume : window.pause)(); heldByPanel = false; if (startWanted) later(go); return; }
+    if (type === "og-tune" && e.data.params && typeof e.data.params === "object") {
+      (cfg.params || []).forEach(function (p) {
+        var v = Number(e.data.params[p[0]]), old = tune[p[0]];
+        if (!isFinite(v)) return;
+        v = Math.min(p[2], Math.max(p[1], v));
+        if (v === old) return;
+        tune[p[0]] = v;
+        // Numbers a game only reads at the start of a round (a time limit) get the difference applied right away.
+        if (typeof window.__ogTuned === "function") window.__ogTuned(p[0], old, v);
+        carryOn();
+      });
+      return;
+    }
     if (type === "og-asset" && cfg.hero && e.data.name === cfg.hero.name && typeof e.data.src === "string") {
       swapHero(e.data.src);
       // Picking a hero in the panel takes focus from the game, and these games pause themselves on blur;
@@ -98,9 +144,9 @@ function reset(){player={x:W/2-50,y:470,a:-1.57,hp:100};enemies=[];bullets=[];wa
 function action(k){if(state==='upgrade'&&['1','2','3'].includes(k))upgrade(Number(k)-1)}
 function spawn(){const a=rand(0,Math.PI*2),elite=wave>=3&&Math.random()<.3;enemies.push({x:W/2+Math.cos(a)*(W*.5+20),y:380+Math.sin(a)*310,hp:elite?4:1+Math.floor(wave/3),max:elite?4:1+Math.floor(wave/3),elite,a,phase:rand(0,6),target:Math.random()<.32?'player':'crystal',hit:0})}
 function upgrade(i){if(state!=='upgrade')return;if(i===0)rate=Math.max(.08,rate*.72);if(i===1){player.hp=Math.min(100,player.hp+40);crystal=Math.min(100,crystal+30);shield*=.8}if(i===2)damage++;$('upgrades').hidden=true;wave++;remaining=6+wave*2;spawnClock=.7;enemies=[];bullets=[];setState('playing');notice('Wave 0'+wave+' · '+['Rapid fire','Reinforced shields','Charged rounds'][i],2);tone(480,.22,'sine',.05,960)}
-function update(dt){let dx=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft')),dy=Number(keys.has('s')||keys.has('arrowdown'))-Number(keys.has('w')||keys.has('arrowup'));if(pointer.touch&&pointer.down){dx=clamp((pointer.x-pointer.ox)/85,-1,1);dy=clamp((pointer.y-pointer.oy)/85,-1,1)}const n=Math.max(1,Math.hypot(dx,dy));player.x=clamp(player.x+dx/n*250*dt,32,W-32);player.y=clamp(player.y+dy/n*250*dt,160,630);const cd=Math.hypot(player.x-W/2,player.y-365);if(cd<64){const a=Math.atan2(player.y-365,player.x-W/2);player.x=W/2+Math.cos(a)*64;player.y=365+Math.sin(a)*64}cool-=dt;invuln=Math.max(0,invuln-dt);spawnClock-=dt;if(remaining>0&&spawnClock<=0){spawn();remaining--;spawnClock=Math.max(.24,.95-wave*.1)}let target=pointer;if(keys.has(' ')||keys.has('fire')||pointer.touch||!pointer.used)target=enemies.reduce((best,e)=>!best||Math.hypot(e.x-player.x,e.y-player.y)<Math.hypot(best.x-player.x,best.y-player.y)?e:best,null)||{x:W/2,y:0};player.a=Math.atan2(target.y-player.y,target.x-player.x);if((keys.has(' ')||keys.has('fire')||pointer.down)&&cool<=0){cool=rate;bullets.push({x:player.x+Math.cos(player.a)*24,y:player.y+Math.sin(player.a)*24,vx:Math.cos(player.a)*790,vy:Math.sin(player.a)*790,life:1.6});tone(520,.045,'triangle',.018,270);burst(player.x+Math.cos(player.a)*27,player.y+Math.sin(player.a)*27,'#d9fff2',2,30)}
+function update(dt){let dx=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft')),dy=Number(keys.has('s')||keys.has('arrowdown'))-Number(keys.has('w')||keys.has('arrowup'));if(pointer.touch&&pointer.down){dx=clamp((pointer.x-pointer.ox)/85,-1,1);dy=clamp((pointer.y-pointer.oy)/85,-1,1)}const n=Math.max(1,Math.hypot(dx,dy));player.x=clamp(player.x+dx/n*250*OG_TUNE.move*dt,32,W-32);player.y=clamp(player.y+dy/n*250*OG_TUNE.move*dt,160,630);const cd=Math.hypot(player.x-W/2,player.y-365);if(cd<64){const a=Math.atan2(player.y-365,player.x-W/2);player.x=W/2+Math.cos(a)*64;player.y=365+Math.sin(a)*64}cool-=dt;invuln=Math.max(0,invuln-dt);spawnClock-=dt;if(remaining>0&&spawnClock<=0){spawn();remaining--;spawnClock=Math.max(.24,.95-wave*.1)/OG_TUNE.spawn}let target=pointer;if(keys.has(' ')||keys.has('fire')||pointer.touch||!pointer.used)target=enemies.reduce((best,e)=>!best||Math.hypot(e.x-player.x,e.y-player.y)<Math.hypot(best.x-player.x,best.y-player.y)?e:best,null)||{x:W/2,y:0};player.a=Math.atan2(target.y-player.y,target.x-player.x);if((keys.has(' ')||keys.has('fire')||pointer.down)&&cool<=0){cool=rate/OG_TUNE.fire;bullets.push({x:player.x+Math.cos(player.a)*24,y:player.y+Math.sin(player.a)*24,vx:Math.cos(player.a)*790,vy:Math.sin(player.a)*790,life:1.6});tone(520,.045,'triangle',.018,270);burst(player.x+Math.cos(player.a)*27,player.y+Math.sin(player.a)*27,'#d9fff2',2,30)}
 for(const b of bullets){b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;for(const e of enemies){if(e.hp<=0||b.life<=0)continue;if(Math.hypot(b.x-e.x,b.y-e.y)<(e.elite?31:23)){e.hp-=damage;e.hit=.15;b.life=0;burst(e.x,e.y,e.elite?'#ffcd8c':'#cba2ff',10,130);if(e.hp<=0){score+=e.elite?35:15;floatText(e.x,e.y-20,e.elite?'+35':'+15');tone(340,.08,'square',.015);shake=2}}}}
-bullets=bullets.filter(b=>b.life>0&&b.x>-40&&b.x<W+40&&b.y>-40&&b.y<H+40);for(const e of enemies){if(e.hp<=0)continue;e.hit=Math.max(0,e.hit-dt);const tx=e.target==='player'?player.x:W/2,ty=e.target==='player'?player.y:365,a=Math.atan2(ty-e.y,tx-e.x);e.a=a;e.x+=Math.cos(a)*(34+wave*9)*(e.elite?.75:1)*dt;e.y+=Math.sin(a)*(34+wave*9)*(e.elite?.75:1)*dt;if(Math.hypot(e.x-W/2,e.y-365)<58){crystal-=12*shield;e.hp=0;shake=10;flash=.6;burst(e.x,e.y,'#ffe4af',24);tone(90,.22,'sawtooth',.025)}else if(Math.hypot(e.x-player.x,e.y-player.y)<32&&invuln<=0){player.hp-=18*shield;invuln=.8;shake=8;flash=.7;e.x-=Math.cos(a)*35;e.y-=Math.sin(a)*35;tone(110,.14,'sawtooth',.02)}}enemies=enemies.filter(e=>e.hp>0);if(crystal<=0||player.hp<=0){finish(crystal<=0?'The crystal falls quiet.':'Your watch is over.','Wave '+wave+' / 5 · '+score+' points. Keep moving, intercept crystal-bound enemies and choose your upgrades carefully.');return}if(!remaining&&!enemies.length){if(wave>=5){finish('A new constellation.','All five waves repelled · '+score+' points · '+Math.ceil(crystal)+'% crystal integrity. The light survives because you stayed.');return}setState('upgrade');$('upgrades').hidden=false;$('wave-label').textContent='WAVE 0'+wave+' CLEARED';$('rapid-detail').textContent='Fire interval '+Math.round(rate*1000)+' → '+Math.round(Math.max(.08,rate*.72)*1000)+' ms';$('charge-detail').textContent='Damage '+damage+' → '+(damage+1);$('upgrade-0').focus({preventScroll:true});tone(600,.3,'sine',.05,1000)}}
+bullets=bullets.filter(b=>b.life>0&&b.x>-40&&b.x<W+40&&b.y>-40&&b.y<H+40);for(const e of enemies){if(e.hp<=0)continue;e.hit=Math.max(0,e.hit-dt);const tx=e.target==='player'?player.x:W/2,ty=e.target==='player'?player.y:365,a=Math.atan2(ty-e.y,tx-e.x);e.a=a;e.x+=Math.cos(a)*(34+wave*9)*OG_TUNE.enemy*(e.elite?.75:1)*dt;e.y+=Math.sin(a)*(34+wave*9)*OG_TUNE.enemy*(e.elite?.75:1)*dt;if(Math.hypot(e.x-W/2,e.y-365)<58){crystal-=12*shield;e.hp=0;shake=10;flash=.6;burst(e.x,e.y,'#ffe4af',24);tone(90,.22,'sawtooth',.025)}else if(Math.hypot(e.x-player.x,e.y-player.y)<32&&invuln<=0){player.hp-=18*shield;invuln=.8;shake=8;flash=.7;e.x-=Math.cos(a)*35;e.y-=Math.sin(a)*35;tone(110,.14,'sawtooth',.02)}}enemies=enemies.filter(e=>e.hp>0);if(crystal<=0||player.hp<=0){finish(crystal<=0?'The crystal falls quiet.':'Your watch is over.','Wave '+wave+' / 5 · '+score+' points. Keep moving, intercept crystal-bound enemies and choose your upgrades carefully.');return}if(!remaining&&!enemies.length){if(wave>=5){finish('A new constellation.','All five waves repelled · '+score+' points · '+Math.ceil(crystal)+'% crystal integrity. The light survives because you stayed.');return}setState('upgrade');$('upgrades').hidden=false;$('wave-label').textContent='WAVE 0'+wave+' CLEARED';$('rapid-detail').textContent='Fire interval '+Math.round(rate*1000)+' → '+Math.round(Math.max(.08,rate*.72)*1000)+' ms';$('charge-detail').textContent='Damage '+damage+' → '+(damage+1);$('upgrade-0').focus({preventScroll:true});tone(600,.3,'sine',.05,1000)}}
 function cube(x,y,s,color){ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x,y-s);ctx.lineTo(x+s,y-s*.45);ctx.lineTo(x,y+s*.1);ctx.lineTo(x-s,y-s*.45);ctx.closePath();ctx.fill();ctx.fillStyle='#304257';ctx.beginPath();ctx.moveTo(x-s,y-s*.45);ctx.lineTo(x,y+s*.1);ctx.lineTo(x,y+s);ctx.lineTo(x-s,y+s*.45);ctx.closePath();ctx.fill();ctx.fillStyle=color;ctx.globalAlpha=.7;ctx.beginPath();ctx.moveTo(x,y+s*.1);ctx.lineTo(x+s,y-s*.45);ctx.lineTo(x+s,y+s*.45);ctx.lineTo(x,y+s);ctx.closePath();ctx.fill();ctx.globalAlpha=1}
 function draw(){bg('arena');ctx.fillStyle='#0a132c44';ctx.fillRect(0,0,W,H);glow(W/2,365,190,'#56e3ff20');ctx.strokeStyle='#81e9e96a';ctx.lineWidth=2;ctx.setLineDash([6,10]);ctx.beginPath();ctx.ellipse(W/2,382,95,59,0,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);sprite('crystal',W/2,345+Math.sin(clock*2)*5,110,200);ctx.textAlign='center';ctx.font='9px Arial';ctx.fillStyle='#a7eeea';ctx.fillText('L U M E N  /  0 7',W/2,454);ctx.fillStyle='#102b3a';ctx.fillRect(W/2-50,467,100,4);ctx.fillStyle='#b0ffda';ctx.fillRect(W/2-50,467,Math.max(0,crystal),4);
 for(const e of enemies){glow(e.x,e.y,50,e.elite?'#ffb95626':'#ca75ff18');ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(e.x,e.y+19,25,9,0,0,7);ctx.fill();cube(e.x,e.y+Math.sin(clock*5+e.phase)*3,e.elite?27:21,e.hit>0?'#fff9ee':e.elite?'#efb96e':'#b77ce9');const ex=e.x+Math.cos(e.a)*10,ey=e.y+Math.sin(e.a)*10;glow(ex,ey,14,'#ff6cbd5c');ctx.fillStyle='#fff1d8';ctx.fillRect(ex-3,ey-3,6,6);if(e.hp<e.max){ctx.fillStyle='#f9b6da';ctx.fillRect(e.x-18,e.y-35,36*e.hp/e.max,3)}}ctx.shadowColor='#baffee';ctx.shadowBlur=12;for(const b of bullets)line(b.x,b.y,b.x-b.vx*.018,b.y-b.vy*.018,'#d7fff1',4);ctx.shadowBlur=0;glow(player.x,player.y,65,'#94e5ff28');if(invuln<=0||Math.sin(clock*40)>0){ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(player.x,player.y+24,27,9,0,0,7);ctx.fill();cube(player.x,player.y,24,'#e3f0e1');cube(player.x,player.y-26,16,'#9ee4e1');ctx.strokeStyle='#fff0b2';ctx.lineWidth=8;ctx.beginPath();ctx.moveTo(player.x,player.y);ctx.lineTo(player.x+Math.cos(player.a)*34,player.y+Math.sin(player.a)*34);ctx.stroke();line(player.x,player.y,player.x+Math.cos(player.a)*30,player.y+Math.sin(player.a)*30,'#356779',4)}ctx.fillStyle='#0c2035';ctx.fillRect(player.x-25,player.y+38,50,4);ctx.fillStyle='#d0ffe2';ctx.fillRect(player.x-25,player.y+38,Math.max(0,player.hp)*.5,4);if(pointer.used&&!pointer.touch&&state==='playing'){ctx.strokeStyle='#dcfff19a';ctx.lineWidth=1;ctx.beginPath();ctx.arc(pointer.x,pointer.y,12,0,7);ctx.stroke();line(pointer.x-19,pointer.y,pointer.x+19,pointer.y,'#dcfff16a',1);line(pointer.x,pointer.y-19,pointer.x,pointer.y+19,'#dcfff16a',1)}if(pointer.touch&&pointer.down){ctx.strokeStyle='#d3ffec70';ctx.lineWidth=2;ctx.beginPath();ctx.arc(pointer.ox,pointer.oy,65,0,7);ctx.stroke();ctx.beginPath();ctx.arc(pointer.x,pointer.y,19,0,7);ctx.stroke()}}

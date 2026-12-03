@@ -176,7 +176,15 @@
     "Rival speed": "对手速度",
     "Lives": "生命数",
     "Enemy speed": "敌人速度",
-    "Enemy rate": "敌人密度"
+    "Enemy rate": "敌人密度",
+    "Obstacle rate": "障碍密度",
+    "Moves": "步数",
+    "Target score": "目标分数",
+    "Points per match": "每次消除得分",
+    "Move speed": "移动速度",
+    "Stone speed": "石块速度",
+    "Stone width": "石块宽度",
+    "Perfect window": "完美判定范围"
   },
   "ja": {
     "Original version": "オリジナル版",
@@ -355,7 +363,15 @@
     "Rival speed": "ライバルのスピード",
     "Lives": "ライフ",
     "Enemy speed": "敵のスピード",
-    "Enemy rate": "敵の出現頻度"
+    "Enemy rate": "敵の出現頻度",
+    "Obstacle rate": "障害物の頻度",
+    "Moves": "手数",
+    "Target score": "目標スコア",
+    "Points per match": "マッチごとの得点",
+    "Move speed": "移動スピード",
+    "Stone speed": "石のスピード",
+    "Stone width": "石の幅",
+    "Perfect window": "パーフェクト判定幅"
   },
   "ko": {
     "Original version": "원본 버전",
@@ -534,7 +550,15 @@
     "Rival speed": "라이벌 속도",
     "Lives": "생명",
     "Enemy speed": "적 속도",
-    "Enemy rate": "적 출현 빈도"
+    "Enemy rate": "적 출현 빈도",
+    "Obstacle rate": "장애물 빈도",
+    "Moves": "이동 횟수",
+    "Target score": "목표 점수",
+    "Points per match": "매치당 점수",
+    "Move speed": "이동 속도",
+    "Stone speed": "돌 속도",
+    "Stone width": "돌 너비",
+    "Perfect window": "퍼펙트 판정 범위"
   },
   "de": {
     "Original version": "Originalversion",
@@ -713,7 +737,15 @@
     "Rival speed": "Rivalen-Tempo",
     "Lives": "Leben",
     "Enemy speed": "Gegnertempo",
-    "Enemy rate": "Gegnerrate"
+    "Enemy rate": "Gegnerrate",
+    "Obstacle rate": "Hindernisrate",
+    "Moves": "Züge",
+    "Target score": "Zielpunktzahl",
+    "Points per match": "Punkte pro Treffer",
+    "Move speed": "Bewegungstempo",
+    "Stone speed": "Steintempo",
+    "Stone width": "Steinbreite",
+    "Perfect window": "Perfekt-Fenster"
   },
   "fr": {
     "Original version": "Version d’origine",
@@ -892,7 +924,15 @@
     "Rival speed": "Vitesse des rivaux",
     "Lives": "Vies",
     "Enemy speed": "Vitesse des ennemis",
-    "Enemy rate": "Fréquence des ennemis"
+    "Enemy rate": "Fréquence des ennemis",
+    "Obstacle rate": "Fréquence des obstacles",
+    "Moves": "Coups",
+    "Target score": "Score cible",
+    "Points per match": "Points par combinaison",
+    "Move speed": "Vitesse de déplacement",
+    "Stone speed": "Vitesse de la pierre",
+    "Stone width": "Largeur de la pierre",
+    "Perfect window": "Marge parfaite"
   },
   "ru": {
     "Original version": "Оригинальная версия",
@@ -1071,7 +1111,15 @@
     "Rival speed": "Скорость соперников",
     "Lives": "Жизни",
     "Enemy speed": "Скорость врагов",
-    "Enemy rate": "Частота врагов"
+    "Enemy rate": "Частота врагов",
+    "Obstacle rate": "Частота препятствий",
+    "Moves": "Ходы",
+    "Target score": "Целевой счёт",
+    "Points per match": "Очки за совпадение",
+    "Move speed": "Скорость движения",
+    "Stone speed": "Скорость камня",
+    "Stone width": "Ширина камня",
+    "Perfect window": "Окно идеальной укладки"
   },
   "es": {
     "Original version": "Versión original",
@@ -1250,7 +1298,15 @@
     "Rival speed": "Velocidad de los rivales",
     "Lives": "Vidas",
     "Enemy speed": "Velocidad de enemigos",
-    "Enemy rate": "Frecuencia de enemigos"
+    "Enemy rate": "Frecuencia de enemigos",
+    "Obstacle rate": "Frecuencia de obstáculos",
+    "Moves": "Movimientos",
+    "Target score": "Puntuación objetivo",
+    "Points per match": "Puntos por combinación",
+    "Move speed": "Velocidad de movimiento",
+    "Stone speed": "Velocidad de la piedra",
+    "Stone width": "Ancho de la piedra",
+    "Perfect window": "Margen perfecto"
   },
   "pt-BR": {
     "Original version": "Versão original",
@@ -1429,7 +1485,15 @@
     "Rival speed": "Velocidade dos rivais",
     "Lives": "Vidas",
     "Enemy speed": "Velocidade dos inimigos",
-    "Enemy rate": "Frequência de inimigos"
+    "Enemy rate": "Frequência de inimigos",
+    "Obstacle rate": "Frequência de obstáculos",
+    "Moves": "Jogadas",
+    "Target score": "Pontuação-alvo",
+    "Points per match": "Pontos por combinação",
+    "Move speed": "Velocidade de movimento",
+    "Stone speed": "Velocidade da pedra",
+    "Stone width": "Largura da pedra",
+    "Perfect window": "Margem perfeita"
   },
   "it": {
     "Original version": "Versione originale",
@@ -1608,7 +1672,15 @@
     "Rival speed": "Velocità dei rivali",
     "Lives": "Vite",
     "Enemy speed": "Velocità dei nemici",
-    "Enemy rate": "Frequenza dei nemici"
+    "Enemy rate": "Frequenza dei nemici",
+    "Obstacle rate": "Frequenza degli ostacoli",
+    "Moves": "Mosse",
+    "Target score": "Punteggio obiettivo",
+    "Points per match": "Punti per combinazione",
+    "Move speed": "Velocità di movimento",
+    "Stone speed": "Velocità della pietra",
+    "Stone width": "Larghezza della pietra",
+    "Perfect window": "Margine perfetto"
   },
   "tr": {
     "Original version": "Orijinal sürüm",
@@ -1787,6 +1859,14 @@
     "Rival speed": "Rakip hızı",
     "Lives": "Can",
     "Enemy speed": "Düşman hızı",
-    "Enemy rate": "Düşman sıklığı"
+    "Enemy rate": "Düşman sıklığı",
+    "Obstacle rate": "Engel sıklığı",
+    "Moves": "Hamle",
+    "Target score": "Hedef puan",
+    "Points per match": "Eşleşme başına puan",
+    "Move speed": "Hareket hızı",
+    "Stone speed": "Taş hızı",
+    "Stone width": "Taş genişliği",
+    "Perfect window": "Mükemmel aralığı"
   }
 }

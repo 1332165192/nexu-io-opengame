@@ -47,6 +47,34 @@
         "thumb": "skins/pagoda/assets/stone.webp"
       }
     ],
-    "params": []
+    "params": [
+      {
+        "id": "speed",
+        "label": "Stone speed",
+        "unit": "×",
+        "min": 0.5,
+        "max": 2,
+        "step": 0.1,
+        "default": 1
+      },
+      {
+        "id": "width",
+        "label": "Stone width",
+        "unit": "×",
+        "min": 0.6,
+        "max": 1.4,
+        "step": 0.05,
+        "default": 1
+      },
+      {
+        "id": "perfect",
+        "label": "Perfect window",
+        "unit": "×",
+        "min": 0.5,
+        "max": 3,
+        "step": 0.1,
+        "default": 1
+      }
+    ]
   }
 }
