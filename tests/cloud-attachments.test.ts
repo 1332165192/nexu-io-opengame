@@ -120,8 +120,10 @@ const annotation = (extra: Partial<NonNullable<SuperAgentResourceAttachment['ann
     viewport: { width: 1280, height: 800 },
     screenshotUrl: '/cloud-api/super-agent/chats/chat-1/annotations/shot-1.png',
     screenshotPath: '/data/ws/other/secret.png',
+    artifactId: 'game:game-1',
     artifactKind: 'game-project',
     projectId: 'game-1',
+    revision: 'rev-1',
     ...extra,
   },
 });
@@ -144,31 +146,64 @@ async function handOver(
 
 test('the attachment list names same-named uploads by name and path in the game project, and writes out annotations and errors', async () => {
   copied.length = 0;
-  const { text, attachments } = await handOver([
-    { id: 'u-1', kind: 'file', title: 'map.json', rootKey: 'upload', filePath: '/etc/passwd' },
-    { id: 'u-2', kind: 'file', title: 'map.json', rootKey: 'upload' },
-    { id: 'game:game-1:src/main.js', kind: 'file', title: 'main.js', rootKey: 'game:game-1', filePath: 'src/main.js' },
-    { id: 'game-1', kind: 'game-project', title: 'Game' },
-    annotation(),
-    annotation({ mode: 'console', screenshotUrl: undefined, comment: undefined, consoleErrors: ['[error] Boom (main.js:3)'] }),
-  ], { projectId: 'game-p', showImages: true });
-  const entries = parse(text);
-  assert.deepEqual(entries.map(entry => entry.type), ['uploaded-file', 'uploaded-file', 'project-file', 'preview-annotation', 'runtime-errors']);
-  assert.deepEqual(entries.slice(0, 2).map(entry => [entry.name, entry.path]), [
-    ['levels/one/map.json', '.openmotion/attachments/u-1/levels/one/map.json'],
-    ['levels/two/map.json', '.openmotion/attachments/u-2/levels/two/map.json'],
-  ]);
-  assert.deepEqual(entries[2], { type: 'project-file', gameId: 'game-1', path: 'src/main.js' });
-  assert.equal(entries[3].gameId, 'game-1');
-  assert.equal(entries[3].comment, 'Move this button to the left');
-  assert.deepEqual(entries[3].screenshot, { path: '.openmotion/attachments/shot-1/shot-1.png', shownToModel: true });
-  assert.deepEqual(entries[4].errors, ['[error] Boom (main.js:3)']);
-  assert.doesNotMatch(text, /etc\/passwd|omb_secret|\/data\/ws/, 'paths and tokens from the browser are not passed on');
-  assert.deepEqual(copied, [{ projectId: 'game-p', paths: ['u-1/levels/one/map.json', 'u-2/levels/two/map.json', 'shot-1/shot-1.png'] }]);
-  assert.deepEqual(attachments, [{
-    kind: 'image', uri: 'shelf://.openmotion/attachments/shot-1/shot-1.png', mimeType: 'image/png', name: 'shot-1.png', sizeBytes: 2048,
-  }]);
-  assert.equal(await preparePilotAttachments([{ id: 'game-1', kind: 'game-project', title: 'Game' }], sources()), undefined);
+  const prevOrigin = process.env.PREVIEW_PUBLIC_ORIGIN;
+  process.env.PREVIEW_PUBLIC_ORIGIN = 'https://preview.opengame.test';
+  try {
+    const { text, attachments } = await handOver([
+      { id: 'u-1', kind: 'file', title: 'map.json', rootKey: 'upload', filePath: '/etc/passwd' },
+      { id: 'u-2', kind: 'file', title: 'map.json', rootKey: 'upload' },
+      { id: 'game:game-1:src/main.js', kind: 'file', title: 'main.js', rootKey: 'game:game-1', filePath: 'src/main.js' },
+      { id: 'game-1', kind: 'game-project', title: 'Game' },
+      annotation({
+        element: {
+          tagName: 'img',
+          selector: '#hero',
+          label: 'Hero om_gpt_lbl.sig-',
+          text: 'Asset https://preview.opengame.test/motion-api/games/game-1/play/~t/om_gpt_txt.sig-/hero.png',
+          htmlPreview: '<img id="hero" src="https://preview.opengame.test/motion-api/games/game-1/play/~t/om_gpt_html.sig-/hero.png?omBridge=omb_secret">',
+          styles: {},
+          rect: { x: 1, y: 2, width: 30, height: 30 },
+          viewport: { width: 640, height: 360 },
+          pageUrl: 'https://preview.opengame.test/motion-api/games/game-1/play/~t/om_gpt_el.sig-/index.html',
+          sourceFile: 'https://preview.opengame.test/motion-api/games/game-1/play/~t/om_gpt_src.sig-/Hero.tsx',
+        },
+      }),
+      annotation({
+        mode: 'console',
+        screenshotUrl: undefined,
+        comment: undefined,
+        consoleErrors: [
+          '[error] Boom (https://preview.opengame.test/motion-api/games/game-1/play/~t/om_gpt_secret.sig-/main.js?omBridge=omb_secret:3)',
+        ],
+      }),
+    ], { projectId: 'game-p', showImages: true });
+    const entries = parse(text);
+    assert.deepEqual(entries.map(entry => entry.type), ['uploaded-file', 'uploaded-file', 'project-file', 'preview-annotation', 'runtime-errors']);
+    assert.deepEqual(entries.slice(0, 2).map(entry => [entry.name, entry.path]), [
+      ['levels/one/map.json', '.openmotion/attachments/u-1/levels/one/map.json'],
+      ['levels/two/map.json', '.openmotion/attachments/u-2/levels/two/map.json'],
+    ]);
+    assert.deepEqual(entries[2], { type: 'project-file', gameId: 'game-1', path: 'src/main.js' });
+    assert.equal(entries[3].gameId, 'game-1');
+    assert.equal(entries[3].artifactId, 'game:game-1');
+    assert.equal(entries[3].revision, 'rev-1');
+    assert.equal(entries[3].comment, 'Move this button to the left');
+    assert.equal(entries[3].element.html, '<img id="hero" src="/motion-api/games/game-1/play/hero.png">');
+    assert.equal(entries[3].element.sourceFile, '/motion-api/games/game-1/play/Hero.tsx');
+    assert.deepEqual(entries[3].screenshot, { path: '.openmotion/attachments/shot-1/shot-1.png', shownToModel: true });
+    assert.equal(entries[4].artifactId, 'game:game-1');
+    assert.equal(entries[4].revision, 'rev-1');
+    assert.deepEqual(entries[4].errors, ['[error] Boom (/motion-api/games/game-1/play/main.js:3)']);
+    assert.doesNotMatch(text, /etc\/passwd|omb_secret|om_gpt_|preview\.opengame\.test|\/data\/ws/, 'paths, isolated origin, and tokens from the browser are not passed on');
+    assert.deepEqual(copied, [{ projectId: 'game-p', paths: ['u-1/levels/one/map.json', 'u-2/levels/two/map.json', 'shot-1/shot-1.png'] }]);
+    assert.deepEqual(attachments, [{
+      kind: 'image', uri: 'shelf://.openmotion/attachments/shot-1/shot-1.png', mimeType: 'image/png', name: 'shot-1.png', sizeBytes: 2048,
+    }]);
+    assert.equal(await preparePilotAttachments([{ id: 'game-1', kind: 'game-project', title: 'Game' }], sources()), undefined);
+  } finally {
+    if (prevOrigin === undefined) delete process.env.PREVIEW_PUBLIC_ORIGIN;
+    else process.env.PREVIEW_PUBLIC_ORIGIN = prevOrigin;
+  }
 });
 
 test('without a game project nothing is copied and the files are named without a path', async () => {

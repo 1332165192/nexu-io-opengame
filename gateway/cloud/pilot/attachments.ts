@@ -14,6 +14,7 @@
  * not used. Kinds the cloud Agent cannot use are refused, so nothing the user attached is silently dropped.
  */
 import type { AttachmentRef } from '@powerformer-internal/pilot-sdk';
+import { sanitizeBrowserAnnotation } from '../../../shared/preview-bridge.ts';
 import type { SuperAgentResourceAttachment } from '../../../shared/super-agent.ts';
 import { gameAttachmentPath } from '../shelf/attachments.ts';
 import { CloudTurnError } from './models.ts';
@@ -103,12 +104,14 @@ function clip(value: string | undefined, max: number): string | undefined {
 
 /** The annotation's facts, with long texts cut to `max` characters. */
 function annotationEntry(attachment: SuperAgentResourceAttachment, max: number, screenshot: Entry | null, gameId?: string): Entry {
-  const annotation = attachment.annotation!;
+  const annotation = sanitizeBrowserAnnotation(attachment.annotation!, process.env.PREVIEW_PUBLIC_ORIGIN);
   const element = annotation.element;
   return {
     type: annotation.mode === 'console' ? 'runtime-errors' : 'preview-annotation',
     mode: annotation.mode,
     ...(gameId ? { gameId } : {}),
+    ...(annotation.artifactId ? { artifactId: annotation.artifactId } : {}),
+    ...(annotation.revision ? { revision: annotation.revision } : {}),
     ...(annotation.comment ? { comment: clip(annotation.comment, Math.max(max, 2000)) } : {}),
     ...(annotation.pageTitle ? { pageTitle: clip(annotation.pageTitle, 200) } : {}),
     ...(element ? {

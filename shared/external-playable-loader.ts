@@ -17,16 +17,82 @@ const EXTERNAL_FEED_LOCAL_TTL_MS = 30 * 1000;
 // feed and cover requests never re-wait on the 5 s fetch timeout while the remote stays down.
 const EXTERNAL_FEED_REMOTE_FAILURE_TTL_MS = 60 * 1000;
 const EXTERNAL_FEED_MAX_BYTES = 1024 * 1024;
-const EXTERNAL_COVER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const EXTERNAL_COVER_MAX_ENTRIES = 64;
-const EXTERNAL_COVER_MAX_BYTES = 512 * 1024;
+export const EXTERNAL_COVER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+export const EXTERNAL_COVER_MAX_ENTRIES = 64;
+export const EXTERNAL_COVER_MAX_BYTES = 512 * 1024;
 const EXTERNAL_COVER_ALLOWED_MIMES = new Set(['image/webp', 'image/avif', 'image/png', 'image/jpeg', 'image/gif']);
 
 let cachedRemoteExternalFeed: { url: string; expiresAt: number; catalog: ExternalPlayableCatalog } | null = null;
 let cachedRemoteFeedFailure: { url: string; expiresAt: number } | null = null;
 let cachedLocalExternalFeed: { expiresAt: number; catalog: ExternalPlayableCatalog } | null = null;
 let inflightExternalFeedLoad: { key: string; promise: Promise<ExternalPlayableCatalog> } | null = null;
-const externalCoverCache = new Map<string, { data: Buffer; contentType: string; expiresAt: number }>();
+
+type ExternalCoverCacheEntry = { data: Buffer; contentType: string; expiresAt: number };
+
+/**
+ * Bounded in-memory LRU cache with TTL expiry cleanup for external cover proxy responses.
+ */
+export class BoundedExternalCoverCache {
+  private readonly entries = new Map<string, ExternalCoverCacheEntry>();
+  private readonly maxEntries: number;
+  private readonly ttlMs: number;
+
+  constructor(maxEntries = EXTERNAL_COVER_MAX_ENTRIES, ttlMs = EXTERNAL_COVER_CACHE_TTL_MS) {
+    this.maxEntries = Math.max(1, Math.floor(maxEntries));
+    this.ttlMs = Math.max(1, Math.floor(ttlMs));
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  has(key: string): boolean {
+    return this.entries.has(key);
+  }
+
+  get(key: string, now = Date.now()): { data: Buffer; contentType: string } | null {
+    const cached = this.entries.get(key);
+    if (!cached) return null;
+    if (cached.expiresAt <= now) {
+      // Remove stale expired entry immediately so dead buffers never linger on re-fetch failure.
+      this.entries.delete(key);
+      return null;
+    }
+    // Refresh insertion order so eviction follows true LRU recency instead of FIFO.
+    this.entries.delete(key);
+    this.entries.set(key, cached);
+    return { data: cached.data, contentType: cached.contentType };
+  }
+
+  set(key: string, value: { data: Buffer; contentType: string }, now = Date.now()): void {
+    this.entries.delete(key);
+    if (this.entries.size >= this.maxEntries) {
+      for (const [entryKey, entry] of this.entries) {
+        if (entry.expiresAt <= now) this.entries.delete(entryKey);
+      }
+    }
+    while (this.entries.size >= this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.entries.delete(oldestKey);
+    }
+    this.entries.set(key, {
+      data: value.data,
+      contentType: value.contentType,
+      expiresAt: now + this.ttlMs,
+    });
+  }
+
+  delete(key: string): boolean {
+    return this.entries.delete(key);
+  }
+
+  clear(): void {
+    this.entries.clear();
+  }
+}
+
+const externalCoverCache = new BoundedExternalCoverCache();
 const externalCoverInflight = new Map<string, Promise<{ data: Buffer; contentType: string } | null>>();
 let externalCoverWarmStartedFor = '';
 
@@ -65,9 +131,8 @@ async function fetchExternalCoverByUrl(
 ): Promise<{ data: Buffer; contentType: string } | null> {
   if (!isAllowedExternalCoverUrl(coverUrl, provider)) return null;
   const cacheKey = `${id}\0${coverUrl}`;
-  const now = Date.now();
   const cached = externalCoverCache.get(cacheKey);
-  if (cached && cached.expiresAt > now) return { data: cached.data, contentType: cached.contentType };
+  if (cached) return cached;
   const inflight = externalCoverInflight.get(cacheKey);
   if (inflight) return inflight;
 
@@ -86,12 +151,7 @@ async function fetchExternalCoverByUrl(
       }
       const data = await readBoundedResponseBody(response, EXTERNAL_COVER_MAX_BYTES);
       if (!data) return null;
-      externalCoverCache.delete(cacheKey);
-      if (externalCoverCache.size >= EXTERNAL_COVER_MAX_ENTRIES) {
-        const oldestKey = externalCoverCache.keys().next().value;
-        if (oldestKey) externalCoverCache.delete(oldestKey);
-      }
-      externalCoverCache.set(cacheKey, { data, contentType, expiresAt: Date.now() + EXTERNAL_COVER_CACHE_TTL_MS });
+      externalCoverCache.set(cacheKey, { data, contentType });
       return { data, contentType };
     } catch {
       return null;

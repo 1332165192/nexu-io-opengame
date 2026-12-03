@@ -15,9 +15,14 @@
  * turn ends on Pilot's answer. A turn whose process went away is picked up from the recorded input and the
  * recorded event cursor (`resumePilotTurn`). An input the conversation no longer follows is cancelled before
  * the next one is sent.
+ *
+ * Each send carries a token for OpenGame's cloud MCP (OPEND-6188), signed for the conversation's owner, game and
+ * this input's request ID. Pilot hands it to the Agent's MCP connection for the turn; OpenGame accepts it only
+ * while this input is the conversation's active input.
  */
 import { setTimeout as delay } from 'node:timers/promises';
-import type { AttachmentRef, InputStatus, PilotClient } from '@powerformer-internal/pilot-sdk';
+import type { AttachmentRef, InputStatus, PilotClient, SendInputOptions } from '@powerformer-internal/pilot-sdk';
+import { dataDirKey, isCloudDataOwner } from '../../../shared/cloud-data-dir.ts';
 import type { SuperAgentChat, SuperAgentPilotInput } from '../../../shared/super-agent.ts';
 import type { PilotHandover } from './attachments.ts';
 import { createPilotEventTranslator, pilotMessageId, type PilotEventSink, type PilotTranslatorResume } from './events.ts';
@@ -49,6 +54,47 @@ export type PilotInputState = InputStatus;
 /** The Pilot SDK client calls this module uses. */
 export type PilotInputClient = Pick<PilotClient, 'sendInput' | 'cancel' | 'getInput' | 'waitForInput' | 'events' | 'readHistory'>;
 
+/**
+ * Send options Pilot is adding for OPEND-6188: the turn's OpenGame MCP token. Pilot SDK 0.3.0 does not
+ * declare it yet.
+ */
+type PilotSendOptions = SendInputOptions & { mcpToken?: string };
+
+/** What the turn's OpenGame MCP token is signed for, and the secret it is signed with (none: no token). */
+export type PilotTurnTokenAccess = { workspaceId: string; userId: string; secret(): Promise<string | undefined> };
+
+/**
+ * The secret OpenGame's cloud MCP verifies turn tokens with: the cloud server's preview-token secret
+ * (`SESSION_SECRET`, or the `DEV_PAT` fallback with `AUTH_MODE=dev`). None when the server configuration
+ * provides none. Loaded on demand: the cloud server code is not part of local installations.
+ */
+export async function serverTurnTokenSecret(): Promise<string | undefined> {
+  try {
+    const [{ getConfig }, { resolvePreviewTokenSecret }] = await Promise.all([
+      import('../../../src/infra/config.ts'),
+      import('../../../src/auth/preview-token.ts'),
+    ]);
+    return resolvePreviewTokenSecret(getConfig());
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The token settings for a cloud conversation store at `<dataDir>/ws/<workspaceId>/u/<userId>`. None for a store
+ * outside that layout, so the turn runs without OpenGame MCP access.
+ */
+export function pilotTurnTokenAccess(
+  storeDir: string,
+  dataDir: string | undefined,
+  secret: () => Promise<string | undefined> = serverTurnTokenSecret,
+): PilotTurnTokenAccess | undefined {
+  if (!dataDir) return undefined;
+  const match = /^ws\/([^/]+)\/u\/([^/]+)$/.exec(dataDirKey(storeDir, dataDir));
+  const owner = match ? { workspaceId: match[1], userId: match[2] } : undefined;
+  return owner && isCloudDataOwner(owner) ? { ...owner, secret } : undefined;
+}
+
 export type PilotTurnDeps = {
   sessions: PilotSessions;
   /** Reads the game's metadata; throws when the game does not exist. */
@@ -64,6 +110,11 @@ export type PilotTurnDeps = {
    * and returns the attachment list and the images to show the model.
    */
   attachments?: { handOver(projectId: string | undefined): Promise<PilotHandover> };
+  /**
+   * Signs each send's OpenGame MCP token (OPEND-6188). Without it, or for a conversation without a game, the
+   * input is sent without a token: the turn runs, but the Agent cannot call OpenGame's MCP.
+   */
+  turnToken?: PilotTurnTokenAccess;
   appOrigin?: string;
   sendDeadlineMs?: number;
   streamSettleMs?: number;
@@ -514,18 +565,43 @@ export async function runPilotTurn(
     }
   };
 
+  /** The OpenGame MCP token for this input on a session bound to `gameId`; none when it cannot be signed. */
+  const mcpToken = async (gameId: string | undefined): Promise<string | undefined> => {
+    const access = deps.turnToken;
+    if (!access || !gameId) return undefined;
+    try {
+      const secret = await access.secret();
+      if (!secret) return undefined;
+      // Loaded on demand: the signer belongs to the cloud server, which local installations do not include.
+      const { signPilotTurnToken } = await import('../../../src/auth/pilot-turn-token.ts');
+      return signPilotTurnToken(
+        { workspaceId: access.workspaceId, userId: access.userId, gameId, chatId: chat.id, turnId: requestId },
+        secret,
+      );
+    } catch {
+      log('Could not sign the Pilot turn token; sending without OpenGame MCP access', { chatId: chat.id, requestId });
+      return undefined;
+    }
+  };
+
   /**
    * Sends the input, settling an uncertain result: resend the same command once, then ask Pilot whether
    * it holds the input; if it does not, send one last time.
    */
   const deliver = async (
     client: PilotInputClient,
-    sessionId: string,
+    session: PilotSession,
     text: string,
     requestId: string,
     attachments: readonly AttachmentRef[],
   ): Promise<SendResult> => {
-    const command = client.sendInput(sessionId, text, requestId, attachments.length ? { attachments } : undefined);
+    const { sessionId } = session;
+    const token = await mcpToken(session.game?.gameId);
+    const options: PilotSendOptions = {
+      ...(attachments.length ? { attachments } : {}),
+      ...(token ? { mcpToken: token } : {}),
+    };
+    const command = client.sendInput(sessionId, text, requestId, Object.keys(options).length ? options : undefined);
     let result = await attempt(command);
     if (result.kind !== 'uncertain') return result;
     result = await attempt(command);
@@ -626,7 +702,7 @@ export async function runPilotTurn(
     };
     await deps.persist();
 
-    let result = await deliver(client, session.sessionId, built.text, requestId, built.attachments);
+    let result = await deliver(client, session, built.text, requestId, built.attachments);
     if (result.kind === 'session-missing') {
       log('Pilot session missing; rebuilding', { chatId: chat.id, sessionId: session.sessionId });
       try {
@@ -646,7 +722,7 @@ export async function runPilotTurn(
         return fail(handOverErrorMessage(error), true);
       }
       checkStopped();
-      result = await deliver(client, session.sessionId, built.text, requestId, built.attachments);
+      result = await deliver(client, session, built.text, requestId, built.attachments);
       if (result.kind === 'session-missing') return fail(PILOT_MESSAGES.sessionLost, true);
     }
     switch (result.kind) {

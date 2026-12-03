@@ -906,4 +906,43 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
       await rm(tempRoot, { recursive: true, force: true });
     }
   });
+
+  it('pins preview bridge and audio bridge postMessage parentOrigin to appOrigin on isolated preview frames', async () => {
+    const projectSource = new FakeDraftSource();
+    const play = new GamePlayService({
+      sources: [projectSource],
+      tokenSecret: SECRET,
+      appOrigin: APP_ORIGIN,
+      previewOrigin: PREVIEW_ORIGIN,
+    });
+    const resolved = await play.resolvePreviewUrl({
+      auth: USER_A,
+      gameId: 'draft-game-a',
+      kind: 'project',
+    });
+    const app = mountPlayApp(play);
+
+    // Isolated preview origin response pins PARENT_ORIGIN to APP_ORIGIN in both preview and audio bridges.
+    const isolatedRes = await app.request(`${resolved.url}&omBridge=omb_isolated1234&audioBridge=1`);
+    assert.equal(isolatedRes.status, 200);
+    const isolatedHtml = await isolatedRes.text();
+    assert.ok(isolatedHtml.includes(`var PARENT_ORIGIN = "${APP_ORIGIN}";`));
+    assert.ok(isolatedHtml.includes(`var parentOrigin="${APP_ORIGIN}";`));
+    const bridgeScript = /<script data-om-preview-bridge>\s*([\s\S]*?)\s*<\/script>/.exec(isolatedHtml);
+    assert.ok(bridgeScript?.[1]);
+    assert.doesNotThrow(() => new Function(bridgeScript![1]));
+    const audioScript = /<script data-om-game-audio-bridge>\s*([\s\S]*?)\s*<\/script>/.exec(isolatedHtml);
+    assert.ok(audioScript?.[1]);
+    assert.doesNotThrow(() => new Function(audioScript![1]));
+
+    // Non-isolated same-origin play keeps wildcard fallback for opaque sandboxes without allow-same-origin.
+    const sameOriginRes = await app.request(
+      `${APP_ORIGIN}/motion-api/games/draft-game-a/play/index.html?omBridge=omb_local12345&audioBridge=1`,
+      { headers: { 'x-test-user': 'user-a' } },
+    );
+    assert.equal(sameOriginRes.status, 200);
+    const sameOriginHtml = await sameOriginRes.text();
+    assert.ok(sameOriginHtml.includes('var PARENT_ORIGIN = "";'));
+    assert.ok(sameOriginHtml.includes('var parentOrigin="";'));
+  });
 });

@@ -122,6 +122,7 @@ export type SuperAgentBrowserAnnotation = {
   artifactId?: string;
   artifactKind?: SuperAgentArtifactKind;
   projectId?: string;
+  revision?: string;
   filePath?: string;
   lineRange?: { start: number; end: number };
   codeSnippet?: string;
@@ -567,6 +568,8 @@ export type SuperAgentPilotSession = {
   modelId: string;
   /** Version of the cloud Agent instructions the session was created with. */
   instructionsVersion: number;
+  /** Version of OpenGame's Skills package the session was created with; absent when none was configured. */
+  skillsVersion?: string;
   /** Set before asking Pilot to create the session and cleared once it exists, so a retry reuses the same request. */
   pendingRequestId?: string;
 };

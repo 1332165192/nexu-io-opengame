@@ -6,14 +6,18 @@ import { describe, it } from 'node:test';
 import type { SessionConfig } from '@powerformer-internal/pilot-sdk';
 import { buildPilotInstructions, PILOT_INSTRUCTIONS_MAX_BYTES, PILOT_INSTRUCTIONS_VERSION } from '../gateway/cloud/pilot/instructions.ts';
 import {
+  configuredPilotSkills,
   createPilotSessions,
+  DEFAULT_PILOT_SKILLS_RESOURCE_ID,
   PILOT_SESSION_RESTARTED_NOTICE,
+  pilotMcpUrl,
   PilotSessionError,
   type PilotSessionGame,
   type PilotSessionsClient,
   type PilotSessionsDeps,
   type PilotTurn,
 } from '../gateway/cloud/pilot/sessions.ts';
+import { RuntimeEnv } from '../shared/runtime-env.ts';
 import type { SuperAgentChat, SuperAgentMessage } from '../shared/super-agent.ts';
 
 class SdkLikeError extends Error {
@@ -123,6 +127,17 @@ function setup(overrides: Partial<PilotSessionsDeps> = {}) {
     ...overrides,
   });
   return { pilot, chat, sessions, persisted, logs };
+}
+
+/** Session dependencies for another session manager on the same Pilot and conversation. */
+function sessionDeps(fixture: ReturnType<typeof setup>): PilotSessionsDeps {
+  return {
+    workspaceDir: '/unused',
+    persist: async () => {},
+    client: () => fixture.pilot.client,
+    locateGame: async gameId => ({ gameId }),
+    log: (message, detail) => fixture.logs.push({ message, detail }),
+  };
 }
 
 async function rejectsWith(promise: Promise<unknown>, code: string) {
@@ -322,6 +337,77 @@ describe('Pilot session management', () => {
   it('keeps the instructions within their size budget', () => {
     assert.ok(Buffer.byteLength(buildPilotInstructions({ gameId: 'g'.repeat(100) })) < PILOT_INSTRUCTIONS_MAX_BYTES);
     assert.match(buildPilotInstructions(), /no game yet/);
+  });
+
+  it('gives new sessions the configured Skills package and the OpenGame MCP endpoint', async () => {
+    const skills = { resourceId: 'skills-resource', version: '1.4.0' };
+    const { pilot, chat, sessions } = setup({ skills, mcpUrl: 'https://opengame.example/mcp' });
+    await sessions.ensureSession(userTurn(chat, 'm1', 'Hi', 'game-a'));
+    const config = pilot.calls[0].config as SessionConfig & { skills?: unknown; mcp?: unknown };
+    assert.deepEqual(config.skills, skills);
+    assert.deepEqual(config.mcp, { url: 'https://opengame.example/mcp' });
+    assert.equal(chat.remote?.session?.skillsVersion, '1.4.0');
+
+    const unpinned = setup({ mcpUrl: 'https://opengame.example/mcp' });
+    await unpinned.sessions.ensureSession(userTurn(unpinned.chat, 'm1', 'Hi', 'game-a'));
+    const plain = unpinned.pilot.calls[0].config as SessionConfig & { skills?: unknown; mcp?: unknown };
+    assert.equal('skills' in plain, false);
+    assert.deepEqual(plain.mcp, { url: 'https://opengame.example/mcp' });
+    assert.equal('skillsVersion' in unpinned.chat.remote!.session!, false);
+  });
+
+  it('reads the Skills package and the MCP endpoint from the environment', () => {
+    assert.equal(configuredPilotSkills(new RuntimeEnv({})), undefined);
+    assert.equal(configuredPilotSkills(new RuntimeEnv({ APP_PILOT_SKILLS_RESOURCE_ID: 'other' })), undefined);
+    assert.deepEqual(configuredPilotSkills(new RuntimeEnv({ APP_PILOT_SKILLS_VERSION: '1.4.0' })), {
+      resourceId: DEFAULT_PILOT_SKILLS_RESOURCE_ID, version: '1.4.0',
+    });
+    assert.deepEqual(configuredPilotSkills(new RuntimeEnv({ APP_PILOT_SKILLS_VERSION: '2.0.0', APP_PILOT_SKILLS_RESOURCE_ID: 'other' })), {
+      resourceId: 'other', version: '2.0.0',
+    });
+    assert.equal(pilotMcpUrl(new RuntimeEnv({ APP_PUBLIC_ORIGIN: 'https://opengame.example/app/' })), 'https://opengame.example/mcp');
+    assert.equal(pilotMcpUrl(new RuntimeEnv({})), undefined);
+    assert.equal(pilotMcpUrl(new RuntimeEnv({ APP_PUBLIC_ORIGIN: 'not a url' })), undefined);
+  });
+
+  it('starts a new session when the Skills version changes and reuses it while it stays the same', async () => {
+    const first = setup({ skills: { resourceId: 'r', version: '1.0.0' } });
+    await first.sessions.ensureSession(userTurn(first.chat, 'm1', 'Hi', 'game-a'));
+    const same = createPilotSessions({ ...sessionDeps(first), skills: { resourceId: 'r', version: '1.0.0' } });
+    assert.equal((await same.ensureSession(userTurn(first.chat, 'm2', 'Again'))).fresh, false);
+
+    const upgraded = createPilotSessions({ ...sessionDeps(first), skills: { resourceId: 'r', version: '1.1.0' } });
+    const session = await upgraded.ensureSession(userTurn(first.chat, 'm3', 'Again'));
+    assert.deepEqual(session, { sessionId: 'session-2', fresh: true, game: { gameId: 'game-a' } });
+    assert.equal(first.chat.remote?.session?.skillsVersion, '1.1.0');
+    assert.equal(first.logs.at(-1)!.detail.reason, 'upgraded');
+
+    const unpinned = createPilotSessions(sessionDeps(first));
+    assert.equal((await unpinned.ensureSession(userTurn(first.chat, 'm4', 'Again'))).sessionId, 'session-3');
+    assert.equal(first.chat.remote?.session?.skillsVersion, undefined);
+  });
+
+  it('starts a new session when the instructions version changes', async () => {
+    const { pilot, chat, sessions, logs } = setup();
+    await sessions.ensureSession(userTurn(chat, 'm1', 'Hi', 'game-a'));
+    chat.remote!.session!.instructionsVersion = PILOT_INSTRUCTIONS_VERSION - 1;
+    const session = await sessions.ensureSession(userTurn(chat, 'm2', 'Again'));
+    assert.deepEqual(session, { sessionId: 'session-2', fresh: true, game: { gameId: 'game-a' } });
+    assert.equal(chat.remote?.session?.instructionsVersion, PILOT_INSTRUCTIONS_VERSION);
+    assert.equal(pilot.calls.length, 2);
+    assert.equal(logs.at(-1)!.detail.reason, 'upgraded');
+  });
+
+  it('keeps reusing a session recorded before Skills versions were recorded while none is configured', async () => {
+    const { pilot, chat, sessions } = setup();
+    pilot.sessions.set('og-chat:chat-1:1', { id: 'legacy-session', config: {} as SessionConfig });
+    chat.threadId = 'legacy-session';
+    chat.remote = {
+      session: { seq: 1, gameId: 'game-a', modelProvider: 'vela', modelId: 'claude-haiku-5.5', instructionsVersion: PILOT_INSTRUCTIONS_VERSION },
+    };
+    const session = await sessions.ensureSession(userTurn(chat, 'm1', 'Hi'));
+    assert.deepEqual(session, { sessionId: 'legacy-session', fresh: false, game: { gameId: 'game-a' } });
+    assert.equal(pilot.calls.length, 0);
   });
 
   it('only binds games the workspace owns when using the game store', async () => {

@@ -874,7 +874,11 @@ export function useGameFeedController({
           img.src = imgUrl;
         }
         if (!candidate.external && candidate.source !== 'mine') {
-          prefetchGameFrameUrl(candidate.id, { warm: true });
+          prefetchGameFrameUrl(candidate.id, {
+            warm: true,
+            rev: candidate.updatedAt || '0',
+            templatePublicationId: candidate.templatePublicationId,
+          });
         }
         if (candidate.external?.url && typeof document !== 'undefined') {
           try {

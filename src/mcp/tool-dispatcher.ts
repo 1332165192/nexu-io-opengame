@@ -6,6 +6,7 @@ import { assetReadToolResult, type AssetReadResult } from '../../shared/asset-li
 import { designScenarios } from '../../shared/design-project.ts';
 import { inlineVideoUri } from '../../shared/inline-video.ts';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
+import { gameTools } from '../../shared/game-tools.ts';
 import {
   finalVideoTool,
   validateInput,
@@ -13,6 +14,7 @@ import {
 import { cloudProjectArchiveImportInstructions } from '../../shared/project-archive.ts';
 import { legacyToolName, publicToolName, publicToolResult } from '../../shared/public-names.mjs';
 import { ToolInputError } from '../../shared/tool-input-error.ts';
+import type { PilotTurnClaims } from '../auth/pilot-turn-token.ts';
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
 import {
   hasMinRole,
@@ -24,6 +26,7 @@ import {
   CloudError,
   featureDeferredP2,
   isCloudError,
+  type CloudErrorCode,
 } from '../contracts/errors.ts';
 import type { AppConfig } from '../infra/config.ts';
 import {
@@ -83,7 +86,32 @@ export interface McpDomainPorts {
   importAssets?: CloudImportAssetsService;
   gateway?: PlatformModelGateway;
   getWorkspaceDefaultModels?: (workspaceId: string) => Promise<Record<string, string | undefined>>;
+  /** Runs workspace game tools for the cloud Pilot Agent against the Shelf revision Pilot committed (OPEND-6188). */
+  pilotGames?: {
+    /** Throws an Error with numeric `status` (and optional string `code`) on failure. */
+    callGameTool(
+      claims: PilotTurnClaims,
+      call: { name: string; args: Record<string, unknown>; revision: string },
+    ): Promise<unknown>;
+  };
 }
+
+/**
+ * Workspace game tools exposed to the cloud Pilot Agent during a turn (`pilot_turn` auth only). The Agent
+ * writes files directly in its sandbox, so create, write_files and trailer are not offered.
+ */
+export const PILOT_TURN_GAME_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'openmotion_game_get',
+  'openmotion_game_read_file',
+  'openmotion_game_validate',
+  'openmotion_game_simulate',
+  'openmotion_game_playtest',
+  'openmotion_game_capture_cover',
+  'openmotion_game_set_status',
+  'openmotion_game_update_meta',
+  'openmotion_game_publish',
+]);
+export const pilotTurnGameTools = gameTools.filter(tool => PILOT_TURN_GAME_TOOL_NAMES.has(tool.name));
 
 export interface McpDispatchContext {
   auth: AuthContext;
@@ -97,6 +125,8 @@ export interface McpDispatchContext {
     args: { templateIds: string[]; onboarding?: boolean; language?: string },
   ) => Record<string, unknown> & { recommendationId: string; onboarding?: boolean };
   onBindSelection?: (selection: { projectId: string; sessionId: string }) => Promise<void> | void;
+  /** The Shelf revision named by `X-Shelf-Revision`; game tools of a Pilot turn read exactly this revision. */
+  shelfRevision?: string;
 }
 
 export interface McpToolCallResponse {
@@ -156,6 +186,35 @@ function handleStaticDesignCatalog(args: Record<string, unknown>): Record<string
   throw new CloudError('NOT_FOUND', `Design catalog entry not found for action '${action}'`, {
     status: 404,
     applied: false,
+  });
+}
+
+function cloudCodeForStatus(status: number): CloudErrorCode {
+  switch (status) {
+    case 401: return 'UNAUTHORIZED';
+    case 403: return 'FORBIDDEN';
+    case 404: return 'NOT_FOUND';
+    case 409: return 'REVISION_CONFLICT';
+    case 423: return 'GAME_LOCKED';
+    case 429: return 'RATE_LIMITED';
+    default: return status >= 500 ? 'SERVICE_UNAVAILABLE' : 'INVALID_ARGUMENT';
+  }
+}
+
+/** Maps a game tool failure (an Error with numeric `status` and optional `code`) to a tool error. */
+function pilotGameToolError(error: unknown): unknown {
+  if (isCloudError(error) || error instanceof ToolInputError || !(error instanceof Error)) return error;
+  const { status, code, applied } = error as Error & { status?: unknown; code?: unknown; applied?: unknown };
+  if (typeof status !== 'number' || !Number.isInteger(status) || status < 400 || status > 599) return error;
+  // 503: the Shelf revision is not visible yet, or the game runtime is busy. Nothing ran; the call can be retried.
+  const retryable = status === 503;
+  return new CloudError(cloudCodeForStatus(status), error.message, {
+    status,
+    applied: typeof applied === 'boolean' ? applied : retryable || status < 500 ? false : 'unknown',
+    details: {
+      ...(typeof code === 'string' && code ? { legacyCode: code } : {}),
+      ...(retryable ? { retryable: true } : {}),
+    },
   });
 }
 
@@ -361,7 +420,51 @@ export class McpToolDispatcher {
         };
       }
 
-      // 2. Domain tools.
+      // 2. Workspace game tools of a cloud Pilot turn, run against the Shelf revision Pilot committed.
+      const pilotTurn = ctx.auth.authMethod === 'pilot_turn' ? ctx.auth.pilotTurn : undefined;
+      if (pilotTurn && PILOT_TURN_GAME_TOOL_NAMES.has(name)) {
+        const pilotDefinition = pilotTurnGameTools.find(tool => tool.name === name)!;
+        requireToolScopes(ctx.auth, [pilotDefinition.annotations.readOnlyHint ? 'projects:read' : 'projects:write']);
+        if (name === 'openmotion_game_get' && argsObj.id === undefined) argsObj.id = pilotTurn.gameId;
+        if (argsObj.id !== undefined && argsObj.id !== pilotTurn.gameId) {
+          throw new CloudError('FORBIDDEN', `Game tools in this Pilot turn can only act on game ${pilotTurn.gameId}.`, {
+            status: 403,
+            applied: false,
+            details: { legacyCode: 'game_not_in_turn', gameId: pilotTurn.gameId },
+          });
+        }
+        if (!ctx.shelfRevision) {
+          throw new CloudError('INVALID_ARGUMENT', 'The X-Shelf-Revision header is required for game tools in a Pilot turn.', {
+            status: 400,
+            applied: false,
+            details: { legacyCode: 'shelf_revision_required' },
+          });
+        }
+        validateInput(pilotDefinition.inputSchema, argsObj);
+        if (!this.ports.pilotGames) {
+          throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.', { status: 503, applied: false });
+        }
+        accepted = true;
+        let value: unknown;
+        try {
+          value = await this.ports.pilotGames.callGameTool(
+            { workspaceId: ctx.auth.workspaceId, userId: ctx.auth.userId, ...pilotTurn },
+            { name, args: argsObj, revision: ctx.shelfRevision },
+          );
+        } catch (error) {
+          throw pilotGameToolError(error);
+        }
+        const result = (value && typeof value === 'object' && !Array.isArray(value)
+          ? publicToolResult(value)
+          : { result: value ?? null }) as Record<string, unknown>;
+        emitToolFinished('success');
+        return {
+          content: [{ type: 'text', text: JSON.stringify(result) }],
+          structuredContent: result,
+        };
+      }
+
+      // 3. Domain tools.
       const definition = this.phase1ByName.get(name);
       if (!definition) {
         throw new CloudError('NOT_FOUND', `MCP_TOOL_NOT_EXPOSED: ${rawToolName}`, {
@@ -370,7 +473,7 @@ export class McpToolDispatcher {
         });
       }
 
-      // 3. Explicit P2 gating BEFORE legacy schema validation so callers receive deterministic
+      // 4. Explicit P2 gating BEFORE legacy schema validation so callers receive deterministic
       //    FEATURE_DEFERRED_P2 (501) responses rather than legacy local-FS schema errors.
       if (DEFERRED_P2_DESIGN_TOOLS.has(name)) {
         requireToolScopes(ctx.auth, ['projects:read']);

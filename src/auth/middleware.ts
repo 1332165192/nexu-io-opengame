@@ -20,6 +20,8 @@ import {
 } from './oauth21.ts';
 import type { OidcService } from './oidc.ts';
 import { isPatToken, verifyPat } from './pat.ts';
+import { resolvePreviewTokenSecret } from './preview-token.ts';
+import { isPilotTurnToken, verifyPilotTurnToken, type PilotTurnClaims } from './pilot-turn-token.ts';
 import {
   SESSION_COOKIE_NAME,
   isMutatingMethod,
@@ -50,7 +52,22 @@ export interface AuthMiddlewareDeps {
    * Defaults to false so local Compose DX works smoothly when no Authorization header AND no Cookie are sent.
    */
   requireBearerOnDevMcp?: boolean;
+  /**
+   * True while the Pilot turn a per-turn MCP token names is still running (OPEND-6188). Wired to the cloud
+   * bridge; when absent (no cloud bridge), Pilot turn tokens are rejected with 401.
+   */
+  isPilotTurnActive?: (claims: PilotTurnClaims) => Promise<boolean>;
 }
+
+/** What the cloud Pilot Agent may do on `/mcp` during one turn: game and media tools, no admin or exports. */
+export const PILOT_TURN_SCOPES: readonly PatScope[] = [
+  'projects:read',
+  'projects:write',
+  'assets:read',
+  'assets:write',
+  'media:generate',
+  'mcp:tools',
+];
 
 export function extractBearerToken(request: Request): string | null {
   const header = request.headers.get('authorization');
@@ -90,6 +107,9 @@ async function resolveBearerAuth(
   requestedWorkspaceId: string | null,
   provisionDev: () => Promise<AuthContext>,
 ): Promise<AuthContext | null> {
+  // Pilot turn tokens are accepted only by the `/mcp` middleware, never on other API routes.
+  if (isPilotTurnToken(token)) return null;
+
   // 1. In AUTH_MODE=dev, accept configured DEV_PAT first.
   if (deps.config.AUTH_MODE === 'dev' && verifyDevPat(token, deps.config)) {
     return provisionDev();
@@ -125,6 +145,46 @@ async function resolveBearerAuth(
   }
 
   return null;
+}
+
+/**
+ * Resolves a per-turn Pilot MCP token (`og_ptt_...`). Returns `invalid` for a bad, expired or unsupported token
+ * or a user who is no longer a workspace member, and `ended` for a valid token whose turn is no longer running.
+ */
+async function resolvePilotTurnAuth(
+  deps: AuthMiddlewareDeps,
+  token: string,
+): Promise<AuthContext | 'invalid' | 'ended'> {
+  if (!deps.isPilotTurnActive) return 'invalid';
+  let secret: string;
+  try {
+    // Same secret as preview tokens; the token envelope derives its own domain-separated key.
+    secret = resolvePreviewTokenSecret(deps.config);
+  } catch {
+    return 'invalid';
+  }
+  const claims = verifyPilotTurnToken(token, secret);
+  if (!claims) return 'invalid';
+  const membership = await deps.store.findMembership(claims.workspaceId, claims.userId);
+  if (!membership) return 'invalid';
+  if (!(await deps.isPilotTurnActive(claims))) return 'ended';
+  return {
+    workspaceId: membership.workspace.id,
+    userId: membership.user.id,
+    role: 'editor',
+    scopes: PILOT_TURN_SCOPES,
+    authMode: deps.config.AUTH_MODE,
+    authMethod: 'pilot_turn',
+    entry: 'mcp',
+    externalWorkspaceId: membership.workspace.externalWorkspaceId,
+    authUserId: membership.user.oidcSub,
+    appUserId: membership.user.appUserId ?? null,
+    tokenId: claims.turnId,
+    email: membership.user.email,
+    displayName: membership.user.displayName,
+    avatarUrl: membership.user.avatarUrl,
+    pilotTurn: { gameId: claims.gameId, chatId: claims.chatId, turnId: claims.turnId },
+  };
 }
 
 async function finalizeAuthContext(
@@ -311,6 +371,26 @@ export function createMcpBearerAuthMiddleware(deps: AuthMiddlewareDeps): Middlew
         );
       }
       try {
+        if (isPilotTurnToken(bearer)) {
+          // Minted by this server for one running turn; the turn check replaces upstream identity enrichment.
+          const pilotAuth = await resolvePilotTurnAuth(deps, bearer);
+          if (pilotAuth === 'ended') {
+            return c.json(
+              { code: 'FORBIDDEN', errorCode: 'pilot_turn_ended', error: 'The Pilot turn this token was issued for has ended.' },
+              403,
+            );
+          }
+          if (pilotAuth === 'invalid') {
+            c.header('WWW-Authenticate', buildWwwAuthenticateHeader(oauthCfg.resourceMetadataUrl, 'invalid_token'));
+            return c.json(
+              { code: 'UNAUTHORIZED', errorCode: 'auth_required', error: 'Invalid or expired bearer token', authGuidance },
+              401,
+            );
+          }
+          c.set('auth', pilotAuth);
+          await next();
+          return;
+        }
         const rawAuth = await resolveBearerAuth(
           deps,
           oauthCfg,

@@ -1,23 +1,221 @@
+import type { BrowserPickedElement } from './browser.ts';
 import { DESIGN_ANNOTATION_BRIDGE } from './design-annotation-bridge.ts';
 import { DESIGN_DECK_BRIDGE } from './design-deck-bridge.ts';
+import { localGamePreviewHostPattern } from './local-game-preview.ts';
+import type { SuperAgentBrowserAnnotation, SuperAgentResourceAttachment } from './super-agent.ts';
 
 const BRIDGE_TOKEN_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+export const PREVIEW_CAPTURE_MAX_EDGE = 1600;
+const PREVIEW_PATH_TOKEN_RE = /(\/play\/)(?:~t\/[^/\s?#)'"]+|t\/om_gpt_[^/\s?#)'"]+)(?:\/|$)/g;
+const PREVIEW_PATH_HAS_TOKEN_RE = /\/play\/(?:~t\/[^/?#]+|t\/om_gpt_[^/?#]+)(?:\/|$)/;
+const GAME_PLAY_PATH_RE = /^\/(?:motion-api|cloud-api|api)\/games\/[^/]+\/play(?:\/|$)/;
+const RAW_GAME_PREVIEW_TOKEN_RE = /\bom_gpt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?![A-Za-z0-9_-])/g;
 
 export function isValidPreviewBridgeToken(raw: unknown): raw is string {
   return typeof raw === 'string' && BRIDGE_TOKEN_RE.test(raw);
 }
 
-export function buildPreviewBridgeScript(token: string, designAnnotations = false): string {
+function normalizeOrigin(raw: string | null | undefined): string {
+  if (!raw || typeof raw !== 'string') return '';
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return '';
+  }
+}
+
+function stripBridgeQueryParams(input: string): string {
+  let out = input;
+  for (let pass = 0; pass < 4; pass++) {
+    const next = out.replace(
+      /([?&])(?:omBridge|gpt)=[A-Za-z0-9_.~%-]*(&)?/g,
+      (_match, prefix: string, trailingAmp?: string) => {
+        if (prefix === '?') return trailingAmp ? '?' : '';
+        return trailingAmp ? '&' : '';
+      },
+    );
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+/**
+ * Redact signed game preview path tokens (`/~t/om_gpt_.../` or `/t/om_gpt_.../`),
+ * query tokens (`omBridge`, `gpt`), and raw `om_gpt_` strings from console messages
+ * and stack traces before persisting or forwarding them to an Agent.
+ */
+export function sanitizePreviewBridgeText(text: string, isolatedOrigin?: string | null): string {
+  if (!text) return text;
+  let out = text.replace(PREVIEW_PATH_TOKEN_RE, '$1');
+  const normalizedIsolated = normalizeOrigin(isolatedOrigin);
+  if (normalizedIsolated) {
+    const escapedOrigin = normalizedIsolated.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`${escapedOrigin}(?=/(?:motion-api|cloud-api|api)/games/[^/\\s]+/play(?:/|$))`, 'g'), '');
+  }
+  out = out.replace(/http:\/\/opengame-preview-[a-f0-9]{24}\.localhost:\d+(?=\/(?:motion-api|cloud-api|api)\/games\/[^/\s]+\/play(?:\/|$))/gi, '');
+  const withoutQueryTokens = stripBridgeQueryParams(out);
+  return withoutQueryTokens.replace(RAW_GAME_PREVIEW_TOKEN_RE, '[redacted]');
+}
+
+/**
+ * Redact signed preview tokens (`/~t/om_gpt_.../`) and bridge query parameters (`omBridge`, `gpt`)
+ * from preview URLs, and strip isolated preview origins down to canonical app-relative paths
+ * before persisting into annotations, UI subtitles, or snapshot requests.
+ */
+export function sanitizePreviewPageUrl(rawUrl: string, isolatedOrigin?: string | null): string {
+  if (!rawUrl) return rawUrl;
+  const trimmed = rawUrl.trim();
+  const isAbsolute = /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
+  if (isAbsolute && !/^https?:/i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const base = typeof window !== 'undefined' && window.location?.href ? window.location.href : 'http://localhost';
+    const parsed = new URL(trimmed, base);
+    const hadPathToken = PREVIEW_PATH_HAS_TOKEN_RE.test(parsed.pathname);
+    const normalizedIsolated = normalizeOrigin(isolatedOrigin);
+    const isIsolatedOrigin = Boolean(
+      isAbsolute && (
+        (normalizedIsolated && parsed.origin === normalizedIsolated)
+        || localGamePreviewHostPattern.test(parsed.hostname)
+        || (hadPathToken && GAME_PLAY_PATH_RE.test(parsed.pathname))
+      ),
+    );
+    parsed.pathname = parsed.pathname.replace(PREVIEW_PATH_TOKEN_RE, '$1');
+    parsed.searchParams.delete('gpt');
+    parsed.searchParams.delete('omBridge');
+    if (!isAbsolute || isIsolatedOrigin) {
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+    return parsed.href;
+  } catch {
+    return sanitizePreviewBridgeText(trimmed, isolatedOrigin);
+  }
+}
+
+/** Redact preview origins and signed tokens across every string field of a picked DOM element. */
+export function sanitizePickedElement(
+  element: BrowserPickedElement,
+  isolatedOrigin?: string | null,
+): BrowserPickedElement {
+  const cleanStyles: Record<string, string> = {};
+  if (element.styles && typeof element.styles === 'object') {
+    for (const [key, value] of Object.entries(element.styles)) {
+      cleanStyles[key] = typeof value === 'string'
+        ? sanitizePreviewBridgeText(value, isolatedOrigin)
+        : String(value);
+    }
+  }
+  return {
+    ...element,
+    selector: sanitizePreviewBridgeText(element.selector, isolatedOrigin),
+    label: sanitizePreviewBridgeText(element.label, isolatedOrigin),
+    ...(element.text !== undefined ? { text: sanitizePreviewBridgeText(element.text, isolatedOrigin) } : {}),
+    htmlPreview: sanitizePreviewBridgeText(element.htmlPreview, isolatedOrigin),
+    styles: cleanStyles,
+    pageUrl: sanitizePreviewPageUrl(element.pageUrl, isolatedOrigin),
+    ...(element.pageTitle !== undefined ? { pageTitle: sanitizePreviewBridgeText(element.pageTitle, isolatedOrigin) } : {}),
+    ...(element.sourceFile !== undefined ? { sourceFile: sanitizePreviewBridgeText(element.sourceFile, isolatedOrigin) } : {}),
+  };
+}
+
+/** Redact preview origins, `om_gpt_*`, and `omBridge` tokens across an entire browser annotation payload. */
+export function sanitizeBrowserAnnotation(
+  annotation: SuperAgentBrowserAnnotation,
+  isolatedOrigin?: string | null,
+): SuperAgentBrowserAnnotation {
+  return {
+    ...annotation,
+    pageUrl: sanitizePreviewPageUrl(annotation.pageUrl, isolatedOrigin),
+    ...(annotation.pageTitle !== undefined ? { pageTitle: sanitizePreviewBridgeText(annotation.pageTitle, isolatedOrigin) } : {}),
+    ...(annotation.comment !== undefined ? { comment: sanitizePreviewBridgeText(annotation.comment, isolatedOrigin) } : {}),
+    ...(annotation.element ? { element: sanitizePickedElement(annotation.element, isolatedOrigin) } : {}),
+    ...(annotation.consoleErrors?.length
+      ? { consoleErrors: annotation.consoleErrors.map(line => sanitizePreviewBridgeText(line, isolatedOrigin)) }
+      : {}),
+    ...(annotation.filePath !== undefined ? { filePath: sanitizePreviewBridgeText(annotation.filePath, isolatedOrigin) } : {}),
+    ...(annotation.codeSnippet !== undefined ? { codeSnippet: sanitizePreviewBridgeText(annotation.codeSnippet, isolatedOrigin) } : {}),
+  };
+}
+
+/**
+ * A browser annotation subtitle is either a preview URL or plain text (an element selector or a page title), so a
+ * subtitle only goes through URL normalization when it actually starts an absolute or app-relative URL. Anything else
+ * keeps its literal text and only loses embedded tokens.
+ */
+function sanitizeAnnotationSubtitle(subtitle: string, isolatedOrigin?: string | null): string {
+  const trimmed = subtitle.trim();
+  if (trimmed && (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/'))) {
+    return sanitizePreviewPageUrl(trimmed, isolatedOrigin);
+  }
+  return sanitizePreviewBridgeText(subtitle, isolatedOrigin);
+}
+
+/** Redact preview tokens inside browser-annotation attachments before persisting or forwarding them. */
+export function sanitizeResourceAttachment(
+  attachment: SuperAgentResourceAttachment,
+  isolatedOrigin?: string | null,
+): SuperAgentResourceAttachment {
+  if (!attachment || attachment.kind !== 'browser-annotation' || !attachment.annotation) {
+    return attachment;
+  }
+  return {
+    ...attachment,
+    title: sanitizePreviewBridgeText(attachment.title, isolatedOrigin),
+    ...(attachment.subtitle !== undefined ? { subtitle: sanitizeAnnotationSubtitle(attachment.subtitle, isolatedOrigin) } : {}),
+    annotation: sanitizeBrowserAnnotation(attachment.annotation, isolatedOrigin),
+  };
+}
+
+export function buildPreviewBridgeScript(token: string, designAnnotations = false, parentOrigin?: string): string {
   const safeToken = JSON.stringify(token);
+  const safeParentOrigin = JSON.stringify(normalizeOrigin(parentOrigin));
   return `<script data-om-preview-bridge>
 (function(){
   if (window.__omPreviewBridgeInstalled) return;
   window.__omPreviewBridgeInstalled = true;
   var TOKEN = ${safeToken};
+  var PARENT_ORIGIN = ${safeParentOrigin};
+  var TARGET_ORIGIN = PARENT_ORIGIN || '*';
 ${designAnnotations ? DESIGN_ANNOTATION_BRIDGE + DESIGN_DECK_BRIDGE : ''}
   var pick = false;
   var consoleSent = 0;
   var MAX_CONSOLE = 200;
+
+  function sanitizeText(raw) {
+    var out = String(raw || '').replace(/(\\/play\\/)(?:~t\\/[^/\\s?#)'"]+|t\\/om_gpt_[^/\\s?#)'"]+)(?:\\/|$)/g, '$1');
+    if (PARENT_ORIGIN && location && location.origin && location.origin !== 'null') {
+      var escapedLoc = location.origin.replace(/[.*+?^$\{\}()|[\\]\\\\]/g, '\\\\$&');
+      out = out.replace(new RegExp(escapedLoc + '(?=\\/(?:motion-api|cloud-api|api)\\/games\\/[^/\\\\s]+\\/play(?:\\/|$))', 'g'), '');
+    }
+    for (var pass = 0; pass < 4; pass++) {
+      var next = out.replace(/([?&])(?:omBridge|gpt)=[A-Za-z0-9_.~%-]*(&)?/g, function(_, p, amp) {
+        if (p === '?') return amp ? '?' : '';
+        return amp ? '&' : '';
+      });
+      if (next === out) break;
+      out = next;
+    }
+    return out.replace(/\\bom_gpt_[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+(?![A-Za-z0-9_-])/g, '[redacted]');
+  }
+
+  function sanitizeUrl(raw) {
+    if (!raw) return '';
+    try {
+      var parsed = new URL(String(raw), location.href);
+      var hadToken = /\\/play\\/(?:~t\\/[^/?#]+|t\\/om_gpt_[^/?#]+)(?:\\/|$)/.test(parsed.pathname);
+      parsed.pathname = parsed.pathname.replace(/(\\/play\\/)(?:~t\\/[^/?#]+|t\\/om_gpt_[^/?#]+)(?:\\/|$)/g, '$1');
+      parsed.searchParams.delete('omBridge');
+      parsed.searchParams.delete('gpt');
+      if (hadToken && /^\\/(?:motion-api|cloud-api|api)\\/games\\/[^/]+\\/play(?:\\/|$)/.test(parsed.pathname)) {
+        return parsed.pathname + parsed.search + parsed.hash;
+      }
+      return parsed.href;
+    } catch (e) {
+      return sanitizeText(raw);
+    }
+  }
 
   function safeSerialize(val) {
     if (typeof val === 'string') return val;
@@ -29,18 +227,19 @@ ${designAnnotations ? DESIGN_ANNOTATION_BRIDGE + DESIGN_DECK_BRIDGE : ''}
   function postConsole(level, text, url, line) {
     if (consoleSent >= MAX_CONSOLE) return;
     consoleSent++;
-    var clean = String(text || '').replace(/\\s+/g, ' ').trim().slice(0, 600);
+    var clean = sanitizeText(String(text || '')).replace(/\\s+/g, ' ').trim().slice(0, 600);
     if (!clean) return;
+    var cleanUrl = url ? sanitizeUrl(url).slice(0, 400) : undefined;
     try {
       window.parent.postMessage({
         type: 'om:preview-console',
         token: TOKEN,
         level: level,
         text: clean,
-        url: url ? String(url).slice(0, 400) : undefined,
+        url: cleanUrl,
         line: typeof line === 'number' && isFinite(line) ? line : undefined,
         timestamp: Date.now()
-      }, '*');
+      }, TARGET_ORIGIN);
     } catch (e) {}
   }
 
@@ -79,7 +278,7 @@ ${designAnnotations ? DESIGN_ANNOTATION_BRIDGE + DESIGN_DECK_BRIDGE : ''}
     if (userInteractedSent) return;
     userInteractedSent = true;
     try {
-      window.parent.postMessage({ type: 'om:preview-user-interacted', token: TOKEN }, '*');
+      window.parent.postMessage({ type: 'om:preview-user-interacted', token: TOKEN }, TARGET_ORIGIN);
     } catch (e) {}
     window.removeEventListener('pointerdown', notifyUserInteracted, true);
     window.removeEventListener('keydown', notifyUserInteracted, true);
@@ -212,9 +411,12 @@ ${designAnnotations ? DESIGN_ANNOTATION_BRIDGE + DESIGN_DECK_BRIDGE : ''}
 
     var tagName = el.tagName.toLowerCase();
     var classes = cleanClasses(el);
-    var rawText = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 240);
-    var label = (el.getAttribute('aria-label') || '').trim() || (rawText ? rawText.slice(0, 48) : tagName);
-    var htmlPreview = (el.outerHTML || '').replace(/\\s+/g, ' ').trim().slice(0, 400);
+    var rawText = sanitizeText(el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 240);
+    var ariaLabel = sanitizeText(el.getAttribute('aria-label') || '').trim();
+    var label = ariaLabel || (rawText ? rawText.slice(0, 48) : tagName);
+    var htmlPreview = sanitizeText(el.outerHTML || '').replace(/\\s+/g, ' ').trim().slice(0, 400);
+    var safeSourceFile = sourceFile ? sanitizeText(sourceFile) : undefined;
+    var safeTitle = sanitizeText(document.title || '').slice(0, 300);
     return {
       tagName: tagName,
       selector: selectorFor(el),
@@ -226,10 +428,10 @@ ${designAnnotations ? DESIGN_ANNOTATION_BRIDGE + DESIGN_DECK_BRIDGE : ''}
       styles: styles,
       rect: { x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) },
       viewport: { width: innerWidth, height: innerHeight },
-      pageUrl: location.href,
-      pageTitle: (document.title || '').slice(0, 300),
+      pageUrl: sanitizeUrl(location.href),
+      pageTitle: safeTitle,
       componentName: componentName,
-      sourceFile: sourceFile,
+      sourceFile: safeSourceFile,
       sourceLine: sourceLine,
       sourceColumn: sourceColumn
     };
@@ -271,7 +473,7 @@ ${designAnnotations ? DESIGN_ANNOTATION_BRIDGE + DESIGN_DECK_BRIDGE : ''}
       element: described,
       viewport: described.viewport,
       rect: described.rect${designAnnotations ? ',\n      scroll: designAnnotationScroll(el.parentElement)' : ''}
-    }, '*');
+    }, TARGET_ORIGIN);
   }, true);
 
   function canvasHasVisiblePixels(canvas) {
@@ -305,18 +507,49 @@ ${designAnnotations ? DESIGN_ANNOTATION_BRIDGE + DESIGN_DECK_BRIDGE : ''}
           if (area > bestArea) { best = c; bestArea = area; }
         }
         if (!best || bestArea <= 0 || !canvasHasVisiblePixels(best)) {
-          window.parent.postMessage({ type: 'om:preview-capture-result', token: TOKEN, requestId: requestId, dataUrl: null, width: innerWidth, height: innerHeight }, '*');
+          window.parent.postMessage({ type: 'om:preview-capture-result', token: TOKEN, requestId: requestId, dataUrl: null, width: innerWidth, height: innerHeight }, TARGET_ORIGIN);
           return;
         }
-        var dataUrl = best.toDataURL('image/png');
-        window.parent.postMessage({ type: 'om:preview-capture-result', token: TOKEN, requestId: requestId, dataUrl: dataUrl, width: best.width || innerWidth, height: best.height || innerHeight }, '*');
+        var srcW = best.width || 0;
+        var srcH = best.height || 0;
+        var outW = srcW || innerWidth;
+        var outH = srcH || innerHeight;
+        var dataUrl = null;
+        if (srcW > ${PREVIEW_CAPTURE_MAX_EDGE} || srcH > ${PREVIEW_CAPTURE_MAX_EDGE}) {
+          try {
+            var scale = ${PREVIEW_CAPTURE_MAX_EDGE} / Math.max(srcW, srcH);
+            var targetW = Math.max(1, Math.min(${PREVIEW_CAPTURE_MAX_EDGE}, Math.round(srcW * scale)));
+            var targetH = Math.max(1, Math.min(${PREVIEW_CAPTURE_MAX_EDGE}, Math.round(srcH * scale)));
+            var offscreen = document.createElement('canvas');
+            offscreen.width = targetW;
+            offscreen.height = targetH;
+            var octx = offscreen.getContext('2d');
+            if (octx) {
+              octx.imageSmoothingEnabled = true;
+              if ('imageSmoothingQuality' in octx) octx.imageSmoothingQuality = 'high';
+              octx.drawImage(best, 0, 0, targetW, targetH);
+              var scaledUrl = offscreen.toDataURL('image/png');
+              if (typeof scaledUrl === 'string' && scaledUrl.indexOf('data:image/png;base64,') === 0) {
+                dataUrl = scaledUrl;
+                outW = targetW;
+                outH = targetH;
+              }
+            }
+          } catch (e) {}
+        }
+        if (!dataUrl) {
+          dataUrl = best.toDataURL('image/png');
+        }
+        window.parent.postMessage({ type: 'om:preview-capture-result', token: TOKEN, requestId: requestId, dataUrl: dataUrl, width: outW, height: outH }, TARGET_ORIGIN);
       } catch (e) {
-        window.parent.postMessage({ type: 'om:preview-capture-result', token: TOKEN, requestId: requestId, dataUrl: null, width: innerWidth, height: innerHeight }, '*');
+        window.parent.postMessage({ type: 'om:preview-capture-result', token: TOKEN, requestId: requestId, dataUrl: null, width: innerWidth, height: innerHeight }, TARGET_ORIGIN);
       }
     });
   }
 
   window.addEventListener('message', function(e) {
+    if (e.source !== window.parent) return;
+    if (PARENT_ORIGIN && e.origin !== PARENT_ORIGIN) return;
     var m = e.data;
     if (!m || typeof m !== 'object' || m.token !== TOKEN) return;
     if (m.type === 'om:preview-mode' || m.type === 'om:design-mode') {
@@ -456,9 +689,12 @@ function injectHeadScriptHtml(rawHtml: Buffer | string, script: string): Buffer 
   return Buffer.from(out, 'utf8');
 }
 
-export function buildGameAudioBridgeScript(): string {
+export function buildGameAudioBridgeScript(parentOrigin?: string): string {
+  const safeParentOrigin = JSON.stringify(normalizeOrigin(parentOrigin));
   return `<script data-om-game-audio-bridge>
 (function(){if(window.__omGameAudioBridgeInstalled)return;window.__omGameAudioBridgeInstalled=true;
+var parentOrigin=${safeParentOrigin};
+var targetOrigin=parentOrigin||'*';
 var startMuted=/[?&]audioStartMuted=1(?:&|$)/.test(location.search);
 var state={muted:startMuted,volume:startMuted?0:1,hidden:document.visibilityState==='hidden'};
 var contexts=new Set();
@@ -543,7 +779,7 @@ var userInteractedReported=false;
 function wakeOnGesture(){
   if(!userInteractedReported){
     userInteractedReported=true;
-    try{window.parent.postMessage({type:'om:preview-user-interacted'},'*');}catch(_){}
+    try{window.parent.postMessage(bridgeToken?{type:'om:preview-user-interacted',token:bridgeToken}:{type:'om:preview-user-interacted'},targetOrigin);}catch(_){}
   }
   if(state.hidden||state.muted)return;
   contexts.forEach(function(ctx){
@@ -572,6 +808,7 @@ try{
 }catch(_){}
 window.addEventListener('message',function(ev){
   if(ev.source!==window.parent)return;
+  if(parentOrigin&&ev.origin!==parentOrigin)return;
   var d=ev.data;
   if(!d||typeof d!=='object')return;
   if(d.type==='om:preview-audio'){
@@ -583,14 +820,14 @@ window.addEventListener('message',function(ev){
   if(typeof d.volume==='number'&&Number.isFinite(d.volume))state.volume=clamp(d.volume);
   applyAudio();
 });
-try{window.parent.postMessage({type:'vela:game-audio-ready'},'*');}catch(_){}
-try{window.parent.postMessage({type:'om:audio-guard-ready'},'*');}catch(_){}
+try{window.parent.postMessage(bridgeToken?{type:'vela:game-audio-ready',token:bridgeToken}:{type:'vela:game-audio-ready'},targetOrigin);}catch(_){}
+try{window.parent.postMessage(bridgeToken?{type:'om:audio-guard-ready',token:bridgeToken}:{type:'om:audio-guard-ready'},targetOrigin);}catch(_){}
 })();
 </script>`;
 }
 
-export function injectGameAudioBridgeHtml(rawHtml: Buffer | string): Buffer {
-  return injectHeadScriptHtml(rawHtml, buildGameAudioBridgeScript());
+export function injectGameAudioBridgeHtml(rawHtml: Buffer | string, parentOrigin?: string): Buffer {
+  return injectHeadScriptHtml(rawHtml, buildGameAudioBridgeScript(parentOrigin));
 }
 
 export function injectViewportGuardHtml(rawHtml: Buffer | string): Buffer {
@@ -603,11 +840,14 @@ export function injectViewportGuardHtml(rawHtml: Buffer | string): Buffer {
  * private master GainNode) and HTMLMediaElement (<audio>, <video>, new Audio()) so Studio can
  * mute/unmute and scale game volume cleanly even when a game provides no in-game sound toggle.
  */
-export function buildAudioGuardScript(): string {
+export function buildAudioGuardScript(parentOrigin?: string): string {
+  const safeParentOrigin = JSON.stringify(normalizeOrigin(parentOrigin));
   return `<script data-om-audio-guard="1">
 (() => {
   if (window.__OM_AUDIO_GUARD__) return;
   window.__OM_AUDIO_GUARD__ = true;
+  var parentOrigin = ${safeParentOrigin};
+  var targetOrigin = parentOrigin || '*';
 
   var bridgeToken = '';
   try {
@@ -838,6 +1078,7 @@ export function buildAudioGuardScript(): string {
 
   window.addEventListener('message', function(event) {
     if (!event || event.source !== window.parent) return;
+    if (parentOrigin && event.origin !== parentOrigin) return;
     var msg = event.data;
     if (!msg || typeof msg !== 'object' || msg.type !== 'om:preview-audio') return;
     if (bridgeToken && msg.token !== bridgeToken) return;
@@ -850,18 +1091,18 @@ export function buildAudioGuardScript(): string {
     document.addEventListener('DOMContentLoaded', scanDomMedia, { once: true });
   }
   try {
-    parent.postMessage(bridgeToken ? { type: 'om:audio-guard-ready', token: bridgeToken } : { type: 'om:audio-guard-ready' }, '*');
+    parent.postMessage(bridgeToken ? { type: 'om:audio-guard-ready', token: bridgeToken } : { type: 'om:audio-guard-ready' }, targetOrigin);
   } catch {}
 })();
 </script>`;
 }
 
-export function injectAudioGuardHtml(rawHtml: Buffer | string): Buffer {
-  return injectHeadScriptHtml(rawHtml, buildAudioGuardScript());
+export function injectAudioGuardHtml(rawHtml: Buffer | string, parentOrigin?: string): Buffer {
+  return injectHeadScriptHtml(rawHtml, buildAudioGuardScript(parentOrigin));
 }
 
-export function injectPreviewBridgeHtml(rawHtml: Buffer | string, token: string, designAnnotations = false): Buffer {
+export function injectPreviewBridgeHtml(rawHtml: Buffer | string, token: string, designAnnotations = false, parentOrigin?: string): Buffer {
   const buf = Buffer.isBuffer(rawHtml) ? rawHtml : Buffer.from(rawHtml, 'utf8');
   if (!isValidPreviewBridgeToken(token)) return buf;
-  return injectHeadScriptHtml(buf, buildPreviewBridgeScript(token, designAnnotations));
+  return injectHeadScriptHtml(buf, buildPreviewBridgeScript(token, designAnnotations, parentOrigin));
 }

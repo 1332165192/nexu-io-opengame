@@ -61,6 +61,10 @@ export const ENV = {
   externalFeedUrl: 'APP_EXTERNAL_FEED_URL',
   prismInternalOrigin: 'APP_PRISM_INTERNAL_ORIGIN',
 
+  // OpenGame's game Skills package in Prism, given to new cloud Agent sessions
+  pilotSkillsResourceId: 'APP_PILOT_SKILLS_RESOURCE_ID',
+  pilotSkillsVersion: 'APP_PILOT_SKILLS_VERSION',
+
   // Optional service-to-service storage for cloud Remix projects.
   shelfUrl: 'APP_SHELF_URL',
   shelfServiceToken: 'APP_SHELF_SERVICE_TOKEN',

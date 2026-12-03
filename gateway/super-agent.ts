@@ -16,6 +16,7 @@ import { classifyAudioKind, isAudioKind } from '../shared/audio-kind.ts';
 import { webAddress } from '../shared/browser.ts';
 import { designRoutes, isDesignScenario } from '../shared/design-project.ts';
 import { localAgents, type AgentDefinition } from '../shared/local-agents.ts';
+import { sanitizeBrowserAnnotation, sanitizeResourceAttachment } from '../shared/preview-bridge.ts';
 import { legacyToolName } from '../shared/public-names.mjs';
 import { isProviderSetupOpenTool, providerSetupOpenedFields, type OmTracking } from '../shared/tracking.ts';
 import { scheduleBackgroundSourceUpdate } from '../shared/source-update.ts';
@@ -136,6 +137,7 @@ import {
   cancelPilotInput,
   PILOT_STOP_CONFIRM_MS,
   pilotInputRequestId,
+  pilotTurnTokenAccess,
   resumePilotTurn,
   runPilotTurn,
   type PilotTurnDeps,
@@ -148,7 +150,7 @@ import { diskAttachmentStore, type AttachmentLocation, type AttachmentStore } fr
 import { preparePilotAttachments, type PilotAttachmentSources } from './cloud/pilot/attachments.ts';
 import { ATTACHMENT_MESSAGES, shelfAttachmentStore, type ShelfAttachmentStore } from './cloud/shelf/attachments.ts';
 import { isClientRequestId, uuidForRequest } from './request-uuid.ts';
-import { createPilotSessions, type PilotSessions } from './cloud/pilot/sessions.ts';
+import { configuredPilotSkills, createPilotSessions, pilotMcpUrl, type PilotSessions } from './cloud/pilot/sessions.ts';
 import { AgentConnectionClosedError, AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
 import { resolveAssetPresentation, type AssetPresentationSource } from './asset-presentation.ts';
@@ -752,6 +754,17 @@ function sanitizePromptSegments(raw: unknown): SuperAgentPromptSegment[] | undef
   return out.length ? out : undefined;
 }
 
+/**
+ * Redact signed preview tokens and isolated preview origins from browser-annotation attachments at every persistence
+ * boundary (turn start, queue enqueue, queue update), so `om_gpt_`/`omBridge` secrets never reach stored chat state.
+ */
+function sanitizeSuperAgentAttachments(
+  attachments: SuperAgentResourceAttachment[] | undefined,
+): SuperAgentResourceAttachment[] | undefined {
+  if (!attachments?.length) return undefined;
+  return attachments.map(att => sanitizeResourceAttachment(att, process.env.PREVIEW_PUBLIC_ORIGIN));
+}
+
 function sanitizeContextTags(raw: unknown): SuperAgentContextTag[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) return undefined;
   const allowedKinds = new Set<SuperAgentContextTag['kind']>(['mode', 'param', 'skill']);
@@ -1084,11 +1097,12 @@ export function collectAllowedAnnotationDirs(
 export function formatBrowserAnnotationsContext(
   annotations: SuperAgentResourceAttachment[],
   allowedAnnotationsDir?: string | readonly string[],
+  isolatedOrigin = process.env.PREVIEW_PUBLIC_ORIGIN,
 ): string {
   const entries = annotations
     .filter(item => item.kind === 'browser-annotation' && item.annotation)
     .map(item => {
-      const a = item.annotation!;
+      const a = sanitizeBrowserAnnotation(item.annotation!, isolatedOrigin);
       const screenshotPath = sanitizeAnnotationScreenshotPath(a.screenshotPath, allowedAnnotationsDir);
       return {
         mode: a.mode,
@@ -1116,8 +1130,10 @@ export function formatBrowserAnnotationsContext(
         ...(a.strokeBounds ? { strokeBounds: a.strokeBounds } : {}),
         ...(screenshotPath ? { screenshotPath } : {}),
         ...(a.consoleErrors?.length ? { consoleErrors: a.consoleErrors.slice(0, 20) } : {}),
+        ...(a.artifactId ? { artifactId: a.artifactId } : {}),
         ...(a.artifactKind ? { artifactKind: a.artifactKind } : {}),
         ...(a.projectId ? { projectId: a.projectId } : {}),
+        ...(a.revision ? { revision: a.revision } : {}),
         ...(a.filePath ? { filePath: a.filePath } : {}),
         ...(a.lineRange ? { lineRange: a.lineRange } : {}),
         ...(a.codeSnippet ? { codeSnippet: a.codeSnippet.slice(0, 4000) } : {}),
@@ -3167,12 +3183,14 @@ export class SuperAgentConversations {
       chat.turnCount = priorUserTurns + 1;
       active.turnIndex = chat.turnCount;
       const sanitizedSegments = sanitizePromptSegments(input.segments);
+      const sanitizedAttachments = sanitizeSuperAgentAttachments(input.attachments);
+      const runInput = sanitizedAttachments ? { ...input, attachments: sanitizedAttachments } : input;
       this.pushMessage(active, {
         id: userMessageId,
         role: 'user',
         text: input.text,
         createdAt: Date.now(),
-        ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+        ...(sanitizedAttachments?.length ? { attachments: sanitizedAttachments } : {}),
         ...(sanitizedSegments?.length ? { segments: sanitizedSegments } : {}),
         ...(sanitizedContextTags?.length ? { contextTags: sanitizedContextTags } : {}),
         // Kept so a failed turn can be retried with the same model and generation parameters.
@@ -3181,7 +3199,7 @@ export class SuperAgentConversations {
       }, true);
       await this.persist(active, true);
 
-      void this.run(active, input, runtime).catch(error => {
+      void this.run(active, runInput, runtime).catch(error => {
         if (active.stopped || this.active.get(id) !== active) return;
         return this.stop(id, error instanceof Error ? error : 'Agent failed');
       });
@@ -3240,6 +3258,7 @@ export class SuperAgentConversations {
     }
     const sanitizedContextTags = validateTurnInput(input);
     const sanitizedSegments = sanitizePromptSegments(input.segments);
+    const sanitizedAttachments = sanitizeSuperAgentAttachments(input.attachments);
     await this.assertNotOwnedExternally(id);
     const live = this.active.get(id);
     const chat = live ? live.chat : await this.get(id);
@@ -3265,7 +3284,7 @@ export class SuperAgentConversations {
       ...(trimmedModel && trimmedModel !== 'default' ? { model: trimmedModel } : {}),
       ...(trimmedReasoning && trimmedReasoning !== 'default' ? { reasoning: trimmedReasoning } : {}),
       ...(input.permissionMode === 'on-request' || input.permissionMode === 'auto' ? { permissionMode: input.permissionMode } : {}),
-      ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+      ...(sanitizedAttachments?.length ? { attachments: sanitizedAttachments } : {}),
       ...(sanitizedSegments?.length ? { segments: sanitizedSegments } : {}),
       ...(sanitizedContextTags?.length ? { contextTags: sanitizedContextTags } : {}),
       createdAt: now,
@@ -3296,7 +3315,8 @@ export class SuperAgentConversations {
       else delete item.hiddenInstructions;
     }
     if (patch.attachments !== undefined) {
-      if (patch.attachments.length) item.attachments = patch.attachments;
+      const sanitizedAttachments = sanitizeSuperAgentAttachments(patch.attachments);
+      if (sanitizedAttachments?.length) item.attachments = sanitizedAttachments;
       else delete item.attachments;
     }
     if (patch.segments !== undefined) {
@@ -4281,6 +4301,8 @@ export class SuperAgentConversations {
       workspaceDir: this.store.directory,
       persist: turn => this.persist(turn as ActiveSuperAgentChat, true),
       ...(grant ? { client: () => grant.client } : {}),
+      skills: configuredPilotSkills(),
+      mcpUrl: pilotMcpUrl(),
     });
     return active.pilotGrant
       ? makeSessions(active.pilotGrant)
@@ -4288,6 +4310,7 @@ export class SuperAgentConversations {
   }
 
   private pilotTurnDeps(active: ActiveSuperAgentChat, runtime: SuperAgentRuntimeContext): PilotTurnDeps {
+    const turnToken = pilotTurnTokenAccess(this.store.directory, runtimeEnv.get('dataDir'));
     return {
       appOrigin: resolvePublicOrigin(runtime.origin),
       sessions: this.pilotSessionsFor(active),
@@ -4296,6 +4319,7 @@ export class SuperAgentConversations {
       signal: active.abortController!.signal,
       onEvent: this.runEventHandler(active, runtime).handle,
       ...(active.pilotAttachments ? { attachments: active.pilotAttachments } : {}),
+      ...(turnToken ? { turnToken } : {}),
       stopConfirmMs: this.options.pilotStopConfirmMs,
       log: (message, detail) => console.warn(`[super-agent] ${message}`, detail ?? {}),
     };
