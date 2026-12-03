@@ -3263,9 +3263,13 @@ it('supports unified Phase 2 Game preview console drawer ("Fix with Agent"), ele
   // Dispatch runtime error & warning from sandboxed game bridge
   await act(async () => {
     window.dispatchEvent(new MessageEvent('message', {
+      source: iframe.contentWindow,
+      origin: 'null',
       data: { type: 'om:preview-console', token: bridgeToken, level: 'error', text: 'ReferenceError: boss is undefined', timestamp: 1 },
     }));
     window.dispatchEvent(new MessageEvent('message', {
+      source: iframe.contentWindow,
+      origin: 'null',
       data: { type: 'om:preview-console', token: bridgeToken, level: 'warn', text: 'Low FPS warning', timestamp: 2 },
     }));
   });
@@ -3302,6 +3306,8 @@ it('supports unified Phase 2 Game preview console drawer ("Fix with Agent"), ele
   overlay.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
   await act(async () => {
     window.dispatchEvent(new MessageEvent('message', {
+      source: iframe.contentWindow,
+      origin: 'null',
       data: {
         type: 'om:preview-pick',
         token: bridgeToken,

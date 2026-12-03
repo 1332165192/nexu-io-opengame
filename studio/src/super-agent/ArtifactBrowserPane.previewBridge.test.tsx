@@ -1,0 +1,494 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SuperAgentArtifact, SuperAgentResourceAttachment } from '../../../shared/super-agent';
+import { I18nProvider } from '../i18n/I18n';
+import { clearGamePreviewOriginCache } from '../motion/game/gameCatalog';
+import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { ArtifactBrowserPane } from './ArtifactBrowserPane';
+
+const PREVIEW_ORIGIN = 'https://preview.opengame.test';
+const TINY_PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7+8X8AAAAASUVORK5CYII=';
+
+let container: HTMLDivElement;
+let root: Root;
+
+function setPreviewOriginMeta(origin: string | null) {
+  document.head.querySelector('meta[name="openmotion-preview-origin"]')?.remove();
+  if (origin) {
+    const meta = document.createElement('meta');
+    meta.name = 'openmotion-preview-origin';
+    meta.content = origin;
+    document.head.appendChild(meta);
+  }
+}
+
+async function flush(ticks = 4) {
+  for (let i = 0; i < ticks; i += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  localStorage.clear();
+  sessionStorage.clear();
+  clearGamePreviewOriginCache();
+  setCachedCloudDisklessMode(true);
+  setPreviewOriginMeta(PREVIEW_ORIGIN);
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => {
+    root.unmount();
+  });
+  container.remove();
+  setPreviewOriginMeta(null);
+  setCachedCloudDisklessMode(null);
+  clearGamePreviewOriginCache();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+function renderPane(props: {
+  artifacts: SuperAgentArtifact[];
+  activeTabId: string;
+  onAttachBrowserAnnotation?: (attachment: SuperAgentResourceAttachment, sendImmediately?: boolean) => void;
+}) {
+  const noop = vi.fn();
+  return act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <ArtifactBrowserPane
+          active
+          chatId="chat-sc4"
+          artifacts={props.artifacts}
+          openTabIds={props.artifacts.map(item => item.id)}
+          activeTabId={props.activeTabId}
+          expanded={false}
+          workspaceItems={[]}
+          onSelectTab={noop}
+          onCloseTab={noop}
+          onNewTab={noop}
+          onOpenWebUrl={noop}
+          onOpenArtifact={noop}
+          onOpenResource={noop}
+          onToggleExpand={noop}
+          onClosePane={noop}
+          onAttachArtifact={noop}
+          onAttachBrowserAnnotation={props.onAttachBrowserAnnotation}
+          onOpenInDesignStudio={noop}
+          onOpenInMotionStudio={noop}
+          onOpenInAssets={noop}
+          onOpenInBrandKit={noop}
+        />
+      </I18nProvider>,
+    );
+  });
+}
+
+function makeGameArtifact(id: string, projectId: string, title: string, revision: string): SuperAgentArtifact {
+  return {
+    id,
+    kind: 'game-project',
+    projectId,
+    title,
+    revision,
+    url: `/motion-api/games/${projectId}/play/index.html`,
+    createdAt: 1000,
+    updatedAt: 1000,
+  };
+}
+
+describe('SC-4 ArtifactBrowserPane cross-origin preview bridge hardening', () => {
+  it('rotates omBridge tokens across artifact switches and reloads, isolates console buckets, and tightens postMessage source/origin', async () => {
+    const gameA = makeGameArtifact('artifact-game-a', 'proj-game-a', 'Game Alpha', 'rev-a1');
+    const gameB = makeGameArtifact('artifact-game-b', 'proj-game-b', 'Game Beta', 'rev-b1');
+    const onAttach = vi.fn();
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/games/proj-game-a/preview-url')) {
+        return new Response(
+          JSON.stringify({
+            url: `${PREVIEW_ORIGIN}/motion-api/games/proj-game-a/play/~t/om_gpt_alpha.sig/index.html?rev=rev-a1`,
+            expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('/games/proj-game-b/preview-url')) {
+        return new Response(
+          JSON.stringify({
+            url: `${PREVIEW_ORIGIN}/motion-api/games/proj-game-b/play/~t/om_gpt_beta.sig/index.html?rev=rev-b1`,
+            expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('/games/proj-game-a/card')) {
+        return new Response(JSON.stringify({ id: 'proj-game-a', title: 'Game Alpha', source: 'mine', status: 'ready' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url.includes('/games/proj-game-b/card')) {
+        return new Response(JSON.stringify({ id: 'proj-game-b', title: 'Game Beta', source: 'mine', status: 'ready' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await renderPane({
+      artifacts: [gameA, gameB],
+      activeTabId: gameA.id,
+      onAttachBrowserAnnotation: onAttach,
+    });
+    await flush(6);
+
+    const iframeA = container.querySelector<HTMLIFrameElement>('iframe[title="Game Alpha"]');
+    expect(iframeA).toBeTruthy();
+    const srcA = iframeA!.getAttribute('src') ?? '';
+    expect(srcA).toContain(`${PREVIEW_ORIGIN}/motion-api/games/proj-game-a/play/~t/om_gpt_alpha.sig/index.html`);
+    expect(iframeA!.getAttribute('sandbox')).toContain('allow-same-origin');
+    const tokenA = new URL(srcA).searchParams.get('omBridge')!;
+    expect(tokenA).toMatch(/^omb_[a-zA-Z0-9_-]{8,}$/);
+
+    const postSpyA = vi.spyOn(iframeA!.contentWindow!, 'postMessage');
+
+    // Outgoing postMessages to the isolated preview frame must target PREVIEW_ORIGIN, never '*'.
+    const annotBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Annotate elements, regions, and drawings"]')!;
+    await act(async () => annotBtn.click());
+    await flush();
+    const selectBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent?.trim() === 'Select')!;
+    await act(async () => selectBtn.click());
+    await flush();
+    expect(postSpyA).toHaveBeenCalledWith(
+      { type: 'om:preview-mode', token: tokenA, pick: true },
+      PREVIEW_ORIGIN,
+    );
+    expect(postSpyA.mock.calls.every(([, targetOrigin]) => targetOrigin === PREVIEW_ORIGIN)).toBe(true);
+
+    // Spoofed origin or spoofed source must be rejected even with the valid bridge token.
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: iframeA!.contentWindow,
+        origin: 'https://evil.example',
+        data: { type: 'om:preview-console', token: tokenA, level: 'error', text: 'EvilOriginError' },
+      }));
+      window.dispatchEvent(new MessageEvent('message', {
+        source: window,
+        origin: PREVIEW_ORIGIN,
+        data: { type: 'om:preview-console', token: tokenA, level: 'error', text: 'WrongSourceError' },
+      }));
+      window.dispatchEvent(new MessageEvent('message', {
+        source: iframeA!.contentWindow,
+        origin: 'null',
+        data: { type: 'om:preview-console', token: tokenA, level: 'error', text: 'OpaqueOriginRejected' },
+      }));
+    });
+    await flush();
+
+    // Legitimate console error from PREVIEW_ORIGIN + iframeA.contentWindow + tokenA is accepted and sanitized.
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: iframeA!.contentWindow,
+        origin: PREVIEW_ORIGIN,
+        data: {
+          type: 'om:preview-console',
+          token: tokenA,
+          level: 'error',
+          text: `Failed to load resource: ${PREVIEW_ORIGIN}/motion-api/games/proj-game-a/play/~t/om_gpt_alpha.sig/assets/boss.png?omBridge=${tokenA}`,
+          url: `${PREVIEW_ORIGIN}/motion-api/games/proj-game-a/play/~t/om_gpt_alpha.sig/game.js?gpt=om_gpt_q`,
+          line: 42,
+          timestamp: 100,
+        },
+      }));
+    });
+    await flush();
+
+    const consoleBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Open console"]')!;
+    await act(async () => consoleBtn.click());
+    await flush();
+    const drawerTextA = container.querySelector('.om-sa-console-drawer')?.textContent ?? '';
+    expect(drawerTextA).toContain('Failed to load resource:');
+    expect(drawerTextA).not.toContain('EvilOriginError');
+    expect(drawerTextA).not.toContain('WrongSourceError');
+    expect(drawerTextA).not.toContain('OpaqueOriginRejected');
+    expect(drawerTextA).not.toContain('om_gpt_');
+    expect(drawerTextA).not.toContain(tokenA);
+
+    // Attach console errors -> carries projectId, artifactId, artifactKind, revision, and zero token leaks.
+    const attachErrorsBtn = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-console-drawer button')].find(
+      btn => btn.textContent?.includes('Attach errors'),
+    )!;
+    await act(async () => attachErrorsBtn.click());
+    await flush();
+
+    expect(onAttach).toHaveBeenCalledTimes(1);
+    const consoleAttachment = onAttach.mock.calls[0]![0] as SuperAgentResourceAttachment;
+    expect(consoleAttachment.annotation).toMatchObject({
+      mode: 'console',
+      artifactId: 'artifact-game-a',
+      artifactKind: 'game-project',
+      projectId: 'proj-game-a',
+      revision: 'rev-a1',
+      pageUrl: '/motion-api/games/proj-game-a/play/index.html',
+    });
+    const serializedConsoleAtt = JSON.stringify(consoleAttachment);
+    expect(serializedConsoleAtt).not.toContain('om_gpt_');
+    expect(serializedConsoleAtt).not.toContain('omBridge');
+    expect(serializedConsoleAtt).not.toContain('gpt=');
+    expect(serializedConsoleAtt).not.toContain('preview.opengame.test');
+    expect(consoleAttachment.annotation?.consoleErrors?.[0]).toContain('/motion-api/games/proj-game-a/play/game.js:42');
+
+    // Switch to Game B -> token rotates, Game A console does not leak, late Game A messages with tokenA are dropped.
+    await renderPane({
+      artifacts: [gameA, gameB],
+      activeTabId: gameB.id,
+      onAttachBrowserAnnotation: onAttach,
+    });
+    await flush(6);
+
+    const iframeB = container.querySelector<HTMLIFrameElement>('iframe[title="Game Beta"]');
+    expect(iframeB).toBeTruthy();
+    const tokenB = new URL(iframeB!.getAttribute('src')!).searchParams.get('omBridge')!;
+    expect(tokenB).toBeTruthy();
+    expect(tokenB).not.toBe(tokenA);
+    expect(container.querySelector('.om-sa-console-drawer')?.textContent ?? '').not.toContain('Failed to load resource:');
+
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: iframeB!.contentWindow,
+        origin: PREVIEW_ORIGIN,
+        data: {
+          type: 'om:preview-console',
+          token: tokenA,
+          level: 'error',
+          text: 'StaleTokenFromGameA',
+        },
+      }));
+    });
+    await flush();
+    expect(container.querySelector('.om-sa-console-drawer')?.textContent ?? '').not.toContain('StaleTokenFromGameA');
+
+    // Reload Game B -> omBridge token rotates again even within the same tab.
+    const reloadBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Reload"]')!;
+    await act(async () => reloadBtn.click());
+    await flush(6);
+    const iframeBReloaded = container.querySelector<HTMLIFrameElement>('iframe[title="Game Beta"]')!;
+    const tokenBReloaded = new URL(iframeBReloaded.getAttribute('src')!).searchParams.get('omBridge')!;
+    expect(tokenBReloaded).toBeTruthy();
+    expect(tokenBReloaded).not.toBe(tokenB);
+
+    // Switch back to Game A -> Game A's isolated console history is preserved AND cached preview-url is reused
+    // (reloadKey > 0 on Game B must not force-refresh Game A on tab switch).
+    const previewUrlCallsBeforeReturn = fetchMock.mock.calls.filter(([input]) =>
+      String(input).includes('/games/proj-game-a/preview-url'),
+    ).length;
+    await renderPane({
+      artifacts: [gameA, gameB],
+      activeTabId: gameA.id,
+      onAttachBrowserAnnotation: onAttach,
+    });
+    await flush(6);
+    expect(container.querySelector('.om-sa-console-drawer')?.textContent ?? '').toContain('Failed to load resource:');
+    const previewUrlCallsAfterReturn = fetchMock.mock.calls.filter(([input]) =>
+      String(input).includes('/games/proj-game-a/preview-url'),
+    ).length;
+    expect(previewUrlCallsAfterReturn).toBe(previewUrlCallsBeforeReturn);
+
+    // Startup failure pages (503/404) run with `CSP: sandbox allow-scripts` (opaque origin `'null'`).
+    // Verify `opengame:startup` failure from `iframe.contentWindow` with `origin: 'null'` is accepted
+    // while a forged origin is rejected.
+    const iframeAReturn = container.querySelector<HTMLIFrameElement>('iframe[title="Game Alpha"]')!;
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: iframeAReturn.contentWindow,
+        origin: 'https://evil.example',
+        data: { type: 'opengame:startup', state: 'failed' },
+      }));
+    });
+    await flush();
+    expect(container.textContent).not.toContain('This game could not be loaded.');
+
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: iframeAReturn.contentWindow,
+        origin: 'null',
+        data: { type: 'opengame:startup', state: 'failed' },
+      }));
+    });
+    await flush();
+    expect(container.textContent).toContain('This game could not be loaded.');
+  });
+
+  it('redacts tokens across picked annotations, canvas screenshots, and preview-snapshot fallback cleanPath with revision metadata', async () => {
+    const gameA = makeGameArtifact('artifact-game-a', 'proj-game-a', 'Game Alpha', 'rev-a9');
+    const onAttach = vi.fn();
+    const snapshotBodies: Array<{ path?: string }> = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/games/proj-game-a/preview-url')) {
+          return new Response(
+            JSON.stringify({
+              url: `${PREVIEW_ORIGIN}/motion-api/games/proj-game-a/play/~t/om_gpt_secret9.sig/index.html?rev=rev-a9`,
+              expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (url.includes('/games/proj-game-a/card')) {
+          return new Response(JSON.stringify({ id: 'proj-game-a', title: 'Game Alpha', source: 'mine', status: 'ready' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.includes('/annotations') && init?.method === 'POST') {
+          return new Response(
+            JSON.stringify({
+              id: 'shot-sc4',
+              screenshotUrl: '/cloud-api/super-agent/chats/chat-sc4/annotations/shot-sc4.png',
+              screenshotPath: '/tmp/shot-sc4.png',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (url.includes('/preview-snapshot') && init?.method === 'POST') {
+          snapshotBodies.push(JSON.parse(String(init.body || '{}')) as { path?: string });
+          return new Response(JSON.stringify({ dataUrl: TINY_PNG_DATA_URL }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+      }),
+    );
+
+    await renderPane({
+      artifacts: [gameA],
+      activeTabId: gameA.id,
+      onAttachBrowserAnnotation: onAttach,
+    });
+    await flush(6);
+
+    const iframe = container.querySelector<HTMLIFrameElement>('iframe[title="Game Alpha"]')!;
+    const token = new URL(iframe.getAttribute('src')!).searchParams.get('omBridge')!;
+
+    // Intercept outgoing om:preview-capture: first call returns canvas PNG, second call returns null to exercise snapshot fallback.
+    let captureCalls = 0;
+    const postSpy = vi.spyOn(iframe.contentWindow!, 'postMessage').mockImplementation((message: unknown, targetOrigin?: string) => {
+      const msg = message as { type?: string; requestId?: string; token?: string };
+      if (msg?.type === 'om:preview-capture' && msg.requestId) {
+        expect(targetOrigin).toBe(PREVIEW_ORIGIN);
+        expect(msg.token).toBe(token);
+        captureCalls += 1;
+        const dataUrl = captureCalls === 1 ? TINY_PNG_DATA_URL : null;
+        window.dispatchEvent(new MessageEvent('message', {
+          source: iframe.contentWindow,
+          origin: PREVIEW_ORIGIN,
+          data: { type: 'om:preview-capture-result', token, requestId: msg.requestId, dataUrl, width: 640, height: 360 },
+        }));
+      }
+    });
+
+    // 1. Open Annotate mode, pick an element carrying a raw tokenized pageUrl, and attach.
+    const annotBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Annotate elements, regions, and drawings"]')!;
+    await act(async () => annotBtn.click());
+    await flush();
+
+    const selectBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent?.trim() === 'Select')!;
+    await act(async () => selectBtn.click());
+    await flush();
+
+    const frameEl = container.querySelector<HTMLElement>('.om-sa-iframe-frame')!;
+    const overlay = container.querySelector<HTMLElement>('.om-sa-annot-layer')!;
+    frameEl.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 360, right: 640, bottom: 360, x: 0, y: 0, toJSON: () => ({}) });
+    overlay.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 360, right: 640, bottom: 360, x: 0, y: 0, toJSON: () => ({}) });
+
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: iframe.contentWindow,
+        origin: PREVIEW_ORIGIN,
+        data: {
+          type: 'om:preview-pick',
+          token,
+          element: {
+            tagName: 'button',
+            selector: '#start-btn',
+            label: `Start om_gpt_lbl9.sig-`,
+            text: `Asset ${PREVIEW_ORIGIN}/motion-api/games/proj-game-a/play/~t/om_gpt_txt9.sig-/hero.png`,
+            htmlPreview: `<button id="start-btn" data-src="${PREVIEW_ORIGIN}/motion-api/games/proj-game-a/play/~t/om_gpt_html9.sig-/hero.png?omBridge=${token}">Start</button>`,
+            styles: {
+              display: 'inline-block',
+              backgroundImage: `url("${PREVIEW_ORIGIN}/motion-api/games/proj-game-a/play/~t/om_gpt_css9.sig-/bg.png")`,
+            },
+            rect: { x: 20, y: 20, width: 120, height: 40 },
+            viewport: { width: 640, height: 360 },
+            pageUrl: `${PREVIEW_ORIGIN}/motion-api/games/proj-game-a/play/~t/om_gpt_secret9.sig-/index.html?rev=rev-a9&omBridge=${token}&gpt=om_gpt_q`,
+            sourceFile: `${PREVIEW_ORIGIN}/motion-api/games/proj-game-a/play/~t/om_gpt_src9.sig-/src/Start.tsx`,
+          },
+          viewport: { width: 640, height: 360 },
+          rect: { x: 20, y: 20, width: 120, height: 40 },
+        },
+      }));
+    });
+    await flush();
+
+    const noteInput = container.querySelector<HTMLInputElement>('.om-sa-annot-input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(noteInput, 'Make start button brighter');
+      noteInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const attachBtn = container.querySelector<HTMLButtonElement>('.om-sa-annot-attach-btn')!;
+    await act(async () => attachBtn.click());
+    await flush(6);
+
+    expect(onAttach).toHaveBeenCalledTimes(1);
+    const pickAttachment = onAttach.mock.calls[0]![0] as SuperAgentResourceAttachment;
+    expect(pickAttachment.annotation).toMatchObject({
+      mode: 'select',
+      artifactId: 'artifact-game-a',
+      artifactKind: 'game-project',
+      projectId: 'proj-game-a',
+      revision: 'rev-a9',
+      pageUrl: '/motion-api/games/proj-game-a/play/index.html?rev=rev-a9',
+      screenshotUrl: '/cloud-api/super-agent/chats/chat-sc4/annotations/shot-sc4.png',
+    });
+    expect(pickAttachment.annotation?.element?.pageUrl).toBe('/motion-api/games/proj-game-a/play/index.html?rev=rev-a9');
+    expect(JSON.stringify(pickAttachment)).not.toMatch(/om_gpt_|omBridge|gpt=|preview\.opengame\.test/);
+
+    // 2. Capture Screenshot button triggers canvas capture (returns null on call #2) -> snapshot fallback receives sanitized cleanPath.
+    const captureBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Capture screenshot to chat"]')!;
+    await act(async () => captureBtn.click());
+    await flush(6);
+
+    expect(snapshotBodies).toHaveLength(1);
+    expect(snapshotBodies[0]?.path).toBe('/motion-api/games/proj-game-a/play/index.html');
+    expect(onAttach).toHaveBeenCalledTimes(2);
+    const shotAttachment = onAttach.mock.calls[1]![0] as SuperAgentResourceAttachment;
+    expect(shotAttachment.annotation).toMatchObject({
+      mode: 'screenshot',
+      artifactId: 'artifact-game-a',
+      artifactKind: 'game-project',
+      projectId: 'proj-game-a',
+      revision: 'rev-a9',
+      pageUrl: '/motion-api/games/proj-game-a/play/index.html',
+    });
+    expect(JSON.stringify(shotAttachment)).not.toMatch(/om_gpt_|omBridge|gpt=|preview\.opengame\.test/);
+    expect(postSpy).toHaveBeenCalled();
+  });
+});

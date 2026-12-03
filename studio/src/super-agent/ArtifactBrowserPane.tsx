@@ -34,6 +34,7 @@ import {
   type SuperAgentArtifactKind,
   type SuperAgentResourceAttachment,
 } from '../../../shared/super-agent';
+import { sanitizePreviewBridgeText } from '../../../shared/preview-bridge';
 import { OpenDesignLoadingMark } from '../components/ui/OpenDesignLoadingMark';
 import { Popover } from '../components/ui/Popover';
 import { MenuPanel } from '../components/ui/MenuPanel';
@@ -66,10 +67,14 @@ import {
   playableUrl,
   rememberInstruction,
   resolveGameFrameUrl,
+  sanitizeGamePickedElement,
+  sanitizeGamePreviewPageUrl,
+  sanitizeGamePreviewText,
   storedInstruction,
   type GameSearchProjectItem,
   type GameSearchTemplateItem,
 } from '../motion/game/gameCatalog';
+import { isolatedPreviewOrigin } from '../player/lib/previewLease';
 import {
   clampVolume,
   readGameAudioPref,
@@ -491,9 +496,29 @@ function ProjectPreviewCodeView({
   const [startup, setStartup] = useState<{ frame: string; state: 'loading' | 'ready' | 'failed' } | null>(null);
   const startupState = startup?.frame === frameIdentity ? startup.state : undefined;
   useEffect(() => {
-    if (!hasFrameSource || (!previewUrl.startsWith('/motion-api/games/') && !isIsolatedGameFrame(previewUrl))) return;
+    if (
+      !hasFrameSource
+      || (!previewUrl.startsWith('/motion-api/games/')
+        && !previewUrl.startsWith('/cloud-api/games/')
+        && !isIsolatedGameFrame(previewUrl))
+    ) {
+      return;
+    }
+    const expectedOrigin = isIsolatedGameFrame(previewUrl)
+      ? (() => {
+          try {
+            return new URL(previewUrl, window.location.href).origin;
+          } catch {
+            return null;
+          }
+        })()
+      : null;
     const onStartup = (event: MessageEvent) => {
       if (!effectiveIframeRef.current || event.source !== effectiveIframeRef.current.contentWindow || event.data?.type !== 'opengame:startup') return;
+      // Startup failure responses (503/404) use `CSP: sandbox allow-scripts` without `allow-same-origin`,
+      // resulting in opaque origin `'null'`. Permit `'null'` alongside the exact isolated origin while
+      // keeping `event.source` strictly bound to this iframe's `contentWindow`.
+      if (expectedOrigin && event.origin && event.origin !== 'null' && event.origin !== expectedOrigin) return;
       const state = event.data.state;
       if (state === 'loading' || state === 'ready' || state === 'failed') setStartup({ frame: frameIdentity, state });
     };
@@ -879,7 +904,19 @@ function PreviewConsoleDrawer({
   );
 }
 
+function generatePreviewBridgeToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    return `omb_${hex}`;
+  }
+  return `omb_${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
+}
+
 function useIframePreviewBridge({
+  artifactId,
+  reloadKey = 0,
   enabled,
   pickEnabled,
   rawPreviewPath,
@@ -888,6 +925,8 @@ function useIframePreviewBridge({
   onConsoleEntry,
   captureRef,
 }: {
+  artifactId?: string;
+  reloadKey?: number;
   enabled: boolean;
   pickEnabled: boolean;
   rawPreviewPath: string;
@@ -898,31 +937,64 @@ function useIframePreviewBridge({
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const bridgeTokenRef = useRef(`omb_${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`);
+  // Rotate the bridge token whenever the active artifact or reload generation changes so late
+  // postMessages from an unloading iframe cannot leak into another artifact's state or console.
+  const bridgeToken = useMemo(() => generatePreviewBridgeToken(), [artifactId, reloadKey]);
+  const bridgeTokenRef = useRef(bridgeToken);
+  bridgeTokenRef.current = bridgeToken;
   const [pickedElement, setPickedElement] = useState<BrowserPickedElement | null>(null);
   const onConsoleEntryRef = useRef(onConsoleEntry);
   onConsoleEntryRef.current = onConsoleEntry;
   const captureResolversRef = useRef<Map<string, (dataUrl: string | null) => void>>(new Map());
   const consoleSeqRef = useRef(0);
 
+  const expectedOrigin = useMemo(() => {
+    if (!rawPreviewPath || !isIsolatedGameFrame(rawPreviewPath)) return null;
+    try {
+      return new URL(rawPreviewPath, window.location.href).origin;
+    } catch {
+      return null;
+    }
+  }, [rawPreviewPath]);
+  const postTargetOrigin = expectedOrigin ?? '*';
+
+  const matchesEvent = useCallback((event: MessageEvent): boolean => {
+    const iframeWindow = iframeRef.current?.contentWindow;
+    if (!iframeWindow || event.source !== iframeWindow) return false;
+    if (expectedOrigin) {
+      return event.origin === expectedOrigin;
+    }
+    // Non-isolated sandboxes omit `allow-same-origin` and post from an opaque `'null'` origin
+    // (while same-origin unsandboxed frames use `window.location.origin` and synthetic DOM events default to `''`).
+    return event.origin === 'null' || event.origin === window.location.origin || event.origin === '';
+  }, [expectedOrigin]);
+
   const bridgedPreviewUrl = useMemo(() => {
     if (!rawPreviewPath) return '';
     const sep = rawPreviewPath.includes('?') ? '&' : '?';
-    return `${rawPreviewPath}${sep}omBridge=${encodeURIComponent(bridgeTokenRef.current)}`;
-  }, [rawPreviewPath]);
+    return `${rawPreviewPath}${sep}omBridge=${encodeURIComponent(bridgeToken)}`;
+  }, [rawPreviewPath, bridgeToken]);
 
   const syncPickMode = useCallback(() => {
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
     const msg = { type: 'om:preview-mode', token: bridgeTokenRef.current, pick: enabled && pickEnabled };
     try {
-      win.postMessage(msg, '*');
+      win.postMessage(msg, postTargetOrigin);
     } catch { /* ignore detached frame */ }
-  }, [enabled, pickEnabled]);
+  }, [enabled, pickEnabled, postTargetOrigin]);
 
   useEffect(() => {
     syncPickMode();
-  }, [syncPickMode]);
+  }, [syncPickMode, bridgeToken]);
+
+  useEffect(() => {
+    setPickedElement(null);
+    for (const resolve of captureResolversRef.current.values()) {
+      resolve(null);
+    }
+    captureResolversRef.current.clear();
+  }, [bridgeToken]);
 
   useEffect(() => {
     if (!pickEnabled) setPickedElement(null);
@@ -930,6 +1002,7 @@ function useIframePreviewBridge({
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (!matchesEvent(event)) return;
       const msg = event.data;
       if (!msg || typeof msg !== 'object' || msg.token !== bridgeTokenRef.current) return;
 
@@ -943,7 +1016,8 @@ function useIframePreviewBridge({
         const selector = String(raw.selector || tagName);
         const rawText = typeof raw.text === 'string' ? raw.text : undefined;
         const classes = Array.isArray(raw.classes) ? raw.classes.map(String) : undefined;
-        setPickedElement({
+        const rawPageUrl = typeof raw.pageUrl === 'string' && raw.pageUrl ? raw.pageUrl : rawPreviewPath;
+        setPickedElement(sanitizeGamePickedElement({
           tagName,
           selector,
           ...(typeof raw.id === 'string' && raw.id ? { id: raw.id } : typeof raw.elementId === 'string' && raw.elementId ? { id: raw.elementId } : {}),
@@ -962,23 +1036,24 @@ function useIframePreviewBridge({
             width: Math.max(1, Math.round(vpObj?.width ?? frameRef.current?.clientWidth ?? 1280)),
             height: Math.max(1, Math.round(vpObj?.height ?? frameRef.current?.clientHeight ?? 800)),
           },
-          pageUrl: typeof raw.pageUrl === 'string' && raw.pageUrl ? raw.pageUrl : rawPreviewPath,
+          pageUrl: rawPageUrl,
           pageTitle: typeof raw.pageTitle === 'string' && raw.pageTitle ? raw.pageTitle : pageTitle,
           ...(typeof raw.componentName === 'string' && raw.componentName ? { componentName: raw.componentName } : {}),
           ...(typeof raw.sourceFile === 'string' && raw.sourceFile ? { sourceFile: raw.sourceFile } : {}),
           ...(typeof raw.sourceLine === 'number' ? { sourceLine: raw.sourceLine } : {}),
           ...(typeof raw.sourceColumn === 'number' ? { sourceColumn: raw.sourceColumn } : {}),
-        });
+        }));
         return;
       }
 
       if (msg.type === 'om:preview-console' && typeof msg.text === 'string') {
         const level = msg.level === 'warn' ? 'warn' : msg.level === 'log' ? 'log' : 'error';
+        const cleanUrl = typeof msg.url === 'string' && msg.url ? sanitizeGamePreviewPageUrl(msg.url) : undefined;
         onConsoleEntryRef.current({
           id: `pv-${++consoleSeqRef.current}-${Date.now()}`,
           level,
-          text: msg.text.slice(0, 600),
-          ...(typeof msg.url === 'string' ? { url: msg.url } : {}),
+          text: sanitizePreviewBridgeText(msg.text, isolatedPreviewOrigin()).slice(0, 600),
+          ...(cleanUrl ? { url: cleanUrl } : {}),
           ...(typeof msg.line === 'number' ? { line: msg.line } : {}),
           timestamp: typeof msg.timestamp === 'number' ? msg.timestamp : Date.now(),
         });
@@ -996,7 +1071,7 @@ function useIframePreviewBridge({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [rawPreviewPath, pageTitle]);
+  }, [matchesEvent, rawPreviewPath, pageTitle]);
 
   const captureCanvasOrSnapshot = useCallback(async (): Promise<string | null> => {
     const win = iframeRef.current?.contentWindow;
@@ -1012,7 +1087,7 @@ function useIframePreviewBridge({
           resolve(dataUrl);
         });
         try {
-          win.postMessage({ type: 'om:preview-capture', token: bridgeTokenRef.current, requestId }, '*');
+          win.postMessage({ type: 'om:preview-capture', token: bridgeTokenRef.current, requestId }, postTargetOrigin);
         } catch {
           clearTimeout(timer);
           captureResolversRef.current.delete(requestId);
@@ -1023,7 +1098,16 @@ function useIframePreviewBridge({
     }
 
     if (chatId && rawPreviewPath) {
-      const cleanPath = rawPreviewPath.split('?')[0];
+      // Strip isolated origin, signed preview token path segments, and query params so server-side
+      // snapshot endpoints receive a canonical relative `/motion-api/games/:id/play/...` path.
+      const sanitizedPath = sanitizeGamePreviewPageUrl(rawPreviewPath);
+      const cleanPath = (() => {
+        try {
+          return new URL(sanitizedPath, window.location.href).pathname;
+        } catch {
+          return sanitizedPath.split('?')[0];
+        }
+      })();
       const w = Math.max(240, Math.round(frameRef.current?.clientWidth ?? 1280));
       const h = Math.max(240, Math.round(frameRef.current?.clientHeight ?? 800));
       try {
@@ -1034,7 +1118,7 @@ function useIframePreviewBridge({
       }
     }
     return null;
-  }, [chatId, rawPreviewPath]);
+  }, [chatId, rawPreviewPath, postTargetOrigin]);
 
   useEffect(() => {
     if (!captureRef) return;
@@ -1065,7 +1149,10 @@ function useIframePreviewBridge({
   return {
     frameRef,
     iframeRef,
-    bridgeToken: bridgeTokenRef.current,
+    bridgeToken,
+    expectedOrigin,
+    postTargetOrigin,
+    matchesEvent,
     bridgedPreviewUrl,
     pickedElement,
     syncPickMode,
@@ -1323,7 +1410,9 @@ function GameProjectArtifactView({
           multiplayer: bundledMatch?.multiplayer === true,
           orientation: bundledMatch?.orientation,
         });
-        if (bundledMatch && !trialPublication) {
+        // Keep single-file templates on the isolated cloud preview origin when configured instead
+        // of downgrading to a same-origin blob: URL (which would bypass PREVIEW_PUBLIC_ORIGIN and omBridge).
+        if (bundledMatch && !trialPublication && !isolatedPreviewOrigin()) {
           void playableUrl(bundledMatch).then(next => {
             if (cancelled) {
               if (next.startsWith('blob:')) URL.revokeObjectURL(next);
@@ -1421,30 +1510,57 @@ function GameProjectArtifactView({
     }
     return artifact.url || '';
   }, [bundledBlobUrl, projectId, previewPublication, artifact.url, effectiveRevision, artifact.presentedAt, reloadKey]);
+  const isCloudMode = useCloudDisklessMode();
   const [isolatedPreview, setIsolatedPreview] = useState<{ original: string; url: string }>();
-  const resolveTrialPreview = Boolean(
+  const resolveIsolatedPreview = Boolean(
     projectId
     && !bundledBlobUrl
     && !isDraftOrFailed
     && !isBuilding
     && !isMultiplayer
-    && isTrial
+    && (isTrial || isCloudMode || Boolean(isolatedPreviewOrigin()))
     && !trialActionRail,
   );
+  const lastResolvedReloadKeyRef = useRef(reloadKey);
   useEffect(() => {
-    if (!resolveTrialPreview) return;
+    const forceRefresh = reloadKey !== lastResolvedReloadKeyRef.current;
+    lastResolvedReloadKeyRef.current = reloadKey;
+    if (!resolveIsolatedPreview) return;
     let live = true;
-    void resolveGameFrameUrl(projectId, defaultPreviewUrl).then(url => {
+    const useCloudParams = isCloudMode || Boolean(isolatedPreviewOrigin());
+    void resolveGameFrameUrl(
+      projectId,
+      defaultPreviewUrl,
+      useCloudParams
+        ? {
+            ...(effectiveRevision && !previewPublication ? { rev: effectiveRevision } : {}),
+            kind: previewPublication ? 'template' : (isTrial ? 'template' : 'project'),
+            ...(previewPublication ? { templatePublicationId: previewPublication } : {}),
+            ...(forceRefresh ? { forceRefresh: true } : {}),
+          }
+        : undefined,
+    ).then(url => {
       if (live) setIsolatedPreview({ original: defaultPreviewUrl, url });
     });
     return () => { live = false; };
-  }, [projectId, defaultPreviewUrl, resolveTrialPreview]);
-  const awaitingTrialPreview = resolveTrialPreview && isolatedPreview?.original !== defaultPreviewUrl;
+  }, [
+    projectId,
+    defaultPreviewUrl,
+    resolveIsolatedPreview,
+    effectiveRevision,
+    previewPublication,
+    isCloudMode,
+    isTrial,
+    reloadKey,
+  ]);
+  const awaitingTrialPreview = resolveIsolatedPreview && isolatedPreview?.original !== defaultPreviewUrl;
   const previewUrl = isolatedPreview?.original === defaultPreviewUrl ? isolatedPreview.url : defaultPreviewUrl;
 
   const effectiveMode: 'preview' | 'code' = !isTrial && projectId && mode === 'code' ? 'code' : 'preview';
   const canUsePreviewBridge = !isTrial && Boolean(projectId) && !bundledBlobUrl;
   const bridge = useIframePreviewBridge({
+    artifactId: artifact.id,
+    reloadKey,
     enabled: canUsePreviewBridge && !isDraftOrFailed && !isBuilding && mode === 'preview' && Boolean(previewUrl),
     pickEnabled: canUsePreviewBridge && annotateActive && mode === 'preview' && annotTool === 'select',
     rawPreviewPath: previewUrl,
@@ -1515,9 +1631,12 @@ function GameProjectArtifactView({
     const win = bridge.iframeRef.current?.contentWindow;
     if (!win) return;
     try {
-      win.postMessage({ type: 'om:preview-audio', token: bridge.bridgeToken, muted: audioMuted, volume: audioVolume }, '*');
+      win.postMessage(
+        { type: 'om:preview-audio', token: bridge.bridgeToken, muted: audioMuted, volume: audioVolume },
+        bridge.postTargetOrigin,
+      );
     } catch { /* ignore detached frame */ }
-  }, [audioMuted, audioVolume, bridge.bridgeToken, bridge.iframeRef]);
+  }, [audioMuted, audioVolume, bridge.bridgeToken, bridge.iframeRef, bridge.postTargetOrigin]);
 
   useEffect(() => {
     if (effectiveMode !== 'preview' || isExternalGame) return;
@@ -1527,14 +1646,15 @@ function GameProjectArtifactView({
   useEffect(() => {
     if (effectiveMode !== 'preview' || isExternalGame) return;
     const onMessage = (event: MessageEvent) => {
-      if (!bridge.iframeRef.current || event.source !== bridge.iframeRef.current.contentWindow) return;
-      if (event.data?.type === 'om:audio-guard-ready') {
-        syncAudioState();
-      }
+      if (!bridge.matchesEvent(event)) return;
+      const data = event.data as { type?: unknown; token?: unknown } | null;
+      if (data?.type !== 'om:audio-guard-ready') return;
+      if (canUsePreviewBridge && typeof data.token === 'string' && data.token !== bridge.bridgeToken) return;
+      syncAudioState();
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [effectiveMode, isExternalGame, bridge.iframeRef, syncAudioState]);
+  }, [effectiveMode, isExternalGame, canUsePreviewBridge, bridge.bridgeToken, bridge.matchesEvent, syncAudioState]);
 
   const resolvedFeedGame = trialActionRail?.game
     ?? matchCurrentFeedGame(artifact, gameFeed?.currentGame) ?? gameMeta;
@@ -1567,10 +1687,10 @@ function GameProjectArtifactView({
       }
     };
     const onBridgeMessage = (event: MessageEvent) => {
-      const iframeWindow = bridge.iframeRef.current?.contentWindow;
-      if (!iframeWindow || event.source !== iframeWindow) return;
-      const data = event.data as { type?: unknown } | null;
+      if (!bridge.matchesEvent(event)) return;
+      const data = event.data as { type?: unknown; token?: unknown } | null;
       if (data && data.type === 'om:preview-user-interacted') {
+        if (canUsePreviewBridge && typeof data.token === 'string' && data.token !== bridge.bridgeToken) return;
         markUserInteracted();
       }
     };
@@ -1585,7 +1705,7 @@ function GameProjectArtifactView({
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('message', onBridgeMessage);
     };
-  }, [effectiveMode, isBuilding, artifact.id, bridge.iframeRef, bridge.frameRef, markUserInteracted]);
+  }, [effectiveMode, isBuilding, artifact.id, canUsePreviewBridge, bridge.bridgeToken, bridge.matchesEvent, bridge.iframeRef, bridge.frameRef, markUserInteracted]);
 
   useEffect(() => {
     if (effectiveMode === 'preview' && !annotateActive) {
@@ -1807,11 +1927,12 @@ function GameProjectArtifactView({
       ) : annotateActive && Boolean(projectId) && effectiveMode === 'preview' ? (
         <BrowserAnnotationOverlay
           mode="game-iframe"
-          pageUrl={previewUrl}
+          pageUrl={sanitizeGamePreviewPageUrl(previewUrl)}
           pageTitle={artifact.title}
           artifactId={artifact.id}
           artifactKind={artifact.kind}
           projectId={projectId || undefined}
+          revision={effectiveRevision || artifact.revision || undefined}
           canSelectElement
           externalPickedElement={bridge.pickedElement}
           onToolChange={onToolChange}
@@ -2539,7 +2660,7 @@ export function ArtifactBrowserPane({
   const [browserMenuOpen, setBrowserMenuOpen] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [consoleFilter, setConsoleFilter] = useState<PreviewConsoleFilter>('all');
-  const [consoleEntries, setConsoleEntries] = useState<BrowserConsoleEntry[]>([]);
+  const [consoleEntriesByArtifact, setConsoleEntriesByArtifact] = useState<Record<string, BrowserConsoleEntry[]>>({});
   const [capturingScreenshot, setCapturingScreenshot] = useState(false);
   const [compactToolbar, setCompactToolbar] = useState(false);
   const viewerRef = useRef<HTMLElement>(null);
@@ -2565,6 +2686,7 @@ export function ArtifactBrowserPane({
   const activeArtifact = showNewTab
     ? null
     : openTabs.find(item => item.id === activeTabId) ?? openTabs.at(-1) ?? null;
+  const consoleEntries = activeArtifact ? (consoleEntriesByArtifact[activeArtifact.id] ?? []) : [];
   const activeGameProjectId = activeArtifact?.kind === 'game-project' ? activeArtifact.projectId : undefined;
   const catalogKey = JSON.stringify([chatId, activeArtifact?.id, activeArtifact?.presentedAt, activeArtifact?.catalogQuery, activeArtifact?.catalogDimension]);
   const currentCatalog = catalogSearch?.key === catalogKey ? catalogSearch : {
@@ -2644,7 +2766,6 @@ export function ArtifactBrowserPane({
       setViewModeMenuOpen(false);
       setDeviceMenuOpen(false);
       setBrowserMenuOpen(false);
-      setConsoleEntries([]);
       setConsoleFilter('all');
       setGameFrameBackgroundLoading(false);
       setMotionSnapshot(null);
@@ -2755,6 +2876,15 @@ export function ArtifactBrowserPane({
       }
       return next;
     });
+    setConsoleEntriesByArtifact(prev => {
+      const keys = Object.keys(prev);
+      if (!keys.some(id => !validIds.has(id))) return prev;
+      const next: Record<string, BrowserConsoleEntry[]> = {};
+      for (const key of keys) {
+        if (validIds.has(key)) next[key] = prev[key];
+      }
+      return next;
+    });
   }, [artifacts]);
 
   useEffect(() => {
@@ -2810,9 +2940,17 @@ export function ArtifactBrowserPane({
     ? (webState?.errorCount ?? consoleEntries.filter(e => e.level === 'error' || e.level === 'network').length)
     : consoleEntries.filter(e => e.level === 'error' || e.level === 'network').length;
 
-  const pushPreviewConsoleEntry = useCallback((entry: BrowserConsoleEntry) => {
-    setConsoleEntries(prev => [...prev.slice(-79), entry]);
+  const pushPreviewConsoleEntryForArtifact = useCallback((targetArtifactId: string, entry: BrowserConsoleEntry) => {
+    setConsoleEntriesByArtifact(prev => ({
+      ...prev,
+      [targetArtifactId]: [...(prev[targetArtifactId] ?? []).slice(-79), entry],
+    }));
   }, []);
+  const activeArtifactIdForConsole = activeArtifact?.id ?? null;
+  const pushActivePreviewConsoleEntry = useCallback((entry: BrowserConsoleEntry) => {
+    if (!activeArtifactIdForConsole) return;
+    pushPreviewConsoleEntryForArtifact(activeArtifactIdForConsole, entry);
+  }, [activeArtifactIdForConsole, pushPreviewConsoleEntryForArtifact]);
 
   const getWebContentBounds = useCallback((): AnnotationContentBounds | null => {
     const img = webRef.current?.getRenderedImage();
@@ -2865,10 +3003,20 @@ export function ArtifactBrowserPane({
       // Some games cannot be captured (the cloud has no browser to take the picture): say what is sent instead.
       onNotify?.(t('The screenshot could not be taken, so only your selection and note are sent.'), 'info');
     }
-    const labelPart = payload.comment
-      ? payload.comment.slice(0, 48)
-      : payload.element
-        ? (payload.element.componentName || payload.element.selector)
+    const safePageUrl = sanitizeGamePreviewPageUrl(payload.pageUrl);
+    const safePageTitle = payload.pageTitle ? sanitizeGamePreviewText(payload.pageTitle) : undefined;
+    const safeComment = payload.comment ? sanitizeGamePreviewText(payload.comment) : undefined;
+    const safeElement = payload.element
+      ? sanitizeGamePickedElement(payload.element)
+      : undefined;
+    const resolvedArtifactId = payload.artifactId || activeArtifact?.id;
+    const resolvedArtifactKind = payload.artifactKind || activeArtifact?.kind;
+    const resolvedProjectId = payload.projectId || activeArtifact?.projectId;
+    const resolvedRevision = payload.revision || activeArtifact?.playableRevision || activeArtifact?.revision;
+    const labelPart = safeComment
+      ? safeComment.slice(0, 48)
+      : safeElement
+        ? (safeElement.componentName || safeElement.selector)
         : payload.region
           ? `${payload.region.width}×${payload.region.height}`
           : t('Draw annotation');
@@ -2876,28 +3024,40 @@ export function ArtifactBrowserPane({
       id: `annot-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       kind: 'browser-annotation',
       title: labelPart,
-      subtitle: payload.element?.selector || payload.pageTitle || payload.pageUrl,
+      subtitle: safeElement?.selector || safePageTitle || safePageUrl,
       ...(screenshotUrl ? { previewUrl: screenshotUrl } : {}),
       annotation: {
         mode: payload.mode,
-        pageUrl: payload.pageUrl,
-        ...(payload.pageTitle ? { pageTitle: payload.pageTitle } : {}),
-        ...(payload.comment ? { comment: payload.comment } : {}),
-        ...(payload.element ? { element: payload.element } : {}),
+        pageUrl: safePageUrl,
+        ...(safePageTitle ? { pageTitle: safePageTitle } : {}),
+        ...(safeComment ? { comment: safeComment } : {}),
+        ...(safeElement ? { element: safeElement } : {}),
         ...(payload.region ? { region: payload.region } : {}),
         ...(payload.viewport ? { viewport: payload.viewport } : {}),
         ...(typeof payload.strokeCount === 'number' ? { strokeCount: payload.strokeCount } : {}),
         ...(payload.strokeBounds ? { strokeBounds: payload.strokeBounds } : {}),
         ...(screenshotUrl ? { screenshotUrl } : {}),
         ...(screenshotPath ? { screenshotPath } : {}),
-        ...(payload.artifactId ? { artifactId: payload.artifactId } : {}),
-        ...(payload.artifactKind ? { artifactKind: payload.artifactKind } : {}),
-        ...(payload.projectId ? { projectId: payload.projectId } : {}),
+        ...(resolvedArtifactId ? { artifactId: resolvedArtifactId } : {}),
+        ...(resolvedArtifactKind ? { artifactKind: resolvedArtifactKind } : {}),
+        ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),
+        ...(resolvedRevision ? { revision: resolvedRevision } : {}),
       },
     };
     onAttachBrowserAnnotation(attachment, sendImmediately);
     setAnnotateActive(false);
-  }, [onAttachBrowserAnnotation, onNotify, chatId, effectivePreviewBrowserSessionId, t]);
+  }, [
+    onAttachBrowserAnnotation,
+    onNotify,
+    chatId,
+    effectivePreviewBrowserSessionId,
+    activeArtifact?.id,
+    activeArtifact?.kind,
+    activeArtifact?.projectId,
+    activeArtifact?.playableRevision,
+    activeArtifact?.revision,
+    t,
+  ]);
 
   const handleCaptureScreenshot = async () => {
     if (!activeArtifact || capturingScreenshot || !onAttachBrowserAnnotation) return;
@@ -2924,22 +3084,26 @@ export function ArtifactBrowserPane({
       const uploaded = await uploadSuperAgentAnnotationImage(chatId, dataUrl, effectivePreviewBrowserSessionId);
       const screenshotUrl = uploaded.screenshotUrl;
       const screenshotPath = uploaded.screenshotPath;
+      const safePageUrl = sanitizeGamePreviewPageUrl(pageUrl);
+      const safePageTitle = pageTitle ? sanitizeGamePreviewText(pageTitle) : undefined;
+      const resolvedRevision = activeArtifact.playableRevision || activeArtifact.revision;
       onAttachBrowserAnnotation({
         id: `shot-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         kind: 'browser-annotation',
-        title: pageTitle || t('Page screenshot'),
-        subtitle: pageUrl,
+        title: safePageTitle || t('Page screenshot'),
+        subtitle: safePageUrl,
         ...(screenshotUrl ? { previewUrl: screenshotUrl } : {}),
         annotation: {
           mode: 'screenshot',
-          pageUrl,
-          ...(pageTitle ? { pageTitle } : {}),
+          pageUrl: safePageUrl,
+          ...(safePageTitle ? { pageTitle: safePageTitle } : {}),
           viewport: vp,
           ...(screenshotUrl ? { screenshotUrl } : {}),
           ...(screenshotPath ? { screenshotPath } : {}),
           artifactId: activeArtifact.id,
           artifactKind: activeArtifact.kind,
           ...(activeArtifact.projectId ? { projectId: activeArtifact.projectId } : {}),
+          ...(resolvedRevision ? { revision: resolvedRevision } : {}),
         },
       }, false);
     } catch (err) {
@@ -2954,7 +3118,15 @@ export function ArtifactBrowserPane({
     const errs = consoleEntries.filter(e => e.level === 'error' || e.level === 'network');
     const sourceList = errs.length > 0 ? errs : consoleEntries;
     if (!sourceList.length) return;
-    const lines = sourceList.slice(-15).map(e => `[${e.level}] ${e.text}${e.url ? ` (${e.url}${typeof e.line === 'number' ? `:${e.line}` : ''})` : ''}`);
+    const lines = sourceList.slice(-15).map(e => {
+      const cleanText = sanitizePreviewBridgeText(e.text, isolatedPreviewOrigin());
+      const cleanUrl = e.url ? sanitizeGamePreviewPageUrl(e.url) : '';
+      return `[${e.level}] ${cleanText}${cleanUrl ? ` (${cleanUrl}${typeof e.line === 'number' ? `:${e.line}` : ''})` : ''}`;
+    });
+    const safePageUrl = sanitizeGamePreviewPageUrl(
+      webState?.url || activeArtifact.url || artifactCanonicalAddress(activeArtifact),
+    );
+    const resolvedRevision = activeArtifact.playableRevision || activeArtifact.revision;
     const attachmentTitle = errs.length > 0
       ? t('{count} console errors', { count: errs.length })
       : `${t('Console')} (${sourceList.length})`;
@@ -2962,23 +3134,26 @@ export function ArtifactBrowserPane({
       id: `console-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       kind: 'browser-annotation',
       title: attachmentTitle,
-      subtitle: webState?.url || activeArtifact.url || artifactCanonicalAddress(activeArtifact),
+      subtitle: safePageUrl,
       annotation: {
         mode: 'console',
-        pageUrl: webState?.url || activeArtifact.url || artifactCanonicalAddress(activeArtifact),
-        pageTitle: webState?.title || activeArtifact.title,
+        pageUrl: safePageUrl,
+        pageTitle: sanitizeGamePreviewText(webState?.title || activeArtifact.title),
         ...(sendImmediately ? { comment: t('Fix these runtime console/network errors from the preview.') } : {}),
         consoleErrors: lines,
         artifactId: activeArtifact.id,
         artifactKind: activeArtifact.kind,
         ...(activeArtifact.projectId ? { projectId: activeArtifact.projectId } : {}),
+        ...(resolvedRevision ? { revision: resolvedRevision } : {}),
       },
     }, sendImmediately);
   };
 
   const handleClearConsole = () => {
     if (activeArtifact?.kind === 'web') void webRef.current?.clearConsole();
-    else setConsoleEntries([]);
+    else if (activeArtifact) {
+      setConsoleEntriesByArtifact(prev => ({ ...prev, [activeArtifact.id]: [] }));
+    }
   };
 
   const handleBrowserCommand = async (
@@ -4880,7 +5055,7 @@ export function ArtifactBrowserPane({
                 setAnnotTool(nextTool);
               }}
               captureRef={previewCaptureRef}
-              onConsoleEntry={pushPreviewConsoleEntry}
+              onConsoleEntry={pushActivePreviewConsoleEntry}
               onAttachToChat={onAttachBrowserAnnotation}
               onAttachFile={filePath => {
                 const base = filePath.split('/').pop() || filePath;
@@ -4970,7 +5145,7 @@ export function ArtifactBrowserPane({
             annotateActive={supportsAnnotate && annotateActive}
             annotTool={annotTool}
             onToolChange={setAnnotTool}
-            onConsoleEntry={pushPreviewConsoleEntry}
+            onConsoleEntry={pushActivePreviewConsoleEntry}
             captureRef={previewCaptureRef}
             onSubmitAnnotation={handleSubmitBrowserAnnotation}
             onCloseAnnotate={() => setAnnotateActive(false)}
@@ -5039,8 +5214,10 @@ export function ArtifactBrowserPane({
                     interactive={!annotateActive}
                     fixedViewport={fixedViewport}
                     onState={handleWebState}
-                    onConsoleSnapshot={entries => setConsoleEntries(entries)}
-                    onConsoleEntry={pushPreviewConsoleEntry}
+                    onConsoleSnapshot={entries =>
+                      setConsoleEntriesByArtifact(prev => ({ ...prev, [activeArtifact.id]: entries }))
+                    }
+                    onConsoleEntry={pushActivePreviewConsoleEntry}
                   />
                 </Suspense>
               </div>

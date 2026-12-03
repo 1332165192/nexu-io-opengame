@@ -1,0 +1,212 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  clearGamePreviewOriginCache,
+  getCachedGameFrameUrl,
+  invalidateGamePreviewOriginCache,
+  isIsolatedGameFrame,
+  prefetchGameFrameUrl,
+  resolveGameFrameUrl,
+  sanitizeGamePreviewPageUrl,
+} from './gameCatalog';
+import { setCachedCloudDisklessMode } from '../../utils/cloudRuntime';
+
+function setPreviewOriginMeta(origin: string | null) {
+  document.head.querySelector('meta[name="openmotion-preview-origin"]')?.remove();
+  if (origin) {
+    const meta = document.createElement('meta');
+    meta.name = 'openmotion-preview-origin';
+    meta.content = origin;
+    document.head.appendChild(meta);
+  }
+}
+
+beforeEach(() => {
+  clearGamePreviewOriginCache();
+  setPreviewOriginMeta(null);
+  setCachedCloudDisklessMode(null);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  clearGamePreviewOriginCache();
+  setPreviewOriginMeta(null);
+  setCachedCloudDisklessMode(null);
+});
+
+describe('gameCatalog cloud isolated preview origin & revision cache', () => {
+  it('recognizes both local isolated preview origins and cloud PREVIEW_PUBLIC_ORIGIN meta', () => {
+    setPreviewOriginMeta('https://preview.opengame.test');
+    expect(isIsolatedGameFrame('https://preview.opengame.test/motion-api/games/foo/play/index.html')).toBe(true);
+    expect(isIsolatedGameFrame('https://preview.opengame.test/cloud-api/games/foo/play/~t/om_gpt_a.b/index.html')).toBe(true);
+    expect(isIsolatedGameFrame('http://opengame-preview-0123456789abcdef01234567.localhost:4173/api/games/foo/play/index.html')).toBe(true);
+    expect(isIsolatedGameFrame(`${window.location.origin}/motion-api/games/foo/play/index.html`)).toBe(false);
+    expect(isIsolatedGameFrame('https://preview.opengame.test/not-a-game-play-route')).toBe(false);
+    expect(isIsolatedGameFrame('https://untrusted.example.com/motion-api/games/foo/play/index.html')).toBe(false);
+  });
+
+  it('keys preview origin cache by (id, kind, rev), preserves signed token, refreshes expired entries, and supports invalidation', async () => {
+    setPreviewOriginMeta('https://preview.opengame.test');
+    let callCount = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      callCount += 1;
+      const urlStr = String(input);
+      const rev = new URL(urlStr, 'http://localhost').searchParams.get('rev') ?? 'v1';
+      const expiresAt =
+        callCount === 1
+          ? new Date(Date.now() + 10 * 60_000).toISOString()
+          : callCount === 2
+            ? new Date(Date.now() + 10_000).toISOString() // inside 60s refresh buffer -> treated as stale on next lookup
+            : new Date(Date.now() + 10 * 60_000).toISOString();
+      return new Response(
+        JSON.stringify({
+          url: `https://preview.opengame.test/motion-api/games/demo/play/~t/om_gpt_tok_${callCount}.sig/index.html?rev=${rev}`,
+          expiresAt,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const urlV1 = await resolveGameFrameUrl('demo', '/motion-api/games/demo/play/index.html?rev=v1&audioBridge=1&gpt=spoof', {
+      rev: 'v1',
+      kind: 'project',
+    });
+    expect(urlV1).toContain('/~t/om_gpt_tok_1.sig/index.html');
+    expect(urlV1).toContain('rev=v1');
+    expect(urlV1).toContain('audioBridge=1');
+    expect(urlV1).not.toContain('gpt=spoof');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const cachedV1 = getCachedGameFrameUrl('demo', '/motion-api/games/demo/play/index.html?rev=v1&r=2', 'v1', 'project');
+    expect(cachedV1).toContain('/~t/om_gpt_tok_1.sig/index.html');
+    expect(cachedV1).toContain('r=2');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const urlV2 = await resolveGameFrameUrl('demo', '/motion-api/games/demo/play/index.html?rev=v2&audioBridge=1', {
+      rev: 'v2',
+      kind: 'project',
+    });
+    expect(urlV2).toContain('/~t/om_gpt_tok_2.sig/index.html');
+    expect(urlV2).toContain('rev=v2');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const refreshedV2 = await resolveGameFrameUrl('demo', '/motion-api/games/demo/play/index.html?rev=v2', {
+      rev: 'v2',
+      kind: 'project',
+    });
+    expect(refreshedV2).toContain('/~t/om_gpt_tok_3.sig/index.html');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    invalidateGamePreviewOriginCache('demo', { rev: 'v1', kind: 'project' });
+    expect(getCachedGameFrameUrl('demo', '/motion-api/games/demo/play/index.html?rev=v1', 'v1', 'project')).toBeNull();
+    expect(getCachedGameFrameUrl('demo', '/motion-api/games/demo/play/index.html?rev=v2', 'v2', 'project')).toContain('om_gpt_tok_3.sig');
+  });
+
+  it('redacts isolated preview origins, path tokens, and bridge params, and clears cache on account switch', async () => {
+    setPreviewOriginMeta('https://preview.opengame.test');
+    const cleanedIsolated = sanitizeGamePreviewPageUrl(
+      'https://preview.opengame.test/motion-api/games/proj-1/play/~t/om_gpt_secret.sig/index.html?rev=r1&omBridge=omb_123&gpt=om_gpt_q',
+    );
+    expect(cleanedIsolated).toBe('/motion-api/games/proj-1/play/index.html?rev=r1');
+    expect(cleanedIsolated).not.toContain('preview.opengame.test');
+    expect(cleanedIsolated).not.toContain('om_gpt_');
+    expect(cleanedIsolated).not.toContain('omBridge');
+    expect(cleanedIsolated).not.toContain('gpt=');
+
+    const cleanedAltPath = sanitizeGamePreviewPageUrl(
+      'https://preview.opengame.test/motion-api/games/proj-1/play/t/om_gpt_alt.sig/index.html?rev=r2&omBridge=omb_456',
+    );
+    expect(cleanedAltPath).toBe('/motion-api/games/proj-1/play/index.html?rev=r2');
+
+    // Non-game external URLs preserve their origin while still stripping bridge params.
+    expect(sanitizeGamePreviewPageUrl('https://example.com/docs?page=2&omBridge=omb_999')).toBe('https://example.com/docs?page=2');
+    // Custom canonical addresses remain untouched.
+    expect(sanitizeGamePreviewPageUrl('game://proj-1')).toBe('game://proj-1');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            url: 'https://preview.opengame.test/motion-api/games/proj-1/play/~t/om_gpt_acc_a.sig/index.html?rev=r1',
+            expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      ),
+    );
+    await resolveGameFrameUrl('proj-1', '/motion-api/games/proj-1/play/index.html?rev=r1', {
+      rev: 'r1',
+      kind: 'project',
+    });
+    expect(
+      getCachedGameFrameUrl('proj-1', '/motion-api/games/proj-1/play/index.html?rev=r1', 'r1', 'project'),
+    ).toContain('om_gpt_acc_a.sig');
+
+    window.dispatchEvent(new Event('motion:account-changed'));
+    expect(
+      getCachedGameFrameUrl('proj-1', '/motion-api/games/proj-1/play/index.html?rev=r1', 'r1', 'project'),
+    ).toBeNull();
+  });
+
+  it('prevents stale in-flight fetches from poisoning cache across account switch or invalidation and matches feed prefetch keys', async () => {
+    setPreviewOriginMeta('https://preview.opengame.test');
+    let resolveFirst!: (res: Response) => void;
+    let call = 0;
+    const fetchMock = vi.fn(() => {
+      call += 1;
+      if (call === 1) {
+        return new Promise<Response>(resolve => {
+          resolveFirst = resolve;
+        });
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            url: `https://preview.opengame.test/motion-api/games/snake/play/~t/om_gpt_fresh_${call}.sig/index.html`,
+            expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Account A request is in flight when account changes -> stale response must NOT populate Account B cache.
+    const inflightA = resolveGameFrameUrl('snake', '/motion-api/games/snake/play/index.html?rev=r1', {
+      rev: 'r1',
+      kind: 'project',
+    });
+    window.dispatchEvent(new Event('motion:account-changed'));
+    const freshB = await resolveGameFrameUrl('snake', '/motion-api/games/snake/play/index.html?rev=r1', {
+      rev: 'r1',
+      kind: 'project',
+    });
+    expect(freshB).toContain('om_gpt_fresh_2.sig');
+
+    resolveFirst(
+      new Response(
+        JSON.stringify({
+          url: 'https://preview.opengame.test/motion-api/games/snake/play/~t/om_gpt_stale_account_a.sig/index.html',
+          expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    await inflightA;
+    expect(
+      getCachedGameFrameUrl('snake', '/motion-api/games/snake/play/index.html?rev=r1', 'r1', 'project'),
+    ).toContain('om_gpt_fresh_2.sig');
+
+    // Feed prefetch with templatePublicationId hits getCachedGameFrameUrl even when rawUrl carries a cache-busting rev param.
+    prefetchGameFrameUrl('snake', { warm: true, rev: '2026-12-01', templatePublicationId: 'pub-42' });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const cachedFeed = getCachedGameFrameUrl(
+      'snake',
+      '/motion-api/games/snake/play/index.html?templatePublicationId=pub-42&rev=2026-12-01&r=0',
+    );
+    expect(cachedFeed).toContain('om_gpt_fresh_3.sig');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});

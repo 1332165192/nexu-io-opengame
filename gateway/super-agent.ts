@@ -16,6 +16,7 @@ import { classifyAudioKind, isAudioKind } from '../shared/audio-kind.ts';
 import { webAddress } from '../shared/browser.ts';
 import { designRoutes, isDesignScenario } from '../shared/design-project.ts';
 import { localAgents, type AgentDefinition } from '../shared/local-agents.ts';
+import { sanitizeBrowserAnnotation, sanitizeResourceAttachment } from '../shared/preview-bridge.ts';
 import { legacyToolName } from '../shared/public-names.mjs';
 import { isProviderSetupOpenTool, providerSetupOpenedFields, type OmTracking } from '../shared/tracking.ts';
 import { scheduleBackgroundSourceUpdate } from '../shared/source-update.ts';
@@ -1083,11 +1084,12 @@ export function collectAllowedAnnotationDirs(
 export function formatBrowserAnnotationsContext(
   annotations: SuperAgentResourceAttachment[],
   allowedAnnotationsDir?: string | readonly string[],
+  isolatedOrigin = process.env.PREVIEW_PUBLIC_ORIGIN,
 ): string {
   const entries = annotations
     .filter(item => item.kind === 'browser-annotation' && item.annotation)
     .map(item => {
-      const a = item.annotation!;
+      const a = sanitizeBrowserAnnotation(item.annotation!, isolatedOrigin);
       const screenshotPath = sanitizeAnnotationScreenshotPath(a.screenshotPath, allowedAnnotationsDir);
       return {
         mode: a.mode,
@@ -1115,8 +1117,10 @@ export function formatBrowserAnnotationsContext(
         ...(a.strokeBounds ? { strokeBounds: a.strokeBounds } : {}),
         ...(screenshotPath ? { screenshotPath } : {}),
         ...(a.consoleErrors?.length ? { consoleErrors: a.consoleErrors.slice(0, 20) } : {}),
+        ...(a.artifactId ? { artifactId: a.artifactId } : {}),
         ...(a.artifactKind ? { artifactKind: a.artifactKind } : {}),
         ...(a.projectId ? { projectId: a.projectId } : {}),
+        ...(a.revision ? { revision: a.revision } : {}),
         ...(a.filePath ? { filePath: a.filePath } : {}),
         ...(a.lineRange ? { lineRange: a.lineRange } : {}),
         ...(a.codeSnippet ? { codeSnippet: a.codeSnippet.slice(0, 4000) } : {}),
@@ -3166,12 +3170,16 @@ export class SuperAgentConversations {
       chat.turnCount = priorUserTurns + 1;
       active.turnIndex = chat.turnCount;
       const sanitizedSegments = sanitizePromptSegments(input.segments);
+      const sanitizedAttachments = input.attachments?.length
+        ? input.attachments.map(att => sanitizeResourceAttachment(att, process.env.PREVIEW_PUBLIC_ORIGIN))
+        : undefined;
+      const runInput = sanitizedAttachments ? { ...input, attachments: sanitizedAttachments } : input;
       this.pushMessage(active, {
         id: userMessageId,
         role: 'user',
         text: input.text,
         createdAt: Date.now(),
-        ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+        ...(sanitizedAttachments?.length ? { attachments: sanitizedAttachments } : {}),
         ...(sanitizedSegments?.length ? { segments: sanitizedSegments } : {}),
         ...(sanitizedContextTags?.length ? { contextTags: sanitizedContextTags } : {}),
         // Kept so a failed turn can be retried with the same model and generation parameters.
@@ -3180,7 +3188,7 @@ export class SuperAgentConversations {
       }, true);
       await this.persist(active, true);
 
-      void this.run(active, input, runtime).catch(error => {
+      void this.run(active, runInput, runtime).catch(error => {
         if (active.stopped || this.active.get(id) !== active) return;
         return this.stop(id, error instanceof Error ? error : 'Agent failed');
       });

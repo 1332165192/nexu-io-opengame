@@ -1,4 +1,5 @@
 import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
+import { isolatedPreviewOrigin } from '../../player/lib/previewLease';
 import { readSwrCache, writeSwrCache } from '../swrCache';
 import { apiUrl } from '../../../../shared/api-paths';
 import { compareGameCatalogOrder, gameGenreLabels, gameGenres, gameSettings, gameStyles, isListedGameTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCreated, type GameGenre, type GameRemixOptions, type GameSetting, type GameStyle, type GameTrailer, type GameHandoff } from '../../../../shared/game-contract';
@@ -6,6 +7,12 @@ import { buildCommunityGameCard, COMMUNITY_GAME_BRIEFS, COMMUNITY_MORE_GAMES, CU
 import { motionApi } from '../useWorkspace';
 import { injectGameAudioBridgeText } from './gameAudioPref';
 import { isLocalGamePreviewUrl } from '../../../../shared/local-game-preview';
+import type { BrowserPickedElement } from '../../../../shared/browser';
+import {
+  sanitizePickedElement,
+  sanitizePreviewBridgeText,
+  sanitizePreviewPageUrl,
+} from '../../../../shared/preview-bridge';
 
 export const genreLabels: Record<GameGenre, string> = gameGenreLabels;
 export const styleLabels: Record<GameStyle, string> = { pixel: 'Pixel art', minimal: 'Minimalist', ascii: 'ASCII art', voxel: 'Voxel', anime: 'Anime', '3d': '3D' };
@@ -109,82 +116,327 @@ export const bundledGames: GameCard[] = Object.entries(bundledMeta)
 /** A bundled page that loads sibling files (./assets/..., ./src/..., ./app.part0.js) cannot run from a blob URL. */
 export const needsGameService = (html: string) => /["'(]\.?\/?(?:assets|src)\/|["']\.\/[^"']+\.(?:js|css|json|wasm)\b|<(?:script|link)\b[^>]+(?:src|href)=["'](?!https?:|data:|blob:|#)/i.test(html);
 
+const GAME_PREVIEW_PLAY_PATH_RE = /^\/(?:motion-api|cloud-api|api)\/games\/[^/]+\/play(?:\/|$)/;
+
 export function isIsolatedGameFrame(url: string | null): boolean {
-  return Boolean(url && isLocalGamePreviewUrl(url) && new URL(url).origin !== window.location.origin);
+  if (!url) return false;
+  try {
+    const parsed = new URL(url, window.location.href);
+    if (parsed.origin === window.location.origin) return false;
+    if (isLocalGamePreviewUrl(parsed.href)) return true;
+    const cloudPreviewOrigin = isolatedPreviewOrigin();
+    if (cloudPreviewOrigin) {
+      const normalizedCloudOrigin = new URL(cloudPreviewOrigin).origin;
+      if (parsed.origin === normalizedCloudOrigin && GAME_PREVIEW_PLAY_PATH_RE.test(parsed.pathname)) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
-const previewOriginCache = new Map<string, string | null>();
+function isUsableGamePreviewUrl(url: string | null): url is string {
+  if (!url) return false;
+  if (isIsolatedGameFrame(url)) return true;
+  // Also accept path-embedded signed preview URLs on the current origin when PREVIEW_PUBLIC_ORIGIN is unset.
+  try {
+    const parsed = new URL(url, window.location.href);
+    return parsed.origin === window.location.origin && /\/play\/~t\/om_gpt_/.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Redact signed preview tokens (`/~t/om_gpt_.../`), bridge query params (`omBridge`, `gpt`),
+ * and isolated preview origins before persisting URLs into annotations, subtitles, or snapshot APIs.
+ */
+export function sanitizeGamePreviewPageUrl(rawUrl: string): string {
+  return sanitizePreviewPageUrl(rawUrl, isolatedPreviewOrigin());
+}
+
+/** Redact isolated preview origins and tokens from arbitrary preview text (comments, titles, console). */
+export function sanitizeGamePreviewText(text: string): string {
+  return sanitizePreviewBridgeText(text, isolatedPreviewOrigin());
+}
+
+/** Redact isolated preview origins and tokens across all string fields of a picked DOM element. */
+export function sanitizeGamePickedElement(element: BrowserPickedElement): BrowserPickedElement {
+  return sanitizePickedElement(element, isolatedPreviewOrigin());
+}
+
+interface PreviewOriginCacheEntry {
+  url: string;
+  expiresAtMs: number | null;
+}
+
+const PREVIEW_TOKEN_REFRESH_BUFFER_MS = 60_000;
+const MAX_PREVIEW_ORIGIN_CACHE_ENTRIES = 200;
+const previewOriginCache = new Map<string, PreviewOriginCacheEntry>();
 const previewOriginPending = new Map<string, Promise<string | null>>();
 const previewWarmSent = new Set<string>();
+let previewOriginCacheEpoch = 0;
+
+type PreviewUrlKind = 'template' | 'project' | 'share';
+
+function isCloudPreviewRequest(): boolean {
+  return getCachedCloudDisklessMode() || Boolean(isolatedPreviewOrigin());
+}
+
+function previewCacheKey(
+  id: string,
+  rev?: string,
+  kind?: PreviewUrlKind,
+  templatePublicationId?: string,
+): string {
+  const isCloud = isCloudPreviewRequest();
+  const normalizedPin = templatePublicationId?.trim() || '';
+  const normalizedRev = isCloud && !normalizedPin ? (rev?.trim() || '') : '';
+  const normalizedKind = isCloud && (!normalizedPin || kind === 'template') ? (kind ?? '') : '';
+  return `${id}\0${normalizedKind}\0${normalizedRev}\0${normalizedPin}`;
+}
+
+function isPreviewEntryFresh(entry: PreviewOriginCacheEntry | undefined): entry is PreviewOriginCacheEntry {
+  if (!entry || !entry.url) return false;
+  if (entry.expiresAtMs === null) return true;
+  return entry.expiresAtMs - PREVIEW_TOKEN_REFRESH_BUFFER_MS > Date.now();
+}
+
+function setPreviewOriginCacheEntry(key: string, entry: PreviewOriginCacheEntry): void {
+  if (previewOriginCache.has(key)) previewOriginCache.delete(key);
+  previewOriginCache.set(key, entry);
+  if (previewOriginCache.size > MAX_PREVIEW_ORIGIN_CACHE_ENTRIES) {
+    const oldest = previewOriginCache.keys().next().value;
+    if (oldest !== undefined) previewOriginCache.delete(oldest);
+  }
+}
+
+function extractRevisionFromPath(path: string): string | undefined {
+  try {
+    const parsed = new URL(path, window.location.href);
+    const rev = parsed.searchParams.get('rev')?.trim();
+    return rev || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function extractPublicationFromPath(path: string): string | undefined {
+  try {
+    const parsed = new URL(path, window.location.href);
+    const pin = parsed.searchParams.get('templatePublicationId')?.trim();
+    return pin || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function clearGamePreviewOriginCache(): void {
+  previewOriginCacheEpoch += 1;
+  previewOriginCache.clear();
+  previewOriginPending.clear();
+  previewWarmSent.clear();
+}
+
+export function invalidateGamePreviewOriginCache(
+  id: string,
+  options?: { rev?: string; kind?: PreviewUrlKind; templatePublicationId?: string },
+): void {
+  const prefix = `${id}\0`;
+  if (!options?.rev && !options?.kind && !options?.templatePublicationId) {
+    for (const key of [...previewOriginCache.keys()]) {
+      if (key.startsWith(prefix)) previewOriginCache.delete(key);
+    }
+    for (const key of [...previewOriginPending.keys()]) {
+      if (key.startsWith(prefix)) previewOriginPending.delete(key);
+    }
+    for (const key of [...previewWarmSent]) {
+      if (key.startsWith(prefix)) previewWarmSent.delete(key);
+    }
+    return;
+  }
+  const exactKey = previewCacheKey(id, options.rev, options.kind, options.templatePublicationId);
+  previewOriginCache.delete(exactKey);
+  previewOriginPending.delete(exactKey);
+  previewWarmSent.delete(exactKey);
+}
+
+// Clear cached signed preview URLs whenever the signed-in account or workspace changes.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('motion:account-changed', () => {
+    clearGamePreviewOriginCache();
+  });
+}
 
 function applyPreviewOrigin(originHref: string | null, path: string): string {
-  if (originHref && isIsolatedGameFrame(originHref)) {
-    const preview = new URL(originHref);
+  if (originHref && isUsableGamePreviewUrl(originHref)) {
+    const preview = new URL(originHref, window.location.href);
     const original = new URL(path, window.location.href);
-    preview.search = original.search;
+    for (const [key, value] of original.searchParams.entries()) {
+      // Never allow caller path params to overwrite or strip a server-issued preview token or revision.
+      if (key === 'gpt') continue;
+      if (key === 'rev' && preview.searchParams.has('rev')) continue;
+      if (key === 'templatePublicationId' && preview.searchParams.has('templatePublicationId')) continue;
+      preview.searchParams.set(key, value);
+    }
     preview.hash = original.hash;
-    return preview.href;
+    return isIsolatedGameFrame(originHref) ? preview.href : `${preview.pathname}${preview.search}${preview.hash}`;
   }
   return path;
 }
 
-function sendPreviewWarmPing(id: string): void {
-  if (!id || previewWarmSent.has(id)) return;
-  previewWarmSent.add(id);
-  void motionApi<{ url: string | null }>(`/games/${encodeURIComponent(id)}/preview-url?warm=1`)
+function buildPreviewUrlEndpoint(
+  id: string,
+  options?: { rev?: string; warm?: boolean; kind?: PreviewUrlKind; templatePublicationId?: string },
+): string {
+  const params = new URLSearchParams();
+  const isCloud = isCloudPreviewRequest();
+  const pin = options?.templatePublicationId?.trim();
+  if (options?.warm) params.set('warm', '1');
+  if (pin) params.set('templatePublicationId', pin);
+  if (isCloud && options?.rev?.trim() && !pin) params.set('rev', options.rev.trim());
+  if (isCloud && options?.kind && (!pin || options.kind === 'template')) params.set('kind', options.kind);
+  const qs = params.toString();
+  return `/games/${encodeURIComponent(id)}/preview-url${qs ? `?${qs}` : ''}`;
+}
+
+function sendPreviewWarmPing(
+  id: string,
+  rev?: string,
+  kind?: PreviewUrlKind,
+  templatePublicationId?: string,
+): void {
+  const key = previewCacheKey(id, rev, kind, templatePublicationId);
+  if (!id || previewWarmSent.has(key)) return;
+  if (previewWarmSent.size >= MAX_PREVIEW_ORIGIN_CACHE_ENTRIES) {
+    const oldest = previewWarmSent.values().next().value;
+    if (oldest !== undefined) previewWarmSent.delete(oldest);
+  }
+  const epoch = previewOriginCacheEpoch;
+  previewWarmSent.add(key);
+  void motionApi<{ url: string | null; expiresAt?: string | null }>(
+    buildPreviewUrlEndpoint(id, { rev, kind, templatePublicationId, warm: true }),
+  )
     .catch(() => {
-      previewWarmSent.delete(id);
+      if (epoch === previewOriginCacheEpoch) previewWarmSent.delete(key);
     });
 }
 
-function fetchPreviewOrigin(id: string, warm = false): Promise<string | null> {
-  if (previewOriginCache.has(id)) {
-    if (warm && !previewWarmSent.has(id)) sendPreviewWarmPing(id);
-    return Promise.resolve(previewOriginCache.get(id) ?? null);
+function fetchPreviewOrigin(
+  id: string,
+  options?: {
+    warm?: boolean;
+    rev?: string;
+    kind?: PreviewUrlKind;
+    templatePublicationId?: string;
+    forceRefresh?: boolean;
+  },
+): Promise<string | null> {
+  const warm = Boolean(options?.warm);
+  const rev = options?.rev?.trim() || undefined;
+  const kind = options?.kind;
+  const templatePublicationId = options?.templatePublicationId?.trim() || undefined;
+  const key = previewCacheKey(id, rev, kind, templatePublicationId);
+  if (options?.forceRefresh) {
+    previewOriginCache.delete(key);
+    previewOriginPending.delete(key);
   }
-  const existing = previewOriginPending.get(id);
-  if (existing) {
-    if (warm && !previewWarmSent.has(id)) sendPreviewWarmPing(id);
+  const cached = previewOriginCache.get(key);
+  if (isPreviewEntryFresh(cached)) {
+    if (warm && !previewWarmSent.has(key)) sendPreviewWarmPing(id, rev, kind, templatePublicationId);
+    return Promise.resolve(cached.url);
+  }
+  if (cached) {
+    previewOriginCache.delete(key);
+  }
+  const existing = previewOriginPending.get(key);
+  if (existing && !options?.forceRefresh) {
+    if (warm && !previewWarmSent.has(key)) sendPreviewWarmPing(id, rev, kind, templatePublicationId);
     return existing;
   }
-  if (warm) previewWarmSent.add(id);
-  const query = warm ? '?warm=1' : '';
-  const pending = motionApi<{ url: string | null }>(`/games/${encodeURIComponent(id)}/preview-url${query}`)
-    .then(({ url }) => {
-      const resolved = url && isIsolatedGameFrame(url) ? url : null;
-      previewOriginCache.set(id, resolved);
-      previewOriginPending.delete(id);
+  const epoch = previewOriginCacheEpoch;
+  if (warm) previewWarmSent.add(key);
+  let pending!: Promise<string | null>;
+  pending = motionApi<{ url: string | null; expiresAt?: string | null }>(
+    buildPreviewUrlEndpoint(id, { rev, warm, kind, templatePublicationId }),
+  )
+    .then(({ url, expiresAt }) => {
+      const resolved = url && isUsableGamePreviewUrl(url) ? url : null;
+      const isCurrent = epoch === previewOriginCacheEpoch && previewOriginPending.get(key) === pending;
+      if (isCurrent) {
+        const parsedExp = expiresAt ? Date.parse(expiresAt) : Number.NaN;
+        // Never cache null/failed URLs indefinitely so transient outages recover cleanly on retry.
+        if (resolved) {
+          setPreviewOriginCacheEntry(key, {
+            url: resolved,
+            expiresAtMs: Number.isFinite(parsedExp) ? parsedExp : null,
+          });
+        }
+        previewOriginPending.delete(key);
+      }
       return resolved;
     })
     .catch(() => {
-      if (warm) previewWarmSent.delete(id);
-      previewOriginPending.delete(id);
+      if (epoch === previewOriginCacheEpoch && previewOriginPending.get(key) === pending) {
+        if (warm) previewWarmSent.delete(key);
+        previewOriginPending.delete(key);
+      }
       return null;
     });
-  previewOriginPending.set(id, pending);
+  previewOriginPending.set(key, pending);
   return pending;
 }
 
-export function getCachedGameFrameUrl(id: string, path: string): string | null {
-  if (!previewOriginCache.has(id)) return null;
-  return applyPreviewOrigin(previewOriginCache.get(id) ?? null, path);
+export function getCachedGameFrameUrl(
+  id: string,
+  path: string,
+  rev?: string,
+  kind?: PreviewUrlKind,
+  templatePublicationId?: string,
+): string | null {
+  const effectivePin = templatePublicationId?.trim() || extractPublicationFromPath(path);
+  const effectiveRev = rev?.trim() || extractRevisionFromPath(path);
+  const key = previewCacheKey(id, effectiveRev, kind, effectivePin);
+  const entry = previewOriginCache.get(key);
+  if (!isPreviewEntryFresh(entry)) return null;
+  return applyPreviewOrigin(entry.url, path);
 }
 
-export function prefetchGameFrameUrl(id: string, options?: { warm?: boolean }): void {
+export function prefetchGameFrameUrl(
+  id: string,
+  options?: { warm?: boolean; rev?: string; kind?: PreviewUrlKind; templatePublicationId?: string },
+): void {
   if (!id) return;
   const warm = Boolean(options?.warm);
+  const rev = options?.rev?.trim() || undefined;
+  const kind = options?.kind;
+  const templatePublicationId = options?.templatePublicationId?.trim() || undefined;
+  const key = previewCacheKey(id, rev, kind, templatePublicationId);
   if (warm) {
-    if (previewOriginCache.has(id) && previewWarmSent.has(id)) return;
-    void fetchPreviewOrigin(id, true);
+    if (isPreviewEntryFresh(previewOriginCache.get(key)) && previewWarmSent.has(key)) return;
+    void fetchPreviewOrigin(id, { warm: true, rev, kind, templatePublicationId });
     return;
   }
-  if (previewOriginCache.has(id) || previewOriginPending.has(id)) return;
-  void fetchPreviewOrigin(id, false);
+  if (isPreviewEntryFresh(previewOriginCache.get(key)) || previewOriginPending.has(key)) return;
+  void fetchPreviewOrigin(id, { warm: false, rev, kind, templatePublicationId });
 }
 
-export async function resolveGameFrameUrl(id: string, path: string) {
+export async function resolveGameFrameUrl(
+  id: string,
+  path: string,
+  options?: { rev?: string; kind?: PreviewUrlKind; templatePublicationId?: string; forceRefresh?: boolean },
+) {
   try {
-    const originHref = await fetchPreviewOrigin(id);
+    const rev = options?.rev?.trim() || extractRevisionFromPath(path);
+    const templatePublicationId = options?.templatePublicationId?.trim() || extractPublicationFromPath(path);
+    const originHref = await fetchPreviewOrigin(id, {
+      rev,
+      kind: options?.kind,
+      templatePublicationId,
+      forceRefresh: options?.forceRefresh,
+    });
     return applyPreviewOrigin(originHref, path);
   } catch { /* Older or offline Studio servers still have the default sandbox. */ }
   return path;
