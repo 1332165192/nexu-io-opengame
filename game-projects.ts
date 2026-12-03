@@ -3025,6 +3025,10 @@ server.listen(port, '127.0.0.1', () => {
     if (game.status !== status) game.updatedAt = new Date().toISOString();
     game.status = status as GameCard['status']; await this.save(id, game); return this.get(id);
   }); }
+  async touch(id: string) { return this.mutate(async () => {
+    const { dir } = await this.locate(id, true), game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
+    game.updatedAt = new Date().toISOString(); await this.save(id, game);
+  }); }
   async publish(id: string) { return this.mutate(async () => {
     const { dir } = await this.locate(id, true), validation = await this.validate(id);
     if (!validation.passed) throw new GameError('Game validation failed: ' + JSON.stringify(validation.diagnostics), 409, 'GAME_VALIDATION_FAILED', false);
