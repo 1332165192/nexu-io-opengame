@@ -7,14 +7,13 @@ import { RemixIcon } from '../../icons/RemixIcons';
 import { coverUrl, genreLabels } from './gameCatalog';
 import {
   communityGamePlatformLabels,
-  communityRegionLabels,
   formatCommunityCount,
   formatCommunityDate,
   relatedCommunityGames,
   relatedCommunityPosts,
   type CommunityFeedItem,
 } from './gameCommunityFeedData';
-import { LikeCount } from './GameCommunityFeed';
+import { CommunityLikeButton, regionLabel } from './GameCommunityFeed';
 import { GameCommunityReactions } from './GameCommunityReactions';
 import { useCommunityText } from './gameCommunityText';
 import { reportCommunityRelatedGame, reportCommunitySourceClick } from './gameTracking';
@@ -104,7 +103,6 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
   const relatedGames = useMemo(() => relatedCommunityGames(item, games ?? []), [item, games]);
 
   const platform = communityGamePlatformLabels[item.gamePlatform];
-  const region = communityRegionLabels[item.region];
 
   const barStyle = useDockedBarStyle();
 
@@ -137,7 +135,7 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
         <div className="om-game-community-foot">
           <span className="om-game-community-tag" data-tone="type">{t(typeLabels[item.type])}</span>
           <span className="om-game-community-tag">{platform ? t(platform) : item.gamePlatform}</span>
-          <span className="om-game-community-tag">{region ? t(region) : item.region.toUpperCase()}</span>
+          <span className="om-game-community-tag">{regionLabel(item.region, t, locale)}</span>
           {item.selfReported && <span className="om-game-community-tag">{t('Self-reported')}</span>}
           <span className="om-game-community-counts">
             {item.engagement && (item.engagement.views || item.engagement.comments || item.engagement.likes) ? <span>{t('On the original')}</span> : null}
@@ -174,11 +172,7 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
         {/* Like, reactions and Make one like this float at the bottom of the screen while the post is read. */}
         <DockedBar style={barStyle}>
         <div className="om-game-community-post-bar-bottom" data-post-reacts data-docked={barStyle ? '' : undefined} style={barStyle}>
-          <Button variant="plain" type="button" className="om-game-community-action om-game-community-like" aria-pressed={liked}
-            aria-label={liked ? t('Liked') : t('Like')} onClick={onToggleLike}>
-            <RemixIcon name="thumb-up-line" weight={liked ? 'fill' : undefined} size={14} />
-            <LikeCount item={item} liked={liked} locale={locale} t={t} />
-          </Button>
+          <CommunityLikeButton item={item} liked={liked} locale={locale} t={t} onToggle={onToggleLike} />
           <GameCommunityReactions item={item} t={t} locale={locale} signedIn={signedIn} onRequireSignIn={onRequireSignIn} />
           {onCreate && (
             <Button variant="plain" type="button" className="om-game-community-action" data-tone="accent" onClick={onCreate}>

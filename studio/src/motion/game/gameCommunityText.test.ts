@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CommunityFeedItem } from './gameCommunityFeedData';
-import { communityLanguageAvailable, communityText, type CommunityLocalePack } from './gameCommunityText';
+import { communityLanguageAvailable, communityPackFor, communityText, type CommunityLocalePack } from './gameCommunityText';
 
 const item = {
   id: 'post',
@@ -46,8 +46,11 @@ describe('community text by language', () => {
   });
 
   it('never shows one language\'s text under another locale', () => {
-    // The hook passes only a pack whose locale matches; a mismatched pack is treated as missing.
-    const french = communityText('fr', null);
+    // Switching from Japanese to French while the French pack loads: the Japanese pack is still held, and must not count.
+    const japanese = { locale: 'ja', items: { post: { title: '日本語のタイトル' } } } as unknown as CommunityLocalePack;
+    expect(communityPackFor('ja', japanese)).toBe(japanese);
+    expect(communityPackFor('fr', japanese)).toBeNull();
+    const french = communityText('fr', communityPackFor('fr', japanese));
     expect(french.title(item)).toBe('English title');
     expect(french.lang(item)).toBe('en');
   });

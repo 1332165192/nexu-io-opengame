@@ -180,6 +180,8 @@ export const communityRegionLabels: Record<string, string> = {
   br: 'Brazil',
   uk: 'United Kingdom',
   ng: 'Nigeria',
+  ca: 'Canada',
+  gh: 'Ghana',
 };
 
 /** A day heading in the reader's language; the year appears only when it is not the current one. */
@@ -369,8 +371,8 @@ export function communityTitle(item: CommunityFeedItem, lang: 'en' | 'zh-CN'): s
 }
 
 /**
- * Reaction counts a post starts with, taken from what the original post really received: its comments show under
- * the flame. Its likes start the Like count (see `communityLikeBase`). Nothing is invented; the rest start at zero.
+ * Reaction counts a post starts with: preset counts (about a tenth of the Like count), not engagement read on the
+ * original post, so they are never labelled as coming from it. `?community=real` starts every reaction at zero.
  */
 export function communityReactionBase(item: CommunityFeedItem, seed = communityDemoLikesEnabled()): Partial<Record<CommunityReactionId, number>> {
   // Preset reaction counts (product rule, see `shared/game-community-presets.ts`): about a tenth of the post's Like

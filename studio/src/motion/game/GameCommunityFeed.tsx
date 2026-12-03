@@ -10,7 +10,6 @@ import {
   COMMUNITY_FEED_TYPES,
   clearCommunityEntryTarget,
   consumeCommunityEntryTarget,
-  COMMUNITY_FOLLOW_KEY,
   communityFeed,
   communityFeedFacet,
   communityFeedTypeCounts,
@@ -18,6 +17,7 @@ import {
   communityHeat,
   communityHotPosts,
   communityHotTopics,
+  communityDemoLikesEnabled,
   communityLikeBase,
   communityList,
   communityRegionLabels,
@@ -27,12 +27,8 @@ import {
   formatCommunityDate,
   newCommunityItemIds,
   readCommunitySeenIds,
-  readFollowedCommunities,
-  readFollowedTopics,
   readLikedCommunityItems,
   writeCommunitySeenIds,
-  writeFollowedCommunities,
-  writeFollowedTopics,
   writeLikedCommunityItems,
   type CommunityFeedGamePlatform,
   type CommunityFeedItem,
@@ -41,7 +37,6 @@ import {
 import {
   reportCommunityCreateClick,
   reportCommunityFilter,
-  reportCommunityFollow,
   reportCommunityLike,
   reportCommunityPostOpen,
   reportCommunityShowMore,
@@ -51,7 +46,7 @@ import {
 } from './gameTracking';
 import { GameCommunityDetail } from './GameCommunityDetail';
 import { GameCommunityReactions } from './GameCommunityReactions';
-import { communityServerLikes, loadCommunityServer, saveFollow, saveLike, useCommunityServer } from './gameCommunityServer';
+import { communityServerLikes, loadCommunityServer, saveLike, useCommunityServer } from './gameCommunityServer';
 import { useCommunityText } from './gameCommunityText';
 import './gameCommunityFeed.css';
 
@@ -137,9 +132,7 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
   const [entryTarget] = useState(() => consumeCommunityEntryTarget());
   const [topicId, setTopicId] = useState(() => (entryTarget && 'topicId' in entryTarget ? entryTarget.topicId : 'all'));
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [following, setFollowing] = useState(() => readFollowedCommunities());
   const [liked, setLiked] = useState(() => readLikedCommunityItems());
-  const [followedTopics, setFollowedTopics] = useState(() => readFollowedTopics());
   const moreRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLElement>(null);
   const [openId, setOpenId] = useState<string | null>(() => (entryTarget && 'postId' in entryTarget ? entryTarget.postId : null));
@@ -176,24 +169,15 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
     writeCommunitySeenIds(source);
   }, [typeCounts.all, newIds.size, source, server.version]);
 
-  // Marks brought back from the server (likes, follows made on another device) replace this browser's copy.
+  // Likes brought back from the server (made on another device) replace this browser's copy.
   useEffect(() => {
     if (server.status !== 'ready') return;
     setLiked(readLikedCommunityItems());
-    setFollowedTopics(readFollowedTopics());
-    setFollowing(readFollowedCommunities());
   }, [server.status]);
-
-  // Follows changed in another tab show up here without a reload.
-  useEffect(() => {
-    const sync = (event: StorageEvent) => { if (event.key === null || event.key === COMMUNITY_FOLLOW_KEY) setFollowing(readFollowedCommunities()); };
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
-  }, []);
 
   const regionOptions = useMemo<SelectOption[]>(() => [
     { value: 'all', label: t('All regions') },
-    ...communityFeedFacet('region', source).map(value => ({ value, label: regionLabel(value, t) })),
+    ...communityFeedFacet('region', source).map(value => ({ value, label: regionLabel(value, t, locale) })),
   ], [t, source, server.version]);
 
   const resetPage = () => setVisibleCount(PAGE_SIZE);
@@ -208,27 +192,6 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
     setType('all'); setCommunity('all'); setRegion('all'); setTopicId('all'); resetPage();
     reportCommunityFilter('type', 'reset');
   };
-  const toggleFollow = (id: string) => {
-    // Apply the one change to what is stored now, so a follow made in another tab is not overwritten.
-    const next = readFollowedCommunities();
-    const follow = !following.has(id);
-    if (follow) next.add(id); else next.delete(id);
-    setFollowing(next);
-    writeFollowedCommunities(next);
-    void saveFollow('communities', id, follow);
-    reportCommunityFollow(id, follow);
-  };
-
-  const toggleTopicFollow = (id: string) => {
-    const next = readFollowedTopics();
-    const follow = !followedTopics.has(id);
-    if (follow) next.add(id); else next.delete(id);
-    setFollowedTopics(next);
-    writeFollowedTopics(next);
-    void saveFollow('topics', id, follow);
-    reportCommunityFollow(`topic-${id}`, follow);
-  };
-
   const openPost = (item: CommunityFeedItem, position: number) => {
     reportCommunityPostOpen(item, position);
     setOpenId(item.id);
@@ -326,11 +289,6 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
                   <RemixIcon name="close-line" size={12} />
                 </Button>
               )}
-              {topicId !== 'all' && communityTopics[topicId] && (
-                <Button variant="plain" type="button" className="om-game-community-follow" data-follow-topic aria-pressed={followedTopics.has(topicId)} onClick={() => toggleTopicFollow(topicId)}>
-                  {followedTopics.has(topicId) ? t('Following') : t('Follow')}
-                </Button>
-              )}
               {community !== 'all' && (
                 <Button variant="plain" type="button" className="om-game-community-topic-chip" data-community-chip onClick={() => pickCommunity('all')}>
                   <span>{platformName(community as CommunityFeedGamePlatform, t)}</span>
@@ -402,7 +360,7 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
                       {t(typeCopy[item.type].label)}
                     </span>
                     <span className="om-game-community-tag">{platformName(item.gamePlatform, t)}</span>
-                    <span className="om-game-community-tag">{regionLabel(item.region, t)}</span>
+                    <span className="om-game-community-tag">{regionLabel(item.region, t, locale)}</span>
                     {item.selfReported && <span className="om-game-community-tag">{t('Self-reported')}</span>}
                     <span className="om-game-community-counts" title={item.engagement ? t('Read on the original on {date}', { date: item.engagement.readAt }) : undefined}>
                       {item.engagement && (item.engagement.views || item.engagement.comments || item.engagement.likes) ? <span>{t('On the original')}</span> : null}
@@ -430,17 +388,7 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
                     </a>
                     <span className="om-game-community-card-reacts">
                       <GameCommunityReactions item={item} t={t} locale={locale} signedIn={signedIn} onRequireSignIn={onRequireSignIn} compact />
-                      <Button
-                        variant="plain"
-                        type="button"
-                        className="om-game-community-action om-game-community-like"
-                        aria-pressed={liked.has(item.id)}
-                        aria-label={liked.has(item.id) ? t('Liked') : t('Like')}
-                        onClick={() => toggleLike(item, index + 1)}
-                      >
-                        <RemixIcon name="thumb-up-line" weight={liked.has(item.id) ? 'fill' : undefined} size={14} />
-                        <LikeCount item={item} liked={liked.has(item.id)} locale={locale} t={t} />
-                      </Button>
+                      <CommunityLikeButton item={item} liked={liked.has(item.id)} locale={locale} t={t} onToggle={() => toggleLike(item, index + 1)} />
                     </span>
                     {onCreate && (
                       <Button variant="plain" type="button" className="om-game-community-action" data-tone="accent" onClick={() => create(item, index + 1)}>
@@ -552,12 +500,10 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
           <section className="om-game-community-panel" aria-label={t('Communities')}>
             <header className="om-game-community-panel-head">
               <h3>{t('Communities')}</h3>
-              <span>{t('Posts grouped by game platform. Follow the ones you publish on.')}</span>
+              <span>{t('Posts grouped by game platform.')}</span>
             </header>
             <ul className="om-game-community-follow-list">
-              {communities.map(entry => {
-                const followed = following.has(entry.id);
-                return (
+              {communities.map(entry => (
                   <li key={entry.id} className="om-game-community-follow-row">
                     <Button variant="plain" type="button" className="om-game-community-follow-main" aria-pressed={community === entry.id}
                       onClick={() => pickCommunity(community === entry.id ? 'all' : entry.id)}>
@@ -567,12 +513,8 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
                         <span>{t('{count} posts', { count: entry.count })}</span>
                       </span>
                     </Button>
-                    <Button variant="plain" type="button" className="om-game-community-follow" aria-pressed={followed} onClick={() => toggleFollow(entry.id)}>
-                      {followed ? t('Following') : t('Follow')}
-                    </Button>
                   </li>
-                );
-              })}
+              ))}
             </ul>
           </section>
         </aside>
@@ -630,12 +572,46 @@ function SourceAvatar({ item }: { item: CommunityFeedItem }) {
  * The Like count on every post: the original post's likes plus the likes recorded on this Studio server, zero when there are none.
  * Until the server answers, only this reader's own like is added.
  */
+/**
+ * The Like control on cards and in the post detail. Turning a like on plays a short pop and a rising +1; it plays only
+ * after this reader's own click, so likes brought back from the server or refused for sign-in stay still.
+ */
+export function CommunityLikeButton({ item, liked, locale, t, onToggle }: {
+  item: CommunityFeedItem; liked: boolean; locale: string; t: Translate; onToggle: () => void;
+}) {
+  const clickedRef = useRef(false);
+  const wasLikedRef = useRef(liked);
+  const [burst, setBurst] = useState(0);
+  useEffect(() => {
+    if (liked && !wasLikedRef.current && clickedRef.current) setBurst(count => count + 1);
+    wasLikedRef.current = liked;
+    clickedRef.current = false;
+  }, [liked]);
+  return (
+    <Button
+      variant="plain"
+      type="button"
+      className="om-game-community-action om-game-community-like"
+      aria-pressed={liked}
+      aria-label={liked ? t('Liked') : t('Like')}
+      data-burst={burst > 0 ? burst : undefined}
+      onClick={() => { clickedRef.current = true; onToggle(); }}
+    >
+      <span key={burst} className={burst > 0 ? 'om-game-community-pop' : undefined} aria-hidden="true">
+        <RemixIcon name="thumb-up-line" weight={liked ? 'fill' : undefined} size={14} />
+      </span>
+      <LikeCount item={item} liked={liked} locale={locale} t={t} />
+      {burst > 0 && <span key={`plus-${burst}`} className="om-game-community-plus" aria-hidden="true">+1</span>}
+    </Button>
+  );
+}
+
 export function LikeCount({ item, liked, locale, t }: { item: CommunityFeedItem; liked: boolean; locale: string; t: Translate }) {
   useCommunityServer();
   const base = communityLikeBase(item);
   const total = base + (communityServerLikes(item.id) ?? (liked ? 1 : 0));
   return (
-    <span className="om-game-community-like-count" title={base > 0 && item.engagement?.likes ? t('Includes {count} likes from the original post', { count: base }) : undefined}>
+    <span className="om-game-community-like-count" title={base > 0 && !communityDemoLikesEnabled() ? t('Includes {count} likes from the original post', { count: base }) : undefined}>
       {formatCommunityCount(total, locale)}
     </span>
   );
@@ -665,7 +641,16 @@ function platformName(platform: CommunityFeedGamePlatform, t: Translate): string
   return t(label);
 }
 
-function regionLabel(region: string, t: Translate): string {
+/**
+ * A region's name in the reader's language. Regions without a label of ours (data can name any country) fall back to
+ * the browser's own country names, so a raw code like `CA` never reaches the reader.
+ */
+export function regionLabel(region: string, t: Translate, locale = 'en'): string {
   const label = communityRegionLabels[region];
-  return label ? t(label) : region.toUpperCase();
+  if (label) return t(label);
+  try {
+    const name = new Intl.DisplayNames([locale, 'en'], { type: 'region', fallback: 'none' }).of(region.toUpperCase());
+    if (name) return name;
+  } catch { /* Not a region code the browser knows. */ }
+  return region.toUpperCase();
 }

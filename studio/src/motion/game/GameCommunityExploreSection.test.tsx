@@ -78,3 +78,14 @@ it('opens the whole community from View all without reopening an earlier post', 
   expect(rows.map(row => (row.properties as { element: string }).element)).toEqual(['open_post', 'open_studio']);
   for (const row of rows) expect(validProperties(studioEvents, row.event, row.properties), JSON.stringify(row)).toBe(true);
 });
+
+it('drops a card whose picture fails and fills the row with the next post', () => {
+  render();
+  const ids = () => [...host.querySelectorAll<HTMLElement>('[data-community-post]')].map(card => card.dataset.communityPost);
+  const before = ids();
+  const first = host.querySelector('[data-community-post] img')!;
+  act(() => { first.dispatchEvent(new Event('error')); });
+  const after = ids();
+  expect(after).not.toContain(before[0]);
+  expect(after.length).toBe(before.length);
+});
