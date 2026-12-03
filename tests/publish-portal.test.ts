@@ -240,7 +240,7 @@ test('publish-portal.mjs exposes zero-login preview URLs and platform authHint m
     const help = await runPortal(['--help'], env);
     assert.equal(help.code, 0);
     assert.equal(help.json.portals['mintegral-preview'], 'https://www.playturbo.com/review');
-    assert.equal(help.json.portals['applovin-preview'], 'https://p.applov.in/playablePreview');
+    assert.equal(help.json.portals['applovin-preview'], 'https://p.applov.in/playablePreview?create=1');
     assert.equal(help.json.portals['google-ads-preview'], 'https://h5validator.appspot.com/adwords/asset');
     assert.ok(help.json.usage.some((line: string) => line.includes('--register')));
 

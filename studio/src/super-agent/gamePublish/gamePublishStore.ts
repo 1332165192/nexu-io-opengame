@@ -365,7 +365,7 @@ function playablePreviewGuidance(network?: PlayableNetwork): string {
     case 'mintegral':
       return 'Mode A (default for testing/verifying or when the user has no B2B advertiser account): open Mintegral/Mindworks Playturbo zero-login official validator via `node skills/openmotion-game/scripts/publish-portal.mjs open mintegral-preview` (https://www.playturbo.com/review), upload `<Name>.zip` (<= 5 MB, `[A-Za-z0-9_]+` identical ZIP & HTML basename wrapping `<Name>.html`), and play through to end card + tap CTA so `Game End Call method` and `CTA Call method` flip from Undetected to Done (all 9 checks green) without corporate docs.';
     case 'applovin':
-      return 'Mode A (default for testing/verifying or when the user has no B2B advertiser account): open AppLovin zero-login Playable Preview via `node skills/openmotion-game/scripts/publish-portal.mjs open applovin-preview` (https://p.applov.in/playablePreview) to upload the HTML and verify orientation & CTA.';
+      return 'Mode A (default for testing/verifying or when the user has no B2B advertiser account): open AppLovin zero-login Playable Preview via `node skills/openmotion-game/scripts/publish-portal.mjs open applovin-preview` (https://p.applov.in/playablePreview?create=1) to upload the HTML and verify orientation & CTA.';
     case 'google':
       return 'Mode A (default for testing/verifying or when the user has no B2B advertiser account): open Google HTML5 Validator via `node skills/openmotion-game/scripts/publish-portal.mjs open google-ads-preview` (https://h5validator.appspot.com/adwords/asset) to upload the ZIP and verify ExitApi & spec compliance.';
     case 'meta':
