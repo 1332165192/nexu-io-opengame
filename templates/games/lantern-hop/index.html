@@ -75,7 +75,13 @@
   // A hidden tab, a pause the player chose, or the panel's own hold stay paused.
   addEventListener("blur", function () {
     if (!running() || panelHold) return;
-    setTimeout(function () { if (!panelHold && !document.hidden && pausedNow() && typeof window.resume === "function") window.resume(); }, 0);
+    setTimeout(function () {
+      if (panelHold || document.hidden || !pausedNow() || typeof window.resume !== "function") return;
+      // resume() may focus the canvas; here that would pull focus back from the slider the player is using.
+      var focus = HTMLElement.prototype.focus;
+      HTMLElement.prototype.focus = function () {};
+      try { window.resume(); } finally { HTMLElement.prototype.focus = focus; }
+    }, 0);
   }, true);
   addEventListener("message", function (e) {
     var type = e.data && e.data.type;

@@ -75,7 +75,13 @@
   // A hidden tab, a pause the player chose, or the panel's own hold stay paused.
   addEventListener("blur", function () {
     if (!running() || panelHold) return;
-    setTimeout(function () { if (!panelHold && !document.hidden && pausedNow() && typeof window.resume === "function") window.resume(); }, 0);
+    setTimeout(function () {
+      if (panelHold || document.hidden || !pausedNow() || typeof window.resume !== "function") return;
+      // resume() may focus the canvas; here that would pull focus back from the slider the player is using.
+      var focus = HTMLElement.prototype.focus;
+      HTMLElement.prototype.focus = function () {};
+      try { window.resume(); } finally { HTMLElement.prototype.focus = focus; }
+    }, 0);
   }, true);
   addEventListener("message", function (e) {
     var type = e.data && e.data.type;
@@ -151,7 +157,7 @@ let hudClock=0;function frame(ms){const dt=Math.min((ms-last)/1000||0,.034);last
 
 const roofs=[{x:0,w:420,y:550},{x:510,w:260,y:495},{x:850,w:240,y:425},{x:1170,w:230,y:350},{x:1480,w:190,y:450},{x:1750,w:170,y:315},{x:2000,w:260,y:420},{x:2340,w:180,y:360},{x:2600,w:180,y:300},{x:2860,w:460,y:400}];
 let player,camera=0,remaining=90,delivered=0,parcels=[],coyote=0,jumpBuffer=0,wall=0,wallGrace=0,wallDir=0,lock=0,fallCount=0,trail=[],invincible=0;
-window.__ogTuned=function(id,o,n){if(id==='time'&&state==='play')remaining=Math.max(1,remaining+n-o)};
+window.__ogTuned=function(id,o,n){if(id==='time'&&(state==='play'||state==='paused'))remaining+=n-o};
 function reset(){player={x:95,y:500,vx:0,vy:0,ground:false};camera=0;remaining=OG_TUNE.time;delivered=0;fallCount=0;trail=[];coyote=0;jumpBuffer=0;wall=0;wallGrace=0;lock=0;invincible=0;parcels=[{x:967,y:385,got:false},{x:1825,y:275,got:false},{x:3115,y:360,got:false}];$('caption').textContent='Move A / D · Jump Space · Jump against a wall to kick off';$('chapter').textContent='NIGHT SHIFT / THREE DELIVERIES'}
 function action(k){if([' ','w','arrowup'].includes(k))jumpBuffer=.15}
 function release(){}pad('left','a');pad('right','d');pad('jump',' ');

@@ -75,7 +75,13 @@
   // A hidden tab, a pause the player chose, or the panel's own hold stay paused.
   addEventListener("blur", function () {
     if (!running() || panelHold) return;
-    setTimeout(function () { if (!panelHold && !document.hidden && pausedNow() && typeof window.resume === "function") window.resume(); }, 0);
+    setTimeout(function () {
+      if (panelHold || document.hidden || !pausedNow() || typeof window.resume !== "function") return;
+      // resume() may focus the canvas; here that would pull focus back from the slider the player is using.
+      var focus = HTMLElement.prototype.focus;
+      HTMLElement.prototype.focus = function () {};
+      try { window.resume(); } finally { HTMLElement.prototype.focus = focus; }
+    }, 0);
   }, true);
   addEventListener("message", function (e) {
     var type = e.data && e.data.type;
@@ -129,7 +135,7 @@ let ship,bullets,comets,score,wave,shield,remaining,spawnTimer,cool,invulnerable
 function reset(){ship={x:W*.5,y:H*.77,a:0};bullets=[];comets=[];score=0;wave=1;shield=5;remaining=7;spawnTimer=.3;cool=0;invulnerable=0;waveNotice=2.5}
 function action(){}
 function spawn(){const a=rand(0,Math.PI*2),radius=50;const x=W/2+Math.cos(a)*(W*.5+radius),y=H*.48+Math.sin(a)*(H*.5+radius);const angle=Math.atan2(H*.48-y,W/2-x),speed=rand(52,75)+wave*7;comets.push({x,y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,r:rand(22,37),hp:2+Math.floor(wave/3),a:rand(0,6),dead:false})}
-function update(dt){const dx=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft')),dy=Number(keys.has('s')||keys.has('arrowdown'))-Number(keys.has('w')||keys.has('arrowup'));const n=Math.hypot(dx,dy)||1;ship.x=clamp(ship.x+dx/n*310*OG_TUNE.ship*dt,26,W-26);ship.y=clamp(ship.y+dy/n*310*OG_TUNE.ship*dt,105,H-35);if(pointer.touch&&pointer.down){ship.x+=(pointer.x-ship.x)*(1-Math.exp(-dt*12));ship.y+=(clamp(pointer.y-55,105,H-35)-ship.y)*(1-Math.exp(-dt*12))}
+function update(dt){const dx=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft')),dy=Number(keys.has('s')||keys.has('arrowdown'))-Number(keys.has('w')||keys.has('arrowup'));const n=Math.hypot(dx,dy)||1;ship.x=clamp(ship.x+dx/n*310*OG_TUNE.ship*dt,26,W-26);ship.y=clamp(ship.y+dy/n*310*OG_TUNE.ship*dt,105,H-35);if(pointer.touch&&pointer.down){ship.x+=(pointer.x-ship.x)*(1-Math.exp(-dt*12*OG_TUNE.ship));ship.y+=(clamp(pointer.y-55,105,H-35)-ship.y)*(1-Math.exp(-dt*12*OG_TUNE.ship))}
 let target=pointer;if(pointer.touch||!pointer.used||keys.has(' ')){target=comets.reduce((b,k)=>!b||Math.hypot(k.x-ship.x,k.y-ship.y)<Math.hypot(b.x-ship.x,b.y-ship.y)?k:b,null)||{x:W/2,y:0}}ship.a=Math.atan2(target.y-ship.y,target.x-ship.x)+Math.PI/2;cool-=dt;invulnerable-=dt;waveNotice=Math.max(0,waveNotice-dt);if((pointer.down||keys.has(' '))&&cool<=0){cool=.12/OG_TUNE.fire;const a=ship.a-Math.PI/2;bullets.push({x:ship.x+Math.cos(a)*25,y:ship.y+Math.sin(a)*25,vx:Math.cos(a)*760,vy:Math.sin(a)*760,life:1.9});tone(740,.045,'triangle',.025,290)}
 spawnTimer-=dt;if(remaining>0&&spawnTimer<=0){spawn();remaining--;spawnTimer=Math.max(.3,1-wave*.06)/OG_TUNE.spawn}if(!remaining&&!comets.length){wave++;remaining=5+wave*2;waveNotice=2.5;spawnTimer=1;shield=Math.min(5,shield+1);tone(460,.3,'sine',.07,900)}
 for(const b of bullets){b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt}
