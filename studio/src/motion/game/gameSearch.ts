@@ -7,7 +7,7 @@ import {
 } from '../../../../shared/fuzzy-search';
 import { compareGameCatalogOrder, type GameCard } from '../../../../shared/game-contract';
 import type { Translate } from '../../i18n/messages';
-import { genreLabels, isTopEarningGame, TOP_EARNING_LABEL, TOP_EARNING_TAG } from './gameCatalog';
+import { genreLabels, isTopEarningGame, TOP_EARNING_TAG } from './gameCatalog';
 
 export type GameSearchFallbackKind = 'none' | 'cross-category' | 'similar' | 'popular';
 
@@ -53,7 +53,7 @@ export function buildGameSearchDoc(game: GameCard, locale: string, t: Translate)
       ...(game.style ? [game.style] : []),
       ...(game.setting ? [game.setting] : []),
       ...(game.tags ?? []),
-      ...(isTopEarningGame(game) ? [TOP_EARNING_TAG, TOP_EARNING_LABEL] : []),
+      ...(isTopEarningGame(game) ? [TOP_EARNING_TAG, t('Top earning')] : []),
     ],
     aliases: [
       game.title,
