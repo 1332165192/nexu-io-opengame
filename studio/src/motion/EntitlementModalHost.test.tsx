@@ -4,14 +4,19 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { validProperties } from '../../../tracking/core';
 import { omEvents } from '../../../tracking/events';
-import { EntitlementModalHost } from './EntitlementModalHost';
-import { markExternalCheckoutPending } from './entitlementModalBus';
+import { EntitlementModalHost, preloadEntitlementPromoModal } from './EntitlementModalHost';
+import {
+  isEntitlementModalOpen,
+  markExternalCheckoutPending,
+  openEntitlementModal,
+} from './entitlementModalBus';
 
 const mocks = vi.hoisted(() => ({
   gatewayRequest: vi.fn(),
   trackMotion: vi.fn(),
 }));
 
+vi.mock('../i18n/I18n', () => ({ useI18n: () => ({ t: (text: string) => text, locale: 'en' }) }));
 vi.mock('./gatewayClient', () => ({ gatewayRequest: mocks.gatewayRequest }));
 vi.mock('./useProviderDirectory', () => ({ notifyProvidersChanged: vi.fn() }));
 vi.mock('./tracking', () => ({ trackMotion: mocks.trackMotion }));
@@ -100,5 +105,32 @@ describe('EntitlementModalHost checkout-return telemetry', () => {
     });
     const payload = mocks.trackMotion.mock.calls[0][1];
     expect(validProperties(omEvents, 'entitlement_refresh_result', payload)).toBe(true);
+  });
+
+  it('mounts synchronously on click after preload and toggles the global open-state signal', async () => {
+    await preloadEntitlementPromoModal();
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => root!.render(<EntitlementModalHost />));
+
+    expect(isEntitlementModalOpen()).toBe(false);
+    expect(document.querySelector('.om-epm-modal')).toBeNull();
+
+    // Synchronous mount in a single act() commit without Suspense deferral.
+    act(() => {
+      openEntitlementModal({ mode: 'guest', hookId: 'assets_empty' });
+    });
+
+    expect(document.querySelector('.om-epm-modal')).not.toBeNull();
+    expect(isEntitlementModalOpen()).toBe(true);
+
+    act(() => {
+      document.querySelector<HTMLButtonElement>('.om-epm-close')?.click();
+    });
+
+    expect(document.querySelector('.om-epm-modal')).toBeNull();
+    expect(isEntitlementModalOpen()).toBe(false);
   });
 });
