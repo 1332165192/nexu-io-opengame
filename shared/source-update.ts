@@ -27,12 +27,14 @@ import type {
 import { normalizeAppCommit, resolveFullAppCommit } from './build-info.ts';
 import { withProcessLock } from './process-lock.ts';
 import {
+  DEFAULT_MANIFEST_MAX_AGE_MS,
   DEFAULT_MANIFEST_TIMEOUT_MS,
   downloadVerifiedGitBundle,
   fetchSourceUpdateManifest,
   installPrebuiltStudioBundle,
   isOfficialOpenGameRemoteUrl,
   isPrebuiltStudioEnabled,
+  isSourceUpdateManifestFresh,
   resolveGitMirrorUrl,
   resolveSourceUpdateCdnOrigin,
   type SourceUpdateManifest,
@@ -271,6 +273,8 @@ export type SourceUpdateOptions = {
   fetcher?: typeof fetch;
   /** Override CDN origin (or pass null to disable CDN lookups). */
   cdnOrigin?: string | null;
+  /** Maximum age in ms before a CDN manifest claiming up_to_date falls through to git ls-remote (default: 6h). */
+  manifestMaxAgeMs?: number;
   /** Override backoff delay in ms before retrying a transient network error (default: 1500ms). */
   networkRetryDelayMs?: number;
   /** Override local Studio build fallback timeout in ms (default: 300000ms). */
@@ -816,6 +820,7 @@ export async function checkSourceUpdate(options: SourceUpdateOptions): Promise<S
   const checkTimeoutMs = options.checkTimeoutMs ?? DEFAULT_LS_REMOTE_TIMEOUT_MS;
   const retryDelayMs = options.networkRetryDelayMs ?? DEFAULT_NETWORK_RETRY_DELAY_MS;
   const cdnOrigin = resolveSourceUpdateCdnOrigin(env, options.cdnOrigin);
+  const manifestMaxAgeMs = options.manifestMaxAgeMs ?? DEFAULT_MANIFEST_MAX_AGE_MS;
 
   const finish = (result: SourceUpdateCheckResult, rawError?: unknown): SourceUpdateCheckResult => {
     emitCheckTelemetry(options, result, performance.now() - startedAt, rawError);
@@ -895,15 +900,16 @@ export async function checkSourceUpdate(options: SourceUpdateOptions): Promise<S
       if (updateAvailable) {
         const localAheadOrAtManifest = await isAncestor(exec, repoRoot, manifestCommit, currentCommit, env).catch(() => false);
         if (localAheadOrAtManifest) {
-          if (options.force) {
-            manifestCommit = '';
-          } else {
-            updateAvailable = false;
-            manifestCommit = currentCommit;
-          }
+          updateAvailable = false;
+          manifestCommit = currentCommit;
         }
       }
-      if (manifestCommit) {
+      // Always trust a manifest that proves a newer published commit is available.
+      // When the manifest reports up_to_date, require both a non-forced check and a fresh
+      // publishedAt timestamp so a stalled publisher or forced check falls through to ls-remote.
+      const manifestFresh = isSourceUpdateManifestFresh(manifest, now, manifestMaxAgeMs);
+      const canTrustManifest = updateAvailable || (!options.force && manifestFresh);
+      if (canTrustManifest) {
         const status = updateAvailable ? 'update_available' : 'up_to_date';
         await writeUpdateState(options.dataDirectory, {
           lastCheckedAt: now,

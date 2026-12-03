@@ -46,7 +46,11 @@ import {
 } from '../shared/source-update.ts';
 import { waitForProcessLockRelease } from '../shared/process-lock.ts';
 import {
+  DEFAULT_MANIFEST_MAX_AGE_MS,
+  installPrebuiltStudioBundle,
   isOfficialOpenGameRemoteUrl,
+  isPrebuiltStudioEnabled,
+  isSourceUpdateManifestFresh,
   resolveGitMirrorUrl,
   SOURCE_UPDATE_BUNDLES_PREFIX,
   SOURCE_UPDATE_GIT_PREFIX,
@@ -2501,6 +2505,7 @@ test('P0: checkSourceUpdate prefers CDN manifest, guards against CI publish lag,
   const tracker = createTrackingExec();
   const cdnOrigin = 'https://cdn.test.invalid';
   const env = { ...process.env, OPENMOTION_AUTO_UPDATE: '1' };
+  const fixedNow = Date.parse('2026-12-03T02:00:00.000Z');
 
   // 1) CDN manifest advertises upstreamCommit -> update_available without hitting git ls-remote
   const cdnCheck = await checkSourceUpdate({
@@ -2508,6 +2513,7 @@ test('P0: checkSourceUpdate prefers CDN manifest, guards against CI publish lag,
     dataDirectory: dataDir,
     force: true,
     automatic: true,
+    now: () => fixedNow,
     env,
     exec: tracker.exec,
     cdnOrigin,
@@ -2527,7 +2533,7 @@ test('P0: checkSourceUpdate prefers CDN manifest, guards against CI publish lag,
   assert.equal(cdnCheck.checkSource, 'cdn_manifest');
   assert.equal(tracker.gitCalls.filter(args => args.includes('ls-remote')).length, 0);
 
-  // 2) CI publish lag guard: local checkout already updated past manifest.commit -> up_to_date (no false update_available)
+  // 2) CI publish lag guard: local checkout already updated past fresh manifest.commit -> up_to_date (no false update_available)
   await runGit(checkout, ['fetch', 'origin', 'main']);
   await runGit(checkout, ['reset', '--hard', upstreamCommit]);
   const lagCheck = await checkSourceUpdate({
@@ -2536,6 +2542,7 @@ test('P0: checkSourceUpdate prefers CDN manifest, guards against CI publish lag,
     force: false,
     automatic: true,
     intervalMs: 0,
+    now: () => fixedNow,
     env,
     exec: tracker.exec,
     cdnOrigin,
@@ -2544,14 +2551,66 @@ test('P0: checkSourceUpdate prefers CDN manifest, guards against CI publish lag,
       repo: 'nexu-io/opengame',
       branch: 'main',
       commit: initialCommit, // older ancestor still cached on CDN
-      publishedAt: '2026-12-03T00:55:00.000Z',
+      publishedAt: '2026-12-03T01:55:00.000Z',
     }), { status: 200 }),
   });
   assert.equal(lagCheck.status, 'up_to_date');
   assert.equal(lagCheck.updateAvailable, false);
   assert.equal(lagCheck.checkSource, 'cdn_manifest');
+  assert.equal(tracker.gitCalls.filter(args => args.includes('ls-remote')).length, 0);
 
-  // 3) CDN 404 falls back to git ls-remote and retries once with HTTP/1.1 on transient network reset
+  // 3) Stale CDN manifest (older than manifestMaxAgeMs) + newer upstream commit -> falls through to git ls-remote
+  const newerUpstreamCommit = await commitUpstream({ 'game-projects.ts': 'export const gameVersion = 51;\n' }, 'Upstream v51');
+  const stalePublishedAt = new Date(fixedNow - DEFAULT_MANIFEST_MAX_AGE_MS - 60_000).toISOString();
+  const staleCheck = await checkSourceUpdate({
+    repoRoot: checkout,
+    dataDirectory: dataDir,
+    force: false,
+    automatic: true,
+    intervalMs: 0,
+    now: () => fixedNow,
+    env,
+    exec: tracker.exec,
+    cdnOrigin,
+    fetcher: async () => new Response(JSON.stringify({
+      schemaVersion: 1,
+      repo: 'nexu-io/opengame',
+      branch: 'main',
+      commit: upstreamCommit, // stalled publisher still names current checkout commit
+      publishedAt: stalePublishedAt,
+    }), { status: 200 }),
+  });
+  assert.equal(staleCheck.status, 'update_available');
+  assert.equal(staleCheck.remoteCommit, newerUpstreamCommit);
+  assert.equal(staleCheck.checkSource, 'git_ls_remote');
+
+  // 4) Explicit forced check bypasses a fresh manifest claiming up_to_date and verifies against git ls-remote
+  const forcedCheck = await checkSourceUpdate({
+    repoRoot: checkout,
+    dataDirectory: dataDir,
+    force: true,
+    automatic: false,
+    now: () => fixedNow,
+    env,
+    exec: tracker.exec,
+    cdnOrigin,
+    fetcher: async () => new Response(JSON.stringify({
+      schemaVersion: 1,
+      repo: 'nexu-io/opengame',
+      branch: 'main',
+      commit: upstreamCommit,
+      publishedAt: '2026-12-03T01:59:00.000Z',
+    }), { status: 200 }),
+  });
+  assert.equal(forcedCheck.status, 'update_available');
+  assert.equal(forcedCheck.remoteCommit, newerUpstreamCommit);
+  assert.equal(forcedCheck.checkSource, 'git_ls_remote');
+
+  // Bring checkout up to newerUpstreamCommit before testing CDN 404 -> ls-remote HTTP/1.1 retry
+  await runGit(checkout, ['fetch', 'origin', 'main']);
+  await runGit(checkout, ['reset', '--hard', newerUpstreamCommit]);
+
+  // 5) CDN 404 falls back to git ls-remote and retries once with HTTP/1.1 on transient network reset
   let lsRemoteAttempts = 0;
   let sawHttp11Retry = false;
   const retryExec: ExecRunner = async (file, args, opts) => {
@@ -2793,4 +2852,83 @@ test('P1: applySourceUpdate installs verified prebuilt Studio bundle without run
   assert.equal(fallbackRes.studioBuildSource, 'local_build');
   assert.equal(recordedBuildTimeout, DEFAULT_STUDIO_BUILD_TIMEOUT_MS);
   assert.equal(tracker.npmCalls.some(args => args.includes('build:studio')), true);
+
+  // 3) Incomplete prebuilt archive (missing web/inline-video.html) must be rejected BEFORE deleting live outputs
+  const incompleteStage = path.join(root, 'incomplete-stage-calc');
+  await mkdir(path.join(incompleteStage, 'studio/build'), { recursive: true });
+  await mkdir(path.join(incompleteStage, 'mcp-ui/template-recommendations/build'), { recursive: true });
+  await writeFile(path.join(incompleteStage, 'studio/build/index.html'), '<html>incomplete</html>\n');
+  await writeFile(path.join(incompleteStage, 'mcp-ui/template-recommendations/build/index.html'), '<div>cards</div>\n');
+  const incompleteOutputsSha = await sourceBuildOutputsFingerprint(incompleteStage);
+  const incompleteZip = zip([
+    { name: 'studio/build/index.html', data: Buffer.from('<html>incomplete</html>\n') },
+    { name: 'mcp-ui/template-recommendations/build/index.html', data: Buffer.from('<div>cards</div>\n') },
+  ], { deflate: true });
+  const incompleteZipSha = createHash('sha256').update(incompleteZip).digest('hex');
+  await mkdir(path.join(checkout, 'web'), { recursive: true });
+  await writeFile(path.join(checkout, 'web/inline-video.html'), '<div>live-inline-keep</div>\n');
+  const currentInputsSha = await sourceBuildInputsFingerprint(checkout);
+  await assert.rejects(
+    () => installPrebuiltStudioBundle(checkout, currentInputsSha, {
+      cdnOrigin,
+      computeOutputsFingerprint: sourceBuildOutputsFingerprint,
+      fetcher: async (url) => {
+        if (String(url).endsWith('.json')) {
+          return new Response(JSON.stringify({
+            schemaVersion: 1,
+            inputsSha256: currentInputsSha,
+            outputsSha256: incompleteOutputsSha,
+            url: `${cdnOrigin}/${SOURCE_UPDATE_BUNDLES_PREFIX}${currentInputsSha}.zip`,
+            sha256: incompleteZipSha,
+            bytes: incompleteZip.length,
+          }), { status: 200 });
+        }
+        return new Response(incompleteZip, { status: 200 });
+      },
+    }),
+    /missing required output: web\/inline-video\.html/,
+  );
+  assert.equal(
+    await readFile(path.join(checkout, 'web/inline-video.html'), 'utf8'),
+    '<div>live-inline-keep</div>\n',
+    'Incomplete prebuilt archive must never delete live outputs',
+  );
+
+  // 4) Opt-out contract: OPENMOTION_UPDATE_PREBUILT_STUDIO=0 (and legacy OPENMOTION_PREBUILT_STUDIO=0) disables prebuilt lookup
+  assert.equal(isPrebuiltStudioEnabled({}), true);
+  assert.equal(isPrebuiltStudioEnabled({ OPENMOTION_UPDATE_PREBUILT_STUDIO: '0' }), false);
+  assert.equal(isPrebuiltStudioEnabled({ OPENMOTION_PREBUILT_STUDIO: '0' }), false);
+  assert.equal(
+    isPrebuiltStudioEnabled({ OPENMOTION_UPDATE_PREBUILT_STUDIO: '1', OPENMOTION_PREBUILT_STUDIO: '0' }),
+    true,
+  );
+  assert.equal(
+    isSourceUpdateManifestFresh(
+      { schemaVersion: 1, repo: 'nexu-io/opengame', branch: 'main', commit: 'a'.repeat(40), publishedAt: '2026-12-03T00:00:00.000Z' },
+      Date.parse('2026-12-03T07:00:00.000Z'),
+    ),
+    false,
+  );
+
+  await commitUpstream({
+    'studio/src/app.ts': 'export const studioVersion = 101;\n',
+  }, 'Studio source update v101');
+  let cdnRequestsWhenOptedOut = 0;
+  const optOutRes = await applySourceUpdate({
+    repoRoot: checkout,
+    dataDirectory: dataDir,
+    automatic: true,
+    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1', OPENMOTION_UPDATE_PREBUILT_STUDIO: '0' },
+    exec: tracker.exec,
+    restartBackend: false,
+    cdnOrigin,
+    fetcher: async () => {
+      cdnRequestsWhenOptedOut += 1;
+      return new Response('unexpected', { status: 500 });
+    },
+  });
+  assert.equal(optOutRes.status, 'updated');
+  assert.equal(optOutRes.studioRebuilt, true);
+  assert.equal(optOutRes.studioBuildSource, 'local_build');
+  assert.equal(cdnRequestsWhenOptedOut, 0, 'OPENMOTION_UPDATE_PREBUILT_STUDIO=0 must skip CDN prebuilt fetches');
 });

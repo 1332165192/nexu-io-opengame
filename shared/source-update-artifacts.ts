@@ -15,6 +15,7 @@ export const SOURCE_UPDATE_GIT_PREFIX = `${SOURCE_UPDATE_PREFIX}/git/`;
 export const MAX_PREBUILT_STUDIO_ZIP_BYTES = 100 * 1024 * 1024;
 export const MAX_GIT_BUNDLE_BYTES = 50 * 1024 * 1024;
 export const DEFAULT_MANIFEST_TIMEOUT_MS = 6_000;
+export const DEFAULT_MANIFEST_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 export const DEFAULT_PREBUILT_DOWNLOAD_TIMEOUT_MS = 60_000;
 export const DEFAULT_GIT_BUNDLE_DOWNLOAD_TIMEOUT_MS = 60_000;
 
@@ -78,9 +79,21 @@ export function resolveSourceUpdateCdnOrigin(env: NodeJS.ProcessEnv, override?: 
 }
 
 export function isPrebuiltStudioEnabled(env: NodeJS.ProcessEnv): boolean {
-  const raw = env.OPENMOTION_PREBUILT_STUDIO?.trim().toLowerCase();
+  const primary = env.OPENMOTION_UPDATE_PREBUILT_STUDIO?.trim().toLowerCase();
+  const raw = primary || env.OPENMOTION_PREBUILT_STUDIO?.trim().toLowerCase();
   if (!raw) return true;
   return !['0', 'false', 'off', 'no'].includes(raw);
+}
+
+export function isSourceUpdateManifestFresh(
+  manifest: SourceUpdateManifest,
+  now: number,
+  maxAgeMs = DEFAULT_MANIFEST_MAX_AGE_MS,
+): boolean {
+  if (!Number.isFinite(maxAgeMs) || maxAgeMs < 0) return false;
+  const publishedAtMs = Date.parse(manifest.publishedAt);
+  if (!Number.isFinite(publishedAtMs)) return false;
+  return now - publishedAtMs <= maxAgeMs;
 }
 
 export function resolveGitMirrorUrl(env: NodeJS.ProcessEnv): string | null {
@@ -173,6 +186,7 @@ export function validateSourceUpdateManifest(value: unknown, cdnOrigin: string):
     ? record.publishedAt.trim()
     : '';
   assert(publishedAt.length > 0 && publishedAt.length <= 64, 'Missing manifest publishedAt timestamp');
+  assert(Number.isFinite(Date.parse(publishedAt)), 'Invalid manifest publishedAt timestamp');
 
   const studioBundle = record.studioBundle !== undefined
     ? validatePrebuiltStudioBundleMeta(record.studioBundle, cdnOrigin)
@@ -308,6 +322,9 @@ export async function installPrebuiltStudioBundle(
 
   const files = readProjectZip(zipBytes);
   assert(files.has('studio/build/index.html'), 'Prebuilt Studio bundle is missing studio/build/index.html');
+  for (const relOutput of SOURCE_BUILD_OUTPUTS) {
+    assert(hasPrebuiltOutput(files, relOutput), `Prebuilt Studio bundle is missing required output: ${relOutput}`);
+  }
   for (const relativePath of files.keys()) {
     assert(isAllowedPrebuiltOutputPath(relativePath), `Unexpected file in prebuilt Studio bundle: ${relativePath}`);
   }
@@ -329,10 +346,13 @@ export async function installPrebuiltStudioBundle(
     assert.equal(stagedOutputsSha, meta.outputsSha256, 'Prebuilt Studio bundle outputsSha256 mismatch');
 
     for (const relOutput of SOURCE_BUILD_OUTPUTS) {
+      assert(existsSync(path.join(stageRoot, relOutput)), `Staged prebuilt Studio bundle is missing required output: ${relOutput}`);
+    }
+
+    for (const relOutput of SOURCE_BUILD_OUTPUTS) {
       const stagedPath = path.join(stageRoot, relOutput);
       const destPath = path.join(repoRoot, relOutput);
       await retryFs(() => rm(destPath, { recursive: true, force: true }));
-      if (!existsSync(stagedPath)) continue;
       await mkdir(path.dirname(destPath), { recursive: true });
       await retryFs(() => rename(stagedPath, destPath));
     }
@@ -340,6 +360,14 @@ export async function installPrebuiltStudioBundle(
   } finally {
     await rm(stageRoot, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+function hasPrebuiltOutput(files: ReadonlyMap<string, Uint8Array>, relOutput: string): boolean {
+  const prefix = `${relOutput}/`;
+  for (const relativePath of files.keys()) {
+    if (relativePath === relOutput || relativePath.startsWith(prefix)) return true;
+  }
+  return false;
 }
 
 function DEFAULT_PREBUILT_STUDIO_ZIP_BYTES_TIMEOUT_MS(override?: number): number {

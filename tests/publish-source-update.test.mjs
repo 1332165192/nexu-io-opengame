@@ -70,6 +70,13 @@ test('packagePrebuiltStudioOutputs omits source maps, verifies ZIP round-trip, a
   assert.equal(unpacked.has('web/inline-video.html'), true);
   assert.equal(pkg.meta.url, `https://releases.open-design.ai/${SOURCE_UPDATE_BUNDLES_PREFIX}${pkg.meta.inputsSha256}.zip`);
   assert.equal(pkg.meta.bytes, pkg.zipBytes.length);
+
+  // Removing a required SOURCE_BUILD_OUTPUTS entry must fail packaging instead of shipping an incomplete zip
+  await rm(path.join(root, 'web/inline-video.html'));
+  await assert.rejects(
+    () => packagePrebuiltStudioOutputs(root, { origin: 'https://releases.open-design.ai' }),
+    /Missing required Studio build output: web\/inline-video\.html/,
+  );
 });
 
 test('createRecentGitBundle and publishSourceUpdateArtifacts publish once and reuse unchanged Studio bundles', async t => {
@@ -79,8 +86,12 @@ test('createRecentGitBundle and publishSourceUpdateArtifacts publish once and re
   await runGit(root, ['init', '-b', 'main']);
   await mkdir(path.join(root, 'studio/src'), { recursive: true });
   await mkdir(path.join(root, 'studio/build'), { recursive: true });
+  await mkdir(path.join(root, 'mcp-ui/template-recommendations/build'), { recursive: true });
+  await mkdir(path.join(root, 'web'), { recursive: true });
   await writeFile(path.join(root, 'studio/src/app.ts'), 'export const v = 1;\n');
   await writeFile(path.join(root, 'studio/build/index.html'), '<html>v1</html>\n');
+  await writeFile(path.join(root, 'mcp-ui/template-recommendations/build/index.html'), '<div>cards</div>\n');
+  await writeFile(path.join(root, 'web/inline-video.html'), '<div>inline</div>\n');
   await runGit(root, ['add', '.']);
   await runGit(root, ['commit', '-m', 'Initial commit']);
   for (let i = 2; i <= 4; i++) {

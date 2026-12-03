@@ -92,7 +92,12 @@ export async function packagePrebuiltStudioOutputs(root, { origin = SOURCE_UPDAT
   }
 
   for (const relOutput of SOURCE_BUILD_OUTPUTS) {
+    assert(existsSync(path.join(root, relOutput)), `Missing required Studio build output: ${relOutput}`);
     await walk(relOutput);
+    assert(
+      entries.some(entry => entry.name === relOutput || entry.name.startsWith(`${relOutput}/`)),
+      `Prebuilt package must include files for required output: ${relOutput}`,
+    );
   }
   entries.sort((a, b) => a.name.localeCompare(b.name));
   assert(entries.some(entry => entry.name === 'studio/build/index.html'), 'Prebuilt package must include studio/build/index.html');
