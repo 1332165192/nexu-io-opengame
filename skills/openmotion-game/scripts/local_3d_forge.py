@@ -125,15 +125,35 @@ def resolve_triposr_runner() -> Path | None:
     return None
 
 
+def _python_has_image_deps(py_exec: str | Path) -> bool:
+    """Return True when the given Python interpreter can import both numpy and Pillow."""
+    try:
+        res = subprocess.run(
+            [str(py_exec), '-c', 'import numpy, PIL'],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        return res.returncode == 0
+    except OSError:
+        return False
+
+
 def inspect_environment() -> dict:
     runtime_root, runtime_py = resolve_triposr_runtime()
     weights_path = (runtime_root / 'weights' / 'triposr' / 'model.ckpt') if runtime_root else None
     weights_ok = bool(weights_path and weights_path.is_file() and weights_path.stat().st_size > 100_000_000)
     blender = resolve_blender()
     runner = resolve_triposr_runner()
+    py_image_deps = bool(
+        (runtime_py and _python_has_image_deps(runtime_py))
+        or _python_has_image_deps(sys.executable)
+    )
     return {
         'triposr_ready': bool(runtime_root and runtime_py and weights_ok and runner),
         'postprocess_ready': bool(blender),
+        'check_iou_ready': bool(py_image_deps or blender),
+        'python_image_deps': py_image_deps,
         'triposr_runtime': str(runtime_root) if runtime_root else None,
         'triposr_weights': str(weights_path) if weights_ok else None,
         'triposr_weights_bytes': weights_path.stat().st_size if weights_ok else 0,
@@ -171,7 +191,7 @@ def _run_blender(worker_name: str, extra_args: list[str]) -> int:
 
 def print_usage() -> None:
     print(
-        'Usage: python3 skills/openmotion-game/scripts/local_3d_forge.py <command> [args...]\n\n'
+        'Usage: python3 scripts/local_3d_forge.py <command> [args...]\n\n'
         'Commands:\n'
         '  doctor [--json]                        Read-only check for TripoSR runtime, weights, and Blender\n'
         '  generate <ref.png> <out_raw.glb>       Run offline TripoSR reconstruction (never downloads silently)\n'
@@ -207,6 +227,7 @@ def main(argv: list[str]) -> int:
         )
         print(f"TripoSR runner  : {info['triposr_runner'] or 'MISSING'}")
         print(f"Blender binary  : {info['blender'] or 'MISSING'}")
+        print(f"Check-IoU OK    : {info['check_iou_ready']} (uses Python numpy+Pillow or Blender fallback)")
         print(f"Post-process OK : {info['postprocess_ready']} (0 MB AI weights needed)")
         print(f"Generate OK     : {info['triposr_ready']}")
         return 0
@@ -233,8 +254,17 @@ def main(argv: list[str]) -> int:
         _check_input_safe(rest[0])
         _check_input_safe(rest[1])
         _, runtime_py = resolve_triposr_runtime()
-        py = str(runtime_py) if runtime_py else sys.executable
-        return subprocess.run([py, str(WORKER_DIR / 'verify_silhouette_iou.py'), *rest], check=False).returncode
+        if runtime_py and _python_has_image_deps(runtime_py):
+            return subprocess.run([str(runtime_py), str(WORKER_DIR / 'verify_silhouette_iou.py'), *rest], check=False).returncode
+        if _python_has_image_deps(sys.executable):
+            return subprocess.run([sys.executable, str(WORKER_DIR / 'verify_silhouette_iou.py'), *rest], check=False).returncode
+        if resolve_blender():
+            return _run_blender('verify_silhouette_iou.py', rest)
+        sys.stderr.write(
+            'Error: check-iou requires either Blender (uses built-in bpy + numpy) '
+            'or Python with numpy and Pillow installed.\n'
+        )
+        return 1
 
     blender_map = {
         'optimize': 'optimize_glb.py',

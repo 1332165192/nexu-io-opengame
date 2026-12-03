@@ -156,6 +156,31 @@ if args.inspect or not args.out_glb:
 if not meshes:
     raise RuntimeError(f'No meshes in {in_glb}')
 
+# Refuse mesh-only spatial transforms or world-space patch projection on rigged meshes
+# because moving/slicing mesh vertices without transforming the armature desyncs skinning.
+rig_unsafe_flags = []
+if abs(args.pitch) > 1e-3:
+    rig_unsafe_flags.append('--pitch')
+if abs(args.yaw) > 1e-3:
+    rig_unsafe_flags.append('--yaw')
+if abs(args.roll) > 1e-3:
+    rig_unsafe_flags.append('--roll')
+if args.bottom_cut > 0.0:
+    rig_unsafe_flags.append('--bottom-cut')
+if args.reground:
+    rig_unsafe_flags.append('--reground')
+if args.patch_image:
+    rig_unsafe_flags.append('--patch-image')
+
+if arms and rig_unsafe_flags:
+    flags_str = ', '.join(rig_unsafe_flags)
+    sys.stderr.write(
+        f'Error: Refusing {flags_str} on rigged GLB ({len(arms)} armature(s) detected). '
+        'Transforming or slicing mesh vertices without transforming the armature desynchronizes skinning. '
+        'Run geometry repairs before rigging, or use material/texture-only flags (--matte, --unsharp, --extract-emissive).\n'
+    )
+    sys.exit(2)
+
 # For geometry-modifying operations on static meshes, apply world transform cleanly
 geom_edit = any([
     args.clean_islands > 0.0,

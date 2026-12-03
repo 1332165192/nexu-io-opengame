@@ -40,26 +40,50 @@ if not meshes:
 # Compute exact evaluated world-space vertex bounds across all meshes (handles rigged & static GLBs cleanly)
 bpy.context.view_layer.update()
 deps = bpy.context.evaluated_depsgraph_get()
-min_v = Vector((1e9, 1e9, 1e9))
-max_v = Vector((-1e9, -1e9, -1e9))
+all_pts = []
 total_tris = 0
 for m in meshes:
     eval_obj = m.evaluated_get(deps)
     eval_mesh = eval_obj.to_mesh()
     total_tris += sum(len(p.vertices) - 2 for p in eval_mesh.polygons)
     mw = eval_obj.matrix_world
-    for v in eval_mesh.vertices:
-        wc = mw @ v.co
-        min_v.x = min(min_v.x, wc.x)
-        min_v.y = min(min_v.y, wc.y)
-        min_v.z = min(min_v.z, wc.z)
-        max_v.x = max(max_v.x, wc.x)
-        max_v.y = max(max_v.y, wc.y)
-        max_v.z = max(max_v.z, wc.z)
+    if len(eval_mesh.vertices) > 0:
+        pts = np.array([(mw @ v.co)[:] for v in eval_mesh.vertices], dtype=np.float32)
+        all_pts.append(pts)
     eval_obj.to_mesh_clear()
+
+if not all_pts:
+    raise RuntimeError(f'No vertices found in {in_glb}')
+
+verts_world = np.concatenate(all_pts, axis=0)
+min_arr = verts_world.min(axis=0)
+max_arr = verts_world.max(axis=0)
+min_v = Vector(min_arr.tolist())
+max_v = Vector(max_arr.tolist())
 
 center = (min_v + max_v) * 0.5
 extent = max(max_v.x - min_v.x, max_v.y - min_v.y, max_v.z - min_v.z, 1e-4)
+
+# Size orthographic camera to the worst-case projected silhouette across all 8 turntable angles
+# and camera elevation so cube-like or wide props never clip on diagonal views.
+angles_deg = [0, 45, 90, 135, 180, 225, 270, 315]
+elev_rad = math.radians(args.elevation)
+rel_verts = verts_world - np.array([center.x, center.y, center.z], dtype=np.float32)
+max_projected_span = extent
+for deg in angles_deg:
+    az = math.radians(deg)
+    cam_dir = np.array(
+        [math.sin(az) * math.cos(elev_rad), math.cos(az) * math.cos(elev_rad), math.sin(elev_rad)],
+        dtype=np.float32,
+    )
+    cam_right = np.array([-math.cos(az), math.sin(az), 0.0], dtype=np.float32)
+    cam_up = np.cross(cam_dir, cam_right)
+    proj_x = rel_verts @ cam_right
+    proj_y = rel_verts @ cam_up
+    span_x = float(max(abs(proj_x.min()), abs(proj_x.max())) * 2.0)
+    span_y = float(max(abs(proj_y.min()), abs(proj_y.max())) * 2.0)
+    max_projected_span = max(max_projected_span, span_x, span_y)
+ortho_scale = max_projected_span * 1.10
 
 scene = bpy.context.scene
 scene.render.engine = 'CYCLES'
@@ -93,7 +117,7 @@ wnt.links.new(wmix.outputs['Shader'], wout.inputs['Surface'])
 
 cam_data = bpy.data.cameras.new('TurntableCam')
 cam_data.type = 'ORTHO'
-cam_data.ortho_scale = extent * 1.06
+cam_data.ortho_scale = ortho_scale
 cam_obj = bpy.data.objects.new('TurntableCam', cam_data)
 scene.collection.objects.link(cam_obj)
 scene.camera = cam_obj
@@ -189,9 +213,7 @@ def render_sheet(mode_name: str, dest: Path):
             for _ in orig_mats[m.name] or [None]:
                 m.data.materials.append(clay_mat)
 
-    angles_deg = [0, 45, 90, 135, 180, 225, 270, 315]
-    elev_rad = math.radians(args.elevation)
-    dist = extent * 3.0
+    dist = max(extent, max_projected_span) * 3.0
     tiles = []
 
     with tempfile.TemporaryDirectory() as tmpd:

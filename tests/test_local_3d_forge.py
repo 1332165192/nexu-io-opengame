@@ -48,6 +48,8 @@ class Local3DForgeTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         data = json.loads(res.stdout)
         self.assertFalse(data['triposr_ready'])
+        self.assertIn('check_iou_ready', data)
+        self.assertIn('python_image_deps', data)
         self.assertTrue(data['download_consent_required'])
         self.assertGreaterEqual(data['first_time_download_gb'], 2.5)
         self.assertFalse((self.tmp / 'empty_cache').exists())
@@ -109,6 +111,22 @@ class Local3DForgeTests(unittest.TestCase):
         self.assertIn('2.7 GB', text)
         self.assertIn('confirmation', text.lower())
         self.assertIn('doctor', text)
+        self.assertNotIn('skills/openmotion-game/scripts/local_3d_forge.py', text)
+        self.assertNotIn('openmotion_asset_manage(action:"present_asset"', text)
+
+    def test_auto_rig_does_not_expose_unimplemented_source_rig(self):
+        source = (WORKER_DIR / 'auto_rig_glb.py').read_text(encoding='utf-8')
+        self.assertNotIn('--source-rig', source)
+
+    def test_repair_guards_rigged_geometry_edits(self):
+        source = (WORKER_DIR / 'repair_glb.py').read_text(encoding='utf-8')
+        self.assertIn('rig_unsafe_flags', source)
+        self.assertIn('if arms and rig_unsafe_flags:', source)
+
+    def test_preview_sizes_ortho_camera_to_projected_silhouette(self):
+        source = (WORKER_DIR / 'preview_8view.py').read_text(encoding='utf-8')
+        self.assertIn('max_projected_span', source)
+        self.assertIn('cam_data.ortho_scale = ortho_scale', source)
 
 
 if __name__ == '__main__':

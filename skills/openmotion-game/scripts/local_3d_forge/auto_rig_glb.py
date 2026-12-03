@@ -6,8 +6,7 @@ Automatic Anatomical Rigging & Animation Baking for Generated GLBs (local-3d-ass
     2. Binds vertices with Smooth Top-3 Segment-Distance Gaussian Skinning + strict Left/Right
        anatomical limb isolation (works reliably on non-manifold/TripoSR meshes where Blender
        heat-diffusion ARMATURE_AUTO often fails!).
-    3. Bakes clean 'Idle', 'Run', and 'Attack' skeletal clips (either via procedural athletic
-       humanoid motion OR 1:1 world-space delta-quaternion retargeting from --source-rig!).
+    3. Bakes clean procedural athletic humanoid 'Idle', 'Run', and 'Attack' skeletal clips.
 - Mode 'quadruped':
     1. Places Body + 4 quadrant leg chains (FL, FR, BL, BR) from actual mesh geometry.
     2. Skins with Smooth Gaussian Skinning + bakes alternating scuttling 'Idle', 'Run', 'Attack'.
@@ -26,7 +25,6 @@ parser = argparse.ArgumentParser()
 parser.add_argument('in_glb')
 parser.add_argument('out_glb')
 parser.add_argument('--mode', choices=['humanoid', 'quadruped'], default='humanoid')
-parser.add_argument('--source-rig', default='', help='Optional donor animated GLB (e.g. Mixamo/OW rig) for 1:1 retargeting')
 parser.add_argument('--image-format', choices=['WEBP', 'JPEG', 'AUTO'], default='WEBP')
 parser.add_argument('--draco', action='store_true', help='Enable Draco compression (omit for OpenGame worker-src none CSP)')
 args = parser.parse_args(argv)
