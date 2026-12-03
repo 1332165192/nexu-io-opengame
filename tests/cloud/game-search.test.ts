@@ -378,7 +378,7 @@ describe('Game search HTTP route & createGamesRouter precedence', () => {
 
     const play = new GamePlayService({
       sources: [new BuiltinTemplateGameSource({ cacheDir: null })],
-      tokenSecret: 'test-secret-012345678901234567890123456789',
+      tokenSecret: 'a'.repeat(32),
       appOrigin: 'https://app.example.test',
     });
 
