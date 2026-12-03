@@ -113,6 +113,8 @@ interface OidcTransactionRecord {
   codeVerifier: string;
   returnTo: string;
   txSecretHash: string;
+  popup?: boolean;
+  popupAttemptId?: string;
   createdAt: number;
 }
 
@@ -246,7 +248,7 @@ export class OidcService {
 
   async startLogin(
     returnTo?: string | null,
-    options: { prompt?: string | null } = {},
+    options: { prompt?: string | null; popup?: boolean; popupAttemptId?: string } = {},
   ): Promise<{
     authorizationUrl: string;
     state: string;
@@ -263,6 +265,8 @@ export class OidcService {
       codeVerifier,
       returnTo: assertSafeReturnTo(returnTo),
       txSecretHash: sha256Hex(txCookieValue),
+      ...(options.popup ? { popup: true } : {}),
+      ...(options.popup && options.popupAttemptId ? { popupAttemptId: options.popupAttemptId } : {}),
       createdAt: Date.now(),
     };
     await this.cache.set(oidcTxCacheKey(state), JSON.stringify(txRecord), OIDC_TX_TTL_SEC);
@@ -305,11 +309,32 @@ export class OidcService {
     txCookieValue?: string | null;
     iss?: string | null;
     error: string;
-  }): Promise<{ returnTo: string; verified: boolean }> {
+    onTransactionVerified?: (meta: { popup: boolean; popupAttemptId?: string; returnTo: string }) => void;
+  }): Promise<{ returnTo: string; verified: boolean; popup: boolean; popupAttemptId?: string }> {
     const key = input.state ? oidcTxCacheKey(input.state) : null;
     const rawTx = key ? await this.cache.get(key) : null;
     if (key) {
       await this.cache.del(key); // Single-use transaction — never allow replay after error callback
+    }
+
+    // Verify single-use state + cookie binding before checking error kind so verified popup
+    // transactions returning non-cancellation IdP errors (e.g. server_error) can still render
+    // a clean popup error page instead of stranding the popup on raw JSON.
+    let verifiedTx: { returnTo: string; popup: boolean; popupAttemptId?: string } | null = null;
+    if (rawTx && input.txCookieValue) {
+      try {
+        const tx = JSON.parse(rawTx) as OidcTransactionRecord;
+        if (timingSafeStringEqual(sha256Hex(input.txCookieValue), tx.txSecretHash)) {
+          verifiedTx = {
+            returnTo: assertSafeReturnTo(tx.returnTo),
+            popup: Boolean(tx.popup),
+            popupAttemptId: tx.popupAttemptId,
+          };
+          input.onTransactionVerified?.(verifiedTx);
+        }
+      } catch {
+        verifiedTx = null;
+      }
     }
 
     if (!OIDC_CANCELLED_ERRORS.has(input.error)) {
@@ -325,22 +350,16 @@ export class OidcService {
       }
     }
 
-    if (!rawTx || !input.txCookieValue) {
-      return { returnTo: '/', verified: false };
+    if (!verifiedTx) {
+      return { returnTo: '/', verified: false, popup: false };
     }
 
-    let tx: OidcTransactionRecord;
-    try {
-      tx = JSON.parse(rawTx) as OidcTransactionRecord;
-    } catch {
-      return { returnTo: '/', verified: false };
-    }
-
-    if (!timingSafeStringEqual(sha256Hex(input.txCookieValue), tx.txSecretHash)) {
-      return { returnTo: '/', verified: false };
-    }
-
-    return { returnTo: assertSafeReturnTo(tx.returnTo), verified: true };
+    return {
+      returnTo: verifiedTx.returnTo,
+      verified: true,
+      popup: verifiedTx.popup,
+      popupAttemptId: verifiedTx.popupAttemptId,
+    };
   }
 
   async completeCallback(
@@ -353,10 +372,13 @@ export class OidcService {
       error?: string | null;
       amrIdentity?: AmrIdentityClient;
       amrPilotAuth?: AmrPilotAuthClient;
+      onTransactionVerified?: (meta: { popup: boolean; popupAttemptId?: string; returnTo: string }) => void;
     },
   ): Promise<{
     membership: MembershipResolution;
     returnTo: string;
+    popup: boolean;
+    popupAttemptId?: string;
     oneTapVerified: boolean;
     idToken: string;
     motionSessionProof: string | null;
@@ -396,6 +418,10 @@ export class OidcService {
     if (!timingSafeStringEqual(sha256Hex(input.txCookieValue), tx.txSecretHash)) {
       throw new CloudError('UNAUTHORIZED', 'OIDC login state binding mismatch', { status: 401 });
     }
+    const popup = Boolean(tx.popup);
+    const popupAttemptId = tx.popupAttemptId;
+    const safeReturnTo = assertSafeReturnTo(tx.returnTo);
+    input.onTransactionVerified?.({ popup, popupAttemptId, returnTo: safeReturnTo });
 
     const doc = await this.discover();
     if (input.iss && input.iss !== doc.issuer) {
@@ -485,7 +511,7 @@ export class OidcService {
         ? payload.motion_session_proof.trim()
         : null;
 
-    return { membership, returnTo: tx.returnTo, oneTapVerified, idToken: tokenJson.id_token, motionSessionProof, amrPilotIdentity };
+    return { membership, returnTo: safeReturnTo, popup, popupAttemptId, oneTapVerified, idToken: tokenJson.id_token, motionSessionProof, amrPilotIdentity };
   }
 
   /**

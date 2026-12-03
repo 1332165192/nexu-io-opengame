@@ -1,6 +1,6 @@
 import { readWorkspacePage } from './workspacePageRouting';
 import { resolveNavTrackingPage } from '../router/routeRegistry';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cancelAuthPendingIntent } from './authRecoveryStore';
 import {
   consumeExternalCheckoutPending,
@@ -10,6 +10,7 @@ import {
   type EntitlementModalRequest,
 } from './entitlementModalBus';
 import { gatewayRequest } from './gatewayClient';
+import { cancelActiveAuthPopup } from './popupAuth';
 import { notifyProvidersChanged } from './useProviderDirectory';
 
 type EntitlementPromoModalComponent = typeof import('./EntitlementPromoModal').EntitlementPromoModal;
@@ -46,22 +47,37 @@ export function preloadEntitlementPromoModal(): Promise<void> {
  *    after clicking an external Pricing / Upgrade / Black Friday link.
  */
 export function EntitlementModalHost() {
-  const [request, setRequest] = useState<EntitlementModalRequest | null>(null);
+  const [active, setActive] = useState<{ id: number; request: EntitlementModalRequest } | null>(null);
+  const nextIdRef = useRef(0);
+  const activeRef = useRef<{ id: number; request: EntitlementModalRequest } | null>(null);
+  activeRef.current = active;
   const [loadedModal, setLoadedModal] = useState<EntitlementPromoModalComponent | null>(() => loadedEntitlementPromoModal);
 
   useEffect(() => {
-    return subscribeEntitlementModal(next => setRequest(next));
+    return subscribeEntitlementModal(next => {
+      const prev = activeRef.current;
+      if (prev) {
+        cancelActiveAuthPopup();
+        if (prev.request.mode === 'guest') {
+          prev.request.onAuthCancel?.();
+        }
+      }
+      const id = ++nextIdRef.current;
+      setActive({ id, request: next });
+    });
   }, []);
 
   useEffect(() => {
-    setEntitlementModalOpenSignal(Boolean(request));
+    setEntitlementModalOpenSignal(Boolean(active));
     return () => setEntitlementModalOpenSignal(false);
-  }, [request]);
+  }, [active]);
 
   // Resolve the modal chunk without <Suspense> so preloaded opens commit synchronously and cold opens avoid React's 300ms Suspense reveal throttle.
   const Modal = loadedEntitlementPromoModal ?? loadedModal;
   useEffect(() => {
-    if (!request || Modal) return;
+    if (!active || Modal) return;
+    const activeId = active.id;
+    const activeRequest = active.request;
     let cancelled = false;
     void loadEntitlementPromoModal()
       .then(component => {
@@ -69,14 +85,17 @@ export function EntitlementModalHost() {
       })
       .catch(() => {
         if (!cancelled) {
-          if (request.mode === 'guest') cancelAuthPendingIntent();
-          setRequest(null);
+          if (activeRequest.mode === 'guest') {
+            cancelAuthPendingIntent();
+            activeRequest.onAuthCancel?.();
+          }
+          setActive(current => (current?.id === activeId ? null : current));
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [request, Modal]);
+  }, [active, Modal]);
 
   // Warm the modal JS/CSS chunk during browser idle after initial page load so first open avoids a cold network round-trip.
   useEffect(() => {
@@ -170,20 +189,31 @@ export function EntitlementModalHost() {
     };
   }, []);
 
-  if (!request || !Modal) return null;
+  if (!active || !Modal) return null;
+
+  const { id, request } = active;
+  const clearIfCurrent = () => setActive(current => (current?.id === id ? null : current));
 
   return (
     <Modal
+      key={id}
       open
       mode={request.mode}
       hookId={request.hookId}
       entryId={request.entryId}
       attribution={request.attribution}
       returnTo={request.returnTo}
+      preferPopup={request.preferPopup}
+      pendingRedirectDraft={request.pendingRedirectDraft}
+      onAuthSuccess={request.onAuthSuccess}
+      onCompleted={clearIfCurrent}
       onClose={() => {
         // Dismissing the guest sign-in prompt cancels the login intent saved by the click.
-        if (request.mode === 'guest') cancelAuthPendingIntent();
-        setRequest(null);
+        if (request.mode === 'guest') {
+          cancelAuthPendingIntent();
+          request.onAuthCancel?.();
+        }
+        clearIfCurrent();
       }}
     />
   );

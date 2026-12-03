@@ -1,5 +1,6 @@
 import { getCachedCloudDisklessMode, useCloudDisklessMode } from '../utils/cloudRuntime';
 import { ENTITLEMENT_HOOK_IDS, type EntitlementHookId } from '../../../shared/entitlement-hooks';
+import type { AuthPendingDraft } from './authRecoveryStore';
 
 export { ENTITLEMENT_HOOK_IDS, type EntitlementHookId };
 
@@ -30,6 +31,18 @@ export interface EntitlementModalRequest {
   returnTo?: string;
   entryId?: string;
   attribution?: EntitlementAttributionContext;
+  /** Prefer in-place OIDC popup sign-in so active stages (e.g., a running game) do not reload. */
+  preferPopup?: boolean;
+  /**
+   * Optional pending draft saved to `sessionStorage` ONLY if popup sign-in is blocked
+   * and falls back to full-page OIDC redirect. Keeps `WorkspaceFrame` auto-resume from
+   * double-replaying or racing with an in-flight popup attempt.
+   */
+  pendingRedirectDraft?: Omit<AuthPendingDraft, 'returnTo' | 'idempotencyKey' | 'savedAt' | 'homeDraftSnapshot'>;
+  /** Called in place after popup sign-in refreshes the session, before closing the modal. */
+  onAuthSuccess?: () => void | Promise<void>;
+  /** Called when the user dismisses the guest sign-in prompt without signing in. */
+  onAuthCancel?: () => void;
 }
 
 type ModalListener = (request: EntitlementModalRequest) => void;

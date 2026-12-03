@@ -40,6 +40,7 @@ export function useBackgroundTasksPolling(
   activeChatId: string | null,
   setConversations: Dispatch<SetStateAction<SuperAgentChatSummary[]>>,
   enabled = true,
+  ownerKey = 'local',
 ) {
   const backgroundTasks = conversations.filter(item => item.id !== activeChatId && isTaskInProgress(item));
   const hasBackgroundTask = backgroundTasks.length > 0;
@@ -78,7 +79,7 @@ export function useBackgroundTasksPolling(
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [activeChatId, enabled, hasBackgroundTask, setConversations]);
+  }, [activeChatId, enabled, hasBackgroundTask, ownerKey, setConversations]);
 }
 
 export type AgentTasksContextValue = {
@@ -109,15 +110,18 @@ function subscribeAccountChange(listener: () => void) {
 
 type TaskProviderProps = { activeChatId: string | null; children: ReactNode };
 
-export function AgentTasksProvider(props: TaskProviderProps) {
-  const owner = useSyncExternalStore(subscribeAccountChange, superAgentCacheOwner, () => 'local');
-  return <ScopedAgentTasksProvider key={owner} {...props} />;
-}
-
-function ScopedAgentTasksProvider({
+export function AgentTasksProvider({
   activeChatId,
   children,
 }: TaskProviderProps) {
+  // Scope task list state to the active account owner in place rather than remounting the entire
+  // WorkspaceFrame subtree via a React `key`, so in-place sign-in (e.g. popup OIDC while playing a
+  // game) preserves active routes, iframes, and pending replay callbacks.
+  const owner = useSyncExternalStore(subscribeAccountChange, superAgentCacheOwner, () => 'local');
+  const ownerRef = useRef(owner);
+  ownerRef.current = owner;
+  const prevOwnerRef = useRef(owner);
+  const refreshSeqRef = useRef(0);
   const initialCached = peekCachedSuperAgentChatList();
   const [conversations, setConversations] = useState<SuperAgentChatSummary[]>(() => initialCached ?? []);
   const [loading, setLoading] = useState(() => !initialCached);
@@ -129,21 +133,36 @@ function ScopedAgentTasksProvider({
   }, []);
 
   const refresh = useCallback(() => {
+    const requestOwner = ownerRef.current;
+    const seq = ++refreshSeqRef.current;
     if (!hasLoadedRef.current) setLoading(true);
     void listSuperAgentChats()
       .then(result => {
+        if (ownerRef.current !== requestOwner || refreshSeqRef.current !== seq) return;
         hasLoadedRef.current = true;
         setConversations(Array.isArray(result?.conversations) ? result.conversations : []);
       })
       .catch(() => { /* Non-blocking sidebar refresh */ })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (ownerRef.current === requestOwner && refreshSeqRef.current === seq) {
+          setLoading(false);
+        }
+      });
   }, []);
 
   useEffect(() => {
+    if (prevOwnerRef.current !== owner) {
+      prevOwnerRef.current = owner;
+      const cached = peekCachedSuperAgentChatList();
+      hasLoadedRef.current = Boolean(cached);
+      setConversations(cached ?? []);
+      setLoading(!cached);
+      setViewedChatState(null);
+    }
     refresh();
-  }, [refresh]);
+  }, [owner, refresh]);
 
-  useBackgroundTasksPolling(conversations, activeChatId, setConversations, true);
+  useBackgroundTasksPolling(conversations, activeChatId, setConversations, true, owner);
 
   const upsertConversation = useCallback((chat: SuperAgentChat) => {
     hasLoadedRef.current = true;
@@ -155,20 +174,29 @@ function ScopedAgentTasksProvider({
   }, []);
 
   const togglePin = useCallback(async (id: string, pinned: boolean) => {
+    const opOwner = ownerRef.current;
     const updated = await updateSuperAgentChat(id, { pinned });
-    setConversations(previous => upsertChatSummary(previous, updated.conversation));
+    if (ownerRef.current === opOwner) {
+      setConversations(previous => upsertChatSummary(previous, updated.conversation));
+    }
     return updated.conversation;
   }, []);
 
   const rename = useCallback(async (id: string, title: string) => {
+    const opOwner = ownerRef.current;
     const updated = await updateSuperAgentChat(id, { title });
-    setConversations(previous => upsertChatSummary(previous, updated.conversation));
+    if (ownerRef.current === opOwner) {
+      setConversations(previous => upsertChatSummary(previous, updated.conversation));
+    }
     return updated.conversation;
   }, []);
 
   const remove = useCallback(async (id: string) => {
+    const opOwner = ownerRef.current;
     await deleteSuperAgentChat(id);
-    setConversations(previous => previous.filter(item => item.id !== id));
+    if (ownerRef.current === opOwner) {
+      setConversations(previous => previous.filter(item => item.id !== id));
+    }
   }, []);
 
   const prefetch = useCallback((id: string) => {

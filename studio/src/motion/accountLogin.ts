@@ -7,8 +7,15 @@ import { gatewayRequest } from './gatewayClient';
 import { isBrowserTrackingSuppressed } from './tracking';
 import { getBrowserTrackingDeviceId } from './trackingDeviceId';
 
-export function buildLoginUrl(returnTo = currentReturnToPath(), attribution?: { hookId?: string; entryId?: string; deviceId?: string }): string {
+export function buildLoginUrl(
+  returnTo = currentReturnToPath(),
+  attribution?: { hookId?: string; entryId?: string; deviceId?: string; popup?: boolean; popupAttemptId?: string },
+): string {
   const params = new URLSearchParams({ returnTo: returnTo || '/' });
+  if (attribution?.popup) {
+    params.set('popup', '1');
+    if (attribution.popupAttemptId) params.set('popup_id', attribution.popupAttemptId);
+  }
   if (attribution?.hookId) params.set('hook_id', attribution.hookId);
   if (attribution?.entryId) params.set('entry_id', attribution.entryId);
   const deviceId = attribution?.deviceId

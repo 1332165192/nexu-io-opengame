@@ -467,6 +467,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   }, [editorActive, openSettings, toggleSidebar]);
   const cloudWeb = useCloudWebMode();
+  const { account: hostedAccount } = useAccountSummary({ eager: false });
   const guestMode = cloudWeb && Boolean(workspace.authRequired);
   useEffect(() => {
     if (!guestMode || typeof window === 'undefined') return;
@@ -510,6 +511,48 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     }
   }, [cloudWeb]);
   const resumePendingDraft = useCallback(async (draft: AuthPendingDraft): Promise<boolean> => {
+    if (draft.action === 'game_reaction' || draft.action === 'game_favorite') {
+      const GAME_INTERACTION_RESUME_TTL_MS = 5 * 60_000;
+      if (Date.now() - draft.savedAt > GAME_INTERACTION_RESUME_TTL_MS) return true;
+      // Only auto-replay if the user is still on the originating route (guards against
+      // abandoned Back-button/Desktop redirects firing later on another page or account).
+      if (typeof window !== 'undefined') {
+        try {
+          const expected = new URL(draft.returnTo, window.location.origin);
+          expected.searchParams.delete('auth_cancelled');
+          const current = new URL(window.location.href);
+          current.searchParams.delete('auth_cancelled');
+          if (expected.pathname !== current.pathname || expected.search !== current.search) {
+            return true;
+          }
+        } catch {
+          return true;
+        }
+      }
+      if (!draft.gameId) return true;
+      if (draft.action === 'game_reaction' && draft.reactionValue === undefined) return true;
+      if (draft.action === 'game_favorite' && draft.favoriteValue === undefined) return true;
+      try {
+        const { gameApi } = await import('./game/gameCatalog');
+        if (draft.action === 'game_reaction') {
+          await gameApi.react(draft.gameId, draft.reactionValue!, draft.gameSource, { suppressAuthRecovery: true });
+        } else {
+          await gameApi.favorite(draft.gameId, draft.favoriteValue!, draft.gameSource, { suppressAuthRecovery: true });
+        }
+        window.dispatchEvent(new Event('motion:account-changed'));
+        return true;
+      } catch (error: unknown) {
+        const status =
+          error && typeof error === 'object' && 'status' in error
+            ? Number((error as { status?: unknown }).status)
+            : 0;
+        // Fail fast on permanent 4xx errors instead of retrying 3 times.
+        if (status >= 400 && status < 500 && status !== 429) {
+          return true;
+        }
+        return false;
+      }
+    }
     if (draft.action === 'use_template' && draft.templateId) {
       return sessionId
         ? workspace.createArtifact(sessionId, draft.templateId, draft.idempotencyKey)
@@ -544,10 +587,17 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const [autoResumeRetry, setAutoResumeRetry] = useState(0);
   useEffect(() => () => window.clearTimeout(autoResumeTimer.current), []);
   useEffect(() => {
-    if (!workspace.status || guestMode || workspace.busy) return;
     const pending = readAuthPendingDraft();
     if (!pending?.autoResume) return;
-    if (pending.action === 'open_editor' && !workspace.catalogLoaded) return;
+    const isGameInteractionDraft = pending.action === 'game_reaction' || pending.action === 'game_favorite';
+    const hostedSignedOut =
+      hostedAccount?.state === 'signed-out' || hostedAccount?.state === 'reauth-required';
+    if (isGameInteractionDraft) {
+      if (guestMode || hostedSignedOut || (hostedAccount?.state !== 'signed-in' && !workspace.status)) return;
+    } else {
+      if (!workspace.status || guestMode || workspace.busy) return;
+      if (pending.action === 'open_editor' && !workspace.catalogLoaded) return;
+    }
     const previous = autoResumeRef.current?.key === pending.idempotencyKey ? autoResumeRef.current : null;
     if (previous?.waiting) return;
     const attempt = { key: pending.idempotencyKey, failures: previous?.failures ?? 0, waiting: true };
@@ -572,6 +622,10 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         }, AUTO_RESUME_RETRY_DELAYS_MS[attempt.failures]);
       } else {
         release();
+        if (latest.action === 'game_reaction' || latest.action === 'game_favorite') {
+          clearAuthPendingDraft();
+          return;
+        }
         saveAuthPendingDraft({
           action: latest.action,
           returnTo: latest.returnTo,
@@ -588,7 +642,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         }
       }
     });
-  }, [workspace.status, workspace.catalogLoaded, guestMode, workspace.busy, resumePendingDraft, autoResumeRetry]);
+  }, [workspace.status, workspace.catalogLoaded, hostedAccount?.state, guestMode, workspace.busy, resumePendingDraft, autoResumeRetry]);
   const libraryBusy = workspace.busy || blocked || Boolean(editorState?.blocked);
   const switchingDisabled = libraryBusy || (!workspace.status && !guestMode);
   const canReturnToBlockedEditor = Boolean(editorState?.blocked && projectId && !workspace.busy && !blocked);

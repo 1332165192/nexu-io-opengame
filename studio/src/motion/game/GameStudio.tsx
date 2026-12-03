@@ -20,7 +20,7 @@ import { useDeferredIframeSource } from '../../utils/useDeferredIframeSource';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { openEntitlementModal, useCloudWebMode, type EntitlementHookId } from '../entitlementModalBus';
 import { currentReturnToPath } from '../authRecoveryStore';
-import { upgradePlan, useAccountSignIn } from '../AccountSettings';
+import { markHostedAccountSignedOut, upgradePlan, useAccountSignIn } from '../AccountSettings';
 import {
   BLACK_FRIDAY_CAMPAIGN,
   campaignPricingUrl,
@@ -51,6 +51,11 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from './externalPlayableGames';
 import { GameMasonry, interleavePortrait } from './GameMasonry';
 import { GameFeedStage, type GameReactionOrder } from './GameFeedStage';
+import {
+  canPromptGameInteractionSignIn,
+  isConfirmedCloudGuest,
+  openGameInteractionSignIn,
+} from './gameAuthPrompt';
 import { useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
 import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, firstSendRequestId, formatPlays, gameApi, gameRemixIntent, gameSource, isIsolatedGameFrame, isPlayableRemixDraft, isTopEarningGame, mergeGameInteraction, applyScopedInteractionPatch, pickFavoritePatch, pickPlayPatch, pickReactionPatch, mergeCardFields, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, recordsGamePlay, applyCloudInteractionPatches, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG, type GameInteractionPatch, type GameInteractionSummary } from './gameCatalog';
 import { buildGameSearchCreatePrompt, popularGameSearchTopics, searchGamesWithFallback } from './gameSearch';
@@ -244,6 +249,11 @@ export function GameStudio({
   // still allowing untouched fields on the same game to hydrate cleanly.
   const interactionWriteSeqRef = useRef(new Map<string, InteractionWriteSeq>());
   const readWriteSeq = (id: string): InteractionWriteSeq => interactionWriteSeqRef.current.get(id) ?? ZERO_WRITE_SEQ;
+  const studioMountedRef = useRef(true);
+  useEffect(() => {
+    studioMountedRef.current = true;
+    return () => { studioMountedRef.current = false; };
+  }, []);
   const [accountEpoch, setAccountEpoch] = useState(0);
   const accountEpochRef = useRef(0);
   // Shared per-game reaction request sequence across the detail footer and the embedded feed rail,
@@ -677,7 +687,22 @@ export function GameStudio({
   );
   const requestSignIn = useCallback((request: Omit<GameAuthRequest, 'reauth'> & { reauth?: boolean }) => {
     if (cloud) {
-      openEntitlementModal({ mode: 'guest', hookId: request.hookId, returnTo: currentReturnToPath(), attribution: { studioId: 'game' } });
+      openEntitlementModal({
+        mode: 'guest',
+        hookId: request.hookId,
+        returnTo: currentReturnToPath(),
+        preferPopup: true,
+        attribution: { studioId: 'game' },
+        ...(request.onSignedIn
+          ? {
+              onAuthSuccess: async () => {
+                if (studioMountedRef.current) {
+                  await request.onSignedIn?.();
+                }
+              },
+            }
+          : {}),
+      });
       return;
     }
     setAuthRequest({
@@ -1043,6 +1068,7 @@ export function GameStudio({
         key={opened.id}
         game={opened}
         interactionEpoch={accountEpoch}
+        getAccountEpoch={() => accountEpochRef.current}
         offline={offline || deferred}
         accountNotIncluded={accountNotIncluded}
         guestNeedsSignIn={guestNeedsSignIn}
@@ -1188,6 +1214,7 @@ function GameProject({
   reactionOrder,
   onTrailerChange,
   interactionEpoch,
+  getAccountEpoch,
   onOpenMcp,
   onOpenAccount,
   onManageSubscription,
@@ -1215,6 +1242,7 @@ function GameProject({
   reactionOrder: GameReactionOrder;
   onTrailerChange: (trailer: GameCard['trailer']) => void;
   interactionEpoch: number;
+  getAccountEpoch: () => number;
   onOpenMcp: () => void;
   onOpenAccount?: () => void;
   onManageSubscription: () => void;
@@ -1242,19 +1270,27 @@ function GameProject({
   const { t, locale } = useI18n();
   const cloud = useCloudWebMode();
   const isCloudMode = useCloudDisklessMode();
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   // Independent per-field write sequences so a favorite click never cancels an in-flight reaction
-  // write (or vice versa). Bumped on game/account change to drop older responses from prior visits.
+  // write (or vice versa). Bumped on game switch to drop older responses from prior visits; account
+  // switches are guarded synchronously via `getAccountEpoch()` so an immediate post-login replay
+  // started before React flushes `interactionEpoch` is never cancelled by a delayed render effect.
   const actSeqRef = useRef<{ reaction: number; favorite: number }>({ reaction: 0, favorite: 0 });
   const latestGameRef = useRef(game);
   latestGameRef.current = game;
-  // Interaction answers can outlive an account switch, so every write reports the epoch it started in and the
-  // studio drops a response that describes the previous account.
+  // Interaction answers can outlive an account switch, so every write reports the live epoch it
+  // started in and the studio drops any response that describes a previous account.
   const interactionEpochRef = useRef(interactionEpoch);
   interactionEpochRef.current = interactionEpoch;
+  const currentAccountEpoch = () => getAccountEpoch();
   useEffect(() => {
     actSeqRef.current.reaction += 1;
     actSeqRef.current.favorite += 1;
-  }, [game.id, interactionEpoch]);
+  }, [game.id]);
   const [view, setView] = useState<'preview' | 'code' | 'trailer'>('preview');
   const [url, setUrl] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
@@ -1368,13 +1404,72 @@ function GameProject({
     field: 'reaction' | 'favorite',
     action: 'favorite' | 'unfavorite' | 'like' | 'dislike' | 'clear_reaction',
     request: () => Promise<GameCard | GameInteractionSummary>,
+    resumeIntent:
+      | { readonly action: 'game_favorite'; readonly favoriteValue: boolean }
+      | { readonly action: 'game_reaction'; readonly reactionValue: -1 | 0 | 1 },
   ) => {
     if (offline && !isCloudMode) { reportGameAction(action, 'unavailable', game); notify(t('Start the local game service to save reactions.'), 'info'); return; }
-    const seq = ++actSeqRef.current[field];
     const targetId = game.id;
-    const epochAtStart = interactionEpochRef.current;
+    const targetSource = game.source;
+    const canUseSignInModal = isCloudMode && canPromptGameInteractionSignIn();
+    const promptSignInAndReplay = () =>
+      openGameInteractionSignIn({
+        action: resumeIntent.action,
+        gameId: targetId,
+        gameSource: targetSource,
+        ...(resumeIntent.action === 'game_favorite'
+          ? { favoriteValue: resumeIntent.favoriteValue }
+          : { reactionValue: resumeIntent.reactionValue }),
+        onAuthSuccess: async () => {
+          if (!mountedRef.current || latestGameRef.current.id !== targetId) return;
+          // Capture the live account epoch synchronously BEFORE awaiting the write so a
+          // concurrent account switch, sibling click, or unmount drops stale writes cleanly.
+          const resumeEpoch = currentAccountEpoch();
+          const resumeSeq = ++actSeqRef.current[field];
+          const resumeReactionToken = field === 'reaction' ? reactionOrder.begin(targetId) : undefined;
+          try {
+            const next = await request();
+            if (!mountedRef.current || currentAccountEpoch() !== resumeEpoch) return;
+            const supersededReaction =
+              resumeReactionToken !== undefined && reactionOrder.current(targetId) !== resumeReactionToken;
+            if (supersededReaction && resumeReactionToken !== undefined) {
+              reactionOrder.onSupersededResult?.(targetId, resumeReactionToken);
+              return;
+            }
+            if (actSeqRef.current[field] !== resumeSeq || latestGameRef.current.id !== targetId) {
+              return;
+            }
+            const patch = field === 'reaction' ? pickReactionPatch(next) : pickFavoritePatch(next);
+            reportGameAction(action, 'success', mergeGameInteraction(latestGameRef.current, patch));
+            onInteractionPatch(targetId, field, patch, resumeEpoch, resumeReactionToken);
+          } catch {
+            if (
+              !mountedRef.current ||
+              currentAccountEpoch() !== resumeEpoch ||
+              actSeqRef.current[field] !== resumeSeq ||
+              latestGameRef.current.id !== targetId ||
+              (resumeReactionToken !== undefined && reactionOrder.current(targetId) !== resumeReactionToken)
+            ) {
+              return;
+            }
+            reportGameAction(action, 'failure', latestGameRef.current);
+            if (resumeReactionToken !== undefined) {
+              reactionOrder.onFailure?.(targetId, resumeReactionToken);
+            }
+            notify(t('Could not save reaction. Please try again.'), 'error');
+          }
+        },
+      });
+
+    if (canUseSignInModal && isConfirmedCloudGuest()) {
+      if (promptSignInAndReplay()) return;
+    }
+
+    const seq = ++actSeqRef.current[field];
+    const epochAtStart = currentAccountEpoch();
     const reactionToken = field === 'reaction' ? reactionOrder.begin(targetId) : undefined;
     void request().then(next => {
+      if (!mountedRef.current || currentAccountEpoch() !== epochAtStart) return;
       const supersededReaction =
         reactionToken !== undefined && reactionOrder.current(targetId) !== reactionToken;
       if (supersededReaction && reactionToken !== undefined) {
@@ -1389,6 +1484,8 @@ function GameProject({
       onInteractionPatch(targetId, field, patch, epochAtStart, reactionToken);
     }).catch((error: unknown) => {
       if (
+        !mountedRef.current ||
+        currentAccountEpoch() !== epochAtStart ||
         actSeqRef.current[field] !== seq ||
         latestGameRef.current.id !== targetId ||
         (reactionToken !== undefined && reactionOrder.current(targetId) !== reactionToken)
@@ -1399,12 +1496,20 @@ function GameProject({
       if (reactionToken !== undefined) {
         reactionOrder.onFailure?.(targetId, reactionToken);
       }
-      // An expired session or a monetization gate opens its own surface and retries this write after recovery;
-      // only a plain failure keeps the inline cloud-aware notice.
-      if (onActionError(error, { action: 'reaction', gameId: game.id, onRetry: () => act(field, action, request) })) {
+      const status = error && typeof error === 'object' && 'status' in error ? Number((error as { status?: unknown }).status) : 0;
+      if (isCloudMode && status === 401) {
+        if (canUseSignInModal) markHostedAccountSignedOut();
+        if (promptSignInAndReplay()) return;
+      }
+      // Non-cloud expired sessions and monetization gates open their own recovery surface;
+      // in cloud mode when EntitlementModalHost is unmounted (e.g. isolated tests), keep
+      // the inline fallback rather than letting onActionError swallow a no-op modal call.
+      if (
+        !(isCloudMode && status === 401) &&
+        onActionError(error, { action: 'reaction', gameId: game.id, onRetry: () => act(field, action, request, resumeIntent) })
+      ) {
         return;
       }
-      const status = error && typeof error === 'object' && 'status' in error ? Number((error as { status?: unknown }).status) : 0;
       notify(
         isCloudMode && status === 401
           ? t('Sign in to save your reaction.')
@@ -1444,9 +1549,10 @@ function GameProject({
   };
   const popout = () => { if (url) reportGameClick('game_detail', 'open_external', game); if (url) window.open(url.startsWith('blob:') ? url : new URL(url, location.href).href, '_blank', 'noopener'); };
   // The feed only mutates and reports reaction answers after dropping answers from a previous account
-  // epoch; forward its shared reaction token so an older response from either surface cannot overwrite a newer one.
+  // epoch; read the live epoch via `currentAccountEpoch()` so an immediate post-login replay commits
+  // before React flushes `interactionEpoch`, and forward its shared reaction token.
   const onFeedGameUpdated = (card: GameCard, reactionToken?: number) =>
-    onInteractionPatch(card.id, 'reaction', pickReactionPatch(card), interactionEpochRef.current, reactionToken);
+    onInteractionPatch(card.id, 'reaction', pickReactionPatch(card), currentAccountEpoch(), reactionToken);
   const gameFrameKey = `${game.id}:${reload}:${url ?? ''}`;
   const gameFrameActive = Boolean(playable && view === 'preview' && url && !(game.external && !game.external.embeddable));
   const gameSourceReady = useDeferredIframeSource(frame, gameFrameKey, gameFrameActive);
@@ -1539,9 +1645,9 @@ function GameProject({
       </div>}
       {playable && !game.external && !mine && <footer className="om-game-actions" role="toolbar" aria-label={t('Game actions')}>
         {!game.multiplayer && <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => onRemix()}><RemixIcon name="add-line" size={16} />{t('Remix')}</Button>}
-        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.favorite} aria-label={game.favorite ? t('Remove from favorites') : t('Add to favorites')} onClick={() => { reportGameClick('game_detail', 'favorite_game', game, { selected: !game.favorite }); act('favorite', game.favorite ? 'unfavorite' : 'favorite', () => gameApi.favorite(game.id, !game.favorite, game.source)); }} icon={<RemixIcon name={game.favorite ? 'bookmark-fill' : 'bookmark-line'} size={17} />} />
-        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.reaction === 1} aria-label={t('Like')} onClick={() => { reportGameClick('game_detail', 'like_game', game, { selected: game.reaction !== 1 }); act('reaction', game.reaction === 1 ? 'clear_reaction' : 'like', () => gameApi.react(game.id, game.reaction === 1 ? 0 : 1, game.source)); }} icon={<RemixIcon name={game.reaction === 1 ? 'thumb-up-fill' : 'thumb-up-line'} size={17} />} />
-        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.reaction === -1} aria-label={t('Dislike')} onClick={() => { reportGameClick('game_detail', 'dislike_game', game, { selected: game.reaction !== -1 }); act('reaction', game.reaction === -1 ? 'clear_reaction' : 'dislike', () => gameApi.react(game.id, game.reaction === -1 ? 0 : -1, game.source)); }} icon={<RemixIcon name={game.reaction === -1 ? 'thumb-down-fill' : 'thumb-down-line'} size={17} />} />
+        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.favorite} aria-label={game.favorite ? t('Remove from favorites') : t('Add to favorites')} onClick={() => { const nextFavorite = !game.favorite; const suppressAuthRecovery = isCloudMode && canPromptGameInteractionSignIn(); reportGameClick('game_detail', 'favorite_game', game, { selected: nextFavorite }); act('favorite', game.favorite ? 'unfavorite' : 'favorite', () => gameApi.favorite(game.id, nextFavorite, game.source, { suppressAuthRecovery }), { action: 'game_favorite', favoriteValue: nextFavorite }); }} icon={<RemixIcon name={game.favorite ? 'bookmark-fill' : 'bookmark-line'} size={17} />} />
+        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.reaction === 1} aria-label={t('Like')} onClick={() => { const nextValue: -1 | 0 | 1 = game.reaction === 1 ? 0 : 1; const suppressAuthRecovery = isCloudMode && canPromptGameInteractionSignIn(); reportGameClick('game_detail', 'like_game', game, { selected: nextValue === 1 }); act('reaction', game.reaction === 1 ? 'clear_reaction' : 'like', () => gameApi.react(game.id, nextValue, game.source, { suppressAuthRecovery }), { action: 'game_reaction', reactionValue: nextValue }); }} icon={<RemixIcon name={game.reaction === 1 ? 'thumb-up-fill' : 'thumb-up-line'} size={17} />} />
+        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.reaction === -1} aria-label={t('Dislike')} onClick={() => { const nextValue: -1 | 0 | 1 = game.reaction === -1 ? 0 : -1; const suppressAuthRecovery = isCloudMode && canPromptGameInteractionSignIn(); reportGameClick('game_detail', 'dislike_game', game, { selected: nextValue === -1 }); act('reaction', game.reaction === -1 ? 'clear_reaction' : 'dislike', () => gameApi.react(game.id, nextValue, game.source, { suppressAuthRecovery }), { action: 'game_reaction', reactionValue: nextValue }); }} icon={<RemixIcon name={game.reaction === -1 ? 'thumb-down-fill' : 'thumb-down-line'} size={17} />} />
         {!cloud && (!offline ? (
           <WebPublishPopover
             targetKind="game"
