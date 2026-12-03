@@ -9,6 +9,7 @@ import { defaultEngineForRuntime, effectiveEngineForRuntime } from './runtimeDef
 import type { AgentChoice, LocalAgent } from '../../../shared/local-agents';
 import { assetMediaUrl, parseLibraryAssetRef, type LibraryAsset } from '../../../shared/asset-library';
 import { assetRequest } from '../motion/assetClient';
+import { ensureActiveLocaleNamespaces } from '../i18n/messages';
 import { motionApi } from '../motion/useWorkspace';
 import { detectGameAssetPreview } from '../../../shared/game-asset-preview';
 import { assetKindForModality, isMediaArtifact, mediaArtifactAttachment, presentedAssetIds } from './assetPresentation';
@@ -79,7 +80,10 @@ import type { SuperAgentCreationModeId } from './ModeResourceShowcase';
 import { resourceKey } from './ResourcePickerDialog';
 
 const LazySupportingAssetLightbox = preloadableLazyWithChunkReload(() =>
-  import('./SupportingAssetsSection').then(module => ({ default: module.SupportingAssetLightbox })),
+  Promise.all([
+    import('./SupportingAssetsSection'),
+    ensureActiveLocaleNamespaces(['assets']).catch(() => {}),
+  ]).then(([module]) => ({ default: module.SupportingAssetLightbox })),
 );
 import {
   approveSuperAgentAction,
@@ -327,7 +331,10 @@ function presentChatArtifacts(artifacts: SuperAgentArtifact[]) {
 }
 
 const ArtifactBrowserPane = preloadableLazyWithChunkReload(() =>
-  import('./ArtifactBrowserPane').then(m => ({ default: m.ArtifactBrowserPane })),
+  Promise.all([
+    import('./ArtifactBrowserPane'),
+    ensureActiveLocaleNamespaces(['design', 'editor']).catch(() => {}),
+  ]).then(([m]) => ({ default: m.ArtifactBrowserPane })),
 );
 
 export const preloadArtifactBrowserPane = ArtifactBrowserPane.preload;

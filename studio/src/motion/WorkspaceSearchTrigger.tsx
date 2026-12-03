@@ -1,13 +1,20 @@
 import { Button } from 'open-design-ui/button';
 import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Tooltip } from '../components/ui/Tooltip';
-import { useI18n } from '../i18n/I18n';
+import { ensureActiveLocaleNamespaces, useI18n, type I18nNamespace } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { preloadableLazyWithChunkReload } from '../utils/chunkReload';
 import type { WorkspaceSearchProps } from './WorkspaceSearch';
 
+const WORKSPACE_SEARCH_I18N_NAMESPACES: readonly I18nNamespace[] = [
+  'skills', 'scenario', 'design', 'game', 'assets', 'settings', 'super-agent', 'model-hub',
+];
+
 const LazyWorkspaceSearch = preloadableLazyWithChunkReload(() =>
-  import('./WorkspaceSearch').then(module => ({ default: module.WorkspaceSearch })),
+  Promise.all([
+    import('./WorkspaceSearch'),
+    ensureActiveLocaleNamespaces(WORKSPACE_SEARCH_I18N_NAMESPACES).catch(() => {}),
+  ]).then(([module]) => ({ default: module.WorkspaceSearch })),
 );
 
 function shortcutKeyLabel(): string {
@@ -50,6 +57,7 @@ export function WorkspaceSearchTrigger(props: WorkspaceSearchProps) {
   const shortcutLabel = useMemo(() => shortcutKeyLabel(), []);
 
   const preload = useCallback(() => {
+    void ensureActiveLocaleNamespaces(WORKSPACE_SEARCH_I18N_NAMESPACES).catch(() => {});
     void LazyWorkspaceSearch.preload()
       .then(() => setChunkReady(true))
       .catch(() => {});
