@@ -754,14 +754,14 @@ intersection, paired with `ui_click` `area=game_market`, `element=open_collectio
 (`start_trailer`, `regenerate_trailer`, `open_trailer_project`), and Assets game entries report `ui_click`
 (`page_name=assets`, `area=assets_library`, `element=open_game|view_all_games|open_game_studio`).
 
-The Leaderboards tab (right after All games in Discover templates, game mode) reports `surface_view`
+The Leaderboards tab (in Game Studio showcase) reports `surface_view`
 (`area=game_leaderboard`, `element=library`) each time the tab is shown, `ui_click` (`element=collection_tab`) when a
-board chip is pressed, `surface_view` (`element=leaderboard`) once per board per visit under the shared card-impression rule
+view tab or sub-board chip is pressed, `surface_view` (`element=leaderboard`) once per board per visit under the shared card-impression rule
 applied to the board header (at least half visible, visible tab, no modal, one unbroken second; a whole board is taller
-than short windows), and `ui_click` (`element=open_game`) with the game fields when a ranked
-game is opened. Board events carry `leaderboard_id` (`monetize`, `new`, `social`, `origin_earn`, `hot`, `remix`) and
-`leaderboard_data` (`live` for boards built from real catalogue data, `curated` for the hand-picked WeChat Mini Game
-list, `mock` for boards still showing sample values, which the UI does not label); the click's `position` is the game's
+than short windows), `ui_click` (`element=open_game` / `remix_game`) with the game fields when a ranked
+game is opened or remixed, and `ui_click` (`element=try_prompt`) with a desensitized mechanic slug when a trend or opportunity row seeds original creation. Board events carry `leaderboard_id` (`trend_board`, `h5_playable`, `market_trends`, `opportunities`, `monetize`, `new`, `social`, `origin_earn`, `hot`, `remix`) and
+`leaderboard_data` (`live` for boards built from real catalogue/R2 data, `curated` for the hand-picked WeChat Mini Game
+list, `mock` for legacy placeholder boards); the click's `position` is the game's
 1-based rank in that board. Analyses must exclude or separate `leaderboard_data=mock` clicks.
 
 The earnings news block inside Game info reports `surface_view` (`area=game_news`, `element=news`) once per game per page load when at
