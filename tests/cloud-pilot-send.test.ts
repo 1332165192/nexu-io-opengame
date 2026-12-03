@@ -269,7 +269,7 @@ test('pilot turn token: signed for the owner of a cloud data directory', async (
   const secret = async () => SECRET;
   assert.deepEqual(pilotTurnTokenAccess(storeDir, dataDir, secret), { workspaceId: WORKSPACE_ID, userId: USER_ID, secret });
   assert.equal(pilotTurnTokenAccess(storeDir, undefined, secret), undefined);
-  assert.equal(pilotTurnTokenAccess('/home/me/.opengame', dataDir, secret), undefined);
+  assert.equal(pilotTurnTokenAccess('/srv/opengame-local', dataDir, secret), undefined);
   assert.equal(pilotTurnTokenAccess('/data/ws/not-a-uuid/u/someone', dataDir, secret), undefined);
 });
 
