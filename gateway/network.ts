@@ -141,6 +141,13 @@ const TRANSIENT_TLS_CODE = /^ERR_TLS_(?!CERT_)/;
 // message match (undici wraps every failed fetch as `TypeError('fetch failed', { cause })`).
 const PERMANENT_TRANSPORT_CODE = /^(?:CERT_|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|ERR_TLS_|ERR_SSL_|UND_ERR_)/;
 const IN_PROGRESS_IDEMPOTENCY_CODES = new Set(['request_in_progress', 'output_recovery_pending']);
+const RETRYABLE_SUBMIT_BUSY_CODES = new Set([
+  'server_busy',
+  'provider_concurrency_exceeded',
+  'upstream_capacity_unavailable',
+  'upstream_rate_limited',
+  'service_unavailable',
+]);
 
 export function parseRetryAfterMs(headerValue: string | null | undefined, maxMs = 15_000): number | undefined {
   if (!headerValue) return undefined;
@@ -191,7 +198,7 @@ export async function retryRead<T>(
       const status = (error as { status?: number }).status;
       const transient = status === undefined
         ? isTransientNetworkError(error)
-        : status === 429 || status >= 500;
+        : status === 429 || (status >= 500 && status <= 599);
       if (signal.aborted || !transient || attempt >= attempts) throw error;
       await reconnecting?.();
       signal.throwIfAborted();
@@ -209,7 +216,9 @@ export async function retryRead<T>(
  * - If AMR replies HTTP 409 `request_in_progress` / `output_recovery_pending` (because the prior attempt
  *   is still finishing on the server), waits per `Retry-After` and retries with the SAME `Idempotency-Key`
  *   until AMR replays the original `202 { task_id }` (up to `maxInProgressRetries`, default 6).
- * - Never retries HTTP 4xx/5xx errors or non-official custom origins (`enabled: false`).
+ * - When `maxBusyRetries > 0` is explicitly set (e.g. spatial submissions), also performs bounded retries on
+ *   HTTP 429/503 responses with retryable busy codes (`server_busy`, `upstream_capacity_unavailable`, etc.).
+ * - Otherwise never retries HTTP 4xx/5xx errors or non-official custom origins (`enabled: false`).
  */
 export async function retryIdempotentSubmit<T>(
   submit: (attempt: number) => Promise<T>,
@@ -218,15 +227,18 @@ export async function retryIdempotentSubmit<T>(
     enabled: boolean;
     maxNetworkRetries?: number;
     maxInProgressRetries?: number;
+    maxBusyRetries?: number;
     baseDelayMs?: number;
     onRetry?: () => Promise<void>;
   },
 ): Promise<T> {
   const maxNetworkRetries = options.enabled ? (options.maxNetworkRetries ?? 3) : 0;
   const maxInProgressRetries = options.enabled ? (options.maxInProgressRetries ?? 6) : 0;
+  const maxBusyRetries = options.enabled ? (options.maxBusyRetries ?? 0) : 0;
   const baseDelayMs = options.baseDelayMs ?? 2000;
   let networkRetries = 0;
   let inProgressRetries = 0;
+  let busyRetries = 0;
   for (let attempt = 1; ; attempt++) {
     try {
       return await submit(attempt);
@@ -242,6 +254,12 @@ export async function retryIdempotentSubmit<T>(
         waitMs = options.baseDelayMs !== undefined
           ? options.baseDelayMs
           : (retryAfterMs !== undefined ? Math.min(retryAfterMs, 15_000) : Math.min(3000 * inProgressRetries, 10_000));
+      } else if ((status === 429 || status === 503) && upstreamCode && RETRYABLE_SUBMIT_BUSY_CODES.has(upstreamCode)) {
+        if (busyRetries >= maxBusyRetries) throw error;
+        busyRetries++;
+        waitMs = options.baseDelayMs !== undefined
+          ? options.baseDelayMs
+          : (retryAfterMs !== undefined ? Math.min(retryAfterMs, 15_000) : Math.min(3000 * busyRetries, 15_000));
       } else if (status === undefined && isTransientNetworkError(error)) {
         if (networkRetries >= maxNetworkRetries) throw error;
         networkRetries++;
@@ -503,12 +521,16 @@ export async function downloadMedia(raw: string, signal: AbortSignal, redirects 
 }
 export function mediaType(bytes: Buffer, modality: Modality) {
   const head = bytes.subarray(0, 16), ascii = head.toString('ascii');
+  const ftypBrand = ascii.slice(4, 8) === 'ftyp' ? ascii.slice(8, 12) : '';
+  const isAvif = ftypBrand === 'avif' || ftypBrand === 'avis'
+    || (ftypBrand === 'mif1' && bytes.subarray(16, Math.min(bytes.length, 64)).includes('avif'));
   const candidates = [
     [head.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')), 'image/png', 'png'],
     [head[0] === 255 && head[1] === 216 && head[2] === 255, 'image/jpeg', 'jpg'],
     [ascii.startsWith('RIFF') && ascii.slice(8, 12) === 'WEBP', 'image/webp', 'webp'],
     [/^GIF8[79]a/.test(ascii), 'image/gif', 'gif'],
-    [ascii.slice(4, 8) === 'ftyp', modality === 'audio' ? 'audio/mp4' : 'video/mp4', modality === 'audio' ? 'm4a' : 'mp4'],
+    [isAvif, 'image/avif', 'avif'],
+    [ascii.slice(4, 8) === 'ftyp' && !isAvif, modality === 'audio' ? 'audio/mp4' : 'video/mp4', modality === 'audio' ? 'm4a' : 'mp4'],
     [head.subarray(0, 4).equals(Buffer.from('1a45dfa3', 'hex')), modality === 'audio' ? 'audio/webm' : 'video/webm', 'webm'],
     [ascii.startsWith('RIFF') && ascii.slice(8, 12) === 'WAVE', 'audio/wav', 'wav'],
     // ADTS AAC shares the MPEG audio sync bits; its layer bits are always 00, which no MP3 frame uses.

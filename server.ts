@@ -6,7 +6,7 @@ import { transcriptsFor, closeTranscripts } from './gateway/transcription.ts';
 import { projectArchiveHttp } from './gateway/project-archive-http.ts';
 import { modelMetadata } from './gateway/model-metadata.ts';
 import { assetConversations } from './gateway/asset-chat.ts';
-import { agentRuntimesFor, isHostAllowed, isLocalDirectEnabled, resolvePublicOrigin } from './gateway/agent-runtimes.ts';
+import { agentRuntimesFor, deploymentMode, isHostAllowed, isLocalDirectEnabled, resolvePublicOrigin } from './gateway/agent-runtimes.ts';
 import { renderBridgeInstallPowerShellScript, renderBridgeInstallShellScript, renderStandaloneBridgeScript } from './gateway/agent-bridge-script.ts';
 import { mcpHttpFor } from './gateway/mcp-http.ts';
 import { contentBatchesFor } from './gateway/content-batch.ts';
@@ -30,7 +30,14 @@ import { superAgentConversations } from './gateway/super-agent.ts';
 import { searchModels } from './gateway/model-catalog.ts';
 import { collectWorkspaceResources } from './gateway/super-agent-resources.ts';
 import { pipeline } from 'node:stream/promises';
-import { listTaskWorkspaceEntries, openTaskWorkspaceFile, resolveBrowsableRoots, workspaceFileMetadata, workspaceFileRange } from './gateway/super-agent-workspace.ts';
+import {
+  listTaskWorkspaceEntries,
+  openTaskWorkspaceFile,
+  resolveAuthorizedWorkspaceRoots,
+  superAgentFileRootsFor,
+  workspaceFileMetadata,
+  workspaceFileRange,
+} from './gateway/super-agent-workspace.ts';
 import { assetHttp } from './gateway/asset-http.ts';
 import { capabilityDiscover, capabilityRun, loadCapabilityCatalog, syncCapabilityRemoteConfig } from './gateway/capability-center.ts';
 import { extractRequestReferenceMeta, isMediaTelemetryModality, recordPreGatewayRejection, spatialKindForCapability } from './gateway/media-telemetry.ts';
@@ -79,7 +86,15 @@ import { flushCodexSessionTracking, syncActiveCodexThreads } from './shared/code
 import { flushHostSessionTracking, syncActiveHostSessions } from './shared/host-session-tracking.ts';
 import { flushSuperAgentSessionTracking } from './shared/super-agent-session-tracking.ts';
 import { studioEvents } from './tracking/events.ts';
-import { configureNativeEnvironment, nativeRuntimeStatus, startNativePreparation, requireNativeRuntime } from './scripts/npm-runtime.mjs';
+import {
+  clearNativeRuntimeProbeCache,
+  configureNativeEnvironment,
+  nativeRuntimeStatus,
+  requireNativeRuntime,
+  resolveEffectiveMediaBinaries,
+  startNativePreparation,
+} from './scripts/npm-runtime.mjs';
+import { clearMediaRuntimeProbeCache } from './gateway/asset-probe.ts';
 import { applySourceUpdate, checkSourceUpdate, hasActiveWorkspaceJob, isSourceUpdateApplying, scheduleBackgroundSourceUpdate, SERVER_RUNTIME_FILENAME } from './shared/source-update.ts';
 import { resolveFullAppCommit } from './shared/build-info.ts';
 import { nativeRouteCapability } from './shared/native-runtime.ts';
@@ -242,8 +257,15 @@ export async function renderNext(store: WorkspaceStore, runtimeRoot: string, tra
     // The service owns this job; a short-lived Agent client must not cancel it.
     failure = { failureStage: 'render', failureCode: 'EXPORT_RENDER_FAILED' };
     await stage('rendering');
-    // Let the engine read the snapshot's exact data-fps (including rational rates).
-    const result = await runHyperframes(runtimeRoot, directory, ['render', '.', ...(job.compositionPath ? ['--composition', job.compositionPath] : []), '--output', output, '--format', 'mp4', '--json'], 25 * 60_000, { HYPERFRAMES_RENDER_DETACHED: '1' }, control.signal);
+    // Let the engine read the snapshot's exact data-fps (including rational rates) and resolve effective FFmpeg/FFprobe binaries.
+    const effectiveMedia = await resolveEffectiveMediaBinaries(pluginRoot).catch(() => null);
+    const renderEnv: NodeJS.ProcessEnv = {
+      HYPERFRAMES_RENDER_DETACHED: '1',
+      ...(effectiveMedia && effectiveMedia.source !== 'none'
+        ? { HYPERFRAMES_FFMPEG_PATH: effectiveMedia.ffmpeg, HYPERFRAMES_FFPROBE_PATH: effectiveMedia.ffprobe }
+        : {}),
+    };
+    const result = await runHyperframes(runtimeRoot, directory, ['render', '.', ...(job.compositionPath ? ['--composition', job.compositionPath] : []), '--output', output, '--format', 'mp4', '--json'], 25 * 60_000, renderEnv, control.signal);
     await writeFile(path.join(store.directory, 'jobs', job.id, 'render.log'), result.stdout + '\n' + result.stderr, { mode: 0o600 });
     if (result.code) {
       if (result.signal) failure.terminalSignal = (['SIGKILL', 'SIGTERM', 'SIGINT', 'SIGABRT', 'SIGSEGV'] as const).find(signal => signal === result.signal) ?? 'other';
@@ -563,7 +585,34 @@ function ensurePhase1(store: WorkspaceStore, context: Service, origin: string) {
 // /api/models forwards refresh=true into provider discovery, which reads stored keys and rewrites caches.
 const sideEffectingGet = [/^\/api\/settings\/account$/, /^\/api\/models$/, /^\/api\/models\/capabilities$/, /^\/api\/project\/status$/,
   /^\/api\/publish\/wechat\/(?:state|preview-image)\//,
-  /^\/api\/brand-kits\/(?:catalog\/)?[^/]+\/(?:cover|favicon)$/];
+  /^\/api\/brand-kits\/(?:catalog\/)?[^/]+\/(?:cover|favicon)$/,
+  /^\/api\/super-agent\/files$/,
+  /^\/api\/super-agent\/file-content$/];
+
+function requestOriginContext(req: IncomingMessage, host: string | undefined) {
+  const protoHeader = Array.isArray(req.headers['x-forwarded-proto']) ? req.headers['x-forwarded-proto'][0] : req.headers['x-forwarded-proto'];
+  const trustForwardedProto = deploymentMode() !== 'local' || Boolean(process.env.MOTION_PUBLIC_ORIGIN?.trim());
+  const proto = protoHeader?.split(',')[0]?.trim().toLowerCase() === 'https' && trustForwardedProto ? 'https' : 'http';
+  const originUrl = new URL(`${proto}://${host || 'localhost'}`).origin;
+  const publicOrigin = resolvePublicOrigin(originUrl);
+  return { proto, originUrl, publicOrigin };
+}
+
+function requestOriginMatches(
+  rawOrigin: string | string[] | undefined,
+  expectedOrigin: string,
+  publicOrigin?: string,
+): boolean {
+  const value = Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin;
+  if (typeof value !== 'string' || !value.trim()) return false;
+  try {
+    const parsed = new URL(value.trim()).origin;
+    if (parsed === 'null') return false;
+    return parsed === expectedOrigin || (Boolean(publicOrigin) && parsed === publicOrigin);
+  } catch {
+    return false;
+  }
+}
 
 export async function handler(req: IncomingMessage, res: ServerResponse, store = sharedStore, context = service) {
   res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Cache-Control', 'no-store');
@@ -580,16 +629,14 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
   try {
     const host = req.headers.host;
     if (host && !isHostAllowed(host)) return json(res, 403, { error: '只允许本地访问' });
+    const { proto, originUrl, publicOrigin } = requestOriginContext(req, host);
     if (rawPath === MCP_HTTP_PATH) {
-      const mcpProtoHeader = Array.isArray(req.headers['x-forwarded-proto']) ? req.headers['x-forwarded-proto'][0] : req.headers['x-forwarded-proto'];
-      const mcpProto = mcpProtoHeader?.split(',')[0]?.trim().toLowerCase() === 'https' && (process.env.MOTION_PUBLIC_ORIGIN || process.env.MOTION_DEPLOYMENT_MODE) ? 'https' : 'http';
-      const mcpOrigin = new URL(`${mcpProto}://${host || 'localhost'}`).origin;
       const kernelMode = resolveDefaultV2KernelMode(process.env);
       await mcpHttpFor(store).handle(req, res, {
         editorToken: context.editorToken,
-        previewOrigin: resolvePublicOrigin(mcpOrigin),
+        previewOrigin: publicOrigin,
         env: { ...process.env, OPENDESIGN_MCP_KERNEL: kernelMode },
-        invokePhase1: payload => invokePhase1WithTracking(store, context, mcpOrigin, payload),
+        invokePhase1: payload => invokePhase1WithTracking(store, context, originUrl, payload),
       });
       return;
     }
@@ -601,7 +648,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       /^\/(?:motion|design)-api\/triggers\/[a-f0-9-]{36}\/fire$/.test(rawPath)
       && ((typeof req.headers.authorization === 'string' && /^Bearer\s+/i.test(req.headers.authorization))
         || typeof req.headers['x-openmotion-signature'] === 'string');
-    if (!['GET', 'HEAD'].includes(req.method || '') && !isBridgeDaemonRoute && !isTriggerWebhookRoute && (!req.headers.origin || new URL(req.headers.origin).host !== host)) {
+    if (!['GET', 'HEAD'].includes(req.method || '') && !isBridgeDaemonRoute && !isTriggerWebhookRoute && !requestOriginMatches(req.headers.origin, originUrl, publicOrigin)) {
       return json(res, 403, { error: '仅允许当前预览页面发起修改' });
     }
     const projectHeader = req.headers['x-opendesign-project-id'];
@@ -635,14 +682,16 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       }
     }
     if (motionRequest) url.pathname = url.pathname.replace(/^\/(?:motion|design)-api\//, '/api/');
-    const fetchSite = req.headers['sec-fetch-site'];
-    if ((req.method === 'GET' || req.method === 'HEAD') && fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none'
-      && sideEffectingGet.some(pattern => pattern.test(url.pathname))) return json(res, 403, { error: '仅允许当前预览页面读取' });
-    const protoHeader = Array.isArray(req.headers['x-forwarded-proto']) ? req.headers['x-forwarded-proto'][0] : req.headers['x-forwarded-proto'];
-    const proto = protoHeader?.split(',')[0]?.trim().toLowerCase() === 'https' && (process.env.MOTION_PUBLIC_ORIGIN || process.env.MOTION_DEPLOYMENT_MODE) ? 'https' : 'http';
     const editorUrl = `${proto}://${host || 'localhost'}/#project/${store.projectId}`;
-    const originUrl = new URL(editorUrl).origin;
-    const publicOrigin = resolvePublicOrigin(originUrl);
+    const fetchSite = Array.isArray(req.headers['sec-fetch-site']) ? req.headers['sec-fetch-site'][0] : req.headers['sec-fetch-site'];
+    if ((req.method === 'GET' || req.method === 'HEAD') && sideEffectingGet.some(pattern => pattern.test(url.pathname))) {
+      if (fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+        return json(res, 403, { error: '仅允许当前预览页面读取' });
+      }
+      if (req.headers.origin !== undefined && !requestOriginMatches(req.headers.origin, originUrl, publicOrigin)) {
+        return json(res, 403, { error: '仅允许当前预览页面读取' });
+      }
+    }
     if (motionRequest && url.pathname.startsWith('/api/agent-runtimes')) {
       const runtimeDir = (store.workspaceStore ?? store).directory;
       const registry = agentRuntimesFor(runtimeDir);
@@ -1033,36 +1082,63 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         else res.end(loaded.buffer);
         return;
       }
+      if (url.pathname === '/api/super-agent/file-roots' && req.method === 'POST') {
+        if (!requestOriginMatches(req.headers.origin, originUrl, publicOrigin)
+          || (fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none')) {
+          return json(res, 403, { error: '仅允许当前预览页面登记目录' });
+        }
+        if (!isLocalDirectEnabled()) {
+          return json(res, 403, { error: 'UNAUTHORIZED_FILE_ROOT' });
+        }
+        const data = req.headers['content-type']?.includes('application/json') ? await input(req, 16 * 1024) : {};
+        const authorityDir = (store.workspaceStore ?? store).directory;
+        const registered = await superAgentFileRootsFor(authorityDir).register(data?.workingDir);
+        return json(res, 200, {
+          rootId: registered.rootId,
+          rootKey: registered.rootKey,
+          label: registered.label,
+          expiresAt: registered.expiresAt,
+        });
+      }
       if (url.pathname === '/api/super-agent/files' && req.method === 'GET') {
+        const authorityDir = (store.workspaceStore ?? store).directory;
         const chatId = url.searchParams.get('chatId')?.trim() || undefined;
+        const rootId = url.searchParams.get('rootId')?.trim() || undefined;
         const workingDir = url.searchParams.get('workingDir')?.trim() || undefined;
         const query = url.searchParams.get('query') ?? undefined;
         const limit = url.searchParams.has('limit') ? Number(url.searchParams.get('limit')) : undefined;
         const chat = chatId ? await superAgent.get(chatId).catch(() => null) : null;
-        const roots = await resolveBrowsableRoots(
-          (store.workspaceStore ?? store).directory,
+        const { roots } = await resolveAuthorizedWorkspaceRoots({
+          storeDir: authorityDir,
+          chatId,
           chat,
+          rootId,
           workingDir,
-          process.cwd(),
-        );
+          registry: superAgentFileRootsFor(authorityDir),
+          requireScope: false,
+        });
         return json(res, 200, {
-          items: await listTaskWorkspaceEntries(roots, { query, limit }),
+          items: roots.length ? await listTaskWorkspaceEntries(roots, { query, limit, storeDir: authorityDir }) : [],
         });
       }
       if (url.pathname === '/api/super-agent/file-content' && (req.method === 'GET' || (req.method === 'HEAD' && url.searchParams.get('raw') === '1'))) {
+        const authorityDir = (store.workspaceStore ?? store).directory;
         const chatId = url.searchParams.get('chatId')?.trim() || undefined;
+        const rootId = url.searchParams.get('rootId')?.trim() || undefined;
         const workingDir = url.searchParams.get('workingDir')?.trim() || undefined;
         const rootKey = url.searchParams.get('rootKey')?.trim() || '';
         const relPath = url.searchParams.get('path')?.trim() || '';
         const chat = chatId ? await superAgent.get(chatId).catch(() => null) : null;
-        if (chatId && !chat) throw new Error('FILE_ROOT_NOT_FOUND');
-        const roots = await resolveBrowsableRoots(
-          (store.workspaceStore ?? store).directory,
+        const { roots, scope } = await resolveAuthorizedWorkspaceRoots({
+          storeDir: authorityDir,
+          chatId,
           chat,
-          chat ? undefined : workingDir,
-          chat || workingDir ? undefined : process.cwd(),
-        );
-        const file = await openTaskWorkspaceFile(roots, rootKey, relPath);
+          rootId,
+          workingDir,
+          registry: superAgentFileRootsFor(authorityDir),
+          requireScope: true,
+        });
+        const file = await openTaskWorkspaceFile(roots, rootKey, relPath, { storeDir: authorityDir });
         try {
           if (url.searchParams.get('raw') === '1') {
             const range = req.headers.range === undefined ? undefined : workspaceFileRange(req.headers.range, file.sizeBytes);
@@ -1087,8 +1163,13 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
             return;
           }
           const previewParams = new URLSearchParams({ rootKey: file.rootKey, path: file.path, raw: '1' });
-          if (chatId) previewParams.set('chatId', chatId);
-          else if (workingDir) previewParams.set('workingDir', workingDir);
+          if (file.rootKey.startsWith('registered:') && scope.rootId) {
+            previewParams.set('rootId', scope.rootId);
+          } else if (scope.chatId) {
+            previewParams.set('chatId', scope.chatId);
+          } else if (scope.rootId) {
+            previewParams.set('rootId', scope.rootId);
+          }
           return json(res, 200, {
             path: file.path,
             ...await workspaceFileMetadata(file),
@@ -1349,10 +1430,17 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const root = context.nativeRoot ?? pluginRoot;
       if (req.method === 'POST') {
         const data = await input(req, 1024);
-        if (!data || Object.keys(data).length !== 1 || data.retry !== true) return json(res, 400, { error: 'INVALID_RUNTIME_RETRY' });
-        await startNativePreparation(root, true);
+        const keys = data && typeof data === 'object' ? Object.keys(data) : [];
+        const isRetry = keys.length === 1 && data.retry === true;
+        const isRecheck = keys.length === 1 && data.recheck === true;
+        if (!isRetry && !isRecheck) return json(res, 400, { error: 'INVALID_RUNTIME_RETRY' });
+        clearNativeRuntimeProbeCache();
+        clearMediaRuntimeProbeCache();
+        if (isRetry) await startNativePreparation(root, true);
       }
-      return json(res, 200, await nativeRuntimeStatus(root));
+      const status = await nativeRuntimeStatus(root);
+      context.ffmpeg = Boolean(status.capabilities.media);
+      return json(res, 200, status);
     }
     if (motionRequest && url.pathname === '/api/update/status' && req.method === 'GET') {
       if (req.headers['sec-fetch-site'] === 'cross-site') return json(res, 403, { error: 'UPDATE_SCOPE_REJECTED' });
@@ -1456,11 +1544,25 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         const requiredLockFields = (error as { requiredLockFields?: unknown })?.requiredLockFields;
         const availableActions = (error as { availableActions?: unknown })?.availableActions;
         const retrySafe = (error as { retrySafe?: boolean })?.retrySafe;
+        const retryable = typeof (error as { retryable?: unknown })?.retryable === 'boolean'
+          ? (error as { retryable: boolean }).retryable
+          : undefined;
+        const retryAfterMs = typeof (error as { retryAfterMs?: unknown })?.retryAfterMs === 'number'
+          ? (error as { retryAfterMs: number }).retryAfterMs
+          : undefined;
+        const runtimeDetails = (error_code === 'NATIVE_RUNTIME_NOT_READY' || error_code === 'ASSET_MEDIA_RUNTIME_NOT_READY')
+          && (error as { details?: unknown })?.details
+          ? (error as { details: unknown }).details
+          : undefined;
         const status = error_code === 'REQUEST_ID_CONFLICT'
           || error_code === 'REQUEST_IN_PROGRESS'
+          || error_code === 'NATIVE_RUNTIME_NOT_READY'
+          || error_code === 'ASSET_MEDIA_RUNTIME_NOT_READY'
           || message === 'REQUEST_ID_CONFLICT'
           || message.startsWith('REQUEST_ID_CONFLICT:')
           || message.startsWith('REQUEST_IN_PROGRESS:')
+          || message.startsWith('NATIVE_RUNTIME_NOT_READY:')
+          || message.startsWith('ASSET_MEDIA_RUNTIME_NOT_READY:')
           ? 409
           : 400;
         return json(res, status, { error: message, ...(error_code !== 'TOOL_FAILED' ? { code: error_code } : {}),
@@ -1469,10 +1571,13 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           ...(requiredLockFields ? { requiredLockFields } : {}),
           ...(availableActions ? { availableActions } : {}),
           ...(retrySafe !== undefined ? { retrySafe } : {}),
+          ...(retryable !== undefined ? { retryable } : {}),
+          ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+          ...(runtimeDetails ? { runtime: runtimeDetails } : {}),
           ...(invalid_field ? { invalid_field, validation_rule } : {}),
           ...(settingsHandoff ? { settingsHandoff } : {}),
           ...(codexRecovery ? { codexRecovery } : {}),
-          applied: (error as any)?.applied === false || /^(OPENDESIGN_SIGN_IN_REQUIRED|CODEX_IMAGE_CIRCUIT_OPEN|ACCOUNT_NOT_ENTITLED|ACCOUNT_SIGNED_OUT|NATIVE_RUNTIME_NOT_READY|OPTIONS_INVALID|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|REQUEST_IN_PROGRESS|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH|DESTRUCTIVE_DELETE_NOT_ALLOWED|UNKNOWN_STUDIO_ACTION|VERSIONING_NOT_SUPPORTED)(?::|$)/.test(error_code !== 'TOOL_FAILED' ? error_code : message) ? false : 'unknown' });
+          applied: (error as any)?.applied === false || /^(OPENDESIGN_SIGN_IN_REQUIRED|CODEX_IMAGE_CIRCUIT_OPEN|ACCOUNT_NOT_ENTITLED|ACCOUNT_SIGNED_OUT|NATIVE_RUNTIME_NOT_READY|ASSET_MEDIA_RUNTIME_NOT_READY|OPTIONS_INVALID|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|REQUEST_IN_PROGRESS|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH|DESTRUCTIVE_DELETE_NOT_ALLOWED|UNKNOWN_STUDIO_ACTION|VERSIONING_NOT_SUPPORTED)(?::|$)/.test(error_code !== 'TOOL_FAILED' ? error_code : message) ? false : 'unknown' });
       }
     }
     if (req.method === 'GET' && ['/api/integration', '/connect/guide', '/connect/config'].includes(url.pathname)) {
@@ -1912,8 +2017,16 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     if (res.headersSent) res.destroy();
     else {
       const message = error instanceof Error ? error.message : '操作失败';
+      const runtimeErrorCode = (error as any).code === 'NATIVE_RUNTIME_NOT_READY'
+        || (error as any).code === 'ASSET_MEDIA_RUNTIME_NOT_READY'
+        || message.startsWith('NATIVE_RUNTIME_NOT_READY:')
+        || message.startsWith('ASSET_MEDIA_RUNTIME_NOT_READY:')
+        ? ((error as any).code || (message.startsWith('ASSET_MEDIA_RUNTIME_NOT_READY:') ? 'ASSET_MEDIA_RUNTIME_NOT_READY' : 'NATIVE_RUNTIME_NOT_READY'))
+        : undefined;
       const status =
-        message === 'CONVERSATION_NOT_FOUND'
+        message === 'UNAUTHORIZED_FILE_ROOT'
+          ? 403
+          : message === 'CONVERSATION_NOT_FOUND'
         || message === 'UPLOAD_NOT_FOUND'
         || message === 'FILE_NOT_FOUND'
         || message === 'FILE_ROOT_NOT_FOUND'
@@ -1922,7 +2035,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
             || message.startsWith('REQUEST_ID_CONFLICT:')
             || message.startsWith('REQUEST_IN_PROGRESS:')
             || error instanceof Conflict
-            || (error as any).code === 'NATIVE_RUNTIME_NOT_READY'
+            || Boolean(runtimeErrorCode)
             ? 409
             : 400;
       const structuredErrorCode = (error as { code?: unknown })?.code;
@@ -1933,8 +2046,14 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           : structuredErrorCode === 'ACCOUNT_NOT_ENTITLED' || structuredErrorCode === 'ACCOUNT_SIGNED_OUT'
             ? { code: structuredErrorCode }
             : {}),
-        ...(structuredErrorCode === 'NATIVE_RUNTIME_NOT_READY'
-          ? { code: structuredErrorCode, applied: false, runtime: (error as any).details }
+        ...(runtimeErrorCode
+          ? {
+              code: runtimeErrorCode,
+              applied: false,
+              ...(typeof (error as any).retryable === 'boolean' ? { retryable: (error as any).retryable } : {}),
+              ...(typeof (error as any).retryAfterMs === 'number' ? { retryAfterMs: (error as any).retryAfterMs } : {}),
+              ...((error as any).details ? { runtime: (error as any).details } : {}),
+            }
           : {}),
       });
     }
@@ -1975,12 +2094,8 @@ export async function startServer(store = sharedStore, port = Number(process.env
     editorToken: options.editorToken,
     tracking,
   };
-  const ffmpegPromise = execute(
-    process.env.HYPERFRAMES_FFMPEG_PATH || process.env.FFMPEG_PATH || 'ffmpeg',
-    ['-version'],
-    pluginRoot,
-    5000,
-  )
+  const ffmpegPromise = resolveEffectiveMediaBinaries(pluginRoot)
+    .then(effective => execute(effective.ffmpeg, ['-version'], pluginRoot, 5000))
     .then(r => {
       const ok = r.code === 0;
       context.ffmpeg = ok;

@@ -6,7 +6,7 @@
 import type { WorkspaceStore } from './workspace.ts';
 import type { Phase1Service } from './phase1.ts';
 import type { HostContext } from './tracking/host.ts';
-import type { McpChannel } from './gateway/media-use.ts';
+import { buildProviderBillingHandoff, type McpChannel } from './gateway/media-use.ts';
 import { dispatchGameTool, gameProjectsFor } from './game-projects.ts';
 import { designProjectsFor, dispatchDesignTool } from './design-projects.ts';
 import { DesignDeployService } from './gateway/design-deploy.ts';
@@ -883,13 +883,31 @@ export async function dispatchKernelTool(
           return phase1.runSerialized(() => dispatchGameTool('motion_game_capture_cover', { ...safeParams, id: args.projectId }, store.directory, phase1.runtimeRoot));
         }
         if (action === 'trailer') {
-          const { value: sub } = resolveValidatedSubAction(params, {
+          const { value: sub, rest } = resolveValidatedSubAction(params, {
             allowedKeys: ['subAction', 'action'],
             allowedValues: new Set(['start', 'status']),
             context: 'opendesign_studio_action(studio=game, action=trailer)',
             expectedSchema: opSpec.inputSchema,
           });
-          return phase1.runSerialized(() => dispatchGameTool('motion_game_trailer', { id: args.projectId, action: sub }, store.directory, phase1.runtimeRoot));
+          return phase1.runSerialized(() => dispatchGameTool('motion_game_trailer', { id: args.projectId, action: sub, ...(rest.mode ? { mode: rest.mode } : {}) }, store.directory, phase1.runtimeRoot));
+        }
+        if (action === 'export') {
+          if (!args.projectId) throw new ToolInputError('projectId is required for game export', 'projectId', 'missing');
+          const safeParams = rejectControlParams(params, 'opendesign_studio_action(studio=game, action=export)');
+          return phase1.runSerialized(async () => {
+            const exported = await gameProjectsFor(store.directory, phase1.runtimeRoot).exportChannel(args.projectId, safeParams as any);
+            const { data: _rawBytes, ...summary } = exported;
+            return { ...summary, studio: 'game' };
+          });
+        }
+        if (action === 'tune') {
+          const { value: sub, rest } = resolveValidatedSubAction(params, {
+            allowedKeys: ['subAction', 'action'],
+            allowedValues: new Set(['get', 'apply_draft', 'propose_presets', 'commit', 'reset']),
+            context: 'opendesign_studio_action(studio=game, action=tune)',
+            expectedSchema: opSpec.inputSchema,
+          });
+          return phase1.runSerialized(() => dispatchGameTool('motion_game_tune', { ...rest, id: args.projectId, action: sub }, store.directory, phase1.runtimeRoot));
         }
       }
 
@@ -1257,12 +1275,28 @@ export async function dispatchKernelTool(
           throw new ToolInputError('entry is only supported when surface=providers', 'entry', 'invalid_combination');
         }
         if (surface === 'providers') {
-          return providerSettingsPreview(origin, {
+          const preview = providerSettingsPreview(origin, {
             embedded: args.embedded,
             presentation: args.presentation,
             entry: args.entry,
             attributeEntry: options.attributeEntry,
           });
+          if (channel !== 'mcp') return preview;
+          const billingHandoff = await buildProviderBillingHandoff(store, args.entry, {
+            channel,
+            mcpChannel,
+            studioId: (args.studio as string | undefined) ?? 'unknown',
+            modality: 'all',
+            tracking,
+            host,
+            emitUpgradeLinkResult,
+          });
+          return {
+            ...preview,
+            ...(billingHandoff.upgrade ? { upgrade: billingHandoff.upgrade } : {}),
+            ...(billingHandoff.topup ? { topup: billingHandoff.topup } : {}),
+            ...(billingHandoff._upgradeLinkResult ? { _upgradeLinkResult: billingHandoff._upgradeLinkResult } : {}),
+          };
         }
         return surface === 'explore'
           ? explorePreview(origin, { embedded: args.embedded, presentation: args.presentation })

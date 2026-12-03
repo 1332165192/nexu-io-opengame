@@ -18,7 +18,12 @@ import { OpenDesignAccount } from './account.ts';
 import { renameWithWinRetry, retryBusyFs } from '../shared/fs-retry.ts';
 import { accountMediaState } from './account-media.ts';
 import { AssetLibrary } from './asset-library.ts';
-import { DEFAULT_MEDIA_RUNTIME_WAIT_MS, requireLibraryMediaRuntime } from './asset-probe.ts';
+import {
+  checkPreQueueMediaRuntime,
+  DEFAULT_MEDIA_RUNTIME_WAIT_MS,
+  modalityRequiresMediaRuntime,
+  requireLibraryMediaRuntime,
+} from './asset-probe.ts';
 import { assertOpenDesignMediaRequestParameters, generationOptions, resolveGenerationParameters, validateGenerationOptions } from '../shared/generation-options.ts';
 import { loadRegistry, toOpenMotionGenerationOptions } from '../packages/multimodal-models/src/query.ts';
 import { audioAssetTitle, classifyAudioKind } from '../shared/audio-kind.ts';
@@ -225,12 +230,45 @@ export async function installProjectOutputFile(
   target: string,
   expected: { bytes: number; sha256: string },
   linkFn: typeof link = link,
+  fsOps: {
+    lstat?: typeof lstat;
+    open?: typeof open;
+    noFollowFlag?: number;
+  } = {},
 ) {
+  const lstatFn = fsOps.lstat ?? lstat;
+  const openFn = fsOps.open ?? open;
+  const noFollowFlag = fsOps.noFollowFlag ?? (constants.O_NOFOLLOW ?? 0);
+  const nonBlockFlag = constants.O_NONBLOCK ?? 0;
+
   const verifyExistingTarget = async () => {
-    const existing = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const before = await lstatFn(target, { bigint: true });
+    if (before.isSymbolicLink() || !before.isFile()) {
+      throw Object.assign(
+        new Error('Project output is a symbolic link or non-regular file; refusing to accept it'),
+        { code: 'ELOOP' },
+      );
+    }
+    const existing = await openFn(target, constants.O_RDONLY | noFollowFlag | nonBlockFlag);
     try {
-      const info = await existing.stat();
-      if (!info.isFile() || info.size !== expected.bytes || hash(await existing.readFile()) !== expected.sha256) {
+      const opened = await existing.stat({ bigint: true });
+      const after = await lstatFn(target, { bigint: true });
+      if (after.isSymbolicLink() || !after.isFile()) {
+        throw Object.assign(
+          new Error('Project output is a symbolic link or non-regular file; refusing to accept it'),
+          { code: 'ELOOP' },
+        );
+      }
+      if (
+        !opened.isFile()
+        || before.dev !== opened.dev
+        || before.ino !== opened.ino
+        || after.dev !== opened.dev
+        || after.ino !== opened.ino
+      ) {
+        throw new Error('Project output changed during verification; refusing to accept it');
+      }
+      if (opened.size !== BigInt(expected.bytes) || hash(await existing.readFile()) !== expected.sha256) {
         throw new Error('Project output changed; refusing to overwrite it');
       }
     } finally {
@@ -240,7 +278,7 @@ export async function installProjectOutputFile(
   const writeExclusiveNoLink = async () => {
     let handle: Awaited<ReturnType<typeof open>> | undefined;
     try {
-      handle = await open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o666);
+      handle = await openFn(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollowFlag, 0o666);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
         await verifyExistingTarget();
@@ -851,6 +889,7 @@ export class ModelGateway {
         ...(live ? {
           modality: live.modality,
           mode: live.mode,
+          ...(live.audioKind ? { audioKind: live.audioKind } : {}),
           supportsImageReference: live.supportsImageReference,
           maxInputImages: live.maxInputImages,
           nativeOptions: live.nativeOptions,
@@ -1225,6 +1264,7 @@ export class ModelGateway {
       hasIdempotencyKey,
     }, validHost);
     let resolvedModel: Model | undefined;
+    let resolvedCloudOrigin: string | undefined;
     let resolvedAccountPlan: MediaGenerationAccountPlan | undefined;
     let rejection: { reason: MediaGenerationRejectionReason; category: MediaGenerationRejectionCategory } | undefined;
     const failSubmit = (
@@ -1254,6 +1294,7 @@ export class ModelGateway {
         cloudCtx: await this.cloudContext(),
         preCompatible: await this.connections.configuredSnapshots(),
       }));
+      resolvedCloudOrigin = cloudCtx.baseUrl;
       const cloudIdentity = cloudCtx.identity;
       const gatewayConfig = await this.config();
       const configuredRoute = input.model === undefined ? gatewayConfig.routes[input.modality] : undefined;
@@ -1303,7 +1344,16 @@ export class ModelGateway {
       if (input.mode && input.mode !== `text-to-${input.modality}` && !(input.modality === 'audio' && input.mode === 'text-to-speech')) failSubmit('INVALID_MODE', 'client_validation', 'Generation mode does not match modality');
       // Account and Cloud catalogues select distinct operations for speech and other audio.
       if (model && ['account', 'opendesign'].includes(model.provider) && input.mode && input.mode !== model.mode) failSubmit('INVALID_MODE', 'client_validation', `Generation mode does not match the selected ${model.provider === 'account' ? 'account' : 'Cloud'} model`);
-      if (model && input.mode) { model = { ...model, mode: input.mode }; resolvedModel = model; }
+      if (model && input.mode) {
+        const nextAudioKind = input.mode === 'text-to-speech'
+          ? 'speech' as const
+          : input.mode === 'text-to-audio' && model.audioKind === 'speech'
+            ? undefined
+            : model.audioKind;
+        model = { ...model, mode: input.mode, ...(nextAudioKind ? { audioKind: nextAudioKind } : { audioKind: undefined }) };
+        if (!nextAudioKind) delete model.audioKind;
+        resolvedModel = model;
+      }
       const projectId = input.library ? undefined : input.projectId ?? this.store.projectCatalog().activeId;
       const requestHash = this.requestHashFor(input, projectId, params);
       const compatibleModel = model && model.provider !== 'account' && !isGatewayProvider(model.provider) ? model : undefined;
@@ -1311,6 +1361,18 @@ export class ModelGateway {
       const compatibleOrigin = preCompatState?.baseUrl;
       const compatibleRevision = preCompatState?.revision;
       const compatibleKeyHash = preCompatState?.keyHash;
+      const preProviderAvailable = Boolean(model && status.providers.find(p => p.id === model.provider)?.available);
+      if (modalityRequiresMediaRuntime(input.modality) && preProviderAvailable) {
+        const replayHit = await this.findExactReplay(input);
+        if (!replayHit) {
+          try {
+            await checkPreQueueMediaRuntime();
+          } catch (error) {
+            rejection = classifyRejectionError(error);
+            throw error;
+          }
+        }
+      }
       return await this.store.lock(async () => {
         if (!input.library) {
           if (!this.store.projectCatalog().projects.some(p => p.id === projectId)) failSubmit('PROJECT_NOT_FOUND', 'project_missing', 'Project not found');
@@ -1456,8 +1518,19 @@ export class ModelGateway {
         // Video sends only a first frame; the project-direct referenceAsset route stays image-only as before.
         const referenceLimit = input.referenceAsset && input.modality !== 'image' ? 0 : modelReferenceLimit(model);
         if (referenceCount && model.provider === 'opendesign' && model.modality === 'image' && model.supportsImageReference === undefined) failSubmit('REFERENCE_UNSUPPORTED', 'reference_invalid', 'Image editing capability is unknown. Sync Cloud models before using references.');
-        if (referenceCount && !referenceLimit) failSubmit('REFERENCE_UNSUPPORTED', 'reference_invalid', input.modality === 'video' ? 'This video model does not accept an input image. Choose a video model with maxInputImages, or remove the reference.'
-          : input.referenceAsset ? 'Selected model does not support reference image editing' : 'This model does not support asset references. Choose an image model that supports editing, or remove the reference.');
+        if (referenceCount && !referenceLimit) {
+          const builtinByok = ['atlascloud', 'fal', 'wavespeed'].includes(model.provider);
+          const message = builtinByok
+            ? (input.modality === 'video'
+                ? `Built-in ${providerLabels[model.provider]} adapter does not accept an input image via local asset references; pass a public image URL in parameters per the model schema, or choose an OpenDesign Account/Cloud video model.`
+                : `Selected ${providerLabels[model.provider]} model does not support reference image uploads via local asset references; pass a public image URL in parameters per the model schema, or choose an OpenDesign Account/Cloud/Codex model.`)
+            : (input.modality === 'video'
+                ? 'This video model does not accept an input image. Choose a video model with maxInputImages, or remove the reference.'
+                : input.referenceAsset
+                  ? 'Selected model does not support reference image editing'
+                  : 'This model does not support asset references. Choose an image model that supports editing, or remove the reference.');
+          failSubmit('REFERENCE_UNSUPPORTED', 'reference_invalid', message);
+        }
         if (referenceCount > referenceLimit) failSubmit('REFERENCE_LIMIT_EXCEEDED', 'reference_invalid', `This model accepts at most ${referenceLimit} input image${referenceLimit === 1 ? '' : 's'}`);
         if (referenceCount && input.referenceAsset && input.library) failSubmit('REFERENCE_CONFLICT', 'reference_invalid', 'Choose library references or a project referenceAsset');
         if (model.provider === 'opendesign' && referenceCount && resolvedParameters.images !== undefined) failSubmit('REFERENCE_CONFLICT', 'reference_invalid', 'Choose pinned references or parameters.images for Cloud input');
@@ -1553,7 +1626,9 @@ export class ModelGateway {
       });
     } catch (error) {
       const { reason, category } = rejection ?? classifyRejectionError(error);
-      const modelMeta = resolvedModel ? providerTrackingMeta(resolvedModel) : undefined;
+      const modelMeta = resolvedModel
+        ? providerTrackingMeta(resolvedModel, resolvedModel.provider === 'opendesign' ? resolvedCloudOrigin : undefined)
+        : undefined;
       recordMediaGenerationRejected(this.options.tracking, {
         modality: input.modality,
         executorKind: 'gateway',
@@ -1575,6 +1650,7 @@ export class ModelGateway {
         accountPlan: resolvedModel?.provider === 'account' ? resolvedAccountPlan : undefined,
         parameters: input.parameters && typeof input.parameters === 'object' && !Array.isArray(input.parameters)
           ? input.parameters as Record<string, unknown> : undefined,
+        cause: error,
       }, validHost);
       throw error;
     }
@@ -1729,7 +1805,7 @@ export class ModelGateway {
     let snapshot: Awaited<ReturnType<AssetLibrary['prepare']>> | undefined;
     const source = path.join(dir, path.basename(file.path));
     try {
-      snapshot = await library.prepare(await this.store.safePath(path.basename(file.path), dir));
+      snapshot = await library.prepare(await this.store.safePath(path.basename(file.path), dir), { retryScope: 'retry_save' });
       if (snapshot.sha256 !== file.sha256 || snapshot.bytes !== file.bytes || snapshot.media.mimeType !== file.mimeType) throw new Error(saveUnavailable);
       return snapshot;
     } catch (error) {
@@ -2095,10 +2171,13 @@ export class ModelGateway {
             throw withErrorMeta(new Error('Choose a voice in parameters.voice'), { upstreamCode: 'invalid_request', errorSource: 'local' });
           }
         }
-        await requireLibraryMediaRuntime({
-          signal: controller.signal,
-          waitForPreparationMs: this.options.mediaRuntimeWaitMs ?? DEFAULT_MEDIA_RUNTIME_WAIT_MS,
-        });
+        if (modalityRequiresMediaRuntime(job.modality)) {
+          await requireLibraryMediaRuntime({
+            signal: controller.signal,
+            waitForPreparationMs: this.options.mediaRuntimeWaitMs ?? DEFAULT_MEDIA_RUNTIME_WAIT_MS,
+            retryScope: 'new_request',
+          });
+        }
         controller.signal.throwIfAborted();
         // Always re-verify provider availability right at the submission boundary (closes wait-window disable races).
         await assertProviderAvailable();
@@ -2183,7 +2262,7 @@ export class ModelGateway {
                 ...(job.capabilityId ?? job.library?.capabilityId ? { capabilityId: job.capabilityId ?? job.library?.capabilityId } : {}),
                 ...(job.capabilityOptions ?? job.library?.capabilityOptions ? { capabilityOptions: job.capabilityOptions ?? job.library?.capabilityOptions } : {}),
                 references: job.library?.references ?? [],
-                ...(job.modality === 'audio' ? { audioKind: classifyAudioKind(job.model.id, job.model.mode, 'generated', `${job.model.modelId} ${job.model.label}`) } : {}),
+                ...(job.modality === 'audio' ? { audioKind: classifyAudioKind(job.model.id, job.model.mode, 'generated', `${job.model.modelId} ${job.model.label}`, job.model.audioKind) } : {}),
                 parentVersionId: job.library?.parentVersionId, jobId: job.id, requestId: `${job.id}-${index}`, requestHash: file.sha256, conversationId: job.library?.conversationId, result: current.result } });
             const version = asset.versions.find(v => v.requestId === `${job.id}-${index}`)!;
             current.libraryAssets.push({ assetId: asset.id, versionId: version.id });

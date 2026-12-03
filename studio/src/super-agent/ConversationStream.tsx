@@ -42,6 +42,7 @@ import {
   mapResourceTabToMentionCategory,
   type ComposerCommandId,
   type ComposerMentionMenuHandle,
+  type ComposerMentionMenuSource,
   type MentionMenuCategory,
 } from './ComposerMentionMenu';
 import {
@@ -80,19 +81,27 @@ import { notifyAgentsChanged } from '../motion/useLocalAgents';
 import { AgentLaunchDialog } from '../motion/AgentSettings';
 import { WorkspaceBack } from '../motion/WorkspaceBack';
 import { AgentModelPicker } from './AgentModelPicker';
+import { GameStudioEntry } from './GameStudioEntry';
 import { PricingEntry } from '../motion/PricingEntry';
 import { HostAppHandoff } from './HostAppHandoff';
 import { hostAppLabel } from '../../../shared/host-default-agent';
 import { compactDirLabel, isInternalManagedStorageDir } from './changedFilePaths';
 import type { AccountHandoffResume } from './useAccountHandoff';
 import type { SuperAgentTurnFeedbackSubmit } from './ExecutionTimeline';
+import { ensureActiveLocaleNamespaces } from '../i18n/messages';
 import { preloadableLazyWithChunkReload } from '../utils/chunkReload';
 
 const LazyExecutionTimeline = preloadableLazyWithChunkReload(() =>
-  import('./ExecutionTimeline').then(module => ({ default: module.ExecutionTimeline })),
+  Promise.all([
+    import('./ExecutionTimeline'),
+    ensureActiveLocaleNamespaces(['assets']).catch(() => {}),
+  ]).then(([module]) => ({ default: module.ExecutionTimeline })),
 );
 const LazyApprovalCard = preloadableLazyWithChunkReload(() =>
-  import('./ExecutionTimeline').then(module => ({ default: module.ApprovalCard })),
+  Promise.all([
+    import('./ExecutionTimeline'),
+    ensureActiveLocaleNamespaces(['assets']).catch(() => {}),
+  ]).then(([module]) => ({ default: module.ApprovalCard })),
 );
 
 function SuspenseMountSignal({ onMount }: { onMount: () => void }) {
@@ -314,6 +323,7 @@ export function ConversationStream({
   requestedMode = null,
   requestedDesignModule = null,
   browseGameTemplates = false,
+  isGameStudioRoute = false,
   playingGameId = null,
   loading,
   loadFailed,
@@ -378,7 +388,6 @@ export function ConversationStream({
   onOpenRuntimeSettings,
   onOpenModelSettings,
   onOpenGameStudio,
-  onOpenModelHub,
   onOpenMcp,
   onError,
 }: {
@@ -391,6 +400,7 @@ export function ConversationStream({
   homeVisit?: number;
   requestedDesignModule?: SuperAgentDesignModuleId | null;
   browseGameTemplates?: boolean;
+  isGameStudioRoute?: boolean;
   playingGameId?: string | null;
   loading: boolean;
   loadFailed: boolean;
@@ -489,7 +499,6 @@ export function ConversationStream({
   onOpenRuntimeSettings?: () => void;
   onOpenModelSettings?: () => void;
   onOpenGameStudio?: () => void;
-  onOpenModelHub?: (id: string) => void;
   onOpenMcp: () => void;
   onError: (message: string) => void;
 }) {
@@ -503,7 +512,7 @@ export function ConversationStream({
   const [draftTitle, setDraftTitle] = useState('');
   const cancelRenameRef = useRef(false);
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false);
-  const [mentionMenuSource, setMentionMenuSource] = useState<'at' | 'plus' | 'slash'>('plus');
+  const [mentionMenuSource, setMentionMenuSource] = useState<ComposerMentionMenuSource>('plus');
   const [mentionQuery, setMentionQuery] = useState('');
   const [mentionCategory, setMentionCategory] = useState<MentionMenuCategory>('all');
   const mentionMenuOpenRef = useRef(mentionMenuOpen);
@@ -558,21 +567,18 @@ export function ConversationStream({
   const headerIntentMeta = superAgentIntentMeta(headerPresentation.intent, headerPresentation);
   const modeOptionsRef = useRef<ModeComposerOptions>(modeOptions);
   modeOptionsRef.current = modeOptions;
-  const layoutBeforeAdRef = useRef<ModeComposerOptions['gameOrientation'] | undefined>(undefined);
+  const layoutBeforeMoneyModeRef = useRef<ModeComposerOptions['gameOrientation']>(null);
   const gameExampleDraftRef = useRef<string | null>(null);
   const [templateRevision, setTemplateRevision] = useState(0);
   const [autoSendPromptTick, setAutoSendPromptTick] = useState(0);
   const updateModeOptions = useCallback((patch: Partial<ModeComposerOptions>) => {
     const current = modeOptionsRef.current;
-    if (patch.gamePlayableAd === true) {
-      if (!current.gamePlayableAd) layoutBeforeAdRef.current = current.gameOrientation;
-      patch = { ...patch, gameOrientation: 'portrait' };
-    } else if (patch.gamePlayableAd === false || patch.gameOrientation !== undefined) {
-      const previousLayout = layoutBeforeAdRef.current;
-      if (current.gamePlayableAd && patch.gameOrientation === undefined && previousLayout !== undefined) {
-        patch = { ...patch, gameOrientation: previousLayout };
-      }
-      layoutBeforeAdRef.current = undefined;
+    if (patch.gamePlayableAd === true && !current.gamePlayableAd) {
+      layoutBeforeMoneyModeRef.current = current.gameOrientation;
+      patch = { gameOrientation: 'portrait', ...patch };
+    } else if (patch.gamePlayableAd === false && current.gamePlayableAd) {
+      patch = { gameOrientation: layoutBeforeMoneyModeRef.current, ...patch };
+      layoutBeforeMoneyModeRef.current = null;
     }
     setModeOptions(prev => {
       const next = { ...prev, ...patch };
@@ -1456,10 +1462,7 @@ export function ConversationStream({
                       style: activeModeOptions.gameStyle ?? selectedTemplate.style,
                       setting: activeModeOptions.gameSetting ?? selectedTemplate.setting,
                       multiplayer: false,
-                      // The Game Studio switch decides the format: money-making builds a portrait playable ad
-                      // even from a landscape community template; the viral-game mode keeps the template's layout.
-                      orientation: activeModeOptions.gameOrientation
-                        ?? (isPlayableAd(activeModeOptions) ? 'portrait' : selectedTemplate.orientation ?? 'landscape'),
+                      orientation: effectiveGameOrientation(activeModeOptions) ?? selectedTemplate.orientation ?? 'landscape',
                       playableAd: isPlayableAd(activeModeOptions),
                     }
                   : {
@@ -1531,7 +1534,7 @@ export function ConversationStream({
                   hasExtraAttachments: cappedAttachments.length > 0,
                   locale,
                 }
-              : undefined,
+              : { monetizableMiniGame: !isLocalTemplateRemix && activeModeOptions.gamePlayableAd && effectiveGameForInstructions.orientation === 'landscape' },
           );
           const contextTags: SuperAgentContextTag[] = [
             ...buildGameContextTags(
@@ -2092,6 +2095,8 @@ export function ConversationStream({
         </div>
       </header>}
 
+      {active && isGameStudioRoute && hasGameLanding && <GameStudioEntry />}
+
       <div
         ref={listRef}
         className="om-sa-messages"
@@ -2210,7 +2215,6 @@ export function ConversationStream({
                 setMentionMenuOpen(true);
               }}
               onOpenGameStudio={onOpenGameStudio}
-              onOpenModelHub={onOpenModelHub}
               onClose={exitActiveMode}
             />
           ) : (
@@ -2678,12 +2682,21 @@ export function ConversationStream({
             query={mentionQuery}
             category={mentionCategory}
             currentChatId={chat?.id}
-            workingDir={activeMode?.id === 'coding' ? modeOptions.codingWorkdir.trim() || chat?.workingDir : chat?.workingDir}
+            workingDir={
+              activeMode?.id === 'coding' && modeOptions.codingWorkdir.trim()
+                && (!chat?.id || modeOptions.codingWorkdir.trim() !== (chat.workingDir ?? '').trim())
+                ? modeOptions.codingWorkdir.trim()
+                : undefined
+            }
             activeArtifacts={activeArtifacts}
             conversations={conversations}
             selected={attachments}
             onQueryChange={setMentionQuery}
             onCategoryChange={setMentionCategory}
+            onAttachmentViewChange={view => {
+              setMentionQuery('');
+              setMentionMenuSource(view);
+            }}
             onSelectItem={handleSelectMentionItem}
             onUploadFiles={() => {
               if (mentionMenuSourceRef.current === 'at' || mentionMenuSourceRef.current === 'slash') {
@@ -2798,10 +2811,10 @@ export function ConversationStream({
                 aria-expanded={mentionMenuOpen}
                 disabled={uploading || hasPendingApproval}
                 onClick={() => {
-                  if (mentionMenuOpen && mentionMenuSource === 'plus') {
+                  if (mentionMenuOpen && mentionMenuSource !== 'at' && mentionMenuSource !== 'slash') {
                     setMentionMenuOpen(false);
                   } else {
-                    setMentionMenuSource('plus');
+                    setMentionMenuSource(isGameStudioRoute ? 'attachments' : 'plus');
                     setMentionQuery('');
                     setMentionCategory('all');
                     setMentionMenuOpen(true);
@@ -2810,7 +2823,7 @@ export function ConversationStream({
                 icon={<RemixIcon name={uploading ? 'loader-4-line' : 'add-line'} size={18} />}
               />
 
-              {active && activeMode && !gameConversation && (
+              {active && activeMode && !isGameStudioRoute && !gameConversation && (
                 <span className="om-sa-active-mode-pill" data-mode={activeMode.id}>
                   <Select
                     appearance="boxed"
