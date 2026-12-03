@@ -949,6 +949,15 @@ export function ConversationStream({
     followRef.current = true;
   }, [chat?.id]);
 
+  // The remix panel's "make it mine" just made a copy: it replaces a template staged by 做同款, so the next
+  // send edits that copy (with its theme and numbers) instead of starting another remix from the template.
+  const clearedForCopyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!latestRemixedGame || clearedForCopyRef.current === latestRemixedGame.id) return;
+    clearedForCopyRef.current = latestRemixedGame.id;
+    setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
+  }, [latestRemixedGame]);
+
   const appliedGameTemplateSeedRef = useRef<number | null>(null);
   useEffect(() => {
     if (!gameTemplateSeed || appliedGameTemplateSeedRef.current === gameTemplateSeed.id) return;
