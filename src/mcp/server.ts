@@ -112,20 +112,22 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
 
   const gameTools = options.dispatcher.supportsWechatPublish ? [wechatGameTool] : [];
   const registry = createToolRegistry(cloudPhase1Tools(options.publicOrigin), 'phase1-cloud', [...gameTools, ...extensions]);
-  // A cloud Pilot turn additionally gets the workspace game tools for its one game (OPEND-6188).
+  // A cloud Pilot turn gets only the workspace game tools for its one game (OPEND-6188). Pilot generates game
+  // assets itself and writes them into the game project, so media and asset-library tools are not offered.
   const pilotTurn = options.auth.authMethod === 'pilot_turn' ? options.auth.pilotTurn : undefined;
-  const tools = pilotTurn ? [...registry.tools, ...pilotTurnGameTools] : registry.tools;
+  const tools = pilotTurn ? pilotTurnGameTools : registry.tools;
   const envLine = `Connected cloud server origin: ${options.publicOrigin.replace(/\/+$/, '')} (workspace: ${options.auth.workspaceId}, auth: ${options.auth.authMode}).`;
-  const pilotLine = pilotTurn
-    ? `Game tools act only on game ${pilotTurn.gameId} and read the Shelf revision named by the X-Shelf-Revision header.`
-    : null;
-  const instructions = [
-    registry.instructions,
-    envLine,
-    pilotLine,
-    cloudMcpLocalMigrationInstructions(options.publicOrigin),
-    cloudMcpPostAuthorizationInstructions(options.publicOrigin),
-  ].filter(Boolean).join('\n\n');
+  const instructions = (pilotTurn
+    ? [
+        envLine,
+        `Game tools act only on game ${pilotTurn.gameId} and read the Shelf revision named by the X-Shelf-Revision header.`,
+      ]
+    : [
+        registry.instructions,
+        envLine,
+        cloudMcpLocalMigrationInstructions(options.publicOrigin),
+        cloudMcpPostAuthorizationInstructions(options.publicOrigin),
+      ]).filter(Boolean).join('\n\n');
 
   const server = new Server(
     {
