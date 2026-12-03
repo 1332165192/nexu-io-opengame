@@ -377,6 +377,33 @@ describe('GameRemixPanel', () => {
     expect(getRemixState().agentEdits['copy-1'].finishedAt).toBeUndefined();
   });
 
+  it('settles a hand-off it never saw running from the turn outcome, after a short grace period', () => {
+    vi.useFakeTimers();
+    try {
+      const render = (gameId: string, props: { failed?: boolean; sent?: boolean }) => act(() => root.render(
+        <I18nProvider initialLocale="en"><GameRemixChatNote gameId={gameId} busy={false} failed={props.failed} wasSent={() => props.sent ?? true} onSend={() => {}} /></I18nProvider>,
+      ));
+      // Restored after a reload: the turn had failed, so nothing changed and the panel comes back.
+      startAgentEdit('copy-f', { prompt: 'Add a boss', kind: 'gameplay' });
+      render('copy-f', { failed: true });
+      expect(q('remix-agent-running')).not.toBeNull();
+      act(() => { vi.advanceTimersByTime(3100); });
+      expect(getRemixState().agentEdits['copy-f']).toBeUndefined();
+      // A queued request that was removed never ran.
+      startAgentEdit('copy-r', { prompt: 'Add a boss', kind: 'gameplay' });
+      render('copy-r', { sent: false });
+      act(() => { vi.advanceTimersByTime(3100); });
+      expect(getRemixState().agentEdits['copy-r']).toBeUndefined();
+      // A sent turn that ended before it ever showed as busy is finished, not left running.
+      startAgentEdit('copy-s', { prompt: 'Add a boss', kind: 'gameplay' });
+      render('copy-s', {});
+      act(() => { vi.advanceTimersByTime(3100); });
+      expect(getRemixState().agentEdits['copy-s'].finishedAt).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('says nothing in the conversation for a game that was not handed to the Agent', () => {
     act(() => root.render(<I18nProvider initialLocale="en"><GameRemixChatNote gameId="copy-9" busy={false} onSend={() => {}} /></I18nProvider>));
     expect(container.textContent).toBe('');

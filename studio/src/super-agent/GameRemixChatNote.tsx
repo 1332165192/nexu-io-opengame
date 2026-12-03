@@ -41,16 +41,25 @@ export function GameRemixChatNote({ gameId, busy, failed, wasSent, onSend, onSha
   const sawBusyRef = useRef(false);
   const shownAtRef = useRef({ gameId, at: Date.now() });
   if (shownAtRef.current.gameId !== gameId) shownAtRef.current = { gameId, at: Date.now() };
+  // Re-checks once the grace period after a fresh hand-off has passed, so a turn that ended before it ever
+  // showed as busy still settles.
+  const [graceTick, setGraceTick] = useState(0);
   useEffect(() => {
     if (!gameId || !running || !edit) { sawBusyRef.current = false; return; }
     if (busy) { sawBusyRef.current = true; return; }
     const sent = wasSent ? wasSent(edit.prompt) : true;
-    const startedBeforeShown = edit.startedAt < shownAtRef.current.at - 3000;
-    // A turn that failed, was stopped, or never ran changed nothing: give the panel back instead of a result card.
-    if (sawBusyRef.current) { if (failed || !sent) clearAgentEdit(gameId); else finishAgentEdit(gameId); }
-    else if (startedBeforeShown && sent) finishAgentEdit(gameId);
+    // A turn that failed, was stopped, or never ran (a queued request that was removed) changed nothing:
+    // give the panel back instead of a result card. Only a sent turn that did not fail is finished.
+    const settle = () => { if (failed || !sent) clearAgentEdit(gameId); else finishAgentEdit(gameId); };
+    if (sawBusyRef.current) { settle(); return; }
+    // Not seen running here (a reload, another conversation, or a very short turn). Right after a hand-off the
+    // request may not have reached the conversation yet, so wait out a short grace period before settling.
+    const graceLeft = Math.max(edit.startedAt, shownAtRef.current.at) + 3000 - Date.now();
+    if (graceLeft <= 0) { settle(); return; }
+    const timer = window.setTimeout(() => setGraceTick(value => value + 1), graceLeft + 50);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busy, failed, gameId, running]);
+  }, [busy, failed, gameId, running, graceTick]);
 
   if (!gameId || !edit) return null;
   const templateId = remix.copies[gameId]?.templateId;

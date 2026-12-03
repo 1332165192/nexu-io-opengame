@@ -284,7 +284,9 @@ export function GameRemixHost({
   const engaged = touched || engagedFor === gameId;
   // Until the player changes something, the ordinary game view stays (with its feed controls and tools);
   // the first change swaps in the remix frame, which then follows every later change without a reload.
-  const remixFrame = Boolean(template && selection && !annotating && (showOriginal || engaged));
+  // A handed-off copy plays in the remix frame too, even with no theme or number changed, so the round can be
+  // paused (og-pause) while the Agent turn runs; the ordinary preview has no pause.
+  const remixFrame = Boolean(template && selection && !annotating && (showOriginal || engaged || agentWorking));
   // Like the ordinary preview, a new revision from the Agent waits for the player's own reload, so a
   // game in progress is never torn down under them.
   const latestRevision = artifact.playableRevision || artifact.revision || '';
