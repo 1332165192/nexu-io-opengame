@@ -33,21 +33,48 @@ export const PORTAL_URLS = Object.freeze({
   gamedistribution: 'https://developer.gamedistribution.com/',
   itch: 'https://itch.io/game/new',
   applovin: 'https://dash.applovin.com/',
+  'applovin-preview': 'https://p.applov.in/playablePreview',
   'google-ads': 'https://ads.google.com/',
+  'google-ads-preview': 'https://h5validator.appspot.com/adwords/asset',
   meta: 'https://adsmanager.facebook.com/',
   unity: 'https://cloud.unity.com/',
   tiktok: 'https://ads.tiktok.com/',
   mintegral: 'https://adv.mintegral.com/',
+  'mintegral-preview': 'https://www.playturbo.com/review',
   moloco: 'https://cloud.moloco.com/',
   liftoff: 'https://accelerate.liftoff.io/',
 });
 
+/** Platform-specific sign-in / registration / preview hints surfaced whenever needsLogin is true. */
+export const PORTAL_AUTH_HINTS = Object.freeze({
+  gamedistribution: {
+    registerUrl: 'https://gamedistribution.com/developers/partnership/',
+    registerCommand: 'node skills/openmotion-game/scripts/publish-portal.mjs open gamedistribution --register',
+    loginNote: 'Azerion Connect (idp.azerionconnect.com) is sign-in only and has no Register/Sign Up button (and developer.gamedistribution.com/register/developer/ redirects back to login). First-time developers must register via the public form at https://gamedistribution.com/developers/partnership/ (supports individuals: "Do you have a registered company? No"; tick both GameDistribution and Azerion Connect terms checkboxes) before logging in. If Google sign-in loops or fails, disable ad blockers / allow third-party cookies for azerionconnect.com and gamedistribution.com, or sign in with email and password.',
+  },
+  mintegral: {
+    previewUrl: 'https://www.playturbo.com/review',
+    previewCommand: 'node skills/openmotion-game/scripts/publish-portal.mjs open mintegral-preview',
+    loginNote: "adv.mintegral.com is Mintegral's B2B advertiser console requiring company/developer qualification docs and approval. To validate a Mintegral playable ZIP with zero login and no business docs, run open mintegral-preview (https://www.playturbo.com/review).",
+  },
+  applovin: {
+    previewUrl: 'https://p.applov.in/playablePreview',
+    previewCommand: 'node skills/openmotion-game/scripts/publish-portal.mjs open applovin-preview',
+    loginNote: 'dash.applovin.com requires an AppLovin advertiser account. To test an AppLovin playable HTML free with zero login, run open applovin-preview (https://p.applov.in/playablePreview).',
+  },
+  'google-ads': {
+    previewUrl: 'https://h5validator.appspot.com/adwords/asset',
+    previewCommand: 'node skills/openmotion-game/scripts/publish-portal.mjs open google-ads-preview',
+    loginNote: 'ads.google.com requires a Google Ads account. To validate a Google HTML5 playable ZIP free with zero login, run open google-ads-preview (https://h5validator.appspot.com/adwords/asset).',
+  },
+});
+
 /** Final irreversible or legal/payment actions that the human user must click personally. */
-const BLOCKED_ACTION_RE = /(?:提交审核|提交评审|确认发布|立即发布|正式发布|确认提审|同意协议|同意并继续|支付|付款|删除游戏|删除应用|永久删除|\bsubmit\s+for\s+review\b|\brequest\s+activation\b|\bpublish\s+(?:game|now|live)\b|\bconfirm\s+payment\b|\bpay\s+now\b|\bdelete\s+(?:game|project|app)\b)/i;
+const BLOCKED_ACTION_RE = /(?:提交审核|提交评审|确认发布|立即发布|正式发布|确认提审|确认提交|提交上线|发布上线|发布小工具|立即提审|同意协议|同意并继续|支付|付款|删除游戏|删除应用|永久删除|\bsubmit\s+for\s+review\b|\brequest\s+activation\b|\bpublish\s+(?:game|now|live)\b|\bconfirm\s+payment\b|\bpay\s+now\b|\bdelete\s+(?:game|project|app)\b)/i;
 
 const CAPTCHA_RE = /(?:recaptcha|hcaptcha|turnstile|geetest|captcha|verify\s+you\s+are\s+human|i\s+am\s+not\s+a\s+robot|滑块验证|人机验证|安全验证|拖动滑块|图形验证码|点选验证码)/i;
-const LOGIN_URL_RE = /(?:\/login|\/signin|\/sign-in|\/auth|\/oauth|passport\.|accounts\.)/i;
-const LOGIN_TEXT_RE = /(?:扫码登录|手机号登录|验证码登录|微信登录|请登录|账号登录|\bsign\s+in\b|\blog\s+in\b|\bcreate\s+account\b)/i;
+const LOGIN_URL_RE = /(?:\/login|\/signin|\/sign-in|\/auth|\/oauth|passport\.|accounts\.|idp\.)/i;
+const LOGIN_TEXT_RE = /(?:扫码登录|手机号登录|短信登录|手机验证登录|验证码登录|微信登录|请登录|账号登录|App扫码|\bsign\s+in\b|\blog\s+in\b|\bcreate\s+account\b)/i;
 
 function sanitizePlatform(raw) {
   const clean = String(raw || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
@@ -202,95 +229,223 @@ async function connectActivePage(platform, { launchIfMissing = false, headless =
     defaultViewport: null,
   });
   const pages = await browser.pages();
-  let page = pages.find(p => {
+  const nonInternal = pages.filter(p => {
     const u = p.url();
     return u && !u.startsWith('devtools://') && !u.startsWith('chrome-extension://');
-  }) || pages[0];
+  });
+  let preferredHost = '';
+  if (PORTAL_URLS[platform]) {
+    try {
+      preferredHost = new URL(PORTAL_URLS[platform]).hostname.toLowerCase();
+    } catch {}
+  }
+  let page = (preferredHost && nonInternal.find(p => {
+    try {
+      return new URL(p.url()).hostname.toLowerCase() === preferredHost;
+    } catch {
+      return false;
+    }
+  })) || nonInternal[0] || pages[0];
   if (!page) page = await browser.newPage();
   return { browser, page, port, reused };
 }
 
-async function inspectPageState(page, platform, screenshotOverride) {
-  const snapshot = await page.evaluate(() => {
-    const isVisible = el => {
-      const style = window.getComputedStyle(el);
-      if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
-      const rect = el.getBoundingClientRect();
-      return rect.width > 1 && rect.height > 1;
-    };
-    const textOf = el => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
-    const labelFor = el => {
-      const aria = el.getAttribute('aria-label') || '';
-      if (aria.trim()) return aria.trim();
-      const id = el.getAttribute('id');
-      if (id) {
-        const lbl = document.querySelector(`label[for="${CSS.escape(id)}"]`);
-        if (lbl) return textOf(lbl);
-      }
-      const parentLabel = el.closest('label');
-      if (parentLabel) return textOf(parentLabel);
-      const prev = el.previousElementSibling;
-      if (prev && textOf(prev).length > 0 && textOf(prev).length < 60) return textOf(prev);
-      return '';
-    };
-
-    const selector = 'a[href], button, [role="button"], [role="tab"], input, textarea, select, [contenteditable="true"]';
-    const rawEls = Array.from(document.querySelectorAll(selector));
-    const elements = [];
-    const fileInputs = [];
-    let ref = 0;
-
-    for (const el of rawEls) {
-      const tag = el.tagName.toLowerCase();
-      const type = (el.getAttribute('type') || '').toLowerCase();
-      const isFile = tag === 'input' && type === 'file';
-      if (!isFile && !isVisible(el)) continue;
-
-      el.setAttribute('data-om-portal-ref', String(ref));
-      const item = {
-        ref,
-        tag,
-        type: type || undefined,
-        role: el.getAttribute('role') || undefined,
-        text: textOf(el).slice(0, 120) || undefined,
-        label: labelFor(el).slice(0, 120) || undefined,
-        placeholder: el.getAttribute('placeholder') || undefined,
-        name: el.getAttribute('name') || undefined,
-        accept: el.getAttribute('accept') || undefined,
-        value: (tag === 'input' || tag === 'textarea' || tag === 'select') && type !== 'password'
-          ? String(el.value || '').slice(0, 120)
-          : undefined,
-        disabled: Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true'),
-      };
-      if (isFile) {
-        fileInputs.push(item);
-      }
-      if (elements.length < 120 || isFile) {
-        elements.push(item);
-      }
-      ref += 1;
+/**
+ * Runs inside the browser page context to collect an interactive snapshot,
+ * locate a visible element by text, or locate a form field by label.
+ * Defined once so snapshot labels and --label lookups never diverge.
+ */
+function pageDomHelper(opts = {}) {
+  const isVisible = el => {
+    const style = window.getComputedStyle(el);
+    if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 1 && rect.height > 1;
+  };
+  const textOf = el => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+  const tagPillSelector = '[class*="permission-tag"], [class*="scene-tag"], [class*="capability-tag"], [class*="option-tag"], [class*="tag-item"]';
+  const isTagPill = el => {
+    if (el.querySelector(tagPillSelector)) return false;
+    const t = textOf(el);
+    return t.length > 0 && t.length <= 60;
+  };
+  const isSelected = el => {
+    if (el.checked) return true;
+    if (el.getAttribute('aria-checked') === 'true') return true;
+    if (el.getAttribute('aria-selected') === 'true') return true;
+    if (el.getAttribute('aria-pressed') === 'true') return true;
+    const cls = typeof el.className === 'string' ? el.className : (el.getAttribute('class') || '');
+    return /(--active|--selected|--checked|\bis-active\b|\bis-selected\b|\bactive\b|\bselected\b|\bchecked\b)/i.test(cls);
+  };
+  const labelParts = el => {
+    const parts = [];
+    const aria = el.getAttribute('aria-label') || '';
+    if (aria.trim()) parts.push(aria.trim());
+    const id = el.getAttribute('id');
+    if (id) {
+      const lbl = document.querySelector(`label[for="${CSS.escape(id)}"]`);
+      if (lbl) parts.push(textOf(lbl));
     }
+    const parentLabel = el.closest('label');
+    if (parentLabel) parts.push(textOf(parentLabel));
+    const prev = el.previousElementSibling;
+    if (prev && textOf(prev).length > 0 && textOf(prev).length < 60) parts.push(textOf(prev));
+    for (let cur = el.parentElement, depth = 0; cur && depth < 5 && cur !== document.body; cur = cur.parentElement, depth += 1) {
+      if (cur.querySelectorAll('input, textarea, select').length > 2) break;
+      const sib = cur.previousElementSibling;
+      if (sib && !sib.querySelector('input, textarea, select')) {
+        const st = textOf(sib);
+        if (st.length > 0 && st.length < 60) parts.push(st);
+      }
+      const itemLabel = cur.querySelector('label, [class*="label"], [class*="title"]');
+      if (itemLabel && !itemLabel.contains(el) && !itemLabel.querySelector('input, textarea, select')) {
+        const txt = textOf(itemLabel);
+        if (txt.length > 0 && txt.length < 60) parts.push(txt);
+      }
+    }
+    if (el.getAttribute('placeholder')) parts.push(el.getAttribute('placeholder'));
+    if (el.getAttribute('name')) parts.push(el.getAttribute('name'));
+    return parts.filter(Boolean);
+  };
 
-    const bodyText = (document.body?.innerText || '').replace(/\s+/g, ' ').trim();
-    const hasPasswordInput = Boolean(document.querySelector('input[type="password"]'));
-    const hasCaptchaIframe = Array.from(document.querySelectorAll('iframe')).some(f =>
-      /recaptcha|hcaptcha|turnstile|captcha|geetest/i.test((f.src || '') + ' ' + (f.title || '')),
-    );
-    return {
-      url: location.href,
-      title: document.title,
-      bodyText: bodyText.slice(0, 2000),
-      hasPasswordInput,
-      hasCaptchaIframe,
-      elements,
-      fileInputs,
+  if (opts.findText) {
+    const lower = String(opts.findText).toLowerCase();
+    const labelOf = el => `${textOf(el)} ${el.getAttribute('aria-label') || ''}`.replace(/\s+/g, ' ').trim();
+    const pickBest = list => {
+      let best = null;
+      let bestLen = Infinity;
+      for (const el of list) {
+        if (!isVisible(el)) continue;
+        const t = labelOf(el);
+        if (!t.toLowerCase().includes(lower)) continue;
+        if (t.toLowerCase() === lower) return el;
+        if (t.length < bestLen) {
+          best = el;
+          bestLen = t.length;
+        }
+      }
+      return best;
     };
-  });
+    const primaryInteractive = Array.from(document.querySelectorAll('a[href], button, [role="button"], [role="combobox"], [role="tab"], [role="menuitem"], [role="option"], [role="radio"], [role="checkbox"], label, [data-om-portal-ref]'));
+    const tagPills = Array.from(document.querySelectorAll(tagPillSelector)).filter(isTagPill);
+    const primary = pickBest([...primaryInteractive, ...tagPills]);
+    const chosen = primary || pickBest(Array.from(document.querySelectorAll('div, span, li, p')));
+    if (!chosen) return null;
+    const tag = `match-${Math.random().toString(36).slice(2, 8)}`;
+    chosen.setAttribute('data-om-portal-match', tag);
+    return `[data-om-portal-match="${tag}"]`;
+  }
+
+  if (opts.findLabel) {
+    const lower = String(opts.findLabel).toLowerCase();
+    const inputs = Array.from(document.querySelectorAll('input, textarea, select, [contenteditable="true"]'));
+    for (const el of inputs) {
+      if (labelParts(el).join(' ').toLowerCase().includes(lower)) {
+        const tag = `match-${Math.random().toString(36).slice(2, 8)}`;
+        el.setAttribute('data-om-portal-match', tag);
+        return `[data-om-portal-match="${tag}"]`;
+      }
+    }
+    return null;
+  }
+
+  for (const stale of document.querySelectorAll('[data-om-portal-ref]')) {
+    stale.removeAttribute('data-om-portal-ref');
+  }
+  const baseSelector = 'a[href], button, [role="button"], [role="combobox"], [role="tab"], [role="menuitem"], [role="option"], [role="radio"], [role="checkbox"], input, textarea, select, [contenteditable="true"]';
+  const rawEls = Array.from(document.querySelectorAll(`${baseSelector}, ${tagPillSelector}`));
+  const elements = [];
+  const fileInputs = [];
+  let ref = 0;
+
+  for (const el of rawEls) {
+    const tag = el.tagName.toLowerCase();
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    const isFile = tag === 'input' && type === 'file';
+    const isWebkitDirectory = isFile && (Boolean(el.webkitdirectory) || el.hasAttribute('webkitdirectory'));
+    const isHiddenToggle = tag === 'input' && (type === 'radio' || type === 'checkbox') && Boolean(el.closest('label') && isVisible(el.closest('label')));
+    if (!isFile && !isHiddenToggle && !isVisible(el)) continue;
+    if (!el.matches(baseSelector) && !isTagPill(el)) continue;
+
+    el.setAttribute('data-om-portal-ref', String(ref));
+    const labels = labelParts(el);
+    const primaryLabel = labels.find(v => v !== el.getAttribute('placeholder') && v !== el.getAttribute('name')) || '';
+    const item = {
+      ref,
+      tag,
+      type: type || undefined,
+      role: el.getAttribute('role') || undefined,
+      text: textOf(el).slice(0, 120) || undefined,
+      label: primaryLabel.slice(0, 120) || undefined,
+      placeholder: el.getAttribute('placeholder') || undefined,
+      name: el.getAttribute('name') || undefined,
+      accept: el.getAttribute('accept') || undefined,
+      webkitdirectory: isWebkitDirectory ? true : undefined,
+      value: (tag === 'input' || tag === 'textarea' || tag === 'select') && type !== 'password'
+        ? String(el.value || '').slice(0, 120)
+        : undefined,
+      selected: isSelected(el) ? true : undefined,
+      disabled: Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true'),
+    };
+    if (isFile) {
+      fileInputs.push(item);
+    }
+    if (elements.length < 120 || isFile) {
+      elements.push(item);
+    }
+    ref += 1;
+  }
+
+  const bodyText = (document.body?.innerText || '').replace(/\s+/g, ' ').trim();
+  const hasPasswordInput = Boolean(document.querySelector('input[type="password"]'));
+  const hasCaptchaIframe = Array.from(document.querySelectorAll('iframe')).some(f =>
+    /recaptcha|hcaptcha|turnstile|captcha|geetest/i.test((f.src || '') + ' ' + (f.title || '')),
+  );
+  const loginModalText = Array.from(document.querySelectorAll('[role="dialog"], [class*="login"]'))
+    .filter(isVisible)
+    .map(textOf)
+    .join(' ')
+    .slice(0, 600);
+  return {
+    url: location.href,
+    title: document.title,
+    bodyText: bodyText.slice(0, 2000),
+    loginModalText,
+    hasPasswordInput,
+    hasCaptchaIframe,
+    elements,
+    fileInputs,
+  };
+}
+
+const NAV_RETRY_RE = /(?:Execution context was destroyed|Cannot find context|frame was detached|Inspected target navigated or closed)/i;
+
+async function evaluateWithNavRetry(page, fn, arg, attempts = 4) {
+  let lastErr;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      return await page.evaluate(fn, arg);
+    } catch (err) {
+      lastErr = err;
+      if (!NAV_RETRY_RE.test(err instanceof Error ? err.message : String(err)) || i === attempts - 1) {
+        throw err;
+      }
+      await page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 5000 }).catch(() => {});
+      await new Promise(r => setTimeout(r, 900));
+    }
+  }
+  throw lastErr;
+}
+
+async function inspectPageState(page, platform, screenshotOverride) {
+  const snapshot = await evaluateWithNavRetry(page, pageDomHelper, {});
 
   const needsLogin = snapshot.hasPasswordInput
     || LOGIN_URL_RE.test(snapshot.url)
+    || LOGIN_TEXT_RE.test(snapshot.loginModalText)
     || (LOGIN_TEXT_RE.test(snapshot.bodyText.slice(0, 600)) && snapshot.elements.length < 40);
   const hasCaptcha = snapshot.hasCaptchaIframe || CAPTCHA_RE.test(snapshot.bodyText.slice(0, 1200));
+  const authHint = needsLogin && PORTAL_AUTH_HINTS[platform] ? PORTAL_AUTH_HINTS[platform] : undefined;
 
   const shotPath = screenshotOverride
     ? path.resolve(screenshotOverride)
@@ -304,6 +459,7 @@ async function inspectPageState(page, platform, screenshotOverride) {
     url: snapshot.url,
     title: snapshot.title,
     needsLogin,
+    ...(authHint ? { authHint } : {}),
     hasCaptcha,
     screenshotPath: shotPath,
     fileInputs: snapshot.fileInputs,
@@ -311,6 +467,8 @@ async function inspectPageState(page, platform, screenshotOverride) {
     textSummary: snapshot.bodyText.slice(0, 900),
   };
 }
+
+const BOOLEAN_FLAGS = new Set(['headless', 'register']);
 
 function parseFlags(argv) {
   const positional = [];
@@ -326,7 +484,7 @@ function parseFlags(argv) {
       } else {
         const key = arg.slice(2);
         const next = argv[i + 1];
-        if (next !== undefined && !next.startsWith('--')) {
+        if (!BOOLEAN_FLAGS.has(key) && next !== undefined && !next.startsWith('--')) {
           flags[key] = flags[key] === undefined ? next : [].concat(flags[key], next);
           i += 1;
         } else {
@@ -358,52 +516,13 @@ async function resolveElementSelector(page, flags) {
   if (selector) return String(selector);
   const text = firstFlag(flags, 'text') || firstFlag(flags, 'click-text');
   if (text) {
-    const matchedRef = await page.evaluate(needle => {
-      const lower = needle.toLowerCase();
-      const candidates = Array.from(document.querySelectorAll('a[href], button, [role="button"], [role="tab"], label, [data-om-portal-ref]'));
-      for (const el of candidates) {
-        const style = window.getComputedStyle(el);
-        if (style.display === 'none' || style.visibility === 'hidden') continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.width <= 1 || rect.height <= 1) continue;
-        const t = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '')).replace(/\s+/g, ' ').trim();
-        if (t.toLowerCase().includes(lower)) {
-          const tag = `match-${Math.random().toString(36).slice(2, 8)}`;
-          el.setAttribute('data-om-portal-match', tag);
-          return `[data-om-portal-match="${tag}"]`;
-        }
-      }
-      return null;
-    }, String(text));
+    const matchedRef = await evaluateWithNavRetry(page, pageDomHelper, { findText: String(text) });
     if (matchedRef) return matchedRef;
     throw new Error(`No visible element matching text "${text}"`);
   }
   const label = firstFlag(flags, 'label');
   if (label) {
-    const matchedRef = await page.evaluate(needle => {
-      const lower = needle.toLowerCase();
-      const inputs = Array.from(document.querySelectorAll('input, textarea, select, [contenteditable="true"]'));
-      for (const el of inputs) {
-        const parts = [
-          el.getAttribute('aria-label') || '',
-          el.getAttribute('placeholder') || '',
-          el.getAttribute('name') || '',
-        ];
-        const id = el.getAttribute('id');
-        if (id) {
-          const lbl = document.querySelector(`label[for="${CSS.escape(id)}"]`);
-          if (lbl) parts.push(lbl.textContent || '');
-        }
-        const parentLabel = el.closest('label');
-        if (parentLabel) parts.push(parentLabel.textContent || '');
-        if (parts.join(' ').toLowerCase().includes(lower)) {
-          const tag = `match-${Math.random().toString(36).slice(2, 8)}`;
-          el.setAttribute('data-om-portal-match', tag);
-          return `[data-om-portal-match="${tag}"]`;
-        }
-      }
-      return null;
-    }, String(label));
+    const matchedRef = await evaluateWithNavRetry(page, pageDomHelper, { findLabel: String(label) });
     if (matchedRef) return matchedRef;
     throw new Error(`No form field matching label "${label}"`);
   }
@@ -417,11 +536,11 @@ async function runCli(argv) {
     console.log(JSON.stringify({
       ok: true,
       usage: [
-        'open <platform> [url] [--headless]',
+        'open <platform> [url] [--register] [--headless]',
         'inspect <platform> [--screenshot <path>]',
         'click <platform> (--ref <n> | --text "<text>" | --selector "<css>")',
         'fill <platform> (--ref <n> | --label "<label>" | --selector "<css>") --value "<text>"',
-        'upload <platform> --file "<path>" [--file "<path2>"] (--ref <n> | --selector "<css>" | --click-text "<text>")',
+        'upload <platform> --file "<path>" [--file "<path2>"] (--ref <n> | --label "<label>" | --selector "<css>" | --click-text "<text>")',
         'wait-login <platform> [--timeout <sec>]',
         'status <platform>',
         'close <platform>',
@@ -454,7 +573,10 @@ async function runCli(argv) {
   }
 
   if (cmd === 'open') {
-    const targetUrl = positional[2] || firstFlag(flags, 'url') || PORTAL_URLS[platform];
+    const targetUrl = positional[2]
+      || firstFlag(flags, 'url')
+      || (flags.register ? PORTAL_AUTH_HINTS[platform]?.registerUrl : undefined)
+      || PORTAL_URLS[platform];
     if (!targetUrl) {
       throw new Error(`No default URL for "${platform}". Pass an explicit URL: open ${platform} https://...`);
     }
@@ -499,12 +621,21 @@ async function runCli(argv) {
     if (cmd === 'click') {
       await page.bringToFront().catch(() => {});
       const selector = await resolveElementSelector(page, flags);
-      const targetInfo = await page.$eval(selector, el => ({
-        tag: el.tagName.toLowerCase(),
-        text: (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim(),
-        ariaLabel: el.getAttribute('aria-label') || '',
-        disabled: Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true'),
-      }));
+      const targetInfo = await page.$eval(selector, el => {
+        const type = (el.getAttribute('type') || '').toLowerCase();
+        const lbl = el.closest('label');
+        const style = window.getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        const inputHidden = style.opacity === '0' || style.display === 'none' || style.visibility === 'hidden' || rect.width <= 1 || rect.height <= 1;
+        return {
+          tag: el.tagName.toLowerCase(),
+          type,
+          text: (el.innerText || el.textContent || lbl?.innerText || '').replace(/\s+/g, ' ').trim(),
+          ariaLabel: el.getAttribute('aria-label') || '',
+          disabled: Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true'),
+          useLabelClick: el.tagName.toLowerCase() === 'input' && (type === 'radio' || type === 'checkbox') && Boolean(lbl) && inputHidden,
+        };
+      });
       const combinedLabel = `${targetInfo.text} ${targetInfo.ariaLabel}`.trim();
       if (BLOCKED_ACTION_RE.test(combinedLabel)) {
         console.log(JSON.stringify({
@@ -519,7 +650,11 @@ async function runCli(argv) {
       if (targetInfo.disabled) {
         throw new Error(`Target element "${combinedLabel || selector}" is disabled.`);
       }
-      await page.click(selector);
+      if (targetInfo.useLabelClick) {
+        await page.$eval(selector, el => { (el.closest('label') || el).click(); });
+      } else {
+        await page.click(selector);
+      }
       await new Promise(r => setTimeout(r, 1000));
       const state = await inspectPageState(page, platform, firstFlag(flags, 'screenshot'));
       console.log(JSON.stringify({ ...state, clicked: combinedLabel || selector }, null, 2));
@@ -586,15 +721,17 @@ async function runCli(argv) {
         ]);
         await chooser.accept(files);
       } else {
-        const selector = (firstFlag(flags, 'ref') !== undefined || firstFlag(flags, 'selector'))
+        const selector = (firstFlag(flags, 'ref') !== undefined || firstFlag(flags, 'selector') || firstFlag(flags, 'label'))
           ? await resolveElementSelector(page, flags)
           : 'input[type="file"]';
         const inputEl = await page.$(selector);
         if (!inputEl) throw new Error(`No file input found for selector "${selector}". Try --click-text "<upload button label>".`);
         await inputEl.uploadFile(...files);
         await page.$eval(selector, el => {
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-          el.dispatchEvent(new Event('change', { bubbles: true }));
+          if (el.files && el.files.length > 0) {
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+          }
         }).catch(() => {});
       }
       await new Promise(r => setTimeout(r, 1200));

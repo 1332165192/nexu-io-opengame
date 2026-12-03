@@ -936,6 +936,9 @@ describe('gamePublishStore', () => {
     expect(autoPayload.hiddenInstructions).toContain('coin-jar-crazygames.zip');
     expect(autoPayload.hiddenInstructions).toContain('crazygames-qa');
     expect(autoPayload.hiddenInstructions).toContain('publish-portal.mjs open crazygames');
+    expect(autoPayload.hiddenInstructions).toContain('input[webkitdirectory]');
+    expect(autoPayload.hiddenInstructions).toContain('Game engine* = HTML5');
+    expect(autoPayload.hiddenInstructions).toContain('HTTP GET');
     expect(autoPayload.hiddenInstructions).toContain('Submit for review');
     expect(autoPayload.hiddenInstructions).toContain('SAFETY_STOP_FINAL_SUBMIT');
     await settle();
