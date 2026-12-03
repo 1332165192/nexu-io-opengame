@@ -955,8 +955,11 @@ export function ConversationStream({
   useEffect(() => {
     if (!latestRemixedGame || clearedForCopyRef.current === latestRemixedGame.id) return;
     clearedForCopyRef.current = latestRemixedGame.id;
+    if (!modeOptionsRef.current.gameTemplate) return;
     setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
-  }, [latestRemixedGame]);
+    // Its prefilled "make a game based on …" goes too, unless the player has written their own words.
+    setGameExampleDraft('');
+  }, [latestRemixedGame, setGameExampleDraft]);
 
   const appliedGameTemplateSeedRef = useRef<number | null>(null);
   useEffect(() => {
