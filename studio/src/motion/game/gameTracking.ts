@@ -2,6 +2,7 @@
 // page_name=creative_studio with studio_id=game, like the other creative studios. Titles, briefs, prompts,
 // instructions and links never leave the browser; only catalogue ids, UUIDs and fixed categories do.
 import type { GameCard } from '../../../../shared/game-contract';
+import { rememberActiveTemplateAttribution } from '../entitlementAttribution';
 import { newTrackingId, optionId, searchKeyword, send, slugField, type Fields } from '../reporting';
 
 type Click = Fields<'ui_click'>;
@@ -12,6 +13,10 @@ type Outcome = Fields<'game_action_result'>['outcome'];
 const studio = { page_name: 'creative_studio', studio_id: 'game' } as const;
 const gameId = /^[A-Za-z0-9_.-]{1,128}$/;
 const gameSource = (game: GameCard) => game.external ? 'community' as const : game.source;
+const rememberGameTemplate = (game?: GameCard | null) => {
+  if (!game || gameSource(game) === 'mine' || !gameId.test(game.id)) return;
+  rememberActiveTemplateAttribution({ gameId: game.id });
+};
 
 /** The bounded description of one game. A malformed id is left out rather than rewritten. */
 export function gameFields(game: GameCard) {
@@ -32,6 +37,7 @@ export type LeaderboardOrigin = {
 
 export function reportGameClick(area: GameArea, element: Click['element'], game?: GameCard | null,
   extra: Pick<Click, 'game_option_kind' | 'game_view' | 'selected' | 'position' | 'filter_value' | 'collection_id' | 'hub_id' | 'leaderboard_id' | 'leaderboard_data'> = {}) {
+  rememberGameTemplate(game);
   send('ui_click', { ...studio, area, element, ...(game ? gameFields(game) : {}), ...extra });
 }
 
@@ -64,10 +70,12 @@ export function reportGameCreate(route: 'brief' | 'remix', result: { game: GameC
 }
 
 export function reportGameAction(action: Action, outcome: Outcome, game: GameCard) {
+  rememberGameTemplate(game);
   send('game_action_result', { ...studio, action, outcome, ...gameFields(game) });
 }
 
 export function reportGameDetailShown(game: GameCard) {
+  rememberGameTemplate(game);
   send('surface_view', { ...studio, area: 'game_detail', element: 'detail', ...gameFields(game) });
 }
 
@@ -98,6 +106,7 @@ export function reportLeaderboardShown(board: Leaderboard) {
 
 /** A game opened from a leaderboard; `position` is its 1-based rank in that column. */
 export function reportLeaderboardClick(board: Leaderboard, rank: number, game: GameCard) {
+  rememberGameTemplate(game);
   send('ui_click', { ...studio, area: 'game_leaderboard', element: 'open_game', leaderboard_id: board.id, leaderboard_data: board.data, position: rank, ...gameFields(game) });
 }
 
@@ -113,6 +122,7 @@ export function reportLeaderboardChipClick(board: Leaderboard) {
 
 /** Inline Remix pressed directly on a leaderboard row. */
 export function reportLeaderboardRemix(board: Leaderboard, rank: number, game: GameCard) {
+  rememberGameTemplate(game);
   send('ui_click', { ...studio, area: 'game_leaderboard', element: 'remix_game', leaderboard_id: board.id, leaderboard_data: board.data, position: rank, ...gameFields(game) });
 }
 

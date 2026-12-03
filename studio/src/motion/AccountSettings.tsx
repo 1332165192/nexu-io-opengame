@@ -215,6 +215,8 @@ export function useAccountSignIn(area: GuideArea, showToast: ShowToast, provider
         entry_id: attribution.entryId,
         ...(attribution.studioId ? { studio_id: attribution.studioId } : {}),
         ...(attribution.modality ? { modality: attribution.modality } : {}),
+        ...(attribution.gameId ? { game_id: attribution.gameId } : {}),
+        ...(attribution.templateId ? { template_id: attribution.templateId } : {}),
       } : {}),
     });
   };
@@ -252,6 +254,8 @@ export function useAccountSignIn(area: GuideArea, showToast: ShowToast, provider
         ...(attribution.studioId ? { studioId: attribution.studioId } : {}),
         ...(attribution.modality ? { modality: attribution.modality } : {}),
         ...(attribution.entryFrom ? { entryFrom: attribution.entryFrom } : {}),
+        ...(attribution.gameId ? { gameId: attribution.gameId } : {}),
+        ...(attribution.templateId ? { templateId: attribution.templateId } : {}),
       } : {};
       state.setAccount(await gatewayRequest<AccountSummary>('settings/account/' + name, 'POST', payload));
       if (!inGenerator) notifyProvidersChanged();
