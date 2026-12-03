@@ -84,6 +84,8 @@ export interface GameStudioTopbarProps {
   remixNode?: ReactNode;
   shareNode?: ReactNode;
   publishNode?: ReactNode;
+  globalHeaderLeading?: ReactNode;
+  globalHeaderTrailing?: ReactNode;
   tabIconFor: (artifact: SuperAgentArtifact) => string;
 }
 
@@ -149,6 +151,8 @@ export function GameStudioTopbar({
   remixNode,
   shareNode,
   publishNode,
+  globalHeaderLeading,
+  globalHeaderTrailing,
   tabIconFor,
 }: GameStudioTopbarProps) {
   const { t } = useI18n();
@@ -227,32 +231,35 @@ export function GameStudioTopbar({
 
   return (
     <header className="om-sa-viewer-toolbar om-sa-game-studio-bar" data-game-studio>
-      <div className="om-sa-game-studio-tabs" role="tablist" aria-label={t('Game Studio views')}>
-        {visibleTabs.map(tab => {
-          const isActive = activeTab === tab.id;
-          const showPublishDot = tab.id === 'publish' && hasPublished;
-          return (
-            <Tooltip key={tab.id} label={t(tab.label)}>
-              <Button
-                variant="plain"
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                aria-label={t(tab.label)}
-                className="om-sa-game-studio-tab"
-                data-tab-id={tab.id}
-                data-active={isActive || undefined}
-                onClick={() => onSelectStudioTab(tab.id)}
-              >
-                <RemixIcon name={tab.icon} size={14} />
-                <span className="om-sa-game-tab-label">{t(tab.label)}</span>
-                {showPublishDot && (
-                  <span className="om-sa-game-tab-dot" aria-hidden="true" />
-                )}
-              </Button>
-            </Tooltip>
-          );
-        })}
+      <div className="om-sa-game-studio-lead">
+        {globalHeaderLeading}
+        <div className="om-sa-game-studio-tabs" role="tablist" aria-label={t('Game Studio views')}>
+          {visibleTabs.map(tab => {
+            const isActive = activeTab === tab.id;
+            const showPublishDot = tab.id === 'publish' && hasPublished;
+            return (
+              <Tooltip key={tab.id} label={t(tab.label)}>
+                <Button
+                  variant="plain"
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-label={t(tab.label)}
+                  className="om-sa-game-studio-tab"
+                  data-tab-id={tab.id}
+                  data-active={isActive || undefined}
+                  onClick={() => onSelectStudioTab(tab.id)}
+                >
+                  <RemixIcon name={tab.icon} size={14} />
+                  <span className="om-sa-game-tab-label">{t(tab.label)}</span>
+                  {showPublishDot && (
+                    <span className="om-sa-game-tab-dot" aria-hidden="true" />
+                  )}
+                </Button>
+              </Tooltip>
+            );
+          })}
+        </div>
       </div>
 
       <div className="om-sa-game-studio-center">
@@ -629,6 +636,12 @@ export function GameStudioTopbar({
             />
           </Tooltip>
         </div>
+        {globalHeaderTrailing && (
+          <>
+            <span className="om-sa-toolbar-divider" aria-hidden="true" />
+            <div className="om-sa-viewer-global-trailing">{globalHeaderTrailing}</div>
+          </>
+        )}
       </div>
 
       {viewerProgressLoading && (

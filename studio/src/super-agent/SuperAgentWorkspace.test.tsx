@@ -2924,10 +2924,14 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     expect(genreCards.map(card => card.textContent?.trim())).toContain('Visual novel');
     expect(genreCards.map(card => card.textContent?.trim())).not.toContain('Story');
     expect(container.querySelector('.om-sa-game-genre-strip')?.textContent).not.toContain('Playable ad');
-    expect(container.querySelectorAll('.om-sa-game-showcase-card').length).toBeGreaterThan(0);
 
     const filters = container.querySelector('.om-sa-showcase-tabs')!;
-    const gameTab = [...filters.querySelectorAll('button')].find(tab => tab.querySelector('span')?.textContent === 'All')!;
+    expect(filters.querySelectorAll('button')[0]?.textContent).toContain('For you');
+    expect(filters.querySelector('[aria-selected="true"]')?.textContent).toContain('For you');
+    const gameTab = [...filters.querySelectorAll('button')].find(tab => tab.textContent?.includes('All games'))!;
+    await act(async () => gameTab.click());
+    await flush();
+    expect(container.querySelectorAll('.om-sa-game-showcase-card').length).toBeGreaterThan(0);
     expect([...filters.querySelectorAll('button')].find(tab => tab.textContent?.includes('Brand Kits'))).toBeUndefined();
     const gameCount = Number(gameTab.querySelector('.om-sa-tab-count')?.textContent);
     expect(container.querySelector('.om-sa-showcase-bar .om-sa-showcase-more')).toBeNull();
@@ -3971,6 +3975,10 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(container.querySelector('.om-sa-game-cover-column > :last-child figcaption')).toBeNull();
   expect(container.querySelector('.om-sa-game-search input')).toBeTruthy();
   expect(container.querySelector('.om-sa-game-sort [role="combobox"]')).toBeTruthy();
+  const allGamesTab = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
+    .find(tab => tab.textContent?.includes('All games'))!;
+  await act(async () => allGamesTab.click());
+  await flush();
   const landscapeCover = container.querySelector<HTMLElement>('.om-sa-game-tile[data-orientation="landscape"] .om-sa-game-tile-cover');
   const portraitCover = container.querySelector<HTMLElement>('.om-sa-game-tile[data-orientation="portrait"] .om-sa-game-tile-cover');
   expect(landscapeCover?.style.aspectRatio).toBe(`${16 / 9} / 1`);
@@ -4872,6 +4880,13 @@ it('consumes Cloud deploy requests across viewer remounts and aborts deploy when
   await flush();
   await flush();
 
+  const allGamesTabFirst = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
+    .find(tab => tab.textContent?.includes('All games'));
+  if (allGamesTabFirst && allGamesTabFirst.getAttribute('aria-selected') !== 'true') {
+    await act(async () => allGamesTabFirst.click());
+    await flush();
+  }
+
   const deployBtn = container.querySelector('.om-sa-game-tile .om-sa-game-tile-deploy') as HTMLButtonElement;
   expect(deployBtn).toBeTruthy();
   await act(async () => deployBtn.click());
@@ -4940,6 +4955,13 @@ it('consumes Cloud deploy requests across viewer remounts and aborts deploy when
   });
   await flush();
   await flush();
+
+  const allGamesTabSecond = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
+    .find(tab => tab.textContent?.includes('All games'));
+  if (allGamesTabSecond && allGamesTabSecond.getAttribute('aria-selected') !== 'true') {
+    await act(async () => allGamesTabSecond.click());
+    await flush();
+  }
 
   failPatch = true;
   const deployGameBBtn = container.querySelector('.om-sa-game-tile .om-sa-game-tile-deploy') as HTMLButtonElement;
@@ -9844,6 +9866,13 @@ it('preserves a standalone Game mode preview web tab across chatId creation (nul
     );
   });
   await flush();
+
+  const allGamesTabViewer = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
+    .find(tab => tab.textContent?.includes('All games'));
+  if (allGamesTabViewer && allGamesTabViewer.getAttribute('aria-selected') !== 'true') {
+    await act(async () => allGamesTabViewer.click());
+    await flush();
+  }
 
   // Open viewer via a template card, then open a standalone web tab from New Tab
   const playBtn = container.querySelector<HTMLButtonElement>('.om-sa-game-tile-cover')!;

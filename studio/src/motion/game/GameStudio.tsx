@@ -48,8 +48,9 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from './externalPlayableGames';
 import { GameMasonry, interleavePortrait } from './GameMasonry';
 import { GameFeedStage } from './GameFeedStage';
-import { useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
-import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, rememberInstruction, settingLabels, styleLabels } from './gameCatalog';
+import { displayGamePlays, useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
+import { formatCommunityCount } from './gameCommunityFeedData';
+import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG } from './gameCatalog';
 import { buildGameSearchCreatePrompt, popularGameSearchTopics, searchGamesWithFallback } from './gameSearch';
 import { GameSearchRecovery } from './GameSearchRecovery';
 import { gameStatusBadge } from './gameStatusBadge';
@@ -879,7 +880,7 @@ function GameTile({ game, coverAspectRatio, preview, locale, onOpen }: {
             )}
           </span>
         )
-        : game.plays > 0 && <span className="om-muted"><RemixIcon name="play-circle-line" size={14} />{formatPlays(game.plays, locale)}</span>}
+        : <span className="om-muted"><RemixIcon name="play-circle-line" size={14} />{formatCommunityCount(displayGamePlays(game), locale)}</span>}
     </div>
   </article>;
 }

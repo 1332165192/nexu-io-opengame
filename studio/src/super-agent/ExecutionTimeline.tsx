@@ -2127,13 +2127,40 @@ export function ExecutionTimeline({
   const { t, locale } = useI18n();
   const [localTurnFeedback, setLocalTurnFeedback] = useState<Record<string, SuperAgentTurnFeedback | null>>({});
   const [openFeedback, setOpenFeedback] = useState<OpenTurnFeedbackState | null>(null);
+  const [copiedUserMsgId, setCopiedUserMsgId] = useState<string | null>(null);
   const feedbackSeqRef = useRef<Record<string, number>>({});
+  const copiedUserMsgTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setLocalTurnFeedback({});
     setOpenFeedback(null);
+    setCopiedUserMsgId(null);
     feedbackSeqRef.current = {};
+    if (copiedUserMsgTimerRef.current !== null) {
+      window.clearTimeout(copiedUserMsgTimerRef.current);
+      copiedUserMsgTimerRef.current = null;
+    }
   }, [chat.id]);
+
+  useEffect(() => () => {
+    if (copiedUserMsgTimerRef.current !== null) {
+      window.clearTimeout(copiedUserMsgTimerRef.current);
+      copiedUserMsgTimerRef.current = null;
+    }
+  }, []);
+
+  const handleCopyUserMessage = (messageId: string, fullText: string) => {
+    if (!fullText) return;
+    onCopyText(fullText);
+    setCopiedUserMsgId(messageId);
+    if (copiedUserMsgTimerRef.current !== null) {
+      window.clearTimeout(copiedUserMsgTimerRef.current);
+    }
+    copiedUserMsgTimerRef.current = window.setTimeout(() => {
+      setCopiedUserMsgId(prev => (prev === messageId ? null : prev));
+      copiedUserMsgTimerRef.current = null;
+    }, 1500);
+  };
 
   const getTurnFeedback = (turnId: string): SuperAgentTurnFeedback | null =>
     Object.hasOwn(localTurnFeedback, turnId)
@@ -2332,14 +2359,32 @@ export function ExecutionTimeline({
                       attachments={turn.user.attachments}
                       onPreviewAttachment={onPreviewAttachment}
                     />
-                    {sentTime && (
-                      <time
-                        className="om-sa-user-time"
-                        dateTime={new Date(turn.user.createdAt).toISOString()}
-                        title={sentTime.full}
+                    {(sentTime || Boolean(turn.user.text.trim())) && (
+                      <div
+                        className="om-sa-user-meta"
+                        data-copied={copiedUserMsgId === turn.user.id ? 'true' : undefined}
                       >
-                        {sentTime.short}
-                      </time>
+                        {sentTime && (
+                          <time
+                            className="om-sa-user-time"
+                            dateTime={new Date(turn.user.createdAt).toISOString()}
+                            title={sentTime.full}
+                          >
+                            {sentTime.short}
+                          </time>
+                        )}
+                        {turn.user.text.trim() && (
+                          <Tooltip label={copiedUserMsgId === turn.user.id ? t('Copied') : t('Copy message')}>
+                            <IconButton
+                              variant="plain"
+                              className="om-sa-turn-action-btn om-sa-user-copy-btn"
+                              aria-label={t('Copy message')}
+                              onClick={() => handleCopyUserMessage(turn.user!.id, turn.user!.text)}
+                              icon={<RemixIcon name={copiedUserMsgId === turn.user.id ? 'check-line' : 'file-copy-line'} size={13} />}
+                            />
+                          </Tooltip>
+                        )}
+                      </div>
                     )}
                   </div>
                 </article>

@@ -109,6 +109,7 @@ import {
   MotionProjectArtifactView,
   type MotionProjectArtifactHandle,
 } from './MotionProjectArtifactView';
+import { getDefaultKnownAppOrigins, resolveInternalArtifactRoute } from './internalLinkRouting';
 import { SimpleMarkdown } from './SimpleMarkdown';
 import { PreviewLinkContext } from './PreviewLink';
 
@@ -432,6 +433,7 @@ function ProjectPreviewCodeView({
   allow,
   mode,
   viewport,
+  gameStage = false,
   files,
   totalFiles,
   selectedFile,
@@ -459,6 +461,7 @@ function ProjectPreviewCodeView({
   allow?: string;
   mode: 'preview' | 'code';
   viewport: DesignViewportId;
+  gameStage?: boolean;
   files: string[];
   totalFiles?: number;
   selectedFile: string;
@@ -722,12 +725,12 @@ function ProjectPreviewCodeView({
   }
 
   const preset = designViewports.find(item => item.id === viewport) ?? designViewports[0];
-  const frameStyle = preset.width && preset.height
+  const frameStyle = !gameStage && preset.width && preset.height
     ? { width: preset.width, height: preset.height, maxWidth: '100%', maxHeight: '100%' }
     : undefined;
 
   return (
-    <div className="om-sa-iframe-stage" data-viewport={viewport}>
+    <div className="om-sa-iframe-stage" data-viewport={viewport} data-game-stage={gameStage ? 'true' : undefined}>
       <div className="om-sa-iframe-frame" ref={frameRef} style={frameStyle}>
         {!frameLoaded && !frameRevealTimedOut && (previewUrl || srcDoc || awaitingSource) && (
           <div
@@ -1812,6 +1815,7 @@ function GameProjectArtifactView({
       allow="fullscreen; gamepad; autoplay; clipboard-write"
       mode={effectiveMode}
       viewport={viewport}
+      gameStage
       files={code.files}
       totalFiles={code.totalFiles}
       selectedFile={code.selectedFile}
@@ -2460,6 +2464,8 @@ export function ArtifactBrowserPane({
   gameFeed,
   buildStartedAt = null,
   onPlayWhileBuilding,
+  globalHeaderLeading = null,
+  globalHeaderTrailing = null,
 }: {
   active?: boolean;
   studioMode?: 'default' | 'game';
@@ -2509,6 +2515,8 @@ export function ArtifactBrowserPane({
   buildStartedAt?: number | null;
   /** 'play' leaves for a community game; 'follow' only keeps the build tracked for the ready notice. */
   onPlayWhileBuilding?: (artifact: SuperAgentArtifact, intent?: 'play' | 'follow') => void;
+  globalHeaderLeading?: ReactNode;
+  globalHeaderTrailing?: ReactNode;
 }) {
   const { t } = useI18n();
   const fallbackPreviewSessionIdRef = useRef(
@@ -2570,7 +2578,10 @@ export function ArtifactBrowserPane({
   const [consoleFilter, setConsoleFilter] = useState<PreviewConsoleFilter>('all');
   const [consoleEntries, setConsoleEntries] = useState<BrowserConsoleEntry[]>([]);
   const [capturingScreenshot, setCapturingScreenshot] = useState(false);
-  const [compactToolbar, setCompactToolbar] = useState(false);
+  const [viewerPaneWidth, setViewerPaneWidth] = useState(0);
+  const compactToolbar = viewerPaneWidth > 0 && viewerPaneWidth <= COMPACT_VIEWER_TOOLBAR_WIDTH;
+  const compactAudioInMenu = viewerPaneWidth > 0 && viewerPaneWidth <= 620;
+  const compactViewportInMenu = viewerPaneWidth > 0 && viewerPaneWidth <= 680;
   const viewerRef = useRef<HTMLElement>(null);
   const [webTabTitles, setWebTabTitles] = useState<Record<string, string>>({});
   const [requestedCodeFile, setRequestedCodeFile] = useState<{ artifactId: string; path: string; seq: number } | null>(null);
@@ -2650,8 +2661,8 @@ export function ArtifactBrowserPane({
     const viewer = viewerRef.current;
     if (!viewer) return;
     const measure = () => {
-      const width = viewer.getBoundingClientRect().width;
-      if (width > 0) setCompactToolbar(width <= COMPACT_VIEWER_TOOLBAR_WIDTH);
+      const width = Math.round(viewer.getBoundingClientRect().width);
+      if (width > 0) setViewerPaneWidth(prev => (prev === width ? prev : width));
     };
     measure();
     if (typeof ResizeObserver !== 'function') return;
@@ -3018,16 +3029,22 @@ export function ArtifactBrowserPane({
 
   useEffect(() => {
     if (!pendingWebUrl) return;
-    if (!showNewTab && activeArtifact?.kind === 'web') {
+    if (!active || (!showNewTab && activeArtifact)) {
       setPendingWebUrl(null);
       return;
     }
     const timer = setTimeout(() => setPendingWebUrl(null), 10_000);
     return () => clearTimeout(timer);
-  }, [pendingWebUrl, showNewTab, activeArtifact?.kind, activeArtifact?.id]);
+  }, [pendingWebUrl, active, showNewTab, activeArtifact?.kind, activeArtifact?.id]);
 
   const navigateWeb = (targetUrl: string) => {
     setAddressDraft(targetUrl);
+    const currentOrigin = typeof window !== 'undefined' ? window.location.origin : undefined;
+    if (resolveInternalArtifactRoute(targetUrl, artifacts, currentOrigin, getDefaultKnownAppOrigins())) {
+      setPendingWebUrl(null);
+      onOpenWebUrl(targetUrl);
+      return;
+    }
     if (!showNewTab && activeArtifact?.kind === 'web' && sameBrowserUrl(activeArtifact.url, targetUrl)) {
       if (webState?.url && !sameBrowserUrl(webState.url, targetUrl) && webRef.current) {
         void webRef.current.command('navigate', targetUrl).catch(() => {
@@ -3660,7 +3677,36 @@ export function ArtifactBrowserPane({
           </Button>
         )}
 
-        {isGameStudio && compactToolbar && showGameAudioControl && (
+        {isGameStudio && showViewportMenu && compactViewportInMenu && (
+          <div className="om-sa-browser-menu-row">
+            <span className="om-sa-browser-menu-label">{t('Viewport presets')}</span>
+            <div className="om-sa-browser-menu-seg" role="group" aria-label={t('Viewport presets')}>
+              {designViewports.map(preset => {
+                const isActive = viewport === preset.id;
+                return (
+                  <Button
+                    key={preset.id}
+                    variant="plain"
+                    type="button"
+                    className="om-sa-browser-seg-btn"
+                    data-active={isActive || undefined}
+                    onClick={() => {
+                      userChoseViewportForArtifactRef.current = activeArtifact?.id ?? null;
+                      setManualViewport(activeArtifact?.id ? { artifactId: activeArtifact.id, preset: preset.id } : null);
+                      setViewport(preset.id);
+                      setBrowserMenuOpen(false);
+                    }}
+                  >
+                    <RemixIcon name={preset.icon} size={12} />
+                    <span>{t(preset.label)}</span>
+                  </Button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {isGameStudio && (compactToolbar || compactAudioInMenu) && showGameAudioControl && (
           <Button
             variant="plain"
             type="button"
@@ -3680,7 +3726,7 @@ export function ArtifactBrowserPane({
           </Button>
         )}
 
-        {isGameStudio && compactToolbar && gameFeed && (
+        {isGameStudio && (compactToolbar || compactViewportInMenu) && gameFeed && (
           <Button
             variant="plain"
             type="button"
@@ -4185,11 +4231,14 @@ export function ArtifactBrowserPane({
           remixNode={remixButtonNode}
           shareNode={sharePopoverNode}
           publishNode={publishTriggerNode}
+          globalHeaderLeading={globalHeaderLeading}
+          globalHeaderTrailing={globalHeaderTrailing}
           tabIconFor={tab => artifactTabIcon(tab.kind, tab.filePath || tab.title, tab.mimeType)}
         />
       ) : (
         <>
           <div className="om-sa-viewer-tabs-bar">
+            {globalHeaderLeading}
             <div className="om-sa-viewer-tabs-group">
               <div ref={tabStripRef} className="om-sa-viewer-tabs" role="tablist" aria-label={t('Viewer tabs')}>
                 {openTabs.map(tab => {
@@ -4298,6 +4347,12 @@ export function ArtifactBrowserPane({
                   icon={<RemixIcon name="close-line" size={16} />}
                 />
               </Tooltip>
+              {globalHeaderTrailing && (
+                <>
+                  <span className="om-sa-toolbar-divider" aria-hidden="true" />
+                  <div className="om-sa-viewer-global-trailing">{globalHeaderTrailing}</div>
+                </>
+              )}
             </div>
           </div>
 

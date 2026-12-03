@@ -83,7 +83,7 @@ import { AgentLaunchDialog } from '../motion/AgentSettings';
 import { WorkspaceBack } from '../motion/WorkspaceBack';
 import { AgentModelPicker } from './AgentModelPicker';
 import { GameStudioEntry } from './GameStudioEntry';
-import { PricingEntry } from '../motion/PricingEntry';
+import { PromoAwarePricingEntry } from '../motion/PricingEntry';
 import { HostAppHandoff } from './HostAppHandoff';
 import { hostAppLabel } from '../../../shared/host-default-agent';
 import { compactDirLabel, isInternalManagedStorageDir } from './changedFilePaths';
@@ -332,6 +332,11 @@ export function ConversationStream({
   sending,
   sidebarOpen,
   viewerOpen,
+  globalHeaderLeading = null,
+  globalHeaderTrailing = null,
+  showHeaderPricing = true,
+  promoBannerMounted = false,
+  onShowcaseMergedChange,
   activeViewerArtifactId = null,
   counts,
   attachments,
@@ -410,6 +415,11 @@ export function ConversationStream({
   sending: boolean;
   sidebarOpen: boolean;
   viewerOpen: boolean;
+  globalHeaderLeading?: ReactNode;
+  globalHeaderTrailing?: ReactNode;
+  showHeaderPricing?: boolean;
+  promoBannerMounted?: boolean;
+  onShowcaseMergedChange?: (merged: boolean) => void;
   activeViewerArtifactId?: string | null;
   counts: SuperAgentResourceCounts | null;
   attachments: SuperAgentResourceAttachment[];
@@ -550,6 +560,9 @@ export function ConversationStream({
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [headerModelMenuOpen, setHeaderModelMenuOpen] = useState(false);
   const [approvalMenuOpen, setApprovalMenuOpen] = useState(false);
+  const [showcaseHeaderHost, setShowcaseHeaderHost] = useState<HTMLDivElement | null>(null);
+  const streamHeadRef = useRef<HTMLElement | null>(null);
+  const showcaseMergedRef = useRef(false);
   const [browsingEngine, setBrowsingEngine] = useState<SuperAgentEngine>(selection.engine);
   const [inspectingEngine, setInspectingEngine] = useState<SuperAgentEngine | null>(null);
   const inspectedEnginesRef = useRef<Set<SuperAgentEngine>>(new Set());
@@ -580,6 +593,31 @@ export function ConversationStream({
   const pendingSampleUploadRef = useRef<Promise<void> | null>(null);
   const submittingRef = useRef(false);
   const activeMode = findSuperAgentMode(activeModeId);
+  const activeModeIdRef = useRef(activeMode?.id ?? null);
+  activeModeIdRef.current = activeMode?.id ?? null;
+  const hasChatMessagesRef = useRef(Boolean(chat?.messages.length));
+  hasChatMessagesRef.current = Boolean(chat?.messages.length);
+  const onShowcaseMergedChangeRef = useRef(onShowcaseMergedChange);
+  onShowcaseMergedChangeRef.current = onShowcaseMergedChange;
+
+  const syncShowcaseMergedDom = useCallback((nextRaw: boolean) => {
+    const effective = Boolean(nextRaw && activeModeIdRef.current === 'game' && !hasChatMessagesRef.current);
+    const head = streamHeadRef.current;
+    if (head) {
+      if (effective) head.setAttribute('data-showcase-merged', 'true');
+      else head.removeAttribute('data-showcase-merged');
+    }
+    if (showcaseMergedRef.current !== effective) {
+      showcaseMergedRef.current = effective;
+      onShowcaseMergedChangeRef.current?.(effective);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeMode?.id !== 'game' || Boolean(chat?.messages.length)) {
+      syncShowcaseMergedDom(false);
+    }
+  }, [activeMode?.id, chat?.messages.length, syncShowcaseMergedDom]);
   const headerPresentation = chat ? superAgentChatPresentation(chat) : {
     intent: activeMode?.id === 'design' && modeOptions.designFormat === 'image'
       ? 'image' as const
@@ -910,9 +948,10 @@ export function ConversationStream({
   useEffect(() => {
     if (!active) return;
     if (homeVisit !== previousHomeVisit.current) {
-      // Top-nav Super Agent visits reset in-component mode/template state to the requested route mode (defaulting to game).
+      // Top-nav Super Agent visits reset in-component mode/template state to the requested route mode (or default Agent home).
       setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
-      enterMode(requestedMode ?? 'game', requestedDesignModule);
+      if (requestedMode) enterMode(requestedMode, requestedDesignModule);
+      else setActiveModeId(null);
     } else if (requestedMode && !chat?.messages.length) {
       enterMode(requestedMode, requestedDesignModule);
     } else if (!requestedMode && previousRequestedMode.current && !chat?.id && !draftSeed?.mode) {
@@ -1974,8 +2013,9 @@ export function ConversationStream({
         </div>
       )}
 
-      {!hideGameLandingHeader && <header className="om-sa-stream-head">
+      {!hideGameLandingHeader && <header ref={streamHeadRef} className="om-sa-stream-head">
         <div className="om-sa-stream-head-left">
+          {globalHeaderLeading}
           {onBack && <WorkspaceBack inline fallback={onBack} />}
           {!sidebarOpen && (
             <Tooltip label={t('Open sidebar')}>
@@ -2110,8 +2150,14 @@ export function ConversationStream({
           })()}
         </div>
 
+        <div ref={setShowcaseHeaderHost} className="om-sa-stream-head-showcase" />
+
         <div className="om-sa-stream-head-actions">
-          {!pricingInWorkspaceHeader && <PricingEntry trackingPage="creative_studio" layout="sidebar" />}
+          {showHeaderPricing && !pricingInWorkspaceHeader && (
+            <span className="om-sa-stream-head-pricing">
+              <PromoAwarePricingEntry promoBannerMounted={promoBannerMounted} trackingPage="creative_studio" layout="sidebar" />
+            </span>
+          )}
           <Tooltip label={artifactCount > 0 ? `${t('Artifact Viewer')} (${artifactCount})` : t('Artifact Viewer')}>
             <IconButton
               variant="plain"
@@ -2123,6 +2169,7 @@ export function ConversationStream({
               icon={<RemixIcon name="layout-column-line" size={16} />}
             />
           </Tooltip>
+          {globalHeaderTrailing}
         </div>
       </header>}
 
@@ -2220,6 +2267,8 @@ export function ConversationStream({
               latestRemixedGame={latestRemixedGame}
               onSurpriseMe={onSurpriseMe}
               onPreloadGameFeed={onPreloadGameFeed}
+              stickyHeaderHost={activeMode.id === 'game' ? showcaseHeaderHost : null}
+              onShowcaseBarStuckChange={syncShowcaseMergedDom}
               composer={activeMode.id === 'coding'
                 ? <div className="om-sa-composer-placement" ref={mountComposer} />
                 : <DockableModeComposer ref={dockRef} scrollRef={listRef} mountEditor={mountComposer}

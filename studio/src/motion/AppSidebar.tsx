@@ -38,7 +38,7 @@ import { destinationTarget, reportCreativeClick, type CreativePage } from './exp
 import { GitHubLink } from './GitHubLink';
 import { McpClientAvatar } from './McpClientAvatar';
 import { mcpClients, supportsLocalConnection, type McpClient } from './mcpClients';
-import { PricingEntry } from './PricingEntry';
+import { PricingEntry, PromoAwarePricingEntry } from './PricingEntry';
 import type { SoundTabId } from './soundTabs';
 import { SourceUpdateNotice } from './SourceUpdateNotice';
 import { SuperAgentNavMenu } from './SuperAgentNavMenu';
@@ -1320,10 +1320,158 @@ export function AppSidebar({
   );
 }
 
+export type AppCollapsedNavLeadingProps = Pick<
+  AppNavigationProps,
+  | 'onNewTask'
+  | 'onSelectChat'
+  | 'onNavigate'
+  | 'onChooseStudio'
+  | 'onOpenScenario'
+  | 'onOpenScenarioHub'
+  | 'openSettings'
+  | 'openAsset'
+  | 'onCommunity'
+  | 'onSkill'
+  | 'onOpenDesignScene'
+  | 'onOpenDesignProject'
+  | 'onOpenMotionProject'
+  | 'onOpenGame'
+  | 'onOpenBrandKit'
+  | 'onOpenMcp'
+  | 'onNotify'
+  | 'destination'
+> & {
+  onExpand: () => void;
+  overlay?: boolean;
+};
+
+export function AppCollapsedNavLeading({
+  onExpand,
+  onNewTask,
+  onSelectChat,
+  onNavigate,
+  onChooseStudio,
+  onOpenScenario,
+  onOpenScenarioHub,
+  openSettings,
+  openAsset,
+  onCommunity,
+  onSkill,
+  onOpenDesignScene,
+  onOpenDesignProject,
+  onOpenMotionProject,
+  onOpenGame,
+  onOpenBrandKit,
+  onOpenMcp,
+  onNotify,
+  destination,
+  overlay = false,
+}: AppCollapsedNavLeadingProps) {
+  const { t } = useI18n();
+  const { openAssets } = useWorkspaceChrome();
+  return (
+    <div className={overlay ? 'om-app-overlay-cluster' : 'om-app-collapsed-actions'}>
+      <Tooltip label={t('Open sidebar')} side="bottom">
+        <IconButton
+          variant="ghost"
+          type="button"
+          className="motion-icon-button"
+          aria-label={t('Open sidebar')}
+          onClick={onExpand}
+          icon={<RemixIcon name="side-bar-line" size={16} />}
+        />
+      </Tooltip>
+      <Tooltip label={t('New task')} side="bottom">
+        <IconButton
+          variant="ghost"
+          type="button"
+          className="motion-icon-button"
+          aria-label={t('New task')}
+          onClick={onNewTask}
+          icon={<RemixIcon name="edit-line" size={16} />}
+        />
+      </Tooltip>
+      <WorkspaceSearchTrigger
+        onSkill={onSkill}
+        destination={destination}
+        onLibrary={openAssets}
+        onAccount={() => openSettings('account')}
+        onAsset={openAsset}
+        onScene={onNavigate}
+        onStudio={onChooseStudio}
+        onCommunity={onCommunity}
+        onNewAgentChat={onNewTask}
+        onAgentChat={onSelectChat}
+        onOpenDesignScene={onOpenDesignScene}
+        onOpenDesignProject={onOpenDesignProject}
+        onOpenMotionProject={onOpenMotionProject}
+        onOpenGame={onOpenGame}
+        onOpenBrandKit={onOpenBrandKit}
+        onOpenMcp={onOpenMcp}
+        onOpenSettings={openSettings}
+        onOpenScenario={id => onOpenScenario?.(id)}
+        onOpenScenarioHub={onOpenScenarioHub}
+        onNotify={onNotify}
+      />
+    </div>
+  );
+}
+
+export type AppCollapsedNavTrailingProps = Pick<
+  AppNavigationProps,
+  'settings' | 'openSettings' | 'trackingPage' | 'onNotify'
+> & {
+  sidebarCollapsed?: boolean;
+  showPricing?: boolean;
+  promoBannerMounted?: boolean;
+  includeWindowControls?: boolean;
+};
+
+export function AppCollapsedNavTrailing({
+  settings,
+  openSettings,
+  trackingPage,
+  onNotify,
+  sidebarCollapsed = true,
+  showPricing = true,
+  promoBannerMounted = false,
+  includeWindowControls = true,
+}: AppCollapsedNavTrailingProps) {
+  if (!sidebarCollapsed && !showPricing) return null;
+  return (
+    <div className="om-app-inline-nav-trailing">
+      {sidebarCollapsed && (
+        <div className="om-app-header-links">
+          <SourceUpdateNotice onNotify={onNotify} />
+          <CommunityLink />
+          <GitHubLink />
+        </div>
+      )}
+      {showPricing && (
+        promoBannerMounted ? (
+          <PromoAwarePricingEntry promoBannerMounted trackingPage={trackingPage} layout="sidebar" />
+        ) : (
+          <PricingEntry trackingPage={trackingPage} layout="sidebar" />
+        )
+      )}
+      {sidebarCollapsed && (
+        <ApplicationAccountMenu
+          variant="header"
+          settings={settings}
+          openSettings={openSettings}
+          trackingPage={trackingPage}
+        />
+      )}
+      {sidebarCollapsed && includeWindowControls && <DesktopWindowControls />}
+    </div>
+  );
+}
+
 export function AppCollapsedTopBar({
   sidebarCollapsed = true,
   variant = 'bar',
   overDarkHero = false,
+  scrolled = false,
   hidePricing = false,
   currentPage,
   onExpand,
@@ -1375,12 +1523,11 @@ export function AppCollapsedTopBar({
   sidebarCollapsed?: boolean;
   variant?: 'bar' | 'overlay';
   overDarkHero?: boolean;
+  scrolled?: boolean;
   hidePricing?: boolean;
   onExpand: () => void;
   pageTitle?: string;
 }) {
-  const { t } = useI18n();
-  const { openAssets } = useWorkspaceChrome();
   const isOverlay = variant === 'overlay';
 
   return (
@@ -1388,54 +1535,33 @@ export function AppCollapsedTopBar({
       className="om-app-collapsed-bar"
       data-variant={variant}
       data-over-dark-hero={overDarkHero || undefined}
+      data-scrolled={scrolled || undefined}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
     >
       <div className="om-app-collapsed-bar-left">
         {sidebarCollapsed && (
-          <div className={isOverlay ? 'om-app-overlay-cluster' : 'om-app-collapsed-actions'}>
-            <Tooltip label={t('Open sidebar')} side="bottom">
-              <IconButton
-                variant="ghost"
-                type="button"
-                className="motion-icon-button"
-                aria-label={t('Open sidebar')}
-                onClick={onExpand}
-                icon={<RemixIcon name="side-bar-line" size={16} />}
-              />
-            </Tooltip>
-            <Tooltip label={t('New task')} side="bottom">
-              <IconButton
-                variant="ghost"
-                type="button"
-                className="motion-icon-button"
-                aria-label={t('New task')}
-                onClick={onNewTask}
-                icon={<RemixIcon name="edit-line" size={16} />}
-              />
-            </Tooltip>
-            <WorkspaceSearchTrigger
-              onSkill={onSkill}
-              destination={destination}
-              onLibrary={openAssets}
-              onAccount={() => openSettings('account')}
-              onAsset={openAsset}
-              onScene={onNavigate}
-              onStudio={onChooseStudio}
-              onCommunity={onCommunity}
-              onNewAgentChat={onNewTask}
-              onAgentChat={onSelectChat}
-              onOpenDesignScene={onOpenDesignScene}
-              onOpenDesignProject={onOpenDesignProject}
-              onOpenMotionProject={onOpenMotionProject}
-              onOpenGame={onOpenGame}
-              onOpenBrandKit={onOpenBrandKit}
-              onOpenMcp={onOpenMcp}
-              onOpenSettings={openSettings}
-              onOpenScenario={id => onOpenScenario?.(id)}
-              onOpenScenarioHub={onOpenScenarioHub}
-              onNotify={onNotify}
-            />
-          </div>
+          <AppCollapsedNavLeading
+            overlay={isOverlay}
+            onExpand={onExpand}
+            onNewTask={onNewTask}
+            onSelectChat={onSelectChat}
+            onNavigate={onNavigate}
+            onChooseStudio={onChooseStudio}
+            onOpenScenario={onOpenScenario}
+            onOpenScenarioHub={onOpenScenarioHub}
+            openSettings={openSettings}
+            openAsset={openAsset}
+            onCommunity={onCommunity}
+            onSkill={onSkill}
+            onOpenDesignScene={onOpenDesignScene}
+            onOpenDesignProject={onOpenDesignProject}
+            onOpenMotionProject={onOpenMotionProject}
+            onOpenGame={onOpenGame}
+            onOpenBrandKit={onOpenBrandKit}
+            onOpenMcp={onOpenMcp}
+            onNotify={onNotify}
+            destination={destination}
+          />
         )}
         {!isOverlay && sidebarCollapsed && <span className="om-app-collapsed-divider" aria-hidden="true" />}
         {!isOverlay && (pageTitle ? (
