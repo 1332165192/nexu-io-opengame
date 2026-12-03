@@ -142,7 +142,7 @@ test('E2E stdio MCP: Kernel v2 handshake, 15-tool budget, 3-scheme resources/rea
   const legacyInit = await legacy.request('initialize', { protocolVersion: '2025-11-25', capabilities: {} });
   assert.equal(legacyInit.result.serverInfo.name, 'openmotion');
   const legacyList = await legacy.request('tools/list');
-  assert.equal(legacyList.result.tools.length, 41);
+  assert.equal(legacyList.result.tools.length, 42);
 });
 
 test('E2E Streamable HTTP MCP: Full Game + Design + Motion lifecycles, workflow catalog fallback, and parallel Legacy coexistence', async t => {
@@ -311,7 +311,9 @@ test('E2E Streamable HTTP MCP: Full Game + Design + Motion lifecycles, workflow 
   assert.equal(wechatAccountConfirmed.steps.find((s: any) => s.key === 'account')?.status, 'done');
 
   const gamePresent = await callTool('opendesign_present', { target: 'artifact', studio: 'game', projectId: gameId });
-  assert.match(gamePresent.previewUrl, /\/game\?id=/);
+  const gamePreviewUrl = new URL(gamePresent.previewUrl);
+  assert.equal(gamePreviewUrl.pathname, '/studios/game');
+  assert.equal(gamePreviewUrl.searchParams.get('game'), gameId);
 
   // 2. Design Studio Full Lifecycle (Flat Create -> Revision-Locked Write -> Comments -> Versions -> Restore -> Verify -> Present)
   const designCreated = await callTool('opendesign_project_write', {

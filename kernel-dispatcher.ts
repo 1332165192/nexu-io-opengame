@@ -1379,7 +1379,7 @@ export async function dispatchKernelTool(
           studio: 'game',
           projectId: args.projectId,
           game,
-          previewUrl: `${origin}/game?id=${encodeURIComponent(args.projectId)}`,
+          previewUrl: `${origin}/studios/game?game=${encodeURIComponent(args.projectId)}`,
         };
       }
       return phase1.runSerialized(() => phase1.motion.openPreviewOrWorkRound({
