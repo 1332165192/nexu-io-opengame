@@ -29,24 +29,77 @@
       {
         "id": "original",
         "name": "Storm islands",
-        "thumb": "assets/speedboat.webp"
+        "thumb": "assets/speedboat.webp",
+        "hero": "assets/speedboat.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Duck boat",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Racing canoe",
+            "src": "heroes/h1.webp"
+          }
+        ]
       },
       {
         "id": "ice",
         "name": "Polar sea",
-        "thumb": "skins/ice/assets/speedboat.webp"
+        "thumb": "skins/ice/assets/speedboat.webp",
+        "hero": "skins/ice/assets/speedboat.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Duck boat",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Racing canoe",
+            "src": "heroes/h1.webp"
+          }
+        ]
       },
       {
         "id": "tropic",
         "name": "Tropical lagoon",
-        "thumb": "skins/tropic/assets/speedboat.webp"
+        "thumb": "skins/tropic/assets/speedboat.webp",
+        "hero": "skins/tropic/assets/speedboat.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Duck boat",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Racing canoe",
+            "src": "heroes/h1.webp"
+          }
+        ]
       },
       {
         "id": "sunset",
         "name": "Sunset harbor",
-        "thumb": "skins/sunset/assets/speedboat.webp"
+        "thumb": "skins/sunset/assets/speedboat.webp",
+        "hero": "skins/sunset/assets/speedboat.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Duck boat",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Racing canoe",
+            "src": "heroes/h1.webp"
+          }
+        ]
       }
     ],
-    "params": []
+    "params": [],
+    "heroAsset": "speedboat"
   }
 }

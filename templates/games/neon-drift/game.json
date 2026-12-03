@@ -29,24 +29,77 @@
       {
         "id": "original",
         "name": "Neon highway",
-        "thumb": "assets/player-car.webp"
+        "thumb": "assets/player-car.webp",
+        "hero": "assets/player-car.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Pink convertible",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Gold hypercar",
+            "src": "heroes/h1.webp"
+          }
+        ]
       },
       {
         "id": "rally",
         "name": "Desert rally",
-        "thumb": "skins/rally/assets/player-car.webp"
+        "thumb": "skins/rally/assets/player-car.webp",
+        "hero": "skins/rally/assets/player-car.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Pink convertible",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Gold hypercar",
+            "src": "heroes/h1.webp"
+          }
+        ]
       },
       {
         "id": "snow",
         "name": "Snowy night",
-        "thumb": "skins/snow/assets/player-car.webp"
+        "thumb": "skins/snow/assets/player-car.webp",
+        "hero": "skins/snow/assets/player-car.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Pink convertible",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Gold hypercar",
+            "src": "heroes/h1.webp"
+          }
+        ]
       },
       {
         "id": "toy",
         "name": "Toy cars",
-        "thumb": "skins/toy/assets/player-car.webp"
+        "thumb": "skins/toy/assets/player-car.webp",
+        "hero": "skins/toy/assets/player-car.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Pink convertible",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Gold hypercar",
+            "src": "heroes/h1.webp"
+          }
+        ]
       }
     ],
-    "params": []
+    "params": [],
+    "heroAsset": "player-car"
   }
 }

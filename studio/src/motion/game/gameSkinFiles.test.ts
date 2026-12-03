@@ -33,6 +33,21 @@ describe('built-in template looks', () => {
       }
     });
 
+    if (card.remix.heroAsset) {
+      it(`${id}: the swappable hero and its ready-made heroes are shipped`, () => {
+        const template = readRemixSpec({ id, orientation: card.orientation, remix: card.remix })!;
+        expect(template.heroAsset).toBe(card.remix.heroAsset);
+        for (const skin of template.skins) {
+          expect(skin.hero && existsSync(path.join(games, id, skin.hero)), `${skin.id} hero`).toBe(true);
+          expect(path.basename(skin.hero!).startsWith(`${card.remix.heroAsset}.`)).toBe(true);
+          expect(skin.heroes?.length).toBe(2);
+          for (const hero of skin.heroes ?? []) expect(existsSync(path.join(games, id, hero.src)), hero.src).toBe(true);
+        }
+        // The game swaps the hero when the panel sends og-asset with this name.
+        expect(readFileSync(path.join(games, id, 'index.html'), 'utf8')).toContain(`"hero":{"file":"${path.basename(template.skins[0].hero!)}","name":"${card.remix.heroAsset}"`);
+      });
+    }
+
     it(`${id}: the game reads the look from the address`, () => {
       expect(readFileSync(path.join(games, id, 'index.html'), 'utf8')).toMatch(/<script data-og-skin>[\s\S]*?get\("skin"\)[\s\S]*?<\/script>/);
     });

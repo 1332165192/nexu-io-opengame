@@ -29,24 +29,80 @@
       {
         "id": "original",
         "name": "Lantern village",
-        "thumb": "assets/fox.webp"
+        "thumb": "assets/fox.webp",
+        "hero": "assets/fox.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Scarf rabbit",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Red panda",
+            "src": "heroes/h1.webp"
+          }
+        ]
       },
       {
         "id": "xmas",
         "name": "Christmas",
-        "thumb": "skins/xmas/assets/fox.webp"
+        "thumb": "skins/xmas/assets/fox.webp",
+        "hero": "skins/xmas/assets/fox.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Scarf rabbit",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Red panda",
+            "src": "heroes/h1.webp"
+          }
+        ]
       },
       {
         "id": "space",
         "name": "Outer space",
-        "thumb": "skins/space/assets/fox.webp"
+        "thumb": "skins/space/assets/fox.webp",
+        "hero": "skins/space/assets/fox.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Scarf rabbit",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Red panda",
+            "src": "heroes/h1.webp"
+          }
+        ]
       },
       {
         "id": "sea",
         "name": "Under the sea",
-        "thumb": "skins/sea/assets/fox.webp"
+        "thumb": "skins/sea/assets/fox.webp",
+        "hero": "skins/sea/assets/fox.webp",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Scarf rabbit",
+            "src": "heroes/h0.webp"
+          },
+          {
+            "id": "h1",
+            "name": "Red panda",
+            "src": "heroes/h1.webp"
+          }
+        ]
       }
     ],
-    "params": []
+    "params": [],
+    "heroAsset": "fox",
+    "heroAi": {
+      "enabled": true
+    }
   }
 }

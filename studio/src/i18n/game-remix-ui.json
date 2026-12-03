@@ -141,7 +141,16 @@
     "Moon tower": "月光天文台",
     "Cake tower": "蛋糕塔",
     "Ice tower": "冰砖塔",
-    "Wooden pagoda": "木塔"
+    "Wooden pagoda": "木塔",
+    "Scarf rabbit": "围巾兔",
+    "Red panda": "小熊猫",
+    "Red starfighter": "红色战机",
+    "Golden beetle": "金甲虫号",
+    "Pink convertible": "粉色敞篷车",
+    "Gold hypercar": "黑金超跑",
+    "Racing canoe": "竞速皮划艇",
+    "Robot courier": "机器人快递员",
+    "Cat courier": "猫咪快递员"
   },
   "ja": {
     "Original version": "オリジナル版",
@@ -285,7 +294,16 @@
     "Moon tower": "月の塔",
     "Cake tower": "ケーキタワー",
     "Ice tower": "氷の塔",
-    "Wooden pagoda": "木の塔"
+    "Wooden pagoda": "木の塔",
+    "Scarf rabbit": "マフラーうさぎ",
+    "Red panda": "レッサーパンダ",
+    "Red starfighter": "赤い戦闘機",
+    "Golden beetle": "黄金の甲虫号",
+    "Pink convertible": "ピンクのオープンカー",
+    "Gold hypercar": "黒金ハイパーカー",
+    "Racing canoe": "レース用カヌー",
+    "Robot courier": "ロボット配達員",
+    "Cat courier": "ネコ配達員"
   },
   "ko": {
     "Original version": "원본 버전",
@@ -429,7 +447,16 @@
     "Moon tower": "달빛 탑",
     "Cake tower": "케이크 탑",
     "Ice tower": "얼음 탑",
-    "Wooden pagoda": "목탑"
+    "Wooden pagoda": "목탑",
+    "Scarf rabbit": "목도리 토끼",
+    "Red panda": "레서판다",
+    "Red starfighter": "붉은 전투기",
+    "Golden beetle": "황금 딱정벌레호",
+    "Pink convertible": "분홍 오픈카",
+    "Gold hypercar": "흑금 하이퍼카",
+    "Racing canoe": "경주용 카누",
+    "Robot courier": "로봇 배달원",
+    "Cat courier": "고양이 배달원"
   },
   "de": {
     "Original version": "Originalversion",
@@ -573,7 +600,16 @@
     "Moon tower": "Mondturm",
     "Cake tower": "Tortenturm",
     "Ice tower": "Eisturm",
-    "Wooden pagoda": "Holzpagode"
+    "Wooden pagoda": "Holzpagode",
+    "Scarf rabbit": "Schal-Hase",
+    "Red panda": "Roter Panda",
+    "Red starfighter": "Roter Sternjäger",
+    "Golden beetle": "Goldkäfer",
+    "Pink convertible": "Rosa Cabrio",
+    "Gold hypercar": "Gold-Hypercar",
+    "Racing canoe": "Rennkanu",
+    "Robot courier": "Roboter-Kurier",
+    "Cat courier": "Katzenkurier"
   },
   "fr": {
     "Original version": "Version d’origine",
@@ -717,7 +753,16 @@
     "Moon tower": "Tour lunaire",
     "Cake tower": "Tour en gâteau",
     "Ice tower": "Tour de glace",
-    "Wooden pagoda": "Pagode en bois"
+    "Wooden pagoda": "Pagode en bois",
+    "Scarf rabbit": "Lapin à écharpe",
+    "Red panda": "Panda roux",
+    "Red starfighter": "Chasseur rouge",
+    "Golden beetle": "Scarabée doré",
+    "Pink convertible": "Cabriolet rose",
+    "Gold hypercar": "Hypercar dorée",
+    "Racing canoe": "Canoë de course",
+    "Robot courier": "Coursier robot",
+    "Cat courier": "Coursier chat"
   },
   "ru": {
     "Original version": "Оригинальная версия",
@@ -861,7 +906,16 @@
     "Moon tower": "Лунная башня",
     "Cake tower": "Башня из торта",
     "Ice tower": "Ледяная башня",
-    "Wooden pagoda": "Деревянная пагода"
+    "Wooden pagoda": "Деревянная пагода",
+    "Scarf rabbit": "Кролик в шарфе",
+    "Red panda": "Красная панда",
+    "Red starfighter": "Красный истребитель",
+    "Golden beetle": "Золотой жук",
+    "Pink convertible": "Розовый кабриолет",
+    "Gold hypercar": "Золотой гиперкар",
+    "Racing canoe": "Гоночное каноэ",
+    "Robot courier": "Робот-курьер",
+    "Cat courier": "Кот-курьер"
   },
   "es": {
     "Original version": "Versión original",
@@ -1005,7 +1059,16 @@
     "Moon tower": "Torre lunar",
     "Cake tower": "Torre de pastel",
     "Ice tower": "Torre de hielo",
-    "Wooden pagoda": "Pagoda de madera"
+    "Wooden pagoda": "Pagoda de madera",
+    "Scarf rabbit": "Conejo con bufanda",
+    "Red panda": "Panda rojo",
+    "Red starfighter": "Caza rojo",
+    "Golden beetle": "Escarabajo dorado",
+    "Pink convertible": "Descapotable rosa",
+    "Gold hypercar": "Hiperdeportivo dorado",
+    "Racing canoe": "Canoa de carreras",
+    "Robot courier": "Mensajero robot",
+    "Cat courier": "Mensajero gato"
   },
   "pt-BR": {
     "Original version": "Versão original",
@@ -1149,7 +1212,16 @@
     "Moon tower": "Torre lunar",
     "Cake tower": "Torre de bolo",
     "Ice tower": "Torre de gelo",
-    "Wooden pagoda": "Pagode de madeira"
+    "Wooden pagoda": "Pagode de madeira",
+    "Scarf rabbit": "Coelho de cachecol",
+    "Red panda": "Panda-vermelho",
+    "Red starfighter": "Caça vermelho",
+    "Golden beetle": "Besouro dourado",
+    "Pink convertible": "Conversível rosa",
+    "Gold hypercar": "Hipercarro dourado",
+    "Racing canoe": "Canoa de corrida",
+    "Robot courier": "Entregador robô",
+    "Cat courier": "Entregador gato"
   },
   "it": {
     "Original version": "Versione originale",
@@ -1293,7 +1365,16 @@
     "Moon tower": "Torre lunare",
     "Cake tower": "Torre di torta",
     "Ice tower": "Torre di ghiaccio",
-    "Wooden pagoda": "Pagoda di legno"
+    "Wooden pagoda": "Pagoda di legno",
+    "Scarf rabbit": "Coniglio con sciarpa",
+    "Red panda": "Panda rosso",
+    "Red starfighter": "Caccia rosso",
+    "Golden beetle": "Scarabeo dorato",
+    "Pink convertible": "Cabriolet rosa",
+    "Gold hypercar": "Hypercar dorata",
+    "Racing canoe": "Canoa da corsa",
+    "Robot courier": "Corriere robot",
+    "Cat courier": "Corriere gatto"
   },
   "tr": {
     "Original version": "Orijinal sürüm",
@@ -1437,6 +1518,15 @@
     "Moon tower": "Ay kulesi",
     "Cake tower": "Pasta kulesi",
     "Ice tower": "Buz kulesi",
-    "Wooden pagoda": "Ahşap pagoda"
+    "Wooden pagoda": "Ahşap pagoda",
+    "Scarf rabbit": "Atkılı tavşan",
+    "Red panda": "Kızıl panda",
+    "Red starfighter": "Kırmızı savaş gemisi",
+    "Golden beetle": "Altın böcek",
+    "Pink convertible": "Pembe üstü açık",
+    "Gold hypercar": "Altın hiper otomobil",
+    "Racing canoe": "Yarış kanosu",
+    "Robot courier": "Robot kurye",
+    "Cat courier": "Kedi kurye"
   }
 }
