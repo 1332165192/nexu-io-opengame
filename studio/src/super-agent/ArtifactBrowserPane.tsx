@@ -1114,6 +1114,7 @@ type GameArtifactMeta = {
   shareStats?: GameCard['shareStats'];
   status?: GameCard['status'];
   createdAt?: string;
+  updatedAt?: string;
   coverUrl?: string;
 };
 
@@ -1303,6 +1304,7 @@ function GameProjectArtifactView({
         shareStats: instantMeta.shareStats,
         status: instantMeta.status,
         createdAt: instantMeta.createdAt,
+        updatedAt: instantMeta.updatedAt,
         coverUrl: resolvePublishCoverUrl(instantMeta),
       });
     }
@@ -1324,6 +1326,7 @@ function GameProjectArtifactView({
           shareStats: found?.shareStats,
           status: found?.status,
           createdAt: found?.createdAt,
+          updatedAt: found?.updatedAt,
           coverUrl: resolvePublishCoverUrl(found),
         });
       })
@@ -3505,6 +3508,7 @@ export function ArtifactBrowserPane({
     source: gameMeta?.source,
     status: gameMeta?.status,
     createdAt: gameMeta?.createdAt,
+    updatedAt: gameMeta?.updatedAt,
     chatRunning: Boolean(chatRunning),
     alreadyShared: liveSharePlays !== undefined,
     shareAvailable: !isGameTrial && viewMode === 'preview' && !publishPanelOpen
