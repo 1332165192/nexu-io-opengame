@@ -746,3 +746,22 @@
   border-top: 1px solid var(--motion-border);
   background: var(--motion-panel);
 }
+
+/* The remix picture inside the feed stage fills the feed's own frame card, beside its side rail. */
+.om-gf-frame-card[data-stage-override] .om-remix-frame {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+
+/* A tile that already wears the TOP badge gets the remix entry right under it, never on top of it. */
+.om-sa-game-tile:has(.om-sa-game-top-badge) .om-remix-strip {
+  top: calc(var(--motion-space-8) + 20px + var(--motion-space-6));
+}
+
+/* On narrow tiles the open strip stays inside the card: the label gives way, the fold button never does. */
+.om-remix-strip { max-width: calc(100% - 2 * var(--motion-space-8)); }
+.om-remix-strip-item,
+.om-remix-strip-fold { flex-shrink: 0; }
+.om-remix-strip-count { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

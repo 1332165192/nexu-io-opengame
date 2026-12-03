@@ -4690,6 +4690,7 @@ export function ArtifactBrowserPane({
             orientation={gameMeta?.orientation ?? bundledMatch?.orientation}
             canRemix={Boolean(toolbarGameAction)}
             reloadKey={reloadKey}
+            feedRail={hasTrialActionRail}
             audio={{ muted: gameAudioMuted, volume: gameAudioVolume }}
             onMakeMine={toolbarGameAction ? overrides => toolbarGameAction(activeArtifact, overrides) : undefined}
             onSendPrompt={onSendGamePrompt ? prompt => onSendGamePrompt(activeArtifact, prompt) : undefined}

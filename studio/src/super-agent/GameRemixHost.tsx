@@ -1,6 +1,7 @@
 // Decides whether a game in the viewer gets the remix panel, and plays remix-aware games with the
 // player's look, numbers and hero picture applied. A template that declares no looks, and any game
 // that is not a remix copy, render unchanged.
+import { GameStageOverrideContext } from '../motion/game/gameStageOverride';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
 import { RemixIcon } from '../icons/RemixIcons';
@@ -137,7 +138,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
 }
 
 export function GameRemixHost({
-  artifact, isTrial, previewing, annotating, templateGame, orientation, canRemix, reloadKey, audio,
+  artifact, isTrial, previewing, annotating, templateGame, orientation, canRemix, reloadKey, audio, feedRail,
   onMakeMine, onSendPrompt, onShare, onSignIn, children,
 }: {
   artifact: SuperAgentArtifact;
@@ -152,6 +153,8 @@ export function GameRemixHost({
   canRemix: boolean;
   reloadKey: number;
   audio?: { muted: boolean; volume: number };
+  /** True when the game view is the feed stage with its side rail; the remix picture then goes inside it. */
+  feedRail?: boolean;
   onMakeMine?: (overrides: GameRemixOverrides) => void | Promise<GameCard | null | void>;
   onSendPrompt?: (prompt: string) => void | Promise<unknown>;
   onShare?: () => void;
@@ -266,24 +269,41 @@ export function GameRemixHost({
   if (heldRevision.current.key !== revisionKey) heldRevision.current = { key: revisionKey, revision: latestRevision };
   const revision = heldRevision.current.revision;
 
+  // In the trial the feed stage keeps its side rail and only its picture is swapped for the remix frame.
+  const inFeed = Boolean(feedRail) && mode === 'trial';
+  const frameNode = remixFrame && template && selection ? (
+      <GameRemixFrame
+        // The original side of the comparison plays the template's own untouched files.
+        gameId={showOriginal ? template.id : gameId}
+        title={artifact.title}
+        template={template}
+        selection={showOriginal ? defaultSelection(template) : selection}
+        revision={showOriginal ? '' : revision}
+        reloadKey={reloadKey}
+        audio={audio}
+        autoStart={inPlayRef.current}
+        paused={agentWorking}
+        onEvent={showOriginal ? undefined : handleEvent}
+      />
+  ) : null;
+
+  const handleMakeMine = () => {
+    if (!template) return;
+    reportGameRemixClick('make_mine', templateGame ?? null, selection?.skinId);
+    if (!signedIn) {
+      setPendingMakeMine(template.id);
+      return;
+    }
+    void runMakeMine();
+  };
+
   return (
     <div className="om-remix-layout" data-testid="game-remix-layout" data-mode={mode}>
-      <div className="om-remix-stage" data-skinned={remixFrame || undefined} data-orientation={template?.orientation ?? orientation ?? 'landscape'}>
-        {remixFrame && template && selection ? (
-          <GameRemixFrame
-            // The original side of the comparison plays the template's own untouched files.
-            gameId={showOriginal ? template.id : gameId}
-            title={artifact.title}
-            template={template}
-            selection={showOriginal ? defaultSelection(template) : selection}
-            revision={showOriginal ? '' : revision}
-            reloadKey={reloadKey}
-            audio={audio}
-            autoStart={inPlayRef.current}
-            paused={agentWorking}
-            onEvent={showOriginal ? undefined : handleEvent}
-          />
-        ) : children}
+      <div className="om-remix-stage" data-skinned={(remixFrame && !inFeed) || undefined} data-orientation={template?.orientation ?? orientation ?? 'landscape'}>
+        {/* Always wrapped, so the feed stage is not remounted when the remix picture takes over. */}
+        {frameNode && !inFeed ? frameNode : (
+          <GameStageOverrideContext.Provider value={inFeed ? { stage: frameNode, onRemix: handleMakeMine } : null}>{children}</GameStageOverrideContext.Provider>
+        )}
         {mode === 'copy' && template && !handedToAgent && !annotating && (
           <span className="om-remix-stage-tag" data-testid="remix-stage-tag">{t(compare === 'original' ? 'Original version' : 'My version')}</span>
         )}
@@ -306,15 +326,7 @@ export function GameRemixHost({
           }}
           resumedAfterSignIn={resumed && makeState !== 'error'}
           makeMineState={pendingHere && !signedIn ? 'needs-sign-in' : makeState}
-          onMakeMine={() => {
-            if (!template) return;
-            reportGameRemixClick('make_mine', templateGame ?? null, selection?.skinId);
-            if (!signedIn) {
-              setPendingMakeMine(template.id);
-              return;
-            }
-            void runMakeMine();
-          }}
+          onMakeMine={handleMakeMine}
           account={{ signedIn, onSignIn }}
           compare={compare}
           onCompare={side => { inPlayRef.current = true; setCompare(side); }}

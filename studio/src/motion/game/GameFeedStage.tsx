@@ -48,6 +48,7 @@ import { useAccountSummary } from '../AccountSettings';
 import { getMotionSignedIn } from '../trackingContext';
 import { send as sendMotionReport } from '../reporting';
 import { GameFeedFramePool } from './GameFeedFramePool';
+import { useGameStageOverride } from './gameStageOverride';
 import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
 import { GameEarningsNews } from './GameEarningsNews';
 import {
@@ -227,7 +228,7 @@ export function GameFeedStage({
   onPrevious,
   onNext,
   onReplay,
-  onRemix,
+  onRemix: onRemixProp,
   onShare,
   shareControl,
   onOpenExternal,
@@ -238,6 +239,9 @@ export function GameFeedStage({
   children,
 }: GameFeedStageProps) {
   const { t, locale } = useI18n();
+  const override = useGameStageOverride();
+  const stageOverride = override?.stage ?? null;
+  const onRemix = override?.onRemix ? () => override.onRemix!() : onRemixProp;
   const { account: resolvedAccount } = useAccountSummary({
     eager: isSignedInProp === undefined && getMotionSignedIn() === undefined,
   });
@@ -885,7 +889,16 @@ export function GameFeedStage({
         )}
 
         <div className="om-gf-stage-area">
-          {useWarmFramePool ? (
+          {stageOverride ? (
+            <div
+              className="om-gf-frame-card"
+              data-orientation={game.orientation ?? 'landscape'}
+              data-slot-state="active"
+              data-stage-override
+            >
+              {stageOverride}
+            </div>
+          ) : useWarmFramePool ? (
             <GameFeedFramePool
               activeGame={game}
               nextGame={nextGame}
