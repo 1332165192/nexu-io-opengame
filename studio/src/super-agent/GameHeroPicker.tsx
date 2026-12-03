@@ -171,7 +171,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
     setNow(Date.now());
     setDrawing('busy');
     try {
-      const result = await drawHero(setup.model, heroPrompt(sentence, lookName), { signal: controller.signal, title: sentence.slice(0, 60) });
+      const result = await drawHero(setup.model, heroPrompt(sentence, lookName, { view: template.heroAi?.view, subject: template.heroAi?.subject }), { signal: controller.signal, title: sentence.slice(0, 60) });
       // Stopped, or the player moved to another game: the drawing is not used.
       if (controller.signal.aborted || stale()) return;
       addHeroToLibrary(template.id, result.hero, 'ai');
@@ -194,7 +194,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
       if (abortRef.current === controller) abortRef.current = null;
       if (!stale()) setDrawing(current => (current === 'busy' ? 'idle' : current));
     }
-  }, [game, gameId, setHero, showFailure, showGate, skin.name, t, template.id]);
+  }, [game, gameId, setHero, showFailure, showGate, skin.name, t, template.heroAi?.subject, template.heroAi?.view, template.id]);
 
   const failureText = failure && t(failure === 'timeout' ? 'This is taking too long. Try again in a moment.'
     : failure === 'no_model' ? 'No image model is available. Check your account or model settings.'
