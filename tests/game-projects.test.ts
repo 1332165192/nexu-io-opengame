@@ -2648,3 +2648,15 @@ test('writing non-playable auxiliary files preserves ready/published status and 
   ]);
   assert.doesNotMatch((await service.handoff(remixed.game.id)).agentInstruction, /deliver immediately with zero rebuild/);
 }));
+
+test('re-confirming the current status keeps updatedAt, a real status change moves it', () => fixture(async service => {
+  const { game } = await service.create(brief);
+  const ready = await service.status(game.id, 'ready');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const again = await service.status(game.id, 'ready');
+  assert.equal(again.status, 'ready');
+  assert.equal(again.updatedAt, ready.updatedAt);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const building = await service.status(game.id, 'building');
+  assert.notEqual(building.updatedAt, ready.updatedAt);
+}));

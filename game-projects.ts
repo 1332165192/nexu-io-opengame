@@ -3020,7 +3020,10 @@ server.listen(port, '127.0.0.1', () => {
     if (typeof status !== 'string' || !['building','ready','failed'].includes(status)) throw new GameError('Invalid game status');
     const { dir } = await this.locate(id, true), game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
     if (status === 'building' || status === 'failed') delete game.pristineTemplateCopy;
-    game.status = status as GameCard['status']; game.updatedAt = new Date().toISOString(); await this.save(id, game); return this.get(id);
+    // Re-confirming the current status (e.g. a 1-click remix delivered as-is calling set_status("ready")) changes nothing,
+    // so it keeps updatedAt: the studio reads updatedAt > createdAt as "the player actually made this game".
+    if (game.status !== status) game.updatedAt = new Date().toISOString();
+    game.status = status as GameCard['status']; await this.save(id, game); return this.get(id);
   }); }
   async publish(id: string) { return this.mutate(async () => {
     const { dir } = await this.locate(id, true), validation = await this.validate(id);
