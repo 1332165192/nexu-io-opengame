@@ -25,7 +25,7 @@ async function listen(t: TestContext, handler: RequestListener) {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-// The default HTTP fixture implements the three Shelf operations used in this lifecycle.
+// The default HTTP fixture implements the Shelf operations used in this lifecycle.
 // The same assertions can run against a standalone, in-memory Go Shelf on loopback.
 async function shelfConfig(t: TestContext) {
   const live = process.env.OPENGAME_TEST_SHELF_URL;
@@ -46,11 +46,18 @@ async function shelfConfig(t: TestContext) {
     const snapshots: Map<string, Buffer>[] | undefined = create ? [] : projects.get(projectId);
     if (!snapshots) { res.writeHead(404).end(); return; }
     const route = `/v1/projects/${projectId}`;
+    if (req.method === 'GET' && url.pathname === route + '/revision') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ revision: String(snapshots.length) }));
+      return;
+    }
     if (req.method === 'GET' && url.pathname === route + '/files') {
-      const entries = [...(snapshots.at(-1) ?? [])].map(([path, bytes]) => ({
+      const revision = Number(url.searchParams.get('revision') ?? snapshots.length);
+      const snapshot = snapshots[revision - 1];
+      if (!snapshot) { res.writeHead(404).end(); return; }
+      const entries = [...snapshot].map(([path, bytes]) => ({
         kind: 'file', path, size: bytes.length, etag: `"${mediaDigest(bytes)}"`,
       }));
-      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ revision: String(snapshots.length), entries }));
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ revision: String(revision), entries }));
       return;
     }
     if (req.method === 'GET' && url.pathname === route + '/file') {
