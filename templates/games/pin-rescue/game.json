@@ -23,30 +23,5 @@
       "controls": "点击拔针：先用水冷却熔岩，再放金币"
     }
   },
-  "orientation": "portrait",
-  "remix": {
-    "skins": [
-      {
-        "id": "original",
-        "name": "Treasure vault",
-        "thumb": "assets/02.webp"
-      },
-      {
-        "id": "space",
-        "name": "Space station",
-        "thumb": "skins/space/assets/02.webp"
-      },
-      {
-        "id": "candy",
-        "name": "Candy shop",
-        "thumb": "skins/candy/assets/02.webp"
-      },
-      {
-        "id": "sea",
-        "name": "Under the sea",
-        "thumb": "skins/sea/assets/02.webp"
-      }
-    ],
-    "params": []
-  }
+  "orientation": "portrait"
 }

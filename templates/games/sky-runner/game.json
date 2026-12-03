@@ -23,30 +23,5 @@
       "controls": "左右拖动换道，躲障碍，三次碰撞结束"
     }
   },
-  "orientation": "portrait",
-  "remix": {
-    "skins": [
-      {
-        "id": "original",
-        "name": "Neon city",
-        "thumb": "assets/02.webp"
-      },
-      {
-        "id": "jungle",
-        "name": "Jungle",
-        "thumb": "skins/jungle/assets/02.webp"
-      },
-      {
-        "id": "snow",
-        "name": "Snowfield",
-        "thumb": "skins/snow/assets/02.webp"
-      },
-      {
-        "id": "candy",
-        "name": "Candy road",
-        "thumb": "skins/candy/assets/02.webp"
-      }
-    ],
-    "params": []
-  }
+  "orientation": "portrait"
 }

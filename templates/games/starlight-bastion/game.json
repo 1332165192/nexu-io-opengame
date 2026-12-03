@@ -23,30 +23,5 @@
       "controls": "WASD / 方向键移动 · 鼠标瞄准并按住左键射击 · 空格自动瞄准射击 · 触屏拖动移动并自动开火 · FIRE 按钮自动瞄准射击 · 1–3 选择升级 · P / Esc 暂停 · R 重开"
     }
   },
-  "orientation": "landscape",
-  "remix": {
-    "skins": [
-      {
-        "id": "original",
-        "name": "Starlight crystal",
-        "thumb": "assets/crystal.webp"
-      },
-      {
-        "id": "forest",
-        "name": "Forest tree",
-        "thumb": "skins/forest/assets/crystal.webp"
-      },
-      {
-        "id": "lava",
-        "name": "Lava core",
-        "thumb": "skins/lava/assets/crystal.webp"
-      },
-      {
-        "id": "ice",
-        "name": "Ice crystal",
-        "thumb": "skins/ice/assets/crystal.webp"
-      }
-    ],
-    "params": []
-  }
+  "orientation": "landscape"
 }

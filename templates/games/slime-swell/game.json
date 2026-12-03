@@ -23,25 +23,5 @@
       "controls": "拖动吞吃小物体成长；接触对手不会损失体积。"
     }
   },
-  "orientation": "portrait",
-  "remix": {
-    "skins": [
-      {
-        "id": "original",
-        "name": "Slime city",
-        "thumb": "assets/02.webp"
-      },
-      {
-        "id": "dino",
-        "name": "Dino island",
-        "thumb": "skins/dino/assets/02.webp"
-      },
-      {
-        "id": "halloween",
-        "name": "Halloween",
-        "thumb": "skins/halloween/assets/02.webp"
-      }
-    ],
-    "params": []
-  }
+  "orientation": "portrait"
 }

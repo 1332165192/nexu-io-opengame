@@ -23,30 +23,5 @@
       "controls": "点击相邻花朵或滑动交换 · 方向键选择，空格 / 回车确认 · P / Esc 暂停 · R 重开"
     }
   },
-  "orientation": "landscape",
-  "remix": {
-    "skins": [
-      {
-        "id": "original",
-        "name": "Moon garden",
-        "thumb": "assets/blooms.webp"
-      },
-      {
-        "id": "gems",
-        "name": "Gem cave",
-        "thumb": "skins/gems/assets/blooms.webp"
-      },
-      {
-        "id": "sea",
-        "name": "Seashells",
-        "thumb": "skins/sea/assets/blooms.webp"
-      },
-      {
-        "id": "bakery",
-        "name": "Sweet shop",
-        "thumb": "skins/bakery/assets/blooms.webp"
-      }
-    ],
-    "params": []
-  }
+  "orientation": "landscape"
 }
