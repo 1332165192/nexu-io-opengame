@@ -2308,7 +2308,7 @@ export function ModeResourceShowcase({
         <div className="om-sa-showcase-bar" data-stuck={mode.id === 'game' && showcaseBarStuck ? 'true' : undefined}>
           <div
             ref={tabsRef}
-            className="om-sa-showcase-tabs"
+            className={mode.id === 'game' ? 'om-sa-showcase-tabs om-game-category-tabs' : 'om-sa-showcase-tabs'}
             data-overflow-start={tabsOverflow.start || undefined}
             data-overflow-end={tabsOverflow.end || undefined}
             role="tablist"

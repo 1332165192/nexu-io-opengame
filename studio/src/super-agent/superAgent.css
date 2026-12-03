@@ -666,6 +666,36 @@
   container-name: sa-stream;
 }
 
+.om-sa-game-entry {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-content: center;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.om-sa-stream-head + .om-sa-game-entry {
+  inset-block-start: var(--motion-topbar);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .om-sa-game-entry > span {
+    background: color-mix(in srgb, var(--motion-bg) 90%, var(--motion-accent));
+    animation: om-sa-game-entry-tile var(--motion-duration-fast) var(--motion-ease-standard) both;
+  }
+
+  .om-sa-game-entry > span:nth-child(7n + 2),
+  .om-sa-game-entry > span:nth-child(11n + 4) {
+    background: color-mix(in srgb, var(--motion-bg) 82%, var(--motion-accent));
+  }
+}
+
+@keyframes om-sa-game-entry-tile {
+  to { transform: scale(.78); opacity: 0; }
+}
+
 .om-sa-drop-overlay {
   position: absolute;
   inset: var(--motion-space-12);
@@ -6461,6 +6491,48 @@
   background: linear-gradient(135deg, var(--motion-warning), var(--motion-danger));
   color: var(--motion-bg);
   box-shadow: var(--motion-shadow-sm);
+}
+
+.om-game-category-tabs > .om-sa-showcase-tab {
+  position: relative;
+  isolation: isolate;
+  transition-property: color;
+}
+
+.om-game-category-tabs > .om-sa-showcase-tab[data-active],
+:root[data-motion-ui][data-motion-studio] .om-game-category-tabs > .om-sa-showcase-tab[data-active]:is(:hover, :focus-visible) {
+  background: transparent;
+  box-shadow: none;
+}
+
+.om-game-category-tabs > .om-sa-showcase-tab[data-active]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--motion-text) 10%, transparent);
+  pointer-events: none;
+}
+
+.om-game-category-tabs > .om-sa-showcase-tab[data-featured][data-active]::before {
+  background: linear-gradient(135deg, var(--motion-warning), var(--motion-danger));
+  box-shadow: var(--motion-shadow-sm);
+}
+
+.om-game-category-tabs > .om-sa-showcase-tab:not([data-featured]) {
+  font-weight: var(--motion-weight-medium);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .om-game-category-tabs > .om-sa-showcase-tab[data-active]:is(:active, :focus):not(:focus-visible)::before {
+    animation: om-game-category-select var(--motion-duration-fast) var(--motion-ease-out) both;
+  }
+}
+
+@keyframes om-game-category-select {
+  from { transform: scale(.96); opacity: .8; }
+  to { transform: scale(1); opacity: 1; }
 }
 
 /* Ranking icon: three bars with a small sparkle in the top corner. */

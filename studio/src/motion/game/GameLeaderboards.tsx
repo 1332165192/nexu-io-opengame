@@ -258,7 +258,7 @@ export function GameLeaderboards({
 
   return <section ref={boardsRef} className="om-game-boards" aria-label={t('Leaderboards')}>
     <div className="om-game-boards-toolbar">
-      <div className="om-game-boards-chips" role="group" aria-label={t('Leaderboards')}>
+      <div className="om-game-boards-chips om-game-category-tabs" role="group" aria-label={t('Leaderboards')}>
         {visibleBoards.map(board => (
           <Button
             key={board.id}

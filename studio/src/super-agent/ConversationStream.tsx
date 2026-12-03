@@ -80,6 +80,7 @@ import { notifyAgentsChanged } from '../motion/useLocalAgents';
 import { AgentLaunchDialog } from '../motion/AgentSettings';
 import { WorkspaceBack } from '../motion/WorkspaceBack';
 import { AgentModelPicker } from './AgentModelPicker';
+import { GameStudioEntry } from './GameStudioEntry';
 import { PricingEntry } from '../motion/PricingEntry';
 import { HostAppHandoff } from './HostAppHandoff';
 import { hostAppLabel } from '../../../shared/host-default-agent';
@@ -2046,6 +2047,8 @@ export function ConversationStream({
           </Tooltip>
         </div>
       </header>}
+
+      {active && isGameStudioRoute && hasGameLanding && <GameStudioEntry />}
 
       <div
         ref={listRef}
