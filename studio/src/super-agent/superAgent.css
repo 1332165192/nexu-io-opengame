@@ -11992,7 +11992,6 @@
   overflow: hidden;
   background: var(--motion-inset);
   content-visibility: auto;
-  contain-intrinsic-block-size: auto 240px;
   transition: transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out);
 }
 
@@ -12005,6 +12004,7 @@
   position: relative;
   display: block;
   width: 100%;
+  aspect-ratio: inherit;
   padding: 0;
   border: 0;
   border-radius: var(--motion-radius-lg);
@@ -12218,6 +12218,10 @@
   height: 100%;
   object-fit: cover;
   display: block;
+}
+
+.om-sa-game-tile:has(.om-sa-game-tile-placeholder) .om-sa-game-tile-icon {
+  visibility: hidden;
 }
 
 .om-sa-game-tile-play-meta {

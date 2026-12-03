@@ -88,6 +88,7 @@ import {
 import { resourceDisplaySubtitle, resourceDisplayTitle, resourceIcon, resourceKey, type ResourceCategoryTab } from './ResourcePickerDialog';
 import { fetchWorkspaceResources } from './superAgentClient';
 import { PublishTargets } from './PublishTargets';
+import { useGameCoverLookahead } from './useGameCoverLookahead';
 
 function preconnectGame(game: GameCard) {
   if (!game.external?.embeddable) return;
@@ -997,6 +998,25 @@ function filterByShowcaseQuery(items: SuperAgentResourceAttachment[], query: str
   );
 }
 
+function GameTilePoster({ cover, title, register }: {
+  cover: string | null;
+  title: string;
+  register: ReturnType<typeof useGameCoverLookahead>;
+}) {
+  const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading');
+  if (!cover || state === 'failed') return (
+    <span className="om-sa-game-tile-placeholder">
+      <RemixIcon name="gamepad-line" size={24} />
+      <span>{title}</span>
+    </span>
+  );
+  return <>
+    {state === 'loading' && <Skeleton className="om-gallery-poster-skeleton" animated={false} />}
+    <img ref={state === 'loading' ? register : undefined} src={cover} alt="" loading="lazy" decoding="async"
+      onLoad={() => setState('loaded')} onError={() => setState('failed')} />
+  </>;
+}
+
 export function ModeResourceShowcase({
   active = true,
   browseGameTemplates = false,
@@ -1105,6 +1125,7 @@ export function ModeResourceShowcase({
   const [showcaseBarStuck, setShowcaseBarStuck] = useState(false);
   const gameTitleRef = useRef<HTMLDivElement>(null);
   const showcaseSectionRef = useRef<HTMLElement | null>(null);
+  const registerGameCover = useGameCoverLookahead(showcaseSectionRef, pagedGames && active && activeFilter !== 'leaderboard');
   const showcaseBarSentinelRef = useRef<HTMLDivElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -1833,6 +1854,7 @@ export function ModeResourceShowcase({
       <article
         key={game.id}
         className="om-sa-game-tile om-sa-game-showcase-card"
+        style={{ aspectRatio: coverAspectRatio }}
         data-orientation={game.orientation ?? 'landscape'}
         data-game-preview-id={game.source !== 'mine' ? game.id : undefined}
         data-selected={isSelected || undefined}
@@ -1842,7 +1864,6 @@ export function ModeResourceShowcase({
           variant="plain"
           type="button"
           className="om-sa-game-tile-cover"
-          style={{ aspectRatio: coverAspectRatio }}
           aria-label={onPlayGame ? t('Try game: {title}', { title }) : t('Play {title}', { title })}
           disabled={game.multiplayer && !onPlayGame}
           onPointerEnter={() => preconnectGame(game)}
@@ -1852,14 +1873,7 @@ export function ModeResourceShowcase({
             playShowcaseGame(game, position >= 0 ? { position } : undefined);
           }}
         >
-          {cover ? (
-            <img src={cover} alt="" loading="lazy" decoding="async" />
-          ) : (
-            <div className="om-sa-game-tile-placeholder">
-              <RemixIcon name="gamepad-line" size={24} />
-              <span>{title}</span>
-            </div>
-          )}
+          <GameTilePoster key={cover} cover={cover} title={title} register={registerGameCover} />
           {preview}
           {isTopEarning && !status && !(game.external && !game.external.embeddable) && !game.multiplayer && (
             <span className="om-sa-game-top-badge">
