@@ -2,23 +2,28 @@
  * Pilot session management for cloud conversations (OPEND-5965).
  *
  * Each conversation has at most one current Pilot session. Its ID is stored in `chat.threadId`, and
- * `chat.remote.session` records how it was created: the session number, the game it works on, the model
- * and the instructions version.
+ * `chat.remote.session` records how it was created: the session number, the game it works on, the model,
+ * the instructions version and the version of OpenGame's Skills package.
  *
  * - A session is created with the request ID `og-chat:<chat ID>:<session number>`. The ID and parameters are
  *   written to the conversation before Pilot is called. Pilot deduplicates by this ID, so a create whose
  *   result was lost is retried with the same ID on the next turn and returns the same session.
  * - A new session is started only when the conversation has none (first turn, or compaction cleared it),
- *   when the game or its Shelf project changes, or when Pilot no longer has a usable session.
+ *   when the game or its Shelf project changes, when the instructions or Skills version changes (OPEND-6188),
+ *   or when Pilot no longer has a usable session.
  *   Shelf-backed sessions must attest their project before each turn. Timeouts and unavailability
  *   preserve the current session because a new session loses the conversation's context.
  * - A new session's first input carries a local summary of the earlier conversation (`sessionSummary`).
+ * - A session gets OpenGame's game Skills package from Prism and OpenGame's cloud MCP endpoint, where the Agent
+ *   calls the game tools with the per-turn token `run.ts` sends (OPEND-6188).
  *
  * Sending the turn's input belongs to OPEND-5966, which calls these functions. Functions throw
  * `PilotSessionError` with a `code` the caller maps to a message.
  */
 import { randomUUID } from 'node:crypto';
 import type { PilotClient, SessionConfig } from '@powerformer-internal/pilot-sdk';
+import { MCP_HTTP_PATH } from '../../../shared/mcp-http.ts';
+import { runtimeEnv, type RuntimeEnv } from '../../../shared/runtime-env.ts';
 import type { SuperAgentChat, SuperAgentPilotSession } from '../../../shared/super-agent.ts';
 import { conversationDigest } from '../../conversation-digest.ts';
 import { pilotClient } from './client.ts';
@@ -41,6 +46,35 @@ export interface PilotTurn {
 }
 
 export type PilotSessionGame = { gameId: string; shelfProjectId?: string };
+
+/** OpenGame's game and media Skills package in Prism, pinned to one version per environment. */
+export type PilotSkills = { resourceId: string; version: string };
+
+/** The Prism resource of OpenGame's Skills package, unless `APP_PILOT_SKILLS_RESOURCE_ID` names another. */
+export const DEFAULT_PILOT_SKILLS_RESOURCE_ID = '3d5e078c-771c-48b2-870a-addb1b5ada7f';
+
+/**
+ * Session fields Pilot is adding for OPEND-6188: the Skills package to install and the MCP server the Agent
+ * connects to. Pilot SDK 0.3.0 does not declare them yet; it sends the configuration as given.
+ */
+type PilotSessionConfig = SessionConfig & { skills?: PilotSkills; mcp?: { url: string } };
+
+/** The configured Skills package; none without a pinned `APP_PILOT_SKILLS_VERSION`. */
+export function configuredPilotSkills(env: RuntimeEnv = runtimeEnv): PilotSkills | undefined {
+  const version = env.get('pilotSkillsVersion');
+  return version ? { resourceId: env.get('pilotSkillsResourceId') ?? DEFAULT_PILOT_SKILLS_RESOURCE_ID, version } : undefined;
+}
+
+/** OpenGame's cloud MCP endpoint at the public origin; none without a valid public origin. */
+export function pilotMcpUrl(env: RuntimeEnv = runtimeEnv): string | undefined {
+  const origin = env.get('publicOrigin');
+  if (!origin) return undefined;
+  try {
+    return `${new URL(origin).origin}${MCP_HTTP_PATH}`;
+  } catch {
+    return undefined;
+  }
+}
 
 export type PilotSession = {
   sessionId: string;
@@ -83,11 +117,15 @@ export type PilotSessionsDeps = {
   client?: () => PilotSessionsClient | null;
   /** Finds one of the workspace's own games; throws when it does not exist. Defaults to the game store. */
   locateGame?: (gameId: string) => Promise<PilotSessionGame>;
+  /** OpenGame's Skills package for new sessions; a different version starts a new session. */
+  skills?: PilotSkills;
+  /** OpenGame's cloud MCP endpoint for new sessions. */
+  mcpUrl?: string;
   log?: (message: string, detail: Record<string, unknown>) => void;
   deadlineMs?: number;
 };
 
-type SessionReason = 'first' | 'retry' | 'restarted' | 'game-changed' | 'missing';
+type SessionReason = 'first' | 'retry' | 'restarted' | 'game-changed' | 'upgraded' | 'missing';
 
 function errorCode(error: unknown): string | undefined {
   const code = (error as { code?: unknown } | null)?.code;
@@ -111,6 +149,11 @@ function sameGame(record: SuperAgentPilotSession, game?: PilotSessionGame): bool
   return record.gameId === game?.gameId && record.shelfProjectId === game?.shelfProjectId;
 }
 
+/** Whether the session was created with the current instructions and Skills package. */
+function currentSetup(record: SuperAgentPilotSession, skills: PilotSkills | undefined): boolean {
+  return record.instructionsVersion === PILOT_INSTRUCTIONS_VERSION && record.skillsVersion === skills?.version;
+}
+
 async function verifyProject(client: PilotSessionsClient, sessionId: string, shelfProjectId: string, signal: AbortSignal) {
   const status = await client.getSession(sessionId, signal);
   if (status.sessionId !== sessionId || status.project?.shelfProjectId !== shelfProjectId) {
@@ -123,12 +166,16 @@ function sessionConfig(
   model: { provider: string; id: string },
   instructions: string,
   game: PilotSessionGame | undefined,
-): SessionConfig {
+  skills: PilotSkills | undefined,
+  mcpUrl: string | undefined,
+): PilotSessionConfig {
   return {
     modelProvider: model.provider,
     modelId: model.id,
     instructions,
     ...(game?.shelfProjectId ? { project: { shelfProjectId: game.shelfProjectId } } : {}),
+    ...(skills ? { skills: { resourceId: skills.resourceId, version: skills.version } } : {}),
+    ...(mcpUrl ? { mcp: { url: mcpUrl } } : {}),
   };
 }
 
@@ -199,7 +246,7 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
       && sameGame(previous, game)
       && previous.modelProvider === model.provider
       && previous.modelId === model.id
-      && previous.instructionsVersion === PILOT_INSTRUCTIONS_VERSION;
+      && currentSetup(previous, deps.skills);
     let seq = resend ? previous.seq : (previous?.seq ?? 0) + 1;
     const timeout = AbortSignal.timeout(deadlineMs);
     const signal = turn.abortController?.signal;
@@ -215,6 +262,7 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
         modelProvider: model.provider,
         modelId: model.id,
         instructionsVersion: PILOT_INSTRUCTIONS_VERSION,
+        ...(deps.skills ? { skillsVersion: deps.skills.version } : {}),
         pendingRequestId: requestId,
       };
       // Record the request before calling Pilot, so a lost answer is retried with the same ID.
@@ -224,7 +272,7 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
       try {
         deadline.throwIfAborted();
         const { sessionId } = await client
-          .createSession(sessionConfig(model, instructions, game), requestId)
+          .createSession(sessionConfig(model, instructions, game, deps.skills, deps.mcpUrl), requestId)
           .execute(deadline);
         if (game?.shelfProjectId) await verifyProject(client, sessionId, game.shelfProjectId, deadline);
         delete record.pendingRequestId;
@@ -237,6 +285,7 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
           reason,
           model: `${model.provider}/${model.id}`,
           gameId: game?.gameId ?? null,
+          skillsVersion: deps.skills?.version ?? null,
         });
         return { sessionId, fresh: true, ...(game ? { game } : {}) };
       } catch (error) {
@@ -288,7 +337,7 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
       const { chat } = turn;
       const game = await turnGame(turn);
       const current = chat.remote?.session;
-      if (chat.threadId && current && !current.pendingRequestId && sameGame(current, game)) {
+      if (chat.threadId && current && !current.pendingRequestId && sameGame(current, game) && currentSetup(current, deps.skills)) {
         if (game?.shelfProjectId) {
           const timeout = AbortSignal.timeout(deadlineMs);
           const signal = turn.abortController?.signal;
@@ -311,7 +360,9 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
         ? 'first'
         : current.pendingRequestId
           ? 'retry'
-          : !sameGame(current, game) ? 'game-changed' : 'restarted';
+          : !sameGame(current, game)
+            ? 'game-changed'
+            : !currentSetup(current, deps.skills) ? 'upgraded' : 'restarted';
       return create(turn, game, reason);
     },
 

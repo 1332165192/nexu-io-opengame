@@ -137,6 +137,7 @@ import {
   cancelPilotInput,
   PILOT_STOP_CONFIRM_MS,
   pilotInputRequestId,
+  pilotTurnTokenAccess,
   resumePilotTurn,
   runPilotTurn,
   type PilotTurnDeps,
@@ -149,7 +150,7 @@ import { diskAttachmentStore, type AttachmentLocation, type AttachmentStore } fr
 import { preparePilotAttachments, type PilotAttachmentSources } from './cloud/pilot/attachments.ts';
 import { ATTACHMENT_MESSAGES, shelfAttachmentStore, type ShelfAttachmentStore } from './cloud/shelf/attachments.ts';
 import { isClientRequestId, uuidForRequest } from './request-uuid.ts';
-import { createPilotSessions, type PilotSessions } from './cloud/pilot/sessions.ts';
+import { configuredPilotSkills, createPilotSessions, pilotMcpUrl, type PilotSessions } from './cloud/pilot/sessions.ts';
 import { AgentConnectionClosedError, AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
 import { resolveAssetPresentation, type AssetPresentationSource } from './asset-presentation.ts';
@@ -4300,6 +4301,8 @@ export class SuperAgentConversations {
       workspaceDir: this.store.directory,
       persist: turn => this.persist(turn as ActiveSuperAgentChat, true),
       ...(grant ? { client: () => grant.client } : {}),
+      skills: configuredPilotSkills(),
+      mcpUrl: pilotMcpUrl(),
     });
     return active.pilotGrant
       ? makeSessions(active.pilotGrant)
@@ -4307,6 +4310,7 @@ export class SuperAgentConversations {
   }
 
   private pilotTurnDeps(active: ActiveSuperAgentChat, runtime: SuperAgentRuntimeContext): PilotTurnDeps {
+    const turnToken = pilotTurnTokenAccess(this.store.directory, runtimeEnv.get('dataDir'));
     return {
       appOrigin: resolvePublicOrigin(runtime.origin),
       sessions: this.pilotSessionsFor(active),
@@ -4315,6 +4319,7 @@ export class SuperAgentConversations {
       signal: active.abortController!.signal,
       onEvent: this.runEventHandler(active, runtime).handle,
       ...(active.pilotAttachments ? { attachments: active.pilotAttachments } : {}),
+      ...(turnToken ? { turnToken } : {}),
       stopConfirmMs: this.options.pilotStopConfirmMs,
       log: (message, detail) => console.warn(`[super-agent] ${message}`, detail ?? {}),
     };
