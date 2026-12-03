@@ -755,13 +755,20 @@
   border-radius: 0;
 }
 
-/* A tile that already wears the TOP badge gets the remix entry right under it, never on top of it. */
-.om-sa-game-tile:has(.om-sa-game-top-badge) .om-remix-strip {
-  top: calc(var(--motion-space-8) + 20px + var(--motion-space-6));
-}
+/* On a showcase tile the remix entry sits in the top-right action group, between share and remix.
+   It is always on screen; the two buttons beside it come in on hover; the open strip takes the row. */
+.om-sa-game-tile-actions .om-remix-strip { position: static; }
+.om-sa-game-tile-actions:has(.om-remix-strip) { opacity: 1; }
+.om-sa-game-tile-actions:has(.om-remix-strip) > :not(.om-remix-strip) { display: none; }
+.om-sa-game-tile:is(:hover, :focus-within) .om-sa-game-tile-actions:has(.om-remix-strip:not([data-open])) > :not(.om-remix-strip) { display: inline-flex; }
 
 /* On narrow tiles the open strip stays inside the card: the label gives way, the fold button never does. */
 .om-remix-strip { max-width: calc(100% - 2 * var(--motion-space-8)); }
 .om-remix-strip-item,
 .om-remix-strip-fold { flex-shrink: 0; }
 .om-remix-strip-count { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.om-sa-game-tile-actions .om-remix-strip-toggle { white-space: nowrap; }
+/* Opened on a tile, the strip shows only the looks and the fold button, so it stays clear of the TOP badge. */
+.om-sa-game-tile-actions .om-remix-strip-count { display: none; }
+/* On hover the three actions need the whole top row, so the TOP badge steps aside until the pointer leaves. */
+.om-sa-game-tile:has(.om-remix-strip):is(:hover, :focus-within) .om-sa-game-top-badge { opacity: 0; }

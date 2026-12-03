@@ -1890,6 +1890,18 @@ export function ModeResourceShowcase({
                 icon={<RemixIcon name="share-forward-line" size={13} />}
               />
             )}
+            {/* The 1-click remix entry sits between share and remix; it stays on screen, they show on hover. */}
+            {!isMine && onPlayGame && remixTemplateFor(game.id) && (
+              <GameSkinStrip
+                template={remixTemplateFor(game.id)!}
+                onPick={skinId => {
+                  // Opens the trial with this look already on; numbers the player set earlier are kept.
+                  setSkinSelection(game.id, { ...getRemixState().selections[game.id], skinId, params: getRemixState().selections[game.id]?.params ?? {} });
+                  reportGameRemixClick('skin_option', game, skinId);
+                  playShowcaseGame(game);
+                }}
+              />
+            )}
             {!game.multiplayer && !isExternalEmbedRemixBlocked(game.id) && (
               <Button
                 variant="plain"
@@ -1927,17 +1939,6 @@ export function ModeResourceShowcase({
           </div>
         )}
 
-        {!isMine && onPlayGame && remixTemplateFor(game.id) && (
-          <GameSkinStrip
-            template={remixTemplateFor(game.id)!}
-            onPick={skinId => {
-              // Opens the trial with this look already on; numbers the player set earlier are kept.
-              setSkinSelection(game.id, { ...getRemixState().selections[game.id], skinId, params: getRemixState().selections[game.id]?.params ?? {} });
-              reportGameRemixClick('skin_option', game, skinId);
-              playShowcaseGame(game);
-            }}
-          />
-        )}
 
         <div className="om-sa-game-tile-meta">
           {cover && (
