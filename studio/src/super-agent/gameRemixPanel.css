@@ -772,3 +772,15 @@
 .om-sa-game-tile-actions .om-remix-strip-count { display: none; }
 /* On hover the three actions need the whole top row, so the TOP badge steps aside until the pointer leaves. */
 .om-sa-game-tile:has(.om-remix-strip):is(:hover, :focus-within) .om-sa-game-top-badge { opacity: 0; }
+
+/* The feed's side rail, moved to the far right of the trial (game → remix panel → rail). */
+.om-remix-rail-slot {
+  display: flex;
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+/* Out of the feed's own container its short-window rules no longer apply, so a short window scrolls the rail. */
+.om-remix-rail-slot > .om-gf-rail { height: auto; min-height: 100%; }

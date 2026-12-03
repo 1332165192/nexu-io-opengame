@@ -11,6 +11,7 @@ import {
   type RefObject,
   type WheelEvent as ReactWheelEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Slider } from 'open-design-ui/slider';
@@ -241,6 +242,8 @@ export function GameFeedStage({
   const { t, locale } = useI18n();
   const override = useGameStageOverride();
   const stageOverride = override?.stage ?? null;
+  // A wrapper may give the rail a place of its own (the remix trial puts it right of its panel).
+  const placeRail = (rail: ReactNode) => (override?.railTarget ? createPortal(rail, override.railTarget) : rail);
   const onRemix = override?.onRemix ? () => override.onRemix!() : onRemixProp;
   const { account: resolvedAccount } = useAccountSummary({
     eager: isSignedInProp === undefined && getMotionSignedIn() === undefined,
@@ -1087,6 +1090,7 @@ export function GameFeedStage({
         )}
       </div>
 
+      {placeRail(
       <aside
         className="om-gf-rail"
         data-share-popover={Boolean(shareControl) || undefined}
@@ -1392,6 +1396,7 @@ export function GameFeedStage({
           </div>
         </div>
       </aside>
+      )}
         </div>
       </div>
     </div>

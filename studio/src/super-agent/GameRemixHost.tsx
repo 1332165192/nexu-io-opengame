@@ -137,6 +137,9 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   );
 }
 
+/** Matches the stylesheet's breakpoint where the panel stacks under the game. */
+const REMIX_STACKED_QUERY = '(max-width: 900px)';
+
 export function GameRemixHost({
   artifact, isTrial, previewing, annotating, templateGame, orientation, canRemix, reloadKey, audio, feedRail,
   onMakeMine, onSendPrompt, onShare, onSignIn, onOpenCardSettings, children,
@@ -178,6 +181,18 @@ export function GameRemixHost({
   const [cleared, setCleared] = useState<GameRemixEvent | null>(null);
   const [makeState, setMakeState] = useState<'idle' | 'busy' | 'error'>('idle');
   const [resumed, setResumed] = useState(false);
+  // Wide windows: game, then this panel, then the feed's side rail at the far right. Narrow windows
+  // (the panel stacks under the game) leave the rail where the feed puts it, docked under the game.
+  const [railSlot, setRailSlot] = useState<HTMLDivElement | null>(null);
+  const [stacked, setStacked] = useState(() => typeof window !== 'undefined' && window.matchMedia?.(REMIX_STACKED_QUERY).matches);
+  useEffect(() => {
+    const query = window.matchMedia?.(REMIX_STACKED_QUERY);
+    if (!query) return;
+    const sync = () => setStacked(query.matches);
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
   // DEV ONLY: `?remixSignedOut=1` on a dev server shows the signed-out path without signing out for real.
   const forcedSignedOut = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('remixSignedOut');
   const signedIn = !forcedSignedOut && getMotionSignedIn() === true;
@@ -303,7 +318,7 @@ export function GameRemixHost({
       <div className="om-remix-stage" data-skinned={(remixFrame && !inFeed) || undefined} data-orientation={template?.orientation ?? orientation ?? 'landscape'}>
         {/* Always wrapped, so the feed stage is not remounted when the remix picture takes over. */}
         {frameNode && !inFeed ? frameNode : (
-          <GameStageOverrideContext.Provider value={inFeed ? { stage: frameNode, onRemix: handleMakeMine } : null}>{children}</GameStageOverrideContext.Provider>
+          <GameStageOverrideContext.Provider value={inFeed ? { stage: frameNode, onRemix: handleMakeMine, railTarget: stacked ? null : railSlot } : null}>{children}</GameStageOverrideContext.Provider>
         )}
         {mode === 'copy' && template && !handedToAgent && !annotating && (
           <span className="om-remix-stage-tag" data-testid="remix-stage-tag">{t(compare === 'original' ? 'Original version' : 'My version')}</span>
@@ -336,6 +351,7 @@ export function GameRemixHost({
           onShare={onShare}
         />
       )}
+      {inFeed && !stacked && <div ref={setRailSlot} className="om-remix-rail-slot" data-testid="remix-rail-slot" />}
     </div>
   );
 }
