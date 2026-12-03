@@ -15135,6 +15135,7 @@
 }
 
 .om-sa-particles-canvas {
+  color: color-mix(in srgb, var(--motion-text) 72%, var(--motion-accent));
   position: absolute;
   inset: 0;
   width: 100%;
