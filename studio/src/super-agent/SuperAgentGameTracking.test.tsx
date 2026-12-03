@@ -94,13 +94,23 @@ it('reports Super Agent game market open, filter, search, and remix events match
 
   const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search games"]');
   expect(searchInput).toBeTruthy();
+  const setSearchValue = (value: string) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(searchInput, value);
+    searchInput!.dispatchEvent(new Event('input', { bubbles: true }));
+  };
   await act(async () => {
     searchInput!.focus();
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-    setter?.call(searchInput, 'zzznomatch');
-    searchInput!.dispatchEvent(new Event('input', { bubbles: true }));
+    setSearchValue('z');
   });
-  await act(async () => { vi.advanceTimersByTime(450); });
+  await act(async () => { vi.advanceTimersByTime(1600); });
+  expect(sent.filter(row => row.event === 'game_search_result')).toHaveLength(0);
+
+  await act(async () => { setSearchValue('zzznomatch'); });
+  // Brief mid-typing pauses under the settle threshold must not emit a search result.
+  await act(async () => { vi.advanceTimersByTime(500); });
+  expect(sent.filter(row => row.event === 'game_search_result')).toHaveLength(0);
+  await act(async () => { vi.advanceTimersByTime(1100); });
 
   const clicks = sent.filter(row => row.event === 'ui_click').map(row => row.properties);
   expect(clicks.some(row => row.area === 'game_market' && row.element === 'open_game' && typeof row.game_id === 'string')).toBe(true);
@@ -133,9 +143,43 @@ it('reports Super Agent game market open, filter, search, and remix events match
   expect(container!.querySelector(`${activePanel} .om-game-boards`)).not.toBeNull();
   expect(container!.querySelector(`${activePanel} input[aria-label="Search games"]`)).toBeNull();
   await act(async () => { templatesTab!.click(); });
-  expect(container!.querySelector<HTMLInputElement>(`${activePanel} input[aria-label="Search games"]`)?.value).toBe('zzznomatch');
-  await act(async () => { vi.advanceTimersByTime(450); });
+  const activeSearchInput = container!.querySelector<HTMLInputElement>(`${activePanel} input[aria-label="Search games"]`);
+  expect(activeSearchInput?.value).toBe('zzznomatch');
+  await act(async () => { vi.advanceTimersByTime(1600); });
   expect(sent.filter(row => row.event === 'game_search_result')).toHaveLength(searches.length);
+
+  // Pressing Enter settles a query immediately without duplicating when the timer later expires.
+  await act(async () => {
+    activeSearchInput!.focus();
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(activeSearchInput, 'racing');
+    activeSearchInput!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(sent.filter(row => row.event === 'game_search_result')).toHaveLength(searches.length);
+  await act(async () => {
+    activeSearchInput!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  });
+  expect(sent.filter(row => row.event === 'game_search_result')).toHaveLength(searches.length + 1);
+  expect(sent.filter(row => row.event === 'game_search_result').at(-1)?.properties).toEqual(
+    expect.objectContaining({ search_keyword: 'racing' }),
+  );
+  await act(async () => { vi.advanceTimersByTime(1600); });
+  expect(sent.filter(row => row.event === 'game_search_result')).toHaveLength(searches.length + 1);
+
+  // Clearing a half-typed query must not emit a zero-result search on blur.
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(activeSearchInput, 'fangk');
+    activeSearchInput!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const clearBtn = container!.querySelector<HTMLButtonElement>(`${activePanel} .om-sa-game-search-clear`);
+  expect(clearBtn).toBeTruthy();
+  await act(async () => {
+    activeSearchInput!.dispatchEvent(new FocusEvent('blur', { bubbles: true, relatedTarget: clearBtn }));
+    clearBtn!.click();
+  });
+  await act(async () => { vi.advanceTimersByTime(1600); });
+  expect(sent.filter(row => row.event === 'game_search_result')).toHaveLength(searches.length + 1);
 
   for (const row of sent) {
     expect(validProperties(studioEvents, row.event, row.properties), `${row.event} ${JSON.stringify(row.properties)}`).toBe(true);
