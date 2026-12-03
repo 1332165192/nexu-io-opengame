@@ -95,6 +95,11 @@ const FLAT_VERIFY_FIELDS = [
   'expectedPhase',
   'waitForReadyMs',
   'scripts',
+  'entry',
+  'viewports',
+  'steps',
+  'checkExportedPptx',
+  'exportId',
 ] as const;
 
 const FLAT_WECHAT_FIELDS = ['appid', 'step', 'version', 'desc', 'confirmMissing', 'present'] as const;
@@ -448,7 +453,14 @@ export async function dispatchKernelTool(
       if (!args.path) {
         if (studio === 'game') {
           const card: any = await dispatchGameTool('motion_game_get', { id: args.projectId }, store.directory, phase1.runtimeRoot);
-          return { studio, projectId: args.projectId, files: card.files ?? [] };
+          return {
+            studio,
+            projectId: args.projectId,
+            files: card.files ?? [],
+            ...(typeof card.totalFiles === 'number' ? { totalFiles: card.totalFiles } : {}),
+            ...(card.filesTruncated ? { filesTruncated: true } : {}),
+            ...(card.editableKind ? { editableKind: card.editableKind } : {}),
+          };
         }
         if (studio === 'design') {
           const detail: any = await dispatchDesignTool('motion_design_project', { action: 'get', projectId: args.projectId }, store.directory, origin);
@@ -528,7 +540,27 @@ export async function dispatchKernelTool(
       if (studio === 'motion') {
         return phase1.motion.verifyProject(args.projectId, verifier as 'lint' | 'info');
       }
-      // studio === 'design' check
+      // studio === 'design': verifier="verify" (or verifier="check" with headless/PPTX options) runs full headless verification.
+      const hasDesignVerifyOptions =
+        params.entry !== undefined
+        || params.viewports !== undefined
+        || params.steps !== undefined
+        || params.checkExportedPptx !== undefined
+        || params.exportId !== undefined;
+      if (verifier === 'verify' || hasDesignVerifyOptions) {
+        const result = await dispatchDesignTool(
+          'motion_design_verify',
+          { projectId: args.projectId, ...params },
+          store.directory,
+          origin,
+        );
+        return {
+          ...(result as Record<string, unknown>),
+          studio: 'design',
+          verifier,
+        };
+      }
+      // Fast static design check
       const detail: any = await dispatchDesignTool('motion_design_project', { action: 'get', projectId: args.projectId }, store.directory, origin);
       const files: Array<{ path: string }> = detail.files ?? detail.project?.files ?? [];
       const entry = detail.project?.entry ?? 'index.html';
@@ -717,7 +749,17 @@ export async function dispatchKernelTool(
         }
         if (studio === 'game') {
           return phase1.runSerialized(async () => {
-            const res = await dispatchGameTool('motion_game_write_files', { id: args.projectId, files: args.files }, store.directory, phase1.runtimeRoot);
+            const res = await dispatchGameTool(
+              'motion_game_write_files',
+              {
+                id: args.projectId,
+                files: args.files,
+                ...(params.deletePaths !== undefined ? { deletePaths: params.deletePaths } : {}),
+                ...(params.replaceAll !== undefined ? { replaceAll: params.replaceAll } : {}),
+              },
+              store.directory,
+              phase1.runtimeRoot,
+            );
             return { ...(res as Record<string, unknown>), studio: 'game', filePolicy: spec.filePolicy };
           });
         }
@@ -1093,6 +1135,9 @@ export async function dispatchKernelTool(
         {
           action: args.action,
           ...(args.jobId ? { jobId: args.jobId } : {}),
+          ...(args.jobIds !== undefined ? { jobIds: args.jobIds } : {}),
+          ...(args.waitMs !== undefined ? { waitMs: args.waitMs } : {}),
+          ...(args.mode !== undefined ? { mode: args.mode } : {}),
           ...(args.requestId ? { requestId: args.requestId } : {}),
           ...(args.projectId ? { projectId: args.projectId } : {}),
           ...(args.conversationId ? { conversationId: args.conversationId } : {}),

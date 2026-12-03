@@ -73,7 +73,7 @@ import {
 } from '../motion/game/gameAudioPref';
 import { getExternalPlayableGameById, isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
-import { reportGameAction, reportGameClick, reportGameDetailShown } from '../motion/game/gameTracking';
+import { reportGameAction, reportGameClick, reportGameDetailShown, type LeaderboardOrigin } from '../motion/game/gameTracking';
 import { GameBuildWaitStage } from './GameBuildWait';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { getMotionSignedIn } from '../motion/trackingContext';
@@ -1101,6 +1101,7 @@ export interface GameFeedPaneBridge {
   onPreviousGame: () => void;
   onSurpriseMe: () => void;
   onGameUpdated?: (game: GameCard) => void;
+  leaderboardOrigin?: LeaderboardOrigin | null;
 }
 
 function matchCurrentFeedGame(artifact: SuperAgentArtifact, game?: GameCard | null) {
@@ -1116,6 +1117,7 @@ type GameArtifactMeta = {
   shareStats?: GameCard['shareStats'];
   status?: GameCard['status'];
   createdAt?: string;
+  updatedAt?: string;
   coverUrl?: string;
 };
 
@@ -1305,6 +1307,7 @@ function GameProjectArtifactView({
         shareStats: instantMeta.shareStats,
         status: instantMeta.status,
         createdAt: instantMeta.createdAt,
+        updatedAt: instantMeta.updatedAt,
         coverUrl: resolvePublishCoverUrl(instantMeta),
       });
     }
@@ -1326,6 +1329,7 @@ function GameProjectArtifactView({
           shareStats: found?.shareStats,
           status: found?.status,
           createdAt: found?.createdAt,
+          updatedAt: found?.updatedAt,
           coverUrl: resolvePublishCoverUrl(found),
         });
       })
@@ -1678,7 +1682,14 @@ function GameProjectArtifactView({
         onNext={feed.onNextGame}
         onReplay={onFeedReplay ?? (() => {})}
         onRemix={onFeedRemix ? (area => {
-          reportGameClick(area === 'game_news' ? 'game_news' : 'game_detail', 'remix_game', game);
+          reportGameClick(
+            area === 'game_news' ? 'game_news' : 'game_detail',
+            'remix_game',
+            game,
+            gameFeed?.leaderboardOrigin
+              ? { leaderboard_id: gameFeed.leaderboardOrigin.id, leaderboard_data: gameFeed.leaderboardOrigin.data }
+              : {},
+          );
           onFeedRemix();
         }) : undefined}
         onShare={onFeedShare}
@@ -2122,8 +2133,16 @@ function WorkspaceFileArtifactView({
     setMdViewMode('preview');
   }, [relPath, artifact.rootKey]);
 
+  const isDirectDownloadArtifact = Boolean(artifact.downloadUrl && !artifact.rootKey);
+
   useEffect(() => {
     let cancelled = false;
+    if (isDirectDownloadArtifact) {
+      setData(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     setCopied(false);
@@ -2153,7 +2172,7 @@ function WorkspaceFileArtifactView({
     return () => {
       cancelled = true;
     };
-  }, [chatId, workingDir, artifact.rootKey, relPath, uploadId, reloadKey, retryCount, t]);
+  }, [chatId, workingDir, artifact.rootKey, relPath, uploadId, reloadKey, retryCount, t, isDirectDownloadArtifact]);
 
   const meta = useMemo(() => codeFileMeta(data?.path || relPath), [data?.path, relPath]);
   const isMarkdown = /\.(?:md|markdown|mdx)$/i.test(data?.path || relPath) || data?.mimeType === 'text/markdown';
@@ -3500,6 +3519,7 @@ export function ArtifactBrowserPane({
     source: gameMeta?.source,
     status: gameMeta?.status,
     createdAt: gameMeta?.createdAt,
+    updatedAt: gameMeta?.updatedAt,
     chatRunning: Boolean(chatRunning),
     alreadyShared: liveSharePlays !== undefined,
     shareAvailable: !isGameTrial && viewMode === 'preview' && !publishPanelOpen

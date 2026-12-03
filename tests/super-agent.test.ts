@@ -2442,13 +2442,20 @@ test('SuperAgentConversations gates openmotion_capability_run approvals, skips a
     assert.equal(done.artifacts[0].assetId, producedAssetId);
     assert.equal(done.artifacts[0].versionId, producedVersionId);
 
-    // asset_manage(action="read") must wrap image preview into Codex inputImage content item
+    // asset_manage(action="read") must return compact previewPath/filePath metadata without base64 blobs on Codex
     const readResp = responses.get(205);
     assert.equal(readResp?.result?.success, true);
-    assert.ok(
-      readResp?.result?.contentItems?.some((item: any) => item.type === 'inputImage' && typeof item.imageUrl === 'string'),
-      'expected wrapped imageUrl content item from openmotion_asset_manage(action="read")',
+    assert.equal(
+      readResp?.result?.contentItems?.some((item: any) => item.type === 'inputImage' || String(item.imageUrl ?? '').includes('base64,')),
+      false,
+      'Codex dynamic tool response must omit raw base64 image blobs when previewPath is materialized',
     );
+    const compactReadText = readResp?.result?.contentItems?.find((item: any) => item.type === 'inputText')?.text;
+    assert.ok(typeof compactReadText === 'string' && compactReadText.length > 0);
+    const compactReadMeta = JSON.parse(compactReadText);
+    assert.ok(typeof compactReadMeta.previewPath === 'string' && compactReadMeta.previewPath.endsWith('.png'));
+    assert.ok(typeof compactReadMeta.filePath === 'string' && compactReadMeta.filePath.length > 0);
+    assert.match(String(compactReadMeta.viewImageHint ?? ''), /view_image/);
   } finally {
     unregisterCapabilityScriptExecutor(scriptId);
     await service.close();
@@ -2715,9 +2722,10 @@ test('cloud mode never turns a persisted host workingDir into a turn-snapshot ro
   }
 }));
 
-test('Codex and Claude Super Agent prompts share unified gameAssetInstructions without stale optional-generate guidance', () => {
+test('Codex and Claude Super Agent prompts stay single-owner slimmed without stale optional-generate guidance or duplicated gameAssetInstructions', () => {
   for (const prompt of [SUPER_AGENT_INSTRUCTIONS, CLAUDE_SUPER_AGENT_INSTRUCTIONS]) {
-    assert.ok(prompt.includes(gameAssetInstructions), 'Super Agent prompt must embed gameAssetInstructions');
+    assert.ok(!prompt.includes(gameAssetInstructions), 'Super Agent prompt must not duplicate the full gameAssetInstructions blob');
+    assert.ok(prompt.length < 13_500, `Super Agent prompt should stay slimmed (< 13500 chars), got ${prompt.length}`);
     assert.doesNotMatch(prompt, /optionally generate visual/i);
     assert.doesNotMatch(prompt, /openmotion_generate_asset/);
     assert.doesNotMatch(prompt, /keep game assets inline in index\.html/i);
@@ -2737,7 +2745,11 @@ test('Codex and Claude Super Agent prompts share unified gameAssetInstructions w
     assert.match(prompt, /Publish → WeChat Mini Game panel/);
     assert.doesNotMatch(prompt, /panel shows only progress/i);
     assert.doesNotMatch(prompt, /key-file chooser and the preview QR under your message/i);
+    assert.match(prompt, /wait_all/);
+    assert.match(prompt, /GENERATION_TIMED_OUT/);
+    assert.match(prompt, /paidGenerationPolicy/);
   }
+  assert.match(SUPER_AGENT_INSTRUCTIONS, /yield_time_ms/);
 });
 
 test('SuperAgentConversations steers active turns while preserving threadId and drains queued items afterwards', context => fixture(async store => {

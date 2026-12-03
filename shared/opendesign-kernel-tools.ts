@@ -60,13 +60,14 @@ const compactGameInput = obj({
   key: { type: 'string', maxLength: 32 },
   event: { enum: ['down', 'up', 'press', 'move', 'click'] },
   x: { type: 'number', minimum: 0, maximum: 1280 },
-  y: { type: 'number', minimum: 0, maximum: 720 },
+  y: { type: 'number', minimum: 0, maximum: 1280 },
   selector: { type: 'string', maxLength: 80 },
   button: { enum: ['left', 'middle', 'right'] },
   ms: { type: 'integer', minimum: 0, maximum: 10000 },
   label: { type: 'string', maxLength: 40 },
   count: { type: 'integer', minimum: 2, maximum: 6 },
   intervalMs: { type: 'integer', minimum: 50, maximum: 500 },
+  repeat: { type: 'integer', minimum: 1, maximum: 20 },
   action: { type: 'object', additionalProperties: true },
 }, ['type']);
 
@@ -199,12 +200,12 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_verify',
     title: 'OpenDesign · Verify',
     description:
-      'Run read-only project verification with explicit studio and projectId: Game validate (static/CSP/logic checks), playtest (headless Chrome with scripted inputs, invariants, screenshots), simulate (deterministic logic.js); Motion lint/info; Design check. Does not publish or alter user browsers.',
+      'Run read-only verification with explicit studio and projectId: Game validate/playtest/simulate; Motion lint/info; Design check (static) or verify (isolated headless Chromium overflow/console/broken-image/steps/contactSheetPath + deck .pptx audit).',
     inputSchema: obj(
       {
         studio: studioEnum,
         projectId: idStr,
-        verifier: { enum: ['validate', 'playtest', 'simulate', 'lint', 'info', 'check'] },
+        verifier: { enum: ['validate', 'playtest', 'simulate', 'lint', 'info', 'check', 'verify'] },
         clients: { type: 'integer', minimum: 1, maximum: 4 },
         players: { type: 'integer', minimum: 1, maximum: 4 },
         durationMs: { type: 'integer', minimum: 0, maximum: 60000 },
@@ -219,6 +220,29 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
             { type: 'array', maxItems: 1000, items: { anyOf: [compactGameInput, compactSimStep, { enum: ['idle', 'reference'] }, { type: 'array', maxItems: 1000, items: { anyOf: [compactGameInput, compactSimStep] } }] } },
           ],
         },
+        entry: relPath,
+        viewports: {
+          type: 'array',
+          maxItems: 6,
+          items: obj({ width: { type: 'integer' }, height: { type: 'integer' }, label: { type: 'string' } }, ['width', 'height']),
+        },
+        steps: {
+          type: 'array',
+          maxItems: 40,
+          items: obj({
+            type: { enum: ['click', 'fill', 'select', 'wait', 'assertSelector', 'assertNoOverflow'] },
+            selector: { type: 'string' },
+            value: { type: 'string' },
+            ms: { type: 'integer' },
+            textContains: { type: 'string' },
+            visible: { type: 'boolean' },
+            minCount: { type: 'integer' },
+            viewport: { type: 'string' },
+            label: { type: 'string' },
+          }, ['type']),
+        },
+        checkExportedPptx: { type: 'boolean' },
+        exportId: uuid,
         params: { type: 'object', additionalProperties: true },
       },
       ['studio', 'projectId', 'verifier'],
@@ -394,11 +418,20 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_job_read',
     title: 'OpenDesign · Job Read',
     description:
-      'Read-only async job listing and 55s long-polling across multimodal generation and Motion export jobs. Tool-level readOnlyHint=true ensures approval-free polling on external MCP hosts. Use opendesign_job_write for cancel, retry_save, or resume.',
+      'Read-only async job listing and status polling across multimodal generation and Motion export jobs, plus batch wait_all for multimodal generation jobs only (up to 20 jobIds, waitMs default 120000 max 180000, mode all|any; use status for Motion exports). Tool-level readOnlyHint=true ensures approval-free polling. Use opendesign_job_write for cancel, retry_save, or resume.',
     inputSchema: obj(
       {
-        action: { enum: ['list', 'status'] },
+        action: { enum: ['list', 'status', 'wait_all'] },
         jobId: idStr,
+        jobIds: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 20,
+          items: idStr,
+          description: 'Multimodal generation job IDs for action=wait_all (use action=status for Motion exports).',
+        },
+        waitMs: { type: 'integer', minimum: 0, maximum: 180000 },
+        mode: { enum: ['all', 'any'] },
         requestId: reqId,
         projectId: idStr,
         studio: studioEnum,
