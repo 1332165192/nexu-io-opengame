@@ -17,7 +17,7 @@ import { createTracker } from '../tracking/core.ts';
 import { omEvents } from '../tracking/events.ts';
 import { cloudSpatialCatalog, productionApi } from '../gateway/opendesign.ts';
 import { gatewayFor } from '../gateway/service.ts';
-import { clearOpenDesign3dDiscoveryCache, discoverOpenDesign3d, discoverOpenDesignSpatial, normalizeTripoAnimation } from '../gateway/opendesign-3d.ts';
+import { clearOpenDesign3dDiscoveryCache, discoverOpenDesign3d, discoverOpenDesignSpatial, discoverOpenDesignWorld, normalizeTripoAnimation } from '../gateway/opendesign-3d.ts';
 import { sortModelsWithinProviders } from '../shared/opendesign-models.ts';
 import {
   capabilityRun,
@@ -4372,6 +4372,7 @@ test('paid spatial checkpoints recover across dual-provider empty account catalo
     let cloudCatalogEmpty = false;
     let replacementOnlyCatalog = false;
     let splitNonDefaultCloudCatalog = false;
+    let includeAccountRefreshedModels = false;
     let failTaskId: string | null = null;
     const submitted3d: Array<{ auth: string | null; body: any }> = [];
     const submittedWorld: Array<{ auth: string | null; body: any }> = [];
@@ -4393,6 +4394,12 @@ test('paid spatial checkpoints recover across dual-provider empty account catalo
               ? [
                   { model: 'tripo-3.0', kind: '3d_generations', capabilities: {} },
                   { model: 'worldlabs-atlas', kind: 'world_generations', capabilities: {} },
+                  ...(includeAccountRefreshedModels
+                    ? [
+                        { model: 'acct-refreshed-3d', kind: '3d_generations', capabilities: {} },
+                        { model: 'acct-refreshed-world', kind: 'world_generations', capabilities: {} },
+                      ]
+                    : []),
                 ]
               : [
                   { model: 'cloud-custom-3d', kind: '3d_generations', capabilities: {} },
@@ -4743,6 +4750,70 @@ test('paid spatial checkpoints recover across dual-provider empty account catalo
       assert.equal(legacyCloudResumedWorld.result.taskId, 'dual_world_cloud_nondefault');
       assert.equal(polledAuthByTask.get('dual_world_cloud_nondefault'), 'Bearer od-cloud-backup-key');
       assert.equal(submittedWorld.length, 1, 'pre-upgrade secondary-provider world resume must not re-submit');
+
+      // 5) Provider-specific cache misses original non-default model while refreshed unfiltered discovery includes it
+      clearOpenDesign3dDiscoveryCache();
+      includeAccountRefreshedModels = false;
+      await discoverOpenDesign3d(store, false, 'account');
+      await discoverOpenDesignWorld(store, false, 'account');
+      includeAccountRefreshedModels = true;
+      await discoverOpenDesign3d(store, true);
+      await discoverOpenDesignWorld(store, true);
+
+      const legacyRefreshed3dFp = createHash('sha256').update(legacyStableJson({
+        domain: '3d',
+        provider: 'account',
+        modelId: 'acct-refreshed-3d',
+        operation: 'text_to_model',
+        prompt: 'Legacy cache split 3D',
+        references: [],
+        options: { operation: 'auto', quality: 'hero-balanced', rigPreset: 'none' },
+        parameters: { slim: false },
+      })).digest('hex');
+      await writeFile(
+        path.join(reqDir, `spatial-3d-${assetHash('legacy-cache-split-3d')}.json`),
+        JSON.stringify({ inputFingerprint: legacyRefreshed3dFp, baseTaskId: 'dual_3d_cache_split' }),
+      );
+
+      const legacyRefreshedWorldFp = createHash('sha256').update(legacyStableJson({
+        domain: 'world',
+        provider: 'account',
+        modelId: 'acct-refreshed-world',
+        operation: 'atlasTextToImage',
+        prompt: 'Legacy cache split world',
+        references: [],
+        options: { operation: 'auto' },
+        parameters: {},
+      })).digest('hex');
+      await writeFile(
+        path.join(reqDir, `spatial-world-${assetHash('legacy-cache-split-world')}.json`),
+        JSON.stringify({ inputFingerprint: legacyRefreshedWorldFp, worldTaskId: 'dual_world_cache_split' }),
+      );
+
+      const legacySplitResumed3d = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'legacy-cache-split-3d',
+        capabilityId: '3d-asset',
+        prompt: 'Legacy cache split 3D',
+        parameters: { slim: false },
+      });
+      assert.equal(legacySplitResumed3d.result.provider, 'account');
+      assert.equal(legacySplitResumed3d.result.model, 'acct-refreshed-3d');
+      assert.equal(legacySplitResumed3d.result.taskId, 'dual_3d_cache_split');
+      assert.equal(polledAuthByTask.get('dual_3d_cache_split'), 'Bearer acct-paid-control');
+      assert.equal(submitted3d.length, 1, 'cache-split 3D resume must not re-submit');
+
+      const legacySplitResumedWorld = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'legacy-cache-split-world',
+        capabilityId: '3d-world',
+        prompt: 'Legacy cache split world',
+      });
+      assert.equal(legacySplitResumedWorld.result.provider, 'account');
+      assert.equal(legacySplitResumedWorld.result.model, 'acct-refreshed-world');
+      assert.equal(legacySplitResumedWorld.result.taskId, 'dual_world_cache_split');
+      assert.equal(polledAuthByTask.get('dual_world_cache_split'), 'Bearer acct-paid-control');
+      assert.equal(submittedWorld.length, 1, 'cache-split world resume must not re-submit');
     } finally {
       clearOpenDesign3dDiscoveryCache();
       await gateway.close();

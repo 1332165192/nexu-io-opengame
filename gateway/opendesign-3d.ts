@@ -1865,7 +1865,21 @@ async function resolveEndpointForSpatialRun(
 
   const liveConfig = await resolveSpatialEndpoint(store, domain, false, requestedProvider);
   if (liveConfig) {
-    return { endpoint: liveConfig };
+    const legacyMatchedModelId = hasSubmittedTask
+      && !checkpoint.origin
+      && !checkpoint.credentialFingerprint
+      && checkpoint.inputFingerprint
+      && matchLegacyModelForProvider
+      && resumeCandidates?.some(c =>
+        c.provider === liveConfig.provider
+        && c.baseUrl === liveConfig.baseUrl
+        && c.key === liveConfig.apiKey)
+      ? matchLegacyModelForProvider(liveConfig.provider, liveConfig.models)
+      : undefined;
+    return {
+      endpoint: liveConfig,
+      ...(legacyMatchedModelId ? { legacyMatchedModelId } : {}),
+    };
   }
   if (!hasSubmittedTask) return null;
   const fallback = resumeCandidates?.[0];
