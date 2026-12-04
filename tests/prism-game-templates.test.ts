@@ -201,6 +201,85 @@ test('a failed publication keeps the active game available to warm and restarted
   assert.deepEqual(JSON.parse(await readFile(index, 'utf8')), []);
 });
 
+test('hosted card refresh retries a partial build without a new publication or an archive download', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'prism-card-retry-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const origin = 'https://files.example.test';
+  t.mock.property(process, 'env', { ...process.env, APP_PRISM_INTERNAL_ORIGIN: '' });
+  const file = '/files/' + 'a'.repeat(64);
+  const card = { id: 'legacy', name: 'Demo', summary: 'Play', controls: 'Tap' };
+  const legacyFile = prismPublicOrigin('dev') + file;
+  const games = [{ ...card, creationPrompt: legacyFile }, { ...card, id: 'retry', source: origin + file },
+    { ...card, id: 'play-only', source: 'https://example.test/game', creationPrompt: legacyFile, url: legacyFile }];
+  const pub = { resourceId: 'b298833a-6acd-4353-8244-1b9353648f67', environment: 'dev', channel: 'default',
+    publicationId: '00000000-0000-4000-8000-000000000001', defaultLocale: 'en', content: { en: { pageId: 'templates.game', games } } };
+  let now = Date.now(), probes = 0, catalogs = 0;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.endsWith('/manifest.json')) { probes++; return Response.json({ ...pub, mainUrl: 'versions/v1/main.json' }); }
+    assert.ok(url.endsWith('/main.json'));
+    catalogs++;
+    return Response.json(pub);
+  });
+  const read = () => getPrismGameRelease('dev', root, true);
+  const partial = await read();
+  assert.deepEqual([...partial.cards!.keys()], ['legacy']);
+  assert.deepEqual(partial.issues.map(issue => issue.id), ['retry', 'play-only']);
+  process.env.APP_PRISM_INTERNAL_ORIGIN = origin;
+  now += 14_999;
+  assert.strictEqual(await read(), partial);
+  assert.equal(probes, 1);
+  now++;
+  for (let i = 0; !(await read()).cards!.has('retry'); i++) {
+    assert.ok(i < 200, 'the failed card should recover on the first retry');
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  const recovered = await read();
+  assert.deepEqual(recovered.issues.map(issue => issue.id), ['play-only']);
+  now += 30_000;
+  assert.strictEqual(await read(), recovered);
+  assert.deepEqual(JSON.parse(await readFile(path.join(root, 'dev/active-games.json'), 'utf8')), ['legacy', 'retry']);
+  assert.equal(probes, 2);
+  assert.equal(catalogs, 1);
+});
+
+test('a failed hosted card build preserves the shared catalog for warm and cold workers until a withdrawal', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'prism-card-failure-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const origin = 'https://files.example.test';
+  t.mock.property(process, 'env', { ...process.env, APP_PRISM_INTERNAL_ORIGIN: origin });
+  const card = { id: 'demo', name: 'Demo', summary: 'Play', controls: 'Tap', source: origin + '/files/' + 'a'.repeat(64) };
+  const page = { pageId: 'templates.game', games: [card] };
+  const pub = { resourceId: 'b298833a-6acd-4353-8244-1b9353648f67', environment: 'dev', channel: 'default',
+    publicationId: '00000000-0000-4000-8000-000000000001', defaultLocale: 'en', content: { en: page } };
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.endsWith('/manifest.json')) return Response.json({ ...pub, mainUrl: 'versions/current/main.json' });
+    assert.ok(url.endsWith('/main.json'));
+    return Response.json(pub);
+  });
+  const sync = (previous?: Awaited<ReturnType<typeof syncPrismGameTemplates>>) => syncPrismGameTemplates('dev', root, previous, true);
+  const first = await sync();
+  const dir = path.join(root, 'dev');
+  const files = [path.join(dir, 'publication.json'), path.join(dir, 'active-games.json'), path.join(dir, first.publicationId, 'listed-games.json')];
+  const inodes = () => Promise.all(files.map(async file => (await stat(file)).ino));
+  const before = await inodes();
+  pub.publicationId = '00000000-0000-4000-8000-000000000002';
+  card.source = '';
+  for (const active of [await sync(first), await sync()]) {
+    assert.equal(active.publicationId, first.publicationId);
+    assert.equal(active.cards?.get('demo')?.title, 'Demo');
+    assert.deepEqual(active.issues.map(issue => issue.id), ['demo']);
+  }
+  assert.deepEqual(await inodes(), before);
+  await assert.rejects(readFile(path.join(dir, pub.publicationId, 'listed-games.json')), { code: 'ENOENT' });
+  page.games = [{ ...card, id: 'replacement' }];
+  pub.publicationId = '00000000-0000-4000-8000-000000000003';
+  const withdrawn = await sync(first);
+  assert.equal(withdrawn.publicationId, pub.publicationId);
+  assert.equal(withdrawn.cards?.size, 0);
+  assert.deepEqual(JSON.parse(await readFile(files[1], 'utf8')), []);
+});
+
 test('cached Prism cards expose Brazilian Portuguese under the Studio locale', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'prism-game-locale-'));
   t.after(() => rm(root, { recursive: true, force: true }));

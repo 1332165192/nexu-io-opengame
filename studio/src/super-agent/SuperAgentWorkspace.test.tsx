@@ -4925,7 +4925,7 @@ it('copies the opened Prism trial immediately and sends later edits to that copy
     if (url === '/cloud-api/games') return Response.json({ games: [catalogCard, copy], templateSource: 'prism' });
     if (url.startsWith('/cloud-api/games?')) return Response.json({ games: [catalogCard], counts: { all: 1 }, total: 1, nextOffset: null });
     if (url === `/cloud-api/games/${card.id}/card`) return Response.json(catalogCard);
-    if (url === `/cloud-api/games/${card.id}/card?templatePublicationId=${firstGamePublication}`) return Response.json(card);
+    if (url === `/cloud-api/games/${card.id}/card?templatePublicationId=${firstGamePublication}&details=play`) return Response.json(card);
     if (url === `/cloud-api/games/${copy.id}/card`) return Response.json(copy);
     if (url === `/cloud-api/games/${card.id}/remix`) {
       requests.push(JSON.parse(String(init?.body)));

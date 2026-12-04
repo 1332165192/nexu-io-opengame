@@ -1436,7 +1436,7 @@ function GameProjectArtifactView({
     }
     let cancelled = false;
     let revoked: string | null = null;
-    void gameApi.lookup(projectId, trialPublication)
+    void gameApi.lookup(projectId, trialPublication, true)
       .then(found => {
         if (cancelled) return;
         const trailerUrl = found?.trailer?.status === 'ready' && found.trailer.videoUrl

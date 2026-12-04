@@ -71,7 +71,7 @@ import { CLOUD_P1_FEATURES } from '../../shared/cloud-features.ts';
 import type { CloudDataOwner } from '../../shared/cloud-data-dir.ts';
 import { communityGames } from '../../shared/community-games.ts';
 import { gameGalleryPage } from '../../shared/game-gallery.ts';
-import { isGamePublicationId } from '../../shared/prism-game-templates.ts';
+import { cloudPrismGameCacheDir, isGamePublicationId, prismGameCover } from '../../shared/prism-game-templates.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 import {
   AmrIdentityClient,
@@ -3582,13 +3582,19 @@ export function createApiApp(deps: CreateApiAppDeps): {
       throw error;
     }
   });
+  gallery.get('/:id/catalog-cover/:pin', async c => {
+    if (!prismEnvActive) return c.notFound();
+    const cover = await prismGameCover(runtimeEnv.get('prismEnv')!, cloudPrismGameCacheDir(), c.req.param('id'), c.req.param('pin'));
+    if (!cover) return c.notFound();
+    return new Response(new Uint8Array(cover.data), { headers: { 'Content-Type': cover.mime, 'Cache-Control': 'private, no-cache', 'X-Content-Type-Options': 'nosniff' } });
+  });
   gallery.get('/:id/card', optionalGameAuth(authMiddleware), async c => {
     if (c.get('auth')) return toCloudBridge(c);
     c.header('Cache-Control', 'private, no-store');
     const pin = c.req.query('templatePublicationId');
     if (pin !== undefined && !isGamePublicationId(pin)) return c.json({ error: 'Invalid templatePublicationId' }, 400);
     const id = c.req.param('id') ?? '';
-    const card = await templateGames.getCard(id, pin) ?? (pin === undefined ? communityGames.find(game => game.id === id) : undefined);
+    const card = await templateGames.getCard(id, pin, undefined, c.req.query('details') === 'play') ?? (pin === undefined ? communityGames.find(game => game.id === id) : undefined);
     return card ? c.json(card) : c.json({ error: 'Game not found' }, 404);
   });
   app.route('/cloud-api/games', gallery);

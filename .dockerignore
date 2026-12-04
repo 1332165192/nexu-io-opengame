@@ -38,6 +38,7 @@ research
 
 # Prism delivers playable templates. Studio imports these four showcase covers during its build.
 templates/games/**
+!templates/games/*/game.json
 !templates/games/ball-match/cover.webp
 !templates/games/catch-fish/cover.webp
 !templates/games/catch-piggy/cover.webp
