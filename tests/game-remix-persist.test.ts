@@ -284,7 +284,7 @@ test('an owned copy retains its selection on reopen, publishes its edited packag
       skins: [{ id: 'original', name: 'Day', hero: 'assets/car.png', thumb: 'hero.png' },
         { id: 'candy', name: 'Candy', thumb: 'hero.png', heroes: [{ id: 'h', name: 'Roadster', src: 'hero.png' }] }],
       heroAsset: 'car', params: [{ id: 'time', min: 20, max: 200, default: 60, step: 1, label: 'Time' }],
-      themeAi: { enabled: true, parts: [{ asset: 'sky', role: 'sky', file: 'assets/sky.webp' }, { asset: 'car', role: 'hero', file: 'assets/car.png' }] },
+      themeAi: { enabled: true, parts: [{ asset: 'sky', role: 'sky', file: 'assets/sky.webp' }, { asset: 'car', role: 'hero', file: 'assets/car.png', fit: 'cover' }] },
     },
   }));
   const workspace = path.join(root, 'workspace');
@@ -295,6 +295,9 @@ test('an owned copy retains its selection on reopen, publishes its edited packag
   });
   const first = await bundle();
   const firstEntry = first.files.find(file => file.file === 'index.html')!.data.toString();
+  const standalone = runInjectedScriptInSandbox(extractInjectedScript(firstEntry));
+  standalone.triggerDomReady();
+  assert.deepEqual(standalone.postedMessages, [{ type: 'og-asset', name: 'car', src: 'hero.png', fit: 'cover', __omDefault: 1 }]);
   assert.match(firstEntry, /"skinJsonPath":"skins\/candy\/skin.json"/);
   assert.match(firstEntry, /"page":"#fff"/);
   const vfs = firstEntry.indexOf('_om_packs/vfs.js');
@@ -306,7 +309,7 @@ test('an owned copy retains its selection on reopen, publishes its edited packag
   assert.deepEqual(selection, { skinId: 'candy', params: { time: 150 }, heroAsset: 'car', hero: 'hero.png' });
   const input = { skinId: 'original', themeId: 'ai-night', params: { time: 100 }, images: { car: TINY_PNG_DATA_URL, sky: SECOND_PNG_DATA_URL } };
   const saved = (await reopened.updateRemixState(game.id, input)).remixState!;
-  assert.equal(saved.assets!.car.fit, 'contain');
+  assert.equal(saved.assets!.car.fit, 'cover');
   assert.equal(saved.assets!.sky.fit, 'cover');
   const second = await bundle();
   assert.notEqual(second.contentFingerprint, first.contentFingerprint);

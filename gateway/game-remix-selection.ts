@@ -92,10 +92,11 @@ async function preloadSkin(files: RemixFiles, spec: GameRemixSpec, skin: GameRem
       assetSourcePaths[part.asset] = [part.file, 'skins/' + skin.id + '/' + part.file];
     }
   }
+  const preload: GameRemixPreload = { assetSourcePaths };
   if (spec.heroAsset) {
     assetSourcePaths[spec.heroAsset] = [...(assetSourcePaths[spec.heroAsset] ?? []), ...spec.skins.flatMap(item => item.hero ? [item.hero] : [])];
+    preload.heroFit = partFit(spec.themeAi?.parts.find(part => part.asset === spec.heroAsset));
   }
-  const preload: GameRemixPreload = { assetSourcePaths };
   if (skin !== spec.skins[0]) {
     const skinJsonPath = 'skins/' + skin.id + '/skin.json';
     const bytes = await readOptional(files, skinJsonPath);

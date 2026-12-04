@@ -100,6 +100,8 @@ export type RemixRuntimeOverrides = {
 };
 
 export type GameRemixPreload = {
+  /** Fit of the template's hero slot when replaying an explicit hero selection. */
+  heroFit?: RemixRuntimeAsset['fit'];
   /** Game-relative path of the active skin JSON (e.g. `skins/candy/skin.json`). */
   skinJsonPath?: string;
   /** Compact serialized JSON string of the active skin JSON, served immediately to `fetch()`. */
@@ -153,7 +155,10 @@ function buildImageRewriteMap(
 }
 
 /** Computes the runtime query defaults and `og-asset` overrides for a persisted remix state. */
-export function resolveRemixRuntimeOverrides(raw: GameRemixState | null | undefined): RemixRuntimeOverrides | null {
+export function resolveRemixRuntimeOverrides(
+  raw: GameRemixState | null | undefined,
+  heroFit?: RemixRuntimeAsset['fit'],
+): RemixRuntimeOverrides | null {
   const state = normalizePersistedRemixState(raw);
   if (!state) return null;
 
@@ -177,7 +182,7 @@ export function resolveRemixRuntimeOverrides(raw: GameRemixState | null | undefi
     }
   }
   if (state.hero && state.heroAsset) {
-    assets.push({ name: state.heroAsset, src: state.hero });
+    assets.push({ name: state.heroAsset, src: state.hero, ...(heroFit ? { fit: heroFit } : {}) });
   }
 
   if (Object.keys(query).length === 0 && assets.length === 0) return null;
@@ -207,7 +212,7 @@ export function injectGameRemixStateHtml(
   preload?: GameRemixPreload,
 ): string {
   if (!html || /<script\b[^>]*\bdata-om-remix-defaults\b/i.test(html)) return html;
-  const overrides = resolveRemixRuntimeOverrides(state);
+  const overrides = resolveRemixRuntimeOverrides(state, preload?.heroFit);
   if (!overrides) return html;
 
   const skinCss = sanitizeSkinCss(preload?.skinCss);
