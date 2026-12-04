@@ -14,7 +14,7 @@ import type { WebPublishOptimizationSummary, WebPublishTargetKind } from '../sha
 import { WorkspaceStore } from '../workspace.ts';
 import { AssetLibrary } from './asset-library.ts';
 import { loadGameRemixPreload } from './game-remix-preload.ts';
-import { optimizeGamePublishBundle } from './game-publish-bundler.ts';
+import { optimizeGamePublishBundle, type GamePublishBundleMode } from './game-publish-bundler.ts';
 import { optimizeGlbTexturesForPublish, transcodeRasterToWebp } from './glb-optimize.ts';
 
 export const MAX_PUBLISH_FILES = 500;
@@ -522,8 +522,10 @@ export async function buildPublishBundle(input: {
   title?: string;
   description?: string;
   coverImage?: string;
+  bundleMode?: GamePublishBundleMode;
 }): Promise<PublishBundle> {
   const maxBytes = input.maxBytes ?? MAX_PUBLISH_BYTES;
+  const bundleMode = input.bundleMode ?? 'default';
   const product = currentProductId();
   const gameMeta: LocalGameMetadata = input.kind === 'game' && input.virtualEntryHtml === undefined
     ? await readLocalGameMetadata(input.sourcePath)
@@ -537,6 +539,7 @@ export async function buildPublishBundle(input: {
         path.resolve(input.sourcePath),
         input.entryPath,
         maxBytes,
+        bundleMode,
         product,
         input.title ?? '',
         input.description ?? '',
@@ -752,6 +755,7 @@ export async function buildPublishBundle(input: {
       optimizedRasterCount,
       maxFiles: MAX_PUBLISH_FILES,
       maxBytes,
+      bundleMode,
     });
     finalFiles = optResult.files;
     totalBytes = optResult.totalBytes;
@@ -759,7 +763,7 @@ export async function buildPublishBundle(input: {
     optimization = optResult.optimization;
     extraAdvisories = optResult.advisories;
 
-    if (finalFiles.length > MAX_PUBLISH_FILES) {
+    if (bundleMode === 'default' && finalFiles.length > MAX_PUBLISH_FILES) {
       throw new Error(`INVALID_ARGUMENT: Publication exceeds ${MAX_PUBLISH_FILES} files limit`);
     }
     if (totalBytes > maxBytes) {
@@ -767,7 +771,7 @@ export async function buildPublishBundle(input: {
     }
   }
 
-  if (input.kind === 'game') {
+  if (input.kind === 'game' && bundleMode === 'default') {
 
     // Open Graph and Twitter Card unfurlers require absolute HTTPS image URLs.
     // Relative local cover paths have no stable public origin at bundle time, so fall back to the default card image.

@@ -351,7 +351,7 @@ describe('gamePackage', () => {
     expect(fixture.reads).not.toContain('client.js');
   });
 
-  it.each(['itch', 'douyin', 'xiaohongshu'] as const)('preserves the %s directory ZIP path and original module imports', async target => {
+  it.each(['itch', 'douyin'] as const)('preserves the %s directory ZIP path and original module imports', async target => {
     const fixture = moduleFixture();
     fixture.files['client.js'] = fixture.files['client.js?v=1'];
     delete fixture.files['client.js?v=1'];
@@ -365,6 +365,49 @@ describe('gamePackage', () => {
     expect(entries.get('client.js')!.text).toBe(fixture.files['client.js']);
     expect(entries.get('logic.js')!.text).toBe(fixture.files['logic.js']);
     expect([...entries.keys()].some(name => /^module-\d+/.test(name))).toBe(false);
+  });
+
+  it('requests ?bundle=es2017 and enforces Xiaohongshu AST, CSP, Chrome 61 RegExp, extension whitelist, and text budget checks', async () => {
+    const seenUrls: string[] = [];
+    const badZip = zipStore([
+      {
+        name: 'index.html',
+        data: '<!DOCTYPE html><html><head><meta property="og:image" content="https://cdn.example.com/og.png"></head><body><button onclick="go()">Go</button><script src="./main.js"></script></body></html>',
+      },
+      {
+        name: 'main.js',
+        data: 'const re = /(?<=a)b/; const x = eval("1+1"); fetch("https://api.example.com/x");',
+      },
+      {
+        name: 'sfx.wav',
+        data: new Uint8Array([82, 73, 70, 70]),
+      },
+    ]);
+    const fetcher: typeof fetch = async input => {
+      const url = String(input);
+      seenUrls.push(url);
+      if (url.endsWith('/export?bundle=es2017')) {
+        return new Response(badZip, { headers: { 'content-type': 'application/zip' } });
+      }
+      if (url.endsWith('/files')) {
+        return new Response(JSON.stringify({ files: [{ path: 'index.html' }, { path: 'main.js' }, { path: 'sfx.wav' }] }));
+      }
+      return new Response('', { status: 404 });
+    };
+    const pkg = await buildPlatformPackage('xhs-bad', 'xiaohongshu', 'demo', fetcher);
+    expect(seenUrls).toContain('/motion-api/games/xhs-bad/export?bundle=es2017');
+    expect(pkg.checks.find(c => c.label === 'ES2017')?.tone).toBe('fail');
+    expect(pkg.checks.find(c => c.label === 'Inline event handlers')?.tone).toBe('fail');
+    expect(pkg.checks.find(c => c.label === 'Dynamic code')?.tone).toBe('fail');
+    expect(pkg.checks.find(c => c.label === 'Unsupported files')).toMatchObject({
+      tone: 'fail',
+      vars: { files: 'sfx.wav' },
+    });
+    expect(pkg.checks.find(c => c.label === 'External resources')).toMatchObject({
+      tone: 'fail',
+      vars: { hosts: expect.stringContaining('cdn.example.com') },
+    });
+    expect(pkg.checks.find(c => c.label === 'External resources')?.vars?.hosts).toContain('api.example.com');
   });
 
   it('keeps resource inlining in classic scripts, styles and JSON script data', async () => {

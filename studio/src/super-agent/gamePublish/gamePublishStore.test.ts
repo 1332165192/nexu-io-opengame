@@ -1099,4 +1099,29 @@ describe('gamePublishStore', () => {
       account_state: 'signed_in',
     });
   });
+
+  it('routes Xiaohongshu Agent help to the Kernel v2 xiaohongshu workflow without browser-script or legacy tool references', () => {
+    resetGamePublishStore();
+    handoff.mockClear();
+    gamePublishActions.open({
+      artifactId: 'game:xhs-help',
+      chatId: 'chat-xhs',
+      gameId: 'xhs-help',
+      gameTitle: '星际冲刺',
+      orientation: 'portrait',
+    });
+    gamePublishActions.choose('game:xhs-help', 'xiaohongshu');
+    gamePublishActions.askAgentForHelp('game:xhs-help');
+
+    expect(handoff).toHaveBeenCalledTimes(1);
+    const payload = handoff.mock.calls[0]![0] as { hiddenInstructions: string; mode: string; existingChatId?: string };
+    expect(payload.mode).toBe('game');
+    expect(payload.existingChatId).toBe('chat-xhs');
+    expect(payload.hiddenInstructions).toContain('opendesign://workflow/game/xiaohongshu');
+    expect(payload.hiddenInstructions).toContain('opendesign_catalog(kind="workflows", action="get", id="game/xiaohongshu")');
+    expect(payload.hiddenInstructions).toContain('/export?bundle=es2017');
+    expect(payload.hiddenInstructions).toContain('不需要权限');
+    expect(payload.hiddenInstructions).not.toContain('publish-portal.mjs');
+    expect(payload.hiddenInstructions).not.toMatch(/\bopenmotion_[a-z_]+/);
+  });
 });
