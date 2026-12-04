@@ -328,6 +328,7 @@ function fetchPreviewOrigin(
   id: string,
   options?: {
     warm?: boolean;
+    cacheVersion?: string;
     rev?: string;
     kind?: PreviewUrlKind;
     templatePublicationId?: string;
@@ -338,7 +339,8 @@ function fetchPreviewOrigin(
   const rev = options?.rev?.trim() || undefined;
   const kind = options?.kind;
   const templatePublicationId = options?.templatePublicationId?.trim() || undefined;
-  const key = previewCacheKey(id, rev, kind, templatePublicationId);
+  const baseKey = previewCacheKey(id, rev, kind, templatePublicationId);
+  const key = options?.cacheVersion ? baseKey + '\0' + options.cacheVersion : baseKey;
   if (options?.forceRefresh) {
     previewOriginCache.delete(key);
     previewOriginPending.delete(key);
@@ -428,6 +430,7 @@ export async function resolveGameFrameUrl(
   path: string,
   options?: {
     rev?: string;
+    cacheVersion?: string;
     kind?: PreviewUrlKind;
     templatePublicationId?: string;
     forceRefresh?: boolean;
@@ -435,7 +438,7 @@ export async function resolveGameFrameUrl(
     revision?: string;
   },
 ) {
-  if (options?.revision && getCachedCloudDisklessMode()) {
+  if (options?.revision && isCloudPreviewRequest()) {
     const original = new URL(path, window.location.href);
     const result = await motionApi<{ url: string; revision: string }>(
       `/games/${encodeURIComponent(id)}/preview-url?revision=${encodeURIComponent(options.revision)}&kind=project`,
@@ -453,6 +456,7 @@ export async function resolveGameFrameUrl(
     const templatePublicationId = options?.templatePublicationId?.trim() || extractPublicationFromPath(path);
     const originHref = await fetchPreviewOrigin(id, {
       rev,
+      cacheVersion: options?.cacheVersion,
       kind: options?.kind,
       templatePublicationId,
       forceRefresh: options?.forceRefresh,

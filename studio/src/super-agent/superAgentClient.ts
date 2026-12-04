@@ -172,7 +172,8 @@ async function saRequest<T>(path: string, method = 'GET', body?: unknown, signal
     data = { error: text };
   }
   if (!response.ok) {
-    throw new Error(typeof data?.error === 'string' ? data.error : `Request failed (${response.status})`);
+    const error = new Error(typeof data?.error === 'string' ? data.error : `Request failed (${response.status})`);
+    throw Object.assign(error, { status: response.status, ...(typeof data?.code === 'string' ? { code: data.code } : {}) });
   }
   return data as T;
 }

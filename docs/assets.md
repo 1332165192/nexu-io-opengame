@@ -40,6 +40,8 @@ The browser upload endpoint is `POST /motion-api/assets/upload?requestId=...` wi
 
 ## Finding free game assets
 
+In hosted Game Studio, open **Game asset catalog** in a conversation’s preview pane. Opening the catalog and acquiring files use the signed-in user’s conversation workspace on the API’s persistent data disk. Search requires outbound HTTPS from the API to `3d.shep.bot`. Downloads also require access to the selected asset provider.
+
 Ask an Agent connected to Studio to open a model search in the conversation's right pane. The `openmotion_asset_manage` action `browse_models` takes the target `conversationId` and an optional `query`, such as `wooden chair`. An Agent can also call `search_models` to inspect candidates before opening the catalog. Results come from the [3D Asset Server](https://github.com/arielshad/3d-asset-server). Check the original source and item license when choosing a model.
 
 Pass `dimension: "2d"` to search for sprites, tiles and UI art, or `dimension: "3d"` for models. Existing calls default to 3D. Studio searches free listings from the aggregator's indexed providers and displays results with a supported source page and thumbnail. Examples include Poly Haven, BlenderKit and OpenGameArt. Clearing a search returns to a selection drawn from several topics. Use the action on each listing to see whether it supports direct acquisition or links to the provider for download. Each model's own license governs reuse.

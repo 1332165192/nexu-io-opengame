@@ -49,6 +49,7 @@ const cloudAccountAndGatewayMessages = [
   'Token copied',
   'Could not copy token',
   'Could not sync models',
+  'This model is no longer available. Choose another model.',
   'Workspace admin permission is required to change default models.',
 ];
 

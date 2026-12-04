@@ -39,7 +39,9 @@ test('HTTP and MCP share replayable cursors covering clipped provider windows an
     assert.equal(first.models.length, 24);
     assert.ok(first.nextCursor);
     fail = true;
-    await assert.rejects(searchModels('clipped', '3d', first.nextCursor), /unavailable/);
+    const unavailable = await local(`${path}&cursor=${encodeURIComponent(first.nextCursor)}`);
+    assert.equal(unavailable.status, 503);
+    assert.match((await unavailable.json()).error, /unavailable/);
     fail = false;
     const { token } = await gateway.tokenStore.create('read', 'read', `${origin}/mcp`);
     const mcp = await (await local(`${origin}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

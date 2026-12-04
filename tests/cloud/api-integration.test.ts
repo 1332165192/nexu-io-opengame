@@ -4184,6 +4184,19 @@ describe('Cloud API Entrypoint — Cloud game play isolated preview gate', () =>
     }
   });
 
+  it('requires authentication for the game asset catalog before bridging search, open and acquire', async () => {
+    const { app } = createApiFixture({ config: { AUTH_MODE: 'oidc', APP_PUBLIC_ORIGIN: MAIN_ORIGIN } });
+    for (const prefix of ['/cloud-api', '/motion-api']) {
+      for (const action of ['search', 'open', 'acquire']) {
+        const response = await app.request(`${MAIN_ORIGIN}${prefix}/model-catalog/${action}`, {
+          method: action === 'search' ? 'GET' : 'POST',
+          headers: { origin: MAIN_ORIGIN },
+        });
+        assert.equal(response.status, 401, `${prefix}/model-catalog/${action}`);
+      }
+    }
+  });
+
   it('degrades an expired session cookie to guest on public play in OIDC mode without swallowing a bad workspace header', async () => {
     const fixture = createApiFixture({
       config: {
