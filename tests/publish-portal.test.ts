@@ -242,7 +242,9 @@ test('publish-portal.mjs exposes zero-login preview URLs and platform authHint m
     assert.equal(help.json.portals['mintegral-preview'], 'https://www.playturbo.com/review');
     assert.equal(help.json.portals['applovin-preview'], 'https://p.applov.in/playablePreview?create=1');
     assert.equal(help.json.portals['google-ads-preview'], 'https://h5validator.appspot.com/adwords/asset');
+    assert.equal(help.json.portals.moloco, 'https://portal.moloco.cloud/');
     assert.ok(help.json.usage.some((line: string) => line.includes('--register')));
+    assert.ok(help.json.usage.some((line: string) => line.includes('--url-contains')));
 
     const gdLogin = await runPortal(['open', 'gamedistribution', `http://127.0.0.1:${port}/login`], env);
     assert.equal(gdLogin.code, 0);
@@ -296,6 +298,12 @@ test('publish-portal.mjs supports MUI opacity:0 radios/checkboxes, role=combobox
       <span>Mobile support</span>
     </label>
 
+    <div class="field-group">
+      <label>Description</label>
+      <div id="quill-desc" class="ql-editor ql-blank" contenteditable="true"><p><br></p></div>
+    </div>
+    <button id="submit-approval" type="button">Submit for approval</button>
+
     <input id="regular-file" type="file" accept="image/*" />
     <input id="dir-upload" type="file" webkitdirectory />
     <div id="upload-log">idle</div>
@@ -303,6 +311,9 @@ test('publish-portal.mjs supports MUI opacity:0 radios/checkboxes, role=combobox
   </div>
   <script>
     let changeEvents = 0;
+    document.getElementById('quill-desc').addEventListener('input', function () {
+      this.classList.toggle('ql-blank', !this.textContent.trim());
+    });
     document.getElementById('dir-upload').addEventListener('change', function (e) {
       changeEvents += 1;
       const count = e.target.files ? e.target.files.length : 0;
@@ -383,6 +394,19 @@ test('publish-portal.mjs supports MUI opacity:0 radios/checkboxes, role=combobox
     assert.equal(uploadedDir.code, 0, JSON.stringify(uploadedDir));
     assert.match(uploadedDir.json.textSummary, /events:1\|files:2\|names:game\.js,index\.html/);
     assert.doesNotMatch(uploadedDir.json.textSummary, /No valid files/, 'must skip synthetic change after React clears el.value');
+
+    // Fill Quill contenteditable rich-text editor directly and verify Submit for approval is hard-blocked
+    const filledQuill = await runPortal([
+      'fill', 'crazygames', '--selector', '#quill-desc',
+      '--value', 'Tap to pop glowing rainbow tiles and build a combo.',
+      '--url-contains', '/submit',
+    ], env);
+    assert.equal(filledQuill.code, 0, JSON.stringify(filledQuill));
+    assert.match(filledQuill.json.textSummary, /Tap to pop glowing rainbow tiles and build a combo\./);
+
+    const blockedApproval = await runPortal(['click', 'crazygames', '--text', 'Submit for approval'], env);
+    assert.equal(blockedApproval.code, 2);
+    assert.equal(blockedApproval.json.code, 'SAFETY_STOP_FINAL_SUBMIT');
   } finally {
     await runPortal(['close', 'crazygames'], env).catch(() => {});
     srv.close();
