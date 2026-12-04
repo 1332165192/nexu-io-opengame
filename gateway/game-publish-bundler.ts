@@ -608,7 +608,7 @@ async function bundleClassicEntryModules(
     }
   }
 
-  if (replacements.size === 0 && !allConverted) {
+  if (replacements.size === 0) {
     return { html, treeShakenModules, minifiedFiles };
   }
 
@@ -621,7 +621,7 @@ async function bundleClassicEntryModules(
     const attrs = match[1] ?? '';
     const type = (readAttr(attrs, 'type') ?? '').trim().toLowerCase();
 
-    if (type === 'importmap' && allConverted) {
+    if (type === 'importmap' && allConverted && replacements.size > 0) {
       parts.push(html.slice(cursor, start));
       cursor = end;
       continue;

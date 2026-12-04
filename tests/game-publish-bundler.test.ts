@@ -649,3 +649,60 @@ test('2D game cloud bundle compresses transparent RGBA PNG sprites to WebP witho
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('classic bundle mode keeps importmap intact when zero module scripts were converted', async () => {
+  clearPublishBundleCache();
+  const root = await mkdtemp(path.join(os.tmpdir(), 'om-bundler-classic-importmap-'));
+  try {
+    const dir = path.join(root, 'game');
+    await mkdir(path.join(dir, 'vendor'), { recursive: true });
+    await writeFile(path.join(dir, 'vendor', 'three.mjs'), 'export const VERSION = "r1";\n');
+    await writeFile(path.join(dir, 'app.js'), 'window.__CLASSIC_OK = true;\n');
+    await writeFile(
+      path.join(dir, 'index.html'),
+      `<!doctype html><html><head>
+        <script type="importmap">{"imports":{"three":"./vendor/three.mjs"}}</script>
+      </head><body>
+        <script src="./app.js"></script>
+      </body></html>`,
+    );
+
+    const bundle = await buildPublishBundle({
+      dataDirectory: path.join(root, 'data'),
+      kind: 'game',
+      targetId: 'classic-no-module-importmap',
+      sourcePath: dir,
+      entryPath: 'index.html',
+      bundleMode: 'classic',
+    });
+
+    const html = bundle.files.find(f => f.file === 'index.html')!.data.toString('utf8');
+    assert.match(html, /<script\s+type="importmap">\s*\{"imports":\{"three":"\.\/vendor\/three\.mjs"\}\}\s*<\/script>/);
+
+    // Conversely, when a module script IS converted cleanly, the importmap is removed.
+    clearPublishBundleCache();
+    await writeFile(
+      path.join(dir, 'index.html'),
+      `<!doctype html><html><head>
+        <script type="importmap">{"imports":{"three":"./vendor/three.mjs"}}</script>
+      </head><body>
+        <script type="module">import { VERSION } from 'three'; window.__MOD_VER = VERSION;</script>
+      </body></html>`,
+    );
+
+    const converted = await buildPublishBundle({
+      dataDirectory: path.join(root, 'data'),
+      kind: 'game',
+      targetId: 'classic-converted-importmap',
+      sourcePath: dir,
+      entryPath: 'index.html',
+      bundleMode: 'classic',
+    });
+    const convertedHtml = converted.files.find(f => f.file === 'index.html')!.data.toString('utf8');
+    assert.doesNotMatch(convertedHtml, /type=["']importmap["']/i);
+    assert.doesNotMatch(convertedHtml, /type=["']module["']/i);
+    assert.ok(convertedHtml.includes('__MOD_VER'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -503,4 +503,230 @@ window.__NESTED_TAG__ = nestedTag;`,
       ),
     ).rejects.toThrow(/Could not export the game \(500\)/);
   });
+
+  it('normalizes URL, Request, and absolute baseURI inputs in the embedded asset-map shim for dynamic import.meta.url loads', async () => {
+    const { games, apiFetch } = await startLiveWorkspace();
+    const created = await games.create({ prompt: 'Dynamic import.meta.url', orientation: 'portrait', playableAd: true, multiplayer: false });
+    const { dir: gameDir } = await games.locate(created.game.id, true);
+    await mkdir(path.join(gameDir, 'assets'), { recursive: true });
+    await writeFile(path.join(gameDir, 'assets/hero.webp'), TINY_WEBP);
+    await writeFile(path.join(gameDir, 'assets/boss.webp'), TINY_WEBP);
+
+    await games.write(created.game.id, [
+      {
+        path: 'index.html',
+        content: '<!DOCTYPE html><html><head><title>MetaUrl</title></head><body><button onclick="window.openStore()">Play</button><script type="module" src="./client.js"></script></body></html>',
+      },
+      {
+        path: 'client.js',
+        content: `export async function runAssetChecks() {
+  const heroName = 'hero';
+  const bossName = 'boss';
+  const heroUrl = new URL('./assets/' + heroName + '.webp', import.meta.url);
+  const bossUrl = new URL('./assets/' + bossName + '.webp', import.meta.url);
+
+  const imgFromUrl = new HTMLImageElement();
+  imgFromUrl.src = heroUrl;
+
+  const imgFromAttr = new HTMLImageElement();
+  imgFromAttr.setAttribute('src', bossUrl);
+
+  const imgFromAbsString = new HTMLImageElement();
+  imgFromAbsString.src = heroUrl.href;
+
+  const resFromUrl = await window.fetch(heroUrl);
+  const resFromRequest = await window.fetch(new Request(bossUrl));
+  const resFromAbsString = await window.fetch(bossUrl.href);
+
+  return {
+    imgFromUrl: imgFromUrl.src,
+    imgFromAttr: imgFromAttr.src,
+    imgFromAbsString: imgFromAbsString.src,
+    urlBytes: Array.from(resFromUrl.body),
+    urlMime: resFromUrl.headers['Content-Type'],
+    reqBytes: Array.from(resFromRequest.body),
+    strBytes: Array.from(resFromAbsString.body),
+  };
+}
+window.__runAssetChecks = runAssetChecks;
+`,
+      },
+    ]);
+
+    const pkg = await buildPlayablePackage(created.game.id, {
+      orientation: 'portrait',
+      ios: 'https://apps.apple.com/app/id3',
+      android: 'https://play.google.com/store/apps/details?id=com.metaurl',
+      buttonText: 'Play',
+      networkName: 'AppLovin',
+      slug: 'meta-url-dynamic',
+    }, apiFetch);
+
+    expect(pkg.checks.filter(c => c.tone === 'fail')).toEqual([]);
+    const html = await pkg.blob.text();
+    const scripts = inlineScriptBodies(html);
+    const assetMapScript = scripts.find(s => s.includes('window.__OM_ASSETS__='));
+    const gameScript = scripts.find(s => s.includes('__runAssetChecks'));
+    expect(assetMapScript).toBeDefined();
+    expect(gameScript).toBeDefined();
+
+    for (const baseURI of [
+      'https://preview.example.com/ads/campaign/index.html',
+      'file:///tmp/playable-creative/index.html',
+    ]) {
+      class FakeImg {
+        private _src = '';
+        get src(): unknown { return this._src; }
+        set src(v: unknown) { this._src = String(v); }
+        setAttribute(name: string, value: unknown) {
+          if (name.toLowerCase() === 'src') this._src = String(value);
+        }
+      }
+      class FakeRequest {
+        url: string;
+        constructor(input: string | URL) {
+          this.url = typeof input === 'string' ? input : input.href;
+        }
+      }
+      const passthroughFetches: string[] = [];
+      const fakeWin: Record<string, unknown> = {
+        fetch: async (input: string | URL | FakeRequest) => {
+          const raw = typeof input === 'string' ? input : 'href' in input ? input.href : input.url;
+          passthroughFetches.push(raw);
+          return { status: 404, headers: { 'Content-Type': 'text/plain' }, body: new Uint8Array() };
+        },
+      };
+      const ctx = vm.createContext({
+        window: fakeWin,
+        document: { baseURI },
+        location: { href: baseURI },
+        URL,
+        Request: FakeRequest,
+        HTMLImageElement: FakeImg,
+        HTMLMediaElement: undefined,
+        HTMLSourceElement: undefined,
+        atob: (b64: string) => Buffer.from(b64, 'base64').toString('binary'),
+        Response: class {
+          body: Uint8Array;
+          status: number;
+          headers: Record<string, string>;
+          constructor(body: Uint8Array, init: { status: number; headers: Record<string, string> }) {
+            this.body = body;
+            this.status = init.status;
+            this.headers = init.headers;
+          }
+        },
+      });
+      vm.runInContext(assetMapScript!, ctx);
+      vm.runInContext(gameScript!, ctx);
+
+      const res = await (fakeWin.__runAssetChecks as () => Promise<{
+        imgFromUrl: string;
+        imgFromAttr: string;
+        imgFromAbsString: string;
+        urlBytes: number[];
+        urlMime: string;
+        reqBytes: number[];
+        strBytes: number[];
+      }>)();
+
+      expect(res.imgFromUrl.startsWith('data:image/webp;base64,')).toBe(true);
+      expect(res.imgFromAttr.startsWith('data:image/webp;base64,')).toBe(true);
+      expect(res.imgFromAbsString.startsWith('data:image/webp;base64,')).toBe(true);
+      expect(res.urlMime).toBe('image/webp');
+      expect(Buffer.from(res.urlBytes)).toEqual(TINY_WEBP);
+      expect(Buffer.from(res.reqBytes)).toEqual(TINY_WEBP);
+      expect(Buffer.from(res.strBytes)).toEqual(TINY_WEBP);
+      expect(passthroughFetches).toEqual([]);
+
+      // Genuinely external hosts, out-of-base-dir paths, and data:/blob: URIs must NOT be intercepted.
+      const fetchFn = fakeWin.fetch as (u: unknown) => Promise<{ status: number }>;
+      const externalRes = await fetchFn('https://cdn.other.com/assets/hero.webp');
+      expect(externalRes.status).toBe(404);
+      const outsideDirUrl = baseURI.startsWith('file:')
+        ? 'file:///other-dir/assets/hero.webp'
+        : 'https://preview.example.com/other/assets/hero.webp';
+      const outsideRes = await fetchFn(new URL(outsideDirUrl));
+      expect(outsideRes.status).toBe(404);
+      const dataRes = await fetchFn('data:image/webp;base64,AA==');
+      expect(dataRes.status).toBe(404);
+      const blobRes = await fetchFn('blob:https://preview.example.com/1234');
+      expect(blobRes.status).toBe(404);
+      expect(passthroughFetches).toEqual([
+        'https://cdn.other.com/assets/hero.webp',
+        outsideDirUrl,
+        'data:image/webp;base64,AA==',
+        'blob:https://preview.example.com/1234',
+      ]);
+
+      const extImg = new FakeImg();
+      extImg.src = 'https://cdn.other.com/assets/hero.webp';
+      expect(extImg.src).toBe('https://cdn.other.com/assets/hero.webp');
+    }
+  });
+
+  it('audits separate JS files in ZIP packages for external CDN fetches while allowing official ad SDKs and ignoring comments', async () => {
+    const { games, apiFetch } = await startLiveWorkspace();
+    const created = await games.create({ prompt: 'JS External Fetch ZIP', orientation: 'portrait', playableAd: true, multiplayer: false });
+    const { dir: gameDir } = await games.locate(created.game.id, true);
+    await mkdir(path.join(gameDir, 'assets'), { recursive: true });
+    const midWebp = createIncompressibleWebp(2_200_000);
+    await writeFile(path.join(gameDir, 'assets/big-sprite.webp'), midWebp);
+
+    await games.write(created.game.id, [
+      {
+        path: 'index.html',
+        content: '<!DOCTYPE html><html><head><title>ZipAudit</title></head><body><img src="./assets/big-sprite.webp"><button onclick="window.openStore()">Play</button><script src="./client.js"></script></body></html>',
+      },
+      {
+        path: 'client.js',
+        content: `// fetch('https://commented-only.example.com/ignored.json');
+window.bootExternal = function() {
+  return fetch('https://cdn.example.com/remote-config.json');
+};
+`,
+      },
+    ]);
+
+    for (const networkName of ['Google Ads', 'TikTok / Pangle', 'Meta (≤2 MB)']) {
+      const pkg = await buildPlayablePackage(created.game.id, {
+        orientation: 'portrait',
+        ios: 'https://apps.apple.com/app/id4',
+        android: 'https://play.google.com/store/apps/details?id=com.zipaudit',
+        buttonText: 'Play',
+        networkName,
+        slug: 'zip-js-audit',
+      }, apiFetch);
+
+      expect(pkg.fileName.endsWith('.zip')).toBe(true);
+      const extCheck = pkg.checks.find(c => c.label === 'External resources');
+      expect(extCheck).toMatchObject({
+        tone: 'fail',
+        vars: { hosts: 'cdn.example.com' },
+      });
+    }
+
+    // Once the external fetch is commented out, ZIP packages report zero external hosts (allowing exitapi.js / playable-sdk.js).
+    clearPublishBundleCache();
+    await games.write(created.game.id, [
+      {
+        path: 'client.js',
+        content: `// fetch('https://cdn.example.com/commented-out.json');
+window.bootLocal = function() { return true; };
+`,
+      },
+    ]);
+    const cleanGoogle = await buildPlayablePackage(created.game.id, {
+      orientation: 'portrait',
+      ios: 'https://apps.apple.com/app/id4',
+      android: 'https://play.google.com/store/apps/details?id=com.zipaudit',
+      buttonText: 'Play',
+      networkName: 'Google Ads',
+      slug: 'zip-js-clean',
+    }, apiFetch);
+    expect(cleanGoogle.checks.find(c => c.label === 'External resources')).toMatchObject({
+      tone: 'ok',
+      value: 'None besides exitapi.js',
+    });
+  });
 });

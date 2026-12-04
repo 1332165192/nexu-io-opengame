@@ -1259,13 +1259,28 @@ export function rewritePlayableHtml(input: PlayableBuildInput & { externalRewrit
   return { html, rewrites, injectedButton };
 }
 
-function externalHosts(html: string, allowed: string[], extraTexts: string[] = []): string[] {
+function stripJsComments(source: string): string {
+  const ranges = jsLiteralAndCommentRanges(source);
+  if (!ranges || ranges.comments.length === 0) return source;
+  const sorted = [...ranges.comments].sort((a, b) => a[0] - b[0]);
+  let out = '';
+  let cursor = 0;
+  for (const [start, end] of sorted) {
+    if (start < cursor) continue;
+    out += source.slice(cursor, start) + ' ';
+    cursor = end;
+  }
+  return out + source.slice(cursor);
+}
+
+function externalHosts(html: string, allowed: string[], extraTexts: string[] = [], extraJsFiles: string[] = []): string[] {
   const hosts = new Set<string>();
   const addUrl = (raw: string) => {
     if (allowed.includes(raw)) return;
     try { hosts.add(new URL(raw).host); } catch { hosts.add(raw); }
   };
-  for (const text of [html, ...extraTexts]) {
+  const htmlWithoutScriptBodies = html.replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script\s*>)/gi, '$1$3');
+  for (const text of [htmlWithoutScriptBodies, ...extraTexts]) {
     for (const match of text.matchAll(/\b(?:src|href)\s*=\s*["'](https?:\/\/[^"']+)["']/gi)) {
       addUrl(match[1]);
     }
@@ -1277,6 +1292,35 @@ function externalHosts(html: string, allowed: string[], extraTexts: string[] = [
     }
     for (const match of text.matchAll(/\bimport\s*\(\s*["'](https?:\/\/[^"']+)["']\s*\)/gi)) {
       addUrl(match[1]);
+    }
+  }
+  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    const type = (readTagAttr(match[1] ?? '', 'type') ?? '').trim().toLowerCase();
+    if (type !== 'importmap') continue;
+    for (const urlMatch of (match[2] ?? '').matchAll(/["'](https?:\/\/[^"']+)["']/gi)) {
+      addUrl(urlMatch[1]);
+    }
+  }
+  const urlLiteral = `(?:(?!\\$\\{)[^"'\`\\s])+`;
+  const jsExternalPatterns = [
+    new RegExp(`\\b(?:src|href)\\s*=\\s*(?:new\\s+URL\\s*\\(\\s*)?["'\`](https?:\\/\\/${urlLiteral})`, 'gi'),
+    new RegExp(`\\.setAttribute\\s*\\(\\s*["'](?:src|href)["']\\s*,\\s*(?:new\\s+URL\\s*\\(\\s*)?["'\`](https?:\\/\\/${urlLiteral})`, 'gi'),
+    /url\(\s*["']?(https?:\/\/[^"')\s]+)["']?\s*\)/gi,
+    /\b(?:import|export)\s+[^;\n]*\bfrom\s*["'](https?:\/\/[^"']+)["']/gi,
+    /\bimport\s*["'](https?:\/\/[^"']+)["']/gi,
+    new RegExp(`\\bimport\\s*\\(\\s*["'\`](https?:\\/\\/${urlLiteral})`, 'gi'),
+    new RegExp(`\\bimportScripts\\s*\\(\\s*["'\`](https?:\\/\\/${urlLiteral})`, 'gi'),
+    new RegExp(`\\bfetch\\s*\\(\\s*(?:new\\s+(?:Request|URL)\\s*\\(\\s*)?["'\`](https?:\\/\\/${urlLiteral})`, 'gi'),
+    new RegExp(`\\bnew\\s+(?:Request|Audio|EventSource|WebSocket)\\s*\\(\\s*(?:new\\s+URL\\s*\\(\\s*)?["'\`]((?:https?|wss?):\\/\\/${urlLiteral})`, 'gi'),
+    new RegExp(`\\.open\\s*\\(\\s*["'][A-Za-z]+["']\\s*,\\s*(?:new\\s+URL\\s*\\(\\s*)?["'\`](https?:\\/\\/${urlLiteral})`, 'gi'),
+    new RegExp(`\\bnavigator\\.sendBeacon\\s*\\(\\s*(?:new\\s+URL\\s*\\(\\s*)?["'\`](https?:\\/\\/${urlLiteral})`, 'gi'),
+  ];
+  for (const rawJs of collectExecutableJsSources(html, extraJsFiles).sources) {
+    const js = stripJsComments(rawJs);
+    for (const pattern of jsExternalPatterns) {
+      for (const match of js.matchAll(pattern)) {
+        addUrl(match[1]);
+      }
     }
   }
   return [...hosts];
@@ -1462,7 +1506,7 @@ function evaluatePlayableChecks(params: {
     : network.id === 'tiktok'
       ? [TIKTOK_PLAYABLE_SDK]
       : [];
-  const external = externalHosts(html, allowedExternal, extraTexts);
+  const external = externalHosts(html, allowedExternal, extraTexts, extraJsFiles);
   checks.push(external.length
     ? {
       label: 'External resources',
@@ -1750,8 +1794,23 @@ function buildPlayableAssetMapShim(assetMap: Record<string, string>): string {
   return [
     '(function(){',
     `var M=window.__OM_ASSETS__=${serialized};`,
-    'function K(u){if(typeof u!=="string"||!u||/^(?:data:|blob:|https?:|mailto:|javascript:|\\/\\/|#)/i.test(u))return null;',
-    'var s=u.split(/[?#]/)[0].replace(/^\\.\\//,"").replace(/^\\/+/,"");',
+    'function B(){var b=(typeof document!=="undefined"&&document.baseURI)||(typeof location!=="undefined"&&location.href)||"";if(!/^(?:https?|file):/i.test(b))return null;try{return new URL("./",b);}catch(e){return null;}}',
+    'function K(u){',
+    'var r=typeof u==="string"?u:(u&&typeof u==="object"?(typeof u.href==="string"?u.href:(typeof u.url==="string"?u.url:"")):"");',
+    'if(!r||/^(?:data:|blob:|mailto:|javascript:|about:|#)/i.test(r))return null;',
+    'var s="";',
+    'if(/^(?:[a-z][a-z0-9+.-]*:|\\/\\/)/i.test(r)){',
+    'if(!/^(?:https?:|file:|\\/\\/)/i.test(r))return null;',
+    'var bp=B();if(!bp)return null;',
+    'try{var pu=new URL(r,bp);',
+    'if(pu.protocol!==bp.protocol)return null;',
+    'if(pu.protocol!=="file:"?pu.origin!==bp.origin:pu.host!==bp.host)return null;',
+    'if(pu.pathname.indexOf(bp.pathname)!==0)return null;',
+    's=pu.pathname.slice(bp.pathname.length);}catch(e){return null;}',
+    '}else if(r.charAt(0)==="/"){',
+    'var bp2=B(),p0=r.split(/[?#]/)[0];',
+    'if(bp2&&bp2.pathname!=="/"&&p0.indexOf(bp2.pathname)===0){s=p0.slice(bp2.pathname.length);}else{s=p0.replace(/^\\/+/,"");}',
+    '}else{s=r.split(/[?#]/)[0].replace(/^\\.\\//,"").replace(/^\\/+/,"");}',
     'var p=s.split("/"),o=[];for(var i=0;i<p.length;i++){if(!p[i]||p[i]===".")continue;if(p[i]===".."){if(o.length)o.pop();}else{try{o.push(decodeURIComponent(p[i]));}catch(e){o.push(p[i]);}}}',
     'var k=o.join("/");return Object.prototype.hasOwnProperty.call(M,k)?M[k]:null;}',
     'function W(P){if(!P||!P.prototype)return;var d=Object.getOwnPropertyDescriptor(P.prototype,"src"),sa=P.prototype.setAttribute;',
@@ -1761,7 +1820,7 @@ function buildPlayableAssetMapShim(assetMap: Record<string, string>): string {
     'W(typeof HTMLMediaElement!=="undefined"&&HTMLMediaElement);',
     'W(typeof HTMLSourceElement!=="undefined"&&HTMLSourceElement);',
     'if(typeof window.fetch==="function"){var OF=window.fetch.bind(window);window.fetch=function(input,init){',
-    'var u=typeof input==="string"?input:(input&&typeof input==="object"&&input.url)||"";var d=K(u);if(!d)return OF(input,init);',
+    'var d=K(input);if(!d)return OF(input,init);',
     'var c=d.indexOf(","),meta=d.slice(5,c),b64=d.slice(c+1),mime=meta.split(";")[0]||"application/octet-stream";',
     'var bin=atob(b64),arr=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);',
     'return Promise.resolve(new Response(arr,{status:200,headers:{"Content-Type":mime}}));};}',
