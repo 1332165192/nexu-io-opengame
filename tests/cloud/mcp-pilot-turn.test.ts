@@ -1,3 +1,4 @@
+import type { AuthContext } from '../../src/contracts/auth.ts';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Hono } from 'hono';
@@ -146,6 +147,31 @@ async function listToolNames(app: Hono<AuthEnv>, token: string): Promise<string[
   return body.result.tools.map(tool => tool.name);
 }
 
+it('exposes built-in prop search and checks workspace role and scopes before a public MCP import', async () => {
+  const imports: string[] = [];
+  const dispatcher = new McpToolDispatcher(makeConfig(), { importGameProp: async (auth, gameId, catalogId, palette) => {
+    imports.push(auth.userId);
+    return { gameId, catalogId, palette, revision: 'r2' };
+  } });
+  const auth: AuthContext = { workspaceId: 'test', userId: 'owner', role: 'editor', authMode: 'oidc', authMethod: 'pat',
+    scopes: ['mcp:tools', 'assets:read', 'assets:write', 'projects:write'] };
+  const call = (args: Record<string, unknown>, patch: Partial<AuthContext> = {}) =>
+    dispatcher.dispatch('openmotion_assets_use', args, { auth: { ...auth, ...patch }, supportsMcpAppsUi: false });
+  const search = await call({ action: 'search_game_props', query: 'drift' }, { scopes: ['assets:read', 'mcp:tools'] });
+  assert.equal(search.isError, undefined);
+  const catalogId = 'opengame-kits:vehicles/drift_coupe';
+  assert.match(JSON.stringify(search.structuredContent), /opengame-kits:vehicles\/drift_coupe/);
+  const args = { action: 'import_game_prop', gameId: GAME_ID, catalogId, palette: 'ember' };
+  for (const patch of [{ role: 'viewer' }, { effectiveWriteAccess: 'read_only' },
+    { scopes: ['mcp:tools', 'assets:write'] }, { scopes: ['mcp:tools', 'projects:write'] }] as Partial<AuthContext>[]) {
+    assert.equal((await call(args, patch)).isError, true);
+  }
+  assert.deepEqual(imports, []);
+  const imported = await call(args);
+  assert.deepEqual(imported.structuredContent, { gameId: GAME_ID, catalogId, palette: 'ember', revision: 'r2' });
+  assert.deepEqual(imports, ['owner']);
+});
+
 describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
   it('rejects a bad or expired token with 401', async () => {
     const { app, claims } = setup();
@@ -292,6 +318,8 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
       ['verify', { verifier: 'simulate', scripts: 'idle' }, 'simulate', { scripts: 'idle' }],
       ['project_write', { action: 'update_meta', title: 'Updated' }, 'update_meta', { title: 'Updated' }],
       ['project_write', { action: 'set_status', status: 'ready' }, 'set_status', { status: 'ready' }],
+      ['studio_action', { action: 'search_game_props', params: { query: 'hover' } }, 'search_game_props', { query: 'hover' }],
+      ['studio_action', { action: 'import_game_prop', params: { catalogId: 'opengame-kits:vehicles/drift_coupe', palette: 'ember' } }, 'import_game_prop', { catalogId: 'opengame-kits:vehicles/drift_coupe', palette: 'ember' }],
       ['studio_action', { action: 'capture_cover', params: { delayMs: 20 } }, 'capture_cover', { delayMs: 20 }],
       ['studio_action', { action: 'tune', params: { subAction: 'commit', patch: { speed: 2 } } }, 'tune', { action: 'commit', patch: { speed: 2 } }],
       ['publish', { target: 'local_market', action: 'publish' }, 'publish', {}],
