@@ -41,7 +41,7 @@ export const PORTAL_URLS = Object.freeze({
   tiktok: 'https://ads.tiktok.com/',
   mintegral: 'https://adv.mintegral.com/',
   'mintegral-preview': 'https://www.playturbo.com/review',
-  moloco: 'https://cloud.moloco.com/',
+  moloco: 'https://portal.moloco.cloud/',
   liftoff: 'https://accelerate.liftoff.io/',
 });
 
@@ -67,10 +67,14 @@ export const PORTAL_AUTH_HINTS = Object.freeze({
     previewCommand: 'node skills/openmotion-game/scripts/publish-portal.mjs open google-ads-preview',
     loginNote: 'ads.google.com requires a Google Ads account. To validate a Google HTML5 playable ZIP free with zero login, run open google-ads-preview (https://h5validator.appspot.com/adwords/asset).',
   },
+  moloco: {
+    registerUrl: 'https://www.moloco.com/contact-us',
+    loginNote: 'portal.moloco.cloud is Moloco Ads Manager for active enterprise advertisers. Submitting https://www.moloco.com/contact-us only requests sales onboarding (not instant login); verify your playable HTML offline first and upload once Moloco provisions your workspace.',
+  },
 });
 
 /** Final irreversible or legal/payment actions that the human user must click personally. */
-const BLOCKED_ACTION_RE = /(?:提交审核|提交评审|确认发布|立即发布|正式发布|确认提审|确认提交|提交上线|发布上线|发布小工具|立即提审|同意协议|同意并继续|支付|付款|删除游戏|删除应用|永久删除|\bsubmit\s+for\s+review\b|\brequest\s+activation\b|\bpublish\s+(?:game|now|live)\b|\bconfirm\s+payment\b|\bpay\s+now\b|\bdelete\s+(?:game|project|app)\b)/i;
+const BLOCKED_ACTION_RE = /(?:提交审核|提交评审|确认发布|立即发布|正式发布|确认提审|确认提交|提交上线|发布上线|发布小工具|立即提审|同意协议|同意并继续|支付|付款|删除游戏|删除应用|永久删除|\bsubmit\s+for\s+(?:review|approval)\b|\brequest\s+activation\b|\bpublish\s+(?:game|now|live)\b|\bconfirm\s+payment\b|\bpay\s+now\b|\bdelete\s+(?:game|project|app)\b)/i;
 
 const CAPTCHA_RE = /(?:recaptcha|hcaptcha|turnstile|geetest|captcha|verify\s+you\s+are\s+human|i\s+am\s+not\s+a\s+robot|滑块验证|人机验证|安全验证|拖动滑块|图形验证码|点选验证码)/i;
 const LOGIN_URL_RE = /(?:\/login|\/signin|\/sign-in|\/auth|\/oauth|passport\.|accounts\.|idp\.)/i;
@@ -179,6 +183,7 @@ async function ensureBrowserPort(platform, { headless = false } = {}) {
     `--user-data-dir=${userDataDir}`,
     '--no-first-run',
     '--no-default-browser-check',
+    '--disable-features=Translate',
     '--window-size=1360,900',
     ...(headless ? ['--headless=new'] : []),
     'about:blank',
@@ -208,20 +213,21 @@ async function ensureBrowserPort(platform, { headless = false } = {}) {
   throw new Error(`Timed out waiting for Chrome remote debugging on port ${port}`);
 }
 
-async function connectActivePage(platform, { launchIfMissing = false, headless = false } = {}) {
+async function connectActivePage(platform, { launchIfMissing = false, headless = false, urlContains = '' } = {}) {
   const puppeteer = requireFromRepo('puppeteer-core');
   let port;
   let reused = true;
+  let savedSession = await readSession(platform);
   if (launchIfMissing) {
     const ensured = await ensureBrowserPort(platform, { headless });
     port = ensured.port;
     reused = ensured.reused;
+    savedSession = await readSession(platform);
   } else {
-    const existing = await readSession(platform);
-    if (!existing?.port || !(await isCdpAlive(existing.port))) {
+    if (!savedSession?.port || !(await isCdpAlive(savedSession.port))) {
       throw new Error(`No open portal browser for "${platform}". Run: open ${platform} first.`);
     }
-    port = existing.port;
+    port = savedSession.port;
   }
 
   const browser = await puppeteer.connect({
@@ -239,15 +245,18 @@ async function connectActivePage(platform, { launchIfMissing = false, headless =
       preferredHost = new URL(PORTAL_URLS[platform]).hostname.toLowerCase();
     } catch {}
   }
-  let page = (preferredHost && nonInternal.find(p => {
-    try {
-      return new URL(p.url()).hostname.toLowerCase() === preferredHost;
-    } catch {
-      return false;
-    }
-  })) || nonInternal[0] || pages[0];
+  const needle = String(urlContains || '').trim();
+  let page = (needle && nonInternal.find(p => p.url().includes(needle)))
+    || (!needle && savedSession?.lastUrl && nonInternal.find(p => p.url() === savedSession.lastUrl))
+    || (preferredHost && nonInternal.find(p => {
+      try {
+        return new URL(p.url()).hostname.toLowerCase() === preferredHost;
+      } catch {
+        return false;
+      }
+    })) || nonInternal[0] || pages[0];
   if (!page) page = await browser.newPage();
-  return { browser, page, port, reused };
+  return { browser, page, port, reused, session: savedSession };
 }
 
 /**
@@ -537,10 +546,10 @@ async function runCli(argv) {
       ok: true,
       usage: [
         'open <platform> [url] [--register] [--headless]',
-        'inspect <platform> [--screenshot <path>]',
-        'click <platform> (--ref <n> | --text "<text>" | --selector "<css>")',
-        'fill <platform> (--ref <n> | --label "<label>" | --selector "<css>") --value "<text>"',
-        'upload <platform> --file "<path>" [--file "<path2>"] (--ref <n> | --label "<label>" | --selector "<css>" | --click-text "<text>")',
+        'inspect <platform> [--url-contains "<substr>"] [--screenshot <path>]',
+        'click <platform> (--ref <n> | --text "<text>" | --selector "<css>") [--url-contains "<substr>"]',
+        'fill <platform> (--ref <n> | --label "<label>" | --selector "<css>") --value "<text>" [--url-contains "<substr>"]',
+        'upload <platform> --file "<path>" [--file "<path2>"] (--ref <n> | --label "<label>" | --selector "<css>" | --click-text "<text>") [--url-contains "<substr>"]',
         'wait-login <platform> [--timeout <sec>]',
         'status <platform>',
         'close <platform>',
@@ -580,12 +589,16 @@ async function runCli(argv) {
     if (!targetUrl) {
       throw new Error(`No default URL for "${platform}". Pass an explicit URL: open ${platform} https://...`);
     }
-    const { browser, page, port, reused } = await connectActivePage(platform, { launchIfMissing: true, headless });
+    const urlContains = firstFlag(flags, 'url-contains') || '';
+    const { browser, page, port, reused, session } = await connectActivePage(platform, { launchIfMissing: true, headless, urlContains });
     try {
       await page.bringToFront().catch(() => {});
       await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
       await new Promise(r => setTimeout(r, 1200));
       const state = await inspectPageState(page, platform, firstFlag(flags, 'screenshot'));
+      if (session) {
+        await writeSession(platform, { ...session, lastUrl: state.url }).catch(() => {});
+      }
       console.log(JSON.stringify({ ...state, port, reused }, null, 2));
     } finally {
       await browser.disconnect();
@@ -593,7 +606,8 @@ async function runCli(argv) {
     return;
   }
 
-  const { browser, page } = await connectActivePage(platform, { launchIfMissing: false, headless });
+  const urlContains = firstFlag(flags, 'url-contains') || '';
+  const { browser, page } = await connectActivePage(platform, { launchIfMissing: false, headless, urlContains });
   try {
     if (cmd === 'inspect') {
       await page.bringToFront().catch(() => {});
@@ -680,25 +694,42 @@ async function runCli(argv) {
         process.exitCode = 2;
         return;
       }
-      await page.$eval(selector, (el, val) => {
-        el.focus();
-        if (el.isContentEditable) {
-          el.textContent = val;
-          el.dispatchEvent(new InputEvent('input', { bubbles: true, data: val }));
+      if (meta.isContentEditable) {
+        await page.click(selector).catch(() => {});
+        await page.$eval(selector, (el, val) => {
+          el.focus();
+          const selection = window.getSelection();
+          if (selection) {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
+          try {
+            document.execCommand('delete', false);
+            document.execCommand('insertText', false, val);
+          } catch {}
+          if ((el.textContent || '').trim() !== val.trim()) {
+            el.textContent = val;
+            el.dispatchEvent(new InputEvent('input', { bubbles: true, data: val, inputType: 'insertText' }));
+          }
           el.dispatchEvent(new Event('change', { bubbles: true }));
-          return;
-        }
-        const proto = el.tagName.toLowerCase() === 'textarea'
-          ? window.HTMLTextAreaElement.prototype
-          : el.tagName.toLowerCase() === 'select'
-            ? window.HTMLSelectElement.prototype
-            : window.HTMLInputElement.prototype;
-        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-        if (setter) setter.call(el, val);
-        else el.value = val;
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-      }, String(value));
+        }, String(value));
+      } else {
+        await page.$eval(selector, (el, val) => {
+          el.focus();
+          const proto = el.tagName.toLowerCase() === 'textarea'
+            ? window.HTMLTextAreaElement.prototype
+            : el.tagName.toLowerCase() === 'select'
+              ? window.HTMLSelectElement.prototype
+              : window.HTMLInputElement.prototype;
+          const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+          if (setter) setter.call(el, val);
+          else el.value = val;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }, String(value));
+      }
       await new Promise(r => setTimeout(r, 300));
       const state = await inspectPageState(page, platform, firstFlag(flags, 'screenshot'));
       console.log(JSON.stringify({ ...state, filled: selector, valueLength: String(value).length }, null, 2));
