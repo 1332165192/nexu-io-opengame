@@ -1610,6 +1610,8 @@ test('media inspection refreshes advisory billing without disabling account mode
   assert.equal(signedOut.available, false); assert.equal(Object.hasOwn(signedOut, 'mediaEntitlement'), false);
   assert.equal(signedOut.plan, undefined); assert.equal(signedOut.hasBalance, undefined);
   await signIn(account, productionApi);
+  // Let the initial billing read verify the sign-in catalog before changing the fixture plan.
+  await until(() => account.catalogVerifiedForPlan('pro'));
   for (const [mode, entitlement, plan, hasBalance] of [
     ['billing-free', 'not-included', 'free', false], ['billing-go', 'not-included', 'go', false],
     ['billing-plus', 'included', 'plus', undefined], ['', 'included', 'pro', undefined],
