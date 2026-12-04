@@ -5,7 +5,6 @@ import {
   char,
   check,
   doublePrecision,
-  foreignKey,
   index,
   integer,
   jsonb,
@@ -24,7 +23,7 @@ import { projects } from './projects.ts';
 
 export type CatalogTemplateKind = 'builtin' | 'prism';
 export type AssetModality = 'image' | 'video' | 'audio';
-export type AssetVersionSource = 'upload' | 'generated';
+export type AssetVersionSource = 'upload' | 'generated' | 'game';
 export type UploadTicketPurpose = 'library_asset' | 'project_asset' | 'project_archive';
 export type UploadTicketState = 'issued' | 'uploaded' | 'processing' | 'committed' | 'failed' | 'expired';
 
@@ -151,19 +150,27 @@ export const assetVersions = pgTable(
     requestId: varchar('request_id', { length: 128 }),
     requestHash: char('request_hash', { length: 64 }),
     providerResult: jsonb('provider_result').$type<Record<string, unknown> | null>(),
+    /**
+     * Where the file is in Shelf (OPEND-6234). Library files live in the workspace's library project; a `game`
+     * version points at the game's project. The revision pins the bytes, so a later game edit does not change
+     * this version. Null only for versions saved to S3 before the move; the migration script fills them in.
+     */
+    shelfProjectId: text('shelf_project_id'),
+    shelfPath: text('shelf_path'),
+    shelfRevision: text('shelf_revision'),
+    shelfEtag: text('shelf_etag'),
+    /** For `game` versions: the game the file was found in, and its title when it was indexed. */
+    sourceGameId: varchar('source_game_id', { length: 128 }),
+    sourceGameTitle: varchar('source_game_title', { length: 200 }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    foreignKey({
-      name: 'fk_asset_versions_blob',
-      columns: [t.workspaceId, t.sha256],
-      foreignColumns: [workspaceBlobs.workspaceId, workspaceBlobs.sha256],
-    }).onDelete('restrict'),
     uniqueIndex('uq_asset_versions_request')
       .on(t.workspaceId, t.assetId, t.requestId)
       .where(sql`${t.requestId} IS NOT NULL`),
     index('idx_asset_versions_asset').on(t.assetId, t.createdAt.desc()),
-    check('chk_asset_versions_source', sql`${t.source} IN ('upload', 'generated')`),
+    index('idx_asset_versions_shelf').on(t.workspaceId, t.shelfProjectId, t.shelfPath),
+    check('chk_asset_versions_source', sql`${t.source} IN ('upload', 'generated', 'game')`),
     check('chk_asset_versions_size_pos', sql`${t.sizeBytes} > 0`),
   ],
 );
