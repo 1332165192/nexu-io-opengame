@@ -877,6 +877,60 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     expect(publishAction.getAttribute('aria-pressed')).toBe('false');
   });
 
+  it('keeps runtime errors available after noisy logs and resets them with the game preview', async () => {
+    const onAttachBrowserAnnotation = vi.fn();
+    const viewer = await renderViewer([MY_GAME, LOCAL_GAME], MY_GAME.id, {
+      studioMode: 'game',
+      onAttachBrowserAnnotation,
+    });
+    const report = (level: 'log' | 'error' | 'network', text: string) => {
+      const iframe = container.querySelector<HTMLIFrameElement>('iframe[title="My Custom Game"]')!;
+      const token = new URL(iframe.src, window.location.href).searchParams.get('omBridge');
+      window.dispatchEvent(new MessageEvent('message', {
+        source: iframe.contentWindow,
+        data: { type: 'om:preview-console', token, level, text },
+      }));
+    };
+    const errorButton = () => container.querySelector<HTMLButtonElement>('.om-sa-game-runtime-errors');
+    const drawer = () => container.querySelector('.om-sa-console-drawer')!;
+
+    await act(async () => {
+      report('error', 'Game scene failed');
+      report('network', 'Asset request failed');
+      for (let i = 0; i < 85; i++) report('log', `Ordinary log ${i}`);
+    });
+    expect(errorButton()?.getAttribute('aria-label')).toBe('2 runtime errors');
+
+    await act(async () => errorButton()!.click());
+    expect(drawer().querySelector('.om-sa-console-badge')?.textContent).toBe('2');
+    expect([...drawer().querySelectorAll('.om-sa-console-text')].map(row => row.textContent))
+      .toEqual(['Game scene failed', 'Asset request failed']);
+    await act(async () => drawer().querySelector<HTMLButtonElement>('.om-sa-console-fix-btn')!.click());
+    expect(onAttachBrowserAnnotation).toHaveBeenCalledWith(expect.objectContaining({
+      annotation: expect.objectContaining({
+        consoleErrors: [expect.stringContaining('Game scene failed'), expect.stringContaining('Asset request failed')],
+      }),
+    }), true);
+
+    const clear = [...drawer().querySelectorAll('button')].find(button => button.textContent === 'Clear')!;
+    await act(async () => clear.click());
+    expect(errorButton()).toBeNull();
+    expect(drawer().querySelectorAll('.om-sa-console-row')).toHaveLength(0);
+
+    await act(async () => {
+      for (let i = 0; i < 85; i++) report('error', `Runtime failure ${i}`);
+    });
+    expect(errorButton()?.getAttribute('aria-label')).toBe('85 runtime errors');
+    expect(drawer().querySelectorAll('.om-sa-console-row')).toHaveLength(80);
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Reload"]')!.click());
+    expect(errorButton()).toBeNull();
+
+    await act(async () => report('error', 'Error before switching games'));
+    expect(errorButton()?.getAttribute('aria-label')).toBe('1 runtime error');
+    await viewer.selectTab(LOCAL_GAME.id);
+    expect(errorButton()).toBeNull();
+  });
+
   it('keeps a ready trailer accessible from the viewer menu', async () => {
     const trailerUrl = '/motion-api/games/my-custom-game/trailer.mp4';
     vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json({

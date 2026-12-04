@@ -785,8 +785,16 @@ function ProjectPreviewCodeView({
 
 type PreviewConsoleFilter = 'all' | 'errors' | 'warnings';
 
+const PREVIEW_CONSOLE_ENTRY_LIMIT = 80;
+const EMPTY_GAME_RUNTIME_ERRORS: { count: number; entries: BrowserConsoleEntry[] } = { count: 0, entries: [] };
+
+function isPreviewConsoleError(entry: BrowserConsoleEntry): boolean {
+  return entry.level === 'error' || entry.level === 'network';
+}
+
 function PreviewConsoleDrawer({
   entries,
+  errorEntries,
   errorCount,
   filter,
   onChangeFilter,
@@ -796,6 +804,7 @@ function PreviewConsoleDrawer({
   onClose,
 }: {
   entries: BrowserConsoleEntry[];
+  errorEntries: BrowserConsoleEntry[];
   errorCount: number;
   filter: PreviewConsoleFilter;
   onChangeFilter: (next: PreviewConsoleFilter) => void;
@@ -806,10 +815,10 @@ function PreviewConsoleDrawer({
 }) {
   const { t } = useI18n();
   const visibleEntries = useMemo(() => {
-    if (filter === 'errors') return entries.filter(e => e.level === 'error' || e.level === 'network');
+    if (filter === 'errors') return errorEntries;
     if (filter === 'warnings') return entries.filter(e => e.level === 'warn');
     return entries;
-  }, [entries, filter]);
+  }, [entries, errorEntries, filter]);
 
   return (
     <div className="om-sa-console-drawer" role="region" aria-label={t('Console & errors')}>
@@ -881,7 +890,7 @@ function PreviewConsoleDrawer({
           visibleEntries.map(entry => (
             <div key={entry.id} className="om-sa-console-row" data-level={entry.level}>
               <span className="om-sa-console-level">
-                {(entry.level === 'error' || entry.level === 'network') && (
+                {isPreviewConsoleError(entry) && (
                   <RemixIcon name="alert-line" size={12} />
                 )}
                 {entry.level}
@@ -2580,6 +2589,11 @@ export function ArtifactBrowserPane({
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [consoleFilter, setConsoleFilter] = useState<PreviewConsoleFilter>('all');
   const [consoleEntries, setConsoleEntries] = useState<BrowserConsoleEntry[]>([]);
+  const [gameRuntimeErrors, setGameRuntimeErrors] = useState(EMPTY_GAME_RUNTIME_ERRORS);
+  const resetPreviewConsole = useCallback(() => {
+    setConsoleEntries([]);
+    setGameRuntimeErrors(EMPTY_GAME_RUNTIME_ERRORS);
+  }, []);
   const [capturingScreenshot, setCapturingScreenshot] = useState(false);
   const [compactToolbar, setCompactToolbar] = useState(false);
   const viewerRef = useRef<HTMLElement>(null);
@@ -2684,7 +2698,7 @@ export function ArtifactBrowserPane({
       setViewModeMenuOpen(false);
       setDeviceMenuOpen(false);
       setBrowserMenuOpen(false);
-      setConsoleEntries([]);
+      resetPreviewConsole();
       setConsoleFilter('all');
       setGameFrameBackgroundLoading(false);
       setMotionSnapshot(null);
@@ -2713,7 +2727,7 @@ export function ArtifactBrowserPane({
       const isPortraitGame = activeArtifact.scenario === 'portrait' || bundledMatch?.orientation === 'portrait' || feedPortrait;
       setViewport(isPortraitGame ? 'mobile' : 'desktop');
     }
-  }, [activeArtifact?.id]);
+  }, [activeArtifact?.id, resetPreviewConsole]);
 
   // Apply portrait viewport once catalog metadata resolves for game artifacts that omitted scenario.
   useEffect(() => {
@@ -2842,13 +2856,22 @@ export function ArtifactBrowserPane({
 
   const webColorScheme: BrowserColorScheme = webState?.colorScheme ?? 'auto';
   const webZoom = webState?.zoom ?? 1;
-  const webErrorCount = activeArtifact?.kind === 'web'
-    ? (webState?.errorCount ?? consoleEntries.filter(e => e.level === 'error' || e.level === 'network').length)
-    : consoleEntries.filter(e => e.level === 'error' || e.level === 'network').length;
+  const isGameConsole = activeArtifact?.kind === 'game-project';
+  const consoleErrorEntries = isGameConsole ? gameRuntimeErrors.entries : consoleEntries.filter(isPreviewConsoleError);
+  const previewErrorCount = isGameConsole ? gameRuntimeErrors.count : (webState?.errorCount ?? consoleErrorEntries.length);
 
   const pushPreviewConsoleEntry = useCallback((entry: BrowserConsoleEntry) => {
-    setConsoleEntries(prev => [...prev.slice(-79), entry]);
+    setConsoleEntries(prev => [...prev.slice(1 - PREVIEW_CONSOLE_ENTRY_LIMIT), entry]);
   }, []);
+
+  const pushGamePreviewConsoleEntry = useCallback((entry: BrowserConsoleEntry) => {
+    pushPreviewConsoleEntry(entry);
+    if (!isPreviewConsoleError(entry)) return;
+    setGameRuntimeErrors(previous => ({
+      count: previous.count + 1,
+      entries: [...previous.entries.slice(1 - PREVIEW_CONSOLE_ENTRY_LIMIT), entry],
+    }));
+  }, [pushPreviewConsoleEntry]);
 
   const getWebContentBounds = useCallback((): AnnotationContentBounds | null => {
     const img = webRef.current?.getRenderedImage();
@@ -2983,7 +3006,7 @@ export function ArtifactBrowserPane({
 
   const handleAttachConsoleErrors = (sendImmediately = false) => {
     if (!onAttachBrowserAnnotation || !activeArtifact) return;
-    const errs = consoleEntries.filter(e => e.level === 'error' || e.level === 'network');
+    const errs = consoleErrorEntries;
     const sourceList = errs.length > 0 ? errs : consoleEntries;
     if (!sourceList.length) return;
     const lines = sourceList.slice(-15).map(e => `[${e.level}] ${e.text}${e.url ? ` (${e.url}${typeof e.line === 'number' ? `:${e.line}` : ''})` : ''}`);
@@ -3010,7 +3033,7 @@ export function ArtifactBrowserPane({
 
   const handleClearConsole = () => {
     if (activeArtifact?.kind === 'web') void webRef.current?.clearConsole();
-    else setConsoleEntries([]);
+    else resetPreviewConsole();
   };
 
   const handleBrowserCommand = async (
@@ -3084,7 +3107,7 @@ export function ArtifactBrowserPane({
   const handleReload = () => {
     if (activeArtifact?.kind === 'web') void webRef.current?.command('reload');
     else {
-      if (activeArtifact?.kind === 'game-project') setConsoleEntries([]);
+      if (activeArtifact?.kind === 'game-project') resetPreviewConsole();
       setReloadKey(v => v + 1);
     }
   };
@@ -3409,7 +3432,7 @@ export function ArtifactBrowserPane({
   ) : null;
 
   const useGameRuntimeErrors = isGameStudio && Boolean(publishGameId);
-  const consoleButtonNode = !useGameRuntimeErrors && supportsAnnotate && (webErrorCount > 0 || consoleOpen) ? (
+  const consoleButtonNode = !useGameRuntimeErrors && supportsAnnotate && (previewErrorCount > 0 || consoleOpen) ? (
     <Tooltip label={t('Console & errors')}>
       <Button
         variant="ghost"
@@ -3426,8 +3449,8 @@ export function ArtifactBrowserPane({
         }}
       >
         <RemixIcon name="terminal-box-fill" size={15} />
-        {webErrorCount > 0 && (
-          <span className="om-sa-console-toolbar-badge">{webErrorCount > 99 ? '99+' : webErrorCount}</span>
+        {previewErrorCount > 0 && (
+          <span className="om-sa-console-toolbar-badge">{previewErrorCount > 99 ? '99+' : previewErrorCount}</span>
         )}
       </Button>
     </Tooltip>
@@ -3618,8 +3641,8 @@ export function ArtifactBrowserPane({
     setViewMode(nextView);
   };
 
-  const runtimeErrorLabel = useGameRuntimeErrors && webErrorCount > 0
-    ? t('{count} runtime errors', { count: webErrorCount })
+  const runtimeErrorLabel = useGameRuntimeErrors && previewErrorCount > 0
+    ? t('{count} runtime errors', { count: previewErrorCount })
     : null;
   const runtimeErrorsNode = !showNewTab && runtimeErrorLabel ? (
     <Tooltip label={runtimeErrorLabel}>
@@ -3638,7 +3661,7 @@ export function ArtifactBrowserPane({
       >
         <RemixIcon name="error-warning-line" size={15} />
         <span className="om-sa-game-runtime-errors-label">{runtimeErrorLabel}</span>
-        <span className="om-sa-game-runtime-errors-count" aria-hidden="true">{webErrorCount}</span>
+        <span className="om-sa-game-runtime-errors-count" aria-hidden="true">{previewErrorCount}</span>
       </Button>
     </Tooltip>
   ) : null;
@@ -3759,9 +3782,9 @@ export function ArtifactBrowserPane({
           >
             <RemixIcon name="terminal-box-fill" size={14} />
             <span>{t('Console & errors')}</span>
-            {(webErrorCount > 0 || consoleEntries.length > 0) && (
-              <small className="om-sa-browser-menu-count" data-error={webErrorCount > 0 || undefined}>
-                {webErrorCount > 0 ? webErrorCount : consoleEntries.length}
+            {(previewErrorCount > 0 || consoleEntries.length > 0) && (
+              <small className="om-sa-browser-menu-count" data-error={previewErrorCount > 0 || undefined}>
+                {previewErrorCount > 0 ? previewErrorCount : consoleEntries.length}
               </small>
             )}
           </Button>
@@ -4878,7 +4901,7 @@ export function ArtifactBrowserPane({
             onToolChange={setAnnotTool}
             screenshotAction={useGameAnnotationTools ? screenshotButtonNode : undefined}
             showAnnotationCloseButton={!useGameAnnotationTools}
-            onConsoleEntry={pushPreviewConsoleEntry}
+            onConsoleEntry={pushGamePreviewConsoleEntry}
             captureRef={previewCaptureRef}
             onSubmitAnnotation={handleSubmitBrowserAnnotation}
             onCloseAnnotate={() => setAnnotateActive(false)}
@@ -5000,7 +5023,8 @@ export function ArtifactBrowserPane({
         {consoleOpen && supportsAnnotate && !publishPanelOpen && !tuningDrawerOpen && (
           <PreviewConsoleDrawer
             entries={consoleEntries}
-            errorCount={webErrorCount}
+            errorEntries={consoleErrorEntries}
+            errorCount={previewErrorCount}
             filter={consoleFilter}
             onChangeFilter={setConsoleFilter}
             onAttachErrors={() => handleAttachConsoleErrors(false)}
