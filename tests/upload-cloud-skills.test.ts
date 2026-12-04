@@ -66,12 +66,17 @@ test('dry run writes the repository Skill package and --publish needs a version'
   assert.deepEqual(skillPackage.skills.map(skill => skill.name), [...CLOUD_SKILLS]);
   for (const skill of skillPackage.skills) {
     for (const file of skill.files) {
-      const bytes = await readFile(path.join('skills', file.path));
+      const source = file.path === 'openmotion-game/SKILL.md' ? 'gateway/cloud/pilot/game-skill.md' : path.join('skills', file.path);
+      const bytes = await readFile(source);
       assert.equal(file.content, bytes.toString('utf8'));
       assert.equal(file.sha256, createHash('sha256').update(bytes).digest('hex'));
     }
   }
 
+  const entry = skillPackage.skills[0].files.find(file => file.path === 'openmotion-game/SKILL.md')!.content;
+  assert.match(entry, /opendesign_verify/);
+  assert.match(entry, /\/workspace/);
+  assert.doesNotMatch(entry, /openmotion_(?:game|assets|media)_|opendesign_file_write/);
   const published = spawnSync(process.execPath, ['--experimental-strip-types', script, '--publish', '--out', out], { encoding: 'utf8' });
   assert.equal(published.status, 1);
   assert.match(published.stderr, /Expected --version with --publish/);

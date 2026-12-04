@@ -35,9 +35,9 @@ A local installation supports two entry points.
 1. **Inside Game Studio:** select a local agent and submit the brief. The game handoff carries the game ID and instructions into the integrated Super Agent runtime. Agent operations update the same files shown in preview.
 2. **Inside an external agent:** connect local stdio MCP and use the game workflow and tools. Point Studio and MCP at the same absolute `APP_DATA_DIR`; otherwise they see different workspaces.
 
-Creating a draft with `openmotion_game_create` returns its identity and brief. That operation alone does not execute an agent, complete the game or publish it. The integrated handoff or external agent supplies the creation work.
+Creating a draft with `opendesign_project_write(action="create", studio="game")` returns its identity and brief. That operation alone does not execute an agent, complete the game or publish it. The integrated handoff or external agent supplies the creation work.
 
-The current source retains `openmotion_game_*` tool names and the `openmotion-game` Skill. OpenGame branding does not change those connection identifiers. The [14 game tools](../shared/game-tools.ts) cover creation, inspection, file changes, metadata, cover capture, validation, simulation, play-testing, trailer jobs, readiness, local publication, WeChat Mini Game publishing steps and a read-only search of community posts for ideas.
+Super Agent and source-checkout MCP clients share the [15 Kernel tools](../shared/opendesign-kernel-tools.ts). Hosted Pilot advertises the [game operations available to its current turn](../src/mcp/pilot-game-kernel.ts) and edits files through its mounted workspace. Local clients explicitly configured for the legacy profile can still call the [dedicated game tools](../shared/game-tools.ts).
 
 ## The project is the handoff
 

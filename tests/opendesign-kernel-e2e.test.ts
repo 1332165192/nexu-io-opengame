@@ -136,8 +136,16 @@ test('E2E stdio MCP: Kernel v2 handshake, 15-tool budget, 3-scheme resources/rea
   const videoTool = uiList.result.tools.find((tool: any) => tool.name === opendesignShowVideoTool.name);
   assert.ok(videoTool._meta?.ui?.resourceUri, 'MCP App must carry static _meta.ui.resourceUri');
 
-  // 3. Default mode (unset OPENDESIGN_MCP_KERNEL) -> 100% backward compatible (openmotion, 43 tools)
-  const legacy = await spawnStdioMcp(dir, { OPENDESIGN_MCP_KERNEL: '' });
+  // 3. Default mode (unset OPENDESIGN_MCP_KERNEL) -> Kernel v2 (opendesign, 15 base tools)
+  const defaultV2 = await spawnStdioMcp(dir, { OPENDESIGN_MCP_KERNEL: '' });
+  t.after(() => defaultV2.close());
+  const defaultInit = await defaultV2.request('initialize', { protocolVersion: '2025-11-25', capabilities: {} });
+  assert.equal(defaultInit.result.serverInfo.name, 'opendesign');
+  const defaultList = await defaultV2.request('tools/list');
+  assert.equal(defaultList.result.tools.length, 15);
+
+  // 4. Explicit OPENDESIGN_MCP_KERNEL=legacy -> 100% backward-compatible rollback (openmotion, 43 tools)
+  const legacy = await spawnStdioMcp(dir, { OPENDESIGN_MCP_KERNEL: 'legacy' });
   t.after(() => legacy.close());
   const legacyInit = await legacy.request('initialize', { protocolVersion: '2025-11-25', capabilities: {} });
   assert.equal(legacyInit.result.serverInfo.name, 'openmotion');

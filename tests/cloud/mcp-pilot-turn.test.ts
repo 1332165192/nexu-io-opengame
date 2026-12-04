@@ -15,10 +15,11 @@ import {
   McpToolDispatcher,
   createMcpHttpRoutes,
 } from '../../src/mcp/index.ts';
-import { PILOT_TURN_GAME_TOOL_NAMES } from '../../src/mcp/tool-dispatcher.ts';
+const KERNEL_NAMES = ['opendesign_project_read', 'opendesign_file_read', 'opendesign_verify', 'opendesign_project_write', 'opendesign_studio_action', 'opendesign_publish'];
 
 const SECRET = '0'.repeat(32);
 const GAME_ID = 'game-1';
+const project = { studio: 'game', projectId: GAME_ID };
 
 function makeConfig(): AppConfig {
   return parseConfig({
@@ -81,13 +82,15 @@ function setup(options: { active?: boolean; withBridge?: boolean; bridgeError?: 
       async callGameTool(c, call) {
         bridgeCalls.push({ claims: c, call });
         if (options.bridgeError) throw options.bridgeError;
+        if (call.name === 'openmotion_game_read_file') return { path: call.args.path, content: 'Héllo', revision: call.revision };
+        if (call.name === 'openmotion_game_get') return { id: call.args.id, files: ['index.html'], revision: call.revision };
         return { id: call.args.id, revision: call.revision, ok: true };
       },
     },
   });
   const app = createMcpHttpRoutes({ config, dispatcher, sessionStore: new InMemoryMcpSessionStore(), auth });
   seedGrant(store, claims);
-  return { config, store, tenant, claims, token: signPilotTurnToken(claims, SECRET), app, auth, activeChecks, bridgeCalls };
+  return { config, store, tenant, claims, dispatcher, token: signPilotTurnToken(claims, SECRET), app, auth, activeChecks, bridgeCalls };
 }
 
 async function rpc(
@@ -203,8 +206,7 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
   it('lists only the enabled game tools for a Pilot turn and none of them for a PAT', async () => {
     const { app, token, store, tenant } = setup();
     const pilotNames = await listToolNames(app, token);
-    assert.ok(pilotNames.includes('openmotion_game_compliance_audit'));
-    assert.deepEqual([...pilotNames].sort(), [...PILOT_TURN_GAME_TOOL_NAMES].sort());
+    assert.deepEqual([...pilotNames].sort(), [...KERNEL_NAMES].sort());
 
     const pat = await createPat(
       store,
@@ -219,17 +221,17 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
       { name: 'PAT' },
     );
     const patNames = await listToolNames(app, pat.token);
-    assert.ok(patNames.every(name => !PILOT_TURN_GAME_TOOL_NAMES.has(name)));
+    assert.ok(patNames.every(name => !KERNEL_NAMES.includes(name)));
     assert.ok(patNames.includes('openmotion_media_use'));
 
-    const patCall = await callTool(app, pat.token, 'openmotion_game_get', { id: GAME_ID });
+    const patCall = await callTool(app, pat.token, 'opendesign_project_read', { ...project, action: 'get' });
     assert.equal(patCall.result.isError, true);
     assert.equal(patCall.result.structuredContent.error?.status, 404);
   });
 
   it('rejects media, asset-library and other non-game tools in a Pilot turn with 404', async () => {
     const { app, token, bridgeCalls } = setup();
-    for (const name of ['openmotion_media_use', 'openmotion_assets_use', 'openmotion_assets', 'openmotion_open_preview', 'openmotion_game_write_files']) {
+    for (const name of ['openmotion_media_use', 'openmotion_assets_use', 'openmotion_assets', 'openmotion_open_preview', 'openmotion_game_write_files', 'openmotion_game_get', 'opendesign_file_write', 'opendesign_capability_run']) {
       const body = await callTool(app, token, name, {});
       assert.equal(body.result.isError, true, name);
       assert.equal(body.result.structuredContent.error?.status, 404, name);
@@ -239,7 +241,7 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
 
   it('requires the X-Shelf-Revision header without calling the bridge', async () => {
     const { app, token, bridgeCalls } = setup();
-    const body = await callTool(app, token, 'openmotion_game_validate', { id: GAME_ID }, null);
+    const body = await callTool(app, token, 'opendesign_verify', { ...project, verifier: 'validate' }, null);
     assert.equal(body.result.isError, true);
     assert.equal(body.result.structuredContent.error?.code, 'shelf_revision_required');
     assert.equal(body.result.structuredContent.error?.status, 400);
@@ -250,7 +252,7 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     const { app, token } = setup();
     const res = await rpc(
       app,
-      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'openmotion_game_get', arguments: {} } },
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'opendesign_project_read', arguments: { ...project, action: 'get' } } },
       { Authorization: `Bearer ${token}`, 'X-Shelf-Revision': 'a'.repeat(201) },
     );
     assert.equal(res.status, 400);
@@ -258,7 +260,7 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
 
   it('rejects a game other than the turn game with 403 game_not_in_turn', async () => {
     const { app, token, bridgeCalls } = setup();
-    const body = await callTool(app, token, 'openmotion_game_read_file', { id: 'other-game', path: 'index.html' });
+    const body = await callTool(app, token, 'opendesign_file_read', { ...project, projectId: 'other-game', path: 'index.html' });
     assert.equal(body.result.isError, true);
     assert.equal(body.result.structuredContent.error?.code, 'game_not_in_turn');
     assert.equal(body.result.structuredContent.error?.status, 403);
@@ -267,23 +269,79 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
 
   it('passes the claims, revision and arguments to the bridge and returns its result', async () => {
     const { app, token, bridgeCalls, claims } = setup();
-    const body = await callTool(app, token, 'openmotion_game_read_file', { id: GAME_ID, path: 'index.html' });
+    const body = await callTool(app, token, 'opendesign_file_read', { ...project, path: 'index.html', offset: 1, length: 2 });
     assert.notEqual(body.result.isError, true);
-    assert.deepEqual(body.result.structuredContent, { id: GAME_ID, revision: 'rev-42', ok: true });
+    assert.deepEqual(body.result.structuredContent, { path: 'index.html', content: 'é', revision: 'rev-42', offset: 1, bytes: 2, totalBytes: 6, nextOffset: 3 });
     assert.deepEqual(bridgeCalls, [{
       claims,
       call: { name: 'openmotion_game_read_file', args: { id: GAME_ID, path: 'index.html' }, revision: 'rev-42' },
     }]);
 
-    // openmotion_game_get without an id reads the turn's game.
-    await callTool(app, token, 'openmotion_game_get', {});
+    const inventory = await callTool(app, token, 'opendesign_file_read', project);
+    assert.deepEqual(inventory.result.structuredContent, { ...project, revision: 'rev-42', files: ['index.html'] });
     assert.deepEqual(bridgeCalls[1]?.call, { name: 'openmotion_game_get', args: { id: GAME_ID }, revision: 'rev-42' });
+  });
+
+  it('routes each enabled operation to the game and revision authorized for this turn', async () => {
+    const { app, token, bridgeCalls, claims } = setup();
+    const cases: Array<[string, Record<string, unknown>, string, Record<string, unknown>]> = [
+      ['project_read', { action: 'get' }, 'get', {}],
+      ['verify', { verifier: 'validate' }, 'validate', {}],
+      ['verify', { verifier: 'playtest', clients: 1, params: { durationMs: 800 } }, 'playtest', { clients: 1, durationMs: 800 }],
+      ['verify', { verifier: 'compliance', params: { triage: true } }, 'compliance_audit', { triage: true }],
+      ['verify', { verifier: 'simulate', scripts: 'idle' }, 'simulate', { scripts: 'idle' }],
+      ['project_write', { action: 'update_meta', title: 'Updated' }, 'update_meta', { title: 'Updated' }],
+      ['project_write', { action: 'set_status', status: 'ready' }, 'set_status', { status: 'ready' }],
+      ['studio_action', { action: 'capture_cover', params: { delayMs: 20 } }, 'capture_cover', { delayMs: 20 }],
+      ['studio_action', { action: 'tune', params: { subAction: 'commit', patch: { speed: 2 } } }, 'tune', { action: 'commit', patch: { speed: 2 } }],
+      ['publish', { target: 'local_market', action: 'publish' }, 'publish', {}],
+    ];
+    for (const [tool, args, op, expected] of cases) {
+      const body = await callTool(app, token, 'opendesign_' + tool, { ...project, ...args });
+      assert.notEqual(body.result.isError, true, JSON.stringify(body));
+      assert.deepEqual(bridgeCalls.at(-1), {
+        claims, call: { name: 'openmotion_game_' + op, revision: 'rev-42', args: { id: GAME_ID, ...expected } },
+      });
+    }
+  });
+
+  it('rejects unsupported studios, actions and nested identity overrides before dispatch', async () => {
+    const { app, token, bridgeCalls } = setup();
+    const invalid: Array<[string, Record<string, unknown>]> = [
+      ['project_read', { action: 'get', studio: 'design' }],
+      ['project_read', { action: 'list' }],
+      ['project_write', { action: 'create' }],
+      ['project_write', { action: 'update_meta', params: { id: 'another-game' } }],
+      ['verify', { verifier: 'playtest', params: { projectId: 'another-game' } }],
+      ['verify', { verifier: 'playtest', params: { action: 'export' } }],
+      ['studio_action', { action: 'export' }],
+      ['studio_action', { action: 'tune', params: { subAction: 'get', action: 'commit' } }],
+      ['publish', { target: 'cloud_web', action: 'publish' }],
+    ];
+    for (const [name, args] of invalid) {
+      const body = await callTool(app, token, 'opendesign_' + name, { ...project, ...args });
+      assert.equal(body.result.isError, true);
+    }
+    assert.equal(bridgeCalls.length, 0);
+  });
+
+  it('requires write scope for a tuning commit before entering the bridge', async () => {
+    const { dispatcher, claims, bridgeCalls } = setup();
+    const result = await dispatcher.dispatch('opendesign_studio_action', {
+      ...project, action: 'tune', params: { subAction: 'commit', patch: { speed: 2 } },
+    }, { supportsMcpAppsUi: false, shelfRevision: 'rev-42', auth: {
+      workspaceId: claims.workspaceId, userId: claims.userId, role: 'editor', authMode: 'oidc', authMethod: 'pilot_turn',
+      scopes: ['mcp:tools', 'projects:read'], pilotTurn: claims,
+    } });
+    assert.equal(result.isError, true);
+    assert.match(JSON.stringify(result.structuredContent), /projects:write/);
+    assert.equal(bridgeCalls.length, 0);
   });
 
   it('surfaces a bridge 503 as a retryable tool error', async () => {
     const error = Object.assign(new Error('Shelf revision rev-42 is not visible yet.'), { status: 503, code: 'SHELF_REVISION_PENDING' });
     const { app, token } = setup({ bridgeError: error });
-    const body = await callTool(app, token, 'openmotion_game_validate', { id: GAME_ID });
+    const body = await callTool(app, token, 'opendesign_verify', { ...project, verifier: 'validate' });
     assert.equal(body.result.isError, true);
     const payload = body.result.structuredContent.error!;
     assert.equal(payload.status, 503);
@@ -295,7 +353,7 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
   it('maps a bridge game error status and code to the tool error', async () => {
     const error = Object.assign(new Error('Game is locked.'), { status: 423, code: 'GAME_LOCKED' });
     const { app, token } = setup({ bridgeError: error });
-    const body = await callTool(app, token, 'openmotion_game_set_status', { id: GAME_ID, status: 'ready' });
+    const body = await callTool(app, token, 'opendesign_project_write', { ...project, action: 'set_status', status: 'ready' });
     assert.equal(body.result.isError, true);
     assert.equal(body.result.structuredContent.error?.status, 423);
     assert.equal(body.result.structuredContent.error?.code, 'GAME_LOCKED');

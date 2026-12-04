@@ -37,11 +37,12 @@ import {
   isAutomationEnabled,
   isKernelLegacyExplicit,
   isKernelToolName,
-  isKernelV2Enabled,
   kernelInstructions,
   kernelToolAnnotations,
+  normalizeGameKernelArgs,
   opendesignAutomationTool,
   opendesignShowVideoTool,
+  resolveDefaultV2KernelMode,
   resolveKernelEnvelope,
 } from './shared/opendesign-kernel-tools.ts';
 import { applyProtocolEnvelope, normalizePlayableUrls } from './shared/protocol-envelope.ts';
@@ -162,7 +163,7 @@ function isManagedProfile(profile: string): boolean {
 
 function resolvedKernelMode(options?: McpRpcOptions): 'legacy' | 'v2' {
   if (options?.kernelMode) return options.kernelMode;
-  return isKernelV2Enabled() ? 'v2' : 'legacy';
+  return resolveDefaultV2KernelMode();
 }
 
 function isV2ForProfile(profile: string, options?: McpRpcOptions): boolean {
@@ -234,7 +235,8 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
       ?? (publicName === templatePresentationName ? clientState?.presentation?.tool
         : videoAppClients.has(clientState ?? connection ?? store) ? finalVideoTool : undefined));
   const rawArgs = message.params.arguments;
-  const args = definition ? normalizeToolInput(definition.inputSchema, rawArgs ?? {}) : rawArgs;
+  const canonicalRawArgs = isV2Tool ? normalizeGameKernelArgs(rawName, rawArgs ?? {}) : (rawArgs ?? {});
+  const args = definition ? normalizeToolInput(definition.inputSchema, canonicalRawArgs) : rawArgs;
   let accepted = false;
   if (definition) {
     try { validateInput(definition.inputSchema, args ?? {}); accepted = true; } catch { /* The invocation reports the validation failure. */ }
@@ -483,10 +485,10 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
 
         const isFinalVideo = rawName === opendesignShowVideoTool.name;
         const definition = getKernelTool(rawName)!;
-        const rawInput = message.params.arguments ?? {};
+        const rawInput = normalizeGameKernelArgs(rawName, message.params.arguments ?? {});
         const input = normalizeToolInput(definition.inputSchema, rawInput);
         validateInput(definition.inputSchema, input);
-        const args = input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : input;
+        const args = (input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : input) as Record<string, any>;
 
         const transportName = isFinalVideo ? 'openmotion_get_project' : rawName;
         const transportArgs = isFinalVideo ? { projectId: args.projectId, workId: args.workId, includeVideo: true } : args;

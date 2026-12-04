@@ -1,7 +1,6 @@
 // Package the repository game-making Skill for the cloud Pilot Agent and publish it to Prism (OPEND-6188).
-// The Skill ships byte-for-byte unchanged, openmotion_* tool names included. openmotion-media is not packaged:
-// it covers the local asset library and bring-your-own-key generation, while in the cloud Pilot generates game
-// assets itself. The server pins the published version per environment through APP_PILOT_SKILLS_VERSION.
+// Include the Pilot entry and the shared game references. Pilot generates assets directly into its mounted
+// project. The server pins the published version per environment through APP_PILOT_SKILLS_VERSION.
 // Without --publish the script only writes the resource content. With --publish --version it creates that Prism
 // Version, stores the content and publishes it to dev/default; production publication stays a reviewed Prism step.
 // Run from the repository root: node --experimental-strip-types scripts/upload-cloud-skills.ts [--out FILE]
@@ -100,17 +99,19 @@ async function listFiles(directory: string, prefix: string): Promise<string[]> {
 }
 
 // The resource content handed to Prism; this is the only function that decides its shape.
-export async function buildSkillPackage(skillsRoot: string, names: readonly string[] = CLOUD_SKILLS): Promise<SkillPackage> {
+export async function buildSkillPackage(skillsRoot: string, names: readonly string[] = CLOUD_SKILLS, entryFiles: Readonly<Record<string, string>> = {}): Promise<SkillPackage> {
   const skills: CloudSkill[] = [];
   for (const directory of names) {
-    const instructions = await readFile(path.join(skillsRoot, directory, 'SKILL.md'), 'utf8');
+    const entryPath = path.posix.join(directory, 'SKILL.md');
+    const entryFile = entryFiles[directory] ?? path.join(skillsRoot, entryPath);
+    const instructions = await readFile(entryFile, 'utf8');
     const name = frontMatterValue(instructions, 'name');
     const description = frontMatterValue(instructions, 'description');
     assert.equal(name, directory, `Skill name must match its directory: ${directory}`);
     assert(description, `Skill has no description: ${directory}`);
     const files: SkillFile[] = [];
     for (const relative of await listFiles(path.join(skillsRoot, directory), directory)) {
-      const bytes = await readFile(path.join(skillsRoot, relative));
+      const bytes = await readFile(relative === entryPath ? entryFile : path.join(skillsRoot, relative));
       let content: string;
       try {
         content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -249,7 +250,9 @@ export async function main(argv: string[]): Promise<string> {
   assert(!values.publish || values.version, 'Expected --version with --publish');
   const resourceId = values['resource-id'] ?? DEFAULT_RESOURCE_ID;
   assert.match(resourceId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, 'Expected --resource-id to be a UUID');
-  const skillPackage = await buildSkillPackage(path.resolve('skills'));
+  const skillPackage = await buildSkillPackage(path.resolve('skills'), CLOUD_SKILLS, {
+    'openmotion-game': path.resolve('gateway/cloud/pilot/game-skill.md'),
+  });
   const digest = packageDigest(skillPackage);
   const out = path.resolve(values.out ?? path.join(tmpdir(), `opengame-cloud-skills-${digest.slice(7, 19)}.json`));
   await writeFile(out, JSON.stringify(skillPackage, null, 2) + '\n');
