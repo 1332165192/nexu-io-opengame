@@ -798,20 +798,6 @@ test('Prism loader accepts dev cover origins and legacy public archives without 
   assert.deepEqual(synced.issues, []);
   assert.deepEqual(await readFile(path.join(synced.templates, 'demo/cover.webp')), newCover);
 
-  const singleFileZip = zip([
-    { name: 'index.html', data: Buffer.from('<canvas></canvas>') },
-    { name: 'game.json', data: Buffer.from(JSON.stringify({ id: 'demo', cover: devCoverUrl })) },
-  ]);
-  const singleFileUrl = devOrigin + '/files/' + mediaDigest(singleFileZip);
-  pub.publicationId = '00000000-0000-4000-8000-000000000012';
-  pub.content.en.games[0].creationPrompt = singleFileUrl;
-  const fetchEmbedded = globalThis.fetch;
-  t.mock.method(globalThis, 'fetch', (url: string) => url === singleFileUrl
-    ? new Response(new Uint8Array(singleFileZip)) : fetchEmbedded(url));
-  const externalCover = await syncPrismGameTemplates('dev', root);
-  assert.deepEqual(externalCover.issues, []);
-  assert.equal(JSON.parse(await readFile(path.join(externalCover.templates, 'demo/game.json'), 'utf8')).cover, devCoverUrl);
-
   // Prod environment must still reject dev cover origins.
   const prodPub = { ...pub, environment: 'prod', publicationId: '00000000-0000-4000-8000-000000000011' };
   const prodArchiveUrl = `${prodOrigin}/files/${archiveHash}`;

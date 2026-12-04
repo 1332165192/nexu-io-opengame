@@ -48,6 +48,19 @@ function parseFileDigest(rawUrl: string, allowedOrigins: Set<string>): string | 
   return /^\/files\/([a-f0-9]{64})$/.exec(parsed.pathname)?.[1];
 }
 
+// Catalogs can introduce IDs before this client has translated their labels.
+function publishedIds(ids: unknown[]): string[] {
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && GAME_TAG_ID_PATTERN.test(id)))];
+}
+
+function publishedTaxonomy(card: Card) {
+  return {
+    ...(typeof card.genreId === 'string' && gameGenreTag(card.genreId) ? { genreId: card.genreId } : {}),
+    ...(Array.isArray(card.tagIds) ? { tagIds: publishedIds(card.tagIds) } : {}),
+    ...(Array.isArray(card.badges) ? { badges: publishedIds(card.badges) } : {}),
+  };
+}
+
 function legacyFileMatches(text: string, environment: string): Array<{ url: string; digest: string }> {
   const allowed = allowedPublicFileOrigins(environment);
   const matches: Array<{ url: string; digest: string }> = [];
@@ -67,19 +80,6 @@ function parsePublication(body: Buffer, environment: string) {
     assert(page.pageId === 'templates.game' && Array.isArray(page.games), 'Invalid game catalog page');
   }
   return { pub, locale };
-}
-
-// Catalogs can introduce IDs before this client has translated their labels.
-function publishedIds(ids: unknown[]): string[] {
-  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && GAME_TAG_ID_PATTERN.test(id)))];
-}
-
-function publishedTaxonomy(card: Card) {
-  return {
-    ...(typeof card.genreId === 'string' && gameGenreTag(card.genreId) ? { genreId: card.genreId } : {}),
-    ...(Array.isArray(card.tagIds) ? { tagIds: publishedIds(card.tagIds) } : {}),
-    ...(Array.isArray(card.badges) ? { badges: publishedIds(card.badges) } : {}),
-  };
 }
 
 async function materialize(card: Card, translations: Map<string, Card>, archiveCache: string, stage: string, environment: string) {
@@ -128,25 +128,20 @@ async function materialize(card: Card, translations: Map<string, Card>, archiveC
     await rename(temp, file);
   }
   const files = readProjectZip(bytes);
-  const game = JSON.parse(files.get('game.json')?.toString() ?? 'null');
+  const game = { ...JSON.parse(files.get('game.json')?.toString() ?? 'null'), ...publishedTaxonomy(card) };
   assert(game?.id === card.id && files.has('index.html'), 'Invalid game archive');
+  files.set('game.json', Buffer.from(JSON.stringify({ ...game, title: card.name, description: card.summary, controls: card.controls, i18n })));
   if (card.coverImageUrl) {
-    const publicOrigins = allowedPublicFileOrigins(environment);
-    // Single-file archives can pin the same public cover as the publication without bundling its bytes.
-    const pinnedPublicCover = game.cover === card.coverImageUrl && parseFileDigest(card.coverImageUrl, publicOrigins);
-    if (!pinnedPublicCover) {
-      const archiveOrigins = new Set(publicOrigins);
-      if (origin) archiveOrigins.add(origin);
-      const coverHash = parseFileDigest(card.coverImageUrl, archiveOrigins);
-      assert(coverHash && typeof game.cover === 'string' && files.has(game.cover), 'Invalid game cover');
-      if (mediaDigest(files.get(game.cover)!) !== coverHash) {
-        const cover = await download(card.coverImageUrl, 20 * 1024 * 1024, archiveTimeoutMs);
-        assert.equal(mediaDigest(cover), coverHash, 'Game cover integrity');
-        files.set(game.cover, cover);
-      }
+    const coverOrigins = allowedPublicFileOrigins(environment);
+    if (origin) coverOrigins.add(origin);
+    const coverHash = parseFileDigest(card.coverImageUrl, coverOrigins);
+    assert(coverHash && typeof game.cover === 'string' && files.has(game.cover), 'Invalid game cover');
+    if (mediaDigest(files.get(game.cover)!) !== coverHash) {
+      const cover = await download(card.coverImageUrl, 20 * 1024 * 1024, archiveTimeoutMs);
+      assert.equal(mediaDigest(cover), coverHash, 'Game cover integrity');
+      files.set(game.cover, cover);
     }
   }
-  files.set('game.json', Buffer.from(JSON.stringify({ ...game, ...publishedTaxonomy(card), title: card.name, description: card.summary, controls: card.controls, i18n })));
   for (const [name, data] of files) {
     const target = path.join(stage, 'card', name);
     await mkdir(path.dirname(target), { recursive: true });

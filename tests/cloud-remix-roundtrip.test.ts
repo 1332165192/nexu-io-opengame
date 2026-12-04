@@ -110,7 +110,10 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   t.mock.property(process, 'env', { ...process.env, ...config, APP_PRISM_ENV: 'dev', APP_PRISM_CACHE_DIR: cache, APP_PRISM_INTERNAL_ORIGIN: internal });
   const template = new URL('../templates/games/sort-stack/', import.meta.url);
   const html = await readFile(new URL('index.html', template));
-  const manifest = await readFile(new URL('game.json', template));
+  const manifest = Buffer.from(JSON.stringify({
+    ...JSON.parse(await readFile(new URL('game.json', template), 'utf8')),
+    genreId: 'puzzle', tagIds: ['format-2d'], badges: ['featured'],
+  }));
   const cover = await readFile(new URL('cover.webp', template));
   assert.equal(cover.subarray(8, 12).toString(), 'WEBP');
   const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
@@ -152,7 +155,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     if (packageFile) return new Response(new Uint8Array(packageFile.archive));
     if (active.id === officialPin && url.href === active.main) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: official.map(item => item.card) } } });
     if (url.href === active.main) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: [
-      { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort the kaleidoscopic rings', genreId: 'puzzle', tagIds: ['format-2d'], badges: ['featured'], source: active.source, isVisible: active !== withdrawn },
+      { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort the kaleidoscopic rings', source: active.source, isVisible: active !== withdrawn },
     ] } } });
     if (url.href === active.source) return new Response(new Uint8Array(active.archive));
     assert.equal(url.origin, new URL(config.APP_SHELF_URL).origin, 'unexpected outbound request');
