@@ -801,8 +801,15 @@ test('all repository hosted HTML template entries carry verified public URLs, va
       assert.ok(!card[field].includes('\ufffd'), `${id}: U+FFFD in English ${field}`);
     }
     const zh = card.i18n?.['zh-CN'];
+    const latinSentenceRun = /[A-Za-z]{2,}(?:[\s,/-]+[A-Za-z0-9]{2,}){2,}/;
+    const enFirstSentence = card.description.split(/[.!?]/)[0]?.trim();
     assert.ok(zh && cjk.test(zh.title) && zh.title !== card.title, `${id}: zh-CN.title must be localized in Chinese`);
     assert.ok(zh && cjk.test(zh.description) && zh.description !== card.description, `${id}: zh-CN.description must be localized in Chinese`);
+    assert.ok(!latinSentenceRun.test(zh.description), `${id}: zh-CN.description still contains untranslated English prose: ${zh.description}`);
+    assert.ok(!latinSentenceRun.test(zh.controls), `${id}: zh-CN.controls still contains untranslated English prose: ${zh.controls}`);
+    if (enFirstSentence && enFirstSentence.length >= 10) {
+      assert.ok(!zh.description.startsWith(enFirstSentence), `${id}: zh-CN.description starts with English sentence`);
+    }
     for (const locale of requiredI18n) {
       const loc = card.i18n?.[locale];
       assert.ok(loc && typeof loc === 'object', `${id}: missing i18n.${locale}`);
