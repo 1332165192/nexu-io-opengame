@@ -1996,11 +1996,10 @@ export function ModeResourceShowcase({
             <Tab value="leaderboards" className="om-sa-game-showcase-tab">
               <span className="om-sa-tab-rank-icon" aria-hidden="true"><RemixIcon name="bar-chart-fill" size={15} /><RemixIcon name="sparkling-fill" size={8} /></span>
               {t('Leaderboards')}
-              <RemixIcon className="om-sa-game-showcase-tab-arrow" name="arrow-up-fill" size={12} />
             </Tab>
             <Tab value="templates" className="om-sa-game-showcase-tab">
+              <RemixIcon name="grid-fill" size={15} />
               {t('Templates')}
-              <RemixIcon className="om-sa-game-showcase-tab-arrow" name="arrow-up-fill" size={12} />
             </Tab>
           </TabsList>
           {onSurpriseMe && (
@@ -2064,7 +2063,7 @@ export function ModeResourceShowcase({
 
   return (
     <div className="om-sa-mode-showcase">
-      <div
+      {(mode.id !== 'game' || !playingGameId) && <div
         className="om-sa-mode-hero"
         data-game-theme={mode.id === 'game' ? gameTheme : undefined}
       >
@@ -2255,7 +2254,7 @@ export function ModeResourceShowcase({
           );
         })()}
 
-      </div>
+      </div>}
       <div className="om-sa-mode-composer-group">
         {composer}
         {mode.id !== 'game' && (

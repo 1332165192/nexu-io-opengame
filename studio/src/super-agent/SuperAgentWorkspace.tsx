@@ -3326,12 +3326,12 @@ export function SuperAgentWorkspace({
             onRetryLoad={() => setChatRetry(value => value + 1)}
             onOpenSidebar={() => setSidebarOpen(true)}
             onToggleViewer={() => {
-              setAutomaticallyOpenedMotionId(null);
-              setViewerOpen(open => {
-                const next = !open;
-                if (!next) setViewerExpanded(false);
-                return next;
-              });
+              if (viewerOpen) {
+                closeViewer();
+              } else {
+                setAutomaticallyOpenedMotionId(null);
+                setViewerOpen(true);
+              }
             }}
             onRenameChat={title => (activeChat ? handleRename(activeChat.id, title) : undefined)}
             onChangeSelection={next => {

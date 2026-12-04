@@ -196,6 +196,7 @@ export interface GameFeedStageProps {
   extraNudges?: readonly FeedNudgeItem[];
   onPrevious: () => void;
   onNext: () => void;
+  onSurpriseMe?: () => void;
   onReplay: () => void;
   /** Remix this game; `area` attributes the click (the rail is `game_detail`). */
   onRemix?: (area?: 'game_detail' | 'game_news') => void;
@@ -232,6 +233,7 @@ export function GameFeedStage({
   extraNudges,
   onPrevious,
   onNext,
+  onSurpriseMe,
   onReplay,
   onRemix: onRemixProp,
   onShare,
@@ -1127,20 +1129,29 @@ export function GameFeedStage({
 
           <div className="om-gf-rail-item" data-action="next">
             <Tooltip label={`${t('Next game')} (Alt+↓)`} side="left">
-              <Button
+              <IconButton
                 variant="plain"
-                type="button"
                 className="om-gf-action-btn"
-                data-variant="next"
                 aria-label={t('Next game')}
                 onClick={triggerNext}
-              >
-                <RemixIcon name="arrow-down-s-line" size={20} />
-                <span className="om-gf-dock-inline-label">{t('Next game')}</span>
-              </Button>
+                icon={<RemixIcon name="arrow-down-s-line" size={18} />}
+              />
             </Tooltip>
-            <span className="om-gf-rail-label" data-accent="true">{t('Next game')}</span>
           </div>
+
+          {onSurpriseMe && (
+            <div className="om-gf-rail-item" data-action="surprise">
+              <Tooltip label={t('Surprise me')} side="left">
+                <IconButton
+                  variant="plain"
+                  className="om-gf-action-btn"
+                  aria-label={t('Surprise me')}
+                  onClick={onSurpriseMe}
+                  icon={<RemixIcon name="gamepad-line" size={18} />}
+                />
+              </Tooltip>
+            </div>
+          )}
         </div>
 
         <span className="om-gf-rail-divider" aria-hidden="true" />
