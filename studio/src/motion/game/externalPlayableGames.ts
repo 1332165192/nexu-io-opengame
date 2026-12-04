@@ -31,6 +31,150 @@ export {
 
 export const EXTERNAL_PLAYABLE_FEED_ENDPOINT = '/motion-api/games/external-feed';
 
+export function externalCoverProxyUrl(gameId: string): string {
+  return `/motion-api/games/external-cover/${encodeURIComponent(gameId)}`;
+}
+
+const COVER_ORIGIN_FAILURE_THRESHOLD = 3;
+const COVER_ORIGIN_DEGRADED_TTL_MS = 60 * 1000;
+type CoverTransport = 'direct' | 'proxy';
+interface TransportHealthState {
+  failedUrls: Set<string>;
+  degraded: boolean;
+  hasSucceeded: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+interface CoverOriginHealthEntry {
+  direct: TransportHealthState;
+  proxy: TransportHealthState;
+}
+const coverOriginFailures = new Map<string, CoverOriginHealthEntry>();
+const coverHealthListeners = new Set<() => void>();
+
+function createTransportState(): TransportHealthState {
+  return { failedUrls: new Set(), degraded: false, hasSucceeded: false, timer: null };
+}
+
+function notifyCoverHealthListeners(): void {
+  for (const listener of coverHealthListeners) listener();
+}
+
+function subscribeCoverHealth(listener: () => void): () => void {
+  coverHealthListeners.add(listener);
+  return () => {
+    coverHealthListeners.delete(listener);
+  };
+}
+
+function safeOriginOf(url: string | null | undefined): string | null {
+  if (!url || !/^https:\/\//i.test(url)) return null;
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+// Pure snapshot reader (no Date.now() dependency) so React useSyncExternalStore stays tear-free
+// and expiry transitions are driven deterministically by the per-origin recovery timer.
+function coverHealthMask(url: string | null | undefined): number {
+  const origin = safeOriginOf(url);
+  if (!origin) return 0;
+  const entry = coverOriginFailures.get(origin);
+  if (!entry) return 0;
+  return (entry.direct.degraded ? 1 : 0) | (entry.proxy.degraded ? 2 : 0);
+}
+
+/**
+ * Per-origin cover circuit breaker: if >= 3 distinct cover URLs fail on an origin without any
+ * prior success (e.g. regional CDN TCP resets), mounted and subsequent rows skip the dead
+ * transport for 60s instead of stalling on every card. Healthy origins that already loaded at
+ * least one image are immune to isolated 404 thumbnails.
+ */
+export function isExternalCoverOriginDegraded(
+  url: string | null | undefined,
+  via: CoverTransport = 'direct',
+): boolean {
+  const mask = coverHealthMask(url);
+  return via === 'proxy' ? (mask & 2) !== 0 : (mask & 1) !== 0;
+}
+
+export function useExternalCoverOriginHealth(url: string | null | undefined): {
+  directDegraded: boolean;
+  proxyDegraded: boolean;
+} {
+  const mask = useSyncExternalStore(
+    subscribeCoverHealth,
+    () => coverHealthMask(url),
+    () => 0,
+  );
+  return {
+    directDegraded: (mask & 1) !== 0,
+    proxyDegraded: (mask & 2) !== 0,
+  };
+}
+
+export function reportExternalCoverOriginFailure(
+  url: string | null | undefined,
+  via: CoverTransport = 'direct',
+): void {
+  const origin = safeOriginOf(url);
+  if (!origin || !url) return;
+  let entry = coverOriginFailures.get(origin);
+  if (!entry) {
+    entry = { direct: createTransportState(), proxy: createTransportState() };
+    coverOriginFailures.set(origin, entry);
+  }
+  const state = via === 'proxy' ? entry.proxy : entry.direct;
+  if (state.hasSucceeded || state.degraded) return;
+  state.failedUrls.add(url);
+  if (state.failedUrls.size < COVER_ORIGIN_FAILURE_THRESHOLD) return;
+
+  state.degraded = true;
+  if (state.timer !== null) clearTimeout(state.timer);
+  state.timer = setTimeout(() => {
+    state.timer = null;
+    if (!state.degraded) return;
+    state.degraded = false;
+    state.failedUrls.clear();
+    notifyCoverHealthListeners();
+  }, COVER_ORIGIN_DEGRADED_TTL_MS);
+  notifyCoverHealthListeners();
+}
+
+export function reportExternalCoverOriginSuccess(
+  url: string | null | undefined,
+  via: CoverTransport = 'direct',
+): void {
+  const origin = safeOriginOf(url);
+  if (!origin) return;
+  let entry = coverOriginFailures.get(origin);
+  if (!entry) {
+    entry = { direct: createTransportState(), proxy: createTransportState() };
+    coverOriginFailures.set(origin, entry);
+  }
+  const state = via === 'proxy' ? entry.proxy : entry.direct;
+  const wasDegraded = state.degraded;
+  state.hasSucceeded = true;
+  state.degraded = false;
+  state.failedUrls.clear();
+  if (state.timer !== null) {
+    clearTimeout(state.timer);
+    state.timer = null;
+  }
+  if (wasDegraded) notifyCoverHealthListeners();
+}
+
+export function resetExternalCoverOriginHealthForTest(): void {
+  for (const entry of coverOriginFailures.values()) {
+    if (entry.direct.timer !== null) clearTimeout(entry.direct.timer);
+    if (entry.proxy.timer !== null) clearTimeout(entry.proxy.timer);
+  }
+  coverOriginFailures.clear();
+  warmedExternalOrigins.clear();
+  notifyCoverHealthListeners();
+}
+
 let activeCatalog: ExternalPlayableCatalog = emptyExternalPlayableCatalog();
 let activeGames: GameCard[] = [];
 let activeMetaById = new Map<string, ExternalPlayableEntry>();
@@ -50,9 +194,12 @@ function applyCatalog(catalog: ExternalPlayableCatalog) {
   const nextGames: GameCard[] = [];
   for (const item of catalog.games) {
     const card = toExternalPlayableGameCard(item, catalog.generatedAt, genreCovers[item.genre] ?? null);
-    if (isAllowedExternalCoverUrl(item.coverUrl, item.provider)) {
-      card.cover = `/motion-api/games/external-cover/${encodeURIComponent(item.id)}`;
-    }
+    // Keep card.cover on the same-origin proxy URL so non-leaderboard surfaces (posters,
+    // assets, tiles) never break when a third-party cover CDN is blocked; LeaderboardRow
+    // reads externalMeta.coverUrl directly first and falls back to this proxy and local art.
+    card.cover = isAllowedExternalCoverUrl(item.coverUrl, item.provider)
+      ? externalCoverProxyUrl(item.id)
+      : (genreCovers[item.genre] ?? null);
     nextMeta.set(item.id, item);
     nextGameById.set(item.id, card);
     nextGames.push(card);
@@ -135,18 +282,57 @@ export function useExternalPlayableGames(enabled = true): GameCard[] {
   return games;
 }
 
+const PLAYGAMA_EXPORT_SLUG_RE = /^\/export\/game\/([a-z0-9][a-z0-9-]{0,120})\/?$/i;
+const warmedExternalOrigins = new Set<string>();
+
+function isPlaygamaHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === 'playgama.com' || lower.endsWith('.playgama.com');
+}
+
+function preconnectOriginOnce(origin: string): void {
+  if (!origin || warmedExternalOrigins.has(origin)) return;
+  warmedExternalOrigins.add(origin);
+  preconnect(origin);
+}
+
 /**
- * Warm DNS + TLS connections to external H5 game hosts (and known companion asset CDNs) before navigation.
+ * Derive the inner Playgama game bundle subdomain (`https://<slug>.games.playgama.com`) from
+ * a `/export/game/<slug>` embed URL so hover/active preconnect warms the gameplay host too.
  */
-export function warmExternalGameOrigins(embedUrl: string | null | undefined): void {
+export function playgamaGameSubdomainOrigin(embedUrl: string | null | undefined): string | null {
+  if (!embedUrl) return null;
+  try {
+    const parsed = new URL(embedUrl);
+    if (parsed.protocol !== 'https:' || !isPlaygamaHostname(parsed.hostname)) return null;
+    const match = PLAYGAMA_EXPORT_SLUG_RE.exec(parsed.pathname);
+    return match ? `https://${match[1].toLowerCase()}.games.playgama.com` : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Warm non-CORS DNS + TLS connections to external H5 game hosts (and companion asset CDNs)
+ * before iframe navigation. Pass `includeGameSubdomain` on hover/focus or active lookahead so
+ * per-game subdomains are warmed on intent without opening a burst of connections on mount.
+ */
+export function warmExternalGameOrigins(
+  embedUrl: string | null | undefined,
+  options?: { includeGameSubdomain?: boolean },
+): void {
   if (!embedUrl) return;
   try {
     const parsed = new URL(embedUrl);
     if (parsed.protocol !== 'https:') return;
-    preconnect(parsed.origin);
-    if (parsed.hostname === 'playgama.com' || parsed.hostname.endsWith('.playgama.com')) {
-      preconnect('https://static.playgama.com');
-      preconnect('https://api.playgama.com');
+    preconnectOriginOnce(parsed.origin);
+    if (isPlaygamaHostname(parsed.hostname)) {
+      preconnectOriginOnce('https://static.playgama.com');
+      preconnectOriginOnce('https://api.playgama.com');
+      if (options?.includeGameSubdomain) {
+        const gameSubdomain = playgamaGameSubdomainOrigin(embedUrl);
+        if (gameSubdomain) preconnectOriginOnce(gameSubdomain);
+      }
     }
   } catch {
     /* ignore malformed external urls */

@@ -1,3 +1,6 @@
+import type { ModelAudioKind } from './audio-kind.ts';
+import type { MediaModelLimits } from './gateway.ts';
+
 /** Settings contracts contain public metadata only. Credentials remain service-owned. */
 export const modelKinds = ['text', 'image', 'video', 'audio', 'transcription', 'embedding', 'reranker'] as const;
 export type ModelKind = typeof modelKinds[number];
@@ -32,12 +35,21 @@ export type ModelMetadata = {
 export type DirectoryModel = ModelMetadata & {
   id: string; provider: string; modelId: string; label: string; kind: ModelKind;
   enabled: boolean; source: 'builtin' | 'live' | 'custom'; mode?: string;
+  /** Provider-published audio domain (`speech` | `music` | `sfx`) when known from catalog metadata. */
+  audioKind?: ModelAudioKind;
+  description?: string;
+  /** Provider-published routing tags (e.g. `fast`, `budget`, `high_quality`, `multi_reference`, `1080p`). */
+  recommendedCapabilities?: string[];
   /** Accepts one input image to edit; set only from the provider's own capability data. */
   supportsImageReference?: boolean;
   /** Most input images the provider accepts: edit references for images, a first frame for video. */
   maxInputImages?: number;
   /** Provider-published native options (durations, resolutions, ratios, quality, sizes, profiles). */
   nativeOptions?: Record<string, unknown>;
+  /** Server-published input limits from `expand=schema`. */
+  limits?: MediaModelLimits;
+  /** Compact server-published speech voice IDs extracted from `expand=schema` for newly onboarded speech models. */
+  schemaVoices?: string[];
 };
 export type ProviderDirectory = {
   providers: ProviderConnection[]; models: DirectoryModel[];

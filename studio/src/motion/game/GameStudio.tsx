@@ -12,6 +12,7 @@ import type { EntitlementHookId } from '../../../../tracking/events.ts';
 import { GameShareStatsCard } from '../../components/GameShareStatsCard';
 import { StudioToastViewport } from '../../components/StudioToastViewport';
 import { WebPublishPopover } from '../../components/WebPublishPopover';
+import { gameSharePlayCounts, normalizeWebPublishStats } from '../../components/webPublishStats';
 import { useToast } from '../../hooks/useToast';
 import { useI18n } from '../../i18n/I18n';
 import { useVisibilityPolling } from '../../hooks/useVisibilityPolling';
@@ -48,14 +49,25 @@ import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from './externa
 import { GameMasonry, interleavePortrait } from './GameMasonry';
 import { GameFeedStage } from './GameFeedStage';
 import { useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
-import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG } from './gameCatalog';
+import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, rememberInstruction, settingLabels, styleLabels } from './gameCatalog';
 import { buildGameSearchCreatePrompt, popularGameSearchTopics, searchGamesWithFallback } from './gameSearch';
 import { GameSearchRecovery } from './GameSearchRecovery';
+import { gameStatusBadge } from './gameStatusBadge';
 import { buildGameContextTags, buildGameHiddenInstructions, buildGameUserPrompt, toGameArtifact, toGameCapabilityRef } from './gameSuperAgent';
 import { optionId as optionFilter } from '../reporting';
-import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown, reportGameHandoffShown, reportGameSearch } from './gameTracking';
+import {
+  GAME_SEARCH_SETTLE_MS,
+  isReportableGameSearchQuery,
+  reportGameAction,
+  reportGameClick,
+  reportGameCreate,
+  reportGameDetailShown,
+  reportGameHandoffShown,
+  reportGameSearch,
+} from './gameTracking';
 import { newTrackingId } from '../reporting';
 import '../monetization/monetizationGate.css';
+import '../sceneDiscovery.css';
 import './gameStudio.css';
 
 type Menu = 'genre' | 'style' | 'setting';
@@ -545,17 +557,39 @@ export function GameStudio({
   // The user's own games, newest first, live in the side list like projects in the Motion editor.
   const mine = useMemo(() => games.filter(game => game.source === 'mine').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [games]);
   const lastSearchKey = useRef('');
+  const searchTimerRef = useRef<number | null>(null);
+  const clearSearchTimer = () => {
+    if (searchTimerRef.current !== null) {
+      window.clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+  };
+  const flushSettledSearch = () => {
+    if (searchComposingRef.current) return;
+    const trimmed = searchQuery.trim();
+    if (!isReportableGameSearchQuery(trimmed)) return;
+    const key = `${trimmed}\0${category}\0${visible.length}`;
+    if (key === lastSearchKey.current) return;
+    clearSearchTimer();
+    lastSearchKey.current = key;
+    reportGameSearch(newTrackingId(), trimmed, visible.length, category);
+  };
   useEffect(() => {
     if (searchComposing) return;
     const trimmed = searchQuery.trim();
-    if (!trimmed) { lastSearchKey.current = ''; return; }
+    if (!trimmed) {
+      lastSearchKey.current = '';
+      return;
+    }
+    if (!isReportableGameSearchQuery(trimmed)) return;
     const key = `${trimmed}\0${category}\0${visible.length}`;
     if (key === lastSearchKey.current) return;
-    const timer = window.setTimeout(() => {
+    searchTimerRef.current = window.setTimeout(() => {
+      searchTimerRef.current = null;
       lastSearchKey.current = key;
       reportGameSearch(newTrackingId(), trimmed, visible.length, category);
-    }, 400);
-    return () => window.clearTimeout(timer);
+    }, GAME_SEARCH_SETTLE_MS);
+    return clearSearchTimer;
   }, [searchQuery, searchComposing, category, visible.length]);
   const browsing = category === 'all' && !searchQuery.trim();
   const rows = [
@@ -563,7 +597,7 @@ export function GameStudio({
       { id: 'featured', title: t('Templates'), icon: 'gamepad-line', games: visible },
     ] : [{
       id: 'all',
-      title: category === 'all' ? t('All games') : category === 'portrait' ? t('Portrait games') : category === 'top-earning' ? TOP_EARNING_TAG : t('{genre} games', { genre: t(genreLabels[category]) }),
+      title: category === 'all' ? t('All games') : category === 'portrait' ? t('Portrait games') : category === 'top-earning' ? t('Top earning') : t('{genre} games', { genre: t(genreLabels[category]) }),
       icon: category === 'top-earning' ? 'sparkling-fill' : 'gamepad-line',
       games: visible,
     }]),
@@ -644,7 +678,7 @@ export function GameStudio({
             <Button variant="plain" role="tab" className="om-game-genre-chip" aria-selected={category === 'all'} onClick={() => { if (category !== 'all') reportGameClick('game_market', 'category_select', null, optionFilter('all')); setCategory('all'); }}>
               <RemixIcon name="layout-grid-line" size={15} />{t('All')}</Button>
             <Button variant="plain" role="tab" className="om-game-genre-chip om-game-genre-chip--featured" aria-selected={category === 'top-earning'} onClick={() => { if (category !== 'top-earning') reportGameClick('game_market', 'category_select', null, optionFilter('top-earning')); setCategory('top-earning'); }}>
-              <RemixIcon name="sparkling-fill" size={15} />{TOP_EARNING_TAG}</Button>
+              <RemixIcon name="sparkling-fill" size={15} />{t('Top earning')}</Button>
             {gameGenres.map(id => <Button key={id} variant="plain" role="tab" className="om-game-genre-chip" aria-selected={category === id} onClick={() => { if (category !== id) reportGameClick('game_market', 'category_select', null, optionFilter(id)); setCategory(id); }}>
               {genreCovers[id] && <img src={genreCovers[id]!} alt="" />}{t(genreLabels[id])}</Button>)}
             <Button variant="plain" role="tab" className="om-game-genre-chip" aria-selected={category === 'portrait'} onClick={() => { if (category !== 'portrait') reportGameClick('game_market', 'category_select', null, optionFilter('portrait')); setCategory('portrait'); }}><RemixIcon name="smartphone-line" size={15} />{t('Portrait')}</Button>
@@ -657,6 +691,16 @@ export function GameStudio({
                 placeholder={t('Search')}
                 aria-label={t('Search games')}
                 onFocus={() => reportGameClick('game_market', 'search_focus')}
+                onBlur={event => {
+                  const nextFocus = event.relatedTarget as Element | null;
+                  if (nextFocus?.closest('.om-game-search-clear')) return;
+                  flushSettledSearch();
+                }}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && !searchComposingRef.current) {
+                    flushSettledSearch();
+                  }
+                }}
                 onCompositionStart={() => { searchComposingRef.current = true; setSearchComposing(true); }}
                 onCompositionEnd={event => commitSearchQuery(event.currentTarget.value)}
                 onChange={event => applySearchQuery(event.target.value)}
@@ -666,6 +710,7 @@ export function GameStudio({
                   variant="plain"
                   className="om-game-search-clear"
                   aria-label={t('Clear')}
+                  onMouseDown={event => event.preventDefault()}
                   onClick={() => commitSearchQuery('')}
                   icon={<RemixIcon name="close-line" size={12} />}
                 />
@@ -787,7 +832,8 @@ const trailerSteps: Record<'recording' | 'composing' | 'rendering' | 'ready' | '
   recording: 'Recording gameplay…', composing: 'Cutting the trailer…', rendering: 'Rendering video…', ready: 'Watch the trailer', failed: 'Make a trailer' };
 
 // A draft waits for the user's Agent until the Agent itself sets building (openmotion_game_set_status).
-const statusLabels: Partial<Record<GameCard['status'], string>> = { draft: 'Waiting for your Agent', building: 'Agent is running', ready: 'Ready to publish', failed: 'Not finished' };
+// Game Studio opens a draft on its Agent handoff rather than playing it, so no remix source is passed here.
+const statusLabel = (game: GameCard) => gameStatusBadge(game) ?? undefined;
 
 function GameTile({ game, coverAspectRatio, preview, locale, onOpen }: {
   game: GameCard; coverAspectRatio: number; preview: ReactNode; locale: string; onOpen: () => void;
@@ -796,14 +842,14 @@ function GameTile({ game, coverAspectRatio, preview, locale, onOpen }: {
   const title = useGameTitle()(game);
   // A draft has no cover until the Agent makes one; the genre artwork stands in.
   const cover = coverUrl(game) ?? (game.source === 'mine' ? genreCovers[game.genre] : null);
-  const status = game.source === 'mine' ? statusLabels[game.status] : undefined;
+  const status = statusLabel(game);
   const topEarning = isTopEarningGame(game);
   const label = pending(game) || game.status === 'failed' ? t('Show the Agent instruction for {title}', { title }) : t('Play {title}', { title });
   return <article className="om-game-tile" data-status={game.status} data-orientation={game.orientation ?? 'landscape'} data-game-preview-id={game.source !== 'mine' ? game.id : undefined}>
     <Button variant="plain" className="om-game-tile-cover" style={{ aspectRatio: coverAspectRatio }} onClick={onOpen} aria-label={label}>
       {cover ? <img src={cover} alt="" loading="lazy" decoding="async" /> : <span className="om-game-tile-placeholder">{title}</span>}
       {preview}
-      {topEarning && !status && !(game.external && !game.external.embeddable) && <span className="om-game-tag-featured"><RemixIcon name="sparkling-fill" size={12} />{TOP_EARNING_TAG}</span>}
+      {topEarning && !status && !(game.external && !game.external.embeddable) && <span className="om-game-tag-featured"><RemixIcon name="sparkling-fill" size={12} />{t('Top earning')}</span>}
       {game.orientation === 'portrait' && !game.multiplayer && <span className="om-game-badge"><RemixIcon name="smartphone-line" size={13} />{t('Portrait')}</span>}
       {status && <span className="om-game-status" data-tone={game.status}>{game.status === 'building' && <RemixIcon name="loader-4-line" size={13} />}{t(status)}</span>}
       {game.external && !game.external.embeddable && <span className="om-game-status"><RemixIcon name="external-link-line" size={13} />{t('External link')}</span>}
@@ -815,13 +861,13 @@ function GameTile({ game, coverAspectRatio, preview, locale, onOpen }: {
       {game.external ? <a className="om-muted" href={game.external.postUrl} target="_blank" rel="noopener noreferrer">{game.external.author}</a>
         : game.source === 'mine' && game.shareStats?.status === 'published' ? (
           <span className="om-muted om-game-tile-live-stats" data-testid="game-tile-live-stats">
-            {game.shareStats.plays > 0 ? (
+            {gameSharePlayCounts(game.shareStats).plays > 0 ? (
               <>
                 <RemixIcon name="bar-chart-box-line" size={13} />
                 <span>
                   {t('{players} players · {plays} plays', {
-                    players: game.shareStats.uniquePlayers.toLocaleString(locale),
-                    plays: game.shareStats.plays.toLocaleString(locale),
+                    players: gameSharePlayCounts(game.shareStats).uniquePlayers.toLocaleString(locale),
+                    plays: gameSharePlayCounts(game.shareStats).plays.toLocaleString(locale),
                   })}
                 </span>
               </>
@@ -909,9 +955,9 @@ function GameProject({
     setShareStatus(null);
   }, [game.id]);
   const liveTriggerPlays = shareStatus?.active?.status === 'published'
-    ? (shareStatus.active.stats?.plays ?? 0)
+    ? (normalizeWebPublishStats(shareStatus.active.stats)?.plays ?? 0)
     : !shareStatus && game.shareStats?.status === 'published'
-      ? game.shareStats.plays
+      ? gameSharePlayCounts(game.shareStats).plays
       : undefined;
   // One play result per opened game: success when the game frame finished loading, failure when no playable page could be resolved.
   // Reloads and the catalogue swapping the built-in copy for the served game are not new plays.
@@ -928,7 +974,7 @@ function GameProject({
   const trailerFailureGate = trailer?.status === 'failed'
     ? detectGameMonetizationGate({ message: trailer.error }, 'video')
     : null;
-  const status = mine ? statusLabels[game.status] : undefined;
+  const status = statusLabel(game);
   useEffect(() => {
     if (!playable) { setUrl(null); return; }
     let revoked: string | null = null, cancelled = false;
@@ -1040,7 +1086,7 @@ function GameProject({
     <header className="om-game-project-top">
       <IconButton ref={close} variant="ghost" className="motion-icon-button" aria-label={t('All games')} onClick={onClose} icon={<RemixIcon name="arrow-left-line" size={18} />} />
       <h1 className="om-subtitle">{gameTitle(game)}</h1>
-      {isTopEarningGame(game) && <span className="om-game-tag-pill"><RemixIcon name="sparkling-fill" size={13} />{TOP_EARNING_TAG}</span>}
+      {isTopEarningGame(game) && <span className="om-game-tag-pill"><RemixIcon name="sparkling-fill" size={13} />{t('Top earning')}</span>}
     </header>
     <aside className="om-game-project-side">
       <div className="om-game-project-body">
@@ -1068,6 +1114,7 @@ function GameProject({
             pageName="creative_studio"
             studioId="game"
             modality="all"
+            gameId={game.id}
             testId="game-detail-free-gate"
             iconSize={18}
             onManageSubscription={onManageSubscription}
@@ -1257,7 +1304,7 @@ function GameSidebar({ games, openId, onOpen }: { games: GameCard[]; openId: str
     <nav className="om-game-sidebar-list">
       {shown.map(game => {
         const cover = coverUrl(game) ?? genreCovers[game.genre];
-        const status = game.status === 'draft' ? t('Waiting for your Agent') : game.status === 'building' ? t('Agent is running') : game.status === 'failed' ? t('Not finished') : game.status === 'ready' ? t('Ready to publish') : t('Finished');
+        const status = t(statusLabel(game) ?? 'Finished');
         return <Button key={game.id} variant="plain" className="om-game-sidebar-row" aria-label={collapsed ? `${title(game)} · ${status}` : undefined} aria-current={openId === game.id ? 'page' : undefined} onClick={() => onOpen(game)}>
           <span className="om-game-sidebar-thumb">{cover && <img src={cover} alt="" />}{collapsed && pending(game) && <RemixIcon name="loader-4-line" size={12} />}</span>
           {!collapsed && <span className="om-game-sidebar-text"><strong>{title(game)}</strong>
@@ -1554,7 +1601,7 @@ function GameAuthModal({
                 type="button"
                 className="om-mg-secondary"
                 onClick={() => {
-                  setPendingAttribution('sign_in', request.hookId, entryId, { studioId: 'game' });
+                  setPendingAttribution('sign_in', request.hookId, entryId, { studioId: 'game', ...(safeGameId ? { gameId: safeGameId } : {}) });
                   reportEntitlementModalClick('creative_studio', 'start_sign_in', request.hookId, {
                     studio_id: 'game',
                     entry_id: entryId,

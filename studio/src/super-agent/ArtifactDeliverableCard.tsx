@@ -9,6 +9,7 @@ import { isPlayableAdArtifact, type SuperAgentArtifact } from '../../../shared/s
 import type { WebPublishTargetKind } from '../../../shared/web-publish';
 import { Popover } from '../components/ui/Popover';
 import { WebPublishPopover } from '../components/WebPublishPopover';
+import { flushPendingRemixSaves, hasPendingRemixSaves } from '../motion/game/gameSkins';
 import { designClient } from '../design/designClient';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
@@ -65,7 +66,7 @@ export function artifactDeliverableMeta(artifact: SuperAgentArtifact): ArtifactD
       return {
         icon: 'movie-line',
         tone: 'video',
-        typeLabel: 'Motion Video',
+        typeLabel: 'Editable project',
         primaryActionLabel: 'Open editor',
         primaryActionIcon: 'movie-line',
       };
@@ -86,6 +87,25 @@ export function artifactDeliverableMeta(artifact: SuperAgentArtifact): ArtifactD
         primaryActionIcon: 'eye-line',
       };
     case 'workspace-file': {
+      if (artifact.downloadUrl && !artifact.rootKey) {
+        const lower = (artifact.filePath ?? artifact.title).toLowerCase();
+        if (lower.endsWith('.pptx')) {
+          return { icon: 'slideshow-line', tone: 'audio', typeLabel: 'PPTX', primaryActionLabel: 'Download', primaryActionIcon: 'download-2-line' };
+        }
+        if (lower.endsWith('.pdf')) {
+          return { icon: 'file-text-line', tone: 'audio', typeLabel: 'PDF', primaryActionLabel: 'Download', primaryActionIcon: 'download-2-line' };
+        }
+        if (lower.endsWith('.zip')) {
+          return { icon: 'download-2-line', tone: 'agent', typeLabel: 'ZIP', primaryActionLabel: 'Download', primaryActionIcon: 'download-2-line' };
+        }
+        if (lower.endsWith('.html') || lower.endsWith('.htm')) {
+          return { icon: 'global-line', tone: 'coding', typeLabel: 'HTML', primaryActionLabel: 'Download', primaryActionIcon: 'download-2-line' };
+        }
+        if (lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.webp')) {
+          return { icon: 'image-line', tone: 'image', typeLabel: 'Image', primaryActionLabel: 'Download', primaryActionIcon: 'download-2-line' };
+        }
+        return { icon: 'file-line', tone: 'agent', typeLabel: 'File', primaryActionLabel: 'Download', primaryActionIcon: 'download-2-line' };
+      }
       const kind = detectGameAssetPreview(artifact.filePath ?? artifact.title);
       return {
         icon: kind === 'glb' || kind === 'model' ? 'box-3-line' : 'file-line',
@@ -245,6 +265,9 @@ function formatArtifactCardSubtitle(artifact: SuperAgentArtifact, t: (key: strin
 function resolveMediaDownloadUrl(artifact: SuperAgentArtifact): string | undefined {
   if (artifact.kind === 'motion-export') {
     return artifact.downloadUrl || artifact.url;
+  }
+  if (artifact.kind === 'workspace-file' && artifact.downloadUrl) {
+    return artifact.downloadUrl;
   }
   if (isMediaArtifact(artifact.kind)) {
     return artifact.downloadUrl || (artifact.url ? appendDownloadParam(artifact.url) : undefined);
@@ -421,7 +444,8 @@ export function ArtifactDeliverableCard({
 
   const inlineAudio = isInlineAudioArtifact(artifact);
   const lightboxMedia = isLightboxMediaArtifact(artifact);
-  const usesInlinePreview = inlineAudio || lightboxMedia;
+  const isDirectExportDownload = artifact.kind === 'workspace-file' && Boolean(artifact.downloadUrl) && !artifact.rootKey;
+  const usesInlinePreview = inlineAudio || lightboxMedia || isDirectExportDownload;
   const audioUrl = inlineAudio ? resolveArtifactMediaUrl(artifact) : null;
 
   const audio = useInlineAudioPlayer({
@@ -432,6 +456,10 @@ export function ArtifactDeliverableCard({
   });
 
   const handlePrimaryAction = () => {
+    if (isDirectExportDownload && artifact.downloadUrl) {
+      void handleDirectDownload(artifact.downloadUrl, artifact.title);
+      return;
+    }
     if (inlineAudio) {
       void audio.toggle();
       return;
@@ -456,11 +484,14 @@ export function ArtifactDeliverableCard({
     || artifact.kind === 'motion-export'
     || artifact.kind === 'asset-video';
   const showViewerActiveState = !usesInlinePreview && isActiveInViewer;
+  const isMotionProjectOpen = showViewerActiveState && artifact.kind === 'motion-project';
   const primaryLabel = inlineAudio
     ? t(audio.playing ? 'Pause' : 'Play')
-    : showViewerActiveState
-      ? t(artifact.kind === 'game-project' ? 'Playing in Viewer' : 'Previewing in Viewer')
-      : t(meta.primaryActionLabel);
+    : isMotionProjectOpen
+      ? t('Editable project open')
+      : showViewerActiveState
+        ? t(artifact.kind === 'game-project' ? 'Playing in Viewer' : 'Previewing in Viewer')
+        : t(meta.primaryActionLabel);
   const primaryIcon = inlineAudio
     ? (audio.playing ? 'pause-fill' : 'play-fill')
     : showViewerActiveState
@@ -487,6 +518,9 @@ export function ArtifactDeliverableCard({
     if (!artifact.projectId || exportBusy) return;
     setExportBusy(true);
     try {
+      if (hasPendingRemixSaves(artifact.projectId)) {
+        await flushPendingRemixSaves(artifact.projectId);
+      }
       const fallback = `${safeFilenameSlug(artifact.title, artifact.projectId)}.zip`;
       const filename = await triggerFetchDownload(
         `/motion-api/games/${encodeURIComponent(artifact.projectId)}/export`,
@@ -598,7 +632,7 @@ export function ArtifactDeliverableCard({
         aria-pressed={inlineAudio ? audio.playing : undefined}
         onClick={handlePrimaryAction}
       >
-        <RemixIcon name={primaryIcon} size={13} />
+        {!isMotionProjectOpen && <RemixIcon name={primaryIcon} size={13} />}
         <span>{primaryLabel}</span>
       </Button>
 
@@ -690,7 +724,7 @@ export function ArtifactDeliverableCard({
         </Popover>
       )}
 
-      {mediaDownloadUrl && (
+      {mediaDownloadUrl && !isDirectExportDownload && (
         <Button
           variant="plain"
           type="button"
