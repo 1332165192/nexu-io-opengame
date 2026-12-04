@@ -29,6 +29,8 @@ export class HeroDrawError extends Error {
     readonly unsavedJobId?: string,
     /** A job still running when the wait gave up: wait on it again with `resumePicture`, never submit another. */
     readonly runningJobId?: string,
+    /** The service's error code for a failed job (e.g. `insufficient_balance`), so callers can show the right card. */
+    readonly code?: string,
   ) {
     super(message ?? reason);
   }
@@ -212,7 +214,7 @@ async function finishJob(first: GenerationJob, startedAt: number, signal?: Abort
   }
   if (job.state === 'cancelled') throw new HeroDrawError('cancelled');
   if (job.state !== 'completed') {
-    throw new HeroDrawError('failed', job.error, Boolean(job.remoteTerminal && job.retryable !== false && !job.savePending), undefined, job.savePending ? job.id : undefined);
+    throw new HeroDrawError('failed', job.error, Boolean(job.remoteTerminal && job.retryable !== false && !job.savePending), undefined, job.savePending ? job.id : undefined, undefined, job.errorCode);
   }
   const saved = job.libraryAssets?.[0];
   if (!saved) throw new HeroDrawError('unreadable');

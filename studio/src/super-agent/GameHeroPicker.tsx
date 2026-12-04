@@ -168,7 +168,8 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
       // A balance refusal shows the Super Agent's top-up card (the plan itself already passed the check above);
       // too many drawings at once is a plain notice, there is nothing to buy.
       const refusal = detectMonetizationGateFromError(error as { status?: number; code?: string; message?: string });
-      if (refusal?.kind === 'balance') { showGate('top_up'); return; }
+      // Only the OpenDesign account can be topped up here; a balance refusal from the player's own provider key is a plain failure.
+      if (refusal?.kind === 'balance' && model.provider === 'account') { showGate('top_up'); return; }
       if (refusal?.kind === 'concurrency') { showFailure('concurrency'); return; }
       showFailure(reason === 'timeout' ? 'timeout' : 'failed');
     } finally {

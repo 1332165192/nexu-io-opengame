@@ -143,7 +143,8 @@ export function GameThemeAiPicker({ gameId, template, selection, onChange, game,
       if (stale()) return;
       if (stopped) { setProgress(null); return; }
       const refusal = detectMonetizationGateFromError(cause as { status?: number; code?: string; message?: string });
-      if (refusal?.kind === 'balance') {
+      // Only the OpenDesign account can be topped up here; a balance refusal from the player's own provider key is a plain failure.
+      if (refusal?.kind === 'balance' && model.provider === 'account') {
         setGateRound(`${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`);
         setGate('top_up');
         setOpen(true);

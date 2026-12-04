@@ -17,10 +17,11 @@ const draw = vi.hoisted(() => ({
   calls: [] as Array<{ description: string; have?: Record<string, string> }>,
   next: null as null | ((options: { onProgress?: (p: unknown) => void; have?: Record<string, string> }) => Promise<unknown>),
   hold: null as null | Promise<void>,
+  provider: 'account',
 }));
 vi.mock('./GameRemixGate', async importOriginal => ({
   ...(await importOriginal<typeof import('./GameRemixGate')>()),
-  remixDrawGate: vi.fn(async () => (await draw.hold, draw.gate ? { gate: draw.gate } : { gate: null, model: { id: 'account:gpt-image-2.6-flare', provider: 'account', modelId: 'gpt-image-2.6-flare', mode: 'text-to-image' } })),
+  remixDrawGate: vi.fn(async () => (await draw.hold, draw.gate ? { gate: draw.gate } : { gate: null, model: { id: `${draw.provider}:gpt-image-2.6-flare`, provider: draw.provider, modelId: 'gpt-image-2.6-flare', mode: 'text-to-image' } })),
 }));
 vi.mock('../motion/game/themeDrawing', async importOriginal => ({
   ...(await importOriginal<typeof import('../motion/game/themeDrawing')>()),
@@ -67,7 +68,7 @@ async function askForTheme(example = 1) {
 
 describe('Draw a theme with AI', () => {
   beforeEach(() => {
-    sessionStorage.clear(); localStorage.clear(); resetGameSkinsForTest();
+    sessionStorage.clear(); localStorage.clear(); resetGameSkinsForTest(); draw.provider = 'account';
     draw.calls = []; draw.next = null; draw.hold = null; tracking.clicks = []; tracking.results = [];
     selection = { skinId: 'sea', params: { time: 120 }, hero: 'heroes/h2.png' };
     onChangeSelection.mockClear();
@@ -174,5 +175,24 @@ describe('Draw a theme with AI', () => {
     await askForTheme();
     expect(q('gate-action-card')!.dataset.kind).toBe('top_up');
     expect(q('remix-theme-gate')!.textContent).toContain('Candy volcano island');
+  });
+
+  it('shows the top-up card when an accepted job fails with a balance code and a non-English message', async () => {
+    const { HeroDrawError } = await import('../motion/game/heroDrawing');
+    draw.gate = null;
+    draw.next = async () => { throw new ThemeDrawError(new HeroDrawError('failed', '余额不足', false, undefined, undefined, undefined, 'insufficient_balance'), {}); };
+    render();
+    await askForTheme();
+    expect(q('gate-action-card')!.dataset.kind).toBe('top_up');
+  });
+
+  it('does not offer an OpenDesign top-up when the player\'s own provider key is out of balance', async () => {
+    draw.gate = null;
+    draw.provider = 'wavespeed';
+    draw.next = async () => { throw new ThemeDrawError(Object.assign(new Error('balance low'), { status: 402, code: 'BALANCE_LOW' }), {}); };
+    render();
+    await askForTheme();
+    expect(q('gate-action-card')).toBeNull();
+    draw.provider = 'account';
   });
 });
