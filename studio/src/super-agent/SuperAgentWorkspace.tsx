@@ -2202,40 +2202,53 @@ export function SuperAgentWorkspace({
       try {
         const res = await updateSuperAgentChat(targetChatId, { addArtifact: patch });
         // The server set the added artifact active, so this snapshot would present it again. Keep a close
-        // the player made while the PATCH ran: do not re-add the tab or force the viewer back open.
+        // the player made while the PATCH ran, and a newer play or feed switch that took over meanwhile:
+        // this response still merges into the chat, but must not take the tab or the viewer back.
         const pending = takePendingTrial(pendingTrialRef.current, fullArtifact.id, reqSeq);
         // Drop stale responses if the user navigated to Home or another chat while persistence ran.
         if (routedChatIdRef.current !== targetChatId) {
           return artifactId;
         }
-        if (!wasPersisted) {
+        const stale = playRequestSeqRef.current !== reqSeq;
+        // A newer play of this same game registered its own optimistic open: that attempt owns the preview
+        // entry and the tab, so this older response must not drop them.
+        const supersededByPlay = pendingTrialRef.current.has(fullArtifact.id);
+        if (!wasPersisted && !supersededByPlay) {
           previewArtifactIdsRef.current.delete(fullArtifact.id);
           setPreviewArtifacts(prev => prev.filter(item => item.id !== fullArtifact.id));
         }
-        const closedTab = pending?.closedTab === true;
-        const closedViewer = pending?.closedViewer === true;
+        // A superseded response is stale even when the player closed nothing: the newer play or feed switch
+        // already chose what to present, so presenting this artifact again would switch away from it.
+        const closedTab = pending?.closedTab === true || (stale && !supersededByPlay);
+        const closedViewer = pending?.closedViewer === true || stale;
         applyChatSnapshot(res.conversation, false, closedTab || closedViewer
           ? {
               ...(closedTab ? { closedTabIds: new Set([fullArtifact.id]) } : {}),
               ...(closedViewer ? { closedViewerIds: new Set([fullArtifact.id]) } : {}),
             }
           : undefined);
-        if (playRequestSeqRef.current === reqSeq && !closedTab && !closedViewer) {
+        if (!stale && !closedTab && !closedViewer) {
           setViewerOpen(true);
         }
         return artifactId;
       } catch (error) {
         takePendingTrial(pendingTrialRef.current, fullArtifact.id, reqSeq);
+        // A newer play of this same game owns the preview entry and the tab now: leave both alone.
+        const supersededByPlay = pendingTrialRef.current.has(fullArtifact.id);
+        // A newer play, feed switch or close owns what is on screen, so only this attempt's orphaned local
+        // preview is rolled back; its tab, active tab and viewer belong to the newer presentation.
+        const stale = playRequestSeqRef.current !== reqSeq;
         if (
           routedChatIdRef.current === targetChatId
           && !wasPersisted
+          && !supersededByPlay
           && previewArtifactIdsRef.current.has(fullArtifact.id)
         ) {
           previewArtifactIdsRef.current.delete(fullArtifact.id);
           setPreviewArtifacts(prev => prev.filter(item => item.id !== fullArtifact.id));
           if (!wasOpen) {
             setOpenTabIds(prev => prev.filter(id => id !== fullArtifact.id));
-            if (activeTabIdRef.current === fullArtifact.id && playRequestSeqRef.current === reqSeq) {
+            if (!stale && activeTabIdRef.current === fullArtifact.id) {
               setActiveTabId(prevActiveTabId);
               if (!wasViewerOpen) setViewerOpen(false);
             }
@@ -2290,6 +2303,11 @@ export function SuperAgentWorkspace({
       activeTabId.startsWith('game:') && previewArtifacts.some(item => item.id === activeTabId)
         ? activeTabId
         : null;
+    // The switch replaces that trial's tab, so drop its local preview bookkeeping. A play still persisting for
+    // it resolves as superseded and must not restore the tab the player moved away from.
+    if (replacingTabId && replacingTabId !== fullArtifact.id) {
+      previewArtifactIdsRef.current.delete(replacingTabId);
+    }
     previewArtifactIdsRef.current.add(fullArtifact.id);
     setPreviewArtifacts(prev => [
       ...prev.filter(item => item.id !== replacingTabId && item.id !== fullArtifact.id),
