@@ -564,10 +564,18 @@ test('2D game cloud bundle compresses transparent RGBA PNG sprites to WebP witho
     const gameDir = path.join(root, 'game');
     await mkdir(path.join(gameDir, 'assets'), { recursive: true });
     await writeFile(path.join(gameDir, 'assets', 'local-hero.png'), largeRgbaPng);
+    await writeFile(path.join(gameDir, 'assets', 'unquoted.png'), largeRgbaPng);
+    await writeFile(path.join(gameDir, 'assets', 'srcset-a.png'), largeRgbaPng);
+    await writeFile(path.join(gameDir, 'assets', 'srcset-b.png'), largeRgbaPng);
+    // Sibling `.png` + `.jpg` sharing the same `.webp` stem: must preserve a strict 1-to-1 mapping without overwriting.
+    const largeJpeg: Buffer = await sharp(rgba, { raw: { width: w, height: h, channels: 4 } }).jpeg({ quality: 100 }).toBuffer();
+    const paddedLargeJpeg = largeJpeg.length >= 260 * 1024 ? largeJpeg : Buffer.concat([largeJpeg, Buffer.alloc(260 * 1024 - largeJpeg.length)]);
+    await writeFile(path.join(gameDir, 'assets', 'dup.png'), largeRgbaPng);
+    await writeFile(path.join(gameDir, 'assets', 'dup.jpg'), paddedLargeJpeg);
     await writeFile(path.join(gameDir, 'assets', 'cover.png'), largeRgbaPng);
     await writeFile(
       path.join(gameDir, 'index.html'),
-      `<!doctype html><html><body><img src="${mediaUrl}"><img src="./assets/local-hero.png"><canvas></canvas></body></html>`,
+      `<!doctype html><html><body><img src="${mediaUrl}"><img src="./assets/local-hero.png"><img src=assets/unquoted.png><img srcset="assets/srcset-a.png,assets/srcset-b.png 2x"><img src="assets/dup.png"><img src="assets/dup.jpg"><canvas></canvas></body></html>`,
     );
 
     const bundle = await buildPublishBundle({
@@ -578,8 +586,8 @@ test('2D game cloud bundle compresses transparent RGBA PNG sprites to WebP witho
       entryPath: 'index.html',
     });
 
-    assert.ok((bundle.optimization?.optimizedMediaCount ?? 0) >= 2, `expected >= 2 compressed rasters, got ${JSON.stringify(bundle.optimization)}`);
-    assert.ok(bundle.totalBytes < largeRgbaPng.length, `expected compressed bundle (${bundle.totalBytes}) smaller than one raw PNG (${largeRgbaPng.length})`);
+    assert.ok((bundle.optimization?.optimizedMediaCount ?? 0) >= 5, `expected >= 5 compressed rasters, got ${JSON.stringify(bundle.optimization)}`);
+    assert.ok(bundle.totalBytes < largeRgbaPng.length * 2, `expected compressed bundle (${bundle.totalBytes}) well below raw PNGs`);
 
     const sharedWebp = bundle.files.find(f => f.file === `_shared-assets/${asset.id}-${asset.currentVersionId}.webp`);
     assert.ok(sharedWebp, 'shared transparent PNG sprite must transcode to .webp without cwebp');
@@ -592,15 +600,28 @@ test('2D game cloud bundle compresses transparent RGBA PNG sprites to WebP witho
     assert.equal(decoded[3], 0, 'transparent corner pixel must remain alpha=0');
     assert.equal(decoded[(256 * w + 256) * 4 + 3], 255, 'opaque center pixel must remain alpha=255');
 
-    // Referenced local >256 KB PNG in non-VFS game must transcode to .webp and rewrite index.html cleanly.
-    assert.ok(bundle.files.some(f => f.file === 'assets/local-hero.webp'), 'referenced local >256 KB PNG must compress to .webp');
-    assert.ok(!bundle.files.some(f => f.file === 'assets/local-hero.png'));
+    // Referenced local >256 KB PNGs (quoted, unquoted HTML `>`, and comma-separated `srcset`) must transcode and rewrite cleanly.
+    const fileSet = new Set(bundle.files.map(f => f.file));
+    for (const stem of ['local-hero', 'unquoted', 'srcset-a', 'srcset-b']) {
+      assert.ok(fileSet.has(`assets/${stem}.webp`), `expected assets/${stem}.webp in bundle`);
+      assert.ok(!fileSet.has(`assets/${stem}.png`), `expected assets/${stem}.png replaced`);
+    }
     const html = bundle.files.find(f => f.file === 'index.html')!.data.toString('utf8');
     assert.ok(html.includes('./assets/local-hero.webp'));
+    assert.ok(html.includes('src=assets/unquoted.webp'));
+    assert.ok(html.includes('assets/srcset-a.webp,assets/srcset-b.webp 2x'));
     assert.ok(html.includes(`_shared-assets/${asset.id}-${asset.currentVersionId}.webp`));
 
+    // Sibling collision (`dup.png` + `dup.jpg`): exactly one renames to `dup.webp`, the other stays intact with matching HTML ref.
+    assert.ok(fileSet.has('assets/dup.webp'), 'one sibling must transcode to assets/dup.webp');
+    const keptPng = fileSet.has('assets/dup.png');
+    const keptJpg = fileSet.has('assets/dup.jpg');
+    assert.notEqual(keptPng, keptJpg, 'exactly one of dup.png / dup.jpg must remain untouched to prevent overwrite');
+    assert.ok(html.includes('assets/dup.webp'));
+    assert.ok(html.includes(keptPng ? 'assets/dup.png' : 'assets/dup.jpg'));
+
     // Oversized unreferenced Studio assets/cover.png must be pruned from cloud share bundle.
-    assert.ok(!bundle.files.some(f => f.file === 'assets/cover.png' || f.file === 'assets/cover.webp'));
+    assert.ok(!fileSet.has('assets/cover.png') && !fileSet.has('assets/cover.webp'));
   } finally {
     if (prevCwebp === undefined) delete process.env.CWEBP_PATH;
     else process.env.CWEBP_PATH = prevCwebp;

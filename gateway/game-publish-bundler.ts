@@ -552,8 +552,12 @@ async function compressUnpackedRastersToWebp(
     if (DYNAMIC_RASTER_EXT_RE.test(text)) return 0;
     textEntries.push([relPath, text]);
   }
+  const refPatternFor = (relPath: string): RegExp => {
+    const escaped = relPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_.-])`, 'g');
+  };
   const corpus = textEntries.map(([, text]) => text).join('\n');
-  const candidates = [...fileMap.entries()]
+  const rawCandidates = [...fileMap.entries()]
     .filter(([relPath, buf]) => {
       if (relPath === entryPath) return false;
       if (relPath.startsWith('_shared-assets/') || relPath.startsWith('_om_packs/') || relPath.startsWith('_om_chunks/')) return false;
@@ -561,10 +565,20 @@ async function compressUnpackedRastersToWebp(
       if (buf.length < UNPACKED_RASTER_MIN_BYTES) return false;
       const webpPath = relPath.replace(/\.(?:png|jpe?g)$/i, '.webp');
       if (fileMap.has(webpPath)) return false;
-      return corpus.includes(relPath);
+      return refPatternFor(relPath).test(corpus);
     })
-    .sort((a, b) => b[1].length - a[1].length)
-    .slice(0, MAX_OPTIMIZE_RASTER_IMAGES);
+    .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+
+  // Keep a strict 1-to-1 source -> target `.webp` mapping so sibling `.png`/`.jpg` pairs never overwrite each other.
+  const claimedWebpTargets = new Set<string>();
+  const candidates: Array<[string, Buffer]> = [];
+  for (const entry of rawCandidates) {
+    const webpPath = entry[0].replace(/\.(?:png|jpe?g)$/i, '.webp');
+    if (claimedWebpTargets.has(webpPath)) continue;
+    claimedWebpTargets.add(webpPath);
+    candidates.push(entry);
+    if (candidates.length >= MAX_OPTIMIZE_RASTER_IMAGES) break;
+  }
 
   if (candidates.length === 0) return 0;
 
@@ -598,9 +612,7 @@ async function compressUnpackedRastersToWebp(
     let nextText = originalText;
     for (const [oldPath, { webpPath }] of renames.entries()) {
       if (!nextText.includes(oldPath)) continue;
-      const escaped = oldPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const pattern = new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?=[?#"'\\s)\\]}]|$)`, 'g');
-      nextText = nextText.replace(pattern, webpPath);
+      nextText = nextText.replace(refPatternFor(oldPath), webpPath);
     }
     if (nextText !== originalText) {
       fileMap.set(relPath, Buffer.from(nextText, 'utf8'));
