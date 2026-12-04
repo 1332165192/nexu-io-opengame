@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { handler } from '../server.ts';
 import { mcpHttpFor } from '../gateway/mcp-http.ts';
-import { catalogDimension, searchModels } from '../gateway/model-catalog.ts';
+import { catalogDimension, resetModelCatalogCacheForTests, searchModels } from '../gateway/model-catalog.ts';
 import { superAgentConversations } from '../gateway/super-agent.ts';
 import { AssetLibrary } from '../gateway/asset-library.ts';
 import { pluginRoot } from '../hyperframes.ts';
@@ -92,9 +92,9 @@ test('model catalog shares scoped search, browsing and verified workspace downlo
     assert.equal(models[0].sourceUrl, source.url);
     assert.equal(models[0].license, 'CC0');
     const home = (await (await local(`${origin}/motion-api/model-catalog/search?q=%20`)).json()).models;
-    const remoteHome = home.filter((row: any) => row.provider !== 'opengame-kits');
-    assert.deepEqual(remoteHome.map((row: any) => row.title), ['plant', 'building', 'character', 'Chair']);
-    assert.ok(home.some((row: any) => row.provider === 'opengame-kits' && row.downloadable === true));
+    // Online home pages keep the live provider order and count verbatim; built-in kits are the offline fallback.
+    assert.deepEqual(home.map((row: any) => row.title), ['plant', 'building', 'character', 'Chair']);
+    assert.ok(home.every((row: any) => row.provider !== 'opengame-kits'));
     assert.deepEqual((await call('search_models', 'read', { query: '' })).result.structuredContent.models, home);
     assert.deepEqual(searchQueries.sort(), ['building', 'character', 'plant', 'vehicle', 'wooden chair']);
     assert.equal((await call('browse_models', 'read', { conversationId: chat.id })).error.code, -32003);
@@ -330,6 +330,17 @@ test('built-in opengame-kits props browse offline, serve PNG previews, and acqui
     const fighterRes = await (await local(`${origin}/motion-api/model-catalog/search?q=starfighter`)).json();
     assert.equal(fighterRes.models[0].id, 'opengame-kits:vehicles/starfighter');
     assert.equal(fighterRes.models[0].thumbnailUrl, '/motion-api/model-catalog/kit-preview/vehicles/starfighter.png');
+
+    // Offline resilience: an empty query falls back to the featured kits only when the remote catalog fails.
+    resetModelCatalogCacheForTests();
+    const offlineHome = await searchModels('');
+    assert.deepEqual(offlineHome.models.map(row => row.id).sort(), [
+      'opengame-kits:environment/treasure_chest',
+      'opengame-kits:towers/arcane_tower',
+      'opengame-kits:vehicles/starfighter',
+      'opengame-kits:weapons/runeblade',
+    ]);
+    assert.ok(offlineHome.models.every(row => row.provider === 'opengame-kits' && row.downloadable === true));
 
     // Preview PNG route serves valid PNG bytes and rejects unknown/invalid entries.
     const pngRes = await local(`${origin}${fighterRes.models[0].thumbnailUrl}`);

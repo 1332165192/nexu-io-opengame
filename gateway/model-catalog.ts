@@ -289,6 +289,9 @@ function topicsFor(query: string, dimension: Dimension): [string, Kind][] {
 
 async function browseModels(query: string, dimension: Dimension, key: string, initial?: CatalogState): Promise<CatalogPage> {
   const localOnly = dimension === '3d' && kitOnlyQuery.test(query);
+  // The empty-query home page keeps the live provider order and count verbatim, so built-in kits only
+  // fill it as an offline fallback instead of being prepended ahead of provider results.
+  const homeFallback = dimension === '3d' && !query;
   const sources: CatalogSource[] = initial
     ? [...initial.sources]
     : localOnly
@@ -296,18 +299,21 @@ async function browseModels(query: string, dimension: Dimension, key: string, in
       : topicsFor(query, dimension).map(([q, kind]) => ({ query: q, kind, offset: 0 }));
   const pending = initial ? [...initial.pending] : [];
   const seen = new Set(initial?.seen);
-  if (!initial && dimension === '3d') {
+  const seedBuiltInKits = async () => {
     for (const item of await matchBuiltInKits(query)) {
       if (seen.has(item.id)) continue;
       seen.add(item.id);
       pending.push(item);
     }
-  }
+  };
+  if (!initial && dimension === '3d' && !homeFallback) await seedBuiltInKits();
   if (pending.length < 24 && sources.length) {
     const batch = sources.splice(0, 4);
     const limit = !initial && !query ? 8 : 24;
     const fetched = await Promise.allSettled(batch.map(source => fetchModels(source, limit)));
     const shelves = fetched.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+    // Keep the built-in kit catalog usable when the remote provider is unreachable, including the home page.
+    if (!shelves.length && homeFallback) await seedBuiltInKits();
     if (!shelves.length && !pending.length) throw new Error('Model catalog unavailable');
     for (let i = 0; i < Math.max(...shelves.map(shelf => shelf.sources.length)); i++) {
       for (const shelf of shelves) if (shelf.sources[i]) sources.push(shelf.sources[i]);
@@ -385,6 +391,13 @@ export async function searchModels(input: unknown, dimensionInput?: unknown, cur
   }).finally(() => searches.delete(requestKey));
   searches.set(requestKey, pending);
   return pending;
+}
+
+/** Drop memoized pages and cursors so a test can rerun one search after changing upstream behavior. */
+export function resetModelCatalogCacheForTests() {
+  searches.clear();
+  results.clear();
+  continuations.clear();
 }
 
 function localPath(value: unknown): value is string {
