@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { describe, it } from 'node:test';
 import { DEFAULT_PAT_SCOPES, type AuthContext } from '../../src/contracts/auth.ts';
@@ -741,8 +742,9 @@ describe('Asset & Export Hono Routes: Direct HEAD Metadata, Proxied File Reads, 
     const { db } = createScriptedDb({
       selectQueue: [[legacyRow], [legacyRow], [legacyRow], [shelfRow], [shelfRow], [svgRow], [goneRow], [legacyRow]],
     });
+    const enqueued: Array<{ name: string; payload: unknown }> = [];
     const assetService = new AssetLibraryService({
-      db, storage, library, queues: { enqueueMediaIngest: async () => ({}) as never },
+      db, storage, library, queues: { enqueueMediaIngest: async (name, payload) => { enqueued.push({ name, payload }); return {} as never; } },
     });
     const app = createAssetRoutes({ assetService, getAuth: () => authFor() });
     const fileUrl = `http://localhost/${AID_A}/versions/${VID_A}/file`;
@@ -773,6 +775,11 @@ describe('Asset & Export Hono Routes: Direct HEAD Metadata, Proxied File Reads, 
     assert.match(legacyRange.headers.get('content-disposition') ?? '', /^inline;/);
     assert.equal(legacyRange.headers.get('content-range'), `bytes 0-5/${legacyBytes.byteLength}`);
     assert.equal(Buffer.from(await legacyRange.arrayBuffer()).toString(), 'legacy');
+    // Each read of a version still in S3 queues its lazy move to Shelf (the queue keeps one job per version).
+    assert.deepEqual(enqueued, [
+      { name: 'library_move', payload: { workspaceId: WID_A, versionId: VID_A } },
+      { name: 'library_move', payload: { workspaceId: WID_A, versionId: VID_A } },
+    ]);
 
     // A Shelf version is read from its pinned revision, whole or by range.
     const shelfRes = await app.request(fileUrl);
@@ -801,6 +808,43 @@ describe('Asset & Export Hono Routes: Direct HEAD Metadata, Proxied File Reads, 
     assert.equal(thumbRes.headers.get('cache-control'), 'private, no-store');
     assert.equal(Buffer.from(await thumbRes.arrayBuffer()).toString(), 'jpeg-thumb');
     assert.equal(storage.presignedGets.length, 0);
+    // The SVG read is another version still in S3; Shelf reads and thumbnails queue no move.
+    assert.equal(enqueued.length, 3);
+    assert.ok(enqueued.every((job) => job.name === 'library_move'));
+  });
+
+  it('moves a version still in S3 to Shelf before handing it to an Agent turn, and not from the thumbnail fallback', async () => {
+    const storage = new MemoryStorage();
+    const library = new FakeLibraryFileStore();
+    const bytes = Buffer.from('legacy-attachment-bytes');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    await storage.putObject(workspaceBlobKey(WID_A, sha256), bytes, 'image/png');
+    const metadataRow = {
+      assetTrashed: false, versionId: VID_A, assetId: AID_A, filename: 'hero.png', mimeType: 'image/png',
+      sizeBytes: bytes.byteLength, sha256, blobMetadata: null,
+    };
+    const movableRow = {
+      id: VID_A, workspaceId: WID_A, assetId: AID_A, filename: 'hero.png', mimeType: 'image/png', sizeBytes: bytes.byteLength, sha256,
+      shelfProjectId: null, shelfPath: null, shelfRevision: null, shelfEtag: null,
+    };
+    const { db, ops } = createScriptedDb({
+      selectQueue: [[metadataRow], [movableRow], [metadataRow], [metadataRow]],
+      updateImpl: (table) => (table === assetVersions ? [{ id: VID_A }] : [{ sha256 }]),
+    });
+    const enqueued: string[] = [];
+    const assetService = new AssetLibraryService({
+      db, storage, library, queues: { enqueueMediaIngest: async (name) => { enqueued.push(name); return {} as never; } },
+    });
+
+    const file = await assetService.getAssetVersionShelfFile({ workspaceId: WID_A }, { assetId: AID_A, versionId: VID_A });
+    assert.equal(file.location.path, `${AID_A}/${VID_A}/hero.png`);
+    assert.deepEqual(library.bytesAt(file.location.path), bytes);
+    assert.ok(ops.some((op) => op.op === 'update' && op.table === assetVersions));
+
+    // An image without a thumbnail yet falls back to its original file without queueing a move.
+    const thumb = await assetService.openAssetThumbnail(authFor(), { assetId: AID_A, versionId: VID_A });
+    assert.equal(thumb.cached, false);
+    assert.deepEqual(enqueued, ['image_thumbnail']);
   });
 
   it('parses byte ranges and refuses unsatisfiable ones with 416', () => {

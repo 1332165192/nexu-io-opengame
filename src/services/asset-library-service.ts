@@ -48,6 +48,8 @@ import {
 import { loadProjectOrThrow } from './project-files-service.ts';
 import {
   libraryFileGone,
+  movableVersionColumns,
+  moveVersionToShelf,
   versionLocation,
   type LibraryFileLocation,
   type LibraryFileStore,
@@ -2060,14 +2062,38 @@ export class AssetLibraryService {
   }
 
   /**
+   * A version's file in Shelf, for handing it to an Agent turn, which reads library files from Shelf only. A version
+   * still in the S3 blob store is moved to Shelf first.
+   */
+  async getAssetVersionShelfFile(
+    ctx: Pick<AuthContext, 'workspaceId'>,
+    reference: AssetReference,
+  ): Promise<Awaited<ReturnType<AssetLibraryService['getAssetVersionMetadata']>> & { location: LibraryFileLocation }> {
+    const metadata = await this.getAssetVersionMetadata(ctx, reference);
+    if (metadata.location) return { ...metadata, location: metadata.location };
+    if (!this.library) {
+      throw new CloudError('SERVICE_UNAVAILABLE', 'Library files are temporarily unavailable', { status: 503 });
+    }
+    const [row] = await this.db
+      .select(movableVersionColumns)
+      .from(assetVersions)
+      .where(and(eq(assetVersions.id, metadata.versionId), eq(assetVersions.workspaceId, ctx.workspaceId)))
+      .limit(1);
+    const moved = row ? await moveVersionToShelf({ db: this.db, storage: this.storage, library: this.library }, row) : { status: 'gone' as const };
+    if (moved.status === 'gone') throw new CloudError('ASSET_VERSION_UNAVAILABLE', 'Asset version not found', { status: 404 });
+    return { ...metadata, location: moved.location };
+  }
+
+  /**
    * Opens an asset version's file for the api to send. The caller's workspace access is checked on every call
    * (no presigned URL outlives it); the bytes come from Shelf, in pieces, or from the S3 blob store for versions
-   * that have not moved yet. `range` is a request `Range` header value.
+   * that have not moved yet. `range` is a request `Range` header value. Reading a version that is still in S3
+   * queues its move to Shelf unless `moveToShelf` is false (the thumbnail fallback, so browsing moves nothing).
    */
   async openAssetVersionFile(
     ctx: AuthContext,
     reference: AssetReference,
-    options: { range?: string; allowTrash?: boolean } = {},
+    options: { range?: string; allowTrash?: boolean; moveToShelf?: boolean } = {},
   ): Promise<OpenedAssetFile> {
     const metadata = await this.getAssetVersionMetadata(ctx, reference, {
       allowTrash: options.allowTrash ?? true,
@@ -2088,6 +2114,12 @@ export class AssetLibraryService {
           throw libraryFileGone();
         });
       body = nodeStreamChunks(object.stream);
+      // A version from before the Shelf library is served from S3 this time and moved in the background.
+      if (this.library && options.moveToShelf !== false) {
+        await this.queues
+          .enqueueMediaIngest('library_move', { workspaceId: ctx.workspaceId, versionId: metadata.versionId })
+          .catch(() => {});
+      }
     }
     return { metadata, status: range ? 206 : 200, contentLength, ...(contentRange ? { contentRange } : {}), body };
   }
@@ -2142,7 +2174,7 @@ export class AssetLibraryService {
     if (metadata.mimeType.startsWith('image/')) {
       const body = options.headOnly
         ? undefined
-        : (await this.openAssetVersionFile(ctx, reference, { allowTrash: true })).body;
+        : (await this.openAssetVersionFile(ctx, reference, { allowTrash: true, moveToShelf: false })).body;
       return {
         contentType: metadata.mimeType,
         contentLength: metadata.sizeBytes,

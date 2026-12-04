@@ -179,6 +179,15 @@ export const shelfIndexPayloadSchema = z.object({
   gameTitle: z.string().min(1).max(200).optional(),
 });
 
+/**
+ * Move a library version written before the Shelf library from the S3 blob store into Shelf. Queued when such a
+ * version's file is read, so old versions move lazily as they are used.
+ */
+export const libraryMovePayloadSchema = z.object({
+  workspaceId: uuidSchema,
+  versionId: uuidSchema,
+});
+
 export const mediaIngestJobSchemas = {
   upload_commit: uploadCommitPayloadSchema,
   url_fetch: urlFetchPayloadSchema,
@@ -192,6 +201,7 @@ export const mediaIngestJobSchemas = {
   inline_video_preview: inlineVideoPreviewPayloadSchema,
   generate_preview_proxy: generatePreviewProxyPayloadSchema,
   shelf_index: shelfIndexPayloadSchema,
+  library_move: libraryMovePayloadSchema,
 } as const;
 
 export type MediaIngestJobName = keyof typeof mediaIngestJobSchemas;

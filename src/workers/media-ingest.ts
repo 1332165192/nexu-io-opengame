@@ -81,6 +81,8 @@ import {
 import {
   deterministicUuid,
   locationColumns,
+  movableVersionColumns,
+  moveVersionToShelf,
   versionLocation,
   writeLibraryFileTo,
   type LibraryFileLocation,
@@ -3624,6 +3626,28 @@ export async function handleShelfIndexJob(
   }
 }
 
+/**
+ * `library_move` (OPEND-6234): move a version written before the Shelf library from S3 into Shelf. Queued by reads
+ * of its file; a version already moved or deleted meanwhile is skipped.
+ */
+export async function handleLibraryMoveJob(
+  deps: MediaIngestDeps,
+  payload: MediaIngestPayloadMap['library_move'],
+): Promise<{ status: 'moved' | 'already' | 'gone' }> {
+  if (!deps.library) {
+    throw new CloudError('SERVICE_UNAVAILABLE', 'Library files need Shelf, which is not configured for this process', { status: 503 });
+  }
+  const [row] = await deps.db
+    .select(movableVersionColumns)
+    .from(assetVersions)
+    .where(and(eq(assetVersions.id, payload.versionId), eq(assetVersions.workspaceId, payload.workspaceId)))
+    .limit(1);
+  if (!row) return { status: 'gone' };
+  const result = await moveVersionToShelf({ db: deps.db, storage: deps.storage, library: deps.library }, row);
+  if (result.status === 'moved') deps.logger.info('Library version moved to Shelf', { versionId: row.id, bytes: Number(row.sizeBytes) });
+  return { status: result.status };
+}
+
 export async function processMediaIngestJob<K extends MediaIngestJobName>(
   deps: MediaIngestDeps,
   name: K,
@@ -3640,6 +3664,8 @@ export async function processMediaIngestJob<K extends MediaIngestJobName>(
       return handleImageThumbnailJob(deps, payload as MediaIngestPayloadMap['image_thumbnail']);
     case 'shelf_index':
       return handleShelfIndexJob(deps, payload as MediaIngestPayloadMap['shelf_index']);
+    case 'library_move':
+      return handleLibraryMoveJob(deps, payload as MediaIngestPayloadMap['library_move']);
     case 'generate_video_sprite':
       return handleGenerateVideoSpriteJob(deps, payload as MediaIngestPayloadMap['generate_video_sprite']);
     case 'extract_waveform_peaks':

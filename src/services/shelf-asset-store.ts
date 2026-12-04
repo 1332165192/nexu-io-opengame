@@ -8,7 +8,8 @@
  * revision so a game changing the file later never changes a library version.
  *
  * Versions written before the move have no Shelf location; their bytes are still read from the S3 blob store until
- * the migration script has moved them.
+ * they are moved. Moving is lazy: reading such a version's file queues a `library_move` job, and attaching one to an
+ * Agent turn moves it on the spot (`moveVersionToShelf`). The migration script moves the rest in bulk when needed.
  */
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
@@ -18,9 +19,11 @@ import type { ShelfClient } from '../../gateway/cloud/shelf/client.ts';
 import { loadShelfSdk } from '../../gateway/cloud/shelf/client.ts';
 import { CloudError } from '../contracts/errors.ts';
 import type { StoragePort } from '../contracts/storage.ts';
+import { applyWorkspaceBlobRefDeltas } from '../db/cas.ts';
 import type { Database } from '../db/client.ts';
 import { asUpdate } from '../db/helpers.ts';
 import { workspaces } from '../db/schema/auth.ts';
+import { assetVersions } from '../db/schema/blobs-assets.ts';
 import { workspaceBlobKey } from '../infra/storage.ts';
 import { and, eq, isNull } from 'drizzle-orm';
 
@@ -144,6 +147,86 @@ export async function readVersionBytes(
   if (!location) return deps.storage.getObjectBuffer(workspaceBlobKey(workspaceId, row.sha256), maxBytes);
   if (!deps.library) throw shelfUnavailable();
   return readLibraryBuffer(deps.library, location, maxBytes);
+}
+
+/** The `asset_versions` fields a move reads. */
+export type MovableVersion = VersionShelfColumns & {
+  id: string;
+  workspaceId: string;
+  assetId: string;
+  filename: string;
+  mimeType: string;
+  sha256: string;
+};
+
+/** The columns `moveVersionToShelf` needs, for callers selecting the row themselves. */
+export const movableVersionColumns = {
+  id: assetVersions.id,
+  workspaceId: assetVersions.workspaceId,
+  assetId: assetVersions.assetId,
+  filename: assetVersions.filename,
+  mimeType: assetVersions.mimeType,
+  sizeBytes: assetVersions.sizeBytes,
+  sha256: assetVersions.sha256,
+  shelfProjectId: assetVersions.shelfProjectId,
+  shelfPath: assetVersions.shelfPath,
+  shelfRevision: assetVersions.shelfRevision,
+  shelfEtag: assetVersions.shelfEtag,
+};
+
+export type VersionMoveResult =
+  | { status: 'moved'; location: LibraryFileLocation }
+  /** Already in Shelf, or moved by a concurrent call; `location` is the recorded one. */
+  | { status: 'already'; location: LibraryFileLocation }
+  /** The version was deleted before the move was recorded. */
+  | { status: 'gone' };
+
+/**
+ * Moves a version written before the Shelf library from the S3 blob store into the workspace's library project:
+ * the S3 bytes are checked against the recorded SHA-256, committed to Shelf, the location recorded and the S3 blob
+ * reference released (blob GC removes the object after its grace period). The location is recorded only while the
+ * version still has none, and the Shelf commit reuses the version's request ID, so concurrent or repeated moves of
+ * the same version record it once.
+ */
+export async function moveVersionToShelf(
+  deps: { db: Database; storage: Pick<StoragePort, 'getObjectBuffer'>; library: Pick<LibraryFileStore, 'put'> },
+  row: MovableVersion,
+): Promise<VersionMoveResult> {
+  const recorded = versionLocation(row);
+  if (recorded) return { status: 'already', location: recorded };
+  const body = await deps.storage.getObjectBuffer(workspaceBlobKey(row.workspaceId, row.sha256));
+  if (createHash('sha256').update(body).digest('hex') !== row.sha256) {
+    throw new CloudError('STORAGE_ERROR', 'The S3 blob of this asset version does not match its recorded SHA-256', {
+      status: 500,
+      details: { versionId: row.id },
+    });
+  }
+  const location = await deps.library.put({
+    workspaceId: row.workspaceId,
+    assetId: row.assetId,
+    versionId: row.id,
+    filename: row.filename,
+    body,
+    contentType: row.mimeType,
+  });
+  const moved = await deps.db.transaction(async (tx) => {
+    const updated = await tx
+      .update(assetVersions)
+      .set(asUpdate(assetVersions, locationColumns(location)))
+      .where(and(eq(assetVersions.id, row.id), eq(assetVersions.workspaceId, row.workspaceId), isNull(assetVersions.shelfProjectId)))
+      .returning({ id: assetVersions.id });
+    if (updated.length === 0) return false;
+    await applyWorkspaceBlobRefDeltas(tx, row.workspaceId, [{ sha256: row.sha256, delta: -1 }]);
+    return true;
+  });
+  if (moved) return { status: 'moved', location };
+  const [current] = await deps.db
+    .select(movableVersionColumns)
+    .from(assetVersions)
+    .where(and(eq(assetVersions.id, row.id), eq(assetVersions.workspaceId, row.workspaceId)))
+    .limit(1);
+  const now = current ? versionLocation(current) : null;
+  return now ? { status: 'already', location: now } : { status: 'gone' };
 }
 
 export class ShelfLibraryFileStore implements LibraryFileStore {

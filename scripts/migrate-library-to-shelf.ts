@@ -3,8 +3,9 @@
  *
  * Forward (default): every asset version without a Shelf location has its S3 blob committed to the workspace's
  * library project, its location recorded, and its blob reference released. The S3 object itself is not deleted;
- * blob GC removes it after its grace period once nothing else references it. Run it before deploying the Shelf
- * library, then once more after the deployment to pick up files written to S3 in between.
+ * blob GC removes it after its grace period once nothing else references it. Deployments do not need it: the
+ * service moves old versions lazily when their file is read or attached to an Agent turn. Run it only to move the
+ * versions nobody opens, for example before retiring the S3 read path.
  *
  * Reverse (`--reverse`): before rolling back to a build that only reads S3, every version with a Shelf location
  * gets its bytes written back to its S3 blob, the blob reference restored and the location cleared. Shelf files
@@ -28,7 +29,7 @@ import { parseConfig } from '../src/infra/config.ts';
 import { createLogger } from '../src/infra/logger.ts';
 import { StorageService, workspaceBlobKey } from '../src/infra/storage.ts';
 import {
-  locationColumns,
+  moveVersionToShelf,
   readLibraryBuffer,
   ShelfLibraryFileStore,
   versionLocation,
@@ -101,27 +102,8 @@ export async function migrateLibraryFiles(deps: MigrationDeps, options: LibraryM
         }
         const s3Key = workspaceBlobKey(row.workspaceId, row.sha256);
         if (!options.reverse) {
-          const body = await storage.getObjectBuffer(s3Key);
-          if (sha256Hex(body) !== row.sha256) throw new Error('S3 blob does not match the recorded SHA-256');
-          const location = await library.put({
-            workspaceId: row.workspaceId,
-            assetId: row.assetId,
-            versionId: row.id,
-            filename: row.filename,
-            body,
-            contentType: row.mimeType,
-          });
-          const moved = await db.transaction(async (tx) => {
-            const updated = await tx
-              .update(assetVersions)
-              .set(asUpdate(assetVersions, locationColumns(location)))
-              .where(and(eq(assetVersions.id, row.id), isNull(assetVersions.shelfProjectId)))
-              .returning({ id: assetVersions.id });
-            if (updated.length === 0) return false;
-            await applyWorkspaceBlobRefDeltas(tx, row.workspaceId, [{ sha256: row.sha256, delta: -1 }]);
-            return true;
-          });
-          if (moved) result.moved += 1;
+          const moved = await moveVersionToShelf({ db, storage, library }, row);
+          if (moved.status === 'moved') result.moved += 1;
           else result.skipped += 1;
         } else {
           const location = versionLocation(row);

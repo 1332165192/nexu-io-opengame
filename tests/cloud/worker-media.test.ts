@@ -28,7 +28,7 @@ import {
 } from '../../src/db/cas.ts';
 import type { Database } from '../../src/db/client.ts';
 import { assetVersions, uploadTickets, workspaceBlobs } from '../../src/db/schema/blobs-assets.ts';
-import { FakeLibraryFileStore } from './fake-library-store.ts';
+import { FAKE_LIBRARY_PROJECT, FakeLibraryFileStore } from './fake-library-store.ts';
 import { jobs } from '../../src/db/schema/jobs.ts';
 import {
   projectFiles,
@@ -87,6 +87,7 @@ import {
   handleMediaProbeJob,
   handleUploadCommitJob,
   handleShelfIndexJob,
+  handleLibraryMoveJob,
   handleUrlFetchJob,
   processMediaIngestJob,
   safePublicHttpsFetchToFile,
@@ -3000,5 +3001,69 @@ describe('worker-media: shelf_index (OPEND-6234)', () => {
     // The same file indexed again (a retried job) names the same asset and version.
     const again = await run([[], [], [], []]);
     assert.deepEqual(again.result, result);
+  });
+});
+
+describe('worker-media: library_move lazy migration (OPEND-6234)', () => {
+  const bytes = Buffer.from('legacy-library-bytes');
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const legacyRow = {
+    id: '33333333-3333-4333-8333-333333333333', workspaceId: WID_A, assetId: '44444444-4444-4444-8444-444444444444',
+    filename: 'hero.png', mimeType: 'image/png', sizeBytes: bytes.byteLength, sha256,
+    shelfProjectId: null, shelfPath: null, shelfRevision: null, shelfEtag: null,
+  };
+
+  async function move(selectQueue: unknown[][], options: { versionUpdated?: boolean; body?: Buffer } = {}) {
+    const storage = new InMemoryStorage();
+    await storage.putObject(workspaceBlobKey(WID_A, sha256), options.body ?? bytes, 'image/png');
+    const library = new FakeLibraryFileStore();
+    const updates: Array<{ table: unknown; values: Record<string, unknown> }> = [];
+    const db = createFakeDb({
+      selectQueue,
+      onUpdate(table, values) {
+        updates.push({ table, values: values as Record<string, unknown> });
+        if (table === assetVersions) return options.versionUpdated === false ? [] : [{ id: legacyRow.id }];
+        return [{ sha256 }];
+      },
+    });
+    const run = () => handleLibraryMoveJob(
+      { db, storage, library, eventBus: { publish: async () => 1 }, logger: SILENT_LOGGER, workerId: 'libmove-1' },
+      { workspaceId: WID_A, versionId: legacyRow.id },
+    );
+    return { run, library, updates };
+  }
+
+  it('commits the S3 bytes to the library project, records the location and releases the S3 reference', async () => {
+    const { run, library, updates } = await move([[legacyRow]]);
+    assert.deepEqual(await run(), { status: 'moved' });
+    const path = `${legacyRow.assetId}/${legacyRow.id}/hero.png`;
+    assert.deepEqual(library.bytesAt(path), bytes);
+    const recorded = updates.find((entry) => entry.table === assetVersions)?.values;
+    assert.equal(recorded?.shelfProjectId, FAKE_LIBRARY_PROJECT);
+    assert.equal(recorded?.shelfPath, path);
+    assert.ok(recorded?.shelfRevision);
+    assert.ok(updates.some((entry) => entry.table === workspaceBlobs), 'the S3 blob reference is released');
+  });
+
+  it('skips versions already in Shelf or deleted, and a move another reader recorded first', async () => {
+    const inShelf = { ...legacyRow, shelfProjectId: 'p', shelfPath: 'a/b/hero.png', shelfRevision: 'r1', shelfEtag: 'e' };
+    const already = await move([[inShelf]]);
+    assert.deepEqual(await already.run(), { status: 'already' });
+    assert.deepEqual(already.library.trace, []);
+
+    const gone = await move([[]]);
+    assert.deepEqual(await gone.run(), { status: 'gone' });
+
+    // A concurrent move recorded the location first: this one releases nothing.
+    const raced = await move([[legacyRow], [inShelf]], { versionUpdated: false });
+    assert.deepEqual(await raced.run(), { status: 'already' });
+    assert.equal(raced.updates.filter((entry) => entry.table === workspaceBlobs).length, 0);
+  });
+
+  it('refuses S3 bytes that do not match the recorded SHA-256 and leaves the version in S3', async () => {
+    const { run, library, updates } = await move([[legacyRow]], { body: Buffer.from('tampered') });
+    await assert.rejects(run(), /does not match its recorded SHA-256/);
+    assert.deepEqual(library.trace, []);
+    assert.equal(updates.length, 0);
   });
 });

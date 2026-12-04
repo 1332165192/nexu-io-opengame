@@ -519,13 +519,14 @@ export function loadCloudBridge(config: Pick<AppConfig,
         index: async (workspaceId, input) => cloudLibraryIndexer?.indexShelfFiles({ workspaceId, ...input }),
         versionFile: async (workspaceId, assetId, versionId) => {
           if (!cloudLibraryIndexer) return null;
+          // A version still in S3 is moved to Shelf here, since Pilot reads attachments from Shelf only.
           const file = await cloudLibraryIndexer
-            .getAssetVersionMetadata({ workspaceId }, { assetId, versionId })
+            .getAssetVersionShelfFile({ workspaceId }, { assetId, versionId })
             .catch((error: unknown) => {
               if (error instanceof CloudError && error.status === 404) return null;
               throw error;
             });
-          if (!file?.location) return null;
+          if (!file) return null;
           const { projectId, path, revision } = file.location;
           return { filename: file.filename, mimeType: file.mimeType, sizeBytes: file.sizeBytes, shelf: { projectId, path, revision } };
         },

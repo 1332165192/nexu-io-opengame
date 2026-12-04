@@ -137,6 +137,11 @@ export function buildShelfIndexJobId(workspaceId: string, projectId: string, pat
   return `shelfidx__${key}`;
 }
 
+/** One `library_move` job per version: reads while it is queued or running add nothing. */
+export function buildLibraryMoveJobId(workspaceId: string, versionId: string): string {
+  return `libmove__${workspaceId}__${versionId}`;
+}
+
 export function buildVideoSpriteJobId(workspaceId: string, sha256: string): string {
   return `sprite__${workspaceId}__${sha256}`;
 }
@@ -170,6 +175,8 @@ function defaultMediaIngestPriority(name: MediaIngestJobName): number {
       return 5;
     case 'shelf_index':
       return 6;
+    case 'library_move':
+      return 8;
     case 'generate_preview_proxy':
       return 10;
   }
@@ -243,6 +250,8 @@ export class QueueService {
                       const index = validated as MediaIngestPayloadMap['shelf_index'];
                       return buildShelfIndexJobId(index.workspaceId, index.projectId, index.path, index.etag);
                     })()
+                : name === 'library_move'
+                  ? buildLibraryMoveJobId(validated.workspaceId, (validated as MediaIngestPayloadMap['library_move']).versionId)
                 : 'jobId' in validated && typeof validated.jobId === 'string'
                   ? validated.jobId
                   : undefined;
