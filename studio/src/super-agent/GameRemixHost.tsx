@@ -204,6 +204,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, s
 
 /** Matches the stylesheet's breakpoint where the panel stacks under the game. */
 const REMIX_STACKED_QUERY = '(max-width: 900px)';
+const REMIX_STACKED_PANE_WIDTH = 820;
 
 export function GameRemixHost({
   artifact, isTrial, previewing, annotating, templateGame: trialTemplateGame, templateCatalog, orientation, canRemix, reloadKey, audio, feedRail,
@@ -254,18 +255,30 @@ export function GameRemixHost({
   const [cleared, setCleared] = useState<GameRemixEvent | null>(null);
   const [makeState, setMakeState] = useState<'idle' | 'busy' | 'error'>('idle');
   const [resumed, setResumed] = useState(false);
-  // Wide windows: game, then this panel, then the feed's side rail at the far right. Narrow windows
-  // (the panel stacks under the game) leave the rail where the feed puts it, docked under the game.
+  // Wide panes: game, then this panel, then the feed's side rail at the far right. Narrow windows or split
+  // panes (the panel stacks under the game) leave the rail where the feed puts it, docked beside the game.
+  const [layoutEl, setLayoutEl] = useState<HTMLDivElement | null>(null);
   const [railSlot, setRailSlot] = useState<HTMLDivElement | null>(null);
   const [stacked, setStacked] = useState(() => typeof window !== 'undefined' && window.matchMedia?.(REMIX_STACKED_QUERY).matches);
   useEffect(() => {
     const query = window.matchMedia?.(REMIX_STACKED_QUERY);
-    if (!query) return;
-    const sync = () => setStacked(query.matches);
-    sync();
-    query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
-  }, []);
+    const compute = () => {
+      const paneWidth = layoutEl?.getBoundingClientRect().width ?? 0;
+      const paneNarrow = paneWidth > 0 && paneWidth <= REMIX_STACKED_PANE_WIDTH;
+      setStacked(Boolean(query?.matches) || paneNarrow);
+    };
+    compute();
+    query?.addEventListener('change', compute);
+    let observer: ResizeObserver | null = null;
+    if (layoutEl && typeof ResizeObserver === 'function') {
+      observer = new ResizeObserver(compute);
+      observer.observe(layoutEl);
+    }
+    return () => {
+      query?.removeEventListener('change', compute);
+      observer?.disconnect();
+    };
+  }, [layoutEl]);
   // DEV ONLY: `?remixSignedOut=1` on a dev server shows the signed-out path without signing out for real.
   const forcedSignedOut = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('remixSignedOut');
   const signedIn = !forcedSignedOut && (getCachedCloudDisklessMode() ? getCloudAuthHint() === 'authenticated' : getMotionSignedIn() === true);
@@ -418,7 +431,7 @@ export function GameRemixHost({
   };
 
   return (
-    <div className="om-remix-layout" data-testid="game-remix-layout" data-mode={mode}>
+    <div ref={setLayoutEl} className="om-remix-layout" data-testid="game-remix-layout" data-mode={mode}>
       <div ref={stageRef} className="om-remix-stage" data-skinned={(remixFrame && !inFeed) || undefined} data-orientation={template?.orientation ?? orientation ?? 'landscape'}>
         {/* Always wrapped, so the feed stage is not remounted when the remix picture takes over. */}
         {frameNode && !inFeed ? frameNode : (
