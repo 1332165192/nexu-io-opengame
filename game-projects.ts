@@ -10,7 +10,7 @@ import { gzip, inflateSync } from 'node:zlib';
 import { promisify } from 'node:util';
 import { communityGames, lookupCommunityShowcaseDetail } from './shared/community-games.ts';
 import { gameCardUrls, gameGalleryPage } from './shared/game-gallery.ts';
-import { getPrismGameRelease, isGamePublicationId, withPinnedPrismGame, type PrismGameRelease } from './shared/prism-game-templates.ts';
+import { activePrismGameIds, cloudPrismGameCacheDir, getPrismGameRelease, isGamePublicationId, unpreparedPrismCard, withPinnedPrismGame, type PrismGameRelease } from './shared/prism-game-templates.ts';
 import { foldProjectName, portableNameProblem } from './shared/project-name.ts';
 import { randomUUID, createHash } from 'node:crypto';
 import { link, mkdir, readdir, readFile, writeFile, rename, rm, lstat, realpath, copyFile, access, rmdir } from 'node:fs/promises';
@@ -2264,6 +2264,7 @@ function withViewer(card: GameCard, state: Record<string, Viewer>): GameCard {
 }
 
 async function publishedGameIndex(release: PrismGameRelease): Promise<GameCard[]> {
+  if (release.cards) return [...release.cards.values()];
   let index = publishedGameIndexes.get(release);
   if (!index) {
     index = Promise.all([...release.gameIds].map(id => readGalleryCard(path.join(release.templates, id), id, 'template', release.publicationId)));
@@ -2343,7 +2344,7 @@ export class GameProjects {
     this.root = path.resolve(workspace, 'games'); this.templates = templates; this.kits = kits;
     this.prismEnvironment = templates === templatesRoot ? runtimeEnv.raw('prismEnv') : undefined;
     this.prismRoot = runtimeEnv.deploymentMode() === 'cloud'
-      ? path.resolve(runtimeEnv.get('prismCacheDir') || path.join(tmpdir(), 'opengame-prism-games'))
+      ? cloudPrismGameCacheDir()
       : path.join(this.root, '.prism');
     this.hosted = hostedTemplatesFor(path.join(templates, '..', 'game-downloads.json'), workspace, !this.prismEnvironment);
   }
@@ -2448,6 +2449,11 @@ export class GameProjects {
       const root = source === 'mine' ? this.root : release?.templates ?? this.templates;
       for (const candidate of source === 'template' ? templateCandidates : [id]) {
         if (source === 'template' && (!isListedGameTemplate(candidate) || release && !release.gameIds.has(candidate))) continue;
+        if (release?.cards && this.prismEnvironment) {
+          const dir = await withPinnedPrismGame(this.prismEnvironment, this.prismRoot, candidate, release.publicationId, async dir => dir);
+          if (dir) return { dir, source, resolvedId: candidate, templatePublicationId: release.publicationId };
+          continue;
+        }
         const dir = path.join(root, candidate);
         try { await safeFile(dir, 'game.json'); return { dir, source, resolvedId: candidate, templatePublicationId: release?.publicationId }; }
         catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
@@ -2459,10 +2465,24 @@ export class GameProjects {
     const card = await this.locateCard(id, mineOnly);
     return card.source === 'template' && !card.templatePublicationId ? { ...card, dir: await this.hosted.directory(card.resolvedId, card.dir) } : card;
   }
-  async get(id: string, pin?: string): Promise<GameCard> {
+  async get(id: string, pin?: string, playDetails = false): Promise<GameCard> {
     await this.ensureStorage();
+    if (pin === undefined && this.prismEnvironment && runtimeEnv.deploymentMode() === 'cloud') {
+      const owned = await lstat(path.join(this.root, idPart(id))).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (owned) return this.cardWithViewer(await this.locateCard(id, true));
+      const release = await this.templateRelease();
+      if (release?.cards) {
+        const card = release.cards.get(id.toLowerCase());
+        if (!card || !(await activePrismGameIds(release, this.prismRoot)).has(card.id)) throw new GameError('Game not found', 404);
+        return withViewer(card, await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {}));
+      }
+    }
     if (pin !== undefined) {
-      const card = await this.withPublication(id, pin, dir => readGalleryCard(dir, id, 'template', pin));
+      const summary = !playDetails && this.prismEnvironment && runtimeEnv.deploymentMode() === 'cloud'
+        ? await unpreparedPrismCard(this.prismEnvironment, this.prismRoot, id, pin) : undefined;
+      const card = summary ?? await this.withPublication(id, pin, dir => readGalleryCard(dir, id, 'template', pin));
       return withViewer(card, await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {}));
     }
     return this.cardWithViewer(await this.locateCard(id));
@@ -2490,7 +2510,8 @@ export class GameProjects {
       readdir(this.root, { withFileTypes: true }),
       jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {}),
     ]);
-    const official = release ? await publishedGameIndex(release) : [];
+    const active = release?.cards && await activePrismGameIds(release, this.prismRoot);
+    const official = release ? (await publishedGameIndex(release)).filter(card => !active || active.has(card.id)) : [];
     const mine: GameCard[] = [];
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
@@ -2510,6 +2531,12 @@ export class GameProjects {
       templates = release?.templates ?? this.templates;
     } catch (error) {
       issues.push({ id: 'templates', message: (error as Error).message });
+    }
+    if (release?.cards) {
+      const active = await activePrismGameIds(release, this.prismRoot);
+      const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
+      for (const card of release.cards.values()) if (active.has(card.id)) games.push(withViewer(card, state));
+      templates = undefined;
     }
     for (const root of [templates, this.root]) {
       if (!root) continue;
@@ -5463,7 +5490,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         return json(200, await service.updateRemixState(id, body?.customization, body?.expectedRevision));
       }
     }
-    if (action === 'card' && !rest.length && req.method === 'GET') return json(200, await service.get(id, selectedPin));
+    if (action === 'card' && !rest.length && req.method === 'GET') return json(200, await service.get(id, selectedPin, url.searchParams.get('details') === 'play'));
     if (action === 'preview-url' && !rest.length && req.method === 'GET') {
       const localPreviewUrl = options.localPreviewUrl;
       const card = await service.get(id);

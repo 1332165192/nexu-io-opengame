@@ -19,7 +19,7 @@ import { compareGameCatalogOrder, isListedGameTemplate, type GameCard, type Game
 import { gameCardUrls, templateGalleryCard } from '../../shared/game-gallery.ts';
 import { GAME_CDN_ORIGINS, gameScriptAndStylePolicy } from '../../shared/game-preview-policy.ts';
 import { HostedGameTemplates } from '../../shared/hosted-game-templates.ts';
-import { activePrismGameIds, getPrismGameRelease, withPinnedPrismGame } from '../../shared/prism-game-templates.ts';
+import { activePrismGameIds, cloudPrismGameCacheDir, getPrismGameRelease, unpreparedPrismCard, withPinnedPrismGame } from '../../shared/prism-game-templates.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 import { singleByteRange } from '../infra/byte-range.ts';
 import {
@@ -46,7 +46,6 @@ export { injectCocosChunkGuardHtml };
 
 const DEFAULT_TEMPLATES_ROOT = fileURLToPath(new URL('../../templates/games/', import.meta.url));
 const DEFAULT_HOSTED_TEMPLATE_CACHE_DIR = path.join(tmpdir(), 'openmotion-game-template-cache');
-const DEFAULT_PRISM_CACHE_DIR = path.join(tmpdir(), 'opengame-prism-games');
 const VALID_GAME_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/;
 
 export interface ResolvedGameTemplateRoot {
@@ -54,6 +53,8 @@ export interface ResolvedGameTemplateRoot {
   readonly fromPrism: boolean;
   readonly publicationId?: string;
   readonly gameIds?: ReadonlySet<string>;
+  readonly cards?: ReadonlyMap<string, GameCard>;
+  readonly inspectPin?: (id: string, pin: string) => Promise<GameCard | undefined>;
   readonly issues?: GameCatalogIssue[];
 }
 
@@ -85,14 +86,12 @@ export function createGameTemplateRootResolver(options?: {
       : trimmedOverride
         ? ''
         : (runtimeEnv.raw('prismEnv')?.trim() ?? '');
-  const prismCacheDir = path.resolve(
-    options?.prismCacheDir?.trim() || runtimeEnv.get('prismCacheDir') || DEFAULT_PRISM_CACHE_DIR,
-  );
+  const prismCacheDir = cloudPrismGameCacheDir(options?.prismCacheDir);
 
   return async selection => {
     if (selection) {
       const dir = prismEnv && await withPinnedPrismGame(
-        prismEnv, prismCacheDir, selection.gameId, selection.publicationId, async gameDir => path.dirname(gameDir),
+        prismEnv, prismCacheDir, selection.gameId, selection.publicationId, async gameDir => path.dirname(gameDir), false, true,
       );
       if (!dir) throw new CloudError('NOT_FOUND', 'Template publication is unavailable', { status: 404, applied: false });
       return { dir, fromPrism: true, publicationId: selection.publicationId };
@@ -101,10 +100,10 @@ export function createGameTemplateRootResolver(options?: {
       return { dir: effectiveBase, fromPrism: false };
     }
     try {
-      const release = await getPrismGameRelease(prismEnv, prismCacheDir);
+      const release = await getPrismGameRelease(prismEnv, prismCacheDir, true);
       const gameIds = await activePrismGameIds(release, prismCacheDir);
       const issues = release.issues.length ? [{ id: 'templates', message: 'Some published game templates are unavailable.' }] : undefined;
-      return { dir: release.templates, fromPrism: true, publicationId: release.publicationId, gameIds, issues };
+      return { dir: release.templates, fromPrism: true, publicationId: release.publicationId, gameIds, cards: release.cards, inspectPin: (id, pin) => unpreparedPrismCard(prismEnv, prismCacheDir, id, pin), issues };
     } catch {
       return { dir: prismCacheDir, fromPrism: true, gameIds: new Set(), issues: [{ id: 'templates', message: 'The published game catalog is unavailable.' }] };
     }
@@ -325,9 +324,10 @@ export class BuiltinTemplateGameSource implements GamePlayContentSource {
 
   private async readTemplateMeta(gameId: string, publicationId?: string, selectedRoot?: ResolvedGameTemplateRoot) {
     if (!VALID_GAME_ID_RE.test(gameId) || !isListedGameTemplate(gameId.toLowerCase())) return null;
-    const root = selectedRoot ?? await this.resolveTemplatesRoot(publicationId === undefined ? undefined : { gameId, publicationId });
+    let root = selectedRoot ?? await this.resolveTemplatesRoot(publicationId === undefined ? undefined : { gameId, publicationId });
     if (publicationId !== undefined && root.publicationId !== publicationId) return null;
     if (root.gameIds && !root.gameIds.has(gameId)) return null;
+    if (root.cards && root.publicationId) root = await this.resolveTemplatesRoot({ gameId, publicationId: root.publicationId });
     const dir = path.join(root.dir, gameId);
     try {
       const metaFile = await resolveSafeDiskFile(dir, 'game.json');
@@ -341,8 +341,19 @@ export class BuiltinTemplateGameSource implements GamePlayContentSource {
     }
   }
 
-  async getCard(gameId: string, publicationId?: string, root?: ResolvedGameTemplateRoot): Promise<GameCard | null> {
-    const record = await this.readTemplateMeta(gameId, publicationId, root);
+  async getCard(gameId: string, publicationId?: string, root?: ResolvedGameTemplateRoot, playDetails = false): Promise<GameCard | null> {
+    if (!root && !playDetails) {
+      root = await this.resolveTemplatesRoot();
+      if (publicationId && root.inspectPin) {
+        const card = await root.inspectPin(gameId, publicationId);
+        if (card) return card;
+        root = undefined;
+      }
+    }
+    if (root?.cards && (!publicationId || publicationId === root.publicationId)) {
+      return root.gameIds?.has(gameId) ? root.cards.get(gameId) ?? null : null;
+    }
+    const record = await this.readTemplateMeta(gameId, publicationId, publicationId && publicationId !== root?.publicationId ? undefined : root);
     if (!record) return null;
     const urls = gameCardUrls(gameId, '/motion-api', record.cover, normalizeGamePlayAssetPath, record.publicationId);
     return templateGalleryCard(record, gameId, urls, record.publicationId);
@@ -370,13 +381,13 @@ export class BuiltinTemplateGameSource implements GamePlayContentSource {
   }
 
   async resolveEntry(gameId: string, options?: { templatePublicationId?: string }): Promise<GamePlayEntryResolution | null> {
-    const meta = await this.readTemplateMeta(gameId, options?.templatePublicationId);
+    const meta = await this.getCard(gameId, options?.templatePublicationId);
     if (!meta) return null;
     return {
       id: gameId,
       kind: 'template',
-      revision: meta.publicationId ?? sanitizeRevisionToken(meta.updatedAt ?? 'builtin-v1'),
-      templatePublicationId: meta.publicationId,
+      revision: meta.templatePublicationId ?? sanitizeRevisionToken(meta.updatedAt ?? 'builtin-v1'),
+      templatePublicationId: meta.templatePublicationId,
       title: meta.title,
       multiplayer: Boolean(meta.multiplayer),
       playableAd: Boolean(meta.playableAd),

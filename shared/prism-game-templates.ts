@@ -1,9 +1,12 @@
 // Materialize the selected Prism release for the local Game Studio and its MCP tools.
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { isListedGameTemplate, type GameCatalogIssue } from './game-contract.ts';
+import { fileURLToPath } from 'node:url';
+import { gameGenres, gameStyles, isListedGameTemplate, type GameCard, type GameCatalogIssue } from './game-contract.ts';
 import { GAME_TAG_ID_PATTERN, gameGenreTag } from './game-tags.ts';
 import { maxGameBundleBytes } from './hosted-game-templates.ts';
 import { matchesPrismPublication, optionalPrismInternalOrigin, prismCatalogUrl, prismInternalOrigin, prismPublicOrigin } from './prism-publication.ts';
@@ -12,7 +15,11 @@ import { readProjectZip } from './project-zip.ts';
 import { detectRasterImageMime } from './raster-image-mime.ts';
 import { boundedMediaBody, mediaDigest } from './repository-media.ts';
 import { catalogLocale } from './template-locale.ts';
-import { RuntimeEnv } from './runtime-env.ts';
+import { RuntimeEnv, runtimeEnv } from './runtime-env.ts';
+
+export function cloudPrismGameCacheDir(override?: string | null) {
+  return path.resolve(override?.trim() || runtimeEnv.get('prismCacheDir') || path.join(tmpdir(), 'opengame-prism-games'));
+}
 
 const publicationIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 export const isGamePublicationId = (value: unknown): value is string => typeof value === 'string' && publicationIdPattern.test(value);
@@ -22,9 +29,10 @@ const archiveTimeoutMs = 60_000;
 const pinRetryMs = 5000;
 const copyLock = (releases: string, publicationId: string) => path.join(releases, `.${publicationId}.copy.lock`);
 const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
-type Card = {
+type Card = Partial<Pick<GameCard, 'createdAt' | 'updatedAt' | 'plays' | 'likes' | 'dislikes' | 'remix'>> & {
   id: string; name: string; summary: string; controls: string; isVisible?: boolean;
   source?: string; coverImageUrl?: string; creationPrompt?: string;
+  url?: string; playerCount?: number; orientation?: GameCard['orientation']; style?: string;
   genreId?: string; tagIds?: string[]; badges?: string[];
 };
 type Publication = {
@@ -115,7 +123,7 @@ async function materializeCover(files: Map<string, Buffer>, reference: unknown, 
   return name;
 }
 
-async function materialize(card: Card, translations: Map<string, Card>, archiveCache: string, stage: string, environment: string) {
+function publishedSource(translations: Map<string, Card>, environment: string) {
   const hashes = new Set<string>();
   const legacyUrls = new Map<string, string>();
   const i18n: Record<string, { title: string; description: string; controls: string }> = Object.create(null);
@@ -146,6 +154,12 @@ async function materialize(card: Card, translations: Map<string, Card>, archiveC
   const pins = hashes.size ? hashes : legacyUrls;
   assert.equal(pins.size, 1, 'Expected one published source archive');
   const [hash] = pins.keys();
+  return { hash, archiveUrl: origin ? origin + '/files/' + hash : legacyUrls.get(hash)!, i18n };
+}
+
+async function materialize(card: Card, translations: Map<string, Card>, archiveCache: string, stage: string, environment: string) {
+  const { hash, archiveUrl, i18n } = publishedSource(translations, environment);
+  const origin = optionalPrismInternalOrigin();
   const file = path.join(archiveCache, hash + '.zip');
   let bytes: Buffer | undefined = await readFile(file).catch(error => {
     if (error.code !== 'ENOENT') throw error;
@@ -153,7 +167,6 @@ async function materialize(card: Card, translations: Map<string, Card>, archiveC
   });
   const cacheHit = Boolean(bytes && mediaDigest(bytes) === hash);
   if (!bytes || !cacheHit) {
-    const archiveUrl = origin ? `${origin}/files/${hash}` : legacyUrls.get(hash)!;
     bytes = await download(archiveUrl, maxGameBundleBytes, archiveTimeoutMs);
     assert.equal(mediaDigest(bytes), hash, 'Internal archive integrity: ' + card.id);
     const temp = path.join(stage, 'object.zip');
@@ -212,9 +225,9 @@ async function retireCachedGames(root: string, current: Publication) {
   }
 }
 
-type SyncResult = { environment: string; publicationId: string; templates: string; gameIds: Set<string>; cacheHits: number; internalDownloads: number; issues: GameCatalogIssue[] };
-export function syncPrismGameTemplates(environment: string, root: string, previous?: SyncResult): Promise<SyncResult> {
-  return withProcessLock(path.join(root, '.sync.lock'), () => syncPublication(environment, root, previous), 10 * 60_000);
+type SyncResult = { cards?: Map<string, GameCard>; environment: string; publicationId: string; templates: string; gameIds: Set<string>; cacheHits: number; internalDownloads: number; issues: GameCatalogIssue[] };
+export function syncPrismGameTemplates(environment: string, root: string, previous?: SyncResult, cardsOnly = false): Promise<SyncResult> {
+  return withProcessLock(path.join(root, '.sync.lock'), () => syncPublication(environment, root, previous, cardsOnly), 10 * 60_000);
 }
 
 export type PrismGameRelease = Awaited<ReturnType<typeof syncPrismGameTemplates>>;
@@ -225,8 +238,8 @@ function nextCatalogCheck(failures: number) {
   return Date.now() + (failures ? Math.min(300_000, 15_000 * 2 ** Math.min(failures - 1, 5)) : 300_000);
 }
 
-function readRelease(environment: string, root: string, missingPin?: string): Promise<PrismGameRelease> {
-  const key = path.join(root, environment);
+function readRelease(environment: string, root: string, missingPin?: string, cardsOnly = runtimeEnv.deploymentMode() === 'cloud'): Promise<PrismGameRelease> {
+  const key = path.join(root, environment, cardsOnly ? 'cards' : 'files');
   const cache: ReleaseCache = releaseCaches.get(key) ?? { checkAfter: 0, pinCheckAfter: 0, failures: 0 };
   releaseCaches.set(key, cache);
   const now = Date.now();
@@ -234,10 +247,10 @@ function readRelease(environment: string, root: string, missingPin?: string): Pr
   const probe = missingPin && cache.current && now >= cache.pinCheckAfter;
   if (!cache.pending && (now >= cache.checkAfter || probe)) {
     const previous = cache.current?.publicationId === missingPin ? undefined : cache.current;
-    cache.pending = syncPrismGameTemplates(environment, root, previous).then(release => {
+    cache.pending = syncPrismGameTemplates(environment, root, previous, cardsOnly).then(release => {
       cache.current = release;
       cache.error = undefined;
-      cache.failures = release.issues.length ? cache.failures + 1 : 0;
+      cache.failures = release.issues.some(issue => !cardsOnly || issue.id === 'templates') ? cache.failures + 1 : 0;
       cache.checkAfter = nextCatalogCheck(cache.failures);
       return release;
     }).catch(error => {
@@ -254,8 +267,8 @@ function readRelease(environment: string, root: string, missingPin?: string): Pr
   return cache.current ? Promise.resolve(cache.current) : cache.pending ?? Promise.reject(cache.error);
 }
 
-export function getPrismGameRelease(environment: string, root: string): Promise<PrismGameRelease> {
-  return readRelease(environment, root);
+export function getPrismGameRelease(environment: string, root: string, cardsOnly?: boolean): Promise<PrismGameRelease> {
+  return readRelease(environment, root, undefined, cardsOnly);
 }
 
 /** A peer can withdraw a template before this worker refreshes its cached release. */
@@ -267,41 +280,110 @@ export async function activePrismGameIds(release: PrismGameRelease, root: string
   return new Set(active.filter((id): id is string => typeof id === 'string' && release.gameIds.has(id)));
 }
 
-/** Resolve only a materialized card present in both the selected and currently active catalogs. */
-export async function withPinnedPrismGame<T>(environment: string, root: string, id: string, publicationId: string, read: (dir: string) => Promise<T>, holdForCopy = false): Promise<T | undefined> {
+/** Keep publication pins and withdrawals identical for cover, play and copy operations. */
+async function withListedGame<T>(environment: string, root: string, id: string, publicationId: string,
+  read: (release: string, listed: () => Promise<boolean>) => Promise<T | undefined>, hold: boolean, cardsOnly?: boolean) {
   if (!isGamePublicationId(publicationId) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || !isListedGameTemplate(id)) return;
-  assert(environment === 'dev' || environment === 'prod', `Invalid ${RuntimeEnv.nameOf('prismEnv')}`);
+  assert(environment === 'dev' || environment === 'prod', 'Invalid Prism environment');
   const committed = await lstat(path.join(root, environment, publicationId, 'listed-games.json')).catch(error => {
     if (error.code !== 'ENOENT') throw error;
     return undefined;
   });
-  if (committed) {
-    // The committed indexes can serve a restarted worker while its first network check is pending.
-    void getPrismGameRelease(environment, root).catch(() => {});
-  } else await readRelease(environment, root, publicationId);
+  if (committed) void getPrismGameRelease(environment, root, cardsOnly).catch(() => {});
+  else await readRelease(environment, root, publicationId, cardsOnly);
   if ((await lstat(root)).isSymbolicLink()) return;
   const releases = path.join(await realpath(root), environment);
-  if (await realpath(releases) !== releases) return;
   const release = path.join(releases, publicationId);
-  const dir = path.join(release, 'games', id);
-  const readListed = async () => {
+  const listed = async () => {
+    for (const file of [path.join(release, 'listed-games.json'), path.join(releases, 'active-games.json')]) {
+      if (await realpath(file) !== file) return false;
+      const ids: unknown = JSON.parse(await readFile(file, 'utf8'));
+      if (!Array.isArray(ids) || !ids.includes(id)) return false;
+    }
+    return true;
+  };
+  const run = async () => {
     try {
-      if (await realpath(dir) !== dir) return;
-      // Another worker may have observed a withdrawal since this worker fetched its catalog.
-      for (const index of [path.join(release, 'listed-games.json'), path.join(releases, 'active-games.json')]) {
-        if (await realpath(index) !== index) return;
-        const ids: unknown = JSON.parse(await readFile(index, 'utf8'));
-        if (!Array.isArray(ids) || !ids.includes(id)) return;
-      }
-      return await read(dir);
+      if (await listed()) return await read(release, listed);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
   };
-  return holdForCopy ? withProcessLock(copyLock(releases, publicationId), readListed) : readListed();
+  return hold ? withProcessLock(copyLock(releases, publicationId), run, 180_000) : run();
 }
 
-async function syncPublication(environment: string, root: string, previous?: SyncResult) {
+async function pinnedRows(release: string, id: string) {
+  const file = path.join(release, 'rows', id + '.json');
+  assert(await realpath(file) === file, 'Invalid game catalog path');
+  const descriptor: { locale: string; rows: Record<string, Card> } = JSON.parse(await readFile(file, 'utf8'));
+  const rows = new Map(Object.entries(descriptor.rows));
+  const card = rows.get(descriptor.locale);
+  assert(card?.id === id && card.isVisible !== false, 'Missing published game');
+  return { card, rows };
+}
+
+/** A pinned card can be inspected before its package has ever been opened. */
+export async function unpreparedPrismCard(environment: string, root: string, id: string, pin: string) {
+  return withListedGame(environment, root, id, pin, async release => {
+    try {
+      await lstat(path.join(release, 'games', id));
+      return undefined;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    const { card, rows } = await pinnedRows(release, id);
+    return publishedGalleryCard(id, card, rows, environment, pin);
+  }, false, true);
+}
+
+export async function withPinnedPrismGame<T>(environment: string, root: string, id: string, publicationId: string,
+  read: (dir: string) => Promise<T>, holdForCopy = false, cardsOnly?: boolean): Promise<T | undefined> {
+  return withListedGame(environment, root, id, publicationId, async (release, listed) => {
+    const games = path.join(release, 'games');
+    if (await realpath(games) !== games) return;
+    const dir = path.join(games, id);
+    const exists = () => lstat(dir).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    if (!await exists()) {
+      await withProcessLock(path.join(release, '.' + id + '.prepare.lock'), async () => {
+        if (await exists()) return;
+        const { card, rows } = await pinnedRows(release, id);
+        const stage = await mkdtemp(path.join(release, '.prepare-'));
+        try {
+          await materialize(card, rows, path.join(root, 'objects'), stage, environment);
+          await rename(path.join(stage, 'card'), dir);
+        } finally { await rm(stage, { recursive: true, force: true }); }
+      }, 180_000);
+      if (!await listed()) return;
+    }
+    if (await realpath(dir) === dir) return read(dir);
+  }, holdForCopy, cardsOnly);
+}
+
+export async function prismGameCover(environment: string, root: string, id: string, pin: string) {
+  return withListedGame(environment, root, id, pin, async (release, listed) => {
+    const { card } = await pinnedRows(release, id);
+    const origins = allowedPublicFileOrigins(environment);
+    const internal = optionalPrismInternalOrigin();
+    if (internal) origins.add(internal);
+    const digest = parseFileDigest(card.coverImageUrl ?? '', origins);
+    if (!digest) return;
+    const target = path.join(release, '.cover-' + digest);
+    const data = await readFile(target).catch(async error => {
+      if (error.code !== 'ENOENT') throw error;
+      const bytes = await download(card.coverImageUrl!, 20 * 1024 * 1024);
+      assert.equal(mediaDigest(bytes), digest, 'Game cover integrity');
+      assert(detectRasterImageMime(bytes), 'Invalid game cover');
+      const temp = await mkdtemp(path.join(release, '.cover-'));
+      try { await writeFile(path.join(temp, 'image'), bytes); await rename(path.join(temp, 'image'), target); }
+      finally { await rm(temp, { recursive: true, force: true }); }
+      return bytes;
+    });
+    const mime = detectRasterImageMime(data);
+    if (mime && mediaDigest(data) === digest && await listed()) return { data, mime };
+  }, false, true);
+}
+
+async function syncPublication(environment: string, root: string, previous?: SyncResult, cardsOnly = false) {
   assert(environment === 'dev' || environment === 'prod', `Invalid ${RuntimeEnv.nameOf('prismEnv')}`);
   const releases = path.join(root, environment);
   const snapshot = path.join(releases, 'publication.json');
@@ -311,7 +393,7 @@ async function syncPublication(environment: string, root: string, previous?: Syn
     const channel = new URL('.', prismCatalogUrl(environment, resourceId));
     const manifest = JSON.parse((await download(new URL('manifest.json', channel).href, 128 * 1024, catalogTimeoutMs)).toString());
     assert(matchesPrismPublication(manifest, environment, resourceId) && publicationIdPattern.test(manifest.publicationId), 'Invalid game manifest');
-    if (previous && previous.publicationId === manifest.publicationId && !previous.issues.length) return previous;
+    if (previous && previous.publicationId === manifest.publicationId && (!previous.issues.length || (cardsOnly && previous.issues.every(issue => issue.id !== 'templates')))) return previous;
     const saved = await readFile(snapshot).catch(error => {
       if (error.code !== 'ENOENT') throw error;
       return undefined;
@@ -330,7 +412,7 @@ async function syncPublication(environment: string, root: string, previous?: Syn
   } catch (error) {
     const saved = await readFile(snapshot).catch(() => undefined);
     if (!saved) throw error;
-    const release = await materializePublication(root, parsePublication(saved, environment), false);
+    const release = await materializePublication(root, parsePublication(saved, environment), false, false, cardsOnly);
     release.issues.unshift({ id: 'templates', message: String(error) });
     return release;
   }
@@ -340,8 +422,8 @@ async function syncPublication(environment: string, root: string, previous?: Syn
   const selected = new Set(listedIds(publication));
   const hasWithdrawal = cached && cached.pub.publicationId !== publication.pub.publicationId
     && listedIds(cached).some(id => !selected.has(id));
-  const release = await materializePublication(root, publication, true, hasWithdrawal);
-  if (hasWithdrawal || release.gameIds.size || !release.issues.length || !cached || cached.pub.publicationId === release.publicationId) return release;
+  const release = await materializePublication(root, publication, true, hasWithdrawal, cardsOnly);
+  if (cardsOnly || hasWithdrawal || release.gameIds.size || !release.issues.length || !cached || cached.pub.publicationId === release.publicationId) return release;
 
   // Read the committed index. Another worker may have activated a newer release than our in-memory one.
   const publicationId = cached.pub.publicationId;
@@ -359,7 +441,49 @@ async function syncPublication(environment: string, root: string, previous?: Syn
   }
 }
 
-async function materializePublication(root: string, publication: ReturnType<typeof parsePublication>, online: boolean, hasWithdrawal = false): Promise<SyncResult> {
+const styleAliases: Record<string, GameCard['style']> = { 'Pixel art': 'pixel', Minimalist: 'minimal', '极简': 'minimal', '动漫': 'anime' };
+const packagedDefaults = new URL('../templates/card-defaults/', import.meta.url);
+const defaultsDir = fileURLToPath(existsSync(packagedDefaults) ? packagedDefaults : new URL('../templates/games/', import.meta.url));
+async function localCardDefaults(id: string): Promise<GameCard | undefined> {
+  try {
+    const data = JSON.parse(await readFile(path.join(defaultsDir, id, 'game.json'), 'utf8'));
+    return data?.id === id ? data : undefined;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
+
+async function publishedGalleryCard(id: string, card: Card, rows: Map<string, Card>, environment: string, publicationId: string): Promise<GameCard> {
+  const { hash, i18n } = publishedSource(rows, environment);
+  const internal = optionalPrismInternalOrigin();
+  // Older external records link to the playable HTML rather than an editable archive.
+  if (card.source && !(internal && parseFileDigest(card.source, new Set([internal])))
+    && card.url && parseFileDigest(card.url, allowedPublicFileOrigins(environment)) === hash) {
+    throw new Error('Missing published source archive');
+  }
+  const cover = card.coverImageUrl;
+  const origins = allowedPublicFileOrigins(environment);
+  if (internal) origins.add(internal);
+  if (cover) assert(parseFileDigest(cover, origins), 'Invalid game cover');
+  if (i18n['pt-br']) i18n['pt-BR'] ??= i18n['pt-br'];
+  // Repository-authored card defaults fill legacy CMS fields only. Publication fields take precedence.
+  const fallback = await localCardDefaults(id);
+  const base = '/motion-api/games/' + id + '/play/.publication/' + publicationId + '/';
+  return {
+    id, title: card.name, description: card.summary, controls: card.controls, i18n,
+    genre: gameGenres.find(genre => genre === card.genreId) ?? fallback?.genre ?? 'casual',
+    style: gameStyles.find(style => style === card.style?.toLowerCase()) ?? styleAliases[card.style ?? ''] ?? fallback?.style ?? null,
+    setting: fallback?.setting ?? null, tags: fallback?.tags, playableAd: fallback?.playableAd, remix: card.remix ?? fallback?.remix,
+    maxPlayers: card.playerCount ?? 1, multiplayer: (card.playerCount ?? 1) > 1, orientation: card.orientation,
+    cover: cover ? '/motion-api/games/' + id + '/catalog-cover/' + publicationId : null,
+    playUrl: base + 'index.html', status: 'published', source: 'template', templatePublicationId: publicationId,
+    createdAt: card.createdAt ?? fallback?.createdAt ?? '', updatedAt: card.updatedAt ?? fallback?.updatedAt ?? '',
+    plays: card.plays ?? fallback?.plays ?? 0, likes: card.likes ?? fallback?.likes ?? 0, dislikes: card.dislikes ?? fallback?.dislikes ?? 0, favorite: false, reaction: 0, remixOf: null,
+    ...publishedTaxonomy(card),
+  };
+}
+
+async function materializePublication(root: string, publication: ReturnType<typeof parsePublication>, online: boolean, hasWithdrawal = false, cardsOnly = false): Promise<SyncResult> {
   const { pub, locale } = publication;
   const environment = pub.environment;
   const releases = path.join(root, environment);
@@ -386,6 +510,7 @@ async function materializePublication(root: string, publication: ReturnType<type
   const stage = await mkdtemp(path.join(releases, '.sync-'));
   let cacheHits = 0, internalDownloads = 0;
   const gameIds = new Set<string>();
+  const cards = new Map<string, GameCard>();
   const remaining = translations.entries();
   const errorsById = new Map<string, GameCatalogIssue>();
   const prepareCards = async (worker: string) => {
@@ -394,6 +519,14 @@ async function materializePublication(root: string, publication: ReturnType<type
     for (const [id, rows] of remaining) {
       const card = rows.get(locale);
       if (!card || card.isVisible === false || !isListedGameTemplate(id)) continue;
+      if (cardsOnly) {
+        try {
+          assert(!duplicates.has(id), 'Duplicate game card');
+          cards.set(id, await publishedGalleryCard(id, card, rows, environment, pub.publicationId));
+          gameIds.add(id);
+        } catch (error) { errorsById.set(id, { id, message: (error as Error).message }); }
+        continue;
+      }
       const staged = path.join(work, 'card');
       try {
         assert(!duplicates.has(id), 'Duplicate game card');
@@ -435,8 +568,18 @@ async function materializePublication(root: string, publication: ReturnType<type
       const issue = errorsById.get(id);
       if (issue) issues.push(issue);
     }
-    const release = { environment, publicationId: pub.publicationId, templates, gameIds: new Set(orderedIds), cacheHits, internalDownloads, issues };
-    if (!gameIds.size && issues.length && !hasWithdrawal) return release;
+    const release = { environment, publicationId: pub.publicationId, templates, gameIds: new Set(orderedIds), ...(cardsOnly ? { cards } : {}), cacheHits, internalDownloads, issues };
+    if (!cardsOnly && !gameIds.size && issues.length && !hasWithdrawal) return release;
+    if (cardsOnly) {
+      // Store small per-game descriptors. Serving a cover should never reparse every language of the release.
+      const descriptors = path.join(releases, pub.publicationId, 'rows');
+      await mkdir(descriptors, { recursive: true });
+      const temp = path.join(stage, 'row.json');
+      for (const id of orderedIds) {
+        await writeFile(temp, JSON.stringify({ locale, rows: Object.fromEntries(translations.get(id)!) }));
+        await rename(temp, path.join(descriptors, id + '.json'));
+      }
+    }
     const index = path.join(stage, 'listed-games.json');
     for (const file of [path.join(releases, pub.publicationId, 'listed-games.json'), path.join(releases, 'active-games.json')]) {
       await writeFile(index, JSON.stringify(orderedIds));

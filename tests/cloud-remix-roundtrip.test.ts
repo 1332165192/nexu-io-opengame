@@ -160,6 +160,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   let active = a;
   const network = globalThis.fetch;
   const shelfRequests: string[] = [];
+  const archiveDownloads: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const identity = { resourceId, environment: 'dev', channel: 'default', publicationId: active.id };
@@ -169,9 +170,13 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     if (packageFile) return new Response(new Uint8Array(packageFile.archive));
     if (active.id === officialPin && url.href === active.main) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: official.map(item => item.card) } } });
     if (url.href === active.main) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: [
-      { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort the kaleidoscopic rings', source: active.source, coverImageUrl, isVisible: active !== withdrawn },
+      { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort the kaleidoscopic rings', genreId: 'puzzle', tagIds: ['format-2d'], badges: ['featured'], source: active.source, coverImageUrl, isVisible: active !== withdrawn },
     ] } } });
-    if (url.href === active.source) return new Response(new Uint8Array(active.archive));
+    const pinnedArchive = releases.find(release => release.source === url.href);
+    if (pinnedArchive) {
+      archiveDownloads.push(pinnedArchive.id);
+      return new Response(new Uint8Array(pinnedArchive.archive));
+    }
     assert.equal(url.origin, new URL(config.APP_SHELF_URL).origin, 'unexpected outbound request');
     const response = await network(input, init);
     shelfRequests.push(`${init?.method ?? 'GET'} ${url.pathname}${url.search} ${response.status}`);
@@ -231,6 +236,15 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   const card = (await listed()).find((row: {id: string}) => row.id === 'sort-stack');
   assert.equal(card?.templatePublicationId, a.id);
   const selected = (await (await request(`${game}/card?templatePublicationId=${card.templatePublicationId}`, 200)).json()).templatePublicationId;
+  for (const session of ['owner', 'signed-out']) {
+    for (const query of ['limit=1', 'limit=1&offset=1', 'query=kaleidoscopic&category=genre:puzzle&limit=1']) {
+      await request(games + '?' + query, 200, undefined, session);
+    }
+  }
+  const listingCard = await (await request(game + '/card', 200, undefined, 'signed-out')).json();
+  assert.deepEqual(await bytes(listingCard.cover), cover);
+  await request(game + '/preview-url?warm=1&kind=template&templatePublicationId=' + selected, 200, undefined, 'signed-out');
+  assert.deepEqual(archiveDownloads, [], 'browsing, covers and hover must never download a game archive');
   active = b;
   const second = await syncPrismGameTemplates('dev', cache);
   assert.equal(second.publicationId, b.id);
