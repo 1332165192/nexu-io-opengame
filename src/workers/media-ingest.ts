@@ -81,6 +81,7 @@ import {
 import {
   deterministicUuid,
   locationColumns,
+  versionLocation,
   writeLibraryFileTo,
   type LibraryFileLocation,
   type LibraryFileStore,
@@ -2981,9 +2982,11 @@ export async function handleExtractAssetReadJob(
       throw new CloudError('ASSET_VERSION_UNAVAILABLE', 'Asset version not found', { status: 404 });
     }
     const { modality, version } = rows[0];
-    const sourceKey = workspaceBlobKey(payload.workspaceId, version.sha256);
     const localSource = path.join(workDir, 'source.bin');
-    const downloaded = await streamS3ObjectToFile(deps.storage, sourceKey, localSource, MAX_ASSET_BYTES);
+    const location = versionLocation(version);
+    const downloaded = location
+      ? await writeLibraryFileTo(requireLibrary(deps), location, localSource, MAX_ASSET_BYTES)
+      : await streamS3ObjectToFile(deps.storage, workspaceBlobKey(payload.workspaceId, version.sha256), localSource, MAX_ASSET_BYTES);
     if (downloaded.sha256 !== version.sha256) {
       throw new CloudError('STORAGE_ERROR', 'Pinned asset blob digest mismatch', { status: 500 });
     }

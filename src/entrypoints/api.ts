@@ -2401,7 +2401,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     cloudTracking,
   });
   const importAssets = new CloudImportAssetsService({
-    store: createPgImportAssetsStore(db),
+    store: createPgImportAssetsStore(db, { storage, library }),
     storage,
     queues,
     eventBus,
