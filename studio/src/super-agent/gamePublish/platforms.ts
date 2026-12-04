@@ -187,7 +187,7 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
         packageTarget: 'crazygames',
         short: 'Download',
         title: 'Download the CrazyGames zip',
-        why: 'CrazyGames takes a root-index.html zip (up to 50 MB for Basic Launch, or up to 250 MB with SDK v3 integrated).',
+        why: 'CrazyGames takes a root-index.html zip (up to 50 MB for Basic Launch; CrazyGames allows up to 250 MB with SDK v3, while Studio exports up to 64 MB).',
         todo: ['Download the zip'],
         cta: 'Downloaded',
       },

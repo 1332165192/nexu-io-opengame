@@ -930,7 +930,7 @@ describe('GamePublish right-panel consolidation', () => {
       if (url.endsWith('/play/index.html')) {
         return new Response(
           integrated
-            ? '<!DOCTYPE html><html><head><title>CG</title><script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script></head><body><canvas></canvas><script>async function boot(){await window.CrazyGames.SDK.init();window.CrazyGames.SDK.game.gameplayStart();window.CrazyGames.SDK.game.gameplayStop();const m=window.CrazyGames.SDK.game.settings.muteAudio;window.CrazyGames.SDK.ad.requestAd("midgame",{adStarted:()=>{},adFinished:()=>{},adError:()=>{}});}</script></body></html>'
+            ? '<!DOCTYPE html><html><head><title>CG</title><script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script></head><body><canvas></canvas><script>async function boot(){window.CrazyGames.SDK.game.loadingStart();await window.CrazyGames.SDK.init();window.CrazyGames.SDK.game.loadingStop();window.CrazyGames.SDK.game.gameplayStart();window.CrazyGames.SDK.game.gameplayStop();const m=window.CrazyGames.SDK.game.settings.muteAudio;window.CrazyGames.SDK.ad.requestAd("midgame",{adStarted:()=>{},adFinished:()=>{},adError:()=>{}});}</script></body></html>'
             : '<!DOCTYPE html><html><head><title>CG</title></head><body><canvas></canvas></body></html>',
           { headers: { 'content-type': 'text/html' } },
         );

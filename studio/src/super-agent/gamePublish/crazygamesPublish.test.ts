@@ -8,9 +8,12 @@ import { gameHttp, GameProjects } from '../../../../game-projects.ts';
 import { AssetLibrary } from '../../../../gateway/asset-library.ts';
 import { clearPublishBundleCache } from '../../../../gateway/web-publish-bundle.ts';
 import { WorkspaceStore } from '../../../../workspace.ts';
-import { buildPlatformPackage, unzipArchive } from './gamePackage';
+import { buildPlatformPackage, GameExportTooLargeError, readVfsPackedEntries, unzipArchive } from './gamePackage';
 import {
   buildCrazyGamesPackageFromLoaded,
+  CRAZYGAMES_INITIAL_LIMIT_MB,
+  CRAZYGAMES_STUDIO_EXPORT_LIMIT_MB,
+  CRAZYGAMES_TOTAL_LIMIT_MB,
   evaluateCrazyGamesChecks,
   findCrazyGamesLeadingSlashPaths,
   inspectCrazyGamesSdk,
@@ -205,6 +208,8 @@ describe('CrazyGames /export end-to-end packaging & SDK v3 checks', () => {
       });
       const partialCheck = partialSdkPkg.checks.find(c => c.label === 'CrazyGames SDK v3');
       expect(partialCheck?.tone).toBe('warn');
+      expect(String(partialCheck?.vars?.hooks)).toContain('loadingStart()');
+      expect(String(partialCheck?.vars?.hooks)).toContain('loadingStop()');
       expect(String(partialCheck?.vars?.hooks)).toContain('gameplayStart()');
       expect(String(partialCheck?.vars?.hooks)).toContain('adFinished');
       expect(String(partialCheck?.vars?.hooks)).toContain('settings.muteAudio');
@@ -241,7 +246,7 @@ describe('CrazyGames /export end-to-end packaging & SDK v3 checks', () => {
       expect(fullSdkCheck).toMatchObject({
         tone: 'ok',
         notice: true,
-        value: 'Full Launch SDK v3 integrated (init, gameplay, ads, muteAudio, AdBlock fallback)',
+        value: 'Full Launch SDK v3 integrated (init, loading, gameplay, ads, muteAudio, AdBlock fallback)',
       });
 
       // 4. VFS >40 files via real /export: SDK module inside `_om_packs/p0.ompack` still validates cleanly,
@@ -274,8 +279,9 @@ describe('CrazyGames /export end-to-end packaging & SDK v3 checks', () => {
     }
   });
 
-  it('enforces 1,500 file limit and 50 MB warn / 250 MB fail size gates with red->green verification', async () => {
+  it('enforces 1,500 file limit and reconciles 50 MB initial / 64 MiB Studio export cap / 250 MB CrazyGames ceiling', async () => {
     const html = '<!DOCTYPE html><html><head><title>Limits</title></head><body><canvas></canvas></body></html>';
+    const fullSdkHtml = '<!DOCTYPE html><html><head><title>Limits</title><script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script></head><body><canvas></canvas></body></html>';
     const manyFiles = new Map<string, Uint8Array>([['index.html', new TextEncoder().encode(html)]]);
     for (let i = 0; i < 1505; i += 1) {
       manyFiles.set(`tiles/t-${i}.txt`, new Uint8Array([49]));
@@ -310,9 +316,51 @@ describe('CrazyGames /export end-to-end packaging & SDK v3 checks', () => {
       missingFiles: [],
       entries: [{ name: 'index.html', data: html }],
     });
+    expect(over50MbBasic.limitBytes).toBe(CRAZYGAMES_INITIAL_LIMIT_MB * 1024 * 1024);
     expect(over50MbBasic.checks.find(c => c.label === 'Package size')).toMatchObject({
       tone: 'warn',
       notice: true,
+      value: expect.stringContaining('Studio exports up to 64 MB'),
+    });
+
+    const over50MbFull = evaluateCrazyGamesChecks({
+      bytes: 55 * 1024 * 1024,
+      fileCount: 10,
+      html: fullSdkHtml,
+      missingFiles: [],
+      entries: [
+        { name: 'index.html', data: fullSdkHtml },
+        { name: 'cgSdk.js', data: FULL_SDK_WRAPPER },
+      ],
+    });
+    expect(over50MbFull.sdk.mode).toBe('full');
+    expect(over50MbFull.limitBytes).toBe(CRAZYGAMES_STUDIO_EXPORT_LIMIT_MB * 1024 * 1024);
+    expect(over50MbFull.checks.find(c => c.label === 'Package size')).toMatchObject({
+      tone: 'warn',
+      notice: true,
+      value: expect.stringContaining('50 MB initial download target'),
+    });
+
+    const over64MbStudioCap = evaluateCrazyGamesChecks({
+      bytes: 70 * 1024 * 1024,
+      fileCount: 10,
+      html: fullSdkHtml,
+      missingFiles: [],
+      entries: [
+        { name: 'index.html', data: fullSdkHtml },
+        { name: 'cgSdk.js', data: FULL_SDK_WRAPPER },
+      ],
+    });
+    expect(over64MbStudioCap.checks.find(c => c.label === 'Package size')).toMatchObject({
+      tone: 'fail',
+      vars: {
+        exportLimit: CRAZYGAMES_STUDIO_EXPORT_LIMIT_MB,
+        platformLimit: CRAZYGAMES_TOTAL_LIMIT_MB,
+      },
+      fixVars: {
+        exportLimit: CRAZYGAMES_STUDIO_EXPORT_LIMIT_MB,
+        platformLimit: CRAZYGAMES_TOTAL_LIMIT_MB,
+      },
     });
 
     const over250Mb = evaluateCrazyGamesChecks({
@@ -324,7 +372,7 @@ describe('CrazyGames /export end-to-end packaging & SDK v3 checks', () => {
     });
     expect(over250Mb.checks.find(c => c.label === 'Package size')).toMatchObject({
       tone: 'fail',
-      vars: { limit: 250 },
+      vars: { limit: CRAZYGAMES_TOTAL_LIMIT_MB },
     });
 
     const under50Mb = evaluateCrazyGamesChecks({
@@ -336,16 +384,175 @@ describe('CrazyGames /export end-to-end packaging & SDK v3 checks', () => {
     });
     expect(under50Mb.checks.find(c => c.label === 'Package size')?.tone).toBe('ok');
 
-    // Verify comment ignoring and relative path detection helpers directly.
+    // Pin live HTTP 413 handling from /export for CrazyGames: actionable 64 MiB vs 250 MB error, zero fallback to /files.
+    const calledUrls: string[] = [];
+    const fetch413: typeof fetch = async input => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      calledUrls.push(url);
+      if (url.endsWith('/export')) {
+        return new Response(JSON.stringify({ error: 'Game export exceeds 64 MiB limit' }), {
+          status: 413,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('should not fall back', { status: 200 });
+    };
+    const err = await buildPlatformPackage('g-over64', 'crazygames', 'huge-game', fetch413).catch(e => e);
+    expect(err).toBeInstanceOf(GameExportTooLargeError);
+    expect(err.message).toContain('64 MiB');
+    expect(err.message).toContain('250 MB');
+    expect(calledUrls).toEqual(['/motion-api/games/g-over64/export']);
+  });
+
+  it('requires loadingStart() and loadingStop() before reporting Full Launch SDK v3 integrated', () => {
+    const sdkHtml = '<!DOCTYPE html><html><head><script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script></head><body><canvas></canvas></body></html>';
+    const withoutLoadingEvents = `
+      async function boot() {
+        const sdk = window.CrazyGames.SDK;
+        await sdk.init();
+        sdk.game.gameplayStart();
+        sdk.game.gameplayStop();
+        const muted = sdk.game.settings.muteAudio;
+        sdk.ad.requestAd('midgame', { adStarted: () => {}, adFinished: () => {}, adError: () => {} });
+        return muted;
+      }
+    `;
+    const missingBoth = inspectCrazyGamesSdk([
+      { name: 'index.html', data: sdkHtml },
+      { name: 'game.js', data: withoutLoadingEvents },
+    ]);
+    expect(missingBoth.mode).toBe('partial');
+    expect(missingBoth.hasLoadingStart).toBe(false);
+    expect(missingBoth.hasLoadingStop).toBe(false);
+    expect(missingBoth.missingHooks).toEqual(['loadingStart()', 'loadingStop()']);
+
+    const evaluatedPartial = evaluateCrazyGamesChecks({
+      bytes: 1024,
+      fileCount: 2,
+      html: sdkHtml,
+      missingFiles: [],
+      entries: [
+        { name: 'index.html', data: sdkHtml },
+        { name: 'game.js', data: withoutLoadingEvents },
+      ],
+    });
+    expect(evaluatedPartial.checks.find(c => c.label === 'CrazyGames SDK v3')).toMatchObject({
+      tone: 'warn',
+      value: 'Partial SDK v3 detected; missing {hooks}',
+      vars: { hooks: 'loadingStart(), loadingStop()' },
+    });
+
+    const onlyLoadingStart = inspectCrazyGamesSdk([
+      { name: 'index.html', data: sdkHtml },
+      { name: 'game.js', data: `${withoutLoadingEvents}\nwindow.CrazyGames.SDK.game.loadingStart();` },
+    ]);
+    expect(onlyLoadingStart.mode).toBe('partial');
+    expect(onlyLoadingStart.hasLoadingStart).toBe(true);
+    expect(onlyLoadingStart.hasLoadingStop).toBe(false);
+    expect(onlyLoadingStart.missingHooks).toEqual(['loadingStop()']);
+
+    const complete = inspectCrazyGamesSdk([
+      { name: 'index.html', data: sdkHtml },
+      { name: 'cgSdk.js', data: FULL_SDK_WRAPPER },
+    ]);
+    expect(complete.mode).toBe('full');
+    expect(complete.hasLoadingStart).toBe(true);
+    expect(complete.hasLoadingStop).toBe(true);
+    expect(complete.missingHooks).toEqual([]);
+
     const commentOnly = inspectCrazyGamesSdk([
       { name: 'index.html', data: '<!DOCTYPE html><html><body><!-- <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script> --></body></html>' },
       { name: 'game.js', data: '// CrazyGames.SDK.init();\nconst a = 1;' },
     ]);
     expect(commentOnly.mode).toBe('basic');
+    expect(commentOnly.hasLoadingStart).toBe(false);
+    expect(commentOnly.hasLoadingStop).toBe(false);
+  });
 
-    expect(findCrazyGamesLeadingSlashPaths(
-      '<img src="/images/a.png"><img src="//cdn.example.com/b.png"><img src="/motion-api/assets/x/versions/y/media">',
-      [{ name: 'game.js', text: 'const p = "/assets/sprite.png"; const ok = "./assets/sprite.png";' }],
-    )).toEqual(['/images/a.png', '/assets/sprite.png']);
+  it('catches root-relative paths in inline scripts, template literals, and unlisted directories without false positives', () => {
+    const htmlWithInline = [
+      '<!DOCTYPE html><html><head>',
+      '<img src="/images/a.png">',
+      '<img src="//cdn.example.com/b.png">',
+      '<img src="/motion-api/assets/x/versions/y/media">',
+      '</head><body>',
+      '<script>',
+      "  fetch('/data/levels.json');",
+      '  const spriteUrl = `/assets/${id}.png`;',
+      '  const ignoredRatio = `${hp}/${maxHp}`;',
+      '  const ignoredDenom = `/${total}`;',
+      "  const ignoredStudio = `/motion-api/assets/${id}/media`;",
+      "  const ignoredApi = '/api/games/1/play/data.json';",
+      "  const ignoredNumber = '/1.5';",
+      "  const ignoredSlash = '/';",
+      '</script>',
+      '</body></html>',
+    ].join('\n');
+
+    const detected = findCrazyGamesLeadingSlashPaths(htmlWithInline, [
+      {
+        name: 'game.js',
+        text: [
+          'const p = "/assets/sprite.png";',
+          'const ok = "./assets/sprite.png";',
+          'const unlistedFile = "/custom-dir/map.json";',
+          'const rootConfig = "/config.json";',
+          'const baseDir = "/unlisted-base/";',
+          'const tplLevel = `/levels/stage-${n}.json`;',
+          'const tplDir = `/${dir}/hero.png`;',
+          'const okProtocolRel = "//cdn.example.com/lib.js";',
+        ].join('\n'),
+      },
+    ]);
+
+    expect(detected).toEqual([
+      '/images/a.png',
+      '/data/levels.json',
+      '/assets/${id}.png',
+      '/assets/sprite.png',
+      '/custom-dir/map.json',
+      '/config.json',
+      '/unlisted-base/',
+      '/levels/stage-${n}.json',
+      '/${dir}/hero.png',
+    ]);
+
+    const inlineOnlyCheck = evaluateCrazyGamesChecks({
+      bytes: 2048,
+      fileCount: 1,
+      html: '<!DOCTYPE html><html><body><script>fetch("/data/levels.json");</script></body></html>',
+      missingFiles: [],
+      entries: [{ name: 'index.html', data: '<!DOCTYPE html><html><body><script>fetch("/data/levels.json");</script></body></html>' }],
+    });
+    expect(inlineOnlyCheck.checks.find(c => c.label === 'Relative paths')).toMatchObject({
+      tone: 'fail',
+      vars: { paths: '/data/levels.json' },
+    });
+  });
+
+  it('propagates VFS manifest mismatches cleanly via shared readVfsPackedEntries instead of silently ignoring them', async () => {
+    const encoder = new TextEncoder();
+    const brokenManifestFiles = new Map<string, Uint8Array>([
+      ['index.html', encoder.encode('<!DOCTYPE html><html><body></body></html>')],
+      ['_om_packs/vfs.js', encoder.encode('(function(){ var BROKEN = true; })();')],
+    ]);
+    await expect(readVfsPackedEntries(brokenManifestFiles)).rejects.toThrow(/Malformed VFS manifest/);
+    await expect(buildCrazyGamesPackageFromLoaded('bad-vfs', {
+      files: brokenManifestFiles,
+      html: '<!DOCTYPE html><html><body></body></html>',
+      fileCount: 2,
+      missing: [],
+    })).rejects.toThrow(/Malformed VFS manifest/);
+
+    const missingPackManifest = {
+      packs: [['p0.ompack', 12, 0, 0]],
+      mimes: ['application/json'],
+      dirs: ['data'],
+      entries: [[0, 'levels.json', 0, 0, 12, 0]],
+    };
+    const missingPackFiles = new Map<string, Uint8Array>([
+      ['_om_packs/vfs.js', encoder.encode(`var V=${JSON.stringify(missingPackManifest)};\nvar P=V.packs;`)],
+    ]);
+    await expect(readVfsPackedEntries(missingPackFiles)).rejects.toThrow(/Missing VFS pack _om_packs\/p0\.ompack/);
   });
 });
