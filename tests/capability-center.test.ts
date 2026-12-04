@@ -4370,6 +4370,7 @@ test('paid spatial checkpoints recover across dual-provider empty account catalo
     const pngBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
     let accountCatalogEmpty = false;
     let cloudCatalogEmpty = false;
+    let replacementOnlyCatalog = false;
     let failTaskId: string | null = null;
     const submitted3d: Array<{ auth: string | null; body: any }> = [];
     const submittedWorld: Array<{ auth: string | null; body: any }> = [];
@@ -4384,6 +4385,14 @@ test('paid spatial checkpoints recover across dual-provider empty account catalo
         const isAccount = auth === 'Bearer acct-paid-control';
         if ((isAccount && accountCatalogEmpty) || (!isAccount && cloudCatalogEmpty)) {
           return Response.json({ models: [] });
+        }
+        if (replacementOnlyCatalog) {
+          return Response.json({
+            models: [
+              { model: 'hy-3d-3.6', kind: '3d_generations', capabilities: {} },
+              { model: 'future-world-v2', kind: 'world_generations', capabilities: {} },
+            ],
+          });
         }
         return Response.json({
           models: [
@@ -4591,6 +4600,63 @@ test('paid spatial checkpoints recover across dual-provider empty account catalo
       });
       assert.equal(legacyResumedWorld.result.taskId, 'dual_world_legacy');
       assert.equal(submittedWorld.length, 1, 'pre-upgrade explicit-model world resume must not re-submit');
+
+      // 3) Pre-upgrade omitted-model checkpoints recover even when the provider replaces tripo-3.0 / worldlabs-atlas with new models
+      const legacyAuto3dFp = createHash('sha256').update(legacyStableJson({
+        domain: '3d',
+        provider: 'account',
+        modelId: 'tripo-3.0',
+        operation: 'text_to_model',
+        prompt: 'Legacy omitted model 3D',
+        references: [],
+        options: { operation: 'auto', quality: 'hero-balanced', rigPreset: 'none' },
+        parameters: { slim: false },
+      })).digest('hex');
+      await writeFile(
+        path.join(reqDir, `spatial-3d-${assetHash('legacy-auto-3d-replaced')}.json`),
+        JSON.stringify({ inputFingerprint: legacyAuto3dFp, baseTaskId: 'dual_3d_auto_legacy' }),
+      );
+
+      const legacyAutoWorldFp = createHash('sha256').update(legacyStableJson({
+        domain: 'world',
+        provider: 'account',
+        modelId: 'worldlabs-atlas',
+        operation: 'atlasTextToImage',
+        prompt: 'Legacy omitted model world',
+        references: [],
+        options: { operation: 'auto' },
+        parameters: {},
+      })).digest('hex');
+      await writeFile(
+        path.join(reqDir, `spatial-world-${assetHash('legacy-auto-world-replaced')}.json`),
+        JSON.stringify({ inputFingerprint: legacyAutoWorldFp, worldTaskId: 'dual_world_auto_legacy' }),
+      );
+
+      accountCatalogEmpty = false;
+      cloudCatalogEmpty = false;
+      replacementOnlyCatalog = true;
+      clearOpenDesign3dDiscoveryCache();
+
+      const legacyAutoResumed3d = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'legacy-auto-3d-replaced',
+        capabilityId: '3d-asset',
+        prompt: 'Legacy omitted model 3D',
+        parameters: { slim: false },
+      });
+      assert.equal(legacyAutoResumed3d.result.taskId, 'dual_3d_auto_legacy');
+      assert.equal(legacyAutoResumed3d.result.model, 'tripo-3.0');
+      assert.equal(submitted3d.length, 1, 'pre-upgrade omitted-model 3D resume must not re-submit when default model is replaced');
+
+      const legacyAutoResumedWorld = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'legacy-auto-world-replaced',
+        capabilityId: '3d-world',
+        prompt: 'Legacy omitted model world',
+      });
+      assert.equal(legacyAutoResumedWorld.result.taskId, 'dual_world_auto_legacy');
+      assert.equal(legacyAutoResumedWorld.result.model, 'worldlabs-atlas');
+      assert.equal(submittedWorld.length, 1, 'pre-upgrade omitted-model world resume must not re-submit when default model is replaced');
     } finally {
       clearOpenDesign3dDiscoveryCache();
       await gateway.close();

@@ -1746,14 +1746,19 @@ export async function preflightOpenDesign3dRequest(input: {
   };
 }
 
+type ResolvedSpatialRunTarget = {
+  endpoint: Resolved3dEndpoint;
+  legacyMatchedModelId?: string;
+};
+
 async function resolveCheckpointResumeEndpoint(
   store: WorkspaceStore,
   domain: '3d' | 'world',
   checkpoint: SpatialCheckpoint,
   requestedProvider?: string,
   exactOnly = false,
-  legacyFingerprintForProvider?: (provider: SpatialProvider) => string | undefined,
-): Promise<Resolved3dEndpoint | null> {
+  matchLegacyModelForProvider?: (provider: SpatialProvider, extraCandidateModels?: string[]) => string | undefined,
+): Promise<ResolvedSpatialRunTarget | null> {
   const taskTimeoutMs = resolveTaskTimeoutMs();
   const candidates: Array<{ provider: SpatialProvider; baseUrl: string; key: string }> = [];
   const envCfg = domain === 'world'
@@ -1775,22 +1780,33 @@ async function resolveCheckpointResumeEndpoint(
   }
   if (candidates.length === 0) return null;
   let exact: { provider: SpatialProvider; baseUrl: string; key: string } | undefined;
+  let legacyMatchedModelId: string | undefined;
   if (checkpoint.origin && checkpoint.credentialFingerprint) {
     exact = candidates.find(c =>
       (!checkpoint.provider || c.provider === checkpoint.provider)
       && c.baseUrl === checkpoint.origin
       && spatialCredentialFingerprint(c.baseUrl, c.key) === checkpoint.credentialFingerprint);
-  } else if (!checkpoint.origin && !checkpoint.credentialFingerprint && checkpoint.inputFingerprint && legacyFingerprintForProvider) {
-    exact = candidates.find(c => legacyFingerprintForProvider(c.provider) === checkpoint.inputFingerprint);
+  } else if (!checkpoint.origin && !checkpoint.credentialFingerprint && checkpoint.inputFingerprint && matchLegacyModelForProvider) {
+    for (const c of candidates) {
+      const matched = matchLegacyModelForProvider(c.provider);
+      if (matched) {
+        exact = c;
+        legacyMatchedModelId = matched;
+        break;
+      }
+    }
   }
   const chosen = exact ?? (exactOnly ? undefined : candidates[0]);
   if (!chosen) return null;
   return {
-    provider: chosen.provider,
-    baseUrl: chosen.baseUrl,
-    apiKey: chosen.key,
-    taskTimeoutMs,
-    models: [],
+    endpoint: {
+      provider: chosen.provider,
+      baseUrl: chosen.baseUrl,
+      apiKey: chosen.key,
+      taskTimeoutMs,
+      models: [],
+    },
+    ...(legacyMatchedModelId ? { legacyMatchedModelId } : {}),
   };
 }
 
@@ -1800,8 +1816,8 @@ async function resolveEndpointForSpatialRun(
   checkpoint: SpatialCheckpoint,
   hasSubmittedTask: boolean,
   requestedProvider?: string,
-  legacyFingerprintForProvider?: (provider: SpatialProvider) => string | undefined,
-): Promise<Resolved3dEndpoint | null> {
+  matchLegacyModelForProvider?: (provider: SpatialProvider, extraCandidateModels?: string[]) => string | undefined,
+): Promise<ResolvedSpatialRunTarget | null> {
   if (hasSubmittedTask) {
     const exactResume = await resolveCheckpointResumeEndpoint(
       store,
@@ -1809,25 +1825,40 @@ async function resolveEndpointForSpatialRun(
       checkpoint,
       requestedProvider,
       true,
-      legacyFingerprintForProvider,
+      matchLegacyModelForProvider,
     );
     if (exactResume) {
-      const liveForBoundProvider = await resolveSpatialEndpoint(store, domain, false, exactResume.provider);
+      const liveForBoundProvider = await resolveSpatialEndpoint(store, domain, false, exactResume.endpoint.provider);
       if (
         liveForBoundProvider
-        && liveForBoundProvider.provider === exactResume.provider
-        && liveForBoundProvider.baseUrl === exactResume.baseUrl
-        && liveForBoundProvider.apiKey === exactResume.apiKey
+        && liveForBoundProvider.provider === exactResume.endpoint.provider
+        && liveForBoundProvider.baseUrl === exactResume.endpoint.baseUrl
+        && liveForBoundProvider.apiKey === exactResume.endpoint.apiKey
       ) {
-        return liveForBoundProvider;
+        return {
+          endpoint: liveForBoundProvider,
+          ...(exactResume.legacyMatchedModelId ? { legacyMatchedModelId: exactResume.legacyMatchedModelId } : {}),
+        };
       }
       return exactResume;
     }
   }
   const liveConfig = await resolveSpatialEndpoint(store, domain, false, requestedProvider);
-  if (liveConfig) return liveConfig;
+  if (liveConfig) {
+    const legacyMatchedModelId = hasSubmittedTask
+      && !checkpoint.origin
+      && !checkpoint.credentialFingerprint
+      && checkpoint.inputFingerprint
+      && matchLegacyModelForProvider
+      ? matchLegacyModelForProvider(liveConfig.provider, liveConfig.models.map(m => m.modelId))
+      : undefined;
+    return {
+      endpoint: liveConfig,
+      ...(legacyMatchedModelId ? { legacyMatchedModelId } : {}),
+    };
+  }
   if (!hasSubmittedTask) return null;
-  return resolveCheckpointResumeEndpoint(store, domain, checkpoint, requestedProvider, false, legacyFingerprintForProvider);
+  return resolveCheckpointResumeEndpoint(store, domain, checkpoint, requestedProvider, false, matchLegacyModelForProvider);
 }
 
 export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promise<CapabilityScriptOutput> {
@@ -1837,39 +1868,51 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
   const checkpointPath = checkpointFileFor(ctx.store, '3d', ctx.requestId);
   const checkpoint = await readCheckpoint(checkpointPath);
   const hasSubmittedCheckpointTask = Boolean(checkpoint.baseTaskId || checkpoint.rigTaskId || checkpoint.retargetTaskId);
-  const legacy3dFingerprintForProvider = (provider: SpatialProvider): string | undefined => {
-    try {
-      const candidateModelId = requested.modelId ?? checkpoint.modelId ?? DEFAULT_TRIPO_MODEL;
-      const plan = resolve3dOperationPlan({
-        modelId: candidateModelId,
-        models: [],
-        prompt: ctx.prompt,
-        referencesCount: ctx.references.length,
-        options: ctx.options,
-        params,
-      });
-      return legacySpatialInputFingerprint({
-        domain: '3d',
-        provider,
-        modelId: candidateModelId,
-        operation: plan.effectiveOp,
-        prompt: ctx.prompt,
-        references: ctx.references,
-        options: ctx.options,
-        parameters: params,
-      });
-    } catch {
-      return undefined;
+  const matchLegacy3dModel = (provider: SpatialProvider, extraCandidateModels: string[] = []): string | undefined => {
+    if (!checkpoint.inputFingerprint) return undefined;
+    const candidateModels = requested.modelId
+      ? [requested.modelId]
+      : [...new Set([
+          ...(checkpoint.modelId ? [checkpoint.modelId] : []),
+          DEFAULT_TRIPO_MODEL,
+          ...extraCandidateModels,
+        ])];
+    for (const candidateModelId of candidateModels) {
+      try {
+        const plan = resolve3dOperationPlan({
+          modelId: candidateModelId,
+          models: [],
+          prompt: ctx.prompt,
+          referencesCount: ctx.references.length,
+          options: ctx.options,
+          params,
+        });
+        const fp = legacySpatialInputFingerprint({
+          domain: '3d',
+          provider,
+          modelId: candidateModelId,
+          operation: plan.effectiveOp,
+          prompt: ctx.prompt,
+          references: ctx.references,
+          options: ctx.options,
+          parameters: params,
+        });
+        if (fp === checkpoint.inputFingerprint) return candidateModelId;
+      } catch {
+        // Continue probing remaining candidate models.
+      }
     }
+    return undefined;
   };
-  const resolvedConfig = await resolveEndpointForSpatialRun(
+  const resolvedTarget = await resolveEndpointForSpatialRun(
     ctx.store,
     '3d',
     checkpoint,
     hasSubmittedCheckpointTask,
     requested.provider,
-    legacy3dFingerprintForProvider,
+    matchLegacy3dModel,
   );
+  const resolvedConfig = resolvedTarget?.endpoint;
   if (!resolvedConfig) {
     throw new Error(
       requested.provider
@@ -1889,6 +1932,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
   const redirectTransport = resolveSpatialRedirectTransport(ctx.store, fetcher);
   const pollMs = gateway.options.pollMs ?? POLL_INTERVAL_MS;
   const modelId = requested.modelId
+    ?? resolvedTarget?.legacyMatchedModelId
     ?? (hasSubmittedCheckpointTask && checkpoint.modelId && (!checkpoint.origin || checkpoint.origin === resolvedConfig.baseUrl) && (!checkpoint.credentialFingerprint || checkpoint.credentialFingerprint === credFp)
       ? checkpoint.modelId
       : undefined)
@@ -2463,24 +2507,39 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
     operation = 'atlasTextToImage';
   }
 
-  const legacyWorldFingerprintForProvider = (provider: SpatialProvider): string => legacySpatialInputFingerprint({
-    domain: 'world',
-    provider,
-    modelId: requested.modelId ?? checkpoint.modelId ?? DEFAULT_WORLD_MODEL,
-    operation,
-    prompt: ctx.prompt,
-    references: ctx.references,
-    options: ctx.options,
-    parameters: params,
-  });
-  const resolvedConfig = await resolveEndpointForSpatialRun(
+  const matchLegacyWorldModel = (provider: SpatialProvider, extraCandidateModels: string[] = []): string | undefined => {
+    if (!checkpoint.inputFingerprint) return undefined;
+    const candidateModels = requested.modelId
+      ? [requested.modelId]
+      : [...new Set([
+          ...(checkpoint.modelId ? [checkpoint.modelId] : []),
+          DEFAULT_WORLD_MODEL,
+          ...extraCandidateModels,
+        ])];
+    for (const candidateModelId of candidateModels) {
+      const fp = legacySpatialInputFingerprint({
+        domain: 'world',
+        provider,
+        modelId: candidateModelId,
+        operation,
+        prompt: ctx.prompt,
+        references: ctx.references,
+        options: ctx.options,
+        parameters: params,
+      });
+      if (fp === checkpoint.inputFingerprint) return candidateModelId;
+    }
+    return undefined;
+  };
+  const resolvedTarget = await resolveEndpointForSpatialRun(
     ctx.store,
     'world',
     checkpoint,
     hasSubmittedWorldTask,
     requested.provider,
-    legacyWorldFingerprintForProvider,
+    matchLegacyWorldModel,
   );
+  const resolvedConfig = resolvedTarget?.endpoint;
   if (!resolvedConfig) {
     throw new Error(
       requested.provider
@@ -2500,6 +2559,7 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
   const redirectTransport = resolveSpatialRedirectTransport(ctx.store, fetcher);
   const pollMs = gateway.options.pollMs ?? POLL_INTERVAL_MS;
   const modelId = requested.modelId
+    ?? resolvedTarget?.legacyMatchedModelId
     ?? (hasSubmittedWorldTask && checkpoint.modelId && (!checkpoint.origin || checkpoint.origin === resolvedConfig.baseUrl) && (!checkpoint.credentialFingerprint || checkpoint.credentialFingerprint === credFp)
       ? checkpoint.modelId
       : undefined)
