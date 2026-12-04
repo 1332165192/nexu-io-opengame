@@ -1628,7 +1628,8 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     });
     expect(container.querySelector('[data-game-feed-stage]')).not.toBeNull();
     const tabs = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-game-studio-tab[role="tab"]')];
-    expect(tabs.map(tab => tab.dataset.tabId)).toEqual(['preview', 'code', 'publish']);
+    expect(tabs.map(tab => tab.dataset.tabId)).toEqual(['preview', 'code']);
+    expect(container.querySelector('.om-sa-publish-trigger')).not.toBeNull();
 
     act(() => {
       container.querySelector<HTMLButtonElement>('button[aria-label="Next game"]')!.click();

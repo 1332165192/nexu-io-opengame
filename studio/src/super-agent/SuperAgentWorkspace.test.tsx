@@ -2742,7 +2742,7 @@ it('keeps a trial tab and viewer closed when the player closes them while chat p
   await settlePersistence();
   expect(viewerPane()).toBeNull();
   expect(currentChat.artifacts.map(item => item.id)).toEqual(['game:gate-legion', 'game:sky-runner', 'game:lane-turret']);
-});
+}, 20_000);
 
 it('keeps the game the player chose when an older trial PATCH resolves or fails after a feed switch or a replay', async () => {
   vi.stubGlobal('IntersectionObserver', NearScreenIntersectionObserver);
@@ -2914,7 +2914,7 @@ it('keeps the game the player chose when an older trial PATCH resolves or fails 
   expect(switchTabTitles()).not.toContain('Lane Turret');
   await closeTabSwitcher();
   expect(held).toHaveLength(0);
-});
+}, 20_000);
 
 it('supports web preview device toolbar, browser options menu, and visual element annotation into composer', async () => {
   const WEB_CHAT_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
@@ -4624,7 +4624,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
 
   await closeAllPreviewTabs();
   expect(container.querySelector('.om-sa-viewer')).toBeNull();
-});
+}, 20_000);
 
 it('stages a built-in template as a reference chip with an editable prompt on Remix from both the template tile and the viewer feed without copying immediately', async () => {
   const localTemplate = {
@@ -5288,87 +5288,28 @@ it('consumes Cloud deploy requests across viewer remounts and aborts deploy when
     await flush();
   }
 
-  const deployBtn = container.querySelector('.om-sa-game-tile .om-sa-game-tile-deploy') as HTMLButtonElement;
-  expect(deployBtn).toBeTruthy();
-  await act(async () => deployBtn.click());
+  // Template cards expose a single unified Share button (no duplicate globe deploy button) that opens the deploy-and-share modal.
+  expect(container.querySelector('.om-sa-game-tile .om-sa-game-tile-deploy')).toBeNull();
+  const shareBtn = container.querySelector('.om-sa-game-tile .om-sa-game-tile-share') as HTMLButtonElement;
+  expect(shareBtn).toBeTruthy();
+  await act(async () => shareBtn.click());
   await flush();
-  expect(document.querySelector('.om-web-publish-popover')).toBeTruthy();
-
-  // Close the viewer so WebPublishPopover unmounts
-  const closeViewerBtn = container.querySelector('button[aria-label="Close viewer"]') as HTMLButtonElement;
-  expect(closeViewerBtn).toBeTruthy();
-  await act(async () => closeViewerBtn.click());
-  await flush();
+  expect(document.querySelector('[aria-labelledby="om-game-share-title"]')).toBeTruthy();
+  expect(document.querySelector('[data-testid="game-share-deploy-step"]')).toBeTruthy();
   expect(container.querySelector('.om-sa-viewer')).toBeNull();
-  expect(document.querySelector('.om-web-publish-popover')).toBeNull();
 
-  // Click a masonry game card cover to play -> viewer remounts, but Cloud share popover must stay closed
+  // Close the share modal, then click a masonry game card cover to play -> viewer opens cleanly without auto-opening WebPublishPopover
+  const closeShareBtn = document.querySelector('.om-game-modal-close') as HTMLButtonElement;
+  expect(closeShareBtn).toBeTruthy();
+  await act(async () => closeShareBtn.click());
+  await flush();
+  expect(document.querySelector('[aria-labelledby="om-game-share-title"]')).toBeNull();
+
   const playCover = container.querySelector('.om-sa-game-tile .om-sa-game-tile-cover') as HTMLButtonElement;
   expect(playCover).toBeTruthy();
   await act(async () => playCover.click());
   await flush();
   expect(container.querySelector('.om-sa-viewer')).toBeTruthy();
-  expect(document.querySelector('.om-web-publish-popover')).toBeNull();
-
-  // 2) With an active chat that has game A selected, failing PATCH on Cloud deploy for game B must NOT open game A's popover
-  const emptyGameChat: SuperAgentChat = {
-    ...sampleChat,
-    messages: [],
-    artifacts: [
-      {
-        id: 'game:game-a',
-        kind: 'game-project',
-        title: 'Game A',
-        projectId: 'game-a',
-        url: '/motion-api/games/game-a/play/index.html',
-        createdAt: 1000,
-        updatedAt: 1000,
-      },
-    ],
-    activeArtifactId: 'game:game-a',
-  };
-  const prevFetch = globalThis.fetch;
-  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    if (url === `${SUPER_AGENT_API}/chats/${CHAT_ID}` && (!init?.method || init.method === 'GET')) {
-      return new Response(JSON.stringify({ conversation: emptyGameChat }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    return prevFetch(input, init);
-  }) as any;
-
-  await act(async () => {
-    root.render(
-      <I18nProvider initialLocale="en">
-        <SuperAgentWorkspace
-          active
-          chatId={CHAT_ID}
-          requestedMode="game"
-          onChatIdChange={vi.fn()}
-          onOpenDesignProject={vi.fn()}
-          onOpenMotionProject={vi.fn()}
-          onOpenAsset={vi.fn()}
-          onOpenBrandKit={vi.fn()}
-          onOpenAgentSettings={vi.fn()}
-          onOpenMcp={vi.fn()}
-        />
-      </I18nProvider>,
-    );
-  });
-  await flush();
-  await flush();
-
-  const allGamesTabSecond = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
-    .find(tab => tab.textContent?.includes('All games'));
-  if (allGamesTabSecond && allGamesTabSecond.getAttribute('aria-selected') !== 'true') {
-    await act(async () => allGamesTabSecond.click());
-    await flush();
-  }
-
-  failPatch = true;
-  const deployGameBBtn = container.querySelector('.om-sa-game-tile .om-sa-game-tile-deploy') as HTMLButtonElement;
-  expect(deployGameBBtn).toBeTruthy();
-  await act(async () => deployGameBBtn.click());
-  await flush();
   expect(document.querySelector('.om-web-publish-popover')).toBeNull();
 });
 

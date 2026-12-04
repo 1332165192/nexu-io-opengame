@@ -1581,7 +1581,6 @@ export function AppCollapsedNavTrailing({
     <div className="om-app-inline-nav-trailing">
       {sidebarCollapsed && (
         <div className="om-app-header-links">
-          <SourceUpdateNotice onNotify={onNotify} />
           <CommunityLink />
           <GitHubLink />
         </div>
