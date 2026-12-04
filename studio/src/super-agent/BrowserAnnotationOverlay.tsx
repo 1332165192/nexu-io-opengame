@@ -144,6 +144,7 @@ export function BrowserAnnotationOverlay({
   getContentBounds,
   captureBaseScreenshot,
   screenshotAction,
+  showCloseButton = true,
   onSubmitAnnotation,
   onClose,
 }: {
@@ -160,6 +161,7 @@ export function BrowserAnnotationOverlay({
   getContentBounds: () => AnnotationContentBounds | null;
   captureBaseScreenshot: () => Promise<string | null>;
   screenshotAction?: ReactNode;
+  showCloseButton?: boolean;
   onSubmitAnnotation: (payload: BrowserAnnotationSubmitPayload, sendImmediately: boolean) => Promise<void>;
   onClose: () => void;
 }) {
@@ -734,13 +736,15 @@ export function BrowserAnnotationOverlay({
           </Button>
         )}
         {screenshotAction}
-        <IconButton
-          variant="plain"
-          className="om-sa-annot-close-btn"
-          aria-label={t('Close annotation mode')}
-          onClick={onClose}
-          icon={<RemixIcon name="close-line" size={14} />}
-        />
+        {showCloseButton && (
+          <IconButton
+            variant="plain"
+            className="om-sa-annot-close-btn"
+            aria-label={t('Close annotation mode')}
+            onClick={onClose}
+            icon={<RemixIcon name="close-line" size={14} />}
+          />
+        )}
       </div>
 
       {bubbleVisible && (

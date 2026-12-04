@@ -1159,6 +1159,7 @@ function GameProjectArtifactView({
   annotTool,
   onToolChange,
   screenshotAction,
+  showAnnotationCloseButton,
   onConsoleEntry,
   captureRef,
   onSubmitAnnotation,
@@ -1203,6 +1204,7 @@ function GameProjectArtifactView({
   annotTool: AnnotationOverlayTool;
   onToolChange: (tool: AnnotationOverlayTool) => void;
   screenshotAction?: ReactNode;
+  showAnnotationCloseButton: boolean;
   onConsoleEntry: (entry: BrowserConsoleEntry) => void;
   captureRef: RefObject<(() => Promise<string | null>) | null>;
   onSubmitAnnotation: (payload: BrowserAnnotationSubmitPayload, sendImmediately: boolean) => Promise<void>;
@@ -1902,6 +1904,7 @@ function GameProjectArtifactView({
           getContentBounds={bridge.getContentBounds}
           captureBaseScreenshot={bridge.captureCanvasOrSnapshot}
           screenshotAction={screenshotAction}
+          showCloseButton={showAnnotationCloseButton}
           onSubmitAnnotation={onSubmitAnnotation}
           onClose={onCloseAnnotate}
         />
@@ -4874,6 +4877,7 @@ export function ArtifactBrowserPane({
             annotTool={annotTool}
             onToolChange={setAnnotTool}
             screenshotAction={useGameAnnotationTools ? screenshotButtonNode : undefined}
+            showAnnotationCloseButton={!useGameAnnotationTools}
             onConsoleEntry={pushPreviewConsoleEntry}
             captureRef={previewCaptureRef}
             onSubmitAnnotation={handleSubmitBrowserAnnotation}
