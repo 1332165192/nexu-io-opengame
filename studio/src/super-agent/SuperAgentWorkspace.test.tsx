@@ -2547,6 +2547,161 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
   expect(onOpenGameStudio).toHaveBeenCalledWith(GAME_ID);
 });
 
+it('keeps a trial tab and viewer closed when the player closes them while chat persistence is still in flight', async () => {
+  vi.stubGlobal('IntersectionObserver', NearScreenIntersectionObserver);
+  onTestFinished(() => vi.unstubAllGlobals());
+  clearSuperAgentCache();
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const baseFetch = globalThis.fetch;
+  // A game-mode chat without messages keeps the template gallery on screen while an Agent chat is active,
+  // so playing a template goes through the chat artifact persistence path.
+  let currentChat: SuperAgentChat = {
+    ...sampleChat, title: 'Trial play chat', intent: 'game', state: 'idle', approvals: [],
+    messages: [], artifacts: [], activeArtifactId: undefined,
+  };
+  const patchBodies: Array<Record<string, any>> = [];
+  const pendingPatches: Array<() => void> = [];
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === `${SUPER_AGENT_API}/chats/${CHAT_ID}` && init?.method === 'PATCH') {
+      const body = JSON.parse(String(init?.body || '{}'));
+      patchBodies.push(body);
+      // Hold the response so the player can close the trial while the persistence is still running.
+      return new Promise<Response>(resolve => {
+        pendingPatches.push(() => {
+          const added = body.addArtifact as Partial<SuperAgentArtifact>;
+          const artifact: SuperAgentArtifact = {
+            id: String(added.id),
+            kind: 'game-project',
+            title: added.title ?? '',
+            subtitle: added.subtitle,
+            ...(added.projectId ? { projectId: added.projectId } : {}),
+            scenario: added.scenario,
+            revision: added.revision,
+            url: added.url,
+            createdAt: 3000 + patchBodies.length,
+            updatedAt: 3000 + patchBodies.length,
+            presentedAt: 3000 + patchBodies.length,
+          };
+          currentChat = {
+            ...currentChat,
+            artifacts: [...currentChat.artifacts.filter(item => item.id !== artifact.id), artifact],
+            activeArtifactId: artifact.id,
+            updatedAt: 3000 + patchBodies.length,
+          };
+          resolve(json({ conversation: currentChat }));
+        });
+      });
+    }
+    if (url === `${SUPER_AGENT_API}/chats/${CHAT_ID}`) return json({ conversation: currentChat });
+    return baseFetch(input, init);
+  }) as typeof fetch;
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <SuperAgentWorkspace active chatId={CHAT_ID} requestedMode="game" onChatIdChange={vi.fn()}
+          onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()}
+          onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+
+  const viewerPane = () => container.querySelector('.om-sa-viewer-slot');
+  const gameFrame = (title: string) => viewerPane()?.querySelector<HTMLIFrameElement>(`iframe[title="${title}"]`);
+  // Game Studio mode lists trial tabs in its switcher popover, which portals outside the workspace root.
+  const openTabSwitcher = async () => {
+    await act(async () => viewerPane()!.querySelector<HTMLButtonElement>('.om-sa-game-target-trigger')!.click());
+    await flush();
+    expect(document.querySelector('.om-sa-game-switcher-popover')).toBeTruthy();
+  };
+  const switchTabTitles = () => [...document.querySelectorAll('.om-sa-game-tab-text strong')].map(tab => tab.textContent);
+  const activeTabLabel = () => viewerPane()?.querySelector('.om-sa-game-target-label')?.textContent;
+  const closeTabSwitcher = async () => {
+    await act(async () => document.body.click());
+    await flush();
+  };
+  const closeSwitcherTab = async (title: string) => {
+    const row = [...document.querySelectorAll('.om-sa-game-tab-row')]
+      .find(item => item.querySelector('.om-sa-game-tab-text strong')?.textContent === title)!;
+    expect(row).toBeTruthy();
+    await act(async () => row.querySelector<HTMLButtonElement>('.om-sa-game-tab-close')!.click());
+    await flush();
+  };
+  const playTemplate = async (gameId: string, query: string) => {
+    const search = container.querySelector<HTMLInputElement>('.om-sa-game-search input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, query);
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush();
+    const cover = container.querySelector<HTMLButtonElement>(`.om-sa-game-tile[data-game-preview-id="${gameId}"] .om-sa-game-tile-cover`)!;
+    expect(cover).toBeTruthy();
+    await act(async () => cover.click());
+    await flush();
+  };
+  const settlePersistence = async () => {
+    expect(pendingPatches).toHaveLength(1);
+    const settle = pendingPatches.shift()!;
+    await act(async () => { settle(); await Promise.resolve(); });
+    await flush();
+  };
+
+  // 1. A plain play keeps its tab and viewer once the persistence lands.
+  await playTemplate('gate-legion', 'Gate Legion');
+  await vi.waitFor(() => expect(gameFrame('Gate Legion')).toBeTruthy(), { timeout: 5000 });
+  expect(viewerPane()).toBeTruthy();
+  await openTabSwitcher();
+  expect(switchTabTitles()).toEqual(['Gate Legion']);
+  await closeTabSwitcher();
+  expect(patchBodies.map(body => body.addArtifact?.id)).toEqual(['game:gate-legion']);
+  await settlePersistence();
+  expect(viewerPane()).toBeTruthy();
+  expect(gameFrame('Gate Legion')).toBeTruthy();
+
+  // 2. Closing a trial tab while its PATCH is in flight is a deliberate dismissal.
+  await playTemplate('sky-runner', 'Sky Runner');
+  await vi.waitFor(() => expect(gameFrame('Sky Runner')).toBeTruthy(), { timeout: 5000 });
+  await openTabSwitcher();
+  expect(switchTabTitles()).toEqual(['Gate Legion', 'Sky Runner']);
+  await closeSwitcherTab('Sky Runner');
+  expect(activeTabLabel()).toBe('Gate Legion');
+
+  // 3. The resolving snapshot set the artifact active: it must not re-add that tab or take the viewer.
+  await settlePersistence();
+  expect(activeTabLabel()).toBe('Gate Legion');
+  await openTabSwitcher();
+  expect(switchTabTitles()).toEqual(['Gate Legion']);
+  await closeTabSwitcher();
+  // The artifact itself is still persisted, so the conversation keeps it available.
+  expect(currentChat.artifacts.map(item => item.id)).toEqual(['game:gate-legion', 'game:sky-runner']);
+  expect(currentChat.activeArtifactId).toBe('game:sky-runner');
+
+  // 4. Playing that game by hand again reopens it and stays open after its persistence lands.
+  await playTemplate('sky-runner', 'Sky Runner');
+  await vi.waitFor(() => expect(gameFrame('Sky Runner')).toBeTruthy(), { timeout: 5000 });
+  await openTabSwitcher();
+  expect(switchTabTitles()).toEqual(['Gate Legion', 'Sky Runner']);
+  await closeTabSwitcher();
+  await settlePersistence();
+  expect(viewerPane()).toBeTruthy();
+  expect(activeTabLabel()).toBe('Sky Runner');
+  expect(gameFrame('Sky Runner')).toBeTruthy();
+
+  // 5. Closing the whole viewer during another trial's persistence keeps it closed too.
+  await playTemplate('lane-turret', 'Lane Turret');
+  await vi.waitFor(() => expect(gameFrame('Lane Turret')).toBeTruthy(), { timeout: 5000 });
+  await act(async () => viewerPane()!.querySelector<HTMLButtonElement>('[aria-label="Close viewer"]')!.click());
+  await flush();
+  expect(viewerPane()).toBeNull();
+  await settlePersistence();
+  expect(viewerPane()).toBeNull();
+  expect(currentChat.artifacts.map(item => item.id)).toEqual(['game:gate-legion', 'game:sky-runner', 'game:lane-turret']);
+});
+
 it('supports web preview device toolbar, browser options menu, and visual element annotation into composer', async () => {
   const WEB_CHAT_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
   const webChat: SuperAgentChat = {
