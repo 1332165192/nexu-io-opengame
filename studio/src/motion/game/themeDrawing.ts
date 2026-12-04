@@ -165,7 +165,10 @@ async function trimmedCutOut(dataUrl: string, maxSide: number) {
   out.width = Math.max(1, Math.round(box.width * scale));
   out.height = Math.max(1, Math.round(box.height * scale));
   out.getContext('2d')!.drawImage(source, box.x, box.y, box.width, box.height, 0, 0, out.width, out.height);
-  return out.toDataURL('image/png');
+  // WebP keeps the transparency at a fraction of PNG's size (a full-bleed texture is over 1 MB as PNG), so more
+  // themes fit in the browser's storage; browsers without it fall back to PNG.
+  const webp = out.toDataURL('image/webp', 0.86);
+  return webp.startsWith('data:image/webp') ? webp : out.toDataURL('image/png');
 }
 
 /** Turns a drawn picture into what the game gets for a part. */
