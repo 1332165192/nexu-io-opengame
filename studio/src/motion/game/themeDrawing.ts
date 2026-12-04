@@ -187,14 +187,14 @@ export async function drawTheme(model: HeroDrawModel, parts: ThemeAiPart[], desc
       delete running[part.asset];
     } catch (error) {
       const recovering = Boolean(unsaved[part.asset] || running[part.asset]);
-      if (recovering && error instanceof HeroDrawError && error.reason === 'cancelled') {
-        // The earlier job is over without a picture (stopped, or cancelled on the service): forget it, so the next
-        // retry draws this picture again instead of reading the same cancelled job forever.
+      // The service says the earlier job ended cancelled (no picture): forget it, so the next retry draws this
+      // picture again instead of reading the same cancelled job forever, and report it as a failure the player can
+      // retry rather than a silent stop. When the player stops now, the job is kept: the cancel request may not have
+      // reached the service, and the next retry checks the job first.
+      if (recovering && error instanceof HeroDrawError && error.reason === 'cancelled' && !options.signal?.aborted) {
         delete unsaved[part.asset];
         delete running[part.asset];
-        // Not stopped by the player now: report it as a failure the player can retry, not as a silent stop.
-        if (!options.signal?.aborted) throw new HeroDrawError('failed', 'The earlier drawing of this picture was cancelled.');
-        throw error;
+        throw new HeroDrawError('failed', 'The earlier drawing of this picture was cancelled.');
       }
       keep(part.asset, error);
       // A provider failure on one picture is retried once (without the reference, which some providers reject)

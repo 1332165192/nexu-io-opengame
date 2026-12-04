@@ -75,6 +75,17 @@ describe('drawTheme', () => {
     expect(calls.list[0].prompt).toContain('Side view facing right');
   });
 
+  it('keeps a recovered job when the player stops, since the cancel may not have reached the service', async () => {
+    const hero = await import('./heroDrawing');
+    const controller = new AbortController();
+    vi.mocked(hero.resumePicture).mockImplementationOnce(async () => { controller.abort(); throw new hero.HeroDrawError('cancelled'); });
+    let error: InstanceType<typeof ThemeDrawError> | undefined;
+    try { await drawTheme(model as never, parts, 'Night market', { finish, signal: controller.signal, have: { bg: 'a', sky: 'b' }, running: { car: 'job-car' } }); } catch (caught) { error = caught as never; }
+    expect(error!.running).toEqual({ car: 'job-car' });
+    expect((error!.cause as InstanceType<typeof hero.HeroDrawError>).reason).toBe('cancelled');
+    expect(calls.list).toHaveLength(0);
+  });
+
   it('keeps a running job when checking on it fails during a retry', async () => {
     const hero = await import('./heroDrawing');
     vi.mocked(hero.resumePicture).mockRejectedValueOnce(new TypeError('network down'));
