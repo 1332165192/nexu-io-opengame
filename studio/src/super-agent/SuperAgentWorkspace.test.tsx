@@ -2295,7 +2295,7 @@ async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', loo
   return { render, panel, chatPath, linkedChat, onChatIdChange, lookupChat, loadLinkedChat, postToChat };
 }
 
-async function renderCloudModelPicker(storedModel: string | undefined) {
+async function renderCloudModelPicker(storedModel: string | undefined, options: { failRead?: boolean; chat?: SuperAgentChat } = {}) {
   const shell = document.createElement('meta');
   shell.name = 'openmotion-runtime';
   shell.content = 'cloud-diskless';
@@ -2324,13 +2324,15 @@ async function renderCloudModelPicker(storedModel: string | undefined) {
         saved(JSON.parse(String(init.body)));
         return Response.json({ preferences: { autoMultimodalGeneration: true, ...JSON.parse(String(init.body)) } });
       }
+      if (options.failRead) return Response.json({ error: 'unavailable' }, { status: 503 });
       return Response.json({ preferences: { autoMultimodalGeneration: true, ...(storedModel ? { cloudModel: storedModel } : {}) } });
     }
+    if (options.chat && url === `${SUPER_AGENT_API}/chats/${options.chat.id}`) return Response.json({ conversation: options.chat });
     if (url === '/motion-api/settings/account') return Response.json({ state: 'signed-out' });
     return fallback(input, init);
   };
   await act(async () => root.render(<I18nProvider initialLocale="en">
-    <SuperAgentWorkspace active chatId={null} requestedMode="game"
+    <SuperAgentWorkspace active chatId={options.chat?.id ?? null} requestedMode="game"
       onChatIdChange={vi.fn()} onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()}
       onOpenAsset={vi.fn()} onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()} />
   </I18nProvider>));
@@ -2357,6 +2359,21 @@ it('preselects the cloud model the user picked last time and saves a new pick', 
 it('falls back to the Pilot default when the remembered cloud model is no longer listed', async () => {
   const { saved, triggerName } = await renderCloudModelPicker('provider/retired');
   await vi.waitFor(() => expect(triggerName()).toBe('Model A'));
+  expect(saved).not.toHaveBeenCalled();
+});
+
+it('uses the Pilot default when the cloud model preference cannot be read', async () => {
+  const { triggerName } = await renderCloudModelPicker(undefined, { failRead: true });
+  await vi.waitFor(() => expect(triggerName()).toBe('Model A'));
+});
+
+it('starts a new cloud conversation on the last pick instead of the model of the chat just viewed', async () => {
+  const chat: SuperAgentChat = { ...sampleChat, runtimeId: 'service:pilot', engine: 'pilot', model: 'provider/c',
+    state: 'idle', approvals: [], artifacts: [] };
+  const { saved, triggerName } = await renderCloudModelPicker('provider/b', { chat });
+  await vi.waitFor(() => expect(triggerName()).toBe('Model C'));
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-new-chat-btn')!.click());
+  await vi.waitFor(() => expect(triggerName()).toBe('Model B'));
   expect(saved).not.toHaveBeenCalled();
 });
 
