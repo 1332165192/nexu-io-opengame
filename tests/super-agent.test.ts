@@ -4504,6 +4504,19 @@ test('Super Agent preferences remember the last cloud model next to the multimod
       preferences: { autoMultimodalGeneration: true, cloudModel: 'vela/org/model-a' },
     });
 
+    // Concurrent updates each keep the field the other one wrote.
+    const concurrent = new SuperAgentConversations(store);
+    try {
+      await Promise.all([
+        concurrent.updatePreferences({ autoMultimodalGeneration: false }),
+        concurrent.updatePreferences({ cloudModel: 'vela/org/model-b' }),
+      ]);
+      assert.deepEqual(await concurrent.getPreferences(), { autoMultimodalGeneration: false, cloudModel: 'vela/org/model-b' });
+      await concurrent.updatePreferences({ autoMultimodalGeneration: true, cloudModel: 'vela/org/model-a' });
+    } finally {
+      await concurrent.close();
+    }
+
     // Saving the same pick again is harmless, and the value survives a fresh service.
     assert.equal((await patch({ cloudModel: 'vela/org/model-a' })).status, 200);
     const fresh = new SuperAgentConversations(store);

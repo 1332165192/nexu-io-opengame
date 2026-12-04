@@ -1833,6 +1833,8 @@ export class SuperAgentConversations {
   private emitTimers = new Map<string, NodeJS.Timeout>();
   private heartbeatTimer: NodeJS.Timeout;
   private preferencesCache?: SuperAgentPreferences;
+  /** Preference updates run one at a time so each merges onto the previous write. */
+  private preferencesUpdate: Promise<unknown> = Promise.resolve();
   private pilotSessions?: PilotSessions;
   /** Cloud turns being picked up after a restart, and when a failed attempt may be repeated. */
   private readonly resumingPilot = new Map<string, Promise<void>>();
@@ -1966,6 +1968,12 @@ export class SuperAgentConversations {
     if (record.cloudModel !== undefined && (typeof record.cloudModel !== 'string' || !splitModelValue(record.cloudModel))) {
       throw new Error('cloudModel must be <provider>/<id>');
     }
+    const update = this.preferencesUpdate.then(() => this.applyPreferencesPatch(record));
+    this.preferencesUpdate = update.catch(() => {});
+    return update;
+  }
+
+  private async applyPreferencesPatch(record: Record<string, unknown>): Promise<SuperAgentPreferences> {
     // Both preferences live in one file, so the whole object is written back and the unpatched one is kept.
     const current = await this.getPreferences();
     const cloudModel = typeof record.cloudModel === 'string' ? record.cloudModel : current.cloudModel;
