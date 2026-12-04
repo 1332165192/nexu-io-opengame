@@ -26,5 +26,55 @@
       "description": "在拟真 3D 物理堆叠的麻将牌阵中挑出三张相同牌面装槽消除，活用洗牌、翻牌、消除与回退道具通关。",
       "controls": "点击 3D 麻将牌收入底部卡槽，凑齐三张相同牌面自动消除；底部支持洗牌、翻牌、消除和回退道具。"
     }
+  },
+  "remix": {
+    "skins": [
+      {
+        "id": "original",
+        "name": "Original version",
+        "thumb": "skins/original/thumb.png"
+      },
+      {
+        "id": "meme-doodle",
+        "name": "Quirky Doodle Cartoon",
+        "thumb": "skins/meme-doodle/thumb.png"
+      },
+      {
+        "id": "tactile-toy",
+        "name": "Tactile Puzzle Toy",
+        "thumb": "skins/tactile-toy/thumb.png"
+      },
+      {
+        "id": "hyper-cartoon",
+        "name": "Hyper-Casual Cartoon",
+        "thumb": "skins/hyper-cartoon/thumb.png"
+      },
+      {
+        "id": "cozy-handpainted",
+        "name": "Cozy Storybook",
+        "thumb": "skins/cozy-handpainted/thumb.png"
+      },
+      {
+        "id": "guochao-ink",
+        "name": "Guochao Ink Cultivation",
+        "thumb": "skins/guochao-ink/thumb.png"
+      },
+      {
+        "id": "spooky-toon",
+        "name": "Spooky Folklore Toon",
+        "thumb": "skins/spooky-toon/thumb.png"
+      },
+      {
+        "id": "wasteland-comic",
+        "name": "Wasteland Comic Action",
+        "thumb": "skins/wasteland-comic/thumb.png"
+      },
+      {
+        "id": "retro-pixel",
+        "name": "Retro Pixel Arcade",
+        "thumb": "skins/retro-pixel/thumb.png"
+      }
+    ],
+    "params": []
   }
 }
