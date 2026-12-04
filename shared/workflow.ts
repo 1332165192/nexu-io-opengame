@@ -129,6 +129,7 @@ export const workflowRegistry = {
       review: 'skills/openmotion-game/references/review-rubric.md',
       wechat: 'skills/openmotion-game/references/wechat-minigame-port.md',
       taptap: 'skills/openmotion-game/references/taptap-h5-publish.md',
+      remake: 'skills/openmotion-game/references/game-original-remake.md',
     },
   },
   design: {
@@ -173,6 +174,7 @@ const LEGACY_TO_KERNEL_V2_TOOLS: Readonly<Record<string, KernelV2ToolReplacement
   openmotion_game_update_meta: { bare: 'opendesign_project_write', label: 'opendesign_project_write(action="update_meta", studio="game")' },
   openmotion_game_set_status: { bare: 'opendesign_project_write', label: 'opendesign_project_write(action="set_status", studio="game")' },
   openmotion_game_validate: { bare: 'opendesign_verify', label: 'opendesign_verify(studio="game", verifier="validate")' },
+  openmotion_game_compliance_audit: { bare: 'opendesign_verify', label: 'opendesign_verify(studio="game", verifier="compliance")' },
   openmotion_game_simulate: { bare: 'opendesign_verify', label: 'opendesign_verify(studio="game", verifier="simulate")' },
   openmotion_game_playtest: { bare: 'opendesign_verify', label: 'opendesign_verify(studio="game", verifier="playtest")' },
   openmotion_game_capture_cover: { bare: 'opendesign_studio_action', label: 'opendesign_studio_action(studio="game", action="capture_cover")' },
