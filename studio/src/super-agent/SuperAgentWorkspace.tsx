@@ -2565,7 +2565,7 @@ export function SuperAgentWorkspace({
       } catch (error) {
         if (getRemixState().agentEdits[id] !== handOff) return false;
         clearAgentEdit(id);
-        showToast(error instanceof Error ? error.message : t('Could not save the project'), 'error', 'feedback');
+        showToast(error instanceof Error && error.message ? error.message : t('Could not save. Try again.'), 'error', 'feedback');
         return false;
       }
     }
