@@ -16,14 +16,16 @@
  * recorded event cursor (`resumePilotTurn`). An input the conversation no longer follows is cancelled before
  * the next one is sent.
  *
- * Each send carries a token for OpenGame's cloud MCP (OPEND-6188), signed for the conversation's owner, game and
- * this input's request ID. Pilot hands it to the Agent's MCP connection for the turn; OpenGame accepts it only
- * while this input is the conversation's active input.
+ * Each send carries tokens for OpenGame's cloud MCP (OPEND-6188), issued for the conversation's owner, game and
+ * this input's request ID: a short-lived access token Pilot hands to the Agent's MCP connection, and a refresh
+ * token Pilot exchanges for new ones while the turn runs. OpenGame accepts them only while this input is the
+ * conversation's active input, and revokes them once the input is cleared.
  */
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AttachmentRef, InputStatus, PilotClient, SendInputOptions } from '@powerformer-internal/pilot-sdk';
 import { dataDirKey, isCloudDataOwner } from '../../../shared/cloud-data-dir.ts';
 import type { SuperAgentChat, SuperAgentPilotInput } from '../../../shared/super-agent.ts';
+import type { PilotTurnClaims, PilotTurnTokens } from '../../../src/auth/pilot-turn-token.ts';
 import type { PilotHandover } from './attachments.ts';
 import { createPilotEventTranslator, pilotMessageId, type PilotEventSink, type PilotTranslatorResume } from './events.ts';
 import { taptapPublishInstructions } from '../../../shared/taptap-publish.ts';
@@ -54,40 +56,45 @@ export type PilotInputState = InputStatus;
 /** The Pilot SDK client calls this module uses. */
 export type PilotInputClient = Pick<PilotClient, 'sendInput' | 'cancel' | 'getInput' | 'waitForInput' | 'events' | 'readHistory'>;
 
-/** What the turn's OpenGame MCP token is signed for, and the secret it is signed with (none: no token). */
-export type PilotTurnTokenAccess = { workspaceId: string; userId: string; secret(): Promise<string | undefined> };
-
 /**
- * The secret OpenGame's cloud MCP verifies turn tokens with: the cloud server's preview-token secret
- * (`SESSION_SECRET`, or the `DEV_PAT` fallback with `AUTH_MODE=dev`). None when the server configuration
- * provides none. Loaded on demand: the cloud server code is not part of local installations.
+ * Issues each Pilot turn's OpenGame MCP tokens and revokes them when the turn ends (OPEND-6188). The cloud
+ * server provides it (`src/auth/pilot-turn-grants.ts`); local installations have none.
  */
-export async function serverTurnTokenSecret(): Promise<string | undefined> {
-  try {
-    const [{ getConfig }, { resolvePreviewTokenSecret }] = await Promise.all([
-      import('../../../src/infra/config.ts'),
-      import('../../../src/auth/preview-token.ts'),
-    ]);
-    return resolvePreviewTokenSecret(getConfig());
-  } catch {
-    return undefined;
-  }
+export interface PilotTurnTokenIssuer {
+  issue(claims: PilotTurnClaims): Promise<PilotTurnTokens>;
+  revoke(turnId: string): Promise<void>;
 }
 
+let processTurnTokenIssuer: PilotTurnTokenIssuer | undefined;
+
+/** Called by the cloud bridge at startup with the server's issuer. */
+export function setPilotTurnTokenIssuer(issuer: PilotTurnTokenIssuer | undefined): void {
+  processTurnTokenIssuer = issuer;
+}
+
+/** Who a conversation store's turn tokens are issued for, and the issuer (none: no tokens). */
+export type PilotTurnTokenAccess = { workspaceId: string; userId: string; issuer: PilotTurnTokenIssuer };
+
 /**
- * The token settings for a cloud conversation store at `<dataDir>/ws/<workspaceId>/u/<userId>`. None for a store
- * outside that layout, so the turn runs without OpenGame MCP access.
+ * The token settings for a cloud conversation store at `<dataDir>/ws/<workspaceId>/u/<userId>`. None without an
+ * issuer or for a store outside that layout, so the turn runs without OpenGame MCP access.
  */
 export function pilotTurnTokenAccess(
   storeDir: string,
   dataDir: string | undefined,
-  secret: () => Promise<string | undefined> = serverTurnTokenSecret,
+  issuer: PilotTurnTokenIssuer | undefined = processTurnTokenIssuer,
 ): PilotTurnTokenAccess | undefined {
-  if (!dataDir) return undefined;
+  if (!dataDir || !issuer) return undefined;
   const match = /^ws\/([^/]+)\/u\/([^/]+)$/.exec(dataDirKey(storeDir, dataDir));
   const owner = match ? { workspaceId: match[1], userId: match[2] } : undefined;
-  return owner && isCloudDataOwner(owner) ? { ...owner, secret } : undefined;
+  return owner && isCloudDataOwner(owner) ? { ...owner, issuer } : undefined;
 }
+
+/**
+ * Send options Pilot needs to refresh the turn's MCP tokens. Field names follow the request to Pilot; Pilot SDK
+ * 0.4.0 does not declare or send them yet, so until it does Pilot only receives the access token.
+ */
+type PilotSendOptions = SendInputOptions & { mcpRefreshToken?: string; mcpTokenExpiresIn?: number };
 
 export type PilotTurnDeps = {
   sessions: PilotSessions;
@@ -105,8 +112,9 @@ export type PilotTurnDeps = {
    */
   attachments?: { handOver(projectId: string | undefined): Promise<PilotHandover> };
   /**
-   * Signs each send's OpenGame MCP token (OPEND-6188). Without it, or for a conversation without a game, the
-   * input is sent without a token: the turn runs, but the Agent cannot call OpenGame's MCP.
+   * Issues the turn's OpenGame MCP tokens and revokes them when the turn ends (OPEND-6188). Without it, or for a
+   * conversation without a game, the input is sent without tokens: the turn runs, but the Agent cannot call
+   * OpenGame's MCP.
    */
   turnToken?: PilotTurnTokenAccess;
   appOrigin?: string;
@@ -461,16 +469,23 @@ export async function followPilotTurn(input: {
 
 type Log = (message: string, detail?: Record<string, unknown>) => void;
 
-function turnGuards(chat: SuperAgentChat, deps: Pick<PilotTurnDeps, 'signal' | 'persist'>) {
+function turnGuards(chat: SuperAgentChat, deps: Pick<PilotTurnDeps, 'signal' | 'persist' | 'turnToken' | 'log'>) {
   return {
     checkStopped() {
       if (deps.signal.aborted) throw new TurnStopped();
     },
+    /** Ends the recorded input, and with it the OpenGame MCP tokens of its turn. */
     async clearActiveInput(requestId: string) {
       const remote = chat.remote;
       if (!remote || remote.activeInput?.requestId !== requestId) return;
       delete remote.activeInput;
       await deps.persist();
+      try {
+        await deps.turnToken?.issuer.revoke(requestId);
+      } catch (error) {
+        // The turn check still rejects the tokens; the grant also expires on its own.
+        deps.log?.('Could not revoke the Pilot turn tokens', { chatId: chat.id, requestId, error: (error as Error)?.message });
+      }
     },
   };
 }
@@ -566,23 +581,25 @@ export async function runPilotTurn(
     }
   };
 
-  /** The OpenGame MCP token for this input on a session bound to `gameId`; none when it cannot be signed. */
-  const mcpToken = async (gameId: string | undefined): Promise<string | undefined> => {
+  /**
+   * The OpenGame MCP tokens for this input on a session bound to `gameId`; none when they cannot be issued.
+   * Issued once per turn: a resent input carries the same tokens, since Pilot keeps the first copy it accepted.
+   */
+  let issued: { gameId: string; tokens: Promise<PilotTurnTokens | undefined> } | undefined;
+  const mcpTokens = (gameId: string | undefined): Promise<PilotTurnTokens | undefined> => {
     const access = deps.turnToken;
-    if (!access || !gameId) return undefined;
-    try {
-      const secret = await access.secret();
-      if (!secret) return undefined;
-      // Loaded on demand: the signer belongs to the cloud server, which local installations do not include.
-      const { signPilotTurnToken } = await import('../../../src/auth/pilot-turn-token.ts');
-      return signPilotTurnToken(
-        { workspaceId: access.workspaceId, userId: access.userId, gameId, chatId: chat.id, turnId: requestId },
-        secret,
-      );
-    } catch {
-      log('Could not sign the Pilot turn token; sending without OpenGame MCP access', { chatId: chat.id, requestId });
-      return undefined;
+    if (!access || !gameId) return Promise.resolve(undefined);
+    if (issued?.gameId !== gameId) {
+      const claims = { workspaceId: access.workspaceId, userId: access.userId, gameId, chatId: chat.id, turnId: requestId };
+      issued = {
+        gameId,
+        tokens: access.issuer.issue(claims).catch(() => {
+          log('Could not issue the Pilot turn tokens; sending without OpenGame MCP access', { chatId: chat.id, requestId });
+          return undefined;
+        }),
+      };
     }
+    return issued.tokens;
   };
 
   /**
@@ -597,10 +614,12 @@ export async function runPilotTurn(
     attachments: readonly AttachmentRef[],
   ): Promise<SendResult> => {
     const { sessionId } = session;
-    const token = await mcpToken(session.game?.gameId);
-    const options: SendInputOptions = {
+    const tokens = await mcpTokens(session.game?.gameId);
+    const options: PilotSendOptions = {
       ...(attachments.length ? { attachments } : {}),
-      ...(token ? { mcpToken: token } : {}),
+      ...(tokens
+        ? { mcpToken: tokens.accessToken, mcpRefreshToken: tokens.refreshToken, mcpTokenExpiresIn: tokens.expiresIn }
+        : {}),
     };
     const command = client.sendInput(sessionId, text, requestId, Object.keys(options).length ? options : undefined);
     let result = await attempt(command);

@@ -15,6 +15,7 @@ import { access, mkdir } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-auth.ts';
+import type { PilotTurnTokenIssuer } from '../src/auth/pilot-turn-grants.ts';
 import type { PilotTurnClaims } from '../src/auth/pilot-turn-token.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
 import { configuredRemixShelf } from './cloud/shelf-remix.ts';
@@ -32,6 +33,8 @@ export type CloudBridgeOptions = {
   /** Public origin of the cloud app (`APP_PUBLIC_ORIGIN`). */
   publicOrigin: string;
   amrPilotAuth?: AmrPilotAuthClient;
+  /** Issues each Pilot turn's OpenGame MCP tokens (OPEND-6188); without it turns run without them. */
+  pilotTurnTokens?: PilotTurnTokenIssuer;
 };
 
 export type CloudBridge = {
@@ -102,14 +105,16 @@ export async function createCloudBridge(
   }
 
   const shelf = configuredRemixShelf(env);
-  const [server, workspace, superAgent, runtimes, games, gameToolsModule] = await Promise.all([
+  const [server, workspace, superAgent, runtimes, games, gameToolsModule, pilotRun] = await Promise.all([
     import('../server.ts') as Promise<ServerModule>,
     import('../workspace.ts') as Promise<WorkspaceModule>,
     import('./super-agent.ts') as Promise<SuperAgentModule>,
     import('./agent-runtimes.ts'),
     import('../game-projects.ts'),
     import('./cloud/game-tools.ts'),
+    import('./cloud/pilot/run.ts'),
   ]);
+  pilotRun.setPilotTurnTokenIssuer(options.pilotTurnTokens);
   if (runtimes.isLocalDirectEnabled(env)) {
     throw new CloudBridgeConfigError('local Agent CLIs are still enabled after setting the cloud deployment mode');
   }

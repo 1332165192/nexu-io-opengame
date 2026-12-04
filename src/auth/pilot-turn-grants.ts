@@ -1,0 +1,163 @@
+/**
+ * Issues, refreshes and revokes the MCP tokens of one Pilot turn (OPEND-6188).
+ *
+ * Each turn gets a grant row that stores the generation and a hash of the current refresh token's nonce.
+ * Pilot, a confidential OAuth client, refreshes at `POST /oauth/token` while the turn is running: every refresh
+ * returns a new access token and a refresh token of the next generation. A refresh token of an earlier
+ * generation presented again means a copy leaked, so the whole turn is revoked (RFC 9700 §4.14.2), with the
+ * same grace window for a concurrent refresh that `oauth21.ts` gives OAuth clients. The turn's end revokes the
+ * grant as well; the access token verifier checks both the grant and the turn.
+ */
+import { CloudError } from '../contracts/errors.ts';
+import type { AppConfig } from '../infra/config.ts';
+import { REFRESH_REUSE_GRACE_SEC } from './oauth21.ts';
+import {
+  DEFAULT_PILOT_TURN_TOKEN_TTL_SEC,
+  signPilotTurnRefreshToken,
+  signPilotTurnToken,
+  verifyPilotTurnRefreshToken,
+  type PilotTurnClaims,
+  type PilotTurnTokens,
+} from './pilot-turn-token.ts';
+import { resolvePreviewTokenSecret } from './preview-token.ts';
+import { randomBase64Url, sha256Hex, timingSafeStringEqual, type AuthStore, type PilotTurnGrantRecord } from './store.ts';
+
+/**
+ * How long a turn's tokens can be refreshed. A turn runs at most 30 minutes (`SUPER_AGENT_TURN_TIMEOUT_MS`),
+ * also when it is picked up after a restart; the turn check normally ends the grant much earlier.
+ */
+export const PILOT_TURN_GRANT_TTL_SEC = 60 * 60;
+
+/** What the cloud bridge uses to give each Pilot turn its tokens and to end them with the turn. */
+export interface PilotTurnTokenIssuer {
+  issue(claims: PilotTurnClaims): Promise<PilotTurnTokens>;
+  revoke(turnId: string): Promise<void>;
+}
+
+function invalidGrant(reason: string): CloudError {
+  return new CloudError('INVALID_ARGUMENT', `invalid_grant: ${reason}`, { status: 400 });
+}
+
+function sameTurn(grant: PilotTurnGrantRecord, claims: PilotTurnClaims): boolean {
+  return grant.workspaceId === claims.workspaceId && grant.userId === claims.userId
+    && grant.gameId === claims.gameId && grant.chatId === claims.chatId && grant.turnId === claims.turnId;
+}
+
+function turnClaims(claims: PilotTurnClaims): PilotTurnClaims {
+  const { workspaceId, userId, gameId, chatId, turnId } = claims;
+  return { workspaceId, userId, gameId, chatId, turnId };
+}
+
+function mintTokens(claims: PilotTurnClaims, generation: number, nonce: string, secret: string): PilotTurnTokens {
+  return {
+    accessToken: signPilotTurnToken(claims, secret),
+    refreshToken: signPilotTurnRefreshToken({ ...claims, generation, nonce }, secret),
+    expiresIn: DEFAULT_PILOT_TURN_TOKEN_TTL_SEC,
+  };
+}
+
+/** Starts the turn's grant and returns its first tokens. */
+export async function issuePilotTurnTokens(
+  store: AuthStore,
+  secret: string,
+  claims: PilotTurnClaims,
+  nowMs = Date.now(),
+): Promise<PilotTurnTokens> {
+  const turn = turnClaims(claims);
+  const nonce = randomBase64Url(32);
+  const generation = await store.issuePilotTurnGrant({
+    ...turn,
+    refreshNonceHash: sha256Hex(nonce),
+    expiresAt: new Date(nowMs + PILOT_TURN_GRANT_TTL_SEC * 1000),
+  });
+  if (generation === null) throw new Error('The Pilot turn grant was revoked');
+  return mintTokens(turn, generation, nonce, secret);
+}
+
+/**
+ * Exchanges a turn's current refresh token for new tokens while the turn is running. Throws `invalid_grant`
+ * for any other token; an earlier generation outside the grace window also revokes the turn.
+ */
+export async function refreshPilotTurnTokens(
+  store: AuthStore,
+  secret: string,
+  refreshToken: string | undefined,
+  isTurnActive: (claims: PilotTurnClaims) => Promise<boolean>,
+): Promise<PilotTurnTokens> {
+  if (!refreshToken) throw new CloudError('INVALID_ARGUMENT', 'refresh_token is required', { status: 400 });
+  const claims = verifyPilotTurnRefreshToken(refreshToken, secret);
+  if (!claims) throw invalidGrant('refresh token is invalid');
+  const turn = turnClaims(claims);
+  const grant = await store.findPilotTurnGrant(turn.turnId);
+  if (!grant || !sameTurn(grant, turn) || grant.revokedAt || grant.expiresAt.getTime() <= Date.now()) {
+    throw invalidGrant('refresh token is invalid or expired');
+  }
+  const current = { generation: grant.generation, refreshNonceHash: grant.refreshNonceHash };
+  if (claims.generation !== grant.generation || !timingSafeStringEqual(sha256Hex(claims.nonce), grant.refreshNonceHash)) {
+    if (claims.generation < grant.generation && !withinReuseGrace(grant, claims.generation)) {
+      await store.revokePilotTurnGrant(grant.turnId);
+    }
+    throw invalidGrant('refresh token already used');
+  }
+  if (!(await isTurnActive(turn))) {
+    await store.revokePilotTurnGrant(grant.turnId);
+    throw invalidGrant('the turn has ended');
+  }
+  const nonce = randomBase64Url(32);
+  // A concurrent refresh with the same token won the rotation; this one gets nothing.
+  if (!(await store.rotatePilotTurnGrant(grant.turnId, current, sha256Hex(nonce)))) {
+    throw invalidGrant('refresh token already used');
+  }
+  return mintTokens(turn, grant.generation + 1, nonce, secret);
+}
+
+/** The token just before the current one, presented shortly after the rotation: a lost race, not theft. */
+function withinReuseGrace(grant: PilotTurnGrantRecord, generation: number): boolean {
+  return generation === grant.generation - 1
+    && grant.rotatedAt !== null
+    && Date.now() - grant.rotatedAt.getTime() < REFRESH_REUSE_GRACE_SEC * 1000;
+}
+
+/** True while the turn's grant exists for exactly these claims and was neither revoked nor expired. */
+export async function isPilotTurnGrantLive(store: AuthStore, claims: PilotTurnClaims): Promise<boolean> {
+  const grant = await store.findPilotTurnGrant(claims.turnId);
+  return Boolean(grant && sameTurn(grant, turnClaims(claims)) && !grant.revokedAt && grant.expiresAt.getTime() > Date.now());
+}
+
+/** True when `clientId` names Pilot's configured OAuth client. */
+export function isPilotOAuthClient(
+  config: Pick<AppConfig, 'PILOT_OAUTH_CLIENT_ID'>,
+  clientId: string | undefined,
+): boolean {
+  return Boolean(config.PILOT_OAUTH_CLIENT_ID) && clientId === config.PILOT_OAUTH_CLIENT_ID;
+}
+
+/** Checks Pilot's client secret; throws `invalid_client` otherwise. */
+export function authenticatePilotOAuthClient(
+  config: Pick<AppConfig, 'PILOT_OAUTH_CLIENT_SECRET'>,
+  clientSecret: string | undefined,
+): void {
+  const expected = config.PILOT_OAUTH_CLIENT_SECRET;
+  if (!expected || !clientSecret || !timingSafeStringEqual(sha256Hex(clientSecret), sha256Hex(expected))) {
+    throw new CloudError('UNAUTHORIZED', 'invalid_client', { status: 401 });
+  }
+}
+
+/** The issuer for the cloud bridge, signing with the preview-token secret; none without one. */
+export function createPilotTurnTokenIssuer(
+  store: AuthStore,
+  config: Pick<AppConfig, 'SESSION_SECRET' | 'DEV_PAT' | 'AUTH_MODE'>,
+): PilotTurnTokenIssuer | undefined {
+  let secret: string;
+  try {
+    secret = resolvePreviewTokenSecret(config);
+  } catch {
+    return undefined;
+  }
+  return {
+    issue: claims => issuePilotTurnTokens(store, secret, claims),
+    async revoke(turnId) {
+      await store.revokePilotTurnGrant(turnId);
+    },
+  };
+}

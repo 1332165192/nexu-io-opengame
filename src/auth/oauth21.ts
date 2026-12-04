@@ -27,7 +27,7 @@ const ACCESS_TOKEN_TTL_SEC = 3600; // 1 hour
 const REFRESH_TOKEN_TTL_SEC = 30 * 24 * 60 * 60; // 30 days
 const OAUTH_TOUCH_THROTTLE_SEC = 60;
 // Concurrent refreshes from one client lose the rotation race within this window; that is not theft.
-const REFRESH_REUSE_GRACE_SEC = 30;
+export const REFRESH_REUSE_GRACE_SEC = 30;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 const IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 // Known MCP client platforms. DCR accepts any public HTTPS redirect host; this list only marks

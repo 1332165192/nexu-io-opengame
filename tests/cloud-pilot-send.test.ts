@@ -12,7 +12,6 @@ import {
   pilotInputRequestId,
   pilotTurnTokenAccess,
   runPilotTurn,
-  serverTurnTokenSecret,
   type PilotInputClient,
   type PilotInputState,
   type PilotSession,
@@ -21,7 +20,9 @@ import {
   type PilotTurnDeps,
 } from '../gateway/cloud/pilot/run.ts';
 import { ATTACHMENT_MESSAGES } from '../gateway/cloud/shelf/attachments.ts';
-import { verifyPilotTurnToken } from '../src/auth/pilot-turn-token.ts';
+import { issuePilotTurnTokens } from '../src/auth/pilot-turn-grants.ts';
+import { verifyPilotTurnRefreshToken, verifyPilotTurnToken, type PilotTurnClaims } from '../src/auth/pilot-turn-token.ts';
+import { InMemoryAuthStore } from '../src/auth/store.ts';
 import type { SuperAgentChat } from '../shared/super-agent.ts';
 
 class FakeSdkError extends Error {
@@ -75,7 +76,8 @@ const REFUSALS = new Set<Step>([
 class FakePilot implements PilotInputClient {
   readonly held = new Map<string, Map<string, string>>(); // sessionId -> requestId -> text
   readonly sends: {
-    sessionId: string; requestId: string; text: string; persisted: unknown; attachments?: readonly AttachmentRef[]; mcpToken?: string;
+    sessionId: string; requestId: string; text: string; persisted: unknown; attachments?: readonly AttachmentRef[];
+    mcpToken?: string; mcpRefreshToken?: string; mcpTokenExpiresIn?: number;
   }[] = [];
   readonly sessions = new Set<string>(['s-1']);
   steps: Step[] = [];
@@ -100,7 +102,12 @@ class FakePilot implements PilotInputClient {
     } };
   }
 
-  sendInput(sessionId: string, text: string, requestId = 'generated', options?: { attachments?: readonly AttachmentRef[]; mcpToken?: string }) {
+  sendInput(
+    sessionId: string,
+    text: string,
+    requestId = 'generated',
+    options?: { attachments?: readonly AttachmentRef[]; mcpToken?: string; mcpRefreshToken?: string; mcpTokenExpiresIn?: number },
+  ) {
     return {
       requestId,
       execute: async (signal?: AbortSignal) => {
@@ -111,6 +118,8 @@ class FakePilot implements PilotInputClient {
           persisted: this.persisted(),
           ...(options?.attachments ? { attachments: options.attachments } : {}),
           ...(options?.mcpToken ? { mcpToken: options.mcpToken } : {}),
+          ...(options?.mcpRefreshToken ? { mcpRefreshToken: options.mcpRefreshToken } : {}),
+          ...(options?.mcpTokenExpiresIn ? { mcpTokenExpiresIn: options.mcpTokenExpiresIn } : {}),
         });
         const step = this.steps.shift() ?? 'ok';
         if (step === 'hang') {
@@ -231,73 +240,86 @@ test('pilot turn: records the send ID before sending, then sends user text with 
 const WORKSPACE_ID = '0f0c3b8e-1d2a-4c5b-9e7f-1234567890ab';
 const USER_ID = '7a6b5c4d-3e2f-4a1b-8c9d-abcdef012345';
 const SECRET = 'pilot-turn-token-test-secret-0123456789';
-const turnToken = { workspaceId: WORKSPACE_ID, userId: USER_ID, secret: async () => SECRET };
 
-test('pilot turn: each send carries an OpenGame MCP token for this input', async () => {
+/** An issuer backed by the real grant code and an in-memory store, recording what it issued and revoked. */
+function tokenIssuer(options: { fail?: boolean } = {}) {
+  const store = new InMemoryAuthStore();
+  const issued: PilotTurnClaims[] = [];
+  const revoked: string[] = [];
+  const issuer = {
+    async issue(claims: PilotTurnClaims) {
+      if (options.fail) throw new Error('database unavailable');
+      issued.push(claims);
+      return issuePilotTurnTokens(store, SECRET, claims);
+    },
+    async revoke(turnId: string) {
+      revoked.push(turnId);
+      await store.revokePilotTurnGrant(turnId);
+    },
+  };
+  return { store, issued, revoked, turnToken: { workspaceId: WORKSPACE_ID, userId: USER_ID, issuer } };
+}
+
+test('pilot turn: each send carries the OpenGame MCP tokens of this input, issued once', async () => {
   const { pilot, turn, deps } = setup();
+  const tokens = tokenIssuer();
   pilot.sessions.delete('s-1');
-  const outcome = await runPilotTurn(turn, turnInput, { ...deps, turnToken });
+  const outcome = await runPilotTurn(turn, turnInput, { ...deps, turnToken: tokens.turnToken });
   assert.deepEqual(outcome, { state: 'idle', game: { gameId: 'g-1' } });
   assert.equal(pilot.sends.length, 2, 'sent once, then again to the rebuilt session');
-  for (const send of pilot.sends) {
-    const claims = verifyPilotTurnToken(send.mcpToken, SECRET);
-    assert.deepEqual(claims, { workspaceId: WORKSPACE_ID, userId: USER_ID, gameId: 'g-1', chatId: 'chat-1', turnId: sendId });
-    assert.equal(claims?.turnId, (send.persisted as any).activeInput.requestId);
-    assert.equal(verifyPilotTurnToken(send.mcpToken, 'another-secret-0123456789-0123456789'), null);
-  }
+  assert.equal(tokens.issued.length, 1, 'the resend carries the same tokens');
+  const [first, second] = pilot.sends;
+  assert.equal(second.mcpToken, first.mcpToken);
+  assert.equal(second.mcpRefreshToken, first.mcpRefreshToken);
+  const claims = { workspaceId: WORKSPACE_ID, userId: USER_ID, gameId: 'g-1', chatId: 'chat-1', turnId: sendId };
+  assert.deepEqual(verifyPilotTurnToken(first.mcpToken, SECRET), claims);
+  assert.equal(claims.turnId, (first.persisted as any).activeInput.requestId);
+  assert.equal(verifyPilotTurnToken(first.mcpToken, 'another-secret-0123456789-0123456789'), null);
+  assert.deepEqual(verifyPilotTurnRefreshToken(first.mcpRefreshToken, SECRET), { ...claims, generation: 0, nonce: verifyPilotTurnRefreshToken(first.mcpRefreshToken, SECRET)!.nonce });
+  assert.equal(first.mcpTokenExpiresIn, 15 * 60);
+  assert.deepEqual(tokens.revoked, [sendId], 'the turn end revokes its tokens');
+  assert.ok((await tokens.store.findPilotTurnGrant(sendId))?.revokedAt);
 });
 
-test('pilot turn: without a signing secret or a game the input is sent without a token', async () => {
+test('pilot turn: a failed turn also revokes its tokens', async () => {
+  const { pilot, turn, deps } = setup();
+  const tokens = tokenIssuer();
+  pilot.steps = ['quota_exceeded'];
+  const outcome = await runPilotTurn(turn, turnInput, { ...deps, turnToken: tokens.turnToken });
+  assert.equal(outcome.state, 'failed');
+  assert.ok(pilot.sends[0].mcpRefreshToken);
+  assert.deepEqual(tokens.revoked, [sendId]);
+});
+
+test('pilot turn: without an issuer, a working one or a game the input is sent without tokens', async () => {
   const unconfigured = setup();
   await runPilotTurn(unconfigured.turn, turnInput, unconfigured.deps);
   assert.equal(unconfigured.pilot.sends[0].mcpToken, undefined);
 
-  const unsigned = setup();
-  const sent = await runPilotTurn(unsigned.turn, turnInput, { ...unsigned.deps, turnToken: { ...turnToken, secret: async () => undefined } });
+  const failing = setup();
+  const broken = tokenIssuer({ fail: true });
+  const sent = await runPilotTurn(failing.turn, turnInput, { ...failing.deps, turnToken: broken.turnToken });
   assert.deepEqual(sent, { state: 'idle', game: { gameId: 'g-1' } });
-  assert.equal(unsigned.pilot.sends[0].mcpToken, undefined);
+  assert.equal(failing.pilot.sends[0].mcpToken, undefined);
+  assert.equal(failing.pilot.sends[0].mcpRefreshToken, undefined);
 
   const gameless = setup({ session: { game: undefined } });
-  const outcome = await runPilotTurn(gameless.turn, turnInput, { ...gameless.deps, turnToken });
+  const tokens = tokenIssuer();
+  const outcome = await runPilotTurn(gameless.turn, turnInput, { ...gameless.deps, turnToken: tokens.turnToken });
   assert.deepEqual(outcome, { state: 'idle' });
   assert.equal(gameless.pilot.sends[0].mcpToken, undefined);
+  assert.deepEqual(tokens.issued, []);
 });
 
-test('pilot turn token: signed for the owner of a cloud data directory', async () => {
+test('pilot turn token: issued for the owner of a cloud data directory', () => {
   const dataDir = '/data';
   const storeDir = `/data/ws/${WORKSPACE_ID}/u/${USER_ID}`;
-  const secret = async () => SECRET;
-  assert.deepEqual(pilotTurnTokenAccess(storeDir, dataDir, secret), { workspaceId: WORKSPACE_ID, userId: USER_ID, secret });
-  assert.equal(pilotTurnTokenAccess(storeDir, undefined, secret), undefined);
-  assert.equal(pilotTurnTokenAccess('/srv/opengame-local', dataDir, secret), undefined);
-  assert.equal(pilotTurnTokenAccess('/data/ws/not-a-uuid/u/someone', dataDir, secret), undefined);
-});
-
-test('pilot turn token: the secret is the cloud server preview-token secret', async () => {
-  const keys = ['SESSION_SECRET', 'AUTH_MODE', 'DEV_PAT', 'DATABASE_URL', 'REDIS_URL', 'MODEL_GATEWAY_MODE'] as const;
-  const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
-  const { resetConfigForTests } = await import('../src/infra/config.ts');
-  const { resolvePreviewTokenSecret } = await import('../src/auth/preview-token.ts');
-  try {
-    process.env.DATABASE_URL = 'postgres://localhost/opengame-test';
-    process.env.REDIS_URL = 'redis://localhost:6379';
-    process.env.MODEL_GATEWAY_MODE = 'mock';
-    process.env.AUTH_MODE = 'dev';
-    process.env.SESSION_SECRET = SECRET;
-    resetConfigForTests();
-    assert.equal(await serverTurnTokenSecret(), SECRET);
-
-    delete process.env.SESSION_SECRET;
-    process.env.DEV_PAT = 'om_pat_devlocal_turn_token_test_0000';
-    resetConfigForTests();
-    assert.equal(await serverTurnTokenSecret(), resolvePreviewTokenSecret({ AUTH_MODE: 'dev', DEV_PAT: process.env.DEV_PAT }));
-  } finally {
-    for (const [key, value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    resetConfigForTests();
-  }
+  const { issuer } = tokenIssuer().turnToken;
+  assert.deepEqual(pilotTurnTokenAccess(storeDir, dataDir, issuer), { workspaceId: WORKSPACE_ID, userId: USER_ID, issuer });
+  assert.equal(pilotTurnTokenAccess(storeDir, undefined, issuer), undefined);
+  assert.equal(pilotTurnTokenAccess(storeDir, dataDir, undefined), undefined);
+  assert.equal(pilotTurnTokenAccess('/srv/opengame-local', dataDir, issuer), undefined);
+  assert.equal(pilotTurnTokenAccess('/data/ws/not-a-uuid/u/someone', dataDir, issuer), undefined);
 });
 
 test('pilot turn: a fresh session carries the summary; a chat without a game sends no game facts', async () => {

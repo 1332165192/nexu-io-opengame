@@ -119,6 +119,9 @@ const rawConfigSchema = z.object({
   MODEL_GATEWAY_MODE: z.enum(['opendesign', 'mock']).default('opendesign'),
   AMR_API_INTERNAL_URL: optionalUrl,
   OPENGAME_INTERNAL_API_TOKEN: optionalNonEmptyString.pipe(z.string().min(32).optional()),
+  // Pilot's confidential OAuth client: it refreshes each turn's OpenGame MCP tokens at `POST /oauth/token` (OPEND-6188).
+  PILOT_OAUTH_CLIENT_ID: optionalNonEmptyString.pipe(z.string().max(128).optional()),
+  PILOT_OAUTH_CLIENT_SECRET: optionalNonEmptyString.pipe(z.string().min(32).optional()),
   OPENDESIGN_API_URL: z.string().url().default('https://amr-api.open-design.ai'),
   OPENDESIGN_LINK_URL: z.string().url().default('https://amr-link.open-design.ai'),
   // OpenDesign web console that account/plan links open; non-production environments point at their own console.
@@ -189,6 +192,10 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
       throw new Error('AMR_API_INTERNAL_URL must be an HTTP(S) URL without credentials.');
     }
+  }
+
+  if (Boolean(config.PILOT_OAUTH_CLIENT_ID) !== Boolean(config.PILOT_OAUTH_CLIENT_SECRET)) {
+    throw new Error('INVALID_CONFIG: PILOT_OAUTH_CLIENT_ID and PILOT_OAUTH_CLIENT_SECRET must be set together.');
   }
 
   // Hard production safety latch: never allow dev auth bypass in production unless explicitly overridden.
