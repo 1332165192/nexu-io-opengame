@@ -7,6 +7,7 @@ import { maxGameBundleBytes } from './hosted-game-templates.ts';
 import { matchesPrismPublication, optionalPrismInternalOrigin, prismCatalogUrl, prismInternalOrigin, prismPublicOrigin } from './prism-publication.ts';
 import { withProcessLock } from './process-lock.ts';
 import { readProjectZip } from './project-zip.ts';
+import { detectRasterImageMime } from './raster-image-mime.ts';
 import { boundedMediaBody, mediaDigest } from './repository-media.ts';
 import { catalogLocale } from './template-locale.ts';
 import { RuntimeEnv } from './runtime-env.ts';
@@ -42,7 +43,8 @@ function parseFileDigest(rawUrl: string, allowedOrigins: Set<string>): string | 
   let parsed: URL;
   try { parsed = new URL(rawUrl); } catch { return undefined; }
   if (!allowedOrigins.has(parsed.origin) || parsed.username || parsed.password || parsed.search || parsed.hash) return undefined;
-  return /^\/files\/([a-f0-9]{64})$/.exec(parsed.pathname)?.[1];
+  const digest = /^\/files\/([a-f0-9]{64})$/.exec(parsed.pathname)?.[1];
+  return digest && rawUrl === `${parsed.origin}/files/${digest}` ? digest : undefined;
 }
 
 function legacyFileMatches(text: string, environment: string): Array<{ url: string; digest: string }> {
@@ -64,6 +66,37 @@ function parsePublication(body: Buffer, environment: string) {
     assert(page.pageId === 'templates.game' && Array.isArray(page.games), 'Invalid game catalog page');
   }
   return { pub, locale };
+}
+
+async function materializeCover(files: Map<string, Buffer>, reference: unknown, publishedUrl: string | undefined, environment: string, internalOrigin?: string) {
+  if (!reference && !publishedUrl) return reference;
+  assert(typeof reference === 'string', 'Invalid game cover');
+  const embedded = files.get(reference);
+  if (!publishedUrl) {
+    assert(embedded, 'Missing published game cover');
+    return reference;
+  }
+
+  const origins = allowedPublicFileOrigins(environment);
+  // Only legacy archives with their own cover file can pin an internal replacement.
+  if (embedded && internalOrigin) origins.add(internalOrigin);
+  const digest = parseFileDigest(publishedUrl, origins);
+  assert(digest, 'Invalid game cover');
+  if (embedded && mediaDigest(embedded) === digest) return reference;
+  if (!embedded) assert.equal(parseFileDigest(reference, origins), digest, 'Invalid game cover reference');
+
+  const cover = await download(publishedUrl, 20 * 1024 * 1024);
+  assert.equal(mediaDigest(cover), digest, 'Game cover integrity');
+  let name = reference;
+  if (!embedded) {
+    const mime = detectRasterImageMime(cover);
+    assert(mime, 'Invalid game cover format');
+    const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[mime];
+    name = `cover-${digest}.${extension}`;
+    assert(![...files.keys()].some(key => key.toLowerCase() === name), 'Game cover filename conflict');
+  }
+  files.set(name, cover);
+  return name;
 }
 
 async function materialize(card: Card, translations: Map<string, Card>, archiveCache: string, stage: string, environment: string) {
@@ -114,18 +147,8 @@ async function materialize(card: Card, translations: Map<string, Card>, archiveC
   const files = readProjectZip(bytes);
   const game = JSON.parse(files.get('game.json')?.toString() ?? 'null');
   assert(game?.id === card.id && files.has('index.html'), 'Invalid game archive');
+  game.cover = await materializeCover(files, game.cover, card.coverImageUrl, environment, origin);
   files.set('game.json', Buffer.from(JSON.stringify({ ...game, title: card.name, description: card.summary, controls: card.controls, i18n })));
-  if (card.coverImageUrl) {
-    const coverOrigins = allowedPublicFileOrigins(environment);
-    if (origin) coverOrigins.add(origin);
-    const coverHash = parseFileDigest(card.coverImageUrl, coverOrigins);
-    assert(coverHash && typeof game.cover === 'string' && files.has(game.cover), 'Invalid game cover');
-    if (mediaDigest(files.get(game.cover)!) !== coverHash) {
-      const cover = await download(card.coverImageUrl, 20 * 1024 * 1024, archiveTimeoutMs);
-      assert.equal(mediaDigest(cover), coverHash, 'Game cover integrity');
-      files.set(game.cover, cover);
-    }
-  }
   for (const [name, data] of files) {
     const target = path.join(stage, 'card', name);
     await mkdir(path.dirname(target), { recursive: true });

@@ -17,7 +17,7 @@ import {
 } from '../../shared/cocos-preview.ts';
 import { compareGameCatalogOrder, isListedGameTemplate, type GameCard, type GameCatalogIssue } from '../../shared/game-contract.ts';
 import { gameCardUrls, templateGalleryCard } from '../../shared/game-gallery.ts';
-import { GAME_CDN_ORIGINS } from '../../shared/game-preview-policy.ts';
+import { GAME_CDN_ORIGINS, gameScriptAndStylePolicy } from '../../shared/game-preview-policy.ts';
 import { HostedGameTemplates } from '../../shared/hosted-game-templates.ts';
 import { activePrismGameIds, getPrismGameRelease, withPinnedPrismGame } from '../../shared/prism-game-templates.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
@@ -921,8 +921,7 @@ export class GamePlayService {
       `sandbox allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals${sandbox}`,
       `default-src 'self' data: blob: ${playOrigins}`,
       `connect-src 'self' blob: data: ${playOrigins} ${GAME_CDN_ORIGINS}`,
-      `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${playOrigins} ${GAME_CDN_ORIGINS}`,
-      `style-src 'self' 'unsafe-inline' ${playOrigins}`,
+      gameScriptAndStylePolicy(playOrigins, isEntry),
       `img-src 'self' data: blob: ${playOrigins}`,
       `media-src 'self' data: blob: ${playOrigins}`,
       `font-src 'self' data: blob: ${playOrigins}`,

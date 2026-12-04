@@ -115,6 +115,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   assert.equal(cover.subarray(8, 12).toString(), 'WEBP');
   const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
   const channel = new URL('.', prismCatalogUrl('dev', resourceId));
+  const coverImageUrl = 'https://r.open-design.ai/files/' + mediaDigest(cover);
   const levelPath = 'assets/levels/rules.txt', imagePath = 'assets/art/cover.webp';
   const releases = ['A', 'B', 'withdrawn'].map((label, i) => {
     const id = `00000000-0000-4000-8000-00000000000${i + 1}`;
@@ -125,9 +126,9 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
       params: [{ id: label === 'A' ? 'tempo' : 'gravity', label: 'Speed', min: 1, max: 4, default: 1, step: 1 }],
       heroAsset: 'lead',
     };
-    const metadata = Buffer.from(JSON.stringify({ ...JSON.parse(manifest.toString()), remix }));
+    const metadata = Buffer.from(JSON.stringify({ ...JSON.parse(manifest.toString()), cover: coverImageUrl, remix }));
     const archive = zip([{ name: 'game.json', data: metadata }, { name: 'index.html', data: entry },
-      { name: 'cover.webp', data: cover }, { name: levelPath, data: rules }, { name: imagePath, data: cover }]);
+      { name: levelPath, data: rules }, { name: imagePath, data: cover }]);
     return { id, label, entry, rules, archive, main: new URL(`versions/${id}/main.json`, channel).href, source: `${internal}/files/${mediaDigest(archive)}` };
   });
   const [a, b, withdrawn] = releases;
@@ -148,11 +149,12 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     const url = new URL(input instanceof Request ? input.url : input);
     const identity = { resourceId, environment: 'dev', channel: 'default', publicationId: active.id };
     if (url.href === new URL('manifest.json', channel).href) return Response.json({ ...identity, mainUrl: active.main });
+    if (url.href === coverImageUrl) return new Response(new Uint8Array(cover));
     const packageFile = official.find(item => item.card.source === url.href);
     if (packageFile) return new Response(new Uint8Array(packageFile.archive));
     if (active.id === officialPin && url.href === active.main) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: official.map(item => item.card) } } });
     if (url.href === active.main) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: [
-      { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort the kaleidoscopic rings', source: active.source, isVisible: active !== withdrawn },
+      { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort the kaleidoscopic rings', source: active.source, coverImageUrl, isVisible: active !== withdrawn },
     ] } } });
     if (url.href === active.source) return new Response(new Uint8Array(active.archive));
     assert.equal(url.origin, new URL(config.APP_SHELF_URL).origin, 'unexpected outbound request');
@@ -256,6 +258,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   await request(game + '/remix', 409, { ...options, templatePublicationId: b.id });
   assert.deepEqual((await mine()).map((row: {id: string}) => row.id), [id]);
   assert.deepEqual(shelfRequests, ['POST /v1/projects 201']);
+  assert.deepEqual(await bytes(created.game.cover), cover);
 
   await t.test('guests can browse and play the public gallery while workspace reads and writes stay scoped', async () => {
     const prefix = '/cloud-api/games';
