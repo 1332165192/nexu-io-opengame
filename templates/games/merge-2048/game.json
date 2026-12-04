@@ -1,0 +1,79 @@
+{
+  "id": "merge-2048",
+  "title": "Merge 2048",
+  "description": "Merge 2048 is a numbers puzzle in the spirit of 2048. Combine matching tiles to create larger values, keep the board tidy, and work toward ever bigger numbers as you progress. Merging smartly before the grid fills is what keeps the game going.",
+  "genre": "casual",
+  "style": "minimal",
+  "setting": null,
+  "multiplayer": false,
+  "maxPlayers": 1,
+  "status": "published",
+  "cover": "https://r.open-design.ai/files/4c21032cb00247af14698d4ecb3e3ec0019bdef37951cd64a58bfc0d0cd796d0",
+  "entry": "index.html",
+  "controls": "Tap or swipe to play and follow the on-screen prompts.",
+  "plays": 0,
+  "likes": 0,
+  "dislikes": 0,
+  "createdAt": "2026-12-03T00:00:00.000Z",
+  "updatedAt": "2026-12-04T00:00:00.000Z",
+  "orientation": "portrait",
+  "genreId": "casual",
+  "tagIds": [
+    "format-2d",
+    "genre-casual",
+    "platform-douyin",
+    "platform-wechat"
+  ],
+  "i18n": {
+    "zh-CN": {
+      "title": "Merge 2048",
+      "description": "Merge 2048 is a numbers puzzle in the spirit of 2048. Combine matching tiles to create larger values, keep the board tidy, and work toward ever bigger numbers as you progress. Merging smartly before the grid fills is what keeps the game going.",
+      "controls": "点击/滑动操作，按游戏内提示游玩。"
+    },
+    "ja": {
+      "title": "マージ 2048",
+      "description": "Merge 2048は、2048の系譜を受け継ぐ数字パズル。同じ数字のタイルを合体させてより大きな数を作り、盤面を整えながらさらに巨大な数字を目指そう。グリッドが埋まる前に賢くマージすることが長く続けるコツです。",
+      "controls": "タップまたはスワイプで操作し、画面の案内に従ってプレイしてください。"
+    },
+    "ko": {
+      "title": "머지 2048",
+      "description": "Merge 2048은 2048의 재미를 계승한 숫자 퍼즐입니다. 같은 숫자의 타일을 합쳐 더 큰 값을 만들고, 보드를 깔끔하게 정리하며 점점 더 높은 숫자에 도전하세요. 격자판이 꽉 차기 전에 영리하게 병합하는 것이 오래 버티는 비결입니다.",
+      "controls": "탭하거나 스와이프하여 조작하고, 화면의 안내에 따라 플레이하세요."
+    },
+    "de": {
+      "title": "Merge 2048",
+      "description": "Merge 2048 ist ein Zahlenpuzzle im Geiste von 2048. Kombiniere gleiche Kacheln zu größeren Werten, halte das Spielfeld übersichtlich und arbeite dich Schritt für Schritt zu immer höheren Zahlen vor. Kluges Verschmelzen, bevor sich das Raster füllt, hält die Runde am Laufen.",
+      "controls": "Tippe oder wische zum Spielen und folge den Anweisungen auf dem Bildschirm."
+    },
+    "fr": {
+      "title": "Merge 2048",
+      "description": "Merge 2048 est un jeu de réflexion numérique dans l'esprit de 2048. Combinez des tuiles identiques pour obtenir des valeurs plus élevées, gardez le plateau bien ordonné et visez des nombres toujours plus grands. Fusionner intelligemment avant que la grille ne se remplisse est la clé pour durer.",
+      "controls": "Touchez ou glissez pour jouer et suivez les instructions à l'écran."
+    },
+    "ru": {
+      "title": "Слияние 2048",
+      "description": "Merge 2048 — числовая головоломка в духе 2048. Объединяйте одинаковые плитки, чтобы получать всё большие значения, поддерживайте порядок на поле и стремитесь к новым рекордам. Грамотные слияния до того, как сетка заполнится, позволят играть дальше и дальше.",
+      "controls": "Нажимайте или проводите пальцем по экрану и следуйте внутриигровым подсказкам."
+    },
+    "es": {
+      "title": "Fusión 2048",
+      "description": "Merge 2048 es un rompecabezas numérico heredero del clásico 2048. Combina fichas iguales para crear valores más altos, mantén el tablero ordenado y alcanza cifras cada vez mayores. Fusionar con astucia antes de que se llene la cuadrícula es lo que te mantiene en partida.",
+      "controls": "Toca o desliza para jugar y sigue las indicaciones en pantalla."
+    },
+    "pt-br": {
+      "title": "Fusão 2048",
+      "description": "Merge 2048 é um quebra-cabeça numérico no espírito de 2048. Combine peças iguais para gerar valores maiores, mantenha o tabuleiro organizado e alcance números cada vez mais altos. Fundir com inteligência antes que a grade encha é o segredo para continuar jogando.",
+      "controls": "Toque ou deslize para jogar e siga as instruções na tela."
+    },
+    "it": {
+      "title": "Merge 2048",
+      "description": "Merge 2048 è un rompicapo numerico nello spirito di 2048. Combina tessere uguali per ottenere valori più alti, mantieni ordinata la griglia e punta a numeri sempre più grandi. Fondere con astuzia prima che la griglia si riempia è il segreto per andare avanti.",
+      "controls": "Tocca o scorri per giocare e segui le indicazioni sullo schermo."
+    },
+    "tr": {
+      "title": "Birleştir 2048",
+      "description": "Merge 2048, 2048 ruhunu taşıyan bir sayı bulmacasıdır. Daha büyük değerler elde etmek için eşleşen taşları birleştirin, tahtayı düzenli tutun ve ilerledikçe daha yüksek sayılara ulaşın. Izgara dolmadan önce akıllıca birleştirme yapmak oyuna devam etmenin anahtarıdır.",
+      "controls": "Oynamak için dokunun veya kaydırın ve ekrandaki yönergeleri takip edin."
+    }
+  }
+}

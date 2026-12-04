@@ -1,0 +1,79 @@
+{
+  "id": "memory-match",
+  "title": "Memory Match",
+  "description": "Memory Match is a puzzle game that hands you a set of pieces and one goal: clear every level. Look at what is available, figure out how the pieces and rules fit together, and make the right moves to complete the board and advance. New challenges keep the puzzle fresh as you go.",
+  "genre": "casual",
+  "style": "minimal",
+  "setting": null,
+  "multiplayer": false,
+  "maxPlayers": 1,
+  "status": "published",
+  "cover": "https://r.open-design.ai/files/cc6702608e3b60153718c9d5cb6f3c33cac988a6df44f5e3a16efc7e6ecf02db",
+  "entry": "index.html",
+  "controls": "Tap or swipe to play and follow the on-screen prompts.",
+  "plays": 0,
+  "likes": 0,
+  "dislikes": 0,
+  "createdAt": "2026-12-03T00:00:00.000Z",
+  "updatedAt": "2026-12-04T00:00:00.000Z",
+  "orientation": "portrait",
+  "genreId": "casual",
+  "tagIds": [
+    "format-2d",
+    "genre-casual",
+    "platform-douyin",
+    "platform-wechat"
+  ],
+  "i18n": {
+    "zh-CN": {
+      "title": "Memory Match",
+      "description": "Memory Match is a puzzle game that hands you a set of pieces and one goal: clear every level. Look at what is available, figure out how the pieces and rules fit together, and make the right moves to complete the board and advance. New challenges keep the puzzle fresh as you go.",
+      "controls": "点击/滑动操作，按游戏内提示游玩。"
+    },
+    "ja": {
+      "title": "メモリーマッチ",
+      "description": "Memory Matchは、用意されたピースを使って全ステージのクリアを目指すパズルゲーム。盤面の状況とルールを見極め、正しい手順でボードを片づけて次のステージへ進もう。新たな仕掛けがパズルを毎回新鮮に保ちます。",
+      "controls": "タップまたはスワイプで操作し、画面の案内に従ってプレイしてください。"
+    },
+    "ko": {
+      "title": "메모리 매치",
+      "description": "Memory Match는 주어진 조각들과 단 하나의 목표, 즉 모든 레벨 클리어를 향해 나아가는 퍼즐 게임입니다. 눈앞에 놓인 조각과 규칙이 어떻게 맞물리는지 파악하고 알맞은 수로 보드를 완성해 다음 단계로 넘어가세요. 새로운 도전 과제가 매번 색다른 재미를 선사합니다.",
+      "controls": "탭하거나 스와이프하여 조작하고, 화면의 안내에 따라 플레이하세요."
+    },
+    "de": {
+      "title": "Memory Match",
+      "description": "Memory Match ist ein Puzzlespiel mit einem klaren Ziel: Jedes Level komplett abräumen. Schau dir die verfügbaren Spielsteine an, durchschaue die Regeln und mache die richtigen Züge, um das Spielfeld zu lösen. Immer neue Herausforderungen halten die Rätsel frisch.",
+      "controls": "Tippe oder wische zum Spielen und folge den Anweisungen auf dem Bildschirm."
+    },
+    "fr": {
+      "title": "Memory Match",
+      "description": "Memory Match est un jeu de réflexion avec un seul objectif : vider chaque niveau. Observez les pièces disponibles, comprenez comment elles s'assemblent selon les règles et effectuez les bons coups pour compléter le plateau. De nouveaux défis renouvellent sans cesse le casse-tête.",
+      "controls": "Touchez ou glissez pour jouer et suivez les instructions à l'écran."
+    },
+    "ru": {
+      "title": "Найди пару",
+      "description": "Memory Match — головоломка с набором фишек и одной главной задачей: очистить каждый уровень. Изучите доступные элементы, разберитесь, как сочетаются правила и детали, и делайте верные ходы, чтобы закрыть поле и двигаться дальше. Новые испытания не дадут заскучать.",
+      "controls": "Нажимайте или проводите пальцем по экрану и следуйте внутриигровым подсказкам."
+    },
+    "es": {
+      "title": "Emparejar Memoria",
+      "description": "Memory Match es un rompecabezas que te da un conjunto de piezas y un único objetivo: superar cada nivel. Observa lo que tienes disponible, descubre cómo encajan las piezas y las reglas, y realiza los movimientos adecuados para completar el tablero. Los nuevos retos mantienen el desafío siempre fresco.",
+      "controls": "Toca o desliza para jugar y sigue las indicaciones en pantalla."
+    },
+    "pt-br": {
+      "title": "Jogo da Memória",
+      "description": "Memory Match é um quebra-cabeça que entrega um conjunto de peças e um só objetivo: limpar cada fase. Analise o que está disponível, entenda como as peças e regras se encaixam e faça os movimentos certos para completar o tabuleiro e avançar. Novos desafios mantêm o jogo sempre empolgante.",
+      "controls": "Toque ou deslize para jogar e siga as instruções na tela."
+    },
+    "it": {
+      "title": "Memory Match",
+      "description": "Memory Match è un rompicapo che ti affida una serie di tessere e un unico obiettivo: completare ogni livello. Osserva ciò che hai a disposizione, scopri come si incastrano pezzi e regole e fai le mosse giuste per chiudere la plancia. Nuove sfide mantengono sempre vivo il divertimento.",
+      "controls": "Tocca o scorri per giocare e segui le indicazioni sullo schermo."
+    },
+    "tr": {
+      "title": "Hafıza Eşleştirme",
+      "description": "Memory Match, size bir dizi parça ve tek bir hedef sunan bir bulmaca oyunudur: her seviyeyi temizlemek. Eldeki parçalara bakın, kuralların nasıl işlediğini çözün ve tahtayı tamamlayıp ilerlemek için doğru hamleleri yapın. Yeni zorluklar bulmacayı her aşamada taze tutar.",
+      "controls": "Oynamak için dokunun veya kaydırın ve ekrandaki yönergeleri takip edin."
+    }
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "id": "checkers",
+  "title": "Checkers",
+  "description": "Checkers is a turn-based board game where players move pieces diagonally, jump to capture opponents, and crown kings to win.",
+  "genre": "casual",
+  "style": "minimal",
+  "setting": null,
+  "multiplayer": false,
+  "maxPlayers": 1,
+  "status": "published",
+  "cover": "https://r.open-design.ai/files/0e8471482ac1e787c3bd902024818e3a171104fc85aa11d6ed04c3a00497ccf0",
+  "entry": "index.html",
+  "controls": "Click or tap to select a piece and choose a move, following the in-game prompts.",
+  "plays": 0,
+  "likes": 0,
+  "dislikes": 0,
+  "createdAt": "2026-12-03T00:00:00.000Z",
+  "updatedAt": "2026-12-04T00:00:00.000Z",
+  "orientation": "portrait",
+  "genreId": "casual",
+  "tagIds": [
+    "format-2d",
+    "genre-casual",
+    "platform-douyin",
+    "platform-wechat"
+  ],
+  "i18n": {
+    "zh-CN": {
+      "title": "Checkers",
+      "description": "Checkers is a turn-based board game where players move pieces diagonally, jump to capture opponents, and crown kings to win.",
+      "controls": "点击/滑动操作，按游戏内提示游玩。"
+    },
+    "ja": {
+      "title": "チェッカー",
+      "description": "斜めに駒を進め、相手の駒を飛び越えて取り合い、キングに昇格させて勝利を目指す定番ターン制ボードゲームです。",
+      "controls": "クリックまたはタップで駒と移動先を選び、画面の案内に従ってプレイします。"
+    },
+    "ko": {
+      "title": "체커",
+      "description": "말을 대각선으로 이동해 상대 말을 뛰어넘어 잡고, 킹으로 승격시켜 승리를 겨루는 클래식 턴제 보드 게임입니다.",
+      "controls": "클릭 또는 터치로 말을 움직이고, 게임 내 안내에 따라 플레이하세요."
+    },
+    "de": {
+      "title": "Dame",
+      "description": "Das klassische rundenbasierte Brettspiel: Ziehe diagonal, überspringe gegnerische Steine, um sie zu schlagen, und wandle deine Steine in Damen um, um zu gewinnen.",
+      "controls": "Zum Auswählen und Ziehen der Steine klicken oder wischen und den Spielhinweisen folgen."
+    },
+    "fr": {
+      "title": "Jeu de Dames",
+      "description": "Le grand classique du jeu de plateau au tour par tour : déplacez vos pions en diagonale, sautez par-dessus ceux de l'adversaire pour les capturer et couronnez vos dames pour l'emporter.",
+      "controls": "Cliquez ou glissez pour déplacer vos pions et suivez les indications à l'écran."
+    },
+    "ru": {
+      "title": "Шашки",
+      "description": "Классическая пошаговая настольная игра: двигайте шашки по диагонали, перепрыгивайте фишки соперника, чтобы их сбить, и проводите свои в дамки ради победы.",
+      "controls": "Нажимайте или проводите по экрану для выбора и хода шашки; следуйте подсказкам в игре."
+    },
+    "es": {
+      "title": "Damas",
+      "description": "Clásico juego de mesa por turnos en el que mueves tus fichas en diagonal, saltas para capturar las del rival y coronas damas para alzarte con la victoria.",
+      "controls": "Haz clic o desliza para mover tus fichas y sigue las indicaciones en pantalla."
+    },
+    "pt-br": {
+      "title": "Damas",
+      "description": "Um jogo de tabuleiro clássico em turnos onde você move suas peças na diagonal, salta para capturar as do oponente e coroa damas para vencer.",
+      "controls": "Clique ou deslize para mover as peças e siga as instruções na tela."
+    },
+    "it": {
+      "title": "Dama",
+      "description": "Il classico gioco da tavolo a turni in cui muovi le pedine in diagonale, salti per catturare i pezzi avversari e promuovi i tuoi a dama per vincere.",
+      "controls": "Clicca o trascina per muovere le pedine e segui le istruzioni nel gioco."
+    },
+    "tr": {
+      "title": "Dama",
+      "description": "Taşlarını çapraz hareket ettirdiğin, rakip taşların üzerinden atlayarak onları aldığın ve taşlarını dama yaparak galibiyete ulaştığın sıra tabanlı klasik masa oyunu.",
+      "controls": "Taşları seçip hareket ettirmek için tıkla veya kaydır, oyun içi yönlendirmeleri takip et."
+    }
+  }
+}

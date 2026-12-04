@@ -1,0 +1,79 @@
+{
+  "id": "ball-vs-block",
+  "title": "Ball vs Block",
+  "description": "Bounce the ball to clear blocks and score. Tap or swipe to play.",
+  "genre": "casual",
+  "style": "minimal",
+  "setting": null,
+  "multiplayer": false,
+  "maxPlayers": 1,
+  "status": "published",
+  "cover": "https://r.open-design.ai/files/48bb4ea5c113ea097d5409e07afc1cc12786fee39285cc0df3f0d93551e3171f",
+  "entry": "index.html",
+  "controls": "Tap, swipe or use arrow keys. Follow the in-game hints.",
+  "plays": 0,
+  "likes": 0,
+  "dislikes": 0,
+  "createdAt": "2026-12-03T00:00:00.000Z",
+  "updatedAt": "2026-12-04T00:00:00.000Z",
+  "orientation": "landscape",
+  "genreId": "arcade",
+  "tagIds": [
+    "format-2d",
+    "genre-arcade",
+    "platform-douyin",
+    "platform-wechat"
+  ],
+  "i18n": {
+    "zh-CN": {
+      "title": "球球撞方块",
+      "description": "Bounce the ball to clear blocks and score. 点击/滑动操作，按游戏内提示游玩。",
+      "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
+    },
+    "ja": {
+      "title": "ボール vs ブロック",
+      "description": "ボールを跳ね返してブロックを消し、ハイスコアを目指そう。タップまたはスワイプでプレイ。",
+      "controls": "タップ、スワイプ、または矢印キーで操作します。ゲーム内の案内に従ってプレイしてください。"
+    },
+    "ko": {
+      "title": "볼 vs 블록",
+      "description": "공을 튕겨 블록을 부수고 점수를 올리세요. 탭하거나 스와이프하여 플레이하세요.",
+      "controls": "탭, 스와이프 또는 방향키로 조작하세요. 게임 내 안내에 따라 플레이하세요."
+    },
+    "de": {
+      "title": "Ball vs Block",
+      "description": "Lass den Ball abprallen, um Blöcke zu zerstören und Punkte zu sammeln. Zum Spielen tippen oder wischen.",
+      "controls": "Tippen, wischen oder Pfeiltasten nutzen. Den Hinweisen im Spiel folgen."
+    },
+    "fr": {
+      "title": "Ball vs Block",
+      "description": "Faites rebondir la balle pour détruire les blocs et marquer des points. Touchez ou glissez pour jouer.",
+      "controls": "Touchez, glissez ou utilisez les flèches du clavier. Suivez les indications à l'écran."
+    },
+    "ru": {
+      "title": "Шар против блоков",
+      "description": "Отбивайте мяч, чтобы разбивать блоки и набирать очки. Нажимайте или смахивайте, чтобы играть.",
+      "controls": "Нажимайте, смахивайте или используйте клавиши со стрелками. Следуйте подсказкам в игре."
+    },
+    "es": {
+      "title": "Ball vs Block",
+      "description": "Haz rebotar la pelota para destruir bloques y sumar puntos. Toca o desliza para jugar.",
+      "controls": "Toca, desliza o usa las flechas del teclado. Sigue las indicaciones del juego."
+    },
+    "pt-br": {
+      "title": "Ball vs Block",
+      "description": "Rebata a bola para destruir blocos e marcar pontos. Toque ou deslize para jogar.",
+      "controls": "Toque, deslize ou use as setas do teclado. Siga as instruções na tela."
+    },
+    "it": {
+      "title": "Ball vs Block",
+      "description": "Fai rimbalzare la pallina per eliminare i blocchi e fare punti. Tocca o scorri per giocare.",
+      "controls": "Tocca, scorri o usa i tasti freccia. Segui i suggerimenti sullo schermo."
+    },
+    "tr": {
+      "title": "Ball vs Block",
+      "description": "Blokları temizlemek ve puan toplamak için topu sektirin. Oynamak için dokunun veya kaydırın.",
+      "controls": "Dokunun, kaydırın veya ok tuşlarını kullanın. Oyun içi ipuçlarını takip edin."
+    }
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "id": "chess",
+  "title": "Chess",
+  "description": "Chess is a turn-based strategy board game where two players move kings, queens, rooks, bishops, knights, and pawns on an 8x8 board to checkmate the opposing king.",
+  "genre": "casual",
+  "style": "minimal",
+  "setting": null,
+  "multiplayer": false,
+  "maxPlayers": 1,
+  "status": "published",
+  "cover": "https://r.open-design.ai/files/99a23edcb54407b76a699bdc1f7d7c03f1df8a295a0c40bde9388d5785fe79dd",
+  "entry": "index.html",
+  "controls": "Click or tap to select a piece and choose a destination square, following the in-game prompts.",
+  "plays": 0,
+  "likes": 0,
+  "dislikes": 0,
+  "createdAt": "2026-12-03T00:00:00.000Z",
+  "updatedAt": "2026-12-04T00:00:00.000Z",
+  "orientation": "portrait",
+  "genreId": "casual",
+  "tagIds": [
+    "format-2d",
+    "genre-casual",
+    "platform-douyin",
+    "platform-wechat"
+  ],
+  "i18n": {
+    "zh-CN": {
+      "title": "Chess",
+      "description": "Chess is a turn-based strategy board game where two players move kings, queens, rooks, bishops, knights, and pawns on an 8x8 board to checkmate the opposing king.",
+      "controls": "点击/滑动操作，按游戏内提示游玩。"
+    },
+    "ja": {
+      "title": "チェス",
+      "description": "8×8の盤面上でキング・クイーン・ルーク・ビショップ・ナイト・ポーンを操り、相手のキングを詰み（チェックメイト）へと追い込む戦略ボードゲームです。",
+      "controls": "クリックまたはタップで駒と移動先を選び、画面の案内に従ってプレイします。"
+    },
+    "ko": {
+      "title": "체스",
+      "description": "8x8 보드 위에서 킹, 퀸, 룩, 비숍, 나이트, 폰을 전략적으로 움직여 상대 킹을 체크메이트로 몰아넣는 턴제 전략 보드 게임입니다.",
+      "controls": "클릭 또는 터치로 말과 이동 칸을 선택하고, 게임 내 안내에 따라 플레이하세요."
+    },
+    "de": {
+      "title": "Schach",
+      "description": "Das zeitlose Strategiespiel auf dem 8×8-Brett: Bewege König, Dame, Turm, Läufer, Springer und Bauern taktisch klug und setze den gegnerischen König schachmatt.",
+      "controls": "Zum Auswählen und Ziehen der Figuren klicken oder tippen und den Hinweisen im Spiel folgen."
+    },
+    "fr": {
+      "title": "Échecs",
+      "description": "Le jeu de stratégie au tour par tour sur échiquier 8×8 : menez roi, dame, tours, fous, cavaliers et pions pour mettre le roi adverse échec et mat.",
+      "controls": "Cliquez ou touchez une pièce puis sa case de destination, en suivant les indications à l'écran."
+    },
+    "ru": {
+      "title": "Шахматы",
+      "description": "Пошаговая стратегическая игра на доске 8×8: управляйте королём, ферзём, ладьями, слонами, конями и пешками, чтобы поставить мат королю соперника.",
+      "controls": "Нажимайте на фигуру и нужную клетку для хода; следуйте подсказкам в игре."
+    },
+    "es": {
+      "title": "Ajedrez",
+      "description": "El clásico juego de estrategia por turnos en un tablero de 8×8: mueve reyes, damas, torres, alfiles, caballos y peones para dar jaque mate al rey rival.",
+      "controls": "Haz clic o toca para seleccionar una pieza y su casilla de destino, siguiendo las indicaciones."
+    },
+    "pt-br": {
+      "title": "Xadrez",
+      "description": "Um jogo de estratégia em turnos no tabuleiro 8x8 onde você comanda rei, dama, torres, bispos, cavalos e peões para dar xeque-mate no rei adversário.",
+      "controls": "Clique ou toque para selecionar uma peça e escolher a casa de destino."
+    },
+    "it": {
+      "title": "Scacchi",
+      "description": "Il classico gioco di strategia a turni su scacchiera 8×8: muovi re, regina, torri, alfieri, cavalli e pedoni per dare scacco matto al re avversario.",
+      "controls": "Clicca o tocca un pezzo e poi la casella di arrivo, seguendo le istruzioni a schermo."
+    },
+    "tr": {
+      "title": "Satranç",
+      "description": "8x8 tahta üzerinde şah, vezir, kale, fil, at ve piyonları yöneterek rakip şahı mat etmeye çalıştığın sıra tabanlı klasik strateji oyunu.",
+      "controls": "Taşı ve gideceği kareyi seçmek için tıkla veya dokun, oyun içi yönlendirmeleri izle."
+    }
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "id": "farm-match-sg",
+  "title": "Farm Match",
+  "description": "Farm Match is a memory game set on a cheerful farm. The board hides pairs of cards decorated with farm animals, and each turn you flip two in search of the twins among cows, chickens and pigs. Match every pair to clear the level with as few moves as possible.",
+  "genre": "casual",
+  "style": "minimal",
+  "setting": null,
+  "multiplayer": false,
+  "maxPlayers": 1,
+  "status": "published",
+  "cover": "https://r.open-design.ai/files/79d3f10c321f67e9c68e8d9764556186b31a1cc4d2164f2f5ffdd68e35bb7c58",
+  "entry": "index.html",
+  "controls": "Tap, click, or swipe to play and follow the in-game prompts.",
+  "plays": 0,
+  "likes": 0,
+  "dislikes": 0,
+  "createdAt": "2026-12-03T00:00:00.000Z",
+  "updatedAt": "2026-12-04T00:00:00.000Z",
+  "orientation": "portrait",
+  "genreId": "casual",
+  "tagIds": [
+    "format-2d",
+    "genre-casual",
+    "platform-douyin",
+    "platform-wechat"
+  ],
+  "i18n": {
+    "zh-CN": {
+      "title": "Farm Match",
+      "description": "Farm Match is a memory game set on a cheerful farm. The board hides pairs of cards decorated with farm animals, and each turn you flip two in search of the twins among cows, chickens and pigs. Match every pair to clear the level with as few moves as possible.",
+      "controls": "点击/滑动操作，按游戏内提示游玩。"
+    },
+    "ja": {
+      "title": "ファームマッチ",
+      "description": "にぎやかな農場が舞台の神経衰弱パズル！ウシやニワトリ、ブタが描かれた裏向きのカードから毎ターン2枚めくって同じ動物のペアを見つけよう。できるだけ少ない手数ですべてのペアを揃えてステージクリアを目指せ。",
+      "controls": "タップ・クリック・スワイプで操作し、ゲーム内の案内に従ってプレイしてください。"
+    },
+    "ko": {
+      "title": "팜 매치",
+      "description": "유쾌한 농장을 배경으로 한 메모리 카드 짝 맞추기 게임입니다. 젖소, 닭, 돼지 등 귀여운 농장 동물 그림이 그려진 카드 중 매 턴 두 장씩 뒤집어 짝을 찾으세요. 최소한의 이동 횟수로 모든 쌍을 맞추면 스테이지를 클리어할 수 있습니다.",
+      "controls": "탭, 클릭 또는 스와이프로 조작하고 게임 내 안내에 따라 플레이하세요."
+    },
+    "de": {
+      "title": "Bauernhof-Memory",
+      "description": "Farm Match ist ein fröhliches Memory-Spiel auf dem Bauernhof. Auf dem Spielfeld verstecken sich Kartenpaare mit Kühen, Hühnern und Schweinen. Decke pro Zug zwei Karten auf und finde alle Zwillinge in möglichst wenigen Zügen.",
+      "controls": "Zum Spielen tippen, klicken oder wischen und den Anweisungen im Spiel folgen."
+    },
+    "fr": {
+      "title": "Farm Match",
+      "description": "Farm Match est un jeu de mémoire joyeux à la ferme. Le plateau cache des paires de cartes ornées de vaches, poules et cochons. Retournez-en deux à chaque tour pour retrouver tous les duos en un minimum de coups.",
+      "controls": "Touchez, cliquez ou glissez pour jouer et suivez les instructions à l'écran."
+    },
+    "ru": {
+      "title": "Фермерские пары",
+      "description": "Весёлая игра на память в антураже уютной фермы. На поле скрыты парные карточки с коровами, курицами и поросятами: открывайте по две за ход и найдите все пары за минимальное число ходов.",
+      "controls": "Нажимайте, кликайте или смахивайте для управления и следуйте подсказкам в игре."
+    },
+    "es": {
+      "title": "Parejas en la Granja",
+      "description": "Farm Match es un alegre juego de memoria ambientado en una granja. El tablero oculta parejas de cartas con vacas, gallinas y cerdos; dale la vuelta a dos en cada turno hasta emparejarlas todas en el menor número de movimientos posible.",
+      "controls": "Toca, haz clic o desliza para jugar y sigue las indicaciones en pantalla."
+    },
+    "pt-br": {
+      "title": "Combinação na Fazenda",
+      "description": "Farm Match é um alegre jogo da memória ambientado em uma fazenda. O tabuleiro esconde pares de cartas com vacas, galinhas e porcos: vire duas por turno até combinar todos os pares com o menor número de jogadas.",
+      "controls": "Toque, clique ou deslize para jogar e siga as instruções na tela."
+    },
+    "it": {
+      "title": "Abbinamenti in Fattoria",
+      "description": "Farm Match è un allegro gioco di memoria ambientato in una fattoria. Il tabellone nasconde coppie di carte con mucche, galline e maiali: girane due a ogni turno per trovare tutti i doppioni con il minor numero di mosse possibile.",
+      "controls": "Tocca, clicca o scorri per giocare e segui le istruzioni sullo schermo."
+    },
+    "tr": {
+      "title": "Çiftlik Eşleştirme",
+      "description": "Neşeli bir çiftlikte geçen hafıza oyunu. İnek, tavuk ve domuz resimli gizli kartlardan her turda ikisini çevirerek eşlerini bulun ve en az hamlede tüm çiftleri eşleştirip bölümü tamamlayın.",
+      "controls": "Oynamak için dokunun, tıklayın veya kaydırın ve oyun içi yönergeleri izleyin."
+    }
+  }
+}

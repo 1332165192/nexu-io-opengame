@@ -1,0 +1,79 @@
+{
+  "id": "stack-fall-xsv",
+  "title": "Stack Fall Xsv",
+  "description": "Stack Fall is a casual physics game where you drop a ball onto a tower and destroy its floors by striking the correctly colored blocks. Read the color at the bottom of the stack and aim precisely, because a wrong hit makes the ball shatter and ends the attempt. Clear every floor to beat each level.",
+  "genre": "casual",
+  "style": "minimal",
+  "setting": null,
+  "multiplayer": false,
+  "maxPlayers": 1,
+  "status": "published",
+  "cover": "https://r.open-design.ai/files/3fe73ad2a1574365389d3992b8998881fcc59f17dbd740ef0065801056c60385",
+  "entry": "index.html",
+  "controls": "Tap or swipe to aim the drop and follow on-screen prompts.",
+  "plays": 0,
+  "likes": 0,
+  "dislikes": 0,
+  "createdAt": "2026-12-03T00:00:00.000Z",
+  "updatedAt": "2026-12-04T00:00:00.000Z",
+  "orientation": "portrait",
+  "genreId": "casual",
+  "tagIds": [
+    "format-2d",
+    "genre-casual",
+    "platform-douyin",
+    "platform-wechat"
+  ],
+  "i18n": {
+    "zh-CN": {
+      "title": "Stack Fall Xsv",
+      "description": "Stack Fall is a casual physics game where you drop a ball onto a tower and destroy its floors by striking the correctly colored blocks. Read the color at the bottom of the stack and aim precisely, because a wrong hit makes the ball shatter and ends the attempt. Clear every floor to beat each level.",
+      "controls": "点击/滑动操作，按游戏内提示游玩。"
+    },
+    "ja": {
+      "title": "スタック・フォール Xsv",
+      "description": "『スタック・フォール』は、タワーの上にボールを落とし、正しい色のブロックに当ててフロアを破壊していくカジュアル物理ゲームです。スタックの底に表示された色をよく見て正確に狙いましょう。間違った色に当たるとボールが砕けて失敗になります。すべてのフロアを壊してステージクリアを目指してください。",
+      "controls": "タップまたはスワイプで狙いを定め、画面の案内に従ってプレイします。"
+    },
+    "ko": {
+      "title": "스택 폴 Xsv",
+      "description": "스택 폴은 타워 위로 공을 떨어뜨려 같은 색상의 블록을 맞혀 층을 부수는 캐주얼 물리 게임입니다. 스택 아래쪽의 색상을 확인하고 정확히 조준하세요. 잘못된 색에 부딪히면 공이 산산조각 나며 도전이 끝납니다. 모든 층을 깨고 각 레벨을 클리어하세요.",
+      "controls": "터치하거나 스와이프해 조작하며 화면 안내에 따라 플레이합니다."
+    },
+    "de": {
+      "title": "Stack Fall Xsv",
+      "description": "Stack Fall ist ein lockeres Physikspiel, bei dem du eine Kugel auf einen Turm fallen lässt und Ebenen zerstörst, indem du die farblich passenden Blöcke triffst. Achte genau auf die Farbe am unteren Rand des Stapels und ziele präzise, denn ein falscher Treffer lässt die Kugel zerspringen. Räume alle Ebenen ab, um jedes Level zu schaffen.",
+      "controls": "Zum Spielen tippen oder wischen und den Anweisungen auf dem Bildschirm folgen."
+    },
+    "fr": {
+      "title": "Stack Fall Xsv",
+      "description": "Stack Fall est un jeu de physique décontracté où vous faites tomber une balle sur une tour pour en détruire les étages en visant les blocs de la bonne couleur. Observez la couleur en bas de la pile et visez juste, car une mauvaise touche brise la balle et met fin à l'essai. Détruisez tous les étages pour gagner.",
+      "controls": "Touchez ou glissez pour jouer et suivez les indications à l'écran."
+    },
+    "ru": {
+      "title": "Stack Fall Xsv",
+      "description": "Stack Fall — казуальная физическая игра, в которой вы сбрасываете шар на башню и разрушаете этажи, попадая в блоки нужного цвета. Следите за цветом в нижней части стопки и цельтесь точно: неверный удар разобьёт шар и завершит попытку. Уничтожьте все этажи, чтобы пройти уровень.",
+      "controls": "Нажимайте или проводите по экрану и следуйте игровым подсказкам."
+    },
+    "es": {
+      "title": "Stack Fall Xsv",
+      "description": "Stack Fall es un juego casual de física donde dejas caer una bola sobre una torre para destruir sus pisos golpeando los bloques del color correcto. Fíjate en el color de la parte inferior y apunta con precisión, ya que un golpe equivocado rompe la bola y termina el intento. Limpia cada piso para superar el nivel.",
+      "controls": "Toca o desliza para jugar y sigue las indicaciones en pantalla."
+    },
+    "pt-br": {
+      "title": "Stack Fall Xsv",
+      "description": "Stack Fall é um jogo casual de física em que você derruba uma bola sobre uma torre e destrói seus andares acertando os blocos da cor certa. Observe a cor na base da pilha e mire com precisão, pois um erro estilhaça a bola e encerra a tentativa. Limpe todos os andares para vencer cada fase.",
+      "controls": "Toque ou deslize para jogar e siga as instruções na tela."
+    },
+    "it": {
+      "title": "Stack Fall Xsv",
+      "description": "Stack Fall è un gioco casual di fisica in cui fai cadere una pallina su una torre distruggendone i piani colpendo i blocchi del colore giusto. Controlla il colore alla base della pila e mira con precisione, perché un colpo sbagliato manda in frantumi la pallina. Elimina tutti i piani per superare ogni livello.",
+      "controls": "Tocca o scorri per giocare e segui le indicazioni sullo schermo."
+    },
+    "tr": {
+      "title": "Stack Fall Xsv",
+      "description": "Stack Fall, doğru renkteki bloklara vurarak kule katlarını parçaladığınız rahat bir fizik oyunudur. Yığının altındaki rengi takip edin ve dikkatli nişan alın; yanlış bir vuruş topu parçalar ve denemeyi bitirir. Her bölümü geçmek için tüm katları temizleyin.",
+      "controls": "Oynamak için dokunun veya kaydırın ve ekrandaki yönergeleri izleyin."
+    }
+  }
+}

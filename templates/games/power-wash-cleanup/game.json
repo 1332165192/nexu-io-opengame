@@ -1,0 +1,79 @@
+{
+  "id": "power-wash-cleanup",
+  "title": "Power Wash Cleanup",
+  "description": "Power Wash Cleanup, a playable HTML5 game template.",
+  "genre": "casual",
+  "style": "minimal",
+  "setting": null,
+  "multiplayer": false,
+  "maxPlayers": 1,
+  "status": "published",
+  "cover": "https://r.open-design.ai/files/a3b20715b18f15891f931659d6c5352eab8df8508b7c794c3cbf948af330a11e",
+  "entry": "index.html",
+  "controls": "Tap or drag to spray and clean; follow on-screen prompts.",
+  "plays": 0,
+  "likes": 0,
+  "dislikes": 0,
+  "createdAt": "2026-12-03T00:00:00.000Z",
+  "updatedAt": "2026-12-04T00:00:00.000Z",
+  "orientation": "landscape",
+  "genreId": "casual",
+  "tagIds": [
+    "format-2d",
+    "genre-casual",
+    "platform-douyin",
+    "platform-wechat"
+  ],
+  "i18n": {
+    "zh-CN": {
+      "title": "Power Wash Cleanup",
+      "description": "Power Wash Cleanup，可直接试玩的 HTML5 游戏模板。",
+      "controls": "点击/滑动操作，按游戏内提示游玩。"
+    },
+    "ja": {
+      "title": "パワーウォッシュ・クリーンアップ",
+      "description": "そのまま気軽に遊べる、プレイ可能なHTML5高圧洗浄クリーンアップゲームテンプレートです。",
+      "controls": "タップまたはスワイプで操作し、画面の案内に従ってプレイします。"
+    },
+    "ko": {
+      "title": "파워 워시 클린업",
+      "description": "바로 플레이해 볼 수 있는 HTML5 고압 세척 청소 게임 템플릿입니다.",
+      "controls": "터치하거나 스와이프해 조작하며 화면 안내에 따라 플레이합니다."
+    },
+    "de": {
+      "title": "Power Wash Cleanup",
+      "description": "Power Wash Cleanup, eine direkt spielbare HTML5-Spielvorlage.",
+      "controls": "Zum Spielen tippen oder wischen und den Hinweisen auf dem Bildschirm folgen."
+    },
+    "fr": {
+      "title": "Power Wash Cleanup",
+      "description": "Power Wash Cleanup, un modèle de jeu HTML5 prêt à jouer.",
+      "controls": "Touchez ou glissez pour jouer et suivez les indications à l'écran."
+    },
+    "ru": {
+      "title": "Power Wash Cleanup",
+      "description": "Power Wash Cleanup — готовый к игре HTML5-шаблон симулятора мойки.",
+      "controls": "Нажимайте или проводите по экрану и следуйте игровым подсказкам."
+    },
+    "es": {
+      "title": "Power Wash Cleanup",
+      "description": "Power Wash Cleanup, una plantilla de juego HTML5 lista para jugar.",
+      "controls": "Toca o desliza para jugar y sigue las indicaciones en pantalla."
+    },
+    "pt-br": {
+      "title": "Power Wash Cleanup",
+      "description": "Power Wash Cleanup, um modelo de jogo HTML5 pronto para jogar.",
+      "controls": "Toque ou deslize para jogar e siga as instruções na tela."
+    },
+    "it": {
+      "title": "Power Wash Cleanup",
+      "description": "Power Wash Cleanup, un modello di gioco HTML5 subito giocabile.",
+      "controls": "Tocca o scorri per giocare e segui le indicazioni sullo schermo."
+    },
+    "tr": {
+      "title": "Power Wash Cleanup",
+      "description": "Power Wash Cleanup, doğrudan oynanabilir bir HTML5 oyun şablonudur.",
+      "controls": "Oynamak için dokunun veya kaydırın ve ekrandaki yönergeleri izleyin."
+    }
+  }
+}

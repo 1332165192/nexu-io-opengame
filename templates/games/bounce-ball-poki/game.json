@@ -1,0 +1,79 @@
+{
+  "id": "bounce-ball-poki",
+  "title": "Bounce Ball Poki",
+  "description": "Bounce Ball Poki, a playable HTML5 game template.",
+  "genre": "casual",
+  "style": "minimal",
+  "setting": null,
+  "multiplayer": false,
+  "maxPlayers": 1,
+  "status": "published",
+  "cover": "https://r.open-design.ai/files/2e007ca4feb4c2d1ff5ead93dd98acbdcc0b0f0c4f739f790b53e3d48ebe3282",
+  "entry": "index.html",
+  "controls": "Click or swipe to play, and follow the in-game prompts.",
+  "plays": 0,
+  "likes": 0,
+  "dislikes": 0,
+  "createdAt": "2026-12-03T00:00:00.000Z",
+  "updatedAt": "2026-12-04T00:00:00.000Z",
+  "orientation": "landscape",
+  "genreId": "casual",
+  "tagIds": [
+    "format-2d",
+    "genre-casual",
+    "platform-douyin",
+    "platform-wechat"
+  ],
+  "i18n": {
+    "zh-CN": {
+      "title": "Bounce Ball Poki",
+      "description": "Bounce Ball Poki，可直接试玩的 HTML5 游戏模板。",
+      "controls": "点击/滑动操作，按游戏内提示游玩。"
+    },
+    "ja": {
+      "title": "バウンスボール Poki",
+      "description": "そのまま手軽に遊べる「Bounce Ball Poki」のHTML5ゲームテンプレートです。",
+      "controls": "クリックまたはスワイプで操作し、画面の案内に従ってプレイします。"
+    },
+    "ko": {
+      "title": "바운스 볼 포키",
+      "description": "바로 플레이해 볼 수 있는 'Bounce Ball Poki' HTML5 게임 템플릿입니다.",
+      "controls": "클릭 또는 스와이프로 조작하고, 게임 내 안내에 따라 플레이하세요."
+    },
+    "de": {
+      "title": "Bounce Ball Poki",
+      "description": "Bounce Ball Poki – eine direkt spielbare HTML5-Spielvorlage.",
+      "controls": "Zum Spielen klicken oder wischen und den Hinweisen im Spiel folgen."
+    },
+    "fr": {
+      "title": "Bounce Ball Poki",
+      "description": "Bounce Ball Poki, un modèle de jeu HTML5 prêt à être joué directement.",
+      "controls": "Cliquez ou glissez pour jouer et suivez les indications à l'écran."
+    },
+    "ru": {
+      "title": "Bounce Ball Poki",
+      "description": "Bounce Ball Poki — готовый к запуску шаблон HTML5-игры.",
+      "controls": "Нажимайте или проводите по экрану и следуйте подсказкам в игре."
+    },
+    "es": {
+      "title": "Bounce Ball Poki",
+      "description": "Bounce Ball Poki, una plantilla de juego HTML5 lista para jugar al instante.",
+      "controls": "Haz clic o desliza para jugar y sigue las indicaciones del juego."
+    },
+    "pt-br": {
+      "title": "Bounce Ball Poki",
+      "description": "Bounce Ball Poki, um modelo de jogo HTML5 pronto para jogar.",
+      "controls": "Clique ou deslize para jogar e siga as instruções na tela."
+    },
+    "it": {
+      "title": "Bounce Ball Poki",
+      "description": "Bounce Ball Poki, un template di gioco HTML5 subito giocabile.",
+      "controls": "Clicca o trascina per giocare e segui le indicazioni sullo schermo."
+    },
+    "tr": {
+      "title": "Bounce Ball Poki",
+      "description": "Bounce Ball Poki, hemen oynanabilen bir HTML5 oyun şablonu.",
+      "controls": "Oynamak için tıkla veya kaydır, oyun içi yönlendirmeleri takip et."
+    }
+  }
+}
