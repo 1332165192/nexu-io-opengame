@@ -144,6 +144,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         sessionId: idStr,
         trashed: { type: 'boolean' },
         cursor: { type: 'string', maxLength: 2000 },
+        limit: { type: 'integer', minimum: 1, maximum: 200 },
         exportJobId: idStr,
         workId: uuid,
         expectedRevision: rev,

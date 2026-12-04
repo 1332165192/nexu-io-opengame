@@ -428,27 +428,43 @@ export async function dispatchKernelTool(
     case 'opendesign_project_read': {
       const action = args.action as 'list' | 'get' | 'versions';
       if (action === 'list') {
+        const listLimit = typeof args.limit === 'number' && Number.isFinite(args.limit) && args.limit > 0
+          ? Math.floor(args.limit)
+          : undefined;
+        const sliceArray = <T>(items: T[]): T[] => (listLimit ? items.slice(0, listLimit) : items);
         if (args.studio === 'game') {
           const catalog = await gameProjectsFor(store.directory).catalog();
-          return { studio: 'game', dataDirectory: store.directory, games: catalog.games };
+          return { studio: 'game', dataDirectory: store.directory, games: sliceArray(catalog.games ?? []) };
         }
         if (args.studio === 'design') {
-          return dispatchDesignTool('motion_design_project', { action: 'list', trashed: args.trashed }, store.directory, origin);
+          const res = await dispatchDesignTool('motion_design_project', { action: 'list', trashed: args.trashed }, store.directory, origin) as Record<string, any>;
+          if (listLimit && Array.isArray(res?.projects)) {
+            return { ...res, projects: sliceArray(res.projects) };
+          }
+          return res;
         }
         if (args.studio === 'motion') {
-          return phase1.motion.listProjects({ sessionId: args.sessionId, trashed: args.trashed, cursor: args.cursor });
+          const res = await phase1.motion.listProjects({ sessionId: args.sessionId, trashed: args.trashed, cursor: args.cursor }) as Record<string, any>;
+          if (listLimit && Array.isArray(res?.projects)) {
+            return { ...res, projects: sliceArray(res.projects) };
+          }
+          return res;
         }
         const [gameCat, designProjects, motionProjects] = await Promise.all([
           gameProjectsFor(store.directory).catalog(),
-          dispatchDesignTool('motion_design_project', { action: 'list', trashed: args.trashed }, store.directory, origin),
-          phase1.motion.listProjects({ sessionId: args.sessionId, trashed: args.trashed, cursor: args.cursor }),
+          dispatchDesignTool('motion_design_project', { action: 'list', trashed: args.trashed }, store.directory, origin) as Promise<Record<string, any>>,
+          phase1.motion.listProjects({ sessionId: args.sessionId, trashed: args.trashed, cursor: args.cursor }) as Promise<Record<string, any>>,
         ]);
         return {
           dataDirectory: store.directory,
           studios: {
-            game: { games: (gameCat.games ?? []).filter((g: any) => g.source !== 'template') },
-            design: designProjects,
-            motion: motionProjects,
+            game: { games: sliceArray((gameCat.games ?? []).filter((g: any) => g.source !== 'template')) },
+            design: listLimit && Array.isArray(designProjects?.projects)
+              ? { ...designProjects, projects: sliceArray(designProjects.projects) }
+              : designProjects,
+            motion: listLimit && Array.isArray(motionProjects?.projects)
+              ? { ...motionProjects, projects: sliceArray(motionProjects.projects) }
+              : motionProjects,
           },
         };
       }
