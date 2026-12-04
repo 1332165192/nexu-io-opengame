@@ -1,5 +1,5 @@
 import { copyAttemptPattern, templateEntries } from './template-attribution.ts';
-import { gameTools } from './game-tools.ts';
+import { gameTools, normalizePlaytestActions, normalizePlaytestScripts, PLAYTEST_VALID_ACTION_EXAMPLE } from './game-tools.ts';
 import { ToolInputError } from './tool-input-error.ts';
 import { inlineVideoUri } from './inline-video.ts';
 import { templateGuideDraftSchema } from './template-guide.ts';
@@ -115,6 +115,23 @@ function expectsNestedScriptRoutes(propSchema: any): boolean {
   return false;
 }
 
+function isGameBrowserActionArraySchema(propSchema: any): boolean {
+  if (!propSchema || typeof propSchema !== 'object' || propSchema.type !== 'array') return false;
+  const variants = propSchema.items?.oneOf;
+  if (Array.isArray(variants)) {
+    return variants.some((v: any) => v?.properties?.type?.enum?.[0] === 'screenshot');
+  }
+  const props = propSchema.items?.properties;
+  return Boolean(Array.isArray(props?.type?.enum) && props.type.enum.includes('screenshot'));
+}
+
+function isGameBrowserScriptsSchema(propSchema: any, parentObj?: Record<string, unknown>): boolean {
+  if (!propSchema || typeof propSchema !== 'object') return false;
+  if (parentObj?.studio === 'game' && parentObj?.verifier === 'playtest') return true;
+  if (propSchema.type === 'array' && isGameBrowserActionArraySchema(propSchema.items)) return true;
+  return false;
+}
+
 export function normalizeToolInput<T = unknown>(schema: any, value: T): T {
   if (!schema || typeof schema !== 'object' || value === null || value === undefined) return value;
   if (schema.oneOf) {
@@ -172,18 +189,26 @@ export function normalizeToolInput<T = unknown>(schema: any, value: T): T {
         Object.defineProperty(out, key, { value: rawChild, enumerable: true, writable: true, configurable: true });
         continue;
       }
-      // Wrap single-player 1D action/step arrays into canonical 2D per-client/per-player routes before validation.
+      // Wrap single-player 1D action/step arrays into canonical 2D per-client/per-player routes before validation,
+      // and tolerantly normalize playtest/capture browser actions (label sanitization, long wait splitting, repeat).
       const obj = value as Record<string, unknown>;
       const singleParticipant = (obj.clients === undefined || obj.clients === 1)
         && (obj.players === undefined || obj.players === 1);
-      const child = key === 'scripts'
+      let child: unknown = rawChild;
+      if (key === 'scripts' && isGameBrowserScriptsSchema(propSchema, obj)) {
+        child = normalizePlaytestScripts(rawChild, singleParticipant);
+      } else if (key === 'actions' && isGameBrowserActionArraySchema(propSchema)) {
+        child = normalizePlaytestActions(rawChild);
+      } else if (
+        key === 'scripts'
         && singleParticipant
         && Array.isArray(rawChild)
         && rawChild.length > 0
         && rawChild.every(item => item !== null && typeof item === 'object' && !Array.isArray(item))
         && expectsNestedScriptRoutes(propSchema)
-        ? [rawChild]
-        : rawChild;
+      ) {
+        child = [rawChild];
+      }
       const isRequired = required.has(key);
       // Preserve explicit null on dryRun so invalid billing-guard inputs fail validation instead of running live.
       const stripOptionalNull = key !== 'dryRun';

@@ -1,12 +1,20 @@
 import './assets.css';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { assetMediaUrl, assetVersion, type AssetReference, type LibraryAsset } from '../../../shared/asset-library';
 import type { GenerationJob, Model } from '../../../shared/gateway';
 import { useI18n } from '../i18n/I18n';
+import {
+  DEFAULT_VIRTUALIZE_THRESHOLD,
+  packJustifiedGenerationRows,
+  resolveGenerationRowHeight,
+  useVirtualContainerMetrics,
+  useVirtualRows,
+  useWindowViewportHeight,
+} from '../hooks/useVirtualGridRows';
 import { RemixIcon } from '../icons/RemixIcons';
-import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem } from '../components/ui/Menu';
+import { createMenuHandle, Menu, MenuItem, MenuRadioGroup, MenuRadioItem, SharedMenuRoot, SharedMenuTrigger } from '../components/ui/Menu';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Tooltip } from '../components/ui/Tooltip';
 import { VideoFrameThumbnail } from '../components/ui/VideoFrameThumbnail';
@@ -33,6 +41,43 @@ type FeedDensity = 'compact' | 'comfortable' | 'large';
 type StreamItem =
   | { kind: 'job'; key: string; job: GenerationJob; timestamp: number }
   | { kind: 'asset'; key: string; asset: LibraryAsset; timestamp: number; jobId?: string };
+
+type VirtualGenRow =
+  | { kind: 'heading'; key: string; label: string; isFirstGroup: boolean }
+  | { kind: 'cards'; key: string; items: readonly StreamItem[]; estimatedHeight: number; isLastRow: boolean };
+
+const GEN_FLOW_GAP = 10;
+const GEN_VIDEO_CAPTION_HEIGHT = 46;
+
+/** One aspect ratio per asset: the value the card publishes as `--ar` and the row packer consumes. */
+export function resolveAssetAspect(asset: LibraryAsset): number {
+  const version = assetVersion(asset);
+  return resolveLayoutAspect({
+    width: version?.width,
+    height: version?.height,
+    parameters: version?.parameters,
+    modality: asset.modality,
+  });
+}
+
+/** One aspect ratio per pending job, including its first reference's ratio as the last fallback. */
+export function resolveJobAspect(job: GenerationJob, assetsById: Map<string, LibraryAsset>): number {
+  const reference = job.library?.references?.[0];
+  const refAsset = reference ? assetsById.get(reference.assetId) : undefined;
+  const refVersion = refAsset ? assetVersion(refAsset, reference?.versionId) : undefined;
+  const fallbackRatio = refVersion?.width && refVersion?.height ? refVersion.width / refVersion.height : undefined;
+  return resolveLayoutAspect({
+    parameters: job.parameters,
+    fallbackRatio,
+    modality: job.modality,
+  });
+}
+
+/** The aspect ratio a stream row packs against, shared with the card that renders it. */
+export function resolveStreamItemAspect(item: StreamItem, assetsById: Map<string, LibraryAsset>): number {
+  if (item.kind === 'asset') return resolveAssetAspect(item.asset);
+  return item.asset ? resolveAssetAspect(item.asset) : resolveJobAspect(item.job, assetsById);
+}
 
 const SKELETON_ASPECTS = [1, 1.77, 0.56, 1.33, 1, 0.75];
 
@@ -275,6 +320,8 @@ export function MediaGenerationHistory({
   const [searchOpen, setSearchOpen] = useState(false);
   const [previewId, setPreviewId] = useState<string>();
   const [lightboxAssetId, setLightboxAssetId] = useState<string | null>(null);
+  const [openMenuAssetId, setOpenMenuAssetId] = useState<string | null>(null);
+  const cardMenuHandle = useMemo(() => createMenuHandle<LibraryAsset>(), []);
   const [revealingJobIds, setRevealingJobIds] = useState<Set<string>>(() => new Set());
   const previouslyWorkingJobs = useRef<Set<string>>(new Set());
   const hoverTimer = useRef<number | undefined>(undefined);
@@ -348,7 +395,133 @@ export function MediaGenerationHistory({
   const renderedCount = groups.reduce((sum, g) => sum + g.items.length, 0);
   const isFew = renderedCount > 0 && renderedCount <= 2;
 
+  const firstActiveJobKey = useMemo(() => {
+    for (const group of groups) {
+      for (const item of group.items) {
+        if (item.kind === 'job' && !item.asset && (item.job.state === 'queued' || item.job.state === 'running')) {
+          return item.key;
+        }
+      }
+    }
+    return undefined;
+  }, [groups]);
+
+  const shouldVirtualize = renderedCount > DEFAULT_VIRTUALIZE_THRESHOLD;
+  const virtualMetrics = useVirtualContainerMetrics(shouldVirtualize);
+  // `--gen-row-h` is declared in `vh`, which resolves against the window, not this pane.
+  const windowViewportHeight = useWindowViewportHeight();
+
+  const targetRowHeight = useMemo(
+    () => resolveGenerationRowHeight({
+      modality,
+      density,
+      containerWidth: virtualMetrics.containerWidth,
+      viewportHeight: windowViewportHeight,
+      isFew,
+    }),
+    [modality, density, virtualMetrics.containerWidth, windowViewportHeight, isFew],
+  );
+
+  const virtualGenRows = useMemo<VirtualGenRow[]>(() => {
+    if (virtualMetrics.phase !== 'virtual') return [];
+    const showHeading = groups.length > 1 || assets.length > 0;
+    const rows: VirtualGenRow[] = [];
+    groups.forEach((group, groupIndex) => {
+      if (showHeading) {
+        rows.push({
+          kind: 'heading',
+          key: `heading:${group.key}`,
+          label: formatDayHeading(group.key, t, locale),
+          isFirstGroup: groupIndex === 0,
+        });
+      }
+      const packed = packJustifiedGenerationRows(
+        group.items.map(item => ({ item, aspectRatio: resolveStreamItemAspect(item, assetsById) })),
+        virtualMetrics.containerWidth,
+        targetRowHeight,
+        GEN_FLOW_GAP,
+      );
+      packed.forEach((packedRow, rowIndex) => {
+        const rowSignature = packedRow.items.map(item => item.key).join(',') || String(rowIndex);
+        rows.push({
+          kind: 'cards',
+          key: `cards:${group.key}:${rowSignature}`,
+          items: packedRow.items,
+          estimatedHeight: packedRow.height + (modality === 'video' ? GEN_VIDEO_CAPTION_HEIGHT : 0),
+          isLastRow: packedRow.isLastRow,
+        });
+      });
+    });
+    return rows;
+  }, [
+    virtualMetrics.phase,
+    virtualMetrics.containerWidth,
+    targetRowHeight,
+    modality,
+    groups,
+    assets.length,
+    assetsById,
+    t,
+    locale,
+  ]);
+
+  const { pinnedRowIndexes, firstActiveRowIndex } = useMemo(() => {
+    const pinned: number[] = [];
+    let activeRow = -1;
+    for (let i = 0; i < virtualGenRows.length; i++) {
+      const row = virtualGenRows[i];
+      if (row.kind !== 'cards') continue;
+      let shouldPin = false;
+      for (const item of row.items) {
+        const assetId = item.kind === 'asset' ? item.asset.id : item.asset?.id;
+        if (assetId && (assetId === openMenuAssetId || assetId === previewId)) {
+          shouldPin = true;
+        }
+        if (firstActiveJobKey && item.key === firstActiveJobKey) {
+          activeRow = i;
+          shouldPin = true;
+        }
+      }
+      if (shouldPin) pinned.push(i);
+    }
+    return { pinnedRowIndexes: pinned, firstActiveRowIndex: activeRow };
+  }, [virtualGenRows, openMenuAssetId, previewId, firstActiveJobKey]);
+
+  const estimateGenRowHeight = useCallback(
+    (index: number) => {
+      const row = virtualGenRows[index];
+      if (!row) return 240;
+      if (row.kind === 'heading') return row.isFirstGroup ? 22 : 34;
+      return row.estimatedHeight;
+    },
+    [virtualGenRows],
+  );
+
+  const getGenRowKey = useCallback(
+    (index: number) => virtualGenRows[index]?.key ?? index,
+    [virtualGenRows],
+  );
+
+  const virtualRows = useVirtualRows({
+    metrics: virtualMetrics,
+    rowCount: virtualGenRows.length,
+    estimateRowHeight: estimateGenRowHeight,
+    getRowKey: getGenRowKey,
+    gap: GEN_FLOW_GAP,
+    overscan: 3,
+    pinnedRowIndexes,
+    // A window resize changes `--gen-row-h`, so the packed rows and their measured heights change too.
+    measureKey: `${modality}|${density}|${virtualMetrics.containerWidth}|${windowViewportHeight}`,
+  });
+
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
+
+  useEffect(() => {
+    if (openMenuAssetId && (!active || !assetsById.has(openMenuAssetId))) {
+      cardMenuHandle.close();
+      setOpenMenuAssetId(null);
+    }
+  }, [active, assetsById, openMenuAssetId, cardMenuHandle]);
 
   useEffect(() => {
     if (!canHoverPreview) { setPreviewId(undefined); return; }
@@ -377,6 +550,10 @@ export function MediaGenerationHistory({
   };
 
   const scrollToActive = () => {
+    if (virtualRows.virtualized && firstActiveRowIndex >= 0) {
+      virtualRows.scrollToIndex(firstActiveRowIndex, { align: 'auto', behavior: 'smooth' });
+      return;
+    }
     firstActiveRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
 
@@ -386,12 +563,7 @@ export function MediaGenerationHistory({
     const src = assetMediaUrl(asset.id, version.id);
     const promptText = version.prompt?.trim();
     const transparent = asset.modality === 'image' && version.parameters?.background === 'transparent';
-    const ar = resolveLayoutAspect({
-      width: version.width,
-      height: version.height,
-      parameters: version.parameters,
-      modality: asset.modality,
-    });
+    const ar = resolveAssetAspect(asset);
     const modelName = modelDisplayLabel(models, version.model);
     const ratioTag = formatAspectTag(version.width, version.height, version.parameters);
     const durTag = formatDurationShort(version.duration);
@@ -460,12 +632,11 @@ export function MediaGenerationHistory({
                 <RemixIcon name="download-2-line" size={14} />
               </a>
             </Tooltip>
-            <Menu
-              modal={false}
-              align="end"
-              aria-label={t('More actions')}
+            <SharedMenuTrigger
+              handle={cardMenuHandle}
+              payload={asset}
               trigger={
-                <Button variant="plain" className="om-gen-icon-pill" aria-label={t('More actions')}>
+                <Button variant="plain" className="om-gen-icon-pill" aria-label={t('More actions')} data-asset-id={asset.id}>
                   <RemixIcon name="more-fill" size={14} />
                 </Button>
               }
@@ -518,8 +689,6 @@ export function MediaGenerationHistory({
     );
   };
 
-  let assignedFirstActive = false;
-
   const renderJobCard = (item: Extract<StreamItem, { kind: 'job' }>) => {
     const { job, key } = item;
     const refAsset = job.library?.references?.[0] ? assetsById.get(job.library.references[0].assetId) : undefined;
@@ -533,9 +702,7 @@ export function MediaGenerationHistory({
     const modelName = modelDisplayLabel(models, job.model.id, job.model.label);
     const ratioTag = formatAspectTag(undefined, undefined, job.parameters);
     const metaParts = [modelName || job.model.label, ratioTag].filter(Boolean);
-    const isWorking = job.state === 'queued' || job.state === 'running';
-    const captureRef = isWorking && !assignedFirstActive;
-    if (captureRef) assignedFirstActive = true;
+    const captureRef = key === firstActiveJobKey;
 
     return (
       <article
@@ -748,6 +915,54 @@ export function MediaGenerationHistory({
           </div>
         )}
       </div>
+      <SharedMenuRoot
+        handle={cardMenuHandle}
+        modal={false}
+        align="end"
+        aria-label={t('More actions')}
+        onOpenChange={(nextOpen, details) => {
+          if (!nextOpen) {
+            setOpenMenuAssetId(null);
+            return;
+          }
+          setOpenMenuAssetId(details.trigger?.getAttribute('data-asset-id') ?? null);
+        }}
+      >
+        {(asset) => {
+          if (!asset) return null;
+          const version = assetVersion(asset);
+          if (!version) return null;
+          const promptText = version.prompt?.trim();
+          return (
+            <>
+              {promptText && (
+                <MenuItem icon={<RemixIcon name="refresh-line" size={14} />} onClick={() => onReusePrompt(promptText)}>
+                  {t('Reuse prompt')}
+                </MenuItem>
+              )}
+              {asset.modality === 'image' && onUseReference && (
+                <MenuItem
+                  icon={<RemixIcon name="image-line" size={14} />}
+                  onClick={() => onUseReference({ reference: { assetId: asset.id, versionId: version.id }, name: asset.name })}
+                >
+                  {t('Use as reference')}
+                </MenuItem>
+              )}
+              {asset.modality === 'image' && onUseFirstFrame && (
+                <MenuItem
+                  icon={<RemixIcon name="film-line" size={14} />}
+                  onClick={() => onUseFirstFrame({ reference: { assetId: asset.id, versionId: version.id }, name: asset.name })}
+                >
+                  {t('Use as first frame')}
+                </MenuItem>
+              )}
+              <MenuItem icon={<RemixIcon name="history-line" size={14} />} onClick={() => onOpenDetail(asset)}>
+                {t('Asset details')}
+              </MenuItem>
+            </>
+          );
+        }}
+      </SharedMenuRoot>
     </section>
   );
 }

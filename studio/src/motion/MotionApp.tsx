@@ -25,8 +25,12 @@ import { StudioRouterProvider } from '../router/createAppRouter';
 import { peekCachedGateway } from './gatewayClient';
 import { useMediaCatalog } from './useMediaCatalog';
 import { readWorkspacePage, unresolvedCreateSceneId } from './workspacePageRouting';
+import { installUpgradeIntentResume } from './upgradeIntent';
 
 const noPendingSaves = async () => {};
+const LazyArtifactViewer = lazyWithChunkReload(() =>
+  import('./ArtifactViewer').then(module => ({ default: module.ArtifactViewer })),
+);
 
 type MotionRouteError =
   | { kind: 'auth_required'; sessionExpired: boolean }
@@ -54,6 +58,8 @@ function classifyRouteError(err: unknown): MotionRouteError {
 
 /** Resolve the native service before mounting any editor that could read or save files. */
 export function MotionApp() {
+  // An upgrade remembered across a sign-in finished elsewhere (header, Settings) opens the plans dialog once.
+  useEffect(() => { installUpgradeIntentResume(); }, []);
   const inRouter = useInRouterContext();
   if (!inRouter) {
     return (

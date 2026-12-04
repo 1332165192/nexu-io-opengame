@@ -51,7 +51,7 @@ import { runtimeEnv } from '../shared/runtime-env.ts';
 const execute = promisify(execFile);
 const DEFAULT_PROFILE_READ_RETRY_DELAYS_MS = [25, 50, 100] as const;
 /** Bump whenever parsed media model fields change so upgraded installs refresh stale snapshots once automatically. */
-const ACCOUNT_MEDIA_CATALOG_SCHEMA_VERSION = 2;
+const ACCOUNT_MEDIA_CATALOG_SCHEMA_VERSION = 3;
 const DEFAULT_ACCOUNT_MEDIA_CATALOG_TTL_MS = 15 * 60_000;
 const ACCOUNT_MEDIA_CATALOG_FAILURE_COOLDOWN_MS = 60_000;
 
@@ -164,6 +164,8 @@ export type AccountAttribution = {
   studioId?: unknown;
   modality?: unknown;
   entryFrom?: unknown;
+  gameId?: unknown;
+  templateId?: unknown;
   hostContext?: HostContext;
 };
 export type MonetizationLinkOptions = {
@@ -193,6 +195,11 @@ const validEntryFrom = (value: unknown): ProviderSetupEntry | undefined =>
   typeof value === 'string' && (providerSetupEntries as readonly string[]).includes(value)
     ? value as ProviderSetupEntry
     : undefined;
+const gameIdPattern = /^[A-Za-z0-9_.-]{1,128}$/;
+const validGameId = (value: unknown): string | undefined =>
+  typeof value === 'string' && gameIdPattern.test(value) ? value : undefined;
+const validTemplateId = (value: unknown): string | undefined =>
+  typeof value === 'string' && gameIdPattern.test(value) ? value : undefined;
 export type OpenDesignWorkspacePrincipal = {
   workspaceId: string;
   workspaceName: string;
@@ -442,9 +449,9 @@ function failureCode(attempt: AccountAttempt, cancelled: boolean): AccountErrorC
 
 /** The account media catalogue does not list these audio models yet, though `/api/v1/media/audio/speech` and `/audio/music` accept them. */
 const builtinAccountAudioModels: readonly DirectoryModel[] = [
-  { id: 'account:elevenlabs-v3', provider: 'account', modelId: 'elevenlabs-v3', label: 'ElevenLabs Voice', kind: 'audio', enabled: true, source: 'builtin', mode: 'text-to-speech' },
-  { id: 'account:byteplus-tts-2', provider: 'account', modelId: 'byteplus-tts-2', label: 'BytePlus Voice', kind: 'audio', enabled: true, source: 'builtin', mode: 'text-to-speech' },
-  { id: 'account:elevenlabs-music-v2', provider: 'account', modelId: 'elevenlabs-music-v2', label: 'ElevenLabs Music', kind: 'audio', enabled: true, source: 'builtin', mode: 'text-to-audio' },
+  { id: 'account:elevenlabs-v3', provider: 'account', modelId: 'elevenlabs-v3', label: 'ElevenLabs Voice', kind: 'audio', enabled: true, source: 'builtin', mode: 'text-to-speech', audioKind: 'speech' },
+  { id: 'account:byteplus-tts-2', provider: 'account', modelId: 'byteplus-tts-2', label: 'BytePlus Voice', kind: 'audio', enabled: true, source: 'builtin', mode: 'text-to-speech', audioKind: 'speech' },
+  { id: 'account:elevenlabs-music-v2', provider: 'account', modelId: 'elevenlabs-music-v2', label: 'ElevenLabs Music', kind: 'audio', enabled: true, source: 'builtin', mode: 'text-to-audio', audioKind: 'music' },
 ];
 const withBuiltinAudio = (models: DirectoryModel[]): DirectoryModel[] => {
   const existing = new Set(models.map(model => model.id));
@@ -460,6 +467,8 @@ function consoleAttributionParams(entryId: string, attribution?: AccountAttribut
   const hookId = validHookId(attribution?.hookId) ?? 'settings_subscription';
   const studioId = validPlacementStudioId(attribution?.studioId) ?? 'settings';
   const modality = validModality(attribution?.modality) ?? 'all';
+  const gameId = validGameId(attribution?.gameId);
+  const templateId = validTemplateId(attribution?.templateId);
   return {
     billing: 'plan',
     od_origin: currentProductId(),
@@ -467,6 +476,8 @@ function consoleAttributionParams(entryId: string, attribution?: AccountAttribut
     od_entry_id: attributedEntryId(entryId),
     od_entry_at: new Date().toISOString(),
     od_placement_id: buildPlacementId('gui', 'studio', studioId, modality),
+    ...(gameId ? { game_id: gameId } : {}),
+    ...(templateId ? { template_id: templateId } : {}),
   };
 }
 
@@ -1313,13 +1324,13 @@ export class OpenDesignAccount {
   /** Returns a shareable Agent upgrade link without account intents or browser side effects. */
   upgradeLink(entryId: string, options: MonetizationLinkOptions = {}) {
     if (options.telemetryEnabled === false) {
-      return { url: cleanBillingUrl('d') };
+      return { url: cleanBillingUrl('p') };
     }
-    // Temporary hotfix: emit direct attributed billing URLs until open-design.ai/t/:token
+    // Temporary hotfix: emit direct attributed pricing URLs until open-design.ai/t/:token
     // is deployed to production (od-landing#429), then switch back to encodeMonetizationShortlink.
     return {
       url: directAttributedBillingUrl({
-        target: 'd',
+        target: 'p',
         entryId,
         product: currentProductId(),
         channel: options.channel ?? 'mcp_stdio',

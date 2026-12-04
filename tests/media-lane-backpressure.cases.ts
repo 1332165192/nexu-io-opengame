@@ -290,7 +290,8 @@ test('per-lane backpressure throttles overloaded image lane while audio runs fre
     tracking,
     detect: async () => [],
     pollMs: 1,
-    rateLimitBackoffMs: 400,
+    // Keep cooldown comfortably above Windows ffmpeg/ffprobe process-spawn latency so audio save finishes inside the cooldown window.
+    rateLimitBackoffMs: 1200,
     maxBusyRequeues: 3,
     fetcher,
   });
@@ -345,7 +346,7 @@ test('per-lane backpressure throttles overloaded image lane while audio runs fre
     assert.ok(busyMid.submitIdempotencyKey && busyMid.submitIdempotencyKey !== busyJob.id);
 
     // Wait for automatic retryTickTimer + drain until both images succeed.
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + 8000;
     while (Date.now() < deadline) {
       const [e, b] = await Promise.all([gateway.getJob(editJob.id), gateway.getJob(busyJob.id)]);
       if (e.state === 'completed' && b.state === 'completed') break;
@@ -420,7 +421,8 @@ test('same-wave completion does not clear freshly triggered lane throttle, and b
     detect: async () => [],
     pollMs: 1,
     maxConcurrentJobs: 2,
-    rateLimitBackoffMs: 400,
+    // Keep cooldown comfortably above Windows ffmpeg/ffprobe process-spawn latency so wave-1 completion finishes before cooldown expiry.
+    rateLimitBackoffMs: 1200,
     maxBusyRequeues: 1,
     fetcher,
   });
@@ -450,7 +452,7 @@ test('same-wave completion does not clear freshly triggered lane throttle, and b
 
     // After cooldown expires, busyJob exhausts maxBusyRequeues=1 and fails terminally with RATE_LIMITED,
     // while queuedNext succeeds and clears the throttle.
-    const deadline = Date.now() + 4000;
+    const deadline = Date.now() + 8000;
     while (Date.now() < deadline) {
       const [b, q] = await Promise.all([gateway.getJob(busyJob.id), gateway.getJob(queuedNext.id)]);
       if (b.state === 'failed' && q.state === 'completed') break;

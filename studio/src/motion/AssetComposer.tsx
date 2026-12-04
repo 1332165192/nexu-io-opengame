@@ -17,7 +17,7 @@ import { openEntitlementModal, useCloudWebMode } from './entitlementModalBus';
 import { useAccountSummary } from './AccountSettings';
 import { AssetConversation } from './AssetConversation';
 import { AssetGenerationCard, creationKinds } from './AssetCreationVisuals';
-import { GenerationParameters, emptyParameters, parameterInputImageRatio, requestParameters, sanitizeParameterDraft, shotParameters, type ParameterDraft } from './GenerationParameters';
+import { GenerationParameters, emptyParameters, parameterDraftFromParams, parameterInputImageRatio, requestParameters, sanitizeParameterDraft, shotParameters, type ParameterDraft } from './GenerationParameters';
 import { formatResolutionLabel, generationOptions } from '../../../shared/generation-options';
 import { notifyProvidersChanged } from './useProviderDirectory';
 import { useWorkspaceChrome } from './WorkspaceFrame';
@@ -122,12 +122,20 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
   const preferredProvider = preferred && gateway?.status.providers.find(provider => provider.id === preferred.provider);
   const unconfiguredPreferred = Boolean(studio && gateway && preferred && !selected && preferredProvider && !preferredProvider.available);
   const providerLabel = preferredProvider?.label ?? (preferred && registeredProvider(preferred.provider)?.label) ?? preferred?.provider ?? '';
-  const accountNotIncluded = selected?.provider === 'account'
-    && preferredProvider?.mediaEntitlement === 'not-included'
-    && !preferredProvider.entitledModelIds?.includes(selected.id);
+  const accountProvider = gateway?.status.providers.find(provider => provider.id === 'account');
+  const activeAccountModel = selected ?? preferred;
+  const accountNotIncluded = Boolean(
+    activeAccountModel?.provider === 'account'
+      ? preferredProvider?.available
+        && preferredProvider.mediaEntitlement === 'not-included'
+        && !preferredProvider.entitledModelIds?.includes(activeAccountModel.id)
+      : !available.length && accountProvider?.available && accountProvider.mediaEntitlement === 'not-included',
+  );
   const accountPlan = selected?.provider === 'account' ? preferredProvider?.plan?.trim().toLowerCase() : undefined;
-  const highResLockedForPlan = Boolean(accountNotIncluded)
-    || Boolean(accountPlan && !['pro', 'max', 'ultra', 'team', 'enterprise'].includes(accountPlan));
+  const highResLockedForPlan = Boolean(
+    selected?.provider === 'account'
+      && (accountNotIncluded || (accountPlan && !['pro', 'max', 'ultra', 'team', 'enterprise'].includes(accountPlan))),
+  );
   const isLockedHighRes = (value: string) => highResLockedForPlan && /^(2k|4k|2160p|1440p)$/i.test(value.trim());
   const capabilityMaxReferences = activeCapability?.input.maxReferences;
   const maximumReferences = selected
@@ -276,7 +284,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
       const seeded = videoFeatureParameters(videoFeature, model);
       return Object.keys(seeded).length ? { ...base, values: { ...base.values, ...seeded } } : base;
     }
-    return { values: {}, advanced: JSON.stringify(draft.parameters, null, 2) };
+    return parameterDraftFromParams(draft.parameters, model, draft.references.length > 0);
   };
   const rawParameters = parameterModel ? parameterDrafts[parameterKey] ?? restoredParameters(parameterModel) : emptyParameters;
   const parameters = parameterModel ? sanitizeParameterDraft(rawParameters, parameterModel, draft.references.length > 0) : emptyParameters;
@@ -286,7 +294,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
   const promptOptional = Boolean(featureRule?.promptOptional || (activeCapability && !activeCapability.input.promptRequired));
   const promptReady = Boolean(draft.prompt.trim() || promptOptional);
   const submit = async () => {
-    if (!selected || !promptReady || busy || uploadingReferences || invalidReferences || capabilityBlocked) return; setBusy(true);
+    if (!selected || accountNotIncluded || !promptReady || busy || uploadingReferences || invalidReferences || capabilityBlocked) return; setBusy(true);
     const studioContext = studio
       ? { studio: studio.destination.studio.id, scene: studio.destination.scene.id, model: selected.id, ...(activeCapability ? { capabilityId: activeCapability.id } : {}) }
       : undefined;
@@ -424,7 +432,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
           </Button>
         </ProviderSetupNotice>
         : <p className="om-muted" role="status">{t('{provider} needs setup before generating.', { provider: providerLabel })}</p>)}
-      {studio && gateway && !available.length && compatible.length > 0 && !unconfiguredPreferred && (imageWorkspace
+      {studio && gateway && !available.length && compatible.length > 0 && !unconfiguredPreferred && !accountNotIncluded && (imageWorkspace
         ? manageProvidersNotice
         : <Button variant="ghost" className="om-button h-auto" onClick={openModelSettings}>{t('Configure a provider or sign in to use media models.')}</Button>)}
       {accountNotIncluded && (
@@ -437,7 +445,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
           onManageSubscription={() => (openSubscriptionSettings ?? openAccountSettings ?? openModelSettings)()}
         />
       )}
-      {gateway && modelId && !selected && !unconfiguredPreferred && !openDesignMissing && <p className="om-muted" role="status">{scene && <strong>{gateway.models.find(model => model.id === modelId)?.label ?? modelId} · </strong>}{t('This task’s model is unavailable. Choose a model to continue.')}</p>}
+      {gateway && modelId && !selected && !unconfiguredPreferred && !openDesignMissing && !accountNotIncluded && <p className="om-muted" role="status">{scene && <strong>{gateway.models.find(model => model.id === modelId)?.label ?? modelId} · </strong>}{t('This task’s model is unavailable. Choose a model to continue.')}</p>}
   </>;
   const modelPicker = studio?.guestPreview
     ? <GenerationModelPickers models={compatible} preferred={preferred} modelHeading={studioModelHeading} disabled={!compatible.length} onChoose={chooseModel} />
@@ -446,7 +454,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
       accountPrompt={accountPrompt} providerNotice={providerNotice} providerHeading={providerHeading} modelHeading={studioModelHeading} disabled={busy} onChoose={chooseModel} popupClassName={formPopupClass} onManageProviders={openModelSettings} onConfigureProvider={configureProvider} />
     : <GenerationModelPickers models={choices} preferred={preferred} modelHeading={modelHeading} disabled={busy} onChoose={chooseModel} />) : <>
     {modelHeading}
-    {failed ? <Button variant="ghost" className="om-button h-auto" onClick={retry}><RemixIcon name="refresh-line" size={16} />{t('Retry loading models')}</Button> : !gateway ? <Skeleton className="om-asset-model-skeleton" /> : openDesignMissing ? openDesignSetup : manageProvidersNotice}
+    {failed ? <Button variant="ghost" className="om-button h-auto" onClick={retry}><RemixIcon name="refresh-line" size={16} />{t('Retry loading models')}</Button> : !gateway ? <Skeleton className="om-asset-model-skeleton" /> : openDesignMissing ? openDesignSetup : accountNotIncluded ? null : manageProvidersNotice}
   </>;
   const modelNotice = unknownReferences || cloudModelMissing ? <p className="om-muted" role="status">{unknownReferences && t('Image editing capability is unknown. Sync models to check reference support.')} <Button variant="ghost" className="om-button h-auto" disabled={syncing} onClick={() => void syncModels()}>{t(syncing ? 'Working…' : 'Sync models')}</Button></p> : selected && draft.references.length > 0 && <p className="om-muted">{t(maximumReferences ? draft.modality === 'video' ? 'This video model uses one image as its first frame.' : 'This model edits up to {count} image references.' : 'This model cannot use asset references. Choose an image model that supports editing, or remove the references.', { count: maximumReferences })}</p>;
   const generationSettings = parameterModel && <GenerationParameters key={parameterKey} model={parameterModel} draft={parameters}
@@ -459,7 +467,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
     onChange={value => {
       setParameterDrafts(current => ({ ...current, [parameterKey]: value }));
       try {
-        const nextParameters = requestParameters(value, parameterModel, draft.references.length > 0, activeDefaultValues);
+        const nextParameters = { ...value.values, ...requestParameters(value, parameterModel, draft.references.length > 0, activeDefaultValues) };
         setDraft(current => {
           if (selected) return { ...current, model: selected.id, parameters: nextParameters };
           // In preview mode, keep current.model unpinned and avoid overwriting parameters belonging to a different pinned model.
@@ -475,7 +483,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
   </Button> : !mediaWorkspace && setupProvider && !accountGuide ? <Button variant="plain" className="om-button om-creation-submit-button" data-primary onClick={() => configureProvider(setupProvider)}>
     <RemixIcon name="plug-line" size={19} />{t('Set up to generate')}<RemixIcon name="arrow-right-line" size={18} />
   </Button> : <Button variant="plain" className="om-button om-creation-submit-button" data-primary
-    disabled={busy || uploadingReferences || !selected || !promptReady || invalidReferences || capabilityBlocked} onClick={() => void submit()}>
+    disabled={busy || uploadingReferences || !selected || accountNotIncluded || !promptReady || invalidReferences || capabilityBlocked} onClick={() => void submit()}>
     <RemixIcon name="sparkling-fill" size={19} />{t(busy ? 'Submitting your idea…' : featureRule?.actionLabel ?? kind.action)}
     <RemixIcon name="arrow-right-line" size={18} />
   </Button>;

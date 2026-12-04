@@ -16,9 +16,11 @@ import { summarizeSuperAgentChat, type SuperAgentChat, type SuperAgentChatSummar
 import { isKnownCloudGuest, useIsKnownCloudGuest } from '../utils/cloudRuntime';
 import {
   deleteSuperAgentChat,
+  dismissExternalSuperAgentTask,
   getSuperAgentChat,
   listSuperAgentChats,
   peekCachedSuperAgentChatList,
+  peekCachedSuperAgentExternalTasks,
   prefetchSuperAgentChat,
   superAgentCacheOwner,
   updateSuperAgentChat,
@@ -85,10 +87,12 @@ export function useBackgroundTasksPolling(
 
 export type AgentTasksContextValue = {
   conversations: SuperAgentChatSummary[];
+  externalTasks: SuperAgentExternalTaskSummary[];
   loading: boolean;
-  refresh: () => void;
+  refresh: (options?: { fresh?: boolean }) => void;
   upsertConversation: (chat: SuperAgentChat) => void;
   removeConversation: (id: string) => void;
+  dismissExternalTask: (studio: 'game', projectId: string) => Promise<void>;
   updateConversations: Dispatch<SetStateAction<SuperAgentChatSummary[]>>;
   togglePin: (id: string, pinned: boolean) => Promise<SuperAgentChat>;
   rename: (id: string, title: string) => Promise<SuperAgentChat>;
@@ -128,6 +132,7 @@ export function AgentTasksProvider({
   const [conversations, setConversations] = useState<SuperAgentChatSummary[]>(() => initialCached ?? []);
   const [loading, setLoading] = useState(() => !cloudGuest && !initialCached);
   const hasLoadedRef = useRef(Boolean(initialCached));
+  const lastFocusRefreshRef = useRef(0);
   const [viewedChat, setViewedChatState] = useState<SuperAgentChat | null>(null);
 
   const setViewedChat = useCallback((next: SuperAgentChat | null) => {
@@ -146,11 +151,12 @@ export function AgentTasksProvider({
     const requestOwner = ownerRef.current;
     const seq = ++refreshSeqRef.current;
     if (!hasLoadedRef.current) setLoading(true);
-    void listSuperAgentChats()
+    void listSuperAgentChats(undefined, options)
       .then(result => {
         if (ownerRef.current !== requestOwner || refreshSeqRef.current !== seq) return;
         hasLoadedRef.current = true;
         setConversations(Array.isArray(result?.conversations) ? result.conversations : []);
+        setExternalTasks(Array.isArray(result?.externalTasks) ? result.externalTasks : []);
       })
       .catch(() => { /* Non-blocking sidebar refresh */ })
       .finally(() => {
@@ -185,10 +191,25 @@ export function AgentTasksProvider({
   const upsertConversation = useCallback((chat: SuperAgentChat) => {
     hasLoadedRef.current = true;
     setConversations(previous => upsertChatSummary(previous, chat));
+    const claimedGameIds = new Set<string>();
+    for (const artifact of chat.artifacts) {
+      if (artifact.kind === 'game-project' && artifact.projectId) claimedGameIds.add(artifact.projectId);
+    }
+    if (chat.externalHandoff?.studio === 'game' && chat.externalHandoff.projectId) {
+      claimedGameIds.add(chat.externalHandoff.projectId);
+    }
+    if (claimedGameIds.size > 0) {
+      setExternalTasks(previous => previous.filter(item => !(item.studio === 'game' && claimedGameIds.has(item.projectId))));
+    }
   }, []);
 
   const removeConversation = useCallback((id: string) => {
     setConversations(previous => previous.filter(item => item.id !== id));
+  }, []);
+
+  const dismissExternalTask = useCallback(async (studio: 'game', projectId: string) => {
+    await dismissExternalSuperAgentTask(studio, projectId);
+    setExternalTasks(previous => previous.filter(item => !(item.studio === studio && item.projectId === projectId)));
   }, []);
 
   const togglePin = useCallback(async (id: string, pinned: boolean) => {
@@ -225,10 +246,12 @@ export function AgentTasksProvider({
 
   const value = useMemo<AgentTasksContextValue>(() => ({
     conversations,
+    externalTasks,
     loading,
     refresh,
     upsertConversation,
     removeConversation,
+    dismissExternalTask,
     updateConversations: setConversations,
     togglePin,
     rename,
@@ -238,10 +261,12 @@ export function AgentTasksProvider({
     setViewedChat,
   }), [
     conversations,
+    externalTasks,
     loading,
     refresh,
     upsertConversation,
     removeConversation,
+    dismissExternalTask,
     togglePin,
     rename,
     remove,

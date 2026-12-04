@@ -24,17 +24,28 @@ export function I18nProvider({ children, initialLocale }: { children: ReactNode;
   const [loadedVersion, setLoadedVersion] = useState(0);
   const requestSeq = useRef(0);
 
+  useEffect(() => {
+    setActiveLocale(locale);
+  }, [locale]);
+
+  useEffect(() => subscribeLocaleUpdates(() => {
+    setLoadedVersion(version => version + 1);
+  }), []);
+
   const applyLocale = useCallback((next: Locale) => {
     const seq = ++requestSeq.current;
-    if (isLocaleLoaded(next)) {
+    const requiredNamespaces = getActivatedI18nNamespaces();
+    if (isLocaleLoaded(next, requiredNamespaces)) {
+      setActiveLocale(next);
       updateLocale(next);
       return;
     }
-    // Keep the currently rendered locale painted while the target locale chunk
-    // downloads so switching languages never flashes raw English fallback copy.
-    void ensureLocaleLoaded(next)
+    // Keep the currently rendered locale painted while the target locale chunks
+    // download so switching languages never flashes raw English fallback copy.
+    void ensureLocaleNamespaces(next, requiredNamespaces)
       .then(() => {
         if (requestSeq.current !== seq) return;
+        setActiveLocale(next);
         updateLocale(next);
         setLoadedVersion(version => version + 1);
       })
@@ -48,9 +59,10 @@ export function I18nProvider({ children, initialLocale }: { children: ReactNode;
   }, [applyLocale]);
 
   useEffect(() => {
-    if (isLocaleLoaded(locale)) return;
+    const requiredNamespaces = getActivatedI18nNamespaces();
+    if (isLocaleLoaded(locale, requiredNamespaces)) return;
     let cancelled = false;
-    void ensureLocaleLoaded(locale)
+    void ensureLocaleNamespaces(locale, requiredNamespaces)
       .then(() => {
         if (!cancelled) setLoadedVersion(version => version + 1);
       })

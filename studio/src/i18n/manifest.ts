@@ -22,18 +22,35 @@ export const NON_ENGLISH_LOCALES: readonly NonEnglishLocale[] = [
   'zh-CN', 'ja', 'ko', 'de', 'fr', 'ru', 'es', 'pt-BR', 'it', 'tr',
 ];
 
+export const I18N_NAMESPACES = [
+  'core',
+  'super-agent',
+  'game',
+  'mcp',
+  'scenario',
+  'model-hub',
+  'skills',
+  'assets',
+  'settings',
+  'design',
+  'editor',
+] as const;
+
+export type I18nNamespace = typeof I18N_NAMESPACES[number];
+
 export const isLocale = (value: unknown): value is Locale =>
   languages.some(language => language.locale === value);
 
 export type I18nExtensionSource =
-  | { kind: 'multi-locale-json'; path: string }
-  | { kind: 'mvp-split'; zhPath: string; othersPath: string }
-  | { kind: 'per-locale-dir'; dir: string };
+  | { kind: 'multi-locale-json'; path: string; namespace: I18nNamespace }
+  | { kind: 'mvp-split'; zhPath: string; othersPath: string; namespace: I18nNamespace }
+  | { kind: 'per-locale-dir'; dir: string; namespace: I18nNamespace };
 
 /**
  * Canonical override order for Studio localization resources.
  * Source files stay organized by feature module for easy editing; Vite
- * transposes them at build time into 10 independent per-locale lazy chunks.
+ * transposes them at build time into per-locale namespace chunks (`core` +
+ * lazy route namespaces) while preserving this exact override precedence.
  */
 export const I18N_EXTENSION_SOURCES: readonly I18nExtensionSource[] = [
   { kind: 'multi-locale-json', path: 'studio/src/i18n/component-inspector-ui.json' },

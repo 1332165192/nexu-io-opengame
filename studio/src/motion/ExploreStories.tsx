@@ -1,8 +1,6 @@
-import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
 import { isReadyBuiltInTemplate } from '../../../shared/game-contract';
-import type { ScenarioId } from '../../../shared/scenarios';
-import { scenarioCover } from '../scenario/scenarioCovers';
 import { ExploreGridPreview } from './ExploreGridPreview';
 import { HorizontalRail } from './HorizontalRail';
 import { useI18n } from '../i18n/I18n';
@@ -14,12 +12,12 @@ import { ModelStoryGallery, StoryCard } from './ModelStoryGallery';
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
 import type { useMediaCatalog } from './useMediaCatalog';
 import { storyModels, type ModelStory } from './exploreModelStories';
-import { sceneExamples } from './sceneShowcase';
-import { mediaEditorDestination, supportsScene, type StudioDestination } from './creativeStudios';
-import { archivedSkillPoster } from './skillCatalog';
+import { reportCreativeClick } from './exploreTracking';
+import { supportsScene, type StudioDestination } from './creativeStudios';
 import { bundledGames, communityGames, coverUrl, gameApi, genreLabels, isMarketGame } from './game/gameCatalog';
 import { buildGameLeaderboards, LEADERBOARD_IP_EXCLUDED } from './game/gameLeaderboardData';
 import { localizedGameTitle } from './game/gameSuperAgent';
+import { FABLE_5_2_HUB_ID, getFableCollectionGames } from './model-hubs/fableCollection';
 
 type StoryActions = {
   onNavigate: (target: StudioDestination, prompt: string) => void;
@@ -33,9 +31,8 @@ function ModelFeature({ heading, title, tone, description, action, children }: {
   return <section className="om-model-feature" aria-labelledby={heading} data-tone={tone}>
     <header className="om-model-feature-copy">
       <h2 id={heading} tabIndex={-1}>{title}</h2>
-      {tone === 'agent' && action}
       {description && <p>{description}</p>}
-      {tone !== 'agent' && action}
+      {action}
     </header>
     <div className="om-model-feature-examples">{children}</div>
   </section>;
@@ -72,11 +69,14 @@ const loadingGameCards = Array.from({ length: exploreGameLimit }, (_, index) => 
 export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenGame }: { onOpenGame: (id?: string, view?: 'templates') => void }) {
   const { t, locale } = useI18n();
   const [catalog, setCatalog] = useState<typeof fallbackGameCatalog | null>(null);
+  const loadedRef = useRef(false);
 
   useEffect(() => {
+    if (loadedRef.current) return;
     let active = true;
     void gameApi.catalog().then(({ games, templateSource }) => {
       if (active) {
+        loadedRef.current = true;
         setCatalog(games.length || templateSource === 'prism' ? [...communityGames, ...games] : fallbackGameCatalog);
       }
     }).catch(() => {

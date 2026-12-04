@@ -11,6 +11,7 @@ import {
   type RefObject,
   type WheelEvent as ReactWheelEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Slider } from 'open-design-ui/slider';
@@ -54,6 +55,7 @@ import { startAccountLogin } from '../accountLogin';
 import { getMotionSignedIn } from '../trackingContext';
 import { newTrackingId, send as sendMotionReport } from '../reporting';
 import { GameFeedFramePool } from './GameFeedFramePool';
+import { useGameStageOverride } from './gameStageOverride';
 import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
 import { GameEarningsNews } from './GameEarningsNews';
 import {
@@ -232,6 +234,8 @@ export interface GameFeedStageProps {
   transitionDirection: FeedTransitionDirection;
   cycledNotice?: boolean;
   iframeRef: RefObject<HTMLIFrameElement | null>;
+  bridgeToken?: string;
+  onActiveFrameLoad?: () => void;
   canRemix: boolean;
   reloadKey?: number;
   useWarmFramePool?: boolean;
@@ -283,6 +287,8 @@ export function GameFeedStage({
   transitionDirection,
   cycledNotice = false,
   iframeRef,
+  bridgeToken,
+  onActiveFrameLoad,
   canRemix,
   reloadKey,
   useWarmFramePool = false,
@@ -295,7 +301,7 @@ export function GameFeedStage({
   onPrevious,
   onNext,
   onReplay,
-  onRemix,
+  onRemix: onRemixProp,
   onShare,
   shareControl,
   onOpenExternal,
@@ -1005,6 +1011,9 @@ export function GameFeedStage({
     (event: ReactWheelEvent<HTMLElement>) => {
       const target = event.target as HTMLElement | null;
       if (target?.closest('.om-gf-info-card, .om-gf-more-menu')) return;
+      // A rail moved out to a scrolling slot (short window) scrolls itself instead of switching games.
+      const slot = target?.closest<HTMLElement>('.om-remix-rail-slot');
+      if (slot && slot.scrollHeight > slot.clientHeight) return;
       if (Math.abs(event.deltaY) < 30 || Math.abs(event.deltaY) < Math.abs(event.deltaX)) {
         return;
       }
@@ -1300,7 +1309,16 @@ export function GameFeedStage({
         )}
 
         <div className="om-gf-stage-area">
-          {useWarmFramePool ? (
+          {stageOverride ? (
+            <div
+              className="om-gf-frame-card"
+              data-orientation={game.orientation ?? 'landscape'}
+              data-slot-state="active"
+              data-stage-override
+            >
+              {stageOverride}
+            </div>
+          ) : useWarmFramePool ? (
             <GameFeedFramePool
               activeGame={game}
               nextGame={nextGame}
@@ -1311,6 +1329,8 @@ export function GameFeedStage({
               reloadEpochById={localReloadById}
               viewportOverride={viewportOverride}
               activeIframeRef={syncedPoolIframeRef}
+              bridgeToken={bridgeToken}
+              onActiveFrameLoad={onActiveFrameLoad}
               onNext={triggerNext}
               onActiveBackgroundLoadingChange={setActiveBackgroundLoading}
               onActiveLoadedChange={setActiveLoaded}
@@ -1382,7 +1402,7 @@ export function GameFeedStage({
               {isTopEarningGame(game) && (
                 <span className="om-gf-info-badge" data-tone="top">
                   <RemixIcon name="sparkling-fill" size={11} />
-                  <span>{TOP_EARNING_TAG}</span>
+                  <span>{t('Top earning')}</span>
                 </span>
               )}
               <span className="om-gf-info-badge">{t(genreLabels[game.genre])}</span>
@@ -1489,6 +1509,7 @@ export function GameFeedStage({
         )}
       </div>
 
+      {placeRail(
       <aside
         className="om-gf-rail"
         data-share-popover={Boolean(shareControl) || undefined}
@@ -1794,6 +1815,7 @@ export function GameFeedStage({
           </div>
         </div>
       </aside>
+      )}
         </div>
       </div>
     </div>

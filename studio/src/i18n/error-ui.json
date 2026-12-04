@@ -81,8 +81,8 @@
     "An account with this email already exists. Sign in with your existing method to verify and link your account.": "检测到已有账号使用该邮箱，请使用原有方式登录后完成验证绑定。",
     "This email domain is not eligible for quick sign-in. Please sign in with another method.": "当前邮箱域名暂不支持快捷登录，请选择其他方式登录。",
     "This page ran into a problem": "页面出错了",
-    "Logs are redacted and stay on your device. Still stuck? Send us the ZIP on {platform}.": "日志已脱敏，仅保存在本机。没解决？进{platform}群把 ZIP 发给我们。",
-    "Join us on {platform}": "加入{platform}用户群",
+    "Logs are redacted and stay on your device. Still stuck? Send us the ZIP on {platform}.": "日志已脱敏，仅保存在本机。没解决？去 {platform} 把 ZIP 发给我们。",
+    "Join us on {platform}": "加入 {platform} 社区",
     "Service busy · retrying automatically…": "服务较忙，正在自动排队重试…"
   },
   "ja": {

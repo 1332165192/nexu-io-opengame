@@ -70,3 +70,12 @@ describe('finishedBuildPhase', () => {
     expect(finishedBuildPhase('idle', undefined)).toBe('ready');
   });
 });
+
+describe('buildWaitTitleFrom', () => {
+  it('uses the artifact title the game preview shows, trimmed', () => {
+    expect(buildWaitTitleFrom({ title: '  Orchard Catch ' })).toBe('Orchard Catch');
+    expect(buildWaitTitleFrom({ title: '   ' })).toBeNull();
+    expect(buildWaitTitleFrom({})).toBeNull();
+    expect(buildWaitTitleFrom(undefined)).toBeNull();
+  });
+});

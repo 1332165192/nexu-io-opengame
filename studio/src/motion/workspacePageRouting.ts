@@ -8,8 +8,8 @@ import { workspacePageName, type ProviderSetupEntry } from '../../../shared/work
 import { isValidProjectId, parseProjectIdFromHash } from '../utils/projectRouting';
 import { mcpClients, type McpClient } from './mcpClients';
 import { exploreCommunities, findLandingScene, findMediaStudio, findTechniqueStudio, type ExploreCommunity, type TechniqueStudio, type StudioScene } from '../../../shared/studio-catalog';
-import { hasStudioHome, isStudioTechnique, sceneDestination, studioDestination, type StudioDestination } from './creativeStudios';
-import { findSoundTab, isExtendedSoundTab, type SoundTabId } from './soundTabs';
+import { hasStudioHome, isStudioTechnique, sceneDestination, studioDestination, type StudioDestination } from './studioDestinations';
+import { findSoundTab, isExtendedSoundTab, type SoundTabId } from './soundTabMeta';
 import type { ScenarioCategory, ScenarioId } from '../../../shared/scenarios';
 import {
   BLACK_FRIDAY_SKILL_IDS,
@@ -211,6 +211,7 @@ export function workspacePageHref(
   if (isSpaRoute) url.pathname = '/';
   if (current.templates || page.templates) url.searchParams.delete('industry');
   for (const key of ['page', 'home', 'section', 'templates', 'host', 'setup', 'provider', 'template', 'skill', 'skillCategory', 'kit', 'community', 'medium', 'collection', 'hub', 'designProject', 'cinemaTemplate', 'scenario', 'run', 'step', 'mode', 'category']) url.searchParams.delete(key);
+  if (realCommunityCounts) url.searchParams.set('community', 'real');
   if (current.settings === 'mcp' || page.settings === 'mcp') url.searchParams.delete('example');
   if (currentSearchPage === 'api') url.searchParams.delete('tool');
   if (current.creators || page.creators) { url.searchParams.delete('view'); url.searchParams.delete('creator'); }
@@ -284,6 +285,7 @@ export function workspacePageHref(
     || (page.superAgent && page.superAgentMode === 'game')
   ) {
     url.searchParams.delete('game');
+    url.searchParams.delete('id');
     if (url.searchParams.get('view') === 'templates') url.searchParams.delete('view');
   }
   const inSettings = Boolean(page.settings) && page.settings !== 'brand-kit' && (page.settings !== 'mcp' || page.mcpInSettings);

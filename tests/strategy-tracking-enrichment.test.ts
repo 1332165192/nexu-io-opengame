@@ -21,6 +21,8 @@ import { resumableDownload } from '../gateway/resumable-download.ts';
 import {
   approvedCapabilityIds,
   extractHttpStatus,
+  extractInvalidParam,
+  extractInvalidReason,
   extractUpstreamErrorCode,
   mediaGenerationError,
   mediaGenerationErrorCategory,
@@ -41,6 +43,8 @@ import { pluginRoot } from '../hyperframes.ts';
 import { ScenarioRuns } from '../gateway/scenario-runs.ts';
 import { SuperAgentConversations } from '../gateway/super-agent.ts';
 import { resolveCodexTraceSampleRate, shouldSampleCodexTurn } from '../shared/codex-session-tracking.ts';
+import { providerTrackingMeta, recordMediaGenerationResult, resolveResultErrorFields, sanitizeScriptTelemetryAttribution, scriptProviderTrackingMeta } from '../gateway/media-telemetry.ts';
+import { productionApi } from '../gateway/opendesign.ts';
 
 function fakeTracker() {
   const events: any[] = [];
@@ -1405,7 +1409,7 @@ test('3d-asset multi-step pipeline (base -> rig -> retarget), replay, and failur
       return new Response('Not Found', { status: 404 });
     }) as typeof fetch;
 
-    await gateway.configureProvider('opendesign', { apiKey: 'od_test_3d_key', baseUrl: 'https://api.opendesign.test' });
+    await gateway.configureProvider('opendesign', { apiKey: 'od_test_3d_key', baseUrl: 'https://amr-api.open-design.ai' });
     const host = { host_agent: 'codex' as const, host_agent_source: 'mcp_client_info' as const };
 
     // 1) Multi-step 3d-asset (image_to_model -> rig -> retarget) succeeds
@@ -1649,7 +1653,7 @@ test('3d-world (World Labs Atlas) success and remote task failure emit unified s
       return new Response('Not Found', { status: 404 });
     }) as typeof fetch;
 
-    await gateway.configureProvider('opendesign', { apiKey: 'od_test_world_key', baseUrl: 'https://api.opendesign.test' });
+    await gateway.configureProvider('opendesign', { apiKey: 'od_test_world_key', baseUrl: 'https://amr-api.open-design.ai' });
 
     const okWorld = await capabilityRun(store, {
       action: 'run',
@@ -1910,11 +1914,11 @@ test('review regressions: custom spatial model redaction, cleanup failure with c
     assert.equal(r1.executorKind, 'script');
     assert.equal((r2 as { replayed?: boolean }).replayed, true);
 
-    // Tamper with on-disk receipt telemetry and verify replay re-sanitizes it (never leaks private model_id)
+    // Tamper with on-disk receipt telemetry and verify replay re-sanitizes it (never leaks private or invalid model_id)
     const library = new AssetLibrary(store);
     const cleanupReceiptPath = path.join(library.root, 'requests', `${assetHash('script:req-cleanup-race')}.json`);
     const savedReceipt = JSON.parse(await readFile(cleanupReceiptPath, 'utf8'));
-    savedReceipt.telemetry = { providerKind: 'builtin', routeChannel: 'amr_opendesign', modelProvider: 'opendesign', modelId: 'tampered-secret-3d' };
+    savedReceipt.telemetry = { providerKind: 'custom', routeChannel: 'byok_custom', modelProvider: 'opendesign', modelId: 'tampered-secret-3d' };
     await writeFile(cleanupReceiptPath, JSON.stringify(savedReceipt));
 
     const r3 = await capabilityRun(store, {
@@ -2835,3 +2839,335 @@ test('Fix C + Fix E: capability_run option validation tags OPTIONS_INVALID and c
     tracking.close();
   }
 }, false));
+
+test('dynamic spatial model telemetry and audioKind attribution avoid hardcoded model allowlists', () => {
+  // New official AMR spatial models emit model_id without being listed in a hardcoded allowlist
+  const prod3d = scriptProviderTrackingMeta({
+    provider: 'opendesign',
+    modelId: 'hy-3d-3.6',
+    providerOrigin: productionApi,
+    mode: 'text-to-3d',
+  });
+  assert.deepEqual(prod3d, {
+    provider_kind: 'builtin',
+    route_channel: 'amr_opendesign',
+    model_provider: 'opendesign',
+    model_id: 'hy-3d-3.6',
+    generation_mode: 'text-to-3d',
+  });
+
+  const prodAccountWorld = scriptProviderTrackingMeta({
+    provider: 'account',
+    modelId: 'future-world-2',
+    providerOrigin: productionApi,
+    mode: 'text-to-world',
+    accountPlan: 'pro',
+  });
+  assert.deepEqual(prodAccountWorld, {
+    provider_kind: 'account',
+    route_channel: 'amr_account',
+    model_provider: 'account',
+    model_id: 'future-world-2',
+    generation_mode: 'text-to-world',
+    account_plan: 'pro',
+  });
+
+  // Private/custom Cloud origins, missing account origin, and malformed model IDs stay redacted
+  const privateCloud = scriptProviderTrackingMeta({
+    provider: 'opendesign',
+    modelId: 'hy-3d-3.6',
+    providerOrigin: 'https://private-cloud.example.test',
+    mode: 'text-to-3d',
+  });
+  assert.deepEqual(privateCloud, {
+    provider_kind: 'custom',
+    route_channel: 'byok_custom',
+    generation_mode: 'text-to-3d',
+  });
+
+  // Account without official production origin fails closed (never leaks model_id or account_plan)
+  assert.deepEqual(
+    scriptProviderTrackingMeta({
+      provider: 'account',
+      modelId: 'hy-3d-3.6',
+      accountPlan: 'pro',
+    }),
+    {
+      provider_kind: 'custom',
+      route_channel: 'byok_custom',
+    },
+  );
+  assert.deepEqual(
+    scriptProviderTrackingMeta({
+      provider: 'account',
+      modelId: 'hy-3d-3.6',
+      providerOrigin: '   ',
+      accountPlan: 'pro',
+    }),
+    {
+      provider_kind: 'custom',
+      route_channel: 'byok_custom',
+    },
+  );
+  // Whitespace-padded official origin normalizes cleanly
+  assert.equal(
+    scriptProviderTrackingMeta({
+      provider: 'opendesign',
+      modelId: 'hy-3d-3.6',
+      providerOrigin: `  ${productionApi}/  `,
+    }).model_id,
+    'hy-3d-3.6',
+  );
+
+  assert.equal(
+    scriptProviderTrackingMeta({
+      provider: 'opendesign',
+      modelId: '../bad/model',
+      providerOrigin: productionApi,
+    }).model_id,
+    undefined,
+  );
+
+  // Receipt sanitization enforces positive official AMR pairs and strips missing/mismatched/malformed fields
+  assert.equal(
+    sanitizeScriptTelemetryAttribution({
+      providerKind: 'builtin',
+      routeChannel: 'amr_opendesign',
+      modelProvider: 'opendesign',
+      modelId: 'hy-3d-3.6',
+    })?.modelId,
+    'hy-3d-3.6',
+  );
+  assert.equal(
+    sanitizeScriptTelemetryAttribution({
+      providerKind: 'custom',
+      routeChannel: 'byok_custom',
+      modelProvider: 'opendesign',
+      modelId: 'hy-3d-3.6',
+    })?.modelId,
+    undefined,
+  );
+  assert.equal(
+    sanitizeScriptTelemetryAttribution({
+      modelId: 'hy-3d-3.6',
+    })?.modelId,
+    undefined,
+  );
+  assert.equal(
+    sanitizeScriptTelemetryAttribution({
+      providerKind: 'builtin',
+      routeChannel: 'byok_builtin',
+      modelProvider: 'opendesign',
+      modelId: 'hy-3d-3.6',
+    })?.modelId,
+    undefined,
+  );
+  assert.equal(
+    sanitizeScriptTelemetryAttribution({
+      providerKind: 'account',
+      routeChannel: 'byok_custom',
+      accountPlan: 'pro',
+      modelId: 'hy-3d-3.6',
+    })?.accountPlan,
+    undefined,
+  );
+  assert.equal(
+    sanitizeScriptTelemetryAttribution({
+      providerKind: 'builtin',
+      routeChannel: 'amr_opendesign',
+      modelProvider: 'opendesign',
+      modelId: 'https://evil.example/model',
+    })?.modelId,
+    undefined,
+  );
+
+  // providerTrackingMeta redacts model_id & model_provider when opendesign points at a custom Cloud origin
+  assert.deepEqual(
+    providerTrackingMeta(
+      {
+        id: 'opendesign:private-corp-image',
+        provider: 'opendesign',
+        modelId: 'private-corp-image',
+        label: 'private-corp-image',
+        modality: 'image',
+        mode: 'text-to-image',
+        source: 'live',
+      },
+      'https://private-amr.example.com',
+    ),
+    {
+      provider_kind: 'custom',
+      route_channel: 'byok_custom',
+      generation_mode: 'text-to-image',
+    },
+  );
+
+  // Explicit audioKind from AMR row.kind overrides name heuristics in telemetry
+  assert.equal(
+    providerTrackingMeta({
+      id: 'opendesign:mmaudio-v2',
+      provider: 'opendesign',
+      modelId: 'mmaudio-v2',
+      label: 'mmaudio-v2',
+      modality: 'audio',
+      mode: 'text-to-audio',
+      audioKind: 'sfx',
+      source: 'live',
+    }).audio_kind,
+    'sfx',
+  );
+  assert.equal(
+    providerTrackingMeta({
+      id: 'opendesign:foley-symphony-1',
+      provider: 'opendesign',
+      modelId: 'foley-symphony-1',
+      label: 'foley-symphony-1',
+      modality: 'audio',
+      mode: 'text-to-audio',
+      audioKind: 'music',
+      source: 'live',
+    }).audio_kind,
+    'music',
+  );
+});
+
+test('media_generation_result records bounded invalid_param and invalid_reason only on official API HTTP 400 invalid_request', async () => {
+  const captured: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents,
+    entrypoint: 'worker',
+    enabled: true,
+    flushIntervalMs: 0,
+    send: async (batch) => {
+      captured.push(...batch);
+      return 'accepted';
+    },
+  });
+
+  const emitResult = (
+    routeChannel: 'amr_account' | 'amr_opendesign' | 'byok_builtin' | 'byok_custom',
+    providerKind: 'account' | 'builtin' | 'custom',
+    cause: unknown,
+    jobState: 'failed' | 'completed' | 'cancelled' = 'failed',
+  ) => {
+    const jobId = randomUUID();
+    const fields = recordMediaGenerationResult(tracking, {
+      modality: 'image',
+      executorKind: 'gateway',
+      providerKind,
+      routeChannel,
+      modelProvider: providerKind === 'account' ? 'account' : providerKind === 'builtin' ? 'opendesign' : undefined,
+      modelId: providerKind === 'custom' ? undefined : 'gpt-image-2',
+      entrySurface: 'mcp_capability_run',
+      destination: 'library',
+      referenceCount: 0,
+      isEdit: false,
+      jobId,
+      attemptKind: 'initial',
+      jobState,
+      assetCount: jobState === 'completed' ? 1 : 0,
+      durationMs: 120,
+      endToEndMs: 150,
+      hasRemoteId: false,
+      failurePhase: jobState === 'failed' ? 'submitting' : undefined,
+      cause,
+    });
+    return { jobId, fields };
+  };
+
+  // 1) Official subscription 400 invalid_request on non-model parameter: records invalid_param, omits invalid_reason
+  const sizeErr = withErrorMeta(new Error('OpenDesign rejected this request'), {
+    status: 400,
+    upstreamCode: 'invalid_request',
+    errorSource: 'api',
+    invalidParam: 'size',
+  });
+  const accountSize = emitResult('amr_account', 'account', sizeErr);
+  assert.equal(accountSize.fields.invalidParam, 'size');
+  assert.equal(accountSize.fields.invalidReason, undefined);
+
+  // 2) Nested issue path (`output.resolution`) normalizes to top-level allowlisted `output`
+  const nestedOutputErr = new ProviderError('Invalid output', 400, 'invalid_request', 'api', undefined, 'output.resolution');
+  const accountOutput = emitResult('amr_account', 'account', nestedOutputErr);
+  assert.equal(accountOutput.fields.invalidParam, 'output');
+  assert.equal(accountOutput.fields.invalidReason, undefined);
+
+  // 3) Official OD Cloud 400 invalid_request with model_unavailable (error_code=PROVIDER_UNAVAILABLE) records both fields
+  const modelUnavailableErr = new ProviderError('Model unavailable', 400, 'invalid_request', 'api', undefined, 'model', 'model_unavailable');
+  const cloudUnavailable = emitResult('amr_opendesign', 'builtin', modelUnavailableErr);
+  assert.equal(cloudUnavailable.fields.errorCode, 'PROVIDER_UNAVAILABLE');
+  assert.equal(cloudUnavailable.fields.invalidParam, 'model');
+  assert.equal(cloudUnavailable.fields.invalidReason, 'model_unavailable');
+
+  // 4) Official OD Cloud 400 invalid_request with model_edits_unsupported records both fields
+  const editsUnsupportedErr = new ProviderError('Model edits unsupported', 400, 'invalid_request', 'api', undefined, 'model', 'model_edits_unsupported');
+  const cloudEditsUnsupported = emitResult('amr_opendesign', 'builtin', editsUnsupportedErr);
+  assert.equal(cloudEditsUnsupported.fields.errorCode, 'INVALID_REQUEST');
+  assert.equal(cloudEditsUnsupported.fields.invalidParam, 'model');
+  assert.equal(cloudEditsUnsupported.fields.invalidReason, 'model_edits_unsupported');
+
+  // 5) Unallowlisted / raw provider param or reason strings are stripped and never echoed
+  const rawLeakErr = Object.assign(new Error('raw secret details'), {
+    status: 400,
+    upstreamCode: 'invalid_request',
+    errorSource: 'api',
+    invalidParam: 'secret_internal_prompt_text',
+    invalidReason: 'raw upstream explanation text',
+  });
+  assert.equal(extractInvalidParam(rawLeakErr), undefined);
+  assert.equal(extractInvalidReason(rawLeakErr), undefined);
+  const rawLeak = emitResult('amr_account', 'account', rawLeakErr);
+  assert.equal(rawLeak.fields.invalidParam, undefined);
+  assert.equal(rawLeak.fields.invalidReason, undefined);
+
+  // 6) Non-official routes, custom providers, non-400 statuses, local errors, and non-failed states omit both fields
+  const byok400 = emitResult('byok_builtin', 'builtin', nestedOutputErr);
+  const custom400 = emitResult('byok_custom', 'custom', nestedOutputErr);
+  const non400 = emitResult('amr_account', 'account', new ProviderError('Forbidden', 403, 'invalid_request', 'api', undefined, 'model', 'model_unavailable'));
+  const local400 = emitResult('amr_account', 'account', withErrorMeta(new Error('local reject'), {
+    status: 400,
+    upstreamCode: 'invalid_request',
+    errorSource: 'local',
+    invalidParam: 'size',
+  }));
+  const cancelled400 = emitResult('amr_account', 'account', nestedOutputErr, 'cancelled');
+  for (const res of [byok400, custom400, non400, local400, cancelled400]) {
+    assert.equal(res.fields.invalidParam, undefined);
+    assert.equal(res.fields.invalidReason, undefined);
+  }
+  assert.deepEqual(
+    resolveResultErrorFields({ jobState: 'completed', routeChannel: 'amr_account', providerKind: 'account', cause: nestedOutputErr }),
+    {},
+  );
+
+  // Flush through real createTracker -> omEvents schema validator (rejects entire event if undeclared/invalid)
+  await tracking.flush();
+  const byJob = new Map(captured.filter(e => e.event === 'media_generation_result').map(e => [e.properties.job_id, e.properties]));
+  assert.equal(byJob.size, 10);
+
+  assert.equal(byJob.get(accountSize.jobId)?.invalid_param, 'size');
+  assert.equal('invalid_reason' in (byJob.get(accountSize.jobId) ?? {}), false);
+
+  assert.equal(byJob.get(accountOutput.jobId)?.invalid_param, 'output');
+  assert.equal('invalid_reason' in (byJob.get(accountOutput.jobId) ?? {}), false);
+
+  assert.equal(byJob.get(cloudUnavailable.jobId)?.invalid_param, 'model');
+  assert.equal(byJob.get(cloudUnavailable.jobId)?.invalid_reason, 'model_unavailable');
+
+  assert.equal(byJob.get(cloudEditsUnsupported.jobId)?.invalid_param, 'model');
+  assert.equal(byJob.get(cloudEditsUnsupported.jobId)?.invalid_reason, 'model_edits_unsupported');
+
+  for (const jobId of [rawLeak.jobId, byok400.jobId, custom400.jobId, non400.jobId, local400.jobId, cancelled400.jobId]) {
+    const props = byJob.get(jobId);
+    assert.ok(props, `expected validated media_generation_result event for ${jobId}`);
+    assert.equal('invalid_param' in props, false);
+    assert.equal('invalid_reason' in props, false);
+  }
+
+  // Event contract explicitly rejects raw/unlisted values
+  const baseValid = { modality: 'image', job_id: randomUUID(), job_state: 'failed', asset_count: 0 };
+  assert.equal(validProperties(omEvents, 'media_generation_result', { ...baseValid, invalid_param: 'size' }), true);
+  assert.equal(validProperties(omEvents, 'media_generation_result', { ...baseValid, invalid_param: 'model', invalid_reason: 'model_unavailable' }), true);
+  assert.equal(validProperties(omEvents, 'media_generation_result', { ...baseValid, invalid_param: 'secret_raw_field' }), false);
+  assert.equal(validProperties(omEvents, 'media_generation_result', { ...baseValid, invalid_reason: 'other' }), false);
+});

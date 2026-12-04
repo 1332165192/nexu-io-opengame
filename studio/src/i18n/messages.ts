@@ -1,10 +1,12 @@
 import { importLocaleChunk } from './importLocaleChunk';
 import { knownMessageDeltas, legacyZhReverse } from 'virtual:openmotion-i18n/meta';
 import {
+  I18N_NAMESPACES,
   NON_ENGLISH_LOCALES,
   hashMessageKey,
   isLocale,
   languages,
+  type I18nNamespace,
   type Locale,
   type Message,
   type MessageValues,
@@ -12,8 +14,8 @@ import {
   type Translate,
 } from './manifest';
 
-export { languages, isLocale, NON_ENGLISH_LOCALES };
-export type { Locale, NonEnglishLocale, MessageValues, Translate };
+export { languages, isLocale, NON_ENGLISH_LOCALES, I18N_NAMESPACES };
+export type { Locale, NonEnglishLocale, I18nNamespace, Message, MessageValues, Translate };
 
 const knownKeyHashSet = (() => {
   const set = new Set<number>();
@@ -24,29 +26,87 @@ const knownKeyHashSet = (() => {
   }
   return set;
 })();
-const loadedDictionaries: Partial<Record<NonEnglishLocale, Readonly<Record<string, Message>>>> = {};
-const pendingLoads = new Map<NonEnglishLocale, Promise<void>>();
+const loadedDictionaries: Partial<Record<NonEnglishLocale, Record<string, Message>>> = {};
+const loadedNamespaces: Partial<Record<NonEnglishLocale, Set<I18nNamespace>>> = {};
+const activatedNamespaces = new Set<I18nNamespace>(['core']);
+const pendingLoads = new Map<string, Promise<void>>();
 const reverseIndexes: Partial<Record<NonEnglishLocale, Map<string, string>>> = {};
+const localeUpdateListeners = new Set<() => void>();
+let activeLocale: Locale = 'en';
 
 export function isLocaleLoaded(locale: Locale): boolean {
   return locale === 'en' || Boolean(loadedDictionaries[locale]);
 }
 
-export function ensureLocaleLoaded(locale: Locale): Promise<void> {
-  if (locale === 'en' || loadedDictionaries[locale]) return Promise.resolve();
-  let pending = pendingLoads.get(locale);
+export function setActiveLocale(locale: Locale): void {
+  activeLocale = locale;
+}
+
+export function getActivatedI18nNamespaces(): readonly I18nNamespace[] {
+  return [...activatedNamespaces];
+}
+
+export function isLocaleNamespaceLoaded(locale: Locale, namespace: I18nNamespace): boolean {
+  return locale === 'en' || Boolean(loadedNamespaces[locale]?.has(namespace));
+}
+
+export function isLocaleLoaded(locale: Locale, namespaces: readonly I18nNamespace[] = ['core']): boolean {
+  if (locale === 'en') return true;
+  const loaded = loadedNamespaces[locale];
+  if (!loaded || !loaded.has('core')) return false;
+  return namespaces.every(ns => loaded.has(ns));
+}
+
+function loadSingleNamespace(locale: NonEnglishLocale, namespace: I18nNamespace): Promise<void> {
+  if (loadedNamespaces[locale]?.has(namespace)) return Promise.resolve();
+  const key = `${locale}:${namespace}`;
+  let pending = pendingLoads.get(key);
   if (!pending) {
-    pending = importLocaleChunk(locale)
-      .then(dictionary => {
-        loadedDictionaries[locale] = dictionary;
+    pending = LOCALE_NAMESPACE_IMPORTERS[locale][namespace]()
+      .then(module => {
+        const target = loadedDictionaries[locale] ?? (loadedDictionaries[locale] = {});
+        Object.assign(target, module.default);
+        const set = loadedNamespaces[locale] ?? (loadedNamespaces[locale] = new Set());
+        set.add(namespace);
         delete reverseIndexes[locale];
+        if (locale === activeLocale) notifyLocaleUpdates();
       })
       .finally(() => {
-        pendingLoads.delete(locale);
+        pendingLoads.delete(key);
       });
-    pendingLoads.set(locale, pending);
+    pendingLoads.set(key, pending);
   }
   return pending;
+}
+
+/** Load `core` plus any requested feature namespaces for `locale` in parallel. */
+export function ensureLocaleNamespaces(
+  locale: Locale,
+  namespaces: readonly I18nNamespace[] = ['core'],
+): Promise<void> {
+  const unique = new Set<I18nNamespace>(['core']);
+  for (const ns of namespaces) {
+    activatedNamespaces.add(ns);
+    unique.add(ns);
+  }
+  if (locale === 'en') return Promise.resolve();
+  const tasks: Promise<void>[] = [];
+  for (const ns of unique) {
+    if (!loadedNamespaces[locale]?.has(ns)) {
+      tasks.push(loadSingleNamespace(locale, ns));
+    }
+  }
+  return tasks.length ? Promise.all(tasks).then(() => undefined) : Promise.resolve();
+}
+
+/** Warm route-scoped namespaces for the currently active UI locale. */
+export function ensureActiveLocaleNamespaces(namespaces: readonly I18nNamespace[]): Promise<void> {
+  return ensureLocaleNamespaces(activeLocale, namespaces);
+}
+
+/** Load every namespace for `locale` (full dictionary; preserves legacy callers and tests). */
+export function ensureLocaleLoaded(locale: Locale): Promise<void> {
+  return ensureLocaleNamespaces(locale, I18N_NAMESPACES);
 }
 
 /** Preload all non-English locale dictionaries (used in unit/DOM test setup). */
@@ -58,9 +118,13 @@ export async function preloadAllLocales(): Promise<void> {
 export function resetLoadedLocalesForTest(): void {
   for (const locale of NON_ENGLISH_LOCALES) {
     delete loadedDictionaries[locale];
+    delete loadedNamespaces[locale];
     delete reverseIndexes[locale];
   }
+  activatedNamespaces.clear();
+  activatedNamespaces.add('core');
   pendingLoads.clear();
+  activeLocale = 'en';
 }
 
 function getReverseIndex(locale: Locale): Map<string, string> | undefined {
@@ -99,7 +163,7 @@ const pluralRules = Object.fromEntries(languages.map(({ locale }) => [locale, ne
 
 export const isKnownMessage = (message: string): boolean => {
   const zh = loadedDictionaries['zh-CN'];
-  if (zh) return Object.hasOwn(zh, message);
+  if (zh && Object.hasOwn(zh, message)) return true;
   return knownKeyHashSet.has(hashMessageKey(message));
 };
 

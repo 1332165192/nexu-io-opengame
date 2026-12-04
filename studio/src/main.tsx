@@ -21,7 +21,7 @@ import "../../packages/design-system/studio/shell.css";
 import "./motion/application.css";
 import { MotionAppShell } from "./motion/MotionAppShell";
 import { StudioRouterProvider } from "./router/createAppRouter";
-import { preloadInitialRouteForLocation } from "./router/lazyPages";
+import { preloadInitialRouteForLocation, resolveInitialI18nNamespaces } from "./router/lazyPages";
 import { initializeDiagnostics, recordBrowserDiagnostic } from './motion/diagnostics';
 import { bindEmbeddedStudioTheme } from './utils/studioTheme';
 import { bindDesktopHost, notifyDesktopRendererReady } from './utils/platformHost';
@@ -169,10 +169,15 @@ function mountStudio() {
 }
 
 const initialLocale = readLocale();
-if (isLocaleLoaded(initialLocale)) {
+setActiveLocale(initialLocale);
+const initialNamespaces = resolveInitialI18nNamespaces(location.pathname, location.search, location.hash);
+// Start downloading the active route chunk in parallel with initial locale namespaces
+// so the first route paints without serializing behind locale hydration.
+preloadInitialRouteForLocation(location.pathname, location.search, location.hash);
+if (isLocaleLoaded(initialLocale, initialNamespaces)) {
   mountStudio();
 } else {
   // Keep index.html's native loading splash visible while the active locale's
-  // lazy dictionary downloads so first paint is localized without an English flash.
-  void ensureLocaleLoaded(initialLocale).catch(() => {}).finally(mountStudio);
+  // core + route namespace chunks download so first paint is localized without an English flash.
+  void ensureLocaleNamespaces(initialLocale, initialNamespaces).catch(() => {}).finally(mountStudio);
 }

@@ -10,6 +10,7 @@ import type { ProviderSetupEntry } from '../shared/workspace-url.ts';
 import { isMediaProvider, registeredProvider } from '../shared/provider-registry.ts';
 import { canAutoRouteCodex } from './connections.ts';
 import { gatewayFor, type CodexCircuitState, type ModelGateway } from './service.ts';
+import { readWorkspacePaidGenerationPolicy } from './settings-storage.ts';
 import { getWorkflow } from '../shared/workflow.ts';
 
 export type McpChannel = 'mcp_stdio' | 'mcp_http';
@@ -43,6 +44,92 @@ const codexUpgradeInflight = new Map<string, Promise<CodexUpgradeRecord | null>>
 const BALANCE_LOW_TOPUP_INSTRUCTION = 'Present url to the user as a clickable "Top up or upgrade / 充值或升级" link, then retry after credits recover.';
 const PLUS_UPGRADE_INSTRUCTION = 'Present url to the user as a clickable "Upgrade to Plus / 升级到 Plus" link, then inspect again after payment and continue the original request.';
 
+export async function buildProviderBillingHandoff(
+  store: WorkspaceStore,
+  entry: ProviderSetupEntry | undefined,
+  options: {
+    channel: 'gui' | 'mcp';
+    mcpChannel: McpChannel;
+    studioId?: string;
+    modality?: MonetizationModality;
+    tracking?: OmTracking;
+    host?: HostContext;
+    emitUpgradeLinkResult?: boolean;
+  },
+): Promise<{
+  upgrade?: { url: string; entryId: string; plan: 'plus'; instruction: string };
+  topup?: { url: string; entryId: string; instruction: string };
+  _upgradeLinkResult?: UpgradeLinkResultPayload;
+}> {
+  if (
+    entry !== 'agent_media_upgrade_free'
+    && entry !== 'agent_media_upgrade_go'
+    && entry !== 'agent_media_balance_low'
+  ) {
+    return {};
+  }
+  const gateway = gatewayFor(store, options.tracking);
+  const rootDirectory = (store.workspaceStore ?? store).directory;
+  const telemetryEnabled = telemetryEnabledFor(rootDirectory, options.tracking);
+  const shouldEmit = options.channel !== 'gui' && telemetryEnabled && options.emitUpgradeLinkResult !== false;
+  const studioId = options.studioId ?? 'unknown';
+  const modality: MonetizationModality = options.modality ?? 'all';
+  const hostAgent = options.host?.host_agent ?? 'unknown';
+  const entryId = randomUUID();
+  const linkOptions = {
+    telemetryEnabled,
+    channel: options.mcpChannel,
+    host: hostAgent,
+    touchpoint: entry,
+    studioId,
+    modality,
+  };
+  try {
+    if (entry === 'agent_media_balance_low') {
+      const { url } = await gateway.account.topupLink(entryId, linkOptions);
+      return {
+        topup: { url, entryId, instruction: BALANCE_LOW_TOPUP_INSTRUCTION },
+        ...(shouldEmit ? {
+          _upgradeLinkResult: {
+            entry_from: entry,
+            outcome: 'success' as const,
+            entry_id: entryId,
+            channel: options.mcpChannel,
+            studio_id: studioId,
+            modality,
+          },
+        } : {}),
+      };
+    }
+    const { url } = await gateway.account.upgradeLink(entryId, linkOptions);
+    return {
+      upgrade: { url, entryId, plan: 'plus', instruction: PLUS_UPGRADE_INSTRUCTION },
+      ...(shouldEmit ? {
+        _upgradeLinkResult: {
+          entry_from: entry,
+          outcome: 'success' as const,
+          entry_id: entryId,
+          channel: options.mcpChannel,
+          studio_id: studioId,
+          modality,
+        },
+      } : {}),
+    };
+  } catch {
+    return shouldEmit
+      ? {
+          _upgradeLinkResult: {
+            entry_from: entry,
+            outcome: 'failure' as const,
+            channel: options.mcpChannel,
+            studio_id: studioId,
+            modality,
+          },
+        }
+      : {};
+  }
+}
+
 export function resetBalanceLowRecords() {
   balanceLowRecords.clear();
   codexUpgradeRecords.clear();
@@ -74,6 +161,7 @@ const BREAKER_RELATED_JOB_ERROR_CODES = new Set([
   'REMOTE_FAILED',
   'AUTH_REJECTED',
   'TIMEOUT',
+  'GENERATION_TIMED_OUT',
   'NETWORK_ERROR',
   'EMPTY_OUTPUT',
   'INTERNAL_ERROR',
@@ -336,7 +424,7 @@ export async function codexRecoveryHandoffForJob(
     settingsHandoff: ReturnType<typeof buildMediaSettingsHandoff>;
     _upgradeLinkResult?: UpgradeLinkResultPayload;
   } => {
-    const url = !telemetryEnabled ? cleanBillingUrl('d') : record.url;
+    const url = !telemetryEnabled ? cleanBillingUrl('p') : record.url;
     let upgradeLinkResult: UpgradeLinkResultPayload | undefined;
     if (shouldEmit && !record.reported) {
       record.reported = true;
@@ -476,6 +564,65 @@ export function buildMediaSettingsHandoff(entry?: ProviderSetupEntry) {
   };
 }
 
+export const MCP_DEFAULT_MODEL_PAGE_LIMIT = 15;
+const DISCOVERY_DESCRIPTION_MAX_CHARS = 160;
+const DISCOVERY_CHOICES_CAP = 12;
+
+function trimDiscoveryText(value: unknown, maxChars = DISCOVERY_DESCRIPTION_MAX_CHARS): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const cleaned = value.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return undefined;
+  return cleaned.length > maxChars ? `${cleaned.slice(0, maxChars - 1)}…` : cleaned;
+}
+
+/**
+ * Compact a model catalog entry for MCP/Agent discovery so listing available models stays well under
+ * host output truncation limits (<3K tokens) while retaining every actionable routing and parameter field.
+ */
+export function compactModelForDiscovery(model: any): Record<string, unknown> {
+  if (!model || typeof model !== 'object') return {};
+  const description = trimDiscoveryText(model.description);
+  const compactFields = Array.isArray(model.generationOptions?.fields)
+    ? model.generationOptions.fields.map((field: any) => {
+        const entry: Record<string, unknown> = {
+          key: field.key,
+          kind: field.kind,
+        };
+        if (field.default !== undefined) entry.default = field.default;
+        if (field.min !== undefined) entry.min = field.min;
+        if (field.max !== undefined) entry.max = field.max;
+        if (Array.isArray(field.choices) && field.choices.length > 0) {
+          const values = field.choices.map((c: any) => (c && typeof c === 'object' ? c.value : c));
+          entry.choices = values.slice(0, DISCOVERY_CHOICES_CAP);
+          if (values.length > DISCOVERY_CHOICES_CAP) entry.choicesTotal = values.length;
+        }
+        return entry;
+      })
+    : undefined;
+  const compactGenerationOptions = model.generationOptions
+    ? {
+        delivery: model.generationOptions.delivery,
+        ...(compactFields?.length ? { fields: compactFields } : {}),
+      }
+    : undefined;
+  return {
+    id: model.id,
+    provider: model.provider,
+    modelId: model.modelId,
+    label: model.label,
+    modality: model.modality,
+    source: model.source,
+    mode: model.mode,
+    ...(model.audioKind ? { audioKind: model.audioKind } : {}),
+    ...(description ? { description } : {}),
+    ...(model.recommendedCapabilities?.length ? { recommendedCapabilities: model.recommendedCapabilities } : {}),
+    ...(model.supportsImageReference !== undefined ? { supportsImageReference: model.supportsImageReference } : {}),
+    ...(model.maxInputImages !== undefined ? { maxInputImages: model.maxInputImages } : {}),
+    ...(model.defaults && Object.keys(model.defaults).length ? { defaults: model.defaults } : {}),
+    ...(compactGenerationOptions ? { generationOptions: compactGenerationOptions } : {}),
+  };
+}
+
 export async function mediaUse(
   store: WorkspaceStore,
   args: any,
@@ -493,9 +640,10 @@ export async function mediaUse(
   const referenceSection = (id: string) => registeredProvider(id)?.reference ?? 'compatible';
   if (args.provider !== undefined && !supported(args.provider)) throw new ToolInputError('unsupported media provider', 'provider', 'invalid_enum');
   if (args.action === 'inspect') {
-    const [config, status] = await Promise.all([
+    const [config, status, paidGenerationPolicy] = await Promise.all([
       gateway.config(),
       gateway.status(false, { refreshAccount: true, host }),
+      readWorkspacePaidGenerationPolicy(rootDirectory),
     ]);
     const autoCodexAllowed = canAutoRouteCodex(config, host);
     const providers = status.providers
@@ -520,48 +668,26 @@ export async function mediaUse(
     });
     const codexCircuit = gateway.codexCircuitStatus();
     const codexRecovery = codexCircuit.open ? buildCodexRecoveryNotice(gateway, codexCircuit, entry) : undefined;
-    const telemetryEnabled = telemetryEnabledFor(rootDirectory, tracking);
     const studioId = args.projectId ? 'motion' : 'unknown';
     const effectiveModality: MonetizationModality = modality ?? 'all';
-    const hostAgent = host?.host_agent ?? 'unknown';
-    let upgrade: { url: string; entryId: string; plan: 'plus'; instruction: string } | undefined;
-    let upgradeLinkResult: UpgradeLinkResultPayload | undefined;
-    if (entry === 'agent_media_upgrade_free' || entry === 'agent_media_upgrade_go') {
-      try {
-        const entryId = randomUUID();
-        const { url } = await gateway.account.upgradeLink(entryId, {
-          telemetryEnabled,
-          channel: mcpChannel,
-          host: hostAgent,
-          touchpoint: entry,
+    const billingHandoff = entry === 'agent_media_upgrade_free' || entry === 'agent_media_upgrade_go'
+      ? await buildProviderBillingHandoff(store, entry, {
+          channel,
+          mcpChannel,
           studioId,
           modality: effectiveModality,
-        });
-        upgrade = { url, entryId, plan: 'plus', instruction: PLUS_UPGRADE_INSTRUCTION };
-        if (channel !== 'gui' && telemetryEnabled) {
-          upgradeLinkResult = {
-            entry_from: entry,
-            outcome: 'success',
-            entry_id: entryId,
-            channel: mcpChannel,
-            studio_id: studioId,
-            modality: effectiveModality,
-          };
-        }
-      } catch {
-        if (channel !== 'gui' && telemetryEnabled) {
-          upgradeLinkResult = {
-            entry_from: entry,
-            outcome: 'failure',
-            channel: mcpChannel,
-            studio_id: studioId,
-            modality: effectiveModality,
-          };
-        }
-      }
-    }
+          tracking,
+          host,
+          emitUpgradeLinkResult: options?.emitUpgradeLinkResult,
+        })
+      : {};
+    const { upgrade, _upgradeLinkResult: upgradeLinkResult } = billingHandoff;
     return { providers,
       defaults: status.routes,
+      paidGenerationPolicy,
+      ...(paidGenerationPolicy === 'forbid'
+        ? { paidGenerationNote: 'Paid multimodal generation is disabled by workspace policy (paidGenerationPolicy="forbid"); use procedural, local, or free catalog assets instead.' }
+        : {}),
       settings: 'Open Settings > Model providers > OpenDesign to sign in or upgrade to Plus in place. Save or replace API keys in Model providers.',
       settingsHandoff: buildMediaSettingsHandoff(entry),
       ...(codexRecovery ? { codexRecovery } : {}),
@@ -584,7 +710,11 @@ export async function mediaUse(
       && p.available
       && (p.id !== 'codex' || args.provider === 'codex' || autoCodexAllowed),
     );
-    const pages = await Promise.all(providers.map(provider => gateway.listModels({ provider: provider.id, modality: args.modality, refresh: args.refresh, query: args.query, offset: args.offset, limit: args.limit })));
+    const effectiveLimit = args.limit ?? (channel === 'mcp' ? MCP_DEFAULT_MODEL_PAGE_LIMIT : undefined);
+    const rawPages = await Promise.all(providers.map(provider => gateway.listModels({ provider: provider.id, modality: args.modality, refresh: args.refresh, query: args.query, offset: args.offset, limit: effectiveLimit })));
+    const pages = channel === 'mcp'
+      ? rawPages.map(page => ({ ...page, models: page.models.map(compactModelForDiscovery) }))
+      : rawPages;
     return { providers: providers.map(p => p.id), catalogs: pages, setupRequired: !providers.length };
   }
   if (!args.projectId) throw new ToolInputError('projectId is required', 'projectId', 'missing');

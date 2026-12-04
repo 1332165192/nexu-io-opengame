@@ -37,8 +37,11 @@ export function useExploreTemplates(category: string | undefined, locale: string
     setError(false);
     setLoading(Boolean(category) && !cached);
   }
+  const fetchKey = `${queryKey}:${offset}:${attempt}`;
   useEffect(() => {
-    if (!category) return;
+    if (!category || loadedFetchKey === fetchKey) return;
+    setError(false);
+    if (!cached || offset > 0) setLoading(true);
     const controller = new AbortController();
     const query = new URLSearchParams({ category, locale, limit: String(limit), offset: String(offset) });
     if (covered) query.set('covered', 'true');
@@ -48,7 +51,12 @@ export function useExploreTemplates(category: string | undefined, locale: string
     }).then(page => {
       if (!Array.isArray(page.items)) throw new Error('Invalid template page');
       if (controller.signal.aborted) return;
-      if (offset === 0) firstPages?.set(cacheKey, page);
+      if (offset === 0) firstPages?.set(queryKey, page);
+      setError(false);
+      // Settle loading with the page: once this fetch key is recorded the effect no longer refetches, so a re-render
+      // that aborts this controller before `finally` runs would otherwise leave the shelf loading for good.
+      setLoading(false);
+      setLoadedFetchKey(fetchKey);
       setPages(existing => {
         const previous = offset === 0 ? [] : existing;
         const seen = new Set(previous.flatMap(group => group.items.map(item => item.id)));

@@ -55,153 +55,7 @@ export function normalizeMcpCallerSurface(raw: unknown): McpCallerSurface | unde
     ? normalized as McpCallerSurface
     : undefined;
 }
-export const capabilityExecutorKinds = ['model', 'prompt-preset', 'dedicated-model', 'service', 'script'] as const;
-export const mediaModalities = ['image', 'video', 'audio', '3d'] as const;
-export type MediaTelemetryModality = typeof mediaModalities[number];
-export const mediaGenerationExecutorKinds = ['gateway', 'script'] as const;
-export type MediaGenerationExecutorKind = typeof mediaGenerationExecutorKinds[number];
-export const mediaGenerationSpatialKinds = ['asset', 'world'] as const;
-export type MediaGenerationSpatialKind = typeof mediaGenerationSpatialKinds[number];
-export const mediaGenerationPipelineSteps = ['base', 'rig', 'retarget', 'postprocess', 'world'] as const;
-export type MediaGenerationPipelineStep = typeof mediaGenerationPipelineSteps[number];
-export const mediaGenerationRouteChannels = ['amr_account', 'amr_opendesign', 'byok_builtin', 'byok_agent', 'byok_custom'] as const;
-export type MediaGenerationRouteChannel = typeof mediaGenerationRouteChannels[number];
-export const mediaGenerationEntrySurfaces = ['studio', 'mcp_media_use', 'mcp_assets_use', 'mcp_capability_run', 'scenario', 'unknown'] as const;
-export type MediaGenerationEntrySurface = typeof mediaGenerationEntrySurfaces[number];
-export const mediaGenerationDestinations = ['library', 'project'] as const;
-export type MediaGenerationDestination = typeof mediaGenerationDestinations[number];
-export const mediaGenerationModes = [
-  'text-to-image', 'text-to-video', 'text-to-audio', 'text-to-speech',
-  'text-to-3d', 'image-to-3d', 'rig-3d', 'retarget-3d', 'edit-3d',
-  'text-to-world', 'image-to-world', 'edit-world',
-] as const;
-export type MediaGenerationMode = typeof mediaGenerationModes[number];
-export const mediaGenerationAudioKinds = ['speech', 'music', 'sfx', 'other'] as const;
-export type MediaGenerationAudioKind = typeof mediaGenerationAudioKinds[number];
-export const mediaGenerationAccountPlans = ['free', 'go', 'plus', 'pro', 'team', 'enterprise', 'unknown'] as const;
-export type MediaGenerationAccountPlan = typeof mediaGenerationAccountPlans[number];
-export const mediaGenerationRejectionCategories = [
-  'commercial_gate', 'auth_credential', 'client_validation', 'provider_unavailable',
-  'runtime_unavailable', 'reference_invalid', 'project_missing', 'config_changed',
-  'queue_full', 'local_storage', 'other',
-] as const;
-export type MediaGenerationRejectionCategory = typeof mediaGenerationRejectionCategories[number];
-export const mediaGenerationRejectionReasons = [
-  'INVALID_PROMPT', 'INVALID_PARAMETERS', 'INVALID_MODE', 'INVALID_DESTINATION', 'INVALID_USAGE',
-  'INVALID_IDEMPOTENCY_KEY', 'IDEMPOTENCY_CONFLICT', 'REQUEST_IN_PROGRESS', 'PROJECT_NOT_FOUND', 'PROJECT_NOT_OPEN',
-  'STUDIO_NOT_OPEN', 'NATIVE_RUNTIME_MISSING', 'WORKSPACE_LOCK_TIMEOUT',
-  'CAPABILITY_NOT_FOUND', 'CAPABILITY_COMING_SOON', 'CAPABILITY_DEPRECATED', 'CAPABILITY_CHANNEL_DISABLED',
-  'CAPABILITY_UNAVAILABLE', 'CAPABILITY_MODEL_INCOMPATIBLE',
-  'ACCOUNT_SIGNED_OUT', 'ACCOUNT_NOT_ENTITLED', 'KEY_REJECTED', 'PROVIDER_NOT_CONFIGURED', 'MODEL_UNAVAILABLE',
-  'CODEX_CIRCUIT_OPEN',
-  'CONFIG_CHANGED', 'OPTIONS_INVALID', 'REFERENCE_UNSUPPORTED', 'REFERENCE_LIMIT_EXCEEDED',
-  'REFERENCE_TOO_LARGE', 'REFERENCE_INVALID_FORMAT', 'REFERENCE_UNREADABLE', 'REFERENCE_CONFLICT',
-  'LIBRARY_INVALID', 'QUEUE_FULL', 'NOT_RESUMABLE', 'SAVE_UNAVAILABLE', 'PREFLIGHT_FAILED',
-] as const;
-export type MediaGenerationRejectionReason = typeof mediaGenerationRejectionReasons[number];
-export const mediaGenerationFailurePhases = [
-  'precheck', 'uploading', 'submitting', 'generating', 'polling', 'remote_task',
-  'downloading', 'decoding', 'saving', 'save_unavailable', 'interrupted', 'cancelled',
-] as const;
-export type MediaGenerationFailurePhase = typeof mediaGenerationFailurePhases[number];
-export const mediaGenerationCancelPhases = [
-  'queued', 'starting', 'uploading', 'submitting', 'submitted', 'provider_queue',
-  'generating', 'reconnecting', 'downloading', 'saving', 'resuming', 'unknown',
-] as const;
-export type MediaGenerationCancelPhase = typeof mediaGenerationCancelPhases[number];
-export const mediaGenerationCancelSources = ['studio', 'mcp', 'unknown'] as const;
-export type MediaGenerationCancelSource = typeof mediaGenerationCancelSources[number];
-export const mediaGenerationUpstreamErrorCodes = [
-  'unauthorized', 'invalid_request', 'tier_model_not_entitled', 'tier_request_kind_not_entitled',
-  'model_access_denied', 'insufficient_balance', 'tier_limit_exceeded', 'video_concurrency_limit_exceeded', 'provider_error',
-  'provider_concurrency_exceeded', 'upstream_rate_limited', 'upstream_capacity_unavailable', 'server_busy',
-  'upstream_request_failed', 'upstream_error',
-  'upstream_provider_forbidden', 'audio_outcome_unknown', 'audio_upstream_unavailable', 'audio_metering_unavailable',
-  'request_state_unknown', 'media_execution_unknown', 'execution_interrupted',
-  'media_persistence_failed', 'image_task_expired', 'video_content_expired', 'video_task_not_found', 'content_expired', 'expired',
-  'asset_too_large', 'unsupported_media_type',
-  'content_policy_violation', 'safety_blocked', 'rate_limit_exceeded',
-  'timeout', 'provider_deadline_exceeded', 'media_link_timeout', 'media_operation_timeout', 'upstream_timeout',
-  'codex_proxy_auth_required', 'codex_auth_required', 'codex_forbidden', 'codex_tool_unsupported',
-  'codex_network_error', 'codex_sandbox_error', 'codex_circuit_open',
-  'codex_empty_output', 'codex_multiple_images', 'codex_invalid_output', 'codex_exit_nonzero',
-  'cancelled', 'internal_error', 'service_unavailable', 'other',
-] as const;
-export type MediaGenerationUpstreamErrorCode = typeof mediaGenerationUpstreamErrorCodes[number];
-export const mediaGenerationErrorCodes = [
-  'AUTH_REJECTED', 'PLAN_NOT_ENTITLED', 'BALANCE_LOW', 'RATE_LIMITED', 'INVALID_REQUEST',
-  'CONTENT_BLOCKED', 'UPSTREAM_5XX', 'NETWORK_ERROR', 'UPLOAD_FAILED', 'EMPTY_OUTPUT',
-  'PROVIDER_UNAVAILABLE', 'CONFIG_CHANGED',
-  'TIMEOUT', 'WORKER_INTERRUPTED', 'DOWNLOAD_FAILED', 'INVALID_MEDIA', 'SAVE_FAILED',
-  'SAVE_UNAVAILABLE', 'REMOTE_FAILED', 'CANCELLED', 'PROVIDER_ERROR',
-] as const;
-export type MediaGenerationErrorCode = typeof mediaGenerationErrorCodes[number];
-export const mediaGenerationErrorCategories = [
-  'commercial_gate', 'byok_billing', 'auth_credential', 'rate_limit', 'client_validation',
-  'content_policy', 'timeout', 'provider_unavailable', 'upstream_error', 'network_download',
-  'media_invalid', 'local_storage', 'client_interrupted', 'user_cancelled',
-] as const;
-export type MediaGenerationErrorCategory = typeof mediaGenerationErrorCategories[number];
-export const mediaGenerationAspectRatios = [
-  '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '4:5', '5:4', 'auto', 'other',
-] as const;
-export type MediaGenerationAspectRatio = typeof mediaGenerationAspectRatios[number];
-export const mediaGenerationResolutions = [
-  '480p', '540p', '720p', '1080p', '1k', '2k', '4k', 'auto', 'other',
-] as const;
-export type MediaGenerationResolution = typeof mediaGenerationResolutions[number];
-export const superAgentErrorCodes = [
-  'ABORTED', 'INTERRUPTED', 'TIMEOUT', 'AUTH_ERROR', 'RATE_LIMITED', 'RUNTIME_UNAVAILABLE',
-  'SPAWN_FAILED', 'PROCESS_EXITED', 'NETWORK_ERROR', 'MODEL_ERROR', 'PROTOCOL_ERROR',
-  'TURN_FAILED',
-] as const;
-export type SuperAgentErrorCode = typeof superAgentErrorCodes[number];
-export const superAgentFailedStages = [
-  'resolve', 'spawn', 'initialize', 'session', 'turn', 'finalize',
-] as const;
-export type SuperAgentFailedStage = typeof superAgentFailedStages[number];
 
-export const superAgentErrorDomains = [
-  'client', 'user_env', 'external_upstream', 'user_cancelled', 'unknown',
-] as const;
-export type SuperAgentErrorDomain = typeof superAgentErrorDomains[number];
-
-export const superAgentErrorDetails = [
-  'user_aborted',
-  'process_interrupted',
-  'turn_timeout',
-  'workspace_routing',
-  'auth_rejected',
-  'malformed_model_response',
-  'model_account_unsupported',
-  'model_stream_closed',
-  'low_memory',
-  'cli_incompatible',
-  'rate_limited',
-  'upstream_overloaded',
-  'upstream_proxy_error',
-  'network_transport',
-  'local_env_broken',
-  'cli_launch_failed',
-  'thread_lock_conflict',
-  'runtime_unavailable',
-  'quota_exhausted',
-  'upstream_server_error',
-  'model_context_limit',
-  'unknown',
-] as const;
-export type SuperAgentErrorDetail = typeof superAgentErrorDetails[number];
-
-// Mirror of `defaultCapabilities.map(c => c.id)` in `shared/capability-registry.ts` (kept local for Studio/WebMCP bundle isolation; pinned by tests).
-export const approvedCapabilityIds = [
-  'text-to-image', 'image-edit', 'remove-background', 'image-blend', 'relight',
-  'character', 'shot-image', 'inpainting', 'expand-image', 'upscale-4k',
-  'batch-set', 'image-layers', 'text-to-video', 'image-to-video', 'camera-control',
-  'multi-shot', 'native-audio', 'start-end-frames', 'omni-reference', 'video-edit',
-  'video-extend', 'video-upscale-4k', 'motion-control', 'lipsync', 'music',
-  'sound-effects', 'speech', 'asr-transcribe', 'voice-clone', 'voice-changer',
-  'dubbing', 'stems', 'digital-human', '3d-asset', '3d-world',
-] as const;
 const approvedCapabilityIdSet: ReadonlySet<string> = new Set(approvedCapabilityIds);
 export function safeCapabilityId(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -309,27 +163,46 @@ export function extractUpstreamErrorCode(error: unknown): MediaGenerationUpstrea
   return normalizeUpstreamErrorCode(record.upstreamCode);
 }
 
-function extractInvalidReason(error: unknown): string | undefined {
-  if (!error || typeof error !== 'object') return undefined;
-  const direct = (error as { invalidReason?: unknown }).invalidReason;
-  if (typeof direct === 'string') return direct;
-  const wrapped = (error as { cause?: unknown }).cause;
-  if (wrapped && typeof wrapped === 'object' && typeof (wrapped as { invalidReason?: unknown }).invalidReason === 'string') {
-    return (wrapped as { invalidReason: string }).invalidReason;
-  }
-  return undefined;
+const invalidParamSet: ReadonlySet<string> = new Set(mediaGenerationInvalidParams);
+const invalidReasonSet: ReadonlySet<string> = new Set(mediaGenerationInvalidReasons);
+
+export function normalizeInvalidParam(raw: unknown): MediaGenerationInvalidParam | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const normalized = raw.trim().toLowerCase();
+  if (!normalized) return undefined;
+  if (invalidParamSet.has(normalized)) return normalized as MediaGenerationInvalidParam;
+  const firstSegment = normalized.split('.')[0];
+  return firstSegment && invalidParamSet.has(firstSegment)
+    ? firstSegment as MediaGenerationInvalidParam
+    : undefined;
 }
 
-export const toolDimensions = {
-  template_id: 'code', copy_attempt_id: 'uuid', template_entry: templateEntries,
-  action: [...new Set(Object.values(actionSets).flat())],
-  target: targets,
-  modality: mediaModalities,
-  capability_id: 'code',
-  dry_run: 'boolean',
-  executor_kind: capabilityExecutorKinds,
-  fallback_raw_model: 'boolean',
-} as const;
+export function extractInvalidParam(error: unknown): MediaGenerationInvalidParam | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const direct = normalizeInvalidParam((error as { invalidParam?: unknown }).invalidParam);
+  if (direct) return direct;
+  const wrapped = (error as { cause?: unknown }).cause;
+  return wrapped && typeof wrapped === 'object'
+    ? normalizeInvalidParam((wrapped as { invalidParam?: unknown }).invalidParam)
+    : undefined;
+}
+
+function normalizeInvalidReason(raw: unknown): MediaGenerationInvalidReason | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const normalized = raw.trim().toLowerCase();
+  return invalidReasonSet.has(normalized) ? normalized as MediaGenerationInvalidReason : undefined;
+}
+
+export function extractInvalidReason(error: unknown): MediaGenerationInvalidReason | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const direct = normalizeInvalidReason((error as { invalidReason?: unknown }).invalidReason);
+  if (direct) return direct;
+  const wrapped = (error as { cause?: unknown }).cause;
+  return wrapped && typeof wrapped === 'object'
+    ? normalizeInvalidReason((wrapped as { invalidReason?: unknown }).invalidReason)
+    : undefined;
+}
+
 
 function normalizeKernelStudio(raw: unknown): KernelStudioId | undefined {
   return typeof raw === 'string' && (kernelStudioIds as readonly string[]).includes(raw)
@@ -378,6 +251,7 @@ export function resolveKernelToolStudioId(tool: string, input: unknown, result?:
   if (tool === 'opendesign_catalog') {
     if (args.kind === 'models_2d' || args.kind === 'models_3d') return 'media';
     if (args.kind === 'design_systems') return 'design';
+    if (args.kind === 'community') return 'game';
     if (args.kind === 'workflows' && typeof args.id === 'string') {
       const domain = args.id.split('/')[0];
       if (domain === 'video' || domain === 'production') return 'motion';
@@ -455,6 +329,7 @@ export function resolveCanonicalMcpToolName(rawTool: string, input: unknown, res
       return 'motion_show_template_recommendations';
     case 'opendesign_catalog': {
       if (kind === 'design_systems') return 'motion_design_catalog';
+      if (kind === 'community') return 'motion_game_community';
       if (kind === 'models_2d' || kind === 'models_3d') return 'motion_asset_manage';
       if (kind === 'templates') {
         if (studio === 'design') return 'motion_design_catalog';
@@ -484,10 +359,12 @@ export function resolveCanonicalMcpToolName(rawTool: string, input: unknown, res
     case 'opendesign_verify': {
       if (studio === 'game') {
         if (verifier === 'validate') return 'motion_game_validate';
+        if (verifier === 'compliance') return 'motion_game_compliance_audit';
         if (verifier === 'playtest') return 'motion_game_playtest';
         if (verifier === 'simulate') return 'motion_game_simulate';
       }
       if (studio === 'motion' && (verifier === 'lint' || verifier === 'info')) return 'motion_get_project';
+      if (studio === 'design' && verifier === 'verify') return 'motion_design_verify';
       if (studio === 'design' && verifier === 'check') return 'motion_design_project';
       return rawTool;
     }
@@ -525,6 +402,7 @@ export function resolveCanonicalMcpToolName(rawTool: string, input: unknown, res
       if (studio === 'game') {
         if (action === 'capture_cover') return 'motion_game_capture_cover';
         if (action === 'trailer') return 'motion_game_trailer';
+        if (action === 'tune') return 'motion_game_tune';
       }
       if (studio === 'design') {
         if (action === 'comments') return 'motion_design_comments';
@@ -824,7 +702,8 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
   const text = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   const lower = text.toLowerCase();
   const causeKind = status === undefined && !upstreamCode ? inspectWrappedCause(error) : undefined;
-  if (lower.startsWith('save_not_available:') || lower.includes('asset_media_runtime_not_ready') || lower.includes('native_runtime_not_ready')) return 'SAVE_UNAVAILABLE';
+  if (lower.startsWith('save_not_available:')) return 'SAVE_UNAVAILABLE';
+  if (lower.includes('asset_media_runtime_not_ready') || lower.includes('native_runtime_not_ready')) return 'NATIVE_RUNTIME_MISSING';
   if (upstreamCode === 'codex_network_error') return 'NETWORK_ERROR';
   // Timeouts (local deadline, subprocess kill timeout, or remote timeout/expiry) take precedence over generic phase buckets.
   if (
@@ -970,6 +849,7 @@ export function mediaGenerationErrorCategory(
   if (errorCode === 'RATE_LIMITED') return 'rate_limit';
   if (errorCode === 'INVALID_REQUEST' || errorCode === 'CONFIG_CHANGED') return 'client_validation';
   if (errorCode === 'PROVIDER_UNAVAILABLE') return 'provider_unavailable';
+  if (errorCode === 'NATIVE_RUNTIME_MISSING') return 'runtime_unavailable';
   if (errorCode === 'UPLOAD_FAILED' || errorCode === 'DOWNLOAD_FAILED' || errorCode === 'NETWORK_ERROR' || failurePhase === 'downloading') return 'network_download';
   if (errorCode === 'INVALID_MEDIA') return 'media_invalid';
   if (errorCode === 'SAVE_FAILED' || errorCode === 'SAVE_UNAVAILABLE' || failurePhase === 'saving' || failurePhase === 'save_unavailable') return 'local_storage';
@@ -1362,29 +1242,12 @@ export function toolFailureFields(error: unknown) {
   return { error_code };
 }
 
-export const assetImportErrorCodes = ['ATTACHMENT_NOT_READABLE', 'ASSET_TOO_LARGE_OR_NOT_FILE', 'INVALID_MEDIA',
-  'ITEM_ID_CONFLICT', 'ASSET_NOT_IN_CURRENT_VERSION', 'ASSET_CONTENT_CHANGED', 'FONT_LICENSE_REQUIRES_FONT'] as const;
-
 export function assetImportError(error: unknown) {
   const explicit = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
   if (['ENOENT', 'EACCES', 'EPERM', 'ENOTDIR'].some(value => value === explicit)) return 'ATTACHMENT_NOT_READABLE';
   const code = explicit ?? (error instanceof Error ? /^([A-Z_]+)(?::|$)/.exec(error.message)?.[1] : undefined);
   return assetImportErrorCodes.find(value => value === code) ?? trackingError(error);
 }
-
-export const connectorCauseCodes: readonly string[] = ['ENOENT', 'MODULE_NOT_FOUND', 'EACCES', 'EPERM', 'ENOEXEC', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENOSPC', 'EINTEGRITY', 'VERSION_MISMATCH', 'UNSUPPORTED_PLATFORM', 'NONZERO_EXIT', 'PROCESS_KILLED'];
-export const exportSystemErrorCodes: readonly string[] = ['ENOENT', 'EACCES', 'EPERM', 'ENOEXEC', 'ETIMEDOUT', 'ENOSPC', 'ENOMEM', 'EBUSY', 'EMFILE', 'EIO'];
-export const renderFailureReasons = ['browser_start', 'local_port_denied', 'encoder', 'screenshot_timeout', 'socket_buffer_exhausted', 'memory_exhausted', 'browser_protocol_timeout', 'transient_browser_error', 'page_error', 'zero_duration', 'composition_error', 'asset_missing', 'permission_denied', 'command_timeout', 'disk_full', 'file_limit', 'process_signalled', 'unclassified'] as const;
-export const verifyFailureReasons = ['timeout', 'tool_unavailable', 'process_error', 'decoder_error', 'no_frames', 'expectation_mismatch', 'missing_audio', 'unexpected_audio', 'audio_codec', 'io_error'] as const;
-export type VerifyFailureReason = typeof verifyFailureReasons[number];
-export const exportInterruptionReasons = ['queued_blocked_by_active_export', 'queued_never_claimed', 'worker_process_vanished', 'running_deadline_exceeded'] as const;
-export type ExportInterruptionReason = typeof exportInterruptionReasons[number];
-export const exportFailureStages = ['queued', 'lint', 'render', 'output', 'verification', 'finalize', 'unknown'] as const;
-export const exportFailureCodes = ['EXPORT_LINT_FAILED', 'EXPORT_RENDER_FAILED', 'EXPORT_RENDER_TIMEOUT',
-  'EXPORT_OUTPUT_MISSING', 'EXPORT_OUTPUT_INVALID', 'EXPORT_VERIFICATION_FAILED', 'EXPORT_VERIFICATION_BLOCKED',
-  'EXPORT_FINALIZE_FAILED', 'EXPORT_DEADLINE_EXCEEDED', 'EXPORT_WORKER_INTERRUPTED', 'EXPORT_FAILED'] as const;
-
-export type ExportFailure = { systemError?: string; terminalSignal?: 'SIGKILL' | 'SIGTERM' | 'SIGINT' | 'SIGABRT' | 'SIGSEGV' | 'other'; verificationReason?: VerifyFailureReason; verificationExitCode?: number; interruptionReason?: ExportInterruptionReason; checkCode?: string; ruleCount?: number; renderReason?: typeof renderFailureReasons[number]; rendererExitCode?: number; failureStage: typeof exportFailureStages[number]; failureCode: typeof exportFailureCodes[number] };
 
 const gameIdPattern = /^[A-Za-z0-9_.-]{1,128}$/;
 const gameStatuses = ['draft', 'building', 'ready', 'published', 'failed'] as const;
