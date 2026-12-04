@@ -125,7 +125,7 @@ test('stdio MCP subprocess runs all 4 openmotion_design_* tools and openmotion-d
 
     child = spawn(process.execPath, ['--experimental-strip-types', path.join(repoRoot, 'mcp.ts')], {
       cwd: repoRoot,
-      env: { ...process.env, MOTION_DATA_DIR: dir, PORT: String(port), OPENMOTION_TELEMETRY: '0' },
+      env: { ...process.env, MOTION_DATA_DIR: dir, PORT: String(port), OPENMOTION_TELEMETRY: '0', OPENDESIGN_MCP_KERNEL: 'legacy' },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let stderr = '';

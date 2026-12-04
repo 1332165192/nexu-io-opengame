@@ -131,17 +131,17 @@ test('P0-1: detects compiled-bundle vs source editableKind across signatures, re
     const tplDetail = await service.detail('cocos-hit');
     assert.equal(tplDetail.editableKind, 'compiled-bundle');
 
-    // Standard remix keeps Fast Path zero-rebuild intact AND directs custom edits to use replaceAll=true
+    // Standard remix keeps Fast Path zero-rebuild intact AND directs custom edits to use replaceAll:true
     const remixed = await service.remix('cocos-hit');
     assert.equal(remixed.game.editableKind, 'compiled-bundle');
     assert.match(remixed.agentInstruction, /deliver immediately with zero rebuild/);
-    assert.match(remixed.agentInstruction, /replaceAll=true/);
-    assert.match(remixCopyEditSteps(remixed.game.id, 'compiled-bundle'), /replaceAll=true/);
-    assert.doesNotMatch(remixCopyEditSteps(remixed.game.id, 'source'), /replaceAll=true/);
+    assert.match(remixed.agentInstruction, /replaceAll[:=]true/);
+    assert.match(remixCopyEditSteps(remixed.game.id, 'compiled-bundle'), /replaceAll[:=]true/);
+    assert.doesNotMatch(remixCopyEditSteps(remixed.game.id, 'source'), /replaceAll[:=]true/);
 
     const handoff = await service.handoff(remixed.game.id);
     assert.match(handoff.agentInstruction, /deliver immediately with zero rebuild/);
-    assert.match(handoff.agentInstruction, /replaceAll=true/);
+    assert.match(handoff.agentInstruction, /replaceAll[:=]true/);
 
     // cleanScaffold remix skips copying compiled bundle files and starts as clean source
     const cleanRemix = await service.remix('cocos-hit', { cleanScaffold: true });
