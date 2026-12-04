@@ -300,19 +300,21 @@ function applyMultiAxisDiversity<T>(
   decayFloor: number,
 ): Array<RankedForYouItem<T>> {
   if (ranked.length <= 2) return ranked;
-  const remaining = [...ranked];
+  const remaining = ranked.map(entry => ({ entry, axes: getAxes(entry.item) }));
   const seenCountsByAxis = new Map<string, Map<string, number>>();
   const recentKeysByAxis = new Map<string, string[]>();
   const ordered: Array<RankedForYouItem<T>> = [];
+  const LOOKAHEAD_LIMIT = 64;
 
   // Re-weight iteratively across multiple axes so creators, genres, communities, and topics do not cluster.
   while (remaining.length > 0) {
     let bestIdx = 0;
     let bestAdjusted = -Infinity;
-    for (let i = 0; i < remaining.length; i += 1) {
-      const candidate = remaining[i];
+    const scanLimit = Math.min(remaining.length, LOOKAHEAD_LIMIT);
+    for (let i = 0; i < scanLimit; i += 1) {
+      const { entry: candidate, axes } = remaining[i];
       let penalty = 1;
-      for (const axis of getAxes(candidate.item)) {
+      for (const axis of axes) {
         if (!axis.key) continue;
         const count = seenCountsByAxis.get(axis.name)?.get(axis.key) ?? 0;
         if (count > 0) {
@@ -320,8 +322,14 @@ function applyMultiAxisDiversity<T>(
         }
         if (axis.recentPenalty && axis.recentWindow && axis.recentWindow > 0) {
           const recent = recentKeysByAxis.get(axis.name);
-          if (recent && recent.slice(-axis.recentWindow).includes(axis.key)) {
-            penalty *= axis.recentPenalty;
+          if (recent) {
+            const start = Math.max(0, recent.length - axis.recentWindow);
+            for (let r = recent.length - 1; r >= start; r -= 1) {
+              if (recent[r] === axis.key) {
+                penalty *= axis.recentPenalty;
+                break;
+              }
+            }
           }
         }
       }
@@ -334,7 +342,7 @@ function applyMultiAxisDiversity<T>(
       }
     }
     const [picked] = remaining.splice(bestIdx, 1);
-    for (const axis of getAxes(picked.item)) {
+    for (const axis of picked.axes) {
       if (!axis.key) continue;
       let counts = seenCountsByAxis.get(axis.name);
       if (!counts) {
@@ -352,7 +360,7 @@ function applyMultiAxisDiversity<T>(
         if (recent.length > 12) recent.shift();
       }
     }
-    ordered.push({ ...picked, score: bestAdjusted });
+    ordered.push({ ...picked.entry, score: bestAdjusted });
   }
 
   // Reserve periodic out-of-network exploration slots to avoid filter bubbles.

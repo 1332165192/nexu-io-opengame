@@ -284,7 +284,7 @@ export function GameForYouHub({
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [active, hasMoreBlocks, visibleBlockCount, filterMode, openPostItem, streamBlocks.length]);
+  }, [active, hasMoreBlocks, filterMode, openPostItem, streamBlocks.length]);
 
   const hubRef = useRef<HTMLElement>(null);
   const previewsActive = active && !openPostItem;
@@ -803,7 +803,7 @@ export function GameForYouHub({
                           <span className="om-fy-game-pill">{orientationLabel}</span>
                         </div>
                         <div className="om-fy-game-hover-actions">
-                          <Tooltip label={t('Share on social')}>
+                          <Tooltip label={t('Share')}>
                             <IconButton
                               variant="plain"
                               type="button"

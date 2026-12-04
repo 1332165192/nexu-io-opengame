@@ -8222,17 +8222,7 @@ export class SuperAgentConversations {
         const gameTitle = typeof gameCard.title === 'string' && gameCard.title.trim() ? gameCard.title.trim() : 'Game Project';
         const titleUpdated = gameAction === 'update_meta' && !active.chat.titleCustomized && gameTitle !== 'Game Project';
         if (titleUpdated) {
-          const firstUserText =
-            active.chat.messages.find(m => m.role === 'user' && !isGenericSuperAgentTitle(generateSuperAgentTitle({ prompt: m.text, locale: active.chat.locale })))?.text
-            ?? active.chat.messages.find(m => m.role === 'user')?.text;
-          active.chat.title = generateSuperAgentTitle({
-            prompt: firstUserText,
-            intent: active.chat.intent ?? 'game',
-            artifactTitle: gameTitle,
-            artifactKind: 'game-project',
-            currentTitle: active.chat.title,
-            locale: active.chat.locale,
-          });
+          active.chat.title = normalizeSuperAgentTitle(gameTitle);
         }
 
         const isReady = gameCard.status === 'ready' || gameCard.status === 'published';
