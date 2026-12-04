@@ -8309,6 +8309,7 @@ it('embeds Motion Studio Editor in Super Agent without remounting on revision up
   expect(src).toContain('project=mproj-1');
   expect(src).toContain('superAgent=1');
   expect(src).toContain('saBridge=');
+  expect(src).not.toContain('projectList=collapsed');
   const bridgeToken = new URLSearchParams(src.split('?')[1].split('#')[0]).get('saBridge')!;
   expect(bridgeToken).toBeTruthy();
 
@@ -8331,22 +8332,23 @@ it('embeds Motion Studio Editor in Super Agent without remounting on revision up
   });
   await flush();
 
-  // Revision bump via SSE snapshot must keep exact same iframe node (zero remount)
-  currentMotionChat = {
+  const emitMotionChat = async (next: SuperAgentChat) => {
+    currentMotionChat = next;
+    const listeners = MockEventSource.instances.at(-1)?.listeners.get('chat') ?? [];
+    expect(listeners.length).toBeGreaterThan(0);
+    await act(async () => {
+      for (const listener of listeners) {
+        listener(new MessageEvent('chat', { data: JSON.stringify(next) }));
+      }
+    });
+    await flush();
+  };
+
+  await emitMotionChat({
     ...currentMotionChat,
     artifacts: [{ ...currentMotionChat.artifacts[0], revision: 'mrev-2', updatedAt: 3000 }],
     updatedAt: 3000,
-  };
-  const es = MockEventSource.instances.at(-1);
-  if (es) {
-    const snapListeners = es.listeners.get('snapshot') ?? es.listeners.get('message') ?? [];
-    for (const fn of snapListeners) {
-      await act(async () => {
-        fn(new MessageEvent('snapshot', { data: JSON.stringify({ conversation: currentMotionChat }) }));
-      });
-    }
-    await flush();
-  }
+  });
   expect(document.querySelector('.om-sa-viewer iframe')).toBe(iframe);
 
   // Incoming om:sa-motion-selection updates the toolbar attach chip label
@@ -8426,6 +8428,26 @@ it('embeds Motion Studio Editor in Super Agent without remounting on revision up
     await flush();
     expect(postedToIframe.some((m: any) => m?.command === 'open-file' && m?.filePath === 'scenes/intro.html')).toBe(true);
   }
+
+  const closeViewer = container.querySelector<HTMLButtonElement>('.om-sa-viewer button[aria-label="Close viewer"]')!;
+  await act(async () => closeViewer.click());
+  expect(container.querySelector('.om-sa-viewer iframe')).toBeNull();
+
+  await emitMotionChat({
+    ...currentMotionChat,
+    artifacts: [{ ...currentMotionChat.artifacts[0], presentedAt: 4000, updatedAt: 4000 }],
+    updatedAt: 4000,
+  });
+  const automaticallyOpened = container.querySelector<HTMLIFrameElement>('.om-sa-viewer iframe')!;
+  expect(automaticallyOpened.src).toContain('projectList=collapsed');
+
+  await emitMotionChat({
+    ...currentMotionChat,
+    artifacts: [{ ...currentMotionChat.artifacts[0], presentedAt: 5000, updatedAt: 5000 }],
+    updatedAt: 5000,
+  });
+  expect(container.querySelector('.om-sa-viewer iframe')).toBe(automaticallyOpened);
+  expect(automaticallyOpened.src).toContain('projectList=collapsed');
 });
 
 it('enters Slide deck from primary Create slides card and Document from Explore more', async () => {

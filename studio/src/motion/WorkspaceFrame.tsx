@@ -128,7 +128,9 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const detailOnly = Boolean(page.template) && !libraryRequested;
   const connectionsOpen = libraryRequested || detailOnly;
   const hostChrome = window.parent !== window && new URLSearchParams(routerLocation.search).get('hostChrome') === '1';
-  const showProjectNavigation = !hostChrome || Boolean(getSuperAgentMotionEmbedConfig(routerLocation.search));
+  const superAgentEmbed = getSuperAgentMotionEmbedConfig(routerLocation.search);
+  const showProjectNavigation = !hostChrome || Boolean(superAgentEmbed);
+  const projectListInitiallyCollapsed = superAgentEmbed?.projectListInitiallyCollapsed ?? false;
   const templatesPage = libraryRequested && !hostChrome;
   // Resource pages cover the editor without unmounting it.
   const pageOpen = isWorkspacePageOpen(page, templatesPage);
@@ -259,7 +261,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     collectionSkillTrigger.current = null;
   }, [page.templateCollection, page.skill]);
   const [narrow, setNarrow] = useState(() => window.innerWidth < 768);
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768);
+  const projectListStartsOpen = !narrow && !projectListInitiallyCollapsed;
+  const [sidebarOpen, setSidebarOpen] = useState(projectListStartsOpen);
   const [appSidebarOpen, setAppSidebarOpen] = useState(() => {
     if (window.innerWidth < 768) return false;
     try {
@@ -294,7 +297,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     navigationToast.showToast(currentError, 'error', 'feedback');
     workspace.clearError();
   }, [motionTemplatesOpen, workspace.errorSource, workspace.error, workspace.clearError, navigationToast.showToast]);
-  useEffect(() => setSidebarOpen(editorRoute && !narrow), [editorRoute, narrow]);
+  useEffect(() => setSidebarOpen(editorRoute && projectListStartsOpen), [editorRoute, projectListStartsOpen]);
   const navigationCollapsed = !editorActive;
   const toggleSidebar = useCallback(() => setSidebarOpen(open => !open), []);
   const openEditor = () => { navigatePage({ motion: false, templates: false }); if (narrow) setSidebarOpen(false); };

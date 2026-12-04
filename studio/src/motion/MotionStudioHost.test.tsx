@@ -233,19 +233,21 @@ it('shows the workspace without a separate rail on direct editor links', () => {
   expect(container.querySelector('aside.om-app-sidebar button[aria-label="账户菜单"]')).not.toBeNull();
 });
 
-it('restores the collapsed workspace from the Super Agent editor toolbar', () => {
+it.each([false, true])('restores the workspace from the Super Agent editor toolbar (automatic open: %s)', automaticallyOpened => {
   const parent = vi.spyOn(window, 'parent', 'get').mockReturnValue({ postMessage: vi.fn() } as unknown as Window);
   try {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
-    history.replaceState(null, '', '/?embed=1&hostChrome=1&superAgent=1&saBridge=fixture#project/demo');
+    const projectList = automaticallyOpened ? '&projectList=collapsed' : '';
+    history.replaceState(null, '', `/?embed=1&hostChrome=1&superAgent=1&saBridge=fixture${projectList}#project/demo`);
     render();
 
     const sidebar = container.querySelector<HTMLElement>('#om-project-navigation')!;
     const toolbarToggle = container.querySelector<HTMLElement>('.motion-project-navigation-trigger')!;
     const close = sidebar.querySelector<HTMLButtonElement>('[aria-label="关闭项目列表"]')!;
-    expect(toolbarToggle.hidden).toBe(true);
+    expect(sidebar.hasAttribute('inert')).toBe(automaticallyOpened);
+    expect(toolbarToggle.hidden).toBe(!automaticallyOpened);
 
-    act(() => close.click());
+    if (!automaticallyOpened) act(() => close.click());
     expect(sidebar.hasAttribute('inert')).toBe(true);
     expect(toolbarToggle.hidden).toBe(false);
     const reopen = toolbarToggle.querySelector<HTMLButtonElement>('[aria-label="打开项目列表"]')!;
