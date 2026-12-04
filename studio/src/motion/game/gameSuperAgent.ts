@@ -232,13 +232,20 @@ export function readDirectGameBrief(text: string, gameId: string): string | unde
     return brief || undefined;
   }
 
-  const header = `game ${gameId} in this workspace. Read openmotion://workflow/game/start`;
-  const prefix = ['build', 'remix']
-    .map(action => `Use the openmotion-game Skill to ${action} ${header}`)
-    .find(candidate => text.startsWith(candidate));
+  const prefixes = [
+    ...['build', 'remix'].map(
+      action => `Use the OpenDesign Game Studio workflow to ${action} game ${gameId} in this workspace. Read opendesign://workflow/game/start`,
+    ),
+    // Preserve backwards compatibility with previously stored legacy handoffs.
+    ...['build', 'remix'].map(
+      action => `Use the openmotion-game Skill to ${action} game ${gameId} in this workspace. Read openmotion://workflow/game/start`,
+    ),
+  ];
+  const prefix = prefixes.find(candidate => text.startsWith(candidate));
   if (!prefix) return;
-  // Handoffs may include a parenthetical hint about the host's workflow reader and either current or legacy tool syntax.
+  // Handoffs may include a parenthetical hint about the host's workflow reader and either Kernel v2 or legacy tool syntax.
   const briefMarkers = [
+    ` and opendesign_project_read(action="get", studio="game", projectId="${gameId}"). Brief: `,
     ` and openmotion_game_get(id=${gameId}). Brief: `,
     ` and openmotion_game_get with id=${gameId}. Brief: `,
   ];
@@ -255,6 +262,7 @@ export function readDirectGameBrief(text: string, gameId: string): string | unde
   if (markerStart < 0 || briefStart < 0) return;
   const steps = Math.max(
     text.lastIndexOf(`\nBuild a single-player game. ${gameAssetInstructions}`, instructionEnd),
+    text.lastIndexOf('\nBuild a single-player game. Follow media routing', instructionEnd),
     text.lastIndexOf('\nBuild a single-player game. Follow openmotion-media routing', instructionEnd),
     text.lastIndexOf('\nBuild a single-player game. Ask for local-market publication consent only when missing.', instructionEnd),
     text.lastIndexOf('\nAsk whether to publish to the local market only when the decision is missing.', instructionEnd),

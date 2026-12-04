@@ -4733,7 +4733,7 @@ export class SuperAgentConversations {
       const handoff = active.chat.externalHandoff;
       const clientLabel = describeExternalMcpOrigin(handoff.origin).label;
       taskDirectiveParts.push(
-        `External MCP handoff: this conversation took over existing local Game Studio project id="${handoff.projectId}" (title="${handoff.title || active.chat.title}", originally authored via ${clientLabel}). Inspect the existing project with openmotion_game_get(id="${handoff.projectId}") and read only the files needed before making focused in-place edits via openmotion_game_write_files. Do NOT call openmotion_game_create to start a duplicate game, and preserve the game's existing design and progress unless the user explicitly asks to replace it.`,
+        `External MCP handoff: this conversation took over existing local Game Studio project id="${handoff.projectId}" (title="${handoff.title || active.chat.title}", originally authored via ${clientLabel}). Inspect the existing project with opendesign_project_read(action="get", studio="game", projectId="${handoff.projectId}") and read only the files needed with opendesign_file_read(studio="game", projectId="${handoff.projectId}", path=...) before making focused in-place edits via opendesign_file_write(action="write", studio="game", projectId="${handoff.projectId}", files=[...]). Do NOT call opendesign_project_write(action="create", studio="game") to start a duplicate game, and preserve the game's existing design and progress unless the user explicitly asks to replace it.`,
       );
     }
     if (!isCoding) {

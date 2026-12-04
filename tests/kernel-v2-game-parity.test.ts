@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1105,4 +1105,115 @@ test('Cloud share contract, external MCP default Kernel v2 (HTTP + stdio rpc), a
   assert.ok(webLinkArtifact, `Expected web-publish:* external link card, got ${JSON.stringify(doneCloud.artifacts)}`);
   assert.equal(webLinkArtifact.id, `web-publish:game:${created.game.id}`);
   assert.equal(webLinkArtifact.title, 'Shareable Arcade');
+});
+
+test('Super Agent and Game Studio hidden instructions emit Kernel v2 tools/URIs with zero legacy openmotion_* leaks', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'om-kv2-clean-instructions-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new WorkspaceStore(dir);
+  const phase1 = new Phase1Service(store);
+  const templatesDir = path.join(dir, 'templates');
+  const sourceTplDir = path.join(templatesDir, 'tpl-source');
+  const compiledTplDir = path.join(templatesDir, 'tpl-compiled');
+  await mkdir(sourceTplDir, { recursive: true });
+  await mkdir(compiledTplDir, { recursive: true });
+  const baseTplMeta = {
+    title: 'Sample Arcade',
+    description: 'Dodge meteors and score.',
+    controls: 'Arrow keys to move.',
+    genre: 'casual',
+    style: 'pixel',
+    setting: 'space',
+    multiplayer: false,
+    maxPlayers: 1,
+    status: 'published',
+    source: 'template',
+    orientation: 'landscape',
+  };
+  await writeFile(path.join(sourceTplDir, 'game.json'), JSON.stringify({ ...baseTplMeta, id: 'tpl-source' }));
+  await writeFile(path.join(sourceTplDir, 'index.html'), '<!doctype html><title>Source</title>');
+  await writeFile(path.join(compiledTplDir, 'game.json'), JSON.stringify({ ...baseTplMeta, id: 'tpl-compiled' }));
+  await writeFile(path.join(compiledTplDir, 'index.html'), '<!doctype html><canvas id="GameCanvas"></canvas><script src="cocos-js/cc.js"></script>');
+
+  const { GameProjects } = await import('../game-projects.ts');
+  const games = new GameProjects(dir, templatesDir);
+  const scratch = await games.create({
+    prompt: 'Build a neon brick breaker',
+    genre: 'casual',
+    style: 'pixel',
+    setting: 'modern',
+    multiplayer: false,
+    orientation: 'landscape',
+  });
+  const sourceRemix = await games.remix('tpl-source');
+  const compiledRemix = await games.remix('tpl-compiled');
+  const remakeRemix = await games.remix(scratch.game.id, { prompt: '请帮我做去模板化原创重制并准备商用上架' });
+
+  const legacyLeakRe = /\bopenmotion_(?:game|video|design|media|project|asset|assets|studio|present|open|create|get|edit|list|restore|import|export|manage|show|capability|job|read)[a-z0-9_]*\b|openmotion:\/\/|\bopenmotion-(?:game|media|video|design)\b/i;
+
+  for (const [label, text] of [
+    ['scratch create', scratch.agentInstruction],
+    ['scratch handoff', (await games.handoff(scratch.game.id)).agentInstruction],
+    ['source template remix', sourceRemix.agentInstruction],
+    ['compiled template remix', compiledRemix.agentInstruction],
+    ['remake remix', remakeRemix.agentInstruction],
+  ] as const) {
+    assert.doesNotMatch(text, legacyLeakRe, `${label} must not emit legacy openmotion_* tools, URIs, or skills`);
+    assert.match(text, /opendesign_/, `${label} must direct Kernel v2 opendesign_* tools`);
+  }
+
+  // Verify Super Agent externalHandoff directive injects Kernel v2 tools instead of legacy openmotion_game_* tools.
+  let capturedPrompt = '';
+  class CapturePromptRpc {
+    onNotification: (msg: any) => void;
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void) { this.onNotification = onNotification; }
+    async request(method: string, params: any) {
+      if (method === 'initialize') return {};
+      if (method === 'thread/start' || method === 'thread/resume') return { thread: { id: 'thr-ext-handoff' } };
+      if (method === 'turn/start') {
+        capturedPrompt = (params?.input ?? []).map((item: any) => item?.text ?? '').join('\n');
+        queueMicrotask(() => {
+          this.onNotification({ method: 'turn/completed', params: { turn: { id: 'turn-ext', status: 'completed' } } });
+        });
+        return { turn: { id: 'turn-ext' } };
+      }
+      return {};
+    }
+    send() {}
+    close() {}
+  }
+  const svc = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/codex',
+    rpc: CapturePromptRpc as unknown as typeof AssetAgentRpc,
+  });
+  t.after(() => svc.close());
+  const handoffChat = await svc.create({
+    engine: 'codex',
+    permissionMode: 'auto',
+    externalHandoff: {
+      studio: 'game',
+      projectId: scratch.game.id,
+      title: scratch.game.title,
+      handedOffAt: Date.now(),
+    },
+  });
+  await svc.start(handoffChat.id, { requestId: 'req-ext-handoff', text: 'Speed up the ball by 15%' }, {
+    origin: 'http://127.0.0.1:4173',
+    phase1: () => phase1,
+  });
+  await svc.waitForChat(handoffChat.id);
+  assert.match(capturedPrompt, /External MCP handoff:/);
+  assert.match(capturedPrompt, /opendesign_project_read\(action="get", studio="game"/);
+  assert.match(capturedPrompt, /opendesign_file_write\(action="write", studio="game"/);
+  assert.doesNotMatch(capturedPrompt, legacyLeakRe, 'externalHandoff directive must not inject legacy openmotion_* tools');
+
+  // Verify Publish panel compliance upgrade handoff instructions use Kernel v2 tools/URIs only.
+  const publishStoreSrc = await readFile(new URL('../studio/src/super-agent/gamePublish/gamePublishStore.ts', import.meta.url), 'utf8');
+  const upgradeStart = publishStoreSrc.indexOf('requestComplianceUpgrade(');
+  const upgradeEnd = publishStoreSrc.indexOf('startWechat(', upgradeStart);
+  assert.ok(upgradeStart > 0 && upgradeEnd > upgradeStart, 'requestComplianceUpgrade block must exist');
+  const upgradeBlock = publishStoreSrc.slice(upgradeStart, upgradeEnd);
+  assert.match(upgradeBlock, /opendesign:\/\/workflow\/game\/remake/);
+  assert.match(upgradeBlock, /opendesign_verify\(studio="game", verifier="compliance"/);
+  assert.doesNotMatch(upgradeBlock, legacyLeakRe, 'requestComplianceUpgrade must not emit legacy openmotion_* tools or URIs');
 });

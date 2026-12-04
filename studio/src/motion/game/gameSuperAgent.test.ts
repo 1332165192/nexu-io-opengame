@@ -92,15 +92,23 @@ describe('playable ads in Super Agent', () => {
       expect(savedText).not.toContain('inline in index.html');
       expect(savedText).not.toContain('loads nothing from the network');
       expect(instruction).not.toContain('Ask for local-market publication consent');
-      expect(savedText).toContain('openmotion_media_use');
+      expect(savedText).toContain('opendesign_discover');
+      expect(savedText).not.toContain('openmotion_media_use');
       expect(readDirectGameBrief(savedText, created.id)).toBe(brief);
       expect(readDirectGameBrief(instruction, created.id)).toBe(brief);
       const remix = await service.remix(created.id);
       expect(remix.agentInstruction).not.toContain('Ask for local-market publication consent');
       expect(readDirectGameBrief(buildDirectGamePrompt(remix.game, remix.agentInstruction), remix.game.id)).toBe(brief);
 
-      // Preserve backwards compatibility with previously saved handoffs that included upfront local publication consent wording.
-      const priorConsentInstruction = instruction.replace(
+      // Preserve backwards compatibility with previously saved legacy handoffs that used openmotion-game Skill and openmotion_game_get wording.
+      const legacySkillInstruction = instruction
+        .replace(
+          `Use the OpenDesign Game Studio workflow to build game ${created.id} in this workspace. Read opendesign://workflow/game/start and opendesign_project_read(action="get", studio="game", projectId="${created.id}"). Brief: `,
+          `Use the openmotion-game Skill to build game ${created.id} in this workspace. Read openmotion://workflow/game/start and openmotion_game_get(id=${created.id}). Brief: `,
+        );
+      expect(readDirectGameBrief(buildDirectGamePrompt(created, legacySkillInstruction), created.id)).toBe(brief);
+
+      const priorConsentInstruction = legacySkillInstruction.replace(
         '\nBuild a single-player game. ',
         '\nBuild a single-player game. Ask for local-market publication consent only when missing. ',
       );
