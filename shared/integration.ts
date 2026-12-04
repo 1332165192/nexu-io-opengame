@@ -565,7 +565,7 @@ ${projectEditExample}
 ## Phase 1 Active vs Phase 2 Planned
 
 - **Phase 1 Active**: Projects, versions, revision-checked HTML/CSS/JS edits, S3 CAS assets & 3-way cloud import, templates, skills, unified OpenDesign media generation, and remote-worker MP4 exports.
-- **Phase 2 Planned (\`501 FEATURE_DEFERRED_P2\`)**: Cloud HTML Design Studio (\`openmotion_design_*\`), Workflows / Scenario runs (\`openmotion_assets_use\` with \`action=scenario\` and \`/motion-api/scenarios/*\`), Game Studio MCP (\`openmotion_game_*\` tools are local-only), automated Brand Kit website capture, cloud ASR transcription jobs (manual captions & SRT/VTT import work in P1), and frame-anchored review comments.
+- **Phase 2 Planned (\`501 FEATURE_DEFERRED_P2\`)**: Cloud HTML Design Studio (\`openmotion_design_*\`), Workflows / Scenario runs (\`openmotion_assets_use\` with \`action=scenario\` and \`/motion-api/scenarios/*\`), Game project authoring and playtesting, automated Brand Kit website capture, cloud ASR transcription jobs (manual captions & SRT/VTT import work in P1), and frame-anchored review comments.
 
 ${reviewCommentsPrompt({ dataDirectory: info.dataDirectory, previewUrl: info.previewUrl })}
 

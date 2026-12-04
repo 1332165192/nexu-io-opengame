@@ -83,6 +83,7 @@ RUN --mount=type=secret,id=npm_registry,env=OPENGAME_NPM_REGISTRY,required=true 
 # Application source, migrations, skills, design-system, and runtime helpers.
 COPY src/ ./src/
 COPY shared/ ./shared/
+COPY studio/src/motion/game/game-market-trends.json ./studio/src/motion/game/game-market-trends.json
 COPY gateway/ ./gateway/
 COPY tracking/ ./tracking/
 COPY skills/ ./skills/

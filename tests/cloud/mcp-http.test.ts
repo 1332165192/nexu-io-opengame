@@ -266,7 +266,7 @@ async function rpcPost(
 // Tests
 // ---------------------------------------------------------------------------
 
-describe('Streamable HTTP /mcp Multi-Replica Sessions, 22 Tools, Security & 10 MiB Body Limit', () => {
+describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 MiB Body Limit', () => {
   it('charges each RPC message once before dispatch and counts one semantic batch as one tool call', async (t) => {
     const config = makeMcpConfig();
     const auth: AuthContext = { userId: randomUUID(), workspaceId: randomUUID(), role: 'owner',
@@ -333,7 +333,7 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 22 Tools, Security & 10 M
     } finally { await Promise.all([first.quit(), second.quit()]); }
   });
 
-  it('supports zero-sticky-session multi-replica execution, owner-bound sessions, 22 domain tools, and negotiated MCP Apps UI', async () => {
+  it('supports zero-sticky-session multi-replica execution, owner-bound sessions, 23 domain tools, and negotiated MCP Apps UI', async () => {
     const config = makeMcpConfig();
     const authStore = new InMemoryAuthStore();
     const tenantA = authStore.seedWorkspace({ displayName: 'Tenant A' });
@@ -440,16 +440,16 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 22 Tools, Security & 10 M
     assert.equal(listRes.status, 200);
     const listBody = (await listRes.json()) as { result: { tools: Array<{ name: string }> } };
     const toolNames = listBody.result.tools.map((t) => t.name);
-    // All 22 registered domain tools MUST be present:
+    // All 23 registered domain tools MUST be present:
     const registered = cloudPhase1Tools(config.APP_PUBLIC_ORIGIN);
-    assert.equal(registered.length, 22);
+    assert.equal(registered.length, 23);
     for (const def of registered) {
       assert.ok(toolNames.includes(def.name), `Missing registered tool: ${def.name}`);
     }
     // Negotiated MCP Apps UI extension preserved across replicas:
     assert.ok(toolNames.includes('openmotion_show_video'));
 
-    // 3. Non-App client without UI extension sees strictly 22 domain tools (no openmotion_show_video)
+    // 3. Non-App client without UI extension sees strictly 23 domain tools (no openmotion_show_video)
     const plainInit = await rpcPost(
       replicaA,
       {
@@ -475,7 +475,7 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 22 Tools, Security & 10 M
     assert.equal(plainList.status, 200);
     const plainNames = ((await plainList.json()) as { result: { tools: Array<{ name: string }> } })
       .result.tools.map((t) => t.name);
-    assert.equal(plainNames.length, 22);
+    assert.equal(plainNames.length, 23);
     assert.equal(plainNames.includes('openmotion_show_video'), false);
 
     // 4. Cross-tenant Mcp-Session-Id replay returns 404 (owner-bound isolation!)

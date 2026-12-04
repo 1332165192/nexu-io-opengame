@@ -5,7 +5,6 @@ import mvpUi from './mvp-ui.json';
 import errorUi from './error-ui.json';
 import settingsUi from './settings-ui.json';
 import templateUi from './template-ui.json';
-import superAgentUi from './super-agent-ui.json';
 import mcpUi from './mcp-ui';
 import studioNavigationUi from './studio-navigation-ui.json';
 import gameStudioUi from './game-studio-ui.json';
@@ -16,6 +15,8 @@ import { cloudMcpCapabilities, cloudMcpFaq } from '../motion/mcpCloudGuide';
 import { creativeStudios } from '../../../shared/studio-catalog';
 import { errorNoticeMessage } from '../components/ui/errorNoticeMessage';
 import { historyEntryLabel } from './historyMessages';
+
+const superAgentUi = import.meta.glob<Record<string, string>>('./super-agent-ui/*.json', { eager: true, import: 'default' });
 
 describe('editor language resources', () => {
   it('uses the generation offer upgrade label only in locales that need different copy', () => {
@@ -30,7 +31,8 @@ describe('editor language resources', () => {
 
   it('keeps the Explore play cue separate from the leaderboard label', () => {
     expect(translate('zh-CN', 'Play now', undefined, 'Explore game')).toBe('立刻试玩');
-    expect(translate('zh-CN', 'Play now')).toBe('试玩');
+    expect(translate('en', 'Play', undefined, 'game')).toBe('Play');
+    expect(translate('zh-CN', 'Play', undefined, 'game')).toBe('试玩');
   });
 
   it('keeps Studio navigation and handbook messages complete in each supported locale', () => {
@@ -167,9 +169,9 @@ describe('editor language resources', () => {
 
 it('keeps Chinese additions interpolated and preserves fallback for unexposed advanced controls', () => {
   const otherLocales = languages.filter(language => language.locale !== 'zh-CN').map(({ locale }) => {
-    const entries = [errorUi, templateUi, settingsUi, superAgentUi].map(resource =>
+    const entries = [errorUi, templateUi, settingsUi].map(resource =>
       resource[locale as keyof typeof resource]);
-    const additions: Record<string, string> = Object.assign({}, ...entries);
+    const additions: Record<string, string> = Object.assign({}, ...entries, superAgentUi[`./super-agent-ui/${locale}.json`]);
     return { locale, additions };
   });
   for (const [source, translated] of Object.entries(mvpMessages['zh-CN']!)) {
@@ -270,14 +272,16 @@ it('localizes audited controls and history without translating authored names', 
   }
 });
 
-it('localizes the Visual novel game genre across all supported locales', () => {
+it('localizes game template filters across all supported locales', () => {
   expect(gameGenreLabels.story).toBe('Visual novel');
   expect(translate('en', gameGenreLabels.story)).toBe('Visual novel');
   expect(translate('zh-CN', gameGenreLabels.story)).toBe('视觉小说');
   expect(translate('ja', gameGenreLabels.story)).toBe('ビジュアルノベル');
+  expect(translate('en', 'Top earning')).toBe('Top earning');
+  expect(translate('zh-CN', 'Top earning')).toBe('TOP赚钱');
   for (const { locale } of languages.filter(language => language.locale !== 'en')) {
     const entries = gameStudioUi[locale as keyof typeof gameStudioUi] as Record<string, string>;
-    for (const label of Object.values(gameGenreLabels)) {
+    for (const label of [...Object.values(gameGenreLabels), 'Top earning']) {
       expect(entries[label]?.trim(), `${locale}: ${label}`).toBeTruthy();
       expect(translate(locale, label), `${locale}: ${label}`).toBe(entries[label]);
     }

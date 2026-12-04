@@ -1,4 +1,4 @@
-import { wechatGameTool } from './game-tools.ts';
+import { wechatGameTool, communityGameTool } from './game-tools.ts';
 import { projectEditExample } from './clip-move-guide.ts';
 import { preparedTextEditsSchema } from './prepared-text-edits-schema.ts';
 import { editRequestSchema, editSchemaDefinitions } from '../packages/edit-core/schema.ts';
@@ -140,6 +140,7 @@ const cloudImportSourceSchema = {
 };
 
 const cloudToolDefinitions = [
+  communityGameTool,
   workspaceAssetUseTool,
   assetLibraryTool,
   projectArchiveTool,

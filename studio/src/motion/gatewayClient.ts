@@ -101,7 +101,7 @@ export async function gatewayRequest<T>(
         : undefined;
     const error = new Error(message) as CloudApiError;
     error.status = response.status;
-    if (code) error.code = code;
+    if (code && /^[a-z0-9_.-]{1,64}$/i.test(code)) error.code = code;
     if (typeof data.errorCode === 'string') error.errorCode = data.errorCode;
     if (data.applied === false) error.applied = false;
     const authRecovery = classifyAuthHttpError(response.status, data, message);

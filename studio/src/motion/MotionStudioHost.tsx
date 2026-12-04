@@ -1,3 +1,4 @@
+import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip';
 import { EditorLayoutMenu } from "./EditorLayoutMenu";
 import { StudioErrorBoundary } from '../components/StudioErrorBoundary';
 import { I18nProvider, useI18n } from "../i18n/I18n";
@@ -126,7 +127,7 @@ function WorkspaceHeaderActions() {
   return <>{chrome?.projectNavigation}<WorkspaceSaveStatus /></>;
 }
 
-const host: StudioHost = {
+export const motionEditorHost: StudioHost = {
   mvpEditor: true,
   headerActions: <WorkspaceHeaderActions />,
   projectLabel: <WorkspaceProject />,
@@ -147,9 +148,9 @@ export function MotionEditorHost({ children }: { children: ReactNode }) {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
     return bindThumbnailPageLifecycle(window, document);
   }, []);
-  return <MotionHistoryProvider><StudioHostContext.Provider value={host}><OpenMotionAgentTools polyfillOnly />{children}</StudioHostContext.Provider></MotionHistoryProvider>;
+  return <MotionHistoryProvider><StudioHostContext.Provider value={motionEditorHost}><OpenMotionAgentTools polyfillOnly />{children}</StudioHostContext.Provider></MotionHistoryProvider>;
 }
 
 export function MotionStudioHost({ children }: { children: ReactNode }) {
-  return <I18nProvider><MotionHistoryProvider><StudioHostContext.Provider value={host}><StudioErrorBoundary><OpenMotionAgentTools />{children}</StudioErrorBoundary></StudioHostContext.Provider></MotionHistoryProvider></I18nProvider>;
+  return <I18nProvider><MotionHistoryProvider><BaseTooltip.Provider delay={200} timeout={400}><StudioHostContext.Provider value={motionEditorHost}><StudioErrorBoundary><OpenMotionAgentTools />{children}</StudioErrorBoundary></StudioHostContext.Provider></BaseTooltip.Provider></MotionHistoryProvider></I18nProvider>;
 }

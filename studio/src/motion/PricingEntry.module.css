@@ -142,7 +142,7 @@
 }
 
 @container (max-width: 640px) {
-  .label {
+  .trigger:not(.sidebar) .label {
     display: none;
   }
   .trigger {
@@ -154,8 +154,17 @@
     transform: skewX(-8deg);
     padding: 0 5px;
   }
-  .cornerBadge {
+  .trigger:not(.sidebar) .cornerBadge {
     right: -2px;
     padding: 0 5px;
+  }
+}
+
+@container (max-width: 340px) {
+  .sidebar .label {
+    display: none;
+  }
+  .sidebar {
+    padding: 0 var(--motion-space-6);
   }
 }

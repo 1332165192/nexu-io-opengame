@@ -395,9 +395,9 @@ export function AgentModelPicker({
             <span className="om-sa-model-avatar" aria-hidden="true"><RemixIcon name="plug-line" size={14} /></span>
           ) : <span className="om-sa-model-avatar" data-engine={selection.engine} aria-hidden="true">
             {selection.model !== 'default' ? (
-              <ModelAvatar name={triggerPrimaryLabel} modelId={selection.model} provider={activeProviderRef} />
+              <ModelAvatar name={triggerPrimaryLabel} modelId={selection.model} provider={activeProviderRef} preferMark />
             ) : (
-              <ProviderAvatar name={activeAgent?.label ?? selection.engine} provider={activeProviderRef} />
+              <ProviderAvatar name={activeAgent?.label ?? selection.engine} provider={activeProviderRef} preferMark />
             )}
           </span>}
           <span className="om-sa-model-trigger-name">{noRunnableAgent ? t('Connect Agent') : triggerPrimaryLabel}</span>
@@ -517,6 +517,7 @@ export function AgentModelPicker({
                     <ProviderAvatar
                       name={choice.label}
                       provider={{ id: choice.agent?.icon ?? choice.id, custom: false }}
+                      preferMark
                     />
                   </span>
                 </Button>
@@ -592,7 +593,7 @@ export function AgentModelPicker({
                           onClick={() => selectModel(choice, model)}
                         >
                           <span className="om-sa-model-avatar" data-engine={choice.id} aria-hidden="true">
-                            <ModelAvatar name={model.label} modelId={model.id} provider={providerRef} />
+                            <ModelAvatar name={model.label} modelId={model.id} provider={providerRef} preferMark />
                           </span>
                           <span className="om-sa-model-option-text">
                             <strong>{model.label}</strong>
@@ -703,7 +704,7 @@ export function AgentModelPicker({
                             onClick={() => selectModel(choice, null)}
                           >
                             <span className="om-sa-model-avatar" data-engine={choice.id} aria-hidden="true">
-                              <ProviderAvatar name={choice.label} provider={providerRef} />
+                              <ProviderAvatar name={choice.label} provider={providerRef} preferMark />
                             </span>
                             <span className="om-sa-model-option-text">
                               <strong>{choice.label}</strong>
@@ -729,7 +730,7 @@ export function AgentModelPicker({
                             onClick={() => onOpenChange(false)}
                           >
                             <span className="om-sa-model-avatar" data-engine={choice.id} aria-hidden="true">
-                              <ModelAvatar name={selection.model} modelId={selection.model} provider={providerRef} />
+                              <ModelAvatar name={selection.model} modelId={selection.model} provider={providerRef} preferMark />
                             </span>
                             <span className="om-sa-model-option-text">
                               <strong>{selection.model}</strong>
@@ -768,7 +769,7 @@ export function AgentModelPicker({
                               onClick={() => selectModel(choice, model)}
                             >
                               <span className="om-sa-model-avatar" data-engine={choice.id} aria-hidden="true">
-                                <ModelAvatar name={model.label} modelId={model.id} provider={providerRef} />
+                                <ModelAvatar name={model.label} modelId={model.id} provider={providerRef} preferMark />
                               </span>
                               <span className="om-sa-model-option-text">
                                 <strong>{model.label}</strong>

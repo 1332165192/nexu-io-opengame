@@ -12,9 +12,10 @@
  * - `set_status` and `update_meta` change the game record through the local MCP code path.
  *
  * Playtest screenshots and the captured cover are outputs, not game source: they go to the game's folder on the
- * data disk under `assets/playtests/` (which play serves from disk), never to Shelf, which the Agent's sandbox owns.
+ * owner-scoped diagnostics directory or, for a cover, the game's assets/playtests directory.
  * Returned paths are rewritten to the game's play URLs.
  */
+import { shelfGameTuning } from './shelf/game-tuning.ts';
 import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -30,7 +31,9 @@ import { loadShelfSdk, type ShelfClient } from './shelf/client.ts';
 export const CLOUD_GAME_TOOL_NAMES = [
   'openmotion_game_get',
   'openmotion_game_read_file',
+  'openmotion_game_tune',
   'openmotion_game_validate',
+  'openmotion_game_compliance_audit',
   'openmotion_game_simulate',
   'openmotion_game_playtest',
   'openmotion_game_capture_cover',
@@ -173,16 +176,15 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
     await rm(snapshot.workspace, { recursive: true, force: true, maxRetries: 3 });
   }
 
-  /** Copies the screenshots a run wrote into the snapshot to the game's folder on the data disk. */
-  async function keepPlaytestOutputs(snapshot: Snapshot, gameDir: string) {
-    const from = path.join(snapshot.gameDir, ...PLAYTESTS_DIR.split('/'));
+  async function keepPlaytestOutputs(snapshot: Snapshot, games: GameProjects, gameId: string) {
+    const from = snapshot.service.playtestDiagnosticsDir(gameId);
     const entries = await readdir(from, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return [];
       throw error;
     });
-    const to = path.join(gameDir, ...PLAYTESTS_DIR.split('/'));
+    const to = games.playtestDiagnosticsDir(gameId);
     for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.endsWith('.png') || snapshot.files.has(`${PLAYTESTS_DIR}/${entry.name}`)) continue;
+      if (!entry.isFile() || !/\.(?:png|webp|jpe?g)$/i.test(entry.name)) continue;
       await mkdir(to, { recursive: true });
       await copyFile(path.join(from, entry.name), path.join(to, entry.name));
     }
@@ -205,20 +207,20 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
     run: () => Promise<Record<string, unknown>>,
     cover?: string,
   ) {
-    const { dir } = await games.locate(gameId, true);
     const playBase = (await games.get(gameId)).playUrl.replace(/index\.html$/, '');
     const replacements: Array<[string, string]> = [
       ...(cover ? [[path.join(snapshot.gameDir, 'assets', 'cover.png'), playBase + cover] as [string, string]] : []),
+      [snapshot.service.playtestDiagnosticsDir(gameId) + path.sep, '/motion-api/games/' + encodeURIComponent(gameId) + '/playtests/'],
       [snapshot.gameDir + path.sep, playBase],
     ];
     try {
       const result = await run();
-      if (!cover) await keepPlaytestOutputs(snapshot, dir);
+      if (!cover) await keepPlaytestOutputs(snapshot, games, gameId);
       return relocate(result, replacements);
     } catch (error) {
       if (cover || !(error instanceof GameError)) throw error;
       // A failed playtest names its screenshot; keep it and point the message at it.
-      await keepPlaytestOutputs(snapshot, dir).catch(() => {});
+      await keepPlaytestOutputs(snapshot, games, gameId).catch(() => {});
       throw new GameError(relocate(error.message, replacements), error.status, error.code, error.applied);
     }
   }
@@ -280,6 +282,11 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
       const revision = call.revision;
       const projectId = await pinRevision(games, gameId, revision);
       const location: GameFileLocation = { id: gameId, workspaceId: owner.workspaceId, ownerUserId: owner.userId, shelfProjectId: projectId };
+      if (tool === 'tune') {
+        const tuning = await shelfGameTuning(games, shelf!, projectId, revision);
+        if (call.args.action === 'commit' && !call.args.patch) throw fail('Supply the tuning patch to commit', 400, 'invalid_patch');
+        return tuning.toolAction({ ...args, expectedRevision: revision } as Parameters<typeof tuning.toolAction>[0]);
+      }
       if (tool === 'get') {
         const files = await listRevision(location, revision);
         return { ...await games.get(gameId), hasLogicModule: files.some(file => file.path === 'logic.js'), files, revision };
@@ -291,6 +298,7 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
         const snapshot = await materialize(games, location, revision);
         try {
           switch (tool) {
+            case 'compliance_audit': return { ...await snapshot.service.complianceAuditReport(gameId, args as Parameters<GameProjects['complianceAuditReport']>[1]), revision };
             case 'validate': return { ...await snapshot.service.validate(gameId), revision };
             case 'simulate': return { ...await snapshot.service.simulate(gameId, args as Parameters<GameProjects['simulate']>[1]), revision };
             case 'publish': return { ...await games.publish(gameId, snapshot.service), revision };

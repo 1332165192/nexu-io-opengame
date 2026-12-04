@@ -84,6 +84,8 @@ const UPGRADE_ATTRIBUTION_QUERY_KEYS = [
   'od_entry_source',
   'od_entry_id',
   'od_entry_at',
+  'game_id',
+  'template_id',
   'utm_source',
   'utm_medium',
   'utm_campaign',

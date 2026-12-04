@@ -37,7 +37,8 @@ test('Streamable HTTP /mcp integration info validates and configures all clients
   });
   assert.equal(isIntegrationInfo(localHttp), true);
   assert.equal(localHttp.mcpProfile, 'phase1-cloud');
-  assert.ok(!localHttp.tools.some(tool => tool.name.startsWith('opendesign_') || tool.name.startsWith('openmotion_game_')));
+  assert.ok(!localHttp.tools.some(tool => tool.name.startsWith('opendesign_')));
+  assert.deepEqual(localHttp.tools.filter(tool => tool.name.startsWith('openmotion_game_')).map(tool => tool.name), ['openmotion_game_community']);
   assert.equal(isStreamableHttpTransport(localHttp.transport), true);
   assert.equal(localHttp.transport.type === 'streamable-http' && localHttp.transport.url, 'http://127.0.0.1:4173/mcp');
   assert.equal(supportsChatgptCloud(localHttp), false);
@@ -430,7 +431,7 @@ test('cloud Streamable HTTP guidance describes cloud media import and deferred o
     'openmotion_assets_use generate',
     'FEATURE_DEFERRED_P2',
     'action=scenario',
-    'openmotion_game_*` tools are local-only',
+    'Game project authoring and playtesting',
   ]) {
     assert.ok(cloudGuide.includes(token), token);
   }

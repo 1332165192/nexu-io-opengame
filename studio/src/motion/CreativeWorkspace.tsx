@@ -18,7 +18,7 @@ import { useMediaCatalog } from './useMediaCatalog';
 import { guestMediaCatalog } from './guestMediaCatalog';
 import { useOptionalWorkspaceChrome } from './WorkspaceChromeContext';
 import { destinationTarget, reportCreativeClick } from './exploreTracking';
-import { mediaEditorDestination, mediaLabels, sceneFeature, scenesForStudio, studioIconTone, studioDestination, studioDraftKey, supportsScene, type StudioDestination, type StudioScene } from './creativeStudios';
+import { isFeatureScene, mediaEditorDestination, mediaLabels, scenesForStudio, studioIconTone, studioDestination, studioDraftKey, supportsScene, type StudioDestination, type StudioScene } from './creativeStudios';
 import { DesignSceneTabs, type DesignTabId } from '../design/scenes/DesignSceneTabs';
 import { SoundSceneTabs } from './SoundSceneTabs';
 import { findSoundTab, isSfxModel, type SoundLiveTabId, type SoundTabId } from './soundTabs';
@@ -147,8 +147,8 @@ export function CreativeWorkspace({ destination, soundTab, skill, visit, onNavig
       {destination.landing ? <nav ref={landingTabsRef} className="om-asset-tabs" aria-label={t('Scenes')}>{scenesForStudio(studio).map(item => <Button variant="plain" className={showImageBar ? 'om-nav-item om-image-scene-tab' : showVideoBar ? 'om-nav-item om-video-scene-tab' : 'om-nav-item'} key={item.id}
         aria-current={item.id === scene.id ? 'page' : undefined} onClick={() => {
         if (item.id === scene.id) return;
-        // Feature scenes open without a pin so their defaults apply, as in the Image menu.
-        const next = mediaEditorDestination(item, !sceneFeature(item) && pinned && supportsScene(pinned, item) ? pinned.id : null);
+        // Feature scenes open without a pin so their defaults apply, as in the Image and Video menus.
+        const next = mediaEditorDestination(item, !isFeatureScene(item) && pinned && supportsScene(pinned, item) ? pinned.id : null);
         reportCreativeClick('creative_studio', 'studio_bar', 'scene_tab', destinationTarget(next));
         onNavigate(next);
       }}>

@@ -2,9 +2,13 @@ import { CLOUD_API_PREFIX } from './api-paths.ts';
 import type { AudioKind } from './audio-kind.ts';
 import type { BrowserPickedElement, BrowserRect } from './browser.ts';
 import { findDesignScenario, type DesignScenarioId } from './design-project.ts';
+import type { ExternalMcpOrigin, SuperAgentExternalHandoff, SuperAgentExternalTaskSummary } from './external-mcp-origin.ts';
 import { isGameCatalogListId } from './game-tools.ts';
+import type { SuperAgentTuningCard } from './game-tuning.ts';
 import type { ProviderSetupEntry } from './workspace-url.ts';
 import type { SuperAgentErrorCode } from '../tracking/tool-fields.ts';
+
+export type { ExternalMcpOrigin, SuperAgentExternalHandoff, SuperAgentExternalTaskSummary };
 
 export const SUPER_AGENT_API = `${CLOUD_API_PREFIX}/super-agent`;
 
@@ -48,9 +52,25 @@ export type SuperAgentEngine = string;
 export type SuperAgentPermissionMode = 'on-request' | 'auto';
 export type SuperAgentFollowUpMode = 'steer' | 'queue';
 
+export type PaidGenerationPolicy = 'auto' | 'ask' | 'forbid';
+
+export const DEFAULT_SUPER_AGENT_APPROVAL_TIMEOUT_MS = 5 * 60_000;
+export const MIN_SUPER_AGENT_APPROVAL_TIMEOUT_MS = 100;
+export const MAX_SUPER_AGENT_APPROVAL_TIMEOUT_MS = 30 * 60_000;
+
+export function isPaidGenerationPolicy(value: unknown): value is PaidGenerationPolicy {
+  return value === 'auto' || value === 'ask' || value === 'forbid';
+}
+
 export type SuperAgentPreferences = {
   /** Allow Super Agent to automatically run multimodal asset generation without per-call confirmation prompts. Defaults to true. */
   autoMultimodalGeneration: boolean;
+  /** Explicit paid generation policy ('auto' | 'ask' | 'forbid'). When unset, derives from autoMultimodalGeneration (true -> 'auto', false -> 'ask'). */
+  paidGenerationPolicy?: PaidGenerationPolicy;
+  /** Maximum time (ms) an unanswered approval waits before auto-declining with APPROVAL_TIMED_OUT. Defaults to 5 minutes. */
+  approvalTimeoutMs?: number;
+  /** When true, immediately reject approval-gated calls without entering 'waiting' state (ideal for headless/eval runs). */
+  failFastOnApproval?: boolean;
   /** The cloud model (`<provider>/<id>`) the user last picked, preselected when they come back. Absent until they pick one. */
   cloudModel?: string;
 };
@@ -58,6 +78,19 @@ export type SuperAgentPreferences = {
 export const DEFAULT_SUPER_AGENT_PREFERENCES: SuperAgentPreferences = {
   autoMultimodalGeneration: true,
 };
+
+export function resolvePaidGenerationPolicy(
+  prefs?: Partial<SuperAgentPreferences> | null,
+  env?: Record<string, string | undefined>,
+): PaidGenerationPolicy {
+  if (isPaidGenerationPolicy(prefs?.paidGenerationPolicy)) return prefs.paidGenerationPolicy;
+  const envPolicy = env?.OPENMOTION_PAID_GENERATION_POLICY?.trim().toLowerCase();
+  if (isPaidGenerationPolicy(envPolicy)) return envPolicy;
+  if (typeof prefs?.autoMultimodalGeneration === 'boolean') {
+    return prefs.autoMultimodalGeneration ? 'auto' : 'ask';
+  }
+  return 'auto';
+}
 
 export type SuperAgentResourceKind =
   | 'asset'
@@ -150,6 +183,7 @@ export type SuperAgentResourceAttachment = {
   subtitle?: string;
   playableAd?: boolean;
   modality?: 'image' | 'video' | 'audio' | '3d';
+  assetId?: string;
   versionId?: string;
   scenario?: string;
   previewUrl?: string;
@@ -196,9 +230,22 @@ export type SuperAgentResourceCounts = {
   games?: number;
 };
 
+export type SuperAgentResourceGroup = {
+  key: string;
+  count: number;
+  samples: Array<{
+    id: string;
+    kind: SuperAgentResourceKind;
+    title: string;
+    subtitle?: string;
+    tags?: string[];
+  }>;
+};
+
 export type SuperAgentResourceCatalog = {
   counts: SuperAgentResourceCounts;
   items: SuperAgentResourceAttachment[];
+  groups?: SuperAgentResourceGroup[];
   generatedAt: number;
   assetPage?: { total: number; nextOffset: number | null };
 };
@@ -334,7 +381,9 @@ export type SuperAgentPlanEntry = {
 
 export type SuperAgentUsage = {
   inputTokens?: number;
+  cachedInputTokens?: number;
   outputTokens?: number;
+  reasoningOutputTokens?: number;
   thoughtTokens?: number;
   totalTokens?: number;
 };
@@ -354,7 +403,10 @@ export type SuperAgentActionCardKind =
   | 'sign_in'
   | 'upgrade_free'
   | 'upgrade_go'
+  | 'upgrade_tier'
   | 'top_up'
+  | 'concurrency_limit'
+  | 'billing_attention'
   | 'configure_key'
   | 'web_publish_sign_in';
 
@@ -365,7 +417,48 @@ export type SuperAgentActionCard = {
   provider?: string;
   targetKind?: 'design' | 'game' | 'html' | 'motion';
   targetId?: string;
+  activeCount?: number;
+  limitCount?: number;
+  currentPlan?: string;
 };
+
+/** Shared monetization error classifiers used by both gateway extraction and timeline paused-card suppression. */
+export const SUPER_AGENT_PLAN_ENTITLEMENT_ERROR_RE = /requires OpenDesign Plus|plan does not include|upgrade to (?:OpenDesign )?Plus|tier_model_not_entitled|tier_request_kind_not_entitled|model_access_denied/i;
+export const SUPER_AGENT_LOW_BALANCE_ERROR_RE = /balance is too low|insufficient[_ ]balance|insufficient[_ ]credits|credits[_ ]exhausted|out of credits|quota[_ ]exceeded|quota depleted|billing[_ ]past[_ ]due|\b402\b/i;
+export const SUPER_AGENT_CONCURRENCY_LIMIT_ERROR_RE = /concurrency[_ ]limit(?:_exceeded)?|video_concurrency_limit_exceeded|provider_concurrency_exceeded|too_many_concurrent_tasks|tier_limit_exceeded|concurrent tasks limit/i;
+export const SUPER_AGENT_BILLING_ATTENTION_ERROR_RE = /billing[_ ]past[_ ]due|subscription[_ ]past[_ ]due|payment[_ ]method[_ ]required|billing needs attention/i;
+export const SUPER_AGENT_SIGN_IN_ERROR_RE = /OPENDESIGN_SIGN_IN_REQUIRED|AUTH_REQUIRED|sign-in is no longer accepted|Sign in with OpenDesign/i;
+
+export function matchesSuperAgentMonetizationError(
+  errorText: string,
+  cards: readonly Pick<SuperAgentActionCard, 'kind'>[],
+): boolean {
+  for (const card of cards) {
+    switch (card.kind) {
+      case 'billing_attention':
+        if (SUPER_AGENT_BILLING_ATTENTION_ERROR_RE.test(errorText)) return true;
+        break;
+      case 'top_up':
+        if (SUPER_AGENT_LOW_BALANCE_ERROR_RE.test(errorText)) return true;
+        break;
+      case 'concurrency_limit':
+        if (SUPER_AGENT_CONCURRENCY_LIMIT_ERROR_RE.test(errorText)) return true;
+        break;
+      case 'upgrade_free':
+      case 'upgrade_go':
+      case 'upgrade_tier':
+        if (SUPER_AGENT_PLAN_ENTITLEMENT_ERROR_RE.test(errorText)) return true;
+        break;
+      case 'sign_in':
+      case 'web_publish_sign_in':
+        if (SUPER_AGENT_SIGN_IN_ERROR_RE.test(errorText)) return true;
+        break;
+      default:
+        break;
+    }
+  }
+  return false;
+}
 
 export type SuperAgentToolValidation = {
   passed: boolean;
@@ -396,6 +489,7 @@ export type SuperAgentToolEvent = {
   validationPassed?: boolean;
   artifactId?: string;
   actionCard?: SuperAgentActionCard;
+  tuningCard?: SuperAgentTuningCard;
   startedAt: number;
   finishedAt?: number;
 };
@@ -639,11 +733,23 @@ export type SuperAgentChat = {
   turnActivity?: SuperAgentTurnActivity;
   lastTurnDurationMs?: number;
   lastTurnUsage?: SuperAgentUsage;
+  /** Cumulative token usage across the active Agent thread, used to compute per-turn deltas. */
+  threadUsage?: SuperAgentUsage;
+  /** Per-turn token usage deltas keyed by 1-based turn index (e.g. "1", "2"). */
+  turnUsageDeltas?: Record<string, SuperAgentUsage>;
   error?: string;
   /** Closed failure category of the last failed turn (same values as `super_agent_turn_result.error_code`). */
   errorCode?: SuperAgentErrorCode;
   /** True when the last turn was stopped by the hard per-turn limit (`SUPER_AGENT_TURN_TIMEOUT_MS`). */
   turnLimitReached?: boolean;
+  /** Lightweight per-turn runtime recovery and guard diagnostics. */
+  lastTurnDiagnostics?: {
+    routingDiscoveryRetried?: boolean;
+    routingDiscoveryRetryReason?: string;
+    blockedEscalations?: string[];
+  };
+  /** Explicit handoff metadata when this chat took over an external MCP workspace artifact. */
+  externalHandoff?: SuperAgentExternalHandoff;
   requestReceipts?: { requestId: string; inputHash: string }[];
   /** Cloud deployments only: the conversation's state on Pilot. */
   remote?: SuperAgentRemoteState;
@@ -663,6 +769,8 @@ export type SuperAgentChatSummary = {
   messageCount: number;
   queuedCount?: number;
   lastTurnId?: string;
+  /** Present when this conversation was created by taking over an external MCP project. */
+  externalHandoff?: { origin?: ExternalMcpOrigin };
   updatedAt: number;
   createdAt: number;
 };
@@ -732,6 +840,9 @@ export function summarizeSuperAgentChat(chat: SuperAgentChat): SuperAgentChatSum
     messageCount: messages.length,
     ...(chat.queuedMessages?.length ? { queuedCount: chat.queuedMessages.length } : {}),
     ...(lastTurnId ? { lastTurnId } : {}),
+    ...(chat.externalHandoff
+      ? { externalHandoff: chat.externalHandoff.origin ? { origin: chat.externalHandoff.origin } : {} }
+      : {}),
     updatedAt: chat.updatedAt,
     createdAt: chat.createdAt,
   };
@@ -752,6 +863,12 @@ export type SuperAgentTurnInput = {
   segments?: SuperAgentPromptSegment[];
   contextTags?: SuperAgentContextTag[];
   followUpBehavior?: SuperAgentFollowUpMode;
+  /** Optional per-turn override for approval wait timeout (ms). */
+  approvalTimeoutMs?: number;
+  /** Optional per-turn override for paid media generation policy ('auto' | 'ask' | 'forbid'). */
+  paidGenerationPolicy?: PaidGenerationPolicy;
+  /** Optional per-turn override to fail fast instead of entering 'waiting' state on approvals. */
+  failFastOnApproval?: boolean;
 };
 
 const UUID_PATTERN = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -866,9 +983,9 @@ export function resolveStructuredToolEventMeta(
       case 'opendesign_studio_action': {
         const params = args.params && typeof args.params === 'object' ? args.params as Record<string, unknown> : {};
         const sub = typeof params.subAction === 'string' ? params.subAction : typeof params.action === 'string' ? params.action : '';
-        const readOnly = action === 'open_in' || (action === 'trailer' && sub === 'status') || (action === 'comments' && sub === 'list');
+        const readOnly = action === 'open_in' || (action === 'trailer' && sub === 'status') || (action === 'tune' && sub === 'get') || (action === 'comments' && sub === 'list');
         const op = sub ? `${action}:${sub}` : action || 'action';
-        return { domain: studio || (['capture_cover', 'trailer'].includes(action) ? 'game' : action === 'comments' ? 'design' : 'motion'), operation: op, readOnly, progressKey: `studio_action:${action || 'action'}`, healKey: `studio_action:${op}` };
+        return { domain: studio || (['capture_cover', 'trailer', 'tune'].includes(action) ? 'game' : action === 'comments' ? 'design' : 'motion'), operation: op, readOnly, progressKey: `studio_action:${action || 'action'}`, healKey: `studio_action:${op}` };
       }
       case 'opendesign_capability_run':
         return { domain: 'media', operation: typeof args.capabilityId === 'string' ? args.capabilityId : 'run', readOnly: args.dryRun === true, progressKey: 'capability_run', healKey: `capability_run:${typeof args.capabilityId === 'string' ? args.capabilityId : 'model'}` };
@@ -900,19 +1017,23 @@ export function resolveStructuredToolEventMeta(
   if (canonical === 'openmotion_game_playtest') return { domain: 'game', operation: 'playtest', readOnly: true, progressKey: 'verify:playtest', healKey: 'verify:playtest' };
   if (canonical.startsWith('openmotion_game_')) {
     const op = canonical.slice(16);
-    const readOnly = op === 'get' || op === 'read_file' || (op === 'wechat' && action === 'status') || (op === 'trailer' && action === 'status');
+    const readOnly = op === 'get' || op === 'read_file' || op === 'community' || (op === 'wechat' && action === 'status') || (op === 'trailer' && action === 'status') || (op === 'tune' && action === 'get');
     return { domain: 'game', operation: op, readOnly, progressKey: `game:${op}`, healKey: `game:${op}` };
   }
+  if (canonical === 'openmotion_design_verify') return { domain: 'design', operation: 'verify', readOnly: true, progressKey: 'verify:verify', healKey: 'verify:verify' };
   if (canonical.startsWith('openmotion_design_')) {
     const op = canonical.slice(18);
-    const readOnly = op === 'catalog' || (op === 'edit' && (action === 'read_file' || action === 'list_versions')) || (op === 'project' && (action === 'list' || action === 'get' || action === 'deploy_status')) || (op === 'comments' && action === 'list');
+    const readOnly = op === 'catalog' || op === 'verify' || (op === 'edit' && (action === 'read_file' || action === 'list_versions')) || (op === 'project' && (action === 'list' || action === 'get' || action === 'deploy_status')) || (op === 'comments' && action === 'list');
     return { domain: 'design', operation: action ? `${op}:${action}` : op, readOnly, progressKey: `design:${op}`, healKey: `design:${op}:${action || 'default'}` };
   }
   if (canonical === 'openmotion_capability_discover' || canonical === 'openmotion_workspace_resources' || canonical === 'openmotion_asset_models' || canonical === 'openmotion_read_workflow' || canonical === 'openmotion_list_templates' || canonical === 'openmotion_get_template' || canonical === 'openmotion_list_skills' || canonical === 'openmotion_get_skill' || canonical === 'openmotion_get_project' || canonical === 'openmotion_list_versions') {
     return { domain: 'workspace', operation: action || canonical.slice(11), readOnly: true, progressKey: canonical.slice(11), healKey: canonical };
   }
   if (canonical === 'openmotion_job_manage') {
-    return { domain: 'media', operation: action || 'status', readOnly: action === 'list' || action === 'status', progressKey: `job:${action || 'status'}`, healKey: `job:${action || 'status'}` };
+    return { domain: 'media', operation: action || 'status', readOnly: action === 'list' || action === 'status' || action === 'wait_all', progressKey: `job:${action || 'status'}`, healKey: `job:${action || 'status'}` };
+  }
+  if ((canonical === 'openmotion_assets_use' || canonical === 'openmotion_assets') && (action === 'status' || action === 'wait_all')) {
+    return { domain: 'media', operation: action, readOnly: true, progressKey: `job:${action}`, healKey: `job:${action}` };
   }
   return { domain: 'workspace', operation: action || canonical, readOnly: false, progressKey: canonical, healKey: canonical };
 }
@@ -950,7 +1071,7 @@ export function formatSuperAgentToolLabel(tool: string, args?: Record<string, un
       case 'opendesign_discover':
         return target === 'studios' ? 'Discovered studio specs' : target === 'capabilities' ? 'Discovered media capabilities' : target === 'providers' ? 'Checked media providers' : target === 'models' ? 'Inspected configured models' : 'Scanned workspace status';
       case 'opendesign_catalog':
-        return kind === 'workflows' ? 'Read workflow guide' : kind === 'design_systems' ? 'Browsed design systems' : kind === 'templates' ? 'Browsed templates' : kind === 'skills' ? 'Browsed skills' : 'Searched asset catalog';
+        return kind === 'workflows' ? 'Read workflow guide' : kind === 'design_systems' ? 'Browsed design systems' : kind === 'templates' ? 'Browsed templates' : kind === 'skills' ? 'Browsed skills' : kind === 'community' ? 'Searched game community posts' : 'Searched asset catalog';
       case 'opendesign_project_read':
         return action === 'list' ? 'Listed projects' : action === 'versions' ? 'Listed project versions' : 'Inspected project';
       case 'opendesign_file_read':
@@ -958,7 +1079,7 @@ export function formatSuperAgentToolLabel(tool: string, args?: Record<string, un
       case 'opendesign_asset_read':
         return action === 'read' ? 'Inspected workspace asset' : action.startsWith('brand_kit') ? 'Read brand kit' : 'Listed workspace assets';
       case 'opendesign_verify':
-        return verifier === 'playtest' ? 'Playtested game in headless browser' : verifier === 'simulate' ? 'Simulated game rules' : verifier === 'lint' ? 'Linted motion composition' : 'Validated project';
+        return verifier === 'playtest' ? 'Playtested game in headless browser' : verifier === 'simulate' ? 'Simulated game rules' : verifier === 'lint' ? 'Linted motion composition' : verifier === 'verify' ? 'Verified design layout & visuals' : 'Validated project';
       case 'opendesign_project_write':
         return action === 'create' ? 'Created project' : action === 'restore_version' ? 'Restored project version' : action === 'archive' ? 'Archived project' : 'Updated project';
       case 'opendesign_file_write':
@@ -966,11 +1087,11 @@ export function formatSuperAgentToolLabel(tool: string, args?: Record<string, un
       case 'opendesign_asset_write':
         return action === 'acquire_catalog' ? 'Acquired catalog asset' : action === 'brand_kit_write' ? 'Updated brand kit' : 'Updated workspace asset';
       case 'opendesign_studio_action':
-        return action === 'capture_cover' ? 'Captured game cover' : action === 'comments' ? 'Updated design annotations' : action === 'export' ? 'Requested export' : `Ran studio action (${action || 'action'})`;
+        return action === 'capture_cover' ? 'Captured game cover' : action === 'tune' ? 'Tuned game feel parameters' : action === 'comments' ? 'Updated design annotations' : action === 'export' ? 'Requested export' : `Ran studio action (${action || 'action'})`;
       case 'opendesign_capability_run':
         return args?.dryRun ? 'Quoted capability execution' : 'Ran multimodal capability';
       case 'opendesign_job_read':
-        return action === 'list' ? 'Listed background jobs' : 'Checked background job';
+        return action === 'list' ? 'Listed background jobs' : action === 'wait_all' ? 'Waited for background jobs' : 'Checked background job';
       case 'opendesign_job_write':
         return action === 'cancel' ? 'Cancelled background job' : action === 'resume' ? 'Resumed background job' : 'Saved background job output';
       case 'opendesign_publish':
@@ -1013,12 +1134,16 @@ export function formatSuperAgentToolLabel(tool: string, args?: Record<string, un
       return 'Inspected design project files';
     case 'openmotion_design_comments':
       return 'Updated design annotations';
+    case 'openmotion_design_verify':
+      return 'Verified design layout & visuals';
     case 'openmotion_game_create':
       return 'Created interactive game project';
     case 'openmotion_game_get':
       return isGameCatalogListId(args?.id) ? 'Listed workspace games & templates' : 'Inspected game files & state';
     case 'openmotion_game_read_file':
       return 'Read game source file';
+    case 'openmotion_game_community':
+      return 'Searched game community posts';
     case 'openmotion_game_write_files':
       return 'Updated game source files';
     case 'openmotion_game_update_meta':
@@ -1033,6 +1158,8 @@ export function formatSuperAgentToolLabel(tool: string, args?: Record<string, un
       return 'Generated game trailer';
     case 'openmotion_game_validate':
       return 'Validated game build';
+    case 'openmotion_game_compliance_audit':
+      return 'Audited game originality & store compliance';
     case 'openmotion_game_set_status':
       return 'Updated game status';
     case 'openmotion_game_wechat':
@@ -1041,6 +1168,16 @@ export function formatSuperAgentToolLabel(tool: string, args?: Record<string, un
         upload: 'Checked WeChat upload' } as Record<string, string>)[String(args?.action)] ?? 'Checked WeChat publishing';
     case 'openmotion_game_publish':
       return 'Published playable game';
+    case 'openmotion_game_tune':
+      return action === 'get'
+        ? 'Inspected game tuning parameters'
+        : action === 'propose_presets'
+          ? 'Proposed game feel presets'
+          : action === 'commit'
+            ? 'Saved game tuning parameters'
+            : action === 'reset'
+              ? 'Reset game tuning parameters'
+              : 'Tuned game feel parameters';
     case 'openmotion_create_project':
       return 'Created Motion Studio project';
     case 'openmotion_get_project':
@@ -1081,6 +1218,7 @@ export function formatSuperAgentToolLabel(tool: string, args?: Record<string, un
       return args?.dryRun === true ? 'Previewed capability execution' : 'Ran media capability';
     case 'openmotion_job_manage':
       if (action === 'status') return 'Checked generation job status';
+      if (action === 'wait_all') return 'Waited for generation jobs';
       if (action === 'cancel') return 'Cancelled generation job';
       if (action === 'retry_save') return 'Retried saving generation output';
       if (action === 'resume') return 'Resumed generation job';
@@ -1103,6 +1241,7 @@ export function formatSuperAgentToolLabel(tool: string, args?: Record<string, un
       if (action === 'read') return 'Inspected media asset';
       if (action === 'brand_kit') return 'Worked with Brand Kit';
       if (action === 'status') return 'Checked media generation job';
+      if (action === 'wait_all') return 'Waited for media generation jobs';
       if (action === 'import_to_project') return 'Adopted asset into Motion project';
       if (action === 'scenario') return 'Updated multi-step workflow run';
       if (action === 'transcript') return 'Processed speech transcript or captions';

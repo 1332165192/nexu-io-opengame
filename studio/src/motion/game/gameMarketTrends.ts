@@ -146,19 +146,198 @@ export const MECHANIC_DESCRIPTORS: Record<MechanicId, MechanicDescriptor> = {
 
 export const bundledMarketTrendsSnapshot: MarketTrendsSnapshot = rawSnapshot as MarketTrendsSnapshot;
 
+const CHINA_TIME_ZONES = new Set([
+  'Asia/Shanghai',
+  'Asia/Chongqing',
+  'Asia/Chungking',
+  'Asia/Harbin',
+  'Asia/Urumqi',
+  'Asia/Kashgar',
+  'Asia/Hong_Kong',
+  'Asia/Macau',
+  'Asia/Macao',
+  'PRC',
+  'Hongkong',
+]);
+
+const JP_KR_TIME_ZONES = new Set([
+  'Asia/Tokyo',
+  'Asia/Seoul',
+  'Japan',
+  'ROK',
+]);
+
+const US_TIME_ZONES = new Set([
+  'America/New_York',
+  'America/Detroit',
+  'America/Kentucky/Louisville',
+  'America/Kentucky/Monticello',
+  'America/Indiana/Indianapolis',
+  'America/Indiana/Vincennes',
+  'America/Indiana/Winamac',
+  'America/Indiana/Marengo',
+  'America/Indiana/Petersburg',
+  'America/Indiana/Vevay',
+  'America/Indiana/Tell_City',
+  'America/Indiana/Knox',
+  'America/Chicago',
+  'America/Menominee',
+  'America/North_Dakota/Center',
+  'America/North_Dakota/New_Salem',
+  'America/North_Dakota/Beulah',
+  'America/Denver',
+  'America/Boise',
+  'America/Phoenix',
+  'America/Los_Angeles',
+  'America/Anchorage',
+  'America/Juneau',
+  'America/Sitka',
+  'America/Metlakatla',
+  'America/Yakutat',
+  'America/Nome',
+  'America/Adak',
+  'Pacific/Honolulu',
+  'EST5EDT',
+  'CST6CDT',
+  'MST7MDT',
+  'PST8PDT',
+]);
+
+const GENERIC_UTC_ZONES = new Set(['UTC', 'Etc/UTC', 'Etc/GMT', 'GMT', 'Etc/Universal', 'Etc/Zulu', 'Universal', 'Zulu']);
+
+function trendRegionFromTimeZone(timeZone: string | null | undefined): MarketTrendRegion | null {
+  const tz = timeZone?.trim();
+  if (!tz || GENERIC_UTC_ZONES.has(tz)) return null;
+  if (CHINA_TIME_ZONES.has(tz)) return 'cn';
+  if (JP_KR_TIME_ZONES.has(tz)) return 'jp-kr';
+  if (US_TIME_ZONES.has(tz) || tz.startsWith('US/')) return 'us';
+  // Any other explicit geographic IANA zone (e.g. Europe/Berlin, Asia/Singapore) maps to global trends.
+  return tz.includes('/') ? 'global' : null;
+}
+
+function trendRegionFromCountryCode(country: string): MarketTrendRegion {
+  const code = country.toUpperCase();
+  if (code === 'CN' || code === 'HK' || code === 'MO') return 'cn';
+  if (code === 'US') return 'us';
+  if (code === 'JP' || code === 'KR') return 'jp-kr';
+  return 'global';
+}
+
+function extractBcp47Region(tag: string): string | null {
+  const parts = tag.trim().split(/[-_]/);
+  for (let i = 1; i < parts.length; i += 1) {
+    if (/^[a-z]{2}$/i.test(parts[i])) return parts[i].toUpperCase();
+  }
+  return null;
+}
+
 export function defaultTrendRegionForLocale(locale: string): MarketTrendRegion {
   if (locale === 'zh-CN') return 'cn';
   if (locale === 'ja' || locale === 'ko') return 'jp-kr';
   return 'global';
 }
 
-export function opportunityPromptForLocale(mechanicId: MechanicId, locale: string, seoKeywords: string[]): string {
+/**
+ * Infer the user's default trend region locally with zero network requests:
+ * 1. System IANA timezone (physical region independent of UI language).
+ * 2. Browser BCP-47 region subtag (`navigator.languages`, e.g. `en-US`, `zh-CN`, `ja-JP`).
+ * 3. UI locale fallback (`defaultTrendRegionForLocale`).
+ */
+export function detectDefaultTrendRegion(
+  locale: string,
+  env?: { timeZone?: string | null; languages?: readonly string[] | null },
+): MarketTrendRegion {
+  let timeZone = env?.timeZone;
+  if (timeZone === undefined) {
+    try {
+      timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    } catch {
+      timeZone = null;
+    }
+  }
+  const byZone = trendRegionFromTimeZone(timeZone);
+  if (byZone) return byZone;
+
+  const languages = env?.languages !== undefined
+    ? env.languages
+    : (typeof navigator !== 'undefined'
+        ? (navigator.languages?.length ? navigator.languages : (navigator.language ? [navigator.language] : []))
+        : []);
+  if (languages) {
+    for (const tag of languages) {
+      const country = extractBcp47Region(tag);
+      if (country) return trendRegionFromCountryCode(country);
+    }
+  }
+
+  return defaultTrendRegionForLocale(locale);
+}
+
+const MAX_SEO_KEYWORDS = 6;
+const MAX_SEO_KEYWORD_LENGTH = 32;
+const MAX_RECOMMENDED_TEMPLATES = 12;
+const SAFE_TEMPLATE_ID_RE = /^[a-z0-9][a-z0-9-]{0,127}$/;
+// Allow only plain words, spaces, hyphens, and middle dots so remote keywords cannot smuggle
+// URLs, role prefixes, punctuation, or Unicode line/bidi control characters.
+const SAFE_SEO_KEYWORD_RE = /^[\p{L}\p{N}][\p{L}\p{N} \-·]{0,31}$/u;
+
+function sanitizeSeoKeyword(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned || cleaned.length > MAX_SEO_KEYWORD_LENGTH) return null;
+  if (!SAFE_SEO_KEYWORD_RE.test(cleaned)) return null;
+  return cleaned;
+}
+
+function sanitizeSeoKeywords(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const cleaned = sanitizeSeoKeyword(item);
+    if (!cleaned) continue;
+    const dedupeKey = cleaned.toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    out.push(cleaned);
+    if (out.length >= MAX_SEO_KEYWORDS) break;
+  }
+  return out;
+}
+
+function sanitizeRecommendedTemplateIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const normalized = item.trim().toLowerCase();
+    if (!SAFE_TEMPLATE_ID_RE.test(normalized) || seen.has(normalized)) continue;
+    seen.add(normalized);
+    out.push(normalized);
+    if (out.length >= MAX_RECOMMENDED_TEMPLATES) break;
+  }
+  return out;
+}
+
+const BUNDLED_SEO_KEYWORDS_BY_MECHANIC = new Map<MechanicId, readonly string[]>(
+  [...bundledMarketTrendsSnapshot.regions.global, ...bundledMarketTrendsSnapshot.opportunities]
+    .map(entry => [entry.mechanicId, sanitizeSeoKeywords(entry.seoKeywords)] as const),
+);
+
+export function opportunityPromptForLocale(mechanicId: MechanicId, locale: string, _seoKeywords?: string[]): string {
   const spec = MECHANIC_DESCRIPTORS[mechanicId];
   const base = locale === 'zh-CN' ? spec.promptZh : spec.promptEn;
-  const kwLine = seoKeywords.length
+  // Auto-sent prompts always draw keywords exclusively from OpenGame's local curated snapshot,
+  // never forwarding untrusted remote keyword strings into Agent instructions.
+  const safeKeywords = BUNDLED_SEO_KEYWORDS_BY_MECHANIC.get(mechanicId) ?? [];
+  const kwLine = safeKeywords.length
     ? locale === 'zh-CN'
-      ? `\n推荐自然玩法关键词：${seoKeywords.join('、')}`
-      : `\nSuggested generic gameplay keywords: ${seoKeywords.join(', ')}`
+      ? `\n推荐自然玩法关键词：${safeKeywords.join('、')}`
+      : `\nSuggested generic gameplay keywords: ${safeKeywords.join(', ')}`
     : '';
   return `${base}${kwLine}`;
 }
@@ -188,10 +367,8 @@ function normalizeTrendEntry(raw: unknown): DesensitizedMechanicTrend | null {
     crowdingLevel,
     opportunityScore: Number.isFinite(item.opportunityScore) ? Number(item.opportunityScore) : 50,
     platformCount: Number.isFinite(item.platformCount) ? Number(item.platformCount) : 1,
-    seoKeywords: Array.isArray(item.seoKeywords) ? item.seoKeywords.filter((k): k is string => typeof k === 'string') : [],
-    recommendedTemplateIds: Array.isArray(item.recommendedTemplateIds)
-      ? item.recommendedTemplateIds.filter((id): id is string => typeof id === 'string')
-      : [],
+    seoKeywords: sanitizeSeoKeywords(item.seoKeywords),
+    recommendedTemplateIds: sanitizeRecommendedTemplateIds(item.recommendedTemplateIds),
   };
 }
 

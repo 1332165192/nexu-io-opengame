@@ -549,11 +549,13 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
     assert.equal(unauth.status, 401);
 
     const guestEnPricing = await app.request(
-      '/auth/upgrade-handoff?targetPath=%2Fpricing&od_origin=openmotion&od_entry_source=openmotion_manage_subscription&od_entry_id=guest-1',
+      '/auth/upgrade-handoff?targetPath=%2Fpricing&od_origin=openmotion&od_entry_source=openmotion_manage_subscription&od_entry_id=guest-1&game_id=runner&template_id=original',
     );
     assert.equal(guestEnPricing.status, 302);
     const guestEnDest = new URL(guestEnPricing.headers.get('location')!);
     assert.equal(guestEnDest.origin, 'https://open-design.ai');
+    assert.equal(guestEnDest.searchParams.get('game_id'), 'runner');
+    assert.equal(guestEnDest.searchParams.get('template_id'), 'original');
     assert.equal(guestEnDest.pathname, '/pricing');
     assert.equal(guestEnDest.searchParams.get('od_entry_id'), 'guest-1');
 

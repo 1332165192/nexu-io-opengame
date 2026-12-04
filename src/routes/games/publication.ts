@@ -4,8 +4,12 @@ import { ShelfError } from '@powerformer-internal/shelf-sdk';
 import { withGameRequestHeaders } from '../../../gateway/cloud/shelf/request-context.ts';
 import { getAuthContext, type AuthEnv } from '../../auth/middleware.ts';
 import { CloudError } from '../../contracts/errors.ts';
-import { gameMimeForPath, normalizeGamePlayAssetPath } from '../../services/game-play-service.ts';
+import { gameMimeForPath, normalizeGamePlayAssetPath, resolveSafeDiskFile } from '../../services/game-play-service.ts';
 import type { GameWebPublishService } from '../../services/game-web-publish.ts';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { cloudDataDir } from '../../../shared/cloud-data-dir.ts';
+import { auditGameRevision, channelExportOptions, exportGameChannel, resolveReleaseRevision } from '../../services/game-release-tools.ts';
 import { GAME_CDN_ORIGINS } from '../../../shared/game-preview-policy.ts';
 
 export const gameRequestContext: MiddlewareHandler<AuthEnv> = (c, next) =>
@@ -27,14 +31,45 @@ function publicationRouter() {
 
 export function gameFileRoutes(service: GameWebPublishService, auth?: MiddlewareHandler<AuthEnv>) {
   const router = publicationRouter();
-  if (auth) router.use('/:id/files', auth).use('/:id/export', auth);
+  if (auth) router.use('/:id/files', auth).use('/:id/export', auth).use('/:id/compliance-audit', auth).use('/:id/playtests/:file', auth);
   router.get('/:id/files', async c => {
     const game = await service.project(getAuthContext(c), c.req.param('id'));
     const files = await service.files.list(game, c.req.query('revision'));
     return c.json({ files }, 200, { 'Cache-Control': 'no-store' });
   });
+  router.get('/:id/playtests/:file', async c => {
+    const game = await service.project(getAuthContext(c), c.req.param('id'));
+    const filename = c.req.param('file');
+    if (!/^[A-Za-z0-9_-]+\.(?:png|jpe?g|webp)$/i.test(filename)) throw new CloudError('NOT_FOUND', 'Playtest image was not found.');
+    const owner = cloudDataDir(service.files.dataDir, { workspaceId: game.workspaceId, userId: game.ownerUserId });
+    const file = await resolveSafeDiskFile(path.join(owner, '.diagnostics', 'playtests', game.id), filename);
+    if (!file) throw new CloudError('NOT_FOUND', 'Playtest image was not found.');
+    return new Response(await readFile(file), { headers: { 'Content-Type': gameMimeForPath(filename), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+  });
+  router.get('/:id/compliance-audit', async c => {
+    const game = await service.project(getAuthContext(c), c.req.param('id'));
+    const revision = await resolveReleaseRevision(service.files, game, c.req.query('revision'));
+    const chinaStore = ['1', 'true'].includes(c.req.query('chinaStore') ?? '');
+    return c.json(await auditGameRevision(service.files, game, revision, chinaStore), 200, { 'Cache-Control': 'no-store' });
+  });
   router.get('/:id/export', async c => {
     const game = await service.project(getAuthContext(c), c.req.param('id'));
+    const url = new URL(c.req.url);
+    if (url.searchParams.has('format') && url.searchParams.get('format') !== 'zip') {
+      const options = channelExportOptions(url.searchParams, game.title || game.id);
+      const revision = await resolveReleaseRevision(service.files, game, c.req.query('revision'));
+      const { data, ...report } = await exportGameChannel(service.files, game, revision, options);
+      if (url.searchParams.get('report') === '1') {
+        url.searchParams.delete('report');
+        url.searchParams.set('revision', revision);
+        return c.json({ ...report, revision, downloadUrl: url.pathname + url.search }, 200, { 'Cache-Control': 'no-store' });
+      }
+      return new Response(new Uint8Array(data), { headers: {
+        'Content-Type': report.mimeType, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+        'Content-Disposition': 'attachment; filename="' + encodeURIComponent(report.fileName) + '"',
+        'Content-Security-Policy': "sandbox; default-src 'none'",
+      } });
+    }
     const data = await service.files.export(game, c.req.query('revision'));
     return new Response(data, { headers: {
       'Content-Type': 'application/zip', 'Cache-Control': 'no-store',

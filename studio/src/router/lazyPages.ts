@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { ensureActiveLocaleNamespaces, type I18nNamespace } from '../i18n/messages';
 import { readWorkspacePage } from '../motion/workspacePageRouting';
 import { lazyWithChunkReload } from '../utils/chunkReload';
 import { cachedPageImport, loadExplorePage, loadSuperAgentPage } from './pageImports';
@@ -6,8 +7,8 @@ import { resolveActiveWorkspaceRoute } from './routeRegistry';
 
 /**
  * Canonical source paths (relative to `studio/src/`) for lazy-loaded workspace
- * surfaces and overlays. Shared with `shellBoundary.test.ts` so the static
- * shell boundary guard stays aligned with the lazy route registry.
+ * surfaces and overlays. Shared with `shellBoundary.test.ts` and
+ * `scripts/check-routing.ts` so the static shell boundary guard stays aligned.
  */
 export const LAZY_PAGE_MODULE_PATHS = [
   'motion/ExploreStudios.tsx',
@@ -29,7 +30,33 @@ export const LAZY_PAGE_MODULE_PATHS = [
   'motion/BrandKitPage.tsx',
   'motion/ConnectionDialog.tsx',
   'motion/NotFoundPage.tsx',
+  'motion/DesktopUpdatePrompt.tsx',
+  'motion/MobileEditorDesktopGuide.tsx',
 ] as const;
+
+export const LAZY_PAGE_I18N_MANIFEST: Record<typeof LAZY_PAGE_MODULE_PATHS[number], readonly I18nNamespace[]> = {
+  'motion/ExploreStudios.tsx': ['skills', 'design'],
+  'super-agent/SuperAgentWorkspace.tsx': ['super-agent', 'game', 'settings'],
+  'motion/MotionStudioPage.tsx': ['assets', 'skills'],
+  'motion/CinemaStudioPage.tsx': ['assets', 'skills'],
+  'motion/CreativeWorkspace.tsx': ['assets', 'game', 'super-agent'],
+  'design/scenes/DesignScenePage.tsx': ['design'],
+  'design/DesignProjectEditor.tsx': ['design', 'super-agent'],
+  'scenario/ScenarioHub.tsx': ['scenario'],
+  'scenario/ScenarioWorkspace.tsx': ['scenario', 'assets'],
+  'motion/game/GameStudio.tsx': ['game', 'super-agent'],
+  'motion/AssetsPage.tsx': ['assets', 'game', 'super-agent'],
+  'motion/SkillsPage.tsx': ['skills', 'assets'],
+  'motion/ModelOverview.tsx': ['model-hub'],
+  'motion/ModelHub.tsx': ['model-hub', 'game'],
+  'motion/SettingsCenter.tsx': ['settings', 'super-agent'],
+  'motion/McpConnectionPage.tsx': ['mcp', 'settings'],
+  'motion/BrandKitPage.tsx': ['settings'],
+  'motion/NotFoundPage.tsx': [],
+  'motion/DesktopUpdatePrompt.tsx': ['settings'],
+  'motion/MobileEditorDesktopGuide.tsx': ['editor'],
+  'motion/ConnectionDialog.tsx': ['mcp', 'settings'],
+};
 
 export type LazyPageKey =
   | 'agent'
@@ -50,22 +77,41 @@ export type LazyPageKey =
   | 'mcp'
   | 'brandKit'
   | 'connectionDialog'
+  | 'desktopUpdate'
+  | 'mobileEditorGuide'
   | 'notFound';
 
 const preloaders = new Map<LazyPageKey, () => Promise<unknown>>();
+const pageI18nNamespaces = new Map<LazyPageKey, readonly I18nNamespace[]>();
 
 function shouldSkipPrefetch(): boolean {
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
   return Boolean(connection?.saveData);
 }
 
-function registerPage<T extends ComponentType<any>>(key: LazyPageKey, load: () => Promise<{ default: T }>) {
+function lazyPage<T extends ComponentType<any>>(
+  key: LazyPageKey,
+  importer: () => Promise<{ default: T }>,
+  namespaces: readonly I18nNamespace[] = [],
+) {
+  let pending: Promise<{ default: T }> | null = null;
+  if (namespaces.length) pageI18nNamespaces.set(key, namespaces);
+  const load = () => {
+    // Load the active locale's route namespace in parallel with the route JS chunk
+    // so first paint of every lazy route is localized without waiting for an extra RTT.
+    const localePromise = namespaces.length
+      ? ensureActiveLocaleNamespaces(namespaces).catch(() => {})
+      : Promise.resolve();
+    if (!pending) {
+      pending = importer().catch(error => {
+        pending = null;
+        throw error;
+      });
+    }
+    return Promise.all([pending, localePromise]).then(([module]) => module);
+  };
   preloaders.set(key, load);
   return lazyWithChunkReload(load);
-}
-
-function lazyPage<T extends ComponentType<any>>(key: LazyPageKey, importer: () => Promise<{ default: T }>) {
-  return registerPage(key, cachedPageImport(importer));
 }
 
 /** Warm a single lazy page chunk on user navigation intent (hover / focus). */
@@ -117,10 +163,28 @@ export function resolveInitialRoutePreloadKey(pathname: string, search: string, 
   }
 }
 
+export const EDITOR_I18N_NAMESPACES: readonly I18nNamespace[] = ['editor', 'settings', 'super-agent', 'mcp', 'assets'];
+
+/**
+ * Resolve the route-specific i18n namespaces needed before first paint for an
+ * initial URL so `main.tsx` downloads `core` plus only the active route's
+ * namespace chunks instead of every feature dictionary across Studio.
+ */
+export function resolveInitialI18nNamespaces(pathname: string, search: string, hash = ''): readonly I18nNamespace[] {
+  const key = resolveInitialRoutePreloadKey(pathname, search, hash);
+  if (key) return pageI18nNamespaces.get(key) ?? [];
+  const page = readWorkspacePage(search, hash, pathname);
+  const route = resolveActiveWorkspaceRoute(page, {
+    templatesPage: page.templates,
+    standaloneMcp: page.settings === 'mcp' && !page.mcpInSettings,
+  });
+  return route.id === 'editor' ? EDITOR_I18N_NAMESPACES : [];
+}
+
 /**
  * Eagerly start loading the active route's lazy chunk in parallel with locale
  * hydration and React boot so the initial page does not serialize behind
- * `ensureLocaleLoaded` or `LegacyQueryRedirect`.
+ * `ensureLocaleNamespaces` or `LegacyQueryRedirect`.
  */
 export function preloadInitialRouteForLocation(pathname: string, search: string, hash = ''): void {
   const key = resolveInitialRoutePreloadKey(pathname, search, hash);
@@ -150,74 +214,82 @@ export function preloadAllWorkspacePages(): Promise<unknown[]> {
   return Promise.all(Array.from(preloaders.values(), load => load()));
 }
 
-export const LazyExploreStudios = registerPage('explore', loadExplorePage);
+export const LazyExploreStudios = lazyPage('explore', loadExplorePage, LAZY_PAGE_I18N_MANIFEST['motion/ExploreStudios.tsx']);
 
-export const LazySuperAgentWorkspace = registerPage('agent', loadSuperAgentPage);
+export const LazySuperAgentWorkspace = lazyPage('agent', loadSuperAgentPage, LAZY_PAGE_I18N_MANIFEST['super-agent/SuperAgentWorkspace.tsx']);
 
 export const LazyMotionStudioPage = lazyPage('motion', () =>
   import('../motion/MotionStudioPage').then(module => ({ default: module.MotionStudioPage })),
-);
+LAZY_PAGE_I18N_MANIFEST['motion/MotionStudioPage.tsx']);
 
 export const LazyCinemaStudioPage = lazyPage('cinema', () =>
   import('../motion/CinemaStudioPage').then(module => ({ default: module.CinemaStudioPage })),
-);
+LAZY_PAGE_I18N_MANIFEST['motion/CinemaStudioPage.tsx']);
 
 export const LazyCreativeWorkspace = lazyPage('creative', () =>
   import('../motion/CreativeWorkspace').then(module => ({ default: module.CreativeWorkspace })),
-);
+LAZY_PAGE_I18N_MANIFEST['motion/CreativeWorkspace.tsx']);
 
 export const LazyDesignScenePage = lazyPage('design', () =>
   import('../design/scenes/DesignScenePage').then(module => ({ default: module.DesignScenePage })),
-);
+LAZY_PAGE_I18N_MANIFEST['design/scenes/DesignScenePage.tsx']);
 
 export const LazyDesignProjectEditor = lazyPage('designEditor', () =>
   import('../design/DesignProjectEditor').then(module => ({ default: module.DesignProjectEditor })),
-);
+LAZY_PAGE_I18N_MANIFEST['design/DesignProjectEditor.tsx']);
 
 export const LazyScenarioHub = lazyPage('scenarioHub', () =>
   import('../scenario/ScenarioHub').then(module => ({ default: module.ScenarioHub })),
-);
+LAZY_PAGE_I18N_MANIFEST['scenario/ScenarioHub.tsx']);
 
 export const LazyScenarioWorkspace = lazyPage('scenario', () =>
   import('../scenario/ScenarioWorkspace').then(module => ({ default: module.ScenarioWorkspace })),
-);
+LAZY_PAGE_I18N_MANIFEST['scenario/ScenarioWorkspace.tsx']);
 
 export const LazyGameStudio = lazyPage('game', () =>
   import('../motion/game/GameStudio').then(module => ({ default: module.GameStudio })),
-);
+LAZY_PAGE_I18N_MANIFEST['motion/game/GameStudio.tsx']);
 
 export const LazyAssetsPage = lazyPage('assets', () =>
   import('../motion/AssetsPage').then(module => ({ default: module.AssetsPage })),
-);
+LAZY_PAGE_I18N_MANIFEST['motion/AssetsPage.tsx']);
 
 export const LazySkillsPage = lazyPage('skills', () =>
   import('../motion/SkillsPage').then(module => ({ default: module.SkillsPage })),
-);
+LAZY_PAGE_I18N_MANIFEST['motion/SkillsPage.tsx']);
 
 export const LazyModelOverview = lazyPage('modelOverview', () =>
   import('../motion/ModelOverview').then(module => ({ default: module.ModelOverview })),
-);
+LAZY_PAGE_I18N_MANIFEST['motion/ModelOverview.tsx']);
 
 export const LazyModelHub = lazyPage('modelHub', () =>
   import('../motion/ModelHub').then(module => ({ default: module.ModelHub })),
-);
+LAZY_PAGE_I18N_MANIFEST['motion/ModelHub.tsx']);
 
 export const LazySettingsCenter = lazyPage('settings', () =>
   import('../motion/SettingsCenter').then(module => ({ default: module.SettingsCenter })),
-);
+LAZY_PAGE_I18N_MANIFEST['motion/SettingsCenter.tsx']);
 
 export const LazyMcpConnectionPage = lazyPage('mcp', () =>
   import('../motion/McpConnectionPage').then(module => ({ default: module.McpConnectionPage })),
-);
+LAZY_PAGE_I18N_MANIFEST['motion/McpConnectionPage.tsx']);
 
 export const LazyBrandKitPage = lazyPage('brandKit', () =>
   import('../motion/BrandKitPage').then(module => ({ default: module.BrandKitPage })),
-);
+LAZY_PAGE_I18N_MANIFEST['motion/BrandKitPage.tsx']);
 
 export const LazyConnectionDialog = lazyPage('connectionDialog', () =>
   import('../motion/ConnectionDialog').then(module => ({ default: module.ConnectionDialog })),
-);
+LAZY_PAGE_I18N_MANIFEST['motion/ConnectionDialog.tsx']);
 
 export const LazyNotFoundPage = lazyPage('notFound', () =>
   import('../motion/NotFoundPage').then(module => ({ default: module.NotFoundPage })),
 );
+
+export const LazyDesktopUpdatePrompt = lazyPage('desktopUpdate', () =>
+  import('../motion/DesktopUpdatePrompt').then(module => ({ default: module.DesktopUpdatePrompt })),
+LAZY_PAGE_I18N_MANIFEST['motion/DesktopUpdatePrompt.tsx']);
+
+export const LazyMobileEditorDesktopGuide = lazyPage('mobileEditorGuide', () =>
+  import('../motion/MobileEditorDesktopGuide').then(module => ({ default: module.MobileEditorDesktopGuide })),
+LAZY_PAGE_I18N_MANIFEST['motion/MobileEditorDesktopGuide.tsx']);

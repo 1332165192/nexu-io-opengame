@@ -1,5 +1,5 @@
 import type { Model, Modality } from './gateway.ts';
-import { isSfxModel } from './audio-kind.ts';
+import { isSfxModel, isSpeechModel } from './audio-kind.ts';
 import { isGatewayProvider } from './provider-registry.ts';
 import type { ParameterTier, StandardParameterKey } from '../packages/multimodal-models/src/schema.ts';
 import {
@@ -108,7 +108,7 @@ export function defaultSpeechVoiceId(modelId?: string): string | undefined {
   if (bare === 'fal-ai/kokoro/american-english') return 'af_heart';
   return undefined;
 }
-const cloudSpeech = (model: Model) => ['opendesign', 'account'].includes(model.provider) && model.mode === 'text-to-speech';
+const cloudSpeech = (model: Model) => ['opendesign', 'account'].includes(model.provider) && isSpeechModel(model);
 // Own keys only: a model ID such as `constructor` must not resolve to an Object prototype member.
 const checkedVoices = (model: Model) => Object.hasOwn(cloudSpeechVoices, model.modelId) ? cloudSpeechVoices[model.modelId] : undefined;
 /** Parameters a request starts from: the model's saved defaults, and for OpenDesign speech its first checked voice.
@@ -434,7 +434,7 @@ export function resolveGenerationParameters(model: Model, parameters: Record<str
       }
     }
   }
-  if (isOpenDesignMedia(model) && model.modality === 'audio' && model.mode !== 'text-to-speech' && !isSfxModel(model)) {
+  if (isOpenDesignMedia(model) && model.modality === 'audio' && !isSpeechModel(model) && !isSfxModel(model)) {
     // Let an explicit per-request duration or music_length_ms override a saved default of the other unit
     // instead of triggering a false conflict when both are not supplied together.
     if (parameters.music_length_ms !== undefined && parameters.duration === undefined) {
@@ -707,10 +707,17 @@ export function generationOptions(model: Model, hasInputImage = false): Generati
   // Speech models without checked voices keep a free voice ID: the API publishes no voice list.
   if (cloudSpeech(model)) { const voices = checkedVoices(model); fields = [voices ? { key: 'voice', label: 'Speech voice', kind: 'choice', choices: voices, default: voices[0].value, allowCustom: true } : text('voice', 'Voice ID', true)]; }
   // TODO(OPEND-5839): interim fallback until audio_music publishes duration range in schema instead of `{}`.
-  if (isOpenDesignMedia(model) && model.modality === 'audio' && model.mode === 'text-to-audio' && !isSfxModel(model)) {
-    fields = model.provider === 'opendesign' && model.modelId === 'elevenlabs-music-v2'
-      ? [number('music_length_ms', 'Duration (seconds)', undefined, 3000, 600000, 1000)]
-      : [number('duration', 'Duration (seconds)', undefined, 1)];
+  // Both account (`--duration`) and Cloud API (`duration` -> `music_length_ms`) accept whole-second music durations.
+  // Dedicated sound-effects models (e.g. elevenlabs-sound-v3) use /audio/sound-effects with duration_seconds/loop/prompt_influence instead.
+  if (isOpenDesignMedia(model) && model.modality === 'audio' && !isSpeechModel(model) && !isSfxModel(model)) {
+    const isElevenLabsMusic = /^elevenlabs-music/i.test(model.modelId);
+    if (model.provider === 'opendesign' && model.modelId === 'elevenlabs-music-v2') {
+      fields = [number('music_length_ms', 'Duration (seconds)', undefined, 3_000, 300_000, 1_000)];
+    } else {
+      fields = [isElevenLabsMusic
+        ? number('duration', 'Duration (seconds)', undefined, 3, 300)
+        : number('duration', 'Duration (seconds)', undefined, 1)];
+    }
   }
   // OpenAI-compatible audio endpoints (`compatibleProvider` in gateway/service.ts) require a non-empty `voice` for all audio models.
   if (model.modality === 'audio' && model.provider !== 'account' && !isGatewayProvider(model.provider)) {
@@ -736,6 +743,33 @@ function formatInvalidOptionError(field: GenerationOption): string {
   return base;
 }
 
+export function musicWireParameters(parameters: Record<string, unknown>): Record<string, unknown> {
+  const { duration, ...rest } = parameters;
+  return typeof duration === 'number' && rest.music_length_ms === undefined
+    ? { ...rest, music_length_ms: Math.round(duration * 1000) }
+    : parameters;
+}
+
+function validateMusicLength(model: Model, parameters: Record<string, unknown>) {
+  const { duration, music_length_ms: ms } = parameters;
+  if (duration !== undefined) {
+    if (typeof duration !== 'number' || !Number.isInteger(duration) || duration < 1) {
+      throw new Error('Invalid Duration: duration must be a positive integer.');
+    }
+    if (/^elevenlabs-music/i.test(model.modelId) && (duration < 3 || duration > 300)) {
+      throw new Error('Invalid Duration: duration must be between 3 and 300 seconds.');
+    }
+    if (ms !== undefined) throw new Error('Cannot combine duration with music_length_ms for music generation.');
+  }
+  if (ms === undefined) return;
+  if (typeof ms !== 'number' || !Number.isInteger(ms) || ms <= 0) {
+    throw new Error('Invalid Music length: music_length_ms (expected positive integer milliseconds).');
+  }
+  if (/^elevenlabs-music/i.test(model.modelId) && (ms < 3_000 || ms > 300_000)) {
+    throw new Error('Invalid Music length: music_length_ms (expected integer milliseconds between 3000 and 300000).');
+  }
+}
+
 /** Validate maintained fields; preserve the advanced provider-native escape hatch. */
 export function validateGenerationOptions(
   model: Model,
@@ -745,10 +779,8 @@ export function validateGenerationOptions(
 ) {
   const isEdit = hasInputImage || (Array.isArray(parameters.images) && parameters.images.length > 0);
   const schema = generationOptions(model, isEdit) ?? resolvedOptions ?? model.generationOptions;
-  // Older Eleven Music drafts send whole seconds; the provider adapter still accepts that spelling.
-  if (model.provider === 'opendesign' && model.modelId === 'elevenlabs-music-v2' && parameters.duration !== undefined
-    && (typeof parameters.duration !== 'number' || !Number.isInteger(parameters.duration) || parameters.duration < 1)) {
-    throw new Error('Invalid Duration (seconds): duration');
+  if (isOpenDesignMedia(model) && model.modality === 'audio' && !isSpeechModel(model) && !isSfxModel(model)) {
+    validateMusicLength(model, parameters);
   }
   for (const field of schema?.fields ?? []) {
     const value = parameters[field.key];
@@ -803,7 +835,7 @@ export function assertOpenDesignMediaRequestParameters(
 ): void {
   if (!isOpenDesignMedia(model)) return;
   const audio = model.modality === 'audio';
-  const speech = audio && model.mode === 'text-to-speech';
+  const speech = audio && isSpeechModel(model);
   const music = audio && !speech;
   const soundEffects = music && isSfxModel(model);
   if (model.provider === 'account' && resolvedParameters.images !== undefined) {
@@ -832,15 +864,7 @@ export function assertOpenDesignMediaRequestParameters(
     if (resolvedParameters.duration_seconds !== undefined) {
       throw new Error(`Model ${model.id} uses parameters.duration (seconds) or parameters.music_length_ms, not duration_seconds.`);
     }
-    if (resolvedParameters.duration !== undefined && resolvedParameters.music_length_ms !== undefined) {
-      throw new Error('Cannot combine duration with music_length_ms for music generation.');
-    }
-    if (resolvedParameters.music_length_ms !== undefined) {
-      const ms = resolvedParameters.music_length_ms;
-      if (typeof ms !== 'number' || !Number.isInteger(ms) || ms <= 0) {
-        throw new Error('Invalid Music length: music_length_ms (expected positive integer milliseconds).');
-      }
-    }
+    validateMusicLength(model, resolvedParameters);
   }
   if (speech && (typeof resolvedParameters.voice !== 'string' || !resolvedParameters.voice.trim())) {
     throw new Error(model.provider === 'account' ? 'Choose a voice in parameters.voice' : 'Choose a provider voice ID in parameters.voice');

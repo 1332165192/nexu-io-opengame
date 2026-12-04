@@ -13,7 +13,11 @@ import { createGameSearchRoutes } from './search.ts';
 import { gameFileRoutes, gameRequestContext } from './publication.ts';
 import type { GameWebPublishService } from '../../services/game-web-publish.ts';
 
+import { createCommunityRoutes } from './community.ts';
+import type { GameCommunityService } from '../../services/game-community.ts';
+
 export interface GamesRouterDeps {
+  readonly community?: GameCommunityService;
   readonly publication?: GameWebPublishService;
   readonly play: GamePlayService;
   readonly interactions?: GameInteractionService;
@@ -58,6 +62,7 @@ export function createGamesRouter(deps: GamesRouterDeps): Hono<AuthEnv> {
 
   router.use('*', gameRequestContext);
   router.route('/', createGameExternalRoutes());
+  if (deps.community) router.route('/', createCommunityRoutes(deps.community, deps.requireAuth ?? FAIL_CLOSED_AUTH, deps.optionalAuth));
   if (deps.publication) router.route('/', gameFileRoutes(deps.publication, deps.requireAuth));
   if (deps.search) {
     router.route(
