@@ -1,3 +1,4 @@
+import { ToolInputError } from './shared/tool-input-error.ts';
 import { applyRemixSelection, obsoleteRemixAssetPaths, readLegacyRemixState, remixSelectionInput } from './gateway/game-remix-selection.ts';
 import { normalizePersistedRemixState } from './shared/game-remix-inject.ts';
 import { isGameTuningFilePath } from './shared/game-tuning.ts';
@@ -5114,6 +5115,16 @@ server.listen(port, '127.0.0.1', () => {
     const { dir, resolvedId } = await this.locate(id, true);
     const stored = await jsonFile<StoredGame>(await safeFile(dir, 'game.json'));
     return this.verifiedShelfProjectId(resolvedId, stored);
+  }
+
+  async importBuiltInProp(gameId: string, catalogId: unknown, palette?: unknown, revision?: string) {
+    const projectId = await this.getShelfBinding(gameId);
+    if (!projectId) throw new GameError('Select a Shelf-backed game to import this prop.', 409);
+    const shelf = this.shelfClient;
+    if (!shelf) throw new GameError('Shelf storage is unavailable', 503);
+    const { importShelfGameProp } = await import('./gateway/cloud/shelf/game-props.ts');
+    return importShelfGameProp(shelf, projectId, catalogId, palette, revision)
+      .catch(error => { if (error instanceof ToolInputError) throw error; throw shelfError(error); });
   }
 
   getShelfBinding(id: string): Promise<string | undefined> {

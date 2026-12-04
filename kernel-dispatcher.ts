@@ -978,13 +978,15 @@ export async function dispatchKernelTool(
       }
       if (args.action === 'acquire_catalog') {
         const safeParams = rejectControlParams(params, 'opendesign_asset_write(action=acquire_catalog)');
+        const catalogId = args.catalogId ?? params.catalogId ?? safeParams.id;
         return phase1.runSerialized(() => assetManage(
           store,
           {
             ...safeParams,
             action: 'acquire_model',
             requestId: args.requestId,
-            catalogId: args.catalogId ?? params.catalogId,
+            id: catalogId,
+            catalogId,
             dimension: args.dimension ?? params.dimension,
           },
           (input, opts) => phase1.motion.importAssets(input, opts),

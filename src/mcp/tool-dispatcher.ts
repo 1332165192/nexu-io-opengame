@@ -85,6 +85,7 @@ export interface McpDomainPorts {
   mediaJobs?: {
     handleMediaAction(auth: AuthContext, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   };
+  importGameProp?(auth: AuthContext, gameId: string, catalogId: unknown, palette?: unknown): Promise<Record<string, unknown>>;
   importAssets?: CloudImportAssetsService;
   gateway?: PlatformModelGateway;
   getWorkspaceDefaultModels?: (workspaceId: string) => Promise<Record<string, string | undefined>>;
@@ -919,6 +920,20 @@ export class McpToolDispatcher {
       return service.change(auth, input.targetId, input.command === 'unpublish' ? 'stop' : input.deployMode ?? 'publish', input.revision);
     }
 
+    if (action === 'search_game_props') {
+      requireToolScopes(auth, ['assets:read']);
+      const { searchGameProps } = await import('../../gateway/game-prop-catalog.ts');
+      return searchGameProps(args.query);
+    }
+    if (action === 'import_game_prop') {
+      requireToolScopes(auth, ['assets:write', 'projects:write']);
+      if (!hasMinRole(auth, 'editor') || (auth.effectiveWriteAccess !== undefined && auth.effectiveWriteAccess !== 'writable')) {
+        throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { status: 403, applied: false });
+      }
+      if (!this.ports.importGameProp) throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.', { status: 503 });
+      try { return await this.ports.importGameProp(auth, String(args.gameId), args.catalogId, args.palette); }
+      catch (error) { throw pilotGameToolError(error); }
+    }
     if (action === 'list_components') {
       requireToolScopes(auth, ['projects:read']);
       return listMotionComponents(args.query as string | undefined, args.offset as number | undefined, args.limit as number | undefined);

@@ -1334,5 +1334,12 @@
   "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "Beschreibe unten, was du an „{title}“ ändern möchtest. Super Agent prüft die vorhandenen Dateien und bearbeitet sie direkt.",
   "Polish gameplay feel and pacing": "Spielgefühl und Tempo verfeinern",
   "Upgrade visuals and UI details": "Optik und UI-Details verbessern",
-  "Check and fix current issues": "Aktuelle Probleme prüfen und beheben"
+  "Check and fix current issues": "Aktuelle Probleme prüfen und beheben",
+  "Built-in Kits": "Integrierte Kits",
+  "Add built-in props to": "Ziel für integrierte Requisiten",
+  "Add to game": "Zum Spiel hinzufügen",
+  "Added to {game}": "Zu „{game}“ hinzugefügt",
+  "Glacier": "Gletscher",
+  "Ember": "Glut",
+  "Could not load games": "Spiele konnten nicht geladen werden"
 }

@@ -98,6 +98,12 @@ export type GameCard = {
   i18n?: Record<string, { title?: string; description?: string; controls?: string }>;
   /** Optional featured curation tags (e.g. "TOP赚钱") exposed as visible card badges and market filters. */
   tags?: string[];
+  /** Optional expanded 12-genre catalog taxonomy id matching the `genre-*` dimension in `shared/game-tags.ts`. */
+  genreId?: string;
+  /** Optional normalized cross-surface tag ids from `shared/game-tags.ts`. */
+  tagIds?: string[];
+  /** Optional editorial badge ids from `shared/game-tags.ts` (e.g. "hot", "top-earning"). */
+  badges?: string[];
   /** Latest trailer job for this game, if one was started. */
   trailer?: GameTrailer;
   /** Cached cloud share play summary for owner-created games, when published. */

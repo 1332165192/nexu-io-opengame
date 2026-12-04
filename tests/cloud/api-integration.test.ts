@@ -4252,9 +4252,9 @@ describe('Cloud API Entrypoint — Cloud game play isolated preview gate', () =>
   it('requires authentication for the game asset catalog before bridging search, open and acquire', async () => {
     const { app } = createApiFixture({ config: { AUTH_MODE: 'oidc', APP_PUBLIC_ORIGIN: MAIN_ORIGIN } });
     for (const prefix of ['/cloud-api', '/motion-api']) {
-      for (const action of ['search', 'open', 'acquire']) {
+      for (const action of ['search', 'kit-preview/vehicles/drift_coupe.png', 'open', 'acquire', 'import']) {
         const response = await app.request(`${MAIN_ORIGIN}${prefix}/model-catalog/${action}`, {
-          method: action === 'search' ? 'GET' : 'POST',
+          method: action === 'search' || action.startsWith('kit-preview/') ? 'GET' : 'POST',
           headers: { origin: MAIN_ORIGIN },
         });
         assert.equal(response.status, 401, `${prefix}/model-catalog/${action}`);

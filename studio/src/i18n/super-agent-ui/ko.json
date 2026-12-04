@@ -1328,5 +1328,12 @@
   "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "아래에 “{title}”에서 변경할 내용을 입력하세요. Super Agent가 기존 파일을 확인한 뒤 바로 수정합니다.",
   "Polish gameplay feel and pacing": "게임플레이 손맛과 템포 다듬기",
   "Upgrade visuals and UI details": "비주얼과 UI 디테일 업그레이드",
-  "Check and fix current issues": "현재 문제 점검 및 수정"
+  "Check and fix current issues": "현재 문제 점검 및 수정",
+  "Built-in Kits": "기본 키트",
+  "Add built-in props to": "기본 소품을 추가할 위치",
+  "Add to game": "게임에 추가",
+  "Added to {game}": "{game}에 추가했습니다",
+  "Glacier": "빙하",
+  "Ember": "잉걸불",
+  "Could not load games": "게임을 불러오지 못했습니다"
 }

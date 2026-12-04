@@ -7,7 +7,9 @@ import {
 } from '../../../../shared/fuzzy-search';
 import { compareGameCatalogOrder, type GameCard } from '../../../../shared/game-contract';
 import type { Translate } from '../../i18n/messages';
-import { genreLabels, isTopEarningGame, TOP_EARNING_TAG } from './gameCatalog';
+import { buildGameSearchDoc, galleryGenreId } from '../../../../shared/game-gallery';
+
+export { buildGameSearchDoc };
 
 export type GameSearchFallbackKind = 'none' | 'cross-category' | 'similar' | 'popular';
 
@@ -39,28 +41,6 @@ export const GAME_POPULAR_SEARCH_TOPICS_EN: readonly string[] = [
 
 export function popularGameSearchTopics(locale: string): readonly string[] {
   return locale.startsWith('zh') ? GAME_POPULAR_SEARCH_TOPICS_ZH : GAME_POPULAR_SEARCH_TOPICS_EN;
-}
-
-export function buildGameSearchDoc(game: GameCard, locale: string, t: Translate): SearchDocumentInput {
-  return {
-    id: game.id,
-    title: game.i18n?.[locale]?.title ?? game.title,
-    subtitle: t(genreLabels[game.genre]),
-    description: game.i18n?.[locale]?.description ?? game.description,
-    tags: [
-      game.genre,
-      genreLabels[game.genre],
-      ...(game.style ? [game.style] : []),
-      ...(game.setting ? [game.setting] : []),
-      ...(game.tags ?? []),
-      ...(isTopEarningGame(game) ? [TOP_EARNING_TAG, t('Top earning')] : []),
-    ],
-    aliases: [
-      game.title,
-      game.description,
-      ...Object.values(game.i18n ?? {}).flatMap(loc => [loc?.title ?? '', loc?.description ?? '']),
-    ],
-  };
 }
 
 function charBigrams(text: string): Set<string> {
@@ -143,10 +123,11 @@ function pickPopularFallbackGames(pool: readonly GameCard[], limit: number): Gam
 
   for (const game of ordered) {
     if (picked.length >= limit) break;
-    const count = genreCounts.get(game.genre) ?? 0;
+    const genre = galleryGenreId(game);
+    const count = genreCounts.get(genre) ?? 0;
     if (count >= 2) continue;
     picked.push(game);
-    genreCounts.set(game.genre, count + 1);
+    genreCounts.set(genre, count + 1);
   }
   if (picked.length < limit) {
     const used = new Set(picked.map(g => g.id));

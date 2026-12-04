@@ -1,12 +1,51 @@
 import { type GameCard, gameGenreLabels } from './game-contract.ts';
-import { rankSearchResults } from './fuzzy-search.ts';
+import { gameBadge, gameGenreTag, gameTag, gameTagLabel, gameTags } from './game-tags.ts';
+import { rankSearchResults, type SearchDocumentInput } from './fuzzy-search.ts';
 
 export const TOP_EARNING_TAG = 'TOP赚钱';
 
-/** Match both canonical `TOP赚钱` and legacy lowercase `top赚钱` tags on game cards. */
-export function isTopEarningGame(game: Pick<GameCard, 'tags'>): boolean {
+export const galleryGenres = gameTags.filter(tag => tag.dimension === 'genre')
+  .map(tag => ({ id: tag.id.slice('genre-'.length), tag }));
+
+type CatalogTaxonomy = {
+  genre: string;
+  genreId?: string;
+  tagIds?: readonly string[];
+  badges?: readonly string[];
+};
+
+export function galleryGenreId(game: Pick<CatalogTaxonomy, 'genre' | 'genreId'>): string {
+  return game.genreId && gameGenreTag(game.genreId) ? game.genreId : game.genre;
+}
+
+/** Search endpoints without a selected locale accept labels in every supported language. */
+export function taxonomySearchTerms(game: CatalogTaxonomy, locale?: string): string[] {
+  const tags = Array.isArray(game.tagIds) ? game.tagIds : [];
+  const badges = Array.isArray(game.badges) ? game.badges : [];
+  const entries = [
+    gameTag('genre-' + galleryGenreId(game)),
+    ...tags.map(gameTag),
+    ...badges.map(gameBadge),
+  ];
+  const terms = new Set<string>([...tags, ...badges].filter(id => typeof id === 'string'));
+  for (const entry of entries) {
+    if (!entry) continue;
+    terms.add(entry.id);
+    terms.add(entry.en);
+    if (locale) terms.add(gameTagLabel(entry, locale));
+    else {
+      terms.add(entry['zh-CN']);
+      for (const label of Object.values(entry.i18n ?? {})) terms.add(label);
+    }
+  }
+  return [...terms];
+}
+
+/** Published editorial badge and legacy curation tags both select the top-earning collection. */
+export function isTopEarningGame(game: Pick<GameCard, 'tags' | 'badges'>): boolean {
   const needle = TOP_EARNING_TAG.toLowerCase();
-  return Array.isArray(game.tags) && game.tags.some((tag) => tag.trim().toLowerCase() === needle);
+  return Array.isArray(game.badges) && game.badges.includes('top-earning')
+    || Array.isArray(game.tags) && game.tags.some(tag => tag.trim().toLowerCase() === needle);
 }
 
 /** Spreads portrait games through the list (one after every two landscape games) so both orientations show up together. */
@@ -22,7 +61,7 @@ export function interleavePortrait(list: GameCard[]): GameCard[] {
   return [...mixed, ...portrait];
 }
 
-export type GameHeroCover = Pick<GameCard, 'id' | 'cover' | 'tags'>;
+export type GameHeroCover = Pick<GameCard, 'id' | 'cover' | 'tags' | 'badges'>;
 
 /** Relative assets and the entry point share the selected publication's directory. */
 export function gameCardUrls(id: string, api: string, cover: string | null, cleanPath: (file: string) => string, publicationId?: string) {
@@ -33,10 +72,10 @@ export function gameCardUrls(id: string, api: string, cover: string | null, clea
 /** Expose gallery fields without authoring metadata or account-specific state. */
 export function templateGalleryCard(stored: GameCard, id: string, urls: Pick<GameCard, 'cover' | 'playUrl'>, publicationId?: string): GameCard {
   const { title, description, genre, style, setting, multiplayer, maxPlayers, orientation, playableAd,
-    status, controls, i18n, tags, external, createdAt, updatedAt } = stored;
+    status, controls, i18n, tags, genreId, tagIds, badges, external, createdAt, updatedAt } = stored;
   if (i18n?.['pt-br']) i18n['pt-BR'] ??= i18n['pt-br'];
   return { id, title, description, genre, style, setting, multiplayer, maxPlayers, orientation, playableAd,
-    status, controls, i18n, tags, external, createdAt, updatedAt, ...(stored.remix ? { remix: stored.remix } : {}), ...urls,
+    status, controls, i18n, tags, genreId, tagIds, badges, external, createdAt, updatedAt, ...(stored.remix ? { remix: stored.remix } : {}), ...urls,
     source: 'template', templatePublicationId: publicationId, remixOf: stored.remixOf ?? null,
     plays: stored.plays ?? 0, likes: stored.likes ?? 0, dislikes: stored.dislikes ?? 0, reaction: 0, favorite: false };
 }
@@ -50,6 +89,18 @@ export type GameGalleryPage = {
   nextOffset: number | null;
   counts: Record<string, number>;
 };
+
+export function buildGameSearchDoc(game: GameCard, locale: string, translate = (label: string) => label): SearchDocumentInput {
+  return {
+    id: game.id,
+    title: game.i18n?.[locale]?.title || game.title,
+    subtitle: translate(gameGenreLabels[game.genre]),
+    description: game.i18n?.[locale]?.description || game.description,
+    tags: [game.genre, gameGenreLabels[game.genre], game.style, game.setting, ...(game.tags ?? []),
+      ...taxonomySearchTerms(game, locale), ...(isTopEarningGame(game) ? [TOP_EARNING_TAG, translate('Top earning')] : [])],
+    aliases: [game.title, game.description, ...Object.values(game.i18n ?? {}).flatMap(t => [t?.title ?? '', t?.description ?? ''])],
+  };
+}
 
 export function gameGalleryPage(games: GameCard[], params: URLSearchParams): GameGalleryPage {
   const category = params.get('category') || 'all';
@@ -67,7 +118,7 @@ export function gameGalleryPage(games: GameCard[], params: URLSearchParams): Gam
     const keys: string[] = [];
     if (g.source === 'mine') keys.push('mine');
     else if (g.status === 'published') {
-      keys.push('all', 'genre:' + g.genre);
+      keys.push('all', 'genre:' + galleryGenreId(g));
       if (isTopEarningGame(g)) keys.push('top-earning');
       if (g.orientation === 'portrait') keys.push('portrait');
     }
@@ -75,12 +126,7 @@ export function gameGalleryPage(games: GameCard[], params: URLSearchParams): Gam
     if (keys.includes(category)) matches.push(g);
   }
   if (category === 'mine') matches.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  let ranked = query ? rankSearchResults(matches, query, g => ({
-    id: g.id, title: g.i18n?.[locale]?.title || g.title, subtitle: gameGenreLabels[g.genre],
-    description: g.i18n?.[locale]?.description || g.description,
-    tags: [g.genre, g.style || '', g.setting || '', ...(g.tags ?? [])],
-    aliases: [g.title, g.description, ...Object.values(g.i18n ?? {}).flatMap(t => [t?.title ?? '', t?.description ?? ''])],
-  })).map(hit => hit.item) : matches;
+  let ranked = query ? rankSearchResults(matches, query, g => buildGameSearchDoc(g, locale)).map(hit => hit.item) : matches;
   if (category !== 'mine') {
     if (sort === 'plays') ranked.sort((a, b) => b.plays - a.plays);
     else if (sort === 'newest') ranked.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -99,7 +145,7 @@ export function gameGalleryPage(games: GameCard[], params: URLSearchParams): Gam
       ...published.filter(isTopEarningGame).slice(0, 2),
       ...published.filter(g => !isTopEarningGame(g)).slice(0, 2),
     ]);
-    hero = [...selected].map(({ id, cover, tags }) => ({ id, cover, tags }));
+    hero = [...selected].map(({ id, cover, tags, badges }) => ({ id, cover, tags, badges }));
   }
   return { games: items, counts, hero, total: ranked.length, nextOffset: offset + limit < ranked.length ? offset + limit : null };
 }

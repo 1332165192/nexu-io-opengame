@@ -14,6 +14,8 @@ import { designCatalog } from './shared/design-catalog.ts';
 import { isShortFormTemplate, matchesTemplateCategory } from './shared/catalog.ts';
 import { rankSearchResults } from './shared/fuzzy-search.ts';
 import { gameProjectsFor, queryGameCommunityFeed } from './game-projects.ts';
+import type { GameCard } from './shared/game-contract.ts';
+import { galleryGenreId, taxonomySearchTerms } from './shared/game-gallery.ts';
 import type { CommunityFeedQuery } from './shared/game-community-feed.ts';
 import { assetManage } from './gateway/capability-center.ts';
 import { opendesignStartSkillByDomain, phase1WorkflowNames, readWorkflowResource, workflowRegistry } from './shared/workflow.ts';
@@ -37,6 +39,18 @@ function matchesQuery(fields: Array<string | undefined>, query?: string): boolea
   if (!query || !query.trim()) return true;
   const q = query.trim().toLowerCase();
   return fields.some(f => typeof f === 'string' && f.toLowerCase().includes(q));
+}
+
+function catalogGameTemplates(games: GameCard[], query?: string, category?: string): GameCard[] {
+  return games.filter(game => {
+    if (game.source !== 'template') return false;
+    if (category?.startsWith('genre:') && galleryGenreId(game) !== category.slice(6)) return false;
+    if (!query?.trim()) return true;
+    return matchesQuery([
+      game.id, game.title, game.description, game.genre, game.style ?? undefined, ...(game.tags ?? []),
+      ...taxonomySearchTerms(game), ...Object.values(game.i18n ?? {}).flatMap(copy => [copy.title, copy.description]),
+    ], query);
+  });
 }
 
 function sliceCatalogItems<T>(
@@ -382,9 +396,7 @@ export async function dispatchCatalogQuery(
   }
   if (studio === 'game') {
     const catalog = await gameProjectsFor(store.directory).catalog();
-    const templates = (catalog.games ?? [])
-      .filter((g: any) => g.source === 'template')
-      .filter((g: any) => matchesQuery([g.id, g.title, g.description, g.genre, g.style], query));
+    const templates = catalogGameTemplates(catalog.games, query, category);
     const page = sliceCatalogItems(templates, limit, cursor);
     return {
       kind: 'templates',
@@ -413,9 +425,7 @@ export async function dispatchCatalogQuery(
     Promise.resolve(designCatalog().templates({ scenario, q: query, limit: limit ?? 20, cursor })),
     gameProjectsFor(store.directory).catalog(),
   ]);
-  const gameTemplates = (gameCatalog.games ?? [])
-    .filter((g: any) => g.source === 'template')
-    .filter((g: any) => matchesQuery([g.id, g.title, g.description, g.genre], query));
+  const gameTemplates = catalogGameTemplates(gameCatalog.games, query, category);
   const gamePage = sliceCatalogItems(gameTemplates, limit ?? 20, cursor);
   return {
     kind: 'templates',

@@ -1,4 +1,5 @@
-import { gameHttp, attachGameRooms, gameProjectsFor } from './game-projects.ts';
+import { readBuiltInKitPreview } from './gateway/game-prop-catalog.ts';
+import { GameError, gameHttp, attachGameRooms, gameProjectsFor } from './game-projects.ts';
 import { startLocalGamePreview } from './gateway/local-game-preview.ts';
 import type { ExportFailure } from './tracking/tool-fields.ts';
 import { normalizeMcpCallerSurface, toolFailureFields } from './tracking/tool-fields.ts';
@@ -1019,6 +1020,23 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       }
     }
     if (motionRequest && url.pathname.startsWith('/api/model-catalog/')) {
+      const preview = req.method === 'GET' && /^\/api\/model-catalog\/kit-preview\/([a-z0-9_-]+)\/([a-z0-9_-]+)\.png$/.exec(url.pathname);
+      if (preview) {
+        const png = await readBuiltInKitPreview(preview[1], preview[2]);
+        if (!png) return json(res, 404, { error: 'Unknown prop preview' });
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': png.length, 'Cache-Control': 'private, max-age=3600' });
+        return res.end(png);
+      }
+      if (req.method === 'POST' && url.pathname === '/api/model-catalog/import') {
+        const data = await input(req, 8192);
+        try {
+          const games = gameProjectsFor((store.workspaceStore ?? store).directory, context.runtimeRoot);
+          return json(res, 200, await games.importBuiltInProp(data.gameId, data.catalogId, data.palette));
+        } catch (error) {
+          if (error instanceof GameError) return json(res, error.status, { error: error.message });
+          throw error;
+        }
+      }
       if (req.method === 'GET' && url.pathname === '/api/model-catalog/search') return json(res, 200, await searchModels(url.searchParams.get('q'), url.searchParams.get('dimension'), url.searchParams.get('cursor')));
       if (req.method === 'POST' && ['/api/model-catalog/open', '/api/model-catalog/acquire'].includes(url.pathname)) {
         const data = await input(req, 8192);
