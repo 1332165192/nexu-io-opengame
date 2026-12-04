@@ -100,6 +100,44 @@ test('a Prism refresh pins internal source bytes and atomically replaces visible
   assert.equal(downloads, 2);
 });
 
+test('cold game downloads overlap, stay bounded and keep publication order and file ownership', { timeout: 5000 }, async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'prism-parallel-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const origin = 'https://files.example.test';
+  t.mock.property(process, 'env', { ...process.env, APP_PRISM_INTERNAL_ORIGIN: origin });
+  const games = ['first', 'second', 'third'].map(id => {
+    const bytes = zip([
+      { name: 'game.json', data: Buffer.from(JSON.stringify({ id })) },
+      { name: 'index.html', data: Buffer.from(id) },
+    ]);
+    return { card: { id, name: id, summary: id, controls: id, source: origin + '/files/' + mediaDigest(bytes) }, bytes };
+  });
+  const pub = { resourceId: 'b298833a-6acd-4353-8244-1b9353648f67', environment: 'dev', channel: 'default',
+    publicationId: '00000000-0000-4000-8000-000000000001', defaultLocale: 'en',
+    content: { en: { pageId: 'templates.game', games: games.map(game => game.card) } } };
+  const bothStarted = Promise.withResolvers<void>();
+  const finishFirst = Promise.withResolvers<void>();
+  let active = 0, peak = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.endsWith('/manifest.json')) return Response.json({ ...pub, mainUrl: 'versions/v1/main.json' });
+    if (url.endsWith('/main.json')) return Response.json(pub);
+    const game = games.find(item => item.card.source === url);
+    assert.ok(game);
+    peak = Math.max(peak, ++active);
+    if (active === 2) bothStarted.resolve();
+    if (game.card.id === 'first') await finishFirst.promise;
+    else await bothStarted.promise;
+    if (game.card.id === 'third') finishFirst.resolve();
+    active--;
+    return new Response(new Uint8Array(game.bytes));
+  });
+  const release = await syncPrismGameTemplates('dev', root);
+  assert.equal(peak, 2);
+  assert.deepEqual(release.issues, []);
+  assert.deepEqual([...release.gameIds], games.map(game => game.card.id));
+  for (const id of release.gameIds) assert.equal(await readFile(path.join(release.templates, id, 'index.html'), 'utf8'), id);
+});
+
 test('a failed publication keeps the active game available to warm and restarted workers', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'prism-failed-release-'));
   t.after(() => rm(root, { recursive: true, force: true }));

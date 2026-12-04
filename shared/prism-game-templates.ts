@@ -386,11 +386,15 @@ async function materializePublication(root: string, publication: ReturnType<type
   const stage = await mkdtemp(path.join(releases, '.sync-'));
   let cacheHits = 0, internalDownloads = 0;
   const gameIds = new Set<string>();
-  try {
-    for (const [id, rows] of translations) {
+  const remaining = translations.entries();
+  const errorsById = new Map<string, GameCatalogIssue>();
+  const prepareCards = async (worker: string) => {
+    const work = path.join(stage, worker);
+    await mkdir(work);
+    for (const [id, rows] of remaining) {
       const card = rows.get(locale);
       if (!card || card.isVisible === false || !isListedGameTemplate(id)) continue;
-      const staged = path.join(stage, 'card');
+      const staged = path.join(work, 'card');
       try {
         assert(!duplicates.has(id), 'Duplicate game card');
         if (existing.has(id)) {
@@ -400,7 +404,7 @@ async function materializePublication(root: string, publication: ReturnType<type
             const file = path.join(templates, id, 'game.json');
             const game = JSON.parse(await readFile(file, 'utf8'));
             if (Object.entries(taxonomy).some(([key, value]) => !isDeepStrictEqual(game[key], value))) {
-              const temp = path.join(stage, 'game.json');
+              const temp = path.join(work, 'game.json');
               await writeFile(temp, JSON.stringify({ ...game, ...taxonomy }));
               await rename(temp, file);
             }
@@ -408,7 +412,7 @@ async function materializePublication(root: string, publication: ReturnType<type
           gameIds.add(id);
           continue;
         }
-        const hit = await materialize(card, rows, archiveCache, stage, environment);
+        const hit = await materialize(card, rows, archiveCache, work, environment);
         if (hit) cacheHits++;
         else internalDownloads++;
         await rename(staged, path.join(templates, id)).catch(error => {
@@ -416,16 +420,26 @@ async function materializePublication(root: string, publication: ReturnType<type
         });
         gameIds.add(id);
       } catch (error) {
-        issues.push({ id, message: (error as Error).message });
+        errorsById.set(id, { id, message: (error as Error).message });
       } finally {
         await rm(staged, { recursive: true, force: true });
       }
     }
-    const release = { environment, publicationId: pub.publicationId, templates, gameIds, cacheHits, internalDownloads, issues };
+  };
+  try {
+    // Bound simultaneous archives; each worker owns its temporary files.
+    const workers = await Promise.allSettled([prepareCards('first'), prepareCards('second')]);
+    for (const worker of workers) if (worker.status === 'rejected') throw worker.reason;
+    const orderedIds = [...translations.keys()].filter(id => gameIds.has(id));
+    for (const id of translations.keys()) {
+      const issue = errorsById.get(id);
+      if (issue) issues.push(issue);
+    }
+    const release = { environment, publicationId: pub.publicationId, templates, gameIds: new Set(orderedIds), cacheHits, internalDownloads, issues };
     if (!gameIds.size && issues.length && !hasWithdrawal) return release;
     const index = path.join(stage, 'listed-games.json');
     for (const file of [path.join(releases, pub.publicationId, 'listed-games.json'), path.join(releases, 'active-games.json')]) {
-      await writeFile(index, JSON.stringify([...gameIds]));
+      await writeFile(index, JSON.stringify(orderedIds));
       await rename(index, file);
     }
     if (online) {
