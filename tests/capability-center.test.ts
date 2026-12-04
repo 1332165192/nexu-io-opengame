@@ -4371,6 +4371,7 @@ test('paid spatial checkpoints recover across dual-provider empty account catalo
     let accountCatalogEmpty = false;
     let cloudCatalogEmpty = false;
     let replacementOnlyCatalog = false;
+    let splitNonDefaultCloudCatalog = false;
     let failTaskId: string | null = null;
     const submitted3d: Array<{ auth: string | null; body: any }> = [];
     const submittedWorld: Array<{ auth: string | null; body: any }> = [];
@@ -4385,6 +4386,19 @@ test('paid spatial checkpoints recover across dual-provider empty account catalo
         const isAccount = auth === 'Bearer acct-paid-control';
         if ((isAccount && accountCatalogEmpty) || (!isAccount && cloudCatalogEmpty)) {
           return Response.json({ models: [] });
+        }
+        if (splitNonDefaultCloudCatalog) {
+          return Response.json({
+            models: isAccount
+              ? [
+                  { model: 'tripo-3.0', kind: '3d_generations', capabilities: {} },
+                  { model: 'worldlabs-atlas', kind: 'world_generations', capabilities: {} },
+                ]
+              : [
+                  { model: 'cloud-custom-3d', kind: '3d_generations', capabilities: {} },
+                  { model: 'cloud-custom-world', kind: 'world_generations', capabilities: {} },
+                ],
+          });
         }
         if (replacementOnlyCatalog) {
           return Response.json({
@@ -4657,6 +4671,78 @@ test('paid spatial checkpoints recover across dual-provider empty account catalo
       assert.equal(legacyAutoResumedWorld.result.taskId, 'dual_world_auto_legacy');
       assert.equal(legacyAutoResumedWorld.result.model, 'worldlabs-atlas');
       assert.equal(submittedWorld.length, 1, 'pre-upgrade omitted-model world resume must not re-submit when default model is replaced');
+
+      // 4) Pre-upgrade omitted-model checkpoints for non-default Cloud models recover even after Account becomes preferred
+      const legacyCloud3dFp = createHash('sha256').update(legacyStableJson({
+        domain: '3d',
+        provider: 'opendesign',
+        modelId: 'cloud-custom-3d',
+        operation: 'text_to_model',
+        prompt: 'Legacy secondary provider 3D',
+        references: [],
+        options: { operation: 'auto', quality: 'hero-balanced', rigPreset: 'none' },
+        parameters: { slim: false },
+      })).digest('hex');
+      await writeFile(
+        path.join(reqDir, `spatial-3d-${assetHash('legacy-cloud-nondefault-3d')}.json`),
+        JSON.stringify({ inputFingerprint: legacyCloud3dFp, baseTaskId: 'dual_3d_cloud_nondefault' }),
+      );
+
+      const legacyCloudWorldFp = createHash('sha256').update(legacyStableJson({
+        domain: 'world',
+        provider: 'opendesign',
+        modelId: 'cloud-custom-world',
+        operation: 'atlasTextToImage',
+        prompt: 'Legacy secondary provider world',
+        references: [],
+        options: { operation: 'auto' },
+        parameters: {},
+      })).digest('hex');
+      await writeFile(
+        path.join(reqDir, `spatial-world-${assetHash('legacy-cloud-nondefault-world')}.json`),
+        JSON.stringify({ inputFingerprint: legacyCloudWorldFp, worldTaskId: 'dual_world_cloud_nondefault' }),
+      );
+
+      replacementOnlyCatalog = false;
+      splitNonDefaultCloudCatalog = true;
+      clearOpenDesign3dDiscoveryCache();
+
+      // Mismatched prompt on the secondary-provider legacy checkpoint must still fail with REQUEST_ID_CONFLICT
+      await assert.rejects(
+        api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'legacy-cloud-nondefault-3d',
+          capabilityId: '3d-asset',
+          prompt: 'Different prompt must conflict',
+          parameters: { slim: false },
+        }),
+        /REQUEST_ID_CONFLICT/,
+      );
+
+      const legacyCloudResumed3d = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'legacy-cloud-nondefault-3d',
+        capabilityId: '3d-asset',
+        prompt: 'Legacy secondary provider 3D',
+        parameters: { slim: false },
+      });
+      assert.equal(legacyCloudResumed3d.result.provider, 'opendesign');
+      assert.equal(legacyCloudResumed3d.result.model, 'cloud-custom-3d');
+      assert.equal(legacyCloudResumed3d.result.taskId, 'dual_3d_cloud_nondefault');
+      assert.equal(polledAuthByTask.get('dual_3d_cloud_nondefault'), 'Bearer od-cloud-backup-key');
+      assert.equal(submitted3d.length, 1, 'pre-upgrade secondary-provider 3D resume must not re-submit');
+
+      const legacyCloudResumedWorld = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'legacy-cloud-nondefault-world',
+        capabilityId: '3d-world',
+        prompt: 'Legacy secondary provider world',
+      });
+      assert.equal(legacyCloudResumedWorld.result.provider, 'opendesign');
+      assert.equal(legacyCloudResumedWorld.result.model, 'cloud-custom-world');
+      assert.equal(legacyCloudResumedWorld.result.taskId, 'dual_world_cloud_nondefault');
+      assert.equal(polledAuthByTask.get('dual_world_cloud_nondefault'), 'Bearer od-cloud-backup-key');
+      assert.equal(submittedWorld.length, 1, 'pre-upgrade secondary-provider world resume must not re-submit');
     } finally {
       clearOpenDesign3dDiscoveryCache();
       await gateway.close();

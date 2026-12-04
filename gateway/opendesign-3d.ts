@@ -1751,15 +1751,16 @@ type ResolvedSpatialRunTarget = {
   legacyMatchedModelId?: string;
 };
 
-async function resolveCheckpointResumeEndpoint(
+type LegacySpatialModelMatcher = (
+  provider: SpatialProvider,
+  liveModels?: Cloud3dModelEntry[],
+) => string | undefined;
+
+async function readEligibleSpatialResumeCandidates(
   store: WorkspaceStore,
   domain: '3d' | 'world',
-  checkpoint: SpatialCheckpoint,
   requestedProvider?: string,
-  exactOnly = false,
-  matchLegacyModelForProvider?: (provider: SpatialProvider, extraCandidateModels?: string[]) => string | undefined,
-): Promise<ResolvedSpatialRunTarget | null> {
-  const taskTimeoutMs = resolveTaskTimeoutMs();
+): Promise<Array<{ provider: SpatialProvider; baseUrl: string; key: string }>> {
   const candidates: Array<{ provider: SpatialProvider; baseUrl: string; key: string }> = [];
   const envCfg = domain === 'world'
     ? readEnvConfig('OPENMOTION_WORLD_ENABLED', 'OPENMOTION_WORLD_API_KEY', 'OPENMOTION_WORLD_KEY_FILE', 'OPENMOTION_WORLD_BASE_URL')
@@ -1778,36 +1779,7 @@ async function resolveCheckpointResumeEndpoint(
       candidates.push(c);
     }
   }
-  if (candidates.length === 0) return null;
-  let exact: { provider: SpatialProvider; baseUrl: string; key: string } | undefined;
-  let legacyMatchedModelId: string | undefined;
-  if (checkpoint.origin && checkpoint.credentialFingerprint) {
-    exact = candidates.find(c =>
-      (!checkpoint.provider || c.provider === checkpoint.provider)
-      && c.baseUrl === checkpoint.origin
-      && spatialCredentialFingerprint(c.baseUrl, c.key) === checkpoint.credentialFingerprint);
-  } else if (!checkpoint.origin && !checkpoint.credentialFingerprint && checkpoint.inputFingerprint && matchLegacyModelForProvider) {
-    for (const c of candidates) {
-      const matched = matchLegacyModelForProvider(c.provider);
-      if (matched) {
-        exact = c;
-        legacyMatchedModelId = matched;
-        break;
-      }
-    }
-  }
-  const chosen = exact ?? (exactOnly ? undefined : candidates[0]);
-  if (!chosen) return null;
-  return {
-    endpoint: {
-      provider: chosen.provider,
-      baseUrl: chosen.baseUrl,
-      apiKey: chosen.key,
-      taskTimeoutMs,
-      models: [],
-    },
-    ...(legacyMatchedModelId ? { legacyMatchedModelId } : {}),
-  };
+  return candidates;
 }
 
 async function resolveEndpointForSpatialRun(
@@ -1816,49 +1788,97 @@ async function resolveEndpointForSpatialRun(
   checkpoint: SpatialCheckpoint,
   hasSubmittedTask: boolean,
   requestedProvider?: string,
-  matchLegacyModelForProvider?: (provider: SpatialProvider, extraCandidateModels?: string[]) => string | undefined,
+  matchLegacyModelForProvider?: LegacySpatialModelMatcher,
 ): Promise<ResolvedSpatialRunTarget | null> {
+  const taskTimeoutMs = resolveTaskTimeoutMs();
+  let resumeCandidates: Array<{ provider: SpatialProvider; baseUrl: string; key: string }> | undefined;
+
   if (hasSubmittedTask) {
-    const exactResume = await resolveCheckpointResumeEndpoint(
-      store,
-      domain,
-      checkpoint,
-      requestedProvider,
-      true,
-      matchLegacyModelForProvider,
-    );
-    if (exactResume) {
-      const liveForBoundProvider = await resolveSpatialEndpoint(store, domain, false, exactResume.endpoint.provider);
-      if (
-        liveForBoundProvider
-        && liveForBoundProvider.provider === exactResume.endpoint.provider
-        && liveForBoundProvider.baseUrl === exactResume.endpoint.baseUrl
-        && liveForBoundProvider.apiKey === exactResume.endpoint.apiKey
-      ) {
+    resumeCandidates = await readEligibleSpatialResumeCandidates(store, domain, requestedProvider);
+    if (resumeCandidates.length > 0) {
+      const upgradeIfLiveMatches = async (
+        candidate: { provider: SpatialProvider; baseUrl: string; key: string },
+        legacyMatchedModelId?: string,
+      ): Promise<ResolvedSpatialRunTarget> => {
+        const liveForBound = await resolveSpatialEndpoint(store, domain, false, candidate.provider);
+        if (
+          liveForBound
+          && liveForBound.provider === candidate.provider
+          && liveForBound.baseUrl === candidate.baseUrl
+          && liveForBound.apiKey === candidate.key
+        ) {
+          return {
+            endpoint: liveForBound,
+            ...(legacyMatchedModelId ? { legacyMatchedModelId } : {}),
+          };
+        }
         return {
-          endpoint: liveForBoundProvider,
-          ...(exactResume.legacyMatchedModelId ? { legacyMatchedModelId: exactResume.legacyMatchedModelId } : {}),
+          endpoint: {
+            provider: candidate.provider,
+            baseUrl: candidate.baseUrl,
+            apiKey: candidate.key,
+            taskTimeoutMs,
+            models: [],
+          },
+          ...(legacyMatchedModelId ? { legacyMatchedModelId } : {}),
         };
+      };
+
+      if (checkpoint.origin && checkpoint.credentialFingerprint) {
+        const exact = resumeCandidates.find(c =>
+          (!checkpoint.provider || c.provider === checkpoint.provider)
+          && c.baseUrl === checkpoint.origin
+          && spatialCredentialFingerprint(c.baseUrl, c.key) === checkpoint.credentialFingerprint);
+        if (exact) {
+          return upgradeIfLiveMatches(exact);
+        }
+      } else if (!checkpoint.origin && !checkpoint.credentialFingerprint && checkpoint.inputFingerprint && matchLegacyModelForProvider) {
+        // Fast pass: match explicit, checkpoint-saved, or built-in default models without extra catalog fetches.
+        for (const candidate of resumeCandidates) {
+          const matched = matchLegacyModelForProvider(candidate.provider);
+          if (matched) {
+            return upgradeIfLiveMatches(candidate, matched);
+          }
+        }
+        // Live-catalog pass: check every eligible provider's live catalog models before falling back to normal routing.
+        for (const candidate of resumeCandidates) {
+          const liveForCandidate = await resolveSpatialEndpoint(store, domain, false, candidate.provider);
+          if (
+            !liveForCandidate
+            || liveForCandidate.provider !== candidate.provider
+            || liveForCandidate.baseUrl !== candidate.baseUrl
+            || liveForCandidate.apiKey !== candidate.key
+          ) {
+            continue;
+          }
+          const matched = matchLegacyModelForProvider(liveForCandidate.provider, liveForCandidate.models);
+          if (matched) {
+            return {
+              endpoint: liveForCandidate,
+              legacyMatchedModelId: matched,
+            };
+          }
+        }
       }
-      return exactResume;
     }
   }
+
   const liveConfig = await resolveSpatialEndpoint(store, domain, false, requestedProvider);
   if (liveConfig) {
-    const legacyMatchedModelId = hasSubmittedTask
-      && !checkpoint.origin
-      && !checkpoint.credentialFingerprint
-      && checkpoint.inputFingerprint
-      && matchLegacyModelForProvider
-      ? matchLegacyModelForProvider(liveConfig.provider, liveConfig.models.map(m => m.modelId))
-      : undefined;
-    return {
-      endpoint: liveConfig,
-      ...(legacyMatchedModelId ? { legacyMatchedModelId } : {}),
-    };
+    return { endpoint: liveConfig };
   }
   if (!hasSubmittedTask) return null;
-  return resolveCheckpointResumeEndpoint(store, domain, checkpoint, requestedProvider, false, matchLegacyModelForProvider);
+  const fallback = resumeCandidates?.[0];
+  if (!fallback) return null;
+  return {
+    endpoint: {
+      provider: fallback.provider,
+      baseUrl: fallback.baseUrl,
+      apiKey: fallback.key,
+      taskTimeoutMs,
+      models: [],
+    },
+  };
 }
 
 export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promise<CapabilityScriptOutput> {
@@ -1868,20 +1888,20 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
   const checkpointPath = checkpointFileFor(ctx.store, '3d', ctx.requestId);
   const checkpoint = await readCheckpoint(checkpointPath);
   const hasSubmittedCheckpointTask = Boolean(checkpoint.baseTaskId || checkpoint.rigTaskId || checkpoint.retargetTaskId);
-  const matchLegacy3dModel = (provider: SpatialProvider, extraCandidateModels: string[] = []): string | undefined => {
+  const matchLegacy3dModel: LegacySpatialModelMatcher = (provider, liveModels = []) => {
     if (!checkpoint.inputFingerprint) return undefined;
     const candidateModels = requested.modelId
       ? [requested.modelId]
       : [...new Set([
           ...(checkpoint.modelId ? [checkpoint.modelId] : []),
           DEFAULT_TRIPO_MODEL,
-          ...extraCandidateModels,
+          ...liveModels.map(m => m.modelId),
         ])];
     for (const candidateModelId of candidateModels) {
       try {
         const plan = resolve3dOperationPlan({
           modelId: candidateModelId,
-          models: [],
+          models: liveModels,
           prompt: ctx.prompt,
           referencesCount: ctx.references.length,
           options: ctx.options,
@@ -2507,14 +2527,14 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
     operation = 'atlasTextToImage';
   }
 
-  const matchLegacyWorldModel = (provider: SpatialProvider, extraCandidateModels: string[] = []): string | undefined => {
+  const matchLegacyWorldModel: LegacySpatialModelMatcher = (provider, liveModels = []) => {
     if (!checkpoint.inputFingerprint) return undefined;
     const candidateModels = requested.modelId
       ? [requested.modelId]
       : [...new Set([
           ...(checkpoint.modelId ? [checkpoint.modelId] : []),
           DEFAULT_WORLD_MODEL,
-          ...extraCandidateModels,
+          ...liveModels.map(m => m.modelId),
         ])];
     for (const candidateModelId of candidateModels) {
       const fp = legacySpatialInputFingerprint({
