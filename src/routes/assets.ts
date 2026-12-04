@@ -45,7 +45,8 @@ function fileHeaders(
   extra: Record<string, string>,
 ): Record<string, string> {
   const inline = !download && /^(image|video|audio)\//.test(mimeType);
-  const safeName = filename.replace(/["\\\r\n]/g, '_').slice(0, 180) || 'asset';
+  // Cut on code points and drop lone surrogates, so encodeURIComponent below never throws.
+  const safeName = [...filename.replace(/["\\\r\n]/g, '_')].slice(0, 180).join('').toWellFormed() || 'asset';
   return {
     'Content-Type': mimeType,
     // Header values must be Latin-1: an ASCII fallback plus the RFC 5987 UTF-8 name.

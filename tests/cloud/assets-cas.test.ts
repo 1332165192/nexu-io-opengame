@@ -847,6 +847,30 @@ describe('Asset & Export Hono Routes: Direct HEAD Metadata, Proxied File Reads, 
     assert.deepEqual(enqueued, ['image_thumbnail']);
   });
 
+  it('builds download headers for names cut inside a surrogate pair or holding a lone surrogate', async () => {
+    const storage = new MemoryStorage();
+    const bytes = Buffer.from('png');
+    await storage.putObject(workspaceBlobKey(WID_A, SHA_A), bytes, 'image/png');
+    const row = (filename: string) => ({
+      assetTrashed: false, versionId: VID_A, assetId: AID_A, filename, mimeType: 'image/png', sizeBytes: bytes.byteLength, sha256: SHA_A, blobMetadata: null,
+    });
+    const straddling = `${'a'.repeat(179)}😀.png`;
+    const lone = 'hero\uD800.png';
+    const { db } = createScriptedDb({ selectQueue: [[row(straddling)], [row(lone)]] });
+    const assetService = new AssetLibraryService({ db, storage, queues: { enqueueMediaIngest: async () => ({}) as never } });
+    const app = createAssetRoutes({ assetService, getAuth: () => authFor() });
+    const fileUrl = `http://localhost/${AID_A}/versions/${VID_A}/file?download=1`;
+
+    const cut = await app.request(fileUrl);
+    assert.equal(cut.status, 200);
+    assert.ok(cut.headers.get('content-disposition')?.endsWith(`filename*=UTF-8''${'a'.repeat(179)}${encodeURIComponent('😀')}`));
+    await cut.arrayBuffer();
+    const repaired = await app.request(fileUrl);
+    assert.equal(repaired.status, 200);
+    assert.match(repaired.headers.get('content-disposition') ?? '', new RegExp(`filename\\*=UTF-8''hero${encodeURIComponent('\uFFFD')}\\.png$`));
+    await repaired.arrayBuffer();
+  });
+
   it('parses byte ranges and refuses unsatisfiable ones with 416', () => {
     assert.equal(parseByteRange(undefined, 100), null);
     assert.deepEqual(parseByteRange('bytes=10-19', 100), { start: 10, end: 19 });
