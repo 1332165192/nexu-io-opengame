@@ -7,7 +7,7 @@ description: Find/preview game assets and build, remix, validate, and publish si
 
 For **2D/3D sourcing**, see [model sourcing](references/game-model-sourcing.md) (`openmotion://workflow/game/sourcing`). For **asset previews**, call `openmotion_asset_manage(action:"present_asset", conversationId, path|assetId+versionId)` (exact GLB `animation`; BVH is skeleton only).
 
-For local image-to-3D generation, use the [hardware-aware generation command](references/game-local-generation.md) (`openmotion://workflow/game/generation`) to select installed weights, size the reconstruction and fuse calibrated views. To replace defective local geometry from reference crops, use the [local part reconstruction guide](references/game-local-parts.md).
+For local 3D, [generate on your device](references/game-local-generation.md) or [rebuild a mesh part from reference views](references/game-local-parts.md).
 
 ## 0. Built-in Template Remix Path
 
