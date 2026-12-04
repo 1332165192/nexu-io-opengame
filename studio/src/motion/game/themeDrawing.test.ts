@@ -62,6 +62,19 @@ describe('drawTheme', () => {
     expect(calls.resumed).toEqual(['job-car']);
   });
 
+  it('forgets a recovered job that ended cancelled and reports it as a failure, so the next retry draws again', async () => {
+    const hero = await import('./heroDrawing');
+    vi.mocked(hero.resumePicture).mockRejectedValueOnce(new hero.HeroDrawError('cancelled'));
+    let error: InstanceType<typeof ThemeDrawError> | undefined;
+    try { await drawTheme(model as never, parts, 'Night market', { finish, have: { bg: 'a', sky: 'b' }, running: { car: 'job-car' } }); } catch (caught) { error = caught as never; }
+    expect(error!.running).toEqual({});
+    expect((error!.cause as InstanceType<typeof hero.HeroDrawError>).reason).toBe('failed');
+    calls.list = [];
+    await drawTheme(model as never, parts, 'Night market', { finish, have: error!.assets, running: error!.running });
+    expect(calls.list).toHaveLength(1);
+    expect(calls.list[0].prompt).toContain('Side view facing right');
+  });
+
   it('keeps a running job when checking on it fails during a retry', async () => {
     const hero = await import('./heroDrawing');
     vi.mocked(hero.resumePicture).mockRejectedValueOnce(new TypeError('network down'));
