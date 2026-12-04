@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
+import { editorProjectIdFromPath } from '../../../shared/spa-routes';
 import {
   describeSuperAgentApproval,
   gameValidationPassed,
@@ -454,6 +455,29 @@ function stripRedundantDeliverableInlineLinks(text: string, deliverables: SuperA
         if (projectIds.has(targetId)) return prefix;
       }
       return full;
+    },
+  );
+}
+
+function stripRedundantMotionEditorLinks(text: string, deliverables: SuperAgentArtifact[]): string {
+  const projects = deliverables.filter(artifact => artifact.kind === 'motion-project' && artifact.projectId);
+  if (!projects.length || !text.includes('](')) return text;
+
+  const origin = window.location.origin;
+  return text.replace(
+    /(```[\s\S]*?```)|^[ \t]*\[[^\]\r\n]+\]\((?:<([^>\r\n]+)>|([^\s)]+))\)[ \t]*\r?$/gm,
+    (full, codeBlock: string | undefined, angleHref: string | undefined, href: string) => {
+      if (codeBlock) return full;
+      let url: URL;
+      try { url = new URL(angleHref ?? href, origin); } catch { return full; }
+      if (url.origin !== origin) return full;
+      const projectId = editorProjectIdFromPath(url.pathname);
+      if (!projectId || (url.hash && url.hash !== `#project/${projectId}`)) return full;
+      if ([...url.searchParams.keys()].some(key => key !== 'session' && key !== 'embed')) return full;
+      const sessionId = url.searchParams.get('session');
+      return projects.some(project => project.projectId === projectId && (!sessionId || project.sessionId === sessionId))
+        ? ''
+        : full;
     },
   );
 }
@@ -2579,9 +2603,12 @@ export function ExecutionTimeline({
               return (
                 <>
                   {turn.assistantItems.map(msg => {
-                    const cleanedContent = deliverableArtifacts.length || presentations.length
-                      ? normalizeInternalJargon(stripRedundantDeliverableInlineLinks(msg.text, [...deliverableArtifacts, ...presentations]), t)
-                      : normalizeInternalJargon(msg.text, t);
+                    const withoutDuplicateLinks = stripRedundantDeliverableInlineLinks(
+                      msg.text, [...deliverableArtifacts, ...presentations],
+                    );
+                    const cleanedContent = normalizeInternalJargon(
+                      stripRedundantMotionEditorLinks(withoutDuplicateLinks, primaryArtifacts), t,
+                    );
                     return (
                       <article key={msg.id} className="om-sa-message" data-role="assistant">
                         <div className="om-sa-message-body">
