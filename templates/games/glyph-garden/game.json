@@ -211,6 +211,7 @@
     "genre-puzzle",
     "mechanic-match-merge",
     "format-anime",
-    "format-landscape"
+    "format-landscape",
+    "format-reskinnable"
   ]
 }

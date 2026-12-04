@@ -138,7 +138,8 @@
     "genre-puzzle",
     "mechanic-match-merge",
     "format-anime",
-    "format-portrait"
+    "format-portrait",
+    "format-reskinnable"
   ],
   "badges": [
     "hot",

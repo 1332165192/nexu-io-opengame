@@ -221,6 +221,7 @@
     "mechanic-word-trivia",
     "mechanic-slg-sim",
     "format-pixel",
-    "format-portrait"
+    "format-portrait",
+    "format-reskinnable"
   ]
 }

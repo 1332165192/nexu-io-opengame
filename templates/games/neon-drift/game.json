@@ -220,6 +220,7 @@
     "mechanic-parking-sort",
     "mechanic-action-arcade",
     "format-3d",
-    "format-landscape"
+    "format-landscape",
+    "format-reskinnable"
   ]
 }

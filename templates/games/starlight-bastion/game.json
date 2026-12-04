@@ -229,6 +229,7 @@
     "mechanic-word-trivia",
     "mechanic-shooting-fps",
     "format-voxel",
-    "format-landscape"
+    "format-landscape",
+    "format-reskinnable"
   ]
 }

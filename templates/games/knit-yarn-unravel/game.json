@@ -131,7 +131,8 @@
     "mechanic-organizing-unpack",
     "mechanic-puzzle-casual",
     "format-2d",
-    "format-portrait"
+    "format-portrait",
+    "format-reskinnable"
   ],
   "badges": [
     "top-earning"

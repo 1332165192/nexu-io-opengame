@@ -243,7 +243,8 @@
     "genre-casual",
     "mechanic-action-arcade",
     "format-anime",
-    "format-landscape"
+    "format-landscape",
+    "format-reskinnable"
   ],
   "badges": [
     "top-earning"

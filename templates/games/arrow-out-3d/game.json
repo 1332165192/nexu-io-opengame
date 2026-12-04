@@ -131,7 +131,8 @@
     "mechanic-parking-sort",
     "mechanic-organizing-unpack",
     "format-3d",
-    "format-portrait"
+    "format-portrait",
+    "format-reskinnable"
   ],
   "badges": [
     "hot",

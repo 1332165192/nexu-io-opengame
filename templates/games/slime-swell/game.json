@@ -192,6 +192,7 @@
     "genre-arcade",
     "mechanic-action-arcade",
     "format-2d",
-    "format-portrait"
+    "format-portrait",
+    "format-reskinnable"
   ]
 }

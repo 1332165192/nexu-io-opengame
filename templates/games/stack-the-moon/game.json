@@ -222,6 +222,7 @@
     "genre-casual",
     "mechanic-puzzle-casual",
     "format-2d",
-    "format-landscape"
+    "format-landscape",
+    "format-reskinnable"
   ]
 }

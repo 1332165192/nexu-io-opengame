@@ -131,7 +131,8 @@
     "mechanic-puzzle-casual",
     "mechanic-board-card",
     "format-2d",
-    "format-portrait"
+    "format-portrait",
+    "format-reskinnable"
   ],
   "badges": [
     "top-earning"

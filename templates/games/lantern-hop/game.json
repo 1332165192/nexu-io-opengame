@@ -225,6 +225,7 @@
     "genre-platformer",
     "mechanic-runner-parkour",
     "format-pixel",
-    "format-landscape"
+    "format-landscape",
+    "format-reskinnable"
   ]
 }

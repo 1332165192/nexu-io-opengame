@@ -130,7 +130,8 @@
     "mechanic-match-merge",
     "mechanic-board-card",
     "format-3d",
-    "format-portrait"
+    "format-portrait",
+    "format-reskinnable"
   ],
   "badges": [
     "top-earning"

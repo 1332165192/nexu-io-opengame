@@ -261,6 +261,11 @@ test('every listed repository game template carries valid structured tags, badge
       const actualVisualTags = card.tagIds.filter((tag: string) => visualFormatTags.has(tag));
       assert.deepEqual(actualVisualTags, [expectedFormatTag], `${id}: style=${card.style} must map to ${expectedFormatTag}`);
     }
+    assert.equal(
+      card.tagIds.includes('format-reskinnable'),
+      card.remix !== undefined,
+      `${id}: format-reskinnable must match remix skin availability`,
+    );
     if (card.badges !== undefined) {
       assert.ok(Array.isArray(card.badges) && card.badges.length > 0, `${id}: badges must be a non-empty array when present`);
       assert.deepEqual(card.badges, normalizeGameBadges(card.badges), `${id}: badges must be valid, unique, and in table order`);
@@ -286,6 +291,11 @@ test('every listed repository game template carries valid structured tags, badge
         }
       }
     }
+    assert.notEqual(
+      card.i18n.ja.title,
+      card.i18n['zh-CN'].title,
+      `${id}: i18n.ja.title must be localized in Japanese rather than copying zh-CN`,
+    );
   }
   assert.ok(checked >= 270, `expected at least 270 active templates, checked ${checked}`);
 });

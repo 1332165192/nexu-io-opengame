@@ -230,6 +230,7 @@
     "mechanic-roguelike-td",
     "mechanic-shooting-fps",
     "format-2d",
-    "format-landscape"
+    "format-landscape",
+    "format-reskinnable"
   ]
 }

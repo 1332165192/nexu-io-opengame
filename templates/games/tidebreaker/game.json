@@ -211,7 +211,8 @@
     "mechanic-action-arcade",
     "mechanic-runner-parkour",
     "format-3d",
-    "format-landscape"
+    "format-landscape",
+    "format-reskinnable"
   ],
   "badges": [
     "hot"

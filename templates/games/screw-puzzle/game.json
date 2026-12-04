@@ -131,7 +131,8 @@
     "mechanic-screw-puzzle",
     "mechanic-organizing-unpack",
     "format-2d",
-    "format-portrait"
+    "format-portrait",
+    "format-reskinnable"
   ],
   "badges": [
     "hot",
