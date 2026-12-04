@@ -5,7 +5,8 @@ import { createPortal, preconnect } from 'react-dom';
 import { blackFridayTemplates } from '../../../shared/black-friday-collection';
 import type { GalleryTemplate } from '../../../shared/catalog';
 import { designScenarios, isDesignScenario } from '../../../shared/design-project';
-import { gameGenres, type GameCard, type GameGenre } from '../../../shared/game-contract';
+import { gameGenres, type GameCard } from '../../../shared/game-contract';
+import { gameGenreTag, gameTagLabel, gameTags } from '../../../shared/game-tags';
 import type { Modality } from '../../../shared/gateway';
 import type { SuperAgentDesignModuleId, SuperAgentResourceAttachment } from '../../../shared/super-agent';
 import { Popover } from '../components/ui/Popover';
@@ -52,7 +53,11 @@ import { useAccountSummary } from '../motion/AccountSettings';
 import { openPlansDialogWith } from '../motion/upgradeRouting';
 import { campaignPricingUrl } from '../motion/campaignAttribution';
 import { openExternalUrl } from '../utils/platformHost';
-import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
+import {
+  isExternalEmbedRemixBlocked,
+  useExternalPlayableGames,
+  warmExternalGameOrigins,
+} from '../motion/game/externalPlayableGames';
 import { getRemixState, remixTemplateFor, setSkinSelection } from '../motion/game/gameSkins';
 import { GameSkinStrip } from './GameRemixPanel';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
@@ -67,6 +72,7 @@ import {
   genreLabels,
   isMarketGame,
   isTopEarningGame,
+  prefetchGameFrameUrl,
 } from '../motion/game/gameCatalog';
 import {
   localizedGameTitle,
@@ -122,9 +128,13 @@ import { fetchWorkspaceResources } from './superAgentClient';
 import { PublishTargets } from './PublishTargets';
 
 function preconnectGame(game: GameCard) {
-  if (!game.external?.embeddable) return;
-  const url = new URL(game.external.url);
-  if (url.protocol === 'https:') preconnect(url.origin);
+  if (game.external?.embeddable) {
+    warmExternalGameOrigins(game.external.url, { includeGameSubdomain: true });
+    return;
+  }
+  if (!game.external && game.source !== 'mine' && game.id) {
+    prefetchGameFrameUrl(game.id, { warm: false });
+  }
 }
 
 export type SuperAgentCreationModeId = 'coding' | 'design' | 'research' | 'visualization' | 'game' | 'website' | 'motion' | 'deck' | 'document' | 'image' | 'media' | 'audio';
@@ -885,6 +895,12 @@ function ShowcaseActionCue({ label, selected = false }: { label: string; selecte
 
 type FilterOption = { id: string; label: string; count?: number };
 
+const gameGenreFilters = gameTags.filter(tag => tag.dimension === 'genre');
+
+function galleryGenreTag(game: GameCard): string | null {
+  return gameGenreTag(game.genreId) ?? gameGenreTag(game.genre);
+}
+
 function ResourceShowcaseThumb({ item, active = true, children }: { item: SuperAgentResourceAttachment; active?: boolean; children?: ReactNode }) {
   const { t } = useI18n();
   const [imgFailed, setImgFailed] = useState(false);
@@ -1452,10 +1468,10 @@ export function ModeResourceShowcase({
           { id: 'community', label: 'Community' },
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: 'Top earning', count: topEarningCount }] : []),
           ...(myGames.length > 0 ? [{ id: 'mine', label: 'My games', count: myGames.length }] : []),
-          ...gameGenres.map(g => ({
-            id: `genre:${g}`,
-            label: genreLabels[g],
-            count: publishedGameTemplates.filter(item => item.genre === g).length,
+          ...gameGenreFilters.map(tag => ({
+            id: `genre:${tag.id.slice('genre-'.length)}`,
+            label: gameTagLabel(tag, locale),
+            count: publishedGameTemplates.filter(item => galleryGenreTag(item) === tag.id).length,
           })),
           { id: 'portrait', label: 'Playable ads', count: portraitCount },
         ];
@@ -1487,7 +1503,7 @@ export function ModeResourceShowcase({
         ];
       }
     }
-  }, [mode.id, modeOptions?.designFormat, isPureVideoView, designTemplates, designProjects, designSkills, publishedGameTemplates, myGames, coveredMotion.catalog, motionCatalog, motionPurposes, isZh]);
+  }, [mode.id, modeOptions?.designFormat, isPureVideoView, designTemplates, designProjects, designSkills, publishedGameTemplates, myGames, coveredMotion.catalog, motionCatalog, motionPurposes, isZh, locale]);
 
   const brandKitList = useShowcaseResourceList('brand-kit', active && filters.some(filter => filter.id === 'brand-kit'));
   const resourceQuery = mode.id === 'design' || mode.id === 'research' || mode.id === 'visualization'
@@ -1759,7 +1775,7 @@ export function ModeResourceShowcase({
         : activeFilter === 'portrait'
           ? publishedGameTemplates.filter(g => g.orientation === 'portrait')
           : activeFilter.startsWith('genre:')
-            ? publishedGameTemplates.filter(item => item.genre === (activeFilter.slice(6) as GameGenre))
+            ? publishedGameTemplates.filter(item => galleryGenreTag(item) === `genre-${activeFilter.slice(6)}`)
             : publishedGameTemplates;
     const base = activeFilter === 'all' && matchPersonaInGames && personaState.configured
       ? rawBase.filter(item => {
@@ -2175,8 +2191,14 @@ export function ModeResourceShowcase({
           style={{ aspectRatio: coverAspectRatio }}
           aria-label={onPlayGame ? t('Try game: {title}', { title }) : t('Play {title}', { title })}
           disabled={game.multiplayer && !onPlayGame}
-          onPointerEnter={() => preconnectGame(game)}
-          onFocus={() => preconnectGame(game)}
+          onPointerEnter={() => {
+            onPreloadGameFeed?.();
+            preconnectGame(game);
+          }}
+          onFocus={() => {
+            onPreloadGameFeed?.();
+            preconnectGame(game);
+          }}
           onClick={() => {
             const position = sourceList.indexOf(game);
             playShowcaseGame(game, position >= 0 ? { position } : undefined);
@@ -2378,11 +2400,10 @@ export function ModeResourceShowcase({
             <Tab value="leaderboards" className="om-sa-game-showcase-tab">
               <span className="om-sa-tab-rank-icon" aria-hidden="true"><RemixIcon name="bar-chart-fill" size={15} /><RemixIcon name="sparkling-fill" size={8} /></span>
               {t('Leaderboards')}
-              <RemixIcon className="om-sa-game-showcase-tab-arrow" name="arrow-up-fill" size={12} />
             </Tab>
             <Tab value="templates" className="om-sa-game-showcase-tab">
+              <RemixIcon name="grid-fill" size={15} />
               {t('Templates')}
-              <RemixIcon className="om-sa-game-showcase-tab-arrow" name="arrow-up-fill" size={12} />
             </Tab>
           </TabsList>
           {onSurpriseMe && (
@@ -2404,6 +2425,7 @@ export function ModeResourceShowcase({
             games={publishedGameTemplates}
             externalGames={externalPlayableGames}
             getTitle={game => localizedGameTitle(game, locale)}
+            onPreloadGameFeed={onPreloadGameFeed}
             onOpen={(game, leaderboardOrigin) => playShowcaseGame(game, { fromLeaderboard: true, leaderboardOrigin })}
             onRemix={game => {
               if (game.multiplayer || isExternalEmbedRemixBlocked(game.id)) return;
@@ -2446,7 +2468,7 @@ export function ModeResourceShowcase({
 
   return (
     <div className="om-sa-mode-showcase">
-      <div
+      {(mode.id !== 'game' || !playingGameId) && <div
         className="om-sa-mode-hero"
         data-game-theme={mode.id === 'game' ? gameTheme : undefined}
       >
@@ -2637,7 +2659,7 @@ export function ModeResourceShowcase({
           );
         })()}
 
-      </div>
+      </div>}
       <div className="om-sa-mode-composer-group">
         {composer}
         {mode.id !== 'game' && (

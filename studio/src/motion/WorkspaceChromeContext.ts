@@ -55,6 +55,7 @@ export type WorkspaceChrome = {
   promoBannerVisible?: boolean;
   setPromoBannerCollapsed?: (collapsed: boolean) => void;
   settingsOpen?: boolean;
+  setSourceUpdateAnchor?: (element: HTMLElement | null) => void;
   registerEditor: (guard: EditorGuard | null) => void;
   beforeViewChange: () => Promise<void>;
 };

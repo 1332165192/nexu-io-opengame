@@ -28,11 +28,12 @@ import { isConnectionFailure } from '../components/ui/errorNoticeMessage';
 import { preservePresentation, providerSetupEntries, resolveProviderSetupEntry, workspacePresentation, type ProviderSetupEntry } from '../../../shared/workspace-url';
 import type { DesktopMenuAction } from '../../../shared/platform-host';
 import { exportDesktopDiagnosticBundle, getDesktopBridge, openExternalUrl } from '../utils/platformHost';
-import { discord, feishu } from './CommunityLink';
+import { discord } from './CommunityLink';
 import { GITHUB_REPOSITORY } from './githubRepository';
 import { trackMotion } from './tracking';
 import { ApplicationAccountMenu, WorkspaceUtilityActions } from './ApplicationChrome';
 import { AppCollapsedNavLeading, AppCollapsedNavTrailing, AppCollapsedTopBar, AppSidebar, DesktopWindowControls, preloadSidebarFlyoutMenus, type AppNavigationProps } from './AppSidebar';
+import { SourceUpdateNotice } from './SourceUpdateNotice';
 import { AgentTasksProvider } from '../super-agent/AgentTasksContext';
 import { PromoBannerSlot } from './PromoBannerSlot';
 import { setPromoBannerCollapsed } from './promoBannerCollapseStore';
@@ -42,6 +43,7 @@ import { MonetizationGateModal } from './monetization/MonetizationGateModal';
 import { dismissBannerToday, shouldShowBlackFridayBanner, useExploreCampaign, useMinuteCondition } from './campaignAttribution';
 import type { McpEntry } from './pageTracking';
 import { WorkspaceProjectsButton } from './WorkspaceProjectsButton';
+import { getSuperAgentMotionEmbedConfig } from './superAgentMotionBridge';
 import { Skeleton } from '../components/ui/Skeleton';
 import { changesWorkspaceDestination, defaultDesignScene, isLegacyWorkspaceHref, isUnsettledModelHubHref, readWorkspacePage, unresolvedCreateSceneId, workspacePageHref, type SettingsSection, type SuperAgentRouteMode, type WorkspacePage, type WorkspacePagePatch } from './workspacePageRouting';
 import { peekCachedGateway } from './gatewayClient';
@@ -130,6 +132,9 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const detailOnly = Boolean(page.template) && !libraryRequested;
   const connectionsOpen = libraryRequested || detailOnly;
   const hostChrome = window.parent !== window && new URLSearchParams(routerLocation.search).get('hostChrome') === '1';
+  const superAgentEmbed = getSuperAgentMotionEmbedConfig(routerLocation.search);
+  const showProjectNavigation = !hostChrome || Boolean(superAgentEmbed);
+  const projectListInitiallyCollapsed = superAgentEmbed?.projectListInitiallyCollapsed ?? false;
   const templatesPage = libraryRequested && !hostChrome;
   // Resource pages cover the editor without unmounting it.
   const pageOpen = isWorkspacePageOpen(page, templatesPage);
@@ -296,7 +301,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     collectionSkillTrigger.current = null;
   }, [page.templateCollection, page.skill]);
   const [narrow, setNarrow] = useState(() => window.innerWidth < 768);
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768);
+  const projectListStartsOpen = !narrow && !projectListInitiallyCollapsed;
+  const [sidebarOpen, setSidebarOpen] = useState(projectListStartsOpen);
   const [appSidebarOpen, setAppSidebarOpen] = useState(() => {
     if (window.innerWidth < 768) return false;
     try {
@@ -334,7 +340,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     navigationToast.showToast(currentError, 'error', 'feedback');
     workspace.clearError();
   }, [motionTemplatesOpen, workspace.errorSource, workspace.error, workspace.clearError, navigationToast.showToast]);
-  useEffect(() => setSidebarOpen(editorRoute && !narrow), [editorRoute, narrow]);
+  useEffect(() => setSidebarOpen(editorRoute && projectListStartsOpen), [editorRoute, projectListStartsOpen]);
   const navigationCollapsed = !editorActive;
   const toggleSidebar = useCallback(() => setSidebarOpen(open => !open), []);
   const openEditor = () => { navigatePage({ motion: false, templates: false }); if (narrow) setSidebarOpen(false); };
@@ -474,16 +480,17 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const openAccountSettings = useCallback(() => openSettings('account'), [openSettings]);
   const openSubscriptionSettings = useCallback(() => openSettings('subscription'), [openSettings]);
   const effectiveSaveState = editorState?.saveState || saveState;
+  const [sourceUpdateAnchor, setSourceUpdateAnchor] = useState<HTMLElement | null>(null);
   const chromeAssetsOpen = assetsOpen && !settings && !templatesPage;
   const chromeSkillsOpen = skillsOpen && !settings;
   const chromeSettingsOpen = Boolean(settings) || pageOpen;
   const projectNavigation = useMemo(() => (
-    !hostChrome && editorActive ? <span className="motion-project-navigation-trigger" hidden={sidebarOpen && !narrow}>
+    showProjectNavigation && editorActive ? <span className="motion-project-navigation-trigger" hidden={sidebarOpen && !narrow}>
       <WorkspaceProjectsButton applicationRef={applicationRef} expanded={sidebarOpen} previewEnabled={!narrow && !sidebarOpen} onToggle={toggleSidebar}>
         {close => <WorkspaceSidebar archives={archives} currentId={projectId} close={close} expand={() => { close(); toggleSidebar(); }} onNavigate={close} query={projectQuery} setQuery={setProjectQuery} openSettings={openSettings} openTemplates={openMotionTemplates} />}
       </WorkspaceProjectsButton>
     </span> : null
-  ), [hostChrome, editorActive, sidebarOpen, narrow, toggleSidebar, archives, projectId, projectQuery, openSettings, openMotionTemplates]);
+  ), [showProjectNavigation, editorActive, sidebarOpen, narrow, toggleSidebar, archives, projectId, projectQuery, openSettings, openMotionTemplates]);
   const value: WorkspaceChrome = useMemo(() => ({
     workspace,
     switchingDisabled,
@@ -509,6 +516,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     navigationCollapsed,
     projectNavigation,
     settingsOpen: chromeSettingsOpen,
+    setSourceUpdateAnchor,
   }), [
     workspace,
     switchingDisabled,
@@ -582,8 +590,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const openScenarioHub = useCallback((fromPage = false) => {
     navigatePage({ scenarioHub: true, scenarioCategory: null, templates: false, ...lastExplore.current }, false, fromPage ? 'from-page' : undefined);
   }, [navigatePage]);
-  const openScenario = useCallback((scenario: ScenarioId, runId?: string, fromPage = false) => {
-    navigatePage({ scenario, scenarioRun: runId ?? null, scenarioStep: null, templates: false, ...lastExplore.current }, false, fromPage ? 'from-page' : undefined);
+  const openScenario = useCallback((scenario: ScenarioId, runId?: string, fromPage = false, scenarioEntry?: WorkspacePage['scenarioEntry']) => {
+    navigatePage({ scenario, scenarioEntry, scenarioRun: runId ?? null, scenarioStep: null, templates: false, ...lastExplore.current }, false, fromPage ? 'from-page' : undefined);
   }, [navigatePage]);
   const visibleSettings = templatesPage || standaloneMcp ? null : settings;
   const superAgentActive = page.superAgent && !visibleSettings && !templatesPage;
@@ -666,8 +674,6 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       });
     } else if (action === 'report-issue') {
       void openExternalUrl(`${GITHUB_REPOSITORY}/issues/new/choose`);
-    } else if (action === 'join-community-feishu') {
-      void openExternalUrl(feishu.href);
     } else if (action === 'join-community-discord') {
       void openExternalUrl(discord.href);
     } else if (action === 'reload-app') {
@@ -720,6 +726,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     setAgentHomeVisit(visit => visit + 1);
   }, [navigatePage]);
 
+  const navDesignWorkflow = navPage.scenarioEntry === 'design';
   const collapsedPageTitle = (() => {
     if (navSettings === 'brand-kit') return t('Library');
     if (navSettings === 'profile') return t('Creator profile', undefined, 'game for you');
@@ -729,6 +736,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     if (navPage.modelOverview) return t('Models');
     if (navCurrentPage === 'explore') return t('Explore');
     if (navCurrentPage === 'mcp') return 'MCP';
+    if (navDesignWorkflow) return t('Design Studio');
     if (navPage.scenario || navPage.scenarioHub) return t('Workflows');
     if (navPage.specialty) return t(navPage.specialty.title);
     if (navPage.motion || navEditorActive) return t('Motion Studio');
@@ -789,13 +797,16 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const appNavProps: AppNavigationProps = {
     currentPage: navCurrentPage,
     activeChatId: navPage.superAgent ? navPage.superAgentChat : null,
+    activeGameId: !navTemplatesPage && !navSettings && navPage.specialty?.id === 'game' ? (navPage.gameId ?? null) : null,
     destination: navTemplatesPage ? null : navPage.studio,
     soundTab: navTemplatesPage ? null : navPage.soundTab ?? null,
     specialty: navPage.specialty,
     motionActive: !navTemplatesPage && (navPage.motion || navEditorActive),
-    designActive: !navTemplatesPage && Boolean(navPage.designScene),
+    designActive: !navTemplatesPage && (Boolean(navPage.designScene) || navDesignWorkflow),
     cinemaActive: !navTemplatesPage && navPage.cinemaLanding,
-    scenarioActive: !navTemplatesPage && !navSettings ? (navPage.scenario ?? (navPage.scenarioHub ? 'hub' : null)) : null,
+    scenarioActive: !navTemplatesPage && !navSettings && !navDesignWorkflow
+      ? (navPage.scenario ?? (navPage.scenarioHub ? 'hub' : null))
+      : null,
     settings: navSettings,
     trackingPage: navTrackingPage,
     onNewTask: openNewAgentTask,
@@ -997,6 +1008,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         selectAssetRoute={selectAssetRoute}
       />
       <OverlayLayer {...overlaySharedProps} placement="in-workspace" />
+      {!hostChrome && <SourceUpdateNotice anchor={sourceUpdateAnchor} onNotify={appNavProps.onNotify} />}
             </div>
           </div>
         </div>

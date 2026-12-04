@@ -15,11 +15,12 @@ import {
   useExternalCoverOriginHealth,
   warmExternalGameOrigins,
 } from './externalPlayableGames';
-import { coverUrl, formatPlays, genreCovers, genreLabels, settingCovers } from './gameCatalog';
+import { coverUrl, formatPlays, genreCovers, genreLabels, prefetchGameFrameUrl, settingCovers } from './gameCatalog';
 import {
   buildGameLeaderboards,
   buildOpportunityBoard,
   leaderboardAuthor,
+  resolvePlayableBoardsForDisplay,
   type GameLeaderboard,
   type LeaderboardEntry,
   type OpportunityEntry,
@@ -101,6 +102,7 @@ export function GameLeaderboards({
   getTitle,
   onOpen,
   onRemix,
+  onPreloadGameFeed,
   remixingGameId = null,
   onCreateFromTrend,
   trendsSnapshot,
@@ -114,6 +116,7 @@ export function GameLeaderboards({
   getTitle: (game: GameCard) => string;
   onOpen: (game: GameCard, origin?: LeaderboardOrigin) => void;
   onRemix?: (game: GameCard) => void;
+  onPreloadGameFeed?: () => void;
   remixingGameId?: string | null;
   onCreateFromTrend?: (opportunity: OpportunitySelection) => void;
   trendsSnapshot?: MarketTrendsSnapshot;
@@ -168,9 +171,13 @@ export function GameLeaderboards({
     () => buildGameLeaderboards(games, { region, snapshot: activeTrendsSnapshot, externalGames }),
     [activeTrendsSnapshot, externalGames, games, region],
   );
-  const boardsById = useMemo(
+  const rawBoardsById = useMemo(
     () => new Map<GameLeaderboard['id'], GameLeaderboard>(gameBoards.map(board => [board.id, board])),
     [gameBoards],
+  );
+  const { boardsById, h5MergedIntoSocial } = useMemo(
+    () => resolvePlayableBoardsForDisplay(rawBoardsById),
+    [rawBoardsById],
   );
 
   const availablePlayableSorts = useMemo(() => {
@@ -180,7 +187,9 @@ export function GameLeaderboards({
 
   const activePlayableSort: PlayableBoardSortId = availablePlayableSorts.includes(playableSort)
     ? playableSort
-    : (availablePlayableSorts[0] ?? 'market_trends');
+    : playableSort === 'h5_playable' && h5MergedIntoSocial && availablePlayableSorts.includes('social')
+      ? 'social'
+      : (availablePlayableSorts[0] ?? 'market_trends');
   const activePlayableBoard = boardsById.get(activePlayableSort) ?? null;
 
   const fallbackTemplateFor = useMemo(() => {
@@ -477,6 +486,7 @@ export function GameLeaderboards({
             remixingGameId={remixingGameId}
             showEmptyFallback
             region={trendBoardRegion}
+            onPreloadGameFeed={onPreloadGameFeed}
             onResetRegion={() => {
               setManualRegion('global');
               reportLeaderboardRegionChange('global');
@@ -530,6 +540,7 @@ export function GameLeaderboards({
             getTitle={getTitle}
             remixingGameId={remixingGameId}
             guidedItemKey={guidedTarget?.boardId === activePlayableBoard.id ? guidedTarget.itemKey : null}
+            onPreloadGameFeed={onPreloadGameFeed}
             controls={
               <div className="om-game-board-subtabs" role="group" aria-label={t('Sort playable games')}>
                 {availablePlayableSorts.map(sortId => (
@@ -547,7 +558,9 @@ export function GameLeaderboards({
                       if (nextBoard) reportLeaderboardChipClick(nextBoard);
                     }}
                   >
-                    {t(PLAYABLE_BOARD_META[sortId].label)}
+                    {sortId === 'social' && h5MergedIntoSocial
+                      ? t('Social & H5 playable')
+                      : t(PLAYABLE_BOARD_META[sortId].label)}
                   </Button>
                 ))}
               </div>
@@ -602,6 +615,7 @@ function PlayableBoardPanel({
   remixingGameId,
   guidedItemKey,
   controls,
+  onPreloadGameFeed,
   onOpen,
   onRemix,
 }: {
@@ -611,6 +625,7 @@ function PlayableBoardPanel({
   remixingGameId: string | null;
   guidedItemKey: string | null;
   controls?: ReactNode;
+  onPreloadGameFeed?: () => void;
   onOpen: (entry: LeaderboardEntry) => void;
   onRemix?: (entry: LeaderboardEntry) => void;
 }) {
@@ -638,6 +653,7 @@ function PlayableBoardPanel({
               remixing={remixingGameId === entry.game.id}
               remixBusy={Boolean(remixingGameId)}
               guided={guidedItemKey === entry.game.id}
+              onPreloadGameFeed={onPreloadGameFeed}
               onOpen={() => onOpen(entry)}
               onRemix={onRemix ? () => onRemix(entry) : undefined}
             />
@@ -654,6 +670,7 @@ function LeaderboardRow({
   remixing,
   remixBusy,
   guided,
+  onPreloadGameFeed,
   onOpen,
   onRemix,
 }: {
@@ -662,6 +679,7 @@ function LeaderboardRow({
   remixing: boolean;
   remixBusy: boolean;
   guided: boolean;
+  onPreloadGameFeed?: () => void;
   onOpen: () => void;
   onRemix?: () => void;
 }) {
@@ -708,8 +726,29 @@ function LeaderboardRow({
     : externalMeta
       ? externalMeta.providerLabel
       : leaderboardAuthor(entry.game).handle;
-  const warmExternalOrigin = () => {
-    if (entry.game.external?.embeddable) warmExternalGameOrigins(entry.game.external.url);
+  const templateWarmTimerRef = useRef<number | null>(null);
+  const cancelTemplateWarm = () => {
+    if (templateWarmTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(templateWarmTimerRef.current);
+      templateWarmTimerRef.current = null;
+    }
+  };
+  useEffect(() => cancelTemplateWarm, []);
+  const warmRowIntent = () => {
+    onPreloadGameFeed?.();
+    if (entry.game.external?.embeddable) {
+      warmExternalGameOrigins(entry.game.external.url, { includeGameSubdomain: true });
+      return;
+    }
+    if (!entry.game.external && entry.game.source !== 'mine' && entry.game.id) {
+      cancelTemplateWarm();
+      if (typeof window !== 'undefined') {
+        templateWarmTimerRef.current = window.setTimeout(() => {
+          templateWarmTimerRef.current = null;
+          prefetchGameFrameUrl(entry.game.id, { warm: true });
+        }, 100);
+      }
+    }
   };
 
   return (
@@ -719,14 +758,16 @@ function LeaderboardRow({
       data-guided-row={guided || undefined}
       data-game-id={entry.game.id}
       data-provider={externalMeta?.provider}
-      onPointerEnter={warmExternalOrigin}
+      onPointerEnter={warmRowIntent}
+      onPointerLeave={cancelTemplateWarm}
     >
       <Button
         variant="plain"
         type="button"
         className="om-game-board-main"
         aria-label={`${t('Rank {rank}', { rank: entry.rank })} · ${t('Play {title}', { title })} · ${metric}`}
-        onFocus={warmExternalOrigin}
+        onFocus={warmRowIntent}
+        onBlur={cancelTemplateWarm}
         onClick={onOpen}
       >
         <span className="om-game-board-rank" data-rank={entry.rank} aria-hidden="true">{entry.rank}</span>

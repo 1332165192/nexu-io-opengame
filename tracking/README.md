@@ -822,7 +822,11 @@ All plugin login and upgrade touchpoints share the closed `entitlementHookIds` e
   (`game_publish_telegram_signin`), each with `studio_id=game` and `publish_target=game`.
   The game remix panel's "draw a hero with AI" step shows the Super Agent's own sign-in / upgrade card, so it reports
   through the same hooks (`studio_generate`, `studio_free_gate`); `game_action_result` adds `action=hero_ai_sign_in`
-  when that card resumes and `action=hero_ai_generate` for each drawing (`outcome` success / failure, `unavailable` when the player stopped it; `duration_ms`; `model_id`). The panel's other
+  when that card resumes and `action=hero_ai_generate` for each drawing (`outcome` success / failure, `unavailable` when the player stopped it; `duration_ms`; `model_id`).
+  "Draw a theme with AI" uses the same cards and hooks and reports `action=theme_ai_sign_in` / `action=theme_ai_generate`
+  the same way (one result per whole theme, however many pictures it took); its clicks are `theme_ai_open`,
+  `theme_ai_generate` (`filter_value=retry` for a retry that only draws the missing pictures) and `theme_ai_keep_current`,
+  and picking a drawn theme reports `skin_option` with `filter_value=ai`. The panel's other
   controls report `ui_click` with `area=game_remix` (`skin_option`, `hero_option`, `swap_hero`, `hero_ai_open`,
   `hero_ai_generate`, `hero_ai_keep_current`, `param_slider`, `reset_params`, `make_mine`, `compare_toggle`,
   `agent_suggestion`, `share_copy`, `remix_again`, `play_new_version`); `filter_value` carries a look, number or
