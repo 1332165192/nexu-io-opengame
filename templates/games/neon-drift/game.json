@@ -143,6 +143,29 @@
       "enabled": true,
       "view": "rear",
       "subject": "vehicle"
+    },
+    "themeAi": {
+      "enabled": true,
+      "parts": [
+        {
+          "asset": "skyline",
+          "role": "scene",
+          "file": "assets/skyline.webp",
+          "width": 800,
+          "height": 450,
+          "describe": "The skyline above a night highway, seen straight ahead from the road: city lights and sky, with the horizon near the bottom edge"
+        },
+        {
+          "asset": "player-car",
+          "role": "hero",
+          "file": "assets/player-car.webp",
+          "width": 360,
+          "height": 248,
+          "view": "rear",
+          "subject": "vehicle",
+          "describe": "The player's car seen from behind on the highway"
+        }
+      ]
     }
   }
 }

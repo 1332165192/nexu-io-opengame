@@ -140,6 +140,27 @@
     "heroAsset": "courier",
     "heroAi": {
       "enabled": true
+    },
+    "themeAi": {
+      "enabled": true,
+      "parts": [
+        {
+          "asset": "city",
+          "role": "scene",
+          "file": "assets/city.webp",
+          "width": 800,
+          "height": 450,
+          "describe": "The city backdrop behind a rooftop parkour run, seen from the side: skyline, rooftops and sky filling the whole picture"
+        },
+        {
+          "asset": "courier",
+          "role": "hero",
+          "file": "assets/courier.webp",
+          "width": 160,
+          "height": 220,
+          "describe": "A courier hero carrying a parcel, mid-run, standing on its feet"
+        }
+      ]
     }
   }
 }
