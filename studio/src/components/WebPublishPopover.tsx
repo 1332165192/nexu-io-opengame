@@ -16,6 +16,7 @@ import { gatewayRequest } from '../motion/gatewayClient';
 import { notifyProvidersChanged } from '../motion/useProviderDirectory';
 import { publishAccountAttribution } from '../motion/pageTracking';
 import { newTrackingId, send } from '../motion/reporting';
+import { flushPendingRemixSaves, hasPendingRemixSaves, useCopySyncedVersion } from '../motion/game/gameSkins';
 import { Popover } from './ui/Popover';
 import { WebPublishApiError, webPublishClient, webPublishErrorKind, type WebPublishErrorKind } from './webPublishClient';
 import { WebPublishStatsStrip } from './WebPublishStatsStrip';
@@ -151,6 +152,7 @@ export function WebPublishPopover({
 }: WebPublishPopoverProps) {
   const { t, locale } = useI18n();
   const showPlayStats = targetKind !== 'motion';
+  const remixSyncedVersion = useCopySyncedVersion(targetKind === 'game' ? targetId : null);
   const [open, setOpenState] = useState(false);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
@@ -229,6 +231,9 @@ export function WebPublishPopover({
     }
     const requestGeneration = statusGenerationRef.current;
     try {
+      if (targetKind === 'game' && hasPendingRemixSaves(targetId)) {
+        await flushPendingRemixSaves(targetId);
+      }
       const next = await webPublishClient.getStatus(targetKind, targetId, {
         filePath,
         sourcePath,
@@ -265,7 +270,7 @@ export function WebPublishPopover({
     }
     void refreshAccount();
     void refreshStatus(false);
-  }, [open, targetId, filePath, revisionKey, refreshAccount, refreshStatus]);
+  }, [open, targetId, filePath, revisionKey, remixSyncedVersion, refreshAccount, refreshStatus]);
 
   const copyUrl = useCallback(async (url: string, notifyUser = true) => {
     let copiedLink = false;
@@ -319,6 +324,9 @@ export function WebPublishPopover({
         return;
       }
 
+      if (targetKind === 'game' && hasPendingRemixSaves(targetId)) {
+        await flushPendingRemixSaves(targetId);
+      }
       const published = await webPublishClient.publish(targetKind, targetId, {
         filePath,
         sourcePath,

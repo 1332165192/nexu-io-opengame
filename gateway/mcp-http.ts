@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { rpc, releaseRegistry, modernMcpServer, type McpRpcOptions } from '../mcp.ts';
-import { isKernelV2Enabled } from '../shared/opendesign-kernel-tools.ts';
+import { resolveDefaultV2KernelMode } from '../shared/opendesign-kernel-tools.ts';
 import { hasMcpEnvelope, loadModernMcpSdk, modernMcpVersion } from '../shared/mcp-modern.ts';
 import {
   MCP_HTTP_PATH,
@@ -354,7 +354,7 @@ export class McpHttpGateway {
       return;
     }
 
-    const kernelMode: 'legacy' | 'v2' = isKernelV2Enabled(env) ? 'v2' : 'legacy';
+    const kernelMode: 'legacy' | 'v2' = resolveDefaultV2KernelMode(env);
     let auth: { scope: McpTokenScope; tokenId?: string };
     try {
       auth = await this.authenticate(req, options.editorToken, env);
