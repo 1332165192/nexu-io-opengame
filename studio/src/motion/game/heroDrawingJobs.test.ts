@@ -52,6 +52,13 @@ describe('a picture job is never submitted twice', () => {
     expect(error.saved).toEqual({ assetId: 'a1', versionId: 'v1' });
   });
 
+  it('treats a job cancelled with its picture still unsaved as unsaved, so a retry saves it', async () => {
+    service.answers.push(() => job('cancelled', { savePending: true }));
+    const error = await drawPicture(model, 'a', {}).catch(caught => caught);
+    expect(error.reason).toBe('failed');
+    expect(error.unsavedJobId).toBe('job-1');
+  });
+
   it('allows a redraw only when the provider confirmed nothing was produced', async () => {
     service.answers.push(() => job('failed', { remoteTerminal: true, retryable: true }));
     const error = await drawPicture(model, 'a', {}).catch(caught => caught);
