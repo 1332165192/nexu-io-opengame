@@ -822,3 +822,224 @@ div.om-remix-skins-note .om-remix-link { margin-top: 0; margin-left: auto; }
     border-top: 1px solid var(--motion-border);
   }
 }
+
+/* ---- Quick-remix sound pack picker ---- */
+.om-remix-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.om-remix-audio-bgm-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1px solid var(--motion-border);
+  border-radius: 999px;
+  background: var(--motion-raised);
+  color: var(--motion-muted);
+  font-size: 11px;
+  font-weight: var(--motion-weight-medium);
+  cursor: pointer;
+  transition: border-color var(--motion-duration-normal) var(--motion-ease-out), color var(--motion-duration-normal) var(--motion-ease-out);
+}
+
+.om-remix-audio-bgm-toggle svg { color: currentColor !important; }
+
+.om-remix-audio-bgm-toggle[data-active] {
+  border-color: var(--motion-accent);
+  background: var(--motion-accent-soft);
+  color: var(--motion-accent);
+}
+
+.om-remix-audio-rec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--motion-space-8);
+  margin-top: var(--motion-space-8);
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--motion-accent) 45%, var(--motion-border));
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-accent-soft);
+  color: var(--motion-text);
+  font-size: var(--motion-text-xs);
+}
+
+.om-remix-audio-rec > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.om-remix-audio-rec > span svg { color: var(--motion-accent); flex: 0 0 auto; }
+
+.om-remix-audio-rec-btn {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid var(--motion-accent);
+  border-radius: 999px;
+  background: var(--motion-accent);
+  color: var(--motion-on-action);
+  font-size: 11px;
+  font-weight: var(--motion-weight-semibold);
+  cursor: pointer;
+}
+
+.om-remix-audio-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--motion-space-8);
+  margin-top: var(--motion-space-8);
+}
+
+.om-remix-audio-card {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 6px 6px 10px;
+  border: 1.5px solid var(--motion-border);
+  border-radius: var(--motion-radius-lg);
+  background: var(--motion-raised);
+  transition: border-color var(--motion-duration-normal) var(--motion-ease-out), background var(--motion-duration-normal) var(--motion-ease-out);
+}
+
+.om-remix-audio-card:hover { border-color: var(--motion-accent-hover); }
+
+.om-remix-audio-card[data-active] {
+  border-color: var(--motion-accent);
+  background: var(--motion-accent-soft);
+}
+
+.om-remix-audio-select {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  padding: 2px 0;
+  color: var(--motion-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.om-remix-audio-name {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--motion-text-xs);
+  font-weight: var(--motion-weight-semibold);
+  line-height: 1.3;
+}
+
+.om-remix-audio-sub {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--motion-muted);
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+
+.om-remix-audio-play {
+  display: inline-flex;
+  flex: 0 0 26px;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--motion-border);
+  border-radius: 999px;
+  background: var(--motion-panel);
+  color: var(--motion-muted);
+  cursor: pointer;
+  transition: border-color var(--motion-duration-normal) var(--motion-ease-out), color var(--motion-duration-normal) var(--motion-ease-out), background var(--motion-duration-normal) var(--motion-ease-out);
+}
+
+.om-remix-audio-play:hover {
+  border-color: var(--motion-accent);
+  color: var(--motion-text);
+}
+
+.om-remix-audio-play[data-playing] {
+  border-color: var(--motion-accent);
+  background: var(--motion-accent);
+  color: var(--motion-on-action);
+}
+
+.om-remix-audio-upload {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: var(--motion-space-8);
+  padding: 7px 10px;
+  border: 1px dashed var(--motion-border);
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-raised);
+  color: var(--motion-text);
+  font-size: var(--motion-text-xs);
+  font-weight: var(--motion-weight-medium);
+  cursor: pointer;
+  transition: border-color var(--motion-duration-normal) var(--motion-ease-out);
+}
+
+.om-remix-audio-upload:hover { border-color: var(--motion-accent); }
+.om-remix-audio-upload small { color: var(--motion-muted); font-size: 10.5px; }
+
+.om-remix-audio-bgm-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--motion-space-8);
+  padding: 6px 8px 6px 10px;
+  border: 1.5px solid var(--motion-accent);
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-accent-soft);
+  color: var(--motion-text);
+  font-size: var(--motion-text-xs);
+}
+
+.om-remix-audio-bgm-chip > svg { color: var(--motion-accent); flex: 0 0 auto; }
+
+.om-remix-audio-bgm-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--motion-weight-medium);
+}
+
+.om-remix-audio-chip-btn {
+  display: inline-flex;
+  flex: 0 0 22px;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--motion-border);
+  border-radius: 999px;
+  background: var(--motion-panel);
+  color: var(--motion-muted);
+  cursor: pointer;
+}
+
+.om-remix-audio-chip-btn:hover { border-color: var(--motion-accent); color: var(--motion-text); }
+.om-remix-audio-chip-btn[data-playing] { border-color: var(--motion-accent); background: var(--motion-accent); color: var(--motion-on-action); }
