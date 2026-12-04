@@ -123,6 +123,17 @@ export const mediaGenerationUpstreamErrorCodes = [
   'cancelled', 'internal_error', 'service_unavailable', 'other',
 ] as const;
 export type MediaGenerationUpstreamErrorCode = typeof mediaGenerationUpstreamErrorCodes[number];
+export const mediaGenerationInvalidParams = [
+  'model', 'prompt', 'images', 'ratio', 'aspect_ratio', 'duration',
+  'resolution', 'generate_audio', 'size', 'output', 'quality',
+  'background', 'voice', 'music_length_ms', 'duration_seconds',
+  'loop', 'prompt_influence', 'text',
+] as const;
+export type MediaGenerationInvalidParam = typeof mediaGenerationInvalidParams[number];
+export const mediaGenerationInvalidReasons = [
+  'model_unavailable', 'model_edits_unsupported',
+] as const;
+export type MediaGenerationInvalidReason = typeof mediaGenerationInvalidReasons[number];
 export const mediaGenerationErrorCodes = [
   'AUTH_REJECTED', 'PLAN_NOT_ENTITLED', 'BALANCE_LOW', 'RATE_LIMITED', 'INVALID_REQUEST',
   'CONTENT_BLOCKED', 'UPSTREAM_5XX', 'NETWORK_ERROR', 'UPLOAD_FAILED', 'EMPTY_OUTPUT',
@@ -312,6 +323,9 @@ export const invalidFields = [
   'scripts[][].intervalMs', 'scripts[][].repeat', 'scripts[][].action',
   'scripts[][].fromTick', 'scripts[][].toTick',
   'players', 'maxTicks', 'appid', 'step', 'version', 'desc', 'confirmMissing', 'present',
+  'view', 'type', 'gamePlatform', 'region', 'topicId', 'tags', 'tags[]', 'since', 'until', 'days',
+  'filters', 'filters.view', 'filters.type', 'filters.gamePlatform', 'filters.region', 'filters.topicId',
+  'filters.tags', 'filters.tags[]', 'filters.since', 'filters.until', 'filters.days',
   'patch', 'focusIds', 'focusIds[]', 'presets', 'presetId', 'note',
   'containerAudit', 'audioAudit', 'personaAudit',
   'chinaStore', 'triage', 'includeTemplates', 'sourceGameId', 'includeMarkdown',
@@ -338,7 +352,7 @@ export const toolErrorCodes = [
   'GAME_NOT_FOUND', 'GAME_BROWSER_UNAVAILABLE', 'GAME_BROWSER_LAUNCH_FAILED', 'GAME_BROWSER_BUSY',
   'GAME_ROOT_NOT_FOUND', 'GAME_START_TIMEOUT', 'GAME_BLANK_SCREEN', 'GAME_ASSET_LOAD_FAILED',
   'GAME_NO_VISUAL_RESPONSE', 'GAME_NO_LOGIC_MODULE', 'GAME_LOGIC_RUNTIME_ERROR',
-  'GAME_SCRIPT_INVALID', 'GAME_VALIDATION_FAILED', 'GAME_EXPORT_INVALID',
+  'GAME_SCRIPT_INVALID', 'GAME_VALIDATION_FAILED', 'COMMUNITY_FEED_UNAVAILABLE', 'GAME_EXPORT_INVALID',
   'COMMENT_TARGET_NOT_FOUND', 'COMMENT_NOT_FOUND', 'COMMENT_CONFLICT', 'COMMENT_LIMIT', 'NOT_FOUND', 'UNSUPPORTED',
   'INVALID_ARGUMENT', 'VERSION_CONFLICT', 'PROJECT_NOT_BOUND', 'PROJECT_NOT_FOUND', 'PROJECT_SESSION_MISMATCH',
   'REQUEST_ID_CONFLICT', 'REQUEST_IN_PROGRESS', 'OPTIONS_INVALID', 'REQUEST_STATE_UNKNOWN', 'MCP_TOOL_NOT_EXPOSED', 'EXPORT_BUSY', 'EXPORT_NOT_FOUND',

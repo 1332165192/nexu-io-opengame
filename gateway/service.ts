@@ -34,6 +34,7 @@ import {
   OPEN_DESIGN_MAX_SOURCE_REFERENCE_BYTES,
 } from '../shared/asset-limits.ts';
 import { OPEN_DESIGN_SOURCE_LIMIT_MESSAGE } from './reference-upload.ts';
+import { ensureTransparentBackgroundFallback } from './transparent-background-fallback.ts';
 import { rankSearchResults } from '../shared/fuzzy-search.ts';
 import { type HostContext } from '../tracking/host.ts';
 import {
@@ -2312,7 +2313,9 @@ export class ModelGateway {
         stages.markStage('decoding');
         files = [];
         if (!buffers.length) throw new Error('Provider returned no media');
-        for (const [i, bytes] of buffers.entries()) {
+        for (const [i, rawBytes] of buffers.entries()) {
+          // TODO(OPEND-5839): remove once AMR /api/v1/media/images/edits forwards `background: "transparent"`.
+          const bytes = await ensureTransparentBackgroundFallback(job, rawBytes);
           const media = mediaType(bytes, job.modality), filename = `${job.id}-${i + 1}.${media.extension}`;
           // This path has no committed output manifest. Replace a prior worker's unfinished result,
           // while keeping the separately verified image download and checkpoint available for recovery.

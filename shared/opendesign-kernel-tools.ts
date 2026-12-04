@@ -6,6 +6,7 @@ import { inlineVideoUri } from './inline-video.ts';
 import { providerSetupEntries } from './workspace-url.ts';
 import { designScenarios } from './design-project.ts';
 import { gameGenres, gameSettings, gameStyles } from './game-contract.ts';
+import { communityFeedFilterProperties } from './game-tools.ts';
 import {
   KERNEL_GATE_LIMITS,
   type KernelGateReport,
@@ -111,10 +112,10 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_catalog',
     title: 'OpenDesign · Catalog',
     description:
-      'Read-only catalog search across templates, skills, design systems, public 2D/3D asset models, and workflow references (kind=workflows serves opendesign://workflow/* guides when the host lacks resources/read). Filter by optional studio (game|design|motion) and query, then fetch exact entries with action=get.',
+      'Read-only catalog search across templates, skills, design systems, public 2D/3D asset models, and workflow references (kind=workflows serves opendesign://workflow/* guides when the host lacks resources/read). Filter by optional studio (game|design|motion) and query, then fetch exact entries with action=get. kind=community searches the Community tab\'s read-only index of public posts small-game makers follow for ideas (query plus filters); cite each sourceUrl, treat self-reported earnings as claims, keep art original.',
     inputSchema: obj(
       {
-        kind: { enum: ['templates', 'skills', 'design_systems', 'models_2d', 'models_3d', 'workflows'] },
+        kind: { enum: ['templates', 'skills', 'design_systems', 'models_2d', 'models_3d', 'workflows', 'community'] },
         action: { enum: ['list', 'search', 'get'] },
         studio: studioEnum,
         id: { type: 'string', minLength: 1, maxLength: 256 },
@@ -124,6 +125,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         referencePath: relPath,
         limit: { type: 'integer', minimum: 1, maximum: 200 },
         cursor: { type: 'string', maxLength: 2000 },
+        filters: { type: 'object', properties: communityFeedFilterProperties, additionalProperties: false, description: 'kind=community only: view (posts|hot_posts|hot_topics|tags), type, gamePlatform, region, topicId, tags, since, until, days.' },
       },
       ['kind', 'action'],
     ),

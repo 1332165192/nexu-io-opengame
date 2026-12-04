@@ -148,6 +148,9 @@ test('hasOriginalRemakeIntent routes commercial/IP/de-templating requests away f
     '这个模板直接用算不算侵权？',
     '去模板化，不商用，但我要避免侵权',
     '不商用，帮我去模板化避免版权风险',
+    '去模板化，不需要软著',
+    '不需要软著，直接去模板化',
+    '不要软著，帮我原创重制',
     'Clean-room original remake for commercial release on WeChat',
     'Help me de-template this game so it is copyright-safe',
   ]) {

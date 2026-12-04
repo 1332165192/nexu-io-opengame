@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Direct creation from the game leaderboards: a Remix or Create-original pick fills the composer and
-// auto-sends exactly once, with the picked template or genre applied and stale game attachments cleared.
+// Leaderboard actions: Remix stages the reference template with an editable prompt and focuses the
+// composer without auto-sending, while Create-original auto-sends once and clears stale attachments.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -10,8 +10,6 @@ import { I18nProvider } from '../i18n/I18n';
 import { ConversationStream } from './ConversationStream';
 
 vi.mock('../motion/tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
-
-type SendPayload = { text: string; hiddenInstructions?: string; contextTags?: { label: string }[] };
 
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
@@ -127,17 +125,30 @@ it('uses the composer model picker on the Game Studio landing and keeps a way to
   expect(container!.querySelector('.om-sa-stream-head [aria-label="Open sidebar"]')).toBeTruthy();
 });
 
-it('auto-sends a leaderboard Remix pick exactly once with the picked template attached and a rapid second pick ignored', async () => {
+it('stages a leaderboard Remix pick as a reference template with an editable prompt and focuses the composer without auto-sending', async () => {
   const harness = renderStream();
   await flush();
   await openLeaderboards();
 
   const remix = boardAction('market_trends');
   expect(remix?.getAttribute('data-action')).toBe('remix');
-  // A rapid double pick still queues exactly one direct-creation turn.
   await act(async () => {
     remix!.click();
-    remix!.click();
+  });
+  await flush();
+
+  // Clicking Remix must not auto-send; user confirms or edits before sending.
+  expect(harness.sends).toHaveLength(0);
+  const remixChip = container!.querySelector('.om-sa-composer-chips .om-sa-game-remix-chip');
+  expect(remixChip).toBeTruthy();
+  const editor = container!.querySelector<HTMLElement>('.om-sa-composer [contenteditable="true"]');
+  expect(editor?.textContent?.trim()).toMatch(/^Make a game based on .+\.$/);
+  expect(document.activeElement === editor || Boolean(editor?.contains(document.activeElement))).toBe(true);
+
+  const sendBtn = container!.querySelector<HTMLButtonElement>('.om-sa-send-btn');
+  expect(sendBtn?.disabled).toBe(false);
+  await act(async () => {
+    sendBtn!.click();
   });
   await flush();
 
@@ -146,10 +157,8 @@ it('auto-sends a leaderboard Remix pick exactly once with the picked template at
   const remixLabels = harness.sends[0].meta?.contextTags?.map(tag => tag.label) ?? [];
   const remixLabel = remixLabels.find(label => label.startsWith('Remix · '));
   expect(remixLabel).toBeTruthy();
-  // The picked template is attached and described in the turn instructions.
   expect(harness.sends[0].meta?.hiddenInstructions).toContain(`Template: ${remixLabel!.slice('Remix · '.length)}`);
 
-  // The submit is still pending here; the release only settles the in-flight turn.
   await act(async () => { harness.releaseSend(); });
   await flush();
 });
@@ -159,6 +168,11 @@ it('auto-sends a leaderboard Create-original pick exactly once while clearing pr
   const harness = renderStream([staleGame]);
   await flush();
   await openLeaderboards();
+
+  const oppTab = container!.querySelector<HTMLButtonElement>('[data-view-tab="opportunities"]');
+  expect(oppTab).toBeTruthy();
+  await act(async () => { oppTab!.click(); });
+  await flush();
 
   const createOriginal = boardAction('opportunities');
   expect(createOriginal?.getAttribute('title')).toMatch(/^Create a game: /);
