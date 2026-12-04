@@ -88,6 +88,8 @@ const MIME_BY_EXT: Record<string, string> = {
 const UNPACKED_RASTER_MIN_BYTES = 256 * 1024;
 const DYNAMIC_RASTER_EXT_RE = /(?:\+\s*['"`]\.(?:png|jpe?g)['"`]|\$\{[^}]+\}\.(?:png|jpe?g)\b)/i;
 const TEXT_CORPUS_RE = /\.(?:html?|css|m?js|cjs|json|svg|webmanifest)$/i;
+const EXTRA_REWRITABLE_TEXT_RE = /\.(?:atlas|plist|xml|txt|tmx|tsx|fnt|scml|ya?ml|toml|ini|cfg|csv|md|glsl|vert|frag|wgsl)$/i;
+const MEDIA_BINARY_EXT_RE = /\.(?:png|jpe?g|webp|gif|avif|ico|mp3|wav|ogg|m4a|mp4|webm|woff2?|ttf|otf|glb|gltf)$/i;
 const DEAD_ARTIFACT_RE = /(?:^|\/)(?:thumbs\.db|desktop\.ini)$|\.(?:map|d\.ts|bak|orig)$/i;
 const ROOT_DOC_ARTIFACT_RE = /^(?:readme|license|changelog)(?:\.[^/]+)?$/i;
 const ROOT_COVER_RE = /^cover\.(?:webp|png|jpe?g)$/i;
@@ -545,12 +547,17 @@ async function compressUnpackedRastersToWebp(
   entryPath: string,
 ): Promise<number> {
   const textEntries: Array<[string, string]> = [];
+  const unrewritableFiles: Array<[string, Buffer]> = [];
   for (const [relPath, buf] of fileMap.entries()) {
-    if (!TEXT_CORPUS_RE.test(relPath) || buf.length > 2 * 1024 * 1024) continue;
-    const text = buf.toString('utf8');
-    // Skip renaming unpacked local images if code dynamically synthesizes `.png`/`.jpg` extensions.
-    if (DYNAMIC_RASTER_EXT_RE.test(text)) return 0;
-    textEntries.push([relPath, text]);
+    const isRewritableText = (TEXT_CORPUS_RE.test(relPath) || EXTRA_REWRITABLE_TEXT_RE.test(relPath)) && !buf.includes(0);
+    if (isRewritableText) {
+      const text = buf.toString('utf8');
+      // Skip renaming unpacked local images if code dynamically synthesizes `.png`/`.jpg` extensions.
+      if (DYNAMIC_RASTER_EXT_RE.test(text)) return 0;
+      textEntries.push([relPath, text]);
+    } else if (!MEDIA_BINARY_EXT_RE.test(relPath)) {
+      unrewritableFiles.push([relPath, buf]);
+    }
   }
   const refPatternFor = (relPath: string): RegExp => {
     const escaped = relPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -565,7 +572,11 @@ async function compressUnpackedRastersToWebp(
       if (buf.length < UNPACKED_RASTER_MIN_BYTES) return false;
       const webpPath = relPath.replace(/\.(?:png|jpe?g)$/i, '.webp');
       if (fileMap.has(webpPath)) return false;
-      return refPatternFor(relPath).test(corpus);
+      if (!refPatternFor(relPath).test(corpus)) return false;
+      // Never rename a raster if any non-text / binary bundle file embeds its raw path bytes.
+      const pathBytes = Buffer.from(relPath, 'utf8');
+      if (unrewritableFiles.some(([, otherBuf]) => otherBuf.includes(pathBytes))) return false;
+      return true;
     })
     .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
 

@@ -572,10 +572,16 @@ test('2D game cloud bundle compresses transparent RGBA PNG sprites to WebP witho
     const paddedLargeJpeg = largeJpeg.length >= 260 * 1024 ? largeJpeg : Buffer.concat([largeJpeg, Buffer.alloc(260 * 1024 - largeJpeg.length)]);
     await writeFile(path.join(gameDir, 'assets', 'dup.png'), largeRgbaPng);
     await writeFile(path.join(gameDir, 'assets', 'dup.jpg'), paddedLargeJpeg);
+    await writeFile(path.join(gameDir, 'assets', 'bin-ref.png'), largeRgbaPng);
     await writeFile(path.join(gameDir, 'assets', 'cover.png'), largeRgbaPng);
+    // >2 MiB script + .atlas text file sharing assets/local-hero.png with index.html, plus a binary file referencing assets/bin-ref.png.
+    const oversizedScript = `const HERO="assets/local-hero.png";const PAD="${'x'.repeat(2_150_000)}";console.log(HERO,PAD.length);\n`;
+    await writeFile(path.join(gameDir, 'game.min.js'), oversizedScript);
+    await writeFile(path.join(gameDir, 'assets', 'sprites.atlas'), 'assets/local-hero.png\nsize: 512,512\n');
+    await writeFile(path.join(gameDir, 'assets', 'meta.bin'), Buffer.concat([Buffer.from([0, 1, 2, 0]), Buffer.from('assets/bin-ref.png', 'utf8'), Buffer.from([0])]));
     await writeFile(
       path.join(gameDir, 'index.html'),
-      `<!doctype html><html><body><img src="${mediaUrl}"><img src="./assets/local-hero.png"><img src=assets/unquoted.png><img srcset="assets/srcset-a.png,assets/srcset-b.png 2x"><img src="assets/dup.png"><img src="assets/dup.jpg"><canvas></canvas></body></html>`,
+      `<!doctype html><html><body><img src="${mediaUrl}"><img src="./assets/local-hero.png"><img src=assets/unquoted.png><img srcset="assets/srcset-a.png,assets/srcset-b.png 2x"><img src="assets/dup.png"><img src="assets/dup.jpg"><img src="assets/bin-ref.png"><script src="./game.min.js"></script><canvas></canvas></body></html>`,
     );
 
     const bundle = await buildPublishBundle({
@@ -587,7 +593,7 @@ test('2D game cloud bundle compresses transparent RGBA PNG sprites to WebP witho
     });
 
     assert.ok((bundle.optimization?.optimizedMediaCount ?? 0) >= 5, `expected >= 5 compressed rasters, got ${JSON.stringify(bundle.optimization)}`);
-    assert.ok(bundle.totalBytes < largeRgbaPng.length * 2, `expected compressed bundle (${bundle.totalBytes}) well below raw PNGs`);
+    assert.ok(bundle.totalBytes < oversizedScript.length + largeRgbaPng.length * 3, `expected compressed bundle (${bundle.totalBytes}) well below raw PNGs`);
 
     const sharedWebp = bundle.files.find(f => f.file === `_shared-assets/${asset.id}-${asset.currentVersionId}.webp`);
     assert.ok(sharedWebp, 'shared transparent PNG sprite must transcode to .webp without cwebp');
@@ -611,6 +617,21 @@ test('2D game cloud bundle compresses transparent RGBA PNG sprites to WebP witho
     assert.ok(html.includes('src=assets/unquoted.webp'));
     assert.ok(html.includes('assets/srcset-a.webp,assets/srcset-b.webp 2x'));
     assert.ok(html.includes(`_shared-assets/${asset.id}-${asset.currentVersionId}.webp`));
+
+    // >2 MiB script and .atlas text files sharing assets/local-hero.png must also be rewritten cleanly.
+    const bundledScriptFile = bundle.files.find(f => f.file === 'game.min.js')!;
+    assert.ok(bundledScriptFile.data.length > 2 * 1024 * 1024, 'expected >2 MiB script fixture in final bundle');
+    const bundledScriptText = bundledScriptFile.data.toString('utf8');
+    assert.ok(bundledScriptText.includes('assets/local-hero.webp'));
+    assert.ok(!bundledScriptText.includes('assets/local-hero.png'));
+    const bundledAtlasText = bundle.files.find(f => f.file === 'assets/sprites.atlas')!.data.toString('utf8');
+    assert.ok(bundledAtlasText.includes('assets/local-hero.webp'));
+    assert.ok(!bundledAtlasText.includes('assets/local-hero.png'));
+
+    // Raster referenced by an unrewritable binary file must NOT be renamed so binary refs never 404.
+    assert.ok(fileSet.has('assets/bin-ref.png'), 'binary-referenced raster must remain .png');
+    assert.ok(!fileSet.has('assets/bin-ref.webp'), 'binary-referenced raster must not rename to .webp');
+    assert.ok(html.includes('assets/bin-ref.png'));
 
     // Sibling collision (`dup.png` + `dup.jpg`): exactly one renames to `dup.webp`, the other stays intact with matching HTML ref.
     assert.ok(fileSet.has('assets/dup.webp'), 'one sibling must transcode to assets/dup.webp');
