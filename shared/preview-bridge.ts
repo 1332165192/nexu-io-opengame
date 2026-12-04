@@ -514,8 +514,14 @@ export function buildViewportGuardScript(): string {
     }
   }
 
-  origAdd('resize', function() {
-    if (!replaying) noteViewportChange(false);
+  origAdd('resize', function(event) {
+    if (!replaying) {
+      var sz = readSize();
+      noteViewportChange(false);
+      if (!(sz[0] > 0 && sz[1] > 0) && event && typeof event.stopImmediatePropagation === 'function') {
+        event.stopImmediatePropagation();
+      }
+    }
   }, true);
 
   window.addEventListener = function(type, listener, options) {

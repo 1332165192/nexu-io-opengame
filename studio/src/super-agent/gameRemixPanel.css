@@ -809,3 +809,16 @@ div.om-remix-skins-note .om-remix-link { margin-top: 0; margin-left: auto; }
 }
 /* Out of the feed's own container its short-window rules no longer apply, so a short window scrolls the rail. */
 .om-remix-rail-slot > .om-gf-rail { align-self: flex-start; height: auto; min-height: 100%; }
+
+/* Stack the remix drawer below the preview whenever the split viewer pane is too narrow to keep both legible. */
+@container sa-viewer (max-width: 820px) {
+  .om-remix-layout { flex-direction: column; }
+  .om-remix-stage { flex: 1 1 64%; min-height: 360px; }
+  .om-remix-panel {
+    flex: 0 0 auto;
+    width: 100%;
+    max-height: 36%;
+    border-inline-start: 0;
+    border-top: 1px solid var(--motion-border);
+  }
+}
