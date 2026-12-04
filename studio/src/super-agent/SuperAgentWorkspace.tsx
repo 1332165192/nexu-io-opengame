@@ -43,6 +43,7 @@ import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { RouteSurfaceFallback } from '../motion/RouteSurfaceFallback';
 import { DesktopWindowControls } from '../motion/AppSidebar';
+import { PricingEntry } from '../motion/PricingEntry';
 import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { useDesktopChrome } from '../utils/platformHost';
 import { consumeSuperAgentHandoff, holdSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
@@ -3104,16 +3105,23 @@ export function SuperAgentWorkspace({
   }, [setPromoBannerCollapsed]);
   const desktopChrome = useDesktopChrome();
   const hasCustomWindowControls = Boolean(desktopChrome?.customWindowControls);
-  // Pricing belongs strictly to the center pane and hides during split/expanded viewer or active top promo banner.
-  // Account avatar, Discord, and GitHub stay owned by the left AppSidebar and never migrate into the right preview pane.
-  const showStreamHeaderPricing = !viewerOpen;
+  // Keep Pricing and the account avatar anchored in the center conversation header
+  // (whether the sidebar is open or collapsed, and in split view), moving them to the
+  // right viewer header only when the viewer is fullscreen-expanded and hides the stream.
+  const showStreamHeaderPricing = false;
   const promoBannerMounted = Boolean(workspaceChrome?.promoBannerVisible);
-  const streamGlobalTrailing = sidebarCollapsed && !viewerExpanded && hasCustomWindowControls
-    ? <DesktopWindowControls />
-    : null;
-  const viewerGlobalTrailing = viewerOpen && viewerExpanded && sidebarCollapsed && hasCustomWindowControls
-    ? <DesktopWindowControls />
-    : null;
+  const showInlinePricing = !pricingInWorkspaceHeader;
+  const headerAccountMenu = workspaceChrome?.headerAccountMenu ?? null;
+  const headerAccountAndPricing = (showInlinePricing || headerAccountMenu || (sidebarCollapsed && hasCustomWindowControls)) ? (
+    <div className="om-app-inline-nav-trailing">
+      {showInlinePricing && <PricingEntry trackingPage="creative_studio" layout="sidebar" />}
+      {headerAccountMenu}
+      {sidebarCollapsed && hasCustomWindowControls && <DesktopWindowControls />}
+    </div>
+  ) : null;
+  const viewerOwnsTopRight = viewerOpen && viewerExpanded;
+  const streamGlobalTrailing = !viewerOwnsTopRight ? headerAccountAndPricing : null;
+  const viewerGlobalTrailing = viewerOwnsTopRight ? headerAccountAndPricing : null;
 
   return (
     <div

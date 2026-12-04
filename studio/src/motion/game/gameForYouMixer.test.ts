@@ -92,4 +92,157 @@ describe('game-for-you-mixer (X-algorithm pipeline)', () => {
       'community_post',
     ]);
   });
+
+  it('deduplicates unrenamed remixes and identical titles while keeping custom-named remixes and distinct originals', () => {
+    const signals = hydrateForYouSignals({ now: Date.parse('2026-12-04T00:00:00Z') });
+    const dupPool: ForYouGameCandidate[] = [
+      {
+        id: 'mine-big-hero-1',
+        title: 'Big Hero Squad',
+        remixOf: 'tpl-big-hero',
+        status: 'published',
+        genre: 'shooter',
+        plays: 10,
+        likes: 2,
+        source: 'mine',
+        creatorKey: 'tom',
+        createdAt: '2026-12-03T00:00:00Z',
+        updatedAt: '2026-12-03T00:00:00Z',
+      },
+      {
+        id: 'mine-big-hero-2',
+        title: 'Big Hero Squad',
+        remixOf: 'tpl-big-hero',
+        status: 'ready',
+        genre: 'shooter',
+        plays: 12,
+        likes: 3,
+        source: 'mine',
+        creatorKey: 'tom',
+        createdAt: '2026-12-03T12:00:00Z',
+        updatedAt: '2026-12-03T12:00:00Z',
+      },
+      {
+        id: 'tpl-big-hero',
+        title: 'Big Hero Squad',
+        genre: 'shooter',
+        plays: 900,
+        likes: 80,
+        source: 'template',
+        creatorKey: '@creator',
+        createdAt: '2026-11-20T00:00:00Z',
+      },
+      {
+        id: 'mine-stack-old',
+        title: 'Stack the Moon',
+        status: 'ready',
+        genre: 'casual',
+        plays: 5,
+        likes: 1,
+        source: 'mine',
+        creatorKey: 'tom',
+        createdAt: '2026-12-01T00:00:00Z',
+        updatedAt: '2026-12-01T00:00:00Z',
+      },
+      {
+        id: 'mine-stack-new',
+        title: 'Stack the Moon',
+        status: 'published',
+        genre: 'casual',
+        plays: 25,
+        likes: 4,
+        source: 'mine',
+        creatorKey: 'tom',
+        createdAt: '2026-12-02T00:00:00Z',
+        updatedAt: '2026-12-03T00:00:00Z',
+      },
+      {
+        id: 'mine-renamed-remix',
+        title: 'Neon Hero Remastered',
+        titleCustomized: true,
+        remixOf: 'tpl-big-hero',
+        status: 'published',
+        genre: 'shooter',
+        plays: 40,
+        likes: 6,
+        source: 'mine',
+        creatorKey: 'tom',
+        createdAt: '2026-12-03T10:00:00Z',
+        updatedAt: '2026-12-03T10:00:00Z',
+      },
+      {
+        id: 'tpl-localized-origin',
+        title: 'Coffee Latte Art',
+        displayTitle: '一键拉花',
+        genre: 'casual',
+        plays: 600,
+        likes: 50,
+        source: 'template',
+        creatorKey: '@barista',
+        createdAt: '2026-11-22T00:00:00Z',
+      },
+      {
+        id: 'mine-localized-dup',
+        title: '一键拉花',
+        displayTitle: '一键拉花',
+        status: 'published',
+        genre: 'casual',
+        plays: 5,
+        likes: 1,
+        source: 'mine',
+        creatorKey: 'tom',
+        createdAt: '2026-12-03T11:00:00Z',
+        updatedAt: '2026-12-03T11:00:00Z',
+      },
+    ];
+
+    const ranked = scoreAndRankGames(dupPool, signals);
+    expect(ranked.map(entry => entry.item.id)).toEqual([
+      'tpl-big-hero',
+      'tpl-localized-origin',
+      'mine-renamed-remix',
+      'mine-stack-new',
+    ]);
+  });
+
+  it('diversifies posts across community prefixes and topics and emits multiple opportunity strips for large pools', () => {
+    const signals = hydrateForYouSignals({ now: Date.parse('2026-12-04T00:00:00Z') });
+    const clusteredPosts: ForYouPostCandidate[] = [
+      { id: 'r1', type: 'earnings', sourceName: 'Reddit r/IndieDev · u/UserA', region: 'us', gamePlatform: 'steam', topicId: 'steam-launch', publishedAt: '2026-12-03', signal: 'hot', heat: 950 },
+      { id: 'r2', type: 'earnings', sourceName: 'Reddit r/IndieDev · u/UserB', region: 'us', gamePlatform: 'steam', topicId: 'steam-launch', publishedAt: '2026-12-03', signal: 'hot', heat: 940 },
+      { id: 'r3', type: 'earnings', sourceName: 'Reddit r/IndieDev · u/UserC', region: 'us', gamePlatform: 'steam', topicId: 'steam-launch', publishedAt: '2026-12-03', signal: 'hot', heat: 930 },
+      { id: 'w1', type: 'platform', sourceName: 'WeChat Official', region: 'cn', gamePlatform: 'wechat', topicId: 'wechat-policy', publishedAt: '2026-12-02', signal: 'official', heat: 700 },
+      { id: 'b1', type: 'howto', sourceName: 'GameMaker Blog', region: 'global', gamePlatform: 'html5', topicId: 'ai-policy', publishedAt: '2026-12-01', signal: 'evergreen', heat: 680 },
+    ];
+
+    const rankedPosts = scoreAndRankPosts(clusteredPosts, signals);
+    const topThreeCommunities = rankedPosts.slice(0, 3).map(entry => entry.item.sourceName.split(' · ')[0]);
+    expect(new Set(topThreeCommunities).size).toBe(3);
+
+    const manyGames = Array.from({ length: 25 }, (_, i) => ({
+      ...games[i % games.length],
+      id: `g-${i}`,
+      title: `Unique Game ${i}`,
+    }));
+    const manyOpps: ForYouOpportunityCandidate[] = Array.from({ length: 7 }, (_, i) => ({
+      ...opps[i % opps.length],
+      mechanicId: `mech-${i}`,
+    }));
+
+    const allStream = blendForYouStream({
+      games: scoreAndRankGames(manyGames, signals),
+      posts: rankedPosts,
+      opportunities: scoreAndRankOpportunities(manyOpps, signals),
+      filterMode: 'all',
+    });
+    expect(allStream.filter(b => b.kind === 'opportunities_strip').length).toBeGreaterThan(1);
+
+    const gamesOnlyStream = blendForYouStream({
+      games: scoreAndRankGames(manyGames, signals),
+      posts: rankedPosts,
+      opportunities: scoreAndRankOpportunities(manyOpps, signals),
+      filterMode: 'games',
+    });
+    expect(gamesOnlyStream.map(b => (b.kind === 'games_row' ? b.items.length : 0))).toEqual([12, 12, 1]);
+  });
 });

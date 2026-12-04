@@ -3000,6 +3000,7 @@ export function ModeResourceShowcase({
                   onKeyDown={event => {
                     if (event.key === 'Escape' && !event.nativeEvent.isComposing && !gameSearchComposingRef.current) {
                       event.preventDefault();
+                      event.stopPropagation();
                       if (gameQuery) {
                         commitGameQuery('');
                       } else {
@@ -3066,22 +3067,6 @@ export function ModeResourceShowcase({
                   <RemixIcon name="filter-3-line" size={14} />
                   <span>{t('Match persona', undefined, 'game for you')}</span>
                 </Button>
-              )}
-              {onSurpriseMe && (
-                <Tooltip label={t('Play a random game')}>
-                  <Button
-                    variant="plain"
-                    type="button"
-                    className="om-sa-game-bar-surprise"
-                    aria-label={t('Play a random game')}
-                    onPointerEnter={() => onPreloadGameFeed?.()}
-                    onFocus={() => onPreloadGameFeed?.()}
-                    onClick={() => onSurpriseMe()}
-                  >
-                    <RemixIcon name="sparkling-fill" size={14} />
-                    <span>{t('Play a random game')}</span>
-                  </Button>
-                </Tooltip>
               )}
             </div>
           ) : (

@@ -1,7 +1,7 @@
 /* Community tab: a single-column feed of posts with their pictures beside a rail that holds the boards and the
    communities (game platforms) a reader can open and follow. Surfaces are borderless tonal fills; each control
    owns its own hover. Below 960px of pane width the rail moves above the feed. */
-.om-game-community { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--motion-space-14); min-width: 0; margin-block-start: var(--motion-space-4); container-type: inline-size; }
+.om-game-community { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--motion-space-14); min-width: 0; margin-block-start: var(--motion-space-4); container-type: inline-size; overflow-anchor: none; }
 
 .om-game-community-avatar { display: inline-grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; overflow: hidden; border-radius: var(--motion-radius-md);
   background: var(--motion-inset); color: var(--motion-muted); font-size: var(--motion-text-sm); font-weight: var(--motion-weight-bold); line-height: 1; }
@@ -10,7 +10,7 @@
 
 .om-game-community-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; gap: var(--motion-space-16); min-width: 0; }
 .om-game-community-main { display: grid; gap: var(--motion-space-12); min-width: 0; }
-.om-game-community-rail { display: grid; gap: var(--motion-space-12); min-width: 0; position: sticky; top: var(--community-rail-top, var(--motion-space-64)); }
+.om-game-community-rail { display: grid; gap: var(--motion-space-12); min-width: 0; position: sticky; top: var(--community-rail-top, var(--motion-space-64)); overflow-anchor: none; }
 
 .om-game-community-toolbar { display: flex; align-items: flex-start; gap: var(--motion-space-10); min-width: 0; }
 .om-game-community-chips { display: flex; flex: 1; flex-wrap: wrap; gap: var(--motion-space-8); min-width: 0; }

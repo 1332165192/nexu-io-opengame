@@ -339,4 +339,129 @@ describe('GameForYouHub', () => {
     expect(container.querySelector('[data-testid="for-you-plan-chip"]')).toBeNull();
     expect(container.textContent).not.toContain('$0.10');
   });
+
+  it('unlocks full catalog beyond 12 games, deduplicates unrenamed remixes, and loads more blocks on scroll intersection', async () => {
+    const templatePool: GameCard[] = Array.from({ length: 24 }, (_, idx) => ({
+      ...sampleGames[0],
+      id: `tpl-full-${idx}`,
+      title: `Arcade Discovery ${idx}`,
+      genre: (['casual', 'shooter', 'racing', 'platformer', 'horror', 'strategy'] as const)[idx % 6],
+      plays: 1000 - idx * 10,
+      likes: 80 - idx,
+      createdAt: `2026-11-${String(1 + (idx % 28)).padStart(2, '0')}T00:00:00Z`,
+    }));
+    const duplicateRemixAndOriginal: GameCard[] = [
+      {
+        ...templatePool[0],
+        id: 'mine-dup-remix-1',
+        source: 'mine',
+        remixOf: templatePool[0].id,
+        status: 'published',
+        createdAt: '2026-12-03T00:00:00Z',
+        updatedAt: '2026-12-03T00:00:00Z',
+      },
+      {
+        ...sampleGames[0],
+        id: 'mine-unique-original',
+        title: 'Unique Homemade Game',
+        source: 'mine',
+        remixOf: null,
+        status: 'published',
+        createdAt: '2026-12-03T00:00:00Z',
+        updatedAt: '2026-12-03T00:00:00Z',
+      },
+    ];
+
+    const observedSentinels = new Map<Element, IntersectionObserverCallback>();
+    const originalIO = globalThis.IntersectionObserver;
+    class MultiIntersectionObserver {
+      private cb: IntersectionObserverCallback;
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb;
+      }
+      observe(target: Element) {
+        observedSentinels.set(target, this.cb);
+      }
+      unobserve(target: Element) {
+        observedSentinels.delete(target);
+      }
+      disconnect() {}
+      takeRecords() { return []; }
+    }
+    globalThis.IntersectionObserver = MultiIntersectionObserver as unknown as typeof IntersectionObserver;
+
+    try {
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameForYouHub
+              active
+              games={templatePool}
+              myGames={duplicateRemixAndOriginal}
+              persona={{
+                ...defaultGamePersona('Explorer'),
+                genres: ['casual'],
+                regions: ['global'],
+                audiences: ['casual'],
+                onboardingCompletedAt: '2026-12-01T00:00:00Z',
+              }}
+              personaConfigured
+              actions={[]}
+              notInterestedIds={new Set()}
+              signedIn
+              getGameTitle={g => g.title}
+              onOpenOnboarding={vi.fn()}
+              onOpenProfile={vi.fn()}
+              onUpgradeMax={vi.fn()}
+              onPlayGame={vi.fn()}
+              onRemixGame={vi.fn()}
+              onShareGame={vi.fn()}
+              onFillPrompt={vi.fn()}
+              onNavigateTab={vi.fn()}
+            />
+          </I18nProvider>,
+        );
+      });
+
+      // Unrenamed remix copy is collapsed into its template; unique local game stays eligible.
+      expect(container.querySelector('[data-fy-game="mine-dup-remix-1"]')).toBeNull();
+      const initialGameCount = container.querySelectorAll('[data-fy-game]').length;
+      expect(initialGameCount).toBeGreaterThan(12);
+
+      // Intersecting the bottom sentinel appends additional games & posts beyond the initial page.
+      for (let round = 0; round < 3; round += 1) {
+        const sentinel = container.querySelector('[data-fy-load-more]');
+        if (!sentinel) break;
+        const cb = observedSentinels.get(sentinel);
+        await act(async () => {
+          cb?.(
+            [{ target: sentinel, isIntersecting: true } as IntersectionObserverEntry],
+            {} as IntersectionObserver,
+          );
+        });
+      }
+      expect(container.querySelectorAll('[data-fy-game]').length).toBe(25);
+      expect(container.querySelector('[data-fy-game="mine-unique-original"]')).not.toBeNull();
+
+      // Switching to Playable games resets pagination and loads all 25 games in two batches.
+      const gamesChip = [...container.querySelectorAll('.om-fy-mode-chip')].find(b =>
+        b.textContent?.includes('Playable games'),
+      ) as HTMLButtonElement;
+      await act(async () => {
+        gamesChip.click();
+      });
+      expect(container.querySelectorAll('[data-fy-game]').length).toBe(24);
+      const gamesSentinel = container.querySelector('[data-fy-load-more]')!;
+      expect(gamesSentinel).not.toBeNull();
+      await act(async () => {
+        observedSentinels.get(gamesSentinel)?.(
+          [{ target: gamesSentinel, isIntersecting: true } as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      });
+      expect(container.querySelectorAll('[data-fy-game]').length).toBe(25);
+    } finally {
+      globalThis.IntersectionObserver = originalIO;
+    }
+  });
 });

@@ -56,7 +56,7 @@ import { GameCommunityReactions } from './GameCommunityReactions';
 import { recordGameForYouAction } from './gamePersonaStore';
 import { communityServerLikes, loadCommunityServer, saveLike, useCommunityServer } from './gameCommunityServer';
 import { useCommunityText } from './gameCommunityText';
-import { useStickyRailTop } from './useStickyRailTop';
+import { findScrollContainer, useStickyRailTop } from './useStickyRailTop';
 import './gameCommunityFeed.css';
 
 const typeCopy: Record<CommunityFeedType, { label: string; icon: string }> = {
@@ -262,17 +262,20 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
     }
   };
 
-  // The next page loads by itself a little before the reader reaches the end of the list.
+  // The next page loads well before the reader reaches the end of the list so the sticky rail never bounces off the grid bottom.
   const hasMore = items.length > visibleCount;
   useEffect(() => {
     const node = moreRef.current;
     if (!node || !hasMore || typeof IntersectionObserver === 'undefined') return;
+    const scrollContainer = findScrollContainer(node);
+    const viewportHeight = scrollContainer?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 800);
+    const prefetchMargin = Math.max(1200, Math.round(viewportHeight * 2));
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) {
         setVisibleCount(count => count + PAGE_SIZE);
         reportCommunityShowMore();
       }
-    }, { rootMargin: '600px 0px' });
+    }, { root: scrollContainer, rootMargin: `${prefetchMargin}px 0px` });
     observer.observe(node);
     return () => observer.disconnect();
   // The list unmounts while a post is open, so the observer is rebound to the new sentinel when it returns.

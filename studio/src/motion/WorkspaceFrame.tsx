@@ -31,7 +31,7 @@ import { exportDesktopDiagnosticBundle, getDesktopBridge, openExternalUrl } from
 import { discord, feishu } from './CommunityLink';
 import { GITHUB_REPOSITORY } from './githubRepository';
 import { trackMotion } from './tracking';
-import { WorkspaceUtilityActions } from './ApplicationChrome';
+import { ApplicationAccountMenu, WorkspaceUtilityActions } from './ApplicationChrome';
 import { AppCollapsedNavLeading, AppCollapsedNavTrailing, AppCollapsedTopBar, AppSidebar, DesktopWindowControls, preloadSidebarFlyoutMenus, type AppNavigationProps } from './AppSidebar';
 import { AgentTasksProvider } from '../super-agent/AgentTasksContext';
 import { PromoBannerSlot } from './PromoBannerSlot';
@@ -850,15 +850,24 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       onNotify={appNavProps.onNotify}
     />
   ) : null;
+  const headerAccountMenu = !hostChrome && isInlineChromeHeader ? (
+    <ApplicationAccountMenu
+      variant="header"
+      settings={appNavProps.settings}
+      openSettings={appNavProps.openSettings}
+      trackingPage={isAgentOwnedHeader ? 'creative_studio' : appNavProps.trackingPage}
+    />
+  ) : null;
   const chromeValue: WorkspaceChrome = useMemo(() => ({
     ...value,
     openCreatorProfile: () => openSettings('profile'),
     appSidebarCollapsed: sidebarCollapsed,
     collapsedNavLeading: inlineCollapsedNavLeading,
     collapsedNavTrailing: inlineCollapsedNavTrailing,
+    headerAccountMenu,
     promoBannerVisible: bfBannerVisible,
     setPromoBannerCollapsed,
-  }), [value, openSettings, sidebarCollapsed, inlineCollapsedNavLeading, inlineCollapsedNavTrailing, bfBannerVisible]);
+  }), [value, openSettings, sidebarCollapsed, inlineCollapsedNavLeading, inlineCollapsedNavTrailing, headerAccountMenu, bfBannerVisible]);
 
   return <AgentTasksProvider activeChatId={page.superAgent ? page.superAgentChat : null}>
     <WorkspaceChromeContext.Provider value={chromeValue}>

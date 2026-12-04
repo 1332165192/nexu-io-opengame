@@ -76,6 +76,18 @@ const PERSONA_AUDIENCE_LABELS: Record<GameCreatorPersona['audiences'][number], s
   monetize: 'Ad & revenue focused',
 };
 
+const INITIAL_VISIBLE_BLOCKS: Record<ForYouFeedFilterMode, number> = {
+  all: 12,
+  games: 2,
+  community: 12,
+};
+
+const PAGE_VISIBLE_BLOCKS: Record<ForYouFeedFilterMode, number> = {
+  all: 9,
+  games: 2,
+  community: 12,
+};
+
 const POST_TYPE_BADGES: Record<CommunityFeedItem['type'], { label: string; icon: 'money-cny-circle-fill' | 'gamepad-fill' | 'book-open-fill' | 'fire-line' }> = {
   earnings: { label: 'Who earned what', icon: 'money-cny-circle-fill' },
   platform: { label: 'Platform programs', icon: 'gamepad-fill' },
@@ -139,10 +151,12 @@ export function GameForYouHub({
   }, []);
 
   const [filterMode, setFilterMode] = useState<ForYouFeedFilterMode>('all');
+  const [visibleBlockCount, setVisibleBlockCount] = useState(() => INITIAL_VISIBLE_BLOCKS.all);
   const [promptSeed, setPromptSeed] = useState(0);
   const [openPostId, setOpenPostId] = useState<string | null>(null);
   const [likedPosts, setLikedPosts] = useState(() => readLikedCommunityItems());
   const quickRailRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const [quickRailOverflow, setQuickRailOverflow] = useState<{ start: boolean; end: boolean }>({
     start: false,
     end: false,
@@ -200,16 +214,21 @@ export function GameForYouHub({
     });
   }, [persona, personaConfigured, actions]);
 
+  const getGameTitleRef = useRef(getGameTitle);
+  getGameTitleRef.current = getGameTitle;
+
   const rankedGames = useMemo(() => {
-    const pool = [...myGames, ...games, ...(externalGames ?? [])];
+    const readyMineGames = myGames.filter(game => game.status === 'ready' || game.status === 'published');
+    const pool = [...readyMineGames, ...games, ...(externalGames ?? [])];
     return scoreAndRankGames(
       pool.map(game => ({
         ...game,
+        displayTitle: getGameTitleRef.current(game),
         creatorKey: game.source === 'mine' ? persona.displayName : leaderboardAuthor(game).handle,
       })),
       signals,
     );
-  }, [myGames, games, externalGames, persona.displayName, signals]);
+  }, [myGames, games, externalGames, persona.displayName, signals, locale]);
 
   const liveCommunityItems = useMemo(() => communityItems(), [communityServer.version]);
 
@@ -229,24 +248,50 @@ export function GameForYouHub({
   const streamBlocks = useMemo(
     () =>
       blendForYouStream({
-        games: rankedGames.slice(0, 12),
-        posts: rankedPosts.slice(0, 10),
+        games: rankedGames,
+        posts: rankedPosts,
         opportunities: rankedOpportunities,
         filterMode,
       }),
     [rankedGames, rankedPosts, rankedOpportunities, filterMode],
   );
 
+  const visibleBlocks = useMemo(
+    () => streamBlocks.slice(0, visibleBlockCount),
+    [streamBlocks, visibleBlockCount],
+  );
+  const hasMoreBlocks = visibleBlockCount < streamBlocks.length;
+
   const openPostItem = useMemo(
     () => (openPostId ? liveCommunityItems.find(item => item.id === openPostId) ?? null : null),
     [openPostId, liveCommunityItems],
   );
+
+  // Register the scroll sentinel observer before card-preview observation so tests mocking
+  // IntersectionObserver with a single latest-callback slot continue observing card visibility.
+  useEffect(() => {
+    const node = loadMoreRef.current;
+    if (!active || !node || !hasMoreBlocks || openPostItem || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      entries => {
+        if (entries.some(entry => entry.target === node && entry.isIntersecting)) {
+          setVisibleBlockCount(count =>
+            Math.min(streamBlocks.length, count + PAGE_VISIBLE_BLOCKS[filterMode]),
+          );
+        }
+      },
+      { rootMargin: '800px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [active, hasMoreBlocks, visibleBlockCount, filterMode, openPostItem, streamBlocks.length]);
+
   const hubRef = useRef<HTMLElement>(null);
   const previewsActive = active && !openPostItem;
   const { activePreviewSet, pointerHandlers: previewPointerHandlers } = useGameCardPreviews({
     containerRef: hubRef,
     active: previewsActive,
-    observeKey: streamBlocks,
+    observeKey: visibleBlocks,
   });
 
   const effectiveAccount = account ?? (accountPlan
@@ -654,7 +699,10 @@ export function GameForYouHub({
               type="button"
               aria-pressed={filterMode === chip.id}
               className="om-fy-mode-chip"
-              onClick={() => setFilterMode(chip.id)}
+              onClick={() => {
+                setFilterMode(chip.id);
+                setVisibleBlockCount(INITIAL_VISIBLE_BLOCKS[chip.id]);
+              }}
             >
               {t(chip.label)}
             </Button>
@@ -663,7 +711,7 @@ export function GameForYouHub({
       </div>
 
       {/* Blended X-Algorithm Stream */}
-      {streamBlocks.map(block => {
+      {visibleBlocks.map(block => {
         if (block.kind === 'games_row') {
           return (
             <section key={block.id} className="om-fy-section" aria-label={t('Recommended games & templates')}>
@@ -1127,6 +1175,25 @@ export function GameForYouHub({
           </article>
         );
       })}
+
+      {hasMoreBlocks && (
+        <div ref={loadMoreRef} className="om-fy-load-more" data-fy-load-more>
+          {typeof IntersectionObserver === 'undefined' && (
+            <Button
+              variant="plain"
+              type="button"
+              className="om-fy-btn-tonal"
+              onClick={() =>
+                setVisibleBlockCount(count =>
+                  Math.min(streamBlocks.length, count + PAGE_VISIBLE_BLOCKS[filterMode]),
+                )
+              }
+            >
+              {tComm('Show more ({count})', { count: streamBlocks.length - visibleBlocks.length })}
+            </Button>
+          )}
+        </div>
+      )}
 
       <StudioToastViewport {...toast} />
     </section>

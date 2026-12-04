@@ -75,4 +75,20 @@ describe('useStickyRailTop', () => {
     box.dispatchEvent(new Event('scroll'));
     expect(rail.style.getPropertyValue('--community-rail-top')).toBe('64px');
   });
+
+  it('ignores bottom overscroll rebound so the rail does not jitter when paginating near the bottom', async () => {
+    const { box, rail } = await mount(1200, 700);
+    Object.defineProperty(box, 'scrollHeight', { configurable: true, value: 2400 });
+    // maxScroll = 2400 - 700 = 1700; minTop = 700 - 1200 - 24 = -524
+    box.scrollTop = 1700;
+    box.dispatchEvent(new Event('scroll'));
+    expect(rail.style.getPropertyValue('--community-rail-top')).toBe('-524px');
+
+    // Rubber-band overscroll past maxScroll and rebound back to maxScroll must keep the rail pinned.
+    box.scrollTop = 1740;
+    box.dispatchEvent(new Event('scroll'));
+    box.scrollTop = 1700;
+    box.dispatchEvent(new Event('scroll'));
+    expect(rail.style.getPropertyValue('--community-rail-top')).toBe('-524px');
+  });
 });

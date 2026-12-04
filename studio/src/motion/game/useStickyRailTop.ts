@@ -3,7 +3,7 @@ import { useEffect, type RefObject } from 'react';
 const DEFAULT_TOP_OFFSET = 64;
 const DEFAULT_BOTTOM_GAP = 24;
 
-function findScrollContainer(node: HTMLElement): HTMLElement | null {
+export function findScrollContainer(node: HTMLElement): HTMLElement | null {
   let parent = node.parentElement;
   while (parent && parent !== document.documentElement) {
     const overflowY = getComputedStyle(parent).overflowY;
@@ -36,8 +36,16 @@ export function useStickyRailTop(
     if (!rail || typeof window === 'undefined') return;
 
     const scrollContainer = findScrollContainer(rail);
-    const readScrollTop = () => (scrollContainer ? scrollContainer.scrollTop : window.scrollY);
     const readViewportHeight = () => (scrollContainer ? scrollContainer.clientHeight : window.innerHeight);
+    const readScrollTop = () => {
+      const raw = scrollContainer ? scrollContainer.scrollTop : window.scrollY;
+      const scrollHeight = scrollContainer
+        ? scrollContainer.scrollHeight
+        : document.documentElement.scrollHeight;
+      const viewportHeight = readViewportHeight();
+      const maxScroll = scrollHeight > viewportHeight ? scrollHeight - viewportHeight : Number.POSITIVE_INFINITY;
+      return Math.min(maxScroll, Math.max(0, raw));
+    };
 
     let lastScrollTop = readScrollTop();
     let currentTop = topOffset;
@@ -76,6 +84,7 @@ export function useStickyRailTop(
     const onScroll = () => {
       const nextScrollTop = readScrollTop();
       const dy = nextScrollTop - lastScrollTop;
+      if (dy === 0) return;
       lastScrollTop = nextScrollTop;
       const range = bounds();
       if (!range) return;

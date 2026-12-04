@@ -1777,10 +1777,7 @@ function FullUserMessageBubble({
   const { t } = useI18n();
   const isLong = useMemo(() => isLongUserQuery(text), [text]);
   const lineCount = useMemo(() => text.trim().split(/\r?\n/).length, [text]);
-  const [pinnedOpen, setPinnedOpen] = useState(false);
-  const [hoverExpanded, setHoverExpanded] = useState(false);
-  const hoverTimerRef = useRef<number | null>(null);
-  const suppressHoverRef = useRef(false);
+  const [expanded, setExpanded] = useState(false);
 
   const hasInlineMentions = Boolean(segments?.some(seg => seg.type === 'mention'));
   const attachmentByKey = useMemo(() => {
@@ -1812,53 +1809,12 @@ function FullUserMessageBubble({
     });
   }, [hasInlineMentions, segments, text, attachmentByKey, onPreviewAttachment]);
 
-  useEffect(() => () => {
-    if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
-  }, []);
-
   if (!isLong) {
     return <div className="om-sa-user-bubble">{renderedContent}</div>;
   }
 
-  const expanded = pinnedOpen || hoverExpanded;
-
-  const clearHoverTimer = () => {
-    if (hoverTimerRef.current !== null) {
-      window.clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
-  };
-
-  const handleMouseEnter = () => {
-    if (pinnedOpen || hoverExpanded || suppressHoverRef.current) return;
-    clearHoverTimer();
-    hoverTimerRef.current = window.setTimeout(() => {
-      hoverTimerRef.current = null;
-      setHoverExpanded(true);
-    }, 240);
-  };
-
-  const handleMouseLeave = () => {
-    clearHoverTimer();
-    suppressHoverRef.current = false;
-    if (!pinnedOpen && hoverExpanded) {
-      setHoverExpanded(false);
-    }
-  };
-
-  const handleExpandClick = () => {
-    clearHoverTimer();
-    suppressHoverRef.current = false;
-    setPinnedOpen(true);
-    setHoverExpanded(false);
-  };
-
-  const handleCollapseClick = () => {
-    clearHoverTimer();
-    suppressHoverRef.current = true;
-    setPinnedOpen(false);
-    setHoverExpanded(false);
-  };
+  const handleExpandClick = () => setExpanded(true);
+  const handleCollapseClick = () => setExpanded(false);
 
   const metaHint = lineCount > 4
     ? t('{count} lines', { count: lineCount })
@@ -1869,8 +1825,6 @@ function FullUserMessageBubble({
       className="om-sa-user-bubble om-sa-user-bubble-collapsible"
       data-expanded={expanded || undefined}
       data-collapsed={!expanded || undefined}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
     >
       {expanded && (
         <div className="om-sa-user-bubble-bar">

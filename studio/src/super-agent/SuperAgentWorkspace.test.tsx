@@ -2471,7 +2471,8 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
   expect(sidebarIconSvg?.getAttribute('data-remix-icon')).toBe('gamepad-line');
   const headerIconSvg = document.querySelector('.om-sa-stream-title-icon svg');
   expect(headerIconSvg?.getAttribute('data-remix-icon')).toBe('gamepad-line');
-  expect(container.querySelector('.om-sa-stream-head button[aria-label="Artifact Viewer"]')).toBeTruthy();
+  // Middle Artifact Viewer toggle hides while the right viewer pane is open (right pane owns Close).
+  expect(container.querySelector('.om-sa-stream-head button[aria-label="Artifact Viewer"]')).toBeNull();
 
   // Viewer opens game iframe in portrait viewport & supports Code inspection + Open in Game Studio
   const viewer = document.querySelector('.om-sa-viewer')!;
@@ -10190,4 +10191,103 @@ it('opens inline 3D and audio library asset links in native 3D and audio viewers
   expect(audio).not.toBeNull();
   expect(audio?.getAttribute('src')).toBe('/motion-api/assets/bgm-1/versions/v1/file');
   expect(container.querySelector('.om-sa-web-stage')).toBeNull();
+});
+
+it('collapses game showcase search to an icon until clicked and scrolls category tabs via left/right rail arrows', async () => {
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <SuperAgentWorkspace
+          active
+          chatId={null}
+          onChatIdChange={vi.fn()}
+          onOpenDesignProject={vi.fn()}
+          onOpenMotionProject={vi.fn()}
+          onOpenGameStudio={vi.fn()}
+          onOpenAsset={vi.fn()}
+          onOpenBrandKit={vi.fn()}
+          onOpenAgentSettings={vi.fn()}
+          onOpenMcp={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+
+  const gameStarter = [...container.querySelectorAll('button')].find(b => b.textContent?.includes('Build a game'))!;
+  expect(gameStarter).toBeTruthy();
+  await act(async () => gameStarter.click());
+  await flush();
+
+  // Game search starts collapsed as an icon button, expands on click, stays open with query, and collapses on Escape when empty.
+  const searchBox = container.querySelector<HTMLElement>('.om-sa-game-bar-controls .om-sa-game-search')!;
+  const searchTrigger = searchBox.querySelector<HTMLButtonElement>('.om-sa-game-search-trigger')!;
+  const searchInput = searchBox.querySelector<HTMLInputElement>('input')!;
+  expect(searchBox.dataset.collapsible).toBe('true');
+  expect(searchBox.dataset.expanded).toBeUndefined();
+  expect(searchTrigger.getAttribute('aria-expanded')).toBe('false');
+
+  await act(async () => { searchTrigger.click(); });
+  expect(searchBox.dataset.expanded).toBe('true');
+  expect(searchTrigger.getAttribute('aria-expanded')).toBe('true');
+
+  // Typing keeps the search expanded; first Escape clears the query while staying expanded; second Escape collapses.
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(searchInput, 'tank');
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(searchBox.dataset.expanded).toBe('true');
+  await act(async () => {
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  expect(searchInput.value).toBe('');
+  expect(searchBox.dataset.expanded).toBe('true');
+  await act(async () => {
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  expect(searchBox.dataset.expanded).toBeUndefined();
+
+  // Horizontal tab rail exposes clickable left/right arrow controls and tracks overflow attributes.
+  const rail = container.querySelector<HTMLElement>('.om-sa-showcase-tabs-rail')!;
+  const tabs = rail.querySelector<HTMLElement>('.om-sa-showcase-tabs')!;
+  const leftArrow = rail.querySelector<HTMLButtonElement>('.om-sa-showcase-rail-arrow-start')!;
+  const rightArrow = rail.querySelector<HTMLButtonElement>('.om-sa-showcase-rail-arrow-end')!;
+  expect(leftArrow.getAttribute('aria-label')).toBe('Scroll left');
+  expect(rightArrow.getAttribute('aria-label')).toBe('Scroll right');
+
+  let scrollPos = 0;
+  Object.defineProperty(tabs, 'clientWidth', { configurable: true, value: 300 });
+  Object.defineProperty(tabs, 'scrollWidth', { configurable: true, value: 900 });
+  Object.defineProperty(tabs, 'scrollLeft', {
+    configurable: true,
+    get: () => scrollPos,
+    set: (next: number) => { scrollPos = Math.max(0, Math.min(600, next)); },
+  });
+  tabs.scrollBy = vi.fn((options?: ScrollToOptions | number) => {
+    const delta = typeof options === 'number' ? options : (options?.left ?? 0);
+    tabs.scrollLeft = scrollPos + delta;
+  }) as typeof tabs.scrollBy;
+
+  await act(async () => {
+    tabs.dispatchEvent(new Event('scroll'));
+    await new Promise(resolve => requestAnimationFrame(resolve));
+  });
+  expect(rail.dataset.overflowStart).toBeUndefined();
+  expect(rail.dataset.overflowEnd).toBe('true');
+
+  await act(async () => {
+    rightArrow.click();
+    tabs.dispatchEvent(new Event('scroll'));
+    await new Promise(resolve => requestAnimationFrame(resolve));
+  });
+  expect(scrollPos).toBeGreaterThan(0);
+  expect(rail.dataset.overflowStart).toBe('true');
+
+  await act(async () => {
+    leftArrow.click();
+    tabs.dispatchEvent(new Event('scroll'));
+    await new Promise(resolve => requestAnimationFrame(resolve));
+  });
+  expect(scrollPos).toBe(0);
+  expect(rail.dataset.overflowStart).toBeUndefined();
 });

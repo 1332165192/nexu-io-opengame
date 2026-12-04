@@ -51,6 +51,7 @@ export type WorkspaceChrome = {
   appSidebarCollapsed?: boolean;
   collapsedNavLeading?: ReactNode;
   collapsedNavTrailing?: ReactNode;
+  headerAccountMenu?: ReactNode;
   promoBannerVisible?: boolean;
   setPromoBannerCollapsed?: (collapsed: boolean) => void;
   settingsOpen?: boolean;

@@ -1274,6 +1274,9 @@ function GameProjectArtifactView({
   const [copiedHandoff, setCopiedHandoff] = useState(false);
   const lastMetaProjectIdRef = useRef(projectId);
 
+  const matchedFeedGame = matchCurrentFeedGame(artifact, gameFeed?.currentGame);
+  const externalSourceGame = communityMatch ?? (matchedFeedGame?.external ? matchedFeedGame : undefined);
+
   useEffect(() => {
     const feedInstant =
       gameFeed?.currentGame && gameFeed.currentGame.id === projectId
@@ -1289,11 +1292,11 @@ function GameProjectArtifactView({
     }
     if (!projectId) {
       onGameMeta?.({
-        game: communityMatch,
+        game: externalSourceGame,
         trailerUrl: null,
-        source: communityMatch ? 'community' : null,
-        multiplayer: communityMatch?.multiplayer === true,
-        orientation: communityMatch?.orientation,
+        source: externalSourceGame ? (externalSourceGame.source ?? 'community') : null,
+        multiplayer: externalSourceGame?.multiplayer === true,
+        orientation: externalSourceGame?.orientation,
       });
       return;
     }
@@ -1320,30 +1323,32 @@ function GameProjectArtifactView({
       .then(res => {
         if (cancelled) return;
         const found = res.games?.find(item => item.id === projectId) ?? null;
-        const trailerUrl = found?.trailer?.status === 'ready' && found.trailer.videoUrl
-          ? found.trailer.videoUrl.replace(/^\/api\//, '/motion-api/')
+        const resolved = found ?? instantMeta;
+        const trailerUrl = resolved?.trailer?.status === 'ready' && resolved.trailer.videoUrl
+          ? resolved.trailer.videoUrl.replace(/^\/api\//, '/motion-api/')
           : null;
         onGameMeta?.({
-          game: found ?? instantMeta ?? undefined,
+          game: resolved ?? undefined,
           trailerUrl,
-          source: found?.source ?? (bundledMatch ? 'template' : 'mine'),
-          multiplayer: (found ?? bundledMatch)?.multiplayer === true,
-          orientation: (found ?? bundledMatch)?.orientation,
-          shareStats: found?.shareStats,
-          status: found?.status,
-          createdAt: found?.createdAt,
-          updatedAt: found?.updatedAt,
-          coverUrl: resolvePublishCoverUrl(found),
+          source: resolved?.source ?? (bundledMatch ? 'template' : 'mine'),
+          multiplayer: (resolved ?? bundledMatch)?.multiplayer === true,
+          orientation: (resolved ?? bundledMatch)?.orientation,
+          shareStats: resolved?.shareStats,
+          status: resolved?.status,
+          createdAt: resolved?.createdAt,
+          updatedAt: resolved?.updatedAt,
+          coverUrl: resolvePublishCoverUrl(resolved),
         });
       })
       .catch(() => {
         if (cancelled) return;
+        const fallback = instantMeta ?? bundledMatch;
         onGameMeta?.({
           game: instantMeta ?? undefined,
           trailerUrl: null,
-          source: bundledMatch ? 'template' : 'mine',
-          multiplayer: bundledMatch?.multiplayer === true,
-          orientation: bundledMatch?.orientation,
+          source: fallback?.source ?? (bundledMatch ? 'template' : 'mine'),
+          multiplayer: fallback?.multiplayer === true,
+          orientation: fallback?.orientation,
         });
         if (bundledMatch) {
           void playableUrl(bundledMatch).then(next => {
@@ -1360,7 +1365,7 @@ function GameProjectArtifactView({
       cancelled = true;
       if (revoked) URL.revokeObjectURL(revoked);
     };
-  }, [artifact.id, projectId, revisionKey, bundledMatch, communityMatch]);
+  }, [artifact.id, projectId, revisionKey, bundledMatch, communityMatch, externalSourceGame]);
 
   const { hasPlayablePreview, isBuilding, stalledBuild, isDraftOrFailed } = previewBuild;
   const showEditProgress = Boolean(
@@ -1432,7 +1437,7 @@ function GameProjectArtifactView({
     : null;
 
   const isExternalGame = !projectId && Boolean(artifact.url && /^https?:\/\//i.test(artifact.url));
-  const nonEmbeddableExternal = Boolean(communityMatch?.external && !communityMatch.external.embeddable);
+  const nonEmbeddableExternal = Boolean(externalSourceGame?.external && !externalSourceGame.external.embeddable);
 
   const defaultPreviewUrl = useMemo(() => {
     if (bundledBlobUrl) return bundledBlobUrl;
@@ -1650,6 +1655,30 @@ function GameProjectArtifactView({
     }
   }, [artifact.id, reloadKey, effectiveMode, annotateActive, focusGameFrame]);
 
+  const externalGameCard = nonEmbeddableExternal && externalSourceGame?.external ? (() => {
+    const cover = coverUrl(externalSourceGame);
+    return (
+      <div className="om-sa-game-external">
+        {cover && <img src={cover} alt="" />}
+        <div className="om-sa-game-external-card">
+          <strong>{t('This game only runs on the creator’s site.')}</strong>
+          <Button
+            variant="ghost"
+            className="om-button h-auto"
+            data-primary
+            onClick={() => {
+              handleReportedPlayOutcome(externalSourceGame, 'success');
+              window.open(externalSourceGame.external!.url, '_blank', 'noopener,noreferrer');
+            }}
+          >
+            <RemixIcon name="external-link-line" size={15} />
+            <span>{t('Open original')}</span>
+          </Button>
+        </div>
+      </div>
+    );
+  })() : null;
+
   if (trialActionRail) {
     const { game, feed } = trialActionRail;
     return (
@@ -1675,7 +1704,7 @@ function GameProjectArtifactView({
         }}
         canRemix={Boolean(canRemixFeed) && !isExternalEmbedRemixBlocked(game.id)}
         reloadKey={reloadKey}
-        useWarmFramePool
+        useWarmFramePool={!externalGameCard}
         viewportOverride={feedViewportOverride}
         audioPref={{ muted: audioMuted, volume: audioVolume }}
         onChangeAudioPref={onChangeAudioPref}
@@ -1702,7 +1731,9 @@ function GameProjectArtifactView({
         isSignedIn={feedSignedIn}
         onSignIn={onFeedSignIn}
         onGameUpdated={feed.onGameUpdated}
-      />
+      >
+        {externalGameCard}
+      </GameFeedStage>
     );
   }
 
@@ -1714,28 +1745,8 @@ function GameProjectArtifactView({
     );
   }
 
-  if (nonEmbeddableExternal && communityMatch?.external) {
-    const cover = coverUrl(communityMatch);
-    return (
-      <div className="om-sa-game-external">
-        {cover && <img src={cover} alt="" />}
-        <div className="om-sa-game-external-card">
-          <strong>{t('This game only runs on the creator’s site.')}</strong>
-          <Button
-            variant="ghost"
-            className="om-button h-auto"
-            data-primary
-            onClick={() => {
-              handleReportedPlayOutcome(communityMatch, 'success');
-              window.open(communityMatch.external!.url, '_blank', 'noopener,noreferrer');
-            }}
-          >
-            <RemixIcon name="external-link-line" size={15} />
-            <span>{t('Open original')}</span>
-          </Button>
-        </div>
-      </div>
-    );
+  if (externalGameCard) {
+    return externalGameCard;
   }
 
   if ((isBuilding || isDraftOrFailed) && isMultiplayer && mode === 'preview') {
@@ -2615,6 +2626,21 @@ export function ArtifactBrowserPane({
     ? openTabs.find(tab => tab.kind === 'model-catalog') : undefined;
   const bundledMatch = activeGameProjectId ? bundledGames.find(game => game.id === activeGameProjectId) : undefined;
   const gameMeta = gameMetaEntry && gameMetaEntry.artifactId === activeArtifact?.id ? gameMetaEntry : null;
+  const activeExternalGameId = activeArtifact?.kind === 'game-project' && !activeArtifact.projectId && activeArtifact.id.startsWith('game:ext-')
+    ? activeArtifact.id.slice('game:'.length)
+    : null;
+  const externalPlayableGames = useExternalPlayableGames(Boolean(activeExternalGameId));
+  const matchingFeedGame = activeArtifact ? matchCurrentFeedGame(activeArtifact, gameFeed?.currentGame) : null;
+  const communityMatch = activeArtifact?.kind === 'game-project' && !activeArtifact.projectId
+    ? communityGames.find(game => `game:${game.id}` === activeArtifact.id)
+      ?? (activeExternalGameId
+        ? externalPlayableGames.find(game => game.id === activeExternalGameId) ?? getExternalPlayableGameById(activeExternalGameId)
+        : undefined)
+      ?? (matchingFeedGame?.external ? matchingFeedGame : undefined)
+    : undefined;
+  const sourceCredit = communityMatch?.external;
+  const gameSnapshot = gameMeta?.game ?? bundledMatch ?? communityMatch ?? matchingFeedGame;
+  const resolvedGameSource = gameMeta?.source ?? bundledMatch?.source ?? communityMatch?.source ?? matchingFeedGame?.source ?? null;
   const gameBuildUpdate = gameBuildUpdateEntry && gameBuildUpdateEntry.artifactId === activeArtifact?.id
     ? gameBuildUpdateEntry
     : null;
@@ -2636,9 +2662,9 @@ export function ArtifactBrowserPane({
     },
     [activeGameArtifactId],
   );
-  const isGameTrial = isTrialGameArtifact(activeArtifact, gameMeta?.source);
+  const isGameTrial = isTrialGameArtifact(activeArtifact, resolvedGameSource);
   // Game publish wizard: only local workspace game projects can be packaged/published to platforms.
-  const publishGameId = resolvePublishableGameId(activeArtifact, gameMeta?.source);
+  const publishGameId = resolvePublishableGameId(activeArtifact, resolvedGameSource);
   const publishSession = useGamePublishSession(publishGameId ? activeArtifact?.id : null);
   const publishPanelOpen = Boolean(publishGameId && publishSession?.open);
   const tuningSession = useGameTuningSession(activeGameProjectId);
@@ -3160,25 +3186,24 @@ export function ArtifactBrowserPane({
     { id: 'browser', label: 'Browser', icon: 'global-line', tone: 'video' },
   ];
 
-  const activeExternalGameId = activeArtifact?.kind === 'game-project' && !activeArtifact.projectId && activeArtifact.id.startsWith('game:ext-')
-    ? activeArtifact.id.slice('game:'.length)
-    : null;
-  const externalPlayableGames = useExternalPlayableGames(Boolean(activeExternalGameId));
-  const communityMatch = activeArtifact?.kind === 'game-project' && !activeArtifact.projectId
-    ? communityGames.find(game => `game:${game.id}` === activeArtifact.id)
-      ?? (activeExternalGameId
-        ? externalPlayableGames.find(game => game.id === activeExternalGameId) ?? getExternalPlayableGameById(activeExternalGameId)
-        : undefined)
-    : undefined;
-  const sourceCredit = communityMatch?.external;
-  const matchingFeedGame = activeArtifact ? matchCurrentFeedGame(activeArtifact, gameFeed?.currentGame) : null;
-  const gameSnapshot = gameMeta?.game ?? bundledMatch ?? communityMatch ?? matchingFeedGame;
   const previewBuild = getGamePreviewBuildState(activeArtifact, gameSnapshot, chatId, chatRunning);
   const trialFeedGame = matchingFeedGame ?? gameSnapshot;
-  const trialActionRail = activeArtifact && isGameTrial && gameFeed && trialFeedGame
+  const isStandaloneGamePreview = !chatId || Boolean(activeArtifact && localPreviewArtifactIds?.has(activeArtifact.id));
+  const trialActionRail = activeArtifact && gameFeed && trialFeedGame
     && (activeGameProjectId || activeArtifact.url)
-    && (!sourceCredit || sourceCredit.embeddable)
-    && !previewBuild.isBuilding && !previewBuild.isDraftOrFailed
+    && !previewBuild.isBuilding
+    && !previewBuild.isDraftOrFailed
+    && !publishPanelOpen
+    && (
+      isGameTrial
+      || (
+        isStandaloneGamePreview
+        && viewMode === 'preview'
+        && !(supportsAnnotate && annotateActive)
+        && !consoleOpen
+        && !gameBuildUpdate?.isOptimizing
+      )
+    )
     ? { game: trialFeedGame, feed: gameFeed }
     : undefined;
   const hasTrialActionRail = Boolean(trialActionRail);

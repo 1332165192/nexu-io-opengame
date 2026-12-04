@@ -1,6 +1,6 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { Component, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Component, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { Modality } from '../../../shared/gateway';
 import type { ScenarioId } from '../../../shared/scenarios';
@@ -126,7 +126,16 @@ export function preloadSidebarFlyoutMenus(): Promise<unknown[]> {
 const FLYOUT_GUTTER_PX = 8;
 const FLYOUT_OPEN_DELAY_MS = 75;
 const FLYOUT_CLOSE_DELAY_MS = 150;
-const FLYOUT_MIN_HEIGHT_PX = 416;
+const FLYOUT_VIEWPORT_MARGIN_PX = 12;
+const FLYOUT_ROW_ALIGN_OFFSET_PX = 8;
+const FLYOUT_ESTIMATED_HEIGHT_PX: Record<SidebarFlyoutId, number> = {
+  agent: 416,
+  image: 416,
+  video: 416,
+  audio: 416,
+  studios: 340,
+  mcp: 220,
+};
 
 const STUDIOS_EXPANDED_STORAGE_KEY = 'openmotion.app-sidebar.studios-expanded';
 
@@ -522,22 +531,32 @@ export function AppSidebar({
     }
   }, []);
 
-  const computeFlyoutCoords = useCallback((anchorEl?: HTMLElement | null) => {
+  const computeFlyoutCoords = useCallback((
+    id: SidebarFlyoutId,
+    anchorEl?: HTMLElement | null,
+    measuredHeight?: number,
+  ) => {
     const sidebarEl = sidebarRef.current;
     if (!sidebarEl || sidebarEl.closest('[aria-hidden="true"]')) return null;
     const sidebarRect = sidebarEl.getBoundingClientRect();
     const left = Math.round(sidebarRect.right) || 240;
-    const baseTop = Math.round(sidebarRect.top) + 48;
-    const rowBottom = anchorEl ? Math.round(anchorEl.getBoundingClientRect().bottom) : baseTop;
-    const maxTop = Math.max(baseTop, window.innerHeight - FLYOUT_MIN_HEIGHT_PX - 12);
-    const top = rowBottom > baseTop + FLYOUT_MIN_HEIGHT_PX
-      ? Math.min(Math.max(baseTop, rowBottom - FLYOUT_MIN_HEIGHT_PX + 24), maxTop)
-      : baseTop;
+    const minTop = Math.max(FLYOUT_VIEWPORT_MARGIN_PX, Math.round(sidebarRect.top) + 8);
+    const availableHeight = Math.max(240, window.innerHeight - minTop - FLYOUT_VIEWPORT_MARGIN_PX);
+    const panelHeight = Math.min(
+      measuredHeight && measuredHeight > 0 ? Math.ceil(measuredHeight) : FLYOUT_ESTIMATED_HEIGHT_PX[id],
+      availableHeight,
+    );
+    const anchorRect = anchorEl?.getBoundingClientRect();
+    const desiredTop = anchorRect
+      ? Math.round(anchorRect.top) - FLYOUT_ROW_ALIGN_OFFSET_PX
+      : minTop;
+    const maxTop = Math.max(minTop, window.innerHeight - panelHeight - FLYOUT_VIEWPORT_MARGIN_PX);
+    const top = Math.min(Math.max(minTop, desiredTop), maxTop);
     return {
       left,
       top,
-      maxWidth: Math.max(280, window.innerWidth - left - FLYOUT_GUTTER_PX - 12),
-      maxHeight: Math.max(240, window.innerHeight - top - 12),
+      maxWidth: Math.max(280, window.innerWidth - left - FLYOUT_GUTTER_PX - FLYOUT_VIEWPORT_MARGIN_PX),
+      maxHeight: Math.max(240, window.innerHeight - top - FLYOUT_VIEWPORT_MARGIN_PX),
     };
   }, []);
 
@@ -553,7 +572,7 @@ export function AppSidebar({
     if (inDrawer) return;
     if (id !== 'studios') prefetchStudioTarget(id);
     activeAnchorRef.current = anchorEl ?? null;
-    const coords = computeFlyoutCoords(anchorEl);
+    const coords = computeFlyoutCoords(id, anchorEl);
     if (coords) setFlyoutCoords(coords);
     setOpenFlyout(id);
   }, [inDrawer, computeFlyoutCoords]);
@@ -667,7 +686,8 @@ export function AppSidebar({
       closeFlyoutNow();
     };
     const onResize = () => {
-      const coords = computeFlyoutCoords(activeAnchorRef.current);
+      const panel = flyoutRef.current?.firstElementChild as HTMLElement | null;
+      const coords = computeFlyoutCoords(openFlyout, activeAnchorRef.current, panel?.getBoundingClientRect().height);
       if (coords) setFlyoutCoords(coords);
     };
     window.addEventListener('keydown', onKeyDown);
@@ -679,6 +699,30 @@ export function AppSidebar({
       window.removeEventListener('resize', onResize);
     };
   }, [openFlyout, closeFlyoutNow, computeFlyoutCoords]);
+
+  useLayoutEffect(() => {
+    if (!openFlyout) return;
+    const panel = flyoutRef.current?.firstElementChild as HTMLElement | null;
+    if (!panel) return;
+    const syncPosition = () => {
+      const coords = computeFlyoutCoords(openFlyout, activeAnchorRef.current, panel.getBoundingClientRect().height);
+      if (!coords) return;
+      setFlyoutCoords(prev => (
+        prev
+        && prev.left === coords.left
+        && prev.top === coords.top
+        && prev.maxWidth === coords.maxWidth
+        && prev.maxHeight === coords.maxHeight
+          ? prev
+          : coords
+      ));
+    };
+    syncPosition();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(syncPosition);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [openFlyout, computeFlyoutCoords]);
 
   const toggleStudios = () => {
     closeFlyoutNow();

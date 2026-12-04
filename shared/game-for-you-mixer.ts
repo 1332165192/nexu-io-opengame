@@ -61,6 +61,11 @@ export type ForYouReasonKey =
 
 export type ForYouGameCandidate = {
   id: string;
+  title?: string;
+  displayTitle?: string;
+  titleCustomized?: boolean;
+  remixOf?: string | null;
+  status?: 'draft' | 'building' | 'ready' | 'published' | 'failed';
   genre: string;
   orientation?: 'portrait' | 'landscape';
   playableAd?: boolean;
@@ -71,6 +76,7 @@ export type ForYouGameCandidate = {
   creatorKey?: string;
   tags?: string[];
   createdAt: string;
+  updatedAt?: string;
   embedding?: number[];
 };
 
@@ -241,36 +247,111 @@ function gameAudienceAlignment(game: ForYouGameCandidate, persona: GameCreatorPe
   return score;
 }
 
-function applyDiversityAndExploration<T>(
+type DiversityAxisSpec = {
+  name: string;
+  key: string;
+  decayFactor: number;
+  recentPenalty?: number;
+  recentWindow?: number;
+};
+
+function normalizeTitleKey(title?: string): string {
+  return (title ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function normalizePostSourceCommunity(sourceName?: string): string {
+  if (!sourceName) return '';
+  const head = sourceName.split(' · ')[0] ?? sourceName;
+  return head.trim().toLowerCase();
+}
+
+function duplicateSourceRank(source: ForYouGameCandidate['source']): number {
+  if (source === 'template') return 2;
+  if (source === 'community') return 1;
+  return 0;
+}
+
+function duplicateStatusRank(status?: ForYouGameCandidate['status']): number {
+  if (status === 'published') return 2;
+  if (status === 'ready') return 1;
+  return 0;
+}
+
+function compareDuplicatePriority<T extends ForYouGameCandidate>(
+  a: RankedForYouItem<T>,
+  b: RankedForYouItem<T>,
+): number {
+  const sourceDiff = duplicateSourceRank(b.item.source) - duplicateSourceRank(a.item.source);
+  if (sourceDiff !== 0) return sourceDiff;
+  if (a.item.source === 'mine' && b.item.source === 'mine') {
+    const statusDiff = duplicateStatusRank(b.item.status) - duplicateStatusRank(a.item.status);
+    if (statusDiff !== 0) return statusDiff;
+    const bTs = Date.parse(b.item.updatedAt ?? b.item.createdAt) || 0;
+    const aTs = Date.parse(a.item.updatedAt ?? a.item.createdAt) || 0;
+    if (bTs !== aTs) return bTs - aTs;
+  }
+  return b.score - a.score;
+}
+
+function applyMultiAxisDiversity<T>(
   ranked: Array<RankedForYouItem<T>>,
-  getGroupKey: (item: T) => string,
+  getAxes: (item: T) => DiversityAxisSpec[],
   explorationRatio: number,
-  decayFactor: number,
   decayFloor: number,
 ): Array<RankedForYouItem<T>> {
   if (ranked.length <= 2) return ranked;
   const remaining = [...ranked];
-  const groupSeenCounts = new Map<string, number>();
+  const seenCountsByAxis = new Map<string, Map<string, number>>();
+  const recentKeysByAxis = new Map<string, string[]>();
   const ordered: Array<RankedForYouItem<T>> = [];
 
-  // Re-weight iteratively so repeated creators/genres/sources decay smoothly instead of clustering.
+  // Re-weight iteratively across multiple axes so creators, genres, communities, and topics do not cluster.
   while (remaining.length > 0) {
     let bestIdx = 0;
     let bestAdjusted = -Infinity;
     for (let i = 0; i < remaining.length; i += 1) {
       const candidate = remaining[i];
-      const key = getGroupKey(candidate.item);
-      const count = groupSeenCounts.get(key) ?? 0;
-      const penalty = count === 0 ? 1 : Math.max(decayFloor, Math.pow(decayFactor, count));
-      const adjusted = candidate.score * penalty;
+      let penalty = 1;
+      for (const axis of getAxes(candidate.item)) {
+        if (!axis.key) continue;
+        const count = seenCountsByAxis.get(axis.name)?.get(axis.key) ?? 0;
+        if (count > 0) {
+          penalty *= Math.max(decayFloor, Math.pow(axis.decayFactor, count));
+        }
+        if (axis.recentPenalty && axis.recentWindow && axis.recentWindow > 0) {
+          const recent = recentKeysByAxis.get(axis.name);
+          if (recent && recent.slice(-axis.recentWindow).includes(axis.key)) {
+            penalty *= axis.recentPenalty;
+          }
+        }
+      }
+      const adjusted = candidate.score >= 0
+        ? candidate.score * penalty
+        : candidate.score / Math.max(0.1, penalty);
       if (adjusted > bestAdjusted) {
         bestAdjusted = adjusted;
         bestIdx = i;
       }
     }
     const [picked] = remaining.splice(bestIdx, 1);
-    const key = getGroupKey(picked.item);
-    groupSeenCounts.set(key, (groupSeenCounts.get(key) ?? 0) + 1);
+    for (const axis of getAxes(picked.item)) {
+      if (!axis.key) continue;
+      let counts = seenCountsByAxis.get(axis.name);
+      if (!counts) {
+        counts = new Map<string, number>();
+        seenCountsByAxis.set(axis.name, counts);
+      }
+      counts.set(axis.key, (counts.get(axis.key) ?? 0) + 1);
+      if (axis.recentWindow && axis.recentWindow > 0) {
+        let recent = recentKeysByAxis.get(axis.name);
+        if (!recent) {
+          recent = [];
+          recentKeysByAxis.set(axis.name, recent);
+        }
+        recent.push(axis.key);
+        if (recent.length > 12) recent.shift();
+      }
+    }
     ordered.push({ ...picked, score: bestAdjusted });
   }
 
@@ -325,7 +406,8 @@ export function scoreAndRankGames<T extends ForYouGameCandidate>(
     if (personaGenreMatch) rawScore += params.personaGenreBoost;
     rawScore += audienceUnits * params.personaAudienceBoost;
     rawScore += behaviorScore;
-    if (game.source === 'mine') rawScore += 1.4;
+    // Slight discovery offset so personal remix drafts do not crowd out curated templates on the first row.
+    if (game.source === 'mine') rawScore -= 0.6;
     if (seenIds.has(game.id)) rawScore *= params.seenSoftDecay;
 
     let source: ForYouMatchSource = 'explore';
@@ -344,12 +426,60 @@ export function scoreAndRankGames<T extends ForYouGameCandidate>(
     scored.push({ item: game, score: rawScore, source, reasonKey });
   }
 
-  scored.sort((a, b) => b.score - a.score);
-  return applyDiversityAndExploration(
-    scored,
-    game => game.creatorKey || game.genre,
+  // Collapse same-lineage remixes and identical titles, keeping the canonical template/newest playable game.
+  scored.sort(compareDuplicatePriority);
+  const seenLineages = new Set<string>();
+  const seenTitles = new Set<string>();
+  const uniqueScored: Array<RankedForYouItem<T>> = [];
+  for (const entry of scored) {
+    const game = entry.item;
+    const lineageKey = game.source === 'mine'
+      ? (game.remixOf && !game.titleCustomized ? game.remixOf : null)
+      : game.id;
+    const titleKey = normalizeTitleKey(game.title);
+    const displayTitleKey = normalizeTitleKey(game.displayTitle);
+    if (
+      (lineageKey && seenLineages.has(lineageKey))
+      || (titleKey && seenTitles.has(titleKey))
+      || (displayTitleKey && seenTitles.has(displayTitleKey))
+    ) {
+      continue;
+    }
+    if (lineageKey) seenLineages.add(lineageKey);
+    if (titleKey) seenTitles.add(titleKey);
+    if (displayTitleKey) seenTitles.add(displayTitleKey);
+    uniqueScored.push(entry);
+  }
+
+  uniqueScored.sort((a, b) => b.score - a.score);
+  return applyMultiAxisDiversity(
+    uniqueScored,
+    game => [
+      {
+        name: 'creator',
+        key: game.creatorKey || game.genre,
+        decayFactor: params.authorDecayFactor,
+        recentPenalty: 0.5,
+        recentWindow: 3,
+      },
+      {
+        name: 'genre',
+        key: game.genre,
+        decayFactor: params.genreDecayFactor,
+        recentPenalty: 0.6,
+        recentWindow: 2,
+      },
+      ...(game.source === 'mine'
+        ? [{
+            name: 'source',
+            key: 'source:mine',
+            decayFactor: 0.72,
+            recentPenalty: 0.55,
+            recentWindow: 4,
+          }]
+        : []),
+    ],
     params.explorationRatio,
-    params.genreDecayFactor,
     params.decayFloor,
   );
 }
@@ -434,11 +564,39 @@ export function scoreAndRankPosts<T extends ForYouPostCandidate>(
   }
 
   scored.sort((a, b) => b.score - a.score);
-  return applyDiversityAndExploration(
+  return applyMultiAxisDiversity(
     scored,
-    post => post.sourceName || post.gamePlatform,
+    post => [
+      {
+        name: 'community',
+        key: normalizePostSourceCommunity(post.sourceName) || post.gamePlatform,
+        decayFactor: params.authorDecayFactor,
+        recentPenalty: 0.45,
+        recentWindow: 3,
+      },
+      {
+        name: 'topic',
+        key: post.topicId || '',
+        decayFactor: 0.62,
+        recentPenalty: 0.4,
+        recentWindow: 4,
+      },
+      {
+        name: 'type',
+        key: post.type,
+        decayFactor: 0.85,
+        recentPenalty: 0.62,
+        recentWindow: 2,
+      },
+      {
+        name: 'platform',
+        key: post.gamePlatform,
+        decayFactor: 0.86,
+        recentPenalty: 0.7,
+        recentWindow: 2,
+      },
+    ],
     params.explorationRatio,
-    params.authorDecayFactor,
     params.decayFloor,
   );
 }
@@ -450,10 +608,12 @@ export function scoreAndRankOpportunities<T extends ForYouOpportunityCandidate>(
   params: ForYouRankingParams = FOR_YOU_RANKING_PARAMS,
 ): Array<RankedForYouItem<T>> {
   const { persona, notInterestedIds, tagAffinity } = signals;
+  const deduped = new Set<string>();
   const scored: Array<RankedForYouItem<T>> = [];
 
   for (const entry of opportunities) {
-    if (!entry.mechanicId || notInterestedIds.has(entry.mechanicId)) continue;
+    if (!entry.mechanicId || deduped.has(entry.mechanicId) || notInterestedIds.has(entry.mechanicId)) continue;
+    deduped.add(entry.mechanicId);
     const genreMatch = Boolean(persona?.genres.includes(entry.gameGenre as any));
     const audienceMatch = Boolean(
       persona?.audiences.some(a =>
@@ -502,27 +662,49 @@ export function blendForYouStream<TGame, TPost, TOpportunity>({
   const blocks: Array<ForYouStreamBlock<TGame, TPost, TOpportunity>> = [];
 
   if (filterMode === 'games') {
-    if (games.length > 0) {
-      blocks.push({ kind: 'games_row', id: 'games-all', items: [...games] });
+    const chunkSize = 12;
+    for (let i = 0, batch = 0; i < games.length; i += chunkSize, batch += 1) {
+      blocks.push({
+        kind: 'games_row',
+        id: batch === 0 ? 'games-all' : `games-all-${batch}`,
+        items: games.slice(i, i + chunkSize),
+      });
     }
     return blocks;
   }
 
   if (filterMode === 'community') {
-    if (opportunities.length > 0) {
-      blocks.push({ kind: 'opportunities_strip', id: 'opps-top', items: opportunities.slice(0, 3) });
-    }
+    const oppQueue = [...opportunities];
+    let oppBatch = 0;
+    const pushOppBatch = () => {
+      if (oppQueue.length === 0) return;
+      blocks.push({
+        kind: 'opportunities_strip',
+        id: oppBatch === 0 ? 'opps-top' : `opps-community-${oppBatch}`,
+        items: oppQueue.splice(0, 3),
+      });
+      oppBatch += 1;
+    };
+
+    pushOppBatch();
     for (let i = 0; i < posts.length; i += 1) {
       blocks.push({ kind: 'community_post', id: `post-${i}`, item: posts[i] });
+      if ((i + 1) % 6 === 0 && oppQueue.length > 0) {
+        pushOppBatch();
+      }
+    }
+    while (oppQueue.length > 0) {
+      pushOppBatch();
     }
     return blocks;
   }
 
   const gameQueue = [...games];
   const postQueue = [...posts];
+  const oppQueue = [...opportunities];
   let gameBatch = 0;
   let postIndex = 0;
-  let insertedOpps = false;
+  let oppBatch = 0;
 
   const pushGamesBatch = (count: number) => {
     if (gameQueue.length === 0) return;
@@ -535,22 +717,29 @@ export function blendForYouStream<TGame, TPost, TOpportunity>({
       blocks.push({ kind: 'community_post', id: `post-${postIndex++}`, item: next });
     }
   };
+  const pushOpportunitiesBatch = (count: number) => {
+    if (oppQueue.length === 0) return;
+    const chunk = oppQueue.splice(0, count);
+    blocks.push({
+      kind: 'opportunities_strip',
+      id: oppBatch === 0 ? 'opps-main' : `opps-${oppBatch}`,
+      items: chunk,
+    });
+    oppBatch += 1;
+  };
 
   pushGamesBatch(6);
   pushPostsBatch(2);
-  if (opportunities.length > 0) {
-    blocks.push({ kind: 'opportunities_strip', id: 'opps-main', items: opportunities.slice(0, 3) });
-    insertedOpps = true;
-  }
-  pushGamesBatch(3);
-  pushPostsBatch(3);
+  pushOpportunitiesBatch(3);
 
-  while (gameQueue.length > 0 || postQueue.length > 0) {
-    pushGamesBatch(3);
-    pushPostsBatch(3);
-  }
-  if (!insertedOpps && opportunities.length > 0) {
-    blocks.push({ kind: 'opportunities_strip', id: 'opps-tail', items: opportunities.slice(0, 3) });
+  let cycle = 1;
+  while (gameQueue.length > 0 || postQueue.length > 0 || oppQueue.length > 0) {
+    pushGamesBatch(6);
+    pushPostsBatch(2);
+    if (cycle % 3 === 0 || (gameQueue.length === 0 && postQueue.length === 0)) {
+      pushOpportunitiesBatch(3);
+    }
+    cycle += 1;
   }
 
   return blocks;
