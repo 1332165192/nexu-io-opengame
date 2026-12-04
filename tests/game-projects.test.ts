@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer, request } from 'node:http';
 import { once } from 'node:events';
 import vm from 'node:vm';
-import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableFeed, loadMarketTrendsFeed, loadTrendBoardFeed, resolveRemoteFeedUrl, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml, inspectPublishPortability } from '../game-projects.ts';
+import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableFeed, loadMarketTrendsFeed, loadTrendBoardFeed, resolveRemoteFeedUrl, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml, inspectPublishPortability, TERMINAL_GAME_PHASES, isTerminalGameState } from '../game-projects.ts';
 import { readCachedWebPublishShareStats } from '../gateway/web-publish.ts';
 import { gameTools } from '../shared/game-tools.ts';
 import { normalizeToolInput, phase1Tools, validateInput } from '../shared/phase1-tools.ts';
@@ -2405,6 +2405,16 @@ test('bundled templates exposing window.__omGame implement getState() alongside 
     assert.match(html, /window\.__omGame\s*=\s*\{[^}]*\bstate\b/, `${entry.name}/index.html should keep window.__omGame.state alias`);
   }
   assert.ok(checked >= 10, `expected at least 10 bundled templates with window.__omGame, found ${checked}`);
+});
+
+test('TERMINAL_GAME_PHASES and isTerminalGameState recognize canonical and legacy won/lost phases', () => {
+  for (const phase of ['win', 'loss', 'over', 'won', 'lost']) {
+    assert.ok((TERMINAL_GAME_PHASES as readonly string[]).includes(phase), `missing ${phase}`);
+    assert.equal(isTerminalGameState({ phase }), true);
+  }
+  assert.equal(isTerminalGameState({ result: 'victory', phase: 'playing' }), true);
+  assert.equal(isTerminalGameState({ phase: 'playing' }), false);
+  assert.equal(isTerminalGameState(undefined), false);
 });
 
 test('headless playtest runs legacy state()-only hooks and updated portrait templates without getState TypeError or 5s stall', async t => fixture(async (service) => {
