@@ -142,7 +142,7 @@ export class GameBundleFiles {
     return { revision, fileCount: files.length, totalBytes: files.reduce((sum, file) => sum + file.bytes, 0) };
   }
 
-  async export(game: GameFileLocation, revision?: string) {
+  async entries(game: GameFileLocation, revision?: string) {
     if (!revision && this.shelf && game.shelfProjectId) {
       revision = (await this.shelf.getRevision({ projectId: game.shelfProjectId })).revision;
     }
@@ -159,6 +159,10 @@ export class GameBundleFiles {
       checkSize(bytes);
       entries.push({ name: file.path, data });
     }
-    return zip(entries);
+    return entries;
+  }
+
+  async export(game: GameFileLocation, revision?: string) {
+    return zip(await this.entries(game, revision));
   }
 }

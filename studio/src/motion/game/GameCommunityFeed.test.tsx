@@ -132,10 +132,12 @@ it('puts a post\'s first picture beside its text and shows no picture slot when 
   click(button('Back to the feed'));
 });
 
-it('lists communities in the rail without Follow controls, since nothing reads follows yet', () => {
+it('keeps community navigation in the rail and offers following after a selection', () => {
   const rows = [...document.querySelectorAll('.om-game-community-follow-row')];
   expect(rows.length).toBeGreaterThan(0);
   expect(document.querySelector('.om-game-community-follow-list .om-game-community-follow')).toBeNull();
+  click(rows[0].querySelector('.om-game-community-follow-main')!);
+  expect(button('Follow')).toBeTruthy();
 });
 
 it('narrows the feed to a community picked in the rail and clears it from the chip', () => {

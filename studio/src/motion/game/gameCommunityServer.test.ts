@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { setCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   bundledCommunityItems,
@@ -14,6 +15,7 @@ import {
 import {
   COMMUNITY_FEED_ENDPOINT,
   COMMUNITY_FOLLOWS_ENDPOINT,
+  canChangeCommunityMarks,
   communityServerLikes,
   communityServerReactions,
   communityServerReady,
@@ -31,7 +33,7 @@ type Call = { url: string; method: string; body?: unknown };
 let calls: Call[];
 
 /** A fake server keeping one reader's likes and follows, answering after an optional delay per request. */
-function fakeServer(initial: { liked?: string[]; follows?: { communities: string[]; topics: string[] }; items?: CommunityFeedItem[] } = {}) {
+function fakeServer(initial: { authenticated?: boolean; liked?: string[]; follows?: { communities: string[]; topics: string[] }; items?: CommunityFeedItem[] } = {}) {
   const server = {
     liked: new Set(initial.liked ?? []),
     follows: initial.follows ?? { communities: [] as string[], topics: [] as string[] },
@@ -49,7 +51,7 @@ function fakeServer(initial: { liked?: string[]; follows?: { communities: string
       if (server.feedGate) await server.feedGate;
       const recorded: Record<string, { likes: number; reactions: object }> = {};
       for (const id of snapshot.liked) recorded[id] = { likes: 1, reactions: {} };
-      return new Response(JSON.stringify({ items: server.items, recorded, viewer: { liked: snapshot.liked, reactions: {}, follows: snapshot.follows } }));
+      return new Response(JSON.stringify({ items: server.items, authenticated: initial.authenticated, recorded, viewer: { liked: snapshot.liked, reactions: {}, follows: snapshot.follows } }));
     }
     const like = /\/community-feed\/([^/]+)\/like$/.exec(url);
     if (method === 'PUT' && like) {
@@ -174,4 +176,30 @@ it('moves reaction counts and follows through the server', async () => {
   writeFollowedCommunities(new Set(['roblox']));
   await saveFollow('communities', 'roblox', true);
   expect(server.follows).toEqual({ communities: ['roblox'], topics: [] });
+});
+
+it('keeps hosted marks account-scoped while sessions change and never imports browser marks', async () => {
+  writeLikedCommunityItems(new Set([first.id]));
+  setCachedCloudDisklessMode(true);
+  try {
+    fakeServer({ authenticated: true, liked: [second.id] });
+    await loadCommunityServer();
+    expect(readLikedCommunityItems()).toEqual(new Set([second.id]));
+    expect(canChangeCommunityMarks()).toBe(true);
+    const next = fakeServer({ authenticated: false });
+    let finish!: () => void;
+    next.feedGate = new Promise<void>(resolve => { finish = resolve; });
+    window.dispatchEvent(new Event('motion:account-changed'));
+    expect(readLikedCommunityItems()).toEqual(new Set());
+    expect(canChangeCommunityMarks()).toBe(false);
+    await saveLike(first.id, true);
+    finish();
+    await loadCommunityServer();
+    await communityServerSettled();
+    expect(readLikedCommunityItems()).toEqual(new Set());
+    expect(canChangeCommunityMarks()).toBe(false);
+    expect(calls.filter(call => call.method === 'PUT')).toEqual([]);
+  } finally {
+    setCachedCloudDisklessMode(null);
+  }
 });

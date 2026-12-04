@@ -117,6 +117,17 @@ export const I18N_EXTENSION_SOURCES: readonly I18nExtensionSource[] = [
  * `studio/src/i18n/lazyLocaleLoading.test.tsx`.
  */
 export const CORE_SHELL_PROMOTED_KEYS: readonly string[] = [
+  'Check account & plan',
+  'Connect MCP',
+  'Copy link',
+  'No models available',
+  'Redid the layer style change',
+  'Skill',
+  'Talking-head & editing',
+  'Template',
+  'Undid the layer style change',
+  'Updated layer style',
+  'Your OpenDesign workspace currently has no available image, video or audio models. Upgrade to Plus to unlock multimodal generation, then sync models.',
   '$100/mo',
   '1-Click Remix',
   '3D scene',

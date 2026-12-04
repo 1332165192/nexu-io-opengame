@@ -271,12 +271,20 @@ describe('cloud game tools', () => {
       }) as any;
       assert.equal(report.revision, r2);
       const [client] = report.clients;
-      assert.ok(client.screenshotPath.startsWith(playBase + 'assets/playtests/'), client.screenshotPath);
+      assert.ok(client.screenshotPath.startsWith('/motion-api/games/' + gameId + '/playtests/'), client.screenshotPath);
       assert.ok(!JSON.stringify(report).includes(snapshotDir), 'no snapshot paths leak into the result');
       for (const url of [client.screenshotPath, ...client.screenshots.map((shot: { path: string }) => shot.path)]) {
-        const relative = url.slice(playBase.length);
-        assert.equal((await games.staticFile(gameId, relative)).mime, 'image/png');
+        assert.equal((await games.playtestDiagnosticFile(gameId, path.posix.basename(url))).mime, 'image/png');
       }
+      let failureImage: string | undefined;
+      await assert.rejects(tools.callGameTool(claims(), {
+        name: 'openmotion_game_playtest', args: { durationMs: 50 }, revision: r3,
+      }), (error: GameError) => {
+        assert.equal(error.code, 'GAME_ASSET_LOAD_FAILED');
+        failureImage = error.message.match(/Screenshot: (\/motion-api\/games\/[^ ]+\.png)/)?.[1];
+        return Boolean(failureImage);
+      });
+      assert.equal((await games.playtestDiagnosticFile(gameId, path.posix.basename(failureImage!))).mime, 'image/png');
     } catch (error) {
       if (/EPERM|EACCES|Operation not permitted|Failed to launch|sandbox|MachPortRendezvous|bootstrap_check_in/i.test(String(error))) {
         t.skip('Sandbox blocks local Chrome or loopback: ' + String(error).slice(0, 300));

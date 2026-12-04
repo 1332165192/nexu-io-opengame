@@ -30,6 +30,8 @@ export const LAZY_PAGE_MODULE_PATHS = [
   'motion/BrandKitPage.tsx',
   'motion/ConnectionDialog.tsx',
   'motion/NotFoundPage.tsx',
+  'motion/DesktopUpdatePrompt.tsx',
+  'motion/MobileEditorDesktopGuide.tsx',
 ] as const;
 
 export const LAZY_PAGE_I18N_MANIFEST: Record<typeof LAZY_PAGE_MODULE_PATHS[number], readonly I18nNamespace[]> = {
@@ -51,6 +53,8 @@ export const LAZY_PAGE_I18N_MANIFEST: Record<typeof LAZY_PAGE_MODULE_PATHS[numbe
   'motion/McpConnectionPage.tsx': ['mcp', 'settings'],
   'motion/BrandKitPage.tsx': ['settings'],
   'motion/NotFoundPage.tsx': [],
+  'motion/DesktopUpdatePrompt.tsx': ['settings'],
+  'motion/MobileEditorDesktopGuide.tsx': ['editor'],
   'motion/ConnectionDialog.tsx': ['mcp', 'settings'],
 };
 
@@ -73,6 +77,8 @@ export type LazyPageKey =
   | 'mcp'
   | 'brandKit'
   | 'connectionDialog'
+  | 'desktopUpdate'
+  | 'mobileEditorGuide'
   | 'notFound';
 
 const preloaders = new Map<LazyPageKey, () => Promise<unknown>>();
@@ -279,3 +285,11 @@ LAZY_PAGE_I18N_MANIFEST['motion/ConnectionDialog.tsx']);
 export const LazyNotFoundPage = lazyPage('notFound', () =>
   import('../motion/NotFoundPage').then(module => ({ default: module.NotFoundPage })),
 );
+
+export const LazyDesktopUpdatePrompt = lazyPage('desktopUpdate', () =>
+  import('../motion/DesktopUpdatePrompt').then(module => ({ default: module.DesktopUpdatePrompt })),
+LAZY_PAGE_I18N_MANIFEST['motion/DesktopUpdatePrompt.tsx']);
+
+export const LazyMobileEditorDesktopGuide = lazyPage('mobileEditorGuide', () =>
+  import('../motion/MobileEditorDesktopGuide').then(module => ({ default: module.MobileEditorDesktopGuide })),
+LAZY_PAGE_I18N_MANIFEST['motion/MobileEditorDesktopGuide.tsx']);

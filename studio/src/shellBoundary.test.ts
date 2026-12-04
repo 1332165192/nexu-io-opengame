@@ -131,7 +131,7 @@ describe("Studio entry shell dependency boundary", () => {
     const graph = collectStaticImportGraph(mainEntry);
 
     // Positive traversal controls so a broken resolver cannot make negative assertions pass vacuously.
-    expect(graph.files.has(path.resolve(studioSrcDir, "motion/StudioShellHost.tsx"))).toBe(true);
+    expect(graph.files.has(path.resolve(studioSrcDir, "motion/MotionAppShell.tsx"))).toBe(true);
     expect(graph.files.has(path.resolve(studioSrcDir, "motion/MotionApp.tsx"))).toBe(true);
     expect(graph.files.has(path.resolve(studioSrcDir, "motion/WorkspaceFrame.tsx"))).toBe(true);
     expect(graph.files.has(path.resolve(studioSrcDir, "router/RouteViewport.tsx"))).toBe(true);

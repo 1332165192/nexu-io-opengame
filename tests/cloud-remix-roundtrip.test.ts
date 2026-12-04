@@ -1,4 +1,10 @@
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { Hono } from 'hono';
+import { GameWebPublishService } from '../src/services/game-web-publish.ts';
+import { publicGameRoutes } from '../src/routes/games/publication.ts';
+import { GameBundleFiles } from '../src/services/game-bundle-files.ts';
+import type { GamePublication } from '../src/services/game-publication-store.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { createServer, type RequestListener } from 'node:http';
@@ -46,6 +52,10 @@ async function shelfConfig(t: TestContext) {
     const snapshots: Map<string, Buffer>[] | undefined = create ? [] : projects.get(projectId);
     if (!snapshots) { res.writeHead(404).end(); return; }
     const route = `/v1/projects/${projectId}`;
+    if (req.method === 'GET' && url.pathname === route + '/lock') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ locked: false }));
+      return;
+    }
     if (req.method === 'GET' && url.pathname === route + '/revision') {
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ revision: String(snapshots.length) }));
       return;
@@ -108,11 +118,27 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     const id = `00000000-0000-4000-8000-00000000000${i + 1}`;
     const entry = Buffer.concat([html, Buffer.from(`\n<a href="${levelPath}">Publication ${label}</a>`)]);
     const rules = Buffer.from(`Publication ${label}\n${JSON.parse(manifest.toString()).controls}`);
-    const archive = zip([{ name: 'game.json', data: manifest }, { name: 'index.html', data: entry },
+    const remix = {
+      skins: [{ id: 'original', name: 'Day', thumb: imagePath, hero: imagePath }, { id: 'night', name: 'Night', thumb: imagePath, hero: 'skins/night/' + imagePath }],
+      params: [{ id: label === 'A' ? 'tempo' : 'gravity', label: 'Speed', min: 1, max: 4, default: 1, step: 1 }],
+      heroAsset: 'lead',
+    };
+    const metadata = Buffer.from(JSON.stringify({ ...JSON.parse(manifest.toString()), remix }));
+    const archive = zip([{ name: 'game.json', data: metadata }, { name: 'index.html', data: entry },
       { name: 'cover.webp', data: cover }, { name: levelPath, data: rules }, { name: imagePath, data: cover }]);
     return { id, label, entry, rules, archive, main: new URL(`versions/${id}/main.json`, channel).href, source: `${internal}/files/${mediaDigest(archive)}` };
   });
   const [a, b, withdrawn] = releases;
+  const officialPin = '00000000-0000-4000-8000-000000000004';
+  const official = await Promise.all(['gold-miner', 'sky-runner'].map(async id => {
+    const dir = new URL('../templates/games/' + id + '/', import.meta.url);
+    const entry = id === 'gold-miner' ? new URL('../templates/game-edits/gold-miner/files/index.html', import.meta.url) : new URL('index.html', dir);
+    const metadata = await readFile(new URL('game.json', dir));
+    const card = JSON.parse(metadata.toString());
+    const archive = zip([{ name: 'game.json', data: metadata }, { name: 'index.html', data: await readFile(entry) },
+      { name: 'cover.webp', data: await readFile(new URL('cover.webp', dir)) }]);
+    return { card: { id, name: card.title, controls: card.controls, summary: card.description, source: internal + '/files/' + mediaDigest(archive), isVisible: true }, archive };
+  }));
   let active = a;
   const network = globalThis.fetch;
   const shelfRequests: string[] = [];
@@ -120,6 +146,9 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     const url = new URL(input instanceof Request ? input.url : input);
     const identity = { resourceId, environment: 'dev', channel: 'default', publicationId: active.id };
     if (url.href === new URL('manifest.json', channel).href) return Response.json({ ...identity, mainUrl: active.main });
+    const packageFile = official.find(item => item.card.source === url.href);
+    if (packageFile) return new Response(new Uint8Array(packageFile.archive));
+    if (active.id === officialPin && url.href === active.main) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: official.map(item => item.card) } } });
     if (url.href === active.main) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: [
       { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort the kaleidoscopic rings', source: active.source, isVisible: active !== withdrawn },
     ] } } });
@@ -285,7 +314,10 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   await assertShelfBytes(levelPath, a.rules);
   await assertShelfBytes(imagePath, cover);
   const edit = Buffer.from('<!doctype html><title>Owned edit</title>');
-  const commit = await shelf.commit({ projectId, baseRevision: revision, requestId: randomUUID(), puts: [{ path: 'index.html', body: edit }] });
+  const tuningDoc = { schemaVersion: 1, values: [{ id: 'pace', type: 'number', label: 'Pace', min: 1, max: 10, value: 2 }] };
+  const commit = await shelf.commit({ projectId, baseRevision: revision, requestId: randomUUID(), puts: [
+    { path: 'index.html', body: edit }, { path: 'tuning.json', body: JSON.stringify(tuningDoc) },
+  ] });
   assert.equal(commit.revision, '2');
   await assertShelfBytes('index.html', a.entry);
   assert.deepEqual(await bytes(playUrl), edit);
@@ -321,6 +353,41 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   assert.equal(new URL(peerPreview).origin, previewOrigin);
   assert.match(await (await app.request(peerPreview)).text(), /Publication A/);
   assert.match(await (await app.request(ownerPreview)).text(), /Owned edit/);
+  await t.test('a pinned manifest controls customization and the confirmed bytes belong to the Shelf copy', async () => {
+    const source = await (await request(`${game}/card?templatePublicationId=${selected}`, 200, undefined, 'signed-out')).json();
+    assert.equal(source.remix.params[0].id, 'tempo');
+    const customization = { skinId: 'night', params: { tempo: 3 }, images: { lead: 'data:image/webp;base64,' + cover.toString('base64') } };
+    const action = { ...options, requestId: randomUUID(), customization };
+    const made = await (await request(game + '/remix', 201, action)).json();
+    assert.deepEqual(await (await request(game + '/remix', 201, action)).json(), made);
+    await request(game + '/remix', 409, { ...action, customization: { ...customization, params: { tempo: 2 } } });
+    await request(game + '/remix', 400, { ...options, requestId: randomUUID(), skinId: 'night' });
+    for (const invalid of [{ skinId: 'absent' }, { params: { gravity: 3 } }, { params: { tempo: 6 } }, { images: { undeclared: imagePath } }]) {
+      await request(game + '/remix', 400, { ...options, requestId: randomUUID(), customization: invalid });
+    }
+    const archive = readProjectZip(await bytes(`${games}/${made.game.id}/export`));
+    assert.match(archive.get('index.html')!.toString(), /skin=night&tempo=3/);
+    assert.deepEqual(archive.get('skins/night/' + imagePath), cover);
+    assert.match(await (await request(made.game.playUrl, 200)).text(), /skin=night&tempo=3/);
+    await request(made.game.playUrl, 404, undefined, 'other');
+  });
+  await t.test('preview, cancellation and stale saves share the owned Shelf tuning revision', async () => {
+    const route = `${games}/${id}/tuning`;
+    const saved = await (await request(route, 200)).json();
+    assert.equal(saved.shelfRevision, commit.revision);
+    assert.equal(saved.savedValues.pace, 2);
+    const preview = await (await request(route + '/draft', 200, { patch: { pace: 5 } })).json();
+    assert.equal(preview.liveValues.pace, 5);
+    assert.equal((await (await request(route + '/reset', 200, {})).json()).liveValues.pace, 2);
+    const changed = await (await request(route + '/commit', 200, { patch: { pace: 8 }, expectedRevision: saved.shelfRevision })).json();
+    assert.equal(changed.savedValues.pace, 8);
+    assert.notEqual(changed.shelfRevision, saved.shelfRevision);
+    await request(route + '/commit', 409, { patch: { pace: 9 }, expectedRevision: saved.shelfRevision });
+    await request(route, 404, undefined, 'other');
+    const artifact = await shelf.read({ projectId, revision: changed.shelfRevision, path: 'tuning.json' });
+    assert.equal(artifact.status, 'ok');
+    assert.equal(JSON.parse(Buffer.from(artifact.body).toString()).values[0].value, 8);
+  });
   const afterPrivatePreviews = shelfRequests.length;
   assert.match(await (await app.request(selectedPreview.href)).text(), /Publication A/);
   active = withdrawn;
@@ -335,6 +402,55 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   assert.equal((await app.request(new URL(levelPath, selectedPreview).href)).status, 404);
   assert.equal((await app.request(isolatedSelection.href)).status, 404);
   assert.equal(shelfRequests.length, afterPrivatePreviews);
-  assert.deepEqual(shelfRequests.filter(r => r.startsWith('POST')), ['POST /v1/projects 201', `POST /v1/projects/${projectId}/commits 200`, 'POST /v1/projects 201', 'POST /v1/projects 201']);
+  assert.deepEqual(shelfRequests.filter(r => r.startsWith('POST')), ['POST /v1/projects 201', `POST /v1/projects/${projectId}/commits 200`, 'POST /v1/projects 201', 'POST /v1/projects 201', 'POST /v1/projects 201', `POST /v1/projects/${projectId}/commits 200`]);
+
+  await t.test('Gold Miner and Sky Runner use their own published ranges for owned, exported and shared games', async () => {
+    active = { ...a, id: officialPin, main: new URL('versions/' + officialPin + '/main.json', channel).href };
+    assert.deepEqual((await syncPrismGameTemplates('dev', cache)).issues, []);
+    const cases = [
+      { templateId: 'gold-miner', field: 'time', value: 90 },
+      { templateId: 'gold-miner', field: 'time', value: 150 },
+      { templateId: 'sky-runner', field: 'lives', value: 5 },
+    ];
+    for (const { templateId, field, value } of cases) {
+      const response = await request(`${games}/${templateId}/remix`, 201, {
+        templatePublicationId: officialPin, requestId: randomUUID(), customization: { params: { [field]: value } },
+      });
+      const { game: copy } = await response.json();
+      const provider = configuredRemixShelf(config)!;
+      const owner = { workspaceId: teamWorkspaceId, userId: 'fixture-owner', role: 'owner', authMode: 'oidc', authMethod: 'session_cookie', scopes: ['projects:read', 'projects:write'] } as const;
+      let record: GamePublication | null = null;
+      const shares = new GameWebPublishService({
+        files: new GameBundleFiles(root, provider), origin,
+        projects: {
+          getProject: async (_auth, requested) => requested === copy.id ? { ...copy, revision: copy.shelfRevision, workspaceId: owner.workspaceId, ownerUserId: owner.userId } : null,
+          searchProjects: async () => [],
+        },
+        store: {
+          byGame: async () => record, bySlug: async slug => record?.slug === slug ? record : null,
+          mutate: async (_id, update) => (record = await update(record)),
+        },
+      });
+      const published = await shares.change(owner, copy.id, 'publish', copy.shelfRevision);
+      const publicApp = new Hono().route('/share/game', publicGameRoutes(shares, origin));
+      const publicResponse = await publicApp.request(published.url!);
+      assert.equal(publicResponse.status, 200);
+      const shareEntry = await publicResponse.text();
+      const exportEntry = readProjectZip(await bytes(`${games}/${copy.id}/export`)).get('index.html')!.toString();
+      assert.equal(shareEntry, exportEntry);
+      for (const entry of [shareEntry, exportEntry, await (await request(copy.playUrl, 200)).text()]) {
+        const script = entry.match(/<script>(\(function\(\)\{const u=new URL\(location\.href\).*?)<\/script>/s)?.[1];
+        assert.ok(script, 'the playable entry initializes its defaults before game startup');
+        const fresh = { window: {} as { OG_REMIX_SEARCH?: string }, location: new URL(origin), URL, URLSearchParams };
+        vm.runInNewContext(script, fresh, { timeout: 100 });
+        assert.equal(new URLSearchParams(fresh.window.OG_REMIX_SEARCH).get(field), String(value));
+      }
+    }
+    const createsBeforeInvalid = shelfRequests.filter(request => request === 'POST /v1/projects 201').length;
+    await request(`${games}/sky-runner/remix`, 400, {
+      templatePublicationId: officialPin, requestId: randomUUID(), customization: { params: { time: 150 } },
+    });
+    assert.equal(shelfRequests.filter(request => request === 'POST /v1/projects 201').length, createsBeforeInvalid);
+  });
   if (process.env.OPENGAME_TEST_SHELF_URL) t.diagnostic([...appRequests, ...shelfRequests].join('\n'));
 });

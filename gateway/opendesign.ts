@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { GenerationJob, Model } from '../shared/gateway.ts';
 import { isSfxModel, isSpeechModel } from '../shared/audio-kind.ts';
 import { openDesignImageReferenceCap } from '../shared/opendesign-models.ts';
-import { assertOpenDesignMediaRequestParameters, resolveGenerationParameters } from '../shared/generation-options.ts';
+import { assertOpenDesignMediaRequestParameters, musicWireParameters, resolveGenerationParameters } from '../shared/generation-options.ts';
 import { apiJson, publicProviderFetch, ProviderError, readUpstreamErrorCode, retryIdempotentSubmit, retryRead, withErrorMeta, type Fetcher } from './network.ts';
 import { resolveRemoteTaskUpstreamCode } from '../tracking/tool-fields.ts';
 import type { ProviderAdapter, ProviderContext } from './providers.ts';
@@ -195,13 +195,9 @@ export function buildOpenDesignMediaRequest(
         payload: { model: job.model.modelId, parameters: { ...audioOptions, text: job.prompt } },
       };
     }
-    const { duration, ...rest } = parameters;
-    const musicParameters = typeof duration === 'number' && Number.isFinite(duration) && duration > 0 && rest.music_length_ms === undefined
-      ? { ...rest, music_length_ms: Math.round(duration * 1000) }
-      : parameters;
     return {
       endpoint: '/audio/music',
-      payload: { model: job.model.modelId, parameters: { ...musicParameters, prompt: job.prompt } },
+      payload: { model: job.model.modelId, parameters: { ...musicWireParameters(parameters), prompt: job.prompt } },
     };
   }
   if (job.modality === 'image') {

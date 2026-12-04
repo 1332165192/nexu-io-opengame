@@ -173,10 +173,10 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     assert.equal(res.status, 401);
   });
 
-  it('lists only the nine game tools for a Pilot turn and none of them for a PAT', async () => {
+  it('lists only the enabled game tools for a Pilot turn and none of them for a PAT', async () => {
     const { app, token, store, tenant } = setup();
     const pilotNames = await listToolNames(app, token);
-    assert.equal(PILOT_TURN_GAME_TOOL_NAMES.size, 9);
+    assert.ok(pilotNames.includes('openmotion_game_compliance_audit'));
     assert.deepEqual([...pilotNames].sort(), [...PILOT_TURN_GAME_TOOL_NAMES].sort());
 
     const pat = await createPat(

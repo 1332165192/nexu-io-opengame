@@ -110,9 +110,9 @@ it.each([false, true])('corrects out-of-range music durations on blur and submit
   expect(generate).not.toHaveBeenCalled();
   await act(async () => input.blur());
   expect(input.value).toBe('3');
-  await edit('601');
+  await edit('301');
   await act(async () => input.blur());
-  expect(input.value).toBe('600');
+  expect(input.value).toBe('300');
   await edit('4');
   await act(async () => host.querySelector<HTMLButtonElement>('.om-sound-submit button[data-primary]')!.click());
   expect(generate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model: music.id, parameters: { music_length_ms: 4000 } }));

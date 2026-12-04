@@ -711,9 +711,13 @@ export function generationOptions(model: Model, hasInputImage = false): Generati
   // Dedicated sound-effects models (e.g. elevenlabs-sound-v3) use /audio/sound-effects with duration_seconds/loop/prompt_influence instead.
   if (isOpenDesignMedia(model) && model.modality === 'audio' && !isSpeechModel(model) && !isSfxModel(model)) {
     const isElevenLabsMusic = /^elevenlabs-music/i.test(model.modelId);
-    fields = [isElevenLabsMusic
-      ? number('duration', 'Duration (seconds)', undefined, 3, 300)
-      : number('duration', 'Duration (seconds)', undefined, 1)];
+    if (model.provider === 'opendesign' && model.modelId === 'elevenlabs-music-v2') {
+      fields = [number('music_length_ms', 'Duration (seconds)', undefined, 3_000, 300_000, 1_000)];
+    } else {
+      fields = [isElevenLabsMusic
+        ? number('duration', 'Duration (seconds)', undefined, 3, 300)
+        : number('duration', 'Duration (seconds)', undefined, 1)];
+    }
   }
   // OpenAI-compatible audio endpoints (`compatibleProvider` in gateway/service.ts) require a non-empty `voice` for all audio models.
   if (model.modality === 'audio' && model.provider !== 'account' && !isGatewayProvider(model.provider)) {
@@ -739,7 +743,24 @@ function formatInvalidOptionError(field: GenerationOption): string {
   return base;
 }
 
-function validateMusicLength(model: Model, ms: unknown) {
+export function musicWireParameters(parameters: Record<string, unknown>): Record<string, unknown> {
+  const { duration, ...rest } = parameters;
+  return typeof duration === 'number' && rest.music_length_ms === undefined
+    ? { ...rest, music_length_ms: Math.round(duration * 1000) }
+    : parameters;
+}
+
+function validateMusicLength(model: Model, parameters: Record<string, unknown>) {
+  const { duration, music_length_ms: ms } = parameters;
+  if (duration !== undefined) {
+    if (typeof duration !== 'number' || !Number.isInteger(duration) || duration < 1) {
+      throw new Error('Invalid Duration: duration must be a positive integer.');
+    }
+    if (/^elevenlabs-music/i.test(model.modelId) && (duration < 3 || duration > 300)) {
+      throw new Error('Invalid Duration: duration must be between 3 and 300 seconds.');
+    }
+    if (ms !== undefined) throw new Error('Cannot combine duration with music_length_ms for music generation.');
+  }
   if (ms === undefined) return;
   if (typeof ms !== 'number' || !Number.isInteger(ms) || ms <= 0) {
     throw new Error('Invalid Music length: music_length_ms (expected positive integer milliseconds).');
@@ -759,7 +780,7 @@ export function validateGenerationOptions(
   const isEdit = hasInputImage || (Array.isArray(parameters.images) && parameters.images.length > 0);
   const schema = generationOptions(model, isEdit) ?? resolvedOptions ?? model.generationOptions;
   if (isOpenDesignMedia(model) && model.modality === 'audio' && !isSpeechModel(model) && !isSfxModel(model)) {
-    validateMusicLength(model, parameters.music_length_ms);
+    validateMusicLength(model, parameters);
   }
   for (const field of schema?.fields ?? []) {
     const value = parameters[field.key];
@@ -843,10 +864,7 @@ export function assertOpenDesignMediaRequestParameters(
     if (resolvedParameters.duration_seconds !== undefined) {
       throw new Error(`Model ${model.id} uses parameters.duration (seconds) or parameters.music_length_ms, not duration_seconds.`);
     }
-    if (resolvedParameters.duration !== undefined && resolvedParameters.music_length_ms !== undefined) {
-      throw new Error('Cannot combine duration with music_length_ms for music generation.');
-    }
-    validateMusicLength(model, resolvedParameters.music_length_ms);
+    validateMusicLength(model, resolvedParameters);
   }
   if (speech && (typeof resolvedParameters.voice !== 'string' || !resolvedParameters.voice.trim())) {
     throw new Error(model.provider === 'account' ? 'Choose a voice in parameters.voice' : 'Choose a provider voice ID in parameters.voice');

@@ -1,9 +1,9 @@
 import { gamePublishPath, selectedGameRevision } from '../../../../shared/taptap-publish';
 import { gameAssetInstructions, gameGenreLabels, gameGenres, gameSettings, gameStyles, stripGameBriefPromptSuffixes } from '../../../../shared/game-contract';
 import type { CapabilityResourceRef } from '../../../../shared/capability-hub';
-import type { GameCard, GameGenre, GameSetting, GameStyle } from '../../../../shared/game-contract';
+import type { GameCard, GameEditableKind, GameGenre, GameSetting, GameStyle } from '../../../../shared/game-contract';
 import type { SuperAgentArtifact, SuperAgentContextTag, SuperAgentResourceAttachment, SuperAgentToolEvent } from '../../../../shared/super-agent';
-import { coverUrl, gameTrialPath, genreLabels, settingLabels, styleLabels } from './gameCatalog';
+import { coverUrl, gameTrialPath, genreLabels, settingLabels, styleLabels, worldSettingLabels } from './gameCatalog';
 
 export function gamePlayPath(id: string): string {
   return gameTrialPath(id);

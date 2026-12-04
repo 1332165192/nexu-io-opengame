@@ -1,3 +1,4 @@
+import { loadMarketTrendsFeed, loadTrendBoardFeed, resolveRemoteFeedUrl } from '../shared/external-playable-loader.ts';
 import { runtimeEnv } from '../shared/runtime-env.ts';
 import { AssetLibrary } from '../gateway/asset-library.ts';
 import { mcpRegistry } from '../mcp.ts';
@@ -1204,7 +1205,7 @@ test('trailer HTTP and MCP status/start adapters use the shared domain service',
   const service=gameProjectsFor(workspace),{game}=await service.create(brief),tool=gameTools.find(t=>t.name==='openmotion_game_trailer')!;
   validateInput(tool.inputSchema,{id:game.id,action:'start'});assert.throws(()=>validateInput(tool.inputSchema,{id:game.id,action:'merge'}));
   await assert.rejects(dispatchGameTool(tool.name,{id:game.id,action:'start'},workspace),/ready or published/);
-  async function call(method:string,url:string){const req=Readable.from([]) as any;req.method=method;let status=0,body='';const res={writeHead(code:number){status=code;},end(value:any){body=String(value??'');}} as any;await gameHttp(req,res,new URL(url,'http://localhost'),workspace,async()=>({}));return {status,body};}
+  async function call(method:string,url:string){const req=Readable.from([]) as any;req.method=method;req.headers={};let status=0,body='';const res={writeHead(code:number){status=code;},end(value:any){body=String(value??'');}} as any;await gameHttp(req,res,new URL(url,'http://localhost'),workspace,async()=>({}));return {status,body};}
   assert.equal((await call('POST',`/api/games/${game.id}/trailer`)).status,409);assert.equal((await call('GET',`/motion-api/games/${game.id}/trailer`)).status,404);
   await mkdir(path.join(service.root,game.id,'trailer'),{recursive:true});await writeFile(path.join(service.root,game.id,'trailer/job.json'),JSON.stringify({runId:'fixture',status:'failed',error:'Fixture',updatedAt:new Date().toISOString()}));
   assert.equal(JSON.parse((await call('GET',`/api/games/${game.id}/trailer`)).body).error,'Fixture');assert.equal((await dispatchGameTool(tool.name,{id:game.id,action:'status'},workspace) as GameTrailer).status,'failed');
@@ -2609,31 +2610,31 @@ test('external cover cache uses true LRU eviction and purges expired entries on 
 });
 
 test('GET /api/games/market-trends and /api/games/trend-board serve validated cached feeds preserving all 11 snake_case tag axes', () => fixture(async (_, workspace) => {
-  const prevBoardUrl = process.env.OPENGAME_TREND_BOARD_URL;
-  const prevTrendsUrl = process.env.OPENGAME_MARKET_TRENDS_URL;
-  const prevOffline = process.env.OPENGAME_FEEDS_OFFLINE;
+  const prevBoardUrl = runtimeEnv.get('trendBoardUrl');
+  const prevTrendsUrl = runtimeEnv.get('marketTrendsUrl');
+  const prevOffline = runtimeEnv.get('feedsOffline');
   const originalFetch = globalThis.fetch;
 
   try {
     // Automated test runtime defaults to local-only unless explicitly configured.
-    delete process.env.OPENGAME_TREND_BOARD_URL;
-    delete process.env.OPENGAME_MARKET_TRENDS_URL;
-    delete process.env.OPENGAME_FEEDS_OFFLINE;
-    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    runtimeEnv.set('trendBoardUrl', undefined);
+    runtimeEnv.set('marketTrendsUrl', undefined);
+    runtimeEnv.set('feedsOffline', undefined);
+    assert.equal(resolveRemoteFeedUrl('trendBoardUrl', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
 
     // Explicit env override works, while offline flag and private/non-HTTPS URLs are rejected.
-    process.env.OPENGAME_TREND_BOARD_URL = 'https://feeds.example.com/trend-board.json';
-    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), 'https://feeds.example.com/trend-board.json');
-    process.env.OPENGAME_FEEDS_OFFLINE = '1';
-    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
-    delete process.env.OPENGAME_FEEDS_OFFLINE;
-    process.env.OPENGAME_TREND_BOARD_URL = 'off';
-    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
-    process.env.OPENGAME_TREND_BOARD_URL = 'https://127.0.0.1/private.json';
-    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
-    process.env.OPENGAME_TREND_BOARD_URL = 'https://localhost./private.json';
-    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
-    delete process.env.OPENGAME_TREND_BOARD_URL;
+    runtimeEnv.set('trendBoardUrl', 'https://feeds.example.com/trend-board.json');
+    assert.equal(resolveRemoteFeedUrl('trendBoardUrl', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), 'https://feeds.example.com/trend-board.json');
+    runtimeEnv.set('feedsOffline', '1');
+    assert.equal(resolveRemoteFeedUrl('trendBoardUrl', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    runtimeEnv.set('feedsOffline', undefined);
+    runtimeEnv.set('trendBoardUrl', 'off');
+    assert.equal(resolveRemoteFeedUrl('trendBoardUrl', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    runtimeEnv.set('trendBoardUrl', 'https://127.0.0.1/private.json');
+    assert.equal(resolveRemoteFeedUrl('trendBoardUrl', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    runtimeEnv.set('trendBoardUrl', 'https://localhost./private.json');
+    assert.equal(resolveRemoteFeedUrl('trendBoardUrl', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    runtimeEnv.set('trendBoardUrl', undefined);
 
     // Market trends serves the local bundled snapshot without network calls in test mode.
     let mtStatus = 0;
@@ -2653,7 +2654,7 @@ test('GET /api/games/market-trends and /api/games/trend-board serve validated ca
     assert.ok(await loadMarketTrendsFeed());
 
     // Live trend board fetches remote feed, drops blocked items, preserves all 11 tag axes including snake_case keys, and caches results.
-    process.env.OPENGAME_TREND_BOARD_URL = 'https://feeds.example.com/live-trend-board.json';
+    runtimeEnv.set('trendBoardUrl', 'https://feeds.example.com/live-trend-board.json');
     let boardFetchCalls = 0;
     globalThis.fetch = (async (_input: any, init: any) => {
       boardFetchCalls += 1;
@@ -2734,7 +2735,7 @@ test('GET /api/games/market-trends and /api/games/trend-board serve validated ca
     assert.equal(boardFetchCalls, 1);
 
     // Unreachable trend-board URL negative-caches cleanly and returns an empty catalog.
-    process.env.OPENGAME_TREND_BOARD_URL = 'https://trend-board-down.invalid/live.json';
+    runtimeEnv.set('trendBoardUrl', 'https://trend-board-down.invalid/live.json');
     let failCalls = 0;
     globalThis.fetch = (async () => {
       failCalls += 1;
@@ -2747,12 +2748,12 @@ test('GET /api/games/market-trends and /api/games/trend-board serve validated ca
     assert.deepEqual(failedSecond.items, []);
   } finally {
     globalThis.fetch = originalFetch;
-    if (prevBoardUrl === undefined) delete process.env.OPENGAME_TREND_BOARD_URL;
-    else process.env.OPENGAME_TREND_BOARD_URL = prevBoardUrl;
-    if (prevTrendsUrl === undefined) delete process.env.OPENGAME_MARKET_TRENDS_URL;
-    else process.env.OPENGAME_MARKET_TRENDS_URL = prevTrendsUrl;
-    if (prevOffline === undefined) delete process.env.OPENGAME_FEEDS_OFFLINE;
-    else process.env.OPENGAME_FEEDS_OFFLINE = prevOffline;
+    if (prevBoardUrl === undefined) runtimeEnv.set('trendBoardUrl', undefined);
+    else runtimeEnv.set('trendBoardUrl', prevBoardUrl);
+    if (prevTrendsUrl === undefined) runtimeEnv.set('marketTrendsUrl', undefined);
+    else runtimeEnv.set('marketTrendsUrl', prevTrendsUrl);
+    if (prevOffline === undefined) runtimeEnv.set('feedsOffline', undefined);
+    else runtimeEnv.set('feedsOffline', prevOffline);
   }
 }));
 

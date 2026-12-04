@@ -10,6 +10,8 @@ import {
   createBrowserSession,
 } from '../../src/auth/index.ts';
 import type { StoragePort } from '../../src/contracts/storage.ts';
+import { createDbHandle } from '../../src/db/client.ts';
+import { runMigrations } from '../../src/db/migrate.ts';
 import type { Database } from '../../src/db/client.ts';
 import {
   createApiApp,
@@ -22,6 +24,7 @@ import { MockModelGateway } from '../../src/services/mock-model-adapter.ts';
 function createOidcTestApi(
   runtimeRoot: string,
   envOverrides: Record<string, string | undefined> = {},
+  db = {} as Database,
 ) {
   const config = parseConfig({
     NODE_ENV: 'test',
@@ -41,7 +44,6 @@ function createOidcTestApi(
     ...envOverrides,
   });
 
-  const db = {} as unknown as Database;
   const storage = {} as unknown as StoragePort;
   const queues = {} as unknown as ApiQueuesPort;
   const authStore = new InMemoryAuthStore();
@@ -70,6 +72,72 @@ function createOidcTestApi(
 }
 
 describe('Cloud guest public external playable routes, HTML auth hints, and auth isolation', () => {
+  it('serves market and trend boards to guests under both game prefixes', async (t) => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'opengame-market-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const { app } = createOidcTestApi(dir);
+    for (const prefix of ['/cloud-api/games', '/motion-api/games']) {
+      const market = await app.request(prefix + '/market-trends');
+      const board = await app.request(prefix + '/trend-board');
+      assert.equal(market.status, 200);
+      assert.equal(board.status, 200);
+      assert.ok((await market.json()).regions.global.length);
+      assert.ok(Array.isArray((await board.json()).items));
+    }
+  });
+
+  it('persists account marks across two API instances and leaves guest reads public', {
+    skip: !process.env.OPENMOTION_TEST_DATABASE_URL,
+  }, async t => {
+    const connectionString = process.env.OPENMOTION_TEST_DATABASE_URL!;
+    await runMigrations({ connectionString });
+    const handle = createDbHandle({ connectionString });
+    const dir = await mkdtemp(path.join(tmpdir(), 'opengame-community-'));
+    const accounts: string[] = [];
+    t.after(async () => {
+      await handle.pool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [accounts]);
+      await handle.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+    const client = async () => {
+      const { app, authStore } = createOidcTestApi(dir, {}, handle.db);
+      const { user, workspace } = authStore.seedWorkspace({ role: 'owner', name: 'Community reader' });
+      await handle.pool.query('INSERT INTO users(id,oidc_sub,display_name) VALUES ($1,$2,$2)', [user.id, user.id]);
+      accounts.push(user.id);
+      const session = await createBrowserSession(authStore, { userId: user.id, workspaceId: workspace.id });
+      const headers = { cookie: `${SESSION_COOKIE_NAME}=${session.token}`, origin: 'https://opengame.example.test', 'content-type': 'application/json' };
+      return {
+        app,
+        get: async () => (await app.request('/motion-api/games/community-feed', { headers })).json(),
+        put: async (target: string, body: object) => {
+          const res = await app.request('/cloud-api/games/' + target, { method: 'PUT', headers, body: JSON.stringify(body) });
+          assert.equal(res.status, 200, await res.text());
+        },
+      };
+    };
+    const a = await client(), b = await client();
+    const guest = await a.app.request('/cloud-api/games/community-feed');
+    assert.equal(guest.status, 200);
+    assert.match(guest.headers.get('cache-control') ?? '', /no-store/);
+    const feed = await guest.json(), id = feed.items[0].id;
+    const base = feed.recorded[id]?.likes ?? 0;
+    const mark = `community-feed/${id}/like`;
+    const reaction = `community-feed/${id}/reactions`;
+    assert.equal((await a.app.request('/cloud-api/games/' + mark, { method: 'PUT' })).status, 401);
+    await Promise.all([a.put(mark, { liked: true }), a.put(mark, { liked: true }), a.put(reaction, { reaction: 'fire', on: true })]);
+    await a.put('community-follows', { communities: ['steam'], topics: [] });
+    const [first, second] = await Promise.all([a.get(), b.get()]);
+    assert.equal(second.recorded[id].likes, base + 1);
+    assert.deepEqual(first.viewer.reactions[id], ['fire']);
+    assert.deepEqual(first.viewer.follows.communities, ['steam']);
+    assert.deepEqual(second.viewer, { liked: [], reactions: {}, follows: { communities: [], topics: [] } });
+    await b.put(mark, { liked: true });
+    await a.put(mark, { liked: false });
+    const reloaded = await a.get();
+    assert.deepEqual(reloaded.viewer.liked, []);
+    assert.equal(reloaded.recorded[id].likes, base + 1);
+  });
+
   it('serves external-feed and allowlisted external-cover publicly under /cloud-api and /motion-api without auth', async (t) => {
     const runtimeRoot = await mkdtemp(path.join(tmpdir(), 'om-guest-ext-'));
     t.after(() => rm(runtimeRoot, { recursive: true, force: true }));

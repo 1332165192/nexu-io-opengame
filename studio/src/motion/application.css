@@ -289,10 +289,12 @@
   .om-settings-main { min-height: 0; }
   .om-provider-list { flex-basis: 200px; }
 }
-@container app-stage (max-width: 600px) {
+@media (max-width: 600px) {
   .om-app-header { gap: var(--motion-space-8); padding-inline: var(--motion-space-8); }
   .om-app-header-actions { margin-left: 0; }
   .om-app-header-links a span { display: none; }
+}
+@container app-stage (max-width: 600px) {
   .om-provider-list { flex: 1; }
   .om-provider-list-state { display: block; }
   .om-provider-detail { display: none; }

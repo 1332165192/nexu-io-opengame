@@ -12,6 +12,7 @@
 // - Changes made while the list is loading wait, and are replayed on top of the server's state once it arrives.
 // - The server is the record. This browser's copy is only a cache, overwritten on each load; marks kept here by builds
 //   from before the server existed are uploaded once (`MIGRATED_KEY`), never again, so an undo made elsewhere sticks.
+import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import { useSyncExternalStore } from 'react';
 import {
   COMMUNITY_FOLLOW_KEY,
@@ -43,6 +44,7 @@ export type CommunityFeedResponse = {
   totals?: Totals;
   /** Marks recorded on this server, without presets. */
   recorded?: Totals;
+  authenticated?: boolean;
   viewer?: {
     liked?: string[];
     reactions?: Record<string, string[]>;
@@ -61,6 +63,13 @@ type State = { status: 'idle' | 'loading' | 'ready' | 'unavailable'; totals: Tot
 let state: State = { status: 'idle', totals: {}, version: 0 };
 let inflight: Promise<void> | null = null;
 let loadGeneration = 0;
+let authenticated: boolean | undefined;
+let listeningForAccountChanges = false;
+
+export function canChangeCommunityMarks() {
+  return !getCachedCloudDisklessMode() || (authenticated === true && state.status === 'ready');
+}
+
 let deferred: Change[] = [];
 let queue: Promise<unknown> = Promise.resolve();
 const listeners = new Set<() => void>();
@@ -179,11 +188,14 @@ async function send(change: Change): Promise<void> {
       // The whole list as this browser has it now, which already includes every earlier change.
       await put(COMMUNITY_FOLLOWS_ENDPOINT, { communities: [...readFollowedCommunities()], topics: [...readFollowedTopics()] });
     }
-  } catch { /* The mark stays in this browser until the next load brings the server's record back. */ }
+  } catch {
+    if (getCachedCloudDisklessMode() && generation === loadGeneration) void loadCommunityServer({ force: true });
+  }
 }
 
 function enqueue(change: Change): Promise<void> {
-  const next = queue.then(() => send(change));
+  const generation = loadGeneration;
+  const next = queue.then(() => generation === loadGeneration ? send(change) : undefined);
   queue = next.catch(() => {});
   return next;
 }
@@ -193,12 +205,14 @@ function enqueue(change: Change): Promise<void> {
  * the change waits and is replayed on top of the server's state; with the server ready it is counted at once and sent.
  */
 function record(change: Change): Promise<void> {
+  if (!canChangeCommunityMarks()) return Promise.resolve();
   if (state.status === 'loading') { deferred.push(change); return Promise.resolve(); }
   if (state.status !== 'ready') return Promise.resolve();
   if (change.kind === 'like') adjustTotals(change.itemId, entry => { entry.likes = Math.max(0, entry.likes + (change.on ? 1 : -1)); });
   if (change.kind === 'reaction') {
     adjustTotals(change.itemId, entry => { entry.reactions[change.reaction] = Math.max(0, (entry.reactions[change.reaction] ?? 0) + (change.on ? 1 : -1)); });
   }
+  if (change.kind === 'follow') publish({});
   return enqueue(change);
 }
 
@@ -247,8 +261,18 @@ function adoptServerMarks(viewer: NonNullable<CommunityFeedResponse['viewer']>) 
  * sign-in changes who the reader is). A failure leaves the bundled list and this browser's marks.
  */
 export function loadCommunityServer({ force = false }: { force?: boolean } = {}): Promise<void> {
+  const hosted = getCachedCloudDisklessMode();
+  if (hosted && !listeningForAccountChanges && typeof window !== 'undefined') {
+    window.addEventListener('motion:account-changed', () => { void loadCommunityServer({ force: true }); });
+    listeningForAccountChanges = true;
+  }
   if (!force && (state.status === 'ready' || inflight)) return inflight ?? Promise.resolve();
   const generation = ++loadGeneration;
+  if (hosted) {
+    authenticated = undefined;
+    deferred = [];
+    adoptServerMarks({});
+  }
   publish({ status: 'loading' });
   const task = (async () => {
     try {
@@ -261,8 +285,9 @@ export function loadCommunityServer({ force = false }: { force?: boolean } = {})
       if (generation !== loadGeneration) return;
       const viewer = data.viewer ?? {};
       const knownIds = new Set(data.items.map(item => item.id));
-      const legacy = readMigrated() ? [] : legacyChanges(viewer, knownIds);
-      writeMigrated();
+      authenticated = data.authenticated;
+      const legacy = hosted || typeof data.authenticated === 'boolean' || readMigrated() ? [] : legacyChanges(viewer, knownIds);
+      if (!hosted) writeMigrated();
       replaceCommunityItems(data.items);
       adoptServerMarks(viewer);
       // Legacy marks, then changes made during the load, on top of the server's record, sent in order.
@@ -293,6 +318,7 @@ export function communityServerSettled(): Promise<unknown> {
 export function resetCommunityServerForTests(): void {
   state = { status: 'idle', totals: {}, version: state.version + 1 };
   inflight = null;
+  authenticated = undefined;
   deferred = [];
   queue = Promise.resolve();
   loadGeneration++;

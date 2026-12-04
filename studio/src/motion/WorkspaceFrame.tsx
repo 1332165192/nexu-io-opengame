@@ -1,6 +1,5 @@
 import { queueSuperAgentHandoff } from './superAgentHandoff';
 import { type SuperAgentHandoffPayload } from '../../../shared/capability-hub';
-import { DesktopUpdatePrompt } from './DesktopUpdatePrompt';
 import { AuthRecoveryNotice } from './authRecovery';
 import { clearAuthPendingDraft, currentReturnToPath, readAuthPendingDraft, saveAuthPendingDraft, type AuthPendingDraft } from './authRecoveryStore';
 import { buildLoginUrl, useAccountSummary } from './AccountSettings';
@@ -59,7 +58,6 @@ import { MonetizationGateModal } from './monetization/MonetizationGateModal';
 import { dismissBannerToday, shouldShowBlackFridayBanner, useExploreCampaign, useMinuteCondition } from './campaignAttribution';
 import type { McpEntry } from './pageTracking';
 import { WorkspaceProjectsButton } from './WorkspaceProjectsButton';
-import { MobileEditorDesktopGuide } from './MobileEditorDesktopGuide';
 import { Skeleton } from '../components/ui/Skeleton';
 import { changesWorkspaceDestination, defaultDesignScene, isLegacyWorkspaceHref, isUnsettledModelHubHref, readWorkspacePage, unresolvedCreateSceneId, workspacePageHref, type SettingsSection, type SuperAgentRouteMode, type WorkspacePage, type WorkspacePagePatch } from './workspacePageRouting';
 import { peekCachedGateway } from './gatewayClient';
@@ -78,7 +76,7 @@ import { EntitlementModalHost } from './EntitlementModalHost';
 import { hasEntitlementModalListeners, openEntitlementModal, useCloudWebMode } from './entitlementModalBus';
 import { StudioRouterProvider } from '../router/createAppRouter';
 import { useWorkspaceBlocker } from '../router/useWorkspaceBlocker';
-import { preloadAllWorkspacePages, preloadStudioRoute } from '../router/lazyPages';
+import { LazyDesktopUpdatePrompt, LazyMobileEditorDesktopGuide, preloadAllWorkspacePages, preloadStudioRoute } from '../router/lazyPages';
 import { scheduleIdleRouteWarmup } from '../router/routePrefetch';
 
 import { WorkspaceChromeContext, useWorkspaceChrome, type WorkspaceChrome, type EditorGuard, type GuestSignInIntent, type WorkspaceSurfaceKey } from './WorkspaceChromeContext';
@@ -1112,7 +1110,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
 
     <StudioToastViewport {...navigationToast} />
     <StudioConnectionToast reconnecting={reconnecting} />
-    <DesktopUpdatePrompt />
+    {isDesktopApp() && <Suspense fallback={null}><LazyDesktopUpdatePrompt /></Suspense>}
     {archives.manager}
     <Dialog.Root open={sidebarOpen && narrow && editorActive && !mobileEditorGate} onOpenChange={setSidebarOpen}>
     <div ref={applicationRef} className="om-application" data-embedded={presentation.embedded} data-host-chrome={hostChrome} data-has-bf-banner={bfBannerVisible || undefined} data-navigation-collapsed={navigationCollapsed}>
@@ -1188,11 +1186,11 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       </div>
       {mobileEditorGate && (
         <div className="om-explore-host">
-          <MobileEditorDesktopGuide
+          <Suspense fallback={null}><LazyMobileEditorDesktopGuide
             href={location.href}
             onExplore={openHome}
             onCopyFeedback={(feedbackMessage, tone) => navigationToast.showToast(feedbackMessage, tone, 'feedback')}
-          />
+          /></Suspense>
         </div>
       )}
       <RouteViewport

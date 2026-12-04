@@ -336,7 +336,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
         ...(Object.keys(effectiveCapabilityOptions).length ? { capabilityOptions: effectiveCapabilityOptions } : {}),
         ...(draft.target ? { assetId: draft.target.asset.id, parentVersionId: draft.target.versionId } : {}), references: draft.references.map(r => r.reference) });
       if (mounted.current) {
-        setDraft(current => current === draft ? { ...current, model: selected.id, parameters: parsed, source: undefined } : current);
+        setDraft(current => current === draft ? { ...current, model: selected.id, parameters: { ...parameters.values, ...parsed }, source: undefined } : current);
         onCreated(result.job);
       }
       tracking.reportAssetGenerationSubmit(draft.modality, 'success', draft.references.length, Boolean(draft.target), studioContext, sourceContext);

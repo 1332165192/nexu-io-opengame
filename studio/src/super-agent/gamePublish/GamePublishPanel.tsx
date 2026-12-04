@@ -164,7 +164,7 @@ export function GamePublishPanel({
     head = header(platformTitle, { label: t('Platforms'), onClick: () => gamePublishActions.showList(artifactId) });
     body = (
       <>
-        <GameComplianceBanner artifactId={session.artifactId} gameId={session.gameId} chinaStore />
+        <GameComplianceBanner artifactId={session.artifactId} gameId={session.gameId} onNotify={onNotify} revision={session.revision} chinaStore />
         <WechatProgress session={session} accountState={resolvedAccountState} onNotify={onNotify} />
       </>
     );
@@ -206,7 +206,7 @@ export function GamePublishPanel({
             <p>{t('Pick one to start. Steps are shown one at a time.')}</p>
           </div>
         </div>
-        <GameComplianceBanner artifactId={session.artifactId} gameId={session.gameId} />
+        <GameComplianceBanner artifactId={session.artifactId} gameId={session.gameId} onNotify={onNotify} revision={session.revision} />
         {session.link && (
           <GameShareStatsCard
             gameId={session.gameId}
@@ -247,7 +247,7 @@ export function GamePublishPanel({
     body = (
       <>
         {isChinaStorePlatform && (
-          <GameComplianceBanner artifactId={session.artifactId} gameId={session.gameId} chinaStore />
+          <GameComplianceBanner artifactId={session.artifactId} gameId={session.gameId} onNotify={onNotify} revision={session.revision} chinaStore />
         )}
         <PlatformStepFlow session={session} accountState={resolvedAccountState} onNotify={onNotify} />
       </>
@@ -358,10 +358,14 @@ function complianceSummaryMessageKey(audit: GameComplianceAuditSummary): string 
 function GameComplianceBanner({
   artifactId,
   gameId,
+  revision,
+  onNotify,
   chinaStore = false,
 }: {
   artifactId: string;
   gameId: string;
+  revision?: string;
+  onNotify?: Notify;
   chinaStore?: boolean;
 }) {
   const { t } = useI18n();
@@ -395,6 +399,7 @@ function GameComplianceBanner({
     setPhase('scanning');
 
     const params = new URLSearchParams();
+    if (revision) params.set('revision', revision);
     if (chinaStore) params.set('chinaStore', '1');
     if (runSeq > 0) params.set('refresh', '1');
     const query = params.toString();
@@ -426,7 +431,7 @@ function GameComplianceBanner({
       cancelled = true;
       controller.abort();
     };
-  }, [gameId, chinaStore, runSeq]);
+  }, [gameId, revision, chinaStore, runSeq]);
 
   if (phase === 'idle') return null;
 
@@ -530,18 +535,17 @@ function GameComplianceBanner({
         className="om-gp-compliance-btn"
         data-tone={isTemplateRisk ? 'danger' : 'warning'}
         disabled={sent}
-        onClick={() => {
+        onClick={async () => {
           setSent(true);
-          if (sentResetRef.current !== null) window.clearTimeout(sentResetRef.current);
-          sentResetRef.current = window.setTimeout(() => {
-            sentResetRef.current = null;
+          try {
+            await gamePublishActions.requestComplianceUpgrade(artifactId,
+              isTemplateRisk ? 'template-risk' : 'needs-compliance', { chinaStore, reasons: audit.reasons });
+            if (sentResetRef.current !== null) window.clearTimeout(sentResetRef.current);
+            sentResetRef.current = window.setTimeout(() => { sentResetRef.current = null; setSent(false); }, 4000);
+          } catch (error) {
             setSent(false);
-          }, 4000);
-          gamePublishActions.requestComplianceUpgrade(
-            artifactId,
-            isTemplateRisk ? 'template-risk' : 'needs-compliance',
-            { chinaStore, reasons: audit.reasons },
-          );
+            onNotify?.(error instanceof Error ? error.message : t('Could not start the game task'), 'error');
+          }
         }}
       >
         {sent ? (

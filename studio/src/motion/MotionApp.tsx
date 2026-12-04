@@ -5,7 +5,7 @@ import { isolatedPreviewOrigin, preparePreviewLease, type PreparedPreviewLease }
 import { EditorOpeningHeadContext, InitialPreviewLeaseContext, useStudioHost } from "./StudioHost";
 import { Button } from 'open-design-ui/button';
 import { lazyWithChunkReload } from '../utils/chunkReload';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInRouterContext, useLocation } from 'react-router';
 import { useI18n } from '../i18n/I18n';
 import { WorkspaceFrame, WorkspaceMenuButton, useWorkspaceChrome } from './WorkspaceFrame';
@@ -13,10 +13,9 @@ import { requestedProject, validWorkspaceProject, type WorkspaceRoute } from './
 import { parseProjectIdFromHash } from '../utils/projectRouting';
 import { resolveWorkspaceRoute } from './resolveWorkspaceRoute';
 import { preloadMotionProjectEditor } from './MotionProjectEditor';
-import { ArtifactViewer } from './ArtifactViewer';
 import { readEditorLoadingLayout, type EditorLoadingLayout } from './EditorLoading';
 import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
-import { EditorOpeningGateHost } from './editorOpeningGate';
+import { EditorOpeningGateHost, SuspenseOpeningGateMarker } from './editorOpeningGate';
 import { RecoveryScreen } from '../components/RecoveryScreen';
 import { RemixIcon } from '../icons/RemixIcons';
 import { trackMotion } from './tracking';
@@ -228,7 +227,7 @@ function MotionAppContent() {
         ) : ready ? ready.artifact ? (
             <InitialPreviewLeaseContext.Provider value={previewScope}>
               <EditorOpeningHeadContext.Provider value={ready.openingHead}>
-                <ArtifactViewer key={ready.artifact.projectId} artifact={ready.artifact} />
+                <Suspense fallback={<SuspenseOpeningGateMarker />}><LazyArtifactViewer key={ready.artifact.projectId} artifact={ready.artifact} /></Suspense>
               </EditorOpeningHeadContext.Provider>
             </InitialPreviewLeaseContext.Provider>
           ) : <div className="motion-route-state"><WorkspaceMenuButton />{t('Create a project with your Agent to start editing.')}</div>

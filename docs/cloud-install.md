@@ -15,6 +15,11 @@ OpenMotion runs as a hosted **Streamable HTTP MCP** service with **OAuth 2.1** a
 
 For an owned game, call `openmotion_assets_use` with `action="web_publish"` and a `webPublish` object containing `targetKind="game"`, `targetId` and `command`. Use `files` with an optional `revision` for the directory and an authenticated ZIP download URL (64 MiB maximum). Use `status` for freshness, `publish` to freeze the latest playable revision, and `unpublish` to disable the public URL. With `command="publish"`, `deployMode="resume"` reopens the frozen revision and `new_link` replaces its URL.
 
+Use `command="audit"` with the selected `revision` to check the source before publishing. Set `chinaStore=true` for China store checks. The report includes reasons and a check count. The creator can still publish if the audit is unavailable. For a channel package, use `command="export"` with `format="taptap"`, `"douyin_minigame"` or `"playable"`. Playable ads also accept a network and store URLs. The response includes package checks and an authenticated download URL for that revision.
+
+Pilot turns can call `openmotion_game_compliance_audit` on the mounted game to get the full report and file digests. Playtest results include owner-authenticated image URLs for captures and contact sheets. These files stay outside exported games. The hosted original-remake action opens a separate Shelf game and conversation for the editable starter.
+
+
 ### WeChat Mini Game publishing
 
 Open an owned game in Studio and choose **Publish → WeChat Mini Game**. Select the upload key in Studio. An authorized Agent can read the same progress with `openmotion_game_wechat` using `id` and `action="status"`. Ask for approval of the version before uploading. If WeChat disconnects during upload, check Development versions in the WeChat console and reconcile the outcome with `confirm_upload`.

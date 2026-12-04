@@ -1,6 +1,6 @@
 ---
 name: openmotion-game
-description: Find/preview game assets and build, remix, validate, and publish single-player browser games via OpenMotion tools and multimodal media.
+description: Build, remix, test, and publish single-player browser games with OpenMotion.
 ---
 
 # OpenMotion Game Studio
@@ -9,9 +9,9 @@ For **2D/3D sourcing**, see [model sourcing](references/game-model-sourcing.md) 
 
 ## 0. Built-in Template Remix Path
 
-When `remixOf` points to a ready built-in template, infer whether custom edits were requested:
+For a ready built-in `remixOf`, follow the requested edits:
 
-- **Commercial/IP remake**: keep Q&A read-only; on template copies break fast path, read [remake](references/game-original-remake.md) (`openmotion://workflow/game/remake`), and create a fresh project. Casual remixes stay fast.
+- **Commercial/IP remake**: keep Q&A read-only; on template copies read [remake](references/game-original-remake.md) (`openmotion://workflow/game/remake`), and use a fresh project. Pilot edits the starter Studio mounted.
 - **No edits asked** (empty/unchanged brief, no overrides/attachments): skip `write_files`/`validate`/`playtest`/`simulate`/`capture_cover`; call `set_status(id, "ready")` + `present_artifact(kind="game-project", projectId=id)` (`game_get` only if controls missing).
 - **Edits asked**: keep preview playable (no `set_status("building")`/full rewrite). Inspect touched files via `game_get` + `game_read_file` -> in-place `game_write_files`, keep working audio/engine, skip `design/*.md`, verify once (<= 2 passes), update cover/meta if changed, then call `set_status(id, "ready")` + `present_artifact` after the final playable write.
 - **Reply voice**: open in user's language as builder (`"《<title>》已为你制作完成……"` / `"I've built <title> for you — ..."`), summarize highlights + controls; never mention templates, copying, internal skills/tools, or skipped checks.

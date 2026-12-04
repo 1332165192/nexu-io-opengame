@@ -91,7 +91,7 @@ import { GameBuildWaitStage } from './GameBuildWait';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import { GameRemixHost, type GameRemixOverrides } from './GameRemixHost';
-import { remixTemplateFor } from '../motion/game/gameSkins';
+import { readRemixSpec } from '../motion/game/gameSkins';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
 import { GAME_EDIT_STEPS, type GameEditProgress, isMultiplayerGameArtifact, isPlayableGameCopy } from '../motion/game/gameSuperAgent';
 import { diagnosticsActive, recordBrowserDiagnostic } from '../motion/diagnostics';
@@ -2671,7 +2671,8 @@ export function ArtifactBrowserPane({
   onToggleExpand: () => void;
   onClosePane: () => void;
   onAttachArtifact: (artifact: SuperAgentArtifact) => void;
-  onUseGameInAgent?: (artifact: SuperAgentArtifact, templatePublicationId?: string) => void;
+  onSendGamePrompt?: (artifact: SuperAgentArtifact, prompt: string) => Promise<boolean>;
+  onUseGameInAgent?: (artifact: SuperAgentArtifact, templatePublicationId?: string, overrides?: GameRemixOverrides) => void | Promise<GameCard | null | void>;
   pendingDeployArtifactId?: string | null;
   onConsumeDeployRequest?: () => void;
   pendingCodeFile?: { artifactId: string; filePath: string; seq: number } | null;
@@ -3024,7 +3025,10 @@ export function ArtifactBrowserPane({
     ?? (gameFeed?.currentGame?.id === activeGameProjectId ? gameFeed?.currentGame?.templatePublicationId : undefined)
     ?? gameMeta?.game?.templatePublicationId;
   const toolbarGameAction = isGameTrial && !isMultiplayerGame && !isPlayOnlyExternalGame && onUseGameInAgent
-    ? (trialPin ? (artifact: SuperAgentArtifact) => onUseGameInAgent(artifact, trialPin) : onUseGameInAgent) : undefined;
+    ? (artifact: SuperAgentArtifact, overrides?: GameRemixOverrides) => overrides
+      ? onUseGameInAgent(artifact, trialPin, overrides)
+      : trialPin ? onUseGameInAgent(artifact, trialPin) : onUseGameInAgent(artifact)
+    : undefined;
 
   const webColorScheme: BrowserColorScheme = webState?.colorScheme ?? 'auto';
   const webZoom = webState?.zoom ?? 1;
@@ -3824,7 +3828,9 @@ export function ArtifactBrowserPane({
   ) : null;
 
   // A template with prebuilt looks keeps one remix button: the panel's, which carries the chosen look and numbers.
-  const remixPanelOwnsRemix = isGameTrial && Boolean(remixTemplateFor(activeGameProjectId));
+  const trialCard = [gameMeta?.game, gameFeed?.currentGame, cloud ? undefined : bundledMatch].find(card =>
+    card?.id === activeGameProjectId && (!trialPin || card?.templatePublicationId === trialPin));
+  const remixPanelOwnsRemix = isGameTrial && Boolean(readRemixSpec(trialCard));
   const remixButtonNode = !hasTrialActionRail && toolbarGameAction && activeArtifact && !remixPanelOwnsRemix ? (
     <Tooltip label={t('Remix')}>
       <Button
@@ -5281,7 +5287,7 @@ export function ArtifactBrowserPane({
             isTrial={isGameTrial}
             previewing={isGameTrial || viewMode === 'preview'}
             annotating={supportsAnnotate && annotateActive}
-            templateGame={isGameTrial ? bundledMatch : undefined}
+            templateGame={isGameTrial ? trialCard ?? undefined : undefined}
             templateCatalog={bundledGames}
             orientation={gameMeta?.orientation ?? bundledMatch?.orientation}
             canRemix={Boolean(toolbarGameAction)}

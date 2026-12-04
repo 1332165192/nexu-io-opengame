@@ -64,6 +64,13 @@
       "when": 1796270400000,
       "tag": "0008_wechat_cloud_publish",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796356800000,
+      "tag": "0009_community_interactions",
+      "breakpoints": true
     }
   ]
 }

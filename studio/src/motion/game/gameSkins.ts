@@ -2,18 +2,19 @@
 // A template declares them in its card (`remix` in templates/games/<id>/game.json) and ships the looks
 // inside its own bundle under skins/<id>/, so a remix copy carries every look with it. The player swaps
 // the look, drags numbers and drops in a hero picture before any Agent runs.
-// What the player picked is remembered in this browser only: the service does not yet store the
-// pick on the copy (see GameRemixOptions.skinId / params). The state below stands in until it does.
+// Trial choices can change immediately. The remix request persists confirmed choices in the game files.
 import { useSyncExternalStore } from 'react';
 import type { GameCard, GameRemixSpec, HeroAiSubject, HeroAiView } from '../../../../shared/game-contract';
 import { bundledGames } from './gameCatalog';
+import { getCachedCloudDisklessMode, getCloudAuthHint } from '../../utils/cloudRuntime';
+import { getPrivateSwrIdentity } from '../swrCache';
 
 export type GameSkin = GameRemixSpec['skins'][number];
 export type GameParam = GameRemixSpec['params'][number];
-export type GameSkinTemplate = GameRemixSpec & { id: string; orientation?: GameCard['orientation'] };
+export type GameSkinTemplate = GameRemixSpec & { id: string; templatePublicationId?: string; orientation?: GameCard['orientation'] };
 /** `hero` replaces the template's hero picture: a file in the game's bundle, or a small data URL the player uploaded. */
 export type GameSkinSelection = { skinId: string; params: Record<string, number>; hero?: string };
-/** What a copy was made from. The service should store this on the game record instead. */
+/** Standalone editor state for a recently created copy. */
 export type GameCopyRecord = GameSkinSelection & {
   templateId: string; createdAt: number;
   /** The Agent redrew the hero inside the copy's own files: a drawn theme's hero must not cover it. Cleared by picking another theme. */
@@ -54,7 +55,7 @@ const heroSubjects: HeroAiSubject[] = ['character', 'vehicle', 'object'];
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 /** Keeps only well-formed looks and numbers from a card; a card without them yields null. */
-export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix'> | null | undefined): GameSkinTemplate | null {
+export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix' | 'templatePublicationId'> | null | undefined): GameSkinTemplate | null {
   const spec = card?.remix;
   if (!card || !spec || typeof spec !== 'object') return null;
   const skins = (Array.isArray(spec.skins) ? spec.skins : []).filter(skin => skin && safeId.test(skin.id) && typeof skin.name === 'string' && safePath(skin.thumb))
@@ -92,6 +93,7 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
   if (skins.length < 2 && params.length === 0 && !heroAsset && themeParts.length === 0) return null;
   return {
     id: card.id,
+    ...(card.templatePublicationId ? { templatePublicationId: card.templatePublicationId } : {}),
     orientation: card.orientation,
     skins: skins.length ? skins : [{ id: ORIGINAL_SKIN_ID, name: 'Original version', thumb: 'cover.webp' }],
     params,
@@ -144,7 +146,7 @@ export function lookFor(template: GameSkinTemplate, skinId: string | undefined, 
     return { id: ai.id, name: ai.name, thumbUrl: ai.thumb ?? null, ...(heroAsset && ai.assets[heroAsset] ? { hero: ai.assets[heroAsset] } : {}), ai };
   }
   const skin = template.skins.find(item => item.id === skinId) ?? template.skins[0];
-  return { id: skin?.id ?? ORIGINAL_SKIN_ID, name: skin?.name ?? 'Original version', thumbUrl: skin ? gamePlayFileUrl(template.id, skin.thumb) : null, ...(skin?.hero ? { hero: skin.hero } : {}) };
+  return { id: skin?.id ?? ORIGINAL_SKIN_ID, name: skin?.name ?? 'Original version', thumbUrl: skin ? gamePlayFileUrl(template.id, skin.thumb, template.templatePublicationId) : null, ...(skin?.hero ? { hero: skin.hero } : {}) };
 }
 
 /** Drawn themes for one template, newest first. */
@@ -188,13 +190,17 @@ export function playQuery(template: GameSkinTemplate, selection: GameSkinSelecti
 }
 
 /** A file inside a game's playable bundle. Asking for it makes the service fetch the bundle if needed. */
-export const gamePlayFileUrl = (gameId: string, file: string) => `/motion-api/games/${encodeURIComponent(gameId)}/play/${file.split('/').map(encodeURIComponent).join('/')}`;
+export function gamePlayFileUrl(gameId: string, file: string, publication?: string) {
+  const base = `/motion-api/games/${encodeURIComponent(gameId)}/play/`;
+  const version = publication ? `.publication/${encodeURIComponent(publication)}/` : '';
+  return base + version + file.split('/').map(encodeURIComponent).join('/');
+}
 
 /** True for a hero picture kept in the game's bundle rather than uploaded by the player. */
 export const isBundleHero = (hero: string | undefined): hero is string => Boolean(hero) && !hero!.startsWith('data:') && safePath(hero);
 
 /** Where the Studio shows a hero picture from: the bundle file, or the uploaded data URL itself. */
-export const heroPreviewUrl = (gameId: string, hero: string) => (isBundleHero(hero) ? gamePlayFileUrl(gameId, hero) : hero);
+export const heroPreviewUrl = (gameId: string, hero: string, publication?: string) => (isBundleHero(hero) ? gamePlayFileUrl(gameId, hero, publication) : hero);
 
 /** Shrinks a picked image to a small PNG data URL that fits a postMessage and browser storage. */
 export async function heroDataUrl(file: Blob, maxSide = 256): Promise<string> {
@@ -232,14 +238,18 @@ const COPIES_KEY = 'og.remix-flow.copies.v2';
 const AI_THEMES_KEY = 'og.remix-flow.ai-themes.v1';
 /** Drawn themes kept per template; themes a copy or the current pick uses are always kept on top of these. */
 const AI_THEMES_PER_TEMPLATE = 6;
+const currentScope = () => getCachedCloudDisklessMode()
+  ? 'cloud:' + (getCloudAuthHint() === 'guest' ? 'guest' : getPrivateSwrIdentity() ?? 'guest') : '';
+let activeScope = currentScope();
+const scopedKey = (key: string) => activeScope ? key + ':' + activeScope : key;
 const read = <T,>(storage: 'sessionStorage' | 'localStorage', key: string, fallback: T): T => {
   try {
-    const raw = window[storage].getItem(key);
+    const raw = window[storage].getItem(scopedKey(key));
     return raw ? { ...fallback, ...(JSON.parse(raw) as T) } : fallback;
   } catch { return fallback; }
 };
 const write = (storage: 'sessionStorage' | 'localStorage', key: string, value: unknown) => {
-  try { window[storage].setItem(key, JSON.stringify(value)); } catch { /* private mode or full storage: state stays in memory */ }
+  try { window[storage].setItem(scopedKey(key), JSON.stringify(value)); } catch { /* private mode or full storage: state stays in memory */ }
 };
 const emptySession = (): Omit<RemixState, 'copies' | 'aiThemes'> => ({ selections: {}, agentEdits: {}, pendingMakeMine: null, heroLibrary: {} });
 const initialState = (): RemixState => {
@@ -262,7 +272,7 @@ function withStoredThemes(): Record<string, AiTheme> {
 // Another tab drew or captured a theme: show it here too.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', event => {
-    if (event.key !== AI_THEMES_KEY) return;
+    if (event.key !== scopedKey(AI_THEMES_KEY)) return;
     // What is stored now is the truth: a theme another tab evicted leaves here too, except one just drawn here
     // that only lives for this visit.
     const stored = read<Record<string, AiTheme>>('localStorage', AI_THEMES_KEY, {});
@@ -277,7 +287,7 @@ function writeThemes(themes: Record<string, AiTheme>): Set<string> {
   let kept = Object.values(themes).sort((a, b) => b.createdAt - a.createdAt);
   for (;;) {
     try {
-      window.localStorage.setItem(AI_THEMES_KEY, JSON.stringify(Object.fromEntries(kept.map(theme => [theme.id, theme]))));
+      window.localStorage.setItem(scopedKey(AI_THEMES_KEY), JSON.stringify(Object.fromEntries(kept.map(theme => [theme.id, theme]))));
       return new Set(kept.map(theme => theme.id));
     } catch {
       const drop = [...kept].reverse().find(theme => !inUse.has(theme.id));
@@ -307,8 +317,22 @@ const setState = (next: RemixState) => {
 };
 let keepThemeInMemory: string | null = null;
 
-export const useRemixState = () => useSyncExternalStore(subscribe, () => state, () => state);
-export const getRemixState = () => state;
+function refreshScope() {
+  const scope = currentScope();
+  if (scope === activeScope) return state;
+  const guestIntent = activeScope === 'cloud:guest' && scope.startsWith('cloud:') ? state.pendingMakeMine : null;
+  const selection = guestIntent ? state.selections[guestIntent] : undefined;
+  activeScope = scope;
+  keepThemeInMemory = null;
+  state = initialState();
+  if (guestIntent && selection) {
+    state = { ...state, pendingMakeMine: guestIntent, selections: { ...state.selections, [guestIntent]: selection } };
+  }
+  return state;
+}
+if (typeof window !== 'undefined') window.addEventListener('motion:account-changed', () => { refreshScope(); emit(); });
+export const useRemixState = () => useSyncExternalStore(subscribe, refreshScope, () => state);
+export const getRemixState = refreshScope;
 
 export function setSkinSelection(templateId: string, selection: GameSkinSelection) {
   setState({ ...state, selections: { ...state.selections, [templateId]: selection } });

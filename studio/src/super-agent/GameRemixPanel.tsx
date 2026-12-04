@@ -89,7 +89,7 @@ export function GameSkinStrip({ template, onPick }: { template: GameSkinTemplate
             onPick(skin.id);
           }}
         >
-          <img src={gamePlayFileUrl(template.id, skin.thumb)} alt="" decoding="async" />
+          <img src={gamePlayFileUrl(template.id, skin.thumb, template.templatePublicationId)} alt="" decoding="async" />
         </Button>
       ))}
       <span className="om-remix-strip-count"><strong>{t('1-click remix')}</strong>{label}</span>
@@ -160,7 +160,7 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
               >
                 <span className="om-remix-skin-thumb">
                   {/* Thumbnails are the template's own pictures, so a copy made before a thumbnail changed still shows them. */}
-                  <img src={gamePlayFileUrl(template.id, skin.thumb)} alt="" decoding="async" />
+                  <img src={gamePlayFileUrl(template.id, skin.thumb, template.templatePublicationId)} alt="" decoding="async" />
                 </span>
                 <span className="om-remix-skin-name">{t(skin.name)}</span>
                 {index === 0 && <small>{t('Original version')}</small>}

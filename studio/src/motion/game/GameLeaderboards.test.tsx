@@ -316,7 +316,7 @@ it('loads external H5 covers directly with no-referrer, falls back to the cover 
   const externalCards = getExternalPlayableGamesSnapshot();
   expect(externalCards.length).toBeGreaterThanOrEqual(5);
   for (const card of externalCards) {
-    expect(card.cover).toMatch(/^\/motion-api\/games\/external-cover\/ext-/);
+    expect(card.cover).toMatch(/^\/cloud-api\/games\/external-cover\/ext-/);
   }
   const h5Chip = document.querySelector<HTMLButtonElement>('[data-playable-sort="h5_playable"]')!;
   await act(async () => h5Chip.click());
@@ -336,7 +336,7 @@ it('loads external H5 covers directly with no-referrer, falls back to the cover 
     imgs[2].dispatchEvent(new Event('error'));
   });
   for (const img of imgs) {
-    expect(img.getAttribute('src')).toMatch(/^\/motion-api\/games\/external-cover\/ext-/);
+    expect(img.getAttribute('src')).toMatch(/^\/cloud-api\/games\/external-cover\/ext-/);
   }
 
   act(() => {

@@ -48,13 +48,18 @@ const workspaceActions = {
 };
 export const workspaceAssetUseTool = {
   ...assetUseTool,
-  description: assetUseTool.description + ' Use action=brand_kit with a brandKit command to browse, extract and manage style-only Brand Kits. Use get to read job status and expectedUpdatedAt for package or edits. Brand Kits never determine the film timeline.' + transcriptToolDescription + scenarioToolDescription + ' For a workspace game, use web_publish with webPublish.targetKind=game, targetId and command=status, publish, unpublish or files. Publishing freezes the latest revision. Use deployMode=resume to reopen the same snapshot or new_link to rotate its URL. Files accepts an optional revision and returns an authenticated ZIP download URL. In cloud Studio, list_components searches motion effects by query (offset and limit paginate). install_component takes the selected name, projectId and requestId, preserves existing files, and returns project-relative paths. To install and place in one undo step, provide hostFile with the host path, observed baseVersion and edited content mounting the listed compositionFile. Omit hostFile to install for later use.',
+  description: assetUseTool.description + ' Use action=brand_kit with a brandKit command to browse, extract and manage style-only Brand Kits. Use get to read job status and expectedUpdatedAt for package or edits. Brand Kits never determine the film timeline.' + transcriptToolDescription + scenarioToolDescription + ' For a workspace game, use web_publish with webPublish.targetKind=game, targetId and command=status, publish, unpublish, files, audit or export. Audit returns an originality summary. Export accepts a channel format and returns checks and an owner-authenticated download URL pinned to the revision. Publishing freezes the latest revision. Use deployMode=resume to reopen the same snapshot or new_link to rotate its URL. Files accepts an optional revision and returns an authenticated ZIP download URL. In cloud Studio, list_components searches motion effects by query (offset and limit paginate). install_component takes the selected name, projectId and requestId, preserves existing files, and returns project-relative paths. To install and place in one undo step, provide hostFile with the host path, observed baseVersion and edited content mounting the listed compositionFile. Omit hostFile to install for later use.',
   annotations: { ...assetUseTool.annotations, destructiveHint: true },
   inputSchema: {
     ...assetUseTool.inputSchema, properties: { ...assetUseTool.inputSchema.properties,
       webPublish: object({
-        command: { enum: ['status', 'publish', 'unpublish', 'files'] }, targetKind: { enum: ['game'] },
+        command: { enum: ['status', 'publish', 'unpublish', 'files', 'audit', 'export'] }, targetKind: { enum: ['game'] },
         targetId: { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$' },
+        format: { enum: ['playable', 'douyin_minigame', 'taptap'] }, network: { type: 'string', maxLength: 40 },
+        orientation: { enum: ['portrait', 'landscape'] }, chinaStore: { type: 'boolean' },
+        ios: { type: 'string', maxLength: 2048 }, android: { type: 'string', maxLength: 2048 },
+        ctaText: { type: 'string', maxLength: 120 }, lang: { type: 'string', maxLength: 40 },
+        difficulty: { type: 'string', maxLength: 40 }, mode: { type: 'string', maxLength: 80 }, startLevel: { type: 'integer', minimum: 0, maximum: 999999 },
         deployMode: { enum: ['publish', 'resume', 'new_link'] }, revision: { type: 'string', minLength: 1 },
       }, ['command', 'targetKind', 'targetId']),
       hostFile: object({ path: { type: 'string' }, baseVersion: { type: 'string' }, content: { type: 'string' } }, ['path', 'baseVersion', 'content']),

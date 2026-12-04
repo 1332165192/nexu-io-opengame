@@ -10,7 +10,7 @@ import {
   type CommunityFeedItem,
   type CommunityReactionId,
 } from './gameCommunityFeedData';
-import { communityServerReactions, saveReaction, useCommunityServer } from './gameCommunityServer';
+import { canChangeCommunityMarks, communityServerReactions, saveReaction, useCommunityServer } from './gameCommunityServer';
 import { reportCommunityReaction } from './gameTracking';
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -34,7 +34,7 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
   const rootRef = useRef<HTMLDivElement>(null);
   const server = useCommunityServer();
   // The server may bring back reactions made on another device.
-  useEffect(() => { if (server.status === 'ready') setMine(readCommunityReactions()[item.id] ?? []); }, [server.status, item.id]);
+  useEffect(() => { setMine(readCommunityReactions()[item.id] ?? []); }, [server.status, item.id]);
   const serverCounts = communityServerReactions(item.id);
 
   useEffect(() => {
@@ -48,7 +48,7 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
 
   const count = (id: CommunityReactionId) => (base[id] ?? 0) + (serverCounts ? serverCounts[id] ?? 0 : mine.includes(id) ? 1 : 0);
   const react = (id: CommunityReactionId) => {
-    if (signedIn === false && onRequireSignIn) { onRequireSignIn(); return; }
+    if (signedIn === false || !canChangeCommunityMarks()) { onRequireSignIn?.(); return; }
     const stored = readCommunityReactions();
     const current = new Set(stored[item.id] ?? []);
     const on = !current.has(id);

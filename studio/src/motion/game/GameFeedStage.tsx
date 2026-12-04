@@ -314,6 +314,10 @@ export function GameFeedStage({
   children,
 }: GameFeedStageProps) {
   const { t, locale } = useI18n();
+  const override = useGameStageOverride();
+  const stageOverride = override?.stage ?? null;
+  const placeRail = (rail: ReactNode) => override?.railTarget ? createPortal(rail, override.railTarget) : rail;
+  const onRemix = override?.onRemix ?? onRemixProp;
   const isCloudMode = useCloudDisklessMode();
   const toast = useToast();
   const { account: resolvedAccount } = useAccountSummary({

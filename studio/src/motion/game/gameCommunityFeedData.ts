@@ -6,6 +6,7 @@
 // The list comes from `GET /motion-api/games/community-feed` (see `gameCommunityServer.ts`), which serves the daily
 // collection without a Studio release. The bundled copy below shows first and stays in use when the server is
 // unreachable or older than this feature.
+import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import type { GameCard } from '../../../../shared/game-contract';
 import { isValidCommunityItem } from '../../../../shared/game-community-contract';
 import { communityGeneratedLikes, communityPresetLikes, communityPresetReactions } from '../../../../shared/game-community-presets';
@@ -151,6 +152,15 @@ export function communityList(items: CommunityFeedItem[] = allItems): CommunityS
     .map(id => ({ id: id as CommunityFeedGamePlatform, count: items.filter(item => isDisplayableCommunityItem(item) && item.gamePlatform === id).length }));
 }
 
+// Hosted sessions keep only the current response in memory. The server owns personal marks.
+const accountMarks = new Map<string, string>();
+function getMark(key: string) {
+  return getCachedCloudDisklessMode() ? accountMarks.get(key) : globalThis.localStorage?.getItem(key);
+}
+function setMark(key: string, value: string) {
+  if (getCachedCloudDisklessMode()) accountMarks.set(key, value);
+  else globalThis.localStorage?.setItem(key, value);
+}
 export const COMMUNITY_FOLLOW_KEY = 'openmotion.game.community.following';
 
 /**
@@ -159,7 +169,7 @@ export const COMMUNITY_FOLLOW_KEY = 'openmotion.game.community.following';
  */
 export function readFollowedCommunities(): Set<string> {
   try {
-    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(COMMUNITY_FOLLOW_KEY) ?? '[]');
+    const parsed: unknown = JSON.parse(getMark(COMMUNITY_FOLLOW_KEY) ?? '[]');
     return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id in communityGamePlatformLabels) : []);
   } catch {
     return new Set();
@@ -167,7 +177,7 @@ export function readFollowedCommunities(): Set<string> {
 }
 
 export function writeFollowedCommunities(ids: ReadonlySet<string>): void {
-  try { globalThis.localStorage?.setItem(COMMUNITY_FOLLOW_KEY, JSON.stringify([...ids])); } catch { /* Private mode: follows last for this page only. */ }
+  try { setMark(COMMUNITY_FOLLOW_KEY, JSON.stringify([...ids])); } catch { /* Private mode: follows last for this page only. */ }
 }
 
 /** A short date for a card header; the year appears only when it is not the current one. */
@@ -207,7 +217,7 @@ const LIKE_KEY = 'openmotion.game.community.liked';
  */
 export function readLikedCommunityItems(): Set<string> {
   try {
-    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(LIKE_KEY) ?? '[]');
+    const parsed: unknown = JSON.parse(getMark(LIKE_KEY) ?? '[]');
     return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []);
   } catch {
     return new Set();
@@ -215,7 +225,7 @@ export function readLikedCommunityItems(): Set<string> {
 }
 
 export function writeLikedCommunityItems(ids: ReadonlySet<string>): void {
-  try { globalThis.localStorage?.setItem(LIKE_KEY, JSON.stringify([...ids])); } catch { /* Private mode: likes last for this page only. */ }
+  try { setMark(LIKE_KEY, JSON.stringify([...ids])); } catch { /* Private mode: likes last for this page only. */ }
 }
 
 const PENDING_TAB_KEY = 'openmotion.game.community.openTab';
@@ -289,7 +299,7 @@ const reactionIds: ReadonlySet<string> = new Set(COMMUNITY_REACTIONS.map(reactio
  */
 export function readCommunityReactions(): Record<string, CommunityReactionId[]> {
   try {
-    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(REACTION_KEY) ?? '{}');
+    const parsed: unknown = JSON.parse(getMark(REACTION_KEY) ?? '{}');
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     const out: Record<string, CommunityReactionId[]> = {};
     for (const [id, list] of Object.entries(parsed as Record<string, unknown>)) {
@@ -302,7 +312,7 @@ export function readCommunityReactions(): Record<string, CommunityReactionId[]> 
 }
 
 export function writeCommunityReactions(reactions: Record<string, CommunityReactionId[]>): void {
-  try { globalThis.localStorage?.setItem(REACTION_KEY, JSON.stringify(reactions)); } catch { /* Private mode: reactions last for this page only. */ }
+  try { setMark(REACTION_KEY, JSON.stringify(reactions)); } catch { /* Private mode: reactions last for this page only. */ }
 }
 
 const TOPIC_FOLLOW_KEY = 'openmotion.game.community.followedTopics';
@@ -310,7 +320,7 @@ const TOPIC_FOLLOW_KEY = 'openmotion.game.community.followedTopics';
 /** Topics this reader follows, stored and synced like followed communities. */
 export function readFollowedTopics(): Set<string> {
   try {
-    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(TOPIC_FOLLOW_KEY) ?? '[]');
+    const parsed: unknown = JSON.parse(getMark(TOPIC_FOLLOW_KEY) ?? '[]');
     return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id in communityTopics) : []);
   } catch {
     return new Set();
@@ -318,7 +328,7 @@ export function readFollowedTopics(): Set<string> {
 }
 
 export function writeFollowedTopics(ids: ReadonlySet<string>): void {
-  try { globalThis.localStorage?.setItem(TOPIC_FOLLOW_KEY, JSON.stringify([...ids])); } catch { /* Private mode: follows last for this page only. */ }
+  try { setMark(TOPIC_FOLLOW_KEY, JSON.stringify([...ids])); } catch { /* Private mode: follows last for this page only. */ }
 }
 
 /** The picture shown for a post's source: the avatar collected with it, otherwise the source site's own icon. */

@@ -3,13 +3,24 @@ import { fileURLToPath } from 'node:url';
 import {
   emptyExternalPlayableCatalog,
   isAllowedExternalCoverUrl,
-  isSafeExternalUrl,
   parseExternalPlayableCatalog,
   type ExternalPlayableCatalog,
   type ExternalPlayableProvider,
 } from './external-playable-feed.ts';
 import { runtimeEnv } from './runtime-env.ts';
 
+import {
+  DEFAULT_EXTERNAL_PLAYABLE_FEED_URL,
+  DEFAULT_MARKET_TRENDS_FEED_URL,
+  DEFAULT_TREND_BOARD_FEED_URL,
+  emptyProductTrendBoardCatalog,
+  isValidMarketTrendsFeedPayload,
+  normalizeSafePublicHttpsUrl,
+  parseProductTrendBoardCatalog,
+  type ProductTrendBoardCatalog,
+} from './trend-board-feed.ts';
+
+const bundledMarketTrendsPath = fileURLToPath(new URL('../studio/src/motion/game/game-market-trends.json', import.meta.url));
 const externalPlayableFeedPath = fileURLToPath(new URL('./external-playable-games.json', import.meta.url));
 const EXTERNAL_FEED_REMOTE_TTL_MS = 5 * 60 * 1000;
 const EXTERNAL_FEED_LOCAL_TTL_MS = 30 * 1000;
@@ -21,11 +32,6 @@ export const EXTERNAL_COVER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 export const EXTERNAL_COVER_MAX_ENTRIES = 64;
 export const EXTERNAL_COVER_MAX_BYTES = 512 * 1024;
 const EXTERNAL_COVER_ALLOWED_MIMES = new Set(['image/webp', 'image/avif', 'image/png', 'image/jpeg', 'image/gif']);
-
-let cachedRemoteExternalFeed: { url: string; expiresAt: number; catalog: ExternalPlayableCatalog } | null = null;
-let cachedRemoteFeedFailure: { url: string; expiresAt: number } | null = null;
-let cachedLocalExternalFeed: { expiresAt: number; catalog: ExternalPlayableCatalog } | null = null;
-let inflightExternalFeedLoad: { key: string; promise: Promise<ExternalPlayableCatalog> } | null = null;
 
 type ExternalCoverCacheEntry = { data: Buffer; contentType: string; expiresAt: number };
 
@@ -195,73 +201,143 @@ export async function loadExternalPlayableCover(id: string): Promise<{ data: Buf
   return fetchExternalCoverByUrl(entry.id, entry.provider, entry.coverUrl);
 }
 
+type FeedUrlSetting = 'externalFeedUrl' | 'marketTrendsUrl' | 'trendBoardUrl';
+
+export function resolveRemoteFeedUrl(setting: FeedUrlSetting, defaultUrl: string): string {
+  if (runtimeEnv.bool('feedsOffline')) return '';
+  const configured = runtimeEnv.get(setting);
+  if (configured) return normalizeSafePublicHttpsUrl(configured) ?? '';
+  if (process.env.NODE_TEST_CONTEXT || process.env.VITEST || process.execArgv.includes('--test')) return '';
+  return normalizeSafePublicHttpsUrl(defaultUrl) ?? '';
+}
+
+function createCachedRemoteFeedLoader<T>(config: {
+  envVar: FeedUrlSetting;
+  defaultUrl: string;
+  parse: (raw: unknown) => T | null;
+  loadLocal?: () => Promise<T | null>;
+  empty: () => T;
+}): () => Promise<T> {
+  let cachedRemote: { url: string; expiresAt: number; data: T } | null = null;
+  let cachedFailure: { url: string; expiresAt: number } | null = null;
+  let cachedLocal: { expiresAt: number; data: T } | null = null;
+  let inflight: { key: string; promise: Promise<T> } | null = null;
+
+  return async () => {
+    const validRemoteUrl = resolveRemoteFeedUrl(config.envVar, config.defaultUrl);
+    const now = Date.now();
+    if (validRemoteUrl && cachedRemote && cachedRemote.url === validRemoteUrl && cachedRemote.expiresAt > now) {
+      return cachedRemote.data;
+    }
+    const remoteCoolingDown = Boolean(
+      validRemoteUrl
+      && cachedFailure
+      && cachedFailure.url === validRemoteUrl
+      && cachedFailure.expiresAt > now,
+    );
+    if (!validRemoteUrl || remoteCoolingDown) {
+      if (validRemoteUrl && remoteCoolingDown && cachedRemote && cachedRemote.url === validRemoteUrl) {
+        return cachedRemote.data;
+      }
+      if (cachedLocal && cachedLocal.expiresAt > now) {
+        return cachedLocal.data;
+      }
+    }
+    const loadKey = validRemoteUrl && !remoteCoolingDown ? validRemoteUrl : '__local__';
+    if (inflight && inflight.key === loadKey) {
+      return inflight.promise;
+    }
+
+    const promise = (async () => {
+      if (validRemoteUrl && !remoteCoolingDown) {
+        try {
+          const response = await fetch(validRemoteUrl, {
+            headers: { Accept: 'application/json' },
+            redirect: 'error',
+            signal: AbortSignal.timeout(5000),
+          });
+          if (response.ok) {
+            const rawBody = await readBoundedResponseBody(response, EXTERNAL_FEED_MAX_BYTES);
+            const parsed = rawBody ? config.parse(JSON.parse(rawBody.toString('utf8'))) : null;
+            if (parsed !== null) {
+              cachedRemote = { url: validRemoteUrl, expiresAt: Date.now() + EXTERNAL_FEED_REMOTE_TTL_MS, data: parsed };
+              cachedFailure = null;
+              return parsed;
+            }
+          } else {
+            await response.body?.cancel().catch(() => {});
+          }
+        } catch {
+          /* Fall back to stale remote cache or local snapshot when remote feed is unreachable. */
+        }
+        cachedFailure = { url: validRemoteUrl, expiresAt: Date.now() + EXTERNAL_FEED_REMOTE_FAILURE_TTL_MS };
+        if (cachedRemote && cachedRemote.url === validRemoteUrl) {
+          return cachedRemote.data;
+        }
+      }
+      if (cachedLocal && cachedLocal.expiresAt > Date.now()) {
+        return cachedLocal.data;
+      }
+      if (config.loadLocal) {
+        try {
+          const localData = await config.loadLocal();
+          if (localData !== null) {
+            cachedLocal = { expiresAt: Date.now() + EXTERNAL_FEED_LOCAL_TTL_MS, data: localData };
+            return localData;
+          }
+        } catch {
+          /* Fall through to empty payload if local snapshot cannot be read. */
+        }
+      }
+      return config.empty();
+    })().finally(() => {
+      if (inflight?.promise === promise) inflight = null;
+    });
+
+    inflight = { key: loadKey, promise };
+    return promise;
+  };
+}
+
 /**
  * Load the standalone external playable H5 feed (never mixed into `templates.game` source archives).
- * Prefers `APP_EXTERNAL_FEED_URL` (HTTPS only, no redirects, bounded body, 5-minute TTL cache),
+ * Defaults to the hosted R2 feed outside automated tests, prefers `externalFeedUrl`,
  * deduplicates concurrent loads, and falls back cleanly to `shared/external-playable-games.json`.
- * A failed remote attempt is negatively cached for a minute so the fallback stays instant.
  */
-export async function loadExternalPlayableFeed(): Promise<ExternalPlayableCatalog> {
-  const remoteUrl = runtimeEnv.get('externalFeedUrl') ?? '';
-  const validRemoteUrl = isSafeExternalUrl(remoteUrl) ? remoteUrl : '';
-  const now = Date.now();
-  if (validRemoteUrl && cachedRemoteExternalFeed && cachedRemoteExternalFeed.url === validRemoteUrl && cachedRemoteExternalFeed.expiresAt > now) {
-    return cachedRemoteExternalFeed.catalog;
-  }
-  // Stay on the local snapshot while the remote URL is inside its negative-cache window.
-  const remoteCoolingDown = Boolean(
-    validRemoteUrl
-    && cachedRemoteFeedFailure
-    && cachedRemoteFeedFailure.url === validRemoteUrl
-    && cachedRemoteFeedFailure.expiresAt > now,
-  );
-  if (!validRemoteUrl || remoteCoolingDown) {
-    if (cachedLocalExternalFeed && cachedLocalExternalFeed.expiresAt > now) {
-      return cachedLocalExternalFeed.catalog;
-    }
-  }
-  const loadKey = validRemoteUrl && !remoteCoolingDown ? validRemoteUrl : '__local__';
-  if (inflightExternalFeedLoad && inflightExternalFeedLoad.key === loadKey) {
-    return inflightExternalFeedLoad.promise;
-  }
+export const loadExternalPlayableFeed: () => Promise<ExternalPlayableCatalog> = createCachedRemoteFeedLoader({
+  envVar: 'externalFeedUrl',
+  defaultUrl: DEFAULT_EXTERNAL_PLAYABLE_FEED_URL,
+  parse: parseExternalPlayableCatalog,
+  loadLocal: async () => {
+    const raw = await readFile(externalPlayableFeedPath, 'utf8');
+    return parseExternalPlayableCatalog(JSON.parse(raw));
+  },
+  empty: emptyExternalPlayableCatalog,
+});
 
-  const promise = (async () => {
-    if (validRemoteUrl && !remoteCoolingDown) {
-      try {
-        const response = await fetch(validRemoteUrl, {
-          headers: { Accept: 'application/json' },
-          redirect: 'error',
-          signal: AbortSignal.timeout(5000),
-        });
-        if (response.ok) {
-          const rawBody = await readBoundedResponseBody(response, EXTERNAL_FEED_MAX_BYTES);
-          const parsed = rawBody ? parseExternalPlayableCatalog(JSON.parse(rawBody.toString('utf8'))) : null;
-          if (parsed) {
-            cachedRemoteExternalFeed = { url: validRemoteUrl, expiresAt: Date.now() + EXTERNAL_FEED_REMOTE_TTL_MS, catalog: parsed };
-            cachedRemoteFeedFailure = null;
-            return parsed;
-          }
-        }
-      } catch {
-        /* Fall back to local verified snapshot when remote feed is unreachable. */
-      }
-      cachedRemoteFeedFailure = { url: validRemoteUrl, expiresAt: Date.now() + EXTERNAL_FEED_REMOTE_FAILURE_TTL_MS };
-    }
-    if (cachedLocalExternalFeed && cachedLocalExternalFeed.expiresAt > Date.now()) {
-      return cachedLocalExternalFeed.catalog;
-    }
-    try {
-      const raw = await readFile(externalPlayableFeedPath, 'utf8');
-      const parsed = parseExternalPlayableCatalog(JSON.parse(raw)) ?? emptyExternalPlayableCatalog();
-      cachedLocalExternalFeed = { expiresAt: Date.now() + EXTERNAL_FEED_LOCAL_TTL_MS, catalog: parsed };
-      return parsed;
-    } catch {
-      return emptyExternalPlayableCatalog();
-    }
-  })().finally(() => {
-    if (inflightExternalFeedLoad?.promise === promise) inflightExternalFeedLoad = null;
-  });
+/**
+ * Load the desensitized regional market-trends snapshot (`game-market-trends.json`),
+ * preferring `marketTrendsUrl` / hosted R2 with local bundled fallback.
+ */
+export const loadMarketTrendsFeed: () => Promise<Record<string, unknown> | null> = createCachedRemoteFeedLoader({
+  envVar: 'marketTrendsUrl',
+  defaultUrl: DEFAULT_MARKET_TRENDS_FEED_URL,
+  parse: raw => (isValidMarketTrendsFeedPayload(raw) ? raw : null),
+  loadLocal: async () => {
+    const raw = await readFile(bundledMarketTrendsPath, 'utf8');
+    const parsed = JSON.parse(raw);
+    return isValidMarketTrendsFeedPayload(parsed) ? parsed : null;
+  },
+  empty: () => null,
+});
 
-  inflightExternalFeedLoad = { key: loadKey, promise };
-  return promise;
-}
+/**
+ * Load the curated global product trend board (`game-trend-board.json`) from hosted R2
+ * or `trendBoardUrl`. Returns an empty catalog when offline or unavailable.
+ */
+export const loadTrendBoardFeed: () => Promise<ProductTrendBoardCatalog> = createCachedRemoteFeedLoader({
+  envVar: 'trendBoardUrl',
+  defaultUrl: DEFAULT_TREND_BOARD_FEED_URL,
+  parse: parseProductTrendBoardCatalog,
+  empty: emptyProductTrendBoardCatalog,
+});

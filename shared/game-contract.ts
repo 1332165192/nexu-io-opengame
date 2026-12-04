@@ -51,6 +51,7 @@ export type GameBrief = {
 };
 
 export type GameCard = {
+  remix?: GameRemixSpec;
   id: string;
   title: string;
   /** The workspace owner named the game explicitly. Keep it when the Agent revises the game. */
@@ -81,6 +82,7 @@ export type GameCard = {
   source: 'template' | 'mine' | 'community';
   /** The Prism publication that supplied this template card and its files. */
   templatePublicationId?: string;
+  editableKind?: GameEditableKind;
   /** Community games open on the creator's own site and cannot be remixed here. */
   external?: { url: string; author: string; postUrl: string; model: string; embeddable: boolean };
   remixOf: string | null;
@@ -186,8 +188,16 @@ export type ThemeAiPartSpec = {
   describe?: string; view?: HeroAiView; subject?: HeroAiSubject; fit?: 'cover' | 'contain';
 };
 
+/** Fields and artwork slots are declared by the selected publication's game.json remix manifest. */
+export type GameCustomization = {
+  skinId?: string;
+  params?: Record<string, number>;
+  images?: Record<string, string>;
+};
+
 /** Optional metadata overrides applied when remixing an existing local game or template. */
 export type GameRemixOptions = {
+  customization?: GameCustomization;
   templatePublicationId?: string;
   genre?: GameGenre | null;
   style?: GameStyle | null;
@@ -197,10 +207,11 @@ export type GameRemixOptions = {
   requestId?: string;
   /** Promote a pristine built-in template copy straight to ready when no agent build turn follows. */
   ready?: boolean;
-  /** Prebuilt look the player picked. Sent by the Studio; the service does not store it on the copy yet. */
+  /** Prebuilt look to apply to the playable copy. */
   skinId?: string;
-  /** Tunable numbers that differ from the template defaults. Sent by the Studio; not stored on the copy yet. */
+  /** Numeric overrides declared by the selected template. */
   params?: Record<string, number>;
+
   /** Start from a clean editable starter scaffold instead of copying a compiled bundle's 900+ engine files. */
   cleanScaffold?: boolean;
 };

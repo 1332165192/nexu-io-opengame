@@ -28,6 +28,10 @@ import {
   newCommunityItemIds,
   readCommunitySeenIds,
   readLikedCommunityItems,
+  readFollowedCommunities,
+  readFollowedTopics,
+  writeFollowedCommunities,
+  writeFollowedTopics,
   writeCommunitySeenIds,
   writeLikedCommunityItems,
   type CommunityFeedGamePlatform,
@@ -46,7 +50,7 @@ import {
 } from './gameTracking';
 import { GameCommunityDetail } from './GameCommunityDetail';
 import { GameCommunityReactions } from './GameCommunityReactions';
-import { communityServerLikes, loadCommunityServer, saveLike, useCommunityServer } from './gameCommunityServer';
+import { canChangeCommunityMarks, saveFollow, communityServerLikes, loadCommunityServer, saveLike, useCommunityServer } from './gameCommunityServer';
 import { useCommunityText } from './gameCommunityText';
 import './gameCommunityFeed.css';
 
@@ -171,7 +175,6 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
 
   // Likes brought back from the server (made on another device) replace this browser's copy.
   useEffect(() => {
-    if (server.status !== 'ready') return;
     setLiked(readLikedCommunityItems());
   }, [server.status]);
 
@@ -199,9 +202,19 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
   };
   const openItem = useMemo(() => (openId ? communityFeed(undefined, source).find(item => item.id === openId) ?? null : null), [openId, source, server.version]);
 
+  const followList = topicId !== 'all' ? 'topics' : 'communities';
+  const followId = topicId !== 'all' ? topicId : community;
+  const follows = followList === 'topics' ? readFollowedTopics() : readFollowedCommunities();
+  const toggleFollow = () => {
+    if (signedIn === false || !canChangeCommunityMarks()) { onRequireSignIn?.(); return; }
+    const on = !follows.has(followId);
+    if (on) follows.add(followId); else follows.delete(followId);
+    if (followList === 'topics') writeFollowedTopics(follows); else writeFollowedCommunities(follows);
+    void saveFollow(followList, followId, on);
+  };
   const toggleLike = (item: CommunityFeedItem, position: number) => {
     // Liking is an account action: a signed-out reader is taken to sign-in and the like is not recorded.
-    if (signedIn === false && onRequireSignIn) { onRequireSignIn(); return; }
+    if (signedIn === false || !canChangeCommunityMarks()) { onRequireSignIn?.(); return; }
     const next = readLikedCommunityItems();
     const like = !liked.has(item.id);
     if (like) next.add(item.id); else next.delete(item.id);
@@ -295,6 +308,8 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
                   <RemixIcon name="close-line" size={12} />
                 </Button>
               )}
+              <Button variant="plain" type="button" className="om-game-community-action" aria-pressed={follows.has(followId)}
+                onClick={toggleFollow}>{t(follows.has(followId) ? 'Unfollow' : 'Follow')}</Button>
             </p>
           )}
 

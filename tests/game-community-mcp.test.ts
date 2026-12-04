@@ -1,3 +1,4 @@
+import { runtimeEnv } from '../shared/runtime-env.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -185,13 +186,13 @@ test('openmotion_game_community is a read-only tool that serves the shipped feed
 });
 
 test('openmotion_game_community reads through the server loader, so a configured remote feed reaches the Agent', async t => {
-  const previous = process.env.OPENGAME_COMMUNITY_FEED_URL;
-  process.env.OPENGAME_COMMUNITY_FEED_URL = 'https://community.invalid/mcp-feed.json';
-  t.after(() => { if (previous === undefined) delete process.env.OPENGAME_COMMUNITY_FEED_URL; else process.env.OPENGAME_COMMUNITY_FEED_URL = previous; });
+  const previous = runtimeEnv.get('communityFeedUrl');
+  runtimeEnv.set('communityFeedUrl', 'https://community.invalid/mcp-feed.json');
+  t.after(() => { if (previous === undefined) runtimeEnv.set('communityFeedUrl', undefined); else runtimeEnv.set('communityFeedUrl', previous); });
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     calls++;
-    assert.equal(url, process.env.OPENGAME_COMMUNITY_FEED_URL);
+    assert.equal(url, runtimeEnv.get('communityFeedUrl'));
     return new Response(JSON.stringify([
       item({ id: 'remote-wechat', gamePlatform: 'wechat', publishedAt: '2026-12-02' }),
       item({ id: 'remote-web', publishedAt: '2026-12-01' }),

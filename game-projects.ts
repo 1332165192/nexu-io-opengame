@@ -1,3 +1,7 @@
+import { applyRemixSelection, remixSelectionInput } from './gateway/game-remix-selection.ts';
+import { isGameTuningFilePath } from './shared/game-tuning.ts';
+import { GameTuningError, gameTuningStoreFor } from './gateway/game-tuning.ts';
+import { shelfGameTuning } from './gateway/cloud/shelf/game-tuning.ts';
 /** Shared Game Studio service. HTTP and MCP operate on the same projects. */
 import { gzip, inflateSync } from 'node:zlib';
 import { promisify } from 'node:util';
@@ -19,6 +23,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { browserExecutable, browserAutomation } from './browser.ts';
 import type { Page, Browser, ElementHandle, HTTPRequest, KeyInput } from 'puppeteer-core';
 import { assetHttp } from './gateway/asset-http.ts';
+import { CommunityFeedQueryError, searchCommunityFeed, type CommunityFeedItem, type CommunityFeedQuery } from './shared/game-community-feed.ts';
 import { gameCommunityHttp, isCommunityFeedUnavailable, loadCommunityFeed } from './gateway/game-community.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
@@ -35,12 +40,14 @@ import { attachmentDisposition } from './shared/http-header.ts';
 import { HostedGameTemplates, type HostedTemplateLoadStatus } from './shared/hosted-game-templates.ts';
 import { lfsPointer } from './shared/repository-template-catalog.ts';
 import { zip } from './scripts/zip.mjs';
+import { classifyOriginalRemakeReport } from './shared/game-audit-summary.ts';
 import { auditOriginalRemake, renderAuditMarkdown } from './scripts/audit-original-remake.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
-import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, hasOriginalRemakeIntent, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameComplianceAuditSummary, type GameEditableKind, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { RuntimeEnv, runtimeEnv } from './shared/runtime-env.ts';
 import { dataDirKey } from './shared/cloud-data-dir.ts';
-import { gameCreateInput, isGameCatalogListId } from './shared/game-tools.ts';
+import { sanitizeExternalMcpOrigin, type ExternalMcpOrigin } from './shared/external-mcp-origin.ts';
+import { gameCreateInput, isGameCatalogListId, normalizePlaytestActions, normalizePlaytestScripts, PLAYTEST_VALID_ACTION_EXAMPLE } from './shared/game-tools.ts';
 import { normalizeToolInput, validateInput } from './shared/phase1-tools.ts';
 import { gameShelf, shelfProjectRequestId, type ShelfClient } from './gateway/cloud/shelf/client.ts';
 import { shelfRemixFileList, shelfRemixFileReader, shelfRemixWriter } from './gateway/cloud/shelf-remix.ts';
@@ -52,8 +59,13 @@ import {
   loadExternalPlayableCover,
   loadExternalPlayableFeed,
   prewarmExternalCovers,
+  loadMarketTrendsFeed,
+  loadTrendBoardFeed,
 } from './shared/external-playable-loader.ts';
 export {
+  loadMarketTrendsFeed,
+  loadTrendBoardFeed,
+  resolveRemoteFeedUrl,
   BoundedExternalCoverCache,
   EXTERNAL_COVER_CACHE_TTL_MS,
   EXTERNAL_COVER_MAX_BYTES,
@@ -282,9 +294,59 @@ function extractStaticModuleSpecifiers(source: string): { specifiers: string[]; 
   return { specifiers };
 }
 
-function findDisallowedHostDiagnostics(relative: string, source: string, allowedHosts: readonly string[]): { path: string; message: string }[] {
-  const diagnostics: { path: string; message: string }[] = [];
-  for (const match of source.matchAll(/(?:[a-z][a-z0-9+.-]*:\/\/|(?<=["'`(=])\/\/)[^\s"'<>`\\)]+/gi)) {
+const KNOWN_AD_TRACKER_DOMAINS = [
+  'youlesp.com',
+  'youletd.com',
+  'doubleclick.net',
+  'googlesyndication.com',
+  'google-analytics.com',
+  'googletagmanager.com',
+  'googleadservices.com',
+  'umeng.com',
+  'cnzz.com',
+  'hm.baidu.com',
+  'talkingdata.com',
+  'sensorsdata.cn',
+  'appsflyer.com',
+  'adjust.com',
+  'pangle-global.com',
+  'pangolin-sdk-toutiao.com',
+] as const;
+
+const INTERNAL_NON_NETWORK_SCHEMES = new Set([
+  'chunks:',
+  'cc:',
+  'data:',
+  'blob:',
+  'about:',
+  'javascript:',
+  'mailto:',
+]);
+
+export function isKnownAdTrackerHost(host: string): boolean {
+  const lower = host.toLowerCase();
+  return KNOWN_AD_TRACKER_DOMAINS.some(domain => lower === domain || lower.endsWith(`.${domain}`));
+}
+
+function stripHtmlComments(source: string): string {
+  return source.replace(/<!--[\s\S]*?-->/g, '');
+}
+
+function findDisallowedHostDiagnostics(
+  relative: string,
+  source: string,
+  allowedHosts: readonly string[],
+  options: { stripComments?: boolean; onlyNetworkSchemes?: boolean } = {},
+): { path: string; message: string; isTracker?: boolean; host?: string }[] {
+  const diagnostics: { path: string; message: string; isTracker?: boolean; host?: string }[] = [];
+  const seenHosts = new Set<string>();
+  const text = options.stripComments
+    ? (/\.html?$/i.test(relative) ? stripHtmlComments(source) : stripJsComments(source))
+    : source;
+  const pattern = options.onlyNetworkSchemes
+    ? /(?:(?:https?|wss?):\/\/|(?<=["'`(=])\/\/)[^\s"'<>`\\)]+/gi
+    : /(?:[a-z][a-z0-9+.-]*:\/\/|(?<=["'`(=])\/\/)[^\s"'<>`\\)]+/gi;
+  for (const match of text.matchAll(pattern)) {
     // XML namespace URIs are identifiers, never requested: allow them only where markup declares one or code passes one
     // to a namespace-aware DOM call (bundled libraries such as Three.js create XHTML elements this way).
     if (xmlNamespaces.has(match[0])
@@ -823,7 +885,7 @@ function briefInput(raw: any): GameBrief {
   const style: GameStyle | null = raw.style ?? inferStyleFromPrompt(prompt);
   return { playableAd, prompt, multiplayer: raw.multiplayer, genre: raw.genre ?? null, style, setting: raw.setting ?? null, orientation: raw.orientation ?? 'landscape', ...(raw.requestId ? { requestId: raw.requestId } : {}) };
 }
-function remixOverridesInput(raw: any): GameRemixOptions {
+function remixOverridesInput(raw: any, hosted: boolean): GameRemixOptions {
   if (raw == null) return {};
   if (typeof raw !== 'object' || Array.isArray(raw)) throw new GameError('Invalid remix options');
   for (const [key, choices] of [['genre', gameGenres], ['style', gameStyles], ['setting', gameSettings]] as const) {
@@ -835,8 +897,14 @@ function remixOverridesInput(raw: any): GameRemixOptions {
   if (raw.requestId !== undefined && !isClientRequestId(raw.requestId)
     && !(typeof raw.requestId === 'string' && /^[-_][\w-]{0,99}$/.test(raw.requestId))) throw new GameError('Invalid requestId');
   if (raw.ready != null && typeof raw.ready !== 'boolean') throw new GameError('Invalid ready');
+  const legacySelection = raw.skinId !== undefined || raw.params !== undefined;
+  if (((hosted || raw.customization !== undefined) && legacySelection) || raw.images !== undefined) {
+    throw new GameError('Place template fields inside customization');
+  }
   if (raw.cleanScaffold != null && typeof raw.cleanScaffold !== 'boolean') throw new GameError('Invalid cleanScaffold');
   return {
+    ...(raw.customization !== undefined ? { customization: remixSelectionInput(raw.customization) }
+      : legacySelection ? remixSelectionInput({ skinId: raw.skinId, params: raw.params }) : {}),
     ...(raw.templatePublicationId ? { templatePublicationId: raw.templatePublicationId } : {}),
     ...(raw.requestId ? { requestId: raw.requestId } : {}),
     ...(raw.genre != null ? { genre: raw.genre } : {}),
@@ -2037,7 +2105,7 @@ export async function startGameBrowserPage(
 }
 
 type TemplateBrief = Pick<GameCard, 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd'>;
-type StoredGame = GameCard & { rawPrompt?: string; kit?: 'coop-3d' | 'arcade-2d' | 'starter'; pristineTemplateCopy?: boolean; metadataEdited?: boolean; templateBrief?: TemplateBrief; shelfRemixReceiptKey?: string; shelfFiles?: string; createRequest?: string };
+type StoredGame = GameCard & { originSurface?: 'studio' | 'external_mcp'; sidebarHidden?: boolean; rawPrompt?: string; kit?: 'coop-3d' | 'arcade-2d' | 'starter'; pristineTemplateCopy?: boolean; metadataEdited?: boolean; templateBrief?: TemplateBrief; shelfRemixReceiptKey?: string; shelfFiles?: string; createRequest?: string };
 export type ShelfRemixWriter = (input: { requestId: string; title: string; files: ReadonlyMap<string, Buffer> }) => Promise<{ projectId: string; revision: string }>;
 type ShelfFileReader = (projectId: string, path: string, revision?: string) => Promise<Buffer>;
 type ShelfFileList = { revision: string; files: Array<{ path: string; bytes: number }> };
@@ -2176,9 +2244,10 @@ async function readGalleryCard(dir: string, id: string, source: 'template' | 'mi
   const api = runtimeEnv.deploymentMode() === 'cloud' ? '/motion-api' : '/api';
   const urls = gameCardUrls(id, api, metadata.cover, cleanGamePath, templatePublicationId);
   const shelfProjectId = await verifyShelf?.(metadata);
-  const { rawPrompt: _rawPrompt, kit: _kit, trailer: _storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, metadataEdited: _metadataEdited, shareStats: _storedShareStats, templateBrief: _templateBrief, templatePublicationId: _claimedPin, shelfProjectId: _claimedProject, shelfRevision, shelfRemixReceiptKey: _receiptKey, shelfFiles: _filesDigest, createRequest: _createRequest, ...stored } = metadata;
+  const { rawPrompt: _rawPrompt, kit: _kit, trailer: _storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, metadataEdited: _metadataEdited, shareStats: _storedShareStats, templateBrief: _templateBrief, templatePublicationId: _claimedPin, shelfProjectId: _claimedProject, shelfRevision, shelfRemixReceiptKey: _receiptKey, shelfFiles: _filesDigest, createRequest: _createRequest, originSurface: _originSurface, sidebarHidden: _sidebarHidden, ...stored } = metadata;
   if (stored.i18n?.['pt-br']) stored.i18n['pt-BR'] ??= stored.i18n['pt-br'];
-  return { ...stored, id, source, ...(templatePublicationId ? { templatePublicationId } : {}),
+  const editableKind = shelfProjectId ? stored.editableKind : await detectGameEditableKindFromDir(dir);
+  return { ...stored, editableKind: editableKind ?? stored.editableKind ?? 'source', id, source, ...(templatePublicationId ? { templatePublicationId } : {}),
     ...(source === 'mine' && shelfProjectId && shelfRevision ? { shelfProjectId, shelfRevision } : {}), remixOf: stored.remixOf ?? null,
     ...urls, reaction: 0, favorite: false };
 }
@@ -2483,25 +2552,9 @@ export class GameProjects {
       game.metadataEdited = true;
     }
     return this.commitGame(key, { fingerprint, gameId: id, shelfRequestId }, async (dir, intent) => {
-      // Multiplayer briefs with no genre ("play with friends") or a shooter/3D brief get the co-op room kit; other multiplayer
-      // genres keep the room-ready starter until a matching kit exists. arcade-2d is single-player only.
-      const coop = brief.multiplayer && (brief.genre === 'shooter' || brief.genre === null || brief.style === '3d');
-      const arcade = !brief.multiplayer && await Promise.all(['index.html', 'logic.js'].map(async file => {
-        try { return (await lstat(await safeFile(path.join(this.kits, 'arcade-2d'), file))).isFile(); }
-        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
-      })).then(files => files.every(Boolean));
-      game.kit = coop ? 'coop-3d' : arcade ? 'arcade-2d' : 'starter';
-      const files: StarterFile[] = [];
-      if (game.kit !== 'starter') {
-        const folders = coop ? ['coop-3d', 'vendor', 'characters'] : ['arcade-2d', ...(brief.style === '3d' ? ['vendor'] : [])];
-        for (const folder of folders) {
-          for (const file of await inventory(path.join(this.kits, folder))) {
-            const relative = folder === game.kit ? file.path : folder + '/' + file.path;
-            files.push({ path: relative, body: await readFile(await safeFile(path.join(this.kits, folder), file.path)) });
-          }
-        }
-        if (coop) game.controls = 'WASD/arrows or touch joystick; mouse aim/fire; auto-fire without aim; defend the crystal.';
-      } else for (const file of starter(brief.multiplayer)) files.push({ path: file.path, body: file.content });
+      const { kit, files } = await this.starterFiles(brief);
+      game.kit = kit;
+      if (kit === 'coop-3d') game.controls = 'WASD/arrows or touch joystick; mouse aim/fire; auto-fire without aim; defend the crystal.';
       if (shelf && intent.shelfRequestId) {
         const project = await shelf.createProject({ requestId: intent.shelfRequestId, title: game.title, files })
           .catch(error => { throw shelfError(error); });
@@ -2518,6 +2571,27 @@ export class GameProjects {
       return { game: await readGalleryCard(dir, id, 'mine', undefined, () => game.shelfProjectId), agentInstruction: instruction(game, { ...brief, prompt: rawPrompt }) };
     });
   }); }
+  private async starterFiles(brief: Pick<GameBrief, 'multiplayer' | 'style' | 'genre'>) {
+    // Multiplayer briefs with no genre ("play with friends") or a shooter/3D brief get the co-op room kit; other multiplayer
+    // genres keep the room-ready starter until a matching kit exists. arcade-2d is single-player only.
+    const coop = brief.multiplayer && (brief.genre === 'shooter' || brief.genre === null || brief.style === '3d');
+    const arcade = !brief.multiplayer && await Promise.all(['index.html', 'logic.js'].map(async file => {
+      try { return (await lstat(await safeFile(path.join(this.kits, 'arcade-2d'), file))).isFile(); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
+    })).then(files => files.every(Boolean));
+    const kit = coop ? 'coop-3d' : arcade ? 'arcade-2d' : 'starter';
+    const files: StarterFile[] = [];
+    if (kit !== 'starter') {
+      const folders = coop ? ['coop-3d', 'vendor', 'characters'] : ['arcade-2d', ...(brief.style === '3d' ? ['vendor'] : [])];
+      for (const folder of folders) {
+        for (const file of await inventory(path.join(this.kits, folder))) {
+          const relative = folder === kit ? file.path : folder + '/' + file.path;
+          files.push({ path: relative, body: await readFile(await safeFile(path.join(this.kits, folder), file.path)) });
+        }
+      }
+    } else for (const file of starter(brief.multiplayer)) files.push({ path: file.path, body: file.content });
+    return { kit, files } as const;
+  }
   /** Recover games created before workspace creation receipts were introduced. */
   private async preReceiptGame(id: string): Promise<StoredGame | null> {
     const dir = path.join(this.root, id);
@@ -2781,8 +2855,8 @@ export class GameProjects {
   }
   async remix(id: string, rawOverrides?: GameRemixOptions): Promise<GameCreated> {
     idPart(id);
-    const options = remixOverridesInput(rawOverrides);
     const shelf = this.shelfClient;
+    const options = remixOverridesInput(rawOverrides, Boolean(shelf || this.shelfRemixWriter));
     const writer = this.shelfRemixWriter ?? (shelf && shelfRemixWriter(shelf, this.shelfOwnerKey));
     if (writer && options.templatePublicationId && !options.requestId) throw new GameError('A stable requestId is required for a Shelf remix');
     return this.mutate(() => this.commitRemix(id, options, writer ?? undefined));
@@ -2879,12 +2953,14 @@ export class GameProjects {
     const sourceId = location?.resolvedId ?? id;
     let original: GameCard, originalMeta: StoredGame;
     const shelfFiles = shelfRequestId ? new Map<string, Buffer>() : undefined;
+    const copyFromSource = (name: string) => !overrides.cleanScaffold || name === originalMeta.cover;
     if (pin) {
       const { files, game } = await this.readRemixSource(sourceId, pin);
       original = game;
       originalMeta = JSON.parse(files.get('game.json')!.toString());
       files.delete('game.json');
       for (const [name, bytes] of files) {
+        if (!copyFromSource(name)) continue;
         if (shelfFiles) {
           if (!internalShelfPath(name)) shelfFiles.set(name, bytes);
         } else {
@@ -2904,6 +2980,7 @@ export class GameProjects {
       if (projectId) {
         const snapshot = copySource ?? await this.listShelfFiles(projectId);
         for (const file of snapshot.files) {
+          if (!copyFromSource(file.path)) continue;
           const bytes = await this.readShelfEntry(projectId, snapshot.revision, file);
           if (shelfFiles) shelfFiles.set(file.path, bytes);
           else {
@@ -2914,7 +2991,7 @@ export class GameProjects {
         }
       } else {
         for (const file of await inventory(filesDir)) {
-          if (isPublishRecord(file.path)) continue;
+          if (isPublishRecord(file.path) || !copyFromSource(file.path)) continue;
           const sourceFile = await safeFile(filesDir, file.path);
           if (shelfFiles) {
             if (!internalShelfPath(file.path)) shelfFiles.set(file.path, await readFile(sourceFile));
@@ -2926,7 +3003,6 @@ export class GameProjects {
         }
       }
     }
-    const readyBuiltInTemplate = isReadyBuiltInTemplate({ ...originalMeta, source: original.source, external: original.external });
     const genre = overrides.genre ?? original.genre;
     const style = overrides.style ?? original.style;
     const setting = overrides.setting ?? original.setting;
@@ -2936,49 +3012,24 @@ export class GameProjects {
     const rawPrompt = hasLayoutChange || originalMeta.rawPrompt
       ? formatGameBriefPrompt(originalMeta.rawPrompt ?? original.description, { orientation, playableAd })
       : originalMeta.rawPrompt;
-    let editableKind: GameEditableKind = 'source';
-    let scaffoldKit: StoredGame['kit'] = originalMeta.kit;
+    let scaffoldKit = originalMeta.kit;
     if (overrides.cleanScaffold) {
-      // Clean editable scaffold: skip copying 900+ compiled bundle files; optionally preserve cover if orientation matches.
-      if (originalMeta.cover && !/^(?:[a-z]+:|\/)/i.test(originalMeta.cover)) {
-        const cleanCover = cleanGamePath(originalMeta.cover);
-        const srcCover = await safeFile(dir, cleanCover).catch(() => null);
-        if (srcCover && (await lstat(srcCover).catch(() => null))?.isFile()) {
-          const destCover = path.join(target, cleanCover);
-          await mkdir(path.dirname(destCover), { recursive: true });
-          await writeFile(destCover, await readFile(srcCover));
+      const { kit, files } = await this.starterFiles({ genre, style, multiplayer: false });
+      scaffoldKit = kit;
+      for (const file of files) {
+        if (shelfFiles) shelfFiles.set(file.path, Buffer.from(file.body));
+        else {
+          const dest = path.join(target, file.path);
+          await mkdir(path.dirname(dest), { recursive: true });
+          await writeFile(dest, file.body);
         }
       }
-      const arcade = await Promise.all(['index.html', 'logic.js'].map(async file => {
-        try { return (await lstat(await safeFile(path.join(this.kits, 'arcade-2d'), file))).isFile(); }
-        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
-      })).then(files => files.every(Boolean));
-      scaffoldKit = arcade ? 'arcade-2d' : 'starter';
-      if (scaffoldKit === 'arcade-2d') {
-        const folders = ['arcade-2d', ...(style === '3d' ? ['vendor'] : [])];
-        for (const folder of folders) {
-          for (const file of await inventory(path.join(this.kits, folder))) {
-            const relative = folder === scaffoldKit ? file.path : folder + '/' + file.path;
-            const dest = path.join(target, relative);
-            await mkdir(path.dirname(dest), { recursive: true });
-            await writeFile(dest, await readFile(await safeFile(path.join(this.kits, folder), file.path)));
-          }
-        }
-      } else {
-        for (const file of starter(false)) await writeFile(path.join(target, file.path), file.content);
-      }
-      editableKind = 'source';
-    } else {
-      const copiedFiles = (await inventory(dir)).filter(file => !isPublishRecord(file.path));
-      for (const file of copiedFiles) {
-        const dest = path.join(target, file.path);
-        await mkdir(path.dirname(dest), { recursive: true });
-        await writeFile(dest, await readFile(await safeFile(dir, file.path)));
-      }
-      editableKind = detectGameEditableKind(copiedFiles);
     }
+    const editableKind = shelfFiles
+      ? detectGameEditableKind([...shelfFiles.keys()].map(path => ({ path })), { indexHtml: shelfFiles.get('index.html')?.subarray(0, 65536).toString() })
+      : await detectGameEditableKindFromDir(target) ?? 'source';
     const readyBuiltInTemplate = !overrides.cleanScaffold
-      && isReadyBuiltInTemplate({ ...originalMeta, source, external: original.external });
+      && isReadyBuiltInTemplate({ ...originalMeta, source: original.source, external: original.external });
     // A remix preserves the original brief unless explicit overrides update genre, style, setting, or screen layout.
     // Built-in templates keep their clean title so zero-edit deliveries read like a finished game without a "remix" suffix.
     const now = new Date().toISOString();
@@ -2993,17 +3044,39 @@ export class GameProjects {
         async name => shelfFiles ? shelfFiles.get(name) : readFile(await safeFile(target, name)),
       )),
     );
-    const game: StoredGame = { ...original, genre, style, setting, orientation, playableAd, titleCustomized: undefined, tags: undefined, kit: originalMeta.kit, cover: keepOriginalCover ? (originalMeta.cover ?? null) : null, ...(rawPrompt ? { rawPrompt } : {}), ...(readyBuiltInTemplate ? { pristineTemplateCopy: true } : {}), id: newId, title: readyBuiltInTemplate ? original.title : `${original.title.slice(0,72)} remix`, source: 'mine' as const, status: promoteToReady ? ('ready' as const) : ('draft' as const), plays: 0, likes: 0, dislikes: 0, reaction: 0 as const, favorite: false, remixOf: sourceId, createdAt: now, updatedAt: now };
+    const game: StoredGame = { ...original, genre, style, setting, orientation, playableAd, titleCustomized: undefined, tags: undefined, kit: scaffoldKit, editableKind, cover: keepOriginalCover ? (originalMeta.cover ?? null) : null, ...(rawPrompt ? { rawPrompt } : {}), ...(readyBuiltInTemplate ? { pristineTemplateCopy: true } : {}), id: newId, title: readyBuiltInTemplate ? original.title : `${original.title.slice(0,72)} remix`, source: 'mine' as const, status: promoteToReady ? ('ready' as const) : ('draft' as const), plays: 0, likes: 0, dislikes: 0, reaction: 0 as const, favorite: false, remixOf: sourceId, createdAt: now, updatedAt: now };
     delete game.shareStats;
     delete game.templatePublicationId;
     delete game.remixOfPublicationId;
     delete game.shelfProjectId;
     delete game.shelfRevision;
+    if (overrides.cleanScaffold) {
+      game.remixOf = null;
+      delete game.templateBrief;
+    }
     if (copySource) game.title = copySource.title;
-    if (pin) {
+    if (pin && !overrides.cleanScaffold) {
       game.remixOfPublicationId = pin;
       const { genre, style, setting, orientation, playableAd } = originalMeta;
       game.templateBrief = { genre, style, setting, orientation, playableAd };
+    }
+    if (!overrides.cleanScaffold) {
+      await applyRemixSelection(originalMeta.remix, overrides.customization ?? overrides, {
+        async read(name) {
+          if (!shelfFiles) return readFile(await safeFile(target, name));
+          const bytes = shelfFiles.get(name);
+          if (!bytes) throw new GameError('Template artwork is unavailable', 404);
+          return bytes;
+        },
+        async write(name, bytes) {
+          if (shelfFiles) shelfFiles.set(name, bytes);
+          else {
+            const file = path.join(target, name);
+            await mkdir(path.dirname(file), { recursive: true });
+            await writeFile(file, bytes);
+          }
+        },
+      });
     }
     game.playUrl = `/api/games/${newId}/play/index.html`;
     if (shelfFiles && shelfRequestId) {
@@ -3017,7 +3090,7 @@ export class GameProjects {
     const templateContext: TemplateInstructionContext | undefined = readyBuiltInTemplate
       ? { readyBuiltInTemplate: true, templateOverrides, editableKind }
       : undefined;
-    return { game: await readGalleryCard(target, newId, 'mine', undefined, () => game.shelfProjectId), agentInstruction: instruction(game, { prompt: rawPrompt ?? original.description, genre, style, setting, multiplayer: original.multiplayer, orientation, playableAd }, true, templateContext) };
+    return { game: await readGalleryCard(target, newId, 'mine', undefined, () => game.shelfProjectId), agentInstruction: instruction(game, { prompt: rawPrompt ?? original.description, genre, style, setting, multiplayer: original.multiplayer, orientation, playableAd }, !overrides.cleanScaffold, templateContext) };
   }
   /** The complete Agent handoff for a workspace draft: game id, brief and execution steps, available at any time (not only right after creation). */
   async handoff(id: string): Promise<GameHandoff> {
@@ -3144,13 +3217,21 @@ export class GameProjects {
     const files = game.shelfProjectId ? (await this.listShelfFiles(game.shelfProjectId)).files : await inventory(dir);
     const hasLogicFile = files.some(file => file.path === 'logic.js');
     const hasLogicModule = hasLogicFile && (Boolean(game.shelfProjectId) || (await this.inspectLogicModule(location.resolvedId, dir, game)).hasLogicModule);
-    return { ...game, hasLogicModule, files, ...(bundleError !== undefined ? { bundleReady: false, bundleError } : {}) };
+    const folded = foldGameFileInventory(files);
+    return { ...game, editableKind: detectGameEditableKind(files) === 'compiled-bundle' ? 'compiled-bundle' as const : game.editableKind, hasLogicModule, files: folded.files, totalFiles: folded.totalFiles, ...(folded.truncated ? { filesTruncated: true } : {}), ...(bundleError !== undefined ? { bundleReady: false, bundleError } : {}) };
   }
   async files(id: string) {
     const location = await this.locateCard(id);
     const dir = location.source === 'template' && !location.templatePublicationId ? await this.hosted.directory(location.resolvedId, location.dir) : location.dir;
     const projectId = location.source === 'mine' ? await this.getShelfBinding(location.resolvedId) : undefined;
     return projectId ? (await this.listShelfFiles(projectId)).files : inventory(dir);
+  }
+  async tuning(id: string, revision?: string) {
+    const location = await this.locateCard(id);
+    const projectId = location.source === 'mine' ? await this.getShelfBinding(location.resolvedId) : undefined;
+    if (!projectId) return gameTuningStoreFor(this);
+    if (!this.shelfClient) throw new GameError('Shelf tuning is unavailable', 503);
+    return shelfGameTuning(this, this.shelfClient, projectId, revision);
   }
   private async listShelfFiles(projectId: string): Promise<ShelfFileList> {
     const shelf = this.shelfClient;
@@ -3205,7 +3286,7 @@ export class GameProjects {
   private complianceInFlight = new Map<string, Promise<GameComplianceAuditSummary>>();
   private async resolveAuditDirNoDownload(card: { dir: string; source: 'mine' | 'template'; resolvedId: string }): Promise<{ dir: string; cached: boolean }> {
     if (card.source !== 'template') return { dir: card.dir, cached: true };
-    const hosted = this.activeHosted();
+    const hosted = this.hosted;
     const alreadyResolved = hosted.cachedDirectory(card.dir);
     if (alreadyResolved) return { dir: alreadyResolved, cached: true };
     const status = await hosted.getStatus(card.resolvedId);
@@ -3341,25 +3422,7 @@ export class GameProjects {
       chinaStore,
       triage,
     });
-    const templateRiskIds = new Set([
-      'engine-compile-residue',
-      'sha256-dedup',
-      'ast-code-similarity',
-      'image-perceptual-dedup',
-      'protected-ip-scan',
-      'fonts-and-externals',
-    ]);
-    const storeComplianceIds = new Set(
-      chinaStore ? ['china-store-readiness', 'platform-review-readiness'] : ['platform-review-readiness'],
-    );
-    const templateFails = report.checks.filter(c => templateRiskIds.has(c.id) && !c.passed);
-    const storeFails = report.checks.filter(c => storeComplianceIds.has(c.id) && !c.passed);
-    const status: GameComplianceAuditSummary['status'] = templateFails.length > 0
-      ? 'template-risk'
-      : storeFails.length > 0
-        ? 'needs-compliance'
-        : 'clean';
-    const reasons = [...new Set(report.checks.filter(c => !c.passed).flatMap(c => c.findings.map(f => f.rule)))];
+    const { status, reasons } = classifyOriginalRemakeReport(report);
     const skippedBlocks = !triage && (report.summary.checksSkipped ?? 0) > 0;
     return {
       gameId: card.resolvedId,
@@ -3452,6 +3515,29 @@ server.listen(port, '127.0.0.1', () => {
       .slice(0, 60) || game.id;
     return { filename: `${slug}.zip`, data: zip(entries) };
   }
+  async exportChannel(id: string, raw: Partial<Omit<ChannelExportOptions, 'slug'>> & { outputPath?: string } = {}): Promise<ChannelExportPackage & { id: string; outputPath: string }> {
+    const format = raw.format ?? 'playable';
+    if (!['playable', 'douyin_minigame', 'taptap', 'zip'].includes(format)) throw new GameError('Unsupported game export format');
+    const game = await this.get(id);
+    const { dir, source, resolvedId } = await this.locate(id);
+    const slug = game.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || game.id;
+    let pkg: ChannelExportPackage;
+    if (format === 'zip') {
+      const archive = await this.exportZip(id);
+      pkg = { format, fileName: archive.filename, mimeType: 'application/zip', data: archive.data, bytes: archive.data.length, passed: true, checks: [] };
+    } else {
+      const projectId = source === 'mine' ? await this.getShelfBinding(id) : undefined;
+      const entries = projectId ? await this.shelfArchiveEntries(projectId) : await this.localArchiveEntries(id, dir);
+      pkg = await buildChannelExportPackage(entries.map(({ name, data }) => ({ path: name, data })), {
+        ...raw, format, slug, orientation: raw.orientation ?? game.orientation ?? 'portrait',
+      });
+    }
+    const exportRoot = source === 'mine' ? dir : path.join(path.dirname(this.root), 'game-exports', resolvedId);
+    const outputPath = await safeFile(exportRoot, cleanGamePath(raw.outputPath ?? `exports/${pkg.fileName}`), true);
+    await mkdir(path.dirname(outputPath), { recursive: true });
+    await writeFile(outputPath, pkg.data);
+    return { ...pkg, id, outputPath };
+  }
   private async localArchiveEntries(id: string, dir: string) {
     try {
       const bundle = await buildPublishBundle({ dataDirectory: path.dirname(this.root), kind: 'game', targetId: id, sourcePath: dir, entryPath: 'index.html', maxBytes: maxGameExportBytes });
@@ -3511,14 +3597,30 @@ server.listen(port, '127.0.0.1', () => {
     return this.mutate(async () => {
       const { dir } = await this.locate(id, true);
       await this.assertLocalSourceWritable(id);
-      return this.writeSourceFiles(id, dir, files);
+      return this.writeSourceFiles(id, dir, files, undefined, options);
     });
   }
   private async assertLocalSourceWritable(id: string) {
     if (await this.getShelfBinding(id)) throw new GameError('Edit this game through its Shelf project', 409);
   }
-  private async writeSourceFiles(id: string, dir: string, files: { path: string; content: string }[], title?: string) {
-    if (!Array.isArray(files) || (!files.length && title === undefined) || files.length > 100) throw new GameError('Write 1–100 files');
+  private async writeSourceFiles(
+    id: string,
+    dir: string,
+    files: { path: string; content: string }[],
+    title?: string,
+    options: { deletePaths?: string[]; replaceAll?: boolean } = {},
+  ) {
+    const replaceAll = options.replaceAll === true;
+    if (options.replaceAll !== undefined && typeof options.replaceAll !== 'boolean') {
+      throw new GameError('replaceAll must be a boolean');
+    }
+    const rawDeletes = options.deletePaths ?? [];
+    if (!Array.isArray(rawDeletes) || rawDeletes.length > 500) {
+      throw new GameError('deletePaths must be an array of at most 500 paths');
+    }
+    if (!Array.isArray(files) || files.length > 100) throw new GameError('Write 1–100 files');
+    if (replaceAll && files.length === 0) throw new GameError('replaceAll requires at least 1 file in files');
+    if (!files.length && !rawDeletes.length && title === undefined) throw new GameError('Write 1–100 files');
     const stored = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
     if (title !== undefined) setCustomTitle(stored, title);
     let bytes = 0;
@@ -4157,9 +4259,9 @@ server.listen(port, '127.0.0.1', () => {
     const current = await this.get(id);
     const timeouts = gameReadinessTimeouts(current, options.waitForReadyMs);
     const viewport = gameViewportFor(current, options.viewport);
-    const actions=validateGameScript(options.actions??[], viewport);
+    const actions=validateGameScript(normalizePlaytestActions(options.actions??[]), viewport);
     await this.assertLocalSourceWritable(id);
-    const result=await this.runBrowser(id,1,[actions],delay,options.room,true,{waitForReadyMs,viewport});
+    const result=await this.runBrowser(id,1,[actions],delay,options.room,true,{waitForReadyMs:timeouts.waitForReadyMs,viewport});
     const game=await this.updateMeta(id,{cover:'assets/cover.png'});
     return {game,cover:'assets/cover.png',screenshotPath:result.clients[0].screenshotPath,width:viewport.width,height:viewport.height,diagnostics:result.clients[0]};
   }
@@ -4977,7 +5079,7 @@ server.listen(port, '127.0.0.1', () => {
     let file: string;
     try { file = await safeFile(root, relative); }
     catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && relative.toLowerCase().startsWith('assets/playtests/')) {
+      if (runtimeEnv.deploymentMode() === 'local' && (error as NodeJS.ErrnoException).code === 'ENOENT' && relative.toLowerCase().startsWith('assets/playtests/')) {
         const nameOnly = relative.slice('assets/playtests/'.length);
         if (nameOnly && !nameOnly.includes('/')) {
           return this.playtestDiagnosticFile(card.resolvedId, nameOnly);
@@ -5092,7 +5194,7 @@ function isPublishRecord(relative: string) { return /^publish(?:\/|$)/i.test(pat
 
 /**
  * The community feed for the read-only MCP tool. It reads through the server's own loader (`gateway/game-community.ts`):
- * the remote collection when `OPENGAME_COMMUNITY_FEED_URL` is set, else the shipped snapshot, with the same contract
+ * the remote collection when `APP_COMMUNITY_FEED_URL` is set, else the shipped snapshot, with the same contract
  * check and cache, so the Agent and the Community tab see the same posts.
  */
 async function loadCommunityFeedItems(): Promise<{ items: CommunityFeedItem[]; source: 'bundled' | 'remote' }> {
@@ -5168,7 +5270,7 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
       }
     }
     case 'wechat': return (await import('./gateway/wechat-minigame.ts')).wechatMinigameFor(workspace).action(args);
-    case 'tune': return gameTuningStoreFor(service).toolAction(args);
+    case 'tune': return (await service.tuning(args.id)).toolAction(args);
     default: throw new GameError('Unknown game tool');
   }
 }
@@ -5205,6 +5307,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
   const json = (status: number, data: unknown) => { res.writeHead(status, { 'Content-Type':'application/json', 'Cache-Control':'no-store' }); res.end(JSON.stringify(data)); return true; };
   try {
     const service = gameProjectsFor(workspace, runtimeRoot), parts = url.pathname.slice(prefix.length).split('/').filter(Boolean).map(decodeURIComponent);
+    if (runtimeEnv.deploymentMode() === 'local' && await gameCommunityHttp(req, res, parts, workspace, input)) return true;
     if (!parts.length && req.method === 'GET' && url.searchParams.has('limit')) {
       try {
         const page = await service.gallery(url.searchParams);
@@ -5265,9 +5368,20 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       return json(200, { reset: await service.resetLoad(id) });
     }
     if (parts.length === 1) { if (req.method === 'GET') return json(200,await service.get(id)); if (req.method === 'DELETE') return json(200,await service.delete(id)); }
+    if (action === 'compliance-audit' && !rest.length && req.method === 'GET') {
+      const chinaStore = ['1', 'true'].includes(url.searchParams.get('chinaStore') ?? '');
+      const refresh = ['1', 'true'].includes(url.searchParams.get('refresh') ?? '');
+      return json(200, await service.complianceAudit(id, { chinaStore, refresh }));
+    }
+    if (action === 'playtests' && rest.length === 1 && req.method === 'GET') {
+      const file = await service.playtestDiagnosticFile(id, rest[0]);
+      res.writeHead(200, { 'Content-Type': file.mime, 'Content-Length': file.data.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.end(file.data);
+      return true;
+    }
     if (action === 'trailer' && !rest.length && req.method==='GET')return json(200,await service.trailer(id));
     if (action === 'tuning') {
-      const tuning = gameTuningStoreFor(service);
+      const tuning = await service.tuning(id);
       if (!rest.length && req.method === 'GET') return json(200, await tuning.get(id));
       if (rest.length === 1 && rest[0] === 'draft' && (req.method === 'PUT' || req.method === 'POST')) {
         const body = (await optionalJsonInput(req, 64 * 1024)) ?? {};
@@ -5396,7 +5510,13 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
     }
     if (parts.length === 2 && req.method === 'POST') {
       if (action === 'capture-cover') return json(200,await service.captureCover(id,await input(req, LIMIT)));
-      if (action === 'trailer') return json(202,await service.startTrailer(id));
+      if (action === 'trailer') {
+        const body = await optionalJsonInput(req, LIMIT);
+        const mode = body && typeof body === 'object' && 'mode' in body ? body.mode : undefined;
+        if (mode !== undefined && mode !== 'default' && mode !== 'playable_fail_close') throw new GameError('Unknown trailer mode');
+        if (mode === 'playable_fail_close' && runtimeEnv.deploymentMode() === 'cloud') throw new GameError('This trailer mode is unavailable in cloud Studio', 404);
+        return json(202, await service.startTrailer(id, { mode }));
+      }
       if (action === 'simulate') return json(200,await service.simulate(id,await input(req, LIMIT)));
       if (action === 'playtest') return json(200,await service.playtest(id,await input(req, LIMIT)));
       if (action === 'update-meta') return json(200,await service.updateMeta(id,await input(req, LIMIT)));

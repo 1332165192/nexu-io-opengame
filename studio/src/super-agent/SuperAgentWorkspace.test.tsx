@@ -2892,7 +2892,7 @@ it('supports web preview device toolbar, browser options menu, and visual elemen
   expect(lastTurnBody.attachments?.[0]?.annotation?.comment).toBe('Make button rounded');
 });
 
-it('keeps multiplayer games playable in the catalog and only scaffolds single-player or playable ad games', async () => {
+it('keeps multiplayer games playable in the standalone catalog and sends the game brief to the local Agent', async () => {
   const GAME_CHAT_ID = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
   const CREATED_GAME_ID = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
   let createGameBody: any = null;
@@ -3054,7 +3054,7 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     expect(container.querySelectorAll('.om-sa-game-showcase-card').length).toBeGreaterThan(0);
 
     const filters = container.querySelector('.om-sa-showcase-tabs')!;
-    const gameTab = [...filters.querySelectorAll('button')].find(tab => tab.querySelector('span')?.textContent === 'All')!;
+    const gameTab = [...filters.querySelectorAll('button')].find(tab => tab.querySelector('span')?.textContent === 'All games')!;
     expect([...filters.querySelectorAll('button')].find(tab => tab.textContent?.includes('Brand Kits'))).toBeUndefined();
     const gameCount = Number(gameTab.querySelector('.om-sa-tab-count')?.textContent);
     expect(container.querySelector('.om-sa-showcase-bar .om-sa-showcase-more')).toBeNull();
@@ -3278,19 +3278,7 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     await act(async () => sendBtn.click());
     await flush();
 
-    expect(createGameBody).toEqual({
-      prompt: 'Pixel shooter in space',
-      genre: 'shooter',
-      style: 'pixel',
-      setting: null,
-      multiplayer: false,
-      orientation: 'portrait',
-      playableAd: true,
-      requestId: expect.stringMatching(/^og-first:/),
-    });
-    // One first-send ID for the game, the conversation and the turn, so a resend finds all three (OPEND-6092).
-    expect(createChatBody?.requestId).toBe(createGameBody.requestId);
-    expect(turnBody?.requestId).toBe(createGameBody.requestId);
+    expect(createGameBody).toBeNull();
     expect(createChatBody?.intent).toBe('game');
     expect(turnBody?.mode).toBe('game');
     expect(turnBody?.attachments?.some((att: any) => att.kind === 'game-project')).toBeFalsy();
@@ -4478,6 +4466,60 @@ it('copies the opened Prism trial immediately and sends later edits to that copy
   expect(chat.artifacts[0].projectId).toBe('second-trial-copy');
 });
 
+it('creates one Shelf game before opening its Pilot conversation for a blank-template brief', async () => {
+  setCachedCloudDisklessMode(true);
+  setCloudAuthHint('authenticated');
+  onTestFinished(() => { setCloudAuthHint(null); setCachedCloudDisklessMode(null); });
+  const gameId = '33333333-3333-4333-8333-333333333333';
+  const chatId = '22222222-2222-4222-8222-222222222222';
+  const calls: Array<{ operation: string; body: Record<string, any> }> = [];
+  const chat = { id: chatId, title: 'Space racer', engine: 'codex', model: 'default', state: 'idle', intent: 'game', messages: [], artifacts: [], approvals: [] };
+  const originalFetch = globalThis.fetch;
+  onTestFinished(() => { globalThis.fetch = originalFetch; });
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const pathname = new URL(String(input), 'http://localhost').pathname;
+    const method = init?.method || 'GET';
+    const agent = { id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [{ id: 'gpt-5', label: 'GPT-5' }] };
+    if (pathname.endsWith('/settings/agents')) return Response.json({ agents: [agent] });
+    if (pathname.endsWith('/agent-runtimes')) return Response.json({ runtimes: [{ id: 'pilot', kind: 'cloud', status: 'online', name: 'Cloud', agents: [agent], runnableAgentIds: ['codex'] }] });
+    if (method === 'POST') {
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      if (pathname === '/cloud-api/games') {
+        calls.push({ operation: 'game', body });
+        return Response.json({ game: { ...communityGames[0], genre: 'casual', external: undefined, controls: 'Arrows', multiplayer: false, cover: null, style: null, setting: null, id: gameId, title: 'Space racer', source: 'mine', status: 'draft', description: body.prompt, shelfProjectId: 'prj_space', shelfRevision: '1', playUrl: '/motion-api/games/' + gameId + '/play/index.html' }, agentInstruction: 'Build the bound game.' });
+      }
+      if (pathname === SUPER_AGENT_API + '/chats') {
+        calls.push({ operation: 'chat', body });
+        return Response.json({ conversation: chat });
+      }
+      if (pathname === SUPER_AGENT_API + '/chats/' + chatId + '/turn') {
+        calls.push({ operation: 'turn', body });
+        return Response.json({ conversation: { ...chat, state: 'running' } });
+      }
+    }
+    if (pathname === SUPER_AGENT_API + '/chats/' + chatId) return Response.json({ conversation: chat });
+    return Response.json({ conversations: [], agents: [], runtimes: [], games: [], total: 0, nextOffset: null, items: [], counts: { all: 0, total: 0 } });
+  });
+  await act(async () => root.render(
+    <I18nProvider initialLocale="en"><SuperAgentWorkspace active chatId={null} requestedMode="game"
+      onChatIdChange={vi.fn()} onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()}
+      onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()} /></I18nProvider>,
+  ));
+  await flush();
+  await typeInComposer(getComposerEditor(container), 'Build a space racer');
+  await flush();
+  const send = container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!;
+  expect(send.disabled, send.outerHTML).toBe(false);
+  await act(async () => send.click());
+  await flush();
+  expect(calls.map(call => call.operation)).toEqual(['game', 'chat', 'turn']);
+  const [game, conversation, turn] = calls.map(call => call.body);
+  expect(game.requestId).toMatch(/^og-first:/);
+  expect([conversation.requestId, turn.requestId]).toEqual([game.requestId, game.requestId]);
+  expect(conversation.intent).toBe('game');
+  expect(turn.attachments).toEqual(expect.arrayContaining([expect.objectContaining({ id: gameId, kind: 'game-project' })]));
+});
+
 it('keeps the selected publication and composer remix options through a failed cloud copy', async () => {
   const publication = firstGamePublication;
   setCachedCloudDisklessMode(true);
@@ -4643,7 +4685,7 @@ it('keeps the selected publication and composer remix options through a failed c
   await act(async () => pixelOption.click());
   await flush();
 
-  const layoutTrigger = [...topBar.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Screen layout'))!;
+  const layoutTrigger = topBar.querySelector<HTMLButtonElement>('button[aria-description="Screen layout"]')!;
   await act(async () => layoutTrigger.click());
   await flush();
   const portraitOption = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-choice-row')].find(b => b.textContent?.includes('Portrait'))!;
@@ -4685,9 +4727,7 @@ it('keeps the selected publication and composer remix options through a failed c
   expect(turnBody?.contextTags?.map((tag: any) => tag.label)).toContain('Remix · Lantern Hop');
 });
 
-it('creates a playable copy directly on 1-click Remix from a built-in template tile and from the viewer feed', async () => {
-  const REMIXED_GAME_ID = '33333333-3333-3333-3333-333333333333';
-  const FEED_REMIXED_GAME_ID = '44444444-4444-4444-4444-444444444444';
+it('stages an unpinned template from its tile and viewer before creating a game', async () => {
   const localTemplate = {
     id: 'local-lantern-hop',
     title: 'Lantern Hop',
@@ -4722,6 +4762,7 @@ it('creates a playable copy directly on 1-click Remix from a built-in template t
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method || 'GET').toUpperCase();
+    if (method === 'POST' && url.endsWith('/cloud-api/super-agent/chats')) chatCreateCalls++;
     if (url.includes('/cloud-api/super-agent/chats')) return jsonResponse({ conversations: [] });
     if (url.includes('/cloud-api/super-agent/resources')) return jsonResponse({ items: [], counts: { assets: 0, designProjects: 0, motionProjects: 0, brandKits: 0, templates: 0, skills: 0, total: 0 } });
     if (url.includes('/settings/agents')) {
@@ -4744,7 +4785,7 @@ it('creates a playable copy directly on 1-click Remix from a built-in template t
       remixEndpointCalls += 1;
       return jsonResponse({}, 201);
     }
-    if (url.includes('/cloud-api/games')) return jsonResponse({ games: [...catalogGames] });
+    if (url.includes('/cloud-api/games')) return jsonResponse({ games: [localTemplate] });
     return jsonResponse({});
   });
 
@@ -4873,6 +4914,7 @@ async function sendAfterTemplateRemix(options: { pickPortrait: boolean }) {
     artifacts: [],
     approvals: [],
   };
+  let handoffCalls = 0;
   let createGameCalls = 0;
   const remixBodies: unknown[] = [];
   let createChatBody: any = null;
@@ -4979,7 +5021,7 @@ async function sendAfterTemplateRemix(options: { pickPortrait: boolean }) {
     await flush();
     await flush();
 
-    return { createGameCalls, remixBodies, createChatBody, turnBody, COPY_ID, fastPathInstruction };
+    return { handoffCalls, createGameCalls, remixBodies, createChatBody, turnBody, COPY_ID, fastPathInstruction };
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -4988,7 +5030,7 @@ async function sendAfterTemplateRemix(options: { pickPortrait: boolean }) {
 it('materializes the built-in template remix only when the user confirms and sends their edit', async () => {
   const run = await sendAfterTemplateRemix({ pickPortrait: false });
   expect(run.createGameCalls).toBe(0);
-  expect(run.remixBodies).toEqual([{}]);
+  expect(run.remixBodies).toEqual([{ requestId: expect.stringMatching(/^og-first:/) }]);
   expect(run.createChatBody?.initialArtifact).toMatchObject({ kind: 'game-project', projectId: run.COPY_ID });
   expect(run.turnBody?.text).toContain('Swap the hero for a rubber duck');
   expect(run.turnBody?.hiddenInstructions).toContain(run.fastPathInstruction);
@@ -4999,10 +5041,9 @@ it('persists layout overrides picked after staging a template remix on the singl
   const run = await sendAfterTemplateRemix({ pickPortrait: true });
   expect(run.createGameCalls).toBe(0);
   expect(run.handoffCalls).toBe(0);
-  // The layout only persists on a new copy, so the template is remixed again with the override.
-  expect(run.remixBodies).toEqual([{ ready: true }, { orientation: 'portrait', requestId: expect.stringMatching(/^og-first:/) }]);
-  expect(run.createChatBody?.initialArtifact).toMatchObject({ kind: 'game-project', projectId: 'fresh-portrait-copy' });
-  expect(run.turnBody?.attachments).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: run.COPY_ID })]));
+  expect(run.remixBodies).toEqual([{ orientation: 'portrait', requestId: expect.stringMatching(/^og-first:/) }]);
+  expect(run.createChatBody?.initialArtifact).toMatchObject({ kind: 'game-project', projectId: run.COPY_ID });
+  expect(run.turnBody?.attachments).toEqual(expect.arrayContaining([expect.objectContaining({ id: run.COPY_ID })]));
   expect(run.turnBody?.hiddenInstructions).toContain('Requested remix overrides: Layout: Portrait (9:16).');
 });
 

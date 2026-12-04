@@ -31,7 +31,7 @@ import { getMotionSignedIn } from '../motion/trackingContext';
 import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { GameLeaderboards } from '../motion/game/GameLeaderboards';
 import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
-import { getRemixState, remixTemplateFor, setSkinSelection } from '../motion/game/gameSkins';
+import { getRemixState, readRemixSpec, setSkinSelection } from '../motion/game/gameSkins';
 import { GameSkinStrip } from './GameRemixPanel';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
 import {
@@ -1149,14 +1149,14 @@ export function ModeResourceShowcase({
   }, []);
   const [gameSort, setGameSort] = useState<GameSort>('relevance');
   const pagedGames = cloud && mode.id === 'game';
-  const gallery = useGameGallery(Boolean(active && pagedGames && activeFilter !== 'leaderboard'), activeFilter, committedGameQuery, gameSort, locale);
+  const gallery = useGameGallery(Boolean(active && pagedGames && activeFilter !== 'community' && !showGameLeaderboards), activeFilter, committedGameQuery, gameSort, locale);
   const galleryCounts = gallery.counts;
   const [visibleCount, setVisibleCount] = useState(PAGE_BATCH_SIZE);
   const [tabsOverflow, setTabsOverflow] = useState<{ start: boolean; end: boolean }>({ start: false, end: false });
   const [showcaseBarStuck, setShowcaseBarStuck] = useState(false);
   const gameTitleRef = useRef<HTMLDivElement>(null);
   const showcaseSectionRef = useRef<HTMLElement | null>(null);
-  const registerGameCover = useGameCoverLookahead(showcaseSectionRef, pagedGames && active && activeFilter !== 'leaderboard');
+  const registerGameCover = useGameCoverLookahead(showcaseSectionRef, pagedGames && active && activeFilter !== 'community' && !showGameLeaderboards);
   const showcaseBarSentinelRef = useRef<HTMLDivElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -1351,8 +1351,8 @@ export function ModeResourceShowcase({
         const portraitCount = pagedGames ? galleryCounts.portrait : publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
         return [
           { id: 'all', label: 'All games', count: pagedGames ? galleryCounts.all : publishedGameTemplates.length },
-          { id: 'leaderboard', label: 'Leaderboards' },
-          ...(topEarningCount > 0 ? [{ id: 'top-earning', label: TOP_EARNING_TAG, count: topEarningCount }] : []),
+          { id: 'community', label: 'Community' },
+          ...(topEarningCount > 0 ? [{ id: 'top-earning', label: 'Top earning', count: topEarningCount }] : []),
           ...((pagedGames ? galleryCounts.mine : myGames.length) > 0 ? [{ id: 'mine', label: 'My games', count: pagedGames ? galleryCounts.mine : myGames.length }] : []),
           ...gameGenres.map(g => ({
             id: `genre:${g}`,
@@ -1533,7 +1533,7 @@ export function ModeResourceShowcase({
         void ensure('design-project');
       }
       if (activeFilter === 'design-skill') void ensure('design-skill');
-    } else if (mode.id === 'game' && (!pagedGames || activeFilter === 'leaderboard')) {
+    } else if (mode.id === 'game' && (!pagedGames || showGameLeaderboards || activeFilter === 'community')) {
       void gameApi.catalog().then(res => {
         if (!cancelled && Array.isArray(res?.games)) {
           setGameCatalog([...communityGames, ...(pagedGames || res.games.length || res.templateSource === 'prism' ? res.games : bundledGames)]);
@@ -1548,7 +1548,7 @@ export function ModeResourceShowcase({
     return () => {
       cancelled = true;
     };
-  }, [mode.id, modeOptions?.designFormat, activeFilter, designTemplates, designProjects, designSkills, pagedGames]);
+  }, [mode.id, modeOptions?.designFormat, activeFilter, showGameLeaderboards, designTemplates, designProjects, designSkills, pagedGames]);
 
   // Resolve active curated cards (Image / Cinema / Audio / AI Video).
   const curatedCards = useMemo<CuratedShowcaseCard[] | null>(() => {
@@ -1811,8 +1811,9 @@ export function ModeResourceShowcase({
     if (!options?.fromLeaderboard) {
       reportGameClick('game_market', 'open_game', game, options?.position === undefined ? {} : { position: options.position });
     }
-    if (onPlayGame) onPlayGame(game, options?.leaderboardOrigin);
-    else selectGameForAgent(game);
+    if (!onPlayGame) selectGameForAgent(game);
+    else if (options?.leaderboardOrigin) onPlayGame(game, options.leaderboardOrigin);
+    else onPlayGame(game);
   };
   const lastGameSearchKeyRef = useRef('');
   const gameSearchTimerRef = useRef<number | null>(null);
@@ -1822,19 +1823,21 @@ export function ModeResourceShowcase({
       gameSearchTimerRef.current = null;
     }
   };
+  const searchReady = !pagedGames || (gallery.settled && !gallery.error);
+  const matchCount = pagedGames ? gallery.page.total : filteredGames.length;
   const flushSettledGameSearch = () => {
-    if (!showGameCards || showGameLeaderboards || activeFilter === 'community' || gameSearchComposingRef.current) return;
+    if (!searchReady || !showGameCards || showGameLeaderboards || activeFilter === 'community' || gameSearchComposingRef.current) return;
     const trimmed = committedGameQuery.trim();
     if (!isReportableGameSearchQuery(trimmed)) return;
     const categoryKey = activeFilter.startsWith('genre:') ? activeFilter.slice(6) : activeFilter;
-    const key = `${trimmed}\0${categoryKey}\0${filteredGames.length}`;
+    const key = `${trimmed}\0${categoryKey}\0${matchCount}`;
     if (key === lastGameSearchKeyRef.current) return;
     clearGameSearchTimer();
     lastGameSearchKeyRef.current = key;
-    reportGameSearch(newTrackingId(), trimmed, filteredGames.length, categoryKey);
+    reportGameSearch(newTrackingId(), trimmed, matchCount, categoryKey);
   };
   useEffect(() => {
-    if (!showGameCards || showGameLeaderboards || activeFilter === 'community' || gameSearchComposing) return;
+    if (!searchReady || !showGameCards || showGameLeaderboards || activeFilter === 'community' || gameSearchComposing) return;
     const trimmed = committedGameQuery.trim();
     if (!trimmed) {
       lastGameSearchKeyRef.current = '';
@@ -1842,15 +1845,15 @@ export function ModeResourceShowcase({
     }
     if (!isReportableGameSearchQuery(trimmed)) return;
     const categoryKey = activeFilter.startsWith('genre:') ? activeFilter.slice(6) : activeFilter;
-    const key = `${trimmed}\0${categoryKey}\0${filteredGames.length}`;
+    const key = `${trimmed}\0${categoryKey}\0${matchCount}`;
     if (key === lastGameSearchKeyRef.current) return;
     gameSearchTimerRef.current = window.setTimeout(() => {
       gameSearchTimerRef.current = null;
       lastGameSearchKeyRef.current = key;
-      reportGameSearch(newTrackingId(), trimmed, filteredGames.length, categoryKey);
+      reportGameSearch(newTrackingId(), trimmed, matchCount, categoryKey);
     }, GAME_SEARCH_SETTLE_MS);
     return clearGameSearchTimer;
-  }, [showGameCards, showGameLeaderboards, committedGameQuery, gameSearchComposing, activeFilter, filteredGames.length]);
+  }, [showGameCards, showGameLeaderboards, committedGameQuery, gameSearchComposing, activeFilter, matchCount, searchReady]);
   const isImageMode = mode.id === 'image' || (mode.id === 'design' && modeOptions?.designFormat === 'image');
   const showPromptCue = isImageMode || isVideoMode;
   function applyCardPrompt(card: CuratedShowcaseCard) {
@@ -1872,16 +1875,7 @@ export function ModeResourceShowcase({
       ? Boolean(mineAttachment && selectedKeys.has(resourceKey(mineAttachment)))
       : isSelectedGameTemplate(game);
     const isPlaying = playingGameId === game.id;
-    // A template the workspace can copy is a real 1-click remix target unless the user has
-    // already chosen explicit composer overrides (genre/style/setting/orientation) that differ
-    // from the template, in which case we keep the composer-parameterized remix path.
-    const hasComposerOverrides = Boolean(
-      (modeOptions?.gameGenre && modeOptions.gameGenre !== game.genre)
-      || (modeOptions?.gameStyle && modeOptions.gameStyle !== game.style)
-      || (modeOptions?.gameSetting && modeOptions.gameSetting !== game.setting)
-      || (modeOptions?.gameOrientation && modeOptions.gameOrientation !== (game.orientation ?? 'landscape')),
-    );
-    const copiesIntoWorkspace = !pagedGames && !isMine && !game.external && Boolean(onRemixGame) && !hasComposerOverrides;
+
     // Tiles here play the game on click, so a remix draft copied from a playable game is not "waiting".
     const status = gameStatusBadge(game, findRemixSource(game, gameCatalog));
     const isTopEarning = isTopEarningGame(game);
@@ -1951,9 +1945,9 @@ export function ModeResourceShowcase({
               />
             )}
             {/* The 1-click remix entry sits between share and remix; it stays on screen, they show on hover. */}
-            {!isMine && onPlayGame && remixTemplateFor(game.id) && (
+            {!isMine && onPlayGame && readRemixSpec(game) && (
               <GameSkinStrip
-                template={remixTemplateFor(game.id)!}
+                template={readRemixSpec(game)!}
                 onPick={skinId => {
                   // Opens the trial with this look already on; numbers the player set earlier are kept.
                   setSkinSelection(game.id, { ...getRemixState().selections[game.id], skinId, params: getRemixState().selections[game.id]?.params ?? {} });
@@ -2598,7 +2592,7 @@ export function ModeResourceShowcase({
 
         {mode.id === 'game' && activeFilter === 'community' ? (
           <GameCommunityFeed
-            signedIn={getMotionSignedIn()}
+            signedIn={cloud ? !cloudGuest : getMotionSignedIn()}
             onRequireSignIn={communityChrome?.openAccountSettings}
             games={publishedGameTemplates}
             getGameTitle={game => localizedGameTitle(game, locale)}
@@ -2798,6 +2792,7 @@ export function ModeResourceShowcase({
             {[0, 1, 2, 3].map(slot => <div key={slot} className="om-sa-showcase-skeleton"><Skeleton style={{ aspectRatio: '16 / 9' }} /></div>)}
           </div>
         )}
+        </>)}
       </section>
       )}
     </div>

@@ -33,7 +33,7 @@ export {
 export const EXTERNAL_PLAYABLE_FEED_ENDPOINT = apiUrl('games/external-feed');
 
 export function externalCoverProxyUrl(gameId: string): string {
-  return `/motion-api/games/external-cover/${encodeURIComponent(gameId)}`;
+  return apiUrl(`games/external-cover/${encodeURIComponent(gameId)}`);
 }
 
 const COVER_ORIGIN_FAILURE_THRESHOLD = 3;
@@ -195,7 +195,7 @@ function applyCatalog(catalog: ExternalPlayableCatalog) {
   for (const item of catalog.games) {
     const card = toExternalPlayableGameCard(item, catalog.generatedAt, genreCovers[item.genre] ?? null);
     if (isAllowedExternalCoverUrl(item.coverUrl, item.provider)) {
-      card.cover = apiUrl(`games/external-cover/${encodeURIComponent(item.id)}`);
+      card.cover = externalCoverProxyUrl(item.id);
     }
     nextMeta.set(item.id, item);
     nextGameById.set(item.id, card);

@@ -1,6 +1,8 @@
 // Decides whether a game in the viewer gets the remix panel, and plays remix-aware games with the
 // player's look, numbers and hero picture applied. A template that declares no looks, and any game
 // that is not a remix copy, render unchanged.
+import { getCachedCloudDisklessMode, getCloudAuthHint } from '../utils/cloudRuntime';
+import { resolveGameCloudTarget } from './gamePublish/gamePublishEntry';
 import { GameStageOverrideContext } from '../motion/game/gameStageOverride';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
@@ -9,22 +11,22 @@ import { useI18n } from '../i18n/I18n';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import { isIsolatedGameFrame, resolveGameFrameUrl } from '../motion/game/gameCatalog';
 import {
-  allParams, baseSkinId, changedParams, defaultSelection, isOriginalSelection, lookFor, playQuery, remixTemplateFor, setAiThemeThumb, setPendingMakeMine,
+  allParams, baseSkinId, changedParams, defaultSelection, isOriginalSelection, lookFor, playQuery, readRemixSpec, remixTemplateFor, setAiThemeThumb, setPendingMakeMine,
   setSkinSelection, updateGameCopy, useRemixState, type GameRemixEvent, type GameSkinSelection, type GameSkinTemplate,
 } from '../motion/game/gameSkins';
 import { partFit } from '../motion/game/themeDrawing';
 import { reportGameRemixClick, reportGameRemixResult, reportGameRemixShown } from '../motion/game/gameTracking';
-import type { GameCard, GameRemixOptions } from '../../../shared/game-contract';
+import type { GameCard, GameCustomization } from '../../../shared/game-contract';
 import type { SuperAgentActionCard, SuperAgentArtifact } from '../../../shared/super-agent';
 import { GameRemixPanel } from './GameRemixPanel';
 
-export type GameRemixOverrides = Pick<GameRemixOptions, 'skinId' | 'params'>;
+export type GameRemixOverrides = GameCustomization;
 
 /**
  * Plays a remix-aware game. The look and the numbers at load time travel in the URL; later number and
  * hero changes are posted to the running game, so it never restarts for them.
  */
-export function GameRemixFrame({ gameId, title, template, selection, revision, reloadKey, audio, autoStart, paused, onEvent, ownHeroFile }: {
+export function GameRemixFrame({ gameId, title, template, selection, revision, selectedRevision, reloadKey, audio, autoStart, paused, onEvent, ownHeroFile }: {
   /** The Agent redrew the hero in this game's own files: a drawn theme's hero is not posted over it. */
   ownHeroFile?: boolean;
   /** Freezes the round, e.g. while the Agent works on this copy, so the clock does not run out meanwhile. */
@@ -39,6 +41,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   template: GameSkinTemplate;
   selection: GameSkinSelection;
   revision: string;
+  selectedRevision?: string;
   reloadKey: number;
   onEvent?: (event: GameRemixEvent, sinceLoadMs: number) => void;
 }) {
@@ -47,10 +50,10 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   const remix = useRemixState();
   const [retry, setRetry] = useState(0);
   // A drawn theme plays on the original look's files with its pictures swapped in live, so it never reloads the game.
-  const loadKey = `${gameId}|${baseSkinId(template, selection.skinId)}|${revision}|${reloadKey}|${retry}`;
+  const loadKey = `${gameId}|${baseSkinId(template, selection.skinId)}|${revision}|${selectedRevision}|${template.templatePublicationId}|${reloadKey}|${retry}`;
   const path = useMemo(() => {
     const query = playQuery(template, selection);
-    return `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?${query ? `${query}&` : ''}rev=${encodeURIComponent(revision || String(reloadKey))}&r=${reloadKey}.${retry}&omViewportGuard=1&audioBridge=1`;
+    return `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?${query ? `${query}&` : ''}${getCachedCloudDisklessMode() ? 'updatedAt' : 'rev'}=${encodeURIComponent(revision || String(reloadKey))}&r=${reloadKey}.${retry}&omViewportGuard=1&audioBridge=1`;
     // Numbers changed after load are posted to the running game instead of reloading it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadKey]);
@@ -60,13 +63,21 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   useEffect(() => {
     let live = true;
     loadedAtRef.current = performance.now();
-    // Asked for once up front so a bundle that cannot be fetched shows a retry instead of a blank frame.
-    fetch(path)
-      .then(res => (res.ok ? resolveGameFrameUrl(gameId, path) : Promise.reject(new Error(String(res.status)))))
+    const options = {
+      kind: (template.templatePublicationId || gameId === template.id ? 'template' : 'project') as 'template' | 'project',
+      templatePublicationId: template.templatePublicationId,
+      cacheVersion: revision || undefined,
+      revision: selectedRevision,
+      forceRefresh: retry > 0,
+    };
+    const resolved = getCachedCloudDisklessMode() || template.templatePublicationId
+      ? resolveGameFrameUrl(gameId, path, options)
+      : fetch(path).then(res => res.ok ? resolveGameFrameUrl(gameId, path) : Promise.reject(new Error(String(res.status))));
+    resolved
       .then(url => { if (live) setFrame({ key: loadKey, url }); })
       .catch(() => { if (live) setFrame({ key: loadKey, url: null, failed: true }); });
     return () => { live = false; };
-  }, [gameId, loadKey, path]);
+  }, [gameId, loadKey, path, retry, revision, selectedRevision, template.id, template.templatePublicationId]);
 
   const post = useCallback((message: Record<string, unknown>) => {
     try { iframeRef.current?.contentWindow?.postMessage(message, '*'); } catch { /* frame is gone */ }
@@ -224,8 +235,9 @@ export function GameRemixHost({
   const { t } = useI18n();
   const remix = useRemixState();
   const gameId = artifact.projectId || (artifact.id.startsWith('game:') ? artifact.id.slice('game:'.length) : '');
-  const copy = !isTrial && gameId ? remix.copies[gameId] : undefined;
-  const template = remixTemplateFor(isTrial ? gameId : copy?.templateId);
+  const cloud = getCachedCloudDisklessMode();
+  const copy = !cloud && !isTrial && gameId ? remix.copies[gameId] : undefined;
+  const template = isTrial && trialTemplateGame ? readRemixSpec(trialTemplateGame) : cloud ? null : remixTemplateFor(isTrial ? gameId : copy?.templateId);
   const templateGame = trialTemplateGame ?? (template ? templateCatalog?.find(card => card.id === template.id) : undefined);
   const mode: 'trial' | 'copy' | null = !previewing || !gameId ? null
     : isTrial ? (template && canRemix ? 'trial' : null)
@@ -256,7 +268,7 @@ export function GameRemixHost({
   }, []);
   // DEV ONLY: `?remixSignedOut=1` on a dev server shows the signed-out path without signing out for real.
   const forcedSignedOut = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('remixSignedOut');
-  const signedIn = !forcedSignedOut && getMotionSignedIn() === true;
+  const signedIn = !forcedSignedOut && (getCachedCloudDisklessMode() ? getCloudAuthHint() === 'authenticated' : getMotionSignedIn() === true);
   const pendingHere = mode === 'trial' && template ? remix.pendingMakeMine === template.id : false;
 
   // Once the player has changed something, the remix frame stays for this game, so going back to the
@@ -278,8 +290,13 @@ export function GameRemixHost({
     setPendingMakeMine(null);
     try {
       const params = changedParams(template, selection);
-      // CALL POINT: `gameApi.remix(id, { ready: true, skinId, params })` in SuperAgentWorkspace.handleRemixGame.
-      const created = await onMakeMine({ skinId: selection.skinId, ...(Object.keys(params).length ? { params } : {}) });
+      const images = { ...lookFor(template, selection.skinId).ai?.assets };
+      if (template.heroAsset && selection.hero) images[template.heroAsset] = selection.hero;
+      const created = await onMakeMine({
+        skinId: baseSkinId(template, selection.skinId),
+        ...(Object.keys(params).length ? { params } : {}),
+        ...(Object.keys(images).length ? { images } : {}),
+      });
       setMakeState(created === null ? 'error' : 'idle');
     } catch {
       setMakeState('error');
@@ -295,7 +312,7 @@ export function GameRemixHost({
       return;
     }
     const timer = window.setInterval(() => {
-      if (!forcedSignedOut && getMotionSignedIn() === true) {
+      if (!forcedSignedOut && (getCachedCloudDisklessMode() ? getCloudAuthHint() === 'authenticated' : getMotionSignedIn() === true)) {
         window.clearInterval(timer);
         setResumed(true);
         void runMakeMine();
@@ -380,6 +397,7 @@ export function GameRemixHost({
         template={template}
         selection={showOriginal ? defaultSelection(template) : selection}
         revision={showOriginal ? '' : revision}
+        selectedRevision={showOriginal ? undefined : resolveGameCloudTarget(artifact)?.revision}
         reloadKey={reloadKey}
         audio={audio}
         autoStart={inPlayRef.current}

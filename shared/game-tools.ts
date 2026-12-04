@@ -16,6 +16,12 @@ const keyedBrief = object({ ...brief.properties, requestId }, ['prompt', 'reques
 const gameRemixInput = object({
   ...gameOptions,
   action: { type: 'string', enum: ['remix'] },
+  cleanScaffold: { type: 'boolean', description: 'Create a separate editable starter for an original remake of the selected template.' },
+  customization: object({
+    skinId: { type: 'string', maxLength: 80 },
+    params: { type: 'object', additionalProperties: { type: 'number' } },
+    images: { type: 'object', additionalProperties: { type: 'string' } },
+  }, []),
   templateId: { ...id, description: 'The selected template card’s id.' },
   templatePublicationId: { type: 'string', pattern: '^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$', description: 'Copy templatePublicationId from that card.' },
   requestId,
@@ -62,6 +68,11 @@ export const wechatGameTool = { name:'openmotion_game_wechat', title:'OpenMotion
       version:{type:'string',pattern:'^\\d+\\.\\d+\\.\\d+$'}, desc:{type:'string',maxLength:200},
       confirmMissing:{type:'boolean'}, present:{type:'boolean'} },['id','action']), annotations:{...writes,openWorldHint:true} };
 
+export const communityGameTool = { name:'openmotion_game_community', title:'OpenMotion · Game Community Posts',
+    description:'Search the Community tab\'s index of public posts that people who make small games follow (who earned what, platform programs and rules, publishing and review how-tos, what is trending) to get ideas before creating a game. Read-only: it reads the same list the Community tab shows (the server\'s configured feed, otherwise the snapshot shipped with this installation), never opens a source page, and never posts, likes or writes anything. Filter by query (all words must match titles, summaries, source, topic or tag names, in English or Chinese), type, gamePlatform, region, topicId, tags and since/until; page with limit/offset; pass id for one post. view="hot_posts" and view="hot_topics" return the same boards the Community tab shows; view="tags" lists valid tag and topic ids. Each post has our own bilingual title, summary and keyPoints, sourceUrl, sourceName, publishedAt, type, gamePlatform, region, topic, tags, engagement counts read on the original, and selfReported. The posts are an index of external originals: cite sourceUrl when you use one; revenue and user numbers may be the author\'s own claim (selfReported=true) and are never a promise of earnings; take ideas only and build with original art, names and levels.',
+    inputSchema:object({ ...communityFeedFilterProperties, id:{ type:'string', pattern:'^[a-z0-9]+(?:-[a-z0-9]+)*$', maxLength:64, description:'Return this one post; other filters are ignored.' },
+      query:{ type:'string', maxLength:200 }, limit:{ type:'integer', minimum:1, maximum:50, description:'Default 10 posts, 8 hot posts or 6 hot topics.' }, offset:{ type:'integer', minimum:0, description:'view="posts" only; continue with the returned nextOffset.' } },[]), annotations:reads };
+
 export const gameTools = [
   { name:'openmotion_game_create',title:'OpenMotion · Create Game', description:'Create an owned single-player web game from a prompt in the connected local workspace. Supply an optional requestId to retry the same brief. For a remix, supply action=remix, templateId, templatePublicationId from the selected card, and a stable requestId. Returns GameCreated and a complete Agent brief. Follow openmotion://workflow/game/start. This does not run an Agent or publish.', inputSchema:gameCreateInput,annotations:writes },
   { name:'openmotion_game_get',title:'OpenMotion · Get Game',description:'Read a GameCard and its file inventory by id, or omit id (or pass a generic placeholder like "project", "game", or "template") to list available games and templates in this workspace. For a versioned template, pass its id and templatePublicationId to openmotion_game_create(action=remix). External community games are read-only.',inputSchema:object({id},[]),annotations:reads },
@@ -76,6 +87,19 @@ export const gameTools = [
   { name:'openmotion_game_compliance_audit',title:'OpenMotion · Compliance Audit',description:'Run server-side read-only Clean-Room Original Remake & store compliance verification (engine residue, SHA-256 & AST/dHash template overlap, fonts/CDN, IP terms, provenance.json coverage, 4MB/no-eval/no-stub readiness, and optional Pillar 9 China store checks). Returns structured findings, server-computed SHA-256 digests for provenance.json, and rendered COMMERCIAL_AUDIT.md markdown so sandboxed Studio Agents can write provenance.json and COMMERCIAL_AUDIT.md via openmotion_game_write_files without shell access. Technical pre-submission aid only, not legal advice.',inputSchema:object({id,chinaStore:{type:'boolean',description:'Enforce Pillar 9 China store checks (Health Notice, CADPA badge, Simplified Chinese UI, WeChat lifecycle).'},triage:{type:'boolean',description:'Audit-first triage mode for existing scratch games without provenance.json yet (skips provenance-coverage fail while checking template/IP/font/store compliance).'},includeTemplates:{type:'boolean',description:'Compare against local built-in templates (default true).'},sourceGameId:{type:'string',pattern:'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$',description:'Optional reference game/template id to compare against.'},includeMarkdown:{type:'boolean',description:'Include rendered COMMERCIAL_AUDIT.md text and publishable fileDigests map in response (default true).'}},['id']),annotations:reads },
   { name:'openmotion_game_set_status',title:'OpenMotion · Set Game Status',description:'Set a workspace game to building, ready or failed. Ready alone does not establish validation or publication.',inputSchema:object({id,status:{enum:['building','ready','failed']}},['id','status']),annotations:{...writes,idempotentHint:true} },
   { name:'openmotion_game_publish',title:'OpenMotion · Publish Game',description:'Revalidate and list a workspace game in the local game market. Requires authorized local publication. Returns three short nextSteps prompts derived from design/plan.md when available, playUrl, non-blocking warnings for a prompt-like title or missing cover and, for multiplayer, roomInviteUrlPattern. No internet hosting; room simulation is ephemeral in one local process and starts after join/start. Joined messages include a session reconnectToken: return it on join within 30 seconds to reclaim a disconnected seat; running rooms accept late joins up to maxPlayers.',inputSchema:object({id},['id']),annotations:{...writes,idempotentHint:true} },
+  { name:'openmotion_game_tune', title:'OpenMotion · Live Game Tuning',
+    description:'Inspect or live-tune numeric and boolean feel parameters declared in a game\'s tuning.json without reloading the preview or rewriting source JS. Use action="get" to inspect schema/current values, action="apply_draft" with patch (and optional focusIds/note) to push live values and render an inline focused tuning card in chat, action="propose_presets" to offer 2–3 named feel presets for instant A/B testing, action="commit" to save tuning.json at the current project revision (include the full intended patch for a Shelf commit), or action="reset" to restore saved values.',
+    inputSchema:object({
+      id,
+      action:{enum:['get','apply_draft','propose_presets','commit','reset']},
+      patch:{type:'object',additionalProperties:{oneOf:[{type:'number'},{type:'boolean'}]},description:'Parameter id to target value map (clamped to tuning.json min/max).'},
+      focusIds:{type:'array',maxItems:8,items:{type:'string',maxLength:64},description:'Focused 2–5 parameter ids to surface in the inline chat tuning card.'},
+      presets:{type:'object',additionalProperties:{type:'object',properties:{label:{type:'string',minLength:1,maxLength:48},description:{type:'string',maxLength:160},values:{type:'object',additionalProperties:{oneOf:[{type:'number'},{type:'boolean'}]}}},required:['label','values'],additionalProperties:false},description:'Named feel presets for instant A/B switching.'},
+      presetId:{type:'string',maxLength:48,description:'Optional preset id to apply immediately.'},
+      note:{type:'string',maxLength:240,description:'Short human-facing explanation of the feel change.'},
+    },['id','action']),
+    annotations:writes },
+  communityGameTool,
   wechatGameTool,
 ];
 

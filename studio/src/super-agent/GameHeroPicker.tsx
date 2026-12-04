@@ -223,7 +223,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
       <div className="om-remix-heroes" role="radiogroup" aria-label={sectionTitle}>
         {options.map((option, index) => {
           const active = (selection.hero ?? undefined) === option.hero;
-          const src = option.hero ? heroPreviewUrl(gameId, option.hero) : look.hero ? heroPreviewUrl(gameId, look.hero) : null;
+          const src = option.hero ? heroPreviewUrl(gameId, option.hero, template.templatePublicationId) : look.hero ? heroPreviewUrl(gameId, look.hero, template.templatePublicationId) : null;
           return (
             <Button
               key={option.key}
