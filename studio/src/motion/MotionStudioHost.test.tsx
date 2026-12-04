@@ -233,6 +233,45 @@ it('shows the workspace without a separate rail on direct editor links', () => {
   expect(container.querySelector('aside.om-app-sidebar button[aria-label="账户菜单"]')).not.toBeNull();
 });
 
+it('restores the collapsed workspace from the Super Agent editor toolbar', () => {
+  const parent = vi.spyOn(window, 'parent', 'get').mockReturnValue({ postMessage: vi.fn() } as unknown as Window);
+  try {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+    history.replaceState(null, '', '/?embed=1&hostChrome=1&superAgent=1&saBridge=fixture#project/demo');
+    render();
+
+    const sidebar = container.querySelector<HTMLElement>('#om-project-navigation')!;
+    const toolbarToggle = container.querySelector<HTMLElement>('.motion-project-navigation-trigger')!;
+    const close = sidebar.querySelector<HTMLButtonElement>('[aria-label="关闭项目列表"]')!;
+    expect(toolbarToggle.hidden).toBe(true);
+
+    act(() => close.click());
+    expect(sidebar.hasAttribute('inert')).toBe(true);
+    expect(toolbarToggle.hidden).toBe(false);
+    const reopen = toolbarToggle.querySelector<HTMLButtonElement>('[aria-label="打开项目列表"]')!;
+    expect(reopen.getAttribute('aria-controls')).toBe(sidebar.id);
+    expect(reopen.getAttribute('aria-expanded')).toBe('false');
+
+    act(() => reopen.click());
+    expect(sidebar.hasAttribute('inert')).toBe(false);
+    expect(toolbarToggle.hidden).toBe(true);
+  } finally {
+    parent.mockRestore();
+  }
+});
+
+it('preserves the host-owned toolbar in other embedded editors', () => {
+  const parent = vi.spyOn(window, 'parent', 'get').mockReturnValue({ postMessage: vi.fn() } as unknown as Window);
+  try {
+    history.replaceState(null, '', '/?embed=1&hostChrome=1#project/demo');
+    render();
+    expect(container.querySelector('[data-host-chrome="true"]')).not.toBeNull();
+    expect(container.querySelector('.motion-project-navigation-trigger')).toBeNull();
+  } finally {
+    parent.mockRestore();
+  }
+});
+
 it.each([true, false])('preserves the desktop sidebar when opening and dismissing asset import (expanded=%s)', async expanded => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
   layoutStyle = document.createElement('style');
