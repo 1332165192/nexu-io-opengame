@@ -1502,7 +1502,7 @@ function GameProjectArtifactView({
   const isExternalGame = !projectId && Boolean(artifact.url && /^https?:\/\//i.test(artifact.url));
   const nonEmbeddableExternal = Boolean(communityMatch?.external && !communityMatch.external.embeddable);
 
-  const cloudPreview = useCloudDisklessMode();
+  const cloudPreview = useCloudDisklessMode() || Boolean(isolatedPreviewOrigin());
   const selectedRevision = resolveGameCloudTarget(artifact)?.revision;
   const previewPublication = trialPublication ?? (gameMeta?.id === projectId ? gameMeta.templatePublicationId : undefined);
   const defaultPreviewUrl = useMemo(() => {
@@ -1521,7 +1521,7 @@ function GameProjectArtifactView({
     && !isDraftOrFailed
     && !isBuilding
     && !isMultiplayer
-    && (isTrial || cloudPreview || Boolean(selectedRevision) || Boolean(isolatedPreviewOrigin()))
+    && (isTrial || cloudPreview || Boolean(selectedRevision))
     && !trialActionRail,
   );
   const lastResolvedReloadKeyRef = useRef(reloadKey);
@@ -1530,13 +1530,14 @@ function GameProjectArtifactView({
     lastResolvedReloadKeyRef.current = reloadKey;
     if (!resolveIsolatedPreview) return;
     let live = true;
-    const useCloudParams = cloudPreview || Boolean(selectedRevision) || Boolean(isolatedPreviewOrigin());
+    const useCloudParams = cloudPreview || Boolean(selectedRevision);
     void resolveGameFrameUrl(
       projectId,
       defaultPreviewUrl,
       useCloudParams
         ? {
-            ...(effectiveRevision && !previewPublication ? { rev: effectiveRevision } : {}),
+            // Artifact timestamps invalidate the preview cache. Only a selected file revision pins Shelf reads.
+            ...(effectiveRevision && !previewPublication ? { cacheVersion: effectiveRevision } : {}),
             ...(selectedRevision ? { revision: selectedRevision } : {}),
             kind: previewPublication ? 'template' : (isTrial ? 'template' : 'project'),
             ...(previewPublication ? { templatePublicationId: previewPublication } : {}),

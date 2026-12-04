@@ -156,6 +156,8 @@ describe('SC-4 ArtifactBrowserPane cross-origin preview bridge hardening', () =>
     });
     await flush(6);
 
+    const projectRequest = fetchMock.mock.calls.map(([input]) => String(input)).find(url => url.includes('/games/proj-game-a/preview-url'));
+    expect(new URL(projectRequest!, window.location.href).searchParams.has('rev')).toBe(false);
     const iframeA = container.querySelector<HTMLIFrameElement>('iframe[title="Game Alpha"]');
     expect(iframeA).toBeTruthy();
     const srcA = iframeA!.getAttribute('src') ?? '';

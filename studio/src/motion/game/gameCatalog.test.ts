@@ -103,6 +103,28 @@ describe('gameCatalog cloud isolated preview origin & revision cache', () => {
     expect(getCachedGameFrameUrl('demo', '/motion-api/games/demo/play/index.html?rev=v2', 'v2', 'project')).toContain('om_gpt_tok_3.sig');
   });
 
+  it('refreshes a project preview when its delivery timestamp changes while signing the latest Shelf revision', async () => {
+    setCachedCloudDisklessMode(true);
+    setPreviewOriginMeta('https://preview.opengame.test');
+    const path = '/motion-api/games/copy/play/index.html';
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const request = new URL(String(input), window.location.href);
+      expect(request.searchParams.get('kind')).toBe('project');
+      expect(request.searchParams.has('rev')).toBe(false);
+      const rev = 'shelf-' + fetchMock.mock.calls.length;
+      return Response.json({ url: 'https://preview.opengame.test' + path + '?rev=' + rev });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const preview = (at: string) => resolveGameFrameUrl('copy', path + '?updatedAt=' + encodeURIComponent(at), {
+      kind: 'project', cacheVersion: at,
+    });
+    const first = await preview('2026-12-04T09:00:00Z');
+    expect(first).toContain('rev=shelf-1');
+    expect(await preview('2026-12-04T09:00:00Z')).toBe(first);
+    expect(await preview('2026-12-04T10:00:00Z')).toContain('rev=shelf-2');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('redacts isolated preview origins, path tokens, and bridge params, and clears cache on account switch', async () => {
     setPreviewOriginMeta('https://preview.opengame.test');
     const cleanedIsolated = sanitizeGamePreviewPageUrl(
