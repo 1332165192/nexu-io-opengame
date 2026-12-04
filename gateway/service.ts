@@ -166,6 +166,8 @@ const DEFAULT_AGENT_NEGATIVE_CACHE_TTL_MS = 3_000;
 const CODEX_PRECHECK_NEGATIVE_COOLDOWN_MS = 2_000;
 const DEFAULT_AGENT_PROBE_GRACE_MS = 120_000;
 const DEFAULT_CLOUD_CATALOG_TTL_MS = 5 * 60_000;
+/** Bump whenever parsed Cloud media model fields change so upgraded installs refresh stale caches once automatically. */
+const CLOUD_CATALOG_SCHEMA_VERSION = 2;
 const CLOUD_MISS_RECHECK_COOLDOWN_MS = 30_000;
 const DEFAULT_CODEX_CIRCUIT_COOLDOWN_MS = 10 * 60_000;
 const CODEX_CIRCUIT_IMMEDIATE_TRIP_CODES = new Set<string>([
@@ -789,11 +791,12 @@ export class ModelGateway {
       ? configured
       : DEFAULT_CLOUD_CATALOG_TTL_MS;
   }
-  private async readCloudCatalogFile(): Promise<{ identity?: string; models?: Model[]; fetchedAt?: number }> {
-    return readJson<{ identity?: string; models?: Model[]; fetchedAt?: number }>(path.join(this.root, 'cloud-catalog.json'), {});
+  private async readCloudCatalogFile(): Promise<{ identity?: string; models?: Model[]; fetchedAt?: number; schemaVersion?: number }> {
+    return readJson<{ identity?: string; models?: Model[]; fetchedAt?: number; schemaVersion?: number }>(path.join(this.root, 'cloud-catalog.json'), {});
   }
-  private isCloudCatalogFresh(cached: { identity?: string; models?: Model[]; fetchedAt?: number }, identity: string, now = Date.now()): boolean {
+  private isCloudCatalogFresh(cached: { identity?: string; models?: Model[]; fetchedAt?: number; schemaVersion?: number }, identity: string, now = Date.now()): boolean {
     return cached.identity === identity
+      && cached.schemaVersion === CLOUD_CATALOG_SCHEMA_VERSION
       && Array.isArray(cached.models)
       && typeof cached.fetchedAt === 'number'
       && Number.isFinite(cached.fetchedAt)
@@ -821,6 +824,7 @@ export class ModelGateway {
       if (filtered.length !== cached.models.length) this.catalogRevision++;
       await atomic(path.join(this.root, 'cloud-catalog.json'), {
         identity: expectedIdentity,
+        schemaVersion: CLOUD_CATALOG_SCHEMA_VERSION,
         models: filtered,
         fetchedAt: 0,
       });
@@ -854,7 +858,12 @@ export class ModelGateway {
           if (this.closed || this.cloudCatalogVersion !== startVersion || latestContext.identity !== context.identity) return;
           const prev = await this.readCloudCatalogFile();
           const changed = prev.identity !== context.identity || !Array.isArray(prev.models) || JSON.stringify(prev.models) !== JSON.stringify(models);
-          await atomic(path.join(this.root, 'cloud-catalog.json'), { identity: context.identity, models, fetchedAt: Date.now() });
+          await atomic(path.join(this.root, 'cloud-catalog.json'), {
+            identity: context.identity,
+            schemaVersion: CLOUD_CATALOG_SCHEMA_VERSION,
+            models,
+            fetchedAt: Date.now(),
+          });
           if (changed) this.catalogRevision++;
           this.cloudFailure = undefined;
         });
@@ -950,6 +959,8 @@ export class ModelGateway {
           supportsImageReference: live.supportsImageReference,
           maxInputImages: live.maxInputImages,
           nativeOptions: live.nativeOptions,
+          ...(live.limits ? { limits: live.limits } : {}),
+          ...(live.schemaVoices?.length ? { schemaVoices: live.schemaVoices } : {}),
           ...(live.description ? { description: live.description } : {}),
           ...(live.recommendedCapabilities?.length ? { recommendedCapabilities: live.recommendedCapabilities } : {}),
         } : {}),
