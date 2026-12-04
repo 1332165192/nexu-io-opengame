@@ -926,20 +926,22 @@ div.om-remix-skins-note .om-remix-link { margin-top: 0; margin-left: auto; }
   width: 100%;
   min-width: 0;
   padding: 7px 8px;
-  border: 1px dashed color-mix(in srgb, var(--motion-accent) 55%, var(--motion-border));
+  border: 1px dashed var(--motion-border);
   border-radius: var(--motion-radius-md);
-  background: var(--motion-accent-soft);
+  background: var(--motion-raised);
   color: var(--motion-text);
   font-size: var(--motion-text-xs);
-  font-weight: var(--motion-weight-semibold);
+  font-weight: var(--motion-weight-medium);
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color var(--motion-duration-normal) var(--motion-ease-out), background var(--motion-duration-normal) var(--motion-ease-out);
+  transition: border-color var(--motion-duration-normal) var(--motion-ease-out), color var(--motion-duration-normal) var(--motion-ease-out);
 }
 
-.om-remix-audio-ai-btn svg { color: var(--motion-accent); flex: 0 0 auto; }
-.om-remix-audio-ai-btn:hover,
+.om-remix-audio-ai-btn svg { color: var(--motion-muted); flex: 0 0 auto; }
+.om-remix-audio-ai-btn:hover { border-color: var(--motion-muted); }
+.om-remix-audio-ai-btn:hover svg { color: var(--motion-text); }
 .om-remix-audio-ai-btn[data-active] { border-color: var(--motion-accent); }
+.om-remix-audio-ai-btn[data-busy] svg { animation: om-remix-spin 0.9s linear infinite; }
 
 .om-remix-audio-note { margin-top: var(--motion-space-8); }
 
