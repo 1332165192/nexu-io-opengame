@@ -2,7 +2,7 @@ import './assets.css';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { assetMediaUrl, assetVersion, type AssetReference, type LibraryAsset } from '../../../shared/asset-library';
+import { assetMediaUrl, assetSourceLabel, assetVersion, type AssetReference, type LibraryAsset } from '../../../shared/asset-library';
 import type { GenerationJob, Model } from '../../../shared/gateway';
 import { useI18n } from '../i18n/I18n';
 import {
@@ -165,7 +165,7 @@ function GenerationLightbox({
           <div className="om-gen-lightbox-title">
             <strong>{asset.name}</strong>
             <span className="om-muted">
-              {modelName || t(version.source === 'upload' ? 'Local upload' : 'AI generated')}
+              {modelName || t(assetSourceLabel(version.source))}
               {asset.versions.length > 1 ? ` · V${versionNum}` : ''}
               {dims ? ` · ${dims}` : ''}
               {assets.length > 1 ? ` · ${index + 1} / ${assets.length}` : ''}
@@ -570,7 +570,7 @@ export function MediaGenerationHistory({
     const resTag = formatResolutionTag(version.width, version.height);
     const versionNum = asset.versions.findIndex(item => item.id === asset.currentVersionId) + 1;
     const metaParts = [
-      modelName || t(version.source === 'upload' ? 'Local upload' : 'AI generated'),
+      modelName || t(assetSourceLabel(version.source)),
       ratioTag,
       durTag,
       resTag,

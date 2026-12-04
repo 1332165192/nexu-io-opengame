@@ -45,7 +45,8 @@ import { projects } from '../db/schema/projects.ts';
 import type { AppConfig } from '../infra/config.ts';
 import type { QueueService } from '../infra/queues.ts';
 import { projectChannel, type RedisEventBus } from '../infra/redis.ts';
-import { uploadLicenseStagingKey, uploadStagingKey } from '../infra/storage.ts';
+import { uploadLicenseStagingKey, uploadStagingKey, workspaceBlobKey } from '../infra/storage.ts';
+import { readLibraryBuffer, versionLocation, type LibraryFileStore } from '../services/shelf-asset-store.ts';
 import { loadProjectOrThrow } from '../services/project-files-service.ts';
 import {
   commitProjectVersionAndHistory,
@@ -338,7 +339,14 @@ export function resolveProjectAssetTargetPath(
   return projectPath(`assets/imported/${id}.${ext}`);
 }
 
-export function createPgImportAssetsStore(db: Database): ImportAssetsStore {
+/**
+ * `files` lets a library version stored in Shelf be placed in a project: its bytes are copied into the project's
+ * S3 blob store first, since project files are read from there (OPEND-6234).
+ */
+export function createPgImportAssetsStore(
+  db: Database,
+  files?: { storage: Pick<StoragePort, 'putBlobIfAbsent'>; library: LibraryFileStore | null },
+): ImportAssetsStore {
   return {
     async assertActiveProject(workspaceId, projectId, auth) {
       const project = await loadProjectOrThrow(db, workspaceId, projectId, {
@@ -501,6 +509,25 @@ export function createPgImportAssetsStore(db: Database): ImportAssetsStore {
     },
 
     async commitLibraryAssetZeroCopy(input) {
+      const [stored] = await db
+        .select()
+        .from(assetVersions)
+        .where(
+          and(
+            eq(assetVersions.workspaceId, input.workspaceId),
+            eq(assetVersions.assetId, input.assetId),
+            eq(assetVersions.id, input.versionId),
+          ),
+        )
+        .limit(1);
+      const location = stored ? versionLocation(stored) : null;
+      if (stored && location) {
+        if (!files?.library) {
+          throw new CloudError('SERVICE_UNAVAILABLE', 'Library files are temporarily unavailable', { status: 503 });
+        }
+        const bytes = await readLibraryBuffer(files.library, location, MAX_ASSET_BYTES);
+        await files.storage.putBlobIfAbsent(workspaceBlobKey(input.workspaceId, stored.sha256), bytes, stored.mimeType);
+      }
       return db.transaction(async (tx) => {
         // Lock target project row inside workspace boundary.
         const [project] = await tx
@@ -564,7 +591,8 @@ export function createPgImportAssetsStore(db: Database): ImportAssetsStore {
             ),
           )
           .limit(1);
-        if (!blob || blob.gcState !== 'active') {
+        // A Shelf version's bytes were just copied to S3; its blob row is created by the reference below.
+        if (location ? blob && blob.gcState !== 'active' : !blob || blob.gcState !== 'active') {
           throw new CloudError(
             'ASSET_VERSION_UNAVAILABLE',
             'Referenced asset blob is unavailable in workspace CAS storage',

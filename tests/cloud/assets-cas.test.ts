@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { describe, it } from 'node:test';
 import { DEFAULT_PAT_SCOPES, type AuthContext } from '../../src/contracts/auth.ts';
@@ -8,6 +9,7 @@ import type { Database } from '../../src/db/client.ts';
 import {
   assets,
   assetVersions,
+  libraryShelfTombstones,
   uploadTickets,
   workspaceBlobs,
 } from '../../src/db/schema/blobs-assets.ts';
@@ -32,8 +34,11 @@ import { createExportRoutes } from '../../src/routes/exports.ts';
 import {
   AssetLibraryService,
   isHardenedPublicIp,
+  parseByteRange,
   validatePublicImportUrl,
 } from '../../src/services/asset-library-service.ts';
+import { CloudError } from '../../src/contracts/errors.ts';
+import { FakeLibraryFileStore } from './fake-library-store.ts';
 import { ExportService } from '../../src/services/export-service.ts';
 
 const WID_A = '11111111-1111-4111-8111-111111111111';
@@ -99,12 +104,14 @@ class MemoryStorage implements StoragePort {
     return Buffer.from(entry.bytes);
   }
 
-  async getObjectStream(key: string) {
+  async getObjectStream(key: string, range?: string) {
     const entry = this.objects.get(key);
     if (!entry) throw new Error(`NoSuchKey: ${key}`);
+    const match = range ? /^bytes=(\d+)-(\d+)$/.exec(range) : null;
+    const bytes = match ? entry.bytes.subarray(Number(match[1]), Number(match[2]) + 1) : entry.bytes;
     return {
-      stream: Readable.from([Buffer.from(entry.bytes)]),
-      contentLength: entry.bytes.byteLength,
+      stream: Readable.from([Buffer.from(bytes)]),
+      contentLength: bytes.byteLength,
       contentType: entry.contentType,
       etag: `"${key}"`,
     };
@@ -560,6 +567,38 @@ describe('AssetLibraryService: Presigned Tickets, Confirm Ownership, URL Import 
     assert.ok(blobUpdates[0].i > deleteIdx);
   });
 
+  it('deleting Shelf versions records tombstones, removes only library-project files and keeps game files', async () => {
+    const storage = new MemoryStorage();
+    const library = new FakeLibraryFileStore();
+    const own = await library.put({ workspaceId: WID_A, assetId: AID_A, versionId: VID_A, filename: 'media.png', body: Buffer.from('mine'), contentType: 'image/png' });
+    const game = library.seed('game-project', 'assets/hero.png', Buffer.from('game'), 'image/png');
+    const { db, ops } = createScriptedDb({
+      selectQueue: [
+        [{ id: AID_A }],
+        [
+          { id: VID_A, sha256: SHA_A, shelfProjectId: own.projectId, shelfPath: own.path, shelfRevision: own.revision, shelfEtag: own.etag },
+          { id: 'game-version', sha256: SHA_A, shelfProjectId: game.projectId, shelfPath: game.path, shelfRevision: game.revision, shelfEtag: game.etag },
+          { id: 'legacy-version', sha256: SHA_C, shelfProjectId: null, shelfPath: null, shelfRevision: null, shelfEtag: null },
+        ],
+      ],
+      updateImpl(table) {
+        return table === workspaceBlobs ? [{ sha256: SHA_C }] : [];
+      },
+    });
+    const service = new AssetLibraryService({ db, storage, library, queues: { enqueueMediaIngest: async () => ({}) as never } });
+
+    const deleted = await service.deleteAsset(authFor(), AID_A, { permanent: true });
+    assert.equal(deleted.decrementedBlobs, 1, 'only the version still in S3 holds a blob reference');
+    const tombstones = ops.filter((o) => o.op === 'insert' && o.table === libraryShelfTombstones).map((o) => o.values as Record<string, unknown>);
+    assert.deepEqual(tombstones.map((row) => [row.shelfProjectId, row.shelfPath, row.shelfEtag]), [
+      [own.projectId, own.path, own.etag],
+      [game.projectId, game.path, game.etag],
+    ]);
+    assert.equal(ops.filter((o) => o.op === 'update' && o.table === workspaceBlobs).length, 1);
+    assert.equal(library.bytesAt(own.path), undefined, 'the library copy is removed');
+    assert.deepEqual(library.bytesAt(game.path, game.projectId), Buffer.from('game'), 'the game keeps its file');
+  });
+
   it('enqueues url_fetch after SSRF check and replays idempotently via idempotency_receipts', async () => {
     const storage = new MemoryStorage();
     const enqueued: Array<{ name: string; payload: unknown }> = [];
@@ -640,7 +679,7 @@ describe('AssetLibraryService: Presigned Tickets, Confirm Ownership, URL Import 
   });
 });
 
-describe('Asset & Export Hono Routes: Direct HEAD Metadata, 302 Presigned GET, Export Snapshots & SSE', () => {
+describe('Asset & Export Hono Routes: Direct HEAD Metadata, Proxied File Reads, Export Snapshots & SSE', () => {
   it('filters by the current audio version and persisted generation mode before counting and paging', async () => {
     const date = new Date();
     const assetRows = ['music', 'narration', 'vivi', 'rachel', 'upload'].map(id => ({
@@ -678,118 +717,190 @@ describe('Asset & Export Hono Routes: Direct HEAD Metadata, 302 Presigned GET, E
     assert.equal((await app.request('http://localhost/?audioKind=unknown')).status, 400);
   });
 
-  it('answers HEAD directly from PG metadata (no S3 redirect) and GET with 302 + Cache-Control/Vary headers', async () => {
+  it('answers HEAD from PG metadata and streams files through the api after the access check (no presigned URLs)', async () => {
     const storage = new MemoryStorage();
+    const library = new FakeLibraryFileStore();
+    const legacyBytes = Buffer.from('legacy-png-bytes-0123456789');
+    await storage.putObject(workspaceBlobKey(WID_A, SHA_A), legacyBytes, 'image/png');
     const thumbKey = thumbnailKey(WID_A, SHA_A, 'w320');
     await storage.putObject(thumbKey, Buffer.from('jpeg-thumb'), 'image/jpeg');
+    const shelfBytes = Buffer.from('shelf-video-bytes-abcdefghijklmnopqrstuvwxyz');
+    const location = library.seed('game-project', 'assets/clip.mp4', shelfBytes, 'video/mp4');
 
-    const versionMetaRow = {
-      assetTrashed: false,
-      versionId: VID_A,
-      assetId: AID_A,
-      filename: 'hero.png',
-      mimeType: 'image/png',
-      sizeBytes: 12_345,
-      sha256: SHA_A,
-      blobMetadata: { width: 1920, height: 1080 },
+    const legacyRow = {
+      assetTrashed: false, versionId: VID_A, assetId: AID_A, filename: '英雄 hero.png', mimeType: 'image/png',
+      sizeBytes: legacyBytes.byteLength, sha256: SHA_A, blobMetadata: { width: 1920, height: 1080 },
     };
-
-    const videoMetaRow = {
-      assetTrashed: false,
-      versionId: VID_A,
-      assetId: AID_A,
-      filename: 'clip.mp4',
-      mimeType: 'video/mp4',
-      sizeBytes: 98_765,
-      sha256: SHA_A,
-      blobMetadata: { width: 1280, height: 720 },
+    const shelfRow = {
+      assetTrashed: false, versionId: VID_A, assetId: AID_A, filename: 'clip.mp4', mimeType: 'video/mp4',
+      sizeBytes: shelfBytes.byteLength, sha256: SHA_A, blobMetadata: null,
+      shelfProjectId: location.projectId, shelfPath: location.path, shelfRevision: location.revision, shelfEtag: location.etag,
     };
+    const svgRow = { ...legacyRow, filename: 'icon.svg', mimeType: 'image/svg+xml' };
+    const goneRow = { ...shelfRow, shelfPath: 'assets/deleted.mp4' };
 
     const { db } = createScriptedDb({
-      selectQueue: [
-        [versionMetaRow],
-        [versionMetaRow],
-        [versionMetaRow],
-        [versionMetaRow],
-        [videoMetaRow],
-        [videoMetaRow],
-        [videoMetaRow],
-        [videoMetaRow],
-        [versionMetaRow],
-      ],
+      selectQueue: [[legacyRow], [legacyRow], [legacyRow], [shelfRow], [shelfRow], [svgRow], [goneRow], [legacyRow]],
     });
+    const enqueued: Array<{ name: string; payload: unknown }> = [];
     const assetService = new AssetLibraryService({
-      db,
-      storage,
-      queues: { enqueueMediaIngest: async () => ({}) as never },
+      db, storage, library, queues: { enqueueMediaIngest: async (name, payload) => { enqueued.push({ name, payload }); return {} as never; } },
     });
-    const app = createAssetRoutes({
-      assetService,
-      getAuth: () => authFor(),
-    });
+    const app = createAssetRoutes({ assetService, getAuth: () => authFor() });
+    const fileUrl = `http://localhost/${AID_A}/versions/${VID_A}/file`;
 
-    // HEAD responds 200 directly from PG metadata and NEVER calls presignGet.
-    const headRes = await app.request(`http://localhost/${AID_A}/versions/${VID_A}/file`, { method: 'HEAD' });
+    // HEAD answers from PG metadata without reading the file.
+    const headRes = await app.request(fileUrl, { method: 'HEAD' });
     assert.equal(headRes.status, 200);
     assert.equal(headRes.headers.get('content-type'), 'image/png');
-    assert.equal(headRes.headers.get('content-length'), '12345');
+    assert.equal(headRes.headers.get('content-length'), String(legacyBytes.byteLength));
     assert.equal(headRes.headers.get('accept-ranges'), 'bytes');
     assert.equal(headRes.headers.get('etag'), `"sha256:${SHA_A}"`);
     assert.equal(storage.presignedGets.length, 0);
 
-    // GET responds 302 to S3 presigned GET URL with attachment Content-Disposition & strict cache headers.
-    const getRes = await app.request(`http://localhost/${AID_A}/versions/${VID_A}/file?download=1`);
-    assert.equal(getRes.status, 302);
-    assert.equal(getRes.headers.get('cache-control'), 'private, max-age=60');
-    assert.equal(getRes.headers.get('vary'), 'Origin, Cookie');
-    assert.match(getRes.headers.get('location') ?? '', /^https:\/\/s3\.example\.test\/openmotion\/workspaces\//);
-    assert.equal(storage.presignedGets.at(-1)?.key, workspaceBlobKey(WID_A, SHA_A));
-    assert.match(storage.presignedGets.at(-1)?.disposition ?? '', /^attachment; filename="hero\.png"/);
+    // A download streams the bytes with an attachment disposition, an RFC 5987 name and no caching.
+    const downloadRes = await app.request(`${fileUrl}?download=1`);
+    assert.equal(downloadRes.status, 200);
+    assert.deepEqual(Buffer.from(await downloadRes.arrayBuffer()), legacyBytes);
+    const disposition = downloadRes.headers.get('content-disposition') ?? '';
+    assert.match(disposition, /^attachment; filename="__ hero\.png"; filename\*=UTF-8''/);
+    assert.ok(disposition.includes(encodeURIComponent('英雄 hero.png')));
+    assert.equal(downloadRes.headers.get('cache-control'), 'private, no-store');
+    assert.equal(downloadRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(downloadRes.headers.get('content-security-policy'), null);
 
-    // Non-video assets ignore `?frame=1` and keep their normal inline filename disposition.
-    const imageInlineRes = await app.request(`http://localhost/${AID_A}/versions/${VID_A}/file`);
-    assert.equal(imageInlineRes.status, 302);
-    assert.match(storage.presignedGets.at(-1)?.disposition ?? '', /^inline; filename="hero\.png"/);
+    // Media opens inline; a legacy S3 version serves a byte range.
+    const legacyRange = await app.request(fileUrl, { headers: { Range: 'bytes=0-5' } });
+    assert.equal(legacyRange.status, 206);
+    assert.match(legacyRange.headers.get('content-disposition') ?? '', /^inline;/);
+    assert.equal(legacyRange.headers.get('content-range'), `bytes 0-5/${legacyBytes.byteLength}`);
+    assert.equal(Buffer.from(await legacyRange.arrayBuffer()).toString(), 'legacy');
+    // Each read of a version still in S3 queues its lazy move to Shelf (the queue keeps one job per version).
+    assert.deepEqual(enqueued, [
+      { name: 'library_move', payload: { workspaceId: WID_A, versionId: VID_A } },
+      { name: 'library_move', payload: { workspaceId: WID_A, versionId: VID_A } },
+    ]);
 
-    const imageFrameRes = await app.request(`http://localhost/${AID_A}/versions/${VID_A}/file?frame=1&retry=1`);
-    assert.equal(imageFrameRes.status, 302);
-    assert.equal(imageFrameRes.headers.get('cache-control'), 'private, max-age=60');
-    assert.match(storage.presignedGets.at(-1)?.disposition ?? '', /^inline; filename="hero\.png"/);
-    assert.equal(storage.presignedGets.at(-1)?.cacheWindowSec, undefined);
+    // A Shelf version is read from its pinned revision, whole or by range.
+    const shelfRes = await app.request(fileUrl);
+    assert.equal(shelfRes.status, 200);
+    assert.deepEqual(Buffer.from(await shelfRes.arrayBuffer()), shelfBytes);
+    const shelfRange = await app.request(fileUrl, { headers: { Range: 'bytes=6-10' } });
+    assert.equal(shelfRange.status, 206);
+    assert.equal(shelfRange.headers.get('content-length'), '5');
+    assert.equal(Buffer.from(await shelfRange.arrayBuffer()).toString(), 'video');
+    assert.equal(storage.presignedGets.length, 0);
 
-    // Video assets: inline playback (`inline; filename="..."`) vs CORS frame extraction (`?frame=1`
-    // -> bare RFC 6266 `inline`) mint distinct S3 presigned URLs, and neither collides with
-    // `preview.ts` (which omits responseContentDisposition altogether).
-    const videoInlineRes = await app.request(`http://localhost/${AID_A}/versions/${VID_A}/file`);
-    assert.equal(videoInlineRes.status, 302);
-    assert.match(storage.presignedGets.at(-1)?.disposition ?? '', /^inline; filename="clip\.mp4"/);
+    // An SVG never runs scripts in the app origin.
+    const svgRes = await app.request(fileUrl);
+    assert.equal(svgRes.headers.get('content-security-policy'), 'sandbox');
+    await svgRes.arrayBuffer();
 
-    const videoFrameRes = await app.request(`http://localhost/${AID_A}/versions/${VID_A}/file?frame=1`);
-    assert.equal(videoFrameRes.status, 302);
-    assert.equal(videoFrameRes.headers.get('cache-control'), 'private, max-age=60');
-    assert.equal(videoFrameRes.headers.get('vary'), 'Origin, Cookie');
-    assert.equal(storage.presignedGets.at(-1)?.disposition, 'inline');
-    assert.equal(storage.presignedGets.at(-1)?.cacheWindowSec, undefined);
-    assert.notEqual(videoFrameRes.headers.get('location'), videoInlineRes.headers.get('location'));
+    // A file Shelf no longer has is 404 file_gone.
+    const goneRes = await app.request(fileUrl);
+    assert.equal(goneRes.status, 404);
+    assert.match(await goneRes.text(), /ASSET_VERSION_UNAVAILABLE/);
 
-    // Explicit `?frame=1&retry=1` escapes the 1-hour signing window and disables 302 caching.
-    const videoRetryRes = await app.request(`http://localhost/${AID_A}/versions/${VID_A}/file?frame=1&retry=1`);
-    assert.equal(videoRetryRes.status, 302);
-    assert.equal(videoRetryRes.headers.get('cache-control'), 'no-store');
-    assert.equal(storage.presignedGets.at(-1)?.disposition, 'inline');
-    assert.equal(storage.presignedGets.at(-1)?.cacheWindowSec, 0);
-    assert.notEqual(videoRetryRes.headers.get('location'), videoFrameRes.headers.get('location'));
-
-    // Explicit `?download=1` still takes precedence over `?frame=1`.
-    const downloadFrameRes = await app.request(`http://localhost/${AID_A}/versions/${VID_A}/file?download=1&frame=1`);
-    assert.equal(downloadFrameRes.status, 302);
-    assert.match(storage.presignedGets.at(-1)?.disposition ?? '', /^attachment; filename="clip\.mp4"/);
-    assert.equal(storage.presignedGets.at(-1)?.cacheWindowSec, undefined);
-
-    // Thumbnail GET returns 302 pointing to thumbnailKey.
+    // The thumbnail streams from S3 after the same check.
     const thumbRes = await app.request(`http://localhost/${AID_A}/versions/${VID_A}/thumbnail`);
-    assert.equal(thumbRes.status, 302);
-    assert.equal(storage.presignedGets.at(-1)?.key, thumbKey);
+    assert.equal(thumbRes.status, 200);
+    assert.equal(thumbRes.headers.get('content-type'), 'image/jpeg');
+    assert.equal(thumbRes.headers.get('cache-control'), 'private, no-store');
+    assert.equal(Buffer.from(await thumbRes.arrayBuffer()).toString(), 'jpeg-thumb');
+    assert.equal(storage.presignedGets.length, 0);
+    // The SVG read is another version still in S3; Shelf reads and thumbnails queue no move.
+    assert.equal(enqueued.length, 3);
+    assert.ok(enqueued.every((job) => job.name === 'library_move'));
+  });
+
+  it('moves a version still in S3 to Shelf before handing it to an Agent turn, and not from the thumbnail fallback', async () => {
+    const storage = new MemoryStorage();
+    const library = new FakeLibraryFileStore();
+    const bytes = Buffer.from('legacy-attachment-bytes');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    await storage.putObject(workspaceBlobKey(WID_A, sha256), bytes, 'image/png');
+    const metadataRow = {
+      assetTrashed: false, versionId: VID_A, assetId: AID_A, filename: 'hero.png', mimeType: 'image/png',
+      sizeBytes: bytes.byteLength, sha256, blobMetadata: null,
+    };
+    const movableRow = {
+      id: VID_A, workspaceId: WID_A, assetId: AID_A, filename: 'hero.png', mimeType: 'image/png', sizeBytes: bytes.byteLength, sha256,
+      shelfProjectId: null, shelfPath: null, shelfRevision: null, shelfEtag: null,
+    };
+    const { db, ops } = createScriptedDb({
+      selectQueue: [[metadataRow], [movableRow], [metadataRow], [metadataRow]],
+      updateImpl: (table) => (table === assetVersions ? [{ id: VID_A }] : [{ sha256 }]),
+    });
+    const enqueued: string[] = [];
+    const assetService = new AssetLibraryService({
+      db, storage, library, queues: { enqueueMediaIngest: async (name) => { enqueued.push(name); return {} as never; } },
+    });
+
+    const file = await assetService.getAssetVersionShelfFile({ workspaceId: WID_A }, { assetId: AID_A, versionId: VID_A });
+    assert.equal(file.location.path, `${AID_A}/${VID_A}/hero.png`);
+    assert.deepEqual(library.bytesAt(file.location.path), bytes);
+    assert.ok(ops.some((op) => op.op === 'update' && op.table === assetVersions));
+
+    // An image without a thumbnail yet falls back to its original file without queueing a move.
+    const thumb = await assetService.openAssetThumbnail(authFor(), { assetId: AID_A, versionId: VID_A });
+    assert.equal(thumb.cached, false);
+    assert.deepEqual(enqueued, ['image_thumbnail']);
+  });
+
+  it('builds download headers for names cut inside a surrogate pair or holding a lone surrogate', async () => {
+    const storage = new MemoryStorage();
+    const bytes = Buffer.from('png');
+    await storage.putObject(workspaceBlobKey(WID_A, SHA_A), bytes, 'image/png');
+    const row = (filename: string) => ({
+      assetTrashed: false, versionId: VID_A, assetId: AID_A, filename, mimeType: 'image/png', sizeBytes: bytes.byteLength, sha256: SHA_A, blobMetadata: null,
+    });
+    const straddling = `${'a'.repeat(179)}😀.png`;
+    const lone = 'hero\uD800.png';
+    const { db } = createScriptedDb({ selectQueue: [[row(straddling)], [row(lone)]] });
+    const assetService = new AssetLibraryService({ db, storage, queues: { enqueueMediaIngest: async () => ({}) as never } });
+    const app = createAssetRoutes({ assetService, getAuth: () => authFor() });
+    const fileUrl = `http://localhost/${AID_A}/versions/${VID_A}/file?download=1`;
+
+    const cut = await app.request(fileUrl);
+    assert.equal(cut.status, 200);
+    assert.ok(cut.headers.get('content-disposition')?.endsWith(`filename*=UTF-8''${'a'.repeat(179)}${encodeURIComponent('😀')}`));
+    await cut.arrayBuffer();
+    const repaired = await app.request(fileUrl);
+    assert.equal(repaired.status, 200);
+    assert.match(repaired.headers.get('content-disposition') ?? '', new RegExp(`filename\\*=UTF-8''hero${encodeURIComponent('\uFFFD')}\\.png$`));
+    await repaired.arrayBuffer();
+  });
+
+  it('indexes a game file again when it reverts to content indexed earlier', async () => {
+    const known = [
+      { path: 'assets/hero.png', etag: 'e1', createdAt: new Date('2026-12-01T00:00:00Z') },
+      { path: 'assets/hero.png', etag: 'e2', createdAt: new Date('2026-12-02T00:00:00Z') },
+      { path: 'assets/bg.png', etag: 'b1', createdAt: new Date('2026-12-01T00:00:00Z') },
+    ];
+    const { db } = createScriptedDb({ selectQueue: [known] });
+    const enqueued: Array<{ path: string; etag: string }> = [];
+    const assetService = new AssetLibraryService({
+      db, storage: new MemoryStorage(),
+      queues: { enqueueMediaIngest: async (_name, payload) => { enqueued.push(payload as { path: string; etag: string }); return {} as never; } },
+    });
+    const result = await assetService.indexShelfFiles({
+      workspaceId: WID_A, projectId: 'game-project', revision: 'r3', source: 'game', game: { id: 'game-1', title: 'Space Run' },
+      files: [{ path: 'assets/hero.png', etag: 'e1', size: 10 }, { path: 'assets/bg.png', etag: 'b1', size: 10 }],
+    });
+    assert.deepEqual(result, { queued: 1 });
+    assert.deepEqual(enqueued.map(({ path, etag }) => ({ path, etag })), [{ path: 'assets/hero.png', etag: 'e1' }]);
+  });
+
+  it('parses byte ranges and refuses unsatisfiable ones with 416', () => {
+    assert.equal(parseByteRange(undefined, 100), null);
+    assert.deepEqual(parseByteRange('bytes=10-19', 100), { start: 10, end: 19 });
+    assert.deepEqual(parseByteRange('bytes=90-', 100), { start: 90, end: 99 });
+    assert.deepEqual(parseByteRange('bytes=-10', 100), { start: 90, end: 99 });
+    assert.deepEqual(parseByteRange('bytes=95-500', 100), { start: 95, end: 99 });
+    assert.throws(() => parseByteRange('bytes=100-120', 100), (error: unknown) => {
+      const cloud = error as CloudError;
+      return cloud.status === 416 && (cloud.details as { contentRange?: string })?.contentRange === 'bytes */100';
+    });
   });
 
   it('enforces scope and viewer RBAC boundaries on asset routes', async () => {

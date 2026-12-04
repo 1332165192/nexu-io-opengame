@@ -31,6 +31,14 @@ export type JobState = (typeof JOB_STATES)[number];
 const uuidSchema = z.string().uuid();
 const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
 const blobScopeSchema = z.enum(['workspace', 'catalog']);
+/** A file in Shelf pinned to a revision (OPEND-6234). */
+const shelfLocationSchema = z.object({
+  projectId: z.string().min(1).max(128),
+  path: z.string().min(1).max(1024),
+  revision: z.string().min(1).max(256),
+  etag: z.string().min(1).max(256).optional(),
+  size: z.number().int().nonnegative(),
+});
 
 // ---------------------------------------------------------------------------
 // Queue 1: media-ingest (worker-media, concurrency 20-50)
@@ -84,6 +92,8 @@ export const imageThumbnailPayloadSchema = z.object({
   height: z.number().int().min(16).max(2048).optional(),
   timestampSec: z.number().min(0).optional(),
   projectId: uuidSchema.optional(),
+  /** Library versions in Shelf are read from here instead of the S3 blob store. */
+  location: shelfLocationSchema.optional(),
 });
 
 export const extractWaveformPeaksPayloadSchema = z.object({
@@ -153,6 +163,31 @@ export const generatePreviewProxyPayloadSchema = z.object({
   projectId: uuidSchema.optional(),
 });
 
+/**
+ * Index one media file of a game (or a conversation upload) into the library: read it at `revision`, probe it,
+ * store a thumbnail and record a version pointing at the file. The file itself stays where it is.
+ */
+export const shelfIndexPayloadSchema = z.object({
+  workspaceId: uuidSchema,
+  projectId: z.string().min(1).max(128),
+  revision: z.string().min(1).max(256),
+  path: z.string().min(1).max(1024),
+  etag: z.string().min(1).max(256),
+  size: z.number().int().nonnegative(),
+  source: z.enum(['game', 'upload']),
+  gameId: z.string().min(1).max(128).optional(),
+  gameTitle: z.string().min(1).max(200).optional(),
+});
+
+/**
+ * Move a library version written before the Shelf library from the S3 blob store into Shelf. Queued when such a
+ * version's file is read, so old versions move lazily as they are used.
+ */
+export const libraryMovePayloadSchema = z.object({
+  workspaceId: uuidSchema,
+  versionId: uuidSchema,
+});
+
 export const mediaIngestJobSchemas = {
   upload_commit: uploadCommitPayloadSchema,
   url_fetch: urlFetchPayloadSchema,
@@ -165,6 +200,8 @@ export const mediaIngestJobSchemas = {
   extract_asset_read: extractAssetReadPayloadSchema,
   inline_video_preview: inlineVideoPreviewPayloadSchema,
   generate_preview_proxy: generatePreviewProxyPayloadSchema,
+  shelf_index: shelfIndexPayloadSchema,
+  library_move: libraryMovePayloadSchema,
 } as const;
 
 export type MediaIngestJobName = keyof typeof mediaIngestJobSchemas;

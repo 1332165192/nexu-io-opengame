@@ -36,6 +36,49 @@ function requireParam(c: Context, name: string): string {
   return value;
 }
 
+/** Media plays inline; anything else, or an explicit download, is saved as a file. */
+function fileHeaders(
+  mimeType: string,
+  filename: string,
+  etag: string,
+  download: boolean,
+  extra: Record<string, string>,
+): Record<string, string> {
+  const inline = !download && /^(image|video|audio)\//.test(mimeType);
+  // Cut on code points and drop lone surrogates, so encodeURIComponent below never throws.
+  const safeName = [...filename.replace(/["\\\r\n]/g, '_')].slice(0, 180).join('').toWellFormed() || 'asset';
+  return {
+    'Content-Type': mimeType,
+    // Header values must be Latin-1: an ASCII fallback plus the RFC 5987 UTF-8 name.
+    'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${safeName.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(safeName)}`,
+    'Accept-Ranges': 'bytes',
+    ETag: etag,
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+    // An SVG opened directly must not run scripts in the app's origin.
+    ...(mimeType === 'image/svg+xml' ? { 'Content-Security-Policy': 'sandbox' } : {}),
+    ...extra,
+  };
+}
+
+function toReadableStream(body: AsyncIterable<Uint8Array>): ReadableStream<Uint8Array> {
+  const iterator = body[Symbol.asyncIterator]();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await iterator.next();
+        if (next.done) controller.close();
+        else controller.enqueue(next.value);
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+    async cancel() {
+      await iterator.return?.();
+    },
+  });
+}
+
 async function readJsonBody(c: Context): Promise<Record<string, unknown>> {
   try {
     const body = await c.req.json();
@@ -243,88 +286,60 @@ export function createAssetRoutes(deps: AssetRoutesDeps): Hono {
 
   // GET & HEAD /:assetId/versions/:versionId/file
   // NOTE: Hono dispatches HEAD through GET handlers (`c.req.method === 'HEAD'`).
-  // Answer HEAD directly from PG metadata (NEVER redirect HEAD to a GET-signed S3 URL!).
+  // The api sends the bytes itself after checking access on every request, so revoking a member's access takes
+  // effect on their next request; no presigned URL is issued (OPEND-6234).
   app.get('/:assetId/versions/:versionId/file', async (c) => {
     const auth = resolveAuth(c, deps);
     assertAuthorized(auth, 'assets:read');
-    const assetId = requireParam(c, 'assetId');
-    const versionId = requireParam(c, 'versionId');
+    const reference = { assetId: requireParam(c, 'assetId'), versionId: requireParam(c, 'versionId') };
+    const download = c.req.query('download') !== undefined && c.req.query('download') !== '0' && c.req.query('download') !== 'false';
 
     if (c.req.method === 'HEAD') {
-      const meta = await assetService.getAssetVersionMetadata(auth, { assetId, versionId }, { allowTrash: true });
+      const meta = await assetService.getAssetVersionMetadata(auth, reference, { allowTrash: true });
       return new Response(null, {
         status: 200,
-        headers: {
-          'Content-Type': meta.mimeType,
+        headers: fileHeaders(meta.mimeType, meta.filename, meta.etag, download, {
           'Content-Length': String(meta.sizeBytes),
-          'Accept-Ranges': 'bytes',
-          ETag: meta.etag,
-          'Cache-Control': 'private, max-age=60',
-          'X-Content-Type-Options': 'nosniff',
-        },
+        }),
       });
     }
 
-    const download = c.req.query('download') !== undefined && c.req.query('download') !== '0' && c.req.query('download') !== 'false';
-    const frame = !download && c.req.query('frame') !== undefined && c.req.query('frame') !== '0' && c.req.query('frame') !== 'false';
-    const retry = frame && /^[1-9]\d*$/.test(c.req.query('retry') ?? '');
-    const presigned = await assetService.presignAssetVersionGet(
-      auth,
-      { assetId, versionId },
-      { download, frame, bypassCacheWindow: retry, allowTrash: true },
-    );
-    const isVideoFrameRetry = retry && presigned.metadata.mimeType.startsWith('video/');
-    return new Response(null, {
-      status: 302,
-      headers: {
-        Location: presigned.url,
-        'Cache-Control': isVideoFrameRetry ? 'no-store' : 'private, max-age=60',
-        Vary: 'Origin, Cookie',
-        ETag: presigned.metadata.etag,
-      },
+    const opened = await assetService.openAssetVersionFile(auth, reference, {
+      range: c.req.header('Range'),
+      allowTrash: true,
+    });
+    return new Response(toReadableStream(opened.body), {
+      status: opened.status,
+      headers: fileHeaders(opened.metadata.mimeType, opened.metadata.filename, opened.metadata.etag, download, {
+        'Content-Length': String(opened.contentLength),
+        ...(opened.contentRange ? { 'Content-Range': opened.contentRange } : {}),
+      }),
     });
   });
 
-  // GET & HEAD /:assetId/versions/:versionId/thumbnail
+  // GET & HEAD /:assetId/versions/:versionId/thumbnail — sent by the api after the same access check.
   app.get('/:assetId/versions/:versionId/thumbnail', async (c) => {
     const auth = resolveAuth(c, deps);
     assertAuthorized(auth, 'assets:read');
-    const assetId = requireParam(c, 'assetId');
-    const versionId = requireParam(c, 'versionId');
+    const reference = { assetId: requireParam(c, 'assetId'), versionId: requireParam(c, 'versionId') };
     const spec = c.req.query('spec') || 'w320';
-
-    if (c.req.method === 'HEAD') {
-      const resolved = await assetService.resolveAssetThumbnail(
-        auth,
-        { assetId, versionId },
-        { spec, enqueueOnMiss: false, skipPresign: true },
-      );
-      return new Response(null, {
-        status: 200,
-        headers: {
-          'Content-Type': resolved.contentType,
-          'Content-Length': String(resolved.contentLength),
-          'Accept-Ranges': 'bytes',
-          ETag: resolved.etag,
-          'Cache-Control': 'private, max-age=60',
-        },
-      });
-    }
-
     const widthParam = c.req.query('w') ?? c.req.query('width');
     const width = widthParam ? Number(widthParam) : undefined;
-    const resolved = await assetService.resolveAssetThumbnail(
-      auth,
-      { assetId, versionId },
-      { spec, ...(width && Number.isFinite(width) ? { width } : {}) },
-    );
-    return new Response(null, {
-      status: 302,
+    const head = c.req.method === 'HEAD';
+    const thumb = await assetService.openAssetThumbnail(auth, reference, {
+      spec,
+      ...(width && Number.isFinite(width) ? { width } : {}),
+      ...(head ? { enqueueOnMiss: false, headOnly: true } : {}),
+    });
+    return new Response(head || !thumb.body ? null : toReadableStream(thumb.body), {
+      status: 200,
       headers: {
-        Location: resolved.url,
-        'Cache-Control': 'private, max-age=60',
-        Vary: 'Origin, Cookie',
-        ETag: resolved.etag,
+        'Content-Type': thumb.contentType,
+        'Content-Length': String(thumb.contentLength),
+        ETag: thumb.etag,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+        ...(thumb.contentType === 'image/svg+xml' ? { 'Content-Security-Policy': 'sandbox' } : {}),
       },
     });
   });

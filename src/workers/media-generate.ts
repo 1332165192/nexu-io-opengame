@@ -13,15 +13,21 @@ import type { CloudTrackingHandle } from '../cloud-tracking.ts';
 import { CloudError, isCloudError } from '../contracts/errors.ts';
 import type { JobProgressEvent } from '../contracts/events.ts';
 import type { MediaGenerateJobName, MediaGeneratePayloadMap } from '../contracts/jobs.ts';
-import type { BlobMetadata, StoragePort } from '../contracts/storage.ts';
-import { applyWorkspaceBlobRefDeltas, type BlobRefDelta } from '../db/cas.ts';
-import type { Database, DbExecutor } from '../db/client.ts';
+import type { StoragePort } from '../contracts/storage.ts';
+import type { Database } from '../db/client.ts';
 import { asInsert, asUpdate } from '../db/helpers.ts';
 import { assets, assetVersions, type AssetModality } from '../db/schema/blobs-assets.ts';
 import { jobs } from '../db/schema/jobs.ts';
 import type { Logger } from '../infra/logger.ts';
 import { cancelChannel, jobChannel, type RedisEventBus } from '../infra/redis.ts';
 import { thumbnailKey, workspaceBlobKey } from '../infra/storage.ts';
+import {
+  deterministicUuid,
+  locationColumns,
+  readLibraryBuffer,
+  type LibraryFileLocation,
+  type LibraryFileStore,
+} from '../services/shelf-asset-store.ts';
 import {
   defaultGenerateThumbnailBuffer,
   normalizeSdrPngFileIfApplicable,
@@ -117,11 +123,17 @@ export interface MediaGenerateDeps {
     media: ProbedMediaInfo,
     options: { width: number },
   ) => Promise<Buffer | null>;
-  readonly applyBlobDeltas?: (
-    tx: DbExecutor,
-    workspaceId: string,
-    deltas: readonly BlobRefDelta[],
-  ) => Promise<void>;
+  /** Library files in Shelf (OPEND-6234): generated results are committed here and references read from here. */
+  readonly library?: LibraryFileStore | null;
+}
+
+function requireLibrary(deps: Pick<MediaGenerateDeps, 'library'>): LibraryFileStore {
+  if (!deps.library) {
+    throw new CloudError('SERVICE_UNAVAILABLE', 'Library files need Shelf, which is not configured for this worker', {
+      status: 503,
+    });
+  }
+  return deps.library;
 }
 
 interface ParsedGenerationInput {
@@ -139,6 +151,8 @@ interface ParsedGenerationInput {
     sha256: string;
     mimeType: string;
     role?: 'first_frame' | 'last_frame' | 'reference';
+    /** Where the referenced file is in Shelf; absent for versions still in the S3 blob store. */
+    location?: LibraryFileLocation;
   }>;
   externalWorkspaceId?: string;
   externalUserId?: string;
@@ -151,7 +165,20 @@ interface ParsedGenerationInput {
 const DEFAULT_POLL_INTERVAL_MS = 2_000;
 const DEFAULT_MAX_POLL_MS = 15 * 60_000;
 const MAX_TRANSIENT_POLL_ERRORS = 5;
-const BLOB_GC_RETRY_MAX = 5;
+
+function parseLocation(raw: unknown): LibraryFileLocation | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const value = raw as Record<string, unknown>;
+  if (typeof value.projectId !== 'string' || typeof value.path !== 'string' || typeof value.revision !== 'string') return undefined;
+  if (typeof value.size !== 'number' || !Number.isSafeInteger(value.size) || value.size < 0) return undefined;
+  return {
+    projectId: value.projectId,
+    path: value.path,
+    revision: value.revision,
+    ...(typeof value.etag === 'string' ? { etag: value.etag } : {}),
+    size: value.size,
+  };
+}
 
 function parseGenerationInput(raw: Record<string, unknown>): ParsedGenerationInput {
   const modalityRaw = raw.modality;
@@ -204,6 +231,7 @@ function parseGenerationInput(raw: Record<string, unknown>): ParsedGenerationInp
         entry.role === 'first_frame' || entry.role === 'last_frame' || entry.role === 'reference'
           ? (entry.role as 'first_frame' | 'last_frame' | 'reference')
           : undefined,
+      location: parseLocation(entry.location),
     }));
 
   return {
@@ -304,8 +332,8 @@ async function defaultProbeGeneratedMedia(filePath: string, modality: AssetModal
  * 2. If `remote_id` is absent, upload pinned references + submit task with `Idempotency-Key: jobId`
  *    and IMMEDIATELY persist `remote_id` in PG `jobs` BEFORE entering the poll loop.
  * 3. Poll injected `PlatformModelGateway` port until terminal status or cancellation.
- * 4. Download output(s) to ephemeral `/tmp`, promote to S3 CAS BEFORE PG tx, commit
- *    `workspace_blobs` + `assets` + `asset_versions` + `jobs`, publish progress on `om:job:{jobId}`,
+ * 4. Download output(s) to ephemeral `/tmp`, commit them to the workspace's Shelf library project BEFORE the PG tx,
+ *    then commit `assets` + `asset_versions` + `jobs`, publish progress on `om:job:{jobId}`,
  *    and ALWAYS clean up `/tmp` in `finally`.
  */
 export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
@@ -320,7 +348,6 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
   const abortController = new AbortController();
   const pollIntervalMs = deps.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const maxPollMs = deps.maxPollMs ?? DEFAULT_MAX_POLL_MS;
-  const applyDeltas = deps.applyBlobDeltas ?? applyWorkspaceBlobRefDeltas;
 
   let unsubscribeCancel: (() => Promise<void>) | null = null;
   let claimedJob: typeof jobs.$inferSelect | null = null;
@@ -425,8 +452,9 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
       const uploadedInputs: GatewayUploadedInput[] = [];
       for (const [index, ref] of spec.references.entries()) {
         abortController.signal.throwIfAborted();
-        const refKey = workspaceBlobKey(workspaceId, ref.sha256);
-        const bytes = await deps.storage.getObjectBuffer(refKey, MAX_MEDIA_BYTES);
+        const bytes = ref.location
+          ? await readLibraryBuffer(requireLibrary(deps), ref.location, MAX_MEDIA_BYTES)
+          : await deps.storage.getObjectBuffer(workspaceBlobKey(workspaceId, ref.sha256), MAX_MEDIA_BYTES);
         const uploaded = await deps.gateway.uploadReference(callCtx, {
           bytes,
           mimeType: ref.mimeType,
@@ -648,11 +676,8 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
     const preparedOutputs: Array<{
       sha256: string;
       sizeBytes: number;
-      blobKey: string;
       bytes: Buffer;
       probed: ProbedMediaInfo;
-      metadata: BlobMetadata;
-      thumbnailKey?: string;
     }> = [];
 
     const probeFn = deps.probeMedia ?? defaultProbeGeneratedMedia;
@@ -669,205 +694,169 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
       const normalized = await normalizeSdrPngFileIfApplicable(localPath, probed.mimeType);
       const bytes = await readFile(localPath);
       const sha256 = normalized.sha256;
-      const blobKey = workspaceBlobKey(workspaceId, sha256);
 
-      let thumbKey: string | undefined;
       const thumbBuf = await thumbFn(localPath, probed, { width: 320 }).catch(() => null);
       if (thumbBuf && thumbBuf.byteLength > 0) {
-        thumbKey = thumbnailKey(workspaceId, sha256, 'w320');
-        await deps.storage.putObject(thumbKey, thumbBuf, 'image/jpeg', thumbBuf.byteLength);
+        await deps.storage.putObject(thumbnailKey(workspaceId, sha256, 'w320'), thumbBuf, 'image/jpeg', thumbBuf.byteLength);
       }
 
-      preparedOutputs.push({
-        sha256,
-        sizeBytes: bytes.byteLength,
-        blobKey,
-        bytes,
-        probed,
-        metadata: {
-          modality: probed.modality,
-          mimeType: probed.mimeType,
-          ...(probed.width !== undefined ? { width: probed.width } : {}),
-          ...(probed.height !== undefined ? { height: probed.height } : {}),
-          ...(probed.durationSec !== undefined ? { durationSec: probed.durationSec } : {}),
-          ...(probed.fps !== undefined ? { fps: probed.fps } : {}),
-          ...(probed.codec ? { codec: probed.codec } : {}),
-          ...(normalized.normalized ? { sdrNormalized: true } : {}),
-        },
-        thumbnailKey: thumbKey,
-      });
+      preparedOutputs.push({ sha256, sizeBytes: bytes.byteLength, bytes, probed });
     }
 
     savePending = true;
     await publishProgress('running', 'saving', 92);
 
-    // Upload-Before-Reference invariant: put every output blob to S3 CAS BEFORE PG transaction.
-    const uploadOutputsToCas = async () => {
-      for (const item of preparedOutputs) {
-        await deps.storage.putBlobIfAbsent(item.blobKey, item.bytes, item.probed.mimeType);
-      }
-    };
-    await uploadOutputsToCas();
+    // Files go to the workspace's Shelf library project before the PG transaction (OPEND-6234). The asset and
+    // version IDs derive from the job, so a save retry writes the same Shelf files once and S3 holds no copy.
+    const library = requireLibrary(deps);
+    const placements = preparedOutputs.map((_item, index) => ({
+      assetId: index === 0 && spec.assetId ? spec.assetId : deterministicUuid(`${jobId}:asset:${index}`),
+      versionId: deterministicUuid(`${jobId}:version:${index}`),
+    }));
+    const locations: LibraryFileLocation[] = [];
+    for (const [index, item] of preparedOutputs.entries()) {
+      locations.push(await library.put({
+        workspaceId,
+        assetId: placements[index].assetId,
+        versionId: placements[index].versionId,
+        filename: `media.${item.probed.extension}`,
+        body: item.bytes,
+        contentType: item.probed.mimeType,
+      }));
+    }
 
     const referencesJson: AssetReference[] = spec.references.map((r) => ({
       assetId: r.assetId,
       versionId: r.versionId,
     }));
 
-    // 5. Commit workspace_blobs + assets + asset_versions + jobs atomically (with BLOB_GC_IN_PROGRESS retry).
-    let committedResult: {
+    // 5. Commit assets + asset_versions + jobs atomically.
+    const committedResult: {
       cancelled: boolean;
       libraryAssets: Array<{ assetId: string; versionId: string; sha256: string }>;
-    } | null = null;
+    } = await deps.db.transaction(async (tx) => {
+      const currentRows = await tx
+        .select({ state: jobs.state, claimToken: jobs.claimToken })
+        .from(jobs)
+        .where(and(eq(jobs.id, jobId), eq(jobs.workspaceId, workspaceId)))
+        .for('update')
+        .limit(1);
 
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        committedResult = await deps.db.transaction(async (tx) => {
-          const currentRows = await tx
-            .select({ state: jobs.state, claimToken: jobs.claimToken })
-            .from(jobs)
-            .where(and(eq(jobs.id, jobId), eq(jobs.workspaceId, workspaceId)))
-            .for('update')
-            .limit(1);
-
-          if (currentRows.length === 0 || currentRows[0].claimToken !== claimToken) {
-            throw new Error('CLAIM_TOKEN_LOST');
-          }
-          if (currentRows[0].state === 'cancelling' || currentRows[0].state === 'cancelled' || abortController.signal.aborted) {
-            const cancelNow = new Date();
-            await tx
-              .update(jobs)
-              .set(
-                asUpdate(jobs, {
-                  state: 'cancelled',
-                  stage: 'cancelled',
-                  savePending: false,
-                  terminalAt: cancelNow,
-                  updatedAt: cancelNow,
-                }),
-              )
-              .where(and(eq(jobs.id, jobId), eq(jobs.workspaceId, workspaceId), eq(jobs.claimToken, claimToken)));
-            return { cancelled: true, libraryAssets: [] };
-          }
-
-          await applyDeltas(
-            tx,
-            workspaceId,
-            preparedOutputs.map((item) => ({
-              sha256: item.sha256,
-              delta: 1,
-              sizeBytes: item.sizeBytes,
-              mimeType: item.probed.mimeType,
-              s3Key: item.blobKey,
-              metadata: item.metadata,
-            })),
-          );
-
-          const commitNow = new Date();
-          const libraryAssets: Array<{ assetId: string; versionId: string; sha256: string }> = [];
-
-          for (const [index, item] of preparedOutputs.entries()) {
-            let assetId = index === 0 ? spec.assetId : undefined;
-            if (assetId) {
-              const found = await tx
-                .select({ id: assets.id })
-                .from(assets)
-                .where(and(eq(assets.id, assetId), eq(assets.workspaceId, workspaceId)))
-                .for('update')
-                .limit(1);
-              if (found.length === 0) assetId = undefined;
-            }
-            if (!assetId) {
-              assetId = randomUUID();
-              await tx.insert(assets).values(
-                asInsert(assets, {
-                  id: assetId,
-                  workspaceId,
-                  name: preparedOutputs.length > 1 ? `${spec.assetName} (${index + 1})` : spec.assetName,
-                  modality: item.probed.modality,
-                  trashed: false,
-                  trashedAt: null,
-                  createdAt: commitNow,
-                  updatedAt: commitNow,
-                }),
-              );
-            }
-
-            const versionId = randomUUID();
-            await tx.insert(assetVersions).values(
-              asInsert(assetVersions, {
-                id: versionId,
-                workspaceId,
-                assetId,
-                source: 'generated',
-                filename: `media.${item.probed.extension}`,
-                displayName: spec.assetName,
-                sha256: item.sha256,
-                sizeBytes: item.sizeBytes,
-                mimeType: item.probed.mimeType,
-                width: item.probed.width ?? null,
-                height: item.probed.height ?? null,
-                durationSec: item.probed.durationSec ?? null,
-                prompt: spec.prompt,
-                model: `opendesign:${spec.modelId}`,
-                parameters: spec.parameters,
-                references: referencesJson,
-                parentVersionId: index === 0 ? spec.parentVersionId ?? null : null,
-                jobId,
-                providerResult: pollResult?.metadata ?? null,
-                createdAt: commitNow,
-              }),
-            );
-
-            await tx
-              .update(assets)
-              .set(asUpdate(assets, { currentVersionId: versionId, updatedAt: commitNow }))
-              .where(and(eq(assets.id, assetId), eq(assets.workspaceId, workspaceId)));
-
-            libraryAssets.push({ assetId, versionId, sha256: item.sha256 });
-          }
-
-          const resultJson = {
-            remoteId,
-            libraryAssets,
-            ...(pollResult?.metadata ? { providerResult: pollResult.metadata } : {}),
-          };
-
-          await tx
-            .update(jobs)
-            .set(
-              asUpdate(jobs, {
-                state: 'completed',
-                stage: 'completed',
-                progress: 100,
-                savePending: false,
-                failureStage: null,
-                errorCode: null,
-                errorMessage: null,
-                resultJson,
-                terminalAt: commitNow,
-                updatedAt: commitNow,
-              }),
-            )
-            .where(and(eq(jobs.id, jobId), eq(jobs.workspaceId, workspaceId), eq(jobs.claimToken, claimToken)));
-
-          return { cancelled: false, libraryAssets };
-        });
-        break;
-      } catch (error) {
-        if (isCloudError(error) && error.code === 'BLOB_GC_IN_PROGRESS' && attempt < BLOB_GC_RETRY_MAX) {
-          await new Promise<void>((resolve) => {
-            const timer = setTimeout(resolve, 150 * (attempt + 1));
-            timer.unref();
-          });
-          await uploadOutputsToCas();
-          continue;
-        }
-        throw error;
+      if (currentRows.length === 0 || currentRows[0].claimToken !== claimToken) {
+        throw new Error('CLAIM_TOKEN_LOST');
       }
-    }
+      if (currentRows[0].state === 'cancelling' || currentRows[0].state === 'cancelled' || abortController.signal.aborted) {
+        const cancelNow = new Date();
+        await tx
+          .update(jobs)
+          .set(
+            asUpdate(jobs, {
+              state: 'cancelled',
+              stage: 'cancelled',
+              savePending: false,
+              terminalAt: cancelNow,
+              updatedAt: cancelNow,
+            }),
+          )
+          .where(and(eq(jobs.id, jobId), eq(jobs.workspaceId, workspaceId), eq(jobs.claimToken, claimToken)));
+        return { cancelled: true, libraryAssets: [] };
+      }
+
+      const commitNow = new Date();
+      const libraryAssets: Array<{ assetId: string; versionId: string; sha256: string }> = [];
+
+      for (const [index, item] of preparedOutputs.entries()) {
+        let assetId: string | undefined = placements[index].assetId;
+        const found = await tx
+          .select({ id: assets.id })
+          .from(assets)
+          .where(and(eq(assets.id, assetId), eq(assets.workspaceId, workspaceId)))
+          .for('update')
+          .limit(1);
+        if (found.length === 0) {
+          // A requested asset deleted meanwhile gets a new one; the file keeps the path it was written to.
+          if (index === 0 && spec.assetId) assetId = deterministicUuid(`${jobId}:asset:${index}`);
+          await tx.insert(assets).values(
+            asInsert(assets, {
+              id: assetId,
+              workspaceId,
+              name: preparedOutputs.length > 1 ? `${spec.assetName} (${index + 1})` : spec.assetName,
+              modality: item.probed.modality,
+              trashed: false,
+              trashedAt: null,
+              createdAt: commitNow,
+              updatedAt: commitNow,
+            }),
+          );
+        }
+
+        const versionId = placements[index].versionId;
+        await tx.insert(assetVersions).values(
+          asInsert(assetVersions, {
+            id: versionId,
+            workspaceId,
+            assetId,
+            source: 'generated',
+            filename: `media.${item.probed.extension}`,
+            displayName: spec.assetName,
+            sha256: item.sha256,
+            sizeBytes: item.sizeBytes,
+            mimeType: item.probed.mimeType,
+            width: item.probed.width ?? null,
+            height: item.probed.height ?? null,
+            durationSec: item.probed.durationSec ?? null,
+            prompt: spec.prompt,
+            model: `opendesign:${spec.modelId}`,
+            parameters: spec.parameters,
+            references: referencesJson,
+            parentVersionId: index === 0 ? spec.parentVersionId ?? null : null,
+            jobId,
+            providerResult: pollResult?.metadata ?? null,
+            ...locationColumns(locations[index]),
+            createdAt: commitNow,
+          }),
+        );
+
+        await tx
+          .update(assets)
+          .set(asUpdate(assets, { currentVersionId: versionId, updatedAt: commitNow }))
+          .where(and(eq(assets.id, assetId), eq(assets.workspaceId, workspaceId)));
+
+        libraryAssets.push({ assetId, versionId, sha256: item.sha256 });
+      }
+
+      const resultJson = {
+        remoteId,
+        libraryAssets,
+        ...(pollResult?.metadata ? { providerResult: pollResult.metadata } : {}),
+      };
+
+      await tx
+        .update(jobs)
+        .set(
+          asUpdate(jobs, {
+            state: 'completed',
+            stage: 'completed',
+            progress: 100,
+            savePending: false,
+            failureStage: null,
+            errorCode: null,
+            errorMessage: null,
+            resultJson,
+            terminalAt: commitNow,
+            updatedAt: commitNow,
+          }),
+        )
+        .where(and(eq(jobs.id, jobId), eq(jobs.workspaceId, workspaceId), eq(jobs.claimToken, claimToken)));
+
+      return { cancelled: false, libraryAssets };
+    });
 
     if (committedResult.cancelled) {
+      // Nothing references the files written for this job; remove them from the library project.
+      for (const [index, location] of locations.entries()) {
+        await library.remove(workspaceId, location, placements[index].versionId).catch(() => {});
+      }
       await publishProgress('cancelled', 'cancelled', 0);
       emitMediaResult('cancelled', 0);
       return { jobId, state: 'cancelled' };

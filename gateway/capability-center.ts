@@ -25,10 +25,12 @@ import {
   buildCapabilityPrompt,
   capabilityControlSchema,
   capabilitySupportsModel,
+  checkCapabilityGenerateInput,
   findCapability,
   listCapabilitiesForChannel,
   resolveCapabilityCatalog,
   resolveCapabilityOptions,
+  validateCapabilityOptions,
   type CapabilityCostTier,
   type CapabilityDefinition,
   type CapabilityOverride,
@@ -403,24 +405,6 @@ async function readScriptReceipt(receiptPath: string): Promise<ScriptReceipt | u
       return undefined;
     },
   );
-}
-
-function validateCapabilityOptions(capability: CapabilityDefinition, options: unknown): Record<string, unknown> {
-  if (options !== undefined && (!options || typeof options !== 'object' || Array.isArray(options))) {
-    throw new ToolInputError('options must be an object', 'options', 'invalid_type');
-  }
-  const controls = capability.input.controls ?? [];
-  const record = (options ?? {}) as Record<string, unknown>;
-  if (controls.length > 0) {
-    for (const [key, value] of Object.entries(record)) {
-      const control = controls.find(item => item.key === key);
-      if (!control) throw new ToolInputError(`unknown options.${key} for capability ${capability.id}`, 'unknown_field', 'unknown_field');
-      if (typeof value !== 'string' || !control.choices.some(choice => choice.value === value)) {
-        throw new ToolInputError(`invalid choice for options.${key}`, 'options', 'invalid_enum');
-      }
-    }
-  }
-  return resolveCapabilityOptions(capability, record);
 }
 
 export async function capabilityDiscover(
@@ -949,39 +933,9 @@ export async function preflightAssetCapabilityGenerate(
   const catalog = await loadCapabilityCatalog(store);
   const cap = findCapability(args.capabilityId, catalog);
   if (!cap) throw new Error(`CAPABILITY_NOT_FOUND: Unknown capability ${args.capabilityId}`);
-  if (cap.status === 'coming_soon') {
-    throw new Error(`CAPABILITY_COMING_SOON: ${cap.title} (${cap.id}) is coming soon and cannot be executed yet`);
-  }
-  if (cap.status === 'deprecated' || cap.status === 'hidden') {
-    throw new Error(
-      `CAPABILITY_DEPRECATED: ${cap.id} is no longer active${cap.replacementCapabilityId ? `; use ${cap.replacementCapabilityId} instead` : ''}`,
-    );
-  }
-  if (!cap.channels[channel]) {
-    throw new Error(`CAPABILITY_CHANNEL_DISABLED: ${cap.id} is not enabled on channel ${channel}`);
-  }
-  if (cap.modality === '3d' || (args.modality && args.modality !== cap.modality)) {
-    throw new Error(`CAPABILITY_UNAVAILABLE: Capability ${cap.id} (${cap.modality}) cannot execute for modality ${args.modality ?? 'unknown'}`);
-  }
-  if (cap.executor.kind === 'script' || cap.executor.kind === 'service') {
-    throw new Error(
-      `CAPABILITY_EXECUTOR_UNSUPPORTED: ${cap.id} uses the ${cap.executor.kind} executor; run it through openmotion_capability_run or /motion-api/capabilities/run`,
-    );
-  }
-
-  const options = validateCapabilityOptions(cap, args.capabilityOptions);
+  const options = checkCapabilityGenerateInput(cap, args, channel);
   const rawPrompt = typeof args.prompt === 'string' ? args.prompt : '';
-  if (cap.input.promptRequired && !rawPrompt.trim()) {
-    throw new ToolInputError(`prompt is required for capability ${cap.id}`, 'prompt', 'missing');
-  }
   const references: AssetReference[] = Array.isArray(args.references) ? args.references : [];
-  if (references.length < cap.input.minReferences || references.length > cap.input.maxReferences) {
-    throw new ToolInputError(
-      `capability ${cap.id} requires ${cap.input.minReferences}..${cap.input.maxReferences} reference assets`,
-      'references',
-      'out_of_range',
-    );
-  }
 
   const gateway = gatewayFor(store, tracking);
   if (typeof args.model === 'string' && args.model.startsWith('opendesign:')) {

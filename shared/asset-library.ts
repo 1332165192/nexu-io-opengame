@@ -20,8 +20,16 @@ export function assetUploadAccept(modality?: Modality): string {
 
 /** A reference always pins immutable bytes, never the asset's changing current version. */
 export type AssetReference = { assetId: string; versionId: string };
+/** Where a version came from: uploaded, generated in the library, or found in a game the Agent built (cloud). */
+export type AssetVersionSource = 'upload' | 'generated' | 'game';
+/** The game a `game` version was found in; its file stays in the game. */
+export type AssetVersionGame = { id: string; title: string };
+/** The interface label (an English i18n key) for where a version came from. */
+export const assetSourceLabel = (source: AssetVersionSource) =>
+  source === 'upload' ? 'Local upload' : source === 'game' ? 'From games' : 'AI generated';
 export type AssetVersion = {
-  id: string; createdAt: number; source: 'upload' | 'generated'; filename: string; name?: string;
+  id: string; createdAt: number; source: AssetVersionSource; filename: string; name?: string;
+  game?: AssetVersionGame;
   mimeType: string; bytes: number; sha256: string; width?: number; height?: number; duration?: number;
   waveform?: number[];
   audioKind?: AudioKind;
@@ -41,7 +49,7 @@ export type LibraryGeneration = {
   references?: AssetReference[]; conversationId?: string;
 };
 export type AssetListInput = {
-  modality?: AssetModality; audioKind?: AudioKind; source?: 'upload' | 'generated'; query?: string; trash?: boolean;
+  modality?: AssetModality; audioKind?: AudioKind; source?: AssetVersionSource; query?: string; trash?: boolean;
   sort?: 'newest' | 'oldest' | 'name'; offset?: number; limit?: number;
 };
 export const assetVersion = (asset: LibraryAsset, versionId = asset.currentVersionId) => asset.versions.find(version => version.id === versionId);

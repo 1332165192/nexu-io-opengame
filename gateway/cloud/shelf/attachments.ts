@@ -21,6 +21,7 @@ import type { AttachmentFile, AttachmentLocation, AttachmentStore } from '../../
 import type { WorkspaceStore } from '../../../workspace.ts';
 import { CloudTurnError } from '../pilot/models.ts';
 import { loadShelfSdk, SHELF_ATTACHMENTS_DIR, type ShelfClient } from './client.ts';
+import type { LibraryIndexer } from './library-index.ts';
 
 export const ATTACHMENT_MESSAGES = {
   full: 'The upload space is full. Remove some files and try again.',
@@ -39,6 +40,9 @@ export function attachmentPath(file: AttachmentFile): string {
 }
 
 type ShelfLocation = { projectId: string; path: string };
+
+/** A file copied into a game's project: where it is (pinned to `revision` when given) and its path under the attachments folder. */
+export type GameAttachmentCopy = { from: ShelfLocation & { revision?: string }; contentType: string; path?: string };
 
 /** Where an attachment stored at `path` of its attachments project is copied in a game's project. */
 export function gameAttachmentPath(path: string): string {
@@ -59,10 +63,10 @@ export type ShelfAttachmentStore = AttachmentStore & {
   /** Where a stored file is and its size, or null when Shelf does not have it. */
   find(file: AttachmentFile, location?: AttachmentLocation): Promise<(ShelfLocation & { size: number }) | null>;
   /**
-   * Copies stored attachments into a game's project at `gameAttachmentPath(<their path>)`, so the Agent of a
-   * session bound to that project can read them. Files already there are not written again.
+   * Copies files into a game's project at `gameAttachmentPath(<path, or their own path>)`, so the Agent of a session
+   * bound to that project can read them. Files already there are not written again.
    */
-  copyToGame(projectId: string, files: readonly { from: ShelfLocation; contentType: string }[]): Promise<void>;
+  copyToGame(projectId: string, files: readonly GameAttachmentCopy[]): Promise<void>;
 };
 
 /**
@@ -74,6 +78,8 @@ export function shelfAttachmentStore(input: {
   store: WorkspaceStore;
   root: string;
   workspaceKey: string;
+  /** Puts uploaded images, audio and video into the workspace's library (OPEND-6234); none in the local app. */
+  indexLibrary?: () => LibraryIndexer | undefined;
 }): ShelfAttachmentStore {
   const { client, store, root, workspaceKey } = input;
   let projectId: string | undefined;
@@ -99,11 +105,22 @@ export function shelfAttachmentStore(input: {
     async write(file, body, contentType) {
       try {
         const target = { projectId: await project(), path: attachmentPath(file) };
-        await client.commit({
+        const result = await client.commit({
           projectId: target.projectId,
           requestId: `og-attachment:${file.id}`,
           puts: [{ path: target.path, body: new Uint8Array(body), contentType }],
         });
+        const written = result.files.find(entry => entry.path === target.path);
+        const index = file.kind === 'upload' ? input.indexLibrary?.() : undefined;
+        if (index && written) {
+          // The upload is saved either way; if the library cannot take it, it is only missing from the library.
+          await index({
+            projectId: target.projectId,
+            revision: result.revision,
+            files: [{ path: written.path, size: written.size, etag: written.etag }],
+            source: 'upload',
+          }).catch(error => console.warn('[attachments] Could not add the upload to the library', { error: (error as Error)?.message }));
+        }
         return { shelf: target };
       } catch (error) {
         throw shelfFailure(error);
@@ -134,7 +151,7 @@ export function shelfAttachmentStore(input: {
       try {
         const puts = [];
         for (const file of files) {
-          const path = gameAttachmentPath(file.from.path);
+          const path = gameAttachmentPath(file.path ?? file.from.path);
           if (await client.stat({ projectId: gameProjectId, path })) continue;
           const result = await client.read(file.from);
           if (result.status !== 'ok') throw new Error('UPLOAD_NOT_FOUND');

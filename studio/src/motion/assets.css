@@ -888,4 +888,11 @@
 .om-asset-preview[data-kind="game"] > img { object-fit: cover; }
 .om-asset-game-status { position: absolute; top: var(--motion-space-8); inset-inline-start: var(--motion-space-8); display: inline-flex; align-items: center; gap: var(--motion-space-4); padding: var(--motion-space-2) var(--motion-space-8); border-radius: var(--motion-radius-full); background: var(--motion-media-action-bg); color: var(--motion-overlay-ink); font-size: var(--motion-text-xs); }
 .om-asset-game-status[data-tone="failed"] { background: var(--motion-danger-soft); color: var(--motion-danger); }
+/* Library media found in a game: the caption names the game and a corner action opens it. */
+.om-asset-tile-game { display: flex; align-items: center; gap: var(--motion-space-4); min-width: 0; }
+.om-asset-tile-game > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.om-asset-tile-game > svg, .om-asset-tile-game > span:last-of-type { flex-shrink: 0; }
+[data-motion-studio] .om-asset-tile:has(.om-asset-game-link) { position: relative; }
+[data-motion-studio] .om-asset-tile .om-asset-game-link { position: absolute; top: var(--motion-space-12); inset-inline-end: var(--motion-space-12); display: inline-grid; place-items: center; width: var(--motion-space-24); height: var(--motion-space-24); padding: 0; border: 0; border-radius: var(--motion-radius-full); background: var(--motion-media-action-bg); color: var(--motion-overlay-ink); transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out); }
+[data-motion-studio] .om-asset-tile .om-asset-game-link:is(:hover, :focus-visible) { background: var(--motion-panel); color: var(--motion-text); }
 .om-asset-empty > .om-button { display: inline-flex; align-items: center; gap: var(--motion-space-6); }

@@ -18,6 +18,7 @@ import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-
 import type { PilotTurnTokenIssuer } from '../src/auth/pilot-turn-grants.ts';
 import type { PilotTurnClaims } from '../src/auth/pilot-turn-token.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
+import { setLibraryAccess, type LibraryIndexInput, type LibraryVersionFile } from './cloud/shelf/library-index.ts';
 import { configuredRemixShelf } from './cloud/shelf-remix.ts';
 import { cloudDataDir, cloudDataKey, isCloudDataOwner, type CloudDataOwner } from '../shared/cloud-data-dir.ts';
 import { runtimeEnv } from '../shared/runtime-env.ts';
@@ -35,6 +36,11 @@ export type CloudBridgeOptions = {
   amrPilotAuth?: AmrPilotAuthClient;
   /** Issues each Pilot turn's OpenGame MCP tokens (OPEND-6188); without it turns run without them. */
   pilotTurnTokens?: PilotTurnTokenIssuer;
+  /** The workspace's asset library (OPEND-6234); the api binds it to its asset library service. */
+  library?: {
+    index(workspaceId: string, input: LibraryIndexInput): Promise<unknown>;
+    versionFile(workspaceId: string, assetId: string, versionId: string): Promise<LibraryVersionFile | null>;
+  };
 };
 
 export type CloudBridge = {
@@ -133,6 +139,13 @@ export async function createCloudBridge(
       } else if (runtimeEnv.with(env).get('prismEnv')) {
         games.gameProjectsFor(store.directory).setShelfRemixWriter(async () => {
           throw new games.GameError('Shelf storage for template remixes is not configured', 503);
+        });
+      }
+      const library = options.library;
+      if (library) {
+        setLibraryAccess(store.directory, {
+          index: input => library.index(owner.workspaceId, input),
+          versionFile: (assetId, versionId) => library.versionFile(owner.workspaceId, assetId, versionId),
         });
       }
       stores.set(key, store);

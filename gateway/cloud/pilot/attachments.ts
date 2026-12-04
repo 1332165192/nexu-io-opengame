@@ -16,7 +16,7 @@
 import type { AttachmentRef } from '@powerformer-internal/pilot-sdk';
 import { sanitizeBrowserAnnotation } from '../../../shared/preview-bridge.ts';
 import type { SuperAgentResourceAttachment } from '../../../shared/super-agent.ts';
-import { gameAttachmentPath } from '../shelf/attachments.ts';
+import { gameAttachmentPath, type GameAttachmentCopy } from '../shelf/attachments.ts';
 import { CloudTurnError } from './models.ts';
 
 /** Upper bound for the attachment list, in UTF-8 bytes. */
@@ -29,7 +29,7 @@ export const PILOT_ATTACHMENT_LIMITS = { count: 10, imageBytes: 5 * 1024 * 1024,
 const MODEL_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
 /** The attachment kinds a cloud turn accepts; a game attachment only picks the turn's game. */
-const CLOUD_ATTACHMENT_KINDS = new Set(['file', 'folder', 'browser-annotation', 'game-project']);
+const CLOUD_ATTACHMENT_KINDS = new Set(['file', 'folder', 'browser-annotation', 'game-project', 'asset']);
 
 const ATTACHMENTS_TAG = 'openmotion-attachments';
 
@@ -52,8 +52,15 @@ export type PilotAttachmentSources = {
   screenshot(id: string, filename: string): Promise<{ shelf: ShelfLocation | null; sizeBytes?: number } | null>;
   /** Whether the game belongs to this workspace. */
   hasGame(gameId: string): Promise<boolean>;
-  /** Copies stored attachments into a game's project at `gameAttachmentPath(<their path>)`. */
-  copyToGame(projectId: string, files: readonly { from: ShelfLocation; contentType: string }[]): Promise<void>;
+  /**
+   * The Shelf file of a version of this workspace's library (OPEND-6234); null when there is none. Absent when the
+   * deployment has no cloud library.
+   */
+  libraryVersion?(assetId: string, versionId: string): Promise<{
+    filename: string; mimeType: string; sizeBytes: number; shelf: ShelfLocation & { revision: string };
+  } | null>;
+  /** Copies files into a game's project at `gameAttachmentPath(<path, or their own path>)`. */
+  copyToGame(projectId: string, files: readonly GameAttachmentCopy[]): Promise<void>;
 };
 
 /** What a turn hands Pilot: the attachment list for the input text, and the images the model is shown. */
@@ -137,11 +144,20 @@ function annotationEntry(attachment: SuperAgentResourceAttachment, max: number, 
   };
 }
 
-/** A stored file of the turn: an upload or an annotation screenshot. */
-type Stored = { shelf: ShelfLocation | null; mimeType: string; sizeBytes?: number };
+/**
+ * A stored file of the turn: an upload, an annotation screenshot or a library asset. A library file is pinned to
+ * its revision and copied to `target`, so files of different games with the same path never collide.
+ */
+type Stored = { shelf: (ShelfLocation & { revision?: string }) | null; mimeType: string; sizeBytes?: number; target?: string };
+
+/** Where a library version's file goes under the game's attachments folder. */
+export function libraryAttachmentPath(assetId: string, versionId: string, filename: string): string {
+  return `library/${assetId}/${versionId}/${filename}`;
+}
 
 type Resolved =
   | { kind: 'upload'; name: string; file: Stored & { sizeBytes: number } }
+  | { kind: 'asset'; name: string; assetId: string; versionId: string; file: Stored & { sizeBytes: number } }
   | { kind: 'project'; type: 'project-file' | 'project-folder'; gameId: string; path: string }
   | { kind: 'annotation'; attachment: SuperAgentResourceAttachment; screenshot: Stored | null; gameId?: string };
 
@@ -166,6 +182,24 @@ async function resolve(attachments: readonly SuperAgentResourceAttachment[], sou
         screenshot = { shelf: found.shelf, mimeType: 'image/png', ...(found.sizeBytes !== undefined ? { sizeBytes: found.sizeBytes } : {}) };
       }
       resolved.push({ kind: 'annotation', attachment, screenshot, ...(gameId ? { gameId } : {}) });
+      continue;
+    }
+    if (attachment.kind === 'asset') {
+      if (!attachment.versionId || !sources.libraryVersion) throw unsupported();
+      const version = await sources.libraryVersion(attachment.id, attachment.versionId);
+      if (!version) throw missing();
+      resolved.push({
+        kind: 'asset',
+        name: attachment.title || version.filename,
+        assetId: attachment.id,
+        versionId: attachment.versionId,
+        file: {
+          shelf: version.shelf,
+          mimeType: version.mimeType,
+          sizeBytes: version.sizeBytes,
+          target: libraryAttachmentPath(attachment.id, attachment.versionId, version.filename),
+        },
+      });
       continue;
     }
     if (attachment.rootKey === 'upload') {
@@ -207,6 +241,17 @@ function render(resolved: Resolved[], placed: Placed, max: number): string {
         ...placedFields(item.file, placed),
       };
     }
+    if (item.kind === 'asset') {
+      return {
+        type: 'library-asset',
+        name: item.name,
+        assetId: item.assetId,
+        versionId: item.versionId,
+        mimeType: item.file.mimeType,
+        sizeBytes: item.file.sizeBytes,
+        ...placedFields(item.file, placed),
+      };
+    }
     if (item.kind === 'project') return { type: item.type, gameId: item.gameId, path: item.path };
     const shot = item.screenshot ? placedFields(item.screenshot, placed) : null;
     return annotationEntry(item.attachment, max, shot && Object.keys(shot).length ? shot : null, item.gameId);
@@ -240,16 +285,23 @@ export async function preparePilotAttachments(
   const resolved = await resolve(attachments ?? [], sources);
   if (!resolved.length) return undefined;
   const stored = resolved.flatMap(item =>
-    item.kind === 'upload' ? [item.file] : item.kind === 'annotation' && item.screenshot ? [item.screenshot] : []);
+    item.kind === 'upload' || item.kind === 'asset' ? [item.file] : item.kind === 'annotation' && item.screenshot ? [item.screenshot] : []);
   return {
     hasImages: stored.some(file => MODEL_IMAGE_TYPES.has(file.mimeType)),
     async handOver({ projectId, showImages }) {
       const copied = projectId ? stored.filter(file => file.shelf) : [];
       if (projectId && copied.length) {
-        await sources.copyToGame(projectId, copied.map(file => ({ from: file.shelf!, contentType: file.mimeType })));
+        await sources.copyToGame(projectId, copied.map(file => ({
+          from: file.shelf!,
+          contentType: file.mimeType,
+          ...(file.target ? { path: file.target } : {}),
+        })));
       }
       const shown = showImages ? shownImages(copied) : new Set<Stored>();
-      const placed: Placed = new Map(copied.map(file => [file, { path: gameAttachmentPath(file.shelf!.path), shown: shown.has(file) }]));
+      const placed: Placed = new Map(copied.map(file => [
+        file,
+        { path: gameAttachmentPath(file.target ?? file.shelf!.path), shown: shown.has(file) },
+      ]));
       // Long texts (element markup, code, error lines) are cut until the list fits; no attachment is left out.
       let text = '';
       for (const max of [4000, 1000, 300, 80]) {
@@ -260,7 +312,7 @@ export async function preparePilotAttachments(
         kind: 'image',
         uri: `shelf://${placed.get(file)!.path}`,
         mimeType: file.mimeType,
-        name: file.shelf!.path.split('/').pop()!,
+        name: (file.target ?? file.shelf!.path).split('/').pop()!,
         ...(file.sizeBytes ? { sizeBytes: file.sizeBytes } : {}),
       }));
       return { text, attachments: references };

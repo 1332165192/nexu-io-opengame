@@ -15,7 +15,7 @@ import {
   loudnessMeasureArgs,
   parseEbur128Summary,
 } from '@hyperframes/studio-server/loudness';
-import { and, eq, gt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import sharp, { type OverlayOptions } from 'sharp';
 import { resolveBrandAddresses } from '../../gateway/brand-network.ts';
 import { execute, pluginRoot } from '../../hyperframes.ts';
@@ -46,6 +46,7 @@ import { asInsert, asUpdate } from '../db/helpers.ts';
 import {
   assets,
   assetVersions,
+  libraryShelfTombstones,
   uploadTickets,
   workspaceBlobs,
   type AssetModality,
@@ -77,6 +78,16 @@ import {
   isHardenedPublicIp,
   validatePublicImportUrl,
 } from '../services/asset-library-service.ts';
+import {
+  deterministicUuid,
+  locationColumns,
+  movableVersionColumns,
+  moveVersionToShelf,
+  versionLocation,
+  writeLibraryFileTo,
+  type LibraryFileLocation,
+  type LibraryFileStore,
+} from '../services/shelf-asset-store.ts';
 
 export const DEFAULT_MAX_REDIRECTS = 3;
 export const DEFAULT_FETCH_IDLE_TIMEOUT_MS = 60_000;
@@ -405,6 +416,8 @@ export interface MediaIngestDeps {
   readonly logger: Logger;
   readonly workerId: string;
   readonly queues?: Pick<QueueService, 'enqueueMediaIngest'>;
+  /** Library files in Shelf (OPEND-6234); required for library uploads, thumbnails of them and `shelf_index`. */
+  readonly library?: LibraryFileStore | null;
   readonly allowDohFakeIpFallback?: boolean;
   readonly tmpBaseDir?: string;
   readonly probeMedia?: (filePath: string) => Promise<ProbedMediaInfo>;
@@ -886,6 +899,15 @@ export async function safePublicHttpsFetchToFile(
   }
 }
 
+function requireLibrary(deps: Pick<MediaIngestDeps, 'library'>): LibraryFileStore {
+  if (!deps.library) {
+    throw new CloudError('SERVICE_UNAVAILABLE', 'Library files need Shelf, which is not configured for this worker', {
+      status: 503,
+    });
+  }
+  return deps.library;
+}
+
 async function streamS3ObjectToFile(
   storage: StoragePort,
   s3Key: string,
@@ -1110,7 +1132,29 @@ async function promoteFileToLibraryOrProject(
       await deps.storage.putBlobIfAbsent(licenseBlobKey, params.licenseBuffer, 'text/plain; charset=utf-8');
     }
   };
-  await uploadCasBlobs();
+  // Library files live in the workspace's Shelf library project (OPEND-6234); project files stay in the S3 CAS.
+  // The asset and version IDs are fixed before the write so a retried job writes the same Shelf file once.
+  const toLibrary = params.purpose === 'library_asset';
+  let libraryLocation: LibraryFileLocation | undefined;
+  const libraryAssetId = toLibrary ? params.targetAssetId ?? deterministicUuid(`${params.jobId}:asset`) : undefined;
+  const libraryVersionId = toLibrary ? deterministicUuid(`${params.jobId}:version`) : undefined;
+  if (toLibrary) {
+    if (!probed) {
+      throw new CloudError('INVALID_ARGUMENT', 'Library assets must be image, video, or audio media', {
+        status: 400,
+      });
+    }
+    libraryLocation = await requireLibrary(deps).put({
+      workspaceId: params.workspaceId,
+      assetId: libraryAssetId!,
+      versionId: libraryVersionId!,
+      filename: `media.${probed.extension}`,
+      body: await readFile(params.filePath),
+      contentType: mimeType,
+    });
+  } else {
+    await uploadCasBlobs();
+  }
 
   const requestHash = createHash('sha256')
     .update(
@@ -1124,7 +1168,7 @@ async function promoteFileToLibraryOrProject(
     )
     .digest('hex');
 
-  const committed = await retryOnBlobGcConflict(uploadCasBlobs, () =>
+  const committed = await retryOnBlobGcConflict(toLibrary ? async () => {} : uploadCasBlobs, () =>
     deps.db.transaction(async (tx) => {
       const deltas: BlobRefDelta[] = [
         {
@@ -1446,13 +1490,12 @@ async function promoteFileToLibraryOrProject(
         committedProjectVersionId = projectVersionId;
         committedProjectVersionNumber = nextVersionNumber;
       } else {
-        // Library asset creation or new version append (requires probed media info).
-        if (!probed) {
+        // Library asset creation or new version append; the file is already in Shelf, so no CAS reference.
+        if (!probed || !libraryLocation || !libraryAssetId || !libraryVersionId) {
           throw new CloudError('INVALID_ARGUMENT', 'Library assets must be image, video, or audio media', {
             status: 400,
           });
         }
-        await applyDeltas(tx, params.workspaceId, normalizeBlobRefDeltas(deltas));
 
         let assetId = params.targetAssetId;
         if (assetId) {
@@ -1489,7 +1532,7 @@ async function promoteFileToLibraryOrProject(
             }
           }
         } else {
-          assetId = randomUUID();
+          assetId = libraryAssetId;
           await tx.insert(assets).values(
             asInsert(assets, {
               id: assetId,
@@ -1504,7 +1547,7 @@ async function promoteFileToLibraryOrProject(
           );
         }
 
-        const versionId = randomUUID();
+        const versionId = libraryVersionId;
         const filename = `media.${probed.extension}`;
         await tx.insert(assetVersions).values(
           asInsert(assetVersions, {
@@ -1513,6 +1556,7 @@ async function promoteFileToLibraryOrProject(
             assetId,
             source: 'upload',
             filename,
+            ...locationColumns(libraryLocation),
             displayName: params.name,
             sha256,
             sizeBytes,
@@ -1648,9 +1692,9 @@ async function promoteFileToLibraryOrProject(
   }
   await Promise.allSettled(publications);
 
-  // Waveforms and preview proxies are warmed in the background.
+  // Waveforms and preview proxies are warmed in the background for project files (they read the S3 CAS).
   // Never fail upload_commit / url_fetch if background scheduling fails.
-  if (probed && deps.queues) {
+  if (probed && deps.queues && !toLibrary) {
     await enqueueDerivedMediaJobs(deps, {
       workspaceId: params.workspaceId,
       blobScope: 'workspace',
@@ -2083,9 +2127,13 @@ export async function handleImageThumbnailJob(
 
   try {
     await mkdir(workDir, { recursive: true, mode: 0o700 });
-    const sourceKey = resolveBlobS3Key(payload.workspaceId, payload.blobScope, payload.sha256);
     const localFile = path.join(workDir, 'source.bin');
-    await streamS3ObjectToFile(deps.storage, sourceKey, localFile, MAX_ASSET_BYTES);
+    if (payload.location) {
+      await writeLibraryFileTo(requireLibrary(deps), payload.location, localFile, MAX_ASSET_BYTES);
+    } else {
+      const sourceKey = resolveBlobS3Key(payload.workspaceId, payload.blobScope, payload.sha256);
+      await streamS3ObjectToFile(deps.storage, sourceKey, localFile, MAX_ASSET_BYTES);
+    }
 
     const media = await probe(localFile);
     const buffer = await thumbFn(localFile, media, {
@@ -2936,9 +2984,11 @@ export async function handleExtractAssetReadJob(
       throw new CloudError('ASSET_VERSION_UNAVAILABLE', 'Asset version not found', { status: 404 });
     }
     const { modality, version } = rows[0];
-    const sourceKey = workspaceBlobKey(payload.workspaceId, version.sha256);
     const localSource = path.join(workDir, 'source.bin');
-    const downloaded = await streamS3ObjectToFile(deps.storage, sourceKey, localSource, MAX_ASSET_BYTES);
+    const location = versionLocation(version);
+    const downloaded = location
+      ? await writeLibraryFileTo(requireLibrary(deps), location, localSource, MAX_ASSET_BYTES)
+      : await streamS3ObjectToFile(deps.storage, workspaceBlobKey(payload.workspaceId, version.sha256), localSource, MAX_ASSET_BYTES);
     if (downloaded.sha256 !== version.sha256) {
       throw new CloudError('STORAGE_ERROR', 'Pinned asset blob digest mismatch', { status: 500 });
     }
@@ -3429,6 +3479,185 @@ export async function handleGeneratePreviewProxyJob(
   }
 }
 
+export type ShelfIndexResult =
+  | { status: 'indexed'; assetId: string; versionId: string }
+  | { status: 'skipped'; reason: 'unchanged' | 'deleted' | 'not_media' | 'same_content'; assetId?: string; versionId?: string };
+
+/**
+ * `shelf_index` (OPEND-6234): put a game's media file (or a conversation upload) into the library without copying it.
+ * The file is read at the given revision, probed and thumbnailed, then recorded as a version that points at it.
+ * A changed file at a path already in the library becomes a new version of that asset; content the library already
+ * has (for example a library image the Agent placed in the game) does not create a second asset.
+ */
+export async function handleShelfIndexJob(
+  deps: MediaIngestDeps,
+  payload: MediaIngestPayloadMap['shelf_index'],
+): Promise<ShelfIndexResult> {
+  const location: LibraryFileLocation = {
+    projectId: payload.projectId,
+    path: payload.path,
+    revision: payload.revision,
+    etag: payload.etag,
+    size: payload.size,
+  };
+  const atPath = and(
+    eq(assetVersions.workspaceId, payload.workspaceId),
+    eq(assetVersions.shelfProjectId, payload.projectId),
+    eq(assetVersions.shelfPath, payload.path),
+  );
+  const [latest] = await deps.db
+    .select({ id: assetVersions.id, assetId: assetVersions.assetId, shelfEtag: assetVersions.shelfEtag })
+    .from(assetVersions)
+    .where(atPath)
+    .orderBy(desc(assetVersions.createdAt))
+    .limit(1);
+  if (latest?.shelfEtag === payload.etag) {
+    return { status: 'skipped', reason: 'unchanged', assetId: latest.assetId, versionId: latest.id };
+  }
+  // The user deleted this content from the library: keep it out until the game changes the file.
+  const deletedByUser = async (executor: Pick<Database, 'select'>): Promise<boolean> => {
+    const [tombstone] = await executor
+      .select({ etag: libraryShelfTombstones.shelfEtag })
+      .from(libraryShelfTombstones)
+      .where(
+        and(
+          eq(libraryShelfTombstones.workspaceId, payload.workspaceId),
+          eq(libraryShelfTombstones.shelfProjectId, payload.projectId),
+          eq(libraryShelfTombstones.shelfPath, payload.path),
+        ),
+      )
+      .limit(1);
+    return tombstone?.etag === payload.etag;
+  };
+  if (await deletedByUser(deps.db)) return { status: 'skipped', reason: 'deleted' };
+
+  const workDir = path.join(deps.tmpBaseDir ?? os.tmpdir(), `om-shelfidx-${randomUUID()}`);
+  const runCmd = deps.runFfmpegCommand ?? defaultRunFfmpegCommand;
+  const probe = deps.probeMedia ?? ((file: string) => probeMediaFile(file, runCmd));
+  const thumbFn =
+    deps.generateThumbnailBuffer ??
+    ((file: string, media: ProbedMediaInfo, opts: { width: number }) =>
+      defaultGenerateThumbnailBuffer(file, media, opts, runCmd));
+  try {
+    await mkdir(workDir, { recursive: true, mode: 0o700 });
+    const localFile = path.join(workDir, 'source.bin');
+    const { sha256, bytes } = await writeLibraryFileTo(requireLibrary(deps), location, localFile, MAX_ASSET_BYTES);
+    let probed: ProbedMediaInfo;
+    try {
+      probed = await probe(localFile);
+    } catch {
+      return { status: 'skipped', reason: 'not_media' };
+    }
+    if (probed.modality !== 'image' && probed.modality !== 'video' && probed.modality !== 'audio') {
+      return { status: 'skipped', reason: 'not_media' };
+    }
+
+    const [sameContent] = latest
+      ? []
+      : await deps.db
+          .select({ id: assetVersions.id, assetId: assetVersions.assetId })
+          .from(assetVersions)
+          .where(and(eq(assetVersions.workspaceId, payload.workspaceId), eq(assetVersions.sha256, sha256)))
+          .limit(1);
+    if (sameContent) {
+      return { status: 'skipped', reason: 'same_content', assetId: sameContent.assetId, versionId: sameContent.id };
+    }
+
+    if (probed.modality !== 'audio') {
+      const thumbKey = thumbnailKey(payload.workspaceId, sha256, 'w320');
+      if (!(await deps.storage.headObject(thumbKey))) {
+        const thumb = await thumbFn(localFile, probed, { width: 320 }).catch(() => null);
+        if (thumb && thumb.byteLength > 0) await deps.storage.putObject(thumbKey, thumb, 'image/jpeg', thumb.byteLength);
+      }
+    }
+
+    const filename = path.posix.basename(payload.path);
+    const name = (filename.replace(/\.[^.]+$/, '') || filename).slice(0, 200);
+    const assetId = latest?.assetId ?? deterministicUuid(`shelf-asset:${payload.workspaceId}:${payload.projectId}:${payload.path}`);
+    // Keyed by the revision too: a file reverted to content indexed earlier becomes a new current version.
+    const versionId = deterministicUuid(`shelf-version:${payload.workspaceId}:${payload.projectId}:${payload.path}:${payload.etag}:${payload.revision}`);
+    const now = new Date();
+    const inserted = await deps.db.transaction(async (tx) => {
+      const [existingAsset] = await tx
+        .select({ id: assets.id })
+        .from(assets)
+        .where(and(eq(assets.id, assetId), eq(assets.workspaceId, payload.workspaceId)))
+        .for('update')
+        .limit(1);
+      // A delete committed while this job read, probed and thumbnailed the file (it locks the same asset row and
+      // records its tombstone in the same transaction), so check again before inserting.
+      if (await deletedByUser(tx)) return false;
+      if (!existingAsset) {
+        await tx.insert(assets).values(
+          asInsert(assets, {
+            id: assetId,
+            workspaceId: payload.workspaceId,
+            name,
+            modality: probed.modality,
+            trashed: false,
+            trashedAt: null,
+            createdAt: now,
+            updatedAt: now,
+          }),
+        );
+      }
+      await tx.insert(assetVersions).values(
+        asInsert(assetVersions, {
+          id: versionId,
+          workspaceId: payload.workspaceId,
+          assetId,
+          source: payload.source,
+          filename: filename.slice(0, 255),
+          displayName: name,
+          sha256,
+          sizeBytes: bytes,
+          mimeType: probed.mimeType,
+          width: probed.width ?? null,
+          height: probed.height ?? null,
+          durationSec: probed.durationSec ?? null,
+          references: [],
+          parentVersionId: latest?.id ?? null,
+          ...locationColumns(location),
+          sourceGameId: payload.gameId ?? null,
+          sourceGameTitle: payload.gameTitle ?? null,
+          createdAt: now,
+        }),
+      );
+      await tx
+        .update(assets)
+        .set(asUpdate(assets, { currentVersionId: versionId, updatedAt: now }))
+        .where(and(eq(assets.id, assetId), eq(assets.workspaceId, payload.workspaceId)));
+      return true;
+    });
+    if (!inserted) return { status: 'skipped', reason: 'deleted' };
+    return { status: 'indexed', assetId, versionId };
+  } finally {
+    await rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/**
+ * `library_move` (OPEND-6234): move a version written before the Shelf library from S3 into Shelf. Queued by reads
+ * of its file; a version already moved or deleted meanwhile is skipped.
+ */
+export async function handleLibraryMoveJob(
+  deps: MediaIngestDeps,
+  payload: MediaIngestPayloadMap['library_move'],
+): Promise<{ status: 'moved' | 'already' | 'gone' }> {
+  if (!deps.library) {
+    throw new CloudError('SERVICE_UNAVAILABLE', 'Library files need Shelf, which is not configured for this process', { status: 503 });
+  }
+  const [row] = await deps.db
+    .select(movableVersionColumns)
+    .from(assetVersions)
+    .where(and(eq(assetVersions.id, payload.versionId), eq(assetVersions.workspaceId, payload.workspaceId)))
+    .limit(1);
+  if (!row) return { status: 'gone' };
+  const result = await moveVersionToShelf({ db: deps.db, storage: deps.storage, library: deps.library }, row);
+  if (result.status === 'moved') deps.logger.info('Library version moved to Shelf', { versionId: row.id, bytes: Number(row.sizeBytes) });
+  return { status: result.status };
+}
+
 export async function processMediaIngestJob<K extends MediaIngestJobName>(
   deps: MediaIngestDeps,
   name: K,
@@ -3443,6 +3672,10 @@ export async function processMediaIngestJob<K extends MediaIngestJobName>(
       return handleMediaProbeJob(deps, payload as MediaIngestPayloadMap['media_probe']);
     case 'image_thumbnail':
       return handleImageThumbnailJob(deps, payload as MediaIngestPayloadMap['image_thumbnail']);
+    case 'shelf_index':
+      return handleShelfIndexJob(deps, payload as MediaIngestPayloadMap['shelf_index']);
+    case 'library_move':
+      return handleLibraryMoveJob(deps, payload as MediaIngestPayloadMap['library_move']);
     case 'generate_video_sprite':
       return handleGenerateVideoSpriteJob(deps, payload as MediaIngestPayloadMap['generate_video_sprite']);
     case 'extract_waveform_peaks':

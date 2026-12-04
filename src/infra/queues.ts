@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Queue, QueueEvents, type JobsOptions } from 'bullmq';
 import type { Redis } from 'ioredis';
 import {
@@ -130,6 +131,20 @@ export function buildImageThumbnailJobId(workspaceId: string, sha256: string, sp
   return `imgthumb__${workspaceId}__${sha256}__${spec}`;
 }
 
+/**
+ * One `shelf_index` job per file content at a revision: a retried index of the same delivery is processed once,
+ * while a file reverted to earlier content at a later revision is indexed again.
+ */
+export function buildShelfIndexJobId(workspaceId: string, projectId: string, path: string, etag: string, revision: string): string {
+  const key = createHash('sha256').update(JSON.stringify([workspaceId, projectId, path, etag, revision])).digest('hex');
+  return `shelfidx__${key}`;
+}
+
+/** One `library_move` job per version: reads while it is queued or running add nothing. */
+export function buildLibraryMoveJobId(workspaceId: string, versionId: string): string {
+  return `libmove__${workspaceId}__${versionId}`;
+}
+
 export function buildVideoSpriteJobId(workspaceId: string, sha256: string): string {
   return `sprite__${workspaceId}__${sha256}`;
 }
@@ -161,6 +176,10 @@ function defaultMediaIngestPriority(name: MediaIngestJobName): number {
     case 'inline_video_preview':
     case 'loudness_normalize':
       return 5;
+    case 'shelf_index':
+      return 6;
+    case 'library_move':
+      return 8;
     case 'generate_preview_proxy':
       return 10;
   }
@@ -229,6 +248,13 @@ export class QueueService {
                     validated.workspaceId,
                     (validated as MediaIngestPayloadMap['extract_waveform_peaks']).sha256,
                   )
+                : name === 'shelf_index'
+                  ? (() => {
+                      const index = validated as MediaIngestPayloadMap['shelf_index'];
+                      return buildShelfIndexJobId(index.workspaceId, index.projectId, index.path, index.etag, index.revision);
+                    })()
+                : name === 'library_move'
+                  ? buildLibraryMoveJobId(validated.workspaceId, (validated as MediaIngestPayloadMap['library_move']).versionId)
                 : 'jobId' in validated && typeof validated.jobId === 'string'
                   ? validated.jobId
                   : undefined;

@@ -6,13 +6,14 @@
  * and the conversation shows the delivery card; otherwise the game's state stays as it was.
  */
 import { createHash } from 'node:crypto';
-import { listShelfFiles, SHELF_ATTACHMENTS_DIR, SHELF_GAME_ENTRY, type ShelfClient, type ShelfFileEntry } from '../shelf/client.ts';
+import { listShelfFilesAt, SHELF_ATTACHMENTS_DIR, SHELF_GAME_ENTRY, type ShelfClient, type ShelfFileEntry } from '../shelf/client.ts';
+import { gameMediaFiles, type LibraryIndexer } from '../shelf/library-index.ts';
 
 export type PilotDeliveryGames = {
   /** The game's Shelf project and the file-list digest recorded at its last delivery. */
   shelfProject(gameId: string): Promise<{ projectId: string; filesDigest?: string } | undefined>;
   /** Records the new digest and, when playable, sets the game ready. */
-  recordShelfDelivery(gameId: string, filesDigest: string, playable: boolean): Promise<unknown>;
+  recordShelfDelivery(gameId: string, filesDigest: string, playable: boolean): Promise<{ title?: string } | undefined>;
 };
 
 export type PilotDelivery =
@@ -51,6 +52,8 @@ export async function checkPilotDelivery(input: {
   shelf: Pick<ShelfClient, 'list'> | null;
   signal?: AbortSignal;
   log?: (message: string, detail?: Record<string, unknown>) => void;
+  /** Puts the game's changed media into the library (OPEND-6234); its failure never affects the delivery. */
+  indexLibrary?: LibraryIndexer;
 }): Promise<PilotDelivery> {
   const { gameId, games, shelf } = input;
   const log = input.log ?? (() => {});
@@ -64,8 +67,9 @@ export async function checkPilotDelivery(input: {
   if (!project) return 'not-in-shelf';
   if (!shelf) return 'unreadable';
   let files: ShelfFileEntry[];
+  let revision: string;
   try {
-    files = await listShelfFiles(shelf, project.projectId, input.signal);
+    ({ files, revision } = await listShelfFilesAt(shelf, project.projectId, input.signal));
   } catch (error) {
     log('Could not list the game files in Shelf', { gameId, projectId: project.projectId, error: (error as Error)?.message });
     return 'unreadable';
@@ -73,6 +77,16 @@ export async function checkPilotDelivery(input: {
   const digest = shelfFilesDigest(files);
   if (digest === project.filesDigest) return 'unchanged';
   const playable = files.some(file => file.path === SHELF_GAME_ENTRY);
-  await games.recordShelfDelivery(gameId, digest, playable);
+  const card = await games.recordShelfDelivery(gameId, digest, playable);
+  const media = gameMediaFiles(files);
+  if (input.indexLibrary && media.length) {
+    await input.indexLibrary({
+      projectId: project.projectId,
+      revision,
+      files: media,
+      source: 'game',
+      game: { id: gameId, title: card?.title || gameId },
+    }).catch(error => log('Could not index the game media into the library', { gameId, error: (error as Error)?.message }));
+  }
   return playable ? 'delivered' : 'no-entry';
 }

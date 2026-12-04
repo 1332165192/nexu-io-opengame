@@ -1,8 +1,9 @@
 import './assets.css';
 import { Button } from 'open-design-ui/button';
+import { IconButton } from 'open-design-ui/icon-button';
 import { CreationEmblem, creationKinds } from './AssetCreationVisuals';
 import { Children, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { assetMediaUrl, assetVersion, type AssetReference, type LibraryAsset, type AssetVersion } from '../../../shared/asset-library';
+import { assetMediaUrl, assetSourceLabel, assetVersion, type AssetReference, type LibraryAsset, type AssetVersion, type AssetVersionGame } from '../../../shared/asset-library';
 import type { AudioKind } from '../../../shared/audio-kind';
 import { useI18n } from '../i18n/I18n';
 import {
@@ -22,7 +23,7 @@ import { ModelAssetPreview } from './ModelAssetPreview';
 import { AssetHoverVideo } from './AssetHoverVideo';
 import { releaseMediaElement } from '../utils/releaseMediaElement';
 import { SettingsDialog } from './settingsPrimitives';
-import { useIsKnownCloudGuest } from '../utils/cloudRuntime';
+import { useCloudDisklessMode, useIsKnownCloudGuest } from '../utils/cloudRuntime';
 import { assetRequest } from './assetClient';
 import { invalidateAssetListCache, peekCachedAssetList, runCachedAssetList, type AssetListArgs, type AssetListResult } from './assetCache';
 import { AssetsGuestEmptyState } from './EntitlementTouchpointCards';
@@ -186,8 +187,28 @@ export function useAssetBrowser({ kind, revision = 0, active = true, lockedSourc
   }, [active, cloudGuest, listArgs, query, revision, retry, requestKey]);
   return { kind, audioKind: effectiveAudioKind, setAudioKind, query, setQuery, source, setSource, sort, setSort, data, stale, loading: loading || (stale && !error && !authRequired), error, authRequired, page, setPage, retry: () => setRetry(v => v + 1) };
 }
+/** Source filter choices. Media found in games exists only in the cloud library, so local Studio omits it. */
+export function useAssetSourceOptions() {
+  const { t } = useI18n();
+  const cloud = useCloudDisklessMode();
+  return [
+    { value: 'all', label: t('All sources') },
+    { value: 'generated', label: t('AI generated') },
+    { value: 'upload', label: t('Local upload') },
+    ...(cloud ? [{ value: 'game', label: t('From games') }] : []),
+  ];
+}
+function AssetTileSource({ version, position }: { version: AssetVersion | undefined; position: number }) {
+  const { t } = useI18n();
+  if (version?.source === 'game' && version.game) {
+    return <span className="om-muted om-asset-tile-game" title={version.game.title}><RemixIcon name="gamepad-line" size={12} /><span>{version.game.title}</span><span>{` · V${position}`}</span></span>;
+  }
+  return <span className="om-muted">{`${t(assetSourceLabel(version?.source ?? 'generated'))} · V${position}`}</span>;
+}
 type BrowserActions = {
   onOpen: (asset: LibraryAsset) => void;
+  /** Opens the game a `game` version was found in; the card shows the action only when provided. */
+  onOpenGame?: (game: AssetVersionGame) => void;
   onCreate?: (kind: 'image' | 'video' | 'audio') => void;
   compact?: boolean;
   selectedId?: string;
@@ -199,9 +220,10 @@ export function AssetBrowser({ kind, revision, active, ...actions }: BrowserActi
   const browser = useAssetBrowser({ kind, revision, active });
   return <AssetBrowserContent browser={browser} {...actions} />;
 }
-export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false, selectedId, selectedIds, attachedIds, onLoadedAssets, toolbar, emptyContent, leadingTiles, hoverPreview = false }: BrowserActions & { browser: ReturnType<typeof useAssetBrowser>; toolbar?: ReactNode; emptyContent?: ReactNode; leadingTiles?: ReactNode; hoverPreview?: boolean }) {
+export function AssetBrowserContent({ browser, onOpen, onOpenGame, onCreate, compact = false, selectedId, selectedIds, attachedIds, onLoadedAssets, toolbar, emptyContent, leadingTiles, hoverPreview = false }: BrowserActions & { browser: ReturnType<typeof useAssetBrowser>; toolbar?: ReactNode; emptyContent?: ReactNode; leadingTiles?: ReactNode; hoverPreview?: boolean }) {
   const { t } = useI18n();
   const { kind, query, setQuery, source, setSource, sort, setSort, data, stale, loading, error, page, setPage, retry } = browser;
+  const sourceOptions = useAssetSourceOptions();
   const [previewId, setPreviewId] = useState<string>();
   const canPreview = hoverPreview && !compact && !loading;
   useEffect(() => {
@@ -289,17 +311,19 @@ export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false
 
   const renderAssetTile = (asset: LibraryAsset) => {
     const isAttached = Boolean(attachedIds?.has(asset.id));
+    const current = assetVersion(asset);
+    const game = !compact && onOpenGame && current?.source === 'game' ? current.game : undefined;
     return <div key={asset.id} className="om-asset-tile om-card" data-attached={isAttached || undefined}><Button variant="plain" className="om-nav-item om-asset-open" onClick={() => onOpen(asset)} aria-label={asset.name} aria-current={selectedId === asset.id ? 'true' : undefined} aria-pressed={selectedIds ? selectedIds.has(asset.id) : undefined}
     onPointerEnter={event => { if (event.pointerType !== 'touch') preview(asset); }} onPointerLeave={() => setPreviewId(undefined)} onPointerCancel={() => setPreviewId(undefined)}
     onFocus={event => { if (event.currentTarget.matches(':focus-visible')) preview(asset); }} onBlur={() => setPreviewId(undefined)}>
-    <AssetPreview asset={asset} previewing={canPreview && previewId === asset.id} /><span className="om-asset-tile-caption"><AssetTitle name={asset.name} />{!compact && <span className="om-muted">{isAttached ? t('Already attached') : `${t(assetVersion(asset)?.source === 'upload' ? 'Local upload' : 'AI generated')} · V${asset.versions.findIndex(v => v.id === asset.currentVersionId) + 1}`}</span>}</span>
-  </Button></div>;
+    <AssetPreview asset={asset} previewing={canPreview && previewId === asset.id} /><span className="om-asset-tile-caption"><AssetTitle name={asset.name} />{!compact && (isAttached ? <span className="om-muted">{t('Already attached')}</span> : <AssetTileSource version={current} position={asset.versions.findIndex(v => v.id === asset.currentVersionId) + 1} />)}</span>
+  </Button>{game && <Tooltip label={t('Open {title} in Game Studio', { title: game.title })}><IconButton size="sm" variant="plain" className="om-asset-game-link" aria-label={t('Open {title} in Game Studio', { title: game.title })} icon={<RemixIcon name="external-link-line" size={14} />} onClick={() => onOpenGame?.(game)} /></Tooltip>}</div>;
   };
 
   return <section data-compact={compact} aria-label={t('Asset library')}>
     {toolbar ?? <div className="om-asset-filters om-control-row">
       <label className="om-field om-asset-search"><RemixIcon name="search-line" size={16} /><input type="search" aria-label={t('Search assets')} placeholder={t('Search assets...')} value={query} onChange={e => setQuery(e.target.value)} maxLength={200} /></label>
-      {!compact && <><Select label={t('Source')} value={source} onCommit={setSource} options={[{ value: 'all', label: t('All sources') }, { value: 'generated', label: t('AI generated') }, { value: 'upload', label: t('Local upload') }]} />
+      {!compact && <><Select label={t('Source')} value={source} onCommit={setSource} options={sourceOptions} />
       <Select label={t('Sort')} value={sort} onCommit={setSort} options={[{ value: 'newest', label: t('Newest first') }, { value: 'oldest', label: t('Oldest first') }, { value: 'name', label: t('Name') }]} /></>}
       {(query || source !== 'all') && <Button variant="plain" className="om-nav-item" onClick={() => { setQuery(''); setSource('all'); }}>{t('Clear filters')}</Button>}
     </div>}

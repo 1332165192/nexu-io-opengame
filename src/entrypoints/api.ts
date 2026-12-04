@@ -55,6 +55,8 @@ import {
 import { loadLibrarySkills, skillNextStep } from '../../shared/library-skill-catalog.ts';
 import { cloudPhase1Tools, cloudPhase1McpCapabilities } from '../../shared/cloud-phase1-tools.ts';
 import { MAX_GENERATION_PROMPT_LENGTH } from '../../shared/asset-limits.ts';
+import { assetMediaUrl } from '../../shared/asset-library.ts';
+import { buildCapabilityParameters, checkCapabilityGenerateInput, findCapability } from '../../shared/capability-registry.ts';
 import { cloudProjectArchiveDownloadInstructions } from '../../shared/project-archive.ts';
 import { isUuid, validateStableRequestId } from '../../shared/project-validation.ts';
 import { loadCaptionSourceOperations } from '../../shared/transcript-captions.ts';
@@ -150,6 +152,7 @@ import {
 } from '../services/game-search-service.ts';
 import { ShelfGameSource } from '../services/shelf-game-source.ts';
 import { gameShelf } from '../../gateway/cloud/shelf/client.ts';
+import { ShelfLibraryFileStore, type LibraryFileStore } from '../services/shelf-asset-store.ts';
 import { PREVIEW_BRIDGE_ASSET_RE, PREVIEW_BRIDGE_PATH } from '../studio/engine/preview-bridge.ts';
 import { BROWSER_EXPORT_VENDOR_PATH } from '../studio/routes/preview.ts';
 import { isAssetLease, renewAssetLease, resolveAssetWorkspace } from '../auth/preview-asset-lease.ts';
@@ -443,12 +446,24 @@ interface CloudBridge {
   callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;
   close(): Promise<void>;
 }
+/** Shelf media the bridge hands to the library after a turn or a conversation upload (OPEND-6234). */
+type CloudLibraryIndexInput = Omit<Parameters<AssetLibraryService['indexShelfFiles']>[0], 'workspaceId'>;
+type CloudLibraryVersionFile = {
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  shelf: { projectId: string; path: string; revision: string };
+};
 interface CloudBridgeModule {
   createCloudBridge(options: {
     dataDir: string;
     publicOrigin: string;
     amrPilotAuth?: AmrPilotAuthClient;
     pilotTurnTokens?: PilotTurnTokenIssuer;
+    library?: {
+      index(workspaceId: string, input: CloudLibraryIndexInput): Promise<unknown>;
+      versionFile(workspaceId: string, assetId: string, versionId: string): Promise<CloudLibraryVersionFile | null>;
+    };
   }): Promise<CloudBridge>;
 }
 
@@ -471,6 +486,11 @@ const CLOUD_BRIDGE_ROUTES = [
 ] as const;
 
 let cloudBridge: Promise<CloudBridge> | undefined;
+/**
+ * The asset library of the running api app. The bridge is a process singleton loaded on first use, so the app
+ * binds its library here when it is created and the bridge reaches it through this indirection.
+ */
+let cloudLibraryIndexer: AssetLibraryService | undefined;
 
 /** The bridge is enabled only when a persistent data disk is configured. */
 export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): boolean {
@@ -495,6 +515,22 @@ export function loadCloudBridge(config: Pick<AppConfig,
       publicOrigin: config.APP_PUBLIC_ORIGIN,
       amrPilotAuth: amrPilotAuthFromConfig(config),
       ...(pilotTurnTokens ? { pilotTurnTokens } : {}),
+      library: {
+        index: async (workspaceId, input) => cloudLibraryIndexer?.indexShelfFiles({ workspaceId, ...input }),
+        versionFile: async (workspaceId, assetId, versionId) => {
+          if (!cloudLibraryIndexer) return null;
+          // A version still in S3 is moved to Shelf here, since Pilot reads attachments from Shelf only.
+          const file = await cloudLibraryIndexer
+            .getAssetVersionShelfFile({ workspaceId }, { assetId, versionId })
+            .catch((error: unknown) => {
+              if (error instanceof CloudError && error.status === 404) return null;
+              throw error;
+            });
+          if (!file) return null;
+          const { projectId, path, revision } = file.location;
+          return { filename: file.filename, mimeType: file.mimeType, sizeBytes: file.sizeBytes, shelf: { projectId, path, revision } };
+        },
+      },
     });
   })();
   return cloudBridge;
@@ -532,6 +568,8 @@ export interface CreateApiAppDeps {
   readonly gameProjectReadPort?: GameProjectReadPort;
   readonly gameShareSnapshotPort?: GameShareSnapshotPort;
   readonly gameSearchTemplateCatalog?: GameTemplateCatalogPort;
+  /** Library files in Shelf; defaults to the process Shelf client (OPEND-6234). */
+  readonly library?: LibraryFileStore | null;
 }
 
 export interface ApiAppServices {
@@ -882,12 +920,42 @@ function createCloudMediaJobsPort(deps: {
       typeof input.name === 'string' && input.name.trim()
         ? input.name.trim().slice(0, 200)
         : prompt.slice(0, 80);
-    const parameters =
+    let parameters =
       input.parameters && typeof input.parameters === 'object' && !Array.isArray(input.parameters)
         ? (input.parameters as Record<string, unknown>)
         : {};
 
     const rawRefs = Array.isArray(input.references) ? input.references : [];
+    const capabilityId = typeof input.capabilityId === 'string' ? input.capabilityId.trim() : '';
+    if (capabilityId) {
+      // Same static rules as the local gateway; model choice stays with the cloud catalog.
+      const capability = findCapability(capabilityId);
+      if (!capability) {
+        throw new CloudError('INVALID_ARGUMENT', `CAPABILITY_NOT_FOUND: Unknown capability ${capabilityId}`, {
+          status: 400,
+          applied: false,
+          details: { reason: 'CAPABILITY_NOT_FOUND' },
+        });
+      }
+      let options: Record<string, unknown>;
+      try {
+        options = checkCapabilityGenerateInput(
+          capability,
+          { modality, prompt, references: rawRefs, capabilityOptions: input.capabilityOptions },
+          auth.authMethod === 'oauth_bearer' ? 'mcp' : 'gui',
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new CloudError('INVALID_ARGUMENT', message, {
+          status: 400,
+          applied: false,
+          details: { reason: /^([A-Z_]+):/.exec(message)?.[1] ?? 'CAPABILITY_INPUT_INVALID' },
+        });
+      }
+      if (capability.executor.kind === 'dedicated-model' || capability.executor.kind === 'prompt-preset') {
+        parameters = buildCapabilityParameters(capability, options, parameters);
+      }
+    }
     const resolvedRefs =
       rawRefs.length > 0
         ? await deps.assets.resolveReferences(
@@ -2223,19 +2291,16 @@ function createMcpDomainPorts(deps: {
         if (action === 'read') {
           const assetId = String(args.assetId ?? '');
           const versionId = String(args.versionId ?? '');
-          const presigned = await deps.assets.presignAssetVersionGet(
-            auth,
-            { assetId, versionId },
-            { allowTrash: true },
-          );
+          const metadata = await deps.assets.getAssetVersionMetadata(auth, { assetId, versionId }, { allowTrash: true });
+          // The file is read through the api, which checks access on every request; no presigned URL is issued.
           return {
             assetId,
             versionId,
-            mimeType: presigned.metadata.mimeType,
-            bytes: presigned.metadata.sizeBytes,
-            sha256: presigned.metadata.sha256,
-            url: presigned.url,
-            metadata: presigned.metadata.metadata,
+            mimeType: metadata.mimeType,
+            bytes: metadata.sizeBytes,
+            sha256: metadata.sha256,
+            url: assetMediaUrl(metadata.assetId, metadata.versionId),
+            metadata: metadata.metadata,
           };
         }
 
@@ -2352,14 +2417,16 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const assetNames = new AssetNamesService({ db, files });
   const workRounds = new WorkRoundsService(db, { cloudTracking });
   const archives = new ProjectArchiveService({ db, storage, workspace, files, publicOrigin: config.APP_PUBLIC_ORIGIN });
+  const library = deps.library !== undefined ? deps.library : new ShelfLibraryFileStore({ db, client: gameShelf });
   const assets = new AssetLibraryService({
     db,
     storage,
     queues,
     eventBus,
+    library,
     presignPutTtlSec: config.S3_PRESIGN_PUT_TTL_SEC,
-    presignGetTtlSec: config.S3_PRESIGN_GET_TTL_SEC,
   });
+  cloudLibraryIndexer = assets;
   const exportsService = new ExportService({
     db,
     storage,
@@ -2369,7 +2436,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     cloudTracking,
   });
   const importAssets = new CloudImportAssetsService({
-    store: createPgImportAssetsStore(db),
+    store: createPgImportAssetsStore(db, { storage, library }),
     storage,
     queues,
     eventBus,

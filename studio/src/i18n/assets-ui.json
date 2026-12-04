@@ -375,7 +375,9 @@
     "Account media task failed: the generated output expired before download. Generate a new task to try again.": "OpenDesign 生成任务失败：生成结果在下载前已过期。请重新发起一次生成任务。",
     "Local Codex status check timed out; retrying automatically": "本地 Codex 状态检查超时，正在自动重试",
     "This model is no longer available on OpenDesign Cloud. Refresh models or choose another model.": "该模型在 OpenDesign Cloud 上已不可用。请刷新模型列表或换用其他模型。",
-    "This model does not support image editing.": "该模型不支持图片编辑。"
+    "This model does not support image editing.": "该模型不支持图片编辑。",
+    "From games": "游戏",
+    "Open {title} in Game Studio": "在游戏工作室中打开{title}"
   },
   "ja": {
     "Follows first frame": "最初のフレームに合わせる",
@@ -435,7 +437,9 @@
     "Local Codex status check timed out; retrying automatically": "ローカル Codex のステータス確認がタイムアウトしました。自動的に再試行しています",
     "This model is no longer available on OpenDesign. Refresh models or choose another model.": "このモデルは OpenDesign で利用できなくなりました。モデル一覧を更新するか、別のモデルを選択してください。",
     "This model is no longer available on OpenDesign Cloud. Refresh models or choose another model.": "このモデルは OpenDesign Cloud で利用できなくなりました。モデル一覧を更新するか、別のモデルを選択してください。",
-    "This model does not support image editing.": "このモデルは画像編集に対応していません。"
+    "This model does not support image editing.": "このモデルは画像編集に対応していません。",
+    "From games": "ゲーム",
+    "Open {title} in Game Studio": "ゲームスタジオで{title}を開く"
   },
   "ko": {
     "Follows first frame": "첫 프레임에 맞춤",
@@ -495,7 +499,9 @@
     "Local Codex status check timed out; retrying automatically": "로컬 Codex 상태 확인 시간이 초과되었습니다. 자동으로 다시 시도합니다",
     "This model is no longer available on OpenDesign. Refresh models or choose another model.": "이 모델은 OpenDesign에서 더 이상 사용할 수 없습니다. 모델 목록을 새로고침하거나 다른 모델을 선택하세요.",
     "This model is no longer available on OpenDesign Cloud. Refresh models or choose another model.": "이 모델은 OpenDesign Cloud에서 더 이상 사용할 수 없습니다. 모델 목록을 새로고침하거나 다른 모델을 선택하세요.",
-    "This model does not support image editing.": "이 모델은 이미지 편집을 지원하지 않습니다."
+    "This model does not support image editing.": "이 모델은 이미지 편집을 지원하지 않습니다.",
+    "From games": "게임",
+    "Open {title} in Game Studio": "게임 스튜디오에서 {title} 열기"
   },
   "de": {
     "Follows first frame": "Wie das erste Bild",
@@ -555,7 +561,9 @@
     "Local Codex status check timed out; retrying automatically": "Zeitüberschreitung bei der lokalen Codex-Statusprüfung; wird automatisch wiederholt",
     "This model is no longer available on OpenDesign. Refresh models or choose another model.": "Dieses Modell ist auf OpenDesign nicht mehr verfügbar. Aktualisiere die Modellliste oder wähle ein anderes Modell.",
     "This model is no longer available on OpenDesign Cloud. Refresh models or choose another model.": "Dieses Modell ist auf OpenDesign Cloud nicht mehr verfügbar. Aktualisiere die Modellliste oder wähle ein anderes Modell.",
-    "This model does not support image editing.": "Dieses Modell unterstützt keine Bildbearbeitung."
+    "This model does not support image editing.": "Dieses Modell unterstützt keine Bildbearbeitung.",
+    "From games": "Aus Spielen",
+    "Open {title} in Game Studio": "{title} im Spielestudio öffnen"
   },
   "fr": {
     "Follows first frame": "Selon la première image",
@@ -615,7 +623,9 @@
     "Local Codex status check timed out; retrying automatically": "La vérification d’état de Codex local a expiré ; nouvelle tentative automatique",
     "This model is no longer available on OpenDesign. Refresh models or choose another model.": "Ce modèle n’est plus disponible sur OpenDesign. Actualisez les modèles ou choisissez un autre modèle.",
     "This model is no longer available on OpenDesign Cloud. Refresh models or choose another model.": "Ce modèle n’est plus disponible sur OpenDesign Cloud. Actualisez les modèles ou choisissez un autre modèle.",
-    "This model does not support image editing.": "Ce modèle ne prend pas en charge la retouche d’image."
+    "This model does not support image editing.": "Ce modèle ne prend pas en charge la retouche d’image.",
+    "From games": "Issus de jeux",
+    "Open {title} in Game Studio": "Ouvrir {title} dans le studio de jeux"
   },
   "ru": {
     "Follows first frame": "По первому кадру",
@@ -675,7 +685,9 @@
     "Local Codex status check timed out; retrying automatically": "Время проверки состояния локального Codex истекло; выполняется автоматический повтор",
     "This model is no longer available on OpenDesign. Refresh models or choose another model.": "Эта модель больше недоступна в OpenDesign. Обновите список моделей или выберите другую модель.",
     "This model is no longer available on OpenDesign Cloud. Refresh models or choose another model.": "Эта модель больше недоступна в OpenDesign Cloud. Обновите список моделей или выберите другую модель.",
-    "This model does not support image editing.": "Эта модель не поддерживает редактирование изображений."
+    "This model does not support image editing.": "Эта модель не поддерживает редактирование изображений.",
+    "From games": "Из игр",
+    "Open {title} in Game Studio": "Открыть {title} в игровой студии"
   },
   "es": {
     "Follows first frame": "Según el primer fotograma",
@@ -735,7 +747,9 @@
     "Local Codex status check timed out; retrying automatically": "Se agotó el tiempo de comprobación de estado de Codex local; reintentando automáticamente",
     "This model is no longer available on OpenDesign. Refresh models or choose another model.": "Este modelo ya no está disponible en OpenDesign. Actualiza los modelos o elige otro modelo.",
     "This model is no longer available on OpenDesign Cloud. Refresh models or choose another model.": "Este modelo ya no está disponible en OpenDesign Cloud. Actualiza los modelos o elige otro modelo.",
-    "This model does not support image editing.": "Este modelo no admite la edición de imágenes."
+    "This model does not support image editing.": "Este modelo no admite la edición de imágenes.",
+    "From games": "De juegos",
+    "Open {title} in Game Studio": "Abrir {title} en el estudio de juegos"
   },
   "pt-BR": {
     "Follows first frame": "Conforme o primeiro quadro",
@@ -795,7 +809,9 @@
     "Local Codex status check timed out; retrying automatically": "A verificação de status do Codex local atingiu o tempo limite; tentando novamente automaticamente",
     "This model is no longer available on OpenDesign. Refresh models or choose another model.": "Este modelo não está mais disponível no OpenDesign. Atualize os modelos ou escolha outro modelo.",
     "This model is no longer available on OpenDesign Cloud. Refresh models or choose another model.": "Este modelo não está mais disponível no OpenDesign Cloud. Atualize os modelos ou escolha outro modelo.",
-    "This model does not support image editing.": "Este modelo não oferece suporte à edição de imagens."
+    "This model does not support image editing.": "Este modelo não oferece suporte à edição de imagens.",
+    "From games": "De jogos",
+    "Open {title} in Game Studio": "Abrir {title} no estúdio de jogos"
   },
   "it": {
     "Follows first frame": "Come il primo fotogramma",
@@ -855,7 +871,9 @@
     "Local Codex status check timed out; retrying automatically": "Controllo dello stato di Codex locale scaduto; nuovo tentativo automatico in corso",
     "This model is no longer available on OpenDesign. Refresh models or choose another model.": "Questo modello non è più disponibile su OpenDesign. Aggiorna i modelli o scegli un altro modello.",
     "This model is no longer available on OpenDesign Cloud. Refresh models or choose another model.": "Questo modello non è più disponibile su OpenDesign Cloud. Aggiorna i modelli o scegli un altro modello.",
-    "This model does not support image editing.": "Questo modello non supporta la modifica delle immagini."
+    "This model does not support image editing.": "Questo modello non supporta la modifica delle immagini.",
+    "From games": "Dai giochi",
+    "Open {title} in Game Studio": "Apri {title} in Studio giochi"
   },
   "tr": {
     "Follows first frame": "İlk kareye göre",
@@ -915,6 +933,8 @@
     "Local Codex status check timed out; retrying automatically": "Yerel Codex durum denetimi zaman aşımına uğradı; otomatik olarak yeniden deneniyor",
     "This model is no longer available on OpenDesign. Refresh models or choose another model.": "Bu model artık OpenDesign üzerinde kullanılamıyor. Modelleri yenileyin veya başka bir model seçin.",
     "This model is no longer available on OpenDesign Cloud. Refresh models or choose another model.": "Bu model artık OpenDesign Cloud üzerinde kullanılamıyor. Modelleri yenileyin veya başka bir model seçin.",
-    "This model does not support image editing.": "Bu model görsel düzenlemeyi desteklemiyor."
+    "This model does not support image editing.": "Bu model görsel düzenlemeyi desteklemiyor.",
+    "From games": "Oyunlardan",
+    "Open {title} in Game Studio": "{title} oyununu Oyun Stüdyosu'nda aç"
   }
 }

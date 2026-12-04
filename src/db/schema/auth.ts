@@ -48,6 +48,8 @@ export const workspaces = pgTable(
     defaultModels: jsonb('default_models').$type<WorkspaceDefaultModels>().notNull().default({}),
     trackingEnabled: boolean('tracking_enabled').notNull().default(true),
     welcomeBootstrappedAt: timestamp('welcome_bootstrapped_at', { withTimezone: true }),
+    /** The workspace's Shelf library project (OPEND-6234), created when the first library file is written. */
+    libraryShelfProjectId: text('library_shelf_project_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

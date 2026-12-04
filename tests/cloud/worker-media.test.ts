@@ -27,7 +27,8 @@ import {
   type PreviewProxyMetadata,
 } from '../../src/db/cas.ts';
 import type { Database } from '../../src/db/client.ts';
-import { uploadTickets, workspaceBlobs } from '../../src/db/schema/blobs-assets.ts';
+import { assetVersions, uploadTickets, workspaceBlobs } from '../../src/db/schema/blobs-assets.ts';
+import { FAKE_LIBRARY_PROJECT, FakeLibraryFileStore } from './fake-library-store.ts';
 import { jobs } from '../../src/db/schema/jobs.ts';
 import {
   projectFiles,
@@ -40,6 +41,7 @@ import { createLogger } from '../../src/infra/logger.ts';
 import {
   buildImageThumbnailJobId,
   buildPreviewProxyJobId,
+  buildShelfIndexJobId,
   buildWaveformPeaksJobId,
   validateMediaIngestPayload,
 } from '../../src/infra/queues.ts';
@@ -85,6 +87,8 @@ import {
   handleLoudnessNormalizeJob,
   handleMediaProbeJob,
   handleUploadCommitJob,
+  handleShelfIndexJob,
+  handleLibraryMoveJob,
   handleUrlFetchJob,
   processMediaIngestJob,
   safePublicHttpsFetchToFile,
@@ -313,7 +317,7 @@ function createFakeDb(options: {
 }
 
 describe('worker-media: upload_commit, SDR PNG stripping, Upload-Before-Reference CAS & /tmp cleanup', () => {
-  it('streams staged PNG, strips SDR gAMA tag, uploads original CAS BEFORE PG tx, deletes staging, and cleans /tmp', async () => {
+  it('streams staged PNG, strips SDR gAMA tag, writes the library file to Shelf BEFORE PG tx, deletes staging, and cleans /tmp', async () => {
     const tmpRoot = await mkdtemp(path.join(os.tmpdir(), 'om-test-media-'));
     try {
       const storage = new InMemoryStorage();
@@ -327,7 +331,12 @@ describe('worker-media: upload_commit, SDR PNG stripping, Upload-Before-Referenc
 
       const published: Array<{ channel: string; payload: unknown }> = [];
       const orderTrace: string[] = [];
-      const recordedMetas: Array<Record<string, unknown>> = [];
+      const library = new FakeLibraryFileStore();
+      const libraryPut = library.put.bind(library);
+      library.put = async (input) => {
+        orderTrace.push(`shelf:put:${input.versionId}`);
+        return libraryPut(input);
+      };
 
       const ticketRow = {
         id: UID_A,
@@ -358,12 +367,6 @@ describe('worker-media: upload_commit, SDR PNG stripping, Upload-Before-Referenc
         trace: orderTrace,
       });
 
-      const originalPutBlob = storage.putBlobIfAbsent.bind(storage);
-      storage.putBlobIfAbsent = async (key, body, ct) => {
-        orderTrace.push(`s3:putBlobIfAbsent:${key}`);
-        return originalPutBlob(key, body, ct);
-      };
-
       const result = await handleUploadCommitJob(
         {
           db,
@@ -385,12 +388,10 @@ describe('worker-media: upload_commit, SDR PNG stripping, Upload-Before-Referenc
             width: 32,
             height: 32,
           }),
-          applyBlobDeltas: async (_tx, _wid, deltas) => {
-            orderTrace.push(`cas:applyDeltas:${deltas[0].sha256}`);
-            if (deltas[0].metadata) {
-              recordedMetas.push(deltas[0].metadata as Record<string, unknown>);
-            }
+          applyBlobDeltas: async () => {
+            orderTrace.push('cas:applyDeltas');
           },
+          library,
         },
         {
           jobId: JID_A,
@@ -402,22 +403,22 @@ describe('worker-media: upload_commit, SDR PNG stripping, Upload-Before-Referenc
       );
 
       const finalSha = String(result.sha256);
-      assert.notEqual(finalSha, rawSha, 'Stripping SDR gAMA chunk must change the stored CAS sha256');
-      assert.equal(recordedMetas[0]?.sdrNormalized, true);
+      assert.notEqual(finalSha, rawSha, 'Stripping SDR gAMA chunk must change the recorded sha256');
 
-      // Verify stored CAS PNG no longer has the gAMA chunk.
-      const storedCas = storage.objects.get(workspaceBlobKey(WID_A, finalSha));
-      assert.ok(storedCas);
-      assert.equal(storedCas.bytes.includes(Buffer.from('gAMA', 'ascii')), false);
-
+      // The library file is in Shelf, without the gAMA chunk; nothing is written to the S3 blob store.
+      const stored = library.bytesAt(`${result.assetId}/${result.versionId}/media.png`);
+      assert.ok(stored);
+      assert.equal(stored.includes(Buffer.from('gAMA', 'ascii')), false);
+      assert.equal(createHash('sha256').update(stored).digest('hex'), finalSha);
+      assert.equal(storage.objects.has(workspaceBlobKey(WID_A, finalSha)), false);
       assert.equal(storage.objects.has(thumbnailKey(WID_A, finalSha, 'w320')), false);
       assert.equal(result.thumbnailKey, undefined);
 
-      // Verify Upload-Before-Reference invariant: S3 putBlobIfAbsent happened BEFORE db:tx:begin & cas:applyDeltas!
-      const s3UploadIdx = orderTrace.findIndex((entry) => entry.startsWith('s3:putBlobIfAbsent:'));
+      // Write-Before-Reference: the Shelf write happens before the PG transaction, and no CAS reference is taken.
+      const shelfPutIdx = orderTrace.findIndex((entry) => entry.startsWith('shelf:put:'));
       const txBeginIdx = orderTrace.indexOf('db:tx:begin');
-      const casDeltaIdx = orderTrace.findIndex((entry) => entry.startsWith('cas:applyDeltas:'));
-      assert.ok(s3UploadIdx >= 0 && txBeginIdx > s3UploadIdx && casDeltaIdx > txBeginIdx);
+      assert.ok(shelfPutIdx >= 0 && txBeginIdx > shelfPutIdx);
+      assert.equal(orderTrace.includes('cas:applyDeltas'), false);
 
       // Verify staging object was deleted after commit and Redis ready event was published.
       assert.equal(storage.objects.has(stagingKey), false);
@@ -601,7 +602,7 @@ describe('worker-media: url_fetch SSRF & DNS-Pinning Checks', () => {
     }
   });
 
-  it('promotes validated url_fetch downloads into CAS identically to upload_commit', async () => {
+  it('promotes validated url_fetch downloads into the Shelf library identically to upload_commit', async () => {
     const tmpRoot = await mkdtemp(path.join(os.tmpdir(), 'om-test-urlfetch-'));
     try {
       const storage = new InMemoryStorage();
@@ -614,6 +615,7 @@ describe('worker-media: url_fetch SSRF & DNS-Pinning Checks', () => {
       const db = createFakeDb({});
       const published: Array<{ channel: string; payload: unknown }> = [];
       let appliedDeltaCount = 0;
+      const library = new FakeLibraryFileStore();
 
       const promoted = await handleUrlFetchJob(
         {
@@ -647,6 +649,7 @@ describe('worker-media: url_fetch SSRF & DNS-Pinning Checks', () => {
           applyBlobDeltas: async (_tx, _wid, deltas) => {
             appliedDeltaCount += deltas.length;
           },
+          library,
         },
         {
           jobId: JID_B,
@@ -657,8 +660,9 @@ describe('worker-media: url_fetch SSRF & DNS-Pinning Checks', () => {
         },
       );
 
-      assert.equal(appliedDeltaCount, 1);
-      assert.ok(storage.objects.has(workspaceBlobKey(WID_A, String(promoted.sha256))));
+      assert.equal(appliedDeltaCount, 0);
+      assert.equal(storage.objects.has(workspaceBlobKey(WID_A, String(promoted.sha256))), false);
+      assert.deepEqual(library.bytesAt(`${promoted.assetId}/${promoted.versionId}/media.png`), pngBytes);
       assert.ok(published.some((p) => p.channel === jobChannel(JID_B)));
       await assert.rejects(() => access(path.join(tmpRoot, `om-ingest-${JID_B}`)));
     } finally {
@@ -932,7 +936,7 @@ describe('worker-media: media-generate (remote_id persisted BEFORE polling + res
             width: 16,
             height: 16,
           }),
-          applyBlobDeltas: async () => {},
+          library: new FakeLibraryFileStore(),
         },
         'generate_media',
         { jobId: JID_A, workspaceId: WID_A },
@@ -997,7 +1001,7 @@ describe('worker-media: media-generate (remote_id persisted BEFORE polling + res
             width: 16,
             height: 16,
           }),
-          applyBlobDeltas: async () => {},
+          library: new FakeLibraryFileStore(),
         },
         'resume_generation',
         { jobId: JID_B, workspaceId: WID_A, remoteId: 'remote_task_42' },
@@ -2373,7 +2377,7 @@ describe('worker-media: Dual-Track Preview Proxy Generation (c1)', () => {
     }
   });
 
-  it('warms only waveform and proxy during upload and probe, and tolerates queue failure during URL ingest', async () => {
+  it('warms no derived jobs for Shelf library uploads, waveform and proxy on probe, and tolerates queue failure during URL ingest', async () => {
     const tmpRoot = await mkdtemp(path.join(os.tmpdir(), 'om-test-proxy-enq-'));
     try {
       const storage = new InMemoryStorage();
@@ -2436,6 +2440,7 @@ describe('worker-media: Dual-Track Preview Proxy Generation (c1)', () => {
           durationSec: 5,
         }),
         applyBlobDeltas: async () => {},
+        library: new FakeLibraryFileStore(),
       };
       const uploaded = await handleUploadCommitJob(
         deps,
@@ -2449,15 +2454,12 @@ describe('worker-media: Dual-Track Preview Proxy Generation (c1)', () => {
       );
 
       assert.equal(uploaded.sha256, videoSha);
-      assert.equal(enqueued.length, 2);
-      const byName = new Map(enqueued.map((entry) => [entry.name, entry]));
-      assert.equal(byName.has('generate_video_sprite'), false);
-      assert.equal(byName.has('image_thumbnail'), false);
-      assert.equal(byName.get('extract_waveform_peaks')?.jobId, buildWaveformPeaksJobId(WID_A, videoSha));
-      assert.equal(byName.get('generate_preview_proxy')?.jobId, buildPreviewProxyJobId(WID_A, videoSha));
-      assert.ok(enqueued.every((entry) => entry.jobId && !entry.jobId.includes(':')));
+      // Derived jobs read S3 blobs; a library file in Shelf has none, so none are warmed at upload.
+      assert.equal(enqueued.length, 0);
 
       enqueued.length = 0;
+      // A project file of the same video keeps its bytes in the S3 blob store.
+      await storage.putObject(workspaceBlobKey(WID_A, videoSha), dummyVideo, 'video/mp4');
       const metadata = await handleMediaProbeJob(deps, {
         workspaceId: WID_A,
         blobScope: 'workspace',
@@ -2467,6 +2469,10 @@ describe('worker-media: Dual-Track Preview Proxy Generation (c1)', () => {
       });
       assert.equal(metadata.durationSec, 5);
       assert.deepEqual(enqueued.map((entry) => entry.name).sort(), ['extract_waveform_peaks', 'generate_preview_proxy']);
+      const byName = new Map(enqueued.map((entry) => [entry.name, entry]));
+      assert.equal(byName.get('extract_waveform_peaks')?.jobId, buildWaveformPeaksJobId(WID_A, videoSha));
+      assert.equal(byName.get('generate_preview_proxy')?.jobId, buildPreviewProxyJobId(WID_A, videoSha));
+      assert.ok(enqueued.every((entry) => entry.jobId && !entry.jobId.includes(':')));
 
       // url_fetch with a failing queue MUST still succeed (best-effort non-blocking enqueue).
       const fetched = await handleUrlFetchJob(
@@ -2498,6 +2504,7 @@ describe('worker-media: Dual-Track Preview Proxy Generation (c1)', () => {
             durationSec: 3,
           }),
           applyBlobDeltas: async () => {},
+          library: new FakeLibraryFileStore(),
         },
         {
           jobId: JID_B,
@@ -2762,7 +2769,7 @@ describe('worker-media: Video Sprite Sheets, Silent Waveform, CopyObject Promoti
     }
   });
 
-  it('uses zero-RAM S3 copyObject on unmodified upload_commit instead of buffering file into putBlobIfAbsent', async () => {
+  it('uses zero-RAM S3 copyObject on unmodified project upload_commit instead of buffering file into putBlobIfAbsent', async () => {
     const tmpRoot = await mkdtemp(path.join(os.tmpdir(), 'om-test-copy-'));
     try {
       const storage = new InMemoryStorage();
@@ -2784,10 +2791,10 @@ describe('worker-media: Video Sprite Sheets, Silent Waveform, CopyObject Promoti
         id: UID_A,
         workspaceId: WID_A,
         userId: UID_A,
-        purpose: 'library_asset',
-        targetProjectId: null,
+        purpose: 'project_asset',
+        targetProjectId: PID_A,
         targetAssetId: null,
-        targetPath: null,
+        targetPath: 'assets/big-clip.mp4',
         filename: 'big-clip.mp4',
         expectedMimeType: 'video/mp4',
         expectedModality: 'video',
@@ -2806,7 +2813,16 @@ describe('worker-media: Video Sprite Sheets, Silent Waveform, CopyObject Promoti
 
       await handleUploadCommitJob(
         {
-          db: createFakeDb({ selectQueue: [[ticketRow]] }),
+          db: createFakeDb({
+            selectQueue: [
+              [ticketRow],
+              [{ id: PID_A, trashed: false, currentVersionNumber: 1, currentHistorySeq: 1 }],
+              [],
+              [{ maxVer: 1 }],
+              [{ maxSeq: 1 }],
+              [{ id: '66666666-6666-4666-8666-666666666666' }],
+            ],
+          }),
           storage,
           eventBus: { publish: async () => 1 },
           logger: SILENT_LOGGER,
@@ -2827,7 +2843,9 @@ describe('worker-media: Video Sprite Sheets, Silent Waveform, CopyObject Promoti
           jobId: JID_A,
           workspaceId: WID_A,
           uploadId: UID_A,
-          purpose: 'library_asset',
+          purpose: 'project_asset',
+          targetProjectId: PID_A,
+          targetPath: 'assets/big-clip.mp4',
           name: 'Big Clip',
         },
       );
@@ -2900,5 +2918,173 @@ describe('worker-media: Video Sprite Sheets, Silent Waveform, CopyObject Promoti
     } finally {
       await rm(tmpRoot, { recursive: true, force: true });
     }
+  });
+});
+
+describe('worker-media: shelf_index (OPEND-6234)', () => {
+  const pngProbe = async () => ({ modality: 'image' as const, mimeType: 'image/png', extension: 'png', sizeBytes: 4, width: 8, height: 8 });
+
+  async function run(selectQueue: unknown[][], options: { probe?: MediaIngestDeps['probeMedia'] } = {}) {
+    const tmpRoot = await mkdtemp(path.join(os.tmpdir(), 'om-test-shelfidx-'));
+    const library = new FakeLibraryFileStore();
+    const location = library.seed('game-project', 'assets/hero.png', Buffer.from('png!'), 'image/png');
+    const storage = new InMemoryStorage();
+    const inserted: Array<{ table: unknown; values: Record<string, unknown> }> = [];
+    const db = createFakeDb({
+      selectQueue,
+      onInsert(table, values) {
+        inserted.push({ table, values: values as Record<string, unknown> });
+        return [values];
+      },
+    });
+    try {
+      const result = await handleShelfIndexJob(
+        {
+          db, storage, library, eventBus: { publish: async () => 1 }, logger: SILENT_LOGGER, workerId: 'shelfidx-1',
+          tmpBaseDir: tmpRoot,
+          probeMedia: options.probe ?? pngProbe,
+          generateThumbnailBuffer: async () => Buffer.from('jpeg'),
+        },
+        {
+          workspaceId: WID_A, projectId: location.projectId, revision: location.revision, path: location.path,
+          etag: location.etag!, size: location.size, source: 'game', gameId: 'game-1', gameTitle: 'Space Run',
+        },
+      );
+      return { result, inserted, storage, etag: location.etag! };
+    } finally {
+      await rm(tmpRoot, { recursive: true, force: true });
+    }
+  }
+
+  it('skips a file whose etag is already indexed', async () => {
+    const library = new FakeLibraryFileStore();
+    const etag = library.seed('game-project', 'assets/hero.png', Buffer.from('png!')).etag;
+    const { result, inserted } = await run([[{ id: 'v1', assetId: 'a1', shelfEtag: etag }]]);
+    assert.deepEqual(result, { status: 'skipped', reason: 'unchanged', assetId: 'a1', versionId: 'v1' });
+    assert.equal(inserted.length, 0);
+  });
+
+  it('keeps a game asset the user deleted out of the library until the game changes the file', async () => {
+    const library = new FakeLibraryFileStore();
+    const etag = library.seed('game-project', 'assets/hero.png', Buffer.from('png!')).etag;
+    const { result, inserted } = await run([[], [{ etag }]]);
+    assert.deepEqual(result, { status: 'skipped', reason: 'deleted' });
+    assert.equal(inserted.length, 0);
+    const changed = await run([[], [{ etag: 'older-etag' }], []]);
+    assert.equal(changed.result.status, 'indexed');
+  });
+
+  it('does not bring back a game asset the user deleted while the job was reading the file', async () => {
+    const library = new FakeLibraryFileStore();
+    const etag = library.seed('game-project', 'assets/hero.png', Buffer.from('png!')).etag;
+    // No tombstone when the job starts; the delete commits before the insert transaction re-reads it.
+    const { result, inserted } = await run([[], [], [], [], [{ etag }]]);
+    assert.deepEqual(result, { status: 'skipped', reason: 'deleted' });
+    assert.equal(inserted.length, 0);
+  });
+
+  it('makes a file reverted to earlier content the current version again', async () => {
+    // The latest version holds other content; an older version had this etag.
+    const { result, inserted } = await run([[{ id: 'v2', assetId: 'a1', shelfEtag: 'e2' }], [], [{ id: 'a1' }]]);
+    assert.equal(result.status, 'indexed');
+    const version = inserted.find((entry) => entry.table === assetVersions)?.values;
+    assert.equal(version?.assetId, 'a1');
+    assert.equal(version?.parentVersionId, 'v2');
+    // The version is keyed by the revision, so it never collides with the earlier version of the same content.
+    assert.equal(buildShelfIndexJobId(WID_A, 'p', 'a.png', 'e1', 'r1') === buildShelfIndexJobId(WID_A, 'p', 'a.png', 'e1', 'r3'), false);
+  });
+
+  it('skips files that are not image, video or audio, and content already in the library', async () => {
+    const notMedia = await run([[], []], { probe: async () => { throw new Error('not media'); } });
+    assert.deepEqual(notMedia.result, { status: 'skipped', reason: 'not_media' });
+    const same = await run([[], [], [{ id: 'v9', assetId: 'a9' }]]);
+    assert.deepEqual(same.result, { status: 'skipped', reason: 'same_content', assetId: 'a9', versionId: 'v9' });
+    assert.equal(same.inserted.length, 0);
+  });
+
+  it('indexes game media as a game version pinned to its Shelf revision, with an S3 thumbnail', async () => {
+    const { result, inserted, storage, etag } = await run([[], [], [], []]);
+    assert.equal(result.status, 'indexed');
+    const version = inserted.find((entry) => entry.table === assetVersions)?.values;
+    assert.ok(version);
+    assert.equal(version.source, 'game');
+    assert.equal(version.sourceGameId, 'game-1');
+    assert.equal(version.sourceGameTitle, 'Space Run');
+    assert.equal(version.shelfProjectId, 'game-project');
+    assert.equal(version.shelfPath, 'assets/hero.png');
+    assert.equal(version.shelfEtag, etag);
+    assert.ok(version.shelfRevision);
+    const sha = createHash('sha256').update('png!').digest('hex');
+    assert.equal(version.sha256, sha);
+    assert.ok(storage.objects.has(thumbnailKey(WID_A, sha, 'w320')));
+    assert.equal(storage.objects.has(workspaceBlobKey(WID_A, sha)), false);
+
+    // The same file indexed again (a retried job) names the same asset and version.
+    const again = await run([[], [], [], []]);
+    assert.deepEqual(again.result, result);
+  });
+});
+
+describe('worker-media: library_move lazy migration (OPEND-6234)', () => {
+  const bytes = Buffer.from('legacy-library-bytes');
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const legacyRow = {
+    id: '33333333-3333-4333-8333-333333333333', workspaceId: WID_A, assetId: '44444444-4444-4444-8444-444444444444',
+    filename: 'hero.png', mimeType: 'image/png', sizeBytes: bytes.byteLength, sha256,
+    shelfProjectId: null, shelfPath: null, shelfRevision: null, shelfEtag: null,
+  };
+
+  async function move(selectQueue: unknown[][], options: { versionUpdated?: boolean; body?: Buffer } = {}) {
+    const storage = new InMemoryStorage();
+    await storage.putObject(workspaceBlobKey(WID_A, sha256), options.body ?? bytes, 'image/png');
+    const library = new FakeLibraryFileStore();
+    const updates: Array<{ table: unknown; values: Record<string, unknown> }> = [];
+    const db = createFakeDb({
+      selectQueue,
+      onUpdate(table, values) {
+        updates.push({ table, values: values as Record<string, unknown> });
+        if (table === assetVersions) return options.versionUpdated === false ? [] : [{ id: legacyRow.id }];
+        return [{ sha256 }];
+      },
+    });
+    const run = () => handleLibraryMoveJob(
+      { db, storage, library, eventBus: { publish: async () => 1 }, logger: SILENT_LOGGER, workerId: 'libmove-1' },
+      { workspaceId: WID_A, versionId: legacyRow.id },
+    );
+    return { run, library, updates };
+  }
+
+  it('commits the S3 bytes to the library project, records the location and releases the S3 reference', async () => {
+    const { run, library, updates } = await move([[legacyRow]]);
+    assert.deepEqual(await run(), { status: 'moved' });
+    const path = `${legacyRow.assetId}/${legacyRow.id}/hero.png`;
+    assert.deepEqual(library.bytesAt(path), bytes);
+    const recorded = updates.find((entry) => entry.table === assetVersions)?.values;
+    assert.equal(recorded?.shelfProjectId, FAKE_LIBRARY_PROJECT);
+    assert.equal(recorded?.shelfPath, path);
+    assert.ok(recorded?.shelfRevision);
+    assert.ok(updates.some((entry) => entry.table === workspaceBlobs), 'the S3 blob reference is released');
+  });
+
+  it('skips versions already in Shelf or deleted, and a move another reader recorded first', async () => {
+    const inShelf = { ...legacyRow, shelfProjectId: 'p', shelfPath: 'a/b/hero.png', shelfRevision: 'r1', shelfEtag: 'e' };
+    const already = await move([[inShelf]]);
+    assert.deepEqual(await already.run(), { status: 'already' });
+    assert.deepEqual(already.library.trace, []);
+
+    const gone = await move([[]]);
+    assert.deepEqual(await gone.run(), { status: 'gone' });
+
+    // A concurrent move recorded the location first: this one releases nothing.
+    const raced = await move([[legacyRow], [inShelf]], { versionUpdated: false });
+    assert.deepEqual(await raced.run(), { status: 'already' });
+    assert.equal(raced.updates.filter((entry) => entry.table === workspaceBlobs).length, 0);
+  });
+
+  it('refuses S3 bytes that do not match the recorded SHA-256 and leaves the version in S3', async () => {
+    const { run, library, updates } = await move([[legacyRow]], { body: Buffer.from('tampered') });
+    await assert.rejects(run(), /does not match its recorded SHA-256/);
+    assert.deepEqual(library.trace, []);
+    assert.equal(updates.length, 0);
   });
 });

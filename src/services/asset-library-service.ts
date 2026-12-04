@@ -23,6 +23,7 @@ import { asInsert, asUpdate } from '../db/helpers.ts';
 import {
   assets,
   assetVersions,
+  libraryShelfTombstones,
   uploadTickets,
   workspaceBlobs,
   type AssetModality,
@@ -46,13 +47,20 @@ import {
 } from '../infra/storage.ts';
 import { loadProjectOrThrow } from './project-files-service.ts';
 import {
+  libraryFileGone,
+  movableVersionColumns,
+  moveVersionToShelf,
+  versionLocation,
+  type LibraryFileLocation,
+  type LibraryFileStore,
+} from './shelf-asset-store.ts';
+import {
   commitProjectVersionAndHistory,
   resolveProjectHistoryActor,
 } from './project-snapshot.ts';
 
 export const MAX_FONT_LICENSE_BYTES = 131_072; // 128 KiB per Spike 2 §3.2.5
 export const DEFAULT_UPLOAD_TICKET_TTL_SEC = 900;
-export const DEFAULT_PRESIGN_GET_TTL_SEC = 300;
 export const MULTIPART_MIN_PART_BYTES = 5 * 1024 * 1024; // 5 MiB S3 protocol minimum
 export const MULTIPART_DEFAULT_PART_BYTES = 8 * 1024 * 1024; // 8 MiB default chunk
 export const MULTIPART_MAX_PART_BYTES = 64 * 1024 * 1024;
@@ -69,7 +77,8 @@ export interface AssetLibraryServiceDeps {
   readonly queues: Pick<QueueService, 'enqueueMediaIngest'>;
   readonly eventBus?: Pick<RedisEventBus, 'publish'>;
   readonly presignPutTtlSec?: number;
-  readonly presignGetTtlSec?: number;
+  /** Shelf store of library files; versions without a Shelf location are read from S3. */
+  readonly library?: LibraryFileStore | null;
 }
 
 export interface CreateUploadTicketInput {
@@ -184,12 +193,78 @@ export interface AssetFileMetadata {
   etag: string;
   s3Key: string;
   metadata: BlobMetadata | null;
+  /** Where the file is in Shelf; absent for versions still in the S3 blob store. */
+  location?: LibraryFileLocation;
 }
 
-export interface PresignedAssetUrlResult {
-  url: string;
+/** An opened library file: the bytes to send (all, or the requested range) and the headers that describe them. */
+export interface OpenedAssetFile {
   metadata: AssetFileMetadata;
-  expiresInSec: number;
+  status: 200 | 206;
+  contentLength: number;
+  contentRange?: string;
+  body: AsyncIterable<Uint8Array>;
+}
+
+/** A game file to index into the library (OPEND-6234). */
+export interface ShelfIndexFile {
+  path: string;
+  etag: string;
+  size: number;
+}
+
+/** The media extensions a game or attachment file must have to enter the library. */
+const INDEXABLE_MEDIA = /\.(png|jpe?g|webp|gif|avif|mp4|mov|m4v|webm|mkv|mp3|wav|m4a|aac|ogg|opus|flac)$/i;
+
+/** Parses one `bytes=start-end` / `bytes=start-` / `bytes=-suffix` range against `size`; null for a full read. */
+export function parseByteRange(header: string | undefined, size: number): { start: number; end: number } | null {
+  if (!header) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match || (!match[1] && !match[2])) return null;
+  let start: number;
+  let end: number;
+  if (!match[1]) {
+    const suffix = Number(match[2]);
+    if (suffix === 0) throw rangeNotSatisfiable(size);
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  }
+  if (start >= size || start > end) throw rangeNotSatisfiable(size);
+  return { start, end };
+}
+
+function rangeNotSatisfiable(size: number): CloudError {
+  return new CloudError('INVALID_ARGUMENT', 'Requested range is not satisfiable', {
+    status: 416,
+    details: { contentRange: `bytes */${size}` },
+  });
+}
+
+/**
+ * Reads the first piece before the response starts, so a file that is gone or unreadable becomes an error status
+ * instead of a 200 whose body breaks off.
+ */
+async function startedChunks(body: AsyncIterable<Uint8Array>): Promise<AsyncIterable<Uint8Array>> {
+  const iterator = body[Symbol.asyncIterator]();
+  const first = await iterator.next();
+  return {
+    async *[Symbol.asyncIterator]() {
+      try {
+        if (first.done) return;
+        yield first.value;
+        for (let next = await iterator.next(); !next.done; next = await iterator.next()) yield next.value;
+      } finally {
+        await iterator.return?.();
+      }
+    },
+  };
+}
+
+async function* nodeStreamChunks(stream: AsyncIterable<unknown>): AsyncIterable<Uint8Array> {
+  for await (const chunk of stream) yield chunk instanceof Uint8Array ? chunk : Buffer.from(String(chunk));
 }
 
 function sha256Json(value: unknown): string {
@@ -306,6 +381,34 @@ export function validatePublicImportUrl(raw: unknown): string {
 
 type LibraryVersionRow = typeof assetVersions.$inferSelect & { generationMode: string | null };
 
+/**
+ * Remembers deleted versions that point at Shelf files, so indexing does not bring a deleted game asset back until
+ * the game changes the file.
+ */
+async function recordShelfTombstones(
+  tx: Pick<Database, 'insert'>,
+  workspaceId: string,
+  rows: readonly { shelfProjectId: string | null; shelfPath: string | null; shelfEtag: string | null }[],
+): Promise<void> {
+  const deletedAt = new Date();
+  for (const row of rows) {
+    if (!row.shelfProjectId || !row.shelfPath || !row.shelfEtag) continue;
+    await tx
+      .insert(libraryShelfTombstones)
+      .values(asInsert(libraryShelfTombstones, {
+        workspaceId,
+        shelfProjectId: row.shelfProjectId,
+        shelfPath: row.shelfPath,
+        shelfEtag: row.shelfEtag,
+        deletedAt,
+      }))
+      .onConflictDoUpdate({
+        target: [libraryShelfTombstones.workspaceId, libraryShelfTombstones.shelfProjectId, libraryShelfTombstones.shelfPath],
+        set: asUpdate(libraryShelfTombstones, { shelfEtag: row.shelfEtag, deletedAt }),
+      });
+  }
+}
+
 function toAssetVersionDto(row: LibraryVersionRow, modality: AssetModality): AssetVersion {
   return {
     id: row.id,
@@ -314,6 +417,7 @@ function toAssetVersionDto(row: LibraryVersionRow, modality: AssetModality): Ass
     ...(modality === 'audio' ? { audioKind: classifyAudioKind(row.model ?? undefined, row.generationMode ?? undefined, row.source) } : {}),
     filename: row.filename,
     ...(row.displayName ? { name: row.displayName } : {}),
+    ...(row.sourceGameId ? { game: { id: row.sourceGameId, title: row.sourceGameTitle ?? row.sourceGameId } } : {}),
     mimeType: row.mimeType,
     bytes: Number(row.sizeBytes),
     sha256: row.sha256,
@@ -350,10 +454,6 @@ function toLibraryAssetDto(
   };
 }
 
-function contentDispositionFilename(filename: string): string {
-  const clean = filename.replace(/["\\\r\n]/g, '_').slice(0, 180) || 'asset';
-  return clean;
-}
 
 export class AssetLibraryService {
   private readonly db: Database;
@@ -361,7 +461,7 @@ export class AssetLibraryService {
   private readonly queues: Pick<QueueService, 'enqueueMediaIngest'>;
   private readonly eventBus?: Pick<RedisEventBus, 'publish'>;
   private readonly presignPutTtlSec: number;
-  private readonly presignGetTtlSec: number;
+  private readonly library: LibraryFileStore | null;
 
   constructor(deps: AssetLibraryServiceDeps) {
     this.db = deps.db;
@@ -369,7 +469,7 @@ export class AssetLibraryService {
     this.queues = deps.queues;
     this.eventBus = deps.eventBus;
     this.presignPutTtlSec = deps.presignPutTtlSec ?? DEFAULT_UPLOAD_TICKET_TTL_SEC;
-    this.presignGetTtlSec = deps.presignGetTtlSec ?? DEFAULT_PRESIGN_GET_TTL_SEC;
+    this.library = deps.library ?? null;
   }
 
   /**
@@ -1570,7 +1670,7 @@ export class AssetLibraryService {
     if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
       throw new CloudError('INVALID_ARGUMENT', 'Invalid asset pagination parameters', { status: 400 });
     }
-    if (input.source && input.source !== 'upload' && input.source !== 'generated') {
+    if (input.source && input.source !== 'upload' && input.source !== 'generated' && input.source !== 'game') {
       throw new CloudError('INVALID_ARGUMENT', 'Invalid source filter', { status: 400 });
     }
     if (input.audioKind !== undefined && !isAudioKind(input.audioKind)) {
@@ -1632,7 +1732,7 @@ export class AssetLibraryService {
           if (input.audioKind && current?.audioKind !== input.audioKind) return false;
         }
         if (needle) {
-          const haystack = `${asset.name} ${asset.versions.map((v) => `${v.prompt ?? ''} ${v.model ?? ''}`).join(' ')}`.toLowerCase();
+          const haystack = `${asset.name} ${asset.versions.map((v) => `${v.prompt ?? ''} ${v.model ?? ''} ${v.game?.title ?? ''}`).join(' ')}`.toLowerCase();
           if (!haystack.includes(needle)) return false;
         }
         return true;
@@ -1744,8 +1844,9 @@ export class AssetLibraryService {
 
   /**
    * Soft delete (move to trash) or hard delete an asset.
-   * Hard delete removes all `asset_versions` rows and decrements `workspace_blobs.ref_count`
-   * atomically in sorted `sha256` order via `applyWorkspaceBlobRefDeltas`.
+   * Hard delete removes all `asset_versions` rows. Versions still in the S3 blob store decrement
+   * `workspace_blobs.ref_count` atomically; files in the library's Shelf project are removed after the commit,
+   * while files of games and attachments stay where they are.
    */
   async deleteAsset(
     ctx: AuthContext,
@@ -1758,7 +1859,7 @@ export class AssetLibraryService {
       return { assetId, trashed: true };
     }
 
-    return this.db.transaction(async (tx) => {
+    const { result, removed } = await this.db.transaction(async (tx) => {
       const existing = await tx
         .select({ id: assets.id })
         .from(assets)
@@ -1771,7 +1872,15 @@ export class AssetLibraryService {
       }
 
       const versionRows = await tx
-        .select({ sha256: assetVersions.sha256 })
+        .select({
+          id: assetVersions.id,
+          sha256: assetVersions.sha256,
+          sizeBytes: assetVersions.sizeBytes,
+          shelfProjectId: assetVersions.shelfProjectId,
+          shelfPath: assetVersions.shelfPath,
+          shelfRevision: assetVersions.shelfRevision,
+          shelfEtag: assetVersions.shelfEtag,
+        })
         .from(assetVersions)
         .where(and(eq(assetVersions.assetId, assetId), eq(assetVersions.workspaceId, ctx.workspaceId)));
 
@@ -1780,21 +1889,39 @@ export class AssetLibraryService {
         .delete(assets)
         .where(and(eq(assets.id, assetId), eq(assets.workspaceId, ctx.workspaceId)));
 
-      if (versionRows.length > 0) {
+      await recordShelfTombstones(tx, ctx.workspaceId, versionRows);
+      const legacy = versionRows.filter((row) => !versionLocation(row));
+      if (legacy.length > 0) {
         await applyWorkspaceBlobRefDeltas(
           tx,
           ctx.workspaceId,
-          versionRows.map((row) => ({ sha256: row.sha256, delta: -1 })),
+          legacy.map((row) => ({ sha256: row.sha256, delta: -1 })),
         );
       }
 
-      return { assetId, deleted: true, decrementedBlobs: versionRows.length };
+      return {
+        result: { assetId, deleted: true, decrementedBlobs: legacy.length },
+        removed: versionRows.filter((row) => versionLocation(row)),
+      };
     });
+    for (const row of removed) await this.removeLibraryFile(ctx.workspaceId, row);
+    return result;
+  }
+
+  /** Removes a deleted version's file from the library project; a failure only leaves an unreferenced file. */
+  private async removeLibraryFile(
+    workspaceId: string,
+    row: { id: string; shelfProjectId: string | null; shelfPath: string | null },
+  ): Promise<void> {
+    if (!this.library || !row.shelfProjectId || !row.shelfPath) return;
+    await this.library
+      .remove(workspaceId, { projectId: row.shelfProjectId, path: row.shelfPath }, row.id)
+      .catch(() => {});
   }
 
   /**
-   * Hard-delete a single version from an asset and decrement its CAS `workspace_blobs.ref_count`
-   * atomically via `src/db/cas.ts`.
+   * Hard-delete a single version from an asset. A version still in the S3 blob store decrements its CAS
+   * `workspace_blobs.ref_count` atomically via `src/db/cas.ts`; a library file in Shelf is removed after the commit.
    */
   async deleteAssetVersion(
     ctx: AuthContext,
@@ -1804,7 +1931,7 @@ export class AssetLibraryService {
     requireUuid(assetId, 'assetId', 'ASSET_NOT_FOUND');
     requireUuid(versionId, 'versionId', 'ASSET_NOT_FOUND');
 
-    return this.db.transaction(async (tx) => {
+    const { result, removed } = await this.db.transaction(async (tx) => {
       const assetRows = await tx
         .select()
         .from(assets)
@@ -1847,15 +1974,17 @@ export class AssetLibraryService {
         }
       }
 
-      await applyWorkspaceBlobRefDeltas(tx, ctx.workspaceId, [{ sha256: target.sha256, delta: -1 }]);
+      const inShelf = Boolean(versionLocation(target));
+      await recordShelfTombstones(tx, ctx.workspaceId, [target]);
+      if (!inShelf) await applyWorkspaceBlobRefDeltas(tx, ctx.workspaceId, [{ sha256: target.sha256, delta: -1 }]);
 
       return {
-        assetId,
-        versionId,
-        deleted: true,
-        remainingVersions: remaining.length,
+        result: { assetId, versionId, deleted: true, remainingVersions: remaining.length },
+        removed: inShelf ? target : null,
       };
     });
+    if (removed) await this.removeLibraryFile(ctx.workspaceId, removed);
+    return result;
   }
 
   /**
@@ -1863,7 +1992,7 @@ export class AssetLibraryService {
    * without signing or redirecting to S3).
    */
   async getAssetVersionMetadata(
-    ctx: AuthContext,
+    ctx: Pick<AuthContext, 'workspaceId'>,
     reference: AssetReference,
     options: { allowTrash?: boolean } = {},
   ): Promise<AssetFileMetadata> {
@@ -1879,6 +2008,10 @@ export class AssetLibraryService {
         mimeType: assetVersions.mimeType,
         sizeBytes: assetVersions.sizeBytes,
         sha256: assetVersions.sha256,
+        shelfProjectId: assetVersions.shelfProjectId,
+        shelfPath: assetVersions.shelfPath,
+        shelfRevision: assetVersions.shelfRevision,
+        shelfEtag: assetVersions.shelfEtag,
         blobMetadata: workspaceBlobs.metadata,
       })
       .from(assetVersions)
@@ -1912,6 +2045,7 @@ export class AssetLibraryService {
 
     const s3Key = workspaceBlobKey(ctx.workspaceId, row.sha256);
     assertTenantScopedKey(ctx.workspaceId, s3Key);
+    const location = versionLocation(row);
 
     return {
       assetId: row.assetId,
@@ -1923,84 +2057,104 @@ export class AssetLibraryService {
       etag: `"sha256:${row.sha256}"`,
       s3Key,
       metadata: row.blobMetadata ?? null,
+      ...(location ? { location } : {}),
     };
   }
 
-  /** Mint a short-lived Presigned GET URL for an asset version (`302` download, inline media, or CORS video frame extraction). */
-  async presignAssetVersionGet(
-    ctx: AuthContext,
+  /**
+   * A version's file in Shelf, for handing it to an Agent turn, which reads library files from Shelf only. A version
+   * still in the S3 blob store is moved to Shelf first.
+   */
+  async getAssetVersionShelfFile(
+    ctx: Pick<AuthContext, 'workspaceId'>,
     reference: AssetReference,
-    options: {
-      download?: boolean;
-      frame?: boolean;
-      bypassCacheWindow?: boolean;
-      allowTrash?: boolean;
-      expiresInSec?: number;
-    } = {},
-  ): Promise<PresignedAssetUrlResult> {
-    const metadata = await this.getAssetVersionMetadata(ctx, reference, {
-      allowTrash: options.allowTrash ?? true,
-    });
-    const expiresInSec = options.expiresInSec ?? this.presignGetTtlSec;
-    const isVideoFrame = Boolean(options.frame && !options.download && metadata.mimeType.startsWith('video/'));
-    // Use bare RFC 6266 `inline` (without filename) for CORS video frame extraction (`?frame=1`)
-    // so its presigned S3 URL has a distinct browser HTTP cache key from:
-    // - non-CORS inline `<video>` playback (`inline; filename="..."`),
-    // - downloads (`attachment; filename="..."`), and
-    // - project preview routes (`preview.ts`), which omit ResponseContentDisposition altogether.
-    const disposition = options.download
-      ? `attachment; filename="${contentDispositionFilename(metadata.filename)}"`
-      : isVideoFrame
-        ? 'inline'
-        : `inline; filename="${contentDispositionFilename(metadata.filename)}"`;
-    const bypassCacheWindow = isVideoFrame && Boolean(options.bypassCacheWindow);
-
-    const url = await this.storage.presignGet(metadata.s3Key, {
-      expiresInSec,
-      responseContentType: metadata.mimeType,
-      responseContentDisposition: disposition,
-      ...(bypassCacheWindow ? { cacheWindowSec: 0 } : {}),
-    });
-    return { url, metadata, expiresInSec };
+  ): Promise<Awaited<ReturnType<AssetLibraryService['getAssetVersionMetadata']>> & { location: LibraryFileLocation }> {
+    const metadata = await this.getAssetVersionMetadata(ctx, reference);
+    if (metadata.location) return { ...metadata, location: metadata.location };
+    if (!this.library) {
+      throw new CloudError('SERVICE_UNAVAILABLE', 'Library files are temporarily unavailable', { status: 503 });
+    }
+    const [row] = await this.db
+      .select(movableVersionColumns)
+      .from(assetVersions)
+      .where(and(eq(assetVersions.id, metadata.versionId), eq(assetVersions.workspaceId, ctx.workspaceId)))
+      .limit(1);
+    const moved = row ? await moveVersionToShelf({ db: this.db, storage: this.storage, library: this.library }, row) : { status: 'gone' as const };
+    if (moved.status === 'gone') throw new CloudError('ASSET_VERSION_UNAVAILABLE', 'Asset version not found', { status: 404 });
+    return { ...metadata, location: moved.location };
   }
 
   /**
-   * Resolve thumbnail S3 metadata or Presigned GET URL for an asset version.
-   * Falls back to original image blob when thumbnail is not yet generated.
+   * Opens an asset version's file for the api to send. The caller's workspace access is checked on every call
+   * (no presigned URL outlives it); the bytes come from Shelf, in pieces, or from the S3 blob store for versions
+   * that have not moved yet. `range` is a request `Range` header value. Reading a version that is still in S3
+   * queues its move to Shelf unless `moveToShelf` is false (the thumbnail fallback, so browsing moves nothing).
    */
-  async resolveAssetThumbnail(
+  async openAssetVersionFile(
     ctx: AuthContext,
     reference: AssetReference,
-    options: { spec?: string; width?: number; enqueueOnMiss?: boolean; expiresInSec?: number; skipPresign?: boolean } = {},
+    options: { range?: string; allowTrash?: boolean; moveToShelf?: boolean } = {},
+  ): Promise<OpenedAssetFile> {
+    const metadata = await this.getAssetVersionMetadata(ctx, reference, {
+      allowTrash: options.allowTrash ?? true,
+    });
+    const range = parseByteRange(options.range, metadata.sizeBytes);
+    const contentLength = range ? range.end - range.start + 1 : metadata.sizeBytes;
+    const contentRange = range ? `bytes ${range.start}-${range.end}/${metadata.sizeBytes}` : undefined;
+    let body: AsyncIterable<Uint8Array>;
+    if (metadata.location) {
+      if (!this.library) {
+        throw new CloudError('SERVICE_UNAVAILABLE', 'Library files are temporarily unavailable', { status: 503 });
+      }
+      body = await startedChunks(this.library.read(metadata.location, range ?? undefined));
+    } else {
+      const object = await this.storage
+        .getObjectStream(metadata.s3Key, range ? `bytes=${range.start}-${range.end}` : undefined)
+        .catch(() => {
+          throw libraryFileGone();
+        });
+      body = nodeStreamChunks(object.stream);
+      // A version from before the Shelf library is served from S3 this time and moved in the background.
+      if (this.library && options.moveToShelf !== false) {
+        await this.queues
+          .enqueueMediaIngest('library_move', { workspaceId: ctx.workspaceId, versionId: metadata.versionId })
+          .catch(() => {});
+      }
+    }
+    return { metadata, status: range ? 206 : 200, contentLength, ...(contentRange ? { contentRange } : {}), body };
+  }
+
+  /**
+   * Opens a version's thumbnail from S3 after the caller's access is checked. Until it is generated, an image
+   * falls back to its original file and a thumbnail job is queued.
+   */
+  async openAssetThumbnail(
+    ctx: AuthContext,
+    reference: AssetReference,
+    options: { spec?: string; width?: number; enqueueOnMiss?: boolean; headOnly?: boolean } = {},
   ): Promise<{
-    url: string;
     contentType: string;
     contentLength: number;
     etag: string;
     cached: boolean;
-    expiresInSec: number;
+    body?: AsyncIterable<Uint8Array>;
   }> {
     const spec = options.spec ?? 'w320';
     const metadata = await this.getAssetVersionMetadata(ctx, reference, { allowTrash: true });
     const thumbKey = thumbnailKey(ctx.workspaceId, metadata.sha256, spec);
     assertTenantScopedKey(ctx.workspaceId, thumbKey);
-    const expiresInSec = options.expiresInSec ?? this.presignGetTtlSec;
 
     const thumbHead = await this.storage.headObject(thumbKey);
     if (thumbHead && thumbHead.contentLength > 0) {
-      const url = options.skipPresign
-        ? ''
-        : await this.storage.presignGet(thumbKey, {
-            expiresInSec,
-            responseContentType: thumbHead.contentType ?? 'image/jpeg',
-          });
+      const body = options.headOnly
+        ? undefined
+        : nodeStreamChunks((await this.storage.getObjectStream(thumbKey)).stream);
       return {
-        url,
         contentType: thumbHead.contentType ?? 'image/jpeg',
         contentLength: thumbHead.contentLength,
         etag: thumbHead.etag ?? metadata.etag,
         cached: true,
-        expiresInSec,
+        ...(body ? { body } : {}),
       };
     }
 
@@ -2012,24 +2166,21 @@ export class AssetLibraryService {
           sha256: metadata.sha256,
           spec,
           width: options.width ?? 320,
+          ...(metadata.location ? { location: metadata.location } : {}),
         })
         .catch(() => {});
     }
 
     if (metadata.mimeType.startsWith('image/')) {
-      const url = options.skipPresign
-        ? ''
-        : await this.storage.presignGet(metadata.s3Key, {
-            expiresInSec,
-            responseContentType: metadata.mimeType,
-          });
+      const body = options.headOnly
+        ? undefined
+        : (await this.openAssetVersionFile(ctx, reference, { allowTrash: true, moveToShelf: false })).body;
       return {
-        url,
         contentType: metadata.mimeType,
         contentLength: metadata.sizeBytes,
         etag: metadata.etag,
         cached: false,
-        expiresInSec,
+        ...(body ? { body } : {}),
       };
     }
 
@@ -2037,6 +2188,58 @@ export class AssetLibraryService {
       status: 404,
       details: { spec, assetId: reference.assetId, versionId: reference.versionId },
     });
+  }
+
+  /**
+   * Queues the media files of a Shelf project for the library (OPEND-6234): a game's files after an Agent turn, or a
+   * conversation upload in the attachments project. Files whose recorded etag is unchanged are skipped here; each
+   * `shelf_index` job is keyed by the file content, so repeating a call queues nothing new. The caller has already
+   * checked that the project belongs to `workspaceId`.
+   */
+  async indexShelfFiles(input: {
+    workspaceId: string;
+    projectId: string;
+    revision: string;
+    files: readonly ShelfIndexFile[];
+    source: 'game' | 'upload';
+    game?: { id: string; title: string };
+  }): Promise<{ queued: number }> {
+    const media = input.files.filter((file) => INDEXABLE_MEDIA.test(file.path) && file.size > 0 && file.size <= MAX_ASSET_BYTES);
+    if (media.length === 0) return { queued: 0 };
+    const known = await this.db
+      .select({ path: assetVersions.shelfPath, etag: assetVersions.shelfEtag, createdAt: assetVersions.createdAt })
+      .from(assetVersions)
+      .where(
+        and(
+          eq(assetVersions.workspaceId, input.workspaceId),
+          eq(assetVersions.shelfProjectId, input.projectId),
+          inArray(assetVersions.shelfPath, media.map((file) => file.path)),
+        ),
+      );
+    // Compare with each path's latest version only, as the job does: a file reverted to content indexed earlier
+    // is a change and becomes the current version again.
+    const latest = new Map<string, { etag: string | null; createdAt: Date }>();
+    for (const row of known) {
+      if (!row.path) continue;
+      const seen = latest.get(row.path);
+      if (!seen || row.createdAt > seen.createdAt) latest.set(row.path, { etag: row.etag, createdAt: row.createdAt });
+    }
+    let queued = 0;
+    for (const file of media) {
+      if (latest.get(file.path)?.etag === file.etag) continue;
+      await this.queues.enqueueMediaIngest('shelf_index', {
+        workspaceId: input.workspaceId,
+        projectId: input.projectId,
+        revision: input.revision,
+        path: file.path,
+        etag: file.etag,
+        size: file.size,
+        source: input.source,
+        ...(input.game ? { gameId: input.game.id.slice(0, 128), gameTitle: input.game.title.slice(0, 200) || input.game.id.slice(0, 128) } : {}),
+      });
+      queued += 1;
+    }
+    return { queued };
   }
 
   /** Helper query verifying workspace has active non-trashed asset versions for references. */

@@ -1,58 +1,41 @@
 import { MAX_ASSET_BYTES } from "../../../shared/asset-limits";
 import { computeFileSha256 } from "../utils/streamingSha256";
 import { studioApiFetch, studioProjectUrl } from "../utils/studioApiFetch";
+import {
+  MULTIPART_DEFAULT_PART_BYTES,
+  MULTIPART_THRESHOLD_BYTES,
+  UPLOAD_COMMIT_MAX_WAIT_MS,
+  abortUploadTicket,
+  confirmUploadTicket,
+  inferUploadMimeType,
+  pollUploadConfirmation,
+  requestUploadTicket,
+  uploadMultipartPartsResumable,
+  uploadSingleToTicket,
+  type CloudFileUploadProgress,
+  type ConfirmUploadPayload,
+  type MultipartPartsPayload,
+  type PresignedTicketPayload,
+} from "./cloudDirectUpload";
+
+export {
+  MULTIPART_DEFAULT_PART_BYTES,
+  MULTIPART_THRESHOLD_BYTES,
+  inferUploadMimeType,
+  type CloudFileUploadProgress,
+} from "./cloudDirectUpload";
 
 /** Binary media & font extensions that MUST use S3 Presigned PUT / Multipart direct upload in cloud-diskless mode. */
 const CLOUD_DIRECT_UPLOAD_EXT =
   /\.(?:mp4|mov|webm|m4v|mkv|avi|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|gif|avif|woff2|woff|ttf|otf|ttc)$/i;
 
-/** Files >= 50 MiB automatically switch from single Presigned PUT to resumable S3 Multipart Upload. */
-export const MULTIPART_THRESHOLD_BYTES = 50 * 1024 * 1024;
-export const MULTIPART_DEFAULT_PART_BYTES = 8 * 1024 * 1024;
-const MULTIPART_PART_CONCURRENCY = 3;
-const MULTIPART_PART_MAX_RETRIES = 3;
 const MULTIPART_STORAGE_PREFIX = "om:multipart:v1:";
-
-const EXT_TO_MIME: Readonly<Record<string, string>> = {
-  mp4: "video/mp4",
-  mov: "video/quicktime",
-  webm: "video/webm",
-  m4v: "video/x-m4v",
-  mkv: "video/x-matroska",
-  avi: "video/x-msvideo",
-  mp3: "audio/mpeg",
-  wav: "audio/wav",
-  m4a: "audio/mp4",
-  aac: "audio/aac",
-  ogg: "audio/ogg",
-  flac: "audio/flac",
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-  gif: "image/gif",
-  avif: "image/avif",
-  woff2: "font/woff2",
-  woff: "font/woff",
-  ttf: "font/ttf",
-  otf: "font/otf",
-  ttc: "font/collection",
-};
 
 export function isCloudDirectUploadFile(file: File): boolean {
   if (CLOUD_DIRECT_UPLOAD_EXT.test(file.name)) return true;
   const mime = (file.type || "").toLowerCase();
   if (mime === "image/svg+xml") return false;
   return mime.startsWith("video/") || mime.startsWith("audio/") || mime.startsWith("image/") || mime.startsWith("font/");
-}
-
-export function inferUploadMimeType(file: File): string {
-  const raw = (file.type || "").trim().toLowerCase().split(";")[0];
-  if (raw && /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+_-]{0,100}$/.test(raw)) {
-    return raw;
-  }
-  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
-  return EXT_TO_MIME[ext] ?? "application/octet-stream";
 }
 
 export function buildProjectUploadTargetPath(
@@ -76,12 +59,6 @@ export function buildProjectUploadTargetPath(
   return cleanedDir ? `${cleanedDir}/${stem}-${Date.now()}${ext}` : `${stem}-${Date.now()}${ext}`;
 }
 
-export interface CloudFileUploadProgress {
-  phase: "uploading" | "processing";
-  progress: number;
-  stage?: string;
-}
-
 export interface CloudFileUploadResult {
   status: "imported" | "failed" | "unknown";
   path?: string;
@@ -91,49 +68,6 @@ export interface CloudFileUploadResult {
   reason?: string;
   diagnostic?: string;
   category?: "too_large" | "unreadable" | "other";
-}
-
-interface PresignedTicketPayload {
-  uploadId?: string;
-  ticketId?: string;
-  uploadUrl?: string;
-  method?: string;
-  headers?: Record<string, string>;
-  expiresAt?: string;
-  mode?: "single" | "multipart";
-  partSize?: number;
-  totalParts?: number;
-  instantCommitted?: boolean;
-  projectPath?: string;
-  sha256?: string;
-  error?: string;
-  code?: string;
-  applied?: boolean;
-}
-
-interface MultipartPartsPayload {
-  uploadId?: string;
-  partSize?: number;
-  totalParts?: number;
-  expiresAt?: string;
-  uploadedParts?: Array<{ partNumber: number; etag: string; size?: number }>;
-  urls?: Array<{ partNumber: number; uploadUrl: string; sizeBytes: number }>;
-  error?: string;
-}
-
-interface ConfirmUploadPayload {
-  uploadId?: string;
-  jobId?: string | null;
-  state?: string;
-  replayed?: boolean;
-  error?: string;
-  code?: string;
-  applied?: boolean;
-  result?: {
-    projectPath?: string;
-    sha256?: string;
-    error?: string;
-  } | null;
 }
 
 interface SavedMultipartSession {
@@ -191,287 +125,6 @@ function clearSavedMultipartSession(key: string): void {
   }
 }
 
-function putBlobWithProgress(
-  uploadUrl: string,
-  method: string,
-  contentType: string | undefined,
-  body: Blob,
-  onLoadedBytes?: (loaded: number) => void,
-  signal?: AbortSignal,
-): Promise<{ ok: boolean; status: number; etag: string | null }> {
-  if (typeof XMLHttpRequest === "undefined") {
-    return fetch(uploadUrl, {
-      method,
-      headers: contentType ? { "Content-Type": contentType } : undefined,
-      body,
-      signal,
-    }).then((res) => {
-      if (res.ok) onLoadedBytes?.(body.size);
-      return { ok: res.ok, status: res.status, etag: res.headers.get("etag") };
-    });
-  }
-
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    const onAbort = () => {
-      xhr.abort();
-      reject(new DOMException("Aborted", "AbortError"));
-    };
-    if (signal?.aborted) {
-      reject(new DOMException("Aborted", "AbortError"));
-      return;
-    }
-    signal?.addEventListener("abort", onAbort, { once: true });
-
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && event.total > 0) {
-        onLoadedBytes?.(Math.min(body.size, event.loaded));
-      }
-    };
-    xhr.onload = () => {
-      signal?.removeEventListener("abort", onAbort);
-      const ok = xhr.status >= 200 && xhr.status < 300;
-      if (ok) onLoadedBytes?.(body.size);
-      resolve({ ok, status: xhr.status, etag: xhr.getResponseHeader("ETag") });
-    };
-    xhr.onerror = () => {
-      signal?.removeEventListener("abort", onAbort);
-      reject(new TypeError("Direct storage upload network error"));
-    };
-    xhr.ontimeout = () => {
-      signal?.removeEventListener("abort", onAbort);
-      reject(new Error("Direct storage upload timed out"));
-    };
-
-    xhr.open(method || "PUT", uploadUrl, true);
-    if (contentType) {
-      xhr.setRequestHeader("Content-Type", contentType);
-    }
-    xhr.send(body);
-  });
-}
-
-async function uploadMultipartPartsResumable(params: {
-  uploadId: string;
-  file: File;
-  partSize: number;
-  totalParts: number;
-  initialPartsPayload?: MultipartPartsPayload;
-  onProgress?: (update: CloudFileUploadProgress) => void;
-  signal?: AbortSignal;
-}): Promise<{ ok: true; parts: Array<{ partNumber: number; etag: string }>; resumed: boolean } | { ok: false; reason: string; diagnostic: string; category?: "too_large" | "other" }> {
-  const { uploadId, file, partSize, totalParts, onProgress, signal } = params;
-  const completedParts = new Map<number, { etag: string; size: number }>();
-  const inFlightBytes = new Map<number, number>();
-  let resumed = false;
-
-  const reportAggregateProgress = () => {
-    let loaded = 0;
-    for (const part of completedParts.values()) loaded += part.size;
-    for (const bytes of inFlightBytes.values()) loaded += bytes;
-    const pct = file.size > 0 ? Math.max(0, Math.min(100, Math.round((loaded / file.size) * 100))) : 100;
-    onProgress?.({ phase: "uploading", progress: pct, stage: "uploading_parts" });
-  };
-
-  const fetchBatch = async (partNumbers?: number[]): Promise<MultipartPartsPayload> => {
-    const res = await studioApiFetch(`/motion-api/assets/uploads/${encodeURIComponent(uploadId)}/parts`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(partNumbers ? { partNumbers } : {}),
-      signal,
-    });
-    const data = (await res.json().catch(() => ({}))) as MultipartPartsPayload;
-    if (!res.ok) {
-      throw new Error(data.error || `Multipart part signing failed (${res.status})`);
-    }
-    return data;
-  };
-
-  let batch: MultipartPartsPayload;
-  try {
-    batch = params.initialPartsPayload ?? (await fetchBatch());
-  } catch (error) {
-    return {
-      ok: false,
-      reason: "Could not prepare multipart upload chunks. Try again.",
-      diagnostic: error instanceof Error ? error.message : "Failed to list/sign multipart parts",
-    };
-  }
-
-  for (const existing of batch.uploadedParts ?? []) {
-    if (existing.partNumber >= 1 && existing.partNumber <= totalParts && existing.etag) {
-      const start = (existing.partNumber - 1) * partSize;
-      const expectedSize = Math.min(partSize, Math.max(1, file.size - start));
-      completedParts.set(existing.partNumber, {
-        etag: existing.etag,
-        size: existing.size ?? expectedSize,
-      });
-    }
-  }
-  if (completedParts.size > 0) {
-    resumed = true;
-    reportAggregateProgress();
-  }
-
-  // Upload all missing parts in signed batches with bounded concurrency and per-part retries.
-  let signedUrls = new Map<number, { uploadUrl: string; sizeBytes: number }>();
-  for (const u of batch.urls ?? []) {
-    signedUrls.set(u.partNumber, { uploadUrl: u.uploadUrl, sizeBytes: u.sizeBytes });
-  }
-
-  for (;;) {
-    if (signal?.aborted) {
-      return { ok: false, reason: "Upload cancelled.", diagnostic: "Aborted" };
-    }
-    const missing: number[] = [];
-    for (let n = 1; n <= totalParts; n += 1) {
-      if (!completedParts.has(n)) missing.push(n);
-    }
-    if (missing.length === 0) break;
-
-    const batchTargets = missing.slice(0, 32);
-    const needSigning = batchTargets.filter((n) => !signedUrls.has(n));
-    if (needSigning.length > 0) {
-      try {
-        const nextBatch = await fetchBatch(batchTargets);
-        signedUrls = new Map();
-        for (const u of nextBatch.urls ?? []) {
-          signedUrls.set(u.partNumber, { uploadUrl: u.uploadUrl, sizeBytes: u.sizeBytes });
-        }
-      } catch (error) {
-        return {
-          ok: false,
-          reason: "Could not sign upload parts. Try again.",
-          diagnostic: error instanceof Error ? error.message : "Part sign failed",
-        };
-      }
-    }
-
-    let cursor = 0;
-    const errorRef: { current: { reason: string; diagnostic: string; category?: "too_large" | "other" } | null } = {
-      current: null,
-    };
-
-    const runPartWorker = async () => {
-      for (;;) {
-        if (errorRef.current || signal?.aborted) return;
-        const idx = cursor;
-        cursor += 1;
-        if (idx >= batchTargets.length) return;
-        const partNumber = batchTargets[idx];
-        const signed = signedUrls.get(partNumber);
-        if (!signed) {
-          errorRef.current = {
-            reason: "Missing presigned URL for upload chunk.",
-            diagnostic: `No presigned URL for part ${partNumber}`,
-          };
-          return;
-        }
-
-        const start = (partNumber - 1) * partSize;
-        const end = Math.min(file.size, start + partSize);
-        const chunkBlob = file.slice(start, end);
-
-        let uploaded = false;
-        let lastErr = "";
-        for (let attempt = 0; attempt < MULTIPART_PART_MAX_RETRIES; attempt += 1) {
-          if (signal?.aborted) return;
-          try {
-            const putOutcome = await putBlobWithProgress(
-              signed.uploadUrl,
-              "PUT",
-              undefined,
-              chunkBlob,
-              (loaded) => {
-                inFlightBytes.set(partNumber, loaded);
-                reportAggregateProgress();
-              },
-              signal,
-            );
-            inFlightBytes.delete(partNumber);
-            if (putOutcome.ok && putOutcome.etag) {
-              completedParts.set(partNumber, { etag: putOutcome.etag, size: chunkBlob.size });
-              reportAggregateProgress();
-              uploaded = true;
-              break;
-            }
-            if (putOutcome.status === 413) {
-              errorRef.current = {
-                reason: "Upload rejected: payload too large. Choose smaller files.",
-                diagnostic: `Multipart part ${partNumber} HTTP 413`,
-                category: "too_large",
-              };
-              return;
-            }
-            lastErr = putOutcome.ok
-              ? `Part ${partNumber} missing ETag response header (check bucket CORS ExposeHeaders)`
-              : `Part ${partNumber} HTTP ${putOutcome.status}`;
-          } catch (error) {
-            inFlightBytes.delete(partNumber);
-            if (error instanceof DOMException && error.name === "AbortError") return;
-            lastErr = error instanceof Error ? error.message : `Part ${partNumber} network error`;
-          }
-
-          if (attempt + 1 < MULTIPART_PART_MAX_RETRIES) {
-            const backoffMs = 400 * Math.pow(2, attempt);
-            await new Promise<void>((resolve) => window.setTimeout(resolve, backoffMs));
-          }
-        }
-
-        if (!uploaded && !signal?.aborted) {
-          errorRef.current = {
-            reason: "Upload to storage was interrupted. Re-select the same file to resume.",
-            diagnostic: lastErr || `Part ${partNumber} failed after retries`,
-          };
-          return;
-        }
-      }
-    };
-
-    await Promise.all(
-      Array.from({ length: Math.min(MULTIPART_PART_CONCURRENCY, batchTargets.length) }, () => runPartWorker()),
-    );
-    if (errorRef.current) {
-      return { ok: false, ...errorRef.current };
-    }
-    signedUrls.clear();
-  }
-
-  const orderedParts = Array.from(completedParts.entries())
-    .sort((a, b) => a[0] - b[0])
-    .map(([partNumber, info]) => ({ partNumber, etag: info.etag }));
-
-  // Assemble uploaded parts on S3 before invoking standard /confirm.
-  try {
-    const completeRes = await studioApiFetch(
-      `/motion-api/assets/uploads/${encodeURIComponent(uploadId)}/complete-multipart`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ parts: orderedParts }),
-        signal,
-      },
-    );
-    const completeData = (await completeRes.json().catch(() => ({}))) as { error?: string };
-    if (!completeRes.ok) {
-      return {
-        ok: false,
-        reason: completeData.error || "Failed to finalize multipart upload. Try again.",
-        diagnostic: `Complete multipart HTTP ${completeRes.status}${completeData.error ? `: ${completeData.error}` : ""}`,
-      };
-    }
-  } catch (error) {
-    return {
-      ok: false,
-      reason: "Connection dropped while finalizing upload. Re-select the file to resume.",
-      diagnostic: error instanceof Error ? error.message : "Complete multipart error",
-    };
-  }
-
-  onProgress?.({ phase: "uploading", progress: 100 });
-  return { ok: true, parts: orderedParts, resumed };
-}
-
 async function waitForMediaCommitJob(
   projectId: string,
   uploadId: string,
@@ -481,7 +134,7 @@ async function waitForMediaCommitJob(
   onProgress?: (update: CloudFileUploadProgress) => void,
   signal?: AbortSignal,
 ): Promise<{ state: "completed" | "failed" | "timeout"; projectPath?: string; sha256?: string; error?: string }> {
-  const maxWaitMs = 300_000;
+  const maxWaitMs = UPLOAD_COMMIT_MAX_WAIT_MS;
   const deadline = Date.now() + maxWaitMs;
 
   if (jobId && typeof EventSource !== "undefined") {
@@ -556,43 +209,34 @@ async function waitForMediaCommitJob(
     }
   }
 
-  let delayMs = 400;
-  while (Date.now() < deadline) {
-    if (signal?.aborted) {
+  const poll = await pollUploadConfirmation({
+    uploadId,
+    body: { name: fileName, requestId },
+    deadline,
+    signal,
+  });
+  switch (poll.state) {
+    case "cancelled":
       return { state: "failed", error: "Upload cancelled" };
-    }
-    await new Promise<void>((resolve) => window.setTimeout(resolve, delayMs));
-    delayMs = Math.min(2000, Math.round(delayMs * 1.4));
-
-    const pollRes = await studioApiFetch(`/motion-api/assets/uploads/${encodeURIComponent(uploadId)}/confirm`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: fileName, requestId }),
-      signal,
-    });
-    const pollData = (await pollRes.json().catch(() => ({}))) as ConfirmUploadPayload;
-    if (!pollRes.ok) {
+    case "error":
       return {
         state: "failed",
-        error: typeof pollData.error === "string" ? pollData.error : `Confirm failed (${pollRes.status})`,
+        error: typeof poll.data.error === "string" ? poll.data.error : `Confirm failed (${poll.status})`,
       };
-    }
-    if (pollData.state === "committed") {
+    case "committed":
       return {
         state: "completed",
-        projectPath: pollData.result?.projectPath,
-        sha256: pollData.result?.sha256,
+        projectPath: poll.data.result?.projectPath,
+        sha256: poll.data.result?.sha256,
       };
-    }
-    if (pollData.state === "failed") {
+    case "failed":
       return {
         state: "failed",
-        error: pollData.result?.error || pollData.error || "Upload processing failed",
+        error: poll.data.result?.error || poll.data.error || "Upload processing failed",
       };
-    }
+    default:
+      return { state: "timeout" };
   }
-
-  return { state: "timeout" };
 }
 
 /**
@@ -692,12 +336,10 @@ export async function uploadCloudProjectFile(params: {
   let ticketData: PresignedTicketPayload = {};
   if (!uploadId) {
     // Step 1b: Mint upload ticket (with same-workspace instant commit & optional multipart mode).
-    let ticketRes: Response;
+    let ticketRes: Awaited<ReturnType<typeof requestUploadTicket>>;
     try {
-      ticketRes = await studioApiFetch("/motion-api/assets/uploads/tickets", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      ticketRes = await requestUploadTicket(
+        {
           purpose: "project_asset",
           targetProjectId: projectId,
           targetPath,
@@ -707,9 +349,9 @@ export async function uploadCloudProjectFile(params: {
           ...(expectedSha256 ? { expectedSha256, allowInstantCommit: true } : {}),
           ...(shouldUseMultipart ? { multipart: true, partSize: MULTIPART_DEFAULT_PART_BYTES } : {}),
           requestId,
-        }),
+        },
         signal,
-      });
+      );
     } catch (error) {
       return {
         status: "failed",
@@ -719,7 +361,7 @@ export async function uploadCloudProjectFile(params: {
       };
     }
 
-    ticketData = (await ticketRes.json().catch(() => ({}))) as PresignedTicketPayload;
+    ticketData = ticketRes.data;
     if (!ticketRes.ok) {
       if (ticketRes.status === 413) {
         return {
@@ -787,9 +429,7 @@ export async function uploadCloudProjectFile(params: {
     if (!mpOutcome.ok) {
       if (signal?.aborted) {
         clearSavedMultipartSession(storageKey);
-        void studioApiFetch(`/motion-api/assets/uploads/${encodeURIComponent(uploadId)}`, {
-          method: "DELETE",
-        }).catch(() => {});
+        abortUploadTicket(uploadId);
       }
       return {
         status: "failed",
@@ -801,61 +441,30 @@ export async function uploadCloudProjectFile(params: {
     resumed = mpOutcome.resumed;
     clearSavedMultipartSession(storageKey);
   } else {
-    const signedContentType =
-      ticketData.headers?.["Content-Type"] ?? ticketData.headers?.["content-type"] ?? mimeType;
-    onProgress?.({ phase: "uploading", progress: 0 });
-    try {
-      const putOutcome = await putBlobWithProgress(
-        ticketData.uploadUrl!,
-        ticketData.method || "PUT",
-        signedContentType,
-        file,
-        (loaded) => {
-          const pct = file.size > 0 ? Math.max(0, Math.min(100, Math.round((loaded / file.size) * 100))) : 100;
-          onProgress?.({ phase: "uploading", progress: pct });
-        },
-        signal,
-      );
-      if (!putOutcome.ok) {
-        if (putOutcome.status === 413) {
-          return {
-            status: "failed",
-            reason: "Upload rejected: payload too large. Choose smaller files.",
-            diagnostic: "Direct storage PUT HTTP 413",
-            category: "too_large",
-          };
-        }
-        return {
-          status: "failed",
-          reason: "Upload to storage failed before adding the file. Choose the file again.",
-          diagnostic: `Direct storage PUT HTTP ${putOutcome.status}`,
-          category: "other",
-        };
-      }
-    } catch (error) {
+    const putOutcome = await uploadSingleToTicket({ ticket: ticketData, file, mimeType, onProgress, signal });
+    if (!putOutcome.ok) {
       return {
         status: "failed",
-        reason: "Upload to storage was interrupted before adding the file. Try again.",
-        diagnostic: error instanceof Error ? `${error.name}: ${error.message}` : "Direct PUT error",
-        category: "other",
+        reason: putOutcome.reason,
+        diagnostic: putOutcome.diagnostic,
+        category: putOutcome.category ?? "other",
       };
     }
   }
 
   // Step 3: Confirm upload & wait for worker-media CAS + PG commit.
   onProgress?.({ phase: "processing", progress: 10, stage: "probing" });
-  let confirmRes: Response;
+  let confirmRes: Awaited<ReturnType<typeof confirmUploadTicket>>;
   try {
-    confirmRes = await studioApiFetch(`/motion-api/assets/uploads/${encodeURIComponent(uploadId!)}/confirm`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    confirmRes = await confirmUploadTicket(
+      uploadId!,
+      {
         name: file.name,
         requestId,
         ...(expectedSha256 ? { expectedSha256 } : {}),
-      }),
+      },
       signal,
-    });
+    );
   } catch (error) {
     return {
       status: "unknown",
@@ -863,7 +472,7 @@ export async function uploadCloudProjectFile(params: {
     };
   }
 
-  const confirmData = (await confirmRes.json().catch(() => ({}))) as ConfirmUploadPayload;
+  const confirmData: ConfirmUploadPayload = confirmRes.data;
   if (!confirmRes.ok) {
     const knownRejection = confirmRes.status === 413 || confirmData.applied === false;
     return {

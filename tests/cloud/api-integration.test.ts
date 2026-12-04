@@ -58,6 +58,7 @@ import { ProjectArchiveService } from '../../src/services/project-archive-servic
 import type { WelcomeBootstrapService } from '../../src/services/welcome-bootstrap.ts';
 import type { GamePlayContentSource } from '../../src/services/game-ports.ts';
 import { processMediaGenerateJob } from '../../src/workers/media-generate.ts';
+import { FakeLibraryFileStore } from './fake-library-store.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SILENT_LOGGER = createLogger({ level: 'error' });
@@ -104,6 +105,7 @@ class ApiTestPgClient {
       'catalog_template_files',
       'assets',
       'asset_versions',
+      'library_shelf_tombstones',
       'upload_tickets',
       'jobs',
       'idempotency_receipts',
@@ -766,6 +768,7 @@ function createApiFixture(overrides: {
   const authCache = new InMemoryAuthCache();
   const gateway = new MockModelGateway();
   const mcpSessionStore = new InMemoryMcpSessionStore();
+  const library = new FakeLibraryFileStore();
 
   // Seed default workspace row in PG for services that query `workspaces` directly.
   pgClient.seed('workspaces', {
@@ -804,12 +807,14 @@ function createApiFixture(overrides: {
     welcomeBootstrap: fakeWelcomeBootstrap,
     logger: SILENT_LOGGER,
     runtimeRoot: REPO_ROOT,
+    library,
     ...overrides.deps,
   });
 
   return {
     app,
     services,
+    library,
     db,
     queues,
     gateway,
@@ -834,17 +839,17 @@ function createApiFixture(overrides: {
 describe('Cloud media generation and library save', () => {
   for (const failFirstSave of [false, true]) {
     it(failFirstSave ? 'OPEND-5749 retries a failed CAS save without resubmitting or duplicating assets' : 'commits one asset for one successful model submission', async (t) => {
-      const { app, db, queues, gateway, config, pgClient, storage, eventBus } = createApiFixture();
+      const { app, db, queues, gateway, config, pgClient, storage, library, eventBus } = createApiFixture();
       const enqueue = t.mock.method(queues, 'enqueueMediaGenerate');
       const submitTask = t.mock.method(gateway, 'submitTask');
       const pollTask = t.mock.method(gateway, 'pollTask');
       if (failFirstSave) {
-        t.mock.method(storage, 'putBlobIfAbsent', async () => {
+        t.mock.method(library, 'put', async () => {
           throw new Error('Injected CAS write failure');
         }, { times: 1 });
       }
       const worker = {
-        db, storage, eventBus, gateway, logger: SILENT_LOGGER, workerId: 'media-test',
+        db, storage, library, eventBus, gateway, logger: SILENT_LOGGER, workerId: 'media-test',
         generateThumbnailBuffer: async () => null,
       };
       const submitted = await app.request('/motion-api/models/generate', {
@@ -943,20 +948,22 @@ describe('Cloud media generation and library save', () => {
       assert.equal(job.libraryAssets.length, 1);
       assert.deepEqual(pgClient.rows('assets').map((asset) => asset.id), [job.libraryAssets[0].assetId]);
       assert.deepEqual(pgClient.rows('asset_versions').map((version) => version.id), [job.libraryAssets[0].versionId]);
-      const [blob] = pgClient.rows('workspace_blobs');
-      assert.equal(blob.ref_count, 1);
-      assert.equal(storage.objects.has(String(blob.s3_key)), true);
+      // The generated file is in the workspace's Shelf library project, not the S3 blob store.
+      assert.equal(pgClient.rows('workspace_blobs').length, 0);
+      const [version] = pgClient.rows('asset_versions');
+      assert.ok(version.shelf_project_id && version.shelf_path && version.shelf_revision);
+      assert.ok(library.bytesAt(String(version.shelf_path), String(version.shelf_project_id)));
     });
   }
 
   it('cancelling a queued retry_save marks it cancelled and prevents worker pickup from saving an asset', async (t) => {
-    const { app, db, queues, gateway, config, pgClient, storage, eventBus } = createApiFixture();
+    const { app, db, queues, gateway, config, pgClient, storage, library, eventBus } = createApiFixture();
     const enqueue = t.mock.method(queues, 'enqueueMediaGenerate');
-    t.mock.method(storage, 'putBlobIfAbsent', async () => {
+    t.mock.method(library, 'put', async () => {
       throw new Error('Injected CAS write failure');
     }, { times: 1 });
     const worker = {
-      db, storage, eventBus, gateway, logger: SILENT_LOGGER, workerId: 'media-test',
+      db, storage, library, eventBus, gateway, logger: SILENT_LOGGER, workerId: 'media-test',
       generateThumbnailBuffer: async () => null,
     };
 
@@ -1005,7 +1012,7 @@ describe('Cloud media generation and library save', () => {
   });
 
   it('finalizes cancelling retry_save cleanly to cancelled if Redis cancel notification is missed and CAS fails', async (t) => {
-    const { app, db, gateway, config, pgClient, storage, eventBus } = createApiFixture();
+    const { app, db, gateway, config, pgClient, storage, library, eventBus } = createApiFixture();
     const publishedEvents: Array<Record<string, unknown>> = [];
     const origPublish = eventBus.publish.bind(eventBus);
     let dropCancelPub = false;
@@ -1020,7 +1027,7 @@ describe('Cloud media generation and library save', () => {
     });
 
     let casAttempts = 0;
-    t.mock.method(storage, 'putBlobIfAbsent', async () => {
+    t.mock.method(library, 'put', async () => {
       casAttempts += 1;
       if (casAttempts === 1) {
         throw new Error('First CAS write failure');
@@ -1042,7 +1049,7 @@ describe('Cloud media generation and library save', () => {
     });
 
     const worker = {
-      db, storage, eventBus, gateway, logger: SILENT_LOGGER, workerId: 'media-test',
+      db, storage, library, eventBus, gateway, logger: SILENT_LOGGER, workerId: 'media-test',
       generateThumbnailBuffer: async () => null,
     };
 
@@ -1094,12 +1101,12 @@ describe('Cloud media generation and library save', () => {
   });
 
   it('uses distinct caller requestIds for sequential retry_save attempts without millisecond collisions', async (t) => {
-    const { app, db, queues, gateway, config, pgClient, storage, eventBus } = createApiFixture();
+    const { app, db, queues, gateway, config, pgClient, storage, library, eventBus } = createApiFixture();
     const enqueue = t.mock.method(queues, 'enqueueMediaGenerate');
     const submitTask = t.mock.method(gateway, 'submitTask');
     let casFailures = 0;
-    const origPut = storage.putBlobIfAbsent.bind(storage);
-    t.mock.method(storage, 'putBlobIfAbsent', async (...args: Parameters<typeof origPut>) => {
+    const origPut = library.put.bind(library);
+    t.mock.method(library, 'put', async (...args: Parameters<typeof origPut>) => {
       if (casFailures < 2) {
         casFailures += 1;
         throw new Error(`CAS failure #${casFailures}`);
@@ -1107,7 +1114,7 @@ describe('Cloud media generation and library save', () => {
       return origPut(...args);
     });
     const worker = {
-      db, storage, eventBus, gateway, logger: SILENT_LOGGER, workerId: 'media-test',
+      db, storage, library, eventBus, gateway, logger: SILENT_LOGGER, workerId: 'media-test',
       generateThumbnailBuffer: async () => null,
     };
 
@@ -1158,7 +1165,7 @@ describe('Cloud media generation and library save', () => {
   });
 
   it('does not overwrite a pending cancellation when an upstream poll returns failed', async (t) => {
-    const { app, db, gateway, config, pgClient, storage, eventBus } = createApiFixture();
+    const { app, db, gateway, config, pgClient, storage, library, eventBus } = createApiFixture();
     const publishedEvents: Array<Record<string, unknown>> = [];
     const origPublish = eventBus.publish.bind(eventBus);
     let dropCancelPub = false;
@@ -1192,11 +1199,11 @@ describe('Cloud media generation and library save', () => {
         error: { code: 'UPSTREAM_ERR', message: 'Upstream failed after cancel' },
       };
     });
-    t.mock.method(storage, 'putBlobIfAbsent', async () => {
+    t.mock.method(library, 'put', async () => {
       throw new Error('First CAS write failure');
     }, { times: 1 });
     const worker = {
-      db, storage, eventBus, gateway, logger: SILENT_LOGGER, workerId: 'media-test',
+      db, storage, library, eventBus, gateway, logger: SILENT_LOGGER, workerId: 'media-test',
       generateThumbnailBuffer: async () => null,
     };
 
@@ -1235,12 +1242,12 @@ describe('Cloud media generation and library save', () => {
   });
 
   it('rolls back retry_save to failed with savePending=true when enqueueMediaGenerate rejects once', async (t) => {
-    const { app, db, gateway, config, storage, eventBus, queues } = createApiFixture();
-    t.mock.method(storage, 'putBlobIfAbsent', async () => {
+    const { app, db, gateway, config, storage, library, eventBus, queues } = createApiFixture();
+    t.mock.method(library, 'put', async () => {
       throw new Error('Transient CAS failure');
     }, { times: 1 });
     const worker = {
-      db, storage, eventBus, gateway, logger: SILENT_LOGGER, workerId: 'media-test',
+      db, storage, library, eventBus, gateway, logger: SILENT_LOGGER, workerId: 'media-test',
       generateThumbnailBuffer: async () => null,
     };
 
@@ -1299,6 +1306,35 @@ describe('Cloud media generation and library save', () => {
     assert.equal(recovered.failureStage, undefined);
   });
 
+  it('OPEND-6234 accepts a page capabilityId and applies the shared capability checks', async (t) => {
+    const { app, queues, pgClient } = createApiFixture();
+    t.mock.method(queues, 'enqueueMediaGenerate', async () => undefined);
+    const call = (args: Record<string, unknown>) => app.request('/motion-api/phase1/call', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'openmotion_assets_use', arguments: args }),
+    });
+    const accepted = await call({
+      action: 'generate', requestId: 'cap-text-to-image-1', model: 'opendesign:mock-image-1', modality: 'image',
+      prompt: 'Yellow flower', capabilityId: 'text-to-image', capabilityOptions: {},
+    });
+    assert.equal(accepted.status, 200, await accepted.clone().text());
+    assert.equal(pgClient.rows('jobs').filter((row) => row.kind === 'media_generate').length, 1);
+
+    for (const [capabilityId, modality] of [['asr-transcribe', 'audio'], ['3d-asset', 'image'], ['no-such-capability', 'image']]) {
+      const rejected = await call({
+        action: 'generate', requestId: `cap-${capabilityId}`, model: 'opendesign:mock-image-1', modality,
+        prompt: 'A rejected request', capabilityId,
+      });
+      assert.equal(rejected.status, 400);
+      const body = (await rejected.json()) as { code?: string; message?: string; applied?: unknown };
+      assert.equal(body.code, 'INVALID_ARGUMENT');
+      assert.equal(body.applied, false);
+      assert.match(body.message ?? '', /^CAPABILITY_[A-Z_]+:/);
+    }
+    assert.equal(pgClient.rows('jobs').filter((row) => row.kind === 'media_generate').length, 1);
+  });
+
   it('returns 400 INVALID_ARGUMENT with applied=false when openmotion_media_use retry_save omits requestId', async () => {
     const { app } = createApiFixture();
     const res = await app.request('/motion-api/phase1/call', {
@@ -1321,12 +1357,12 @@ describe('Cloud media generation and library save', () => {
   });
 
   it('emits a retry_save-specific timeout hint when retry_save_generation exhausts its poll window', async (t) => {
-    const { app, db, gateway, config, storage, eventBus, pgClient } = createApiFixture();
-    t.mock.method(storage, 'putBlobIfAbsent', async () => {
+    const { app, db, gateway, config, storage, library, eventBus, pgClient } = createApiFixture();
+    t.mock.method(library, 'put', async () => {
       throw new Error('Initial CAS save failure');
     }, { times: 1 });
     const worker = {
-      db, storage, eventBus, gateway, logger: SILENT_LOGGER, workerId: 'media-test',
+      db, storage, library, eventBus, gateway, logger: SILENT_LOGGER, workerId: 'media-test',
       generateThumbnailBuffer: async () => null,
     };
 
