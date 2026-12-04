@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><script data-og-skin>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><script data-og-skin>
 /* 1-click remix adapter, same in every template that ships looks; the game itself is untouched.
    ?skin=<id> reads the pictures below from skins/<id>/assets/ (a picture the look lacks stays the original),
    and the Studio's remix panel is told when the game is ready, and can start it with og-start. */
@@ -56,7 +56,9 @@
     var pic = new Image(), turn = ++heroTurn;
     // The theme's own hero is a file under assets/; anything else (a preset, an upload, an AI drawing) is the
     // player's. Games whose hero has several poses draw the player's one picture with code motion instead.
-    window.__ogHeroCustom = String(url).split(/[?#]/)[0].slice(-("/assets/" + cfg.hero.file).length) !== "/assets/" + cfg.hero.file;
+    var own = String(url).split(/[?#]/)[0], tail = "assets/" + cfg.hero.file;
+    // The theme's own hero may come as "assets/x", "./assets/x" or a longer path ending in "/assets/x".
+    window.__ogHeroCustom = !(own === tail || own === "./" + tail || own.slice(-tail.length - 1) === "/" + tail);
     pic.onload = function () {
       if (turn !== heroTurn) return; // a later pick arrived first; it wins
 
@@ -183,7 +185,7 @@
     tell("ready", game ? (phase === "ready" ? "menu" : "play") : "menu");
   }, 100);
 })();
-</script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><link rel="icon" href="data:,"><title>Slime Swell</title><style>/* Standalone authored game artwork; independent of Studio chrome. */
+</script><link rel="icon" href="data:,"><title>Slime Swell</title><style>/* Standalone authored game artwork; independent of Studio chrome. */
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090f1c;touch-action:none}body{display:flex;align-items:center;justify-content:center}canvas{display:block;width:min(100vw,56.25vh);height:min(100vh,177.77778vw);width:min(100vw,56.25dvh);height:min(100dvh,177.77778vw);touch-action:none;user-select:none;image-rendering:auto}</style></head><body><canvas aria-label="Slime Swell"></canvas><script>
 const META = { "id": "slime-swell", "title": "Slime Swell", "zh": "史莱姆膨胀城", "hint": "拖动吞掉小物体，争夺体积第一", "enHint": "Drag to eat smaller objects. Grow bigger than rival slimes." };
 const canvas = document.querySelector('canvas'), c = canvas.getContext('2d');
