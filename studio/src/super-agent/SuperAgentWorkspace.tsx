@@ -94,12 +94,14 @@ import {
   createSuperAgentChat,
   deleteSuperAgentChat,
   deleteSuperAgentQueuedMessage,
+  dismissExternalSuperAgentTask,
   enqueueSuperAgentMessage,
   fetchWorkspaceResources,
   getSuperAgentChat,
   listSuperAgentChats,
   peekCachedSuperAgentChat,
   peekCachedSuperAgentChatList,
+  peekCachedSuperAgentExternalTasks,
   peekCachedWorkspaceResources,
   prefetchSuperAgentChat,
   seedCachedSuperAgentChat,
@@ -603,12 +605,17 @@ export function SuperAgentWorkspace({
   const agentTasks = useOptionalAgentTasks();
   const usesGlobalSidebar = Boolean(agentTasks);
   const initialCachedConversations = peekCachedSuperAgentChatList();
+  const initialCachedExternalTasks = peekCachedSuperAgentExternalTasks();
   const initialCachedChat = chatId ? peekCachedSuperAgentChat(chatId) ?? null : null;
   const [localConversations, setLocalConversations] = useState<SuperAgentChatSummary[]>(() => initialCachedConversations ?? []);
+  const [localExternalTasks, setLocalExternalTasks] = useState(() => initialCachedExternalTasks ?? []);
   const [localLoadingList, setLocalLoadingList] = useState(() => Boolean(active) && !initialCachedConversations);
   const conversations = agentTasks ? agentTasks.conversations : localConversations;
+  const externalTasks = agentTasks ? agentTasks.externalTasks : localExternalTasks;
   const setConversations = agentTasks ? agentTasks.updateConversations : setLocalConversations;
   const loadingList = agentTasks ? agentTasks.loading : localLoadingList;
+  const [requestedMineGame, setRequestedMineGame] = useState<GameCard | null>(null);
+  const [takingOverExternalGame, setTakingOverExternalGame] = useState(false);
   const hasLoadedListRef = useRef(Boolean(initialCachedConversations));
   const lastActivationRefreshRef = useRef(0);
   const [activeChat, setActiveChat] = useState<SuperAgentChat | null>(initialCachedChat);
@@ -1001,6 +1008,7 @@ export function SuperAgentWorkspace({
       .then(result => {
         hasLoadedListRef.current = true;
         setLocalConversations(Array.isArray(result?.conversations) ? result.conversations : []);
+        setLocalExternalTasks(Array.isArray(result?.externalTasks) ? result.externalTasks : []);
       })
       .catch(() => { /* non-blocking sidebar refresh */ })
       .finally(() => setLocalLoadingList(false));
@@ -1066,11 +1074,17 @@ export function SuperAgentWorkspace({
   }, [active, refreshConversations, refreshResources, refreshAgents, refreshRuntimes]);
 
   // Apply chat snapshot and sync tabs / agent choices
+  const upsertGlobalConversation = agentTasks?.upsertConversation;
+
   const applyChatSnapshot = useCallback((next: SuperAgentChat, isInitialLoad = false) => {
     if (!isInitialLoad && routedChatIdRef.current && next.id !== routedChatIdRef.current) return;
     seedCachedSuperAgentChat(next);
     setActiveChat(next);
-    setConversations(prev => upsertChatSummary(prev, next));
+    if (upsertGlobalConversation) {
+      upsertGlobalConversation(next);
+    } else {
+      setConversations(prev => upsertChatSummary(prev, next));
+    }
     setPermissionMode(next.permissionMode);
 
     if (isInitialLoad && next.messages.length > 0) {
@@ -1169,7 +1183,7 @@ export function SuperAgentWorkspace({
       refreshResources();
     }
     prevBusyRef.current = busy;
-  }, [refreshResources]);
+  }, [refreshResources, setConversations, upsertGlobalConversation]);
 
   const backgroundActiveChatId = !active && activeChat && (activeChat.state === 'running' || activeChat.state === 'waiting')
     ? activeChat.id
@@ -2087,6 +2101,9 @@ export function SuperAgentWorkspace({
 
   const handlePlayGame = useCallback(async (game: GameCard, options?: { skipFeedSync?: boolean; leaderboardOrigin?: LeaderboardOrigin }) => {
     playedGamesRef.current.set(game.id, game);
+    if (!activeChat) {
+      setRequestedMineGame(game.source === 'mine' ? game : null);
+    }
     if (options?.leaderboardOrigin) {
       setActiveLeaderboardOrigin({ gameId: game.id, ...options.leaderboardOrigin });
     } else if (!options?.skipFeedSync) {
@@ -2146,6 +2163,7 @@ export function SuperAgentWorkspace({
 
   const handleSwitchFeedGame = useCallback(async (game: GameCard) => {
     setActiveLeaderboardOrigin(null);
+    setRequestedMineGame(game.source === 'mine' ? game : null);
     playedGamesRef.current.set(game.id, game);
     if (game.source !== 'community') {
       void gameApi.play(game.id).then(updateGameRecord).catch(() => {});
@@ -2521,9 +2539,98 @@ export function SuperAgentWorkspace({
     showToast(t('Attached "{title}" to prompt', { title: att.title }), 'info', 'feedback');
   }, [handleRemixGame, locale, showToast, t]);
 
+  const externalMirrorGame = useMemo(() => {
+    if (chatId || !requestedMineGame || requestedMineGame.source !== 'mine') return null;
+    const isListedMirror = externalTasks.some(item => item.studio === 'game' && item.projectId === requestedMineGame.id);
+    return isListedMirror || Boolean(requestedMineGame.mcpOrigin) ? requestedMineGame : null;
+  }, [chatId, externalTasks, requestedMineGame]);
+
+  const handleDismissExternalTaskLocal = useCallback(async (studio: 'game', projectId: string) => {
+    try {
+      if (agentTasks) {
+        await agentTasks.dismissExternalTask(studio, projectId);
+      } else {
+        await dismissExternalSuperAgentTask(studio, projectId);
+        setLocalExternalTasks(prev => prev.filter(item => !(item.studio === studio && item.projectId === projectId)));
+      }
+      if (requestedMineGame?.id === projectId) setRequestedMineGame(null);
+      showToast(t('Hidden from Tasks. Still available in Library.'), 'info', 'feedback');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('Could not hide external game'), 'error', 'feedback');
+    }
+  }, [agentTasks, requestedMineGame?.id, showToast, t]);
+
+  const handleTakeOverExternalGame = useCallback(async (game: GameCard) => {
+    if (takingOverExternalGame) return;
+    setTakingOverExternalGame(true);
+    try {
+      // Reuse an existing linked conversation if another tab or earlier click already took over this game.
+      const existing = await listSuperAgentChats(game.id).catch(() => ({ conversations: [], externalTasks: [] }));
+      if (existing.conversations.length > 0) {
+        setRequestedMineGame(null);
+        onChatIdChange(existing.conversations[0].id);
+        return;
+      }
+
+      const displayTitle = localizedGameTitle(game, locale);
+      const artifactPatch = toGameArtifact(game, displayTitle);
+      const res = await createSuperAgentChat({
+        title: displayTitle,
+        intent: 'game',
+        initialArtifact: artifactPatch,
+        externalHandoff: {
+          studio: 'game',
+          projectId: game.id,
+          title: displayTitle,
+          ...(game.mcpOrigin ? { origin: game.mcpOrigin } : {}),
+          handedOffAt: Date.now(),
+        },
+        runtimeId: selection.runtimeId,
+        engine: selection.engine,
+        model: selection.model === 'default' ? undefined : selection.model,
+        permissionMode,
+      });
+      const created = res.conversation;
+      setRequestedMineGame(null);
+      if (!agentTasks) {
+        setLocalExternalTasks(prev => prev.filter(item => !(item.studio === 'game' && item.projectId === game.id)));
+      }
+      applyChatSnapshot(created, true);
+      const gameAttachment = toGameResourceAttachment(game, displayTitle);
+      setAttachments([gameAttachment]);
+      setViewerOpen(true);
+      onChatIdChange(created.id);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('Could not start local thread'), 'error', 'feedback');
+    } finally {
+      setTakingOverExternalGame(false);
+    }
+  }, [
+    agentTasks,
+    applyChatSnapshot,
+    locale,
+    onChatIdChange,
+    permissionMode,
+    selection.engine,
+    selection.model,
+    selection.runtimeId,
+    showToast,
+    t,
+    takingOverExternalGame,
+  ]);
+
+  useEffect(() => {
+    if (chatId || homeVisit) {
+      setRequestedMineGame(null);
+    }
+  }, [chatId, homeVisit]);
+
   useEffect(() => {
     if (!active || !requestedGameId) {
-      if (!requestedGameId) handledRequestedGameRef.current = null;
+      if (!requestedGameId) {
+        handledRequestedGameRef.current = null;
+        setRequestedMineGame(null);
+      }
       return;
     }
     if (handledRequestedGameRef.current === requestedGameId) return;
@@ -3061,14 +3168,29 @@ export function SuperAgentWorkspace({
   const sidebarNode = usesGlobalSidebar ? null : (
     <ConversationSidebar
       conversations={conversations}
+      externalTasks={externalTasks}
       taskResultRead={taskResultRead}
       activeId={chatId}
+      activeExternalGameId={externalMirrorGame?.id ?? null}
       loading={loadingList}
       agentStatus={agentStatus}
       onSelect={id => {
+        setRequestedMineGame(null);
         onChatIdChange(id);
         if (sidebarAsDrawer) setSidebarOpen(false);
       }}
+      onSelectExternalGame={projectId => {
+        if (onOpenGameStudio) {
+          onOpenGameStudio(projectId);
+        } else {
+          void gameApi.catalog().then(res => {
+            const found = res.games?.find(item => item.id === projectId);
+            if (found) void handlePlayGame(found);
+          }).catch(() => {});
+        }
+        if (sidebarAsDrawer) setSidebarOpen(false);
+      }}
+      onDismissExternalTask={handleDismissExternalTaskLocal}
       onPrefetch={handlePrefetchChat}
       onCreate={handleCreateConversation}
       onTogglePin={(id, pinned) => void handleTogglePin(id, pinned)}
@@ -3127,6 +3249,12 @@ export function SuperAgentWorkspace({
             isGameStudioRoute={isGameStudioRoute}
             pricingInWorkspaceHeader={pricingInWorkspaceHeader}
             playingGameId={playingGameId}
+            externalMirrorGame={externalMirrorGame}
+            takingOverExternalGame={takingOverExternalGame}
+            onTakeOverExternalGame={game => void handleTakeOverExternalGame(game)}
+            onOpenExternalMirrorPreview={() => {
+              if (externalMirrorGame) void handlePlayGame(externalMirrorGame);
+            }}
             loading={loadingChat}
             loadFailed={loadFailed}
             sending={sending}

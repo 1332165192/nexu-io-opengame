@@ -6,6 +6,7 @@
 import type { WorkspaceStore } from './workspace.ts';
 import type { Phase1Service } from './phase1.ts';
 import type { HostContext } from './tracking/host.ts';
+import type { McpCallerSurface } from './tracking/tool-fields.ts';
 import { buildProviderBillingHandoff, type McpChannel } from './gateway/media-use.ts';
 import { dispatchGameTool, gameProjectsFor } from './game-projects.ts';
 import { designProjectsFor, dispatchDesignTool } from './design-projects.ts';
@@ -34,6 +35,7 @@ export type KernelDispatchOptions = {
   host?: HostContext;
   channel?: 'gui' | 'mcp';
   mcpChannel?: McpChannel;
+  callerSurface?: McpCallerSurface;
   attributeEntry?: boolean;
   emitUpgradeLinkResult?: boolean;
   /** Optional injectable capability executor override for isolated dryRun/billing tests. */

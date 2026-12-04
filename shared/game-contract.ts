@@ -7,6 +7,8 @@
  * is published to the local game market where anyone can play it and remix it.
  */
 
+import type { ExternalMcpOrigin } from './external-mcp-origin.ts';
+
 export const gameGenres = ['shooter', 'platformer', 'story', 'casual', 'racing', 'horror', 'strategy'] as const;
 export const gameStyles = ['pixel', 'minimal', 'ascii', 'voxel', 'anime', '3d'] as const;
 export const gameSettings = ['medieval', 'cyberpunk', 'retro', 'modern', 'space', 'fantasy'] as const;
@@ -95,6 +97,8 @@ export type GameCard = {
     plays: number;
     uniquePlayers: number;
   };
+  /** Provenance recorded when an external MCP client creates, edits, or presents this workspace game. */
+  mcpOrigin?: ExternalMcpOrigin;
   createdAt: string;
   updatedAt: string;
 };

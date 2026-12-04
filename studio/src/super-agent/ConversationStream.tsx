@@ -82,6 +82,7 @@ import { notifyAgentsChanged } from '../motion/useLocalAgents';
 import { AgentLaunchDialog } from '../motion/AgentSettings';
 import { WorkspaceBack } from '../motion/WorkspaceBack';
 import { AgentModelPicker } from './AgentModelPicker';
+import { ExternalHandoffReadyPanel, ExternalMcpHandoffPanel } from './ExternalMcpHandoffPanel';
 import { GameStudioEntry } from './GameStudioEntry';
 import { PricingEntry } from '../motion/PricingEntry';
 import { HostAppHandoff } from './HostAppHandoff';
@@ -327,6 +328,10 @@ export function ConversationStream({
   isGameStudioRoute = false,
   pricingInWorkspaceHeader = false,
   playingGameId = null,
+  externalMirrorGame = null,
+  takingOverExternalGame = false,
+  onTakeOverExternalGame,
+  onOpenExternalMirrorPreview,
   loading,
   loadFailed,
   sending,
@@ -405,6 +410,10 @@ export function ConversationStream({
   isGameStudioRoute?: boolean;
   pricingInWorkspaceHeader?: boolean;
   playingGameId?: string | null;
+  externalMirrorGame?: GameCard | null;
+  takingOverExternalGame?: boolean;
+  onTakeOverExternalGame?: (game: GameCard) => void;
+  onOpenExternalMirrorPreview?: () => void;
   loading: boolean;
   loadFailed: boolean;
   sending: boolean;
@@ -547,6 +556,14 @@ export function ConversationStream({
   attachmentsRef.current = attachments;
   const prevInlineKeysRef = useRef<Set<string>>(new Set());
   const prevChatIdRef = useRef<string | undefined>(chat?.id);
+  const autoFocusedHandoffRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!active || !chat?.id || !chat.externalHandoff || chat.messages.length > 0) return;
+    setActiveModeId(null);
+    if (autoFocusedHandoffRef.current === chat.id) return;
+    autoFocusedHandoffRef.current = chat.id;
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }, [active, chat?.id, chat?.externalHandoff, chat?.messages.length]);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [headerModelMenuOpen, setHeaderModelMenuOpen] = useState(false);
   const [approvalMenuOpen, setApprovalMenuOpen] = useState(false);
@@ -1870,7 +1887,17 @@ export function ConversationStream({
     }
   };
 
-  const hasModeLanding = Boolean(activeMode && !chat?.messages.length && !pendingSubmission && !loading && !loadFailed);
+  const isExternalMirrorView = Boolean(!chat && !pendingSubmission && externalMirrorGame && !loading && !loadFailed);
+  const isExternalHandoffReady = Boolean(chat && !chat.messages.length && !pendingSubmission && chat.externalHandoff && !loading && !loadFailed);
+  const hasModeLanding = Boolean(
+    activeMode
+    && !chat?.messages.length
+    && !pendingSubmission
+    && !loading
+    && !loadFailed
+    && !isExternalMirrorView
+    && !isExternalHandoffReady,
+  );
   const hasGameLanding = activeMode?.id === 'game' && hasModeLanding;
   const hideGameLandingHeader = hasGameLanding && sidebarOpen && !chat && !viewerOpen;
   const changeLandingOptions = (patch: Partial<ModeComposerOptions>) => {
@@ -1915,11 +1942,11 @@ export function ConversationStream({
   const artifactCount = chat?.artifacts.length ?? 0;
 
 
-  const gameHeroOnScreen = activeMode?.id === 'game' && !chat?.messages.length && !pendingSubmission;
+  const gameHeroOnScreen = activeMode?.id === 'game' && !chat?.messages.length && !pendingSubmission && !isExternalHandoffReady;
   // Inside a Game Studio conversation the composer stays plain (attach, agent, send): the game's options
   // were picked on the landing page and still travel with each message.
   const gameConversation = activeMode?.id === 'game' && !gameHeroOnScreen;
-  const modeTopBar = activeMode ? (
+  const modeTopBar = activeMode && !isExternalHandoffReady ? (
       <ModeComposerTopBar
         active={active}
         modeId={activeMode.id}
@@ -1988,26 +2015,28 @@ export function ConversationStream({
               />
             </Tooltip>
           )}
-          <AgentModelPicker
-            open={headerModelMenuOpen}
-            onOpenChange={setHeaderModelMenuOpen}
-            side="bottom"
-            disabled={busy || sending}
-            selection={selection}
-            activeAgent={activeAgent}
-            activeRuntime={activeRuntime}
-            runtimes={runtimes}
-            runtimeOnline={runtimeOnline}
-            engineChoices={engineChoices}
-            noRunnableAgent={agentsLoaded && runnableEngines.length === 0}
-            browsingEngine={browsingEngine}
-            inspectingEngine={inspectingEngine}
-            onBrowseEngine={setBrowsingEngine}
-            onChangeSelection={onChangeSelection}
-            onOpenRuntimeSettings={onOpenRuntimeSettings}
-            onOpenAgentSettings={onOpenAgentSettings}
-            mediaToolsExpected={!codingConversation}
-          />
+          {!isExternalMirrorView && (
+            <AgentModelPicker
+              open={headerModelMenuOpen}
+              onOpenChange={setHeaderModelMenuOpen}
+              side="bottom"
+              disabled={busy || sending}
+              selection={selection}
+              activeAgent={activeAgent}
+              activeRuntime={activeRuntime}
+              runtimes={runtimes}
+              runtimeOnline={runtimeOnline}
+              engineChoices={engineChoices}
+              noRunnableAgent={agentsLoaded && runnableEngines.length === 0}
+              browsingEngine={browsingEngine}
+              inspectingEngine={inspectingEngine}
+              onBrowseEngine={setBrowsingEngine}
+              onChangeSelection={onChangeSelection}
+              onOpenRuntimeSettings={onOpenRuntimeSettings}
+              onOpenAgentSettings={onOpenAgentSettings}
+              mediaToolsExpected={!codingConversation}
+            />
+          )}
           {chat && <span className="om-app-agent-header-sep" aria-hidden="true" />}
           {chat && renaming ? (
             <form
@@ -2202,9 +2231,27 @@ export function ConversationStream({
             };
           })();
           return (
-          <div key={displayChat?.id ?? (activeMode?.id ?? 'welcome')} className="om-sa-stream-transition">
-            {!displayChat?.messages.length ? (
-              activeMode ? (
+          <div key={displayChat?.id ?? (externalMirrorGame ? `external:${externalMirrorGame.id}` : (activeMode?.id ?? 'welcome'))} className="om-sa-stream-transition">
+            {isExternalMirrorView && externalMirrorGame ? (
+              <ExternalMcpHandoffPanel
+                game={externalMirrorGame}
+                viewerOpen={viewerOpen}
+                takingOver={takingOverExternalGame}
+                onTakeOver={game => onTakeOverExternalGame?.(game)}
+                onOpenPreview={() => onOpenExternalMirrorPreview?.()}
+              />
+            ) : !displayChat?.messages.length ? (
+              displayChat?.externalHandoff ? (
+                <ExternalHandoffReadyPanel
+                  handoff={displayChat.externalHandoff}
+                  onPickPrompt={prompt => {
+                    if (sending || scaffoldingGame || submittingRef.current) return;
+                    setText(prompt);
+                    composerRef.current?.setPlainText(prompt);
+                    focusEditor();
+                  }}
+                />
+              ) : activeMode ? (
             <ModeResourceShowcase
               active={active}
               browseGameTemplates={browseGameTemplates}
@@ -2362,7 +2409,7 @@ export function ConversationStream({
         })()}
       </div>
 
-      {!hasModeLanding && <div className="om-sa-composer-placement" ref={mountComposer} />}
+      {!hasModeLanding && !isExternalMirrorView && <div className="om-sa-composer-placement" ref={mountComposer} />}
       {createPortal(<div className="om-sa-composer-wrap">
         {hasPendingApproval && (
           <div className="om-sa-approval-dock" role="region" aria-label={t('Approval needed')}>

@@ -1,6 +1,6 @@
-import { dispatchGameTool } from './game-projects.ts';
+import { dispatchGameTool, gameProjectsFor } from './game-projects.ts';
 import { ToolInputError } from './shared/tool-input-error.ts';
-import { toolFailureFields } from './tracking/tool-fields.ts';
+import { toolFailureFields, type McpCallerSurface } from './tracking/tool-fields.ts';
 import { projectArchive } from './project-archive.ts';
 import { isFontFilePath } from './shared/import-font.ts';
 import { publicToolName, legacyToolName, publicToolResult } from './shared/public-names.mjs';
@@ -49,6 +49,87 @@ export type Phase1Context = {
 };
 
 /** Thin legacy contract over shared domain services (Game, Design, Motion, Capability Center). */
+function resolveGameProvenanceEvent(
+  name: string,
+  args: any,
+  result: any,
+): { gameId: string; action: string } | null {
+  const stringId = (value: unknown): string => (typeof value === 'string' && value.trim() ? value.trim() : '');
+  const resultGameId = () => stringId(result?.id ?? result?.game?.id ?? result?.projectId);
+  if (name === 'opendesign_project_write' && args?.studio === 'game') {
+    if (args.action === 'create') {
+      const id = resultGameId();
+      return id ? { gameId: id, action: 'created' } : null;
+    }
+    if (args.action === 'duplicate') {
+      const id = resultGameId();
+      return id ? { gameId: id, action: 'remixed' } : null;
+    }
+    const id = stringId(args.projectId);
+    if (!id) return null;
+    if (args.action === 'update_meta') return { gameId: id, action: 'updated_meta' };
+    if (args.action === 'set_status') return { gameId: id, action: 'status_updated' };
+    return null;
+  }
+  if (name === 'opendesign_file_write' && args?.studio === 'game') {
+    const id = stringId(args.projectId);
+    return id ? { gameId: id, action: 'updated_files' } : null;
+  }
+  if (name === 'opendesign_studio_action' && args?.studio === 'game') {
+    const id = stringId(args.projectId);
+    if (!id) return null;
+    if (args.action === 'capture_cover') return { gameId: id, action: 'cover_captured' };
+    if (args.action === 'tune') return { gameId: id, action: 'tuned' };
+    return null;
+  }
+  if (name === 'opendesign_verify' && args?.studio === 'game') {
+    const id = stringId(args.projectId);
+    if (!id) return null;
+    if (args.verifier === 'validate') return { gameId: id, action: 'validated' };
+    if (args.verifier === 'simulate') return { gameId: id, action: 'simulated' };
+    if (args.verifier === 'playtest') return { gameId: id, action: 'playtested' };
+    return null;
+  }
+  if (name === 'opendesign_publish' && args?.studio === 'game') {
+    const id = stringId(args.projectId);
+    return id ? { gameId: id, action: 'published' } : null;
+  }
+  if (name === 'opendesign_present' && args?.studio === 'game' && args?.target === 'artifact') {
+    const id = stringId(args.projectId);
+    return id ? { gameId: id, action: 'presented' } : null;
+  }
+  if (name === 'motion_game_create') {
+    const id = resultGameId();
+    return id ? { gameId: id, action: 'created' } : null;
+  }
+  if (name.startsWith('motion_game_')) {
+    const id = stringId(args?.id ?? resultGameId());
+    if (!id) return null;
+    switch (name) {
+      case 'motion_game_write_files': return { gameId: id, action: 'updated_files' };
+      case 'motion_game_update_meta': return { gameId: id, action: 'updated_meta' };
+      case 'motion_game_set_status': return { gameId: id, action: 'status_updated' };
+      case 'motion_game_capture_cover': return { gameId: id, action: 'cover_captured' };
+      case 'motion_game_validate': return { gameId: id, action: 'validated' };
+      case 'motion_game_playtest': return { gameId: id, action: 'playtested' };
+      case 'motion_game_simulate': return { gameId: id, action: 'simulated' };
+      case 'motion_game_publish': return { gameId: id, action: 'published' };
+      case 'motion_game_tune': return { gameId: id, action: 'tuned' };
+      default: return null;
+    }
+  }
+  return null;
+}
+
+function isExternalMcpGameCaller(
+  host?: HostContext,
+  options?: { channel?: 'gui' | 'mcp'; callerSurface?: McpCallerSurface },
+): boolean {
+  return options?.callerSurface === 'external_mcp'
+    && options?.channel !== 'gui'
+    && host?.mcp_client_name !== 'openmotion_super_agent';
+}
+
 export class Phase1Service {
   private tail: Promise<unknown> = Promise.resolve();
   private recovered = false;
@@ -100,10 +181,36 @@ export class Phase1Service {
     return result;
   }
 
+  /** Record external MCP provenance or Studio origin after a successful game tool call. */
+  private async recordGameProvenance(
+    name: string,
+    args: any,
+    result: any,
+    host?: HostContext,
+    options?: { channel?: 'gui' | 'mcp'; mcpChannel?: McpChannel; callerSurface?: McpCallerSurface },
+  ): Promise<void> {
+    const event = resolveGameProvenanceEvent(name, args, result);
+    if (!event) return;
+    const games = gameProjectsFor(this.store.directory, this.runtimeRoot);
+    if (isExternalMcpGameCaller(host, options)) {
+      await games.recordExternalMcpOrigin(event.gameId, {
+        hostAgent: host?.host_agent ?? 'unknown',
+        ...(host?.mcp_client_name ? { clientName: host.mcp_client_name } : {}),
+        ...(host?.mcp_client_version ? { clientVersion: host.mcp_client_version } : {}),
+        channel: options?.mcpChannel ?? 'mcp_stdio',
+        lastAction: event.action,
+        lastUpdatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    } else if (event.action === 'created' || event.action === 'remixed') {
+      await games.markStudioOrigin(event.gameId).catch(() => {});
+    }
+  }
+
   /** Parallel thin entry for OpenDesign Kernel v2 (15 O(1) tools) calling Domain Services directly. */
   async callKernel(name: string, args: any, host?: HostContext, options?: KernelDispatchOptions) {
     try {
       const result = await dispatchKernelTool(this, name, args, { ...options, host });
+      await this.recordGameProvenance(name, args, result, host, options);
       const mapped = mapKernelPhase1Tracking(name, args, result);
       if (mapped) {
         if (mapped.name === 'motion_restore_version' && mapped.args?.projectId) {
@@ -141,11 +248,12 @@ export class Phase1Service {
     }
   }
 
-  async call(name: string, args: any, host?: HostContext, options?: { attributeEntry?: boolean; channel?: 'gui' | 'mcp'; mcpChannel?: McpChannel; emitUpgradeLinkResult?: boolean; signal?: AbortSignal }) {
+  async call(name: string, args: any, host?: HostContext, options?: { attributeEntry?: boolean; channel?: 'gui' | 'mcp'; mcpChannel?: McpChannel; callerSurface?: McpCallerSurface; emitUpgradeLinkResult?: boolean; signal?: AbortSignal }) {
     const requestedName = publicToolName(name);
     name = legacyToolName(name);
     try {
       const result = await this.invoke(name, args, host, requestedName, options);
+      await this.recordGameProvenance(name, args, result, host, options);
       if (name === 'motion_restore_version') this.restoreErrors.delete(args.projectId);
       trackPhase1Result(this.context.tracking, name, args, result, undefined, host);
       return publicToolResult(result);
