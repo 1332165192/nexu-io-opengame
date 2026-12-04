@@ -212,6 +212,8 @@ async function finishJob(first: GenerationJob, startedAt: number, signal?: Abort
       throw new HeroDrawError('failed', error instanceof Error ? error.message : undefined, false, undefined, undefined, job.id);
     }
   }
+  // A job cancelled after its picture was made but before it was saved still holds the picture: save it, do not redraw.
+  if (job.state === 'cancelled' && job.savePending) throw new HeroDrawError('failed', job.error, false, undefined, job.id);
   if (job.state === 'cancelled') throw new HeroDrawError('cancelled');
   if (job.state !== 'completed') {
     throw new HeroDrawError('failed', job.error, Boolean(job.remoteTerminal && job.retryable !== false && !job.savePending), undefined, job.savePending ? job.id : undefined, undefined, job.errorCode);
