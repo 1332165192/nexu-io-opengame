@@ -143,6 +143,31 @@
       "enabled": true,
       "view": "front",
       "subject": "object"
+    },
+    "themeAi": {
+      "enabled": true,
+      "parts": [
+        {
+          "asset": "00",
+          "role": "scene",
+          "file": "assets/00.webp",
+          "width": 192,
+          "height": 192,
+          "fit": "cover",
+          "view": "top-down",
+          "describe": "A seamless square tile for the field enemies march down, seen from directly above; it repeats in both directions, so all four edges must continue each other"
+        },
+        {
+          "asset": "02",
+          "role": "hero",
+          "file": "assets/02.webp",
+          "width": 192,
+          "height": 192,
+          "view": "front",
+          "subject": "object",
+          "describe": "The defense turret the player slides along the bottom, barrels pointing up"
+        }
+      ]
     }
   }
 }

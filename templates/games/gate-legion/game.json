@@ -131,6 +131,29 @@
     "heroAsset": "02",
     "heroAi": {
       "enabled": true
+    },
+    "themeAi": {
+      "enabled": true,
+      "parts": [
+        {
+          "asset": "00",
+          "role": "scene",
+          "file": "assets/00.webp",
+          "width": 192,
+          "height": 192,
+          "fit": "cover",
+          "view": "top-down",
+          "describe": "A seamless square ground tile for the road an army marches along, seen from directly above; it repeats in both directions, so all four edges must continue each other"
+        },
+        {
+          "asset": "02",
+          "role": "hero",
+          "file": "assets/02.webp",
+          "width": 192,
+          "height": 192,
+          "describe": "One small soldier of the marching army, running, seen from the side"
+        }
+      ]
     }
   }
 }

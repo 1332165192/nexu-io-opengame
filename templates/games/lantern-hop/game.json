@@ -140,6 +140,38 @@
     "heroAsset": "fox",
     "heroAi": {
       "enabled": true
+    },
+    "themeAi": {
+      "enabled": true,
+      "parts": [
+        {
+          "asset": "village",
+          "role": "scene",
+          "file": "assets/village.webp",
+          "width": 800,
+          "height": 450,
+          "describe": "The far background behind the rooftops: a village skyline at night seen from the side under a big sky; it scrolls sideways, so its left and right edges should continue each other"
+        },
+        {
+          "asset": "rooftop",
+          "role": "prop",
+          "file": "assets/rooftop.webp",
+          "width": 360,
+          "height": 331,
+          "fit": "cover",
+          "view": "side",
+          "subject": "object",
+          "describe": "One tile of the rooftop the hero runs along, seen from the side: the roof surface along the top edge and the wall with small windows below it, filling the whole width so tiles placed side by side join without gaps"
+        },
+        {
+          "asset": "fox",
+          "role": "hero",
+          "file": "assets/fox.webp",
+          "width": 360,
+          "height": 263,
+          "describe": "A small animal hero that runs and double-jumps across rooftops"
+        }
+      ]
     }
   }
 }
