@@ -2127,8 +2127,8 @@ export function SuperAgentWorkspace({
   } | null>(null);
 
   const playRequestSeqRef = useRef(0);
-  // Trial tabs opened optimistically while their chat persistence is still in flight. A close the player
-  // makes meanwhile is recorded here so the resolving snapshot neither re-adds the tab nor reopens the viewer.
+  // Plays whose chat persistence is still in flight. A close the player makes meanwhile is recorded here
+  // so the resolving snapshot neither re-adds the tab nor reopens the viewer.
   const pendingTrialRef = useRef(new Map<string, PendingTrialPresentation>());
 
   const handlePlayGame = useCallback(async (game: GameCard, options?: { skipFeedSync?: boolean; leaderboardOrigin?: LeaderboardOrigin }) => {
@@ -2175,9 +2175,12 @@ export function SuperAgentWorkspace({
       const wasOpen = openTabIds.includes(fullArtifact.id);
       const prevActiveTabId = activeTabId;
       const wasViewerOpen = viewerOpen;
+      // Register the optimistic open for every play attempt, including replays of an already-persisted
+      // game: the server bumps `presentedAt` and sets `activeArtifactId` on both, so the resolving snapshot
+      // re-presents the artifact either way and must still respect a close the player made meanwhile.
+      pendingTrialRef.current.set(fullArtifact.id, { seq: reqSeq, closedTab: false, closedViewer: false });
       // Open the trial viewer optimistically so slow chat persistence never delays iframe mount.
       if (!wasPersisted) {
-        pendingTrialRef.current.set(fullArtifact.id, { seq: reqSeq, closedTab: false, closedViewer: false });
         previewArtifactIdsRef.current.add(fullArtifact.id);
         setPreviewArtifacts(prev => {
           const next = prev.filter(item => item.id !== fullArtifact.id);

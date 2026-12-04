@@ -2547,7 +2547,7 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
   expect(onOpenGameStudio).toHaveBeenCalledWith(GAME_ID);
 });
 
-it('keeps a trial tab and viewer closed when the player closes them while chat persistence is still in flight', async () => {
+it('keeps a trial tab and viewer closed when the player closes them while chat persistence is still in flight, including replays of a persisted game', async () => {
   vi.stubGlobal('IntersectionObserver', NearScreenIntersectionObserver);
   onTestFinished(() => vi.unstubAllGlobals());
   clearSuperAgentCache();
@@ -2691,7 +2691,34 @@ it('keeps a trial tab and viewer closed when the player closes them while chat p
   expect(activeTabLabel()).toBe('Sky Runner');
   expect(gameFrame('Sky Runner')).toBeTruthy();
 
-  // 5. Closing the whole viewer during another trial's persistence keeps it closed too.
+  // 5. Replaying an already-persisted game is the same in-flight race: closing its tab must stick, because
+  // the server bumps `presentedAt` and sets `activeArtifactId` for the replay too.
+  await playTemplate('gate-legion', 'Gate Legion');
+  await vi.waitFor(() => expect(gameFrame('Gate Legion')).toBeTruthy(), { timeout: 5000 });
+  await openTabSwitcher();
+  expect(switchTabTitles()).toEqual(['Gate Legion', 'Sky Runner']);
+  await closeSwitcherTab('Gate Legion');
+  expect(activeTabLabel()).toBe('Sky Runner');
+  await settlePersistence();
+  expect(viewerPane()).toBeTruthy();
+  expect(activeTabLabel()).toBe('Sky Runner');
+  await openTabSwitcher();
+  expect(switchTabTitles()).toEqual(['Sky Runner']);
+  await closeTabSwitcher();
+  expect(gameFrame('Sky Runner')).toBeTruthy();
+  // The replayed game stays in the conversation; only its presentation was dismissed.
+  expect([...currentChat.artifacts.map(item => item.id)].sort()).toEqual(['game:gate-legion', 'game:sky-runner']);
+
+  // 6. Closing the whole viewer during an already-persisted replay keeps it closed as well.
+  await playTemplate('sky-runner', 'Sky Runner');
+  await vi.waitFor(() => expect(gameFrame('Sky Runner')).toBeTruthy(), { timeout: 5000 });
+  await act(async () => viewerPane()!.querySelector<HTMLButtonElement>('[aria-label="Close viewer"]')!.click());
+  await flush();
+  expect(viewerPane()).toBeNull();
+  await settlePersistence();
+  expect(viewerPane()).toBeNull();
+
+  // 7. Closing the whole viewer during another trial's persistence keeps it closed too.
   await playTemplate('lane-turret', 'Lane Turret');
   await vi.waitFor(() => expect(gameFrame('Lane Turret')).toBeTruthy(), { timeout: 5000 });
   await act(async () => viewerPane()!.querySelector<HTMLButtonElement>('[aria-label="Close viewer"]')!.click());
