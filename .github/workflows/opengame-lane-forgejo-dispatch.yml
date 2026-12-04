@@ -39,14 +39,21 @@ jobs:
 
           dispatch_url="${FORGEJO_BASE_URL%/}/api/v1/repos/infra/apps/actions/workflows/opengame-lane-image.yml/dispatches"
           payload=$(jq -cn --arg sha "$SOURCE_SHA" '{ref: "main", inputs: {source_ref: $sha}}')
+          body_file=$(mktemp)
           status=$(curl --silent --show-error --proto '=https' --max-time 30 \
-            --output /dev/null --write-out '%{http_code}' \
-            --header "Authorization: token $FORGEJO_TOKEN" \
+            --output "$body_file" --write-out '%{http_code}' \
+            --header "Authorization: token ${FORGEJO_TOKEN}" \
             --header 'Content-Type: application/json' \
             --data-binary "$payload" \
             --url "$dispatch_url")
 
           case "$status" in
             2??) printf 'Dispatched OpenGame lane image build for %s\n' "$SOURCE_SHA" ;;
-            *) echo "::error::Forgejo workflow dispatch failed (HTTP $status)"; exit 1 ;;
+            *)
+              echo "::error::Forgejo workflow dispatch failed (HTTP $status)"
+              # Response body may help diagnose WAF/auth issues; never echo the token.
+              sed -e 's/[^[:print:][:space:]]/?/g' "$body_file" | head -c 1000 >&2 || true
+              echo >&2
+              exit 1
+              ;;
           esac
