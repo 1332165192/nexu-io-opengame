@@ -143,7 +143,7 @@ import { executeRemoteServiceRun } from './agent-service-adapter.ts';
 import { AgentConnectionClosedError, AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
 import { resolveAssetPresentation, type AssetPresentationSource } from './asset-presentation.ts';
-import { acquireCatalogFile, catalogDimension, catalogQuery } from './model-catalog.ts';
+import { acquireCatalogFile, catalogDimension, catalogQuery, getBuiltInKitMeta } from './model-catalog.ts';
 import { withProcessLock } from '../shared/process-lock.ts';
 import { readBrandCatalog } from './brand-catalog.ts';
 import { brandKitsFor } from './brand-kits.ts';
@@ -179,6 +179,7 @@ import {
   inferAttachmentMimeType,
   mergeTurnChangedFiles,
   normalizeRegisteredAttachmentRootKeys,
+  resolveBrowsableRoots,
   resolveTaskProjectDir,
   type WorkspaceSnapshot,
 } from './super-agent-workspace.ts';
@@ -2659,11 +2660,42 @@ export class SuperAgentConversations {
 
   async acquireModel(conversationId: string, id: unknown) {
     const chat = await this.get(conversationId);
-    const path = await acquireCatalogFile(this.store, chat, id);
-    return this.presentConversationArtifact(conversationId, current => {
+    const acquiredPath = await acquireCatalogFile(this.store, chat, id);
+    const presented = await this.presentConversationArtifact(conversationId, current => {
       if (current.workingDir !== chat.workingDir) throw new Error('Conversation workspace changed during download');
-      return resolveAssetPresentation(this.store, current, { path });
+      return resolveAssetPresentation(this.store, current, { path: acquiredPath });
     });
+    const kitMeta = await getBuiltInKitMeta(id);
+    const kitFields = kitMeta ? { semanticSlots: kitMeta.materialSlots, movableNodes: kitMeta.movableNodes } : {};
+    if (/\.glb$/i.test(acquiredPath)) {
+      const roots = await resolveBrowsableRoots(this.store.directory, chat);
+      const root = roots.find(item => item.key === (chat.workingDir ? `custom:${chat.workingDir}` : `workspace:${chat.id}`));
+      if (root) {
+        try {
+          const library = new AssetLibrary(this.store);
+          const absPath = path.join(root.dir, acquiredPath);
+          let asset = await library.importFile(absPath, {
+            // Include the content-addressed acquiredPath so updated catalog GLBs never hit REQUEST_ID_CONFLICT.
+            requestId: `catalog_${assetHash([String(id), acquiredPath]).slice(0, 24)}`,
+            name: path.basename(acquiredPath),
+          });
+          // Restore a previously trashed library entry so web_publish bundling (allowTrash=false) succeeds.
+          if (asset.trashedAt) {
+            asset = await library.update(asset.id, { trashed: false });
+          }
+          return {
+            ...presented,
+            assetId: asset.id,
+            versionId: asset.currentVersionId,
+            mediaUrl: assetMediaUrl(asset.id, asset.currentVersionId),
+            ...kitFields,
+          };
+        } catch {
+          // Keep workspace artifact presentation and built-in kit metadata intact if library registration fails.
+        }
+      }
+    }
+    return { ...presented, ...kitFields };
   }
 
   private async presentConversationArtifact(conversationId: string, resolve: (chat: SuperAgentChat) => Promise<Omit<SuperAgentArtifact, 'createdAt' | 'updatedAt'>>, title?: string) {
