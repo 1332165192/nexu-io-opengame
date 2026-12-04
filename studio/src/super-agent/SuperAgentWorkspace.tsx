@@ -2871,7 +2871,12 @@ export function SuperAgentWorkspace({
           ...(payload.hiddenInstructions?.trim() ? { hiddenInstructions: payload.hiddenInstructions.trim() } : {}),
           ...(payload.contextTags?.length ? { contextTags: payload.contextTags } : {}),
           ...(payload.mode ? { mode: payload.mode } : {}),
-          ...(existingChatId ? { followUpBehavior: 'queue' as const } : {
+          ...(existingChatId ? {
+            followUpBehavior: 'queue' as const,
+            ...(target.runtimeId === PILOT_RUNTIME_ID && !target.threadId
+              ? { model: selection.runtimeId === PILOT_RUNTIME_ID ? turnModel : 'default' }
+              : {}),
+          } : {
             ...(selection.runtimeId ? { runtimeId: selection.runtimeId } : {}),
             engine: selection.engine,
             model: turnModel,

@@ -2113,6 +2113,7 @@ it('dispatches existing-chat handoffs only to the matching loaded conversation',
   clearSuperAgentCache();
   const chat: SuperAgentChat = {
     ...sampleChat, title: 'Publishable game', intent: 'game', state: 'running', approvals: [],
+    engine: 'pilot', runtimeId: 'service:pilot', threadId: 'established-session',
     artifacts: [], activeArtifactId: undefined,
   };
   const otherChat: SuperAgentChat = {
@@ -2156,6 +2157,7 @@ it('dispatches existing-chat handoffs only to the matching loaded conversation',
   expect(postToChat).toHaveBeenCalledExactlyOnceWith(`${chatPath}/${CHAT_ID}/turn`, expect.objectContaining({
     text: 'Publish the game to Douyin', hiddenInstructions: instructions, mode: 'game', followUpBehavior: 'queue',
   }));
+  expect(postToChat.mock.calls[0][1]).not.toHaveProperty('model');
 
   await handoff('Follow-up queued before navigating');
   await render(otherChat.id);
@@ -2296,7 +2298,7 @@ async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', loo
   return { render, panel, chatPath, linkedChat, onChatIdChange, lookupChat, loadLinkedChat, postToChat };
 }
 
-it('refreshes an unstarted cloud chat’s model picker and sends using the current Pilot default', async () => {
+it.each(['composer', 'existing-chat handoff'])('refreshes the draft model and sends the current Pilot default via %s', async entry => {
   clearSuperAgentCache();
   let model = { id: 'deepseek/deepseek-v4-flash', label: 'DeepSeek v4 Flash', default: true };
   const chat = { ...sampleChat, engine: 'pilot', runtimeId: 'service:pilot', model: model.id, state: 'idle',
@@ -2327,9 +2329,16 @@ it('refreshes an unstarted cloud chat’s model picker and sends using the curre
   model = { id: 'deepseek/deepseek-v4.1-flash', label: 'DeepSeek v4.1 Flash', default: true };
   await act(async () => { window.dispatchEvent(new Event('motion:runtimes-changed')); });
   await vi.waitFor(() => expect(picker()).toContain(model.label));
-  await typeInComposer(getComposerEditor(), 'Make a game.');
-  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!.click());
-  await vi.waitFor(() => expect(turns).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model: 'default', runtimeId: 'service:pilot' })));
+  if (entry === 'composer') {
+    await typeInComposer(getComposerEditor(), 'Make a game.');
+    await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!.click());
+  } else {
+    await act(async () => queueSuperAgentHandoff({
+      existingChatId: chat.id, autoSend: true, newChat: false, mode: 'game', prompt: 'Publish my game.',
+    }));
+  }
+  const expectedRoute = entry === 'composer' ? { runtimeId: 'service:pilot' } : { followUpBehavior: 'queue' };
+  await vi.waitFor(() => expect(turns).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ...expectedRoute, model: 'default' })));
 });
 
 it('keeps the standalone TapTap preview and manual downloads with the new cloud conversation', async () => {
