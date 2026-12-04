@@ -824,6 +824,7 @@ export class ModelGateway {
       if (filtered.length !== cached.models.length) this.catalogRevision++;
       await atomic(path.join(this.root, 'cloud-catalog.json'), {
         identity: expectedIdentity,
+        schemaVersion: CLOUD_CATALOG_SCHEMA_VERSION,
         models: filtered,
         fetchedAt: 0,
       });
@@ -959,8 +960,7 @@ export class ModelGateway {
           maxInputImages: live.maxInputImages,
           nativeOptions: live.nativeOptions,
           ...(live.limits ? { limits: live.limits } : {}),
-          ...(live.endpoints?.length ? { endpoints: live.endpoints } : {}),
-          ...(live.inputSchema ? { inputSchema: live.inputSchema } : {}),
+          ...(live.schemaVoices?.length ? { schemaVoices: live.schemaVoices } : {}),
           ...(live.description ? { description: live.description } : {}),
           ...(live.recommendedCapabilities?.length ? { recommendedCapabilities: live.recommendedCapabilities } : {}),
         } : {}),

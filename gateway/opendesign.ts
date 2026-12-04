@@ -18,11 +18,38 @@ import {
 
 export const productionApi = 'https://amr-api.open-design.ai';
 // Phase 1 OPEND-5839 migration: request strictly additive `expand=schema` metadata alongside
-// legacy `capabilities`. Existing `TODO(OPEND-5839)` fallbacks remain active for known models
-// until OPEND-5552 + OPEND-6182 land in production.
+// legacy `capabilities`, with automatic fallback to `OPEN_DESIGN_MEDIA_MODELS_LEGACY_PATH` on HTTP 400/422
+// for older or strict custom gateways. Existing `TODO(OPEND-5839)` fallbacks remain active for known
+// models until OPEND-5552 + OPEND-6182 land in production.
+export const OPEN_DESIGN_MEDIA_MODELS_LEGACY_PATH = '/api/v1/media/models?include_audio=true';
 export const OPEN_DESIGN_MEDIA_MODELS_PATH = '/api/v1/media/models?include_audio=true&expand=schema';
 const CLOUD_MODEL_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,179}$/;
 const ACCOUNT_MODEL_ID_PATTERN = /^[\w./:-]{1,180}$/;
+
+/** Fetch `/api/v1/media/models` with `expand=schema`, falling back once to the legacy query on HTTP 400/422. */
+export async function fetchOpenDesignMediaModels(
+  baseUrl: string,
+  bearer: string,
+  fetcher: Fetcher = publicProviderFetch,
+  options: { signal?: AbortSignal; timeoutMs?: number; maxBytes?: number } = {},
+): Promise<{ models: unknown[] }> {
+  const init: RequestInit = {
+    headers: { Authorization: `Bearer ${bearer}` },
+    ...(options.signal ? { signal: options.signal } : {}),
+  };
+  const limits = {
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    ...(options.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {}),
+  };
+  try {
+    return await apiJson(fetcher, baseUrl + OPEN_DESIGN_MEDIA_MODELS_PATH, init, limits);
+  } catch (error) {
+    if (error instanceof ProviderError && (error.status === 400 || error.status === 422)) {
+      return apiJson(fetcher, baseUrl + OPEN_DESIGN_MEDIA_MODELS_LEGACY_PATH, init, limits);
+    }
+    throw error;
+  }
+}
 
 /** Custom Cloud gateways keep their existing idempotency protocol. */
 export function mediaSubmitHeaders(baseUrl: string, jobId: string, idempotencyKey = jobId): Record<string, string> {
@@ -38,7 +65,7 @@ const MAX_MODEL_DESCRIPTION_CHARS = 1500;
 const MAX_MODEL_LABEL_CHARS = 120;
 const MAX_RECOMMENDED_CAPABILITIES = 16;
 const MAX_CAPABILITY_TAG_CHARS = 64;
-const MAX_SCHEMA_DEPTH = 8;
+const MAX_SCHEMA_DEPTH = 12;
 const MAX_SCHEMA_KEYS = 128;
 const MAX_SCHEMA_ARRAY_ITEMS = 256;
 const MAX_SCHEMA_JSON_BYTES = 65_536;
@@ -79,6 +106,7 @@ export function parseMediaModelLimits(raw: unknown): MediaModelLimits | undefine
   if (!isPlainRecord(raw)) return undefined;
   const maxFileBytes = parsePositiveInt(raw.max_file_bytes);
   const maxPromptLength = parsePositiveInt(raw.max_prompt_length);
+  const motionMaxPromptLength = parsePositiveInt(raw.motion_max_prompt_length);
   const allowedMimeTypes = parseMimeTypes(raw.allowed_mime_types);
   let byModality: Partial<Record<'image' | 'video' | 'audio', MediaModalityLimit>> | undefined;
   if (isPlainRecord(raw.by_modality)) {
@@ -89,13 +117,20 @@ export function parseMediaModelLimits(raw: unknown): MediaModelLimits | undefine
     }
     if (Object.keys(collected).length > 0) byModality = collected;
   }
-  if (maxFileBytes === undefined && maxPromptLength === undefined && !allowedMimeTypes && !byModality) {
+  if (
+    maxFileBytes === undefined
+    && maxPromptLength === undefined
+    && motionMaxPromptLength === undefined
+    && !allowedMimeTypes
+    && !byModality
+  ) {
     return undefined;
   }
   return {
     ...(maxFileBytes !== undefined ? { max_file_bytes: maxFileBytes } : {}),
     ...(allowedMimeTypes ? { allowed_mime_types: allowedMimeTypes } : {}),
     ...(maxPromptLength !== undefined ? { max_prompt_length: maxPromptLength } : {}),
+    ...(motionMaxPromptLength !== undefined ? { motion_max_prompt_length: motionMaxPromptLength } : {}),
     ...(byModality ? { by_modality: byModality } : {}),
   };
 }
@@ -263,6 +298,23 @@ function openDesignAudioKind(kind: unknown): 'speech' | 'music' | 'sfx' | undefi
   return undefined;
 }
 
+// TODO(OPEND-5839): remove once OPEND-6182 fixes byteplus-tts-2 TTS 1.0 voice enums in production Admin.
+const INTERIM_SHIELDED_SPEECH_MODELS = new Set(['byteplus-tts-2', 'elevenlabs-v3']);
+
+function extractSchemaSpeechVoices(modelId: string, audioKind: 'speech' | 'music' | 'sfx' | undefined, rawSchema: unknown): string[] | undefined {
+  if (audioKind !== 'speech' || INTERIM_SHIELDED_SPEECH_MODELS.has(modelId)) return undefined;
+  if (!isPlainRecord(rawSchema) || !isPlainRecord(rawSchema.properties)) return undefined;
+  const voiceField = rawSchema.properties.voice;
+  if (!isPlainRecord(voiceField) || !Array.isArray(voiceField.enum)) return undefined;
+  const voices = [...new Set(
+    voiceField.enum
+      .filter((entry): entry is string => typeof entry === 'string')
+      .map(entry => entry.trim())
+      .filter(entry => entry.length > 0 && entry.length <= 120),
+  )].slice(0, MAX_SCHEMA_ARRAY_ITEMS);
+  return voices.length > 0 ? voices : undefined;
+}
+
 export function parseOpenDesignMediaCatalog(rows: unknown[], provider: 'opendesign' | 'account'): ParsedOpenDesignMediaModel[] {
   const idPattern = provider === 'account' ? ACCOUNT_MODEL_ID_PATTERN : CLOUD_MODEL_ID_PATTERN;
   return rows
@@ -271,8 +323,7 @@ export function parseOpenDesignMediaCatalog(rows: unknown[], provider: 'opendesi
     .map((row: any) => {
       const audioKind = openDesignAudioKind(row.kind);
       const limits = parseMediaModelLimits(row.limits);
-      const endpoints = parseMediaModelEndpoints(row.endpoints);
-      const inputSchema = sanitizeInputSchema(row.input_schema);
+      const schemaVoices = extractSchemaSpeechVoices(row.model, audioKind, row.input_schema);
       return {
         id: `${provider}:${row.model}`,
         provider,
@@ -286,19 +337,13 @@ export function parseOpenDesignMediaCatalog(rows: unknown[], provider: 'opendesi
         ...routingMetadata(row),
         ...inputImages(row, provider),
         ...(limits ? { limits } : {}),
-        ...(endpoints ? { endpoints } : {}),
-        ...(inputSchema ? { inputSchema } : {}),
+        ...(schemaVoices ? { schemaVoices } : {}),
       };
     });
 }
 
 export async function cloudModels(baseUrl: string, key: string, fetcher: Fetcher = publicProviderFetch, signal?: AbortSignal): Promise<Model[]> {
-  const body = await apiJson(
-    fetcher,
-    baseUrl + OPEN_DESIGN_MEDIA_MODELS_PATH,
-    { headers: { Authorization: `Bearer ${key}` }, ...(signal ? { signal } : {}) },
-    { timeoutMs: 15_000 },
-  );
+  const body = await fetchOpenDesignMediaModels(baseUrl, key, fetcher, { signal, timeoutMs: 15_000 });
   if (!Array.isArray(body.models)) throw new Error('OpenDesign Cloud catalogue format changed');
   return parseOpenDesignMediaCatalog(body.models, 'opendesign')
     .filter(model => model.enabled)
@@ -356,8 +401,8 @@ export async function cloudSpatialCatalog(
   bearer: string,
   fetcher: Fetcher = publicProviderFetch,
 ): Promise<{ models3d: Cloud3dModelEntry[]; modelsWorld: Cloud3dModelEntry[] }> {
-  // AMR returns only image/video unless include_audio=true is passed.
-  const body = await apiJson(fetcher, baseUrl + OPEN_DESIGN_MEDIA_MODELS_PATH, { headers: { Authorization: `Bearer ${bearer}` } });
+  // AMR returns only image/video unless include_audio=true is passed; falls back to legacy query on 400/422.
+  const body = await fetchOpenDesignMediaModels(baseUrl, bearer, fetcher);
   if (!Array.isArray(body.models)) return { models3d: [], modelsWorld: [] };
   return {
     models3d: filterSpatialEntries(body.models, '3d_generations', SPATIAL_3D_LABELS),

@@ -283,10 +283,8 @@ export class AssetConversations {
           if (p.arguments?.refreshAccount !== undefined && typeof p.arguments.refreshAccount !== 'boolean') throw new Error('refreshAccount must be boolean');
           const { modality, query, offset, limit, refreshAccount } = p.arguments ?? {};
           const gateway = gatewayFor(this.store), status = await gateway.status(false, { refreshAccount: refreshAccount === true });
-          const listed = await gateway.listModels({ modality, query, offset, limit });
           value = {
-            ...listed,
-            models: listed.models.map(({ inputSchema: _schema, endpoints: _endpoints, ...model }) => model),
+            ...await gateway.listModels({ modality, query, offset, limit }),
             providers: status.providers.map(({ id, available, reason, mediaEntitlement, plan, hasBalance, entitledModelIds }) => ({
               id, available, reason, ...(mediaEntitlement !== undefined ? { mediaEntitlement } : {}),
               ...(plan !== undefined ? { plan } : {}), ...(hasBalance !== undefined ? { hasBalance } : {}),

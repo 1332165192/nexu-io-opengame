@@ -22,6 +22,7 @@ export type MediaModelLimits = {
   max_file_bytes?: number;
   allowed_mime_types?: string[];
   max_prompt_length?: number;
+  motion_max_prompt_length?: number;
   by_modality?: Partial<Record<'image' | 'video' | 'audio', MediaModalityLimit>>;
 };
 export type MediaModelEndpoint = {
@@ -44,10 +45,8 @@ export type Model = {
   nativeOptions?: Record<string, unknown>;
   /** Server-published input limits from `expand=schema` (prompt length, upload byte cap, allowed MIME types). */
   limits?: MediaModelLimits;
-  /** Server-published API endpoints from `expand=schema`. */
-  endpoints?: MediaModelEndpoint[];
-  /** Sanitized JSON Schema published by `expand=schema` (`input_schema`). */
-  inputSchema?: Record<string, unknown>;
+  /** Compact server-published speech voice IDs extracted from `expand=schema` for newly onboarded speech models. */
+  schemaVoices?: string[];
   /** Maintained, provider-native controls, shared by Studio and MCP discovery. */
   generationOptions?: GenerationOptions;
 };

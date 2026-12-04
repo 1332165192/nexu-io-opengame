@@ -111,16 +111,14 @@ export function defaultSpeechVoiceId(modelId?: string): string | undefined {
 const cloudSpeech = (model: Model) => ['opendesign', 'account'].includes(model.provider) && isSpeechModel(model);
 // Own keys only: a model ID such as `constructor` must not resolve to an Object prototype member.
 const checkedVoices = (model: Model) => Object.hasOwn(cloudSpeechVoices, model.modelId) ? cloudSpeechVoices[model.modelId] : undefined;
-/** Phase 1 OPEND-5839: read server-published `inputSchema.properties.voice.enum` ONLY for speech models
+/** Phase 1 OPEND-5839: read compact server-published `schemaVoices` ONLY for speech models
  * without a verified interim list in `cloudSpeechVoices`, so newly onboarded speech models work out of
  * the box while keeping `byteplus-tts-2` shielded from the unfixed OPEND-6182 TTS 1.0 voice catalog bug. */
 function schemaSpeechVoices(model: Model): { value: string; label: string }[] | undefined {
-  const props = isRecord(model.inputSchema?.properties) ? model.inputSchema!.properties : undefined;
-  const voiceField = isRecord(props?.voice) ? props!.voice : undefined;
-  const rawEnum = Array.isArray(voiceField?.enum) ? voiceField!.enum : undefined;
-  if (!rawEnum) return undefined;
+  const rawVoices = Array.isArray(model.schemaVoices) ? model.schemaVoices : undefined;
+  if (!rawVoices) return undefined;
   const values = [...new Set(
-    rawEnum
+    rawVoices
       .filter((v): v is string => typeof v === 'string')
       .map(v => v.trim())
       .filter(Boolean),

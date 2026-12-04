@@ -551,7 +551,9 @@ export function resolveOpenDesignUploadConstraints(
     : Number.isInteger(job.model.limits?.max_file_bytes) && (job.model.limits!.max_file_bytes as number) > 0
       ? job.model.limits!.max_file_bytes
       : undefined;
-  const maxInputImageBytes = nativeMaxBytes ?? schemaMaxBytes;
+  const maxInputImageBytes = nativeMaxBytes !== undefined && schemaMaxBytes !== undefined
+    ? Math.min(nativeMaxBytes, schemaMaxBytes)
+    : nativeMaxBytes ?? schemaMaxBytes;
   return {
     preserveAlpha,
     ...(maxInputImageBytes !== undefined ? { maxInputImageBytes } : {}),

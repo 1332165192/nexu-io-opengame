@@ -975,7 +975,7 @@ test('runtime HTTP 400 invalid_request separates unavailable model, edits-unsupp
   await gateway.close();
 }));
 
-test('Cloud catalogue cache auto-refreshes once when pre-upgrade cloud-catalog.json lacks schemaVersion', () => fixture(async store => {
+test('Cloud catalogue cache auto-refreshes once when pre-upgrade cloud-catalog.json lacks schemaVersion and never persists raw inputSchema', () => fixture(async store => {
   const gateway = gatewayFor(store);
   gateway.options.detect = async () => [];
   let fetches = 0;
@@ -985,12 +985,21 @@ test('Cloud catalogue cache auto-refreshes once when pre-upgrade cloud-catalog.j
     return Response.json({
       models: [
         {
-          model: 'doubao-seed-audio-1.5',
+          model: 'future-speech-v2',
           kind: 'audio_speech',
           limits: { max_prompt_length: 2048 },
+          endpoints: [{ method: 'POST', path: '/api/v1/media/audio/speech' }],
           input_schema: {
             type: 'object',
             properties: { voice: { type: 'string', enum: ['v_live_1'] } },
+          },
+        },
+        {
+          model: 'byteplus-tts-2',
+          kind: 'audio_speech',
+          input_schema: {
+            type: 'object',
+            properties: { voice: { type: 'string', enum: ['en_female_candice_emo_v2_mars_bigtts'] } },
           },
         },
       ],
@@ -1003,7 +1012,10 @@ test('Cloud catalogue cache auto-refreshes once when pre-upgrade cloud-catalog.j
 
   // Strip schemaVersion to simulate a pre-upgrade cache written before Phase 1 expand=schema migration.
   const catalogPath = path.join(gateway.root, 'cloud-catalog.json');
-  const saved = JSON.parse(await readFile(catalogPath, 'utf8'));
+  const savedRaw = await readFile(catalogPath, 'utf8');
+  assert.equal(savedRaw.includes('inputSchema'), false, 'cloud-catalog.json must not persist raw inputSchema blobs');
+  assert.equal(savedRaw.includes('mars_bigtts'), false, 'cloud-catalog.json must not persist broken OPEND-6182 TTS 1.0 voices');
+  const saved = JSON.parse(savedRaw);
   assert.equal(saved.schemaVersion, 2);
   delete saved.schemaVersion;
   saved.fetchedAt = Date.now();
@@ -1011,8 +1023,10 @@ test('Cloud catalogue cache auto-refreshes once when pre-upgrade cloud-catalog.j
 
   const listed = (await gateway.listModels({ provider: 'opendesign', modality: 'audio' })).models;
   assert.equal(fetches, 2, 'stale schemaVersion cache must trigger one automatic refresh');
-  const speech = listed.find(m => m.modelId === 'doubao-seed-audio-1.5');
+  const speech = listed.find(m => m.modelId === 'future-speech-v2');
   assert.equal(speech?.limits?.max_prompt_length, 2048);
+  assert.deepEqual(speech?.schemaVoices, ['v_live_1']);
   assert.equal(speech?.generationOptions?.fields.find(f => f.key === 'voice')?.default, 'v_live_1');
+  assert.equal('inputSchema' in (speech ?? {}), false);
   await gateway.close();
 }));
