@@ -142,11 +142,23 @@ export function alphaBounds(data: ArrayLike<number>, width: number, height: numb
 }
 
 /**
+ * Where a trimmed cut-out goes in a frame of the part's own size, for a tile the game fits with `cover`: across the
+ * whole width (so tiles placed side by side join) and against the top edge (where a rooftop's surface or a
+ * platform's top belongs). The tile then has the frame's shape, so the game's `cover` neither zooms nor crops it;
+ * anything taller than the frame is cut at the bottom.
+ */
+export function tilePlacement(content: { width: number; height: number }, frame: { width: number; height: number }) {
+  const scale = frame.width / content.width;
+  return { x: 0, y: 0, width: frame.width, height: content.height * scale };
+}
+
+/**
  * Crops a cut-out to what it shows and scales it so its longer side is `maxSide`. Models often draw a thin
  * object (a rooftop strip, a lantern) in the middle of a square: without the empty margin, the game's own frame
- * is filled by the object itself instead of by transparent space around it.
+ * is filled by the object itself instead of by transparent space around it. With `tile`, the cropped picture is
+ * laid into a transparent frame of that size instead (see `tilePlacement`).
  */
-async function trimmedCutOut(dataUrl: string, maxSide: number) {
+async function trimmedCutOut(dataUrl: string, maxSide: number, tile?: { width: number; height: number }) {
   const image = await new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -160,11 +172,18 @@ async function trimmedCutOut(dataUrl: string, maxSide: number) {
   context.drawImage(image, 0, 0);
   const box = alphaBounds(context.getImageData(0, 0, source.width, source.height).data, source.width, source.height);
   if (!box) return dataUrl;
-  const scale = Math.min(1, maxSide / Math.max(box.width, box.height));
   const out = document.createElement('canvas');
-  out.width = Math.max(1, Math.round(box.width * scale));
-  out.height = Math.max(1, Math.round(box.height * scale));
-  out.getContext('2d')!.drawImage(source, box.x, box.y, box.width, box.height, 0, 0, out.width, out.height);
+  if (tile) {
+    out.width = tile.width;
+    out.height = tile.height;
+    const place = tilePlacement(box, tile);
+    out.getContext('2d')!.drawImage(source, box.x, box.y, box.width, box.height, place.x, place.y, place.width, place.height);
+  } else {
+    const scale = Math.min(1, maxSide / Math.max(box.width, box.height));
+    out.width = Math.max(1, Math.round(box.width * scale));
+    out.height = Math.max(1, Math.round(box.height * scale));
+    out.getContext('2d')!.drawImage(source, box.x, box.y, box.width, box.height, 0, 0, out.width, out.height);
+  }
   // WebP keeps the transparency at a fraction of PNG's size (a full-bleed texture is over 1 MB as PNG), so more
   // themes fit in the browser's storage; browsers without it fall back to PNG.
   const webp = out.toDataURL('image/webp', 0.86);
@@ -175,9 +194,13 @@ async function trimmedCutOut(dataUrl: string, maxSide: number) {
 export async function finishPart(part: ThemeAiPart, blob: Blob) {
   const { width, height } = partSize(part);
   const maxSide = Math.max(width, height);
-  // Cut-outs keep their proportions (the game fits them into its own frame), cropped to what they show;
-  // backdrops fill their size.
-  if (isCutOut(part)) return trimmedCutOut(await heroPictureFrom(blob, Math.max(maxSide * 2, 512)), maxSide);
+  // Cut-outs keep their proportions (the game fits them into its own frame), cropped to what they show; a cut-out
+  // the game fits with `cover` (a tile) is laid into a frame of its own size so the game neither zooms nor crops it.
+  // Backdrops fill their size.
+  if (isCutOut(part)) {
+    const cleared = await heroPictureFrom(blob, Math.max(maxSide * 2, 512));
+    return trimmedCutOut(cleared, maxSide, partFit(part) === 'cover' ? { width, height } : undefined);
+  }
   const clearTop = part.role === 'scene' ? part.clearTop ?? 0 : 0;
   return coverPicture(blob, width, height, clearTop, part.role === 'sky' ? 'bottom' : clearTop > 0 ? 'top' : 'middle');
 }

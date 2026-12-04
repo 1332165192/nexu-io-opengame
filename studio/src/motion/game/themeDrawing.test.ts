@@ -203,6 +203,16 @@ describe('drawTheme', () => {
   });
 });
 
+describe('tile placement', () => {
+  it('lays a trimmed strip across the whole width of its frame, against the top', async () => {
+    const { tilePlacement } = await import('./themeDrawing');
+    // A 1000×200 rooftop strip in a 360×331 tile: full width, roof surface on the top edge, transparent below.
+    expect(tilePlacement({ width: 1000, height: 200 }, { width: 360, height: 331 })).toEqual({ x: 0, y: 0, width: 360, height: 72 });
+    // Taller than the frame once it is full width: the bottom is cut by the frame.
+    expect(tilePlacement({ width: 300, height: 600 }, { width: 360, height: 331 }).height).toBe(720);
+  });
+});
+
 describe('backdrop cropping', () => {
   it('keeps the middle of a scene, the top of a scene with a sky behind it, and the bottom of a sky', async () => {
     const { coverOffsetY } = await import('./themeDrawing');
