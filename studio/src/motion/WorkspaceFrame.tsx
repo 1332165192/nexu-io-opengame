@@ -41,6 +41,7 @@ import { MonetizationGateModal } from './monetization/MonetizationGateModal';
 import { dismissBannerToday, shouldShowBlackFridayBanner, useExploreCampaign, useMinuteCondition } from './campaignAttribution';
 import type { McpEntry } from './pageTracking';
 import { WorkspaceProjectsButton } from './WorkspaceProjectsButton';
+import { getSuperAgentMotionEmbedConfig } from './superAgentMotionBridge';
 import { Skeleton } from '../components/ui/Skeleton';
 import { changesWorkspaceDestination, defaultDesignScene, isLegacyWorkspaceHref, isUnsettledModelHubHref, readWorkspacePage, unresolvedCreateSceneId, workspacePageHref, type SettingsSection, type SuperAgentRouteMode, type WorkspacePage, type WorkspacePagePatch } from './workspacePageRouting';
 import { peekCachedGateway } from './gatewayClient';
@@ -127,6 +128,9 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const detailOnly = Boolean(page.template) && !libraryRequested;
   const connectionsOpen = libraryRequested || detailOnly;
   const hostChrome = window.parent !== window && new URLSearchParams(routerLocation.search).get('hostChrome') === '1';
+  const superAgentEmbed = getSuperAgentMotionEmbedConfig(routerLocation.search);
+  const showProjectNavigation = !hostChrome || Boolean(superAgentEmbed);
+  const projectListInitiallyCollapsed = superAgentEmbed?.projectListInitiallyCollapsed ?? false;
   const templatesPage = libraryRequested && !hostChrome;
   // Resource pages cover the editor without unmounting it.
   const pageOpen = isWorkspacePageOpen(page, templatesPage);
@@ -257,7 +261,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     collectionSkillTrigger.current = null;
   }, [page.templateCollection, page.skill]);
   const [narrow, setNarrow] = useState(() => window.innerWidth < 768);
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768);
+  const projectListStartsOpen = !narrow && !projectListInitiallyCollapsed;
+  const [sidebarOpen, setSidebarOpen] = useState(projectListStartsOpen);
   const [appSidebarOpen, setAppSidebarOpen] = useState(() => {
     if (window.innerWidth < 768) return false;
     try {
@@ -292,7 +297,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     navigationToast.showToast(currentError, 'error', 'feedback');
     workspace.clearError();
   }, [motionTemplatesOpen, workspace.errorSource, workspace.error, workspace.clearError, navigationToast.showToast]);
-  useEffect(() => setSidebarOpen(editorRoute && !narrow), [editorRoute, narrow]);
+  useEffect(() => setSidebarOpen(editorRoute && projectListStartsOpen), [editorRoute, projectListStartsOpen]);
   const navigationCollapsed = !editorActive;
   const toggleSidebar = useCallback(() => setSidebarOpen(open => !open), []);
   const openEditor = () => { navigatePage({ motion: false, templates: false }); if (narrow) setSidebarOpen(false); };
@@ -413,12 +418,12 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const chromeSkillsOpen = skillsOpen && !settings;
   const chromeSettingsOpen = Boolean(settings) || pageOpen;
   const projectNavigation = useMemo(() => (
-    !hostChrome && editorActive ? <span className="motion-project-navigation-trigger" hidden={sidebarOpen && !narrow}>
+    showProjectNavigation && editorActive ? <span className="motion-project-navigation-trigger" hidden={sidebarOpen && !narrow}>
       <WorkspaceProjectsButton applicationRef={applicationRef} expanded={sidebarOpen} previewEnabled={!narrow && !sidebarOpen} onToggle={toggleSidebar}>
         {close => <WorkspaceSidebar archives={archives} currentId={projectId} close={close} expand={() => { close(); toggleSidebar(); }} onNavigate={close} query={projectQuery} setQuery={setProjectQuery} openSettings={openSettings} openTemplates={openMotionTemplates} />}
       </WorkspaceProjectsButton>
     </span> : null
-  ), [hostChrome, editorActive, sidebarOpen, narrow, toggleSidebar, archives, projectId, projectQuery, openSettings, openMotionTemplates]);
+  ), [showProjectNavigation, editorActive, sidebarOpen, narrow, toggleSidebar, archives, projectId, projectQuery, openSettings, openMotionTemplates]);
   const value: WorkspaceChrome = useMemo(() => ({
     workspace,
     switchingDisabled,

@@ -50,7 +50,7 @@ import {
   isExternalEmbedRemixBlocked,
 } from '../motion/game/externalPlayableGames';
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
-import { ORIGINAL_SKIN_ID, claimAgentEdit, clearAgentEdit, getRemixState, recordGameCopy } from '../motion/game/gameSkins';
+import { ORIGINAL_SKIN_ID, buildRemixStateInput, claimAgentEdit, clearAgentEdit, getRemixState, recordGameCopy, remixTemplateFor } from '../motion/game/gameSkins';
 import type { GameRemixOverrides } from './GameRemixHost';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
@@ -723,6 +723,7 @@ export function SuperAgentWorkspace({
   const [viewerHeight, setViewerHeight] = useState<number | null>(null);
   const [openTabIds, setOpenTabIds] = useState<string[]>([]);
   const [activeTabId, setActiveTabId] = useState<string>(NEW_VIEWER_TAB_ID);
+  const [automaticallyOpenedMotionId, setAutomaticallyOpenedMotionId] = useState<string | null>(null);
   const activeTabIdRef = useRef(activeTabId);
   activeTabIdRef.current = activeTabId;
   const [previewArtifacts, setPreviewArtifacts] = useState<SuperAgentArtifact[]>([]);
@@ -764,6 +765,7 @@ export function SuperAgentWorkspace({
     setPreviewArtifacts([]);
     setOpenTabIds([]);
     setActiveTabId(NEW_VIEWER_TAB_ID);
+    setAutomaticallyOpenedMotionId(null);
     setViewerOpen(false);
     setViewerExpanded(false);
     lastArtifactStateRef.current = { chatId: null, sig: '', artifactIds: [], presentedById: {} };
@@ -1124,6 +1126,7 @@ export function SuperAgentWorkspace({
     }
 
     if (chatSwitched) {
+      setAutomaticallyOpenedMotionId(null);
       lastArtifactStateRef.current = {
         chatId: next.id,
         activeId,
@@ -1171,6 +1174,9 @@ export function SuperAgentWorkspace({
         return merged;
       });
       if (shouldPresent && activeId) {
+        setAutomaticallyOpenedMotionId(
+          activeArtifact.kind === 'motion-project' && (activeRePresented || newIds.includes(activeId)) ? activeId : null,
+        );
         setActiveTabId(activeId);
         setViewerOpen(true);
       } else if (replaced.size) {
@@ -1662,6 +1668,7 @@ export function SuperAgentWorkspace({
   const handleOpenArtifactId = async (requestedId: string) => {
     previewNavigationSeqRef.current += 1;
     const artifactId = chatArtifacts.replaced.get(requestedId) ?? requestedId;
+    setAutomaticallyOpenedMotionId(null);
     setOpenTabIds(prev => (prev.includes(artifactId) ? prev : [...prev, artifactId]));
     setActiveTabId(artifactId);
     setViewerOpen(true);
@@ -2360,11 +2367,35 @@ export function SuperAgentWorkspace({
     if (game.multiplayer || isExternalEmbedRemixBlocked(game.id) || remixInFlightRef.current) return null;
     remixInFlightRef.current = true;
     try {
-      // skinId / params: the look and numbers the player picked. The copy already holds every look's files;
-      // MOCK: the service does not store the pick yet, so the Studio remembers it per copy (recordGameCopy).
-      const created = await gameApi.remix(game.id, { ready: true, ...overrides });
-      const hero = overrides ? getRemixState().selections[game.id]?.hero : undefined;
-      recordGameCopy(created.game.id, { templateId: game.id, skinId: overrides?.skinId ?? ORIGINAL_SKIN_ID, params: overrides?.params ?? {}, ...(hero ? { hero } : {}) });
+      const remixState = getRemixState();
+      const template = remixTemplateFor(game.id);
+      const savedPick = remixState.selections[game.id];
+      const effectiveSelection = overrides
+        ? {
+            skinId: overrides.skinId ?? ORIGINAL_SKIN_ID,
+            params: overrides.params ?? {},
+            ...(overrides.hero ?? savedPick?.hero ? { hero: overrides.hero ?? savedPick?.hero } : {}),
+          }
+        : savedPick;
+      const persistedPayload = effectiveSelection
+        ? buildRemixStateInput(template, effectiveSelection, { aiThemes: remixState.aiThemes })
+        : undefined;
+      const remixPayload: GameRemixOverrides = {
+        ...(persistedPayload?.skinId ? { skinId: persistedPayload.skinId } : {}),
+        ...(persistedPayload?.params && Object.keys(persistedPayload.params).length ? { params: persistedPayload.params } : {}),
+        ...(typeof persistedPayload?.hero === 'string' ? { hero: persistedPayload.hero } : {}),
+        ...(typeof persistedPayload?.heroAsset === 'string' ? { heroAsset: persistedPayload.heroAsset } : {}),
+        ...(persistedPayload?.assets ? { assets: persistedPayload.assets } : {}),
+        ...(overrides ?? {}),
+      };
+      const created = await gameApi.remix(game.id, { ready: true, ...remixPayload });
+      const hero = (typeof remixPayload.hero === 'string' ? remixPayload.hero : undefined) ?? created.game.remixState?.hero;
+      recordGameCopy(created.game.id, {
+        templateId: game.id,
+        skinId: created.game.remixState?.skinId ?? remixPayload.skinId ?? ORIGINAL_SKIN_ID,
+        params: created.game.remixState?.params ?? remixPayload.params ?? {},
+        ...(hero ? { hero } : {}),
+      });
       reportGameCreate('remix', { game: created.game, handoff: 'super_agent' }, { source: game });
       const previousCopyId = remixedCopyIdRef.current;
       remixedCopyIdRef.current = created.game.id;
@@ -2677,6 +2708,7 @@ export function SuperAgentWorkspace({
     setPendingDeployArtifactId(null);
     setViewerExpanded(false);
     setViewerOpen(false);
+    setAutomaticallyOpenedMotionId(null);
   }, []);
 
   useEffect(() => {
@@ -2684,6 +2716,7 @@ export function SuperAgentWorkspace({
   }, [active, browseGameTemplates, closeViewer]);
 
   const handleCloseTab = (tabId: string) => {
+    if (automaticallyOpenedMotionId === tabId) setAutomaticallyOpenedMotionId(null);
     const target = viewerArtifacts.find(item => item.id === tabId);
     const isLocalPreview = previewArtifactIdsRef.current.has(tabId);
     if (target?.kind === 'web') {
@@ -3293,6 +3326,7 @@ export function SuperAgentWorkspace({
             onRetryLoad={() => setChatRetry(value => value + 1)}
             onOpenSidebar={() => setSidebarOpen(true)}
             onToggleViewer={() => {
+              setAutomaticallyOpenedMotionId(null);
               setViewerOpen(open => {
                 const next = !open;
                 if (!next) setViewerExpanded(false);
@@ -3432,6 +3466,7 @@ export function SuperAgentWorkspace({
               artifacts={viewerArtifacts}
               openTabIds={openTabIds}
               activeTabId={activeTabId}
+              collapseMotionProjectListOnOpen={activeTabId === automaticallyOpenedMotionId}
               expanded={viewerExpanded}
               workspaceItems={resourcesCatalog?.items ?? []}
               onSelectTab={id => void handleOpenArtifactId(id)}

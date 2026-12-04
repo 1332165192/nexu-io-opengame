@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "games": {
     "3d-mahjong": {
-      "sha256": "f38658d92833bac97f0fa791719003ecd3bb31288189da288ecc61c22085e147",
-      "bytes": 6093914
+      "sha256": "86cff25be14a9caa6d30895c56cab9cace971bc9051a0062b6e3b31bbd7feb86",
+      "bytes": 3483571
     },
     "ace-archer-3d": {
       "sha256": "82fa65214ae87533338aa4b4da34ef7ced36ea2a071e9b91319768dc0e16bf6b",
@@ -102,8 +102,8 @@
       "bytes": 2999888
     },
     "block-blast": {
-      "sha256": "29e5812401819a908849cdd525da3fd13613e350aa3d173b950730c6582ddc8d",
-      "bytes": 3070229
+      "sha256": "e6b696783116c24ebb769f4fff328519cb298f01cf01512fa00075dab3426048",
+      "bytes": 2207722
     },
     "block-gem-clear": {
       "sha256": "881b4874bf8a6b8b72e54736d4f2fbcef64435a10fe7b5131f9b750ce60d022b",
@@ -154,8 +154,8 @@
       "bytes": 5425348
     },
     "bus-queue-sort": {
-      "sha256": "9a88570c246d7cdc37ff319b7472313fbf686eedc0e2dc3e69222a75bd3433ed",
-      "bytes": 2725677
+      "sha256": "87e452145a6867f7396e9bf64fe8478125346f1bdc3578dadbf03ddb79cfa1c6",
+      "bytes": 6318625
     },
     "button-cut-200": {
       "sha256": "6bca29f6153306e680fe2309141b9ec8175ff318875862c1fb4047c7261d770f",
@@ -522,8 +522,8 @@
       "bytes": 6950670
     },
     "knit-yarn-unravel": {
-      "sha256": "563eded799426d34ea5b8683a73c12f3f2ea1321cfdd16ac269c889ed7214f6d",
-      "bytes": 3267720
+      "sha256": "27774dbe8063a52259f7f95d330fff797eb1ce18403d8580e395dc3c43b4b2bf",
+      "bytes": 9336203
     },
     "lazy-cat-runner": {
       "sha256": "44ca34a72757140159515eb04222cf5dd0fdcf15bf99b24a08ac4876725cc3c7",
@@ -662,8 +662,8 @@
       "bytes": 11407075
     },
     "parking-jam-hero": {
-      "sha256": "adbfba65f03d0202bdba39929ec1b4046d4d0c21129718644431bfbd234eea41",
-      "bytes": 6519109
+      "sha256": "91f24e8c94a5a5824ff5a1a5295ccacb666b45340b59f4fa781eb1fa332dbb19",
+      "bytes": 16439379
     },
     "phantom-shooter": {
       "sha256": "afe2f2f2bbc331a97952fa0454aee66995a0f5fbca6b10b96e1be034c1b0e7ce",
@@ -782,8 +782,8 @@
       "bytes": 76813701
     },
     "screw-puzzle": {
-      "sha256": "e53c6b95e71133212e51f586d6702c150ce6c7e96ffbd9c60d6bed16f6964be6",
-      "bytes": 3497284
+      "sha256": "e958ab51ef728d419692564edbdda4f86442b709f2b99847e2a08c3f5e0db1c9",
+      "bytes": 3816145
     },
     "shaman-block-pop": {
       "sha256": "0e91235b12ca419afe26d4e1c6498379d3799db009cbdb8178cfb0d9dc27af51",

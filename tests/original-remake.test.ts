@@ -187,7 +187,7 @@ test('hasOriginalRemakeIntent routes commercial/IP/de-templating requests away f
 
   // Global System Prompts must stay slim (thin 1-sentence pointer, not bloated multi-stage instructions)
   for (const prompt of [SUPER_AGENT_INSTRUCTIONS, CLAUDE_SUPER_AGENT_INSTRUCTIONS]) {
-    assert.match(prompt, /openmotion:\/\/workflow\/game\/remake/);
+    assert.match(prompt, /(?:opendesign|openmotion):\/\/workflow\/game\/remake/);
     assert.match(prompt, /never edit copied template files in place/i);
     assert.doesNotMatch(prompt, /scripts\/audit-original-remake\.mjs/);
   }
@@ -217,8 +217,8 @@ test('hasOriginalRemakeIntent routes commercial/IP/de-templating requests away f
 
     const service = new GameProjects(workspace, templatesDir);
     const remixed = await service.remix('survivor-sample');
-    assert.match(remixed.agentInstruction, /openmotion:\/\/workflow\/game\/remake/);
-    assert.match(remixed.agentInstruction, /openmotion_game_compliance_audit/);
+    assert.match(remixed.agentInstruction, /opendesign:\/\/workflow\/game\/remake/);
+    assert.match(remixed.agentInstruction, /opendesign_verify\(studio="game", verifier="compliance"\)/);
     assert.match(remixed.agentInstruction, /DO NOT use the zero-rebuild fast path and DO NOT edit copied template files in place/);
 
     // Brand-new 0->1 scratch game asking for commercial/TapTap must NOT inject heavy remake directive
@@ -230,7 +230,7 @@ test('hasOriginalRemakeIntent routes commercial/IP/de-templating requests away f
       multiplayer: false,
       orientation: 'portrait',
     });
-    assert.doesNotMatch(scratchCommercialCreate.agentInstruction, /openmotion:\/\/workflow\/game\/remake/);
+    assert.doesNotMatch(scratchCommercialCreate.agentInstruction, /(?:opendesign|openmotion):\/\/workflow\/game\/remake/);
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }
