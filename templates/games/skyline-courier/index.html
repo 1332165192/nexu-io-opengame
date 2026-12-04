@@ -71,7 +71,7 @@
         try { src.set.call(img, c.toDataURL("image/png")); } catch (err) { src.set.call(img, url); }
       });
     };
-    pic.src = url;
+    src.set.call(pic, url); // not through the setter above, so the loader is never registered as a hero picture
   };
   // A picture of a drawn theme: fitted into the original picture's size so the game draws it where it drew the
   // original. Backdrops fill that size ("cover"); cut-outs keep their proportions ("contain").
@@ -92,7 +92,8 @@
         style.textContent = ".keyart{background-image:url('" + String(url).replace(/'/g, "%27") + "')!important}";
       }
     };
-    pic.src = url;
+    // Set straight on the element, so this loader is never itself registered as a picture to replace.
+    src.set.call(pic, url);
   };
   var fileFor = function (name) { for (var i = 0; i < cfg.files.length; i++) if (cfg.files[i].replace(/\.[^.]+$/, "") === name) return cfg.files[i]; return ""; };
   var heldByPanel = false, panelHold = false, startWanted = false;
