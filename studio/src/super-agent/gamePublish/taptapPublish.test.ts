@@ -2,11 +2,20 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  classifyGameScreenshotPath,
+  formatPlaytestBurstFilename,
+  formatPlaytestContactSheetFilename,
+  formatPlaytestEndFilename,
+  formatPlaytestLabeledFilename,
+  playtestAssetRelativePath,
+  prioritizeGameScreenshotPaths,
+} from '../../../../shared/playtest-screenshots';
 import { validProperties } from '../../../../tracking/core.ts';
 import { gamePublishPlatforms, studioEvents } from '../../../../tracking/events.ts';
 import { buildPlatformPackage, taptapFolderName, unzipArchive, zipStore } from './gamePackage';
 import { ENABLED_PUBLISH_PLATFORMS, GAME_PUBLISH_PLATFORMS, gamePublishPlatform } from './platforms';
-import { buildTaptapStoreArt, classifyEdge, coverCrop, pickGameText, screenshotSize, taptapTitleProblem, type Rasterize } from './taptapStoreArt';
+import { buildTaptapStoreArt, classifyEdge, coverCrop, isKnownBoxArtCover, pickGameText, screenshotSize, taptapTitleProblem, type Rasterize } from './taptapStoreArt';
 
 const handoffSpy = vi.fn();
 vi.mock('../../motion/superAgentHandoff', () => ({
@@ -158,8 +167,8 @@ describe('TapTap publishing', () => {
     expect(tone('Game name')).toBe('ok');
     expect(tone('Description')).toBe('warn');
     expect(result.checks.find(check => check.label === 'Screenshots')).toMatchObject({
-      value: 'Missing {missing} of {count} gameplay screenshots; the Agent captures them in the conversation',
-      vars: { missing: 3, count: 3 },
+      value: 'Missing {missing} of {count} gameplay screenshots ({width} × {height} minimum); the Agent captures them in the conversation',
+      vars: { missing: 3, count: 3, width: 1280, height: 720 },
       tone: 'warn',
       notice: true,
     });
@@ -180,8 +189,8 @@ describe('TapTap publishing', () => {
       iconEdges: async () => 'art',
     });
     expect(portrait.checks.find(check => check.label === 'Screenshots')).toMatchObject({
-      value: 'Missing {missing} of {count} gameplay screenshots; the Agent captures them in the conversation',
-      vars: { missing: 3, count: 3 },
+      value: 'Missing {missing} of {count} gameplay screenshots ({width} × {height} minimum); the Agent captures them in the conversation',
+      vars: { missing: 3, count: 3, width: 720, height: 1280 },
       tone: 'warn',
       notice: true,
     });
@@ -377,7 +386,7 @@ describe('TapTap publishing', () => {
     expect(full.gaps).toEqual([]);
     expect(full.checks.find(c => c.label === 'Screenshots')).toMatchObject({
       tone: 'ok',
-      vars: { included: 3, count: 3 },
+      vars: { included: 3, count: 3, width: 1280, height: 720 },
     });
     const storeTxt = new TextDecoder().decode(extracted.get('store-text.txt')!);
     expect(storeTxt).toContain('screenshot-1.png');
@@ -408,8 +417,224 @@ describe('TapTap publishing', () => {
     expect(partial.checks.find(c => c.label === 'Screenshots')).toMatchObject({
       tone: 'warn',
       notice: true,
-      vars: { included: 1, count: 3, missing: 2 },
+      vars: { included: 1, count: 3, missing: 2, width: 1280, height: 720 },
     });
+  });
+
+  it('propagates auto-detected portrait orientation to store-text.txt, gaps, and screenshot checks when orientation is omitted', async () => {
+    const p1 = new Uint8Array([11, 22, 33]);
+    const p2 = new Uint8Array([44, 55, 66]);
+    const p3 = new Uint8Array([77, 88, 99]);
+    let filesList = [
+      { path: 'assets/cover.png', bytes: 100 },
+      { path: playtestAssetRelativePath(formatPlaytestLabeledFilename({ room: 'run-p', clientNumber: 1, label: 'a', token: '11112222' })), bytes: p1.length },
+    ];
+    const byName: Record<string, Uint8Array> = {
+      [formatPlaytestLabeledFilename({ room: 'run-p', clientNumber: 1, label: 'a', token: '11112222' })]: p1,
+      [formatPlaytestLabeledFilename({ room: 'run-p', clientNumber: 1, label: 'b', token: '33334444' })]: p2,
+      [formatPlaytestLabeledFilename({ room: 'run-p', clientNumber: 1, label: 'c', token: '55556666' })]: p3,
+    };
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url === '/motion-api/games/g-auto-portrait') {
+        // Orientation intentionally omitted on card AND input.
+        return new Response(JSON.stringify({ title: 'Vertical Tower', description: 'Climb higher.', cover: 'assets/cover.png' }));
+      }
+      if (url === '/motion-api/games/g-auto-portrait/files') {
+        return new Response(JSON.stringify({ files: filesList }));
+      }
+      if (url.endsWith('/play/assets/cover.png')) {
+        return new Response(new Blob([new Uint8Array([1, 2])], { type: 'image/png' }));
+      }
+      const match = Object.entries(byName).find(([name]) => url.endsWith(`/${name}`));
+      return match ? new Response(new Blob([match[1]], { type: 'image/png' })) : new Response('', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const decode = async (blob: Blob) => {
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      if (buf.length === 2) return { width: 1080, height: 1920, close() {} } as ImageBitmap;
+      return { width: 720, height: 1280, close() {} } as ImageBitmap;
+    };
+    const rasterize: Rasterize = async (_src, _w, _h, type) => new Blob([new Uint8Array(1000)], { type });
+
+    // Partial (1 portrait shot discovered): store-text, gap, and check must all report portrait 720×1280.
+    const partial = await buildTaptapStoreArt({
+      gameId: 'g-auto-portrait',
+      gameTitle: 'Vertical Tower',
+      slug: 'vertical-tower',
+      fetchImpl,
+      decode,
+      rasterize,
+      iconEdges: async () => 'art',
+    });
+    const partialExtracted = await unzipArchive(new Uint8Array(await partial.blob.arrayBuffer()));
+    const partialText = new TextDecoder().decode(partialExtracted.get('store-text.txt')!);
+    expect(partialText).toContain('竖屏 (1)');
+    expect(partialText).toContain('竖版 ≥ 720×1280');
+    expect(partialText).not.toContain('横屏 (0)');
+    expect(partial.gaps).toContainEqual({
+      item: 'screenshots',
+      missingCount: 2,
+      reason: expect.stringContaining('720×1280'),
+    });
+    expect(partial.checks.find(c => c.label === 'Screenshots')).toMatchObject({
+      tone: 'warn',
+      notice: true,
+      vars: { included: 1, count: 3, missing: 2, width: 720, height: 1280 },
+    });
+
+    // Full (3 portrait shots discovered): store-text and check both report portrait 720×1280.
+    filesList = [
+      { path: 'assets/cover.png', bytes: 100 },
+      ...Object.keys(byName).map(name => ({ path: playtestAssetRelativePath(name), bytes: byName[name]!.length })),
+    ];
+    const full = await buildTaptapStoreArt({
+      gameId: 'g-auto-portrait',
+      gameTitle: 'Vertical Tower',
+      slug: 'vertical-tower',
+      fetchImpl,
+      decode,
+      rasterize,
+      iconEdges: async () => 'art',
+    });
+    const fullExtracted = await unzipArchive(new Uint8Array(await full.blob.arrayBuffer()));
+    const fullText = new TextDecoder().decode(fullExtracted.get('store-text.txt')!);
+    expect(fullText).toContain('竖屏 (1)');
+    expect(fullText).not.toContain('横屏 (0)');
+    expect(full.gaps).toEqual([]);
+    expect(full.checks.find(c => c.label === 'Screenshots')).toMatchObject({
+      tone: 'ok',
+      vars: { included: 3, count: 3, width: 720, height: 1280 },
+    });
+  });
+
+  it('avoids double-drawing titles over known box-art covers and prefers a text-free gameplay frame when available', async () => {
+    expect(isKnownBoxArtCover({ cover: '/api/games/g1/play/cover.webp', source: 'mine', remixOf: 'snow-dash' })).toBe(true);
+    expect(isKnownBoxArtCover({ cover: 'cover.webp' })).toBe(true);
+    expect(isKnownBoxArtCover({ cover: '/api/games/g1/play/assets/hero-box.png', source: 'template' })).toBe(true);
+    expect(isKnownBoxArtCover({ cover: '/api/games/g1/play/assets/cover.png', source: 'mine', remixOf: 'snow-dash' })).toBe(false);
+    expect(isKnownBoxArtCover({ cover: '/api/games/g1/play/assets/cover.png', source: 'mine', remixOf: null })).toBe(false);
+
+    const coverBytes = new Uint8Array([1, 1, 1, 1]);
+    const shotBytes = new Uint8Array([2, 2, 2, 2]);
+    let hasScreenshot = false;
+
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url === '/motion-api/games/g-boxart') {
+        return new Response(JSON.stringify({
+          title: 'Snow Dash',
+          description: 'Slide down icy slopes.',
+          cover: '/api/games/g-boxart/play/cover.webp',
+          source: 'mine',
+          remixOf: 'snow-dash-runner',
+          orientation: 'landscape',
+        }));
+      }
+      if (url === '/motion-api/games/g-boxart/files') {
+        return new Response(JSON.stringify({
+          files: hasScreenshot
+            ? [{ path: 'cover.webp' }, { path: playtestAssetRelativePath(formatPlaytestLabeledFilename({ room: 'run1', clientNumber: 1, label: 'play', token: 'abcdef12' })) }]
+            : [{ path: 'cover.webp' }],
+        }));
+      }
+      if (url.endsWith('/play/cover.webp')) return new Response(new Blob([coverBytes], { type: 'image/webp' }));
+      if (url.includes('assets/playtests/')) return new Response(new Blob([shotBytes], { type: 'image/png' }));
+      return new Response('', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const decode = async (blob: Blob) => {
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      const tag = buf[0] === 2 ? 'gameplay' : 'boxart';
+      return { width: 1280, height: 720, tag, close() {} } as unknown as ImageBitmap;
+    };
+
+    const promoCalls: Array<{ tag: string; promoTitle?: string }> = [];
+    const rasterize: Rasterize = async (src, width, height, type, _quality, options) => {
+      if (width === 1920 && height === 1080) {
+        promoCalls.push({ tag: (src as unknown as { tag: string }).tag, promoTitle: options?.promoTitle });
+      }
+      return new Blob([new Uint8Array(800)], { type });
+    };
+
+    // Case 1: Known box-art cover.webp with NO gameplay screenshots -> skips duplicate title and warns honestly.
+    const noShots = await buildTaptapStoreArt({
+      gameId: 'g-boxart',
+      gameTitle: 'Snow Dash',
+      slug: 'snow-dash',
+      fetchImpl,
+      decode,
+      rasterize,
+      iconEdges: async () => 'art',
+    });
+    expect(promoCalls).toEqual([{ tag: 'boxart', promoTitle: undefined }]);
+    expect(noShots.checks.find(c => c.label === 'Name on the 16:9 image')).toMatchObject({
+      value: 'Kept the box-art cover without adding a second title; check that it shows “{title}” cleanly with no extra slogans',
+      vars: { title: 'Snow Dash' },
+      tone: 'warn',
+      notice: true,
+    });
+    expect(noShots.gaps).toContainEqual({
+      item: 'promo',
+      reason: expect.stringContaining('skipped drawing a second title'),
+    });
+    const noShotsExtracted = await unzipArchive(new Uint8Array(await noShots.blob.arrayBuffer()));
+    expect(new TextDecoder().decode(noShotsExtracted.get('store-text.txt')!)).toContain('沿用原封面未重复叠加标题');
+
+    // Case 2: Known box-art cover.webp WITH a gameplay screenshot -> switches promo backdrop to gameplay frame and draws title ONCE.
+    promoCalls.length = 0;
+    hasScreenshot = true;
+    const withShot = await buildTaptapStoreArt({
+      gameId: 'g-boxart',
+      gameTitle: 'Snow Dash',
+      slug: 'snow-dash',
+      fetchImpl,
+      decode,
+      rasterize,
+      iconEdges: async () => 'art',
+    });
+    expect(promoCalls).toEqual([{ tag: 'gameplay', promoTitle: 'Snow Dash' }]);
+    expect(withShot.checks.find(c => c.label === 'Name on the 16:9 image')).toMatchObject({
+      value: 'Rendered “{title}” on the 1920 × 1080 image with no extra slogans',
+      vars: { title: 'Snow Dash' },
+      tone: 'ok',
+    });
+    expect(withShot.gaps.some(g => g.item === 'promo')).toBe(false);
+  });
+
+  it('keeps the shared playtest screenshot writer and classifier grammar in lockstep', () => {
+    const defaultRoom = 'test-550e8400-e29b-41d4-a716-446655440000';
+    const labeled = playtestAssetRelativePath(formatPlaytestLabeledFilename({ room: defaultRoom, clientNumber: 1, label: 'shot-1', token: 'a1b2c3d49999' }));
+    const burst = playtestAssetRelativePath(formatPlaytestBurstFilename({ room: defaultRoom, clientNumber: 1, baseLabel: 'combo', frameNumber: 2, token: 'deadbeef0000' }));
+    const end = playtestAssetRelativePath(formatPlaytestEndFilename({ room: defaultRoom, clientNumber: 1, uuid: '12345678-1234-4123-8123-123456789abc' }));
+    const sheet = playtestAssetRelativePath(formatPlaytestContactSheetFilename({ room: defaultRoom, clientNumber: 1, token: 'cafebabe1111' }));
+
+    expect(classifyGameScreenshotPath(labeled)).toEqual({
+      kind: 'playtest-labeled',
+      path: labeled,
+      room: defaultRoom,
+      clientNumber: 1,
+      label: 'shot-1',
+    });
+    expect(classifyGameScreenshotPath(burst)).toEqual({
+      kind: 'playtest-burst',
+      path: burst,
+      room: defaultRoom,
+      clientNumber: 1,
+      baseLabel: 'combo',
+      frameNumber: 2,
+    });
+    expect(classifyGameScreenshotPath(end)).toEqual({
+      kind: 'playtest-end',
+      path: end,
+      room: defaultRoom,
+      clientNumber: 1,
+    });
+    expect(classifyGameScreenshotPath(sheet)).toEqual({ kind: 'ignore' });
+    expect(prioritizeGameScreenshotPaths([sheet, burst, end, labeled, 'assets/screenshots/manual.png'])).toEqual([
+      'assets/screenshots/manual.png',
+      labeled,
+      end,
+      burst,
+    ]);
   });
 
   it('classifies white, black and transparent icon borders', () => {
@@ -502,6 +727,10 @@ describe('TapTap publishing', () => {
     expect(payload.hiddenInstructions).toContain('gameplay_demo_video via app save-changes');
     expect(payload.hiddenInstructions).toContain('If trailer generation fails');
     expect(payload.hiddenInstructions).toContain('guide the user to record a ≥ 15 s MP4/MOV manually');
+    expect(payload.hiddenInstructions).toContain('real absolute local file paths');
+    expect(payload.hiddenInstructions).toContain('opendesign_asset_write(action="import", sourcePath=');
+    expect(payload.hiddenInstructions).toContain('taptap-tap12345-screenshot-1');
+    expect(payload.hiddenInstructions).toContain('taptap-tap12345-promo');
 
     const skillDoc = readFileSync(path.resolve(__dirname, '../../../../skills/openmotion-game/references/taptap-h5-publish.md'), 'utf8');
     expect(skillDoc).toContain('openmotion_game_trailer');
@@ -512,5 +741,9 @@ describe('TapTap publishing', () => {
     expect(skillDoc).toContain('taptap-cli app get-module');
     expect(skillDoc).toContain('taptap-cli app analyze-status');
     expect(skillDoc).toContain('Two publish paths (do not duplicate work)');
+    expect(skillDoc).toContain('**absolute** local file paths');
+    expect(skillDoc).toContain('requestId="taptap-<gameId>-<slot>"');
+    expect(skillDoc).toContain('taptap-<gameId>-promo');
+    expect(skillDoc).toContain('taptap-<gameId>-screenshot-1');
   });
 });

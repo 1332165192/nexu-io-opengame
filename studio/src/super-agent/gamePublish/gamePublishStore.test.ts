@@ -525,6 +525,12 @@ describe('gamePublishStore', () => {
     expect(payload.hiddenInstructions).toContain('needs OpenDesign Plus');
 
     expect(payload.hiddenInstructions).toContain('answers 413');
+    // Asset import contract: absolute local sourcePath + distinct stable per-file requestId.
+    expect(payload.hiddenInstructions).toContain('real absolute local file paths');
+    expect(payload.hiddenInstructions).toContain('opendesign_asset_write(action="import", sourcePath=');
+    expect(payload.hiddenInstructions).toContain('requestId=');
+    expect(payload.hiddenInstructions).toContain(`taptap-${input.gameId}-screenshot-1`);
+    expect(payload.hiddenInstructions).toContain(`taptap-${input.gameId}-promo`);
 
     // Choosing TapTap and confirming again hands off again, so a send that failed can be retried from the card.
     gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });

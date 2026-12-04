@@ -7,6 +7,13 @@ import { describe, expect, it } from 'vitest';
 import { gameHttp, GameProjects } from '../../../../game-projects.ts';
 import { AssetLibrary } from '../../../../gateway/asset-library.ts';
 import { clearPublishBundleCache } from '../../../../gateway/web-publish-bundle.ts';
+import {
+  formatPlaytestBurstFilename,
+  formatPlaytestContactSheetFilename,
+  formatPlaytestEndFilename,
+  formatPlaytestLabeledFilename,
+  playtestAssetRelativePath,
+} from '../../../../shared/playtest-screenshots.ts';
 import { WorkspaceStore } from '../../../../workspace.ts';
 import { buildPlatformPackage, unzipArchive } from './gamePackage';
 import { buildTaptapStoreArt, type Rasterize } from './taptapStoreArt';
@@ -249,12 +256,35 @@ describe('TapTap /export end-to-end packaging', () => {
       const shot1Bytes = makePngWithDimensions(1280, 720, 11);
       const shot2Bytes = makePngWithDimensions(1280, 720, 22);
       const shot3Bytes = makePngWithDimensions(1280, 720, 33);
+      const burstBytes = makePngWithDimensions(1280, 720, 44);
+      const endBytes = makePngWithDimensions(1280, 720, 55);
       const sheetBytes = makePngWithDimensions(2560, 720, 99);
+      const room = 'test-550e8400-e29b-41d4-a716-446655440000';
       await writeFile(path.join(dir, 'assets/cover.png'), coverBytes);
-      await writeFile(path.join(dir, 'assets/playtests/run1-1-sheet-aaaabbbb.png'), sheetBytes);
-      await writeFile(path.join(dir, 'assets/playtests/run1-1-start-11112222.png'), shot1Bytes);
-      await writeFile(path.join(dir, 'assets/playtests/run1-1-mid-33334444.png'), shot2Bytes);
-      await writeFile(path.join(dir, 'assets/playtests/run1-1-boss-55556666.png'), shot3Bytes);
+      await writeFile(
+        path.join(dir, playtestAssetRelativePath(formatPlaytestContactSheetFilename({ room, clientNumber: 1, token: 'aaaabbbb' }))),
+        sheetBytes,
+      );
+      await writeFile(
+        path.join(dir, playtestAssetRelativePath(formatPlaytestBurstFilename({ room, clientNumber: 1, baseLabel: 'combo', frameNumber: 1, token: '66667777' }))),
+        burstBytes,
+      );
+      await writeFile(
+        path.join(dir, playtestAssetRelativePath(formatPlaytestEndFilename({ room, clientNumber: 1, uuid: '12345678-1234-4123-8123-123456789abc' }))),
+        endBytes,
+      );
+      await writeFile(
+        path.join(dir, playtestAssetRelativePath(formatPlaytestLabeledFilename({ room, clientNumber: 1, label: 'start', token: '11112222' }))),
+        shot1Bytes,
+      );
+      await writeFile(
+        path.join(dir, playtestAssetRelativePath(formatPlaytestLabeledFilename({ room, clientNumber: 1, label: 'mid', token: '33334444' }))),
+        shot2Bytes,
+      );
+      await writeFile(
+        path.join(dir, playtestAssetRelativePath(formatPlaytestLabeledFilename({ room, clientNumber: 1, label: 'boss', token: '55556666' }))),
+        shot3Bytes,
+      );
       await games.updateMeta(game.id, {
         title: 'Starlight Runner',
         description: 'Dash across orbital rings and dodge plasma beams.',
@@ -321,6 +351,65 @@ describe('TapTap /export end-to-end packaging', () => {
       expect(Buffer.from(extracted.get('screenshot-1.png')!)).toEqual(shot3Bytes);
       expect(Buffer.from(extracted.get('screenshot-2.png')!)).toEqual(shot2Bytes);
       expect(Buffer.from(extracted.get('screenshot-3.png')!)).toEqual(shot1Bytes);
+
+      // Known box-art cover (`cover.webp`): prefers gameplay screenshot for promo (draws title once)
+      // when playtest shots exist, and skips double-drawing title when only box-art cover exists.
+      const boxArtCoverBytes = makePngWithDimensions(1920, 1080, 88);
+      await writeFile(path.join(dir, 'cover.webp'), boxArtCoverBytes);
+      await games.updateMeta(game.id, { cover: 'cover.webp' });
+
+      const promoSources: Array<{ tag: number; promoTitle?: string }> = [];
+      const boxArtRasterize: Rasterize = async (src, width, height, type, _quality, options) => {
+        if (width === 1920 && height === 1080) {
+          promoSources.push({ tag: (src as unknown as { tag: number }).tag, promoTitle: options?.promoTitle });
+        }
+        return new Blob([makePngWithDimensions(width, height, width === 512 ? 41 : 42)], { type });
+      };
+      const tagDecode = async (blob: Blob) => {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const dims = pngDimensions(bytes);
+        // IDAT payload byte sits right after signature(8) + IHDR(25) + IDAT length/type(8) = offset 41.
+        return { ...dims, tag: bytes[41] ?? 0, close() {} } as unknown as ImageBitmap;
+      };
+
+      const withPlaytestBackdrop = await buildTaptapStoreArt({
+        gameId: game.id,
+        gameTitle: 'Starlight Runner',
+        orientation: 'landscape',
+        locale: 'zh-CN',
+        slug: 'starlight-runner',
+        fetchImpl: realHttpFetch,
+        decode: tagDecode,
+        rasterize: boxArtRasterize,
+        iconEdges: async () => 'art',
+      });
+      // First prioritized screenshot (`boss`, tag 33) becomes the clean promo backdrop with title rendered once.
+      expect(promoSources).toEqual([{ tag: 33, promoTitle: '星光跑酷' }]);
+      expect(withPlaytestBackdrop.checks.find(c => c.label === 'Name on the 16:9 image')).toMatchObject({ tone: 'ok' });
+
+      // Remove playtest frames so only box-art `cover.webp` remains -> skips drawing a second title and warns.
+      await rm(path.join(dir, 'assets/playtests'), { recursive: true, force: true });
+      promoSources.length = 0;
+      const boxArtOnly = await buildTaptapStoreArt({
+        gameId: game.id,
+        gameTitle: 'Starlight Runner',
+        orientation: 'landscape',
+        locale: 'zh-CN',
+        slug: 'starlight-runner',
+        fetchImpl: realHttpFetch,
+        decode: tagDecode,
+        rasterize: boxArtRasterize,
+        iconEdges: async () => 'art',
+      });
+      expect(promoSources).toEqual([{ tag: 88, promoTitle: undefined }]);
+      expect(boxArtOnly.checks.find(c => c.label === 'Name on the 16:9 image')).toMatchObject({
+        tone: 'warn',
+        notice: true,
+      });
+      expect(boxArtOnly.gaps).toContainEqual({
+        item: 'promo',
+        reason: expect.stringContaining('skipped drawing a second title'),
+      });
     } finally {
       await new Promise<void>(resolve => server.close(() => resolve()));
       await rm(workspace, { recursive: true, force: true });

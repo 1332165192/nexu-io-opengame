@@ -6,12 +6,12 @@
  *  - screenshots: at least 3 different ones, landscape ≥ 1280 × 720 or portrait ≥ 720 × 1280, at most 4 MB each.
  * The Mini Game material page is stricter (images under 2 MB), so every image is kept under 2 MB.
  *
- * When the game already has valid gameplay screenshots (e.g. from openmotion_game_playtest under
- * assets/playtests/ or explicit assets/screenshots/ files returned by GET /motion-api/games/:id/files,
- * or passed via `input.screenshots`), they are packed into the store-art zip as screenshot-1..3.
- * Otherwise, missing slots are reported explicitly in `checks`, `gaps`, `screenshots`, and store-text.txt
- * so the conversation Agent captures them with openmotion_game_playtest.
+ * When the game already has valid gameplay screenshots (e.g. from opendesign_verify(studio="game", verifier="playtest")
+ * under assets/playtests/ or explicit assets/screenshots/ files returned by GET /motion-api/games/:id/files),
+ * they are packed into the store-art zip as screenshot-1..3. Otherwise, missing slots are reported explicitly
+ * in `checks`, `gaps`, `screenshots`, and store-text.txt so the conversation Agent captures them.
  */
+import { prioritizeGameScreenshotPaths } from '../../../../shared/playtest-screenshots';
 import { formatBytes, zipStore, type GamePackageCheck, type GamePackageResult } from './gamePackage';
 
 export const TAPTAP_ICON_SIZE = 512;
@@ -66,8 +66,6 @@ export interface TaptapStoreArtInput {
   orientation?: 'portrait' | 'landscape';
   locale?: string;
   slug: string;
-  /** Optional explicit screenshot paths or URLs to pack before scanning game files. */
-  screenshots?: string[];
   fetchImpl?: typeof fetch;
   decode?: (blob: Blob) => Promise<ImageBitmap>;
   rasterize?: Rasterize;
@@ -143,6 +141,34 @@ export function pickGameText(card: { title?: string; description?: string; i18n?
     title: (localized?.title || card.title || fallbackTitle).trim(),
     description: (localized?.description || card.description || '').trim(),
   };
+}
+
+function stripUrlQuery(value: string): string {
+  return value.split(/[?#]/, 1)[0] ?? value;
+}
+
+/**
+ * Built-in templates and template-derived remixes ship pre-designed box-art covers
+ * (`cover.webp` or inherited template covers) that already display stylized title artwork.
+ * Fresh gameplay covers written by `capture_cover` live at `assets/cover.png`.
+ */
+export function isKnownBoxArtCover(card: {
+  cover?: string | null;
+  source?: string;
+  remixOf?: string | null;
+  pristineTemplateCopy?: boolean;
+}): boolean {
+  const rawCover = card.cover?.trim();
+  if (!rawCover) return false;
+  const normalized = stripUrlQuery(rawCover).replace(/\\/g, '/').toLowerCase();
+  if (normalized === 'cover.webp' || normalized.endsWith('/cover.webp')) return true;
+  const isCapturedGameplayCover = normalized === 'assets/cover.png'
+    || normalized === './assets/cover.png'
+    || normalized.endsWith('/play/assets/cover.png');
+  if (card.source === 'template' || card.pristineTemplateCopy || card.remixOf) {
+    return !isCapturedGameplayCover;
+  }
+  return false;
 }
 
 function drawPromoTitle(context: CanvasRenderingContext2D, width: number, height: number, title: string): void {
@@ -233,14 +259,6 @@ async function underLimit(make: (quality: number) => Promise<Blob>): Promise<Blo
   return blob;
 }
 
-const CONTACT_SHEET_RE = /(?:^|[-_/])sheet(?:[-_.]|$)/i;
-const IMAGE_FILE_RE = /\.(?:png|jpe?g|webp)$/i;
-const EXPLICIT_SCREENSHOT_RE = /^(?:assets\/)?screenshots\/.*\.(?:png|jpe?g|webp)$/i;
-const PLAYTEST_FILE_RE = /^assets\/playtests\/[^/]+\.(?:png|jpe?g|webp)$/i;
-const LABELED_PLAYTEST_RE = /^assets\/playtests\/([^/]+)-\d+-(.+)-[0-9a-f]{8}\.(?:png|jpe?g|webp)$/i;
-const END_PLAYTEST_RE = /^assets\/playtests\/[^/]+-\d+-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:png|jpe?g|webp)$/i;
-const BURST_PLAYTEST_RE = /^assets\/playtests\/.*_\d+-[0-9a-f]{8}\.(?:png|jpe?g|webp)$/i;
-
 function resolveGameAssetUrl(raw: string, base: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -266,57 +284,19 @@ function detectImageFormat(contentType: string | null, blobType: string, url: st
   return 'other';
 }
 
-function prioritizeGameScreenshotPaths(paths: string[]): string[] {
-  const explicit: string[] = [];
-  const labeledByRoom = new Map<string, string[]>();
-  const endFrames: string[] = [];
-  const burstFrames: string[] = [];
-
-  for (const rawPath of paths) {
-    const clean = rawPath.replace(/\\/g, '/').replace(/^(?:\.\/|\/)+/, '');
-    if (!IMAGE_FILE_RE.test(clean) || CONTACT_SHEET_RE.test(clean)) continue;
-    if (EXPLICIT_SCREENSHOT_RE.test(clean)) {
-      explicit.push(clean);
-      continue;
-    }
-    if (!PLAYTEST_FILE_RE.test(clean)) continue;
-    if (BURST_PLAYTEST_RE.test(clean)) {
-      burstFrames.push(clean);
-      continue;
-    }
-    if (END_PLAYTEST_RE.test(clean)) {
-      endFrames.push(clean);
-      continue;
-    }
-    const labeled = LABELED_PLAYTEST_RE.exec(clean);
-    if (labeled) {
-      const room = labeled[1];
-      const group = labeledByRoom.get(room) ?? [];
-      group.push(clean);
-      labeledByRoom.set(room, group);
-      continue;
-    }
-    endFrames.push(clean);
-  }
-
-  explicit.sort();
-  const labeledRooms = [...labeledByRoom.values()]
-    .map(group => [...group].sort())
-    .sort((a, b) => (b.length >= TAPTAP_SCREENSHOT_COUNT ? 1 : 0) - (a.length >= TAPTAP_SCREENSHOT_COUNT ? 1 : 0) || b.length - a.length);
-  endFrames.sort();
-  burstFrames.sort();
-  return [...explicit, ...labeledRooms.flat(), ...endFrames, ...burstFrames];
-}
+type CollectedScreenshots = {
+  packed: Array<{ name: string; data: Uint8Array }>;
+  orientation?: 'portrait' | 'landscape';
+  firstFrameBlob?: Blob;
+};
 
 async function collectTapTapScreenshots(options: {
   base: string;
   orientation?: 'portrait' | 'landscape';
-  explicitScreenshots?: string[];
-  cardScreenshots?: Array<string | { url?: string }>;
   fetchImpl: typeof fetch;
   decode: (blob: Blob) => Promise<ImageBitmap>;
   rasterize: Rasterize;
-}): Promise<Array<{ name: string; data: Uint8Array }>> {
+}): Promise<CollectedScreenshots> {
   // Detach from `options` so native `window.fetch` never receives `this === options` (Illegal invocation in browsers).
   const { fetchImpl, decode, rasterize } = options;
   const candidateUrls: string[] = [];
@@ -329,11 +309,6 @@ async function collectTapTapScreenshots(options: {
     candidateUrls.push(resolved);
   };
 
-  for (const item of options.explicitScreenshots ?? []) pushUrl(item);
-  for (const item of options.cardScreenshots ?? []) {
-    pushUrl(typeof item === 'string' ? item : item?.url);
-  }
-
   try {
     const filesRes = await fetchImpl(`${options.base}/files`, { cache: 'no-store' });
     if (filesRes.ok) {
@@ -341,7 +316,7 @@ async function collectTapTapScreenshots(options: {
       const filePaths = (body.files ?? [])
         .map(file => (typeof file?.path === 'string' ? file.path : ''))
         .filter(Boolean);
-      for (const relPath of prioritizeGameScreenshotPaths(filePaths)) {
+      for (const relPath of prioritizeGameScreenshotPaths(filePaths, TAPTAP_SCREENSHOT_COUNT)) {
         pushUrl(relPath);
       }
     }
@@ -351,6 +326,7 @@ async function collectTapTapScreenshots(options: {
   const seenRawBuffers: Uint8Array[] = [];
   const seenPackedBuffers: Uint8Array[] = [];
   const packed: Array<{ name: string; data: Uint8Array }> = [];
+  let firstFrameBlob: Blob | undefined;
 
   for (const url of candidateUrls.slice(0, 15)) {
     if (packed.length >= TAPTAP_SCREENSHOT_COUNT) break;
@@ -391,6 +367,7 @@ async function collectTapTapScreenshots(options: {
       if (finalBytes.length === 0 || seenPackedBuffers.some(prev => bytesEqual(prev, finalBytes))) continue;
       seenRawBuffers.push(rawBytes);
       seenPackedBuffers.push(finalBytes);
+      if (!firstFrameBlob) firstFrameBlob = blob;
       packed.push({ name: `screenshot-${packed.length + 1}.${ext}`, data: finalBytes });
     } catch {
       /* skip unreadable or invalid screenshot candidates */
@@ -398,11 +375,21 @@ async function collectTapTapScreenshots(options: {
       bitmap?.close?.();
     }
   }
-  return packed;
+  return { packed, orientation: expectedOrientation, firstFrameBlob };
 }
 
-function storeText(meta: TaptapGameMeta, screenshots: TaptapStoreArtScreenshotSummary, orientation?: 'portrait' | 'landscape') {
+type PromoTitleMode = 'rendered' | 'rendered-on-gameplay' | 'kept-box-art' | 'missing';
+
+function storeText(
+  meta: TaptapGameMeta,
+  screenshots: TaptapStoreArtScreenshotSummary,
+  orientation: 'portrait' | 'landscape' | undefined,
+  promoTitleMode: PromoTitleMode,
+) {
   const shot = screenshotSize(orientation);
+  const promoNote = promoTitleMode === 'kept-box-art'
+    ? `- 16:9 宣传图 promo-1920x1080.jpg → 商店资料 · 16:9 宣传图 (≥ 1920×1080，沿用原封面未重复叠加标题，请确认仅清晰展示游戏名且无额外标语)`
+    : `- 16:9 宣传图 promo-1920x1080.jpg → 商店资料 · 16:9 宣传图 (≥ 1920×1080，已叠加纯游戏名、无额外标语)`;
   const screenshotNote = screenshots.missing === 0
     ? `- 游戏截图：本压缩包已包含 ${screenshots.included} 张实机截图（${screenshots.files.join('、')}），请一并上传至商店资料 · 游戏截图`
     : screenshots.included > 0
@@ -414,7 +401,7 @@ function storeText(meta: TaptapGameMeta, screenshots: TaptapStoreArtScreenshotSu
     [
       '上传清单 / Checklist:',
       `- 图标 icon-512.png → 商店资料 · 图标 (≥ 512×512)`,
-      `- 16:9 宣传图 promo-1920x1080.jpg → 商店资料 · 16:9 宣传图 (≥ 1920×1080，已叠加纯游戏名、无额外标语)`,
+      promoNote,
       screenshotNote,
       '- 简介重点放在前 50 字；不要与「开发者的话」雷同',
       `- 上传 H5 包时屏幕方向选：${orientation === 'portrait' ? '竖屏 (1)' : '横屏 (0)'}`,
@@ -435,7 +422,9 @@ export async function buildTaptapStoreArt(input: TaptapStoreArtInput): Promise<T
     description?: string;
     cover?: string | null;
     orientation?: 'portrait' | 'landscape';
-    screenshots?: Array<string | { url?: string }>;
+    source?: string;
+    remixOf?: string | null;
+    pristineTemplateCopy?: boolean;
     i18n?: Record<string, { title?: string; description?: string }>;
   } = {};
   try {
@@ -443,46 +432,79 @@ export async function buildTaptapStoreArt(input: TaptapStoreArtInput): Promise<T
     if (res.ok) card = await res.json();
   } catch { /* fall back to the Studio title and the default cover path */ }
   const text = pickGameText(card, input.locale, input.gameTitle);
-  const orientation = input.orientation ?? card.orientation;
-  const meta: TaptapGameMeta = { ...text, orientation };
+  const declaredOrientation = input.orientation ?? card.orientation;
 
-  const coverUrl = card.cover && !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(card.cover)
-    ? (card.cover.startsWith('/') ? card.cover.replace(/^\/api\//, '/motion-api/') : `${base}/play/${card.cover}`)
+  const usesCardCover = Boolean(card.cover && !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(card.cover));
+  const coverUrl = usesCardCover
+    ? (card.cover!.startsWith('/') ? card.cover!.replace(/^\/api\//, '/motion-api/') : `${base}/play/${card.cover}`)
     : `${base}/play/assets/cover.png`;
+  const coverIsBoxArt = usesCardCover && isKnownBoxArtCover(card);
   const coverRes = await fetchImpl(coverUrl, { cache: 'no-store' });
   if (!coverRes.ok) throw new Error('The game has no cover yet; capture one first');
   const cover = await decode(await coverRes.blob());
 
-  const promoTitle = meta.title.trim();
+  const promoTitle = text.title.trim();
   let icon: Blob;
   let edge: IconEdge;
   let promo: Blob;
-  const coverWidth = cover.width;
-  const coverHeight = cover.height;
+  let promoSourceWidth = cover.width;
+  let promoSourceHeight = cover.height;
+  let promoTitleMode: PromoTitleMode;
+  let collected: CollectedScreenshots;
   try {
     icon = await rasterize(cover, TAPTAP_ICON_SIZE, TAPTAP_ICON_SIZE, 'image/png');
     edge = await (input.iconEdges ?? canvasIconEdges)(icon).catch((): IconEdge => 'art');
-    promo = await underLimit(quality => rasterize(
-      cover,
-      TAPTAP_PROMO.width,
-      TAPTAP_PROMO.height,
-      'image/jpeg',
-      quality,
-      promoTitle ? { promoTitle } : undefined,
-    ));
+    collected = await collectTapTapScreenshots({
+      base,
+      orientation: declaredOrientation,
+      fetchImpl,
+      decode,
+      rasterize,
+    });
+    if (coverIsBoxArt && collected.firstFrameBlob) {
+      const frameBitmap = await decode(collected.firstFrameBlob);
+      try {
+        promoSourceWidth = frameBitmap.width;
+        promoSourceHeight = frameBitmap.height;
+        promo = await underLimit(quality => rasterize(
+          frameBitmap,
+          TAPTAP_PROMO.width,
+          TAPTAP_PROMO.height,
+          'image/jpeg',
+          quality,
+          promoTitle ? { promoTitle } : undefined,
+        ));
+      } finally {
+        frameBitmap.close?.();
+      }
+      promoTitleMode = promoTitle ? 'rendered-on-gameplay' : 'missing';
+    } else if (coverIsBoxArt) {
+      promo = await underLimit(quality => rasterize(
+        cover,
+        TAPTAP_PROMO.width,
+        TAPTAP_PROMO.height,
+        'image/jpeg',
+        quality,
+      ));
+      promoTitleMode = promoTitle ? 'kept-box-art' : 'missing';
+    } else {
+      promo = await underLimit(quality => rasterize(
+        cover,
+        TAPTAP_PROMO.width,
+        TAPTAP_PROMO.height,
+        'image/jpeg',
+        quality,
+        promoTitle ? { promoTitle } : undefined,
+      ));
+      promoTitleMode = promoTitle ? 'rendered' : 'missing';
+    }
   } finally {
     cover.close?.();
   }
 
-  const packedScreenshots = await collectTapTapScreenshots({
-    base,
-    orientation,
-    explicitScreenshots: input.screenshots,
-    cardScreenshots: card.screenshots,
-    fetchImpl,
-    decode,
-    rasterize,
-  });
+  const effectiveOrientation = collected.orientation ?? declaredOrientation;
+  const meta: TaptapGameMeta = { ...text, orientation: effectiveOrientation };
+  const packedScreenshots = collected.packed;
   const screenshotsSummary: TaptapStoreArtScreenshotSummary = {
     required: TAPTAP_SCREENSHOT_COUNT,
     included: packedScreenshots.length,
@@ -494,13 +516,13 @@ export async function buildTaptapStoreArt(input: TaptapStoreArtInput): Promise<T
     { name: 'icon-512.png', data: new Uint8Array(await icon.arrayBuffer()) },
     { name: 'promo-1920x1080.jpg', data: new Uint8Array(await promo.arrayBuffer()) },
     ...packedScreenshots,
-    { name: 'store-text.txt', data: storeText(meta, screenshotsSummary, orientation) },
+    { name: 'store-text.txt', data: storeText(meta, screenshotsSummary, effectiveOrientation, promoTitleMode) },
   ];
   const data = zipStore(files);
 
   const badSymbols = taptapTitleProblem(meta.title);
-  const upscaled = coverWidth < TAPTAP_PROMO.width || coverHeight < TAPTAP_PROMO.height;
-  const shot = screenshotSize(orientation);
+  const upscaled = promoSourceWidth < TAPTAP_PROMO.width || promoSourceHeight < TAPTAP_PROMO.height;
+  const shot = screenshotSize(effectiveOrientation);
   const gaps: TaptapStoreArtGap[] = [];
   if (icon.size > TAPTAP_IMAGE_LIMIT_BYTES) {
     gaps.push({ item: 'icon', reason: `Icon exceeds 2 MB (${formatBytes(icon.size)})` });
@@ -509,6 +531,11 @@ export async function buildTaptapStoreArt(input: TaptapStoreArtInput): Promise<T
   }
   if (promo.size > TAPTAP_IMAGE_LIMIT_BYTES) {
     gaps.push({ item: 'promo', reason: `16:9 image exceeds 2 MB (${formatBytes(promo.size)})` });
+  } else if (promoTitleMode === 'kept-box-art') {
+    gaps.push({
+      item: 'promo',
+      reason: `Cover appears to be box art; skipped drawing a second title (“${promoTitle}”) — verify the 16:9 image shows only the game name cleanly or capture a text-free gameplay frame`,
+    });
   }
   if (!promoTitle) {
     gaps.push({ item: 'gameName', reason: 'Missing game name for the 16:9 promo image' });
@@ -533,12 +560,14 @@ export async function buildTaptapStoreArt(input: TaptapStoreArtInput): Promise<T
         ? { label: 'Icon', value: ICON_EDGE_PROBLEM[edge], tone: 'warn', notice: true }
         : { label: 'Icon', value: '{size} · 512 × 512 PNG, square corners, cover colour behind the art', vars: { size: formatBytes(icon.size) }, tone: 'ok' },
     { label: '16:9 image', value: '{size} · 1920 × 1080 JPEG', vars: { size: formatBytes(promo.size) }, tone: promo.size <= TAPTAP_IMAGE_LIMIT_BYTES ? 'ok' : 'fail' },
-    promoTitle
+    promoTitleMode === 'rendered' || promoTitleMode === 'rendered-on-gameplay'
       ? { label: 'Name on the 16:9 image', value: 'Rendered “{title}” on the 1920 × 1080 image with no extra slogans', vars: { title: promoTitle }, tone: 'ok' }
-      : { label: 'Name on the 16:9 image', value: 'The game has no title to draw on the 16:9 image; add a game name first', tone: 'warn', notice: true },
+      : promoTitleMode === 'kept-box-art'
+        ? { label: 'Name on the 16:9 image', value: 'Kept the box-art cover without adding a second title; check that it shows “{title}” cleanly with no extra slogans', vars: { title: promoTitle }, tone: 'warn', notice: true }
+        : { label: 'Name on the 16:9 image', value: 'The game has no title to draw on the 16:9 image; add a game name first', tone: 'warn', notice: true },
     upscaled
-      ? { label: 'Cover', value: 'The cover is {width} × {height}; scaled up, so check it is sharp enough', vars: { width: coverWidth, height: coverHeight }, tone: 'warn', notice: true }
-      : { label: 'Cover', value: '{width} × {height}', vars: { width: coverWidth, height: coverHeight }, tone: 'ok' },
+      ? { label: 'Cover', value: 'The cover is {width} × {height}; scaled up, so check it is sharp enough', vars: { width: promoSourceWidth, height: promoSourceHeight }, tone: 'warn', notice: true }
+      : { label: 'Cover', value: '{width} × {height}', vars: { width: promoSourceWidth, height: promoSourceHeight }, tone: 'ok' },
     badSymbols.length
       ? { label: 'Game name', value: 'TapTap does not allow {symbols} in the name', vars: { symbols: badSymbols.join(' ') }, tone: 'warn', notice: true }
       : { label: 'Game name', value: '{title}', vars: { title: meta.title }, tone: 'ok' },
@@ -546,10 +575,10 @@ export async function buildTaptapStoreArt(input: TaptapStoreArtInput): Promise<T
       ? { label: 'Description', value: 'Copied into store-text.txt; keep the key point in the first 50 characters', tone: 'ok' }
       : { label: 'Description', value: 'The game has no description; write one in store-text.txt', tone: 'warn', notice: true },
     screenshotsSummary.missing === 0
-      ? { label: 'Screenshots', value: '{included} of {count} gameplay screenshots packed in this zip', vars: { included: screenshotsSummary.included, count: TAPTAP_SCREENSHOT_COUNT }, tone: 'ok' }
+      ? { label: 'Screenshots', value: '{included} of {count} gameplay screenshots ({width} × {height} minimum) packed in this zip', vars: { included: screenshotsSummary.included, count: TAPTAP_SCREENSHOT_COUNT, width: shot.width, height: shot.height }, tone: 'ok' }
       : screenshotsSummary.included === 0
-        ? { label: 'Screenshots', value: 'Missing {missing} of {count} gameplay screenshots; the Agent captures them in the conversation', vars: { missing: screenshotsSummary.missing, count: TAPTAP_SCREENSHOT_COUNT }, tone: 'warn', notice: true }
-        : { label: 'Screenshots', value: 'Packed {included} of {count} gameplay screenshots; missing {missing} (the Agent captures them in the conversation)', vars: { included: screenshotsSummary.included, count: TAPTAP_SCREENSHOT_COUNT, missing: screenshotsSummary.missing }, tone: 'warn', notice: true },
+        ? { label: 'Screenshots', value: 'Missing {missing} of {count} gameplay screenshots ({width} × {height} minimum); the Agent captures them in the conversation', vars: { missing: screenshotsSummary.missing, count: TAPTAP_SCREENSHOT_COUNT, width: shot.width, height: shot.height }, tone: 'warn', notice: true }
+        : { label: 'Screenshots', value: 'Packed {included} of {count} gameplay screenshots ({width} × {height} minimum); missing {missing} (the Agent captures them in the conversation)', vars: { included: screenshotsSummary.included, count: TAPTAP_SCREENSHOT_COUNT, width: shot.width, height: shot.height, missing: screenshotsSummary.missing }, tone: 'warn', notice: true },
   ];
   return {
     fileName: `${input.slug}-taptap-store-art.zip`,
