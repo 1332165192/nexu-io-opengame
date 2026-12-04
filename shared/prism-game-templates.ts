@@ -234,6 +234,12 @@ export type PrismGameRelease = Awaited<ReturnType<typeof syncPrismGameTemplates>
 type ReleaseCache = { current?: PrismGameRelease; pending?: Promise<PrismGameRelease>; error?: unknown; checkAfter: number; pinCheckAfter: number; failures: number };
 const releaseCaches = new Map<string, ReleaseCache>();
 
+// Legacy play-only records have no editable source in this publication.
+const missingPublishedArchive = 'Missing published source archive';
+function needsCatalogRetry(release: SyncResult) {
+  return release.issues.some(issue => !release.cards || issue.id === 'templates' || issue.message !== missingPublishedArchive);
+}
+
 function nextCatalogCheck(failures: number) {
   return Date.now() + (failures ? Math.min(300_000, 15_000 * 2 ** Math.min(failures - 1, 5)) : 300_000);
 }
@@ -250,7 +256,7 @@ function readRelease(environment: string, root: string, missingPin?: string, car
     cache.pending = syncPrismGameTemplates(environment, root, previous, cardsOnly).then(release => {
       cache.current = release;
       cache.error = undefined;
-      cache.failures = release.issues.some(issue => !cardsOnly || issue.id === 'templates') ? cache.failures + 1 : 0;
+      cache.failures = needsCatalogRetry(release) ? cache.failures + 1 : 0;
       cache.checkAfter = nextCatalogCheck(cache.failures);
       return release;
     }).catch(error => {
@@ -273,6 +279,7 @@ export function getPrismGameRelease(environment: string, root: string, cardsOnly
 
 /** A peer can withdraw a template before this worker refreshes its cached release. */
 export async function activePrismGameIds(release: PrismGameRelease, root: string): Promise<Set<string>> {
+  if (!release.gameIds.size) return new Set();
   const index = path.join(await realpath(root), release.environment, 'active-games.json');
   assert(await realpath(index) === index, 'Invalid active game index path');
   const active: unknown = JSON.parse(await readFile(index, 'utf8'));
@@ -393,7 +400,7 @@ async function syncPublication(environment: string, root: string, previous?: Syn
     const channel = new URL('.', prismCatalogUrl(environment, resourceId));
     const manifest = JSON.parse((await download(new URL('manifest.json', channel).href, 128 * 1024, catalogTimeoutMs)).toString());
     assert(matchesPrismPublication(manifest, environment, resourceId) && publicationIdPattern.test(manifest.publicationId), 'Invalid game manifest');
-    if (previous && previous.publicationId === manifest.publicationId && (!previous.issues.length || (cardsOnly && previous.issues.every(issue => issue.id !== 'templates')))) return previous;
+    if (previous && previous.publicationId === manifest.publicationId && Boolean(previous.cards) === cardsOnly && !needsCatalogRetry(previous)) return previous;
     const saved = await readFile(snapshot).catch(error => {
       if (error.code !== 'ENOENT') throw error;
       return undefined;
@@ -412,9 +419,11 @@ async function syncPublication(environment: string, root: string, previous?: Syn
   } catch (error) {
     const saved = await readFile(snapshot).catch(() => undefined);
     if (!saved) throw error;
-    const release = await materializePublication(root, parsePublication(saved, environment), false, false, cardsOnly);
-    release.issues.unshift({ id: 'templates', message: String(error) });
-    return release;
+    const release = await materializePublication(root, parsePublication(saved, environment), { cardsOnly });
+    const fallback = release.cards && !release.gameIds.size && release.issues.length && previous?.publicationId === release.publicationId
+      ? { ...previous, issues: release.issues } : release;
+    fallback.issues.unshift({ id: 'templates', message: String(error) });
+    return fallback;
   }
   // A broken replacement can retain the last good release only while every previously listed card is still published.
   const listedIds = (entry: typeof publication) => entry.pub.content[entry.locale].games
@@ -422,8 +431,12 @@ async function syncPublication(environment: string, root: string, previous?: Syn
   const selected = new Set(listedIds(publication));
   const hasWithdrawal = cached && cached.pub.publicationId !== publication.pub.publicationId
     && listedIds(cached).some(id => !selected.has(id));
-  const release = await materializePublication(root, publication, true, hasWithdrawal, cardsOnly);
-  if (cardsOnly || hasWithdrawal || release.gameIds.size || !release.issues.length || !cached || cached.pub.publicationId === release.publicationId) return release;
+  const release = await materializePublication(root, publication, { online: true, hasWithdrawal, cardsOnly });
+  if (hasWithdrawal || release.gameIds.size || !release.issues.length || !cached) return release;
+  if (cardsOnly && previous?.cards?.size && previous.publicationId === cached.pub.publicationId) {
+    return { ...previous, issues: release.issues };
+  }
+  if (cached.pub.publicationId === release.publicationId) return release;
 
   // Read the committed index. Another worker may have activated a newer release than our in-memory one.
   const publicationId = cached.pub.publicationId;
@@ -431,11 +444,16 @@ async function syncPublication(environment: string, root: string, previous?: Syn
   try {
     const ids: unknown = JSON.parse(await readFile(path.join(dir, 'listed-games.json'), 'utf8'));
     assert(Array.isArray(ids) && ids.every(id => typeof id === 'string'), 'Invalid cached game index');
+    if (cardsOnly) {
+      const active = await materializePublication(root, cached, { cardsOnly, committedIds: new Set<string>(ids) });
+      active.issues.push(...release.issues);
+      return active;
+    }
     return { ...release, publicationId, templates: path.join(dir, 'games'), gameIds: new Set<string>(ids) };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     // Older caches predate the per-publication and active game indexes.
-    const active = await materializePublication(root, cached, false);
+    const active = await materializePublication(root, cached, { cardsOnly });
     active.issues.push(...release.issues);
     return active;
   }
@@ -459,7 +477,8 @@ async function publishedGalleryCard(id: string, card: Card, rows: Map<string, Ca
   // Older external records link to the playable HTML rather than an editable archive.
   if (card.source && !(internal && parseFileDigest(card.source, new Set([internal])))
     && card.url && parseFileDigest(card.url, allowedPublicFileOrigins(environment)) === hash) {
-    throw new Error('Missing published source archive');
+    if (!internal && /\/files\/[a-f0-9]{64}$/.test(card.source)) prismInternalOrigin();
+    throw new Error(missingPublishedArchive);
   }
   const cover = card.coverImageUrl;
   const origins = allowedPublicFileOrigins(environment);
@@ -483,7 +502,8 @@ async function publishedGalleryCard(id: string, card: Card, rows: Map<string, Ca
   };
 }
 
-async function materializePublication(root: string, publication: ReturnType<typeof parsePublication>, online: boolean, hasWithdrawal = false, cardsOnly = false): Promise<SyncResult> {
+async function materializePublication(root: string, publication: ReturnType<typeof parsePublication>,
+  { online, hasWithdrawal, cardsOnly, committedIds }: { online?: boolean; hasWithdrawal?: boolean; cardsOnly: boolean; committedIds?: Set<string> }): Promise<SyncResult> {
   const { pub, locale } = publication;
   const environment = pub.environment;
   const releases = path.join(root, environment);
@@ -518,6 +538,7 @@ async function materializePublication(root: string, publication: ReturnType<type
     await mkdir(work);
     for (const [id, rows] of remaining) {
       const card = rows.get(locale);
+      if (committedIds && !committedIds.has(id)) continue;
       if (!card || card.isVisible === false || !isListedGameTemplate(id)) continue;
       if (cardsOnly) {
         try {
@@ -569,7 +590,7 @@ async function materializePublication(root: string, publication: ReturnType<type
       if (issue) issues.push(issue);
     }
     const release = { environment, publicationId: pub.publicationId, templates, gameIds: new Set(orderedIds), ...(cardsOnly ? { cards } : {}), cacheHits, internalDownloads, issues };
-    if (!cardsOnly && !gameIds.size && issues.length && !hasWithdrawal) return release;
+    if (committedIds || (!gameIds.size && issues.length && !hasWithdrawal)) return release;
     if (cardsOnly) {
       // Store small per-game descriptors. Serving a cover should never reparse every language of the release.
       const descriptors = path.join(releases, pub.publicationId, 'rows');
