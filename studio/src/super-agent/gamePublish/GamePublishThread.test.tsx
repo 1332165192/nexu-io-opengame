@@ -1055,4 +1055,52 @@ describe('GamePublish right-panel consolidation', () => {
     expect(cocosBanner?.dataset.tone).toBe('danger');
     expect(cocosBanner?.textContent).toContain('检测到模板素材');
   });
+
+  it('hides China store tiles for global audience while keeping global platforms and playable ad networks visible', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({}), { status: 404 })));
+    gamePublishActions.open({
+      artifactId: 'game:global-list',
+      chatId: 'chat-1',
+      gameId: 'global-list',
+      gameTitle: 'Star Drift',
+    });
+
+    (globalThis as { __OM_IP_COUNTRY__?: unknown }).__OM_IP_COUNTRY__ = 'US';
+    try {
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GamePublishPanel artifactId="game:global-list" />
+          </I18nProvider>,
+        );
+        await settle();
+      });
+
+      const gameGroup = host.querySelector('section[aria-label="Game platforms"]');
+      const gameLabels = [...(gameGroup?.querySelectorAll('[role="radio"]') ?? [])].map(el => el.getAttribute('aria-label'));
+      expect(gameLabels).toEqual(['itch.io', 'Telegram Mini App']);
+
+      const adGroup = host.querySelector('section[aria-label="Playable ad networks"]');
+      const adLabels = [...(adGroup?.querySelectorAll('[role="radio"]') ?? [])].map(el => el.getAttribute('aria-label'));
+      expect(adLabels.length).toBe(9);
+      expect(adLabels).toContain('Google Ads');
+      expect(adLabels).toContain('Meta');
+
+      // Switching to Simplified Chinese reveals the China channels alongside global channels.
+      await act(async () => {
+        root.render(
+          <I18nProvider key="zh-CN" initialLocale="zh-CN">
+            <GamePublishPanel artifactId="game:global-list" />
+          </I18nProvider>,
+        );
+        await settle();
+      });
+      const cnGameGroup = host.querySelector('section[aria-label="游戏平台"]');
+      const cnLabels = [...(cnGameGroup?.querySelectorAll('[role="radio"]') ?? [])].map(el => el.getAttribute('aria-label'));
+      expect(cnLabels.length).toBe(8);
+      expect(cnLabels[0]).toBe('微信小游戏');
+    } finally {
+      delete (globalThis as { __OM_IP_COUNTRY__?: unknown }).__OM_IP_COUNTRY__;
+    }
+  });
 });

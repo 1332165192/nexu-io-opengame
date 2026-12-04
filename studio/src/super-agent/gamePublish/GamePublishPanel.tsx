@@ -8,8 +8,9 @@ import { routeUpgradeClick } from '../../motion/upgradeRouting';
 import { readAccountPlan, useCheckoutReturnRefresh } from '../../motion/entitlementAttribution';
 import { reportEntitlementGateClick, reportEntitlementGateView } from '../../motion/pageTracking';
 import { gamePublishActions, useGamePublishSession, type GamePublishSession } from './gamePublishStore';
-import { ENABLED_PUBLISH_PLATFORMS, GAME_PUBLISH_PLATFORMS, sessionPublishPlatform, type GamePublishPlatformId } from './platforms';
+import { GAME_PUBLISH_PLATFORMS, sessionPublishPlatform, type GamePublishPlatformId } from './platforms';
 import { PLAYABLE_NETWORKS, type PlayableNetworkId } from './playableNetworks';
+import { resolvePublishMarket, visiblePublishPlatformIds } from './publishAudience';
 import { ChoiceTiles } from '../../components/ui/ChoiceTiles';
 import { PlatformIcon } from '../../../../packages/design-system/react/PlatformIcon';
 import { CompactLink, WechatProgress } from './WechatProgress';
@@ -46,7 +47,7 @@ export function GamePublishPanel({
   onOpenShare?: () => void;
   onNotify?: Notify;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { account, error: accountError } = useAccountSummary();
   const { startSignIn: startCardSignIn } = useOpenDesignPublishSignIn(artifactId, onNotify, 'game_publish_panel_signin', false);
   const session = useGamePublishSession(artifactId);
@@ -141,7 +142,8 @@ export function GamePublishPanel({
     </section>
   );
 
-  const enabled = GAME_PUBLISH_PLATFORMS.filter(item => ENABLED_PUBLISH_PLATFORMS.includes(item.id));
+  const visibleIds = new Set(visiblePublishPlatformIds(resolvePublishMarket(locale)));
+  const enabled = GAME_PUBLISH_PLATFORMS.filter(item => visibleIds.has(item.id));
   const tiles = (
     <>
       {tileGroup(t('Game platforms'), enabled.map(item => ({ value: item.id, label: t(item.name), icon: tileIcon(item) })), value => choose(value as GamePublishPlatformId))}
