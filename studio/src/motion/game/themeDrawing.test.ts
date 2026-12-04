@@ -170,6 +170,19 @@ describe('drawTheme', () => {
   });
 });
 
+describe('cut-out trimming', () => {
+  it('finds the box around the visible pixels, and nothing in an empty picture', async () => {
+    const { alphaBounds } = await import('./themeDrawing');
+    const w = 6, h = 4, data = new Uint8ClampedArray(w * h * 4);
+    const show = (x: number, y: number) => { data[(y * w + x) * 4 + 3] = 255; };
+    expect(alphaBounds(data, w, h)).toBeNull();
+    show(1, 2); show(4, 1); show(3, 2);
+    expect(alphaBounds(data, w, h)).toEqual({ x: 1, y: 1, width: 4, height: 2 });
+    data[(0 * w + 0) * 4 + 3] = 10; // faint edge noise below the threshold is not part of the picture
+    expect(alphaBounds(data, w, h)).toEqual({ x: 1, y: 1, width: 4, height: 2 });
+  });
+});
+
 describe('theme naming and prompts', () => {
   it('draws a prop or a hero as the card says: view, subject and cut-out', () => {
     const roof = themePartPrompt({ asset: 'roof', role: 'prop', describe: 'One tile of the rooftop the hero runs on', view: 'side' }, 'Snowy village');

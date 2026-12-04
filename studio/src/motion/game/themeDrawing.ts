@@ -114,10 +114,55 @@ async function coverPicture(blob: Blob, width: number, height: number, clearTop 
   return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png');
 }
 
-async function finishPart(part: ThemeAiPart, blob: Blob) {
+/** The box around the visible pixels of a picture (alpha above `threshold`), or null when nothing shows. */
+export function alphaBounds(data: ArrayLike<number>, width: number, height: number, threshold = 16) {
+  let left = width, top = height, right = -1, bottom = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] <= threshold) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  return right < 0 ? null : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+/**
+ * Crops a cut-out to what it shows and scales it so its longer side is `maxSide`. Models often draw a thin
+ * object (a rooftop strip, a lantern) in the middle of a square: without the empty margin, the game's own frame
+ * is filled by the object itself instead of by transparent space around it.
+ */
+async function trimmedCutOut(dataUrl: string, maxSide: number) {
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = dataUrl;
+  });
+  const source = document.createElement('canvas');
+  source.width = image.naturalWidth;
+  source.height = image.naturalHeight;
+  const context = source.getContext('2d', { willReadFrequently: true })!;
+  context.drawImage(image, 0, 0);
+  const box = alphaBounds(context.getImageData(0, 0, source.width, source.height).data, source.width, source.height);
+  if (!box) return dataUrl;
+  const scale = Math.min(1, maxSide / Math.max(box.width, box.height));
+  const out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round(box.width * scale));
+  out.height = Math.max(1, Math.round(box.height * scale));
+  out.getContext('2d')!.drawImage(source, box.x, box.y, box.width, box.height, 0, 0, out.width, out.height);
+  return out.toDataURL('image/png');
+}
+
+/** Turns a drawn picture into what the game gets for a part. */
+export async function finishPart(part: ThemeAiPart, blob: Blob) {
   const { width, height } = partSize(part);
-  // Cut-outs keep their proportions (the game fits them into its own frame); backdrops fill their size.
-  if (isCutOut(part)) return heroPictureFrom(blob, Math.max(width, height));
+  const maxSide = Math.max(width, height);
+  // Cut-outs keep their proportions (the game fits them into its own frame), cropped to what they show;
+  // backdrops fill their size.
+  if (isCutOut(part)) return trimmedCutOut(await heroPictureFrom(blob, Math.max(maxSide * 2, 512)), maxSide);
   return coverPicture(blob, width, height, part.role === 'scene' ? part.clearTop ?? 0 : 0);
 }
 
