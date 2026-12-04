@@ -266,6 +266,7 @@ test('every listed repository game template carries valid structured tags, badge
       assert.ok(loc && typeof loc === 'object', `${id}: missing i18n.${locale}`);
       for (const field of ['title', 'description', 'controls'] as const) {
         assert.ok(typeof loc[field] === 'string' && loc[field].trim(), `${id}: missing i18n.${locale}.${field}`);
+        assert.ok(!loc[field].includes('\ufffd'), `${id}: corrupted replacement character in i18n.${locale}.${field}`);
         if (locale !== 'zh-CN' && locale !== 'ja') {
           assert.ok(!cjk.test(loc[field]), `${id}: unexpected CJK in i18n.${locale}.${field}`);
         }
