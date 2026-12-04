@@ -17,6 +17,7 @@ import { gatewayRequest } from '../motion/gatewayClient';
 import { notifyProvidersChanged } from '../motion/useProviderDirectory';
 import { publishAccountAttribution } from '../motion/pageTracking';
 import { newTrackingId, send } from '../motion/reporting';
+import { resolveRemixOutputRevision, useCopySyncedVersion } from '../motion/game/gameSkins';
 import { Popover } from './ui/Popover';
 import { WebPublishApiError, webPublishClient, webPublishErrorKind, type WebPublishErrorKind } from './webPublishClient';
 import { WebPublishStatsStrip } from './WebPublishStatsStrip';
@@ -169,6 +170,7 @@ export function WebPublishPopover({
     setOpenState(next);
   }, [targetKind]);
   const hosted = useCloudDisklessMode();
+  const remixVersion = useCopySyncedVersion(targetKind === 'game' ? targetId : null);
   const cloudGame = hosted && targetKind === 'game';
   const [sessionExpired, setSessionExpired] = useState(false);
   const { account, refresh: refreshAccount, setAccount } = useAccountSummary({ eager: !lazy, enabled: !cloudGame });
@@ -236,6 +238,7 @@ export function WebPublishPopover({
     }
     const requestGeneration = statusGenerationRef.current;
     try {
+      if (targetKind === 'game') await resolveRemixOutputRevision(targetId, revision);
       const next = await webPublishClient.getStatus(targetKind, targetId, {
         filePath,
         sourcePath,
@@ -262,7 +265,7 @@ export function WebPublishPopover({
         setLoading(false);
       }
     }
-  }, [embedUrl, filePath, sourcePath, t, targetId, targetKind, title]);
+  }, [embedUrl, filePath, revision, sourcePath, t, targetId, targetKind, title]);
 
   useEffect(() => {
     if (!open) {
@@ -272,7 +275,7 @@ export function WebPublishPopover({
     }
     if (!cloudGame) void refreshAccount();
     void refreshStatus(false);
-  }, [cloudGame, open, targetId, filePath, revisionKey, refreshAccount, refreshStatus]);
+  }, [cloudGame, open, targetId, filePath, revisionKey, remixVersion, refreshAccount, refreshStatus]);
 
   const copyUrl = useCallback(async (url: string, notifyUser = true) => {
     let copiedLink = false;
@@ -326,12 +329,13 @@ export function WebPublishPopover({
         return;
       }
 
+      const outputRevision = targetKind === 'game' ? await resolveRemixOutputRevision(targetId, revision) : undefined;
       const published = await webPublishClient.publish(targetKind, targetId, {
         filePath,
         sourcePath,
         embedUrl,
         deployMode: op,
-        ...(cloudGame && revision ? { revision } : {}),
+        ...(cloudGame && outputRevision ? { revision: outputRevision } : {}),
         name: title,
       });
       statusGenerationRef.current += 1;

@@ -234,7 +234,8 @@ test('multiplayer validation, determinism, contract errors, CDN rules and public
 }));
 
 test('MCP game tools author single-player games and preserve access to existing multiplayer games',()=>fixture(async(service,workspace)=>{
-  assert.equal(gameTools.length,16);
+  assert.equal(gameTools.length,17);
+  assert.ok(gameTools.some(tool => tool.name === 'openmotion_game_customize'));
   assert.ok(gameTools.some(tool=>tool.name==='openmotion_game_community'));
   assert.ok(gameTools.some(tool=>tool.name==='openmotion_game_tune'));
   assert.ok(gameTools.some(tool=>tool.name==='openmotion_game_compliance_audit'));

@@ -4,7 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SuperAgentArtifact } from '../../../shared/super-agent';
 import { I18nProvider } from '../i18n/I18n';
-import { bundledGames, communityGames } from '../motion/game/gameCatalog';
+import { persistGameCopy, resetGameSkinsForTest } from '../motion/game/gameSkins';
+import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
 import { ArtifactDeliverableCard } from './ArtifactDeliverableCard';
 import { SupportingAssetsSection } from './SupportingAssetsSection';
 import { gamePublishActions, gamePublishSessionFor, resetGamePublishStore } from './gamePublish/gamePublishStore';
@@ -20,6 +21,7 @@ async function flush() {
 
 afterEach(() => {
   resetGamePublishStore();
+  resetGameSkinsForTest();
   document.body.innerHTML = '';
   vi.restoreAllMocks();
 });
@@ -121,6 +123,33 @@ describe('ArtifactDeliverableCard', () => {
     expect(createUrlSpy).toHaveBeenCalled();
     expect(onNotify).toHaveBeenCalledWith('Exported voxel-musou.zip', 'info');
 
+    act(() => root.unmount());
+  });
+
+  it.each([true, false])('downloads the resolved Shelf revision only after saving (success: %s)', async succeeds => {
+    const game = { ...bundledGames[0], id: 'g-export', shelfProjectId: 'shelf-copy', shelfRevision: 'r1' };
+    const deferred = Promise.withResolvers<typeof game>();
+    vi.spyOn(gameApi, 'saveRemixState').mockImplementation(() => deferred.promise);
+    const fetchZip = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new Blob(['zip'])));
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:zip');
+    const { container, onNotify, root } = renderCard({
+      id: 'game:g-export', projectId: game.id, kind: 'game-project', title: 'Game',
+      createdAt: 1, updatedAt: 1, url: '/cloud-api/games/g-export/play/index.html?revision=r1',
+    });
+    const saving = persistGameCopy(game, { skinId: 'sea' }).catch(() => {});
+    const button = [...container.querySelectorAll('button')].find(item => item.textContent?.includes('Export ZIP'))!;
+    await act(async () => button.click());
+    expect(fetchZip).not.toHaveBeenCalled();
+    await act(async () => {
+      if (succeeds) deferred.resolve({ ...game, shelfRevision: 'r2' });
+      else deferred.reject(new Error('Game changed'));
+      await saving;
+    });
+    if (succeeds) expect(fetchZip).toHaveBeenCalledWith('/cloud-api/games/g-export/export?revision=r2');
+    else {
+      expect(fetchZip).not.toHaveBeenCalled();
+      expect(onNotify).toHaveBeenCalledWith('Game changed', 'error');
+    }
     act(() => root.unmount());
   });
 

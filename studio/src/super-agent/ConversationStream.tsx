@@ -2483,6 +2483,7 @@ export function ConversationStream({
             const onScreen = Boolean(shownGameId && shownGameId === noteGameId);
             return (
           <GameRemixChatNote
+            onNotify={onNotify}
             gameId={noteGameId}
             busy={busy || sending}
             failed={displayChat.state === 'failed' || displayChat.state === 'cancelled'}

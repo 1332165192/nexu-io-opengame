@@ -45,6 +45,7 @@ export type CloudBridgeOptions = {
 
 export type CloudBridge = {
   importGameProp(owner: CloudDataOwner, gameId: string, catalogId: unknown, palette?: unknown): ReturnType<import('../game-projects.ts').GameProjects['importBuiltInProp']>;
+  customizeGame(owner: CloudDataOwner, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
   /** Runs one request through `server.ts` against the signed-in person's own data directory. */
   handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
@@ -164,6 +165,14 @@ export async function createCloudBridge(
     async importGameProp(owner, gameId, catalogId, palette) {
       const store = await storeFor(owner);
       return games.gameProjectsFor(store.directory).importBuiltInProp(gameId, catalogId, palette);
+    },
+    async customizeGame(owner, args) {
+      if (!isCloudDataOwner(owner)) throw new games.GameError('Invalid workspace', 400);
+      const store = await storeFor(owner);
+      const service = games.gameProjectsFor(store.directory);
+      const id = String(args.id);
+      return args.subAction === 'get' ? service.getRemixState(id)
+        : service.updateRemixState(id, args.customization, typeof args.shelfRevision === 'string' ? args.shelfRevision : undefined);
     },
     async getShelfBinding(owner, gameId) {
       if (!isCloudDataOwner(owner)) return undefined;

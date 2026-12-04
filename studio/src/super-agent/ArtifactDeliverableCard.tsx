@@ -9,6 +9,7 @@ import { isPlayableAdArtifact, type SuperAgentArtifact } from '../../../shared/s
 import type { WebPublishTargetKind } from '../../../shared/web-publish';
 import { Popover } from '../components/ui/Popover';
 import { WebPublishPopover } from '../components/WebPublishPopover';
+import { resolveRemixOutputRevision } from '../motion/game/gameSkins';
 import { designClient } from '../design/designClient';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
@@ -518,9 +519,11 @@ export function ArtifactDeliverableCard({
     if (!artifact.projectId || exportBusy) return;
     setExportBusy(true);
     try {
+      const revision = await resolveRemixOutputRevision(artifact.projectId, resolveGameCloudTarget(artifact)?.revision);
+      const query = revision ? '?revision=' + encodeURIComponent(revision) : '';
       const fallback = `${safeFilenameSlug(artifact.title, artifact.projectId)}.zip`;
       const filename = await triggerFetchDownload(
-        apiUrl(`games/${encodeURIComponent(artifact.projectId)}/export`),
+        apiUrl(`games/${encodeURIComponent(artifact.projectId)}/export`) + query,
         fallback,
       );
       onNotify?.(t('Exported {name}', { name: filename }), 'info');

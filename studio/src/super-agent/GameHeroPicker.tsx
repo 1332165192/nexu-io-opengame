@@ -61,7 +61,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
     change({ skinId: current.skinId, params: current.params, ...(hero ? { hero } : {}) });
   }, []);
 
-  const look = lookFor(template, selection.skinId, remix.aiThemes);
+  const look = lookFor(template, selection.skinId, remix.aiThemes, gameId);
   const skin = template.skins.find(item => item.id === selection.skinId);
   const library = remix.heroLibrary[template.id] ?? [];
   const ai = template.heroAi;
@@ -188,6 +188,9 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
     ...(skin?.heroes ?? []).map(item => ({ key: item.id, hero: item.src, label: t(item.name), kind: 'preset' as const })),
     ...library.map(item => ({ key: item.id, hero: item.src, label: t(item.kind === 'ai' ? 'Drawn with AI' : 'Your picture'), kind: item.kind })),
   ];
+  if (selection.hero && !options.some(item => item.hero === selection.hero)) {
+    options.push({ key: 'saved-hero', hero: selection.hero, label: t('Your picture'), kind: 'upload' });
+  }
 
   // A game whose replaceable picture is not a hero names it ("Put your own block in" / 换成我的方块).
   const sectionTitle = template.heroNoun ? t('Put your own {noun} in', { noun: t(template.heroNoun) }) : t('Put your own hero in');
@@ -223,7 +226,8 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
       <div className="om-remix-heroes" role="radiogroup" aria-label={sectionTitle}>
         {options.map((option, index) => {
           const active = (selection.hero ?? undefined) === option.hero;
-          const src = option.hero ? heroPreviewUrl(gameId, option.hero, template.templatePublicationId) : look.hero ? heroPreviewUrl(gameId, look.hero, template.templatePublicationId) : null;
+          const publication = gameId === template.id ? template.templatePublicationId : undefined;
+          const src = option.hero ? heroPreviewUrl(gameId, option.hero, publication) : look.hero ? heroPreviewUrl(gameId, look.hero, publication) : null;
           return (
             <Button
               key={option.key}

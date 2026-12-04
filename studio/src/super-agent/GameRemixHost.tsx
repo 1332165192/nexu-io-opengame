@@ -1,7 +1,8 @@
 // Decides whether a game in the viewer gets the remix panel, and plays remix-aware games with the
 // player's look, numbers and hero picture applied. A template that declares no looks, and any game
 // that is not a remix copy, render unchanged.
-import { getCachedCloudDisklessMode, getCloudAuthHint } from '../utils/cloudRuntime';
+import { getCachedCloudDisklessMode, getCloudAuthHint, useCloudAccountEpoch } from '../utils/cloudRuntime';
+import { getPrivateSwrIdentity } from '../motion/swrCache';
 import { resolveGameCloudTarget } from './gamePublish/gamePublishEntry';
 import { GameStageOverrideContext } from '../motion/game/gameStageOverride';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -9,11 +10,14 @@ import { Button } from 'open-design-ui/button';
 import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
 import { getMotionSignedIn } from '../motion/trackingContext';
-import { isIsolatedGameFrame, resolveGameFrameUrl } from '../motion/game/gameCatalog';
+import { gameApi, isIsolatedGameFrame, resolveGameFrameUrl } from '../motion/game/gameCatalog';
 import {
-  allParams, baseSkinId, changedParams, defaultSelection, isOriginalSelection, lookFor, playQuery, readRemixSpec, remixTemplateFor, setAiThemeThumb, setPendingMakeMine,
-  setSkinSelection, updateGameCopy, useRemixState, type GameRemixEvent, type GameSkinSelection, type GameSkinTemplate,
+  allParams, baseSkinId, buildRemixCustomization, defaultSelection, flushPendingRemixSaves, hasPendingRemixSaves,
+  hydrateGameCopyFromServer, isOriginalSelection, lookFor, persistGameCopy, playQuery, readRemixSpec, remixEditRevision,
+  remixSaveAttempt, remixTemplateFor, setAiThemeThumb, setPendingMakeMine, setSkinSelection, updateGameCopy,
+  useRemixState, type GameRemixEvent, type GameSkinSelection, type GameSkinTemplate,
 } from '../motion/game/gameSkins';
+import { REMIX_HOST_QUERY_PARAM } from '../../../shared/game-remix-inject';
 import { partFit } from '../motion/game/themeDrawing';
 import { reportGameRemixClick, reportGameRemixResult, reportGameRemixShown } from '../motion/game/gameTracking';
 import type { GameCard, GameCustomization } from '../../../shared/game-contract';
@@ -53,7 +57,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, s
   const loadKey = `${gameId}|${baseSkinId(template, selection.skinId)}|${revision}|${selectedRevision}|${template.templatePublicationId}|${reloadKey}|${retry}`;
   const path = useMemo(() => {
     const query = playQuery(template, selection);
-    return `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?${query ? `${query}&` : ''}${getCachedCloudDisklessMode() ? 'updatedAt' : 'rev'}=${encodeURIComponent(revision || String(reloadKey))}&r=${reloadKey}.${retry}&omViewportGuard=1&audioBridge=1`;
+    return `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?${query ? `${query}&` : ''}${getCachedCloudDisklessMode() ? 'updatedAt' : 'rev'}=${encodeURIComponent(revision || String(reloadKey))}&r=${reloadKey}.${retry}&omViewportGuard=1&audioBridge=1&${REMIX_HOST_QUERY_PARAM}=1`;
     // Numbers changed after load are posted to the running game instead of reloading it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadKey]);
@@ -64,8 +68,8 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, s
     let live = true;
     loadedAtRef.current = performance.now();
     const options = {
-      kind: (template.templatePublicationId || gameId === template.id ? 'template' : 'project') as 'template' | 'project',
-      templatePublicationId: template.templatePublicationId,
+      kind: (gameId === template.id ? 'template' : 'project') as 'template' | 'project',
+      templatePublicationId: gameId === template.id ? template.templatePublicationId : undefined,
       cacheVersion: revision || undefined,
       revision: selectedRevision,
       forceRefresh: retry > 0,
@@ -84,13 +88,14 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, s
   }, []);
   const params = allParams(template, selection);
   const paramsKey = JSON.stringify(params);
-  const look = lookFor(template, selection.skinId, remix.aiThemes);
+  const look = lookFor(template, selection.skinId, remix.aiThemes, gameId);
   const themeAssets = useMemo(() => {
-    const assets = look.ai?.assets;
+    const assets = look.ai?.assets ?? look.images;
     if (!assets || !ownHeroFile || !template.heroAsset) return assets;
     const { [template.heroAsset]: _hero, ...rest } = assets;
     return rest;
-  }, [look.ai?.assets, ownHeroFile, template.heroAsset]);
+  }, [look.ai?.assets, look.images, ownHeroFile, template.heroAsset]);
+  const heroFit = partFit(template.themeAi?.parts.find(part => part.asset === template.heroAsset));
   const liveRef = useRef({ params, hero: selection.hero, heroAsset: template.heroAsset, themeAssets, onEvent, audio, autoStart, paused });
   liveRef.current = { params, hero: selection.hero, heroAsset: template.heroAsset, themeAssets, onEvent, audio, autoStart, paused };
   /** Every picture of the drawn theme, then the player's own hero on top of the theme's. */
@@ -100,8 +105,8 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, s
       const fit = partFit(template.themeAi?.parts.find(part => part.asset === name));
       if (name !== current.heroAsset || !current.hero) post({ type: 'og-asset', name, src, fit });
     }
-    if (current.hero && current.heroAsset) post({ type: 'og-asset', name: current.heroAsset, src: current.hero });
-  }, [post, template.themeAi]);
+    if (current.hero && current.heroAsset) post({ type: 'og-asset', name: current.heroAsset, src: current.hero, fit: heroFit });
+  }, [heroFit, post, template.themeAi]);
   useEffect(() => { post({ type: paused ? 'og-pause' : 'og-resume' }); }, [paused, post]);
   const postAudio = useCallback(() => {
     const current = liveRef.current.audio;
@@ -116,10 +121,10 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, s
   const hadHeroRef = useRef(Boolean(selection.hero));
   useEffect(() => {
     if (!template.heroAsset) return;
-    if (selection.hero) post({ type: 'og-asset', name: template.heroAsset, src: selection.hero });
-    else if (hadHeroRef.current && ownHero) post({ type: 'og-asset', name: template.heroAsset, src: ownHero.startsWith('data:') ? ownHero : `${ownHero}?t=${Date.now()}` });
+    if (selection.hero) post({ type: 'og-asset', name: template.heroAsset, src: selection.hero, fit: heroFit });
+    else if (hadHeroRef.current && ownHero) post({ type: 'og-asset', name: template.heroAsset, fit: heroFit, src: ownHero.startsWith('data:') ? ownHero : `${ownHero}?t=${Date.now()}` });
     hadHeroRef.current = Boolean(selection.hero);
-  }, [ownHero, post, selection.hero, template.heroAsset]);
+  }, [heroFit, ownHero, post, selection.hero, template.heroAsset]);
   // Moving onto a drawn theme posts its pictures; moving off one (onto the original, which needs no reload)
   // puts the original files back.
   const shownThemeRef = useRef<Record<string, string> | undefined>(undefined);
@@ -207,10 +212,12 @@ const REMIX_STACKED_QUERY = '(max-width: 900px)';
 const REMIX_STACKED_PANE_WIDTH = 820;
 
 export function GameRemixHost({
-  artifact, isTrial, previewing, annotating, templateGame: trialTemplateGame, templateCatalog, orientation, canRemix, reloadKey, audio, feedRail,
-  onMakeMine, onSendPrompt, onShare, onSignIn, onOpenCardSettings, children,
+  artifact, isTrial, previewing, annotating, gameMeta, templateGame: trialTemplateGame, templateCatalog, orientation, canRemix, reloadKey, audio, feedRail,
+  onMakeMine, onSendPrompt, onShare, onSignIn, onOpenCardSettings, onNotify, children,
 }: {
   artifact: SuperAgentArtifact;
+  gameMeta?: GameCard | null;
+  onNotify?: (message: string, tone?: 'info' | 'error') => void;
   isTrial: boolean;
   /** False while the code or trailer view is on screen. */
   previewing: boolean;
@@ -237,12 +244,52 @@ export function GameRemixHost({
   const remix = useRemixState();
   const gameId = artifact.projectId || (artifact.id.startsWith('game:') ? artifact.id.slice('game:'.length) : '');
   const cloud = getCachedCloudDisklessMode();
-  const copy = !cloud && !isTrial && gameId ? remix.copies[gameId] : undefined;
-  const template = isTrial && trialTemplateGame ? readRemixSpec(trialTemplateGame) : cloud ? null : remixTemplateFor(isTrial ? gameId : copy?.templateId);
-  const templateGame = trialTemplateGame ?? (template ? templateCatalog?.find(card => card.id === template.id) : undefined);
+  const accountEpoch = useCloudAccountEpoch();
+  const scope = cloud ? getPrivateSwrIdentity() : null;
+  const selectedRevision = resolveGameCloudTarget(artifact)?.revision;
+  const metadata = !isTrial && gameMeta?.source === 'mine' && gameMeta.id === gameId ? gameMeta : null;
+  const ownedShelfId = cloud && metadata?.remixOf && getCloudAuthHint() !== 'guest' ? metadata.shelfProjectId : undefined;
+  const openKey = JSON.stringify([scope, accountEpoch, gameId, ownedShelfId, selectedRevision, reloadKey]);
+  const [loaded, setLoaded] = useState<{ key: string; game: GameCard } | null>(null);
+  const feedbackRef = useRef({ onNotify, t });
+  feedbackRef.current = { onNotify, t };
+
+  useEffect(() => {
+    setLoaded(null);
+    if (!ownedShelfId) return;
+    let active = true;
+    const isCurrent = () => active && scope === getPrivateSwrIdentity() && getCloudAuthHint() !== 'guest';
+    const open = async () => {
+      if (hasPendingRemixSaves(gameId)) await flushPendingRemixSaves(gameId).catch(() => undefined);
+      if (!isCurrent()) return;
+      const attempt = remixSaveAttempt(gameId);
+      const game = await gameApi.remixState(gameId);
+      if (!isCurrent() || game.source !== 'mine' || game.id !== gameId || game.shelfProjectId !== ownedShelfId || !game.shelfRevision) return;
+      // Historical deliveries remain playable. Only this editor's own saves may advance a selected revision.
+      if (selectedRevision && remixEditRevision(gameId, selectedRevision) !== game.shelfRevision) return;
+      hydrateGameCopyFromServer(game, { openedAfter: attempt });
+      setLoaded({ key: openKey, game });
+    };
+    void open().catch(error => {
+      if (isCurrent()) feedbackRef.current.onNotify?.(error instanceof Error ? error.message : feedbackRef.current.t('Could not load game files'), 'error');
+    });
+    return () => { active = false; };
+  }, [gameId, openKey, ownedShelfId, scope, selectedRevision]);
+
+  const shelfGame = loaded?.key === openKey ? loaded.game : null;
+  const ownedGame = cloud ? shelfGame : metadata;
+  const copy = ownedGame ? remix.copies[gameId] : undefined;
+  const template = useMemo(() => {
+    if (isTrial && trialTemplateGame) return readRemixSpec(trialTemplateGame);
+    if (ownedGame?.remixOf && ownedGame.remix) {
+      return readRemixSpec({ ...ownedGame, id: ownedGame.remixOf, templatePublicationId: ownedGame.remixOfPublicationId });
+    }
+    return cloud ? null : remixTemplateFor(isTrial ? gameId : copy?.templateId);
+  }, [cloud, copy?.templateId, gameId, isTrial, ownedGame, trialTemplateGame]);
+  const templateGame = trialTemplateGame ?? (cloud ? ownedGame : templateCatalog?.find(card => card.id === template?.id));
   const mode: 'trial' | 'copy' | null = !previewing || !gameId ? null
     : isTrial ? (template && canRemix ? 'trial' : null)
-      : copy ? 'copy' : null;
+      : copy && (!cloud || template) ? 'copy' : null;
 
   const storedSelection: GameSkinSelection | null = !template ? null
     : mode === 'copy' ? { skinId: copy!.skinId, params: copy!.params, ...(copy!.hero ? { hero: copy!.hero } : {}) }
@@ -297,19 +344,24 @@ export function GameRemixHost({
     reportGameRemixShown(templateGame);
   }, [gameId, mode, templateGame]);
 
+  const backfilled = useRef(new Set<string>());
+  useEffect(() => {
+    if (cloud || !metadata) return;
+    if (metadata.remixState || !copy) {
+      hydrateGameCopyFromServer(metadata);
+    } else if (copy && template && !backfilled.current.has(gameId) && !isOriginalSelection(template, copy)) {
+      backfilled.current.add(gameId);
+      void persistGameCopy(metadata, buildRemixCustomization(template, copy, { agentHero: copy.agentHero, copyId: gameId }))
+        .catch(error => feedbackRef.current.onNotify?.(error.message, 'error'));
+    }
+  }, [cloud, copy, gameId, metadata, template]);
+
   const runMakeMine = useCallback(async () => {
     if (!template || !selection || !onMakeMine) return;
     setMakeState('busy');
     setPendingMakeMine(null);
     try {
-      const params = changedParams(template, selection);
-      const images = { ...lookFor(template, selection.skinId).ai?.assets };
-      if (template.heroAsset && selection.hero) images[template.heroAsset] = selection.hero;
-      const created = await onMakeMine({
-        skinId: baseSkinId(template, selection.skinId),
-        ...(Object.keys(params).length ? { params } : {}),
-        ...(Object.keys(images).length ? { images } : {}),
-      });
+      const created = await onMakeMine(buildRemixCustomization(template, selection));
       setMakeState(created === null ? 'error' : 'idle');
     } catch {
       setMakeState('error');
@@ -410,7 +462,7 @@ export function GameRemixHost({
         template={template}
         selection={showOriginal ? defaultSelection(template) : selection}
         revision={showOriginal ? '' : revision}
-        selectedRevision={showOriginal ? undefined : resolveGameCloudTarget(artifact)?.revision}
+        selectedRevision={showOriginal ? undefined : ownedGame?.shelfRevision || selectedRevision}
         reloadKey={reloadKey}
         audio={audio}
         autoStart={inPlayRef.current}
@@ -456,8 +508,16 @@ export function GameRemixHost({
             if (!template) return;
             inPlayRef.current = true;
             setCompare('mine');
-            if (mode === 'copy') updateGameCopy(gameId, next);
-            else setSkinSelection(template.id, next);
+            if (mode === 'copy' && ownedGame) {
+              const agentHero = Boolean(copy?.agentHero && copy.skinId === next.skinId && !next.hero);
+              backfilled.current.add(gameId);
+              const customization = buildRemixCustomization(template, next, { agentHero, copyId: gameId });
+              updateGameCopy(gameId, next);
+              void persistGameCopy(ownedGame, customization)
+                .catch(error => onNotify?.(error.message, 'error'));
+            } else {
+              setSkinSelection(template.id, next);
+            }
           }}
           resumedAfterSignIn={resumed && makeState !== 'error'}
           makeMineState={pendingHere && !signedIn ? 'needs-sign-in' : makeState}
