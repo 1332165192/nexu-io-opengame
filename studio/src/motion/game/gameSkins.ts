@@ -443,7 +443,7 @@ export function finishAgentEdit(copyId: string) {
           ...(copy.soundId ? { soundId: copy.soundId } : {}),
           ...(copy.bgm ? { bgm: copy.bgm } : {}),
           ...(copy.bgmName ? { bgmName: copy.bgmName } : {}),
-          ...(copy.soundBgm === false ? { soundBgm: false } : {}),
+          ...(typeof copy.soundBgm === 'boolean' ? { soundBgm: copy.soundBgm } : {}),
           ...(isAiThemeId(copy.skinId) ? { agentHero: true } : {}),
         },
       }
@@ -495,7 +495,7 @@ export function buildRemixStateInput(
   const soundId = isBuiltInSoundPackId(selection.soundId) && selection.soundId !== ORIGINAL_SOUND_ID ? selection.soundId : undefined;
   const bgm = selection.bgm?.trim() ? selection.bgm.trim() : undefined;
   const bgmName = bgm ? sanitizeBgmName(selection.bgmName) : undefined;
-  const soundBgm = (soundId || bgm) && selection.soundBgm === false ? false : undefined;
+  const soundBgm = (soundId || bgm) && typeof selection.soundBgm === 'boolean' ? selection.soundBgm : undefined;
   return {
     skinId: selection.skinId,
     ...(Object.keys(params).length > 0 ? { params } : {}),
@@ -505,7 +505,7 @@ export function buildRemixStateInput(
     ...(soundId ? { soundId } : {}),
     ...(bgm ? { bgm } : {}),
     ...(bgmName ? { bgmName } : {}),
-    ...(soundBgm === false ? { soundBgm: false } : {}),
+    ...(typeof soundBgm === 'boolean' ? { soundBgm } : {}),
   };
 }
 
@@ -629,7 +629,7 @@ export function hydrateGameCopyFromServer(game: Pick<GameCard, 'id' | 'remixOf' 
     ...(persisted.soundId ? { soundId: persisted.soundId } : {}),
     ...(persisted.bgm ? { bgm: persisted.bgm } : {}),
     ...(persisted.bgmName ? { bgmName: persisted.bgmName } : {}),
-    ...(persisted.soundBgm === false ? { soundBgm: false } : {}),
+    ...(typeof persisted.soundBgm === 'boolean' ? { soundBgm: persisted.soundBgm } : {}),
     createdAt: Date.now(),
   };
   setState({

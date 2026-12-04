@@ -2489,7 +2489,7 @@ export function SuperAgentWorkspace({
             ...(overrides.soundId ?? savedPick?.soundId ? { soundId: overrides.soundId ?? savedPick?.soundId } : {}),
             ...(overrides.bgm ?? savedPick?.bgm ? { bgm: overrides.bgm ?? savedPick?.bgm } : {}),
             ...(overrides.bgmName ?? savedPick?.bgmName ? { bgmName: overrides.bgmName ?? savedPick?.bgmName } : {}),
-            ...((overrides.soundBgm ?? savedPick?.soundBgm) === false ? { soundBgm: false } : {}),
+            ...(typeof (overrides.soundBgm ?? savedPick?.soundBgm) === 'boolean' ? { soundBgm: overrides.soundBgm ?? savedPick?.soundBgm } : {}),
           }
         : savedPick;
       const persistedPayload = effectiveSelection
@@ -2504,7 +2504,7 @@ export function SuperAgentWorkspace({
         ...(typeof persistedPayload?.soundId === 'string' ? { soundId: persistedPayload.soundId } : {}),
         ...(typeof persistedPayload?.bgm === 'string' ? { bgm: persistedPayload.bgm } : {}),
         ...(typeof persistedPayload?.bgmName === 'string' ? { bgmName: persistedPayload.bgmName } : {}),
-        ...(persistedPayload?.soundBgm === false ? { soundBgm: false } : {}),
+        ...(typeof persistedPayload?.soundBgm === 'boolean' ? { soundBgm: persistedPayload.soundBgm } : {}),
         ...(overrides ?? {}),
       };
       const created = await gameApi.remix(game.id, { ready: true, ...remixPayload });
@@ -2521,7 +2521,7 @@ export function SuperAgentWorkspace({
         ...(soundId ? { soundId } : {}),
         ...(bgm ? { bgm } : {}),
         ...(bgmName ? { bgmName } : {}),
-        ...(soundBgm === false ? { soundBgm: false } : {}),
+        ...(typeof soundBgm === 'boolean' ? { soundBgm } : {}),
       });
       reportGameCreate('remix', { game: created.game, handoff: 'super_agent' }, { source: game });
       const previousCopyId = remixedCopyIdRef.current;

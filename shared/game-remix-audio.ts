@@ -33,7 +33,13 @@ export type RemixAudioRuntimeConfig = {
   soundId: BuiltInSoundPackId;
   /** Game-relative audio file path (e.g. `remix-assets/bgm-abc.mp3`) or `data:audio/...` URL. */
   bgm?: string;
-  /** Whether the preset pack's ambient synth BGM / custom BGM plays (default true when set). */
+  /**
+   * Explicit BGM override:
+   * - `undefined` (`auto`): matches the game's original audio structure — replaces BGM only when the
+   *   template itself plays looping background music, or when a custom/AI `bgm` track is set.
+   * - `true`: always play preset synth BGM (or custom `bgm`).
+   * - `false`: SFX only (mute preset synth BGM and custom `bgm`).
+   */
   bgmEnabled?: boolean;
 };
 
@@ -58,7 +64,7 @@ export function buildRemixAudioScript(defaultConfig?: RemixAudioRuntimeConfig | 
     ? {
         soundId: normalizeSoundId(defaultConfig.soundId),
         ...(defaultConfig.bgm ? { bgm: defaultConfig.bgm } : {}),
-        bgmEnabled: defaultConfig.bgmEnabled !== false,
+        ...(typeof defaultConfig.bgmEnabled === 'boolean' ? { bgmEnabled: defaultConfig.bgmEnabled } : {}),
       }
     : null;
 
@@ -77,18 +83,38 @@ try{
 var state={
   soundId:(!isHost&&INITIAL&&INITIAL.soundId)?INITIAL.soundId:"${ORIGINAL_SOUND_ID}",
   bgm:(!isHost&&INITIAL&&typeof INITIAL.bgm==="string")?INITIAL.bgm:"",
-  bgmEnabled:(!isHost&&INITIAL)?(INITIAL.bgmEnabled!==false):true,
+  // null = auto (follow template's original audio structure), true = force BGM on, false = SFX only
+  bgmEnabled:(!isHost&&INITIAL&&typeof INITIAL.bgmEnabled==="boolean")?INITIAL.bgmEnabled:null,
+  origBgmDetected:false,
   paused:false,
   unlocked:false
 };
+
+function markOrigBgmDetected(){
+  if(state.origBgmDetected)return;
+  state.origBgmDetected=true;
+  try{
+    if(window.parent&&window.parent!==window){
+      window.parent.postMessage({type:"om:remix-audio-structure",hasOrigBgm:true},"*");
+    }
+  }catch(_){}
+  syncBgm();
+}
 
 function activeRecipe(){
   return state.soundId&&state.soundId!=="${ORIGINAL_SOUND_ID}"?RECIPES[state.soundId]||null:null;
 }
 
+function effectiveBgmOn(){
+  if(state.bgmEnabled===false)return false;
+  if(state.bgm)return true;
+  if(state.bgmEnabled===true)return Boolean(activeRecipe());
+  // Auto mode: strictly follow the game's original structure (only play preset BGM if the game has BGM).
+  return Boolean(activeRecipe()&&state.origBgmDetected);
+}
+
 function shouldReplaceBgm(){
-  if(!state.bgmEnabled)return false;
-  return Boolean(state.bgm||activeRecipe());
+  return effectiveBgmOn();
 }
 
 function quantizeHz(raw,recipe){
@@ -120,9 +146,10 @@ var primaryCtx=null;
 var fallbackCtx=null;
 var internalNode=false;
 
-// Track native game audio activity to avoid double-triggering tap cues on games that have SFX.
+// Track native game audio activity so templates with real SFX never get synthetic fallback taps.
 var lastGestureAt=0;
 var lastNativeSfxAt=0;
+var gameEverEmittedSfx=false;
 var tapCueTimer=null;
 var tapCounter=0;
 
@@ -295,7 +322,7 @@ function recordPassiveBus(node){
     if(curVal>0&&curVal<=0.45){
       passiveOscGainSet.add(node);
       passiveOscGains.push({ctx:node.context,node:node,origVal:curVal});
-      syncDucking();
+      markOrigBgmDetected();
     }
   }
 }
@@ -448,6 +475,7 @@ if(BaseCtxProto&&typeof BaseCtxProto.createOscillator==="function"){
       ensureChain(this);
     }
     lastNativeSfxAt=Date.now();
+    gameEverEmittedSfx=true;
     // Remember the first GainNode this oscillator connects to so we can identify passive musicGain buses.
     var origOscConnect=osc.connect;
     osc.connect=function(dest){
@@ -565,11 +593,13 @@ if(BaseCtxProto&&typeof BaseCtxProto.createBufferSource==="function"){
             var isBgm=Boolean(src.loop||dur>=8);
             meta.isBgm=isBgm;
             if(isBgm){
-              gate.gain.value=shouldReplaceBgm()?0:1;
               activeBufBgm.push(meta);
               src.addEventListener&&src.addEventListener("ended",function(){meta.ended=true;},{once:true});
+              markOrigBgmDetected();
+              gate.gain.value=shouldReplaceBgm()?0:1;
             }else if(dur>0.01){
               lastNativeSfxAt=Date.now();
+              gameEverEmittedSfx=true;
               var r=activeRecipe();
               if(r){
                 // Mute the original pre-recorded SFX buffer and synthesize a distinct cue in the pack's voice.
@@ -599,7 +629,9 @@ if(typeof HTMLMediaElement!=="undefined"&&HTMLMediaElement.prototype&&HTMLMediaE
         externalAudioEls.push(this);
       }
       if(this&&this!==bgmAudioEl&&this.tagName==="AUDIO"){
-        syncDucking();
+        var isLoopEl=Boolean(this.loop||(Number.isFinite(this.duration)&&this.duration>=8));
+        if(isLoopEl)markOrigBgmDetected();
+        else syncDucking();
       }
     }catch(_){}
     return origMediaPlay.apply(this,arguments);
@@ -711,7 +743,8 @@ function syncBgm(){
     stopCustomBgm(false);
     return;
   }
-  if(state.bgm&&state.bgmEnabled){
+  var wantBgm=effectiveBgmOn();
+  if(state.bgm&&wantBgm){
     stopSynthBgm();
     try{
       if(!bgmAudioEl){
@@ -732,7 +765,7 @@ function syncBgm(){
   }
   stopCustomBgm(!state.bgm);
   var r=activeRecipe();
-  if(!r||!state.bgmEnabled||!r.bgmNotes||!r.bgmNotes.length){
+  if(!r||!wantBgm||!r.bgmNotes||!r.bgmNotes.length){
     stopSynthBgm();
     return;
   }
@@ -746,7 +779,7 @@ function syncBgm(){
   playSynthStep(r);
   bgmTimer=window.setInterval(function(){
     var cur=activeRecipe();
-    if(!cur||!state.bgmEnabled){stopSynthBgm();return;}
+    if(!cur||!effectiveBgmOn()){stopSynthBgm();return;}
     playSynthStep(cur);
   },stepMs);
 }
@@ -770,7 +803,9 @@ function applyAudioState(next){
   }else if(isSafeBgmSrc(next.bgm)){
     state.bgm=next.bgm.trim();
   }
-  if(typeof next.bgmEnabled==="boolean"){
+  if(next.bgmEnabled===null||next.bgmEnabled===undefined){
+    state.bgmEnabled=null;
+  }else if(typeof next.bgmEnabled==="boolean"){
     state.bgmEnabled=next.bgmEnabled;
   }
   updateAllChains();
@@ -783,27 +818,27 @@ function onGesture(ev){
   if(!state.unlocked){
     state.unlocked=true;
     syncBgm();
-  }else if(state.bgm&&state.bgmEnabled&&bgmAudioEl&&bgmAudioEl.paused&&!state.paused&&!document.hidden){
+  }else if(state.bgm&&effectiveBgmOn()&&bgmAudioEl&&bgmAudioEl.paused&&!state.paused&&!document.hidden){
     var p=bgmAudioEl.play();
     if(p&&typeof p.catch==="function")p.catch(function(){});
-  }else if(activeRecipe()&&state.bgmEnabled&&bgmTimer===null&&!state.paused&&!document.hidden){
+  }else if(activeRecipe()&&effectiveBgmOn()&&bgmTimer===null&&!state.paused&&!document.hidden){
     syncBgm();
   }
-  // For silent templates with zero audio files (e.g. arrow-out-3d, 3d-mahjong), play a subtle
-  // pack-styled tactile cue if the game did not fire any native sound within 38 ms of a pointer tap.
-  if(ev&&ev.type==="pointerdown"&&activeRecipe()&&!state.paused&&!document.hidden){
+  // Strictly follow original audio structure: only emit subtle tap feedback on silent templates
+  // that have never produced any native SFX node.
+  if(ev&&ev.type==="pointerdown"&&activeRecipe()&&!gameEverEmittedSfx&&!state.paused&&!document.hidden){
     if(tapCueTimer!==null)window.clearTimeout(tapCueTimer);
     tapCueTimer=window.setTimeout(function(){
       tapCueTimer=null;
       var cur=activeRecipe();
-      if(!cur||lastNativeSfxAt>=gestureAt-20)return;
+      if(!cur||gameEverEmittedSfx||lastNativeSfxAt>=gestureAt-20)return;
       var ctx=getBgmContext();
       if(!ctx)return;
       if(ctx.state==="suspended"&&typeof ctx.resume==="function"){
         ctx.resume().catch(function(){});
       }
       playPackSfxCue(ctx,cur,0.12,++tapCounter,0.68);
-    },38);
+    },60);
   }
 }
 

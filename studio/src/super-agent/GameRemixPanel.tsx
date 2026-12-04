@@ -125,10 +125,11 @@ function Section({ icon, title, hint, children, testId }: { icon: string; title:
 }
 
 /** The edits that never wait for an Agent: look, hero picture, numbers. */
-function LightEdits({ gameId, template, selection, onChange, onPreview, game, account }: {
+function LightEdits({ gameId, template, detectedNativeBgm, selection, onChange, onPreview, game, account }: {
   account?: GameRemixAccount;
   gameId: string;
   template: GameSkinTemplate;
+  detectedNativeBgm?: boolean;
   selection: GameSkinSelection;
   onChange: (next: GameSkinSelection) => void;
   /** A slider step while dragging: shown in the game, not stored. Falls back to onChange. */
@@ -209,6 +210,8 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
       )}
       <GameAudioPicker
         gameId={gameId}
+        templateId={template.id}
+        detectedNativeBgm={detectedNativeBgm}
         selection={selection}
         onChange={onChange}
         onOpenAccount={account?.onSignIn}
@@ -303,6 +306,8 @@ export type GameRemixPanelProps = {
   title: string;
   /** Null for templates without prebuilt looks: a copy still gets the Agent actions, a trial gets no panel. */
   template: GameSkinTemplate | null;
+  /** True once the running game frame emits looping native background music. */
+  detectedNativeBgm?: boolean;
   selection: GameSkinSelection | null;
   onChangeSelection: (next: GameSkinSelection) => void;
   /** A slider step while dragging: the game follows it, nothing is stored until the thumb is let go. */
@@ -372,7 +377,7 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
             <span>{t('Signed in. Your pick is still here: {summary}', { summary: summary || t('Original version') })}</span>
           </p>
         )}
-        <LightEdits gameId={gameId} template={template} selection={effective} game={game} account={props.account} onChange={props.onChangeSelection} onPreview={props.onPreviewSelection} />
+        <LightEdits gameId={gameId} template={template} detectedNativeBgm={props.detectedNativeBgm} selection={effective} game={game} account={props.account} onChange={props.onChangeSelection} onPreview={props.onPreviewSelection} />
         <div className="om-remix-cta">
           {state === 'needs-sign-in' ? (
             <div className="om-remix-gate" data-testid="remix-sign-in-gate" role="group" aria-label={t('Sign in to keep this game')}>
@@ -441,7 +446,7 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
       {template && effective && (
         <div className="om-remix-group" data-testid="remix-light-edits">
           <p className="om-remix-eyebrow">{t('Keep tweaking, no waiting')}</p>
-          <LightEdits gameId={gameId} template={template} selection={effective} game={game} account={props.account} onChange={props.onChangeSelection} onPreview={props.onPreviewSelection} />
+          <LightEdits gameId={gameId} template={template} detectedNativeBgm={props.detectedNativeBgm} selection={effective} game={game} account={props.account} onChange={props.onChangeSelection} onPreview={props.onPreviewSelection} />
         </div>
       )}
       <Section

@@ -101,13 +101,13 @@ export const GAME_AUDIO_PACKS: readonly GameAudioPack[] = [
       sfxStyle: 'retro8bit',
       wave: 'square',
       scale: [0, 2, 4, 5, 7, 9, 11],
-      pitchRatio: 1.08,
+      pitchRatio: 1.25,
       detune: 0,
       bufferRate: 1.15,
       filterType: 'lowpass',
-      filterFreq: 3200,
+      filterFreq: 3600,
       filterQ: 0.7,
-      gainScale: 0.6,
+      gainScale: 0.58,
       sfxNotes: [523.25, 587.33, 659.25, 783.99, 880, 987.77, 1046.5, 1318.51],
       bgmNotes: [
         523.25, 659.25, 783.99, 659.25,
@@ -131,12 +131,12 @@ export const GAME_AUDIO_PACKS: readonly GameAudioPack[] = [
       sfxStyle: 'cyber',
       wave: 'sawtooth',
       scale: [0, 2, 3, 5, 7, 8, 10],
-      pitchRatio: 0.88,
-      detune: 9,
+      pitchRatio: 0.78,
+      detune: 14,
       bufferRate: 0.88,
       filterType: 'lowpass',
-      filterFreq: 1750,
-      filterQ: 3.4,
+      filterFreq: 1500,
+      filterQ: 4.5,
       gainScale: 0.62,
       sfxNotes: [220, 261.63, 293.66, 329.63, 392, 440, 523.25, 587.33],
       bgmNotes: [
@@ -161,13 +161,13 @@ export const GAME_AUDIO_PACKS: readonly GameAudioPack[] = [
       sfxStyle: 'musicbox',
       wave: 'sine',
       scale: [0, 2, 4, 7, 9, 11],
-      pitchRatio: 1.55,
+      pitchRatio: 2.0,
       detune: 2,
       bufferRate: 1.24,
       filterType: 'highshelf',
       filterFreq: 1800,
       filterQ: 0.7,
-      filterGainDb: 5.5,
+      filterGainDb: 6.0,
       gainScale: 0.95,
       sfxNotes: [783.99, 880, 987.77, 1046.5, 1174.66, 1318.51, 1567.98, 1760],
       bgmNotes: [
@@ -192,14 +192,14 @@ export const GAME_AUDIO_PACKS: readonly GameAudioPack[] = [
       sfxStyle: 'woodfish',
       wave: 'sine',
       scale: [0, 2, 4, 7, 9],
-      pitchRatio: 0.62,
+      pitchRatio: 0.56,
       detune: 0,
       bufferRate: 0.78,
       filterType: 'lowpass',
-      filterFreq: 1050,
-      filterQ: 2.2,
-      gainScale: 1.15,
-      pitchDrop: 0.64,
+      filterFreq: 950,
+      filterQ: 3.0,
+      gainScale: 1.2,
+      pitchDrop: 0.58,
       sfxNotes: [293.66, 329.63, 369.99, 392, 440, 493.88],
       bgmNotes: [
         329.63, 0, 392, 0,
@@ -216,6 +216,12 @@ export const GAME_AUDIO_PACKS: readonly GameAudioPack[] = [
     },
   },
 ];
+
+/** Built-in templates known to ship their own looping background music (also detected dynamically at runtime). */
+export const TEMPLATES_WITH_NATIVE_BGM: ReadonlySet<string> = new Set([
+  'tile-stack',
+  'bus-queue-sort',
+]);
 
 const PACK_MAP = new Map<string, GameAudioPack>(GAME_AUDIO_PACKS.map(pack => [pack.id, pack]));
 

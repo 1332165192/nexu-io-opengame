@@ -904,13 +904,18 @@ div.om-remix-skins-note .om-remix-link { margin-top: 0; margin-left: auto; }
 
 .om-remix-audio-card {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
   min-width: 0;
-  padding: 6px 6px 6px 10px;
+  padding: 9px 11px;
   border: 1.5px solid var(--motion-border);
   border-radius: var(--motion-radius-lg);
   background: var(--motion-raised);
+  color: var(--motion-text);
+  text-align: left;
+  cursor: pointer;
   transition: border-color var(--motion-duration-normal) var(--motion-ease-out), background var(--motion-duration-normal) var(--motion-ease-out);
 }
 
@@ -919,19 +924,6 @@ div.om-remix-skins-note .om-remix-link { margin-top: 0; margin-left: auto; }
 .om-remix-audio-card[data-active] {
   border-color: var(--motion-accent);
   background: var(--motion-accent-soft);
-}
-
-.om-remix-audio-select {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  min-width: 0;
-  padding: 2px 0;
-  color: var(--motion-text);
-  text-align: left;
-  cursor: pointer;
 }
 
 .om-remix-audio-name {
@@ -954,32 +946,6 @@ div.om-remix-skins-note .om-remix-link { margin-top: 0; margin-left: auto; }
   color: var(--motion-muted);
   font-size: 10.5px;
   line-height: 1.25;
-}
-
-.om-remix-audio-play {
-  display: inline-flex;
-  flex: 0 0 26px;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: 1px solid var(--motion-border);
-  border-radius: 999px;
-  background: var(--motion-panel);
-  color: var(--motion-muted);
-  cursor: pointer;
-  transition: border-color var(--motion-duration-normal) var(--motion-ease-out), color var(--motion-duration-normal) var(--motion-ease-out), background var(--motion-duration-normal) var(--motion-ease-out);
-}
-
-.om-remix-audio-play:hover {
-  border-color: var(--motion-accent);
-  color: var(--motion-text);
-}
-
-.om-remix-audio-play[data-playing] {
-  border-color: var(--motion-accent);
-  background: var(--motion-accent);
-  color: var(--motion-on-action);
 }
 
 .om-remix-audio-actions {

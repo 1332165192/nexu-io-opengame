@@ -113,10 +113,42 @@ describe('GameAudioPicker across quick-remix templates', () => {
       ));
       expect(q('remix-audio'), id).not.toBeNull();
       expect(container.querySelectorAll('.om-remix-audio-card')).toHaveLength(6);
+      expect(container.querySelectorAll('[data-testid^="remix-sound-play-"]')).toHaveLength(0);
       expect(q('remix-audio-ai'), id).not.toBeNull();
       expect(q('remix-audio-rec')).toBeNull();
       expect(q('remix-audio-bgm-toggle')).toBeNull();
     }
+  });
+
+  it('defaults SFX-only templates like gold-miner to no extra BGM and allows opting in manually', async () => {
+    const template = remixTemplateFor('gold-miner')!;
+    let selection: GameSkinSelection = { skinId: 'original', params: {} };
+    const render = () => act(() => root.render(
+      <I18nProvider initialLocale="en">
+        <GameRemixPanel
+          mode="trial"
+          game={null}
+          gameId="gold-miner"
+          title="Gold Miner"
+          template={template}
+          selection={selection}
+          onChangeSelection={next => { selection = next; render(); }}
+        />
+      </I18nProvider>,
+    ));
+    render();
+    await click(q('remix-sound-retro8bit'));
+    expect(selection.soundId).toBe('retro8bit');
+    expect(selection.soundBgm).toBeUndefined();
+    expect(q('remix-audio-bgm-toggle')?.getAttribute('aria-pressed')).toBe('false');
+
+    await click(q('remix-audio-bgm-toggle'));
+    expect(selection.soundBgm).toBe(true);
+    expect(buildRemixStateInput(template, selection)).toMatchObject({
+      skinId: 'original',
+      soundId: 'retro8bit',
+      soundBgm: true,
+    });
   });
 
   it('recommends a matching pack for themed skins, toggles BGM on/off, and resets cleanly to original', async () => {

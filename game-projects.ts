@@ -1399,7 +1399,7 @@ async function persistRemixStateFiles(
     ? await materializeRemixAudioAsset(targetDir, input.bgm, keptFiles)
     : undefined;
   const bgmName = bgm ? sanitizeBgmName(input.bgmName) : undefined;
-  const soundBgm = (soundId || bgm) && input.soundBgm === false ? false : undefined;
+  const soundBgm = (soundId || bgm) && typeof input.soundBgm === 'boolean' ? input.soundBgm : undefined;
 
   // Prune stale remix-assets files no longer referenced by the current selection.
   const remixDir = path.join(targetDir, REMIX_ASSETS_DIR);
@@ -1428,7 +1428,7 @@ async function persistRemixStateFiles(
     ...(soundId ? { soundId } : {}),
     ...(bgm ? { bgm } : {}),
     ...(bgmName ? { bgmName } : {}),
-    ...(soundBgm === false ? { soundBgm: false } : {}),
+    ...(typeof soundBgm === 'boolean' ? { soundBgm } : {}),
   });
   return normalized ?? undefined;
 }

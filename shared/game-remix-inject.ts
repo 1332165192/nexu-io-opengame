@@ -67,7 +67,7 @@ export function normalizePersistedRemixState(raw: unknown): GameRemixState | nul
   const soundId = isBuiltInSoundPackId(obj.soundId) && obj.soundId !== ORIGINAL_SOUND_ID ? obj.soundId : undefined;
   const bgm = isSafeRelPath(obj.bgm) ? obj.bgm : undefined;
   const bgmName = bgm ? sanitizeBgmName(obj.bgmName) : undefined;
-  const soundBgm = (soundId || bgm) && obj.soundBgm === false ? false : undefined;
+  const soundBgm = (soundId || bgm) && typeof obj.soundBgm === 'boolean' ? obj.soundBgm : undefined;
 
   const hasNonOriginalSkin = skinId !== 'original';
   const hasParams = Object.keys(params).length > 0;
@@ -85,7 +85,7 @@ export function normalizePersistedRemixState(raw: unknown): GameRemixState | nul
     ...(soundId ? { soundId } : {}),
     ...(bgm ? { bgm } : {}),
     ...(bgmName ? { bgmName } : {}),
-    ...(soundBgm === false ? { soundBgm: false } : {}),
+    ...(typeof soundBgm === 'boolean' ? { soundBgm } : {}),
   };
 }
 
@@ -186,7 +186,7 @@ export function resolveRemixRuntimeOverrides(raw: GameRemixState | null | undefi
     ? {
         soundId: state.soundId && isBuiltInSoundPackId(state.soundId) ? state.soundId : ORIGINAL_SOUND_ID,
         ...(state.bgm ? { bgm: state.bgm } : {}),
-        bgmEnabled: state.soundBgm !== false,
+        ...(typeof state.soundBgm === 'boolean' ? { bgmEnabled: state.soundBgm } : {}),
       }
     : undefined;
 
