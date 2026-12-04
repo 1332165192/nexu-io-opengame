@@ -165,6 +165,36 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
     assert.equal(reloaded.recorded[id].likes, base + 1);
   });
 
+  it('serves a sparse verified remote feed to guests and reuses it across both route prefixes', async t => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'opengame-sparse-feed-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const { app } = createOidcTestApi(dir);
+    const endpoint = 'https://feed.example.test/sparse.json';
+    const previousEnv = process.env;
+    process.env = { ...previousEnv, APP_EXTERNAL_FEED_URL: endpoint, APP_FEEDS_OFFLINE: 'false' };
+    t.after(() => { process.env = previousEnv; });
+    const game = {
+      id: 'ext-onlinegames-arcade', title: 'Arcade', provider: 'onlinegames',
+      sourceUrl: 'https://www.onlinegames.io/arcade/',
+      embedUrl: 'https://cloud.onlinegames.io/arcade/index.html',
+      coverUrl: 'https://cloud.onlinegames.io/arcade/cover.webp',
+      ipClean: true, probe: { passed: true }, allowRemix: true,
+    };
+    const upstream = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      assert.equal(String(input), endpoint);
+      return Response.json({ schemaVersion: 1, games: [game, { ...game, id: 'ext-rejected', probe: { passed: false } }] });
+    });
+    for (const prefix of ['/cloud-api', '/motion-api']) {
+      const response = await app.request(prefix + '/games/external-feed');
+      assert.equal(response.status, 200);
+      const { games } = await response.json();
+      assert.deepEqual(games.map((entry: typeof game) => entry.id), [game.id]);
+      assert.equal(games[0].coverUrl, game.coverUrl);
+      assert.equal(games[0].allowRemix, false);
+    }
+    assert.equal(upstream.mock.callCount(), 1);
+  });
+
   it('serves external-feed and allowlisted external-cover publicly under /cloud-api and /motion-api without auth', async (t) => {
     const runtimeRoot = await mkdtemp(path.join(tmpdir(), 'om-guest-ext-'));
     t.after(() => rm(runtimeRoot, { recursive: true, force: true }));

@@ -3,7 +3,7 @@ import { useCloudAccountEpoch, useCloudDisklessMode, useIsKnownCloudGuest } from
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { preconnect } from 'react-dom';
+import { useTrialPlayIntent } from '../motion/game/useTrialPlayIntent';
 import { blackFridayTemplates } from '../../../shared/black-friday-collection';
 import type { GalleryTemplate } from '../../../shared/catalog';
 import { designScenarios, isDesignScenario } from '../../../shared/design-project';
@@ -99,12 +99,6 @@ import { resourceDisplaySubtitle, resourceDisplayTitle, resourceIcon, resourceKe
 import { fetchWorkspaceResources } from './superAgentClient';
 import { PublishTargets } from './PublishTargets';
 import { useGameCoverLookahead } from './useGameCoverLookahead';
-
-function preconnectGame(game: GameCard) {
-  if (!game.external?.embeddable) return;
-  const url = new URL(game.external.url);
-  if (url.protocol === 'https:') preconnect(url.origin);
-}
 
 export type SuperAgentCreationModeId = 'coding' | 'design' | 'research' | 'visualization' | 'game' | 'website' | 'motion' | 'deck' | 'document' | 'image' | 'media' | 'audio';
 
@@ -1109,6 +1103,7 @@ export function ModeResourceShowcase({
   const [designTemplates, setDesignTemplates] = useState<SuperAgentResourceAttachment[] | null>(null);
   const [designProjects, setDesignProjects] = useState<SuperAgentResourceAttachment[] | null>(null);
   const [designSkills, setDesignSkills] = useState<SuperAgentResourceAttachment[] | null>(null);
+  const trialIntent = useTrialPlayIntent(onPreloadGameFeed);
   const cloud = useCloudDisklessMode();
   const cloudGuest = useIsKnownCloudGuest();
   const accountEpoch = useCloudAccountEpoch();
@@ -1896,8 +1891,10 @@ export function ModeResourceShowcase({
           className="om-sa-game-tile-cover"
           aria-label={onPlayGame ? t('Try game: {title}', { title }) : t('Play {title}', { title })}
           disabled={game.multiplayer && !onPlayGame}
-          onPointerEnter={() => preconnectGame(game)}
-          onFocus={() => preconnectGame(game)}
+          onPointerEnter={() => trialIntent.warm(game)}
+          onPointerLeave={trialIntent.cancel}
+          onFocus={() => trialIntent.warm(game)}
+          onBlur={trialIntent.cancel}
           onClick={() => {
             const position = sourceList.indexOf(game);
             playShowcaseGame(game, position >= 0 ? { position } : undefined);
@@ -2079,6 +2076,7 @@ export function ModeResourceShowcase({
           <GameLeaderboards
             games={publishedGameTemplates}
             externalGames={externalPlayableGames}
+            onPreloadGameFeed={onPreloadGameFeed}
             getTitle={game => localizedGameTitle(game, locale)}
             onOpen={(game, leaderboardOrigin) => playShowcaseGame(game, { fromLeaderboard: true, leaderboardOrigin })}
             onRemix={game => {

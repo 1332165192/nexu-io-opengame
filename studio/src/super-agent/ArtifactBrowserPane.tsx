@@ -1412,6 +1412,8 @@ function GameProjectArtifactView({
         updatedAt: instantMeta.updatedAt,
         coverUrl: resolvePublishCoverUrl(instantMeta),
       });
+      // A pinned gallery card and the detail route both represent the same published template.
+      if (trialPublication && instantMeta.source === 'template' && instantMeta.templatePublicationId === trialPublication) return;
     }
     let cancelled = false;
     let revoked: string | null = null;

@@ -1,3 +1,4 @@
+import { useTrialPlayIntent } from './useTrialPlayIntent';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -49,6 +50,7 @@ interface MarketTrendBoardSectionProps {
   onOpenGame: (game: GameCard, rank: number) => void;
   onRemixGame?: (game: GameCard, rank: number) => void;
   onCreate?: (opportunity: OpportunitySelection, rank: number) => void;
+  onPreloadGameFeed?: () => void;
   remixingGameId?: string | null;
   pageSize?: number;
   showEmptyFallback?: boolean;
@@ -92,6 +94,7 @@ export function MarketTrendBoardSection({
   onOpenGame,
   onRemixGame,
   onCreate,
+  onPreloadGameFeed,
   remixingGameId = null,
   pageSize = DEFAULT_TREND_BOARD_PAGE_SIZE,
   showEmptyFallback = false,
@@ -456,6 +459,7 @@ export function MarketTrendBoardSection({
                   onPlayExternal={matchedExternal ? () => onOpenGame(matchedExternal, rank) : undefined}
                   onPlayTemplate={template => onOpenGame(template, rank)}
                   onRemixTemplate={onRemixGame ? template => onRemixGame(template, rank) : undefined}
+                  onPreloadGameFeed={onPreloadGameFeed}
                   onCreate={onCreate
                     ? () => onCreate(trendBoardItemToOpportunity(item, locale), rank)
                     : undefined}
@@ -516,6 +520,7 @@ function TrendBoardRow({
   onPlayExternal,
   onPlayTemplate,
   onRemixTemplate,
+  onPreloadGameFeed,
   onCreate,
 }: {
   rank: number;
@@ -532,10 +537,12 @@ function TrendBoardRow({
   onPlayExternal?: () => void;
   onPlayTemplate: (game: GameCard) => void;
   onRemixTemplate?: (game: GameCard) => void;
+  onPreloadGameFeed?: () => void;
   onCreate?: () => void;
 }) {
   const { t, locale } = useI18n();
   const [failedIconUrl, setFailedIconUrl] = useState<string | null>(null);
+  const intent = useTrialPlayIntent(onPreloadGameFeed);
   const showIcon = Boolean(item.iconUrl && failedIconUrl !== item.iconUrl);
   const mechanicId = resolveTrendBoardMechanicId(item);
   const genreLabel = t(TREND_BOARD_GENRE_LABELS[mechanicId] ?? MECHANIC_DESCRIPTORS[mechanicId]?.title ?? mechanicId);
@@ -633,6 +640,8 @@ function TrendBoardRow({
               data-action="play"
               title={t('Play {title}', { title: item.title })}
               aria-label={t('Play {title}', { title: item.title })}
+              onPointerEnter={() => matchedExternal && intent.warm(matchedExternal)}
+              onFocus={() => matchedExternal && intent.warm(matchedExternal)}
               onClick={onPlayExternal}
             >
               <RemixIcon name="play-fill" size={12} />
@@ -690,6 +699,10 @@ function TrendBoardRow({
                         variant="plain"
                         type="button"
                         className="om-trend-board-related-open"
+                        onPointerEnter={() => intent.warm(template)}
+                        onPointerLeave={intent.cancel}
+                        onFocus={() => intent.warm(template)}
+                        onBlur={intent.cancel}
                         onClick={() => onPlayTemplate(template)}
                       >
                         <span className="om-trend-board-related-thumb" aria-hidden="true">

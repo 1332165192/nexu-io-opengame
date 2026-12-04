@@ -1339,6 +1339,11 @@ test('HTML and SVG have one opaque-origin sandbox CSP with local asset and room 
     assert.match(csp,/(?:^|;)\s*form-action 'none'(?:;|$)/);
     assert.doesNotMatch(csp,/allow-same-origin/);assert.equal(csp.match(/sandbox/g).length,1);
     assert.match(csp,/blob: data:|data: blob:/);assert(csp.includes(`ws://localhost:4321${prefix}/${game.id}/rooms/`));
+    for (const directive of ['script-src', 'style-src']) {
+      const sources = csp.split('; ').find((value: string) => value.startsWith(directive))?.split(' ');
+      assert.equal(sources?.includes('data:'), file === 'index.html');
+      assert.equal(sources?.includes('blob:'), file === 'index.html');
+    }
     assert.equal(headers['Access-Control-Allow-Origin'],'*');
   }
 }));

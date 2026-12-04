@@ -290,6 +290,9 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
       assert.equal(htmlRes.status, 200);
       assert.match(htmlRes.headers.get('content-type') ?? '', /^text\/html/);
       const csp = htmlRes.headers.get('content-security-policy') ?? '';
+      assert.match(csp, /script-src [^;]*data: blob:/);
+      assert.match(csp, /style-src [^;]*data: blob:/);
+      assert.match(csp, /worker-src 'none'/);
       assert.match(csp, /sandbox allow-scripts/);
       assert.match(csp, /allow-same-origin/);
       assert.match(csp, new RegExp(`frame-ancestors 'self' ${APP_ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
@@ -308,6 +311,7 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
       const svgRes = await app.request(new URL('./assets/icon.svg', baseDirUrl).href);
       assert.equal(svgRes.status, 200);
       assert.equal(svgRes.headers.get('content-type'), 'image/svg+xml');
+      assert.doesNotMatch(svgRes.headers.get('content-security-policy') ?? '', /(?:script|style)-src [^;]*(?:blob:|data:)/);
 
       // 5. Path traversal and hidden-file attempts are rejected cleanly (400 INVALID_PATH on route match)
       const encodedSlashTraversal = await app.request(

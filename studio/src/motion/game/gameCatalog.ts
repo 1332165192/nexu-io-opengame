@@ -199,12 +199,14 @@ function previewCacheKey(
   rev?: string,
   kind?: PreviewUrlKind,
   templatePublicationId?: string,
+  cacheVersion?: string,
 ): string {
   const isCloud = isCloudPreviewRequest();
   const normalizedPin = templatePublicationId?.trim() || '';
   const normalizedRev = isCloud && !normalizedPin ? (rev?.trim() || '') : '';
-  const normalizedKind = isCloud && (!normalizedPin || kind === 'template') ? (kind ?? '') : '';
-  return `${id}\0${normalizedKind}\0${normalizedRev}\0${normalizedPin}`;
+  const normalizedKind = isCloud ? (normalizedPin ? 'template' : kind ?? '') : '';
+  const base = `${id}\0${normalizedKind}\0${normalizedRev}\0${normalizedPin}`;
+  return cacheVersion && !normalizedPin ? base + '\0' + cacheVersion : base;
 }
 
 function isPreviewEntryFresh(entry: PreviewOriginCacheEntry | undefined): entry is PreviewOriginCacheEntry {
@@ -311,20 +313,25 @@ function buildPreviewUrlEndpoint(
   return `/games/${encodeURIComponent(id)}/preview-url${qs ? `?${qs}` : ''}`;
 }
 
+function markPreviewWarm(key: string) {
+  if (previewWarmSent.size >= MAX_PREVIEW_ORIGIN_CACHE_ENTRIES) {
+    const oldest = previewWarmSent.values().next().value;
+    if (oldest !== undefined) previewWarmSent.delete(oldest);
+  }
+  previewWarmSent.add(key);
+}
+
 function sendPreviewWarmPing(
   id: string,
   rev?: string,
   kind?: PreviewUrlKind,
   templatePublicationId?: string,
+  cacheVersion?: string,
 ): void {
-  const key = previewCacheKey(id, rev, kind, templatePublicationId);
+  const key = previewCacheKey(id, rev, kind, templatePublicationId, cacheVersion);
   if (!id || previewWarmSent.has(key)) return;
-  if (previewWarmSent.size >= MAX_PREVIEW_ORIGIN_CACHE_ENTRIES) {
-    const oldest = previewWarmSent.values().next().value;
-    if (oldest !== undefined) previewWarmSent.delete(oldest);
-  }
   const epoch = previewOriginCacheEpoch;
-  previewWarmSent.add(key);
+  markPreviewWarm(key);
   void motionApi<{ url: string | null; expiresAt?: string | null }>(
     buildPreviewUrlEndpoint(id, { rev, kind, templatePublicationId, warm: true }),
   )
@@ -348,15 +355,14 @@ function fetchPreviewOrigin(
   const rev = options?.rev?.trim() || undefined;
   const kind = options?.kind;
   const templatePublicationId = options?.templatePublicationId?.trim() || undefined;
-  const baseKey = previewCacheKey(id, rev, kind, templatePublicationId);
-  const key = options?.cacheVersion ? baseKey + '\0' + options.cacheVersion : baseKey;
+  const key = previewCacheKey(id, rev, kind, templatePublicationId, options?.cacheVersion);
   if (options?.forceRefresh) {
     previewOriginCache.delete(key);
     previewOriginPending.delete(key);
   }
   const cached = previewOriginCache.get(key);
   if (isPreviewEntryFresh(cached)) {
-    if (warm && !previewWarmSent.has(key)) sendPreviewWarmPing(id, rev, kind, templatePublicationId);
+    if (warm && !previewWarmSent.has(key)) sendPreviewWarmPing(id, rev, kind, templatePublicationId, options?.cacheVersion);
     return Promise.resolve(cached.url);
   }
   if (cached) {
@@ -364,11 +370,11 @@ function fetchPreviewOrigin(
   }
   const existing = previewOriginPending.get(key);
   if (existing && !options?.forceRefresh) {
-    if (warm && !previewWarmSent.has(key)) sendPreviewWarmPing(id, rev, kind, templatePublicationId);
+    if (warm && !previewWarmSent.has(key)) sendPreviewWarmPing(id, rev, kind, templatePublicationId, options?.cacheVersion);
     return existing;
   }
   const epoch = previewOriginCacheEpoch;
-  if (warm) previewWarmSent.add(key);
+  if (warm) markPreviewWarm(key);
   let pending!: Promise<string | null>;
   pending = motionApi<{ url: string | null; expiresAt?: string | null }>(
     buildPreviewUrlEndpoint(id, { rev, warm, kind, templatePublicationId }),
@@ -406,32 +412,36 @@ export function getCachedGameFrameUrl(
   rev?: string,
   kind?: PreviewUrlKind,
   templatePublicationId?: string,
+  cacheVersion?: string,
 ): string | null {
   const effectivePin = templatePublicationId?.trim() || extractPublicationFromPath(path);
   const effectiveRev = rev?.trim() || extractRevisionFromPath(path);
-  const key = previewCacheKey(id, effectiveRev, kind, effectivePin);
+  const key = previewCacheKey(id, effectiveRev, kind, effectivePin, cacheVersion);
   const entry = previewOriginCache.get(key);
   if (!isPreviewEntryFresh(entry)) return null;
   return applyPreviewOrigin(entry.url, path);
 }
 
+/** Card timestamps invalidate unpinned public previews. Shelf revision pins come from the server. */
+export function publicTrialFrameOptions(game: GameCard) {
+  if (game.source !== 'template' || game.external || game.multiplayer) return undefined;
+  return {
+    kind: 'template' as const,
+    templatePublicationId: game.templatePublicationId,
+    cacheVersion: isCloudPreviewRequest() && !game.templatePublicationId ? game.updatedAt : undefined,
+  };
+}
+
+export function prefetchPublicTrialFrame(game: GameCard) {
+  const options = publicTrialFrameOptions(game);
+  if (options) prefetchGameFrameUrl(game.id, { ...options, warm: true });
+}
+
 export function prefetchGameFrameUrl(
   id: string,
-  options?: { warm?: boolean; rev?: string; kind?: PreviewUrlKind; templatePublicationId?: string },
+  options?: { warm?: boolean; cacheVersion?: string; rev?: string; kind?: PreviewUrlKind; templatePublicationId?: string },
 ): void {
-  if (!id) return;
-  const warm = Boolean(options?.warm);
-  const rev = options?.rev?.trim() || undefined;
-  const kind = options?.kind;
-  const templatePublicationId = options?.templatePublicationId?.trim() || undefined;
-  const key = previewCacheKey(id, rev, kind, templatePublicationId);
-  if (warm) {
-    if (isPreviewEntryFresh(previewOriginCache.get(key)) && previewWarmSent.has(key)) return;
-    void fetchPreviewOrigin(id, { warm: true, rev, kind, templatePublicationId });
-    return;
-  }
-  if (isPreviewEntryFresh(previewOriginCache.get(key)) || previewOriginPending.has(key)) return;
-  void fetchPreviewOrigin(id, { warm: false, rev, kind, templatePublicationId });
+  if (id) void fetchPreviewOrigin(id, options);
 }
 
 export async function resolveGameFrameUrl(

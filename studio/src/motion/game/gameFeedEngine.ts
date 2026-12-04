@@ -10,6 +10,7 @@ import {
   fetchExternalPlayableCatalog,
   getExternalPlayableGamesSnapshot,
   isExternalEmbedRemixBlocked,
+  warmExternalGameOrigins,
 } from './externalPlayableGames';
 import {
   bundledGames,
@@ -18,7 +19,7 @@ import {
   formatPlays,
   gameApi,
   isTopEarningGame,
-  prefetchGameFrameUrl,
+  prefetchPublicTrialFrame,
 } from './gameCatalog';
 import {
   readAllStoredGameReactions,
@@ -873,26 +874,10 @@ export function useGameFeedController({
           img.decoding = 'async';
           img.src = imgUrl;
         }
-        if (!candidate.external && candidate.source !== 'mine') {
-          prefetchGameFrameUrl(candidate.id, {
-            warm: true,
-            rev: candidate.updatedAt || '0',
-            templatePublicationId: candidate.templatePublicationId,
-          });
-        }
-        if (candidate.external?.url && typeof document !== 'undefined') {
-          try {
-            const origin = new URL(candidate.external.url).origin;
-            if (!document.head.querySelector(`link[rel="preconnect"][href="${origin}"]`)) {
-              const link = document.createElement('link');
-              link.rel = 'preconnect';
-              link.href = origin;
-              link.crossOrigin = 'anonymous';
-              document.head.appendChild(link);
-            }
-          } catch {
-            /* Ignore malformed external URL. */
-          }
+        if (candidate.external?.embeddable) {
+          warmExternalGameOrigins(candidate.external.url, { includeGameSubdomain: candidate === candidates[0] });
+        } else {
+          prefetchPublicTrialFrame(candidate);
         }
       }
     };
