@@ -859,6 +859,41 @@ export const gamePublishActions = {
       ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
     });
   },
+  /** Trigger Clean-Room Original Remake (red) or surgical store compliance patch (yellow) in Super Agent. */
+  requestComplianceUpgrade(
+    artifactId: string,
+    mode: 'template-risk' | 'needs-compliance',
+    options: { chinaStore?: boolean; reasons?: string[] } = {},
+  ) {
+    const session = sessions.get(artifactId);
+    if (!session) return;
+    const isTemplateRisk = mode === 'template-risk';
+    const chinaStore = Boolean(options.chinaStore);
+    const reasonText = options.reasons?.length ? ` Detected audit reasons: ${options.reasons.join(', ')}.` : '';
+    queueSuperAgentHandoff({
+      prompt: isTemplateRisk
+        ? say('Upgrade “{title}” to a store-ready original remake', { title: session.gameTitle })
+        : say('Add China store compliance elements to “{title}”', { title: session.gameTitle }),
+      hiddenInstructions: isTemplateRisk
+        ? [
+          `The user clicked "Upgrade to original" in the Publish panel for “${session.gameTitle}” (game ID ${session.gameId}).${reasonText}`,
+          'Read openmotion://workflow/game/remake.',
+          `NEVER overwrite or edit the existing project (${session.gameId}) in place: create a fresh detached clean project via openmotion_game_create, preserve any user-authored theme/balance edits and custom original assets, rebuild risky template/font/CDN/IP elements cleanly, and verify via server-side openmotion_game_compliance_audit(id=newId, chinaStore=${chinaStore}) (do NOT run shell scripts; write provenance.json using returned fileDigests and COMMERCIAL_AUDIT.md via openmotion_game_write_files).`,
+          'Complete ALL 5 stages end-to-end in this run — NEVER stop after Stage 1 gameplay spec or leave the new project in draft status. Finish by writing the full playable game, running openmotion_game_validate + openmotion_game_playtest + openmotion_game_capture_cover + openmotion_game_compliance_audit, calling openmotion_game_set_status(id=newId, status="ready"), and presenting the new game via openmotion_present_artifact(kind="game-project", projectId=newId).',
+          'State clearly that automated checks are technical pre-submission aids rather than legal advice.',
+        ].join('\n')
+        : [
+          `The user clicked "Auto-fix" in the Publish panel for “${session.gameTitle}” (game ID ${session.gameId}).${reasonText}`,
+          `Perform a surgical in-place update on game ID ${session.gameId} ONLY for the reported compliance/store readiness issues (e.g. visible opening 健康游戏忠告 + exact 48 characters, clickable CADPA 8+/12+/16+ badge & modal, Simplified Chinese UI, <= 4 MB budget, removing eval/stub placeholders).`,
+          `Do NOT rewrite core gameplay and do NOT replace the creator's existing art assets. After openmotion_game_write_files, run openmotion_game_validate(id="${session.gameId}"), re-verify via server-side openmotion_game_compliance_audit(id="${session.gameId}", triage=true, chinaStore=${chinaStore}), and MUST call openmotion_game_set_status(id="${session.gameId}", status="ready") so the game returns to ready status.`,
+        ].join('\n'),
+      mode: 'game',
+      newChat: !session.chatId,
+      autoSend: true,
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
+      ...(!session.chatId && session.artifact ? { initialArtifact: { ...session.artifact, id: session.artifactId }, title: session.gameTitle } : {}),
+    });
+  },
   /**
    * WeChat Mini Game: runs completely inside the right-hand publish panel using the local
    * WeChat service (gateway/wechat-minigame.ts) and silent background porting when needed.

@@ -6,13 +6,14 @@ import { Slider } from 'open-design-ui/slider';
 import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
 import {
-  changedParams, clearAgentEdit, defaultSelection, formatParamValue, gamePlayFileUrl, paramValue,
-  startAgentEdit, type GameRemixEvent, type GameSkinSelection, type GameSkinTemplate,
+  aiThemesFor, changedParams, clearAgentEdit, defaultSelection, formatParamValue, gamePlayFileUrl, lookFor, paramValue,
+  startAgentEdit, useRemixState, type AiTheme, type GameRemixEvent, type GameSkinSelection, type GameSkinTemplate,
 } from '../motion/game/gameSkins';
 import { reportGameRemixClick } from '../motion/game/gameTracking';
 import type { GameCard } from '../../../shared/game-contract';
 import type { SuperAgentActionCard } from '../../../shared/super-agent';
 import { GameHeroPicker } from './GameHeroPicker';
+import { GameThemeAiPicker } from './GameThemeAiPicker';
 import './gameRemixPanel.css';
 
 /** Typical length of one Agent edit turn on a copy: median 403 s over 277 turns (PostHog, 2026-12-01 to 12-02). */
@@ -133,10 +134,12 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
   game: GameCard | null;
 }) {
   const { t } = useI18n();
+  const remix = useRemixState();
+  const drawnThemes = template.themeAi ? aiThemesFor(template.id, remix.aiThemes) : [];
   const changedCount = Object.keys(changedParams(template, selection)).length;
   return (
     <>
-      {template.skins.length > 1 && (
+      {(template.skins.length > 1 || template.themeAi) && (
         <Section icon="palette-line" title={t('Pick a theme')} hint={t('Swaps the background, scene and hero as a set.')} testId="remix-skins">
           <div className="om-remix-skins" role="radiogroup" aria-label={t('Pick a theme')}>
             {template.skins.map((skin, index) => (
@@ -163,6 +166,42 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
                 {index === 0 && <small>{t('Original version')}</small>}
               </Button>
             ))}
+            {drawnThemes.map(theme => (
+              <Button
+                key={theme.id}
+                variant="plain"
+                type="button"
+                role="radio"
+                aria-checked={selection.skinId === theme.id}
+                className="om-remix-skin"
+                data-active={selection.skinId === theme.id || undefined}
+                data-skin={theme.id}
+                data-kind="ai"
+                title={theme.prompt}
+                onClick={() => {
+                  if (selection.skinId === theme.id) return;
+                  reportGameRemixClick('skin_option', game, 'ai');
+                  onChange({ ...selection, skinId: theme.id });
+                }}
+              >
+                <span className="om-remix-skin-thumb">
+                  {theme.thumb ? <img src={theme.thumb} alt="" decoding="async" /> : <RemixIcon name="sparkling-fill" size={18} />}
+                </span>
+                <span className="om-remix-skin-name">{theme.name}</span>
+                <small>{t('Drawn with AI')}</small>
+              </Button>
+            ))}
+            {template.themeAi && (
+              <GameThemeAiPicker
+                gameId={gameId}
+                template={template}
+                selection={selection}
+                onChange={onChange}
+                game={game}
+                onOpenAccount={account?.onSignIn}
+                onOpenSettings={account?.onOpenCardSettings}
+              />
+            )}
           </div>
         </Section>
       )}
@@ -224,12 +263,12 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
   );
 }
 
-export function selectionSummary(template: GameSkinTemplate | null, selection: GameSkinSelection | null, t: (key: string, vars?: Record<string, string | number>) => string): string {
+export function selectionSummary(template: GameSkinTemplate | null, selection: GameSkinSelection | null, t: (key: string, vars?: Record<string, string | number>) => string, themes?: Record<string, AiTheme>): string {
   if (!template || !selection) return '';
-  const skin = template.skins.find(item => item.id === selection.skinId) ?? template.skins[0];
+  const look = lookFor(template, selection.skinId, themes);
   const count = Object.keys(changedParams(template, selection)).length;
   return [
-    template.skins.length > 1 ? t('{skin} theme', { skin: t(skin.name) }) : '',
+    template.skins.length > 1 || look.ai ? t('{skin} theme', { skin: look.ai ? look.name : t(look.name) }) : '',
     selection.hero ? t('your own hero') : '',
     count > 0 ? t('{count} numbers changed', { count }) : '',
   ].filter(Boolean).join(' · ');
@@ -273,8 +312,9 @@ export type GameRemixPanelProps = {
 export function GameRemixPanel(props: GameRemixPanelProps) {
   const { t } = useI18n();
   const { mode, game, gameId, template, selection, title, cleared } = props;
+  const remix = useRemixState();
   const effective = selection ?? (template ? defaultSelection(template) : null);
-  const summary = selectionSummary(template, effective, t);
+  const summary = selectionSummary(template, effective, t, remix.aiThemes);
   const [subject, setSubject] = useState('');
   const suggestions = useMemo(() => remixSuggestions(template?.id ?? game?.remixOf), [game?.remixOf, template?.id]);
 

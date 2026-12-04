@@ -157,6 +157,28 @@ export type GameRemixSpec = {
    * a character (default), a vehicle, or a plain object such as a block or a rune.
    */
   heroAi?: { enabled: boolean; view?: HeroAiView; subject?: HeroAiSubject };
+  /**
+   * Offers drawing a whole new theme with the account's image models, under the same account rules as `heroAi`.
+   * Each part is one picture of the bundle the game swaps live by name (`og-asset` with `name: asset`); see ThemeAiPart.
+   */
+  themeAi?: { enabled: boolean; parts: ThemeAiPartSpec[] };
+};
+
+/**
+ * One picture of an AI-drawn theme, all read from the template's card:
+ * - `asset`: the name the game takes in `og-asset`; `file`: the bundle file it replaces (to put the original back).
+ * - `role`: `scene` (the backdrop the play happens on, drawn first and used as the style reference), `sky` (a strip
+ *   above the scene), `hero` (the hero picture; `view` / `subject` default to `heroAi`'s), `prop` (any other object).
+ * - `width` × `height`: the picture the game gets; `transparent`: a cut-out on a transparent background (default for
+ *   `hero` and `prop`); `clearTop`: share of a scene's top edge faded out so a sky drawn behind it shows through.
+ * - `describe`: what the picture shows in this game (English, sent to the image model with the player's theme).
+ * - `fit`: how the game fits the picture into the original's frame: `cover` fills it (default for backdrops, and for
+ *   tiles that must join), `contain` keeps the whole picture (default for cut-outs).
+ */
+export type ThemeAiPartSpec = {
+  asset: string; role: 'scene' | 'sky' | 'hero' | 'prop'; file?: string;
+  width?: number; height?: number; transparent?: boolean; clearTop?: number;
+  describe?: string; view?: HeroAiView; subject?: HeroAiSubject; fit?: 'cover' | 'contain';
 };
 
 /** Optional metadata overrides applied when remixing an existing local game or template. */
@@ -181,6 +203,44 @@ export function isReadyBuiltInTemplate(
 ): boolean {
   return !game.external && game.source === 'template' && (game.status === 'ready' || game.status === 'published');
 }
+
+const EXPLICIT_REMAKE_NEGATION_RE = /(?:(?:不|不要|不用|不需要|无需|不必|别|非)\s*(?:原创重制|商业重制|重制|去模板化?|脱离模板|一键翻新|翻新))/i;
+
+const COMMERCIAL_NEGATION_RE = /(?:(?:不|不要|不用|不需要|无需|不必|非)\s*(?:商用|商业化|商业发行|上架|提审)|自己玩|随便玩玩|玩玩而已|自娱自乐|just\s+for\s+fun\b|personal\s+use\s+only\b|not\s+for\s+commercial\b|non-?commercial\b)/i;
+
+const EXPLICIT_REMAKE_OR_IP_RE = /(?:原创重制|商业重制|一键翻新|去模板化?|脱离模板|去\s*cocos|去\s*unity|去侵权|防侵权|避免侵权|算不算侵权|版权风险|版权合规|版权清理|侵权|软著|软件著作权|洁净室|clean[- ]?room\b|original\s+remake\b|de-?templat(?:e|ing)\b|copyright[- ]?(?:safe|clean|risk|infringement|compliance)\b|avoid(?:ing)?\s+(?:copyright|ip)\s+infringement\b|software\s+copyright\b)/i;
+
+const TEMPLATE_COMMERCIAL_STORE_RE = /(?:商业化|商业发行|直接商用|拿去商用|商用|(?:上架|上线|发布|提审|发行|变现).{0,10}(?:微信小游戏|抖音小游戏|小游戏|TapTap|商店|平台)|(?:微信小游戏|抖音小游戏).{0,8}(?:上架|上线|发布|商用|提审|发行|变现)|commercial(?:\s+(?:use|release|launch|publish|remake|version)|ize|ization)\b)/i;
+
+/**
+ * True when a user prompt/brief expresses Clean-Room Original Remake, copyright/IP cleanup,
+ * de-templating, or (when operating on a built-in template copy) commercial/store release intent.
+ * Explicit remake/de-templating/IP terms take precedence over casual non-commercial phrases
+ * (e.g. "去模板化，不商用，但我要避免侵权"), while explicit remake negation still opts out.
+ * New 0->1 scratch games asking for commercial/store features return false unless explicit
+ * remake/de-templating/IP terms are present, preserving Fast Track performance.
+ */
+export function hasOriginalRemakeIntent(
+  text: string | null | undefined,
+  options: { isTemplateContext?: boolean } = {},
+): boolean {
+  if (typeof text !== 'string' || !text.trim()) return false;
+  if (EXPLICIT_REMAKE_NEGATION_RE.test(text)) return false;
+  if (EXPLICIT_REMAKE_OR_IP_RE.test(text)) return true;
+  if (COMMERCIAL_NEGATION_RE.test(text)) return false;
+  if (options.isTemplateContext && TEMPLATE_COMMERCIAL_STORE_RE.test(text)) return true;
+  return false;
+}
+
+export type GameComplianceStatus = 'clean' | 'needs-compliance' | 'template-risk';
+
+export type GameComplianceAuditSummary = {
+  status: GameComplianceStatus;
+  passed: boolean;
+  checksPassed: number;
+  checksTotal: number;
+  reasons: string[];
+};
 
 /**
  * Curated default display order for the Top-100 flagship TOP赚钱 mini-game templates when play counts are tied.

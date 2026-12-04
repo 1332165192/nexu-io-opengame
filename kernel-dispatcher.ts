@@ -595,6 +595,9 @@ export async function dispatchKernelTool(
         if (verifier === 'validate') return dispatchGameTool('motion_game_validate', { id: args.projectId }, store.directory, phase1.runtimeRoot);
         const singleParticipant = (params.clients === undefined || params.clients === 1)
           && (params.players === undefined || params.players === 1);
+        if (verifier === 'compliance') {
+          return dispatchGameTool('motion_game_compliance_audit', { id: args.projectId, ...params }, store.directory, phase1.runtimeRoot);
+        }
         if (verifier === 'simulate') {
           if (
             singleParticipant

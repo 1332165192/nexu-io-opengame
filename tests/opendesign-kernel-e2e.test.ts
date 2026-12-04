@@ -144,13 +144,13 @@ test('E2E stdio MCP: Kernel v2 handshake, 15-tool budget, 3-scheme resources/rea
   const defaultList = await defaultV2.request('tools/list');
   assert.equal(defaultList.result.tools.length, 15);
 
-  // 4. Explicit OPENDESIGN_MCP_KERNEL=legacy -> 100% backward-compatible rollback (openmotion, 41 tools)
+  // 4. Explicit OPENDESIGN_MCP_KERNEL=legacy -> 100% backward-compatible rollback (openmotion, 43 tools)
   const legacy = await spawnStdioMcp(dir, { OPENDESIGN_MCP_KERNEL: 'legacy' });
   t.after(() => legacy.close());
   const legacyInit = await legacy.request('initialize', { protocolVersion: '2025-11-25', capabilities: {} });
   assert.equal(legacyInit.result.serverInfo.name, 'openmotion');
   const legacyList = await legacy.request('tools/list');
-  assert.equal(legacyList.result.tools.length, 42);
+  assert.equal(legacyList.result.tools.length, 43);
 });
 
 test('E2E Streamable HTTP MCP: Full Game + Design + Motion lifecycles, workflow catalog fallback, and parallel Legacy coexistence', async t => {

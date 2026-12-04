@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  allParams, changedParams, defaultSelection, gamePlayFileUrl, getRemixState, heroPreviewUrl, isOriginalSelection, playQuery, readRemixSpec,
-  recordGameCopy, remixTemplateFor, resetGameSkinsForTest, setSkinSelection, updateGameCopy,
+  aiThemesFor, allParams, baseSkinId, changedParams, defaultSelection, gamePlayFileUrl, getRemixState, heroPreviewUrl, isOriginalSelection, lookFor, playQuery, readRemixSpec,
+  finishAgentEdit, recordGameCopy, remixTemplateFor, resetGameSkinsForTest, saveAiTheme, setAiThemeThumb, setSkinSelection, startAgentEdit, updateGameCopy, type AiTheme,
 } from './gameSkins';
 
 const card = {
@@ -80,5 +80,127 @@ describe('game remix spec', () => {
     expect(getRemixState().copies['copy-1']).toMatchObject({ templateId: 'demo', skinId: 'original', params: { time: 90 } });
     expect(getRemixState().copies['copy-1'].hero).toBeUndefined();
     expect(JSON.parse(localStorage.getItem('og.remix-flow.copies.v2')!)['copy-1'].skinId).toBe('original');
+  });
+
+  it('reads the parts a drawn theme replaces and drops malformed ones', () => {
+    const template = readRemixSpec({ ...card, remix: { ...card.remix, themeAi: { enabled: true, parts: [
+      { asset: 'bg', role: 'scene', width: 1136, height: 640, clearTop: 0.11 },
+      { asset: '../x', role: 'sky' },
+      { asset: 'car', role: 'boss' as never },
+      { asset: 'car', role: 'hero', clearTop: 0.9 },
+    ] } } })!;
+    expect(template.themeAi).toEqual({ enabled: true, parts: [{ asset: 'bg', role: 'scene', width: 1136, height: 640, clearTop: 0.11 }, { asset: 'car', role: 'hero' }] });
+    expect(readRemixSpec(card)!.themeAi).toBeUndefined();
+    expect(remixTemplateFor('gold-miner')!.themeAi?.parts.map(part => part.asset)).toEqual(['bg', 'sky', 'car']);
+  });
+
+  it('reads every picture of a drawn theme from the card, and the hero part follows heroAi unless it says otherwise', () => {
+    const template = readRemixSpec({ ...card, remix: { ...card.remix, heroAi: { enabled: true, view: 'top-down', subject: 'vehicle' }, themeAi: { enabled: true, parts: [
+      { asset: 'village', role: 'scene', file: 'assets/village.webp', width: 800, height: 450, describe: '  A moonlit village skyline  ' },
+      { asset: 'roof', role: 'prop', file: '../x.webp', width: 360, height: 331, transparent: true, view: 'sideways' as never },
+      { asset: 'car', role: 'hero', file: 'assets/car.webp' },
+      { asset: 'fox', role: 'hero', view: 'side', subject: 'character' },
+    ] } } })!;
+    expect(template.themeAi!.parts).toEqual([
+      { asset: 'village', role: 'scene', file: 'assets/village.webp', width: 800, height: 450, describe: 'A moonlit village skyline' },
+      { asset: 'roof', role: 'prop', width: 360, height: 331, transparent: true },
+      { asset: 'car', role: 'hero', file: 'assets/car.webp', view: 'top-down', subject: 'vehicle' },
+      { asset: 'fox', role: 'hero', view: 'side', subject: 'character' },
+    ]);
+  });
+
+  it('offers the remix panel to a template that only declares an AI theme', () => {
+    const template = readRemixSpec({ id: 'only-theme', orientation: 'landscape', remix: { skins: [], params: [], themeAi: { enabled: true, parts: [{ asset: 'bg', role: 'scene' }] } } });
+    expect(template?.themeAi?.parts).toHaveLength(1);
+  });
+
+  it('plays a drawn theme on the original files and shows it like any other look', () => {
+    const template = readRemixSpec({ ...card, remix: { ...card.remix, themeAi: { enabled: true, parts: [{ asset: 'car', role: 'hero' }] } } })!;
+    const theme: AiTheme = { id: 'ai-1', templateId: 'demo', name: 'Night market', prompt: 'Cyberpunk night market', assets: { bg: 'data:image/webp;base64,BG', car: 'data:image/png;base64,CAR' }, thumb: 'data:image/webp;base64,T', thumbFrom: 'pictures', createdAt: 1 };
+    saveAiTheme(theme);
+    expect(baseSkinId(template, 'ai-1')).toBe('original');
+    expect(baseSkinId(template, 'sea')).toBe('sea');
+    expect(baseSkinId(template, 'gone')).toBe('original');
+    expect(lookFor(template, 'ai-1')).toMatchObject({ id: 'ai-1', name: 'Night market', thumbUrl: 'data:image/webp;base64,T', hero: 'data:image/png;base64,CAR' });
+    expect(lookFor(template, 'sea')).toMatchObject({ id: 'sea', thumbUrl: '/motion-api/games/demo/play/skins/sea/assets/a.png', hero: 'skins/sea/assets/car.png' });
+    // Another template's theme, or one that is gone, plays the original.
+    expect(lookFor({ ...template, id: 'other' }, 'ai-1').id).toBe('original');
+    expect(playQuery(template, { skinId: 'ai-1', params: {} })).toBe('');
+    expect(isOriginalSelection(template, { skinId: 'ai-1', params: {} })).toBe(false);
+    // A frame from the game replaces the stand-in thumbnail once, and survives a reload.
+    setAiThemeThumb('ai-1', 'data:image/webp;base64,SHOT');
+    setAiThemeThumb('ai-1', 'data:image/webp;base64,LATER');
+    const stored = JSON.parse(localStorage.getItem('og.remix-flow.ai-themes.v1')!);
+    expect(stored['ai-1']).toMatchObject({ thumb: 'data:image/webp;base64,SHOT', thumbFrom: 'game' });
+  });
+
+  it('keeps an Agent-redrawn hero in a copy made with a drawn theme until another theme is picked', () => {
+    saveAiTheme({ id: 'ai-1', templateId: 'demo', name: 'N', prompt: 'N', assets: { car: 'data:,' }, createdAt: 1 });
+    recordGameCopy('copy-1', { templateId: 'demo', skinId: 'ai-1', params: {} });
+    startAgentEdit('copy-1', { prompt: 'swap', kind: 'swap' });
+    finishAgentEdit('copy-1');
+    expect(getRemixState().copies['copy-1'].agentHero).toBe(true);
+    updateGameCopy('copy-1', { skinId: 'ai-1', params: { time: 90 } });
+    expect(getRemixState().copies['copy-1'].agentHero).toBe(true);
+    updateGameCopy('copy-1', { skinId: 'sea', params: {} });
+    expect(getRemixState().copies['copy-1'].agentHero).toBeUndefined();
+  });
+
+  it('never drops a theme another tab stored meanwhile', () => {
+    saveAiTheme({ id: 'ai-1', templateId: 'demo', name: 'N', prompt: 'N', assets: { bg: 'data:,' }, createdAt: 1 });
+    const stored = JSON.parse(localStorage.getItem('og.remix-flow.ai-themes.v1')!);
+    stored['ai-other'] = { id: 'ai-other', templateId: 'demo', name: 'O', prompt: 'O', assets: { bg: 'data:,' }, createdAt: 2 };
+    localStorage.setItem('og.remix-flow.ai-themes.v1', JSON.stringify(stored));
+    saveAiTheme({ id: 'ai-2', templateId: 'demo', name: 'M', prompt: 'M', assets: { bg: 'data:,' }, createdAt: 3 });
+    expect(Object.keys(JSON.parse(localStorage.getItem('og.remix-flow.ai-themes.v1')!)).sort()).toEqual(['ai-1', 'ai-2', 'ai-other']);
+  });
+
+  it('follows another tab: a theme it evicted leaves this tab too', () => {
+    saveAiTheme({ id: 'ai-1', templateId: 'demo', name: 'N', prompt: 'N', assets: { bg: 'data:,' }, createdAt: 1 });
+    saveAiTheme({ id: 'ai-2', templateId: 'demo', name: 'M', prompt: 'M', assets: { bg: 'data:,' }, createdAt: 2 });
+    const stored = JSON.parse(localStorage.getItem('og.remix-flow.ai-themes.v1')!);
+    delete stored['ai-1'];
+    localStorage.setItem('og.remix-flow.ai-themes.v1', JSON.stringify(stored));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'og.remix-flow.ai-themes.v1' }));
+    expect(Object.keys(getRemixState().aiThemes)).toEqual(['ai-2']);
+  });
+
+  it('says when the browser could not keep a drawn theme', () => {
+    expect(saveAiTheme({ id: 'ai-1', templateId: 'demo', name: 'N', prompt: 'N', assets: { bg: 'data:,' }, createdAt: 1 })).toBe(true);
+    const setItem = localStorage.setItem.bind(localStorage);
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === 'og.remix-flow.ai-themes.v1' && value.includes('ai-2')) throw new DOMException('full', 'QuotaExceededError');
+      setItem(key, value);
+    });
+    try {
+      expect(saveAiTheme({ id: 'ai-2', templateId: 'demo', name: 'M', prompt: 'M', assets: { bg: 'data:,' }, createdAt: 2 })).toBe(false);
+    } finally { spy.mockRestore(); }
+    expect(getRemixState().aiThemes['ai-2']).toBeTruthy();
+    // A theme left out of storage for room leaves the list too, so it cannot be picked and lost on reload.
+    expect(getRemixState().aiThemes['ai-1']).toBeUndefined();
+  });
+
+  it('drops a theme from the list when saving a thumbnail pushes it out of storage', () => {
+    saveAiTheme({ id: 'ai-1', templateId: 'demo', name: 'N', prompt: 'N', assets: { bg: 'data:,' }, createdAt: 1 });
+    saveAiTheme({ id: 'ai-2', templateId: 'demo', name: 'M', prompt: 'M', assets: { bg: 'data:,' }, createdAt: 2 });
+    const setItem = localStorage.setItem.bind(localStorage);
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === 'og.remix-flow.ai-themes.v1' && value.includes('ai-1') && value.includes('SHOT')) throw new DOMException('full', 'QuotaExceededError');
+      setItem(key, value);
+    });
+    try { setAiThemeThumb('ai-2', 'data:image/webp;base64,SHOT'); } finally { spy.mockRestore(); }
+    expect(getRemixState().aiThemes['ai-1']).toBeUndefined();
+    expect(getRemixState().aiThemes['ai-2'].thumbFrom).toBe('game');
+  });
+
+  it('keeps the newest drawn themes per template, and always the ones a copy or the current pick uses', () => {
+    const make = (n: number): AiTheme => ({ id: `ai-${n}`, templateId: 'demo', name: `T${n}`, prompt: `T${n}`, assets: { bg: 'data:,' }, createdAt: n });
+    saveAiTheme(make(1));
+    recordGameCopy('copy-1', { templateId: 'demo', skinId: 'ai-1', params: {} });
+    for (let n = 2; n <= 9; n++) saveAiTheme(make(n));
+    const ids = aiThemesFor('demo').map(theme => theme.id);
+    expect(ids).toContain('ai-1');
+    expect(ids.slice(0, 6)).toEqual(['ai-9', 'ai-8', 'ai-7', 'ai-6', 'ai-5', 'ai-4']);
+    expect(ids).toHaveLength(7);
   });
 });

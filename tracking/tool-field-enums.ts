@@ -26,7 +26,7 @@ export const actionSets = {
   opendesign_catalog: ['list', 'search', 'get'],
   opendesign_project_read: ['list', 'get', 'versions'],
   opendesign_asset_read: ['list', 'get', 'read', 'brand_kit_list', 'brand_kit_get'],
-  opendesign_verify: ['validate', 'playtest', 'simulate', 'lint', 'info', 'check', 'verify'],
+  opendesign_verify: ['validate', 'playtest', 'simulate', 'compliance', 'lint', 'info', 'check', 'verify'],
   opendesign_project_write: ['create', 'update_meta', 'set_status', 'duplicate', 'archive', 'restore', 'restore_version'],
   opendesign_file_write: ['write', 'import_asset'],
   opendesign_asset_write: ['import', 'update', 'acquire_catalog', 'brand_kit_write'],
@@ -328,6 +328,7 @@ export const invalidFields = [
   'filters.tags', 'filters.tags[]', 'filters.since', 'filters.until', 'filters.days',
   'patch', 'focusIds', 'focusIds[]', 'presets', 'presetId', 'note',
   'containerAudit', 'audioAudit', 'personaAudit',
+  'chinaStore', 'triage', 'includeTemplates', 'sourceGameId', 'includeMarkdown',
   'skillId',
   // OpenDesign Kernel v2 input fields (kept in sync with shared/opendesign-kernel-tools.ts via unit test)
   'studio', 'kind', 'verifier', 'surface', 'kitId', 'catalogId', 'dimension', 'command', 'length',
