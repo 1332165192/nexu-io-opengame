@@ -21,7 +21,7 @@
  * `PilotSessionError` with a `code` the caller maps to a message.
  */
 import { randomUUID } from 'node:crypto';
-import type { PilotClient, SessionConfig } from '@powerformer-internal/pilot-sdk';
+import type { PilotClient, SessionConfig, SessionSkillsConfig } from '@powerformer-internal/pilot-sdk';
 import { MCP_HTTP_PATH } from '../../../shared/mcp-http.ts';
 import { runtimeEnv, type RuntimeEnv } from '../../../shared/runtime-env.ts';
 import type { SuperAgentChat, SuperAgentPilotSession } from '../../../shared/super-agent.ts';
@@ -48,16 +48,10 @@ export interface PilotTurn {
 export type PilotSessionGame = { gameId: string; shelfProjectId?: string };
 
 /** OpenGame's game Skills package in Prism, pinned to one version per environment. */
-export type PilotSkills = { resourceId: string; version: string };
+export type PilotSkills = SessionSkillsConfig;
 
 /** The Prism resource of OpenGame's Skills package, unless `APP_PILOT_SKILLS_RESOURCE_ID` names another. */
 export const DEFAULT_PILOT_SKILLS_RESOURCE_ID = '01306d95-1eac-45cd-a2f4-35759cd20c0d';
-
-/**
- * Session fields Pilot is adding for OPEND-6188: the Skills package to install and the MCP server the Agent
- * connects to. Pilot SDK 0.3.0 does not declare them yet; it sends the configuration as given.
- */
-type PilotSessionConfig = SessionConfig & { skills?: PilotSkills; mcp?: { url: string } };
 
 /** The configured Skills package; none without a pinned `APP_PILOT_SKILLS_VERSION`. */
 export function configuredPilotSkills(env: RuntimeEnv = runtimeEnv): PilotSkills | undefined {
@@ -97,7 +91,15 @@ export interface PilotSessions {
   createPilotClient(turn: PilotTurn): PilotSessionsClient;
 }
 
-export type PilotSessionErrorCode = 'game_not_found' | 'model_unavailable' | 'no_workspace_access' | 'pilot_unavailable' | 'not_configured' | 'project_binding_unverified';
+export type PilotSessionErrorCode =
+  | 'game_not_found'
+  | 'model_unavailable'
+  | 'model_not_entitled'
+  | 'no_workspace_access'
+  | 'pilot_unavailable'
+  | 'skills_unavailable'
+  | 'not_configured'
+  | 'project_binding_unverified';
 
 export class PilotSessionError extends Error {
   readonly code: PilotSessionErrorCode;
@@ -168,7 +170,7 @@ function sessionConfig(
   game: PilotSessionGame | undefined,
   skills: PilotSkills | undefined,
   mcpUrl: string | undefined,
-): PilotSessionConfig {
+): SessionConfig {
   return {
     modelProvider: model.provider,
     modelId: model.id,
@@ -297,14 +299,21 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
           continue;
         }
         log('Pilot session not created', { chatId: chat.id, seq, reason, code: code ?? null });
-        if (code === 'unknown_model' || code === 'project_binding_unverified' || (game?.shelfProjectId && code === 'not_found')) {
-          // A deduplicated create would return the same unusable session after Pilot is upgraded.
+        if (code === 'unknown_model' || code === 'model_not_entitled' || code === 'project_binding_unverified' || (game?.shelfProjectId && code === 'not_found')) {
+          // A deduplicated create would return the same unusable result after Pilot is upgraded or the plan changes.
           delete record.pendingRequestId;
           await deps.persist(turn);
         }
         if (error instanceof PilotSessionError) throw error;
         if (code === 'unknown_model') {
           throw new PilotSessionError('model_unavailable', 'The selected cloud model is unavailable.', { cause: error });
+        }
+        if (code === 'model_not_entitled') {
+          throw new PilotSessionError('model_not_entitled', "The account's plan does not include the selected cloud model.", { cause: error });
+        }
+        // Pilot could not fetch the pinned Skills package and has no cached copy; retrying later can succeed.
+        if (code === 'skill_publication_unavailable') {
+          throw new PilotSessionError('skills_unavailable', 'The cloud Agent could not load the game Skills.', { cause: error });
         }
         if (code === 'workspace_forbidden') {
           throw new PilotSessionError('no_workspace_access', 'This account cannot use the cloud Agent in this workspace.', { cause: error });

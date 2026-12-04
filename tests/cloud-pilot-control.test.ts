@@ -212,6 +212,7 @@ test('pilot failure messages follow Pilot\'s reason', () => {
   // Account problems are not fixed by another model or by sending again.
   assert.equal(pilotFailureMessage('auth_failed', false), PILOT_MESSAGES.authFailed);
   assert.equal(pilotFailureMessage('quota_exceeded', false), PILOT_MESSAGES.quotaExceeded);
+  assert.equal(pilotFailureMessage('model_not_entitled', false), PILOT_MESSAGES.modelNotEntitled);
   assert.equal(pilotFailureMessage('turn_limit'), PILOT_MESSAGES.stepLimit);
   for (const reason of ['bad_request', 'restart_limit']) {
     assert.equal(pilotFailureMessage(reason), PILOT_MESSAGES.turnFailed, reason);
@@ -231,7 +232,7 @@ test('every message a cloud turn can end with is translated in every language', 
     PILOT_MESSAGES.turnFailed, PILOT_MESSAGES.turnFailedRetry, PILOT_MESSAGES.turnCancelled, PILOT_MESSAGES.turnLost,
     PILOT_MESSAGES.rateLimited, PILOT_MESSAGES.temporarilyUnavailable, PILOT_MESSAGES.stepLimit, PILOT_MESSAGES.modelUnavailable,
     PILOT_MESSAGES.unavailable, PILOT_MESSAGES.sendUncertain, PILOT_MESSAGES.previousTurnRunning,
-    PILOT_MESSAGES.quotaExceeded, PILOT_MESSAGES.authFailed, PILOT_MESSAGES.noWorkspaceAccess,
+    PILOT_MESSAGES.quotaExceeded, PILOT_MESSAGES.authFailed, PILOT_MESSAGES.noWorkspaceAccess, PILOT_MESSAGES.modelNotEntitled,
   ];
   for (const [locale, entries] of Object.entries(translations)) {
     for (const message of shown) assert.ok(entries[message], `${locale}: ${message}`);

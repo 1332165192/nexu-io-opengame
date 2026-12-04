@@ -64,11 +64,11 @@ function chat(overrides: Partial<SuperAgentChat> = {}): SuperAgentChat {
 
 /** A send Pilot refuses with this code. */
 type Refusal = 'request_conflict' | 'input_too_large' | 'quota_exceeded' | 'workspace_forbidden' | 'authorization_unavailable' | 'unknown_model'
-  | 'unsupported_attachment';
+  | 'model_not_entitled' | 'unsupported_attachment';
 type Step = 'ok' | 'uncertain' | 'hang' | 'not_found' | Refusal;
 const REFUSALS = new Set<Step>([
   'request_conflict', 'input_too_large', 'quota_exceeded', 'workspace_forbidden', 'authorization_unavailable', 'unknown_model',
-  'unsupported_attachment',
+  'model_not_entitled', 'unsupported_attachment',
 ]);
 
 /** A Pilot stand-in that records which inputs it holds and can fail sends on request. */
@@ -444,13 +444,20 @@ for (const exit of ['wait failure', 'local Stop'] as const) {
 }
 
 test('pilot turn: a session or game failure fails the turn before anything is recorded or sent', async () => {
-  const sessionFailure = setup({ ensureError: Object.assign(new Error('x'), { code: 'model_unavailable' }) });
-  assert.deepEqual(
-    await runPilotTurn(sessionFailure.turn, turnInput, sessionFailure.deps),
-    { state: 'failed', error: PILOT_MESSAGES.modelUnavailable },
-  );
-  assert.equal(sessionFailure.pilot.sends.length, 0);
-  assert.equal(sessionFailure.writes.length, 0);
+  for (const [code, message] of [
+    ['model_unavailable', PILOT_MESSAGES.modelUnavailable],
+    ['model_not_entitled', PILOT_MESSAGES.modelNotEntitled],
+    ['skills_unavailable', PILOT_MESSAGES.temporarilyUnavailable],
+  ] as const) {
+    const sessionFailure = setup({ ensureError: Object.assign(new Error('x'), { code }) });
+    assert.deepEqual(
+      await runPilotTurn(sessionFailure.turn, turnInput, sessionFailure.deps),
+      { state: 'failed', error: message },
+      code,
+    );
+    assert.equal(sessionFailure.pilot.sends.length, 0, code);
+    assert.equal(sessionFailure.writes.length, 0, code);
+  }
 
   const missingGame = setup({ session: { game: { gameId: 'gone' } } });
   assert.deepEqual(
@@ -471,13 +478,14 @@ test('pilot turn: an explicit rejection clears the send record; an ID conflict k
   assert.equal(rejected.pilot.sends.length, 1);
   assert.equal(rejected.record.remote?.activeInput, undefined);
 
-  // Codes Pilot answers a send with; SDK 0.3.0 passes workspace_forbidden and authorization_unavailable through.
+  // Codes Pilot answers a send with; the SDK passes each of them through.
   for (const [code, message] of [
     ['unsupported_attachment', PILOT_MESSAGES.attachmentUnsupported],
     ['quota_exceeded', PILOT_MESSAGES.quotaExceeded],
     ['workspace_forbidden', PILOT_MESSAGES.noWorkspaceAccess],
     ['authorization_unavailable', PILOT_MESSAGES.unavailable],
     ['unknown_model', PILOT_MESSAGES.modelUnavailable],
+    ['model_not_entitled', PILOT_MESSAGES.modelNotEntitled],
   ] as const) {
     const refused = setup();
     refused.pilot.steps = [code];
