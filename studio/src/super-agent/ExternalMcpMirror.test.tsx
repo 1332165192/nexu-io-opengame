@@ -12,6 +12,7 @@ import { I18nProvider } from '../i18n/I18n';
 import { AppSidebar } from '../motion/AppSidebar';
 import { WorkspaceChromeContext, type WorkspaceChromeContextValue } from '../motion/WorkspaceChromeContext';
 import { AgentTasksProvider } from './AgentTasksContext';
+import { conversationTaskTooltip, externalTaskTooltip } from './ConversationSidebar';
 import { ExternalHandoffReadyPanel, ExternalMcpHandoffPanel } from './ExternalMcpHandoffPanel';
 import { clearSuperAgentCache } from './superAgentClient';
 import { SuperAgentWorkspace } from './SuperAgentWorkspace';
@@ -159,14 +160,50 @@ describe('External MCP mirror sidebar and explicit handoff', () => {
     const externalRow = container.querySelector<HTMLElement>('[data-external="true"]');
     expect(externalRow).toBeTruthy();
     expect(externalRow?.textContent).toContain('Desk Escape');
+    expect(externalRow?.textContent).toContain('MCP');
     expect(externalRow?.getAttribute('data-active')).toBe('true');
-    expect(externalRow?.querySelector('[data-provider="antigravity"]')).toBeTruthy();
+    // Keep the game intent icon on the left and combine client brand mark + MCP into one trailing badge.
+    expect(externalRow?.querySelector('.om-sa-chat-icon-wrap [data-intent="game"]')).toBeTruthy();
+    expect(externalRow?.querySelector('.om-sa-external-mcp-pill [data-provider="antigravity"]')).toBeTruthy();
 
     const rowBtn = externalRow?.querySelector<HTMLButtonElement>('.om-sa-chat-row-btn');
     await act(async () => {
       rowBtn?.click();
     });
     expect(onOpenGame).toHaveBeenCalledWith(sampleExternalGame.id);
+
+    const identityT = (key: string, params?: Record<string, string | number>) =>
+      params ? key.replace(/\{(\w+)\}/g, (_, name) => String(params[name] ?? '')) : key;
+    expect(externalTaskTooltip(sampleExternalTask, identityT)).toEqual({
+      label: 'Created by external Antigravity via MCP',
+      description: 'External task · Click to preview or take over',
+    });
+    expect(conversationTaskTooltip({
+      id: 'native-1',
+      title: 'Native Game',
+      engine: 'codex',
+      state: 'idle',
+      artifactCount: 1,
+      messageCount: 2,
+      createdAt: 1,
+      updatedAt: 2,
+    }, identityT)).toEqual({
+      label: 'Created by OpenDesign Super Agent',
+    });
+    expect(conversationTaskTooltip({
+      id: 'handed-off-1',
+      title: 'Desk Escape',
+      engine: 'codex',
+      state: 'idle',
+      artifactCount: 1,
+      messageCount: 0,
+      externalHandoff: { origin: sampleExternalGame.mcpOrigin },
+      createdAt: 1,
+      updatedAt: 2,
+    }, identityT)).toEqual({
+      label: 'Continued in OpenDesign Super Agent',
+      description: 'Originally created by external Antigravity via MCP',
+    });
   });
 
   it('shows read-only ExternalMcpHandoffPanel without auto-creating a chat, and hands off cleanly on click', async () => {

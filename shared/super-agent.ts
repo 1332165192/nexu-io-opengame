@@ -719,6 +719,8 @@ export type SuperAgentChatSummary = {
   messageCount: number;
   queuedCount?: number;
   lastTurnId?: string;
+  /** Present when this conversation was created by taking over an external MCP project. */
+  externalHandoff?: { origin?: ExternalMcpOrigin };
   updatedAt: number;
   createdAt: number;
 };
@@ -788,6 +790,9 @@ export function summarizeSuperAgentChat(chat: SuperAgentChat): SuperAgentChatSum
     messageCount: messages.length,
     ...(chat.queuedMessages?.length ? { queuedCount: chat.queuedMessages.length } : {}),
     ...(lastTurnId ? { lastTurnId } : {}),
+    ...(chat.externalHandoff
+      ? { externalHandoff: chat.externalHandoff.origin ? { origin: chat.externalHandoff.origin } : {} }
+      : {}),
     updatedAt: chat.updatedAt,
     createdAt: chat.createdAt,
   };

@@ -398,6 +398,13 @@
   color: var(--motion-muted);
 }
 
+.om-sa-chat-row .om-badge.om-sa-external-mcp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--motion-space-4);
+  padding: 2px var(--motion-space-6) 2px var(--motion-space-4);
+}
+
 .om-sa-chat-row .om-badge.om-sa-chat-status-badge[data-state='waiting'] {
   background: var(--motion-warning-soft);
   color: var(--motion-warning);
@@ -483,7 +490,7 @@
   }
 
   .om-sa-chat-row:is(:hover, :has(> .om-sa-chat-more:is(:focus-visible, [data-popup-open])))
-    > .om-sa-chat-row-btn > :is(.om-sa-chat-status, .om-sa-chat-status-badge) {
+    .om-sa-chat-row-btn > :is(.om-sa-chat-status, .om-sa-chat-status-badge) {
     opacity: 0;
     pointer-events: none;
   }

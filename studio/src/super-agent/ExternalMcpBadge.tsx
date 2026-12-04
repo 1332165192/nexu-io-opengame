@@ -8,18 +8,18 @@ export function ExternalMcpBadge({
   title,
 }: {
   origin?: ExternalMcpOrigin | null;
-  size?: 'sm' | 'md';
+  size?: 'xs' | 'sm' | 'md';
   title?: string;
 }) {
   const { brandId, label } = describeExternalMcpOrigin(origin);
-  const iconSize = size === 'md' ? 16 : 13;
+  const iconSize = size === 'md' ? 16 : size === 'xs' ? 11 : 13;
 
   return (
     <span
       className="om-sa-external-origin-mark"
       data-size={size}
       data-brand={brandId ?? 'mcp'}
-      title={title ?? label}
+      title={title}
       aria-hidden="true"
     >
       {brandId ? (
