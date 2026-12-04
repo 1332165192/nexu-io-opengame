@@ -1607,7 +1607,7 @@ export class OpenDesignAccount {
           access.baseUrl,
           access.key,
           this.options.fetcher ?? fetch,
-          { signal: this.closing.signal, timeoutMs: 8_000, maxBytes: 16 * 1024 * 1024 },
+          { signal: this.closing.signal, timeoutMs: 15_000, maxBytes: 16 * 1024 * 1024 },
         );
         if (!Array.isArray(media.models) || generation !== this.generation || this.closing.signal.aborted) return;
         const freshMedia: DirectoryModel[] = parseOpenDesignMediaCatalog(media.models, 'account').map(({ modality, ...rest }) => ({

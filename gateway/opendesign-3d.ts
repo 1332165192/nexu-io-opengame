@@ -9,7 +9,7 @@ import type { WorkspaceStore } from '../workspace.ts';
 import { atomicAssetJson, assetHash } from './asset-library.ts';
 import type { CapabilityScriptContext, CapabilityScriptOutput, CapabilityScriptStage, CapabilityScriptTelemetryMeta } from './capability-scripts.ts';
 import { optimizeGlbTexturesForPublish } from './glb-optimize.ts';
-import { boundedUpstreamCode, parseRetryAfterMs, ProviderError, publicProviderFetch, retryIdempotentSubmit, retryRead, streamMedia, withErrorMeta, type Fetcher } from './network.ts';
+import { boundedUpstreamCode, parseRetryAfterMs, ProviderError, publicProviderFetch, resolveSafeMediaRedirectUrl, retryIdempotentSubmit, retryRead, streamMedia, withErrorMeta, type Fetcher } from './network.ts';
 import { isExplicitSafetyRejectionText, resolveRemoteTaskUpstreamCode, type MediaGenerationMode, type MediaGenerationPipelineStep } from '../tracking/tool-fields.ts';
 import { cloud3dModels, cloudSpatialCatalog, cloudWorldModels, mediaSubmitHeaders, productionApi, type Cloud3dModelEntry } from './opendesign.ts';
 import { detectReferenceImageMime, uploadOpenDesignReference } from './reference-upload.ts';
@@ -1017,18 +1017,10 @@ async function fetchSpatialArtifactResponse(
         signal,
       });
   if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.get('location')) {
-    const rawLocation = res.headers.get('location')!.trim();
+    const rawLocation = res.headers.get('location')!;
     await res.body?.cancel().catch(() => {});
-    let resolved: URL;
-    try {
-      resolved = new URL(rawLocation, target.url);
-    } catch {
-      throw new Error(`${label} redirect Location URL is invalid`);
-    }
-    if (resolved.protocol !== 'https:' || resolved.username || resolved.password || (resolved.port && resolved.port !== '443')) {
-      throw new Error(`${label} redirect URL must use clean public HTTPS without credentials`);
-    }
-    const redirected = await redirectTransport(resolved.href, AbortSignal.timeout(90_000));
+    const resolvedHref = resolveSafeMediaRedirectUrl(rawLocation, new URL(target.url), label);
+    const redirected = await redirectTransport(resolvedHref, AbortSignal.timeout(90_000));
     if (!redirected.ok) {
       throw new ProviderError(`Failed to download ${label}: HTTP ${redirected.status}`, redirected.status, undefined, 'download');
     }
@@ -1413,7 +1405,10 @@ function validateGeneric3dSchemaPreflight(input: {
     }
   }
 
-  // Mutually exclusive pinned references vs inline URL/base64/multiview params (fail before uploading).
+  // Mutually exclusive pinned references vs inline URL/base64/multiview params, and mutually exclusive inline front-image sources.
+  if (hasNonEmptyValue(params.image_url) && hasNonEmptyValue(params.image_base64)) {
+    throw new Error('3d-asset parameters.image_url and parameters.image_base64 are mutually exclusive');
+  }
   if (referencesCount > 0) {
     if (hasNonEmptyValue(params.image_url) || hasNonEmptyValue(params.image_base64)) {
       throw new Error('3d-asset cannot combine pinned references with parameters.image_url or parameters.image_base64');
@@ -1439,10 +1434,17 @@ function validateGeneric3dSchemaPreflight(input: {
       throw new Error('3d-asset image_to_model requires 1 reference image asset (or parameters.image_url / parameters.image_base64)');
     }
   } else if (effectiveOp === 'multiview_to_model') {
-    const hasInlineMultiview = hasNonEmptyValue(params.multi_view_images) || Array.isArray(params.files);
-    if (referencesCount === 1 || (referencesCount === 0 && !hasInlineMultiview)) {
+    const hasInlineMultiView = hasNonEmptyValue(params.multi_view_images);
+    const hasInlineFront = hasNonEmptyValue(params.image_url) || hasNonEmptyValue(params.image_base64);
+    const hasInlineFiles = Array.isArray(params.files) && params.files.length > 0;
+    if (hasInlineMultiView && referencesCount === 0 && !hasInlineFront) {
       throw new Error(
-        `3d-asset multiview_to_model requires 2..${MAX_GENERIC_3D_REFERENCES} reference image assets (or parameters.multi_view_images with a front image)`,
+        '3d-asset multiview_to_model with parameters.multi_view_images requires a front image (parameters.image_url or parameters.image_base64)',
+      );
+    }
+    if (referencesCount === 1 || (referencesCount === 0 && !hasInlineMultiView && !hasInlineFiles)) {
+      throw new Error(
+        `3d-asset multiview_to_model requires 2..${MAX_GENERIC_3D_REFERENCES} reference image assets (or a front image plus parameters.multi_view_images)`,
       );
     }
   }
@@ -1737,11 +1739,58 @@ export async function preflightOpenDesign3dRequest(input: {
   };
 }
 
+async function resolveCheckpointResumeEndpoint(
+  store: WorkspaceStore,
+  domain: '3d' | 'world',
+  checkpoint: SpatialCheckpoint,
+  requestedProvider?: string,
+): Promise<Resolved3dEndpoint | null> {
+  const taskTimeoutMs = resolveTaskTimeoutMs();
+  const candidates: Array<{ provider: SpatialProvider; baseUrl: string; key: string }> = [];
+  const envCfg = domain === 'world'
+    ? readEnvConfig('OPENMOTION_WORLD_ENABLED', 'OPENMOTION_WORLD_API_KEY', 'OPENMOTION_WORLD_KEY_FILE', 'OPENMOTION_WORLD_BASE_URL')
+    : readEnvConfig('OPENMOTION_TRIPO_ENABLED', 'OPENMOTION_TRIPO_API_KEY', 'OPENMOTION_TRIPO_KEY_FILE', 'OPENMOTION_TRIPO_BASE_URL');
+  if (envCfg && (!requestedProvider || requestedProvider === 'env')) {
+    candidates.push({ provider: 'env', baseUrl: envCfg.baseUrl, key: envCfg.apiKey });
+  }
+  if (requestedProvider !== 'env') {
+    const gateway = gatewayFor(store);
+    const { candidates: raw } = await readSpatialCredentials(store, requestedProvider);
+    const savedCloud = (await gateway.connections.gatewayConfig().catch(() => undefined))?.providers?.opendesign;
+    const localAccount = await gateway.account.readLocalSessionState().catch(() => ({ signedIn: false }));
+    for (const c of raw) {
+      if (c.provider === 'opendesign' && savedCloud?.enabled === false) continue;
+      if (c.provider === 'account' && !localAccount.signedIn) continue;
+      candidates.push(c);
+    }
+  }
+  if (candidates.length === 0) return null;
+  const exact = checkpoint.origin && checkpoint.credentialFingerprint
+    ? candidates.find(c =>
+        c.baseUrl === checkpoint.origin
+        && spatialCredentialFingerprint(c.baseUrl, c.key) === checkpoint.credentialFingerprint)
+    : undefined;
+  const chosen = exact ?? candidates[0];
+  return {
+    provider: chosen.provider,
+    baseUrl: chosen.baseUrl,
+    apiKey: chosen.key,
+    taskTimeoutMs,
+    models: [],
+  };
+}
+
 export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promise<CapabilityScriptOutput> {
   const params = ctx.parameters ?? {};
   const requestedRaw = ctx.model || (typeof params.model === 'string' ? params.model : undefined);
   const requested = parseProviderModel(requestedRaw);
-  const resolvedConfig = await resolveSpatialEndpoint(ctx.store, '3d', false, requested.provider);
+  const checkpointPath = checkpointFileFor(ctx.store, '3d', ctx.requestId);
+  const checkpoint = await readCheckpoint(checkpointPath);
+  const hasSubmittedCheckpointTask = Boolean(checkpoint.baseTaskId || checkpoint.rigTaskId || checkpoint.retargetTaskId);
+  const resolvedConfig = await resolveSpatialEndpoint(ctx.store, '3d', false, requested.provider)
+    ?? (hasSubmittedCheckpointTask
+      ? await resolveCheckpointResumeEndpoint(ctx.store, '3d', checkpoint, requested.provider)
+      : null);
   if (!resolvedConfig) {
     throw new Error(
       requested.provider
@@ -1749,10 +1798,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
         : 'CAPABILITY_UNAVAILABLE: No active 3D generation model (tripo-3.0) is available on the signed-in OpenDesign account or configured OpenDesign Cloud connection.',
     );
   }
-  const checkpointPath = checkpointFileFor(ctx.store, '3d', ctx.requestId);
-  const checkpoint = await readCheckpoint(checkpointPath);
   const credFp = spatialCredentialFingerprint(resolvedConfig.baseUrl, resolvedConfig.apiKey);
-  const hasSubmittedCheckpointTask = Boolean(checkpoint.baseTaskId || checkpoint.rigTaskId || checkpoint.retargetTaskId);
   const modelInCatalog = !requested.modelId || resolvedConfig.models.some(m => m.modelId === requested.modelId);
   if (requested.modelId && !modelInCatalog && !(hasSubmittedCheckpointTask && checkpoint.modelId === requested.modelId)) {
     throw new Error(`CAPABILITY_MODEL_INCOMPATIBLE: Model ${requestedRaw} is not available on provider ${resolvedConfig.provider}`);
@@ -2313,7 +2359,13 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
   const params = ctx.parameters ?? {};
   const requestedRaw = ctx.model || (typeof params.model === 'string' ? params.model : undefined);
   const requested = parseProviderModel(requestedRaw);
-  const resolvedConfig = await resolveSpatialEndpoint(ctx.store, 'world', false, requested.provider);
+  const checkpointPath = checkpointFileFor(ctx.store, 'world', ctx.requestId);
+  const checkpoint = await readCheckpoint(checkpointPath);
+  const hasSubmittedWorldTask = Boolean(checkpoint.worldTaskId);
+  const resolvedConfig = await resolveSpatialEndpoint(ctx.store, 'world', false, requested.provider)
+    ?? (hasSubmittedWorldTask
+      ? await resolveCheckpointResumeEndpoint(ctx.store, 'world', checkpoint, requested.provider)
+      : null);
   if (!resolvedConfig) {
     throw new Error(
       requested.provider
@@ -2321,10 +2373,7 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
         : 'CAPABILITY_UNAVAILABLE: No active 3D world model (e.g. worldlabs-atlas) is exposed on your configured OpenDesign account or Cloud gateway.',
     );
   }
-  const checkpointPath = checkpointFileFor(ctx.store, 'world', ctx.requestId);
-  const checkpoint = await readCheckpoint(checkpointPath);
   const credFp = spatialCredentialFingerprint(resolvedConfig.baseUrl, resolvedConfig.apiKey);
-  const hasSubmittedWorldTask = Boolean(checkpoint.worldTaskId);
   const worldModelInCatalog = !requested.modelId || resolvedConfig.models.some(m => m.modelId === requested.modelId);
   if (requested.modelId && !worldModelInCatalog && !(hasSubmittedWorldTask && checkpoint.modelId === requested.modelId)) {
     throw new Error(`CAPABILITY_MODEL_INCOMPATIBLE: Model ${requestedRaw} is not available on provider ${resolvedConfig.provider}`);

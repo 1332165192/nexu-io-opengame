@@ -3770,7 +3770,9 @@ test('expand=schema Phase 1 unlocks 3D operations/parameters/8-view multiview wi
     let fbxOnlyOutput = false;
     let redirectDownloads = false;
     let hideHy3dFromCatalog = false;
+    let emptyEntireCatalog = false;
     let failPollForTaskId: string | null = null;
+    let failWorldPollForTaskId: string | null = null;
     let sawExpandSchemaQuery = false;
     let s3RedirectRequests = 0;
 
@@ -3778,6 +3780,9 @@ test('expand=schema Phase 1 unlocks 3D operations/parameters/8-view multiview wi
       const target = String(url);
       if (target.includes('/api/v1/media/models')) {
         if (target.includes('expand=schema')) sawExpandSchemaQuery = true;
+        if (emptyEntireCatalog) {
+          return Response.json({ models: [] });
+        }
         return Response.json({
           models: [
             ...(hideHy3dFromCatalog ? [] : [{
@@ -3924,6 +3929,10 @@ test('expand=schema Phase 1 unlocks 3D operations/parameters/8-view multiview wi
         return Response.json({ task_id: `world_redirect_task_${submittedWorlds.length}` });
       }
       if (target.includes('/api/v1/media/worlds/tasks/world_redirect_task_')) {
+        const taskId = target.split('/').pop()!;
+        if (failWorldPollForTaskId === taskId) {
+          return new Response(JSON.stringify({ error: { code: 'internal_error' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+        }
         return Response.json({
           status: 'succeeded',
           artifacts: [{ name: 'preview', format: 'png', content_type: 'image/png', content_path: '/api/v1/media/worlds/content/world.png' }],
@@ -4049,6 +4058,45 @@ test('expand=schema Phase 1 unlocks 3D operations/parameters/8-view multiview wi
         }),
         /requires parameters\.file_3d or parameters\.original_model_task_id/,
       );
+      await assert.rejects(
+        api.call('openmotion_capability_run', {
+          action: 'run',
+          capabilityId: '3d-asset',
+          model: 'opendesign:hy-3d-3.6',
+          dryRun: true,
+          parameters: {
+            operation: 'image_to_model',
+            image_url: 'https://cdn.example/front.png',
+            image_base64: pngBase64,
+          },
+        }),
+        /image_url and parameters\.image_base64 are mutually exclusive/,
+      );
+      await assert.rejects(
+        api.call('openmotion_capability_run', {
+          action: 'run',
+          capabilityId: '3d-asset',
+          model: 'opendesign:hy-3d-3.6',
+          dryRun: true,
+          parameters: {
+            operation: 'multiview_to_model',
+            multi_view_images: [{ view_type: 'back', view_image_url: 'https://cdn.example/back.png' }],
+          },
+        }),
+        /requires a front image/,
+      );
+      const validInlineMvDry = await api.call('openmotion_capability_run', {
+        action: 'run',
+        capabilityId: '3d-asset',
+        model: 'opendesign:hy-3d-3.6',
+        dryRun: true,
+        parameters: {
+          operation: 'multiview_to_model',
+          image_url: 'https://cdn.example/front.png',
+          multi_view_images: [{ view_type: 'back', view_image_url: 'https://cdn.example/back.png' }],
+        },
+      });
+      assert.equal(validInlineMvDry.selectedModel, 'opendesign:hy-3d-3.6');
       assert.equal(submitted.length, 0, 'dryRun must never submit paid tasks');
 
       // 4) Pre-submit GLB & schema allOf guards block guaranteed failures with ZERO paid POSTs
@@ -4061,6 +4109,8 @@ test('expand=schema Phase 1 unlocks 3D operations/parameters/8-view multiview wi
         { requestId: 'hy-bad-motion-long', prompt: 'a'.repeat(129), parameters: { operation: 'motion', slim: false }, expected: /maximum length of 128/ },
         { requestId: 'hy-bad-motion-non-glb', prompt: 'wave hello', parameters: { operation: 'motion', slim: false }, expected: /non-GLB motion\/skeleton/ },
         { requestId: 'hy-bad-mixed-refs', references: refs.slice(0, 2), parameters: { multi_view_images: [{ view_type: 'back', view_image_url: 'https://cdn.example/b.png' }], slim: false }, expected: /cannot combine pinned references with parameters\.multi_view_images/ },
+        { requestId: 'hy-bad-dual-inline-img', parameters: { operation: 'image_to_model', image_url: 'https://cdn.example/front.png', image_base64: pngBase64, slim: false }, expected: /image_url and parameters\.image_base64 are mutually exclusive/ },
+        { requestId: 'hy-bad-mv-no-front', parameters: { operation: 'multiview_to_model', multi_view_images: [{ view_type: 'back', view_image_url: 'https://cdn.example/back.png' }], slim: false }, expected: /requires a front image/ },
       ];
       for (const tc of preflightRejectCases) {
         await assert.rejects(
@@ -4200,6 +4250,92 @@ test('expand=schema Phase 1 unlocks 3D operations/parameters/8-view multiview wi
       assert.equal(resumedAfterRemoval.result.taskId, expectedResumeTaskId);
       assert.equal(submitted.length, submittedAfterFirstAttempt, 'resuming paid task after catalog removal must not re-submit');
       hideHy3dFromCatalog = false;
+      clearOpenDesign3dDiscoveryCache();
+
+      // 8b) Already-paid 3D and World checkpoints ALSO recover when live discovery returns an EMPTY catalog ({ models: [] })!
+      const expectedEmptyCat3dTaskId = `hy_schema_task_${submitted.length + 1}`;
+      failPollForTaskId = expectedEmptyCat3dTaskId;
+      await assert.rejects(
+        api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'hy3d-empty-catalog-resume',
+          capabilityId: '3d-asset',
+          model: 'opendesign:hy-3d-3.6',
+          prompt: 'Empty catalog recovery mesh',
+          parameters: { slim: false },
+        }),
+        /HTTP 500/,
+      );
+      failPollForTaskId = null;
+      const submittedBeforeEmptyResume = submitted.length;
+
+      const expectedEmptyCatWorldTaskId = `world_redirect_task_${submittedWorlds.length + 1}`;
+      failWorldPollForTaskId = expectedEmptyCatWorldTaskId;
+      await assert.rejects(
+        api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'world-empty-catalog-resume',
+          capabilityId: '3d-world',
+          model: 'opendesign:worldlabs-atlas',
+          prompt: 'Empty catalog recovery courtyard',
+        }),
+        /HTTP 500/,
+      );
+      failWorldPollForTaskId = null;
+      const worldsBeforeEmptyResume = submittedWorlds.length;
+
+      emptyEntireCatalog = true;
+      clearOpenDesign3dDiscoveryCache();
+      // Fresh request with no checkpoint still fails with CAPABILITY_UNAVAILABLE
+      await assert.rejects(
+        api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'fresh-empty-cat-fail',
+          capabilityId: '3d-asset',
+          model: 'opendesign:hy-3d-3.6',
+          prompt: 'Fresh request when empty',
+          parameters: { slim: false },
+        }),
+        /CAPABILITY_UNAVAILABLE/,
+      );
+      // Rotated API key under empty catalog still throws REQUEST_ID_CONFLICT on existing checkpoint
+      await gateway.configureProvider('opendesign', { apiKey: 'od_rotated_key', baseUrl: productionApi });
+      clearOpenDesign3dDiscoveryCache();
+      await assert.rejects(
+        api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'hy3d-empty-catalog-resume',
+          capabilityId: '3d-asset',
+          model: 'opendesign:hy-3d-3.6',
+          prompt: 'Empty catalog recovery mesh',
+          parameters: { slim: false },
+        }),
+        /REQUEST_ID_CONFLICT.*different credentials/,
+      );
+      // Original API key under empty catalog recovers BOTH paid 3D and World tasks with 0 duplicate POSTs!
+      await gateway.configureProvider('opendesign', { apiKey: 'od_expand_schema_key', baseUrl: productionApi });
+      clearOpenDesign3dDiscoveryCache();
+      const resumed3dEmpty = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'hy3d-empty-catalog-resume',
+        capabilityId: '3d-asset',
+        model: 'opendesign:hy-3d-3.6',
+        prompt: 'Empty catalog recovery mesh',
+        parameters: { slim: false },
+      });
+      assert.equal(resumed3dEmpty.result.taskId, expectedEmptyCat3dTaskId);
+      assert.equal(submitted.length, submittedBeforeEmptyResume, 'empty-catalog 3D resume must not re-submit');
+
+      const resumedWorldEmpty = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'world-empty-catalog-resume',
+        capabilityId: '3d-world',
+        model: 'opendesign:worldlabs-atlas',
+        prompt: 'Empty catalog recovery courtyard',
+      });
+      assert.equal(resumedWorldEmpty.result.taskId, expectedEmptyCatWorldTaskId);
+      assert.equal(submittedWorlds.length, worldsBeforeEmptyResume, 'empty-catalog World resume must not re-submit');
+      emptyEntireCatalog = false;
       clearOpenDesign3dDiscoveryCache();
 
       // 9) Post-download safety net: if an upstream GLB-eligible op still returns FBX-only, fail clearly without downloading FBX

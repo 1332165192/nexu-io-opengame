@@ -59,7 +59,7 @@ const number = (key: string, label: string, value?: number, min?: number, max?: 
 const toggle = (key: string, label: string, value = false): GenerationOption => ({ key, label, kind: 'boolean', default: value });
 const text = (key: string, label: string, required = false): GenerationOption => ({ key, label, kind: 'text', required });
 
-/** TODO(OPEND-5839): interim fallback until GET /api/v1/media/models?include_all=true&expand=schema publishes voice enums.
+/** TODO(OPEND-5839): interim fallback until GET /api/v1/media/models?include_audio=true&expand=schema publishes verified TTS 2.0 voice enums (OPEND-6182).
  * OpenDesign speech voices published in the OpenDesign Cloud API docs (https://open-design.ai/help/cloud-api);
  * the first entry is the default. Other voice IDs pass through unchecked: the media API publishes no voice list.
  * Seed TTS 2.0 accepts only its 2.0 (`*_uranus_bigtts`) speakers; 1.0 speakers fail upstream with a resource mismatch. */
