@@ -44,7 +44,7 @@ import {
   startDesktopBrowserLogin,
   subscribeDesktopMenuActions,
 } from '../utils/platformHost';
-import { discord, feishu } from './CommunityLink';
+import { discord } from './CommunityLink';
 import { GITHUB_REPOSITORY } from './githubRepository';
 import { setObservabilityContext } from '@openmotion/observability/browser';
 import { trackMotion } from './tracking';
@@ -52,6 +52,7 @@ import { WorkspaceUtilityActions } from './ApplicationChrome';
 import { AppCollapsedTopBar, AppSidebar, DesktopWindowControls, preloadSidebarFlyoutMenus, type AppNavigationProps } from './AppSidebar';
 import { AgentTasksProvider } from '../super-agent/AgentTasksContext';
 import { BlackFridayTopBanner } from './BlackFridayTopBanner';
+import { lazyWithChunkReload } from '../utils/chunkReload';
 import { isMagi2ModalRouteSuppressed } from './magi2LaunchModalSuppression';
 import { MotionGoogleOneTap, type RegisteredLoginErrorCode } from './googleOneTap';
 import { MonetizationGateModal } from './monetization/MonetizationGateModal';
@@ -74,7 +75,6 @@ import { isWorkspacePageOpen, resolveNavTrackingPage, resolveRouteArrival, route
 import { RouteViewport } from '../router/RouteViewport';
 import { OverlayLayer } from '../router/OverlayLayer';
 import { EntitlementModalHost } from './EntitlementModalHost';
-import { Magi2LaunchModal } from './Magi2LaunchModal';
 import { hasEntitlementModalListeners, openEntitlementModal, useCloudWebMode } from './entitlementModalBus';
 import { StudioRouterProvider } from '../router/createAppRouter';
 import { useWorkspaceBlocker } from '../router/useWorkspaceBlocker';
@@ -954,9 +954,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         }
       });
     } else if (action === 'report-issue') {
-      void openExternalUrl(`${GITHUB_REPOSITORY}/issues`);
-    } else if (action === 'join-community-feishu') {
-      void openExternalUrl(feishu.href);
+      void openExternalUrl(`${GITHUB_REPOSITORY}/issues/new/choose`);
     } else if (action === 'join-community-discord') {
       void openExternalUrl(discord.href);
     } else if (action === 'reload-app') {
@@ -1251,7 +1249,13 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     </Dialog.Root>
     <OverlayLayer {...overlaySharedProps} placement="portal" />
     {cloudWeb ? <EntitlementModalHost /> : <MonetizationGateModal />}
-    <Magi2LaunchModal trackingPage={navTrackingPage} suppressed={hostChrome || presentation.embedded || isMagi2ModalRouteSuppressed(page, !isWorkspacePageOpen(page, false))} />
+    {magi2Activated && (
+      <OptionalModalErrorBoundary>
+        <Suspense fallback={null}>
+          <LazyMagi2LaunchModal trackingPage={navTrackingPage} suppressed={magi2Suppressed} />
+        </Suspense>
+      </OptionalModalErrorBoundary>
+    )}
   </WorkspaceChromeContext.Provider>
   </AgentTasksProvider>;
 }

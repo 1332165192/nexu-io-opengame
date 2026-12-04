@@ -38,7 +38,7 @@ import {
 
 type FeedDensity = 'compact' | 'comfortable' | 'large';
 
-type StreamItem =
+export type StreamItem =
   | { kind: 'job'; key: string; job: GenerationJob; timestamp: number }
   | { kind: 'asset'; key: string; asset: LibraryAsset; timestamp: number; jobId?: string };
 
@@ -76,7 +76,7 @@ export function resolveJobAspect(job: GenerationJob, assetsById: Map<string, Lib
 /** The aspect ratio a stream row packs against, shared with the card that renders it. */
 export function resolveStreamItemAspect(item: StreamItem, assetsById: Map<string, LibraryAsset>): number {
   if (item.kind === 'asset') return resolveAssetAspect(item.asset);
-  return item.asset ? resolveAssetAspect(item.asset) : resolveJobAspect(item.job, assetsById);
+  return resolveJobAspect(item.job, assetsById);
 }
 
 const SKELETON_ASPECTS = [1, 1.77, 0.56, 1.33, 1, 0.75];
@@ -398,7 +398,7 @@ export function MediaGenerationHistory({
   const firstActiveJobKey = useMemo(() => {
     for (const group of groups) {
       for (const item of group.items) {
-        if (item.kind === 'job' && !item.asset && (item.job.state === 'queued' || item.job.state === 'running')) {
+        if (item.kind === 'job' && (item.job.state === 'queued' || item.job.state === 'running')) {
           return item.key;
         }
       }
@@ -430,8 +430,8 @@ export function MediaGenerationHistory({
       if (showHeading) {
         rows.push({
           kind: 'heading',
-          key: `heading:${group.key}`,
-          label: formatDayHeading(group.key, t, locale),
+          key: `heading:${group.day}:${groupIndex}`,
+          label: formatDayHeading(group.day, t, locale),
           isFirstGroup: groupIndex === 0,
         });
       }
@@ -445,7 +445,7 @@ export function MediaGenerationHistory({
         const rowSignature = packedRow.items.map(item => item.key).join(',') || String(rowIndex);
         rows.push({
           kind: 'cards',
-          key: `cards:${group.key}:${rowSignature}`,
+          key: `cards:${group.day}:${rowSignature}`,
           items: packedRow.items,
           estimatedHeight: packedRow.height + (modality === 'video' ? GEN_VIDEO_CAPTION_HEIGHT : 0),
           isLastRow: packedRow.isLastRow,
@@ -473,7 +473,7 @@ export function MediaGenerationHistory({
       if (row.kind !== 'cards') continue;
       let shouldPin = false;
       for (const item of row.items) {
-        const assetId = item.kind === 'asset' ? item.asset.id : item.asset?.id;
+        const assetId = item.kind === 'asset' ? item.asset.id : undefined;
         if (assetId && (assetId === openMenuAssetId || assetId === previewId)) {
           shouldPin = true;
         }
@@ -640,32 +640,7 @@ export function MediaGenerationHistory({
                   <RemixIcon name="more-fill" size={14} />
                 </Button>
               }
-            >
-              {promptText && (
-                <MenuItem icon={<RemixIcon name="refresh-line" size={14} />} onClick={() => onReusePrompt(promptText)}>
-                  {t('Reuse prompt')}
-                </MenuItem>
-              )}
-              {asset.modality === 'image' && onUseReference && (
-                <MenuItem
-                  icon={<RemixIcon name="image-line" size={14} />}
-                  onClick={() => onUseReference({ reference: { assetId: asset.id, versionId: version.id }, name: asset.name })}
-                >
-                  {t('Use as reference')}
-                </MenuItem>
-              )}
-              {asset.modality === 'image' && onUseFirstFrame && (
-                <MenuItem
-                  icon={<RemixIcon name="film-line" size={14} />}
-                  onClick={() => onUseFirstFrame({ reference: { assetId: asset.id, versionId: version.id }, name: asset.name })}
-                >
-                  {t('Use as first frame')}
-                </MenuItem>
-              )}
-              <MenuItem icon={<RemixIcon name="history-line" size={14} />} onClick={() => onOpenDetail(asset, version.id)}>
-                {t('Asset details')}
-              </MenuItem>
-            </Menu>
+            />
           </div>
 
           {asset.modality === 'image' && (
@@ -892,18 +867,58 @@ export function MediaGenerationHistory({
           </div>
         ) : (
           <div className="om-gen-stream">
-            {groups.map((group, index) => (
-              <section key={`${group.day}:${index}`} className="om-gen-day-group" aria-label={group.day ? formatDayHeading(group.day, t, locale) : undefined}>
-                {group.day && (groups.length > 1 || assets.length > 0) && (
-                  <h3 className="om-gen-day-heading om-eyebrow">{formatDayHeading(group.day, t, locale)}</h3>
-                )}
-                <div className="om-gen-flow">
-                  {group.items.map(item => item.kind === 'job'
-                    ? renderJobCard(item)
-                    : renderAssetCard(item.asset, item.key, Boolean(item.jobId && revealingJobIds.has(item.jobId))))}
-                </div>
-              </section>
-            ))}
+            {virtualRows.virtualized ? (
+              <div
+                ref={virtualMetrics.containerRef}
+                className="om-gen-stream-virtual"
+                style={{ height: virtualRows.totalSize }}
+              >
+                {virtualRows.virtualItems.map(virtualRow => {
+                  const row = virtualGenRows[virtualRow.index];
+                  if (!row) return null;
+                  return (
+                    <div
+                      key={virtualRow.key}
+                      ref={virtualRows.measureElement}
+                      data-index={virtualRow.index}
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        paddingTop: row.kind === 'heading' && !row.isFirstGroup ? GEN_FLOW_GAP : undefined,
+                        transform: `translateY(${virtualRow.start - virtualRows.scrollMargin}px)`,
+                      }}
+                    >
+                      {row.kind === 'heading' ? (
+                        <h3 className="om-gen-day-heading om-eyebrow">{row.label}</h3>
+                      ) : (
+                        <div className="om-gen-flow" data-justified-full={!row.isLastRow ? 'true' : undefined}>
+                          {row.items.map(item => item.kind === 'job'
+                            ? renderJobCard(item)
+                            : renderAssetCard(item.asset, item.key, Boolean(item.jobId && revealingJobIds.has(item.jobId))))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div ref={virtualMetrics.containerRef} className="om-gen-stream">
+                {!virtualRows.pending && groups.map((group, index) => (
+                  <section key={`${group.day}:${index}`} className="om-gen-day-group" aria-label={formatDayHeading(group.day, t, locale)}>
+                    {group.day && (groups.length > 1 || assets.length > 0) && (
+                      <h3 className="om-gen-day-heading om-eyebrow">{formatDayHeading(group.day, t, locale)}</h3>
+                    )}
+                    <div className="om-gen-flow">
+                      {group.items.map(item => item.kind === 'job'
+                        ? renderJobCard(item)
+                        : renderAssetCard(item.asset, item.key, Boolean(item.jobId && revealingJobIds.has(item.jobId))))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
 
             {data && (page > 0 || data.nextOffset !== null) && (
               <div className="om-asset-pagination">
@@ -956,7 +971,7 @@ export function MediaGenerationHistory({
                   {t('Use as first frame')}
                 </MenuItem>
               )}
-              <MenuItem icon={<RemixIcon name="history-line" size={14} />} onClick={() => onOpenDetail(asset)}>
+              <MenuItem icon={<RemixIcon name="history-line" size={14} />} onClick={() => onOpenDetail(asset, version.id)}>
                 {t('Asset details')}
               </MenuItem>
             </>

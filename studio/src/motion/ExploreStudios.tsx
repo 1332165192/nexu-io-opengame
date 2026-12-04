@@ -587,11 +587,11 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
       {showTemplateSpotlight && initialLoading && <CoverPlaceholder className="om-featured-template-skeleton" />}
     </div>}
     {home && <>
-      {gamesEnabled && <ExploreGameTemplates onOpenGame={openGameStudio} />}
-      {props.onStartScenario && props.onOpenScenarioHub && (
-        <ScenarioHighlights onStartScenario={props.onStartScenario} onOpenHub={props.onOpenScenarioHub} />
-      )}
-      <ClaudeStories onConnect={props.onMcp ? () => props.onMcp?.('claude') : undefined} onSkill={onSkill} onNavigate={onNavigate} onStartScenario={props.onStartScenario} />
+      {gamesEnabled && <>
+      <ExploreGameTemplates onOpenGame={openGameStudio} />
+      <GameCommunityExploreSection onOpen={openGameCommunity} />
+      <ExploreFableGames onOpenGame={openGameStudio} onOpenCollection={props.onModelHub} />
+      </>}
     </>}
     {showModelStories && medium !== 'image' && <ModelCollection story={seedanceStory} gateway={gateway} onNavigate={onNavigate} onModel={props.onModel} />}
     {home && studioSection(findMediaStudio('design')!)}

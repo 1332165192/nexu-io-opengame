@@ -139,7 +139,7 @@ export function SoundComposer({
   const modelId = studio.destination.model;
   const promptId = useId();
   const { failed, retry } = studio.catalog;
-  const { gateway, compatible, available, preferred, selected, preferredProvider } = resolveSoundModels(studio, tabId);
+  const { gateway, compatible, available, preferred, selected, selectedProvider, preferredProvider } = resolveSoundModels(studio, tabId);
   const runtimeCapabilities = gateway?.capabilities ?? defaultCapabilities;
   const capabilityLookupId = effectiveTab === 'sfx' ? 'sound-effects' : effectiveTab;
   const rawCapability = findCapability(capabilityLookupId, runtimeCapabilities);

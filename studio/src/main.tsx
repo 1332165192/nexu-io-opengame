@@ -28,7 +28,8 @@ import { bindDesktopHost, notifyDesktopRendererReady } from './utils/platformHos
 import { bootstrapStudioPairingFromHash } from './utils/localConnectBridge';
 import { warmCloudDisklessMode } from './utils/cloudRuntime';
 import { lazyWithChunkReload } from './utils/chunkReload';
-import { ensureLocaleLoaded, isLocaleLoaded, readLocale } from './i18n/I18n';
+import { setActiveLocale } from './i18n/messages';
+import { ensureLocaleNamespaces, isLocaleLoaded, readLocale } from './i18n/I18n';
 
 warmCloudDisklessMode();
 

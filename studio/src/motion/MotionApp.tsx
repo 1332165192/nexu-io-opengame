@@ -4,6 +4,7 @@ import { isDesktopApp, startDesktopBrowserLogin } from '../utils/platformHost';
 import { isolatedPreviewOrigin, preparePreviewLease, type PreparedPreviewLease } from "../player/lib/previewLease";
 import { EditorOpeningHeadContext, InitialPreviewLeaseContext, useStudioHost } from "./StudioHost";
 import { Button } from 'open-design-ui/button';
+import { lazyWithChunkReload } from '../utils/chunkReload';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInRouterContext, useLocation } from 'react-router';
 import { useI18n } from '../i18n/I18n';

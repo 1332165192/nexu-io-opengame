@@ -1,5 +1,5 @@
 import { isDeferredP2Error } from '../motion/p2Deferred';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { Button } from 'open-design-ui/button';
 import { RemixIcon } from '../../../packages/design-system/react/RemixIcons';
@@ -476,9 +476,7 @@ export function DesignProjectList({
         </div>
       )}
 
-      {loading ? (
-        <div className="om-design-muted">{t('Loading design projects…')}</div>
-      ) : deferred ? (
+      {deferred ? (
         <div className="om-design-item-card" role="status" data-deferred-p2="true" style={{ padding: 28, alignItems: 'center', textAlign: 'center', gap: 10 }}>
           <RemixIcon name="time-line" size={24} />
           <strong>{t('Design Studio is coming in Phase 2')}</strong>
@@ -486,36 +484,101 @@ export function DesignProjectList({
             {t('Cloud HTML Design Studio projects, version snapshots, and annotations are scheduled for Phase 2. Video editing, templates, media generation, and Streamable HTTP MCP are available now.')}
           </p>
         </div>
-      ) : filtered.length === 0 ? (
-        <div className="om-design-item-card" style={{ padding: 28, alignItems: 'center', textAlign: 'center' }}>
-          <p className="om-design-muted" style={{ margin: 0 }}>
-            {trashed ? t('Trash is empty.') : t('No design projects yet. Create one, import an Open Design ZIP, or send a brief to your MCP Agent.')}
-          </p>
-        </div>
-      ) : (
-        <div className="om-design-grid">
-          {filtered.map(project => {
-            const scen = findDesignScenario(project.scenario);
-            const isEditingTitle = renaming?.id === project.id;
-            return (
-              <article key={project.id} className="om-design-card">
-                <ScaledPreviewThumb
-                  src={designRoutes.raw(project.id, project.entry)}
-                  title={project.title}
-                  badge={scen ? t(scen.label) : project.scenario}
-                />
-                <div className="om-design-card-body">
-                  {isEditingTitle ? (
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <input
-                        className="om-design-input"
-                        style={{ flex: 1, minWidth: 0 }}
-                        autoFocus
-                        value={renaming.draft}
-                        onChange={e => setRenaming({ ...renaming, draft: e.target.value })}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter') void commitRename();
-                          if (e.key === 'Escape') setRenaming(null);
+      ) : <DesignProjectGrid
+        filtered={filtered}
+        compact={compact}
+        loading={loading}
+        trashed={trashed}
+        renaming={renaming}
+        openActionsId={openActionsId}
+        actionsHandle={actionsHandle}
+        onOpen={onOpen}
+        onRenameDraftChange={handleRenameDraftChange}
+        onCommitRename={handleCommitRename}
+        onCancelRename={handleCancelRename}
+        onRestore={handleRestore}
+        onDelete={handleDelete}
+      />}
+      <Popover.Root
+        handle={actionsHandle}
+        modal={false}
+        onOpenChange={(nextOpen, details) => {
+          if (!nextOpen) {
+            setOpenActionsId(null);
+            return;
+          }
+          setOpenActionsId(details.trigger?.getAttribute('data-project-id') ?? null);
+        }}
+      >
+        {({ payload: project }) => (
+          <Popover.Portal>
+            <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-150">
+              <Popover.Popup className="om-design-popover" style={{ minWidth: 210 }}>
+                {!trashed && project && (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      style={{ justifyContent: 'flex-start' }}
+                      icon={<RemixIcon name="edit-line" size={14} />}
+                      onClick={() => {
+                        actionsHandle.close();
+                        setRenaming({ id: project.id, original: project.title, draft: project.title });
+                      }}
+                    >
+                      {t('Rename')}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      style={{ justifyContent: 'flex-start' }}
+                      icon={<RemixIcon name="file-copy-line" size={14} />}
+                      onClick={() => {
+                        actionsHandle.close();
+                        void handleDuplicate(project);
+                      }}
+                    >
+                      {t('Duplicate')}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      style={{ justifyContent: 'flex-start' }}
+                      icon={<RemixIcon name="download-2-line" size={14} />}
+                      onClick={() => {
+                        actionsHandle.close();
+                        void handleExport(project, 'open-design');
+                      }}
+                    >
+                      {t('Export for Open Design')}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      style={{ justifyContent: 'flex-start' }}
+                      icon={<RemixIcon name="download-2-line" size={14} />}
+                      onClick={() => {
+                        actionsHandle.close();
+                        void handleExport(project, 'zip');
+                      }}
+                    >
+                      {t('Export ZIP')}
+                    </Button>
+                    {editors.slice(0, 3).map(ed => (
+                      <Button
+                        key={ed.id}
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        style={{ justifyContent: 'flex-start' }}
+                        icon={<RemixIcon name={ed.icon} size={14} />}
+                        onClick={() => {
+                          actionsHandle.close();
+                          void handleOpenIn(project, ed);
                         }}
                       >
                         {t('Open in')} {ed.label}

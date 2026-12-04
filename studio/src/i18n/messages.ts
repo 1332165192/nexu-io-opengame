@@ -1,4 +1,3 @@
-import { importLocaleChunk } from './importLocaleChunk';
 import { knownMessageDeltas, legacyZhReverse } from 'virtual:openmotion-i18n/meta';
 import {
   I18N_NAMESPACES,
@@ -34,8 +33,148 @@ const reverseIndexes: Partial<Record<NonEnglishLocale, Map<string, string>>> = {
 const localeUpdateListeners = new Set<() => void>();
 let activeLocale: Locale = 'en';
 
-export function isLocaleLoaded(locale: Locale): boolean {
-  return locale === 'en' || Boolean(loadedDictionaries[locale]);
+type NamespaceImporter = () => Promise<{ default: Readonly<Record<string, Message>> }>;
+
+const LOCALE_NAMESPACE_IMPORTERS: Record<NonEnglishLocale, Record<I18nNamespace, NamespaceImporter>> = {
+  'zh-CN': {
+    core: () => import('virtual:openmotion-i18n/locale/zh-CN/core'),
+    'super-agent': () => import('virtual:openmotion-i18n/locale/zh-CN/super-agent'),
+    game: () => import('virtual:openmotion-i18n/locale/zh-CN/game'),
+    mcp: () => import('virtual:openmotion-i18n/locale/zh-CN/mcp'),
+    scenario: () => import('virtual:openmotion-i18n/locale/zh-CN/scenario'),
+    'model-hub': () => import('virtual:openmotion-i18n/locale/zh-CN/model-hub'),
+    skills: () => import('virtual:openmotion-i18n/locale/zh-CN/skills'),
+    assets: () => import('virtual:openmotion-i18n/locale/zh-CN/assets'),
+    settings: () => import('virtual:openmotion-i18n/locale/zh-CN/settings'),
+    design: () => import('virtual:openmotion-i18n/locale/zh-CN/design'),
+    editor: () => import('virtual:openmotion-i18n/locale/zh-CN/editor'),
+  },
+  ja: {
+    core: () => import('virtual:openmotion-i18n/locale/ja/core'),
+    'super-agent': () => import('virtual:openmotion-i18n/locale/ja/super-agent'),
+    game: () => import('virtual:openmotion-i18n/locale/ja/game'),
+    mcp: () => import('virtual:openmotion-i18n/locale/ja/mcp'),
+    scenario: () => import('virtual:openmotion-i18n/locale/ja/scenario'),
+    'model-hub': () => import('virtual:openmotion-i18n/locale/ja/model-hub'),
+    skills: () => import('virtual:openmotion-i18n/locale/ja/skills'),
+    assets: () => import('virtual:openmotion-i18n/locale/ja/assets'),
+    settings: () => import('virtual:openmotion-i18n/locale/ja/settings'),
+    design: () => import('virtual:openmotion-i18n/locale/ja/design'),
+    editor: () => import('virtual:openmotion-i18n/locale/ja/editor'),
+  },
+  ko: {
+    core: () => import('virtual:openmotion-i18n/locale/ko/core'),
+    'super-agent': () => import('virtual:openmotion-i18n/locale/ko/super-agent'),
+    game: () => import('virtual:openmotion-i18n/locale/ko/game'),
+    mcp: () => import('virtual:openmotion-i18n/locale/ko/mcp'),
+    scenario: () => import('virtual:openmotion-i18n/locale/ko/scenario'),
+    'model-hub': () => import('virtual:openmotion-i18n/locale/ko/model-hub'),
+    skills: () => import('virtual:openmotion-i18n/locale/ko/skills'),
+    assets: () => import('virtual:openmotion-i18n/locale/ko/assets'),
+    settings: () => import('virtual:openmotion-i18n/locale/ko/settings'),
+    design: () => import('virtual:openmotion-i18n/locale/ko/design'),
+    editor: () => import('virtual:openmotion-i18n/locale/ko/editor'),
+  },
+  de: {
+    core: () => import('virtual:openmotion-i18n/locale/de/core'),
+    'super-agent': () => import('virtual:openmotion-i18n/locale/de/super-agent'),
+    game: () => import('virtual:openmotion-i18n/locale/de/game'),
+    mcp: () => import('virtual:openmotion-i18n/locale/de/mcp'),
+    scenario: () => import('virtual:openmotion-i18n/locale/de/scenario'),
+    'model-hub': () => import('virtual:openmotion-i18n/locale/de/model-hub'),
+    skills: () => import('virtual:openmotion-i18n/locale/de/skills'),
+    assets: () => import('virtual:openmotion-i18n/locale/de/assets'),
+    settings: () => import('virtual:openmotion-i18n/locale/de/settings'),
+    design: () => import('virtual:openmotion-i18n/locale/de/design'),
+    editor: () => import('virtual:openmotion-i18n/locale/de/editor'),
+  },
+  fr: {
+    core: () => import('virtual:openmotion-i18n/locale/fr/core'),
+    'super-agent': () => import('virtual:openmotion-i18n/locale/fr/super-agent'),
+    game: () => import('virtual:openmotion-i18n/locale/fr/game'),
+    mcp: () => import('virtual:openmotion-i18n/locale/fr/mcp'),
+    scenario: () => import('virtual:openmotion-i18n/locale/fr/scenario'),
+    'model-hub': () => import('virtual:openmotion-i18n/locale/fr/model-hub'),
+    skills: () => import('virtual:openmotion-i18n/locale/fr/skills'),
+    assets: () => import('virtual:openmotion-i18n/locale/fr/assets'),
+    settings: () => import('virtual:openmotion-i18n/locale/fr/settings'),
+    design: () => import('virtual:openmotion-i18n/locale/fr/design'),
+    editor: () => import('virtual:openmotion-i18n/locale/fr/editor'),
+  },
+  ru: {
+    core: () => import('virtual:openmotion-i18n/locale/ru/core'),
+    'super-agent': () => import('virtual:openmotion-i18n/locale/ru/super-agent'),
+    game: () => import('virtual:openmotion-i18n/locale/ru/game'),
+    mcp: () => import('virtual:openmotion-i18n/locale/ru/mcp'),
+    scenario: () => import('virtual:openmotion-i18n/locale/ru/scenario'),
+    'model-hub': () => import('virtual:openmotion-i18n/locale/ru/model-hub'),
+    skills: () => import('virtual:openmotion-i18n/locale/ru/skills'),
+    assets: () => import('virtual:openmotion-i18n/locale/ru/assets'),
+    settings: () => import('virtual:openmotion-i18n/locale/ru/settings'),
+    design: () => import('virtual:openmotion-i18n/locale/ru/design'),
+    editor: () => import('virtual:openmotion-i18n/locale/ru/editor'),
+  },
+  es: {
+    core: () => import('virtual:openmotion-i18n/locale/es/core'),
+    'super-agent': () => import('virtual:openmotion-i18n/locale/es/super-agent'),
+    game: () => import('virtual:openmotion-i18n/locale/es/game'),
+    mcp: () => import('virtual:openmotion-i18n/locale/es/mcp'),
+    scenario: () => import('virtual:openmotion-i18n/locale/es/scenario'),
+    'model-hub': () => import('virtual:openmotion-i18n/locale/es/model-hub'),
+    skills: () => import('virtual:openmotion-i18n/locale/es/skills'),
+    assets: () => import('virtual:openmotion-i18n/locale/es/assets'),
+    settings: () => import('virtual:openmotion-i18n/locale/es/settings'),
+    design: () => import('virtual:openmotion-i18n/locale/es/design'),
+    editor: () => import('virtual:openmotion-i18n/locale/es/editor'),
+  },
+  'pt-BR': {
+    core: () => import('virtual:openmotion-i18n/locale/pt-BR/core'),
+    'super-agent': () => import('virtual:openmotion-i18n/locale/pt-BR/super-agent'),
+    game: () => import('virtual:openmotion-i18n/locale/pt-BR/game'),
+    mcp: () => import('virtual:openmotion-i18n/locale/pt-BR/mcp'),
+    scenario: () => import('virtual:openmotion-i18n/locale/pt-BR/scenario'),
+    'model-hub': () => import('virtual:openmotion-i18n/locale/pt-BR/model-hub'),
+    skills: () => import('virtual:openmotion-i18n/locale/pt-BR/skills'),
+    assets: () => import('virtual:openmotion-i18n/locale/pt-BR/assets'),
+    settings: () => import('virtual:openmotion-i18n/locale/pt-BR/settings'),
+    design: () => import('virtual:openmotion-i18n/locale/pt-BR/design'),
+    editor: () => import('virtual:openmotion-i18n/locale/pt-BR/editor'),
+  },
+  it: {
+    core: () => import('virtual:openmotion-i18n/locale/it/core'),
+    'super-agent': () => import('virtual:openmotion-i18n/locale/it/super-agent'),
+    game: () => import('virtual:openmotion-i18n/locale/it/game'),
+    mcp: () => import('virtual:openmotion-i18n/locale/it/mcp'),
+    scenario: () => import('virtual:openmotion-i18n/locale/it/scenario'),
+    'model-hub': () => import('virtual:openmotion-i18n/locale/it/model-hub'),
+    skills: () => import('virtual:openmotion-i18n/locale/it/skills'),
+    assets: () => import('virtual:openmotion-i18n/locale/it/assets'),
+    settings: () => import('virtual:openmotion-i18n/locale/it/settings'),
+    design: () => import('virtual:openmotion-i18n/locale/it/design'),
+    editor: () => import('virtual:openmotion-i18n/locale/it/editor'),
+  },
+  tr: {
+    core: () => import('virtual:openmotion-i18n/locale/tr/core'),
+    'super-agent': () => import('virtual:openmotion-i18n/locale/tr/super-agent'),
+    game: () => import('virtual:openmotion-i18n/locale/tr/game'),
+    mcp: () => import('virtual:openmotion-i18n/locale/tr/mcp'),
+    scenario: () => import('virtual:openmotion-i18n/locale/tr/scenario'),
+    'model-hub': () => import('virtual:openmotion-i18n/locale/tr/model-hub'),
+    skills: () => import('virtual:openmotion-i18n/locale/tr/skills'),
+    assets: () => import('virtual:openmotion-i18n/locale/tr/assets'),
+    settings: () => import('virtual:openmotion-i18n/locale/tr/settings'),
+    design: () => import('virtual:openmotion-i18n/locale/tr/design'),
+    editor: () => import('virtual:openmotion-i18n/locale/tr/editor'),
+  },
+};
+
+function notifyLocaleUpdates(): void {
+  for (const listener of localeUpdateListeners) listener();
+}
+
+export function subscribeLocaleUpdates(listener: () => void): () => void {
+  localeUpdateListeners.add(listener);
+  return () => { localeUpdateListeners.delete(listener); };
 }
 
 export function setActiveLocale(locale: Locale): void {

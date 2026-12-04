@@ -172,7 +172,7 @@ export function readWorkspacePage(search: string, hash = '', pathname = '', capa
   const superAgentDesignModule: SuperAgentDesignModuleId | null =
     isSuperAgentDesignModule(rawSuperAgentDesignModule) ? rawSuperAgentDesignModule : null;
   const gameId = (specialty?.id === 'game' || (page === 'agent' && superAgentMode === 'game'))
-    ? query.get('game') || null
+    ? query.get('game') || query.get('id') || null
     : null;
   const gameTemplates = specialty?.id === 'game' && !gameId && query.get('view') === 'templates';
   // Hubs have no index page of their own: Explore lists them, so a bare or unknown hub URL lands there.
@@ -210,6 +210,9 @@ export function workspacePageHref(
   ).get('page');
   if (isSpaRoute) url.pathname = '/';
   if (current.templates || page.templates) url.searchParams.delete('industry');
+  // `community=real` is not an Explore community: it switches the game Community tab to recorded counts only, for
+  // checking, and has to survive navigation (for example the root page redirecting to the game page).
+  const realCommunityCounts = url.searchParams.get('community') === 'real';
   for (const key of ['page', 'home', 'section', 'templates', 'host', 'setup', 'provider', 'template', 'skill', 'skillCategory', 'kit', 'community', 'medium', 'collection', 'hub', 'designProject', 'cinemaTemplate', 'scenario', 'run', 'step', 'mode', 'category']) url.searchParams.delete(key);
   if (realCommunityCounts) url.searchParams.set('community', 'real');
   if (current.settings === 'mcp' || page.settings === 'mcp') url.searchParams.delete('example');

@@ -148,7 +148,7 @@ export function MotionEditorHost({ children }: { children: ReactNode }) {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
     return bindThumbnailPageLifecycle(window, document);
   }, []);
-  return <MotionHistoryProvider><StudioHostContext.Provider value={host}><OpenMotionAgentTools polyfillOnly />{children}</StudioHostContext.Provider></MotionHistoryProvider>;
+  return <MotionHistoryProvider><StudioHostContext.Provider value={motionEditorHost}><OpenMotionAgentTools polyfillOnly />{children}</StudioHostContext.Provider></MotionHistoryProvider>;
 }
 
 export function MotionStudioHost({ children }: { children: ReactNode }) {

@@ -99,16 +99,6 @@ function FeaturedClip({ src, playing, player, onManualPlayback }: {
   }, [player, src, onManualPlayback]);
   useEffect(() => {
     const video = player.current;
-    if (!video || !videoSource || failed) return;
-    // Restore src when an <Activity> or StrictMode cycle re-attaches after releaseMediaElement().
-    if (video.getAttribute('src') !== videoSource) {
-      setReady(false);
-      video.setAttribute('src', videoSource);
-    }
-    return () => releaseMediaElement(video);
-  }, [videoSource, failed]);
-  useEffect(() => {
-    const video = player.current;
     if (!video) return;
     if (playing) playClip(video, src);
     else video.pause();
@@ -219,6 +209,7 @@ export const ExploreSpotlight = memo(function ExploreSpotlight({ active, onNavig
         </div></div>
         <div className="om-discovery-hero-copy">
           <span><RemixIcon name={slide.icon} size={16} />{t(subtitle)}</span>
+          {slide.credit && <small className="om-explore-credit">{slide.credit}</small>}
           <h2>{t(slide.title)}</h2><p>{t(slide.hint)}</p>
           <div className="om-hero-actions">
             {showWorkflowPrimary && <Button variant="ghost" type="button" className="om-button h-auto" data-slide-action="workflow" data-primary="media" onClick={() => {

@@ -1,11 +1,34 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ensureLocaleLoaded, isLocale, isLocaleLoaded, translate, type Locale, type MessageValues } from './messages';
+import {
+  ensureActiveLocaleNamespaces,
+  ensureLocaleLoaded,
+  ensureLocaleNamespaces,
+  getActivatedI18nNamespaces,
+  isLocale,
+  isLocaleLoaded,
+  languages,
+  setActiveLocale,
+  subscribeLocaleUpdates,
+  translate,
+  type I18nNamespace,
+  type Locale,
+  type MessageValues,
+} from './messages';
+import { pageMetadata } from '../../../packages/design-system/metadata.js';
+export {
+  languages,
+  isLocale,
+  isLocaleLoaded,
+  ensureLocaleLoaded,
+  ensureLocaleNamespaces,
+  ensureActiveLocaleNamespaces,
+  translate,
+  sourceMessage,
+} from './messages';
+export type { Locale, I18nNamespace, MessageValues, Translate } from './messages';
 import { browserLocale, LOCALE_STORAGE_KEY, readLocale } from './localePreference';
 export { LOCALE_STORAGE_KEY, readLocale } from './localePreference';
-import { pageMetadata } from '../../../packages/design-system/metadata.js';
 import { syncDesktopLocale } from '../utils/platformHost';
-export { languages, isLocale, isLocaleLoaded, ensureLocaleLoaded, translate, sourceMessage } from './messages';
-export type { Locale, MessageValues, Translate } from './messages';
 function languageTools(locale: Locale) {
   return {
     locale,

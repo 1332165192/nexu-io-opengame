@@ -50,6 +50,7 @@ export const LAZY_PAGE_I18N_MANIFEST: Record<typeof LAZY_PAGE_MODULE_PATHS[numbe
   'motion/SettingsCenter.tsx': ['settings', 'super-agent'],
   'motion/McpConnectionPage.tsx': ['mcp', 'settings'],
   'motion/BrandKitPage.tsx': ['settings'],
+  'motion/NotFoundPage.tsx': [],
   'motion/ConnectionDialog.tsx': ['mcp', 'settings'],
 };
 
@@ -82,13 +83,29 @@ function shouldSkipPrefetch(): boolean {
   return Boolean(connection?.saveData);
 }
 
-function registerPage<T extends ComponentType<any>>(key: LazyPageKey, load: () => Promise<{ default: T }>) {
+function lazyPage<T extends ComponentType<any>>(
+  key: LazyPageKey,
+  importer: () => Promise<{ default: T }>,
+  namespaces: readonly I18nNamespace[] = [],
+) {
+  let pending: Promise<{ default: T }> | null = null;
+  if (namespaces.length) pageI18nNamespaces.set(key, namespaces);
+  const load = () => {
+    // Load the active locale's route namespace in parallel with the route JS chunk
+    // so first paint of every lazy route is localized without waiting for an extra RTT.
+    const localePromise = namespaces.length
+      ? ensureActiveLocaleNamespaces(namespaces).catch(() => {})
+      : Promise.resolve();
+    if (!pending) {
+      pending = importer().catch(error => {
+        pending = null;
+        throw error;
+      });
+    }
+    return Promise.all([pending, localePromise]).then(([module]) => module);
+  };
   preloaders.set(key, load);
   return lazyWithChunkReload(load);
-}
-
-function lazyPage<T extends ComponentType<any>>(key: LazyPageKey, importer: () => Promise<{ default: T }>) {
-  return registerPage(key, cachedPageImport(importer));
 }
 
 /** Warm a single lazy page chunk on user navigation intent (hover / focus). */
@@ -191,9 +208,9 @@ export function preloadAllWorkspacePages(): Promise<unknown[]> {
   return Promise.all(Array.from(preloaders.values(), load => load()));
 }
 
-export const LazyExploreStudios = registerPage('explore', loadExplorePage);
+export const LazyExploreStudios = lazyPage('explore', loadExplorePage, LAZY_PAGE_I18N_MANIFEST['motion/ExploreStudios.tsx']);
 
-export const LazySuperAgentWorkspace = registerPage('agent', loadSuperAgentPage);
+export const LazySuperAgentWorkspace = lazyPage('agent', loadSuperAgentPage, LAZY_PAGE_I18N_MANIFEST['super-agent/SuperAgentWorkspace.tsx']);
 
 export const LazyMotionStudioPage = lazyPage('motion', () =>
   import('../motion/MotionStudioPage').then(module => ({ default: module.MotionStudioPage })),
@@ -257,7 +274,7 @@ LAZY_PAGE_I18N_MANIFEST['motion/BrandKitPage.tsx']);
 
 export const LazyConnectionDialog = lazyPage('connectionDialog', () =>
   import('../motion/ConnectionDialog').then(module => ({ default: module.ConnectionDialog })),
-);
+LAZY_PAGE_I18N_MANIFEST['motion/ConnectionDialog.tsx']);
 
 export const LazyNotFoundPage = lazyPage('notFound', () =>
   import('../motion/NotFoundPage').then(module => ({ default: module.NotFoundPage })),
