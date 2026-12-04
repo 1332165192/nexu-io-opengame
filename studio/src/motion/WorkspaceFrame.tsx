@@ -683,6 +683,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const appNavProps: AppNavigationProps = {
     currentPage: navCurrentPage,
     activeChatId: navPage.superAgent ? navPage.superAgentChat : null,
+    activeGameId: !navTemplatesPage && !navSettings && navPage.specialty?.id === 'game' ? (navPage.gameId ?? null) : null,
     destination: navTemplatesPage ? null : navPage.studio,
     soundTab: navTemplatesPage ? null : navPage.soundTab ?? null,
     specialty: navPage.specialty,
