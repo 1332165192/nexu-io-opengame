@@ -241,6 +241,26 @@ function rangeNotSatisfiable(size: number): CloudError {
   });
 }
 
+/**
+ * Reads the first piece before the response starts, so a file that is gone or unreadable becomes an error status
+ * instead of a 200 whose body breaks off.
+ */
+async function startedChunks(body: AsyncIterable<Uint8Array>): Promise<AsyncIterable<Uint8Array>> {
+  const iterator = body[Symbol.asyncIterator]();
+  const first = await iterator.next();
+  return {
+    async *[Symbol.asyncIterator]() {
+      try {
+        if (first.done) return;
+        yield first.value;
+        for (let next = await iterator.next(); !next.done; next = await iterator.next()) yield next.value;
+      } finally {
+        await iterator.return?.();
+      }
+    },
+  };
+}
+
 async function* nodeStreamChunks(stream: AsyncIterable<unknown>): AsyncIterable<Uint8Array> {
   for await (const chunk of stream) yield chunk instanceof Uint8Array ? chunk : Buffer.from(String(chunk));
 }
@@ -2060,7 +2080,7 @@ export class AssetLibraryService {
       if (!this.library) {
         throw new CloudError('SERVICE_UNAVAILABLE', 'Library files are temporarily unavailable', { status: 503 });
       }
-      body = this.library.read(metadata.location, range ?? undefined);
+      body = await startedChunks(this.library.read(metadata.location, range ?? undefined));
     } else {
       const object = await this.storage
         .getObjectStream(metadata.s3Key, range ? `bytes=${range.start}-${range.end}` : undefined)
