@@ -524,10 +524,10 @@ test('managed runtime falls back to verified system ffmpeg/ffprobe and supports 
 
 test('Desktop mode activates managed configuration from runtime-lock.json without .npm-install.json', async t => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'motion-desktop-managed-'));
-  const origDesktop = process.env.MOTION_DESKTOP_APP;
+  const origDesktop = process.env.APP_DESKTOP_APP;
   const origCache = process.env.MOTION_DESKTOP_NATIVE_CACHE_DIR;
   t.after(async () => {
-    if (origDesktop === undefined) delete process.env.MOTION_DESKTOP_APP; else process.env.MOTION_DESKTOP_APP = origDesktop;
+    if (origDesktop === undefined) delete process.env.APP_DESKTOP_APP; else process.env.APP_DESKTOP_APP = origDesktop;
     if (origCache === undefined) delete process.env.MOTION_DESKTOP_NATIVE_CACHE_DIR; else process.env.MOTION_DESKTOP_NATIVE_CACHE_DIR = origCache;
     await rm(directory, { recursive: true, force: true });
   });
@@ -545,7 +545,7 @@ test('Desktop mode activates managed configuration from runtime-lock.json withou
       },
     },
   });
-  process.env.MOTION_DESKTOP_APP = '1';
+  process.env.APP_DESKTOP_APP = '1';
   process.env.MOTION_DESKTOP_NATIVE_CACHE_DIR = path.join(directory, 'desktop-cache');
 
   const native = await nativeConfiguration(root);

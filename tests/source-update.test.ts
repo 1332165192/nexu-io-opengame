@@ -2504,7 +2504,7 @@ test('P0: checkSourceUpdate prefers CDN manifest, guards against CI publish lag,
   const upstreamCommit = await commitUpstream({ 'game-projects.ts': 'export const gameVersion = 50;\n' }, 'Upstream v50');
   const tracker = createTrackingExec();
   const cdnOrigin = 'https://cdn.test.invalid';
-  const env = { ...process.env, OPENMOTION_AUTO_UPDATE: '1' };
+  const env = { ...process.env, APP_AUTO_UPDATE: '1' };
   const fixedNow = Date.parse('2026-12-03T02:00:00.000Z');
 
   // 1) CDN manifest advertises upstreamCommit -> update_available without hitting git ls-remote
@@ -2687,7 +2687,7 @@ test('P0: applySourceUpdate retries mid-stream fetch reset over HTTP/1.1 and fal
       repoRoot: checkout,
       dataDirectory: dataDir,
       automatic: true,
-      env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+      env: { ...process.env, APP_AUTO_UPDATE: '1' },
       exec: retryExec,
       restartBackend: false,
       cdnOrigin: null,
@@ -2727,7 +2727,7 @@ test('P0: applySourceUpdate retries mid-stream fetch reset over HTTP/1.1 and fal
       repoRoot: checkout,
       dataDirectory: dataDir,
       automatic: true,
-      env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+      env: { ...process.env, APP_AUTO_UPDATE: '1' },
       exec: failOriginExec,
       restartBackend: false,
       cdnOrigin,
@@ -2806,7 +2806,7 @@ test('P1: applySourceUpdate installs verified prebuilt Studio bundle without run
     repoRoot: checkout,
     dataDirectory: dataDir,
     automatic: true,
-    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+    env: { ...process.env, APP_AUTO_UPDATE: '1' },
     exec: tracker.exec,
     restartBackend: false,
     cdnOrigin,
@@ -2852,7 +2852,7 @@ test('P1: applySourceUpdate installs verified prebuilt Studio bundle without run
     repoRoot: checkout,
     dataDirectory: dataDir,
     automatic: true,
-    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+    env: { ...process.env, APP_AUTO_UPDATE: '1' },
     exec: fallbackExec,
     restartBackend: false,
     cdnOrigin,
@@ -2950,7 +2950,7 @@ test('P1: applySourceUpdate installs verified prebuilt Studio bundle without run
     repoRoot: checkout,
     dataDirectory: dataDir,
     automatic: true,
-    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1', OPENMOTION_UPDATE_PREBUILT_STUDIO: '0' },
+    env: { ...process.env, APP_AUTO_UPDATE: '1', OPENMOTION_UPDATE_PREBUILT_STUDIO: '0' },
     exec: tracker.exec,
     restartBackend: false,
     cdnOrigin,

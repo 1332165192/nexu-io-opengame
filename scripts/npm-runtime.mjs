@@ -5,8 +5,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { runtimeEnv } from '../shared/runtime-env.ts';
-import { executable, extractArchive, nativeComponents, obtainAsset, readJSON, relativePath, runFile, withCacheLock, writeJSON, processAlive } from './runtime-assets.mjs';
+import { RuntimeEnv, runtimeEnv } from '../shared/runtime-env.ts';
+import { executable, extractArchive, nativeComponents, obtainAsset, readJSON, readJSONSafe, relativePath, removeWithRetry, renameWithRetry, runFile, withCacheLock, writeJSON, processAlive } from './runtime-assets.mjs';
 
 export function defaultInstallationHome(environment = 'prod') {
   const base = process.platform === 'win32' ? process.env.LOCALAPPDATA || os.homedir() : path.join(os.homedir(), '.local/share');
@@ -232,7 +232,7 @@ export async function probeSystemMediaBinaries(options = {}) {
 }
 
 function desktopManagedEnabled() {
-  return process.env.MOTION_DESKTOP_APP === '1' || process.env.OPENMOTION_MANAGED_RUNTIME === '1';
+  return runtimeEnv.raw('desktopApp') === '1' || process.env.OPENMOTION_MANAGED_RUNTIME === '1';
 }
 
 export async function nativeConfiguration(root) {
@@ -274,9 +274,21 @@ export async function configureNativeEnvironment(root) {
     await configureCachedSourceEnvironment(root).catch(error => console.error('Source native cache discovery was skipped: ' + error.message));
     return null;
   }
-  process.env.HYPERFRAMES_FFMPEG_PATH ||= process.env.FFMPEG_PATH || native.paths.HYPERFRAMES_FFMPEG_PATH;
-  process.env.HYPERFRAMES_FFPROBE_PATH ||= process.env.FFPROBE_PATH || native.paths.HYPERFRAMES_FFPROBE_PATH;
-  process.env.HYPERFRAMES_BROWSER_PATH ||= runtimeEnv.get('browserPath') || native.paths.HYPERFRAMES_BROWSER_PATH;
+  const applyManagedEnv = (key, alias) => {
+    const existing = process.env[key];
+    if (existing && !isAutoManagedEnvPath(key, existing)) return;
+    const aliasValue = process.env[alias];
+    if (aliasValue) {
+      process.env[key] = aliasValue;
+      autoManagedEnvPaths.delete(key);
+      return;
+    }
+    process.env[key] = native.paths[key];
+    autoManagedEnvPaths.set(key, native.paths[key]);
+  };
+  applyManagedEnv('HYPERFRAMES_FFMPEG_PATH', 'FFMPEG_PATH');
+  applyManagedEnv('HYPERFRAMES_FFPROBE_PATH', 'FFPROBE_PATH');
+  applyManagedEnv('HYPERFRAMES_BROWSER_PATH', RuntimeEnv.nameOf('browserPath'));
   return native;
 }
 

@@ -27,6 +27,19 @@ import type {
 import { normalizeAppCommit, resolveFullAppCommit } from './build-info.ts';
 import { withProcessLock } from './process-lock.ts';
 import { RuntimeEnv, runtimeEnv } from './runtime-env.ts';
+import {
+  DEFAULT_MANIFEST_MAX_AGE_MS,
+  DEFAULT_MANIFEST_TIMEOUT_MS,
+  downloadVerifiedGitBundle,
+  fetchSourceUpdateManifest,
+  installPrebuiltStudioBundle,
+  isOfficialOpenGameRemoteUrl,
+  isPrebuiltStudioEnabled,
+  isSourceUpdateManifestFresh,
+  resolveGitMirrorUrl,
+  resolveSourceUpdateCdnOrigin,
+  type SourceUpdateManifest,
+} from './source-update-artifacts.ts';
 import type { OmTracking } from './tracking.ts';
 import { packagedSkills } from './workflow.ts';
 

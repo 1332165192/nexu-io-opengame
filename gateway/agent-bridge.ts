@@ -38,6 +38,7 @@ import {
   type ProviderAdapterCallbacks,
 } from './super-agent-adapters.ts';
 import { RuntimeEnv, runtimeEnv } from '../shared/runtime-env.ts';
+import { evaluateCodexAutoApproval, prepareManagedCodexHome } from './super-agent-codex.ts';
 
 export type AgentBridgeOptions = {
   serverUrl: string;

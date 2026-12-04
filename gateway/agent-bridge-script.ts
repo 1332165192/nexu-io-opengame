@@ -1,6 +1,14 @@
 import { AGENT_RUNTIMES_API, BRIDGE_SCRIPT_VERSION } from '../shared/agent-runtimes.ts';
 import { localAgents } from '../shared/local-agents.ts';
 import { RuntimeEnv } from '../shared/runtime-env.ts';
+import {
+  BLOCKED_EXTERNAL_CLI_PATTERNS,
+  BLOCKED_SENSITIVE_PATH_PATTERNS,
+  ISOLATED_CODEX_FEATURES_BLOCK,
+  PRESERVED_CODEX_CONFIG_KEYS,
+  SYSTEM_READONLY_PATH_RE,
+  WRITE_TARGET_CONTEXT_RE,
+} from './super-agent-codex.ts';
 
 const SAFE_TOKEN = /^[A-Za-z0-9_-]{12,128}$/;
 
