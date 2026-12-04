@@ -553,6 +553,7 @@ export function ConversationStream({
     segments?: SuperAgentPromptSegment[];
     attachments: SuperAgentResourceAttachment[];
     contextTags?: SuperAgentContextTag[];
+    preparingGame?: boolean;
     startedAt: number;
   } | null>(null);
   const [previewingChipKey, setPreviewingChipKey] = useState<string | null>(null);
@@ -1447,6 +1448,14 @@ export function ConversationStream({
       ) {
         const selectedTemplate = selectedGameTemplate;
         const firstSendId = firstSendRequestId(firstSendRef, JSON.stringify([snapText.trim(), activeModeOptions, outgoingSegments, cappedAttachments]));
+        const pendingGameText = getCachedCloudDisklessMode() ? snapText.trim() || (selectedTemplate
+          ? t('Remix · {title}', { title: localizedGameTitle(selectedTemplate, locale) }) : gameBrief) : '';
+        if (pendingGameText) {
+          setPendingSubmission({ id: firstSendId, text: pendingGameText, segments: outgoingSegments,
+            attachments: cappedAttachments, startedAt: Date.now(), preparingGame: true });
+          clearComposerAfterSubmit({ clearAttachments: true });
+          followRef.current = true;
+        }
         setScaffoldingGame(true);
         let gameScaffoldSent = false;
         let createdGameId: string | null = null;
@@ -1581,7 +1590,13 @@ export function ConversationStream({
           ];
           const nextAttachments = [...cappedAttachments, toGameResourceAttachment(effectiveGameForInstructions, displayTitle)];
           deleteDraftOnSendFailure = !getCachedCloudDisklessMode() && !ready && !isBuiltInTemplateRemix;
-          clearComposerAfterSubmit({ clearAttachments: true, resetMode: true });
+          if (pendingGameText) {
+            setPendingSubmission(current => current && { ...current, text: userVisiblePrompt, contextTags, preparingGame: false });
+            setActiveModeId(null);
+            updateModeOptions({ gameTemplate: null });
+          } else {
+            clearComposerAfterSubmit({ clearAttachments: true, resetMode: true });
+          }
           followRef.current = true;
           gameScaffoldSent = true;
           const ok = await onSend(userVisiblePrompt, {
@@ -1606,8 +1621,8 @@ export function ConversationStream({
           }
           return;
         } catch (error) {
+          if (pendingGameText || gameScaffoldSent) restoreComposerDraft(draftSnapshot);
           if (gameScaffoldSent) {
-            restoreComposerDraft(draftSnapshot);
             if (createdGameId && deleteDraftOnSendFailure) {
               firstSendRef.current = null;
               void gameApi.delete(createdGameId).catch(() => {});
@@ -1627,6 +1642,7 @@ export function ConversationStream({
           // Fall back to prompt prefix when offline or local game service is unavailable.
         } finally {
           setScaffoldingGame(false);
+          if (pendingGameText) setPendingSubmission(null);
         }
       }
 
@@ -2209,24 +2225,28 @@ export function ConversationStream({
               }
             : null;
           const displayChat: SuperAgentChat | null = (() => {
-            if (!optimisticMessage) return chat;
+            if (!optimisticMessage || !pendingSubmission) return chat;
+            const turnActivity: SuperAgentChat['turnActivity'] = {
+              ...(pendingSubmission.preparingGame
+                ? { phase: 'tool', label: 'Creating game project…', activeToolName: 'openmotion_game_create' }
+                : { phase: 'connecting', label: chat
+                  ? agentLabelFor(chat.engine, selection.model !== 'default' ? selection.model : chat.model)
+                  : activeAgent?.label ?? selection.engine }),
+              startedAt: pendingSubmission.startedAt,
+              updatedAt: pendingSubmission.startedAt,
+            };
             if (!chat) {
               return {
-                id: pendingSubmission!.id,
-                title: pendingSubmission!.text.slice(0, 60) || t('New conversation'),
+                id: pendingSubmission.id,
+                title: pendingSubmission.text.slice(0, 60) || t('New conversation'),
                 ...(headerPresentation.intent ? { intent: headerPresentation.intent } : {}),
                 engine: selection.engine,
                 model: selection.model,
                 permissionMode,
-                createdAt: pendingSubmission!.startedAt,
-                updatedAt: pendingSubmission!.startedAt,
+                createdAt: pendingSubmission.startedAt,
+                updatedAt: pendingSubmission.startedAt,
                 state: 'running',
-                turnActivity: {
-                  phase: 'connecting',
-                  label: activeAgent?.label ?? selection.engine,
-                  startedAt: pendingSubmission!.startedAt,
-                  updatedAt: pendingSubmission!.startedAt,
-                },
+                turnActivity,
                 messages: [optimisticMessage],
                 artifacts: [],
                 approvals: [],
@@ -2238,12 +2258,7 @@ export function ConversationStream({
             return {
               ...chat,
               messages: [...chat.messages, optimisticMessage],
-              turnActivity: chat.turnActivity ?? {
-                phase: 'connecting',
-                label: agentLabelFor(chat.engine, selection.model !== 'default' ? selection.model : chat.model),
-                startedAt: pendingSubmission!.startedAt,
-                updatedAt: pendingSubmission!.startedAt,
-              },
+              turnActivity: chat.turnActivity ?? turnActivity,
             };
           })();
           return (

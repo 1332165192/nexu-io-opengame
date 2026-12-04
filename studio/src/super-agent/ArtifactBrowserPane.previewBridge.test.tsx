@@ -333,6 +333,11 @@ describe('SC-4 ArtifactBrowserPane cross-origin preview bridge hardening', () =>
     });
     await flush();
     expect(container.textContent).toContain('This game could not be loaded.');
+    const retry = container.querySelector<HTMLButtonElement>('[data-game-failed] button')!;
+    await act(async () => retry.click());
+    await flush();
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('/games/proj-game-a/preview-url')))
+      .toHaveLength(previewUrlCallsAfterReturn + 1);
   });
 
   it('redacts tokens across picked annotations, canvas screenshots, and preview-snapshot fallback cleanPath with revision metadata', async () => {

@@ -2,7 +2,7 @@ import { gamePublishPath, selectedGameRevision } from '../../../../shared/taptap
 import { gameAssetInstructions, gameGenreLabels, gameGenres, gameSettings, gameStyles, stripGameBriefPromptSuffixes } from '../../../../shared/game-contract';
 import type { CapabilityResourceRef } from '../../../../shared/capability-hub';
 import type { GameCard, GameGenre, GameSetting, GameStyle } from '../../../../shared/game-contract';
-import type { SuperAgentArtifact, SuperAgentContextTag, SuperAgentResourceAttachment } from '../../../../shared/super-agent';
+import type { SuperAgentArtifact, SuperAgentContextTag, SuperAgentResourceAttachment, SuperAgentToolEvent } from '../../../../shared/super-agent';
 import { coverUrl, gameTrialPath, genreLabels, settingLabels, styleLabels } from './gameCatalog';
 
 export function gamePlayPath(id: string): string {
@@ -311,13 +311,30 @@ const gameEditToolSteps: ReadonlyArray<[RegExp, number]> = [
   [/game_(?:capture_cover|set_status|publish)|present_artifact/, 3],
   [/game_(?:validate|playtest|simulate)/, 2],
   [/game_(?:write_files|update_meta)|assets_use|media_use/, 1],
-  [/game_(?:get|read_file)|read_workflow/, 0],
+  [/game_(?:get|read_file)/, 0],
 ];
 
-/**
- * The furthest edit step reached by the current turn, judged from its tool calls.
- * Returns 0 before the Agent touches the game so the first step reads as in progress.
- */
+const gameProgressByOperation: Readonly<Record<string, number>> = {
+  project_read: 0, file_read: 0, project_write: 1, file_write: 1, verify: 2, publish: 3, present: 3,
+};
+
+type GameProgressEvent = Pick<SuperAgentToolEvent, 'tool' | 'domain' | 'progressKey' | 'fileOp'> &
+  Partial<Pick<SuperAgentToolEvent, 'status'>>;
+
+function gameToolStep(event: GameProgressEvent): number {
+  if (event.status === 'failed') return -1;
+  if (event.domain === 'game' && event.progressKey) {
+    const step = gameProgressByOperation[event.progressKey.split(':')[0]];
+    if (typeof step === 'number') return step;
+  }
+  // Pilot reports native reads and writes with the path relative to the game workspace.
+  const file = event.fileOp;
+  if (file && !/^(?:[./]|skills\/)/.test(file.path) && /\.(?:[cm]?[jt]sx?|html?|css|json|png|webp|svg|glb|wav|mp3)$/i.test(file.path)) {
+    return file.action === 'read' ? 0 : 1;
+  }
+  return gameEditToolSteps.find(([pattern]) => pattern.test(event.tool))?.[1] ?? -1;
+}
+
 export type GameEditProgress = { step: number; gameIds: string[] };
 
 /**
@@ -325,7 +342,7 @@ export type GameEditProgress = { step: number; gameIds: string[] };
  * Returns null when the turn attached no game project, so no copy shows an edit strip.
  */
 export function gameEditProgress(
-  messages: ReadonlyArray<{ role: string; toolEvent?: { tool: string }; attachments?: ReadonlyArray<{ kind: string; id: string }> }>,
+  messages: ReadonlyArray<{ role: string; toolEvent?: GameProgressEvent; attachments?: ReadonlyArray<{ kind: string; id: string }> }>,
 ): GameEditProgress | null {
   let lastUser = -1;
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -336,14 +353,13 @@ export function gameEditProgress(
     .filter(attachment => attachment.kind === 'game-project')
     .map(attachment => attachment.id);
   if (gameIds.length === 0) return null;
-  let step = 0;
+  let step = -1;
   for (const message of messages.slice(lastUser + 1)) {
-    const tool = message.role === 'tool' ? message.toolEvent?.tool : undefined;
-    if (!tool) continue;
-    const match = gameEditToolSteps.find(([pattern]) => pattern.test(tool));
-    if (match) step = Math.max(step, match[1]);
+    const event = message.role === 'tool' ? message.toolEvent : undefined;
+    if (!event) continue;
+    step = Math.max(step, gameToolStep(event));
   }
-  return { step, gameIds };
+  return step >= 0 ? { step, gameIds } : null;
 }
 
 /** A remix copy already holds the source game's runnable files, so it can be played while the Agent edits it. */

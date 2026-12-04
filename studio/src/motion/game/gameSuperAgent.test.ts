@@ -264,7 +264,13 @@ describe('editing a playable remix copy', () => {
   it('reports the furthest edit step of the current turn, scoped to the games it attached', () => {
     expect(GAME_EDIT_STEPS).toHaveLength(4);
     const user = (...ids: string[]) => ({ role: 'user', attachments: ids.map(id => ({ kind: 'game-project', id })) });
-    expect(gameEditProgress([user('copy')])).toEqual({ step: 0, gameIds: ['copy'] });
+    expect(gameEditProgress([user('copy'), tool('list_skills'), tool('read_skill'), tool('bash')])).toBeNull();
+    expect(gameEditProgress([user('copy'), { role: 'tool', toolEvent: {
+      tool: 'opendesign_file_write', domain: 'game', progressKey: 'file_write:edit',
+    } }])).toEqual({ step: 1, gameIds: ['copy'] });
+    const nativeWrite = { tool: 'write', fileOp: { action: 'create' as const, path: 'src/util.js' } };
+    expect(gameEditProgress([user('copy'), { role: 'tool', toolEvent: { ...nativeWrite, status: 'failed' } }])).toBeNull();
+    expect(gameEditProgress([user('copy'), { role: 'tool', toolEvent: { ...nativeWrite, status: 'completed' } }])?.step).toBe(1);
     const earlierTurn = [user('copy'), tool('openmotion_game_capture_cover')];
     expect(gameEditProgress([...earlierTurn, user('copy'), tool('mcp__openmotion__openmotion_game_read_file')])?.step).toBe(0);
     expect(gameEditProgress([...earlierTurn, user('copy'), tool('openmotion_game_write_files')])?.step).toBe(1);
