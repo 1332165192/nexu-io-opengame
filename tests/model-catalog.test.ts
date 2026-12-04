@@ -5,8 +5,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { handler } from '../server.ts';
 import { mcpHttpFor } from '../gateway/mcp-http.ts';
-import { catalogDimension, searchModels } from '../gateway/model-catalog.ts';
+import { catalogDimension, resetModelCatalogCacheForTests, searchModels } from '../gateway/model-catalog.ts';
 import { superAgentConversations } from '../gateway/super-agent.ts';
+import { AssetLibrary } from '../gateway/asset-library.ts';
 import { pluginRoot } from '../hyperframes.ts';
 import { fixture } from './fixtures.ts';
 import { assetManageTool } from '../shared/capability-tools.ts';
@@ -91,7 +92,9 @@ test('model catalog shares scoped search, browsing and verified workspace downlo
     assert.equal(models[0].sourceUrl, source.url);
     assert.equal(models[0].license, 'CC0');
     const home = (await (await local(`${origin}/motion-api/model-catalog/search?q=%20`)).json()).models;
+    // Online home pages keep the live provider order and count verbatim; built-in kits are the offline fallback.
     assert.deepEqual(home.map((row: any) => row.title), ['plant', 'building', 'character', 'Chair']);
+    assert.ok(home.every((row: any) => row.provider !== 'opengame-kits'));
     assert.deepEqual((await call('search_models', 'read', { query: '' })).result.structuredContent.models, home);
     assert.deepEqual(searchQueries.sort(), ['building', 'character', 'plant', 'vehicle', 'wooden chair']);
     assert.equal((await call('browse_models', 'read', { conversationId: chat.id })).error.code, -32003);
@@ -302,4 +305,84 @@ test('direct GLBs verify provider metadata, enforce transfer limits and record o
   corrupt = true;
   await assert.rejects(chats.acquireModel(chat.id, id), /GLB header/);
   assert.deepEqual(await readdir(workspace), folders);
+}, false));
+
+test('built-in opengame-kits props browse offline, serve PNG previews, and acquire verified GLBs', t => fixture(async store => {
+  const server = createServer((req, res) => { void handler(req, res, store, { runtimeRoot: pluginRoot }); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const chats = superAgentConversations(store);
+  const local = globalThis.fetch;
+  let remoteCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.origin === origin) return local(input, init);
+    remoteCalls++;
+    throw new Error('Offline remote catalog');
+  });
+  try {
+    const kitsRes = await (await local(`${origin}/motion-api/model-catalog/search?q=opengame-kits`)).json();
+    assert.equal(kitsRes.models.length, 20);
+    assert.equal(remoteCalls, 0);
+    assert.ok(kitsRes.models.every((m: any) => m.provider === 'opengame-kits' && m.downloadable === true && m.license === 'Apache-2.0'));
+
+    // Offline resilience: keyword search still returns matching built-in kits when remote catalog fails.
+    const fighterRes = await (await local(`${origin}/motion-api/model-catalog/search?q=starfighter`)).json();
+    assert.equal(fighterRes.models[0].id, 'opengame-kits:vehicles/starfighter');
+    assert.equal(fighterRes.models[0].thumbnailUrl, '/motion-api/model-catalog/kit-preview/vehicles/starfighter.png');
+
+    // Offline resilience: an empty query falls back to the featured kits only when the remote catalog fails.
+    resetModelCatalogCacheForTests();
+    const offlineHome = await searchModels('');
+    assert.deepEqual(offlineHome.models.map(row => row.id).sort(), [
+      'opengame-kits:environment/treasure_chest',
+      'opengame-kits:towers/arcane_tower',
+      'opengame-kits:vehicles/starfighter',
+      'opengame-kits:weapons/runeblade',
+    ]);
+    assert.ok(offlineHome.models.every(row => row.provider === 'opengame-kits' && row.downloadable === true));
+
+    // Preview PNG route serves valid PNG bytes and rejects unknown/invalid entries.
+    const pngRes = await local(`${origin}${fighterRes.models[0].thumbnailUrl}`);
+    assert.equal(pngRes.status, 200);
+    assert.equal(pngRes.headers.get('content-type'), 'image/png');
+    const pngBytes = Buffer.from(await pngRes.arrayBuffer());
+    assert.deepEqual(pngBytes.subarray(0, 4), Buffer.from([137, 80, 78, 71]));
+    assert.equal((await local(`${origin}/motion-api/model-catalog/kit-preview/vehicles/nonexistent.png`)).status, 404);
+
+    // Acquiring a built-in kit writes a verified GLB, semantic provenance, AND registers a publish-safe AssetLibrary mediaUrl.
+    const chat = await chats.create();
+    const acquired: any = await chats.acquireModel(chat.id, 'opengame-kits:towers/arcane_tower');
+    const { artifact } = acquired;
+    assert.equal(artifact.kind, 'workspace-file');
+    assert.match(artifact.filePath!, /arcane_tower\.glb$/);
+    assert.ok(acquired.assetId && acquired.versionId);
+    assert.equal(acquired.mediaUrl, `/motion-api/assets/${acquired.assetId}/versions/${acquired.versionId}/file`);
+    assert.ok(Array.isArray(acquired.semanticSlots) && acquired.semanticSlots.includes('primary'));
+    assert.ok(Array.isArray(acquired.movableNodes) && acquired.movableNodes.includes('crystal'));
+    // Re-acquiring is idempotent and restores a trashed AssetLibrary entry so publish bundling still succeeds.
+    const library = new AssetLibrary(store);
+    await library.update(acquired.assetId, { trashed: true });
+    const second: any = await chats.acquireModel(chat.id, 'opengame-kits:towers/arcane_tower');
+    assert.equal(second.assetId, acquired.assetId);
+    assert.equal(second.mediaUrl, acquired.mediaUrl);
+    assert.equal((await library.get(acquired.assetId)).trashedAt, undefined);
+    // The publish-safe library URL serves the verified GLB directly over HTTP.
+    const mediaRes = await local(`${origin}${acquired.mediaUrl}`);
+    assert.equal(mediaRes.status, 200);
+    const mediaBytes = Buffer.from(await mediaRes.arrayBuffer());
+    assert.equal(mediaBytes.toString('ascii', 0, 4), 'glTF');
+    const workspace = path.join(store.directory, 'super-agent', 'work', chat.id);
+    const glbBytes = await readFile(path.join(workspace, artifact.filePath!));
+    assert.equal(glbBytes.toString('ascii', 0, 4), 'glTF');
+    const provenance = JSON.parse(await readFile(path.join(workspace, path.dirname(artifact.filePath!), 'provenance.json'), 'utf8'));
+    assert.equal(provenance.provider, 'opengame-kits');
+    assert.equal(provenance.license.name, 'Apache-2.0');
+    assert.equal(provenance.license.attributionRequired, true);
+    assert.equal(provenance.license.url, 'https://www.apache.org/licenses/LICENSE-2.0');
+    assert.ok(provenance.semanticSlots.includes('primary'));
+    assert.ok(provenance.movableNodes.includes('crystal'));
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 }, false));

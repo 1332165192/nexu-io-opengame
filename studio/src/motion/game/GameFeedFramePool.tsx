@@ -50,6 +50,7 @@ export interface GameFeedFramePoolProps {
   reloadEpochById: Record<string, number>;
   viewportOverride?: 'desktop' | 'tablet' | 'mobile';
   activeIframeRef: MutableRefObject<HTMLIFrameElement | null>;
+  bridgeToken?: string;
   onActiveFrameLoad?: () => void;
   onNext?: () => void;
   onActiveBackgroundLoadingChange?: (loading: boolean) => void;
@@ -70,11 +71,12 @@ function canPrewarmGame(game: GameCard | null | undefined): game is GameCard {
   return Boolean(game.id && game.playUrl);
 }
 
-function buildSlotRawUrl(game: GameCard, reloadEpoch: number, startMuted: boolean): string {
+function buildSlotRawUrl(game: GameCard, reloadEpoch: number, startMuted: boolean, bridgeToken?: string): string {
   if (game.external?.url) return game.external.url;
   const rev = encodeURIComponent(game.updatedAt || String(reloadEpoch));
   const mutedParam = startMuted ? '&audioStartMuted=1' : '';
-  return `/motion-api/games/${encodeURIComponent(game.id)}/play/index.html?rev=${rev}&r=${reloadEpoch}&gameStartup=1&omViewportGuard=1&audioBridge=1${mutedParam}`;
+  const bridgeParam = bridgeToken ? `&omBridge=${encodeURIComponent(bridgeToken)}` : '';
+  return `/motion-api/games/${encodeURIComponent(game.id)}/play/index.html?rev=${rev}&r=${reloadEpoch}&gameStartup=1&omViewportGuard=1&audioBridge=1${mutedParam}${bridgeParam}`;
 }
 
 function resolveSlotOrientation(
@@ -220,6 +222,7 @@ interface GameFeedWarmSlotProps {
   reloadEpoch: number;
   viewportOverride?: 'desktop' | 'tablet' | 'mobile';
   activeIframeRef: MutableRefObject<HTMLIFrameElement | null>;
+  bridgeToken?: string;
   onActiveFrameLoad?: () => void;
   onReadyChange?: (gameId: string, ready: boolean) => void;
   onLoadedChange?: (gameId: string, loaded: boolean) => void;
@@ -237,6 +240,7 @@ function GameFeedWarmSlot({
   reloadEpoch,
   viewportOverride,
   activeIframeRef,
+  bridgeToken,
   onActiveFrameLoad,
   onReadyChange,
   onLoadedChange,
@@ -250,11 +254,13 @@ function GameFeedWarmSlot({
   const [retrySeq, setRetrySeq] = useState(0);
   const startMutedRef = useRef(!isActive);
   const wasActiveRef = useRef(isActive);
+  const onActiveFrameLoadRef = useRef(onActiveFrameLoad);
+  onActiveFrameLoadRef.current = onActiveFrameLoad;
 
   const effectiveReloadEpoch = reloadEpoch + retrySeq;
   const rawUrl = useMemo(
-    () => buildSlotRawUrl(game, effectiveReloadEpoch, startMutedRef.current),
-    [effectiveReloadEpoch, game],
+    () => buildSlotRawUrl(game, effectiveReloadEpoch, startMutedRef.current, bridgeToken),
+    [bridgeToken, effectiveReloadEpoch, game],
   );
 
   const isLocalServiceGame = !game.external;
@@ -507,7 +513,7 @@ function GameFeedWarmSlot({
     const frame = iframeRef.current;
     if (!frame || !sourceReady || !hasSource) return;
     const onNativeError = () => {
-      setStartup({ frame: frameIdentity, state: 'failed' });
+      setStartup(prev => (prev?.frame === frameIdentity && prev.state === 'ready' ? prev : { frame: frameIdentity, state: 'failed' }));
     };
     frame.addEventListener('error', onNativeError);
     return () => frame.removeEventListener('error', onNativeError);
@@ -564,6 +570,7 @@ function GameFeedWarmSlot({
     postGameAudioState(iframeRef.current, audioPref);
     if (!wasActiveRef.current) {
       wasActiveRef.current = true;
+      onActiveFrameLoadRef.current?.();
       const frame = iframeRef.current;
       if (frame) {
         frame.focus({ preventScroll: true });
@@ -666,7 +673,7 @@ function GameFeedWarmSlot({
           }}
           onError={() => {
             if (!sourceReady || !hasSource) return;
-            setStartup({ frame: frameIdentity, state: 'failed' });
+            setStartup(prev => (prev?.frame === frameIdentity && prev.state === 'ready' ? prev : { frame: frameIdentity, state: 'failed' }));
           }}
         />
       </div>
@@ -798,6 +805,7 @@ export function GameFeedFramePool({
   reloadEpochById,
   viewportOverride,
   activeIframeRef,
+  bridgeToken,
   onActiveFrameLoad,
   onNext,
   onActiveBackgroundLoadingChange,
@@ -966,6 +974,7 @@ export function GameFeedFramePool({
           reloadEpoch={reloadEpochById[slot.game.id] ?? 0}
           viewportOverride={viewportOverride}
           activeIframeRef={activeIframeRef}
+          bridgeToken={bridgeToken}
           onActiveFrameLoad={slot.role === 'active' ? onActiveFrameLoad : undefined}
           onReadyChange={handleReadyChange}
           onLoadedChange={handleLoadedChange}

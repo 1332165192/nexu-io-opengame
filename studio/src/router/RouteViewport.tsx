@@ -8,7 +8,7 @@ import { OpenDesignLoadingMark } from '../components/ui/OpenDesignLoadingMark';
 import { useI18n } from '../i18n/I18n';
 import type { AssetDraft } from '../motion/AssetComposer';
 import type { LibraryAssetTab } from '../motion/AssetsPage';
-import { mediaEditorDestination, motionStudio, type StudioDestination } from '../motion/creativeStudios';
+import { mediaEditorDestination, motionStudio, type StudioDestination } from '../motion/studioDestinations';
 import { reportCreativeClick } from '../motion/exploreTracking';
 import type { McpClient } from '../motion/mcpClients';
 import type { McpEntry } from '../motion/pageTracking';
@@ -16,6 +16,7 @@ import { SettingsSurfaceBoundary } from '../motion/SettingsSurfaceBoundary';
 import type { SkillParameters } from '../motion/skillCatalog';
 import type { SoundTabId } from '../motion/soundTabs';
 import { reportBlackFridayEntry } from '../motion/templateLibraryTracking';
+import { useCheckoutReturnRefresh } from '../motion/entitlementAttribution';
 import { WorkspaceBreadcrumb } from '../motion/WorkspaceBreadcrumb';
 import type { WorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import type { ExploreFilters, SettingsSection, WorkspacePage, WorkspacePagePatch } from '../motion/workspacePageRouting';
@@ -151,6 +152,9 @@ export function RouteViewport({
 }: RouteViewportProps) {
   const { t, locale } = useI18n();
   const isZh = locale.toLowerCase().startsWith('zh');
+  // The Explore hero sits inside the `<Activity mode="hidden">` keep-alive boundary, so this viewport (mounted
+  // across route switches) owns its checkout-return listener and stays reachable after the user leaves Explore.
+  const markHeroCheckoutReturn = useCheckoutReturnRefresh('explore', 'explore_bf_hero');
   const [externalGameRemixSeed, setExternalGameRemixSeed] = useState<{ id: number; game: GameCard } | null>(null);
   const [externalSelectionSeed, setExternalSelectionSeed] = useState<{
     id: number;
@@ -230,6 +234,7 @@ export function RouteViewport({
         <RouteSurface>
           <LazyExploreStudios
             campaign={exploreCampaign}
+            onMarkHeroCheckoutReturn={markHeroCheckoutReturn}
             initialTemplateCollection={page.templateCollection}
             onModel={openModelFromPage}
             onModelHub={openModelHub}
@@ -259,7 +264,7 @@ export function RouteViewport({
             }}
             filters={lastExplore}
             onChooseStudio={studio => chooseStudio(studio, undefined, true)}
-            active={page.explore && !connectionsOpen}
+            active={page.explore && !templatesPage && !connectionsOpen}
             onNavigate={openStudioFromPage}
             onSkill={openSkill}
           />
@@ -567,6 +572,8 @@ export function RouteViewport({
             requestedDesignModule={gameStudioActive ? null : (page.superAgentDesignModule ?? null)}
             requestedGameId={gameStudioActive ? (page.gameId ?? null) : null}
             browseGameTemplates={gameStudioActive && page.gameTemplates}
+            isGameStudioRoute={gameStudioActive}
+            pricingInWorkspaceHeader={gameStudioActive && !hostChrome}
             onBack={gameStudioActive ? returnFromGameStudio : undefined}
             onChangeRequestedMode={mode => {
               navigatePage(
@@ -600,7 +607,6 @@ export function RouteViewport({
             }
             onOpenDesignProject={id => navigatePage({ designScene: 'projects', designProject: id, templates: false })}
             onOpenMotionProject={id => { void openMotionProject(id); }}
-            onOpenModelHub={openModelHub}
             externalGameRemixSeed={externalGameRemixSeed}
             externalSelectionSeed={externalSelectionSeed}
             onOpenAsset={(assetId, assetVersion) => navigatePage(

@@ -7,12 +7,13 @@
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import React, { act } from "react";
+import React, { act, createRef } from "react";
 import { compile } from "tailwindcss";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { buttonBase, buttonClasses, buttonSizes, buttonVariants, Button, type ButtonSize, type ButtonVariant } from "open-design-ui/button";
 import { IconButton } from "open-design-ui/icon-button";
 import { cn } from "./cn";
+import { Menu, MenuItem } from "./Menu";
 import { Tab, Tabs, TabsList } from "./Tabs";
 import { cleanupMounted, mountHost } from "./mountHost.testHelpers";
 import { isTypingTarget } from "../../utils/typingTarget";
@@ -288,5 +289,65 @@ describe("children layout", () => {
       "SPAN",
       "KBD",
     ]);
+  });
+});
+
+describe("React 19 ref forwarding and data-slot contracts", () => {
+  it("forwards object and callback refs directly on Button and IconButton", () => {
+    const buttonRef = createRef<HTMLButtonElement>();
+    let iconNode: HTMLButtonElement | null = null;
+    const host = mountHost(
+      <>
+        <Button ref={buttonRef}>Export</Button>
+        <IconButton
+          ref={(node) => {
+            iconNode = node;
+          }}
+          aria-label="More"
+          icon={<svg />}
+        />
+      </>,
+    );
+
+    const buttons = host.querySelectorAll("button");
+    expect(buttonRef.current).toBe(buttons[0]);
+    expect(iconNode).toBe(buttons[1]);
+  });
+
+  it("emits default data-slot hooks and allows caller overrides without clobbering data-odui-component", () => {
+    const host = mountHost(
+      <>
+        <Button>Default</Button>
+        <Button data-slot="0">Card slot</Button>
+        <IconButton aria-label="Close" icon={<svg />} />
+        <IconButton aria-label="Custom" data-slot="custom-icon" icon={<svg />} />
+      </>,
+    );
+
+    const buttons = host.querySelectorAll("button");
+    expect(buttons[0]?.getAttribute("data-slot")).toBe("button");
+    expect(buttons[0]?.getAttribute("data-odui-component")).toBe("button");
+    expect(buttons[1]?.getAttribute("data-slot")).toBe("0");
+    expect(buttons[1]?.getAttribute("data-odui-component")).toBe("button");
+    expect(buttons[2]?.getAttribute("data-slot")).toBe("icon-button");
+    expect(buttons[2]?.getAttribute("data-odui-component")).toBe("icon-button");
+    expect(buttons[3]?.getAttribute("data-slot")).toBe("custom-icon");
+    expect(buttons[3]?.getAttribute("data-odui-component")).toBe("icon-button");
+  });
+
+  it("works as a Base UI Menu trigger via render prop without forwardRef", async () => {
+    const host = mountHost(
+      <Menu trigger={<Button>Actions</Button>} aria-label="Actions">
+        <MenuItem>Rename</MenuItem>
+      </Menu>,
+    );
+
+    const trigger = host.querySelector<HTMLButtonElement>('button[data-slot="button"]')!;
+    act(() => trigger.click());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain("Rename");
   });
 });

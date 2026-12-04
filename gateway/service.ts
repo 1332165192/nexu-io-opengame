@@ -10,7 +10,7 @@ import { detectAgents, generateCodexImage } from './agents.ts';
 import { downloadMedia, mediaType, publicProviderFetch, ProviderError, retryRead, withErrorMeta, type Fetcher } from './network.ts';
 import { providerAdapters, waveSpeedModels } from './providers.ts';
 import { cloudModels, productionApi } from './opendesign.ts';
-import { sortModelsWithinProviders } from '../shared/opendesign-models.ts';
+import { defaultGatewayProviderRank, sortModelsWithinProviders } from '../shared/opendesign-models.ts';
 import { ProviderConnections, canAutoRouteCodex, type GatewayConfig } from './connections.ts';
 import { isGatewayProvider, isMediaProvider, registeredProvider } from '../shared/provider-registry.ts';
 import { compatibleProvider } from './compatible.ts';
@@ -18,7 +18,13 @@ import { OpenDesignAccount } from './account.ts';
 import { renameWithWinRetry, retryBusyFs } from '../shared/fs-retry.ts';
 import { accountMediaState } from './account-media.ts';
 import { AssetLibrary } from './asset-library.ts';
-import { DEFAULT_MEDIA_RUNTIME_WAIT_MS, requireLibraryMediaRuntime } from './asset-probe.ts';
+import { paidGenerationForbiddenError, readWorkspacePaidGenerationPolicy } from './settings-storage.ts';
+import {
+  checkPreQueueMediaRuntime,
+  DEFAULT_MEDIA_RUNTIME_WAIT_MS,
+  modalityRequiresMediaRuntime,
+  requireLibraryMediaRuntime,
+} from './asset-probe.ts';
 import { assertOpenDesignMediaRequestParameters, generationOptions, resolveGenerationParameters, validateGenerationOptions } from '../shared/generation-options.ts';
 import { loadRegistry, toOpenMotionGenerationOptions } from '../packages/multimodal-models/src/query.ts';
 import { audioAssetTitle, classifyAudioKind } from '../shared/audio-kind.ts';
@@ -28,6 +34,7 @@ import {
   OPEN_DESIGN_MAX_SOURCE_REFERENCE_BYTES,
 } from '../shared/asset-limits.ts';
 import { OPEN_DESIGN_SOURCE_LIMIT_MESSAGE } from './reference-upload.ts';
+import { ensureTransparentBackgroundFallback } from './transparent-background-fallback.ts';
 import { rankSearchResults } from '../shared/fuzzy-search.ts';
 import { type HostContext } from '../tracking/host.ts';
 import {
@@ -75,6 +82,7 @@ type SubmitTrackingOptions = { entrySurface?: MediaGenerationEntrySurface };
 type CancelTrackingOptions = { source?: MediaGenerationCancelSource };
 type ResultTelemetry = LiveTimings & {
   cause?: unknown;
+  structuredErrorCode?: string;
   failurePhase?: MediaGenerationFailurePhase;
   phaseBeforeCancel?: MediaGenerationCancelPhase;
   lastActivePhase?: MediaGenerationCancelPhase;
@@ -88,6 +96,40 @@ type ResultTelemetry = LiveTimings & {
 /** Queued input-image snapshot; the first keeps its historical name for older jobs. */
 const referenceFile = (index: number, mimeType: string) => (index ? `reference-${index}.` : 'reference.') + (mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1]);
 
+/** Modality-specific generation timeouts replacing the legacy flat 15m/30m cap. */
+export const DEFAULT_MODALITY_TIMEOUT_MS: Readonly<Record<string, number>> = {
+  image: 3 * 60_000,
+  audio: 2.5 * 60_000,
+  '3d': 12 * 60_000,
+  mesh: 12 * 60_000,
+  model3d: 12 * 60_000,
+  world: 12 * 60_000,
+  video: 20 * 60_000,
+};
+
+export function resolveModalityTimeoutMs(
+  modalityKind: string,
+  overrides?: { modalityTimeoutsMs?: Partial<Record<string, number>>; jobTimeoutMs?: number },
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const key = String(modalityKind || '').trim().toLowerCase();
+  const explicitOverride = overrides?.modalityTimeoutsMs?.[key];
+  if (typeof explicitOverride === 'number' && Number.isFinite(explicitOverride) && explicitOverride > 0) {
+    return Math.floor(explicitOverride);
+  }
+  if (typeof overrides?.jobTimeoutMs === 'number' && Number.isFinite(overrides.jobTimeoutMs) && overrides.jobTimeoutMs > 0) {
+    return Math.floor(overrides.jobTimeoutMs);
+  }
+  const envKey = key === '3d' || key === 'mesh' || key === 'model3d' || key === 'world'
+    ? 'OPENMOTION_GENERATION_TIMEOUT_3D_MS'
+    : `OPENMOTION_GENERATION_TIMEOUT_${key.toUpperCase()}_MS`;
+  const envSpecific = Number(env[envKey]);
+  if (Number.isFinite(envSpecific) && envSpecific > 0) return Math.floor(envSpecific);
+  const envGlobal = Number(env.OPENMOTION_GENERATION_TIMEOUT_MS);
+  if (Number.isFinite(envGlobal) && envGlobal > 0) return Math.floor(envGlobal);
+  return DEFAULT_MODALITY_TIMEOUT_MS[key] ?? DEFAULT_MODALITY_TIMEOUT_MS.image;
+}
+
 type Options = {
   tracking?: OmTracking; fetcher?: Fetcher; detect?: () => Promise<Agent[]>;
   codex?: typeof generateCodexImage; download?: typeof downloadMedia;
@@ -98,6 +140,8 @@ type Options = {
   agentProbeGraceMs?: number; agentNegativeCacheTtlMs?: number;
   cloudCatalogTtlMs?: number; mediaRuntimeWaitMs?: number;
   codexCircuitCooldownMs?: number;
+  modalityTimeoutsMs?: Partial<Record<string, number>>;
+  jobTimeoutMs?: number;
 };
 // 4 keeps OpenDesign Cloud/account batches 2x faster than the previous cap of 2 while staying below Cloud's 5-concurrent per-tier limit.
 // Other providers (local Codex CLI and BYOK APIs without verified higher concurrency limits) remain capped at 2.
@@ -122,6 +166,8 @@ const DEFAULT_AGENT_NEGATIVE_CACHE_TTL_MS = 3_000;
 const CODEX_PRECHECK_NEGATIVE_COOLDOWN_MS = 2_000;
 const DEFAULT_AGENT_PROBE_GRACE_MS = 120_000;
 const DEFAULT_CLOUD_CATALOG_TTL_MS = 5 * 60_000;
+/** Bump whenever parsed Cloud media model fields change so upgraded installs refresh stale caches once automatically. */
+const CLOUD_CATALOG_SCHEMA_VERSION = 2;
 const CLOUD_MISS_RECHECK_COOLDOWN_MS = 30_000;
 const DEFAULT_CODEX_CIRCUIT_COOLDOWN_MS = 10 * 60_000;
 const CODEX_CIRCUIT_IMMEDIATE_TRIP_CODES = new Set<string>([
@@ -225,12 +271,45 @@ export async function installProjectOutputFile(
   target: string,
   expected: { bytes: number; sha256: string },
   linkFn: typeof link = link,
+  fsOps: {
+    lstat?: typeof lstat;
+    open?: typeof open;
+    noFollowFlag?: number;
+  } = {},
 ) {
+  const lstatFn = fsOps.lstat ?? lstat;
+  const openFn = fsOps.open ?? open;
+  const noFollowFlag = fsOps.noFollowFlag ?? (constants.O_NOFOLLOW ?? 0);
+  const nonBlockFlag = constants.O_NONBLOCK ?? 0;
+
   const verifyExistingTarget = async () => {
-    const existing = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const before = await lstatFn(target, { bigint: true });
+    if (before.isSymbolicLink() || !before.isFile()) {
+      throw Object.assign(
+        new Error('Project output is a symbolic link or non-regular file; refusing to accept it'),
+        { code: 'ELOOP' },
+      );
+    }
+    const existing = await openFn(target, constants.O_RDONLY | noFollowFlag | nonBlockFlag);
     try {
-      const info = await existing.stat();
-      if (!info.isFile() || info.size !== expected.bytes || hash(await existing.readFile()) !== expected.sha256) {
+      const opened = await existing.stat({ bigint: true });
+      const after = await lstatFn(target, { bigint: true });
+      if (after.isSymbolicLink() || !after.isFile()) {
+        throw Object.assign(
+          new Error('Project output is a symbolic link or non-regular file; refusing to accept it'),
+          { code: 'ELOOP' },
+        );
+      }
+      if (
+        !opened.isFile()
+        || before.dev !== opened.dev
+        || before.ino !== opened.ino
+        || after.dev !== opened.dev
+        || after.ino !== opened.ino
+      ) {
+        throw new Error('Project output changed during verification; refusing to accept it');
+      }
+      if (opened.size !== BigInt(expected.bytes) || hash(await existing.readFile()) !== expected.sha256) {
         throw new Error('Project output changed; refusing to overwrite it');
       }
     } finally {
@@ -240,7 +319,7 @@ export async function installProjectOutputFile(
   const writeExclusiveNoLink = async () => {
     let handle: Awaited<ReturnType<typeof open>> | undefined;
     try {
-      handle = await open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o666);
+      handle = await openFn(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollowFlag, 0o666);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
         await verifyExistingTarget();
@@ -326,10 +405,28 @@ export class ModelGateway {
   private ticking = false;
   private closed = false;
   private closing = new AbortController();
+  private jobUpdateListeners = new Set<(job: GenerationJob) => void>();
   constructor(store: WorkspaceStore, options: Options = {}) {
     this.store = store; this.options = options; this.root = path.join(store.directory, 'model-gateway');
     this.connections = new ProviderConnections(store, options.fetcher ?? publicProviderFetch);
     this.account = new OpenDesignAccount(store.directory);
+  }
+  subscribeJobUpdates(listener: (job: GenerationJob) => void): () => void {
+    this.jobUpdateListeners.add(listener);
+    return () => {
+      this.jobUpdateListeners.delete(listener);
+    };
+  }
+  private notifyJobUpdate(job: GenerationJob) {
+    if (!this.jobUpdateListeners.size) return;
+    const snapshot = structuredClone(job);
+    for (const listener of this.jobUpdateListeners) {
+      try {
+        listener(snapshot);
+      } catch {
+        // Job update listeners are best-effort observers and must never affect persistence.
+      }
+    }
   }
   private maxQueueDepth(): number {
     const configured = this.options.maxQueueDepth;
@@ -694,11 +791,12 @@ export class ModelGateway {
       ? configured
       : DEFAULT_CLOUD_CATALOG_TTL_MS;
   }
-  private async readCloudCatalogFile(): Promise<{ identity?: string; models?: Model[]; fetchedAt?: number }> {
-    return readJson<{ identity?: string; models?: Model[]; fetchedAt?: number }>(path.join(this.root, 'cloud-catalog.json'), {});
+  private async readCloudCatalogFile(): Promise<{ identity?: string; models?: Model[]; fetchedAt?: number; schemaVersion?: number }> {
+    return readJson<{ identity?: string; models?: Model[]; fetchedAt?: number; schemaVersion?: number }>(path.join(this.root, 'cloud-catalog.json'), {});
   }
-  private isCloudCatalogFresh(cached: { identity?: string; models?: Model[]; fetchedAt?: number }, identity: string, now = Date.now()): boolean {
+  private isCloudCatalogFresh(cached: { identity?: string; models?: Model[]; fetchedAt?: number; schemaVersion?: number }, identity: string, now = Date.now()): boolean {
     return cached.identity === identity
+      && cached.schemaVersion === CLOUD_CATALOG_SCHEMA_VERSION
       && Array.isArray(cached.models)
       && typeof cached.fetchedAt === 'number'
       && Number.isFinite(cached.fetchedAt)
@@ -726,6 +824,7 @@ export class ModelGateway {
       if (filtered.length !== cached.models.length) this.catalogRevision++;
       await atomic(path.join(this.root, 'cloud-catalog.json'), {
         identity: expectedIdentity,
+        schemaVersion: CLOUD_CATALOG_SCHEMA_VERSION,
         models: filtered,
         fetchedAt: 0,
       });
@@ -759,7 +858,12 @@ export class ModelGateway {
           if (this.closed || this.cloudCatalogVersion !== startVersion || latestContext.identity !== context.identity) return;
           const prev = await this.readCloudCatalogFile();
           const changed = prev.identity !== context.identity || !Array.isArray(prev.models) || JSON.stringify(prev.models) !== JSON.stringify(models);
-          await atomic(path.join(this.root, 'cloud-catalog.json'), { identity: context.identity, models, fetchedAt: Date.now() });
+          await atomic(path.join(this.root, 'cloud-catalog.json'), {
+            identity: context.identity,
+            schemaVersion: CLOUD_CATALOG_SCHEMA_VERSION,
+            models,
+            fetchedAt: Date.now(),
+          });
           if (changed) this.catalogRevision++;
           this.cloudFailure = undefined;
         });
@@ -851,9 +955,12 @@ export class ModelGateway {
         ...(live ? {
           modality: live.modality,
           mode: live.mode,
+          ...(live.audioKind ? { audioKind: live.audioKind } : {}),
           supportsImageReference: live.supportsImageReference,
           maxInputImages: live.maxInputImages,
           nativeOptions: live.nativeOptions,
+          ...(live.limits ? { limits: live.limits } : {}),
+          ...(live.schemaVoices?.length ? { schemaVoices: live.schemaVoices } : {}),
           ...(live.description ? { description: live.description } : {}),
           ...(live.recommendedCapabilities?.length ? { recommendedCapabilities: live.recommendedCapabilities } : {}),
         } : {}),
@@ -987,11 +1094,27 @@ export class ModelGateway {
       ...(entitledAccountModelIds.length ? { entitledModelIds: entitledAccountModelIds } : {}),
     });
     const autoCodexAllowed = canAutoRouteCodex(config, options.host);
+    const entitledAccountModelSet = new Set(entitledAccountModelIds);
+    const defaultImageRank = (model: Model) => {
+      if (model.provider === 'account') {
+        const confirmed = effectiveAccountMedia.mediaEntitlement === 'included'
+          || entitledAccountModelSet.has(model.id);
+        return confirmed ? defaultGatewayProviderRank('account') : 3;
+      }
+      return defaultGatewayProviderRank(model.provider);
+    };
     const capabilities = modalities.map(kind => {
       const runnable = sortModelsWithinProviders(
         models.filter(model => model.modality === kind && isModelRunnableOnProvider(model, providers)),
       );
-      const autoSelectable = autoCodexAllowed ? runnable : runnable.filter(model => model.provider !== 'codex');
+      const baseAutoSelectable = autoCodexAllowed
+        ? runnable
+        : runnable.filter(model => model.provider !== 'codex');
+      const autoSelectable = kind === 'image'
+        ? [...baseAutoSelectable].sort(
+          (a, b) => defaultImageRank(a) - defaultImageRank(b),
+        )
+        : baseAutoSelectable;
       const routed = config.routes[kind];
       const staleOpenDesignProvider = routed?.startsWith('account:')
         ? 'account'
@@ -1034,7 +1157,10 @@ export class ModelGateway {
     const jobs = await Promise.all(names.filter(name => uuid(name.slice(0, -5)) && name.endsWith('.json')).map(name => this.getJob(name.slice(0, -5))));
     return jobs.filter(job => !projectId || job.projectId === projectId).sort((a, b) => b.createdAt - a.createdAt);
   }
-  private saveJob(job: GenerationJob) { return atomic(path.join(this.root, 'jobs', job.id + '.json'), job); }
+  private async saveJob(job: GenerationJob) {
+    await atomic(path.join(this.root, 'jobs', job.id + '.json'), job);
+    this.notifyJobUpdate(job);
+  }
   private async saveResult(job: GenerationJob, details: ResultTelemetry = {}) {
     if (job.state === 'queued' || job.state === 'running') throw new Error('Expected a terminal generation job');
     const attemptStart = job.startedAt ?? job.attemptCreatedAt ?? job.createdAt;
@@ -1065,7 +1191,8 @@ export class ModelGateway {
     const previousFailurePhase = details.previousFailurePhase ?? (job.attemptKind && job.attemptKind !== 'initial' ? job.lastFailurePhase : undefined);
     if (errorCode) job.lastErrorCode = errorCode;
     if (failurePhase) job.lastFailurePhase = failurePhase;
-    if (job.state === 'failed' && errorCode) job.errorCode = errorCode;
+    const exposedErrorCode = details.structuredErrorCode ?? errorCode;
+    if (job.state === 'failed' && exposedErrorCode) job.errorCode = exposedErrorCode;
     else delete job.errorCode;
     await this.saveJob(job);
     const totalOutputBytes = details.totalOutputBytes !== undefined
@@ -1225,6 +1352,7 @@ export class ModelGateway {
       hasIdempotencyKey,
     }, validHost);
     let resolvedModel: Model | undefined;
+    let resolvedCloudOrigin: string | undefined;
     let resolvedAccountPlan: MediaGenerationAccountPlan | undefined;
     let rejection: { reason: MediaGenerationRejectionReason; category: MediaGenerationRejectionCategory } | undefined;
     const failSubmit = (
@@ -1254,6 +1382,7 @@ export class ModelGateway {
         cloudCtx: await this.cloudContext(),
         preCompatible: await this.connections.configuredSnapshots(),
       }));
+      resolvedCloudOrigin = cloudCtx.baseUrl;
       const cloudIdentity = cloudCtx.identity;
       const gatewayConfig = await this.config();
       const configuredRoute = input.model === undefined ? gatewayConfig.routes[input.modality] : undefined;
@@ -1303,7 +1432,16 @@ export class ModelGateway {
       if (input.mode && input.mode !== `text-to-${input.modality}` && !(input.modality === 'audio' && input.mode === 'text-to-speech')) failSubmit('INVALID_MODE', 'client_validation', 'Generation mode does not match modality');
       // Account and Cloud catalogues select distinct operations for speech and other audio.
       if (model && ['account', 'opendesign'].includes(model.provider) && input.mode && input.mode !== model.mode) failSubmit('INVALID_MODE', 'client_validation', `Generation mode does not match the selected ${model.provider === 'account' ? 'account' : 'Cloud'} model`);
-      if (model && input.mode) { model = { ...model, mode: input.mode }; resolvedModel = model; }
+      if (model && input.mode) {
+        const nextAudioKind = input.mode === 'text-to-speech'
+          ? 'speech' as const
+          : input.mode === 'text-to-audio' && model.audioKind === 'speech'
+            ? undefined
+            : model.audioKind;
+        model = { ...model, mode: input.mode, ...(nextAudioKind ? { audioKind: nextAudioKind } : { audioKind: undefined }) };
+        if (!nextAudioKind) delete model.audioKind;
+        resolvedModel = model;
+      }
       const projectId = input.library ? undefined : input.projectId ?? this.store.projectCatalog().activeId;
       const requestHash = this.requestHashFor(input, projectId, params);
       const compatibleModel = model && model.provider !== 'account' && !isGatewayProvider(model.provider) ? model : undefined;
@@ -1311,6 +1449,19 @@ export class ModelGateway {
       const compatibleOrigin = preCompatState?.baseUrl;
       const compatibleRevision = preCompatState?.revision;
       const compatibleKeyHash = preCompatState?.keyHash;
+      const preProviderAvailable = Boolean(model && status.providers.find(p => p.id === model.provider)?.available);
+      const workspacePaidPolicy = await readWorkspacePaidGenerationPolicy(this.store.directory);
+      if (modalityRequiresMediaRuntime(input.modality) && preProviderAvailable && workspacePaidPolicy !== 'forbid') {
+        const replayHit = await this.findExactReplay(input);
+        if (!replayHit) {
+          try {
+            await checkPreQueueMediaRuntime();
+          } catch (error) {
+            rejection = classifyRejectionError(error);
+            throw error;
+          }
+        }
+      }
       return await this.store.lock(async () => {
         if (!input.library) {
           if (!this.store.projectCatalog().projects.some(p => p.id === projectId)) failSubmit('PROJECT_NOT_FOUND', 'project_missing', 'Project not found');
@@ -1359,6 +1510,10 @@ export class ModelGateway {
             existingJobState: previous.state,
           }, validHost);
           return previous;
+        }
+        if (workspacePaidPolicy === 'forbid') {
+          rejection = { reason: 'PAID_GENERATION_FORBIDDEN', category: 'commercial_gate' };
+          throw paidGenerationForbiddenError();
         }
         const providerState = model ? status.providers.find(p => p.id === model.provider) : undefined;
         // Re-check live Codex circuit state inside store.lock so a submit that read an older
@@ -1456,8 +1611,19 @@ export class ModelGateway {
         // Video sends only a first frame; the project-direct referenceAsset route stays image-only as before.
         const referenceLimit = input.referenceAsset && input.modality !== 'image' ? 0 : modelReferenceLimit(model);
         if (referenceCount && model.provider === 'opendesign' && model.modality === 'image' && model.supportsImageReference === undefined) failSubmit('REFERENCE_UNSUPPORTED', 'reference_invalid', 'Image editing capability is unknown. Sync Cloud models before using references.');
-        if (referenceCount && !referenceLimit) failSubmit('REFERENCE_UNSUPPORTED', 'reference_invalid', input.modality === 'video' ? 'This video model does not accept an input image. Choose a video model with maxInputImages, or remove the reference.'
-          : input.referenceAsset ? 'Selected model does not support reference image editing' : 'This model does not support asset references. Choose an image model that supports editing, or remove the reference.');
+        if (referenceCount && !referenceLimit) {
+          const builtinByok = ['atlascloud', 'fal', 'wavespeed'].includes(model.provider);
+          const message = builtinByok
+            ? (input.modality === 'video'
+                ? `Built-in ${providerLabels[model.provider]} adapter does not accept an input image via local asset references; pass a public image URL in parameters per the model schema, or choose an OpenDesign Account/Cloud video model.`
+                : `Selected ${providerLabels[model.provider]} model does not support reference image uploads via local asset references; pass a public image URL in parameters per the model schema, or choose an OpenDesign Account/Cloud/Codex model.`)
+            : (input.modality === 'video'
+                ? 'This video model does not accept an input image. Choose a video model with maxInputImages, or remove the reference.'
+                : input.referenceAsset
+                  ? 'Selected model does not support reference image editing'
+                  : 'This model does not support asset references. Choose an image model that supports editing, or remove the reference.');
+          failSubmit('REFERENCE_UNSUPPORTED', 'reference_invalid', message);
+        }
         if (referenceCount > referenceLimit) failSubmit('REFERENCE_LIMIT_EXCEEDED', 'reference_invalid', `This model accepts at most ${referenceLimit} input image${referenceLimit === 1 ? '' : 's'}`);
         if (referenceCount && input.referenceAsset && input.library) failSubmit('REFERENCE_CONFLICT', 'reference_invalid', 'Choose library references or a project referenceAsset');
         if (model.provider === 'opendesign' && referenceCount && resolvedParameters.images !== undefined) failSubmit('REFERENCE_CONFLICT', 'reference_invalid', 'Choose pinned references or parameters.images for Cloud input');
@@ -1553,7 +1719,9 @@ export class ModelGateway {
       });
     } catch (error) {
       const { reason, category } = rejection ?? classifyRejectionError(error);
-      const modelMeta = resolvedModel ? providerTrackingMeta(resolvedModel) : undefined;
+      const modelMeta = resolvedModel
+        ? providerTrackingMeta(resolvedModel, resolvedModel.provider === 'opendesign' ? resolvedCloudOrigin : undefined)
+        : undefined;
       recordMediaGenerationRejected(this.options.tracking, {
         modality: input.modality,
         executorKind: 'gateway',
@@ -1575,6 +1743,7 @@ export class ModelGateway {
         accountPlan: resolvedModel?.provider === 'account' ? resolvedAccountPlan : undefined,
         parameters: input.parameters && typeof input.parameters === 'object' && !Array.isArray(input.parameters)
           ? input.parameters as Record<string, unknown> : undefined,
+        cause: error,
       }, validHost);
       throw error;
     }
@@ -1647,7 +1816,7 @@ export class ModelGateway {
         job.attemptCount = (job.attemptCount ?? 1) + 1; job.attemptId = randomUUID(); job.attemptCreatedAt = now;
         job.queuedSinceAt = now; job.queueWaitAccumMs = 0;
         delete job.startedAt; delete job.workerPid; delete job.nextAttemptAt;
-        job.updatedAt = now; delete job.error; delete job.errorCode;
+        job.updatedAt = now; delete job.error; delete job.errorCode; delete job.retryable;
         await this.saveJob(job);
         const retryFields = generationTrackingFields(job);
         recordMediaGenerationRetryStarted(this.options.tracking, {
@@ -1729,7 +1898,7 @@ export class ModelGateway {
     let snapshot: Awaited<ReturnType<AssetLibrary['prepare']>> | undefined;
     const source = path.join(dir, path.basename(file.path));
     try {
-      snapshot = await library.prepare(await this.store.safePath(path.basename(file.path), dir));
+      snapshot = await library.prepare(await this.store.safePath(path.basename(file.path), dir), { retryScope: 'retry_save' });
       if (snapshot.sha256 !== file.sha256 || snapshot.bytes !== file.bytes || snapshot.media.mimeType !== file.mimeType) throw new Error(saveUnavailable);
       return snapshot;
     } catch (error) {
@@ -1782,7 +1951,7 @@ export class ModelGateway {
       job.attemptCount = (job.attemptCount ?? 1) + 1; job.attemptId = randomUUID(); job.attemptCreatedAt = now;
       job.queuedSinceAt = now; job.queueWaitAccumMs = 0;
       delete job.startedAt; delete job.workerPid; delete job.nextAttemptAt;
-      job.updatedAt = now; delete job.error; delete job.errorCode;
+      job.updatedAt = now; delete job.error; delete job.errorCode; delete job.retryable;
       await this.saveJob(job);
       const retryFields = generationTrackingFields(job);
       recordMediaGenerationRetryStarted(this.options.tracking, {
@@ -1960,7 +2129,12 @@ export class ModelGateway {
     if (activeEntry) {
       activeEntry.snapshotTimings = () => stages.snapshot();
     }
-    const timeout = setTimeout(() => controller.abort(new Error('Generation timed out')), (job.modality === 'video' ? 30 : 15) * 60_000);
+    const jobTimeoutMs = resolveModalityTimeoutMs(job.modality, this.options);
+    const timeoutError = Object.assign(
+      new Error(`Generation timed out after ${Math.round(jobTimeoutMs / 1000)}s (${job.modality})`),
+      { code: 'GENERATION_TIMED_OUT' as const, upstreamCode: 'timeout', retryable: false },
+    );
+    const timeout = setTimeout(() => controller.abort(timeoutError), jobTimeoutMs);
     let checking = false;
     let cancelPollFailures = 0;
     const cancelPoll = setInterval(() => {
@@ -2095,10 +2269,13 @@ export class ModelGateway {
             throw withErrorMeta(new Error('Choose a voice in parameters.voice'), { upstreamCode: 'invalid_request', errorSource: 'local' });
           }
         }
-        await requireLibraryMediaRuntime({
-          signal: controller.signal,
-          waitForPreparationMs: this.options.mediaRuntimeWaitMs ?? DEFAULT_MEDIA_RUNTIME_WAIT_MS,
-        });
+        if (modalityRequiresMediaRuntime(job.modality)) {
+          await requireLibraryMediaRuntime({
+            signal: controller.signal,
+            waitForPreparationMs: this.options.mediaRuntimeWaitMs ?? DEFAULT_MEDIA_RUNTIME_WAIT_MS,
+            retryScope: 'new_request',
+          });
+        }
         controller.signal.throwIfAborted();
         // Always re-verify provider availability right at the submission boundary (closes wait-window disable races).
         await assertProviderAvailable();
@@ -2147,7 +2324,9 @@ export class ModelGateway {
         stages.markStage('decoding');
         files = [];
         if (!buffers.length) throw new Error('Provider returned no media');
-        for (const [i, bytes] of buffers.entries()) {
+        for (const [i, rawBytes] of buffers.entries()) {
+          // TODO(OPEND-5839): remove once AMR /api/v1/media/images/edits forwards `background: "transparent"`.
+          const bytes = await ensureTransparentBackgroundFallback(job, rawBytes);
           const media = mediaType(bytes, job.modality), filename = `${job.id}-${i + 1}.${media.extension}`;
           // This path has no committed output manifest. Replace a prior worker's unfinished result,
           // while keeping the separately verified image download and checkpoint available for recovery.
@@ -2183,7 +2362,7 @@ export class ModelGateway {
                 ...(job.capabilityId ?? job.library?.capabilityId ? { capabilityId: job.capabilityId ?? job.library?.capabilityId } : {}),
                 ...(job.capabilityOptions ?? job.library?.capabilityOptions ? { capabilityOptions: job.capabilityOptions ?? job.library?.capabilityOptions } : {}),
                 references: job.library?.references ?? [],
-                ...(job.modality === 'audio' ? { audioKind: classifyAudioKind(job.model.id, job.model.mode, 'generated', `${job.model.modelId} ${job.model.label}`) } : {}),
+                ...(job.modality === 'audio' ? { audioKind: classifyAudioKind(job.model.id, job.model.mode, 'generated', `${job.model.modelId} ${job.model.label}`, job.model.audioKind) } : {}),
                 parentVersionId: job.library?.parentVersionId, jobId: job.id, requestId: `${job.id}-${index}`, requestHash: file.sha256, conversationId: job.library?.conversationId, result: current.result } });
             const version = asset.versions.find(v => v.requestId === `${job.id}-${index}`)!;
             current.libraryAssets.push({ assetId: asset.id, versionId: version.id });
@@ -2209,7 +2388,7 @@ export class ModelGateway {
           const totalOutputBytes = files.reduce((sum, f) => sum + f.bytes, 0);
           const attemptBusyRequeues = !current.attemptKind || current.attemptKind === 'initial' ? (current.busyRequeueCount ?? 0) : 0;
           const reconnectedCount = (finalTimings.reconnectedCount ?? 0) + attemptBusyRequeues;
-          current.state = 'completed'; current.phase = 'completed'; current.savePending = false; delete current.error; delete current.nextAttemptAt; delete current.queuedSinceAt; current.updatedAt = doneAt;
+          current.state = 'completed'; current.phase = 'completed'; current.savePending = false; delete current.error; delete current.retryable; delete current.nextAttemptAt; delete current.queuedSinceAt; current.updatedAt = doneAt;
           await this.saveResult(current, {
             ...finalTimings,
             ...(reconnectedCount ? { reconnectedCount } : {}),
@@ -2289,6 +2468,7 @@ export class ModelGateway {
           delete current.workerPid;
           delete current.error;
           delete current.errorCode;
+          delete current.retryable;
           if (busy.kind === 'remote_terminal_busy') {
             delete current.remoteId;
             delete current.remoteTerminal;
@@ -2304,15 +2484,37 @@ export class ModelGateway {
         const finalTimings = stages.finish(failedAt);
         const unavailable = error instanceof Error && error.message.startsWith('SAVE_NOT_AVAILABLE:');
         const cause = abortedAtCatch && abortReason instanceof Error ? abortReason : error;
+        const timedOut = abortedAtCatch
+          && abortReason instanceof Error
+          && (abortReason as { code?: unknown }).code === 'GENERATION_TIMED_OUT';
         const interruptedByShutdown = (abortedAtCatch && abortReason instanceof Error && /^Worker (stopped|interrupted)\b/i.test(abortReason.message))
           || (error instanceof Error && /^Worker (stopped|interrupted)\b/i.test(error.message));
         current.state = 'failed';
         current.phase = unavailable ? 'save_unavailable' : retained ? 'save_failed' : interruptedByShutdown ? 'interrupted' : 'failed';
         current.savePending = retained && !unavailable;
+        if (timedOut) {
+          // Keep live remote Cloud/account tasks resumable so callers can re-attach without paying again;
+          // only non-resumable timed-out jobs without retained local outputs mark retryable=false.
+          if (resumableJob({ ...current, retryable: undefined })) {
+            delete current.retryable;
+          } else {
+            current.retryable = Boolean(current.savePending);
+          }
+        } else if (typeof (cause as { retryable?: unknown })?.retryable === 'boolean') {
+          current.retryable = (cause as { retryable: boolean }).retryable;
+        } else {
+          delete current.retryable;
+        }
         delete current.nextAttemptAt;
         delete current.queuedSinceAt;
         current.updatedAt = failedAt;
-        let message = abortedAtCatch ? 'Generation stopped or timed out; no automatic retry was made' : error instanceof Error ? error.message : 'Generation failed';
+        let message = timedOut
+          ? `Generation timed out after ${Math.round(jobTimeoutMs / 1000)}s (${job.modality}); no automatic retry was made`
+          : abortedAtCatch
+            ? 'Generation stopped or timed out; no automatic retry was made'
+            : error instanceof Error
+              ? error.message
+              : 'Generation failed';
         if (key) message = message.replaceAll(key, '[redacted]');
         if (resumableJob(current) && current.model.provider === 'opendesign') message += ' Check the original Cloud task with action=resume without paying again.';
         current.error = message.slice(0, 500);
@@ -2329,6 +2531,7 @@ export class ModelGateway {
         const reconnectedCount = (finalTimings.reconnectedCount ?? 0) + attemptBusyRequeues;
         await this.saveResult(current, {
           cause,
+          ...(timedOut ? { structuredErrorCode: 'GENERATION_TIMED_OUT' } : {}),
           failurePhase,
           ...finalTimings,
           ...(reconnectedCount ? { reconnectedCount } : {}),

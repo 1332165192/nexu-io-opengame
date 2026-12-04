@@ -26,6 +26,7 @@ it("renders the selected label while closed without mounting listbox options", (
 
   const trigger = host.querySelector<HTMLElement>('[role="combobox"]');
   expect(trigger?.textContent).toContain("Oldest first");
+  expect(trigger?.getAttribute("data-slot")).toBe("select-trigger");
   expect(document.querySelector('[role="listbox"]')).toBeNull();
   expect(document.querySelectorAll(".om-select-option").length).toBe(0);
 });
@@ -41,7 +42,8 @@ it("mounts options on open and commits the chosen value", async () => {
   act(() => trigger.click());
   await settle();
 
-  const items = Array.from(document.querySelectorAll<HTMLElement>(".om-select-option"));
+  expect(document.querySelector('[data-slot="select-popup"]')).not.toBeNull();
+  const items = Array.from(document.querySelectorAll<HTMLElement>('[data-slot="select-item"]'));
   expect(items.length).toBe(3);
 
   const target = items.find((item) => item.textContent?.includes("Name"));

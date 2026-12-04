@@ -87,7 +87,7 @@ function mediaTransport(directory: string) {
       }
       assert.ok(url.startsWith(`${productionApi}/api/v1/media/`), `unexpected URL: ${url}`);
       const apiPath = url.slice(`${productionApi}/api/v1/media`.length);
-      if (method === 'GET' && apiPath === '/models?include_audio=true') {
+      if (method === 'GET' && apiPath === '/models?include_audio=true&expand=schema') {
         const scenario = await readMode();
         if (['billing-free', 'billing-topup', 'billing-malformed', 'billing-go', 'billing-missing'].includes(scenario)) {
           return Response.json({ models: [] });
@@ -488,7 +488,7 @@ test('signed-in accounts expose built-in audio fallbacks when omitted by the rem
   // A live catalogue entry with enabled=false must suppress the built-in fallback.
   const disabled = new OpenDesignAccount(store.directory, {
     fetcher: (async (input: any) => {
-      assert.equal(String(input), `${productionApi}/api/v1/media/models?include_audio=true`);
+      assert.equal(String(input), `${productionApi}/api/v1/media/models?include_audio=true&expand=schema`);
       return Response.json({ models: [{ model: 'elevenlabs-music-v2', kind: 'audio_music', enabled: false }] });
     }) as Fetcher,
     run: async args => {
@@ -574,8 +574,8 @@ test('the connector installer finds npm beside Homebrew and other Node layouts, 
 });
 
 test('the manual connector command quotes the private directory for the shell, and its failure telemetry is valid', t => fixture(async store => {
-  assert.equal(manualInstallCommand("/Users/o'neil/$HOME/runtime", 'darwin'), `npm install --prefix '/Users/o'\\''neil/$HOME/runtime' --ignore-scripts @powerformer/vela-cli@0.1.12`);
-  assert.equal(manualInstallCommand('C:\\Users\\me\\runtime', 'win32'), 'npm install --prefix "C:\\Users\\me\\runtime" --ignore-scripts @powerformer/vela-cli@0.1.12');
+  assert.equal(manualInstallCommand("/Users/o'neil/$HOME/runtime", 'darwin'), `npm install --prefix '/Users/o'\\''neil/$HOME/runtime' --ignore-scripts @powerformer/vela-cli@0.1.13`);
+  assert.equal(manualInstallCommand('C:\\Users\\me\\runtime', 'win32'), 'npm install --prefix "C:\\Users\\me\\runtime" --ignore-scripts @powerformer/vela-cli@0.1.13');
   const records: SignInRecord[] = [];
   const account = new OpenDesignAccount(store.directory, { binary: path.join(store.directory, 'missing-connector'), log: () => {}, track: record => records.push(record) });
   t.after(() => account.close());
@@ -597,7 +597,7 @@ if (mode === 'offline') { console.error('npm error code ECONNREFUSED'); process.
 const pkg = path.join(prefix, 'node_modules/@powerformer/vela-cli'); mkdirSync(pkg, { recursive: true });
 writeFileSync(path.join(prefix, 'package.json'), '{}');
 writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: '@powerformer/vela-cli', main: 'index.js' }));
-writeFileSync(path.join(pkg, 'vela'), '#!/bin/sh\\necho ' + (mode === 'wrong' ? '0.0.9' : '0.1.12') + '\\n'); chmodSync(path.join(pkg, 'vela'), 0o755);
+writeFileSync(path.join(pkg, 'vela'), '#!/bin/sh\\necho ' + (mode === 'wrong' ? '0.0.9' : '0.1.13') + '\\n'); chmodSync(path.join(pkg, 'vela'), 0o755);
 writeFileSync(path.join(pkg, 'index.js'), 'exports.resolveVelaCliBin = () => __dirname + "/vela";');`);
     const install = async (name: string, mode: string, findNpm: () => Promise<string | undefined> = async () => npm) => {
       process.env.FAKE_NPM = mode;
@@ -635,7 +635,7 @@ if (envRegistry !== 'https://registry.npmmirror.com') {
 const pkg = path.join(prefix, 'node_modules/@powerformer/vela-cli'); mkdirSync(pkg, { recursive: true });
 writeFileSync(path.join(prefix, 'package.json'), '{}');
 writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: '@powerformer/vela-cli', main: 'index.js' }));
-writeFileSync(path.join(pkg, 'vela'), '#!/bin/sh\\necho 0.1.12\\n'); chmodSync(path.join(pkg, 'vela'), 0o755);
+writeFileSync(path.join(pkg, 'vela'), '#!/bin/sh\\necho 0.1.13\\n'); chmodSync(path.join(pkg, 'vela'), 0o755);
 writeFileSync(path.join(pkg, 'index.js'), 'exports.resolveVelaCliBin = () => __dirname + "/vela";');`);
 
     // Primary attempt fails with ETIMEDOUT; fallback automatically switches to registry.npmmirror.com and succeeds.
@@ -703,7 +703,7 @@ if (mode === 'locked-fallback') {
   const pkg = path.join(prefix, 'node_modules/@powerformer/vela-cli'); mkdirSync(pkg, { recursive: true });
   writeFileSync(path.join(prefix, 'package.json'), '{}');
   writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: '@powerformer/vela-cli', main: 'index.js' }));
-  writeFileSync(path.join(pkg, 'vela'), '#!/bin/sh\\necho 0.1.12\\n'); chmodSync(path.join(pkg, 'vela'), 0o755);
+  writeFileSync(path.join(pkg, 'vela'), '#!/bin/sh\\necho 0.1.13\\n'); chmodSync(path.join(pkg, 'vela'), 0o755);
   writeFileSync(path.join(pkg, 'index.js'), 'exports.resolveVelaCliBin = () => __dirname + "/vela";');
   process.exit(0);
 }
@@ -1131,7 +1131,7 @@ test('finished sign-in reports the confirmed account only on success, without cr
   assert.equal(cancelled.interruption, undefined);
   assert.equal(failure.interruption, undefined);
   const { attempt_id: _id, entry_id, entry_occurred_at, duration_ms, prepare_ms, link_ms, approved_ms, ...fixed } = success;
-  assert.deepEqual(fixed, { diagnostics_version: 1, outcome: 'success', connector_version: '0.1.12', resumed: false, last_stage: 'credential_persist_result', last_result: 'success',
+  assert.deepEqual(fixed, { diagnostics_version: 1, outcome: 'success', connector_version: '0.1.13', resumed: false, last_stage: 'credential_persist_result', last_result: 'success',
     source_product: currentProductId(), source_detail: `${currentProductId()}_editor_login`, amr_user_id: 'fixture-user-id',
     browser_opened: true, receipt: 'accepted', exit_code: 0 });
   assert.match(entry_id!, /^[0-9a-f-]{36}$/); assert.notEqual(entry_id, success.attempt_id);
@@ -1341,6 +1341,17 @@ test('the subscription page opens in the system browser through a one-time accou
   // The model hub's placement keeps its underscore, matching the Pricing link it replaces.
   const hub = await account.openSubscription(launch, { hookId: 'studio_free_gate', entryId: randomUUID(), studioId: 'model_hub', modality: 'all' });
   assert.equal(new URL(hub.url).searchParams.get('od_placement_id'), 'gui__studio__model_hub__all');
+  assert.equal(new URL(hub.url).searchParams.has('game_id'), false);
+  // A game detail free gate forwards its catalog game_id to console billing; malformed ids are omitted.
+  const gameGate = await account.openSubscription(launch, { hookId: 'studio_free_gate', entryId: randomUUID(), studioId: 'game', modality: 'all', gameId: 'gold-miner' });
+  assert.equal(new URL(gameGate.url).searchParams.get('game_id'), 'gold-miner');
+  const badGameGate = await account.openSubscription(launch, { hookId: 'studio_free_gate', entryId: randomUUID(), studioId: 'game', modality: 'all', gameId: 'bad id/1' });
+  assert.equal(new URL(badGameGate.url).searchParams.has('game_id'), false);
+  // A motion template upgrade forwards its template_id to console billing; malformed ids are omitted.
+  const templateGate = await account.openSubscription(launch, { hookId: 'openmotion_manage_subscription', entryId: randomUUID(), studioId: 'motion', modality: 'all', templateId: 'kinetic-promo-01' });
+  assert.equal(new URL(templateGate.url).searchParams.get('template_id'), 'kinetic-promo-01');
+  const badTemplateGate = await account.openSubscription(launch, { hookId: 'openmotion_manage_subscription', entryId: randomUUID(), studioId: 'motion', modality: 'all', templateId: 'bad template/1' });
+  assert.equal(new URL(badTemplateGate.url).searchParams.has('template_id'), false);
   // A launcher failure hands the link back to Studio.
   response = () => Response.json({ intentId: 'intent-2' });
   assert.deepEqual(await account.openSubscription(async () => { throw new Error('no browser'); }), { url: 'https://open-design.ai/cloud/login?intentId=intent-2', opened: false });
@@ -1505,7 +1516,7 @@ test('concurrent billing reads keep the latest plan and sync newly entitled acco
       if (billingReads === 2) return stale401.promise;
       return Response.json({ membershipTier: 'Plus', balanceUsd: '4.00' });
     }
-    assert.equal(url, `${productionApi}/api/v1/media/models?include_audio=true`);
+    assert.equal(url, `${productionApi}/api/v1/media/models?include_audio=true&expand=schema`);
     if (++catalogReads === 1) return staleCatalog.promise;
     return Response.json({ models: [{ model: 'new-plus-image', kind: 'image' }] });
   }) as Fetcher;
@@ -1599,6 +1610,8 @@ test('media inspection refreshes advisory billing without disabling account mode
   assert.equal(signedOut.available, false); assert.equal(Object.hasOwn(signedOut, 'mediaEntitlement'), false);
   assert.equal(signedOut.plan, undefined); assert.equal(signedOut.hasBalance, undefined);
   await signIn(account, productionApi);
+  // Let the initial billing read verify the sign-in catalog before changing the fixture plan.
+  await until(() => account.catalogVerifiedForPlan('pro'));
   for (const [mode, entitlement, plan, hasBalance] of [
     ['billing-free', 'not-included', 'free', false], ['billing-go', 'not-included', 'go', false],
     ['billing-plus', 'included', 'plus', undefined], ['', 'included', 'pro', undefined],
@@ -2042,7 +2055,7 @@ test('production account media discovery fetches /api/v1/media/models directly v
     fetcher: (async (input: any, init: any = {}) => {
       const url = String(input), method = (init.method ?? 'GET').toUpperCase();
       assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer prod-control-key');
-      if (method === 'GET' && url === 'https://amr-api.open-design.ai/api/v1/media/models?include_audio=true') {
+      if (method === 'GET' && url === 'https://amr-api.open-design.ai/api/v1/media/models?include_audio=true&expand=schema') {
         return Response.json({
           models: [
             { model: 'future-video-v2', kind: 'video', enabled: true, capabilities: { durations: [4, 6], ratios: ['16:9'] } },
@@ -2418,7 +2431,7 @@ test('Go account unlocks live AMR-entitled models like magi-2 while keeping un-e
         balanceUsd: tier === 'plus' || tier === 'pro' ? '12.50' : '0.00',
       });
     }
-    if (url === `${productionApi}/api/v1/media/models?include_audio=true`) {
+    if (url === `${productionApi}/api/v1/media/models?include_audio=true&expand=schema`) {
       catalogFetches++;
       if (catalogFails) return new Response('upstream error', { status: 500 });
       if (tier === 'free') return Response.json({ models: [] });
@@ -2627,7 +2640,7 @@ test('failed post-login billing read never binds a later downgraded plan to the 
       if (failBilling) return new Response('unavailable', { status: 500 });
       return Response.json({ membershipTier: tier, balanceUsd: tier === 'pro' ? '10.00' : '0.00' });
     }
-    if (url === `${productionApi}/api/v1/media/models?include_audio=true`) {
+    if (url === `${productionApi}/api/v1/media/models?include_audio=true&expand=schema`) {
       return Response.json({
         models: tier === 'pro'
           ? [{ model: 'magi-2', kind: 'video', enabled: true }, { model: 'gpt-image-2.6-flare', kind: 'image', enabled: true }]
@@ -2667,7 +2680,7 @@ test('Free and Go entitlement gate blocks all five submission routes, refreshes 
       if (billingStatus === 401) return Response.json({ error: 'invalid_api_key' }, { status: 401 });
       return Response.json({ membershipTier: tier === 'free' ? null : tier, balanceUsd: tier === 'plus' ? '10.00' : '0.00' });
     }
-    if (url === `${productionApi}/api/v1/media/models?include_audio=true`) {
+    if (url === `${productionApi}/api/v1/media/models?include_audio=true&expand=schema`) {
       if (tier === 'free') return Response.json({ models: [] });
       if (tier === 'go') {
         return Response.json({
