@@ -1086,7 +1086,27 @@ describe('GamePublish right-panel consolidation', () => {
       expect(adLabels).toContain('Google Ads');
       expect(adLabels).toContain('Meta');
 
-      // Switching to Simplified Chinese reveals the China channels alongside global channels.
+      // China channels stay hidden by default, with a collapsed recovery toggle for misclassified users.
+      expect(host.querySelector('section[aria-label="China platforms"]')).toBeNull();
+      const chinaToggle = host.querySelector('button.om-gp-china-toggle') as HTMLButtonElement | null;
+      expect(chinaToggle?.textContent).toBe('Show China platforms (6)');
+      expect(chinaToggle?.getAttribute('aria-expanded')).toBe('false');
+      await act(async () => chinaToggle!.click());
+      const chinaGroup = host.querySelector('section[aria-label="China platforms"]');
+      const chinaLabels = [...(chinaGroup?.querySelectorAll('[role="radio"]') ?? [])].map(el => el.getAttribute('aria-label'));
+      expect(chinaLabels).toEqual([
+        'WeChat Mini Game',
+        'Douyin Mini Game',
+        'QQ Mini Game',
+        'TapTap',
+        'Xiaohongshu Mini Tool',
+        'Douyin Interactive Space',
+      ]);
+      expect(chinaToggle?.textContent).toBe('Hide China platforms');
+      await act(async () => chinaToggle!.click());
+      expect(host.querySelector('section[aria-label="China platforms"]')).toBeNull();
+
+      // Switching to Simplified Chinese reveals all channels directly without the disclosure toggle.
       await act(async () => {
         root.render(
           <I18nProvider key="zh-CN" initialLocale="zh-CN">
@@ -1095,6 +1115,7 @@ describe('GamePublish right-panel consolidation', () => {
         );
         await settle();
       });
+      expect(host.querySelector('button.om-gp-china-toggle')).toBeNull();
       const cnGameGroup = host.querySelector('section[aria-label="游戏平台"]');
       const cnLabels = [...(cnGameGroup?.querySelectorAll('[role="radio"]') ?? [])].map(el => el.getAttribute('aria-label'));
       expect(cnLabels.length).toBe(8);

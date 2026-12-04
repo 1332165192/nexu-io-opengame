@@ -4,20 +4,24 @@
  * Overseas users make up the majority of traffic; showing five China-only mini-game
  * platforms under the composer and six China platforms at the top of the Publish panel
  * creates a severe mismatch. This helper combines:
- *   1. Explicit Simplified Chinese UI (`zh-CN`) -> `'cn'` (never overridden by VPN IP);
+ *   1. Explicit Simplified Chinese UI (`zh-CN` chosen by the user or matched from browser
+ *      languages, never the `readLocale()` unsupported-language fallback) -> `'cn'`;
  *   2. Cloud/CDN IP country injected by the server (`window.__OM_IP_COUNTRY__`, e.g. `CF-IPCountry`);
  *   3. Browser IANA timezone (`Intl.DateTimeFormat().resolvedOptions().timeZone`);
  *   4. Browser language tags (`navigator.languages`) as a final fallback when timezone is UTC/unknown.
  *
  * When resolved to `'global'`, China-only store channels (`group === 'China'`) are hidden
- * from both the homepage platform strip and the Publish picker so global platforms and
- * playable ad networks sit directly above the fold.
+ * from the homepage platform strip and collapsed out of the default Publish picker so global
+ * platforms and playable ad networks sit directly above the fold, while leaving a subtle
+ * recovery toggle in the Publish panel in case a user is misclassified.
  */
 import { ENABLED_PUBLISH_PLATFORMS, gamePublishPlatform, type GamePublishPlatformId } from './platforms';
 
 export type PublishMarket = 'cn' | 'global';
 
 export interface PublishAudienceEnv {
+  /** Whether `locale` came from an explicit user/browser preference rather than `readLocale()`'s `'zh-CN'` fallback. */
+  localeExplicit?: boolean;
   ipCountry?: string | null;
   timeZone?: string | null;
   languages?: readonly string[] | null;
@@ -73,8 +77,11 @@ function extractBcp47Region(tag: string): string | null {
 
 /** Resolves whether the current user should see China store channels (`'cn'`) or Global-only channels (`'global'`). */
 export function resolvePublishMarket(locale: string, env?: PublishAudienceEnv): PublishMarket {
-  // 1. Explicit Simplified Chinese UI always keeps China platforms visible (even over overseas VPN).
-  if (isSimplifiedChineseLocale(locale)) return 'cn';
+  // 1. Explicit Simplified Chinese UI (saved preference or matched browser language) keeps China
+  //    platforms visible even over an overseas VPN. Do NOT take this shortcut when `zh-CN` is only
+  //    the fallback for unsupported browser languages (nl, pl, vi, th, id, etc.).
+  const localeExplicit = env?.localeExplicit !== false;
+  if (localeExplicit && isSimplifiedChineseLocale(locale)) return 'cn';
 
   // 2. Server/CDN IP country header (`CF-IPCountry`, `X-Vercel-IP-Country`, etc.) when available.
   const ipCountry = env?.ipCountry !== undefined ? normalizeCountryCode(env.ipCountry) : readWindowIpCountry();
@@ -112,8 +119,13 @@ export function resolvePublishMarket(locale: string, env?: PublishAudienceEnv): 
   return 'global';
 }
 
-/** Ordered publish platform IDs visible for the resolved market (China channels are hidden for `'global'`). */
+/** Ordered publish platform IDs visible by default for the resolved market (China channels are hidden for `'global'`). */
 export function visiblePublishPlatformIds(market: PublishMarket): GamePublishPlatformId[] {
   if (market === 'cn') return [...ENABLED_PUBLISH_PLATFORMS];
   return ENABLED_PUBLISH_PLATFORMS.filter(id => gamePublishPlatform(id)?.group !== 'China');
+}
+
+/** China-only store platform IDs offered behind the optional recovery toggle for `'global'` users. */
+export function chinaPublishPlatformIds(): GamePublishPlatformId[] {
+  return ENABLED_PUBLISH_PLATFORMS.filter(id => gamePublishPlatform(id)?.group === 'China');
 }

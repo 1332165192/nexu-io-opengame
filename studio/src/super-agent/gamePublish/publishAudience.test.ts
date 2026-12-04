@@ -1,6 +1,9 @@
+// @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
+import { LOCALE_STORAGE_KEY, readLocaleChoice } from '../../i18n/I18n';
 import { ENABLED_PUBLISH_PLATFORMS, gamePublishPlatform } from './platforms';
 import {
+  chinaPublishPlatformIds,
   FEATURED_PUBLISH_TARGETS,
   readWindowIpCountry,
   resolvePublishMarket,
@@ -8,14 +11,38 @@ import {
 } from './publishAudience';
 
 describe('publishAudience', () => {
+  const origLanguages = navigator.languages;
+  const origLanguage = navigator.language;
+
   afterEach(() => {
     delete (globalThis as { __OM_IP_COUNTRY__?: unknown }).__OM_IP_COUNTRY__;
+    localStorage.removeItem(LOCALE_STORAGE_KEY);
+    Object.defineProperty(navigator, 'languages', { value: origLanguages, configurable: true });
+    Object.defineProperty(navigator, 'language', { value: origLanguage, configurable: true });
   });
 
-  it('always resolves Simplified Chinese UI to cn even with an overseas IP or timezone', () => {
-    expect(resolvePublishMarket('zh-CN', { ipCountry: 'US', timeZone: 'America/New_York', languages: ['en-US'] })).toBe('cn');
-    expect(resolvePublishMarket('zh', { ipCountry: 'JP', timeZone: 'Asia/Tokyo', languages: ['ja-JP'] })).toBe('cn');
-    expect(resolvePublishMarket('zh-Hans', { ipCountry: 'DE', timeZone: 'Europe/Berlin', languages: ['de-DE'] })).toBe('cn');
+  it('always resolves explicit Simplified Chinese UI to cn even with an overseas IP or timezone', () => {
+    expect(resolvePublishMarket('zh-CN', { localeExplicit: true, ipCountry: 'US', timeZone: 'America/New_York', languages: ['en-US'] })).toBe('cn');
+    expect(resolvePublishMarket('zh', { localeExplicit: true, ipCountry: 'JP', timeZone: 'Asia/Tokyo', languages: ['ja-JP'] })).toBe('cn');
+    expect(resolvePublishMarket('zh-Hans', { localeExplicit: true, ipCountry: 'DE', timeZone: 'Europe/Berlin', languages: ['de-DE'] })).toBe('cn');
+  });
+
+  it('does not treat readLocale() unsupported-language zh-CN fallback as an explicit China choice', () => {
+    Object.defineProperty(navigator, 'languages', { value: ['nl-NL', 'nl'], configurable: true });
+    Object.defineProperty(navigator, 'language', { value: 'nl-NL', configurable: true });
+    const choice = readLocaleChoice();
+    expect(choice).toEqual({ locale: 'zh-CN', explicit: false });
+
+    // Overseas visitors whose browser language falls back to zh-CN still resolve via IP / timezone / languages.
+    expect(resolvePublishMarket(choice.locale, { localeExplicit: choice.explicit, ipCountry: 'NL', timeZone: 'Europe/Amsterdam', languages: ['nl-NL'] })).toBe('global');
+    expect(resolvePublishMarket(choice.locale, { localeExplicit: choice.explicit, ipCountry: null, timeZone: 'Europe/Warsaw', languages: ['pl-PL'] })).toBe('global');
+    expect(resolvePublishMarket(choice.locale, { localeExplicit: choice.explicit, ipCountry: null, timeZone: 'UTC', languages: ['vi-VN'] })).toBe('global');
+
+    // Once the user explicitly saves zh-CN, it overrides overseas IP/timezone.
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const saved = readLocaleChoice();
+    expect(saved).toEqual({ locale: 'zh-CN', explicit: true });
+    expect(resolvePublishMarket(saved.locale, { localeExplicit: saved.explicit, ipCountry: 'US', timeZone: 'America/New_York', languages: ['nl-NL'] })).toBe('cn');
   });
 
   it('uses server-injected IP country header first for non-Chinese UI', () => {
@@ -54,7 +81,7 @@ describe('publishAudience', () => {
     expect(resolvePublishMarket('en', { ipCountry: null, timeZone: null, languages: [] })).toBe('global');
   });
 
-  it('hides China store platforms for global market and keeps all platforms for cn market', () => {
+  it('hides China store platforms for global market and exposes them separately for recovery', () => {
     const cnIds = visiblePublishPlatformIds('cn');
     expect(cnIds).toEqual([...ENABLED_PUBLISH_PLATFORMS]);
 
@@ -63,6 +90,9 @@ describe('publishAudience', () => {
     for (const id of globalIds) {
       expect(gamePublishPlatform(id)?.group).not.toBe('China');
     }
+
+    const chinaIds = chinaPublishPlatformIds();
+    expect(chinaIds).toEqual(['wechat', 'douyin-minigame', 'qq', 'taptap', 'xiaohongshu', 'douyin']);
 
     expect(FEATURED_PUBLISH_TARGETS.cn).toEqual(['wechat', 'douyin-minigame', 'qq', 'taptap', 'xiaohongshu']);
     expect(FEATURED_PUBLISH_TARGETS.global).toEqual(['itch', 'telegram', 'google', 'meta', 'tiktok']);

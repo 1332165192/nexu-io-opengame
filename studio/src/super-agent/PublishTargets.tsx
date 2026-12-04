@@ -39,12 +39,12 @@ function TargetMark({ target }: { target: Target }) {
 }
 
 export function PublishTargets() {
-  const { t, locale } = useI18n();
+  const { t, locale, localeExplicit } = useI18n();
   const [open, setOpen] = useState(false);
   const pinned = useRef(false);
   const displayName = (target: Target) => target.translate ? t(target.name) : target.name;
 
-  const market = resolvePublishMarket(locale);
+  const market = resolvePublishMarket(locale, { localeExplicit });
   const { platforms, featured } = useMemo(() => {
     const visiblePlatforms = storeTargets(market);
     const byKey = new Map<string, Target>([...visiblePlatforms, ...networks].map(target => [target.key, target]));
