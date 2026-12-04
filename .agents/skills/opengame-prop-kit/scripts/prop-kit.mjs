@@ -63,6 +63,28 @@ export function parseFlags(argv) {
   return flags;
 }
 
+/**
+ * Parse a numeric flag that must carry an explicit value.
+ * `parseFlags` turns a valueless flag into boolean `true`, and `Number(true)` is `1`, so
+ * silently coercing it would accept `build --size` or `sheet --cols` as `1`.
+ */
+export function parsePositiveIntFlag(raw, fallback, flagName, { min = 1, max = Infinity } = {}) {
+  if (raw === undefined || raw === null) return fallback;
+  const hint = Number.isFinite(max) ? `an integer ${min}..${max}` : `a positive integer >= ${min}`;
+  if (typeof raw === 'boolean') {
+    throw new Error(`Invalid ${flagName}: missing value. Expected ${hint}.`);
+  }
+  const text = String(raw).trim();
+  if (!/^\d+$/.test(text)) {
+    throw new Error(`Invalid ${flagName} "${text}": expected ${hint}.`);
+  }
+  const value = Number(text);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(`Invalid ${flagName} "${text}": expected ${hint}.`);
+  }
+  return value;
+}
+
 export function validateSlug(value, label) {
   if (typeof value !== 'string' || !SLUG_RE.test(value)) {
     throw new Error(`Invalid ${label} "${value}". Must match ${SLUG_RE} (lowercase letters, digits, _, -).`);
@@ -173,6 +195,42 @@ export function parseParamRange(rangeText) {
   return { min, max };
 }
 
+/** Reduce declared parameters to the fields the manifest must mirror exactly. */
+export function normalizeParams(params) {
+  if (!Array.isArray(params)) return [];
+  return params.map(param => ({
+    name: String(param?.name ?? ''),
+    default: param?.default ?? null,
+    range: String(param?.range ?? ''),
+    label: String(param?.label ?? ''),
+  }));
+}
+
+function describeParamDiff(manifestParams, blueprintParams) {
+  const diffs = [];
+  const total = Math.max(manifestParams.length, blueprintParams.length);
+  for (let i = 0; i < total; i++) {
+    const fromManifest = manifestParams[i];
+    const fromBlueprint = blueprintParams[i];
+    if (!fromManifest || !fromBlueprint) {
+      const only = fromManifest ?? fromBlueprint;
+      const source = fromManifest ? 'manifest' : 'blueprint';
+      diffs.push(`param "${only.name}" only in ${source}`);
+      continue;
+    }
+    const differing = ['name', 'default', 'range', 'label'].filter(
+      field => JSON.stringify(fromManifest[field]) !== JSON.stringify(fromBlueprint[field]),
+    );
+    if (differing.length === 0) continue;
+    diffs.push(
+      `param "${fromBlueprint.name}" ${differing.map(
+        field => `${field}: manifest=${JSON.stringify(fromManifest[field])} blueprint=${JSON.stringify(fromBlueprint[field])}`,
+      ).join(', ')}`,
+    );
+  }
+  return diffs.join('; ') || 'no parameter metadata';
+}
+
 export function applyParamOverridesWithStats(source, overrides) {
   const replaced = new Set();
   const lines = String(source).split(/\r?\n/);
@@ -191,6 +249,12 @@ export function applyParamOverrides(source, overrides) {
   return applyParamOverridesWithStats(source, overrides).source;
 }
 
+const MAX_URI_IN_MESSAGE = 120;
+
+function truncateUri(uri) {
+  return uri.length > MAX_URI_IN_MESSAGE ? `${uri.slice(0, MAX_URI_IN_MESSAGE)}...` : uri;
+}
+
 function collectExternalUris(node, out = []) {
   if (!node || typeof node !== 'object') return out;
   if (Array.isArray(node)) {
@@ -199,7 +263,10 @@ function collectExternalUris(node, out = []) {
   }
   for (const [key, val] of Object.entries(node)) {
     if ((key === 'uri' || key === 'url') && typeof val === 'string' && val.trim()) {
-      out.push(val.trim());
+      const trimmed = val.trim();
+      // GLB-embedded payloads (buffers, textures) are self-contained, not external references.
+      if (/^data:/i.test(trimmed)) continue;
+      out.push(truncateUri(trimmed));
     } else if (val && typeof val === 'object') {
       collectExternalUris(val, out);
     }
@@ -384,10 +451,7 @@ function listBlueprintIds(propsRoot) {
 
 export function runBuild(flags) {
   const propsRoot = getPropsRoot(flags);
-  const size = Number(flags.size || 512);
-  if (!Number.isInteger(size) || size < 128 || size > 2048) {
-    throw new Error(`Invalid --size "${flags.size}". Expected integer 128..2048.`);
-  }
+  const size = parsePositiveIntFlag(flags.size, 512, '--size', { min: 128, max: 2048 });
   const targetIds = flags.all
     ? listBlueprintIds(propsRoot)
     : String(flags.id || '').split(',').map(s => s.trim()).filter(Boolean);
@@ -420,10 +484,16 @@ export function runBuild(flags) {
     let nextId = 5;
     const boundChecks = [];
     const missingParams = [];
+    const malformedRanges = [];
     if (!flags['skip-param-bounds']) {
       for (const param of meta.params) {
         const range = parseParamRange(param.range);
-        if (!range) continue;
+        if (!range) {
+          // A declared parameter without a usable range cannot be bound-checked; fail loudly
+          // instead of silently skipping its min/max compilation.
+          malformedRanges.push(`# @param ${param.name} range "${param.range}" (expected "<min>..<max>")`);
+          continue;
+        }
         const cases = [
           ['default', param.default],
           ['min', range.min],
@@ -448,6 +518,12 @@ export function runBuild(flags) {
     }
     if (missingParams.length > 0) {
       const msg = `declared @param not found as top-level assignment: ${missingParams.join(', ')}`;
+      failures.push(`${id}: ${msg}`);
+      console.error(`FAIL ${id}: ${msg}`);
+      continue;
+    }
+    if (malformedRanges.length > 0) {
+      const msg = `unparseable parameter range(s): ${malformedRanges.join('; ')} (pass --skip-param-bounds to bypass)`;
       failures.push(`${id}: ${msg}`);
       console.error(`FAIL ${id}: ${msg}`);
       continue;
@@ -492,6 +568,9 @@ export function runSync(flags) {
   const existingManifest = fs.existsSync(manifestPath)
     ? JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
     : { version: 1, semanticSlots: [...ALLOWED_SLOTS], assets: [] };
+  if (!existingManifest || typeof existingManifest !== 'object' || Array.isArray(existingManifest)) {
+    throw new Error('manifest.json must contain a JSON object');
+  }
   const existingById = new Map((existingManifest.assets ?? []).map(a => [a.id, a]));
 
   const filterIds = flags.id
@@ -546,6 +625,7 @@ export function runSync(flags) {
     ];
 
     entries.push({
+      ...(prev ?? {}),
       id,
       category,
       name,
@@ -569,6 +649,9 @@ export function runSync(flags) {
 
   entries.sort((a, b) => a.id.localeCompare(b.id));
   const nextManifest = {
+    // Preserve top-level manifest metadata (provider, license, and any future keys)
+    // for both scoped --id syncs and full catalog syncs.
+    ...existingManifest,
     version: existingManifest.version ?? 1,
     semanticSlots: [...ALLOWED_SLOTS],
     count: entries.length,
@@ -594,11 +677,7 @@ export function runSync(flags) {
 
 export function runCheck(flags = {}) {
   const propsRoot = getPropsRoot(flags);
-  const rawMaxBytes = flags['max-bytes'];
-  const maxBytes = rawMaxBytes === undefined ? DEFAULT_MAX_BYTES : Number(rawMaxBytes);
-  if (!Number.isInteger(maxBytes) || maxBytes <= 0) {
-    throw new Error(`Invalid --max-bytes "${rawMaxBytes}". Expected a positive integer.`);
-  }
+  const maxBytes = parsePositiveIntFlag(flags['max-bytes'], DEFAULT_MAX_BYTES, '--max-bytes');
   const manifestPath = path.join(propsRoot, 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   const filterIds = flags.id
@@ -676,8 +755,13 @@ export function runCheck(flags = {}) {
       if (expectedMovable !== manifestMovable) {
         issues.push(`${entry.id}: manifest movableNodes [${manifestMovable}] !== blueprint [${expectedMovable}]`);
       }
-      if ((entry.params ?? []).length !== meta.params.length) {
-        issues.push(`${entry.id}: manifest params count (${(entry.params ?? []).length}) !== blueprint (${meta.params.length})`);
+      const manifestParams = normalizeParams(entry.params);
+      const blueprintParams = normalizeParams(meta.params);
+      if (JSON.stringify(manifestParams) !== JSON.stringify(blueprintParams)) {
+        issues.push(
+          `${entry.id}: manifest params differ from blueprint `
+          + `(manifest ${manifestParams.length} vs blueprint ${blueprintParams.length}: ${describeParamDiff(manifestParams, blueprintParams)})`,
+        );
       }
     } catch (error) {
       issues.push(`${entry.id}: ${error instanceof Error ? error.message : String(error)}`);
@@ -712,10 +796,7 @@ export async function runSheet(flags) {
   const propsRoot = getPropsRoot(flags);
   const outPath = flags.out ? path.resolve(flags.out) : '';
   if (!outPath) throw new Error('Missing required --out <sheet.png>');
-  const cols = Number(flags.cols || 4);
-  if (!Number.isInteger(cols) || cols < 1 || cols > 8) {
-    throw new Error(`Invalid --cols "${flags.cols}". Expected integer 1..8.`);
-  }
+  const cols = parsePositiveIntFlag(flags.cols, 4, '--cols', { min: 1, max: 8 });
 
   const manifestPath = path.join(propsRoot, 'manifest.json');
   const manifest = fs.existsSync(manifestPath)

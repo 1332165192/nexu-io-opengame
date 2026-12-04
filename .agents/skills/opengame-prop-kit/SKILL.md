@@ -65,7 +65,7 @@ This runs `npx -y forma-3d mcp` in strict mode, exports:
 - `templates/game-kits/props/glb/<category>/<name>.glb`
 - `templates/game-kits/props/previews/<category>/<name>.png` (`512×512` 4-view render)
 
-It also compiles each declared `# @param` at its `default`, `min`, and `max` values and immediately validates grounding, semantic material slots, `movableNodes`, triangle count, and byte budget.
+It also compiles each declared `# @param` at its `default`, `min`, and `max` values and immediately validates grounding, semantic material slots, `movableNodes`, triangle count, and byte budget. A `# @param` whose range is missing or not written as `<min>..<max>` fails the build instead of skipping its bound checks; fix the range or pass `--skip-param-bounds` deliberately.
 
 > For batch builds pass comma-separated IDs (`--id cat1/a,cat2/b`) or `--all`.
 
@@ -96,7 +96,7 @@ node .agents/skills/opengame-prop-kit/scripts/prop-kit.mjs sync \
 node .agents/skills/opengame-prop-kit/scripts/prop-kit.mjs check
 ```
 
-`sync` deterministically updates `templates/game-kits/props/manifest.json` (`count`, `totalBytes`, `totalTriangles`, `bounds`, `nodes`, `movableNodes`, `materialSlots`, `params`, and merged `tags`). `check` verifies every asset in the manifest offline with zero network calls.
+`sync` deterministically updates `templates/game-kits/props/manifest.json` (`count`, `totalBytes`, `totalTriangles`, `bounds`, `nodes`, `movableNodes`, `materialSlots`, `params`, and merged `tags`) while preserving unrelated manifest metadata such as existing top-level keys and hand-added asset fields. `check` verifies every asset in the manifest offline with zero network calls, including that each asset's `params` metadata (`name`, `default`, `range`, `label`) still matches its blueprint, and treats GLB-embedded `data:` URIs as self-contained while rejecting external `http(s)` and file URIs.
 
 ### Step 5: Run targeted repo tests and open PR via `odc`
 
