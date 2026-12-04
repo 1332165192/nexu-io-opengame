@@ -131,9 +131,12 @@ export function buildImageThumbnailJobId(workspaceId: string, sha256: string, sp
   return `imgthumb__${workspaceId}__${sha256}__${spec}`;
 }
 
-/** One `shelf_index` job per file content: a repeated index of an unchanged file is processed once. */
-export function buildShelfIndexJobId(workspaceId: string, projectId: string, path: string, etag: string): string {
-  const key = createHash('sha256').update(JSON.stringify([workspaceId, projectId, path, etag])).digest('hex');
+/**
+ * One `shelf_index` job per file content at a revision: a retried index of the same delivery is processed once,
+ * while a file reverted to earlier content at a later revision is indexed again.
+ */
+export function buildShelfIndexJobId(workspaceId: string, projectId: string, path: string, etag: string, revision: string): string {
+  const key = createHash('sha256').update(JSON.stringify([workspaceId, projectId, path, etag, revision])).digest('hex');
   return `shelfidx__${key}`;
 }
 
@@ -248,7 +251,7 @@ export class QueueService {
                 : name === 'shelf_index'
                   ? (() => {
                       const index = validated as MediaIngestPayloadMap['shelf_index'];
-                      return buildShelfIndexJobId(index.workspaceId, index.projectId, index.path, index.etag);
+                      return buildShelfIndexJobId(index.workspaceId, index.projectId, index.path, index.etag, index.revision);
                     })()
                 : name === 'library_move'
                   ? buildLibraryMoveJobId(validated.workspaceId, (validated as MediaIngestPayloadMap['library_move']).versionId)

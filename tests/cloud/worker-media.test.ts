@@ -41,6 +41,7 @@ import { createLogger } from '../../src/infra/logger.ts';
 import {
   buildImageThumbnailJobId,
   buildPreviewProxyJobId,
+  buildShelfIndexJobId,
   buildWaveformPeaksJobId,
   validateMediaIngestPayload,
 } from '../../src/infra/queues.ts';
@@ -2980,6 +2981,17 @@ describe('worker-media: shelf_index (OPEND-6234)', () => {
     const { result, inserted } = await run([[], [], [], [], [{ etag }]]);
     assert.deepEqual(result, { status: 'skipped', reason: 'deleted' });
     assert.equal(inserted.length, 0);
+  });
+
+  it('makes a file reverted to earlier content the current version again', async () => {
+    // The latest version holds other content; an older version had this etag.
+    const { result, inserted } = await run([[{ id: 'v2', assetId: 'a1', shelfEtag: 'e2' }], [], [{ id: 'a1' }]]);
+    assert.equal(result.status, 'indexed');
+    const version = inserted.find((entry) => entry.table === assetVersions)?.values;
+    assert.equal(version?.assetId, 'a1');
+    assert.equal(version?.parentVersionId, 'v2');
+    // The version is keyed by the revision, so it never collides with the earlier version of the same content.
+    assert.equal(buildShelfIndexJobId(WID_A, 'p', 'a.png', 'e1', 'r1') === buildShelfIndexJobId(WID_A, 'p', 'a.png', 'e1', 'r3'), false);
   });
 
   it('skips files that are not image, video or audio, and content already in the library', async () => {

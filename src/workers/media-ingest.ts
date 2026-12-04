@@ -3574,7 +3574,8 @@ export async function handleShelfIndexJob(
     const filename = path.posix.basename(payload.path);
     const name = (filename.replace(/\.[^.]+$/, '') || filename).slice(0, 200);
     const assetId = latest?.assetId ?? deterministicUuid(`shelf-asset:${payload.workspaceId}:${payload.projectId}:${payload.path}`);
-    const versionId = deterministicUuid(`shelf-version:${payload.workspaceId}:${payload.projectId}:${payload.path}:${payload.etag}`);
+    // Keyed by the revision too: a file reverted to content indexed earlier becomes a new current version.
+    const versionId = deterministicUuid(`shelf-version:${payload.workspaceId}:${payload.projectId}:${payload.path}:${payload.etag}:${payload.revision}`);
     const now = new Date();
     const inserted = await deps.db.transaction(async (tx) => {
       const [existingAsset] = await tx

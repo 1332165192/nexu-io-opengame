@@ -871,6 +871,26 @@ describe('Asset & Export Hono Routes: Direct HEAD Metadata, Proxied File Reads, 
     await repaired.arrayBuffer();
   });
 
+  it('indexes a game file again when it reverts to content indexed earlier', async () => {
+    const known = [
+      { path: 'assets/hero.png', etag: 'e1', createdAt: new Date('2026-12-01T00:00:00Z') },
+      { path: 'assets/hero.png', etag: 'e2', createdAt: new Date('2026-12-02T00:00:00Z') },
+      { path: 'assets/bg.png', etag: 'b1', createdAt: new Date('2026-12-01T00:00:00Z') },
+    ];
+    const { db } = createScriptedDb({ selectQueue: [known] });
+    const enqueued: Array<{ path: string; etag: string }> = [];
+    const assetService = new AssetLibraryService({
+      db, storage: new MemoryStorage(),
+      queues: { enqueueMediaIngest: async (_name, payload) => { enqueued.push(payload as { path: string; etag: string }); return {} as never; } },
+    });
+    const result = await assetService.indexShelfFiles({
+      workspaceId: WID_A, projectId: 'game-project', revision: 'r3', source: 'game', game: { id: 'game-1', title: 'Space Run' },
+      files: [{ path: 'assets/hero.png', etag: 'e1', size: 10 }, { path: 'assets/bg.png', etag: 'b1', size: 10 }],
+    });
+    assert.deepEqual(result, { queued: 1 });
+    assert.deepEqual(enqueued.map(({ path, etag }) => ({ path, etag })), [{ path: 'assets/hero.png', etag: 'e1' }]);
+  });
+
   it('parses byte ranges and refuses unsatisfiable ones with 416', () => {
     assert.equal(parseByteRange(undefined, 100), null);
     assert.deepEqual(parseByteRange('bytes=10-19', 100), { start: 10, end: 19 });

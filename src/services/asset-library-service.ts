@@ -2207,7 +2207,7 @@ export class AssetLibraryService {
     const media = input.files.filter((file) => INDEXABLE_MEDIA.test(file.path) && file.size > 0 && file.size <= MAX_ASSET_BYTES);
     if (media.length === 0) return { queued: 0 };
     const known = await this.db
-      .select({ path: assetVersions.shelfPath, etag: assetVersions.shelfEtag })
+      .select({ path: assetVersions.shelfPath, etag: assetVersions.shelfEtag, createdAt: assetVersions.createdAt })
       .from(assetVersions)
       .where(
         and(
@@ -2216,10 +2216,17 @@ export class AssetLibraryService {
           inArray(assetVersions.shelfPath, media.map((file) => file.path)),
         ),
       );
-    const indexed = new Set(known.map((row) => `${row.path}\n${row.etag}`));
+    // Compare with each path's latest version only, as the job does: a file reverted to content indexed earlier
+    // is a change and becomes the current version again.
+    const latest = new Map<string, { etag: string | null; createdAt: Date }>();
+    for (const row of known) {
+      if (!row.path) continue;
+      const seen = latest.get(row.path);
+      if (!seen || row.createdAt > seen.createdAt) latest.set(row.path, { etag: row.etag, createdAt: row.createdAt });
+    }
     let queued = 0;
     for (const file of media) {
-      if (indexed.has(`${file.path}\n${file.etag}`)) continue;
+      if (latest.get(file.path)?.etag === file.etag) continue;
       await this.queues.enqueueMediaIngest('shelf_index', {
         workspaceId: input.workspaceId,
         projectId: input.projectId,
