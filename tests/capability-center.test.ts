@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -4351,6 +4352,245 @@ test('expand=schema Phase 1 unlocks 3D operations/parameters/8-view multiview wi
         }),
         /without a downloadable GLB model artifact.*fbx\(fbx\).*binary \.glb mesh for Three\.js import/,
       );
+    } finally {
+      clearOpenDesign3dDiscoveryCache();
+      await gateway.close();
+    }
+  }));
+
+test('paid spatial checkpoints recover across dual-provider empty account catalog and pre-upgrade legacy checkpoints under empty catalog', () =>
+  fixture(async store => {
+    clearOpenDesign3dDiscoveryCache();
+    const api = service(store);
+    const gateway = gatewayFor(store);
+    gateway.options.detect = async () => [];
+    gateway.options.pollMs = 1;
+
+    const glbBytes = makeTinyGlb();
+    const pngBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+    let accountCatalogEmpty = false;
+    let cloudCatalogEmpty = false;
+    let failTaskId: string | null = null;
+    const submitted3d: Array<{ auth: string | null; body: any }> = [];
+    const submittedWorld: Array<{ auth: string | null; body: any }> = [];
+    const polledAuthByTask = new Map<string, string | null>();
+
+    const mockFetch = (async (input: string | URL, init: RequestInit = {}) => {
+      const target = String(input);
+      const auth = new Headers(init.headers).get('authorization');
+      if (target === `${productionApi}/api/v1/workspaces`) return Response.json({ items: [] });
+      if (target === `${productionApi}/api/v1/billing/summary`) return Response.json({ membershipTier: 'plus', balanceUsd: '10.00' });
+      if (target.includes('/api/v1/media/models')) {
+        const isAccount = auth === 'Bearer acct-paid-control';
+        if ((isAccount && accountCatalogEmpty) || (!isAccount && cloudCatalogEmpty)) {
+          return Response.json({ models: [] });
+        }
+        return Response.json({
+          models: [
+            { model: 'hy-3d-3.6', kind: '3d_generations', capabilities: {} },
+            { model: 'tripo-3.0', kind: '3d_generations', capabilities: {} },
+            { model: 'worldlabs-atlas', kind: 'world_generations', capabilities: {} },
+          ],
+        });
+      }
+      if (target.endsWith('/api/v1/media/3d/tasks') && init.method === 'POST') {
+        submitted3d.push({ auth, body: JSON.parse(String(init.body ?? '{}')) });
+        return Response.json({ task_id: `dual_3d_${submitted3d.length}` });
+      }
+      if (target.includes('/api/v1/media/3d/tasks/dual_3d_')) {
+        const taskId = target.split('/').pop()!;
+        polledAuthByTask.set(taskId, auth);
+        if (failTaskId === taskId) {
+          return new Response(JSON.stringify({ error: { code: 'internal_error' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+        }
+        return Response.json({
+          status: 'succeeded',
+          artifacts: [{ name: 'model', format: 'glb', content_path: '/api/v1/media/3d/content/dual.glb' }],
+        });
+      }
+      if (target.endsWith('/api/v1/media/worlds/tasks') && init.method === 'POST') {
+        submittedWorld.push({ auth, body: JSON.parse(String(init.body ?? '{}')) });
+        return Response.json({ task_id: `dual_world_${submittedWorld.length}` });
+      }
+      if (target.includes('/api/v1/media/worlds/tasks/dual_world_')) {
+        const taskId = target.split('/').pop()!;
+        polledAuthByTask.set(taskId, auth);
+        if (failTaskId === taskId) {
+          return new Response(JSON.stringify({ error: { code: 'internal_error' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+        }
+        return Response.json({
+          status: 'succeeded',
+          artifacts: [{ name: 'preview', format: 'png', content_type: 'image/png', content_path: '/api/v1/media/worlds/content/dual.png' }],
+        });
+      }
+      if (target.includes('/api/v1/media/3d/content/dual.glb')) {
+        return new Response(glbBytes, { status: 200, headers: { 'Content-Type': 'model/gltf-binary' } });
+      }
+      if (target.includes('/api/v1/media/worlds/content/dual.png')) {
+        return new Response(pngBytes, { status: 200, headers: { 'Content-Type': 'image/png' } });
+      }
+      return new Response(`unexpected ${target}`, { status: 404 });
+    }) as Fetcher;
+
+    gateway.options.fetcher = mockFetch;
+    const account = gateway.account = new OpenDesignAccount(store.directory, {
+      fetcher: mockFetch as typeof fetch,
+      run: async () => JSON.stringify({ source: 'remote', data: [] }),
+    });
+    await mkdir(account.home, { recursive: true });
+    await writeFile(path.join(account.root, 'session.json'), JSON.stringify({ id: 'acct-dual-session' }));
+    await writeFile(path.join(account.root, 'models.json'), '[]');
+    await writeFile(path.join(account.home, 'config.json'), JSON.stringify({
+      profiles: {
+        prod: {
+          apiUrl: productionApi,
+          user: { id: 'acct-dual-user' },
+          controlKey: 'acct-paid-control',
+          controlKeyId: 'acct-dual-key-id',
+          runtimeKey: 'acct-dual-runtime',
+        },
+      },
+    }));
+
+    try {
+      await gateway.configureProvider('opendesign', { apiKey: 'od-cloud-backup-key', baseUrl: productionApi });
+      await gateway.status(false, { refreshAccount: true });
+
+      // 1) Dual-provider: submit paid 3D and world tasks on signed-in account with automatic routing / bare model ID, then empty ONLY account catalog while Cloud still lists models
+      failTaskId = 'dual_3d_1';
+      await assert.rejects(
+        api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'dual-acct-3d',
+          capabilityId: '3d-asset',
+          model: 'hy-3d-3.6',
+          prompt: 'Dual-provider ceramic vase',
+          parameters: { slim: false },
+        }),
+        /HTTP 500/,
+      );
+      assert.equal(submitted3d[0].auth, 'Bearer acct-paid-control');
+
+      failTaskId = 'dual_world_1';
+      await assert.rejects(
+        api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'dual-acct-world',
+          capabilityId: '3d-world',
+          prompt: 'Dual-provider garden',
+        }),
+        /HTTP 500/,
+      );
+      assert.equal(submittedWorld[0].auth, 'Bearer acct-paid-control');
+      failTaskId = null;
+
+      accountCatalogEmpty = true;
+      clearOpenDesign3dDiscoveryCache();
+
+      const resumed3d = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'dual-acct-3d',
+        capabilityId: '3d-asset',
+        model: 'hy-3d-3.6',
+        prompt: 'Dual-provider ceramic vase',
+        parameters: { slim: false },
+      });
+      assert.equal(resumed3d.result.provider, 'account');
+      assert.equal(resumed3d.result.taskId, 'dual_3d_1');
+      assert.equal(submitted3d.length, 1, 'dual-provider 3D resume must not re-submit');
+      assert.equal(polledAuthByTask.get('dual_3d_1'), 'Bearer acct-paid-control');
+
+      const resumedWorld = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'dual-acct-world',
+        capabilityId: '3d-world',
+        prompt: 'Dual-provider garden',
+      });
+      assert.equal(resumedWorld.result.provider, 'account');
+      assert.equal(resumedWorld.result.taskId, 'dual_world_1');
+      assert.equal(submittedWorld.length, 1, 'dual-provider world resume must not re-submit');
+      assert.equal(polledAuthByTask.get('dual_world_1'), 'Bearer acct-paid-control');
+
+      // 2) Pre-upgrade origin/main legacy checkpoints (missing modelId/origin/credentialFingerprint/provider) with explicit models under an EMPTY catalog
+      const legacyStableJson = (value: unknown): string => {
+        if (value === null || typeof value !== 'object') return JSON.stringify(value);
+        if (Array.isArray(value)) return `[${value.map(legacyStableJson).join(',')}]`;
+        return `{${Object.entries(value as Record<string, unknown>)
+          .filter(([, v]) => v !== undefined)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([k, v]) => `${JSON.stringify(k)}:${legacyStableJson(v)}`)
+          .join(',')}}`;
+      };
+      const reqDir = path.join(store.directory, 'assets', 'requests');
+      await mkdir(reqDir, { recursive: true });
+
+      const legacy3dFp = createHash('sha256').update(legacyStableJson({
+        domain: '3d',
+        provider: 'opendesign',
+        modelId: 'hy-3d-3.6',
+        operation: 'text_to_model',
+        prompt: 'Legacy explicit 3D',
+        references: [],
+        options: { operation: 'auto', quality: 'hero-balanced', rigPreset: 'none' },
+        parameters: { slim: false },
+      })).digest('hex');
+      await writeFile(
+        path.join(reqDir, `spatial-3d-${assetHash('legacy-explicit-3d')}.json`),
+        JSON.stringify({ inputFingerprint: legacy3dFp, baseTaskId: 'dual_3d_legacy' }),
+      );
+
+      const legacyWorldFp = createHash('sha256').update(legacyStableJson({
+        domain: 'world',
+        provider: 'opendesign',
+        modelId: 'worldlabs-atlas',
+        operation: 'atlasTextToImage',
+        prompt: 'Legacy explicit world',
+        references: [],
+        options: { operation: 'auto' },
+        parameters: {},
+      })).digest('hex');
+      await writeFile(
+        path.join(reqDir, `spatial-world-${assetHash('legacy-explicit-world')}.json`),
+        JSON.stringify({ inputFingerprint: legacyWorldFp, worldTaskId: 'dual_world_legacy' }),
+      );
+
+      accountCatalogEmpty = true;
+      cloudCatalogEmpty = true;
+      clearOpenDesign3dDiscoveryCache();
+
+      // Mismatched explicit model must still reject via REQUEST_ID_CONFLICT
+      await assert.rejects(
+        api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'legacy-explicit-3d',
+          capabilityId: '3d-asset',
+          model: 'opendesign:wrong-model',
+          prompt: 'Legacy explicit 3D',
+          parameters: { slim: false },
+        }),
+        /REQUEST_ID_CONFLICT/,
+      );
+
+      const legacyResumed3d = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'legacy-explicit-3d',
+        capabilityId: '3d-asset',
+        model: 'opendesign:hy-3d-3.6',
+        prompt: 'Legacy explicit 3D',
+        parameters: { slim: false },
+      });
+      assert.equal(legacyResumed3d.result.taskId, 'dual_3d_legacy');
+      assert.equal(submitted3d.length, 1, 'pre-upgrade explicit-model 3D resume must not re-submit');
+
+      const legacyResumedWorld = await api.call('openmotion_capability_run', {
+        action: 'run',
+        requestId: 'legacy-explicit-world',
+        capabilityId: '3d-world',
+        model: 'opendesign:worldlabs-atlas',
+        prompt: 'Legacy explicit world',
+      });
+      assert.equal(legacyResumedWorld.result.taskId, 'dual_world_legacy');
+      assert.equal(submittedWorld.length, 1, 'pre-upgrade explicit-model world resume must not re-submit');
     } finally {
       clearOpenDesign3dDiscoveryCache();
       await gateway.close();

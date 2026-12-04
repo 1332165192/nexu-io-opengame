@@ -85,6 +85,7 @@ type SpatialTerminalFailure = {
 
 type SpatialCheckpoint = {
   inputFingerprint?: string;
+  provider?: SpatialProvider;
   origin?: string;
   credentialFingerprint?: string;
   modelId?: string;
@@ -494,7 +495,7 @@ function assertCheckpointMatchesInput(
   checkpoint: SpatialCheckpoint,
   fingerprint: string,
   requestId: string,
-  binding: { origin: string; credentialFingerprint: string; modelId: string; operation: string },
+  binding: { provider: SpatialProvider; origin: string; credentialFingerprint: string; modelId: string; operation: string },
   legacyFingerprint?: string,
 ): void {
   const hasSavedState = Boolean(
@@ -507,6 +508,11 @@ function assertCheckpointMatchesInput(
     || checkpoint.terminalFailure,
   );
   if (hasSavedState) {
+    if (checkpoint.provider && checkpoint.provider !== binding.provider) {
+      throw new Error(
+        `REQUEST_ID_CONFLICT: requestId "${requestId}" already has a saved 3D checkpoint bound to provider "${checkpoint.provider}". Use a new requestId for provider "${binding.provider}".`,
+      );
+    }
     if (checkpoint.origin && checkpoint.origin !== binding.origin) {
       throw new Error(
         `REQUEST_ID_CONFLICT: requestId "${requestId}" already has a saved 3D checkpoint bound to a different gateway origin. Use a new requestId for the current gateway.`,
@@ -527,6 +533,7 @@ function assertCheckpointMatchesInput(
     }
   }
   checkpoint.inputFingerprint = fingerprint;
+  checkpoint.provider = binding.provider;
   checkpoint.origin = binding.origin;
   checkpoint.credentialFingerprint = binding.credentialFingerprint;
   checkpoint.modelId = binding.modelId;
@@ -1744,6 +1751,8 @@ async function resolveCheckpointResumeEndpoint(
   domain: '3d' | 'world',
   checkpoint: SpatialCheckpoint,
   requestedProvider?: string,
+  exactOnly = false,
+  legacyFingerprintForProvider?: (provider: SpatialProvider) => string | undefined,
 ): Promise<Resolved3dEndpoint | null> {
   const taskTimeoutMs = resolveTaskTimeoutMs();
   const candidates: Array<{ provider: SpatialProvider; baseUrl: string; key: string }> = [];
@@ -1765,12 +1774,17 @@ async function resolveCheckpointResumeEndpoint(
     }
   }
   if (candidates.length === 0) return null;
-  const exact = checkpoint.origin && checkpoint.credentialFingerprint
-    ? candidates.find(c =>
-        c.baseUrl === checkpoint.origin
-        && spatialCredentialFingerprint(c.baseUrl, c.key) === checkpoint.credentialFingerprint)
-    : undefined;
-  const chosen = exact ?? candidates[0];
+  let exact: { provider: SpatialProvider; baseUrl: string; key: string } | undefined;
+  if (checkpoint.origin && checkpoint.credentialFingerprint) {
+    exact = candidates.find(c =>
+      (!checkpoint.provider || c.provider === checkpoint.provider)
+      && c.baseUrl === checkpoint.origin
+      && spatialCredentialFingerprint(c.baseUrl, c.key) === checkpoint.credentialFingerprint);
+  } else if (!checkpoint.origin && !checkpoint.credentialFingerprint && checkpoint.inputFingerprint && legacyFingerprintForProvider) {
+    exact = candidates.find(c => legacyFingerprintForProvider(c.provider) === checkpoint.inputFingerprint);
+  }
+  const chosen = exact ?? (exactOnly ? undefined : candidates[0]);
+  if (!chosen) return null;
   return {
     provider: chosen.provider,
     baseUrl: chosen.baseUrl,
@@ -1780,6 +1794,42 @@ async function resolveCheckpointResumeEndpoint(
   };
 }
 
+async function resolveEndpointForSpatialRun(
+  store: WorkspaceStore,
+  domain: '3d' | 'world',
+  checkpoint: SpatialCheckpoint,
+  hasSubmittedTask: boolean,
+  requestedProvider?: string,
+  legacyFingerprintForProvider?: (provider: SpatialProvider) => string | undefined,
+): Promise<Resolved3dEndpoint | null> {
+  if (hasSubmittedTask) {
+    const exactResume = await resolveCheckpointResumeEndpoint(
+      store,
+      domain,
+      checkpoint,
+      requestedProvider,
+      true,
+      legacyFingerprintForProvider,
+    );
+    if (exactResume) {
+      const liveForBoundProvider = await resolveSpatialEndpoint(store, domain, false, exactResume.provider);
+      if (
+        liveForBoundProvider
+        && liveForBoundProvider.provider === exactResume.provider
+        && liveForBoundProvider.baseUrl === exactResume.baseUrl
+        && liveForBoundProvider.apiKey === exactResume.apiKey
+      ) {
+        return liveForBoundProvider;
+      }
+      return exactResume;
+    }
+  }
+  const liveConfig = await resolveSpatialEndpoint(store, domain, false, requestedProvider);
+  if (liveConfig) return liveConfig;
+  if (!hasSubmittedTask) return null;
+  return resolveCheckpointResumeEndpoint(store, domain, checkpoint, requestedProvider, false, legacyFingerprintForProvider);
+}
+
 export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promise<CapabilityScriptOutput> {
   const params = ctx.parameters ?? {};
   const requestedRaw = ctx.model || (typeof params.model === 'string' ? params.model : undefined);
@@ -1787,10 +1837,39 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
   const checkpointPath = checkpointFileFor(ctx.store, '3d', ctx.requestId);
   const checkpoint = await readCheckpoint(checkpointPath);
   const hasSubmittedCheckpointTask = Boolean(checkpoint.baseTaskId || checkpoint.rigTaskId || checkpoint.retargetTaskId);
-  const resolvedConfig = await resolveSpatialEndpoint(ctx.store, '3d', false, requested.provider)
-    ?? (hasSubmittedCheckpointTask
-      ? await resolveCheckpointResumeEndpoint(ctx.store, '3d', checkpoint, requested.provider)
-      : null);
+  const legacy3dFingerprintForProvider = (provider: SpatialProvider): string | undefined => {
+    try {
+      const candidateModelId = requested.modelId ?? checkpoint.modelId ?? DEFAULT_TRIPO_MODEL;
+      const plan = resolve3dOperationPlan({
+        modelId: candidateModelId,
+        models: [],
+        prompt: ctx.prompt,
+        referencesCount: ctx.references.length,
+        options: ctx.options,
+        params,
+      });
+      return legacySpatialInputFingerprint({
+        domain: '3d',
+        provider,
+        modelId: candidateModelId,
+        operation: plan.effectiveOp,
+        prompt: ctx.prompt,
+        references: ctx.references,
+        options: ctx.options,
+        parameters: params,
+      });
+    } catch {
+      return undefined;
+    }
+  };
+  const resolvedConfig = await resolveEndpointForSpatialRun(
+    ctx.store,
+    '3d',
+    checkpoint,
+    hasSubmittedCheckpointTask,
+    requested.provider,
+    legacy3dFingerprintForProvider,
+  );
   if (!resolvedConfig) {
     throw new Error(
       requested.provider
@@ -1800,7 +1879,9 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
   }
   const credFp = spatialCredentialFingerprint(resolvedConfig.baseUrl, resolvedConfig.apiKey);
   const modelInCatalog = !requested.modelId || resolvedConfig.models.some(m => m.modelId === requested.modelId);
-  if (requested.modelId && !modelInCatalog && !(hasSubmittedCheckpointTask && checkpoint.modelId === requested.modelId)) {
+  const canDeferMissingModelToCheckpoint = hasSubmittedCheckpointTask
+    && (!checkpoint.modelId || checkpoint.modelId === requested.modelId);
+  if (requested.modelId && !modelInCatalog && !canDeferMissingModelToCheckpoint) {
     throw new Error(`CAPABILITY_MODEL_INCOMPATIBLE: Model ${requestedRaw} is not available on provider ${resolvedConfig.provider}`);
   }
   const gateway = gatewayFor(ctx.store);
@@ -1880,7 +1961,7 @@ export async function runOpenDesign3dScript(ctx: CapabilityScriptContext): Promi
     checkpoint,
     inputFingerprint,
     ctx.requestId,
-    { origin: config.baseUrl, credentialFingerprint: credFp, modelId, operation: effectiveOp },
+    { provider: config.provider, origin: config.baseUrl, credentialFingerprint: credFp, modelId, operation: effectiveOp },
     legacyFingerprint,
   );
   assertCheckpointNotTerminal(checkpoint, '3D');
@@ -2362,10 +2443,44 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
   const checkpointPath = checkpointFileFor(ctx.store, 'world', ctx.requestId);
   const checkpoint = await readCheckpoint(checkpointPath);
   const hasSubmittedWorldTask = Boolean(checkpoint.worldTaskId);
-  const resolvedConfig = await resolveSpatialEndpoint(ctx.store, 'world', false, requested.provider)
-    ?? (hasSubmittedWorldTask
-      ? await resolveCheckpointResumeEndpoint(ctx.store, 'world', checkpoint, requested.provider)
-      : null);
+  const rawParamOp = typeof params.operation === 'string' && params.operation.trim() ? params.operation.trim() : undefined;
+  const explicitParamOp = rawParamOp && rawParamOp !== 'auto' ? rawParamOp : undefined;
+  const rawOptionOp = typeof ctx.options.operation === 'string' && ctx.options.operation.trim() ? ctx.options.operation.trim() : undefined;
+  const optionOp = rawOptionOp && rawOptionOp !== 'auto' ? rawOptionOp : undefined;
+  const hasAtlasGenerateInputs = Array.isArray(params.contextFrames) && params.contextFrames.length > 0
+    && Array.isArray(params.targetCameras) && params.targetCameras.length > 0;
+
+  let operation: string;
+  if (explicitParamOp) {
+    operation = explicitParamOp;
+  } else if (optionOp) {
+    operation = optionOp;
+  } else if (hasAtlasGenerateInputs) {
+    operation = 'atlasGenerate';
+  } else if (ctx.references.length > 0 && !ctx.prompt.trim()) {
+    operation = 'images2PosedRGBD';
+  } else {
+    operation = 'atlasTextToImage';
+  }
+
+  const legacyWorldFingerprintForProvider = (provider: SpatialProvider): string => legacySpatialInputFingerprint({
+    domain: 'world',
+    provider,
+    modelId: requested.modelId ?? checkpoint.modelId ?? DEFAULT_WORLD_MODEL,
+    operation,
+    prompt: ctx.prompt,
+    references: ctx.references,
+    options: ctx.options,
+    parameters: params,
+  });
+  const resolvedConfig = await resolveEndpointForSpatialRun(
+    ctx.store,
+    'world',
+    checkpoint,
+    hasSubmittedWorldTask,
+    requested.provider,
+    legacyWorldFingerprintForProvider,
+  );
   if (!resolvedConfig) {
     throw new Error(
       requested.provider
@@ -2375,7 +2490,9 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
   }
   const credFp = spatialCredentialFingerprint(resolvedConfig.baseUrl, resolvedConfig.apiKey);
   const worldModelInCatalog = !requested.modelId || resolvedConfig.models.some(m => m.modelId === requested.modelId);
-  if (requested.modelId && !worldModelInCatalog && !(hasSubmittedWorldTask && checkpoint.modelId === requested.modelId)) {
+  const canDeferMissingWorldModelToCheckpoint = hasSubmittedWorldTask
+    && (!checkpoint.modelId || checkpoint.modelId === requested.modelId);
+  if (requested.modelId && !worldModelInCatalog && !canDeferMissingWorldModelToCheckpoint) {
     throw new Error(`CAPABILITY_MODEL_INCOMPATIBLE: Model ${requestedRaw} is not available on provider ${resolvedConfig.provider}`);
   }
   const gateway = gatewayFor(ctx.store);
@@ -2409,26 +2526,6 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
         },
       }
     : resolvedConfig;
-
-  const rawParamOp = typeof params.operation === 'string' && params.operation.trim() ? params.operation.trim() : undefined;
-  const explicitParamOp = rawParamOp && rawParamOp !== 'auto' ? rawParamOp : undefined;
-  const rawOptionOp = typeof ctx.options.operation === 'string' && ctx.options.operation.trim() ? ctx.options.operation.trim() : undefined;
-  const optionOp = rawOptionOp && rawOptionOp !== 'auto' ? rawOptionOp : undefined;
-  const hasAtlasGenerateInputs = Array.isArray(params.contextFrames) && params.contextFrames.length > 0
-    && Array.isArray(params.targetCameras) && params.targetCameras.length > 0;
-
-  let operation: string;
-  if (explicitParamOp) {
-    operation = explicitParamOp;
-  } else if (optionOp) {
-    operation = optionOp;
-  } else if (hasAtlasGenerateInputs) {
-    operation = 'atlasGenerate';
-  } else if (ctx.references.length > 0 && !ctx.prompt.trim()) {
-    operation = 'images2PosedRGBD';
-  } else {
-    operation = 'atlasTextToImage';
-  }
 
   const preferredArtifact = typeof params.artifact === 'string' && params.artifact.trim() ? params.artifact.trim() : undefined;
   const passthrough: Record<string, unknown> = { ...params };
@@ -2501,7 +2598,7 @@ export async function runOpenDesignWorldScript(ctx: CapabilityScriptContext): Pr
     checkpoint,
     inputFingerprint,
     ctx.requestId,
-    { origin: config.baseUrl, credentialFingerprint: credFp, modelId, operation },
+    { provider: config.provider, origin: config.baseUrl, credentialFingerprint: credFp, modelId, operation },
     legacyFingerprint,
   );
   assertCheckpointNotTerminal(checkpoint, '3D world');
