@@ -8,6 +8,9 @@ import type { Database, DbExecutor } from '../db/client.ts';
 import { communityFollows, communityMarks } from '../db/schema/community.ts';
 
 type Counts = { likes: number; reactions: Record<string, number> };
+type MarkSnapshot = { recorded: Record<string, Counts>; liked: string[]; reactions: Record<string, string[]> };
+type Feed = Awaited<ReturnType<typeof loadFeed>>;
+const GUEST_MARKS_TTL_MS = 10_000;
 const newCounts = (): Counts => ({ likes: 0, reactions: Object.create(null) });
 
 async function loadFeed() {
@@ -37,14 +40,15 @@ function invalid(message: string) {
 /** Counts are derived from the same unique account marks that power each viewer's selection. */
 export class GameCommunityService {
   private db: Database;
+  private guestMarks?: { feed: Feed; expiresAt: number; result: Promise<MarkSnapshot> };
   constructor(db: Database) { this.db = db; }
 
-  private async marks(db: DbExecutor, userId: string | null, ids: string[]) {
+  private async marks(db: DbExecutor, userId: string | null, ids: string[]): Promise<MarkSnapshot> {
     const rows = ids.length ? await db.select({
       itemId: communityMarks.itemId,
       mark: communityMarks.mark,
       count: count(),
-      mine: sql<boolean>`bool_or(${communityMarks.userId} = ${userId}::uuid)`,
+      mine: userId ? sql<boolean>`bool_or(${communityMarks.userId} = ${userId}::uuid)` : sql<boolean>`false`,
     }).from(communityMarks).where(inArray(communityMarks.itemId, ids))
       .groupBy(communityMarks.itemId, communityMarks.mark) : [];
 
@@ -64,6 +68,23 @@ export class GameCommunityService {
     return { recorded, liked, reactions };
   }
 
+  private feedMarks(feed: Feed, userId: string | null) {
+    const cached = this.guestMarks;
+    if (!userId && cached?.feed === feed && cached.expiresAt > Date.now()) return cached.result;
+
+    const result = this.marks(this.db, userId, feed.items.map(item => item.id));
+    if (userId) return result;
+
+    // Concurrent visitors share one query. Only a successful guest result lives beyond that query.
+    const entry = { feed, result, expiresAt: Infinity };
+    this.guestMarks = entry;
+    result.then(
+      () => { entry.expiresAt = Date.now() + GUEST_MARKS_TTL_MS; },
+      () => { if (this.guestMarks === entry) this.guestMarks = undefined; },
+    );
+    return result;
+  }
+
   async follows(userId: string | null) {
     const row = userId ? await this.db.query.communityFollows.findFirst({ where: eq(communityFollows.userId, userId) }) : null;
     return row?.follows ?? { communities: [], topics: [] };
@@ -81,7 +102,7 @@ export class GameCommunityService {
   async snapshot(userId: string | null) {
     const feed = await loadFeed();
     const [{ recorded, liked, reactions }, follows] = await Promise.all([
-      this.marks(this.db, userId, feed.items.map(item => item.id)), this.follows(userId),
+      this.feedMarks(feed, userId), this.follows(userId),
     ]);
     const totals = Object.fromEntries(feed.items.map(item => [item.id, shownTotals(item, recorded[item.id])]));
     return { ...feed, totals, recorded, viewer: { liked, reactions, follows }, authenticated: Boolean(userId) };
@@ -95,7 +116,7 @@ export class GameCommunityService {
     }
     const item = (await loadFeed()).items.find(entry => entry.id === itemId);
     if (!item) throw new CloudError('NOT_FOUND', 'Unknown community item', { status: 404 });
-    return this.db.transaction(async tx => {
+    const result = await this.db.transaction(async tx => {
       if (on) await tx.insert(communityMarks).values({ userId, itemId, mark }).onConflictDoNothing();
       else await tx.delete(communityMarks).where(and(
         eq(communityMarks.userId, userId), eq(communityMarks.itemId, itemId), eq(communityMarks.mark, mark),
@@ -107,5 +128,7 @@ export class GameCommunityService {
         ? { itemId, liked: liked.includes(itemId), likes: shown.likes, recordedLikes: counts.likes }
         : { itemId, mine: reactions[itemId] ?? [], reactions: shown.reactions, recordedReactions: counts.reactions };
     });
+    this.guestMarks = undefined;
+    return result;
   }
 }

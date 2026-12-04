@@ -19,6 +19,7 @@ import {
   type ApiQueuesPort,
 } from '../../src/entrypoints/api.ts';
 import { parseConfig } from '../../src/infra/config.ts';
+import { GameCommunityService } from '../../src/services/game-community.ts';
 import { MockModelGateway } from '../../src/services/mock-model-adapter.ts';
 
 function createOidcTestApi(
@@ -86,6 +87,29 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
     }
   });
 
+  it('coalesces guest mark queries, refreshes expired counts, and retries failed reads', async t => {
+    const handle = createDbHandle({ connectionString: 'postgres://localhost/unused' });
+    t.after(() => handle.close());
+    const service = new GameCommunityService(handle.db);
+    let fail = false;
+    const query = t.mock.method(handle.pool, 'query', async () => {
+      if (fail) throw new Error('Temporary database failure');
+      return { rows: [] };
+    });
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+
+    await Promise.all(Array.from({ length: 8 }, () => service.snapshot(null)));
+    await service.snapshot(null);
+    assert.equal(query.mock.callCount(), 1);
+
+    t.mock.timers.tick(10_001);
+    fail = true;
+    await assert.rejects(() => service.snapshot(null));
+    fail = false;
+    await service.snapshot(null);
+    assert.equal(query.mock.callCount(), 3);
+  });
+
   it('persists account marks across two API instances and leaves guest reads public', {
     skip: !process.env.OPENMOTION_TEST_DATABASE_URL,
   }, async t => {
@@ -126,6 +150,9 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
     assert.equal((await a.app.request('/cloud-api/games/' + mark, { method: 'PUT' })).status, 401);
     await Promise.all([a.put(mark, { liked: true }), a.put(mark, { liked: true }), a.put(reaction, { reaction: 'fire', on: true })]);
     await a.put('community-follows', { communities: ['steam'], topics: [] });
+    const guestAfterWrite = await (await a.app.request('/cloud-api/games/community-feed')).json();
+    assert.equal(guestAfterWrite.recorded[id].likes, base + 1);
+    assert.deepEqual(guestAfterWrite.viewer.liked, []);
     const [first, second] = await Promise.all([a.get(), b.get()]);
     assert.equal(second.recorded[id].likes, base + 1);
     assert.deepEqual(first.viewer.reactions[id], ['fire']);
