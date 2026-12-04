@@ -4479,6 +4479,66 @@ test('Super Agent runs multimodal generation automatically by default, gates whe
   }
 }));
 
+test('Super Agent preferences remember the last cloud model next to the multimodal switch', () => fixture(async store => {
+  const req = transport(store);
+  const patch = (body: unknown) => req('/motion-api/super-agent/preferences', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  try {
+    // A new user has no remembered model.
+    assert.deepEqual(await (await req('/motion-api/super-agent/preferences')).json(), { preferences: { autoMultimodalGeneration: true } });
+
+    // Only <provider>/<id> values are accepted.
+    for (const cloudModel of ['no-slash', '/model', 'vela/', 42]) {
+      assert.equal((await patch({ cloudModel })).status, 400, String(cloudModel));
+    }
+
+    // Saving the model keeps the multimodal switch, and saving the switch keeps the model.
+    assert.equal((await patch({ autoMultimodalGeneration: false })).status, 200);
+    assert.deepEqual(await (await patch({ cloudModel: 'vela/org/model-a' })).json(), {
+      preferences: { autoMultimodalGeneration: false, cloudModel: 'vela/org/model-a' },
+    });
+    assert.deepEqual(await (await patch({ autoMultimodalGeneration: true })).json(), {
+      preferences: { autoMultimodalGeneration: true, cloudModel: 'vela/org/model-a' },
+    });
+
+    // Concurrent updates each keep the field the other one wrote.
+    const concurrent = new SuperAgentConversations(store);
+    try {
+      await Promise.all([
+        concurrent.updatePreferences({ autoMultimodalGeneration: false }),
+        concurrent.updatePreferences({ cloudModel: 'vela/org/model-b' }),
+      ]);
+      assert.deepEqual(await concurrent.getPreferences(), { autoMultimodalGeneration: false, cloudModel: 'vela/org/model-b' });
+      await concurrent.updatePreferences({ autoMultimodalGeneration: true, cloudModel: 'vela/org/model-a' });
+    } finally {
+      await concurrent.close();
+    }
+
+    // Saving the same pick again is harmless, and the value survives a fresh service.
+    assert.equal((await patch({ cloudModel: 'vela/org/model-a' })).status, 200);
+    const fresh = new SuperAgentConversations(store);
+    try {
+      assert.deepEqual(await fresh.getPreferences(), { autoMultimodalGeneration: true, cloudModel: 'vela/org/model-a' });
+    } finally {
+      await fresh.close();
+    }
+
+    // A malformed stored value is ignored rather than offered to the picker.
+    await writeFile(path.join(store.directory, 'super-agent', 'preferences.json'), JSON.stringify({ autoMultimodalGeneration: true, cloudModel: 'broken' }), 'utf8');
+    const reread = new SuperAgentConversations(store);
+    try {
+      assert.deepEqual(await reread.getPreferences(), { autoMultimodalGeneration: true });
+    } finally {
+      await reread.close();
+    }
+  } finally {
+    await superAgentConversations(store).close();
+  }
+}));
+
 test('classifySuperAgentTool omits raw MCP action/projectId echoes and Claude tool_result resets phase back to thinking', () => fixture(async store => {
   const inspectTool = classifySuperAgentTool('openmotion_media_use', { action: 'inspect', modality: 'image' });
   assert.equal(inspectTool.label, 'Checked media providers');
