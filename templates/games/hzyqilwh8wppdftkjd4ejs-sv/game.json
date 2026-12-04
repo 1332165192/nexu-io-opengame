@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Flappy Bingle",
-      "description": "A mobile-first Flappy Bird-style canvas game. Tap/click anywhere to start and flap, dodge pipes, collect powerups, and earn stars. Includes 50 level goals plus many endless variants, moving pipes, shields, shrink/ghost/slow/double/invincible/freeze/float/5x boosts, high scores, unlockable color skins, shop, and how-to-play screens. Minimal flat style: light gray background, black pipes, bold uppercase UI, red/yellow accents. Progress persists in localStorage; Tone.js synth sounds are used.",
+      "title": "飞翔小鸟 Bingle",
+      "description": "一款移动端优先的《像素鸟》风格画布游戏。轻点或点击屏幕任意位置即可开始并振翅飞翔，躲避管道、收集增益道具并赢取星星。游戏包含 50 个关卡目标与多种无尽模式变体，提供移动管道、护盾，以及缩小、幽灵、减速、双倍、无敌、冻结、漂浮、5 倍积分等强化效果，还支持高分记录、可解锁配色皮肤、商店与玩法说明界面。采用极简扁平美术风格：浅灰背景、黑色管道、醒目大写字母界面配以红黄点缀，进度保存于本地存储，并搭配合成器音效。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

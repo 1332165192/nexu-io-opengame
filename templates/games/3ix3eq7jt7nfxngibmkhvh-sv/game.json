@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Line Draw Cash",
-      "description": "A mobile-friendly React canvas physics game: a ball falls and bounces off player-drawn cyan lines, earning cash on each collision. Players drag/touch to draw temporary line segments, spend money on upgrades for bounce value, max active lines, and bounciness, then keep optimizing earnings. UI shows cash and three upgrade buttons over a dark slate neon canvas, with floating +$ feedback and bounce/cash sound effects. Built with Matter.js physics, custom game loop, runtime asset loader, and Tone/audio fallbacks.",
+      "title": "画线弹球赚金币",
+      "description": "一款适配手机端的物理弹球小游戏：小球在下落过程中会弹在玩家绘制的青色线条上，每次碰撞都能赚取现金。你可以拖动或触屏画出临时线段，用赚来的钱升级单次弹跳收益、最大同时存在线条数和弹力，不断优化收益效率。深灰霓虹画布界面上显示当前现金与三项升级按钮，并配有飘字加钱提示和弹跳收款音效。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Curbed Courbet Breakdown",
-      "description": "A p5.js generative image-deformation app titled \"Curbed Courbet Breakdown.\" It displays a 500x500 canvas with an image split into a 10x10 grid, animated through phases: deform grid, stretch image accordingly, and hide grid. Users can upload a replacement image via a styled button. Visuals are minimalist white background with red grid outlines and instructional text. Completed animation rounds submit increasing scores to a Seaverse leaderboard via @seaverse/dataservice.",
+      "title": "网格变形实验室",
+      "description": "这是一款生成式图像变形互动应用，在 500×500 的极简白底画布上将画面划分为 10×10 红色网格，并依次经历网格扭曲、图像随动拉伸与隐藏网格等动态阶段。用户可通过按钮上传自己的图片进行替换，每完成一轮形变动画还会累积得分并提交至排行榜。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

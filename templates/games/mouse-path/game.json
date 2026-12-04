@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Mouse Path",
-      "description": "Mouse Path is a connection puzzle where you link paths or matching elements to complete each level. Trace the routes that connect the right points, keep your lines from crossing or blocking each other, and cover the board correctly to clear the stage. Later levels demand sharper thinking.",
+      "title": "小鼠寻路",
+      "description": "《小鼠寻路》是一款连线益智游戏，你需要连接路径或匹配元素来完成每一关。沿着正确端点画出路线，避免线条互相交叉或阻挡，完整且正确地覆盖棋盘即可通关；越往后的关卡越考验敏锐的思考能力。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

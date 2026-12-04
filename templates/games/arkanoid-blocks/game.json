@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Arkanoid Blocks",
-      "description": "Arkanoid Blocks is a classic brick-breaker arcade game. Slide the paddle to keep the ball in play, bounce it off the walls, and smash every block to clear each stage. Watch out for tricky layouts as the levels get harder and aim for a clean sweep of the board.",
+      "title": "打砖块大作战",
+      "description": "《打砖块大作战》是一款经典的街机打砖块游戏。滑动挡板接住弹球，利用墙壁反弹击碎所有砖块即可通关。随着关卡推进，砖块布局会越来越刁钻，考验你的反应与控球技巧，向全清过关发起冲击吧。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

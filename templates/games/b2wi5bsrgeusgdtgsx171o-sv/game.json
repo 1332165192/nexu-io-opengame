@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Static",
-      "description": "Title screen: the word STATIC in script over a burst of blue and purple electric arcs, with a START button and the note 'WARNING: HIGH VOLTAGE'.",
+      "title": "静电高压",
+      "description": "开场画面在蓝紫色电弧迸发中呈现手写风格的“静电”字样，配有“开始”按钮以及“警告：高电压”的提示标语。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

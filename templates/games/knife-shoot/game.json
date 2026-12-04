@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Knife Shoot",
-      "description": "Knife Shoot is an action shooting game where you aim and fire knives at targets through level-based stages. Line up each throw with precision, strike the targets that appear on screen, and clear the challenges of every level as the shooting gets more demanding.",
+      "title": "飞刀射击",
+      "description": "《飞刀射击》是一款关卡制动作射击游戏，你需要瞄准并向屏幕中出现的目标投射飞刀。精准锁定每次出手角度，击中各处目标，随着难度逐步升级，攻克每一关的射击挑战。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

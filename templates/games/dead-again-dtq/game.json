@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Dead Again",
-      "description": "Dead Again is an intense action game where you fight to survive against relentless waves of zombies, vampires, ghosts, and other terrifying creatures. Armed with your skills and whatever weapons you can find, you must defend yourself as the enemies grow stronger and more aggressive over time. Every moment you survive pushes your limits further, forcing you to react faster and fight smarter. The challenge never stops, and neither does the onslaught. How long can you hold out against the darkness? Survive as long as you can… because in the end, it’s only a matter of time before you are DEAD AGAIN.",
+      "title": "死里逃生",
+      "description": "《死里逃生》是一款节奏紧张的动作生存游戏，你将在尸潮、吸血鬼、幽灵等恐怖怪物的无尽围攻下浴血求生。凭借战斗技巧与搜寻到的武器拼死防守，而敌人也会随着时间推移变得愈发凶猛强大。每一秒的坚持都在挑战你的极限，迫使你做出更快的反应与更聪明的战斗选择。在黑暗吞噬一切之前，你能撑多久？全力活下去吧。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

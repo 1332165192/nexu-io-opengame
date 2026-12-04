@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
       "title": "真假大挑战",
-      "description": "Spot the fake and make the right choice. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "火眼金睛识破伪装，做出正确判断闯过关卡。",
       "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
     },
     "ja": {

@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Memory Match",
-      "description": "Memory Match is a puzzle game that hands you a set of pieces and one goal: clear every level. Look at what is available, figure out how the pieces and rules fit together, and make the right moves to complete the board and advance. New challenges keep the puzzle fresh as you go.",
+      "title": "记忆配对",
+      "description": "《记忆配对》是一款益智解谜游戏，每一关都会给你一组棋子和唯一目标：清空全部关卡。观察场上元素，理清棋子与规则之间的关联，做出正确操作完成盘面即可推进；源源不断的新挑战让解谜体验始终充满新鲜感。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

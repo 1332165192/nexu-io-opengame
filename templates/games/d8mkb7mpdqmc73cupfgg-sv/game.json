@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Chess Game 7",
-      "description": "Chess Game 7 is a chess game. Select a piece, preview its legal moves, and tap the destination. Play against the AI at four difficulties or challenge a local opponent.",
+      "title": "国际象棋对弈 7",
+      "description": "《国际象棋对弈 7》是一款经典国际象棋游戏。选中棋子即可预览所有合法落点，点击目标格即可走棋。提供四种难度的 AI 对战模式，也支持本地双人同屏切磋。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

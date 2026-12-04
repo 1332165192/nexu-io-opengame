@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Motorcycle Road 2",
-      "description": "React/Vite mobile canvas arcade game \"Motorcycle Road\": ride a motorcycle down a 3-lane pixel-art road, swipe/drag or use A/D/arrow keys to change lanes, avoid cars/trucks, collect coins and turbo boosts, and survive for distance. HUD shows distance, coins, speed; game-over overlay summarizes run and offers restart. Uses remote background/bike images with drawn fallback sprites, requestAnimationFrame loop, responsive max-width 520 canvas. No persistence or external data flow.",
+      "title": "摩托公路 2",
+      "description": "《摩托公路 2》是一款像素风公路街机竞速游戏。驾驶摩托车驰骋在三条车道的公路上，通过滑动、拖拽或按 A/D、方向键变换车道，躲避汽车与卡车，沿途收集金币与涡轮加速道具，尽可能跑出更远里程。界面实时显示行驶距离、金币数与当前时速，撞车结束后可查看本局战绩并重新挑战。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

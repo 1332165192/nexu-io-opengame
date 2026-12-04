@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Magic Candy",
-      "description": "Magic Candy is a connection puzzle where you link paths or pair up matching elements to clear each level. Trace the right connections across the board, join up every matching piece, and complete the stage to advance. Its layouts grow more involved as you progress, rewarding careful planning.",
+      "title": "魔法糖果连线",
+      "description": "《魔法糖果连线》是一款连线益智游戏，你需要连接路径或配对相同元素来通关。在棋盘上画出正确的连线，将所有对应糖果元素串联起来即可过关；随着进度推进，关卡布局愈发精巧，十分考验周密规划。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

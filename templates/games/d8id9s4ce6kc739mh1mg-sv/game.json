@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Motorcycle Road 4",
-      "description": "Built a single-file mobile-first Motorcycle Road prototype in index.html: first-person handlebars, 3-lane infinite highway, swipe/keyboard controls, coins, traffic, jump/duck dodges, speed growth, collisions, game over, replay, shake/scanlines. Used both uploaded PNG URLs as visible pixelated roadside billboards; no uploaded assets skipped. Preview by opening index.html.",
+      "title": "摩托公路 4",
+      "description": "《摩托公路 4》是一款移动端优先的第一人称无尽公路摩托游戏，配有车把视角、复古扫描线与路边像素风广告牌。支持滑动或键盘控制三条车道切换，通过跳跃和俯身躲避迎面车流并收集金币，体验车速递增的刺激感与撞车后的即时重玩。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

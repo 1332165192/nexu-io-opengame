@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "racing",
   "tagIds": [
-    "format-2d",
-    "genre-racing",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-racing"
   ],
   "i18n": {
     "zh-CN": {
       "title": "摩托陷阱",
-      "description": "Ride a motorbike through traps and obstacles. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "驾驶摩托车穿梭于重重陷阱与障碍之间，轻点或滑动即可游玩。",
       "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
     },
     "ja": {

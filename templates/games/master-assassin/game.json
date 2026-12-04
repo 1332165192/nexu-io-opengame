@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "shooter",
   "tagIds": [
-    "genre-shooter",
-    "platform-douyin",
     "platform-wechat",
-    "format-anime"
+    "platform-douyin",
+    "genre-shooter"
   ],
   "i18n": {
     "zh-CN": {
       "title": "刺客大师",
-      "description": "Aim precisely and eliminate targets as a master assassin. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "化身顶尖刺客精准瞄准并消灭目标，轻点或滑动即可游玩。",
       "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
     },
     "ja": {

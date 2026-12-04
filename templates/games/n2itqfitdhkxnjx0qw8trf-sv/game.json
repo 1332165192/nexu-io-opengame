@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Tree Fractal",
-      "description": "Canvas-based interactive generative art app. It shows a full-screen black canvas with fourfold radial neon branching/fractal \"tree\" patterns. Pointer/tap input grows the latest branch structure; when it becomes dense it fades and a new structure starts. Each interaction emits soft Tone.js synth notes that rise with branch depth. Built with React/Vite, a playable runtime wrapper, auto-start game state, no external assets, and mobile-safe full-screen touch/canvas handling.",
+      "title": "分形霓虹树",
+      "description": "一款基于画布的交互式生成艺术应用。在全屏黑色画布上呈现四重径向霓虹分形“树枝”图案，点击或轻触即可让最新的枝干结构不断生长；当枝桠变得繁密后便会渐隐，随后开启新的生长周期。每次交互都会触发柔和的合成器音符，音高随分形深度递增。应用基于 React 与 Vite 及自适应运行时打造，自动进入运行状态，无需外部素材，并针对移动端全屏触控体验进行了优化。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

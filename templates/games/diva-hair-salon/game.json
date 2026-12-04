@@ -19,10 +19,9 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "genre-casual",
-    "platform-douyin",
     "platform-wechat",
-    "format-anime"
+    "platform-douyin",
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {

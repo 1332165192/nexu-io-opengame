@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "simulation",
   "tagIds": [
-    "genre-simulation",
-    "platform-douyin",
     "platform-wechat",
-    "format-3d"
+    "platform-douyin",
+    "genre-simulation"
   ],
   "i18n": {
     "zh-CN": {
       "title": "收割模拟器",
-      "description": "Harvest crops and grow your farm. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "收割农作物，不断发展壮大你的农场，轻点或滑动即可游玩。",
       "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
     },
     "ja": {

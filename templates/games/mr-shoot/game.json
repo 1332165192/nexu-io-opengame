@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "shooter",
   "tagIds": [
-    "format-2d",
-    "genre-shooter",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-shooter"
   ],
   "i18n": {
     "zh-CN": {
       "title": "子弹先生",
-      "description": "Aim and bounce bullets to eliminate every target. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "瞄准并利用子弹反弹消灭所有目标，轻点或滑动即可游玩。",
       "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
     },
     "ja": {

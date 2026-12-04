@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Arrow Shift",
-      "description": "Arrow Shift is a sliding-block puzzle that has you move arrow tiles across a board until they reach the target arrangement. Push each arrow into position, shifting rows and columns until every piece points the right way and the level is solved. Patience and step-by-step planning win the day.",
+      "title": "箭头推移",
+      "description": "《箭头推移》是一款滑块解谜游戏，你需要移动棋盘上的箭头方块，直到它们排成目标阵型。通过推移整行和整列，将每枚箭头送到正确位置并朝向正确方向即可过关，非常考验耐心与步步为营的规划能力。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Claim It",
-      "description": "Wish Fireworks is a p5.js interactive night-sky artwork. Users enter or randomize a wish in a modal, release it as glowing floating letters, then click/tap letters to burst them into colorful firework sparks. The scene includes a gradient dark sky, twinkling stars, occasional meteors, soft neon typography, background music toggle, Make Another Wish, and Clear Sky controls. It is local-only with no scoring or external persistence; music autoplay depends on browser gesture rules.",
+      "title": "星空许愿烟花",
+      "description": "这是一款夜空主题的互动艺术小品。在弹窗中输入或随机生成一个心愿，将它放飞成夜空中发光漂浮的文字，随后点击文字即可令其绽放为绚丽的彩色烟花。画面包含渐变夜空、闪烁繁星、偶现流星与柔和霓虹字体，并提供背景音乐开关、“再许一个愿”与“清空夜空”按钮。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

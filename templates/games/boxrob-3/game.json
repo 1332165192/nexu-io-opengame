@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Boxrob 3",
-      "description": "Boxrob 3，可直接试玩的 HTML5 游戏模板。",
+      "title": "箱子机器人罗布 3",
+      "description": "《箱子机器人罗布 3》，一款可直接游玩的 HTML5 游戏模板。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Onet Fish",
-      "description": "Onet Fish is a tile-matching puzzle where you connect identical fish images through an available path to clear the board. Find two matching tiles and link them along an open route, removing every pair until all the tiles are gone. The crowded scenes grow busier as you progress.",
+      "title": "深海鱼连连看",
+      "description": "《深海鱼连连看》是一款经典连连看益智游戏，你需要通过畅通路径连接相同的鱼类图案来消除整个棋盘。找出两张相同方块并沿无遮挡路线相连，成对消除直至清空所有方块；随着关卡推进，满屏图案也会变得愈发密集丰富。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

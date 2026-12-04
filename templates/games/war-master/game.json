@@ -19,10 +19,9 @@
   "orientation": "landscape",
   "genreId": "strategy",
   "tagIds": [
-    "genre-strategy",
-    "platform-douyin",
     "platform-wechat",
-    "format-anime"
+    "platform-douyin",
+    "genre-strategy"
   ],
   "i18n": {
     "zh-CN": {

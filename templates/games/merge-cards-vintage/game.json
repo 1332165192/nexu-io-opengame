@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Merge Cards Vintage",
-      "description": "Merge Cards Vintage is a card puzzle with an old-fashioned feel where you place and merge cards on the board. Combine matching cards to build higher values, manage your space, and push your score upward. A little planning keeps the table tidy and the combos growing.",
+      "title": "复古纸牌合成",
+      "description": "《复古纸牌合成》是一款充满怀旧韵味的纸牌益智游戏，你需要在牌桌上摆放并合并纸牌。组合相同牌面以打造更高数值，妥善管理空间并不断推高分数；稍加规划就能让牌桌保持整洁，连击分数节节攀升。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

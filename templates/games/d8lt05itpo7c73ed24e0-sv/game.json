@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Amama",
-      "description": "A Vite browser canvas endless runner: press/touch/hold or Space to make a pink cube fly upward, release to fall, collect coin/decor sprites for score bonuses, and avoid ground spikes/ground collision as speed increases. UI has score/status/best cards, canvas, and restart button; best score is localStorage-only. Visuals use neon dark gradients, parallax streaks, glowing player, remote CDN sprites, simple WebAudio tones. Score submitter only logs final score.",
+      "title": "阿玛玛霓虹飞行",
+      "description": "一款霓虹渐变风格的无尽横版跑酷小游戏：长按屏幕或空格键让粉色发光方块向上飞起，松开则向下坠落，收集沿途金币与装饰道具赢取加分，并在速度不断加快的过程中躲避地面尖刺与碰撞。界面配有视差流光背景、得分与最高分卡片、本地最高分记录以及重开按钮。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

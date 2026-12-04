@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Merge 2048",
-      "description": "Merge 2048 is a numbers puzzle in the spirit of 2048. Combine matching tiles to create larger values, keep the board tidy, and work toward ever bigger numbers as you progress. Merging smartly before the grid fills is what keeps the game going.",
+      "title": "合成 2048",
+      "description": "《合成 2048》是一款秉承经典 2048 玩法的数字益智游戏。将相同数字方块合并为更大数值，保持盘面整洁并不断向更高数字冲击；在网格填满之前巧妙合成，是让游戏持续进行的关键。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

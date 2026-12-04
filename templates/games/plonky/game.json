@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "arcade",
   "tagIds": [
-    "genre-arcade",
-    "platform-douyin",
     "platform-wechat",
-    "format-3d"
+    "platform-douyin",
+    "genre-arcade"
   ],
   "i18n": {
     "zh-CN": {
       "title": "弹球闯关",
-      "description": "Bounce and smash your way through levels. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "一路弹跳冲撞突破重重关卡，轻点或滑动即可游玩。",
       "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
     },
     "ja": {

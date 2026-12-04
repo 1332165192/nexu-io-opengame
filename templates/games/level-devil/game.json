@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "platformer",
   "tagIds": [
-    "format-2d",
-    "genre-platformer",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-platformer"
   ],
   "i18n": {
     "zh-CN": {
       "title": "恶魔关卡",
-      "description": "Jump through tricky traps and reach the exit. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "在重重诡谲陷阱间跳跃穿行，顺利抵达终点出口，轻点或滑动即可游玩。",
       "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
     },
     "ja": {

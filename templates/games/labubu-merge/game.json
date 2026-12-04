@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Labu Merge",
-      "description": "Labubu Merge is a merge puzzle where you combine matching items to create new pieces and build up your collection. Merge identical pieces to unlock bigger and cuter ones, keep the board clear, and progress through each level with your growing lineup.",
+      "title": "拉布布合成",
+      "description": "《拉布布合成》是一款合成益智游戏，你可以将相同的角色元素合并，创造出全新造型并不断丰富收藏。合成相同棋子即可解锁更大更可爱的形象，保持棋盘整洁，携不断壮大的阵容闯过每一关。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

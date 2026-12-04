@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Handwriting Recognition",
-      "description": "Mobile-friendly React handwriting trainer using a Konva canvas. Users trace each lowercase alphabet letter in train mode, then save, skip, or clear strokes with vibration/ding feedback. In write mode they type text and trained letters are rendered below in their own handwriting; untrained characters are omitted. UI has a clean light background, rounded white drawing pad, blue strokes/buttons, bottom controls, and tweakable colors/stroke width/letter size via Seaverse controls.",
+      "title": "手写字迹训练器",
+      "description": "一款适配移动端的 React 手写训练应用，采用 Konva 画布实现。用户在训练模式下临摹每个小写英文字母，可保存、跳过或清除笔画，并配有震动与提示音反馈；在书写模式下输入文本，下方即会以用户自己的手写笔迹渲染已训练的字母，未训练字符则自动略过。界面采用清爽浅色背景、圆角白色手写板、蓝色笔迹与按钮以及底部控制栏，并支持通过 Seaverse 控件调节颜色、笔画粗细与字号。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

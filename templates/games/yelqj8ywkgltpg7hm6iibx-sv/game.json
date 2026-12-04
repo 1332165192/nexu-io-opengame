@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Hanging Net",
-      "description": "Built \"Hanging Net,\" a mobile-friendly React canvas physics toy. Users manipulate a suspended rope net with a stick figure: Move mode lets them drag net nodes to swing it, Cut mode slices rope segments by swiping, and a reset button rebuilds the scene. The screen has a dark blue gradient/starry backdrop, tan rope mesh, gold stickman, and simple top controls. It uses a custom canvas game loop, pointer/touch input, no declared media assets, and runtime loading/timeout overlays.",
+      "title": "悬挂绳网",
+      "description": "一款适配移动端的 React 画布物理小玩具。玩家可自由摆弄一张挂着金色火柴人的悬空绳网：在移动模式下拖拽绳网节点使其晃动，切换至切割模式即可滑动切断绳索，点击重置按钮还能一键恢复场景。画面呈现深蓝星空渐变背景、棕褐色绳网与简洁的顶部控制栏，采用自定义画布物理循环与指针/触控交互，无需外部媒体素材，并内置运行时加载与超时遮罩。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

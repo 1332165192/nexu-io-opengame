@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Checkers",
-      "description": "Checkers is a turn-based board game where players move pieces diagonally, jump to capture opponents, and crown kings to win.",
+      "title": "国际跳棋",
+      "description": "《国际跳棋》是一款回合制棋类游戏，玩家沿对角线移动棋子，通过跳跃吃掉对手棋子并升变“王棋”来赢取胜利。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

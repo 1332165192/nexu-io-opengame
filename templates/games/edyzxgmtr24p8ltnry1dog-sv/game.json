@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Luminous Fusion",
-      "description": "Luminous Fusion is a full-screen React/Three.js WebGL toy: 25 small glowing metaballs drift on a black background, rendered with a shader that creates neon, color-shifting fusion outlines. Users can click/touch and drag balls; dragged balls grow, attract nearby balls, and close overlaps trigger temporary \"fusion\" size pulses. Single responsive canvas, no menus, scoring, audio, or progression; visual/interactive ambient experience only.",
+      "title": "流光融球",
+      "description": "《流光融球》是一款全屏 WebGL 视觉互动玩具：25 颗发光融球在纯黑背景中缓缓漂浮，通过着色器呈现出随色彩流动的霓虹融合轮廓。点击或触屏拖拽球体时，它会变大并吸引周围小球，靠近重叠还会触发短暂的融合脉冲放大效果，带来纯粹的氛围感互动体验。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

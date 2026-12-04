@@ -19,10 +19,9 @@
   "orientation": "landscape",
   "genreId": "arcade",
   "tagIds": [
-    "format-2d",
-    "genre-arcade",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-arcade"
   ],
   "i18n": {
     "zh-CN": {

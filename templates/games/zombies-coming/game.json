@@ -19,10 +19,9 @@
   "orientation": "landscape",
   "genreId": "shooter",
   "tagIds": [
-    "genre-shooter",
-    "platform-douyin",
     "platform-wechat",
-    "format-3d"
+    "platform-douyin",
+    "genre-shooter"
   ],
   "i18n": {
     "zh-CN": {

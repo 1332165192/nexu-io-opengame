@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "arcade",
   "tagIds": [
-    "genre-arcade",
-    "platform-douyin",
     "platform-wechat",
-    "format-3d"
+    "platform-douyin",
+    "genre-arcade"
   ],
   "i18n": {
     "zh-CN": {
       "title": "轮盘大师",
-      "description": "Upgrade your wheel and smash through obstacles. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "不断升级你的车轮，一路碾碎前方障碍，轻点或滑动即可游玩。",
       "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
     },
     "ja": {

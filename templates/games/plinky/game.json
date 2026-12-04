@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Plinky",
-      "description": "A satisfying idle Plinko game where you drop balls through a field of pegs to earn money. Watch them bounce and land in slots with different rewards, then use your earnings to purchase upgrades and multiply your profits.",
+      "title": "解压弹珠机",
+      "description": "一款令人解压的放置弹珠机游戏，将小球投入密集钉阵即可轻松赚取金币。看着弹珠一路弹跳落入不同奖励槽位，再用所得收益购买升级，让你的利润成倍增长。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

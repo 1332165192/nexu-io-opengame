@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "shooter",
   "tagIds": [
-    "format-2d",
-    "genre-shooter",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-shooter"
   ],
   "i18n": {
     "zh-CN": {
       "title": "子弹兄弟",
-      "description": "Shoot, bounce and clear each room. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "开火射击、利用反弹消灭敌人，清空每一间房间。",
       "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
     },
     "ja": {

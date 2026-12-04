@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Air Hockey",
-      "description": "Air Hockey 2PG is a competitive air hockey game where players hit a puck across the table and score goals against an opponent.",
+      "title": "桌上冰球",
+      "description": "《桌上冰球》是一款竞技向桌上冰球游戏，玩家在球桌上击打冰球，与对手展开攻防并将球打入对方球门得分。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

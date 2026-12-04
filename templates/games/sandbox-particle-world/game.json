@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "simulation",
   "tagIds": [
-    "genre-simulation",
-    "platform-douyin",
     "platform-wechat",
-    "format-3d"
+    "platform-douyin",
+    "genre-simulation"
   ],
   "i18n": {
     "zh-CN": {
       "title": "粒子沙盒",
-      "description": "Dig, build and experiment with particles in a sandbox. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "在沙盒世界中挖掘、建造并自由实验各类粒子反应，轻点或滑动即可游玩。",
       "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
     },
     "ja": {

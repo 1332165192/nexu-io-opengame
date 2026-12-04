@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "arcade",
   "tagIds": [
-    "format-2d",
-    "genre-arcade",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-arcade"
   ],
   "i18n": {
     "zh-CN": {
       "title": "球球撞方块",
-      "description": "Bounce the ball to clear blocks and score. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "控制弹球不断撞击并消除方块来赢取高分，轻点或滑动即可轻松上手。",
       "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
     },
     "ja": {

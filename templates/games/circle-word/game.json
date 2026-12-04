@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Circle Word",
-      "description": "Circle Word is a fast word-spotting puzzle with letters arranged in a ring. Swipe through the circle to connect letters and spell words of three to six letters before time runs out. Every correct word adds to your score, so scan the ring quickly and find as many hidden words as you can.",
+      "title": "圆环拼词",
+      "description": "《圆环拼词》是一款节奏明快的拼词益智游戏，字母排列成一个圆环。在倒计时结束前滑动连接圆环上的字母，拼出 3 到 6 个字母的单词即可得分。快擦亮眼睛扫视圆环，尽可能多地找出隐藏单词吧。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

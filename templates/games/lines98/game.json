@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Lines 98",
-      "description": "Lines 98 is a classic board puzzle where you move colored pieces around the grid and try to line up five in a row. Plan your moves to align matching pieces, clear the lines you complete, and keep the board from filling up as each level tests your logic.",
+      "title": "经典连珠 98",
+      "description": "《经典连珠 98》是一款经典棋盘益智游戏，你需要在网格中移动彩色棋子，设法将五个同色棋子连成一线。合理规划每一步走位，对齐并消除连成的棋线，避免棋盘被塞满，在每一关中考验你的逻辑思维。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

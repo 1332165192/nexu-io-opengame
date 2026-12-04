@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Stack Fall Xsv",
-      "description": "Stack Fall is a casual physics game where you drop a ball onto a tower and destroy its floors by striking the correctly colored blocks. Read the color at the bottom of the stack and aim precisely, because a wrong hit makes the ball shatter and ends the attempt. Clear every floor to beat each level.",
+      "title": "叠塔粉碎",
+      "description": "《叠塔粉碎》是一款休闲物理闯关游戏，你需要控制小球从高塔坠落，击中对应颜色的方块来一层层粉碎塔身。看清塔底颜色并精准落点，一旦撞错颜色小球便会碎裂导致挑战失败；清空所有楼层即可通关。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

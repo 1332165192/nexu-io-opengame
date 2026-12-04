@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Dreadhead Parkour",
-      "description": "Dreadhead Parkour，可直接试玩的 HTML5 游戏模板。",
+      "title": "脏辫小子跑酷",
+      "description": "《脏辫小子跑酷》，一款可直接游玩的 HTML5 游戏模板。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

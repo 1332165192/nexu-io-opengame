@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Candy Blocks",
-      "description": "Candy Blocks is a sweet block puzzle where the board fills with colorful treats. Match up groups of identical candy blocks to clear them off the grid and finish each level before the space runs out. Fresh sweets keep dropping in, so line up bigger groups to earn points and keep the board tidy.",
+      "title": "糖果方块消消乐",
+      "description": "《糖果方块消消乐》是一款画风甜美的方块益智游戏，棋盘上会不断出现五彩缤纷的糖果。匹配成组相同糖果即可将其消除，在空间被填满前完成关卡目标。新的糖果会持续掉落，尽量连出更大的组合来赢取高分并保持盘面整洁。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

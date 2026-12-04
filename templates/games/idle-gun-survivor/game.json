@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Idle Gun Survivor",
-      "description": "Sprint forward and unleash relentless firepower. Upgrade your weapons, merge epic gear, and choose powerful roguelike skills to survive endless waves of enemies across diverse worlds.",
+      "title": "放置枪战幸存者",
+      "description": "一路向前冲刺并倾泻猛烈火力！升级武器、合成史诗装备，并选择强力肉鸽技能，在风格各异的世界中抵御源源不断的敌潮，努力生存下去。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

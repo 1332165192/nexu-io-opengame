@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Nuts And Bolts 2",
-      "description": "Nuts And Bolts 2 is a mechanical logic puzzle where you move nuts and bolts into the correct slots to solve each level. Slide the pieces around the board, find where every nut and bolt belongs, and fit them all into place to clear the stage. Neat thinking is rewarded as the puzzles tighten.",
+      "title": "拧螺丝大挑战 2",
+      "description": "《拧螺丝大挑战 2》是一款机械逻辑解谜游戏，你需要将螺母与螺栓移动到对应孔位以解开每一关。在盘面间滑动零件，找出每颗螺母和螺栓的准确归位并将其全部装入即可通关；随着谜题愈发紧凑，严谨有序的思考将助你顺利破局。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

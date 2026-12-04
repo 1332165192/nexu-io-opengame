@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Spiral Circles",
-      "description": "Interactive canvas toy: a dark full-screen spiral of 150 layered colored circles follows touch/drag input with smooth trailing motion. First interaction unlocks Tone.js audio, then dragging generates soft FM synth notes with delay/reverb based on movement speed. Minimal UI shows \"Touch and drag to explore the spiral\"; no scoring, levels, or end state. React runtime includes loading/timeout overlays, mobile-safe controls, and observability hooks.",
+      "title": "螺旋光圈",
+      "description": "一款交互式画布玩具：深色全屏背景上，由 150 个叠层彩色圆圈组成的螺旋会伴随轻触与拖拽呈现出丝滑拖尾动态。首次交互将激活合成器音效，随后拖动会根据移动速度奏出带有延迟与混响的柔和调频合成音符。极简界面仅提示“轻触并拖拽探索螺旋”，不设积分、关卡或结束状态；运行时内含加载与超时遮罩、移动端安全触控及状态监控支持。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

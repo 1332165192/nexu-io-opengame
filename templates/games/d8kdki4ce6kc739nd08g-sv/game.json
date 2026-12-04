@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Mouse Snack Raid",
-      "description": "A mobile-friendly canvas whack-a-mole style game themed as a hungry mouse snack raid. Players tap/click popping mice from holes during a 40-second round to earn bananas, avoid decoy bananas that subtract points, and hit rare crowned mice for +10. UI includes score, timer/status, best score, canvas playfield, and replay button. It uses remote image assets, procedural fallback drawings, particles, hammer animation, tones, localStorage best score, and Seaverse leaderboard upsert on game end.",
+      "title": "馋嘴老鼠抢零食",
+      "description": "一款以“馋嘴老鼠抢零食”为主题的打地鼠风格休闲游戏。在每局 40 秒的倒计时内，快速点击从洞口冒出的老鼠来赢取香蕉，注意避开会扣分的诱饵香蕉，击中稀有的皇冠老鼠可一次性获得 +10 分。游戏配有木槌敲击动画、粒子特效与音效，并支持本地最高分记录与排行榜上传。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

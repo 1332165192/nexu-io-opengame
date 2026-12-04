@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "shooter",
   "tagIds": [
-    "genre-shooter",
-    "platform-douyin",
     "platform-wechat",
-    "format-anime"
+    "platform-douyin",
+    "genre-shooter"
   ],
   "i18n": {
     "zh-CN": {
       "title": "辐射肉日",
-      "description": "Survive waves of mutants in a radioactive wasteland. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "在核辐射废土中抵御一波又一波变异怪物的进攻，努力存活下来。",
       "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
     },
     "ja": {

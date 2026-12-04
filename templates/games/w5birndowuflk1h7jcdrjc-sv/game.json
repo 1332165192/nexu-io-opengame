@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Weird Illusion",
-      "description": "A React/Tone playable web app showing a full-screen interactive canvas illusion. Users drag on the dark gradient canvas to draw glowing, multicolor ribbon trails; released strokes persist briefly with animated wavy offsets and ripple effects, then fade. Idle screen prompts \"Drag to reveal the illusion.\" It includes loading/timeout overlays and mobile-safe locked scrolling. No scoring, levels, win state, or external assets are used; behavior is entirely pointer-driven canvas animation.",
+      "title": "奇幻光影错觉",
+      "description": "一款基于 React 与音频合成打造的交互式网页应用，在全屏画布上呈现迷人的动态视错觉体验。用户在深色渐变画布上拖拽即可绘出绚丽的发光彩色丝带轨迹，松手后笔触会伴随波浪偏移与涟漪动效短暂停留，随后缓缓消散。闲置界面提示“拖拽揭示幻象”，内置加载与超时遮罩并针对移动端锁定了页面滚动；全作不设积分、关卡、胜负状态及外部素材，所有效果均由指尖驱动的画布动画实时呈现。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

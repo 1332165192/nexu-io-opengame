@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Tycoon of Doom",
-      "description": "\"Tycoon of Doom\" is a fullscreen, mobile-friendly canvas web game packaged as a React/Vite app. The deployed page locks scrolling/selection, uses touch-action disabled for direct pointer/touch interaction, and presents a single root canvas-based experience on a green themed background. Source is bundled/minified with no readable gameplay text or assets exposed, so specific tycoon mechanics, screens, and controls cannot be verified from the package.",
+      "title": "末日大亨",
+      "description": "《末日大亨》是一款基于 React 与 Vite 打包的全屏移动端友好画布网页游戏。页面锁定了滚动与文本选中，禁用默认触控行为以实现直接点击与触控交互，并在绿色主题背景上呈现单一画布核心体验。由于源码已打包压缩且未公开可读玩法文本或资源，包内具体的模拟经营机制、界面内容与操作细节暂无法确认。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Ping Pong 2pg",
-      "description": "Ping Pong 2pg，可直接试玩的 HTML5 游戏模板。",
+      "title": "双人乒乓球",
+      "description": "《双人乒乓球》，一款可直接试玩的 HTML5 游戏模板。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

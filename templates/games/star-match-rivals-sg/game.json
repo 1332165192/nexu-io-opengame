@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Star Match Rivals",
-      "description": "Star Match Rivals is a memory-matching duel set in space where you race a rival to find matching pairs of cards. Flip two cards at a time, remember where each star symbol is hidden, and claim every pair before your opponent does. Clear the board with the most matches to win each round.",
+      "title": "星际翻牌对决",
+      "description": "《星际翻牌对决》是一款以太空为背景的记忆配对竞赛游戏，你将与对手竞速寻找成对卡牌。每次翻开两张卡牌，记清各色星际符号的位置，抢在对手之前收走所有配对；清空棋盘时配对数最多的一方获胜。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

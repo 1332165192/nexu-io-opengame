@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "arcade",
   "tagIds": [
-    "genre-arcade",
-    "platform-douyin",
     "platform-wechat",
-    "format-anime"
+    "platform-douyin",
+    "genre-arcade"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "头球足球",
-      "description": "Kick, jump and score in a head-to-head soccer match. 点击/滑动操作，按游戏内提示游玩。",
+      "title": "头球足球 2022",
+      "description": "在一对一足球对决中起脚射门、跃起争顶并破门得分，轻点或滑动即可游玩。",
       "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
     },
     "ja": {

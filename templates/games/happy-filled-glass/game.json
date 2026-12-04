@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
       "title": "开心倒水杯",
-      "description": "Draw lines to guide water into the glass. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "画线引导水流注入玻璃杯中，轻点或滑动即可畅玩。",
       "controls": "点击/滑动/方向键操作，按游戏内提示游玩。"
     },
     "ja": {

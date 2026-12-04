@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Spin Wars",
-      "description": "Spin Wars 2PG is a local two-player battle fought in a spinning arena. Go head to head with a friend, using positioning, collisions, and careful timing to knock the other player off balance, and win each round by being the last one left spinning.",
+      "title": "双人陀螺大作战",
+      "description": "《双人陀螺大作战》是一款在旋转竞技场中展开的本地双人对战游戏。与好友正面交锋，巧妙运用走位、撞击与精准时机令对手失去平衡，坚持旋转到最后即可赢下每一回合。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

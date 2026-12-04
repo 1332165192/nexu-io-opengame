@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "The Last Lighthouse",
-      "description": "The Last Lighthouse is a survival action game where you defend the final beacon of hope against relentless waves of sea monsters. You are a lone keeper stranded on a tiny island. Shoot, dodge, and survive for as long as possible.",
+      "title": "最后的灯塔",
+      "description": "《最后的灯塔》是一款动作生存游戏，你将在孤悬小岛上独自驻守，抵御源源不断袭来的海怪潮，护卫象征希望的最后一座灯塔。开火射击、灵活闪避，拼尽全力活到最后。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

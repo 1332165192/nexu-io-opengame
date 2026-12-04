@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Golfing",
-      "description": "Endless Golf is a mobile-first canvas mini-golf game. Players drag near the ball, pull back to aim, and release to shoot through procedurally generated holes with pars, fairways, sand, water, and wall hazards. UI overlays show hole name, par, stroke totals, holes completed, best streak, loading/timeout screens, and a post-hole score card with \"Next Hole.\" Visual style is bright top-down 2D golf with dark translucent HUD panels. Built in React/Tone/runtime wrappers; no external game assets are loaded.",
+      "title": "无尽高尔夫",
+      "description": "《无尽高尔夫》是一款专为移动端打造的俯视 2D 迷你高尔夫游戏。在球旁拖动拉弓瞄准，松手即可击球，挑战随机生成的球洞，穿越球道、沙坑、水域和墙壁障碍。深色半透明界面会显示球洞名称、标准杆数、总杆数、完成洞数、最佳连胜记录以及每洞结束后的记分卡与“下一洞”按钮，整体画面明快清爽。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

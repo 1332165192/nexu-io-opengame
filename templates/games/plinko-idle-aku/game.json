@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Plinko Idle",
-      "description": "Drop balls through a Plinko board and collect rewards from the buckets below. Spend earnings on extra balls, gravity, automatic drops, and multipliers. Complete achievements and prestige for permanent bonuses that improve later runs.",
+      "title": "放置弹珠机",
+      "description": "从钉板上方投下弹珠，接住下方奖槽掉落的丰厚奖励。用收益解锁更多弹珠、强化重力、开启自动投球并提升倍率；完成成就与转生系统，还能获得让后续每一轮收益飙升的永久加成。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

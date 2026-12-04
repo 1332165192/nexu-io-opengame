@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Cube Rhythm Dash",
-      "description": "Built \"Cube Rhythm Dash,\" a mobile-first neon rhythm platformer/PWA. Players tap, Space/W/Up to jump a cube through 10 scrolling levels with spikes, blocks, pits, pads, orbs, gems, portals that switch to triangle form, themed hazards, boss attacks, shields, and finish portals. Screens: menu, level select with saved progress, temporary level editor, HUD, pause, results. Visuals are glowing 2D canvas effects with particles and synth blips. Custom levels are not saved.",
+      "title": "方块节奏冲刺",
+      "description": "《方块节奏冲刺》是一款移动端优先的霓虹风节奏平台跳跃游戏。通过点击屏幕或按空格、W、上方向键控制方块跳跃，闯过 10 个横版卷轴关卡，应对尖刺、方阵、深坑、弹跳板、能量球、宝石、变身三角形态的传送门、主题障碍、首领攻击、护盾与终点门。游戏包含主菜单、带进度保存的选关界面、临时关卡编辑器、暂停与结算页面，配以发光 2D 粒子特效与合成器音效（自定义关卡暂不保存）。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

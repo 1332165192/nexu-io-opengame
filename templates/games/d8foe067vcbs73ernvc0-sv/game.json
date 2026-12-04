@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Railroad Game",
-      "description": "Railroad Game is a draw-and-follow arcade toy. Draw a path across the scene and watch the animated character follow your line while collecting objects and avoiding hazards.",
+      "title": "画线铁路大冒险",
+      "description": "《画线铁路大冒险》是一款画线引导类街机休闲玩具。在场景中画出路线，看着动画角色沿着你绘制的轨迹前进，沿途收集道具并躲避危险障碍。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

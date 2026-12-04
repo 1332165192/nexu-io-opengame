@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "arcade",
   "tagIds": [
-    "genre-arcade",
-    "platform-douyin",
     "platform-wechat",
-    "format-anime"
+    "platform-douyin",
+    "genre-arcade"
   ],
   "i18n": {
     "zh-CN": {
       "title": "小世界杯 2",
-      "description": "A tiny football match with big shots and saves. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "一场节奏紧凑的迷你足球对决，充满精彩射门与神级扑救。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

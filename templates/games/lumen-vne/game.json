@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Lumen",
-      "description": "Your light is the only thing keeping you alive, and it’s fading. It drains every second you survive. Level up every few seconds and choose from 8 unique weapons and 13 powerful upgrades. No one survives forever, but every run rewards you with Shards.",
+      "title": "微光求生",
+      "description": "光芒是你赖以生存的唯一依凭，但它正在一点点消逝——你存活的每一秒都在消耗光亮。每隔数秒即可升级，从 8 种独特武器和 13 项强力强化中自由抉择。无人能永恒幸存，但每一次挑战都会为你带来碎片奖励。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

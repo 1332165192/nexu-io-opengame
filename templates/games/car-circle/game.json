@@ -19,12 +19,10 @@
   "orientation": "portrait",
   "genreId": "racing",
   "tagIds": [
-    "format-2d",
-    "format-portrait",
-    "genre-racing",
-    "mechanic-endless-runner",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-racing",
+    "mechanic-action-arcade"
   ],
   "i18n": {
     "zh-CN": {

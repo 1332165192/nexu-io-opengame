@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Motorcycle Road 5",
-      "description": "Built a self-contained mobile-first playable Motorcycle Road canvas game: first-person pixel motorcycle dashboard, 3-lane infinite highway, swipe/keyboard lane changes, wheelie and duck actions, procedural cars/trucks, coins, rising speed, distance score, Game Over, and clean Play Again. Uploaded images are used visibly as roadside billboard art.",
+      "title": "摩托公路 5",
+      "description": "《摩托公路 5》是一款移动端优先的第一人称像素风无尽公路摩托游戏，拥有车把仪表盘视角与路边主题广告牌。支持滑动和键盘在三条车道间切换，做出翘头与俯身动作躲避随机轿车与卡车、收集金币并刷新行驶里程，结束时可轻松再玩一局。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

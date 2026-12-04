@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Neon Snake Arena",
-      "description": "Canvas-based neon snake arena game inspired by Slither.io. The player steers a glowing worm with pointer/touch movement; holding/touching boosts speed while consuming length. Collect colored pellets to grow, avoid colliding with other worms' bodies, and compete against AI bots in a large gridded arena with minimap and length counter. Death shows a \"WASTED\" overlay with final length and Play Again. Built in React with a custom game loop, Tone.js sound effects, and mobile-friendly fullscreen controls.",
+      "title": "霓虹贪吃蛇竞技场",
+      "description": "一款受经典《贪吃蛇大作战》启发、基于画布打造的霓虹蛇类竞技游戏。玩家通过鼠标或触控引导发光小蛇移动，按住即可消耗长度加速冲刺。吞食彩色光点不断变长，同时避开其他小蛇的身体，在带有小地图与长度统计的大型网格竞技场中与 AI 对手同台角逐。阵亡时会显示包含最终长度与“再玩一局”按钮的结算画面。游戏基于 React 与自定义循环构建，配以合成器音效与移动端友好的全屏触控。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

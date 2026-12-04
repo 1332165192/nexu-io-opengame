@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Critter Clash",
-      "description": "Critter Clash is a browser canvas arena fighter using uploaded animal images. Players choose from five critters or random select, then fight a randomly chosen rival in a 60-second round. Controls: A/D move, W jump, J light, K heavy, L block; touch buttons mirror inputs. Includes HUD health bars, timer, restart/select buttons, hit sparks, screen shake, AI opponent, and image-load placeholders. Bright arcade style with responsive layout.",
+      "title": "萌兽擂台战",
+      "description": "《萌兽擂台战》是一款基于浏览器画布打造的动物格斗竞技游戏。玩家可从五只小动物中任选或随机抽取角色，与随机匹配的对手展开 60 秒回合制对决。支持键盘 A/D 移动、W 跳跃、J 轻击、K 重击、L 格挡，并提供镜像触控按钮。游戏包含血条、倒计时、重开与选人按钮、打击火花、震屏特效、AI 对手及图片加载占位显示，整体采用明快街机风格与响应式布局。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

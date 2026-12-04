@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "genre-casual",
-    "platform-douyin",
     "platform-wechat",
-    "format-anime"
+    "platform-douyin",
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
       "title": "布鲁米合成",
-      "description": "Merge blocks and grow your score. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "合成方块，不断刷新更高分数。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

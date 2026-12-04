@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "PRISM",
-      "description": "Earn coins by mastering each challenge, then spend them on powerful perks, gameplay upgrades, and 23 unlockable skins, including 6 animated premium themes that completely transform the game's appearance. Aim, charge, and release at the perfect moment.",
+      "title": "棱镜挑战",
+      "description": "征服每一项挑战赚取金币，用于解锁强力天赋、玩法升级以及 23 款风格各异的皮肤——其中包含 6 款可彻底焕新视觉表现的动态高级主题。瞄准、蓄力，在完美瞬间果断出手！",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

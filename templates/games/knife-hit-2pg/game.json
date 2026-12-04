@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Knife Hit",
-      "description": "Knife Hit 2P is a two-player knife-throwing duel where you take turns hurling blades at a rotating target. Aim carefully to stick your knife into an open spot, avoid the knives already lodged in the wood, and land the most accurate throws to win each round.",
+      "title": "双人飞刀大作战",
+      "description": "《双人飞刀大作战》是一款双人飞刀对决游戏，双方轮流向旋转木靶投掷飞刀。你需要仔细瞄准空位把飞刀稳稳扎入靶心，避开已经插在木头上的飞刀，用最精准的投掷赢下每一回合。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

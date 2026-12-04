@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "racing",
   "tagIds": [
-    "genre-racing",
-    "platform-douyin",
     "platform-wechat",
-    "format-anime"
+    "platform-douyin",
+    "genre-racing"
   ],
   "i18n": {
     "zh-CN": {
       "title": "布鲁米火箭",
-      "description": "Launch your car through physics levels and reach the goal. 点击/滑动操作，按游戏内提示游玩。",
+      "description": "驾驶火箭小车飞跃物理关卡，顺利冲向终点。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

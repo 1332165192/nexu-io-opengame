@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Ray Barrier",
-      "description": "Mobile-friendly canvas survival game \"Barreira Contra Raios\". The player taps Iniciar, then draws/re-draws a glowing cyan barrier with mouse or touch to intercept incoming yellow rays before they hit the man at the bottom. Score is blocked rays and survival seconds shown on game-over overlay. Screens/components include HUD status, canvas arena, start/retry card, and tip text. Visual style is dark gradient, neon rays, simple character art, and a faint loaded reference image. No win state, persistence, audio, or external leaderboard.",
+      "title": "射线屏障",
+      "description": "《射线屏障》是一款适配手机端的画线防守生存游戏。点击开始后，使用鼠标或触屏反复绘制发光的青色能量屏障，在黄色射线击中底部的小人前将其拦截。游戏结束界面会统计成功拦截的射线数与存活秒数，整体采用深色渐变与霓虹射线画风，配有状态栏与重玩提示卡片。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

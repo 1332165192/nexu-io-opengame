@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Parkour Heroes",
-      "description": "Complete mobile-first canvas parkour runner: choose one of five provided image-based character cards, then auto-run through endless obstacles. Supports keyboard jump/slide, swipe controls, visible touch buttons, double jumps, distance and local best score, collision game over, restart, and character reselect via the selection screen. Used all five uploaded JPG URLs directly as character art; none skipped.",
+      "title": "跑酷英雄",
+      "description": "《跑酷英雄》是一款移动端优先的无尽跑酷游戏：从五张风格各异的角色卡中挑选出战角色，即可自动奔跑并穿越层出不穷的障碍。支持键盘跳跃/滑铲、滑动操作与屏幕触控按键，具备二段跳、里程与本地最高分记录、撞击结束重玩以及返回重新选角功能。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

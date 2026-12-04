@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Sword Action",
-      "description": "A 30-level, mobile-friendly 2D sword action game is ready. There are bosses on levels 5, 10, 15, 20, 25, and 30; enemies patrol without jumping and fire projectiles. The game includes level, score, best score, player health, enemy/boss health bars, Turkish-language controls, and a victory state after level 30. The three uploaded images are used as the player, the enemy, and a scene element; if they fail to load, a drawn fallback takes over.",
+      "title": "剑刃行动",
+      "description": "一款适配手机端的 30 关 2D 挥剑动作闯关游戏。每隔 5 关（第 5、10、15、20、25 与 30 关）设有首领战，普通敌人会巡逻并发射弹幕。界面展示关卡数、当前得分、最高分以及主角与敌人/首领血条，顺利击败第 30 关即可达成通关胜利。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

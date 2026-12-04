@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Pinball Rush",
-      "description": "Pinball Rush is an arcade pinball game where you use the flippers to keep the ball in play. Bounce it off bumpers and targets to rack up points, catch rebounds, and avoid letting the ball slip past your paddles. Aim for the highest score on the table.",
+      "title": "弹球冲刺",
+      "description": "《弹球冲刺》是一款街机弹珠台游戏，你需要操控挡板让弹珠持续在台上滚动弹射。借由撞击缓冲柱与得分靶不断累积分数，接住反弹弹珠并防止它从挡板间漏出，向着台面最高分全力冲刺。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

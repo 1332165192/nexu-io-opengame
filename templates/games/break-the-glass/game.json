@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Break the Glass",
-      "description": "Break the Glass is a physics-based puzzle game where you launch balls to shatter every wine glass on the stage. With minimalist visuals and satisfying break effects, each level pushes your timing, precision, and problem-solving skills.",
+      "title": "碎杯挑战",
+      "description": "《碎杯挑战》是一款基于物理的益智游戏，你需要发射小球击碎舞台上的所有酒杯。游戏采用极简画风与爽快的破碎特效，每一关都在考验你的时机把握、精准度与解题思路。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

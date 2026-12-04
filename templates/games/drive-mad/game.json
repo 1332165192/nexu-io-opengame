@@ -19,10 +19,9 @@
   "orientation": "landscape",
   "genreId": "racing",
   "tagIds": [
-    "format-2d",
-    "genre-racing",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-racing"
   ],
   "i18n": {
     "zh-CN": {

@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Farm Match",
-      "description": "Farm Match is a memory game set on a cheerful farm. The board hides pairs of cards decorated with farm animals, and each turn you flip two in search of the twins among cows, chickens and pigs. Match every pair to clear the level with as few moves as possible.",
+      "title": "农场记忆配对",
+      "description": "《农场记忆配对》是一款以欢快农场为背景的翻牌记忆游戏。棋盘上隐藏着绘有奶牛、小鸡和小猪等农场动物的成对卡牌，每回合翻开两张寻找相同图案，用尽可能少的步数完成全部配对即可过关。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

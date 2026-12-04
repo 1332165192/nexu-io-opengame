@@ -13,6 +13,7 @@ import { GameProjects } from '../game-projects.ts';
 import { edit } from '../scripts/game-template-edits.ts';
 import { buildGameTemplateBundles, gameDeliveryManifest, checkGameDownloadIndex, readGameDownloadIndex, stageOptimizedGameBundles } from '../scripts/game-template-publication.ts';
 import { HostedGameTemplates, defaultLfsBatchUrl, gameBundleUrl, hostedHtmlOrigin, isHostedHtmlBundleUrl, lfsBatchUrlFromRemote } from '../shared/hosted-game-templates.ts';
+import { isGameTagId, normalizeGameTags } from '../shared/game-tags.ts';
 import { readProjectZip } from '../shared/project-zip.ts';
 import { mediaDigest } from '../shared/repository-media.ts';
 import { zip } from '../scripts/zip.mjs';
@@ -754,9 +755,27 @@ test('hosted single-file HTML templates verify SHA-256, isolate shared hashes pe
   assert.equal(JSON.parse(await readFile(path.join(betaDir, 'game.json'), 'utf8')).id, 'beta-html');
   assert.equal((await hosted.getStatus('alpha-html')).cached, true);
   assert.equal((await hosted.getStatus('beta-html')).cached, true);
+
+  // Hosted single-file HTML templates also support the contributor open/save/rebuild edit flow.
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, htmlUrl);
+    return new Response(new Uint8Array(htmlBytes));
+  });
+  const working = path.join(root, 'working');
+  await edit('open', 'alpha-html', working, templates);
+  assert.equal(await readFile(path.join(working, 'alpha-html', 'index.html'), 'utf8'), htmlBytes.toString('utf8'));
+  await writeFile(path.join(working, 'alpha-html', 'index.html'), '<!doctype html><title>Edited Single File</title>');
+  await edit('save', 'alpha-html', working, templates);
+  const editedIndex = await readGameDownloadIndex(indexPath);
+  assert.equal(editedIndex['alpha-html'].format, undefined, 'saving an edit promotes the pin to a standard ZIP bundle');
+  const savedEdits = JSON.parse(await readFile(path.join(templates, 'game-edits', 'alpha-html', 'edits.json'), 'utf8'));
+  assert.equal(savedEdits.base.format, 'html');
+  assert.equal(savedEdits.base.url, htmlUrl);
+  const built = await buildGameTemplateBundles(games, undefined, { publishHostedEdits: true, reconcileHostedCards: true });
+  assert.equal(built['alpha-html'].sha256, editedIndex['alpha-html'].sha256);
 });
 
-test('all repository hosted HTML template entries carry verified public URLs and clean 11-locale metadata', async () => {
+test('all repository hosted HTML template entries carry verified public URLs, valid tags, and localized 11-locale metadata', async () => {
   const cjk = /[\u4e00-\u9fff]/;
   const hangul = /[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]/;
   const requiredI18n = ['zh-CN', 'ja', 'ko', 'de', 'fr', 'ru', 'es', 'pt-br', 'it', 'tr'];
@@ -770,12 +789,20 @@ test('all repository hosted HTML template entries carry verified public URLs and
     assert.equal(card.id, id);
     assert.equal(card.status, 'published');
     assert.match(String(card.cover), /^https:\/\/r\.open-design\.ai\/files\/[a-f0-9]{64}$/, `${id}: invalid remote cover`);
+    assert.ok(Array.isArray(card.tagIds) && card.tagIds.length > 0, `${id}: missing tagIds`);
+    for (const tagId of card.tagIds) {
+      assert.ok(isGameTagId(tagId), `${id}: unknown tagId ${tagId}`);
+    }
+    assert.deepEqual(card.tagIds, normalizeGameTags(card.tagIds), `${id}: tagIds must be normalized in table order`);
     for (const field of ['title', 'description', 'controls'] as const) {
       assert.ok(typeof card[field] === 'string' && card[field].trim(), `${id}: missing English ${field}`);
       assert.ok(!cjk.test(card[field]), `${id}: unexpected CJK in English ${field}`);
       assert.ok(!hangul.test(card[field]), `${id}: unexpected Hangul in English ${field}`);
       assert.ok(!card[field].includes('\ufffd'), `${id}: U+FFFD in English ${field}`);
     }
+    const zh = card.i18n?.['zh-CN'];
+    assert.ok(zh && cjk.test(zh.title) && zh.title !== card.title, `${id}: zh-CN.title must be localized in Chinese`);
+    assert.ok(zh && cjk.test(zh.description) && zh.description !== card.description, `${id}: zh-CN.description must be localized in Chinese`);
     for (const locale of requiredI18n) {
       const loc = card.i18n?.[locale];
       assert.ok(loc && typeof loc === 'object', `${id}: missing i18n.${locale}`);

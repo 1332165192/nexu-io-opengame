@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Your Nightmare Hunt",
-      "description": "Your Nightmare Hunt is a jungle sniper game. Pan across the forest, zoom through the scope, and shoot the target characters before the timer runs out.",
+      "title": "丛林梦魇狙击",
+      "description": "《丛林梦魇狙击》是一款丛林题材狙击游戏。在密林间移动视野搜寻目标，开启瞄准镜拉近焦距，并在倒计时结束前精准击中目标角色。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

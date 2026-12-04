@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Catl",
-      "description": "Built a mobile-first canvas Vampire-Survivors-like meme cat arena game with touch joystick, keyboard fallback, auto weapons, swarms, XP gems, level-up upgrade picks, weapon evolution, local fish currency, unlockable Banana/Crying/Popcat/Nyan cats, game-over rewards, localStorage progress, WebAudio meme tones, and uploaded cat/spark assets drawn in-game with cartoon fallback if loading fails.",
+      "title": "表情猫幸存者",
+      "description": "一款结合网红表情包猫咪的割草肉鸽生存游戏，专为移动端优化并支持键盘操作。操控摇杆走位，用自动攻击武器清扫成群敌人，拾取经验宝石升级并三选一强化技能或进化武器。局外可用小鱼干货币解锁香蕉猫、哭哭猫、啵啵猫与彩虹猫等角色，并配有本地存档与趣味音效。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

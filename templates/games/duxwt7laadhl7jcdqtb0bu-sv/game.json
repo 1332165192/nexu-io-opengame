@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Ears Are Buzzing",
-      "description": "Interactive canvas toy: a black full-screen \"accelerating core\" particle ring. Hold/touch to speed up glowing orbital arcs/shapes, click/tap to cycle neon styles, and double click/tap to add particles up to eight. HUD shows velocity, energy, and count; idle hints explain controls. Uses React, canvas game loop, Tone.js synth/noise audio after interaction, no external assets, with loading/timeout overlays and mobile touch/scroll locks.",
+      "title": "耳鸣核心共振",
+      "description": "一款全屏纯黑背景的互动粒子声画玩具，围绕“加速核心”轨道粒子环展开。长按可让发光轨道弧线不断加速旋转，单击切换霓虹视觉风格，双击可额外添加最多八颗粒子。界面实时展示速度、能量与粒子数量，并在交互后触发合成器与白噪音音效。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

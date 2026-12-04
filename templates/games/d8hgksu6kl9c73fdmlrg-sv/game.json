@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Super Escape",
-      "description": "Canvas arcade game \"Super Escape\": dodge enemies through 8 timed levels with boss fights on levels 4 and 8, collect orbs to charge a super shield/shockwave, survive or defeat bosses for score. UI has score/status/best cards, canvas playfield, start/restart button, title/end overlays. Controls: WASD/arrows, touch-drag, Space or tap when charged. Visuals use dark neon gradients, CDN image sprites/backgrounds, shake, bars, and WebAudio tones. Best score is session-only; submitScore only logs to console.",
+      "title": "超级大逃亡",
+      "description": "《超级大逃亡》是一款深色霓虹风街机生存游戏。你需要在 8 个限时关卡中灵活躲避敌人，并在第 4 关与第 8 关迎战首领；收集能量球可为超级护盾与冲击波充能，存活或击败首领即可赢取高分。支持 WASD、方向键、触屏拖拽及空格/点击释放充能技能，搭配震屏反馈、血条与合成音效。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

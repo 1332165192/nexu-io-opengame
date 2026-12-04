@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Wash My Belly",
-      "description": "Built a single-screen touch/mouse dog bath mini-game. Players scrub over the dog through four phases-soap, rinse, towel, dryer-using emoji tools that follow the pointer. Canvas effects show mud removal, foam, water drops, wipes, warm air, sparks, phase bursts, sound effects, and looping music. Completion reveals a shiny clean dog with bowtie and \"Thank you! --Pibble\". White minimalist responsive layout; no scoring, menus, or external persistence.",
+      "title": "帮小狗洗肚皮",
+      "description": "一款单屏触控与鼠标互动的给小狗洗澡休闲小游戏。使用跟随指针的表情道具，按顺序完成抹肥皂、冲洗、擦干和吹风四个步骤，为小狗洗净泥巴。画面呈现去污、泡沫、水花、暖风、闪光与阶段庆祝特效，并配有轻松的音效与循环背景音乐；全部完成后，戴着领结、焕然一新的小狗会向你道谢。极简纯白画风，主打治愈放松的互动体验。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

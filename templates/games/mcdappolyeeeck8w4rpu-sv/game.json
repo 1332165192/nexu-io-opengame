@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Dreamy Backroom",
-      "description": "Dreamy-backroom is a React/Three.js interactive 3D vignette: a pastel foggy room with floating glowing koi and stacks of CRT monitors. Users orbit/zoom the camera and drag koi or CRT stacks via pointer/touch. CRT screens use animated custom shaders for clouds, ocean waves, and sunset effects with scanlines. Scene uses soft pink/purple lighting, fog, shadows, and minimal UI; it is an atmospheric sandbox rather than a game with goals.",
+      "title": "梦幻后室",
+      "description": "《梦幻后室》是一个基于 React 与 Three.js 打造的交互式 3D 微景体验：柔和粉雾笼罩的房间里漂浮着发光锦鲤与成堆的复古显像管显示器。玩家可通过指针或触控旋转、缩放视角，并拖拽锦鲤或显示器堆；屏幕内通过自定义动态着色器呈现带扫描线的云海、浪涛与日落画面。场景运用柔和粉紫光影、雾效、阴影与极简界面，更像是一个沉浸式氛围沙盒，而非设有固定目标的传统游戏。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

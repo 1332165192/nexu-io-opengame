@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Necrofort",
-      "description": "Necrofort is a dark top-down horde survival game where you must survive relentless waves of enemies across dangerous zones. Choose a class, combine powerful combat modules, and fight to last as long as possible against overwhelming hordes. Unlock permanent research upgrades, complete missions and contracts, and improve your best survival times across multiple threat levels and daily runs. With deep progression systems and intense action, Necrofort challenges you to adapt, upgrade, and endure.",
+      "title": "亡灵要塞",
+      "description": "《亡灵要塞》是一款暗黑风格的俯视角割草生存游戏，你需要在危险重重的区域中抵御接踵而至的敌潮。选择职业、组合强力战斗模块，在铺天盖地的敌人围攻下拼尽全力坚持更久。解锁永久科研强化、完成任务与契约，并在多种威胁等级及每日挑战中刷新最佳生存时长。凭借深度的养成系统与高燃战斗，《亡灵要塞》将不断考验你的应变、升级与坚守极限。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

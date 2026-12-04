@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Yarnglen",
-      "description": "Every puzzle challenges you to make the most of your yarn while exploring a charming handcrafted world. Upgrade your basket to carry more yarn, improve your tools, and unlock helpful abilities as you journey across seven beautifully stitched islands.",
+      "title": "毛线谷",
+      "description": "每一道谜题都考验你如何巧妙运用手中的毛线，同时带你探索充满魅力的手工编织世界。升级提篮以携带更多毛线、改良工具并解锁实用能力，跨越七座精巧缝制而成的美丽岛屿。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

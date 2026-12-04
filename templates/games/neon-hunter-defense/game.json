@@ -19,15 +19,14 @@
   "orientation": "landscape",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Neon Hunter Defense",
-      "description": "Neon Hunter Defense is a neon-styled roguelike defense game where you must protect the Galactic Core from incoming asteroids and enemy ships. Aim carefully and destroy threats before they reach the core. Earn shards and upgrade your perm tree. Improve your firepower as you survive increasingly challenging waves. Each run lets you grow stronger and experiment with different upgrade combinations. Featuring colorful neon visuals, simple controls, and fast-paced gameplay, Neon Hunter Defense offers a fun and relaxing arcade experience that's easy to pick up and play. How long can you keep the Galactic Core safe?",
+      "title": "霓虹猎手防线",
+      "description": "《霓虹猎手防线》是一款霓虹风格的肉鸽塔防游戏，你需要守护银河核心，抵御来袭的小行星与敌方战舰。精准瞄准，在威胁触及核心前将其摧毁；收集碎片升级永久天赋树，在愈发凶猛的波次中不断提升火力。每一局都能让你变得更强，并自由尝试不同强化组合。绚丽的霓虹视效、简便的操作与紧凑节奏，带来轻松易上手又充满乐趣的街机体验。你能守护银河核心多久？",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

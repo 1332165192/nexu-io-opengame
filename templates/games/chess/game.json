@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Chess",
-      "description": "Chess is a turn-based strategy board game where two players move kings, queens, rooks, bishops, knights, and pawns on an 8x8 board to checkmate the opposing king.",
+      "title": "国际象棋",
+      "description": "《国际象棋》是一款经典的回合制策略棋类游戏，双方在 8×8 棋盘上调遣王、后、车、象、马、兵，目标是将死对方国王。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

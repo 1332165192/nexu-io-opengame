@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Beeware",
-      "description": "Bee-ware is a React + Phaser 3 top-down survival shooter. The player moves a bee/character with WASD, arrow keys, or a mobile virtual joystick, aims with pointer/touch, and auto-fires yellow projectiles at spawning enemies. Defeated enemies drop cyan XP orbs; leveling pauses play for three upgrade cards such as damage, attack speed, multishot, size, health, or movement. HUD shows enemies, HP, level, XP/FPS; game over only displays a message. Visuals use honey-gold UI art, border/header images, dark arena background, and pooled Arcade Physics objects for performance.",
+      "title": "蜜蜂大作战",
+      "description": "《蜜蜂大作战》是一款俯视角生存射击游戏。玩家使用 WASD、方向键或移动端虚拟摇杆控制蜜蜂移动，通过指针或触屏瞄准，并自动向源源不断出现的敌人发射黄色弹幕。击败敌人会掉落青色经验球，升级时可暂停游戏并在伤害、攻速、多重射击、弹体大小、生命值或移速等三张强化卡牌中三选一。界面采用蜂蜜金美术风格搭配深色竞技场背景，实时显示敌人数、生命值、等级与经验信息。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

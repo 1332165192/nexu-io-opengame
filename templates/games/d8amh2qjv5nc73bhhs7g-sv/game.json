@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Parkour Runner",
-      "description": "Built a playable canvas parkour runner: start screen selects from all five supplied image URLs as skins, auto-run gameplay, double jump, slide/dodge, jump and slide obstacles, swipe plus touch buttons, keyboard controls, HUD, local best score, increasing speed, game over and restart. No assets skipped; fallbacks appear only if an image fails at runtime.",
+      "title": "街头跑酷达人",
+      "description": "一款可玩性十足的横版跑酷游戏：开场界面可在五款角色皮肤中任选其一，进入自动奔跑关卡后，通过二段跳与滑铲闪避各类高低障碍。游戏速度会随距离不断加快，支持滑动、触控按钮及键盘操作，并配备实时状态栏、本地最高分记录以及失败重开功能。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

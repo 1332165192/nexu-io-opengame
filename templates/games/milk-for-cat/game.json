@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Milk For Cat",
-      "description": "Milk For Cat is a connection puzzle where you link paths or matching elements to clear each level. Draw the connections between the right points without crossing your lines, route everything to where it belongs, and complete the board to move on. Later layouts call for more careful planning.",
+      "title": "给猫咪送牛奶",
+      "description": "《给猫咪送牛奶》是一款连线益智游戏，你需要连接路径或对应元素来通关。在不交叉线路的前提下连接正确端点，将所有路线精准引导至归属位置并完成盘面即可进入下一关；后续关卡的布局需要更加周密的思考。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {

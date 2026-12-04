@@ -19,15 +19,14 @@
   "orientation": "portrait",
   "genreId": "casual",
   "tagIds": [
-    "format-2d",
-    "genre-casual",
+    "platform-wechat",
     "platform-douyin",
-    "platform-wechat"
+    "genre-casual"
   ],
   "i18n": {
     "zh-CN": {
-      "title": "Motorcycle Road",
-      "description": "Created a mobile-first playable Motorcycle Road prototype: first-person pixel highway, swipe lane changes, wheelie/duck actions, procedural traffic, coins, rising speed, distance/coin HUD, start and game-over replay states. Used all three uploaded images directly: two as atmospheric reference/background art and the third as the rider identity portrait in the dashboard. No uploaded assets were skipped.",
+      "title": "摩托公路",
+      "description": "《摩托公路》是一款移动端优先的第一人称像素风公路摩托游戏，仪表盘上还带有专属车手头像。支持滑动变道以及翘头、俯身动作，在随机生成的车流中拾取金币并应对不断提升的车速，界面实时展示里程与金币数，撞车后可一键重开。",
       "controls": "点击/滑动操作，按游戏内提示游玩。"
     },
     "ja": {
