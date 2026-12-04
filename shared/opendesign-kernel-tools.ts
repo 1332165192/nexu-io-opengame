@@ -425,7 +425,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_job_read',
     title: 'OpenDesign · Job Read',
     description:
-      'Read-only async job listing and status polling across multimodal and Motion export jobs, plus batch wait_all for multimodal jobs (<=20 jobIds, waitMs default 120000 max 180000, mode all|any; use status for Motion exports). readOnlyHint=true; use opendesign_job_write for cancel/retry_save/resume.',
+      'Read-only async job listing and status polling across multimodal and Motion export jobs, plus batch wait_all for multimodal generation jobs only (<=20 jobIds, waitMs default 120000 max 180000, mode all|any; use status for Motion exports). readOnlyHint=true; use opendesign_job_write for cancel/retry_save/resume.',
     inputSchema: obj(
       {
         action: { enum: ['list', 'status', 'wait_all'] },
@@ -435,7 +435,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
           minItems: 1,
           maxItems: 20,
           items: idStr,
-          description: 'Multimodal job IDs for wait_all.',
+          description: 'Multimodal generation job IDs for wait_all.',
         },
         waitMs: { type: 'integer', minimum: 0, maximum: 180000 },
         mode: { enum: ['all', 'any'] },
