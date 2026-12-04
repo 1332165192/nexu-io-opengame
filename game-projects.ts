@@ -3045,6 +3045,9 @@ export class GameProjects {
       )),
     );
     const game: StoredGame = { ...original, genre, style, setting, orientation, playableAd, titleCustomized: undefined, tags: undefined, kit: scaffoldKit, editableKind, cover: keepOriginalCover ? (originalMeta.cover ?? null) : null, ...(rawPrompt ? { rawPrompt } : {}), ...(readyBuiltInTemplate ? { pristineTemplateCopy: true } : {}), id: newId, title: readyBuiltInTemplate ? original.title : `${original.title.slice(0,72)} remix`, source: 'mine' as const, status: promoteToReady ? ('ready' as const) : ('draft' as const), plays: 0, likes: 0, dislikes: 0, reaction: 0 as const, favorite: false, remixOf: sourceId, createdAt: now, updatedAt: now };
+    delete game.mcpOrigin;
+    delete game.originSurface;
+    delete game.sidebarHidden;
     delete game.shareStats;
     delete game.templatePublicationId;
     delete game.remixOfPublicationId;
@@ -5319,7 +5322,14 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       }
       catch (error) { if (error instanceof RangeError) return json(400, { error: error.message }); throw error; }
     }
-    if (!parts.length) { if (req.method === 'GET') return json(200, await service.catalog()); if (req.method === 'POST') return json(201,await createSinglePlayerGame(service, await input(req, LIMIT))); }
+    if (!parts.length) {
+      if (req.method === 'GET') return json(200, await service.catalog());
+      if (req.method === 'POST') {
+        const created = await createSinglePlayerGame(service, await input(req, LIMIT));
+        await service.markStudioOrigin(created.game.id);
+        return json(201, created);
+      }
+    }
     if (parts.length === 1 && parts[0] === 'external-feed' && req.method === 'GET') {
       const feed = await loadExternalPlayableFeed();
       return json(200, feed);
