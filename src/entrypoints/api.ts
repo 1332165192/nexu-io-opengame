@@ -2532,6 +2532,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     projects: deps.gameProjectReadPort ?? shelfGames ?? undefined,
     draftPolicy: shelfGames && gameContentSources.includes(shelfGames) ? 'owner-only' : undefined,
     shares: deps.gameShareSnapshotPort ?? publication,
+    leases: authCache,
   });
   const gameSearchTemplates: GameTemplateCatalogPort =
     deps.gameSearchTemplateCatalog ??
@@ -2819,7 +2820,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         );
       }
       const gameToken = extractGamePreviewToken(c.req.raw);
-      const verifiedGameToken = gamePlay.verifyPreviewToken(gameToken, gameId);
+      const verifiedGameToken = await gamePlay.verifyPreviewToken(gameToken, gameId);
       if (!verifiedGameToken) {
         return applyIsolatedPreviewHeaders(
           c.json(
