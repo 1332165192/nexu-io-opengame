@@ -12,6 +12,7 @@ import { gameTools } from '../shared/game-tools.ts';
 import { normalizeToolInput, validateInput } from '../shared/phase1-tools.ts';
 import { gameGenres } from '../shared/game-contract.ts';
 import {
+  GAME_TAG_EXTRA_LOCALES, gameBadge, gameBadges, gameTagLabel, isGameBadgeId, normalizeGameBadges,
   GAME_TAG_ID_PATTERN, gameGenreTag, gameMechanicTag, gamePublishPlatformTag, gameTagDimensions, gameTags, gameTrendRegionTags, normalizeGameTags,
 } from '../shared/game-tags.ts';
 import {
@@ -206,4 +207,28 @@ test('openmotion_game_community reads through the server loader, so a configured
   const wechat = await dispatchGameTool('openmotion_game_community', { tags: ['platform-wechat'] }, tmpdir()) as any;
   assert.deepEqual(wechat.items.map((post: any) => post.id), ['remote-wechat']);
   assert.equal(calls, 1, 'the five-minute cache is shared with the Community routes');
+});
+
+test('the expanded tag table and editorial badges provide complete 11-locale labels without CJK leaks', () => {
+  const cjk = /[\u4e00-\u9fff]/;
+  assert.equal(gameTagDimensions.length, 10);
+  assert.equal(gameTags.length, 105);
+  assert.equal(gameBadges.length, 5);
+
+  for (const entry of [...gameTagDimensions, ...gameTags, ...gameBadges]) {
+    assert.ok(entry.en.trim() && entry['zh-CN'].trim(), entry.id);
+    assert.equal(gameTagLabel(entry, 'en'), entry.en);
+    assert.equal(gameTagLabel(entry, 'zh-CN'), entry['zh-CN']);
+    for (const locale of GAME_TAG_EXTRA_LOCALES) {
+      const label = entry.i18n?.[locale];
+      assert.ok(label && label.trim(), `${entry.id} missing ${locale} label`);
+      assert.equal(gameTagLabel(entry, locale), label);
+      if (locale !== 'ja') assert.ok(!cjk.test(label), `${entry.id} has unexpected CJK in ${locale}: ${label}`);
+    }
+  }
+
+  assert.equal(gameBadge('top-earning')?.en, 'Top Earning');
+  assert.equal(isGameBadgeId('ai-remake'), true);
+  assert.equal(isGameBadgeId('unknown'), false);
+  assert.deepEqual(normalizeGameBadges(['ai-remake', 'nope', 'hot', 'ai-remake']), ['hot', 'ai-remake']);
 });

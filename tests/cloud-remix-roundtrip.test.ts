@@ -152,7 +152,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     if (packageFile) return new Response(new Uint8Array(packageFile.archive));
     if (active.id === officialPin && url.href === active.main) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: official.map(item => item.card) } } });
     if (url.href === active.main) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: [
-      { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort the kaleidoscopic rings', source: active.source, isVisible: active !== withdrawn },
+      { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort the kaleidoscopic rings', genreId: 'puzzle', tagIds: ['format-2d'], badges: ['featured'], source: active.source, isVisible: active !== withdrawn },
     ] } } });
     if (url.href === active.source) return new Response(new Uint8Array(active.archive));
     assert.equal(url.origin, new URL(config.APP_SHELF_URL).origin, 'unexpected outbound request');
@@ -273,7 +273,15 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     assert.equal(current.reaction, 0);
     assert.deepEqual(Buffer.from(await (await guest(current.cover)).arrayBuffer()), cover);
 
-    const page = await (await guest(`${prefix}?limit=1&query=kaleidoscopic&category=genre:${current.genre}`)).json();
+    assert.equal(current.genreId, 'puzzle');
+    assert.deepEqual(current.tagIds, ['format-2d']);
+    assert.deepEqual(current.badges, ['featured']);
+    const route = `${prefix}?limit=1&query=kaleidoscopic&category=genre:puzzle`;
+    const page = await (await guest(route)).json();
+    const signedInPage = await (await request(route, 200)).json();
+    assert.deepEqual(signedInPage.games.map((row: { id: string }) => row.id), ['sort-stack']);
+    assert.equal(signedInPage.counts['genre:puzzle'], page.counts['genre:puzzle']);
+    assert.equal(page.games[0].genreId, 'puzzle');
     assert.deepEqual(page.games.map((row: { id: string }) => row.id), ['sort-stack']);
     assert.equal(page.total, 1);
     assert.equal(page.nextOffset, null);

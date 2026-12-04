@@ -71,7 +71,7 @@ describe('GameSearchService + CatalogGameTemplateSearchPort + CloudUserGameProje
             id: 'catch-fish',
             title: 'Catch Fish',
             description: 'Hook drifting ocean fish with crisp timing.',
-            genre: 'casual',
+            genre: 'casual', genreId: 'puzzle', tagIds: ['format-2d'], badges: ['featured'],
             templatePublicationId: pubId,
             i18n: { 'zh-CN': { title: '捉鱼达人', description: '精准时机钓起深海鱼群。' } },
           }),
@@ -102,6 +102,12 @@ describe('GameSearchService + CatalogGameTemplateSearchPort + CloudUserGameProje
     assert.equal(officialZh.templates[0]?.id, 'catch-fish');
     assert.equal(officialZh.templates[0]?.source, 'template');
     assert.equal(officialZh.templates[0]?.templatePublicationId, pubId);
+
+    const localized = await service.search({ auth: null, query: 'Quebra-cabeça', scope: 'templates', limit: 1 });
+    assert.equal(localized.templates[0]?.id, 'catch-fish');
+    assert.equal(localized.templates[0].genreId, 'puzzle');
+    assert.deepEqual(localized.templates[0].tagIds, ['format-2d']);
+    assert.deepEqual(localized.templates[0].badges, ['featured']);
 
     // 2. Community external showcase game search by Chinese title returns source='community' + external metadata.
     const communityZh = await service.search({ auth: null, query: '小王子', scope: 'all', limit: 12 });

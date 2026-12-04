@@ -30,6 +30,7 @@ test('a Prism refresh pins internal source bytes and atomically replaces visible
     else process.env.APP_PRISM_INTERNAL_ORIGIN = savedOrigin;
   });
   const card = { id: 'demo', name: 'Published title', controls: 'Click', summary: 'Demo game',
+    genreId: 'puzzle', tagIds: ['genre-puzzle', 'mechanic-endless-runner'], badges: ['featured'],
     isVisible: true, source: 'https://files.example.test/files/' + digest };
   const page = { pageId: 'templates.game', games: [card] };
   const pub = { resourceId: 'b298833a-6acd-4353-8244-1b9353648f67', environment: 'dev', channel: 'default',
@@ -53,11 +54,19 @@ test('a Prism refresh pins internal source bytes and atomically replaces visible
   page.games.push({ ...card, id: 'broken', source: '' });
   corrupt = false;
   const first = await syncPrismGameTemplates('dev', root);
-  assert.equal(JSON.parse(await readFile(path.join(first.templates, 'demo/game.json'), 'utf8')).title, 'Published title');
+  const metaPath = path.join(first.templates, 'demo/game.json');
+  const meta = JSON.parse(await readFile(metaPath, 'utf8'));
+  assert.equal(meta.title, 'Published title');
+  assert.equal(meta.genreId, 'puzzle');
+  assert.deepEqual(meta.tagIds, card.tagIds);
+  assert.deepEqual(meta.badges, card.badges);
+  // A cache written by an older cloud build should upgrade from the saved publication offline.
+  await writeFile(metaPath, JSON.stringify({ ...meta, genreId: 'casual', tagIds: [], badges: [] }));
   assert.deepEqual(first.issues.map(issue => issue.id), ['broken']);
   offline = true;
   const cached = await syncPrismGameTemplates('dev', root);
   assert.equal(cached.templates, first.templates);
+  assert.deepEqual(JSON.parse(await readFile(metaPath, 'utf8')), meta);
   assert.match(cached.issues[0].message, /offline/);
   offline = false;
   card.isVisible = false;
@@ -164,6 +173,28 @@ test('cached Prism cards expose Brazilian Portuguese under the Studio locale', a
   const { games } = await new GameProjects(root, templates).catalog();
   assert.deepEqual(games[0].i18n?.['pt-BR'], copy);
   assert.deepEqual(games[0].i18n?.['pt-br'], copy);
+});
+
+test('the Agent catalog searches the same published taxonomy before cursor pagination', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'catalog-game-taxonomy-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new WorkspaceStore(root);
+  const service = gameProjectsFor(root);
+  service.templates = path.join(root, 'templates');
+  for (const [id, genreId] of [['a', 'puzzle'], ['b', 'arcade'], ['c', 'puzzle']]) {
+    const dir = path.join(service.templates, id);
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, 'game.json'), JSON.stringify({ id, title: id, description: '', genre: 'casual', genreId, status: 'published' }));
+  }
+  const { dispatchCatalogQuery } = await import('../catalog-service.ts');
+  const query = { kind: 'templates', studio: 'game', action: 'search', category: 'genre:puzzle', query: 'Réflexion', limit: 1 } as const;
+  const options = { origin: 'http://localhost', importAssets: async () => ({}) };
+  const first = await dispatchCatalogQuery(store, query, options) as { total: number; templates: { id: string }[]; nextCursor: string };
+  assert.equal(first.total, 2);
+  assert.equal(first.nextCursor, '1');
+  const second = await dispatchCatalogQuery(store, { ...query, cursor: first.nextCursor }, options) as typeof first;
+  assert.deepEqual([first.templates[0].id, second.templates[0].id].sort(), ['a', 'c']);
+  assert.equal(second.nextCursor, null);
 });
 
 test('remix copies the selected Prism publication after rotation and honors withdrawal and retirement', async t => {
@@ -642,6 +673,29 @@ test('gallery search and filters apply before pagination across all translations
   assert.throws(() => gameGalleryPage(cards, params), RangeError);
 });
 
+test('expanded genres and badges count each public card once and filter before slicing', async () => {
+  const { gameGalleryPage } = await import('../shared/game-gallery.ts');
+  const { communityGames } = await import('../shared/community-games.ts');
+  const base = { ...communityGames[0], genre: 'casual' as const, tags: [] };
+  const games = [
+    { ...base, id: 'legacy', tags: ['top赚钱'] }, { ...base, id: 'invalid', genreId: 'unknown' },
+    ...['one', 'two', 'three'].map(id => ({ ...base, id, genreId: 'puzzle', badges: ['top-earning'] })),
+    { ...base, id: 'private', genreId: 'puzzle', source: 'mine' as const },
+  ];
+  const params = new URLSearchParams({ category: 'genre:puzzle', locale: 'fr', query: 'Réflexion', limit: '2' });
+  const page = gameGalleryPage(games, params);
+  assert.equal(page.counts['genre:puzzle'], 3);
+  assert.equal(page.counts['genre:casual'], 2);
+  assert.equal(page.counts['top-earning'], 4);
+  assert.equal(page.counts.mine, 1);
+  assert.equal(page.total, 3);
+  assert.equal(page.nextOffset, 2);
+  params.set('offset', String(page.nextOffset));
+  const next = gameGalleryPage(games, params);
+  assert.deepEqual([...page.games, ...next.games].map(game => game.id), ['one', 'two', 'three']);
+  assert.equal(next.nextOffset, null);
+});
+
 test('game HTTP routes serve paged and compressed cards while preserving the unpaged catalog', async t => {
   const workspace = await mkdtemp(path.join(tmpdir(), 'gallery-http-'));
   t.after(() => rm(workspace, { recursive: true, force: true }));
@@ -743,6 +797,20 @@ test('Prism loader accepts dev cover origins and legacy public archives without 
   const synced = await syncPrismGameTemplates('dev', root);
   assert.deepEqual(synced.issues, []);
   assert.deepEqual(await readFile(path.join(synced.templates, 'demo/cover.webp')), newCover);
+
+  const singleFileZip = zip([
+    { name: 'index.html', data: Buffer.from('<canvas></canvas>') },
+    { name: 'game.json', data: Buffer.from(JSON.stringify({ id: 'demo', cover: devCoverUrl })) },
+  ]);
+  const singleFileUrl = devOrigin + '/files/' + mediaDigest(singleFileZip);
+  pub.publicationId = '00000000-0000-4000-8000-000000000012';
+  pub.content.en.games[0].creationPrompt = singleFileUrl;
+  const fetchEmbedded = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (url: string) => url === singleFileUrl
+    ? new Response(new Uint8Array(singleFileZip)) : fetchEmbedded(url));
+  const externalCover = await syncPrismGameTemplates('dev', root);
+  assert.deepEqual(externalCover.issues, []);
+  assert.equal(JSON.parse(await readFile(path.join(externalCover.templates, 'demo/game.json'), 'utf8')).cover, devCoverUrl);
 
   // Prod environment must still reject dev cover origins.
   const prodPub = { ...pub, environment: 'prod', publicationId: '00000000-0000-4000-8000-000000000011' };
