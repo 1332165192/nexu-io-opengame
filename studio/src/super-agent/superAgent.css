@@ -4771,10 +4771,10 @@
   grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) minmax(min-content, 1fr);
 }
 
-/* Center the preview controls over the game, with the window controls over the action rail. */
+/* Center the preview controls over the game, with the window controls staying inside the viewer bounds even when Tuning is shown. */
 @container sa-viewer (min-width: 520px) {
   .om-sa-viewer:has(.om-gf-rail) .om-sa-game-studio-bar {
-    grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) minmax(0, 1fr) var(--om-gf-rail-width);
+    grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) minmax(0, 1fr) minmax(var(--om-gf-rail-width), auto);
     column-gap: 0;
     padding-inline: 0;
   }
@@ -4785,7 +4785,8 @@
 
   .om-sa-viewer:has(.om-gf-rail) .om-sa-game-studio-actions {
     grid-column: 4;
-    justify-self: center;
+    justify-self: end;
+    padding-inline-end: var(--motion-space-8);
   }
 }
 
@@ -6570,6 +6571,12 @@
   background: linear-gradient(135deg, var(--motion-warning), var(--motion-danger));
   color: var(--motion-bg);
   box-shadow: var(--motion-shadow-sm);
+}
+
+.om-sa-showcase-tabs.om-game-category-tabs {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  mask-image: none;
 }
 
 .om-game-category-tabs > .om-sa-showcase-tab {
