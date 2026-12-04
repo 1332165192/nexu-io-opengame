@@ -17,7 +17,7 @@ type Queue = {
   saved?: GameCard;
   serial: number;
   attempts: number;
-  failed?: Error;
+  failed?: { kind: Save['kind']; error: Error };
   running?: Promise<GameCard>;
 };
 
@@ -62,9 +62,12 @@ function enqueue(id: string, job: Save): Promise<GameCard> {
   queue.running = Promise.resolve().then(async () => {
     try {
       while (queue.jobs.length) {
+        const next = queue.jobs.shift()!;
+        // Automatic hero updates read Shelf and cannot recover an unsaved player selection.
+        if (next.kind === 'agent' && queue.failed?.kind === 'selection') continue;
         try {
           requireScope();
-          const { game, selection } = await queue.jobs.shift()!.build();
+          const { game, selection } = await next.build();
           requireScope();
           const revision = remixEditRevision(id, game.shelfRevision);
           const saved = await gameApi.saveRemixState(id, selection, revision);
@@ -78,10 +81,10 @@ function enqueue(id: string, job: Save): Promise<GameCard> {
           queue.failed = undefined;
           listeners.forEach(notify => notify());
         } catch (error) {
-          queue.failed = error instanceof Error ? error : new Error(String(error));
+          queue.failed = { kind: next.kind, error: error instanceof Error ? error : new Error(String(error)) };
         }
       }
-      if (queue.failed) throw queue.failed;
+      if (queue.failed) throw queue.failed.error;
       return queue.saved!;
     } finally {
       queue.running = undefined;
@@ -136,7 +139,7 @@ export async function flushPendingRemixSaves(id: string): Promise<GameCard | und
   const queue = queues.get(key);
   while (queue?.running) await queue.running;
   if (key !== queueKey(id)) throw new Error('The active game workspace changed.');
-  if (queue?.failed) throw queue.failed;
+  if (queue?.failed) throw queue.failed.error;
   return queue?.saved;
 }
 

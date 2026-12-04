@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import type { GameCard } from '../../../../shared/game-contract';
 import { gameApi } from './gameCatalog';
+import * as cloudRuntime from '../../utils/cloudRuntime';
+import * as swrCache from '../swrCache';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildRemixCustomization, hydrateGameCopyFromServer, persistAgentHero, persistGameCopy, remixSaveAttempt, resolveRemixOutputRevision,
@@ -233,6 +235,25 @@ describe('persisted copy edits', () => {
     expect(aiThemesFor('demo', undefined, game.id)).toHaveLength(0);
   });
 
+  it('rejects queued edits when the active workspace changes before the queue starts', async () => {
+    vi.spyOn(cloudRuntime, 'getCachedCloudDisklessMode').mockReturnValue(true);
+    vi.spyOn(cloudRuntime, 'getCloudAuthHint').mockReturnValue('authenticated');
+    const scope = vi.spyOn(swrCache, 'getPrivateSwrIdentity').mockReturnValue('first-workspace');
+    const write = vi.spyOn(gameApi, 'saveRemixState');
+    const read = vi.spyOn(gameApi, 'remixState');
+    try {
+      const edit = persistGameCopy(game, { params: { time: 50 } });
+      const hero = persistAgentHero(game.id);
+      scope.mockReturnValue('second-workspace');
+      await expect(edit).rejects.toThrow('workspace changed');
+      await expect(hero).rejects.toThrow('workspace changed');
+      expect(write).not.toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('waits for the latest queued edit, pins its saved revision, and preserves an unrelated delivery', async () => {
     let release!: () => void;
     let markStarted!: () => void;
@@ -274,6 +295,26 @@ describe('persisted copy edits', () => {
       await expect(resolveRemixOutputRevision(game.id, 'r2')).resolves.toBe('r2');
       expect(getRemixState().copies[game.id].skinId).toBe('sea');
     } finally { write.mockRestore(); }
+  });
+
+  it('keeps output blocked when an automatic hero update follows a failed player selection', async () => {
+    const read = vi.spyOn(gameApi, 'remixState').mockResolvedValue(game);
+    const write = vi.spyOn(gameApi, 'saveRemixState')
+      .mockRejectedValueOnce(new Error('Selection was not saved'))
+      .mockResolvedValue({ ...game, shelfRevision: 'r2' });
+    try {
+      const selection = persistGameCopy(game, { params: { time: 90 } });
+      const hero = persistAgentHero(game.id);
+      const output = resolveRemixOutputRevision(game.id);
+      await Promise.all([selection, hero, output].map(request =>
+        expect(request).rejects.toThrow('Selection was not saved')));
+      expect(read).not.toHaveBeenCalled();
+      expect(write).toHaveBeenCalledTimes(1);
+      await persistGameCopy(game, { params: { time: 90 }, agentHero: true });
+      await expect(resolveRemixOutputRevision(game.id, 'r1')).resolves.toBe('r2');
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('saves the agent redraw against the revision that contains the changed hero file', async () => {
