@@ -54,12 +54,6 @@ export type PilotInputState = InputStatus;
 /** The Pilot SDK client calls this module uses. */
 export type PilotInputClient = Pick<PilotClient, 'sendInput' | 'cancel' | 'getInput' | 'waitForInput' | 'events' | 'readHistory'>;
 
-/**
- * Send options Pilot is adding for OPEND-6188: the turn's OpenGame MCP token. Pilot SDK 0.3.0 does not
- * declare it yet.
- */
-type PilotSendOptions = SendInputOptions & { mcpToken?: string };
-
 /** What the turn's OpenGame MCP token is signed for, and the secret it is signed with (none: no token). */
 export type PilotTurnTokenAccess = { workspaceId: string; userId: string; secret(): Promise<string | undefined> };
 
@@ -167,6 +161,7 @@ export const PILOT_MESSAGES = {
   notConfigured: 'The cloud Agent is not configured.',
   unavailable: 'The cloud Agent is unavailable. Try again later.',
   modelUnavailable: 'The selected cloud model is unavailable. Choose another model.',
+  modelNotEntitled: 'Your plan does not include the selected cloud model. Choose another model or upgrade your plan.',
   quotaExceeded: 'Your cloud model balance or plan quota is used up. Top up or upgrade your plan, then try again.',
   authFailed: 'The cloud model could not verify your account. Sign in again, then try again.',
   noWorkspaceAccess: 'Your account cannot use the cloud Agent in this workspace.',
@@ -191,6 +186,8 @@ function sessionErrorMessage(error: unknown): string {
   switch (errorCode(error)) {
     case 'game_not_found': return PILOT_MESSAGES.gameNotFound;
     case 'model_unavailable': return PILOT_MESSAGES.modelUnavailable;
+    case 'model_not_entitled': return PILOT_MESSAGES.modelNotEntitled;
+    case 'skills_unavailable': return PILOT_MESSAGES.temporarilyUnavailable;
     case 'no_workspace_access': return PILOT_MESSAGES.noWorkspaceAccess;
     case 'pilot_unavailable': return PILOT_MESSAGES.unavailable;
     case 'not_configured': return PILOT_MESSAGES.notConfigured;
@@ -210,6 +207,8 @@ function rejectionMessage(error: unknown): string {
       return PILOT_MESSAGES.unavailable;
     case 'unknown_model':
       return PILOT_MESSAGES.modelUnavailable;
+    case 'model_not_entitled':
+      return PILOT_MESSAGES.modelNotEntitled;
     case 'quota_exceeded':
       return PILOT_MESSAGES.quotaExceeded;
     case 'workspace_forbidden':
@@ -240,6 +239,8 @@ export function pilotFailureMessage(reason: string | null | undefined, retryable
     case 'model_not_found':
     case 'no_model':
       return PILOT_MESSAGES.modelUnavailable;
+    case 'model_not_entitled':
+      return PILOT_MESSAGES.modelNotEntitled;
     case 'auth_failed':
       return PILOT_MESSAGES.authFailed;
     case 'quota_exceeded':
@@ -597,7 +598,7 @@ export async function runPilotTurn(
   ): Promise<SendResult> => {
     const { sessionId } = session;
     const token = await mcpToken(session.game?.gameId);
-    const options: PilotSendOptions = {
+    const options: SendInputOptions = {
       ...(attachments.length ? { attachments } : {}),
       ...(token ? { mcpToken: token } : {}),
     };

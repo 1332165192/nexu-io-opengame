@@ -247,6 +247,21 @@ describe('Pilot session management', () => {
     assert.equal(chat.threadId, undefined);
   });
 
+  it('reports a model outside the account plan and drops the pending request', async () => {
+    const { pilot, chat, sessions } = setup();
+    pilot.failures.push('model_not_entitled');
+    await rejectsWith(sessions.ensureSession(userTurn(chat, 'm1', 'Hi')), 'model_not_entitled');
+    assert.equal(chat.remote?.session?.pendingRequestId, undefined);
+    assert.equal(chat.threadId, undefined);
+  });
+
+  it('reports Skills Pilot cannot load as retryable and keeps the pending request', async () => {
+    const { pilot, chat, sessions } = setup();
+    pilot.failures.push('skill_publication_unavailable');
+    await rejectsWith(sessions.ensureSession(userTurn(chat, 'm1', 'Hi')), 'skills_unavailable');
+    assert.equal(chat.remote?.session?.pendingRequestId, 'og-chat:chat-1:1');
+  });
+
   it('reports an account without access to the workspace', async () => {
     const { pilot, chat, sessions } = setup();
     pilot.failures.push('workspace_forbidden');
@@ -350,14 +365,14 @@ describe('Pilot session management', () => {
     const skills = { resourceId: 'skills-resource', version: '1.4.0' };
     const { pilot, chat, sessions } = setup({ skills, mcpUrl: 'https://opengame.example/mcp' });
     await sessions.ensureSession(userTurn(chat, 'm1', 'Hi', 'game-a'));
-    const config = pilot.calls[0].config as SessionConfig & { skills?: unknown; mcp?: unknown };
+    const config = pilot.calls[0].config;
     assert.deepEqual(config.skills, skills);
     assert.deepEqual(config.mcp, { url: 'https://opengame.example/mcp' });
     assert.equal(chat.remote?.session?.skillsVersion, '1.4.0');
 
     const unpinned = setup({ mcpUrl: 'https://opengame.example/mcp' });
     await unpinned.sessions.ensureSession(userTurn(unpinned.chat, 'm1', 'Hi', 'game-a'));
-    const plain = unpinned.pilot.calls[0].config as SessionConfig & { skills?: unknown; mcp?: unknown };
+    const plain = unpinned.pilot.calls[0].config;
     assert.equal('skills' in plain, false);
     assert.deepEqual(plain.mcp, { url: 'https://opengame.example/mcp' });
     assert.equal('skillsVersion' in unpinned.chat.remote!.session!, false);
