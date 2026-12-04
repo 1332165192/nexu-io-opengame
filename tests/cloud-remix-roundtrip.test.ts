@@ -110,7 +110,10 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   t.mock.property(process, 'env', { ...process.env, ...config, APP_PRISM_ENV: 'dev', APP_PRISM_CACHE_DIR: cache, APP_PRISM_INTERNAL_ORIGIN: internal });
   const template = new URL('../templates/games/sort-stack/', import.meta.url);
   const html = await readFile(new URL('index.html', template));
-  const manifest = await readFile(new URL('game.json', template));
+  const manifest = Buffer.from(JSON.stringify({
+    ...JSON.parse(await readFile(new URL('game.json', template), 'utf8')),
+    genreId: 'puzzle', tagIds: ['format-2d'], badges: ['featured'],
+  }));
   const cover = await readFile(new URL('cover.webp', template));
   assert.equal(cover.subarray(8, 12).toString(), 'WEBP');
   const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
@@ -276,7 +279,15 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     assert.equal(current.reaction, 0);
     assert.deepEqual(Buffer.from(await (await guest(current.cover)).arrayBuffer()), cover);
 
-    const page = await (await guest(`${prefix}?limit=1&query=kaleidoscopic&category=genre:${current.genre}`)).json();
+    assert.equal(current.genreId, 'puzzle');
+    assert.deepEqual(current.tagIds, ['format-2d']);
+    assert.deepEqual(current.badges, ['featured']);
+    const route = `${prefix}?limit=1&query=kaleidoscopic&category=genre:puzzle`;
+    const page = await (await guest(route)).json();
+    const signedInPage = await (await request(route, 200)).json();
+    assert.deepEqual(signedInPage.games.map((row: { id: string }) => row.id), ['sort-stack']);
+    assert.equal(signedInPage.counts['genre:puzzle'], page.counts['genre:puzzle']);
+    assert.equal(page.games[0].genreId, 'puzzle');
     assert.deepEqual(page.games.map((row: { id: string }) => row.id), ['sort-stack']);
     assert.equal(page.total, 1);
     assert.equal(page.nextOffset, null);

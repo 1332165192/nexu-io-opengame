@@ -4,6 +4,8 @@ import { IconButton } from 'open-design-ui/icon-button';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { gameGenres, gameSettings, gameStyles, isReadyBuiltInTemplate, type GameCard, type GameCreated, type GameGenre, type GameSetting, type GameStyle } from '../../../../shared/game-contract';
+import { galleryGenreId, galleryGenres } from '../../../../shared/game-gallery';
+import { gameTag, gameTagLabel } from '../../../../shared/game-tags';
 import { buildSuperAgentHandoff } from '../../../../shared/capability-hub';
 import type { AccountSummary } from '../../../../shared/provider-directory';
 import type { WebPublishStatusResponse } from '../../../../shared/web-publish';
@@ -366,7 +368,7 @@ export function GameStudio({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchComposing, setSearchComposing] = useState(false);
   const searchComposingRef = useRef(false);
-  const [category, setCategory] = useState<GameGenre | 'all' | 'portrait' | 'top-earning'>('all');
+  const [category, setCategory] = useState('all');
   const [sort, setSort] = useState<Sort>('relevance');
   // The open project is tracked by id so polling updates reach it.
   // ?game=<id> opens that game's detail page directly (used by links from Assets and Super Agent).
@@ -867,7 +869,7 @@ export function GameStudio({
       category === 'all'
         || (category === 'portrait' ? game.orientation === 'portrait'
           : category === 'top-earning' ? isTopEarningGame(game)
-          : game.genre === category),
+          : galleryGenreId(game) === category),
     );
     const result = searchGamesWithFallback(byCategory, publishedAll, needle, {
       locale,
@@ -930,7 +932,7 @@ export function GameStudio({
       { id: 'featured', title: t('Templates'), icon: 'gamepad-line', games: visible },
     ] : [{
       id: 'all',
-      title: category === 'all' ? t('All games') : category === 'portrait' ? t('Portrait games') : category === 'top-earning' ? t('Top earning') : t('{genre} games', { genre: t(genreLabels[category]) }),
+      title: category === 'all' ? t('All games') : category === 'portrait' ? t('Portrait games') : category === 'top-earning' ? t('Top earning') : t('{genre} games', { genre: gameTagLabel(gameTag('genre-' + category)!, locale) }),
       icon: category === 'top-earning' ? 'sparkling-fill' : 'gamepad-line',
       games: visible,
     }]),
@@ -1017,8 +1019,11 @@ export function GameStudio({
               <RemixIcon name="layout-grid-line" size={15} />{t('All')}</Button>
             <Button variant="plain" role="tab" className="om-game-genre-chip om-game-genre-chip--featured" aria-selected={category === 'top-earning'} onClick={() => { if (category !== 'top-earning') reportGameClick('game_market', 'category_select', null, optionFilter('top-earning')); setCategory('top-earning'); }}>
               <RemixIcon name="sparkling-fill" size={15} />{t('Top earning')}</Button>
-            {gameGenres.map(id => <Button key={id} variant="plain" role="tab" className="om-game-genre-chip" aria-selected={category === id} onClick={() => { if (category !== id) reportGameClick('game_market', 'category_select', null, optionFilter(id)); setCategory(id); }}>
-              {genreCovers[id] && <img src={genreCovers[id]!} alt="" />}{t(genreLabels[id])}</Button>)}
+            {galleryGenres.map(({ id, tag }) => {
+              const cover = genreCovers[id as GameGenre];
+              return <Button key={id} variant="plain" role="tab" className="om-game-genre-chip" aria-selected={category === id} onClick={() => { if (category !== id) reportGameClick('game_market', 'category_select', null, optionFilter(id)); setCategory(id); }}>
+              {cover && <img src={cover} alt="" />}{gameTagLabel(tag, locale)}</Button>;
+            })}
             <Button variant="plain" role="tab" className="om-game-genre-chip" aria-selected={category === 'portrait'} onClick={() => { if (category !== 'portrait') reportGameClick('game_market', 'category_select', null, optionFilter('portrait')); setCategory('portrait'); }}><RemixIcon name="smartphone-line" size={15} />{t('Portrait')}</Button>
           </div>
           <span className="om-game-selects">

@@ -11,7 +11,7 @@ it('retains loaded and failed game covers while appending a delayed hosted page'
   const games = bundledGames.slice(0, 3).map(game => ({ ...game, cover: `/covers/${game.id}.webp` }));
   const nextPage = Promise.withResolvers<Response>();
   const page = (offset: number) => Response.json({
-    games: offset ? games.slice(2) : games.slice(0, 2), total: 3, counts: { all: 3 },
+    games: offset ? games.slice(2) : games.slice(0, 2), total: 3, counts: { all: 3, 'genre:puzzle': 2 },
     nextOffset: offset ? null : 2, publicationId: 'release-1',
   });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -32,7 +32,7 @@ it('retains loaded and failed game covers while appending a delayed hosted page'
   const coverFor = (card: HTMLElement) => card.querySelector<HTMLButtonElement>('.om-sa-game-tile-cover')!;
   try {
     await act(async () => root.render(
-      <I18nProvider>
+      <I18nProvider initialLocale="fr">
         <ModeResourceShowcase mode={SUPER_AGENT_MODES.find(mode => mode.id === 'game')!}
           attachments={[]} composer={null} onToggleAttachment={vi.fn()} onApplyTemplate={vi.fn()}
           onPickPrompt={vi.fn()} onOpenAllResources={vi.fn()} onClose={vi.fn()} onPlayGame={onPlayGame} />
@@ -59,6 +59,13 @@ it('retains loaded and failed game covers while appending a delayed hosted page'
     expect(coverFor(cardFor(games[2].id)).querySelector('.om-gallery-poster-skeleton')).toBeTruthy();
     await act(async () => coverFor(second).click());
     expect(onPlayGame).toHaveBeenCalledWith(expect.objectContaining({ id: games[1].id }));
+    const puzzle = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(tab => tab.textContent === 'Réflexion2');
+    expect(puzzle).toBeTruthy();
+    await act(async () => puzzle!.click());
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    const requests = vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url), location.origin));
+    expect(requests.some(url => url.searchParams.get('category') === 'genre:puzzle'
+      && url.searchParams.get('locale') === 'fr' && url.searchParams.get('offset') === '0')).toBe(true);
   } finally {
     await act(async () => root.unmount());
     host.remove();

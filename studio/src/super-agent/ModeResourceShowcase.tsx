@@ -7,7 +7,9 @@ import { useTrialPlayIntent } from '../motion/game/useTrialPlayIntent';
 import { blackFridayTemplates } from '../../../shared/black-friday-collection';
 import type { GalleryTemplate } from '../../../shared/catalog';
 import { designScenarios, isDesignScenario } from '../../../shared/design-project';
-import { gameGenres, type GameCard, type GameGenre } from '../../../shared/game-contract';
+import { galleryGenreId, galleryGenres } from '../../../shared/game-gallery';
+import { gameTagLabel } from '../../../shared/game-tags';
+import { gameGenres, type GameCard } from '../../../shared/game-contract';
 import type { Modality } from '../../../shared/gateway';
 import type { SuperAgentDesignModuleId, SuperAgentResourceAttachment } from '../../../shared/super-agent';
 import { Select } from '../components/ui/Select';
@@ -1349,10 +1351,10 @@ export function ModeResourceShowcase({
           { id: 'community', label: 'Community' },
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: 'Top earning', count: topEarningCount }] : []),
           ...((pagedGames ? galleryCounts.mine : myGames.length) > 0 ? [{ id: 'mine', label: 'My games', count: pagedGames ? galleryCounts.mine : myGames.length }] : []),
-          ...gameGenres.map(g => ({
-            id: `genre:${g}`,
-            label: genreLabels[g],
-            count: pagedGames ? galleryCounts['genre:' + g] ?? 0 : publishedGameTemplates.filter(item => item.genre === g).length,
+          ...galleryGenres.map(({ id, tag }) => ({
+            id: `genre:${id}`,
+            label: gameTagLabel(tag, locale),
+            count: pagedGames ? galleryCounts['genre:' + id] ?? 0 : publishedGameTemplates.filter(item => galleryGenreId(item) === id).length,
           })),
           { id: 'portrait', label: 'Playable ads', count: portraitCount },
         ];
@@ -1384,7 +1386,7 @@ export function ModeResourceShowcase({
         ];
       }
     }
-  }, [mode.id, modeOptions?.designFormat, isPureVideoView, designTemplates, designProjects, designSkills, publishedGameTemplates, myGames, pagedGames, galleryCounts, coveredMotion.catalog, motionCatalog, motionPurposes, isZh]);
+  }, [mode.id, modeOptions?.designFormat, isPureVideoView, designTemplates, designProjects, designSkills, publishedGameTemplates, myGames, pagedGames, galleryCounts, coveredMotion.catalog, motionCatalog, motionPurposes, isZh, locale]);
 
   const brandKitList = useShowcaseResourceList('brand-kit', active && filters.some(filter => filter.id === 'brand-kit'));
   const resourceQuery = mode.id === 'design' || mode.id === 'research' || mode.id === 'visualization'
@@ -1666,7 +1668,7 @@ export function ModeResourceShowcase({
         : activeFilter === 'portrait'
           ? publishedGameTemplates.filter(g => g.orientation === 'portrait')
           : activeFilter.startsWith('genre:')
-            ? publishedGameTemplates.filter(item => item.genre === (activeFilter.slice(6) as GameGenre))
+            ? publishedGameTemplates.filter(item => galleryGenreId(item) === activeFilter.slice(6))
             : publishedGameTemplates;
     const result = searchGamesWithFallback(base, publishedGameTemplates, needle, {
       locale,
@@ -2429,7 +2431,7 @@ export function ModeResourceShowcase({
               >
                 {id === 'top-earning' && <RemixIcon name="money-cny-circle-fill" size={14} />}
                 {id === 'community' && <RemixIcon name="group-line" size={15} />}
-                <span>{id === 'community' ? t(label, undefined, 'game community') : t(label)}</span>
+                <span>{id.startsWith('genre:') ? label : id === 'community' ? t(label, undefined, 'game community') : t(label)}</span>
                 {id === 'community' && communityUnseen && activeFilter !== 'community' && <span className="om-game-community-tab-dot" aria-hidden="true" />}
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>

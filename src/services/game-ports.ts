@@ -119,6 +119,9 @@ export interface GameTemplateSearchRecord {
   readonly genre: GameGenre;
   readonly style: GameStyle | null;
   readonly cover: string | null;
+  readonly genreId?: string;
+  readonly tagIds?: readonly string[];
+  readonly badges?: readonly string[];
   readonly tags?: readonly string[];
   readonly listed: boolean;
   readonly source: 'template' | 'community';

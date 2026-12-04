@@ -1,8 +1,10 @@
 // Materialize the selected Prism release for the local Game Studio and its MCP tools.
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isListedGameTemplate, type GameCatalogIssue } from './game-contract.ts';
+import { GAME_TAG_ID_PATTERN, gameGenreTag } from './game-tags.ts';
 import { maxGameBundleBytes } from './hosted-game-templates.ts';
 import { matchesPrismPublication, optionalPrismInternalOrigin, prismCatalogUrl, prismInternalOrigin, prismPublicOrigin } from './prism-publication.ts';
 import { withProcessLock } from './process-lock.ts';
@@ -23,6 +25,7 @@ const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
 type Card = {
   id: string; name: string; summary: string; controls: string; isVisible?: boolean;
   source?: string; coverImageUrl?: string; creationPrompt?: string;
+  genreId?: string; tagIds?: string[]; badges?: string[];
 };
 type Publication = {
   resourceId: string; environment: string; channel: string; publicationId: string;
@@ -45,6 +48,19 @@ function parseFileDigest(rawUrl: string, allowedOrigins: Set<string>): string | 
   if (!allowedOrigins.has(parsed.origin) || parsed.username || parsed.password || parsed.search || parsed.hash) return undefined;
   const digest = /^\/files\/([a-f0-9]{64})$/.exec(parsed.pathname)?.[1];
   return digest && rawUrl === `${parsed.origin}/files/${digest}` ? digest : undefined;
+}
+
+// Catalogs can introduce IDs before this client has translated their labels.
+function publishedIds(ids: unknown[]): string[] {
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && GAME_TAG_ID_PATTERN.test(id)))];
+}
+
+function publishedTaxonomy(card: Card) {
+  return {
+    ...(typeof card.genreId === 'string' && gameGenreTag(card.genreId) ? { genreId: card.genreId } : {}),
+    ...(Array.isArray(card.tagIds) ? { tagIds: publishedIds(card.tagIds) } : {}),
+    ...(Array.isArray(card.badges) ? { badges: publishedIds(card.badges) } : {}),
+  };
 }
 
 function legacyFileMatches(text: string, environment: string): Array<{ url: string; digest: string }> {
@@ -145,7 +161,7 @@ async function materialize(card: Card, translations: Map<string, Card>, archiveC
     await rename(temp, file);
   }
   const files = readProjectZip(bytes);
-  const game = JSON.parse(files.get('game.json')?.toString() ?? 'null');
+  const game = { ...JSON.parse(files.get('game.json')?.toString() ?? 'null'), ...publishedTaxonomy(card) };
   assert(game?.id === card.id && files.has('index.html'), 'Invalid game archive');
   game.cover = await materializeCover(files, game.cover, card.coverImageUrl, environment, origin);
   files.set('game.json', Buffer.from(JSON.stringify({ ...game, title: card.name, description: card.summary, controls: card.controls, i18n })));
@@ -377,7 +393,21 @@ async function materializePublication(root: string, publication: ReturnType<type
       const staged = path.join(stage, 'card');
       try {
         assert(!duplicates.has(id), 'Duplicate game card');
-        if (existing.has(id)) { gameIds.add(id); continue; }
+        if (existing.has(id)) {
+          // Warm releases may have been materialized before publication taxonomy was supported.
+          const taxonomy = publishedTaxonomy(card);
+          if (Object.keys(taxonomy).length) {
+            const file = path.join(templates, id, 'game.json');
+            const game = JSON.parse(await readFile(file, 'utf8'));
+            if (Object.entries(taxonomy).some(([key, value]) => !isDeepStrictEqual(game[key], value))) {
+              const temp = path.join(stage, 'game.json');
+              await writeFile(temp, JSON.stringify({ ...game, ...taxonomy }));
+              await rename(temp, file);
+            }
+          }
+          gameIds.add(id);
+          continue;
+        }
         const hit = await materialize(card, rows, archiveCache, stage, environment);
         if (hit) cacheHits++;
         else internalDownloads++;
