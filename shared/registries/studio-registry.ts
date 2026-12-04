@@ -126,6 +126,20 @@ const gameStudioSpec: StudioSpec = {
       }),
       responseEnvelope: 'json',
     },
+    compliance: {
+      id: 'compliance',
+      summary: 'Run read-only Clean-Room Original Remake & store compliance audit, returning findings, fileDigests, and COMMERCIAL_AUDIT.md text.',
+      readOnly: true,
+      schemaMode: 'inline',
+      inputSchema: obj({
+        chinaStore: { type: 'boolean' },
+        triage: { type: 'boolean' },
+        includeTemplates: { type: 'boolean' },
+        sourceGameId: { type: 'string', maxLength: 101 },
+        includeMarkdown: { type: 'boolean' },
+      }),
+      responseEnvelope: 'json',
+    },
   },
   actions: {
     capture_cover: {

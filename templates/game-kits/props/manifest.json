@@ -1,0 +1,1520 @@
+{
+  "version": 1,
+  "semanticSlots": [
+    "primary",
+    "secondary",
+    "trim",
+    "accent",
+    "emissive",
+    "glass"
+  ],
+  "count": 20,
+  "totalBytes": 2171960,
+  "totalTriangles": 36080,
+  "assets": [
+    {
+      "id": "environment/brazier_pillar",
+      "category": "environment",
+      "name": "brazier_pillar",
+      "title": "Sacred Flame Brazier Pillar",
+      "description": "Classical fluted landmark column topped with a lathed iron fire bowl and twisted glowing flame crystal",
+      "blueprint": "blueprints/environment/brazier_pillar.forma",
+      "glb": "glb/environment/brazier_pillar.glb",
+      "preview": "previews/environment/brazier_pillar.png",
+      "bytes": 298848,
+      "triangles": 3742,
+      "bounds": {
+        "min": [
+          -0.72,
+          0,
+          -0.72
+        ],
+        "max": [
+          0.72,
+          4.14,
+          0.72
+        ],
+        "size": [
+          1.44,
+          4.14,
+          1.44
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "base_and_cap",
+        "bowl",
+        "flame_core",
+        "shaft"
+      ],
+      "movableNodes": [
+        "flame_core"
+      ],
+      "materialSlots": [
+        "secondary",
+        "trim",
+        "emissive",
+        "primary"
+      ],
+      "params": [
+        {
+          "name": "pillar_h",
+          "default": 2.6,
+          "range": "1.6..3.8",
+          "label": "Column shaft height (m)"
+        }
+      ],
+      "tags": [
+        "building",
+        "pillar",
+        "column",
+        "brazier",
+        "torch",
+        "flame",
+        "fire",
+        "temple",
+        "prop",
+        "environment",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "environment/castle_gate",
+      "category": "environment",
+      "name": "castle_gate",
+      "title": "Fortress Stone Gate",
+      "description": "Modular castle gatehouse with boolean arch opening, 5 beveled merlons, buttressed piers, and twin glowing sconces",
+      "blueprint": "blueprints/environment/castle_gate.forma",
+      "glb": "glb/environment/castle_gate.glb",
+      "preview": "previews/environment/castle_gate.png",
+      "bytes": 38756,
+      "triangles": 540,
+      "bounds": {
+        "min": [
+          -2.636,
+          0,
+          -0.72
+        ],
+        "max": [
+          2.636,
+          4.2,
+          0.72
+        ],
+        "size": [
+          5.272,
+          4.2,
+          1.44
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "banners",
+        "lanterns",
+        "piers",
+        "trim_iron",
+        "wall"
+      ],
+      "movableNodes": [],
+      "materialSlots": [
+        "accent",
+        "emissive",
+        "secondary",
+        "trim",
+        "primary"
+      ],
+      "params": [
+        {
+          "name": "wall_w",
+          "default": 4.8,
+          "range": "3.6..6.4",
+          "label": "Gatehouse width (m)"
+        },
+        {
+          "name": "arch_r",
+          "default": 0.95,
+          "range": "0.65..1.4",
+          "label": "Arch opening radius (m)"
+        }
+      ],
+      "tags": [
+        "building",
+        "gate",
+        "castle",
+        "arch",
+        "wall",
+        "fortress",
+        "medieval",
+        "environment",
+        "landmark",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "environment/portal_arch",
+      "category": "environment",
+      "name": "portal_arch",
+      "title": "Ancient Stargate Portal",
+      "description": "Stepped stone dais with monumental ringed rune arch, radial chevron nodes, and independent portal_core energy disc",
+      "blueprint": "blueprints/environment/portal_arch.forma",
+      "glb": "glb/environment/portal_arch.glb",
+      "preview": "previews/environment/portal_arch.png",
+      "bytes": 122372,
+      "triangles": 1776,
+      "bounds": {
+        "min": [
+          -2.7,
+          0,
+          -2.7
+        ],
+        "max": [
+          2.7,
+          4.51,
+          2.7
+        ],
+        "size": [
+          5.4,
+          4.51,
+          5.4
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "arch_stone",
+        "chevron_glow",
+        "dais",
+        "portal_core",
+        "rune_trim"
+      ],
+      "movableNodes": [
+        "portal_core"
+      ],
+      "materialSlots": [
+        "primary",
+        "accent",
+        "secondary",
+        "emissive",
+        "trim"
+      ],
+      "params": [
+        {
+          "name": "ring_r",
+          "default": 1.85,
+          "range": "1.3..2.6",
+          "label": "Portal ring radius (m)"
+        },
+        {
+          "name": "chevrons",
+          "default": 7.0,
+          "range": "5..9",
+          "label": "Radial chevron count"
+        }
+      ],
+      "tags": [
+        "building",
+        "portal",
+        "stargate",
+        "arch",
+        "ring",
+        "gateway",
+        "fantasy",
+        "sci-fi",
+        "environment",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "environment/treasure_chest",
+      "category": "environment",
+      "name": "treasure_chest",
+      "title": "Fantasy Treasure Chest",
+      "description": "Beveled arched-lid loot chest with metal corner straps, lock clasp, and independent chest_lid node for opening animation",
+      "blueprint": "blueprints/environment/treasure_chest.forma",
+      "glb": "glb/environment/treasure_chest.glb",
+      "preview": "previews/environment/treasure_chest.png",
+      "bytes": 26640,
+      "triangles": 380,
+      "bounds": {
+        "min": [
+          -0.695,
+          0,
+          -0.455
+        ],
+        "max": [
+          0.695,
+          1.012,
+          0.5088
+        ],
+        "size": [
+          1.39,
+          1.012,
+          0.9638
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "chest_base",
+        "chest_lid",
+        "lock_gem",
+        "lockplate",
+        "metal_trim"
+      ],
+      "movableNodes": [
+        "chest_lid"
+      ],
+      "materialSlots": [
+        "primary",
+        "secondary",
+        "emissive",
+        "accent",
+        "trim"
+      ],
+      "params": [
+        {
+          "name": "chest_w",
+          "default": 1.32,
+          "range": "0.9..1.8",
+          "label": "Chest width (m)"
+        },
+        {
+          "name": "chest_d",
+          "default": 0.84,
+          "range": "0.6..1.2",
+          "label": "Chest depth (m)"
+        }
+      ],
+      "tags": [
+        "prop",
+        "crate",
+        "chest",
+        "loot",
+        "treasure",
+        "box",
+        "fantasy",
+        "rpg",
+        "environment",
+        "kit",
+        "whitebox"
+      ],
+      "featured": true,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "mechanisms/crystal_cluster",
+      "category": "mechanisms",
+      "name": "crystal_cluster",
+      "title": "Arcane Crystal Cluster",
+      "description": "Multi-shard energy resource node with faceted rock base and 5 angled hexagonal crystal spires",
+      "blueprint": "blueprints/mechanisms/crystal_cluster.forma",
+      "glb": "glb/mechanisms/crystal_cluster.glb",
+      "preview": "previews/mechanisms/crystal_cluster.png",
+      "bytes": 71684,
+      "triangles": 1096,
+      "bounds": {
+        "min": [
+          -1.06,
+          0,
+          -1.06
+        ],
+        "max": [
+          1.195,
+          2.3882,
+          1.1083
+        ],
+        "size": [
+          2.255,
+          2.3882,
+          2.1683
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "crystal_east",
+        "crystal_main",
+        "crystal_north",
+        "crystal_south",
+        "crystal_west",
+        "rock_base",
+        "rune_collar"
+      ],
+      "movableNodes": [],
+      "materialSlots": [
+        "emissive",
+        "accent",
+        "secondary",
+        "trim"
+      ],
+      "params": [
+        {
+          "name": "main_h",
+          "default": 2.15,
+          "range": "1.3..3.0",
+          "label": "Main central spire height (m)"
+        }
+      ],
+      "tags": [
+        "prop",
+        "crystal",
+        "gem",
+        "ore",
+        "mineral",
+        "resource",
+        "fantasy",
+        "environment",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "mechanisms/gear_pair",
+      "category": "mechanisms",
+      "name": "gear_pair",
+      "title": "Meshing Involute Gear Mechanism",
+      "description": "Exact meshing dual involute spur gear puzzle mechanism with independent gear_drive and gear_driven nodes",
+      "blueprint": "blueprints/mechanisms/gear_pair.forma",
+      "glb": "glb/mechanisms/gear_pair.glb",
+      "preview": "previews/mechanisms/gear_pair.png",
+      "bytes": 124672,
+      "triangles": 2196,
+      "bounds": {
+        "min": [
+          -0.95,
+          0,
+          -0.81
+        ],
+        "max": [
+          1.85,
+          0.53,
+          0.81
+        ],
+        "size": [
+          2.8,
+          0.53,
+          1.62
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "axles",
+        "base_plate",
+        "gear_drive",
+        "gear_driven",
+        "glow_caps"
+      ],
+      "movableNodes": [
+        "gear_drive",
+        "gear_driven"
+      ],
+      "materialSlots": [
+        "accent",
+        "secondary",
+        "primary",
+        "trim",
+        "emissive"
+      ],
+      "params": [
+        {
+          "name": "z1",
+          "default": 16.0,
+          "range": "10..24",
+          "label": "Drive gear tooth count"
+        },
+        {
+          "name": "z2",
+          "default": 10.0,
+          "range": "8..18",
+          "label": "Driven gear tooth count"
+        },
+        {
+          "name": "mod",
+          "default": 0.09,
+          "range": "0.06..0.14",
+          "label": "Gear module (m)"
+        }
+      ],
+      "tags": [
+        "prop",
+        "gear",
+        "cog",
+        "mechanism",
+        "puzzle",
+        "machine",
+        "clockwork",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "mechanisms/jump_pad",
+      "category": "mechanisms",
+      "name": "jump_pad",
+      "title": "Kinetic Jump Pad",
+      "description": "Sci-fi arena bounce pad with octagonal bumper base, 4 piston struts, independent pad_plate, and glowing chevron rings",
+      "blueprint": "blueprints/mechanisms/jump_pad.forma",
+      "glb": "glb/mechanisms/jump_pad.glb",
+      "preview": "previews/mechanisms/jump_pad.png",
+      "bytes": 58292,
+      "triangles": 916,
+      "bounds": {
+        "min": [
+          -1.25,
+          0,
+          -1.25
+        ],
+        "max": [
+          1.25,
+          0.43,
+          1.25
+        ],
+        "size": [
+          2.5,
+          0.43,
+          2.5
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "base_frame",
+        "bumpers",
+        "energy_rings",
+        "pad_plate",
+        "pistons"
+      ],
+      "movableNodes": [
+        "pad_plate"
+      ],
+      "materialSlots": [
+        "secondary",
+        "accent",
+        "emissive",
+        "primary",
+        "trim"
+      ],
+      "params": [
+        {
+          "name": "pad_r",
+          "default": 1.25,
+          "range": "0.8..1.8",
+          "label": "Outer pad radius (m)"
+        }
+      ],
+      "tags": [
+        "prop",
+        "pad",
+        "jump",
+        "bounce",
+        "platform",
+        "sci-fi",
+        "arena",
+        "mechanism",
+        "puzzle",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "mechanisms/trophy_chalice",
+      "category": "mechanisms",
+      "name": "trophy_chalice",
+      "title": "Champion Trophy Chalice",
+      "description": "Victory reward goblet with stepped plinth, revolved ornate cup, mirrored bezier scroll handles, and crown gem",
+      "blueprint": "blueprints/mechanisms/trophy_chalice.forma",
+      "glb": "glb/mechanisms/trophy_chalice.glb",
+      "preview": "previews/mechanisms/trophy_chalice.png",
+      "bytes": 74000,
+      "triangles": 1232,
+      "bounds": {
+        "min": [
+          -0.7226,
+          0,
+          -0.54
+        ],
+        "max": [
+          0.7226,
+          1.85,
+          0.54
+        ],
+        "size": [
+          1.4453,
+          1.85,
+          1.08
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "crown_gem",
+        "cup",
+        "handles",
+        "plaque",
+        "plinth"
+      ],
+      "movableNodes": [],
+      "materialSlots": [
+        "emissive",
+        "trim",
+        "primary",
+        "accent",
+        "secondary"
+      ],
+      "params": [
+        {
+          "name": "cup_h",
+          "default": 1.65,
+          "range": "1.1..2.4",
+          "label": "Overall trophy height (m)"
+        }
+      ],
+      "tags": [
+        "prop",
+        "trophy",
+        "cup",
+        "chalice",
+        "reward",
+        "victory",
+        "gold",
+        "prize",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "towers/arcane_tower",
+      "category": "towers",
+      "name": "arcane_tower",
+      "title": "Arcane Crystal Spire",
+      "description": "Gothic fantasy mage tower with 6 bezier flying buttresses, golden crown spires, twisted levitating crystal, and orbital rings",
+      "blueprint": "blueprints/towers/arcane_tower.forma",
+      "glb": "glb/towers/arcane_tower.glb",
+      "preview": "previews/towers/arcane_tower.png",
+      "bytes": 286612,
+      "triangles": 4416,
+      "bounds": {
+        "min": [
+          -1.95,
+          0,
+          -1.95
+        ],
+        "max": [
+          1.95,
+          6.6,
+          1.95
+        ],
+        "size": [
+          3.9,
+          6.6,
+          3.9
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "buttresses",
+        "crown_trim",
+        "crystal",
+        "orbit_rings",
+        "plinth",
+        "shaft",
+        "windows"
+      ],
+      "movableNodes": [
+        "crystal",
+        "orbit_rings"
+      ],
+      "materialSlots": [
+        "secondary",
+        "trim",
+        "accent",
+        "primary",
+        "emissive"
+      ],
+      "params": [
+        {
+          "name": "rib_count",
+          "default": 6.0,
+          "range": "4..8",
+          "label": "Flying buttress count"
+        },
+        {
+          "name": "tower_h",
+          "default": 4.1,
+          "range": "3.0..5.5",
+          "label": "Spire stone height (m)"
+        },
+        {
+          "name": "crystal_twist",
+          "default": 55.0,
+          "range": "0..120",
+          "label": "Crystal twist angle (deg)"
+        }
+      ],
+      "tags": [
+        "tower",
+        "building",
+        "defense",
+        "td",
+        "magic",
+        "mage",
+        "wizard",
+        "crystal",
+        "fantasy",
+        "spire",
+        "kit",
+        "whitebox"
+      ],
+      "featured": true,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "towers/prism_obelisk",
+      "category": "towers",
+      "name": "prism_obelisk",
+      "title": "Laser Prism Obelisk",
+      "description": "Sci-fi/fantasy prism laser tower with 4 swept focus pylons, stepped base, and floating prism_core node",
+      "blueprint": "blueprints/towers/prism_obelisk.forma",
+      "glb": "glb/towers/prism_obelisk.glb",
+      "preview": "previews/towers/prism_obelisk.png",
+      "bytes": 205268,
+      "triangles": 2908,
+      "bounds": {
+        "min": [
+          -1.65,
+          0,
+          -1.65
+        ],
+        "max": [
+          1.65,
+          4.72,
+          1.65
+        ],
+        "size": [
+          3.3,
+          4.72,
+          3.3
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "base",
+        "core_column",
+        "prism_core",
+        "pylons",
+        "rings"
+      ],
+      "movableNodes": [
+        "prism_core"
+      ],
+      "materialSlots": [
+        "secondary",
+        "accent",
+        "emissive",
+        "primary",
+        "trim"
+      ],
+      "params": [
+        {
+          "name": "pylon_count",
+          "default": 4.0,
+          "range": "3..6",
+          "label": "Focus pylon count"
+        },
+        {
+          "name": "tower_h",
+          "default": 3.8,
+          "range": "2.8..5.0",
+          "label": "Pylon height (m)"
+        }
+      ],
+      "tags": [
+        "tower",
+        "obelisk",
+        "laser",
+        "prism",
+        "defense",
+        "td",
+        "pylon",
+        "sci-fi",
+        "building",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "towers/siege_cannon",
+      "category": "towers",
+      "name": "siege_cannon",
+      "title": "Heavy Siege Mortar",
+      "description": "Fortified artillery bunker with angled blast shields, turned heavy mortar barrel, and glowing breach ring",
+      "blueprint": "blueprints/towers/siege_cannon.forma",
+      "glb": "glb/towers/siege_cannon.glb",
+      "preview": "previews/towers/siege_cannon.png",
+      "bytes": 102336,
+      "triangles": 1548,
+      "bounds": {
+        "min": [
+          -1.25,
+          0,
+          -1.25
+        ],
+        "max": [
+          1.417,
+          2.1827,
+          1.25
+        ],
+        "size": [
+          2.667,
+          2.1827,
+          2.5
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "blast_shield",
+        "bunker",
+        "cannon_barrel",
+        "charge_core",
+        "cradle"
+      ],
+      "movableNodes": [
+        "cannon_barrel"
+      ],
+      "materialSlots": [
+        "accent",
+        "secondary",
+        "trim",
+        "emissive",
+        "primary"
+      ],
+      "params": [
+        {
+          "name": "elev_deg",
+          "default": 26.0,
+          "range": "10..55",
+          "label": "Cannon elevation angle (deg)"
+        },
+        {
+          "name": "base_r",
+          "default": 1.25,
+          "range": "0.9..1.6",
+          "label": "Bunker base radius (m)"
+        }
+      ],
+      "tags": [
+        "tower",
+        "cannon",
+        "mortar",
+        "artillery",
+        "defense",
+        "td",
+        "siege",
+        "bunker",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "towers/twin_turret",
+      "category": "towers",
+      "name": "twin_turret",
+      "title": "Twin Pulse Turret",
+      "description": "Armored defense turret with stepped octagonal base, glowing ring, independent turret_head, and hollow twin barrels",
+      "blueprint": "blueprints/towers/twin_turret.forma",
+      "glb": "glb/towers/twin_turret.glb",
+      "preview": "previews/towers/twin_turret.png",
+      "bytes": 70028,
+      "triangles": 1114,
+      "bounds": {
+        "min": [
+          -1.05,
+          0,
+          -1.05
+        ],
+        "max": [
+          1.52,
+          1.41,
+          1.05
+        ],
+        "size": [
+          2.57,
+          1.41,
+          2.1
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "base_pedestal",
+        "energy_ring",
+        "side_shields",
+        "turret_head",
+        "twin_barrels",
+        "visor"
+      ],
+      "movableNodes": [
+        "turret_head"
+      ],
+      "materialSlots": [
+        "secondary",
+        "emissive",
+        "accent",
+        "primary",
+        "trim",
+        "glass"
+      ],
+      "params": [
+        {
+          "name": "barrel_len",
+          "default": 1.1,
+          "range": "0.7..1.6",
+          "label": "Twin barrel length (m)"
+        },
+        {
+          "name": "base_r",
+          "default": 1.05,
+          "range": "0.8..1.4",
+          "label": "Base pedestal radius (m)"
+        }
+      ],
+      "tags": [
+        "tower",
+        "turret",
+        "defense",
+        "td",
+        "gun",
+        "sci-fi",
+        "base",
+        "cannon",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "vehicles/battle_tank",
+      "category": "vehicles",
+      "name": "battle_tank",
+      "title": "Armored Battle Tank",
+      "description": "Sloped-armor sci-fi tank with armored tread pods, independent turret_head node, and muzzle brake",
+      "blueprint": "blueprints/vehicles/battle_tank.forma",
+      "glb": "glb/vehicles/battle_tank.glb",
+      "preview": "previews/vehicles/battle_tank.png",
+      "bytes": 51984,
+      "triangles": 804,
+      "bounds": {
+        "min": [
+          -2.05,
+          0,
+          -1.454
+        ],
+        "max": [
+          2.96,
+          1.61,
+          1.454
+        ],
+        "size": [
+          5.01,
+          1.61,
+          2.908
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "armor_accent",
+        "hull",
+        "optics",
+        "tracks",
+        "trim_parts",
+        "turret_head"
+      ],
+      "movableNodes": [
+        "turret_head"
+      ],
+      "materialSlots": [
+        "accent",
+        "primary",
+        "emissive",
+        "secondary",
+        "trim"
+      ],
+      "params": [
+        {
+          "name": "barrel_len",
+          "default": 2.05,
+          "range": "1.4..2.8",
+          "label": "Main cannon length (m)"
+        },
+        {
+          "name": "hull_w",
+          "default": 1.95,
+          "range": "1.6..2.4",
+          "label": "Main hull width (m)"
+        }
+      ],
+      "tags": [
+        "vehicle",
+        "tank",
+        "armor",
+        "armored",
+        "military",
+        "war",
+        "turret",
+        "shooter",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "vehicles/drift_coupe",
+      "category": "vehicles",
+      "name": "drift_coupe",
+      "title": "Widebody Drift Coupe",
+      "description": "Stylized aerodynamic sports coupe with lofted body, cut wheel arches, curved cabin, GT wing, and glowing lamps",
+      "blueprint": "blueprints/vehicles/drift_coupe.forma",
+      "glb": "glb/vehicles/drift_coupe.glb",
+      "preview": "previews/vehicles/drift_coupe.png",
+      "bytes": 60900,
+      "triangles": 1086,
+      "bounds": {
+        "min": [
+          -2.11,
+          0,
+          -0.95
+        ],
+        "max": [
+          2.205,
+          1.325,
+          0.95
+        ],
+        "size": [
+          4.315,
+          1.325,
+          1.9
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "accent_stripes",
+        "aero_kit",
+        "body",
+        "cabin",
+        "lights",
+        "wheels"
+      ],
+      "movableNodes": [
+        "wheels"
+      ],
+      "materialSlots": [
+        "accent",
+        "secondary",
+        "primary",
+        "glass",
+        "emissive",
+        "trim"
+      ],
+      "params": [
+        {
+          "name": "wheelbase",
+          "default": 1.24,
+          "range": "1.0..1.5",
+          "label": "Half wheelbase (m)"
+        },
+        {
+          "name": "spoiler_h",
+          "default": 1.18,
+          "range": "0.95..1.45",
+          "label": "Rear GT wing height (m)"
+        },
+        {
+          "name": "wheel_r",
+          "default": 0.34,
+          "range": "0.28..0.42",
+          "label": "Wheel radius (m)"
+        }
+      ],
+      "tags": [
+        "vehicle",
+        "car",
+        "race",
+        "racing",
+        "drift",
+        "coupe",
+        "sports",
+        "auto",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "vehicles/hover_chopper",
+      "category": "vehicles",
+      "name": "hover_chopper",
+      "title": "Assault Gunship Chopper",
+      "description": "Stylized sci-fi helicopter with teardrop fuselage, bubble glass nose, twin skids, and independent main_rotor node",
+      "blueprint": "blueprints/vehicles/hover_chopper.forma",
+      "glb": "glb/vehicles/hover_chopper.glb",
+      "preview": "previews/vehicles/hover_chopper.png",
+      "bytes": 81548,
+      "triangles": 1754,
+      "bounds": {
+        "min": [
+          -3.99,
+          0,
+          -2.1
+        ],
+        "max": [
+          2.1,
+          1.9,
+          2.1
+        ],
+        "size": [
+          6.09,
+          1.9,
+          4.2
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "airframe",
+        "canopy",
+        "fuselage",
+        "gear_trim",
+        "main_rotor",
+        "tail_rotor"
+      ],
+      "movableNodes": [
+        "main_rotor",
+        "tail_rotor"
+      ],
+      "materialSlots": [
+        "secondary",
+        "glass",
+        "primary",
+        "trim",
+        "accent",
+        "emissive"
+      ],
+      "params": [
+        {
+          "name": "rotor_r",
+          "default": 2.1,
+          "range": "1.5..2.8",
+          "label": "Main rotor blade radius (m)"
+        },
+        {
+          "name": "tail_len",
+          "default": 2.45,
+          "range": "1.8..3.1",
+          "label": "Tail boom length (m)"
+        }
+      ],
+      "tags": [
+        "vehicle",
+        "helicopter",
+        "chopper",
+        "gunship",
+        "aircraft",
+        "rotor",
+        "fly",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "vehicles/starfighter",
+      "category": "vehicles",
+      "name": "starfighter",
+      "title": "Sci-Fi Starfighter",
+      "description": "Sleek delta-wing space fighter with bubble canopy, twin revolved engine pods, and wing blasters",
+      "blueprint": "blueprints/vehicles/starfighter.forma",
+      "glb": "glb/vehicles/starfighter.glb",
+      "preview": "previews/vehicles/starfighter.png",
+      "bytes": 123568,
+      "triangles": 3604,
+      "bounds": {
+        "min": [
+          -2.12,
+          0,
+          -2.38
+        ],
+        "max": [
+          2.95,
+          1.1766,
+          2.38
+        ],
+        "size": [
+          5.07,
+          1.1766,
+          4.76
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "accents",
+        "canopy",
+        "engines_and_trim",
+        "fuselage",
+        "thrusters",
+        "wings"
+      ],
+      "movableNodes": [
+        "thrusters"
+      ],
+      "materialSlots": [
+        "accent",
+        "glass",
+        "trim",
+        "primary",
+        "emissive",
+        "secondary"
+      ],
+      "params": [
+        {
+          "name": "wing_span",
+          "default": 2.38,
+          "range": "1.6..3.2",
+          "label": "Half wing span (m)"
+        },
+        {
+          "name": "nose_len",
+          "default": 2.95,
+          "range": "2.2..3.6",
+          "label": "Fuselage nose length (m)"
+        },
+        {
+          "name": "fin_h",
+          "default": 0.74,
+          "range": "0.4..1.1",
+          "label": "Twin tail fin height (m)"
+        }
+      ],
+      "tags": [
+        "vehicle",
+        "spaceship",
+        "ship",
+        "fighter",
+        "jet",
+        "aircraft",
+        "sci-fi",
+        "space",
+        "shooter",
+        "kit",
+        "whitebox"
+      ],
+      "featured": true,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "weapons/aegis_shield",
+      "category": "weapons",
+      "name": "aegis_shield",
+      "title": "Royal Aegis Shield",
+      "description": "Curved kite tower shield with bent ergonomic profile, raised metallic rim, cross crest, and glowing core gem",
+      "blueprint": "blueprints/weapons/aegis_shield.forma",
+      "glb": "glb/weapons/aegis_shield.glb",
+      "preview": "previews/weapons/aegis_shield.png",
+      "bytes": 163812,
+      "triangles": 4064,
+      "bounds": {
+        "min": [
+          -0.4613,
+          0,
+          -0.168
+        ],
+        "max": [
+          0.4613,
+          1.5,
+          0.14
+        ],
+        "size": [
+          0.9226,
+          1.5,
+          0.308
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "body",
+        "boss",
+        "emblem",
+        "frame",
+        "handle"
+      ],
+      "movableNodes": [],
+      "materialSlots": [
+        "primary",
+        "emissive",
+        "accent",
+        "trim",
+        "secondary"
+      ],
+      "params": [
+        {
+          "name": "shield_h",
+          "default": 1.48,
+          "range": "1.0..1.9",
+          "label": "Shield height (m)"
+        },
+        {
+          "name": "bend_deg",
+          "default": 26.0,
+          "range": "0..45",
+          "label": "Horizontal curvature (deg)"
+        }
+      ],
+      "tags": [
+        "weapon",
+        "shield",
+        "armor",
+        "defense",
+        "knight",
+        "fantasy",
+        "rpg",
+        "prop",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "weapons/battle_axe",
+      "category": "weapons",
+      "name": "battle_axe",
+      "title": "Twin-Bit Battle Axe",
+      "description": "Heavy fantasy double-headed battle axe with curved crescent blades, collared haft, spear spike, and rune core",
+      "blueprint": "blueprints/weapons/battle_axe.forma",
+      "glb": "glb/weapons/battle_axe.glb",
+      "preview": "previews/weapons/battle_axe.png",
+      "bytes": 53628,
+      "triangles": 724,
+      "bounds": {
+        "min": [
+          -0.68,
+          0,
+          -0.11
+        ],
+        "max": [
+          0.68,
+          2.51,
+          0.11
+        ],
+        "size": [
+          1.36,
+          2.51,
+          0.22
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "blades",
+        "cheeks",
+        "collar_and_spike",
+        "core",
+        "haft"
+      ],
+      "movableNodes": [],
+      "materialSlots": [
+        "primary",
+        "accent",
+        "trim",
+        "emissive",
+        "secondary"
+      ],
+      "params": [
+        {
+          "name": "haft_len",
+          "default": 2.05,
+          "range": "1.4..2.6",
+          "label": "Haft length (m)"
+        },
+        {
+          "name": "blade_span",
+          "default": 0.68,
+          "range": "0.45..0.95",
+          "label": "Half blade span (m)"
+        }
+      ],
+      "tags": [
+        "weapon",
+        "axe",
+        "battleaxe",
+        "melee",
+        "fantasy",
+        "rpg",
+        "prop",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "weapons/pulse_rifle",
+      "category": "weapons",
+      "name": "pulse_rifle",
+      "title": "Sci-Fi Pulse Rifle",
+      "description": "Stylized sci-fi assault rifle with ergonomic stock, hollow trigger guard, optical sight, and energy rail",
+      "blueprint": "blueprints/weapons/pulse_rifle.forma",
+      "glb": "glb/weapons/pulse_rifle.glb",
+      "preview": "previews/weapons/pulse_rifle.png",
+      "bytes": 44196,
+      "triangles": 632,
+      "bounds": {
+        "min": [
+          -0.62,
+          0,
+          -0.065
+        ],
+        "max": [
+          1.26,
+          0.512,
+          0.065
+        ],
+        "size": [
+          1.88,
+          0.512,
+          0.13
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "energy",
+        "furniture",
+        "hardware",
+        "receiver",
+        "scope_and_accent",
+        "scope_glass"
+      ],
+      "movableNodes": [],
+      "materialSlots": [
+        "emissive",
+        "secondary",
+        "trim",
+        "primary",
+        "accent",
+        "glass"
+      ],
+      "params": [
+        {
+          "name": "barrel_len",
+          "default": 0.56,
+          "range": "0.35..0.9",
+          "label": "Front barrel length (m)"
+        }
+      ],
+      "tags": [
+        "weapon",
+        "rifle",
+        "gun",
+        "blaster",
+        "sci-fi",
+        "fps",
+        "shooter",
+        "prop",
+        "kit",
+        "whitebox"
+      ],
+      "featured": false,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "weapons/runeblade",
+      "category": "weapons",
+      "name": "runeblade",
+      "title": "Radiant Runeblade",
+      "description": "Stylized fantasy greatsword with diamond-section blade, glowing rune spine, bezier winged guard, and lathed grip",
+      "blueprint": "blueprints/weapons/runeblade.forma",
+      "glb": "glb/weapons/runeblade.glb",
+      "preview": "previews/weapons/runeblade.png",
+      "bytes": 112816,
+      "triangles": 1548,
+      "bounds": {
+        "min": [
+          -0.6493,
+          0,
+          -0.105
+        ],
+        "max": [
+          0.6493,
+          3.1,
+          0.105
+        ],
+        "size": [
+          1.2985,
+          3.1,
+          0.21
+        ],
+        "minY": 0
+      },
+      "nodes": [
+        "blade",
+        "gem",
+        "grip",
+        "guard_and_pommel",
+        "rune_core"
+      ],
+      "movableNodes": [],
+      "materialSlots": [
+        "primary",
+        "glass",
+        "secondary",
+        "trim",
+        "emissive"
+      ],
+      "params": [
+        {
+          "name": "blade_len",
+          "default": 2.45,
+          "range": "1.6..3.2",
+          "label": "Blade length (m)"
+        },
+        {
+          "name": "guard_w",
+          "default": 0.64,
+          "range": "0.4..0.9",
+          "label": "Half crossguard wing span (m)"
+        }
+      ],
+      "tags": [
+        "weapon",
+        "sword",
+        "greatsword",
+        "blade",
+        "melee",
+        "fantasy",
+        "rpg",
+        "prop",
+        "kit",
+        "whitebox"
+      ],
+      "featured": true,
+      "license": "Apache-2.0"
+    }
+  ],
+  "provider": "opengame-kits",
+  "license": "Apache-2.0"
+}

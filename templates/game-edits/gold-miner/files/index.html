@@ -603,6 +603,17 @@
     if (m.type === 'og-tune') applyTune(m.params || {});
     if (m.type === 'og-skin') applySkin(m.skin);
     if (m.type === 'og-asset' && imgs[m.name] && typeof m.src === 'string') imgs[m.name].src = m.src;
+    // og-snapshot: a small frame of the scene for the theme's thumbnail (null when the canvas cannot be read).
+    if (m.type === 'og-snapshot') {
+      let src = null;
+      try {
+        const w = Math.min(640, Math.max(64, m.width | 0 || 320)), h = Math.min(360, Math.max(36, m.height | 0 || 180));
+        const shot = document.createElement('canvas'); shot.width = w; shot.height = h;
+        shot.getContext('2d').drawImage(canvas, 0, 0, w, h);
+        src = shot.toDataURL('image/webp', 0.72);
+      } catch {}
+      try { parent.postMessage({ type: 'og-snapshot', id: m.id, src }, '*'); } catch {}
+    }
     if (m.type === 'og-start' && state.mode === 'menu') startLevel(1);
     if (m.type === 'og-pause') { paused = true; tell({ event: 'paused' }); }
     if (m.type === 'og-resume') { paused = false; tell({ event: 'resumed' }); }

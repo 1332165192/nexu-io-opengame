@@ -618,6 +618,7 @@ export function compactModelForDiscovery(model: any): Record<string, unknown> {
     ...(model.recommendedCapabilities?.length ? { recommendedCapabilities: model.recommendedCapabilities } : {}),
     ...(model.supportsImageReference !== undefined ? { supportsImageReference: model.supportsImageReference } : {}),
     ...(model.maxInputImages !== undefined ? { maxInputImages: model.maxInputImages } : {}),
+    ...(model.limits ? { limits: model.limits } : {}),
     ...(model.defaults && Object.keys(model.defaults).length ? { defaults: model.defaults } : {}),
     ...(compactGenerationOptions ? { generationOptions: compactGenerationOptions } : {}),
   };
