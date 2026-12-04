@@ -143,6 +143,31 @@
       "enabled": true,
       "view": "front",
       "subject": "object"
+    },
+    "themeAi": {
+      "enabled": true,
+      "parts": [
+        {
+          "asset": "sky",
+          "role": "scene",
+          "file": "assets/sky.webp",
+          "width": 800,
+          "height": 450,
+          "fit": "cover",
+          "describe": "A wide sky the tower climbs into: clouds near the bottom and open sky above, with room in the middle for a tower of stacked stones"
+        },
+        {
+          "asset": "stone",
+          "role": "hero",
+          "file": "assets/stone.webp",
+          "width": 768,
+          "height": 512,
+          "fit": "cover",
+          "view": "front",
+          "subject": "object",
+          "describe": "The surface texture of one stacking stone seen straight from the front, filling the whole picture edge to edge"
+        }
+      ]
     }
   }
 }

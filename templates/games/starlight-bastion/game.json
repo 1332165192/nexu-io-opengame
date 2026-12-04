@@ -141,6 +141,40 @@
     "heroAi": {
       "enabled": true,
       "view": "top-down"
+    },
+    "themeAi": {
+      "enabled": true,
+      "parts": [
+        {
+          "asset": "arena",
+          "role": "scene",
+          "file": "assets/arena.webp",
+          "width": 800,
+          "height": 450,
+          "fit": "cover",
+          "view": "top-down",
+          "describe": "A round arena seen from above at a slight angle, where a guard defends a glowing core in the middle against creatures coming from all sides"
+        },
+        {
+          "asset": "crystal",
+          "role": "prop",
+          "file": "assets/crystal.webp",
+          "width": 202,
+          "height": 370,
+          "view": "front",
+          "subject": "object",
+          "describe": "The glowing core the guard protects, standing upright on a small base"
+        },
+        {
+          "asset": "hero",
+          "role": "hero",
+          "file": "assets/hero.webp",
+          "width": 128,
+          "height": 152,
+          "view": "top-down",
+          "describe": "The guard the player moves around the arena, seen from above"
+        }
+      ]
     }
   }
 }

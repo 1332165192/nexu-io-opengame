@@ -141,6 +141,29 @@
     "heroAi": {
       "enabled": true,
       "view": "rear"
+    },
+    "themeAi": {
+      "enabled": true,
+      "parts": [
+        {
+          "asset": "00",
+          "role": "scene",
+          "file": "assets/00.webp",
+          "width": 192,
+          "height": 192,
+          "fit": "cover",
+          "describe": "A seamless square tile of the scenery beside a running track that rushes toward the viewer; it repeats in both directions, so all four edges must continue each other"
+        },
+        {
+          "asset": "02",
+          "role": "hero",
+          "file": "assets/02.webp",
+          "width": 192,
+          "height": 192,
+          "view": "rear",
+          "describe": "The runner on a hoverboard, seen from behind, racing away into the screen"
+        }
+      ]
     }
   }
 }

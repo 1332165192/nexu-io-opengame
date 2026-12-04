@@ -134,6 +134,30 @@
       "enabled": true,
       "view": "front",
       "subject": "object"
+    },
+    "themeAi": {
+      "enabled": true,
+      "parts": [
+        {
+          "asset": "garden",
+          "role": "scene",
+          "file": "assets/garden.webp",
+          "width": 800,
+          "height": 450,
+          "fit": "cover",
+          "describe": "The backdrop around a match-three board: a calm garden or room scene, quieter on the right half where the board sits"
+        },
+        {
+          "asset": "hero",
+          "role": "hero",
+          "file": "assets/hero.webp",
+          "width": 128,
+          "height": 128,
+          "view": "front",
+          "subject": "object",
+          "describe": "One round tile piece of the match-three board, a single glossy object filling a square"
+        }
+      ]
     }
   }
 }
