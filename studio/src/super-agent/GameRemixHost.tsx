@@ -9,16 +9,17 @@ import { useI18n } from '../i18n/I18n';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import { isIsolatedGameFrame, resolveGameFrameUrl } from '../motion/game/gameCatalog';
 import {
-  allParams, baseSkinId, changedParams, defaultSelection, isOriginalSelection, lookFor, playQuery, remixTemplateFor, setAiThemeThumb, setPendingMakeMine,
+  allParams, baseSkinId, buildRemixStateInput, defaultSelection, hydrateGameCopyFromServer, isOriginalSelection, lookFor, persistGameCopy, playQuery, remixTemplateFor, setAiThemeThumb, setPendingMakeMine,
   setSkinSelection, updateGameCopy, useRemixState, type GameRemixEvent, type GameSkinSelection, type GameSkinTemplate,
 } from '../motion/game/gameSkins';
+import { REMIX_HOST_QUERY_PARAM } from '../../../shared/game-remix-inject';
 import { partFit } from '../motion/game/themeDrawing';
 import { reportGameRemixClick, reportGameRemixResult, reportGameRemixShown } from '../motion/game/gameTracking';
 import type { GameCard, GameRemixOptions } from '../../../shared/game-contract';
 import type { SuperAgentActionCard, SuperAgentArtifact } from '../../../shared/super-agent';
 import { GameRemixPanel } from './GameRemixPanel';
 
-export type GameRemixOverrides = Pick<GameRemixOptions, 'skinId' | 'params'>;
+export type GameRemixOverrides = Pick<GameRemixOptions, 'skinId' | 'params' | 'hero' | 'heroAsset' | 'assets'>;
 
 /**
  * Plays a remix-aware game. The look and the numbers at load time travel in the URL; later number and
@@ -50,7 +51,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   const loadKey = `${gameId}|${baseSkinId(template, selection.skinId)}|${revision}|${reloadKey}|${retry}`;
   const path = useMemo(() => {
     const query = playQuery(template, selection);
-    return `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?${query ? `${query}&` : ''}rev=${encodeURIComponent(revision || String(reloadKey))}&r=${reloadKey}.${retry}&omViewportGuard=1&audioBridge=1`;
+    return `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?${query ? `${query}&` : ''}rev=${encodeURIComponent(revision || String(reloadKey))}&r=${reloadKey}.${retry}&omViewportGuard=1&audioBridge=1&${REMIX_HOST_QUERY_PARAM}=1`;
     // Numbers changed after load are posted to the running game instead of reloading it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadKey]);
@@ -73,7 +74,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   }, []);
   const params = allParams(template, selection);
   const paramsKey = JSON.stringify(params);
-  const look = lookFor(template, selection.skinId, remix.aiThemes);
+  const look = lookFor(template, selection.skinId, remix.aiThemes, gameId);
   const themeAssets = useMemo(() => {
     const assets = look.ai?.assets;
     if (!assets || !ownHeroFile || !template.heroAsset) return assets;
@@ -195,7 +196,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
 const REMIX_STACKED_QUERY = '(max-width: 900px)';
 
 export function GameRemixHost({
-  artifact, isTrial, previewing, annotating, templateGame: trialTemplateGame, templateCatalog, orientation, canRemix, reloadKey, audio, feedRail,
+  artifact, isTrial, previewing, annotating, gameMeta, templateGame: trialTemplateGame, templateCatalog, orientation, canRemix, reloadKey, audio, feedRail,
   onMakeMine, onSendPrompt, onShare, onSignIn, onOpenCardSettings, children,
 }: {
   artifact: SuperAgentArtifact;
@@ -204,6 +205,8 @@ export function GameRemixHost({
   previewing: boolean;
   /** The annotation overlay belongs to the ordinary game view, so that view takes over while it is on. */
   annotating?: boolean;
+  /** Server record for a workspace copy, used to hydrate or backfill persisted remix state. */
+  gameMeta?: GameCard | null;
   /** The template card when the game on screen is a built-in template trial. */
   templateGame?: GameCard;
   /** Built-in template cards, so a remix copy's panel and reports are attributed to the template it came from. */
@@ -272,19 +275,46 @@ export function GameRemixHost({
     reportGameRemixShown(templateGame);
   }, [gameId, mode, templateGame]);
 
+  const legacySyncedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (isTrial || !gameMeta) return;
+    if (gameMeta.remixState) {
+      hydrateGameCopyFromServer(gameMeta);
+      return;
+    }
+    if (
+      gameMeta.source === 'mine'
+      && gameMeta.id === gameId
+      && copy
+      && template
+      && !isOriginalSelection(template, copy)
+      && !legacySyncedRef.current.has(gameId)
+    ) {
+      legacySyncedRef.current.add(gameId);
+      void persistGameCopy(gameId, buildRemixStateInput(template, copy, { aiThemes: remix.aiThemes, agentHero: copy.agentHero, copyId: gameId }));
+    }
+  }, [copy, gameId, gameMeta, isTrial, remix.aiThemes, template]);
+
   const runMakeMine = useCallback(async () => {
     if (!template || !selection || !onMakeMine) return;
     setMakeState('busy');
     setPendingMakeMine(null);
     try {
-      const params = changedParams(template, selection);
-      // CALL POINT: `gameApi.remix(id, { ready: true, skinId, params })` in SuperAgentWorkspace.handleRemixGame.
-      const created = await onMakeMine({ skinId: selection.skinId, ...(Object.keys(params).length ? { params } : {}) });
+      const stateInput = buildRemixStateInput(template, selection, { aiThemes: remix.aiThemes });
+      const overrides: GameRemixOverrides = {
+        skinId: stateInput.skinId,
+        ...(stateInput.params && Object.keys(stateInput.params).length ? { params: stateInput.params } : {}),
+        ...(typeof stateInput.hero === 'string' ? { hero: stateInput.hero } : {}),
+        ...(typeof stateInput.heroAsset === 'string' ? { heroAsset: stateInput.heroAsset } : {}),
+        ...(stateInput.assets ? { assets: stateInput.assets } : {}),
+      };
+      // CALL POINT: `gameApi.remix(id, { ready: true, ...overrides })` in SuperAgentWorkspace.handleRemixGame.
+      const created = await onMakeMine(overrides);
       setMakeState(created === null ? 'error' : 'idle');
     } catch {
       setMakeState('error');
     }
-  }, [onMakeMine, selection, template]);
+  }, [onMakeMine, remix.aiThemes, selection, template]);
 
   // Sign-in finished while "make it mine" was waiting: continue with the same look and numbers.
   useEffect(() => {
@@ -425,8 +455,14 @@ export function GameRemixHost({
             if (!template) return;
             inPlayRef.current = true;
             setCompare('mine');
-            if (mode === 'copy') updateGameCopy(gameId, next);
-            else setSkinSelection(template.id, next);
+            if (mode === 'copy') {
+              const nextAgentHero = Boolean(copy?.agentHero && copy.skinId === next.skinId && !next.hero);
+              legacySyncedRef.current.add(gameId);
+              updateGameCopy(gameId, next);
+              void persistGameCopy(gameId, buildRemixStateInput(template, next, { aiThemes: remix.aiThemes, agentHero: nextAgentHero, copyId: gameId }));
+            } else {
+              setSkinSelection(template.id, next);
+            }
           }}
           resumedAfterSignIn={resumed && makeState !== 'error'}
           makeMineState={pendingHere && !signedIn ? 'needs-sign-in' : makeState}
