@@ -1322,7 +1322,8 @@
     "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "直接在下方描述想对《{title}》修改的内容，Super Agent 会先读取现有工程文件再就地调整。",
     "Polish gameplay feel and pacing": "优化玩法手感与难度节奏",
     "Upgrade visuals and UI details": "升级美术画面与界面细节",
-    "Check and fix current issues": "检查并修复当前问题"
+    "Check and fix current issues": "检查并修复当前问题",
+    "Built-in Kits": "内置白模"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2647,7 +2648,8 @@
     "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "「{title}」で変更したい内容を以下に入力してください。Super Agent が既存ファイルを確認して直接編集します。",
     "Polish gameplay feel and pacing": "操作感とテンポを改善する",
     "Upgrade visuals and UI details": "ビジュアルと UI の細部を磨く",
-    "Check and fix current issues": "現在の問題を確認して修正する"
+    "Check and fix current issues": "現在の問題を確認して修正する",
+    "Built-in Kits": "内蔵キット"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3972,7 +3974,8 @@
     "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "아래에 “{title}”에서 변경할 내용을 입력하세요. Super Agent가 기존 파일을 확인한 뒤 바로 수정합니다.",
     "Polish gameplay feel and pacing": "게임플레이 손맛과 템포 다듬기",
     "Upgrade visuals and UI details": "비주얼과 UI 디테일 업그레이드",
-    "Check and fix current issues": "현재 문제 점검 및 수정"
+    "Check and fix current issues": "현재 문제 점검 및 수정",
+    "Built-in Kits": "기본 키트"
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -5303,7 +5306,8 @@
     "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "Beschreibe unten, was du an „{title}“ ändern möchtest. Super Agent prüft die vorhandenen Dateien und bearbeitet sie direkt.",
     "Polish gameplay feel and pacing": "Spielgefühl und Tempo verfeinern",
     "Upgrade visuals and UI details": "Optik und UI-Details verbessern",
-    "Check and fix current issues": "Aktuelle Probleme prüfen und beheben"
+    "Check and fix current issues": "Aktuelle Probleme prüfen und beheben",
+    "Built-in Kits": "Integrierte Kits"
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -6634,7 +6638,8 @@
     "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "Décrivez ci-dessous les modifications souhaitées pour « {title} ». Super Agent inspectera les fichiers existants et les modifiera sur place.",
     "Polish gameplay feel and pacing": "Peaufiner les sensations et le rythme",
     "Upgrade visuals and UI details": "Améliorer les visuels et l’interface",
-    "Check and fix current issues": "Vérifier et corriger les problèmes actuels"
+    "Check and fix current issues": "Vérifier et corriger les problèmes actuels",
+    "Built-in Kits": "Kits intégrés"
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7964,7 +7969,8 @@
     "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "Опишите ниже, что нужно изменить в «{title}». Super Agent изучит текущие файлы и внесёт правки на месте.",
     "Polish gameplay feel and pacing": "Улучшить динамику и ощущения от игры",
     "Upgrade visuals and UI details": "Улучшить графику и детали интерфейса",
-    "Check and fix current issues": "Проверить и исправить текущие проблемы"
+    "Check and fix current issues": "Проверить и исправить текущие проблемы",
+    "Built-in Kits": "Встроенные наборы"
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -9295,7 +9301,8 @@
     "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "Describe abajo qué quieres cambiar en «{title}». Super Agent revisará los archivos existentes y editará directamente.",
     "Polish gameplay feel and pacing": "Pulir sensaciones y ritmo de juego",
     "Upgrade visuals and UI details": "Mejorar visuales y detalles de UI",
-    "Check and fix current issues": "Revisar y corregir problemas actuales"
+    "Check and fix current issues": "Revisar y corregir problemas actuales",
+    "Built-in Kits": "Kits integrados"
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -10626,7 +10633,8 @@
     "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "Descreva abaixo o que deseja alterar em “{title}”. O Super Agent vai inspecionar os arquivos existentes e editar no local.",
     "Polish gameplay feel and pacing": "Polir a jogabilidade e o ritmo",
     "Upgrade visuals and UI details": "Aprimorar visuais e detalhes de UI",
-    "Check and fix current issues": "Verificar e corrigir problemas atuais"
+    "Check and fix current issues": "Verificar e corrigir problemas atuais",
+    "Built-in Kits": "Kits integrados"
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -11957,7 +11965,8 @@
     "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "Descrivi sotto cosa vuoi modificare in “{title}”. Super Agent ispezionerà i file esistenti e li aggiornerà direttamente.",
     "Polish gameplay feel and pacing": "Rifinisci feeling e ritmo di gioco",
     "Upgrade visuals and UI details": "Migliora grafica e dettagli UI",
-    "Check and fix current issues": "Controlla e risolvi i problemi attuali"
+    "Check and fix current issues": "Controlla e risolvi i problemi attuali",
+    "Built-in Kits": "Kit integrati"
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -13282,6 +13291,7 @@
     "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "“{title}” için değiştirmek istediklerinizi aşağıya yazın. Super Agent mevcut dosyaları inceleyip yerinde düzenler.",
     "Polish gameplay feel and pacing": "Oynanış hissini ve tempoyu iyileştir",
     "Upgrade visuals and UI details": "Görselleri ve arayüz detaylarını geliştir",
-    "Check and fix current issues": "Mevcut sorunları kontrol edip düzelt"
+    "Check and fix current issues": "Mevcut sorunları kontrol edip düzelt",
+    "Built-in Kits": "Yerleşik kitler"
   }
 }
