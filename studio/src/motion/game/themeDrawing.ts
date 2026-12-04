@@ -64,6 +64,9 @@ export function themePartPrompt(part: ThemeAiPart, description: string) {
   ].filter(Boolean).join(' ');
 }
 
+/** How long a cancelled picture job must stay unchanged before it is taken as over without a picture. */
+export const CANCELLED_SETTLE_MS = 60_000;
+
 export type ThemeProgress = { done: number; total: number; drawing: string[] };
 export type ThemeDrawResult = { assets: Record<string, string>; durationMs: number; model: string };
 /**
@@ -187,13 +190,16 @@ export async function drawTheme(model: HeroDrawModel, parts: ThemeAiPart[], desc
       delete running[part.asset];
     } catch (error) {
       const recovering = Boolean(unsaved[part.asset] || running[part.asset]);
-      // The service says the earlier job ended cancelled (no picture): forget it, so the next retry draws this
-      // picture again instead of reading the same cancelled job forever, and report it as a failure the player can
-      // retry rather than a silent stop. When the player stops now, the job is kept: the cancel request may not have
-      // reached the service, and the next retry checks the job first.
+      // The service says the earlier job ended cancelled. Its worker may still be finishing a picture (and then mark
+      // it unsaved), so the job is forgotten only once it has stayed unchanged for a while; then the next retry draws
+      // this picture again instead of reading the same cancelled job forever. Either way the player sees a failure
+      // they can retry, not a silent stop. When the player stops now, the job is kept: the cancel request may not
+      // have reached the service, and the next retry checks the job first.
       if (recovering && error instanceof HeroDrawError && error.reason === 'cancelled' && !options.signal?.aborted) {
-        delete unsaved[part.asset];
-        delete running[part.asset];
+        if (Date.now() - (error.settledAt ?? 0) > CANCELLED_SETTLE_MS) {
+          delete unsaved[part.asset];
+          delete running[part.asset];
+        }
         throw new HeroDrawError('failed', 'The earlier drawing of this picture was cancelled.');
       }
       keep(part.asset, error);

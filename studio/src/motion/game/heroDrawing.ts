@@ -31,6 +31,8 @@ export class HeroDrawError extends Error {
     readonly runningJobId?: string,
     /** The service's error code for a failed job (e.g. `insufficient_balance`), so callers can show the right card. */
     readonly code?: string,
+    /** For a job the service reports cancelled: when it last changed (its worker may still be finishing a picture). */
+    readonly settledAt?: number,
   ) {
     super(message ?? reason);
   }
@@ -214,7 +216,7 @@ async function finishJob(first: GenerationJob, startedAt: number, signal?: Abort
   }
   // A job cancelled after its picture was made but before it was saved still holds the picture: save it, do not redraw.
   if (job.state === 'cancelled' && job.savePending) throw new HeroDrawError('failed', job.error, false, undefined, job.id);
-  if (job.state === 'cancelled') throw new HeroDrawError('cancelled');
+  if (job.state === 'cancelled') throw new HeroDrawError('cancelled', undefined, false, undefined, undefined, undefined, undefined, job.updatedAt);
   if (job.state !== 'completed') {
     throw new HeroDrawError('failed', job.error, Boolean(job.remoteTerminal && job.retryable !== false && !job.savePending), undefined, job.savePending ? job.id : undefined, undefined, job.errorCode);
   }

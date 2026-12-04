@@ -64,7 +64,7 @@ describe('drawTheme', () => {
 
   it('forgets a recovered job that ended cancelled and reports it as a failure, so the next retry draws again', async () => {
     const hero = await import('./heroDrawing');
-    vi.mocked(hero.resumePicture).mockRejectedValueOnce(new hero.HeroDrawError('cancelled'));
+    vi.mocked(hero.resumePicture).mockRejectedValueOnce(new hero.HeroDrawError('cancelled', undefined, false, undefined, undefined, undefined, undefined, Date.now() - 120_000));
     let error: InstanceType<typeof ThemeDrawError> | undefined;
     try { await drawTheme(model as never, parts, 'Night market', { finish, have: { bg: 'a', sky: 'b' }, running: { car: 'job-car' } }); } catch (caught) { error = caught as never; }
     expect(error!.running).toEqual({});
@@ -73,6 +73,15 @@ describe('drawTheme', () => {
     await drawTheme(model as never, parts, 'Night market', { finish, have: error!.assets, running: error!.running });
     expect(calls.list).toHaveLength(1);
     expect(calls.list[0].prompt).toContain('Side view facing right');
+  });
+
+  it('keeps a job the service only just cancelled, since its worker may still save a picture', async () => {
+    const hero = await import('./heroDrawing');
+    vi.mocked(hero.resumePicture).mockRejectedValueOnce(new hero.HeroDrawError('cancelled', undefined, false, undefined, undefined, undefined, undefined, Date.now() - 5_000));
+    let error: InstanceType<typeof ThemeDrawError> | undefined;
+    try { await drawTheme(model as never, parts, 'Night market', { finish, have: { bg: 'a', sky: 'b' }, running: { car: 'job-car' } }); } catch (caught) { error = caught as never; }
+    expect(error!.running).toEqual({ car: 'job-car' });
+    expect((error!.cause as InstanceType<typeof hero.HeroDrawError>).reason).toBe('failed');
   });
 
   it('keeps a recovered job when the player stops, since the cancel may not have reached the service', async () => {
