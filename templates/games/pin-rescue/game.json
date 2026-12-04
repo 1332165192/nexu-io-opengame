@@ -132,6 +132,29 @@
     "heroAi": {
       "enabled": true,
       "view": "front"
+    },
+    "themeAi": {
+      "enabled": true,
+      "parts": [
+        {
+          "asset": "00",
+          "role": "scene",
+          "file": "assets/00.webp",
+          "width": 192,
+          "height": 192,
+          "fit": "cover",
+          "describe": "A seamless square wall tile for the back of a vault puzzle seen from the front; it repeats in both directions, so all four edges must continue each other"
+        },
+        {
+          "asset": "02",
+          "role": "hero",
+          "file": "assets/02.webp",
+          "width": 192,
+          "height": 192,
+          "view": "front",
+          "describe": "The small keeper who waits at the bottom for the gold, standing, facing the viewer"
+        }
+      ]
     }
   }
 }
