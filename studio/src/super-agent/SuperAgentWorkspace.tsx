@@ -513,6 +513,24 @@ function artifactToResourceAttachment(artifact: SuperAgentArtifact): SuperAgentR
   return null;
 }
 
+/** A trial opened optimistically before its chat persistence resolved, plus what the player closed meanwhile. */
+type PendingTrialPresentation = { seq: number; closedTab: boolean; closedViewer: boolean };
+
+/**
+ * Reads and clears the optimistic trial record for one exact Play attempt. A newer Play on the same
+ * game owns its own record, so an older response must not consume or dismiss it.
+ */
+function takePendingTrial(
+  pending: Map<string, PendingTrialPresentation>,
+  artifactId: string,
+  seq: number,
+): PendingTrialPresentation | null {
+  const entry = pending.get(artifactId);
+  if (!entry || entry.seq !== seq) return null;
+  pending.delete(artifactId);
+  return entry;
+}
+
 export function SuperAgentWorkspace({
   active,
   chatId,
@@ -1075,10 +1093,15 @@ export function SuperAgentWorkspace({
     }
   }, [active, refreshConversations, refreshResources, refreshAgents, refreshRuntimes]);
 
-  // Apply chat snapshot and sync tabs / agent choices
+  // Apply chat snapshot and sync tabs / agent choices. `presentation` carries what the player closed
+  // while a trial's persistence was still in flight, so this snapshot does not undo that dismissal.
   const upsertGlobalConversation = agentTasks?.upsertConversation;
 
-  const applyChatSnapshot = useCallback((next: SuperAgentChat, isInitialLoad = false) => {
+  const applyChatSnapshot = useCallback((
+    next: SuperAgentChat,
+    isInitialLoad = false,
+    presentation?: { closedTabIds?: ReadonlySet<string>; closedViewerIds?: ReadonlySet<string> },
+  ) => {
     if (!isInitialLoad && routedChatIdRef.current && next.id !== routedChatIdRef.current) return;
     seedCachedSuperAgentChat(next);
     setActiveChat(next);
@@ -1144,13 +1167,17 @@ export function SuperAgentWorkspace({
         : allIds.at(-1) ?? localIds.at(-1) ?? NEW_VIEWER_TAB_ID;
       setActiveTabId(current => (!switchedBetweenChats && previewArtifactIdsRef.current.has(current) ? current : initialActive));
     } else if (sig !== prev.sig || activeId !== prev.activeId) {
-      const newIds = allIds.filter(id => !prev.artifactIds.includes(id));
+      // A tab the player closed mid-persistence is not a new tab to add.
+      const newIds = allIds.filter(id => !prev.artifactIds.includes(id) && !presentation?.closedTabIds?.has(id));
       const activePresentedAt = activeId ? presentedById[activeId] : undefined;
       const prevActivePresentedAt = activeId ? (prev.presentedById[activeId] ?? 0) : 0;
       const activeRePresented = activePresentedAt !== undefined && activePresentedAt > prevActivePresentedAt;
       const activeChanged = Boolean(activeId && activeId !== prev.activeId);
       const activeArtifact = artifacts.find(item => item.id === activeId);
-      const shouldPresent = activeArtifact && !isMediaArtifact(activeArtifact.kind) && activeArtifact.kind !== 'workspace-file' && (
+      const dismissalRespected = Boolean(
+        activeId && (presentation?.closedTabIds?.has(activeId) || presentation?.closedViewerIds?.has(activeId)),
+      );
+      const shouldPresent = !dismissalRespected && activeArtifact && !isMediaArtifact(activeArtifact.kind) && activeArtifact.kind !== 'workspace-file' && (
         activeRePresented
         || activeChanged
         || (activeId ? newIds.includes(activeId) : false)
@@ -2106,7 +2133,14 @@ export function SuperAgentWorkspace({
     data: LeaderboardOrigin['data'];
   } | null>(null);
 
+  const playRequestSeqRef = useRef(0);
+  // Plays whose chat persistence is still in flight. A close the player makes meanwhile is recorded here
+  // so the resolving snapshot neither re-adds the tab nor reopens the viewer.
+  const pendingTrialRef = useRef(new Map<string, PendingTrialPresentation>());
+
   const handlePlayGame = useCallback(async (game: GameCard, options?: { skipFeedSync?: boolean; leaderboardOrigin?: LeaderboardOrigin }) => {
+    const reqSeq = ++playRequestSeqRef.current;
+    ArtifactBrowserPane.preload?.();
     playedGamesRef.current.set(game.id, game);
     if (!activeChat) {
       setRequestedMineGame(game.source === 'mine' ? game : null);
@@ -2143,12 +2177,83 @@ export function SuperAgentWorkspace({
     };
 
     if (activeChat) {
+      const targetChatId = activeChat.id;
+      const wasPersisted = activeChat.artifacts.some(item => item.id === fullArtifact.id);
+      const wasOpen = openTabIds.includes(fullArtifact.id);
+      const prevActiveTabId = activeTabId;
+      const wasViewerOpen = viewerOpen;
+      // Register the optimistic open for every play attempt, including replays of an already-persisted
+      // game: the server bumps `presentedAt` and sets `activeArtifactId` on both, so the resolving snapshot
+      // re-presents the artifact either way and must still respect a close the player made meanwhile.
+      pendingTrialRef.current.set(fullArtifact.id, { seq: reqSeq, closedTab: false, closedViewer: false });
+      // Open the trial viewer optimistically so slow chat persistence never delays iframe mount.
+      if (!wasPersisted) {
+        previewArtifactIdsRef.current.add(fullArtifact.id);
+        setPreviewArtifacts(prev => {
+          const next = prev.filter(item => item.id !== fullArtifact.id);
+          next.push(fullArtifact);
+          return next;
+        });
+      }
+      setOpenTabIds(prev => (prev.includes(fullArtifact.id) ? prev : [...prev, fullArtifact.id]));
+      setActiveTabId(fullArtifact.id);
+      setViewerOpen(true);
+      if (narrow) setViewerExpanded(true);
       try {
-        const res = await updateSuperAgentChat(activeChat.id, { addArtifact: patch });
-        applyChatSnapshot(res.conversation, false);
-        setViewerOpen(true);
+        const res = await updateSuperAgentChat(targetChatId, { addArtifact: patch });
+        // The server set the added artifact active, so this snapshot would present it again. Keep a close
+        // the player made while the PATCH ran, and a newer play or feed switch that took over meanwhile:
+        // this response still merges into the chat, but must not take the tab or the viewer back.
+        const pending = takePendingTrial(pendingTrialRef.current, fullArtifact.id, reqSeq);
+        // Drop stale responses if the user navigated to Home or another chat while persistence ran.
+        if (routedChatIdRef.current !== targetChatId) {
+          return artifactId;
+        }
+        const stale = playRequestSeqRef.current !== reqSeq;
+        // A newer play of this same game registered its own optimistic open: that attempt owns the preview
+        // entry and the tab, so this older response must not drop them.
+        const supersededByPlay = pendingTrialRef.current.has(fullArtifact.id);
+        if (!wasPersisted && !supersededByPlay) {
+          previewArtifactIdsRef.current.delete(fullArtifact.id);
+          setPreviewArtifacts(prev => prev.filter(item => item.id !== fullArtifact.id));
+        }
+        // A superseded response is stale even when the player closed nothing: the newer play or feed switch
+        // already chose what to present, so presenting this artifact again would switch away from it.
+        const closedTab = pending?.closedTab === true || (stale && !supersededByPlay);
+        const closedViewer = pending?.closedViewer === true || stale;
+        applyChatSnapshot(res.conversation, false, closedTab || closedViewer
+          ? {
+              ...(closedTab ? { closedTabIds: new Set([fullArtifact.id]) } : {}),
+              ...(closedViewer ? { closedViewerIds: new Set([fullArtifact.id]) } : {}),
+            }
+          : undefined);
+        if (!stale && !closedTab && !closedViewer) {
+          setViewerOpen(true);
+        }
         return artifactId;
       } catch (error) {
+        takePendingTrial(pendingTrialRef.current, fullArtifact.id, reqSeq);
+        // A newer play of this same game owns the preview entry and the tab now: leave both alone.
+        const supersededByPlay = pendingTrialRef.current.has(fullArtifact.id);
+        // A newer play, feed switch or close owns what is on screen, so only this attempt's orphaned local
+        // preview is rolled back; its tab, active tab and viewer belong to the newer presentation.
+        const stale = playRequestSeqRef.current !== reqSeq;
+        if (
+          routedChatIdRef.current === targetChatId
+          && !wasPersisted
+          && !supersededByPlay
+          && previewArtifactIdsRef.current.has(fullArtifact.id)
+        ) {
+          previewArtifactIdsRef.current.delete(fullArtifact.id);
+          setPreviewArtifacts(prev => prev.filter(item => item.id !== fullArtifact.id));
+          if (!wasOpen) {
+            setOpenTabIds(prev => prev.filter(id => id !== fullArtifact.id));
+            if (!stale && activeTabIdRef.current === fullArtifact.id) {
+              setActiveTabId(prevActiveTabId);
+              if (!wasViewerOpen) setViewerOpen(false);
+            }
+          }
+        }
         reportGameAction('play', 'failure', game);
         showToast(error instanceof Error ? error.message : t('Could not preview resource'));
         return null;
@@ -2166,9 +2271,10 @@ export function SuperAgentWorkspace({
     setViewerOpen(true);
     if (narrow) setViewerExpanded(true);
     return fullArtifact.id;
-  }, [activeChat, activeTabId, applyChatSnapshot, locale, narrow, previewArtifacts, showToast, syncExternalGame, t, viewerOpen]);
+  }, [activeChat, activeTabId, applyChatSnapshot, locale, narrow, openTabIds, previewArtifacts, showToast, syncExternalGame, t, viewerOpen]);
 
   const handleSwitchFeedGame = useCallback(async (game: GameCard) => {
+    playRequestSeqRef.current += 1;
     setActiveLeaderboardOrigin(null);
     setRequestedMineGame(game.source === 'mine' ? game : null);
     playedGamesRef.current.set(game.id, game);
@@ -2197,6 +2303,11 @@ export function SuperAgentWorkspace({
       activeTabId.startsWith('game:') && previewArtifacts.some(item => item.id === activeTabId)
         ? activeTabId
         : null;
+    // The switch replaces that trial's tab, so drop its local preview bookkeeping. A play still persisting for
+    // it resolves as superseded and must not restore the tab the player moved away from.
+    if (replacingTabId && replacingTabId !== fullArtifact.id) {
+      previewArtifactIdsRef.current.delete(replacingTabId);
+    }
     previewArtifactIdsRef.current.add(fullArtifact.id);
     setPreviewArtifacts(prev => [
       ...prev.filter(item => item.id !== replacingTabId && item.id !== fullArtifact.id),
@@ -2705,6 +2816,9 @@ export function SuperAgentWorkspace({
   }, [active, requestedGameId, handlePlayGame]);
 
   const closeViewer = useCallback(() => {
+    playRequestSeqRef.current += 1;
+    // A play still persisting must not reopen the pane the player just closed.
+    for (const pending of pendingTrialRef.current.values()) pending.closedViewer = true;
     setPendingDeployArtifactId(null);
     setViewerExpanded(false);
     setViewerOpen(false);
@@ -2719,6 +2833,9 @@ export function SuperAgentWorkspace({
     if (automaticallyOpenedMotionId === tabId) setAutomaticallyOpenedMotionId(null);
     const target = viewerArtifacts.find(item => item.id === tabId);
     const isLocalPreview = previewArtifactIdsRef.current.has(tabId);
+    // Closing a trial that is still being persisted is a deliberate dismissal of that artifact.
+    const pendingTrial = pendingTrialRef.current.get(tabId);
+    if (pendingTrial) pendingTrial.closedTab = true;
     if (target?.kind === 'web') {
       void closeSuperAgentBrowserTab(
         isLocalPreview ? null : (activeChat?.id ?? null),

@@ -1325,6 +1325,12 @@ function GameProjectArtifactView({
         updatedAt: instantMeta.updatedAt,
         coverUrl: resolvePublishCoverUrl(instantMeta),
       });
+      // Trial games supplied by the live feed catalog (including Prism-hosted templates absent
+      // from bundledGames) already have complete metadata; skip re-scanning all 270+ templates.
+      const isTrialMeta = isTrial || instantMeta.source === 'template' || instantMeta.source === 'community';
+      if (isTrialMeta && !instantMeta.playUrl.startsWith('bundled:')) {
+        return;
+      }
     }
     let cancelled = false;
     let revoked: string | null = null;
@@ -1372,7 +1378,7 @@ function GameProjectArtifactView({
       cancelled = true;
       if (revoked) URL.revokeObjectURL(revoked);
     };
-  }, [artifact.id, projectId, revisionKey, bundledMatch, communityMatch]);
+  }, [artifact.id, projectId, revisionKey, bundledMatch, communityMatch, isTrial]);
 
   const { hasPlayablePreview, isBuilding, stalledBuild, isDraftOrFailed } = previewBuild;
   const showEditProgress = Boolean(

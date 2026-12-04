@@ -2672,6 +2672,7 @@ export class GameProjects {
   private readonly prewarmQueued = new Set<string>();
   private readonly prewarmActive = new Set<string>();
   private readonly prewarmDone = new Set<string>();
+  private readonly isolatedTemplateCache = new Map<string, boolean>();
   private foregroundActiveCount = 0;
   constructor(workspace: string, templates = process.env.OPENGAME_PRISM_TEMPLATE_DIR || templatesRoot, kits = kitsRoot) {
     this.root = path.resolve(workspace, 'games'); this.templates = templates; this.kits = kits;
@@ -2814,8 +2815,19 @@ export class GameProjects {
     const card = await this.locateCard(id, mineOnly);
     return card.source === 'template' ? { ...card, dir: await this.activeHosted().directory(card.resolvedId, card.dir) } : card;
   }
-  async get(id: string): Promise<GameCard> {
-    await this.ensureStorage();
+  /** Fast eligibility check for isolated template sub-resource requests without re-reading state/trailers. */
+  async canPlayIsolatedTemplate(id: string): Promise<boolean> {
+    const card = await this.locateCard(id);
+    if (card.source !== 'template') return false;
+    const cached = this.isolatedTemplateCache.get(card.dir);
+    if (cached !== undefined) return cached;
+    const stored = await jsonFile<StoredGame>(path.join(card.dir, 'game.json'));
+    const allowed = !stored.multiplayer && !stored.external;
+    this.isolatedTemplateCache.set(card.dir, allowed);
+    return allowed;
+  }
+  private async buildCard(id: string, sharedState?: Record<string, Viewer>): Promise<GameCard> {
+    if (!sharedState) await this.ensureStorage();
     const { dir, source, resolvedId } = await this.locateCard(id);
     const {
       rawPrompt: _rawPrompt,
@@ -2835,12 +2847,15 @@ export class GameProjects {
     const inspectDir = source === 'template' ? (this.activeHosted().cachedDirectory?.(dir) ?? dir) : dir;
     const detectedEditableKind = await detectGameEditableKindFromDir(inspectDir).catch(() => null);
     const editableKind: GameEditableKind = detectedEditableKind ?? stored.editableKind ?? 'source';
-    const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
+    const state = sharedState ?? await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
     const viewer = (Object.hasOwn(state, resolvedId) ? state[resolvedId] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
     const trailer=await this.readTrailer(resolvedId);
     const shareStats = source === 'mine' ? await readCachedWebPublishShareStats(path.dirname(this.root), 'game', resolvedId) : undefined;
     const remixState = normalizePersistedRemixState(stored.remixState) ?? undefined;
     return { ...stored, ...(mcpOrigin ? { mcpOrigin } : {}), ...(remixState ? { remixState } : { remixState: undefined }), editableKind, ...(trailer?{trailer}:{}), ...(shareStats ? { shareStats } : {}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${resolvedId}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id: resolvedId, source, playUrl: `/api/games/${resolvedId}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
+  }
+  async get(id: string): Promise<GameCard> {
+    return this.buildCard(id);
   }
   async catalog(): Promise<GameCatalog> {
     const games: GameCard[] = [], issues: GameCatalogIssue[] = [];
@@ -2851,16 +2866,29 @@ export class GameProjects {
     } catch (error) {
       issues.push({ id: 'templates', message: (error as Error).message });
     }
+    await this.ensureStorage();
+    const sharedState = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
+    const names: string[] = [];
     for (const root of [templates, this.root]) {
       if (!root) continue;
       const entries = await readdir(root, { withFileTypes: true }).catch(e => { if (e.code === 'ENOENT') return []; throw e; });
-      // One unreadable folder (an interrupted create, a malformed game.json) is reported, not allowed to hide every other game.
       for (const entry of entries) if (entry.isDirectory() && !entry.name.startsWith('.')) {
         if (root === templates && !isListedGameTemplate(entry.name)) continue;
-        try { games.push(await this.get(entry.name)); }
-        catch (error) { issues.push({ id: entry.name, message: (error as Error).message }); }
+        names.push(entry.name);
       }
     }
+    // Load cards with bounded concurrency so 270+ template folders do not serialize on disk I/O.
+    // One unreadable folder (an interrupted create, a malformed game.json) is reported, not allowed
+    // to hide every other game.
+    let cursor = 0;
+    const workerCount = Math.min(16, names.length);
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+      while (cursor < names.length) {
+        const name = names[cursor++];
+        try { games.push(await this.buildCard(name, sharedState)); }
+        catch (error) { issues.push({ id: name, message: (error as Error).message }); }
+      }
+    }));
     games.sort(compareGameCatalogOrder);
     const catalog: GameCatalog = { games };
     if (issues.length) catalog.issues = issues;
@@ -5207,13 +5235,21 @@ server.listen(port, '127.0.0.1', () => {
         relative,
       );
     }
-    let data = await readFile(file);
+    let resolvedFile = file;
+    let data = await readFile(resolvedFile);
     if (card.source === 'template' && root === card.dir && lfsPointer(data)) {
       const directory = await this.runForegroundTemplateDownload(() => hosted.directory(card.resolvedId, card.dir));
-      data = await readFile(await safeFile(directory, relative));
+      resolvedFile = await safeFile(directory, relative);
+      data = await readFile(resolvedFile);
       if (lfsPointer(data)) throw new GameError(`Missing Git LFS data for ${card.resolvedId}/${relative}`, 503);
     }
-    return { data, mime: mime[path.extname(file).toLowerCase()] ?? 'application/octet-stream' };
+    const statInfo = await lstat(resolvedFile).catch(() => null);
+    return {
+      data,
+      mime: mime[path.extname(resolvedFile).toLowerCase()] ?? 'application/octet-stream',
+      source: card.source,
+      mtimeMs: statInfo?.mtimeMs,
+    };
   }
 }
 
@@ -5533,9 +5569,18 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       return true;
     }
     if (action === 'play' && req.method === 'GET') {
-      const entry=!rest.length||(rest.length===1&&rest[0]==='index.html');
-      const entryGame = (entry || options.isolatedPreview) ? await service.get(id) : null;
-      if (options.isolatedPreview && (!entryGame || !canUseIsolatedPreview(entryGame))) return json(404, { error: 'Game preview unavailable' });
+      const relative = rest.length ? rest.join('/') : 'index.html';
+      const entry = !rest.length || (rest.length === 1 && rest[0] === 'index.html');
+      // Build the entry card once so the isolated-preview gate, the local-preview redirect,
+      // the multiplayer redirect and the remix bootstrap all share a single state read.
+      // Sub-resources use the cached template eligibility check instead of rebuilding the card.
+      const entryGame = entry ? await service.get(id) : null;
+      if (options.isolatedPreview) {
+        const isolatedAllowed = entry
+          ? Boolean(entryGame && canUseIsolatedPreview(entryGame))
+          : await service.canPlayIsolatedTemplate(id);
+        if (!isolatedAllowed) return json(404, { error: 'Game preview unavailable' });
+      }
       if (entry && req.headers?.['sec-fetch-dest'] === 'document' && options.localPreviewUrl && entryGame && canUseIsolatedPreview(entryGame)) {
         res.writeHead(302, { Location: options.localPreviewUrl(id, url.search), 'Cache-Control': 'no-store' }).end();
         return true;
@@ -5545,9 +5590,9 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         res.writeHead(302,{'Location':target.pathname+target.search,'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'});res.end();return true;
       }
       const studioEntry = entry && url.searchParams.get('gameStartup') === '1';
-      let file;
+      let file: { data: Buffer; mime: string; source?: 'mine' | 'template'; mtimeMs?: number };
       try {
-        file = await service.staticFile(id,rest.length?rest.join('/'):'index.html');
+        file = await service.staticFile(id, relative);
       } catch (error) {
         if (!studioEntry) throw error;
         console.error(`[opengame] Failed to load game ${id}:`, error instanceof Error ? error.message : error);
@@ -5620,7 +5665,29 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       const isolation = options.isolatedPreview ? "; object-src 'none'; base-uri 'none'" : '';
       const csp = `sandbox allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals${sandbox}; default-src 'self' data: blob: ${playOrigins} ${assetOrigins}; connect-src 'self' blob: data: ${playOrigins} ${assetOrigins} ${sockets} ${gameCdnOrigins}; script-src 'self' 'unsafe-inline' 'unsafe-eval' ${playOrigins} ${gameCdnOrigins}; style-src 'self' 'unsafe-inline' ${playOrigins}; form-action 'none'; worker-src 'none'${isolation}`;
       const originHeaders = options.isolatedPreview ? { 'Origin-Agent-Cluster': '?1', 'Referrer-Policy': 'no-referrer' } : { 'Access-Control-Allow-Origin': '*' };
-      res.writeHead(200, { ...originHeaders, 'Content-Type':file.mime, 'Content-Length':payload.length, 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', ...(executable ? { 'Content-Security-Policy': csp } : {}) }); res.end(payload); return true;
+      // Allow browser HTTP & V8 bytecode caching for immutable template sub-resources (JS/WASM/textures/audio)
+      // while keeping HTML entries, SVGs, trailers, and editable user workspace files strictly uncached.
+      const cacheableTemplateAsset = !entry && !executable && file.source === 'template' && !relative.startsWith('trailer/');
+      const etag = cacheableTemplateAsset && typeof file.mtimeMs === 'number'
+        ? `W/"${payload.length}-${Math.trunc(file.mtimeMs)}"`
+        : undefined;
+      const cacheControl = cacheableTemplateAsset ? 'public, max-age=3600' : 'no-store';
+      if (etag && req.headers?.['if-none-match'] === etag) {
+        res.writeHead(304, { ...originHeaders, 'Cache-Control': cacheControl, ETag: etag, 'X-Content-Type-Options': 'nosniff' });
+        res.end();
+        return true;
+      }
+      res.writeHead(200, {
+        ...originHeaders,
+        'Content-Type': file.mime,
+        'Content-Length': payload.length,
+        'Cache-Control': cacheControl,
+        ...(etag ? { ETag: etag } : {}),
+        'X-Content-Type-Options': 'nosniff',
+        ...(executable ? { 'Content-Security-Policy': csp } : {}),
+      });
+      res.end(payload);
+      return true;
     }
     if (parts.length === 2 && action === 'remix-state' && (req.method === 'PUT' || req.method === 'POST')) {
       return json(200, await service.updateRemixState(id, await input(req, LIMIT)));
