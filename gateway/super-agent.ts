@@ -146,6 +146,7 @@ import {
 import { taptapTurnAttachment } from './cloud/pilot/input.ts';
 import { checkPilotDelivery, PILOT_DELIVERY_NOTICES } from './cloud/pilot/delivery.ts';
 import { gameShelf } from './cloud/shelf/client.ts';
+import { libraryAccessFor } from './cloud/shelf/library-index.ts';
 import { diskAttachmentStore, type AttachmentLocation, type AttachmentStore } from './super-agent-attachments.ts';
 import { preparePilotAttachments, type PilotAttachmentSources } from './cloud/pilot/attachments.ts';
 import { ATTACHMENT_MESSAGES, shelfAttachmentStore, type ShelfAttachmentStore } from './cloud/shelf/attachments.ts';
@@ -2384,7 +2385,16 @@ export class SuperAgentConversations {
     if (!client) return undefined;
     if (this.shelfAttachments?.client !== client) {
       const workspaceKey = dataDirKey(path.dirname(this.root), runtimeEnv.get('dataDir'));
-      this.shelfAttachments = { client, store: shelfAttachmentStore({ client, store: this.store, root: this.root, workspaceKey }) };
+      this.shelfAttachments = {
+        client,
+        store: shelfAttachmentStore({
+          client,
+          store: this.store,
+          root: this.root,
+          workspaceKey,
+          indexLibrary: () => libraryAccessFor(this.store.directory)?.index,
+        }),
+      };
     }
     return this.shelfAttachments.store;
   }
@@ -4281,6 +4291,9 @@ export class SuperAgentConversations {
         const located = await shelf.find({ kind: 'screenshot', dir: '', id, filename });
         return located ? { shelf: { projectId: located.projectId, path: located.path }, sizeBytes: located.size } : null;
       },
+      ...(libraryAccessFor(this.store.directory)
+        ? { libraryVersion: (assetId: string, versionId: string) => libraryAccessFor(this.store.directory)!.versionFile(assetId, versionId) }
+        : {}),
       copyToGame: async (projectId, files) => {
         const shelf = this.shelfAttachmentStore();
         if (!shelf) throw new CloudTurnError(503, 'attachments_unavailable', ATTACHMENT_MESSAGES.unavailable);
@@ -4517,6 +4530,7 @@ export class SuperAgentConversations {
       shelf: gameShelf(),
       signal: active.abortController?.signal,
       log: (message, detail) => console.warn(`[super-agent] ${message}`, detail ?? {}),
+      indexLibrary: libraryAccessFor(this.store.directory)?.index,
     }).catch(error => {
       console.warn('[super-agent] Pilot delivery check failed', { gameId, error: (error as Error)?.message });
       return 'unreadable' as const;

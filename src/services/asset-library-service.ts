@@ -1970,7 +1970,7 @@ export class AssetLibraryService {
    * without signing or redirecting to S3).
    */
   async getAssetVersionMetadata(
-    ctx: AuthContext,
+    ctx: Pick<AuthContext, 'workspaceId'>,
     reference: AssetReference,
     options: { allowTrash?: boolean } = {},
   ): Promise<AssetFileMetadata> {

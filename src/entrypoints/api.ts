@@ -445,12 +445,24 @@ interface CloudBridge {
   callGameTool(claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }): Promise<unknown>;
   close(): Promise<void>;
 }
+/** Shelf media the bridge hands to the library after a turn or a conversation upload (OPEND-6234). */
+type CloudLibraryIndexInput = Omit<Parameters<AssetLibraryService['indexShelfFiles']>[0], 'workspaceId'>;
+type CloudLibraryVersionFile = {
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  shelf: { projectId: string; path: string; revision: string };
+};
 interface CloudBridgeModule {
   createCloudBridge(options: {
     dataDir: string;
     publicOrigin: string;
     amrPilotAuth?: AmrPilotAuthClient;
     pilotTurnTokens?: PilotTurnTokenIssuer;
+    library?: {
+      index(workspaceId: string, input: CloudLibraryIndexInput): Promise<unknown>;
+      versionFile(workspaceId: string, assetId: string, versionId: string): Promise<CloudLibraryVersionFile | null>;
+    };
   }): Promise<CloudBridge>;
 }
 
@@ -473,6 +485,11 @@ const CLOUD_BRIDGE_ROUTES = [
 ] as const;
 
 let cloudBridge: Promise<CloudBridge> | undefined;
+/**
+ * The asset library of the running api app. The bridge is a process singleton loaded on first use, so the app
+ * binds its library here when it is created and the bridge reaches it through this indirection.
+ */
+let cloudLibraryIndexer: AssetLibraryService | undefined;
 
 /** The bridge is enabled only when a persistent data disk is configured. */
 export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): boolean {
@@ -497,6 +514,21 @@ export function loadCloudBridge(config: Pick<AppConfig,
       publicOrigin: config.APP_PUBLIC_ORIGIN,
       amrPilotAuth: amrPilotAuthFromConfig(config),
       ...(pilotTurnTokens ? { pilotTurnTokens } : {}),
+      library: {
+        index: async (workspaceId, input) => cloudLibraryIndexer?.indexShelfFiles({ workspaceId, ...input }),
+        versionFile: async (workspaceId, assetId, versionId) => {
+          if (!cloudLibraryIndexer) return null;
+          const file = await cloudLibraryIndexer
+            .getAssetVersionMetadata({ workspaceId }, { assetId, versionId })
+            .catch((error: unknown) => {
+              if (error instanceof CloudError && error.status === 404) return null;
+              throw error;
+            });
+          if (!file?.location) return null;
+          const { projectId, path, revision } = file.location;
+          return { filename: file.filename, mimeType: file.mimeType, sizeBytes: file.sizeBytes, shelf: { projectId, path, revision } };
+        },
+      },
     });
   })();
   return cloudBridge;
@@ -2392,6 +2424,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     library,
     presignPutTtlSec: config.S3_PRESIGN_PUT_TTL_SEC,
   });
+  cloudLibraryIndexer = assets;
   const exportsService = new ExportService({
     db,
     storage,

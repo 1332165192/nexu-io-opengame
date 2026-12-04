@@ -98,6 +98,11 @@ export function verifyShelfRevision(expected: string | undefined, actual: string
 
 /** Every file of a project, across list pages, sorted by path. */
 export async function listShelfFiles(client: Pick<ShelfClient, 'list'>, projectId: string, signal?: AbortSignal, revision?: string, prefix?: string): Promise<ShelfFileEntry[]> {
+  return (await listShelfFilesAt(client, projectId, signal, revision, prefix)).files;
+}
+
+/** Every file of a project and the revision they were listed at (the latest one unless `revision` is given). */
+export async function listShelfFilesAt(client: Pick<ShelfClient, 'list'>, projectId: string, signal?: AbortSignal, revision?: string, prefix?: string): Promise<{ revision: string; files: ShelfFileEntry[] }> {
   const files: ShelfFileEntry[] = [];
   let cursor: string | undefined;
   const seen = new Set<string>();
@@ -115,5 +120,5 @@ export async function listShelfFiles(client: Pick<ShelfClient, 'list'>, projectI
       seen.add(cursor);
     }
   } while (cursor);
-  return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return { revision: revision ?? '', files: files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) };
 }
