@@ -1,13 +1,25 @@
 /**
  * Universal zero-reload WebAudio & BGM remix runtime injected into quick-remix game HTML.
  *
- * - Runs after `buildGameAudioBridgeScript` / `buildAudioGuardScript` so all morphed SFX and
- *   BGM loops stay upstream of Studio's master mute/volume GainNode and HTMLMediaElement guard.
- * - Transparent pass-through when `soundId === 'original'` and no custom `bgm` is configured.
- * - Never creates or resumes an AudioContext before the first user gesture, and reuses the game's
- *   own AudioContext whenever present to satisfy playtest audio-health constraints.
- * - Works both live inside Studio (`postMessage({ type: 'og-audio', soundId, bgm, bgmEnabled })`)
- *   and standalone in shared links / exported ZIPs (via `defaultConfig` embedded at serve/bundle time).
+ * Works across all three template audio architectures without editing template bundles:
+ *   1. WebAudio oscillator templates (`gold-miner`, `tile-stack`, 13 built-in HTML templates):
+ *      - Morphs oscillator waveforms & quantizes frequencies into the active pack's scale + filter.
+ *      - Detects passive unprompted oscillator BGM buses (e.g. `tile-stack`'s `musicGain`) and
+ *        ducks them cleanly when replaced by a pack's melody or an uploaded/AI BGM track.
+ *   2. Pre-recorded `.mp3`/`.wav`/`.ogg` Cocos/Phaser templates (`bus-queue-sort`, `screw-puzzle`,
+ *      `block-blast`, `knit-yarn-unravel`, `parking-jam-hero`):
+ *      - Mutes looping / long (>= 8 s) BGM `AudioBufferSourceNode`s and DOM `<audio>` elements
+ *        while a replacement BGM is active, restoring them smoothly on `original`.
+ *      - Resynthesizes short SFX buffers into distinct, unmistakable procedural pack cues
+ *        (guzheng pluck, 8-bit square blip, synthwave sweep, music-box bell, hollow woodfish tap)
+ *        keyed deterministically by buffer duration/length so every action keeps a unique sound.
+ *   3. Silent templates with no bundled audio files (`arrow-out-3d`, `3d-mahjong`):
+ *      - Plays the pack's ambient BGM melody and a subtle pack-styled tactile cue on pointer taps
+ *        whenever the game emits no native sound node within 35 ms.
+ *
+ * Autoplay & audio-health safe: never creates or resumes an AudioContext prior to a user gesture
+ * (or the game's own running AudioContext), reuses the game's AudioContext whenever present, and
+ * chains strictly upstream of Studio's `audioBridge` / `audioGuard` master mute & volume control.
  */
 
 import {
@@ -21,7 +33,7 @@ export type RemixAudioRuntimeConfig = {
   soundId: BuiltInSoundPackId;
   /** Game-relative audio file path (e.g. `remix-assets/bgm-abc.mp3`) or `data:audio/...` URL. */
   bgm?: string;
-  /** Whether the preset pack's ambient synth BGM loop plays (default true when soundId != 'original'). */
+  /** Whether the preset pack's ambient synth BGM / custom BGM plays (default true when set). */
   bgmEnabled?: boolean;
 };
 
@@ -74,6 +86,11 @@ function activeRecipe(){
   return state.soundId&&state.soundId!=="${ORIGINAL_SOUND_ID}"?RECIPES[state.soundId]||null:null;
 }
 
+function shouldReplaceBgm(){
+  if(!state.bgmEnabled)return false;
+  return Boolean(state.bgm||activeRecipe());
+}
+
 function quantizeHz(raw,recipe){
   var hz=Number(raw);
   if(!recipe||!Number.isFinite(hz)||hz<=25)return raw;
@@ -96,28 +113,36 @@ function quantizeHz(raw,recipe){
 }
 
 var chains=new WeakMap();
+var bgmBuses=new WeakMap();
 var trackedContexts=[];
 var ownNodes=new WeakSet();
 var primaryCtx=null;
 var fallbackCtx=null;
-var internalOsc=false;
+var internalNode=false;
 
-// Track passive oscillator notes (no recent user gesture) to avoid layering a second synth BGM
-// on top of templates that already run their own continuous WebAudio melody loop (e.g. tile-stack).
+// Track native game audio activity to avoid double-triggering tap cues on games that have SFX.
 var lastGestureAt=0;
-var passiveNoteTimes=[];
-var gameHasOwnBgm=false;
+var lastNativeSfxAt=0;
+var tapCueTimer=null;
+var tapCounter=0;
 
-function noteExternalOsc(){
-  var now=Date.now();
-  if(!lastGestureAt||now-lastGestureAt<2000)return;
-  passiveNoteTimes.push(now);
-  while(passiveNoteTimes.length&&now-passiveNoteTimes[0]>5000)passiveNoteTimes.shift();
-  if(passiveNoteTimes.length>=6&&!gameHasOwnBgm){
-    gameHasOwnBgm=true;
-    stopSynthBgm();
-  }
-}
+// Track passive unprompted oscillator-based BGM gain nodes (e.g. tile-stack's musicGain) so we can
+// duck the game's original looping melody cleanly when a new BGM plays, and restore it on original.
+var subBusSet=new WeakSet();
+var passiveOscHits=new WeakMap();
+var passiveOscGains=[];
+var passiveOscGainSet=new WeakSet();
+var oscGainTarget=new WeakMap();
+
+// Track active looping/long AudioBufferSourceNode BGM gates & short SFX gates (Cocos/Phaser .mp3).
+var activeBufBgm=[];
+var bufMeta=new WeakMap();
+
+// Track external DOM <audio> looping BGM elements (excluding our own bgmAudioEl).
+var externalAudioEls=[];
+var externalAudioSet=new WeakSet();
+var externalAudioOrigMuted=new WeakMap();
+var bgmAudioEl=null;
 
 var AudioNodeProto=typeof AudioNode!=="undefined"?AudioNode.prototype:null;
 var prevConnect=AudioNodeProto?AudioNodeProto.connect:null;
@@ -154,8 +179,10 @@ function ensureChain(ctx){
   try{
     var dest=ctx.destination;
     if(!dest)return null;
+    internalNode=true;
     var filter=ctx.createBiquadFilter();
     var gain=ctx.createGain();
+    internalNode=false;
     ownNodes.add(filter);
     ownNodes.add(gain);
     prevConnect.call(filter,gain);
@@ -166,7 +193,76 @@ function ensureChain(ctx){
     if(!primaryCtx&&ctx!==fallbackCtx)primaryCtx=ctx;
     applyChain(entry);
     return entry;
-  }catch(_){return null;}
+  }catch(_){internalNode=false;return null;}
+}
+
+function ensureSynthBgmBus(ctx,recipe){
+  if(!ctx||!prevConnect)return null;
+  var bus=bgmBuses.get(ctx);
+  try{
+    if(!bus){
+      internalNode=true;
+      var filter=ctx.createBiquadFilter();
+      var gain=ctx.createGain();
+      internalNode=false;
+      ownNodes.add(filter);
+      ownNodes.add(gain);
+      filter.type="lowpass";
+      filter.Q.value=0.8;
+      gain.gain.value=1;
+      prevConnect.call(filter,gain);
+      prevConnect.call(gain,ctx.destination);
+      bus={ctx:ctx,filter:filter,gain:gain};
+      bgmBuses.set(ctx,bus);
+    }
+    bus.filter.frequency.value=(recipe&&recipe.bgmFilterHz)?recipe.bgmFilterHz:2400;
+    return bus.filter;
+  }catch(_){internalNode=false;return null;}
+}
+
+function syncDucking(){
+  var muteOrigBgm=shouldReplaceBgm();
+  for(var i=activeBufBgm.length-1;i>=0;i--){
+    var item=activeBufBgm[i];
+    if(!item||item.ended||!item.ctx||item.ctx.state==="closed"){
+      activeBufBgm.splice(i,1);
+      continue;
+    }
+    try{
+      var t=item.ctx.currentTime||0;
+      var target=muteOrigBgm?0:1;
+      if(item.gate.gain.setTargetAtTime)item.gate.gain.setTargetAtTime(target,t,0.025);
+      else item.gate.gain.value=target;
+    }catch(_){}
+  }
+  for(var j=passiveOscGains.length-1;j>=0;j--){
+    var pg=passiveOscGains[j];
+    if(!pg||!pg.ctx||pg.ctx.state==="closed"){
+      passiveOscGains.splice(j,1);
+      continue;
+    }
+    try{
+      var pt=pg.ctx.currentTime||0;
+      var val=muteOrigBgm?0:pg.origVal;
+      if(pg.node.gain.setTargetAtTime)pg.node.gain.setTargetAtTime(val,pt,0.03);
+      else pg.node.gain.value=val;
+    }catch(_){}
+  }
+  for(var k=externalAudioEls.length-1;k>=0;k--){
+    var el=externalAudioEls[k];
+    if(!el||el===bgmAudioEl){externalAudioEls.splice(k,1);continue;}
+    try{
+      var isBgmEl=Boolean(el.loop||(Number.isFinite(el.duration)&&el.duration>=8));
+      if(!isBgmEl)continue;
+      if(muteOrigBgm){
+        if(!externalAudioOrigMuted.has(el))externalAudioOrigMuted.set(el,Boolean(el.muted));
+        el.muted=true;
+      }else if(externalAudioOrigMuted.has(el)){
+        el.muted=Boolean(externalAudioOrigMuted.get(el));
+        externalAudioOrigMuted.delete(el);
+      }
+    }catch(_){}
+  }
 }
 
 function updateAllChains(){
@@ -178,17 +274,144 @@ function updateAllChains(){
     }
     applyChain(entry);
   }
+  syncDucking();
+}
+
+function recordPassiveBus(node){
+  if(!node||!node.gain||!node.context||ownNodes.has(node))return;
+  var now=Date.now();
+  var isSubBus=subBusSet.has(node);
+  // Click/key SFX fire synchronously (< 45 ms) after a user gesture; timer-driven BGM loops do not.
+  var minGap=isSubBus?45:1400;
+  if(lastGestureAt&&now-lastGestureAt<minGap)return;
+  if(!isSubBus&&!lastGestureAt)return;
+  var rec=passiveOscHits.get(node);
+  if(!rec){rec=[];passiveOscHits.set(node,rec);}
+  rec.push(now);
+  while(rec.length&&now-rec[0]>5500)rec.shift();
+  var needed=isSubBus?2:5;
+  if(rec.length>=needed&&!passiveOscGainSet.has(node)){
+    var curVal=typeof node.gain.value==="number"&&Number.isFinite(node.gain.value)?node.gain.value:0.16;
+    if(curVal>0&&curVal<=0.45){
+      passiveOscGainSet.add(node);
+      passiveOscGains.push({ctx:node.context,node:node,origVal:curVal});
+      syncDucking();
+    }
+  }
+}
+
+// --- Distinct procedural SFX cue synthesizer for MP3/WAV buffer replacement & silent 3D tap feedback ---
+var lastCueAt=0;
+function playPackSfxCue(ctx,recipe,durSec,seed,volScale){
+  if(!ctx||ctx.state!=="running"||!recipe||state.paused||document.hidden)return;
+  var nowMs=Date.now();
+  if(nowMs-lastCueAt<38)return;
+  lastCueAt=nowMs;
+  var notes=recipe.sfxNotes&&recipe.sfxNotes.length?recipe.sfxNotes:[440,523.25,659.25,783.99];
+  var idx=Math.abs(seed|0)%notes.length;
+  var baseHz=notes[idx];
+  var style=recipe.sfxStyle||"guofeng";
+  var scale=typeof volScale==="number"?volScale:1;
+  var isFanfare=durSec>=0.85&&durSec<8;
+  var isMedium=durSec>=0.26&&durSec<0.85;
+  var t=ctx.currentTime+0.005;
+
+  function emitTone(hz,at,len,vol,wave,endHz,filterHz,filterQ,filterKind){
+    try{
+      internalNode=true;
+      var o=ctx.createOscillator();
+      var g=ctx.createGain();
+      var f=filterHz?ctx.createBiquadFilter():null;
+      internalNode=false;
+      ownNodes.add(o);ownNodes.add(g);if(f)ownNodes.add(f);
+      o.type=wave;
+      o.frequency.setValueAtTime(Math.max(40,hz),at);
+      if(endHz&&endHz>20)o.frequency.exponentialRampToValueAtTime(Math.max(25,endHz),at+len);
+      if(recipe.detune)o.detune.value=recipe.detune;
+      g.gain.setValueAtTime(0.0001,at);
+      g.gain.linearRampToValueAtTime(Math.max(0.001,vol*scale),at+0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001,at+len);
+      if(f){
+        f.type=filterKind||"lowpass";
+        f.frequency.value=filterHz;
+        f.Q.value=filterQ||1.0;
+        prevConnect.call(o,f);
+        prevConnect.call(f,g);
+      }else{
+        prevConnect.call(o,g);
+      }
+      prevConnect.call(g,ctx.destination);
+      o.start(at);
+      o.stop(at+len+0.025);
+    }catch(_){internalNode=false;}
+  }
+
+  if(isFanfare){
+    var chord=[notes[0],notes[2%notes.length],notes[4%notes.length],notes[Math.min(notes.length-1,5)]];
+    var fWave=style==="retro8bit"?"square":style==="cyber"?"sawtooth":style==="guofeng"?"triangle":"sine";
+    var fVol=style==="retro8bit"||style==="cyber"?0.11:0.16;
+    for(var c=0;c<chord.length;c++){
+      emitTone(chord[c],t+c*0.085,0.28,fVol,fWave,style==="woodfish"?chord[c]*0.78:0,recipe.bgmFilterHz||2800,1.2,"lowpass");
+    }
+    return;
+  }
+
+  if(style==="woodfish"){
+    // Hollow resonant temple woodblock "tok!" (pitch drop + narrow bandpass knock harmonic).
+    var wHz=280+((idx%5)*38);
+    emitTone(wHz*1.42,t,0.11,0.28,"sine",wHz*0.64,980,3.2,"lowpass");
+    emitTone(wHz*2.35,t,0.045,0.12,"triangle",wHz*1.45,1400,4.5,"bandpass");
+    if(isMedium)emitTone(wHz*1.65,t+0.09,0.14,0.2,"sine",wHz*0.78,1050,2.8,"lowpass");
+  }else if(style==="retro8bit"){
+    // Crisp NES chiptune square jump / coin blip.
+    emitTone(baseHz,t,0.06,0.12,"square",baseHz*1.5,3200,0.7,"lowpass");
+    if(isMedium)emitTone(baseHz*1.5,t+0.055,0.11,0.11,"square",baseHz*2,3400,0.7,"lowpass");
+  }else if(style==="cyber"){
+    // Punchy synthwave laser/resonant filter sweep + sub thump.
+    emitTone(baseHz*1.6,t,0.12,0.13,"sawtooth",baseHz*0.52,1850,4.2,"lowpass");
+    emitTone(baseHz*0.5,t,0.09,0.12,"sine",baseHz*0.28,0,0,"lowpass");
+    if(isMedium)emitTone(baseHz*2,t+0.06,0.15,0.09,"sawtooth",baseHz*1.25,2400,3.5,"lowpass");
+  }else if(style==="musicbox"){
+    // Sparkling high-octave celesta/music-box bell + shimmer harmonic.
+    emitTone(baseHz,t,0.26,0.16,"sine",0,0,0,"allpass");
+    emitTone(baseHz*2,t,0.12,0.065,"sine",0,0,0,"allpass");
+    if(isMedium)emitTone(notes[(idx+2)%notes.length],t+0.075,0.28,0.14,"sine",0,0,0,"allpass");
+  }else{
+    // Guofeng plucked guzheng / jade chime pentatonic note + warm fifth shimmer.
+    emitTone(baseHz,t,0.24,0.19,"triangle",baseHz*0.992,2400,1.1,"lowpass");
+    emitTone(baseHz*1.5,t+0.008,0.13,0.07,"sine",0,2800,0.8,"lowpass");
+    if(isMedium)emitTone(notes[(idx+1)%notes.length],t+0.07,0.26,0.15,"triangle",0,2400,1.0,"lowpass");
+  }
 }
 
 if(AudioNodeProto&&prevConnect){
   AudioNodeProto.connect=function(dest){
     try{
-      if(dest&&this&&this.context&&dest===this.context.destination&&!ownNodes.has(this)){
-        var ch=ensureChain(this.context);
-        if(ch){
-          var args=Array.prototype.slice.call(arguments);
-          args[0]=ch.filter;
-          return prevConnect.apply(this,args);
+      if(this&&!ownNodes.has(this)){
+        // Buffer source routing through per-source gate so we can cleanly mute looping .mp3 BGM or duck SFX.
+        var bm=bufMeta.get(this);
+        if(bm&&dest&&dest!==bm.gate){
+          var bArgs=Array.prototype.slice.call(arguments);
+          var bch=dest===this.context.destination?ensureChain(this.context):null;
+          bArgs[0]=bch?bch.filter:dest;
+          prevConnect.call(this,bm.gate);
+          return prevConnect.apply(bm.gate,bArgs);
+        }
+        // Identify sub-bus GainNodes feeding a master GainNode (e.g. tile-stack's musicGain -> master).
+        if(this.gain&&!oscGainTarget.has(this)&&dest&&dest.gain&&dest!==this.context.destination&&!ownNodes.has(dest)){
+          subBusSet.add(this);
+        }
+        // Detect passive oscillator envelopes feeding a dedicated low-gain BGM bus (like tile-stack's musicGain).
+        if(oscGainTarget.has(this)&&dest&&dest!==this.context.destination&&dest.gain){
+          recordPassiveBus(dest);
+        }
+        if(dest&&this.context&&dest===this.context.destination){
+          var ch=ensureChain(this.context);
+          if(ch){
+            var args=Array.prototype.slice.call(arguments);
+            args[0]=ch.filter;
+            return prevConnect.apply(this,args);
+          }
         }
       }
     }catch(_){}
@@ -199,9 +422,15 @@ if(AudioNodeProto&&prevConnect){
 if(AudioNodeProto&&prevDisconnect){
   AudioNodeProto.disconnect=function(dest){
     try{
-      if(dest&&this&&this.context&&dest===this.context.destination&&!ownNodes.has(this)){
-        var ch=chains.get(this.context);
-        if(ch)return prevDisconnect.call(this,ch.filter);
+      if(this&&!ownNodes.has(this)){
+        var bm=bufMeta.get(this);
+        if(bm){
+          try{prevDisconnect.call(bm.gate);}catch(_){}
+        }
+        if(dest&&this.context&&dest===this.context.destination){
+          var ch=chains.get(this.context);
+          if(ch)return prevDisconnect.call(this,ch.filter);
+        }
       }
     }catch(_){}
     return prevDisconnect.apply(this,arguments);
@@ -213,12 +442,18 @@ if(BaseCtxProto&&typeof BaseCtxProto.createOscillator==="function"){
   var origCreateOsc=BaseCtxProto.createOscillator;
   BaseCtxProto.createOscillator=function(){
     var osc=origCreateOsc.apply(this,arguments);
-    if(internalOsc)return osc;
+    if(internalNode)return osc;
     if(this&&this!==fallbackCtx&&!primaryCtx&&typeof this.resume==="function"){
       primaryCtx=this;
       ensureChain(this);
     }
-    noteExternalOsc();
+    lastNativeSfxAt=Date.now();
+    // Remember the first GainNode this oscillator connects to so we can identify passive musicGain buses.
+    var origOscConnect=osc.connect;
+    osc.connect=function(dest){
+      try{if(dest&&dest.gain&&!ownNodes.has(dest))oscGainTarget.set(dest,true);}catch(_){}
+      return origOscConnect.apply(this,arguments);
+    };
     var r=activeRecipe();
     if(!r)return osc;
     try{
@@ -308,22 +543,72 @@ if(BaseCtxProto&&typeof BaseCtxProto.createBufferSource==="function"){
   var origCreateBuf=BaseCtxProto.createBufferSource;
   BaseCtxProto.createBufferSource=function(){
     var src=origCreateBuf.apply(this,arguments);
-    if(this&&this!==fallbackCtx&&!primaryCtx&&typeof this.resume==="function"){
-      primaryCtx=this;
-      ensureChain(this);
+    if(internalNode)return src;
+    var ctx=this;
+    if(ctx&&ctx!==fallbackCtx&&!primaryCtx&&typeof ctx.resume==="function"){
+      primaryCtx=ctx;
+      ensureChain(ctx);
     }
-    var r=activeRecipe();
-    if(r&&r.bufferRate&&r.bufferRate!==1&&src&&src.playbackRate){
-      try{src.playbackRate.value=r.bufferRate;}catch(_){}
-    }
+    try{
+      internalNode=true;
+      var gate=ctx.createGain();
+      internalNode=false;
+      ownNodes.add(gate);
+      var meta={ctx:ctx,gate:gate,ended:false,isBgm:false};
+      bufMeta.set(src,meta);
+      var origStart=src.start?src.start.bind(src):null;
+      if(origStart){
+        src.start=function(){
+          try{
+            var buf=src.buffer;
+            var dur=buf&&typeof buf.duration==="number"&&Number.isFinite(buf.duration)?buf.duration:0;
+            var isBgm=Boolean(src.loop||dur>=8);
+            meta.isBgm=isBgm;
+            if(isBgm){
+              gate.gain.value=shouldReplaceBgm()?0:1;
+              activeBufBgm.push(meta);
+              src.addEventListener&&src.addEventListener("ended",function(){meta.ended=true;},{once:true});
+            }else if(dur>0.01){
+              lastNativeSfxAt=Date.now();
+              var r=activeRecipe();
+              if(r){
+                // Mute the original pre-recorded SFX buffer and synthesize a distinct cue in the pack's voice.
+                gate.gain.value=0;
+                var lenSeed=((buf&&buf.length)||1)^((Math.round(dur*1000))<<3);
+                playPackSfxCue(ctx,r,dur,lenSeed,1);
+              }else{
+                gate.gain.value=1;
+              }
+            }
+          }catch(_){}
+          return origStart.apply(this,arguments);
+        };
+      }
+    }catch(_){internalNode=false;}
     return src;
   };
 }
 
-// --- Ambient synth BGM & custom uploaded BGM ---
+// Track external DOM <audio> elements so looping game BGM files mute cleanly when replaced.
+if(typeof HTMLMediaElement!=="undefined"&&HTMLMediaElement.prototype&&HTMLMediaElement.prototype.play){
+  var origMediaPlay=HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play=function(){
+    try{
+      if(this&&this!==bgmAudioEl&&!externalAudioSet.has(this)&&this.tagName==="AUDIO"){
+        externalAudioSet.add(this);
+        externalAudioEls.push(this);
+      }
+      if(this&&this!==bgmAudioEl&&this.tagName==="AUDIO"){
+        syncDucking();
+      }
+    }catch(_){}
+    return origMediaPlay.apply(this,arguments);
+  };
+}
+
+// --- Ambient synth BGM (melody + warm bass accompaniment) & custom/AI uploaded BGM ---
 var bgmTimer=null;
 var bgmStep=0;
-var bgmAudioEl=null;
 var bgmAudioSrc="";
 
 function getBgmContext(){
@@ -354,37 +639,73 @@ function stopCustomBgm(clearSrc){
 }
 
 function playSynthStep(recipe){
-  if(state.paused||document.hidden||!state.unlocked||gameHasOwnBgm||state.bgm)return;
+  if(state.paused||document.hidden||!state.unlocked||state.bgm)return;
   var ctx=primaryCtx&&primaryCtx.state!=="closed"?primaryCtx:fallbackCtx;
   if(!ctx||ctx.state!=="running")return;
   var notes=recipe.bgmNotes;
   if(!notes||!notes.length)return;
-  var hz=notes[bgmStep%notes.length];
+  var stepIdx=bgmStep%notes.length;
+  var hz=notes[stepIdx];
   bgmStep=(bgmStep+1)%notes.length;
-  if(!hz||hz<=0)return;
-  try{
-    internalOsc=true;
-    var osc=ctx.createOscillator();
-    internalOsc=false;
-    var g=ctx.createGain();
-    ownNodes.add(osc);
-    ownNodes.add(g);
-    var t=ctx.currentTime;
-    osc.type=recipe.bgmWave||"sine";
-    osc.frequency.setValueAtTime(hz,t);
-    var vol=recipe.bgmVol||0.025;
-    var dec=recipe.bgmDecay||0.22;
-    g.gain.setValueAtTime(0.0001,t);
-    g.gain.linearRampToValueAtTime(vol,t+0.015);
-    g.gain.exponentialRampToValueAtTime(0.0001,t+dec);
-    prevConnect.call(osc,g);
-    prevConnect.call(g,ctx.destination);
-    osc.start(t);
-    osc.stop(t+dec+0.02);
-  }catch(_){internalOsc=false;}
+  var bus=ensureSynthBgmBus(ctx,recipe)||ctx.destination;
+  var t=ctx.currentTime+0.005;
+  var vol=recipe.bgmVol||0.09;
+  var dec=recipe.bgmDecay||0.26;
+
+  if(hz&&hz>0){
+    try{
+      internalNode=true;
+      var osc=ctx.createOscillator();
+      var g=ctx.createGain();
+      internalNode=false;
+      ownNodes.add(osc);ownNodes.add(g);
+      osc.type=recipe.bgmWave||"sine";
+      osc.frequency.setValueAtTime(hz,t);
+      if(recipe.sfxStyle==="woodfish"){
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40,hz*0.76),t+Math.min(0.11,dec));
+      }
+      g.gain.setValueAtTime(0.0001,t);
+      g.gain.linearRampToValueAtTime(vol,t+0.016);
+      g.gain.exponentialRampToValueAtTime(0.0001,t+dec);
+      prevConnect.call(osc,g);
+      prevConnect.call(g,bus);
+      osc.start(t);
+      osc.stop(t+dec+0.03);
+    }catch(_){internalNode=false;}
+  }
+
+  // Subtle warm bass note on every 4th step so the loop feels full & distinct.
+  var bass=recipe.bgmBass;
+  if(bass&&bass.length&&stepIdx%4===0){
+    var bHz=bass[Math.floor(stepIdx/4)%bass.length];
+    if(bHz&&bHz>0){
+      try{
+        internalNode=true;
+        var bo=ctx.createOscillator();
+        var bg=ctx.createGain();
+        internalNode=false;
+        ownNodes.add(bo);ownNodes.add(bg);
+        var bLen=Math.max(0.38,((recipe.bgmStepMs||260)*3.4)/1000);
+        bo.type=recipe.sfxStyle==="cyber"?"triangle":"sine";
+        bo.frequency.setValueAtTime(bHz,t);
+        bg.gain.setValueAtTime(0.0001,t);
+        bg.gain.linearRampToValueAtTime(vol*0.58,t+0.03);
+        bg.gain.exponentialRampToValueAtTime(0.0001,t+bLen);
+        prevConnect.call(bo,bg);
+        prevConnect.call(bg,bus);
+        bo.start(t);
+        bo.stop(t+bLen+0.04);
+      }catch(_){internalNode=false;}
+    }
+  }
 }
 
 function syncBgm(){
+  // If the game's own AudioContext is already running, treat the iframe as gesture-unlocked immediately.
+  if(!state.unlocked&&primaryCtx&&primaryCtx.state==="running"){
+    state.unlocked=true;
+  }
+  syncDucking();
   if(state.paused||document.hidden||!state.unlocked){
     stopSynthBgm();
     stopCustomBgm(false);
@@ -397,7 +718,7 @@ function syncBgm(){
         bgmAudioEl=new Audio();
         bgmAudioEl.loop=true;
         bgmAudioEl.preload="auto";
-        bgmAudioEl.volume=0.36;
+        bgmAudioEl.volume=0.42;
       }
       if(bgmAudioSrc!==state.bgm){
         bgmAudioSrc=state.bgm;
@@ -411,7 +732,7 @@ function syncBgm(){
   }
   stopCustomBgm(!state.bgm);
   var r=activeRecipe();
-  if(!r||!state.bgmEnabled||gameHasOwnBgm||!r.bgmNotes||!r.bgmNotes.length){
+  if(!r||!state.bgmEnabled||!r.bgmNotes||!r.bgmNotes.length){
     stopSynthBgm();
     return;
   }
@@ -456,16 +777,33 @@ function applyAudioState(next){
   syncBgm();
 }
 
-function onGesture(){
-  lastGestureAt=Date.now();
+function onGesture(ev){
+  var gestureAt=Date.now();
+  lastGestureAt=gestureAt;
   if(!state.unlocked){
     state.unlocked=true;
     syncBgm();
   }else if(state.bgm&&state.bgmEnabled&&bgmAudioEl&&bgmAudioEl.paused&&!state.paused&&!document.hidden){
     var p=bgmAudioEl.play();
     if(p&&typeof p.catch==="function")p.catch(function(){});
-  }else if(activeRecipe()&&state.bgmEnabled&&!gameHasOwnBgm&&bgmTimer===null&&!state.paused&&!document.hidden){
+  }else if(activeRecipe()&&state.bgmEnabled&&bgmTimer===null&&!state.paused&&!document.hidden){
     syncBgm();
+  }
+  // For silent templates with zero audio files (e.g. arrow-out-3d, 3d-mahjong), play a subtle
+  // pack-styled tactile cue if the game did not fire any native sound within 38 ms of a pointer tap.
+  if(ev&&ev.type==="pointerdown"&&activeRecipe()&&!state.paused&&!document.hidden){
+    if(tapCueTimer!==null)window.clearTimeout(tapCueTimer);
+    tapCueTimer=window.setTimeout(function(){
+      tapCueTimer=null;
+      var cur=activeRecipe();
+      if(!cur||lastNativeSfxAt>=gestureAt-20)return;
+      var ctx=getBgmContext();
+      if(!ctx)return;
+      if(ctx.state==="suspended"&&typeof ctx.resume==="function"){
+        ctx.resume().catch(function(){});
+      }
+      playPackSfxCue(ctx,cur,0.12,++tapCounter,0.68);
+    },38);
   }
 }
 

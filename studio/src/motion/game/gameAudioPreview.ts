@@ -1,9 +1,13 @@
 /**
  * Parent-window live audition player and file reader for quick-remix sound packs and custom BGM.
+ * Uses the exact same melody (`bgmNotes`), bass (`bgmBass`), tempo (`bgmStepMs`), waveform, and
+ * filter cutoff as `shared/game-remix-audio.ts` so previewing a pack matches in-game playback 1:1.
  */
 import { MAX_REMIX_AUDIO_BYTES, soundPackFor } from '../../../../shared/game-audio-packs';
 
 let previewCtx: AudioContext | null = null;
+let previewGain: GainNode | null = null;
+let previewOscs: OscillatorNode[] = [];
 let stopTimer: number | null = null;
 let previewEl: HTMLAudioElement | null = null;
 let activeId: string | null = null;
@@ -28,6 +32,18 @@ export function stopAudioPreview() {
     window.clearTimeout(stopTimer);
     stopTimer = null;
   }
+  if (previewGain && previewCtx) {
+    try {
+      const now = previewCtx.currentTime;
+      previewGain.gain.cancelScheduledValues(now);
+      previewGain.gain.setTargetAtTime(0.0001, now, 0.01);
+    } catch { /* ignore */ }
+    previewGain = null;
+  }
+  for (const osc of previewOscs) {
+    try { osc.stop(); } catch { /* already stopped */ }
+  }
+  previewOscs = [];
   if (previewEl) {
     try {
       previewEl.pause();
@@ -51,7 +67,11 @@ function ensurePreviewContext(): AudioContext | null {
   }
 }
 
-/** Plays a short ~1.5 s signature SFX + melody preview for a built-in pack (toggles off if already playing). */
+/**
+ * Plays the exact opening 8 steps (with rests + bass accompaniment + exact `bgmStepMs` tempo)
+ * of the chosen pack's BGM, plus two matching SFX taps, so audition matches in-game playback 1:1.
+ * Calling again with the active id stops playback immediately.
+ */
 export function playAudioPackPreview(soundId: string) {
   if (activeId === soundId) {
     stopAudioPreview();
@@ -65,73 +85,109 @@ export function playAudioPackPreview(soundId: string) {
   const now = ctx.currentTime + 0.02;
 
   try {
-    const out = ctx.createGain();
-    out.gain.value = recipe ? Math.min(1, (recipe.gainScale || 1) * 0.9) : 0.9;
-    let entry: AudioNode = out;
-    if (recipe && recipe.filterType !== 'allpass') {
-      const filter = ctx.createBiquadFilter();
-      filter.type = recipe.filterType;
-      filter.frequency.value = recipe.filterFreq;
-      filter.Q.value = recipe.filterQ;
-      if (recipe.filterType === 'highshelf' && typeof recipe.filterGainDb === 'number') {
-        filter.gain.value = recipe.filterGainDb;
-      }
-      filter.connect(out);
-      entry = filter;
-    }
-    out.connect(ctx.destination);
+    const master = ctx.createGain();
+    master.gain.value = 1;
+    master.connect(ctx.destination);
+    previewGain = master;
+    const oscs: OscillatorNode[] = [];
+    previewOscs = oscs;
 
-    // Three snappy SFX-style cues followed by a brief melodic flourish from the pack.
-    const sampleNotes = recipe
-      ? [
-          { hz: recipe.bgmNotes.find(n => n > 0) ?? 440, at: 0, dur: 0.11, vol: 0.16, wave: recipe.wave, drop: recipe.pitchDrop },
-          { hz: (recipe.bgmNotes.find(n => n > 0) ?? 440) * 1.25, at: 0.14, dur: 0.11, vol: 0.16, wave: recipe.wave, drop: recipe.pitchDrop },
-          { hz: (recipe.bgmNotes.find(n => n > 0) ?? 440) * 1.5, at: 0.28, dur: 0.18, vol: 0.19, wave: recipe.wave, drop: undefined },
-          ...recipe.bgmNotes
-            .filter(n => n > 0)
-            .slice(0, 5)
-            .map((hz, idx) => ({ hz, at: 0.54 + idx * 0.19, dur: Math.min(0.28, recipe.bgmDecay), vol: 0.11, wave: recipe.bgmWave, drop: undefined })),
-        ]
-      : [
-          { hz: 523.25, at: 0, dur: 0.09, vol: 0.13, wave: 'sine' as const, drop: undefined },
-          { hz: 659.25, at: 0.13, dur: 0.09, vol: 0.13, wave: 'sine' as const, drop: undefined },
-          { hz: 783.99, at: 0.26, dur: 0.16, vol: 0.15, wave: 'triangle' as const, drop: undefined },
-          { hz: 1046.5, at: 0.48, dur: 0.22, vol: 0.12, wave: 'sine' as const, drop: undefined },
-        ];
-
-    for (const note of sampleNotes) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      const start = now + note.at;
-      osc.type = note.wave;
-      osc.frequency.setValueAtTime(note.hz, start);
-      if (note.drop) {
-        osc.frequency.exponentialRampToValueAtTime(Math.max(40, note.hz * note.drop), start + Math.min(0.08, note.dur));
+    if (!recipe) {
+      // Brief neutral chime representing default untouched game audio.
+      const neutral = [
+        { hz: 523.25, at: 0, dur: 0.1, vol: 0.12 },
+        { hz: 659.25, at: 0.14, dur: 0.12, vol: 0.12 },
+        { hz: 783.99, at: 0.28, dur: 0.22, vol: 0.14 },
+      ];
+      for (const note of neutral) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        const t = now + note.at;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(note.hz, t);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(note.vol, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + note.dur);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(t);
+        osc.stop(t + note.dur + 0.02);
+        oscs.push(osc);
       }
-      if (recipe?.detune) osc.detune.value = recipe.detune;
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.linearRampToValueAtTime(note.vol, start + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + note.dur);
-      osc.connect(gain);
-      gain.connect(entry);
-      osc.start(start);
-      osc.stop(start + note.dur + 0.02);
+      notify(soundId);
+      stopTimer = window.setTimeout(() => {
+        stopTimer = null;
+        if (activeId === soundId) stopAudioPreview();
+      }, 650);
+      return;
     }
 
-    const totalMs = Math.round(((sampleNotes.at(-1)?.at ?? 0.5) + (sampleNotes.at(-1)?.dur ?? 0.2) + 0.12) * 1000);
+    // Exact same lowpass BGM bus as shared/game-remix-audio.ts
+    const bus = ctx.createBiquadFilter();
+    bus.type = 'lowpass';
+    bus.Q.value = 0.8;
+    bus.frequency.value = recipe.bgmFilterHz || 2400;
+    bus.connect(master);
+
+    const stepSec = Math.max(0.12, (recipe.bgmStepMs || 260) / 1000);
+    const stepCount = Math.min(12, recipe.bgmNotes.length);
+    const vol = Math.min(0.22, (recipe.bgmVol || 0.09) * 1.35);
+    const dec = recipe.bgmDecay || 0.26;
+
+    for (let i = 0; i < stepCount; i++) {
+      const t = now + i * stepSec;
+      const hz = recipe.bgmNotes[i];
+      if (hz && hz > 0) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = recipe.bgmWave;
+        osc.frequency.setValueAtTime(hz, t);
+        if (recipe.sfxStyle === 'woodfish') {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(40, hz * 0.76), t + Math.min(0.11, dec));
+        }
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(vol, t + 0.016);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
+        osc.connect(g);
+        g.connect(bus);
+        osc.start(t);
+        osc.stop(t + dec + 0.03);
+        oscs.push(osc);
+      }
+      if (i % 4 === 0 && recipe.bgmBass.length) {
+        const bHz = recipe.bgmBass[Math.floor(i / 4) % recipe.bgmBass.length];
+        if (bHz && bHz > 0) {
+          const bo = ctx.createOscillator();
+          const bg = ctx.createGain();
+          const bLen = Math.max(0.38, stepSec * 3.4);
+          bo.type = recipe.sfxStyle === 'cyber' ? 'triangle' : 'sine';
+          bo.frequency.setValueAtTime(bHz, t);
+          bg.gain.setValueAtTime(0.0001, t);
+          bg.gain.linearRampToValueAtTime(vol * 0.58, t + 0.03);
+          bg.gain.exponentialRampToValueAtTime(0.0001, t + bLen);
+          bo.connect(bg);
+          bg.connect(bus);
+          bo.start(t);
+          bo.stop(t + bLen + 0.04);
+          oscs.push(bo);
+        }
+      }
+    }
+
+    const totalMs = Math.round((stepCount * stepSec + dec + 0.15) * 1000);
     notify(soundId);
     stopTimer = window.setTimeout(() => {
       stopTimer = null;
-      if (activeId === soundId) notify(null);
+      if (activeId === soundId) stopAudioPreview();
     }, totalMs);
   } catch {
-    notify(null);
+    stopAudioPreview();
   }
 }
 
 export const CUSTOM_BGM_PREVIEW_ID = '__custom_bgm__';
 
-/** Auditions an uploaded or persisted custom BGM track for up to 10 seconds (toggles off if already playing). */
+/** Auditions an uploaded or AI-generated custom BGM track for up to 12 seconds (toggles off if already playing). */
 export function playBgmPreview(url: string) {
   if (activeId === CUSTOM_BGM_PREVIEW_ID) {
     stopAudioPreview();
@@ -152,7 +208,7 @@ export function playBgmPreview(url: string) {
     }
     stopTimer = window.setTimeout(() => {
       if (previewEl === el) stopAudioPreview();
-    }, 10_000);
+    }, 12_000);
   } catch {
     stopAudioPreview();
   }
@@ -171,23 +227,19 @@ const SUPPORTED_AUDIO_MIME_RE = /^audio\/(mpeg|mp3|wav|wave|x-wav|ogg|mp4|x-m4a|
 
 export type ReadAudioError = 'too_large' | 'unsupported' | 'failed';
 
-/** Reads a user-picked audio file as a `data:audio/...;base64,...` URL within `MAX_REMIX_AUDIO_BYTES`. */
-export function readAudioFileAsDataUrl(file: File): Promise<{ dataUrl: string; name: string }> {
+/** Converts an audio Blob into a `data:audio/...;base64,...` URL within `MAX_REMIX_AUDIO_BYTES`. */
+export function blobToAudioDataUrl(blob: Blob, fallbackMime = 'audio/mpeg'): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (file.size <= 0) {
+    if (blob.size <= 0) {
       reject(new Error('unsupported' satisfies ReadAudioError));
       return;
     }
-    if (file.size > MAX_REMIX_AUDIO_BYTES) {
+    if (blob.size > MAX_REMIX_AUDIO_BYTES) {
       reject(new Error('too_large' satisfies ReadAudioError));
       return;
     }
-    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-    const inferredMime = SUPPORTED_AUDIO_MIME_RE.test(file.type) ? file.type : AUDIO_EXT_MIME[ext];
-    if (!inferredMime) {
-      reject(new Error('unsupported' satisfies ReadAudioError));
-      return;
-    }
+    const cleanType = (blob.type || '').split(';')[0].trim();
+    const mime = SUPPORTED_AUDIO_MIME_RE.test(cleanType) ? cleanType : fallbackMime;
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('failed' satisfies ReadAudioError));
     reader.onload = () => {
@@ -197,9 +249,20 @@ export function readAudioFileAsDataUrl(file: File): Promise<{ dataUrl: string; n
         reject(new Error('failed' satisfies ReadAudioError));
         return;
       }
-      const b64 = raw.slice(comma + 1);
-      resolve({ dataUrl: `data:${inferredMime};base64,${b64}`, name: file.name });
+      resolve(`data:${mime};base64,${raw.slice(comma + 1)}`);
     };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(blob);
   });
+}
+
+/** Reads a user-picked audio file as a `data:audio/...;base64,...` URL within `MAX_REMIX_AUDIO_BYTES`. */
+export async function readAudioFileAsDataUrl(file: File): Promise<{ dataUrl: string; name: string }> {
+  if (file.size <= 0) throw new Error('unsupported' satisfies ReadAudioError);
+  if (file.size > MAX_REMIX_AUDIO_BYTES) throw new Error('too_large' satisfies ReadAudioError);
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  const cleanType = (file.type || '').split(';')[0].trim();
+  const inferredMime = SUPPORTED_AUDIO_MIME_RE.test(cleanType) ? cleanType : AUDIO_EXT_MIME[ext];
+  if (!inferredMime) throw new Error('unsupported' satisfies ReadAudioError);
+  const dataUrl = await blobToAudioDataUrl(file, inferredMime);
+  return { dataUrl, name: file.name };
 }
