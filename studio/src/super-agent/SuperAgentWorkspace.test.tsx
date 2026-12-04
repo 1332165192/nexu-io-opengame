@@ -4000,8 +4000,8 @@ it('auto-opens and re-opens the right Artifact Viewer tab whenever a game artifa
   expect(iframe?.getAttribute('src')).toContain(`/motion-api/games/${GAME_ID}/play/index.html`);
   expect(iframe?.getAttribute('src')).toContain('rev=rev-1');
 
-  // The conversation header toggles the viewer in the split layout.
-  const closeBtn = container.querySelector<HTMLButtonElement>('.om-sa-viewer-toggle')!;
+  // The right viewer pane owns closing the viewer while open (middle toggle hides).
+  const closeBtn = viewer.querySelector<HTMLButtonElement>('.om-sa-game-close-viewer')!;
   expect(closeBtn).toBeTruthy();
   await act(async () => closeBtn.click());
   await flush();
