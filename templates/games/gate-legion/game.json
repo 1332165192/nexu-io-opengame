@@ -136,14 +136,25 @@
       "enabled": true,
       "parts": [
         {
-          "asset": "00",
+          "asset": "01",
           "role": "scene",
+          "file": "assets/01.webp",
+          "width": 192,
+          "height": 192,
+          "fit": "cover",
+          "view": "top-down",
+          "describe": "A seamless square tile of the wide road an army marches along, seen from directly above; it repeats in both directions, so all four edges must continue each other"
+        },
+        {
+          "asset": "00",
+          "role": "prop",
           "file": "assets/00.webp",
           "width": 192,
           "height": 192,
           "fit": "cover",
           "view": "top-down",
-          "describe": "A seamless square ground tile for the road an army marches along, seen from directly above; it repeats in both directions, so all four edges must continue each other"
+          "subject": "object",
+          "describe": "A seamless square tile of the ground on both sides of the road, seen from directly above; it repeats in both directions, so all four edges must continue each other"
         },
         {
           "asset": "02",
