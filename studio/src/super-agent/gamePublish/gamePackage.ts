@@ -1509,3 +1509,21 @@ export function downloadPackage(result: Pick<GamePackageResult, 'blob' | 'fileNa
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
+
+/** Build from one authorized source revision and download the package validated by the server. */
+export async function buildHostedChannelPackage(gameId: string, params: URLSearchParams): Promise<GamePackageResult> {
+  params.set('report', '1');
+  const base = '/motion-api/games/' + encodeURIComponent(gameId) + '/export';
+  const response = await fetch(base + '?' + params, { cache: 'no-store' });
+  if (!response.ok) throw new Error('Channel export failed (' + response.status + ')');
+  const report = await response.json() as {
+    fileName: string; bytes: number; limitBytes?: number; downloadUrl: string;
+    checks: Array<{ label: string; detail: string; tone: GamePackageCheck['tone'] }>;
+  };
+  const download = new URL(report.downloadUrl, location.origin);
+  if (download.origin !== location.origin || download.pathname !== base) throw new Error('Invalid game download URL');
+  const result = await fetch(download.href, { cache: 'no-store' });
+  if (!result.ok) throw new Error('Game download failed (' + result.status + ')');
+  return { fileName: report.fileName, bytes: report.bytes, limitBytes: report.limitBytes, blob: await result.blob(),
+    checks: report.checks.map(check => ({ label: check.label, value: check.detail, tone: check.tone })) };
+}

@@ -4,7 +4,8 @@ import { isDesktopApp, startDesktopBrowserLogin } from '../utils/platformHost';
 import { isolatedPreviewOrigin, preparePreviewLease, type PreparedPreviewLease } from "../player/lib/previewLease";
 import { EditorOpeningHeadContext, InitialPreviewLeaseContext, useStudioHost } from "./StudioHost";
 import { Button } from 'open-design-ui/button';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazyWithChunkReload } from '../utils/chunkReload';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInRouterContext, useLocation } from 'react-router';
 import { useI18n } from '../i18n/I18n';
 import { WorkspaceFrame, WorkspaceMenuButton, useWorkspaceChrome } from './WorkspaceFrame';
@@ -12,10 +13,9 @@ import { requestedProject, validWorkspaceProject, type WorkspaceRoute } from './
 import { parseProjectIdFromHash } from '../utils/projectRouting';
 import { resolveWorkspaceRoute } from './resolveWorkspaceRoute';
 import { preloadMotionProjectEditor } from './MotionProjectEditor';
-import { ArtifactViewer } from './ArtifactViewer';
 import { readEditorLoadingLayout, type EditorLoadingLayout } from './EditorLoading';
 import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
-import { EditorOpeningGateHost } from './editorOpeningGate';
+import { EditorOpeningGateHost, SuspenseOpeningGateMarker } from './editorOpeningGate';
 import { RecoveryScreen } from '../components/RecoveryScreen';
 import { RemixIcon } from '../icons/RemixIcons';
 import { trackMotion } from './tracking';
@@ -25,8 +25,12 @@ import { StudioRouterProvider } from '../router/createAppRouter';
 import { peekCachedGateway } from './gatewayClient';
 import { useMediaCatalog } from './useMediaCatalog';
 import { readWorkspacePage, unresolvedCreateSceneId } from './workspacePageRouting';
+import { installUpgradeIntentResume } from './upgradeIntent';
 
 const noPendingSaves = async () => {};
+const LazyArtifactViewer = lazyWithChunkReload(() =>
+  import('./ArtifactViewer').then(module => ({ default: module.ArtifactViewer })),
+);
 
 type MotionRouteError =
   | { kind: 'auth_required'; sessionExpired: boolean }
@@ -54,6 +58,8 @@ function classifyRouteError(err: unknown): MotionRouteError {
 
 /** Resolve the native service before mounting any editor that could read or save files. */
 export function MotionApp() {
+  // An upgrade remembered across a sign-in finished elsewhere (header, Settings) opens the plans dialog once.
+  useEffect(() => { installUpgradeIntentResume(); }, []);
   const inRouter = useInRouterContext();
   if (!inRouter) {
     return (
@@ -221,7 +227,7 @@ function MotionAppContent() {
         ) : ready ? ready.artifact ? (
             <InitialPreviewLeaseContext.Provider value={previewScope}>
               <EditorOpeningHeadContext.Provider value={ready.openingHead}>
-                <ArtifactViewer key={ready.artifact.projectId} artifact={ready.artifact} />
+                <Suspense fallback={<SuspenseOpeningGateMarker />}><LazyArtifactViewer key={ready.artifact.projectId} artifact={ready.artifact} /></Suspense>
               </EditorOpeningHeadContext.Provider>
             </InitialPreviewLeaseContext.Provider>
           ) : <div className="motion-route-state"><WorkspaceMenuButton />{t('Create a project with your Agent to start editing.')}</div>

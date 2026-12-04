@@ -1,6 +1,5 @@
 import { queueSuperAgentHandoff } from './superAgentHandoff';
 import { type SuperAgentHandoffPayload } from '../../../shared/capability-hub';
-import { DesktopUpdatePrompt } from './DesktopUpdatePrompt';
 import { AuthRecoveryNotice } from './authRecovery';
 import { clearAuthPendingDraft, currentReturnToPath, readAuthPendingDraft, saveAuthPendingDraft, type AuthPendingDraft } from './authRecoveryStore';
 import { buildLoginUrl, useAccountSummary } from './AccountSettings';
@@ -19,10 +18,10 @@ import { rankSearchResults } from '../../../shared/fuzzy-search';
 import type { McpClient } from './mcpClients';
 import { creativeStudios, type CreativeStudio, type TechniqueStudio } from '../../../shared/studio-catalog';
 import type { Modality } from '../../../shared/gateway';
-import { hasStudioHome, scenesForStudio, studioDestination, studioDraftKey, type StudioDestination } from './creativeStudios';
+import { hasStudioHome, scenesForStudio, studioDestination, studioDraftKey, type StudioDestination } from './studioDestinations';
 import type { AssetDraft } from './AssetComposer';
 import type { SkillParameters } from './skillCatalog';
-import { useState, useRef, useCallback, useEffect, useMemo, useTransition, type ReactNode } from 'react';
+import { Component, Suspense, useState, useRef, useCallback, useEffect, useMemo, useTransition, type ReactNode } from 'react';
 import { useInRouterContext, useLocation } from 'react-router';
 import { useI18n } from '../i18n/I18n';
 import { MotionIcon } from './icons';
@@ -44,21 +43,21 @@ import {
   startDesktopBrowserLogin,
   subscribeDesktopMenuActions,
 } from '../utils/platformHost';
-import { discord, feishu } from './CommunityLink';
+import { discord } from './CommunityLink';
 import { GITHUB_REPOSITORY } from './githubRepository';
 import { setObservabilityContext } from '@openmotion/observability/browser';
 import { trackMotion } from './tracking';
 import { WorkspaceUtilityActions } from './ApplicationChrome';
-import { AppCollapsedTopBar, AppSidebar, DesktopWindowControls, type AppNavigationProps } from './AppSidebar';
+import { AppCollapsedTopBar, AppSidebar, DesktopWindowControls, preloadSidebarFlyoutMenus, type AppNavigationProps } from './AppSidebar';
 import { AgentTasksProvider } from '../super-agent/AgentTasksContext';
 import { BlackFridayTopBanner } from './BlackFridayTopBanner';
+import { lazyWithChunkReload } from '../utils/chunkReload';
 import { isMagi2ModalRouteSuppressed } from './magi2LaunchModalSuppression';
 import { MotionGoogleOneTap, type RegisteredLoginErrorCode } from './googleOneTap';
 import { MonetizationGateModal } from './monetization/MonetizationGateModal';
 import { dismissBannerToday, shouldShowBlackFridayBanner, useExploreCampaign, useMinuteCondition } from './campaignAttribution';
 import type { McpEntry } from './pageTracking';
 import { WorkspaceProjectsButton } from './WorkspaceProjectsButton';
-import { MobileEditorDesktopGuide } from './MobileEditorDesktopGuide';
 import { Skeleton } from '../components/ui/Skeleton';
 import { changesWorkspaceDestination, defaultDesignScene, isLegacyWorkspaceHref, isUnsettledModelHubHref, readWorkspacePage, unresolvedCreateSceneId, workspacePageHref, type SettingsSection, type SuperAgentRouteMode, type WorkspacePage, type WorkspacePagePatch } from './workspacePageRouting';
 import { peekCachedGateway } from './gatewayClient';
@@ -74,22 +73,38 @@ import { isWorkspacePageOpen, resolveNavTrackingPage, resolveRouteArrival, route
 import { RouteViewport } from '../router/RouteViewport';
 import { OverlayLayer } from '../router/OverlayLayer';
 import { EntitlementModalHost } from './EntitlementModalHost';
-import { Magi2LaunchModal } from './Magi2LaunchModal';
 import { hasEntitlementModalListeners, openEntitlementModal, useCloudWebMode } from './entitlementModalBus';
 import { StudioRouterProvider } from '../router/createAppRouter';
 import { useWorkspaceBlocker } from '../router/useWorkspaceBlocker';
-import { preloadAllWorkspacePages, preloadStudioRoute } from '../router/lazyPages';
+import { LazyDesktopUpdatePrompt, LazyMobileEditorDesktopGuide, preloadAllWorkspacePages, preloadStudioRoute } from '../router/lazyPages';
 import { scheduleIdleRouteWarmup } from '../router/routePrefetch';
 
 import { WorkspaceChromeContext, useWorkspaceChrome, type WorkspaceChrome, type EditorGuard, type GuestSignInIntent, type WorkspaceSurfaceKey } from './WorkspaceChromeContext';
 export type { WorkspaceSurfaceKey } from './WorkspaceChromeContext';
+
+const LazyMagi2LaunchModal = lazyWithChunkReload(() =>
+  import('./Magi2LaunchModal').then(m => ({ default: m.Magi2LaunchModal })),
+);
+
+class OptionalModalErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    return this.state.hasError ? null : this.props.children;
+  }
+}
 
 export function preloadWorkspaceSurface(surface: WorkspaceSurfaceKey): void {
   preloadStudioRoute(surface === 'scenarios' ? 'workflows' : surface);
 }
 
 export async function preloadAllWorkspaceSurfaces(): Promise<void> {
-  await preloadAllWorkspacePages();
+  await Promise.all([preloadAllWorkspacePages(), preloadSidebarFlyoutMenus()]);
 }
 
 export { useWorkspaceChrome, useOptionalWorkspaceChrome, type EditorGuard } from './WorkspaceChromeContext';
@@ -937,9 +952,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         }
       });
     } else if (action === 'report-issue') {
-      void openExternalUrl(`${GITHUB_REPOSITORY}/issues`);
-    } else if (action === 'join-community-feishu') {
-      void openExternalUrl(feishu.href);
+      void openExternalUrl(`${GITHUB_REPOSITORY}/issues/new/choose`);
     } else if (action === 'join-community-discord') {
       void openExternalUrl(discord.href);
     } else if (action === 'reload-app') {
@@ -1002,6 +1015,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     if (navSettings === 'brand-kit') return t('Library');
     if (navSettings) return t('Settings');
     if (navPage.assets && !navSettings && !navTemplatesPage) return t('Library');
+    if (navPage.modelHub) return t('Model Hub');
+    if (navPage.modelOverview) return t('Models');
     if (navCurrentPage === 'explore') return t('Explore');
     if (navCurrentPage === 'mcp') return 'MCP';
     if (navPage.scenario || navPage.scenarioHub) return t('Workflows');
@@ -1019,11 +1034,14 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     }
     return undefined;
   })();
-  const showTopHeader = !hostChrome && (!appSidebarOpen || narrow);
+  const isAgentOwnedHeader = navPage.superAgent && !navPage.settings && !navTemplatesPage;
+  const isEditorSurface = navEditorActive || (!navSettings && !navTemplatesPage && Boolean(navPage.designScene));
+  const showTopHeader = !hostChrome && (!appSidebarOpen || narrow || (!isAgentOwnedHeader && !isEditorSurface));
 
   const appNavProps: AppNavigationProps = {
     currentPage: navCurrentPage,
     activeChatId: navPage.superAgent ? navPage.superAgentChat : null,
+    activeGameId: !navTemplatesPage && !navSettings && navPage.specialty?.id === 'game' ? (navPage.gameId ?? null) : null,
     destination: navTemplatesPage ? null : navPage.studio,
     soundTab: navTemplatesPage ? null : navPage.soundTab ?? null,
     specialty: navPage.specialty,
@@ -1074,6 +1092,13 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     onNotify: (msg, tone = 'info') => navigationToast.showToast(msg, tone, 'feedback'),
   };
 
+  const magi2Suppressed = hostChrome || presentation.embedded || isMagi2ModalRouteSuppressed(page, !isWorkspacePageOpen(page, false));
+  const magi2SeenParam = typeof location !== 'undefined' && /[?&]od_bf_seen=/.test(location.search);
+  const [magi2Activated, setMagi2Activated] = useState(!magi2Suppressed || magi2SeenParam);
+  useEffect(() => {
+    if ((!magi2Suppressed || magi2SeenParam) && !magi2Activated) setMagi2Activated(true);
+  }, [magi2Suppressed, magi2SeenParam, magi2Activated]);
+
   return <AgentTasksProvider activeChatId={page.superAgent ? page.superAgentChat : null}>
     <WorkspaceChromeContext.Provider value={value}>
     {cloudWeb && <WorkspaceGoogleOneTap
@@ -1085,7 +1110,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
 
     <StudioToastViewport {...navigationToast} />
     <StudioConnectionToast reconnecting={reconnecting} />
-    <DesktopUpdatePrompt />
+    {isDesktopApp() && <Suspense fallback={null}><LazyDesktopUpdatePrompt /></Suspense>}
     {archives.manager}
     <Dialog.Root open={sidebarOpen && narrow && editorActive && !mobileEditorGate} onOpenChange={setSidebarOpen}>
     <div ref={applicationRef} className="om-application" data-embedded={presentation.embedded} data-host-chrome={hostChrome} data-has-bf-banner={bfBannerVisible || undefined} data-navigation-collapsed={navigationCollapsed}>
@@ -1097,7 +1122,11 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
             aria-hidden={!appSidebarOpen || undefined}
             inert={!appSidebarOpen || undefined}
           >
-            <AppSidebar {...appNavProps} onCollapse={() => updateAppSidebarOpen(false)} />
+            <AppSidebar
+              {...appNavProps}
+              showPricing={!showTopHeader && !isAgentOwnedHeader}
+              onCollapse={() => updateAppSidebarOpen(false)}
+            />
           </div>
         )}
         {!hostChrome && narrow && appSidebarOpen && (
@@ -1132,8 +1161,9 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
               <AppCollapsedTopBar
                 {...appNavProps}
                 sidebarCollapsed={!appSidebarOpen || narrow}
-                variant={exploreShowsHero && (!appSidebarOpen || narrow) ? 'overlay' : 'bar'}
-                overDarkHero={exploreShowsHero && (!appSidebarOpen || narrow)}
+                variant={exploreShowsHero ? 'overlay' : 'bar'}
+                overDarkHero={exploreShowsHero}
+                hidePricing={isAgentOwnedHeader}
                 onExpand={() => updateAppSidebarOpen(true)}
                 pageTitle={collapsedPageTitle}
               />
@@ -1156,11 +1186,11 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       </div>
       {mobileEditorGate && (
         <div className="om-explore-host">
-          <MobileEditorDesktopGuide
+          <Suspense fallback={null}><LazyMobileEditorDesktopGuide
             href={location.href}
             onExplore={openHome}
             onCopyFeedback={(feedbackMessage, tone) => navigationToast.showToast(feedbackMessage, tone, 'feedback')}
-          />
+          /></Suspense>
         </div>
       )}
       <RouteViewport
@@ -1217,7 +1247,13 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     </Dialog.Root>
     <OverlayLayer {...overlaySharedProps} placement="portal" />
     {cloudWeb ? <EntitlementModalHost /> : <MonetizationGateModal />}
-    <Magi2LaunchModal trackingPage={navTrackingPage} suppressed={hostChrome || presentation.embedded || isMagi2ModalRouteSuppressed(page, !isWorkspacePageOpen(page, false))} />
+    {magi2Activated && (
+      <OptionalModalErrorBoundary>
+        <Suspense fallback={null}>
+          <LazyMagi2LaunchModal trackingPage={navTrackingPage} suppressed={magi2Suppressed} />
+        </Suspense>
+      </OptionalModalErrorBoundary>
+    )}
   </WorkspaceChromeContext.Provider>
   </AgentTasksProvider>;
 }

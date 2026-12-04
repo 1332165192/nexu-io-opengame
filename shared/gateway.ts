@@ -1,4 +1,5 @@
 import type { LibraryGeneration } from './asset-library.ts';
+import type { ModelAudioKind } from './audio-kind.ts';
 import type { GenerationOptions } from './generation-options.ts';
 import { openDesignImageReferenceCap } from './opendesign-models.ts';
 import type {
@@ -16,6 +17,8 @@ export type ProviderId = string;
 export type Model = {
   id: string; provider: ProviderId; modelId: string; label: string; modality: Modality;
   source: 'builtin' | 'live' | 'custom'; mode: string;
+  /** Provider-published audio domain (`speech` | `music` | `sfx`) when known from catalog metadata. */
+  audioKind?: ModelAudioKind;
   defaults?: Record<string, unknown>; description?: string;
   /** Provider-published routing tags (e.g. `fast`, `budget`, `high_quality`, `multi_reference`, `1080p`, `long_duration`). */
   recommendedCapabilities?: string[];
@@ -92,7 +95,7 @@ export type GenerationJob = { id: string; projectId?: string; library?: LibraryG
   /** Original account image transfer; signed URLs and credentials are never persisted. */
   download?: { assetId: string; receivedBytes: number; totalBytes: number };
   createdAt: number; updatedAt: number; startedAt?: number; workerPid?: number;
-  phase: string; error?: string; errorCode?: string; remoteId?: string; assets: GeneratedAsset[];
+  phase: string; error?: string; errorCode?: string; retryable?: boolean; remoteId?: string; assets: GeneratedAsset[];
   /** Internal telemetry metadata; never contains credentials, prompts or user content. */
   attemptKind?: 'initial' | 'resume' | 'retry_save';
   telemetryRequestId?: string;
@@ -144,6 +147,7 @@ export function resumableJob(job: GenerationJob): boolean {
     && typeof job.remoteId === 'string' && /^[a-zA-Z0-9_-]{1,180}$/.test(job.remoteId)
     && job.state === 'failed' && !job.savePending && !job.remoteTerminal
     && !confirmedRemoteTerminal(job)
+    && job.retryable !== false
     && !legacyRemoteTerminal(job);
 }
 function confirmedRemoteTerminal(job: GenerationJob): boolean {

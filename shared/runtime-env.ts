@@ -59,6 +59,10 @@ export const ENV = {
   prismCacheDir: 'APP_PRISM_CACHE_DIR',
   prismBundleIndex: 'APP_PRISM_BUNDLE_INDEX',
   externalFeedUrl: 'APP_EXTERNAL_FEED_URL',
+  marketTrendsUrl: 'APP_MARKET_TRENDS_URL',
+  trendBoardUrl: 'APP_TREND_BOARD_URL',
+  feedsOffline: 'APP_FEEDS_OFFLINE',
+  communityFeedUrl: 'APP_COMMUNITY_FEED_URL',
   prismInternalOrigin: 'APP_PRISM_INTERNAL_ORIGIN',
 
   // OpenGame's game Skills package in Prism, given to new cloud Agent sessions

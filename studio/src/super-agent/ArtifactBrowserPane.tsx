@@ -2,6 +2,7 @@ import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { assetMediaUrl } from '../../../shared/asset-library';
+import { ensureActiveLocaleNamespaces } from '../i18n/messages';
 import { ModelAssetPreview } from '../motion/ModelAssetPreview';
 import { ModelCatalogView, type CatalogDimension } from './ModelCatalogView';
 import { GameAssetPreview } from '../motion/gameAssetPreview';
@@ -30,6 +31,7 @@ import {
   formatAttachmentBytes,
   isPlayableAdArtifact,
   safeBrowserTabId,
+  type SuperAgentActionCard,
   type SuperAgentArtifact,
   type SuperAgentArtifactKind,
   type SuperAgentResourceAttachment,
@@ -84,10 +86,12 @@ import {
 import { getExternalPlayableGameById, isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
 import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
-import { reportGameAction, reportGameClick, reportGameDetailShown } from '../motion/game/gameTracking';
+import { reportGameAction, reportGameClick, reportGameDetailShown, type LeaderboardOrigin } from '../motion/game/gameTracking';
 import { GameBuildWaitStage } from './GameBuildWait';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { getMotionSignedIn } from '../motion/trackingContext';
+import { GameRemixHost, type GameRemixOverrides } from './GameRemixHost';
+import { readRemixSpec } from '../motion/game/gameSkins';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
 import { GAME_EDIT_STEPS, type GameEditProgress, isMultiplayerGameArtifact, isPlayableGameCopy } from '../motion/game/gameSuperAgent';
 import { diagnosticsActive, recordBrowserDiagnostic } from '../motion/diagnostics';
@@ -105,6 +109,9 @@ import { fileAttachmentIcon, resourceIcon } from './ResourcePickerDialog';
 import { GamePublishPanel } from './gamePublish/GamePublishPanel';
 import { buildGamePublishOpenInput, isTrialGameArtifact, resolveGameCloudTarget, resolvePublishableGameId, resolvePublishCoverUrl } from './gamePublish/gamePublishEntry';
 import { gamePublishActions, useGamePublishSession } from './gamePublish/gamePublishStore';
+import { GameTuningDrawer } from './GameTuningDrawer';
+import { gameTuningActions, useGameTuningSession } from './gameTuningStore';
+import { SlidersHorizontal } from '../icons/RemixIcons';
 import { GameStudioTopbar, type GameStudioTabId } from './GameStudioTopbar';
 import {
   captureSuperAgentPreviewSnapshot,
@@ -136,7 +143,10 @@ const CodeViewer = preloadableLazyWithChunkReload(() =>
   import('../design/CodeViewer').then(m => ({ default: m.CodeViewer })),
 );
 const EmbeddedDesignProjectEditor = preloadableLazyWithChunkReload(() =>
-  import('../design/DesignProjectEditor').then(m => ({ default: m.DesignProjectEditor })),
+  Promise.all([
+    import('../design/DesignProjectEditor'),
+    ensureActiveLocaleNamespaces(['design']).catch(() => {}),
+  ]).then(([m]) => ({ default: m.DesignProjectEditor })),
 );
 const WebBrowser = lazyWithChunkReload(() =>
   import('../motion/WebBrowser').then(m => ({ default: m.WebBrowser })),
@@ -287,11 +297,12 @@ function useInspectableCodeFiles({
   revisionKey: string;
   requestedFile?: { path: string; seq: number } | null;
   loadErrorFallback: string;
-  loadFiles: () => Promise<{ preferred: string; files: string[] }>;
+  loadFiles: () => Promise<{ preferred: string; files: string[]; totalFiles?: number }>;
   readFile: (path: string) => Promise<string>;
 }) {
   const { t } = useI18n();
   const [files, setFiles] = useState<string[]>([]);
+  const [totalFiles, setTotalFiles] = useState<number | undefined>(undefined);
   const [selectedFile, setSelectedFile] = useState<string>(defaultPath);
   const [fileContent, setFileContent] = useState<string>('');
   const [loadingCode, setLoadingCode] = useState(false);
@@ -311,9 +322,10 @@ function useInspectableCodeFiles({
     setLoadingCode(true);
     setCodeError(null);
     void loadFilesRef.current()
-      .then(({ preferred, files: nextFiles }) => {
+      .then(({ preferred, files: nextFiles, totalFiles: nextTotal }) => {
         if (cancelled) return;
         setFiles(nextFiles);
+        setTotalFiles(typeof nextTotal === 'number' ? nextTotal : undefined);
         const requestedMatch = matchRequestedCodeFile(nextFiles, requestedRef.current);
         const resolved = requestedMatch
           ?? (nextFiles.includes(selectedRef.current) ? selectedRef.current : preferred);
@@ -362,7 +374,7 @@ function useInspectableCodeFiles({
     };
   }, [enabled, sourceKey, selectedFile, revisionKey, t]);
 
-  return { files, selectedFile, setSelectedFile, fileContent, loadingCode, codeError };
+  return { files, totalFiles, selectedFile, setSelectedFile, fileContent, loadingCode, codeError };
 }
 
 type CodeFileMeta = {
@@ -435,6 +447,7 @@ function ProjectPreviewCodeView({
   mode,
   viewport,
   files,
+  totalFiles,
   selectedFile,
   onSelectFile,
   fileContent,
@@ -463,6 +476,7 @@ function ProjectPreviewCodeView({
   mode: 'preview' | 'code';
   viewport: DesignViewportId;
   files: string[];
+  totalFiles?: number;
   selectedFile: string;
   onSelectFile: (path: string) => void;
   fileContent: string;
@@ -599,8 +613,16 @@ function ProjectPreviewCodeView({
         {sidebarOpen && (
           <aside className="om-sa-code-sidebar" role="tablist" aria-label={t('Project files')}>
             <div className="om-sa-code-sidebar-head">
-              <span>{t('Files')}</span>
-              <small>{files.length}</small>
+              <span>{t('Code files')}</span>
+              <small
+                title={
+                  totalFiles && totalFiles > files.length
+                    ? t('{shown} code files of {total} project files', { shown: files.length, total: totalFiles })
+                    : undefined
+                }
+              >
+                {totalFiles && totalFiles > files.length ? `${files.length}/${totalFiles}` : files.length}
+              </small>
             </div>
             {grouped.rootFiles.map(filePath => {
               const meta = codeFileMeta(filePath);
@@ -1181,6 +1203,7 @@ export interface GameFeedPaneBridge {
   onPreviousGame: () => void;
   onSurpriseMe: () => void;
   onGameUpdated?: (game: GameCard) => void;
+  leaderboardOrigin?: LeaderboardOrigin | null;
 }
 
 function matchCurrentFeedGame(artifact: SuperAgentArtifact, game?: GameCard | null) {
@@ -1198,6 +1221,7 @@ type GameArtifactMeta = {
   shareStats?: GameCard['shareStats'];
   status?: GameCard['status'];
   createdAt?: string;
+  updatedAt?: string;
   coverUrl?: string;
 };
 
@@ -1385,6 +1409,7 @@ function GameProjectArtifactView({
         shareStats: instantMeta.shareStats,
         status: instantMeta.status,
         createdAt: instantMeta.createdAt,
+        updatedAt: instantMeta.updatedAt,
         coverUrl: resolvePublishCoverUrl(instantMeta),
       });
     }
@@ -1405,6 +1430,7 @@ function GameProjectArtifactView({
           shareStats: found?.shareStats,
           status: found?.status,
           createdAt: found?.createdAt,
+          updatedAt: found?.updatedAt,
           coverUrl: resolvePublishCoverUrl(found),
         });
       })
@@ -1572,6 +1598,10 @@ function GameProjectArtifactView({
 
   const effectiveMode: 'preview' | 'code' = !isTrial && projectId && mode === 'code' ? 'code' : 'preview';
   const canUsePreviewBridge = !isTrial && Boolean(projectId) && !bundledBlobUrl;
+  const canUseTuningBridge = Boolean(projectId) && !isExternalGame && !bundledBlobUrl;
+  const handleBridgeConsoleEntry = useCallback((entry: BrowserConsoleEntry) => {
+    if (canUsePreviewBridge) onConsoleEntry(entry);
+  }, [canUsePreviewBridge, onConsoleEntry]);
   const bridge = useIframePreviewBridge({
     artifactId: artifact.id,
     reloadKey,
@@ -1580,7 +1610,7 @@ function GameProjectArtifactView({
     rawPreviewPath: previewUrl,
     chatId,
     pageTitle: artifact.title,
-    onConsoleEntry,
+    onConsoleEntry: handleBridgeConsoleEntry,
     captureRef,
   });
 
@@ -1596,12 +1626,13 @@ function GameProjectArtifactView({
       const res = await fetch(apiUrl(`games/${encodeURIComponent(projectId)}/files`) + query);
       if (!res.ok) throw new Error(t('Could not load game files'));
       const data = (await res.json()) as { files?: Array<{ path: string; bytes?: number }> };
-      const codeFiles = (data.files ?? []).map(item => item.path).filter(isInspectableGameFile);
+      const allFiles = data.files ?? [];
+      const codeFiles = allFiles.map(item => item.path).filter(isInspectableGameFile);
       const preferred =
         ['index.html', 'game.js', 'main.js', 'logic.js'].find(candidate => codeFiles.includes(candidate))
         ?? codeFiles[0]
         ?? '';
-      return { preferred, files: codeFiles };
+      return { preferred, files: codeFiles, totalFiles: allFiles.length };
     },
     readFile: async filePath => {
       const encoded = filePath.split('/').map(encodeURIComponent).join('/');
@@ -1743,6 +1774,16 @@ function GameProjectArtifactView({
         transitionDirection={feed.transitionDirection}
         cycledNotice={feed.cycledNotice}
         iframeRef={bridge.iframeRef}
+        bridgeToken={canUseTuningBridge ? bridge.bridgeToken : undefined}
+        onActiveFrameLoad={() => {
+          if (!canUseTuningBridge) return;
+          try {
+            bridge.iframeRef.current?.contentWindow?.postMessage(
+              { type: 'om:tuning-probe', token: bridge.bridgeToken },
+              '*',
+            );
+          } catch { /* ignore detached frame */ }
+        }}
         canRemix={Boolean(canRemixFeed) && !isExternalEmbedRemixBlocked(game.id)}
         reloadKey={reloadKey}
         useWarmFramePool
@@ -1755,7 +1796,14 @@ function GameProjectArtifactView({
         onNext={feed.onNextGame}
         onReplay={onReloadPreview}
         onRemix={onFeedRemix ? (area => {
-          reportGameClick(area === 'game_news' ? 'game_news' : 'game_detail', 'remix_game', game);
+          reportGameClick(
+            area === 'game_news' ? 'game_news' : 'game_detail',
+            'remix_game',
+            game,
+            gameFeed?.leaderboardOrigin
+              ? { leaderboard_id: gameFeed.leaderboardOrigin.id, leaderboard_data: gameFeed.leaderboardOrigin.data }
+              : {},
+          );
           onFeedRemix();
         }) : undefined}
         onShare={onFeedShare}
@@ -1873,7 +1921,7 @@ function GameProjectArtifactView({
     <ProjectPreviewCodeView
       frameKey={frameKey}
       title={artifact.title}
-      previewUrl={awaitingTrialPreview ? '' : canUsePreviewBridge ? (bridge.bridgedPreviewUrl || previewUrl) : previewUrl}
+      previewUrl={awaitingTrialPreview ? '' : canUseTuningBridge ? (bridge.bridgedPreviewUrl || previewUrl) : previewUrl}
       sandbox={
         isExternalGame
           ? 'allow-scripts allow-same-origin allow-pointer-lock allow-popups'
@@ -1883,6 +1931,7 @@ function GameProjectArtifactView({
       mode={effectiveMode}
       viewport={viewport}
       files={code.files}
+      totalFiles={code.totalFiles}
       selectedFile={code.selectedFile}
       onSelectFile={code.setSelectedFile}
       fileContent={code.fileContent}
@@ -1911,7 +1960,15 @@ function GameProjectArtifactView({
         } catch { /* cross-origin iframe relies on stage pointer/blur tracking */ }
         if (resolvedFeedGame) handleReportedPlayOutcome(resolvedFeedGame, 'success');
         if (canUsePreviewBridge) bridge.syncPickMode();
-        if (!isExternalGame) syncAudioState();
+        if (!isExternalGame) {
+          syncAudioState();
+          try {
+            bridge.iframeRef.current?.contentWindow?.postMessage(
+              { type: 'om:tuning-probe', token: bridge.bridgeToken },
+              '*',
+            );
+          } catch { /* ignore detached frame */ }
+        }
         if (pendingFrameFocusRef.current) {
           pendingFrameFocusRef.current = false;
           focusGameFrame();
@@ -2195,15 +2252,23 @@ function WorkspaceFileArtifactView({
     setMdViewMode('preview');
   }, [relPath, artifact.rootKey]);
 
+  const isDirectDownloadArtifact = Boolean(artifact.downloadUrl && !artifact.rootKey);
+
   useEffect(() => {
     let cancelled = false;
+    if (isDirectDownloadArtifact) {
+      setData(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     setCopied(false);
 
     readSuperAgentFileContent({
       chatId,
-      workingDir,
+      workingDir: chatId ? undefined : workingDir,
       rootKey: artifact.rootKey,
       path: relPath,
       uploadId,
@@ -2226,7 +2291,7 @@ function WorkspaceFileArtifactView({
     return () => {
       cancelled = true;
     };
-  }, [chatId, workingDir, artifact.rootKey, relPath, uploadId, reloadKey, retryCount, t]);
+  }, [chatId, workingDir, artifact.rootKey, relPath, uploadId, reloadKey, retryCount, t, isDirectDownloadArtifact]);
 
   const meta = useMemo(() => codeFileMeta(data?.path || relPath), [data?.path, relPath]);
   const isMarkdown = /\.(?:md|markdown|mdx)$/i.test(data?.path || relPath) || data?.mimeType === 'text/markdown';
@@ -2240,6 +2305,8 @@ function WorkspaceFileArtifactView({
     ? data!.previewUrl : undefined;
   const documentRootKey = previewUrl && isFileContentPreview
     ? new URL(previewUrl, location.origin).searchParams.get('rootKey') ?? artifact.rootKey : undefined;
+  const documentRootId = previewUrl?.startsWith(`${SUPER_AGENT_API}/file-content?`)
+    ? new URL(previewUrl, location.origin).searchParams.get('rootId') ?? undefined : undefined;
   const resolveFileUrl = useCallback((path: string) => {
     if (!previewUrl || !isFileContentPreview) return null;
     if (!path || /[:?#%\\\x00-\x1f]/.test(path) || path.split('/').some(part => !part || part === '..' || part === '.')) return null;
@@ -2371,7 +2438,7 @@ function WorkspaceFileArtifactView({
           </div>
         ) : isMarkdown && !data?.binary && data?.content !== undefined && mdViewMode === 'preview' ? (
           <div className="om-sa-markdown-doc">
-            <PreviewLinkContext.Provider value={{ chatId, workingDir, rootKey: documentRootKey,
+            <PreviewLinkContext.Provider value={{ chatId, rootId: documentRootId, rootKey: documentRootKey,
               resolvePath: path => resolveRelativeDocPath(data.path, path), onNotify }}>
             <SimpleMarkdown
               content={data.content}
@@ -2560,11 +2627,13 @@ export function ArtifactBrowserPane({
   onClosePane,
   onAttachArtifact,
   onUseGameInAgent,
+  onSendGamePrompt,
   pendingDeployArtifactId,
   onConsumeDeployRequest,
   pendingCodeFile,
   onConsumePendingCodeFile,
   onOpenAccountSettings,
+  onOpenActionCardSettings,
   onAttachBrowserAnnotation,
   onNotify,
   onOpenInDesignStudio,
@@ -2602,12 +2671,15 @@ export function ArtifactBrowserPane({
   onToggleExpand: () => void;
   onClosePane: () => void;
   onAttachArtifact: (artifact: SuperAgentArtifact) => void;
-  onUseGameInAgent?: (artifact: SuperAgentArtifact, templatePublicationId?: string) => void;
+  onSendGamePrompt?: (artifact: SuperAgentArtifact, prompt: string) => Promise<boolean>;
+  onUseGameInAgent?: (artifact: SuperAgentArtifact, templatePublicationId?: string, overrides?: GameRemixOverrides) => void | Promise<GameCard | null | void>;
   pendingDeployArtifactId?: string | null;
   onConsumeDeployRequest?: () => void;
   pendingCodeFile?: { artifactId: string; filePath: string; seq: number } | null;
   onConsumePendingCodeFile?: () => void;
   onOpenAccountSettings?: () => void;
+  /** Opens the settings a Super Agent account card points at (account or Model providers). */
+  onOpenActionCardSettings?: (card: SuperAgentActionCard, target: 'account' | 'api_key') => void;
   onAttachBrowserAnnotation?: (attachment: SuperAgentResourceAttachment, sendImmediately?: boolean) => void;
   onNotify?: (message: string, tone?: 'info' | 'error') => void;
   onOpenInDesignStudio: (projectId: string) => void;
@@ -2744,6 +2816,7 @@ export function ArtifactBrowserPane({
   const publishGameId = resolvePublishableGameId(activeArtifact, gameMeta?.source);
   const publishSession = useGamePublishSession(publishGameId ? activeArtifact?.id : null);
   const publishPanelOpen = Boolean(publishGameId && publishSession?.open);
+  const tuningSession = useGameTuningSession(activeGameProjectId);
 
   const webState = activeArtifact?.kind === 'web' && webStateEntry?.artifactId === activeArtifact.id
     ? webStateEntry.state
@@ -2952,7 +3025,10 @@ export function ArtifactBrowserPane({
     ?? (gameFeed?.currentGame?.id === activeGameProjectId ? gameFeed?.currentGame?.templatePublicationId : undefined)
     ?? gameMeta?.game?.templatePublicationId;
   const toolbarGameAction = isGameTrial && !isMultiplayerGame && !isPlayOnlyExternalGame && onUseGameInAgent
-    ? (trialPin ? (artifact: SuperAgentArtifact) => onUseGameInAgent(artifact, trialPin) : onUseGameInAgent) : undefined;
+    ? (artifact: SuperAgentArtifact, overrides?: GameRemixOverrides) => overrides
+      ? onUseGameInAgent(artifact, trialPin, overrides)
+      : trialPin ? onUseGameInAgent(artifact, trialPin) : onUseGameInAgent(artifact)
+    : undefined;
 
   const webColorScheme: BrowserColorScheme = webState?.colorScheme ?? 'auto';
   const webZoom = webState?.zoom ?? 1;
@@ -3735,7 +3811,13 @@ export function ArtifactBrowserPane({
         className="motion-icon-button om-sa-console-toggle-btn"
         data-active={consoleOpen || undefined}
         aria-label={t('Open console')}
-        onClick={() => setConsoleOpen(v => !v)}
+        onClick={() => {
+          setConsoleOpen(v => {
+            const next = !v;
+            if (next && activeGameProjectId) gameTuningActions.setDrawerOpen(activeGameProjectId, false);
+            return next;
+          });
+        }}
       >
         <RemixIcon name="terminal-box-fill" size={15} />
         {webErrorCount > 0 && (
@@ -3745,7 +3827,11 @@ export function ArtifactBrowserPane({
     </Tooltip>
   ) : null;
 
-  const remixButtonNode = !hasTrialActionRail && toolbarGameAction && activeArtifact ? (
+  // A template with prebuilt looks keeps one remix button: the panel's, which carries the chosen look and numbers.
+  const trialCard = [gameMeta?.game, gameFeed?.currentGame, cloud ? undefined : bundledMatch].find(card =>
+    card?.id === activeGameProjectId && (!trialPin || card?.templatePublicationId === trialPin));
+  const remixPanelOwnsRemix = isGameTrial && Boolean(readRemixSpec(trialCard));
+  const remixButtonNode = !hasTrialActionRail && toolbarGameAction && activeArtifact && !remixPanelOwnsRemix ? (
     <Tooltip label={t('Remix')}>
       <Button
         variant="plain"
@@ -3851,6 +3937,7 @@ export function ArtifactBrowserPane({
     source: gameMeta?.source,
     status: gameMeta?.status,
     createdAt: gameMeta?.createdAt,
+    updatedAt: gameMeta?.updatedAt,
     chatRunning: Boolean(chatRunning),
     alreadyShared: liveSharePlays !== undefined,
     shareAvailable: !isGameTrial && viewMode === 'preview' && !publishPanelOpen
@@ -3861,6 +3948,40 @@ export function ArtifactBrowserPane({
     <GameShareGuide gameId={activeArtifact?.kind === 'game-project' ? activeGameProjectId ?? null : null} eligible={shareGuideEligible}>
       {sharePopoverCore}
     </GameShareGuide>
+  ) : null;
+
+  const tuningAvailable = Boolean(
+    !showNewTab
+    && activeArtifact?.kind === 'game-project'
+    && activeGameProjectId
+    && viewMode === 'preview'
+    && !communityMatch?.external
+    && tuningSession?.state?.available,
+  );
+  const tuningDrawerOpen = Boolean(tuningAvailable && !publishPanelOpen && tuningSession?.drawerOpen);
+
+  const tuningTriggerNode = tuningAvailable && activeGameProjectId ? (
+    <Tooltip label={t('All tuning parameters')}>
+      <Button
+        variant="plain"
+        type="button"
+        className="om-sa-tune-trigger"
+        data-active={tuningDrawerOpen || undefined}
+        aria-label={t('All tuning parameters')}
+        aria-pressed={tuningDrawerOpen}
+        onClick={() => {
+          if (publishPanelOpen && activeArtifact) gamePublishActions.close(activeArtifact.id);
+          if (!tuningDrawerOpen) setConsoleOpen(false);
+          gameTuningActions.toggleDrawer(activeGameProjectId);
+        }}
+      >
+        {(tuningSession?.state?.dirtyCount ?? 0) > 0 && (
+          <span className="om-sa-tune-dirty-dot" aria-hidden="true" />
+        )}
+        <SlidersHorizontal size={14} />
+        {!compactToolbar && <span>{t('Tuning')}</span>}
+      </Button>
+    </Tooltip>
   ) : null;
 
   const publishTriggerNode = !showNewTab && activeArtifact?.kind === 'game-project' && publishGameId ? (
@@ -4475,7 +4596,12 @@ export function ArtifactBrowserPane({
           annotateNode={annotateButtonNode}
           screenshotNode={screenshotButtonNode}
           consoleNode={consoleButtonNode}
-          extraToolsNode={motionToolsNode}
+          extraToolsNode={tuningTriggerNode || motionToolsNode ? (
+            <>
+              {tuningTriggerNode}
+              {motionToolsNode}
+            </>
+          ) : null}
           gameBuildStatusNode={gameBuildStatusNode}
           browserMenuNode={hasTrialActionRail ? null : browserMenuPopoverNode}
           remixNode={remixButtonNode}
@@ -4831,6 +4957,7 @@ export function ArtifactBrowserPane({
               )}
 
               {gameBuildStatusNode}
+              {tuningTriggerNode}
               {motionToolsNode}
 
               {sharePopoverNode && (hasModeSwitch || showViewportMenu || Boolean(remixButtonNode) || (activeArtifact?.kind === 'motion-project' && Boolean(activeArtifact.projectId))) && (
@@ -4851,6 +4978,7 @@ export function ArtifactBrowserPane({
         data-console={consoleOpen && supportsAnnotate ? 'true' : undefined}
         data-publish-open={publishPanelOpen || undefined}
         data-publish-studio={isGameStudio && publishPanelOpen ? 'true' : undefined}
+        data-tuning-open={tuningDrawerOpen || undefined}
       >
         <div className="om-sa-viewer-stage-body">
           {pendingWebUrl && (showNewTab || !activeArtifact) ? (
@@ -5154,6 +5282,24 @@ export function ArtifactBrowserPane({
             onOpenFilePath={onOpenFilePath}
           />
         ) : activeArtifact.kind === 'game-project' && (activeArtifact.projectId || activeArtifact.url) ? (
+          <GameRemixHost
+            artifact={activeArtifact}
+            isTrial={isGameTrial}
+            previewing={isGameTrial || viewMode === 'preview'}
+            annotating={supportsAnnotate && annotateActive}
+            templateGame={isGameTrial ? trialCard ?? undefined : undefined}
+            templateCatalog={bundledGames}
+            orientation={gameMeta?.orientation ?? bundledMatch?.orientation}
+            canRemix={Boolean(toolbarGameAction)}
+            reloadKey={reloadKey}
+            feedRail={hasTrialActionRail}
+            audio={{ muted: gameAudioMuted, volume: gameAudioVolume }}
+            onMakeMine={toolbarGameAction ? overrides => toolbarGameAction(activeArtifact, overrides) : undefined}
+            onSendPrompt={onSendGamePrompt ? prompt => onSendGamePrompt(activeArtifact, prompt) : undefined}
+            onShare={() => viewerRef.current?.querySelector<HTMLButtonElement>('.om-sa-share-trigger')?.click()}
+            onSignIn={onOpenAccountSettings}
+            onOpenCardSettings={onOpenActionCardSettings}
+          >
           <GameProjectArtifactView
             artifact={activeArtifact}
             bundledMatch={bundledMatch}
@@ -5208,6 +5354,7 @@ export function ArtifactBrowserPane({
             audioVolume={gameAudioVolume}
             onChangeAudioPref={applyGameAudioPref}
           />
+          </GameRemixHost>
         ) : activeArtifact.kind === 'web' && activeArtifact.url ? (
           (() => {
             const activeWebChatId = localPreviewArtifactIds?.has(activeArtifact.id) ? null : chatId;
@@ -5273,6 +5420,13 @@ export function ArtifactBrowserPane({
           </div>
         )}
         </div>
+        {tuningDrawerOpen && activeGameProjectId && (
+          <GameTuningDrawer
+            gameId={activeGameProjectId}
+            onClose={() => gameTuningActions.setDrawerOpen(activeGameProjectId, false)}
+            onNotify={onNotify}
+          />
+        )}
         {publishPanelOpen && publishGameId && activeArtifact && (
           <GamePublishPanel
             artifactId={activeArtifact.id}
@@ -5284,7 +5438,7 @@ export function ArtifactBrowserPane({
             onNotify={onNotify}
           />
         )}
-        {consoleOpen && supportsAnnotate && !publishPanelOpen && (
+        {consoleOpen && supportsAnnotate && !publishPanelOpen && !tuningDrawerOpen && (
           <PreviewConsoleDrawer
             entries={consoleEntries}
             errorCount={webErrorCount}

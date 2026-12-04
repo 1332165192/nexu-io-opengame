@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setPrivateSwrIdentity } from '../motion/swrCache';
 import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
-import { finishedBuildPhase, readBuildWait, updateBuildWait, writeBuildWait } from './buildWaitStore';
+import { buildWaitTitleFrom, finishedBuildPhase, readBuildWait, updateBuildWait, writeBuildWait } from './buildWaitStore';
 
 const base = { chatId: 'chat-1', artifactId: 'game:g1', title: 'Fruit Catch', startedAt: 1000, phase: 'building' as const, updatedAt: 0 };
 
@@ -68,5 +68,14 @@ describe('finishedBuildPhase', () => {
     expect(finishedBuildPhase('idle', { buildPhase: 'building' })).toBe('stopped');
     expect(finishedBuildPhase('idle', { buildPhase: 'playable_preview' })).toBe('ready');
     expect(finishedBuildPhase('idle', undefined)).toBe('ready');
+  });
+});
+
+describe('buildWaitTitleFrom', () => {
+  it('uses the artifact title the game preview shows, trimmed', () => {
+    expect(buildWaitTitleFrom({ title: '  Orchard Catch ' })).toBe('Orchard Catch');
+    expect(buildWaitTitleFrom({ title: '   ' })).toBeNull();
+    expect(buildWaitTitleFrom({})).toBeNull();
+    expect(buildWaitTitleFrom(undefined)).toBeNull();
   });
 });

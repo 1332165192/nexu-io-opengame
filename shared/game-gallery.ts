@@ -36,7 +36,7 @@ export function templateGalleryCard(stored: GameCard, id: string, urls: Pick<Gam
     status, controls, i18n, tags, external, createdAt, updatedAt } = stored;
   if (i18n?.['pt-br']) i18n['pt-BR'] ??= i18n['pt-br'];
   return { id, title, description, genre, style, setting, multiplayer, maxPlayers, orientation, playableAd,
-    status, controls, i18n, tags, external, createdAt, updatedAt, ...urls,
+    status, controls, i18n, tags, external, createdAt, updatedAt, ...(stored.remix ? { remix: stored.remix } : {}), ...urls,
     source: 'template', templatePublicationId: publicationId, remixOf: stored.remixOf ?? null,
     plays: stored.plays ?? 0, likes: stored.likes ?? 0, dislikes: stored.dislikes ?? 0, reaction: 0, favorite: false };
 }

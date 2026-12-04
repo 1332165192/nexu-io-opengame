@@ -1,5 +1,5 @@
 import { Button } from 'open-design-ui/button';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { LibraryAsset } from '../../../shared/asset-library';
 import type { WorkspaceSearchProps } from './CloudWorkspaceSearch';
 import type { Modality } from '../../../shared/gateway';
@@ -11,11 +11,12 @@ import { escapeRegex } from '../utils/regex';
 import { assetRequest } from './assetClient';
 import { creationKinds } from './AssetCreationVisuals';
 import { mediaLabels, modelDestination, sceneDestination, studioIconTone, supportsScene } from './creativeStudios';
+import { newTrackingId, reportCommandPaletteSearch } from './pageTracking';
 import { motionSkills } from './skillCatalog';
 import { ModelAvatar } from './settingsPrimitives';
 import { useMediaCatalog } from './useMediaCatalog';
 import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
-import { useIsKnownCloudGuest } from '../utils/cloudRuntime';
+import { useCloudAccountEpoch, useIsKnownCloudGuest } from '../utils/cloudRuntime';
 import {
   gameApi,
   genreLabels,
@@ -45,24 +46,25 @@ function highlight(text: string, pattern: RegExp | null) {
 const assetPageSize = 24;
 function useAssetMatches(query: string, offset: number) {
   const cloudGuest = useIsKnownCloudGuest();
-  const [result, setResult] = useState<{ query: string; offset: number; assets?: LibraryAsset[]; nextOffset?: number | null }>();
+  const epoch = useCloudAccountEpoch();
+  const [result, setResult] = useState<{ epoch: number; query: string; offset: number; assets?: LibraryAsset[]; nextOffset?: number | null }>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!query) return;
     if (cloudGuest) {
-      setResult({ query, offset, assets: [], nextOffset: null });
+      setResult({ epoch, query, offset, assets: [], nextOffset: null });
       return;
     }
     let current = true;
     const timer = window.setTimeout(async () => {
       try {
         const page = await assetRequest<{ assets: LibraryAsset[]; nextOffset: number | null }>({ action: 'list', query, offset, limit: assetPageSize });
-        if (current) setResult({ query, offset, ...page });
-      } catch { if (current) setResult({ query, offset }); }
+        if (current) setResult({ epoch, query, offset, ...page });
+      } catch { if (current) setResult({ epoch, query, offset }); }
     }, 180);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [cloudGuest, query, offset, attempt]);
-  return { result: result?.query === query && result.offset === offset ? result : undefined, retry: () => { setResult(undefined); setAttempt(value => value + 1); } };
+  }, [cloudGuest, epoch, query, offset, attempt]);
+  return { result: result?.epoch === epoch && result.query === query && result.offset === offset ? result : undefined, retry: () => { setResult(undefined); setAttempt(value => value + 1); } };
 }
 
 function localizedGameSearchTitle(item: GameSearchTemplateItem, locale: string): string {
@@ -190,6 +192,18 @@ export default function WorkspaceSearchResults({ onSkill, onScene, onStudio, onA
   ];
   const choose = (action: () => void) => { onChoose?.(); action(); };
   const loading = query && ((!catalog.catalog && !catalog.failed) || !assets.result || (canSearchGames && !games.result));
+  const resultCount = groups.reduce((sum, [, rows]) => sum + rows.length, 0);
+  const settled = Boolean(query && !loading && !catalog.failed && assets.result?.assets && !games.result?.failed);
+  const lastSearch = useRef('');
+  useEffect(() => {
+    if (!query) lastSearch.current = '';
+    if (!settled || offset || lastSearch.current === query) return;
+    const timer = window.setTimeout(() => {
+      reportCommandPaletteSearch(newTrackingId(), query, resultCount, 'all');
+      lastSearch.current = query;
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [query, settled, resultCount, offset]);
   return <>
       <div className="om-search-shortcuts"><Button variant="plain" className="om-nav-item" onClick={() => choose(onLibrary)}>{searchIcon('folder-open-line', 'audio')}{t('Workspace assets')}</Button><Button variant="plain" className="om-nav-item" onClick={() => choose(onAccount)}>{searchIcon('user-3-line', 'agent')}{t('Account')}</Button></div>
       <div className="om-search-results">{groups.map(([title, rows]) => rows.length > 0 && <section key={title} aria-label={t(title)}><h2 className="om-eyebrow">{t(title)}</h2>

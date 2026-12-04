@@ -11,6 +11,7 @@ import { uuidForRequest } from '../gateway/request-uuid.ts';
 import { SuperAgentConversations } from '../gateway/super-agent.ts';
 import { cloudDataDir } from '../shared/cloud-data-dir.ts';
 import { fixture } from './fixtures.ts';
+import { transport } from './http.ts';
 
 type CreateCall = { requestId: string; title?: string; files: { path: string; body: Uint8Array | string }[] };
 
@@ -329,7 +330,18 @@ test('a conversation lists and opens its game files from Shelf, and the game API
   try {
     const games = gameProjectsFor(store.directory);
     const { game } = await games.create({ ...brief, requestId: 'og-first:files' });
-    const chat = { id: 'chat-1', artifacts: [{ id: `game:${game.id}`, kind: 'game-project', projectId: game.id }] } as never;
+    const service = new SuperAgentConversations(store);
+    const chat = await service.create({ initialArtifact: { kind: 'game-project', projectId: game.id, title: game.title } });
+    const request = transport(store);
+    const query = new URLSearchParams({ chatId: chat.id, query: 'main' });
+    const listing = await request(`/motion-api/super-agent/files?${query}`);
+    assert.equal(listing.status, 200);
+    const { items: found } = await listing.json();
+    assert.deepEqual(found.map((item: { filePath: string }) => item.filePath), ['src/main.js']);
+    const fileQuery = new URLSearchParams({ chatId: chat.id, rootKey: `game:${game.id}`, path: 'src/main.js', raw: '1' });
+    const response = await request(`/motion-api/super-agent/file-content?${fileQuery}`);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), source);
 
     const roots = await resolveBrowsableRoots(store.directory, chat);
     const gameRoot = roots.find(root => root.key === `game:${game.id}`);

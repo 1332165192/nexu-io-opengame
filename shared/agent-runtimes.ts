@@ -114,6 +114,7 @@ export type AgentRunDispatch = {
   reasoning?: string;
   threadId?: string;
   workingDir?: string;
+  repoRoot?: string;
   prompt: string;
   instructions: string;
   claudeInstructions?: string;
@@ -127,7 +128,8 @@ export type AgentRunEvent =
   | { type: 'reasoning.delta'; messageId?: string; delta: string }
   | { type: 'reasoning.complete'; messageId?: string; text: string; durationMs?: number }
   | { type: 'plan.update'; entries: SuperAgentPlanEntry[] }
-  | { type: 'usage.update'; usage: SuperAgentUsage }
+  | { type: 'usage.update'; usage: SuperAgentUsage; cumulative?: boolean }
+  | { type: 'context.compacted'; count?: number; itemId?: string }
   | { type: 'message.delta'; messageId?: string; delta: string; phase?: SuperAgentMessagePhase }
   | { type: 'message.complete'; messageId?: string; text: string; phase?: SuperAgentMessagePhase }
   | {
@@ -149,6 +151,7 @@ export type AgentRunEvent =
       ok: boolean;
       output?: unknown;
       summary?: string;
+      blockedEscalation?: boolean;
       category?: SuperAgentToolCategory;
       title?: string;
       command?: string;

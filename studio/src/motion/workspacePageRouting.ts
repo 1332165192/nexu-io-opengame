@@ -1,5 +1,5 @@
 import type { CapabilityDefinition } from '../../../shared/capability-registry';
-import { findTemplateCollection, type TemplateCollection } from './templateCollections';
+import { findTemplateCollection, type TemplateCollection } from './templateCollectionRoutes';
 import { skillCategories, type SkillCategory } from './skillCategories';
 import { isDesignScenario, type DesignScenarioId } from '../../../shared/design-project';
 import { isSuperAgentDesignModule, type SuperAgentDesignModuleId } from '../../../shared/super-agent';
@@ -8,8 +8,8 @@ import { workspacePageName, type ProviderSetupEntry } from '../../../shared/work
 import { isValidProjectId, parseProjectIdFromHash } from '../utils/projectRouting';
 import { mcpClients, type McpClient } from './mcpClients';
 import { exploreCommunities, findLandingScene, findMediaStudio, findTechniqueStudio, type ExploreCommunity, type TechniqueStudio, type StudioScene } from '../../../shared/studio-catalog';
-import { hasStudioHome, isStudioTechnique, sceneDestination, studioDestination, type StudioDestination } from './creativeStudios';
-import { findSoundTab, isExtendedSoundTab, type SoundTabId } from './soundTabs';
+import { hasStudioHome, isStudioTechnique, sceneDestination, studioDestination, type StudioDestination } from './studioDestinations';
+import { findSoundTab, isExtendedSoundTab, type SoundTabId } from './soundTabMeta';
 import type { ScenarioCategory, ScenarioId } from '../../../shared/scenarios';
 import {
   BLACK_FRIDAY_SKILL_IDS,
@@ -47,7 +47,7 @@ export function isUnsettledModelHubHref(search: string, hash = '', pathname = ''
 export const settingsSections = ['account', 'subscription', 'providers', 'models', 'local', 'general', 'appearance', 'privacy', 'about', 'help', 'mcp', 'brand-kit'] as const;
 export type SettingsSection = typeof settingsSections[number];
 export type ExploreFilters = { community: ExploreCommunity['id'] | null; medium: StudioScene['modality'] | null };
-export { findTemplateCollection, type TemplateCollection } from './templateCollections';
+export { findTemplateCollection, type TemplateCollection } from './templateCollectionRoutes';
 export const defaultDesignScene = 'prototype';
 export type DesignSceneTarget = DesignScenarioId | 'projects';
 export type ScenarioWorkspaceMode = 'studio' | 'manual' | 'agent';
@@ -172,7 +172,7 @@ export function readWorkspacePage(search: string, hash = '', pathname = '', capa
   const superAgentDesignModule: SuperAgentDesignModuleId | null =
     isSuperAgentDesignModule(rawSuperAgentDesignModule) ? rawSuperAgentDesignModule : null;
   const gameId = (specialty?.id === 'game' || (page === 'agent' && superAgentMode === 'game'))
-    ? query.get('game') || null
+    ? query.get('game') || query.get('id') || null
     : null;
   const gameTemplates = specialty?.id === 'game' && !gameId && query.get('view') === 'templates';
   // Hubs have no index page of their own: Explore lists them, so a bare or unknown hub URL lands there.
@@ -210,7 +210,11 @@ export function workspacePageHref(
   ).get('page');
   if (isSpaRoute) url.pathname = '/';
   if (current.templates || page.templates) url.searchParams.delete('industry');
+  // `community=real` is not an Explore community: it switches the game Community tab to recorded counts only, for
+  // checking, and has to survive navigation (for example the root page redirecting to the game page).
+  const realCommunityCounts = url.searchParams.get('community') === 'real';
   for (const key of ['page', 'home', 'section', 'templates', 'host', 'setup', 'provider', 'template', 'skill', 'skillCategory', 'kit', 'community', 'medium', 'collection', 'hub', 'designProject', 'cinemaTemplate', 'scenario', 'run', 'step', 'mode', 'category']) url.searchParams.delete(key);
+  if (realCommunityCounts) url.searchParams.set('community', 'real');
   if (current.settings === 'mcp' || page.settings === 'mcp') url.searchParams.delete('example');
   if (currentSearchPage === 'api') url.searchParams.delete('tool');
   if (current.creators || page.creators) { url.searchParams.delete('view'); url.searchParams.delete('creator'); }
@@ -284,6 +288,7 @@ export function workspacePageHref(
     || (page.superAgent && page.superAgentMode === 'game')
   ) {
     url.searchParams.delete('game');
+    url.searchParams.delete('id');
     if (url.searchParams.get('view') === 'templates') url.searchParams.delete('view');
   }
   const inSettings = Boolean(page.settings) && page.settings !== 'brand-kit' && (page.settings !== 'mcp' || page.mcpInSettings);

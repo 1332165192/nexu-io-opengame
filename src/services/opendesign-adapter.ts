@@ -10,6 +10,7 @@ import {
 import type { Modality, Model } from '../../shared/gateway.ts';
 import {
   generationOptions,
+  musicWireParameters,
   resolveGenerationParameters,
   validateGenerationOptions,
 } from '../../shared/generation-options.ts';
@@ -543,7 +544,7 @@ export class OpenDesignModelGateway implements PlatformModelGateway {
         endpoint = '/audio/music';
         payload = {
           model: input.modelId,
-          parameters: { ...resolved, prompt: input.prompt },
+          parameters: { ...musicWireParameters(resolved), prompt: input.prompt },
         };
       }
     } else if (input.modality === 'image') {

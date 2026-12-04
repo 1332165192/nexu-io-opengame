@@ -289,7 +289,7 @@ export async function checkRouting(): Promise<void> {
   const graph = collectStaticImportGraph(mainEntry);
 
   // Positive traversal controls so a broken resolver cannot silently pass negative assertions.
-  for (const expectedRel of ['motion/MotionApp.tsx', 'motion/WorkspaceFrame.tsx', 'router/RouteViewport.tsx']) {
+  for (const expectedRel of ['motion/MotionAppShell.tsx', 'motion/MotionApp.tsx', 'motion/WorkspaceFrame.tsx', 'router/RouteViewport.tsx']) {
     const fullPath = path.resolve(studioSrcDir, expectedRel);
     assert.ok(
       graph.files.has(fullPath),

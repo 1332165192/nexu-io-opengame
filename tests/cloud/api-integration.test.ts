@@ -1460,7 +1460,7 @@ describe('Cloud API Entrypoint — Health Probes', () => {
     };
     assert.equal(health.ok, true);
     assert.equal(health.mcp.protocol, 1);
-    assert.equal(health.mcp.tools.length, 22);
+    assert.equal(health.mcp.tools.length, 23);
 
     // Degrade Redis -> /api/health/ready must return 503 while /api/health/live stays 200.
     redisOk = false;
@@ -1885,7 +1885,7 @@ describe('Cloud API Entrypoint — End-to-End Product, Studio & Streamable HTTP 
       };
     };
 
-    // 4. tools/list must advertise all 22 registered domain openmotion_* tools
+    // 4. tools/list must advertise all 23 registered domain openmotion_* tools
     const listPayload = await callMcp(2, 'tools/list');
     const tools = (listPayload.result?.tools ?? []) as Array<{
       name: string;
@@ -1893,7 +1893,7 @@ describe('Cloud API Entrypoint — End-to-End Product, Studio & Streamable HTTP 
       inputSchema: { properties: { action?: { enum: string[] }; sourcePath?: unknown } };
     }>;
     assert.deepEqual(tools.map(tool => tool.name), cloudPhase1Tools(config.APP_PUBLIC_ORIGIN).map(tool => tool.name));
-    assert.equal(tools.length, 22);
+    assert.equal(tools.length, 23);
     const archiveTool = tools.find(tool => tool.name === 'openmotion_project_archive');
     assert.ok(archiveTool);
     assert.deepEqual(archiveTool.inputSchema.properties.action?.enum, ['export']);
@@ -2177,7 +2177,7 @@ describe('Cloud API Entrypoint — Models, Account, Catalog, Integration & P2 Ro
     };
     assert.equal(integration.transport?.type, 'streamable-http');
     assert.equal(integration.transport?.url, 'https://motion.example.test/mcp');
-    assert.equal(integration.tools?.length, 22);
+    assert.equal(integration.tools?.length, 23);
 
     const cfgRes = await app.request('/connect/config?host=codex');
     assert.equal(cfgRes.status, 200);
@@ -5705,6 +5705,34 @@ describe('Cloud game publication', () => {
     assert.equal((await json('/upload', 'POST', { appid, gameId: 'arcade', version: '2.0.0', desc: 'Release' })).version, '2.0.0');
     assert.deepEqual(await json('/credentials/' + appid, 'DELETE'), { appid, hasKey: false });
     assert.equal((await state()).hasKey, false);
+  });
+
+  it('authorizes reports, channel downloads and private playtest images against the same game', async t => {
+    const f = await setup(t);
+    const base = '/motion-api/games/arcade';
+    const diagnosticDir = path.resolve(f.root, '../../.diagnostics/playtests/arcade');
+    await mkdir(diagnosticDir, { recursive: true });
+    await writeFile(path.join(diagnosticDir, 'run-1.png'), 'private report');
+    await writeFile(path.join(f.root, 'index.html'), '<html><body>Frozen game</body></html>');
+    const channel = await f.request(base + '/export?format=taptap&report=1', { headers: f.headers });
+    assert.equal(channel.status, 200);
+    const report = await channel.json();
+    assert.equal(report.format, 'taptap');
+    assert.ok(report.passed && report.downloadUrl.includes(report.revision));
+    await writeFile(path.join(f.root, 'index.html'), 'new content');
+    const zip = await f.request(report.downloadUrl, { headers: f.headers });
+    const entries = readProjectZip(Buffer.from(await zip.arrayBuffer()));
+    assert.match([...entries.values()][0].toString(), /Frozen game/);
+    const audit = await f.request(base + '/compliance-audit?revision=' + report.revision, { headers: f.headers });
+    assert.equal(audit.status, 200);
+    assert.equal((await audit.json()).revision, report.revision);
+    const diagnostic = base + '/playtests/run-1.png';
+    assert.equal(await (await f.request(diagnostic, { headers: f.headers })).text(), 'private report');
+    const foreign = await f.session({ workspaceId: randomUUID(), userId: randomUUID() });
+    for (const url of [diagnostic, report.downloadUrl, base + '/compliance-audit']) {
+      assert.equal((await f.request(url, { headers: foreign })).status, 404);
+      assert.equal((await f.request(url)).status, 401);
+    }
   });
 
   for (const preview of [undefined, 'https://preview.games.test']) {

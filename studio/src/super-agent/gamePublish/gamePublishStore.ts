@@ -8,7 +8,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import type { AccountSummary } from '../../../../shared/provider-directory';
-import { buildPlatformPackage, buildPlayablePackage, buildTaptapPackage, gamePackageFetch, formatBytes, gameSlug, taptapFolderName, type GamePackageResult, type GamePackageTarget } from './gamePackage';
+import { buildHostedChannelPackage, buildPlatformPackage, buildPlayablePackage, buildTaptapPackage, gamePackageFetch, formatBytes, gameSlug, taptapFolderName, type GamePackageResult, type GamePackageTarget } from './gamePackage';
 import { buildTaptapStoreArt } from './taptapStoreArt';
 import { webPublishErrorKind } from '../../components/webPublishClient';
 import { gamePlayUrl, gamePublishPath, selectedGameRevision, taptapPublishInstructions } from '../../../../shared/taptap-publish';
@@ -89,6 +89,7 @@ export function wechatPortComplete(status: WechatPublishStatus | undefined, size
 }
 
 export interface GamePublishSession {
+  remakeRequestId?: string;
   artifactId: string;
   coverPath?: string;
   chatId: string | null;
@@ -403,10 +404,10 @@ export const gamePublishActions = {
     if (existing) {
       // A checkpoint result (steps still to go) stays; a final result goes back to the list.
       const view: GamePublishView = existing.view === 'result' && !stepInProgress(existing) ? 'list' : existing.view === 'list' && stepInProgress(existing) ? 'step' : existing.view;
-      const newPackageRevision = existing.platformId === 'taptap' && existing.revision !== revision;
+      const newPackageRevision = existing.revision !== revision;
       if (newPackageRevision) platformRuns.set(input.artifactId, (platformRuns.get(input.artifactId) ?? 0) + 1);
       update(input.artifactId, {
-        ...input, chatId: input.chatId ?? existing.chatId, artifact: input.artifact ?? existing.artifact, open: true, revision, link: input.link ?? existing.link,
+        ...input, ...(newPackageRevision || existing.gameId !== input.gameId ? { remakeRequestId: undefined } : {}), chatId: input.chatId ?? existing.chatId, artifact: input.artifact ?? existing.artifact, open: true, revision, link: input.link ?? existing.link,
         view: existing.platformId === 'wechat' && view !== 'list' ? 'step' : view,
         ...(newPackageRevision ? { package: undefined, status: WAITING } : {}),
       });
@@ -749,7 +750,19 @@ export const gamePublishActions = {
     try {
       const fetchFiles = gamePackageFetch(session.gameId, session.revision);
       let result: GamePackageResult;
-      if (manualTarget === 'taptap') {
+      if (getCachedCloudDisklessMode() && ['playable', 'douyin'].includes(target)) {
+        const params = new URLSearchParams({ format: target === 'douyin' ? 'douyin_minigame' : target });
+        if (session.revision) params.set('revision', session.revision);
+        if (session.orientation) params.set('orientation', session.orientation);
+        if (target === 'playable') {
+          const network = playableNetwork(session.network ?? session.picked);
+          if (!network) throw new Error('Unknown ad network');
+          params.set('network', network.id);
+          if (session.inputs['iOS App Store link']) params.set('ios', session.inputs['iOS App Store link']);
+          if (session.inputs['Google Play link']) params.set('android', session.inputs['Google Play link']);
+        }
+        result = await buildHostedChannelPackage(session.gameId, params);
+      } else if (manualTarget === 'taptap') {
         result = await buildTaptapPackage(session.gameId, slug, session.revision);
       } else if (target === 'playable') {
         result = await buildPlayablePackage(session.gameId, {
@@ -907,6 +920,55 @@ export const gamePublishActions = {
       newChat: !session.chatId,
       autoSend: true,
       ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
+    });
+  },
+  /** Trigger Clean-Room Original Remake (red) or surgical store compliance patch (yellow) in Super Agent. */
+  async requestComplianceUpgrade(
+    artifactId: string,
+    mode: 'template-risk' | 'needs-compliance',
+    options: { chinaStore?: boolean; reasons?: string[] } = {},
+  ) {
+    const session = sessions.get(artifactId);
+    if (!session) return;
+    const isTemplateRisk = mode === 'template-risk';
+    const chinaStore = Boolean(options.chinaStore);
+    const reasonText = options.reasons?.length ? ` Detected audit reasons: ${options.reasons.join(', ')}.` : '';
+    if (getCachedCloudDisklessMode() && isTemplateRisk) {
+      const requestId = session.remakeRequestId ?? crypto.randomUUID();
+      if (!session.remakeRequestId) update(artifactId, { remakeRequestId: requestId });
+      const { gameApi } = await import('../../motion/game/gameCatalog');
+      const { toGameArtifact } = await import('../../motion/game/gameSuperAgent');
+      const game = (await gameApi.remix(session.gameId, { cleanScaffold: true, requestId })).game;
+      if (sessions.get(artifactId)?.remakeRequestId !== requestId) return;
+      queueSuperAgentHandoff({
+        prompt: say('Upgrade “{title}” to a store-ready original remake', { title: session.gameTitle }) + reasonText,
+        initialArtifact: toGameArtifact(game, game.title), mode: 'game', newChat: true, autoSend: true,
+        attachments: [{ kind: 'game-project', id: game.id, title: game.title }],
+      });
+      return;
+    }
+    queueSuperAgentHandoff({
+      prompt: isTemplateRisk
+        ? say('Upgrade “{title}” to a store-ready original remake', { title: session.gameTitle })
+        : say('Add China store compliance elements to “{title}”', { title: session.gameTitle }),
+      hiddenInstructions: isTemplateRisk
+        ? [
+          `The user clicked "Upgrade to original" in the Publish panel for “${session.gameTitle}” (game ID ${session.gameId}).${reasonText}`,
+          'Read openmotion://workflow/game/remake.',
+          `NEVER overwrite or edit the existing project (${session.gameId}) in place: create a fresh detached clean project via openmotion_game_create, preserve any user-authored theme/balance edits and custom original assets, rebuild risky template/font/CDN/IP elements cleanly, and verify via server-side openmotion_game_compliance_audit(id=newId, chinaStore=${chinaStore}) (do NOT run shell scripts; write provenance.json using returned fileDigests and COMMERCIAL_AUDIT.md via openmotion_game_write_files).`,
+          'Complete ALL 5 stages end-to-end in this run — NEVER stop after Stage 1 gameplay spec or leave the new project in draft status. Finish by writing the full playable game, running openmotion_game_validate + openmotion_game_playtest + openmotion_game_capture_cover + openmotion_game_compliance_audit, calling openmotion_game_set_status(id=newId, status="ready"), and presenting the new game via openmotion_present_artifact(kind="game-project", projectId=newId).',
+          'State clearly that automated checks are technical pre-submission aids rather than legal advice.',
+        ].join('\n')
+        : [
+          `The user clicked "Auto-fix" in the Publish panel for “${session.gameTitle}” (game ID ${session.gameId}).${reasonText}`,
+          `Perform a surgical in-place update on game ID ${session.gameId} ONLY for the reported compliance/store readiness issues (e.g. visible opening 健康游戏忠告 + exact 48 characters, clickable CADPA 8+/12+/16+ badge & modal, Simplified Chinese UI, <= 4 MB budget, removing eval/stub placeholders).`,
+          `Do NOT rewrite core gameplay and do NOT replace the creator's existing art assets. After openmotion_game_write_files, run openmotion_game_validate(id="${session.gameId}"), re-verify via server-side openmotion_game_compliance_audit(id="${session.gameId}", triage=true, chinaStore=${chinaStore}), and MUST call openmotion_game_set_status(id="${session.gameId}", status="ready") so the game returns to ready status.`,
+        ].join('\n'),
+      mode: 'game',
+      newChat: !session.chatId,
+      autoSend: true,
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
+      ...(!session.chatId && session.artifact ? { initialArtifact: { ...session.artifact, id: session.artifactId }, title: session.gameTitle } : {}),
     });
   },
   /**

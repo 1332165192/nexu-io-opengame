@@ -4,6 +4,8 @@ import {
   loadExternalPlayableCover,
   loadExternalPlayableFeed,
   prewarmExternalCovers,
+  loadMarketTrendsFeed,
+  loadTrendBoardFeed,
 } from '../../../shared/external-playable-loader.ts';
 
 /**
@@ -22,6 +24,18 @@ export function createGameExternalRoutes(): Hono<AuthEnv> {
     prewarmExternalCovers(feed);
     c.header('Cache-Control', 'public, max-age=60');
     return c.json(feed, 200);
+  });
+
+  router.get('/market-trends', async (c) => {
+    const trends = await loadMarketTrendsFeed();
+    c.header('Cache-Control', 'public, max-age=60');
+    return trends ? c.json(trends) : c.body(null, 204);
+  });
+
+  router.get('/trend-board', async (c) => {
+    const board = await loadTrendBoardFeed();
+    c.header('Cache-Control', 'public, max-age=60');
+    return c.json(board);
   });
 
   router.get('/external-cover/:id', async (c) => {

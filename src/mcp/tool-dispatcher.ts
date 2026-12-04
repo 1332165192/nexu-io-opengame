@@ -6,6 +6,7 @@ import { assetReadToolResult, type AssetReadResult } from '../../shared/asset-li
 import { designScenarios } from '../../shared/design-project.ts';
 import { inlineVideoUri } from '../../shared/inline-video.ts';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
+import { queryHostedCommunityFeed } from '../services/game-community.ts';
 import { gameTools } from '../../shared/game-tools.ts';
 import {
   finalVideoTool,
@@ -104,7 +105,9 @@ export interface McpDomainPorts {
 export const PILOT_TURN_GAME_TOOL_NAMES: ReadonlySet<string> = new Set([
   'openmotion_game_get',
   'openmotion_game_read_file',
+  'openmotion_game_tune',
   'openmotion_game_validate',
+  'openmotion_game_compliance_audit',
   'openmotion_game_simulate',
   'openmotion_game_playtest',
   'openmotion_game_capture_cover',
@@ -702,6 +705,10 @@ export class McpToolDispatcher {
         return this.ports.exports.exportCancel(auth, args);
       }
 
+      case 'openmotion_game_community':
+        requireToolScopes(auth, ['projects:read']);
+        return queryHostedCommunityFeed(args);
+
       case 'openmotion_list_templates': {
         requireToolScopes(auth, ['projects:read']);
         if (!this.ports.catalog) {
@@ -911,8 +918,22 @@ export class McpToolDispatcher {
     if (action === 'web_publish') {
       const service = this.ports.gamePublication;
       if (!service) throw new CloudError('SERVICE_UNAVAILABLE', 'Workspace game storage is unavailable.');
-      const input = args.webPublish as { targetId: string; command: string; deployMode?: 'publish' | 'resume' | 'new_link'; revision?: string };
+      const input = args.webPublish as { targetId: string; command: string; chinaStore?: boolean; format?: string; deployMode?: 'publish' | 'resume' | 'new_link'; revision?: string };
       if (input.command === 'status') return service.status(auth, input.targetId);
+      if (input.command === 'audit' || input.command === 'export') {
+        const { resolveReleaseRevision, auditGameRevision, exportGameChannel, channelExportOptions } = await import('../services/game-release-tools.ts');
+        const game = await service.project(auth, input.targetId);
+        const revision = await resolveReleaseRevision(service.files, game, input.revision);
+        if (input.command === 'audit') return auditGameRevision(service.files, game, revision, input.chinaStore === true);
+        const url = new URL('/motion-api/games/' + encodeURIComponent(game.id) + '/export', this.config.APP_PUBLIC_ORIGIN);
+        for (const key of ['format', 'orientation', 'network', 'ios', 'android', 'lang', 'mode', 'difficulty', 'ctaText', 'startLevel']) {
+          const value = (input as Record<string, unknown>)[key];
+          if (value !== undefined) url.searchParams.set(key, String(value));
+        }
+        url.searchParams.set('revision', revision);
+        const { data: _bytes, ...report } = await exportGameChannel(service.files, game, revision, channelExportOptions(url.searchParams, game.title || game.id));
+        return { ...report, revision, downloadUrl: url.href };
+      }
       if (input.command === 'files') {
         const game = await service.project(auth, input.targetId);
         const url = new URL('/motion-api/games/' + encodeURIComponent(game.id) + '/export', this.config.APP_PUBLIC_ORIGIN);

@@ -116,6 +116,7 @@ import {
 } from '../auth/preview-token.ts';
 import { extractGamePreviewToken } from '../auth/game-preview-token.ts';
 import { isPilotTurnToken, type PilotTurnClaims } from '../auth/pilot-turn-token.ts';
+import { GameCommunityService } from '../services/game-community.ts';
 import { createGamesRouter } from '../routes/games/index.ts';
 import {
   GameInteractionService,
@@ -3428,6 +3429,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     });
 
   const gamesRouter = createGamesRouter({
+    community: new GameCommunityService(db),
     interactions: gameInteractions,
     play: gamePlay,
     publication,

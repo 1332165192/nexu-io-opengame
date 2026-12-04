@@ -33,7 +33,7 @@ import {
   validateServiceEndpoint,
   type RemoteServiceConnectionConfig,
 } from './agent-service-adapter.ts';
-import { withPilotGrant, type PilotAccess } from './cloud/pilot/authorization.ts';
+import type { PilotAccess } from './cloud/pilot/authorization.ts';
 import { listGrantedCloudModels, listCloudModels, type CloudModel } from './cloud/pilot/models.ts';
 import { localAgentsFor } from './local-agents.ts';
 import { readSettings, writeSettings } from './settings-storage.ts';
@@ -373,6 +373,7 @@ export class AgentRuntimeRegistry {
 
   async directory(fallbackOrigin: string, pilotAccess?: PilotAccess): Promise<AgentRuntimeDirectory> {
     if (deploymentMode() === 'cloud') {
+      const { withPilotGrant } = await import('./cloud/pilot/authorization.ts');
       const models = pilotAccess ? await withPilotGrant(pilotAccess, listGrantedCloudModels) : await listCloudModels();
       return cloudRuntimeDirectory(models, resolvePublicOrigin(fallbackOrigin));
     }

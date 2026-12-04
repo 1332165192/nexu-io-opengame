@@ -542,11 +542,7 @@ test('SuperAgentConversations normalizes Codex reasoning, commandExecution, file
       phase1: () => fakePhase1(store),
     });
 
-    let done = await service.get(chat.id);
-    for (let i = 0; i < 60 && done.state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-      done = await service.get(chat.id);
-    }
+    const done = await service.waitForChat(chat.id, AbortSignal.timeout(15_000));
 
     assert.equal(done.state, 'idle');
     assert.equal(done.lastTurnUsage?.totalTokens, 100);
@@ -609,11 +605,7 @@ test('SuperAgentConversations captures Claude thinking_delta, Bash/Edit classifi
       phase1: () => fakePhase1(store),
     });
 
-    let done = await service.get(chat.id);
-    for (let i = 0; i < 60 && done.state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-      done = await service.get(chat.id);
-    }
+    const done = await service.waitForChat(chat.id, AbortSignal.timeout(15_000));
 
     assert.equal(done.state, 'idle');
     assert.equal(done.lastTurnUsage?.totalTokens, 55);
@@ -786,11 +778,7 @@ test('SuperAgentConversations executes Coding mode without creative MCP tools an
       phase1: () => fakePhase1(store),
     });
 
-    let claudeDone = await service.get(claudeChat.id);
-    for (let i = 0; i < 60 && claudeDone.state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-      claudeDone = await service.get(claudeChat.id);
-    }
+    const claudeDone = await service.waitForChat(claudeChat.id, AbortSignal.timeout(15_000));
 
     assert.equal(claudeDone.state, 'idle');
     assert.equal(claudeDone.intent, 'coding');
@@ -811,10 +799,7 @@ test('SuperAgentConversations executes Coding mode without creative MCP tools an
       origin: 'http://127.0.0.1:4173',
       phase1: () => fakePhase1(store),
     });
-    for (let i = 0; i < 60 && (await service.get(claudeChat.id)).state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-    }
-    const afterTurn2 = await service.get(claudeChat.id);
+    const afterTurn2 = await service.waitForChat(claudeChat.id, AbortSignal.timeout(15_000));
     assert.equal(afterTurn2.title, 'Fix failing parser test in parser.test.ts');
 
     // Codex in coding mode uses workspace-write sandbox & no creative dynamicTools
@@ -827,9 +812,7 @@ test('SuperAgentConversations executes Coding mode without creative MCP tools an
       origin: 'http://127.0.0.1:4173',
       phase1: () => fakePhase1(store),
     });
-    for (let i = 0; i < 60 && (await service.get(codexChat.id)).state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-    }
+    await service.waitForChat(codexChat.id, AbortSignal.timeout(15_000));
     assert.equal(capturedCodexStartParams?.sandbox, 'workspace-write');
     assert.deepEqual(capturedCodexStartParams?.dynamicTools, []);
 
@@ -869,6 +852,82 @@ test('resolveAcpModelAndEffort flattens grouped ACP configOptions and maps effor
     resolveAcpModelAndEffort('gemini-4-neon-xhigh', undefined, groupedConfig),
     { configModelValue: 'gemini-4-neon', directModelId: 'gemini-4-neon-xhigh', effortValue: 'xhigh' },
   );
+});
+
+test('DeepSeek sends a prompt only after ACP confirms the advertised account route', async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'openmotion-dsh-selection-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const fixturePath = path.join(directory, 'dsh.mjs');
+  const official = '["deepseek-official","deepseek-flash"]';
+  const account = '["deepseek-account","deepseek-flash"]';
+  await writeFile(fixturePath, `
+import fs from 'node:fs';
+import readline from 'node:readline';
+const [, , mode, trace] = process.argv;
+const official = ${JSON.stringify(official)};
+const account = ${JSON.stringify(account)};
+const state = currentValue => [{ id: 'model', category: 'model', currentValue, options: [
+  { group: 'deepseek-official', options: [{ value: official }] },
+  { group: 'deepseek-account', options: [{ value: account }] },
+] }];
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  fs.appendFileSync(trace, JSON.stringify({ method, value: params?.value }) + '\\n');
+  let result = {};
+  if (method === 'session/new') result = { sessionId: 'fixture', configOptions: state(official) };
+  if (method === 'session/set_config_option') {
+    if (mode === 'rejected') {
+      console.log(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Selection rejected' } }));
+      return;
+    }
+    if (mode !== 'missing-confirmation') result = { configOptions: state(mode === 'accepted' ? params.value : official) };
+  }
+  if (method === 'session/prompt') result = { stopReason: 'end_turn' };
+  console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+});
+`, 'utf8');
+  const definition = localAgents.find(agent => agent.id === 'deepseek-harness')!;
+  const noop = () => {};
+  const settings = [
+    { mode: 'accepted', requested: 'deepseek-account/deepseek-flash', sentSelection: true, sentPrompt: true },
+    { mode: 'rejected', requested: 'deepseek-account/deepseek-flash', sentSelection: true, sentPrompt: false },
+    { mode: 'wrong-route', requested: 'deepseek-account/deepseek-flash', sentSelection: true, sentPrompt: false },
+    { mode: 'missing-confirmation', requested: 'deepseek-account/deepseek-flash', sentSelection: true, sentPrompt: false },
+    { mode: 'ambiguous', requested: 'deepseek-flash', sentSelection: false, sentPrompt: false },
+  ];
+  for (const { mode, requested, sentSelection, sentPrompt } of settings) {
+    const tracePath = path.join(directory, mode + '.jsonl');
+    const resolved: string[] = [];
+    const run = runAcpAdapter({
+      agentDef: {
+        ...definition,
+        acpArgs: [fixturePath, mode, tracePath],
+        acpFallbacks: [[fixturePath, 'unexpected-fallback', tracePath]],
+      },
+      bin: process.execPath,
+      cwd: directory,
+      model: requested,
+      prompt: 'Create a game',
+      permissionMode: 'auto',
+      mcpServers: [],
+      signal: AbortSignal.timeout(5_000),
+      callbacks: {
+        onThreadId: noop, onModelResolved: id => { resolved.push(id); },
+        onStatus: noop, onTitleSuggested: noop, onReasoningDelta: noop, onReasoningComplete: noop,
+        onMessageDelta: noop, onMessageComplete: noop, onToolStarted: noop, onToolUpdated: noop,
+        onToolFinished: noop, onPlanUpdate: noop, onUsageUpdate: noop, onApprovalRequest: async () => true,
+      },
+    });
+    if (sentPrompt) await run;
+    else await assert.rejects(run, /did not confirm the selected model/, mode);
+    const trace = (await readFile(tracePath, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(trace, [
+      { method: 'initialize' }, { method: 'session/new' },
+      ...(sentSelection ? [{ method: 'session/set_config_option', value: account }] : []),
+      ...(sentPrompt ? [{ method: 'session/prompt' }] : []),
+    ], mode);
+    assert.deepEqual(resolved, sentPrompt ? ['deepseek-account/deepseek-flash'] : [], mode);
+  }
 });
 
 test('SuperAgentConversations forwards model and reasoning to Claude, Codex turn/start, and ACP re-resolved configOptions', () => fixture(async store => {
@@ -916,9 +975,7 @@ test('SuperAgentConversations forwards model and reasoning to Claude, Codex turn
       model: 'claude-opus-4-6',
       reasoning: 'high',
     }, { origin: 'http://127.0.0.1:4173', phase1: () => fakePhase1(store) });
-    for (let i = 0; i < 60 && (await service.get(claudeChat.id)).state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-    }
+    await service.waitForChat(claudeChat.id, AbortSignal.timeout(15_000));
     assert.equal(capturedClaudeModel, 'claude-opus-4-6');
     assert.equal(capturedClaudeReasoning, 'high');
 
@@ -930,9 +987,7 @@ test('SuperAgentConversations forwards model and reasoning to Claude, Codex turn
       model: 'gpt-5.3-codex',
       reasoning: 'xhigh',
     }, { origin: 'http://127.0.0.1:4173', phase1: () => fakePhase1(store) });
-    for (let i = 0; i < 60 && (await service.get(codexChat.id)).state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-    }
+    await service.waitForChat(codexChat.id, AbortSignal.timeout(15_000));
     assert.equal(capturedCodexTurnStart?.model, 'gpt-5.3-codex');
     assert.equal(capturedCodexTurnStart?.effort, 'xhigh');
   } finally {
@@ -1464,9 +1519,7 @@ test('SuperAgentConversations Codex falls back to fresh thread/start with carrie
       text: 'Earlier turn context',
       model: 'gpt-5.3-codex',
     }, { origin: 'http://127.0.0.1:4173', phase1: () => fakePhase1(store) });
-    for (let i = 0; i < 100 && (await service.get(chat.id)).state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-    }
+    await service.waitForChat(chat.id, AbortSignal.timeout(15_000));
     assert.equal((await service.get(chat.id)).threadId, 'thr-locked');
 
     // Turn 2: thread/resume persistently fails with 'already has an active writer'; falls back to thread/start with carried history.
@@ -1476,10 +1529,7 @@ test('SuperAgentConversations Codex falls back to fresh thread/start with carrie
       model: 'gpt-5.3-codex',
     }, { origin: 'http://127.0.0.1:4173', phase1: () => fakePhase1(store) });
 
-    for (let i = 0; i < 400 && (await service.get(chat.id)).state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 25));
-    }
-    const done = await service.get(chat.id);
+    const done = await service.waitForChat(chat.id, AbortSignal.timeout(15_000));
     assert.equal(done.state, 'idle');
     assert.equal(done.error, undefined);
     assert.equal(resumeCalls, 6);
