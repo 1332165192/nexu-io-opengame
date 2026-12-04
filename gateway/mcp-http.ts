@@ -17,7 +17,7 @@ import {
 } from '../shared/mcp-http.ts';
 import { createMcpClientState, type McpClientState } from '../shared/mcp-template-recommendations.ts';
 import type { HostContext } from '../tracking/host.ts';
-import { normalizeMcpCallerSurface } from '../tracking/tool-fields.ts';
+import { normalizeMcpCallerSurface, type McpCallerSurface } from '../tracking/tool-fields.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { allowedHosts, deploymentMode, resolvePublicOrigin } from './agent-runtimes.ts';
 import { readSettings, writeSettings } from './settings-storage.ts';
@@ -58,6 +58,7 @@ export type McpPhase1Invoker = (payload: {
   trackingHost: HostContext;
   trackingContext?: string;
   channel?: 'mcp_stdio' | 'mcp_http';
+  callerSurface?: McpCallerSurface;
 }) => Promise<any>;
 
 function sha256Hex(value: string): string {

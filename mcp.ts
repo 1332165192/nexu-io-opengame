@@ -145,7 +145,7 @@ export type McpRpcOptions = {
   stateless?: boolean;
   kernelMode?: 'legacy' | 'v2';
   authorizeToolCall?: (tool: { name: string; annotations?: { readOnlyHint?: boolean } }, args: unknown) => void;
-  callPhase1?: (payload: { name: string; arguments: any; trackingHost: HostContext; trackingContext?: string; channel?: 'mcp_stdio' | 'mcp_http' }) => Promise<any>;
+  callPhase1?: (payload: { name: string; arguments: any; trackingHost: HostContext; trackingContext?: string; channel?: 'mcp_stdio' | 'mcp_http'; callerSurface?: McpCallerSurface }) => Promise<any>;
   autoUpdate?: (context: { repoRoot: string; dataDirectory: string; restartBackend: boolean }) => Promise<SourceUpdateCheckResult | SourceUpdateApplyResult>;
 };
 
@@ -495,11 +495,12 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           runtimeUpdate = await handleMcpCreationAutoUpdate(store, options);
         }
         const mcpChannel: 'mcp_stdio' | 'mcp_http' = options?.transport === 'http' ? 'mcp_http' : 'mcp_stdio';
+        const callerSurface = resolveCallerSurface(message, options);
         let raw: any;
         let responseOk = true;
         let previewOrigin = options?.previewOrigin;
         if (options?.callPhase1) {
-          raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel });
+          raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface });
         } else {
           const service = await ensureService(store, undefined, transportName);
           const origin = new URL(service.previewUrl).origin;
@@ -514,7 +515,7 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           const response = await fetch(origin + '/motion-api/phase1/call', {
             method: 'POST',
             headers: await editorHeaders(store, origin),
-            body: JSON.stringify({ name: negotiatedName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel }),
+            body: JSON.stringify({ name: negotiatedName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface }),
             signal: AbortSignal.timeout(600_000),
           });
           raw = await response.json();
@@ -619,17 +620,18 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           runtimeUpdate = await handleMcpCreationAutoUpdate(store, options);
         }
         const mcpChannel: 'mcp_stdio' | 'mcp_http' = options?.transport === 'http' ? 'mcp_http' : 'mcp_stdio';
+        const callerSurface = resolveCallerSurface(message, options);
         let raw: any;
         let responseOk = true;
         let previewOrigin = options?.previewOrigin;
         if (options?.callPhase1) {
-          raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel });
+          raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface });
         } else {
           const service = await ensureService(store, undefined, transportName), origin = new URL(service.previewUrl).origin;
           previewOrigin ??= resolvePublicOrigin(origin);
           const response = await fetch(origin + '/motion-api/phase1/call', { method: 'POST', headers: await editorHeaders(store, origin),
             body: JSON.stringify({ name: phase1TransportTool(service, transportName) ?? transportName, arguments: transportArgs,
-              trackingHost: host, trackingContext, channel: mcpChannel }), signal: AbortSignal.timeout(600_000) });
+              trackingHost: host, trackingContext, channel: mcpChannel, callerSurface }), signal: AbortSignal.timeout(600_000) });
           raw = await response.json();
           responseOk = response.ok;
         }
