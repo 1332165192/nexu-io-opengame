@@ -28,7 +28,7 @@ When `remixOf` points to a ready built-in template, infer whether custom edits w
 | **`realtime-3d` (mandatory before assets)** | [3D & vendored kits](references/game-3d-animation.md) (`animation`) |
 | **9:16 portrait casual / one-hand / IAA mini-game (any tab)** | [portrait mini-game](references/game-portrait-minigame.md) (`minigame`) |
 | **Explicit buy-side playable ad** | [game-playable-ad.md](references/game-playable-ad.md) (`playable`) |
-| **Named reference ("like X") or solver math** | [game-lookup.md](references/game-lookup.md) (`lookup`) |
+| **Named reference ("like X"), idea hunt or solver math** | [game-lookup.md](references/game-lookup.md) (`lookup`) |
 | **Optional deep dives (only if needed)** | **Audio & BGM** ([game-audio.md](references/game-audio.md)), [genres](references/game-genres.md), [gates](references/game-gates.md), [review](references/review-rubric.md), [flow](references/game-flow.md), [style](references/game-stylization.md), [sprites](references/game-2d-animation.md), [textures](references/game-textures.md), [procedural](references/game-procedural-animation.md), [controls](references/game-3c-modules.md), [craft](references/game-feel-craft.md), [brief](references/game-brief.md), [design](references/game-design-system.md) |
 
 Re-read `start` if `openmotion_game_create` returns `runtimeUpdate.skillChanged`; mention restart only on `mcpSchemaChanged`/`restartDeferred`.

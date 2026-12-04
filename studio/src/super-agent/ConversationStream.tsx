@@ -34,6 +34,8 @@ import { Select } from '../components/ui/Select';
 import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
+import { GameRemixChatNote } from './GameRemixChatNote';
+import { getRemixState } from '../motion/game/gameSkins';
 import { DockableModeComposer, type DockableComposerHandle } from './DockableModeComposer';
 import { uploadSuperAgentFile } from './superAgentClient';
 import {
@@ -349,6 +351,7 @@ export function ConversationStream({
   onPlayGame,
   onDeployGame,
   onRemixGame,
+  onSendGamePrompt,
   latestRemixedGame = null,
   onSurpriseMe,
   onPreloadGameFeed,
@@ -434,6 +437,8 @@ export function ConversationStream({
   onPlayGame?: (game: GameCard, leaderboardOrigin?: LeaderboardOrigin) => void;
   onDeployGame?: (game: GameCard) => void;
   onRemixGame?: (game: GameCard) => void | Promise<GameCard | null | void>;
+  /** Sends a ready-made edit request about one game, attaching that game whatever the draft holds. */
+  onSendGamePrompt?: (artifact: SuperAgentArtifact, prompt: string) => Promise<boolean>;
   latestRemixedGame?: GameCard | null;
   onSurpriseMe?: () => void;
   onPreloadGameFeed?: () => void;
@@ -500,6 +505,27 @@ export function ConversationStream({
   onOpenMcp: () => void;
   onError: (message: string) => void;
 }) {
+  /** Per conversation: the last game its remix note followed (see the note below the timeline). */
+  const lastNoteGameRef = useRef(new Map<string, string>());
+  /** A share asked for from the remix note while its game was not in the viewer. */
+  const pendingShareRef = useRef<{ chatId: string; artifactId: string; at: number } | null>(null);
+  useEffect(() => {
+    const pending = pendingShareRef.current;
+    if (!pending) return;
+    // Another conversation or another artifact took over, or it never came: drop the request.
+    if (pending.chatId !== chat?.id || Date.now() - pending.at > 5000) { pendingShareRef.current = null; return; }
+    if (activeViewerArtifactId !== pending.artifactId) return;
+    let timer = 0;
+    const tryShare = () => {
+      if (pendingShareRef.current !== pending) return;
+      const trigger = document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger');
+      if (trigger) { pendingShareRef.current = null; trigger.click(); }
+      else if (Date.now() - pending.at < 5000) timer = window.setTimeout(tryShare, 100);
+      else pendingShareRef.current = null;
+    };
+    timer = window.setTimeout(tryShare, 50);
+    return () => window.clearTimeout(timer);
+  }, [activeViewerArtifactId, chat?.id]);
   const { t, locale } = useI18n();
   const [text, setText] = useState('');
   const [segments, setSegments] = useState<SuperAgentPromptSegment[]>([]);
@@ -682,20 +708,6 @@ export function ConversationStream({
     setText(next);
     composerRef.current?.setPlainText(next);
   }, [text]);
-
-  const appliedGameTemplateSeedRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!gameTemplateSeed || appliedGameTemplateSeedRef.current === gameTemplateSeed.id) return;
-    appliedGameTemplateSeedRef.current = gameTemplateSeed.id;
-    const picked = gameTemplateSeed.game;
-    if (picked.multiplayer) return;
-    if (!chat?.messages.length) {
-      setActiveModeId('game');
-      updateModeOptions({ gameTemplate: picked });
-    }
-    setGameExampleDraft(getGameRemixPrompt(picked));
-    requestAnimationFrame(focusModeComposer);
-  }, [gameTemplateSeed, chat?.messages.length, focusModeComposer, getGameRemixPrompt, setGameExampleDraft, updateModeOptions]);
 
   useEffect(() => {
     if (folderInputRef.current) {
@@ -936,6 +948,30 @@ export function ConversationStream({
     }
     followRef.current = true;
   }, [chat?.id]);
+
+  // The remix panel's "make it mine" just made a copy: it replaces a template staged by 做同款, so the next
+  // send edits that copy (with its theme and numbers) instead of starting another remix from the template.
+  const clearedForCopyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!latestRemixedGame || clearedForCopyRef.current === latestRemixedGame.id) return;
+    clearedForCopyRef.current = latestRemixedGame.id;
+    if (!modeOptionsRef.current.gameTemplate) return;
+    setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
+    // Its prefilled "make a game based on …" goes too, unless the player has written their own words.
+    setGameExampleDraft('');
+  }, [latestRemixedGame, setGameExampleDraft]);
+
+  const appliedGameTemplateSeedRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!gameTemplateSeed || appliedGameTemplateSeedRef.current === gameTemplateSeed.id) return;
+    appliedGameTemplateSeedRef.current = gameTemplateSeed.id;
+    const picked = gameTemplateSeed.game;
+    if (picked.multiplayer) return;
+    setActiveModeId('game');
+    updateModeOptions({ gameTemplate: picked });
+    setGameExampleDraft(getGameRemixPrompt(picked));
+    requestAnimationFrame(focusModeComposer);
+  }, [gameTemplateSeed, focusModeComposer, getGameRemixPrompt, setGameExampleDraft, updateModeOptions]);
 
   const handleComposerSnapshotChange = useCallback(
     (snap: ComposerSnapshot) => {
@@ -2259,6 +2295,52 @@ export function ConversationStream({
             <SuspenseMountSignal onMount={scrollTimelineToBottom} />
           </Suspense>
           )}
+          {(() => {
+            // The note follows the game in the viewer; with none on screen it keeps the last game this
+            // conversation showed, so a hand-off does not vanish when the viewer closes. Its buttons act
+            // on that game, never on whatever else the viewer holds.
+            const gameIdOf = (item?: SuperAgentArtifact) => item?.kind === 'game-project' ? item.projectId || item.id.replace(/^game:/, '') : null;
+            const shown = activeArtifacts?.find(item => item.id === activeViewerArtifactId);
+            const chatKey = displayChat.id;
+            const shownGameId = gameIdOf(shown);
+            if (shownGameId) lastNoteGameRef.current.set(chatKey, shownGameId);
+            // After a reload nothing is remembered yet: take the latest copy among this conversation's own
+            // artifacts that has a hand-off whose request this conversation sent.
+            const restoredGameId = (() => {
+              const edits = getRemixState().agentEdits;
+              const sent = (prompt: string) => displayChat.messages.some(message => message.role === 'user' && message.text === prompt);
+              return (activeArtifacts ?? [])
+                .map(item => gameIdOf(item))
+                .filter((id): id is string => Boolean(id && edits[id] && sent(edits[id].prompt)))
+                .sort((a, b) => edits[b].startedAt - edits[a].startedAt)[0] ?? null;
+            })();
+            const noteGameId = shownGameId ?? lastNoteGameRef.current.get(chatKey) ?? restoredGameId;
+            if (!shownGameId && noteGameId) lastNoteGameRef.current.set(chatKey, noteGameId);
+            const noteArtifact = noteGameId ? activeArtifacts?.find(item => gameIdOf(item) === noteGameId) : undefined;
+            const onScreen = Boolean(shownGameId && shownGameId === noteGameId);
+            return (
+          <GameRemixChatNote
+            gameId={noteGameId}
+            busy={busy || sending}
+            failed={displayChat.state === 'failed' || displayChat.state === 'cancelled'}
+            wasSent={(prompt, since) => displayChat.messages.some(message => message.role === 'user' && message.text === prompt && message.createdAt >= since - 5000)}
+            onSendBindsChat={Boolean(noteArtifact && onSendGamePrompt)}
+            chatId={displayChat.id}
+            wasQueued={prompt => queuedMessages.some(item => item.text === prompt)}
+            onSend={prompt => (noteArtifact && onSendGamePrompt ? onSendGamePrompt(noteArtifact, prompt) : onSend(prompt, { followUpBehavior: 'queue' }))}
+            onShare={onScreen
+              ? () => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger')?.click()
+              : noteArtifact ? () => {
+                // Open the game first; the share panel opens once the viewer shows that very game.
+                pendingShareRef.current = { chatId: displayChat.id, artifactId: noteArtifact.id, at: Date.now() };
+                onOpenArtifactId(noteArtifact.id);
+              } : undefined}
+            onReplay={onScreen
+              ? () => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar [aria-label="' + t('Reload') + '"]')?.click()
+              : noteArtifact ? () => onOpenArtifactId(noteArtifact.id) : undefined}
+          />
+            );
+          })()}
           {signInDialogAgent && (
             <AgentLaunchDialog
               choice={{ agent: signInDialogAgent.id, model: 'default' }}

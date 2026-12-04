@@ -4217,9 +4217,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(container.querySelector('.om-sa-viewer')).toBeNull();
 });
 
-it('creates a playable copy directly on 1-click Remix from a built-in template tile and from the viewer feed', async () => {
-  const REMIXED_GAME_ID = '33333333-3333-3333-3333-333333333333';
-  const FEED_REMIXED_GAME_ID = '44444444-4444-4444-4444-444444444444';
+it('stages a built-in template as a reference chip with an editable prompt on Remix from both the template tile and the viewer feed without copying immediately', async () => {
   const localTemplate = {
     id: 'local-lantern-hop',
     title: 'Lantern Hop',
@@ -4246,16 +4244,7 @@ it('creates a playable copy directly on 1-click Remix from a built-in template t
     updatedAt: '2026-11-22T00:00:00.000Z',
   };
   let remixEndpointCalls = 0;
-  const remixBodies: unknown[] = [];
-  const catalogGames: GameCard[] = [localTemplate];
-  let releaseFirstRemix!: () => void;
-  const firstRemixPending = new Promise<void>(resolve => {
-    releaseFirstRemix = resolve;
-  });
-  let releaseSecondRemix!: () => void;
-  const secondRemixPending = new Promise<void>(resolve => {
-    releaseSecondRemix = resolve;
-  });
+  let chatCreateCalls = 0;
 
   const jsonResponse = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -4263,6 +4252,10 @@ it('creates a playable copy directly on 1-click Remix from a built-in template t
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method || 'GET').toUpperCase();
+    if (url.includes('/motion-api/super-agent/chats') && method === 'POST') {
+      chatCreateCalls += 1;
+      return jsonResponse({});
+    }
     if (url.includes('/motion-api/super-agent/chats')) return jsonResponse({ conversations: [] });
     if (url.includes('/motion-api/super-agent/resources')) return jsonResponse({ items: [], counts: { assets: 0, designProjects: 0, motionProjects: 0, brandKits: 0, templates: 0, skills: 0, total: 0 } });
     if (url.includes('/settings/agents')) {
@@ -4283,29 +4276,9 @@ it('creates a playable copy directly on 1-click Remix from a built-in template t
     }
     if (url.endsWith('/motion-api/games/local-lantern-hop/remix') && method === 'POST') {
       remixEndpointCalls += 1;
-      const body = JSON.parse(String(init?.body ?? '{}'));
-      remixBodies.push(body);
-      if (remixEndpointCalls === 1) {
-        await firstRemixPending;
-      } else if (remixEndpointCalls === 2) {
-        await secondRemixPending;
-      }
-      const id = remixEndpointCalls === 1 ? REMIXED_GAME_ID : FEED_REMIXED_GAME_ID;
-      const createdGame: GameCard = {
-        ...localTemplate,
-        id,
-        source: 'mine',
-        status: body.ready ? 'ready' : 'draft',
-        remixOf: localTemplate.id,
-        playUrl: `/motion-api/games/${id}/play/index.html`,
-      };
-      catalogGames.unshift(createdGame);
-      return jsonResponse({
-        game: createdGame,
-        agentInstruction: 'Use openmotion_game_* tools to remix Lantern Hop.',
-      }, 201);
+      return jsonResponse({}, 201);
     }
-    if (url.includes('/motion-api/games')) return jsonResponse({ games: [...catalogGames] });
+    if (url.includes('/motion-api/games')) return jsonResponse({ games: [localTemplate] });
     return jsonResponse({});
   });
 
@@ -4340,47 +4313,27 @@ it('creates a playable copy directly on 1-click Remix from a built-in template t
     const localRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-game-tile-remix[aria-label="Remix: Lantern Hop"]')!;
     expect(localRemixBtn).toBeTruthy();
 
-    // Click Remix: enters busy/disabled state immediately and ignores double-clicks while creating the copy.
     await act(async () => {
       localRemixBtn.click();
     });
-    expect(localRemixBtn.disabled).toBe(true);
-    expect(localRemixBtn.getAttribute('data-busy')).toBe('true');
-    await act(async () => {
-      localRemixBtn.click();
-    });
-    expect(remixEndpointCalls).toBe(1);
-
-    // Resolve the remix request -> toasts, opens the new playable copy in the viewer, and updates "My games".
-    await act(async () => {
-      releaseFirstRemix();
-      await Promise.resolve();
-    });
-    await flush();
     await flush();
 
-    expect(remixEndpointCalls).toBe(1);
-    expect(remixBodies[0]).toEqual({ ready: true });
-    // The playable copy is attached to the composer (not the template chip), so the next prompt edits it in place.
+    // Must not call /remix or start a chat until the user confirms and clicks Send.
+    expect(remixEndpointCalls).toBe(0);
+    expect(chatCreateCalls).toBe(0);
+    expect(localRemixBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelector('.om-sa-composer-chips .om-sa-game-remix-chip')?.textContent).toContain('Lantern Hop');
+    const editor = getComposerEditor();
+    expect(editor.textContent?.trim()).toBe('Make a game based on Lantern Hop.');
+    expect(document.activeElement === editor || editor.contains(document.activeElement)).toBe(true);
+    expect(container.querySelector('.om-sa-viewer')).toBeNull();
+
+    // Deselect via the chip remove button, then play the template and click Remix in the viewer feed.
+    const removeChipBtn = container.querySelector<HTMLButtonElement>('.om-sa-composer-chips .om-sa-chip-remove')!;
+    await act(async () => removeChipBtn.click());
+    await flush();
     expect(container.querySelector('.om-sa-game-remix-chip')).toBeNull();
-    expect(container.querySelector('.om-sa-composer-chips')?.textContent).toContain('Lantern Hop');
-    expect(container.querySelector('.om-sa-viewer')?.textContent).toContain('Lantern Hop');
-    expect(document.body.textContent).toContain('Remixed into your games: Lantern Hop');
 
-    // "My games" tab appears immediately with the new remixed copy promoted to ready (not stuck in draft).
-    const myGamesTab = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
-      .find(tab => tab.textContent?.includes('My games'))!;
-    expect(myGamesTab).toBeTruthy();
-    await act(async () => myGamesTab.click());
-    await flush();
-    const myGameStatus = container.querySelector('.om-sa-game-tile .om-sa-game-status');
-    expect(myGameStatus?.getAttribute('data-tone')).toBe('ready');
-    expect(myGameStatus?.textContent).not.toContain('Waiting for your Agent');
-
-    // Switch back to Platformer, play the original built-in template, and double-click Remix in the viewer/feed ->
-    // in-flight guard creates only a single ready copy.
-    await act(async () => platformerTab.click());
-    await flush();
     const templateCover = container.querySelector<HTMLButtonElement>('.om-sa-game-tile-cover[aria-label="Try game: Lantern Hop"]')!;
     await act(async () => templateCover.click());
     await flush();
@@ -4389,25 +4342,21 @@ it('creates a playable copy directly on 1-click Remix from a built-in template t
     expect(viewerRemixBtn).toBeTruthy();
     await act(async () => {
       viewerRemixBtn.click();
-      viewerRemixBtn.click();
-    });
-    expect(remixEndpointCalls).toBe(2);
-    await act(async () => {
-      releaseSecondRemix();
-      await Promise.resolve();
     });
     await flush();
     await flush();
-    expect(remixEndpointCalls).toBe(2);
-    expect(remixBodies[1]).toEqual({ ready: true });
-    // A newer copy replaces the previous copy's chip instead of stacking both.
-    expect(container.querySelectorAll('.om-sa-composer-chips .om-sa-attachment-chip')).toHaveLength(1);
+
+    expect(remixEndpointCalls).toBe(0);
+    expect(chatCreateCalls).toBe(0);
+    expect(container.querySelectorAll('.om-sa-composer-chips .om-sa-game-remix-chip')).toHaveLength(1);
+    expect(container.querySelector('.om-sa-composer-chips .om-sa-game-remix-chip')?.textContent).toContain('Lantern Hop');
+    expect(getComposerEditor().textContent?.trim()).toBe('Make a game based on Lantern Hop.');
   } finally {
     globalThis.fetch = origFetch;
   }
 });
 
-async function sendAfterOneClickRemix(options: { pickPortrait: boolean }) {
+async function sendAfterTemplateRemix(options: { pickPortrait: boolean }) {
   const CHAT_ID = '44444444-4444-4444-4444-444444444444';
   const COPY_ID = '55555555-5555-5555-5555-555555555555';
   const localTemplate = {
@@ -4459,7 +4408,6 @@ async function sendAfterOneClickRemix(options: { pickPortrait: boolean }) {
     approvals: [],
   };
   let createGameCalls = 0;
-  let handoffCalls = 0;
   const remixBodies: unknown[] = [];
   let createChatBody: any = null;
   let turnBody: any = null;
@@ -4499,12 +4447,7 @@ async function sendAfterOneClickRemix(options: { pickPortrait: boolean }) {
     if (url.endsWith('/motion-api/games/local-lantern-hop/remix') && method === 'POST') {
       const body = JSON.parse(String(init?.body ?? '{}'));
       remixBodies.push(body);
-      const id = remixBodies.length === 1 ? COPY_ID : 'fresh-portrait-copy';
-      return jsonResponse({ game: { ...copy, ...body, id, status: body.ready ? 'ready' : 'draft' }, agentInstruction: fastPathInstruction.replace(COPY_ID, id) }, 201);
-    }
-    if (url.endsWith(`/motion-api/games/${COPY_ID}/handoff`)) {
-      handoffCalls += 1;
-      return jsonResponse({ gameId: COPY_ID, status: 'ready', agentInstruction: fastPathInstruction });
+      return jsonResponse({ game: { ...copy, ...body, id: COPY_ID, status: 'ready' }, agentInstruction: fastPathInstruction }, 201);
     }
     if (url.endsWith('/motion-api/games') && method === 'POST') {
       createGameCalls += 1;
@@ -4536,9 +4479,6 @@ async function sendAfterOneClickRemix(options: { pickPortrait: boolean }) {
     await flush();
     await flush();
 
-    if (options.pickPortrait) {
-      await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-game-mode-option:last-child')!.click());
-    }
     const platformerTab = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
       .find(tab => tab.textContent?.includes('Platformer'))!;
     await act(async () => platformerTab.click());
@@ -4547,7 +4487,9 @@ async function sendAfterOneClickRemix(options: { pickPortrait: boolean }) {
     await act(async () => remixBtn.click());
     await flush();
     await flush();
-    expect(container.querySelector('.om-sa-composer-chips')?.textContent).toContain('Lantern Hop');
+    expect(container.querySelector('.om-sa-composer-chips .om-sa-game-remix-chip')?.textContent).toContain('Lantern Hop');
+    expect(getComposerEditor().textContent?.trim()).toBe('Make a game based on Lantern Hop.');
+    expect(remixBodies).toEqual([]);
 
     if (options.pickPortrait) {
       const topBar = container.querySelector('.om-sa-composer-top-bar')!;
@@ -4559,40 +4501,34 @@ async function sendAfterOneClickRemix(options: { pickPortrait: boolean }) {
       await flush();
     }
 
-    await typeInComposer(getComposerEditor(), 'Swap the hero for a rubber duck');
+    await typeInComposer(getComposerEditor(), ' Swap the hero for a rubber duck');
     await flush();
     const sendBtn = container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!;
     await act(async () => sendBtn.click());
     await flush();
     await flush();
 
-    return { createGameCalls, handoffCalls, remixBodies, createChatBody, turnBody, COPY_ID, fastPathInstruction };
+    return { createGameCalls, remixBodies, createChatBody, turnBody, COPY_ID, fastPathInstruction };
   } finally {
     globalThis.fetch = origFetch;
   }
 }
 
-it('edits the 1-click remix copy in place when the user sends a change instead of creating a new game', async () => {
-  const run = await sendAfterOneClickRemix({ pickPortrait: false });
+it('materializes the built-in template remix only when the user confirms and sends their edit', async () => {
+  const run = await sendAfterTemplateRemix({ pickPortrait: false });
   expect(run.createGameCalls).toBe(0);
-  expect(run.remixBodies).toEqual([{ ready: true }]);
-  expect(run.handoffCalls).toBe(1);
+  expect(run.remixBodies).toEqual([{}]);
   expect(run.createChatBody?.initialArtifact).toMatchObject({ kind: 'game-project', projectId: run.COPY_ID });
-  expect(run.turnBody?.text).toBe('Swap the hero for a rubber duck');
-  expect(run.turnBody?.attachments).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'game-project', id: run.COPY_ID })]));
+  expect(run.turnBody?.text).toContain('Swap the hero for a rubber duck');
   expect(run.turnBody?.hiddenInstructions).toContain(run.fastPathInstruction);
-  expect(run.turnBody?.hiddenInstructions).toContain('keep the copy playable while you work');
   expect(run.turnBody?.hiddenInstructions).toContain('The user wrote custom text in this turn');
 });
 
-it('makes a fresh template copy that persists a layout picked after the 1-click remix', async () => {
-  const run = await sendAfterOneClickRemix({ pickPortrait: true });
+it('persists layout overrides picked after staging a template remix on the single remix call at send time', async () => {
+  const run = await sendAfterTemplateRemix({ pickPortrait: true });
   expect(run.createGameCalls).toBe(0);
-  expect(run.handoffCalls).toBe(0);
-  // The layout only persists on a new copy, so the template is remixed again with the override.
-  expect(run.remixBodies).toEqual([{ ready: true }, { orientation: 'portrait' }]);
-  expect(run.createChatBody?.initialArtifact).toMatchObject({ kind: 'game-project', projectId: 'fresh-portrait-copy' });
-  expect(run.turnBody?.attachments).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: run.COPY_ID })]));
+  expect(run.remixBodies).toEqual([{ orientation: 'portrait' }]);
+  expect(run.createChatBody?.initialArtifact).toMatchObject({ kind: 'game-project', projectId: run.COPY_ID });
   expect(run.turnBody?.hiddenInstructions).toContain('Requested remix overrides: Layout: Portrait (9:16).');
 });
 

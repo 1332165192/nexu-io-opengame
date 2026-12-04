@@ -6634,7 +6634,7 @@ export class SuperAgentConversations {
             studio: 'game',
             projectId,
             ...(game ? { game } : {}),
-            previewUrl: `${runtime.origin}/game?id=${encodeURIComponent(projectId)}`,
+            previewUrl: `${runtime.origin}/studios/game?game=${encodeURIComponent(projectId)}`,
             artifact: stored,
             ...(gameValidationFailed ? { validationPassed: false, diagnostics: gameValidationFailed.diagnostics } : {}),
           };

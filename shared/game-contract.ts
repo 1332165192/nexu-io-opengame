@@ -80,6 +80,8 @@ export type GameCard = {
   /** Community games open on the creator's own site and cannot be remixed here. */
   external?: { url: string; author: string; postUrl: string; model: string; embeddable: boolean };
   remixOf: string | null;
+  /** Looks and numbers the player may change without an Agent turn; only built-in templates declare them. */
+  remix?: GameRemixSpec;
   controls: string;
   /** Optional per-locale title, description and controls shipped with the game (e.g. { 'zh-CN': { title, description } }). */
   i18n?: Record<string, { title?: string; description?: string; controls?: string }>;
@@ -121,6 +123,38 @@ export type GameTrailer = {
 export type GameCatalogIssue = { id: string; message: string };
 export type GameCatalog = { games: GameCard[]; issues?: GameCatalogIssue[]; templateSource?: 'prism' };
 
+/**
+ * Looks and tunable numbers a template lets the player change without an Agent turn.
+ * A remix-aware game reads `?skin=<id>` and `?<param>=<value>` on load, applies
+ * `postMessage({ type: 'og-tune', params })` and `{ type: 'og-asset', name, src }` while running, freezes
+ * the round on `{ type: 'og-pause' }` until `{ type: 'og-resume' }`, and
+ * reports `{ type: 'og-state', event }` (`ready`, `level_clear`, ...) to its parent window.
+ */
+export type HeroAiView = 'side' | 'top-down' | 'rear' | 'front';
+export type HeroAiSubject = 'character' | 'vehicle' | 'object';
+
+export type GameRemixSpec = {
+  /**
+   * The first look is the original. `thumb`, `hero` (the look's own hero picture) and each ready-made
+   * hero `src` are files inside the game's playable bundle.
+   */
+  skins: Array<{ id: string; name: string; thumb: string; hero?: string; heroes?: Array<{ id: string; name: string; src: string }> }>;
+  params: Array<{ id: string; label: string; min: number; max: number; step: number; default: number; unit?: string }>;
+  /** Name of the picture the player may replace with their own. */
+  heroAsset?: string;
+  /**
+   * What the replaceable picture is, when it is not a hero: an English i18n key such as "block" or "flower".
+   * The section then reads "Put your own block in" (换成我的方块); without it, "Put your own hero in" (换成我的).
+   */
+  heroNoun?: string;
+  /**
+   * Offers drawing a hero with the account's image models; it follows the account rules of AI media generation.
+   * `view` is how the game shows its hero (default side view facing right); `subject` is what the hero is:
+   * a character (default), a vehicle, or a plain object such as a block or a rune.
+   */
+  heroAi?: { enabled: boolean; view?: HeroAiView; subject?: HeroAiSubject };
+};
+
 /** Optional metadata overrides applied when remixing an existing local game or template. */
 export type GameRemixOptions = {
   genre?: GameGenre | null;
@@ -129,6 +163,10 @@ export type GameRemixOptions = {
   orientation?: 'landscape' | 'portrait' | null;
   /** Promote a pristine built-in template copy straight to ready when no agent build turn follows. */
   ready?: boolean;
+  /** Prebuilt look the player picked. Sent by the Studio; the service does not store it on the copy yet. */
+  skinId?: string;
+  /** Tunable numbers that differ from the template defaults. Sent by the Studio; not stored on the copy yet. */
+  params?: Record<string, number>;
   /** Start from a clean editable starter scaffold instead of copying a compiled bundle's 900+ engine files. */
   cleanScaffold?: boolean;
 };

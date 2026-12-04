@@ -258,7 +258,7 @@ test('SuperAgentConversations finds exact game chats before limiting and ranks t
   await service.close();
 }));
 
-test('SuperAgentConversations runs Codex RPC dynamic tools, extracts artifacts, gates approvals, and deduplicates requestId', () => fixture(async store => {
+test('SuperAgentConversations runs Codex RPC dynamic tools, extracts artifacts, gates approvals, and deduplicates requestId', context => fixture(async store => {
   const phase1 = new Phase1Service(store, pluginRoot, {
     origin: () => 'http://127.0.0.1:4173',
     nativeUrl: () => undefined,
@@ -268,7 +268,6 @@ test('SuperAgentConversations runs Codex RPC dynamic tools, extracts artifacts, 
   });
 
   const toolCallsSeen: string[] = [];
-  let approvalPrompted = false;
 
   class FakeRpc {
     onNotification: (msg: any) => void;
@@ -334,7 +333,6 @@ test('SuperAgentConversations runs Codex RPC dynamic tools, extracts artifacts, 
         toolCallsSeen.push('present');
         queueMicrotask(() => {
           // 4. Request command approval under on-request policy
-          approvalPrompted = true;
           this.onNotification({
             id: 104,
             method: 'item/commandExecution/requestApproval',
@@ -371,6 +369,7 @@ test('SuperAgentConversations runs Codex RPC dynamic tools, extracts artifacts, 
     rpc: FakeRpc as unknown as typeof AssetAgentRpc,
   });
 
+  context.after(() => service.close());
   const chat = await service.create({ engine: 'codex', permissionMode: 'on-request' });
   const runtime = { origin: 'http://127.0.0.1:4173', phase1: () => phase1 };
   const turnInput = { requestId: 'req-turn-1', text: 'Build a retro arcade shooter game' };
@@ -383,23 +382,15 @@ test('SuperAgentConversations runs Codex RPC dynamic tools, extracts artifacts, 
     /REQUEST_ID_CONFLICT/,
   );
 
-  // Wait for approval prompt to arrive
-  for (let i = 0; i < 60 && !approvalPrompted; i++) {
-    await new Promise(r => setTimeout(r, 15));
-  }
-  const waiting = await service.get(chat.id);
-  assert.equal(waiting.state, 'waiting');
-  assert.equal(waiting.approvals.length, 1);
+  const waiting = await context.waitFor(async () => {
+    const current = await service.get(chat.id);
+    assert.equal(current.state, 'waiting');
+    assert.equal(current.approvals.length, 1);
+    return current;
+  }, { timeout: 10_000 });
 
   await service.answer(chat.id, waiting.approvals[0].id, true);
-
-  for (let i = 0; i < 60; i++) {
-    const snap = await service.get(chat.id);
-    if (snap.state === 'idle') break;
-    await new Promise(r => setTimeout(r, 15));
-  }
-
-  const done = await service.get(chat.id);
+  const done = await service.waitForChat(chat.id, AbortSignal.timeout(10_000));
   assert.equal(done.state, 'idle');
   assert.equal(done.title, 'Build a retro arcade shooter game');
   assert.deepEqual(toolCallsSeen, ['resources', 'design', 'present']);
@@ -407,8 +398,6 @@ test('SuperAgentConversations runs Codex RPC dynamic tools, extracts artifacts, 
   assert.ok(done.artifacts.some(a => a.kind === 'brand-kit' && a.kitId === 'catalog:vercel'));
   assert.ok(done.messages.some(m => m.role === 'assistant' && m.text.includes('Retro Shooter')));
   assert.ok(done.messages.some(m => m.role === 'tool' && m.toolEvent?.artifactId));
-
-  await service.close();
 }));
 
 test('SuperAgentConversations resolves local Codex Default and compatibility from the same catalog before a single turn', async t => {

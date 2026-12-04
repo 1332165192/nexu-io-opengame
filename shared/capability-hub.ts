@@ -59,7 +59,7 @@ export const CAPABILITY_DOMAINS: readonly CapabilityDomain[] = [
   {
     id: 'game',
     title: 'Game Studio',
-    description: 'Build, validate, simulate, playtest, capture covers, and publish single-player HTML games.',
+    description: 'Build, validate, simulate, playtest, capture covers, and publish single-player HTML games; search community posts for ideas.',
     tools: [
       'openmotion_game_create',
       'openmotion_game_get',
@@ -75,6 +75,7 @@ export const CAPABILITY_DOMAINS: readonly CapabilityDomain[] = [
       'openmotion_game_publish',
       'openmotion_game_wechat',
       'openmotion_game_tune',
+      'openmotion_game_community',
     ],
     resourceKinds: ['game-project'],
     directEntry: 'game',

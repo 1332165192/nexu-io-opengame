@@ -244,6 +244,13 @@ export function reportEntitlementRefresh(page: NonNullable<Fields<'entitlement_r
   extra: Pick<Fields<'entitlement_refresh_result'>, 'studio_id' | 'modality' | 'entry_from'> = {}) {
   send('entitlement_refresh_result', { page_name: page, hook_id: hookId, ...(entryId ? { entry_id: entryId } : {}), ...extra, outcome, plan_changed: planChanged });
 }
+/** The plans dialog opened for a saved upgrade intent after a plain sign-in (see upgradeIntent.ts). */
+export function reportUpgradeResumeOpen(attribution: { hookId: EntitlementHookId; entryId: string; studioId?: string; modality?: string },
+  reason: Fields<'upgrade_resume_open'>['resume_reason']) {
+  const modality = attribution.modality === 'image' || attribution.modality === 'video' || attribution.modality === 'audio' || attribution.modality === 'all' ? attribution.modality : undefined;
+  send('upgrade_resume_open', { ...(settingsEntryFrom() ? settingsPage : {}), hook_id: attribution.hookId, entry_id: attribution.entryId, destination: 'plans_dialog', resume_reason: reason,
+    ...(attribution.studioId ? { studio_id: attribution.studioId } : {}), ...(modality ? { modality } : {}) });
+}
 export function reportProviderSetting(provider: { id: string; custom?: boolean; protocol?: string }, action: ProviderAction, outcome: 'success' | 'failure') {
   send('provider_setting_result', { ...settingsPage, ...providerFields(provider), action, outcome });
 }

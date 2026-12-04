@@ -50,6 +50,8 @@ import {
   isExternalEmbedRemixBlocked,
 } from '../motion/game/externalPlayableGames';
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
+import { ORIGINAL_SKIN_ID, claimAgentEdit, clearAgentEdit, getRemixState, recordGameCopy } from '../motion/game/gameSkins';
+import type { GameRemixOverrides } from './GameRemixHost';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
 import { reportGameAction, reportGameClick, reportGameCreate, type LeaderboardOrigin } from '../motion/game/gameTracking';
@@ -631,6 +633,7 @@ export function SuperAgentWorkspace({
     designModule?: SuperAgentDesignModuleId;
   } | null>(null);
   const [gameTemplateSeed, setGameTemplateSeed] = useState<{ id: number; game: GameCard } | null>(null);
+  // The copy the remix panel's "make it mine" just made, so the next prompt edits it in place.
   const [latestRemixedGame, setLatestRemixedGame] = useState<GameCard | null>(null);
   const playedGamesRef = useRef<Map<string, GameCard>>(new Map());
   const handoffSeqRef = useRef(0);
@@ -1474,6 +1477,8 @@ export function SuperAgentWorkspace({
       followUpBehavior?: SuperAgentFollowUpMode;
       /** Reuse a caller-owned requestId so retries of the same logical send are deduplicated by the gateway. */
       requestId?: string;
+      /** Told which conversation the message goes to (the running one, or the one created for it), before it is sent. */
+      onTargetChat?: (chatId: string) => void;
       /** Leave the composer's draft attachments untouched (system-initiated sends such as account resume). */
       keepDraftAttachments?: boolean;
       /** Run this turn on another Agent (recovery after a sign-in failure); the selection follows it. */
@@ -1506,6 +1511,7 @@ export function SuperAgentWorkspace({
         setSelection(prev => ({ ...prev, engine: meta.engine!, model: 'default', reasoning: 'default' }));
       }
       if (activeChat?.state === 'running' && !(activeChat.approvals?.length)) {
+        meta?.onTargetChat?.(activeChat.id);
         const effectiveBehavior = meta?.followUpBehavior ?? followUpBehavior;
         if (effectiveBehavior === 'queue') {
           const result = await enqueueSuperAgentMessage(activeChat.id, turnPayload);
@@ -1531,6 +1537,7 @@ export function SuperAgentWorkspace({
             }
           : undefined,
       );
+      meta?.onTargetChat?.(target.id);
       const result = await startSuperAgentTurn(target.id, turnPayload);
       applyChatSnapshot(result.conversation, false);
       if (!meta?.keepDraftAttachments) setAttachments([]);
@@ -2331,11 +2338,15 @@ export function SuperAgentWorkspace({
   const remixInFlightRef = useRef(false);
   const remixedCopyIdRef = useRef<string | null>(null);
 
-  const handleRemixGame = useCallback(async (game: GameCard): Promise<GameCard | null> => {
+  const handleRemixGame = useCallback(async (game: GameCard, overrides?: GameRemixOverrides): Promise<GameCard | null> => {
     if (game.multiplayer || isExternalEmbedRemixBlocked(game.id) || remixInFlightRef.current) return null;
     remixInFlightRef.current = true;
     try {
-      const created = await gameApi.remix(game.id, { ready: true });
+      // skinId / params: the look and numbers the player picked. The copy already holds every look's files;
+      // MOCK: the service does not store the pick yet, so the Studio remembers it per copy (recordGameCopy).
+      const created = await gameApi.remix(game.id, { ready: true, ...overrides });
+      const hero = overrides ? getRemixState().selections[game.id]?.hero : undefined;
+      recordGameCopy(created.game.id, { templateId: game.id, skinId: overrides?.skinId ?? ORIGINAL_SKIN_ID, params: overrides?.params ?? {}, ...(hero ? { hero } : {}) });
       reportGameCreate('remix', { game: created.game, handoff: 'super_agent' }, { source: game });
       const previousCopyId = remixedCopyIdRef.current;
       remixedCopyIdRef.current = created.game.id;
@@ -2359,6 +2370,24 @@ export function SuperAgentWorkspace({
       remixInFlightRef.current = false;
     }
   }, [handlePlayGame, locale, showToast, t, updateGameRecord]);
+
+  // A ready-made edit request about one game: that game is attached whatever the draft currently holds.
+  const handleSendGamePrompt = (artifact: SuperAgentArtifact, prompt: string) => {
+    const id = artifact.projectId || artifact.id.replace(/^game:/, '');
+    const game = playedGamesRef.current.get(id) ?? null;
+    const att = game ? toGameResourceAttachment(game, localizedGameTitle(game, locale)) : artifactToResourceAttachment(artifact);
+    // A hand-off of this copy belongs to the conversation the request goes to; if it is never sent, it is cleared.
+    const handOff = getRemixState().agentEdits[id];
+    const ownsHandOff = Boolean(handOff && !handOff.finishedAt && !handOff.chatId);
+    return handleSend(prompt, {
+      ...(att ? { overrideAttachments: [att], keepDraftAttachments: true } : {}),
+      followUpBehavior: 'queue',
+      ...(ownsHandOff ? { onTargetChat: (chatId: string) => claimAgentEdit(id, chatId) } : {}),
+    }).then(sent => {
+      if (ownsHandOff && !sent) clearAgentEdit(id);
+      return sent;
+    });
+  };
 
   const handleDeployGame = useCallback(async (game: GameCard) => {
     const openedArtifactId = await handlePlayGame(game);
@@ -2448,7 +2477,7 @@ export function SuperAgentWorkspace({
     }
   }, [onOpenAccountSettings, onOpenModelSettings, onOpenProviderSettings]);
 
-  const handleUseGameInAgent = useCallback(async (artifact: SuperAgentArtifact) => {
+  const handleUseGameInAgent = useCallback(async (artifact: SuperAgentArtifact, overrides?: GameRemixOverrides): Promise<GameCard | null | void> => {
     if (isMultiplayerGameArtifact(artifact)) return;
     const gameId = artifact.projectId || (artifact.id.startsWith('game:') ? artifact.id.slice('game:'.length) : '');
     if (gameId && isExternalEmbedRemixBlocked(gameId)) return;
@@ -2469,9 +2498,10 @@ export function SuperAgentWorkspace({
     if (game?.multiplayer) return;
     if (game && isExternalEmbedRemixBlocked(game.id)) return;
     if (game && game.source !== 'mine') {
-      if (!game.external) {
-        await handleRemixGame(game);
-        return;
+      // The remix panel's "make it mine" passes the theme and numbers: that copies the template at once.
+      // A plain 做同款 (no overrides) stages the template in the composer, like every other entry.
+      if (!game.external && overrides) {
+        return handleRemixGame(game, overrides);
       }
       const displayTitle = localizedGameTitle(game, locale);
       setGameTemplateSeed({ id: ++handoffSeqRef.current, game });
@@ -3128,6 +3158,7 @@ export function SuperAgentWorkspace({
             onPlayGame={(game, leaderboardOrigin) => void handlePlayGame(game, leaderboardOrigin ? { leaderboardOrigin } : undefined)}
             onDeployGame={game => void handleDeployGame(game)}
             onRemixGame={handleRemixGame}
+            onSendGamePrompt={handleSendGamePrompt}
             latestRemixedGame={latestRemixedGame}
             onSurpriseMe={handleSurpriseMe}
             onPreloadGameFeed={() => { ArtifactBrowserPane.preload?.(); }}
@@ -3291,12 +3322,14 @@ export function SuperAgentWorkspace({
               onToggleExpand={() => setViewerExpanded(v => !v)}
               onClosePane={closeViewer}
               onAttachArtifact={handleAttachArtifact}
-              onUseGameInAgent={artifact => void handleUseGameInAgent(artifact)}
+              onUseGameInAgent={(artifact, overrides) => handleUseGameInAgent(artifact, overrides)}
+              onSendGamePrompt={handleSendGamePrompt}
               pendingDeployArtifactId={pendingDeployArtifactId}
               onConsumeDeployRequest={() => setPendingDeployArtifactId(null)}
               pendingCodeFile={pendingCodeFile}
               onConsumePendingCodeFile={() => setPendingCodeFile(null)}
               onOpenAccountSettings={onOpenAccountSettings}
+              onOpenActionCardSettings={handleOpenActionCardSettings}
               onAttachBrowserAnnotation={handleAttachBrowserAnnotation}
               onNotify={(msg, tone) => showToast(msg, tone === 'error' ? 'error' : 'info', 'feedback')}
               onOpenInDesignStudio={onOpenDesignProject}

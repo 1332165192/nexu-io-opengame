@@ -16,7 +16,7 @@ import { Tab, TabPanel, Tabs, TabsList } from '../components/ui/Tabs';
 import { ExploreCoverImage } from './ExploreCoverImage';
 import { ExploreGridPreview } from './ExploreGridPreview';
 import { RemixIcon } from '../icons/RemixIcons';
-import { discord, feishu } from './CommunityLink';
+import { discord } from './CommunityLink';
 import { GITHUB_REPOSITORY } from './githubRepository';
 import { clickOption, trackStudioClick } from './editorTracking';
 import { creativeStudios, mediaEditorDestination, mediaLabels, motionStudio, scenesForStudio, studioScenes, type StudioDestination, type StudioScene } from './creativeStudios';
@@ -25,6 +25,7 @@ import { editingPresets, motionSkills, skillCategories, type SkillCategory, type
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
 import { ExploreActionLabel, ExploreTemplateCard, TemplatePromptAction, useExploreTemplates, useExploreTemplateShelf, type ExploreTemplateFilter } from './ExploreTemplates';
 import { ExploreFableGames, ExploreGameTemplates, ModelCollection } from './ExploreStories';
+import { GameCommunityExploreSection } from './game/GameCommunityExploreSection';
 import { StoryCard } from './ModelStoryGallery';
 import { gptImageStory, seedanceStory } from './exploreModelStories';
 import { ExploreSpotlight, featuredSceneIds } from './ExploreSpotlight';
@@ -426,9 +427,6 @@ const CapabilityIndex = memo(function CapabilityIndex({ active, onModel, onNavig
       {footerSocialLinks.map(link => (
         <a key={link.label} href={link.href} target="_blank" rel="noopener noreferrer" lang="en">{link.label}</a>
       ))}
-      {locale === 'zh-CN' && (
-        <a href={feishu.href} target="_blank" rel="noopener noreferrer">{t('Feishu group')}</a>
-      )}
     </nav>
   </div>
   <div className="om-capability-legal">
@@ -544,6 +542,14 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
     const studio = findTechniqueStudio('game');
     if (studio) onChooseStudio(studio);
   }, [onChooseStudio, onOpenGameStudio]);
+  const openGameCommunity = useCallback(() => {
+    if (onOpenGameStudio) {
+      onOpenGameStudio(undefined, 'templates');
+      return;
+    }
+    const studio = findTechniqueStudio('game');
+    if (studio) onChooseStudio(studio);
+  }, [onChooseStudio, onOpenGameStudio]);
   const openGameInSuperAgent = useMemo(() => onBuildGameInSuperAgent
     ? () => {
         track('explore_featured', 'open_studio', { studio: 'game', navTarget: 'super_agent' });
@@ -574,6 +580,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
     </div>}
     {home && <>
       <ExploreGameTemplates onOpenGame={openGameStudio} />
+      <GameCommunityExploreSection onOpen={openGameCommunity} />
       <ExploreFableGames onOpenGame={openGameStudio} onOpenCollection={props.onModelHub} />
     </>}
     {showModelStories && medium !== 'image' && <ModelCollection story={seedanceStory} gateway={gateway} onNavigate={onNavigate} onModel={props.onModel} />}

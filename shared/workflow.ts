@@ -180,6 +180,7 @@ const LEGACY_TO_KERNEL_V2_TOOLS: Readonly<Record<string, KernelV2ToolReplacement
   openmotion_game_tune: { bare: 'opendesign_studio_action', label: 'opendesign_studio_action(studio="game", action="tune")' },
   openmotion_game_publish: { bare: 'opendesign_publish', label: 'opendesign_publish(target="local_market", action="publish", studio="game")' },
   openmotion_game_wechat: { bare: 'opendesign_publish', label: 'opendesign_publish(target="wechat_minigame", action="status", studio="game")' },
+  openmotion_game_community: { bare: 'opendesign_catalog', label: 'opendesign_catalog(kind="community", action="search")' },
   // Design Studio
   openmotion_design_catalog: { bare: 'opendesign_catalog', label: 'opendesign_catalog(studio="design")' },
   openmotion_design_project: { bare: 'opendesign_project_read', label: 'opendesign_project_read / opendesign_project_write / opendesign_studio_action (studio="design")' },

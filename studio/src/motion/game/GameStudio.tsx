@@ -55,7 +55,16 @@ import { GameSearchRecovery } from './GameSearchRecovery';
 import { gameStatusBadge } from './gameStatusBadge';
 import { buildGameContextTags, buildGameHiddenInstructions, buildGameUserPrompt, toGameArtifact, toGameCapabilityRef } from './gameSuperAgent';
 import { optionId as optionFilter } from '../reporting';
-import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown, reportGameHandoffShown, reportGameSearch } from './gameTracking';
+import {
+  GAME_SEARCH_SETTLE_MS,
+  isReportableGameSearchQuery,
+  reportGameAction,
+  reportGameClick,
+  reportGameCreate,
+  reportGameDetailShown,
+  reportGameHandoffShown,
+  reportGameSearch,
+} from './gameTracking';
 import { newTrackingId } from '../reporting';
 import '../monetization/monetizationGate.css';
 import '../sceneDiscovery.css';
@@ -548,17 +557,39 @@ export function GameStudio({
   // The user's own games, newest first, live in the side list like projects in the Motion editor.
   const mine = useMemo(() => games.filter(game => game.source === 'mine').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [games]);
   const lastSearchKey = useRef('');
+  const searchTimerRef = useRef<number | null>(null);
+  const clearSearchTimer = () => {
+    if (searchTimerRef.current !== null) {
+      window.clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+  };
+  const flushSettledSearch = () => {
+    if (searchComposingRef.current) return;
+    const trimmed = searchQuery.trim();
+    if (!isReportableGameSearchQuery(trimmed)) return;
+    const key = `${trimmed}\0${category}\0${visible.length}`;
+    if (key === lastSearchKey.current) return;
+    clearSearchTimer();
+    lastSearchKey.current = key;
+    reportGameSearch(newTrackingId(), trimmed, visible.length, category);
+  };
   useEffect(() => {
     if (searchComposing) return;
     const trimmed = searchQuery.trim();
-    if (!trimmed) { lastSearchKey.current = ''; return; }
+    if (!trimmed) {
+      lastSearchKey.current = '';
+      return;
+    }
+    if (!isReportableGameSearchQuery(trimmed)) return;
     const key = `${trimmed}\0${category}\0${visible.length}`;
     if (key === lastSearchKey.current) return;
-    const timer = window.setTimeout(() => {
+    searchTimerRef.current = window.setTimeout(() => {
+      searchTimerRef.current = null;
       lastSearchKey.current = key;
       reportGameSearch(newTrackingId(), trimmed, visible.length, category);
-    }, 400);
-    return () => window.clearTimeout(timer);
+    }, GAME_SEARCH_SETTLE_MS);
+    return clearSearchTimer;
   }, [searchQuery, searchComposing, category, visible.length]);
   const browsing = category === 'all' && !searchQuery.trim();
   const rows = [
@@ -660,6 +691,16 @@ export function GameStudio({
                 placeholder={t('Search')}
                 aria-label={t('Search games')}
                 onFocus={() => reportGameClick('game_market', 'search_focus')}
+                onBlur={event => {
+                  const nextFocus = event.relatedTarget as Element | null;
+                  if (nextFocus?.closest('.om-game-search-clear')) return;
+                  flushSettledSearch();
+                }}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && !searchComposingRef.current) {
+                    flushSettledSearch();
+                  }
+                }}
                 onCompositionStart={() => { searchComposingRef.current = true; setSearchComposing(true); }}
                 onCompositionEnd={event => commitSearchQuery(event.currentTarget.value)}
                 onChange={event => applySearchQuery(event.target.value)}
@@ -669,6 +710,7 @@ export function GameStudio({
                   variant="plain"
                   className="om-game-search-clear"
                   aria-label={t('Clear')}
+                  onMouseDown={event => event.preventDefault()}
                   onClick={() => commitSearchQuery('')}
                   icon={<RemixIcon name="close-line" size={12} />}
                 />
@@ -1559,7 +1601,7 @@ function GameAuthModal({
                 type="button"
                 className="om-mg-secondary"
                 onClick={() => {
-                  setPendingAttribution('sign_in', request.hookId, entryId, { studioId: 'game' });
+                  setPendingAttribution('sign_in', request.hookId, entryId, { studioId: 'game', ...(safeGameId ? { gameId: safeGameId } : {}) });
                   reportEntitlementModalClick('creative_studio', 'start_sign_in', request.hookId, {
                     studio_id: 'game',
                     entry_id: entryId,
