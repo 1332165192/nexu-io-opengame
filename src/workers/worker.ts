@@ -36,6 +36,8 @@ import {
   type PlatformModelGateway,
 } from './media-generate.ts';
 import { processMediaIngestJob } from './media-ingest.ts';
+import { gameShelf } from '../../gateway/cloud/shelf/client.ts';
+import { ShelfLibraryFileStore } from '../services/shelf-asset-store.ts';
 import {
   processRenderExportQueueJob,
   startRenderHealthHeartbeat,
@@ -158,6 +160,8 @@ export interface MediaWorkerDeps {
 export async function startMediaWorker(deps: MediaWorkerDeps): Promise<Worker[]> {
   const { config, db, storage, eventBus, queues, logger, workerId, modelGateway, cloudTracking, shutdown } = deps;
   const concurrency = config.MEDIA_CONCURRENCY;
+  // Library files live in Shelf (OPEND-6234); the media process needs SHELF_BASE_URL and its service token.
+  const library = new ShelfLibraryFileStore({ db, client: gameShelf });
 
   const ingestConn = createRedisClient(config.REDIS_URL, 'bullmq');
   const generateConn = createRedisClient(config.REDIS_URL, 'bullmq');
@@ -174,6 +178,7 @@ export async function startMediaWorker(deps: MediaWorkerDeps): Promise<Worker[]>
           storage,
           eventBus,
           queues,
+          library,
           logger: logger.child({ queue: QUEUE_NAMES.mediaIngest, bullJobId: job.id, jobName: name }),
           workerId,
           allowDohFakeIpFallback: config.ALLOW_DOH_FAKEIP_FALLBACK,
@@ -202,6 +207,7 @@ export async function startMediaWorker(deps: MediaWorkerDeps): Promise<Worker[]>
           logger: logger.child({ queue: QUEUE_NAMES.mediaGenerate, bullJobId: job.id, jobName: name }),
           workerId,
           gateway: modelGateway,
+          library,
           cloudTracking,
         },
         name,

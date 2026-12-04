@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Queue, QueueEvents, type JobsOptions } from 'bullmq';
 import type { Redis } from 'ioredis';
 import {
@@ -130,6 +131,12 @@ export function buildImageThumbnailJobId(workspaceId: string, sha256: string, sp
   return `imgthumb__${workspaceId}__${sha256}__${spec}`;
 }
 
+/** One `shelf_index` job per file content: a repeated index of an unchanged file is processed once. */
+export function buildShelfIndexJobId(workspaceId: string, projectId: string, path: string, etag: string): string {
+  const key = createHash('sha256').update(JSON.stringify([workspaceId, projectId, path, etag])).digest('hex');
+  return `shelfidx__${key}`;
+}
+
 export function buildVideoSpriteJobId(workspaceId: string, sha256: string): string {
   return `sprite__${workspaceId}__${sha256}`;
 }
@@ -161,6 +168,8 @@ function defaultMediaIngestPriority(name: MediaIngestJobName): number {
     case 'inline_video_preview':
     case 'loudness_normalize':
       return 5;
+    case 'shelf_index':
+      return 6;
     case 'generate_preview_proxy':
       return 10;
   }
@@ -229,6 +238,11 @@ export class QueueService {
                     validated.workspaceId,
                     (validated as MediaIngestPayloadMap['extract_waveform_peaks']).sha256,
                   )
+                : name === 'shelf_index'
+                  ? (() => {
+                      const index = validated as MediaIngestPayloadMap['shelf_index'];
+                      return buildShelfIndexJobId(index.workspaceId, index.projectId, index.path, index.etag);
+                    })()
                 : 'jobId' in validated && typeof validated.jobId === 'string'
                   ? validated.jobId
                   : undefined;

@@ -55,6 +55,7 @@ import {
 import { loadLibrarySkills, skillNextStep } from '../../shared/library-skill-catalog.ts';
 import { cloudPhase1Tools, cloudPhase1McpCapabilities } from '../../shared/cloud-phase1-tools.ts';
 import { MAX_GENERATION_PROMPT_LENGTH } from '../../shared/asset-limits.ts';
+import { assetMediaUrl } from '../../shared/asset-library.ts';
 import { buildCapabilityParameters, checkCapabilityGenerateInput, findCapability } from '../../shared/capability-registry.ts';
 import { cloudProjectArchiveDownloadInstructions } from '../../shared/project-archive.ts';
 import { isUuid, validateStableRequestId } from '../../shared/project-validation.ts';
@@ -150,6 +151,7 @@ import {
 } from '../services/game-search-service.ts';
 import { ShelfGameSource } from '../services/shelf-game-source.ts';
 import { gameShelf } from '../../gateway/cloud/shelf/client.ts';
+import { ShelfLibraryFileStore, type LibraryFileStore } from '../services/shelf-asset-store.ts';
 import { PREVIEW_BRIDGE_ASSET_RE, PREVIEW_BRIDGE_PATH } from '../studio/engine/preview-bridge.ts';
 import { BROWSER_EXPORT_VENDOR_PATH } from '../studio/routes/preview.ts';
 import { isAssetLease, renewAssetLease, resolveAssetWorkspace } from '../auth/preview-asset-lease.ts';
@@ -532,6 +534,8 @@ export interface CreateApiAppDeps {
   readonly gameProjectReadPort?: GameProjectReadPort;
   readonly gameShareSnapshotPort?: GameShareSnapshotPort;
   readonly gameSearchTemplateCatalog?: GameTemplateCatalogPort;
+  /** Library files in Shelf; defaults to the process Shelf client (OPEND-6234). */
+  readonly library?: LibraryFileStore | null;
 }
 
 export interface ApiAppServices {
@@ -2253,19 +2257,16 @@ function createMcpDomainPorts(deps: {
         if (action === 'read') {
           const assetId = String(args.assetId ?? '');
           const versionId = String(args.versionId ?? '');
-          const presigned = await deps.assets.presignAssetVersionGet(
-            auth,
-            { assetId, versionId },
-            { allowTrash: true },
-          );
+          const metadata = await deps.assets.getAssetVersionMetadata(auth, { assetId, versionId }, { allowTrash: true });
+          // The file is read through the api, which checks access on every request; no presigned URL is issued.
           return {
             assetId,
             versionId,
-            mimeType: presigned.metadata.mimeType,
-            bytes: presigned.metadata.sizeBytes,
-            sha256: presigned.metadata.sha256,
-            url: presigned.url,
-            metadata: presigned.metadata.metadata,
+            mimeType: metadata.mimeType,
+            bytes: metadata.sizeBytes,
+            sha256: metadata.sha256,
+            url: assetMediaUrl(metadata.assetId, metadata.versionId),
+            metadata: metadata.metadata,
           };
         }
 
@@ -2382,13 +2383,14 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const assetNames = new AssetNamesService({ db, files });
   const workRounds = new WorkRoundsService(db, { cloudTracking });
   const archives = new ProjectArchiveService({ db, storage, workspace, files, publicOrigin: config.APP_PUBLIC_ORIGIN });
+  const library = deps.library !== undefined ? deps.library : new ShelfLibraryFileStore({ db, client: gameShelf });
   const assets = new AssetLibraryService({
     db,
     storage,
     queues,
     eventBus,
+    library,
     presignPutTtlSec: config.S3_PRESIGN_PUT_TTL_SEC,
-    presignGetTtlSec: config.S3_PRESIGN_GET_TTL_SEC,
   });
   const exportsService = new ExportService({
     db,

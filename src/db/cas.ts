@@ -285,7 +285,8 @@ export async function updateWorkspaceBlobMetadata(
  * Authoritative Mark-and-Sweep self-healing reconciliation pass:
  * 1. Detects any `workspace_blobs` row whose `ref_count = 0`, `zero_ref_since IS NOT NULL`, or
  *    `gc_state = 'deleting'` despite having live references in `project_files`,
- *    `project_version_files`, or `asset_versions`; heals `ref_count` to the true live count,
+ *    `project_version_files`, or `asset_versions` still stored in S3 (library versions with a Shelf location
+ *    are not blob references); heals `ref_count` to the true live count,
  *    clears `zero_ref_since`, and restores `gc_state = 'active'`.
  * 2. Detects truly unreferenced active blobs (`NOT EXISTS` across `project_files`,
  *    `project_version_files`, `asset_versions`, and active `upload_tickets`) whose `ref_count`
@@ -325,6 +326,7 @@ export async function reconcileDriftedBlobRefCounts(
             FROM asset_versions av
             WHERE av.workspace_id = wb.workspace_id
               AND av.sha256 = wb.sha256
+              AND av.shelf_project_id IS NULL
           )
         ) AS live_count
       FROM workspace_blobs wb
@@ -353,6 +355,7 @@ export async function reconcileDriftedBlobRefCounts(
           FROM asset_versions av
           WHERE av.workspace_id = wb.workspace_id
             AND av.sha256 = wb.sha256
+            AND av.shelf_project_id IS NULL
         )
       )
       LIMIT ${batchSize}
@@ -396,6 +399,7 @@ export async function reconcileDriftedBlobRefCounts(
           FROM asset_versions av
           WHERE av.workspace_id = wb.workspace_id
             AND av.sha256 = wb.sha256
+            AND av.shelf_project_id IS NULL
         )
         AND NOT EXISTS (
           SELECT 1
@@ -470,6 +474,7 @@ export async function markZeroRefForDeletion(
           FROM asset_versions av
           WHERE av.workspace_id = wb.workspace_id
             AND av.sha256 = wb.sha256
+            AND av.shelf_project_id IS NULL
         )
         AND NOT EXISTS (SELECT 1 FROM project_text_revisions tr WHERE tr.workspace_id = wb.workspace_id
           AND ((tr.parent_scope = 'workspace' AND tr.parent_id = wb.sha256) OR tr.checkpoint_sha = wb.sha256 OR tr.checkpoint_pending_sha = wb.sha256))
@@ -542,6 +547,7 @@ export async function finalizeBlobDeletion(
         FROM asset_versions av
         WHERE av.workspace_id = wb.workspace_id
           AND av.sha256 = wb.sha256
+          AND av.shelf_project_id IS NULL
       )
       AND NOT EXISTS (SELECT 1 FROM project_text_revisions tr WHERE tr.workspace_id = wb.workspace_id
           AND ((tr.parent_scope = 'workspace' AND tr.parent_id = wb.sha256) OR tr.checkpoint_sha = wb.sha256 OR tr.checkpoint_pending_sha = wb.sha256))

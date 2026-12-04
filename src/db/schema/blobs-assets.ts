@@ -175,6 +175,24 @@ export const assetVersions = pgTable(
   ],
 );
 
+/**
+ * Shelf files (game media, conversation uploads) the user deleted from the library (OPEND-6234). Indexing skips a
+ * file whose etag still matches, so a deleted game asset only comes back when the game changes that file.
+ */
+export const libraryShelfTombstones = pgTable(
+  'library_shelf_tombstones',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    shelfProjectId: text('shelf_project_id').notNull(),
+    shelfPath: text('shelf_path').notNull(),
+    shelfEtag: text('shelf_etag').notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.shelfProjectId, t.shelfPath] })],
+);
+
 export const uploadTickets = pgTable(
   'upload_tickets',
   {
