@@ -112,6 +112,7 @@ import { gamePublishActions, useGamePublishSession } from './gamePublish/gamePub
 import { GameTuningDrawer } from './GameTuningDrawer';
 import { gameTuningActions, useGameTuningSession } from './gameTuningStore';
 import { SlidersHorizontal } from '../icons/RemixIcons';
+import { GamePreviewAudioControl } from './GamePreviewAudioControl';
 import { GameStudioTopbar, type GameStudioTabId } from './GameStudioTopbar';
 import {
   captureSuperAgentPreviewSnapshot,
@@ -823,8 +824,21 @@ function ProjectPreviewCodeView({
 
 type PreviewConsoleFilter = 'all' | 'errors' | 'warnings';
 
+const PREVIEW_CONSOLE_ENTRY_LIMIT = 80;
+interface PreviewConsoleLog {
+  entries: BrowserConsoleEntry[];
+  errors: BrowserConsoleEntry[];
+  errorCount: number;
+}
+const EMPTY_PREVIEW_CONSOLE: PreviewConsoleLog = { entries: [], errors: [], errorCount: 0 };
+
+function isPreviewConsoleError(entry: BrowserConsoleEntry): boolean {
+  return entry.level === 'error' || entry.level === 'network';
+}
+
 function PreviewConsoleDrawer({
   entries,
+  errorEntries,
   errorCount,
   filter,
   onChangeFilter,
@@ -834,6 +848,7 @@ function PreviewConsoleDrawer({
   onClose,
 }: {
   entries: BrowserConsoleEntry[];
+  errorEntries: BrowserConsoleEntry[];
   errorCount: number;
   filter: PreviewConsoleFilter;
   onChangeFilter: (next: PreviewConsoleFilter) => void;
@@ -844,10 +859,10 @@ function PreviewConsoleDrawer({
 }) {
   const { t } = useI18n();
   const visibleEntries = useMemo(() => {
-    if (filter === 'errors') return entries.filter(e => e.level === 'error' || e.level === 'network');
+    if (filter === 'errors') return errorEntries;
     if (filter === 'warnings') return entries.filter(e => e.level === 'warn');
     return entries;
-  }, [entries, filter]);
+  }, [entries, errorEntries, filter]);
 
   return (
     <div className="om-sa-console-drawer" role="region" aria-label={t('Console & errors')}>
@@ -919,7 +934,7 @@ function PreviewConsoleDrawer({
           visibleEntries.map(entry => (
             <div key={entry.id} className="om-sa-console-row" data-level={entry.level}>
               <span className="om-sa-console-level">
-                {(entry.level === 'error' || entry.level === 'network') && (
+                {isPreviewConsoleError(entry) && (
                   <RemixIcon name="alert-line" size={12} />
                 )}
                 {entry.level}
@@ -1260,6 +1275,8 @@ function GameProjectArtifactView({
   annotateActive,
   annotTool,
   onToolChange,
+  screenshotAction,
+  showAnnotationCloseButton,
   onConsoleEntry,
   captureRef,
   onSubmitAnnotation,
@@ -1303,6 +1320,8 @@ function GameProjectArtifactView({
   annotateActive: boolean;
   annotTool: AnnotationOverlayTool;
   onToolChange: (tool: AnnotationOverlayTool) => void;
+  screenshotAction?: ReactNode;
+  showAnnotationCloseButton: boolean;
   onConsoleEntry: (entry: BrowserConsoleEntry) => void;
   captureRef: RefObject<(() => Promise<string | null>) | null>;
   onSubmitAnnotation: (payload: BrowserAnnotationSubmitPayload, sendImmediately: boolean) => Promise<void>;
@@ -1796,6 +1815,7 @@ function GameProjectArtifactView({
         onActivePlayOutcome={handleReportedPlayOutcome}
         onPrevious={feed.onPreviousGame}
         onNext={feed.onNextGame}
+        onSurpriseMe={feed.onSurpriseMe}
         onReplay={onReloadPreview}
         onRemix={onFeedRemix ? (area => {
           reportGameClick(
@@ -2017,6 +2037,8 @@ function GameProjectArtifactView({
           onToolChange={onToolChange}
           getContentBounds={bridge.getContentBounds}
           captureBaseScreenshot={bridge.captureCanvasOrSnapshot}
+          screenshotAction={screenshotAction}
+          showCloseButton={showAnnotationCloseButton}
           onSubmitAnnotation={onSubmitAnnotation}
           onClose={onCloseAnnotate}
         />
@@ -2754,7 +2776,7 @@ export function ArtifactBrowserPane({
   const [browserMenuOpen, setBrowserMenuOpen] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [consoleFilter, setConsoleFilter] = useState<PreviewConsoleFilter>('all');
-  const [consoleEntriesByArtifact, setConsoleEntriesByArtifact] = useState<Record<string, BrowserConsoleEntry[]>>({});
+  const [consoleEntriesByArtifact, setConsoleEntriesByArtifact] = useState<Record<string, PreviewConsoleLog>>({});
   const [capturingScreenshot, setCapturingScreenshot] = useState(false);
   const [compactToolbar, setCompactToolbar] = useState(false);
   const viewerRef = useRef<HTMLElement>(null);
@@ -2780,7 +2802,8 @@ export function ArtifactBrowserPane({
   const activeArtifact = showNewTab
     ? null
     : openTabs.find(item => item.id === activeTabId) ?? openTabs.at(-1) ?? null;
-  const consoleEntries = activeArtifact ? (consoleEntriesByArtifact[activeArtifact.id] ?? []) : [];
+  const previewConsole = (activeArtifact && consoleEntriesByArtifact[activeArtifact.id]) || EMPTY_PREVIEW_CONSOLE;
+  const consoleEntries = previewConsole.entries;
   const activeGameProjectId = activeArtifact?.kind === 'game-project' ? activeArtifact.projectId : undefined;
   const catalogKey = JSON.stringify([chatId, activeArtifact?.id, activeArtifact?.presentedAt, activeArtifact?.catalogQuery, activeArtifact?.catalogDimension]);
   const currentCatalog = catalogSearch?.key === catalogKey ? catalogSearch : {
@@ -2974,7 +2997,7 @@ export function ArtifactBrowserPane({
     setConsoleEntriesByArtifact(prev => {
       const keys = Object.keys(prev);
       if (!keys.some(id => !validIds.has(id))) return prev;
-      const next: Record<string, BrowserConsoleEntry[]> = {};
+      const next: Record<string, PreviewConsoleLog> = {};
       for (const key of keys) {
         if (validIds.has(key)) next[key] = prev[key];
       }
@@ -3034,21 +3057,26 @@ export function ArtifactBrowserPane({
 
   const webColorScheme: BrowserColorScheme = webState?.colorScheme ?? 'auto';
   const webZoom = webState?.zoom ?? 1;
-  const webErrorCount = activeArtifact?.kind === 'web'
-    ? (webState?.errorCount ?? consoleEntries.filter(e => e.level === 'error' || e.level === 'network').length)
-    : consoleEntries.filter(e => e.level === 'error' || e.level === 'network').length;
+  const isGameConsole = activeArtifact?.kind === 'game-project';
+  const consoleErrorEntries = isGameConsole ? previewConsole.errors : consoleEntries.filter(isPreviewConsoleError);
+  const previewErrorCount = isGameConsole ? previewConsole.errorCount : (webState?.errorCount ?? consoleErrorEntries.length);
 
-  const pushPreviewConsoleEntryForArtifact = useCallback((targetArtifactId: string, entry: BrowserConsoleEntry) => {
-    setConsoleEntriesByArtifact(prev => ({
-      ...prev,
-      [targetArtifactId]: [...(prev[targetArtifactId] ?? []).slice(-79), entry],
-    }));
-  }, []);
-  const activeArtifactIdForConsole = activeArtifact?.id ?? null;
+  const activeArtifactIdForConsole = activeArtifact?.id;
   const pushActivePreviewConsoleEntry = useCallback((entry: BrowserConsoleEntry) => {
     if (!activeArtifactIdForConsole) return;
-    pushPreviewConsoleEntryForArtifact(activeArtifactIdForConsole, entry);
-  }, [activeArtifactIdForConsole, pushPreviewConsoleEntryForArtifact]);
+    setConsoleEntriesByArtifact(previous => {
+      const log = previous[activeArtifactIdForConsole] ?? EMPTY_PREVIEW_CONSOLE;
+      const isGameError = isGameConsole && isPreviewConsoleError(entry);
+      return {
+        ...previous,
+        [activeArtifactIdForConsole]: {
+          entries: [...log.entries.slice(1 - PREVIEW_CONSOLE_ENTRY_LIMIT), entry],
+          errors: isGameError ? [...log.errors.slice(1 - PREVIEW_CONSOLE_ENTRY_LIMIT), entry] : log.errors,
+          errorCount: log.errorCount + (isGameError ? 1 : 0),
+        },
+      };
+    });
+  }, [activeArtifactIdForConsole, isGameConsole]);
 
   const getWebContentBounds = useCallback((): AnnotationContentBounds | null => {
     const img = webRef.current?.getRenderedImage();
@@ -3215,7 +3243,7 @@ export function ArtifactBrowserPane({
 
   const handleAttachConsoleErrors = (sendImmediately = false) => {
     if (!onAttachBrowserAnnotation || !activeArtifact) return;
-    const errs = consoleEntries.filter(e => e.level === 'error' || e.level === 'network');
+    const errs = consoleErrorEntries;
     const sourceList = errs.length > 0 ? errs : consoleEntries;
     if (!sourceList.length) return;
     const lines = sourceList.slice(-15).map(e => {
@@ -3252,7 +3280,7 @@ export function ArtifactBrowserPane({
   const handleClearConsole = () => {
     if (activeArtifact?.kind === 'web') void webRef.current?.clearConsole();
     else if (activeArtifact) {
-      setConsoleEntriesByArtifact(prev => ({ ...prev, [activeArtifact.id]: [] }));
+      setConsoleEntriesByArtifact(prev => ({ ...prev, [activeArtifact.id]: EMPTY_PREVIEW_CONSOLE }));
     }
   };
 
@@ -3326,7 +3354,10 @@ export function ArtifactBrowserPane({
   };
   const handleReload = () => {
     if (activeArtifact?.kind === 'web') void webRef.current?.command('reload');
-    else setReloadKey(v => v + 1);
+    else {
+      handleClearConsole();
+      setReloadKey(v => v + 1);
+    }
   };
 
   const normalizedNewTabQuery = newTabQuery.trim();
@@ -3582,6 +3613,9 @@ export function ArtifactBrowserPane({
     ? { game: trialFeedGame, feed: gameFeed }
     : undefined;
   const hasTrialActionRail = Boolean(trialActionRail);
+  const toolbarSurpriseAction = !chatRunning && !previewBuild.isBuilding && !hasTrialActionRail
+    ? gameFeed?.onSurpriseMe
+    : undefined;
   const externalHref = activeArtifact
     ? activeArtifact.kind === 'design-project' && activeArtifact.projectId
       ? designRoutes.raw(activeArtifact.projectId, activeArtifact.entry || 'index.html')
@@ -3614,13 +3648,11 @@ export function ArtifactBrowserPane({
   const activeDeviceIcon = activeArtifact?.kind === 'web'
     ? (webDevicePreset === 'mobile' ? 'smartphone-line' : webDevicePreset === 'tablet' ? 'tablet-line' : 'computer-line')
     : (viewport === 'mobile' ? 'smartphone-line' : viewport === 'tablet' ? 'tablet-line' : 'computer-line');
-  const isConstrainedViewport = activeArtifact?.kind === 'web'
-    ? webDevicePreset !== 'responsive'
-    : viewport !== 'desktop';
+  const hasTrailerView = Boolean(!showNewTab && activeArtifact?.kind === 'game-project' && gameMeta?.trailerUrl);
   const viewModeOptions: Array<{ id: 'preview' | 'code' | 'trailer'; label: string; icon: string }> = [
     { id: 'preview', label: t('Preview'), icon: 'eye-line' },
     { id: 'code', label: t('Code'), icon: 'code-s-slash-line' },
-    ...(activeArtifact?.kind === 'game-project' && gameMeta?.trailerUrl
+    ...(hasTrailerView
       ? [{ id: 'trailer' as const, label: t('Trailer'), icon: 'film-line' }]
       : []),
   ];
@@ -3658,22 +3690,24 @@ export function ArtifactBrowserPane({
     navigateWeb(normalized ?? searchWebUrl(trimmed));
   };
 
+  const useGameAnnotationTools = isGameStudio && activeArtifact?.kind === 'game-project';
+  const annotateLabel = t(useGameAnnotationTools ? 'Annotate' : 'Annotate elements, regions, and drawings');
+  const annotateIcon = useGameAnnotationTools ? 'pen-nib-line' : 'focus-3-line';
+  const toggleAnnotation = () => {
+    if (!annotateActive) setAnnotTool('select');
+    setAnnotateActive(!annotateActive);
+  };
   const annotateButtonNode = supportsAnnotate ? (
-    <Tooltip label={t('Annotate elements, regions, and drawings')}>
+    <Tooltip label={annotateLabel}>
       <IconButton
         variant="ghost"
         className="motion-icon-button om-sa-annotate-btn"
         data-active={annotateActive || undefined}
-        aria-label={t('Annotate elements, regions, and drawings')}
+        aria-label={annotateLabel}
+        aria-pressed={annotateActive}
         onMouseDown={event => event.preventDefault()}
-        onClick={() => {
-          setAnnotateActive(v => {
-            const next = !v;
-            if (next) setAnnotTool('select');
-            return next;
-          });
-        }}
-        icon={<RemixIcon name="focus-3-line" size={15} />}
+        onClick={toggleAnnotation}
+        icon={<RemixIcon name={annotateIcon} size={15} />}
       />
     </Tooltip>
   ) : null;
@@ -3694,7 +3728,6 @@ export function ArtifactBrowserPane({
           type="button"
           className="om-sa-device-trigger"
           data-active={deviceMenuOpen || undefined}
-          data-constrained={isConstrainedViewport || undefined}
           aria-label={t('Viewport presets')}
           aria-expanded={deviceMenuOpen}
         >
@@ -3794,18 +3827,22 @@ export function ArtifactBrowserPane({
 
   const screenshotButtonNode = canCaptureScreenshot ? (
     <Tooltip label={t('Capture screenshot to chat')}>
-      <IconButton
-        variant="ghost"
-        className="motion-icon-button"
+      <Button
+        type="button"
+        variant={useGameAnnotationTools ? 'plain' : 'ghost'}
+        className={useGameAnnotationTools ? 'om-sa-annot-tool-btn' : 'motion-icon-button'}
         aria-label={t('Capture screenshot to chat')}
         disabled={capturingScreenshot}
         onClick={() => void handleCaptureScreenshot()}
-        icon={<RemixIcon name={capturingScreenshot ? 'loader-4-line' : 'camera-line'} size={15} />}
-      />
+      >
+        <RemixIcon name={capturingScreenshot ? 'loader-4-line' : 'camera-line'} size={15} />
+        {useGameAnnotationTools && <span>{t('Screenshot')}</span>}
+      </Button>
     </Tooltip>
   ) : null;
 
-  const consoleButtonNode = supportsAnnotate && (webErrorCount > 0 || consoleOpen) ? (
+  const useGameRuntimeErrors = isGameStudio && Boolean(publishGameId);
+  const consoleButtonNode = !useGameRuntimeErrors && supportsAnnotate && (previewErrorCount > 0 || consoleOpen) ? (
     <Tooltip label={t('Console & errors')}>
       <Button
         variant="ghost"
@@ -3822,8 +3859,8 @@ export function ArtifactBrowserPane({
         }}
       >
         <RemixIcon name="terminal-box-fill" size={15} />
-        {webErrorCount > 0 && (
-          <span className="om-sa-console-toolbar-badge">{webErrorCount > 99 ? '99+' : webErrorCount}</span>
+        {previewErrorCount > 0 && (
+          <span className="om-sa-console-toolbar-badge">{previewErrorCount > 99 ? '99+' : previewErrorCount}</span>
         )}
       </Button>
     </Tooltip>
@@ -3921,6 +3958,8 @@ export function ArtifactBrowserPane({
       filePath={activeArtifact.kind === 'game-project' ? gameCloudTarget?.filePath : activeArtifact.entry}
       title={activeArtifact.title}
       triggerClassName={hasTrialActionRail ? 'om-gf-action-btn' : 'om-sa-share-trigger'}
+      triggerIcon={isGameStudio && !hasTrialActionRail ? null : undefined}
+      showTriggerTitle={!isGameStudio}
       iconOnly={hasTrialActionRail}
       side={hasTrialActionRail ? 'left' : undefined}
       autoOpen={pendingDeployArtifactId === activeArtifact.id || localShareAutoOpenArtifactId === activeArtifact.id}
@@ -3992,6 +4031,7 @@ export function ArtifactBrowserPane({
       type="button"
       className="om-sa-share-trigger om-sa-publish-trigger"
       data-active={publishPanelOpen || undefined}
+      aria-label={t('Publish')}
       aria-pressed={publishPanelOpen}
       onClick={() => {
         const input = buildGamePublishOpenInput(activeArtifact, {
@@ -4004,13 +4044,46 @@ export function ArtifactBrowserPane({
         if (input) gamePublishActions.toggle(input);
       }}
     >
-      <RemixIcon name="upload-2-line" size={14} />
+      {!isGameStudio && <RemixIcon name="upload-2-line" size={14} />}
       <span>{t('Publish')}</span>
     </Button>
   ) : null;
 
+  const handleSelectGameStudioView = (nextView: GameStudioTabId | 'trailer') => {
+    if (nextView === 'cloud') return;
+    if (publishPanelOpen && activeArtifact) gamePublishActions.close(activeArtifact.id);
+    setViewMode(nextView);
+  };
+
+  const runtimeErrorLabel = useGameRuntimeErrors && previewErrorCount > 0
+    ? t('{count} runtime errors', { count: previewErrorCount })
+    : null;
+  const runtimeErrorsNode = !showNewTab && runtimeErrorLabel ? (
+    <Tooltip label={runtimeErrorLabel}>
+      <Button
+        variant="plain"
+        type="button"
+        className="om-sa-toolbar-btn om-sa-game-runtime-errors"
+        aria-label={runtimeErrorLabel}
+        aria-expanded={consoleOpen && consoleFilter === 'errors' && supportsAnnotate && !publishPanelOpen && !tuningDrawerOpen}
+        onClick={() => {
+          handleSelectGameStudioView('preview');
+          if (activeGameProjectId) gameTuningActions.setDrawerOpen(activeGameProjectId, false);
+          setConsoleFilter('errors');
+          setConsoleOpen(true);
+        }}
+      >
+        <RemixIcon name="error-warning-line" size={15} />
+        <span className="om-sa-game-runtime-errors-label">{runtimeErrorLabel}</span>
+        <span className="om-sa-game-runtime-errors-count" aria-hidden="true">{previewErrorCount}</span>
+      </Button>
+    </Tooltip>
+  ) : null;
+
   const showGameAudioControl = Boolean(
-    !showNewTab && activeArtifact?.kind === 'game-project' && activeGameProjectId && !communityMatch?.external,
+    active && isGameStudio && !showNewTab && !publishPanelOpen && viewMode === 'preview'
+    && activeArtifact?.kind === 'game-project' && activeGameProjectId && !communityMatch?.external
+    && !previewBuild.isBuilding && !previewBuild.isDraftOrFailed,
   );
   const toggleGameAudioMute = () => {
     if (gameAudioMuted || gameAudioVolume <= 0.001) {
@@ -4044,6 +4117,22 @@ export function ArtifactBrowserPane({
       }
     >
       <div className="om-sa-browser-menu" role="menu" aria-label={t('Browser options')}>
+        {isGameStudio && hasTrailerView && (
+          <Button
+            variant="plain"
+            type="button"
+            role="menuitemradio"
+            aria-checked={viewMode === 'trailer' && !publishPanelOpen}
+            className="om-sa-browser-menu-item"
+            onClick={() => {
+              setBrowserMenuOpen(false);
+              handleSelectGameStudioView('trailer');
+            }}
+          >
+            <RemixIcon name="film-line" size={14} />
+            <span>{t('Trailer')}</span>
+          </Button>
+        )}
         {activeArtifact.kind === 'web' && (
           <Button
             variant="plain"
@@ -4069,55 +4158,15 @@ export function ArtifactBrowserPane({
             data-active={annotateActive || undefined}
             onClick={() => {
               setBrowserMenuOpen(false);
-              setAnnotateActive(v => {
-                const next = !v;
-                if (next) setAnnotTool('select');
-                return next;
-              });
+              toggleAnnotation();
             }}
           >
-            <RemixIcon name="focus-3-line" size={14} />
-            <span>{t('Annotate frame')}</span>
+            <RemixIcon name={annotateIcon} size={14} />
+            <span>{t(useGameAnnotationTools ? 'Annotate' : 'Annotate frame')}</span>
           </Button>
         )}
 
-        {isGameStudio && compactToolbar && showGameAudioControl && (
-          <Button
-            variant="plain"
-            type="button"
-            role="menuitem"
-            className="om-sa-browser-menu-item"
-            data-active={(gameAudioMuted || gameAudioVolume <= 0.001) || undefined}
-            onClick={() => {
-              setBrowserMenuOpen(false);
-              toggleGameAudioMute();
-            }}
-          >
-            <RemixIcon
-              name={gameAudioMuted || gameAudioVolume <= 0.001 ? 'volume-up-line' : 'volume-mute-line'}
-              size={14}
-            />
-            <span>{t(gameAudioMuted || gameAudioVolume <= 0.001 ? 'Unmute audio' : 'Mute audio')}</span>
-          </Button>
-        )}
-
-        {isGameStudio && compactToolbar && gameFeed && (
-          <Button
-            variant="plain"
-            type="button"
-            role="menuitem"
-            className="om-sa-browser-menu-item"
-            onClick={() => {
-              setBrowserMenuOpen(false);
-              gameFeed.onSurpriseMe();
-            }}
-          >
-            <RemixIcon name="gamepad-line" size={14} />
-            <span>{t('Surprise me')}</span>
-          </Button>
-        )}
-
-        {canCaptureScreenshot && compactToolbar && (
+        {canCaptureScreenshot && compactToolbar && !useGameAnnotationTools && (
           <Button
             variant="plain"
             type="button"
@@ -4147,9 +4196,9 @@ export function ArtifactBrowserPane({
           >
             <RemixIcon name="terminal-box-fill" size={14} />
             <span>{t('Console & errors')}</span>
-            {(webErrorCount > 0 || consoleEntries.length > 0) && (
-              <small className="om-sa-browser-menu-count" data-error={webErrorCount > 0 || undefined}>
-                {webErrorCount > 0 ? webErrorCount : consoleEntries.length}
+            {(previewErrorCount > 0 || consoleEntries.length > 0) && (
+              <small className="om-sa-browser-menu-count" data-error={previewErrorCount > 0 || undefined}>
+                {previewErrorCount > 0 ? previewErrorCount : consoleEntries.length}
               </small>
             )}
           </Button>
@@ -4433,10 +4482,8 @@ export function ArtifactBrowserPane({
     </Popover>
   ) : null;
 
-  const hasPublishView = Boolean(!showNewTab && activeArtifact?.kind === 'game-project' && publishGameId);
-  const hasTrailerView = Boolean(!showNewTab && activeArtifact?.kind === 'game-project' && gameMeta?.trailerUrl);
-  const activeGameStudioTab: GameStudioTabId =
-    publishPanelOpen && hasPublishView
+  const activeGameStudioView =
+    publishPanelOpen
       ? 'publish'
       : viewMode === 'code' && hasModeSwitch
         ? 'code'
@@ -4445,7 +4492,9 @@ export function ArtifactBrowserPane({
           : 'preview';
   const gameStudioTargetIcon = showNewTab || !activeArtifact
     ? 'global-line'
-    : artifactTabIcon(activeArtifact.kind, activeArtifact.filePath || activeArtifact.title, activeArtifact.mimeType);
+    : activeArtifact.kind === 'game-project'
+      ? undefined
+      : artifactTabIcon(activeArtifact.kind, activeArtifact.filePath || activeArtifact.title, activeArtifact.mimeType);
   const gameStudioTargetLabel = showNewTab || !activeArtifact
     ? t('New tab')
     : activeArtifact.kind === 'web'
@@ -4453,27 +4502,6 @@ export function ArtifactBrowserPane({
       : activeArtifact.kind === 'game-project'
         ? activeArtifact.title
         : artifactAddressDisplay(activeArtifact);
-
-  const handleSelectGameStudioTab = (nextTab: GameStudioTabId) => {
-    if (nextTab === 'cloud') return;
-    if (nextTab === 'publish') {
-      if (!showNewTab && activeArtifact?.kind === 'game-project' && publishGameId && !publishPanelOpen) {
-        const input = buildGamePublishOpenInput(activeArtifact, {
-          chatId: localPreviewArtifactIds?.has(activeArtifact.id) ? null : chatId,
-          coverPath: gameMeta?.game?.cover,
-          catalogSource: gameMeta?.source,
-          orientation: gameMeta?.orientation,
-          includeLink: canCloudShare,
-        });
-        if (input) gamePublishActions.open(input);
-      }
-      return;
-    }
-    if (publishPanelOpen && activeArtifact) {
-      gamePublishActions.close(activeArtifact.id);
-    }
-    setViewMode(nextTab);
-  };
 
   const motionToolsNode = !showNewTab && activeArtifact?.kind === 'motion-project' && activeArtifact.projectId ? (
     <div className="om-sa-tool-group">
@@ -4537,15 +4565,12 @@ export function ArtifactBrowserPane({
       {isGameStudio ? (
         <GameStudioTopbar
           active={active}
-          activeTab={activeGameStudioTab}
+          activeView={activeGameStudioView}
           activeArtifact={activeArtifact}
           openTabs={openTabs}
           showNewTab={showNewTab}
           expanded={expanded}
           hasCodeView={hasModeSwitch}
-          hasPublishView={hasPublishView}
-          hasTrailerView={hasTrailerView}
-          hasPublished={Boolean(publishSession && (publishSession.published.length > 0 || publishSession.linkUrl))}
           targetIcon={gameStudioTargetIcon}
           targetDisplayLabel={gameStudioTargetLabel}
           addressDraft={addressDraft}
@@ -4579,24 +4604,23 @@ export function ArtifactBrowserPane({
             setViewMode('preview');
             onOpenResource(item);
           }}
-          onSelectStudioTab={handleSelectGameStudioTab}
+          onSelectStudioTab={handleSelectGameStudioView}
           onToggleExpand={onToggleExpand}
           onClosePane={onClosePane}
-          onSurpriseMe={gameFeed ? () => gameFeed.onSurpriseMe() : undefined}
-          showAudioControl={showGameAudioControl}
-          audioMuted={gameAudioMuted}
-          audioVolume={gameAudioVolume}
-          onToggleAudioMute={toggleGameAudioMute}
-          onChangeAudioVolume={nextVolume => {
-            const clamped = clampVolume(nextVolume);
-            applyGameAudioPref({ muted: clamped <= 0.001, volume: clamped });
-          }}
-          externalHref={externalHref}
           viewerProgressLoading={viewerProgressLoading}
           compactToolbar={compactToolbar}
+          audioNode={showGameAudioControl ? (
+            <GamePreviewAudioControl
+              key={activeArtifact?.id}
+              muted={gameAudioMuted}
+              volume={gameAudioVolume}
+              onToggleMute={toggleGameAudioMute}
+              onChangeVolume={volume => applyGameAudioPref({ muted: volume <= 0.001, volume })}
+            />
+          ) : null}
           viewportNode={viewportPopoverNode}
           annotateNode={annotateButtonNode}
-          screenshotNode={screenshotButtonNode}
+          screenshotNode={useGameAnnotationTools ? null : screenshotButtonNode}
           consoleNode={consoleButtonNode}
           extraToolsNode={tuningTriggerNode || motionToolsNode ? (
             <>
@@ -4608,6 +4632,7 @@ export function ArtifactBrowserPane({
           browserMenuNode={hasTrialActionRail ? null : browserMenuPopoverNode}
           remixNode={remixButtonNode}
           shareNode={sharePopoverNode}
+          runtimeErrorsNode={runtimeErrorsNode}
           publishNode={publishTriggerNode}
           tabIconFor={tab => artifactTabIcon(tab.kind, tab.filePath || tab.title, tab.mimeType)}
         />
@@ -4689,14 +4714,14 @@ export function ArtifactBrowserPane({
                   icon={<RemixIcon name="add-line" size={15} />}
                 />
               </Tooltip>
-              {gameFeed && (
+              {toolbarSurpriseAction && (
                 <Tooltip label={t('Surprise me')}>
                   <IconButton
                     variant="plain"
                     className="om-sa-new-tab-btn om-sa-surprise-tab-btn"
                     data-browser-game-surprise
                     aria-label={t('Surprise me')}
-                    onClick={() => gameFeed.onSurpriseMe()}
+                    onClick={toolbarSurpriseAction}
                     icon={<RemixIcon name="gamepad-line" size={15} />}
                   />
                 </Tooltip>
@@ -5318,6 +5343,8 @@ export function ArtifactBrowserPane({
             annotateActive={supportsAnnotate && annotateActive}
             annotTool={annotTool}
             onToolChange={setAnnotTool}
+            screenshotAction={useGameAnnotationTools ? screenshotButtonNode : undefined}
+            showAnnotationCloseButton={!useGameAnnotationTools}
             onConsoleEntry={pushActivePreviewConsoleEntry}
             captureRef={previewCaptureRef}
             onSubmitAnnotation={handleSubmitBrowserAnnotation}
@@ -5338,7 +5365,7 @@ export function ArtifactBrowserPane({
             buildStartedAt={buildStartedAt}
             onPlayWhileBuilding={onPlayWhileBuilding}
             canRemixFeed={Boolean(toolbarGameAction)}
-            onReloadPreview={() => setReloadKey(k => k + 1)}
+            onReloadPreview={handleReload}
             onFeedRemix={toolbarGameAction ? () => toolbarGameAction(activeArtifact) : undefined}
             feedShareControl={hasTrialActionRail ? sharePopoverCore : undefined}
             onFeedShare={!sharePopoverCore && externalHref && (!cloud || /^https?:\/\//i.test(externalHref)) ? () => {
@@ -5389,7 +5416,7 @@ export function ArtifactBrowserPane({
                     fixedViewport={fixedViewport}
                     onState={handleWebState}
                     onConsoleSnapshot={entries =>
-                      setConsoleEntriesByArtifact(prev => ({ ...prev, [activeArtifact.id]: entries }))
+                      setConsoleEntriesByArtifact(prev => ({ ...prev, [activeArtifact.id]: { ...EMPTY_PREVIEW_CONSOLE, entries } }))
                     }
                     onConsoleEntry={pushActivePreviewConsoleEntry}
                   />
@@ -5443,7 +5470,8 @@ export function ArtifactBrowserPane({
         {consoleOpen && supportsAnnotate && !publishPanelOpen && !tuningDrawerOpen && (
           <PreviewConsoleDrawer
             entries={consoleEntries}
-            errorCount={webErrorCount}
+            errorEntries={consoleErrorEntries}
+            errorCount={previewErrorCount}
             filter={consoleFilter}
             onChangeFilter={setConsoleFilter}
             onAttachErrors={() => handleAttachConsoleErrors(false)}
