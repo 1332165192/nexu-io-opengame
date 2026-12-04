@@ -44,6 +44,7 @@ import { RouteSurfaceFallback } from '../motion/RouteSurfaceFallback';
 import { consumeSuperAgentHandoff, holdSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
 import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAgentPromptLink';
 import { bundledGames, communityGames, gameApi, gameRemixIntent, gameTrialPath, mergeGameInteraction, recordsGamePlay, rememberInstruction } from '../motion/game/gameCatalog';
+import { openEntitlementModal } from '../motion/entitlementModalBus';
 import { getCachedCloudDisklessMode, isKnownCloudGuest, useCloudDisklessMode, useIsKnownCloudGuest } from '../utils/cloudRuntime';
 import {
   fetchExternalPlayableCatalog,
@@ -1748,12 +1749,29 @@ export function SuperAgentWorkspace({
   };
 
   const openModelCatalogItem = async (action: { query?: string } | { id: string }) => {
-    const conversation = await ensureChatCreated();
-    const endpoint = 'id' in action ? 'acquire' : 'open';
-    const { artifact } = await motionApi<{ artifact: SuperAgentArtifact }>(`/model-catalog/${endpoint}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversationId: conversation.id, ...action }),
-    });
+    const promptSignIn = () => openEntitlementModal({ mode: 'guest', hookId: 'assets_empty', preferPopup: true });
+    if (isKnownCloudGuest()) {
+      promptSignIn();
+      return;
+    }
+    let conversation: SuperAgentChat;
+    let artifact: SuperAgentArtifact;
+    try {
+      conversation = await ensureChatCreated();
+      const endpoint = 'id' in action ? 'acquire' : 'open';
+      const result = await motionApi<{ artifact: SuperAgentArtifact }>(`/model-catalog/${endpoint}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId: conversation.id, ...action }),
+        suppressAuthRecovery: true,
+      });
+      artifact = result.artifact;
+    } catch (error) {
+      if (getCachedCloudDisklessMode() && error instanceof Error && 'status' in error && error.status === 401) {
+        promptSignIn();
+        return;
+      }
+      throw error;
+    }
     if (routedChatIdRef.current !== conversation.id) return;
     setActiveChat(current => current?.id === conversation.id ? {
       ...current, activeArtifactId: artifact.id,

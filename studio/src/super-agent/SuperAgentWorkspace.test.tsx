@@ -25,6 +25,7 @@ import { gamePublishActions, gamePublishSessionFor, resetGamePublishStore } from
 import { clearSuperAgentCache, peekCachedSuperAgentChat } from './superAgentClient';
 import { designClient } from '../design/designClient';
 import { setClientCacheOverrideForTest } from '../utils/clientCacheMode';
+import { subscribeEntitlementModal } from '../motion/entitlementModalBus';
 import { dispatchCloudSignOutAccountChanged, setCachedCloudDisklessMode, setCloudAuthHint } from '../utils/cloudRuntime';
 import { setFollowUpBehavior } from '../utils/superAgentPreferences';
 import { resetAccountHandoffSessions } from './useAccountHandoff';
@@ -3487,6 +3488,30 @@ it('supports unified Phase 2 Game preview console drawer ("Fix with Agent"), ele
   expect(turns[1].attachments?.[0]?.annotation?.mode).toBe('draw');
   expect(turns[1].attachments?.[0]?.annotation?.strokeCount).toBe(1);
   expect(turns[1].attachments?.[0]?.annotation?.strokeBounds).toBeTruthy();
+});
+
+it('prompts a hosted guest to sign in before opening a game asset catalog in a new conversation', async () => {
+  setCachedCloudDisklessMode(true);
+  setCloudAuthHint('guest');
+  const prompt = vi.fn();
+  const unsubscribe = subscribeEntitlementModal(prompt);
+  onTestFinished(() => { unsubscribe(); setCloudAuthHint(null); setCachedCloudDisklessMode(null); });
+  const fetcher = vi.spyOn(globalThis, 'fetch');
+  const props = { active: true, chatId: null, onChatIdChange: vi.fn(), onOpenDesignProject: vi.fn(),
+    onOpenMotionProject: vi.fn(), onOpenAsset: vi.fn(), onOpenBrandKit: vi.fn(), onOpenAgentSettings: vi.fn(), onOpenMcp: vi.fn() };
+  await act(async () => root.render(<I18nProvider initialLocale="en"><SuperAgentWorkspace {...props} /></I18nProvider>));
+  await flush();
+  if (!container.querySelector('.om-sa-viewer')) {
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Artifact Viewer"]')!.click());
+  }
+  await flush();
+  const shortcut = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-shortcut-item')]
+    .find(item => item.textContent?.includes('Game asset catalog'));
+  expect(shortcut).toBeDefined();
+  await act(async () => shortcut!.click());
+  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ mode: 'guest' }));
+  expect(fetcher.mock.calls.some(([input, init]) => init?.method === 'POST'
+    && /(?:super-agent\/chats|model-catalog\/open)$/.test(String(input)))).toBe(false);
 });
 
 it.each([

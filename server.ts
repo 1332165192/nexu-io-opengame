@@ -31,7 +31,7 @@ import {
   resolveDefaultV2KernelMode,
 } from './shared/opendesign-kernel-tools.ts';
 import { superAgentConversations } from './gateway/super-agent.ts';
-import { searchModels } from './gateway/model-catalog.ts';
+import { CatalogUnavailableError, searchModels } from './gateway/model-catalog.ts';
 import { collectWorkspaceResources } from './gateway/super-agent-resources.ts';
 import { pipeline } from 'node:stream/promises';
 import { GAME_FILES_UNAVAILABLE, listTaskWorkspaceEntries, openTaskWorkspaceFile, resolveBrowsableRoots, workspaceFileMetadata, workspaceFileRange } from './gateway/super-agent-workspace.ts';
@@ -1961,7 +1961,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         || message === 'FILE_NOT_FOUND'
         || message === 'FILE_ROOT_NOT_FOUND'
           ? 404
-          : message === GAME_FILES_UNAVAILABLE
+          : message === GAME_FILES_UNAVAILABLE || error instanceof CatalogUnavailableError
             ? 503
           : message === 'REQUEST_ID_CONFLICT'
             || message.startsWith('REQUEST_ID_CONFLICT:')
