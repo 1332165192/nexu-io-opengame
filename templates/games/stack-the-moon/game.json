@@ -163,6 +163,7 @@
           "width": 768,
           "height": 512,
           "fit": "cover",
+          "transparent": false,
           "view": "front",
           "subject": "object",
           "describe": "The surface texture of one stacking stone seen straight from the front, filling the whole picture edge to edge"

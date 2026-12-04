@@ -154,6 +154,7 @@
           "fit": "cover",
           "view": "top-down",
           "subject": "object",
+          "transparent": false,
           "describe": "A seamless square tile of the ground on both sides of the road, seen from directly above; it repeats in both directions, so all four edges must continue each other"
         },
         {
