@@ -2295,6 +2295,42 @@ async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', loo
   return { render, panel, chatPath, linkedChat, onChatIdChange, lookupChat, loadLinkedChat, postToChat };
 }
 
+it('refreshes an unstarted cloud chat’s model picker and sends using the current Pilot default', async () => {
+  clearSuperAgentCache();
+  let model = { id: 'deepseek/deepseek-v4-flash', label: 'DeepSeek v4 Flash', default: true };
+  const chat = { ...sampleChat, engine: 'pilot', runtimeId: 'service:pilot', model: model.id, state: 'idle',
+    artifacts: [], messages: [], approvals: [], activeArtifactId: undefined };
+  const turns = vi.fn();
+  const fallback = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    const agent = { id: 'pilot', label: 'Cloud', installed: true, auth: 'signed-in', models: [model] };
+    if (url.startsWith('/cloud-api/settings/agents')) return Response.json({ agents: [agent] });
+    if (url.startsWith('/cloud-api/agent-runtimes')) return Response.json({
+      deploymentMode: 'cloud', localDirectAvailable: false, defaultRuntimeId: 'service:pilot',
+      runtimes: [{ id: 'service:pilot', kind: 'remote-service', name: 'Cloud', status: 'online', agents: [agent], runnableAgentIds: ['pilot'] }],
+    });
+    if (url === SUPER_AGENT_API + '/chats/' + chat.id + '/turn') {
+      turns(JSON.parse(String(init?.body)));
+      return Response.json({ conversation: { ...chat, model: model.id, threadId: 'started' } });
+    }
+    if (url === SUPER_AGENT_API + '/chats/' + chat.id) return Response.json({ conversation: chat });
+    return fallback(input, init);
+  };
+  await act(async () => root.render(<I18nProvider initialLocale="en">
+    <SuperAgentWorkspace active chatId={chat.id} onChatIdChange={vi.fn()} onOpenDesignProject={vi.fn()}
+      onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()} onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()} />
+  </I18nProvider>));
+  const picker = () => container.querySelector('.om-sa-composer .om-sa-model-trigger')?.textContent;
+  await vi.waitFor(() => expect(picker()).toContain(model.label));
+  model = { id: 'deepseek/deepseek-v4.1-flash', label: 'DeepSeek v4.1 Flash', default: true };
+  await act(async () => { window.dispatchEvent(new Event('motion:runtimes-changed')); });
+  await vi.waitFor(() => expect(picker()).toContain(model.label));
+  await typeInComposer(getComposerEditor(), 'Make a game.');
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!.click());
+  await vi.waitFor(() => expect(turns).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model: 'default', runtimeId: 'service:pilot' })));
+});
+
 it('keeps the standalone TapTap preview and manual downloads with the new cloud conversation', async () => {
   const shell = document.createElement('meta');
   shell.name = 'openmotion-runtime';

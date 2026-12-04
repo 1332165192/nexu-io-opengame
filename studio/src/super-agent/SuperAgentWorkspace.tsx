@@ -1070,6 +1070,14 @@ export function SuperAgentWorkspace({
     );
 
     const current = selection.runtimeId ? online.find(item => item.id === selection.runtimeId) : undefined;
+    if (current?.id === PILOT_RUNTIME_ID && !activeChat?.threadId && !userPickedEngineRef.current) {
+      // The default shown in a draft follows the latest Pilot directory until the user picks a model.
+      const defaultModel = current.agents.find(agent => agent.id === selection.engine)?.models.find(model => model.default);
+      if (defaultModel && selection.model !== defaultModel.id) {
+        setSelection(previous => ({ ...previous, model: defaultModel.id }));
+        return;
+      }
+    }
     if (current) {
       // A Bridge or hosted runtime chosen before the launching app was known still follows it for a new conversation.
       if (current.kind === 'local-direct' || activeChat || launchHostAgent === undefined) return;
@@ -1097,7 +1105,7 @@ export function SuperAgentWorkspace({
       model: cloudDefault ?? 'default',
       reasoning: 'default',
     });
-  }, [runtimesDir, availableRuntimes, activeChat, selection.runtimeId, selection.engine, launchHostAgent, agentDir, agents]);
+  }, [runtimesDir, availableRuntimes, activeChat, selection.runtimeId, selection.engine, selection.model, launchHostAgent, agentDir, agents]);
 
   useEffect(() => {
     if (!active) {
@@ -1137,6 +1145,10 @@ export function SuperAgentWorkspace({
         model: next.model || 'default',
         reasoning: next.reasoning || 'default',
       });
+    } else if (next.runtimeId === PILOT_RUNTIME_ID && next.threadId && next.model && !userPickedEngineRef.current) {
+      // The first successful turn may have resolved a newer default than the picker displayed.
+      const model = next.model;
+      setSelection(previous => previous.model === model ? previous : { ...previous, model });
     }
 
     const { artifacts, replaced } = presentChatArtifacts(next.artifacts);
@@ -1535,6 +1547,8 @@ export function SuperAgentWorkspace({
     }
   };
 
+  // Pilot resolves automatic selections when the request arrives and keeps established sessions pinned.
+  const turnModel = selection.runtimeId === PILOT_RUNTIME_ID && !userPickedEngineRef.current ? 'default' : selection.model;
   const resumeRequestIds = useRef(new Map<string, string>());
   const handleSend = async (
     text: string,
@@ -1571,7 +1585,7 @@ export function SuperAgentWorkspace({
         ...(meta?.workingDir ? { workingDir: meta.workingDir } : {}),
         ...(selection.runtimeId ? { runtimeId: selection.runtimeId } : {}),
         engine: meta?.engine ?? selection.engine,
-        model: meta?.engine && meta.engine !== selection.engine ? 'default' : selection.model,
+        model: meta?.engine && meta.engine !== selection.engine ? 'default' : turnModel,
         reasoning: meta?.engine && meta.engine !== selection.engine ? 'default' : selection.reasoning,
         permissionMode,
         attachments: outgoingAttachments,
@@ -1612,6 +1626,7 @@ export function SuperAgentWorkspace({
       if (!meta?.keepDraftAttachments) setAttachments([]);
       return true;
     } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'MODEL_UNAVAILABLE') refreshRuntimes();
       // The server refuses a send with one of a fixed set of sentences, which are translated here.
       showToast(error instanceof Error ? t(error.message) : t('Could not start Super Agent'));
       return false;
@@ -2841,7 +2856,7 @@ export function SuperAgentWorkspace({
           ...(existingChatId ? { followUpBehavior: 'queue' as const } : {
             ...(selection.runtimeId ? { runtimeId: selection.runtimeId } : {}),
             engine: selection.engine,
-            model: selection.model,
+            model: turnModel,
             reasoning: selection.reasoning,
             permissionMode,
           }),
@@ -2885,6 +2900,7 @@ export function SuperAgentWorkspace({
     selection.engine,
     selection.model,
     selection.reasoning,
+    turnModel,
     permissionMode,
     applyChatSnapshot,
     onChatIdChange,
