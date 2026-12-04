@@ -3514,18 +3514,22 @@ export async function handleShelfIndexJob(
   if (latest?.shelfEtag === payload.etag) {
     return { status: 'skipped', reason: 'unchanged', assetId: latest.assetId, versionId: latest.id };
   }
-  const [tombstone] = await deps.db
-    .select({ etag: libraryShelfTombstones.shelfEtag })
-    .from(libraryShelfTombstones)
-    .where(
-      and(
-        eq(libraryShelfTombstones.workspaceId, payload.workspaceId),
-        eq(libraryShelfTombstones.shelfProjectId, payload.projectId),
-        eq(libraryShelfTombstones.shelfPath, payload.path),
-      ),
-    )
-    .limit(1);
-  if (tombstone?.etag === payload.etag) return { status: 'skipped', reason: 'deleted' };
+  // The user deleted this content from the library: keep it out until the game changes the file.
+  const deletedByUser = async (executor: Pick<Database, 'select'>): Promise<boolean> => {
+    const [tombstone] = await executor
+      .select({ etag: libraryShelfTombstones.shelfEtag })
+      .from(libraryShelfTombstones)
+      .where(
+        and(
+          eq(libraryShelfTombstones.workspaceId, payload.workspaceId),
+          eq(libraryShelfTombstones.shelfProjectId, payload.projectId),
+          eq(libraryShelfTombstones.shelfPath, payload.path),
+        ),
+      )
+      .limit(1);
+    return tombstone?.etag === payload.etag;
+  };
+  if (await deletedByUser(deps.db)) return { status: 'skipped', reason: 'deleted' };
 
   const workDir = path.join(deps.tmpBaseDir ?? os.tmpdir(), `om-shelfidx-${randomUUID()}`);
   const runCmd = deps.runFfmpegCommand ?? defaultRunFfmpegCommand;
@@ -3572,13 +3576,16 @@ export async function handleShelfIndexJob(
     const assetId = latest?.assetId ?? deterministicUuid(`shelf-asset:${payload.workspaceId}:${payload.projectId}:${payload.path}`);
     const versionId = deterministicUuid(`shelf-version:${payload.workspaceId}:${payload.projectId}:${payload.path}:${payload.etag}`);
     const now = new Date();
-    await deps.db.transaction(async (tx) => {
+    const inserted = await deps.db.transaction(async (tx) => {
       const [existingAsset] = await tx
         .select({ id: assets.id })
         .from(assets)
         .where(and(eq(assets.id, assetId), eq(assets.workspaceId, payload.workspaceId)))
         .for('update')
         .limit(1);
+      // A delete committed while this job read, probed and thumbnailed the file (it locks the same asset row and
+      // records its tombstone in the same transaction), so check again before inserting.
+      if (await deletedByUser(tx)) return false;
       if (!existingAsset) {
         await tx.insert(assets).values(
           asInsert(assets, {
@@ -3619,7 +3626,9 @@ export async function handleShelfIndexJob(
         .update(assets)
         .set(asUpdate(assets, { currentVersionId: versionId, updatedAt: now }))
         .where(and(eq(assets.id, assetId), eq(assets.workspaceId, payload.workspaceId)));
+      return true;
     });
+    if (!inserted) return { status: 'skipped', reason: 'deleted' };
     return { status: 'indexed', assetId, versionId };
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => {});

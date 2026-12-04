@@ -2973,6 +2973,15 @@ describe('worker-media: shelf_index (OPEND-6234)', () => {
     assert.equal(changed.result.status, 'indexed');
   });
 
+  it('does not bring back a game asset the user deleted while the job was reading the file', async () => {
+    const library = new FakeLibraryFileStore();
+    const etag = library.seed('game-project', 'assets/hero.png', Buffer.from('png!')).etag;
+    // No tombstone when the job starts; the delete commits before the insert transaction re-reads it.
+    const { result, inserted } = await run([[], [], [], [], [{ etag }]]);
+    assert.deepEqual(result, { status: 'skipped', reason: 'deleted' });
+    assert.equal(inserted.length, 0);
+  });
+
   it('skips files that are not image, video or audio, and content already in the library', async () => {
     const notMedia = await run([[], []], { probe: async () => { throw new Error('not media'); } });
     assert.deepEqual(notMedia.result, { status: 'skipped', reason: 'not_media' });
