@@ -478,7 +478,7 @@ function ProjectPreviewCodeView({
   onBackgroundLoadingChange?: (loading: boolean) => void;
   posterUrl?: string | null;
   awaitingSource?: boolean;
-  onRetry: () => void;
+  onRetry?: () => void;
   editStep?: number;
   overlay?: ReactNode;
 }) {
@@ -757,7 +757,12 @@ function ProjectPreviewCodeView({
             {startupState === 'failed' ? (
               <>
                 <span>{t('This game could not be loaded.')}</span>
-                <Button variant="secondary" onClick={onRetry}>{t('Retry')}</Button>
+                <Button variant="secondary" onClick={() => {
+                  setStartup(null);
+                  setLoadedFrameIdentity(null);
+                  if (onRetry) onRetry();
+                  else if (effectiveIframeRef.current) effectiveIframeRef.current.src = previewUrl;
+                }}>{t('Retry')}</Button>
               </>
             ) : loadingBrand && posterUrl ? (
               <div className="om-gf-poster-layer">
@@ -1937,7 +1942,7 @@ function GameProjectArtifactView({
         }
       } : undefined}
       onBackgroundLoadingChange={onBackgroundLoadingChange}
-      onRetry={onReloadPreview}
+      onRetry={cloudPreview && resolveIsolatedPreview ? onReloadPreview : undefined}
       editStep={showEditProgress && !annotateActive ? gameEdit?.step : undefined}
       overlay={annotateActive && Boolean(projectId) && effectiveMode === 'preview' ? (
         <BrowserAnnotationOverlay
