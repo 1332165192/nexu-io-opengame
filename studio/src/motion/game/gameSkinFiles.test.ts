@@ -63,6 +63,20 @@ describe('built-in template looks', () => {
       });
     }
 
+    if (card.remix.themeAi?.parts?.length) {
+      it(`${id}: every picture an AI theme draws is read by the Studio and replaces a shipped file`, () => {
+        const template = readRemixSpec({ id, orientation: card.orientation, remix: card.remix })!;
+        expect(template.themeAi?.parts.map(part => part.asset)).toEqual(card.remix.themeAi.parts.map((part: { asset: string }) => part.asset));
+        const html = readFileSync(path.join(games, id, 'index.html'), 'utf8');
+        for (const part of template.themeAi!.parts) {
+          const file = path.join(games, id, part.file!);
+          expect(existsSync(file), part.file).toBe(true);
+          // The adapter swaps a theme picture by its file name, so the file must be one it lists (or the hero).
+          expect(html, part.asset).toContain(`"${path.basename(part.file!)}"`);
+        }
+      });
+    }
+
     it(`${id}: the game reads the look from the address`, () => {
       expect(readFileSync(path.join(games, id, 'index.html'), 'utf8')).toMatch(/<script data-og-skin>[\s\S]*?get\("skin"\)[\s\S]*?<\/script>/);
     });

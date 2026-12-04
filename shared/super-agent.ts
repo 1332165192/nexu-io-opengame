@@ -1,10 +1,13 @@
 import type { AudioKind } from './audio-kind.ts';
 import type { BrowserPickedElement, BrowserRect } from './browser.ts';
 import { findDesignScenario, type DesignScenarioId } from './design-project.ts';
+import type { ExternalMcpOrigin, SuperAgentExternalHandoff, SuperAgentExternalTaskSummary } from './external-mcp-origin.ts';
 import { isGameCatalogListId } from './game-tools.ts';
 import type { SuperAgentTuningCard } from './game-tuning.ts';
 import type { ProviderSetupEntry } from './workspace-url.ts';
 import type { SuperAgentErrorCode } from '../tracking/tool-fields.ts';
+
+export type { ExternalMcpOrigin, SuperAgentExternalHandoff, SuperAgentExternalTaskSummary };
 
 export const SUPER_AGENT_API = '/motion-api/super-agent';
 
@@ -697,6 +700,8 @@ export type SuperAgentChat = {
     routingDiscoveryRetryReason?: string;
     blockedEscalations?: string[];
   };
+  /** Explicit handoff metadata when this chat took over an external MCP workspace artifact. */
+  externalHandoff?: SuperAgentExternalHandoff;
   requestReceipts?: { requestId: string; inputHash: string }[];
 };
 
@@ -714,6 +719,8 @@ export type SuperAgentChatSummary = {
   messageCount: number;
   queuedCount?: number;
   lastTurnId?: string;
+  /** Present when this conversation was created by taking over an external MCP project. */
+  externalHandoff?: { origin?: ExternalMcpOrigin };
   updatedAt: number;
   createdAt: number;
 };
@@ -783,6 +790,9 @@ export function summarizeSuperAgentChat(chat: SuperAgentChat): SuperAgentChatSum
     messageCount: messages.length,
     ...(chat.queuedMessages?.length ? { queuedCount: chat.queuedMessages.length } : {}),
     ...(lastTurnId ? { lastTurnId } : {}),
+    ...(chat.externalHandoff
+      ? { externalHandoff: chat.externalHandoff.origin ? { origin: chat.externalHandoff.origin } : {} }
+      : {}),
     updatedAt: chat.updatedAt,
     createdAt: chat.createdAt,
   };

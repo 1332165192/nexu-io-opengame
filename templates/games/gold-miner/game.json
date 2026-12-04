@@ -160,6 +160,36 @@
     "heroAsset": "car",
     "heroAi": {
       "enabled": true
+    },
+    "themeAi": {
+      "enabled": true,
+      "parts": [
+        {
+          "asset": "bg",
+          "role": "scene",
+          "file": "assets/bg.png",
+          "width": 1136,
+          "height": 640,
+          "clearTop": 0.11,
+          "describe": "A side-view underground cross-section where treasures hide: a thin ground surface line runs across the very top, everything below it is rich textured earth and rock strata with small decorative details along the bottom edge"
+        },
+        {
+          "asset": "sky",
+          "role": "sky",
+          "file": "assets/sky.png",
+          "width": 1136,
+          "height": 460,
+          "describe": "Wide panoramic sky and distant horizon for the strip above the ground"
+        },
+        {
+          "asset": "car",
+          "role": "hero",
+          "file": "assets/car.png",
+          "view": "side",
+          "subject": "vehicle",
+          "describe": "The vehicle or machine the player rides at the top of the screen; it lowers a claw on a rope to grab treasure"
+        }
+      ]
     }
   }
 }
