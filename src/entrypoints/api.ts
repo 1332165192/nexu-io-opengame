@@ -84,6 +84,7 @@ import {
   createRedisAuthCache,
   getAuthContext,
   oidcConfigFromAppConfig,
+  requireScope,
   type AuthEnv,
   type AuthKeyValueCache,
   type AuthMiddlewareDeps,
@@ -3487,6 +3488,19 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.route('/cloud-api/games', gallery);
   app.route('/motion-api/games', gallery);
   for (const route of CLOUD_BRIDGE_ROUTES) app.all(route, authMiddleware, toCloudBridge);
+
+  const writeCatalogArtifact = async (c: Context<AuthEnv>) => {
+    const auth = getAuthContext(c);
+    if (!hasMinRole(auth, 'editor') || (auth.effectiveWriteAccess !== undefined && auth.effectiveWriteAccess !== 'writable')) {
+      throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { status: 403, applied: false });
+    }
+    return toCloudBridge(c);
+  };
+  for (const prefix of ['/cloud-api', '/motion-api']) {
+    app.get(`${prefix}/model-catalog/search`, authMiddleware, requireScope('assets:read'), toCloudBridge);
+    app.post(`${prefix}/model-catalog/open`, authMiddleware, requireScope('projects:write'), writeCatalogArtifact);
+    app.post(`${prefix}/model-catalog/acquire`, authMiddleware, requireScope('projects:write'), requireScope('assets:write'), writeCatalogArtifact);
+  }
 
   // -------------------------------------------------------------------------
   // 8. Explicit P2 Deferred Routes (`501 FEATURE_DEFERRED_P2`)

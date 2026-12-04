@@ -26,6 +26,8 @@ type Dimension = '2d' | '3d';
 type Kind = 'sprite' | 'ui' | 'model';
 type Listing = CatalogModel & { dimension: Dimension; kind: Kind; author?: string };
 
+export class CatalogUnavailableError extends Error {}
+
 export function catalogDimension(input: unknown): Dimension {
   if (input == null) return '3d';
   const value = typeof input === 'string' && input.trim().toLowerCase();
@@ -188,7 +190,7 @@ async function browseModels(query: string, dimension: Dimension, key: string, in
     const limit = !initial && !query ? 8 : 24;
     const fetched = await Promise.allSettled(batch.map(source => fetchModels(source, limit)));
     const shelves = fetched.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
-    if (!shelves.length && !pending.length) throw new Error('Model catalog unavailable');
+    if (!shelves.length && !pending.length) throw new CatalogUnavailableError('Model catalog unavailable');
     for (let i = 0; i < Math.max(...shelves.map(shelf => shelf.sources.length)); i++) {
       for (const shelf of shelves) if (shelf.sources[i]) sources.push(shelf.sources[i]);
     }
@@ -254,7 +256,7 @@ export async function searchModels(input: unknown, dimensionInput?: unknown, cur
   const requestKey = typeof cursor === 'string' ? cursor : key;
   const existing = searches.get(requestKey);
   if (existing) return existing;
-  if (searches.size >= 8) throw new Error('Too many catalog searches in progress');
+  if (searches.size >= 8) throw new CatalogUnavailableError('Too many catalog searches in progress');
   const pending = browseModels(query, dimension, key, continuation?.state).then(result => {
     if (continuation) { continuation.page = result; delete continuation.state; }
     else {

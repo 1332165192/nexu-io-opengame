@@ -118,6 +118,14 @@ describe('cloud turn model', () => {
     assert.equal(await resolveCloudTurnModel({}, {}, PILOT_RUNTIME_ID, load(MODELS)), 'vela/claude-haiku-5.5');
   });
 
+  it('resolves a retired automatic choice on an unstarted chat while honoring explicit requests', async () => {
+    const chat = { model: 'deepseek/deepseek-v4-flash' };
+    const current = normalizeModelList([{ provider: 'deepseek', id: 'deepseek-v4.1-flash', default: true }]);
+    assert.equal(await resolveCloudTurnModel(chat, { model: 'default' }, PILOT_RUNTIME_ID, load(current)), current[0]!.value);
+    await rejects(resolveCloudTurnModel(chat, { model: chat.model }, PILOT_RUNTIME_ID, load(current)), 400, 'MODEL_UNAVAILABLE');
+    assert.equal(await resolveCloudTurnModel({ ...chat, threadId: 'started' }, { model: 'default' }, PILOT_RUNTIME_ID, load(current)), chat.model);
+  });
+
   it('accepts a listed model and moves a request for this computer to Pilot', async () => {
     assert.equal(
       await resolveCloudTurnModel({}, { runtimeId: 'local', model: 'vela/claude-sonnet-5.5' }, PILOT_RUNTIME_ID, load(MODELS)),

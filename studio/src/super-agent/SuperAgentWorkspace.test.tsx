@@ -25,6 +25,7 @@ import { gamePublishActions, gamePublishSessionFor, resetGamePublishStore } from
 import { clearSuperAgentCache, peekCachedSuperAgentChat } from './superAgentClient';
 import { designClient } from '../design/designClient';
 import { setClientCacheOverrideForTest } from '../utils/clientCacheMode';
+import { subscribeEntitlementModal } from '../motion/entitlementModalBus';
 import { dispatchCloudSignOutAccountChanged, setCachedCloudDisklessMode, setCloudAuthHint } from '../utils/cloudRuntime';
 import { setFollowUpBehavior } from '../utils/superAgentPreferences';
 import { resetAccountHandoffSessions } from './useAccountHandoff';
@@ -2112,6 +2113,7 @@ it('dispatches existing-chat handoffs only to the matching loaded conversation',
   clearSuperAgentCache();
   const chat: SuperAgentChat = {
     ...sampleChat, title: 'Publishable game', intent: 'game', state: 'running', approvals: [],
+    engine: 'pilot', runtimeId: 'service:pilot', threadId: 'established-session',
     artifacts: [], activeArtifactId: undefined,
   };
   const otherChat: SuperAgentChat = {
@@ -2155,6 +2157,7 @@ it('dispatches existing-chat handoffs only to the matching loaded conversation',
   expect(postToChat).toHaveBeenCalledExactlyOnceWith(`${chatPath}/${CHAT_ID}/turn`, expect.objectContaining({
     text: 'Publish the game to Douyin', hiddenInstructions: instructions, mode: 'game', followUpBehavior: 'queue',
   }));
+  expect(postToChat.mock.calls[0][1]).not.toHaveProperty('model');
 
   await handoff('Follow-up queued before navigating');
   await render(otherChat.id);
@@ -2295,7 +2298,7 @@ async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', loo
   return { render, panel, chatPath, linkedChat, onChatIdChange, lookupChat, loadLinkedChat, postToChat };
 }
 
-async function renderCloudModelPicker(storedModel: string | undefined, options: { failRead?: boolean; chat?: SuperAgentChat } = {}) {
+async function renderCloudModelPicker(storedModel: string | undefined, options: { failRead?: boolean; chat?: SuperAgentChat; onTurn?: (body: unknown) => void; gameMode?: boolean } = {}) {
   const shell = document.createElement('meta');
   shell.name = 'openmotion-runtime';
   shell.content = 'cloud-diskless';
@@ -2327,12 +2330,17 @@ async function renderCloudModelPicker(storedModel: string | undefined, options: 
       if (options.failRead) return Response.json({ error: 'unavailable' }, { status: 503 });
       return Response.json({ preferences: { autoMultimodalGeneration: true, ...(storedModel ? { cloudModel: storedModel } : {}) } });
     }
+    if (options.chat && options.onTurn && url === `${SUPER_AGENT_API}/chats/${options.chat.id}/turn`) {
+      const body = JSON.parse(String(init?.body));
+      options.onTurn(body);
+      return Response.json({ conversation: { ...options.chat, model: body.model, threadId: 'started' } });
+    }
     if (options.chat && url === `${SUPER_AGENT_API}/chats/${options.chat.id}`) return Response.json({ conversation: options.chat });
     if (url === '/motion-api/settings/account') return Response.json({ state: 'signed-out' });
     return fallback(input, init);
   };
   await act(async () => root.render(<I18nProvider initialLocale="en">
-    <SuperAgentWorkspace active chatId={options.chat?.id ?? null} requestedMode="game"
+    <SuperAgentWorkspace active chatId={options.chat?.id ?? null} {...(options.gameMode === false ? {} : { requestedMode: 'game' as const })}
       onChatIdChange={vi.fn()} onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()}
       onOpenAsset={vi.fn()} onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()} />
   </I18nProvider>));
@@ -2369,12 +2377,66 @@ it('uses the Pilot default when the cloud model preference cannot be read', asyn
 
 it('starts a new cloud conversation on the last pick instead of the model of the chat just viewed', async () => {
   const chat: SuperAgentChat = { ...sampleChat, runtimeId: 'service:pilot', engine: 'pilot', model: 'provider/c',
-    state: 'idle', approvals: [], artifacts: [] };
+    threadId: 'thread-viewed', state: 'idle', approvals: [], artifacts: [] };
   const { saved, triggerName } = await renderCloudModelPicker('provider/b', { chat });
   await vi.waitFor(() => expect(triggerName()).toBe('Model C'));
   await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-new-chat-btn')!.click());
   await vi.waitFor(() => expect(triggerName()).toBe('Model B'));
   expect(saved).not.toHaveBeenCalled();
+});
+
+it('keeps the remembered cloud model in a draft and sends it as chosen', async () => {
+  const chat: SuperAgentChat = { ...sampleChat, runtimeId: 'service:pilot', engine: 'pilot', model: 'provider/a',
+    state: 'idle', messages: [], approvals: [], artifacts: [], activeArtifactId: undefined };
+  const turns = vi.fn();
+  const { triggerName } = await renderCloudModelPicker('provider/b', { chat, onTurn: turns, gameMode: false });
+  await vi.waitFor(() => expect(triggerName()).toBe('Model B'));
+  await typeInComposer(getComposerEditor(), 'Make a game.');
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!.click());
+  await vi.waitFor(() => expect(turns).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model: 'provider/b' })));
+});
+
+it.each(['composer', 'existing-chat handoff'])('refreshes the draft model and sends the current Pilot default via %s', async entry => {
+  clearSuperAgentCache();
+  let model = { id: 'deepseek/deepseek-v4-flash', label: 'DeepSeek v4 Flash', default: true };
+  const chat = { ...sampleChat, engine: 'pilot', runtimeId: 'service:pilot', model: model.id, state: 'idle',
+    artifacts: [], messages: [], approvals: [], activeArtifactId: undefined };
+  const turns = vi.fn();
+  const fallback = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    const agent = { id: 'pilot', label: 'Cloud', installed: true, auth: 'signed-in', models: [model] };
+    if (url.startsWith('/cloud-api/settings/agents')) return Response.json({ agents: [agent] });
+    if (url.startsWith('/cloud-api/agent-runtimes')) return Response.json({
+      deploymentMode: 'cloud', localDirectAvailable: false, defaultRuntimeId: 'service:pilot',
+      runtimes: [{ id: 'service:pilot', kind: 'remote-service', name: 'Cloud', status: 'online', agents: [agent], runnableAgentIds: ['pilot'] }],
+    });
+    if (url === SUPER_AGENT_API + '/chats/' + chat.id + '/turn') {
+      turns(JSON.parse(String(init?.body)));
+      return Response.json({ conversation: { ...chat, model: model.id, threadId: 'started' } });
+    }
+    if (url === SUPER_AGENT_API + '/chats/' + chat.id) return Response.json({ conversation: chat });
+    return fallback(input, init);
+  };
+  await act(async () => root.render(<I18nProvider initialLocale="en">
+    <SuperAgentWorkspace active chatId={chat.id} onChatIdChange={vi.fn()} onOpenDesignProject={vi.fn()}
+      onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()} onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()} />
+  </I18nProvider>));
+  const picker = () => container.querySelector('.om-sa-composer .om-sa-model-trigger')?.textContent;
+  await vi.waitFor(() => expect(picker()).toContain(model.label));
+  model = { id: 'deepseek/deepseek-v4.1-flash', label: 'DeepSeek v4.1 Flash', default: true };
+  await act(async () => { window.dispatchEvent(new Event('motion:runtimes-changed')); });
+  await vi.waitFor(() => expect(picker()).toContain(model.label));
+  if (entry === 'composer') {
+    await typeInComposer(getComposerEditor(), 'Make a game.');
+    await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!.click());
+  } else {
+    await act(async () => queueSuperAgentHandoff({
+      existingChatId: chat.id, autoSend: true, newChat: false, mode: 'game', prompt: 'Publish my game.',
+    }));
+  }
+  const expectedRoute = entry === 'composer' ? { runtimeId: 'service:pilot' } : { followUpBehavior: 'queue' };
+  await vi.waitFor(() => expect(turns).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ...expectedRoute, model: 'default' })));
 });
 
 it('keeps the standalone TapTap preview and manual downloads with the new cloud conversation', async () => {
@@ -3533,6 +3595,30 @@ it('supports unified Phase 2 Game preview console drawer ("Fix with Agent"), ele
   expect(turns[1].attachments?.[0]?.annotation?.mode).toBe('draw');
   expect(turns[1].attachments?.[0]?.annotation?.strokeCount).toBe(1);
   expect(turns[1].attachments?.[0]?.annotation?.strokeBounds).toBeTruthy();
+});
+
+it('prompts a hosted guest to sign in before opening a game asset catalog in a new conversation', async () => {
+  setCachedCloudDisklessMode(true);
+  setCloudAuthHint('guest');
+  const prompt = vi.fn();
+  const unsubscribe = subscribeEntitlementModal(prompt);
+  onTestFinished(() => { unsubscribe(); setCloudAuthHint(null); setCachedCloudDisklessMode(null); });
+  const fetcher = vi.spyOn(globalThis, 'fetch');
+  const props = { active: true, chatId: null, onChatIdChange: vi.fn(), onOpenDesignProject: vi.fn(),
+    onOpenMotionProject: vi.fn(), onOpenAsset: vi.fn(), onOpenBrandKit: vi.fn(), onOpenAgentSettings: vi.fn(), onOpenMcp: vi.fn() };
+  await act(async () => root.render(<I18nProvider initialLocale="en"><SuperAgentWorkspace {...props} /></I18nProvider>));
+  await flush();
+  if (!container.querySelector('.om-sa-viewer')) {
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Artifact Viewer"]')!.click());
+  }
+  await flush();
+  const shortcut = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-shortcut-item')]
+    .find(item => item.textContent?.includes('Game asset catalog'));
+  expect(shortcut).toBeDefined();
+  await act(async () => shortcut!.click());
+  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ mode: 'guest' }));
+  expect(fetcher.mock.calls.some(([input, init]) => init?.method === 'POST'
+    && /(?:super-agent\/chats|model-catalog\/open)$/.test(String(input)))).toBe(false);
 });
 
 it.each([

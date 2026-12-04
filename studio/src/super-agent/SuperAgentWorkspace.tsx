@@ -44,6 +44,7 @@ import { RouteSurfaceFallback } from '../motion/RouteSurfaceFallback';
 import { consumeSuperAgentHandoff, holdSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
 import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAgentPromptLink';
 import { bundledGames, communityGames, gameApi, gameRemixIntent, gameTrialPath, mergeGameInteraction, recordsGamePlay, rememberInstruction } from '../motion/game/gameCatalog';
+import { openEntitlementModal } from '../motion/entitlementModalBus';
 import { getCachedCloudDisklessMode, isKnownCloudGuest, useCloudDisklessMode, useIsKnownCloudGuest } from '../utils/cloudRuntime';
 import {
   fetchExternalPlayableCatalog,
@@ -1073,6 +1074,14 @@ export function SuperAgentWorkspace({
     );
 
     const current = selection.runtimeId ? online.find(item => item.id === selection.runtimeId) : undefined;
+    if (current?.id === PILOT_RUNTIME_ID && !activeChat?.threadId && !userPickedEngineRef.current) {
+      // A draft shows the user's last pick, else follows the latest Pilot default until the user picks a model (OPEND-6233).
+      const draftModel = preferredCloudModel(current, selection.engine, lastCloudModel);
+      if (draftModel && selection.model !== draftModel) {
+        setSelection(previous => ({ ...previous, model: draftModel }));
+        return;
+      }
+    }
     if (current) {
       // A Bridge or hosted runtime chosen before the launching app was known still follows it for a new conversation.
       if (current.kind === 'local-direct' || activeChat || launchHostAgent === undefined) return;
@@ -1109,7 +1118,7 @@ export function SuperAgentWorkspace({
       model: cloudDefault ?? 'default',
       reasoning: 'default',
     });
-  }, [runtimesDir, availableRuntimes, activeChat, selection.runtimeId, selection.engine, launchHostAgent, agentDir, agents, lastCloudModel]);
+  }, [runtimesDir, availableRuntimes, activeChat, selection.runtimeId, selection.engine, selection.model, launchHostAgent, agentDir, agents, lastCloudModel]);
 
   useEffect(() => {
     if (!active) {
@@ -1149,6 +1158,10 @@ export function SuperAgentWorkspace({
         model: next.model || 'default',
         reasoning: next.reasoning || 'default',
       });
+    } else if (next.runtimeId === PILOT_RUNTIME_ID && next.threadId && next.model && !userPickedEngineRef.current) {
+      // The first successful turn may have resolved a newer default than the picker displayed.
+      const model = next.model;
+      setSelection(previous => previous.model === model ? previous : { ...previous, model });
     }
 
     const { artifacts, replaced } = presentChatArtifacts(next.artifacts);
@@ -1551,6 +1564,11 @@ export function SuperAgentWorkspace({
     }
   };
 
+  // Pilot resolves automatic selections when the request arrives and keeps established sessions pinned.
+  // The user's remembered pick is not automatic, so it is sent as chosen (OPEND-6233).
+  const turnModel = selection.runtimeId === PILOT_RUNTIME_ID && !userPickedEngineRef.current && selection.model !== lastCloudModel
+    ? 'default'
+    : selection.model;
   const resumeRequestIds = useRef(new Map<string, string>());
   const handleSend = async (
     text: string,
@@ -1587,7 +1605,7 @@ export function SuperAgentWorkspace({
         ...(meta?.workingDir ? { workingDir: meta.workingDir } : {}),
         ...(selection.runtimeId ? { runtimeId: selection.runtimeId } : {}),
         engine: meta?.engine ?? selection.engine,
-        model: meta?.engine && meta.engine !== selection.engine ? 'default' : selection.model,
+        model: meta?.engine && meta.engine !== selection.engine ? 'default' : turnModel,
         reasoning: meta?.engine && meta.engine !== selection.engine ? 'default' : selection.reasoning,
         permissionMode,
         attachments: outgoingAttachments,
@@ -1628,6 +1646,7 @@ export function SuperAgentWorkspace({
       if (!meta?.keepDraftAttachments) setAttachments([]);
       return true;
     } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'MODEL_UNAVAILABLE') refreshRuntimes();
       // The server refuses a send with one of a fixed set of sentences, which are translated here.
       showToast(error instanceof Error ? t(error.message) : t('Could not start Super Agent'));
       return false;
@@ -1749,12 +1768,29 @@ export function SuperAgentWorkspace({
   };
 
   const openModelCatalogItem = async (action: { query?: string } | { id: string }) => {
-    const conversation = await ensureChatCreated();
-    const endpoint = 'id' in action ? 'acquire' : 'open';
-    const { artifact } = await motionApi<{ artifact: SuperAgentArtifact }>(`/model-catalog/${endpoint}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversationId: conversation.id, ...action }),
-    });
+    const promptSignIn = () => openEntitlementModal({ mode: 'guest', hookId: 'assets_empty', preferPopup: true });
+    if (isKnownCloudGuest()) {
+      promptSignIn();
+      return;
+    }
+    let conversation: SuperAgentChat;
+    let artifact: SuperAgentArtifact;
+    try {
+      conversation = await ensureChatCreated();
+      const endpoint = 'id' in action ? 'acquire' : 'open';
+      const result = await motionApi<{ artifact: SuperAgentArtifact }>(`/model-catalog/${endpoint}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId: conversation.id, ...action }),
+        suppressAuthRecovery: true,
+      });
+      artifact = result.artifact;
+    } catch (error) {
+      if (getCachedCloudDisklessMode() && error instanceof Error && 'status' in error && error.status === 401) {
+        promptSignIn();
+        return;
+      }
+      throw error;
+    }
     if (routedChatIdRef.current !== conversation.id) return;
     setActiveChat(current => current?.id === conversation.id ? {
       ...current, activeArtifactId: artifact.id,
@@ -2854,10 +2890,15 @@ export function SuperAgentWorkspace({
           ...(payload.hiddenInstructions?.trim() ? { hiddenInstructions: payload.hiddenInstructions.trim() } : {}),
           ...(payload.contextTags?.length ? { contextTags: payload.contextTags } : {}),
           ...(payload.mode ? { mode: payload.mode } : {}),
-          ...(existingChatId ? { followUpBehavior: 'queue' as const } : {
+          ...(existingChatId ? {
+            followUpBehavior: 'queue' as const,
+            ...(target.runtimeId === PILOT_RUNTIME_ID && !target.threadId
+              ? { model: selection.runtimeId === PILOT_RUNTIME_ID ? turnModel : 'default' }
+              : {}),
+          } : {
             ...(selection.runtimeId ? { runtimeId: selection.runtimeId } : {}),
             engine: selection.engine,
-            model: selection.model,
+            model: turnModel,
             reasoning: selection.reasoning,
             permissionMode,
           }),
@@ -2901,6 +2942,7 @@ export function SuperAgentWorkspace({
     selection.engine,
     selection.model,
     selection.reasoning,
+    turnModel,
     permissionMode,
     applyChatSnapshot,
     onChatIdChange,

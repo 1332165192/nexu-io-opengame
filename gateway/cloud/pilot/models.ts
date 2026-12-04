@@ -157,7 +157,7 @@ export async function resolveCloudTurnModel(
   if (!models?.length) {
     throw new CloudTurnError(503, 'CLOUD_MODELS_UNAVAILABLE', 'Cloud models are temporarily unavailable. Try again in a moment.');
   }
-  const wanted = explicit || chat.model || 'default';
+  const wanted = requested || chat.model || 'default';
   const model = wanted === 'default' ? models.find(item => item.isDefault) : models.find(item => item.value === wanted);
   if (model) return model.value;
   throw new CloudTurnError(400, 'MODEL_UNAVAILABLE', 'This model is no longer available. Choose another model.');

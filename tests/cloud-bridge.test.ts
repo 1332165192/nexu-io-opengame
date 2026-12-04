@@ -128,6 +128,17 @@ describe('cloud bridge requests', () => {
     assert.equal(list.status, 200);
     const ids = ((await list.json()) as { conversations: Array<{ id: string }> }).conversations.map(chat => chat.id);
     assert.ok(!ids.includes(conversation.id), 'a teammate does not see the conversation in the list');
+    const catalogRequest = {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ conversationId: conversation.id, query: 'tiles', dimension: '2d' }),
+    };
+    const catalog = await asUser(USER_1, '/motion-api/model-catalog/open', catalogRequest);
+    assert.equal(catalog.status, 200, await catalog.clone().text());
+    const { artifact } = await catalog.json();
+    assert.equal(artifact.kind, 'model-catalog');
+    assert.equal(artifact.catalogDimension, '2d');
+    assert.equal(artifact.catalogQuery, 'tiles');
+    assert.equal((await asUser(USER_2, '/cloud-api/model-catalog/open', catalogRequest)).status, 404);
     const theirs = await asUser(USER_2, `/cloud-api/super-agent/chats/${conversation.id}`);
     assert.notEqual(theirs.status, 200, 'a teammate cannot open the conversation by its ID');
     const turn = await asUser(USER_2, `/cloud-api/super-agent/chats/${conversation.id}/turn`, {
