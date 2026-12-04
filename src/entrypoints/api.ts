@@ -3577,7 +3577,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.route('/motion-api/games', gallery);
   for (const route of CLOUD_BRIDGE_ROUTES) app.all(route, authMiddleware, toCloudBridge);
 
-  const writeCatalogArtifact = async (c: Context<AuthEnv>) => {
+  const writeBridgeArtifact = async (c: Context<AuthEnv>) => {
     const auth = getAuthContext(c);
     if (!hasMinRole(auth, 'editor') || (auth.effectiveWriteAccess !== undefined && auth.effectiveWriteAccess !== 'writable')) {
       throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { status: 403, applied: false });
@@ -3586,10 +3586,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
   };
   for (const prefix of ['/cloud-api', '/motion-api']) {
     app.get(`${prefix}/model-catalog/kit-preview/:category/:name`, authMiddleware, requireScope('assets:read'), toCloudBridge);
-    app.post(`${prefix}/model-catalog/import`, authMiddleware, requireScope('projects:write'), requireScope('assets:write'), writeCatalogArtifact);
+    app.post(`${prefix}/model-catalog/import`, authMiddleware, requireScope('projects:write'), requireScope('assets:write'), writeBridgeArtifact);
     app.get(`${prefix}/model-catalog/search`, authMiddleware, requireScope('assets:read'), toCloudBridge);
-    app.post(`${prefix}/model-catalog/open`, authMiddleware, requireScope('projects:write'), writeCatalogArtifact);
-    app.post(`${prefix}/model-catalog/acquire`, authMiddleware, requireScope('projects:write'), requireScope('assets:write'), writeCatalogArtifact);
+    app.post(`${prefix}/model-catalog/open`, authMiddleware, requireScope('projects:write'), writeBridgeArtifact);
+    app.post(`${prefix}/model-catalog/acquire`, authMiddleware, requireScope('projects:write'), requireScope('assets:write'), writeBridgeArtifact);
   }
 
   // -------------------------------------------------------------------------
