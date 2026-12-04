@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { setCloudFeatureOverridesForTest } from '../../utils/cloudFeatures';
 import { setCachedCloudDisklessMode, setCloudAuthHint } from '../../utils/cloudRuntime';
 import { setPrivateSwrIdentity } from '../swrCache';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -78,11 +79,15 @@ function fakeServer(initial: { authenticated?: boolean; liked?: string[]; follow
 
 beforeEach(() => {
   calls = [];
+  setCloudFeatureOverridesForTest({ gameStudio: true });
   localStorage.clear();
   resetCommunityServerForTests();
   replaceCommunityItems(bundledCommunityItems);
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+  setCloudFeatureOverridesForTest(null);
+  vi.unstubAllGlobals();
+});
 
 it('switches to the server list and its recorded counts once it loads', async () => {
   fakeServer({ items: [extra, first, second], liked: [first.id] });

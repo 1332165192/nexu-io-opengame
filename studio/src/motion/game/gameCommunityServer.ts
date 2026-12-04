@@ -12,6 +12,7 @@
 // - Changes made while the list is loading wait, and are replayed on top of the server's state once it arrives.
 // - The server is the record. This browser's copy is only a cache, overwritten on each load; marks kept here by builds
 //   from before the server existed are uploaded once (`MIGRATED_KEY`), never again, so an undo made elsewhere sticks.
+import { isCloudFeatureEnabled } from '../../utils/cloudFeatures';
 import { getCachedCloudDisklessMode, subscribeCloudAuthHint } from '../../utils/cloudRuntime';
 import { useSyncExternalStore } from 'react';
 import {
@@ -265,6 +266,7 @@ function adoptServerMarks(viewer: NonNullable<CommunityFeedResponse['viewer']>) 
  */
 export function loadCommunityServer({ force = false }: { force?: boolean } = {}): Promise<void> {
   const hosted = getCachedCloudDisklessMode();
+  if (!isCloudFeatureEnabled('gameStudio', hosted)) return Promise.resolve();
   if (hosted && !listeningForAccountChanges && typeof window !== 'undefined') {
     window.addEventListener('motion:account-changed', reloadCommunityForAccountChange);
     subscribeCloudAuthHint(() => { void loadCommunityServer(); });
