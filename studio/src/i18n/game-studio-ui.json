@@ -186,6 +186,7 @@
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "暂未找到与「{query}」匹配的模板，可以先试玩这些热门游戏，或让 AI 直接为你生成。",
     "Create \"{query}\" with AI": "用 AI 生成「{query}」游戏",
     "Show all categories": "查看全部分类",
+    "{count} runtime errors": "{count} 个运行错误",
     "Building your game": "正在生成你的游戏",
     "Waited {time}": "已等待 {time}",
     "Taking longer than usual. Still building.": "比平时久一些，还在生成中。",
@@ -394,6 +395,7 @@
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "「{query}」に一致するゲームはありません。人気ゲームを試すか、AI で作成できます。",
     "Create \"{query}\" with AI": "AI で「{query}」を作成",
     "Show all categories": "すべてのカテゴリを表示",
+    "{count} runtime errors": "{count} 件の実行時エラー",
     "Building your game": "ゲームを作成中",
     "Waited {time}": "待ち時間 {time}",
     "Taking longer than usual. Still building.": "いつもより時間がかかっています。まだ作成中です。",
@@ -602,6 +604,7 @@
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "\"{query}\"와 일치하는 게임이 없습니다. 인기 게임을 플레이하거나 AI로 직접 만들어 보세요.",
     "Create \"{query}\" with AI": "AI로 \"{query}\" 만들기",
     "Show all categories": "전체 카테고리 보기",
+    "{count} runtime errors": "런타임 오류 {count}개",
     "Building your game": "게임을 만드는 중",
     "Waited {time}": "{time} 대기",
     "Taking longer than usual. Still building.": "평소보다 오래 걸리고 있어요. 아직 만드는 중입니다.",
@@ -810,6 +813,10 @@
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "Keine Übereinstimmung für „{query}“. Probiere diese beliebten Spiele oder erstelle es mit KI.",
     "Create \"{query}\" with AI": "„{query}“ mit KI erstellen",
     "Show all categories": "Alle Kategorien anzeigen",
+    "{count} runtime errors": {
+      "one": "{count} Laufzeitfehler",
+      "other": "{count} Laufzeitfehler"
+    },
     "Building your game": "Dein Spiel wird erstellt",
     "Waited {time}": "Gewartet: {time}",
     "Taking longer than usual. Still building.": "Dauert länger als üblich. Wird noch erstellt.",
@@ -1018,6 +1025,10 @@
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "Aucune correspondance pour « {query} ». Essayez ces jeux populaires ou créez-le avec l’IA.",
     "Create \"{query}\" with AI": "Créer « {query} » avec l’IA",
     "Show all categories": "Afficher toutes les catégories",
+    "{count} runtime errors": {
+      "one": "{count} erreur d’exécution",
+      "other": "{count} erreurs d’exécution"
+    },
     "Building your game": "Création de votre jeu",
     "Waited {time}": "Attente : {time}",
     "Taking longer than usual. Still building.": "Plus long que d’habitude. Toujours en cours.",
@@ -1226,6 +1237,12 @@
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "По запросу «{query}» ничего не найдено. Попробуйте популярные игры ниже или создайте свою с ИИ.",
     "Create \"{query}\" with AI": "Создать «{query}» с ИИ",
     "Show all categories": "Показать все категории",
+    "{count} runtime errors": {
+      "one": "{count} ошибка выполнения",
+      "few": "{count} ошибки выполнения",
+      "many": "{count} ошибок выполнения",
+      "other": "{count} ошибки выполнения"
+    },
     "Building your game": "Создаём вашу игру",
     "Waited {time}": "Ожидание: {time}",
     "Taking longer than usual. Still building.": "Дольше обычного. Всё ещё создаётся.",
@@ -1434,6 +1451,10 @@
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "No hay coincidencias para «{query}». Prueba estos juegos populares o créalo con IA.",
     "Create \"{query}\" with AI": "Crear «{query}» con IA",
     "Show all categories": "Mostrar todas las categorías",
+    "{count} runtime errors": {
+      "one": "{count} error de ejecución",
+      "other": "{count} errores de ejecución"
+    },
     "Building your game": "Creando tu juego",
     "Waited {time}": "Esperando: {time}",
     "Taking longer than usual. Still building.": "Está tardando más de lo habitual. Sigue en curso.",
@@ -1642,6 +1663,10 @@
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "Nenhuma correspondência para \"{query}\". Experimente estes jogos populares ou crie com IA.",
     "Create \"{query}\" with AI": "Criar \"{query}\" com IA",
     "Show all categories": "Mostrar todas as categorias",
+    "{count} runtime errors": {
+      "one": "{count} erro de execução",
+      "other": "{count} erros de execução"
+    },
     "Building your game": "Criando seu jogo",
     "Waited {time}": "Aguardando: {time}",
     "Taking longer than usual. Still building.": "Demorando mais que o normal. Ainda em criação.",
@@ -1850,6 +1875,10 @@
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "Nessuna corrispondenza per \"{query}\". Prova questi giochi popolari o crealo con l’IA.",
     "Create \"{query}\" with AI": "Crea \"{query}\" con l’IA",
     "Show all categories": "Mostra tutte le categorie",
+    "{count} runtime errors": {
+      "one": "{count} errore di esecuzione",
+      "other": "{count} errori di esecuzione"
+    },
     "Building your game": "Creazione del tuo gioco",
     "Waited {time}": "In attesa: {time}",
     "Taking longer than usual. Still building.": "Ci vuole più del solito. Ancora in corso.",
@@ -2058,6 +2087,7 @@
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "\"{query}\" için eşleşme bulunamadı. Bu popüler oyunları dene veya yapay zeka ile oluştur.",
     "Create \"{query}\" with AI": "Yapay zeka ile \"{query}\" oluştur",
     "Show all categories": "Tüm kategorileri göster",
+    "{count} runtime errors": "{count} çalışma zamanı hatası",
     "Building your game": "Oyunun oluşturuluyor",
     "Waited {time}": "Bekleme: {time}",
     "Taking longer than usual. Still building.": "Her zamankinden uzun sürüyor. Hâlâ oluşturuluyor.",

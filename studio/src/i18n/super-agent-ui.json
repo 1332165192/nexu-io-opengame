@@ -479,7 +479,6 @@
     "Page screenshot": "网页截图",
     "Could not capture screenshot": "无法截取当前页面",
     "{count} console errors": "{count} 条控制台错误",
-    "{count} runtime errors": "{count} 个运行错误",
     "Browser command failed": "浏览器操作失败",
     "Type a URL above, or let Coding mode start a local dev server — it will open here automatically.": "在上方输入网址，或使用 Coding 模式启动本地开发服务，系统会自动在此打开预览。",
     "Browser annotation": "浏览器标注",
@@ -1805,7 +1804,6 @@
     "Page screenshot": "ページスクリーンショット",
     "Could not capture screenshot": "スクリーンショットを取得できませんでした",
     "{count} console errors": "{count} 件のコンソールエラー",
-    "{count} runtime errors": "{count} 件の実行時エラー",
     "Browser command failed": "ブラウザー操作に失敗しました",
     "Type a URL above, or let Coding mode start a local dev server — it will open here automatically.": "上に URL を入力するか、Coding モードでローカルサーバーを起動すると自動で開きます。",
     "Browser annotation": "ブラウザー注釈",
@@ -3131,7 +3129,6 @@
     "Page screenshot": "페이지 스크린샷",
     "Could not capture screenshot": "스크린샷을 캡처할 수 없습니다",
     "{count} console errors": "콘솔 오류 {count}개",
-    "{count} runtime errors": "런타임 오류 {count}개",
     "Browser command failed": "브라우저 명령에 실패했습니다",
     "Type a URL above, or let Coding mode start a local dev server — it will open here automatically.": "위에 URL을 입력하거나 Coding 모드에서 로컬 개발 서버를 시작하면 자동으로 여기에 열립니다.",
     "Browser annotation": "브라우저 주석",
@@ -4457,10 +4454,6 @@
     "Page screenshot": "Seitenscreenshot",
     "Could not capture screenshot": "Screenshot konnte nicht erstellt werden",
     "{count} console errors": "{count} Konsolenfehler",
-    "{count} runtime errors": {
-      "one": "{count} Laufzeitfehler",
-      "other": "{count} Laufzeitfehler"
-    },
     "Browser command failed": "Browser-Befehl fehlgeschlagen",
     "Type a URL above, or let Coding mode start a local dev server — it will open here automatically.": "Gib oben eine URL ein oder starte im Coding-Modus einen lokalen Dev-Server – er wird hier automatisch geöffnet.",
     "Browser annotation": "Browser-Anmerkung",
@@ -5792,10 +5785,6 @@
     "Page screenshot": "Capture de page",
     "Could not capture screenshot": "Impossible de capturer l’écran",
     "{count} console errors": "{count} erreurs console",
-    "{count} runtime errors": {
-      "one": "{count} erreur d’exécution",
-      "other": "{count} erreurs d’exécution"
-    },
     "Browser command failed": "Échec de l’action navigateur",
     "Type a URL above, or let Coding mode start a local dev server — it will open here automatically.": "Saisissez une URL ci-dessus ou démarrez un serveur local en mode Coding : il s’ouvrira ici automatiquement.",
     "Browser annotation": "Annotation navigateur",
@@ -7127,12 +7116,6 @@
     "Page screenshot": "Снимок страницы",
     "Could not capture screenshot": "Не удалось сделать снимок",
     "{count} console errors": "Ошибок консоли: {count}",
-    "{count} runtime errors": {
-      "one": "{count} ошибка выполнения",
-      "few": "{count} ошибки выполнения",
-      "many": "{count} ошибок выполнения",
-      "other": "{count} ошибки выполнения"
-    },
     "Browser command failed": "Сбой команды браузера",
     "Type a URL above, or let Coding mode start a local dev server — it will open here automatically.": "Введите URL выше или запустите локальный сервер в режиме Coding — предпросмотр откроется здесь автоматически.",
     "Browser annotation": "Аннотация браузера",
@@ -8463,10 +8446,6 @@
     "Page screenshot": "Captura de página",
     "Could not capture screenshot": "No se pudo capturar la pantalla",
     "{count} console errors": "{count} errores de consola",
-    "{count} runtime errors": {
-      "one": "{count} error de ejecución",
-      "other": "{count} errores de ejecución"
-    },
     "Browser command failed": "Error en comando del navegador",
     "Type a URL above, or let Coding mode start a local dev server — it will open here automatically.": "Escribe una URL arriba o inicia un servidor local en modo Coding; se abrirá aquí automáticamente.",
     "Browser annotation": "Anotación del navegador",
@@ -9798,10 +9777,6 @@
     "Page screenshot": "Captura da página",
     "Could not capture screenshot": "Não foi possível capturar a tela",
     "{count} console errors": "{count} erros no console",
-    "{count} runtime errors": {
-      "one": "{count} erro de execução",
-      "other": "{count} erros de execução"
-    },
     "Browser command failed": "Falha no comando do navegador",
     "Type a URL above, or let Coding mode start a local dev server — it will open here automatically.": "Digite uma URL acima ou inicie um servidor local no modo Coding — ele abrirá aqui automaticamente.",
     "Browser annotation": "Anotação do navegador",
@@ -11133,10 +11108,6 @@
     "Page screenshot": "Schermata pagina",
     "Could not capture screenshot": "Impossibile acquisire la schermata",
     "{count} console errors": "{count} errori in console",
-    "{count} runtime errors": {
-      "one": "{count} errore di esecuzione",
-      "other": "{count} errori di esecuzione"
-    },
     "Browser command failed": "Comando browser non riuscito",
     "Type a URL above, or let Coding mode start a local dev server — it will open here automatically.": "Inserisci un URL sopra o avvia un server locale in modalità Coding: si aprirà qui automaticamente.",
     "Browser annotation": "Annotazione browser",
@@ -12468,7 +12439,6 @@
     "Page screenshot": "Sayfa ekran görüntüsü",
     "Could not capture screenshot": "Ekran görüntüsü alınamadı",
     "{count} console errors": "{count} konsol hatası",
-    "{count} runtime errors": "{count} çalışma zamanı hatası",
     "Browser command failed": "Tarayıcı komutu başarısız oldu",
     "Type a URL above, or let Coding mode start a local dev server — it will open here automatically.": "Yukarıya bir URL yazın veya Coding modunda yerel geliştirme sunucusu başlatın — burada otomatik açılır.",
     "Browser annotation": "Tarayıcı açıklaması",
