@@ -252,7 +252,8 @@ export const invalidFields = [
   'brandKit.style.headingFont', 'brandKit.style.onPrimary', 'brandKit.style.primary', 'brandKit.style.radius',
   'brandKit.style.surface', 'brandKit.url', 'changes', 'changes.currentVersionId', 'changes.name',
   'changes.trashed', 'cleanScaffold', 'compositionPath', 'conversationId', 'cursor', 'customization',
-  'customization.skinId', 'customization.params', 'customization.images', 'display', 'display.contentVerified',
+  'customization.skinId', 'customization.params', 'customization.images', 'customization.themeId',
+  'customization.hero', 'customization.agentHero', 'display', 'display.contentVerified',
   'display.evidence', 'display.hostStatus', 'display.hostTabId', 'display.previewUrl', 'display.revision',
   'display.versionId', 'display.visibility', 'duration', 'embedded', 'entry', 'expectedRevision',
   'expectedRevisions', 'expectedTitle', 'expectedVersionId', 'exportJobId', 'file', 'file.length',
@@ -313,7 +314,7 @@ export const invalidFields = [
   'scenario.poolItemIds[]', 'scenario.projectId', 'scenario.stepIds', 'scenario.stepIds[]',
   'scenario.activeOnly', 'scenario.includeStandaloneHtml', 'scenario.includeMotionSource',
   // Game tool input fields (kept in sync with shared/game-tools.ts via unit test)
-  'multiplayer', 'genre', 'style', 'setting', 'orientation', 'playableAd',
+  'multiplayer', 'genre', 'style', 'setting', 'orientation', 'playableAd', 'subAction', 'shelfRevision',
   'deletePaths', 'deletePaths[]', 'replaceAll',
   'description', 'controls', 'cover', 'i18n', 'room', 'delayMs', 'waitForReadyMs',
   'actions', 'actions[]', 'actions[].type', 'actions[].key', 'actions[].event', 'actions[].x', 'actions[].y',
