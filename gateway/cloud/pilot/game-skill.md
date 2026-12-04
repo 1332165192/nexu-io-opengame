@@ -1,0 +1,14 @@
+---
+name: openmotion-game
+description: Build and verify a playable game in the project mounted for this OpenGame conversation.
+---
+
+# OpenGame for Pilot
+
+Work on the project bound to this conversation. Pass `studio="game"` and its exact `projectId` to every OpenGame tool. Follow `tools/list` for the available actions and parameters. The references in this Skill describe gameplay and acceptance criteria shared across Studio hosts. Use the following operations when applying those criteria in Pilot.
+
+1. **Understand the request.** Answer questions without changing the project. For a build or edit, use `opendesign_project_read(action="get")` and inspect the relevant files under `/workspace`. A template remix is already the user's copy. Keep its working controls, artwork and tuning when changing only one feature. If the user asks for a commercial remake, use the separate project prepared by Studio and follow [original-remake provenance](references/game-original-remake.md).
+2. **Build in the mounted project.** Edit the real source files in `/workspace` with the sandbox editor. Keep `index.html` at its root, load local assets with relative URLs, and save created images and sounds under `assets/`. Use Pilot's generation tool when available. Code-drawn visuals and Web Audio can fill missing assets. Use `opendesign_studio_action(action="tune", params={subAction:"get"})` to inspect an existing game's tuning.
+3. **Make the game playable.** For a new game, establish responsive controls, clear goals and feedback, win/loss and restart before adding polish. For checking input and game feel, consult [feel and craft](references/game-feel-craft.md); for small portrait screens, see [portrait minigames](references/game-portrait-minigame.md). Read the relevant reference only when the game calls for it.
+4. **Check the changed revision.** Call `opendesign_verify(verifier="validate")` to check the project, `verifier="simulate"` for deterministic rules and `verifier="playtest"` for actual input and visible state changes. Fix failures and re-run the affected check. For a commercial remake use `verifier="compliance"` on the project containing `provenance.json`.
+5. **Deliver the result.** For a finished game capture its cover with `opendesign_studio_action(action="capture_cover")`, update metadata with `opendesign_project_write(action="update_meta")` and mark it ready with `action="set_status"`. Explain the controls and what you actually verified in the user's language. Use `opendesign_publish(target="local_market", action="publish")` only when explicitly requested. The user can use Studio's Share action for a public link.

@@ -12,6 +12,10 @@ import { loadShelfSdk, setGameShelfForTesting, type ShelfClient } from '../gatew
 import { superAgentConversations } from '../gateway/super-agent.ts';
 import { cloudDataDir, type CloudDataOwner } from '../shared/cloud-data-dir.ts';
 import { WorkspaceStore } from '../workspace.ts';
+import { issuePilotTurnTokens } from '../src/auth/pilot-turn-grants.ts';
+import { InMemoryAuthStore } from '../src/auth/store.ts';
+import { parseConfig } from '../src/infra/config.ts';
+import { createMcpHttpRoutes, InMemoryMcpSessionStore, McpToolDispatcher } from '../src/mcp/index.ts';
 
 const OWNER: CloudDataOwner = { workspaceId: '00000000-0000-4000-8000-00000000000a', userId: '00000000-0000-4000-8000-000000000001' };
 const LOCAL_OWNER: CloudDataOwner = { workspaceId: '00000000-0000-4000-8000-00000000000b', userId: '00000000-0000-4000-8000-000000000002' };
@@ -121,6 +125,8 @@ describe('cloud game tools', () => {
     ...OWNER, gameId, chatId: '00000000-0000-4000-8000-0000000000c1', turnId: 'og-turn:x:1', ...overrides,
   });
 
+  let kernelCall: (name: string, args: Record<string, unknown>, revision: string) => Promise<any>;
+
   before(async () => {
     dataDir = await mkdtemp(path.join(tmpdir(), 'cloud-game-tools-'));
     snapshotDir = path.join(dataDir, 'snapshots');
@@ -139,6 +145,42 @@ describe('cloud game tools', () => {
     r2 = shelf.commit(projectId, { 'index.html': playableHtml, 'main.js': playableMain, 'notes.md': 'revision two' });
     r3 = shelf.commit(projectId, { 'index.html': brokenHtml, 'notes.md': 'revision three' });
     tools = createCloudGameTools({ storeFor, shelf: shelf.client, revisionWaitMs: WAIT_MS, tmpDir: snapshotDir });
+
+    const chat = await superAgentConversations(store).create({ title: 'Hosted Kernel game' });
+    const file = await superAgentConversations(store).file(chat.id);
+    const turnId = 'og-turn:' + chat.id + ':1';
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    await writeFile(file, JSON.stringify({ ...saved, state: 'running', remote: {
+      session: { gameId, seq: 1, instructionsVersion: 1 },
+      activeInput: { requestId: turnId, sessionId: 'p1', startedAt: Date.now() },
+    } }));
+    const authStore = new InMemoryAuthStore();
+    authStore.seedWorkspace(OWNER);
+    const secret = 'g'.repeat(32);
+    const config = parseConfig({
+      NODE_ENV: 'test', WORKER_ROLE: 'api', APP_PUBLIC_ORIGIN: 'https://game.example.test',
+      AUTH_MODE: 'oidc', OIDC_ISSUER: 'https://idp.example.test', OIDC_CLIENT_ID: 'game',
+      SESSION_SECRET: secret, MODEL_GATEWAY_MODE: 'mock', DATABASE_URL: 'postgres://localhost/test',
+      REDIS_URL: 'redis://localhost',
+    });
+    const { accessToken } = await issuePilotTurnTokens(authStore, secret, claims({ chatId: chat.id, turnId }));
+    const app = createMcpHttpRoutes({ config, dispatcher: new McpToolDispatcher(config, { pilotGames: tools }),
+      sessionStore: new InMemoryMcpSessionStore(), auth: { config, store: authStore, isPilotTurnActive: tools.isPilotTurnActive },
+    });
+    kernelCall = async (name, args, revision) => {
+      const response = await app.request('https://game.example.test/mcp', {
+        method: 'POST',
+        headers: { Host: 'game.example.test', 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+          Authorization: 'Bearer ' + accessToken, 'X-Shelf-Revision': revision },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+          name, arguments: { studio: 'game', projectId: gameId, ...args },
+        } }),
+      });
+      assert.equal(response.status, 200);
+      const { result } = await response.json();
+      assert.notEqual(result.isError, true, JSON.stringify(result.structuredContent));
+      return result.structuredContent;
+    };
   });
 
   after(async () => {
@@ -185,14 +227,14 @@ describe('cloud game tools', () => {
   });
 
   test('get and read_file return the requested revision, not a later one', async () => {
-    const got = await tools.callGameTool(claims(), { name: 'openmotion_game_get', args: { id: gameId }, revision: r2 }) as any;
+    const got = await kernelCall('opendesign_project_read', { action: 'get' }, r2);
     assert.equal(got.id, gameId);
     assert.equal(got.revision, r2);
     assert.deepEqual(got.files.map((file: { path: string }) => file.path), ['index.html', 'main.js', 'notes.md']);
     const later = await tools.callGameTool(claims(), { name: 'openmotion_game_get', args: { id: gameId }, revision: r3 }) as any;
     assert.deepEqual(later.files.map((file: { path: string }) => file.path), ['index.html', 'notes.md']);
 
-    const read = await tools.callGameTool(claims(), { name: 'openmotion_game_read_file', args: { id: gameId, path: 'notes.md' }, revision: r2 });
+    const read = await kernelCall('opendesign_file_read', { path: 'notes.md' }, r2);
     assert.deepEqual(read, { path: 'notes.md', content: 'revision two', revision: r2 });
     await assert.rejects(tools.callGameTool(claims(), { name: 'openmotion_game_read_file', args: { id: gameId, path: 'main.js' }, revision: r3 }),
       status(404));
@@ -201,7 +243,7 @@ describe('cloud game tools', () => {
   });
 
   test('validate and simulate run on a snapshot of the revision, which is removed afterwards', async () => {
-    const good = await tools.callGameTool(claims(), { name: 'openmotion_game_validate', args: { id: gameId }, revision: r2 }) as any;
+    const good = await kernelCall('opendesign_verify', { verifier: 'validate' }, r2);
     assert.equal(good.id, gameId);
     assert.equal(good.revision, r2);
     assert.deepEqual(good.diagnostics, []);
@@ -264,11 +306,9 @@ describe('cloud game tools', () => {
       const covers = (await readdir(path.join(gameDir, 'assets', 'playtests'))).filter(name => name.startsWith('cover-'));
       assert.deepEqual(covers, [path.posix.basename(again.cover)], 'a new cover replaces the one captured before');
 
-      const report = await tools.callGameTool(claims(), {
-        name: 'openmotion_game_playtest',
-        args: { id: gameId, durationMs: 600, scripts: [{ type: 'key', key: 'd', event: 'down' }, { type: 'wait', ms: 300 }, { type: 'screenshot', label: 'moved' }, { type: 'key', key: 'd', event: 'up' }] },
-        revision: r2,
-      }) as any;
+      const report = await kernelCall('opendesign_verify', {
+        verifier: 'playtest', durationMs: 600, scripts: [{ type: 'key', key: 'd', event: 'down' }, { type: 'wait', ms: 300 }, { type: 'screenshot', label: 'moved' }, { type: 'key', key: 'd', event: 'up' }],
+      }, r2);
       assert.equal(report.revision, r2);
       const [client] = report.clients;
       assert.ok(client.screenshotPath.startsWith('/motion-api/games/' + gameId + '/playtests/'), client.screenshotPath);

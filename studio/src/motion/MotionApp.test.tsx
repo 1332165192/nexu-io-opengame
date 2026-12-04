@@ -312,7 +312,11 @@ it.each(['deleted project', 'empty session'])('keeps the project drawer reachabl
 
 it('shows the brand while opening and exposes failures instead of leaving the splash stuck', async () => {
   let fail!: (error: Error) => void;
-  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((_resolve, reject) => { fail = reject; })));
+  const projects = new Promise<Response>((_resolve, reject) => { fail = reject; });
+  const pending = new Promise<Response>(() => {});
+  setCachedCloudDisklessMode(false);
+  vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+    new URL(url, location.origin).pathname.endsWith('/projects') ? projects : pending));
   history.replaceState(null, '', '/?project=project');
   const container = document.createElement('div');
   document.body.append(container);
@@ -332,6 +336,7 @@ it('shows the brand while opening and exposes failures instead of leaving the sp
     expect(container.querySelector('pre')?.textContent).toBe('Project unavailable');
   } finally {
     act(() => root.unmount());
+    setCachedCloudDisklessMode(null);
     container.remove();
     history.replaceState(null, '', '/');
   }

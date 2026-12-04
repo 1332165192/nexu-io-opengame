@@ -357,7 +357,10 @@ describe('Pilot session management', () => {
   it('has the Agent generate assets into assets/ and fall back to code-drawn visuals', () => {
     const text = buildPilotInstructions({ gameId: 'game-a' });
     assert.match(text, /own generation tool/);
-    assert.match(text, /openmotion_media_use/);
+    assert.match(text, /opendesign_verify/);
+    assert.match(text, /studio="game" and the assigned projectId/);
+    assert.match(text, /mounted workspace/);
+    assert.doesNotMatch(text, /openmotion_(?:game|assets|media)_|opendesign_file_write/);
     assert.match(text, /Web Audio/);
   });
 

@@ -14,7 +14,8 @@ import {
   readCloudMcpResource,
   type McpTemplatePresentation,
 } from './resources.ts';
-import { pilotTurnGameTools, type McpToolDispatcher } from './tool-dispatcher.ts';
+import type { McpToolDispatcher } from './tool-dispatcher.ts';
+import { pilotTurnGameTools } from './pilot-game-kernel.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 
 export interface McpSessionState {

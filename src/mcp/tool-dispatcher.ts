@@ -7,7 +7,7 @@ import { designScenarios } from '../../shared/design-project.ts';
 import { inlineVideoUri } from '../../shared/inline-video.ts';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
 import { queryHostedCommunityFeed } from '../services/game-community.ts';
-import { gameTools } from '../../shared/game-tools.ts';
+import { pilotGameOperation } from './pilot-game-kernel.ts';
 import {
   finalVideoTool,
   validateInput,
@@ -96,26 +96,6 @@ export interface McpDomainPorts {
     ): Promise<unknown>;
   };
 }
-
-/**
- * The only tools exposed to the cloud Pilot Agent during a turn (`pilot_turn` auth only). The Agent writes files
- * and generates assets directly in its sandbox, so create, write_files, trailer and the media and asset-library
- * tools are not offered.
- */
-export const PILOT_TURN_GAME_TOOL_NAMES: ReadonlySet<string> = new Set([
-  'openmotion_game_get',
-  'openmotion_game_read_file',
-  'openmotion_game_tune',
-  'openmotion_game_validate',
-  'openmotion_game_compliance_audit',
-  'openmotion_game_simulate',
-  'openmotion_game_playtest',
-  'openmotion_game_capture_cover',
-  'openmotion_game_set_status',
-  'openmotion_game_update_meta',
-  'openmotion_game_publish',
-]);
-export const pilotTurnGameTools = gameTools.filter(tool => PILOT_TURN_GAME_TOOL_NAMES.has(tool.name));
 
 export interface McpDispatchContext {
   auth: AuthContext;
@@ -351,12 +331,38 @@ export class McpToolDispatcher {
 
     const pilotTurn = ctx.auth.authMethod === 'pilot_turn' ? ctx.auth.pilotTurn : undefined;
     try {
-      // 0. A cloud Pilot turn can call only its game tools.
-      if (pilotTurn && !PILOT_TURN_GAME_TOOL_NAMES.has(name)) {
-        throw new CloudError('NOT_FOUND', `MCP_TOOL_NOT_EXPOSED: ${rawToolName}`, {
-          status: 404,
-          applied: false,
-        });
+      // Workspace game tools of a cloud Pilot turn, run against the Shelf revision Pilot committed.
+      if (pilotTurn) {
+        const operation = pilotGameOperation(name, argsObj, pilotTurn.gameId);
+        requireToolScopes(ctx.auth, [operation.bridge.annotations.readOnlyHint ? 'projects:read' : 'projects:write']);
+        if (!ctx.shelfRevision) {
+          throw new CloudError('INVALID_ARGUMENT', 'The X-Shelf-Revision header is required for game tools in a Pilot turn.', {
+            status: 400,
+            applied: false,
+            details: { legacyCode: 'shelf_revision_required' },
+          });
+        }
+        if (!this.ports.pilotGames) {
+          throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.', { status: 503, applied: false });
+        }
+        accepted = true;
+        let value: unknown;
+        try {
+          value = await this.ports.pilotGames.callGameTool(
+            { workspaceId: ctx.auth.workspaceId, userId: ctx.auth.userId, ...pilotTurn },
+            { name: operation.bridge.name, args: operation.args, revision: ctx.shelfRevision },
+          );
+        } catch (error) {
+          throw pilotGameToolError(error);
+        }
+        const result = (value && typeof value === 'object' && !Array.isArray(value)
+          ? operation.result(publicToolResult(value) as Record<string, unknown>)
+          : { result: value ?? null }) as Record<string, unknown>;
+        emitToolFinished('success');
+        return {
+          content: [{ type: 'text', text: JSON.stringify(result) }],
+          structuredContent: result,
+        };
       }
 
       // 1. Optional negotiated MCP Apps presentation tools.
@@ -430,49 +436,6 @@ export class McpToolDispatcher {
           content: [{ type: 'text', text: JSON.stringify(presentation) }],
           structuredContent: presentation,
           _meta: { ui: { resourceUri: inlineVideoUri } },
-        };
-      }
-
-      // 2. Workspace game tools of a cloud Pilot turn, run against the Shelf revision Pilot committed.
-      if (pilotTurn) {
-        const pilotDefinition = pilotTurnGameTools.find(tool => tool.name === name)!;
-        requireToolScopes(ctx.auth, [pilotDefinition.annotations.readOnlyHint ? 'projects:read' : 'projects:write']);
-        if (name === 'openmotion_game_get' && argsObj.id === undefined) argsObj.id = pilotTurn.gameId;
-        if (argsObj.id !== undefined && argsObj.id !== pilotTurn.gameId) {
-          throw new CloudError('FORBIDDEN', `Game tools in this Pilot turn can only act on game ${pilotTurn.gameId}.`, {
-            status: 403,
-            applied: false,
-            details: { legacyCode: 'game_not_in_turn', gameId: pilotTurn.gameId },
-          });
-        }
-        if (!ctx.shelfRevision) {
-          throw new CloudError('INVALID_ARGUMENT', 'The X-Shelf-Revision header is required for game tools in a Pilot turn.', {
-            status: 400,
-            applied: false,
-            details: { legacyCode: 'shelf_revision_required' },
-          });
-        }
-        validateInput(pilotDefinition.inputSchema, argsObj);
-        if (!this.ports.pilotGames) {
-          throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.', { status: 503, applied: false });
-        }
-        accepted = true;
-        let value: unknown;
-        try {
-          value = await this.ports.pilotGames.callGameTool(
-            { workspaceId: ctx.auth.workspaceId, userId: ctx.auth.userId, ...pilotTurn },
-            { name, args: argsObj, revision: ctx.shelfRevision },
-          );
-        } catch (error) {
-          throw pilotGameToolError(error);
-        }
-        const result = (value && typeof value === 'object' && !Array.isArray(value)
-          ? publicToolResult(value)
-          : { result: value ?? null }) as Record<string, unknown>;
-        emitToolFinished('success');
-        return {
-          content: [{ type: 'text', text: JSON.stringify(result) }],
-          structuredContent: result,
         };
       }
 
