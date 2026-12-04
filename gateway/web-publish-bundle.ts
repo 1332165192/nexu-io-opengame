@@ -2,9 +2,12 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { currentProductId, type ProductId } from '../shared/product-identity.ts';
+import type { GameRemixSpec, GameRemixState } from '../shared/game-contract.ts';
+import { injectGameRemixStateHtml, normalizePersistedRemixState } from '../shared/game-remix-inject.ts';
 import type { WebPublishOptimizationSummary, WebPublishTargetKind } from '../shared/web-publish.ts';
 import { WorkspaceStore } from '../workspace.ts';
 import { AssetLibrary } from './asset-library.ts';
+import { loadGameRemixPreload } from './game-remix-preload.ts';
 import { optimizeGamePublishBundle } from './game-publish-bundler.ts';
 import { optimizeGlbTexturesForPublish, transcodeRasterToWebp } from './glb-optimize.ts';
 
@@ -197,6 +200,8 @@ type LocalGameMetadata = {
   title?: string;
   description?: string;
   cover?: string;
+  remix?: GameRemixSpec;
+  remixState?: GameRemixState;
 };
 
 async function readLocalGameMetadata(sourcePath: string): Promise<LocalGameMetadata> {
@@ -205,10 +210,16 @@ async function readLocalGameMetadata(sourcePath: string): Promise<LocalGameMetad
     const resolved = path.resolve(sourcePath);
     const raw = await readFile(path.join(resolved, 'game.json'), 'utf8');
     const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const remixState = normalizePersistedRemixState(parsed.remixState) ?? undefined;
+    const remix = parsed.remix && typeof parsed.remix === 'object' && !Array.isArray(parsed.remix)
+      ? (parsed.remix as GameRemixSpec)
+      : undefined;
     return {
       title: typeof parsed.title === 'string' ? parsed.title : undefined,
       description: typeof parsed.description === 'string' ? parsed.description : undefined,
       cover: typeof parsed.cover === 'string' ? parsed.cover : undefined,
+      ...(remix ? { remix } : {}),
+      ...(remixState ? { remixState } : {}),
     };
   } catch {
     return {};
@@ -227,7 +238,7 @@ async function maybeCompressRasterForPublish(
     return { data: originalBytes, ext, optimized: false };
   }
   const compressed = await transcodeRasterToWebp(sourcePath, originalBytes, isPng ? 'image/png' : 'image/jpeg', {
-    losslessPng: isPng,
+    losslessPng: false,
     quality: 82,
   });
   if (compressed) return { data: compressed, ext: '.webp', optimized: true };
@@ -455,6 +466,9 @@ export async function buildPublishBundle(input: {
 }): Promise<PublishBundle> {
   const maxBytes = input.maxBytes ?? MAX_PUBLISH_BYTES;
   const product = currentProductId();
+  const gameMeta: LocalGameMetadata = input.kind === 'game' && input.virtualEntryHtml === undefined
+    ? await readLocalGameMetadata(input.sourcePath)
+    : {};
   const shouldUseCache = input.kind === 'game' && input.virtualEntryHtml === undefined && Boolean(input.sourcePath);
   const statSig = shouldUseCache ? await computeSourceStatSignature(input.sourcePath, input.kind).catch(() => null) : null;
   const cacheKey = shouldUseCache && statSig
@@ -468,6 +482,7 @@ export async function buildPublishBundle(input: {
         input.title ?? '',
         input.description ?? '',
         input.coverImage ?? '',
+        gameMeta.remixState ?? null,
         process.env.CWEBP_PATH ?? '',
         process.env.HYPERFRAMES_FFMPEG_PATH ?? '',
         statSig,
@@ -639,6 +654,22 @@ export async function buildPublishBundle(input: {
   }
   stagedFiles.sort((a, b) => a.file.localeCompare(b.file));
 
+  // Inject persisted quick-remix defaults before VFS packing so `_om_packs/vfs.js` still lands
+  // first in `<head>`, followed immediately by remix defaults before any game scripts execute.
+  if (input.kind === 'game' && input.virtualEntryHtml === undefined && gameMeta.remixState) {
+    const entryIdx = stagedFiles.findIndex(item => item.file === input.entryPath);
+    if (entryIdx >= 0) {
+      const prevEntry = stagedFiles[entryIdx];
+      const preload = await loadGameRemixPreload(input.sourcePath, gameMeta.remixState, gameMeta.remix);
+      const nextHtml = injectGameRemixStateHtml(prevEntry.data.toString('utf8'), gameMeta.remixState, preload);
+      if (nextHtml !== prevEntry.data.toString('utf8')) {
+        const nextEntryBuf = Buffer.from(nextHtml, 'utf8');
+        totalBytes += nextEntryBuf.length - prevEntry.data.length;
+        stagedFiles[entryIdx] = { file: prevEntry.file, data: nextEntryBuf };
+      }
+    }
+  }
+
   let finalFiles = stagedFiles;
   let optimization: WebPublishOptimizationSummary | undefined;
   let extraAdvisories: string[] = [];
@@ -669,7 +700,6 @@ export async function buildPublishBundle(input: {
   }
 
   if (input.kind === 'game') {
-    const gameMeta = input.virtualEntryHtml === undefined ? await readLocalGameMetadata(input.sourcePath) : {};
 
     // Open Graph and Twitter Card unfurlers require absolute HTTPS image URLs.
     // Relative local cover paths have no stable public origin at bundle time, so fall back to the default card image.

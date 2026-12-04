@@ -351,6 +351,7 @@ export function resolveCanonicalMcpToolName(rawTool: string, input: unknown, res
     case 'opendesign_verify': {
       if (studio === 'game') {
         if (verifier === 'validate') return 'motion_game_validate';
+        if (verifier === 'compliance') return 'motion_game_compliance_audit';
         if (verifier === 'playtest') return 'motion_game_playtest';
         if (verifier === 'simulate') return 'motion_game_simulate';
       }

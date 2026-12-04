@@ -820,6 +820,18 @@ All plugin login and upgrade touchpoints share the closed `entitlementHookIds` e
   distinct impressions and clicks for the publish panel (`game_publish_panel_signin`), failed publish card
   (`game_publish_failed_signin`), post-publish share hook (`game_publish_post_signin`), and Telegram link step
   (`game_publish_telegram_signin`), each with `studio_id=game` and `publish_target=game`.
+  The game remix panel's "draw a hero with AI" step shows the Super Agent's own sign-in / upgrade card, so it reports
+  through the same hooks (`studio_generate`, `studio_free_gate`); `game_action_result` adds `action=hero_ai_sign_in`
+  when that card resumes and `action=hero_ai_generate` for each drawing (`outcome` success / failure, `unavailable` when the player stopped it; `duration_ms`; `model_id`).
+  "Draw a theme with AI" uses the same cards and hooks and reports `action=theme_ai_sign_in` / `action=theme_ai_generate`
+  the same way (one result per whole theme, however many pictures it took); its clicks are `theme_ai_open`,
+  `theme_ai_generate` (`filter_value=retry` for a retry that only draws the missing pictures) and `theme_ai_keep_current`,
+  and picking a drawn theme reports `skin_option` with `filter_value=ai`. The panel's other
+  controls report `ui_click` with `area=game_remix` (`skin_option`, `hero_option`, `swap_hero`, `hero_ai_open`,
+  `hero_ai_generate`, `hero_ai_keep_current`, `param_slider`, `reset_params`, `make_mine`, `compare_toggle`,
+  `agent_suggestion`, `share_copy`, `remix_again`, `play_new_version`); `filter_value` carries a look, number or
+  option id, never free text. A remix-aware game's first playable frame and cleared levels report
+  `game_action_result` with `action=remix_ready` (`duration_ms`) and `action=level_clear`.
 - Click: attributed `ui_click` events carry `hook_id` + `entry_id` across header Pricing (`header_pricing`), header
   sign-in (`header_signin`), Black Friday banner & Explore hero (`bf_banner`, `explore_bf_hero`), OpenGame Black
   Friday modal (`bf_modal_image`; `bf_modal_discount` only in 2026-12-01/02 test data; checkout keeps the registered
@@ -856,6 +868,16 @@ All plugin login and upgrade touchpoints share the closed `entitlementHookIds` e
   (`amr_plans` | `sign_in` | `landing_pricing`) once the service request settles: `sign_in` when the click started a
   sign-in that the billing page follows, `landing_pricing` when the service could do neither and the click fell back
   to public Pricing (the model hub's Settings fallback omits `destination`).
+- Upgrade resumed after sign-in: three sign-ins that did not open the billing page by themselves now continue to it
+  once when the account comes back on Free or Go, and emit `upgrade_resume_open` (`hook_id`, `entry_id`,
+  `destination=plans_dialog`, `resume_reason`, optional `studio_id` / `modality`; same event name as OpenMotion):
+  `agent_card_sign_in` when a Super Agent account card's browser sign-in finishes (the card's own `studio_free_gate`
+  attribution; an account that was already signed in still gets the Upgrade button); `agent_media_sign_in` when the
+  sign-in started on Model providers opened with `entry_from=agent_media_signed_out` (`hook_id=agent_media_gate`, the
+  sign-in's `entry_id`); `upgrade_sign_in_retry` when an upgrade click's sign-in was cancelled, failed or expired and
+  the visitor then signed in with Get started or Settings (the click's own attribution). The last two are kept for
+  30 minutes in localStorage (hook, entry id, studio, modality only), used once, dropped for Plus and above, and
+  replaced by any newer upgrade click.
 - Return refresh: returning to the window after checkout emits `entitlement_refresh_result` (`hook_id`, `entry_id`,
   `outcome`, `plan_changed`) through the shared `refreshEntitlementAfterCheckout` helper.
 

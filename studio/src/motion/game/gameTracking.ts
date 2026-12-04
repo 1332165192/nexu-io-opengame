@@ -41,6 +41,23 @@ export function reportGameClick(area: GameArea, element: Click['element'], game?
   send('ui_click', { ...studio, area, element, ...(game ? gameFields(game) : {}), ...extra });
 }
 
+/** One click in the remix panel (looks, numbers, make it mine, Agent hand-offs). `value` is a look or number id, never free text. */
+export function reportGameRemixClick(
+  element: Extract<Click['element'], 'skin_option' | 'param_slider' | 'reset_params' | 'make_mine' | 'compare_toggle' | 'swap_hero' | 'agent_suggestion' | 'share_copy' | 'remix_again' | 'play_new_version' | 'hero_option' | 'hero_ai_open' | 'hero_ai_generate' | 'hero_ai_keep_current' | 'theme_ai_open' | 'theme_ai_generate' | 'theme_ai_keep_current'>,
+  game?: GameCard | null, value?: string, position?: number) {
+  send('ui_click', { ...studio, area: 'game_remix', element, ...(game ? gameFields(game) : {}), ...(value ? optionId(value) : {}), ...(position ? { position } : {}) });
+}
+
+/** A remix-aware game told the Studio it is playable (`remix_ready`, with the time since its frame was asked for) or that a level was cleared. */
+export function reportGameRemixResult(action: 'remix_ready' | 'level_clear' | 'hero_ai_generate' | 'hero_ai_sign_in' | 'theme_ai_generate' | 'theme_ai_sign_in', game?: GameCard | null, durationMs?: number, outcome: Outcome = 'success', model?: string) {
+  send('game_action_result', { ...studio, action, outcome, ...(model ? { model_id: model } : {}), ...(game ? gameFields(game) : {}), ...(durationMs !== undefined ? { duration_ms: Math.max(0, Math.round(durationMs)) } : {}) });
+}
+
+/** The remix panel became visible beside a template trial or a copy. */
+export function reportGameRemixShown(game: GameCard) {
+  send('surface_view', { ...studio, area: 'game_remix', element: 'detail', ...gameFields(game) });
+}
+
 export function reportGameCollectionBannerView(collectionId: string) {
   send('surface_view', {
     ...studio,
@@ -87,9 +104,24 @@ export function reportGameAssetClick(element: Extract<Click['element'], 'open_ga
   send('ui_click', { page_name: 'assets', area: 'assets_library', element, ...(game ? gameFields(game) : {}) });
 }
 
-export function reportGameSearch(searchId: string, query: string, resultCount: number, category?: string) {
+/** Wait after the last keystroke before recording an implicit market search. */
+export const GAME_SEARCH_SETTLE_MS = 1500;
+
+const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
+/**
+ * Single non-CJK characters (such as a lone Latin letter or digit mid-typing or
+ * mid-backspace) are incomplete fragments rather than settled search queries.
+ */
+export function isReportableGameSearchQuery(query: string): boolean {
   const keyword = searchKeyword(query);
-  if (!keyword) return;
+  if (!keyword) return false;
+  return keyword.length >= 2 || CJK_CHAR_RE.test(keyword);
+}
+
+export function reportGameSearch(searchId: string, query: string, resultCount: number, category?: string) {
+  if (!isReportableGameSearchQuery(query)) return;
+  const keyword = searchKeyword(query);
   send('game_search_result', {
     ...studio, area: 'game_market', search_id: searchId, search_keyword: keyword,
     query_length: query.trim().length, result_count: resultCount, outcome: 'success',

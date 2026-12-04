@@ -50,9 +50,11 @@ import {
   isExternalEmbedRemixBlocked,
 } from '../motion/game/externalPlayableGames';
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
+import { ORIGINAL_SKIN_ID, buildRemixStateInput, claimAgentEdit, clearAgentEdit, getRemixState, recordGameCopy, remixTemplateFor } from '../motion/game/gameSkins';
+import type { GameRemixOverrides } from './GameRemixHost';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
-import { reportGameAction, reportGameClick, type LeaderboardOrigin } from '../motion/game/gameTracking';
+import { reportGameAction, reportGameClick, reportGameCreate, type LeaderboardOrigin } from '../motion/game/gameTracking';
 import { GameBuildWaitBanner, notifyBuildFinishedInBackground } from './GameBuildWait';
 import { buildWaitTitleFrom, finishedBuildPhase, updateBuildWait, useBuildWait, writeBuildWait } from './buildWaitStore';
 import { gatewayRequest } from '../motion/gatewayClient';
@@ -92,12 +94,14 @@ import {
   createSuperAgentChat,
   deleteSuperAgentChat,
   deleteSuperAgentQueuedMessage,
+  dismissExternalSuperAgentTask,
   enqueueSuperAgentMessage,
   fetchWorkspaceResources,
   getSuperAgentChat,
   listSuperAgentChats,
   peekCachedSuperAgentChat,
   peekCachedSuperAgentChatList,
+  peekCachedSuperAgentExternalTasks,
   peekCachedWorkspaceResources,
   prefetchSuperAgentChat,
   seedCachedSuperAgentChat,
@@ -601,12 +605,17 @@ export function SuperAgentWorkspace({
   const agentTasks = useOptionalAgentTasks();
   const usesGlobalSidebar = Boolean(agentTasks);
   const initialCachedConversations = peekCachedSuperAgentChatList();
+  const initialCachedExternalTasks = peekCachedSuperAgentExternalTasks();
   const initialCachedChat = chatId ? peekCachedSuperAgentChat(chatId) ?? null : null;
   const [localConversations, setLocalConversations] = useState<SuperAgentChatSummary[]>(() => initialCachedConversations ?? []);
+  const [localExternalTasks, setLocalExternalTasks] = useState(() => initialCachedExternalTasks ?? []);
   const [localLoadingList, setLocalLoadingList] = useState(() => Boolean(active) && !initialCachedConversations);
   const conversations = agentTasks ? agentTasks.conversations : localConversations;
+  const externalTasks = agentTasks ? agentTasks.externalTasks : localExternalTasks;
   const setConversations = agentTasks ? agentTasks.updateConversations : setLocalConversations;
   const loadingList = agentTasks ? agentTasks.loading : localLoadingList;
+  const [requestedMineGame, setRequestedMineGame] = useState<GameCard | null>(null);
+  const [takingOverExternalGame, setTakingOverExternalGame] = useState(false);
   const hasLoadedListRef = useRef(Boolean(initialCachedConversations));
   const lastActivationRefreshRef = useRef(0);
   const [activeChat, setActiveChat] = useState<SuperAgentChat | null>(initialCachedChat);
@@ -631,6 +640,8 @@ export function SuperAgentWorkspace({
     designModule?: SuperAgentDesignModuleId;
   } | null>(null);
   const [gameTemplateSeed, setGameTemplateSeed] = useState<{ id: number; game: GameCard } | null>(null);
+  // The copy the remix panel's "make it mine" just made, so the next prompt edits it in place.
+  const [latestRemixedGame, setLatestRemixedGame] = useState<GameCard | null>(null);
   const playedGamesRef = useRef<Map<string, GameCard>>(new Map());
   const handoffSeqRef = useRef(0);
   const appliedExternalRemixIdRef = useRef<number | null>(null);
@@ -997,6 +1008,7 @@ export function SuperAgentWorkspace({
       .then(result => {
         hasLoadedListRef.current = true;
         setLocalConversations(Array.isArray(result?.conversations) ? result.conversations : []);
+        setLocalExternalTasks(Array.isArray(result?.externalTasks) ? result.externalTasks : []);
       })
       .catch(() => { /* non-blocking sidebar refresh */ })
       .finally(() => setLocalLoadingList(false));
@@ -1062,11 +1074,17 @@ export function SuperAgentWorkspace({
   }, [active, refreshConversations, refreshResources, refreshAgents, refreshRuntimes]);
 
   // Apply chat snapshot and sync tabs / agent choices
+  const upsertGlobalConversation = agentTasks?.upsertConversation;
+
   const applyChatSnapshot = useCallback((next: SuperAgentChat, isInitialLoad = false) => {
     if (!isInitialLoad && routedChatIdRef.current && next.id !== routedChatIdRef.current) return;
     seedCachedSuperAgentChat(next);
     setActiveChat(next);
-    setConversations(prev => upsertChatSummary(prev, next));
+    if (upsertGlobalConversation) {
+      upsertGlobalConversation(next);
+    } else {
+      setConversations(prev => upsertChatSummary(prev, next));
+    }
     setPermissionMode(next.permissionMode);
 
     if (isInitialLoad && next.messages.length > 0) {
@@ -1165,7 +1183,7 @@ export function SuperAgentWorkspace({
       refreshResources();
     }
     prevBusyRef.current = busy;
-  }, [refreshResources]);
+  }, [refreshResources, setConversations, upsertGlobalConversation]);
 
   const backgroundActiveChatId = !active && activeChat && (activeChat.state === 'running' || activeChat.state === 'waiting')
     ? activeChat.id
@@ -1473,6 +1491,8 @@ export function SuperAgentWorkspace({
       followUpBehavior?: SuperAgentFollowUpMode;
       /** Reuse a caller-owned requestId so retries of the same logical send are deduplicated by the gateway. */
       requestId?: string;
+      /** Told which conversation the message goes to (the running one, or the one created for it), before it is sent. */
+      onTargetChat?: (chatId: string) => void;
       /** Leave the composer's draft attachments untouched (system-initiated sends such as account resume). */
       keepDraftAttachments?: boolean;
       /** Run this turn on another Agent (recovery after a sign-in failure); the selection follows it. */
@@ -1505,6 +1525,7 @@ export function SuperAgentWorkspace({
         setSelection(prev => ({ ...prev, engine: meta.engine!, model: 'default', reasoning: 'default' }));
       }
       if (activeChat?.state === 'running' && !(activeChat.approvals?.length)) {
+        meta?.onTargetChat?.(activeChat.id);
         const effectiveBehavior = meta?.followUpBehavior ?? followUpBehavior;
         if (effectiveBehavior === 'queue') {
           const result = await enqueueSuperAgentMessage(activeChat.id, turnPayload);
@@ -1530,6 +1551,7 @@ export function SuperAgentWorkspace({
             }
           : undefined,
       );
+      meta?.onTargetChat?.(target.id);
       const result = await startSuperAgentTurn(target.id, turnPayload);
       applyChatSnapshot(result.conversation, false);
       if (!meta?.keepDraftAttachments) setAttachments([]);
@@ -2079,6 +2101,9 @@ export function SuperAgentWorkspace({
 
   const handlePlayGame = useCallback(async (game: GameCard, options?: { skipFeedSync?: boolean; leaderboardOrigin?: LeaderboardOrigin }) => {
     playedGamesRef.current.set(game.id, game);
+    if (!activeChat) {
+      setRequestedMineGame(game.source === 'mine' ? game : null);
+    }
     if (options?.leaderboardOrigin) {
       setActiveLeaderboardOrigin({ gameId: game.id, ...options.leaderboardOrigin });
     } else if (!options?.skipFeedSync) {
@@ -2138,6 +2163,7 @@ export function SuperAgentWorkspace({
 
   const handleSwitchFeedGame = useCallback(async (game: GameCard) => {
     setActiveLeaderboardOrigin(null);
+    setRequestedMineGame(game.source === 'mine' ? game : null);
     playedGamesRef.current.set(game.id, game);
     if (game.source !== 'community') {
       void gameApi.play(game.id).then(updateGameRecord).catch(() => {});
@@ -2327,6 +2353,84 @@ export function SuperAgentWorkspace({
     && !(viewerOpen && activeTabId === buildWait.artifactId),
   );
 
+  const remixInFlightRef = useRef(false);
+  const remixedCopyIdRef = useRef<string | null>(null);
+
+  const handleRemixGame = useCallback(async (game: GameCard, overrides?: GameRemixOverrides): Promise<GameCard | null> => {
+    if (game.multiplayer || isExternalEmbedRemixBlocked(game.id) || remixInFlightRef.current) return null;
+    remixInFlightRef.current = true;
+    try {
+      const remixState = getRemixState();
+      const template = remixTemplateFor(game.id);
+      const savedPick = remixState.selections[game.id];
+      const effectiveSelection = overrides
+        ? {
+            skinId: overrides.skinId ?? ORIGINAL_SKIN_ID,
+            params: overrides.params ?? {},
+            ...(overrides.hero ?? savedPick?.hero ? { hero: overrides.hero ?? savedPick?.hero } : {}),
+          }
+        : savedPick;
+      const persistedPayload = effectiveSelection
+        ? buildRemixStateInput(template, effectiveSelection, { aiThemes: remixState.aiThemes })
+        : undefined;
+      const remixPayload: GameRemixOverrides = {
+        ...(persistedPayload?.skinId ? { skinId: persistedPayload.skinId } : {}),
+        ...(persistedPayload?.params && Object.keys(persistedPayload.params).length ? { params: persistedPayload.params } : {}),
+        ...(typeof persistedPayload?.hero === 'string' ? { hero: persistedPayload.hero } : {}),
+        ...(typeof persistedPayload?.heroAsset === 'string' ? { heroAsset: persistedPayload.heroAsset } : {}),
+        ...(persistedPayload?.assets ? { assets: persistedPayload.assets } : {}),
+        ...(overrides ?? {}),
+      };
+      const created = await gameApi.remix(game.id, { ready: true, ...remixPayload });
+      const hero = (typeof remixPayload.hero === 'string' ? remixPayload.hero : undefined) ?? created.game.remixState?.hero;
+      recordGameCopy(created.game.id, {
+        templateId: game.id,
+        skinId: created.game.remixState?.skinId ?? remixPayload.skinId ?? ORIGINAL_SKIN_ID,
+        params: created.game.remixState?.params ?? remixPayload.params ?? {},
+        ...(hero ? { hero } : {}),
+      });
+      reportGameCreate('remix', { game: created.game, handoff: 'super_agent' }, { source: game });
+      const previousCopyId = remixedCopyIdRef.current;
+      remixedCopyIdRef.current = created.game.id;
+      setLatestRemixedGame(created.game);
+      updateGameRecord(created.game);
+      // Attach the playable copy so the next prompt edits it in place instead of starting a new game.
+      const copyAttachment = toGameResourceAttachment(created.game, localizedGameTitle(created.game, locale));
+      // Reserve a slot so the copy is never trimmed by the 30-attachment cap.
+      setAttachments(prev => [
+        ...prev.filter(att => !(att.kind === 'game-project' && (att.id === previousCopyId || att.id === created.game.id))).slice(0, 29),
+        copyAttachment,
+      ]);
+      showToast(t('Remixed into your games: {title}', { title: localizedGameTitle(created.game, locale) }), 'info', 'feedback');
+      await handlePlayGame(created.game);
+      return created.game;
+    } catch (error) {
+      reportGameCreate('remix', { error: error instanceof TypeError ? 'service_unavailable' : 'rejected' }, { source: game });
+      showToast(t('Could not remix template'), 'error');
+      return null;
+    } finally {
+      remixInFlightRef.current = false;
+    }
+  }, [handlePlayGame, locale, showToast, t, updateGameRecord]);
+
+  // A ready-made edit request about one game: that game is attached whatever the draft currently holds.
+  const handleSendGamePrompt = (artifact: SuperAgentArtifact, prompt: string) => {
+    const id = artifact.projectId || artifact.id.replace(/^game:/, '');
+    const game = playedGamesRef.current.get(id) ?? null;
+    const att = game ? toGameResourceAttachment(game, localizedGameTitle(game, locale)) : artifactToResourceAttachment(artifact);
+    // A hand-off of this copy belongs to the conversation the request goes to; if it is never sent, it is cleared.
+    const handOff = getRemixState().agentEdits[id];
+    const ownsHandOff = Boolean(handOff && !handOff.finishedAt && !handOff.chatId);
+    return handleSend(prompt, {
+      ...(att ? { overrideAttachments: [att], keepDraftAttachments: true } : {}),
+      followUpBehavior: 'queue',
+      ...(ownsHandOff ? { onTargetChat: (chatId: string) => claimAgentEdit(id, chatId) } : {}),
+    }).then(sent => {
+      if (ownsHandOff && !sent) clearAgentEdit(id);
+      return sent;
+    });
+  };
+
   const handleDeployGame = useCallback(async (game: GameCard) => {
     const openedArtifactId = await handlePlayGame(game);
     if (openedArtifactId) {
@@ -2415,7 +2519,7 @@ export function SuperAgentWorkspace({
     }
   }, [onOpenAccountSettings, onOpenModelSettings, onOpenProviderSettings]);
 
-  const handleUseGameInAgent = useCallback(async (artifact: SuperAgentArtifact) => {
+  const handleUseGameInAgent = useCallback(async (artifact: SuperAgentArtifact, overrides?: GameRemixOverrides): Promise<GameCard | null | void> => {
     if (isMultiplayerGameArtifact(artifact)) return;
     const gameId = artifact.projectId || (artifact.id.startsWith('game:') ? artifact.id.slice('game:'.length) : '');
     if (gameId && isExternalEmbedRemixBlocked(gameId)) return;
@@ -2436,6 +2540,11 @@ export function SuperAgentWorkspace({
     if (game?.multiplayer) return;
     if (game && isExternalEmbedRemixBlocked(game.id)) return;
     if (game && game.source !== 'mine') {
+      // The remix panel's "make it mine" passes the theme and numbers: that copies the template at once.
+      // A plain 做同款 (no overrides) stages the template in the composer, like every other entry.
+      if (!game.external && overrides) {
+        return handleRemixGame(game, overrides);
+      }
       const displayTitle = localizedGameTitle(game, locale);
       setGameTemplateSeed({ id: ++handoffSeqRef.current, game });
       showToast(t('Remix · {title}', { title: displayTitle }), 'info', 'feedback');
@@ -2452,11 +2561,100 @@ export function SuperAgentWorkspace({
         : [...prev, att].slice(0, 30),
     );
     showToast(t('Attached "{title}" to prompt', { title: att.title }), 'info', 'feedback');
-  }, [locale, showToast, t]);
+  }, [handleRemixGame, locale, showToast, t]);
+
+  const externalMirrorGame = useMemo(() => {
+    if (chatId || !requestedMineGame || requestedMineGame.source !== 'mine') return null;
+    const isListedMirror = externalTasks.some(item => item.studio === 'game' && item.projectId === requestedMineGame.id);
+    return isListedMirror || Boolean(requestedMineGame.mcpOrigin) ? requestedMineGame : null;
+  }, [chatId, externalTasks, requestedMineGame]);
+
+  const handleDismissExternalTaskLocal = useCallback(async (studio: 'game', projectId: string) => {
+    try {
+      if (agentTasks) {
+        await agentTasks.dismissExternalTask(studio, projectId);
+      } else {
+        await dismissExternalSuperAgentTask(studio, projectId);
+        setLocalExternalTasks(prev => prev.filter(item => !(item.studio === studio && item.projectId === projectId)));
+      }
+      if (requestedMineGame?.id === projectId) setRequestedMineGame(null);
+      showToast(t('Hidden from Tasks. Still available in Library.'), 'info', 'feedback');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('Could not hide external game'), 'error', 'feedback');
+    }
+  }, [agentTasks, requestedMineGame?.id, showToast, t]);
+
+  const handleTakeOverExternalGame = useCallback(async (game: GameCard) => {
+    if (takingOverExternalGame) return;
+    setTakingOverExternalGame(true);
+    try {
+      // Reuse an existing linked conversation if another tab or earlier click already took over this game.
+      const existing = await listSuperAgentChats(game.id).catch(() => ({ conversations: [], externalTasks: [] }));
+      if (existing.conversations.length > 0) {
+        setRequestedMineGame(null);
+        onChatIdChange(existing.conversations[0].id);
+        return;
+      }
+
+      const displayTitle = localizedGameTitle(game, locale);
+      const artifactPatch = toGameArtifact(game, displayTitle);
+      const res = await createSuperAgentChat({
+        title: displayTitle,
+        intent: 'game',
+        initialArtifact: artifactPatch,
+        externalHandoff: {
+          studio: 'game',
+          projectId: game.id,
+          title: displayTitle,
+          ...(game.mcpOrigin ? { origin: game.mcpOrigin } : {}),
+          handedOffAt: Date.now(),
+        },
+        runtimeId: selection.runtimeId,
+        engine: selection.engine,
+        model: selection.model === 'default' ? undefined : selection.model,
+        permissionMode,
+      });
+      const created = res.conversation;
+      setRequestedMineGame(null);
+      if (!agentTasks) {
+        setLocalExternalTasks(prev => prev.filter(item => !(item.studio === 'game' && item.projectId === game.id)));
+      }
+      applyChatSnapshot(created, true);
+      const gameAttachment = toGameResourceAttachment(game, displayTitle);
+      setAttachments([gameAttachment]);
+      setViewerOpen(true);
+      onChatIdChange(created.id);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('Could not start local thread'), 'error', 'feedback');
+    } finally {
+      setTakingOverExternalGame(false);
+    }
+  }, [
+    agentTasks,
+    applyChatSnapshot,
+    locale,
+    onChatIdChange,
+    permissionMode,
+    selection.engine,
+    selection.model,
+    selection.runtimeId,
+    showToast,
+    t,
+    takingOverExternalGame,
+  ]);
+
+  useEffect(() => {
+    if (chatId || homeVisit) {
+      setRequestedMineGame(null);
+    }
+  }, [chatId, homeVisit]);
 
   useEffect(() => {
     if (!active || !requestedGameId) {
-      if (!requestedGameId) handledRequestedGameRef.current = null;
+      if (!requestedGameId) {
+        handledRequestedGameRef.current = null;
+        setRequestedMineGame(null);
+      }
       return;
     }
     if (handledRequestedGameRef.current === requestedGameId) return;
@@ -2994,14 +3192,29 @@ export function SuperAgentWorkspace({
   const sidebarNode = usesGlobalSidebar ? null : (
     <ConversationSidebar
       conversations={conversations}
+      externalTasks={externalTasks}
       taskResultRead={taskResultRead}
       activeId={chatId}
+      activeExternalGameId={externalMirrorGame?.id ?? null}
       loading={loadingList}
       agentStatus={agentStatus}
       onSelect={id => {
+        setRequestedMineGame(null);
         onChatIdChange(id);
         if (sidebarAsDrawer) setSidebarOpen(false);
       }}
+      onSelectExternalGame={projectId => {
+        if (onOpenGameStudio) {
+          onOpenGameStudio(projectId);
+        } else {
+          void gameApi.catalog().then(res => {
+            const found = res.games?.find(item => item.id === projectId);
+            if (found) void handlePlayGame(found);
+          }).catch(() => {});
+        }
+        if (sidebarAsDrawer) setSidebarOpen(false);
+      }}
+      onDismissExternalTask={handleDismissExternalTaskLocal}
       onPrefetch={handlePrefetchChat}
       onCreate={handleCreateConversation}
       onTogglePin={(id, pinned) => void handleTogglePin(id, pinned)}
@@ -3060,6 +3273,12 @@ export function SuperAgentWorkspace({
             isGameStudioRoute={isGameStudioRoute}
             pricingInWorkspaceHeader={pricingInWorkspaceHeader}
             playingGameId={playingGameId}
+            externalMirrorGame={externalMirrorGame}
+            takingOverExternalGame={takingOverExternalGame}
+            onTakeOverExternalGame={game => void handleTakeOverExternalGame(game)}
+            onOpenExternalMirrorPreview={() => {
+              if (externalMirrorGame) void handlePlayGame(externalMirrorGame);
+            }}
             loading={loadingChat}
             loadFailed={loadFailed}
             sending={sending}
@@ -3090,6 +3309,9 @@ export function SuperAgentWorkspace({
             }}
             onPlayGame={(game, leaderboardOrigin) => void handlePlayGame(game, leaderboardOrigin ? { leaderboardOrigin } : undefined)}
             onDeployGame={game => void handleDeployGame(game)}
+            onRemixGame={handleRemixGame}
+            onSendGamePrompt={handleSendGamePrompt}
+            latestRemixedGame={latestRemixedGame}
             onSurpriseMe={handleSurpriseMe}
             onPreloadGameFeed={() => { ArtifactBrowserPane.preload?.(); }}
             onRetryLoad={() => setChatRetry(value => value + 1)}
@@ -3249,12 +3471,14 @@ export function SuperAgentWorkspace({
               onToggleExpand={() => setViewerExpanded(v => !v)}
               onClosePane={closeViewer}
               onAttachArtifact={handleAttachArtifact}
-              onUseGameInAgent={artifact => void handleUseGameInAgent(artifact)}
+              onUseGameInAgent={(artifact, overrides) => handleUseGameInAgent(artifact, overrides)}
+              onSendGamePrompt={handleSendGamePrompt}
               pendingDeployArtifactId={pendingDeployArtifactId}
               onConsumeDeployRequest={() => setPendingDeployArtifactId(null)}
               pendingCodeFile={pendingCodeFile}
               onConsumePendingCodeFile={() => setPendingCodeFile(null)}
               onOpenAccountSettings={onOpenAccountSettings}
+              onOpenActionCardSettings={handleOpenActionCardSettings}
               onAttachBrowserAnnotation={handleAttachBrowserAnnotation}
               onNotify={(msg, tone) => showToast(msg, tone === 'error' ? 'error' : 'info', 'feedback')}
               onOpenInDesignStudio={onOpenDesignProject}

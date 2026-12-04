@@ -34,6 +34,8 @@ import { Select } from '../components/ui/Select';
 import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
+import { GameRemixChatNote } from './GameRemixChatNote';
+import { getRemixState } from '../motion/game/gameSkins';
 import { DockableModeComposer, type DockableComposerHandle } from './DockableModeComposer';
 import { uploadSuperAgentFile } from './superAgentClient';
 import {
@@ -80,6 +82,7 @@ import { notifyAgentsChanged } from '../motion/useLocalAgents';
 import { AgentLaunchDialog } from '../motion/AgentSettings';
 import { WorkspaceBack } from '../motion/WorkspaceBack';
 import { AgentModelPicker } from './AgentModelPicker';
+import { ExternalHandoffReadyPanel, ExternalMcpHandoffPanel } from './ExternalMcpHandoffPanel';
 import { GameStudioEntry } from './GameStudioEntry';
 import { PricingEntry } from '../motion/PricingEntry';
 import { HostAppHandoff } from './HostAppHandoff';
@@ -325,6 +328,10 @@ export function ConversationStream({
   isGameStudioRoute = false,
   pricingInWorkspaceHeader = false,
   playingGameId = null,
+  externalMirrorGame = null,
+  takingOverExternalGame = false,
+  onTakeOverExternalGame,
+  onOpenExternalMirrorPreview,
   loading,
   loadFailed,
   sending,
@@ -349,6 +356,7 @@ export function ConversationStream({
   onPlayGame,
   onDeployGame,
   onRemixGame,
+  onSendGamePrompt,
   latestRemixedGame = null,
   onSurpriseMe,
   onPreloadGameFeed,
@@ -402,6 +410,10 @@ export function ConversationStream({
   isGameStudioRoute?: boolean;
   pricingInWorkspaceHeader?: boolean;
   playingGameId?: string | null;
+  externalMirrorGame?: GameCard | null;
+  takingOverExternalGame?: boolean;
+  onTakeOverExternalGame?: (game: GameCard) => void;
+  onOpenExternalMirrorPreview?: () => void;
   loading: boolean;
   loadFailed: boolean;
   sending: boolean;
@@ -434,6 +446,8 @@ export function ConversationStream({
   onPlayGame?: (game: GameCard, leaderboardOrigin?: LeaderboardOrigin) => void;
   onDeployGame?: (game: GameCard) => void;
   onRemixGame?: (game: GameCard) => void | Promise<GameCard | null | void>;
+  /** Sends a ready-made edit request about one game, attaching that game whatever the draft holds. */
+  onSendGamePrompt?: (artifact: SuperAgentArtifact, prompt: string) => Promise<boolean>;
   latestRemixedGame?: GameCard | null;
   onSurpriseMe?: () => void;
   onPreloadGameFeed?: () => void;
@@ -500,6 +514,27 @@ export function ConversationStream({
   onOpenMcp: () => void;
   onError: (message: string) => void;
 }) {
+  /** Per conversation: the last game its remix note followed (see the note below the timeline). */
+  const lastNoteGameRef = useRef(new Map<string, string>());
+  /** A share asked for from the remix note while its game was not in the viewer. */
+  const pendingShareRef = useRef<{ chatId: string; artifactId: string; at: number } | null>(null);
+  useEffect(() => {
+    const pending = pendingShareRef.current;
+    if (!pending) return;
+    // Another conversation or another artifact took over, or it never came: drop the request.
+    if (pending.chatId !== chat?.id || Date.now() - pending.at > 5000) { pendingShareRef.current = null; return; }
+    if (activeViewerArtifactId !== pending.artifactId) return;
+    let timer = 0;
+    const tryShare = () => {
+      if (pendingShareRef.current !== pending) return;
+      const trigger = document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger');
+      if (trigger) { pendingShareRef.current = null; trigger.click(); }
+      else if (Date.now() - pending.at < 5000) timer = window.setTimeout(tryShare, 100);
+      else pendingShareRef.current = null;
+    };
+    timer = window.setTimeout(tryShare, 50);
+    return () => window.clearTimeout(timer);
+  }, [activeViewerArtifactId, chat?.id]);
   const { t, locale } = useI18n();
   const [text, setText] = useState('');
   const [segments, setSegments] = useState<SuperAgentPromptSegment[]>([]);
@@ -521,6 +556,14 @@ export function ConversationStream({
   attachmentsRef.current = attachments;
   const prevInlineKeysRef = useRef<Set<string>>(new Set());
   const prevChatIdRef = useRef<string | undefined>(chat?.id);
+  const autoFocusedHandoffRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!active || !chat?.id || !chat.externalHandoff || chat.messages.length > 0) return;
+    setActiveModeId(null);
+    if (autoFocusedHandoffRef.current === chat.id) return;
+    autoFocusedHandoffRef.current = chat.id;
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }, [active, chat?.id, chat?.externalHandoff, chat?.messages.length]);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [headerModelMenuOpen, setHeaderModelMenuOpen] = useState(false);
   const [approvalMenuOpen, setApprovalMenuOpen] = useState(false);
@@ -554,6 +597,7 @@ export function ConversationStream({
   const pendingSampleUploadRef = useRef<Promise<void> | null>(null);
   const submittingRef = useRef(false);
   const activeMode = findSuperAgentMode(activeModeId);
+  const isExternalMirrorView = Boolean(!chat && !pendingSubmission && externalMirrorGame && !loading && !loadFailed);
   const headerPresentation = chat ? superAgentChatPresentation(chat) : {
     intent: activeMode?.id === 'design' && modeOptions.designFormat === 'image'
       ? 'image' as const
@@ -564,7 +608,7 @@ export function ConversationStream({
   };
   const headerIntentMeta = superAgentIntentMeta(headerPresentation.intent, headerPresentation);
   const isGameHeader = headerPresentation.intent === 'game';
-  const showHeaderModelPicker = !isGameHeader;
+  const showHeaderModelPicker = !isGameHeader && !isExternalMirrorView;
   const headerIntentIcon = !isGameHeader && (
     <span
       className="om-sa-stream-title-icon"
@@ -935,6 +979,18 @@ export function ConversationStream({
     }
     followRef.current = true;
   }, [chat?.id]);
+
+  // The remix panel's "make it mine" just made a copy: it replaces a template staged by 做同款, so the next
+  // send edits that copy (with its theme and numbers) instead of starting another remix from the template.
+  const clearedForCopyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!latestRemixedGame || clearedForCopyRef.current === latestRemixedGame.id) return;
+    clearedForCopyRef.current = latestRemixedGame.id;
+    if (!modeOptionsRef.current.gameTemplate) return;
+    setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
+    // Its prefilled "make a game based on …" goes too, unless the player has written their own words.
+    setGameExampleDraft('');
+  }, [latestRemixedGame, setGameExampleDraft]);
 
   const appliedGameTemplateSeedRef = useRef<number | null>(null);
   useEffect(() => {
@@ -1668,7 +1724,7 @@ export function ConversationStream({
                 scenario: project.scenario,
               },
             ].slice(0, 30);
-            scaffoldNote = `An editable Design Studio project is already created and open in the right-hand editor: projectId="${project.id}" (scenario="${project.scenario}", entry="${project.entry}", revision="${project.revision}"). Edit this existing project directly with openmotion_design_edit instead of creating a duplicate project.`;
+            scaffoldNote = `An editable Design Studio project is already created and open in the right-hand editor: projectId="${project.id}" (scenario="${project.scenario}", entry="${project.entry}", revision="${project.revision}"). Edit this existing project directly with opendesign_file_write(action="write", studio="design", projectId="${project.id}") instead of creating a duplicate project.`;
           }
         } catch {
           // Fall back cleanly to Agent tool creation when offline or mocked.
@@ -1725,7 +1781,7 @@ export function ConversationStream({
                       subtitle: 'Motion Studio',
                     },
                   ].slice(0, 30);
-                  scaffoldNote = `An editable Motion Studio project is already created and open in the right-hand editor: projectId="${created.projectId}". Edit this existing project directly with openmotion_edit_project instead of creating a duplicate project.`;
+                  scaffoldNote = `An editable Motion Studio project is already created and open in the right-hand editor: projectId="${created.projectId}". Edit this existing project directly with opendesign_file_write(action="write", studio="motion", projectId="${created.projectId}") instead of creating a duplicate project.`;
                 }
               }
             }
@@ -1845,7 +1901,16 @@ export function ConversationStream({
     }
   };
 
-  const hasModeLanding = Boolean(activeMode && !chat?.messages.length && !pendingSubmission && !loading && !loadFailed);
+  const isExternalHandoffReady = Boolean(chat && !chat.messages.length && !pendingSubmission && chat.externalHandoff && !loading && !loadFailed);
+  const hasModeLanding = Boolean(
+    activeMode
+    && !chat?.messages.length
+    && !pendingSubmission
+    && !loading
+    && !loadFailed
+    && !isExternalMirrorView
+    && !isExternalHandoffReady,
+  );
   const hasGameLanding = activeMode?.id === 'game' && hasModeLanding;
   const hideGameLandingHeader = hasGameLanding && (playingGameId !== null || (sidebarOpen && !chat && !viewerOpen));
   const changeLandingOptions = (patch: Partial<ModeComposerOptions>) => {
@@ -1890,11 +1955,11 @@ export function ConversationStream({
   const artifactCount = chat?.artifacts.length ?? 0;
 
 
-  const gameHeroOnScreen = activeMode?.id === 'game' && !chat?.messages.length && !pendingSubmission;
+  const gameHeroOnScreen = activeMode?.id === 'game' && !chat?.messages.length && !pendingSubmission && !isExternalHandoffReady;
   // Inside a Game Studio conversation the composer stays plain (attach, agent, send): the game's options
   // were picked on the landing page and still travel with each message.
   const gameConversation = activeMode?.id === 'game' && !gameHeroOnScreen;
-  const modeTopBar = activeMode ? (
+  const modeTopBar = activeMode && !isExternalHandoffReady ? (
       <ModeComposerTopBar
         active={active}
         modeId={activeMode.id}
@@ -2168,9 +2233,27 @@ export function ConversationStream({
             };
           })();
           return (
-          <div key={displayChat?.id ?? (activeMode?.id ?? 'welcome')} className="om-sa-stream-transition">
-            {!displayChat?.messages.length ? (
-              activeMode ? (
+          <div key={displayChat?.id ?? (externalMirrorGame ? `external:${externalMirrorGame.id}` : (activeMode?.id ?? 'welcome'))} className="om-sa-stream-transition">
+            {isExternalMirrorView && externalMirrorGame ? (
+              <ExternalMcpHandoffPanel
+                game={externalMirrorGame}
+                viewerOpen={viewerOpen}
+                takingOver={takingOverExternalGame}
+                onTakeOver={game => onTakeOverExternalGame?.(game)}
+                onOpenPreview={() => onOpenExternalMirrorPreview?.()}
+              />
+            ) : !displayChat?.messages.length ? (
+              displayChat?.externalHandoff ? (
+                <ExternalHandoffReadyPanel
+                  handoff={displayChat.externalHandoff}
+                  onPickPrompt={prompt => {
+                    if (sending || scaffoldingGame || submittingRef.current) return;
+                    setText(prompt);
+                    composerRef.current?.setPlainText(prompt);
+                    focusEditor();
+                  }}
+                />
+              ) : activeMode ? (
             <ModeResourceShowcase
               active={active}
               browseGameTemplates={browseGameTemplates}
@@ -2261,6 +2344,52 @@ export function ConversationStream({
             <SuspenseMountSignal onMount={scrollTimelineToBottom} />
           </Suspense>
           )}
+          {(() => {
+            // The note follows the game in the viewer; with none on screen it keeps the last game this
+            // conversation showed, so a hand-off does not vanish when the viewer closes. Its buttons act
+            // on that game, never on whatever else the viewer holds.
+            const gameIdOf = (item?: SuperAgentArtifact) => item?.kind === 'game-project' ? item.projectId || item.id.replace(/^game:/, '') : null;
+            const shown = activeArtifacts?.find(item => item.id === activeViewerArtifactId);
+            const chatKey = displayChat.id;
+            const shownGameId = gameIdOf(shown);
+            if (shownGameId) lastNoteGameRef.current.set(chatKey, shownGameId);
+            // After a reload nothing is remembered yet: take the latest copy among this conversation's own
+            // artifacts that has a hand-off whose request this conversation sent.
+            const restoredGameId = (() => {
+              const edits = getRemixState().agentEdits;
+              const sent = (prompt: string) => displayChat.messages.some(message => message.role === 'user' && message.text === prompt);
+              return (activeArtifacts ?? [])
+                .map(item => gameIdOf(item))
+                .filter((id): id is string => Boolean(id && edits[id] && sent(edits[id].prompt)))
+                .sort((a, b) => edits[b].startedAt - edits[a].startedAt)[0] ?? null;
+            })();
+            const noteGameId = shownGameId ?? lastNoteGameRef.current.get(chatKey) ?? restoredGameId;
+            if (!shownGameId && noteGameId) lastNoteGameRef.current.set(chatKey, noteGameId);
+            const noteArtifact = noteGameId ? activeArtifacts?.find(item => gameIdOf(item) === noteGameId) : undefined;
+            const onScreen = Boolean(shownGameId && shownGameId === noteGameId);
+            return (
+          <GameRemixChatNote
+            gameId={noteGameId}
+            busy={busy || sending}
+            failed={displayChat.state === 'failed' || displayChat.state === 'cancelled'}
+            wasSent={(prompt, since) => displayChat.messages.some(message => message.role === 'user' && message.text === prompt && message.createdAt >= since - 5000)}
+            onSendBindsChat={Boolean(noteArtifact && onSendGamePrompt)}
+            chatId={displayChat.id}
+            wasQueued={prompt => queuedMessages.some(item => item.text === prompt)}
+            onSend={prompt => (noteArtifact && onSendGamePrompt ? onSendGamePrompt(noteArtifact, prompt) : onSend(prompt, { followUpBehavior: 'queue' }))}
+            onShare={onScreen
+              ? () => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger')?.click()
+              : noteArtifact ? () => {
+                // Open the game first; the share panel opens once the viewer shows that very game.
+                pendingShareRef.current = { chatId: displayChat.id, artifactId: noteArtifact.id, at: Date.now() };
+                onOpenArtifactId(noteArtifact.id);
+              } : undefined}
+            onReplay={onScreen
+              ? () => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar [aria-label="' + t('Reload') + '"]')?.click()
+              : noteArtifact ? () => onOpenArtifactId(noteArtifact.id) : undefined}
+          />
+            );
+          })()}
           {signInDialogAgent && (
             <AgentLaunchDialog
               choice={{ agent: signInDialogAgent.id, model: 'default' }}
@@ -2282,7 +2411,7 @@ export function ConversationStream({
         })()}
       </div>
 
-      {!hasModeLanding && <div className="om-sa-composer-placement" ref={mountComposer} />}
+      {!hasModeLanding && !isExternalMirrorView && <div className="om-sa-composer-placement" ref={mountComposer} />}
       {createPortal(<div className="om-sa-composer-wrap">
         {hasPendingApproval && (
           <div className="om-sa-approval-dock" role="region" aria-label={t('Approval needed')}>
