@@ -36,7 +36,7 @@ export const pilotTurnGameTools = [
   pilotTool('opendesign_project_write', 'Update game metadata or its status.', [
     'status', 'title', 'genre', 'style', 'setting', 'orientation', 'playableAd', 'params',
   ], { action: ['update_meta', 'set_status'] }),
-  pilotTool('opendesign_studio_action', 'Capture a game cover or inspect and adjust tuning with params.subAction (get, apply_draft, propose_presets, commit or reset).', ['params'], { action: ['capture_cover', 'tune'] }),
+  pilotTool('opendesign_studio_action', 'Capture a game cover or inspect and adjust tuning. Use customize with params.subAction=get or save to edit an owned remix. Save takes customization and shelfRevision.', ['params'], { action: ['capture_cover', 'tune', 'customize'] }),
   pilotTool('opendesign_publish', 'Publish the current game to its workspace market when requested.', [], { target: ['local_market'], action: ['publish'] }),
 ];
 const toolsByName = new Map(pilotTurnGameTools.map(tool => [tool.name, tool]));

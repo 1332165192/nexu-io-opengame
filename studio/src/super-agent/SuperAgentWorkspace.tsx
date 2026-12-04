@@ -54,7 +54,7 @@ import {
 } from '../motion/game/externalPlayableGames';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
-import { ORIGINAL_SKIN_ID, claimAgentEdit, clearAgentEdit, getRemixState, recordGameCopy } from '../motion/game/gameSkins';
+import { ORIGINAL_SKIN_ID, buildRemixCustomization, claimAgentEdit, clearAgentEdit, flushPendingRemixSaves, getRemixState, hydrateGameCopyFromServer, readRemixSpec, recordGameCopy } from '../motion/game/gameSkins';
 import type { GameRemixOverrides } from './GameRemixHost';
 import { reportGameAction, reportGameClick, reportGameCreate, type LeaderboardOrigin } from '../motion/game/gameTracking';
 import { GameBuildWaitBanner, notifyBuildFinishedInBackground } from './GameBuildWait';
@@ -2513,11 +2513,17 @@ export function SuperAgentWorkspace({
       if (trialRemix.current?.game.id !== game.id || trialRemix.current.game.templatePublicationId !== game.templatePublicationId) {
         trialRemix.current = gameRemixIntent(game);
       }
-      const created = await trialRemix.current.copy({ ready: true, ...(overrides ? { customization: overrides } : {}) });
+      const selection = getRemixState().selections[game.id];
+      const template = readRemixSpec(game);
+      const customization = overrides ?? (selection && template ? buildRemixCustomization(template, selection) : undefined);
+      const created = await trialRemix.current.copy({ ready: true, ...(customization ? { customization } : {}) });
       trialRemix.current = null;
       if (!getCachedCloudDisklessMode()) {
-        const hero = overrides ? getRemixState().selections[game.id]?.hero : undefined;
-        recordGameCopy(created.game.id, { templateId: game.id, skinId: overrides?.skinId ?? ORIGINAL_SKIN_ID, params: overrides?.params ?? {}, ...(hero ? { hero } : {}) });
+        if (created.game.remixState) hydrateGameCopyFromServer(created.game);
+        else recordGameCopy(created.game.id, {
+          templateId: game.id, skinId: customization?.themeId ?? customization?.skinId ?? ORIGINAL_SKIN_ID,
+          params: customization?.params ?? {}, ...(customization?.hero ? { hero: customization.hero } : {}),
+        });
       }
       reportGameCreate('remix', { game: created.game, handoff: 'super_agent' }, { source: game });
       const previousCopyId = remixedCopyIdRef.current;
@@ -2544,13 +2550,25 @@ export function SuperAgentWorkspace({
   }, [handlePlayGame, locale, showToast, t, updateGameRecord]);
 
   // A ready-made edit request about one game: that game is attached whatever the draft currently holds.
-  const handleSendGamePrompt = (artifact: SuperAgentArtifact, prompt: string) => {
+  const handleSendGamePrompt = async (artifact: SuperAgentArtifact, prompt: string) => {
     const id = artifact.projectId || artifact.id.replace(/^game:/, '');
     const game = playedGamesRef.current.get(id) ?? null;
     const att = game ? toGameResourceAttachment(game, localizedGameTitle(game, locale)) : artifactToResourceAttachment(artifact);
     // A hand-off of this copy belongs to the conversation the request goes to; if it is never sent, it is cleared.
     const handOff = getRemixState().agentEdits[id];
     const ownsHandOff = Boolean(handOff && !handOff.finishedAt && !handOff.chatId);
+    if (ownsHandOff) {
+      const sourceChat = routedChatIdRef.current;
+      try {
+        await flushPendingRemixSaves(id);
+        if (getRemixState().agentEdits[id] !== handOff || routedChatIdRef.current !== sourceChat) return false;
+      } catch (error) {
+        if (getRemixState().agentEdits[id] !== handOff) return false;
+        clearAgentEdit(id);
+        showToast(error instanceof Error ? error.message : t('Could not save the project'), 'error', 'feedback');
+        return false;
+      }
+    }
     return handleSend(prompt, {
       ...(att ? { overrideAttachments: [att], keepDraftAttachments: true } : {}),
       followUpBehavior: 'queue',

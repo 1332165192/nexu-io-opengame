@@ -12,6 +12,7 @@
  *    (miniprogram-ci `ci.upload`, `cli upload`, tt-minigame-ide-cli `tmg upload`);
  *  - itch.io `butler push`, Telegram bot creation, review-status callbacks.
  */
+import { hasUnsavedRemixChanges, remixEditRevision, resolveRemixOutputRevision } from '../../motion/game/remixSaveQueue';
 import { webPublishClient, webPublishErrorKind } from '../../components/webPublishClient';
 
 export interface GamePublishLinkTarget {
@@ -33,9 +34,12 @@ export async function publishGameLink(
   target: GamePublishLinkTarget,
   deployMode: 'publish' | 'resume' = 'publish',
 ): Promise<{ url: string; updated: boolean }> {
+  const revision = hasUnsavedRemixChanges(target.targetId)
+    ? await resolveRemixOutputRevision(target.targetId, target.revision)
+    : remixEditRevision(target.targetId, target.revision);
   const published = await webPublishClient.publish('game', target.targetId, {
     filePath: target.filePath,
-    ...(target.revision ? { revision: target.revision } : {}),
+    ...(revision ? { revision } : {}),
     embedUrl: target.embedUrl,
     deployMode,
     name: target.title,

@@ -13,15 +13,24 @@ const gameOptions = {
 };
 const brief = object({ ...gameOptions, prompt: { type:'string',minLength:1,maxLength:20000 }, multiplayer: { type:'boolean', description:'Optional compatibility field. Must be false; all new games are single-player.' }, playableAd:{ type:'boolean', description:'Portrait single-player only: enable only when the user wants a short buy-side playable ad creative (30–60s slice, instant play, hand tutorial, no save storage, store CTA end card)—not for full commercial mini-games with saves or in-game ad slots.' } },['prompt']);
 const keyedBrief = object({ ...brief.properties, requestId }, ['prompt', 'requestId']);
+export const gameCustomizationSchema = object({
+  skinId: { type: 'string', maxLength: 80 },
+  params: { type: 'object', additionalProperties: { type: 'number' } },
+  images: { type: 'object', additionalProperties: { type: 'string' } },
+  themeId: { type: 'string', maxLength: 80 },
+  hero: { type: 'string' },
+  agentHero: { type: 'boolean' },
+}, []);
+export const gameCustomizeFields = {
+  subAction: { enum: ['get', 'save'] },
+  customization: gameCustomizationSchema,
+  shelfRevision: { type: 'string', minLength: 1, maxLength: 200 },
+};
 const gameRemixInput = object({
   ...gameOptions,
   action: { type: 'string', enum: ['remix'] },
   cleanScaffold: { type: 'boolean', description: 'Create a separate editable starter for an original remake of the selected template.' },
-  customization: object({
-    skinId: { type: 'string', maxLength: 80 },
-    params: { type: 'object', additionalProperties: { type: 'number' } },
-    images: { type: 'object', additionalProperties: { type: 'string' } },
-  }, []),
+  customization: gameCustomizationSchema,
   templateId: { ...id, description: 'The selected template card’s id.' },
   templatePublicationId: { type: 'string', pattern: '^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$', description: 'Copy templatePublicationId from that card.' },
   requestId,
@@ -73,6 +82,10 @@ export const communityGameTool = { name:'openmotion_game_community', title:'Open
     inputSchema:object({ ...communityFeedFilterProperties, id:{ type:'string', pattern:'^[a-z0-9]+(?:-[a-z0-9]+)*$', maxLength:64, description:'Return this one post; other filters are ignored.' },
       query:{ type:'string', maxLength:200 }, limit:{ type:'integer', minimum:1, maximum:50, description:'Default 10 posts, 8 hot posts or 6 hot topics.' }, offset:{ type:'integer', minimum:0, description:'view="posts" only; continue with the returned nextOffset.' } },[]), annotations:reads };
 
+export const gameCustomizeTool = { name: 'openmotion_game_customize', title: 'OpenMotion · Edit Remix Settings',
+    description: 'Read or replace the selection on an owned game copy. For save, supply the full customization and the shelfRevision returned by get for hosted games.',
+    inputSchema: object({ id, ...gameCustomizeFields }, ['id', 'subAction']), annotations: writes };
+
 export const gameTools = [
   { name:'openmotion_game_create',title:'OpenMotion · Create Game', description:'Create an owned single-player web game from a prompt in the connected local workspace. Supply an optional requestId to retry the same brief. For a remix, supply action=remix, templateId, templatePublicationId from the selected card, and a stable requestId. Returns GameCreated and a complete Agent brief. Follow openmotion://workflow/game/start. This does not run an Agent or publish.', inputSchema:gameCreateInput,annotations:writes },
   { name:'openmotion_game_get',title:'OpenMotion · Get Game',description:'Read a GameCard and its file inventory by id, or omit id (or pass a generic placeholder like "project", "game", or "template") to list available games and templates in this workspace. For a versioned template, pass its id and templatePublicationId to openmotion_game_create(action=remix). External community games are read-only.',inputSchema:object({id},[]),annotations:reads },
@@ -99,6 +112,7 @@ export const gameTools = [
       note:{type:'string',maxLength:240,description:'Short human-facing explanation of the feel change.'},
     },['id','action']),
     annotations:writes },
+  gameCustomizeTool,
   communityGameTool,
   wechatGameTool,
 ];
@@ -240,6 +254,7 @@ export function normalizePlaytestScripts(rawScripts: unknown, singleClient: bool
 
 /** MCP discovery describes the most permissive action; authorization uses the actual action. */
 export function gameToolAnnotations(name: string, args: unknown) {
+  if (name === 'openmotion_game_customize') return (args as { subAction?: unknown } | null)?.subAction === 'get' ? reads : writes;
   if (name === 'openmotion_game_tune') {
     const action = (args as { action?: unknown } | null)?.action;
     return action === 'get' ? reads : writes;

@@ -5287,6 +5287,8 @@ export function ArtifactBrowserPane({
             isTrial={isGameTrial}
             previewing={isGameTrial || viewMode === 'preview'}
             annotating={supportsAnnotate && annotateActive}
+            gameMeta={gameSnapshot}
+            onNotify={onNotify}
             templateGame={isGameTrial ? trialCard ?? undefined : undefined}
             templateCatalog={bundledGames}
             orientation={gameMeta?.orientation ?? bundledMatch?.orientation}

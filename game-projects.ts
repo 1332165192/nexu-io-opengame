@@ -1,6 +1,8 @@
-import { applyRemixSelection, remixSelectionInput } from './gateway/game-remix-selection.ts';
+import { applyRemixSelection, obsoleteRemixAssetPaths, readLegacyRemixState, remixSelectionInput } from './gateway/game-remix-selection.ts';
+import { normalizePersistedRemixState } from './shared/game-remix-inject.ts';
 import { isGameTuningFilePath } from './shared/game-tuning.ts';
 import { GameTuningError, gameTuningStoreFor } from './gateway/game-tuning.ts';
+import { shelfRemixState, SHELF_REMIX_STATE_PATH } from './gateway/cloud/shelf/game-remix.ts';
 import { shelfGameTuning } from './gateway/cloud/shelf/game-tuning.ts';
 /** Shared Game Studio service. HTTP and MCP operate on the same projects. */
 import { gzip, inflateSync } from 'node:zlib';
@@ -2979,9 +2981,12 @@ export class GameProjects {
       if (copySource && copySource.projectId !== projectId) throw new GameError('Remix source identity changed', 409);
       if (projectId) {
         const snapshot = copySource ?? await this.listShelfFiles(projectId);
+        let stateFile: Buffer | undefined, entry: Buffer | undefined;
         for (const file of snapshot.files) {
           if (!copyFromSource(file.path)) continue;
           const bytes = await this.readShelfEntry(projectId, snapshot.revision, file);
+          if (file.path === SHELF_REMIX_STATE_PATH) stateFile = bytes;
+          if (file.path === 'index.html') entry = bytes;
           if (shelfFiles) shelfFiles.set(file.path, bytes);
           else {
             const dest = path.join(target, file.path);
@@ -2989,6 +2994,10 @@ export class GameProjects {
             await writeFile(dest, bytes);
           }
         }
+        // The creation receipt predates later edits to this source copy; clone its pinned files and settings together.
+        originalMeta.remixState = stateFile ? normalizePersistedRemixState(JSON.parse(stateFile.toString())) ?? undefined
+          : readLegacyRemixState(entry?.toString() ?? '', originalMeta.remix);
+        original.remixState = originalMeta.remixState;
       } else {
         for (const file of await inventory(filesDir)) {
           if (isPublishRecord(file.path) || !copyFromSource(file.path)) continue;
@@ -3056,6 +3065,7 @@ export class GameProjects {
     if (overrides.cleanScaffold) {
       game.remixOf = null;
       delete game.templateBrief;
+      delete game.remixState;
     }
     if (copySource) game.title = copySource.title;
     if (pin && !overrides.cleanScaffold) {
@@ -3063,8 +3073,8 @@ export class GameProjects {
       const { genre, style, setting, orientation, playableAd } = originalMeta;
       game.templateBrief = { genre, style, setting, orientation, playableAd };
     }
-    if (!overrides.cleanScaffold) {
-      await applyRemixSelection(originalMeta.remix, overrides.customization ?? overrides, {
+    if (!overrides.cleanScaffold && (overrides.customization || overrides.skinId || overrides.params)) {
+      game.remixState = await applyRemixSelection(originalMeta.remix, overrides.customization ?? overrides, {
         async read(name) {
           if (!shelfFiles) return readFile(await safeFile(target, name));
           const bytes = shelfFiles.get(name);
@@ -3074,12 +3084,21 @@ export class GameProjects {
         async write(name, bytes) {
           if (shelfFiles) shelfFiles.set(name, bytes);
           else {
-            const file = path.join(target, name);
+            const file = await safeFile(target, name, true);
             await mkdir(path.dirname(file), { recursive: true });
             await writeFile(file, bytes);
           }
         },
-      });
+        async remove(name) {
+          if (shelfFiles) shelfFiles.delete(name);
+          else await rm(await safeFile(target, name, true), { force: true });
+        },
+      }, originalMeta.remixState);
+      if (shelfFiles) shelfFiles.set(SHELF_REMIX_STATE_PATH, Buffer.from(JSON.stringify(game.remixState ?? null)));
+      for (const rel of obsoleteRemixAssetPaths(originalMeta.remixState, game.remixState)) {
+        if (shelfFiles) shelfFiles.delete(rel);
+        else await rm(await safeFile(target, rel, true), { force: true });
+      }
     }
     game.playUrl = `/api/games/${newId}/play/index.html`;
     if (shelfFiles && shelfRequestId) {
@@ -3229,6 +3248,29 @@ export class GameProjects {
     const projectId = location.source === 'mine' ? await this.getShelfBinding(location.resolvedId) : undefined;
     return projectId ? (await this.listShelfFiles(projectId)).files : inventory(dir);
   }
+  async getRemixState(id: string): Promise<GameCard> {
+    const card = await this.cardWithViewer(await this.locateCard(id, true));
+    if (!card.shelfProjectId) {
+      if (!card.remixState && card.remix && card.remixOf) {
+        const { content } = await this.read(id, 'index.html');
+        card.remixState = readLegacyRemixState(content, card.remix);
+      }
+      return card;
+    }
+    if (!this.shelfClient) throw new GameError('Shelf remix editing is unavailable', 503);
+    return shelfRemixState(this.shelfClient, card.shelfProjectId, card).catch(error => { throw shelfError(error); });
+  }
+
+  async updateRemixState(id: string, raw: unknown, expectedRevision?: string): Promise<GameCard> {
+    const card = await this.cardWithViewer(await this.locateCard(id, true));
+    if (!card.shelfProjectId) return this.updateLocalRemixState(card.id, raw);
+    if (!card.remix) throw new GameError('This game does not declare remix settings');
+    if (typeof expectedRevision !== 'string' || !expectedRevision) throw new GameError('A Shelf revision is required');
+    if (!this.shelfClient) throw new GameError('Shelf remix editing is unavailable', 503);
+    const customization = remixSelectionInput(raw);
+    return shelfRemixState(this.shelfClient, card.shelfProjectId, card, { customization, expectedRevision }).catch(error => { throw shelfError(error); });
+  }
+
   async tuning(id: string, revision?: string) {
     const location = await this.locateCard(id);
     const projectId = location.source === 'mine' ? await this.getShelfBinding(location.resolvedId) : undefined;
@@ -3603,6 +3645,33 @@ server.listen(port, '127.0.0.1', () => {
       return this.writeSourceFiles(id, dir, files, undefined, options);
     });
   }
+  async updateLocalRemixState(id: string, raw: unknown): Promise<GameCard> {
+    return this.mutate(async () => {
+      const { dir } = await this.locate(id, true);
+      await this.assertLocalSourceWritable(id);
+      const stored = await jsonFile<StoredGame>(await safeFile(dir, 'game.json'));
+      if (!stored.remix) throw new GameError('This game does not declare remix settings');
+      const puts = new Map<string, Buffer>();
+      const deleted = new Set<string>();
+      const previous = stored.remixState;
+      stored.remixState = await applyRemixSelection(stored.remix, remixSelectionInput(raw), {
+        read: async name => puts.get(name) ?? readFile(await safeFile(dir, name)),
+        write: async (name, bytes) => { puts.set(name, bytes); },
+        remove: async name => { deleted.add(name); },
+      }, previous);
+      const targets = await Promise.all([...puts].map(async ([name, content]) => {
+        const file = await safeFile(dir, name, true);
+        return { file, content, previous: Boolean(await lstat(file).catch(() => null)) };
+      }));
+      const removals = [];
+      for (const rel of [...deleted, ...obsoleteRemixAssetPaths(previous, stored.remixState)]) {
+        const full = await safeFile(dir, rel, true);
+        if (await lstat(full).catch(() => null)) removals.push({ rel, full });
+      }
+      stored.updatedAt = new Date().toISOString();
+      return this.commitSourceChanges(id, dir, stored, targets, removals, () => this.get(id));
+    });
+  }
   private async assertLocalSourceWritable(id: string) {
     if (await this.getShelfBinding(id)) throw new GameError('Edit this game through its Shelf project', 409);
   }
@@ -3723,9 +3792,19 @@ server.listen(port, '127.0.0.1', () => {
     if (title === undefined && modifiesPlayableSource) {
       delete stored.pristineTemplateCopy;
       delete stored.editableKind;
-      if (replaceAll) delete stored.kit;
+      if (replaceAll) {
+        delete stored.kit;
+        delete stored.remixState;
+      }
       if (stored.status === 'published' || stored.status === 'ready') stored.status = 'building';
     }
+    return this.commitSourceChanges(id, dir, stored, targets, removals, () => this.detail(id));
+  }
+  private async commitSourceChanges<T>(
+    id: string, dir: string, stored: StoredGame,
+    targets: Array<{ file: string; content: string | Buffer; previous: boolean }>,
+    removals: Array<{ rel: string; full: string }>, result: () => Promise<T>,
+  ): Promise<T> {
     const staging = await mkdtemp(path.join(dir, '.write-')), committed: number[] = [], movedRemovals: number[] = [], directories: string[] = [];
     let keepRecovery = false, metadataAttempted = false;
     try {
@@ -3752,7 +3831,7 @@ server.listen(port, '127.0.0.1', () => {
       // Metadata is the final commit step; a failure restores the entire source batch.
       metadataAttempted = true;
       await this.save(id, stored);
-      return await this.detail(id);
+      return await result();
     } catch (error) {
       const failures: unknown[] = [];
       if (metadataAttempted) try { await rename(path.join(staging, 'metadata'), path.join(dir, 'game.json')); } catch (failure) { failures.push(failure); }
@@ -5247,6 +5326,10 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
         ...(args.deletePaths !== undefined ? { deletePaths: args.deletePaths } : {}),
         ...(args.replaceAll !== undefined ? { replaceAll: args.replaceAll } : {}),
       });
+    case 'customize':
+      if (args.subAction === 'get') return service.getRemixState(args.id);
+      if (args.subAction === 'save') return service.updateRemixState(args.id, args.customization, args.shelfRevision);
+      throw new GameError('Unknown game customization action');
     case 'capture_cover': return service.captureCover(args.id,args);
     case 'trailer': if(args.action==='start')return service.startTrailer(args.id,{mode:args.mode});if(args.action==='status')return service.trailer(args.id);throw new GameError('Trailer action must be start or status');
     case 'simulate': return service.simulate(args.id,args);
@@ -5362,6 +5445,13 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
     }
     const [id, action, ...rest] = parts;
     const selectedPin = url.searchParams.get('templatePublicationId') ?? undefined;
+    if (action === 'remix-state' && !rest.length) {
+      if (req.method === 'GET') return json(200, await service.getRemixState(id));
+      if (req.method === 'POST') {
+        const body = await input(req, LIMIT);
+        return json(200, await service.updateRemixState(id, body?.customization, body?.expectedRevision));
+      }
+    }
     if (action === 'card' && !rest.length && req.method === 'GET') return json(200, await service.get(id, selectedPin));
     if (action === 'preview-url' && !rest.length && req.method === 'GET') {
       const localPreviewUrl = options.localPreviewUrl;

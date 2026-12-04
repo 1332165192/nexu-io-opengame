@@ -9,6 +9,7 @@
 import { useSyncExternalStore } from 'react';
 import type { AccountSummary } from '../../../../shared/provider-directory';
 import { buildHostedChannelPackage, buildPlatformPackage, buildPlayablePackage, buildTaptapPackage, gamePackageFetch, formatBytes, gameSlug, taptapFolderName, type GamePackageResult, type GamePackageTarget } from './gamePackage';
+import { getCopySyncedVersion, hasUnsavedRemixChanges, remixEditRevision, resolveRemixOutputRevision } from '../../motion/game/remixSaveQueue';
 import { buildTaptapStoreArt } from './taptapStoreArt';
 import { webPublishErrorKind } from '../../components/webPublishClient';
 import { gamePlayUrl, gamePublishPath, selectedGameRevision, taptapPublishInstructions } from '../../../../shared/taptap-publish';
@@ -41,6 +42,7 @@ export interface GamePublishPackageState {
   state: 'building' | 'adapting' | 'ready' | 'failed';
   target: GamePackageTarget;
   result?: GamePackageResult;
+  remixVersion?: string;
   error?: string;
   /** True once silent background Agent adaptation has run for this build attempt. */
   autoFixAttempted?: boolean;
@@ -606,10 +608,22 @@ export const gamePublishActions = {
       ...(changed ? { package: undefined, maxStepIndex: Math.min(session.maxStepIndex, session.stepIndex) } : {}),
     });
   },
-  startHostedTaptapAgent(artifactId: string) {
+  async startHostedTaptapAgent(artifactId: string) {
     const session = sessions.get(artifactId);
     if (!session) return;
-    const { gameId, gameTitle, revision, orientation, chatId } = session;
+    const { gameId, gameTitle, orientation, chatId } = session;
+    const run = platformRuns.get(artifactId);
+    let revision: string | undefined;
+    try {
+      revision = hasUnsavedRemixChanges(gameId) ? await resolveRemixOutputRevision(gameId, session.revision)
+        : remixEditRevision(gameId, session.revision);
+    } catch (error) {
+      if (platformRuns.get(artifactId) === run) update(artifactId, {
+        package: { state: 'failed', target: 'taptap', error: error instanceof Error ? error.message : String(error) },
+      });
+      return;
+    }
+    if (platformRuns.get(artifactId) !== run) return;
     const preview = gamePlayUrl(gameId, session.artifact?.url);
     let artifactUrl = gamePublishPath(gameId, 'play/index.html', revision);
     if (preview && !preview.pathname.includes('/~t/') && !preview.searchParams.has('gpt')) {
@@ -748,11 +762,14 @@ export const gamePublishActions = {
     };
 
     try {
-      const fetchFiles = gamePackageFetch(session.gameId, session.revision);
+      const revision = await resolveRemixOutputRevision(session.gameId, session.revision);
+      if (!isCurrent()) return;
+      const remixVersion = getCopySyncedVersion(session.gameId);
+      const fetchFiles = gamePackageFetch(session.gameId, revision);
       let result: GamePackageResult;
       if (getCachedCloudDisklessMode() && ['playable', 'douyin'].includes(target)) {
         const params = new URLSearchParams({ format: target === 'douyin' ? 'douyin_minigame' : target });
-        if (session.revision) params.set('revision', session.revision);
+        if (revision) params.set('revision', revision);
         if (session.orientation) params.set('orientation', session.orientation);
         if (target === 'playable') {
           const network = playableNetwork(session.network ?? session.picked);
@@ -763,7 +780,7 @@ export const gamePublishActions = {
         }
         result = await buildHostedChannelPackage(session.gameId, params);
       } else if (manualTarget === 'taptap') {
-        result = await buildTaptapPackage(session.gameId, slug, session.revision);
+        result = await buildTaptapPackage(session.gameId, slug, revision);
       } else if (target === 'playable') {
         result = await buildPlayablePackage(session.gameId, {
           networkName: session.picked ?? '', slug,
@@ -774,7 +791,7 @@ export const gamePublishActions = {
       } else if (target === 'taptap-store') {
         result = await buildTaptapStoreArt({
           gameId: session.gameId, gameTitle: session.gameTitle, orientation: session.orientation,
-          locale: readLocale(), slug, revision: session.revision, coverPath: session.coverPath,
+          locale: readLocale(), slug, revision, coverPath: session.coverPath,
           fromInventory: Boolean(manualTarget),
         });
       } else {
@@ -788,12 +805,12 @@ export const gamePublishActions = {
           return check.fix ? `${detail} (${say(check.fix, check.fixVars)})` : detail;
         });
         await runAutoAdapt(failureItems, {
-          package: { state: 'ready', target, result, autoFixAttempted: true },
+          package: { state: 'ready', target, result, remixVersion, autoFixAttempted: true },
           status: { tone: 'error', key: '{count} check(s) failed', vars: { count: failedChecks.length } },
         });
         return;
       }
-      update(artifactId, { package: { state: 'ready', target, result, autoFixAttempted: !allowAutoFix }, status: WAITING });
+      update(artifactId, { package: { state: 'ready', target, result, remixVersion, autoFixAttempted: !allowAutoFix }, status: WAITING });
       return result;
     } catch (error) {
       if (!isCurrent()) return;
@@ -803,6 +820,22 @@ export const gamePublishActions = {
         status: { tone: 'error', key: 'Could not build the package' },
       });
     }
+  },
+  async packageForDownload(artifactId: string): Promise<GamePackageResult | undefined> {
+    const session = sessions.get(artifactId);
+    const pkg = session?.package;
+    if (!session || pkg?.state !== 'ready') return;
+    try {
+      await resolveRemixOutputRevision(session.gameId, session.revision);
+    } catch (error) {
+      if (sessions.get(artifactId)?.package === pkg) update(artifactId, {
+        package: { state: 'failed', target: pkg.target, error: error instanceof Error ? error.message : String(error) },
+      });
+      return;
+    }
+    if (sessions.get(artifactId)?.package !== pkg) return;
+    if (pkg.remixVersion === getCopySyncedVersion(session.gameId)) return pkg.result;
+    return gamePublishActions.buildPackage(artifactId);
   },
   /** Navigates to any unlocked step (preserving progress, inputs, and clean built packages). */
   editStep(artifactId: string, stepIndex: number) {

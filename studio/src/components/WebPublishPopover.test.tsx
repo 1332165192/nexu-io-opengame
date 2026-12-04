@@ -17,6 +17,8 @@ vi.mock('../motion/reporting', async importOriginal => {
 
 import { I18nProvider } from '../i18n/I18n';
 import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { bundledGames, gameApi } from '../motion/game/gameCatalog';
+import { persistGameCopy, resetGameSkinsForTest } from '../motion/game/gameSkins';
 import { publishAccountAttribution } from '../motion/pageTracking';
 import { buildShareOnXUrl, WebPublishPopover } from './WebPublishPopover';
 
@@ -56,6 +58,7 @@ afterEach(async () => {
   }
   container?.remove();
   container = null;
+  resetGameSkinsForTest();
   setCachedCloudDisklessMode(null);
   vi.restoreAllMocks();
 });
@@ -496,6 +499,36 @@ it('publishes with the hosted web session and refreshes an outdated game without
   await flushUi();
   expect(document.body.textContent).toContain('Up to date');
   expect(methods).toEqual(['GET', 'POST']);
+});
+
+it.each([true, false])('waits for the last edit before updating the live link (save succeeds: %s)', async succeeds => {
+  setCachedCloudDisklessMode(true);
+  const game = { ...bundledGames[0], id: 'my-copy', shelfProjectId: 'shelf-copy', shelfRevision: 'r1' };
+  const published: string[] = [];
+  const publication = { status: 'published', url: 'https://preview.test/game/copy', sourceRevision: 'r0' };
+  vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'POST') published.push(JSON.parse(String(init.body)).revision);
+    return jsonResponse(init?.method === 'POST' ? { publication, deployment: publication, url: publication.url }
+      : { active: publication, accountSignedIn: true, publications: [publication], freshness: 'outdated' });
+  }));
+  await act(async () => root!.render(
+    <I18nProvider initialLocale="en"><WebPublishPopover targetKind="game" targetId={game.id} revision="r1" autoOpen /></I18nProvider>,
+  ));
+  await flushUi();
+  const deferred = Promise.withResolvers<typeof game>();
+  vi.spyOn(gameApi, 'saveRemixState').mockImplementation(() => deferred.promise);
+  const saving = persistGameCopy(game, { params: { time: 90 } }).catch(() => {});
+  const update = [...document.body.querySelectorAll('button')].find(button => button.textContent?.includes('Update live link'));
+  await act(async () => update!.click());
+  expect(published).toEqual([]);
+  await act(async () => {
+    if (succeeds) deferred.resolve({ ...game, shelfRevision: 'r2' });
+    else deferred.reject(new Error('Save conflict'));
+    await saving;
+  });
+  await flushUi();
+  expect(published).toEqual(succeeds ? ['r2'] : []);
+  if (!succeeds) expect(document.body.textContent).toContain('Save conflict');
 });
 
 it('does not claim clipboard success when async post-publish copy is rejected, shows confirmation state with manual copy and Share on X, and reports real copy outcome', async () => {

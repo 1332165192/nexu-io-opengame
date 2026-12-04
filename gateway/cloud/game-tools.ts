@@ -32,6 +32,7 @@ export const CLOUD_GAME_TOOL_NAMES = [
   'openmotion_game_get',
   'openmotion_game_read_file',
   'openmotion_game_tune',
+  'openmotion_game_customize',
   'openmotion_game_validate',
   'openmotion_game_compliance_audit',
   'openmotion_game_simulate',
@@ -282,6 +283,17 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
       const revision = call.revision;
       const projectId = await pinRevision(games, gameId, revision);
       const location: GameFileLocation = { id: gameId, workspaceId: owner.workspaceId, ownerUserId: owner.userId, shelfProjectId: projectId };
+      if (tool === 'customize') {
+        if (call.args.subAction === 'get') {
+          const card = await games.getRemixState(gameId);
+          if (card.shelfRevision !== revision) throw fail('The game has changed since this turn committed.', 409, 'revision_conflict');
+          return card;
+        }
+        if (call.args.subAction !== 'save' || call.args.shelfRevision !== revision) {
+          throw fail('Save requires the current Shelf revision.', 409, 'revision_conflict');
+        }
+        return games.updateRemixState(gameId, call.args.customization, revision);
+      }
       if (tool === 'tune') {
         const tuning = await shelfGameTuning(games, shelf!, projectId, revision);
         if (call.args.action === 'commit' && !call.args.patch) throw fail('Supply the tuning patch to commit', 400, 'invalid_patch');

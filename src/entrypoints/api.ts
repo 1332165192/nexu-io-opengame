@@ -142,7 +142,7 @@ import { WechatCredentialCipher } from '../services/wechat-credentials.ts';
 import { WechatCloudPublishService } from '../services/wechat-cloud-publish.ts';
 import { WechatPublishStore } from '../services/wechat-publish-store.ts';
 import { wechatPublishRoutes } from '../routes/games/wechat-publish.ts';
-import { pgGamePublications } from '../services/game-publication-store.ts';
+import { pgGamePublications, type GamePublicationStore } from '../services/game-publication-store.ts';
 import { fleetRetireWorkspace } from '../../gateway/cloud/shelf/retire.ts';
 import { publicGameRoutes, gamePublicationRoutes, gameRequestContext } from '../routes/games/publication.ts';
 import {
@@ -437,6 +437,7 @@ export type ApiEventBusPort = StudioEventBusPort &
 
 /** Shape of `gateway/cloud-bridge.ts`; declared here so the strict cloud type check never loads it. */
 interface CloudBridge {
+  customizeGame(owner: CloudDataOwner, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
   handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
@@ -565,6 +566,7 @@ export interface CreateApiAppDeps {
   readonly gameInteractionStore?: GameInteractionStore;
   readonly gameContentSources?: readonly GamePlayContentSource[];
   readonly wechatCiRunner?: import('../services/wechat-ci-runner.ts').WechatCiRunner;
+  readonly gamePublicationStore?: GamePublicationStore;
   readonly gameProjectReadPort?: GameProjectReadPort;
   readonly gameShareSnapshotPort?: GameShareSnapshotPort;
   readonly gameSearchTemplateCatalog?: GameTemplateCatalogPort;
@@ -2464,15 +2466,15 @@ export function createApiApp(deps: CreateApiAppDeps): {
     : null;
   const shareOrigin = new URL(config.WEB_PUBLISH_PUBLIC_ORIGIN ?? config.APP_GAME_PREVIEW_ORIGIN ?? config.PREVIEW_PUBLIC_ORIGIN ?? config.APP_PUBLIC_ORIGIN);
   const publication = bundleFiles && shelfGames ? new GameWebPublishService({
-    projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: pgGamePublications(db),
+    projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: deps.gamePublicationStore ?? pgGamePublications(db),
     origin: shareOrigin.origin, retire: fleetRetireWorkspace(),
   }) : undefined;
   const wechatPublish = bundleFiles && shelfGames ? new WechatCloudPublishService({
     projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: new WechatPublishStore(db),
     runner: deps.wechatCiRunner, cipher: new WechatCredentialCipher(config), egressIp: config.WECHAT_EGRESS_IP,
   }) : undefined;
-  const mcpCapabilities = wechatPublish
-    ? { ...cloudPhase1McpCapabilities, tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, true).map(tool => tool.name) }
+  const mcpCapabilities = wechatPublish || isCloudBridgeEnabled(config)
+    ? { ...cloudPhase1McpCapabilities, tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, Boolean(wechatPublish), isCloudBridgeEnabled(config)).map(tool => tool.name) }
     : cloudPhase1McpCapabilities;
   const mcpDispatcher = new McpToolDispatcher(
     config,
@@ -2496,10 +2498,13 @@ export function createApiApp(deps: CreateApiAppDeps): {
     }), gamePublication: publication, wechatPublish,
     // The cloud Pilot Agent's game tools run in the bridge against the Shelf revision Pilot committed (OPEND-6188).
     ...(isCloudBridgeEnabled(config)
-      ? { pilotGames: {
-          callGameTool: async (claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }) =>
-            (await loadCloudBridge(config, authStore)).callGameTool(claims, call),
-        } }
+      ? {
+          customizeGame: async (owner, args) => (await loadCloudBridge(config, authStore)).customizeGame(owner, args),
+          pilotGames: {
+            callGameTool: async (claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }) =>
+              (await loadCloudBridge(config, authStore)).callGameTool(claims, call),
+          },
+        }
       : {}) },
     { cloudTracking },
   );
@@ -3091,7 +3096,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       patEnabled: true,
       authorizationServerUrl: oauth21.issuer,
       resourceMetadataUrl: oauth21.resourceMetadataUrl,
-      tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, Boolean(wechatPublish)).map(tool => ({ name: tool.name, description: tool.description })),
+      tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, Boolean(wechatPublish), isCloudBridgeEnabled(config)).map(tool => ({ name: tool.name, description: tool.description })),
     });
 
   app.get('/motion-api/integration', authWithWelcome, (c) => {
@@ -3547,7 +3552,16 @@ export function createApiApp(deps: CreateApiAppDeps): {
     await bridge.handleRequest(bindings.incoming, bindings.outgoing, { workspaceId: auth.workspaceId, userId: auth.userId }, session);
     return RESPONSE_ALREADY_SENT;
   };
+  const writeBridgeArtifact = async (c: Context<AuthEnv>) => {
+    const auth = getAuthContext(c);
+    if (!hasMinRole(auth, 'editor') || (auth.effectiveWriteAccess !== undefined && auth.effectiveWriteAccess !== 'writable')) {
+      throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { status: 403, applied: false });
+    }
+    return toCloudBridge(c);
+  };
   const gallery = new Hono<AuthEnv>();
+  gallery.get('/:id/remix-state', authMiddleware, requireScope('projects:read'), toCloudBridge);
+  gallery.post('/:id/remix-state', authMiddleware, requireScope('projects:write'), writeBridgeArtifact);
   gallery.get('/', optionalGameAuth(authMiddleware), async c => {
     if (c.get('auth')) return toCloudBridge(c);
     c.header('Cache-Control', 'private, no-store');
@@ -3574,17 +3588,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.route('/motion-api/games', gallery);
   for (const route of CLOUD_BRIDGE_ROUTES) app.all(route, authMiddleware, toCloudBridge);
 
-  const writeCatalogArtifact = async (c: Context<AuthEnv>) => {
-    const auth = getAuthContext(c);
-    if (!hasMinRole(auth, 'editor') || (auth.effectiveWriteAccess !== undefined && auth.effectiveWriteAccess !== 'writable')) {
-      throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { status: 403, applied: false });
-    }
-    return toCloudBridge(c);
-  };
   for (const prefix of ['/cloud-api', '/motion-api']) {
     app.get(`${prefix}/model-catalog/search`, authMiddleware, requireScope('assets:read'), toCloudBridge);
-    app.post(`${prefix}/model-catalog/open`, authMiddleware, requireScope('projects:write'), writeCatalogArtifact);
-    app.post(`${prefix}/model-catalog/acquire`, authMiddleware, requireScope('projects:write'), requireScope('assets:write'), writeCatalogArtifact);
+    app.post(`${prefix}/model-catalog/open`, authMiddleware, requireScope('projects:write'), writeBridgeArtifact);
+    app.post(`${prefix}/model-catalog/acquire`, authMiddleware, requireScope('projects:write'), requireScope('assets:write'), writeBridgeArtifact);
   }
 
   // -------------------------------------------------------------------------

@@ -1026,6 +1026,10 @@ export async function dispatchKernelTool(
       }
 
       if (studio === 'game') {
+        if (action === 'customize') {
+          validateInput(opSpec.inputSchema, params);
+          return phase1.runSerialized(() => dispatchGameTool('motion_game_customize', { ...params, id: args.projectId }, store.directory, phase1.runtimeRoot));
+        }
         if (action === 'capture_cover') {
           const safeParams = rejectControlParams(params, 'opendesign_studio_action(studio=game, action=capture_cover)');
           return phase1.runSerialized(() => dispatchGameTool('motion_game_capture_cover', { ...safeParams, id: args.projectId }, store.directory, phase1.runtimeRoot));

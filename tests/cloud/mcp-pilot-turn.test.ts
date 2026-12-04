@@ -292,6 +292,8 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
       ['verify', { verifier: 'simulate', scripts: 'idle' }, 'simulate', { scripts: 'idle' }],
       ['project_write', { action: 'update_meta', title: 'Updated' }, 'update_meta', { title: 'Updated' }],
       ['project_write', { action: 'set_status', status: 'ready' }, 'set_status', { status: 'ready' }],
+      ['studio_action', { action: 'customize', params: { subAction: 'get' } }, 'customize', { subAction: 'get' }],
+      ['studio_action', { action: 'customize', params: { subAction: 'save', customization: { skinId: 'blue' }, shelfRevision: 'rev-42' } }, 'customize', { subAction: 'save', customization: { skinId: 'blue' }, shelfRevision: 'rev-42' }],
       ['studio_action', { action: 'capture_cover', params: { delayMs: 20 } }, 'capture_cover', { delayMs: 20 }],
       ['studio_action', { action: 'tune', params: { subAction: 'commit', patch: { speed: 2 } } }, 'tune', { action: 'commit', patch: { speed: 2 } }],
       ['publish', { target: 'local_market', action: 'publish' }, 'publish', {}],
