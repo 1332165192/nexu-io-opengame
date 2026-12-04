@@ -14,6 +14,7 @@ import {
   resolveCanonicalMcpToolName,
   resolveKernelToolStudioId,
   toolFailureDimensions,
+  toolInputFields,
 } from '../tracking/tool-fields.ts';
 import {
   OPENDESIGN_KERNEL_TOOLS,
@@ -73,9 +74,21 @@ test('schema-telemetry contract: every Kernel v2 top-level input field is regist
   assert.equal(OPENDESIGN_KERNEL_ALL_TOOL_NAMES.length, 18);
 });
 
+test('game customization telemetry only records declared actions', () => {
+  const customization = { theme: 'private-theme' };
+  for (const subAction of ['get', 'save']) {
+    assert.deepEqual(toolInputFields('openmotion_game_customize', { subAction, customization }), { action: subAction });
+  }
+  assert.deepEqual(toolInputFields('openmotion_game_customize', { subAction: 'private-action' }), {});
+  assert.deepEqual(toolInputFields('opendesign_studio_action', {
+    studio: 'game', action: 'customize', params: { subAction: 'save', customization },
+  }), { action: 'customize' });
+});
+
 test('Plan A canonical resolver maps every Kernel v2 Game, Design, Motion, and Media operation deterministically', () => {
   const cases: Array<[string, Record<string, unknown>, string, string | undefined]> = [
     // Game funnel & editing
+    ['opendesign_studio_action', { studio: 'game', action: 'customize', params: { subAction: 'save' } }, 'motion_game_customize', 'game'],
     ['opendesign_project_write', { studio: 'game', action: 'create', prompt: 'space shooter' }, 'motion_game_create', 'game'],
     ['opendesign_project_write', { studio: 'game', action: 'duplicate', projectId: 'g-1' }, 'motion_game_create', 'game'],
     ['opendesign_project_write', { studio: 'game', action: 'update_meta', projectId: 'g-1', title: 'New' }, 'motion_game_update_meta', 'game'],

@@ -392,6 +392,7 @@ export function resolveCanonicalMcpToolName(rawTool: string, input: unknown, res
     }
     case 'opendesign_studio_action': {
       if (studio === 'game') {
+        if (action === 'customize') return 'motion_game_customize';
         if (action === 'capture_cover') return 'motion_game_capture_cover';
         if (action === 'trailer') return 'motion_game_trailer';
         if (action === 'tune') return 'motion_game_tune';
@@ -436,6 +437,7 @@ export function toolInputFields(tool: string, input: unknown) {
   const args = input && typeof input === 'object' && !Array.isArray(input)
     ? input as {
       action?: unknown;
+      subAction?: unknown;
       verifier?: unknown;
       target?: unknown;
       kind?: unknown;
@@ -468,12 +470,13 @@ export function toolInputFields(tool: string, input: unknown) {
               : tool === 'opendesign_publish' && args.target === 'cloud_web'
                 ? 'publish'
                 : undefined;
+  const inputAction = tool === 'openmotion_game_customize' ? args.subAction : args.action;
   const rawAction =
     tool === 'opendesign_verify'
       ? args.verifier
       : tool === 'opendesign_publish'
         ? (args.action ?? params?.subAction ?? params?.action ?? params?.command ?? defaultAction)
-        : (args.action === undefined ? defaultAction : args.action);
+        : (inputAction === undefined ? defaultAction : inputAction);
   const action = actions.find(value => value === rawAction);
   const target = tool === 'openmotion_open_preview'
     ? targets.find(value => value === (args.target === undefined ? 'project' : args.target))
