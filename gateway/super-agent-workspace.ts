@@ -9,6 +9,8 @@ import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
 import { clientDirectoriesAllowed, clientDirectory } from './client-directory.ts';
 import { gameShelf, listShelfFiles, type ShelfClient } from './cloud/shelf/client.ts';
+import { accountDirectory } from './account-directory.ts';
+import { isLocalDirectEnabled } from './agent-runtimes.ts';
 import { detectGameAssetPreview, MAX_PREVIEW_JSON_BYTES } from '../shared/game-asset-preview.ts';
 import {
   buildUnifiedDiffPreview,
@@ -1312,6 +1314,7 @@ export async function listTaskWorkspaceEntries(
 
     while (queue.length > 0 && scannedInRoot < maxScanEntries && candidates.length < maxScanEntries) {
       const next = queue.shift()!;
+      const absDir = next.relPrefix ? path.join(rootReal, ...next.relPrefix.split('/')) : rootReal;
       const entries = await readDir(next.relPrefix);
       if (!entries) continue;
 
@@ -1422,7 +1425,17 @@ async function openResolvedWorkspaceFile(
   relPath: string,
   rootReal: string,
   targetReal: string,
+  protectedPolicy: ProtectedPathPolicy | null = null,
 ): Promise<OpenedWorkspaceFile> {
+  if (
+    protectedPolicy
+    && isProtectedStoreFile(protectedPolicy.storeReal, targetReal, {
+      rootKind: root.kind,
+      externalDirs: protectedPolicy.externalDirs,
+    })
+  ) {
+    throw new Error('INVALID_FILE_PATH');
+  }
   const expected = await lstat(targetReal, { bigint: true }).catch(() => null);
   if (!expected?.isFile()) {
     throw new Error('FILE_NOT_FOUND');
@@ -1489,6 +1502,7 @@ export async function openTaskWorkspaceFile(
   roots: TaskProjectRoot[],
   rootKey: string,
   rawRelPath: string,
+  options: { storeDir?: string } = {},
 ): Promise<OpenedWorkspaceFile> {
   const trimmedRaw = typeof rawRelPath === 'string' ? rawRelPath.trim() : '';
   if (!trimmedRaw || trimmedRaw.includes('\0')) {

@@ -6,7 +6,8 @@
 import type { WorkspaceStore } from './workspace.ts';
 import type { Phase1Service } from './phase1.ts';
 import type { HostContext } from './tracking/host.ts';
-import type { McpChannel } from './gateway/media-use.ts';
+import type { McpCallerSurface } from './tracking/tool-fields.ts';
+import { buildProviderBillingHandoff, type McpChannel } from './gateway/media-use.ts';
 import { createSinglePlayerGame, dispatchGameTool, gameProjectsFor } from './game-projects.ts';
 import { designProjectsFor, dispatchDesignTool } from './design-projects.ts';
 import { DesignDeployService } from './gateway/design-deploy.ts';

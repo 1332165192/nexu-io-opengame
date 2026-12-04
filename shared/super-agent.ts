@@ -8,6 +8,8 @@ import type { SuperAgentTuningCard } from './game-tuning.ts';
 import type { ProviderSetupEntry } from './workspace-url.ts';
 import type { SuperAgentErrorCode } from '../tracking/tool-fields.ts';
 
+export type { ExternalMcpOrigin, SuperAgentExternalHandoff, SuperAgentExternalTaskSummary };
+
 export const SUPER_AGENT_API = `${CLOUD_API_PREFIX}/super-agent`;
 
 export const SUPER_AGENT_DESIGN_MODULES = [

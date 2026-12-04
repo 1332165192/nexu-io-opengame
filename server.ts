@@ -34,7 +34,7 @@ import { superAgentConversations } from './gateway/super-agent.ts';
 import { CatalogUnavailableError, searchModels } from './gateway/model-catalog.ts';
 import { collectWorkspaceResources } from './gateway/super-agent-resources.ts';
 import { pipeline } from 'node:stream/promises';
-import { GAME_FILES_UNAVAILABLE, listTaskWorkspaceEntries, openTaskWorkspaceFile, resolveBrowsableRoots, workspaceFileMetadata, workspaceFileRange } from './gateway/super-agent-workspace.ts';
+import { GAME_FILES_UNAVAILABLE, listTaskWorkspaceEntries, openTaskWorkspaceFile, resolveAuthorizedWorkspaceRoots, superAgentFileRootsFor, resolveBrowsableRoots, workspaceFileMetadata, workspaceFileRange } from './gateway/super-agent-workspace.ts';
 import { assetHttp } from './gateway/asset-http.ts';
 import { capabilityDiscover, capabilityRun, loadCapabilityCatalog, syncCapabilityRemoteConfig } from './gateway/capability-center.ts';
 import { extractRequestReferenceMeta, isMediaTelemetryModality, recordPreGatewayRejection, spatialKindForCapability } from './gateway/media-telemetry.ts';
@@ -601,7 +601,7 @@ const sideEffectingGet = [/^\/api\/settings\/account$/, /^\/api\/models$/, /^\/a
 
 function requestOriginContext(req: IncomingMessage, host: string | undefined) {
   const protoHeader = Array.isArray(req.headers['x-forwarded-proto']) ? req.headers['x-forwarded-proto'][0] : req.headers['x-forwarded-proto'];
-  const trustForwardedProto = deploymentMode() !== 'local' || Boolean(process.env.MOTION_PUBLIC_ORIGIN?.trim());
+  const trustForwardedProto = deploymentMode() !== 'local' || Boolean(runtimeEnv.raw('publicOrigin')?.trim());
   const proto = protoHeader?.split(',')[0]?.trim().toLowerCase() === 'https' && trustForwardedProto ? 'https' : 'http';
   const originUrl = new URL(`${proto}://${host || 'localhost'}`).origin;
   const publicOrigin = resolvePublicOrigin(originUrl);
@@ -695,11 +695,6 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       }
     }
     if (motionRequest) url.pathname = url.pathname.replace(/^\/(?:motion|design|cloud)-api\//, '/api/');
-    const fetchSite = req.headers['sec-fetch-site'];
-    if ((req.method === 'GET' || req.method === 'HEAD') && fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none'
-      && sideEffectingGet.some(pattern => pattern.test(url.pathname))) return json(res, 403, { error: '仅允许当前预览页面读取' });
-    const protoHeader = Array.isArray(req.headers['x-forwarded-proto']) ? req.headers['x-forwarded-proto'][0] : req.headers['x-forwarded-proto'];
-    const proto = protoHeader?.split(',')[0]?.trim().toLowerCase() === 'https' && (runtimeEnv.has('publicOrigin') || runtimeEnv.has('deploymentMode')) ? 'https' : 'http';
     const editorUrl = `${proto}://${host || 'localhost'}/#project/${store.projectId}`;
     const fetchSite = Array.isArray(req.headers['sec-fetch-site']) ? req.headers['sec-fetch-site'][0] : req.headers['sec-fetch-site'];
     if ((req.method === 'GET' || req.method === 'HEAD') && sideEffectingGet.some(pattern => pattern.test(url.pathname))) {
@@ -2091,9 +2086,15 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     if (res.headersSent) res.destroy();
     else {
       const message = error instanceof Error ? error.message : '操作失败';
+      const runtimeErrorCode = (error as any).code === 'NATIVE_RUNTIME_NOT_READY'
+        || (error as any).code === 'ASSET_MEDIA_RUNTIME_NOT_READY'
+        || message.startsWith('NATIVE_RUNTIME_NOT_READY:')
+        || message.startsWith('ASSET_MEDIA_RUNTIME_NOT_READY:')
+        ? ((error as any).code || (message.startsWith('ASSET_MEDIA_RUNTIME_NOT_READY:') ? 'ASSET_MEDIA_RUNTIME_NOT_READY' : 'NATIVE_RUNTIME_NOT_READY'))
+        : undefined;
       const status = error instanceof CloudTurnError
         ? error.status
-        : message === 'CONVERSATION_NOT_FOUND'
+        : message === 'UNAUTHORIZED' ? 401 : message === 'CONVERSATION_NOT_FOUND'
         || message === 'UPLOAD_NOT_FOUND'
         || message === 'FILE_NOT_FOUND'
         || message === 'FILE_ROOT_NOT_FOUND'

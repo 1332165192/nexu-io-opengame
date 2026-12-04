@@ -195,7 +195,7 @@ export const designTools = [
 ] as const;
 
 /** The cloud project adapter does not implement local publishing operations. */
-export const cloudDesignTools = designTools.map(tool => {
+export const cloudDesignTools = designTools.filter(tool => tool.name !== 'openmotion_design_verify').map(tool => {
   if (tool.name !== 'openmotion_design_project') return tool;
   const { deployMode, refresh, workspaceId, ...properties } = tool.inputSchema.properties;
   return {

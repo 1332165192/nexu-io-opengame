@@ -313,8 +313,20 @@ export function validateInput(schema: any, value: any, field = 'arguments', know
     }
     const allowedKeys = Object.keys(schema.properties ?? {});
     for (const [key, child] of Object.entries(value)) {
-      if (Object.hasOwn(schema.properties ?? {}, key)) validateInput(schema.properties[key], child, field + '.' + key, childField(key), definitions);
-      else if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
+      if (Object.hasOwn(schema.properties ?? {}, key)) {
+        const propSchema = schema.properties[key];
+        const isPlaytestActionProp = (key === 'scripts' && isGameBrowserScriptsSchema(propSchema, value))
+          || (key === 'actions' && isGameBrowserActionArraySchema(propSchema));
+        try {
+          validateInput(propSchema, child, field + '.' + key, childField(key), definitions);
+        } catch (error) {
+          if (isPlaytestActionProp && error instanceof ToolInputError && !error.message.includes(PLAYTEST_VALID_ACTION_EXAMPLE)) {
+            const baseMsg = error.message.replace(/^INVALID_ARGUMENT:\s*/, '');
+            throw new ToolInputError(`${baseMsg}. ${PLAYTEST_VALID_ACTION_EXAMPLE}`, error.invalid_field, error.validation_rule);
+          }
+          throw error;
+        }
+      } else if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
         validateInput(schema.additionalProperties, child, field + '.' + key, 'unknown_field', definitions);
       } else if (schema.additionalProperties !== true) {
         const hint = allowedKeys.length && allowedKeys.length <= 14 ? `; allowed keys: ${allowedKeys.join(', ')}` : '';

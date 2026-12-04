@@ -240,6 +240,9 @@ type StopOptions = {
   /** Pilot's answer for the turn's input is already known, or Pilot could not give one: end the turn here. */
   pilotAnswered?: boolean;
 };
+type ApprovalDecision =
+  | { accepted: true }
+  | { accepted: false; reason: 'declined' | 'timed_out' | 'forbidden' | 'aborted' | 'stopped'; timeoutMs?: number };
 
 interface ActiveSuperAgentChat {
   pilotGrant?: PilotGrantLease;
@@ -764,6 +767,7 @@ function extractTuningCardFromTool(
     ...(presets?.length ? { presets } : {}),
     activePreset,
     ...(revision !== undefined ? { revision } : {}),
+    ...(typeof stateObj?.shelfRevision === 'string' ? { shelfRevision: stateObj.shelfRevision } : {}),
     ...(note ? { note } : {}),
     appliedAt: Date.now(),
   };
@@ -2625,6 +2629,7 @@ export class SuperAgentConversations {
       .slice(0, 200)
       .map(summarizeSuperAgentChat);
 
+    if (deploymentMode() === 'cloud') return { conversations, externalTasks: [] };
     const mirrorGames = await gameProjectsFor(this.store.directory).listExternalMirrorGames().catch(() => []);
     const externalTasks: SuperAgentExternalTaskSummary[] = mirrorGames
       .filter(game => !linkedGameIds.has(game.id))
@@ -3003,6 +3008,138 @@ export class SuperAgentConversations {
     return this.readAnnotationPng(`work/preview-${sessionId}/annotations`, filename);
   }
 
+  private async autoImportUploadedMedia(
+    uploadId: string,
+    filePath: string,
+    safeName: string,
+    mimeType?: string,
+  ): Promise<{ assetId: string; versionId: string; modality: LibraryAsset['modality'] } | undefined> {
+    if (!isAutoImportableMediaUpload(mimeType, safeName)) return undefined;
+    try {
+      const library = new AssetLibrary(this.store);
+      const asset = await library.importFile(filePath, {
+        requestId: `sa-upload-${uploadId}`,
+        name: safeName,
+      });
+      return {
+        assetId: asset.id,
+        versionId: asset.currentVersionId,
+        modality: asset.modality,
+      };
+    } catch {
+      // Never block file upload or chat submission if a file is malformed or media tooling is unavailable.
+      return undefined;
+    }
+  }
+
+  private async enrichUploadAttachments(
+    attachments: readonly SuperAgentResourceAttachment[],
+  ): Promise<SuperAgentResourceAttachment[]> {
+    return Promise.all(attachments.map(async att => {
+      if (att.kind !== 'file' || att.rootKey !== 'upload' || !isSuperAgentId(att.id)) {
+        return att;
+      }
+      if (att.assetId && att.versionId) return att;
+      const metaPath = await this.store.safePath(`uploads/${att.id}/meta.json`, this.root).catch(() => null);
+      if (!metaPath) return att;
+      const metaRaw = await readFile(metaPath, 'utf8').catch(() => null);
+      if (!metaRaw) return att;
+      try {
+        const meta = JSON.parse(metaRaw) as {
+          id?: string;
+          name?: string;
+          mimeType?: string;
+          sizeBytes?: number;
+          filePath?: string;
+          assetId?: string;
+          versionId?: string;
+          modality?: LibraryAsset['modality'];
+        };
+        if (meta.assetId && meta.versionId) {
+          return {
+            ...att,
+            assetId: meta.assetId,
+            versionId: meta.versionId,
+            ...(meta.modality && !att.modality ? { modality: meta.modality } : {}),
+          };
+        }
+        const safeName = meta.name ? path.basename(meta.name) : path.basename(att.title);
+        const safeFilePath = await this.store.safePath(`uploads/${att.id}/${safeName}`, this.root);
+        const effectiveMime = att.mimeType || meta.mimeType;
+        const imported = await this.autoImportUploadedMedia(att.id, safeFilePath, safeName, effectiveMime);
+        if (!imported) return att;
+        await atomicAssetJson(metaPath, { ...meta, ...imported }).catch(() => {});
+        return {
+          ...att,
+          assetId: imported.assetId,
+          versionId: imported.versionId,
+          modality: imported.modality,
+        };
+      } catch {
+        return att;
+      }
+    }));
+  }
+
+  private async collectCodexLocalImagePaths(
+    attachments: readonly SuperAgentResourceAttachment[],
+  ): Promise<string[]> {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const pushPath = async (candidate: string) => {
+      if (out.length >= MAX_CODEX_TURN_IMAGES) return;
+      const resolved = path.resolve(candidate);
+      if (seen.has(resolved)) return;
+      const info = await stat(resolved).catch(() => null);
+      if (!info?.isFile() || !info.size) return;
+      seen.add(resolved);
+      out.push(resolved);
+    };
+
+    for (const att of attachments) {
+      if (out.length >= MAX_CODEX_TURN_IMAGES) break;
+      if (att.kind === 'file' && att.rootKey === 'upload' && isSuperAgentId(att.id)) {
+        const metaPath = await this.store.safePath(`uploads/${att.id}/meta.json`, this.root).catch(() => null);
+        if (!metaPath) continue;
+        const metaRaw = await readFile(metaPath, 'utf8').catch(() => null);
+        if (!metaRaw) continue;
+        try {
+          const meta = JSON.parse(metaRaw) as { name?: string; mimeType?: string };
+          const safeName = meta.name ? path.basename(meta.name) : path.basename(att.title);
+          const effectiveMime = att.mimeType || meta.mimeType;
+          if (!isCodexNativeImageUpload(effectiveMime, safeName)) continue;
+          const safeFilePath = await this.store.safePath(`uploads/${att.id}/${safeName}`, this.root);
+          await pushPath(safeFilePath);
+        } catch {
+          /* ignore unreadable upload */
+        }
+      }
+    }
+
+    if (out.length < MAX_CODEX_TURN_IMAGES) {
+      const library = new AssetLibrary(this.store);
+      for (const att of attachments) {
+        if (out.length >= MAX_CODEX_TURN_IMAGES) break;
+        if (att.kind !== 'asset') continue;
+        if (att.modality && att.modality !== 'image') continue;
+        const assetId = att.assetId || att.id;
+        if (!isSuperAgentId(assetId)) continue;
+        try {
+          const asset = await library.get(assetId);
+          if (asset.modality !== 'image') continue;
+          const versionId = att.versionId && isSuperAgentId(att.versionId) ? att.versionId : asset.currentVersionId;
+          const resolved = await library.resolve({ assetId: asset.id, versionId }, true);
+          if (!isCodexNativeImageUpload(resolved.version.mimeType, resolved.version.filename)) continue;
+          await pushPath(resolved.filename);
+        } catch {
+          /* ignore unavailable asset */
+        }
+      }
+    }
+
+    return out;
+  }
+
   /**
    * Saves a file the user attached to a conversation. `rawPath` is the file's path inside the folder the user
    * picked or dropped, so files with the same name in different folders stay apart.
@@ -3025,6 +3162,7 @@ export class SuperAgentConversations {
       ? providedMime.split(';')[0].trim().toLowerCase()
       : inferAttachmentMimeType(safeName);
     const location = await this.attachmentStore().write({ kind: 'upload', id, name: safeName, relativePath }, buffer, mimeType);
+    const imported = location.filePath ? await this.autoImportUploadedMedia(id, location.filePath, safeName, mimeType) : undefined;
     const meta: UploadMeta = {
       id,
       name: safeName,
@@ -3032,6 +3170,7 @@ export class SuperAgentConversations {
       mimeType,
       sizeBytes: buffer.length,
       filePath: location.filePath ?? '',
+      ...imported,
       ...(location.shelf ? { shelf: location.shelf } : {}),
     };
     await atomicAssetJson(await this.store.safePath(`uploads/${id}/meta.json`, this.root), meta);
@@ -3045,6 +3184,7 @@ export class SuperAgentConversations {
       rootKey: 'upload',
       sizeBytes: buffer.length,
       mimeType,
+      ...imported,
       previewUrl: `${SUPER_AGENT_API}/uploads/${id}`,
     };
   }

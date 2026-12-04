@@ -2932,7 +2932,7 @@ test('cloud mode never turns a persisted host workingDir into a turn-snapshot ro
   const hostDir = await mkdtemp(path.join(os.tmpdir(), 'om-cloud-hostdir-'));
   const service = new SuperAgentConversations(store);
   const registry = agentRuntimesFor(store.directory);
-  const prevMode = process.env.MOTION_DEPLOYMENT_MODE;
+  const prevMode = process.env.APP_DEPLOYMENT_MODE;
   const mockAgent = createServer((req, res) => {
     const url = req.url || '';
     if (req.method === 'GET' && url === '/health') {
@@ -2970,7 +2970,7 @@ test('cloud mode never turns a persisted host workingDir into a turn-snapshot ro
     await writeFile(path.join(hostDir, 'host-only.txt'), 'host secret\n');
     const hostChat = await service.create({ workingDir: hostDir });
 
-    process.env.MOTION_DEPLOYMENT_MODE = 'cloud';
+    process.env.APP_DEPLOYMENT_MODE = 'cloud';
 
     // Root collection and snapshot capture must both drop the persisted host path without touching it.
     const gatedRoots = collectTaskProjectRoots(store.directory, hostChat, { allowCustomRoots: false });
@@ -2980,13 +2980,13 @@ test('cloud mode never turns a persisted host workingDir into a turn-snapshot ro
     assert.equal(defaultSnapshot.size, 0, 'captureWorkspaceSnapshot must gate custom roots by deployment mode');
 
     // Control: with local direct access the same chat does surface the host file.
-    process.env.MOTION_DEPLOYMENT_MODE = 'local';
+    process.env.APP_DEPLOYMENT_MODE = 'local';
     const localSnapshot = await captureWorkspaceSnapshot(collectTaskProjectRoots(store.directory, hostChat));
     assert.deepEqual([...localSnapshot.keys()], [`custom:${hostDir}`]);
     assert.ok(localSnapshot.get(`custom:${hostDir}`)?.files.has('host-only.txt'));
 
     // A full cloud turn on a chat with an existing server-side workingDir reports no host files.
-    process.env.MOTION_DEPLOYMENT_MODE = 'cloud';
+    process.env.APP_DEPLOYMENT_MODE = 'cloud';
     const runtime = await registry.createService({
       name: 'Cloud Agent',
       endpoint: `http://127.0.0.1:${mockPort}`,
@@ -3010,8 +3010,8 @@ test('cloud mode never turns a persisted host workingDir into a turn-snapshot ro
     assert.equal(serializedChanges.includes('host-only.txt'), false);
     assert.equal(serializedChanges.includes('turn-created.txt'), false);
   } finally {
-    if (prevMode === undefined) delete process.env.MOTION_DEPLOYMENT_MODE;
-    else process.env.MOTION_DEPLOYMENT_MODE = prevMode;
+    if (prevMode === undefined) delete process.env.APP_DEPLOYMENT_MODE;
+    else process.env.APP_DEPLOYMENT_MODE = prevMode;
     await registry.close();
     await service.close();
     await new Promise<void>(resolve => mockAgent.close(() => resolve()));
@@ -3735,14 +3735,14 @@ test('Super Agent file endpoints enforce same-origin checks, reject raw workingD
     assert.equal(workspaceNoteRes.status, 200);
     assert.equal(await workspaceNoteRes.text(), 'workspace note');
 
-    // External MOTION_ACCOUNT_DIR is blocked from registration and reads even through a parent registered root.
+    // External APP_ACCOUNT_DIR is blocked from registration and reads even through a parent registered root.
     const externalParent = await mkdtemp(path.join(os.tmpdir(), 'om-p07-ext-parent-'));
     const externalAccountDir = path.join(externalParent, 'account-vault');
-    const prevAccountDir = process.env.MOTION_ACCOUNT_DIR;
+    const prevAccountDir = process.env.APP_ACCOUNT_DIR;
     try {
       await mkdir(externalAccountDir, { recursive: true });
       await writeFile(path.join(externalAccountDir, 'session.json'), JSON.stringify({ accessToken: 'acct-secret' }));
-      process.env.MOTION_ACCOUNT_DIR = externalAccountDir;
+      process.env.APP_ACCOUNT_DIR = externalAccountDir;
 
       const regAccountDir = await rawReq(store, '/motion-api/super-agent/file-roots', {
         method: 'POST',
@@ -3763,8 +3763,8 @@ test('Super Agent file endpoints enforce same-origin checks, reject raw workingD
       });
       assert.equal(readExternalAccount.status, 400, 'external account secrets must not be readable through an ancestor root');
     } finally {
-      if (prevAccountDir === undefined) delete process.env.MOTION_ACCOUNT_DIR;
-      else process.env.MOTION_ACCOUNT_DIR = prevAccountDir;
+      if (prevAccountDir === undefined) delete process.env.APP_ACCOUNT_DIR;
+      else process.env.APP_ACCOUNT_DIR = prevAccountDir;
       await rm(externalParent, { recursive: true, force: true });
     }
 
@@ -3787,13 +3787,13 @@ test('Super Agent file endpoints enforce same-origin checks, reject raw workingD
     assert.equal(await dotdotFile.text(), 'dotdot-file');
 
     // Local mode does not trust X-Forwarded-Proto: https, global Origin: null returns 403,
-    // and MOTION_PUBLIC_ORIGIN allows legitimate TLS reverse-proxy requests without X-Forwarded-Proto.
-    const prevMode = process.env.MOTION_DEPLOYMENT_MODE;
-    const prevPublicOrigin = process.env.MOTION_PUBLIC_ORIGIN;
-    const prevAllowedHosts = process.env.MOTION_ALLOWED_HOSTS;
+    // and APP_PUBLIC_ORIGIN allows legitimate TLS reverse-proxy requests without X-Forwarded-Proto.
+    const prevMode = process.env.APP_DEPLOYMENT_MODE;
+    const prevPublicOrigin = process.env.APP_PUBLIC_ORIGIN;
+    const prevAllowedHosts = process.env.APP_ALLOWED_HOSTS;
     try {
-      process.env.MOTION_DEPLOYMENT_MODE = 'local';
-      delete process.env.MOTION_PUBLIC_ORIGIN;
+      process.env.APP_DEPLOYMENT_MODE = 'local';
+      delete process.env.APP_PUBLIC_ORIGIN;
       const spoofedLocal = await rawReq(store, `/motion-api/super-agent/file-content?rootId=${rootId}&path=secret.txt&raw=1`, {
         headers: { origin: 'https://localhost:4173', 'x-forwarded-proto': 'https' },
       });
@@ -3806,18 +3806,18 @@ test('Super Agent file endpoints enforce same-origin checks, reject raw workingD
       });
       assert.equal(nullOriginMutating.status, 403, 'mutating request with Origin: null must return 403');
 
-      process.env.MOTION_DEPLOYMENT_MODE = 'hybrid';
-      process.env.MOTION_PUBLIC_ORIGIN = 'https://studio.example.com';
-      process.env.MOTION_ALLOWED_HOSTS = 'studio.example.com';
+      process.env.APP_DEPLOYMENT_MODE = 'hybrid';
+      process.env.APP_PUBLIC_ORIGIN = 'https://studio.example.com';
+      process.env.APP_ALLOWED_HOSTS = 'studio.example.com';
       const proxyRes = await rawReq(store, `/motion-api/super-agent/file-content?rootId=${rootId}&path=secret.txt&raw=1`, {
         headers: { host: 'studio.example.com', origin: 'https://studio.example.com', 'sec-fetch-site': 'same-origin' },
       });
-      assert.equal(proxyRes.status, 200, 'MOTION_PUBLIC_ORIGIN must allow legitimate TLS reverse-proxy origin');
+      assert.equal(proxyRes.status, 200, 'APP_PUBLIC_ORIGIN must allow legitimate TLS reverse-proxy origin');
 
       // Cloud deployment disables local file-root registration and custom host workingDir browsing.
-      process.env.MOTION_DEPLOYMENT_MODE = 'cloud';
-      delete process.env.MOTION_PUBLIC_ORIGIN;
-      delete process.env.MOTION_ALLOWED_HOSTS;
+      process.env.APP_DEPLOYMENT_MODE = 'cloud';
+      delete process.env.APP_PUBLIC_ORIGIN;
+      delete process.env.APP_ALLOWED_HOSTS;
       const cloudReg = await rawReq(store, '/motion-api/super-agent/file-roots', {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: 'http://localhost:4173', 'sec-fetch-site': 'same-origin' },
@@ -3847,12 +3847,12 @@ test('Super Agent file endpoints enforce same-origin checks, reject raw workingD
       });
       assert.equal(cloudWorkspaceRead.status, 200, 'cloud deployment must still read store-owned workspace files');
     } finally {
-      if (prevMode === undefined) delete process.env.MOTION_DEPLOYMENT_MODE;
-      else process.env.MOTION_DEPLOYMENT_MODE = prevMode;
-      if (prevPublicOrigin === undefined) delete process.env.MOTION_PUBLIC_ORIGIN;
-      else process.env.MOTION_PUBLIC_ORIGIN = prevPublicOrigin;
-      if (prevAllowedHosts === undefined) delete process.env.MOTION_ALLOWED_HOSTS;
-      else process.env.MOTION_ALLOWED_HOSTS = prevAllowedHosts;
+      if (prevMode === undefined) delete process.env.APP_DEPLOYMENT_MODE;
+      else process.env.APP_DEPLOYMENT_MODE = prevMode;
+      if (prevPublicOrigin === undefined) delete process.env.APP_PUBLIC_ORIGIN;
+      else process.env.APP_PUBLIC_ORIGIN = prevPublicOrigin;
+      if (prevAllowedHosts === undefined) delete process.env.APP_ALLOWED_HOSTS;
+      else process.env.APP_ALLOWED_HOSTS = prevAllowedHosts;
     }
 
     // Registered attachment rootKeys normalize to custom:<workingDir> when matching the chat workingDir.
