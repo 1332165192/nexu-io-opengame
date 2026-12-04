@@ -5,7 +5,6 @@ import mvpUi from './mvp-ui.json';
 import errorUi from './error-ui.json';
 import settingsUi from './settings-ui.json';
 import templateUi from './template-ui.json';
-import superAgentUi from './super-agent-ui.json';
 import mcpUi from './mcp-ui';
 import studioNavigationUi from './studio-navigation-ui.json';
 import gameStudioUi from './game-studio-ui.json';
@@ -16,6 +15,8 @@ import { cloudMcpCapabilities, cloudMcpFaq } from '../motion/mcpCloudGuide';
 import { creativeStudios } from '../../../shared/studio-catalog';
 import { errorNoticeMessage } from '../components/ui/errorNoticeMessage';
 import { historyEntryLabel } from './historyMessages';
+
+const superAgentUi = import.meta.glob<Record<string, string>>('./super-agent-ui/*.json', { eager: true, import: 'default' });
 
 describe('editor language resources', () => {
   it('uses the generation offer upgrade label only in locales that need different copy', () => {
@@ -168,9 +169,9 @@ describe('editor language resources', () => {
 
 it('keeps Chinese additions interpolated and preserves fallback for unexposed advanced controls', () => {
   const otherLocales = languages.filter(language => language.locale !== 'zh-CN').map(({ locale }) => {
-    const entries = [errorUi, templateUi, settingsUi, superAgentUi].map(resource =>
+    const entries = [errorUi, templateUi, settingsUi].map(resource =>
       resource[locale as keyof typeof resource]);
-    const additions: Record<string, string> = Object.assign({}, ...entries);
+    const additions: Record<string, string> = Object.assign({}, ...entries, superAgentUi[`./super-agent-ui/${locale}.json`]);
     return { locale, additions };
   });
   for (const [source, translated] of Object.entries(mvpMessages['zh-CN']!)) {
