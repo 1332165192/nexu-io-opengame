@@ -1456,6 +1456,43 @@ it('logs registered project read/write routes without recording request paths or
 });
 
 describe('Cloud API Entrypoint — Health Probes', () => {
+  it('warms the shared OpenGame release before the first gallery request without blocking other routes', async t => {
+    const cache = await mkdtemp(path.join(tmpdir(), 'catalog-startup-'));
+    t.after(() => rm(cache, { recursive: true, force: true }));
+    const originalEnv = process.env;
+    process.env = { ...originalEnv, APP_PRISM_ENV: 'dev', APP_PRISM_CACHE_DIR: cache, APP_PRISM_TEMPLATE_DIR: '' };
+    t.after(() => { process.env = originalEnv; });
+    const publication = {
+      publicationId: randomUUID(), resourceId: 'b298833a-6acd-4353-8244-1b9353648f67',
+      environment: 'dev', channel: 'default', defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: [] } },
+    };
+    const manifestRequested = Promise.withResolvers<void>();
+    const download = Promise.withResolvers<void>();
+    let manifests = 0;
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+      if (url.endsWith('/manifest.json')) {
+        manifests++;
+        manifestRequested.resolve();
+        await download.promise;
+        return Response.json({ ...publication, mainUrl: 'versions/v1/main.json' });
+      }
+      assert.ok(url.endsWith('/versions/v1/main.json'));
+      return Response.json(publication);
+    });
+    const { app } = createApiFixture({ config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc' }, deps: {
+      checkDbHealth: async () => true, checkRedisHealth: async () => true, checkStorageHealth: async () => true,
+    } });
+    await manifestRequested.promise;
+    try {
+      assert.equal((await app.request('/api/health/live')).status, 200);
+      assert.equal((await app.request('/api/health/ready')).status, 200);
+    } finally { download.resolve(); }
+    const gallery = await app.request('/motion-api/games?limit=24');
+    assert.equal(gallery.status, 200);
+    assert.equal((await gallery.json()).publicationId, publication.publicationId);
+    assert.equal(manifests, 1);
+  });
+
   it('serves /api/health/live (200), /api/health/ready (200 healthy, 503 degraded), and /api/health', async () => {
     let pgOk = true;
     let redisOk = true;

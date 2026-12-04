@@ -2517,6 +2517,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
     resolveTemplatesRoot: resolveGameTemplateRoot,
     usePrismBundleIndex: !prismEnvActive,
   });
+  if (config.APP_PRODUCT === 'opengame' && prismEnvActive) {
+    // Start the same release sync used by guest and workspace galleries before the first visit.
+    void templateGames.catalog().catch(error => logger.warn('Game catalog warmup failed', { error }));
+  }
   const gameContentSources: readonly GamePlayContentSource[] = deps.gameContentSources ?? [
     templateGames,
     ...(shelfGames ? [shelfGames] : []),
