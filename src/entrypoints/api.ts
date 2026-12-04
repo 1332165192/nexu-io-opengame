@@ -102,7 +102,9 @@ import {
   parseCookies,
   SESSION_COOKIE_NAME,
 } from '../auth/session.ts';
-import { resolveOptionalTrackingAuth } from '../auth/middleware.ts';
+import { extractBearerToken, resolveOptionalTrackingAuth } from '../auth/middleware.ts';
+import { createPilotTurnTokenIssuer, isPilotOAuthClient, type PilotTurnTokenIssuer } from '../auth/pilot-turn-grants.ts';
+import { readOAuthTokenRequest } from '../auth/routes.ts';
 import {
   PREVIEW_TOKEN_QUERY_PARAM,
   buildPreviewAuthContext,
@@ -113,7 +115,7 @@ import {
   verifyPreviewToken,
 } from '../auth/preview-token.ts';
 import { extractGamePreviewToken } from '../auth/game-preview-token.ts';
-import type { PilotTurnClaims } from '../auth/pilot-turn-token.ts';
+import { isPilotTurnToken, type PilotTurnClaims } from '../auth/pilot-turn-token.ts';
 import { createGamesRouter } from '../routes/games/index.ts';
 import {
   GameInteractionService,
@@ -441,7 +443,12 @@ interface CloudBridge {
   close(): Promise<void>;
 }
 interface CloudBridgeModule {
-  createCloudBridge(options: { dataDir: string; publicOrigin: string; amrPilotAuth?: AmrPilotAuthClient }): Promise<CloudBridge>;
+  createCloudBridge(options: {
+    dataDir: string;
+    publicOrigin: string;
+    amrPilotAuth?: AmrPilotAuthClient;
+    pilotTurnTokens?: PilotTurnTokenIssuer;
+  }): Promise<CloudBridge>;
 }
 
 const CLOUD_BRIDGE_ROUTES = [
@@ -471,18 +478,22 @@ export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): b
 
 /**
  * Loads `gateway/cloud-bridge.ts` once. The module URL is computed so `tsc -p tsconfig.cloud.json`
- * does not follow it into `server.ts`, which is outside the strict cloud type check.
+ * does not follow it into `server.ts`, which is outside the strict cloud type check. With the auth store,
+ * Pilot turns get OpenGame MCP tokens (OPEND-6188); the first call decides.
  */
 export function loadCloudBridge(config: Pick<AppConfig,
-  'APP_DATA_DIR' | 'APP_PUBLIC_ORIGIN' | 'AMR_API_INTERNAL_URL' | 'OPENDESIGN_API_URL' | 'OPENGAME_INTERNAL_API_TOKEN'
->): Promise<CloudBridge> {
+  | 'APP_DATA_DIR' | 'APP_PUBLIC_ORIGIN' | 'AMR_API_INTERNAL_URL' | 'OPENDESIGN_API_URL' | 'OPENGAME_INTERNAL_API_TOKEN'
+  | 'SESSION_SECRET' | 'DEV_PAT' | 'AUTH_MODE'
+>, authStore?: AuthStore): Promise<CloudBridge> {
   cloudBridge ??= (async () => {
     const moduleUrl = new URL('../../gateway/cloud-bridge.ts', import.meta.url).href;
     const bridgeModule = (await import(moduleUrl)) as CloudBridgeModule;
+    const pilotTurnTokens = authStore && createPilotTurnTokenIssuer(authStore, config);
     return bridgeModule.createCloudBridge({
       dataDir: config.APP_DATA_DIR ?? '',
       publicOrigin: config.APP_PUBLIC_ORIGIN,
       amrPilotAuth: amrPilotAuthFromConfig(config),
+      ...(pilotTurnTokens ? { pilotTurnTokens } : {}),
     });
   })();
   return cloudBridge;
@@ -2380,7 +2391,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const bundleFiles = config.APP_DATA_DIR ? new GameBundleFiles(config.APP_DATA_DIR, shelfForGames) : null;
   const shelfGames = bundleFiles && config.APP_DATA_DIR
     ? new ShelfGameSource({ dataDir: config.APP_DATA_DIR, shelf: shelfForGames, files: bundleFiles,
-        getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config)).getShelfBinding(owner, gameId),
+        getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config, authStore)).getShelfBinding(owner, gameId),
       })
     : null;
   const shareOrigin = new URL(config.WEB_PUBLISH_PUBLIC_ORIGIN ?? config.APP_GAME_PREVIEW_ORIGIN ?? config.PREVIEW_PUBLIC_ORIGIN ?? config.APP_PUBLIC_ORIGIN);
@@ -2419,7 +2430,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     ...(isCloudBridgeEnabled(config)
       ? { pilotGames: {
           callGameTool: async (claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }) =>
-            (await loadCloudBridge(config)).callGameTool(claims, call),
+            (await loadCloudBridge(config, authStore)).callGameTool(claims, call),
         } }
       : {}) },
     { cloudTracking },
@@ -2461,7 +2472,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
           ...(isCloudBridgeEnabled(config)
             ? {
                 getShelfBinding: async (owner, gameId) =>
-                  (await loadCloudBridge(config)).getShelfBinding(owner, gameId),
+                  (await loadCloudBridge(config, authStore)).getShelfBinding(owner, gameId),
               }
             : {}),
         })
@@ -2507,7 +2518,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     requireBearerOnDevMcp: deps.requireBearerOnDevMcp,
     // Pilot turn tokens need the cloud bridge to confirm the turn is running; without it they are rejected.
     ...(isCloudBridgeEnabled(config)
-      ? { isPilotTurnActive: async (claims: PilotTurnClaims) => (await loadCloudBridge(config)).isPilotTurnActive(claims) }
+      ? { isPilotTurnActive: async (claims: PilotTurnClaims) => (await loadCloudBridge(config, authStore)).isPilotTurnActive(claims) }
       : {}),
   };
   const authMiddleware = createAuthMiddleware(authDeps);
@@ -2905,7 +2916,12 @@ export function createApiApp(deps: CreateApiAppDeps): {
       '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp',
       '/.well-known/oauth-authorization-server', '/oauth/register', '/oauth/authorize', '/oauth/token',
     ]) {
-      app.all(route, c => c.json({ code: 'EXTERNAL_AGENT_UNAVAILABLE', error: externalAgentUnavailable }, 404));
+      app.all(route, async (c, next) => {
+        // The cloud Pilot Agent reaches the game tools with its turn tokens and refreshes them (OPEND-6188).
+        if (route === '/mcp' && isPilotTurnToken(extractBearerToken(c.req.raw))) return next();
+        if (route === '/oauth/token' && isPilotOAuthClient(config, (await readOAuthTokenRequest(c)).clientId)) return next();
+        return c.json({ code: 'EXTERNAL_AGENT_UNAVAILABLE', error: externalAgentUnavailable }, 404);
+      });
     }
   }
 
@@ -3449,7 +3465,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       return c.json({ code: 'CLOUD_BRIDGE_UNAVAILABLE', error: 'Games and conversations are not available on this server.' }, 503);
     }
     const auth = getAuthContext(c);
-    const bridge = await loadCloudBridge(config);
+    const bridge = await loadCloudBridge(config, authStore);
     const sessionKey = auth.authMethod === 'session_cookie' ? c.get('sessionTokenHash') : undefined;
     const session: AmrPilotSession | undefined = config.OPENGAME_INTERNAL_API_TOKEN && sessionKey ? {
       key: sessionKey,
@@ -3945,7 +3961,7 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
 
   // Load the cloud bridge before serving so a wrong deployment mode or data disk stops startup.
   if (isCloudBridgeEnabled(config)) {
-    await loadCloudBridge(config);
+    await loadCloudBridge(config, authStore);
     logger.info('Cloud bridge enabled', { dataDir: config.APP_DATA_DIR });
   }
 
@@ -4006,7 +4022,7 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
   // Runs before 'http-server' (LIFO): ends conversation event streams so close() is not held open.
   if (isCloudBridgeEnabled(config)) {
     shutdown.register('cloud-bridge', async () => {
-      await (await loadCloudBridge(config)).close();
+      await (await loadCloudBridge(config, authStore)).close();
     });
   }
 

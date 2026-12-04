@@ -1548,6 +1548,35 @@ describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
     assert.deepEqual((await jobs.json()).jobs, []);
   });
 
+
+  it('lets the cloud Pilot Agent through the OpenGame external Agent block with its own tokens (OPEND-6188)', async () => {
+    const secret = 'p'.repeat(40);
+    const { app } = createApiFixture({
+      config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc', PILOT_OAUTH_CLIENT_ID: 'amr-pilot', PILOT_OAUTH_CLIENT_SECRET: secret },
+    });
+    const form = { 'Content-Type': 'application/x-www-form-urlencoded' };
+    const refresh = await app.request('/oauth/token', {
+      method: 'POST',
+      headers: { ...form, Authorization: `Basic ${Buffer.from(`amr-pilot:${secret}`).toString('base64')}` },
+      body: 'grant_type=refresh_token&refresh_token=og_ptr_garbage',
+    });
+    assert.equal(refresh.status, 400);
+    assert.equal((await refresh.json()).error, 'invalid_grant');
+
+    const other = await app.request('/oauth/token', {
+      method: 'POST', headers: form, body: 'grant_type=refresh_token&refresh_token=x&client_id=someone-else',
+    });
+    assert.equal(other.status, 404);
+    assert.equal((await other.json()).code, 'EXTERNAL_AGENT_UNAVAILABLE');
+
+    const mcp = await app.request('/mcp', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer og_ptt_garbage', 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    });
+    assert.equal(mcp.status, 401, 'the turn token is checked, not refused as an external Agent');
+    assert.notEqual((await mcp.json()).code, 'EXTERNAL_AGENT_UNAVAILABLE');
+  });
   it('enforces AUTH_MODE=oidc on protected APIs, rejects browser cookie on /mcp, and accepts PAT Bearer', async () => {
     const fixture = createApiFixture({ config: { AUTH_MODE: 'oidc' } });
     const { app, authStore, pgClient } = fixture;

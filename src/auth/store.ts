@@ -15,6 +15,7 @@ import {
   oauthClients,
   oauthTokens,
   personalAccessTokens,
+  pilotTurnGrants,
   users,
   workspaceMembers,
   workspaces,
@@ -212,6 +213,21 @@ export interface OAuthTokenRecord {
   createdAt: Date;
 }
 
+/** A Pilot turn's MCP token grant (OPEND-6188); see `pilot-turn-grants.ts`. */
+export interface PilotTurnGrantRecord {
+  turnId: string;
+  workspaceId: string;
+  userId: string;
+  gameId: string;
+  chatId: string;
+  refreshNonceHash: string;
+  generation: number;
+  rotatedAt: Date | null;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  createdAt: Date;
+}
+
 export interface ConnectedAppSummary {
   clientId: string;
   clientName: string;
@@ -348,6 +364,29 @@ export interface AuthStore {
   revokeOAuthClientForUser(userId: string, clientId: string): Promise<number>;
   cleanupUnusedOAuthClients(olderThan: Date): Promise<number>;
 
+  // Pilot turn MCP token grants (OPEND-6188)
+  /**
+   * Starts the turn's grant at generation 0, or moves a live one to the next generation; returns the
+   * generation the new refresh token belongs to, or null when the turn's grant was revoked.
+   */
+  issuePilotTurnGrant(input: {
+    turnId: string;
+    workspaceId: string;
+    userId: string;
+    gameId: string;
+    chatId: string;
+    refreshNonceHash: string;
+    expiresAt: Date;
+  }): Promise<number | null>;
+  findPilotTurnGrant(turnId: string): Promise<PilotTurnGrantRecord | null>;
+  /** Moves a live, unexpired grant from `from` to the next generation; false when it is no longer there. */
+  rotatePilotTurnGrant(
+    turnId: string,
+    from: { generation: number; refreshNonceHash: string },
+    refreshNonceHash: string,
+  ): Promise<boolean>;
+  revokePilotTurnGrant(turnId: string): Promise<boolean>;
+
   // Project-level agent grants
   grantProjectAccess(input: {
     projectId: string;
@@ -425,6 +464,7 @@ export class InMemoryAuthStore implements AuthStore {
   readonly oauthCodes = new Map<string, OAuthAuthCodeRecord>();
   readonly oauthTokens = new Map<string, OAuthTokenRecord>();
   readonly projectGrants = new Map<string, ProjectGrantRecord>();
+  readonly pilotTurnGrants = new Map<string, PilotTurnGrantRecord>();
 
   setRole(workspaceId: string, userId: string, role: WorkspaceRole): void {
     this.memberships.set(`${workspaceId}:${userId}`, role);
@@ -963,6 +1003,59 @@ export class InMemoryAuthStore implements AuthStore {
       }
     }
     return count;
+  }
+
+  async issuePilotTurnGrant(input: {
+    turnId: string;
+    workspaceId: string;
+    userId: string;
+    gameId: string;
+    chatId: string;
+    refreshNonceHash: string;
+    expiresAt: Date;
+  }): Promise<number | null> {
+    const existing = this.pilotTurnGrants.get(input.turnId);
+    if (existing) {
+      if (existing.revokedAt) return null;
+      existing.generation += 1;
+      existing.refreshNonceHash = input.refreshNonceHash;
+      existing.rotatedAt = new Date();
+      return existing.generation;
+    }
+    this.pilotTurnGrants.set(input.turnId, {
+      ...input,
+      generation: 0,
+      rotatedAt: null,
+      revokedAt: null,
+      createdAt: new Date(),
+    });
+    return 0;
+  }
+
+  async findPilotTurnGrant(turnId: string): Promise<PilotTurnGrantRecord | null> {
+    const grant = this.pilotTurnGrants.get(turnId);
+    return grant ? { ...grant } : null;
+  }
+
+  async rotatePilotTurnGrant(
+    turnId: string,
+    from: { generation: number; refreshNonceHash: string },
+    refreshNonceHash: string,
+  ): Promise<boolean> {
+    const grant = this.pilotTurnGrants.get(turnId);
+    if (!grant || grant.revokedAt || grant.expiresAt.getTime() <= Date.now()) return false;
+    if (grant.generation !== from.generation || grant.refreshNonceHash !== from.refreshNonceHash) return false;
+    grant.generation += 1;
+    grant.refreshNonceHash = refreshNonceHash;
+    grant.rotatedAt = new Date();
+    return true;
+  }
+
+  async revokePilotTurnGrant(turnId: string): Promise<boolean> {
+    const grant = this.pilotTurnGrants.get(turnId);
+    if (!grant || grant.revokedAt) return false;
+    grant.revokedAt = new Date();
+    return true;
   }
 
   async cleanupUnusedOAuthClients(olderThan: Date): Promise<number> {
@@ -1772,6 +1865,70 @@ export function createPgAuthStore(db: Database): AuthStore {
         )
         .returning({ id: oauthTokens.id });
       return rows.length;
+    },
+
+    async issuePilotTurnGrant(input) {
+      const rows = await db
+        .insert(pilotTurnGrants)
+        .values(
+          asInsert(pilotTurnGrants, {
+            turnId: input.turnId,
+            workspaceId: input.workspaceId,
+            userId: input.userId,
+            gameId: input.gameId,
+            chatId: input.chatId,
+            refreshNonceHash: input.refreshNonceHash,
+            expiresAt: input.expiresAt,
+          }),
+        )
+        .onConflictDoUpdate({
+          target: pilotTurnGrants.turnId,
+          set: asUpdate(pilotTurnGrants, {
+            generation: sql`${pilotTurnGrants.generation} + 1`,
+            refreshNonceHash: input.refreshNonceHash,
+            rotatedAt: sql`now()`,
+          }),
+          setWhere: isNull(pilotTurnGrants.revokedAt),
+        })
+        .returning({ generation: pilotTurnGrants.generation });
+      return rows[0]?.generation ?? null;
+    },
+
+    async findPilotTurnGrant(turnId) {
+      const [row] = await db.select().from(pilotTurnGrants).where(eq(pilotTurnGrants.turnId, turnId)).limit(1);
+      return row ?? null;
+    },
+
+    async rotatePilotTurnGrant(turnId, from, refreshNonceHash) {
+      const rows = await db
+        .update(pilotTurnGrants)
+        .set(
+          asUpdate(pilotTurnGrants, {
+            generation: from.generation + 1,
+            refreshNonceHash,
+            rotatedAt: sql`now()`,
+          }),
+        )
+        .where(
+          and(
+            eq(pilotTurnGrants.turnId, turnId),
+            eq(pilotTurnGrants.generation, from.generation),
+            eq(pilotTurnGrants.refreshNonceHash, from.refreshNonceHash),
+            isNull(pilotTurnGrants.revokedAt),
+            gt(pilotTurnGrants.expiresAt, new Date()),
+          ),
+        )
+        .returning({ turnId: pilotTurnGrants.turnId });
+      return rows.length > 0;
+    },
+
+    async revokePilotTurnGrant(turnId) {
+      const rows = await db
+        .update(pilotTurnGrants)
+        .set(asUpdate(pilotTurnGrants, { revokedAt: sql`now()` }))
+        .where(and(eq(pilotTurnGrants.turnId, turnId), isNull(pilotTurnGrants.revokedAt)))
+        .returning({ turnId: pilotTurnGrants.turnId });
+      return rows.length > 0;
     },
 
     async cleanupUnusedOAuthClients(olderThan) {

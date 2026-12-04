@@ -21,6 +21,7 @@ import {
 import type { OidcService } from './oidc.ts';
 import { isPatToken, verifyPat } from './pat.ts';
 import { resolvePreviewTokenSecret } from './preview-token.ts';
+import { isPilotTurnGrantLive } from './pilot-turn-grants.ts';
 import { isPilotTurnToken, verifyPilotTurnToken, type PilotTurnClaims } from './pilot-turn-token.ts';
 import {
   SESSION_COOKIE_NAME,
@@ -148,8 +149,9 @@ async function resolveBearerAuth(
 }
 
 /**
- * Resolves a per-turn Pilot MCP token (`og_ptt_...`). Returns `invalid` for a bad, expired or unsupported token
- * or a user who is no longer a workspace member, and `ended` for a valid token whose turn is no longer running.
+ * Resolves a per-turn Pilot MCP access token (`og_ptt_...`). Returns `invalid` for a bad, expired or unsupported
+ * token, a turn whose grant was revoked or has expired, or a user who is no longer a workspace member, and
+ * `ended` for a valid token whose turn is no longer running.
  */
 async function resolvePilotTurnAuth(
   deps: AuthMiddlewareDeps,
@@ -165,6 +167,7 @@ async function resolvePilotTurnAuth(
   }
   const claims = verifyPilotTurnToken(token, secret);
   if (!claims) return 'invalid';
+  if (!(await isPilotTurnGrantLive(deps.store, claims))) return 'invalid';
   const membership = await deps.store.findMembership(claims.workspaceId, claims.userId);
   if (!membership) return 'invalid';
   if (!(await deps.isPilotTurnActive(claims))) return 'ended';

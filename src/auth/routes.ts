@@ -1,5 +1,5 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { CloudError, isCloudError } from '../contracts/errors.ts';
 import { sanitizeBrowserDeviceId, sanitizeEntryId, sanitizeHookId, type CloudTrackingHandle } from '../cloud-tracking.ts';
 import type { AppConfig } from '../infra/config.ts';
@@ -39,6 +39,8 @@ import {
   type OAuth21Config,
 } from './oauth21.ts';
 import { createPat, listPats, revokePat } from './pat.ts';
+import { authenticatePilotOAuthClient, isPilotOAuthClient, refreshPilotTurnTokens } from './pilot-turn-grants.ts';
+import { resolvePreviewTokenSecret } from './preview-token.ts';
 import {
   DEFAULT_SESSION_TTL_SEC,
   DESKTOP_OIDC_CTX_COOKIE_NAME,
@@ -338,6 +340,30 @@ function parseBasicClientAuth(header: string | undefined): { clientId: string; c
   } catch {
     return null;
   }
+}
+
+/**
+ * The fields of a `POST /oauth/token` request and the client it names (HTTP Basic or body credentials).
+ * Hono caches the body, so the request can be read again by a later handler.
+ */
+export async function readOAuthTokenRequest(c: Context): Promise<{
+  body: Record<string, string>;
+  clientId?: string;
+  clientSecret?: string;
+}> {
+  const contentType = c.req.header('content-type') ?? '';
+  const body: Record<string, string> = {};
+  if (contentType.includes('application/json')) {
+    const raw = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === 'string') body[k] = v;
+    }
+  } else {
+    const params = new URLSearchParams(await c.req.text());
+    for (const [k, v] of params.entries()) body[k] = v;
+  }
+  const basic = parseBasicClientAuth(c.req.header('authorization'));
+  return { body, clientId: basic?.clientId ?? body.client_id, clientSecret: basic?.clientSecret ?? body.client_secret };
 }
 
 export interface AuthRoutesDeps extends AuthMiddlewareDeps {
@@ -1958,25 +1984,50 @@ function renderAuthPopupCallbackResponse(options: {
   });
 
   app.post('/oauth/token', async (c) => {
+    const { body, clientId, clientSecret } = await readOAuthTokenRequest(c);
+
+    const tokenError = (error: unknown) => {
+      if (isCloudError(error)) {
+        const oauthError =
+          error.status === 401
+            ? 'invalid_client'
+            : error.message.startsWith('unsupported_grant_type')
+              ? 'unsupported_grant_type'
+              : 'invalid_grant';
+        return c.json({ error: oauthError, error_description: error.message }, error.status as 400 | 401);
+      }
+      throw error;
+    };
+    c.header('Cache-Control', 'no-store');
+    c.header('Pragma', 'no-cache');
+
+    // Pilot refreshes the MCP tokens of a running turn (OPEND-6188), whatever the external Agent OAuth mode.
+    if (isPilotOAuthClient(deps.config, clientId)) {
+      try {
+        authenticatePilotOAuthClient(deps.config, clientSecret);
+        if (body.grant_type !== 'refresh_token') {
+          throw new CloudError('INVALID_ARGUMENT', 'unsupported_grant_type', { status: 400 });
+        }
+        const tokens = await refreshPilotTurnTokens(
+          deps.store,
+          resolvePreviewTokenSecret(deps.config),
+          body.refresh_token,
+          deps.isPilotTurnActive ?? (async () => false),
+        );
+        return c.json({
+          access_token: tokens.accessToken,
+          token_type: 'Bearer',
+          expires_in: tokens.expiresIn,
+          refresh_token: tokens.refreshToken,
+        }, 200);
+      } catch (error) {
+        return tokenError(error);
+      }
+    }
+
     if (oauthCfg.mode !== 'proxy') {
       return c.json({ error: 'unsupported_operation' }, 404);
     }
-
-    const contentType = c.req.header('content-type') ?? '';
-    let body: Record<string, string> = {};
-    if (contentType.includes('application/json')) {
-      const raw = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-      for (const [k, v] of Object.entries(raw)) {
-        if (typeof v === 'string') body[k] = v;
-      }
-    } else {
-      const params = new URLSearchParams(await c.req.text());
-      for (const [k, v] of params.entries()) body[k] = v;
-    }
-
-    const basic = parseBasicClientAuth(c.req.header('authorization'));
-    const clientId = basic?.clientId ?? body.client_id;
-    const clientSecret = basic?.clientSecret ?? body.client_secret;
 
     try {
       const tokenResponse = await exchangeOAuthToken(deps.store, oauthCfg, {
@@ -1989,20 +2040,9 @@ function renderAuthPopupCallbackResponse(options: {
         clientSecret,
         resource: body.resource,
       });
-      c.header('Cache-Control', 'no-store');
-      c.header('Pragma', 'no-cache');
       return c.json(tokenResponse, 200);
     } catch (error) {
-      if (isCloudError(error)) {
-        const oauthError =
-          error.status === 401
-            ? 'invalid_client'
-            : error.message.startsWith('unsupported_grant_type')
-              ? 'unsupported_grant_type'
-              : 'invalid_grant';
-        return c.json({ error: oauthError, error_description: error.message }, error.status as 400 | 401);
-      }
-      throw error;
+      return tokenError(error);
     }
   });
 
