@@ -1,3 +1,4 @@
+import { gamePropPalettes } from '../../shared/game-prop-palettes.ts';
 import { gameTools } from '../../shared/game-tools.ts';
 import { getKernelTool, inferGameTuneSubAction, normalizeGameKernelArgs } from '../../shared/opendesign-kernel-tools.ts';
 import { normalizeToolInput, validateInput } from '../../shared/phase1-tools.ts';
@@ -36,11 +37,23 @@ export const pilotTurnGameTools = [
   pilotTool('opendesign_project_write', 'Update game metadata or its status.', [
     'status', 'title', 'genre', 'style', 'setting', 'orientation', 'playableAd', 'params',
   ], { action: ['update_meta', 'set_status'] }),
-  pilotTool('opendesign_studio_action', 'Capture a game cover or inspect and adjust tuning with params.subAction (get, apply_draft, propose_presets, commit or reset).', ['params'], { action: ['capture_cover', 'tune'] }),
+  pilotTool('opendesign_studio_action', 'Capture a game cover or inspect and adjust tuning with params.subAction (get, apply_draft, propose_presets, commit or reset). search_game_props takes optional params.query. import_game_prop takes params.catalogId and optional params.palette (original, glacier or ember) and returns a game-relative GLB path.', ['params'], { action: ['capture_cover', 'tune', 'search_game_props', 'import_game_prop'] }),
   pilotTool('opendesign_publish', 'Publish the current game to its workspace market when requested.', [], { target: ['local_market'], action: ['publish'] }),
 ];
 const toolsByName = new Map(pilotTurnGameTools.map(tool => [tool.name, tool]));
-const gameOperations = new Map(gameTools.map(tool => [tool.name, tool]));
+const propOperations = ['search_game_props', 'import_game_prop'].map(action => {
+  const read = action === 'search_game_props';
+  return {
+    name: 'openmotion_game_' + action,
+    annotations: { readOnlyHint: read },
+    inputSchema: { type: 'object', properties: {
+      id: { type: 'string' },
+      ...(read ? { query: { type: 'string', maxLength: 200 } }
+        : { catalogId: { type: 'string', maxLength: 256 }, palette: { enum: Object.keys(gamePropPalettes) } }),
+    }, required: read ? ['id'] : ['id', 'catalogId'], additionalProperties: false },
+  };
+});
+const gameOperations = new Map([...gameTools, ...propOperations].map(tool => [tool.name, tool]));
 
 /** Route a validated Kernel operation to the existing revision-aware game bridge. */
 export function pilotGameOperation(name: string, raw: Args, gameId: string) {

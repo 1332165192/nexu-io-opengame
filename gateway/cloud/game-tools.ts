@@ -30,6 +30,8 @@ import { loadShelfSdk, type ShelfClient } from './shelf/client.ts';
 
 export const CLOUD_GAME_TOOL_NAMES = [
   'openmotion_game_get',
+  'openmotion_game_search_game_props',
+  'openmotion_game_import_game_prop',
   'openmotion_game_read_file',
   'openmotion_game_tune',
   'openmotion_game_validate',
@@ -282,6 +284,11 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
       const revision = call.revision;
       const projectId = await pinRevision(games, gameId, revision);
       const location: GameFileLocation = { id: gameId, workspaceId: owner.workspaceId, ownerUserId: owner.userId, shelfProjectId: projectId };
+      if (tool === 'search_game_props') {
+        const { searchGameProps } = await import('../game-prop-catalog.ts');
+        return { ...await searchGameProps(call.args.query), revision };
+      }
+      if (tool === 'import_game_prop') return games.importBuiltInProp(gameId, call.args.catalogId, call.args.palette, revision);
       if (tool === 'tune') {
         const tuning = await shelfGameTuning(games, shelf!, projectId, revision);
         if (call.args.action === 'commit' && !call.args.patch) throw fail('Supply the tuning patch to commit', 400, 'invalid_patch');

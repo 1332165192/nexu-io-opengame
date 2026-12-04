@@ -1328,5 +1328,12 @@
   "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "“{title}” için değiştirmek istediklerinizi aşağıya yazın. Super Agent mevcut dosyaları inceleyip yerinde düzenler.",
   "Polish gameplay feel and pacing": "Oynanış hissini ve tempoyu iyileştir",
   "Upgrade visuals and UI details": "Görselleri ve arayüz detaylarını geliştir",
-  "Check and fix current issues": "Mevcut sorunları kontrol edip düzelt"
+  "Check and fix current issues": "Mevcut sorunları kontrol edip düzelt",
+  "Built-in Kits": "Yerleşik kitler",
+  "Add built-in props to": "Yerleşik nesnelerin ekleneceği yer",
+  "Add to game": "Oyuna ekle",
+  "Added to {game}": "{game} oyununa eklendi",
+  "Glacier": "Buzul",
+  "Ember": "Kor",
+  "Could not load games": "Oyunlar yüklenemedi"
 }
