@@ -99,6 +99,8 @@ export type GameCard = {
   };
   /** Provenance recorded when an external MCP client creates, edits, or presents this workspace game. */
   mcpOrigin?: ExternalMcpOrigin;
+  /** Persisted quick-remix look, numbers, hero, and drawn-theme asset overrides saved on this copy. */
+  remixState?: GameRemixState;
   createdAt: string;
   updatedAt: string;
 };
@@ -181,6 +183,39 @@ export type ThemeAiPartSpec = {
   describe?: string; view?: HeroAiView; subject?: HeroAiSubject; fit?: 'cover' | 'contain';
 };
 
+/** One persisted or incoming asset override (such as an AI-drawn theme part) for a remix copy. */
+export type GameRemixAssetOverride = {
+  /** Game-relative file path once persisted, or an image data URL while being sent from Studio. */
+  src: string;
+  fit?: 'cover' | 'contain';
+};
+
+/** Quick-remix selection persisted on a workspace copy's `game.json` so shares, exports, and reloads match Studio. */
+export type GameRemixState = {
+  skinId: string;
+  params: Record<string, number>;
+  /** Game-relative path of the replacement hero picture (e.g. `heroes/h6.png` or `remix-assets/hero-...png`). */
+  hero?: string;
+  /** Asset key in the game bundle replaced by `hero` (from template `remix.heroAsset`, e.g. `car`). */
+  heroAsset?: string;
+  /** Additional live asset overrides (e.g. AI-drawn theme parts) keyed by asset name. */
+  assets?: Record<string, GameRemixAssetOverride>;
+  /** True when the Agent redrew the hero file directly so a drawn theme's hero does not cover it. */
+  agentHero?: boolean;
+};
+
+/** Payload sent by Studio to save quick-remix state on an existing workspace copy. */
+export type GameRemixStateInput = {
+  skinId?: string;
+  params?: Record<string, number>;
+  /** Game-relative file path or `data:image/...` URL for uploaded/AI-drawn hero. */
+  hero?: string | null;
+  heroAsset?: string | null;
+  /** Live asset overrides (game-relative file paths or `data:image/...` URLs for AI-drawn themes). */
+  assets?: Record<string, GameRemixAssetOverride> | null;
+  agentHero?: boolean;
+};
+
 /** Optional metadata overrides applied when remixing an existing local game or template. */
 export type GameRemixOptions = {
   genre?: GameGenre | null;
@@ -189,10 +224,16 @@ export type GameRemixOptions = {
   orientation?: 'landscape' | 'portrait' | null;
   /** Promote a pristine built-in template copy straight to ready when no agent build turn follows. */
   ready?: boolean;
-  /** Prebuilt look the player picked. Sent by the Studio; the service does not store it on the copy yet. */
+  /** Prebuilt look or AI theme id the player picked. Persisted on the created copy. */
   skinId?: string;
-  /** Tunable numbers that differ from the template defaults. Sent by the Studio; not stored on the copy yet. */
+  /** Tunable numbers that differ from the template defaults. Persisted on the created copy. */
   params?: Record<string, number>;
+  /** Selected replacement hero (game-relative path or `data:image/...` URL). Persisted on the created copy. */
+  hero?: string;
+  /** Asset key in the game bundle replaced by `hero` (from template `remix.heroAsset`). */
+  heroAsset?: string;
+  /** Additional live asset overrides (e.g. AI-drawn theme parts). Persisted on the created copy. */
+  assets?: Record<string, GameRemixAssetOverride>;
   /** Start from a clean editable starter scaffold instead of copying a compiled bundle's 900+ engine files. */
   cleanScaffold?: boolean;
 };

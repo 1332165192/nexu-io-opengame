@@ -11,6 +11,7 @@ import type { AccountSummary } from '../../../../shared/provider-directory';
 import { buildPlatformPackage, buildPlayablePackage, formatBytes, gameSlug, taptapFolderName, type GamePackageResult, type GamePackageTarget } from './gamePackage';
 import { buildTaptapStoreArt } from './taptapStoreArt';
 import { webPublishErrorKind } from '../../components/webPublishClient';
+import { flushPendingRemixSaves, hasPendingRemixSaves } from '../../motion/game/gameSkins';
 import { describeLinkError, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishDevToolId } from './devTools';
 import { sessionPublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
@@ -707,6 +708,9 @@ export const gamePublishActions = {
     };
 
     try {
+      if (hasPendingRemixSaves(session.gameId)) {
+        await flushPendingRemixSaves(session.gameId);
+      }
       const result = target === 'playable'
         ? await buildPlayablePackage(session.gameId, {
           networkName: session.picked ?? '',
