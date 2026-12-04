@@ -2398,7 +2398,8 @@ test('bundled templates exposing window.__omGame implement getState() alongside 
     if (!entry.isDirectory()) continue;
     const indexPath = path.join(templatesDir, entry.name, 'index.html');
     const html = await readFile(indexPath, 'utf8').catch(() => null);
-    if (!html || !html.includes('window.__omGame')) continue;
+    // Only templates that define the hook inline; others merely read it from an auto-start shim.
+    if (!html || !/window\.__omGame\s*=\s*\{/.test(html)) continue;
     checked += 1;
     assert.match(html, /window\.__omGame\s*=\s*\{[^}]*\bgetState\b/, `${entry.name}/index.html must expose window.__omGame.getState`);
     assert.match(html, /window\.__omGame\s*=\s*\{[^}]*\bstate\b/, `${entry.name}/index.html should keep window.__omGame.state alias`);
