@@ -31,6 +31,7 @@ import { lfsPointer } from './shared/repository-template-catalog.ts';
 import { zip } from './scripts/zip.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameEditableKind, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { sanitizeExternalMcpOrigin, type ExternalMcpOrigin } from './shared/external-mcp-origin.ts';
 import { isGameCatalogListId, normalizePlaytestActions, normalizePlaytestScripts, PLAYTEST_VALID_ACTION_EXAMPLE } from './shared/game-tools.ts';
 import { isGameTuningFilePath } from './shared/game-tuning.ts';
 import { GameTuningError, gameTuningStoreFor } from './gateway/game-tuning.ts';
@@ -2305,7 +2306,14 @@ export async function startGameBrowserPage(
   }
 }
 
-type StoredGame = GameCard & { rawPrompt?: string; kit?: 'coop-3d' | 'arcade-2d' | 'starter'; pristineTemplateCopy?: boolean; metadataEdited?: boolean };
+type StoredGame = GameCard & {
+  rawPrompt?: string;
+  kit?: 'coop-3d' | 'arcade-2d' | 'starter';
+  pristineTemplateCopy?: boolean;
+  metadataEdited?: boolean;
+  originSurface?: 'studio' | 'external_mcp';
+  sidebarHidden?: boolean;
+};
 type GameMetaPatch = Pick<Partial<GameCard>, 'title' | 'description' | 'controls' | 'cover' | 'i18n' | 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd'>;
 type Viewer = { plays: number; reaction: -1 | 0 | 1; favorite: boolean };
 
@@ -2606,7 +2614,19 @@ export class GameProjects {
   private async buildCard(id: string, sharedState?: Record<string, Viewer>): Promise<GameCard> {
     if (!sharedState) await this.ensureStorage();
     const { dir, source, resolvedId } = await this.locateCard(id);
-    const { rawPrompt: _rawPrompt, kit: _kit, trailer:_storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, metadataEdited: _metadataEdited, shareStats: _storedShareStats, ...stored } = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+    const {
+      rawPrompt: _rawPrompt,
+      kit: _kit,
+      trailer: _storedTrailer,
+      pristineTemplateCopy: _pristineTemplateCopy,
+      metadataEdited: _metadataEdited,
+      shareStats: _storedShareStats,
+      originSurface: _originSurface,
+      sidebarHidden: _sidebarHidden,
+      mcpOrigin: rawMcpOrigin,
+      ...stored
+    } = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+    const mcpOrigin = sanitizeExternalMcpOrigin(rawMcpOrigin);
     // Prism uses a lowercase region tag; Studio uses the canonical spelling.
     if (stored.i18n?.['pt-br']) stored.i18n['pt-BR'] ??= stored.i18n['pt-br'];
     const inspectDir = source === 'template' ? (this.activeHosted().cachedDirectory?.(dir) ?? dir) : dir;
@@ -2616,7 +2636,7 @@ export class GameProjects {
     const viewer = (Object.hasOwn(state, resolvedId) ? state[resolvedId] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
     const trailer=await this.readTrailer(resolvedId);
     const shareStats = source === 'mine' ? await readCachedWebPublishShareStats(path.dirname(this.root), 'game', resolvedId) : undefined;
-    return { ...stored, editableKind, ...(trailer?{trailer}:{}), ...(shareStats ? { shareStats } : {}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${resolvedId}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id: resolvedId, source, playUrl: `/api/games/${resolvedId}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
+    return { ...stored, ...(mcpOrigin ? { mcpOrigin } : {}), editableKind, ...(trailer?{trailer}:{}), ...(shareStats ? { shareStats } : {}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${resolvedId}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id: resolvedId, source, playUrl: `/api/games/${resolvedId}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
   }
   async get(id: string): Promise<GameCard> {
     return this.buildCard(id);
@@ -2816,6 +2836,82 @@ export class GameProjects {
     const { reaction: _reaction, favorite: _favorite, trailer:_trailer, shareStats: _shareStats, ...stored } = game;
     await saveJson(await safeFile(path.join(this.root, id), 'game.json', true), { ...stored, id });
   }
+  /** Record external MCP client provenance on a workspace game and ensure it surfaces in the sidebar mirror. */
+  async recordExternalMcpOrigin(id: string, rawOrigin: ExternalMcpOrigin): Promise<void> {
+    const origin = sanitizeExternalMcpOrigin(rawOrigin);
+    if (!origin) return;
+    await this.mutate(async () => {
+      const located = await this.locateCard(id, true).catch(() => null);
+      if (!located) return;
+      const stored = await jsonFile<StoredGame>(path.join(located.dir, 'game.json')).catch(() => null);
+      if (!stored || stored.source !== 'mine') return;
+      stored.mcpOrigin = {
+        ...(stored.mcpOrigin ?? {}),
+        ...origin,
+        hostAgent: origin.hostAgent !== 'unknown' ? origin.hostAgent : (stored.mcpOrigin?.hostAgent ?? 'unknown'),
+        clientName: origin.clientName ?? stored.mcpOrigin?.clientName,
+        clientVersion: origin.clientVersion ?? stored.mcpOrigin?.clientVersion,
+      };
+      stored.originSurface = 'external_mcp';
+      if (stored.sidebarHidden) delete stored.sidebarHidden;
+      await this.save(id, stored);
+    });
+  }
+  /** Mark a workspace game as originating from Studio so deleting its local chat never resurfaces it as an external mirror. */
+  async markStudioOrigin(id: string): Promise<void> {
+    await this.mutate(async () => {
+      const located = await this.locateCard(id, true).catch(() => null);
+      if (!located) return;
+      const stored = await jsonFile<StoredGame>(path.join(located.dir, 'game.json')).catch(() => null);
+      if (!stored || stored.source !== 'mine' || stored.mcpOrigin) return;
+      if (stored.originSurface === 'studio') return;
+      stored.originSurface = 'studio';
+      await this.save(id, stored);
+    });
+  }
+  /** Hide or restore an external workspace game in the sidebar Tasks mirror without deleting the project. */
+  async setSidebarHidden(id: string, hidden: boolean): Promise<boolean> {
+    return this.mutate(async () => {
+      const located = await this.locateCard(id, true).catch(() => null);
+      if (!located) return false;
+      const stored = await jsonFile<StoredGame>(path.join(located.dir, 'game.json')).catch(() => null);
+      if (!stored || stored.source !== 'mine') return false;
+      if (hidden) stored.sidebarHidden = true;
+      else delete stored.sidebarHidden;
+      await this.save(id, stored);
+      return true;
+    });
+  }
+  /** List workspace-owned games eligible for read-only external sidebar mirroring (before chat deduplication). */
+  async listExternalMirrorGames(): Promise<GameCard[]> {
+    await this.ensureStorage();
+    const entries = await readdir(this.root, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    const mirrors: GameCard[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      const id = entry.name;
+      try {
+        idPart(id);
+        const dir = path.join(this.root, id);
+        const stored = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+        if (stored.source !== 'mine' || stored.sidebarHidden) continue;
+        const hasExplicitMcp = Boolean(sanitizeExternalMcpOrigin(stored.mcpOrigin));
+        if (!hasExplicitMcp) {
+          if (stored.originSurface === 'studio') continue;
+          if (stored.status === 'draft') {
+            if (await this.isUntouchedDraftUnlocked(id)) continue;
+          }
+        }
+        mirrors.push(await this.get(id));
+      } catch {
+        /* Skip unreadable or incomplete folders so one broken project never hides other mirrors. */
+      }
+    }
+    return mirrors;
+  }
   private async builtInTemplateOrigin(id: string | null | undefined): Promise<StoredGame | null> {
     if (!id) return null;
     try {
@@ -2896,7 +2992,7 @@ export class GameProjects {
       originalMeta.cover
       && (orientation === original.orientation || await storedCoverMatchesOrientation(target, originalMeta.cover, orientation)),
     );
-    const game: StoredGame = { ...original, editableKind, genre, style, setting, orientation, playableAd, titleCustomized: undefined, tags: undefined, kit: scaffoldKit, cover: keepOriginalCover ? (originalMeta.cover ?? null) : null, ...(rawPrompt ? { rawPrompt } : {}), ...(readyBuiltInTemplate ? { pristineTemplateCopy: true } : {}), id: newId, title: readyBuiltInTemplate ? original.title : `${original.title.slice(0,72)} remix`, source: 'mine' as const, status: promoteToReady ? ('ready' as const) : ('draft' as const), plays: 0, likes: 0, dislikes: 0, reaction: 0 as const, favorite: false, remixOf: id, createdAt: now, updatedAt: now };
+    const game: StoredGame = { ...original, mcpOrigin: undefined, originSurface: undefined, sidebarHidden: undefined, editableKind, genre, style, setting, orientation, playableAd, titleCustomized: undefined, tags: undefined, kit: scaffoldKit, cover: keepOriginalCover ? (originalMeta.cover ?? null) : null, ...(rawPrompt ? { rawPrompt } : {}), ...(readyBuiltInTemplate ? { pristineTemplateCopy: true } : {}), id: newId, title: readyBuiltInTemplate ? original.title : `${original.title.slice(0,72)} remix`, source: 'mine' as const, status: promoteToReady ? ('ready' as const) : ('draft' as const), plays: 0, likes: 0, dislikes: 0, reaction: 0 as const, favorite: false, remixOf: id, createdAt: now, updatedAt: now };
     await this.save(newId, game);
     const templateContext: TemplateInstructionContext | undefined = readyBuiltInTemplate
       ? { readyBuiltInTemplate: true, templateOverrides, editableKind }
@@ -4916,7 +5012,14 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
     const parts = url.pathname.slice(prefix.length).split('/').filter(Boolean).map(decodeURIComponent);
     if (await gameCommunityHttp(req, res, parts, workspace, input)) return true;
     const service = gameProjectsFor(workspace, runtimeRoot);
-    if (!parts.length) { if (req.method === 'GET') return json(200, await service.catalog()); if (req.method === 'POST') return json(201,await createSinglePlayerGame(service, await input(req, LIMIT))); }
+    if (!parts.length) {
+      if (req.method === 'GET') return json(200, await service.catalog());
+      if (req.method === 'POST') {
+        const created = await createSinglePlayerGame(service, await input(req, LIMIT));
+        await service.markStudioOrigin(created.game.id);
+        return json(201, created);
+      }
+    }
     if (parts.length === 1 && parts[0] === 'external-feed' && req.method === 'GET') {
       const feed = await loadExternalPlayableFeed();
       return json(200, feed);
@@ -5151,7 +5254,9 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       if (action === 'playtest') return json(200,await service.playtest(id,await input(req, LIMIT)));
       if (action === 'update-meta') return json(200,await service.updateMeta(id,await input(req, LIMIT)));
       if (action === 'remix') {
-        return json(201, await service.remix(id, await optionalJsonInput(req, LIMIT) as GameRemixOptions | undefined));
+        const remixed = await service.remix(id, await optionalJsonInput(req, LIMIT) as GameRemixOptions | undefined);
+        await service.markStudioOrigin(remixed.game.id);
+        return json(201, remixed);
       }
       if (action === 'play') return json(200,await service.interact(id,'play'));
       if (action === 'reaction') return json(200,await service.interact(id,'reaction',(await input(req,1024))?.value));
