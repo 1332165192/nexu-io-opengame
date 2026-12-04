@@ -6,6 +6,7 @@ import {
   gameValidationPassed,
   matchesSuperAgentMonetizationError,
   normalizeOpenMotionToolName,
+  resolveCanonicalGameToolAction,
   type SuperAgentActionCard,
   type SuperAgentApproval,
   type SuperAgentArtifact,
@@ -108,7 +109,8 @@ function isWorkItem(message: SuperAgentMessage): boolean {
 function isFailedGameValidation(event?: SuperAgentToolEvent): boolean {
   if (!event || event.status === 'running') return false;
   if (event.validation !== undefined) return event.validation.passed === false;
-  return (event.validationPassed ?? gameValidationPassed(event.tool, event.outputPreview)) === false;
+  const parsedArgs = parseToolInputArgs(event.inputPreview);
+  return (event.validationPassed ?? gameValidationPassed(event.tool, event.outputPreview, parsedArgs)) === false;
 }
 
 function toolHealKey(event?: SuperAgentToolEvent): string {
@@ -564,15 +566,35 @@ function isAgentMemoryShellCommand(event?: SuperAgentToolEvent): boolean {
 
 function workflowGuideDetail(event: SuperAgentToolEvent, t: Translate): string | undefined {
   const tool = normalizeOpenMotionToolName(event.tool ?? '');
-  if (tool !== 'openmotion_read_workflow' || !event.inputPreview || event.status === 'failed') {
+  if (!event.inputPreview || event.status === 'failed') {
+    return sanitizeUserHomePath(event.summary);
+  }
+  const isLegacyWorkflow = tool === 'openmotion_read_workflow';
+  const isKernelWorkflow = tool === 'opendesign_catalog';
+  if (!isLegacyWorkflow && !isKernelWorkflow) {
     return sanitizeUserHomePath(event.summary);
   }
 
   const args = parseToolInputArgs(event.inputPreview);
   if (!args) return sanitizeUserHomePath(event.summary);
 
-  const workflow = args.workflow ?? 'production';
-  const section = args.section ?? 'start';
+  let workflow: unknown;
+  let section: unknown;
+  if (isLegacyWorkflow) {
+    workflow = args.workflow ?? 'production';
+    section = args.section ?? 'start';
+  } else {
+    if (args.kind !== 'workflows' || args.action !== 'get' || typeof args.id !== 'string') {
+      return sanitizeUserHomePath(event.summary);
+    }
+    const cleanId = args.id
+      .replace(/^skills\/opendesign\/references\//, '')
+      .replace(/\.md$/i, '');
+    const slash = cleanId.indexOf('/');
+    if (slash <= 0) return sanitizeUserHomePath(event.summary);
+    workflow = cleanId.slice(0, slash);
+    section = cleanId.slice(slash + 1);
+  }
   if (typeof workflow !== 'string' || typeof section !== 'string') return sanitizeUserHomePath(event.summary);
   if (workflow === 'game' && Object.hasOwn(gameGuideSections, section)) return t(gameGuideSections[section]);
   if (workflow === 'media') {
@@ -620,7 +642,14 @@ function isReadOnlyPrepTool(
   if (!options.includeRunning && event.status === 'running') return false;
   if (!options.includeFailed && (event.status === 'failed' || isFailedGameValidation(event))) return false;
   if (isAgentMemoryShellCommand(event)) return true;
-  if (event.readOnly === true && event.progressKey !== 'job:status' && !event.progressKey?.startsWith('verify:')) {
+  if (
+    event.readOnly === true
+    && event.progressKey !== 'job:status'
+    && event.progressKey !== 'job:wait_all'
+    && event.progressKey !== 'job_read:status'
+    && event.progressKey !== 'job_read:wait_all'
+    && !event.progressKey?.startsWith('verify:')
+  ) {
     return true;
   }
 
@@ -639,6 +668,11 @@ function isReadOnlyPrepTool(
     || tool === 'openmotion_get_project'
     || tool === 'openmotion_list_versions'
     || tool === 'openmotion_workspace_resources'
+    || tool === 'opendesign_discover'
+    || tool === 'opendesign_catalog'
+    || tool === 'opendesign_project_read'
+    || tool === 'opendesign_file_read'
+    || tool === 'opendesign_asset_read'
   ) {
     return true;
   }
@@ -658,11 +692,25 @@ function isReadOnlyPrepTool(
     // Deliberately exclude "status" because media generation polling waits up to 55s and delivers artifacts.
     return action === 'list' || action === 'get' || action === 'read';
   }
-  if (tool === 'openmotion_job_manage') {
+  if (tool === 'openmotion_job_manage' || tool === 'opendesign_job_read') {
     return action === 'list';
   }
   if (tool === 'openmotion_game_wechat') {
     return action === 'status';
+  }
+  if (tool === 'opendesign_publish') {
+    return (args?.target === 'wechat_minigame' && action === 'status')
+      || (args?.target === 'cloud_web' && (action === 'deploy_status' || action === 'status' || action === 'list'));
+  }
+  if (tool === 'opendesign_studio_action') {
+    const params = args?.params && typeof args.params === 'object' && !Array.isArray(args.params)
+      ? args.params as Record<string, unknown>
+      : {};
+    const sub = typeof params.subAction === 'string' ? params.subAction : typeof params.action === 'string' ? params.action : '';
+    return action === 'open_in'
+      || (action === 'trailer' && sub === 'status')
+      || (action === 'tune' && (sub === 'get' || event.operation === 'tune:get'))
+      || (action === 'comments' && sub === 'list');
   }
   return event.category === 'file_read';
 }
@@ -678,6 +726,7 @@ function presentProgressiveToolStatus(
   const normalized = normalizeOpenMotionToolName(toolName);
   const args = parseToolInputArgs(event?.inputPreview);
   const action = typeof args?.action === 'string' ? args.action : '';
+  const studio = typeof args?.studio === 'string' ? args.studio : (event?.domain ?? '');
   if (
     normalized === 'openmotion_read_workflow'
     || normalized === 'openmotion_capability_discover'
@@ -692,28 +741,60 @@ function presentProgressiveToolStatus(
     || normalized === 'openmotion_get_project'
     || normalized === 'openmotion_list_versions'
     || normalized === 'openmotion_workspace_resources'
+    || normalized === 'opendesign_discover'
+    || normalized === 'opendesign_catalog'
+    || normalized === 'opendesign_project_read'
+    || normalized === 'opendesign_file_read'
+    || normalized === 'opendesign_asset_read'
   ) {
     return t('Preparing workflow guides & environment…');
   }
+
+  const gameAction = resolveCanonicalGameToolAction(normalized, args ?? {})
+    ?? (event?.domain === 'game' && event.progressKey === 'project_write:create' ? 'create'
+      : event?.domain === 'game' && event.progressKey === 'file_write:write' ? 'write_files'
+      : event?.progressKey === 'verify:validate' ? 'validate'
+      : event?.progressKey === 'verify:simulate' ? 'simulate'
+      : event?.progressKey === 'verify:playtest' ? 'playtest'
+      : event?.progressKey === 'studio_action:capture_cover' ? 'capture_cover'
+      : event?.domain === 'game' && (event.progressKey === 'project_write:update_meta' || event.progressKey === 'project_write:set_status') ? 'update_meta'
+      : event?.progressKey === 'publish:local_market' ? 'publish'
+      : undefined);
+
+  if (gameAction) {
+    switch (gameAction) {
+      case 'create':
+      case 'duplicate':
+        return t('Creating game project…');
+      case 'write_files':
+        return t('Writing game source files…');
+      case 'validate':
+        return t('Validating game build…');
+      case 'simulate':
+        return t('Simulating game logic…');
+      case 'playtest':
+        return t('Playtesting game…');
+      case 'capture_cover':
+        return t('Capturing game cover…');
+      case 'update_meta':
+      case 'set_status':
+      case 'tune':
+        return t('Updating game details…');
+      case 'publish':
+      case 'wechat':
+        return t('Publishing game…');
+      case 'get':
+      case 'list':
+      case 'read_file':
+        return t('Preparing workflow guides & environment…');
+      default:
+        break;
+    }
+  }
+
   switch (normalized) {
-    case 'openmotion_game_create':
-      return t('Creating game project…');
-    case 'openmotion_game_write_files':
-      return t('Writing game source files…');
-    case 'openmotion_game_validate':
-      return t('Validating game build…');
-    case 'openmotion_game_simulate':
-      return t('Simulating game logic…');
-    case 'openmotion_game_playtest':
-      return t('Playtesting game…');
-    case 'openmotion_game_capture_cover':
-      return t('Capturing game cover…');
-    case 'openmotion_game_update_meta':
-    case 'openmotion_game_set_status':
-      return t('Updating game details…');
-    case 'openmotion_game_publish':
-      return t('Publishing game…');
     case 'openmotion_capability_run':
+    case 'opendesign_capability_run':
       return t('Generating media assets…');
     case 'openmotion_media_use':
       if (action === 'generate') return t('Generating media assets…');
@@ -721,14 +802,26 @@ function presentProgressiveToolStatus(
     case 'openmotion_assets_use':
     case 'openmotion_assets':
       if (action === 'generate') return t('Generating media assets…');
-      if (action === 'status') return t('Waiting for media generation…');
+      if (action === 'status' || action === 'wait_all') return t('Waiting for media generation…');
       if (action === 'list' || action === 'get' || action === 'read') {
         return t('Preparing workflow guides & environment…');
       }
       return t('Working on your request…');
     case 'openmotion_job_manage':
-      if (action === 'status' || action === 'resume') return t('Waiting for media generation…');
-      if (action === 'list') return t('Preparing workflow guides & environment…');
+    case 'opendesign_job_read':
+    case 'opendesign_job_write':
+      if (
+        action === 'status'
+        || action === 'wait_all'
+        || action === 'resume'
+        || event?.progressKey === 'job_read:status'
+        || event?.progressKey === 'job_read:wait_all'
+      ) {
+        return t('Waiting for media generation…');
+      }
+      if (action === 'list' || event?.progressKey === 'job_read:list') {
+        return t('Preparing workflow guides & environment…');
+      }
       return t('Working on your request…');
     case 'openmotion_design_project':
       if (action === 'create') return t('Creating design project…');
@@ -745,6 +838,27 @@ function presentProgressiveToolStatus(
       return t('Updating Motion composition…');
     case 'openmotion_export_request':
       return t('Exporting video…');
+    case 'opendesign_project_write':
+      if (studio === 'design' && (action === 'create' || event?.operation === 'create')) return t('Creating design project…');
+      if (studio === 'motion' && (action === 'create' || event?.operation === 'create')) return t('Creating Motion project…');
+      return t('Working on your request…');
+    case 'opendesign_file_write':
+      if (studio === 'design') return t('Updating design source…');
+      if (studio === 'motion') return t('Updating Motion composition…');
+      return t('Working on your request…');
+    case 'opendesign_studio_action':
+      if (studio === 'motion' && (action === 'export' || event?.progressKey === 'studio_action:export')) {
+        return t('Exporting video…');
+      }
+      return t('Working on your request…');
+    case 'opendesign_publish':
+      if (args?.target === 'cloud_web' || event?.progressKey === 'publish:cloud_web') {
+        return studio === 'game' ? t('Publishing game…') : t('Publishing…');
+      }
+      if (args?.target === 'local_market' || args?.target === 'wechat_minigame') {
+        return t('Publishing game…');
+      }
+      return t('Working on your request…');
     default:
       return t('Working on your request…');
   }
@@ -782,7 +896,10 @@ function resolveConsumerLiveActivity(
       || tool === 'openmotion_media_use'
       || tool === 'openmotion_assets'
       || tool === 'openmotion_assets_use'
-      || tool === 'openmotion_job_manage';
+      || tool === 'openmotion_job_manage'
+      || tool === 'opendesign_capability_run'
+      || tool === 'opendesign_job_read'
+      || tool === 'opendesign_job_write';
   };
   const runningNonMediaSubstantive = [...runningTools].reverse().find(
     ev => !isReadOnlyPrepTool(ev, { includeRunning: true, includeFailed: true }) && !isMediaGenerationTool(ev),

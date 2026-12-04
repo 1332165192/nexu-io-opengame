@@ -214,6 +214,10 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         movementThreshold: { type: 'number', minimum: 0, maximum: 100 },
         expectedPhase: { type: 'string', maxLength: 64 },
         waitForReadyMs: { type: 'integer', minimum: 0, maximum: 30000 },
+        query: { anyOf: [{ type: 'string', maxLength: 500 }, { type: 'object', additionalProperties: true }] },
+        containerAudit: { type: 'boolean' },
+        audioAudit: { type: 'boolean' },
+        personaAudit: { type: 'boolean' },
         scripts: {
           anyOf: [
             { enum: ['idle', 'reference'] },
@@ -448,7 +452,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_publish',
     title: 'OpenDesign · Publish',
     description:
-      'Publish or manage external/market releases. PUBLISH & WECHAT SECURITY REDLINE: requires explicit user authorization and passing validation before release; never auto-publish during drafting. target=local_market publishes a workspace game locally. target=cloud_web publishes/deploys, checks status/deploy_status, unpublishes, or lists live HTTPS OpenDesign Cloud links for game/design/motion (via studio+projectId) or standalone HTML (params.targetKind="html", params.sourcePath) (returns settingsHandoff when signed out). target=wechat_minigame manages WeChat Mini Game steps (check action=status first and follow status.guidance; upload private keys are selected only via Studio\'s right-hand Publish → WeChat Mini Game panel—NEVER ask users for key text or local key paths; use set_appid for AppID and confirm only for account/testers/category/review/filing/release; ip_check/preview/upload contact WeChat; on uncertain upload ask user to check console then call confirm_upload(present), and retrying an uncertain version is blocked unless confirmMissing=true).',
+      'Publish or share deliverables online. PUBLISH & WECHAT SECURITY REDLINE: never auto-publish during drafting; validate first. target=cloud_web publishes/updates/checks/unpublishes/lists live HTTPS OpenDesign Cloud links for game/design/motion (studio+projectId) or HTML (params.targetKind="html", params.sourcePath) — call this whenever the user asks to share with teammates/friends or get an online play link (that request authorizes publishing; if signed out, surface settingsHandoff instead of telling users to self-host). target=local_market publishes a workspace game locally when asked. target=wechat_minigame manages WeChat Mini Game steps (check action=status first and follow status.guidance; upload .key stays in Studio\'s Publish → WeChat Mini Game panel—NEVER ask for key text/paths; use set_appid for AppID, confirm only for account/testers/category/review/filing/release; ip_check/preview/upload contact WeChat; on uncertain upload verify console then call confirm_upload(present), blocked unless confirmMissing=true).',
     inputSchema: obj(
       {
         target: { enum: ['cloud_web', 'local_market', 'wechat_minigame'] },
@@ -582,6 +586,147 @@ export function getKernelTool(name: string): KernelToolDefinition | undefined {
 
 const CONTROL_PARAM_KEYS = ['action', 'subAction', 'command', 'operation'] as const;
 
+const GAME_STUDIO_ACTION_HOIST_KEYS: Readonly<Record<string, readonly string[]>> = {
+  tune: ['subAction', 'patch', 'focusIds', 'presets', 'presetId', 'note'],
+  trailer: ['subAction', 'mode'],
+  export: ['format', 'network', 'ios', 'android', 'lang', 'difficulty', 'ctaText', 'startLevel', 'mode', 'outputPath'],
+  capture_cover: ['room', 'actions', 'delayMs', 'waitForReadyMs'],
+};
+
+const GAME_UPDATE_META_HOIST_KEYS = ['description', 'controls', 'cover', 'i18n'] as const;
+const GAME_FILE_WRITE_HOIST_KEYS = ['deletePaths', 'replaceAll'] as const;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function hoistTopLevelIntoParams(
+  out: Record<string, unknown>,
+  keys: readonly string[],
+): void {
+  const rawParams = out.params;
+  if (rawParams !== undefined && !isPlainRecord(rawParams)) return;
+  const baseParams = isPlainRecord(rawParams) ? rawParams : undefined;
+  let nextParams: Record<string, unknown> | undefined;
+  for (const key of keys) {
+    if (!Object.hasOwn(out, key) || out[key] === undefined) continue;
+    const paramsObj = nextParams ?? (baseParams ? { ...baseParams } : {});
+    if (key === 'subAction') {
+      const existingControl = paramsObj.subAction ?? paramsObj.action;
+      if (existingControl === undefined) {
+        paramsObj.subAction = out[key];
+        delete out[key];
+        nextParams = paramsObj;
+      } else if (existingControl === out[key]) {
+        delete out[key];
+      }
+      // Contradictory top-level subAction vs params.subAction/action is left in place to fail validation.
+      continue;
+    }
+    if (paramsObj[key] === undefined) {
+      paramsObj[key] = out[key];
+      delete out[key];
+      nextParams = paramsObj;
+    } else if (paramsObj[key] === out[key]) {
+      delete out[key];
+    }
+  }
+  if (nextParams) out.params = nextParams;
+}
+
+/**
+ * Unambiguously infer the Game Studio `tune` sub-action when omitted without
+ * overriding explicit or contradictory control fields.
+ */
+export function inferGameTuneSubAction(
+  params: Record<string, unknown>,
+): 'get' | 'apply_draft' | 'propose_presets' | undefined {
+  for (const key of CONTROL_PARAM_KEYS) {
+    if (params[key] !== undefined) return undefined;
+  }
+  if (params.presets !== undefined) return 'propose_presets';
+  if (params.patch !== undefined || params.presetId !== undefined) return 'apply_draft';
+  const hasDefinedKeys = Object.entries(params).some(([, value]) => value !== undefined);
+  return hasDefinedKeys ? undefined : 'get';
+}
+
+/**
+ * Tolerantly normalize common flat-vs-nested LLM argument slips on Game Studio
+ * Kernel v2 calls before both authorization checks (`kernelToolAnnotations`) and
+ * execution (`dispatchKernelTool`), while keeping studio explicitness, billing
+ * redlines, non-destructive deletes, and control-conflict rejections strict.
+ */
+export function normalizeGameKernelArgs(name: string, rawArgs: unknown): unknown {
+  if (!isPlainRecord(rawArgs)) return rawArgs;
+  const studio = rawArgs.studio;
+  const target = rawArgs.target;
+  const action = rawArgs.action;
+  const isGameStudio = studio === 'game';
+  const isGamePublishTarget = target === 'local_market' || target === 'wechat_minigame';
+  if (!isGameStudio && !isGamePublishTarget) return rawArgs;
+
+  const out: Record<string, unknown> = { ...rawArgs };
+
+  // Accept legacy `id` alias as `projectId` on game-scoped tools that do not define an `id` property.
+  const acceptsProjectIdAlias =
+    (name === 'opendesign_project_read' && isGameStudio && action !== 'list')
+    || (name === 'opendesign_file_read' && isGameStudio)
+    || (name === 'opendesign_file_write' && isGameStudio)
+    || (name === 'opendesign_project_write' && isGameStudio && action !== 'create')
+    || (name === 'opendesign_verify' && isGameStudio)
+    || (name === 'opendesign_studio_action' && isGameStudio)
+    || (name === 'opendesign_publish' && isGamePublishTarget)
+    || (name === 'opendesign_present' && isGameStudio && target === 'artifact');
+  if (
+    acceptsProjectIdAlias
+    && out.projectId === undefined
+    && typeof out.id === 'string'
+    && out.id.trim().length > 0
+  ) {
+    out.projectId = out.id.trim();
+    delete out.id;
+  }
+
+  if (name === 'opendesign_studio_action' && isGameStudio && typeof action === 'string') {
+    const hoistKeys = GAME_STUDIO_ACTION_HOIST_KEYS[action];
+    if (hoistKeys) hoistTopLevelIntoParams(out, hoistKeys);
+  } else if (name === 'opendesign_project_write' && isGameStudio) {
+    if (action === 'update_meta') {
+      hoistTopLevelIntoParams(out, GAME_UPDATE_META_HOIST_KEYS);
+    } else if (action === 'set_status' && isPlainRecord(out.params) && out.params.status !== undefined) {
+      if (out.status === undefined) {
+        out.status = out.params.status;
+        const nextParams = { ...out.params };
+        delete nextParams.status;
+        out.params = nextParams;
+      } else if (out.status === out.params.status) {
+        const nextParams = { ...out.params };
+        delete nextParams.status;
+        out.params = nextParams;
+      }
+    }
+  } else if (name === 'opendesign_file_write' && isGameStudio && action === 'write') {
+    hoistTopLevelIntoParams(out, GAME_FILE_WRITE_HOIST_KEYS);
+    if (out.files === undefined && isPlainRecord(out.params) && Array.isArray(out.params.files)) {
+      out.files = out.params.files;
+      const nextParams = { ...out.params };
+      delete nextParams.files;
+      out.params = nextParams;
+    }
+    const paramsObj = isPlainRecord(out.params) ? out.params : undefined;
+    if (
+      Array.isArray(out.files)
+      && out.files.length === 0
+      && Array.isArray(paramsObj?.deletePaths)
+      && paramsObj.deletePaths.length > 0
+    ) {
+      delete out.files;
+    }
+  }
+
+  return out;
+}
+
 function hasConflictingControlParams(
   params: Record<string, unknown>,
   allowedKeys: readonly string[],
@@ -602,7 +747,8 @@ function hasConflictingControlParams(
  * so external MCP hosts also honor static ToolAnnotations.readOnlyHint cleanly.
  */
 export function kernelToolAnnotations(name: string, args: unknown): KernelToolAnnotations | undefined {
-  const input = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+  const normalizedInput = normalizeGameKernelArgs(name, args);
+  const input = (normalizedInput && typeof normalizedInput === 'object' ? normalizedInput : {}) as Record<string, unknown>;
   if (name === 'opendesign_job_read') return readOpen;
   if (name === 'opendesign_job_write') return writeOpen;
   if (name === 'opendesign_publish') {
@@ -657,12 +803,18 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
           return readLocal;
         }
       } else {
-        const subAction = typeof params.subAction === 'string'
+        // Any remaining top-level subAction indicates a conflict with params and must stay write-scoped.
+        if (input.subAction !== undefined) return writeLocal;
+        const explicitSub = typeof params.subAction === 'string'
           ? params.subAction
           : typeof params.action === 'string'
             ? params.action
             : '';
-        if (op.readOnlySubActions.includes(subAction) && !hasConflictingControlParams(params, ['subAction', 'action'], subAction)) {
+        const subAction = explicitSub || (studio === 'game' && action === 'tune' ? (inferGameTuneSubAction(params) ?? '') : '');
+        if (
+          op.readOnlySubActions.includes(subAction)
+          && !hasConflictingControlParams(params, ['subAction', 'action'], explicitSub || undefined)
+        ) {
           return readLocal;
         }
       }
@@ -690,7 +842,7 @@ export function kernelInstructions(): string {
     'You are connected to OpenDesign (Game, Design, Motion, and Media workspace) via 15 base opendesign_* tools.',
     'Before authoring in any studio, read opendesign://workflow/<domain>/start (domain=game|design|motion|media) via resources/read or opendesign_catalog(kind=workflows, action=get, id="<domain>/start").',
     'Always pass explicit studio ("game"|"design"|"motion") on project/file/verify/studio_action calls.',
-    'Use opendesign_job_read for approval-free polling, opendesign_job_write for cancel/resume/retry_save, and opendesign_publish for local_market/cloud_web/wechat_minigame releases.',
+    'Use opendesign_job_read for approval-free polling, opendesign_job_write for cancel/resume/retry_save, and opendesign_publish for local_market/cloud_web/wechat_minigame releases. When a user asks for a public shareable link (e.g. to send a game or page to teammates), call opendesign_publish(target="cloud_web", action="publish", studio, projectId, requestId) after validation instead of telling them to host locally.',
     'Respect StudioSpec.filePolicy locks, reuse stable requestId on retries, never ask for WeChat private key text/paths, and never hard-delete projects.',
   ].join(' ');
 }

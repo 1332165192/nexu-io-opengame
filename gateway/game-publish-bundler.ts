@@ -85,10 +85,13 @@ const MIME_BY_EXT: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
+const UNPACKED_RASTER_MIN_BYTES = 256 * 1024;
+const DYNAMIC_RASTER_EXT_RE = /(?:\+\s*['"`]\.(?:png|jpe?g)['"`]|\$\{[^}]+\}\.(?:png|jpe?g)\b)/i;
 const TEXT_CORPUS_RE = /\.(?:html?|css|m?js|cjs|json|svg|webmanifest)$/i;
 const DEAD_ARTIFACT_RE = /(?:^|\/)(?:thumbs\.db|desktop\.ini)$|\.(?:map|d\.ts|bak|orig)$/i;
 const ROOT_DOC_ARTIFACT_RE = /^(?:readme|license|changelog)(?:\.[^/]+)?$/i;
 const ROOT_COVER_RE = /^cover\.(?:webp|png|jpe?g)$/i;
+const NESTED_STUDIO_COVER_RE = /^assets\/cover\.(?:webp|png|jpe?g)$/i;
 const ALREADY_MINIFIED_JS_RE = /(?:[.-]min|\.part\d+)\.(?:m?js|cjs)$/i;
 const COMPRESSIBLE_PACK_RE = /\.(?:json|atlas|plist|cconb|bin|svg|xml|txt|scml|fnt|tmx|tsx|wav|gltf|glb|m?js|cjs|part\d+)$/i;
 const AUDIO_EXT_RE = /\.(?:mp3|wav|ogg|m4a)(?:\.part\d+)?$/i;
@@ -523,7 +526,7 @@ async function compressPackedRastersToWebp(
       const [relPath, orig] = candidates[idx];
       const isPng = /\.png$/i.test(relPath);
       const webp = await transcodeRasterToWebp(orig, orig, isPng ? 'image/png' : 'image/jpeg', {
-        losslessPng: isPng,
+        losslessPng: false,
         quality: 82,
       });
       if (webp && webp.length > 0 && webp.length < orig.length) {
@@ -535,6 +538,75 @@ async function compressPackedRastersToWebp(
   };
   await Promise.all(Array.from({ length: Math.min(RASTER_CONCURRENCY, candidates.length) }, () => worker()));
   return converted;
+}
+
+async function compressUnpackedRastersToWebp(
+  fileMap: Map<string, Buffer>,
+  entryPath: string,
+): Promise<number> {
+  const textEntries: Array<[string, string]> = [];
+  for (const [relPath, buf] of fileMap.entries()) {
+    if (!TEXT_CORPUS_RE.test(relPath) || buf.length > 2 * 1024 * 1024) continue;
+    const text = buf.toString('utf8');
+    // Skip renaming unpacked local images if code dynamically synthesizes `.png`/`.jpg` extensions.
+    if (DYNAMIC_RASTER_EXT_RE.test(text)) return 0;
+    textEntries.push([relPath, text]);
+  }
+  const corpus = textEntries.map(([, text]) => text).join('\n');
+  const candidates = [...fileMap.entries()]
+    .filter(([relPath, buf]) => {
+      if (relPath === entryPath) return false;
+      if (relPath.startsWith('_shared-assets/') || relPath.startsWith('_om_packs/') || relPath.startsWith('_om_chunks/')) return false;
+      if (!/\.(?:png|jpe?g)$/i.test(relPath)) return false;
+      if (buf.length < UNPACKED_RASTER_MIN_BYTES) return false;
+      const webpPath = relPath.replace(/\.(?:png|jpe?g)$/i, '.webp');
+      if (fileMap.has(webpPath)) return false;
+      return corpus.includes(relPath);
+    })
+    .sort((a, b) => b[1].length - a[1].length)
+    .slice(0, MAX_OPTIMIZE_RASTER_IMAGES);
+
+  if (candidates.length === 0) return 0;
+
+  const renames = new Map<string, { webpPath: string; bytes: Buffer }>();
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < candidates.length) {
+      const idx = cursor++;
+      const [relPath, orig] = candidates[idx];
+      const isPng = /\.png$/i.test(relPath);
+      const webp = await transcodeRasterToWebp(orig, orig, isPng ? 'image/png' : 'image/jpeg', {
+        losslessPng: false,
+        quality: 82,
+      });
+      if (webp && webp.length > 0 && webp.length < orig.length) {
+        renames.set(relPath, {
+          webpPath: relPath.replace(/\.(?:png|jpe?g)$/i, '.webp'),
+          bytes: webp,
+        });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(RASTER_CONCURRENCY, candidates.length) }, () => worker()));
+  if (renames.size === 0) return 0;
+
+  for (const [oldPath, { webpPath, bytes }] of renames.entries()) {
+    fileMap.delete(oldPath);
+    fileMap.set(webpPath, bytes);
+  }
+  for (const [relPath, originalText] of textEntries) {
+    let nextText = originalText;
+    for (const [oldPath, { webpPath }] of renames.entries()) {
+      if (!nextText.includes(oldPath)) continue;
+      const escaped = oldPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const pattern = new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?=[?#"'\\s)\\]}]|$)`, 'g');
+      nextText = nextText.replace(pattern, webpPath);
+    }
+    if (nextText !== originalText) {
+      fileMap.set(relPath, Buffer.from(nextText, 'utf8'));
+    }
+  }
+  return renames.size;
 }
 
 function applyHtmlPerformanceHints(entryPath: string, fileMap: Map<string, Buffer>): void {
@@ -1148,9 +1220,14 @@ export async function optimizeGamePublishBundle(input: GamePublishOptimizeInput)
 
   // Stage 1: Dead/non-runtime artifact pruning
   const unusedCandidates = new Set<string>();
-  for (const relPath of fileMap.keys()) {
+  for (const [relPath, buf] of fileMap.entries()) {
     if (relPath === input.entryPath) continue;
-    if (DEAD_ARTIFACT_RE.test(relPath) || ROOT_DOC_ARTIFACT_RE.test(relPath) || ROOT_COVER_RE.test(relPath)) {
+    if (
+      DEAD_ARTIFACT_RE.test(relPath)
+      || ROOT_DOC_ARTIFACT_RE.test(relPath)
+      || ROOT_COVER_RE.test(relPath)
+      || (NESTED_STUDIO_COVER_RE.test(relPath) && buf.length >= UNPACKED_RASTER_MIN_BYTES)
+    ) {
       unusedCandidates.add(relPath);
     }
   }
@@ -1174,10 +1251,10 @@ export async function optimizeGamePublishBundle(input: GamePublishOptimizeInput)
   const willPackVfs = fileMap.size > vfsThreshold || fileMap.size > maxFiles;
   const pinned = willPackVfs ? collectPinnedAssets(input.entryPath, fileMap) : new Set<string>();
 
-  // Stage 4: Game-local raster compression to WebP when packed inside VFS
+  // Stage 4: Game-local raster compression to WebP (in-place inside VFS, or safe path-rewritten WebP when unpacked)
   const packedRasterCount = willPackVfs
     ? await compressPackedRastersToWebp(fileMap, mimeOverrides, input.entryPath, pinned)
-    : 0;
+    : await compressUnpackedRastersToWebp(fileMap, input.entryPath);
 
   // Stage 5: HTML preload & lazy-loading hints
   applyHtmlPerformanceHints(input.entryPath, fileMap);

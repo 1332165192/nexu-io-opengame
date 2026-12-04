@@ -62,6 +62,7 @@ import {
 import { findCapability, type CapabilityDefinition } from '../shared/capability-registry.ts';
 import type { Modality } from '../shared/gateway.ts';
 import { normalizeToolInput, phase1Tools, validateInput } from '../shared/phase1-tools.ts';
+import { getKernelTool, inferGameTuneSubAction, isKernelToolName, normalizeGameKernelArgs } from '../shared/opendesign-kernel-tools.ts';
 import { parseDryRunFlag } from '../shared/tool-input-error.ts';
 import {
   DEFAULT_SUPER_AGENT_APPROVAL_TIMEOUT_MS,
@@ -87,8 +88,10 @@ import {
   normalizeOpenMotionToolName,
   normalizeSuperAgentTitle,
   resolveArtifactChatIntent,
+  resolveCanonicalGameToolAction,
   resolvePaidGenerationPolicy,
   summarizeSuperAgentChat,
+  type CanonicalGameToolAction,
   type PaidGenerationPolicy,
   type SuperAgentActionCard,
   type SuperAgentApproval,
@@ -435,7 +438,7 @@ You have access to every capability across OpenMotion:
    - Create/remix single-player games only (explain single-player scope and ask before adapting explicit multiplayer requests; existing multiplayer projects may be inspected/playtested).
    - For TapTap publishing or store art previews, read openmotion_read_workflow(workflow="game", section="taptap") and follow it step by step (auto-install @taptap/cli if missing, agree scope once, --dry-run before every --yes, never handle codes/tokens or submit for review, deliver 4 individual store image cards).
    - ${wechatPublishInstructions}
-   - Build & verify loop: set status="building", author core game code in openmotion_game_write_files while multimodal jobs run (skip optional manage renaming, embed whole literal asset URLs without startsWith('/') guards, load canvas sprites via offscreen new Image()), run openmotion_game_validate as soon as runnable, run ONE consolidated openmotion_game_playtest (call openmotion_game_simulate only when hasLogicModule is true / the game uses logic.js). Fix all hard defects before ready; once passing with 0 errors, inspect contactSheetPath critically and allow at most 1 focused visual/cohesion/onboarding polish pass (write_files + 1 confirmation playtest), then stop. Capture cover once via openmotion_game_capture_cover, call openmotion_game_update_meta, set status="ready" (call openmotion_game_publish only when explicitly asked), and present via openmotion_present_artifact(kind="game-project", projectId=...). For explicit cloud deploy, if web_publish/deploy fails with OPENDESIGN_SIGN_IN_REQUIRED, stop without retrying or calling openmotion_open_preview/present_artifact(kind="web") for /settings/providers — Studio shows the inline publish sign-in card automatically.
+   - Build & verify loop: set status="building", author core game code in openmotion_game_write_files while multimodal jobs run (skip optional manage renaming, embed whole literal asset URLs without startsWith('/') guards, load canvas sprites via offscreen new Image()), run openmotion_game_validate as soon as runnable, run ONE consolidated openmotion_game_playtest (call openmotion_game_simulate only when hasLogicModule is true / the game uses logic.js). Fix all hard defects before ready; once passing with 0 errors, inspect contactSheetPath critically and allow at most 1 focused visual/cohesion/onboarding polish pass (write_files + 1 confirmation playtest), then stop. Capture cover once via openmotion_game_capture_cover, call openmotion_game_update_meta, set status="ready" (call openmotion_game_publish only when explicitly asked), and present via openmotion_present_artifact(kind="game-project", projectId=...). When asked to share a game with teammates/friends or get an online link, validate and publish via cloud web share (never teach localhost/tunnels); on OPENDESIGN_SIGN_IN_REQUIRED, stop without retrying or calling openmotion_open_preview/present_artifact(kind="web") for /settings/providers — Studio shows the inline publish sign-in card automatically.
    - ${gameIntentPrecedenceInstructions}
    - For Game Studio multimodal discovery, onboarding, consent, and batch waiting, follow openmotion://workflow/game/start together with Section 4 below (skip multimodal generation only on explicit pure-code requests or when paidGenerationPolicy="forbid").
 3. Editable Motion Videos (HyperFrames / Motion Studio — embedded live in Super Agent's right-hand Artifact Viewer):
@@ -479,7 +482,7 @@ Use the registered OpenMotion MCP tools (mcp__openmotion__*) and injected <openm
    - Otherwise, call openmotion_read_workflow(workflow="game", section="start") and openmotion_game_get(id=...) as the single owner of Game Studio build rules and default multimodal asset packs. Respect its Fast Track read budget (start is self-contained for standard 2D games and custom remixes; do NOT bulk-read gates, audio, flow, style, craft, controls, brief, genres, or review; load animation/playable/minigame/lookup strictly on demand without slicing, and NEVER shell-read stale plugin caches under ~/.codex/plugins/cache/). Create/remix single-player games only.
    - For TapTap publishing or store image previews, read openmotion_read_workflow(workflow="game", section="taptap") and follow it step by step (auto-install @taptap/cli if missing, agree scope once, --dry-run before every --yes, never handle codes/tokens or submit for review, deliver 4 individual store image cards).
    - ${wechatPublishInstructions}
-   - Build & verify loop: set status="building", author cohesive files via openmotion_game_write_files while multimodal jobs run (skip optional manage renaming, embed whole literal asset URLs without startsWith('/') guards, load canvas sprites via offscreen new Image()), run openmotion_game_validate as soon as runnable, then ONE consolidated openmotion_game_playtest (call openmotion_game_simulate only when hasLogicModule is true / the game uses logic.js). Fix all hard defects before ready; once passing with 0 errors, inspect contactSheetPath critically and allow at most 1 focused visual/cohesion/onboarding polish pass (write_files + 1 confirmation playtest), then stop. Capture cover once (openmotion_game_capture_cover), call openmotion_game_update_meta, set status="ready" (call openmotion_game_publish only when explicitly asked), and present via openmotion_present_artifact(kind="game-project", projectId=...). For explicit cloud deploy, if web_publish/deploy fails with OPENDESIGN_SIGN_IN_REQUIRED, stop without retrying or calling openmotion_open_preview/present_artifact(kind="web") for /settings/providers — Studio renders the inline publish sign-in card automatically.
+   - Build & verify loop: set status="building", author cohesive files via openmotion_game_write_files while multimodal jobs run (skip optional manage renaming, embed whole literal asset URLs without startsWith('/') guards, load canvas sprites via offscreen new Image()), run openmotion_game_validate as soon as runnable, then ONE consolidated openmotion_game_playtest (call openmotion_game_simulate only when hasLogicModule is true / the game uses logic.js). Fix all hard defects before ready; once passing with 0 errors, inspect contactSheetPath critically and allow at most 1 focused visual/cohesion/onboarding polish pass (write_files + 1 confirmation playtest), then stop. Capture cover once (openmotion_game_capture_cover), call openmotion_game_update_meta, set status="ready" (call openmotion_game_publish only when explicitly asked), and present via openmotion_present_artifact(kind="game-project", projectId=...). When asked to share a game with teammates/friends or get an online link, validate and publish via cloud web share (never teach localhost/tunnels); on OPENDESIGN_SIGN_IN_REQUIRED, stop without retrying or calling openmotion_open_preview/present_artifact(kind="web") for /settings/providers — Studio renders the inline publish sign-in card automatically.
    - ${gameIntentPrecedenceInstructions}
    - For Game Studio multimodal discovery, onboarding, consent, and batch waiting, follow openmotion://workflow/game/start together with Section 4 below (skip multimodal generation only on explicit pure-code requests or when paidGenerationPolicy="forbid").
 3. Editable Motion Videos (HyperFrames / Motion Studio — embedded live in Super Agent's Artifact Viewer):
@@ -638,7 +641,7 @@ function isTuningScalarMap(value: unknown): value is Record<string, GameTuningSc
   return Object.values(value as Record<string, unknown>).every(v => typeof v === 'number' || typeof v === 'boolean');
 }
 
-function extractTuningCardFromTool(
+export function extractTuningCardFromTool(
   toolName: string,
   toolArgs: Record<string, unknown>,
   rawOutput: unknown,
@@ -648,16 +651,29 @@ function extractTuningCardFromTool(
   if (!ok) return undefined;
   const normalized = normalizeOpenMotionToolName(toolName).replace(/^motion_/, 'openmotion_');
   const isDirectTune = normalized === 'openmotion_game_tune';
-  const isKernelTune = normalized === 'opendesign_studio_action' && toolArgs.studio === 'game' && toolArgs.action === 'tune';
+  const normalizedKernelArgs = normalized === 'opendesign_studio_action'
+    ? normalizeGameKernelArgs('opendesign_studio_action', toolArgs)
+    : toolArgs;
+  const effectiveArgs = normalizedKernelArgs && typeof normalizedKernelArgs === 'object' && !Array.isArray(normalizedKernelArgs)
+    ? normalizedKernelArgs as Record<string, unknown>
+    : toolArgs;
+  const isKernelTune = normalized === 'opendesign_studio_action' && effectiveArgs.studio === 'game' && effectiveArgs.action === 'tune';
   if (!isDirectTune && !isKernelTune) return undefined;
 
   const payload = unwrapToolPayload(rawOutput);
   if (!payload) return undefined;
+  const tuneParams = effectiveArgs.params && typeof effectiveArgs.params === 'object' && !Array.isArray(effectiveArgs.params)
+    ? effectiveArgs.params as Record<string, unknown>
+    : {};
   const rawAction = typeof payload.action === 'string'
     ? payload.action
     : isDirectTune
       ? String(toolArgs.action ?? '')
-      : String((toolArgs.params as Record<string, unknown> | undefined)?.subAction ?? '');
+      : typeof tuneParams.subAction === 'string'
+        ? tuneParams.subAction
+        : typeof tuneParams.action === 'string'
+          ? tuneParams.action
+          : (inferGameTuneSubAction(tuneParams) ?? '');
   if (!['apply_draft', 'propose_presets', 'commit', 'reset'].includes(rawAction)) return undefined;
 
   const stateObj = payload.state && typeof payload.state === 'object' ? payload.state as Record<string, unknown> : null;
@@ -665,10 +681,10 @@ function extractTuningCardFromTool(
     ? payload.gameId
     : typeof stateObj?.gameId === 'string' && stateObj.gameId
       ? stateObj.gameId
-      : typeof toolArgs.id === 'string'
-        ? toolArgs.id
-        : typeof toolArgs.projectId === 'string'
-          ? toolArgs.projectId
+      : typeof effectiveArgs.id === 'string'
+        ? effectiveArgs.id
+        : typeof effectiveArgs.projectId === 'string'
+          ? effectiveArgs.projectId
           : '';
   if (!gameId) return undefined;
 
@@ -772,7 +788,13 @@ export function extractActionCardFromTool(
   const record = value && typeof value === 'object' ? value as Record<string, unknown> : null;
   const payload = unwrapToolPayload(value) ?? record;
 
-  if (ok && name === 'openmotion_open_preview' && args.target === 'providers') {
+  if (
+    ok
+    && (
+      (name === 'openmotion_open_preview' && args.target === 'providers')
+      || (name === 'opendesign_present' && args.target === 'workspace_surface' && args.surface === 'providers')
+    )
+  ) {
     const entry = resolveProviderSetupEntry(typeof args.entry === 'string' ? args.entry : undefined);
     return actionCardForProviderSetupEntry(entry);
   }
@@ -780,23 +802,45 @@ export function extractActionCardFromTool(
   const webPublish = args.webPublish && typeof args.webPublish === 'object'
     ? args.webPublish as Record<string, unknown>
     : null;
+  const publishParams = args.params && typeof args.params === 'object' && !Array.isArray(args.params)
+    ? args.params as Record<string, unknown>
+    : null;
+  const isKernelCloudPublish = name === 'opendesign_publish' && args.target === 'cloud_web';
   const isWebPublishTool =
     ((name === 'openmotion_assets_use' || name === 'openmotion_assets') && args.action === 'web_publish')
-    || (name === 'openmotion_design_project' && args.action === 'deploy');
+    || (name === 'openmotion_design_project' && args.action === 'deploy')
+    || isKernelCloudPublish;
   const isErrorResult = !ok || record?.isError === true;
   if (isWebPublishTool) {
-    const isPublishAction = name === 'openmotion_design_project' || webPublish?.command === 'publish';
+    const kernelCloudAction = typeof args.action === 'string'
+      ? args.action
+      : typeof publishParams?.subAction === 'string'
+        ? publishParams.subAction
+        : typeof publishParams?.action === 'string'
+          ? publishParams.action
+          : typeof publishParams?.command === 'string'
+            ? publishParams.command
+            : 'publish';
+    const isPublishAction = name === 'openmotion_design_project'
+      || webPublish?.command === 'publish'
+      || (isKernelCloudPublish && (kernelCloudAction === 'publish' || kernelCloudAction === 'deploy'));
     if (!isErrorResult || !isPublishAction) return undefined;
     const errorText = extractActionCardErrorText(value);
     if (/OPENDESIGN_SIGN_IN_REQUIRED|AUTH_REQUIRED|Sign in with OpenDesign/i.test(errorText)) {
       const targetKind = name === 'openmotion_design_project'
         ? 'design'
-        : isWebPublishTargetKind(webPublish?.targetKind)
-          ? webPublish.targetKind
-          : undefined;
+        : isKernelCloudPublish
+          ? (isWebPublishTargetKind(publishParams?.targetKind ?? args.studio)
+              ? (publishParams?.targetKind ?? args.studio) as 'design' | 'game' | 'html' | 'motion'
+              : undefined)
+          : isWebPublishTargetKind(webPublish?.targetKind)
+            ? webPublish.targetKind
+            : undefined;
       const rawTargetId = name === 'openmotion_design_project'
         ? args.projectId
-        : webPublish?.targetId;
+        : isKernelCloudPublish
+          ? (publishParams?.targetId ?? args.projectId ?? args.id)
+          : webPublish?.targetId;
       const targetId = typeof rawTargetId === 'string' && rawTargetId.trim() ? rawTargetId.trim() : undefined;
       return {
         id: `action:web_publish_sign_in:${targetKind ?? 'web'}:${targetId ?? 'default'}`,
@@ -815,7 +859,10 @@ export function extractActionCardFromTool(
     || name === 'openmotion_assets'
     || name === 'openmotion_media_use'
     || name === 'openmotion_capability_run'
-    || name === 'openmotion_job_manage';
+    || name === 'openmotion_job_manage'
+    || name === 'opendesign_capability_run'
+    || name === 'opendesign_job_read'
+    || name === 'opendesign_job_write';
   const jobFailed = (payload?.job as Record<string, unknown> | undefined)?.state === 'failed';
   if (isMediaTool && (isErrorResult || jobFailed)) {
     const errorText = extractActionCardErrorText(value);
@@ -884,12 +931,17 @@ const MEDIA_ACTION_CARD_TOOLS = new Set([
   'openmotion_media_use',
   'openmotion_capability_run',
   'openmotion_job_manage',
+  'opendesign_capability_run',
+  'opendesign_job_read',
+  'opendesign_job_write',
 ]);
 
 function isMediaExecutionOrStatusCall(toolName: string, args: Record<string, unknown>): boolean {
   const name = normalizeOpenMotionToolName(toolName);
-  if (name === 'openmotion_capability_run') return args.dryRun !== true;
+  if (name === 'openmotion_capability_run' || name === 'opendesign_capability_run') return args.dryRun !== true;
   if (name === 'openmotion_job_manage') return args.action === 'status' || args.action === 'resume';
+  if (name === 'opendesign_job_read') return args.action === 'status' || args.action === 'wait_all';
+  if (name === 'opendesign_job_write') return args.action === 'resume';
   if (name === 'openmotion_assets_use' || name === 'openmotion_assets' || name === 'openmotion_media_use') {
     return args.action === 'generate' || args.action === 'status' || args.action === 'resume';
   }
@@ -1595,7 +1647,7 @@ function buildCodexCompactAssetReadContentItems(
 
 function isAssetReadTool(toolName: string, args: Record<string, unknown>): boolean {
   const name = normalizeOpenMotionToolName(toolName);
-  return (name === 'openmotion_assets_use' || name === 'openmotion_asset_manage') && args.action === 'read';
+  return (name === 'openmotion_assets_use' || name === 'openmotion_asset_manage' || name === 'opendesign_asset_read') && args.action === 'read';
 }
 
 function summarizeToolResult(tool: string, value: any, ok: boolean): string | undefined {
@@ -1607,9 +1659,12 @@ function summarizeToolResult(tool: string, value: any, ok: boolean): string | un
     }
     if (Array.isArray(value?.items)) return `${value.items.length} resource(s)`;
   }
-  if (name === 'openmotion_capability_discover' && Array.isArray(value?.capabilities)) return `${value.capabilities.length} capability(s)`;
+  if ((name === 'openmotion_capability_discover' || name === 'opendesign_discover') && Array.isArray(value?.capabilities)) {
+    return `${value.capabilities.length} capability(s)`;
+  }
   if (value?.dryRun === true) return value?.selectedModel ? `Dry run · ${value.selectedModel}` : 'Dry run complete';
   if (value?.project?.title) return value.project.title;
+  if (value?.game?.title) return String(value.game.title);
   if (value?.title && value?.projectId) return String(value.title);
   if (value?.job?.state) return `Job ${value.job.state}`;
   if (value?.asset?.name) return String(value.asset.name);
@@ -4152,22 +4207,28 @@ export class SuperAgentConversations {
     return nextJob;
   }
 
-  private noteToolIntent(active: ActiveSuperAgentChat, ev: Pick<SuperAgentToolEvent, 'tool' | 'category'>) {
+  private noteToolIntent(active: ActiveSuperAgentChat, ev: Pick<SuperAgentToolEvent, 'tool' | 'category' | 'domain'>) {
     const clean = normalizeOpenMotionToolName(ev.tool);
-    if (clean.startsWith('openmotion_game_')) {
+    if (clean.startsWith('openmotion_game_') || ev.domain === 'game') {
       active.chat.intent = 'game';
       return;
     }
-    if (clean.startsWith('openmotion_design_')) {
+    if (clean.startsWith('openmotion_design_') || ev.domain === 'design') {
       active.chat.intent = 'website';
       return;
     }
-    if (clean === 'openmotion_create_project' || clean === 'openmotion_edit_project' || clean === 'openmotion_export_request') {
+    if (
+      clean === 'openmotion_create_project'
+      || clean === 'openmotion_edit_project'
+      || clean === 'openmotion_export_request'
+      || ev.domain === 'motion'
+    ) {
       active.chat.intent = 'video';
       return;
     }
     if (
       !clean.startsWith('openmotion_')
+      && !clean.startsWith('opendesign_')
       && !active.chat.artifacts.length
       && (!active.chat.intent || active.chat.intent === 'chat')
       && (ev.category === 'command' || ev.category === 'file_read' || ev.category === 'file_write' || ev.category === 'file_edit' || ev.category === 'file_delete' || ev.category === 'search')
@@ -5020,6 +5081,7 @@ export class SuperAgentConversations {
         const files = ev.files ?? classified.files;
         const command = ev.command ?? classified.command;
         const category = ev.category ?? classified.category;
+        this.noteToolIntent(active, { tool: ev.tool, category, domain: classified.domain });
         this.updateActivity(active, { phase: 'tool', label, activeToolName: ev.tool }, true);
         this.pushMessage(active, {
           id: `tool:${ev.callId}`,
@@ -5196,7 +5258,7 @@ export class SuperAgentConversations {
       const msgId = `tool:${callId}`;
       const startedAt = Date.now();
       const classifiedStart = classifySuperAgentTool(toolName, toolArgs);
-      this.noteToolIntent(active, { tool: toolName, category: classifiedStart.category });
+      this.noteToolIntent(active, { tool: toolName, category: classifiedStart.category, domain: classifiedStart.domain });
       this.updateActivity(active, { phase: 'tool', label: classifiedStart.label, activeToolName: toolName }, true);
       this.pushMessage(active, {
         id: msgId,
@@ -5685,7 +5747,7 @@ export class SuperAgentConversations {
               finalizeReasoning();
               const toolName = normalizeOpenMotionToolName(String(block.name));
               const classified = classifySuperAgentTool(toolName, {});
-              this.noteToolIntent(active, { tool: toolName, category: classified.category });
+              this.noteToolIntent(active, { tool: toolName, category: classified.category, domain: classified.domain });
               this.updateActivity(active, { phase: 'tool', label: classified.label, activeToolName: toolName }, true);
             }
           } else if (
@@ -5771,6 +5833,7 @@ export class SuperAgentConversations {
                   inputPreview: previewJson(toolArgs, 1800),
                   startedAt,
                 };
+                this.noteToolIntent(active, toolEvent);
                 this.updateActivity(active, { phase: 'tool', label: toolEvent.label, activeToolName: toolName }, true);
                 this.pushMessage(active, {
                   id: `tool:${block.id}`,
@@ -6453,9 +6516,63 @@ export class SuperAgentConversations {
     }
 
     const normalizedTool = normalizeOpenMotionToolName(toolName);
-    const phase1Def = exposedPhase1Tools.find(tool => tool.name === normalizedTool);
+    const isKernelTool = isKernelToolName(normalizedTool);
+    const phase1Def = isKernelTool
+      ? getKernelTool(normalizedTool)
+      : exposedPhase1Tools.find(tool => tool.name === normalizedTool);
     if (!phase1Def) throw new Error(`Unknown tool: ${toolName}`);
-    const args = { ...rawArgs };
+    const forgedArgs = isKernelTool ? normalizeGameKernelArgs(normalizedTool, rawArgs) : rawArgs;
+    const args: Record<string, unknown> = forgedArgs && typeof forgedArgs === 'object' && !Array.isArray(forgedArgs)
+      ? { ...(forgedArgs as Record<string, unknown>) }
+      : { ...rawArgs };
+    if (normalizedTool === 'opendesign_present' && args.target === 'artifact') {
+      const normalizedPresentArgs = normalizeToolInput(phase1Def.inputSchema, args) ?? args;
+      validateInput(phase1Def.inputSchema, normalizedPresentArgs);
+      const presentArgs = normalizedPresentArgs as Record<string, unknown>;
+      if (typeof presentArgs.assetId === 'string' && presentArgs.assetId.trim()) {
+        const assetId = presentArgs.assetId.trim();
+        const versionId = typeof presentArgs.versionId === 'string' && presentArgs.versionId.trim()
+          ? presentArgs.versionId.trim()
+          : (await new AssetLibrary(this.store).get(assetId)).currentVersionId;
+        return this.presentAsset(active.chat.id, {
+          assetId,
+          versionId,
+          animation: typeof presentArgs.animation === 'string' ? presentArgs.animation : undefined,
+        });
+      }
+      if (presentArgs.studio === 'game' && typeof presentArgs.projectId === 'string' && presentArgs.projectId.trim()) {
+        const projectId = presentArgs.projectId.trim();
+        const games = gameProjectsFor(this.store.directory);
+        let gameValidationFailed: { diagnostics: Array<{ path: string; message: string }> } | undefined;
+        const current = await games.get(projectId).catch(() => null);
+        if (current && current.source === 'mine' && current.status === 'building') {
+          const validation = await games.validate(projectId).catch(() => null);
+          const isUnmodifiedStarter = Boolean(validation?.warnings?.some(warning => warning.includes('still equals the starter kit')))
+            || await games.isUntouchedDraft(projectId).catch(() => false);
+          if (validation?.passed && !isUnmodifiedStarter) {
+            await games.status(projectId, 'ready').catch(() => {});
+            (active.mutatedGameIds ??= new Set()).add(projectId);
+          } else {
+            gameValidationFailed = { diagnostics: validation?.diagnostics ?? [] };
+          }
+        }
+        const artifact = await this.resolvePresentedArtifact({ kind: 'game-project', projectId });
+        if (gameValidationFailed && artifact.kind === 'game-project') {
+          artifact.buildPhase = 'building';
+        }
+        const stored = await this.presentChatArtifact(active, artifact);
+        const game = await games.detail(projectId).catch(() => current);
+        return {
+          studio: 'game',
+          projectId,
+          ...(game ? { game } : {}),
+          previewUrl: `${runtime.origin}/game?id=${encodeURIComponent(projectId)}`,
+          presented: true,
+          artifact: stored,
+          ...(gameValidationFailed ? { validationPassed: false, diagnostics: gameValidationFailed.diagnostics } : {}),
+        };
+      }
+    }
     if (normalizedTool === 'openmotion_asset_manage' && ['present_asset', 'browse_models', 'acquire_model'].includes(String(args.action))) {
       if (args.conversationId !== undefined && args.conversationId !== active.chat.id) throw new Error('Presentation must target the current conversation');
       args.conversationId = active.chat.id;
@@ -6473,8 +6590,9 @@ export class SuperAgentConversations {
       }
     }
     const isLegacyGenerate = (normalizedTool === 'openmotion_assets_use' || normalizedTool === 'openmotion_media_use') && args.action === 'generate';
-    const isCapabilityDryRun = normalizedTool === 'openmotion_capability_run' ? parseDryRunFlag(args.dryRun) : false;
-    const isCapabilityRun = normalizedTool === 'openmotion_capability_run'
+    const isCapabilityTool = normalizedTool === 'openmotion_capability_run' || normalizedTool === 'opendesign_capability_run';
+    const isCapabilityDryRun = isCapabilityTool ? parseDryRunFlag(args.dryRun) : false;
+    const isCapabilityRun = isCapabilityTool
       && (args.action === undefined || args.action === 'run')
       && !isCapabilityDryRun;
     if (isLegacyGenerate || isCapabilityRun) {
@@ -6506,7 +6624,7 @@ export class SuperAgentConversations {
         throw new Error('Generation declined by the user');
       }
       if (active.stopped) throw new Error('Conversation stopped');
-      if (normalizedTool === 'openmotion_assets_use' || normalizedTool === 'openmotion_capability_run') {
+      if (normalizedTool === 'openmotion_assets_use' || isCapabilityTool) {
         args.conversationId = active.chat.id;
         args.requestId ??= `sa-${assetHash({ conversation: active.chat.id, callId }).slice(0, 48)}`;
       }
@@ -6617,7 +6735,7 @@ export class SuperAgentConversations {
 
     const host = superAgentHostContext(active.chat.engine);
     const tracking = this.options.tracking;
-    const legacyName = legacyToolName(normalizedTool);
+    const legacyName = isKernelTool ? normalizedTool : legacyToolName(normalizedTool);
     const trackableTool = Boolean(tracking && (mcpToolNames as readonly unknown[]).includes(legacyName));
     const trackingStartedAt = trackableTool ? performance.now() : 0;
     let trackingFields: {
@@ -6641,7 +6759,7 @@ export class SuperAgentConversations {
       trackingFields = {
         tool_name: legacyName as typeof mcpToolNames[number],
         ...(mcpRawToolNames.includes(normalizedTool) ? { raw_tool_name: normalizedTool } : {}),
-        kernel_version: 'v1',
+        kernel_version: isKernelTool ? 'v2' : 'v1',
         ...(studioId ? { studio_id: studioId } : {}),
         call_id: randomUUID(),
         accepted,
@@ -6679,6 +6797,7 @@ export class SuperAgentConversations {
         normalizedTool === 'openmotion_assets_use'
         || normalizedTool === 'openmotion_assets'
         || normalizedTool === 'openmotion_job_manage'
+        || normalizedTool === 'opendesign_job_read'
       ) && args.action === 'wait_all';
       const waitAllIdSet = isWaitAllCall && Array.isArray(args.jobIds)
         ? new Set(args.jobIds.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0).map(entry => entry.trim()))
@@ -6695,14 +6814,35 @@ export class SuperAgentConversations {
             : (signal ?? active.abortController?.signal))
         : undefined;
 
+      const invokePhase1 = (invokeArgs: Record<string, unknown>, invokeOptions?: { signal?: AbortSignal }) => (
+        isKernelTool
+          ? runtime.phase1().callKernel(normalizedTool, invokeArgs, host, invokeOptions)
+          : runtime.phase1().call(normalizedTool, invokeArgs, host, invokeOptions)
+      );
+
       let result: unknown;
       try {
-        if (normalizedTool === 'openmotion_game_create') {
+        const isGameCreateCall =
+          normalizedTool === 'openmotion_game_create'
+          || (normalizedTool === 'opendesign_project_write' && args.action === 'create' && args.studio === 'game');
+        if (isGameCreateCall) {
           const normalizedCreateArgs = normalizeToolInput(phase1Def.inputSchema, args) ?? args;
           validateInput(phase1Def.inputSchema, normalizedCreateArgs);
-          const rawBrief = (normalizedCreateArgs?.brief && typeof normalizedCreateArgs.brief === 'object'
-            ? normalizedCreateArgs.brief
-            : normalizedCreateArgs) as Record<string, unknown>;
+          const createRec = normalizedCreateArgs as Record<string, unknown>;
+          const rawBrief: Record<string, unknown> = normalizedTool === 'openmotion_game_create'
+            ? ((createRec.brief && typeof createRec.brief === 'object' ? createRec.brief : createRec) as Record<string, unknown>)
+            : {
+                ...(createRec.params && typeof createRec.params === 'object' && !Array.isArray(createRec.params)
+                  ? (createRec.params as Record<string, unknown>)
+                  : {}),
+                ...(createRec.prompt !== undefined ? { prompt: createRec.prompt } : {}),
+                ...(createRec.genre !== undefined ? { genre: createRec.genre } : {}),
+                ...(createRec.style !== undefined ? { style: createRec.style } : {}),
+                ...(createRec.setting !== undefined ? { setting: createRec.setting } : {}),
+                ...(createRec.orientation !== undefined ? { orientation: createRec.orientation } : {}),
+                ...(createRec.playableAd !== undefined ? { playableAd: createRec.playableAd } : {}),
+                ...(createRec.multiplayer !== undefined ? { multiplayer: createRec.multiplayer } : {}),
+              };
           const games = gameProjectsFor(this.store.directory);
           const draftCandidates = collectChatGameAttachments(active.chat);
           for (const candidate of draftCandidates) {
@@ -6711,16 +6851,14 @@ export class SuperAgentConversations {
             if (artifact && (artifact.buildPhase === 'ready' || artifact.buildPhase === 'playable_preview')) continue;
             const reused = await games.reuseDraft(candidate.id, rawBrief);
             if (reused) {
-              result = { ...reused, reusedExistingDraft: true };
+              result = { ...reused, ...(isKernelTool ? { studio: 'game' } : {}), reusedExistingDraft: true };
               break;
             }
           }
         }
         if (result === undefined) {
-          result = await runtime.phase1().call(
-            normalizedTool,
+          result = await invokePhase1(
             args,
-            host,
             combinedWaitSignal ? { signal: combinedWaitSignal } : undefined,
           );
         }
@@ -6751,6 +6889,7 @@ export class SuperAgentConversations {
       const isPolicyDiscoveryCall = (
         (normalizedTool === 'openmotion_media_use' && args.action === 'inspect')
         || (normalizedTool === 'openmotion_capability_discover' && ['list', 'describe', 'providers'].includes(String(args.action)))
+        || (normalizedTool === 'opendesign_discover' && (args.target === 'capabilities' || args.target === 'providers'))
       );
       if (isPolicyDiscoveryCall && result && typeof result === 'object' && !Array.isArray(result)) {
         const prefs = await this.getPreferences();
@@ -6772,6 +6911,7 @@ export class SuperAgentConversations {
         normalizedTool === 'openmotion_assets_use'
         || normalizedTool === 'openmotion_assets'
         || normalizedTool === 'openmotion_job_manage'
+        || normalizedTool === 'opendesign_job_read'
       ) && args.action === 'status';
       if (!isAssetJobStatus) {
         emitFinished(result);
@@ -6808,7 +6948,7 @@ export class SuperAgentConversations {
           break;
         }
         if (active.stopped || active.deleted || active.abortController?.signal.aborted) break;
-        current = await runtime.phase1().call(normalizedTool, args, host);
+        current = await invokePhase1(args);
         const nextJobState = String((current as { job?: { state?: unknown } } | null)?.job?.state ?? '');
         if (nextJobState !== lastJobState) {
           lastJobState = nextJobState;
@@ -7046,7 +7186,14 @@ export class SuperAgentConversations {
     const now = Date.now();
     const name = normalizeOpenMotionToolName(toolName);
 
-    if ((name === 'openmotion_present_artifact' || (name === 'openmotion_asset_manage' && ['present_asset', 'browse_models', 'acquire_model'].includes(String(args.action)))) && value.artifact?.id) {
+    if (
+      (
+        name === 'openmotion_present_artifact'
+        || name === 'opendesign_present'
+        || (name === 'openmotion_asset_manage' && ['present_asset', 'browse_models', 'acquire_model'].includes(String(args.action)))
+      )
+      && value.artifact?.id
+    ) {
       return value.artifact as SuperAgentArtifact;
     }
 
@@ -7273,6 +7420,9 @@ export class SuperAgentConversations {
       || name === 'openmotion_assets'
       || name === 'openmotion_capability_run'
       || name === 'openmotion_job_manage'
+      || name === 'opendesign_capability_run'
+      || name === 'opendesign_job_read'
+      || name === 'opendesign_job_write'
     ) {
       if (value.job?.state === 'completed' && Array.isArray(value.job.libraryAssets) && value.job.libraryAssets.length) {
         const library = new AssetLibrary(this.store);
@@ -7320,7 +7470,7 @@ export class SuperAgentConversations {
       }
     }
 
-    if (name === 'openmotion_capability_run' && value.dryRun !== true && value.asset?.id) {
+    if ((name === 'openmotion_capability_run' || name === 'opendesign_capability_run') && value.dryRun !== true && value.asset?.id) {
       const asset = value.asset;
       const versionId = value.version?.id ?? asset.currentVersionId;
       if (versionId) {
@@ -7360,7 +7510,7 @@ export class SuperAgentConversations {
       }
     }
 
-    if (name === 'openmotion_assets_use' || name === 'openmotion_assets' || name === 'openmotion_asset_manage') {
+    if (name === 'openmotion_assets_use' || name === 'openmotion_assets' || name === 'openmotion_asset_manage' || name === 'opendesign_asset_write' || name === 'opendesign_publish') {
       if (args.action === 'import' && value.asset?.id) {
         const asset = value.asset;
         const versionId = asset.currentVersionId;
@@ -7386,7 +7536,7 @@ export class SuperAgentConversations {
         await this.persist(active, true);
         return stored;
       }
-      if (args.action === 'web_publish' && typeof value.url === 'string' && value.url.startsWith('https://')) {
+      if ((args.action === 'web_publish' || (name === 'opendesign_publish' && args.target === 'cloud_web')) && typeof value.url === 'string' && value.url.startsWith('https://')) {
         const pub = value.publication as { targetKind?: string; targetId?: string; name?: string } | undefined;
         const stored = this.upsertTurnArtifact(active, {
           id: `web-publish:${pub?.targetKind ?? 'html'}:${pub?.targetId ?? value.url}`,
@@ -7445,36 +7595,78 @@ export class SuperAgentConversations {
       }
     }
 
-    if (name.startsWith('openmotion_game_')) {
-      const GAME_MUTATING_TOOLS = new Set([
-        'openmotion_game_create',
-        'openmotion_game_write_files',
-        'openmotion_game_update_meta',
-        'openmotion_game_capture_cover',
-        'openmotion_game_set_status',
-        'openmotion_game_publish',
-        'openmotion_game_wechat',
-        'openmotion_game_trailer',
+    const gameAction = resolveCanonicalGameToolAction(name, args);
+    if (gameAction) {
+      const normalizedKernelGameArgs = name.startsWith('opendesign_')
+        ? normalizeGameKernelArgs(name, args)
+        : args;
+      const effectiveGameArgs = normalizedKernelGameArgs && typeof normalizedKernelGameArgs === 'object' && !Array.isArray(normalizedKernelGameArgs)
+        ? normalizedKernelGameArgs as Record<string, unknown>
+        : args;
+      const GAME_MUTATING_ACTIONS = new Set<CanonicalGameToolAction>([
+        'create',
+        'duplicate',
+        'write_files',
+        'update_meta',
+        'capture_cover',
+        'set_status',
+        'publish',
+        'wechat',
+        'trailer',
       ]);
-      const GAME_READY_MUTATING_TOOLS = new Set([
-        'openmotion_game_create',
-        'openmotion_game_write_files',
-        'openmotion_game_update_meta',
-        'openmotion_game_capture_cover',
-        'openmotion_game_set_status',
-        'openmotion_game_publish',
+      const GAME_READY_MUTATING_ACTIONS = new Set<CanonicalGameToolAction>([
+        'create',
+        'duplicate',
+        'write_files',
+        'update_meta',
+        'capture_cover',
+        'set_status',
+        'publish',
       ]);
       let gameCard = value.game && typeof value.game === 'object'
         ? value.game
         : typeof value.playUrl === 'string' && typeof value.id === 'string'
           ? value
           : null;
-      if (!gameCard?.id && typeof args.id === 'string' && args.id.trim()) {
-        gameCard = await gameProjectsFor(this.store.directory).get(args.id.trim()).catch(() => null);
+      const candidateGameId = typeof value.projectId === 'string' && value.projectId.trim()
+        ? value.projectId.trim()
+        : typeof effectiveGameArgs.projectId === 'string' && effectiveGameArgs.projectId.trim()
+          ? effectiveGameArgs.projectId.trim()
+          : typeof effectiveGameArgs.id === 'string' && effectiveGameArgs.id.trim()
+            ? effectiveGameArgs.id.trim()
+            : '';
+      if (!gameCard?.id && candidateGameId) {
+        gameCard = await gameProjectsFor(this.store.directory).get(candidateGameId).catch(() => null);
       }
       if (gameCard?.id) {
         const gameId = String(gameCard.id);
         const artifactId = `game:${gameId}`;
+        if (gameAction === 'present') {
+          active.touchedGameIds ??= new Set();
+          active.touchedGameIds.add(gameId);
+          active.chat.intent = 'game';
+          const games = gameProjectsFor(this.store.directory);
+          let gameValidationFailed = false;
+          const current = await games.get(gameId).catch(() => gameCard);
+          if (current && current.source === 'mine' && current.status === 'building') {
+            const validation = await games.validate(gameId).catch(() => null);
+            const isUnmodifiedStarter = Boolean(validation?.warnings?.some(warning => warning.includes('still equals the starter kit')))
+              || await games.isUntouchedDraft(gameId).catch(() => false);
+            if (validation?.passed && !isUnmodifiedStarter) {
+              await games.status(gameId, 'ready').catch(() => {});
+              (active.mutatedGameIds ??= new Set()).add(gameId);
+            } else {
+              gameValidationFailed = true;
+            }
+          }
+          const presented = await this.resolvePresentedArtifact({ kind: 'game-project', projectId: gameId }).catch(() => null);
+          if (presented) {
+            if (gameValidationFailed && presented.kind === 'game-project') {
+              presented.buildPhase = 'building';
+            }
+            return this.presentChatArtifact(active, presented);
+          }
+        }
         const existing = active.chat.artifacts.find(item => item.id === artifactId);
         const alreadyInChat = Boolean(existing);
         const waitingForPlayable = existing?.buildPhase === 'building' && existing.presentedAt === undefined;
@@ -7485,29 +7677,32 @@ export class SuperAgentConversations {
               .find(msg => msg.id === active.turnUserMessageId)
               ?.attachments?.some(att => att.kind === 'game-project' && att.id === gameId)),
         );
-        const isMutatingGameTool = GAME_MUTATING_TOOLS.has(name);
+        const isMutatingGameTool = GAME_MUTATING_ACTIONS.has(gameAction);
         if (!isMutatingGameTool && !alreadyInChat && !attachedToTurn && !active.touchedGameIds?.has(gameId)) {
           return undefined;
         }
         active.touchedGameIds ??= new Set();
         active.touchedGameIds.add(gameId);
-        if (GAME_READY_MUTATING_TOOLS.has(name)) {
+        if (GAME_READY_MUTATING_ACTIONS.has(gameAction)) {
           active.mutatedGameIds ??= new Set();
           active.mutatedGameIds.add(gameId);
         }
         active.chat.intent = 'game';
 
         let wroteRunnableCode = false;
-        if (name === 'openmotion_game_write_files') {
+        if (gameAction === 'write_files') {
           active.wroteGameFilesIds ??= new Set();
           active.wroteGameFilesIds.add(gameId);
-          const argFiles = Array.isArray(args.files)
-            ? args.files
-              .map(entry => (entry && typeof entry === 'object' && typeof (entry as { path?: unknown }).path === 'string'
-                ? (entry as { path: string }).path
-                : ''))
-              .filter(Boolean)
-            : [];
+          const rawFiles = Array.isArray(effectiveGameArgs.files)
+            ? effectiveGameArgs.files
+            : Array.isArray((effectiveGameArgs.params as Record<string, unknown> | undefined)?.files)
+              ? ((effectiveGameArgs.params as Record<string, unknown>).files as unknown[])
+              : [];
+          const argFiles = rawFiles
+            .map(entry => (entry && typeof entry === 'object' && typeof (entry as { path?: unknown }).path === 'string'
+              ? (entry as { path: string }).path
+              : ''))
+            .filter(Boolean);
           const writtenFiles = Array.isArray(value.written)
             ? value.written.filter((entry: unknown): entry is string => typeof entry === 'string' && Boolean(entry))
             : [];
@@ -7524,7 +7719,7 @@ export class SuperAgentConversations {
           : `/api/games/${encodeURIComponent(gameId)}/play/index.html`;
         const playUrl = rawPlayUrl.replace(/^\/api\//, '/motion-api/');
         const gameTitle = typeof gameCard.title === 'string' && gameCard.title.trim() ? gameCard.title.trim() : 'Game Project';
-        const titleUpdated = name === 'openmotion_game_update_meta' && !active.chat.titleCustomized && gameTitle !== 'Game Project';
+        const titleUpdated = gameAction === 'update_meta' && !active.chat.titleCustomized && gameTitle !== 'Game Project';
         if (titleUpdated) {
           active.chat.title = normalizeSuperAgentTitle(gameTitle);
         }
@@ -7532,7 +7727,7 @@ export class SuperAgentConversations {
         const isReady = gameCard.status === 'ready' || gameCard.status === 'published';
         const revision = String(gameCard.updatedAt || now);
         const gameDir = path.join(this.store.directory, 'games', gameId);
-        if (name === 'openmotion_game_create' && gameCard.source === 'mine') {
+        if ((gameAction === 'create' || gameAction === 'duplicate') && gameCard.source === 'mine') {
           const initialFp = await computePlayableGameFingerprint(gameDir);
           if (initialFp) {
             active.initialGameFingerprints ??= new Map();
@@ -7540,7 +7735,7 @@ export class SuperAgentConversations {
           }
         }
 
-        const isValidatePassed = name === 'openmotion_game_validate' && value.passed === true;
+        const isValidatePassed = gameAction === 'validate' && value.passed === true;
         let validatedFingerprint: string | undefined;
         let earlyPlayableValidated = false;
         if (isValidatePassed) {
@@ -7563,7 +7758,7 @@ export class SuperAgentConversations {
           earlyPlayableValidated = hasSubstantiveCode;
         }
 
-        const readyFingerprint = (isReady && (name === 'openmotion_game_publish' || name === 'openmotion_game_set_status'))
+        const readyFingerprint = (isReady && (gameAction === 'publish' || gameAction === 'set_status'))
           ? (gameCard.source === 'mine' ? await computePlayableGameFingerprint(gameDir) : revision)
           : undefined;
 
@@ -7579,12 +7774,12 @@ export class SuperAgentConversations {
             : 'building';
         const nextPlayableRevision = earlyPlayableValidated
           ? (validatedFingerprint ?? existing?.playableRevision ?? revision)
-          : (isReady && (name === 'openmotion_game_publish' || name === 'openmotion_game_set_status'))
+          : (isReady && (gameAction === 'publish' || gameAction === 'set_status'))
             ? (readyFingerprint ?? existing?.playableRevision ?? revision)
             : existing?.playableRevision;
 
-        // Preserve a localized/custom title set by openmotion_present_artifact when status transitions concurrently.
-        const artifactTitle = name === 'openmotion_game_update_meta'
+        // Preserve a localized/custom title set by present_artifact when status transitions concurrently.
+        const artifactTitle = gameAction === 'update_meta'
           ? gameTitle
           : (existing?.title && existing.title !== 'Game Project' ? existing.title : gameTitle);
         const previewUrl = resolveGameArtifactPreviewUrl(gameId, gameCard.cover) ?? existing?.previewUrl;
@@ -7609,12 +7804,12 @@ export class SuperAgentConversations {
         const shouldPresentEarlyPlayable = earlyPlayableValidated && !alreadyPresentedThisTurn
           && (!alreadyInChat || waitingForPlayable);
         const shouldPresentFinalReady =
-          (name === 'openmotion_game_publish' || (name === 'openmotion_game_set_status' && isReady))
+          (gameAction === 'publish' || (gameAction === 'set_status' && isReady))
           && !alreadyPresentedThisTurn;
         const shouldPresentNow =
           shouldPresentEarlyPlayable
           || shouldPresentFinalReady
-          || (name === 'openmotion_game_create' && isReady && !alreadyInChat);
+          || ((gameAction === 'create' || gameAction === 'duplicate') && isReady && !alreadyInChat);
 
         if (shouldPresentNow) {
           if (alreadyPresentedThisTurn && existing?.revision === revision && existing?.buildPhase === nextBuildPhase) {
@@ -7623,7 +7818,7 @@ export class SuperAgentConversations {
           return this.presentChatArtifact(active, artifactDraft);
         }
 
-        const shouldOpenBuildStage = name === 'openmotion_game_set_status'
+        const shouldOpenBuildStage = gameAction === 'set_status'
           && gameCard.source === 'mine' && gameCard.status === 'building'
           && !gameCard.remixOf && !gameCard.multiplayer && !alreadyInChat;
         if (shouldOpenBuildStage || (waitingForPlayable && titleUpdated)) {
@@ -7636,9 +7831,9 @@ export class SuperAgentConversations {
 
         const shouldSilentUpsert =
           earlyPlayableValidated
-          || ((name === 'openmotion_game_publish' || (name === 'openmotion_game_set_status' && isReady)) && alreadyPresentedThisTurn)
+          || ((gameAction === 'publish' || (gameAction === 'set_status' && isReady)) && alreadyPresentedThisTurn)
           || (alreadyInChat && !waitingForPlayable
-            && (name === 'openmotion_game_update_meta' || name === 'openmotion_game_capture_cover' || wroteRunnableCode));
+            && (gameAction === 'update_meta' || gameAction === 'capture_cover' || wroteRunnableCode));
 
         if (shouldSilentUpsert) {
           const stored = this.upsertTurnArtifact(active, artifactDraft, false);

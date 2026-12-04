@@ -270,6 +270,36 @@ describe('editing a playable remix copy', () => {
     expect(gameEditProgress([...earlierTurn, user('copy'), tool('openmotion_game_write_files')])?.step).toBe(1);
     expect(gameEditProgress([user('copy'), tool('openmotion_game_write_files'), tool('openmotion_game_playtest'), tool('openmotion_game_read_file')])?.step).toBe(2);
     expect(gameEditProgress([user('copy'), tool('openmotion_game_validate'), tool('openmotion_present_artifact')])?.step).toBe(3);
+    // Kernel v2 opendesign_* tool events advance through the exact same 0 -> 1 -> 2 -> 3 edit steps.
+    const kernelTool = (
+      name: string,
+      extra: { progressKey?: string; inputPreview?: string } = {},
+    ) => ({ role: 'tool', toolEvent: { tool: name, ...extra } });
+    expect(gameEditProgress([
+      ...earlierTurn,
+      user('copy'),
+      kernelTool('opendesign_file_read', { inputPreview: JSON.stringify({ studio: 'game', projectId: 'copy', path: 'index.html' }) }),
+    ])?.step).toBe(0);
+    expect(gameEditProgress([
+      ...earlierTurn,
+      user('copy'),
+      kernelTool('opendesign_file_write', { inputPreview: JSON.stringify({ action: 'write', studio: 'game', projectId: 'copy' }) }),
+    ])?.step).toBe(1);
+    expect(gameEditProgress([
+      user('copy'),
+      kernelTool('opendesign_studio_action', { inputPreview: JSON.stringify({ studio: 'game', projectId: 'copy', action: 'tune', params: { patch: { gravity: 900 } } }) }),
+    ])?.step).toBe(1);
+    expect(gameEditProgress([
+      user('copy'),
+      kernelTool('opendesign_file_write', { progressKey: 'file_write:write' }),
+      kernelTool('opendesign_verify', { progressKey: 'verify:playtest', inputPreview: JSON.stringify({ studio: 'game', projectId: 'copy', verifier: 'playtest' }) }),
+      kernelTool('opendesign_file_read', { progressKey: 'file_read' }),
+    ])?.step).toBe(2);
+    expect(gameEditProgress([
+      user('copy'),
+      kernelTool('opendesign_verify', { progressKey: 'verify:validate' }),
+      kernelTool('opendesign_present', { progressKey: 'present:artifact', inputPreview: JSON.stringify({ target: 'artifact', studio: 'game', projectId: 'copy' }) }),
+    ])?.step).toBe(3);
     // A turn that attached no game (a poster request, plain chat) edits no copy.
     expect(gameEditProgress([...earlierTurn, { role: 'user', attachments: [{ kind: 'image', id: 'img' }] }])).toBeNull();
     expect(gameEditProgress([...earlierTurn, { role: 'user' }])).toBeNull();

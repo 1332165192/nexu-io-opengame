@@ -1,7 +1,13 @@
 import { gameAssetInstructions, gameGenreLabels, gameGenres, gameSettings, gameStyles, stripGameBriefPromptSuffixes } from '../../../../shared/game-contract';
 import type { CapabilityResourceRef } from '../../../../shared/capability-hub';
 import type { GameCard, GameEditableKind, GameGenre, GameSetting, GameStyle } from '../../../../shared/game-contract';
-import type { SuperAgentArtifact, SuperAgentContextTag, SuperAgentResourceAttachment } from '../../../../shared/super-agent';
+import {
+  normalizeOpenMotionToolName,
+  resolveCanonicalGameToolAction,
+  type SuperAgentArtifact,
+  type SuperAgentContextTag,
+  type SuperAgentResourceAttachment,
+} from '../../../../shared/super-agent';
 import { coverUrl, genreLabels, styleLabels, worldSettingLabels } from './gameCatalog';
 
 export function gamePlayPath(id: string): string {
@@ -317,11 +323,77 @@ export const GAME_EDIT_STEPS = ['Reading the game', 'Applying your changes', 'Te
 export type GameEditStep = typeof GAME_EDIT_STEPS[number];
 
 const gameEditToolSteps: ReadonlyArray<[RegExp, number]> = [
-  [/game_(?:capture_cover|set_status|publish)|present_artifact/, 3],
-  [/game_(?:validate|playtest|simulate)/, 2],
-  [/game_(?:write_files|update_meta)|assets_use|media_use/, 1],
-  [/game_(?:get|read_file)|read_workflow/, 0],
+  [/game_(?:capture_cover|set_status|publish)|present_artifact|opendesign_(?:present|publish)/, 3],
+  [/game_(?:validate|playtest|simulate)|opendesign_verify/, 2],
+  [/game_(?:write_files|update_meta|tune)|assets_use|media_use|opendesign_(?:file_write|capability_run|asset_write)/, 1],
+  [/game_(?:get|read_file)|read_workflow|opendesign_(?:project_read|file_read|catalog|discover)/, 0],
 ];
+
+function parseToolEventArgs(inputPreview?: string): Record<string, unknown> | undefined {
+  if (!inputPreview) return undefined;
+  try {
+    const parsed = JSON.parse(inputPreview);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function gameEditStepForToolEvent(toolEvent: {
+  tool: string;
+  progressKey?: string;
+  operation?: string;
+  inputPreview?: string;
+}): number | undefined {
+  const args = parseToolEventArgs(toolEvent.inputPreview);
+  const canonical = resolveCanonicalGameToolAction(toolEvent.tool, args ?? {});
+  if (canonical) {
+    if (canonical === 'capture_cover' || canonical === 'set_status' || canonical === 'publish' || canonical === 'present') {
+      return 3;
+    }
+    if (canonical === 'validate' || canonical === 'playtest' || canonical === 'simulate') {
+      return 2;
+    }
+    if (canonical === 'write_files' || canonical === 'update_meta' || canonical === 'tune') {
+      return 1;
+    }
+    if (canonical === 'get' || canonical === 'list' || canonical === 'read_file') {
+      return 0;
+    }
+  }
+  const progressKey = toolEvent.progressKey ?? '';
+  if (
+    progressKey === 'studio_action:capture_cover'
+    || progressKey === 'project_write:set_status'
+    || progressKey === 'publish:local_market'
+    || progressKey === 'present:artifact'
+  ) {
+    return 3;
+  }
+  if (progressKey.startsWith('verify:')) return 2;
+  if (
+    progressKey === 'file_write:write'
+    || progressKey === 'project_write:update_meta'
+    || progressKey === 'studio_action:tune'
+    || progressKey === 'capability_run'
+    || progressKey.startsWith('asset_write:')
+  ) {
+    return 1;
+  }
+  if (
+    progressKey.startsWith('project_read:')
+    || progressKey === 'file_read'
+    || progressKey.startsWith('catalog:')
+    || progressKey.startsWith('discover:')
+  ) {
+    return 0;
+  }
+  const normalized = normalizeOpenMotionToolName(toolEvent.tool);
+  const match = gameEditToolSteps.find(([pattern]) => pattern.test(normalized));
+  return match?.[1];
+}
 
 /**
  * The furthest edit step reached by the current turn, judged from its tool calls.
@@ -334,7 +406,11 @@ export type GameEditProgress = { step: number; gameIds: string[] };
  * Returns null when the turn attached no game project, so no copy shows an edit strip.
  */
 export function gameEditProgress(
-  messages: ReadonlyArray<{ role: string; toolEvent?: { tool: string }; attachments?: ReadonlyArray<{ kind: string; id: string }> }>,
+  messages: ReadonlyArray<{
+    role: string;
+    toolEvent?: { tool: string; progressKey?: string; operation?: string; inputPreview?: string };
+    attachments?: ReadonlyArray<{ kind: string; id: string }>;
+  }>,
 ): GameEditProgress | null {
   let lastUser = -1;
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -347,10 +423,10 @@ export function gameEditProgress(
   if (gameIds.length === 0) return null;
   let step = 0;
   for (const message of messages.slice(lastUser + 1)) {
-    const tool = message.role === 'tool' ? message.toolEvent?.tool : undefined;
-    if (!tool) continue;
-    const match = gameEditToolSteps.find(([pattern]) => pattern.test(tool));
-    if (match) step = Math.max(step, match[1]);
+    const toolEvent = message.role === 'tool' ? message.toolEvent : undefined;
+    if (!toolEvent?.tool) continue;
+    const matchedStep = gameEditStepForToolEvent(toolEvent);
+    if (matchedStep !== undefined) step = Math.max(step, matchedStep);
   }
   return { step, gameIds };
 }
