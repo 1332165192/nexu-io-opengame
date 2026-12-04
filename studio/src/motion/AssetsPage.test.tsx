@@ -949,6 +949,22 @@ it('shows games made in Game Studio above the library and in their own category'
   expect(new URL(location.href).searchParams.get('game')).toBe('done');
 });
 
+it('names the game on a card for media found in a game and opens that game in Game Studio', async () => {
+  const inGame = fixture('G');
+  inGame.versions[0] = { ...inGame.versions[0], source: 'game', game: { id: 'game-7', title: 'Station Defense' } };
+  records.set('G', inGame);
+  window.history.replaceState(null, '', '/?page=assets');
+  await render();
+  const tile = button('Picture G').closest('.om-asset-tile')!;
+  expect(tile.querySelector('.om-asset-tile-game')?.textContent).toBe('Station Defense · V1');
+  expect(button('Picture A').closest('.om-asset-tile')?.querySelector('.om-asset-game-link')).toBeNull();
+  await act(async () => tile.querySelector<HTMLButtonElement>('.om-asset-game-link')!.click()); await flush();
+  const url = new URL(location.href);
+  expect(url.pathname).toBe('/studios/game');
+  expect(url.searchParams.get('game')).toBe('game-7');
+  expect(previewName()).toBeUndefined();
+});
+
 it('hides the games row without games and offers Game Studio from the empty category', async () => {
   window.history.replaceState(null, '', '/?page=assets');
   await render();

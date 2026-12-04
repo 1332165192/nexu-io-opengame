@@ -24,6 +24,9 @@ export type AssetReference = { assetId: string; versionId: string };
 export type AssetVersionSource = 'upload' | 'generated' | 'game';
 /** The game a `game` version was found in; its file stays in the game. */
 export type AssetVersionGame = { id: string; title: string };
+/** The interface label (an English i18n key) for where a version came from. */
+export const assetSourceLabel = (source: AssetVersionSource) =>
+  source === 'upload' ? 'Local upload' : source === 'game' ? 'From games' : 'AI generated';
 export type AssetVersion = {
   id: string; createdAt: number; source: AssetVersionSource; filename: string; name?: string;
   game?: AssetVersionGame;

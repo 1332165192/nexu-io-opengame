@@ -5,7 +5,7 @@ import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { preloadWorkspacePage } from '../router/lazyPages';
-import { assetKinds, type AssetKind, type useAssetBrowser } from './AssetBrowser';
+import { assetKinds, useAssetSourceOptions, type AssetKind, type useAssetBrowser } from './AssetBrowser';
 
 /**
  * Library toolbar: asset kinds plus, when enabled, Games and Brand Kit integrated into the same Library workspace.
@@ -23,7 +23,7 @@ export function AssetGalleryToolbar({ browser, onKindChange, games = false, onGa
 }) {
   const { t } = useI18n();
   const { kind, query, setQuery, source, setSource, sort, setSort } = browser;
-  const sources = [{ value: 'all', label: t('All sources') }, { value: 'generated', label: t('AI generated') }, { value: 'upload', label: t('Local upload') }];
+  const sources = useAssetSourceOptions();
   const sorts = [{ value: 'newest', label: t('Newest') }, { value: 'oldest', label: t('Oldest first') }, { value: 'name', label: t('Name') }];
   return <div className="om-asset-gallery-toolbar">
     <div className="om-asset-gallery-browse">
