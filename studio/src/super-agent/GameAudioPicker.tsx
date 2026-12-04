@@ -15,7 +15,6 @@ import {
   ORIGINAL_SOUND_ID,
   matchSoundPackForPrompt,
   normalizeSoundId,
-  recommendedSoundPackForSkin,
   type BuiltInSoundPackId,
 } from '../../../shared/game-audio-packs';
 import {
@@ -194,8 +193,6 @@ export function GameAudioPicker({
 
   const activeSoundId = normalizeSoundId(selection.soundId);
   const hasCustomBgm = Boolean(selection.bgm);
-  const recommended = recommendedSoundPackForSkin(selection.skinId);
-  const showRecommendation = Boolean(recommended && recommended.id !== activeSoundId);
 
   const pickSound = (nextId: BuiltInSoundPackId) => {
     if (nextId === activeSoundId) return;
@@ -235,24 +232,6 @@ export function GameAudioPicker({
         <RemixIcon name="music-2-line" size={15} />
         <strong>{t('Sound & BGM')}</strong>
       </header>
-
-      {showRecommendation && recommended && (
-        <div className="om-remix-audio-rec" data-testid="remix-audio-rec">
-          <span>
-            <RemixIcon name="sparkling-line" size={13} />
-            <span>{t('Recommended match: {pack}', { pack: t(recommended.name) })}</span>
-          </span>
-          <Button
-            variant="plain"
-            type="button"
-            className="om-remix-audio-rec-btn"
-            data-testid="remix-audio-rec-apply"
-            onClick={() => pickSound(recommended.id)}
-          >
-            {t('Apply')}
-          </Button>
-        </div>
-      )}
 
       <div className="om-remix-audio-grid" role="radiogroup" aria-label={t('Sound & BGM')}>
         {GAME_AUDIO_PACKS.map(pack => {

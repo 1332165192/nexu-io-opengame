@@ -152,7 +152,7 @@ describe('GameAudioPicker across quick-remix templates', () => {
     expect(buildRemixStateInput(template, selection).soundBgm).toBeUndefined();
   });
 
-  it('recommends a matching pack for themed skins and resets cleanly to original', async () => {
+  it('hides the recommendation banner on themed skins, switches packs directly, and resets cleanly to original', async () => {
     const template = remixTemplateFor('tile-stack')!;
     let selection: GameSkinSelection = { skinId: 'guochao-ink', params: {} };
     const render = () => act(() => root.render(
@@ -169,8 +169,8 @@ describe('GameAudioPicker across quick-remix templates', () => {
       </I18nProvider>,
     ));
     render();
-    expect(q('remix-audio-rec')?.textContent).toContain('Guofeng chimes');
-    await click(q('remix-audio-rec-apply'));
+    expect(q('remix-audio-rec')).toBeNull();
+    await click(q('remix-sound-guofeng'));
     expect(selection.soundId).toBe('guofeng');
     expect(selection.soundBgm).toBeUndefined();
     expect(q('remix-audio-rec')).toBeNull();
