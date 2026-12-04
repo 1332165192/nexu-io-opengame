@@ -189,7 +189,7 @@ const generationOffer = { offer_kind: ['sign_in', 'upgrade'], offer_visit_id: 'u
 // hook_id identifies which product touchpoint triggered the flow; entry_id joins the click to sign-in, Pricing visit and payment.
 export const entitlementHookIds = [
   ...ENTITLEMENT_HOOK_IDS,
-  'onetap',
+  'onetap', 'failure_card_concurrency', 'failure_card_tier_upgrade', 'failure_card_billing_attention',
   'model_hub_upgrade', 'model_hub_bf_pill', 'explore_bf_hero',
   'game_publish_signin', 'cloud_share_signin',
   'balance_gate_topup', 'concurrency_gate_upgrade',
@@ -506,7 +506,7 @@ export const omEvents = {
       'community_tab', 'creators', 'media_filter', 'open_scene', 'open_skill', 'open_template', 'try_prompt', 'open_studio', 'slide_select', 'slide_toggle', 'slide_action',
       'load_more', 'view_all_templates', 'models_toggle', 'skill_category', 'open_brand_kit', 'open_assets', 'open_providers', 'open_mcp', 'open_skills',
       'back_to_explore', 'open_editor', 'scene_tab', 'open_in_studio', 'connect_key', 'manage_connection', 'view_plans',
-      'claim_offer', 'close_banner', 'open_pricing', 'start_sign_in', 'open_balance',
+      'claim_offer', 'close_banner', 'open_pricing', 'start_sign_in', 'open_balance', 'view_running_tasks', 'view_billing',
       'copy_prompt', 'submit_game', 'game_option', 'open_game', 'remix_game', 'favorite_game', 'like_game', 'dislike_game', 'copy_game_link', 'edit_in_agent', 'continue_in_agent', 'copy_host_prompt',
       'open_in_codex', 'open_external', 'reload_game', 'fullscreen_game', 'game_tab', 'open_publish', 'toggle_link_access', 'publish_link', 'new_link', 'copy_publish_link',
       'play_while_waiting', 'enable_notifications', 'back_to_build', 'play_built_game', 'dismiss_build_notice',
@@ -561,7 +561,7 @@ export const omEvents = {
     required: ['outcome', 'entry_point', 'requested_count', 'added_count', 'failed_count'] },
   // A surface that became visible: the library, a template card, one template's detail, or the instruction to copy.
   // A card counts once it is at least half visible for a second, once per result set.
-  surface_view: { producers: ['studio'], fields: { page_name: pages, area: ['template_library', 'template_card', 'template_detail', 'template_instruction', 'template_discovery', 'template_related', 'template_guide', 'skill_detail', 'brand_detail', 'template_series_card', 'template_series_detail', 'template_series_work', 'campaign_banner', 'command_palette', 'template_zero_result_skills', 'asset_create', 'account', 'entitlement_modal', 'entitlement_gate', 'explore_collection', 'game_market', 'game_detail', 'game_news', 'game_handoff', 'game_leaderboard', 'hub_header', 'hub_videos', 'provider_detail', 'ads_recreate', 'ads_workbench'],
+  surface_view: { producers: ['studio'], fields: { page_name: pages, area: ['template_library', 'template_card', 'template_detail', 'template_instruction', 'template_discovery', 'template_related', 'template_guide', 'skill_detail', 'brand_detail', 'template_series_card', 'template_series_detail', 'template_series_work', 'campaign_banner', 'command_palette', 'template_zero_result_skills', 'asset_create', 'account', 'entitlement_modal', 'entitlement_gate', 'explore_collection', 'game_market', 'game_community', 'game_detail', 'game_news', 'game_handoff', 'game_leaderboard', 'game_remix', 'hub_header', 'hub_videos', 'provider_detail', 'ads_recreate', 'ads_workbench'],
     element: ['library', 'card', 'detail', 'instruction', 'search_recovery', 'reference', 'related', 'guide', 'banner', 'palette', 'skill_fallback', 'modal', 'gate_card', 'handoff', 'news', 'leaderboard'], ...generationOffer, settings_section: settingsSection, scene_id: creative.scene_id, collection_id: creative.collection_id, ...campaign, filter_value: 'slug', placement, position: 'integer', source_template_id: 'slug', ...templateList, ...templateDetail, ...template, ...templateSeries,
     ...skill, ...brand, ...referenceEntry, brand_state: brandState, recovery_reason: ['no_results', 'unsuitable', 'catalog_empty'],
     studio_id: creative.studio_id, modality: attributionModality, model_id: creative.model_id, model_provider: creative.model_provider, ...entitlementAttribution,

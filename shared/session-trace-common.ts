@@ -22,8 +22,27 @@ import {
   type TracertEnvelope,
 } from '../tracking/node.ts';
 import { legacyToolName } from './public-names.mjs';
-import { resolvePosthogConfig, trackingLocked, trackingPreference } from './tracking.ts';
 import { runtimeEnv } from './runtime-env.ts';
+import { resolvePosthogConfig, resolveTracertConfig, trackingLocked, trackingPreference } from './tracking.ts';
+
+export type SessionTrackingTarget = {
+  posthog: PosthogEndpoint | null;
+  tracert: TracertEndpoint | null;
+  env: 'development' | 'test' | 'production';
+  geoip: boolean;
+  testRunId?: string;
+};
+
+function normalizeSessionTarget(target: PosthogEndpoint | SessionTrackingTarget): SessionTrackingTarget {
+  if ('posthog' in target && 'tracert' in target) return target;
+  return {
+    posthog: target,
+    tracert: null,
+    env: target.env,
+    geoip: target.geoip,
+    ...(target.testRunId ? { testRunId: target.testRunId } : {}),
+  };
+}
 
 export type TraceSurface = 'external_mcp' | 'studio_super_agent';
 export type TraceSource = 'codex_sqlite' | 'claude_jsonl' | 'workbuddy_jsonl' | 'super_agent_runtime';

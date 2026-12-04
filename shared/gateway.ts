@@ -147,6 +147,7 @@ export function resumableJob(job: GenerationJob): boolean {
     && typeof job.remoteId === 'string' && /^[a-zA-Z0-9_-]{1,180}$/.test(job.remoteId)
     && job.state === 'failed' && !job.savePending && !job.remoteTerminal
     && !confirmedRemoteTerminal(job)
+    && job.retryable !== false
     && !legacyRemoteTerminal(job);
 }
 function confirmedRemoteTerminal(job: GenerationJob): boolean {

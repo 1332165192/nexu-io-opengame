@@ -67,6 +67,7 @@ export function resolvePosthogConfig(envVars: NodeJS.ProcessEnv = process.env): 
     const vars = runtimeEnv.with(envVars);
     const env = vars.raw('trackingEnv') ?? (testing ? 'test' : 'production');
     const custom = vars.isSet('posthogHost') || vars.isSet('posthogKey');
+    if (!custom && (vars.raw('tracertEndpoint') || vars.raw('tracertSpmA'))) return null;
     // Public write-only configuration only; malformed/missing configuration disables telemetry, not the application.
     const config = custom
       ? { host: vars.raw('posthogHost'), token: vars.raw('posthogKey'), geoip: vars.raw('geoip') === '1' }
@@ -87,15 +88,16 @@ export function resolvePosthogConfig(envVars: NodeJS.ProcessEnv = process.env): 
 export function resolveTracertConfig(envVars: NodeJS.ProcessEnv = process.env): TracertEndpoint | null {
   try {
     const testing = Boolean(envVars.NODE_TEST_CONTEXT) || envVars.NODE_ENV === 'test';
-    const env = envVars.OPENMOTION_TRACKING_ENV ?? (testing ? 'test' : 'production');
-    const customPosthog = envVars.OPENMOTION_POSTHOG_HOST !== undefined || envVars.OPENMOTION_POSTHOG_KEY !== undefined;
-    const customTracert = envVars.OPENMOTION_TRACERT_ENDPOINT !== undefined || envVars.OPENMOTION_TRACERT_SPM_A !== undefined;
+    const vars = runtimeEnv.with(envVars);
+    const env = vars.raw('trackingEnv') ?? (testing ? 'test' : 'production');
+    const customPosthog = vars.raw('posthogHost') !== undefined || vars.raw('posthogKey') !== undefined;
+    const customTracert = vars.raw('tracertEndpoint') !== undefined || vars.raw('tracertSpmA') !== undefined;
     if (customPosthog && !customTracert) return null;
     // Public write-only configuration only; malformed/missing configuration disables this sink, not the application.
     const config = customTracert
       ? {
-          endpoint: envVars.OPENMOTION_TRACERT_ENDPOINT ?? DEFAULT_TRACERT_ENDPOINT,
-          spmA: envVars.OPENMOTION_TRACERT_SPM_A,
+          endpoint: vars.raw('tracertEndpoint') ?? DEFAULT_TRACERT_ENDPOINT,
+          spmA: vars.raw('tracertSpmA'),
         }
       : (JSON.parse(readFileSync(new URL('./tracking-config.json', import.meta.url), 'utf8')) as {
           tracert?: { endpoint?: string; spmA?: string | number };
@@ -105,7 +107,7 @@ export function resolveTracertConfig(envVars: NodeJS.ProcessEnv = process.env): 
       endpoint: config.endpoint,
       spmA: config.spmA,
       env,
-      testRunId: envVars.OPENMOTION_TRACKING_TEST_RUN_ID,
+      testRunId: vars.raw('trackingTestRunId'),
     });
   } catch {
     return null;
@@ -118,8 +120,10 @@ export async function createAppTracking(directory: string, entrypoint: Entry): P
   try {
     const testing = Boolean(process.env.NODE_TEST_CONTEXT) || process.env.NODE_ENV === 'test';
     if (testing && !runtimeEnv.has('trackingTestRunId')) return disabled();
-    const endpoint = resolvePosthogConfig(process.env);
-    if (!endpoint) return disabled();
+    const posthog = resolvePosthogConfig(process.env);
+    const tracert = resolveTracertConfig(process.env);
+    if (!posthog && !tracert) return disabled();
+    const primary = posthog ?? tracert!;
     const tracking = createNodeTracking({ registry: omEvents, entrypoint, enabled: true,
       identity: await loadIdentity(path.join(directory, 'tracking')), appVersion: VERSION, appCommit: APP_COMMIT,
       source: () => {

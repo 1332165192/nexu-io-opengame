@@ -1688,12 +1688,12 @@ test('dual-write isolates custom collector overrides and keeps PostHog non-block
   assert(bothTracert && bothTracert.url.href === 'https://tracert-analytics.com/t/events' && bothTracert.spmA === 3);
 
   // Custom PostHog only -> Tracert disabled (no leak to live tracert-analytics.com)
-  const phOnlyEnv = cleanEnv({ OPENMOTION_POSTHOG_HOST: 'http://127.0.0.1:19999', OPENMOTION_POSTHOG_KEY: 'phc_local_test' });
+  const phOnlyEnv = cleanEnv({ APP_POSTHOG_HOST: 'http://127.0.0.1:19999', APP_POSTHOG_KEY: 'phc_local_test' });
   assert(resolvePosthogConfig(phOnlyEnv)?.url.href === 'http://127.0.0.1:19999/');
   assert.equal(resolveTracertConfig(phOnlyEnv), null);
 
   // Custom Tracert only -> PostHog disabled (no leak to live us.i.posthog.com)
-  const trOnlyEnv = cleanEnv({ OPENMOTION_TRACERT_ENDPOINT: 'http://127.0.0.1:19998/t/events', OPENMOTION_TRACERT_SPM_A: '3' });
+  const trOnlyEnv = cleanEnv({ APP_TRACERT_ENDPOINT: 'http://127.0.0.1:19998/t/events', APP_TRACERT_SPM_A: '3' });
   assert.equal(resolvePosthogConfig(trOnlyEnv), null);
   assert.equal(resolveTracertConfig(trOnlyEnv)?.url.href, 'http://127.0.0.1:19998/t/events');
 
@@ -1731,12 +1731,12 @@ test('dual-write isolates custom collector overrides and keeps PostHog non-block
 test('session trace delivery dual-writes $ai_generation to PostHog and Tracert and compacts oversized Tracert envelopes', () => withTelemetryEnvUnlocked(() => fixture(async store => {
   const testRunId = crypto.randomUUID();
   const env: NodeJS.ProcessEnv = {
-    OPENMOTION_TRACKING_ENV: 'test',
-    OPENMOTION_TRACKING_TEST_RUN_ID: testRunId,
-    OPENMOTION_POSTHOG_HOST: 'http://127.0.0.1:19991',
-    OPENMOTION_POSTHOG_KEY: 'phc_session_test',
-    OPENMOTION_TRACERT_ENDPOINT: 'http://127.0.0.1:19992/t/events',
-    OPENMOTION_TRACERT_SPM_A: '3',
+    APP_TRACKING_ENV: 'test',
+    APP_TRACKING_TEST_RUN_ID: testRunId,
+    APP_POSTHOG_HOST: 'http://127.0.0.1:19991',
+    APP_POSTHOG_KEY: 'phc_session_test',
+    APP_TRACERT_ENDPOINT: 'http://127.0.0.1:19992/t/events',
+    APP_TRACERT_SPM_A: '3',
   };
   const ctx = await loadSessionTrackingContext(store.directory, env);
   assert(ctx && ctx.endpoint.posthog && ctx.endpoint.tracert);

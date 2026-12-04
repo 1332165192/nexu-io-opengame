@@ -403,6 +403,39 @@ export type PosthogEventIdentity = {
   device_id_source?: DeviceIdentity['device_id_source'] | 'browser';
   user_id?: string;
 };
+export async function postTracertBatch(options: {
+  endpoint: TracertEndpoint;
+  batch: readonly unknown[];
+  signal: AbortSignal;
+  maxBytes?: number;
+  timeoutMs?: number;
+  fetch?: typeof fetch;
+  isEnabled?: () => boolean;
+}): Promise<Receipt> {
+  if (options.signal.aborted || (options.isEnabled && !options.isEnabled())) return 'drop';
+  if (options.batch.length === 0 || options.batch.length > TRACERT_MAX_BATCH_EVENTS) return 'drop';
+  const body = JSON.stringify({
+    schema_version: 1,
+    spmA: options.endpoint.spmA,
+    batch: options.batch,
+  });
+  if (Buffer.byteLength(body) > (options.maxBytes ?? TRACERT_BATCH_BYTES)) return 'drop';
+  try {
+    const response = await (options.fetch ?? fetch)(options.endpoint.url, {
+      method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body,
+      signal: AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs ?? 1500)]),
+    });
+    if (!response.ok) return response.status === 429 || response.status >= 500 ? 'retry' : 'drop';
+    const receipt = await response.json() as { results?: Array<{ status?: string }> };
+    if (!Array.isArray(receipt.results) || receipt.results.length !== options.batch.length) return 'retry';
+    if (receipt.results.some(item => item?.status === 'retry')) return 'retry';
+    return receipt.results.every(item => item?.status === 'accepted' || item?.status === 'rejected')
+      ? 'accepted'
+      : 'retry';
+  } catch {
+    return options.signal.aborted ? 'drop' : 'retry';
+  }
+}
 
 export function createPosthogSender(options: {
   host: string; token: string; identity: Identity; appVersion: string; appCommit?: string; device?: () => Promise<DeviceIdentity>;
