@@ -3597,6 +3597,7 @@ export class SuperAgentConversations {
 
   /** The in-memory record of a running turn. The turn is stopped when `timeoutMs` runs out. */
   private newActiveTurn(chat: SuperAgentChat, init: {
+    turnOptions?: Pick<SuperAgentTurnInput, 'approvalTimeoutMs' | 'paidGenerationPolicy' | 'failFastOnApproval'>;
     pilotGrant?: PilotGrantLease;
     pilotAttachments?: PilotTurnDeps['attachments'];
     startedAt: number;
@@ -3616,11 +3617,16 @@ export class SuperAgentConversations {
       writes: Promise.resolve(),
       inFlightTools: new Set(),
       approvals: new Map(),
+      approvalTimers: new Map(),
+      approvalTimeoutMs: init.turnOptions?.approvalTimeoutMs === undefined ? undefined : Math.floor(init.turnOptions.approvalTimeoutMs),
+      paidGenerationPolicy: init.turnOptions?.paidGenerationPolicy,
+      failFastOnApproval: init.turnOptions?.failFastOnApproval,
       done,
       finish,
       turnStartedAt: init.startedAt,
       turnIndex: chat.turnCount ?? 1,
       isResume: Boolean(chat.threadId),
+      turnStartThreadUsage: chat.threadId && chat.threadUsage ? { ...chat.threadUsage } : undefined,
       stage: 'resolve',
       reasoningStartedAt: new Map(),
       codexMessagePhases: new Map(),
@@ -3855,6 +3861,7 @@ export class SuperAgentConversations {
       const active = this.newActiveTurn(chat, {
         pilotGrant,
         pilotAttachments: pilotAttachmentList,
+        turnOptions: input,
         startedAt,
         attachedDesignComments: (input.attachments ?? []).flatMap(attachment => {
           if (attachment?.kind !== 'browser-annotation' || attachment.annotation?.mode !== 'design-comment') return [];

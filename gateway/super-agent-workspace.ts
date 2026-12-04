@@ -1226,9 +1226,8 @@ export async function resolveAuthorizedWorkspaceRoots(input: {
   const allowCustomRoots = input.allowCustomRoots ?? isLocalDirectEnabled();
   const chatId = input.chatId?.trim() || undefined;
   const rootId = input.rootId?.trim() || undefined;
-  const rawWorkingDir = input.workingDir?.trim() || undefined;
 
-  if (rawWorkingDir) {
+  if (clientDirectory(input.workingDir)) {
     throw new Error('UNAUTHORIZED_FILE_ROOT');
   }
   if (rootId && !allowCustomRoots) {
@@ -1239,35 +1238,21 @@ export async function resolveAuthorizedWorkspaceRoots(input: {
   }
 
   const roots: TaskProjectRoot[] = [];
-  const seenDirs = new Set<string>();
-  const pushVerified = async (candidate: TaskProjectRoot) => {
-    if (!allowCustomRoots && candidate.kind === 'custom') return;
-    const resolved = path.resolve(candidate.dir);
-    if (seenDirs.has(resolved)) return;
-    const st = await lstat(resolved).catch(() => null);
-    if (!st || st.isSymbolicLink() || !st.isDirectory()) return;
-    seenDirs.add(resolved);
-    roots.push({ ...candidate, dir: resolved });
-  };
-
   let authorizedRootId: string | undefined;
   if (rootId) {
     const registered = input.registry.resolve(rootId);
     if (!registered) throw new Error('FILE_ROOT_NOT_FOUND');
-    await pushVerified({
-      key: registered.rootKey,
-      kind: 'custom',
-      dir: registered.dir,
-      label: registered.label,
-    });
-    if (!roots.length) throw new Error('FILE_ROOT_NOT_FOUND');
+    const dir = path.resolve(registered.dir);
+    const st = await lstat(dir).catch(() => null);
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) throw new Error('FILE_ROOT_NOT_FOUND');
+    roots.push({ key: registered.rootKey, kind: 'custom', dir, label: registered.label });
     authorizedRootId = registered.rootId;
   }
 
   if (chatId && input.chat) {
-    for (const root of collectTaskProjectRoots(input.storeDir, input.chat)) {
-      await pushVerified(root);
-    }
+    const chatRoots = await resolveBrowsableRoots(input.storeDir, input.chat, undefined, undefined, { allowCustomRoots });
+    const registeredDir = roots[0]?.dir;
+    roots.push(...chatRoots.filter(root => root.dir !== registeredDir));
   }
 
   if (!chatId && !authorizedRootId) {

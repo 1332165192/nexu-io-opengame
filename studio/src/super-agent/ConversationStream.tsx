@@ -752,22 +752,6 @@ export function ConversationStream({
     composerRef.current?.setPlainText(next);
   }, [text]);
 
-  const appliedGameTemplateSeedRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!gameTemplateSeed || appliedGameTemplateSeedRef.current === gameTemplateSeed.id) return;
-    appliedGameTemplateSeedRef.current = gameTemplateSeed.id;
-    const picked = gameTemplateSeed.game;
-    if (picked.multiplayer) return;
-    setActiveModeId('game');
-    updateModeOptions({ gameTemplate: picked });
-    if (!chat?.messages.length) {
-      firstSendRef.current = null;
-      selectedRemix.current = gameRemixIntent(picked);
-    }
-    setGameExampleDraft(getGameRemixPrompt(picked));
-    requestAnimationFrame(focusModeComposer);
-  }, [gameTemplateSeed, chat?.messages.length, focusModeComposer, getGameRemixPrompt, setGameExampleDraft, updateModeOptions]);
-
   useEffect(() => {
     if (folderInputRef.current) {
       folderInputRef.current.setAttribute('webkitdirectory', '');
@@ -1027,6 +1011,22 @@ export function ConversationStream({
     // Its prefilled "make a game based on …" goes too, unless the player has written their own words.
     setGameExampleDraft('');
   }, [latestRemixedGame, setGameExampleDraft]);
+
+  const appliedGameTemplateSeedRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!gameTemplateSeed || appliedGameTemplateSeedRef.current === gameTemplateSeed.id) return;
+    appliedGameTemplateSeedRef.current = gameTemplateSeed.id;
+    const picked = gameTemplateSeed.game;
+    if (picked.multiplayer) return;
+    setActiveModeId('game');
+    updateModeOptions({ gameTemplate: picked });
+    if (!chat?.messages.length) {
+      firstSendRef.current = null;
+      selectedRemix.current = gameRemixIntent(picked);
+    }
+    setGameExampleDraft(getGameRemixPrompt(picked));
+    requestAnimationFrame(focusModeComposer);
+  }, [gameTemplateSeed, chat?.messages.length, focusModeComposer, getGameRemixPrompt, setGameExampleDraft, updateModeOptions]);
 
   const handleComposerSnapshotChange = useCallback(
     (snap: ComposerSnapshot) => {

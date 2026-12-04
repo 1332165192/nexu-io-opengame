@@ -34,7 +34,7 @@ import { superAgentConversations } from './gateway/super-agent.ts';
 import { CatalogUnavailableError, searchModels } from './gateway/model-catalog.ts';
 import { collectWorkspaceResources } from './gateway/super-agent-resources.ts';
 import { pipeline } from 'node:stream/promises';
-import { GAME_FILES_UNAVAILABLE, listTaskWorkspaceEntries, openTaskWorkspaceFile, resolveAuthorizedWorkspaceRoots, superAgentFileRootsFor, resolveBrowsableRoots, workspaceFileMetadata, workspaceFileRange } from './gateway/super-agent-workspace.ts';
+import { GAME_FILES_UNAVAILABLE, listTaskWorkspaceEntries, openTaskWorkspaceFile, resolveAuthorizedWorkspaceRoots, superAgentFileRootsFor, workspaceFileMetadata, workspaceFileRange } from './gateway/super-agent-workspace.ts';
 import { assetHttp } from './gateway/asset-http.ts';
 import { capabilityDiscover, capabilityRun, loadCapabilityCatalog, syncCapabilityRemoteConfig } from './gateway/capability-center.ts';
 import { extractRequestReferenceMeta, isMediaTelemetryModality, recordPreGatewayRejection, spatialKindForCapability } from './gateway/media-telemetry.ts';
@@ -2094,7 +2094,9 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         : undefined;
       const status = error instanceof CloudTurnError
         ? error.status
-        : message === 'UNAUTHORIZED' ? 401 : message === 'CONVERSATION_NOT_FOUND'
+        : message === 'UNAUTHORIZED' ? 401
+        : message === 'UNAUTHORIZED_FILE_ROOT' ? 403
+        : message === 'CONVERSATION_NOT_FOUND'
         || message === 'UPLOAD_NOT_FOUND'
         || message === 'FILE_NOT_FOUND'
         || message === 'FILE_ROOT_NOT_FOUND'

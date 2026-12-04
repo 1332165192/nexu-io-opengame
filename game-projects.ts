@@ -5515,7 +5515,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         const mode = body && typeof body === 'object' && 'mode' in body ? body.mode : undefined;
         if (mode !== undefined && mode !== 'default' && mode !== 'playable_fail_close') throw new GameError('Unknown trailer mode');
         if (mode === 'playable_fail_close' && runtimeEnv.deploymentMode() === 'cloud') throw new GameError('This trailer mode is unavailable in cloud Studio', 404);
-        return json(202, await service.startTrailer(id, { mode }));
+        return json(202, await service.startTrailer(id, { mode: mode === 'playable_fail_close' ? mode : 'default' }));
       }
       if (action === 'simulate') return json(200,await service.simulate(id,await input(req, LIMIT)));
       if (action === 'playtest') return json(200,await service.playtest(id,await input(req, LIMIT)));

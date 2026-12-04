@@ -161,6 +161,40 @@ test('cloud turn: the message reaches Pilot once, with game facts, after the sen
   }
 }));
 
+test('a Pilot turn on a migrated conversation ignores changes in its former local working directory', () => fixture(async store => {
+  const saved = { ...process.env };
+  const service = new SuperAgentConversations(store);
+  const hostDir = path.join(store.directory, 'old-local-project');
+  await mkdir(hostDir);
+  const pilot = startPilot(async () => {
+    await writeFile(path.join(hostDir, 'local-only.txt'), 'changed during turn');
+  });
+  await new Promise<void>(resolve => pilot.server.listen(0, '127.0.0.1', resolve));
+  try {
+    process.env.APP_DEPLOYMENT_MODE = 'local';
+    const chat = await service.create({ workingDir: hostDir });
+    process.env.APP_DEPLOYMENT_MODE = 'cloud';
+    process.env.PILOT_URLS = `http://127.0.0.1:${(pilot.server.address() as AddressInfo).port}`;
+    process.env.PILOT_TICKET = 'test-ticket';
+    const client = createPilotClient()!;
+    const runtime = {
+      origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('not used'); },
+      pilotAccess: { open: async () => ({ client, revoke: async () => {} }) },
+    };
+    await service.start(chat.id, { requestId: 'req-migrated', text: 'Summarize the task' }, runtime);
+    const finished = await service.waitForChat(chat.id);
+    assert.equal(finished.state, 'idle', finished.error);
+    assert.equal(pilot.received.length, 1);
+    const userTurn = finished.messages.find(message => message.role === 'user');
+    assert.ok(userTurn);
+    assert.deepEqual(finished.turnChangedFiles?.[userTurn.id] ?? [], []);
+  } finally {
+    await service.close();
+    process.env = saved;
+    await new Promise<void>(resolve => pilot.server.close(() => resolve()));
+  }
+}));
+
 test('a Shelf-backed turn sends input only after Pilot confirms the owned project on create, reuse and rebuild', t => fixture(async store => {
   const saved = { ...process.env };
   let readback: 'stored' | 'missing' | 'wrong' = 'missing';

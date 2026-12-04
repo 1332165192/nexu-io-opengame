@@ -1,5 +1,5 @@
 import type { CapabilityDefinition } from '../../../shared/capability-registry';
-import { findTemplateCollection, type TemplateCollection } from './templateCollections';
+import { findTemplateCollection, type TemplateCollection } from './templateCollectionRoutes';
 import { skillCategories, type SkillCategory } from './skillCategories';
 import { isDesignScenario, type DesignScenarioId } from '../../../shared/design-project';
 import { isSuperAgentDesignModule, type SuperAgentDesignModuleId } from '../../../shared/super-agent';
@@ -47,7 +47,7 @@ export function isUnsettledModelHubHref(search: string, hash = '', pathname = ''
 export const settingsSections = ['account', 'subscription', 'providers', 'models', 'local', 'general', 'appearance', 'privacy', 'about', 'help', 'mcp', 'brand-kit'] as const;
 export type SettingsSection = typeof settingsSections[number];
 export type ExploreFilters = { community: ExploreCommunity['id'] | null; medium: StudioScene['modality'] | null };
-export { findTemplateCollection, type TemplateCollection } from './templateCollections';
+export { findTemplateCollection, type TemplateCollection } from './templateCollectionRoutes';
 export const defaultDesignScene = 'prototype';
 export type DesignSceneTarget = DesignScenarioId | 'projects';
 export type ScenarioWorkspaceMode = 'studio' | 'manual' | 'agent';

@@ -45,6 +45,7 @@ import {
   resolvePaidGenerationPolicy,
   type SuperAgentChat,
 } from '../shared/super-agent.ts';
+import { applyChatPatch } from '../shared/super-agent-stream.ts';
 import { resumableJob, type Model } from '../shared/gateway.ts';
 import {
   OPENDESIGN_KERNEL_TOOLS,
@@ -90,6 +91,7 @@ async function subscribeChatSnapshots(
 ): Promise<() => void> {
   const emitter = new EventEmitter();
   let buffer = '';
+  let current: SuperAgentChat | null = null;
   const mockRes = Object.assign(emitter, {
     destroyed: false,
     writableLength: 0,
@@ -102,11 +104,15 @@ async function subscribeChatSnapshots(
         buffer = buffer.slice(idx + 2);
         const dataLine = frame.split('\n').find(line => line.startsWith('data: '));
         if (dataLine) {
-          try {
-            onSnapshot(JSON.parse(dataLine.slice(6)) as SuperAgentChat);
-          } catch {
-            // Ignore non-JSON heartbeat frames
+          const data = JSON.parse(dataLine.slice(6));
+          if (frame.split('\n').includes('event: chat-patch')) {
+            assert.ok(current);
+            current = applyChatPatch(current, data);
+            assert.ok(current);
+          } else {
+            current = data as SuperAgentChat;
           }
+          onSnapshot(current);
         }
       }
       return true;

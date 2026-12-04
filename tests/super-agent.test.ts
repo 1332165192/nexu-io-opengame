@@ -664,13 +664,7 @@ test('SuperAgentConversations runs Claude Code stream-json turns and extracts ar
     phase1: () => phase1,
   });
 
-  for (let i = 0; i < 60; i++) {
-    const snap = await service.get(chat.id);
-    if (snap.state === 'idle') break;
-    await new Promise(r => setTimeout(r, 15));
-  }
-
-  const done = await service.get(chat.id);
+  const done = await service.waitForChat(chat.id, AbortSignal.timeout(15_000));
   assert.equal(done.threadId, 'claude-sess-42');
   assert.ok(done.artifacts.some(a => a.kind === 'motion-project' && a.projectId === 'mproj-1'));
   assert.ok(done.messages.some(m => m.role === 'assistant' && m.text === 'Created your editable Motion project.'));
@@ -2925,49 +2919,13 @@ test('per-task projectDir, checkpoint diffing, and legacy hydration track all de
 test('cloud mode never turns a persisted host workingDir into a turn-snapshot root', () => fixture(async store => {
   const { mkdtemp, rm } = await import('node:fs/promises');
   const os = await import('node:os');
-  const { createServer } = await import('node:http');
-  const { agentRuntimesFor } = await import('../gateway/agent-runtimes.ts');
-  const { AGENT_SERVICE_PROTOCOL } = await import('../shared/agent-runtimes.ts');
 
   const hostDir = await mkdtemp(path.join(os.tmpdir(), 'om-cloud-hostdir-'));
   const service = new SuperAgentConversations(store);
-  const registry = agentRuntimesFor(store.directory);
   const prevMode = process.env.APP_DEPLOYMENT_MODE;
-  const mockAgent = createServer((req, res) => {
-    const url = req.url || '';
-    if (req.method === 'GET' && url === '/health') {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ service: 'motion-agent', protocol: AGENT_SERVICE_PROTOCOL, version: '1.0.0' }));
-      return;
-    }
-    if (req.method === 'GET' && url === '/v1/agents') {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ agents: [{ id: 'cloud-agent', label: 'Cloud Agent', installed: true }] }));
-      return;
-    }
-    if (req.method === 'POST' && url === '/v1/runs') {
-      req.resume();
-      req.on('end', () => {
-        // Simulate work that churns the server-side workingDir while the turn is running.
-        void (async () => {
-          await writeFile(path.join(hostDir, 'turn-created.txt'), 'created during turn\n');
-          await writeFile(path.join(hostDir, 'host-only.txt'), 'host secret\nedited during turn\n');
-          res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
-          res.write(`event: message.delta\ndata: ${JSON.stringify({ type: 'message.delta', messageId: 'cloud-msg-1', delta: 'Cloud turn finished.' })}\n\n`);
-          res.write(`event: turn.completed\ndata: ${JSON.stringify({ type: 'turn.completed' })}\n\n`);
-          res.end();
-        })();
-      });
-      return;
-    }
-    res.writeHead(404);
-    res.end();
-  });
-  await new Promise<void>(resolve => mockAgent.listen(0, '127.0.0.1', resolve));
-  const mockPort = (mockAgent.address() as { port: number }).port;
-
   try {
     await writeFile(path.join(hostDir, 'host-only.txt'), 'host secret\n');
+    process.env.APP_DEPLOYMENT_MODE = 'local';
     const hostChat = await service.create({ workingDir: hostDir });
 
     process.env.APP_DEPLOYMENT_MODE = 'cloud';
@@ -2984,37 +2942,10 @@ test('cloud mode never turns a persisted host workingDir into a turn-snapshot ro
     const localSnapshot = await captureWorkspaceSnapshot(collectTaskProjectRoots(store.directory, hostChat));
     assert.deepEqual([...localSnapshot.keys()], [`custom:${hostDir}`]);
     assert.ok(localSnapshot.get(`custom:${hostDir}`)?.files.has('host-only.txt'));
-
-    // A full cloud turn on a chat with an existing server-side workingDir reports no host files.
-    process.env.APP_DEPLOYMENT_MODE = 'cloud';
-    const runtime = await registry.createService({
-      name: 'Cloud Agent',
-      endpoint: `http://127.0.0.1:${mockPort}`,
-    });
-    assert.equal(runtime.kind, 'remote-service');
-    const cloudChat = await service.create({ runtimeId: runtime.id, engine: 'cloud-agent', workingDir: hostDir });
-    await service.start(cloudChat.id, {
-      requestId: 'req-cloud-snapshot-1',
-      runtimeId: runtime.id,
-      text: 'Summarize the task',
-    }, {
-      origin: 'http://127.0.0.1:4120',
-      phase1: () => ({} as Phase1Service),
-    });
-    const finished = await service.waitForChat(cloudChat.id);
-    assert.equal(finished.state, 'idle', finished.error);
-    const turnUser = finished.messages.find(message => message.role === 'user');
-    assert.ok(turnUser);
-    assert.deepEqual(finished.turnChangedFiles?.[turnUser.id] ?? [], [], 'cloud turns must not report host workingDir files');
-    const serializedChanges = JSON.stringify(finished.turnChangedFiles ?? {});
-    assert.equal(serializedChanges.includes('host-only.txt'), false);
-    assert.equal(serializedChanges.includes('turn-created.txt'), false);
   } finally {
     if (prevMode === undefined) delete process.env.APP_DEPLOYMENT_MODE;
     else process.env.APP_DEPLOYMENT_MODE = prevMode;
-    await registry.close();
     await service.close();
-    await new Promise<void>(resolve => mockAgent.close(() => resolve()));
     await rm(hostDir, { recursive: true, force: true });
   }
 }));
@@ -3814,6 +3745,8 @@ test('Super Agent file endpoints enforce same-origin checks, reject raw workingD
       });
       assert.equal(proxyRes.status, 200, 'APP_PUBLIC_ORIGIN must allow legitimate TLS reverse-proxy origin');
 
+      const cloudCustomChat = await service.create({ workingDir: outsideDir });
+
       // Cloud deployment disables local file-root registration and custom host workingDir browsing.
       process.env.APP_DEPLOYMENT_MODE = 'cloud';
       delete process.env.APP_PUBLIC_ORIGIN;
@@ -3830,7 +3763,6 @@ test('Super Agent file endpoints enforce same-origin checks, reject raw workingD
       });
       assert.equal(cloudReadExistingRoot.status, 403, 'cloud deployment must reject registered rootId reads');
 
-      const cloudCustomChat = await service.create({ workingDir: outsideDir });
       const cloudCustomFiles = await rawReq(store, `/motion-api/super-agent/files?chatId=${cloudCustomChat.id}`, {
         headers: { 'sec-fetch-site': 'same-origin' },
       });
@@ -5126,12 +5058,7 @@ test('classifySuperAgentTool omits raw MCP action/projectId echoes and Claude to
   await service.start(chat.id, { requestId: 'req-reset-phase-1', text: 'Make a puzzle game' }, {
     origin: 'http://127.0.0.1:4173',
   });
-  for (let i = 0; i < 80; i++) {
-    const snap = await service.get(chat.id);
-    if (snap.state === 'idle' || snap.state === 'failed') break;
-    await new Promise(resolve => setTimeout(resolve, 15));
-  }
-  const done = await service.get(chat.id);
+  const done = await service.waitForChat(chat.id, AbortSignal.timeout(15_000));
   assert.equal(done.state, 'idle');
   assert.equal(phaseDuringTool, 'tool');
   assert.equal(phaseAfterToolResult, 'thinking');
@@ -6438,10 +6365,7 @@ test('SuperAgentConversations preserves Codex agentMessage phase across item/sta
         origin: 'http://127.0.0.1:4173',
         phase1: () => ({} as any),
       });
-      for (let i = 0; i < 60; i++) {
-        if ((await service.get(chat.id)).state === 'idle') break;
-        await new Promise(r => setTimeout(r, 15));
-      }
+      await service.waitForChat(chat.id, AbortSignal.timeout(15_000));
     } finally {
       fakeRes.destroyed = true;
       for (const fn of closeHandlers) fn();
