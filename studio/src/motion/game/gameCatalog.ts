@@ -1,4 +1,4 @@
-import { compareGameCatalogOrder, gameGenreLabels, gameGenres, gameSettings, gameStyles, isListedGameTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCreated, type GameGenre, type GameRemixOptions, type GameSetting, type GameStyle, type GameTrailer, type GameHandoff } from '../../../../shared/game-contract';
+import { compareGameCatalogOrder, gameGenreLabels, gameGenres, gameSettings, gameStyles, isListedGameTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCreated, type GameGenre, type GameRemixOptions, type GameRemixStateInput, type GameSetting, type GameStyle, type GameTrailer, type GameHandoff } from '../../../../shared/game-contract';
 import { buildCommunityGameCard, COMMUNITY_GAME_BRIEFS, COMMUNITY_MORE_GAMES, CURATED_COMMUNITY_SHOWCASE, type CommunityShowcaseEntry } from '../../../../shared/community-games';
 import { motionApi } from '../useWorkspace';
 import { injectGameAudioBridgeText } from './gameAudioPref';
@@ -7,6 +7,15 @@ import { isLocalGamePreviewUrl } from '../../../../shared/local-game-preview';
 export const genreLabels: Record<GameGenre, string> = gameGenreLabels;
 export const styleLabels: Record<GameStyle, string> = { pixel: 'Pixel art', minimal: 'Minimalist', ascii: 'ASCII art', voxel: 'Voxel', anime: 'Anime', '3d': '3D' };
 export const settingLabels: Record<GameSetting, string> = { medieval: 'Medieval', cyberpunk: 'Cyberpunk', retro: 'Retro', modern: 'Modern', space: 'Outer space', fantasy: 'Fantasy' };
+/** Descriptions of the scenes shown in the world setting picker. */
+export const worldSettingLabels: Record<GameSetting, string> = {
+  medieval: 'Medieval castle',
+  cyberpunk: 'Cyberpunk city',
+  retro: 'Retro arcade',
+  modern: 'Modern city',
+  space: 'Deep space',
+  fantasy: 'Enchanted forest',
+};
 /** Example briefs for each genre and the generic game input placeholder. */
 export const genrePlaceholders: Record<GameGenre | 'none', string> = {
   none: 'Describe the game you want to make',
@@ -263,10 +272,10 @@ export async function gameSource(game: GameCard) {
 }
 
 // A relative cover is a file inside the game folder, served next to the game.
-export const coverUrl = (game: GameCard) => game.cover && !game.cover.startsWith('/') && !/^(blob|data|https?):/.test(game.cover)
+export const coverUrl = (game: Pick<GameCard, 'id' | 'cover'>) => game.cover && !game.cover.startsWith('/') && !/^(blob|data|https?):/.test(game.cover)
   ?`/motion-api/games/${encodeURIComponent(game.id)}/play/${game.cover}` : game.cover?.replace(/^\/api\//, '/motion-api/') ?? null;
 
-const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const json = (body: unknown, method: 'POST' | 'PUT' = 'POST'): RequestInit => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 let inflightGameCatalog: Promise<GameCatalog> | null = null;
 
@@ -285,6 +294,7 @@ export const gameApi = {
   create: (brief: GameBrief) => motionApi<GameCreated>('/games', json(brief)),
   delete: (id: string) => motionApi<{ deleted: boolean; id: string }>(`/games/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   remix: (id: string, overrides?: GameRemixOptions) => motionApi<GameCreated>(`/games/${encodeURIComponent(id)}/remix`, json(overrides ?? {})),
+  saveRemixState: (id: string, state: GameRemixStateInput) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/remix-state`, json(state, 'PUT')),
   play: (id: string) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/play`, json({})),
   react: (id: string, value: -1 | 0 | 1) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/reaction`, json({ value })),
   favorite: (id: string, favorite: boolean) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/favorite`, json({ favorite })),

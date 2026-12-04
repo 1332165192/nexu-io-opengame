@@ -16,9 +16,11 @@ import { gatewayRequest } from '../motion/gatewayClient';
 import { notifyProvidersChanged } from '../motion/useProviderDirectory';
 import { publishAccountAttribution } from '../motion/pageTracking';
 import { newTrackingId, send } from '../motion/reporting';
+import { flushPendingRemixSaves, hasPendingRemixSaves, useCopySyncedVersion } from '../motion/game/gameSkins';
 import { Popover } from './ui/Popover';
 import { WebPublishApiError, webPublishClient, webPublishErrorKind, type WebPublishErrorKind } from './webPublishClient';
 import { WebPublishStatsStrip } from './WebPublishStatsStrip';
+import { normalizeWebPublishStats } from './webPublishStats';
 import './webPublishPopover.css';
 
 export interface WebPublishPopoverProps {
@@ -33,8 +35,10 @@ export interface WebPublishPopoverProps {
   lazy?: boolean;
   disabled?: boolean;
   triggerLabel?: string;
-  triggerIcon?: string;
+  triggerIcon?: string | null;
   triggerClassName?: string;
+  showTriggerTitle?: boolean;
+  iconOnly?: boolean;
   autoOpen?: boolean;
   onAutoOpenConsumed?: () => void;
   side?: 'top' | 'bottom' | 'left' | 'right';
@@ -135,6 +139,8 @@ export function WebPublishPopover({
   triggerLabel,
   triggerIcon = 'share-forward-line',
   triggerClassName,
+  showTriggerTitle = true,
+  iconOnly = false,
   autoOpen = false,
   onAutoOpenConsumed,
   side = 'bottom',
@@ -147,6 +153,8 @@ export function WebPublishPopover({
   triggerPlaysCount,
 }: WebPublishPopoverProps) {
   const { t, locale } = useI18n();
+  const showPlayStats = targetKind !== 'motion';
+  const remixSyncedVersion = useCopySyncedVersion(targetKind === 'game' ? targetId : null);
   const [open, setOpenState] = useState(false);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
@@ -225,6 +233,9 @@ export function WebPublishPopover({
     }
     const requestGeneration = statusGenerationRef.current;
     try {
+      if (targetKind === 'game' && hasPendingRemixSaves(targetId)) {
+        await flushPendingRemixSaves(targetId);
+      }
       const next = await webPublishClient.getStatus(targetKind, targetId, {
         filePath,
         sourcePath,
@@ -235,7 +246,9 @@ export function WebPublishPopover({
       if (requestGeneration !== statusGenerationRef.current) return;
       setStatus(next);
       if (refreshRemote && !options.silent && next.refreshFailed) {
-        onNotifyRef.current?.(t('Could not refresh play stats. Showing last known data.'), 'error');
+        onNotifyRef.current?.(t(showPlayStats
+          ? 'Could not refresh play stats. Showing last known data.'
+          : 'Could not check share status'), 'error');
       }
     } catch (err) {
       if (requestGeneration !== statusGenerationRef.current) return;
@@ -249,7 +262,7 @@ export function WebPublishPopover({
         setLoading(false);
       }
     }
-  }, [embedUrl, filePath, sourcePath, t, targetId, targetKind, title]);
+  }, [embedUrl, filePath, showPlayStats, sourcePath, t, targetId, targetKind, title]);
 
   useEffect(() => {
     if (!open) {
@@ -259,7 +272,7 @@ export function WebPublishPopover({
     }
     void refreshAccount();
     void refreshStatus(false);
-  }, [open, targetId, filePath, revisionKey, refreshAccount, refreshStatus]);
+  }, [open, targetId, filePath, revisionKey, remixSyncedVersion, refreshAccount, refreshStatus]);
 
   const copyUrl = useCallback(async (url: string, notifyUser = true) => {
     let copiedLink = false;
@@ -313,6 +326,9 @@ export function WebPublishPopover({
         return;
       }
 
+      if (targetKind === 'game' && hasPendingRemixSaves(targetId)) {
+        await flushPendingRemixSaves(targetId);
+      }
       const published = await webPublishClient.publish(targetKind, targetId, {
         filePath,
         sourcePath,
@@ -435,14 +451,14 @@ export function WebPublishPopover({
 
   // Stale-while-revalidate remote stats once per open when the cached snapshot is older than 60s.
   useEffect(() => {
-    if (!open || !signedIn || !isPublished || !pub || mutating) return;
+    if (!showPlayStats || !open || !signedIn || !isPublished || !pub || mutating) return;
     const refreshKey = `${currentTargetKey}:${pub.slug}`;
     if (autoRefreshedKeyRef.current === refreshKey) return;
     const stale = !pub.statsFetchedAt || Date.now() - pub.statsFetchedAt > 60_000;
     if (!stale) return;
     autoRefreshedKeyRef.current = refreshKey;
     void refreshStatus(true, { silent: true });
-  }, [open, signedIn, isPublished, pub, mutating, currentTargetKey, refreshStatus]);
+  }, [showPlayStats, open, signedIn, isPublished, pub, mutating, currentTargetKey, refreshStatus]);
 
   const handleToggleLinkAccess = () => {
     if (!signedIn || mutating) return;
@@ -466,11 +482,12 @@ export function WebPublishPopover({
     optimization && (optimization.originalFileCount > fileCount || optimization.savedBytes >= 1024),
   );
   const triggerPlays = isPublished
-    ? (pub?.stats?.plays ?? triggerPlaysCount ?? 0)
+    ? (normalizeWebPublishStats(pub?.stats)?.plays ?? triggerPlaysCount ?? 0)
     : !status && typeof triggerPlaysCount === 'number'
       ? triggerPlaysCount
       : 0;
   const triggerLive = isPublished || (!status && typeof triggerPlaysCount === 'number');
+  const shareLabel = triggerLabel ?? t('Share');
 
   return (
     <Popover
@@ -481,7 +498,19 @@ export function WebPublishPopover({
       initialFocus={false}
       aria-label={t('Cloud share')}
       className="om-web-publish-popover"
-      trigger={
+      tooltip={iconOnly ? shareLabel : undefined}
+      trigger={iconOnly ? (
+        <IconButton
+          variant="plain"
+          type="button"
+          disabled={disabled}
+          className={triggerClassName}
+          data-active={open || undefined}
+          aria-label={shareLabel}
+          aria-expanded={open}
+          icon={<RemixIcon name={triggerIcon ?? 'share-forward-line'} size={17} />}
+        />
+      ) : (
         <Button
           variant={compact ? 'plain' : 'ghost'}
           type="button"
@@ -496,13 +525,13 @@ export function WebPublishPopover({
           data-primary={compact || triggerClassName ? undefined : true}
           data-active={open || undefined}
           data-live={triggerLive || undefined}
-          aria-label={triggerLabel ?? t('Share')}
-          title={triggerLabel ?? t('Share')}
+          aria-label={shareLabel}
+          title={showTriggerTitle ? shareLabel : undefined}
           aria-expanded={open}
         >
-          <RemixIcon name={triggerIcon} size={14} />
-          <span className="om-web-publish-trigger-label">{triggerLabel ?? t('Share')}</span>
-          {triggerPlays > 0 ? (
+          {triggerIcon && <RemixIcon name={triggerIcon} size={14} />}
+          <span className="om-web-publish-trigger-label">{shareLabel}</span>
+          {showPlayStats && triggerPlays > 0 ? (
             <span className="om-web-publish-trigger-count" data-testid="web-publish-trigger-count">
               {triggerPlays.toLocaleString(locale)}
             </span>
@@ -510,7 +539,7 @@ export function WebPublishPopover({
             <span className="om-web-publish-dot" aria-hidden="true" />
           ) : null}
         </Button>
-      }
+      )}
     >
       <div className="om-web-publish-head">
         <div className="om-web-publish-head-title">
@@ -558,7 +587,9 @@ export function WebPublishPopover({
           <div className="om-web-publish-row">
             <div className="om-web-publish-row-text">
               <strong>{t('Link access')}</strong>
-              <span>{t('Recipients can view and play this live preview — not your conversation or code.')}</span>
+              <span>{targetKind === 'motion'
+                ? t('Anyone with the link can watch the video preview in a browser.')
+                : t('Recipients can view and play this live preview — not your conversation or code.')}</span>
             </div>
             <Button
               variant="plain"
@@ -601,7 +632,7 @@ export function WebPublishPopover({
             </div>
           )}
 
-          {isPublished && pub?.url && (
+          {showPlayStats && isPublished && pub?.url && (
             <WebPublishStatsStrip stats={pub.stats} isLive />
           )}
 
@@ -698,7 +729,9 @@ export function WebPublishPopover({
                   size={15}
                   className={activeOp === 'publish' ? 'om-web-publish-spin' : undefined}
                 />
-                <span>{t(activeOp === 'publish' ? 'Deploying to OpenDesign Cloud…' : 'Deploy & copy link')}</span>
+                <span>{activeOp === 'publish'
+                  ? t('Deploying to OpenDesign Cloud…')
+                  : targetKind === 'motion' ? t('Publish preview & copy link') : t('Deploy & copy link')}</span>
               </Button>
             )}
           </div>
@@ -708,7 +741,9 @@ export function WebPublishPopover({
           <div className="om-web-publish-row-text">
             <strong>{t('Link access')}</strong>
             <span>
-              {t('Sign in with your OpenDesign account to deploy this interactive preview and generate a shareable cloud link.')}
+              {targetKind === 'motion'
+                ? t('Sign in to OpenDesign to publish the video preview and get a share link.')
+                : t('Sign in with your OpenDesign account to deploy this interactive preview and generate a shareable cloud link.')}
             </span>
           </div>
 

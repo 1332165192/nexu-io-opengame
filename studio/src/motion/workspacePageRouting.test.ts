@@ -242,8 +242,9 @@ it('restores each specialty brief, model overview and nested creator preview fro
   expect(hub.pathname).toBe('/model-hub/gemini-4');
   expect(isStandaloneSpaPath(hub.pathname, hub.search, hub.hash)).toBe(true);
   expect(readWorkspacePage(hub.search, hub.hash, hub.pathname).modelHub).toBe('gemini-4');
-  expect(isWorkspaceSettingsPage('?page=model-hub')).toBe(false);
-  expect(isStandaloneSpaPath('/model-hub')).toBe(false);
+  // A bare hub URL resolves to Explore, so it never boots a project either.
+  expect(isWorkspaceSettingsPage('?page=model-hub')).toBe(true);
+  expect(isStandaloneSpaPath('/model-hub')).toBe(true);
   expect(open(hub.href, { explore: true }).href).toBe(origin);
   const directory = open(origin, { templates: true, creators: true });
   const profile = open(directory.href, { creator: 'credit/Jane & Co' });
@@ -448,6 +449,14 @@ it('round-trips ?game=<id> on /studios/game and clears it when navigating away',
 
   const leftGame = workspacePageHref('http://localhost/studios/game?game=game-123', { superAgent: true, superAgentChat: null });
   expect(leftGame).toBe('/agent');
+
+  // Legacy /game?id=<id> and /studios/game?id=<id> links still resolve and canonicalize cleanly.
+  const legacyShort = readWorkspacePage('?id=game-123', '', '/game');
+  expect(legacyShort.specialty?.id).toBe('game');
+  expect(legacyShort.gameId).toBe('game-123');
+  expect(workspacePageHref('http://localhost/game?id=game-123', {})).toBe('/studios/game?game=game-123');
+  expect(workspacePageHref('http://localhost/studios/game?id=game-123', {})).toBe('/studios/game?game=game-123');
+  expect(workspacePageHref('http://localhost/?page=game&id=game-123', {})).toBe('/studios/game?game=game-123');
 });
 
 it('round-trips the Game Studio template browse destination separately from game details', () => {

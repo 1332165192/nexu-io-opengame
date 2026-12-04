@@ -28,6 +28,7 @@ import {
   safeFilenameSlug,
   triggerFetchDownload,
 } from './ArtifactDeliverableCard';
+import { ParticleMatrixAudioCanvas, ParticleMatrixVisualCanvas } from './MediaLoadingParticles';
 import { formatAudioClock, useInlineAudioPlayer } from './MediaPreviewLightbox';
 
 export type SupportingModalityFilter = 'all' | 'image' | '3d' | 'video' | 'audio';
@@ -123,6 +124,9 @@ export function formatLiveMediaStageLabel(
       break;
     case 'submitting':
       base = job.modality === '3d' ? t('Starting 3D model…') : t('Starting generation…');
+      break;
+    case 'queued_busy':
+      base = t('Service busy · retrying automatically…');
       break;
     case 'queued':
       base = t('Queued…');
@@ -648,6 +652,7 @@ function LiveVisualJobCard({
       className="om-sa-visual-card om-sa-visual-card--live"
       data-kind={visualModality === '3d' ? 'asset-3d' : visualModality === 'video' ? 'asset-video' : 'asset-image'}
       data-live-state={job.state}
+      data-loading-scheme={isActive ? 'particles' : undefined}
       data-superseded={job.superseded || undefined}
       style={{ width: `${cardWidth}px` }}
     >
@@ -656,16 +661,24 @@ function LiveVisualJobCard({
         data-live-state={job.state}
         style={{ height: `${mediaHeight}px` }}
       >
-        <div className="om-sa-live-visual-stage" data-modality={visualModality} data-live-state={job.state}>
-          {visualModality === '3d' && <span className="om-sa-visual-3d-grid" aria-hidden="true" />}
-          <span className="om-sa-live-visual-emblem" data-live-state={job.state} aria-hidden="true">
-            <RemixIcon name={job.state === 'failed' ? 'error-warning-line' : badge.icon} size={22} />
-          </span>
-          <span className="om-sa-live-visual-stage-row" data-live-state={job.state}>
-            {isActive && <RemixIcon name="loader-4-line" size={11} className="om-sa-spin om-sa-live-stage-spinner" />}
-            <span className="om-sa-live-visual-stage-text">{stageText}</span>
-          </span>
-        </div>
+        {isActive ? (
+          <>
+            <ParticleMatrixVisualCanvas />
+            <span className="om-sa-particles-stage-shimmer">
+              <span className="om-sa-live-visual-stage-text">{stageText}</span>
+            </span>
+          </>
+        ) : (
+          <div className="om-sa-live-visual-stage" data-modality={visualModality} data-live-state={job.state}>
+            {visualModality === '3d' && <span className="om-sa-visual-3d-grid" aria-hidden="true" />}
+            <span className="om-sa-live-visual-emblem" data-live-state={job.state} aria-hidden="true">
+              <RemixIcon name={job.state === 'failed' ? 'error-warning-line' : badge.icon} size={22} />
+            </span>
+            <span className="om-sa-live-visual-stage-row" data-live-state={job.state}>
+              <span className="om-sa-live-visual-stage-text">{stageText}</span>
+            </span>
+          </div>
+        )}
 
         <span className="om-sa-visual-type-badge" data-modality={visualModality} aria-hidden="true">
           <RemixIcon name={badge.icon} size={11} />
@@ -680,12 +693,11 @@ function LiveVisualJobCard({
           </span>
         )}
 
-        {isActive && (
+        {hasRealProgress && (
           <span className="om-sa-live-media-progress" aria-hidden="true">
             <span
               className="om-sa-live-media-progress-bar"
-              data-indeterminate={!hasRealProgress || undefined}
-              style={hasRealProgress ? { width: `${job.progress}%` } : undefined}
+              style={{ width: `${job.progress}%` }}
             />
           </span>
         )}
@@ -901,8 +913,11 @@ function LiveAudioJobRow({ job }: { job: SuperAgentLiveMediaJob }) {
       className="om-sa-audio-row om-sa-audio-row--live"
       data-kind="asset-audio"
       data-live-state={job.state}
+      data-loading-scheme={isActive ? 'particles' : undefined}
       data-superseded={job.superseded || undefined}
     >
+      {isActive && <ParticleMatrixAudioCanvas />}
+
       <span className="om-sa-live-audio-icon" data-live-state={job.state} aria-hidden="true">
         <RemixIcon
           name={isActive ? 'loader-4-line' : 'error-warning-line'}
@@ -926,12 +941,11 @@ function LiveAudioJobRow({ job }: { job: SuperAgentLiveMediaJob }) {
         </span>
       )}
 
-      {isActive && (
+      {hasRealProgress && (
         <span className="om-sa-live-media-progress om-sa-live-media-progress--thin" aria-hidden="true">
           <span
             className="om-sa-live-media-progress-bar"
-            data-indeterminate={!hasRealProgress || undefined}
-            style={hasRealProgress ? { width: `${job.progress}%` } : undefined}
+            style={{ width: `${job.progress}%` }}
           />
         </span>
       )}
@@ -1367,7 +1381,6 @@ export function SupportingAssetsSection({
   onOpenInAssets,
 }: SupportingAssetsSectionProps) {
   const { t } = useI18n();
-  const [lightboxAssetId, setLightboxAssetId] = useState<string | null>(null);
   const [measuredDims, setMeasuredDims] = useState<Record<string, { width: number; height: number }>>({});
 
   const {
@@ -1405,24 +1418,6 @@ export function SupportingAssetsSection({
       return { ...prev, [id]: { width, height } };
     });
   }, []);
-
-  const handlePreviewVisual = useCallback((artifact: SuperAgentArtifact) => {
-    if (artifact.url) {
-      setLightboxAssetId(artifact.id);
-      return;
-    }
-    onOpenArtifactId(artifact.id);
-  }, [onOpenArtifactId]);
-
-  const lightboxAsset = useMemo(
-    () => (lightboxAssetId ? assets.find(item => item.id === lightboxAssetId) ?? null : null),
-    [assets, lightboxAssetId],
-  );
-
-  const lightboxSiblings = useMemo(() => {
-    if (!lightboxAsset) return [];
-    return assets.filter(item => item.kind === lightboxAsset.kind && Boolean(item.url));
-  }, [assets, lightboxAsset]);
 
   const dimsLayoutKey = useMemo(
     () => `${activeFilter}:${visibleVisual.length}:${Object.keys(measuredDims).length}`,
@@ -1463,7 +1458,7 @@ export function SupportingAssetsSection({
                 mediaHeight={mediaHeight}
                 measuredDim={measuredDims[asset.id]}
                 onMeasureDim={handleMeasureDim}
-                onPreview={handlePreviewVisual}
+                onPreview={asset => onOpenArtifactId(asset.id)}
                 onNotify={onNotify}
                 onOpenInAssets={onOpenInAssets}
               />
@@ -1498,17 +1493,6 @@ export function SupportingAssetsSection({
           </div>
         )}
       </div>
-
-      <SupportingAssetLightbox
-        artifact={lightboxAsset}
-        siblings={lightboxSiblings}
-        measuredDims={measuredDims}
-        onSelectSibling={setLightboxAssetId}
-        onClose={() => setLightboxAssetId(null)}
-        onOpenArtifactId={onOpenArtifactId}
-        onNotify={onNotify}
-        onOpenInAssets={onOpenInAssets}
-      />
     </div>
   );
 }

@@ -8,13 +8,13 @@ import { translate } from '../i18n/I18n';
 import englishReadme from '../../../README.md?raw';
 import chineseReadme from '../../../README.zh-CN.md?raw';
 import discordLogo from './community-discord.svg';
-import feishuLogo from '../../../packages/design-system/brand/community-feishu.svg';
 import { OPENGAME_GITHUB_REPOSITORY } from './githubRepository';
 import { StudioHeader } from '../components/StudioHeader';
 import { useMotionHistoryOperation } from './MotionHistoryState';
 import { trackMotion } from './tracking';
 import { AssetImportMenu } from './AssetLibraryImport';
 import { readFileSync } from 'node:fs';
+import { useWorkspaceChrome } from './WorkspaceChromeContext';
 vi.mock('./assetClient', () => ({ assetRequest: vi.fn(async () => ({ assets: [], total: 0, nextOffset: null })) }));
 vi.mock('./tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
 vi.mock('./AccountSettings', () => ({ useAccountSummary: () => ({ account: null }) }));
@@ -232,6 +232,47 @@ it('shows the workspace without a separate rail on direct editor links', () => {
   expect(container.querySelector('.om-app-rail')).toBeNull();
   expect(container.querySelector('.om-project-navigation')?.hasAttribute('inert')).toBe(false);
   expect(container.querySelector('aside.om-app-sidebar button[aria-label="账户菜单"]')).not.toBeNull();
+});
+
+it.each([false, true])('restores the workspace from the Super Agent editor toolbar (automatic open: %s)', automaticallyOpened => {
+  const parent = vi.spyOn(window, 'parent', 'get').mockReturnValue({ postMessage: vi.fn() } as unknown as Window);
+  try {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+    const projectList = automaticallyOpened ? '&projectList=collapsed' : '';
+    history.replaceState(null, '', `/?embed=1&hostChrome=1&superAgent=1&saBridge=fixture${projectList}#project/demo`);
+    render();
+
+    const sidebar = container.querySelector<HTMLElement>('#om-project-navigation')!;
+    const toolbarToggle = container.querySelector<HTMLElement>('.motion-project-navigation-trigger')!;
+    const close = sidebar.querySelector<HTMLButtonElement>('[aria-label="关闭项目列表"]')!;
+    expect(sidebar.hasAttribute('inert')).toBe(automaticallyOpened);
+    expect(toolbarToggle.hidden).toBe(!automaticallyOpened);
+
+    if (!automaticallyOpened) act(() => close.click());
+    expect(sidebar.hasAttribute('inert')).toBe(true);
+    expect(toolbarToggle.hidden).toBe(false);
+    const reopen = toolbarToggle.querySelector<HTMLButtonElement>('[aria-label="打开项目列表"]')!;
+    expect(reopen.getAttribute('aria-controls')).toBe(sidebar.id);
+    expect(reopen.getAttribute('aria-expanded')).toBe('false');
+
+    act(() => reopen.click());
+    expect(sidebar.hasAttribute('inert')).toBe(false);
+    expect(toolbarToggle.hidden).toBe(true);
+  } finally {
+    parent.mockRestore();
+  }
+});
+
+it('preserves the host-owned toolbar in other embedded editors', () => {
+  const parent = vi.spyOn(window, 'parent', 'get').mockReturnValue({ postMessage: vi.fn() } as unknown as Window);
+  try {
+    history.replaceState(null, '', '/?embed=1&hostChrome=1#project/demo');
+    render();
+    expect(container.querySelector('[data-host-chrome="true"]')).not.toBeNull();
+    expect(container.querySelector('.motion-project-navigation-trigger')).toBeNull();
+  } finally {
+    parent.mockRestore();
+  }
 });
 
 it.each([true, false])('preserves the desktop sidebar when opening and dismissing asset import (expanded=%s)', async expanded => {
@@ -487,12 +528,12 @@ it.each(['zh-CN', 'en', 'ja', 'ko', 'de', 'fr', 'ru', 'es', 'pt-BR', 'it', 'tr']
   render();
   const link = container.querySelector<HTMLAnchorElement>('.motion-community-link')!;
   const readme = locale === 'zh-CN' ? chineseReadme : englishReadme;
-  const channel = locale === 'zh-CN' ? '飞书群' : 'Discord';
+  const channel = 'Discord';
   expect(readme).toContain(`href="${link.href}"`);
   expect(link.target).toBe('_blank');
   expect(link.rel).toContain('noopener');
   expect(container.querySelector<HTMLAnchorElement>(`a[href="${OPENGAME_GITHUB_REPOSITORY}"]`)?.target).toBe('_blank');
-  expect(link.querySelector('img')?.getAttribute('src')).toBe(locale === 'zh-CN' ? feishuLogo : discordLogo);
+  expect(link.querySelector('img')?.getAttribute('src')).toBe(discordLogo);
   expect(link.getAttribute('aria-label')).toContain(channel);
   expect(link.getAttribute('aria-label')).toContain('OpenMotion');
   const appChrome = container.querySelector('.om-app-collapsed-bar, .om-app-sidebar');
@@ -523,6 +564,52 @@ it('shows connection failure as one reconnecting toast and removes it on recover
   state.workspaceBusy = false;
   render();
   expect(connectionToasts()).toHaveLength(0);
+});
+
+it('moves a single local update status into the preview without a separate header', async () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+  const fetchBefore = globalThis.fetch;
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    if (input === '/motion-api/update/status?automatic=1') {
+      return Promise.resolve(Response.json({
+        status: 'up_to_date',
+        updateAvailable: false,
+        restartRequired: true,
+        runningCommit: '1111111aaaa',
+        currentCommit: '7777777aaaa',
+      }));
+    }
+    return fetchBefore(input, init);
+  });
+  const noticeSelector = '.om-header-update-notice';
+  function PreviewAnchor() {
+    const { setSourceUpdateAnchor } = useWorkspaceChrome();
+    return <div className="om-sa-viewer-stage" ref={setSourceUpdateAnchor} />;
+  }
+  try {
+    await act(async () => render());
+    expect(container.querySelector(`.motion-workspace > ${noticeSelector}`)?.textContent)
+      .toContain(translate('zh-CN', 'Restart to apply'));
+    expect(container.querySelector('.om-app-collapsed-bar')).toBeNull();
+
+    await act(async () => render(false, <PreviewAnchor />));
+    const notice = container.querySelector(`.om-sa-viewer-stage > ${noticeSelector}`);
+    expect(notice?.textContent).toContain(translate('zh-CN', 'Restart to apply'));
+    expect(container.querySelector(`.om-app-sidebar ${noticeSelector}`)).toBeNull();
+
+    const collapseLabel = translate('zh-CN', 'Collapse sidebar');
+    await act(async () => container.querySelector<HTMLButtonElement>(`[aria-label="${collapseLabel}"]`)!.click());
+    expect(container.querySelector('.om-app-collapsed-bar')?.getAttribute('data-variant')).toBe('bar');
+    expect(container.querySelectorAll(noticeSelector)).toHaveLength(1);
+    expect(container.querySelector(`.om-sa-viewer-stage > ${noticeSelector}`)).toBe(notice);
+
+    await act(async () => render());
+    expect(container.querySelectorAll(noticeSelector)).toHaveLength(1);
+    expect(container.querySelector(`.motion-workspace > ${noticeSelector}`)).not.toBeNull();
+    expect(fetchSpy.mock.calls.filter(([input]) => input === '/motion-api/update/status?automatic=1')).toHaveLength(1);
+  } finally {
+    fetchSpy.mockRestore();
+  }
 });
 
 it('renders non-overlapping desktop window controls while the app sidebar is expanded', () => {

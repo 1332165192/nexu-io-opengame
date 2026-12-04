@@ -42,6 +42,14 @@ describe('TapTap publishing', () => {
     expect(taptap.steps.flatMap(step => step.links ?? []).every(link => link.href.startsWith('https://developer.taptap.cn/'))).toBe(true);
   });
 
+  it('never describes a running Agent in the TapTap steps, because the user may only be reading them', () => {
+    const taptap = gamePublishPlatform('taptap')!;
+    const copy = taptap.steps.flatMap(step => [step.title, step.why, ...step.todo]);
+    const aboutAgent = copy.filter(line => /\bAgent\b/.test(line));
+    expect(aboutAgent).toHaveLength(4);
+    for (const line of aboutAgent) expect(line).toMatch(/[Ii]f the Agent is publishing for you|If publishing without the Agent/);
+  });
+
   it('puts the whole game directory inside one top-level folder, as TapTap requires', async () => {
     const disk: Record<string, string> = {
       'index.html': '<!DOCTYPE html><html><head><title>t</title></head><body><script src="cocos-js/cc.js"></script></body></html>',
@@ -468,7 +476,7 @@ describe('TapTap publishing', () => {
     expect(validProperties(studioEvents, 'ui_click', { page_name: 'creative_studio', area: 'game_publish', element: 'choose_platform', publish_platform: 'steam' })).toBe(false);
   });
 
-  it('startTaptapAgent carries section="taptap", openmotion_game_trailer ≥15s video workflow, and two-path boundary', () => {
+  it('startTaptapAgent carries game/taptap workflow, Kernel v2 ≥15s trailer video workflow, and two-path boundary', () => {
     resetGamePublishStore();
     handoffSpy.mockReset();
     gamePublishActions.open({
@@ -483,15 +491,16 @@ describe('TapTap publishing', () => {
     expect(handoffSpy).toHaveBeenCalledTimes(1);
     const payload = handoffSpy.mock.calls[0]![0] as { hiddenInstructions: string; mode: string };
     expect(payload.mode).toBe('game');
-    expect(payload.hiddenInstructions).toContain('openmotion_read_workflow(workflow="game", section="taptap")');
+    expect(payload.hiddenInstructions).toContain('opendesign_catalog(kind="workflows", action="get", id="game/taptap")');
     expect(payload.hiddenInstructions).toContain('Two paths boundary');
     expect(payload.hiddenInstructions).toContain('do not need to download the right-hand panel ZIPs');
-    expect(payload.hiddenInstructions).toContain('openmotion_game_trailer(id="tap12345", action="start")');
+    expect(payload.hiddenInstructions).toContain('opendesign_verify(studio="game", projectId="tap12345", verifier="validate")');
+    expect(payload.hiddenInstructions).toContain('opendesign_studio_action(studio="game", action="trailer", projectId="tap12345", params={subAction:"start"})');
     expect(payload.hiddenInstructions).toContain('duration ≥ 15 s and short side ≥ 540 px');
     expect(payload.hiddenInstructions).toContain('taptap-cli upload-video');
     expect(payload.hiddenInstructions).toContain('--scene gameplay_demo_video');
     expect(payload.hiddenInstructions).toContain('gameplay_demo_video via app save-changes');
-    expect(payload.hiddenInstructions).toContain('If openmotion_game_trailer fails');
+    expect(payload.hiddenInstructions).toContain('If trailer generation fails');
     expect(payload.hiddenInstructions).toContain('guide the user to record a ≥ 15 s MP4/MOV manually');
 
     const skillDoc = readFileSync(path.resolve(__dirname, '../../../../skills/openmotion-game/references/taptap-h5-publish.md'), 'utf8');

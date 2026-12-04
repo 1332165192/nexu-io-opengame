@@ -1,5 +1,5 @@
 import type { Model, Modality } from './gateway.ts';
-import { isSfxModel } from './audio-kind.ts';
+import { isSfxModel, isSpeechModel } from './audio-kind.ts';
 import { isGatewayProvider } from './provider-registry.ts';
 import type { ParameterTier, StandardParameterKey } from '../packages/multimodal-models/src/schema.ts';
 import {
@@ -59,7 +59,7 @@ const number = (key: string, label: string, value?: number, min?: number, max?: 
 const toggle = (key: string, label: string, value = false): GenerationOption => ({ key, label, kind: 'boolean', default: value });
 const text = (key: string, label: string, required = false): GenerationOption => ({ key, label, kind: 'text', required });
 
-/** TODO(OPEND-5839): interim fallback until GET /api/v1/media/models?include_all=true&expand=schema publishes voice enums.
+/** TODO(OPEND-5839): interim fallback until GET /api/v1/media/models?include_audio=true&expand=schema publishes verified TTS 2.0 voice enums (OPEND-6182).
  * OpenDesign speech voices published in the OpenDesign Cloud API docs (https://open-design.ai/help/cloud-api);
  * the first entry is the default. Other voice IDs pass through unchecked: the media API publishes no voice list.
  * Seed TTS 2.0 accepts only its 2.0 (`*_uranus_bigtts`) speakers; 1.0 speakers fail upstream with a resource mismatch. */
@@ -108,13 +108,29 @@ export function defaultSpeechVoiceId(modelId?: string): string | undefined {
   if (bare === 'fal-ai/kokoro/american-english') return 'af_heart';
   return undefined;
 }
-const cloudSpeech = (model: Model) => ['opendesign', 'account'].includes(model.provider) && model.mode === 'text-to-speech';
+const cloudSpeech = (model: Model) => ['opendesign', 'account'].includes(model.provider) && isSpeechModel(model);
 // Own keys only: a model ID such as `constructor` must not resolve to an Object prototype member.
 const checkedVoices = (model: Model) => Object.hasOwn(cloudSpeechVoices, model.modelId) ? cloudSpeechVoices[model.modelId] : undefined;
-/** Parameters a request starts from: the model's saved defaults, and for OpenDesign speech its first checked voice.
+/** Phase 1 OPEND-5839: read compact server-published `schemaVoices` ONLY for speech models
+ * without a verified interim list in `cloudSpeechVoices`, so newly onboarded speech models work out of
+ * the box while keeping `byteplus-tts-2` shielded from the unfixed OPEND-6182 TTS 1.0 voice catalog bug. */
+function schemaSpeechVoices(model: Model): { value: string; label: string }[] | undefined {
+  const rawVoices = Array.isArray(model.schemaVoices) ? model.schemaVoices : undefined;
+  if (!rawVoices) return undefined;
+  const values = [...new Set(
+    rawVoices
+      .filter((v): v is string => typeof v === 'string')
+      .map(v => v.trim())
+      .filter(Boolean),
+  )];
+  if (!values.length) return undefined;
+  return values.map(value => ({ value, label: knownSpeechVoiceName(value) ?? value }));
+}
+const resolvedCloudSpeechVoices = (model: Model) => checkedVoices(model) ?? schemaSpeechVoices(model);
+/** Parameters a request starts from: the model's saved defaults, and for OpenDesign speech its first checked or schema-published voice.
  * The voice stays out of `model.defaults`, so Settings never shows or saves it as a user override. */
 export function modelDefaults(model: Model): Record<string, unknown> {
-  const voice = cloudSpeech(model) ? checkedVoices(model)?.[0].value : undefined;
+  const voice = cloudSpeech(model) ? resolvedCloudSpeechVoices(model)?.[0]?.value : undefined;
   return voice ? { voice, ...model.defaults } : { ...model.defaults };
 }
 
@@ -249,6 +265,11 @@ function openDesignImageSizeError(
   return undefined;
 }
 
+/** Normalize shorthand resolution labels such as "2k" / "4k" to uppercase for consistent UI display. */
+export function formatResolutionLabel(text: string): string {
+  return /^\d+k$/i.test(text) ? text.toUpperCase() : text;
+}
+
 /** Published resolutions valid for a chosen image aspect ratio, when the catalogue publishes profile pairs. */
 export function compatibleImageResolutions(model: Model, aspectRatio: unknown, hasInputImage = false): string[] | undefined {
   const envelope = publishedImageProfiles(model, hasInputImage);
@@ -359,7 +380,7 @@ export function resolveGenerationParameters(model: Model, parameters: Record<str
       }
     }
   }
-  if (isOpenDesignMedia(model) && model.modality === 'audio' && model.mode !== 'text-to-speech' && !isSfxModel(model)) {
+  if (isOpenDesignMedia(model) && model.modality === 'audio' && !isSpeechModel(model) && !isSfxModel(model)) {
     // Let an explicit per-request duration or music_length_ms override a saved default of the other unit
     // instead of triggering a false conflict when both are not supplied together.
     if (parameters.music_length_ms !== undefined && parameters.duration === undefined) {
@@ -629,13 +650,16 @@ export function generationOptions(model: Model, hasInputImage = false): Generati
     if (audio) videoFields.push(toggle('generate_audio', 'Generate audio', audio.default));
     if (videoFields.length) fields = videoFields;
   }
-  // Speech models without checked voices keep a free voice ID: the API publishes no voice list.
-  if (cloudSpeech(model)) { const voices = checkedVoices(model); fields = [voices ? { key: 'voice', label: 'Speech voice', kind: 'choice', choices: voices, default: voices[0].value, allowCustom: true } : text('voice', 'Voice ID', true)]; }
+  // Speech models use verified interim voices first (shielding byteplus-tts-2 until OPEND-6182), then server expand=schema voices for newly onboarded models.
+  if (cloudSpeech(model)) { const voices = resolvedCloudSpeechVoices(model); fields = [voices ? { key: 'voice', label: 'Speech voice', kind: 'choice', choices: voices, default: voices[0].value, allowCustom: true } : text('voice', 'Voice ID', true)]; }
   // TODO(OPEND-5839): interim fallback until audio_music publishes duration range in schema instead of `{}`.
   // Both account (`--duration`) and Cloud API (`duration` -> `music_length_ms`) accept whole-second music durations.
   // Dedicated sound-effects models (e.g. elevenlabs-sound-v3) use /audio/sound-effects with duration_seconds/loop/prompt_influence instead.
-  if (isOpenDesignMedia(model) && model.modality === 'audio' && model.mode === 'text-to-audio' && !isSfxModel(model)) {
-    fields = [number('duration', 'Duration (seconds)', undefined, 1)];
+  if (isOpenDesignMedia(model) && model.modality === 'audio' && !isSpeechModel(model) && !isSfxModel(model)) {
+    const isElevenLabsMusic = /^elevenlabs-music/i.test(model.modelId);
+    fields = [isElevenLabsMusic
+      ? number('duration', 'Duration (seconds)', undefined, 3, 300)
+      : number('duration', 'Duration (seconds)', undefined, 1)];
   }
   // OpenAI-compatible audio endpoints (`compatibleProvider` in gateway/service.ts) require a non-empty `voice` for all audio models.
   if (model.modality === 'audio' && model.provider !== 'account' && !isGatewayProvider(model.provider)) {
@@ -672,7 +696,15 @@ export function validateGenerationOptions(
   const schema = generationOptions(model, isEdit) ?? resolvedOptions ?? model.generationOptions;
   for (const field of schema?.fields ?? []) {
     const value = parameters[field.key];
-    if (value === undefined) { if (field.required) throw new Error(`${field.label} is required`); continue; }
+    if (value === undefined) {
+      if (field.required) {
+        if (field.key === 'voice' && model.modality === 'audio' && model.provider !== 'account' && !isGatewayProvider(model.provider)) {
+          throw new Error(`${field.label} is required (set parameters.voice, e.g. "alloy" or your provider's voice ID)`);
+        }
+        throw new Error(`${field.label} is required`);
+      }
+      continue;
+    }
     // fal also accepts custom dimensions; the quick picker is only a subset.
     if (field.key === 'image_size' && value && typeof value === 'object' && !Array.isArray(value)) {
       const { width, height } = value as Record<string, unknown>;
@@ -715,7 +747,7 @@ export function assertOpenDesignMediaRequestParameters(
 ): void {
   if (!isOpenDesignMedia(model)) return;
   const audio = model.modality === 'audio';
-  const speech = audio && model.mode === 'text-to-speech';
+  const speech = audio && isSpeechModel(model);
   const music = audio && !speech;
   const soundEffects = music && isSfxModel(model);
   if (model.provider === 'account' && resolvedParameters.images !== undefined) {
@@ -751,6 +783,9 @@ export function assertOpenDesignMediaRequestParameters(
       const ms = resolvedParameters.music_length_ms;
       if (typeof ms !== 'number' || !Number.isInteger(ms) || ms <= 0) {
         throw new Error('Invalid Music length: music_length_ms (expected positive integer milliseconds).');
+      }
+      if (/^elevenlabs-music/i.test(model.modelId) && (ms < 3_000 || ms > 300_000)) {
+        throw new Error('Invalid Music length: music_length_ms (expected integer milliseconds between 3000 and 300000).');
       }
     }
   }

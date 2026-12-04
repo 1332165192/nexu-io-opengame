@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameCard } from '../../../../shared/game-contract';
 import { I18nProvider } from '../../i18n/I18n';
+import { resetExternalCoverOriginHealthForTest } from './externalPlayableGames';
 import { GameFeedFramePool } from './GameFeedFramePool';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -70,6 +71,7 @@ afterEach(() => {
     root.unmount();
   });
   container.remove();
+  resetExternalCoverOriginHealthForTest();
   const happySettings = (window as HappyDomWindow).happyDOM?.settings;
   if (happySettings && prevEnableIframeLoading !== undefined) {
     happySettings.enableIframePageLoading = prevEnableIframeLoading;
@@ -370,11 +372,12 @@ describe('GameFeedFramePool', () => {
     buttons.find(btn => btn.textContent?.includes('Next game'))!.click();
     expect(onNext).toHaveBeenCalledTimes(1);
 
-    // Clicking Dismiss hides the slow bar until reload.
+    // Clicking Dismiss hides both the slow bar and the top progress bar until reload.
     await act(async () => {
       slot().querySelector<HTMLButtonElement>('.om-gf-slow-bar-close')!.click();
     });
     expect(slot().querySelector('.om-gf-slow-bar')).toBeNull();
+    expect(slot().querySelector('.om-gf-poster-progress')).toBeNull();
 
     // Clicking Retry (or loading finishes later) resets clean state: advance 3.6s after a fresh mount/retry test.
     await act(async () => {
@@ -706,5 +709,137 @@ describe('GameFeedFramePool', () => {
       { id: 'retry-outcome-game', outcome: 'success', attemptKey: `retry-outcome-game\x00${1}` },
       { id: 'retry-outcome-game', outcome: 'success', attemptKey: `retry-outcome-game\x00${2}` },
     ]);
+  });
+
+  it('auto-dismisses external slow-load bar and top progress when user focuses the revealed iframe', async () => {
+    const externalTennis = makeGame('community-tennis-go-wild', {
+      title: 'Tennis',
+      playUrl: '',
+      external: { url: 'https://tennis.sixfingerpunch.com/', author: '@photonstorm', embeddable: true },
+    });
+    const activeIframeRef = { current: null as HTMLIFrameElement | null };
+    const onBgLoading = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GameFeedFramePool
+            activeGame={externalTennis}
+            transitionDirection={null}
+            audioPref={{ muted: false, volume: 0.7 }}
+            reloadEpochById={{}}
+            activeIframeRef={activeIframeRef}
+            onActiveBackgroundLoadingChange={onBgLoading}
+          />
+        </I18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const slot = () =>
+      container.querySelector<HTMLElement>('.om-gf-frame-card[data-slot-game-id="community-tennis-go-wild"]')!;
+
+    // Advance past stalled escalation (8s) while external iframe never fires window.load.
+    await act(async () => {
+      vi.advanceTimersByTime(8200);
+    });
+    expect(slot().querySelector('.om-gf-poster-layer')).toBeNull();
+    expect(slot().querySelector('.om-gf-poster-progress')).not.toBeNull();
+    expect(slot().querySelector('.om-gf-slow-bar')?.getAttribute('data-stalled')).toBe('true');
+    expect(onBgLoading).toHaveBeenLastCalledWith(true);
+
+    // Programmatic focus + top-level window blur (tab/app switch, DevTools, OS dialog)
+    // leaves document.hasFocus() === false and must NOT dismiss the loading indicators.
+    const iframe = slot().querySelector<HTMLIFrameElement>('iframe')!;
+    iframe.focus();
+    const hasFocusSpy = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'));
+      vi.advanceTimersByTime(10);
+      await Promise.resolve();
+    });
+    expect(slot().querySelector('.om-gf-slow-bar')).not.toBeNull();
+    expect(slot().querySelector('.om-gf-poster-progress')).not.toBeNull();
+    expect(onBgLoading).toHaveBeenLastCalledWith(true);
+
+    // Real interaction inside the revealed external iframe keeps document.hasFocus() === true
+    // while document.activeElement points at the iframe, dismissing both indicators.
+    hasFocusSpy.mockReturnValue(true);
+    iframe.focus();
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'));
+      vi.advanceTimersByTime(10);
+      await Promise.resolve();
+    });
+    hasFocusSpy.mockRestore();
+
+    expect(slot().querySelector('.om-gf-slow-bar')).toBeNull();
+    expect(slot().querySelector('.om-gf-poster-progress')).toBeNull();
+    expect(onBgLoading).toHaveBeenLastCalledWith(false);
+  });
+
+  it('plays the 180ms poster fade-out before unmounting and stops /load-status polling once cached', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/load-status')) {
+        return new Response(
+          JSON.stringify({
+            id: 'cached-fast-game',
+            phase: 'cached',
+            downloadedBytes: 0,
+            totalBytes: 0,
+            bytesPerSec: 0,
+            attempt: 0,
+            cached: true,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ url: null }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const active = makeGame('cached-fast-game', { orientation: 'landscape' });
+    const activeIframeRef = { current: null as HTMLIFrameElement | null };
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GameFeedFramePool
+            activeGame={active}
+            transitionDirection={null}
+            audioPref={{ muted: false, volume: 0.7 }}
+            reloadEpochById={{}}
+            activeIframeRef={activeIframeRef}
+          />
+        </I18nProvider>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const loadStatusCalls = () =>
+      fetchMock.mock.calls.filter(([input]) => String(input).includes('/load-status')).length;
+    expect(loadStatusCalls()).toBe(1);
+
+    // Advancing 1.5s while the engine boots must not trigger additional /load-status polls after cached.
+    await act(async () => {
+      vi.advanceTimersByTime(1500);
+      await Promise.resolve();
+    });
+    expect(loadStatusCalls()).toBe(1);
+
+    // Firing load marks the poster hidden immediately for the 180ms opacity fade, then unmounts it.
+    const slot = () =>
+      container.querySelector<HTMLElement>('.om-gf-frame-card[data-slot-game-id="cached-fast-game"]')!;
+    await act(async () => {
+      slot().querySelector('iframe')!.dispatchEvent(new Event('load'));
+    });
+    expect(slot().querySelector('.om-gf-poster-layer')?.getAttribute('data-hidden')).toBe('true');
+
+    await act(async () => {
+      vi.advanceTimersByTime(190);
+    });
+    expect(slot().querySelector('.om-gf-poster-layer')).toBeNull();
   });
 });

@@ -10,6 +10,7 @@ import { catalogDownloadPrompt, type CatalogModel } from '../../../shared/model-
 import './modelCatalog.css';
 
 const modelQueries = [
+  ['Built-in Kits', 'opengame-kits'],
   ['Characters', 'character'], ['Animals', 'animal'], ['Vegetation', 'tree'],
   ['Buildings', 'building'], ['Furniture', 'furniture'], ['Vehicles', 'vehicle'], ['Props', 'crate'], ['Animation', 'animation'],
 ] as const;
@@ -35,6 +36,7 @@ function officialPage(model: CatalogModel) {
 }
 
 function providerName(model: CatalogModel) {
+  if (model.provider === 'opengame-kits') return 'OpenGame Kits';
   const source = officialPage(model);
   if (source?.hostname.endsWith('.itch.io')) return 'itch.io';
   return source && providersByHost[source.hostname.replace(/^www\./, '')] || model.provider;
@@ -254,7 +256,7 @@ export function ModelCatalogView({ query, dimension, conversationId, onAskAgent,
     {results === 'failed' ? <div role="status">{t('Could not load assets')} <Button type="button" variant="ghost" onClick={() => setAttempt(value => value + 1)}>{t('Retry')}</Button></div>
       : Array.isArray(results) && !results.length && more === 'end' ? <p role="status">{t('No assets found')}</p>
       : <ul ref={grid} className="om-model-grid" data-discovery={!query || undefined} aria-busy={results === 'loading' || more === 'loading'}>{Array.isArray(results) && results.map(model => <li key={model.id}>
-        <ModelThumbnail key={model.thumbnailUrl} model={model} preview={is2d} />
+        <ModelThumbnail key={model.thumbnailUrl} model={model} preview={is2d || model.provider === 'opengame-kits'} />
         <div className="om-model-details">
         <strong>{model.title}</strong>
         <div className="om-model-credit">

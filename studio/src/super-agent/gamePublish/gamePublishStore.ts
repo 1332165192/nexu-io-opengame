@@ -11,6 +11,7 @@ import type { AccountSummary } from '../../../../shared/provider-directory';
 import { buildPlatformPackage, buildPlayablePackage, formatBytes, gameSlug, taptapFolderName, type GamePackageResult, type GamePackageTarget } from './gamePackage';
 import { buildTaptapStoreArt } from './taptapStoreArt';
 import { webPublishErrorKind } from '../../components/webPublishClient';
+import { flushPendingRemixSaves, hasPendingRemixSaves } from '../../motion/game/gameSkins';
 import { describeLinkError, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishDevToolId } from './devTools';
 import { sessionPublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
@@ -24,6 +25,7 @@ import { deleteSuperAgentChat, getSuperAgentChat, SILENT_PUBLISH_CHAT_PREFIX, st
 import { wechatClient, wechatSizeIssue, type WechatConfirmStepKey, type WechatPublishStatus } from './wechatClient';
 import { readLocale, translate } from '../../i18n/I18n';
 import wechatPortGuide from '../../../../skills/openmotion-game/references/wechat-minigame-port.md?raw';
+import { registerGamePublishLifecycle } from './gamePublishLifecycle';
 
 export type GamePublishView = 'list' | 'step' | 'result';
 
@@ -118,6 +120,11 @@ export interface GamePublishSession {
   published: GamePublishPlatformId[];
   /** Developer tool the user must confirm before the platform steps. */
   toolCheck?: { toolId: GamePublishDevToolId; state: 'checking' | 'missing' | 'ok'; path?: string };
+  /**
+   * TapTap: the Agent publishes in the conversation, but only after the user confirms it in the panel.
+   * 'pending' shows the confirmation card; 'declined' means the user is only reading the steps.
+   */
+  agentOffer?: 'pending' | 'declined';
   package?: GamePublishPackageState;
   wechat?: GamePublishWechatState;
 }
@@ -347,7 +354,7 @@ function wechatPortInstructions(session: GamePublishSession) {
   return [
     extractWechatPortSpec(wechatPortGuide),
     '',
-    `Port game "${session.gameTitle}" (game ID: ${session.gameId}) into a WeChat Mini Game project under wechat-minigame/ using openmotion_game_* tools.`,
+    `Port game "${session.gameTitle}" (game ID: ${session.gameId}) into a WeChat Mini Game project under wechat-minigame/ using opendesign_* tools with studio="game".`,
     'Follow the porting specification strictly: write wechat-minigame/game.js, wechat-minigame/game.json, wechat-minigame/project.config.json, and wechat-minigame/mock-wx-test.js, run the smoke test until it passes, write wechat-minigame/port-report.json with {"smokeTest":"passed",...}, and restore the web game status to ready.',
     NON_DESTRUCTIVE_ASSET_RULE,
     ...retryGuidance,
@@ -516,6 +523,7 @@ export const gamePublishActions = {
       view: 'step',
       stepProblem: undefined,
       toolCheck: undefined,
+      agentOffer: undefined,
       package: undefined,
       status: WAITING,
       linkDeferred: Boolean(options?.deferLink),
@@ -533,9 +541,10 @@ export const gamePublishActions = {
       return;
     }
     if (platform.id === 'taptap') {
-      // The Agent publishes with TapTap's CLI in the conversation; the panel keeps the same steps for reference.
+      // The Agent publishes with TapTap's CLI in the conversation, but choosing the card must not send anything by
+      // itself: the panel first shows what the Agent will do and waits for the user to confirm (confirmAgentHandoff).
       enterStep(artifactId, platform, 0);
-      gamePublishActions.startTaptapAgent(artifactId);
+      update(artifactId, { agentOffer: 'pending' });
       return;
     }
     if (platform.devTool) {
@@ -627,7 +636,7 @@ export const gamePublishActions = {
           hiddenInstructions: [
             `Automatically adapt game “${session.gameTitle}” (game ID ${session.gameId}) so it passes packaging checks for ${targetName}:`,
             ...failureItems.map((item, idx) => `${idx + 1}. ${item}`),
-            'Inspect and update the game files directly using openmotion_game_* tools while preserving gameplay. Keep changes minimal, remove any forbidden external links or APIs, and verify the game remains playable.',
+            'Inspect and update the game files directly using opendesign_file_read / opendesign_file_write (studio="game") while preserving gameplay. Keep changes minimal, remove any forbidden external links or APIs, and verify the game remains playable.',
             NON_DESTRUCTIVE_ASSET_RULE,
           ].join('\n'),
           mode: 'game',
@@ -699,6 +708,9 @@ export const gamePublishActions = {
     };
 
     try {
+      if (hasPendingRemixSaves(session.gameId)) {
+        await flushPendingRemixSaves(session.gameId);
+      }
       const result = target === 'playable'
         ? await buildPlayablePackage(session.gameId, {
           networkName: session.picked ?? '',
@@ -765,12 +777,31 @@ export const gamePublishActions = {
       void gamePublishActions.buildPackage(artifactId);
     }
   },
+  /** TapTap: the user confirmed the card's offer, so the Agent starts publishing in the conversation. */
+  confirmAgentHandoff(artifactId: string) {
+    const session = sessions.get(artifactId);
+    if (!session || session.platformId !== 'taptap' || session.agentOffer !== 'pending') return;
+    update(artifactId, { agentOffer: undefined });
+    gamePublishActions.startTaptapAgent(artifactId);
+  },
+  /** TapTap: the user only wants to read the steps. Nothing is sent to the conversation. */
+  declineAgentHandoff(artifactId: string) {
+    const session = sessions.get(artifactId);
+    if (!session || session.platformId !== 'taptap' || session.agentOffer !== 'pending') return;
+    update(artifactId, { agentOffer: 'declined' });
+  },
+  /** TapTap: show the confirmation card again after the user declined it. */
+  offerAgentHandoff(artifactId: string) {
+    const session = sessions.get(artifactId);
+    if (!session || session.platformId !== 'taptap' || session.agentOffer !== 'declined') return;
+    update(artifactId, { agentOffer: 'pending' });
+  },
   /**
-   * TapTap: choosing the card hands the whole publish to the Agent in the game's conversation (a new one when the
+   * TapTap: confirming the card's offer hands the whole publish to the Agent in the game's conversation (a new one when the
    * game has none). The Agent follows skills/openmotion-game/references/taptap-h5-publish.md with TapTap's official
    * CLI: installs it, sends the sign-in link, creates the game, builds and uploads the H5 package, binds it and fills
-   * the store fields. Each explicit choice of the card hands off again, so a failed send can be retried by choosing
-   * TapTap once more (the handoff queue reports no delivery result).
+   * the store fields. Each confirmation hands off again, so a failed send can be retried by choosing
+   * TapTap and confirming once more (the handoff queue reports no delivery result).
    */
   startTaptapAgent(artifactId: string) {
     const session = sessions.get(artifactId);
@@ -780,25 +811,25 @@ export const gamePublishActions = {
     const origin = typeof location === 'undefined' ? '' : location.origin;
     const gameUrl = `${origin}/motion-api/games/${encodeURIComponent(session.gameId)}`;
     const orientation = session.orientation === 'landscape' ? '0 (landscape)' : session.orientation === 'portrait' ? '1 (portrait)' : 'unknown: ask the user or check the game';
-    const landscapeShots = 'one openmotion_game_playtest whose script captures 3 clearly different moments (1280 × 720 each, under 2 MB)';
-    const portraitShots = 'one openmotion_game_playtest whose script captures 3 clearly different moments (720 × 1280 each, under 2 MB)';
+    const landscapeShots = 'one opendesign_verify(studio="game", verifier="playtest") whose script captures 3 clearly different moments (1280 × 720 each, under 2 MB)';
+    const portraitShots = 'one opendesign_verify(studio="game", verifier="playtest") whose script captures 3 clearly different moments (720 × 1280 each, under 2 MB)';
     update(artifactId, { status: { tone: 'running', key: 'The Agent is guiding you in the conversation' } });
     queueSuperAgentHandoff({
       prompt: say('Publish “{title}” to TapTap', { title: session.gameTitle }),
       hiddenInstructions: [
-        `The user chose TapTap in the publish panel for “${session.gameTitle}” (game ID ${session.gameId}). Publish it on TapTap China with TapTap's official CLI, following the openmotion-game reference references/taptap-h5-publish.md (openmotion_read_workflow(workflow="game", section="taptap")) step by step.`,
+        `The user chose TapTap in the publish panel for “${session.gameTitle}” (game ID ${session.gameId}). Publish it on TapTap China with TapTap's official CLI, following the opendesign://workflow/game/taptap reference (opendesign_catalog(kind="workflows", action="get", id="game/taptap")) step by step.`,
         'Two paths boundary: tell the user upfront that you handle H5 packaging, screenshots, store art, ≥15 s gameplay video, and @taptap/cli uploads here—they do not need to download the right-hand panel ZIPs or re-upload them manually in the TapTap web console (manual panel downloads are only for publishing without the Agent).',
         'Choosing TapTap is the user\'s request to publish there: if taptap-cli is missing, install the official @taptap/cli automatically without asking, then check `taptap-cli auth status --offline --json` early.',
         'Fresh-link ordering & detached poller (CRITICAL): if not signed in yet, FINISH ALL LOCAL PREP FIRST (download export via HTTP GET never HEAD, build the H5 zip, run `taptap-cli materials +inspect`, shoot 3 screenshots, build 512 icon + titled 16:9 promo, generate & verify the ≥15 s gameplay video) — and ONLY AT THE VERY END, right before handing the turn to the user, run `taptap-cli auth login --no-wait --json` so the 5-minute OAuth link is 100% fresh (never generate a 5-minute link before rendering video!). Save `{device_code, expires_at_unix, interval_seconds}` and NEVER block a shell tool call waiting 5 minutes (timeout kills the poller!): either start `--device-code` truly detached (`detached: true, stdio: \'ignore\'; child.unref()`) or ask the user to reply "已授权" and run one quick `--device-code` / `auth status --json` when they reply. When sharing `verification_url`, include a 1-line tip: open in Chrome/Safari and scan with the logged-in mobile TapTap App (if OAuth sign-in fails, sign in at https://developer.taptap.cn/ first, then reopen a fresh link).',
         `Single-Checkpoint Zero-Interruption Rule (CRITICAL): do NOT pause midway during local preparation to ask scope or AI store-visual questions! Finish ALL local deliverables FIRST (${slug}-taptap.zip, \`taptap-cli materials +inspect\`, 3 real gameplay frames, 512 icon, titled 16:9 cover, ≥15 s gameplay video, plus the read-only image provider inspect), and ONLY THEN send one single consolidated checkpoint message containing: (a) the fresh 5-minute verification_url (when not already signed in), (b) the 1-line scope confirmation, and (c) the concise optional designed-screenshot offer (stating that simply confirming/authorizing proceeds immediately with the real frames and titled cover without another round-trip!).`,
         `Build the H5 package yourself: download ${gameUrl}/export via HTTP GET only (never HEAD / curl --head), unzip it into a folder named ${folder}, delete the export's offline-play helpers (serve.mjs, Start-Mac.command, Start-Windows.bat, PLAY-README.txt) only when the game's own file list (GET ${gameUrl}/files) does not contain them, and zip that folder as ${slug}-taptap.zip so the zip root holds only ${folder}/ with index.html directly inside. Screen orientation for the upload: ${orientation}. If the export answers 413 (the game is over 64 MiB), stop: tell the user the game is too large to package and suggest compressing large images, audio or 3D models first. Do not build a package from the raw game files instead, because it would miss library assets and keep local Studio URLs.`,
         `For a user-facing preview, use the existing game card or the Studio play URL at ${gameUrl}/play/. If you use a temporary server to test the exported ZIP, keep that address out of the reply and report the test result instead.`,
-        `Store art: build a 512 × 512 icon and a 1920 × 1080 16:9 image from the game cover (${gameUrl}/play/assets/cover.png or the cover listed by openmotion_game_get), with only the game name on the 16:9 image and no other slogans; the description comes from the game metadata (zh-CN first). Note the panel's store-art ZIP also renders the game name on promo-1920x1080.jpg and packs any existing valid screenshots; if you cannot render images locally, ask the user to download the store art from the publish panel and tell you where it is.`,
+        `Store art: build a 512 × 512 icon and a 1920 × 1080 16:9 image from the game cover (${gameUrl}/play/assets/cover.png or the cover listed by opendesign_project_read(action="get", studio="game", projectId=...)), with only the game name on the 16:9 image and no other slogans; the description comes from the game metadata (zh-CN first). Note the panel's store-art ZIP also renders the game name on promo-1920x1080.jpg and packs any existing valid screenshots; if you cannot render images locally, ask the user to download the store art from the publish panel and tell you where it is.`,
         `Gameplay screenshots: TapTap needs at least 3 different ones. Take them yourself without waiting to be asked, as the reference's "Gameplay screenshots" section says: ${session.orientation === 'portrait' ? portraitShots : session.orientation === 'landscape' ? landscapeShots : `check the orientation first; landscape: ${landscapeShots}; portrait: ${portraitShots}`}. These real frames are the fallback and the source of the designed screenshots below; upload the final 3 with the other store images and fill the screenshots field.`,
-        `Gameplay video (≥ 15 s): when players can download or play the game, TapTap requires a ≥ 15 s gameplay video (MP4/MOV, 15 s–30 min, short side ≥ 540 px). Unless the user already supplied a compliant video, ensure the game is ready/published and passes openmotion_game_validate, then start openmotion_game_trailer(id="${session.gameId}", action="start") and poll action="status" until ready (${gameUrl}/play/trailer/trailer.mp4). Download it into the CLI working directory, verify duration ≥ 15 s and short side ≥ 540 px matching the game's orientation, upload with taptap-cli upload-video <file> --app-id <appId> --dev-id <devId> --scene gameplay_demo_video --dry-run / --yes, save the numeric videoId into gameplay_demo_video via app save-changes, and read assets-upload back. If openmotion_game_trailer fails or the output fails duration/resolution checks, report the exact failure and guide the user to record a ≥ 15 s MP4/MOV manually and upload it via upload-video or the TapTap console.`,
-        'Store visuals: in the same message where you agree the scope, recommend image generation to turn the real frames into designed store screenshots with a short selling-point caption each, plus a 16:9 key art image, as the reference\'s "Designed store screenshots with image generation" section says. Check openmotion_media_use(action="inspect", modality="image") first, then offer only the ways that are usable now and let the user pick (for TapTap store visuals this overrides the media Skill\'s rule of choosing the provider yourself): their own Agent (local Codex image generation, or your own image tool) on their own subscription, or OpenDesign image generation; when OpenDesign is not usable yet, still mention it with its Plus note. If only one way is usable and OpenDesign is entitled, name it in the spend question instead of asking which, as the reference\'s step 2 says. Follow TapTap\'s rules there: the unaltered real frame covers at least 50% of every screenshot, no scenes the game does not have, at most 2 pure promotional images. If the user picks OpenDesign and the account cannot generate images yet (Free, Go or signed out), say it needs OpenDesign Plus and open the sign-in/upgrade card with openmotion_open_preview. Ask for spend approval before generating. If the user declines, publish with the raw frames.',
+        `Gameplay video (≥ 15 s): when players can download or play the game, TapTap requires a ≥ 15 s gameplay video (MP4/MOV, 15 s–30 min, short side ≥ 540 px). Unless the user already supplied a compliant video, ensure the game is ready/published and passes opendesign_verify(studio="game", projectId="${session.gameId}", verifier="validate"), then start opendesign_studio_action(studio="game", action="trailer", projectId="${session.gameId}", params={subAction:"start"}) and poll params={subAction:"status"} until ready (${gameUrl}/play/trailer/trailer.mp4). Download it into the CLI working directory, verify duration ≥ 15 s and short side ≥ 540 px matching the game's orientation, upload with taptap-cli upload-video <file> --app-id <appId> --dev-id <devId> --scene gameplay_demo_video --dry-run / --yes, save the numeric videoId into gameplay_demo_video via app save-changes, and read assets-upload back. If trailer generation fails or the output fails duration/resolution checks, report the exact failure and guide the user to record a ≥ 15 s MP4/MOV manually and upload it via upload-video or the TapTap console.`,
+        'Store visuals: in the same message where you agree the scope, recommend image generation to turn the real frames into designed store screenshots with a short selling-point caption each, plus a 16:9 key art image, as the reference\'s "Designed store screenshots with image generation" section says. Check opendesign_discover(target="providers", modality="image") first, then offer only the ways that are usable now and let the user pick (for TapTap store visuals this overrides the media Skill\'s rule of choosing the provider yourself): their own Agent (local Codex image generation, or your own image tool) on their own subscription, or OpenDesign image generation; when OpenDesign is not usable yet, still mention it with its Plus note. If only one way is usable and OpenDesign is entitled, name it in the spend question instead of asking which, as the reference\'s step 2 says. Follow TapTap\'s rules there: the unaltered real frame covers at least 50% of every screenshot, no scenes the game does not have, at most 2 pure promotional images. If the user picks OpenDesign and the account cannot generate images yet (Free, Go or signed out), say it needs OpenDesign Plus and open the sign-in/upgrade card with opendesign_present(target="workspace_surface", surface="providers", entry=...). Ask for spend approval before generating. If the user declines, publish with the raw frames.',
         'Agree the scope once (new game name and category, or the existing app ID), then dry-run and run each write without asking again. Never handle the user\'s codes or tokens, never accept TapTap agreements, never answer qualification facts and never submit for review for the user. Finish by reporting what TapTap returned and what is still missing, exactly as analyze-status returns it.',
-        'For TapTap image delivery, use openmotion_asset_manage(action="import", sourcePath=...) for each available final: screenshot-1, screenshot-2, screenshot-3 (PNG or JPEG) and promo-1920x1080.jpg from a single taptap-store-images directory. Show only the final image cards and report any missing slots. Keep input frames, intermediate renders, the upload icon and any retries out of the final reply. Do not make a collage or overview image.',
+        'For TapTap image delivery, use opendesign_asset_write(action="import", sourcePath=...) for each available final: screenshot-1, screenshot-2, screenshot-3 (PNG or JPEG) and promo-1920x1080.jpg from a single taptap-store-images directory. Show only the final image cards and report any missing slots. Keep input frames, intermediate renders, the upload icon and any retries out of the final reply. Do not make a collage or overview image.',
       ].join('\n'),
       mode: 'game',
       newChat: !session.chatId,
@@ -834,6 +865,41 @@ export const gamePublishActions = {
       newChat: !session.chatId,
       autoSend: true,
       ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
+    });
+  },
+  /** Trigger Clean-Room Original Remake (red) or surgical store compliance patch (yellow) in Super Agent. */
+  requestComplianceUpgrade(
+    artifactId: string,
+    mode: 'template-risk' | 'needs-compliance',
+    options: { chinaStore?: boolean; reasons?: string[] } = {},
+  ) {
+    const session = sessions.get(artifactId);
+    if (!session) return;
+    const isTemplateRisk = mode === 'template-risk';
+    const chinaStore = Boolean(options.chinaStore);
+    const reasonText = options.reasons?.length ? ` Detected audit reasons: ${options.reasons.join(', ')}.` : '';
+    queueSuperAgentHandoff({
+      prompt: isTemplateRisk
+        ? say('Upgrade “{title}” to a store-ready original remake', { title: session.gameTitle })
+        : say('Add China store compliance elements to “{title}”', { title: session.gameTitle }),
+      hiddenInstructions: isTemplateRisk
+        ? [
+          `The user clicked "Upgrade to original" in the Publish panel for “${session.gameTitle}” (game ID ${session.gameId}).${reasonText}`,
+          'Read opendesign://workflow/game/remake (or opendesign_catalog(kind="workflows", action="get", id="game/remake")).',
+          `NEVER overwrite or edit the existing project (${session.gameId}) in place: create a fresh detached clean project via opendesign_project_write(action="create", studio="game"), preserve any user-authored theme/balance edits and custom original assets, rebuild risky template/font/CDN/IP elements cleanly, and verify via server-side opendesign_verify(studio="game", verifier="compliance", projectId=newId, params={chinaStore:${chinaStore}}) (do NOT run shell scripts; write provenance.json using returned fileDigests and COMMERCIAL_AUDIT.md via opendesign_file_write(action="write", studio="game", projectId=newId, files=[...])).`,
+          'Complete ALL 5 stages end-to-end in this run — NEVER stop after Stage 1 gameplay spec or leave the new project in draft status. Finish by writing the full playable game, running opendesign_verify(studio="game", projectId=newId, verifier="validate"|"playtest"|"compliance") and opendesign_studio_action(studio="game", action="capture_cover", projectId=newId), calling opendesign_project_write(action="set_status", studio="game", projectId=newId, status="ready"), and presenting the new game via opendesign_present(target="artifact", studio="game", projectId=newId).',
+          'State clearly that automated checks are technical pre-submission aids rather than legal advice.',
+        ].join('\n')
+        : [
+          `The user clicked "Auto-fix" in the Publish panel for “${session.gameTitle}” (game ID ${session.gameId}).${reasonText}`,
+          `Perform a surgical in-place update on game ID ${session.gameId} ONLY for the reported compliance/store readiness issues (e.g. visible opening 健康游戏忠告 + exact 48 characters, clickable CADPA 8+/12+/16+ badge & modal, Simplified Chinese UI, <= 4 MB budget, removing eval/stub placeholders).`,
+          `Do NOT rewrite core gameplay and do NOT replace the creator's existing art assets. After opendesign_file_write(action="write", studio="game", projectId="${session.gameId}", files=[...]), run opendesign_verify(studio="game", projectId="${session.gameId}", verifier="validate"), re-verify via server-side opendesign_verify(studio="game", projectId="${session.gameId}", verifier="compliance", params={triage:true, chinaStore:${chinaStore}}), and MUST call opendesign_project_write(action="set_status", studio="game", projectId="${session.gameId}", status="ready") so the game returns to ready status.`,
+        ].join('\n'),
+      mode: 'game',
+      newChat: !session.chatId,
+      autoSend: true,
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
+      ...(!session.chatId && session.artifact ? { initialArtifact: { ...session.artifact, id: session.artifactId }, title: session.gameTitle } : {}),
     });
   },
   /**
@@ -1205,7 +1271,7 @@ export const gamePublishActions = {
         `Automatic WeChat Mini Game porting (including automatic self-repair rounds) failed for “${session.gameTitle}” (game ID ${session.gameId}).`,
         `Failure reason shown to the user: ${reasonText}`,
         facts,
-        'Read the porting section of openmotion_read_workflow(workflow="game", section="wechat"), call openmotion_game_wechat(id, action="status"), and inspect the source game files and wechat-minigame/ using openmotion_game_* tools.',
+        'Read the porting section of opendesign_catalog(kind="workflows", action="get", id="game/wechat"), call opendesign_publish(target="wechat_minigame", action="status", studio="game", projectId=...), and inspect the source game files and wechat-minigame/ using opendesign_file_read / opendesign_file_write (studio="game").',
         'If the game is still over WeChat\u2019s 30 MB total after non-destructive compression, offer the user these choices and let them pick before changing anything: (a) a lighter WeChat edition with lower image/audio quality, listing the largest files and their sizes; (b) a shorter WeChat edition that keeps the first levels and links to the full web game; (c) keep the full game on the web/TapTap only and skip WeChat.',
         'Explain the specific blocker concisely in plain language. If resolving it requires product trade-offs (for example, trimming or compressing large images, audio, or 3D models or moving them into subpackages to fit WeChat’s 4 MB main package / 30 MB total limits, or simplifying unsupported DOM/WebGL features), present concrete options and ask the user how they would like to proceed before making destructive asset cuts.',
         'Once resolved, ensure wechat-minigame/ passes node wechat-minigame/mock-wx-test.js and writes wechat-minigame/port-report.json with {"smokeTest":"passed",...} so the right-hand publish panel updates automatically.',
@@ -1330,6 +1396,15 @@ export function useGamePublishSession(artifactId: string | null | undefined): Ga
 }
 
 export function gamePublishSessionFor(artifactId: string): GamePublishSession | undefined { return sessions.get(artifactId); }
+
+registerGamePublishLifecycle({
+  close: artifactId => gamePublishActions.close(artifactId),
+  unbindChat: chatId => gamePublishActions.unbindChat(chatId),
+  bindChatIfUnbound: (artifactId, chatId) => {
+    const publish = sessions.get(artifactId);
+    if (publish && !publish.chatId) gamePublishActions.bindChat(artifactId, chatId);
+  },
+});
 
 /** Test helper. */
 export function resetGamePublishStore() {
