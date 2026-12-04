@@ -149,7 +149,7 @@ export function GameShareDialog({
   const [publishStatus, setPublishStatus] = useState<WebPublishStatusResponse | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
-  const [activeOp, setActiveOp] = useState<WebPublishMode | null>(null);
+  const [activeOp, setActiveOp] = useState<WebPublishMode | 'stop' | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [deployNotice, setDeployNotice] = useState<'ready_to_copy' | 'copied' | null>(null);
 
@@ -339,22 +339,66 @@ export function GameShareDialog({
     }
   };
 
+  const runStopSharing = useCallback(async () => {
+    if (!target || !publishTargetId || activeOp) return;
+    const reqGen = ++statusGenerationRef.current;
+    setActiveOp('stop');
+    setStatusError(null);
+    setDeployNotice(null);
+    try {
+      const stopped = await webPublishClient.unpublish(publishTargetKind, publishTargetId, {
+        embedUrl: targetExternalUrl,
+      });
+      if (reqGen !== statusGenerationRef.current) return;
+      setPublishStatus(prev => {
+        if (!prev) return prev;
+        const previousList = prev.publications ?? [];
+        const nextList = stopped.publication
+          ? [stopped.publication, ...previousList.filter(item => item.filePath !== stopped.publication!.filePath)]
+          : previousList;
+        return {
+          ...prev,
+          publications: nextList,
+          deployments: nextList,
+          active: stopped.publication ?? (prev.active ? { ...prev.active, status: 'stopped', url: null } : null),
+        };
+      });
+      toast.showToast(translate('Sharing paused'), 'info', 'feedback');
+    } catch (err) {
+      if (reqGen !== statusGenerationRef.current) return;
+      setStatusError(err instanceof Error ? err.message : t('Deploy failed. Please try again.'));
+      if (webPublishErrorKind(err) === 'auth_required') {
+        void refreshAccount();
+      } else if (webPublishErrorKind(err) === 'conflict') {
+        void refreshStatus();
+      }
+    } finally {
+      if (reqGen === statusGenerationRef.current) {
+        setActiveOp(null);
+      }
+    }
+  }, [activeOp, publishTargetId, publishTargetKind, refreshAccount, refreshStatus, t, target, targetExternalUrl, toast, translate]);
+
   const cloudPublishedUrl =
     publishStatus?.active?.status === 'published' && publishStatus.active.url
       ? publishStatus.active.url
       : null;
-  const externalPublicUrl = target
-    ? target.kind === 'game'
-      ? (isPublicShareUrl(target.publicUrl) ? normalizeSocialShareUrl(target.publicUrl) : null)
-      : (isPublicShareUrl(target.profileUrl) ? normalizeSocialShareUrl(target.profileUrl) : null)
-    : null;
+  // Every game and creator profile must deploy through OpenDesign Cloud before sharing
+  // (never fall back to raw external third-party URLs). For creator profiles, allow a
+  // pre-fetched OpenDesign Cloud URL to display while the live status check settles.
+  const cachedProfileCloudUrl =
+    publishStatus === null
+    && target?.kind === 'creator-profile'
+    && isPublicShareUrl(target.profileUrl)
+      ? normalizeSocialShareUrl(target.profileUrl)
+      : null;
 
   const liveUrl = useMemo(
-    () => cloudPublishedUrl ?? externalPublicUrl,
-    [cloudPublishedUrl, externalPublicUrl],
+    () => cloudPublishedUrl ?? cachedProfileCloudUrl,
+    [cloudPublishedUrl, cachedProfileCloudUrl],
   );
 
-  const requiresDeployStep = Boolean(target && !externalPublicUrl);
+  const requiresDeployStep = Boolean(target);
   const resolvedGenreLabel = useMemo(() => {
     if (!target || target.kind !== 'game') return undefined;
     if (target.genreLabel?.trim()) return target.genreLabel;
@@ -719,22 +763,38 @@ export function GameShareDialog({
                         : step1DoneLabel}
                     </span>
                   </span>
-                  {publishStatus?.freshness === 'outdated' && (
+                  <div className="om-game-share-deploy-actions">
+                    {publishStatus?.freshness === 'outdated' && (
+                      <Button
+                        variant="plain"
+                        type="button"
+                        className="om-persona-btn-tonal"
+                        disabled={Boolean(activeOp)}
+                        onClick={() => void runDeploy('publish')}
+                      >
+                        <RemixIcon
+                          name={activeOp === 'publish' ? 'loader-4-line' : 'refresh-line'}
+                          size={14}
+                          className={activeOp === 'publish' ? 'om-sa-spin' : undefined}
+                        />
+                        <span>{activeOp === 'publish' ? t('Deploying…') : translate('Update live link')}</span>
+                      </Button>
+                    )}
                     <Button
                       variant="plain"
                       type="button"
                       className="om-persona-btn-tonal"
                       disabled={Boolean(activeOp)}
-                      onClick={() => void runDeploy('publish')}
+                      onClick={() => void runStopSharing()}
                     >
                       <RemixIcon
-                        name={activeOp === 'publish' ? 'loader-4-line' : 'refresh-line'}
+                        name={activeOp === 'stop' ? 'loader-4-line' : 'eye-off-line'}
                         size={14}
-                        className={activeOp === 'publish' ? 'om-sa-spin' : undefined}
+                        className={activeOp === 'stop' ? 'om-sa-spin' : undefined}
                       />
-                      <span>{activeOp === 'publish' ? t('Deploying…') : translate('Update live link')}</span>
+                      <span>{translate('Stop sharing')}</span>
                     </Button>
-                  )}
+                  </div>
                 </div>
               )}
 

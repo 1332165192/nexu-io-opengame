@@ -199,7 +199,7 @@ export function GameCreatorProfileDialog({
                           {formatCommunityCount(displayGamePlays(game), locale)}
                         </span>
                         <div style={{ display: 'inline-flex', gap: 'var(--motion-space-4)' }}>
-                          <Tooltip label={t('Share on social')} portalContainer={backdropRef}>
+                          <Tooltip label={t('Share')} portalContainer={backdropRef}>
                             <IconButton
                               variant="plain"
                               type="button"

@@ -2481,7 +2481,8 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
   expect(container.querySelector('.om-sa-stream-head .om-sa-model-trigger')).toBeNull();
   expect(container.querySelector('.om-sa-stream-head .om-app-agent-header-sep')).toBeNull();
   expect(container.querySelector('.om-sa-composer .om-sa-model-trigger')).toBeTruthy();
-  expect(container.querySelector('.om-sa-stream-head button[aria-label="Artifact Viewer"]')).toBeTruthy();
+  // Middle Artifact Viewer toggle hides while the right viewer pane is open (right pane owns Close).
+  expect(container.querySelector('.om-sa-stream-head button[aria-label="Artifact Viewer"]')).toBeNull();
 
   // Viewer opens game iframe in portrait viewport & supports Code inspection + Open in Game Studio
   const viewer = document.querySelector('.om-sa-viewer')!;

@@ -48,7 +48,6 @@ import { generatePersonaGamePrompt } from '../motion/game/gamePersonaPromptGener
 import { GamePixelAvatar, avatarForCreatorHandle } from '../motion/game/gamePixelAvatars';
 import { leaderboardAuthor } from '../motion/game/gameLeaderboardData';
 import { personaRegionsToTrendRegion } from '../../../shared/game-persona-contract';
-import { isPublicShareUrl } from '../../../shared/game-social-share';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { openPlansDialogWith } from '../motion/upgradeRouting';
 import { campaignPricingUrl } from '../motion/campaignAttribution';
@@ -2096,7 +2095,6 @@ export function ModeResourceShowcase({
     const avatar = isMine
       ? { avatarId: personaState.persona.avatarId, backdrop: personaState.persona.avatarBackdrop }
       : avatarForCreatorHandle(creatorHandle);
-    const publicUrl = isPublicShareUrl(game.external?.url) ? game.external!.url : null;
     const genreLabel = genreLabels[game.genre] ? t(genreLabels[game.genre]) : undefined;
     setShareTarget({
       kind: 'game',
@@ -2106,7 +2104,7 @@ export function ModeResourceShowcase({
       creatorHandle,
       creatorAvatarId: avatar.avatarId,
       creatorBackdrop: avatar.backdrop,
-      publicUrl,
+      publicUrl: null,
     });
   }, [locale, personaState.persona.avatarBackdrop, personaState.persona.avatarId, personaState.persona.displayName, t]);
   const lastGameSearchKeyRef = useRef('');
@@ -2253,28 +2251,16 @@ export function ModeResourceShowcase({
         </Button>
 
         <div className="om-sa-game-tile-actions" data-visible={isSelected || undefined}>
-          <Tooltip label={t('Share on social', undefined, 'game for you')}>
+          <Tooltip label={t('Share')}>
             <IconButton
               variant="plain"
               type="button"
               className="om-sa-game-tile-share"
-              aria-label={t('Share on social: {title}', { title }, 'game for you')}
+              aria-label={`${t('Share')}: ${title}`}
               onClick={() => openShareForGame(game)}
               icon={<RemixIcon name="share-forward-line" size={13} />}
             />
           </Tooltip>
-            {onDeployGame && (game.status === 'ready' || game.status === 'published') && (
-              <Tooltip label={t('Share')}>
-                <IconButton
-                  variant="plain"
-                  type="button"
-                  className="om-sa-game-tile-deploy"
-                  aria-label={`${t('Share')}: ${title}`}
-                  onClick={() => onDeployGame(game)}
-                  icon={<RemixIcon name="global-line" size={13} />}
-                />
-              </Tooltip>
-            )}
             {/* The 1-click remix entry sits between share and remix; it stays on screen, they show on hover. */}
             {!isMine && onPlayGame && remixTemplateFor(game.id) && (
               <GameSkinStrip

@@ -9,7 +9,6 @@ import {
   normalizeGamePersona,
   type GameCreatorPersona,
 } from '../../../../shared/game-persona-contract';
-import { isPublicShareUrl } from '../../../../shared/game-social-share';
 import type { SuperAgentHandoffPayload } from '../../../../shared/capability-hub';
 import { StudioToastViewport } from '../../components/StudioToastViewport';
 import { Tooltip } from '../../components/ui/Tooltip';
@@ -301,7 +300,6 @@ export function GameCreatorProfilePage({
   };
 
   const openShareGame = (game: GameCard) => {
-    const publicUrl = isPublicShareUrl(game.external?.url) ? game.external!.url : null;
     setShareTarget({
       kind: 'game',
       game,
@@ -310,7 +308,7 @@ export function GameCreatorProfilePage({
       creatorHandle: `@${persona.username}`,
       creatorAvatarId: persona.avatarId,
       creatorBackdrop: persona.avatarBackdrop,
-      publicUrl,
+      publicUrl: null,
     });
   };
 
@@ -724,7 +722,7 @@ export function GameCreatorProfilePage({
                             <span>{formatCommunityCount(displayGamePlays(game), locale)}</span>
                           </span>
                           <div style={{ display: 'inline-flex', gap: 'var(--motion-space-4)' }}>
-                            <Tooltip label={t('Share on social')}>
+                            <Tooltip label={t('Share')}>
                               <IconButton
                                 variant="plain"
                                 type="button"

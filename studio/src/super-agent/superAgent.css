@@ -13267,13 +13267,16 @@
   opacity: 1;
 }
 
-.om-sa-game-tile-actions[data-visible] .om-sa-game-tile-deploy {
+.om-sa-game-tile-actions[data-visible] .om-sa-game-tile-deploy,
+.om-sa-game-tile-actions[data-visible] .om-sa-game-tile-share {
   opacity: 0;
   pointer-events: none;
 }
 
 .om-sa-game-tile:hover .om-sa-game-tile-actions[data-visible] .om-sa-game-tile-deploy,
-.om-sa-game-tile:focus-within .om-sa-game-tile-actions[data-visible] .om-sa-game-tile-deploy {
+.om-sa-game-tile:focus-within .om-sa-game-tile-actions[data-visible] .om-sa-game-tile-deploy,
+.om-sa-game-tile:hover .om-sa-game-tile-actions[data-visible] .om-sa-game-tile-share,
+.om-sa-game-tile:focus-within .om-sa-game-tile-actions[data-visible] .om-sa-game-tile-share {
   opacity: 1;
   pointer-events: auto;
 }

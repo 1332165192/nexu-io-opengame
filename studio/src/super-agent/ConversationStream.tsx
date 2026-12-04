@@ -2189,18 +2189,20 @@ export function ConversationStream({
               <PromoAwarePricingEntry promoBannerMounted={promoBannerMounted} trackingPage="creative_studio" layout="sidebar" />
             </span>
           )}
-          <Tooltip label={artifactCount > 0 ? `${t('Artifact Viewer')} (${artifactCount})` : t('Artifact Viewer')}>
-            <IconButton
-              variant="plain"
-              className="om-sa-head-icon-btn om-sa-viewer-toggle"
-              aria-label={t('Artifact Viewer')}
-              aria-pressed={viewerOpen}
-              data-active={viewerOpen || undefined}
-              onClick={onToggleViewer}
-              icon={<RemixIcon name="layout-column-line" size={16} />}
-            />
-          </Tooltip>
           {globalHeaderTrailing}
+          {!viewerOpen && (
+            <Tooltip label={artifactCount > 0 ? `${t('Artifact Viewer')} (${artifactCount})` : t('Artifact Viewer')}>
+              <IconButton
+                variant="plain"
+                className="om-sa-head-icon-btn om-sa-viewer-toggle"
+                aria-label={t('Artifact Viewer')}
+                aria-pressed={viewerOpen}
+                data-active={viewerOpen || undefined}
+                onClick={onToggleViewer}
+                icon={<RemixIcon name="layout-column-line" size={16} />}
+              />
+            </Tooltip>
+          )}
         </div>
       </header>}
 

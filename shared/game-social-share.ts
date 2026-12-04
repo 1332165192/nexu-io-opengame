@@ -3,7 +3,7 @@
  * modeled after `nexu-io/open-design` (`packages/contracts/src/api/social-share.ts`).
  */
 
-export type GameSocialShareTargetKind = 'game' | 'creator-profile';
+export type GameSocialShareTargetKind = 'game' | 'creator-profile' | 'page';
 
 export type GameSocialSharePlatform =
   | 'x'
@@ -220,6 +220,33 @@ function buildLocalizedShareCopy(args: {
     }
   }
 
+  if (kind === 'page') {
+    switch (lang) {
+      case 'zh':
+        return `来看看我分享的《${title}》，点开链接即可在线体验：`;
+      case 'ja':
+        return `『${title}』をチェックしよう！リンクを開くとすぐ見られます：`;
+      case 'ko':
+        return `'${title}'을(를) 확인해 보세요! 링크를 열면 바로 볼 수 있어요:`;
+      case 'de':
+        return `Schau dir „${title}“ an — Link öffnen und direkt ansehen:`;
+      case 'fr':
+        return `Découvre « ${title} » — ouvre le lien pour le consulter en direct :`;
+      case 'ru':
+        return `Посмотри «${title}» — открой ссылку, чтобы увидеть онлайн:`;
+      case 'es':
+        return `Mira «${title}» — abre el enlace para verlo al instante:`;
+      case 'pt':
+        return `Confira "${title}" — abra o link para ver agora:`;
+      case 'it':
+        return `Scopri "${title}" — apri il link per vederlo subito:`;
+      case 'tr':
+        return `"${title}" sayfasına göz at — bağlantıyı açıp hemen incele:`;
+      default:
+        return `Check out "${title}" — open the link to view it live:`;
+    }
+  }
+
   switch (lang) {
     case 'zh':
       return genre
@@ -321,11 +348,17 @@ function buildPlatformUrl(
 
 /** Build ready-to-share URLs and copy text for all supported social platforms. */
 export function buildGameSocialSharePayload(input: GameSocialShareRequest): GameSocialShareResponse {
-  const kind: GameSocialShareTargetKind = input.kind === 'creator-profile' ? 'creator-profile' : 'game';
+  const kind: GameSocialShareTargetKind =
+    input.kind === 'creator-profile' || input.kind === 'page' ? input.kind : 'game';
   const locale = cleanLocale(input.locale);
   const lang = normalizeShareLang(locale);
   const url = normalizeSocialShareUrl(input.url) ?? '';
-  const fallbackTitle = kind === 'creator-profile' ? 'OpenGame Creator' : 'OpenGame';
+  const fallbackTitle =
+    kind === 'creator-profile'
+      ? 'OpenGame Creator'
+      : kind === 'page'
+        ? 'OpenDesign'
+        : 'OpenGame';
   const title = cleanText(input.title, fallbackTitle);
   const genre = cleanOptionalText(input.genre);
   const creatorHandle = cleanOptionalText(input.creatorHandle, 48);

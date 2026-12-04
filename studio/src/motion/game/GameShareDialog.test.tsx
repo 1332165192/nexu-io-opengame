@@ -9,9 +9,10 @@ import { PIXEL_SPRITES } from '../../../../shared/game-pixel-sprites';
 import { GamePixelAvatar, pixelSpriteRects, pixelSpriteViewBox } from './gamePixelAvatars';
 import { GameShareDialog, type GameShareDialogTarget } from './GameShareDialog';
 
-const { mockGetStatus, mockPublish, mockAccountSummary } = vi.hoisted(() => ({
+const { mockGetStatus, mockPublish, mockUnpublish, mockAccountSummary } = vi.hoisted(() => ({
   mockGetStatus: vi.fn(),
   mockPublish: vi.fn(),
+  mockUnpublish: vi.fn(),
   mockAccountSummary: vi.fn(),
 }));
 
@@ -19,7 +20,7 @@ vi.mock('../../components/webPublishClient', () => ({
   webPublishClient: {
     getStatus: mockGetStatus,
     publish: mockPublish,
-    unpublish: vi.fn(),
+    unpublish: mockUnpublish,
   },
   webPublishErrorKind: () => 'other',
 }));
@@ -367,6 +368,139 @@ describe('GamePixelAvatar optical centering & GameShareDialog workflow', () => {
     expect(onProfilePublished).toHaveBeenCalledWith(liveProfileUrl);
     expect(document.body.querySelector('[data-testid="game-share-link-row"]')?.textContent).toContain(liveProfileUrl);
     expect(document.body.querySelector('[data-testid="game-share-message-box"]')?.textContent).toContain('@pocketfox');
+  });
+
+  it('deploys external games through OpenDesign Cloud instead of sharing third-party URLs and supports stopping live links', async () => {
+    const externalUrl = 'https://omw-game.kimaki.dev/';
+    const cloudUrl = 'https://open-design.app/artifact/ext-proj/omw-castle-valley?kind=game&product=opengame';
+    const externalGame: GameCard = {
+      ...templateGame,
+      id: 'omw-castle-valley',
+      title: 'omw: Castle Valley',
+      playUrl: externalUrl,
+      external: { url: externalUrl, embeddable: true },
+    };
+    mockGetStatus.mockResolvedValueOnce({
+      targetKind: 'game',
+      targetId: 'omw-castle-valley',
+      projectId: 'omw-castle-valley',
+      accountSignedIn: true,
+      accountState: 'signed-in',
+      freshness: 'unpublished',
+      publications: [],
+      deployments: [],
+      active: null,
+    });
+    mockPublish.mockResolvedValueOnce({
+      status: 'published',
+      publication: {
+        id: 'pub-ext-1',
+        targetKind: 'game',
+        targetId: 'omw-castle-valley',
+        projectId: 'omw-castle-valley',
+        filePath: 'index.html',
+        entryPath: 'index.html',
+        name: 'omw: Castle Valley',
+        workspaceId: 'ws-1',
+        ownerMemberId: 'm-1',
+        resourceId: 'res-ext-1',
+        sourceFileId: 'sf-ext-1',
+        sourceKey: 'sk-ext-1',
+        slug: 'omw-castle-valley',
+        version: 1,
+        versionId: 'v1',
+        status: 'published',
+        url: cloudUrl,
+        publishedAt: Date.now(),
+        updatedAt: Date.now(),
+        fileCount: 1,
+        totalBytes: 2048,
+        sourceRevision: 'rev1',
+      },
+      url: cloudUrl,
+      updated: true,
+    });
+    mockUnpublish.mockResolvedValueOnce({
+      status: 'stopped',
+      publication: {
+        id: 'pub-ext-1',
+        targetKind: 'game',
+        targetId: 'omw-castle-valley',
+        projectId: 'omw-castle-valley',
+        filePath: 'index.html',
+        entryPath: 'index.html',
+        name: 'omw: Castle Valley',
+        workspaceId: 'ws-1',
+        ownerMemberId: 'm-1',
+        resourceId: 'res-ext-1',
+        sourceFileId: 'sf-ext-1',
+        sourceKey: 'sk-ext-1',
+        slug: 'omw-castle-valley',
+        version: 1,
+        versionId: 'v1',
+        status: 'stopped',
+        url: null,
+        publishedAt: Date.now(),
+        updatedAt: Date.now(),
+        fileCount: 1,
+        totalBytes: 2048,
+        sourceRevision: 'rev1',
+      },
+    });
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GameShareDialog
+            open
+            target={{
+              ...sampleTarget,
+              game: externalGame,
+              title: 'omw: Castle Valley',
+              publicUrl: externalUrl,
+            }}
+            onClose={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    // Must require OpenDesign Cloud deploy and never leak the third-party external URL as a share link.
+    expect(document.body.querySelector('[data-testid="game-share-deploy-step"]')).toBeTruthy();
+    expect(document.body.querySelector('[data-testid="game-share-link-row"]')).toBeNull();
+    expect(document.body.textContent).not.toContain('omw-game.kimaki.dev');
+    expect(mockGetStatus).toHaveBeenCalledWith('game', 'omw-castle-valley', {
+      title: 'omw: Castle Valley',
+      embedUrl: externalUrl,
+    });
+
+    const deployBtn = Array.from(document.body.querySelectorAll('button')).find(btn => btn.textContent?.includes('Deploy & get link'));
+    expect(deployBtn).toBeTruthy();
+    await act(async () => {
+      deployBtn!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockPublish).toHaveBeenCalledWith('game', 'omw-castle-valley', {
+      deployMode: 'publish',
+      name: 'omw: Castle Valley',
+      embedUrl: externalUrl,
+    });
+    expect(document.body.querySelector('[data-testid="game-share-link-row"]')?.textContent).toContain(cloudUrl);
+    expect(document.body.querySelector('.om-social-share-grid[data-locked="true"]')).toBeNull();
+
+    // Stop sharing pauses the live link and returns to Step 1 with Reopen / Publish new link.
+    const stopBtn = Array.from(document.body.querySelectorAll('button')).find(btn => btn.textContent?.includes('Stop sharing'));
+    expect(stopBtn).toBeTruthy();
+    await act(async () => {
+      stopBtn!.click();
+      await Promise.resolve();
+    });
+    expect(mockUnpublish).toHaveBeenCalledWith('game', 'omw-castle-valley', { embedUrl: externalUrl });
+    expect(document.body.querySelector('[data-testid="game-share-deploy-step"]')).toBeTruthy();
+    expect(document.body.textContent).toContain('Reopen share link');
   });
 
   it('compresses pixel sprite rectangles horizontally without altering any filled coordinate', () => {
