@@ -157,6 +157,28 @@ export type GameRemixSpec = {
    * a character (default), a vehicle, or a plain object such as a block or a rune.
    */
   heroAi?: { enabled: boolean; view?: HeroAiView; subject?: HeroAiSubject };
+  /**
+   * Offers drawing a whole new theme with the account's image models, under the same account rules as `heroAi`.
+   * Each part is one picture of the bundle the game swaps live by name (`og-asset` with `name: asset`); see ThemeAiPart.
+   */
+  themeAi?: { enabled: boolean; parts: ThemeAiPartSpec[] };
+};
+
+/**
+ * One picture of an AI-drawn theme, all read from the template's card:
+ * - `asset`: the name the game takes in `og-asset`; `file`: the bundle file it replaces (to put the original back).
+ * - `role`: `scene` (the backdrop the play happens on, drawn first and used as the style reference), `sky` (a strip
+ *   above the scene), `hero` (the hero picture; `view` / `subject` default to `heroAi`'s), `prop` (any other object).
+ * - `width` × `height`: the picture the game gets; `transparent`: a cut-out on a transparent background (default for
+ *   `hero` and `prop`); `clearTop`: share of a scene's top edge faded out so a sky drawn behind it shows through.
+ * - `describe`: what the picture shows in this game (English, sent to the image model with the player's theme).
+ * - `fit`: how the game fits the picture into the original's frame: `cover` fills it (default for backdrops, and for
+ *   tiles that must join), `contain` keeps the whole picture (default for cut-outs).
+ */
+export type ThemeAiPartSpec = {
+  asset: string; role: 'scene' | 'sky' | 'hero' | 'prop'; file?: string;
+  width?: number; height?: number; transparent?: boolean; clearTop?: number;
+  describe?: string; view?: HeroAiView; subject?: HeroAiSubject; fit?: 'cover' | 'contain';
 };
 
 /** Optional metadata overrides applied when remixing an existing local game or template. */
