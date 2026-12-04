@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
-import { setCachedCloudDisklessMode } from '../../utils/cloudRuntime';
+import { setCachedCloudDisklessMode, setCloudAuthHint } from '../../utils/cloudRuntime';
+import { setPrivateSwrIdentity } from '../swrCache';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   bundledCommunityItems,
   communityItems,
   isDisplayableCommunityItem,
+  readCommunityReactions,
   readFollowedCommunities,
+  readFollowedTopics,
   readLikedCommunityItems,
   replaceCommunityItems,
   writeFollowedCommunities,
@@ -176,6 +179,66 @@ it('moves reaction counts and follows through the server', async () => {
   writeFollowedCommunities(new Set(['roblox']));
   await saveFollow('communities', 'roblox', true);
   expect(server.follows).toEqual({ communities: ['roblox'], topics: [] });
+});
+
+it('retains only the current hosted reader’s marks on a failed refresh', async () => {
+  setCachedCloudDisklessMode(true);
+  try {
+    const viewer = {
+      liked: [first.id], reactions: { [first.id]: ['love'] },
+      follows: { communities: ['steam'], topics: ['steam-rules'] },
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ items: [first], authenticated: true, viewer })));
+    await loadCommunityServer();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 503 })));
+    await loadCommunityServer({ force: true });
+    expect(readLikedCommunityItems()).toEqual(new Set(viewer.liked));
+    expect(readCommunityReactions()).toEqual(viewer.reactions);
+    expect(readFollowedCommunities()).toEqual(new Set(viewer.follows.communities));
+    expect(readFollowedTopics()).toEqual(new Set(viewer.follows.topics));
+    expect(canChangeCommunityMarks()).toBe(false);
+
+    window.dispatchEvent(new Event('motion:account-changed'));
+    expect(readLikedCommunityItems().size).toBe(0);
+    await loadCommunityServer();
+    expect(readLikedCommunityItems().size).toBe(0);
+    expect(readCommunityReactions()).toEqual({});
+    expect(readFollowedCommunities().size).toBe(0);
+    expect(readFollowedTopics().size).toBe(0);
+  } finally {
+    setCachedCloudDisklessMode(null);
+  }
+});
+
+it('isolates hosted marks from legacy storage, a different workspace identity and a newly known guest', async () => {
+  writeLikedCommunityItems(new Set([first.id]));
+  setCachedCloudDisklessMode(true);
+  try {
+    setPrivateSwrIdentity({ userId: 'reader-a', workspaceId: 'studio' });
+    fakeServer({ authenticated: true, liked: [second.id] });
+    await loadCommunityServer();
+    expect(readLikedCommunityItems()).toEqual(new Set([second.id]));
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 503 })));
+    setPrivateSwrIdentity({ userId: 'reader-b', workspaceId: 'studio' });
+    expect(readLikedCommunityItems().size).toBe(0);
+    expect(canChangeCommunityMarks()).toBe(false);
+    await loadCommunityServer();
+    expect(readLikedCommunityItems().size).toBe(0);
+
+    fakeServer({ authenticated: true, liked: [second.id] });
+    await loadCommunityServer();
+    expect(readLikedCommunityItems()).toEqual(new Set([second.id]));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 503 })));
+    setCloudAuthHint('guest');
+    expect(readLikedCommunityItems().size).toBe(0);
+    await loadCommunityServer();
+    expect(readLikedCommunityItems().size).toBe(0);
+    expect(canChangeCommunityMarks()).toBe(false);
+  } finally {
+    setCachedCloudDisklessMode(null);
+    setPrivateSwrIdentity(null);
+  }
 });
 
 it('keeps hosted marks account-scoped while sessions change and never imports browser marks', async () => {

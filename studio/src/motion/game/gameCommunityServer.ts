@@ -12,11 +12,12 @@
 // - Changes made while the list is loading wait, and are replayed on top of the server's state once it arrives.
 // - The server is the record. This browser's copy is only a cache, overwritten on each load; marks kept here by builds
 //   from before the server existed are uploaded once (`MIGRATED_KEY`), never again, so an undo made elsewhere sticks.
-import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
+import { getCachedCloudDisklessMode, subscribeCloudAuthHint } from '../../utils/cloudRuntime';
 import { useSyncExternalStore } from 'react';
 import {
   COMMUNITY_FOLLOW_KEY,
   COMMUNITY_REACTIONS,
+  communityViewerScope,
   readCommunityReactions,
   readFollowedCommunities,
   readFollowedTopics,
@@ -63,11 +64,12 @@ type State = { status: 'idle' | 'loading' | 'ready' | 'unavailable'; totals: Tot
 let state: State = { status: 'idle', totals: {}, version: 0 };
 let inflight: Promise<void> | null = null;
 let loadGeneration = 0;
+let loadScope: string | null | undefined;
 let authenticated: boolean | undefined;
 let listeningForAccountChanges = false;
 
 export function canChangeCommunityMarks() {
-  return !getCachedCloudDisklessMode() || (authenticated === true && state.status === 'ready');
+  return !getCachedCloudDisklessMode() || (authenticated === true && state.status === 'ready' && loadScope === communityViewerScope());
 }
 
 let deferred: Change[] = [];
@@ -176,6 +178,7 @@ async function put(url: string, body: unknown): Promise<any> {
 async function send(change: Change): Promise<void> {
   const generation = loadGeneration;
   try {
+    if (getCachedCloudDisklessMode() && loadScope !== communityViewerScope()) return;
     if (change.kind === 'like') {
       const result = await put(`${COMMUNITY_FEED_ENDPOINT}/${encodeURIComponent(change.itemId)}/like`, { liked: change.on });
       if (generation === loadGeneration && typeof result?.recordedLikes === 'number') adjustTotals(change.itemId, entry => { entry.likes = result.recordedLikes; });
@@ -258,20 +261,22 @@ function adoptServerMarks(viewer: NonNullable<CommunityFeedResponse['viewer']>) 
 
 /**
  * Load the list, recorded counts and this reader's marks. Later calls share the request; `force` loads again (after
- * sign-in changes who the reader is). A failure leaves the bundled list and this browser's marks.
+ * a failed save, for example). A failed refresh keeps the current reader's cached marks.
  */
 export function loadCommunityServer({ force = false }: { force?: boolean } = {}): Promise<void> {
   const hosted = getCachedCloudDisklessMode();
   if (hosted && !listeningForAccountChanges && typeof window !== 'undefined') {
-    window.addEventListener('motion:account-changed', () => { void loadCommunityServer({ force: true }); });
+    window.addEventListener('motion:account-changed', reloadCommunityForAccountChange);
+    subscribeCloudAuthHint(() => { void loadCommunityServer(); });
     listeningForAccountChanges = true;
   }
-  if (!force && (state.status === 'ready' || inflight)) return inflight ?? Promise.resolve();
+  const scope = hosted ? communityViewerScope() : undefined;
+  if (!force && scope === loadScope && (state.status === 'ready' || inflight)) return inflight ?? Promise.resolve();
+  loadScope = scope;
   const generation = ++loadGeneration;
   if (hosted) {
     authenticated = undefined;
     deferred = [];
-    adoptServerMarks({});
   }
   publish({ status: 'loading' });
   const task = (async () => {
@@ -279,10 +284,14 @@ export function loadCommunityServer({ force = false }: { force?: boolean } = {})
       // Changes already queued finish first, so the snapshot includes them.
       await queue;
       const response = await fetch(COMMUNITY_FEED_ENDPOINT, { headers: { Accept: 'application/json' } });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) {
+        if (hosted && generation === loadGeneration && scope === communityViewerScope() && (response.status === 401 || response.status === 403)) adoptServerMarks({});
+        throw new Error(`HTTP ${response.status}`);
+      }
       const data = (await response.json()) as CommunityFeedResponse;
       if (!data || !Array.isArray(data.items)) throw new Error('Invalid community feed');
       if (generation !== loadGeneration) return;
+      if (hosted && scope !== communityViewerScope()) return loadCommunityServer({ force: true });
       const viewer = data.viewer ?? {};
       const knownIds = new Set(data.items.map(item => item.id));
       authenticated = data.authenticated;
@@ -309,6 +318,12 @@ export function loadCommunityServer({ force = false }: { force?: boolean } = {})
   return task;
 }
 
+/** Invalidate the previous hosted reader immediately, including when the next request fails. */
+export function reloadCommunityForAccountChange(): Promise<void> {
+  if (getCachedCloudDisklessMode()) adoptServerMarks({});
+  return loadCommunityServer({ force: true });
+}
+
 /** Wait until every change sent so far has been answered. */
 export function communityServerSettled(): Promise<unknown> {
   return queue;
@@ -318,6 +333,7 @@ export function communityServerSettled(): Promise<unknown> {
 export function resetCommunityServerForTests(): void {
   state = { status: 'idle', totals: {}, version: state.version + 1 };
   inflight = null;
+  loadScope = undefined;
   authenticated = undefined;
   deferred = [];
   queue = Promise.resolve();

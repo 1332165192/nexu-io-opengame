@@ -50,7 +50,7 @@ import {
 } from './gameTracking';
 import { GameCommunityDetail } from './GameCommunityDetail';
 import { GameCommunityReactions } from './GameCommunityReactions';
-import { canChangeCommunityMarks, saveFollow, communityServerLikes, loadCommunityServer, saveLike, useCommunityServer } from './gameCommunityServer';
+import { canChangeCommunityMarks, saveFollow, communityServerLikes, loadCommunityServer, reloadCommunityForAccountChange, saveLike, useCommunityServer } from './gameCommunityServer';
 import { useCommunityText } from './gameCommunityText';
 import './gameCommunityFeed.css';
 
@@ -119,7 +119,7 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
   useEffect(() => {
     if (lastSignedIn.current === signedIn) return;
     lastSignedIn.current = signedIn;
-    if (!itemsProp) void loadCommunityServer({ force: true });
+    if (!itemsProp) void reloadCommunityForAccountChange();
   }, [signedIn, itemsProp]);
   const source = itemsProp;
   const { t: translate, locale } = useI18n();
@@ -176,7 +176,7 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
   // Likes brought back from the server (made on another device) replace this browser's copy.
   useEffect(() => {
     setLiked(readLikedCommunityItems());
-  }, [server.status]);
+  }, [server.version]);
 
   const regionOptions = useMemo<SelectOption[]>(() => [
     { value: 'all', label: t('All regions') },

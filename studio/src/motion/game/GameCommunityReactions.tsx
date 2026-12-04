@@ -34,7 +34,7 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
   const rootRef = useRef<HTMLDivElement>(null);
   const server = useCommunityServer();
   // The server may bring back reactions made on another device.
-  useEffect(() => { setMine(readCommunityReactions()[item.id] ?? []); }, [server.status, item.id]);
+  useEffect(() => { setMine(readCommunityReactions()[item.id] ?? []); }, [server.version, item.id]);
   const serverCounts = communityServerReactions(item.id);
 
   useEffect(() => {

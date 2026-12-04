@@ -6,7 +6,8 @@
 // The list comes from `GET /motion-api/games/community-feed` (see `gameCommunityServer.ts`), which serves the daily
 // collection without a Studio release. The bundled copy below shows first and stays in use when the server is
 // unreachable or older than this feature.
-import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
+import { getCachedCloudDisklessMode, isKnownCloudGuest } from '../../utils/cloudRuntime';
+import { getPrivateSwrIdentity } from '../swrCache';
 import type { GameCard } from '../../../../shared/game-contract';
 import { isValidCommunityItem } from '../../../../shared/game-community-contract';
 import { communityGeneratedLikes, communityPresetLikes, communityPresetReactions } from '../../../../shared/game-community-presets';
@@ -154,11 +155,23 @@ export function communityList(items: CommunityFeedItem[] = allItems): CommunityS
 
 // Hosted sessions keep only the current response in memory. The server owns personal marks.
 const accountMarks = new Map<string, string>();
+let accountMarkScope: string | null | undefined;
+export function communityViewerScope() {
+  return isKnownCloudGuest() ? 'guest' : getPrivateSwrIdentity();
+}
+function hostedMarks() {
+  const scope = communityViewerScope();
+  if (accountMarkScope !== scope) {
+    accountMarks.clear();
+    accountMarkScope = scope;
+  }
+  return accountMarks;
+}
 function getMark(key: string) {
-  return getCachedCloudDisklessMode() ? accountMarks.get(key) : globalThis.localStorage?.getItem(key);
+  return getCachedCloudDisklessMode() ? hostedMarks().get(key) : globalThis.localStorage?.getItem(key);
 }
 function setMark(key: string, value: string) {
-  if (getCachedCloudDisklessMode()) accountMarks.set(key, value);
+  if (getCachedCloudDisklessMode()) hostedMarks().set(key, value);
   else globalThis.localStorage?.setItem(key, value);
 }
 export const COMMUNITY_FOLLOW_KEY = 'openmotion.game.community.following';
