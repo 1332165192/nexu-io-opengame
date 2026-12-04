@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest";
 import { escapeRegex } from "./utils/regex";
 import { getHistoryShortcutLabel } from "./utils/historyShortcuts";
 import { settingsSectionLabel } from "./motion/settingsMeta";
-import { LAZY_PAGE_MODULE_PATHS, resolveInitialRoutePreloadKey } from "./router/lazyPages";
+import {
+  LAZY_PAGE_MODULE_PATHS,
+  resolveInitialI18nNamespaces,
+  resolveInitialRoutePreloadKey,
+} from "./router/lazyPages";
 import { readWorkspacePage } from "./motion/workspacePageRouting";
 import {
   isWorkspacePageOpen,
@@ -119,6 +123,7 @@ describe("Studio entry shell dependency boundary", () => {
     const graph = collectStaticImportGraph(mainEntry);
 
     // Positive traversal controls so a broken resolver cannot make negative assertions pass vacuously.
+    expect(graph.files.has(path.resolve(studioSrcDir, "motion/StudioShellHost.tsx"))).toBe(true);
     expect(graph.files.has(path.resolve(studioSrcDir, "motion/MotionApp.tsx"))).toBe(true);
     expect(graph.files.has(path.resolve(studioSrcDir, "motion/WorkspaceFrame.tsx"))).toBe(true);
     expect(graph.files.has(path.resolve(studioSrcDir, "router/RouteViewport.tsx"))).toBe(true);
@@ -152,6 +157,24 @@ describe("Studio entry shell dependency boundary", () => {
       "motion/cinemaTemplates.ts",
       "motion/sceneShowcase.ts",
       "motion/modelHubs.ts",
+      "motion/ArtifactViewer.tsx",
+      "motion/MotionStudioHost.tsx",
+      "motion/Magi2LaunchModal.tsx",
+      "motion/ImageMegaMenu.tsx",
+      "motion/VideoMegaMenu.tsx",
+      "motion/AudioNavMenu.tsx",
+      "motion/creativeStudios.ts",
+      "motion/soundTabs.ts",
+      "player/store/playerStore.ts",
+      "player/lib/thumbnailPageLifecycle.ts",
+      "player/lib/thumbnailScheduler.ts",
+      "webmcp/registrar.ts",
+      "../../tracking/tool-fields.ts",
+      "../../shared/capability-registry.ts",
+      "../../shared/generation-options.ts",
+      "../../shared/video-features.ts",
+      "../../shared/image-features.ts",
+      "../../packages/multimodal-models/src/normalize.ts",
       "../../shared/scenarios.ts",
       "../../shared/black-friday-collection.ts",
       "../../shared/community-games.ts",
@@ -299,6 +322,19 @@ describe("Studio entry shell dependency boundary", () => {
     });
   });
 
+  it("keeps findLandingScene without defaultCapabilities in parity with defaultCapabilities", async () => {
+    const [{ defaultCapabilities }, { findLandingScene }] = await Promise.all([
+      import("../../shared/capability-registry"),
+      import("../../shared/studio-catalog"),
+    ]);
+    for (const capability of defaultCapabilities) {
+      expect(
+        findLandingScene(capability.id),
+        `findLandingScene(${capability.id}) should match defaultCapabilities without importing capability-registry`,
+      ).toEqual(findLandingScene(capability.id, defaultCapabilities));
+    }
+  });
+
   it("preserves extracted lightweight shell helper behavior", () => {
     expect(escapeRegex("a+b*(c)?[d]")).toBe("a\\+b\\*\\(c\\)\\?\\[d\\]");
     expect(getHistoryShortcutLabel("undo")).toMatch(/^(?:Cmd|Ctrl)\+Z$/);
@@ -379,5 +415,19 @@ describe("workspace route registry", () => {
     expect(resolveInitialRoutePreloadKey("/", "?page=ads")).toBe("scenarioHub");
     expect(resolveInitialRoutePreloadKey("/settings/general", "")).toBe("settings");
     expect(resolveInitialRoutePreloadKey("/mcp-setup", "")).toBe("mcp");
+  });
+
+  it("maps initial URLs to minimal route-scoped i18n namespaces", () => {
+    expect(resolveInitialI18nNamespaces("/explore", "")).toEqual(["skills", "design"]);
+    expect(resolveInitialI18nNamespaces("/design/projects", "")).toEqual(["design"]);
+    expect(resolveInitialI18nNamespaces("/design/projects/proj-1", "")).toEqual(["design", "super-agent"]);
+    expect(resolveInitialI18nNamespaces("/assets", "")).toEqual(["assets", "game", "super-agent"]);
+    expect(resolveInitialI18nNamespaces("/skills", "")).toEqual(["skills", "assets"]);
+    expect(resolveInitialI18nNamespaces("/settings/general", "")).toEqual(["settings", "super-agent"]);
+    expect(resolveInitialI18nNamespaces("/mcp-setup", "")).toEqual(["mcp", "settings"]);
+    expect(resolveInitialI18nNamespaces("/agent", "")).toEqual(["super-agent", "game", "settings"]);
+    expect(resolveInitialI18nNamespaces("/studios/ads", "")).toEqual(["scenario"]);
+    expect(resolveInitialI18nNamespaces("/model-hub/seedance-2-5", "")).toEqual(["model-hub", "game"]);
+    expect(resolveInitialI18nNamespaces("/", "", "#project/p1")).toEqual(["editor", "settings", "super-agent", "mcp", "assets"]);
   });
 });

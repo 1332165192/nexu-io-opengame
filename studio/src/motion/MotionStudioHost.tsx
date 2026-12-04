@@ -87,7 +87,7 @@ function WorkspaceHeaderActions() {
   return <>{chrome?.projectNavigation}<WorkspaceSaveStatus /></>;
 }
 
-const host: StudioHost = {
+export const motionEditorHost: StudioHost = {
   mvpEditor: true,
   headerActions: <WorkspaceHeaderActions />,
   projectLabel: <WorkspaceProject />,
@@ -104,5 +104,5 @@ const host: StudioHost = {
 };
 
 export function MotionStudioHost({ children }: { children: ReactNode }) {
-  return <I18nProvider><MotionHistoryProvider><BaseTooltip.Provider delay={200} timeout={400}><StudioHostContext.Provider value={host}><StudioErrorBoundary><OpenMotionAgentTools />{children}</StudioErrorBoundary></StudioHostContext.Provider></BaseTooltip.Provider></MotionHistoryProvider></I18nProvider>;
+  return <I18nProvider><MotionHistoryProvider><BaseTooltip.Provider delay={200} timeout={400}><StudioHostContext.Provider value={motionEditorHost}><StudioErrorBoundary><OpenMotionAgentTools />{children}</StudioErrorBoundary></StudioHostContext.Provider></BaseTooltip.Provider></MotionHistoryProvider></I18nProvider>;
 }

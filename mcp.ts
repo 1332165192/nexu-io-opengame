@@ -37,11 +37,12 @@ import {
   isAutomationEnabled,
   isKernelLegacyExplicit,
   isKernelToolName,
-  isKernelV2Enabled,
   kernelInstructions,
   kernelToolAnnotations,
+  normalizeGameKernelArgs,
   opendesignAutomationTool,
   opendesignShowVideoTool,
+  resolveDefaultV2KernelMode,
   resolveKernelEnvelope,
 } from './shared/opendesign-kernel-tools.ts';
 import { applyProtocolEnvelope, normalizePlayableUrls } from './shared/protocol-envelope.ts';
@@ -145,7 +146,7 @@ export type McpRpcOptions = {
   stateless?: boolean;
   kernelMode?: 'legacy' | 'v2';
   authorizeToolCall?: (tool: { name: string; annotations?: { readOnlyHint?: boolean } }, args: unknown) => void;
-  callPhase1?: (payload: { name: string; arguments: any; trackingHost: HostContext; trackingContext?: string; channel?: 'mcp_stdio' | 'mcp_http' }) => Promise<any>;
+  callPhase1?: (payload: { name: string; arguments: any; trackingHost: HostContext; trackingContext?: string; channel?: 'mcp_stdio' | 'mcp_http'; callerSurface?: McpCallerSurface }) => Promise<any>;
   autoUpdate?: (context: { repoRoot: string; dataDirectory: string; restartBackend: boolean }) => Promise<SourceUpdateCheckResult | SourceUpdateApplyResult>;
 };
 
@@ -162,7 +163,7 @@ function isManagedProfile(profile: string): boolean {
 
 function resolvedKernelMode(options?: McpRpcOptions): 'legacy' | 'v2' {
   if (options?.kernelMode) return options.kernelMode;
-  return isKernelV2Enabled() ? 'v2' : 'legacy';
+  return resolveDefaultV2KernelMode();
 }
 
 function isV2ForProfile(profile: string, options?: McpRpcOptions): boolean {
@@ -234,7 +235,8 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
       ?? (publicName === templatePresentationName ? clientState?.presentation?.tool
         : videoAppClients.has(clientState ?? connection ?? store) ? finalVideoTool : undefined));
   const rawArgs = message.params.arguments;
-  const args = definition ? normalizeToolInput(definition.inputSchema, rawArgs ?? {}) : rawArgs;
+  const canonicalRawArgs = isV2Tool ? normalizeGameKernelArgs(rawName, rawArgs ?? {}) : (rawArgs ?? {});
+  const args = definition ? normalizeToolInput(definition.inputSchema, canonicalRawArgs) : rawArgs;
   let accepted = false;
   if (definition) {
     try { validateInput(definition.inputSchema, args ?? {}); accepted = true; } catch { /* The invocation reports the validation failure. */ }
@@ -483,10 +485,10 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
 
         const isFinalVideo = rawName === opendesignShowVideoTool.name;
         const definition = getKernelTool(rawName)!;
-        const rawInput = message.params.arguments ?? {};
+        const rawInput = normalizeGameKernelArgs(rawName, message.params.arguments ?? {});
         const input = normalizeToolInput(definition.inputSchema, rawInput);
         validateInput(definition.inputSchema, input);
-        const args = input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : input;
+        const args = (input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : input) as Record<string, any>;
 
         const transportName = isFinalVideo ? 'openmotion_get_project' : rawName;
         const transportArgs = isFinalVideo ? { projectId: args.projectId, workId: args.workId, includeVideo: true } : args;
@@ -495,11 +497,12 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           runtimeUpdate = await handleMcpCreationAutoUpdate(store, options);
         }
         const mcpChannel: 'mcp_stdio' | 'mcp_http' = options?.transport === 'http' ? 'mcp_http' : 'mcp_stdio';
+        const callerSurface = resolveCallerSurface(message, options);
         let raw: any;
         let responseOk = true;
         let previewOrigin = options?.previewOrigin;
         if (options?.callPhase1) {
-          raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel });
+          raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface });
         } else {
           const service = await ensureService(store, undefined, transportName);
           const origin = new URL(service.previewUrl).origin;
@@ -514,7 +517,7 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           const response = await fetch(origin + '/motion-api/phase1/call', {
             method: 'POST',
             headers: await editorHeaders(store, origin),
-            body: JSON.stringify({ name: negotiatedName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel }),
+            body: JSON.stringify({ name: negotiatedName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface }),
             signal: AbortSignal.timeout(600_000),
           });
           raw = await response.json();
@@ -533,6 +536,8 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
             ...(raw?.requiredLockFields ? { requiredLockFields: raw.requiredLockFields } : {}),
             ...(raw?.availableActions ? { availableActions: raw.availableActions } : {}),
             ...(raw?.retrySafe !== undefined ? { retrySafe: raw.retrySafe } : {}),
+            ...(typeof raw?.retryable === 'boolean' ? { retryable: raw.retryable } : {}),
+            ...(typeof raw?.retryAfterMs === 'number' ? { retryAfterMs: raw.retryAfterMs } : {}),
             ...(raw?.applied === false ? { applied: false } : {}),
           });
         }
@@ -617,17 +622,18 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           runtimeUpdate = await handleMcpCreationAutoUpdate(store, options);
         }
         const mcpChannel: 'mcp_stdio' | 'mcp_http' = options?.transport === 'http' ? 'mcp_http' : 'mcp_stdio';
+        const callerSurface = resolveCallerSurface(message, options);
         let raw: any;
         let responseOk = true;
         let previewOrigin = options?.previewOrigin;
         if (options?.callPhase1) {
-          raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel });
+          raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel, callerSurface });
         } else {
           const service = await ensureService(store, undefined, transportName), origin = new URL(service.previewUrl).origin;
           previewOrigin ??= resolvePublicOrigin(origin);
           const response = await fetch(origin + '/motion-api/phase1/call', { method: 'POST', headers: await editorHeaders(store, origin),
             body: JSON.stringify({ name: phase1TransportTool(service, transportName) ?? transportName, arguments: transportArgs,
-              trackingHost: host, trackingContext, channel: mcpChannel }), signal: AbortSignal.timeout(600_000) });
+              trackingHost: host, trackingContext, channel: mcpChannel, callerSurface }), signal: AbortSignal.timeout(600_000) });
           raw = await response.json();
           responseOk = response.ok;
         }
@@ -639,6 +645,12 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           ...(value.settingsHandoff ? { settingsHandoff: value.settingsHandoff } : {}),
           ...(value.codexRecovery ? { codexRecovery: value.codexRecovery } : {}),
           ...(Array.isArray(value.availableAnimations) ? { availableAnimations: value.availableAnimations } : {}),
+          ...(value.expectedSchema ? { expectedSchema: value.expectedSchema } : {}),
+          ...(value.requiredLockFields ? { requiredLockFields: value.requiredLockFields } : {}),
+          ...(value.availableActions ? { availableActions: value.availableActions } : {}),
+          ...(value.retrySafe !== undefined ? { retrySafe: value.retrySafe } : {}),
+          ...(typeof value.retryable === 'boolean' ? { retryable: value.retryable } : {}),
+          ...(typeof value.retryAfterMs === 'number' ? { retryAfterMs: value.retryAfterMs } : {}),
           ...(value.applied === false ? { applied: false } : {}),
         });
         if (finalVideo && (!value.inlineWork?.playable || value.inlineWork.state !== 'completed' || !normalized?._meta?.inlineVideo?.video))
@@ -679,7 +691,7 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
       const errorMessage = error instanceof Error ? error.message : 'Tool failed';
       const code = (error as any).code || /^([A-Z][A-Z_]+):?/.exec(errorMessage)?.[1] || 'TOOL_FAILED';
       const { invalid_field, validation_rule } = toolFailureFields(error);
-      const runtimeFailure = ['MCP_RUNTIME_RELOAD_REQUIRED', 'EDITOR_RUNTIME_INCOMPATIBLE', 'NATIVE_RUNTIME_NOT_READY'].includes(code);
+      const runtimeFailure = ['MCP_RUNTIME_RELOAD_REQUIRED', 'EDITOR_RUNTIME_INCOMPATIBLE', 'NATIVE_RUNTIME_NOT_READY', 'ASSET_MEDIA_RUNTIME_NOT_READY'].includes(code);
       const settingsHandoff = (error as { settingsHandoff?: unknown })?.settingsHandoff;
       const codexRecovery = (error as { codexRecovery?: unknown })?.codexRecovery;
       const availableAnimations = (error as { availableAnimations?: string[] })?.availableAnimations;
@@ -687,6 +699,8 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
       const requiredLockFields = (error as { requiredLockFields?: unknown })?.requiredLockFields;
       const availableActions = (error as { availableActions?: unknown })?.availableActions;
       const retrySafe = (error as { retrySafe?: boolean })?.retrySafe;
+      const retryable = (error as { retryable?: boolean })?.retryable;
+      const retryAfterMs = (error as { retryAfterMs?: number })?.retryAfterMs;
       return result({ isError: true, content: [{ type: 'text', text: errorMessage }], structuredContent: {
         ...(settingsHandoff ? { settingsHandoff } : {}),
         ...(codexRecovery ? { codexRecovery } : {}),
@@ -696,11 +710,13 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           ...(requiredLockFields ? { requiredLockFields } : {}),
           ...(availableActions ? { availableActions } : {}),
           ...(retrySafe !== undefined ? { retrySafe } : {}),
+          ...(retryable !== undefined ? { retryable } : {}),
+          ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
           ...(invalid_field ? { invalid_field, validation_rule } : {}),
           ...(settingsHandoff ? { settingsHandoff } : {}),
           ...(codexRecovery ? { codexRecovery } : {}),
           ...(runtimeFailure && (error as any).details ? { details: (error as any).details } : {}),
-          applied: (error as any).applied === false || runtimeFailure || /^(OPENDESIGN_SIGN_IN_REQUIRED|CODEX_IMAGE_CIRCUIT_OPEN|ACCOUNT_NOT_ENTITLED|ACCOUNT_SIGNED_OUT|NATIVE_RUNTIME_NOT_READY|OPTIONS_INVALID|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|REQUEST_IN_PROGRESS|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH|DESTRUCTIVE_DELETE_NOT_ALLOWED|UNKNOWN_STUDIO_ACTION|VERSIONING_NOT_SUPPORTED)/.test(code) ? false : 'unknown' } } });
+          applied: (error as any).applied === false || runtimeFailure || /^(OPENDESIGN_SIGN_IN_REQUIRED|CODEX_IMAGE_CIRCUIT_OPEN|ACCOUNT_NOT_ENTITLED|ACCOUNT_SIGNED_OUT|NATIVE_RUNTIME_NOT_READY|ASSET_MEDIA_RUNTIME_NOT_READY|OPTIONS_INVALID|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|REQUEST_IN_PROGRESS|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH|DESTRUCTIVE_DELETE_NOT_ALLOWED|UNKNOWN_STUDIO_ACTION|VERSIONING_NOT_SUPPORTED)/.test(code) ? false : 'unknown' } } });
     }
   }
   return { jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } };

@@ -8,7 +8,7 @@ import { useAccountSummary } from '../AccountSettings';
 import { formatBalance, planLabel, quotaShare } from '../BalanceEntry';
 import { BLACK_FRIDAY_CAMPAIGN, campaignPricingUrl, newCampaignEntryId, useBlackFridayActive } from '../campaignAttribution';
 import { routeUpgradeClick } from '../upgradeRouting';
-import { evaluateEntitlementRefresh, readAccountPlan } from '../entitlementAttribution';
+import { evaluateEntitlementRefresh, readAccountPlan, readActiveTemplateAttribution } from '../entitlementAttribution';
 import { gatewayRequest } from '../gatewayClient';
 import { reportEntitlementModalClick, reportEntitlementModalView, reportEntitlementRefresh } from '../pageTracking';
 import { notifyProvidersChanged } from '../useProviderDirectory';
@@ -49,7 +49,9 @@ function gateHookId(kind: MonetizationGateRequest['kind']) {
   return 'concurrency_gate_upgrade' as const;
 }
 
-function gateEntrySource(gate: Pick<MonetizationGateRequest, 'kind' | 'reason'>) {
+function gateEntrySource(gate: Pick<MonetizationGateRequest, 'kind' | 'reason' | 'hookId'>) {
+  if (gate.hookId === 'failure_card_tier_upgrade') return 'opengame_agent_tier_upgrade' as const;
+  if (gate.reason === 'billing_past_due' || gate.hookId === 'failure_card_billing_attention') return 'opengame_agent_billing_attention' as const;
   if (gate.reason === 'plan_not_included') return 'opengame_studio_free_gate' as const;
   if (gate.kind === 'balance') return 'opengame_balance_gate' as const;
   if (gate.kind === 'resolution') return 'opengame_resolution_gate' as const;
@@ -295,11 +297,19 @@ export function MonetizationGateModal() {
   }
 
   function handleOpenPricing(event: MouseEvent<HTMLAnchorElement>) {
+    const activeTpl = readActiveTemplateAttribution();
     routeUpgradeClick(event, source, entryId, {
-      context: { studioId: gate?.studioId ?? 'unknown', modality: gate?.modality ?? 'all' },
+      context: {
+        studioId: gate?.studioId ?? 'unknown',
+        modality: gate?.modality ?? 'all',
+        ...(activeTpl?.gameId ? { gameId: activeTpl.gameId } : {}),
+        ...(activeTpl?.templateId ? { templateId: activeTpl.templateId } : {}),
+      },
       report: destination => reportEntitlementModalClick(pageName, 'open_pricing', hookId, {
         ...(gate?.studioId ? { studio_id: gate.studioId } : {}),
         ...(gate?.modality ? { modality: gate.modality } : {}),
+        ...(activeTpl?.gameId ? { game_id: activeTpl.gameId } : {}),
+        ...(activeTpl?.templateId ? { template_id: activeTpl.templateId } : {}),
         entry_id: entryId,
         destination,
         ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
@@ -414,6 +424,18 @@ export function MonetizationGateModal() {
             <Button variant="plain" type="button" className="om-mg-secondary" onClick={handleDismiss}>
               {t('Not now')}
             </Button>
+            {isPastDue && gate.onRecovered && !recovered && (
+              <Button
+                variant="plain"
+                type="button"
+                className="om-mg-secondary"
+                data-testid="monetization-gate-billing-continue"
+                disabled={retryingResume}
+                onClick={() => void runOnRecovered(gate)}
+              >
+                {t("I've updated payment — continue")}
+              </Button>
+            )}
             <a
               className="om-mg-primary"
               href={pricingHref}

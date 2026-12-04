@@ -8,7 +8,6 @@ import { translate } from '../i18n/I18n';
 import englishReadme from '../../../README.md?raw';
 import chineseReadme from '../../../README.zh-CN.md?raw';
 import discordLogo from './community-discord.svg';
-import feishuLogo from '../../../packages/design-system/brand/community-feishu.svg';
 import { OPENGAME_GITHUB_REPOSITORY } from './githubRepository';
 import { StudioHeader } from '../components/StudioHeader';
 import { useMotionHistoryOperation } from './MotionHistoryState';
@@ -232,6 +231,47 @@ it('shows the workspace without a separate rail on direct editor links', () => {
   expect(container.querySelector('.om-app-rail')).toBeNull();
   expect(container.querySelector('.om-project-navigation')?.hasAttribute('inert')).toBe(false);
   expect(container.querySelector('aside.om-app-sidebar button[aria-label="账户菜单"]')).not.toBeNull();
+});
+
+it.each([false, true])('restores the workspace from the Super Agent editor toolbar (automatic open: %s)', automaticallyOpened => {
+  const parent = vi.spyOn(window, 'parent', 'get').mockReturnValue({ postMessage: vi.fn() } as unknown as Window);
+  try {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+    const projectList = automaticallyOpened ? '&projectList=collapsed' : '';
+    history.replaceState(null, '', `/?embed=1&hostChrome=1&superAgent=1&saBridge=fixture${projectList}#project/demo`);
+    render();
+
+    const sidebar = container.querySelector<HTMLElement>('#om-project-navigation')!;
+    const toolbarToggle = container.querySelector<HTMLElement>('.motion-project-navigation-trigger')!;
+    const close = sidebar.querySelector<HTMLButtonElement>('[aria-label="关闭项目列表"]')!;
+    expect(sidebar.hasAttribute('inert')).toBe(automaticallyOpened);
+    expect(toolbarToggle.hidden).toBe(!automaticallyOpened);
+
+    if (!automaticallyOpened) act(() => close.click());
+    expect(sidebar.hasAttribute('inert')).toBe(true);
+    expect(toolbarToggle.hidden).toBe(false);
+    const reopen = toolbarToggle.querySelector<HTMLButtonElement>('[aria-label="打开项目列表"]')!;
+    expect(reopen.getAttribute('aria-controls')).toBe(sidebar.id);
+    expect(reopen.getAttribute('aria-expanded')).toBe('false');
+
+    act(() => reopen.click());
+    expect(sidebar.hasAttribute('inert')).toBe(false);
+    expect(toolbarToggle.hidden).toBe(true);
+  } finally {
+    parent.mockRestore();
+  }
+});
+
+it('preserves the host-owned toolbar in other embedded editors', () => {
+  const parent = vi.spyOn(window, 'parent', 'get').mockReturnValue({ postMessage: vi.fn() } as unknown as Window);
+  try {
+    history.replaceState(null, '', '/?embed=1&hostChrome=1#project/demo');
+    render();
+    expect(container.querySelector('[data-host-chrome="true"]')).not.toBeNull();
+    expect(container.querySelector('.motion-project-navigation-trigger')).toBeNull();
+  } finally {
+    parent.mockRestore();
+  }
 });
 
 it.each([true, false])('preserves the desktop sidebar when opening and dismissing asset import (expanded=%s)', async expanded => {
@@ -487,12 +527,12 @@ it.each(['zh-CN', 'en', 'ja', 'ko', 'de', 'fr', 'ru', 'es', 'pt-BR', 'it', 'tr']
   render();
   const link = container.querySelector<HTMLAnchorElement>('.motion-community-link')!;
   const readme = locale === 'zh-CN' ? chineseReadme : englishReadme;
-  const channel = locale === 'zh-CN' ? '飞书群' : 'Discord';
+  const channel = 'Discord';
   expect(readme).toContain(`href="${link.href}"`);
   expect(link.target).toBe('_blank');
   expect(link.rel).toContain('noopener');
   expect(container.querySelector<HTMLAnchorElement>(`a[href="${OPENGAME_GITHUB_REPOSITORY}"]`)?.target).toBe('_blank');
-  expect(link.querySelector('img')?.getAttribute('src')).toBe(locale === 'zh-CN' ? feishuLogo : discordLogo);
+  expect(link.querySelector('img')?.getAttribute('src')).toBe(discordLogo);
   expect(link.getAttribute('aria-label')).toContain(channel);
   expect(link.getAttribute('aria-label')).toContain('OpenMotion');
   const appChrome = container.querySelector('.om-app-collapsed-bar, .om-app-sidebar');

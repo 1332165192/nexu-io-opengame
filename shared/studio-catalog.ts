@@ -1,4 +1,4 @@
-import { defaultCapabilities, findCapability, type CapabilityDefinition } from './capability-registry.ts';
+import type { CapabilityDefinition } from './capability-registry.ts';
 
 export const studioScenes = [
   { id: 'text-to-image', entry: 'landing', modality: 'image', label: 'Create image', icon: 'image-line', hint: 'Describe a subject, a mood, a world.' },
@@ -52,15 +52,17 @@ const legacySceneAliases: Record<string, StudioScene['id']> = {
   'video-native-audio': 'text-to-video',
   'shot-image': 'text-to-image',
   character: 'image-blend',
+  'camera-control': 'video-camera-control',
+  'multi-shot': 'video-multi-shot',
 };
 
 /** Only independently addressable scenes can mount the focused generator. */
-export function findLandingScene(id: string | null, capabilities: readonly CapabilityDefinition[] = defaultCapabilities): StudioScene | undefined {
+export function findLandingScene(id: string | null, capabilities?: readonly CapabilityDefinition[]): StudioScene | undefined {
   if (!id) return undefined;
   const resolved = Object.hasOwn(legacySceneAliases, id) ? legacySceneAliases[id] : id;
   const builtin = studioScenes.find(scene => scene.id === resolved && scene.entry === 'landing');
   if (builtin) return builtin;
-  const cap = findCapability(resolved, capabilities);
+  const cap = capabilities?.find(item => item.id === resolved);
   if (cap && cap.status === 'live' && cap.channels.gui && (cap.modality === 'image' || cap.modality === 'video')) {
     return capabilityScene(cap);
   }

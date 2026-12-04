@@ -9,7 +9,8 @@ import { attributedEntryId, currentProductId } from '../../../shared/product-ide
 import { BlackFridayTopBanner, resetBlackFridayImpression } from './BlackFridayTopBanner';
 import { ExploreBlackFridayHero, resolveExploreHeroCopy } from './ExploreBlackFridayHero';
 import campaignUi from '../i18n/campaign-ui.json';
-import { BLACK_FRIDAY_ENDS_AT, BLACK_FRIDAY_HERO_ENDS_AT, BLACK_FRIDAY_HERO_STARTS_AT, BLACK_FRIDAY_STARTS_AT, bannerDismissedToday, blackFridayActive, blackFridayHeroActive, campaignPricingUrl, dismissBannerToday, readBlackFridayCountdown, resetBannerDismissal } from './campaignAttribution';
+import { BLACK_FRIDAY_ENDS_AT, BLACK_FRIDAY_HERO_ENDS_AT, BLACK_FRIDAY_HERO_STARTS_AT, BLACK_FRIDAY_STARTS_AT, bannerDismissedToday, blackFridayActive, blackFridayHeroActive, campaignPlansAttribution, campaignPricingUrl, dismissBannerToday, readBlackFridayCountdown, resetBannerDismissal } from './campaignAttribution';
+import { clearActiveTemplateAttribution, rememberActiveTemplateAttribution, resolveSettingsAttribution } from './entitlementAttribution';
 import { PricingEntry } from './PricingEntry';
 import { loadReportingTransport } from './reporting';
 import { trackMotion } from './tracking';
@@ -57,6 +58,12 @@ it('builds a Pricing link that carries the 4D od_* attribution without utm_* par
   expect(headerUrl.pathname).toBe('/pricing/');
   expect(headerUrl.searchParams.get('od_entry_source')).toBe('header_pricing');
   expect(headerUrl.searchParams.get('od_placement_id')).toBe('gui__studio__header__all');
+  expect(headerUrl.searchParams.has('game_id')).toBe(false);
+
+  const gameGateUrl = new URL(campaignPricingUrl('en', 'opengame_studio_free_gate', 'x', { studioId: 'game', modality: 'all', gameId: 'gold-miner' }));
+  expect(gameGateUrl.searchParams.get('game_id')).toBe('gold-miner');
+  const invalidGameUrl = new URL(campaignPricingUrl('en', 'opengame_studio_free_gate', 'x', { studioId: 'game', modality: 'all', gameId: 'bad id/with spaces' }));
+  expect(invalidGameUrl.searchParams.has('game_id')).toBe(false);
 });
 
 it('reports one banner impression per page load and joins each claim click to its Pricing link', async () => {
@@ -192,7 +199,8 @@ it('keeps the Pricing entry with localized Free credits badge before the campaig
     expect(container.textContent).toContain(campaignUi[locale]['Free credits']);
   }
 });
-it('repeats a 12-hour countdown anchored at 2026-11-21 18:00 +08:00 and expires after 2026-12-04 23:59:59 +08:00', async () => {
+
+it('repeats a 12-hour countdown anchored at 2026-11-21 18:00 +08:00 and expires after 2026-12-11 23:59:59 +08:00', async () => {
   expect(readBlackFridayCountdown(Date.parse('2026-11-21T18:00:00+08:00'))).toEqual({
     hours: '11', minutes: '59', seconds: '59', datetime: 'PT11H59M59S',
   });
@@ -208,15 +216,15 @@ it('repeats a 12-hour countdown anchored at 2026-11-21 18:00 +08:00 and expires 
   expect(readBlackFridayCountdown(Date.parse('2026-11-22T18:00:00+08:00'))).toEqual({
     hours: '11', minutes: '59', seconds: '59', datetime: 'PT11H59M59S',
   });
-  expect(readBlackFridayCountdown(Date.parse('2026-12-04T18:00:00+08:00'))).toEqual({
+  expect(readBlackFridayCountdown(Date.parse('2026-12-11T18:00:00+08:00'))).toEqual({
     hours: '05', minutes: '59', seconds: '59', datetime: 'PT05H59M59S',
   });
-  expect(readBlackFridayCountdown(Date.parse('2026-12-04T23:59:59+08:00'))).toEqual({
+  expect(readBlackFridayCountdown(Date.parse('2026-12-11T23:59:59+08:00'))).toEqual({
     hours: '00', minutes: '00', seconds: '00', datetime: 'PT00H00M00S',
   });
 
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-  vi.setSystemTime(Date.parse('2026-12-04T23:59:58+08:00'));
+  vi.setSystemTime(Date.parse('2026-12-11T23:59:58+08:00'));
   const onExpire = vi.fn();
   render(<BlackFridayTopBanner trackingPage="explore" onClose={() => {}} onExpire={onExpire} />);
   const timeEl = container.querySelector('time')!;
@@ -231,16 +239,16 @@ it('repeats a 12-hour countdown anchored at 2026-11-21 18:00 +08:00 and expires 
   expect(onExpire).toHaveBeenCalledOnce();
 });
 
-it('activates the Explore Black Friday hero from 2026-11-25 20:00 +08:00 until 2026-12-04 23:59:59 +08:00 with a 12h rolling countdown', async () => {
+it('activates the Explore Black Friday hero from 2026-11-25 20:00 +08:00 until 2026-12-11 23:59:59 +08:00 with a 12h rolling countdown', async () => {
   expect(BLACK_FRIDAY_HERO_STARTS_AT).toBe(Date.parse('2026-11-25T20:00:00+08:00'));
-  expect(BLACK_FRIDAY_HERO_ENDS_AT).toBe(Date.parse('2026-12-05T00:00:00+08:00'));
+  expect(BLACK_FRIDAY_HERO_ENDS_AT).toBe(Date.parse('2026-12-12T00:00:00+08:00'));
   expect(blackFridayHeroActive(BLACK_FRIDAY_HERO_STARTS_AT - 1)).toBe(false);
   expect(blackFridayHeroActive(BLACK_FRIDAY_HERO_STARTS_AT)).toBe(true);
-  expect(blackFridayHeroActive(Date.parse('2026-12-04T23:59:59+08:00'))).toBe(true);
+  expect(blackFridayHeroActive(Date.parse('2026-12-11T23:59:59+08:00'))).toBe(true);
   expect(blackFridayHeroActive(BLACK_FRIDAY_HERO_ENDS_AT)).toBe(false);
 
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-  vi.setSystemTime(Date.parse('2026-12-04T23:59:58+08:00'));
+  vi.setSystemTime(Date.parse('2026-12-11T23:59:58+08:00'));
   const onExpire = vi.fn();
   render(<ExploreBlackFridayHero onExpire={onExpire} />);
   const timeEl = container.querySelector('time')!;
@@ -386,5 +394,35 @@ it('navigates Pricing links in the same tab in a top-level browser and uses _bla
     expect(container.querySelector('a[href*="pricing"]')?.getAttribute('target')).toBe('_blank');
   } finally {
     delete (window as unknown as { __OPENMOTION_DESKTOP__?: unknown }).__OPENMOTION_DESKTOP__;
+  }
+});
+
+it('carries remembered game_id or template_id into Pricing URL, plans attribution, and settings subscription fallback', () => {
+  const entryId = '22222222-3333-4444-8555-666666666666';
+  try {
+    rememberActiveTemplateAttribution({ gameId: 'plants-vs-zombies' });
+    const gamePricing = new URL(campaignPricingUrl('zh-CN', 'openmotion_header_pricing', entryId));
+    expect(gamePricing.searchParams.get('game_id')).toBe('plants-vs-zombies');
+    expect(gamePricing.searchParams.has('template_id')).toBe(false);
+    expect(campaignPlansAttribution('openmotion_header_pricing', entryId)).toMatchObject({ gameId: 'plants-vs-zombies' });
+    expect(resolveSettingsAttribution({ hookId: 'settings_subscription', entryId })).toMatchObject({
+      hookId: 'settings_subscription',
+      entryId,
+      gameId: 'plants-vs-zombies',
+    });
+
+    // Opening a Motion template replaces the previous game template so cross-product attribution stays clean.
+    rememberActiveTemplateAttribution({ templateId: 'hf-moment-M1147' });
+    const tplPricing = new URL(campaignPricingUrl('en', 'openmotion_header_pricing', entryId));
+    expect(tplPricing.searchParams.get('template_id')).toBe('hf-moment-M1147');
+    expect(tplPricing.searchParams.has('game_id')).toBe(false);
+    expect(campaignPlansAttribution('openmotion_header_pricing', entryId)).toMatchObject({ templateId: 'hf-moment-M1147' });
+    expect(resolveSettingsAttribution({ hookId: 'settings_subscription', entryId })).toMatchObject({
+      hookId: 'settings_subscription',
+      entryId,
+      templateId: 'hf-moment-M1147',
+    });
+  } finally {
+    clearActiveTemplateAttribution();
   }
 });
