@@ -234,6 +234,11 @@ test('the expanded tag table and editorial badges provide complete 11-locale lab
 
 test('every listed repository game template carries valid structured tags, badges, and 11-locale metadata', async () => {
   const cjk = /[\u4e00-\u9fff]/;
+  const hangul = /[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]/;
+  const styleToFormatTag: Record<string, string> = {
+    '3d': 'format-3d', pixel: 'format-pixel', voxel: 'format-voxel', anime: 'format-anime', minimal: 'format-2d', ascii: 'format-2d',
+  };
+  const visualFormatTags = new Set(['format-2d', 'format-3d', 'format-pixel', 'format-voxel', 'format-anime']);
   const requiredI18n = ['zh-CN', ...GAME_TAG_EXTRA_LOCALES];
   const templatesDir = new URL('../templates/games/', import.meta.url);
   const entries = (await readdir(templatesDir, { withFileTypes: true }))
@@ -251,6 +256,11 @@ test('every listed repository game template carries valid structured tags, badge
     assert.ok(typeof card.genreId === 'string' && isGameTagId(`genre-${card.genreId}`), `${id}: invalid genreId ${card.genreId}`);
     assert.ok(Array.isArray(card.tagIds) && card.tagIds.length > 0, `${id}: missing tagIds`);
     assert.deepEqual(card.tagIds, normalizeGameTags(card.tagIds), `${id}: tagIds must be valid, unique, and in table order`);
+    const expectedFormatTag = styleToFormatTag[card.style];
+    if (expectedFormatTag) {
+      const actualVisualTags = card.tagIds.filter((tag: string) => visualFormatTags.has(tag));
+      assert.deepEqual(actualVisualTags, [expectedFormatTag], `${id}: style=${card.style} must map to ${expectedFormatTag}`);
+    }
     if (card.badges !== undefined) {
       assert.ok(Array.isArray(card.badges) && card.badges.length > 0, `${id}: badges must be a non-empty array when present`);
       assert.deepEqual(card.badges, normalizeGameBadges(card.badges), `${id}: badges must be valid, unique, and in table order`);
@@ -259,6 +269,7 @@ test('every listed repository game template carries valid structured tags, badge
     for (const field of ['title', 'description', 'controls'] as const) {
       assert.ok(typeof card[field] === 'string' && card[field].trim(), `${id}: missing English ${field}`);
       assert.ok(!cjk.test(card[field]), `${id}: unexpected CJK in English ${field}`);
+      assert.ok(!hangul.test(card[field]), `${id}: unexpected Hangul in English ${field}`);
     }
 
     for (const locale of requiredI18n) {
@@ -269,6 +280,9 @@ test('every listed repository game template carries valid structured tags, badge
         assert.ok(!loc[field].includes('\ufffd'), `${id}: corrupted replacement character in i18n.${locale}.${field}`);
         if (locale !== 'zh-CN' && locale !== 'ja') {
           assert.ok(!cjk.test(loc[field]), `${id}: unexpected CJK in i18n.${locale}.${field}`);
+        }
+        if (locale !== 'ko') {
+          assert.ok(!hangul.test(loc[field]), `${id}: unexpected Hangul in i18n.${locale}.${field}`);
         }
       }
     }
