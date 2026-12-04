@@ -375,6 +375,7 @@ export function getHostedAccountState(): CloudAccountSummary['state'] | null {
 }
 
 export function markHostedAccountSignedOut(): void {
+  syncAccountAttributionBoundary(DEFAULT_CLOUD_GUEST_ACCOUNT);
   pendingCloudAccountSummary = null;
   if (hasDocumentCloudAuthMeta()) setCloudAuthHint('guest');
   setMotionSignedIn(false);
@@ -430,7 +431,7 @@ export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean
   const account = cloud ? hostedAccount : localAccount;
   const updateAccount = cloud ? publishHostedAccount : setLocalAccount;
   const request = useRef(0);
-  const setAccount = useCallback((value: AccountSummary) => { request.current++; setMotionSignedIn(value.state === 'signed-in'); updateAccount(value); setError(false); }, [updateAccount]);
+  const setAccount = useCallback((value: AccountSummary) => { request.current++; syncAccountAttributionBoundary(value); setMotionSignedIn(value.state === 'signed-in'); updateAccount(value); setError(false); }, [updateAccount]);
   const refresh = useCallback(async (billing = false, coalesce = false) => {
     const current = ++request.current;
     try {

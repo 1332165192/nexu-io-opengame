@@ -758,11 +758,11 @@ export function ConversationStream({
     appliedGameTemplateSeedRef.current = gameTemplateSeed.id;
     const picked = gameTemplateSeed.game;
     if (picked.multiplayer) return;
+    setActiveModeId('game');
+    updateModeOptions({ gameTemplate: picked });
     if (!chat?.messages.length) {
-      setActiveModeId('game');
       firstSendRef.current = null;
       selectedRemix.current = gameRemixIntent(picked);
-      updateModeOptions({ gameTemplate: picked });
     }
     setGameExampleDraft(getGameRemixPrompt(picked));
     requestAnimationFrame(focusModeComposer);
@@ -1027,18 +1027,6 @@ export function ConversationStream({
     // Its prefilled "make a game based on …" goes too, unless the player has written their own words.
     setGameExampleDraft('');
   }, [latestRemixedGame, setGameExampleDraft]);
-
-  const appliedGameTemplateSeedRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!gameTemplateSeed || appliedGameTemplateSeedRef.current === gameTemplateSeed.id) return;
-    appliedGameTemplateSeedRef.current = gameTemplateSeed.id;
-    const picked = gameTemplateSeed.game;
-    if (picked.multiplayer) return;
-    setActiveModeId('game');
-    updateModeOptions({ gameTemplate: picked });
-    setGameExampleDraft(getGameRemixPrompt(picked));
-    requestAnimationFrame(focusModeComposer);
-  }, [gameTemplateSeed, focusModeComposer, getGameRemixPrompt, setGameExampleDraft, updateModeOptions]);
 
   const handleComposerSnapshotChange = useCallback(
     (snap: ComposerSnapshot) => {
@@ -1513,14 +1501,12 @@ export function ConversationStream({
       const selectedGameTemplate = pickedGameTemplate && !pickedGameTemplate.multiplayer && !isExternalEmbedRemixBlocked(pickedGameTemplate.id)
         ? pickedGameTemplate
         : null;
-      // Only explicit template remixes pre-materialize a workspace game on Turn 1; blank prompts are delegated
-      // to the Agent so Q&A and architecture discussions create zero orphan drafts. Built-in local template
-      // remixes materialize a playable copy (not an empty starter draft) that must survive sign-in recovery,
-      // while external community template remixes remain gated on engine readiness.
+      // Pilot needs a Shelf project on its first turn. Local agents can answer a blank-template
+      // brief directly and materialize a game when the conversation calls for one.
       const isLocalTemplateRemix = Boolean(selectedGameTemplate && !selectedGameTemplate.external);
       if (
         canScaffoldGame
-        && (getCachedCloudDisklessMode() || engineReadyForScaffold || isLocalTemplateRemix)
+        && (getCachedCloudDisklessMode() || (selectedGameTemplate && (engineReadyForScaffold || isLocalTemplateRemix)))
         && (freshRemixOfCopy || !cappedAttachments.some(att => att.kind === 'game-project'))
       ) {
         const selectedTemplate = selectedGameTemplate;
@@ -1538,25 +1524,25 @@ export function ConversationStream({
         let createdGameId: string | null = null;
         let deleteDraftOnSendFailure = false;
         const trackedCreate = {
-          source: selectedTemplate,
+          ...(selectedTemplate ? { source: selectedTemplate } : {}),
           brief: {
-            genre: activeModeOptions.gameGenre ?? selectedTemplate.genre ?? null,
-            style: activeModeOptions.gameStyle ?? selectedTemplate.style ?? null,
-            setting: activeModeOptions.gameSetting ?? selectedTemplate.setting ?? null,
+            genre: activeModeOptions.gameGenre ?? selectedTemplate?.genre ?? null,
+            style: activeModeOptions.gameStyle ?? selectedTemplate?.style ?? null,
+            setting: activeModeOptions.gameSetting ?? selectedTemplate?.setting ?? null,
             orientation: (
               activeModeOptions.gameOrientation
-              ?? (selectedTemplate.external
+              ?? (selectedTemplate?.external
                 ? (isPlayableAd(activeModeOptions) ? 'portrait' : selectedTemplate.orientation ?? 'landscape')
-                : effectiveGameOrientation(activeModeOptions) ?? selectedTemplate.orientation ?? 'landscape')
+                : effectiveGameOrientation(activeModeOptions) ?? selectedTemplate?.orientation ?? 'landscape')
             ) as 'landscape' | 'portrait',
             multiplayer: false,
             playableAd: isPlayableAd(activeModeOptions),
             hasPrompt: Boolean(snapText.trim()),
           },
         };
-        const createRoute = 'remix' as const;
+        const createRoute = selectedTemplate ? 'remix' as const : 'brief' as const;
         try {
-          const localRemixOverrides = !selectedTemplate.external
+          const localRemixOverrides = selectedTemplate && !selectedTemplate.external
             ? {
                 ...(activeModeOptions.gameGenre ? { genre: activeModeOptions.gameGenre } : {}),
                 ...(activeModeOptions.gameStyle ? { style: activeModeOptions.gameStyle } : {}),

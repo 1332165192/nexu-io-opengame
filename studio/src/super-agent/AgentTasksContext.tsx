@@ -12,7 +12,12 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react';
-import { summarizeSuperAgentChat, type SuperAgentChat, type SuperAgentChatSummary } from '../../../shared/super-agent';
+import {
+  summarizeSuperAgentChat,
+  type SuperAgentChat,
+  type SuperAgentChatSummary,
+  type SuperAgentExternalTaskSummary,
+} from '../../../shared/super-agent';
 import { isKnownCloudGuest, useIsKnownCloudGuest } from '../utils/cloudRuntime';
 import {
   deleteSuperAgentChat,
@@ -131,6 +136,7 @@ export function AgentTasksProvider({
   const initialCached = cloudGuest ? undefined : peekCachedSuperAgentChatList();
   const [conversations, setConversations] = useState<SuperAgentChatSummary[]>(() => initialCached ?? []);
   const [loading, setLoading] = useState(() => !cloudGuest && !initialCached);
+  const [externalTasks, setExternalTasks] = useState<SuperAgentExternalTaskSummary[]>(() => cloudGuest ? [] : peekCachedSuperAgentExternalTasks() ?? []);
   const hasLoadedRef = useRef(Boolean(initialCached));
   const lastFocusRefreshRef = useRef(0);
   const [viewedChat, setViewedChatState] = useState<SuperAgentChat | null>(null);
@@ -139,11 +145,12 @@ export function AgentTasksProvider({
     setViewedChatState(previous => (previous === next ? previous : next));
   }, []);
 
-  const refresh = useCallback(() => {
+  const refresh = useCallback((options?: { fresh?: boolean }) => {
     if (isKnownCloudGuest()) {
       refreshSeqRef.current++;
       hasLoadedRef.current = false;
       setConversations([]);
+      setExternalTasks([]);
       setLoading(false);
       setViewedChatState(null);
       return;
@@ -171,6 +178,7 @@ export function AgentTasksProvider({
       refreshSeqRef.current++;
       hasLoadedRef.current = false;
       setConversations([]);
+      setExternalTasks([]);
       setLoading(false);
       setViewedChatState(null);
       return;
@@ -185,6 +193,23 @@ export function AgentTasksProvider({
     }
     refresh();
   }, [cloudGuest, owner, refresh]);
+
+  // Refresh silently when returning to Studio so newly created external MCP games appear without a reload.
+  useEffect(() => {
+    const refreshOnReturn = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastFocusRefreshRef.current < 5000) return;
+      lastFocusRefreshRef.current = now;
+      refresh({ fresh: true });
+    };
+    window.addEventListener('focus', refreshOnReturn);
+    document.addEventListener('visibilitychange', refreshOnReturn);
+    return () => {
+      window.removeEventListener('focus', refreshOnReturn);
+      document.removeEventListener('visibilitychange', refreshOnReturn);
+    };
+  }, [refresh]);
 
   useBackgroundTasksPolling(conversations, activeChatId, setConversations, true, owner);
 

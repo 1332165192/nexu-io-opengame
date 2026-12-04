@@ -3,10 +3,12 @@ import { Button } from 'open-design-ui/button';
 import type { SuperAgentActionCard } from '../../../shared/super-agent';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
-import { BLACK_FRIDAY_CAMPAIGN, campaignPricingUrl, useBlackFridayActive } from '../motion/campaignAttribution';
-import { routeUpgradeClick } from '../motion/upgradeRouting';
+import { BLACK_FRIDAY_CAMPAIGN, campaignPlansAttribution, campaignPricingUrl, useBlackFridayActive } from '../motion/campaignAttribution';
+import { openPlansDialogWith, routeUpgradeClick } from '../motion/upgradeRouting';
+import { reportEntitlementGateClick, reportEntitlementGateView, reportUpgradeResumeOpen } from '../motion/pageTracking';
+import { UPGRADE_PLANS_OPENED_EVENT, type UpgradePlansOpenedDetail } from '../motion/trackingContext';
+import { clearUpgradeIntent } from '../motion/upgradeIntent';
 import { useCloudWebMode } from '../motion/entitlementModalBus';
-import { reportEntitlementGateClick, reportEntitlementGateView } from '../motion/pageTracking';
 import { useAccountHandoff, type AccountHandoffResume } from './useAccountHandoff';
 
 // Entries whose finished sign-in already opened the plans dialog by itself (survives remounts of the stream).

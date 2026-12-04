@@ -322,10 +322,10 @@ function filterVisibleChats(list: SuperAgentChatSummary[] | undefined): SuperAge
   return Array.isArray(list) ? list.filter(chat => !isSilentPublishChat(chat)) : [];
 }
 
-export async function listSuperAgentChats(gameId?: string) {
+export async function listSuperAgentChats(gameId?: string, options?: { fresh?: boolean }) {
   synchronizeCacheOwner();
   if (isKnownCloudGuest()) {
-    return { conversations: [] };
+    return { conversations: [], externalTasks: [] };
   }
   if (gameId) {
     const res = await saRequest<{ conversations: SuperAgentChatSummary[] }>(`/chats?${new URLSearchParams({ gameId })}`);
@@ -338,7 +338,7 @@ export async function listSuperAgentChats(gameId?: string) {
   const gen = listCacheGeneration;
   const run = saRequest<{ conversations: SuperAgentChatSummary[]; externalTasks?: SuperAgentExternalTaskSummary[] }>('/chats').then(res => {
     const conversations = filterVisibleChats(res?.conversations);
-    const externalTasks = Array.isArray(res?.externalTasks) ? res.externalTasks : [];
+    const externalTasks = !getCachedCloudDisklessMode() && Array.isArray(res?.externalTasks) ? res.externalTasks : [];
     if (isClientCacheEnabled() && gen === listCacheGeneration) {
       chatListCache = { value: conversations, externalTasks, expiresAt: Date.now() + CHAT_LIST_TTL_MS };
     }
@@ -744,14 +744,54 @@ export async function fetchSuperAgentWorkspaceFiles(params: {
   limit?: number;
 } = {}): Promise<SuperAgentResourceAttachment[]> {
   if (isKnownCloudGuest()) return [];
-  const sp = new URLSearchParams();
-  if (params.chatId) sp.set('chatId', params.chatId);
-  if (params.workingDir?.trim()) sp.set('workingDir', params.workingDir.trim());
-  if (params.query?.trim()) sp.set('query', params.query.trim());
-  if (typeof params.limit === 'number') sp.set('limit', String(params.limit));
-  const qs = sp.toString();
-  const data = await saRequest<{ items: SuperAgentResourceAttachment[] }>(`/files${qs ? `?${qs}` : ''}`);
-  return Array.isArray(data?.items) ? data.items : [];
+  if (getCachedCloudDisklessMode()) {
+    const sp = new URLSearchParams();
+    if (params.chatId) sp.set('chatId', params.chatId);
+    if (params.workingDir?.trim()) sp.set('workingDir', params.workingDir.trim());
+    if (params.query?.trim()) sp.set('query', params.query.trim());
+    if (typeof params.limit === 'number') sp.set('limit', String(params.limit));
+    const qs = sp.toString();
+    const data = await saRequest<{ items: SuperAgentResourceAttachment[] }>(`/files${qs ? `?${qs}` : ''}`);
+    return Array.isArray(data?.items) ? data.items : [];
+  }
+  const trimmedDir = params.workingDir?.trim() || '';
+  const fetchWithRootId = async (rootId: string) => {
+    const sp = new URLSearchParams();
+    if (params.chatId) sp.set('chatId', params.chatId);
+    if (rootId) sp.set('rootId', rootId);
+    if (params.query?.trim()) sp.set('query', params.query.trim());
+    if (typeof params.limit === 'number') sp.set('limit', String(params.limit));
+    const qs = sp.toString();
+    const data = await saRequest<{ items: SuperAgentResourceAttachment[] }>(`/files${qs ? `?${qs}` : ''}`);
+    return Array.isArray(data?.items) ? data.items : [];
+  };
+
+  let rootId = params.rootId?.trim() || '';
+  let usedCachedRegistration = false;
+  if (!rootId && trimmedDir) {
+    const hadCached = Boolean(registeredFileRoots.get(trimmedDir));
+    try {
+      const registered = await registerSuperAgentFileRoot(trimmedDir);
+      rootId = registered.rootId;
+      usedCachedRegistration = hadCached;
+    } catch (error) {
+      // While editing codingWorkdir in an existing chat, fall back to the chat's own files instead of failing the menu.
+      if (params.chatId) {
+        return fetchWithRootId('');
+      }
+      throw error;
+    }
+  }
+
+  try {
+    return await fetchWithRootId(rootId);
+  } catch (error) {
+    if (!params.rootId && trimmedDir && usedCachedRegistration && isExpiredFileRootError(error)) {
+      const refreshed = await registerSuperAgentFileRoot(trimmedDir, { forceRefresh: true });
+      return fetchWithRootId(refreshed.rootId);
+    }
+    throw error;
+  }
 }
 
 export async function readSuperAgentFileContent(params: {

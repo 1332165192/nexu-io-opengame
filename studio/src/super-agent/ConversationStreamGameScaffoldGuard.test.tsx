@@ -245,7 +245,7 @@ it('skips external template gameApi.create and game_create_result when the selec
   await clickSend();
 
   expect(sends).toHaveLength(1);
-  expect(sends[0].text).toContain('Build a retro space shooter');
+  expect(sends[0].text).toContain('Orb Dash');
   expect(fetchCalls.some(call => call.method === 'POST' && /\/cloud-api\/games\/?$/.test(call.url))).toBe(false);
   expect(trackedEvents.filter(e => e.event === 'game_create_result')).toHaveLength(0);
 });

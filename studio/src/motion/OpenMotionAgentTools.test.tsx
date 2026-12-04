@@ -68,7 +68,7 @@ it('uses the existing polyfill and unregisters only its own tools on cleanup', a
   const fallback = context(); loadPolyfill.mockResolvedValue(fallback);
   await act(async () => root.render(<OpenMotionAgentTools />));
   expect(loadPolyfill).toHaveBeenCalledOnce();
-  await vi.waitFor(() => expect(fallback.registered.size).toBe(26));
+  await vi.waitFor(() => expect(fallback.registered.size).toBe(27));
   await act(async () => root.unmount());
   expect(fallback.registered.size).toBe(0);
 });
@@ -109,7 +109,7 @@ it('skips native document.modelContext when polyfillOnly is set while still fall
   loadPolyfill.mockResolvedValue(fallback);
   await act(async () => root.render(<OpenMotionAgentTools polyfillOnly />));
   expect(loadPolyfill).toHaveBeenCalledOnce();
-  await vi.waitFor(() => expect(fallback.registered.size).toBe(26));
+  await vi.waitFor(() => expect(fallback.registered.size).toBe(27));
 });
 
 it('still registers cloud export-only archive tools when polyfillOnly mounts after StudioAgentTools installed the polyfill or remounts on project switch', async () => {
@@ -127,7 +127,7 @@ it('still registers cloud export-only archive tools when polyfillOnly mounts aft
   await act(async () => root.render(<OpenMotionAgentTools polyfillOnly />));
   await vi.waitFor(() => expect(polyfilled.registered.size).toBe(22));
 
-  expect([...polyfilled.registered.keys()].sort()).toEqual([...cloudPhase1McpCapabilities.tools].sort());
+  expect([...polyfilled.registered.keys()].sort()).toEqual(cloudPhase1McpCapabilities.tools.filter(name => !name.startsWith('openmotion_game_')).sort());
   const archiveTool = polyfilled.registered.get('openmotion_project_archive')!;
   expect(archiveTool).toBeDefined();
   expect(archiveTool.inputSchema).toMatchObject({
