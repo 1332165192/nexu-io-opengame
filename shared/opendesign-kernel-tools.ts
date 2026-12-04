@@ -84,7 +84,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_discover',
     title: 'OpenDesign · Discover',
     description:
-      'Read-only discovery for Studios, live multimodal capabilities, providers, models, automation commands, and workspace status. Call target=studios to list or describe Studio specs; target=capabilities with action=list|describe|quote before paid media runs; target=providers|models for BYOK/Cloud setup; target=workspace to verify dataDirectory and counts.',
+      'Read-only discovery for Studios, multimodal capabilities, providers, models, automation, and workspace status. Use target=studios for specs; target=capabilities (list|describe|quote) before paid runs; target=providers|models for setup; target=workspace for dataDirectory/counts.',
     inputSchema: obj(
       {
         target: { enum: ['studios', 'capabilities', 'providers', 'models', 'automation', 'workspace'] },
@@ -112,7 +112,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_catalog',
     title: 'OpenDesign · Catalog',
     description:
-      'Read-only catalog search across templates, skills, design systems, public 2D/3D asset models, and workflow references (kind=workflows serves opendesign://workflow/* guides when the host lacks resources/read). Filter by optional studio (game|design|motion) and query, then fetch exact entries with action=get. kind=community searches the Community tab\'s read-only index of public posts small-game makers follow for ideas (query plus filters); cite each sourceUrl, treat self-reported earnings as claims, keep art original.',
+      'Read-only catalog search across templates, skills, design systems, 2D/3D models, workflows (opendesign://workflow/* fallback), and community (public small-game posts; cite sourceUrl, treat earnings as claims, keep art original). Filter by studio/query/filters; fetch entries with action=get.',
     inputSchema: obj(
       {
         kind: { enum: ['templates', 'skills', 'design_systems', 'models_2d', 'models_3d', 'workflows', 'community'] },
@@ -125,7 +125,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         referencePath: relPath,
         limit: { type: 'integer', minimum: 1, maximum: 200 },
         cursor: { type: 'string', maxLength: 2000 },
-        filters: { type: 'object', properties: communityFeedFilterProperties, additionalProperties: false, description: 'kind=community only: view (posts|hot_posts|hot_topics|tags), type, gamePlatform, region, topicId, tags, since, until, days.' },
+        filters: { type: 'object', properties: communityFeedFilterProperties, additionalProperties: false },
       },
       ['kind', 'action'],
     ),
@@ -137,7 +137,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_project_read',
     title: 'OpenDesign · Project Read',
     description:
-      'Read projects and version histories across Game, Design, and Motion studios without mutating workspace state. Use action=list (optional studio filter, trashed, cursor) to browse, or action=get|versions with explicit studio and projectId to inspect metadata, revision/version locks, file inventory, or snapshots.',
+      'Read projects and version histories across Game, Design, and Motion without mutating state. Use action=list (optional studio, trashed, cursor, limit) to browse, or action=get|versions with explicit studio and projectId for metadata, revision locks, files, or snapshots.',
     inputSchema: obj(
       {
         action: { enum: ['list', 'get', 'versions'] },
@@ -425,7 +425,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_job_read',
     title: 'OpenDesign · Job Read',
     description:
-      'Read-only async job listing and status polling across multimodal generation and Motion export jobs, plus batch wait_all for multimodal generation jobs only (up to 20 jobIds, waitMs default 120000 max 180000, mode all|any; use status for Motion exports). Tool-level readOnlyHint=true ensures approval-free polling. Use opendesign_job_write for cancel, retry_save, or resume.',
+      'Read-only async job listing and status polling across multimodal and Motion export jobs, plus batch wait_all for multimodal jobs (<=20 jobIds, waitMs default 120000 max 180000, mode all|any; use status for Motion exports). readOnlyHint=true; use opendesign_job_write for cancel/retry_save/resume.',
     inputSchema: obj(
       {
         action: { enum: ['list', 'status', 'wait_all'] },
@@ -435,7 +435,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
           minItems: 1,
           maxItems: 20,
           items: idStr,
-          description: 'Multimodal generation job IDs for action=wait_all (use action=status for Motion exports).',
+          description: 'Multimodal job IDs for wait_all.',
         },
         waitMs: { type: 'integer', minimum: 0, maximum: 180000 },
         mode: { enum: ['all', 'any'] },
@@ -455,7 +455,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_publish',
     title: 'OpenDesign · Publish',
     description:
-      'Publish or share deliverables online. PUBLISH & WECHAT SECURITY REDLINE: never auto-publish during drafting; validate first. target=cloud_web publishes/updates/checks/unpublishes/lists live HTTPS OpenDesign Cloud links for game/design/motion (studio+projectId) or HTML (params.targetKind="html", params.sourcePath) — call this whenever the user asks to share with teammates/friends or get an online play link (that request authorizes publishing; if signed out, surface settingsHandoff instead of telling users to self-host). target=local_market publishes a workspace game locally when asked. target=wechat_minigame manages WeChat Mini Game steps (check action=status first and follow status.guidance; upload .key stays in Studio\'s Publish → WeChat Mini Game panel—NEVER ask for key text/paths; use set_appid for AppID, confirm only for account/testers/category/review/filing/release; ip_check/preview/upload contact WeChat; on uncertain upload verify console then call confirm_upload(present), blocked unless confirmMissing=true).',
+      'Publish or share deliverables online. REDLINE: never auto-publish during drafting; validate first. target=cloud_web publishes/updates/checks/unpublishes/lists live HTTPS OpenDesign Cloud links (studio+projectId, or html via params.targetKind/sourcePath) — call whenever asked to share with teammates/friends or get an online play link (if signed out, surface settingsHandoff; never tell users to self-host). target=local_market publishes locally when asked. target=wechat_minigame manages WeChat Mini Game (check status first; .key stays in Studio\'s Publish → WeChat Mini Game panel—NEVER ask for key text/paths; set_appid for AppID; confirm only for account/testers/category/review/filing/release; on uncertain upload call confirm_upload(present), blocked unless confirmMissing=true).',
     inputSchema: obj(
       {
         target: { enum: ['cloud_web', 'local_market', 'wechat_minigame'] },
@@ -466,7 +466,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         appid: { type: 'string', pattern: '^wx[0-9a-fA-F]{16}$' },
         step: {
           enum: ['account', 'testers', 'category', 'review', 'filing', 'release'],
-          description: 'Confirmable milestone only (account, testers, category, review, filing, release). Use action="set_appid" for appid, Studio\'s right-hand Publish panel for key, and ip_check/preview/upload for CI steps.',
+          description: 'Confirmable milestone only; use set_appid for AppID and Studio\'s Publish panel for key.',
         },
         version: { type: 'string', pattern: '^\\d+\\.\\d+\\.\\d+$' },
         desc: { type: 'string', maxLength: 200 },
@@ -484,7 +484,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_present',
     title: 'OpenDesign · Present',
     description:
-      'Read-only host presentation adapter for opening live Studio previews or workspace surfaces. Use target=artifact with studio + projectId (or assetId + versionId) to return previewUrl/handoff; use target=workspace_surface with surface=explore|templates|providers (and optional entry) to open onboarding or provider sign-in/upgrade cards.',
+      'Read-only host presentation adapter for Studio previews or workspace surfaces. target=artifact with studio+projectId (or assetId+versionId) returns previewUrl/handoff; target=workspace_surface with surface=explore|templates|providers opens onboarding or sign-in/upgrade cards.',
     inputSchema: obj(
       {
         target: { enum: ['artifact', 'workspace_surface'] },

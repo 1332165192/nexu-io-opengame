@@ -1045,8 +1045,9 @@ test('Cloud share contract, external MCP default Kernel v2 (HTTP + stdio rpc), a
   modeEnv = { ...process.env, OPENDESIGN_MCP_KERNEL: 'legacy' };
   const legacyInit = await postMcp({ jsonrpc: '2.0', id: 3, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {} } });
   assert.equal(legacyInit.body.result.serverInfo.name, 'openmotion');
+  const { mcpRegistry } = await import('../mcp.ts');
   const legacyList = await postMcp({ jsonrpc: '2.0', id: 4, method: 'tools/list', params: {} }, legacyInit.sessionId);
-  assert.equal(legacyList.body.result.tools.length, 41);
+  assert.equal(legacyList.body.result.tools.length, mcpRegistry('phase1').tools.length);
 
   // 3. Super Agent emits a web-publish:* external link artifact card when opendesign_publish(target="cloud_web") succeeds
   const fakeCloudUrl = 'https://open-design.app/artifact/demo-proj/shareable-arcade?kind=game';
