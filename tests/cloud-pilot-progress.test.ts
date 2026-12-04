@@ -180,7 +180,10 @@ function fakeGames(project?: { projectId: string; filesDigest?: string }) {
     recorded,
     games: {
       async shelfProject() { return project; },
-      async recordShelfDelivery(gameId: string, digest: string, playable: boolean) { recorded.push({ gameId, digest, playable }); },
+      async recordShelfDelivery(gameId: string, digest: string, playable: boolean) {
+        recorded.push({ gameId, digest, playable });
+        return { title: 'Space Run' };
+      },
     },
   };
 }
@@ -225,4 +228,34 @@ test('pilot delivery: a missing game page, an unreadable list and a game outside
   unverified.games.shelfProject = async () => { throw Object.assign(new Error('Invalid workspace Shelf binding'), { status: 409 }); };
   assert.equal(await checkPilotDelivery({ gameId: 'g', games: unverified.games, shelf: shelfWith(['index.html']) }), 'unreadable');
   assert.deepEqual(unverified.recorded, []);
+});
+
+test('pilot delivery: changed game media is handed to the library; unchanged files and library failures are not', async () => {
+  const files = ['assets/ship.png', 'assets/theme.mp3', 'index.html', 'src/main.js'];
+  const indexed: unknown[] = [];
+  const indexLibrary = async (input: unknown) => { indexed.push(input); };
+  assert.equal(await checkPilotDelivery({ gameId: 'g', games: fakeGames({ projectId: 'p-1' }).games, shelf: shelfWith(files), indexLibrary }), 'delivered');
+  assert.deepEqual(indexed, [{
+    projectId: 'p-1',
+    revision: 'r',
+    files: [
+      { path: 'assets/ship.png', size: 10, etag: 'e-assets/ship.png' },
+      { path: 'assets/theme.mp3', size: 10, etag: 'e-assets/theme.mp3' },
+    ],
+    source: 'game',
+    game: { id: 'g', title: 'Space Run' },
+  }]);
+
+  const digest = shelfFilesDigest(files.map(path => ({ path, size: 10, etag: `e-${path}` })));
+  await checkPilotDelivery({ gameId: 'g', games: fakeGames({ projectId: 'p-1', filesDigest: digest }).games, shelf: shelfWith(files), indexLibrary });
+  assert.equal(indexed.length, 1, 'unchanged files are not indexed again');
+
+  const logged: string[] = [];
+  const result = await checkPilotDelivery({
+    gameId: 'g', games: fakeGames({ projectId: 'p-1' }).games, shelf: shelfWith(files),
+    indexLibrary: async () => { throw new Error('library down'); },
+    log: message => { logged.push(message); },
+  });
+  assert.equal(result, 'delivered');
+  assert.ok(logged.some(message => /library/.test(message)));
 });

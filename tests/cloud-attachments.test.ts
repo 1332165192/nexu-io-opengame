@@ -12,6 +12,7 @@ import {
   PILOT_ATTACHMENT_LIMITS,
   PILOT_ATTACHMENT_MESSAGES,
   attachedGameId,
+  libraryAttachmentPath,
   preparePilotAttachments,
   type PilotAttachmentSources,
 } from '../gateway/cloud/pilot/attachments.ts';
@@ -43,10 +44,13 @@ function fakeShelf(options: { full?: boolean } = {}) {
     async commit(input: { projectId: string; requestId: string; puts?: { path: string; body: Uint8Array | string }[] }) {
       if (options.full) throw new ShelfError('too_large', 'Project quota exceeded', { status: 413 });
       commits.push(input.requestId);
+      const written = [];
       for (const put of input.puts ?? []) {
-        files.set(key(input.projectId, put.path), typeof put.body === 'string' ? new TextEncoder().encode(put.body) : put.body);
+        const body = typeof put.body === 'string' ? new TextEncoder().encode(put.body) : put.body;
+        files.set(key(input.projectId, put.path), body);
+        written.push({ path: put.path, size: body.byteLength, etag: `e-${put.path}` });
       }
-      return { revision: String(files.size), files: [] };
+      return { revision: String(files.size), files: written };
     },
     async read(input: { projectId: string; path: string }) {
       const body = files.get(key(input.projectId, input.path));
@@ -107,6 +111,13 @@ const sources = (overrides: Partial<PilotAttachmentSources> = {}): PilotAttachme
   copyToGame: async (projectId, files) => { copied.push({ projectId, paths: files.map(file => file.from.path) }); },
   ...overrides,
 });
+
+const ASSET_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const VERSION_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const libraryVersion: NonNullable<PilotAttachmentSources['libraryVersion']> = async (assetId, versionId) =>
+  (assetId === ASSET_ID && versionId === VERSION_ID
+    ? { filename: 'hero.png', mimeType: 'image/png', sizeBytes: 4096, shelf: { projectId: 'game-other', path: 'assets/hero.png', revision: 'r7' } }
+    : null);
 
 const annotation = (extra: Partial<NonNullable<SuperAgentResourceAttachment['annotation']>> = {}): SuperAgentResourceAttachment => ({
   id: 'annot-1',
@@ -374,4 +385,55 @@ test('the cloud resource list offers only the workspace\'s own games', () => fix
     process.env = saved;
     setGameShelfForTesting(undefined);
   }
+}));
+
+test('a library asset is copied into the game project pinned to its revision, under its own asset and version', async () => {
+  const copies: { projectId: string; files: Parameters<PilotAttachmentSources['copyToGame']>[1] }[] = [];
+  const withLibrary = sources({
+    libraryVersion,
+    copyToGame: async (projectId, files) => { copies.push({ projectId, files }); },
+  });
+  const asset: SuperAgentResourceAttachment = { id: ASSET_ID, versionId: VERSION_ID, kind: 'asset', title: 'Hero', modality: 'image' };
+  const { text, attachments } = await handOver([asset], { projectId: 'game-p', showImages: true, sources: withLibrary });
+  const target = libraryAttachmentPath(ASSET_ID, VERSION_ID, 'hero.png');
+  assert.deepEqual(copies, [{
+    projectId: 'game-p',
+    files: [{ from: { projectId: 'game-other', path: 'assets/hero.png', revision: 'r7' }, contentType: 'image/png', path: target }],
+  }]);
+  assert.deepEqual(parse(text), [{
+    type: 'library-asset', name: 'Hero', assetId: ASSET_ID, versionId: VERSION_ID, mimeType: 'image/png', sizeBytes: 4096,
+    path: `.openmotion/attachments/${target}`, shownToModel: true,
+  }]);
+  assert.deepEqual(attachments.map(ref => [ref.uri, ref.name]), [[`shelf://.openmotion/attachments/${target}`, 'hero.png']]);
+
+  // Without a cloud library, or for a version not in this workspace's library, the send stops.
+  await assert.rejects(preparePilotAttachments([asset], sources()),
+    (error: unknown) => error instanceof CloudTurnError && error.message === PILOT_ATTACHMENT_MESSAGES.unsupported);
+  await assert.rejects(preparePilotAttachments([{ ...asset, versionId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' }], withLibrary),
+    (error: unknown) => error instanceof CloudTurnError && error.message === PILOT_ATTACHMENT_MESSAGES.missing);
+});
+
+test('an upload written to Shelf is handed to the library; screenshots are not, and a library failure keeps the upload', () => fixture(async store => {
+  const shelf = fakeShelf();
+  const indexed: unknown[] = [];
+  let failIndex = false;
+  const attachments = shelfAttachmentStore({
+    client: shelf.client, store, root: `${store.directory}/super-agent`, workspaceKey: 'ws-1',
+    indexLibrary: () => async input => {
+      if (failIndex) throw new Error('library unavailable');
+      indexed.push(input);
+    },
+  });
+  const upload = await attachments.write({ kind: 'upload', id: 'u-1', name: 'a.png', relativePath: 'a.png' }, Buffer.from('png!'), 'image/png');
+  assert.deepEqual(indexed, [{
+    projectId: upload.shelf!.projectId,
+    revision: '1',
+    files: [{ path: 'u-1/a.png', size: 4, etag: 'e-u-1/a.png' }],
+    source: 'upload',
+  }]);
+  await attachments.write({ kind: 'screenshot', dir: '', id: 'shot-1', filename: 'shot-1.png' }, Buffer.from('png!'), 'image/png');
+  assert.equal(indexed.length, 1);
+  failIndex = true;
+  const kept = await attachments.write({ kind: 'upload', id: 'u-2', name: 'b.png', relativePath: 'b.png' }, Buffer.from('png!'), 'image/png');
+  assert.ok(shelf.has(kept.shelf!.projectId, 'u-2/b.png'));
 }));
