@@ -22,6 +22,8 @@ import { readProjectZip } from '../shared/project-zip.ts';
 import { zip } from '../scripts/zip.mjs';
 import { syncPrismGameTemplates } from '../shared/prism-game-templates.ts';
 import { prismCatalogUrl } from '../shared/prism-publication.ts';
+import { JSDOM } from 'jsdom';
+import { applyRemixSelection } from '../gateway/game-remix-selection.ts';
 import { mediaDigest } from '../shared/repository-media.ts';
 
 async function listen(t: TestContext, handler: RequestListener) {
@@ -453,4 +455,31 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     assert.equal(shelfRequests.filter(request => request === 'POST /v1/projects 201').length, createsBeforeInvalid);
   });
   if (process.env.OPENGAME_TEST_SHELF_URL) t.diagnostic([...appRequests, ...shelfRequests].join('\n'));
+});
+
+test('Arrow Out applies its saved skin when the frame cannot update the launch URL', async () => {
+  const dir = new URL('../templates/game-edits/arrow-out-3d/files/', import.meta.url);
+  const { remix } = JSON.parse(await readFile(new URL('game.json', dir), 'utf8'));
+  let entry = await readFile(new URL('index.html', dir));
+  await applyRemixSelection(remix, { skinId: 'meme-doodle' }, {
+    read: async name => { assert.equal(name, 'index.html'); return entry; },
+    write: async (name, content) => { assert.equal(name, 'index.html'); entry = content; },
+  });
+  for (const [query, expected] of [['', 'meme-doodle'], ['?skin=retro-pixel', 'retro-pixel']]) {
+    const { window } = new JSDOM(entry.toString(), { url: 'https://preview.example/game' + query, runScripts: 'outside-only' });
+    try {
+      window.history.replaceState = () => { throw new window.DOMException('History unavailable', 'SecurityError'); };
+      // Run the package's bootstrap and its real skin consumer, without loading the unrelated 3D engine.
+      for (const script of window.document.scripts) {
+        if (script.textContent.includes('window.OG_REMIX_SEARCH') || script.textContent.includes('window.__OG_ARROW3D_SKIN_ID')) {
+          window.eval(script.textContent);
+        }
+      }
+      assert.equal(window.location.search, query);
+      assert.equal(window.__OG_ARROW3D_SKIN_ID, expected);
+      assert.ok(window.document.head.textContent.includes('skins/' + expected + '/bg.jpg'));
+    } finally {
+      window.close();
+    }
+  }
 });

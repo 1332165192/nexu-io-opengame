@@ -11,6 +11,12 @@ OpenMotion runs as a hosted **Streamable HTTP MCP** service with **OAuth 2.1** a
 > - When reading the unrendered source file directly from GitHub (the `ORIGIN` placeholder has not been expanded yet) and the user has not specified a staging, test, or self-hosted origin, fetch `https://releases.open-design.ai/open-motion/desktop/config/stable.json` and read `payload.studioUrl` as `<ORIGIN>`, then fetch `<ORIGIN>/install.md` (or substitute `<ORIGIN>` for the placeholder everywhere below).
 > - If the user explicitly asks to connect to a staging, test, or self-hosted origin, substitute that exact origin everywhere below. Never guess a host URL or silently switch environments.
 
+## Customize a game template
+
+Studio sends `POST /cloud-api/games/{id}/remix` with the selected card's `templatePublicationId` and a `requestId`. Include an optional `customization` object to keep the choices from the trial. For example, Gold Miner accepts `{"skinId":"sea","params":{"time":90}}` when its published manifest declares those options.
+
+Read the selected card's `remix` field for skin IDs, numeric fields and limits, and replaceable image slots. Pass image choices in `customization.images`, keyed by slot. The returned game owns the selected artwork and settings in its Shelf project. Opening the game on another device, sharing it or exporting it reads those saved files. An exact retry uses the original request ID.
+
 ## Game sharing
 
 For an owned game, call `openmotion_assets_use` with `action="web_publish"` and a `webPublish` object containing `targetKind="game"`, `targetId` and `command`. Use `files` with an optional `revision` for the directory and an authenticated ZIP download URL (64 MiB maximum). Use `status` for freshness, `publish` to freeze the latest playable revision, and `unpublish` to disable the public URL. With `command="publish"`, `deployMode="resume"` reopens the frozen revision and `new_link` replaces its URL.

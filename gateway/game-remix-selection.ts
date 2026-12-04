@@ -72,7 +72,7 @@ export async function applyRemixSelection(spec: GameRemixSpec | undefined, optio
     // Keep the package playable without any Studio bridge. Known templates can also read the defaults
     // in an opaque iframe where the browser disallows history.replaceState.
     const bootstrap = `<script>(function(){const u=new URL(location.href);for(const [k,v] of new URLSearchParams(${JSON.stringify(query.toString())}))if(!u.searchParams.has(k))u.searchParams.set(k,v);window.OG_REMIX_SEARCH=u.search;try{history.replaceState(history.state,"",u.href)}catch{}})();</script>`;
-    const source = entry.replaceAll('new URLSearchParams(location.search)', 'new URLSearchParams(window.OG_REMIX_SEARCH || location.search)');
+    const source = entry.replace(/new URLSearchParams\(\s*(?:window\.)?location\.search\s*\)/g, 'new URLSearchParams(window.OG_REMIX_SEARCH || location.search)');
     const head = /<head(?:\s[^>]*)?>/i.exec(source);
     const offset = head ? head.index + head[0].length : /^\s*<!doctype[^>]*>/i.exec(source)?.[0].length ?? 0;
     await files.write('index.html', Buffer.from(source.slice(0, offset) + bootstrap + source.slice(offset)));
