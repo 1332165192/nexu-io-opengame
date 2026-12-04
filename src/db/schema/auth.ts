@@ -4,6 +4,7 @@ import {
   char,
   check,
   index,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
@@ -197,4 +198,31 @@ export const oauthTokens = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('idx_oauth_tokens_workspace_user').on(t.workspaceId, t.userId)],
+);
+
+/**
+ * One row per Pilot turn that received MCP tokens (OPEND-6188). Holds only a hash of the current refresh
+ * token's nonce and its generation; each refresh moves to the next generation, and presenting an earlier one
+ * revokes the turn. The turn's own state still decides whether its tokens work: the grant can only end them.
+ */
+export const pilotTurnGrants = pgTable(
+  'pilot_turn_grants',
+  {
+    turnId: varchar('turn_id', { length: 200 }).primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    gameId: varchar('game_id', { length: 200 }).notNull(),
+    chatId: varchar('chat_id', { length: 200 }).notNull(),
+    refreshNonceHash: char('refresh_nonce_hash', { length: 64 }).notNull(),
+    generation: integer('generation').notNull().default(0),
+    rotatedAt: timestamp('rotated_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_pilot_turn_grants_expires').on(t.expiresAt)],
 );

@@ -35,6 +35,19 @@ function makeConfig(): AppConfig {
   });
 }
 
+/** The grant `issuePilotTurnTokens` would have started for these claims. */
+function seedGrant(store: InMemoryAuthStore, claims: PilotTurnClaims): void {
+  store.pilotTurnGrants.set(claims.turnId, {
+    ...claims,
+    refreshNonceHash: '0'.repeat(64),
+    generation: 0,
+    rotatedAt: null,
+    expiresAt: new Date(Date.now() + 3_600_000),
+    revokedAt: null,
+    createdAt: new Date(),
+  });
+}
+
 type BridgeCall = { claims: PilotTurnClaims; call: { name: string; args: Record<string, unknown>; revision: string } };
 
 function setup(options: { active?: boolean; withBridge?: boolean; bridgeError?: Error } = {}) {
@@ -73,6 +86,7 @@ function setup(options: { active?: boolean; withBridge?: boolean; bridgeError?: 
     },
   });
   const app = createMcpHttpRoutes({ config, dispatcher, sessionStore: new InMemoryMcpSessionStore(), auth });
+  seedGrant(store, claims);
   return { config, store, tenant, claims, token: signPilotTurnToken(claims, SECRET), app, auth, activeChecks, bridgeCalls };
 }
 
@@ -147,9 +161,22 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     assert.equal(res.status, 401);
   });
 
+  it('rejects a valid token with 401 when its turn grant was revoked, or names another game', async () => {
+    const { app, claims, store, token } = setup();
+    const otherGame = signPilotTurnToken({ ...claims, gameId: 'game-2' }, SECRET);
+    let res = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, { Authorization: `Bearer ${otherGame}` });
+    assert.equal(res.status, 401);
+    await store.revokePilotTurnGrant(claims.turnId);
+    res = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, { Authorization: `Bearer ${token}` });
+    assert.equal(res.status, 401);
+    assert.match(res.headers.get('www-authenticate') ?? '', /invalid_token/);
+  });
+
   it('rejects a valid token with 401 when the user is no longer a workspace member', async () => {
-    const { app, claims } = setup();
-    const token = signPilotTurnToken({ ...claims, userId: 'someone-else' }, SECRET);
+    const { app, claims, store } = setup();
+    const stranger = { ...claims, userId: 'someone-else', turnId: 'turn-2' };
+    seedGrant(store, stranger);
+    const token = signPilotTurnToken(stranger, SECRET);
     const res = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, { Authorization: `Bearer ${token}` });
     assert.equal(res.status, 401);
   });
