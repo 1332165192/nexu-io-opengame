@@ -1,6 +1,6 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   BrowserInspectResult,
   BrowserPickedElement,
@@ -143,6 +143,7 @@ export function BrowserAnnotationOverlay({
   onToolChange,
   getContentBounds,
   captureBaseScreenshot,
+  screenshotAction,
   onSubmitAnnotation,
   onClose,
 }: {
@@ -158,6 +159,7 @@ export function BrowserAnnotationOverlay({
   onToolChange?: (tool: AnnotationOverlayTool) => void;
   getContentBounds: () => AnnotationContentBounds | null;
   captureBaseScreenshot: () => Promise<string | null>;
+  screenshotAction?: ReactNode;
   onSubmitAnnotation: (payload: BrowserAnnotationSubmitPayload, sendImmediately: boolean) => Promise<void>;
   onClose: () => void;
 }) {
@@ -667,6 +669,7 @@ export function BrowserAnnotationOverlay({
         className="om-sa-annot-toolbar"
         role="toolbar"
         aria-label={t('Annotation tools')}
+        data-screenshot={screenshotAction ? true : undefined}
         onMouseDown={event => event.preventDefault()}
       >
         {canSelectElement && (
@@ -730,6 +733,7 @@ export function BrowserAnnotationOverlay({
             <span>{t('Clear')}</span>
           </Button>
         )}
+        {screenshotAction}
         <IconButton
           variant="plain"
           className="om-sa-annot-close-btn"

@@ -198,6 +198,7 @@ type RenderViewerOptions = {
   onOpenInGameStudio?: (projectId: string) => void;
   onNotify?: (notice: { tone?: string; title?: string; message: string; key?: string }) => void;
   gameFeed?: GameFeedPaneBridge;
+  onPlayWhileBuilding?: (artifact: SuperAgentArtifact, intent?: 'play' | 'follow') => void;
 };
 
 function isGameFeedBridge(value: unknown): value is GameFeedPaneBridge {
@@ -267,6 +268,7 @@ async function renderViewer(
         onUseGameInAgent={merged?.onUseGameInAgent}
         onNotify={merged?.onNotify as any}
         gameFeed={merged?.gameFeed}
+        onPlayWhileBuilding={merged?.onPlayWhileBuilding}
       />
     );
   }
@@ -844,7 +846,7 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     updatedAt: 1003,
   };
 
-  it('renders a single-row Game Studio header with direct Preview/Code/Publish tabs and reserved Cloud registry slot', async () => {
+  it('keeps Preview and Code as tabs and opens Publish from the toolbar action', async () => {
     await renderViewer([MY_GAME], MY_GAME.id, { studioMode: 'game' });
 
     const viewer = container.querySelector('.om-sa-viewer')!;
@@ -852,16 +854,15 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     expect(viewer.querySelector('.om-sa-viewer-tabs-bar')).toBeNull();
     expect(viewer.querySelector('.om-sa-game-studio-bar')).not.toBeNull();
 
-    // Direct tabs: Preview, Code, Publish (Cloud is registered as a disabled extension slot)
     const tabs = [...viewer.querySelectorAll<HTMLButtonElement>('.om-sa-game-studio-tabs [role="tab"]')];
-    expect(tabs.map(tab => tab.dataset.tabId)).toEqual(['preview', 'code', 'publish']);
+    expect(tabs.map(tab => tab.dataset.tabId)).toEqual(['preview', 'code']);
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
     expect(GAME_STUDIO_TAB_REGISTRY.some(item => item.id === 'cloud' && item.enabled === false)).toBe(true);
 
-    // Switching to Publish renders GamePublishPanel as full-stage studio view
-    const publishTab = tabs.find(tab => tab.dataset.tabId === 'publish')!;
-    await act(async () => publishTab.click());
-    expect(publishTab.getAttribute('aria-selected')).toBe('true');
+    const publishAction = viewer.querySelector<HTMLButtonElement>('.om-sa-game-studio-actions button[aria-label="Publish"]')!;
+    expect(viewer.querySelectorAll('[aria-label="Publish"]')).toHaveLength(1);
+    await act(async () => publishAction.click());
+    expect(publishAction.getAttribute('aria-pressed')).toBe('true');
     const stage = viewer.querySelector('.om-sa-viewer-stage')!;
     expect(stage.getAttribute('data-publish-studio')).toBe('true');
     const publishPanel = viewer.querySelector('aside[aria-label="Publish panel"]');
@@ -873,11 +874,27 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     expect(stage.getAttribute('data-publish-studio')).toBeNull();
     expect(viewer.querySelector('aside[aria-label="Publish panel"]')).toBeNull();
 
-    const publishAction = viewer.querySelector<HTMLButtonElement>('.om-sa-game-studio-actions button[aria-label="Publish"]')!;
-    await act(async () => publishAction.click());
-    expect(publishTab.getAttribute('aria-selected')).toBe('true');
-    expect(publishAction.getAttribute('aria-pressed')).toBe('true');
-    expect(viewer.querySelector('aside[aria-label="Publish panel"]')).not.toBeNull();
+    expect(publishAction.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('keeps a ready trailer accessible from the viewer menu', async () => {
+    const trailerUrl = '/motion-api/games/my-custom-game/trailer.mp4';
+    vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json({
+      games: [{ id: 'my-custom-game', title: 'My Custom Game', source: 'mine', trailer: { status: 'ready', videoUrl: trailerUrl } }],
+    }));
+    await renderViewer([MY_GAME], MY_GAME.id, { studioMode: 'game' });
+
+    const menu = container.querySelector<HTMLButtonElement>('button[aria-label="Browser options"]')!;
+    await act(async () => menu.click());
+    const trailer = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')]
+      .find(item => item.textContent === 'Trailer')!;
+    await act(async () => trailer.click());
+    expect(container.querySelector('video')?.getAttribute('src')).toBe(trailerUrl);
+
+    const previewTab = container.querySelector<HTMLButtonElement>('[role="tab"][aria-label="Preview"]')!;
+    await act(async () => previewTab.click());
+    expect(container.querySelector('video')).toBeNull();
+    expect(previewTab.getAttribute('aria-selected')).toBe('true');
   });
 
   it.each([
@@ -889,8 +906,8 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     }));
     await renderViewer([MY_GAME], MY_GAME.id, { studioMode: 'game' });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    const publishTab = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tab[data-tab-id="publish"]')!;
-    await act(async () => publishTab.click());
+    const publishAction = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-actions button[aria-label="Publish"]')!;
+    await act(async () => publishAction.click());
 
     const hero = container.querySelector('aside[aria-label="Publish panel"] .om-gp-hero')!;
     expect(hero).not.toBeNull();
@@ -917,12 +934,15 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     });
 
     const viewer = container.querySelector('.om-sa-viewer')!;
-    // While viewing the game tab, Back/Forward stay hidden; Reload and switcher are inside the browser capsule
+    // Back and Forward are web controls, and Reload sits beside the Game Studio tabs.
     expect(viewer.querySelector('.om-sa-game-browser-bar button[aria-label="Back"]')).toBeNull();
-    expect(viewer.querySelector('.om-sa-game-browser-bar button[aria-label="Reload"]')).not.toBeNull();
+    expect(viewer.querySelector('.om-sa-game-browser-bar button[aria-label="Reload"]')).toBeNull();
+    expect(viewer.querySelector('.om-sa-game-studio-views button[aria-label="Reload"]')).not.toBeNull();
 
     const switcher = viewer.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
     expect(switcher.textContent).toContain('My Custom Game');
+    expect(switcher.querySelector('.om-sa-game-target-icon')).toBeNull();
+    expect(switcher.querySelector('.om-sa-device-caret')).not.toBeNull();
     expect(switcher.querySelector('.om-sa-game-tab-count')?.textContent).toBe('2');
 
     await act(async () => switcher.click());
@@ -935,10 +955,11 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     await act(async () => tabOptions[1].click());
 
     // Now on the web tab, Back/Forward browser controls appear inside the integrated capsule
+    expect(switcher.querySelector('.om-sa-game-target-icon')).not.toBeNull();
     expect(viewer.querySelector('.om-sa-game-browser-bar button[aria-label="Back"]')).not.toBeNull();
     expect(viewer.querySelector('.om-sa-game-browser-bar button[aria-label="Forward"]')).not.toBeNull();
     expect(viewer.querySelector('.om-sa-game-studio-tabs [role="tab"][data-tab-id="code"]')).toBeNull();
-    expect(viewer.querySelector('.om-sa-game-studio-tabs [role="tab"][data-tab-id="publish"]')).toBeNull();
+    expect(viewer.querySelector('.om-sa-game-studio-actions button[aria-label="Publish"]')).toBeNull();
 
     // Open switcher again to test live tab filtering, URL navigation, and tab close
     await act(async () => switcher.click());
@@ -979,14 +1000,24 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     expect(onCloseTab).toHaveBeenCalledWith(MY_GAME.id);
   });
 
-  it('omits Code and Publish tabs for trial/external games while keeping Preview and Viewport presets', async () => {
+  it('keeps Preview and viewport presets for external games without a Code tab or Publish action', async () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
     await renderViewer([EXTERNAL_TENNIS], EXTERNAL_TENNIS.id, { studioMode: 'game' });
 
     const viewer = container.querySelector('.om-sa-viewer')!;
     const tabs = [...viewer.querySelectorAll<HTMLButtonElement>('.om-sa-game-studio-tabs [role="tab"]')];
     expect(tabs.map(tab => tab.dataset.tabId)).toEqual(['preview']);
+    expect(viewer.querySelector('.om-sa-game-studio-actions button[aria-label="Publish"]')).toBeNull();
     expect(viewer.querySelector('button[aria-label="Viewport presets"]')).not.toBeNull();
-    expect(viewer.querySelector('button[aria-label="Open external"]')).not.toBeNull();
+    expect(viewer.querySelector('.om-sa-game-studio-bar button[aria-label="Open external"]')).toBeNull();
+    const more = viewer.querySelector<HTMLButtonElement>('button[aria-label="Browser options"]')!;
+    await act(async () => more.click());
+    const openExternal = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-browser-menu [role="menuitem"]')]
+      .find(item => item.textContent === 'Open external');
+    expect(openExternal).toBeDefined();
+    await act(async () => openExternal!.click());
+    expect(open).toHaveBeenCalledExactlyOnceWith(EXTERNAL_TENNIS.url, '_blank', 'noopener,noreferrer');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
     // External cross-origin games cannot be injected, so the root-level audio button is omitted
     expect(viewer.querySelector('.om-sa-game-audio-btn')).toBeNull();
   });
@@ -998,8 +1029,11 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     const iframe = viewer.querySelector<HTMLIFrameElement>('iframe[title="My Custom Game"]')!;
     const postSpy = vi.spyOn(iframe.contentWindow!, 'postMessage');
 
-    const muteBtn = viewer.querySelector<HTMLButtonElement>('.om-sa-game-audio-btn')!;
+    const reload = viewer.querySelector<HTMLButtonElement>('.om-sa-game-studio-views button[aria-label="Reload"]')!;
+    const muteBtn = viewer.querySelector<HTMLButtonElement>('.om-sa-game-studio-views .om-sa-game-audio-btn')!;
     expect(muteBtn).not.toBeNull();
+    expect(reload.parentElement?.nextElementSibling).toBe(muteBtn);
+    expect(viewer.querySelector('.om-sa-viewer-stage-body .om-sa-game-audio-btn')).toBeNull();
     expect(muteBtn.getAttribute('aria-pressed')).toBe('false');
 
     await act(async () => muteBtn.click());
@@ -1052,8 +1086,8 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     const baseOpts = { studioMode: 'game' as const };
     const { rerenderOptions } = await renderViewer([MY_GAME], MY_GAME.id, baseOpts);
 
-    const publishTab = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tab[data-tab-id="publish"]')!;
-    await act(async () => publishTab.click());
+    const publishAction = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-actions button[aria-label="Publish"]')!;
+    await act(async () => publishAction.click());
     expect(container.querySelector('aside[aria-label="Publish panel"]')).not.toBeNull();
 
     await rerenderOptions({
@@ -1341,18 +1375,35 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
       updatedAt: 1000,
     };
 
-    const { rerenderOptions } = await renderViewer([building], building.id, { studioMode: 'game', chatRunning: true });
+    const onPlayWhileBuilding = vi.fn();
+    const gameFeed: GameFeedPaneBridge = {
+      currentGame: bundledGames[0],
+      canGoPrevious: false,
+      totalPoolCount: 1,
+      transitionDirection: null,
+      cycledNotice: false,
+      onNextGame: vi.fn(),
+      onPreviousGame: vi.fn(),
+      onSurpriseMe: vi.fn(),
+    };
+    const options = { studioMode: 'game' as const, gameFeed, onPlayWhileBuilding };
+    const { rerenderOptions } = await renderViewer([building], building.id, { ...options, chatRunning: true });
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
     });
     expect(container.querySelector('.om-sa-build-wait-track')).not.toBeNull();
+    expect(container.querySelector('[data-browser-game-surprise]')).toBeNull();
+    const playWhileWaiting = container.querySelector<HTMLButtonElement>('.om-sa-build-wait-play')!;
+    await act(async () => playWhileWaiting.click());
+    expect(onPlayWhileBuilding).toHaveBeenCalledWith(building, 'play');
 
-    await rerenderOptions({ studioMode: 'game', chatRunning: false }, [building]);
+    await rerenderOptions({ ...options, chatRunning: false }, [building]);
     await act(async () => {
       await Promise.resolve();
     });
     expect(container.querySelector('.om-sa-build-wait-track')).toBeNull();
+    expect(container.querySelector('[data-browser-game-surprise]')).toBeNull();
     expect(container.querySelector('iframe[title="Half Built"]')).toBeNull();
     expect(container.textContent).toContain('The Agent stopped before finishing this game.');
   });

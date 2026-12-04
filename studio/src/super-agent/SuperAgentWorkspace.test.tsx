@@ -2466,11 +2466,18 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
   expect(turnBody?.mode).toBe('game');
   expect(turnBody?.attachments?.[0]?.id).toBe(GAME_ID);
 
-  // Sidebar & header display recognizable gamepad-line icon
+  // The sidebar identifies game conversations; the header title is an icon-free rename button.
   const sidebarIconSvg = document.querySelector('.om-sa-chat-icon[data-intent="game"] svg');
   expect(sidebarIconSvg?.getAttribute('data-remix-icon')).toBe('gamepad-line');
-  const headerIconSvg = document.querySelector('.om-sa-stream-title-icon svg');
-  expect(headerIconSvg?.getAttribute('data-remix-icon')).toBe('gamepad-line');
+  const headerTitle = container.querySelector<HTMLButtonElement>('.om-sa-stream-title')!;
+  expect(headerTitle.querySelector('svg')).toBeNull();
+  expect(headerTitle.title).toBe('Rename conversation');
+  await act(async () => headerTitle.click());
+  const titleInput = container.querySelector<HTMLInputElement>('.om-sa-head-rename input')!;
+  expect(titleInput.value).toBe(headerTitle.textContent);
+  expect(titleInput.parentElement?.querySelector('svg')).toBeNull();
+  await act(async () => titleInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  expect(container.querySelector('.om-sa-stream-title')).toBeTruthy();
   expect(container.querySelector('.om-sa-stream-head .om-sa-model-trigger')).toBeNull();
   expect(container.querySelector('.om-sa-stream-head .om-app-agent-header-sep')).toBeNull();
   expect(container.querySelector('.om-sa-composer .om-sa-model-trigger')).toBeTruthy();
@@ -2483,13 +2490,15 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
   expect(viewer.querySelector('.om-sa-viewer-tabs-bar .om-web-publish-trigger')).toBeNull();
   const toolbarShareBtn = viewer.querySelector('.om-sa-viewer-toolbar .om-sa-share-trigger');
   expect(toolbarShareBtn).toBeTruthy();
-  expect(toolbarShareBtn?.textContent?.trim()).toBe('Share');
+  expect(toolbarShareBtn?.querySelector('.om-web-publish-trigger-label')?.textContent).toBe('Share');
+  expect(toolbarShareBtn?.querySelector('svg')).toBeNull();
+  expect(toolbarShareBtn?.hasAttribute('title')).toBe(false);
   // User's own game does not clutter the toolbar with an Attach to Chat button
   expect(viewer.querySelector('.om-sa-viewer-toolbar .om-sa-game-use-btn')).toBeNull();
   // Non-web game tab omits disabled Back/Forward browser history arrows
   expect(viewer.querySelector('.om-sa-nav-btns button[aria-label="Back"]')).toBeNull();
   expect(viewer.querySelector('.om-sa-nav-btns button[aria-label="Forward"]')).toBeNull();
-  expect(viewer.querySelector('.om-sa-nav-btns button[aria-label="Reload"]')).toBeTruthy();
+  expect(viewer.querySelector('.om-sa-game-studio-views button[aria-label="Reload"]')).toBeTruthy();
   const stage = viewer.querySelector('.om-sa-iframe-stage');
   expect(stage?.getAttribute('data-viewport')).toBe('mobile');
   const iframe = viewer.querySelector('iframe');
@@ -2497,7 +2506,10 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
 
   const menuBtn = viewer.querySelector('button[aria-label="Browser options"]') as HTMLButtonElement;
   expect(menuBtn).toBeTruthy();
-  expect(viewer.querySelector('.om-sa-viewer-toolbar button[aria-label="Capture screenshot to chat"]')).toBeTruthy();
+  const annotateButton = viewer.querySelector('.om-sa-viewer-toolbar button[aria-label="Annotate"]');
+  expect(annotateButton?.textContent).toBe('');
+  expect(annotateButton?.querySelector('svg')?.getAttribute('data-remix-icon')).toBe('pen-nib-line');
+  expect(viewer.querySelector('.om-sa-viewer-toolbar button[aria-label="Capture screenshot to chat"]')).toBeNull();
   await act(async () => menuBtn.click());
   await flush();
   const previewMenu = document.querySelector('.om-sa-browser-menu');
@@ -2523,7 +2535,7 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
   expect(stage?.getAttribute('data-viewport')).toBe('desktop');
   expect(document.querySelector('.om-sa-device-menu')).toBeNull();
 
-  // Game Studio mode uses a single-row header with direct Preview/Code/Publish tabs
+  // Game Studio keeps the Code view in the single-row header.
   expect(viewer.querySelector('.om-sa-viewer-tabs-bar')).toBeNull();
   const codeTabBtn = viewer.querySelector('.om-sa-game-studio-tabs [role="tab"][data-tab-id="code"]') as HTMLButtonElement;
   expect(codeTabBtn).toBeTruthy();
@@ -3292,27 +3304,31 @@ it('supports unified Phase 2 Game preview console drawer ("Fix with Agent"), ele
   const bridgeToken = new URL(iframe.getAttribute('src')!, 'http://localhost').searchParams.get('omBridge')!;
   expect(bridgeToken).toBeTruthy();
 
-  // Dispatch runtime error & warning from sandboxed game bridge
+  expect(viewer.querySelector('.om-sa-game-runtime-errors')).toBeNull();
+  // A warning from the sandbox stays in the console. An error gets a toolbar action.
   await act(async () => {
     window.dispatchEvent(new MessageEvent('message', {
-      data: { type: 'om:preview-console', token: bridgeToken, level: 'error', text: 'ReferenceError: boss is undefined', timestamp: 1 },
-    }));
-    window.dispatchEvent(new MessageEvent('message', {
-      data: { type: 'om:preview-console', token: bridgeToken, level: 'warn', text: 'Low FPS warning', timestamp: 2 },
+      data: { type: 'om:preview-console', token: bridgeToken, level: 'warn', text: 'Low FPS warning', timestamp: 1 },
     }));
   });
-  await flush();
-
-  expect(viewer.querySelector('.om-sa-console-toolbar-badge')?.textContent).toBe('1');
-  const consoleBtn = viewer.querySelector('button[aria-label="Open console"]') as HTMLButtonElement;
+  expect(viewer.querySelector('.om-sa-game-runtime-errors')).toBeNull();
+  await act(async () => {
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'om:preview-console', token: bridgeToken, level: 'error', text: 'ReferenceError: boss is undefined', timestamp: 2 },
+    }));
+  });
+  const consoleBtn = viewer.querySelector<HTMLButtonElement>('.om-sa-game-runtime-errors')!;
+  expect(consoleBtn.getAttribute('aria-label')).toBe('1 runtime error');
+  const publishButton = viewer.querySelector<HTMLButtonElement>('.om-sa-publish-trigger')!;
+  expect(consoleBtn.parentElement?.nextElementSibling).toBe(publishButton);
+  expect(viewer.querySelector('.om-sa-console-drawer')).toBeNull();
+  await act(async () => publishButton.click());
+  expect(publishButton.getAttribute('aria-pressed')).toBe('true');
   await act(async () => consoleBtn.click());
-  await flush();
-
+  expect(publishButton.getAttribute('aria-pressed')).toBe('false');
   const drawer = viewer.querySelector('.om-sa-console-drawer')!;
+  expect(drawer.querySelector('.om-sa-console-filter-btn[data-active]')?.textContent).toBe('Errors');
   expect(drawer.textContent).toContain('ReferenceError: boss is undefined');
-  const errorsFilter = [...drawer.querySelectorAll('.om-sa-console-filter-btn')].find(b => b.textContent === 'Errors') as HTMLButtonElement;
-  await act(async () => errorsFilter.click());
-  await flush();
   expect(drawer.textContent).not.toContain('Low FPS warning');
 
   const fixBtn = [...drawer.querySelectorAll('button')].find(b => b.textContent?.includes('Fix with Agent')) as HTMLButtonElement;
@@ -3321,9 +3337,12 @@ it('supports unified Phase 2 Game preview console drawer ("Fix with Agent"), ele
   expect(turns.length).toBe(1);
   expect(turns[0].attachments?.[0]?.annotation?.mode).toBe('console');
   expect(turns[0].attachments?.[0]?.annotation?.consoleErrors?.[0]).toContain('boss is undefined');
+  const clearBtn = Array.from(drawer.querySelectorAll('button')).find(b => b.textContent === 'Clear')!;
+  await act(async () => clearBtn.click());
+  expect(viewer.querySelector('.om-sa-game-runtime-errors')).toBeNull();
 
   // Toggle Annotate -> verify Select (picked via bridge) and Draw freehand stroke
-  const annotBtn = viewer.querySelector('button[aria-label="Annotate elements, regions, and drawings"]') as HTMLButtonElement;
+  const annotBtn = viewer.querySelector<HTMLButtonElement>('button[aria-label="Annotate"]')!;
   await act(async () => annotBtn.click());
   await flush();
 
@@ -3397,6 +3416,22 @@ it('supports unified Phase 2 Game preview console drawer ("Fix with Agent"), ele
   expect(turns[1].attachments?.[0]?.annotation?.mode).toBe('draw');
   expect(turns[1].attachments?.[0]?.annotation?.strokeCount).toBe(1);
   expect(turns[1].attachments?.[0]?.annotation?.strokeBounds).toBeTruthy();
+
+  await act(async () => annotBtn.click());
+  const screenshotButton = viewer.querySelector<HTMLButtonElement>(
+    '.om-sa-annot-toolbar button[aria-label="Capture screenshot to chat"]',
+  )!;
+  expect(screenshotButton.textContent).toBe('Screenshot');
+  await act(async () => screenshotButton.click());
+  for (let i = 0; i < 80 && !document.querySelector('.om-sa-composer-chips .om-sa-attachment-chip[data-kind="browser-annotation"]'); i++) {
+    await flush();
+  }
+  expect(document.querySelector('.om-sa-composer-chips .om-sa-attachment-chip[data-kind="browser-annotation"]')?.textContent).toContain('Orbit Defender');
+  expect(turns).toHaveLength(2);
+  await act(async () => sendBtn.click());
+  await flush();
+  expect(turns[2]?.attachments?.[0]?.annotation?.mode).toBe('screenshot');
+  expect(turns[2]?.attachments?.[0]?.annotation?.screenshotUrl).toContain('game-shot-1.png');
 });
 
 it.each([
@@ -3606,8 +3641,8 @@ it('auto-opens and re-opens the right Artifact Viewer tab whenever a game artifa
   expect(iframe?.getAttribute('src')).toContain(`/motion-api/games/${GAME_ID}/play/index.html`);
   expect(iframe?.getAttribute('src')).toContain('rev=rev-1');
 
-  // User closes the Artifact Viewer pane manually.
-  const closeBtn = viewer.querySelector('button[aria-label="Close viewer"]') as HTMLButtonElement;
+  // The conversation header toggles the viewer in the split layout.
+  const closeBtn = container.querySelector<HTMLButtonElement>('.om-sa-viewer-toggle')!;
   expect(closeBtn).toBeTruthy();
   await act(async () => closeBtn.click());
   await flush();
@@ -9694,7 +9729,7 @@ it('handles mode switching, tab release, publish state cleanup, and session tran
   });
   await flush();
 
-  // 1. Open viewer from header toggle on Game chat -> renders Game Studio mode; open Publish tab on game:arena-1
+  // 1. Open the Game Studio viewer and use Publish on game:arena-1.
   await vi.waitFor(async () => {
     await flush();
     expect(container.querySelector('button[aria-label="Artifact Viewer"]')).toBeTruthy();
@@ -9704,8 +9739,8 @@ it('handles mode switching, tab release, publish state cleanup, and session tran
     await flush();
     expect(container.querySelector('.om-sa-viewer')?.getAttribute('data-studio-mode')).toBe('game');
   }, { timeout: 3000 });
-  const publishTab = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tab[data-tab-id="publish"]')!;
-  await act(async () => publishTab.click());
+  const publishAction = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-actions button[aria-label="Publish"]')!;
+  await act(async () => publishAction.click());
   await flush();
   expect(container.querySelector('aside[aria-label="Publish panel"]')).toBeTruthy();
 

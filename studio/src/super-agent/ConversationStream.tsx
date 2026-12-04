@@ -563,7 +563,18 @@ export function ConversationStream({
       || (activeMode?.id === 'media' && modeOptions.mediaSubMode === 'video'),
   };
   const headerIntentMeta = superAgentIntentMeta(headerPresentation.intent, headerPresentation);
-  const showHeaderModelPicker = headerPresentation.intent !== 'game';
+  const isGameHeader = headerPresentation.intent === 'game';
+  const showHeaderModelPicker = !isGameHeader;
+  const headerIntentIcon = !isGameHeader && (
+    <span
+      className="om-sa-stream-title-icon"
+      data-tone={headerIntentMeta.tone}
+      title={t(headerIntentMeta.label)}
+      aria-hidden="true"
+    >
+      <RemixIcon name={headerIntentMeta.icon} size={15} />
+    </span>
+  );
   const modeOptionsRef = useRef<ModeComposerOptions>(modeOptions);
   modeOptionsRef.current = modeOptions;
   const layoutBeforeMoneyModeRef = useRef<ModeComposerOptions['gameOrientation']>(null);
@@ -1987,14 +1998,7 @@ export function ConversationStream({
                 if (next && next !== chat.title) void onRenameChat(next);
               }}
             >
-              <span
-                className="om-sa-stream-title-icon"
-                data-tone={headerIntentMeta.tone}
-                title={t(headerIntentMeta.label)}
-                aria-hidden="true"
-              >
-                <RemixIcon name={headerIntentMeta.icon} size={15} />
-              </span>
+              {headerIntentIcon}
               <input
                 autoFocus
                 maxLength={100}
@@ -2024,21 +2028,15 @@ export function ConversationStream({
               variant="plain"
               type="button"
               className="om-sa-stream-title"
+              title={isGameHeader ? t('Rename conversation') : undefined}
               onClick={() => {
                 setDraftTitle(chat.title);
                 setRenaming(true);
               }}
             >
-              <span
-                className="om-sa-stream-title-icon"
-                data-tone={headerIntentMeta.tone}
-                title={t(headerIntentMeta.label)}
-                aria-hidden="true"
-              >
-                <RemixIcon name={headerIntentMeta.icon} size={15} />
-              </span>
+              {headerIntentIcon}
               <span>{chat.title}</span>
-              <RemixIcon name="edit-line" size={12} />
+              {!isGameHeader && <RemixIcon name="edit-line" size={12} />}
             </Button>
           ) : null}
           {chat && !renaming && chat.projectDir && !isInternalManagedStorageDir(chat.projectDir) && (
@@ -2083,7 +2081,7 @@ export function ConversationStream({
           <Tooltip label={artifactCount > 0 ? `${t('Artifact Viewer')} (${artifactCount})` : t('Artifact Viewer')}>
             <IconButton
               variant="plain"
-              className="om-sa-head-icon-btn"
+              className="om-sa-head-icon-btn om-sa-viewer-toggle"
               aria-label={t('Artifact Viewer')}
               aria-pressed={viewerOpen}
               data-active={viewerOpen || undefined}
