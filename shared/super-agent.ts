@@ -71,6 +71,8 @@ export type SuperAgentPreferences = {
   approvalTimeoutMs?: number;
   /** When true, immediately reject approval-gated calls without entering 'waiting' state (ideal for headless/eval runs). */
   failFastOnApproval?: boolean;
+  /** The cloud model (`<provider>/<id>`) the user last picked, preselected when they come back. Absent until they pick one. */
+  cloudModel?: string;
 };
 
 export const DEFAULT_SUPER_AGENT_PREFERENCES: SuperAgentPreferences = {

@@ -146,7 +146,7 @@ import { clientDirectory } from './client-directory.ts';
 import { dataDirKey } from '../shared/cloud-data-dir.ts';
 import type { PilotAccess, PilotGrantLease } from './cloud/pilot/authorization.ts';
 import { pilotClient } from './cloud/pilot/client.ts';
-import { CloudTurnError, cloudModelAcceptsImages, listGrantedCloudModels, resolveCloudTurnModel } from './cloud/pilot/models.ts';
+import { CloudTurnError, cloudModelAcceptsImages, listGrantedCloudModels, resolveCloudTurnModel, splitModelValue } from './cloud/pilot/models.ts';
 import { conversationDigest } from './conversation-digest.ts';
 import { SUPER_AGENT_API } from '../shared/super-agent.ts';
 import { chatStreamSnapshot, chatStreamUpdate, type ChatStreamState } from '../shared/super-agent-stream.ts';
@@ -2207,6 +2207,8 @@ export class SuperAgentConversations {
   private emitTimers = new Map<string, NodeJS.Timeout>();
   private heartbeatTimer: NodeJS.Timeout;
   private preferencesCache?: SuperAgentPreferences;
+  /** Preference updates run one at a time so each merges onto the previous write. */
+  private preferencesUpdate: Promise<unknown> = Promise.resolve();
   private pilotSessions?: PilotSessions;
   /** Cloud turns being picked up after a restart, and when a failed attempt may be repeated. */
   private readonly resumingPilot = new Map<string, Promise<void>>();
@@ -2320,6 +2322,7 @@ export class SuperAgentConversations {
         await this.preferencesFile(),
         DEFAULT_SUPER_AGENT_PREFERENCES,
       );
+      const cloudModel = typeof stored?.cloudModel === 'string' && splitModelValue(stored.cloudModel) ? stored.cloudModel : undefined;
       const validPolicy = isPaidGenerationPolicy(stored?.paidGenerationPolicy)
         ? stored.paidGenerationPolicy
         : undefined;
@@ -2339,6 +2342,7 @@ export class SuperAgentConversations {
         ...(validPolicy !== undefined ? { paidGenerationPolicy: validPolicy } : {}),
         ...(validTimeout !== undefined ? { approvalTimeoutMs: validTimeout } : {}),
         ...(validFailFast !== undefined ? { failFastOnApproval: validFailFast } : {}),
+        ...(cloudModel ? { cloudModel } : {}),
       };
       this.preferencesCache = normalized;
       return { ...normalized };
@@ -2377,7 +2381,17 @@ export class SuperAgentConversations {
     if (record.failFastOnApproval !== undefined && typeof record.failFastOnApproval !== 'boolean') {
       throw new Error('failFastOnApproval must be boolean');
     }
+    if (record.cloudModel !== undefined && (typeof record.cloudModel !== 'string' || !splitModelValue(record.cloudModel))) {
+      throw new Error('cloudModel must be <provider>/<id>');
+    }
+    const update = this.preferencesUpdate.then(() => this.applyPreferencesPatch(record));
+    this.preferencesUpdate = update.catch(() => {});
+    return update;
+  }
+
+  private async applyPreferencesPatch(record: Record<string, unknown>): Promise<SuperAgentPreferences> {
     const current = await this.getPreferences();
+    const cloudModel = typeof record.cloudModel === 'string' ? record.cloudModel : current.cloudModel;
     let nextPolicy: PaidGenerationPolicy | undefined = current.paidGenerationPolicy;
     if (record.paidGenerationPolicy === null) {
       nextPolicy = undefined;
@@ -2408,6 +2422,7 @@ export class SuperAgentConversations {
       ...(nextPolicy !== undefined ? { paidGenerationPolicy: nextPolicy } : {}),
       ...(nextTimeout !== undefined ? { approvalTimeoutMs: nextTimeout } : {}),
       ...(nextFailFast !== undefined ? { failFastOnApproval: nextFailFast } : {}),
+      ...(cloudModel ? { cloudModel } : {}),
     };
     await writeSettings(await this.preferencesFile(), next);
     this.preferencesCache = next;

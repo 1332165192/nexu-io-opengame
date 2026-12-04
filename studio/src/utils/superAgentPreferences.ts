@@ -5,6 +5,7 @@ import {
   type SuperAgentPermissionMode,
 } from '../../../shared/super-agent';
 import { getSuperAgentPreferences, updateSuperAgentPreferences } from '../super-agent/superAgentClient';
+import { isKnownCloudGuest } from './cloudRuntime';
 import { readStudioUiPreferences, writeStudioUiPreferences } from './studioUiPreferences';
 
 const FOLLOW_UP_EVENT = 'motion:super-agent-follow-up-change';
@@ -39,6 +40,26 @@ export function setCachedAutoMultimodalGeneration(enabled: boolean): void {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(AUTO_MULTIMODAL_EVENT));
   }
+}
+
+/**
+ * Reads the cloud model the user last picked from their workspace preferences (OPEND-6233). Resolves null
+ * when none is saved, or when the read fails or takes longer than `timeoutMs`, so the caller uses Pilot's default.
+ */
+export async function loadLastCloudModel(timeoutMs = 3_000): Promise<string | null> {
+  try {
+    const result = await getSuperAgentPreferences(AbortSignal.timeout(timeoutMs));
+    const value = result?.preferences?.cloudModel;
+    return typeof value === 'string' && value ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Saves the cloud model the user just picked. Failures are silent: the next visit restores the last saved pick. */
+export function saveLastCloudModel(value: string): void {
+  if (isKnownCloudGuest()) return;
+  void updateSuperAgentPreferences({ cloudModel: value }).catch(() => {});
 }
 
 /** Reads the persisted default follow-up behavior (`steer` by default, or `queue`). */
