@@ -385,3 +385,80 @@ it('keeps region select labels clean and hides custom scores, tier ratings, and 
   }
   expect(document.querySelector('[data-board="opportunities"]')?.textContent).not.toMatch(/market hits|templates/i);
 });
+
+it('preloads the viewer chunk and debounces studio template prewarm on leaderboard row hover', async () => {
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ url: null }), { status: 200 }));
+  vi.stubGlobal('fetch', fetchMock);
+  const onPreloadGameFeed = vi.fn();
+  const games = [...communityGames, ...bundledGames].filter(isMarketGame);
+  const externalGames = getExternalPlayableGamesSnapshot();
+
+  await act(async () => root.render(
+    <GameLeaderboards
+      key="hover-prewarm"
+      games={games}
+      externalGames={externalGames}
+      getTitle={game => game.title}
+      onOpen={(game, origin) => { openedGames.push(game); openedOrigins.push(origin); }}
+      onPreloadGameFeed={onPreloadGameFeed}
+      trendBoardCatalog={sampleTrendCatalog}
+      defaultRegion="global"
+      defaultView="playable_remix"
+    />,
+  ));
+
+  const templateRow = document.querySelector<HTMLElement>('[data-board="market_trends"] .om-game-board-row')!;
+  const gameId = templateRow.getAttribute('data-game-id')!;
+  expect(gameId).toBeTruthy();
+
+  // Quick hover + leave cancels debounced template prewarm so fast sweeps do not flood the queue.
+  await act(async () => {
+    templateRow.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+  });
+  expect(onPreloadGameFeed).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    templateRow.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
+    vi.advanceTimersByTime(150);
+    await Promise.resolve();
+  });
+  expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`/games/${encodeURIComponent(gameId)}/preview-url?warm=1`))).toBe(false);
+
+  // Sustained hover (>100ms) dispatches a warm preview-url prefetch for that template.
+  await act(async () => {
+    templateRow.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    vi.advanceTimersByTime(120);
+    await Promise.resolve();
+  });
+  expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`/games/${encodeURIComponent(gameId)}/preview-url?warm=1`))).toBe(true);
+});
+
+it('merges sparse (<8) external H5 games into the social chip and keeps external rows Play-only', async () => {
+  const games = [...communityGames, ...bundledGames].filter(isMarketGame);
+  const sparseExternal = getExternalPlayableGamesSnapshot().slice(0, 3);
+
+  await act(async () => root.render(
+    <GameLeaderboards
+      key="sparse-h5-merge"
+      games={games}
+      externalGames={sparseExternal}
+      getTitle={game => game.title}
+      onOpen={(game, origin) => { openedGames.push(game); openedOrigins.push(origin); }}
+      onRemix={game => remixedGames.push(game)}
+      trendBoardCatalog={sampleTrendCatalog}
+      defaultRegion="global"
+      defaultView="playable_remix"
+    />,
+  ));
+
+  expect(document.querySelector('[data-playable-sort="h5_playable"]')).toBeNull();
+  const socialChip = document.querySelector<HTMLButtonElement>('[data-playable-sort="social"]')!;
+  expect(socialChip.textContent?.trim()).toBe('Social & H5 playable');
+
+  await act(async () => socialChip.click());
+  for (const ext of sparseExternal) {
+    const row = document.querySelector<HTMLElement>(`[data-board="social"] .om-game-board-row[data-game-id="${ext.id}"]`);
+    expect(row).not.toBeNull();
+    expect(row?.querySelector('[data-action="play"]')).not.toBeNull();
+    expect(row?.querySelector('[data-action="remix"]')).toBeNull();
+  }
+});

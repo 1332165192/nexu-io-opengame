@@ -294,6 +294,9 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     const launch = await (await guest(`${prefix}/sort-stack/preview-url?templatePublicationId=${a.id}`)).json();
     assert.equal(launch.revision, a.id);
     assert.equal(new URL(launch.url).searchParams.get('templatePublicationId'), a.id);
+    const warm = await (await guest(`${prefix}/sort-stack/preview-url?warm=1&kind=template&templatePublicationId=${a.id}`)).json();
+    assert.equal(warm.revision, a.id);
+    await preview(a.id, warm.url);
     await guest(`${prefix}/sort-stack/card?templatePublicationId=invalid`, 400);
     await guest(`${prefix}/${id}/card`, 404);
     await guest(`${prefix}/${id}/files`, 401);
