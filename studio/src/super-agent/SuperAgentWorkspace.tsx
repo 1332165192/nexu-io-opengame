@@ -5,7 +5,7 @@ import { IconButton } from 'open-design-ui/icon-button';
 import { Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { LOCAL_DIRECT_RUNTIME_ID, PILOT_RUNTIME_ID, type AgentRuntimeInfo } from '../../../shared/agent-runtimes';
 import { hostAppLabel, pickDefaultAgent } from '../../../shared/host-default-agent';
-import { defaultEngineForRuntime, effectiveEngineForRuntime } from './runtimeDefaultEngine';
+import { defaultEngineForRuntime, effectiveEngineForRuntime, preferredCloudModel } from './runtimeDefaultEngine';
 import type { AgentChoice, LocalAgent } from '../../../shared/local-agents';
 import { assetMediaUrl, parseLibraryAssetRef, type LibraryAsset } from '../../../shared/asset-library';
 import { assetRequest } from '../motion/assetClient';
@@ -60,7 +60,7 @@ import { openAgentRuntimesSettings, useAgentRuntimes } from '../motion/useAgentR
 import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
 import { resolveFableAgentSelection, type FableAgentSelectionMatch } from '../motion/model-hubs/fableCollection';
 import { preloadableLazyWithChunkReload } from '../utils/chunkReload';
-import { savedPermissionMode, savePermissionMode, useFollowUpBehavior } from '../utils/superAgentPreferences';
+import { loadLastCloudModel, saveLastCloudModel, savedPermissionMode, savePermissionMode, useFollowUpBehavior } from '../utils/superAgentPreferences';
 import {
   upsertChatSummary,
   useBackgroundTasksPolling,
@@ -693,6 +693,9 @@ export function SuperAgentWorkspace({
     reasoning: 'default',
   });
   const userPickedEngineRef = useRef(false);
+  // The cloud model the user last picked: undefined while loading, null when there is none (OPEND-6233).
+  const [lastCloudModel, setLastCloudModel] = useState<string | null | undefined>(undefined);
+  const lastCloudModelRequestedRef = useRef(false);
   const appliedExternalSelectionIdRef = useRef<number | null>(null);
   useEffect(() => {
     if (!externalSelectionSeed || appliedExternalSelectionIdRef.current === externalSelectionSeed.id) return;
@@ -1086,10 +1089,19 @@ export function SuperAgentWorkspace({
       ?? (!runtimesDir.localDirectAvailable ? online.find(item => item.runnableAgentIds.length > 0) ?? online[0] : undefined);
     if (!preferred) return;
 
+    if (preferred.id === PILOT_RUNTIME_ID && lastCloudModel === undefined) {
+      // Wait for the user's last pick so the picker does not show Pilot's default first (OPEND-6233).
+      if (!lastCloudModelRequestedRef.current) {
+        lastCloudModelRequestedRef.current = true;
+        // A pick made while this loads wins over the stored value.
+        void loadLastCloudModel().then(value => setLastCloudModel(current => (current === undefined ? value : current)));
+      }
+      return;
+    }
     const firstEngine = engineFor(preferred) ?? selection.engine;
-    // The cloud preselects the model Pilot marks as default, so the picker shows a concrete model (OPEND-5964).
+    // The cloud preselects a concrete model: the user's last pick, else the one Pilot marks as default (OPEND-5964).
     const cloudDefault = preferred.id === PILOT_RUNTIME_ID
-      ? preferred.agents.find(agent => agent.id === firstEngine)?.models.find(model => model.default)?.id
+      ? preferredCloudModel(preferred, firstEngine, lastCloudModel)
       : undefined;
     setSelection({
       runtimeId: preferred.id,
@@ -1097,7 +1109,7 @@ export function SuperAgentWorkspace({
       model: cloudDefault ?? 'default',
       reasoning: 'default',
     });
-  }, [runtimesDir, availableRuntimes, activeChat, selection.runtimeId, selection.engine, launchHostAgent, agentDir, agents]);
+  }, [runtimesDir, availableRuntimes, activeChat, selection.runtimeId, selection.engine, launchHostAgent, agentDir, agents, lastCloudModel]);
 
   useEffect(() => {
     if (!active) {
@@ -1467,6 +1479,10 @@ export function SuperAgentWorkspace({
     resetViewerState((activeChat?.artifacts ?? []).filter(item => item.kind === 'game-project').map(item => item.id));
     setActiveChat(null);
     setPermissionMode(savedPermissionMode());
+    // A new cloud conversation starts on the user's last pick, not the model of the conversation just viewed.
+    const pilot = selection.runtimeId === PILOT_RUNTIME_ID ? availableRuntimes.find(item => item.id === PILOT_RUNTIME_ID) : undefined;
+    const cloudModel = pilot ? preferredCloudModel(pilot, selection.engine, lastCloudModel) : undefined;
+    if (cloudModel) setSelection(prev => ({ ...prev, model: cloudModel, reasoning: 'default' }));
     setLoadingChat(false);
     setLoadFailed(false);
     setAttachments([]);
@@ -3234,6 +3250,11 @@ export function SuperAgentWorkspace({
             onRenameChat={title => (activeChat ? handleRename(activeChat.id, title) : undefined)}
             onChangeSelection={next => {
               userPickedEngineRef.current = true;
+              const cloudPick = (next.runtimeId ?? selection.runtimeId) === PILOT_RUNTIME_ID && next.model !== 'default';
+              if (cloudPick && next.model !== lastCloudModel) {
+                setLastCloudModel(next.model);
+                saveLastCloudModel(next.model);
+              }
               setSelection(next);
             }}
             onChangePermissionMode={mode => void handleChangePermissionMode(mode)}

@@ -237,11 +237,11 @@ export async function fetchWorkspaceResources(params: WorkspaceResourceQuery & {
   });
 }
 
-export async function getSuperAgentPreferences() {
+export async function getSuperAgentPreferences(signal?: AbortSignal) {
   if (isKnownCloudGuest()) {
     return { preferences: { ...DEFAULT_SUPER_AGENT_PREFERENCES } };
   }
-  return saRequest<{ preferences: SuperAgentPreferences }>('/preferences');
+  return saRequest<{ preferences: SuperAgentPreferences }>('/preferences', 'GET', undefined, signal);
 }
 
 export async function updateSuperAgentPreferences(patch: Partial<SuperAgentPreferences>) {
