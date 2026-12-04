@@ -4471,6 +4471,8 @@ it('keeps the selected publication and composer remix options through a failed c
   };
   let remixEndpointCalls = 0;
   let remixRequestBody: any = null;
+  let interruptCopy!: () => void;
+  const firstCopy = new Promise<void>(resolve => { interruptCopy = resolve; });
   let retryId: string | undefined;
   let chatRequestId: string | undefined;
   let turnBody: any = null;
@@ -4526,6 +4528,7 @@ it('keeps the selected publication and composer remix options through a failed c
       remixRequestBody = JSON.parse(String(init?.body ?? '{}'));
       if (remixEndpointCalls === 1) {
         retryId = remixRequestBody.requestId;
+        await firstCopy;
         return jsonResponse({ error: 'Copy interrupted' }, 503);
       }
       return jsonResponse({
@@ -4616,7 +4619,14 @@ it('keeps the selected publication and composer remix options through a failed c
   {
     expect(turnBody).toBeNull();
     expect(retryId).toMatch(/^og-first:/);
-    await act(async () => sendBtn.click());
+    await vi.waitFor(() => expect(container.querySelector('.om-sa-user-bubble')?.textContent).toContain('Make a game based on Lantern Hop.'));
+    expect(container.textContent).toContain('Creating game project…');
+    expect(chatRequestId).toBeUndefined();
+    await act(async () => interruptCopy());
+    await flush();
+    expect(container.querySelector('.om-sa-user-bubble')).toBeNull();
+    expect(getComposerEditor().textContent).toBe('Make a game based on Lantern Hop.');
+    await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!.click());
     await flush();
     expect(remixEndpointCalls).toBe(2);
     expect(remixRequestBody.requestId).toBe(retryId);
@@ -9838,11 +9848,19 @@ it('keeps a remix copy playable with staged progress while the Agent edits it', 
     ));
     await flush();
     expect(container.querySelector('.om-sa-game-draft-stage')).toBeNull();
-    expect(container.querySelector(`iframe[title="${copyId}"]`)).not.toBeNull();
+    const frame = container.querySelector<HTMLIFrameElement>(`iframe[title="${copyId}"]`)!;
+    expect(frame).not.toBeNull();
+    expect(container.querySelector('.om-sa-game-edit-progress')).toBeNull();
+    await act(async () => frame.dispatchEvent(new Event('load')));
     const strip = container.querySelector('.om-sa-game-edit-progress');
     expect(strip?.textContent).toContain('Play it now — your changes are on the way');
     const steps = [...container.querySelectorAll('.om-sa-game-edit-progress-steps li')].map(li => li.getAttribute('data-state'));
     expect(steps).toEqual(['done', 'active', 'pending', 'pending']);
+
+    await act(async () => window.dispatchEvent(new MessageEvent('message', {
+      source: frame.contentWindow, origin: 'null', data: { type: 'opengame:startup', state: 'failed' },
+    })));
+    expect(container.querySelector('.om-sa-game-edit-progress')).toBeNull();
 
     // A running turn that edits a different game (or attached no game) leaves this copy without the strip.
     await act(async () => root.render(

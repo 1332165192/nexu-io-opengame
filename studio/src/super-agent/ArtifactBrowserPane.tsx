@@ -450,6 +450,8 @@ function ProjectPreviewCodeView({
   onBackgroundLoadingChange,
   posterUrl,
   awaitingSource = false,
+  onRetry,
+  editStep,
   overlay,
 }: {
   frameKey: string;
@@ -476,6 +478,8 @@ function ProjectPreviewCodeView({
   onBackgroundLoadingChange?: (loading: boolean) => void;
   posterUrl?: string | null;
   awaitingSource?: boolean;
+  onRetry: () => void;
+  editStep?: number;
   overlay?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -753,11 +757,7 @@ function ProjectPreviewCodeView({
             {startupState === 'failed' ? (
               <>
                 <span>{t('This game could not be loaded.')}</span>
-                <Button variant="secondary" onClick={() => {
-                  setStartup(null);
-                  setLoadedFrameIdentity(null);
-                  if (effectiveIframeRef.current) effectiveIframeRef.current.src = previewUrl;
-                }}>{t('Retry')}</Button>
+                <Button variant="secondary" onClick={onRetry}>{t('Retry')}</Button>
               </>
             ) : loadingBrand && posterUrl ? (
               <div className="om-gf-poster-layer">
@@ -787,6 +787,7 @@ function ProjectPreviewCodeView({
             onIframeLoad?.();
           }}
         />
+        {frameLoaded && editStep !== undefined && <GameEditProgressStrip step={editStep} />}
         {overlay}
       </div>
     </div>
@@ -1244,7 +1245,7 @@ function GameProjectArtifactView({
   trialActionRail,
   canRemixFeed,
   feedViewportOverride,
-  onFeedReplay,
+  onReloadPreview,
   onFeedRemix,
   onFeedShare,
   feedShareControl,
@@ -1286,7 +1287,7 @@ function GameProjectArtifactView({
   gameFeed?: GameFeedPaneBridge;
   trialActionRail?: { game: GameCard; feed: GameFeedPaneBridge };
   canRemixFeed?: boolean;
-  onFeedReplay?: () => void;
+  onReloadPreview: () => void;
   onFeedRemix?: () => void;
   onFeedShare?: () => void;
   feedShareControl?: ReactNode;
@@ -1747,7 +1748,7 @@ function GameProjectArtifactView({
         onActivePlayOutcome={handleReportedPlayOutcome}
         onPrevious={feed.onPreviousGame}
         onNext={feed.onNextGame}
-        onReplay={onFeedReplay ?? (() => {})}
+        onReplay={onReloadPreview}
         onRemix={onFeedRemix ? (area => {
           reportGameClick(area === 'game_news' ? 'game_news' : 'game_detail', 'remix_game', game);
           onFeedRemix();
@@ -1936,9 +1937,9 @@ function GameProjectArtifactView({
         }
       } : undefined}
       onBackgroundLoadingChange={onBackgroundLoadingChange}
-      overlay={showEditProgress && !annotateActive && effectiveMode === 'preview' ? (
-        <GameEditProgressStrip step={gameEdit?.step ?? 0} />
-      ) : annotateActive && Boolean(projectId) && effectiveMode === 'preview' ? (
+      onRetry={onReloadPreview}
+      editStep={showEditProgress && !annotateActive ? gameEdit?.step : undefined}
+      overlay={annotateActive && Boolean(projectId) && effectiveMode === 'preview' ? (
         <BrowserAnnotationOverlay
           mode="game-iframe"
           pageUrl={sanitizeGamePreviewPageUrl(previewUrl)}
@@ -5184,7 +5185,7 @@ export function ArtifactBrowserPane({
             buildStartedAt={buildStartedAt}
             onPlayWhileBuilding={onPlayWhileBuilding}
             canRemixFeed={Boolean(toolbarGameAction)}
-            onFeedReplay={() => setReloadKey(k => k + 1)}
+            onReloadPreview={() => setReloadKey(k => k + 1)}
             onFeedRemix={toolbarGameAction ? () => toolbarGameAction(activeArtifact) : undefined}
             feedShareControl={hasTrialActionRail ? sharePopoverCore : undefined}
             onFeedShare={!sharePopoverCore && externalHref && (!cloud || /^https?:\/\//i.test(externalHref)) ? () => {
