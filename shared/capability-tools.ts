@@ -24,14 +24,14 @@ const catalogCursor = { type: 'string', minLength: 36, maxLength: 36, descriptio
 
 export const capabilityDiscoverActions = ['list', 'describe', 'quote', 'providers', 'models'] as const;
 export const capabilityRunActions = ['run'] as const;
-export const jobManageActions = ['list', 'status', 'cancel', 'retry_save', 'resume'] as const;
+export const jobManageActions = ['list', 'status', 'wait_all', 'cancel', 'retry_save', 'resume'] as const;
 export const assetManageActions = ['list', 'get', 'read', 'import', 'update', 'import_to_project', 'brand_kit', 'present_asset', 'browse_models', 'search_models', 'acquire_model'] as const;
 
 export const capabilityDiscoverTool = {
   name: 'openmotion_capability_discover',
   title: 'OpenMotion · Capability Discover',
   description:
-    'Discover the Unified Capability Center shared by Studio GUI and MCP. Call action=list for a compact menu of live atomic and generative capabilities (such as remove-background, image-blend, relight, camera-control, multi-shot, native-audio, text-to-image, text-to-video, music, sound-effects, speech, asr-transcribe, 3d-asset, 3d-world), provider availability, account mediaEntitlement and settingsHandoff; set includeComingSoon=true only when inspecting upcoming capabilities. Call action=describe with capabilityId to read its dynamic options schema, reference count limits, compatible configured models and cost/approval policy before running. Call action=quote with capabilityId (and optional options/parameters/model) to preview spend tier, estimated credits and approval requirements before submitting high-cost work. Call action=providers (with optional provider for its setup guide) or action=models to inspect raw BYOK/Cloud models when no dedicated capability applies. Prefer dedicated atomic capabilities over simulating edits with generic model prompts.',
+    'Discover the Unified Capability Center shared by Studio GUI and MCP. Call action=list for a compact menu of live atomic and generative capabilities (such as remove-background, image-blend, relight, camera-control, multi-shot, native-audio, text-to-image, text-to-video, music, sound-effects, speech, asr-transcribe, 3d-asset, 3d-world), provider availability, account mediaEntitlement and settingsHandoff; set includeComingSoon=true only when inspecting upcoming capabilities. Call action=describe with capabilityId to read its dynamic options schema, reference count limits, compatible configured models (including server-published description, recommendedCapabilities tags and maxInputImages so you can pick a task-specific or newly launched model directly, or omit model to use the fast/stable default fallback) and cost/approval policy before running. Call action=quote with capabilityId (and optional options/parameters/model) to preview spend tier, estimated credits and approval requirements before submitting high-cost work. Call action=providers (with optional provider for its setup guide) or action=models to inspect raw BYOK/Cloud models when no dedicated capability applies. Prefer dedicated atomic capabilities over simulating edits with generic model prompts.',
   inputSchema: {
     ...object(
       {
@@ -102,12 +102,15 @@ export const jobManageTool = {
   name: 'openmotion_job_manage',
   title: 'OpenMotion · Job Manage',
   description:
-    'Unified async job lifecycle manager across Workspace Assets and project media tasks. list returns recent jobs (optionally filtered by projectId or conversationId); status reads one jobId; cancel requests cancellation; retry_save saves retained local outputs (savePending=true) without another model call; resume rechecks an eligible interrupted Cloud or OpenDesign account media task (image, video, audio) without another paid submission.',
+    'Unified async job lifecycle manager across Workspace Assets and project media tasks. list returns recent jobs (optionally filtered by projectId or conversationId); status reads one jobId; wait_all awaits up to 20 jobIds in a single call (waitMs default 120000, max 180000; mode "all" or "any") returning compact { done, completed, failed, pending, jobs }; cancel requests cancellation; retry_save saves retained local outputs (savePending=true) without another model call; resume rechecks an eligible interrupted Cloud or OpenDesign account media task (image, video, audio) without another paid submission.',
   inputSchema: {
     ...object(
       {
         action: { enum: [...jobManageActions] },
         jobId: uuid,
+        jobIds: { type: 'array', minItems: 1, maxItems: 20, items: uuid, description: 'wait_all only: 1–20 generation job UUIDs to await in one call.' },
+        waitMs: { type: 'integer', minimum: 0, maximum: 180000, description: 'wait_all only: maximum wait time in ms (default 120000, max 180000).' },
+        mode: { enum: ['all', 'any'], description: 'wait_all only: "all" (default) waits until every job is terminal; "any" returns once at least one job is terminal.' },
         requestId,
         projectId,
         conversationId: uuid,
@@ -118,6 +121,7 @@ export const jobManageTool = {
     oneOf: Object.entries({
       list: [],
       status: ['jobId'],
+      wait_all: ['jobIds'],
       cancel: ['jobId'],
       retry_save: ['jobId', 'requestId'],
       resume: ['jobId', 'requestId'],
@@ -135,7 +139,7 @@ export const assetManageTool = {
   name: 'openmotion_asset_manage',
   title: 'OpenMotion · Asset Manage',
   description:
-    'browse_models opens the free game asset catalog in a Studio conversation. For browse_models or search_models use dimension=2d for sprites, tiles and UI art or dimension=3d (default) for models. An empty query browses featured assets for that dimension. acquire_model takes the selected downloadable id and conversationId and presents a local preview. For a source-only item or failed download, follow the provider handoff in openmotion://workflow/game/sourcing using the result’s sourceUrl. ' +
+    'browse_models opens the free game asset catalog in a Studio conversation. For browse_models or search_models use dimension=2d for sprites, tiles and UI art or dimension=3d (default) for models (use query="opengame-kits" or prop keywords to find built-in offline semantic white-box GLB kits for vehicles, turrets, towers, weapons, buildings, and mechanisms). An empty query browses featured assets for that dimension. acquire_model takes the selected downloadable id and conversationId, presents a local preview, and for GLB models also registers a publish-safe AssetLibrary mediaUrl (/motion-api/assets/<assetId>/versions/<versionId>/file) plus semanticSlots and movableNodes for built-in kits. For a source-only item or failed download, follow the provider handoff in openmotion://workflow/game/sourcing using the result’s sourceUrl. ' +
     'Manage workspace assets, immutable versions, capability provenance and Brand Kits. present_asset adds a reopenable preview to an explicitly selected Studio conversationId. Supply pinned library assetId and versionId, or a relative path to a supported image, audio, video, model or sprite atlas in that conversation’s workspace. For GLB files, optionally pass an exact embedded animation name. list/get inspect assets, versions, capabilityId/capabilityOptions and parent/reference provenance; read returns bounded image previews, video frames or 16 kHz audio clips for a pinned assetId+versionId, or composites 1–12 pinned image items into one contact sheet PNG (optional maxEdge 128–1024); import copies a real local file (max 500 MB); update renames, trashes/restores or switches currentVersionId while retaining history; import_to_project copies a pinned version into a target project without altering its timeline; brand_kit manages style-only Brand Kits.',
   inputSchema: {
     ...object(
@@ -163,7 +167,7 @@ export const assetManageTool = {
         sort: { enum: ['newest', 'oldest', 'name'] },
         offset: { type: 'integer', minimum: 0 },
         limit: { type: 'integer', minimum: 1, maximum: 100 },
-        timestamps: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'number', minimum: 0 } },
+        timestamps: { type: 'array', minItems: 1, maxItems: 64, items: { type: 'number', minimum: 0 } },
         start: { type: 'number', minimum: 0 },
         duration: { type: 'number', minimum: 0.1, maximum: 15 },
         changes: object({ name: { type: 'string', minLength: 1, maxLength: 200 }, trashed: { type: 'boolean' }, currentVersionId: uuid }),

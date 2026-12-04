@@ -1,46 +1,37 @@
 > See [source and execution notes](../PROVENANCE.md).
 
-# Playable Ads — Cohesive OpenMotion Recipe
+# Playable Ads — OpenMotion Recipe
 
-**Scope:** Apply **only** when the user explicitly requests a **30–60 s buy-side playable ad creative** (instant-play interactive ad slice with no save storage and an App Store CTA) — **never** triggered solely by neutral UI composer metadata (`Format: playable ad. UI composer metadata (non-binding)`) or for full commercial/ad-monetized mini-games with persistent saves or in-game rewarded-ad slots. Self-contained: do **not** bulk-read other reference sections unless explicitly needed. **Format overrides:** when active, this recipe's *no title screen / first-frame play* and *deterministic `logic.js` + `simulate`* rules override the general `#start` and real-time `logic.js` defaults in `start`.
+**Scope:** Explicit **30–60 s buy-side playable ad** requests only (instant-play slice, no save storage, App Store CTA) — **never** from `non-binding` UI metadata alone or commercial mini-games. Self-contained (no bulk sibling reads). **Overrides:** *first-frame play (no title screen)* + *deterministic `logic.js` + `simulate`*.
 
-A playable ad is a 30–60 s portrait interactive slice built around three goals: **first touch already plays**, **early win → near-fail tension → twist finale**, and **clear CTA end card**.
+Goals: **first touch plays**, **early win → near-fail tension → twist finale**, **clear CTA end card**.
 
-## 1. Non-Negotiable Playable-Ad Rules
+## 1. Non-Negotiable Rules
 
-1. **Single-player portrait (`390×844` / `720×1280`) & responsive cover framing:** Scale to any container via `u = min(containerW / 390, containerH / 844)` (letterbox with scene color, never black bars; `overflow: hidden`, zero horizontal overflow at `390×844`). Keep both top `56×56 px` corners empty for ad-network close buttons (`#mute` sits inset ≥ 64 px or in the bottom dock). `openmotion_game_capture_cover` and `openmotion_game_playtest` capture portrait games natively at **`720×1280` (9:16)** matching `orientation: "portrait"`; still let `#game` / `<canvas>` fill any wider desktop preview viewport with a themed full-bleed backdrop behind the centered 9:16 playfield (never put `aspect-ratio` or narrow `max-width` on `<canvas>`, and never point `update_meta.cover` to `assets/playtests/...`).
-2. **Standard local OpenMotion runtime (zero third-party CDNs):** Keep modular `index.html`, `logic.js`, `client.js`, `style.css` so `validate`, `simulate`, `playtest`, `web_publish`, and `exportZip` work cleanly. Embed generated media via whole literal `/motion-api/assets/<assetId>/versions/<versionId>/media` URLs (pass straight to loaders — never guard with `startsWith('/')`, and load canvas sprites with offscreen `new Image()` rather than hidden DOM `<img>` nodes inside `[hidden]` overlays). Only collapse into a single inlined HTML file without fetches when the user explicitly requests external ad-network packaging (Section 6).
-3. **No storage, dialogs, or redirects:** No `localStorage`, `sessionStorage`, cookies, `alert`/`confirm`/`prompt`, `location.href`, or `location.reload()`. Replay is a clean in-memory reset.
-4. **No title screen — first frame plays:** Draw the live playfield, player object, goal, and animated tutorial hand (`#hand`) pointing at the exact first-move target with one 2–5 word cue. First touch anywhere starts play (never punishes), hides the hand, and unlocks Web Audio. Re-show the hand after `config.hintDelay` s idle (default 3 s).
-5. **Single `config` block & localization (`logic.js`):** Put all marketer tunables (`difficulty`, `lang`, `startLevel`, `hintDelay`, `maxSeconds`, `lives`, `levels`, `palette`, `cta`, `store`, `strings` for `en`, `zh-CN`, `es`) in one top-level `export const config` object with URL overrides (`?diff=`, `?lang=`, `?cta=`, `?ios=`, `?android=`, `?level=`).
-6. **Deterministic `logic.js` (`pilot`, `referenceRoute`, `summarize`):** Expose 6 exports + `pilot`/`referenceRoute`/`summarize` (including per-level `maxDanger` 0–1). In `openmotion_game_simulate`, `reference` wins all levels (L1 `maxDanger <= 0.35`, mid near-fail `0.6–0.9`, twist `0.5–0.9`) and `idle` loses terminally (`over: true`) before `config.maxSeconds`.
-7. **Audio & looping BGM (first-touch unlocked):** Silent before first touch; on first input start both responsive SFX and a looping background music bed (generated track via literal `/motion-api/assets/...` following `start` multimodal onboarding, falling back to a quiet synthesized 8–16 bar Web Audio loop on a dedicated `musicBus` only when the user explicitly declined generation or requested pure-code output). `#mute` toggles both SFX and BGM; Replay never stacks duplicate BGM loops; pause **both audio AND the game loop / level countdown timer** on container hide, page hide, or blur.
+1. **Portrait (`390×844`/`720×1280`):** Scale `u=min(containerW/390,containerH/844)` (themed letterbox, no black bars, `overflow:hidden`, 0 horizontal overflow at `390×844`). Keep top `56×56 px` clear (`#mute` inset ≥64 px or bottom dock). Capture `720×1280`; `<canvas>` fills desktop behind centered 9:16 playfield (no `aspect-ratio`/narrow `max-width`; never `update_meta.cover="assets/playtests/..."`).
+2. **Modular local runtime (no CDNs):** Keep `index.html`, `logic.js`, `client.js`, `style.css`. Use literal `/motion-api/assets/<assetId>/versions/<versionId>/media` URLs (no `startsWith('/')` guards; offscreen `new Image()`). Package via Sec 6 only when requested.
+3. **No storage/dialogs/redirects:** Zero `localStorage`/`sessionStorage`/cookies/`alert`/`confirm`/`prompt`/`location.href`/`reload()`. Replay resets in memory.
+4. **First frame plays:** Live playfield + animated `#hand` cue (2–5 words). First touch starts play, hides `#hand`, unlocks audio; re-show after `config.hintDelay` s idle (3 s).
+5. **Master `config` & i18n (`logic.js`):** Put `difficulty`/`lang`/`startLevel`/`hintDelay`/`maxSeconds`/`lives`/`levels`/`palette`/`cta`/`store`/`strings` (`en`/`zh-CN`/`es`) in `export const config` via `./kits/PlayableShell.js` (`window.__OM_PLAYABLE_CONFIG__` + `?diff/lang/cta/ios/android/level`). No floating tuning panel.
+6. **Deterministic `logic.js`:** 6 exports + `pilot`/`referenceRoute`/`summarize` (`maxDanger` 0–1). `reference` wins all (L1 `<=0.35`, mid `0.6–0.9`, twist `0.5–0.9`); `idle` loses (`over:true`) before `maxSeconds`.
+7. **Audio & looping BGM (first-touch unlocked, anti-clipping):** Silent pre-touch; first input starts SFX + looping background music bed (literal `/motion-api/assets/...`; `./kits/SafeAudioKit.js` synthesized 8–16 bar loop on compressor `musicBus` only if `paidGenerationPolicy="forbid"`, declined, or pure-code). `#mute` toggles both; Replay never stacks loops; pause audio + loop + timer on hide/blur.
+8. **Defaults & kits:** Never ask upfront for network/lang/difficulty/trailer. Reuse `./kits/PlayableShell.js`, `./kits/SafeAudioKit.js`, `./kits/OneHandInput.js`.
 
-## 2. Level Arc & Visual Polish
+## 2. Level Arc, Art & End Cards
 
-- **3–8 short progressive levels (typically 3–5 levels, 30–60 s total):**
-  - **L1 (obvious win, 6–12 s):** Teaches core verb immediately; first input scores.
-  - **L2/L3 (near-fail pressure):** Same verb, faster/denser; lose resource (≥ 3 units so mistakes are recoverable) visibly dips low.
-  - **Final Twist:** Adds one unmistakable new rule/obstacle (not just bigger numbers).
-  - Between levels: brief 0.8–1.2 s auto-clear burst (`phase: 'clear'`), no menu buttons.
-- **Rich mobile-ad art & visual polish (never look rough or flat):**
-  - Default pack (unless brief asks for minimalist/text-only/pure-code styling): generate **1 illustrated multi-layer scene/world backdrop + 1–2 expressive full-body hero/character & focal prop sprites** (transparent/cutout, sharing one vibrant casual mobile-ad art style) + **1 upbeat looping BGM + 1 crisp action/reward SFX** in one parallel burst — **never substitute flat unstyled primitives or disembodied placeholder icons for the hero character**.
-  - Render tactile interactive props with unmistakable affordances (layered highlights, drop shadows, animated collectibles/hazards, expressive hero idle/react/celebration poses, celebratory bursts), distinct hues (≥ 60° apart) for player, reward, and hazard, touch targets ≥ 48 px with 1.3× hit padding, tabular-num HUD in top band (`y: 0–96`), playfield (`96–760`), persistent CTA dock (`760–844`).
-  - Fix all functional/load defects first; once playable with 0 errors, inspect `contactSheetPath` critically (`intro`, `play`, `win_end`, `fail_end`) and run **at most 1 focused visual polish pass** if art integration, contrast, or framing looks rough before capturing cover.
-- **End cards (both win & fail reachable):** Open automatically 0.8–2 s after outcome over dimmed final frame; encouraging fail copy (≤ 16 chars title, 1 concrete tip — never "Game over"); largest primary CTA button (`id="cta-end" data-cta`, 0.6 s tap guard) + secondary **Play again** button (never calls `openStore()`). CTA must fire **only** on explicit player tap (never auto-redirect).
+- **3–5 levels (30–60 s):** L1 (6–12 s win) -> L2/L3 (near-fail; >=3 units dip) -> Final Twist (new rule). Auto-clear `0.8–1.2 s` (`phase:'clear'`).
+- **Art pack** (unless pure-code/`paidGenerationPolicy="forbid"`): 1 backdrop + 1–2 hero/prop sprites + 1 BGM + 1 SFX (`wait_all`). Hues >=60 deg, targets >=48 px (1.3x pad), bands: HUD `0-96`, play `96-760`, CTA `760-844`. Polish <=1 pass.
+- **End cards (win & fail):** Open `0.8–2 s` over dimmed frame; encouraging fail title (<=16 chars + tip, no "Game over"); primary CTA (`id="cta-end" data-cta`, 0.6 s guard, explicit tap only) + **Play again** (never `openStore()`).
 
-## 3. Store CTA Hook & Container Lifecycle (Copy-Paste Ready)
+## 3. Store CTA Hook & Container Lifecycle
 
-Never define or stub `window.mraid`, `FbPlayableAd`, `ExitApi`, `openAppStore`, or `install` — detect at tap time:
+Never stub `window.mraid`/`FbPlayableAd`/`ExitApi`/`openAppStore`/`install` — detect at tap time:
 
 ```js
 let lastCta = -1e9;
 const adEvents = (window.__adEvents = []);
 function track(name, data = {}) { adEvents.push({ name, t: +(performance.now() / 1000).toFixed(2), ...data }); }
-function storeUrl() {
-  const s = L.config.store, android = /android/i.test(navigator.userAgent || '');
-  return (android ? s.android : s.ios) || s.ios || s.android || '';
-}
+function storeUrl() { const s = L.config.store; return (/android/i.test(navigator.userAgent || '') ? s.android : s.ios) || s.ios || s.android || ''; }
 function openStore(source) {
   const now = performance.now(); if (now - lastCta < 300) return; lastCta = now;
   track('cta_click', { source }); sfx('cta');
@@ -53,38 +44,26 @@ function openStore(source) {
     if (typeof window.install === 'function') return window.install();
   } catch (e) { console.warn('cta', e); }
   try { if (window.parent !== window) window.parent.postMessage({ type: 'openmotion:cta', url }, '*'); } catch {}
-  if (url) window.open(url, '_blank', 'noopener'); // strip window.open only when packaging for external ad networks
+  if (url) window.open(url, '_blank', 'noopener'); // strip for ad networks
 }
 const pauseReasons = new Set();
 function setPaused(reason, on) {
   on ? pauseReasons.add(reason) : pauseReasons.delete(reason);
   const paused = pauseReasons.size > 0;
-  setAudioPaused(paused); // suspend Web Audio / BGM
-  if (!paused) lastFrameTs = performance.now(); // freeze loop & level timer while hidden — never advance wall clock!
+  setAudioPaused(paused);
+  if (!paused) lastFrameTs = performance.now();
 }
 function whenAdVisible(start) {
-  const m = window.mraid;
-  if (!m) return start();
-  let started = false;
-  let mraidReady = m.getState() !== 'loading';
-  let mraidViewable = Boolean(m.isViewable?.());
-  let viewableChanged = false;
-  const syncContainer = () => {
+  const m = window.mraid; if (!m) return start();
+  let started = false, mraidReady = m.getState() !== 'loading', mraidViewable = Boolean(m.isViewable?.()), viewableChanged = false;
+  const sync = () => {
     const active = mraidReady && mraidViewable;
-    setPaused('container', !active); // dual-gate: viewableChange(true) before ready must stay paused!
+    setPaused('container', !active);
     if (active && !started) { started = true; start(); }
   };
-  m.addEventListener('ready', () => {
-    mraidReady = true;
-    if (!viewableChanged && typeof m.isViewable === 'function') mraidViewable = Boolean(m.isViewable());
-    syncContainer();
-  });
-  m.addEventListener('viewableChange', on => {
-    viewableChanged = true;
-    mraidViewable = Boolean(on);
-    syncContainer();
-  });
-  syncContainer();
+  m.addEventListener('ready', () => { mraidReady = true; if (!viewableChanged && typeof m.isViewable === 'function') mraidViewable = Boolean(m.isViewable()); sync(); });
+  m.addEventListener('viewableChange', on => { viewableChanged = true; mraidViewable = Boolean(on); sync(); });
+  sync();
 }
 if (document.hidden) setPaused('page', true);
 document.addEventListener('visibilitychange', () => setPaused('page', document.hidden));
@@ -92,83 +71,50 @@ window.addEventListener('blur', () => setPaused('blur', true));
 window.addEventListener('focus', () => setPaused('blur', false));
 ```
 
-Track `first_input`, `level_start`, `level_clear`, `win`, `loss`, `end_card`, `replay`, `cta_click`, `mute`; invoke `window.gameReady?.()` once the first interactive frame renders, `window.gameEnd?.()` when the end card opens, and `window.gameRetry?.()` on replay. Skip loop simulation, level timer, and player input (`if (pauseReasons.size > 0) return;`) whenever paused. Expose `{ selfId: 'player-1', players: { 'player-1': { connected: true, x, y, z: 0 } }, phase, result, paused: pauseReasons.size > 0, ad: { events: adEvents.slice(-40), endCard: endShown }, audio }` in `window.__omGame.getState()`.
+Track `first_input`/`level_start`/`level_clear`/`win`/`loss`/`end_card`/`replay`/`cta_click`/`mute`; call `window.gameReady?.()` (first frame), `window.gameEnd?.()` (end card), `window.gameRetry?.()` (replay). Skip loop simulation, level timer, and player input (`if (pauseReasons.size > 0) return;`) when paused. Expose `{ selfId:'player-1', players:{'player-1':{connected:true,x,y,z:0}}, phase, result, paused:pauseReasons.size>0, ad:{events:adEvents.slice(-40),endCard:endShown}, audio }` in `window.__omGame.getState()`.
 
-## 4. Common Genre Archetypes & Acceptance Guards
+## 4. Genre Archetypes (`reference` wins, `idle` loses)
 
-Pick the closest preset for the brief's verb (use `movementThreshold: 0` in `playtest` for stationary tap/draw puzzles; every preset must satisfy `reference` wins + `idle` loses terminally):
+`movementThreshold: 0` in `playtest` for stationary tap/draw puzzles.
 
-| Genre | Input | Must-Have Mechanics & Acceptance Guard |
+| Genre | Input | Mechanics & Guard |
 |---|---|---|
-| **Racing** | Hold to drive, drag to steer | 2–3 rubber-banding rivals, `3rd -> 1st` rank readout, 1 s hazard telegraph, boost pad; releasing hold slows car |
-| **Runner (math gates)** | Drag sideways | Every pair has 1 good (`+5`/`×2`) & 1 bad (`-3`/`÷2`) gate, popup on every number change, boss beatable only on good route |
-| **Party / Gear race** | Drag into 1 of 3 gates | Preview next zone (`UP NEXT: ice`) before gate row, wrong gear costs visible places, 3–5 zones |
-| **Swim / Tube race** | Relative drag steering | Always-passable winding course, boost orbs on ideal line, stun < 1 s, late neck-and-neck duel |
-| **Swirl / Tower stack** | Drag cone/base | Fast sway increases lean (slow recovers), height goal line, wobble warning before topple, miss limit ends idle |
-| **Crowd battle** | Hold to fire, drag launcher | Separate logical counts from capped drawn units, `×2`/`×3` clone gates, boss HP bar, nothing moves before first touch |
-| **Hero defense** | Floating joystick | Auto-fire only in range, pickups visible 2 s ahead, weapon pickup changes fire pattern immediately, idle loses base |
-| **Idle tycoon** | Floating joystick | Flying items on every transfer (never silent counter bumps), first upgrade affordable from starting pile, helper doubles rate |
-| **Draw / Rescue** | Drag stroke to shield/bridge | Clear physics cause-and-effect, ink budget, guaranteed solvable layout, wrong/idle draw lets hazard reach target |
-| **Drop / Match / Merge** | Swipe or tap-tap swap | Payloads drop only when tiles below clear, reactive receiver meter, move budget, solver-verified solvable layouts |
-| **Tower climb** | Tap floor target | Readable power numbers on hero & enemies, stronger target tinted + warns, 1 wrong fight costs 1 life (not whole run) |
-| **Pull the pin** | Tap pin (`>= 1.3×` hit area) | Capped custom particle physics, 1 clear correct pin order per level, wrong first pin visibly ruins/fails that level, filling goal meter |
-| **Jam sort** | Tap vehicle/boat | Solver-verified solvable board, blocked move bonks back, dock shows free slots, dock choke in L2/L3, wrong order fills dock |
-| **Eat & grow** | Drag / floating joystick | Clear size tiers/labels, camera pulls back as player grows, off-screen prey respawns, bigger predators telegraph lunge |
-| **Card battle** | Drag card onto battlefield | 4 playable cards + next preview, recharging energy bar, glowing deploy zone while dragging, leader HP bars |
-| **Shooter / Adventure** | Drag aim + tap/hold, or joystick | Shooter: line HP + hit flash/knockback/boss weak points; Adventure: keys unlock doors, telegraphed traps, slower guardian |
+| **Racing/Party/Swim** | Hold/drag | Rubber-band rivals, rank/zone cue, telegraph, wrong gear slows |
+| **Runner/Crowd** | Drag/hold | `+5`/`×2` vs `-3`/`÷2` gates, popups, capped units, boss HP |
+| **Stack/Pull pin** | Drag/tap (`≥1.3×`) | Sway + miss limit OR pin order + wrong pin fails + goal meter |
+| **Defense/Grow/Shoot** | Joystick/drag | Auto-fire/size tiers + pullback, telegraphed bosses, idle loses |
+| **Tycoon/Card** | Joystick/drag | Flying items + upgrade OR 4 cards + energy + deploy glow |
+| **Draw/Match/Jam** | Stroke/swipe/tap | Solver-verified layout, ink/move/dock/life limit fails idle |
 
-## 5. Single-Pass Verification (Fast & Thorough)
+## 5. Verification
 
-1. `openmotion_game_validate` (zero external URLs, valid ESM, zero cloud-publish portability warnings) plus an explicit source audit over `index.html` and `client.js` confirming zero `localStorage`, `sessionStorage`, `document.cookie`, `alert`/`confirm`/`prompt`, or `location.href`/`location.reload()` calls.
-2. `openmotion_game_simulate`: `scripts:"reference"` reaches terminal win across all levels; `scripts:"idle"` reaches terminal loss (`over: true`) before `config.maxSeconds`.
-3. **1 consolidated `openmotion_game_playtest`** (pass `movementThreshold: 0` for non-avatar puzzles) verifying in ONE run: first-frame hand tutorial visible (`label:"intro"`), **real mouse/touch click or drag within 1 s starts play and advances Level 1 cleanly via real input** (`label:"play"`), real-input or logic-backed progression reaches win end card + `#cta-end` click logging `cta_click` (`label:"win_end"`), fail end card + Play again reset without `cta_click` (`label:"fail_end"`), `mobileHorizontalOverflow` passes at `390×844`, and `runSelfTests()` verifies localization (`en`/`zh-CN`/`es` keys complete), `setPaused` freezes timer/audio, mute/BGM non-stacking, and zero console errors.
-4. `openmotion_game_capture_cover` (captures a native `720×1280` 9:16 `assets/cover.png` for `orientation: "portrait"` — never point `update_meta.cover` to `assets/playtests/...`), `openmotion_game_update_meta`, `set_status("ready")`, `present_artifact`.
+1. `validate`: 0 external URLs, valid ESM, 0 storage/dialog/redirect, byte cap.
+2. `simulate`: `reference` wins; `idle` loses (`over:true`) before `maxSeconds`.
+3. **1 `playtest`** (`containerAudit`/`audioAudit`/`personaAudit`): `intro`/`play`/`win_end`/`fail_end`, 0 overflow at `390×844`, MRAID dual-gate, clip-free audio, 4 personas, `runSelfTests()`.
+4. `capture_cover` (`720×1280`), `update_meta`, `set_status("ready")`, `present`.
+5. *Optional trailer:* `opendesign_studio_action(studio="game", action="trailer", params={ subAction:"start", mode:"playable_fail_close" })`.
 
-## 6. External Ad-Network Packaging (Only If Explicitly Requested)
+## 6. Multi-Channel Export (Only If Requested)
 
-| Network | Format | Cap | CTA | Key Rule |
-|---|---|---|---|---|
-| AppLovin / Unity / Liftoff / MRAID | Single HTML | 5 MB | `mraid.open(url)` | AppLovin/MRAID/Liftoff inject `mraid.js` first; Unity injects it via container; Liftoff waits for ready+viewable |
-| Meta | Single HTML (`<= 2 MB`) / Zip (`2–5 MB`) | 2 MB HTML / 5 MB zip | `FbPlayableAd.onCTAClick()` | Auto-switches to compressed zip above 2 MB; no `mraid.js`; upload lead-in video separately |
-| Moloco | Single HTML (data URIs) | 5 MB | `FbPlayableAd.onCTAClick()` | No `mraid.js`, `XMLHttpRequest`, or JS redirects |
-| Google App Campaigns | Zip (`index.html`) | 5 MB | `ExitApi.exit()` | `exitapi.js` + `<meta name="ad.orientation" content="portrait\|landscape">` |
-| TikTok / Pangle | Zip + `config.json` | 5 MB | `window.openAppStore()` | Official `playable-sdk.js` + `config.json` orientation (`0` auto / `1` portrait / `2` landscape); no `mraid.js` |
-| Mintegral | Single HTML (or `<Name>.zip` for Playturbo) | 5 MB | `window.install()` | No `mraid.js`; wire `gameStart`/`gameClose` + `gameReady()`/`gameEnd()`/`gameRetry()`; Playturbo requires `[A-Za-z0-9_]+` matching ZIP & HTML basename |
+| Network (`network`) | Format / Cap | CTA & Key Rule |
+|---|---|---|
+| `applovin`/`unity`/`liftoff`/`mraid` | Single HTML (5 MB) | `mraid.open(url)`; AppLovin/Liftoff/MRAID inject `mraid.js` first, Unity via container; Liftoff dual-gate; no `window.open` |
+| `meta`/`moloco` | Meta: HTML ≤2 MB/Zip 2–5 MB; Moloco: HTML (5 MB) | `FbPlayableAd.onCTAClick()`; no `mraid.js`/`XMLHttpRequest`/redirects; Meta auto-zips >2 MB |
+| `google` | Zip (`index.html`, 5 MB) | `ExitApi.exit()` + `exitapi.js` + `<meta name="ad.orientation">` |
+| `tiktok`/`douyin_playable` | Zip + `config.json` (5/3 MB) | `openAppStore()`/`playableSDK.openAppStore()`; `https://sf16-muse-va.ibytedtos.com/obj/union-fe-nc-i18n/playable/sdk/playable-sdk.js` + `config.json` (`{"playable_orientation":1,"playable_languages":["zh","en"]}`, `2` landscape); no `mraid.js` |
+| `tencent_playable` | Zip (`index.html`, 3 MB) | `TencentGDT.NATIVE.doClick()`; ASCII filenames, no cross-origin/MRAID |
+| `mintegral` | HTML or `<Name>.zip` (5 MB) | `window.install()`; no `mraid.js`; `gameStart`/`gameClose` + `gameReady()`/`gameEnd()`/`gameRetry()`; Playturbo: `<Name>.zip` wrapping `<Name>.html` with identical `[A-Za-z0-9_]+` basename |
 
-When the user explicitly requests external ad-network single-file/zip delivery (do **not** do this on standard Studio builds):
-1. **Materialize & classic-bundle via HTTP `GET` on `/export?bundle=classic`:** Fetch `/motion-api/games/:id/export?bundle=classic` using HTTP **`GET`** exclusively (never `HEAD` / `curl --head`) so `_shared-assets/` AI sprites/BGM are materialized and ES modules + `<script type="importmap">` are compiled into classic IIFE `<script>` tags (never leave `<script type="module">` or `<script type="importmap">`, which ad webviews reject). Inline or map all remaining local/dynamic assets (zero `http(s)://` besides approved network SDKs, zero `XMLHttpRequest`, zero `localStorage` warnings) and strip `window.open` fallbacks.
-2. **Mintegral / Playturbo live contract (`gameStart` / `gameClose` / `gameReady` / `gameEnd` / `gameRetry` + `install` & ZIP naming):**
-   - For Mintegral / Playturbo review (`https://www.playturbo.com/review`, zero login, zero business docs), **always deliver a `.zip` (`≤ 5 MB`)** even when the core creative is a single self-contained HTML — wrap `<Name>.html` directly inside `<Name>.zip`.
-   - **Strict ASCII identifier naming:** ZIP basename, optional assets folder, and main HTML basename MUST match **identically** and use ONLY `[A-Za-z0-9_]+` (letters, digits, underscores — e.g. `Star_Dash_AI_Demo.zip` containing `Star_Dash_AI_Demo.html`, openable directly offline).
-   ```js
-   // Define host-invoked Mintegral / Playturbo callbacks:
-   window.gameStart = () => { setPaused('mintegral', false); };
-   window.gameClose = () => { setPaused('mintegral', true); };
-   // Fire once after first interactive frame renders:
-   if (typeof window.gameReady === 'function') window.gameReady();
-   // Fire when win/loss end card opens:
-   if (typeof window.gameEnd === 'function') window.gameEnd();
-   // Fire inside Play-again reset before restarting level 1:
-   if (typeof window.gameRetry === 'function') window.gameRetry();
-   ```
-3. **TikTok / Pangle SDK & `config.json` pattern:**
-   Include `<script type="text/javascript" src="https://sf16-muse-va.ibytedtos.com/obj/union-fe-nc-i18n/playable/sdk/playable-sdk.js"></script>` in `index.html` (no `mraid.js`), route CTA taps to `window.openAppStore?.()` (or `window.playableSDK?.openAppStore?.()`), and include `config.json` (`{"playable_orientation":1,"playable_languages":["zh","en"]}`, using `2` for landscape).
-4. **Offline & compliance verification:** Confirm zero `http(s)://` fetches (apart from `exitapi.js` on Google or `playable-sdk.js` on TikTok), zero unresolved `/motion-api/` URLs, zero `localStorage` crashes, CTA fires only on explicit user tap, verify target network's cap (auto-zipping Meta between 2–5 MB), and report final byte size.
+- **Export:** `opendesign_studio_action(studio="game", action="export", projectId, params={ format:"playable", network, ios, android, lang, difficulty, ctaText })` OR HTTP **`GET`** `/motion-api/games/:id/export?bundle=classic` (never `HEAD`/`curl --head`) to materialize `_shared-assets/` & compile ESM+`importmap` to classic IIFE scripts. Verify 0 external `http(s)://` (except approved SDKs), 0 `/motion-api/`, 0 `localStorage` crashes, explicit-tap CTA, exact bytes vs cap.
 
-## 7. Studio Ad-Network Handoff & Visible Portal Upload
+## 7. Studio Handoff & Portal Upload
 
-When the Studio publish panel wakes you up after the user picks an ad network (or when the user asks you directly to package and upload a playable creative):
-
-1. **Auto-default blank store URLs (NEVER stall waiting for links):** Check whether an iOS App Store or Google Play URL was passed. If both inputs are empty, **immediately** default to a clean placeholder preview URL (e.g. `https://apps.apple.com/app/id000000000`) and proceed directly into packaging + Mode A zero-login preview validation; mention in one short line that real store links can be swapped in before paid ad campaigns go live.
-2. **Zero-waste hook wiring & classic HTTP `GET` export:** Do **not** waste minutes running redundant web searches on ad specs or running `sed`/`rg` against `publish-portal.mjs` — all 9 ad-network rules and portal commands live right here. Inspect the game files (`openmotion_game_get` / `openmotion_game_read_file`), auto-wire missing network hooks (`window.gameStart`/`window.gameClose` + `gameReady`/`gameEnd`/`gameRetry` + `window.install()` on Mintegral; lowercase `playable-sdk.js` + `config.json` + `window.openAppStore?.()` on TikTok; `mraid.js` ordering and `mraidReady && mraidViewable` gating on MRAID networks; `ExitApi.exit()` + `exitapi.js` on Google; `FbPlayableAd.onCTAClick()` without `XMLHttpRequest` on Moloco; no `mraid.js` on Unity/Meta/TikTok/Mintegral/Moloco/Google), then fetch `/motion-api/games/:id/export?bundle=classic` via HTTP **`GET`** (never `HEAD`) to build a compliant local creative matching format, naming (`[A-Za-z0-9_]+` matching `<Name>.zip` + `<Name>.html` for Mintegral Playturbo), and byte cap.
-3. **Build-First, Plain-Language Two-Mode Portal Rule (Zero-Login Official Validator vs B2B Ad-Buying Console):**
-   **NEVER pause upfront before building the playable creative to ask `"你有广告主账号吗？"`** — always build and locally verify the compliant playable HTML/ZIP FIRST, deliver it cleanly, and explain in **one plain sentence** that Playable Ads are ad-campaign creatives (not a consumer game store): B2B ad-buying consoles (`adv.mintegral.com`, `dash.applovin.com`, `ads.google.com`, `ads.tiktok.com`, `cloud.unity.com`, `portal.moloco.cloud`, `accelerate.liftoff.io`) require active enterprise advertiser accounts — for instance, **Mintegral (`adv.mintegral.com/cn/signup`) requires corporate qualification documents and approval**, and **Moloco (`moloco.com/contact-us`) requires a sales onboarding request taking days rather than instant self-serve login**. **NEVER** funnel a user who only wants to test/verify a playable build into a corporate signup form or imply that submitting a sales contact form grants instant login!
-   - **Mode A (Default when testing/verifying or when the user has no advertiser account):** Launch the official free zero-login playable validator via `skills/openmotion-game/scripts/publish-portal.mjs` in a visible Chrome window (and for networks like Moloco/Liftoff that have no public web validator, verify offline in Chromium + offer instant online cross-validation on Playturbo / AppLovin Preview if desired):
-     - **Mintegral / Playturbo:** `node skills/openmotion-game/scripts/publish-portal.mjs open mintegral-preview` (`https://www.playturbo.com/review` — zero login, zero company license; upload `<Name>.zip` (`≤ 5 MB`, `[A-Za-z0-9_]+` identical ZIP & HTML basename). To pass Playturbo's **`HTML requirements`** check on the first try, use a plain `<html>` opening tag (set `document.documentElement.lang` in JS if needed) and include `<meta name="viewport" content="width=device-width,user-scalable=no,initial-scale=1.0, minimum-scale=1.0,maximum-scale=1.0"/>`. After upload, play through to completion + tap the CTA button inside the preview frame — or invite the user to do so — so **`Game End Call method`** and **`CTA Call method`** flip from `Undetected` to **`Done`**, turning all 10 official checks to **`Test Success`**! Note: an optional `action.json` buried-point manifest is only for live paid campaigns and is not required to pass Playturbo's 10/10 `Test Success` check).
-     - **AppLovin:** `node skills/openmotion-game/scripts/publish-portal.mjs open applovin-preview` (`https://p.applov.in/playablePreview?create=1` — note `?create=1` is required so the HTML upload form appears; upload the single HTML, verify orientation, and confirm CTA tap triggers **`"You have successfully clicked"`** in the web simulator; optionally scan the generated QR code with the free official **AppLovin Playable Preview** mobile app on iOS/Android).
-     - **Google Ads:** `node skills/openmotion-game/scripts/publish-portal.mjs open google-ads-preview` (`https://h5validator.appspot.com/adwords/asset` — upload the ZIP and verify zero asset/spec errors, valid `ExitApi.exit()`, and `<meta name="ad.size">` / `<meta name="ad.orientation">`).
-     - **Meta:** `https://developers.facebook.com/tools/playable-preview/` (personal Facebook login works; no business license needed for creative preview).
-     - **TikTok / Pangle:** no standalone public web validator — validate the `.zip` (`index.html` + `config.json`) inside **TikTok Ads Manager → Smart+ App Promotion → Playable Preview Tool**.
-     - **Unity Ads:** validate the single-file HTML (`≤ 5 MB`) via the Unity User Acquisition Dashboard QR code using the free official **Ad Testing for Unity Ads** mobile app (iOS/Android).
-   - **Mode B (Production ad-campaign upload):** ONLY open a B2B ad console (`open mintegral`, `open applovin`, `open google-ads`, `open unity`, `open meta`, `open tiktok`, `open moloco`, `open liftoff`, or `open mraid <consoleUrl>`) **after confirming the user already holds an active advertiser account** on that network.
-   - **Visible Chrome flow & safety guardrails (`~/.openmotion/publish-profiles/<portal>`):** run `open <portal>` → if `needsLogin` or `hasCaptcha` is true (inspect any `authHint` suggesting a zero-login `-preview` alternative first), pause so the user signs in or solves verification in Chrome, then run `wait-login <portal>` → `inspect <portal>` → `fill` creative fields and `upload <portal> --file "<localPackagePath>"` → confirm the uploaded preview renders. Never ask for or fill passwords, SMS codes, or cookies; never automate CAPTCHAs; and **always stop before clicking final launch, publish, submit, agreement, payment, or deletion controls** (`SAFETY_STOP_FINAL_SUBMIT`) so the user inspects the preview and confirms launch personally.
+1. **Defaults & zero waste:** Blank iOS/Android URLs -> `https://apps.apple.com/app/id000000000` (never stall; swap real links pre-launch). Skip redundant web searches or `sed`/`rg` on `publish-portal.mjs`; wire hooks + HTTP `GET` `/export?bundle=classic` or `action="export"`.
+2. **Build-first Two-Mode Rule:** **NEVER ask `"你有广告主账号吗？"` upfront** — build & verify first, then note in one sentence that B2B ad consoles require enterprise accounts (Mintegral `adv.mintegral.com/cn/signup` needs corporate docs; Moloco `portal.moloco.cloud`/`moloco.com/contact-us` needs multi-day sales onboarding, not instant login). Never funnel testers into corporate signup.
+   - **Mode A (`node skills/openmotion-game/scripts/publish-portal.mjs`, default zero-login validators):**
+     - **Mintegral/Playturbo:** `open mintegral-preview` (`https://www.playturbo.com/review`) — `<Name>.zip` (`<=5 MB`, `[A-Za-z0-9_]+`); plain `<html>` (`document.documentElement.lang` in JS) + `<meta name="viewport" content="width=device-width,user-scalable=no,initial-scale=1.0, minimum-scale=1.0,maximum-scale=1.0"/>` passes `HTML requirements`; play to end + tap CTA so `Game End Call method` & `CTA Call method` flip `Undetected`->`Done` (10/10 `Test Success`; `action.json` optional for live campaigns).
+     - **AppLovin:** `open applovin-preview` (`https://p.applov.in/playablePreview?create=1`, `?create=1` required) — CTA shows `"You have successfully clicked"` (+ optional AppLovin Playable Preview QR).
+     - **Google Ads:** `open google-ads-preview` (`https://h5validator.appspot.com/adwords/asset`) — verify `ExitApi.exit()` + `ad.size`/`ad.orientation`.
+     - **Others:** Meta `https://developers.facebook.com/tools/playable-preview/` (personal FB login); TikTok Ads Manager -> Smart+ App Promotion -> Playable Preview Tool; Unity Ad Testing QR; Moloco/Liftoff: verify offline in Chromium + optional Playturbo/AppLovin cross-check.
+   - **Mode B (production):** ONLY `open <portal>` (`google-ads`/`mraid <url>`/network slug) after confirming an active advertiser account.
+   - **Chrome guardrails (`~/.openmotion/publish-profiles/<portal>`):** `open` -> pause on `needsLogin`/`hasCaptcha` (check `authHint`) -> `wait-login` -> `inspect` -> `fill`/`upload --file`. Never handle passwords/SMS/cookies or CAPTCHAs; **always stop before final launch/publish/submit/payment/delete (`SAFETY_STOP_FINAL_SUBMIT`)**.

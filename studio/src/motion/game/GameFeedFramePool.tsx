@@ -29,6 +29,7 @@ import {
 import type { FeedTransitionDirection } from './gameFeedEngine';
 
 const POSTER_PROGRESS_DELAY_MS = 220;
+const POSTER_FADE_OUT_MS = 180;
 const QUICK_SKIP_DELAY_MS = 3000;
 const EXTERNAL_REVEAL_TIMEOUT_MS = 800;
 const LOCAL_SLOW_HINT_MS = 5000;
@@ -50,6 +51,7 @@ export interface GameFeedFramePoolProps {
   reloadEpochById: Record<string, number>;
   viewportOverride?: 'desktop' | 'tablet' | 'mobile';
   activeIframeRef: MutableRefObject<HTMLIFrameElement | null>;
+  bridgeToken?: string;
   onActiveFrameLoad?: () => void;
   onNext?: () => void;
   onActiveBackgroundLoadingChange?: (loading: boolean) => void;
@@ -70,11 +72,12 @@ function canPrewarmGame(game: GameCard | null | undefined): game is GameCard {
   return Boolean(game.id && game.playUrl);
 }
 
-function buildSlotRawUrl(game: GameCard, reloadEpoch: number, startMuted: boolean): string {
+function buildSlotRawUrl(game: GameCard, reloadEpoch: number, startMuted: boolean, bridgeToken?: string): string {
   if (game.external?.url) return game.external.url;
   const rev = encodeURIComponent(game.updatedAt || String(reloadEpoch));
   const mutedParam = startMuted ? '&audioStartMuted=1' : '';
-  return `/motion-api/games/${encodeURIComponent(game.id)}/play/index.html?rev=${rev}&r=${reloadEpoch}&gameStartup=1&omViewportGuard=1&audioBridge=1${mutedParam}`;
+  const bridgeParam = bridgeToken ? `&omBridge=${encodeURIComponent(bridgeToken)}` : '';
+  return `/motion-api/games/${encodeURIComponent(game.id)}/play/index.html?rev=${rev}&r=${reloadEpoch}&gameStartup=1&omViewportGuard=1&audioBridge=1${mutedParam}${bridgeParam}`;
 }
 
 function resolveSlotOrientation(
@@ -220,6 +223,7 @@ interface GameFeedWarmSlotProps {
   reloadEpoch: number;
   viewportOverride?: 'desktop' | 'tablet' | 'mobile';
   activeIframeRef: MutableRefObject<HTMLIFrameElement | null>;
+  bridgeToken?: string;
   onActiveFrameLoad?: () => void;
   onReadyChange?: (gameId: string, ready: boolean) => void;
   onLoadedChange?: (gameId: string, loaded: boolean) => void;
@@ -237,6 +241,7 @@ function GameFeedWarmSlot({
   reloadEpoch,
   viewportOverride,
   activeIframeRef,
+  bridgeToken,
   onActiveFrameLoad,
   onReadyChange,
   onLoadedChange,
@@ -250,11 +255,13 @@ function GameFeedWarmSlot({
   const [retrySeq, setRetrySeq] = useState(0);
   const startMutedRef = useRef(!isActive);
   const wasActiveRef = useRef(isActive);
+  const onActiveFrameLoadRef = useRef(onActiveFrameLoad);
+  onActiveFrameLoadRef.current = onActiveFrameLoad;
 
   const effectiveReloadEpoch = reloadEpoch + retrySeq;
   const rawUrl = useMemo(
-    () => buildSlotRawUrl(game, effectiveReloadEpoch, startMutedRef.current),
-    [effectiveReloadEpoch, game],
+    () => buildSlotRawUrl(game, effectiveReloadEpoch, startMutedRef.current, bridgeToken),
+    [bridgeToken, effectiveReloadEpoch, game],
   );
 
   const isLocalServiceGame = !game.external;
@@ -298,6 +305,8 @@ function GameFeedWarmSlot({
   const [stalledAttempt, setStalledAttempt] = useState<string | null>(null);
   const [showProgressAttempt, setShowProgressAttempt] = useState<string | null>(null);
   const [dismissedSlowBarAttempt, setDismissedSlowBarAttempt] = useState<string | null>(null);
+  const [interactedExternalAttempt, setInteractedExternalAttempt] = useState<string | null>(null);
+  const [posterUnmountedAttempt, setPosterUnmountedAttempt] = useState<string | null>(null);
   const [brokenPosterSrc, setBrokenPosterSrc] = useState<string | null>(null);
   const [loadStatusState, setLoadStatusState] = useState<{ attempt: string; data: GameLoadStatus } | null>(null);
   const [elapsedState, setElapsedState] = useState<{ attempt: string; ms: number }>({
@@ -310,6 +319,11 @@ function GameFeedWarmSlot({
     bytes: -1,
     at: 0,
   });
+  const loadedIdentityRef = useRef<string | null>(null);
+  loadedIdentityRef.current = loadedIdentity;
+  const frameIdentityRef = useRef<string>(frameIdentity);
+  frameIdentityRef.current = frameIdentity;
+  const downloadAdvancingRef = useRef(false);
 
   const activeLoadStatus = loadStatusState?.attempt === attemptIdentity ? loadStatusState.data : null;
   const elapsedMs = elapsedState.attempt === attemptIdentity ? elapsedState.ms : 0;
@@ -330,6 +344,7 @@ function GameFeedWarmSlot({
     activeLoadStatus?.phase === 'downloading'
     && byteProgressRef.current.attempt === attemptIdentity
     && (Date.now() - byteProgressRef.current.at) < DOWNLOAD_STALL_GAP_MS;
+  downloadAdvancingRef.current = downloadAdvancing;
   const effectiveStalled = stalled && !downloadAdvancing;
   const posterDismissed =
     frameLoaded
@@ -337,17 +352,78 @@ function GameFeedWarmSlot({
       ? revealTimedOut
       : (loadedIdentity === frameIdentity && effectiveStalled && !isFailed));
   const frameReady = posterDismissed && !isFailed;
-  const backgroundLoading = isActive && posterDismissed && !frameLoaded && !isFailed;
+  const showPosterLayer =
+    isActive
+    && (isFailed || !posterDismissed || posterUnmountedAttempt !== attemptIdentity);
+  const loadingIndicatorDismissed =
+    dismissedSlowBarAttempt === attemptIdentity
+    || interactedExternalAttempt === attemptIdentity;
+  const backgroundLoading =
+    isActive && posterDismissed && !frameLoaded && !isFailed && !loadingIndicatorDismissed;
   const showSlowBar =
     backgroundLoading
-    && (!game.external || quickSkipReady)
-    && dismissedSlowBarAttempt !== attemptIdentity;
+    && (!game.external || quickSkipReady);
   const isDownloadingBundle =
     isActive
     && isLocalServiceGame
     && !frameLoaded
     && !isFailed
     && activeLoadStatus?.phase === 'downloading';
+
+  // Keep the poster layer mounted briefly with data-hidden="true" so its 180ms opacity fade runs
+  // across every dismissal path (fast load, external reveal timeout, or late local stall).
+  useEffect(() => {
+    if (!isActive || !frameReady || posterUnmountedAttempt === attemptIdentity) return;
+    const reducedMotion =
+      typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) {
+      setPosterUnmountedAttempt(attemptIdentity);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPosterUnmountedAttempt(attemptIdentity);
+    }, POSTER_FADE_OUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [attemptIdentity, frameReady, isActive, posterUnmountedAttempt]);
+
+  useEffect(() => {
+    if (!isActive || !game.external || !posterDismissed || frameLoaded || isFailed) return;
+    let timer: number | undefined;
+    const clearPending = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+    const handleWindowBlur = () => {
+      clearPending();
+      // Defer 0ms so tab/app switches, DevTools, or OS dialogs update visibilityState/hasFocus()
+      // before we check whether focus stayed inside this window's child iframe.
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        if (
+          document.visibilityState === 'visible'
+          && document.hasFocus()
+          && iframeRef.current
+          && document.activeElement === iframeRef.current
+        ) {
+          setInteractedExternalAttempt(attemptIdentity);
+        }
+      }, 0);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') clearPending();
+    };
+    window.addEventListener('blur', handleWindowBlur);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      clearPending();
+      window.removeEventListener('blur', handleWindowBlur);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [attemptIdentity, frameLoaded, game.external, isActive, isFailed, posterDismissed]);
 
   useEffect(() => {
     onReadyChange?.(game.id, frameReady);
@@ -400,6 +476,14 @@ function GameFeedWarmSlot({
     const startedAt = Date.now();
     byteProgressRef.current = { attempt: attemptIdentity, serverAttempt: -1, bytes: -1, at: startedAt };
 
+    let interval: number | undefined;
+    const stopPolling = () => {
+      if (interval !== undefined) {
+        window.clearInterval(interval);
+        interval = undefined;
+      }
+    };
+
     const poll = () => {
       void fetchGameLoadStatus(game.id).then(status => {
         if (cancelled || !status) return;
@@ -417,16 +501,20 @@ function GameFeedWarmSlot({
           };
         }
         setLoadStatusState({ attempt: attemptIdentity, data: status });
+        // Once the template archive is on disk (or failed), stop polling /load-status while the engine boots.
+        if (status.phase === 'cached' || status.phase === 'ready' || status.phase === 'failed') {
+          stopPolling();
+        }
       });
     };
 
     const initialTimer = retrySeq > 0 ? window.setTimeout(poll, 80) : undefined;
     if (retrySeq === 0) poll();
-    const interval = window.setInterval(poll, LOAD_STATUS_POLL_MS);
+    interval = window.setInterval(poll, LOAD_STATUS_POLL_MS);
     return () => {
       cancelled = true;
       if (initialTimer !== undefined) window.clearTimeout(initialTimer);
-      window.clearInterval(interval);
+      stopPolling();
     };
   }, [attemptIdentity, frameLoaded, game.id, isActive, isFailed, isLocalServiceGame, retrySeq]);
 
@@ -440,6 +528,11 @@ function GameFeedWarmSlot({
     const skipTimer = window.setTimeout(() => {
       setQuickSkipAttempt(prev => (prev === attemptIdentity ? prev : attemptIdentity));
     }, QUICK_SKIP_DELAY_MS);
+    const reducedMotion =
+      typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const fadeOutMs = reducedMotion ? 0 : POSTER_FADE_OUT_MS;
     const phaseTimer = window.setTimeout(() => {
       if (game.external) {
         setRevealTimedOutAttempt(prev => (prev === attemptIdentity ? prev : attemptIdentity));
@@ -447,9 +540,21 @@ function GameFeedWarmSlot({
         setSlowHintAttempt(prev => (prev === attemptIdentity ? prev : attemptIdentity));
       }
     }, game.external ? EXTERNAL_REVEAL_TIMEOUT_MS : LOCAL_SLOW_HINT_MS);
+    const externalFadeEndTimer = game.external
+      ? window.setTimeout(() => {
+          setPosterUnmountedAttempt(prev => (prev === attemptIdentity ? prev : attemptIdentity));
+        }, EXTERNAL_REVEAL_TIMEOUT_MS + fadeOutMs)
+      : undefined;
     const stalledTimer = window.setTimeout(() => {
       setStalledAttempt(prev => (prev === attemptIdentity ? prev : attemptIdentity));
     }, STALLED_ESCALATION_MS);
+    const localStalledFadeEndTimer = !game.external
+      ? window.setTimeout(() => {
+          if (loadedIdentityRef.current === frameIdentityRef.current && !downloadAdvancingRef.current) {
+            setPosterUnmountedAttempt(prev => (prev === attemptIdentity ? prev : attemptIdentity));
+          }
+        }, STALLED_ESCALATION_MS + fadeOutMs)
+      : undefined;
     const ticker = window.setInterval(() => {
       setElapsedState({ attempt: attemptIdentity, ms: Math.max(0, Date.now() - startedAt) });
     }, PROGRESS_TICK_MS);
@@ -457,7 +562,9 @@ function GameFeedWarmSlot({
       window.clearTimeout(progressTimer);
       window.clearTimeout(skipTimer);
       window.clearTimeout(phaseTimer);
+      if (externalFadeEndTimer !== undefined) window.clearTimeout(externalFadeEndTimer);
       window.clearTimeout(stalledTimer);
+      if (localStalledFadeEndTimer !== undefined) window.clearTimeout(localStalledFadeEndTimer);
       window.clearInterval(ticker);
     };
   }, [attemptIdentity, frameLoaded, game.external, isActive, isFailed]);
@@ -466,7 +573,7 @@ function GameFeedWarmSlot({
     const frame = iframeRef.current;
     if (!frame || !sourceReady || !hasSource) return;
     const onNativeError = () => {
-      setStartup({ frame: frameIdentity, state: 'failed' });
+      setStartup(prev => (prev?.frame === frameIdentity && prev.state === 'ready' ? prev : { frame: frameIdentity, state: 'failed' }));
     };
     frame.addEventListener('error', onNativeError);
     return () => frame.removeEventListener('error', onNativeError);
@@ -523,6 +630,7 @@ function GameFeedWarmSlot({
     postGameAudioState(iframeRef.current, audioPref);
     if (!wasActiveRef.current) {
       wasActiveRef.current = true;
+      onActiveFrameLoadRef.current?.();
       const frame = iframeRef.current;
       if (frame) {
         frame.focus({ preventScroll: true });
@@ -625,12 +733,12 @@ function GameFeedWarmSlot({
           }}
           onError={() => {
             if (!sourceReady || !hasSource) return;
-            setStartup({ frame: frameIdentity, state: 'failed' });
+            setStartup(prev => (prev?.frame === frameIdentity && prev.state === 'ready' ? prev : { frame: frameIdentity, state: 'failed' }));
           }}
         />
       </div>
 
-      {isActive && !frameLoaded && !isFailed && (
+      {isActive && !frameLoaded && !isFailed && !loadingIndicatorDismissed && (
         <div
           className="om-gf-poster-progress"
           role="progressbar"
@@ -642,12 +750,12 @@ function GameFeedWarmSlot({
           <div
             className="om-gf-poster-progress-bar"
             data-determinate="true"
-            style={{ width: `${loadingView.percent}%` }}
+            style={{ transform: `scaleX(${Math.max(0, Math.min(100, loadingView.percent)) / 100})` }}
           />
         </div>
       )}
 
-      {isActive && (!posterDismissed || isFailed) && (
+      {showPosterLayer && (
         <div
           className="om-gf-poster-layer"
           data-hidden={frameReady ? 'true' : undefined}
@@ -693,7 +801,7 @@ function GameFeedWarmSlot({
                 <div className="om-gf-loading-track" aria-hidden="true">
                   <div
                     className="om-gf-loading-fill"
-                    style={{ width: `${loadingView.percent}%` }}
+                    style={{ transform: `scaleX(${Math.max(0, Math.min(100, loadingView.percent)) / 100})` }}
                   />
                 </div>
                 {(loadingView.detailMeta || loadingView.expectationNote) && (
@@ -757,6 +865,7 @@ export function GameFeedFramePool({
   reloadEpochById,
   viewportOverride,
   activeIframeRef,
+  bridgeToken,
   onActiveFrameLoad,
   onNext,
   onActiveBackgroundLoadingChange,
@@ -786,11 +895,14 @@ export function GameFeedFramePool({
     onActiveLoadedChange?.(false);
   }, [onActiveBackgroundLoadingChange, onActiveLoadedChange]);
 
-  // Preconnect upcoming external H5 hosts so swiping skips DNS + TLS handshake latency.
+  // Preconnect upcoming external H5 hosts (plus active/next1 game subdomain) so swiping skips DNS + TLS latency.
   useEffect(() => {
     const upcoming = [activeGame, nextGame, ...(nextGames ?? [])];
-    for (const candidate of upcoming) {
-      if (candidate?.external?.embeddable) warmExternalGameOrigins(candidate.external.url);
+    for (let idx = 0; idx < upcoming.length; idx += 1) {
+      const candidate = upcoming[idx];
+      if (candidate?.external?.embeddable) {
+        warmExternalGameOrigins(candidate.external.url, { includeGameSubdomain: idx <= 1 });
+      }
     }
   }, [activeGame, nextGame, nextGames]);
 
@@ -925,6 +1037,7 @@ export function GameFeedFramePool({
           reloadEpoch={reloadEpochById[slot.game.id] ?? 0}
           viewportOverride={viewportOverride}
           activeIframeRef={activeIframeRef}
+          bridgeToken={bridgeToken}
           onActiveFrameLoad={slot.role === 'active' ? onActiveFrameLoad : undefined}
           onReadyChange={handleReadyChange}
           onLoadedChange={handleLoadedChange}

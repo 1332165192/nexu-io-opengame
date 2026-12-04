@@ -7,16 +7,38 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { editorRequest, readEditor, sharedEditorEnabled } from '../editor-runtime.ts';
-import { SOURCE_BUILD_INPUTS, SOURCE_BUILD_OUTPUTS } from '../scripts/source-build-state.mjs';
+import { retryBusyFs as retryWinBusyFs } from './fs-retry.ts';
+import {
+  SOURCE_BUILD_INPUTS,
+  SOURCE_BUILD_OUTPUTS,
+  sourceBuildInputsFingerprint,
+  sourceBuildOutputsFingerprint,
+} from '../scripts/source-build-state.mjs';
 import type {
+  SourceUpdateBuildSource,
   SourceUpdateCheckReason,
+  SourceUpdateCheckSource,
   SourceUpdateErrorKind,
   SourceUpdateFailureStage,
+  SourceUpdateFetchSource,
   SourceUpdateRegistryKind,
   SourceUpdateTrigger,
 } from '../tracking/events.ts';
 import { normalizeAppCommit, resolveFullAppCommit } from './build-info.ts';
 import { withProcessLock } from './process-lock.ts';
+import {
+  DEFAULT_MANIFEST_MAX_AGE_MS,
+  DEFAULT_MANIFEST_TIMEOUT_MS,
+  downloadVerifiedGitBundle,
+  fetchSourceUpdateManifest,
+  installPrebuiltStudioBundle,
+  isOfficialOpenGameRemoteUrl,
+  isPrebuiltStudioEnabled,
+  isSourceUpdateManifestFresh,
+  resolveGitMirrorUrl,
+  resolveSourceUpdateCdnOrigin,
+  type SourceUpdateManifest,
+} from './source-update-artifacts.ts';
 import type { OmTracking } from './tracking.ts';
 import { packagedSkills } from './workflow.ts';
 
@@ -26,8 +48,12 @@ export const DEFAULT_UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const ERROR_RETRY_BACKOFF_MS = 60 * 60 * 1000;
 export const BUSY_RETRY_BACKOFF_MS = 10 * 60 * 1000;
 export const DEFAULT_IDLE_COOLDOWN_MS = 90_000;
+export const DEFAULT_LOCAL_GIT_TIMEOUT_MS = 30_000;
+export const DEFAULT_GIT_RESET_TIMEOUT_MS = 90_000;
 export const DEFAULT_LS_REMOTE_TIMEOUT_MS = 12_000;
 export const DEFAULT_FETCH_TIMEOUT_MS = 90_000;
+export const DEFAULT_STUDIO_BUILD_TIMEOUT_MS = 300_000;
+export const DEFAULT_NETWORK_RETRY_DELAY_MS = 1_500;
 export const DEFAULT_UPDATE_REMOTE = 'origin';
 export const DEFAULT_UPDATE_BRANCH = 'main';
 export const UPDATE_STATE_FILENAME = '.update-check.json';
@@ -40,6 +66,12 @@ const GIT_NO_LFS_ARGS = [
   '-c', 'filter.lfs.process=',
   '-c', 'filter.lfs.smudge=',
   '-c', 'filter.lfs.required=false',
+] as const;
+
+const GIT_HTTP11_RETRY_ARGS = [
+  '-c', 'http.version=HTTP/1.1',
+  '-c', 'http.lowSpeedLimit=1000',
+  '-c', 'http.lowSpeedTime=20',
 ] as const;
 
 const NPM_FALLBACK_REGISTRIES = [
@@ -139,6 +171,7 @@ export type SourceUpdateCheckResult = {
   currentCommit?: string;
   remoteCommit?: string;
   lastCheckedAt?: number;
+  checkSource?: SourceUpdateCheckSource;
   error?: string;
 };
 
@@ -183,6 +216,8 @@ export type SourceUpdateApplyResult = {
   failureStage?: SourceUpdateFailureStage;
   errorKind?: SourceUpdateErrorKind;
   npmRegistryKind?: SourceUpdateRegistryKind;
+  fetchSource?: SourceUpdateFetchSource;
+  studioBuildSource?: SourceUpdateBuildSource;
   durationMs?: number;
   fetchMs?: number;
   depsMs?: number;
@@ -234,6 +269,16 @@ export type SourceUpdateOptions = {
   platform?: NodeJS.Platform;
   /** Bypass the short deferred_busy cooldown when the caller just observed an idle transition. */
   bypassBusyBackoff?: boolean;
+  /** Override HTTP fetcher for deterministic CDN manifest, git bundle, and prebuilt Studio tests. */
+  fetcher?: typeof fetch;
+  /** Override CDN origin (or pass null to disable CDN lookups). */
+  cdnOrigin?: string | null;
+  /** Maximum age in ms before a CDN manifest claiming up_to_date falls through to git ls-remote (default: 30h). */
+  manifestMaxAgeMs?: number;
+  /** Override backoff delay in ms before retrying a transient network error (default: 1500ms). */
+  networkRetryDelayMs?: number;
+  /** Override local Studio build fallback timeout in ms (default: 300000ms). */
+  studioBuildTimeoutMs?: number;
 };
 
 const defaultRepoRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -404,24 +449,12 @@ export function resolvePendingApplyState(
   return { currentCommit, remoteCommit, pendingApply };
 }
 
-const WIN_BUSY_CODES = new Set(['EBUSY', 'EPERM', 'EACCES']);
-
-async function retryBusyFs<T>(
+function retryBusyFs<T>(
   work: () => Promise<T>,
   platform: NodeJS.Platform = process.platform,
   deadlineMs = 2_500,
 ): Promise<T> {
-  if (platform !== 'win32') return work();
-  const deadline = Date.now() + deadlineMs;
-  for (;;) {
-    try {
-      return await work();
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException)?.code;
-      if (!code || !WIN_BUSY_CODES.has(code) || Date.now() >= deadline) throw error;
-      await new Promise(resolve => setTimeout(resolve, 60));
-    }
-  }
+  return retryWinBusyFs(work, { platform, deadlineMs, baseDelayMs: 60 });
 }
 
 export function isTimeoutOrNetworkError(error: unknown): boolean {
@@ -550,6 +583,7 @@ function emitCheckTelemetry(
         update_available: Boolean(result.updateAvailable),
         ...(result.pendingApply !== undefined ? { pending_apply: Boolean(result.pendingApply) } : {}),
         reason: classifyCheckReason(result, rawError),
+        ...(result.checkSource ? { check_source: result.checkSource } : {}),
         duration_ms: clampMs(durationMs),
         ...(fromCommit ? { from_commit: fromCommit } : {}),
         ...(remoteCommit ? { remote_commit: remoteCommit } : {}),
@@ -599,6 +633,8 @@ function emitApplyTelemetry(
         failure_stage: result.failureStage ?? 'none',
         error_kind: result.errorKind ?? 'none',
         ...(result.npmRegistryKind ? { npm_registry_kind: result.npmRegistryKind } : {}),
+        ...(result.fetchSource ? { fetch_source: result.fetchSource } : {}),
+        ...(result.studioBuildSource ? { studio_build_source: result.studioBuildSource } : {}),
       },
       undefined,
       options.trackingEntrypoint ?? 'worker',
@@ -698,7 +734,7 @@ export async function detectSourceCheckoutEligibility(options: {
   }
 
   try {
-    const branchResult = await runGit(exec, repoRoot, ['symbolic-ref', '--quiet', '--short', 'HEAD'], env, 5_000);
+    const branchResult = await runGit(exec, repoRoot, ['symbolic-ref', '--quiet', '--short', 'HEAD'], env, DEFAULT_LOCAL_GIT_TIMEOUT_MS);
     const currentBranch = branchResult.stdout.trim();
     if (!currentBranch || currentBranch !== targetBranch) {
       return {
@@ -747,6 +783,31 @@ function parseRemoteBranchSha(lsRemoteOutput: string, branch: string): string | 
   return null;
 }
 
+function isRetryableNetworkError(error: unknown): boolean {
+  return classifySourceUpdateErrorKind(error, 'fetch') === 'network';
+}
+
+async function readRemoteUrl(
+  exec: ExecRunner,
+  repoRoot: string,
+  remote: string,
+  env: NodeJS.ProcessEnv,
+): Promise<string | null> {
+  try {
+    const res = await runGit(exec, repoRoot, ['remote', 'get-url', remote], env, DEFAULT_LOCAL_GIT_TIMEOUT_MS);
+    const trimmed = res.stdout.trim();
+    return trimmed || null;
+  } catch {
+    return null;
+  }
+}
+
+async function waitRetryDelay(delayMs: number): Promise<void> {
+  if (delayMs > 0) {
+    await new Promise(resolve => setTimeout(resolve, delayMs));
+  }
+}
+
 export async function checkSourceUpdate(options: SourceUpdateOptions): Promise<SourceUpdateCheckResult> {
   const startedAt = performance.now();
   const repoRoot = options.repoRoot ?? defaultRepoRoot;
@@ -757,6 +818,9 @@ export async function checkSourceUpdate(options: SourceUpdateOptions): Promise<S
   const branch = options.branch ?? env.OPENMOTION_UPDATE_BRANCH ?? DEFAULT_UPDATE_BRANCH;
   const intervalMs = resolveCheckIntervalMs(env, options.intervalMs);
   const checkTimeoutMs = options.checkTimeoutMs ?? DEFAULT_LS_REMOTE_TIMEOUT_MS;
+  const retryDelayMs = options.networkRetryDelayMs ?? DEFAULT_NETWORK_RETRY_DELAY_MS;
+  const cdnOrigin = resolveSourceUpdateCdnOrigin(env, options.cdnOrigin);
+  const manifestMaxAgeMs = options.manifestMaxAgeMs ?? DEFAULT_MANIFEST_MAX_AGE_MS;
 
   const finish = (result: SourceUpdateCheckResult, rawError?: unknown): SourceUpdateCheckResult => {
     emitCheckTelemetry(options, result, performance.now() - startedAt, rawError);
@@ -777,6 +841,7 @@ export async function checkSourceUpdate(options: SourceUpdateOptions): Promise<S
       updateAvailable: false,
       reason: eligibility.reason,
       branch: eligibility.branch,
+      checkSource: 'none',
     });
   }
 
@@ -793,13 +858,14 @@ export async function checkSourceUpdate(options: SourceUpdateOptions): Promise<S
         currentCommit,
         remoteCommit,
         lastCheckedAt: cached?.lastCheckedAt,
+        checkSource: 'cache',
       });
     }
   }
 
   let currentCommit: string;
   try {
-    currentCommit = (await runGit(exec, repoRoot, ['rev-parse', 'HEAD'], env, 5_000)).stdout.trim().toLowerCase();
+    currentCommit = (await runGit(exec, repoRoot, ['rev-parse', 'HEAD'], env, DEFAULT_LOCAL_GIT_TIMEOUT_MS)).stdout.trim().toLowerCase();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await writeUpdateState(options.dataDirectory, {
@@ -808,17 +874,88 @@ export async function checkSourceUpdate(options: SourceUpdateOptions): Promise<S
       branch,
       lastError: message.slice(0, 500),
     }).catch(() => {});
-    return finish({ status: 'check_failed', checked: false, updateAvailable: false, branch, error: message }, error);
+    return finish({ status: 'check_failed', checked: false, updateAvailable: false, branch, checkSource: 'none', error: message }, error);
+  }
+
+  // P0: Prefer the lightweight first-party CDN manifest for official main checkouts
+  // so China / constrained-network hosts do not stall on direct github.com ls-remote.
+  const remoteUrl = cdnOrigin && branch === DEFAULT_UPDATE_BRANCH
+    ? await readRemoteUrl(exec, repoRoot, remote, env)
+    : null;
+  const allowOfficialCdn = Boolean(
+    cdnOrigin
+    && branch === DEFAULT_UPDATE_BRANCH
+    && (options.cdnOrigin !== undefined || isOfficialOpenGameRemoteUrl(remoteUrl)),
+  );
+  if (allowOfficialCdn && cdnOrigin) {
+    const manifest = await fetchSourceUpdateManifest(cdnOrigin, {
+      fetcher: options.fetcher,
+      timeoutMs: Math.min(checkTimeoutMs, DEFAULT_MANIFEST_TIMEOUT_MS),
+    });
+    if (manifest) {
+      let manifestCommit = manifest.commit;
+      let updateAvailable = manifestCommit !== currentCommit;
+      // Guard against brief CI publish lag: if local HEAD already contains manifest.commit,
+      // the local checkout is at or ahead of the CDN manifest.
+      if (updateAvailable) {
+        const localAheadOrAtManifest = await isAncestor(exec, repoRoot, manifestCommit, currentCommit, env).catch(() => false);
+        if (localAheadOrAtManifest) {
+          updateAvailable = false;
+          manifestCommit = currentCommit;
+        }
+      }
+      // Always trust a manifest that proves a newer published commit is available.
+      // When the manifest reports up_to_date, require both a non-forced check and a fresh
+      // publishedAt timestamp so a stalled publisher or forced check falls through to ls-remote.
+      const manifestFresh = isSourceUpdateManifestFresh(manifest, now, manifestMaxAgeMs);
+      const canTrustManifest = updateAvailable || (!options.force && manifestFresh);
+      if (canTrustManifest) {
+        const status = updateAvailable ? 'update_available' : 'up_to_date';
+        await writeUpdateState(options.dataDirectory, {
+          lastCheckedAt: now,
+          lastAttemptAt: now,
+          lastStatus: status,
+          currentCommit,
+          remoteCommit: manifestCommit,
+          branch,
+          lastError: undefined,
+        }).catch(() => {});
+        return finish({
+          status,
+          checked: true,
+          updateAvailable,
+          pendingApply: updateAvailable,
+          branch,
+          currentCommit,
+          remoteCommit: manifestCommit,
+          lastCheckedAt: now,
+          checkSource: 'cdn_manifest',
+        });
+      }
+    }
   }
 
   try {
-    const remoteResult = await runGit(
-      exec,
-      repoRoot,
-      ['ls-remote', '--heads', remote, branch],
-      env,
-      checkTimeoutMs,
-    );
+    let remoteResult: ExecCommandResult;
+    try {
+      remoteResult = await runGit(
+        exec,
+        repoRoot,
+        ['ls-remote', '--heads', remote, branch],
+        env,
+        checkTimeoutMs,
+      );
+    } catch (firstError) {
+      if (!isRetryableNetworkError(firstError)) throw firstError;
+      await waitRetryDelay(retryDelayMs);
+      remoteResult = await runGit(
+        exec,
+        repoRoot,
+        [...GIT_HTTP11_RETRY_ARGS, 'ls-remote', '--heads', remote, branch],
+        env,
+        checkTimeoutMs,
+      );
+    }
     const remoteCommit = parseRemoteBranchSha(remoteResult.stdout, branch);
     if (!remoteCommit) {
       throw new Error(`Remote branch ${remote}/${branch} not found`);
@@ -843,6 +980,7 @@ export async function checkSourceUpdate(options: SourceUpdateOptions): Promise<S
       currentCommit,
       remoteCommit,
       lastCheckedAt: now,
+      checkSource: 'git_ls_remote',
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -859,6 +997,7 @@ export async function checkSourceUpdate(options: SourceUpdateOptions): Promise<S
       updateAvailable: false,
       branch,
       currentCommit,
+      checkSource: 'git_ls_remote',
       error: message,
     }, error);
   }
@@ -877,6 +1016,16 @@ function resolveNpmCommand(env: NodeJS.ProcessEnv): { command: string; prefixArg
     return { command: process.execPath, prefixArgs: [bundledNpm] };
   }
   return { command: process.platform === 'win32' ? 'npm.cmd' : 'npm', prefixArgs: [] };
+}
+
+function npmExecutionEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const pathKey = process.platform === 'win32'
+    ? Object.keys(env).sort().find(key => key.toLowerCase() === 'path') ?? 'Path'
+    : 'PATH';
+  // npm lifecycle scripts can invoke npm and node even when the CLI itself was launched by absolute path.
+  const inheritedPath = env[pathKey] ?? (process.platform === 'win32' ? process.env.PATH : '/usr/bin:/bin');
+  const searchPath = [path.dirname(process.execPath), inheritedPath].filter(Boolean).join(path.delimiter);
+  return { ...env, [pathKey]: searchPath };
 }
 
 const DEFAULT_NPM_REGISTRY = 'https://registry.npmjs.org';
@@ -947,9 +1096,10 @@ async function selectFallbackRegistries(
 async function runNpmCiWithFallback(
   exec: ExecRunner,
   repoRoot: string,
-  env: NodeJS.ProcessEnv,
+  baseEnv: NodeJS.ProcessEnv,
   options: { probeRegistry?: (registryUrl: string) => Promise<boolean>; useDefaultProbe?: boolean } = {},
 ): Promise<{ registryKind: SourceUpdateRegistryKind }> {
+  const env = npmExecutionEnv(baseEnv);
   const { command, prefixArgs } = resolveNpmCommand(env);
   const args = [...prefixArgs, 'ci', '--include=dev', '--no-audit', '--no-fund', '--prefer-offline'];
   const configuredRegistry = await readConfiguredNpmRegistry(exec, repoRoot, env);
@@ -979,12 +1129,13 @@ async function runStudioBuild(
   exec: ExecRunner,
   repoRoot: string,
   env: NodeJS.ProcessEnv,
+  timeout = DEFAULT_STUDIO_BUILD_TIMEOUT_MS,
 ): Promise<void> {
   const { command, prefixArgs } = resolveNpmCommand(env);
   await exec(command, [...prefixArgs, 'run', 'build:studio'], {
     cwd: repoRoot,
-    env: withStudioBuildNodeOptions(env),
-    timeout: 180_000,
+    env: withStudioBuildNodeOptions(npmExecutionEnv(env)),
+    timeout,
   });
 }
 
@@ -993,6 +1144,8 @@ async function loadBuildStateModule(repoRoot: string): Promise<{
   recordDependencies: (root: string) => Promise<void>;
   sourceBuildCurrent: (root: string) => Promise<boolean>;
   recordSourceBuild: (root: string) => Promise<void>;
+  sourceBuildInputsFingerprint?: (root: string) => Promise<string>;
+  sourceBuildOutputsFingerprint?: (root: string) => Promise<string>;
 } | null> {
   const scriptPath = path.join(repoRoot, 'scripts/source-build-state.mjs');
   if (!existsSync(scriptPath)) return null;
@@ -1532,7 +1685,7 @@ async function isAncestor(
   env: NodeJS.ProcessEnv,
 ): Promise<boolean> {
   try {
-    await runGit(exec, repoRoot, ['merge-base', '--is-ancestor', ancestor, descendant], env, 5_000);
+    await runGit(exec, repoRoot, ['merge-base', '--is-ancestor', ancestor, descendant], env, DEFAULT_LOCAL_GIT_TIMEOUT_MS);
     return true;
   } catch (error) {
     // git merge-base --is-ancestor exits 1 strictly when not an ancestor;
@@ -1590,16 +1743,62 @@ export async function applySourceUpdate(options: SourceUpdateOptions): Promise<S
   try {
     return await withProcessLock(lockPath, async () => {
       const readDirtyWorktreeFiles = async () => {
+        // Use --untracked-files=normal so huge untracked folders (e.g. user exports or
+        // Windows Defender-scanned directories) do not recursively enumerate every file.
+        // Only expand a collapsed untracked directory when it is a parent prefix of an
+        // explicitly ignored installer path (e.g. .agents/plugins/marketplace.json).
         const statusResult = await runGit(
           exec,
           repoRoot,
-          ['status', '--porcelain=v1', '-z', '--untracked-files=all'],
+          ['status', '--porcelain=v1', '-z', '--untracked-files=normal'],
           env,
-          10_000,
+          DEFAULT_LOCAL_GIT_TIMEOUT_MS,
         );
-        return parseDirtyWorktreeFiles(statusResult.stdout);
+        const rawDirty = parseDirtyWorktreeFiles(statusResult.stdout);
+        const resolved: string[] = [];
+        for (const entry of rawDirty) {
+          const isIgnoredPrefix = entry.endsWith('/')
+            && [...IGNORED_UNTRACKED_PATHS].some(ignored => ignored.startsWith(entry));
+          if (!isIgnoredPrefix) {
+            resolved.push(entry);
+            continue;
+          }
+          const scoped = await runGit(
+            exec,
+            repoRoot,
+            ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', entry],
+            env,
+            DEFAULT_LOCAL_GIT_TIMEOUT_MS,
+          );
+          resolved.push(...parseDirtyWorktreeFiles(scoped.stdout));
+        }
+        return resolved;
       };
-      const dirtyFiles = await readDirtyWorktreeFiles();
+      const fallbackHead = resolveFullAppCommit({ rootDir: repoRoot });
+      let dirtyFiles: string[];
+      try {
+        dirtyFiles = await readDirtyWorktreeFiles();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await writeUpdateState(options.dataDirectory, {
+          lastCheckedAt: undefined,
+          lastAttemptAt: now,
+          lastStatus: 'failed',
+          currentCommit: fallbackHead,
+          branch,
+          lastError: message.slice(0, 500),
+        }).catch(() => {});
+        return finish({
+          status: 'failed',
+          updated: false,
+          branch,
+          previousCommit: fallbackHead,
+          currentCommit: fallbackHead,
+          failureStage: 'dirty_worktree',
+          errorKind: classifySourceUpdateErrorKind(error, 'dirty_worktree'),
+          error: message,
+        });
+      }
       if (dirtyFiles.length > 0) {
         await writeUpdateState(options.dataDirectory, {
           lastCheckedAt: now,
@@ -1617,11 +1816,11 @@ export async function applySourceUpdate(options: SourceUpdateOptions): Promise<S
         });
       }
 
-      const previousCommit = (await runGit(exec, repoRoot, ['rev-parse', 'HEAD'], env, 5_000)).stdout.trim().toLowerCase();
+      const previousCommit = (await runGit(exec, repoRoot, ['rev-parse', 'HEAD'], env, DEFAULT_LOCAL_GIT_TIMEOUT_MS)).stdout.trim().toLowerCase();
       const trackingRefName = `refs/remotes/${remote}/${branch}`;
       let trackingCommit: string | null = null;
       try {
-        trackingCommit = (await runGit(exec, repoRoot, ['rev-parse', '--verify', trackingRefName], env, 5_000)).stdout.trim().toLowerCase();
+        trackingCommit = (await runGit(exec, repoRoot, ['rev-parse', '--verify', trackingRefName], env, DEFAULT_LOCAL_GIT_TIMEOUT_MS)).stdout.trim().toLowerCase();
       } catch {
         trackingCommit = null;
       }
@@ -1673,26 +1872,37 @@ export async function applySourceUpdate(options: SourceUpdateOptions): Promise<S
         }
       }
 
+      const cdnOrigin = resolveSourceUpdateCdnOrigin(env, options.cdnOrigin);
+      const retryDelayMs = options.networkRetryDelayMs ?? DEFAULT_NETWORK_RETRY_DELAY_MS;
+      const remoteUrl = branch === DEFAULT_UPDATE_BRANCH
+        ? await readRemoteUrl(exec, repoRoot, remote, env)
+        : null;
+      const allowOfficialCdn = Boolean(
+        cdnOrigin
+        && branch === DEFAULT_UPDATE_BRANCH
+        && (options.cdnOrigin !== undefined || isOfficialOpenGameRemoteUrl(remoteUrl)),
+      );
+      const mirrorUrl = branch === DEFAULT_UPDATE_BRANCH ? resolveGitMirrorUrl(env) : null;
+      let cachedManifest: SourceUpdateManifest | null = null;
+
       let isShallow = false;
       try {
-        isShallow = (await runGit(exec, repoRoot, ['rev-parse', '--is-shallow-repository'], env, 5_000)).stdout.trim() === 'true';
+        isShallow = (await runGit(exec, repoRoot, ['rev-parse', '--is-shallow-repository'], env, DEFAULT_LOCAL_GIT_TIMEOUT_MS)).stdout.trim() === 'true';
       } catch {
         isShallow = false;
       }
 
-      const fetchStartedAt = performance.now();
-      let fetchMs = 0;
-      try {
+      const fetchFromTarget = async (target: string, extraGitArgs: readonly string[] = []) => {
         if (isShallow) {
           let fetchedWithSince = false;
           try {
-            const tsRaw = (await runGit(exec, repoRoot, ['show', '-s', '--format=%ct', 'HEAD'], env, 5_000)).stdout.trim();
+            const tsRaw = (await runGit(exec, repoRoot, ['show', '-s', '--format=%ct', 'HEAD'], env, DEFAULT_LOCAL_GIT_TIMEOUT_MS)).stdout.trim();
             const ts = Number(tsRaw);
             if (Number.isFinite(ts) && ts > 60) {
               await runGit(
                 exec,
                 repoRoot,
-                ['fetch', `--shallow-since=@${Math.floor(ts) - 60}`, '--no-tags', remote, branch],
+                [...extraGitArgs, 'fetch', `--shallow-since=@${Math.floor(ts) - 60}`, '--no-tags', target, branch],
                 env,
                 fetchTimeoutMs,
               );
@@ -1709,10 +1919,78 @@ export async function applySourceUpdate(options: SourceUpdateOptions): Promise<S
           if (!fetchedWithSince) {
             // Do not fall back to --depth 1, which severs ancestry and causes
             // legitimate fast-forwards to be misclassified as non_fast_forward.
-            await runGit(exec, repoRoot, ['fetch', '--unshallow', '--no-tags', remote, branch], env, fetchTimeoutMs);
+            await runGit(exec, repoRoot, [...extraGitArgs, 'fetch', '--unshallow', '--no-tags', target, branch], env, fetchTimeoutMs);
           }
         } else {
-          await runGit(exec, repoRoot, ['fetch', '--no-tags', remote, branch], env, fetchTimeoutMs);
+          await runGit(exec, repoRoot, [...extraGitArgs, 'fetch', '--no-tags', target, branch], env, fetchTimeoutMs);
+        }
+      };
+
+      const fetchStartedAt = performance.now();
+      let fetchMs = 0;
+      let fetchSource: SourceUpdateFetchSource = 'origin';
+      try {
+        try {
+          await fetchFromTarget(remote);
+          fetchSource = 'origin';
+        } catch (firstFetchError) {
+          let activeError: unknown = firstFetchError;
+          let recovered = false;
+
+          // Retry once over HTTP/1.1 for mid-stream TCP/TLS/HTTP2 resets (never double-wait a full timeout).
+          if (isRetryableNetworkError(activeError)) {
+            await waitRetryDelay(retryDelayMs);
+            try {
+              await fetchFromTarget(remote, GIT_HTTP11_RETRY_ARGS);
+              fetchSource = 'origin_retry';
+              recovered = true;
+            } catch (retryError) {
+              activeError = retryError;
+            }
+          }
+
+          // Fallback 1: explicit read-only HTTPS/SSH mirror URL (never edits .git/config).
+          if (!recovered && mirrorUrl && isTimeoutOrNetworkError(activeError)) {
+            try {
+              await fetchFromTarget(mirrorUrl, GIT_HTTP11_RETRY_ARGS);
+              fetchSource = 'mirror';
+              recovered = true;
+            } catch {
+              // Keep original origin error if the mirror also fails.
+            }
+          }
+
+          // Fallback 2: first-party SHA-256 verified incremental git bundle hosted on our CDN (non-shallow checkouts).
+          if (!recovered && !isShallow && allowOfficialCdn && cdnOrigin && isTimeoutOrNetworkError(activeError)) {
+            cachedManifest ??= await fetchSourceUpdateManifest(cdnOrigin, {
+              fetcher: options.fetcher,
+              timeoutMs: DEFAULT_MANIFEST_TIMEOUT_MS,
+            });
+            if (cachedManifest?.gitBundle) {
+              const bundleBaseDir = path.join(repoRoot, '.artifacts/install');
+              let bundlePath: string | null = null;
+              try {
+                bundlePath = await downloadVerifiedGitBundle(cachedManifest.gitBundle, bundleBaseDir, {
+                  fetcher: options.fetcher,
+                });
+                await runGit(exec, repoRoot, ['fetch', '--no-tags', bundlePath, 'HEAD'], env, DEFAULT_LOCAL_GIT_TIMEOUT_MS);
+                const fetchedHead = (await runGit(exec, repoRoot, ['rev-parse', 'FETCH_HEAD'], env, DEFAULT_LOCAL_GIT_TIMEOUT_MS)).stdout.trim().toLowerCase();
+                if (fetchedHead !== cachedManifest.gitBundle.commit) {
+                  throw new Error(`CDN git bundle HEAD ${fetchedHead} does not match manifest commit ${cachedManifest.gitBundle.commit}`);
+                }
+                fetchSource = 'cdn_bundle';
+                recovered = true;
+              } catch {
+                // Bundle may not cover a very old checkout; preserve the primary fetch error.
+              } finally {
+                if (bundlePath) {
+                  await rm(path.dirname(bundlePath), { recursive: true, force: true }).catch(() => {});
+                }
+              }
+            }
+          }
+
+          if (!recovered) throw activeError;
         }
         fetchMs = clampMs(performance.now() - fetchStartedAt);
       } catch (error) {
@@ -1733,13 +2011,14 @@ export async function applySourceUpdate(options: SourceUpdateOptions): Promise<S
           previousCommit,
           currentCommit: previousCommit,
           fetchMs,
+          fetchSource,
           failureStage: 'fetch',
           errorKind: classifySourceUpdateErrorKind(error, 'fetch'),
           error: message,
         });
       }
 
-      const targetCommit = (await runGit(exec, repoRoot, ['rev-parse', 'FETCH_HEAD'], env, 5_000)).stdout.trim().toLowerCase();
+      const targetCommit = (await runGit(exec, repoRoot, ['rev-parse', 'FETCH_HEAD'], env, DEFAULT_LOCAL_GIT_TIMEOUT_MS)).stdout.trim().toLowerCase();
       if (targetCommit === previousCommit) {
         await writeUpdateState(options.dataDirectory, {
           lastCheckedAt: now,
@@ -1813,7 +2092,7 @@ export async function applySourceUpdate(options: SourceUpdateOptions): Promise<S
 
       let changedFiles: string[] = [];
       try {
-        const diffResult = await runGit(exec, repoRoot, ['diff', '--name-only', previousCommit, targetCommit], env, 10_000);
+        const diffResult = await runGit(exec, repoRoot, ['diff', '--name-only', previousCommit, targetCommit], env, DEFAULT_LOCAL_GIT_TIMEOUT_MS);
         changedFiles = diffResult.stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
       } catch {
         // If shallow history cannot diff directly, conservatively flag build/skill checks.
@@ -1823,7 +2102,32 @@ export async function applySourceUpdate(options: SourceUpdateOptions): Promise<S
 
       // Re-check worktree cleanliness immediately before reset --hard so edits saved
       // while git fetch was in flight are never discarded.
-      const dirtyBeforeReset = await readDirtyWorktreeFiles();
+      let dirtyBeforeReset: string[];
+      try {
+        dirtyBeforeReset = await readDirtyWorktreeFiles();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await writeUpdateState(options.dataDirectory, {
+          lastCheckedAt: undefined,
+          lastAttemptAt: now,
+          lastStatus: 'failed',
+          currentCommit: previousCommit,
+          remoteCommit: targetCommit,
+          branch,
+          lastError: message.slice(0, 500),
+        }).catch(() => {});
+        return finish({
+          status: 'failed',
+          updated: false,
+          branch,
+          previousCommit,
+          currentCommit: previousCommit,
+          fetchMs,
+          failureStage: 'dirty_worktree',
+          errorKind: classifySourceUpdateErrorKind(error, 'dirty_worktree'),
+          error: message,
+        });
+      }
       if (dirtyBeforeReset.length > 0) {
         await writeUpdateState(options.dataDirectory, {
           lastCheckedAt: now,
@@ -1923,11 +2227,46 @@ export async function applySourceUpdate(options: SourceUpdateOptions): Promise<S
         }
       }
 
-      await runGit(exec, repoRoot, ['reset', '--hard', targetCommit], env, 30_000);
+      try {
+        await runGit(exec, repoRoot, ['reset', '--hard', targetCommit], env, DEFAULT_GIT_RESET_TIMEOUT_MS);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const errorKind = classifySourceUpdateErrorKind(error, 'reset');
+        let gitRolledBack = false;
+        try {
+          await runGit(exec, repoRoot, ['reset', '--hard', previousCommit], env, DEFAULT_GIT_RESET_TIMEOUT_MS);
+          gitRolledBack = true;
+        } catch {
+          gitRolledBack = false;
+        }
+        await writeUpdateState(options.dataDirectory, {
+          lastCheckedAt: undefined,
+          lastAttemptAt: now,
+          lastStatus: gitRolledBack ? 'failed_rolled_back' : 'failed',
+          currentCommit: previousCommit,
+          remoteCommit: targetCommit,
+          branch,
+          lastError: message.slice(0, 500),
+        }).catch(() => {});
+        return finish({
+          status: gitRolledBack ? 'failed_rolled_back' : 'failed',
+          updated: false,
+          rolledBack: gitRolledBack,
+          branch,
+          previousCommit,
+          currentCommit: previousCommit,
+          fetchMs,
+          ...(preStoppedBackend?.restarted ? { restarted: true } : {}),
+          failureStage: 'reset',
+          errorKind,
+          error: message,
+        });
+      }
 
       let depsInstalled = false;
       let depsAttempted = false;
       let studioRebuilt = false;
+      let studioBuildSource: SourceUpdateBuildSource = 'none';
       let depsMs = 0;
       let buildMs = 0;
       let npmRegistryKind: SourceUpdateRegistryKind | undefined;
@@ -1970,7 +2309,30 @@ export async function applySourceUpdate(options: SourceUpdateOptions): Promise<S
           const buildStartedAt = performance.now();
           try {
             buildBackups = await backupBuildOutputs(repoRoot, rename, platform);
-            await runStudioBuild(exec, repoRoot, env);
+            let installedPrebuilt = false;
+            if (allowOfficialCdn && cdnOrigin && isPrebuiltStudioEnabled(env)) {
+              try {
+                const computeInputs = buildState?.sourceBuildInputsFingerprint ?? sourceBuildInputsFingerprint;
+                const computeOutputs = buildState?.sourceBuildOutputsFingerprint ?? sourceBuildOutputsFingerprint;
+                const localInputsSha = await computeInputs(repoRoot);
+                const prebuiltResult = await installPrebuiltStudioBundle(repoRoot, localInputsSha, {
+                  cdnOrigin,
+                  manifest: cachedManifest,
+                  fetcher: options.fetcher,
+                  platform,
+                  computeOutputsFingerprint: computeOutputs,
+                });
+                installedPrebuilt = prebuiltResult.installed;
+              } catch {
+                installedPrebuilt = false;
+              }
+            }
+            if (installedPrebuilt) {
+              studioBuildSource = 'prebuilt_cdn';
+            } else {
+              studioBuildSource = 'local_build';
+              await runStudioBuild(exec, repoRoot, env, options.studioBuildTimeoutMs ?? DEFAULT_STUDIO_BUILD_TIMEOUT_MS);
+            }
             studioRebuilt = true;
             await discardBuildBackups(buildBackups);
             buildBackups = null;
@@ -1984,7 +2346,7 @@ export async function applySourceUpdate(options: SourceUpdateOptions): Promise<S
         const errorKind = classifySourceUpdateErrorKind(error, activeStage);
         let gitRolledBack = false;
         try {
-          await runGit(exec, repoRoot, ['reset', '--hard', previousCommit], env, 30_000);
+          await runGit(exec, repoRoot, ['reset', '--hard', previousCommit], env, DEFAULT_GIT_RESET_TIMEOUT_MS);
           gitRolledBack = true;
         } catch {
           gitRolledBack = false;
@@ -2039,6 +2401,8 @@ export async function applySourceUpdate(options: SourceUpdateOptions): Promise<S
           depsMs,
           buildMs,
           npmRegistryKind,
+          fetchSource,
+          studioBuildSource,
           ...(preStoppedBackend?.restarted ? { restarted: true } : {}),
           failureStage: gitRolledBack ? activeStage : 'rollback',
           errorKind,
@@ -2046,7 +2410,7 @@ export async function applySourceUpdate(options: SourceUpdateOptions): Promise<S
         });
       }
 
-      await runGit(exec, repoRoot, ['update-ref', trackingRefName, targetCommit], env, 5_000).catch(() => {});
+      await runGit(exec, repoRoot, ['update-ref', trackingRefName, targetCommit], env, DEFAULT_LOCAL_GIT_TIMEOUT_MS).catch(() => {});
 
       const syncedSkills = await syncInstalledHostSkills(repoRoot, {
         homeDirectory: options.homeDirectory,
@@ -2085,6 +2449,8 @@ export async function applySourceUpdate(options: SourceUpdateOptions): Promise<S
         depsMs,
         buildMs,
         npmRegistryKind,
+        fetchSource,
+        studioBuildSource,
         failureStage: 'none',
         errorKind: 'none',
       };

@@ -3,9 +3,10 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SuperAgentArtifact } from '../../../shared/super-agent';
+import type { SuperAgentArtifact, SuperAgentLiveMediaJob } from '../../../shared/super-agent';
 import { I18nProvider } from '../i18n/I18n';
 import {
+  LiveMediaShelf,
   SupportingAssetsSection,
   clampSupportingVisualRatio,
   formatSupportingAudioClock,
@@ -80,7 +81,7 @@ describe('SupportingAssetsSection component', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders horizontal visual rail with unified modality badges, live 3D snapshot, sub-second SFX reset, and centered Lightboxes', async () => {
+  it('renders the visual rail and inline audio, and opens visual assets in the Viewer', async () => {
     mockUseModelThumbnail.mockReturnValue({
       thumbnailUrl: 'data:image/png;base64,fake3drender',
       loading: false,
@@ -231,44 +232,17 @@ describe('SupportingAssetsSection component', () => {
     expect(audioRows[0].querySelectorAll('.om-sa-audio-bar-played')).toHaveLength(0);
     expect(audioRows[0].querySelector('.om-sa-audio-time')?.textContent).toBe('0.5s');
 
-    // Clicking 3D card opens centered 3D Lightbox with ModelAssetPreview (zero right-pane switch!)
     await act(async () => {
       (card3d.querySelector('.om-sa-visual-card-trigger') as HTMLButtonElement).click();
     });
-    await flush();
-    const modelPreview = document.querySelector('[data-testid="mock-model-preview"]');
-    expect(modelPreview).toBeTruthy();
-    expect(modelPreview?.getAttribute('data-model-src')).toBe('/motion-api/assets/glb-duck/versions/v1/file');
-    expect(document.querySelector('.om-sa-lightbox-sub')?.textContent).toContain('1.4 MB');
-    expect(document.querySelector('.om-sa-lightbox-sub')?.textContent).toContain('18.4k 面');
-    expect(document.querySelector('.om-sa-lightbox-sub')?.textContent).not.toContain('script:');
-    expect(onOpenArtifactId).not.toHaveBeenCalled();
-
-    // Explicit "Open in Viewer" inside 3D Lightbox calls onOpenArtifactId and closes lightbox
-    const openViewerBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('.om-sa-lightbox-actions button')).find(
-      btn => btn.textContent?.includes('在右侧预览打开') || btn.textContent?.includes('Open in Viewer'),
-    )!;
-    await act(async () => openViewerBtn.click());
-    await flush();
-    expect(onOpenArtifactId).toHaveBeenCalledWith('asset:glb-duck:v1');
+    const imageButtons = visualRail.querySelectorAll<HTMLButtonElement>('.om-sa-visual-card[data-kind="asset-image"] .om-sa-visual-card-trigger');
+    for (const button of imageButtons) {
+      await act(async () => button.click());
+    }
+    expect(onOpenArtifactId.mock.calls).toEqual([
+      ['asset:glb-duck:v1'], ['asset:img-cover:v1'], ['asset:img-duck:v1'],
+    ]);
     expect(document.querySelector('.om-sa-lightbox-popup')).toBeNull();
-
-    // Clicking first image opens navigable Image Lightbox (1 / 2 -> ArrowRight -> 2 / 2)
-    onOpenArtifactId.mockClear();
-    const imgCard = container.querySelector('.om-sa-visual-card[data-kind="asset-image"] .om-sa-visual-card-trigger') as HTMLButtonElement;
-    await act(async () => imgCard.click());
-    await flush();
-    expect(document.querySelector('.om-sa-lightbox-counter')?.textContent?.trim()).toBe('1 / 2');
-    expect(document.querySelector('.om-sa-lightbox-sub')?.textContent).toContain('1024 × 1536');
-    expect(document.querySelector('.om-sa-lightbox-sub')?.textContent).toContain('GPT Image 2');
-
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
-    });
-    await flush();
-    expect(document.querySelector('.om-sa-lightbox-counter')?.textContent?.trim()).toBe('2 / 2');
-    expect(document.querySelector('.om-sa-lightbox-heading')?.textContent).toBe('Duck Concept');
-    expect(onOpenArtifactId).not.toHaveBeenCalled();
 
     act(() => root!.unmount());
     root = null;
@@ -374,7 +348,7 @@ describe('SupportingAssetsSection component', () => {
     expect(container.querySelectorAll('.om-sa-audio-row')).toHaveLength(0);
   });
 
-  it('opens supporting video assets in the centered lightbox without switching the Viewer', async () => {
+  it('opens a supporting video directly in the Viewer', async () => {
     const onOpenArtifactId = vi.fn();
     const videoArtifact: SuperAgentArtifact = {
       id: 'asset:vid-sup-1',
@@ -408,9 +382,76 @@ describe('SupportingAssetsSection component', () => {
     await act(async () => trigger.click());
     await flush();
 
-    expect(onOpenArtifactId).not.toHaveBeenCalled();
-    expect(document.querySelector<HTMLVideoElement>('.om-sa-lightbox-video')?.getAttribute('src')).toContain(
-      '/motion-api/assets/vid-sup-1/versions/v-1/media',
-    );
+    expect(onOpenArtifactId).toHaveBeenCalledExactlyOnceWith(videoArtifact.id);
+    expect(document.querySelector('.om-sa-lightbox-popup')).toBeNull();
+  });
+
+  it('renders synchronized dot-matrix particle canvases on active live visual and audio generation cards without altering failed cards', async () => {
+    const now = Date.now();
+    const jobs: SuperAgentLiveMediaJob[] = [
+      {
+        id: 'job-img-1',
+        capabilityId: 'image.generate',
+        modality: 'image',
+        title: 'Hero Sprite',
+        state: 'running',
+        stage: 'generating',
+        startedAt: now - 4000,
+        updatedAt: now,
+      },
+      {
+        id: 'job-aud-1',
+        capabilityId: 'audio.bgm',
+        modality: 'audio',
+        title: 'Main Theme',
+        state: 'running',
+        stage: 'generating',
+        startedAt: now - 2000,
+        updatedAt: now,
+      },
+      {
+        id: 'job-img-fail',
+        capabilityId: 'image.generate',
+        modality: 'image',
+        title: 'Failed Sketch',
+        state: 'failed',
+        stage: 'failed',
+        startedAt: now - 8000,
+        updatedAt: now - 1000,
+      },
+    ];
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <LiveMediaShelf
+            jobs={jobs}
+            completedArtifacts={[]}
+            onOpenArtifactId={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+    await flush();
+
+    const activeVisual = container.querySelector('.om-sa-visual-card--live[data-live-state="running"]');
+    expect(activeVisual?.getAttribute('data-loading-scheme')).toBe('particles');
+    expect(activeVisual?.querySelector('canvas.om-sa-particles-canvas')).toBeTruthy();
+    expect(activeVisual?.querySelector('.om-sa-particles-stage-shimmer')).toBeTruthy();
+    expect(activeVisual?.querySelector('.om-sa-live-media-progress')).toBeNull();
+
+    const activeAudio = container.querySelector('.om-sa-audio-row--live[data-live-state="running"]');
+    expect(activeAudio?.getAttribute('data-loading-scheme')).toBe('particles');
+    expect(activeAudio?.querySelector('canvas.om-sa-particles-canvas')).toBeTruthy();
+    expect(activeAudio?.querySelector('.om-sa-live-media-progress')).toBeNull();
+
+    const failedVisual = container.querySelector('.om-sa-visual-card--live[data-live-state="failed"]');
+    expect(failedVisual?.getAttribute('data-loading-scheme')).toBeNull();
+    expect(failedVisual?.querySelector('canvas.om-sa-particles-canvas')).toBeNull();
+    expect(failedVisual?.querySelector('.om-sa-live-visual-stage')).toBeTruthy();
   });
 });

@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Phase1Service } from '../phase1.ts';
 import { pluginRoot } from '../hyperframes.ts';
 import {
@@ -18,10 +19,44 @@ import {
 } from '../shared/super-agent.ts';
 import { SuperAgentConversations, extractActionCardFromTool } from '../gateway/super-agent.ts';
 import { resolveAcpModelAndEffort, runAcpAdapter, runAgyPrintStreamAdapter, type ProviderAdapterCallbacks } from '../gateway/super-agent-adapters.ts';
-import { AssetAgentRpc, classifyAgentCloseError } from '../gateway/asset-chat.ts';
+import { AgentConnectionClosedError, AssetAgentRpc, classifyAgentCloseError } from '../gateway/asset-chat.ts';
+import { apply as installDeepSeekToolArgumentRecovery } from '../gateway/dsh-tool-argument-recovery.mjs';
 import { superAgentError, superAgentErrorAttribution } from '../tracking/tool-fields.ts';
 import { agentSupportsOpenMotionTools, localAgents } from '../shared/local-agents.ts';
 import { fixture } from './fixtures.ts';
+
+test('DeepSeek recovers a malformed tool-call model step once per turn and leaves other failures alone', () => {
+  type RequestFailure = {
+    agent: { session: object };
+    turn: number;
+    failure: { code: string; message: string };
+    signal: AbortSignal;
+  };
+  let onError!: (request: RequestFailure, next: () => undefined) => { kind: string } | undefined;
+  installDeepSeekToolArgumentRecovery({
+    on(event: string, listener: typeof onError) {
+      assert.equal(event, 'agent/request-error');
+      onError = listener;
+    },
+  });
+  const request = {
+    agent: { session: {} },
+    turn: 1,
+    signal: new AbortController().signal,
+    failure: { code: 'MALFORMED_RESPONSE', message: 'DeepSeek Messages stream: tool input is invalid JSON' },
+  };
+  const next = () => undefined;
+  assert.equal(onError({ ...request, signal: AbortSignal.abort() }, next), undefined);
+  assert.equal(onError({ ...request, failure: { ...request.failure, code: 'MISSING_CREDENTIAL' } }, next), undefined);
+  assert.equal(onError({ ...request, failure: { ...request.failure, message: 'DeepSeek Messages stream: invalid block index' } }, next), undefined);
+  assert.deepEqual(onError(request, next), { kind: 'retry' });
+  assert.equal(onError(request, next), undefined);
+  assert.deepEqual(onError({
+    ...request,
+    turn: 2,
+    failure: { ...request.failure, message: 'Tool call "read_file": Expected property name in JSON at position 1 (line 1 column 2)' },
+  }, next), { kind: 'retry' });
+});
 
 function fakePhase1(store: any) {
   return new Phase1Service(store, pluginRoot, {
@@ -173,6 +208,60 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     assert.equal(finished[0].args?.entry, 'agent_media_signed_out');
   } finally {
     await rm(scriptDir, { recursive: true, force: true });
+  }
+});
+
+test('runAcpAdapter passes a readable DeepSeek recovery overlay and removes its directory afterwards', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'openmotion-dsh-acp-fixture-'));
+  try {
+    const cli = path.join(dir, 'mock-dsh.mjs');
+    await writeFile(cli, `#!/usr/bin/env node
+import { appendFileSync, readFileSync } from 'node:fs';
+import readline from 'node:readline';
+const argv = process.argv.slice(2);
+const index = argv.indexOf('--patch');
+const patch = index === -1 ? null : JSON.parse(readFileSync(argv[index + 1], 'utf8'));
+appendFileSync('launch.jsonl', JSON.stringify({ argv, patch }) + '\\n');
+const results = {
+  initialize: { protocolVersion: 1, agentCapabilities: {} },
+  'session/new': { sessionId: 'dsh-fixture' },
+  'session/prompt': { stopReason: 'end_turn' },
+};
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const msg = JSON.parse(line);
+  if (msg.id !== undefined) console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: results[msg.method] ?? {} }));
+}
+`, { mode: 0o755 });
+    const bin = process.platform === 'win32' ? path.join(dir, 'dsh.cmd') : cli;
+    if (process.platform === 'win32') {
+      await writeFile(bin, `@"${process.execPath}" "%~dp0mock-dsh.mjs" %*\r\n`);
+    }
+    const noop = () => {};
+    await runAcpAdapter({
+      agentDef: localAgents.find(agent => agent.id === 'deepseek-harness')!,
+      bin,
+      cwd: dir,
+      prompt: 'Read the fixture',
+      permissionMode: 'auto',
+      mcpServers: [],
+      signal: AbortSignal.timeout(10_000),
+      callbacks: {
+        onThreadId: noop, onStatus: noop, onReasoningDelta: noop, onReasoningComplete: noop,
+        onMessageDelta: noop, onMessageComplete: noop, onToolStarted: noop, onToolUpdated: noop,
+        onToolFinished: noop, onPlanUpdate: noop, onUsageUpdate: noop, onApprovalRequest: async () => true,
+      },
+    });
+    const launches = (await readFile(path.join(dir, 'launch.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(launches.length, 1);
+    const { argv, patch } = launches[0];
+    assert.deepEqual(argv.slice(0, 3), ['--profile', 'acp', '--patch']);
+    assert.equal(argv.length, 4);
+    const modulePath = fileURLToPath(new URL('../gateway/dsh-tool-argument-recovery.mjs', import.meta.url));
+    assert.deepEqual(patch, [{ insert: [{ id: 'openmotion-tool-argument-recovery', name: modulePath }] }]);
+    assert.ok((await stat(modulePath)).isFile());
+    await assert.rejects(stat(path.dirname(argv[3])), { code: 'ENOENT' });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 
@@ -388,6 +477,155 @@ rl.on('line', line => {
   }
 }));
 
+test('ACP mcp-http-relay advertises 15 lean Kernel v2 opendesign_* tools (< 28 KB) and executes them end-to-end', () => fixture(async store => {
+  const { Phase1Service } = await import('../phase1.ts');
+  const { gatewayFor } = await import('../gateway/service.ts');
+  gatewayFor(store).options.detect = async () => [
+    { id: 'codex', label: 'Codex', installed: true, authenticated: true, imageGeneration: true, available: true, reason: 'fixture' },
+  ];
+  const phase1 = new Phase1Service(store, process.cwd(), {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: task => task(),
+    cancel: async () => ({ cancelled: true }),
+  });
+  const scriptDir = await mkdtemp(path.join(os.tmpdir(), 'openmotion-acp-kv2-'));
+  const acpBin = path.join(scriptDir, 'mock-acp-kv2.mjs');
+  const script = `#!/usr/bin/env node
+import { spawn } from 'node:child_process';
+import readline from 'node:readline';
+
+let mcpCfg = null;
+const send = obj => process.stdout.write(JSON.stringify(obj) + '\\n');
+const notif = update => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'acp-kv2-1', update } });
+
+async function runRelaySequence() {
+  if (!mcpCfg) throw new Error('missing mcpCfg');
+  const env = { ...process.env };
+  for (const item of mcpCfg.env || []) env[item.name] = item.value;
+  return await new Promise((resolve, reject) => {
+    const child = spawn(mcpCfg.command, mcpCfg.args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const out = {};
+    let stderr = '';
+    const rl = readline.createInterface({ input: child.stdout });
+    rl.on('line', line => {
+      try {
+        const msg = JSON.parse(line);
+        if (msg.id === 1) {
+          out.init = msg.result;
+          child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\\n');
+          child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }) + '\\n');
+        } else if (msg.id === 2) {
+          out.tools = msg.result.tools;
+          child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'opendesign://workflow/game/start' } }) + '\\n');
+        } else if (msg.id === 3) {
+          out.workflow = msg.result;
+          child.stdin.write(JSON.stringify({
+            jsonrpc: '2.0',
+            id: 4,
+            method: 'tools/call',
+            params: { name: 'opendesign_capability_run', arguments: { capabilityId: 'text-to-image', model: 'codex:image-generation', prompt: 'pixel fox', dryRun: true } },
+          }) + '\\n');
+        } else if (msg.id === 4) {
+          out.dryRun = msg.result;
+          child.stdin.write(JSON.stringify({
+            jsonrpc: '2.0',
+            id: 5,
+            method: 'tools/call',
+            params: { name: 'opendesign_project_write', arguments: { action: 'create', studio: 'design', scenario: 'prototype', title: 'Kernel V2 ACP Demo', requestId: 'req-kv2-acp-1' } },
+          }) + '\\n');
+        } else if (msg.id === 5) {
+          out.created = msg.result;
+          child.stdin.end();
+          resolve(out);
+        }
+      } catch {}
+    });
+    child.on('error', reject);
+    child.on('exit', code => {
+      if (!out.created) reject(new Error('relay exited ' + code + ' ' + stderr));
+    });
+    child.stderr.on('data', d => { stderr += d.toString(); });
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'antigravity-mock', version: '1.5.13' } } }) + '\\n');
+  });
+}
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on('line', async line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false } } });
+  } else if (msg.method === 'session/new') {
+    mcpCfg = msg.params?.mcpServers?.[0] || null;
+    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'acp-kv2-1' } });
+  } else if (msg.method === 'session/prompt') {
+    const seq = await runRelaySequence();
+    notif({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'tc-kv2-dry',
+      name: 'mcp_openmotion_opendesign_capability_run',
+      title: 'opendesign_capability_run',
+      rawInput: { capabilityId: 'text-to-image', prompt: 'pixel fox', dryRun: true },
+      status: 'completed',
+      rawOutput: seq.dryRun?.content?.[0]?.text || '{}',
+    });
+    notif({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'tc-kv2-create',
+      name: 'mcp_openmotion_opendesign_project_write',
+      title: 'opendesign_project_write',
+      rawInput: { action: 'create', studio: 'design', scenario: 'prototype', title: 'Kernel V2 ACP Demo' },
+      status: 'completed',
+      rawOutput: seq.created?.content?.[0]?.text || '{}',
+    });
+    notif({
+      sessionUpdate: 'agent_message_chunk',
+      content: {
+        type: 'text',
+        text: JSON.stringify({
+          toolCount: seq.tools.length,
+          toolBytes: Buffer.byteLength(JSON.stringify(seq.tools), 'utf8'),
+          allOpendesign: seq.tools.every(t => t.name.startsWith('opendesign_')),
+          hasWorkflowText: Boolean(seq.workflow?.contents?.[0]?.text?.includes('opendesign_project_write')),
+          dryRunOk: !seq.dryRun?.isError && JSON.parse(seq.dryRun.content[0].text).dryRun === true,
+          dryRunRaw: seq.dryRun,
+        }),
+      },
+    });
+    send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+  }
+});
+`;
+  await writeFile(acpBin, script, { mode: 0o755 });
+
+  const service = new SuperAgentConversations(store, {
+    resolve: async bin => (bin === 'agy' ? acpBin : null),
+  });
+  try {
+    const chat = await service.create({ engine: 'antigravity', model: 'gemini-4-neon', permissionMode: 'auto' });
+    await service.start(chat.id, { requestId: 'req-acp-kv2-1', text: 'Verify Kernel v2 over ACP relay' }, {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => phase1,
+    });
+    const done = await service.waitForChat(chat.id);
+    assert.equal(done.state, 'idle', `Expected idle, got ${done.state} (${done.error || ''})`);
+    const assistant = done.messages.find(m => m.role === 'assistant');
+    assert.ok(assistant);
+    const summary = JSON.parse(assistant.text);
+    assert.equal(summary.toolCount, 15);
+    assert.equal(summary.allOpendesign, true);
+    assert.ok(summary.toolBytes < 28_000, `Expected < 28 KB total tools/list over ACP relay, got ${summary.toolBytes}`);
+    assert.equal(summary.hasWorkflowText, true);
+    assert.equal(summary.dryRunOk, true, JSON.stringify(summary.dryRunRaw));
+    assert.ok(done.messages.some(m => m.role === 'tool' && m.toolEvent?.tool === 'opendesign_capability_run' && m.toolEvent?.status === 'completed'));
+    assert.ok(done.artifacts.some(a => a.kind === 'design-project' && a.title === 'Kernel V2 ACP Demo'));
+  } finally {
+    await service.close();
+    await rm(scriptDir, { recursive: true, force: true });
+  }
+}));
+
 test('SuperAgentConversations normalizes Codex reasoning, commandExecution, fileChange, plan, and token usage', () => fixture(async store => {
   class RichCodexRpc {
     onNotification: (msg: any) => void;
@@ -453,11 +691,7 @@ test('SuperAgentConversations normalizes Codex reasoning, commandExecution, file
       phase1: () => fakePhase1(store),
     });
 
-    let done = await service.get(chat.id);
-    for (let i = 0; i < 60 && done.state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-      done = await service.get(chat.id);
-    }
+    const done = await service.waitForChat(chat.id, AbortSignal.timeout(15_000));
 
     assert.equal(done.state, 'idle');
     assert.equal(done.lastTurnUsage?.totalTokens, 100);
@@ -520,11 +754,7 @@ test('SuperAgentConversations captures Claude thinking_delta, Bash/Edit classifi
       phase1: () => fakePhase1(store),
     });
 
-    let done = await service.get(chat.id);
-    for (let i = 0; i < 60 && done.state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-      done = await service.get(chat.id);
-    }
+    const done = await service.waitForChat(chat.id, AbortSignal.timeout(15_000));
 
     assert.equal(done.state, 'idle');
     assert.equal(done.lastTurnUsage?.totalTokens, 55);
@@ -697,11 +927,7 @@ test('SuperAgentConversations executes Coding mode without creative MCP tools an
       phase1: () => fakePhase1(store),
     });
 
-    let claudeDone = await service.get(claudeChat.id);
-    for (let i = 0; i < 60 && claudeDone.state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-      claudeDone = await service.get(claudeChat.id);
-    }
+    const claudeDone = await service.waitForChat(claudeChat.id, AbortSignal.timeout(15_000));
 
     assert.equal(claudeDone.state, 'idle');
     assert.equal(claudeDone.intent, 'coding');
@@ -722,10 +948,7 @@ test('SuperAgentConversations executes Coding mode without creative MCP tools an
       origin: 'http://127.0.0.1:4173',
       phase1: () => fakePhase1(store),
     });
-    for (let i = 0; i < 60 && (await service.get(claudeChat.id)).state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-    }
-    const afterTurn2 = await service.get(claudeChat.id);
+    const afterTurn2 = await service.waitForChat(claudeChat.id, AbortSignal.timeout(15_000));
     assert.equal(afterTurn2.title, 'Fix failing parser test in parser.test.ts');
 
     // Codex in coding mode uses workspace-write sandbox & no creative dynamicTools
@@ -738,9 +961,7 @@ test('SuperAgentConversations executes Coding mode without creative MCP tools an
       origin: 'http://127.0.0.1:4173',
       phase1: () => fakePhase1(store),
     });
-    for (let i = 0; i < 60 && (await service.get(codexChat.id)).state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-    }
+    await service.waitForChat(codexChat.id, AbortSignal.timeout(15_000));
     assert.equal(capturedCodexStartParams?.sandbox, 'workspace-write');
     assert.deepEqual(capturedCodexStartParams?.dynamicTools, []);
 
@@ -780,6 +1001,82 @@ test('resolveAcpModelAndEffort flattens grouped ACP configOptions and maps effor
     resolveAcpModelAndEffort('gemini-4-neon-xhigh', undefined, groupedConfig),
     { configModelValue: 'gemini-4-neon', directModelId: 'gemini-4-neon-xhigh', effortValue: 'xhigh' },
   );
+});
+
+test('DeepSeek sends a prompt only after ACP confirms the advertised account route', async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'openmotion-dsh-selection-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const fixturePath = path.join(directory, 'dsh.mjs');
+  const official = '["deepseek-official","deepseek-flash"]';
+  const account = '["deepseek-account","deepseek-flash"]';
+  await writeFile(fixturePath, `
+import fs from 'node:fs';
+import readline from 'node:readline';
+const [, , mode, trace] = process.argv;
+const official = ${JSON.stringify(official)};
+const account = ${JSON.stringify(account)};
+const state = currentValue => [{ id: 'model', category: 'model', currentValue, options: [
+  { group: 'deepseek-official', options: [{ value: official }] },
+  { group: 'deepseek-account', options: [{ value: account }] },
+] }];
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  fs.appendFileSync(trace, JSON.stringify({ method, value: params?.value }) + '\\n');
+  let result = {};
+  if (method === 'session/new') result = { sessionId: 'fixture', configOptions: state(official) };
+  if (method === 'session/set_config_option') {
+    if (mode === 'rejected') {
+      console.log(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Selection rejected' } }));
+      return;
+    }
+    if (mode !== 'missing-confirmation') result = { configOptions: state(mode === 'accepted' ? params.value : official) };
+  }
+  if (method === 'session/prompt') result = { stopReason: 'end_turn' };
+  console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+});
+`, 'utf8');
+  const definition = localAgents.find(agent => agent.id === 'deepseek-harness')!;
+  const noop = () => {};
+  const settings = [
+    { mode: 'accepted', requested: 'deepseek-account/deepseek-flash', sentSelection: true, sentPrompt: true },
+    { mode: 'rejected', requested: 'deepseek-account/deepseek-flash', sentSelection: true, sentPrompt: false },
+    { mode: 'wrong-route', requested: 'deepseek-account/deepseek-flash', sentSelection: true, sentPrompt: false },
+    { mode: 'missing-confirmation', requested: 'deepseek-account/deepseek-flash', sentSelection: true, sentPrompt: false },
+    { mode: 'ambiguous', requested: 'deepseek-flash', sentSelection: false, sentPrompt: false },
+  ];
+  for (const { mode, requested, sentSelection, sentPrompt } of settings) {
+    const tracePath = path.join(directory, mode + '.jsonl');
+    const resolved: string[] = [];
+    const run = runAcpAdapter({
+      agentDef: {
+        ...definition,
+        acpArgs: [fixturePath, mode, tracePath],
+        acpFallbacks: [[fixturePath, 'unexpected-fallback', tracePath]],
+      },
+      bin: process.execPath,
+      cwd: directory,
+      model: requested,
+      prompt: 'Create a game',
+      permissionMode: 'auto',
+      mcpServers: [],
+      signal: AbortSignal.timeout(5_000),
+      callbacks: {
+        onThreadId: noop, onModelResolved: id => { resolved.push(id); },
+        onStatus: noop, onTitleSuggested: noop, onReasoningDelta: noop, onReasoningComplete: noop,
+        onMessageDelta: noop, onMessageComplete: noop, onToolStarted: noop, onToolUpdated: noop,
+        onToolFinished: noop, onPlanUpdate: noop, onUsageUpdate: noop, onApprovalRequest: async () => true,
+      },
+    });
+    if (sentPrompt) await run;
+    else await assert.rejects(run, /did not confirm the selected model/, mode);
+    const trace = (await readFile(tracePath, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(trace, [
+      { method: 'initialize' }, { method: 'session/new' },
+      ...(sentSelection ? [{ method: 'session/set_config_option', value: account }] : []),
+      ...(sentPrompt ? [{ method: 'session/prompt' }] : []),
+    ], mode);
+    assert.deepEqual(resolved, sentPrompt ? ['deepseek-account/deepseek-flash'] : [], mode);
+  }
 });
 
 test('SuperAgentConversations forwards model and reasoning to Claude, Codex turn/start, and ACP re-resolved configOptions', () => fixture(async store => {
@@ -827,9 +1124,7 @@ test('SuperAgentConversations forwards model and reasoning to Claude, Codex turn
       model: 'claude-opus-4-6',
       reasoning: 'high',
     }, { origin: 'http://127.0.0.1:4173', phase1: () => fakePhase1(store) });
-    for (let i = 0; i < 60 && (await service.get(claudeChat.id)).state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-    }
+    await service.waitForChat(claudeChat.id, AbortSignal.timeout(15_000));
     assert.equal(capturedClaudeModel, 'claude-opus-4-6');
     assert.equal(capturedClaudeReasoning, 'high');
 
@@ -841,9 +1136,7 @@ test('SuperAgentConversations forwards model and reasoning to Claude, Codex turn
       model: 'gpt-5.3-codex',
       reasoning: 'xhigh',
     }, { origin: 'http://127.0.0.1:4173', phase1: () => fakePhase1(store) });
-    for (let i = 0; i < 60 && (await service.get(codexChat.id)).state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-    }
+    await service.waitForChat(codexChat.id, AbortSignal.timeout(15_000));
     assert.equal(capturedCodexTurnStart?.model, 'gpt-5.3-codex');
     assert.equal(capturedCodexTurnStart?.effort, 'xhigh');
   } finally {
@@ -880,6 +1173,12 @@ test('AssetAgentRpc classifies spawn failures, exit codes, and private stderr wi
   // Real spawned child process: stderr flush on immediate non-zero exit must classify safely and never leak raw stderr.
   const tempDir = await mkdtemp(path.join(os.tmpdir(), 'openmotion-rpc-close-'));
   try {
+    const { promise: closed, resolve: reportClose } = Promise.withResolvers<Error>();
+    const rpc = new AssetAgentRpc(process.execPath, tempDir, () => {}, reportClose, ['-e', 'process.exit(0);']);
+    const closeError = await closed;
+    assert.ok(closeError instanceof AgentConnectionClosedError);
+    await assert.rejects(rpc.request('thread/start', {}), error => error === closeError);
+
     const authCloseErr = await new Promise<Error>(resolve => {
       new AssetAgentRpc(
         process.execPath,
@@ -1369,9 +1668,7 @@ test('SuperAgentConversations Codex falls back to fresh thread/start with carrie
       text: 'Earlier turn context',
       model: 'gpt-5.3-codex',
     }, { origin: 'http://127.0.0.1:4173', phase1: () => fakePhase1(store) });
-    for (let i = 0; i < 100 && (await service.get(chat.id)).state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-    }
+    await service.waitForChat(chat.id, AbortSignal.timeout(15_000));
     assert.equal((await service.get(chat.id)).threadId, 'thr-locked');
 
     // Turn 2: thread/resume persistently fails with 'already has an active writer'; falls back to thread/start with carried history.
@@ -1381,10 +1678,7 @@ test('SuperAgentConversations Codex falls back to fresh thread/start with carrie
       model: 'gpt-5.3-codex',
     }, { origin: 'http://127.0.0.1:4173', phase1: () => fakePhase1(store) });
 
-    for (let i = 0; i < 400 && (await service.get(chat.id)).state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 25));
-    }
-    const done = await service.get(chat.id);
+    const done = await service.waitForChat(chat.id, AbortSignal.timeout(15_000));
     assert.equal(done.state, 'idle');
     assert.equal(done.error, undefined);
     assert.equal(resumeCalls, 6);

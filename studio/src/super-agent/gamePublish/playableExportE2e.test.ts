@@ -4,7 +4,6 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { deflateSync } from 'node:zlib';
 import { parse as parseAcorn } from 'acorn';
 import { afterEach, describe, expect, it } from 'vitest';
 import { gameHttp, GameProjects } from '../../../../game-projects.ts';
@@ -44,60 +43,21 @@ function makeTinyWav(): Buffer {
   return buf;
 }
 
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-    table[i] = c >>> 0;
-  }
-  return table;
-})();
-
-function crc32(buf: Buffer): number {
-  let crc = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) crc = CRC_TABLE[(crc ^ buf[i]!) & 0xff]! ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-function pngChunk(type: string, data: Buffer): Buffer {
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length, 0);
-  const typeBuf = Buffer.from(type, 'ascii');
-  const crcInput = Buffer.concat([typeBuf, data]);
-  const crcBuf = Buffer.alloc(4);
-  crcBuf.writeUInt32BE(crc32(crcInput), 0);
-  return Buffer.concat([len, typeBuf, data, crcBuf]);
-}
-
-/** Deterministic incompressible RGB PNG of controllable size (valid signature + IHDR + IDAT + IEND). */
-function createIncompressiblePng(width: number, height: number): Buffer {
-  const stride = 1 + width * 3;
-  const raw = Buffer.alloc(stride * height);
+/** Deterministic incompressible WebP-headed binary payload of controllable size (skips PNG->WebP re-encoding). */
+function createIncompressibleWebp(byteLength: number): Buffer {
+  const payloadLen = Math.max(16, byteLength - 20);
+  const buf = Buffer.alloc(20 + payloadLen);
+  buf.write('RIFF', 0, 'ascii');
+  buf.writeUInt32LE(buf.length - 8, 4);
+  buf.write('WEBP', 8, 'ascii');
+  buf.write('VP8 ', 12, 'ascii');
+  buf.writeUInt32LE(payloadLen, 16);
   let seed = 0x12345678;
-  for (let y = 0; y < height; y++) {
-    const rowStart = y * stride;
-    raw[rowStart] = 0; // filter None
-    for (let x = 1; x < stride; x++) {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      raw[rowStart + x] = (seed >>> 16) & 0xff;
-    }
+  for (let i = 20; i < buf.length; i++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    buf[i] = (seed >>> 16) & 0xff;
   }
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 2; // RGB
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
-  const idat = deflateSync(raw, { level: 0 });
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    pngChunk('IHDR', ihdr),
-    pngChunk('IDAT', idat),
-    pngChunk('IEND', Buffer.alloc(0)),
-  ]);
+  return buf;
 }
 
 /** Extracts inline classic script bodies from HTML (excluding external-src tags). */
@@ -410,14 +370,14 @@ window.__NESTED_TAG__ = nestedTag;`,
     const { dir: gameDir } = await games.locate(created.game.id, true);
     await mkdir(path.join(gameDir, 'assets'), { recursive: true });
 
-    // ~2.1 MB incompressible PNG -> base64 single-HTML > 2 MB, raw ZIP ~2.1 MB < 5 MB
-    const midPng = createIncompressiblePng(1000, 720);
-    expect(midPng.length).toBeGreaterThan(2 * 1024 * 1024);
-    expect(midPng.length).toBeLessThan(3 * 1024 * 1024);
-    await writeFile(path.join(gameDir, 'assets/big-sprite.png'), midPng);
+    // ~2.2 MB incompressible WebP -> base64 single-HTML > 2 MB, raw ZIP ~2.2 MB < 5 MB
+    const midWebp = createIncompressibleWebp(2_200_000);
+    expect(midWebp.length).toBeGreaterThan(2 * 1024 * 1024);
+    expect(midWebp.length).toBeLessThan(3 * 1024 * 1024);
+    await writeFile(path.join(gameDir, 'assets/big-sprite.webp'), midWebp);
     await games.write(created.game.id, [{
       path: 'index.html',
-      content: '<!DOCTYPE html><html><head><title>Meta</title></head><body><img src="./assets/big-sprite.png"><button onclick="window.openStore()">Play</button></body></html>',
+      content: '<!DOCTYPE html><html><head><title>Meta</title></head><body><img src="./assets/big-sprite.webp"><button onclick="window.openStore()">Play</button></body></html>',
     }]);
 
     const midPkg = await buildPlayablePackage(created.game.id, {
@@ -437,15 +397,15 @@ window.__NESTED_TAG__ = nestedTag;`,
     });
     expect(midPkg.checks.filter(c => c.tone === 'fail')).toEqual([]);
     const midZip = await unzipArchive(new Uint8Array(await midPkg.blob.arrayBuffer()));
-    const midSprite = midZip.get('assets/big-sprite.png');
+    const midSprite = midZip.get('assets/big-sprite.webp');
     expect(midSprite).toBeDefined();
-    expect(Buffer.from(midSprite!)).toEqual(midPng);
+    expect(Buffer.from(midSprite!)).toEqual(midWebp);
 
-    // ~5.4 MB incompressible PNG -> exceeds Meta 5 MB ZIP cap
+    // ~5.4 MB incompressible WebP -> exceeds Meta 5 MB ZIP cap
     clearPublishBundleCache();
-    const overPng = createIncompressiblePng(1400, 1300);
-    expect(overPng.length).toBeGreaterThan(5 * 1024 * 1024);
-    await writeFile(path.join(gameDir, 'assets/big-sprite.png'), overPng);
+    const overWebp = createIncompressibleWebp(5_400_000);
+    expect(overWebp.length).toBeGreaterThan(5 * 1024 * 1024);
+    await writeFile(path.join(gameDir, 'assets/big-sprite.webp'), overWebp);
     const overPkg = await buildPlayablePackage(created.game.id, {
       orientation: 'portrait',
       ios: 'https://apps.apple.com/app/id2',

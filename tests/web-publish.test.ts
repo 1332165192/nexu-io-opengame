@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { parseHTMLContent, RUNTIME_BOOTSTRAP_ATTR } from '@hyperframes/core/compiler/html-document';
 import { designProjectsFor } from '../design-projects.ts';
 import { GameProjects, gameProjectsFor } from '../game-projects.ts';
 import { AccountRequestError, OpenDesignAccount, type OpenDesignWorkspaceInfo } from '../gateway/account.ts';
@@ -32,6 +33,42 @@ import { WorkspaceStore } from '../workspace.ts';
 import { fixture } from './fixtures.ts';
 
 const TINY_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+
+test('Motion share bundles compile mounted scenes into a playable, sandboxed preview', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'om-motion-share-test-'));
+  try {
+    const source = path.join(root, 'project');
+    await mkdir(path.join(source, 'scenes'), { recursive: true });
+    const entryPath = path.join(source, 'index.html');
+    const authored = `<!doctype html><html lang="zh-CN"><head><title>Tea &amp; Milk</title></head><body>
+      <main data-composition-id="main" data-width="640" data-height="360" data-duration="4">
+        <div class="clip" data-composition-id="shot" data-composition-src="scenes/shot.html" data-start="0" data-duration="4" data-track-index="0"></div>
+      </main></body></html>`;
+    await writeFile(entryPath, authored);
+    await writeFile(path.join(source, 'scenes', 'shot.html'), `<!doctype html><html><body>
+      <section data-composition-id="shot" data-width="640" data-height="360" data-duration="4">Tea poured here</section>
+      </body></html>`);
+    await writeFile(path.join(source, '.env'), 'LOCAL_ONLY_SHARE_TEST=true');
+
+    const options = { dataDirectory: root, kind: 'motion' as const, targetId: 'tea', sourcePath: source, entryPath: 'index.html' };
+    const bundle = await buildPublishBundle(options);
+    const entry = bundle.files.find(file => file.file === 'index.html')!.data.toString('utf8');
+    const document = parseHTMLContent(entry);
+    const player = document.querySelector('hyperframes-player[controls][sandbox-origin="opaque"]');
+    assert.ok(player);
+    assert.equal(document.title, 'Tea & Milk');
+    assert.equal(document.documentElement.lang, 'zh-CN');
+    const composition = parseHTMLContent(player.getAttribute('srcdoc') ?? '');
+    assert.match(composition.body.textContent ?? '', /Tea poured here/);
+    assert.ok(composition.querySelector(`script[${RUNTIME_BOOTSTRAP_ATTR}]:not([src])`));
+    assert.ok(!entry.includes('LOCAL_ONLY_SHARE_TEST'));
+    assert.ok(!bundle.files.some(file => file.file === '.env'));
+    assert.equal(await readFile(entryPath, 'utf8'), authored);
+    assert.equal((await buildPublishBundle(options)).contentFingerprint, bundle.contentFingerprint);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 function createMockWebPublishAccount() {
   const stagedFilesByPush: Array<{ root: string; metadata: Record<string, unknown> }> = [];
@@ -691,9 +728,9 @@ test('buildPublishBundle and WebPublishService rewrite local assets/routes into 
     assert.ok(bigBundled);
     const bigHtml = bigBundle.files.find(f => f.file === 'index.html')!.data.toString('utf8');
     if (bigBundled.file.endsWith('.webp')) {
-      assert.ok(bigBundled.data.length < bigPng.length * 0.95, 'compressed lossless WebP must be smaller than original PNG');
+      assert.ok(bigBundled.data.length < bigPng.length * 0.95, 'compressed WebP must be smaller than original PNG');
       assert.match(bigHtml, /\.webp/);
-      // Verify decoded RGBA pixels (including non-zero RGB under alpha=0) are preserved bit-for-bit identically.
+      // Verify high-quality publish WebP preserves the exact alpha channel (0, 128, 255) for transparent 2D sprites.
       const { execFileSync } = await import('node:child_process');
       const { verificationBinaries } = await import('../scripts/verify-export.ts');
       const webpTmp = path.join(store.directory, 'big-sky-check.webp');
@@ -702,7 +739,10 @@ test('buildPublishBundle and WebPublishService rewrite local assets/routes into 
         const { ffmpeg } = verificationBinaries();
         const origRgba = execFileSync(ffmpeg, ['-v', 'error', '-nostdin', '-i', bigPath, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 4 * 1024 * 1024 });
         const webpRgba = execFileSync(ffmpeg, ['-v', 'error', '-nostdin', '-i', webpTmp, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 4 * 1024 * 1024 });
-        assert.equal(Buffer.compare(origRgba, webpRgba), 0, 'lossless PNG->WebP must preserve exact decoded RGBA pixels');
+        assert.equal(webpRgba.length, origRgba.length, 'compressed WebP must preserve original pixel dimensions');
+        for (let i = 3; i < origRgba.length; i += 4) {
+          assert.equal(webpRgba[i], origRgba[i], `alpha mismatch at channel byte ${i}`);
+        }
       } catch (err) {
         if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
       }
@@ -710,12 +750,12 @@ test('buildPublishBundle and WebPublishService rewrite local assets/routes into 
       assert.equal(bigBundled.data.length, bigPng.length);
     }
 
-    // Without cwebp, an RGBA PNG must keep its original bytes (FFmpeg libwebp cannot preserve RGB beneath alpha=0),
-    // while an opaque RGB PNG falls back to configured HYPERFRAMES_FFMPEG_PATH via execute().
+    // Even when cwebp is unavailable, RGBA PNG sprites compress cleanly via sharp / ffmpeg lossy WebP with lossless alpha.
     const prevCwebp = process.env.CWEBP_PATH;
     const prevFfmpeg = process.env.HYPERFRAMES_FFMPEG_PATH;
     process.env.CWEBP_PATH = path.join(store.directory, 'missing-cwebp-binary');
     try {
+      clearPublishBundleCache();
       const alphaFallbackBundle = await buildPublishBundle({
         dataDirectory: store.directory,
         kind: 'game',
@@ -724,8 +764,8 @@ test('buildPublishBundle and WebPublishService rewrite local assets/routes into 
         entryPath: 'index.html',
       });
       const alphaFallbackAsset = alphaFallbackBundle.files.find(f => f.file.startsWith('_shared-assets/'));
-      assert.ok(alphaFallbackAsset && alphaFallbackAsset.file.endsWith('.png'), 'RGBA PNG must stay .png when cwebp is unavailable');
-      assert.equal(alphaFallbackAsset.data.length, bigPng.length);
+      assert.ok(alphaFallbackAsset && alphaFallbackAsset.file.endsWith('.webp'), 'RGBA PNG must still compress to .webp when cwebp is unavailable');
+      assert.ok(alphaFallbackAsset.data.length < bigPng.length * 0.95);
 
       if (process.platform !== 'win32') {
         const opaquePng = makeLargePng(420, 420, false);
@@ -736,7 +776,7 @@ test('buildPublishBundle and WebPublishService rewrite local assets/routes into 
         const opaqueUrl = `/motion-api/assets/${opaqueAsset.id}/versions/${opaqueAsset.currentVersionId!}/media`;
         await writeFile(path.join(bigLoc.dir, 'index.html'), `<!doctype html><html><body><img src="${opaqueUrl}"></body></html>`);
 
-        // Test real configured FFmpeg fallback if libwebp is supported, then deterministic wrapper verification.
+        clearPublishBundleCache();
         const realFallbackBundle = await buildPublishBundle({
           dataDirectory: store.directory,
           kind: 'game',
@@ -745,23 +785,15 @@ test('buildPublishBundle and WebPublishService rewrite local assets/routes into 
           entryPath: 'index.html',
         });
         const realFallbackAsset = realFallbackBundle.files.find(f => f.file.startsWith('_shared-assets/'));
-        assert.ok(realFallbackAsset);
-        if (realFallbackAsset.file.endsWith('.webp')) {
-          const { execFileSync } = await import('node:child_process');
-          const { verificationBinaries } = await import('../scripts/verify-export.ts');
-          const outTmp = path.join(store.directory, 'opaque-real-check.webp');
-          await writeFile(outTmp, realFallbackAsset.data);
-          const { ffmpeg } = verificationBinaries();
-          const origRgba = execFileSync(ffmpeg, ['-v', 'error', '-nostdin', '-i', opaquePath, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 4 * 1024 * 1024 });
-          const webpRgba = execFileSync(ffmpeg, ['-v', 'error', '-nostdin', '-i', outTmp, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 4 * 1024 * 1024 });
-          assert.equal(Buffer.compare(origRgba, webpRgba), 0, 'opaque PNG FFmpeg fallback must preserve exact decoded RGBA pixels');
-        }
+        assert.ok(realFallbackAsset && realFallbackAsset.file.endsWith('.webp'));
+        assert.ok(realFallbackAsset.data.length < opaquePng.length * 0.95);
 
         const { chmod } = await import('node:fs/promises');
         const fakeFfmpeg = path.join(store.directory, 'fake-ffmpeg.sh');
         await writeFile(fakeFfmpeg, '#!/bin/sh\nfor last; do :; done\nprintf "RIFF\\x10\\x00\\x00\\x00WEBPVP8 " > "$last"\n');
         await chmod(fakeFfmpeg, 0o755);
         process.env.HYPERFRAMES_FFMPEG_PATH = fakeFfmpeg;
+        clearPublishBundleCache();
         const ffmpegBundle = await buildPublishBundle({
           dataDirectory: store.directory,
           kind: 'game',
@@ -770,7 +802,7 @@ test('buildPublishBundle and WebPublishService rewrite local assets/routes into 
           entryPath: 'index.html',
         });
         const ffmpegAsset = ffmpegBundle.files.find(f => f.file.startsWith('_shared-assets/'));
-        assert.ok(ffmpegAsset && ffmpegAsset.file.endsWith('.webp'), 'HYPERFRAMES_FFMPEG_PATH fallback must produce .webp for opaque PNG');
+        assert.ok(ffmpegAsset && ffmpegAsset.file.endsWith('.webp'), 'opaque PNG must produce .webp when cwebp is unavailable');
         assert.ok(ffmpegAsset.data.length < opaquePng.length * 0.95);
         const ffmpegHtml = ffmpegBundle.files.find(f => f.file === 'index.html')!.data.toString('utf8');
         assert.match(ffmpegHtml, /\.webp/);

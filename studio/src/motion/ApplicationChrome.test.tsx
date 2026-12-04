@@ -90,7 +90,7 @@ it('switches the theme from the appearance submenu without navigating to setting
   expect(light().getAttribute('aria-checked')).toBe('true');
 });
 
-it('shows top-bar SourceUpdateNotice when /api/update/status reports an update, applies it, copies command, and dismisses per commit', async () => {
+it('shows SourceUpdateNotice when /api/update/status reports an update, applies it, copies command, and dismisses per commit', async () => {
   const onNotify = vi.fn();
   const writeText = vi.fn(async () => {});
   const originalClipboard = navigator.clipboard;
@@ -146,10 +146,7 @@ it('shows top-bar SourceUpdateNotice when /api/update/status reports an update, 
     expect(gatewayRequest).toHaveBeenCalledWith('update/apply', 'POST');
     expect(notice?.getAttribute('data-phase')).toBe('applied');
     expect(notice?.textContent).toContain('Restart to apply');
-    expect(onNotify).toHaveBeenCalledWith(
-      'Updated to the latest version. Restart the local server to finish.',
-      'info',
-    );
+    expect(onNotify).toHaveBeenCalledTimes(1);
 
     // Dismissing stores remoteCommit in sessionStorage so remount stays quiet for the same commit
     await click(notice!.querySelector('button[aria-label="Dismiss"]'));
