@@ -769,3 +769,60 @@ test('Prism loader accepts dev cover origins and legacy public archives without 
   assert.equal(prodSynced.issues.length, 1);
   assert.match(prodSynced.issues[0].message, /Invalid game cover/);
 });
+
+test('single-file game packages require a published, matching public raster cover', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'prism-html-cover-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const internal = 'https://prism-internal.example.test';
+  t.mock.property(process, 'env', { ...process.env, APP_PRISM_INTERNAL_ORIGIN: internal });
+  const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
+  const publicationId = '00000000-0000-4000-8000-000000000012';
+  const channel = new URL('.', prismCatalogUrl('dev', resourceId));
+  const mainUrl = new URL('versions/v12/main.json', channel).href;
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/y9sAAAAASUVORK5CYII=', 'base64');
+  const html = Buffer.from('<html><canvas></canvas></html>');
+  const publicFile = (bytes: Buffer) => prismPublicOrigin('prod') + '/files/' + mediaDigest(bytes);
+  const good = publicFile(png);
+  const wrong = publicFile(Buffer.from('wrong bytes'));
+  const unknown = good.replace(prismPublicOrigin('prod'), 'https://untrusted.example.test');
+  const responses = new Map([[good, png], [wrong, png], [publicFile(html), html]]);
+  const cases: Array<[string, string, string | undefined]> = [
+    ['demo', good, good],
+    ['unknown-origin', unknown, good],
+    ['external-card', good, unknown],
+    ['mismatch', wrong, good],
+    ['corrupt', wrong, wrong],
+    ['missing-pin', good, undefined],
+    ['not-raster', publicFile(html), publicFile(html)],
+    ['missing-relative', '../cover.png', good],
+    ['private', good, good.replace(prismPublicOrigin('prod'), internal)],
+    ['noncanonical', good.replace('/files/', '/old/../files/'), good],
+  ];
+  const games = cases.map(([id, cover, coverImageUrl]) => {
+    const archive = zip([{ name: 'game.json', data: Buffer.from(JSON.stringify({ id, cover })) }, { name: 'index.html', data: html }]);
+    const source = internal + '/files/' + mediaDigest(archive);
+    responses.set(source, archive);
+    return { id, source, coverImageUrl, name: id, summary: 'Play', controls: 'Tap' };
+  });
+  const identity = { resourceId, environment: 'dev', channel: 'default', publicationId };
+  const unexpected: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(init.redirect, 'error');
+    if (url === new URL('manifest.json', channel).href) return Response.json({ ...identity, mainUrl });
+    if (url === mainUrl) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games } } });
+    const data = responses.get(url);
+    if (!data) { unexpected.push(url); throw new Error('Unexpected URL'); }
+    return new Response(new Uint8Array(data));
+  });
+
+  const synced = await syncPrismGameTemplates('dev', root);
+  assert.deepEqual(unexpected, []);
+  assert.deepEqual([...synced.gameIds], ['demo']);
+  assert.deepEqual(synced.issues.map(issue => issue.id), cases.slice(1).map(([id]) => id));
+  assert.match(synced.issues.find(issue => issue.id === 'corrupt')!.message, /integrity/);
+  const dir = path.join(synced.templates, 'demo');
+  const metadata = JSON.parse(await readFile(path.join(dir, 'game.json'), 'utf8'));
+  assert.match(metadata.cover, /^cover-[a-f0-9]{64}\.png$/);
+  assert.deepEqual(await readFile(path.join(dir, metadata.cover)), png);
+  assert.deepEqual(await readFile(path.join(dir, 'index.html')), html);
+});

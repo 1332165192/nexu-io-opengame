@@ -35,7 +35,7 @@ import { verificationBinaries } from './scripts/verify-export.ts';
 import type { Duplex } from 'node:stream';
 import { injectAudioGuardHtml, injectGameAudioBridgeHtml, injectPreviewBridgeHtml, injectViewportGuardHtml, isValidPreviewBridgeToken } from './shared/preview-bridge.ts';
 import { injectCocosChunkGuardHtml, injectCocosStartupHtml } from './shared/cocos-preview.ts';
-import { GAME_CDN_HOSTS, GAME_CDN_ORIGINS } from './shared/game-preview-policy.ts';
+import { GAME_CDN_HOSTS, GAME_CDN_ORIGINS, gameScriptAndStylePolicy } from './shared/game-preview-policy.ts';
 import { attachmentDisposition } from './shared/http-header.ts';
 import { HostedGameTemplates, type HostedTemplateLoadStatus } from './shared/hosted-game-templates.ts';
 import { lfsPointer } from './shared/repository-template-catalog.ts';
@@ -5514,7 +5514,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       const executable = /^(?:text\/html|image\/svg\+xml)/.test(file.mime);
       const sandbox = options.isolatedPreview ? ' allow-same-origin' : '';
       const isolation = options.isolatedPreview ? "; object-src 'none'; base-uri 'none'" : '';
-      const csp = `sandbox allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals${sandbox}; default-src 'self' data: blob: ${playOrigins} ${assetOrigins}; connect-src 'self' blob: data: ${playOrigins} ${assetOrigins} ${sockets} ${GAME_CDN_ORIGINS}; script-src 'self' 'unsafe-inline' 'unsafe-eval' ${playOrigins} ${GAME_CDN_ORIGINS}; style-src 'self' 'unsafe-inline' ${playOrigins}; form-action 'none'; worker-src 'none'${isolation}`;
+      const csp = `sandbox allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals${sandbox}; default-src 'self' data: blob: ${playOrigins} ${assetOrigins}; connect-src 'self' blob: data: ${playOrigins} ${assetOrigins} ${sockets} ${GAME_CDN_ORIGINS}; ${gameScriptAndStylePolicy(playOrigins, entry)}; form-action 'none'; worker-src 'none'${isolation}`;
       const originHeaders = options.isolatedPreview ? { 'Origin-Agent-Cluster': '?1', 'Referrer-Policy': 'no-referrer' } : { 'Access-Control-Allow-Origin': '*' };
       res.writeHead(200, { ...originHeaders, 'Content-Type':file.mime, 'Content-Length':payload.length, 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', ...(executable ? { 'Content-Security-Policy': csp } : {}) }); res.end(payload); return true;
     }
