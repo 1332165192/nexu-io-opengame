@@ -234,6 +234,11 @@ test('offline game kit, handbook, binary characters, inspector and licenses surv
     assert(files.has('skills/openmotion-game/SKILL.md'));
     assert(files.has('skills/openmotion-game/LICENSE-HIGGSFIELD'));
     assert(files.has('skills/openmotion-game/PROVENANCE.md'));
+    for (const script of ['local_3d_generate.py', 'forge_device.py', 'forge_generate.py',
+      'forge_workers/triposr.py', 'forge_workers/hunyuan_shape.py', 'forge_workers/hunyuan_paint.py',
+      'forge_workers/overlay_glb.py', 'forge_workers/project_atlas.py', 'forge_workers/projection_frame.py']) {
+      assert(files.has('skills/openmotion-game/scripts/' + script), 'Missing local 3D generator script: ' + script);
+    }
     for (const section of Object.keys(workflowRegistry.game.sections)) {
       const document = await getWorkflow(section, 'game');
       assert(files.has(document.documentId), 'Missing game handbook resource: ' + document.documentId);
