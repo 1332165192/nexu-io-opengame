@@ -4,7 +4,6 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18n';
 import { buildRemixStateInput, isOriginalSelection, remixTemplateFor, resetGameSkinsForTest, type GameSkinSelection } from '../motion/game/gameSkins';
-import { MAX_REMIX_AUDIO_BYTES } from '../../../shared/game-audio-packs';
 
 vi.mock('../motion/game/gameTracking', () => ({
   reportGameRemixClick: vi.fn(),
@@ -117,10 +116,13 @@ describe('GameAudioPicker across quick-remix templates', () => {
       expect(q('remix-audio-ai'), id).not.toBeNull();
       expect(q('remix-audio-rec')).toBeNull();
       expect(q('remix-audio-bgm-toggle')).toBeNull();
+      expect(q('remix-bgm-upload')).toBeNull();
+      expect(q('remix-bgm-input')).toBeNull();
+      expect(q('remix-audio')?.querySelector('.om-remix-hint')).toBeNull();
     }
   });
 
-  it('defaults SFX-only templates like gold-miner to no extra BGM and allows opting in manually', async () => {
+  it('keeps soundBgm undefined (auto-follow original structure) and hides BGM toggle / upload / hint on preset pick', async () => {
     const template = remixTemplateFor('gold-miner')!;
     let selection: GameSkinSelection = { skinId: 'original', params: {} };
     const render = () => act(() => root.render(
@@ -140,18 +142,17 @@ describe('GameAudioPicker across quick-remix templates', () => {
     await click(q('remix-sound-retro8bit'));
     expect(selection.soundId).toBe('retro8bit');
     expect(selection.soundBgm).toBeUndefined();
-    expect(q('remix-audio-bgm-toggle')?.getAttribute('aria-pressed')).toBe('false');
-
-    await click(q('remix-audio-bgm-toggle'));
-    expect(selection.soundBgm).toBe(true);
+    expect(q('remix-audio-bgm-toggle')).toBeNull();
+    expect(q('remix-bgm-upload')).toBeNull();
+    expect(q('remix-audio')?.querySelector('.om-remix-hint')).toBeNull();
     expect(buildRemixStateInput(template, selection)).toMatchObject({
       skinId: 'original',
       soundId: 'retro8bit',
-      soundBgm: true,
     });
+    expect(buildRemixStateInput(template, selection).soundBgm).toBeUndefined();
   });
 
-  it('recommends a matching pack for themed skins, toggles BGM on/off, and resets cleanly to original', async () => {
+  it('recommends a matching pack for themed skins and resets cleanly to original', async () => {
     const template = remixTemplateFor('tile-stack')!;
     let selection: GameSkinSelection = { skinId: 'guochao-ink', params: {} };
     const render = () => act(() => root.render(
@@ -171,17 +172,9 @@ describe('GameAudioPicker across quick-remix templates', () => {
     expect(q('remix-audio-rec')?.textContent).toContain('Guofeng chimes');
     await click(q('remix-audio-rec-apply'));
     expect(selection.soundId).toBe('guofeng');
+    expect(selection.soundBgm).toBeUndefined();
     expect(q('remix-audio-rec')).toBeNull();
-    expect(q('remix-audio-bgm-toggle')?.getAttribute('aria-pressed')).toBe('true');
-
-    // Toggle BGM off -> SFX only
-    await click(q('remix-audio-bgm-toggle'));
-    expect(selection.soundBgm).toBe(false);
-    expect(buildRemixStateInput(template, selection)).toMatchObject({
-      skinId: 'guochao-ink',
-      soundId: 'guofeng',
-      soundBgm: false,
-    });
+    expect(q('remix-audio-bgm-toggle')).toBeNull();
 
     // Switch back to original sound + original skin -> treated as original selection again
     await click(q('remix-sound-original'));
@@ -190,10 +183,17 @@ describe('GameAudioPicker across quick-remix templates', () => {
     expect(isOriginalSelection(template, { ...selection, skinId: 'original' })).toBe(true);
   });
 
-  it('rejects oversized custom BGM files cleanly with an inline error', async () => {
+  it('clears AI-generated BGM chip cleanly back to auto-follow structure', async () => {
     const template = remixTemplateFor('gold-miner')!;
-    const onChange = vi.fn();
-    act(() => root.render(
+    let selection: GameSkinSelection = {
+      skinId: 'original',
+      params: {},
+      soundId: 'guofeng',
+      bgm: 'data:audio/mpeg;base64,SUQzAwAAAAAA',
+      bgmName: 'Kyoto tea house',
+      soundBgm: true,
+    };
+    const render = () => act(() => root.render(
       <I18nProvider initialLocale="en">
         <GameRemixPanel
           mode="trial"
@@ -201,20 +201,18 @@ describe('GameAudioPicker across quick-remix templates', () => {
           gameId="gold-miner"
           title="Gold Miner"
           template={template}
-          selection={{ skinId: 'original', params: {} }}
-          onChangeSelection={onChange}
+          selection={selection}
+          onChangeSelection={next => { selection = next; render(); }}
         />
       </I18nProvider>,
     ));
-    const input = q('remix-bgm-input') as HTMLInputElement;
-    const huge = new File([new Uint8Array(MAX_REMIX_AUDIO_BYTES + 1)], 'huge.mp3', { type: 'audio/mpeg' });
-    Object.defineProperty(input, 'files', { value: [huge], configurable: true });
-    await act(async () => {
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise(resolve => setTimeout(resolve, 10));
-    });
-    expect(onChange).not.toHaveBeenCalled();
-    expect(q('remix-bgm-error')?.textContent).toContain('3 MB');
+    render();
+    expect(q('remix-bgm-active')?.textContent).toContain('Kyoto tea house');
+    await click(q('remix-bgm-clear'));
+    expect(selection.bgm).toBeUndefined();
+    expect(selection.bgmName).toBeUndefined();
+    expect(selection.soundBgm).toBeUndefined();
+    expect(q('remix-bgm-active')).toBeNull();
   });
 
   it('matches PR #419 AI flow: gates sign-in, resumes automatically, sets BGM and auto-pairs SFX', async () => {

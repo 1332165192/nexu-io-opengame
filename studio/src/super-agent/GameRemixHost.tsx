@@ -26,7 +26,7 @@ export type GameRemixOverrides = Pick<GameRemixOptions, 'skinId' | 'params' | 'h
  * Plays a remix-aware game. The look and the numbers at load time travel in the URL; later number and
  * hero changes are posted to the running game, so it never restarts for them.
  */
-export function GameRemixFrame({ gameId, title, template, selection, revision, reloadKey, audio, autoStart, paused, onEvent, onAudioStructure, ownHeroFile }: {
+export function GameRemixFrame({ gameId, title, template, selection, revision, reloadKey, audio, autoStart, paused, onEvent, ownHeroFile }: {
   /** The Agent redrew the hero in this game's own files: a drawn theme's hero is not posted over it. */
   ownHeroFile?: boolean;
   /** Freezes the round, e.g. while the Agent works on this copy, so the clock does not run out meanwhile. */
@@ -43,8 +43,6 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   revision: string;
   reloadKey: number;
   onEvent?: (event: GameRemixEvent, sinceLoadMs: number) => void;
-  /** Fires when the injected audio runtime detects the template playing its own looping BGM. */
-  onAudioStructure?: (hasOrigBgm: boolean) => void;
 }) {
   const { t } = useI18n();
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -88,8 +86,8 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   const bgm = selection.bgm ?? null;
   // `null` = auto-follow template's original audio structure (only replace BGM if the game has native BGM or custom `bgm` is set).
   const bgmEnabled = typeof selection.soundBgm === 'boolean' ? selection.soundBgm : null;
-  const liveRef = useRef({ params, hero: selection.hero, heroAsset: template.heroAsset, themeAssets, soundId, bgm, bgmEnabled, onEvent, onAudioStructure, audio, autoStart, paused });
-  liveRef.current = { params, hero: selection.hero, heroAsset: template.heroAsset, themeAssets, soundId, bgm, bgmEnabled, onEvent, onAudioStructure, audio, autoStart, paused };
+  const liveRef = useRef({ params, hero: selection.hero, heroAsset: template.heroAsset, themeAssets, soundId, bgm, bgmEnabled, onEvent, audio, autoStart, paused });
+  liveRef.current = { params, hero: selection.hero, heroAsset: template.heroAsset, themeAssets, soundId, bgm, bgmEnabled, onEvent, audio, autoStart, paused };
   /** Every picture of the drawn theme, then the player's own hero on top of the theme's. */
   const postTheme = useCallback(() => {
     const current = liveRef.current;
@@ -161,11 +159,6 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
       const data = event.data as (GameRemixEvent & { type?: unknown }) | null;
       if (data?.type === 'om:audio-guard-ready') { postAudio(); postRemixAudio(); return; }
       if (data?.type === 'om:remix-audio-ready') { postRemixAudio(); return; }
-      if (data?.type === 'om:remix-audio-structure') {
-        const hasOrigBgm = (data as { hasOrigBgm?: unknown }).hasOrigBgm === true;
-        if (hasOrigBgm) liveRef.current.onAudioStructure?.(true);
-        return;
-      }
       if (!data || data.type !== 'og-state' || typeof data.event !== 'string') return;
       if (data.event === 'ready') {
         // The game just started: hand it everything the player has set so far.
@@ -306,7 +299,6 @@ export function GameRemixHost({
   // Once the player has changed something, the remix frame stays for this game, so going back to the
   // defaults is one more live change instead of a restart.
   const [engagedFor, setEngagedFor] = useState<string | null>(null);
-  const [detectedBgmFor, setDetectedBgmFor] = useState<string | null>(null);
   useEffect(() => { setCompare('mine'); setMakeState('idle'); setResumed(false); setCleared(null); }, [gameId]);
   useEffect(() => { setCleared(null); }, [selection?.skinId, compare]);
 
@@ -461,7 +453,6 @@ export function GameRemixHost({
         autoStart={inPlayRef.current}
         paused={agentWorking}
         onEvent={showOriginal ? undefined : handleEvent}
-        onAudioStructure={hasOrig => { if (hasOrig) setDetectedBgmFor(template.id); }}
         ownHeroFile={!showOriginal && mode === 'copy' && Boolean(copy?.agentHero)}
       />
   ) : null;
@@ -494,7 +485,6 @@ export function GameRemixHost({
           gameId={gameId}
           title={artifact.title}
           template={template}
-          detectedNativeBgm={Boolean(template && detectedBgmFor === template.id)}
           selection={selection}
           cleared={cleared}
           onPreviewSelection={next => { inPlayRef.current = true; setCompare('mine'); setPreview({ gameId, selection: next }); }}

@@ -1,7 +1,7 @@
-// Built-in WebAudio sound & BGM pack picker, custom BGM upload, and AI music generation
+// Built-in WebAudio sound & BGM pack picker and AI music generation
 // (matching PR #419's `GameThemeAiPicker` account-gate, 3 s popover auto-close, and retry-safe job flow).
-// Follows each template's original audio structure by default (only replaces BGM if the template
-// itself plays native background music, or when the player explicitly enables/uploads/generates BGM).
+// Follows each template's original audio structure automatically (only replaces BGM if the template
+// itself plays native background music, or when the player generates BGM with AI).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
@@ -13,7 +13,6 @@ import type { SuperAgentActionCard } from '../../../shared/super-agent';
 import {
   GAME_AUDIO_PACKS,
   ORIGINAL_SOUND_ID,
-  TEMPLATES_WITH_NATIVE_BGM,
   matchSoundPackForPrompt,
   normalizeSoundId,
   recommendedSoundPackForSkin,
@@ -27,7 +26,6 @@ import {
 } from '../motion/game/audioGeneration';
 import { HeroDrawError } from '../motion/game/heroDrawing';
 import type { GameSkinSelection } from '../motion/game/gameSkins';
-import { readAudioFileAsDataUrl, type ReadAudioError } from '../motion/game/gameAudioPreview';
 import { detectMonetizationGateFromError } from '../motion/monetization/monetizationGateBus';
 import { RemixGateCard, remixAudioGate, type RemixGate } from './GameRemixGate';
 
@@ -45,25 +43,18 @@ type AudioAiFailure = 'failed' | 'timeout' | 'no_model' | 'concurrency' | 'too_l
 
 export function GameAudioPicker({
   gameId,
-  templateId,
-  detectedNativeBgm = false,
   selection,
   onChange,
   onOpenAccount,
   onOpenSettings,
 }: {
   gameId: string;
-  templateId: string;
-  /** True once the running game frame emits looping native background music. */
-  detectedNativeBgm?: boolean;
   selection: GameSkinSelection;
   onChange: (next: GameSkinSelection) => void;
   onOpenAccount?: () => void;
   onOpenSettings?: (card: SuperAgentActionCard, target: 'account' | 'api_key') => void;
 }) {
   const { t } = useI18n();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [uploadError, setUploadError] = useState<ReadAudioError | null>(null);
 
   // AI BGM generation state (mirrors GameThemeAiPicker / PR #419).
   const [aiOpen, setAiOpen] = useState(false);
@@ -88,7 +79,6 @@ export function GameAudioPicker({
     abortRef.current?.abort();
   }, []);
   useEffect(() => {
-    setUploadError(null);
     if (shownGameRef.current === gameId) return;
     shownGameRef.current = gameId;
     runRef.current += 1;
@@ -117,7 +107,6 @@ export function GameAudioPicker({
     setGate(null);
     setFailure(null);
     setJustGenerated(null);
-    setUploadError(null);
     setStatus('checking');
     const askedFor = gameId;
     const run = ++runRef.current;
@@ -205,19 +194,11 @@ export function GameAudioPicker({
 
   const activeSoundId = normalizeSoundId(selection.soundId);
   const hasCustomBgm = Boolean(selection.bgm);
-  const hasActiveAudio = activeSoundId !== ORIGINAL_SOUND_ID || hasCustomBgm;
-  const hasNativeBgm = detectedNativeBgm || TEMPLATES_WITH_NATIVE_BGM.has(templateId);
-  const bgmEnabled = hasCustomBgm
-    ? selection.soundBgm !== false
-    : typeof selection.soundBgm === 'boolean'
-      ? selection.soundBgm
-      : hasNativeBgm;
   const recommended = recommendedSoundPackForSkin(selection.skinId);
   const showRecommendation = Boolean(recommended && recommended.id !== activeSoundId);
 
   const pickSound = (nextId: BuiltInSoundPackId) => {
     if (nextId === activeSoundId) return;
-    setUploadError(null);
     const next: GameSkinSelection = { ...selection };
     if (nextId === ORIGINAL_SOUND_ID) {
       delete next.soundId;
@@ -228,35 +209,7 @@ export function GameAudioPicker({
     onChange(next);
   };
 
-  const toggleBgm = () => {
-    onChange({
-      ...selection,
-      soundBgm: !bgmEnabled,
-    });
-  };
-
-  const handleFileChange = async (file: File | undefined) => {
-    if (!file) return;
-    setUploadError(null);
-    setJustGenerated(null);
-    try {
-      const { dataUrl, name } = await readAudioFileAsDataUrl(file);
-      onChange({
-        ...selection,
-        bgm: dataUrl,
-        bgmName: name,
-        soundBgm: true,
-      });
-    } catch (error) {
-      const code = error instanceof Error ? error.message : 'failed';
-      setUploadError(code === 'too_large' || code === 'unsupported' ? code : 'failed');
-    } finally {
-      if (fileRef.current) fileRef.current.value = '';
-    }
-  };
-
   const clearCustomBgm = () => {
-    setUploadError(null);
     setJustGenerated(null);
     const next: GameSkinSelection = { ...selection };
     delete next.bgm;
@@ -265,14 +218,6 @@ export function GameAudioPicker({
     delete next.soundBgm;
     onChange(next);
   };
-
-  const errorText = uploadError === 'too_large'
-    ? t('Audio file must be 3 MB or smaller.')
-    : uploadError === 'unsupported'
-      ? t('Please choose an MP3, WAV, OGG, M4A, or WebM file.')
-      : uploadError
-        ? t('Could not read that audio file. Try another one.')
-        : '';
 
   const aiFailureText = failure && t(
     failure === 'timeout' ? 'This is taking too long. Try again in a moment.'
@@ -289,23 +234,7 @@ export function GameAudioPicker({
       <header>
         <RemixIcon name="music-2-line" size={15} />
         <strong>{t('Sound & BGM')}</strong>
-        {hasActiveAudio && (
-          <Button
-            variant="plain"
-            type="button"
-            className="om-remix-audio-bgm-toggle"
-            data-active={bgmEnabled || undefined}
-            data-testid="remix-audio-bgm-toggle"
-            aria-pressed={bgmEnabled}
-            title={t(bgmEnabled ? 'Mute remix BGM (keep SFX)' : 'Enable remix BGM')}
-            onClick={toggleBgm}
-          >
-            <RemixIcon name={bgmEnabled ? 'volume-up-line' : 'volume-mute-line'} size={12} />
-            <span>{t(bgmEnabled ? 'BGM on' : 'SFX only')}</span>
-          </Button>
-        )}
       </header>
-      <p className="om-remix-hint">{t("Follows the game's original audio structure live (adds BGM only if the template has one).")}</p>
 
       {showRecommendation && recommended && (
         <div className="om-remix-audio-rec" data-testid="remix-audio-rec">
@@ -348,27 +277,7 @@ export function GameAudioPicker({
         })}
       </div>
 
-      <input
-        ref={fileRef}
-        type="file"
-        accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/aac,audio/webm,.mp3,.wav,.ogg,.m4a,.webm"
-        className="om-remix-sr"
-        data-testid="remix-bgm-input"
-        onChange={event => void handleFileChange(event.target.files?.[0])}
-      />
-
       <div className="om-remix-audio-actions">
-        <Button
-          variant="plain"
-          type="button"
-          className="om-remix-audio-upload"
-          data-testid="remix-bgm-upload"
-          onClick={() => fileRef.current?.click()}
-        >
-          <RemixIcon name="upload-2-line" size={13} />
-          <span>{t(hasCustomBgm ? 'Replace BGM' : 'Upload BGM')}</span>
-        </Button>
-
         <Popover
           open={aiOpen}
           onOpenChange={setAiOpen}
@@ -561,11 +470,6 @@ export function GameAudioPicker({
         <p className="om-remix-notice om-remix-audio-note" data-tone="success" data-testid="remix-audio-generated">
           <RemixIcon name="check-line" size={14} />
           <span>{t("“{name}” is now playing as the game's background music.", { name: justGenerated })}</span>
-        </p>
-      )}
-      {errorText && (
-        <p className="om-remix-notice om-remix-audio-note" data-tone="error" role="alert" data-testid="remix-bgm-error">
-          {errorText}
         </p>
       )}
     </section>
