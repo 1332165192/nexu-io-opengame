@@ -128,7 +128,7 @@ import { clientDirectory } from './client-directory.ts';
 import { dataDirKey } from '../shared/cloud-data-dir.ts';
 import type { PilotAccess, PilotGrantLease } from './cloud/pilot/authorization.ts';
 import { pilotClient } from './cloud/pilot/client.ts';
-import { CloudTurnError, cloudModelAcceptsImages, listGrantedCloudModels, resolveCloudTurnModel } from './cloud/pilot/models.ts';
+import { CloudTurnError, cloudModelAcceptsImages, listGrantedCloudModels, resolveCloudTurnModel, splitModelValue } from './cloud/pilot/models.ts';
 import { conversationDigest } from './conversation-digest.ts';
 import { SUPER_AGENT_API } from '../shared/super-agent.ts';
 import { chatStreamSnapshot, chatStreamUpdate, type ChatStreamState } from '../shared/super-agent-stream.ts';
@@ -1941,8 +1941,10 @@ export class SuperAgentConversations {
         await this.preferencesFile(),
         DEFAULT_SUPER_AGENT_PREFERENCES,
       );
+      const cloudModel = typeof stored?.cloudModel === 'string' && splitModelValue(stored.cloudModel) ? stored.cloudModel : undefined;
       const normalized: SuperAgentPreferences = {
         autoMultimodalGeneration: stored?.autoMultimodalGeneration !== false,
+        ...(cloudModel ? { cloudModel } : {}),
       };
       this.preferencesCache = normalized;
       return { ...normalized };
@@ -1961,11 +1963,17 @@ export class SuperAgentConversations {
     if (record.autoMultimodalGeneration !== undefined && typeof record.autoMultimodalGeneration !== 'boolean') {
       throw new Error('autoMultimodalGeneration must be boolean');
     }
+    if (record.cloudModel !== undefined && (typeof record.cloudModel !== 'string' || !splitModelValue(record.cloudModel))) {
+      throw new Error('cloudModel must be <provider>/<id>');
+    }
+    // Both preferences live in one file, so the whole object is written back and the unpatched one is kept.
     const current = await this.getPreferences();
+    const cloudModel = typeof record.cloudModel === 'string' ? record.cloudModel : current.cloudModel;
     const next: SuperAgentPreferences = {
       autoMultimodalGeneration: typeof record.autoMultimodalGeneration === 'boolean'
         ? record.autoMultimodalGeneration
         : current.autoMultimodalGeneration,
+      ...(cloudModel ? { cloudModel } : {}),
     };
     await writeSettings(await this.preferencesFile(), next);
     this.preferencesCache = next;

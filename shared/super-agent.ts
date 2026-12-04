@@ -51,6 +51,8 @@ export type SuperAgentFollowUpMode = 'steer' | 'queue';
 export type SuperAgentPreferences = {
   /** Allow Super Agent to automatically run multimodal asset generation without per-call confirmation prompts. Defaults to true. */
   autoMultimodalGeneration: boolean;
+  /** The cloud model (`<provider>/<id>`) the user last picked, preselected when they come back. Absent until they pick one. */
+  cloudModel?: string;
 };
 
 export const DEFAULT_SUPER_AGENT_PREFERENCES: SuperAgentPreferences = {
