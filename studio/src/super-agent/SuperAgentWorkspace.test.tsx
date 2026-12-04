@@ -2298,7 +2298,7 @@ async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', loo
   return { render, panel, chatPath, linkedChat, onChatIdChange, lookupChat, loadLinkedChat, postToChat };
 }
 
-async function renderCloudModelPicker(storedModel: string | undefined, options: { failRead?: boolean; chat?: SuperAgentChat; onTurn?: (body: unknown) => void; gameMode?: boolean } = {}) {
+async function renderCloudModelPicker(storedModel: string | undefined, options: { failRead?: boolean; chat?: SuperAgentChat; onTurn?: (body: unknown) => void; gameMode?: boolean; runtimesAfterChat?: boolean } = {}) {
   const shell = document.createElement('meta');
   shell.name = 'openmotion-runtime';
   shell.content = 'cloud-diskless';
@@ -2312,12 +2312,20 @@ async function renderCloudModelPicker(storedModel: string | undefined, options: 
   ];
   const agent = { id: 'pilot', label: 'Pilot', installed: true, auth: 'signed-in', models };
   const saved = vi.fn();
+  let preferenceReads = 0;
+  let chatServed = () => {};
+  const chatLoaded = new Promise<void>(resolve => { chatServed = resolve; });
   const fallback = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
     if (url.startsWith('/cloud-api/games?')) return Response.json({ games: [], counts: {}, total: 0, nextOffset: null });
     if (url === '/cloud-api/games') return Response.json({ games: [] });
     if (url.startsWith('/cloud-api/settings/agents')) return Response.json({ agents: [agent] });
+    // Optionally answer the runtime directory only after the routed chat has been applied.
+    if (url.startsWith('/cloud-api/agent-runtimes') && options.runtimesAfterChat) {
+      await chatLoaded;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
     if (url.startsWith('/cloud-api/agent-runtimes')) return Response.json({
       deploymentMode: 'cloud', localDirectAvailable: false, defaultRuntimeId: 'service:pilot',
       runtimes: [{ id: 'service:pilot', kind: 'remote-service', name: 'Cloud', status: 'online', agents: [agent], runnableAgentIds: ['pilot'] }],
@@ -2327,6 +2335,7 @@ async function renderCloudModelPicker(storedModel: string | undefined, options: 
         saved(JSON.parse(String(init.body)));
         return Response.json({ preferences: { autoMultimodalGeneration: true, ...JSON.parse(String(init.body)) } });
       }
+      preferenceReads += 1;
       if (options.failRead) return Response.json({ error: 'unavailable' }, { status: 503 });
       return Response.json({ preferences: { autoMultimodalGeneration: true, ...(storedModel ? { cloudModel: storedModel } : {}) } });
     }
@@ -2335,7 +2344,10 @@ async function renderCloudModelPicker(storedModel: string | undefined, options: 
       options.onTurn(body);
       return Response.json({ conversation: { ...options.chat, model: body.model, threadId: 'started' } });
     }
-    if (options.chat && url === `${SUPER_AGENT_API}/chats/${options.chat.id}`) return Response.json({ conversation: options.chat });
+    if (options.chat && url === `${SUPER_AGENT_API}/chats/${options.chat.id}`) {
+      chatServed();
+      return Response.json({ conversation: options.chat });
+    }
     if (url === '/motion-api/settings/account') return Response.json({ state: 'signed-out' });
     return fallback(input, init);
   };
@@ -2345,7 +2357,7 @@ async function renderCloudModelPicker(storedModel: string | undefined, options: 
       onOpenAsset={vi.fn()} onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()} />
   </I18nProvider>));
   const triggerName = () => container.querySelector('.om-sa-model-trigger-name')?.textContent;
-  return { saved, triggerName };
+  return { saved, triggerName, preferenceReads: () => preferenceReads };
 }
 
 it('preselects the cloud model the user picked last time and saves a new pick', async () => {
@@ -2380,6 +2392,21 @@ it('starts a new cloud conversation on the last pick instead of the model of the
     threadId: 'thread-viewed', state: 'idle', approvals: [], artifacts: [] };
   const { saved, triggerName } = await renderCloudModelPicker('provider/b', { chat });
   await vi.waitFor(() => expect(triggerName()).toBe('Model C'));
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-new-chat-btn')!.click());
+  await vi.waitFor(() => expect(triggerName()).toBe('Model B'));
+  expect(saved).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['the chat arrives before the runtime list', 'idle'],
+  ['the open chat is still running', 'running'],
+] as const)('starts a new cloud conversation on the last pick when %s', async (_case, state) => {
+  const chat: SuperAgentChat = { ...sampleChat, runtimeId: 'service:pilot', engine: 'pilot', model: 'provider/c',
+    threadId: 'thread-viewed', state, approvals: [], artifacts: [] };
+  const { saved, triggerName, preferenceReads } = await renderCloudModelPicker('provider/b', { chat, runtimesAfterChat: true });
+  await vi.waitFor(() => expect(triggerName()).toBe('Model C'));
+  // The remembered pick is read while the chat is open, before New conversation needs it.
+  await vi.waitFor(() => expect(preferenceReads()).toBe(1));
   await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-new-chat-btn')!.click());
   await vi.waitFor(() => expect(triggerName()).toBe('Model B'));
   expect(saved).not.toHaveBeenCalled();

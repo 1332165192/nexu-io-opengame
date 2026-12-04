@@ -1060,6 +1060,15 @@ export function SuperAgentWorkspace({
 
   useBackgroundTasksPolling(conversations, chatId, setConversations, !usesGlobalSidebar && active);
 
+  // Read the user's last cloud pick once the cloud runtime is available, whatever conversation is open (OPEND-6233).
+  const pilotOnline = availableRuntimes.some(item => item.id === PILOT_RUNTIME_ID && item.status === 'online');
+  useEffect(() => {
+    if (!pilotOnline || lastCloudModelRequestedRef.current) return;
+    lastCloudModelRequestedRef.current = true;
+    // A pick made while this loads wins over the stored value; an empty draft picks up a late value.
+    void loadLastCloudModel().then(value => setLastCloudModel(current => (current === undefined ? value : current)));
+  }, [pilotOnline]);
+
   useEffect(() => {
     if (!runtimesDir) return;
     // Use the merged view so the local machine's runnable Agents match the Agent directory.
@@ -1098,15 +1107,8 @@ export function SuperAgentWorkspace({
       ?? (!runtimesDir.localDirectAvailable ? online.find(item => item.runnableAgentIds.length > 0) ?? online[0] : undefined);
     if (!preferred) return;
 
-    if (preferred.id === PILOT_RUNTIME_ID && lastCloudModel === undefined) {
-      // Wait for the user's last pick so the picker does not show Pilot's default first (OPEND-6233).
-      if (!lastCloudModelRequestedRef.current) {
-        lastCloudModelRequestedRef.current = true;
-        // A pick made while this loads wins over the stored value.
-        void loadLastCloudModel().then(value => setLastCloudModel(current => (current === undefined ? value : current)));
-      }
-      return;
-    }
+    // Wait for the user's last pick so the picker does not show Pilot's default first (OPEND-6233).
+    if (preferred.id === PILOT_RUNTIME_ID && lastCloudModel === undefined) return;
     const firstEngine = engineFor(preferred) ?? selection.engine;
     // The cloud preselects a concrete model: the user's last pick, else the one Pilot marks as default (OPEND-5964).
     const cloudDefault = preferred.id === PILOT_RUNTIME_ID
