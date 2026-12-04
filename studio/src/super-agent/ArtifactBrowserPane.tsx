@@ -3353,7 +3353,7 @@ export function ArtifactBrowserPane({
   const handleReload = () => {
     if (activeArtifact?.kind === 'web') void webRef.current?.command('reload');
     else {
-      if (activeArtifact?.kind === 'game-project') handleClearConsole();
+      handleClearConsole();
       setReloadKey(v => v + 1);
     }
   };

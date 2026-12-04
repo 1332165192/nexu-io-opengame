@@ -122,6 +122,10 @@ vi.mock('../motion/ModelAssetPreview', () => ({
   ModelAssetPreview: ({ src, animation }: { src: string; animation?: string }) => <div data-model-source={src} data-animation={animation} />,
 }));
 
+vi.mock('../design/DesignProjectEditor', () => ({
+  DesignProjectEditor: vi.fn(() => null),
+}));
+
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const EXTERNAL_TENNIS: SuperAgentArtifact = {
@@ -504,6 +508,31 @@ it('waits for the isolated trial origin before navigating the game iframe', asyn
   expect(iframe.getAttribute('src')).toContain(previewUrl + '?');
   expect(iframe.getAttribute('src')).toContain('gameStartup=1');
   expect(iframe.getAttribute('sandbox')?.split(' ')).toContain('allow-same-origin');
+});
+
+it('clears the console and disables Fix with Agent when a design preview reloads', async () => {
+  const { DesignProjectEditor } = await import('../design/DesignProjectEditor');
+  const design: SuperAgentArtifact = {
+    id: 'design:landing', projectId: 'landing', kind: 'design-project', title: 'Landing', createdAt: 1, updatedAt: 1,
+  };
+  await renderViewer([design]);
+  const editorProps = () => vi.mocked(DesignProjectEditor).mock.lastCall![0];
+  const reloadKey = editorProps().externalReloadKey!;
+  await act(async () => editorProps().onConsoleEntry!({
+    id: 'first-error', level: 'error', text: 'Design failed to render', timestamp: 1,
+  }));
+  const openConsole = container.querySelector<HTMLButtonElement>('button[aria-label="Open console"]')!;
+  await act(async () => openConsole.click());
+  const drawer = container.querySelector('.om-sa-console-drawer')!;
+  const fixButton = drawer.querySelector<HTMLButtonElement>('.om-sa-console-fix-btn')!;
+  expect(drawer.textContent).toContain('Design failed to render');
+  expect(fixButton.disabled).toBe(false);
+
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Reload"]')!.click());
+  expect(editorProps().externalReloadKey).toBe(reloadKey + 1);
+  expect(drawer.querySelector('.om-sa-console-row')).toBeNull();
+  expect(openConsole.querySelector('.om-sa-console-toolbar-badge')).toBeNull();
+  expect(fixButton.disabled).toBe(true);
 });
 
 describe('ArtifactBrowserPane external game iframe reveal', () => {
