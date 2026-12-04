@@ -1216,4 +1216,27 @@ test('Super Agent and Game Studio hidden instructions emit Kernel v2 tools/URIs 
   assert.match(upgradeBlock, /opendesign:\/\/workflow\/game\/remake/);
   assert.match(upgradeBlock, /opendesign_verify\(studio="game", verifier="compliance"/);
   assert.doesNotMatch(upgradeBlock, legacyLeakRe, 'requestComplianceUpgrade must not emit legacy openmotion_* tools or URIs');
+
+  // Verify capability-hub MCP prompts & Super Agent handoffs align with exact Kernel v2 schema parameter names.
+  const { buildResourceMcpPrompt, buildSuperAgentHandoff } = await import('../shared/capability-hub.ts');
+  const { gameAssetInstructions } = await import('../shared/game-contract.ts');
+  const assetPrompt = buildResourceMcpPrompt({
+    kind: 'asset',
+    id: '11111111-1111-4111-8111-111111111111',
+    versionId: '22222222-2222-4222-8222-222222222222',
+    title: 'Hero Sprite',
+    modality: 'image',
+  });
+  assert.match(assetPrompt, /opendesign_capability_run\(modality="image", references=\[/);
+  assert.doesNotMatch(assetPrompt, /referenceAssets=/);
+  const brandPrompt = buildResourceMcpPrompt({ kind: 'brand-kit', id: 'brand-1', title: 'Acme' });
+  assert.match(brandPrompt, /opendesign_asset_read\(action="brand_kit_get", kitId="brand-1"\)/);
+  assert.doesNotMatch(brandPrompt, /kind="brand_kits"/);
+  const brandHandoff = buildSuperAgentHandoff({ kind: 'brand-kit', id: 'brand-1', title: 'Acme' });
+  assert.match(brandHandoff.hiddenInstructions ?? '', /opendesign_asset_read\(action="brand_kit_get", kitId="brand-1"\)/);
+  const wfPrompt = buildResourceMcpPrompt({ kind: 'workflow', id: 'motion-full-chain', title: 'Idea to Motion Film', runId: 'run-1' });
+  assert.doesNotMatch(wfPrompt, /action="scenario"/);
+  assert.doesNotMatch(wfPrompt, legacyLeakRe);
+  assert.match(gameAssetInstructions, /opendesign_discover\(target="capabilities", action="describe", id=\.\.\.\)/);
+  assert.doesNotMatch(gameAssetInstructions, /opendesign_discover\([^)]*capabilityId=/);
 });

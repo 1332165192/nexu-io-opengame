@@ -389,7 +389,7 @@ export function buildResourceMcpPrompt(
         `Use OpenDesign MCP tools to style a project using Brand Kit "${ref.title}" (${kitId}).`,
         kitId.startsWith('catalog:')
           ? `1. Read design system tokens with opendesign_catalog(kind="design_systems", action="get", studio="design", id="${kitId.slice('catalog:'.length)}").`
-          : `1. Read Brand Kit tokens and rules with opendesign_catalog(kind="brand_kits", action="get", id="${kitId}").`,
+          : `1. Read Brand Kit tokens and rules with opendesign_asset_read(action="brand_kit_get", kitId="${kitId}").`,
         '2. Apply the palette, typography, and layout rules consistently across the project.',
         customPrompt ? `Brief: ${customPrompt}` : null,
         localeLine || null,
@@ -400,7 +400,7 @@ export function buildResourceMcpPrompt(
         `Use OpenDesign MCP tools to reuse or iterate on Workspace Asset "${ref.title}" (assetId="${ref.id}", versionId="${ref.versionId}").`,
         `1. Inspect asset metadata/contents with opendesign_asset_read(action="get", assetId="${ref.id}", versionId="${ref.versionId}").`,
         ref.modality === 'image'
-          ? `2. Either adopt into a composition (opendesign_file_write(action="import_asset", ...)) or generate a new version referencing it via opendesign_capability_run(modality="image", referenceAssets=[{assetId:"${ref.id}", versionId:"${ref.versionId}"}]).`
+          ? `2. Either adopt into a composition (opendesign_file_write(action="import_asset", ...)) or generate a new version referencing it via opendesign_capability_run(modality="image", references=[{assetId:"${ref.id}", versionId:"${ref.versionId}"}]).`
           : `2. Adopt this ${ref.modality} asset into a project via opendesign_file_write(action="import_asset", assetId="${ref.id}", versionId="${ref.versionId}") or attach it to a video/audio generation.`,
         customPrompt ? `Brief: ${customPrompt}` : ref.prompt ? `Original prompt: ${ref.prompt}` : null,
         localeLine || null,
@@ -416,10 +416,8 @@ export function buildResourceMcpPrompt(
     case 'workflow':
       return [
         `Use OpenDesign MCP tools to run Workflow "${ref.title}" (${ref.id}${ref.runId ? `, runId="${ref.runId}"` : ''}${ref.stepId ? `, stepId="${ref.stepId}"` : ''}).`,
-        ref.runId
-          ? `1. Inspect the workflow run with opendesign_studio_action(action="scenario", params={command:"get", runId:"${ref.runId}"}) and record step iterations via opendesign_studio_action(action="scenario", params={command:"add_iteration", runId:"${ref.runId}", stepId:"${ref.stepId || 'brief'}", ...}).`
-          : `1. Start a workflow run with opendesign_studio_action(action="scenario", params={command:"create", scenarioId:"${ref.id}"}).`,
-        '2. Generate missing media assets with opendesign_capability_run and sync or adopt completed outputs into the workflow Asset Pool.',
+        '1. Discover available media capabilities and models via opendesign_discover(target="capabilities", action="list") and read any required workflow guide via opendesign_catalog(kind="workflows", action="get", ...).',
+        '2. Generate missing media assets with opendesign_capability_run, await completion with opendesign_job_read(action="wait_all", jobIds=[...]), and reuse completed outputs via opendesign_asset_read.',
         customPrompt ? `Brief: ${customPrompt}` : null,
         localeLine || null,
       ].filter(Boolean).join('\n');
@@ -487,7 +485,10 @@ function buildCompactResourceDirective(ref: CapabilityResourceRef): string {
       return `Apply Design Studio Skill "${ref.title}" (id="${ref.id}"${ref.scenario ? `, scenario="${ref.scenario}"` : ''}) via opendesign_catalog(kind="skills", action="get", studio="design", id="${ref.id}") and present the completed deliverable in the Artifact Viewer.`;
     case 'brand-kit': {
       const kitId = ref.catalog && !ref.id.startsWith('catalog:') ? `catalog:${ref.id}` : ref.id;
-      return `Apply Brand Kit "${ref.title}" (id="${kitId}") colors, typography, and motion style via opendesign_catalog(kind="${kitId.startsWith('catalog:') ? 'design_systems' : 'brand_kits'}", action="get", ...) and present the deliverable in the Artifact Viewer.`;
+      const toolHint = kitId.startsWith('catalog:')
+        ? `opendesign_catalog(kind="design_systems", action="get", studio="design", id="${kitId.slice('catalog:'.length)}")`
+        : `opendesign_asset_read(action="brand_kit_get", kitId="${kitId}")`;
+      return `Apply Brand Kit "${ref.title}" (id="${kitId}") colors, typography, and motion style via ${toolHint} and present the deliverable in the Artifact Viewer.`;
     }
     case 'asset':
       return `Use workspace ${ref.modality} asset "${ref.title}" (assetId="${ref.id}", versionId="${ref.versionId}") as reference and present the result in the Artifact Viewer.`;
