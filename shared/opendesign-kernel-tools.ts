@@ -202,12 +202,12 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_verify',
     title: 'OpenDesign · Verify',
     description:
-      'Run read-only verification with explicit studio and projectId: Game validate/playtest/simulate; Motion lint/info; Design check (static) or verify (isolated headless Chromium overflow/console/broken-image/steps/contactSheetPath + deck .pptx audit).',
+      'Run read-only verification with explicit studio and projectId: Game validate/playtest/simulate/compliance; Motion lint/info; Design check (static) or verify (isolated headless Chromium overflow/console/broken-image/steps/contactSheetPath + deck .pptx audit).',
     inputSchema: obj(
       {
         studio: studioEnum,
         projectId: idStr,
-        verifier: { enum: ['validate', 'playtest', 'simulate', 'lint', 'info', 'check', 'verify'] },
+        verifier: { enum: ['validate', 'playtest', 'simulate', 'compliance', 'lint', 'info', 'check', 'verify'] },
         clients: { type: 'integer', minimum: 1, maximum: 4 },
         players: { type: 'integer', minimum: 1, maximum: 4 },
         durationMs: { type: 'integer', minimum: 0, maximum: 60000 },

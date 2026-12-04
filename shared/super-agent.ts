@@ -1108,6 +1108,8 @@ export function formatSuperAgentToolLabel(tool: string, args?: Record<string, un
       return 'Generated game trailer';
     case 'openmotion_game_validate':
       return 'Validated game build';
+    case 'openmotion_game_compliance_audit':
+      return 'Audited game originality & store compliance';
     case 'openmotion_game_set_status':
       return 'Updated game status';
     case 'openmotion_game_wechat':
