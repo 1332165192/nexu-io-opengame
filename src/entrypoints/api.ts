@@ -55,6 +55,7 @@ import {
 import { loadLibrarySkills, skillNextStep } from '../../shared/library-skill-catalog.ts';
 import { cloudPhase1Tools, cloudPhase1McpCapabilities } from '../../shared/cloud-phase1-tools.ts';
 import { MAX_GENERATION_PROMPT_LENGTH } from '../../shared/asset-limits.ts';
+import { buildCapabilityParameters, checkCapabilityGenerateInput, findCapability } from '../../shared/capability-registry.ts';
 import { cloudProjectArchiveDownloadInstructions } from '../../shared/project-archive.ts';
 import { isUuid, validateStableRequestId } from '../../shared/project-validation.ts';
 import { loadCaptionSourceOperations } from '../../shared/transcript-captions.ts';
@@ -881,12 +882,42 @@ function createCloudMediaJobsPort(deps: {
       typeof input.name === 'string' && input.name.trim()
         ? input.name.trim().slice(0, 200)
         : prompt.slice(0, 80);
-    const parameters =
+    let parameters =
       input.parameters && typeof input.parameters === 'object' && !Array.isArray(input.parameters)
         ? (input.parameters as Record<string, unknown>)
         : {};
 
     const rawRefs = Array.isArray(input.references) ? input.references : [];
+    const capabilityId = typeof input.capabilityId === 'string' ? input.capabilityId.trim() : '';
+    if (capabilityId) {
+      // Same static rules as the local gateway; model choice stays with the cloud catalog.
+      const capability = findCapability(capabilityId);
+      if (!capability) {
+        throw new CloudError('INVALID_ARGUMENT', `CAPABILITY_NOT_FOUND: Unknown capability ${capabilityId}`, {
+          status: 400,
+          applied: false,
+          details: { reason: 'CAPABILITY_NOT_FOUND' },
+        });
+      }
+      let options: Record<string, unknown>;
+      try {
+        options = checkCapabilityGenerateInput(
+          capability,
+          { modality, prompt, references: rawRefs, capabilityOptions: input.capabilityOptions },
+          auth.authMethod === 'oauth_bearer' ? 'mcp' : 'gui',
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new CloudError('INVALID_ARGUMENT', message, {
+          status: 400,
+          applied: false,
+          details: { reason: /^([A-Z_]+):/.exec(message)?.[1] ?? 'CAPABILITY_INPUT_INVALID' },
+        });
+      }
+      if (capability.executor.kind === 'dedicated-model' || capability.executor.kind === 'prompt-preset') {
+        parameters = buildCapabilityParameters(capability, options, parameters);
+      }
+    }
     const resolvedRefs =
       rawRefs.length > 0
         ? await deps.assets.resolveReferences(

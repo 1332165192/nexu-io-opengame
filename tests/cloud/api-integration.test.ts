@@ -1299,6 +1299,35 @@ describe('Cloud media generation and library save', () => {
     assert.equal(recovered.failureStage, undefined);
   });
 
+  it('OPEND-6234 accepts a page capabilityId and applies the shared capability checks', async (t) => {
+    const { app, queues, pgClient } = createApiFixture();
+    t.mock.method(queues, 'enqueueMediaGenerate', async () => undefined);
+    const call = (args: Record<string, unknown>) => app.request('/motion-api/phase1/call', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'openmotion_assets_use', arguments: args }),
+    });
+    const accepted = await call({
+      action: 'generate', requestId: 'cap-text-to-image-1', model: 'opendesign:mock-image-1', modality: 'image',
+      prompt: 'Yellow flower', capabilityId: 'text-to-image', capabilityOptions: {},
+    });
+    assert.equal(accepted.status, 200, await accepted.clone().text());
+    assert.equal(pgClient.rows('jobs').filter((row) => row.kind === 'media_generate').length, 1);
+
+    for (const [capabilityId, modality] of [['asr-transcribe', 'audio'], ['3d-asset', 'image'], ['no-such-capability', 'image']]) {
+      const rejected = await call({
+        action: 'generate', requestId: `cap-${capabilityId}`, model: 'opendesign:mock-image-1', modality,
+        prompt: 'A rejected request', capabilityId,
+      });
+      assert.equal(rejected.status, 400);
+      const body = (await rejected.json()) as { code?: string; message?: string; applied?: unknown };
+      assert.equal(body.code, 'INVALID_ARGUMENT');
+      assert.equal(body.applied, false);
+      assert.match(body.message ?? '', /^CAPABILITY_[A-Z_]+:/);
+    }
+    assert.equal(pgClient.rows('jobs').filter((row) => row.kind === 'media_generate').length, 1);
+  });
+
   it('returns 400 INVALID_ARGUMENT with applied=false when openmotion_media_use retry_save omits requestId', async () => {
     const { app } = createApiFixture();
     const res = await app.request('/motion-api/phase1/call', {
