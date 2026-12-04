@@ -139,14 +139,20 @@ export async function migrateLibraryFiles(deps: MigrationDeps, options: LibraryM
   return result;
 }
 
-function parseArgs(argv: readonly string[]): LibraryMigrationOptions {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Parses the command line; a missing or malformed value fails instead of widening the run to every workspace. */
+export function parseArgs(argv: readonly string[]): LibraryMigrationOptions {
   const options: LibraryMigrationOptions = {};
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--reverse') options.reverse = true;
     else if (arg === '--dry-run') options.dryRun = true;
-    else if (arg === '--workspace') options.workspaceId = argv[++i];
-    else if (arg === '--limit') options.limit = Number(argv[++i]);
+    else if (arg === '--workspace') {
+      const value = argv[++i];
+      if (!value || !UUID.test(value)) throw new Error('--workspace needs a workspace UUID');
+      options.workspaceId = value;
+    } else if (arg === '--limit') options.limit = Number(argv[++i]);
     else throw new Error(`Unknown argument: ${arg}`);
   }
   if (options.limit !== undefined && !(Number.isInteger(options.limit) && options.limit > 0)) {
