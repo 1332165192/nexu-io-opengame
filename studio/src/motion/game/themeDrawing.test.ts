@@ -203,6 +203,20 @@ describe('drawTheme', () => {
   });
 });
 
+describe('backdrop cropping', () => {
+  it('keeps the middle of a scene, the top of a scene with a sky behind it, and the bottom of a sky', async () => {
+    const { coverOffsetY } = await import('./themeDrawing');
+    // A square picture drawn 800 high into a 450-high backdrop.
+    expect(coverOffsetY(450, 800, 'middle')).toBe(-175);
+    expect(coverOffsetY(450, 800, 'top')).toBe(0);
+    expect(coverOffsetY(450, 800, 'bottom')).toBe(-350);
+  });
+  it('asks for scenery across the whole backdrop, not a strip over an empty field', async () => {
+    const { themePartPrompt } = await import('./themeDrawing');
+    expect(themePartPrompt({ asset: 'village', role: 'scene' }, 'Candy volcano island')).toContain('fill the lower half of the picture too');
+  });
+});
+
 describe('cut-out trimming', () => {
   it('finds the box around the visible pixels, and nothing in an empty picture', async () => {
     const { alphaBounds } = await import('./themeDrawing');

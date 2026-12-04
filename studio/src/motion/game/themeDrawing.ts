@@ -39,7 +39,8 @@ export function themePartPrompt(part: ThemeAiPart, description: string) {
   if (part.role === 'scene') {
     return [
       what || 'The background the play happens on in a 2D arcade game.',
-      'Wide game backdrop. Keep the area where the game is played calm and fairly even so the pieces drawn on top stay readable.',
+      'Wide game backdrop for a 16:9 screen: spread the scenery across the whole width and let it fill the lower half of the picture too, with no large empty areas.',
+      'Keep detail moderate so the pieces the game draws on top stay readable.',
       'No characters, no vehicles, no game items, no text, no frame.',
       style,
     ].join(' ');
@@ -87,7 +88,16 @@ export class ThemeDrawError extends Error {
 }
 
 /** Covers `width` × `height` with the picture (cropping the overflow) and returns a compact data URL. */
-async function coverPicture(blob: Blob, width: number, height: number, clearTop = 0) {
+/**
+ * Where a backdrop is cut from a taller picture: a scene that fades its top out for a sky keeps its top edge
+ * (the ground line), a sky keeps its bottom edge (the horizon), and any other scene keeps its middle, where the
+ * model puts the scenery.
+ */
+export function coverOffsetY(height: number, drawnHeight: number, anchor: 'top' | 'middle' | 'bottom') {
+  return anchor === 'top' ? 0 : anchor === 'bottom' ? height - drawnHeight : (height - drawnHeight) / 2;
+}
+
+async function coverPicture(blob: Blob, width: number, height: number, clearTop = 0, anchor: 'top' | 'middle' | 'bottom' = 'middle') {
   const bitmap = await createImageBitmap(blob);
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -95,8 +105,7 @@ async function coverPicture(blob: Blob, width: number, height: number, clearTop 
   const context = canvas.getContext('2d')!;
   const scale = Math.max(width / bitmap.width, height / bitmap.height);
   const w = bitmap.width * scale, h = bitmap.height * scale;
-  // Scenes keep their top edge (the ground line); skies keep their bottom edge (the horizon).
-  context.drawImage(bitmap, (width - w) / 2, clearTop > 0 ? 0 : height - h, w, h);
+  context.drawImage(bitmap, (width - w) / 2, coverOffsetY(height, h, anchor), w, h);
   bitmap.close?.();
   if (clearTop > 0) {
     // The bundled scenes are transparent above the ground so the sky strip shows through: fade the top out the same way.
@@ -166,7 +175,8 @@ export async function finishPart(part: ThemeAiPart, blob: Blob) {
   // Cut-outs keep their proportions (the game fits them into its own frame), cropped to what they show;
   // backdrops fill their size.
   if (isCutOut(part)) return trimmedCutOut(await heroPictureFrom(blob, Math.max(maxSide * 2, 512)), maxSide);
-  return coverPicture(blob, width, height, part.role === 'scene' ? part.clearTop ?? 0 : 0);
+  const clearTop = part.role === 'scene' ? part.clearTop ?? 0 : 0;
+  return coverPicture(blob, width, height, clearTop, part.role === 'sky' ? 'bottom' : clearTop > 0 ? 'top' : 'middle');
 }
 
 const ratioFor = (part: ThemeAiPart) => { const { width, height } = partSize(part); return width / height; };
