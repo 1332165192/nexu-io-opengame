@@ -1748,7 +1748,7 @@ test('injected viewport guard replays resize for late async listeners after a 0x
   function createSandbox(initialW:number,initialH:number){
     let innerWidth=initialW;
     let innerHeight=initialH;
-    const listeners=new Map<string,Set<Function>>();
+    const events=new EventTarget();
     const rafQueue:Function[]=[];
     let roCallback:Function|null=null;
     const win:any={
@@ -1760,23 +1760,16 @@ test('injected viewport guard replays resize for late async listeners after a 0x
           get clientHeight(){return innerHeight;},
         },
       },
-      Event:class FakeEvent{type:string;constructor(type:string){this.type=type;}},
+      Event,
       ResizeObserver:class FakeRO{
         constructor(cb:Function){roCallback=cb;}
         observe(){}
         disconnect(){}
       },
       requestAnimationFrame(cb:Function){rafQueue.push(cb);return rafQueue.length;},
-      addEventListener(type:string,fn:Function){
-        let set=listeners.get(type);
-        if(!set){set=new Set();listeners.set(type,set);}
-        set.add(fn);
-      },
-      removeEventListener(type:string,fn:Function){listeners.get(type)?.delete(fn);},
-      dispatchEvent(ev:{type:string}){
-        for(const fn of [...(listeners.get(ev.type)??[])])fn(ev);
-        return true;
-      },
+      addEventListener:events.addEventListener.bind(events),
+      removeEventListener:events.removeEventListener.bind(events),
+      dispatchEvent:events.dispatchEvent.bind(events),
     };
     win.window=win;
     runInNewContext(guardSource,win);
@@ -1811,6 +1804,13 @@ test('injected viewport guard replays resize for late async listeners after a 0x
   normalBoot.win.addEventListener('resize',()=>{normalCalls++;});
   normalBoot.flushRaf();
   assert.equal(normalCalls,0);
+
+  // A split pane can briefly collapse while a game is already playing.
+  normalBoot.setSize(0,0);
+  normalBoot.flushRaf();
+  assert.equal(normalCalls,0);
+  normalBoot.setSize(800,600);
+  assert.ok(normalCalls>0);
 
   // Case 3: ResizeObserver 0x0 -> non-zero transition (e.g. hidden -> visible) replays resize even without native resize event.
   const roRecovery=createSandbox(0,0);
