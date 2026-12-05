@@ -165,6 +165,28 @@ function scanExecutableHtml(html: string, maskRawTextBodies = false): { masked: 
     }
     const tagEnd = j;
     const openTag = html.slice(i, tagEnd);
+    const maskQuotedAttrs = (rawTag: string): string => {
+      let out = '';
+      let attrQuote = '';
+      for (let k = 0; k < rawTag.length; k += 1) {
+        const ch = rawTag[k];
+        if (attrQuote) {
+          if (ch === attrQuote) {
+            attrQuote = '';
+            out += ch;
+          } else {
+            out += ch === '\n' || ch === '\r' ? ch : ' ';
+          }
+        } else if (ch === '"' || ch === "'") {
+          attrQuote = ch;
+          out += ch;
+        } else {
+          out += ch;
+        }
+      }
+      return out;
+    };
+    const visibleOpenTag = maskRawTextBodies ? maskQuotedAttrs(openTag) : openTag;
     const selfClosing = closedBracket && tagEnd - 2 >= i && html[tagEnd - 2] === '/';
 
     if (!selfClosing && (tag === 'script' || tag === 'style')) {
@@ -180,9 +202,9 @@ function scanExecutableHtml(html: string, maskRawTextBodies = false): { masked: 
       if (inHidden()) {
         parts.push(blank(html.slice(i, blockEnd)));
       } else if (maskRawTextBodies) {
-        // Anchor scanning must not match tag-looking text inside raw script/style bodies,
-        // so blank the body while preserving the exact open/close tag offsets.
-        parts.push(openTag, blank(html.slice(tagEnd, closeStart)), html.slice(closeStart, blockEnd));
+        // Anchor scanning must not match tag-looking text inside quoted attributes or raw script/style
+        // bodies, so blank both while preserving exact open/close tag offsets.
+        parts.push(visibleOpenTag, blank(html.slice(tagEnd, closeStart)), html.slice(closeStart, blockEnd));
       } else {
         parts.push(html.slice(i, blockEnd));
       }
@@ -204,7 +226,7 @@ function scanExecutableHtml(html: string, maskRawTextBodies = false): { masked: 
       if (inHidden()) {
         parts.push(blank(html.slice(i, blockEnd)));
       } else {
-        parts.push(openTag, blank(html.slice(tagEnd, closeStart)), html.slice(closeStart, blockEnd));
+        parts.push(visibleOpenTag, blank(html.slice(tagEnd, closeStart)), html.slice(closeStart, blockEnd));
       }
       i = blockEnd;
       continue;
@@ -214,27 +236,27 @@ function scanExecutableHtml(html: string, maskRawTextBodies = false): { masked: 
       if (inHidden()) {
         parts.push(blank(html.slice(i)));
       } else {
-        parts.push(openTag, blank(html.slice(tagEnd)));
+        parts.push(visibleOpenTag, blank(html.slice(tagEnd)));
       }
       i = n;
       break;
     }
 
     if (tag === 'template') {
-      parts.push(inHidden() ? blank(openTag) : openTag);
+      parts.push(inHidden() ? blank(openTag) : visibleOpenTag);
       if (!selfClosing) templateDepth += 1;
       i = tagEnd;
       continue;
     }
 
     if (tag === 'noscript') {
-      parts.push(inHidden() ? blank(openTag) : openTag);
+      parts.push(inHidden() ? blank(openTag) : visibleOpenTag);
       if (!selfClosing) noscriptDepth += 1;
       i = tagEnd;
       continue;
     }
 
-    parts.push(inHidden() ? blank(openTag) : openTag);
+    parts.push(inHidden() ? blank(openTag) : visibleOpenTag);
     i = tagEnd;
   }
 
@@ -1017,6 +1039,26 @@ export function buildStandardSdkModulesSnippet(hostPlatform: 'openpaas' | 'playg
           return Promise.resolve({ ok: false, provider: HOST, code: 'INVALID_SCORE' });
         }
         var score = Math.floor(rawScore);
+        if (HOST === 'wechat' && hostMini && typeof hostMini.setUserCloudStorage === 'function') {
+          return new Promise(function (resolve) {
+            var settled = false;
+            var finish = function (res) { if (!settled) { settled = true; resolve(res); } };
+            try {
+              hostMini.setUserCloudStorage({
+                KVDataList: [{ key: 'score', value: String(score) }],
+                success: function () {
+                  emitSdk('engagement', 'score_submitted', { score: score, provider: HOST });
+                  finish({ ok: true, provider: HOST, data: { score: score } });
+                },
+                fail: function (err) {
+                  finish({ ok: false, provider: HOST, code: 'SCORE_SUBMIT_FAILED', message: err && err.errMsg });
+                }
+              });
+            } catch (err) {
+              finish({ ok: false, provider: HOST, code: 'SCORE_SUBMIT_FAILED', message: err && err.message ? err.message : String(err) });
+            }
+          });
+        }
         emitSdk('engagement', 'score_submitted', { score: score, provider: HOST });
         return Promise.resolve({ ok: true, provider: HOST, data: { score: score } });
       },
@@ -1026,11 +1068,26 @@ export function buildStandardSdkModulesSnippet(hostPlatform: 'openpaas' | 'playg
     };
 
     ${buildReadOrInitSdkGlobalSnippet('targetHost', 'bridge')}
-    var caps = Object.freeze(['ads', 'storage', 'device', 'share', 'ui', 'engagement']);
+    var KNOWN_MODULES = ['ads', 'storage', 'device', 'share', 'ui', 'engagement'];
+    function hasInstalledModule(name) {
+      return typeof name === 'string'
+        && KNOWN_MODULES.indexOf(name) !== -1
+        && Boolean(bridge[name] && typeof bridge[name] === 'object');
+    }
     bridge.sdkVersion = '0.1.0';
     bridge.env = Object.freeze({ mode: 'production', host: HOST, hasDom: hasDom });
-    bridge.capabilities = caps;
-    bridge.has = function (name) { return caps.indexOf(name) !== -1; };
+    Object.defineProperty(bridge, 'capabilities', {
+      configurable: true,
+      enumerable: true,
+      get: function () {
+        var installed = [];
+        for (var ci = 0; ci < KNOWN_MODULES.length; ci += 1) {
+          if (hasInstalledModule(KNOWN_MODULES[ci])) installed.push(KNOWN_MODULES[ci]);
+        }
+        return Object.freeze(installed);
+      }
+    });
+    bridge.has = hasInstalledModule;
     bridge.onEvent = function (fn) {
       if (typeof fn !== 'function') return function () {};
       sdkEventListeners.add(fn);
