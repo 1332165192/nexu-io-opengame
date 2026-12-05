@@ -6,26 +6,6 @@ export {
   type AdsModuleOptions,
 } from './module.ts';
 export {
-  createCrazyGamesAdAdapter,
-  CRAZYGAMES_SDK_URL,
-  type CrazyGamesAdAdapterOptions,
-  type CrazyGamesAdCallbacks,
-  type CrazyGamesSdkV3,
-} from './adapters/crazygames.ts';
-export {
-  createPokiAdAdapter,
-  POKI_SDK_URL,
-  type PokiAdAdapterOptions,
-  type PokiSdkGlobal,
-} from './adapters/poki.ts';
-export {
-  createYouTubeAdAdapter,
-  YOUTUBE_PLAYABLES_SDK_URL,
-  type YouTubeAdAdapterOptions,
-  type YouTubePlayablesAdsApi,
-  type YouTubePlayablesGlobal,
-} from './adapters/youtube.ts';
-export {
   createMockAdAdapter,
   type MockAdAdapterHandle,
   type MockAdAdapterOptions,
@@ -43,21 +23,6 @@ export {
   type MiniGameInterstitialAd,
   type MiniGameRewardedVideoAd,
 } from './adapters/minigame.ts';
-export {
-  createAdsgramAdAdapter,
-  ADSGRAM_SDK_URL,
-  type AdsgramAdAdapterOptions,
-  type AdsgramController,
-  type AdsgramSdkGlobal,
-  type AdsgramShowResult,
-} from './adapters/adsgram.ts';
-export {
-  createMonetagTmaAdAdapter,
-  MONETAG_TMA_SDK_URL,
-  type MonetagShowFn,
-  type MonetagTmaAdAdapterOptions,
-  type MonetagTmaResult,
-} from './adapters/monetag-tma.ts';
 export {
   createPlaygamaAdAdapter,
   PLAYGAMA_BRIDGE_CDN_URL,

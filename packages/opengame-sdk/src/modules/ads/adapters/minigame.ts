@@ -68,7 +68,7 @@ export interface MiniGameHostApi {
 }
 
 export interface MiniGameAdAdapterOptions {
-  /** Target platform name; `'auto'` detects `wx` then `tt` on the global host. */
+  /** Target platform name; `'auto'` detects `tt` (Douyin) before `wx` (WeChat) on the global host. */
   platform?: 'wechat' | 'douyin' | 'auto';
   /** Placement ID -> platform `adUnitId` map. */
   units?: Record<string, string>;

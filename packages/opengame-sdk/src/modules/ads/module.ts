@@ -17,17 +17,14 @@ import type {
   GameAdPlacement,
   GameBridgeAds,
 } from './types.ts';
-import { createCrazyGamesAdAdapter } from './adapters/crazygames.ts';
 import { createPlaygamaAdAdapter } from './adapters/playgama.ts';
-import { createPokiAdAdapter } from './adapters/poki.ts';
-import { createYouTubeAdAdapter } from './adapters/youtube.ts';
 
 export const DEFAULT_ADS_LOAD_TIMEOUT_MS = 15_000;
 export const DEFAULT_ADS_SHOW_TIMEOUT_MS = 120_000;
 const AUDIO_MUTE_SOURCE = 'ads';
 
 export interface AdsModuleOptions {
-  /** Explicit adapter. When omitted, auto-selects CrazyGames/Poki/YouTube or a safe noop unavailable adapter. */
+  /** Explicit adapter. When omitted, reuses a preinstalled host bridge or falls back to a safe unavailable adapter. */
   adapter?: AdAdapter;
   placements?: readonly GameAdPlacement[];
   loadTimeoutMs?: number;
@@ -123,9 +120,6 @@ function findPreinstalledBridgeAds(
 
 function autoResolveAdapter(ctx: SdkModuleContext): AdAdapter {
   if (ctx.env.host === 'playgama') return createPlaygamaAdAdapter({ globalScope: ctx.host });
-  if (ctx.env.host === 'crazygames') return createCrazyGamesAdAdapter({ globalScope: ctx.host });
-  if (ctx.env.host === 'poki') return createPokiAdAdapter({ globalScope: ctx.host });
-  if (ctx.env.host === 'youtube') return createYouTubeAdAdapter({ globalScope: ctx.host });
   return createUnavailableAdAdapter(ctx.env.host);
 }
 

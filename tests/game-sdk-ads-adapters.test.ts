@@ -3,18 +3,13 @@ import assert from 'node:assert/strict';
 
 import {
   createAdsModule,
-  createAdsgramAdAdapter,
   createGameBridge,
   createMiniGameAdAdapter,
   createMockAdAdapter,
-  createMonetagTmaAdAdapter,
-  type AdsgramController,
-  type AdsgramSdkGlobal,
   type MiniGameCloseEvent,
   type MiniGameErrorEvent,
   type MiniGameHostApi,
   type MiniGameRewardedVideoAd,
-  type MonetagShowFn,
 } from '../packages/opengame-sdk/src/index.ts';
 
 function createFakeMiniGameRewardedAd() {
@@ -344,107 +339,6 @@ test('MiniGameAdapter attaches banner onError and enforces 1004 backoff on showB
 
   bridge.dispose();
   assert.equal(errorListeners.length, 0);
-});
-
-// ---- AdsgramAdapter ----
-
-test('AdsgramAdapter validates numeric vs int- blockId, caches controllers, and maps outcomes', async () => {
-  const initCalls: Array<{ blockId: string; debug?: boolean }> = [];
-  let nextShow: () => Promise<{ done?: boolean; description?: string; error?: boolean }> = async () => ({ done: true });
-
-  const sdk: AdsgramSdkGlobal = {
-    init(config) {
-      initCalls.push(config);
-      const controller: AdsgramController = {
-        addEventListener(event, handler) {
-          if (event === 'onStart') handler();
-        },
-        show: () => nextShow(),
-      };
-      return controller;
-    },
-  };
-
-  const adapter = createAdsgramAdAdapter({
-    sdk,
-    debug: true,
-    units: {
-      revive: '1234',
-      level_end: 'int-5678',
-      bad_reward: 'int-9999',
-      bad_interstitial: '9999',
-    },
-  });
-  const bridge = createGameBridge().use(createAdsModule({ adapter }));
-
-  assert.equal(bridge.ads.isAvailable('revive', 'rewarded'), true);
-  assert.equal(bridge.ads.isAvailable('level_end', 'interstitial'), true);
-  assert.equal(bridge.ads.isAvailable('bad_reward', 'rewarded'), false);
-  assert.equal(bridge.ads.isAvailable('bad_interstitial', 'interstitial'), false);
-
-  const rewarded = await bridge.ads.showRewarded('revive');
-  assert.deepEqual(rewarded, { ok: true, rewarded: true, status: 'rewarded', provider: 'adsgram' });
-
-  nextShow = async () => ({ done: false });
-  const skipped = await bridge.ads.showRewarded('revive');
-  assert.deepEqual(skipped, { ok: false, rewarded: false, status: 'dismissed', provider: 'adsgram' });
-  assert.equal(initCalls.length, 1);
-
-  nextShow = async () => ({ done: true });
-  const inter = await bridge.ads.showInterstitial('level_end');
-  assert.deepEqual(inter, { ok: true, rewarded: false, status: 'completed', provider: 'adsgram' });
-
-  const invalid = await bridge.ads.showRewarded('bad_reward');
-  assert.equal(invalid.status, 'error');
-  assert.equal(invalid.code, 'INVALID_BLOCK_ID');
-});
-
-// ---- MonetagTmaAdapter ----
-
-test('MonetagTmaAdapter blocks non-Telegram web pages and checks reward_event_type === valued', async () => {
-  const fakeScopeOutsideTg: Record<string, unknown> = {
-    Telegram: { WebApp: { initData: '', platform: 'unknown' } },
-    show_9988: (async () => ({ reward_event_type: 'valued' })) as MonetagShowFn,
-  };
-  const blockedBridge = createGameBridge({ globalScope: fakeScopeOutsideTg }).use(
-    createAdsModule({
-      adapter: createMonetagTmaAdAdapter({
-        globalScope: fakeScopeOutsideTg,
-        units: { revive: '9988' },
-      }),
-    }),
-  );
-  assert.equal(blockedBridge.ads.isAvailable('revive'), false);
-  const blockedRes = await blockedBridge.ads.showRewarded('revive');
-  assert.equal(blockedRes.status, 'unavailable');
-  assert.equal(blockedRes.code, 'NOT_TELEGRAM_MINI_APP');
-
-  let eventType: 'valued' | 'not_valued' = 'valued';
-  const tgScope: Record<string, unknown> = {
-    Telegram: { WebApp: { initData: 'user=123', platform: 'tdesktop' } },
-    show_9988: (async () => ({ reward_event_type: eventType })) as MonetagShowFn,
-  };
-  const tgBridge = createGameBridge({ globalScope: tgScope }).use(
-    createAdsModule({
-      adapter: createMonetagTmaAdAdapter({
-        globalScope: tgScope,
-        units: { revive: '9988', stage: '9988' },
-      }),
-    }),
-  );
-  assert.equal(tgBridge.ads.isAvailable('revive'), true);
-
-  const okRes = await tgBridge.ads.showRewarded('revive');
-  assert.deepEqual(okRes, { ok: true, rewarded: true, status: 'rewarded', provider: 'monetag-tma' });
-
-  eventType = 'not_valued';
-  const deniedRes = await tgBridge.ads.showRewarded('revive');
-  assert.equal(deniedRes.rewarded, false);
-  assert.equal(deniedRes.status, 'dismissed');
-  assert.equal(deniedRes.code, 'not_valued');
-
-  const interRes = await tgBridge.ads.showInterstitial('stage');
-  assert.deepEqual(interRes, { ok: true, rewarded: false, status: 'completed', provider: 'monetag-tma' });
 });
 
 // ---- MockAdAdapter ----

@@ -7,32 +7,23 @@ import { JSDOM } from 'jsdom';
 import {
   GAME_SDK_ALL_GLOBAL_NAMES,
   GAME_SDK_CONFIG,
-  buildCrazyGamesAdsConfig,
-  buildCrazyGamesSdkBridgeScript,
-  buildTelegramAdsConfig,
-  buildTelegramSdkBridgeScript,
+  buildStandardSdkModulesSnippet,
   createAdsModule,
-  createCrazyGamesAdAdapter,
   createDeviceModule,
   createEngagementModule,
   createGameBridge,
   createMockAdAdapter,
-  createPokiAdAdapter,
   createSdkAbortController,
   createShareModule,
   createStorageModule,
   createUiModule,
-  createYouTubeAdAdapter,
   detectSdkEnvironment,
   detectSdkHostPlatform,
   extractExecutableScriptTags,
   hasExecutableBridgeScript,
-  injectCrazyGamesBridgeHtml,
   injectScriptTagsHtml,
-  injectTelegramBridgeHtml,
   installGameBridge,
   installStandardGameBridge,
-  isValidAdsgramBlockId,
   maskNonExecutableHtml,
 } from '../packages/opengame-sdk/src/index.ts';
 
@@ -64,10 +55,16 @@ test('detectSdkHostPlatform resolves host priority including playgama and detect
   assert.equal(detectSdkHostPlatform({ bridge: { initialize: async () => {}, advertisement: {} }, wx: { getSystemInfoSync: () => ({}) } }), 'playgama');
   assert.equal(detectSdkHostPlatform({ wx: { getSystemInfoSync: () => ({}) } }), 'wechat');
   assert.equal(detectSdkHostPlatform({ tt: { getSystemInfoSync: () => ({}) } }), 'douyin');
-  assert.equal(detectSdkHostPlatform({ Telegram: { WebApp: { initData: 'abc', platform: 'ios' } } }), 'telegram');
-  assert.equal(detectSdkHostPlatform({ ytgame: { IN_PLAYABLES_ENV: true } }), 'youtube');
-  assert.equal(detectSdkHostPlatform({ CrazyGames: { SDK: { ad: {} } } }), 'crazygames');
-  assert.equal(detectSdkHostPlatform({ PokiSDK: { rewardedBreak: async () => false } }), 'poki');
+  // Douyin (`tt`) takes precedence over WeChat (`wx`) when a Douyin host aliases `wx`
+  assert.equal(
+    detectSdkHostPlatform({ wx: { getSystemInfoSync: () => ({}) }, tt: { getSystemInfoSync: () => ({}) } }),
+    'douyin',
+  );
+  // Unsupported direct portal globals fall back cleanly instead of creating dedicated hosts
+  assert.equal(detectSdkHostPlatform({ Telegram: { WebApp: { initData: 'abc', platform: 'ios' } } }), 'unknown');
+  assert.equal(detectSdkHostPlatform({ ytgame: { IN_PLAYABLES_ENV: true } }), 'unknown');
+  assert.equal(detectSdkHostPlatform({ CrazyGames: { SDK: { ad: {} } } }), 'unknown');
+  assert.equal(detectSdkHostPlatform({ PokiSDK: { rewardedBreak: async () => false } }), 'unknown');
 
   const env = detectSdkEnvironment({
     globalScope: { bridge: { initialize: async () => {}, advertisement: {} } },
@@ -154,432 +151,68 @@ test('Core kernel AudioGuard, AbortController fallback, lifecycle dispatching, L
   assert.deepEqual(order, ['g:pause', 'c:pause', 'c:resume', 'g:resume']);
 });
 
-test('CrazyGames zero-ID adapter + installStandardGameBridge: deferred pause, premature reward guard, cooldown, happytime', async () => {
-  const lifecycleCalls: string[] = [];
-  const pauseLog: string[] = [];
-  const mutes: string[] = [];
-  const unmutes: string[] = [];
-  let initCalls = 0;
-  let behavior: 'unfilled' | 'reward' | 'premature' | 'cooldown' | 'midgame' = 'unfilled';
+test('OpenPaaS/MiniGame host modules isolate namespaced storage, bind lifecycle, and snippet helper guards unsafe src', async () => {
+  const rawStore = new Map<string, string>([['host:keep', '1']]);
+  let hideHandler: (() => void) | undefined;
+  let showHandler: (() => void) | undefined;
+  const lifecycleEvents: string[] = [];
 
-  const scope: Record<string, unknown> = {
-    __OM_AUDIO_GUARD_CTRL__: {
-      acquireMute: (reason: string) => mutes.push(reason),
-      releaseMute: (reason: string) => unmutes.push(reason),
-    },
-    CrazyGames: {
-      SDK: {
-        init: async () => {
-          initCalls += 1;
-        },
-        game: {
-          gameplayStart: () => lifecycleCalls.push('start'),
-          gameplayStop: () => lifecycleCalls.push('stop'),
-          happytime: () => lifecycleCalls.push('happytime'),
-        },
-        ad: {
-          requestAd(
-            type: 'rewarded' | 'midgame',
-            callbacks: {
-              adStarted?: () => void;
-              adFinished?: () => void;
-              adError?: (error: unknown, errorData?: unknown) => void;
-            },
-          ) {
-            if (behavior === 'unfilled') {
-              callbacks.adError?.({ code: 'unfilled' });
-              return;
-            }
-            if (behavior === 'cooldown') {
-              callbacks.adError?.({ code: 'cooldown' });
-              return;
-            }
-            if (behavior === 'premature') {
-              // Premature adFinished without adStarted must refuse reward.
-              callbacks.adFinished?.();
-              return;
-            }
-            if (type === 'midgame' || behavior === 'reward') {
-              callbacks.adStarted?.();
-              callbacks.adFinished?.();
-            }
-          },
-        },
-      },
-    },
+  const sud = {
+    getContainerInfo: () => ({ containerWidth: 390, containerHeight: 844, pixelRatio: 2 }),
+    getMenuButtonBoundingClientRect: () => ({ top: 44, left: 290, width: 88, height: 32, right: 378, bottom: 76 }),
+    getStorageSync: (key: string) => rawStore.get(key) ?? '',
+    setStorageSync: (key: string, val: string) => { rawStore.set(key, val); },
+    removeStorageSync: (key: string) => { rawStore.delete(key); },
+    getStorageInfoSync: () => ({ keys: [...rawStore.keys()] }),
+    onHide: (fn: () => void) => { hideHandler = fn; },
+    onShow: (fn: () => void) => { showHandler = fn; },
+    vibrateShort: () => {},
+    shareAppMessage: (opts: { success?: () => void }) => { opts.success?.(); },
+    showToast: () => {},
   };
 
-  const bridge = installStandardGameBridge({ globalScope: scope });
-  assert.equal(scope.OpenDesignGameSDK, bridge);
-  assert.equal(scope.GameBridge, bridge);
+  const bridge = installStandardGameBridge({ globalScope: { sud } });
+  assert.equal(bridge.env.host, 'openpaas');
+  bridge.lifecycle.onSuspend(() => lifecycleEvents.push('suspend'));
+  bridge.lifecycle.onResume(() => lifecycleEvents.push('resume'));
+  hideHandler?.();
+  showHandler?.();
+  assert.deepEqual(lifecycleEvents, ['suspend', 'resume']);
 
-  bridge.lifecycle.gameplayStart();
-  bridge.engagement.celebrate();
-  bridge.lifecycle.gameplayStop();
-  await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(lifecycleCalls, ['start', 'stop', 'happytime']);
-  assert.equal(bridge.ads.provider, 'crazygames');
-  assert.equal(bridge.ads.isAvailable('revive', 'rewarded'), true);
-
-  // 1. Unfilled must NOT flicker pause or mute (deferPauseUntilStart: true)
-  behavior = 'unfilled';
-  const rUnfilled = await bridge.ads.showRewarded('revive', {
-    onPause: () => pauseLog.push('pause'),
-    onResume: () => pauseLog.push('resume'),
-  });
-  assert.deepEqual(rUnfilled, {
-    ok: false,
-    rewarded: false,
-    status: 'unavailable',
-    provider: 'crazygames',
-    code: 'CRAZYGAMES_UNFILLED',
-  });
-  assert.deepEqual(pauseLog, []);
-  assert.deepEqual(mutes, []);
-
-  // 2. Rewarded happy path (init only called once)
-  behavior = 'reward';
-  const rOk = await bridge.ads.showRewarded('revive', {
-    onPause: () => pauseLog.push('pause'),
-    onResume: () => pauseLog.push('resume'),
-  });
-  assert.deepEqual(rOk, { ok: true, rewarded: true, status: 'rewarded', provider: 'crazygames' });
-  assert.equal(initCalls, 1);
-  assert.deepEqual(pauseLog, ['pause', 'resume']);
-  assert.deepEqual(mutes, ['ads']);
-  assert.deepEqual(unmutes, ['ads']);
-
-  // 3. Premature adFinished without adStarted must refuse reward
-  behavior = 'premature';
-  const rPremature = await bridge.ads.showRewarded('revive');
-  assert.equal(rPremature.rewarded, false);
-  assert.equal(rPremature.status, 'dismissed');
-
-  // 4. Cooldown & midgame
-  behavior = 'cooldown';
-  const rCool = await bridge.ads.showInterstitial('stage_clear');
-  assert.equal(rCool.status, 'cooldown');
-  behavior = 'midgame';
-  const rMid = await bridge.ads.showInterstitial('stage_clear');
-  assert.deepEqual(rMid, { ok: true, rewarded: false, status: 'completed', provider: 'crazygames' });
-
-  bridge.dispose();
-});
-
-test('Poki zero-adUnitId adapter: deferPauseUntilStart, managesInterstitialCooldown, strict reward gating, adblock fallback', async () => {
-  const pauseLog: string[] = [];
-  let rewardedMode: 'win' | 'dismiss' | 'nofill' = 'nofill';
-  let commercialStarted = false;
-
-  const scope: Record<string, unknown> = {
-    PokiSDK: {
-      init: async () => {},
-      gameLoadingFinished() {},
-      gameplayStart() {},
-      gameplayStop() {},
-      async rewardedBreak(onStart?: () => void) {
-        if (rewardedMode === 'nofill') return false;
-        onStart?.();
-        return rewardedMode === 'win';
-      },
-      async commercialBreak(onStart?: () => void) {
-        if (commercialStarted) onStart?.();
-      },
-    },
-  };
-
-  const bridge = createGameBridge({ globalScope: scope }).use(
-    createAdsModule({
-      adapter: createPokiAdAdapter({ globalScope: scope }),
-      placements: [{ id: 'stage', kind: 'interstitial', label: 'Stage', minIntervalSec: 60 }],
-    }),
-  );
-
-  // No-fill never pauses
-  const rNoFill = await bridge.ads.showRewarded('revive', {
-    onPause: () => pauseLog.push('p'),
-    onResume: () => pauseLog.push('r'),
-  });
-  assert.equal(rNoFill.status, 'unavailable');
-  assert.deepEqual(pauseLog, []);
-
-  // Dismissed after start
-  rewardedMode = 'dismiss';
-  const rDismiss = await bridge.ads.showRewarded('revive', {
-    onPause: () => pauseLog.push('p'),
-    onResume: () => pauseLog.push('r'),
-  });
-  assert.equal(rDismiss.status, 'dismissed');
-  assert.equal(rDismiss.rewarded, false);
-  assert.deepEqual(pauseLog, ['p', 'r']);
-
-  // Rewarded
-  rewardedMode = 'win';
-  const rWin = await bridge.ads.showRewarded('revive');
-  assert.deepEqual(rWin, { ok: true, rewarded: true, status: 'rewarded', provider: 'poki' });
-
-  // Poki manages its own interstitial cooldown (second call NOT blocked locally)
-  commercialStarted = true;
-  const c1 = await bridge.ads.showInterstitial('stage');
-  const c2 = await bridge.ads.showInterstitial('stage');
-  assert.equal(c1.status, 'completed');
-  assert.equal(c2.status, 'completed');
-
-  commercialStarted = false;
-  const cSkipped = await bridge.ads.showInterstitial('stage');
-  assert.equal(cSkipped.status, 'cooldown');
-
-  // Adblock on init() degrades cleanly
-  const blockedBridge = createGameBridge({
-    globalScope: {
-      PokiSDK: {
-        init: async () => {
-          throw new Error('adblock');
-        },
-        rewardedBreak: async () => true,
-        commercialBreak: async () => {},
-      },
-    },
-  }).use(createAdsModule());
-  const rBlocked = await blockedBridge.ads.showRewarded('revive');
-  assert.equal(rBlocked.status, 'unavailable');
-  assert.equal(rBlocked.code, 'POKI_ADBLOCK');
-});
-
-test('YouTube Playables: lifecycle, ads, cloud storage load-before-save guard, and sendScore', async () => {
-  const seededCloud = {
-    'og:level': '7',
-    'og:coins': '10',
-    externalHostKey: { keep: true },
-    'other-ns:score': '42',
-  };
-  let cloudBlob = JSON.stringify(seededCloud);
-  let saveCalls = 0;
-  let failLoad = false;
-  let sentScore = -1;
-  const calls: string[] = [];
-
-  const ytgame = {
-    IN_PLAYABLES_ENV: true,
-    game: {
-      firstFrameReady: () => calls.push('firstFrameReady'),
-      gameReady: () => calls.push('gameReady'),
-      loadData: async () => {
-        if (failLoad) throw new Error('network');
-        return cloudBlob;
-      },
-      saveData: async (data: string) => {
-        saveCalls += 1;
-        cloudBlob = data;
-      },
-    },
-    ads: {
-      requestRewardedAd: async (id?: string) => {
-        calls.push(`reward:${id}`);
-        return true;
-      },
-      requestInterstitialAd: async () => {
-        calls.push('interstitial');
-      },
-    },
-    engagement: {
-      sendScore: async ({ value }: { value: number }) => {
-        sentScore = value;
-      },
-    },
-    system: {
-      isAudioEnabled: () => true,
-      onAudioEnabledChange: () => () => {},
-      onPause: () => () => {},
-      onResume: () => () => {},
-    },
-  };
-
-  const scope: Record<string, unknown> = { ytgame };
-  const bridge = createGameBridge({ globalScope: scope })
-    .use(createAdsModule({ adapter: createYouTubeAdAdapter({ globalScope: scope }) }))
-    .use(createStorageModule())
-    .use(createEngagementModule());
-
-  // Set BEFORE get must hydrate first and preserve unrelated host namespace keys while writing `coins`
-  const setRes = await bridge.storage.set('coins', '250');
-  assert.equal(setRes.ok, true);
-  assert.equal(saveCalls, 1);
-  assert.deepEqual(JSON.parse(cloudBlob), { ...seededCloud, 'og:coins': '250' });
-  assert.equal(await bridge.storage.get('level'), '7');
-
-  // Failed hydration on fresh bridge must NOT clobber cloud data
-  failLoad = true;
-  const freshBridge = createGameBridge({ globalScope: scope }).use(createStorageModule());
-  const failedWrite = await freshBridge.storage.set('coins', '999');
-  assert.equal(failedWrite.ok, false);
-  assert.equal(saveCalls, 1);
-  assert.deepEqual(JSON.parse(cloudBlob), { ...seededCloud, 'og:coins': '250' });
-
-  // Failed saveData() must NOT leak unpersisted mutation into the next successful save
-  let failSaveOnce = true;
-  const origSave = ytgame.game.saveData;
-  ytgame.game.saveData = async (data: string) => {
-    if (failSaveOnce) {
-      failSaveOnce = false;
-      throw new Error('quota_transient');
-    }
-    return origSave(data);
-  };
-  const rejectedCoins = await bridge.storage.set('coins', '9999');
-  assert.equal(rejectedCoins.ok, false);
-  const nextLevel = await bridge.storage.set('level', '8');
-  assert.equal(nextLevel.ok, true);
-  assert.deepEqual(JSON.parse(cloudBlob), { ...seededCloud, 'og:level': '8', 'og:coins': '250' });
-  ytgame.game.saveData = origSave;
-
-  // clear() must delete only SDK-namespaced keys and keep unrelated host / other-namespace entries
-  const clearRes = await bridge.storage.clear();
-  assert.equal(clearRes.ok, true);
-  assert.deepEqual(JSON.parse(cloudBlob), { externalHostKey: { keep: true }, 'other-ns:score': '42' });
-  assert.equal(await bridge.storage.get('level'), null);
+  await bridge.storage.set('coins', '250');
+  assert.equal(await bridge.storage.get('coins'), '250');
+  await bridge.storage.clear();
   assert.equal(await bridge.storage.get('coins'), null);
+  assert.equal(rawStore.get('host:keep'), '1', 'clear() must keep non-SDK host keys intact');
 
-  // YouTube requestRewardedAd must strictly require affirmative `true`
-  const ytDenyBridge = createGameBridge({
-    globalScope: {
-      ytgame: {
-        IN_PLAYABLES_ENV: true,
-        ads: {
-          requestRewardedAd: async () => undefined as unknown as boolean,
-        },
-      },
-    },
-  }).use(createAdsModule());
-  const deniedYt = await ytDenyBridge.ads.showRewarded('revive');
-  assert.equal(deniedYt.rewarded, false);
-  assert.equal(deniedYt.status, 'dismissed');
+  const vp = bridge.device.getViewport();
+  assert.equal(vp.width, 390);
+  assert.equal(vp.safeArea.top, 76);
+  assert.equal(bridge.device.vibrate('light').ok, true);
+  assert.equal((await bridge.share.share({ query: 'room=1' })).ok, true);
+  assert.equal((await bridge.ui.showToast({ title: 'Ready' })).ok, true);
 
-  // Lifecycle & ads & score
-  bridge.lifecycle.ready();
-  assert.deepEqual(calls.slice(0, 2), ['firstFrameReady', 'gameReady']);
-  const rReward = await bridge.ads.showRewarded('revive');
-  assert.deepEqual(rReward, { ok: true, rewarded: true, status: 'rewarded', provider: 'youtube' });
-  const rInter = await bridge.ads.showInterstitial('stage');
-  assert.deepEqual(rInter, { ok: true, rewarded: false, status: 'completed', provider: 'youtube' });
-  const scoreRes = await bridge.engagement.submitScore(1280.9);
-  assert.deepEqual(scoreRes, { ok: true, provider: 'youtube', data: { score: 1280 } });
-  assert.equal(sentScore, 1280);
-});
+  // Without an explicit adapter, ads degrade safely to unavailable.
+  const adRes = await bridge.ads.showRewarded('revive');
+  assert.equal(adRes.status, 'unavailable');
+  assert.equal(adRes.provider, 'openpaas');
+  bridge.dispose();
 
-test('Export bridges run in JSDOM with OpenDesignGameSDK primary global + aliases: CrazyGames and Telegram Adsgram', async () => {
-  // 1. CrazyGames export bridge + HTML injection
-  const cgConfig = buildCrazyGamesAdsConfig({
-    placements: [{ id: 'revive', kind: 'rewarded', label: 'Revive' }],
-  });
-  assert.equal(cgConfig.zeroAdUnitId, true);
-  const cgHtml = injectCrazyGamesBridgeHtml('<!doctype html><html><head></head><body></body></html>');
-  assert.match(cgHtml, /data-om-crazygames-sdk="1" src="https:\/\/sdk\.crazygames\.com\/crazygames-sdk-v3\.js"/);
-  assert.match(cgHtml, /data-om-crazygames-bridge="1" src="\.\/crazygames-sdk-bridge\.js"/);
-  assert.equal(injectCrazyGamesBridgeHtml(cgHtml), cgHtml);
-  assert.throws(() => injectCrazyGamesBridgeHtml('<html></html>', { bridgePath: 'javascript:alert(1)' }));
-
-  const cgScript = buildCrazyGamesSdkBridgeScript({ placements: cgConfig.placements });
-  const cgDom = new JSDOM('<!doctype html><html><body></body></html>', {
-    runScripts: 'dangerously',
-    url: 'https://games.crazygames.com/play',
-  });
+  // Common HTML script helper rejects unsafe URL schemes and standard snippet mounts OpenDesignGameSDK aliases.
+  assert.throws(() => injectScriptTagsHtml('<html></html>', [{ markerAttr: 'data-om-bad', src: 'javascript:alert(1)' }]));
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { runScripts: 'dangerously' });
   try {
-    let happytimeCalls = 0;
-    const cgWin = cgDom.window as unknown as Record<string, any>;
-    cgWin.CrazyGames = {
-      SDK: {
-        init: async () => {},
-        game: {
-          gameplayStart() {},
-          gameplayStop() {},
-          happytime() {
-            happytimeCalls += 1;
-          },
-        },
-        ad: {
-          requestAd(_type: string, cbs: { adStarted?: () => void; adFinished?: () => void }) {
-            cbs.adStarted?.();
-            cbs.adFinished?.();
-          },
-        },
-      },
-    };
-    cgDom.window.eval(cgScript);
-
-    assert.ok(cgWin.OpenDesignGameSDK);
-    assert.equal(cgWin.OpenGameSDK, cgWin.OpenDesignGameSDK);
-    assert.equal(cgWin.GameBridge, cgWin.OpenDesignGameSDK);
-    assert.equal(cgWin.OpenGamePlaygama, cgWin.OpenDesignGameSDK);
-    assert.equal(cgWin.OpenDesignGameSDK.ads.provider, 'crazygames');
-
-    const cgRes = await cgWin.OpenDesignGameSDK.ads.showRewarded('revive');
-    assert.equal(cgRes.rewarded, true);
-    cgWin.OpenDesignGameSDK.engagement.celebrate();
-    await new Promise((r) => setTimeout(r, 0));
-    assert.equal(happytimeCalls, 1);
+    dom.window.eval(`(function () { var root = window; ${buildStandardSdkModulesSnippet('web')} })();`);
+    const win = dom.window as unknown as Record<string, any>;
+    assert.ok(win.OpenDesignGameSDK);
+    assert.equal(win.OpenGameSDK, win.OpenDesignGameSDK);
+    assert.equal(win.GameBridge, win.OpenDesignGameSDK);
+    assert.equal(win.OpenDesignGameSDK.env.host, 'web');
+    assert.equal(win.OpenDesignGameSDK.has('storage'), true);
+    assert.equal(win.OpenDesignGameSDK.has('device'), true);
+    assert.equal(win.OpenDesignGameSDK.has('share'), true);
   } finally {
-    cgDom.window.close();
-  }
-
-  // 2. Telegram Mini App + Adsgram export bridge + HTML injection
-  assert.equal(isValidAdsgramBlockId('1234', 'rewarded'), true);
-  assert.equal(isValidAdsgramBlockId('int-5678', 'interstitial'), true);
-  assert.equal(isValidAdsgramBlockId('int-5678', 'rewarded'), false);
-
-  const tgConfig = buildTelegramAdsConfig({
-    placements: [
-      { id: 'revive', kind: 'rewarded', label: 'Revive' },
-      { id: 'level_end', kind: 'interstitial', label: 'Level End' },
-    ],
-    blockIds: { revive: '1234', level_end: 'int-5678' },
-  });
-  assert.deepEqual(tgConfig.blockIds, { revive: '1234', level_end: 'int-5678' });
-  const tgHtml = injectTelegramBridgeHtml('<!doctype html><html><head></head><body></body></html>');
-  assert.match(tgHtml, /telegram-web-app\.js/);
-  assert.match(tgHtml, /sad\.min\.js/);
-  assert.match(tgHtml, /telegram-sdk-bridge\.js/);
-  assert.equal(injectTelegramBridgeHtml(tgHtml), tgHtml);
-
-  const tgScript = buildTelegramSdkBridgeScript(tgConfig);
-  const tgDom = new JSDOM('<!doctype html><html><body></body></html>', { runScripts: 'dangerously' });
-  try {
-    const haptics: string[] = [];
-    const tgWin = tgDom.window as unknown as Record<string, any>;
-    tgWin.Telegram = {
-      WebApp: {
-        initData: 'query_id=1',
-        platform: 'ios',
-        ready() {},
-        expand() {},
-        HapticFeedback: {
-          impactOccurred: (style: string) => haptics.push(style),
-        },
-      },
-    };
-    tgWin.Adsgram = {
-      init: ({ blockId }: { blockId: string }) => ({
-        show: async () => (blockId === '1234' || blockId === 'int-5678' ? { done: true } : { done: false }),
-      }),
-    };
-    tgDom.window.eval(tgScript);
-
-    assert.ok(tgWin.OpenDesignGameSDK);
-    assert.equal(tgWin.GameBridge, tgWin.OpenDesignGameSDK);
-    assert.equal(tgWin.OpenDesignGameSDK.ads.provider, 'adsgram');
-
-    const rReward = await tgWin.OpenDesignGameSDK.ads.showRewarded('revive');
-    assert.equal(rReward.ok, true);
-    assert.equal(rReward.rewarded, true);
-
-    const rInter = await tgWin.OpenDesignGameSDK.ads.showInterstitial('level_end');
-    assert.equal(rInter.ok, true);
-    assert.equal(rInter.status, 'completed');
-
-    tgWin.OpenDesignGameSDK.device.vibrate('medium');
-    assert.deepEqual(haptics, ['medium']);
-  } finally {
-    tgDom.window.close();
+    dom.window.close();
   }
 });
 
