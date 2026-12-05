@@ -229,9 +229,13 @@ test('the static scene builder ships its model and loader without a server-side 
   t.after(() => rm(temp, { recursive: true, force: true }));
   const source = fileURLToPath(new URL('../skills/openmotion-game/cinematic-scene-rendering/', import.meta.url));
   const out = path.join(temp, 'viewer');
-  const build = () => spawnSync(process.execPath, [path.join(source, 'scripts/web.mjs'), '--demo', '--out', out], { encoding: 'utf8' });
+  const build = (...args: string[]) => spawnSync(process.execPath, [path.join(source, 'scripts/web.mjs'), '--demo', '--out', out, ...args], { encoding: 'utf8' });
+  const missing = build('--environment', path.join(temp, 'missing.hdr'));
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /Use a local equirectangular Radiance \.hdr environment/);
   const first = build();
   assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(JSON.parse(await readFile(path.join(out, 'settings.json'), 'utf8')), { environment: false, worldBackground: false });
   assert.deepEqual(await readFile(path.join(out, 'scene.glb')), await readFile(path.join(source, 'assets/canister.glb')));
   assert.match(await readFile(path.join(out, 'index.html'), 'utf8'), /vendor\/build\/three\.module\.min\.js/);
   for (const file of ['build/three.core.min.js', 'examples/jsm/loaders/GLTFLoader.js',

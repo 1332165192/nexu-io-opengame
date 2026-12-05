@@ -1,5 +1,6 @@
 /** Build a standalone, self-hosted Three.js page from an embedded glTF binary. */
-import { copyFile, mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { statSync } from 'node:fs';
+import { copyFile, mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -38,8 +39,9 @@ try {
 }
 
 const sibling = model.slice(0, -path.extname(model).length) + '.world.hdr';
-const environment = values.environment || ((await stat(sibling, { throwIfNoEntry: false }))?.isFile() ? sibling : null);
-if (environment && (!/\.hdr$/i.test(environment) || !(await stat(environment)).isFile())) {
+const candidate = values.environment || sibling;
+const environment = statSync(candidate, { throwIfNoEntry: false })?.isFile() ? candidate : null;
+if (values.environment && (!environment || !/\.hdr$/i.test(environment))) {
   throw new Error('Use a local equirectangular Radiance .hdr environment');
 }
 let entry;
