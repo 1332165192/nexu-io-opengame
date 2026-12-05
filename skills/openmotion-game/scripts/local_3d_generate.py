@@ -38,7 +38,7 @@ def choose_plan(runtimes, *, engine='auto', fast=False, views=None, calibrated_v
             if backend == 'cuda' and available is not None and available < 5.5:
                 skipped[name] = 'Insufficient available CUDA memory for this TripoSR profile (about 6 GB).'
                 continue
-            reduced = backend == 'cpu' or available is None or available < (8 if backend == 'cuda' else 16)
+            reduced = fast or backend == 'cpu' or available is None or available < (8 if backend == 'cuda' else 16)
             resolution = 128 if reduced else 192
         fusion = bool(calibrated_views)
         bake_atlas = name == 'hunyuan' or fusion or not runtime.get('runner')
@@ -62,7 +62,7 @@ def main(argv=None):
     parser.add_argument('front', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--engine', choices=('auto', 'hunyuan', 'triposr'), default='auto')
-    parser.add_argument('--fast', action='store_true', help='Prefer the lower-latency TripoSR workflow.')
+    parser.add_argument('--fast', action='store_true', help='Prefer TripoSR and use the lower mesh and texture budgets.')
     parser.add_argument('--plan', action='store_true', help='Print the selected workflow without generating files.')
     for direction in ('back', 'left', 'right'):
         parser.add_argument('--' + direction, type=Path, help='Additional artwork for multiview shape generation.')

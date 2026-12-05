@@ -20,6 +20,8 @@ def main(argv=None):
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--front', type=Path, help='Isolated, high-resolution front view of the part.')
     source.add_argument('--donor', type=Path, help='An already reconstructed part with its attachment overlap.')
+    source.add_argument('--preview-region', action='store_true',
+                        help='Export a rotatable GLB of the base mesh with the replacement region in orange.')
     for name in ('back', 'left', 'right'):
         parser.add_argument('--' + name, type=Path)
     parser.add_argument('--engine', default='auto', choices=('auto', 'hunyuan', 'triposr'))
@@ -28,7 +30,7 @@ def main(argv=None):
     parser.add_argument('--plan', action='store_true', help='Show the local workflow without writing output.')
     args = parser.parse_args(argv)
     views = {name: getattr(args, name) for name in ('back', 'left', 'right') if getattr(args, name)}
-    if args.donor and (views or args.keep_donor or args.fast or args.engine != 'auto'):
+    if not args.front and (views or args.keep_donor or args.fast or args.engine != 'auto'):
         parser.error('Image views, generation options and --keep-donor require --front.')
     for path in (args.base, args.placement, args.donor, args.front, *views.values()):
         if path and not path.is_file():
@@ -42,14 +44,17 @@ def main(argv=None):
         parser.error('Choose different paths for the generated donor and the joined mesh.')
     try:
         placement = json.loads(args.placement.read_text(encoding='utf-8'))
-        if not isinstance(placement, dict) or not all(k in placement for k in ('landmarks', 'collar')):
-            raise ValueError('Placement requires landmarks and collar objects.')
+        if not isinstance(placement, dict) or 'collar' not in placement:
+            raise ValueError('Placement requires a collar object.')
+        if not args.preview_region and 'landmarks' not in placement:
+            raise ValueError('Fitting a donor requires matching landmarks.')
         blender = resolve_blender()
         if not blender:
             raise ValueError('The local join requires Blender. Set BLENDER_BIN or configure the forge path.')
         runtimes = inspect_runtimes() if args.front else None
         generation = choose_plan(runtimes, engine=args.engine, fast=args.fast, views=views) if args.front else None
         print(json.dumps({'base': str(args.base), 'donor': str(args.donor) if args.donor else None,
+                          'preview_region': args.preview_region,
                           'generation': generation, 'placement': str(args.placement), 'output': str(args.output)},
                          indent=2), flush=True)
         if args.plan:
@@ -57,6 +62,9 @@ def main(argv=None):
         stitch = [blender, '-b', '--factory-startup', '--python-exit-code', '1',
                   '-P', str(WORKERS / 'stitch_part.py'), '--',
                   '--base', str(args.base.resolve()), '--placement', str(args.placement.resolve())]
+        if args.preview_region:
+            subprocess.run([*stitch, '--preview-region', '--output', str(args.output.resolve())], check=True)
+            return 0
         if generation:
             subprocess.run([*stitch, '--preflight'], check=True)
         args.output.parent.mkdir(parents=True, exist_ok=True)

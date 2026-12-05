@@ -94,6 +94,23 @@ class RouteTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Missing weights'):
             generator.choose_plan({name: runtime('unknown', None, ready=False) for name in devices})
 
+    def test_fast_budget_applies_to_the_selected_triposr_worker_on_a_large_gpu(self):
+        for backend in ('mps', 'cuda'):
+            with self.subTest(backend=backend):
+                devices = {**self.installed, 'triposr': runtime(backend, 48)}
+                guides = {'back': 'guide.png'}
+                quality = generator.choose_plan(devices, engine='triposr', calibrated_views=guides)
+                fast = generator.choose_plan(devices, fast=True, calibrated_views=guides)
+                self.assertEqual(fast['engine'], 'triposr')
+                self.assertEqual(fast['fusion_views'], ['back'])
+                for field in ('resolution', 'triangles', 'texture_size'):
+                    self.assertLess(fast[field], quality[field], field)
+                devices['triposr']['runner'] = 'tripo.sh'
+                native = generator.choose_plan(devices, fast=True)
+                self.assertEqual(native['resolution'], fast['resolution'])
+                self.assertIsNone(native['texture_size'])
+                self.assertIsNone(native['triangles'])
+
     def test_cpu_and_constrained_cuda_select_lower_triposr_resolution(self):
         def plan(device):
             return generator.choose_plan({**self.installed, 'triposr': device}, engine='triposr')
@@ -160,7 +177,7 @@ class RouteTests(unittest.TestCase):
             front = work / 'front.png'
             front.touch()
             output = work / 'native.glb'
-            devices = {**self.installed, 'triposr': runtime('cpu', 16, python='tripo-python',
+            devices = {**self.installed, 'triposr': runtime('mps', 48, python='tripo-python',
                                                             source='source', weights='weights', runner=None)}
             product = triangle_glb()
 
@@ -169,6 +186,7 @@ class RouteTests(unittest.TestCase):
                 self.assertEqual(Path(command[1]).name, 'triposr.py')
                 self.assertEqual(command[command.index('--weights') + 1], 'weights')
                 self.assertEqual(command[command.index('--tex') + 1], '512')
+                self.assertEqual(command[command.index('--tris') + 1], '20000')
                 self.assertEqual(command[command.index('--resolution') + 1], '128')
                 Path(command[3]).write_bytes(product)
 

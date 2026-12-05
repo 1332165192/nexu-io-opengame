@@ -12,7 +12,13 @@ For a left hand, for example, choose the palm as the front. Place the back camer
 
 ## Generate, fit and join
 
-Generate a donor you can inspect before choosing the attachment. It may also be an existing static mesh.
+To check a proposed cut before spending time on reconstruction, export the selected region on the original mesh. Orange marks the faces to replace. Rotate the preview to check the far side. For example, on a helmet horn, the tip should be orange and the helmet should stay gray. This preview needs only the base mesh and the `collar` settings below, plus the mesh and bone selection when applicable.
+
+```sh
+python3 scripts/local_3d_patch.py character.glb region-preview.glb --placement detail/fit.json --preview-region
+```
+
+Generate and inspect a donor from the cropped references, or supply an existing static GLB. Use the matching landmarks and collar below to join the part.
 
 ```sh
 python3 scripts/local_3d_generate.py detail/front.png detail/part.glb \

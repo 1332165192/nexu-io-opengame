@@ -85,6 +85,6 @@ def write_overlay(path, source, png):
             tmp.write(struct.pack('<I4s', len(data), b'BIN\0'))
             tmp.write(data)
             tmp.close()
-            os.replace(stage, path)
+            os.link(stage, path)
         finally:
             stage.unlink(missing_ok=True)

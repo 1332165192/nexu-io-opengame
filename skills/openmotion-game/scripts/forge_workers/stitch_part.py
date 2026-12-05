@@ -207,7 +207,7 @@ TAG = "_forge_part_collar"
 DONOR_FACE = "_forge_part_donor_face"
 
 
-def prepare(obj, transform, center, axis, radius, eps, donor):
+def prepare(obj, transform, center, axis, radius, eps, donor, preview=False):
     bm = bmesh.new()
     try:
         bm.from_mesh(obj.data)
@@ -219,6 +219,19 @@ def prepare(obj, transform, center, axis, radius, eps, donor):
         remove = set(bm.faces) - attached if donor else attached
         require(remove and len(remove) < len(bm.faces), "Empty kept or removed surface")
         count = len(remove)
+        if preview:
+            obj.data.materials.clear()
+            for name, color in (("Retain", (.32, .32, .32, 1.)), ("Replace", (1., .16, .015, 1.))):
+                material = bpy.data.materials.new(name)
+                material.use_nodes = True
+                shader = material.node_tree.nodes.get("Principled BSDF")
+                shader.inputs["Base Color"].default_value = color
+                shader.inputs["Roughness"].default_value = .82
+                obj.data.materials.append(material)
+            for face in bm.faces:
+                face.material_index = int(face in remove)
+            bm.to_mesh(obj.data)
+            return count
         tag = bm.verts.layers.int.new(TAG)
         for e in cut:
             for v in e.verts:
@@ -340,7 +353,7 @@ def stitch(bm, axis, radius, eps):
     return len(strip)
 
 
-def base_cut(base, placement):
+def base_cut(base, placement, preview=False):
     config = json.loads(placement.read_text())
     collar = config["collar"]
     center, axis = vector(collar["center"], "center"), vector(collar["normal"], "normal")
@@ -350,8 +363,8 @@ def base_cut(base, placement):
     require(band <= radius, "Band must be no wider than the collar radius")
     eps = max(1e-8, radius * 1e-6)
     require(band > 10*eps, "Band too thin at this scale")
-    fit, error = similarity(config["landmarks"], positive(config.get("max_landmark_error",radius*.25),
-                                                          "max_landmark_error"))
+    fit, error = (None, None) if preview else similarity(
+        config["landmarks"], positive(config.get("max_landmark_error",radius*.25), "max_landmark_error"))
     bone = config.get("base_bone")
     require(bone is None or isinstance(bone,str) and bone, "base_bone must be an existing joint name")
     check_source(base, allow_rig=bool(bone))
@@ -367,7 +380,7 @@ def base_cut(base, placement):
         rig.data.pose_position = "REST"
         bpy.context.view_layer.update()
     target_world = target.matrix_world.copy()
-    removed = prepare(target, target_world, center, axis, radius, eps, False)
+    removed = prepare(target, target_world, center, axis, radius, eps, False, preview=preview)
     return config, center, axis, radius, band, eps, fit, error, target, removed
 
 
@@ -375,6 +388,26 @@ def preflight(base, placement):
     prepared = base_cut(base, placement)
     return {"preflight":"ok","removed_base_faces_after_cut":prepared[-1],
             "max_landmark_residual":prepared[7]}
+
+
+def preview_region(base, placement, output):
+    require(not output.exists() and output.suffix.lower() == ".glb", "Choose an unused .glb preview path")
+    *_, target, selected = base_cut(base, placement, preview=True)
+    # The cut mesh is already in bind-pose world coordinates. Export a static
+    # copy without the source object's parent, local transform or armature.
+    preview = bpy.data.objects.new("Patch region", target.data)
+    bpy.context.collection.objects.link(preview)
+    bpy.ops.object.select_all(action="DESELECT")
+    preview.select_set(True)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".forge-region-", dir=output.parent) as work:
+        staged = Path(work) / "region.glb"
+        status = bpy.ops.export_scene.gltf(filepath=str(staged), export_format="GLB",
+                                           use_selection=True, export_animations=False)
+        require("FINISHED" in status and staged.is_file(), "Region preview export failed")
+        os.link(staged, output)
+    return {"output": str(output), "selected_faces_after_cut": selected,
+            "total_faces_after_cut": len(preview.data.polygons)}
 
 
 def run(base, patch, placement, output):
@@ -432,11 +465,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     sys.path.insert(0,str(Path(__file__).resolve().parent))
     parser.add_argument("--preflight", action="store_true")
+    parser.add_argument("--preview-region", action="store_true")
     for flag in ("base","patch","placement","output"):
         parser.add_argument("--"+flag, type=Path, required=flag in ("base","placement"))
     try:
         args = parser.parse_args(sys.argv[sys.argv.index("--")+1:])
-        if args.preflight:
+        if args.preview_region:
+            if not args.output:
+                parser.error("--output is required for the region preview")
+            result = preview_region(args.base, args.placement, args.output)
+        elif args.preflight:
             result = preflight(args.base,args.placement)
         else:
             if not args.patch or not args.output:

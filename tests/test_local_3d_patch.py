@@ -78,6 +78,16 @@ class PartCommandTests(unittest.TestCase):
         self.assertEqual(donor.read_bytes(), b'donor')
         self.assertEqual(set(self.root.iterdir()), {donor, self.base, self.fit})
 
+    def test_region_preview_accepts_collar_before_donor_landmarks_exist(self):
+        self.fit.write_text('{"collar": {}}')
+        with patch.object(patcher, 'inspect_runtimes') as probe, patch.object(patcher.subprocess, 'run') as render:
+            self.assertEqual(self.invoke('--preview-region'), 0)
+            probe.assert_not_called()
+            argv = render.call_args.args[0]
+            self.assertIn('--preview-region', argv)
+            self.assertEqual(Path(argv[argv.index('--output') + 1]), self.output.resolve())
+            self.assertNotIn('--patch', argv)
+
 
 if __name__ == '__main__':
     unittest.main()

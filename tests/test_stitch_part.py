@@ -79,6 +79,29 @@ def blender_fixture(directory):
     cfg={"landmarks":{"base":marks,"patch":[list(fit.inverted()@Vector(p)) for p in marks]},
          "base_object":"Body","patch_object":"Body",
          "collar":{"center":[0,0,.43],"normal":[0,0,1],"radius":.51,"band":.075}}
+    def check_preview(source_path, settings, name):
+        selection = directory / (name + ".json")
+        selection.write_text(json.dumps({k: v for k, v in settings.items() if k != "landmarks"}))
+        path = directory / (name + ".glb")
+        summary = worker.preview_region(source_path, selection, path)
+        assert 0 < summary["selected_faces_after_cut"] < summary["total_faces_after_cut"]
+        worker.check_source(path)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        shown, _ = worker.load_mesh(path, None)
+        assert shown.find_armature() is None
+        groups = {}
+        for face in shown.data.polygons:
+            center = shown.matrix_world @ face.center
+            material = shown.data.materials[face.material_index].name
+            groups[tuple(round(v, 4) for v in center)] = material
+        return groups, summary["selected_faces_after_cut"]
+
+    forward, selected = check_preview(base, cfg, "forward")
+    assert all(material == "Retain" for center, material in forward.items() if center[0] > 1.6)
+    tip = [material for center, material in forward.items() if center[0] < .35 and center[2] > 1.4]
+    assert tip and set(tip) == {"Replace"}
+    backward, _ = check_preview(base, {**cfg, "collar": {**cfg["collar"], "normal": [0,0,-1]}}, "backward")
+    assert forward.keys() == backward.keys() and all(backward[p] != mat for p, mat in forward.items())
     placement.write_text(json.dumps(cfg))
     def expect_failure(text):
         try: worker.run(base,donor,placement,out)
@@ -102,6 +125,7 @@ def blender_fixture(directory):
     else: raise AssertionError("Donor intersected the other arm")
     assert not out.exists()
     result=worker.run(base,donor,placement,out)
+    assert result["removed_base_faces_after_cut"] == selected
     assert result["bridge_triangles"] >= 31 and result["max_landmark_residual"] < 1e-5
     data=out.read_bytes()
     try: worker.run(base,donor,placement,out)
@@ -168,6 +192,10 @@ def blender_fixture(directory):
     skinned=directory/"skinned.glb";rigged_out=directory/"skinned-result.glb"
     save(skinned)
     cfg["base_object"]="Body";cfg["base_bone"]="Wrist";placement.write_text(json.dumps(cfg))
+    rig_preview, _ = check_preview(skinned, cfg, "rig-region")
+    rig_tip = [mat for p, mat in rig_preview.items() if p[0] < .35 and p[2] > 1.4]
+    other_branch = [mat for p, mat in rig_preview.items() if p[0] > 1.6]
+    assert set(rig_tip) == {"Replace"} and set(other_branch) == {"Retain"}
     assert worker.preflight(skinned,placement)["preflight"]=="ok"
     worker.run(skinned,donor,placement,rigged_out)
     import part_skin
