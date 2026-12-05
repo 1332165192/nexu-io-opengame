@@ -12,6 +12,7 @@ import {
   buildReadOrInitSdkGlobalSnippet,
   escapeHtmlAttr,
   extractExecutableScriptTags,
+  findFirstExecutableHtmlAnchor,
   hasExecutableBridgeScript,
   maskNonExecutableHtml,
   safeJson,
@@ -331,14 +332,18 @@ export function injectPlaygamaBridgeHtml(html: string): string {
   }
 
   const block = `${cdnTag}\n${adapterTag}`;
-  if (/<head\b[^>]*>/i.test(html)) {
-    return html.replace(/<head\b[^>]*>/i, match => `${match}\n${block}`);
+  // Anchor on active tags only, so tag-looking text inside comments or inline script strings
+  // can never receive the bridge block.
+  const headAnchor = findFirstExecutableHtmlAnchor(html, /<head\b[^>]*>/i);
+  if (headAnchor) {
+    const cut = headAnchor.index + headAnchor.length;
+    return `${html.slice(0, cut)}\n${block}${html.slice(cut)}`;
   }
-  if (/<html\b[^>]*>/i.test(html)) {
-    return html.replace(/<html\b[^>]*>/i, match => `${match}\n<head>\n${block}\n</head>`);
-  }
-  if (/<!doctype\b[^>]*>/i.test(html)) {
-    return html.replace(/<!doctype\b[^>]*>/i, match => `${match}\n<head>\n${block}\n</head>`);
+  const wrapAnchor = findFirstExecutableHtmlAnchor(html, /<html\b[^>]*>/i)
+    ?? findFirstExecutableHtmlAnchor(html, /<!doctype\b[^>]*>/i);
+  if (wrapAnchor) {
+    const cut = wrapAnchor.index + wrapAnchor.length;
+    return `${html.slice(0, cut)}\n<head>\n${block}\n</head>${html.slice(cut)}`;
   }
   return `<head>\n${block}\n</head>\n${html}`;
 }

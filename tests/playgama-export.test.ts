@@ -1924,6 +1924,28 @@ test('Playgama HTML injection ignores CDN <script src> inside inline JS string l
   assert.equal(hasOrderedPlaygamaBridgeScripts(injected), true);
 });
 
+test('Playgama HTML injection never anchors on a <head>/<html> that only exists inside an inline script string', () => {
+  const fakeHeadsOnly = '<!doctype html><script>var tpl = "<head><title>x</title></head>";</script><body></body>';
+  const injected = injectPlaygamaBridgeHtml(fakeHeadsOnly);
+  assert.ok(
+    injected.indexOf(PLAYGAMA_BRIDGE_CDN_URL) < injected.indexOf('var tpl'),
+    'bridge scripts must load before the inline script that only mentions <head> in a string',
+  );
+  assert.match(injected, /<\/script><body><\/body>$/);
+  assert.equal(hasPlaygamaBridgeScript(injected), true);
+  assert.equal(hasOrderedPlaygamaBridgeScripts(injected), true);
+  assert.equal(injectPlaygamaBridgeHtml(injected), injected);
+
+  // A real <head> later in the document is still the preferred anchor.
+  const realHeadAfterString = '<!doctype html><script>var tpl = "<head>";</script><html><head></head><body></body></html>';
+  const anchored = injectPlaygamaBridgeHtml(realHeadAfterString);
+  const expected = '<!doctype html><script>var tpl = "<head>";</script><html><head>\n'
+    + `<script src="${PLAYGAMA_BRIDGE_CDN_URL}"></script>\n`
+    + `<script src="./${PLAYGAMA_ADAPTER_SCRIPT_FILE}"></script>`
+    + '</head><body></body></html>';
+  assert.equal(anchored, expected);
+});
+
 test('Both PlaygamaAdapter and exported bridge send game_ready before invoking showRewarded, and retry if platform.sendMessage is initially missing', async () => {
   for (const mode of ['sdk-adapter', 'exported'] as const) {
     const order: string[] = [];
