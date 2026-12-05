@@ -7,13 +7,13 @@ Integrate channel-agnostic lifecycle hooks, in-game ads (rewarded video, interst
 - **Regular games only (`playableAd: false`)**: Use this guide when building or monetizing a standalone game (saves, progression, optional ads, or portal/mini-game publishing). Buy-side 30–60 s playable ad creatives must **not** call `OpenDesignGameSDK.ads`.
 - **Single public surface**: Call `window.OpenDesignGameSDK` (runtime mirrors the same object onto backwards-compatible aliases `OpenGameSDK`, `GameBridge`, and `OpenGamePlaygama`). Always access via optional chaining (`?.`) so standalone builds stay resilient if a host omits optional modules.
 - **No direct channel SDK calls (`AD001`)**: Never call platform SDKs directly in game source (`bridge.advertisement.*`, `playgamaBridge.advertisement.*`, `wx.createRewardedVideoAd`, `tt.*`, `sud.createRewardedVideoAd`, `my.*`, `qq.*`, `ks.*`, `Adsgram.init`, `PokiSDK.*`, `CrazyGames.SDK.ad.requestAd`, `YaGames.init`, `ysdk.adv.*`, `ytgame.ads.*`, `adBreak`, `invokeApplixirVideoUnit`, `show_<zoneId>()`).
-- **No external ad scripts in source `index.html` (`AD001`)**: Never add `<script src>` tags for `bridge.playgama.com`, `adsgram.ai`, `libtl.com`, `poki.com`, `crazygames.com`, `googlesyndication.com`, `applixir.com`, `gamemonetize.com`, `gamedistribution.com`, `games.s3.yandex.net`, or `yandex.ru`. OpenGame injects the target channel bridge automatically during export.
+- **No external ad scripts in source `index.html` (`AD001`)**: Never add `<script src>` tags for `bridge.playgama.com`, `adsgram.ai`, `libtl.com`, `poki.com`, `crazygames.com`, `googlesyndication.com`, `applixir.com`, `gamemonetize.com`, `gamedistribution.com`, `games.s3.yandex.net`, or `yandex.ru`. OpenGame injects `MockAdapter` in Studio preview and the Playgama Bridge automatically on `format: "playgama"` export.
 - **Double-file isolation**: Public `game.json` declares semantic ad placements only (`id`, `kind`, `label`, and optional `minIntervalSec` for `interstitial`). Never place channel names, AppIDs, `adUnitId`, `blockId`, or `zoneId` inside `game.json` or game source; channel bindings stay strictly in `publish/ads-config.json` (excluded from remix/export).
 - **Never rejects; gate rewards on `res.rewarded === true` (`AD002`)**: `ads.showRewarded()`, `ads.showInterstitial()`, and `ads.showBanner()` always resolve to `{ ok, rewarded, status, provider, code?, message? }` (`status`: `'rewarded' | 'completed' | 'dismissed' | 'unavailable' | 'cooldown' | 'busy' | 'error'`). Grant rewards strictly when `res.rewarded === true`, guarded by an `adInFlight` lock and a `roundId` token so stale async responses never affect a new round.
 
 ## 2. Two-Tier Integration & Runtime Availability
 
-Separate **authoring** (semantic `window.OpenDesignGameSDK` calls in source) from **distribution** (automatic channel bridge injection on export).
+Separate **authoring** (semantic `window.OpenDesignGameSDK` calls in source) from **distribution** (channel bridge injection or bundling at export time). Currently, automatic runtime injection is implemented **only** for **Studio local preview** and **Playgama export (`format: "playgama"`)**.
 
 | Tier | When to wire | Modules & calls |
 |---|---|---|
@@ -22,9 +22,9 @@ Separate **authoring** (semantic `window.OpenDesignGameSDK` calls in source) fro
 
 **Environment availability (why optional chaining + fallbacks matter):**
 
-- **Studio local preview**: Auto-injects `ads` (locked offline to `MockAdapter`), `storage` (`og_preview:` namespaced `localStorage` + in-memory fallback), and `lifecycle` (`firstFrameReady`, `ready`, `gameplayStart`, `gameplayStop`).
-- **Playgama export (`format: "playgama"`)**: Auto-injects Playgama Bridge CDN, `./playgama-opengame-bridge.js`, and `./playgama-bridge-config.json` providing `init()`, `lifecycle`, `ads`, `storage`, and `platform`.
-- **Full `@opengame/sdk` core / Mini-Game hosts**: Also provide `device`, `share`, `ui`, and `engagement`. Always provide lightweight web fallbacks (`localStorage`, `window.innerWidth`/`innerHeight`, `navigator.vibrate`, `navigator.share`/clipboard, or in-game toast UI) when an optional module is absent.
+- **Studio local preview (auto-injected)**: `injectGameAdsMockHtml` injects `ads` (locked offline to `MockAdapter`), `storage` (`og_preview:` namespaced `localStorage` + in-memory fallback), and `lifecycle` (`firstFrameReady`, `ready`, `gameplayStart`, `gameplayStop`).
+- **Playgama export (`format: "playgama"`, auto-injected)**: `injectPlaygamaBridgeHtml` injects Playgama Bridge CDN, `./playgama-opengame-bridge.js`, and `./playgama-bridge-config.json` providing `init()`, `lifecycle`, `ads`, `storage`, and `platform`.
+- **Custom / bundled `@opengame/sdk` builds (not auto-injected yet)**: `packages/opengame-sdk` defines additional modules (`device`, `share`, `ui`, `engagement`) and `MiniGameAdapter` (`wx` / `tt`), but `douyin_minigame` export and WeChat porting do **not** currently inject `window.OpenDesignGameSDK` automatically. Unless the packaging step explicitly bundles and installs `@opengame/sdk`, `window.OpenDesignGameSDK` is `undefined` in those exports (ads, SDK storage, and SDK lifecycle become no-ops unless backed by optional-chaining fallbacks). Always guard optional modules with `?.` and lightweight web fallbacks (`localStorage`, `window.innerWidth`/`innerHeight`, `navigator.vibrate`, `navigator.share`/clipboard, or in-game toast UI).
 
 ## 3. Declare Ad Placements in `game.json` First
 
@@ -214,13 +214,13 @@ async function testRewardedBranches(triggerRevive, getLives) {
 }
 ```
 
-## 7. Export-Time Channel Injection Summary
+## 7. Current Runtime Injection Support
 
-Do not duplicate channel runtime logic inside game source; export picks the adapter automatically:
+Automatic `window.OpenDesignGameSDK` injection is currently available **only** in Studio local preview and Playgama export:
 
-| Target | How it runs | Channel packaging |
+| Target | Auto-injected today? | Runtime behavior & packaging note |
 |---|---|---|
-| **Studio local preview** | `MockAdapter` auto-injected in `<head>` | Zero network calls; supports modal QA, `?adsMock=`, and `window.__OM_ADS_TEST__` |
-| **Playgama (`format: "playgama"`)** | Playgama Bridge v2 CDN + `playgama-opengame-bridge.js` + `playgama-bridge-config.json` | Follow the Playgama publishing workflow when exporting/submitting |
-| **WeChat / Douyin Mini Game** | Mini-game host runtime (`wx` / `tt`) | Follow the corresponding mini-game porting/export workflow |
-| **Standalone / Cloud Web** | Optional chaining + browser fallbacks | Plays cleanly even without an injected ad host |
+| **Studio local preview** | **Yes** (`injectGameAdsMockHtml`) | Locks `ads` to offline `MockAdapter`, plus `storage` and `lifecycle`; supports modal QA, `?adsMock=`, and `window.__OM_ADS_TEST__` |
+| **Playgama (`format: "playgama"`)** | **Yes** (`injectPlaygamaBridgeHtml`) | Injects Playgama Bridge v2 CDN + `playgama-opengame-bridge.js` + `playgama-bridge-config.json` (`init`, `lifecycle`, `ads`, `storage`, `platform`); follow the Playgama publishing workflow |
+| **WeChat / Douyin Mini Game** | **No** (not auto-injected yet) | `douyin_minigame` only zips staged files and WeChat porting does not install `@opengame/sdk` yet. `window.OpenDesignGameSDK` is absent unless a host/packaging step explicitly bundles `@opengame/sdk` (`MiniGameAdapter` + modules); disclose this clearly rather than claiming live mini-game ad injection |
+| **Standalone / Cloud Web** | **No** | Relies on optional chaining (`?.`) and browser fallbacks so the game still plays cleanly without an injected SDK host |
