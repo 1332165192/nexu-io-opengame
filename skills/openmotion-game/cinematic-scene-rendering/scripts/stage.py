@@ -25,6 +25,11 @@ def arguments():
     p.add_argument("--angle", default=28., type=float, help="Camera azimuth from the -Y axis, degrees")
     p.add_argument("--elevation", default=16., type=float)
     p.add_argument("--ground", action="store_true", help="Add a matte receiver at the subject's lowest point")
+    p.add_argument("--web-glb", action="store_true", help="Also export a self-contained scene.glb for the Three.js viewer")
+    p.add_argument("--bake-web-object", action="append", default=[], metavar="NAME",
+                   help="Bake a named static mesh's procedural PBR inputs for web export (repeatable)")
+    p.add_argument("--web-bake-size", type=int, choices=(256, 512, 1024, 2048), default=1024,
+                   help="Pixels per side of each selected mesh's bake atlas")
     p.add_argument("--materials", type=Path, help="Explicit material-slot overrides in JSON")
     p.add_argument("--width", type=int, default=960)
     p.add_argument("--samples", type=int, default=32)
@@ -36,6 +41,8 @@ def arguments():
         p.error("Use width >= 64, samples >= 1, and elevation between -89 and 89 degrees")
     if args.keep_camera and args.alternate:
         p.error("Choose --alternate-camera NAME to preserve authored framing for both renders")
+    if args.bake_web_object and not args.web_glb:
+        p.error("--bake-web-object requires --web-glb")
     return args
 
 
@@ -129,6 +136,7 @@ def add_ground(center, z, size):
     bpy.ops.mesh.primitive_plane_add(size=size * 70, location=(center.x, center.y, z - size * .0002))
     obj = bpy.context.object
     obj.name = "Look development ground"
+    obj["cinematicReceiver"] = True
     mat = bpy.data.materials.new("Ground • neutral charcoal")
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
@@ -196,6 +204,15 @@ def main():
             frame_camera(scene.camera, center, points, args.angle + 32, args.elevation, aspect)
         render.filepath = str(out / "alternate.png")
         bpy.ops.render.render(write_still=True)
+    if args.web_glb:
+        # Export the saved hero camera. Web-only material copies never affect the offline shots.
+        from web_stage import export_web_glb
+        bpy.ops.wm.open_mainfile(filepath=str(out / "scene.blend"))
+        scene = bpy.context.scene
+        if args.bake_web_object:
+            from web_bake import bake_web_objects
+            bake_web_objects(scene, args.bake_web_object, args.web_bake_size)
+        export_web_glb(scene, center, size, out / "scene.glb")
     print(f"Rendered {source.name} in {out}")
 
 

@@ -1,4 +1,0 @@
-interface:
-  display_name: "Scene Lookdev"
-  short_description: "Stage believable lighting and PBR surfaces in 3D scenes"
-  default_prompt: "Use $scene-lookdev to turn my scene brief or 3D asset into an editable, lit scene and validate it from a second camera angle."

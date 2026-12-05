@@ -32,7 +32,7 @@ Build, iterate, verify, and publish playable single-player browser games via the
    - **WeChat Mini Game publishing** (**only when the user asks to port, preview QR, or upload to WeChat Console** — for authoring a WeChat-style portrait mini-game, use `opendesign://workflow/game/minigame` instead and do not call `opendesign_publish`): read `opendesign://workflow/game/wechat` and call `opendesign_publish(target="wechat_minigame", action="status", studio="game", projectId)` first, then follow `status.guidance`. Upload keys stay inside Studio's Publish panel (never request key content or file paths), and `upload` requires explicit user approval.
    - **TapTap H5**: read `opendesign://workflow/game/taptap` before running CLI publish steps or store art prep.
 
-For local Blender lighting, materials and camera studies, read `opendesign://workflow/game/lookdev`.
+For scene lighting, PBR materials, Blender renders and interactive Three.js pages, read `opendesign://workflow/game/rendering`.
 
 ## Hard invariants
 

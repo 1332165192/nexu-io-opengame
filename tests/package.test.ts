@@ -224,6 +224,25 @@ test('standalone MCP SDK accepts stateless requests without node_modules', async
   } finally { await rm(extracted, { recursive: true, force: true }); }
 });
 
+test('the static scene builder ships its model and loader without a server-side runtime', async t => {
+  const temp = await mkdtemp(path.join(tmpdir(), 'cinematic-scene-'));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const source = fileURLToPath(new URL('../skills/openmotion-game/cinematic-scene-rendering/', import.meta.url));
+  const out = path.join(temp, 'viewer');
+  const build = () => spawnSync(process.execPath, [path.join(source, 'scripts/web.mjs'), '--demo', '--out', out], { encoding: 'utf8' });
+  const first = build();
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(await readFile(path.join(out, 'scene.glb')), await readFile(path.join(source, 'assets/canister.glb')));
+  assert.match(await readFile(path.join(out, 'index.html'), 'utf8'), /vendor\/build\/three\.module\.min\.js/);
+  for (const file of ['build/three.core.min.js', 'examples/jsm/loaders/GLTFLoader.js',
+    'examples/jsm/controls/OrbitControls.js', 'examples/jsm/utils/SkeletonUtils.js', 'LICENSE']) {
+    assert((await readFile(path.join(out, 'vendor', file))).byteLength > 0);
+  }
+  await writeFile(path.join(out, 'settings.json'), 'existing project');
+  assert.notEqual(build().status, 0);
+  assert.equal(await readFile(path.join(out, 'settings.json'), 'utf8'), 'existing project');
+});
+
 test('offline game kit, handbook, binary characters, inspector and licenses survive lightweight packaging', async () => {
   for (const profile of ['phase1', 'legacy', 'opendesign']) {
     const files = new Set(await distributionFiles(profile, file =>
@@ -234,8 +253,9 @@ test('offline game kit, handbook, binary characters, inspector and licenses surv
     assert(files.has('skills/openmotion-game/SKILL.md'));
     assert(files.has('skills/openmotion-game/LICENSE-HIGGSFIELD'));
     assert(files.has('skills/openmotion-game/PROVENANCE.md'));
-    for (const file of ['scripts/stage.py', 'scripts/lookdev_materials.py', 'agents/openai.yaml', 'assets/canister.glb']) {
-      assert(files.has('skills/openmotion-game/scene-lookdev/' + file), 'Missing scene look development file: ' + file);
+    for (const file of ['scripts/stage.py', 'scripts/lookdev_materials.py', 'scripts/web.mjs', 'scripts/web_stage.py', 'scripts/web_bake.py',
+      'web/index.html', 'web/viewer.mjs', 'agents/openai.yaml', 'assets/canister.glb']) {
+      assert(files.has('skills/openmotion-game/cinematic-scene-rendering/' + file), 'Missing cinematic scene rendering file: ' + file);
     }
     for (const script of ['forge.py', 'local_3d_generate.py', 'local_3d_patch.py', 'forge_device.py', 'forge_generate.py',
       'forge_workers/stitch_part.py', 'forge_workers/part_skin.py',

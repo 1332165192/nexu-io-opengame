@@ -1,15 +1,23 @@
 ---
-name: scene-lookdev
-description: Build or improve the lighting, PBR materials and staging of a 3D scene from a brief, reference, local models or an existing Blender file. Use for believable surfaces, daylight or practical lighting, editable Cycles renders and matching an interactive view to the offline shot.
+name: cinematic-scene-rendering
+description: Build or improve the lighting, PBR materials and staging of a 3D scene from a brief, reference, local models or an existing Blender file. Use for believable surfaces, daylight or practical lighting, editable Blender Cycles renders or a self-hosted interactive Three.js scene.
 ---
 
-# Scene look development
+# Cinematic scene rendering
 
 Start with what the viewer should notice at the intended camera distance. Record three decisions in ordinary language: the subject and its scale, the source that can plausibly light it, and the surface response that sells it. A rainy street, a face next to a window and a ceramic product in a studio need different answers.
 
-## Get an image on screen
+## Publish an interactive scene
 
-With Blender 4.5 LTS on the path, run the included offline study. In the OpenGame checkout or application bundle, the complete skill is in `skills/openmotion-game/scene-lookdev/`. You can also copy that folder on its own. Run the command from inside the skill folder and choose a new output directory. If Blender is installed outside PATH, invoke its executable by full path. Commands below use a POSIX shell; on Windows use the same arguments with the installed Blender executable.
+From the skill folder, run `node scripts/web.mjs --demo --out ./web-study`, or replace `--demo` with `--source ./asset.glb`. This path uses Node and the OpenGame installation’s Three.js dependency. It works without Blender. For a detached skill folder, install `three@0.183.2` once in that folder or a parent. Use a self-contained GLB with embedded buffers and textures; export without Draco, Meshopt or KTX2 compression. Add `--environment ./studio.hdr` to use local HDR reflections and `--title "Scene name"` to set the page title.
+
+Serve the result with `python3 -m http.server 8000 --bind 127.0.0.1 --directory ./web-study` and open `http://127.0.0.1:8000/`. Upload the same output directory to a static host. The page ships its own Three.js modules and assets. Drag to orbit, scroll or pinch to zoom, and double-click to return to the original view.
+
+To carry a Blender lighting study into the browser, add `--web-glb` to the Blender command below, then run `node scripts/web.mjs --source ./canister-study/scene.glb --out ./web-study`. Keep the exported `scene.glb` and `scene.world.hdr` together. The page builder picks up the World lighting and background automatically. The GLB carries the active camera, orbit target, PBR materials, punctual lights and an approximation of rectangular emitters. The browser renders the meshes under real-time lights. For procedural surfaces that lose their pattern or roughness when exported, add `--bake-web-object "Object name"` to the Blender command. Repeat for another object. Each selected opaque static mesh needs one Principled material and its own mesh data. The exporter gives it a separate atlas and bakes connected base color, roughness, metalness and tangent normals to embedded textures. `--web-bake-size 1024` sets the pixels per side. The offline render and saved Blender materials stay editable. Cycles bounce lighting, volumetrics, compositor effects and cloth simulations need separate baking or real-time treatment. [Compare the same scene across renderers](references/finish.md)
+
+## Render an offline study
+
+With Blender 4.5 LTS on the path, run the included offline study. In the OpenGame checkout or application bundle, the complete skill is in `skills/openmotion-game/cinematic-scene-rendering/`. You can also copy that folder on its own. Run the command from inside the skill folder and choose a new output directory. If Blender is installed outside PATH, invoke its executable by full path. Commands below use a POSIX shell; on Windows use the same arguments with the installed Blender executable.
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 \
