@@ -136,6 +136,7 @@ export const workflowRegistry = {
       wechat: 'skills/openmotion-game/references/wechat-minigame-port.md',
       taptap: 'skills/openmotion-game/references/taptap-h5-publish.md',
       playgama: 'skills/openmotion-game/references/playgama-publish.md',
+      sdk: 'skills/openmotion-game/references/game-sdk.md',
       remake: 'skills/openmotion-game/references/game-original-remake.md',
     },
   },
