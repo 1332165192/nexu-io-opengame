@@ -498,3 +498,24 @@ test('MockAdAdapter records ads + lifecycle transitions and enforces mute/cooldo
   const rUnavail = await bridge.ads.showRewarded('revive');
   assert.equal(rUnavail.status, 'unavailable');
 });
+
+test('MiniGameAdapter auto platform prefers Douyin `tt` over WeChat `wx` when both globals exist', async () => {
+  const ttAd = createFakeMiniGameRewardedAd();
+  const wxAd = createFakeMiniGameRewardedAd();
+  const tt: MiniGameHostApi = { createRewardedVideoAd: () => ttAd.instance };
+  const wx: MiniGameHostApi = { createRewardedVideoAd: () => wxAd.instance };
+
+  // Some Douyin hosts also expose `wx`, so `tt` must win during auto-detection.
+  const globalScope = { wx, tt };
+  const adapter = createMiniGameAdAdapter({ platform: 'auto', globalScope, defaultRewardedUnitId: 'auto-unit-1' });
+  const bridge = createGameBridge({ globalScope }).use(createAdsModule({ adapter }));
+  assert.equal(bridge.ads.provider, 'douyin');
+
+  const flight = bridge.ads.showRewarded('revive');
+  await new Promise((r) => setTimeout(r, 5));
+  ttAd.emitClose({ isEnded: true });
+  const res = await flight;
+  assert.deepEqual(res, { ok: true, rewarded: true, status: 'rewarded', provider: 'douyin' });
+  assert.equal(ttAd.showCalls, 1);
+  assert.equal(wxAd.showCalls, 0);
+});

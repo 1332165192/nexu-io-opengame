@@ -151,11 +151,11 @@ function resolveHost(
     const tt = scope.tt;
     return { provider: 'douyin', api: tt && typeof tt === 'object' ? (tt as MiniGameHostApi) : null };
   }
-  if (scope.wx && typeof scope.wx === 'object') {
-    return { provider: 'wechat', api: scope.wx as MiniGameHostApi };
-  }
   if (scope.tt && typeof scope.tt === 'object') {
     return { provider: 'douyin', api: scope.tt as MiniGameHostApi };
+  }
+  if (scope.wx && typeof scope.wx === 'object') {
+    return { provider: 'wechat', api: scope.wx as MiniGameHostApi };
   }
   return { provider: 'wechat', api: null };
 }

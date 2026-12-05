@@ -13,6 +13,7 @@ import type { GameAdPlacement } from '../../packages/opengame-sdk/src/modules/ad
 import {
   buildInstallSdkGlobalsSnippet,
   buildReadOrInitSdkGlobalSnippet,
+  findFirstExecutableHtmlAnchor,
 } from '../../packages/opengame-sdk/src/bridges/common.ts';
 
 export interface PreviewAdsMockOptions {
@@ -31,19 +32,21 @@ function safeInlineJson(value: unknown): string {
 function injectHeadScriptHtml(rawHtml: Buffer | string, script: string): Buffer {
   const buf = Buffer.isBuffer(rawHtml) ? rawHtml : Buffer.from(rawHtml, 'utf8');
   const html = buf.toString('utf8');
-  let out: string;
-  if (/<head\b[^>]*>/i.test(html)) {
-    out = html.replace(/<head\b[^>]*>/i, (match) => `${match}\n${script}`);
-  } else if (/<body\b[^>]*>/i.test(html)) {
-    out = html.replace(/<body\b[^>]*>/i, (match) => `${match}\n${script}`);
-  } else if (/<html\b[^>]*>/i.test(html)) {
-    out = html.replace(/<html\b[^>]*>/i, (match) => `${match}\n${script}`);
-  } else if (/^\s*<!doctype[^>]*>/i.test(html)) {
-    out = html.replace(/^\s*<!doctype[^>]*>/i, (match) => `${match}\n${script}`);
-  } else {
-    out = `${script}\n${html}`;
+  // Anchor on active tags only, so tag-looking text inside comments or inline script strings
+  // (for example a game's own HTML template literals) can never receive the mock script.
+  const anchors = [
+    /<head\b[^>]*>/i,
+    /<body\b[^>]*>/i,
+    /<html\b[^>]*>/i,
+    /^\s*<!doctype[^>]*>/i,
+  ];
+  for (const anchor of anchors) {
+    const pos = findFirstExecutableHtmlAnchor(html, anchor);
+    if (!pos) continue;
+    const cut = pos.index + pos.length;
+    return Buffer.from(`${html.slice(0, cut)}\n${script}${html.slice(cut)}`, 'utf8');
   }
-  return Buffer.from(out, 'utf8');
+  return Buffer.from(`${script}\n${html}`, 'utf8');
 }
 
 export function buildGameAdsMockScript(options: PreviewAdsMockOptions = {}): string {
