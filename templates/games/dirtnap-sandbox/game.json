@@ -22,7 +22,8 @@
     "platform-wechat",
     "platform-douyin",
     "genre-simulation",
-    "format-3d"
+    "format-3d",
+    "format-landscape"
   ],
   "i18n": {
     "zh-CN": {

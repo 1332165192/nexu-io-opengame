@@ -22,7 +22,8 @@
     "platform-wechat",
     "platform-douyin",
     "genre-casual",
-    "format-2d"
+    "format-2d",
+    "format-portrait"
   ],
   "i18n": {
     "zh-CN": {

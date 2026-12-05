@@ -22,7 +22,8 @@
     "platform-wechat",
     "platform-douyin",
     "genre-arcade",
-    "format-2d"
+    "format-2d",
+    "format-landscape"
   ],
   "i18n": {
     "zh-CN": {
