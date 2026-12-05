@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { inflateRawSync } from 'node:zlib';
-import { gameHttp } from '../game-projects.ts';
+import { GameProjects, gameHttp } from '../game-projects.ts';
 import {
   createAdsModule,
   createGameBridge,
@@ -25,6 +25,7 @@ import {
   PLAYGAMA_ADAPTER_SCRIPT_FILE,
   PLAYGAMA_BRIDGE_CDN_URL,
   PLAYGAMA_BRIDGE_CONFIG_FILE,
+  PLAYGAMA_MAX_ARCHIVE_MB,
 } from '../shared/game-sdk/index.ts';
 import { buildChannelExportPackage } from '../gateway/playable-exporter.ts';
 import { WorkspaceStore } from '../workspace.ts';
@@ -2017,4 +2018,495 @@ test('Both PlaygamaAdapter and exported bridge send game_ready before invoking s
     await new Promise(r => setTimeout(r, 10));
     assert.deepEqual(order, ['sendMessage:game_ready:true', 'showRewarded'], mode);
   }
+});
+
+function playgamaAdapterContext(
+  placement: string,
+  kind: 'rewarded' | 'interstitial' | 'banner' = 'rewarded',
+  signal?: AbortSignal,
+) {
+  return {
+    placement,
+    kind,
+    notifyStart: () => {},
+    signal: signal ?? new AbortController().signal,
+  } as any;
+}
+
+test('PlaygamaAdapter bounds bridge.initialize() so a hung host cannot stall lifecycle or ad calls', async () => {
+  const { createPlaygamaAdAdapter } = await import('../packages/opengame-sdk/src/index.ts');
+  const listeners = new Map<string, Set<(state: string) => void>>();
+  let allowInit = false;
+  const hostBridge = {
+    // initialize() never settles while allowInit is false, emulating a broken portal host.
+    initialize: () => (allowInit ? Promise.resolve() : new Promise<void>(() => {})),
+    platform: { id: 'hung', language: 'en', sendMessage: async () => {} },
+    advertisement: {
+      isRewardedSupported: true,
+      isBannerSupported: true,
+      on(event: string, fn: (state: string) => void) {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(fn);
+      },
+      off(event: string, fn: (state: string) => void) {
+        listeners.get(event)?.delete(fn);
+      },
+      async showRewarded() {},
+      async showBanner() {},
+    },
+  };
+  const adapter = createPlaygamaAdAdapter({ bridge: hostBridge, initTimeoutMs: 25 });
+
+  try {
+    const lifecycleReady = await adapter.onLifecycle!('ready');
+    assert.equal(lifecycleReady, false, 'ready() must resolve false instead of hanging');
+
+    const rewarded = await adapter.showRewarded('revive', playgamaAdapterContext('revive'));
+    assert.equal(rewarded.ok, false);
+    assert.equal(rewarded.status, 'unavailable');
+    assert.equal(rewarded.code, 'PLAYGAMA_INIT_FAILED');
+
+    const banner = await adapter.showBanner!('menu_banner', { position: 'bottom' });
+    assert.equal(banner.ok, false);
+    assert.equal(banner.status, 'unavailable');
+    assert.equal(banner.code, 'PLAYGAMA_INIT_FAILED');
+
+    // Resetting initPromise after timeout must allow recovery once the host bridge starts responding.
+    allowInit = true;
+    const recoveredReady = await adapter.onLifecycle!('ready');
+    assert.equal(recoveredReady, true, 'subsequent ready() must recover after failed init timeout');
+  } finally {
+    adapter.dispose?.();
+  }
+});
+
+test('PlaygamaAdapter releases the stale-close lock when the host exposes no ad.on listener surface', async () => {
+  const { createPlaygamaAdAdapter } = await import('../packages/opengame-sdk/src/index.ts');
+  let showCalls = 0;
+  const hostBridge = {
+    isInitialized: true,
+    initialize: async () => {},
+    platform: { id: 'no-on', language: 'en', sendMessage: async () => {} },
+    advertisement: {
+      isRewardedSupported: true,
+      // No on/off surface at all: the timed-out close can never be observed.
+      async showRewarded() {
+        showCalls += 1;
+        if (showCalls === 2) {
+          throw new Error('SECOND_CALL_REACHED');
+        }
+      },
+    },
+  };
+  const adapter = createPlaygamaAdAdapter({ bridge: hostBridge });
+  const ctrl1 = new AbortController();
+  const abortTimer = setTimeout(() => ctrl1.abort(), 20);
+
+  try {
+    const first = await adapter.showRewarded('revive', playgamaAdapterContext('revive', 'rewarded', ctrl1.signal));
+    assert.equal(first.status, 'error');
+    assert.equal(first.code, 'AD_TIMEOUT');
+    assert.equal(showCalls, 1);
+
+    const second = await adapter.showRewarded('revive', playgamaAdapterContext('revive'));
+    assert.equal(second.status, 'error', JSON.stringify(second));
+    assert.equal(second.code, 'SECOND_CALL_REACHED');
+    assert.notEqual(second.code, 'AWAITING_CLOSE');
+    assert.equal(showCalls, 2, 'A subsequent ad must be able to reach the host again');
+  } finally {
+    clearTimeout(abortTimer);
+    adapter.dispose?.();
+  }
+});
+
+test('Exported Playgama bridge contains host platform.on subscription failures across pre-initialized and async init', async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  process.on('unhandledRejection', onUnhandled);
+
+  try {
+    for (const preInitialized of [false, true]) {
+      const handlers = new Map<string, (val: unknown) => void>();
+      const scope: Record<string, any> = {
+        setTimeout,
+        clearTimeout,
+        Promise,
+        JSON,
+        URL,
+        console,
+        navigator: { language: 'en-US' },
+        bridge: {
+          isInitialized: preInitialized,
+          initialize: async () => {
+            scope.bridge.isInitialized = true;
+          },
+          platform: {
+            id: 'quirky-portal',
+            language: 'en',
+            isAudioEnabled: true,
+            isPaused: false,
+            sendMessage: async () => {},
+            on(event: string, fn: (val: unknown) => void) {
+              if (event === 'audio_state_changed') {
+                throw new Error(`AUDIO_SUB_FAILED_${String(preInitialized)}`);
+              }
+              handlers.set(event, fn);
+            },
+          },
+          advertisement: {
+            isRewardedSupported: true,
+            isInterstitialSupported: true,
+            on: () => {},
+            off: () => {},
+            showRewarded: async () => {},
+            showInterstitial: async () => {},
+          },
+        },
+      };
+      scope.window = scope;
+      scope.globalThis = scope;
+      vm.runInNewContext(buildPlaygamaOpenGameBridgeScript(), scope);
+
+      const sdk = scope.OpenDesignGameSDK;
+      const initRes = await sdk.init();
+      assert.equal(initRes.ok, true, `preInitialized=${String(preInitialized)}`);
+      assert.equal(initRes.platformId, 'quirky-portal');
+
+      await sdk.lifecycle.ready();
+
+      const pauseChanges: boolean[] = [];
+      sdk.platform.onPauseChange((paused: boolean) => pauseChanges.push(paused));
+      handlers.get('pause_state_changed')?.(true);
+      assert.deepEqual(pauseChanges, [true]);
+    }
+
+    // Even a throwing bridge.platform getter must not reject init() or escape bindBridgeEvents().
+    const getterScope: Record<string, any> = {
+      setTimeout,
+      clearTimeout,
+      Promise,
+      JSON,
+      URL,
+      console,
+      navigator: { language: 'en-US' },
+      bridge: {
+        isInitialized: false,
+        initialize: async () => {},
+        get platform() {
+          throw new Error('PLATFORM_GETTER_THREW');
+        },
+        advertisement: {
+          isRewardedSupported: true,
+          on: () => {},
+          off: () => {},
+          showRewarded: async () => {},
+        },
+      },
+    };
+    getterScope.window = getterScope;
+    getterScope.globalThis = getterScope;
+    vm.runInNewContext(buildPlaygamaOpenGameBridgeScript(), getterScope);
+    const getterInit = await getterScope.OpenDesignGameSDK.init();
+    assert.equal(getterInit.ok, true);
+    assert.equal(getterInit.platformId, 'standalone');
+
+    await new Promise(r => setTimeout(r, 15));
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+});
+
+test('Exported Playgama bridge settles immediately with error and clears inFlight if ad.on throws synchronously', async () => {
+  let throwOnSubscribe = true;
+  let showCalls = 0;
+  const listeners = new Map<string, Set<(state: string) => void>>();
+  const scope: Record<string, any> = {
+    setTimeout,
+    clearTimeout,
+    Promise,
+    JSON,
+    URL,
+    console,
+    navigator: { language: 'en-US' },
+    bridge: {
+      isInitialized: true,
+      initialize: async () => {},
+      platform: { id: 'mock', language: 'en', sendMessage: async () => {} },
+      advertisement: {
+        isRewardedSupported: true,
+        isInterstitialSupported: true,
+        on(event: string, fn: (state: string) => void) {
+          if (throwOnSubscribe) {
+            throw new Error('AD_ON_THREW');
+          }
+          if (!listeners.has(event)) listeners.set(event, new Set());
+          listeners.get(event)!.add(fn);
+        },
+        off(event: string, fn: (state: string) => void) {
+          listeners.get(event)?.delete(fn);
+        },
+        async showRewarded() {
+          showCalls += 1;
+          const emit = (s: string) => listeners.get('rewarded_state_changed')?.forEach(fn => fn(s));
+          emit('opened');
+          emit('rewarded');
+          emit('closed');
+        },
+        async showInterstitial() {},
+      },
+    },
+  };
+  scope.window = scope;
+  scope.globalThis = scope;
+  vm.runInNewContext(buildPlaygamaOpenGameBridgeScript({ showTimeoutMs: 5000 }), scope);
+
+  const sdk = scope.OpenDesignGameSDK;
+  const events: Array<{ type: string; code?: string }> = [];
+  sdk.ads.onEvent((ev: { type: string; code?: string }) => events.push(ev));
+
+  const startedAt = Date.now();
+  const first = await sdk.ads.showRewarded('revive');
+  const elapsedMs = Date.now() - startedAt;
+  assert.ok(elapsedMs < 500, `ad.on throw must settle promptly instead of waiting 5000ms timeout (took ${elapsedMs}ms)`);
+  assert.equal(first.ok, false);
+  assert.equal(first.status, 'error');
+  assert.equal(first.code, 'AD_ON_THREW');
+  assert.equal(showCalls, 0);
+  assert.ok(events.some(ev => ev.type === 'error' && ev.code === 'AD_ON_THREW'));
+
+  // Subsequent show must not be stuck behind stale inFlight state.
+  throwOnSubscribe = false;
+  const second = await sdk.ads.showRewarded('revive');
+  assert.equal(second.ok, true);
+  assert.equal(second.rewarded, true);
+  assert.equal(second.status, 'rewarded');
+  assert.equal(showCalls, 1);
+});
+
+test('Playgama showBanner and hideBanner surface errors and never leave unhandled promise rejections', async () => {
+  const { createPlaygamaAdAdapter } = await import('../packages/opengame-sdk/src/index.ts');
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  process.on('unhandledRejection', onUnhandled);
+
+  try {
+    // 1. Standalone exported bridge
+    let syncThrowShow = false;
+    let syncThrowHide = false;
+    const scope: Record<string, any> = {
+      setTimeout,
+      clearTimeout,
+      Promise,
+      JSON,
+      URL,
+      console,
+      navigator: { language: 'en-US' },
+      bridge: {
+        isInitialized: true,
+        initialize: async () => {},
+        platform: { id: 'mock', language: 'en', sendMessage: async () => {} },
+        advertisement: {
+          isBannerSupported: true,
+          showBanner() {
+            if (syncThrowShow) throw new Error('BANNER_SYNC_FAIL');
+            return Promise.reject(new Error('BANNER_ASYNC_FAIL'));
+          },
+          hideBanner() {
+            if (syncThrowHide) throw new Error('HIDE_SYNC_FAIL');
+            return Promise.reject(new Error('HIDE_ASYNC_FAIL'));
+          },
+        },
+      },
+    };
+    scope.window = scope;
+    scope.globalThis = scope;
+    vm.runInNewContext(buildPlaygamaOpenGameBridgeScript(), scope);
+
+    const sdk = scope.OpenDesignGameSDK;
+    const events: Array<{ type: string; code?: string }> = [];
+    sdk.ads.onEvent((ev: { type: string; code?: string }) => events.push(ev));
+
+    const asyncRes = await sdk.ads.showBanner('menu_banner', { position: 'bottom' });
+    assert.equal(asyncRes.ok, false);
+    assert.equal(asyncRes.status, 'error');
+    assert.equal(asyncRes.code, 'BANNER_ASYNC_FAIL');
+    assert.equal(events.some(ev => ev.type === 'impression' || ev.type === 'completed'), false);
+    assert.ok(events.some(ev => ev.type === 'error' && ev.code === 'BANNER_ASYNC_FAIL'));
+
+    syncThrowShow = true;
+    const syncRes = await sdk.ads.showBanner('menu_banner', { position: 'top' });
+    assert.equal(syncRes.ok, false);
+    assert.equal(syncRes.status, 'error');
+    assert.equal(syncRes.code, 'BANNER_SYNC_FAIL');
+
+    sdk.ads.hideBanner();
+    syncThrowHide = true;
+    sdk.ads.hideBanner();
+
+    // 2. SDK PlaygamaAdAdapter
+    let adapterSyncThrow = false;
+    const adapter = createPlaygamaAdAdapter({
+      bridge: {
+        isInitialized: true,
+        initialize: async () => {},
+        platform: { id: 'mock', language: 'en', sendMessage: async () => {} },
+        advertisement: {
+          isBannerSupported: true,
+          showBanner() {
+            if (adapterSyncThrow) throw new Error('ADAPTER_BANNER_SYNC');
+            return Promise.reject(new Error('ADAPTER_BANNER_ASYNC'));
+          },
+          hideBanner() {
+            return Promise.reject(new Error('ADAPTER_HIDE_ASYNC'));
+          },
+        },
+      },
+    });
+    try {
+      const aAsync = await adapter.showBanner!('menu_banner', { position: 'bottom' });
+      assert.equal(aAsync.ok, false);
+      assert.equal(aAsync.status, 'error');
+      assert.equal(aAsync.code, 'ADAPTER_BANNER_ASYNC');
+
+      adapterSyncThrow = true;
+      const aSync = await adapter.showBanner!('menu_banner', { position: 'bottom' });
+      assert.equal(aSync.ok, false);
+      assert.equal(aSync.status, 'error');
+      assert.equal(aSync.code, 'ADAPTER_BANNER_SYNC');
+
+      adapter.hideBanner!();
+    } finally {
+      adapter.dispose?.();
+    }
+
+    await new Promise(r => setTimeout(r, 20));
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+});
+
+test('Playgama HTML checker and injector enforce bridge placement before executable game scripts', async () => {
+  const lateBodyHtml = `<!DOCTYPE html>
+<html>
+<head><title>Late Tags</title></head>
+<body>
+  <script src="./app.js"></script>
+  <script src="${PLAYGAMA_BRIDGE_CDN_URL}"></script>
+  <script src="./${PLAYGAMA_ADAPTER_SCRIPT_FILE}"></script>
+</body>
+</html>`;
+
+  assert.equal(hasOrderedPlaygamaBridgeScripts(lateBodyHtml), false);
+
+  const injected = injectPlaygamaBridgeHtml(lateBodyHtml);
+  assert.equal(hasOrderedPlaygamaBridgeScripts(injected), true);
+
+  const cdnIdx = injected.indexOf(PLAYGAMA_BRIDGE_CDN_URL);
+  const adapterIdx = injected.indexOf(PLAYGAMA_ADAPTER_SCRIPT_FILE);
+  const headCloseIdx = injected.indexOf('</head>');
+  const appIdx = injected.indexOf('./app.js');
+  assert.ok(cdnIdx !== -1 && adapterIdx !== -1 && headCloseIdx !== -1 && appIdx !== -1);
+  assert.ok(cdnIdx < adapterIdx && adapterIdx < headCloseIdx && headCloseIdx < appIdx);
+
+  const pkg = await buildChannelExportPackage(
+    [
+      { path: 'index.html', data: Buffer.from(lateBodyHtml, 'utf8') },
+      { path: 'app.js', data: Buffer.from('window.OpenDesignGameSDK.ads.showInterstitial("win");', 'utf8') },
+    ],
+    { slug: 'late-tags', format: 'playgama' },
+  );
+  assert.equal(pkg.checks.find(c => c.id === 'bridge_sdk')?.tone, 'ok');
+  const packagedEntries = readZipEntries(pkg.data);
+  assert.equal(hasOrderedPlaygamaBridgeScripts(packagedEntries.get('index.html') ?? ''), true);
+
+  // Non-executable data script blocks (application/json) before CDN must still be accepted.
+  const jsonBeforeCdn = `<!DOCTYPE html>
+<html>
+<head>
+  <script type="application/json">{"version":1}</script>
+  <script src="${PLAYGAMA_BRIDGE_CDN_URL}"></script>
+  <script src="./${PLAYGAMA_ADAPTER_SCRIPT_FILE}"></script>
+</head>
+<body><script src="./app.js"></script></body>
+</html>`;
+  assert.equal(hasOrderedPlaygamaBridgeScripts(jsonBeforeCdn), true);
+});
+
+test('findPlaygamaExternalHosts restricts XML-namespace exemptions to JS string literals rather than resource URLs', () => {
+  const mixedHosts = findPlaygamaExternalHosts([
+    {
+      name: 'index.html',
+      content: `<!DOCTYPE html><html><head>
+  <script src="http://schemas.example.com/loader.js"></script>
+  <link rel="stylesheet" href="http://www.w3.org/evil.css">
+</head><body><svg xmlns="http://www.w3.org/2000/svg"></svg></body></html>`,
+    },
+    {
+      name: 'styles.css',
+      content: 'body { background: url(http://www.w3.org/bg.png); }',
+    },
+    {
+      name: 'app.js',
+      content: [
+        "export const svgNs = 'http://www.w3.org/2000/svg';",
+        "export const officeNs = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';",
+      ].join('\n'),
+    },
+  ]);
+  assert.deepEqual(mixedHosts, ['schemas.example.com', 'www.w3.org']);
+
+  assert.deepEqual(
+    findPlaygamaExternalHosts([
+      { name: 'ns-only.js', content: "export const svgNs = 'http://www.w3.org/2000/svg';" },
+    ]),
+    [],
+  );
+
+  assert.deepEqual(
+    findPlaygamaExternalHosts([
+      { name: 'api.js', content: "export const api = 'http://schemas.example.com/api';" },
+    ]),
+    ['schemas.example.com'],
+  );
+});
+
+test('GameProjects.exportChannel enforces PLAYGAMA_MAX_ARCHIVE_MB for Playgama while keeping the 64 MiB cap for other formats', async t => {
+  const workspace = await mkdtemp(path.join(tmpdir(), 'playgama-archive-cap-'));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+
+  const projects = new GameProjects(workspace, path.join(workspace, 'templates'), path.join(workspace, 'kits'));
+  const created = await projects.create({
+    prompt: 'Playgama large archive boundary test',
+    multiplayer: false,
+    orientation: 'portrait',
+    genre: null,
+    style: null,
+    setting: null,
+  });
+  await projects.write(
+    created.game.id,
+    [
+      {
+        path: 'index.html',
+        content: '<!DOCTYPE html><html><head><title>Large Bundle</title></head><body><script>window.OpenDesignGameSDK.ads.showInterstitial("round_end");</script></body></html>',
+      },
+    ],
+    { replaceAll: true },
+  );
+
+  const { dir } = await projects.locate(created.game.id, true);
+  await mkdir(path.join(dir, 'assets'), { recursive: true });
+  await writeFile(path.join(dir, 'assets/blob.dat'), Buffer.alloc(65 * 1024 * 1024, 0x41));
+
+  const playgamaExport = await projects.exportChannel(created.game.id, { format: 'playgama' });
+  assert.equal(playgamaExport.passed, true);
+  assert.equal(playgamaExport.limitBytes, PLAYGAMA_MAX_ARCHIVE_MB * 1024 * 1024);
+  assert.equal(playgamaExport.checks.find(c => c.id === 'package_size')?.tone, 'ok');
+
+  await assert.rejects(
+    projects.exportChannel(created.game.id, { format: 'taptap' }),
+    /exceeds 64 MiB/i,
+  );
 });

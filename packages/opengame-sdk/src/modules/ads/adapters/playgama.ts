@@ -60,6 +60,8 @@ export interface PlaygamaAdAdapterOptions {
   bridge?: PlaygamaBridgeGlobal | null;
   /** Optional custom global scope for deterministic tests. */
   globalScope?: Record<string, unknown>;
+  /** Maximum wait for `bridge.initialize()` before init fails (default 8000ms). */
+  initTimeoutMs?: number;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -80,7 +82,14 @@ function isHostFullscreenBusy(ad: PlaygamaBridgeAdvertisement | undefined): bool
 export function createPlaygamaAdAdapter(options: PlaygamaAdAdapterOptions = {}): AdAdapter {
   const provider = 'playgama';
   const scope = options.globalScope ?? (globalThis as unknown as Record<string, unknown>);
+  const initTimeoutMs = typeof options.initTimeoutMs === 'number'
+    && Number.isFinite(options.initTimeoutMs)
+    && options.initTimeoutMs > 0
+    ? Math.round(options.initTimeoutMs)
+    : 8000;
   let initPromise: Promise<boolean> | null = null;
+  let initTimer: ReturnType<typeof setTimeout> | null = null;
+  let settleInit: ((ok: boolean) => void) | null = null;
   let readyPromise: Promise<boolean> | null = null;
   let readySent = false;
   let disposed = false;
@@ -98,20 +107,45 @@ export function createPlaygamaAdAdapter(options: PlaygamaAdAdapterOptions = {}):
     return candidate as unknown as PlaygamaBridgeGlobal | null;
   }
 
+  /**
+   * Starts a single init attempt, racing the host `initialize()` against `initTimeoutMs` so a
+   * host that never settles can never leave ad calls hanging forever.
+   */
+  function startInit(sdk: PlaygamaBridgeGlobal): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const settle = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        if (initTimer !== null) {
+          clearTimeout(initTimer);
+          initTimer = null;
+        }
+        if (settleInit === settle) settleInit = null;
+        resolve(ok);
+      };
+      settleInit = settle;
+      initTimer = setTimeout(() => settle(false), initTimeoutMs);
+      // Never keep the Node.js event loop alive on a hung host initialize().
+      (initTimer as unknown as { unref?: () => void }).unref?.();
+      Promise.resolve()
+        .then(() => sdk.initialize?.())
+        .then(() => settle(true), () => settle(false));
+    });
+  }
+
   async function ensureInit(sdk: PlaygamaBridgeGlobal): Promise<boolean> {
     if (sdk.isInitialized === true || typeof sdk.initialize !== 'function') {
       return true;
     }
     if (!initPromise) {
-      initPromise = Promise.resolve()
-        .then(() => sdk.initialize?.())
-        .then(
-          () => true,
-          () => {
-            initPromise = null;
-            return false;
-          },
-        );
+      const pending = startInit(sdk);
+      let tracked: Promise<boolean> | null = null;
+      tracked = pending.then((ok) => {
+        if (!ok && initPromise === tracked) initPromise = null;
+        return ok;
+      });
+      initPromise = tracked;
     }
     return initPromise;
   }
@@ -245,13 +279,20 @@ export function createPlaygamaAdAdapter(options: PlaygamaAdAdapterOptions = {}):
             }
           };
           drainCleanups.add(cleanupDrain);
-          try {
-            ad.on?.('rewarded_state_changed', onDrain);
-            ad.on?.('interstitial_state_changed', onDrain);
-            cleanupActiveDrain = cleanupDrain;
-          } catch {
+          if (typeof ad.on !== 'function') {
+            // No host listener surface: a stale close can never be observed, so the lock must not
+            // stay held or every later ad call would report AWAITING_CLOSE forever.
             cleanupDrain();
             if (activeStaleToken === flightToken) activeStaleToken = 0;
+          } else {
+            try {
+              ad.on('rewarded_state_changed', onDrain);
+              ad.on('interstitial_state_changed', onDrain);
+              cleanupActiveDrain = cleanupDrain;
+            } catch {
+              cleanupDrain();
+              if (activeStaleToken === flightToken) activeStaleToken = 0;
+            }
           }
         }
         finish({ ok: false, rewarded: false, status: 'error', provider, code: 'AD_TIMEOUT' });
@@ -359,13 +400,23 @@ export function createPlaygamaAdAdapter(options: PlaygamaAdAdapterOptions = {}):
       if (!ad || !ad.isBannerSupported || typeof ad.showBanner !== 'function') {
         return { ok: false, rewarded: false, status: 'unavailable', provider, code: 'PLAYGAMA_BANNER_UNAVAILABLE' };
       }
-      await ad.showBanner(bannerOptions?.position ?? 'bottom', placement);
-      return { ok: true, rewarded: false, status: 'completed', provider };
+      try {
+        await ad.showBanner(bannerOptions?.position ?? 'bottom', placement);
+        return { ok: true, rewarded: false, status: 'completed', provider };
+      } catch (err) {
+        const msg = err instanceof Error && err.message ? err.message : 'PLAYGAMA_SHOW_THREW';
+        return { ok: false, rewarded: false, status: 'error', provider, code: msg };
+      }
     },
 
     hideBanner(): void {
       try {
-        void resolveBridge()?.advertisement?.hideBanner?.();
+        const call = resolveBridge()?.advertisement?.hideBanner?.();
+        if (call && typeof (call as Promise<void>).catch === 'function') {
+          void (call as Promise<void>).catch(() => {
+            // Ignore asynchronous banner hide rejections.
+          });
+        }
       } catch {
         // Ignore banner hide failures.
       }
@@ -393,6 +444,8 @@ export function createPlaygamaAdAdapter(options: PlaygamaAdAdapterOptions = {}):
     dispose(): void {
       disposed = true;
       activeStaleToken = 0;
+      // Release a pending initialize() wait so in-flight ad calls settle instead of hanging.
+      settleInit?.(false);
       for (const cleanup of [...drainCleanups]) cleanup();
     },
   };

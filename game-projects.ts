@@ -27,6 +27,7 @@ import { verificationBinaries } from './scripts/verify-export.ts';
 import type { Duplex } from 'node:stream';
 import { injectAudioGuardHtml, injectGameAudioBridgeHtml, injectPreviewBridgeHtml, injectViewportGuardHtml, isValidPreviewBridgeToken } from './shared/preview-bridge.ts';
 import { lintGameAds } from './shared/game-sdk/lint.ts';
+import { PLAYGAMA_MAX_ARCHIVE_MB } from './shared/game-sdk/index.ts';
 import { injectGameAdsMockHtml } from './shared/game-sdk/preview-mock-script.ts';
 import { normalizeGameAdsManifest, readGameAdsManifest } from './shared/game-sdk/schema.ts';
 import type { GameAdsManifest } from './packages/opengame-sdk/src/modules/ads/types.ts';
@@ -3712,6 +3713,8 @@ server.listen(port, '127.0.0.1', () => {
       };
     } else {
       let staged: Array<{ path: string; data: Buffer }>;
+      // Playgama accepts its own (larger) archive budget; other channels keep the 64 MiB cap.
+      const stagingMaxBytes = format === 'playgama' ? PLAYGAMA_MAX_ARCHIVE_MB * 1024 * 1024 : 64 * 1024 * 1024;
       try {
         const bundle = await buildPublishBundle({
           dataDirectory: path.dirname(this.root),
@@ -3719,17 +3722,28 @@ server.listen(port, '127.0.0.1', () => {
           targetId: id,
           sourcePath: dir,
           entryPath: 'index.html',
-          maxBytes: 64 * 1024 * 1024,
+          maxBytes: stagingMaxBytes,
         });
         staged = bundle.files.map(item => ({ path: item.file, data: item.data }));
       } catch (error) {
         if (!/Entry HTML file "index\.html" does not exist/i.test((error as Error).message)) throw error;
         const files = await inventory(dir);
         staged = [];
+        let stagedBytes = 0;
         for (const item of files) {
           if (isPublishRecord(item.path)) continue;
           if (item.path.toLowerCase() === 'game.json' || nonPlayableAuxiliaryPath.test(item.path.toLowerCase())) continue;
-          staged.push({ path: item.path, data: await readFile(await safeFile(dir, item.path)) });
+          const data = await readFile(await safeFile(dir, item.path));
+          stagedBytes += data.length;
+          if (stagedBytes > stagingMaxBytes) {
+            throw new GameError(
+              `Staged channel export exceeds ${Math.floor(stagingMaxBytes / (1024 * 1024))} MiB`,
+              413,
+              'GAME_EXPORT_TOO_LARGE',
+              false,
+            );
+          }
+          staged.push({ path: item.path, data });
         }
       }
       pkg = await buildChannelExportPackage(staged, {

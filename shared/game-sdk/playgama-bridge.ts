@@ -69,6 +69,14 @@ interface ParsedPlaygamaScriptTag {
   isClassicSync: boolean;
 }
 
+/** Returns true only when `attrs` describes an executable JavaScript `<script>` tag. */
+function isExecutableScriptType(attrs: string): boolean {
+  const typeMatch = /(?:^|[\s/])type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
+  const type = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? '').trim().toLowerCase();
+  // JSON / importmap and other data blocks are not executable; empty type and `module` are.
+  return !type || type === 'module' || /^(?:text|application)\/(?:x-)?(?:java|ecma)script(?:\s*;|$)/.test(type);
+}
+
 function parsePlaygamaScriptTags(html: string): ParsedPlaygamaScriptTag[] {
   const escapedCdn = escapeHtmlAttr(PLAYGAMA_BRIDGE_CDN_URL);
   const escapedAdapterDot = escapeHtmlAttr(`./${PLAYGAMA_ADAPTER_SCRIPT_FILE}`);
@@ -79,7 +87,7 @@ function parsePlaygamaScriptTags(html: string): ParsedPlaygamaScriptTag[] {
     const attrs = tag.attrs;
     const typeMatch = /(?:^|[\s/])type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
     const type = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? '').trim().toLowerCase();
-    if (type && type !== 'module' && !/^(?:text|application)\/(?:x-)?(?:java|ecma)script(?:\s*;|$)/.test(type)) {
+    if (!isExecutableScriptType(attrs)) {
       continue;
     }
 
@@ -120,21 +128,39 @@ export function hasPlaygamaAdapterScript(html: string): boolean {
   return adapterTags.length > 0 && adapterTags.every(t => t.isClassicSync);
 }
 
-/** Returns true when classic synchronous Playgama CDN script appears before the classic synchronous adapter script. */
+/**
+ * Returns true when the Playgama bridge loads correctly and early enough:
+ * - the classic synchronous CDN script precedes the classic synchronous adapter script,
+ * - no other executable JavaScript `<script>` runs before the adapter (e.g. a game bundle in `<body>`),
+ * - the adapter stays before an active `</head>` anchor when the document has one.
+ */
 export function hasOrderedPlaygamaBridgeScripts(html: string): boolean {
   const tags = parsePlaygamaScriptTags(html);
   const cdnTags = tags.filter(t => t.isCdn);
   const adapterTags = tags.filter(t => t.isAdapter);
   if (cdnTags.length === 0 || adapterTags.length === 0) return false;
   if (!cdnTags.every(t => t.isClassicSync) || !adapterTags.every(t => t.isClassicSync)) return false;
-  return cdnTags[0].start < adapterTags[0].start;
+  if (cdnTags[0].start >= adapterTags[0].start) return false;
+
+  const adapterEnd = adapterTags[0].end;
+  const bridgeStarts = new Set(tags.map(t => t.start));
+  for (const tag of extractExecutableScriptTags(html)) {
+    if (bridgeStarts.has(tag.start)) continue;
+    if (!isExecutableScriptType(tag.attrs)) continue;
+    if (tag.start < adapterEnd) return false;
+  }
+
+  const headCloseAnchor = findFirstExecutableHtmlAnchor(html, /<\/head\s*>/i);
+  if (headCloseAnchor && adapterEnd > headCloseAnchor.index) return false;
+  return true;
 }
 
 const BENIGN_XML_NS_PREFIXES = [
   'http://www.w3.org/',
   'https://www.w3.org/',
-  'http://schemas.',
   'http://purl.org/',
+  'http://schemas.openxmlformats.org/',
+  'http://schemas.microsoft.com/',
 ];
 
 function extractJsStringLiterals(source: string): string[] {
@@ -222,15 +248,28 @@ function extractJsStringLiterals(source: string): string[] {
   return out;
 }
 
-function recordExternalHost(urlStr: string, allowedExact: readonly string[], hosts: Set<string>): void {
+/**
+ * Records an external host for a discovered URL.
+ * `allowXmlNamespace` is only enabled for JavaScript string literals, where `http://www.w3.org/...`
+ * and Office schema namespaces are inert identifiers rather than fetched resources. HTML resource
+ * attributes, CSS and inline styles never resolve XML namespaces, so they must report those hosts.
+ */
+function recordExternalHost(
+  urlStr: string,
+  allowedExact: readonly string[],
+  hosts: Set<string>,
+  allowXmlNamespace = false,
+): void {
   const clean = urlStr.trim();
   const normalized = clean.startsWith('//')
     ? (/^\/\/(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])(?::\d+)?(?:[/?#]|$)/i.test(clean) ? `https:${clean}` : '')
     : (/^https?:\/\//i.test(clean) ? clean : '');
   if (!normalized) return;
   if (allowedExact.includes(clean) || allowedExact.includes(normalized)) return;
-  const lower = normalized.toLowerCase();
-  if (BENIGN_XML_NS_PREFIXES.some((prefix) => lower.startsWith(prefix))) return;
+  if (allowXmlNamespace) {
+    const lower = normalized.toLowerCase();
+    if (BENIGN_XML_NS_PREFIXES.some((prefix) => lower.startsWith(prefix))) return;
+  }
   try {
     hosts.add(new URL(normalized).host);
   } catch {
@@ -283,7 +322,8 @@ export function findPlaygamaExternalHosts(entries: ReadonlyArray<{ name: string;
         if (/(?:^|[\s/])src\s*=/i.test(attrs)) continue;
         for (const lit of extractJsStringLiterals(match[2] ?? '')) {
           if (JS_EXTERNAL_URL_RE.test(lit)) {
-            recordExternalHost(lit, allowedExact, hosts);
+            // JS string literals may legitimately hold inert XML namespace identifiers.
+            recordExternalHost(lit, allowedExact, hosts, true);
           }
         }
       }
@@ -300,7 +340,7 @@ export function findPlaygamaExternalHosts(entries: ReadonlyArray<{ name: string;
 
     for (const lit of extractJsStringLiterals(entry.content)) {
       if (JS_EXTERNAL_URL_RE.test(lit)) {
-        recordExternalHost(lit, allowedExact, hosts);
+        recordExternalHost(lit, allowedExact, hosts, true);
       }
     }
   }
@@ -311,27 +351,56 @@ export function findPlaygamaExternalHosts(entries: ReadonlyArray<{ name: string;
 /**
  * Injects Playgama Bridge CDN script before `./playgama-opengame-bridge.js` inside `<head>`
  * (or directly relative to an existing CDN / adapter tag so CDN always loads first).
+ *
+ * - Already correctly ordered and isolated documents are returned unchanged.
+ * - Host-authored `async` / `defer` / `module` loads are never rewritten so preflight can report them.
+ * - Classic synchronous tags that are misplaced (for example in `<body>` after the game bundle) are
+ *   relocated into `<head>` ahead of every executable script.
  */
 export function injectPlaygamaBridgeHtml(html: string): string {
   const cdnTag = `<script src="${PLAYGAMA_BRIDGE_CDN_URL}"></script>`;
   const adapterTag = `<script src="./${PLAYGAMA_ADAPTER_SCRIPT_FILE}"></script>`;
+  const block = `${cdnTag}\n${adapterTag}`;
   const parsed = parsePlaygamaScriptTags(html);
   const cdnTags = parsed.filter(t => t.isCdn);
   const adapterTags = parsed.filter(t => t.isAdapter);
 
-  if (cdnTags.length > 0 && adapterTags.length > 0) {
+  if (hasOrderedPlaygamaBridgeScripts(html)) {
     return html;
   }
-  if (cdnTags.length > 0 && adapterTags.length === 0) {
-    const insertAt = cdnTags[0].end;
-    return `${html.slice(0, insertAt)}\n${adapterTag}${html.slice(insertAt)}`;
-  }
-  if (cdnTags.length === 0 && adapterTags.length > 0) {
-    const insertAt = adapterTags[0].start;
-    return `${html.slice(0, insertAt)}${cdnTag}\n${html.slice(insertAt)}`;
+
+  if (parsed.some(t => !t.isClassicSync)) {
+    // Keep host-authored async/defer/module loads untouched; preflight reports them separately.
+    if (cdnTags.length > 0 && adapterTags.length > 0) {
+      return html;
+    }
+    if (cdnTags.length > 0 && adapterTags.length === 0) {
+      const insertAt = cdnTags[0].end;
+      return `${html.slice(0, insertAt)}\n${adapterTag}${html.slice(insertAt)}`;
+    }
+    if (cdnTags.length === 0 && adapterTags.length > 0) {
+      const insertAt = adapterTags[0].start;
+      return `${html.slice(0, insertAt)}${cdnTag}\n${html.slice(insertAt)}`;
+    }
+    return injectPlaygamaBridgeBlock(html, block);
   }
 
-  const block = `${cdnTag}\n${adapterTag}`;
+  if (parsed.length > 0) {
+    // Classic synchronous tags exist but run too late: drop them, then inject ahead of game scripts.
+    let stripped = html;
+    for (const tag of [...parsed].sort((a, b) => b.start - a.start)) {
+      stripped = `${stripped.slice(0, tag.start)}${stripped.slice(tag.end)}`;
+    }
+    return injectPlaygamaBridgeBlock(stripped, block);
+  }
+
+  return injectPlaygamaBridgeBlock(html, block);
+}
+
+/**
+ * Inserts the bridge block at the first active `<head>` anchor, else after `<html>`/`<!doctype>`.
+ */
+function injectPlaygamaBridgeBlock(html: string, block: string): string {
   // Anchor on active tags only, so tag-looking text inside comments or inline script strings
   // can never receive the bridge block.
   const headAnchor = findFirstExecutableHtmlAnchor(html, /<head\b[^>]*>/i);
@@ -602,18 +671,47 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
     notifyPause(effectivePaused);
   }
 
+  function errorText(err) {
+    return err && err.message ? err.message : String(err);
+  }
+
   function bindBridgeEvents(b) {
-    if (listenersBound || !b || !b.platform || typeof b.platform.on !== 'function') return;
+    if (listenersBound || !b) return;
+    var platform;
+    try {
+      platform = b.platform;
+    } catch (err) {
+      pushLog('platform:bind_failed', { error: errorText(err) });
+      return;
+    }
+    if (!platform || typeof platform.on !== 'function') return;
     listenersBound = true;
 
-    platformAudioEnabled = b.platform.isAudioEnabled !== false;
-    platformPaused = Boolean(b.platform.isPaused);
+    function readPlatform(field, fallback) {
+      try {
+        return platform[field];
+      } catch (err) {
+        pushLog('platform:read_failed', { field: field, error: errorText(err) });
+        return fallback;
+      }
+    }
+
+    function subscribe(eventName, handler) {
+      try {
+        platform.on(eventName, handler);
+      } catch (err) {
+        pushLog('platform:subscribe_failed', { event: eventName, error: errorText(err) });
+      }
+    }
+
+    platformAudioEnabled = readPlatform('isAudioEnabled', true) !== false;
+    platformPaused = Boolean(readPlatform('isPaused', false));
     if (!platformAudioEnabled) {
       audioGuard.acquireMute('platform_audio');
       notifyAudio(false);
     }
 
-    b.platform.on('audio_state_changed', function (enabled) {
+    subscribe('audio_state_changed', function (enabled) {
       var prev = platformAudioEnabled;
       platformAudioEnabled = Boolean(enabled);
       pushLog('platform:audio_state_changed', { enabled: platformAudioEnabled });
@@ -622,7 +720,7 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
       notifyAudio(platformAudioEnabled && !adOverlayActive && !platformPaused && !visibilityHidden);
     });
 
-    b.platform.on('pause_state_changed', function (paused) {
+    subscribe('pause_state_changed', function (paused) {
       var prev = platformPaused;
       platformPaused = Boolean(paused);
       pushLog('platform:pause_state_changed', { paused: platformPaused });
@@ -632,7 +730,7 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
       notifyAudio(platformAudioEnabled && !adOverlayActive && !platformPaused && !visibilityHidden);
     });
 
-    b.platform.on('visibility_state_changed', function (state) {
+    subscribe('visibility_state_changed', function (state) {
       var prevHidden = visibilityHidden;
       visibilityHidden = state === 'hidden';
       pushLog('platform:visibility_state_changed', { state: state });
@@ -641,6 +739,45 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
       notifyPause(visibilityHidden || platformPaused || adOverlayActive);
       notifyAudio(platformAudioEnabled && !adOverlayActive && !platformPaused && !visibilityHidden);
     });
+  }
+
+  function readPlatformInitSnapshot(b) {
+    var platform = null;
+    try {
+      platform = b && b.platform ? b.platform : null;
+    } catch (_) {
+      platform = null;
+    }
+    var platformId = 'standalone';
+    var language = 'en';
+    var isAudioEnabled = true;
+    var isPaused = false;
+    if (!platform) {
+      return {
+        platformId: platformId,
+        language: language,
+        isAudioEnabled: isAudioEnabled,
+        isPaused: isPaused
+      };
+    }
+    try {
+      if (platform.id) platformId = platform.id;
+    } catch (_) {}
+    try {
+      if (platform.language) language = platform.language;
+    } catch (_) {}
+    try {
+      isAudioEnabled = platform.isAudioEnabled !== false;
+    } catch (_) {}
+    try {
+      isPaused = Boolean(platform.isPaused);
+    } catch (_) {}
+    return {
+      platformId: platformId,
+      language: language,
+      isAudioEnabled: isAudioEnabled,
+      isPaused: isPaused
+    };
   }
 
   function ensureInit() {
@@ -659,13 +796,14 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
       initSucceeded = true;
       bindBridgeEvents(b);
       syncPendingLocalToHost(b);
+      var initSnapshot = readPlatformInitSnapshot(b);
       return Promise.resolve({
         ok: true,
         provider: 'playgama',
-        platformId: (b.platform && b.platform.id) || 'standalone',
-        language: (b.platform && b.platform.language) || 'en',
-        isAudioEnabled: b.platform ? b.platform.isAudioEnabled !== false : true,
-        isPaused: Boolean(b.platform && b.platform.isPaused)
+        platformId: initSnapshot.platformId,
+        language: initSnapshot.language,
+        isAudioEnabled: initSnapshot.isAudioEnabled,
+        isPaused: initSnapshot.isPaused
       });
     }
     if (!initPromise) {
@@ -696,18 +834,19 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
           clearTimeout(timer);
           initSucceeded = true;
           bindBridgeEvents(b);
+          var doneSnapshot = readPlatformInitSnapshot(b);
           pushLog('bridge:initialize_completed', {
-            platformId: (b.platform && b.platform.id) || 'standalone',
-            language: (b.platform && b.platform.language) || 'en'
+            platformId: doneSnapshot.platformId,
+            language: doneSnapshot.language
           });
           syncPendingLocalToHost(b);
           resolve({
             ok: true,
             provider: 'playgama',
-            platformId: (b.platform && b.platform.id) || 'standalone',
-            language: (b.platform && b.platform.language) || 'en',
-            isAudioEnabled: b.platform ? b.platform.isAudioEnabled !== false : true,
-            isPaused: Boolean(b.platform && b.platform.isPaused)
+            platformId: doneSnapshot.platformId,
+            language: doneSnapshot.language,
+            isAudioEnabled: doneSnapshot.isAudioEnabled,
+            isPaused: doneSnapshot.isPaused
           });
         }, function (err) {
           if (settled) return;
@@ -1005,11 +1144,12 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
             return;
           }
 
-          if (typeof ad.on === 'function') {
-            ad.on(eventName, onStateChange);
-          }
-
           try {
+            // A host that throws from ad.on must fail this flight immediately instead of leaving it
+            // pending until the show timeout.
+            if (typeof ad.on === 'function') {
+              ad.on(eventName, onStateChange);
+            }
             var call = kind === 'rewarded' ? ad.showRewarded(place) : ad.showInterstitial(place);
             showInvoked = !settled;
             if (call && typeof call.catch === 'function') {
@@ -1081,18 +1221,28 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
           emitAdEvent('unavailable', placeLabel, 'banner', { code: 'PLAYGAMA_BANNER_UNAVAILABLE' });
           return { ok: false, rewarded: false, status: 'unavailable', provider: 'playgama', code: 'PLAYGAMA_BANNER_UNAVAILABLE' };
         }
-        b.advertisement.showBanner(position, placement);
-        emitAdEvent('impression', placeLabel, 'banner');
-        emitAdEvent('completed', placeLabel, 'banner');
-        return { ok: true, rewarded: false, status: 'completed', provider: 'playgama' };
+        var bannerAd = b.advertisement;
+        return Promise.resolve().then(function () {
+          return bannerAd.showBanner(position, placement);
+        }).then(function () {
+          emitAdEvent('impression', placeLabel, 'banner');
+          emitAdEvent('completed', placeLabel, 'banner');
+          return { ok: true, rewarded: false, status: 'completed', provider: 'playgama' };
+        }, function (err) {
+          var code = err && err.message ? err.message : 'PLAYGAMA_SHOW_THREW';
+          emitAdEvent('error', placeLabel, 'banner', { code: code, rewarded: false });
+          return { ok: false, rewarded: false, status: 'error', provider: 'playgama', code: code };
+        });
       });
     },
     hideBanner: function () {
       if (!hasReadyHostBridge()) return;
       var b = getRawBridge();
-      if (b && b.advertisement && typeof b.advertisement.hideBanner === 'function') {
-        b.advertisement.hideBanner();
-      }
+      if (!b || !b.advertisement || typeof b.advertisement.hideBanner !== 'function') return;
+      try {
+        var call = b.advertisement.hideBanner();
+        if (call && typeof call.catch === 'function') call.catch(function () {});
+      } catch (_) {}
     },
     setPauseHandler: function (handler) {
       globalPauseHandler = handler && typeof handler === 'object'
