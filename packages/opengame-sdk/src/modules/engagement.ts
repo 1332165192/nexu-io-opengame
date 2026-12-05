@@ -1,8 +1,7 @@
 /**
  * Cross-platform engagement & score submission module (`GameBridge.engagement`).
- * Maps to `ytgame.engagement.sendScore({ value })` on YouTube Playables,
- * `wx.setUserCloudStorage` on WeChat, `CrazyGames.SDK.game.happytime()` /
- * `PokiSDK` celebrations, and structured event bus reporting on OpenPaaS / Web.
+ * Maps to `wx.setUserCloudStorage` on WeChat Mini Games and structured event bus
+ * reporting on OpenPaaS, Playgama, Douyin, and Web.
  */
 import type { SdkModule, SdkModuleContext, SdkResult } from '../core/types.ts';
 
@@ -35,19 +34,6 @@ export function createEngagementModule(): SdkModule<'engagement', GameBridgeEnga
           }
           const score = Math.floor(rawScore);
 
-          if (ctx.env.host === 'youtube' && isObject(host.ytgame) && isObject(host.ytgame.engagement)) {
-            const eng = host.ytgame.engagement as Record<string, unknown>;
-            if (typeof eng.sendScore === 'function') {
-              try {
-                await (eng.sendScore as (p: { value: number }) => Promise<void>)({ value: score });
-                ctx.emit('engagement', 'score_submitted', { score, provider });
-                return { ok: true, provider, data: { score } };
-              } catch (err) {
-                return { ok: false, provider, code: 'SCORE_SUBMIT_FAILED', message: err instanceof Error ? err.message : String(err) };
-              }
-            }
-          }
-
           if (ctx.env.host === 'wechat' && isObject(host.wx) && typeof host.wx.setUserCloudStorage === 'function') {
             return new Promise((resolve) => {
               let settled = false;
@@ -72,22 +58,6 @@ export function createEngagementModule(): SdkModule<'engagement', GameBridgeEnga
         },
 
         celebrate(): void {
-          if (ctx.env.host === 'crazygames' && isObject(host.CrazyGames) && isObject(host.CrazyGames.SDK) && isObject(host.CrazyGames.SDK.game)) {
-            const invokeHappytime = () => {
-              if (isObject(host.CrazyGames) && isObject(host.CrazyGames.SDK) && isObject(host.CrazyGames.SDK.game)) {
-                const g = host.CrazyGames.SDK.game as Record<string, unknown>;
-                if (typeof g.happytime === 'function') {
-                  try { (g.happytime as () => void)(); } catch { /* ignore */ }
-                }
-              }
-            };
-            const shared = host.__OM_PORTAL_INIT_PROMISE__ as { host?: string; promise?: Promise<void> } | undefined;
-            if (shared && shared.host === 'crazygames' && shared.promise) {
-              void shared.promise.then(invokeHappytime, () => {});
-            } else {
-              invokeHappytime();
-            }
-          }
           ctx.emit('engagement', 'celebrate', { provider });
         },
       };

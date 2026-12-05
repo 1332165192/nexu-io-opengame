@@ -9,10 +9,6 @@ export type SdkHostPlatform =
   | 'playgama'
   | 'wechat'
   | 'douyin'
-  | 'telegram'
-  | 'youtube'
-  | 'crazygames'
-  | 'poki'
   | 'unknown';
 
 export type SdkRuntimeMode = 'preview' | 'production';

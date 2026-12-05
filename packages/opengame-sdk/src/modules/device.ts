@@ -97,19 +97,6 @@ export function createDeviceModule(): SdkModule<'device', GameBridgeDevice> {
             }
           }
 
-          if (ctx.env.host === 'telegram' && isObject(host.Telegram) && isObject(host.Telegram.WebApp)) {
-            const haptic = (host.Telegram.WebApp as Record<string, unknown>).HapticFeedback;
-            if (isObject(haptic) && typeof haptic.impactOccurred === 'function') {
-              try {
-                (haptic.impactOccurred as (s: HapticStyle) => void)(style);
-                ctx.emit('device', 'vibrate', { style, provider });
-                return { ok: true, provider };
-              } catch (err) {
-                return { ok: false, provider, code: 'VIBRATE_FAILED', message: err instanceof Error ? err.message : String(err) };
-              }
-            }
-          }
-
           const nav = host.navigator;
           if (isObject(nav) && typeof nav.vibrate === 'function') {
             try {

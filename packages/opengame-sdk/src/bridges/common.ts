@@ -325,7 +325,7 @@ export function injectScriptTagsHtml(html: string, tags: readonly ScriptTagInjec
 }
 
 /**
- * Compact standalone AudioGuard fallback for exported browser bundles (CrazyGames, Telegram, Web)
+ * Compact standalone AudioGuard fallback for exported browser bundles (Playgama, Web)
  * so Web Audio (`AudioContext`) and `HTMLMediaElement` (`<audio>` / `<video>` / `new Audio()`)
  * are reliably muted during fullscreen ads even when Studio's preview bridge is absent.
  */
@@ -492,7 +492,7 @@ export function buildStandaloneAudioGuardSnippet(): string {
  * (`env`, `sdkVersion`, `capabilities`, `has`, `onEvent`, `lifecycle`, `storage`, `device`,
  * `share`, `ui`, `engagement`) onto `root.GameBridge` without overwriting an existing `ads` module.
  */
-export function buildStandardSdkModulesSnippet(hostPlatform: 'openpaas' | 'crazygames' | 'telegram' | 'poki' | 'youtube' | 'web'): string {
+export function buildStandardSdkModulesSnippet(hostPlatform: 'openpaas' | 'playgama' | 'wechat' | 'douyin' | 'web'): string {
   const hostJson = safeJson(hostPlatform);
   return `
   (function installStandardSdk(targetHost) {
@@ -562,60 +562,29 @@ export function buildStandardSdkModulesSnippet(hostPlatform: 'openpaas' | 'crazy
       }
     }
 
-    function forwardPortalLifecycle(ev) {
-      if (HOST === 'crazygames') {
-        var runCg = function () {
-          if (targetHost.CrazyGames && targetHost.CrazyGames.SDK && targetHost.CrazyGames.SDK.game) {
-            var cg = targetHost.CrazyGames.SDK.game;
-            if (ev === 'gameplayStart' && typeof cg.gameplayStart === 'function') { try { cg.gameplayStart(); } catch (_) {} }
-            if (ev === 'gameplayStop' && typeof cg.gameplayStop === 'function') { try { cg.gameplayStop(); } catch (_) {} }
-          }
-        };
-        if (typeof targetHost.__OM_CG_RUN_AFTER_INIT__ === 'function') {
-          targetHost.__OM_CG_RUN_AFTER_INIT__(runCg);
-        } else {
-          runCg();
-        }
-      } else if (HOST === 'poki' && targetHost.PokiSDK) {
-        var pk = targetHost.PokiSDK;
-        if (ev === 'ready' && typeof pk.gameLoadingFinished === 'function') { try { pk.gameLoadingFinished(); } catch (_) {} }
-        if (ev === 'gameplayStart' && typeof pk.gameplayStart === 'function') { try { pk.gameplayStart(); } catch (_) {} }
-        if (ev === 'gameplayStop' && typeof pk.gameplayStop === 'function') { try { pk.gameplayStop(); } catch (_) {} }
-      } else if (HOST === 'youtube' && targetHost.ytgame && targetHost.ytgame.game) {
-        var yg = targetHost.ytgame.game;
-        if (ev === 'firstFrameReady' && typeof yg.firstFrameReady === 'function') { try { yg.firstFrameReady(); } catch (_) {} }
-        if (ev === 'ready' && typeof yg.gameReady === 'function') { try { yg.gameReady(); } catch (_) {} }
-      }
-    }
-
     var lifecycleApi = {
       firstFrameReady: function () {
         if (firstFrameSent) return;
         firstFrameSent = true;
-        forwardPortalLifecycle('firstFrameReady');
         emitSdk('core', 'firstFrameReady', {});
       },
       ready: function () {
         if (readySent) return;
         if (!firstFrameSent) {
           firstFrameSent = true;
-          forwardPortalLifecycle('firstFrameReady');
           emitSdk('core', 'firstFrameReady', {});
         }
         readySent = true;
-        forwardPortalLifecycle('ready');
         emitSdk('core', 'ready', {});
       },
       gameplayStart: function () {
         if (gameplayActive) return;
         gameplayActive = true;
-        forwardPortalLifecycle('gameplayStart');
         emitSdk('core', 'gameplayStart', {});
       },
       gameplayStop: function () {
         if (!gameplayActive) return;
         gameplayActive = false;
-        forwardPortalLifecycle('gameplayStop');
         emitSdk('core', 'gameplayStop', {});
       },
       onSuspend: function (fn) {
@@ -733,9 +702,6 @@ export function buildStandardSdkModulesSnippet(hostPlatform: 'openpaas' | 'crazy
             if (s === 'heavy' && typeof hostMini.vibrateLong === 'function') { hostMini.vibrateLong(); emitSdk('device', 'vibrate', { style: s, provider: HOST }); return { ok: true, provider: HOST }; }
             if (typeof hostMini.vibrateShort === 'function') { hostMini.vibrateShort({ type: s }); emitSdk('device', 'vibrate', { style: s, provider: HOST }); return { ok: true, provider: HOST }; }
           } catch (e) { return { ok: false, provider: HOST, code: 'VIBRATE_FAILED', message: String(e) }; }
-        }
-        if (HOST === 'telegram' && targetHost.Telegram && targetHost.Telegram.WebApp && targetHost.Telegram.WebApp.HapticFeedback && typeof targetHost.Telegram.WebApp.HapticFeedback.impactOccurred === 'function') {
-          try { targetHost.Telegram.WebApp.HapticFeedback.impactOccurred(s); emitSdk('device', 'vibrate', { style: s, provider: HOST }); return { ok: true, provider: HOST }; } catch (_) {}
         }
         if (targetHost.navigator && typeof targetHost.navigator.vibrate === 'function') {
           try {
@@ -1055,18 +1021,6 @@ export function buildStandardSdkModulesSnippet(hostPlatform: 'openpaas' | 'crazy
         return Promise.resolve({ ok: true, provider: HOST, data: { score: score } });
       },
       celebrate: function () {
-        if (HOST === 'crazygames') {
-          var runHappy = function () {
-            if (targetHost.CrazyGames && targetHost.CrazyGames.SDK && targetHost.CrazyGames.SDK.game && typeof targetHost.CrazyGames.SDK.game.happytime === 'function') {
-              try { targetHost.CrazyGames.SDK.game.happytime(); } catch (_) {}
-            }
-          };
-          if (typeof targetHost.__OM_CG_RUN_AFTER_INIT__ === 'function') {
-            targetHost.__OM_CG_RUN_AFTER_INIT__(runHappy);
-          } else {
-            runHappy();
-          }
-        }
         emitSdk('engagement', 'celebrate', { provider: HOST });
       }
     };

@@ -1,7 +1,7 @@
 /**
  * Thin `@opengame/sdk` kernel (`SdkKernel`).
- * Owns plugin registration (`use()`), unified lifecycle (including YouTube `firstFrameReady` /
- * OpenPaaS `sud.onShow/onHide/onAudioInterruption*` / Poki `gameplayStart/Stop` / CrazyGames),
+ * Owns plugin registration (`use()`), unified lifecycle (including OpenPaaS / MiniGame
+ * `onShow` / `onHide` / `onAudioInterruption*` hooks and adapter lifecycle forwarding),
  * ref-counted `AudioGuard` mute locks, and a structured event bus.
  */
 import { createSdkAbortController } from './abort.ts';
@@ -243,120 +243,14 @@ export function createGameBridge(options: CreateGameBridgeOptions = {}): GameBri
           }
         }
       }
-    } else if (env.host === 'youtube' && isObject(scope.ytgame) && isObject(scope.ytgame.system)) {
-      const sys = scope.ytgame.system as Record<string, unknown>;
-      if (typeof sys.onPause === 'function') {
-        const unsub = (sys.onPause as (cb: () => void) => unknown)(() => triggerSuspend('hostHide'));
-        if (typeof unsub === 'function') hostCleanups.push(unsub as () => void);
-      }
-      if (typeof sys.onResume === 'function') {
-        const unsub = (sys.onResume as (cb: () => void) => unknown)(() => triggerResume('hostShow'));
-        if (typeof unsub === 'function') hostCleanups.push(unsub as () => void);
-      }
-      if (typeof sys.onAudioEnabledChange === 'function') {
-        let ytMuted = false;
-        const applyAudio = (enabled: boolean) => {
-          if (!enabled && !ytMuted) {
-            ytMuted = audio.acquireMute('youtube_system');
-            dispatchLifecycle('audioInterruptBegin');
-          } else if (enabled && ytMuted) {
-            ytMuted = false;
-            audio.releaseMute('youtube_system');
-            dispatchLifecycle('audioInterruptEnd');
-          }
-        };
-        if (typeof sys.isAudioEnabled === 'function' && (sys.isAudioEnabled as () => boolean)() === false) {
-          applyAudio(false);
-        }
-        const unsub = (sys.onAudioEnabledChange as (cb: (enabled: boolean) => void) => unknown)(applyAudio);
-        if (typeof unsub === 'function') hostCleanups.push(unsub as () => void);
-      }
     }
   }
   bindHostLifecycle();
-
-  // Eagerly initialize portals that require init() before lifecycle/ad forwarding (CrazyGames v3, Poki v2).
-  let portalInitState: 'none' | 'pending' | 'ready' | 'failed' = 'none';
-  const pendingPortalLifecycle: Array<'firstFrameReady' | 'ready' | 'gameplayStart' | 'gameplayStop'> = [];
-
-  function invokePortalLifecycleNow(event: 'firstFrameReady' | 'ready' | 'gameplayStart' | 'gameplayStop'): void {
-    if (env.host === 'youtube' && isObject(scope.ytgame) && isObject(scope.ytgame.game)) {
-      const g = scope.ytgame.game as Record<string, unknown>;
-      if (event === 'firstFrameReady' && typeof g.firstFrameReady === 'function') {
-        try { (g.firstFrameReady as () => void)(); } catch { /* ignore */ }
-      } else if (event === 'ready' && typeof g.gameReady === 'function') {
-        try { (g.gameReady as () => void)(); } catch { /* ignore */ }
-      }
-    } else if (env.host === 'poki' && isObject(scope.PokiSDK)) {
-      const p = scope.PokiSDK as Record<string, unknown>;
-      if (event === 'ready' && typeof p.gameLoadingFinished === 'function') {
-        try { (p.gameLoadingFinished as () => void)(); } catch { /* ignore */ }
-      } else if (event === 'gameplayStart' && typeof p.gameplayStart === 'function') {
-        try { (p.gameplayStart as () => void)(); } catch { /* ignore */ }
-      } else if (event === 'gameplayStop' && typeof p.gameplayStop === 'function') {
-        try { (p.gameplayStop as () => void)(); } catch { /* ignore */ }
-      }
-    } else if (env.host === 'crazygames' && isObject(scope.CrazyGames) && isObject(scope.CrazyGames.SDK) && isObject(scope.CrazyGames.SDK.game)) {
-      const g = scope.CrazyGames.SDK.game as Record<string, unknown>;
-      if (event === 'gameplayStart' && typeof g.gameplayStart === 'function') {
-        try { (g.gameplayStart as () => void)(); } catch { /* ignore */ }
-      } else if (event === 'gameplayStop' && typeof g.gameplayStop === 'function') {
-        try { (g.gameplayStop as () => void)(); } catch { /* ignore */ }
-      }
-    }
-  }
-
-  function startPortalInitIfNeeded(): void {
-    let initFn: (() => unknown) | null = null;
-    if (env.host === 'crazygames' && isObject(scope.CrazyGames) && isObject(scope.CrazyGames.SDK) && typeof scope.CrazyGames.SDK.init === 'function') {
-      initFn = () => (scope.CrazyGames as { SDK: { init: () => unknown } }).SDK.init();
-    } else if (env.host === 'poki' && isObject(scope.PokiSDK) && typeof scope.PokiSDK.init === 'function') {
-      initFn = () => (scope.PokiSDK as { init: () => unknown }).init();
-    }
-    if (!initFn) return;
-    portalInitState = 'pending';
-    const flushPending = () => {
-      if (disposed) return;
-      const queued = pendingPortalLifecycle.splice(0, pendingPortalLifecycle.length);
-      for (const ev of queued) invokePortalLifecycleNow(ev);
-    };
-    const rawInitPromise = Promise.resolve().then(() => initFn!()).then(() => undefined);
-    const sharedRecord = { host: env.host, promise: rawInitPromise };
-    scope.__OM_PORTAL_INIT_PROMISE__ = sharedRecord;
-    hostCleanups.push(() => {
-      if (scope.__OM_PORTAL_INIT_PROMISE__ === sharedRecord) {
-        delete scope.__OM_PORTAL_INIT_PROMISE__;
-      }
-    });
-    void rawInitPromise.then(
-      () => {
-        portalInitState = 'ready';
-        flushPending();
-      },
-      () => {
-        // Poki init() rejects on adblock, yet lifecycle hooks still work after init settles.
-        portalInitState = env.host === 'poki' ? 'ready' : 'failed';
-        if (portalInitState === 'ready') flushPending();
-        else pendingPortalLifecycle.length = 0;
-      },
-    );
-  }
-  startPortalInitIfNeeded();
-
-  function forwardPortalLifecycle(event: 'firstFrameReady' | 'ready' | 'gameplayStart' | 'gameplayStop'): void {
-    if (portalInitState === 'pending') {
-      pendingPortalLifecycle.push(event);
-      return;
-    }
-    if (portalInitState === 'failed') return;
-    invokePortalLifecycleNow(event);
-  }
 
   const lifecycle: GameBridgeLifecycle = {
     firstFrameReady() {
       if (disposed || firstFrameSent) return;
       firstFrameSent = true;
-      forwardPortalLifecycle('firstFrameReady');
       dispatchLifecycle('firstFrameReady');
     },
     ready() {
@@ -373,23 +267,19 @@ export function createGameBridge(options: CreateGameBridgeOptions = {}): GameBri
       }
       if (!firstFrameSent) {
         firstFrameSent = true;
-        forwardPortalLifecycle('firstFrameReady');
         dispatchLifecycle('firstFrameReady');
       }
       readySent = true;
-      forwardPortalLifecycle('ready');
       dispatchLifecycle('ready');
     },
     gameplayStart() {
       if (disposed || gameplayActive) return;
       gameplayActive = true;
-      forwardPortalLifecycle('gameplayStart');
       dispatchLifecycle('gameplayStart');
     },
     gameplayStop() {
       if (disposed || !gameplayActive) return;
       gameplayActive = false;
-      forwardPortalLifecycle('gameplayStop');
       dispatchLifecycle('gameplayStop');
     },
     onSuspend(listener: () => void) {
@@ -470,7 +360,6 @@ export function createGameBridge(options: CreateGameBridgeOptions = {}): GameBri
       }
       hostCleanups.length = 0;
       audio.releaseAll();
-      pendingPortalLifecycle.length = 0;
       eventListeners.clear();
       lifecycleListeners.clear();
       readyRetryListeners.clear();
