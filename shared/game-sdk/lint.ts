@@ -367,6 +367,21 @@ function isLiteralValue(node: AstNode | undefined, expected: unknown): boolean {
   return Boolean(node && node.type === 'Literal' && node.value === expected);
 }
 
+/**
+ * Recognizes a transparent 1-arg `Boolean(expr)` wrapper (`if (Boolean(res.rewarded)) ...`).
+ * The wrapper only normalizes truthiness, so it never changes whether `expr` guards a branch.
+ */
+function isBooleanCallWrapper(parent: AstNode, child: AstNode): boolean {
+  if (parent.type !== 'CallExpression') return false;
+  const callee = parent.callee as AstNode | undefined;
+  const args = parent.arguments as AstNode[] | undefined;
+  return callee?.type === 'Identifier'
+    && callee.name === 'Boolean'
+    && Array.isArray(args)
+    && args.length === 1
+    && args[0] === child;
+}
+
 interface ExitFlow {
   alwaysExits: boolean;
   breaksTo: Set<string>;
@@ -491,6 +506,10 @@ function isControllingGuardPosition(exprNode: AstNode, parents: readonly AstNode
       child = parent;
       continue;
     }
+    if (isBooleanCallWrapper(parent, child)) {
+      child = parent;
+      continue;
+    }
     if (parent.type === 'UnaryExpression' && parent.argument === child) {
       if (parent.operator === '!') negated = !negated;
       child = parent;
@@ -554,7 +573,14 @@ function isControllingGuardPosition(exprNode: AstNode, parents: readonly AstNode
   return false;
 }
 
-function scopeReadsPropertyOnIdentifier(scope: AstNode, varName: string, propName: string, afterPos: number): boolean {
+function scopeReadsPropertyOnIdentifier(
+  scope: AstNode,
+  varName: string,
+  propName: string,
+  afterPos: number,
+  depth = 0,
+): boolean {
+  if (depth > MAX_AD002_ALIAS_DEPTH) return false;
   let found = false;
   const aliasFlags: Array<{ name: string; pos: number }> = [];
   walkAst(scope, [], (node, parents) => {
@@ -567,7 +593,9 @@ function scopeReadsPropertyOnIdentifier(scope: AstNode, varName: string, propNam
           found = true;
           return;
         }
-        // Track 1-hop boolean alias (`const earned = res.rewarded === true; if (earned) ...`).
+        // Track 1-hop boolean alias (`const earned = res.rewarded === true;` or
+        // `const earned = Boolean(res.rewarded);` then `if (earned) ...`).
+        let cursor: AstNode = node;
         for (let i = parents.length - 1; i >= 0; i -= 1) {
           const p = parents[i];
           if (p.type === 'VariableDeclarator' && (p.id as AstNode | undefined)?.type === 'Identifier') {
@@ -578,10 +606,44 @@ function scopeReadsPropertyOnIdentifier(scope: AstNode, varName: string, propNam
             aliasFlags.push({ name: String((p.left as AstNode).name), pos: p.end ?? node.end ?? 0 });
             break;
           }
-          if (p.type !== 'ChainExpression' && p.type !== 'UnaryExpression' && p.type !== 'BinaryExpression' && p.type !== 'LogicalExpression') {
+          if (
+            p.type !== 'ChainExpression'
+            && p.type !== 'UnaryExpression'
+            && p.type !== 'BinaryExpression'
+            && p.type !== 'LogicalExpression'
+            && !isBooleanCallWrapper(p, cursor)
+          ) {
             break;
           }
+          cursor = p;
         }
+      }
+      // Promise alias `.then(...)` chain (`p.then((r) => { if (r.rewarded) ... })`).
+      if (
+        propName === 'rewarded'
+        && obj?.type === 'Identifier'
+        && obj.name === varName
+        && readPropertyName(node) === 'then'
+      ) {
+        const thenCall = parents[parents.length - 1];
+        if (
+          thenCall?.type === 'CallExpression'
+          && thenCall.callee === node
+          && thenCallbackChecksRewarded(thenCall, depth)
+        ) {
+          found = true;
+          return;
+        }
+      }
+    } else if (node.type === 'AwaitExpression' && propName === 'rewarded') {
+      // Promise alias `await p` chain (`const res = await p; if (res.rewarded) ...`).
+      const arg = unwrapChain(node.argument as AstNode | undefined);
+      if (
+        arg?.type === 'Identifier'
+        && arg.name === varName
+        && verifyRewardedResultChecked(node, parents, depth + 1)
+      ) {
+        found = true;
       }
     } else if (node.type === 'VariableDeclarator') {
       const init = unwrapChain(node.init as AstNode | undefined);
@@ -644,10 +706,42 @@ function extractDestructuredRewardedBinding(pattern: AstNode): { localName: stri
 }
 
 /**
+ * Bounded recursion depth for promise alias chains (`const p = ads.showRewarded(); const res = await p;`).
+ */
+const MAX_AD002_ALIAS_DEPTH = 4;
+
+/**
+ * Checks whether a `.then(...)` callback on a rewarded result verifies `.rewarded` before granting.
+ */
+function thenCallbackChecksRewarded(thenCall: AstNode, depth: number): boolean {
+  if (depth > MAX_AD002_ALIAS_DEPTH) return false;
+  const cb = (thenCall.arguments as AstNode[] | undefined)?.[0];
+  if (!cb || (cb.type !== 'ArrowFunctionExpression' && cb.type !== 'FunctionExpression')) {
+    return false;
+  }
+  const firstParam = (cb.params as AstNode[] | undefined)?.[0];
+  if (!firstParam) return false;
+  const body = cb.body as AstNode;
+  if (firstParam.type === 'Identifier' && typeof firstParam.name === 'string') {
+    return scopeReadsPropertyOnIdentifier(body, firstParam.name, 'rewarded', firstParam.end ?? 0, depth + 1);
+  }
+  const binding = extractDestructuredRewardedBinding(firstParam);
+  if (binding) {
+    return scopeReferencesIdentifier(body, binding.localName, binding.endPos);
+  }
+  return false;
+}
+
+/**
  * Checks whether an SDK `ads.showRewarded(...)` call verifies `res.rewarded`
  * before granting a reward (or delegates the returned Promise/result directly).
  */
-function verifyRewardedResultChecked(callNode: AstNode, ancestors: readonly AstNode[]): boolean {
+function verifyRewardedResultChecked(
+  callNode: AstNode,
+  ancestors: readonly AstNode[],
+  depth = 0,
+): boolean {
+  if (depth > MAX_AD002_ALIAS_DEPTH) return false;
   let idx = ancestors.length - 1;
   let current: AstNode = callNode;
 
@@ -678,23 +772,8 @@ function verifyRewardedResultChecked(callNode: AstNode, ancestors: readonly AstN
     if (prop === 'rewarded') return isControllingGuardPosition(parent, ancestors.slice(0, idx));
     if (prop === 'then') {
       const thenCall = idx > 0 ? ancestors[idx - 1] : null;
-      if (thenCall?.type === 'CallExpression' && thenCall.callee === parent) {
-        const cb = (thenCall.arguments as AstNode[] | undefined)?.[0];
-        if (!cb || (cb.type !== 'ArrowFunctionExpression' && cb.type !== 'FunctionExpression')) {
-          return false;
-        }
-        const firstParam = (cb.params as AstNode[] | undefined)?.[0];
-        if (!firstParam) return false;
-        const body = cb.body as AstNode;
-        if (firstParam.type === 'Identifier' && typeof firstParam.name === 'string') {
-          return scopeReadsPropertyOnIdentifier(body, firstParam.name, 'rewarded', firstParam.end ?? 0);
-        }
-        const binding = extractDestructuredRewardedBinding(firstParam);
-        if (binding) {
-          return scopeReferencesIdentifier(body, binding.localName, binding.endPos);
-        }
-      }
-      return false;
+      if (thenCall?.type !== 'CallExpression' || thenCall.callee !== parent) return false;
+      return thenCallbackChecksRewarded(thenCall, depth);
     }
     return false;
   }
@@ -706,7 +785,7 @@ function verifyRewardedResultChecked(callNode: AstNode, ancestors: readonly AstN
       : findEnclosingScope(ancestors.slice(0, idx));
     const id = parent.id as AstNode;
     if (id.type === 'Identifier' && typeof id.name === 'string') {
-      return scopeReadsPropertyOnIdentifier(scope, id.name, 'rewarded', parent.end ?? 0);
+      return scopeReadsPropertyOnIdentifier(scope, id.name, 'rewarded', parent.end ?? 0, depth + 1);
     }
     const binding = extractDestructuredRewardedBinding(id);
     if (binding) {
@@ -719,7 +798,7 @@ function verifyRewardedResultChecked(callNode: AstNode, ancestors: readonly AstN
     const scope = findEnclosingFunctionOrProgram(ancestors.slice(0, idx));
     const left = parent.left as AstNode;
     if (left.type === 'Identifier' && typeof left.name === 'string') {
-      return scopeReadsPropertyOnIdentifier(scope, left.name, 'rewarded', parent.end ?? 0);
+      return scopeReadsPropertyOnIdentifier(scope, left.name, 'rewarded', parent.end ?? 0, depth + 1);
     }
     const binding = extractDestructuredRewardedBinding(left);
     if (binding) {

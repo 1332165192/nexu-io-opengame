@@ -7,6 +7,9 @@
  * - Supports `?adsMock=rewarded|dismissed|unavailable|error|interactive`, `?adsMockDelay=<ms>`,
  *   `window.__OM_ADS_TEST__` programmatic fault injection, and a solid opaque 3-second
  *   interactive simulated ad modal for human QA in Studio preview.
+ * - Without an explicit `?adsMock=` value, automated browsers (`navigator.webdriver === true`)
+ *   default to `rewarded` with a 0ms delay so headless playtests never wait on an unclickable
+ *   modal, while human previews keep the 3000ms interactive modal.
  * - Composes cleanly with Studio's `AudioGuard` via `window.__OM_AUDIO_GUARD_CTRL__`.
  */
 import type { GameAdPlacement } from '../../packages/opengame-sdk/src/modules/ads/types.ts';
@@ -75,8 +78,19 @@ export function buildGameAdsMockScript(options: PreviewAdsMockOptions = {}): str
     return null;
   }
 
+  function isAutomatedBrowser() {
+    try {
+      return Boolean(window.navigator && window.navigator.webdriver === true);
+    } catch (_) {
+      return false;
+    }
+  }
+
   var qMode = (readParam('adsMock') || '').trim().toLowerCase();
-  var initialMode = VALID_MODES[qMode] ? qMode : 'interactive';
+  var explicitMode = VALID_MODES[qMode] ? qMode : null;
+  // Automated browsers default to a non-interactive rewarded result because a headless playtest
+  // can never click the interactive modal; an explicit ?adsMock= value always wins.
+  var initialMode = explicitMode || (isAutomatedBrowser() ? 'rewarded' : 'interactive');
   var qDelayRaw = readParam('adsMockDelay');
   var qDelay = qDelayRaw !== null && qDelayRaw !== '' && Number.isFinite(Number(qDelayRaw)) && Number(qDelayRaw) >= 0
     ? Math.min(10000, Math.round(Number(qDelayRaw)))
