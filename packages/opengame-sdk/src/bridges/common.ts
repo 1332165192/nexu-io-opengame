@@ -93,7 +93,7 @@ export interface ExecutableScriptTag {
 }
 
 /** Single-pass HTML tokenizer masking non-executable regions and collecting top-level executable `<script>` tags. */
-function scanExecutableHtml(html: string): { masked: string; scripts: ExecutableScriptTag[] } {
+function scanExecutableHtml(html: string, maskRawTextBodies = false): { masked: string; scripts: ExecutableScriptTag[] } {
   const blank = (segment: string) => segment.replace(/[^\n]/g, ' ');
   const closeTagRe = /<\/([a-zA-Z][a-zA-Z0-9:-]*)\s*>/y;
   const openTagStartRe = /<([a-zA-Z][a-zA-Z0-9:-]*)(?=[\s/>]|$)/y;
@@ -171,13 +171,21 @@ function scanExecutableHtml(html: string): { masked: string; scripts: Executable
       const rawEndRe = tag === 'script' ? /<\/script\s*>/gi : /<\/style\s*>/gi;
       rawEndRe.lastIndex = tagEnd;
       const rawClose = rawEndRe.exec(html);
+      const closeStart = rawClose ? rawClose.index : n;
       const blockEnd = rawClose ? rawClose.index + rawClose[0].length : n;
-      const seg = html.slice(i, blockEnd);
       if (tag === 'script' && !inHidden()) {
         const attrs = html.slice(i + openMatch[0].length, closedBracket ? tagEnd - 1 : tagEnd);
         scripts.push({ start: i, openEnd: tagEnd, end: blockEnd, attrs });
       }
-      parts.push(inHidden() ? blank(seg) : seg);
+      if (inHidden()) {
+        parts.push(blank(html.slice(i, blockEnd)));
+      } else if (maskRawTextBodies) {
+        // Anchor scanning must not match tag-looking text inside raw script/style bodies,
+        // so blank the body while preserving the exact open/close tag offsets.
+        parts.push(openTag, blank(html.slice(tagEnd, closeStart)), html.slice(closeStart, blockEnd));
+      } else {
+        parts.push(html.slice(i, blockEnd));
+      }
       i = blockEnd;
       continue;
     }
@@ -270,11 +278,20 @@ export interface ScriptTagInjection {
   allowHttps?: boolean;
 }
 
-function findFirstExecutableMatch(html: string, re: RegExp): { index: number; length: number } | null {
-  const masked = maskNonExecutableHtml(html);
+function findFirstExecutableMatch(html: string, re: RegExp, maskRawTextBodies = false): { index: number; length: number } | null {
+  const masked = maskRawTextBodies ? scanExecutableHtml(html, true).masked : maskNonExecutableHtml(html);
   const match = re.exec(masked);
   if (!match || typeof match.index !== 'number') return null;
   return { index: match.index, length: match[0].length };
+}
+
+/**
+ * Finds the first active tag matching `re` outside comments, `<template>`/`<noscript>` regions,
+ * RCDATA containers and raw `<script>`/`<style>` bodies, so tag-looking text inside inline
+ * script strings can never be used as an injection anchor.
+ */
+export function findFirstExecutableHtmlAnchor(html: string, re: RegExp): { index: number; length: number } | null {
+  return findFirstExecutableMatch(html, re, true);
 }
 
 /**
@@ -298,7 +315,7 @@ export function injectScriptTagsHtml(html: string, tags: readonly ScriptTagInjec
     /^\s*<!doctype[^>]*>/i,
   ];
   for (const anchor of anchors) {
-    const pos = findFirstExecutableMatch(html, anchor);
+    const pos = findFirstExecutableHtmlAnchor(html, anchor);
     if (pos) {
       const cut = pos.index + pos.length;
       return `${html.slice(0, cut)}\n${block}${html.slice(cut)}`;
@@ -503,8 +520,9 @@ export function buildStandardSdkModulesSnippet(hostPlatform: 'openpaas' | 'crazy
 
     function miniHost() {
       if (HOST === 'openpaas' && targetHost.sud && typeof targetHost.sud === 'object') return targetHost.sud;
-      if (targetHost.wx && typeof targetHost.wx === 'object') return targetHost.wx;
+      // Douyin global (tt) is checked before WeChat global (wx) because some Douyin hosts alias wx.
       if (targetHost.tt && typeof targetHost.tt === 'object') return targetHost.tt;
+      if (targetHost.wx && typeof targetHost.wx === 'object') return targetHost.wx;
       return null;
     }
 

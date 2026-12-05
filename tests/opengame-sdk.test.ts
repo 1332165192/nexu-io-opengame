@@ -28,6 +28,7 @@ import {
   extractExecutableScriptTags,
   hasExecutableBridgeScript,
   injectCrazyGamesBridgeHtml,
+  injectScriptTagsHtml,
   injectTelegramBridgeHtml,
   installGameBridge,
   installStandardGameBridge,
@@ -346,7 +347,13 @@ test('Poki zero-adUnitId adapter: deferPauseUntilStart, managesInterstitialCoold
 });
 
 test('YouTube Playables: lifecycle, ads, cloud storage load-before-save guard, and sendScore', async () => {
-  let cloudBlob = JSON.stringify({ level: '7', coins: '10' });
+  const seededCloud = {
+    'og:level': '7',
+    'og:coins': '10',
+    externalHostKey: { keep: true },
+    'other-ns:score': '42',
+  };
+  let cloudBlob = JSON.stringify(seededCloud);
   let saveCalls = 0;
   let failLoad = false;
   let sentScore = -1;
@@ -394,11 +401,11 @@ test('YouTube Playables: lifecycle, ads, cloud storage load-before-save guard, a
     .use(createStorageModule())
     .use(createEngagementModule());
 
-  // Set BEFORE get must hydrate first and preserve existing cloud key (`level`) while writing new `coins`
+  // Set BEFORE get must hydrate first and preserve unrelated host namespace keys while writing `coins`
   const setRes = await bridge.storage.set('coins', '250');
   assert.equal(setRes.ok, true);
   assert.equal(saveCalls, 1);
-  assert.deepEqual(JSON.parse(cloudBlob), { level: '7', coins: '250' });
+  assert.deepEqual(JSON.parse(cloudBlob), { ...seededCloud, 'og:coins': '250' });
   assert.equal(await bridge.storage.get('level'), '7');
 
   // Failed hydration on fresh bridge must NOT clobber cloud data
@@ -407,7 +414,7 @@ test('YouTube Playables: lifecycle, ads, cloud storage load-before-save guard, a
   const failedWrite = await freshBridge.storage.set('coins', '999');
   assert.equal(failedWrite.ok, false);
   assert.equal(saveCalls, 1);
-  assert.deepEqual(JSON.parse(cloudBlob), { level: '7', coins: '250' });
+  assert.deepEqual(JSON.parse(cloudBlob), { ...seededCloud, 'og:coins': '250' });
 
   // Failed saveData() must NOT leak unpersisted mutation into the next successful save
   let failSaveOnce = true;
@@ -423,8 +430,15 @@ test('YouTube Playables: lifecycle, ads, cloud storage load-before-save guard, a
   assert.equal(rejectedCoins.ok, false);
   const nextLevel = await bridge.storage.set('level', '8');
   assert.equal(nextLevel.ok, true);
-  assert.deepEqual(JSON.parse(cloudBlob), { level: '8', coins: '250' });
+  assert.deepEqual(JSON.parse(cloudBlob), { ...seededCloud, 'og:level': '8', 'og:coins': '250' });
   ytgame.game.saveData = origSave;
+
+  // clear() must delete only SDK-namespaced keys and keep unrelated host / other-namespace entries
+  const clearRes = await bridge.storage.clear();
+  assert.equal(clearRes.ok, true);
+  assert.deepEqual(JSON.parse(cloudBlob), { externalHostKey: { keep: true }, 'other-ns:score': '42' });
+  assert.equal(await bridge.storage.get('level'), null);
+  assert.equal(await bridge.storage.get('coins'), null);
 
   // YouTube requestRewardedAd must strictly require affirmative `true`
   const ytDenyBridge = createGameBridge({
@@ -895,4 +909,44 @@ test('extractExecutableScriptTags and hasExecutableBridgeScript ignore <script s
   const htmlWithRealAfterString = `${htmlWithStringScript}\n<script src="${cdnUrl}"></script>`;
   assert.equal(hasExecutableBridgeScript(htmlWithRealAfterString, cdnUrl), true);
   assert.equal(extractExecutableScriptTags(htmlWithRealAfterString).length, 2);
+});
+
+test('ui.showModal settles with UI_DISPOSED and removes its scrim when the bridge is disposed', async () => {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>');
+  const doc = dom.window.document as unknown as Document;
+  const scope: Record<string, unknown> = { document: doc, window: dom.window };
+  const bridge = createGameBridge({ globalScope: scope }).use(createUiModule());
+
+  const pendingModal = bridge.ui.showModal({ title: 'Quit?', content: 'Progress will be lost' });
+  assert.equal(doc.querySelectorAll('[data-og-sdk-modal]').length, 1);
+
+  bridge.dispose();
+  assert.deepEqual(await pendingModal, {
+    ok: false,
+    provider: 'web',
+    code: 'UI_DISPOSED',
+    data: { confirmed: false },
+  });
+  assert.equal(doc.querySelectorAll('[data-og-sdk-modal]').length, 0);
+
+  // A disposed bridge must not open a new modal or leave a hanging promise.
+  assert.deepEqual(await bridge.ui.showModal({ title: 'Again' }), {
+    ok: false,
+    provider: 'web',
+    code: 'UI_DISPOSED',
+    data: { confirmed: false },
+  });
+  assert.equal(doc.querySelectorAll('[data-og-sdk-modal]').length, 0);
+  dom.window.close();
+});
+
+test('injectScriptTagsHtml anchors after the real <body> instead of tag text inside an inline script string', () => {
+  const html = '<!doctype html><script>var t = "<head><body>";</script><body></body>';
+  const injected = injectScriptTagsHtml(html, [{ markerAttr: 'data-om-test-bridge', src: './bridge.js' }]);
+  assert.equal(
+    injected,
+    '<!doctype html><script>var t = "<head><body>";</script><body>\n'
+      + '<script data-om-test-bridge="1" src="./bridge.js"></script></body>',
+  );
+  assert.ok(injected.indexOf('data-om-test-bridge') > injected.indexOf('";</script>'));
 });

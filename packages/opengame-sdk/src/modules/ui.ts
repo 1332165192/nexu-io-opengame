@@ -38,6 +38,9 @@ export function createUiModule(): SdkModule<'ui', GameBridgeUi> {
       const provider = ctx.env.host;
       const activeNodes = new Set<{ remove?(): void }>();
       const activeTimers = new Set<ReturnType<typeof setTimeout>>();
+      let disposed = false;
+      /** Resolvers for open DOM modals so `dispose()` can settle their pending promises. */
+      const pendingModalSettle = new Set<() => void>();
 
       function miniHostApi(): Record<string, unknown> | null {
         if (ctx.env.host === 'openpaas' && isObject(host.sud)) return host.sud;
@@ -98,6 +101,8 @@ export function createUiModule(): SdkModule<'ui', GameBridgeUi> {
         },
 
         async showModal(options: ModalOptions): Promise<SdkResult<{ confirmed: boolean }>> {
+          // A disposed bridge must never create dialogs or leave promises hanging.
+          if (disposed) return { ok: false, provider, code: 'UI_DISPOSED', data: { confirmed: false } };
           const title = typeof options?.title === 'string' ? options.title.trim() : '';
           const content = typeof options?.content === 'string' ? options.content.trim() : '';
           if (!title && !content) return { ok: false, provider, code: 'INVALID_ARGUMENT', data: { confirmed: false } };
@@ -130,6 +135,13 @@ export function createUiModule(): SdkModule<'ui', GameBridgeUi> {
             const doc = host.document as unknown as Document;
             if (doc.body) {
               return new Promise((resolve) => {
+                let settled = false;
+                const settle = (res: SdkResult<{ confirmed: boolean }>) => {
+                  if (settled) return;
+                  settled = true;
+                  pendingModalSettle.delete(onDispose);
+                  resolve(res);
+                };
                 const scrim = doc.createElement('div');
                 scrim.setAttribute('role', 'dialog');
                 scrim.setAttribute('aria-modal', 'true');
@@ -154,7 +166,7 @@ export function createUiModule(): SdkModule<'ui', GameBridgeUi> {
                 const done = (confirmed: boolean) => {
                   activeNodes.delete(scrim);
                   try { scrim.remove(); } catch { /* ignore */ }
-                  resolve({ ok: true, provider, data: { confirmed } });
+                  settle({ ok: true, provider, data: { confirmed } });
                 };
                 if (showCancel) {
                   const cancelBtn = doc.createElement('button');
@@ -176,6 +188,12 @@ export function createUiModule(): SdkModule<'ui', GameBridgeUi> {
                 scrim.appendChild(card);
                 doc.body.appendChild(scrim);
                 activeNodes.add(scrim);
+                const onDispose = () => {
+                  activeNodes.delete(scrim);
+                  try { scrim.remove(); } catch { /* ignore */ }
+                  settle({ ok: false, provider, code: 'UI_DISPOSED', data: { confirmed: false } });
+                };
+                pendingModalSettle.add(onDispose);
               });
             }
           }
@@ -187,8 +205,13 @@ export function createUiModule(): SdkModule<'ui', GameBridgeUi> {
       return {
         api,
         dispose() {
+          disposed = true;
           for (const timer of [...activeTimers]) clearTimeout(timer);
           activeTimers.clear();
+          for (const settleModal of [...pendingModalSettle]) {
+            try { settleModal(); } catch { /* ignore */ }
+          }
+          pendingModalSettle.clear();
           for (const node of [...activeNodes]) {
             try { node.remove?.(); } catch { /* ignore */ }
           }
