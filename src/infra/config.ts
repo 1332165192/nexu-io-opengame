@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { prismPublicOrigin } from '../../shared/prism-publication.ts';
 import { RuntimeEnv } from '../../shared/runtime-env.ts';
 import { resolveNodeProductId } from '../../shared/product-identity.ts';
 import {
@@ -164,9 +165,15 @@ export type AppConfig = z.infer<typeof rawConfigSchema>;
  */
 function cloudInput(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const runtime = new RuntimeEnv(env);
+  const product = resolveNodeProductId({ env });
+  const gameEnv = runtime.raw('prismEnv')?.trim();
+  const inheritedEnv = product === 'opengame' && !env.PRISM_CONTENT_ENV && (gameEnv === 'dev' || gameEnv === 'prod')
+    ? gameEnv : undefined;
   return {
     ...env,
-    APP_PRODUCT: resolveNodeProductId({ env }),
+    APP_PRODUCT: product,
+    PRISM_CONTENT_ENV: env.PRISM_CONTENT_ENV || inheritedEnv,
+    PRISM_PUBLIC_ORIGIN: env.PRISM_PUBLIC_ORIGIN?.trim() || (inheritedEnv && prismPublicOrigin(inheritedEnv)),
     APP_PUBLIC_ORIGIN: runtime.raw('publicOrigin'),
     PREVIEW_PUBLIC_ORIGIN: env.PREVIEW_PUBLIC_ORIGIN || env.APP_GAME_PREVIEW_ORIGIN,
     PORT: runtime.raw('port'),

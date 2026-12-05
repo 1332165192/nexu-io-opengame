@@ -114,6 +114,20 @@ function baseDevEnv(overrides: Record<string, string | undefined> = {}): NodeJS.
 }
 
 describe('P1 Infra Config Validation & Safety Latch', () => {
+  it('uses the hosted OpenGame Prism environment for Motion when no separate catalog was selected', () => {
+    const game = { APP_PRODUCT: 'opengame', APP_PRISM_ENV: 'dev' };
+    const motion = (settings: Record<string, string>) => {
+      const config = parseConfig(baseDevEnv(settings));
+      return [config.PRISM_CONTENT_ENV, config.PRISM_PUBLIC_ORIGIN];
+    };
+    assert.deepEqual(motion(game), ['dev', 'https://r.powerformer.net']);
+    assert.deepEqual(motion({ ...game, APP_PRISM_ENV: 'prod' }), ['prod', 'https://r.open-design.ai']);
+    assert.deepEqual(motion({ ...game, PRISM_CONTENT_ENV: 'prod' }), ['prod', undefined]);
+    assert.deepEqual(motion({ ...game, PRISM_PUBLIC_ORIGIN: 'https://cms.example.test' }), ['dev', 'https://cms.example.test']);
+    assert.deepEqual(motion({ ...game, APP_PRODUCT: 'openmotion' }), [undefined, undefined]);
+    assert.deepEqual(motion({ APP_PRODUCT: 'opengame' }), [undefined, undefined]);
+  });
+
   it('parses valid dev config with canonical defaults', () => {
     const config = parseConfig(baseDevEnv());
     assert.equal(config.APP_PUBLIC_ORIGIN, 'http://127.0.0.1:4173');
