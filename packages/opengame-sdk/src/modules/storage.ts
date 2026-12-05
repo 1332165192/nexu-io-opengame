@@ -150,9 +150,22 @@ export function createStorageModule(options: StorageModuleOptions = {}): SdkModu
       }
 
       // YouTube Playables requires loadData() before the first saveData() to prevent overwriting cloud state.
+      // The full cloud document is kept verbatim so unrelated host/other-namespace keys and
+      // non-string values survive every save (only `prefix`-prefixed string keys are mirrored to memory).
       let ytHydrated = false;
       let ytLoadPromise: Promise<void> | null = null;
       let ytSaveChain: Promise<void> = Promise.resolve();
+      const ytCloud = new Map<string, unknown>();
+
+      /** Mirrors `prefix`-prefixed string cloud entries into the in-memory string store. */
+      function mirrorYouTubeCloud(): void {
+        memory.clear();
+        for (const [key, value] of ytCloud.entries()) {
+          if (typeof key === 'string' && key.startsWith(prefix) && typeof value === 'string') {
+            memory.set(key.slice(prefix.length), value);
+          }
+        }
+      }
 
       async function ensureYouTubeHydrated(): Promise<void> {
         if (!ytGame || ytHydrated) return;
@@ -160,14 +173,14 @@ export function createStorageModule(options: StorageModuleOptions = {}): SdkModu
           ytLoadPromise = (async () => {
             try {
               const raw = await ytGame.loadData?.();
+              ytCloud.clear();
               if (typeof raw === 'string' && raw.trim()) {
-                const parsed = JSON.parse(raw) as Record<string, unknown>;
+                const parsed = JSON.parse(raw) as unknown;
                 if (isObject(parsed)) {
-                  for (const [k, v] of Object.entries(parsed)) {
-                    if (typeof v === 'string') memory.set(k, v);
-                  }
+                  for (const [k, v] of Object.entries(parsed)) ytCloud.set(k, v);
                 }
               }
+              mirrorYouTubeCloud();
               ytHydrated = true;
             } catch {
               // Keep ytHydrated false on transient read failure so writes never clobber cloud data.
@@ -194,24 +207,25 @@ export function createStorageModule(options: StorageModuleOptions = {}): SdkModu
         return bytes;
       }
 
-      function persistYouTubeMutation(mutate: (target: Map<string, string>) => void): Promise<SdkResult> {
+      function persistYouTubeMutation(mutate: (target: Map<string, unknown>) => void): Promise<SdkResult> {
         if (!ytGame) return Promise.resolve({ ok: false, provider, code: 'STORAGE_UNAVAILABLE' });
         const task = ytSaveChain.then(async (): Promise<SdkResult> => {
           try {
             // Always hydrate cloud state before mutating a candidate copy so failed saves
             // never leak unpersisted changes into memory or subsequent writes.
             await ensureYouTubeHydrated();
-            const candidate = new Map(memory);
+            const candidate = new Map<string, unknown>(ytCloud);
             mutate(candidate);
-            const obj: Record<string, string> = {};
+            const obj: Record<string, unknown> = {};
             for (const [k, v] of candidate.entries()) obj[k] = v;
             const serialized = JSON.stringify(obj);
             if (utf8ByteLength(serialized) > YOUTUBE_MAX_SAVE_BYTES) {
               return { ok: false, provider, code: 'QUOTA_EXCEEDED', message: 'YouTube Playables saveData exceeds 3 MiB limit' };
             }
             await ytGame.saveData?.(serialized);
-            memory.clear();
-            for (const [k, v] of candidate.entries()) memory.set(k, v);
+            ytCloud.clear();
+            for (const [k, v] of candidate.entries()) ytCloud.set(k, v);
+            mirrorYouTubeCloud();
             return { ok: true, provider };
           } catch (err) {
             return {
@@ -274,7 +288,7 @@ export function createStorageModule(options: StorageModuleOptions = {}): SdkModu
             return { ok: false, provider, code: 'INVALID_ARGUMENT' };
           }
           if (ytGame) {
-            const res = await persistYouTubeMutation((target) => { target.set(clean, value); });
+            const res = await persistYouTubeMutation((target) => { target.set(`${prefix}${clean}`, value); });
             if (res.ok) ctx.emit('storage', 'set', { key: clean, provider });
             return res;
           }
@@ -305,7 +319,7 @@ export function createStorageModule(options: StorageModuleOptions = {}): SdkModu
           const clean = cleanKey(key);
           if (!clean) return { ok: false, provider, code: 'INVALID_ARGUMENT' };
           if (ytGame) {
-            return persistYouTubeMutation((target) => { target.delete(clean); });
+            return persistYouTubeMutation((target) => { target.delete(`${prefix}${clean}`); });
           }
           memory.delete(clean);
           if (miniHost) {
@@ -329,7 +343,13 @@ export function createStorageModule(options: StorageModuleOptions = {}): SdkModu
 
         async clear(): Promise<SdkResult> {
           if (ytGame) {
-            return persistYouTubeMutation((target) => { target.clear(); });
+            // Delete only this SDK's namespaced keys so unrelated host and other-namespace
+            // entries in the YouTube cloud document are never wiped.
+            return persistYouTubeMutation((target) => {
+              for (const key of [...target.keys()]) {
+                if (typeof key === 'string' && key.startsWith(prefix)) target.delete(key);
+              }
+            });
           }
           memory.clear();
           if (miniHost) {

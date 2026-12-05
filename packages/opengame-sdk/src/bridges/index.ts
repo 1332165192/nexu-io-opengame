@@ -4,6 +4,7 @@ export {
   buildStandardSdkModulesSnippet,
   escapeHtmlAttr,
   extractExecutableScriptTags,
+  findFirstExecutableHtmlAnchor,
   hasExecutableBridgeScript,
   injectScriptTagsHtml,
   maskNonExecutableHtml,
