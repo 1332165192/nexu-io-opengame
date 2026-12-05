@@ -647,3 +647,85 @@ test('AD001 ignores third-party <script src> literals inside inline JS strings',
   });
   assert.equal(result.diagnostics.filter((d) => d.code === 'AD001').length, 0);
 });
+
+test('AD002 accepts Boolean() wrappers and promise/await aliases while rejecting unguarded aliases', () => {
+  const guarded = lintGameAds({
+    manifest: TILE_MANIFEST,
+    moduleSources: new Map([
+      ['boolean-wrap.js', `
+        window.OpenDesignGameSDK.lifecycle.ready();
+        window.OpenDesignGameSDK.lifecycle.gameplayStart();
+        async function booleanWrap() {
+          const res = await window.OpenDesignGameSDK.ads.showRewarded('revive');
+          if (Boolean(res.rewarded)) revivePlayer();
+        }
+        async function booleanAlias() {
+          const res = await window.GameBridge.ads.showRewarded('refill_prop');
+          const earned = Boolean(res.rewarded);
+          if (earned) refillProp();
+        }
+        window.OpenDesignGameSDK.lifecycle.gameplayStop();
+      `],
+      ['promise-alias.js', `
+        window.OpenDesignGameSDK.lifecycle.ready();
+        window.OpenDesignGameSDK.lifecycle.gameplayStart();
+        async function awaitAlias() {
+          const pending = window.OpenDesignGameSDK.ads.showRewarded('revive');
+          const res = await pending;
+          if (res.rewarded) revivePlayer();
+        }
+        async function assignedAlias() {
+          let pending;
+          pending = window.OpenGameSDK.ads.showRewarded('refill_prop');
+          let res;
+          res = await pending;
+          if (Boolean(res.rewarded)) refillProp();
+        }
+        async function awaitedMember() {
+          const pending = window.OpenDesignGamePlaygama.ads.showRewarded('revive');
+          if ((await pending).rewarded) revivePlayer();
+        }
+        function thenAlias() {
+          const pending = window.OpenDesignGameSDK.ads.showRewarded('revive');
+          pending.then(function (r) {
+            if (r.rewarded) revivePlayer();
+          });
+        }
+        window.OpenDesignGameSDK.lifecycle.gameplayStop();
+      `],
+    ]),
+  });
+  assert.equal(guarded.diagnostics.filter((d) => d.code === 'AD002').length, 0, JSON.stringify(guarded.diagnostics));
+
+  const unguarded = lintGameAds({
+    manifest: TILE_MANIFEST,
+    moduleSources: new Map([
+      ['boolean-read-only.js', `
+        window.OpenDesignGameSDK.lifecycle.ready();
+        window.OpenDesignGameSDK.lifecycle.gameplayStart();
+        async function booleanReadOnly() {
+          const res = await window.OpenDesignGameSDK.ads.showRewarded('revive');
+          console.log(Boolean(res.rewarded));
+          revivePlayer();
+        }
+        window.OpenDesignGameSDK.lifecycle.gameplayStop();
+      `],
+      ['promise-alias-unguarded.js', `
+        window.OpenDesignGameSDK.lifecycle.ready();
+        window.OpenDesignGameSDK.lifecycle.gameplayStart();
+        async function awaitAliasUnguarded() {
+          const pending = window.GameBridge.ads.showRewarded('revive');
+          const res = await pending;
+          revivePlayer();
+        }
+        function thenAliasUnguarded() {
+          const pending = window.OpenGameSDK.ads.showRewarded('refill_prop');
+          pending.then(function () { refillProp(); });
+        }
+        window.OpenDesignGameSDK.lifecycle.gameplayStop();
+      `],
+    ]),
+  });
+  const unguardedFindings = unguarded.diagnostics.filter((d) => d.code === 'AD002');
+  assert.equal(unguardedFindings.length, 3, JSON.stringify(unguarded.diagnostics));
+});

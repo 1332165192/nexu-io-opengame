@@ -368,3 +368,60 @@ test('Preview MockAdapter provides single-key storage contract and survives inst
     dom.window.close();
   }
 });
+
+test('Preview MockAdapter defaults automated browsers to rewarded while keeping explicit overrides and human interactive previews', async () => {
+  const buildWindow = (url: string, webdriver: boolean) => {
+    const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+      url,
+      runScripts: 'dangerously',
+      beforeParse(window) {
+        Object.defineProperty(window.navigator, 'webdriver', { value: webdriver, configurable: true });
+      },
+    });
+    const win = dom.window as unknown as Record<string, any>;
+    dom.window.eval(extractScriptBody(buildGameAdsMockScript({
+      placements: [{ id: 'revive', kind: 'rewarded', label: 'Revive' }],
+    })));
+    return { dom, win };
+  };
+
+  // 1. Automated browser without ?adsMock= must never wait on an unclickable interactive modal.
+  const automated = buildWindow('http://127.0.0.1/api/games/demo/play/index.html', true);
+  try {
+    assert.equal(automated.win.__OM_ADS_TEST__.getMode(), 'rewarded');
+    assert.equal(automated.dom.window.document.querySelector('[data-om-ads-mock-modal="1"]'), null);
+    const automatedResult = await automated.win.OpenDesignGameSDK.ads.showRewarded('revive');
+    assert.deepEqual(plain(automatedResult), { ok: true, rewarded: true, status: 'rewarded', provider: 'mock' });
+    assert.equal(automated.dom.window.document.querySelector('[data-om-ads-mock-modal="1"]'), null);
+  } finally {
+    automated.dom.window.close();
+  }
+
+  // 2. Explicit ?adsMock=interactive always wins over webdriver detection.
+  const overridden = buildWindow('http://127.0.0.1/api/games/demo/play/index.html?adsMock=interactive', true);
+  try {
+    assert.equal(overridden.win.__OM_ADS_TEST__.getMode(), 'interactive');
+    overridden.win.__OM_ADS_TEST__.setDelayMs(0);
+    const pending = overridden.win.OpenDesignGameSDK.ads.showRewarded('revive');
+    const modal = overridden.dom.window.document.querySelector('[data-om-ads-mock-modal="1"]');
+    assert.ok(modal, 'Explicit ?adsMock=interactive must still mount the interactive modal');
+    (modal.querySelector('[data-om-ads-action="rewarded"]') as HTMLButtonElement).click();
+    assert.equal((await pending).status, 'rewarded');
+  } finally {
+    overridden.dom.window.close();
+  }
+
+  // 3. Human preview keeps the interactive default.
+  const human = buildWindow('http://127.0.0.1/api/games/demo/play/index.html', false);
+  try {
+    assert.equal(human.win.__OM_ADS_TEST__.getMode(), 'interactive');
+    human.win.__OM_ADS_TEST__.setDelayMs(0);
+    const pending = human.win.OpenDesignGameSDK.ads.showRewarded('revive');
+    const modal = human.dom.window.document.querySelector('[data-om-ads-mock-modal="1"]');
+    assert.ok(modal, 'Human preview must keep the interactive modal');
+    (modal.querySelector('[data-om-ads-action="rewarded"]') as HTMLButtonElement).click();
+    assert.equal((await pending).status, 'rewarded');
+  } finally {
+    human.dom.window.close();
+  }
+});
