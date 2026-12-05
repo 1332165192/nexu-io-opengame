@@ -21,7 +21,8 @@
   "tagIds": [
     "platform-wechat",
     "platform-douyin",
-    "genre-simulation"
+    "genre-simulation",
+    "format-3d"
   ],
   "i18n": {
     "zh-CN": {

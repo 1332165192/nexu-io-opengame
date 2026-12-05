@@ -21,7 +21,8 @@
   "tagIds": [
     "platform-wechat",
     "platform-douyin",
-    "genre-racing"
+    "genre-racing",
+    "format-anime"
   ],
   "i18n": {
     "zh-CN": {

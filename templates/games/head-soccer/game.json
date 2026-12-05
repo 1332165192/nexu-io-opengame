@@ -21,7 +21,8 @@
   "tagIds": [
     "platform-wechat",
     "platform-douyin",
-    "genre-arcade"
+    "genre-arcade",
+    "format-anime"
   ],
   "i18n": {
     "zh-CN": {
