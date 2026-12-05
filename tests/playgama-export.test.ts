@@ -2509,4 +2509,34 @@ test('GameProjects.exportChannel enforces PLAYGAMA_MAX_ARCHIVE_MB for Playgama w
     projects.exportChannel(created.game.id, { format: 'taptap' }),
     /exceeds 64 MiB/i,
   );
+
+  // HTTP /api/games/:id/export keeps the 64 MiB cap by default while honoring ?target=playgama for Studio packaging.
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    void gameHttp(req, res, url, workspace, async () => ({})).then(handled => {
+      if (!handled) {
+        res.statusCode = 404;
+        res.end('Not found');
+      }
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+  const bareRes = await fetch(`http://127.0.0.1:${port}/api/games/${encodeURIComponent(created.game.id)}/export`);
+  assert.equal(bareRes.status, 413);
+  assert.match(await bareRes.text(), /exceeds 64 MiB/i);
+
+  const taptapRes = await fetch(`http://127.0.0.1:${port}/api/games/${encodeURIComponent(created.game.id)}/export?format=taptap`);
+  assert.equal(taptapRes.status, 413);
+  assert.match(await taptapRes.text(), /exceeds 64 MiB/i);
+
+  const studioPlaygamaRes = await fetch(`http://127.0.0.1:${port}/api/games/${encodeURIComponent(created.game.id)}/export?target=playgama`);
+  assert.equal(studioPlaygamaRes.status, 200);
+  assert.equal(studioPlaygamaRes.headers.get('content-type'), 'application/zip');
+  const studioZipHead = Buffer.from(await studioPlaygamaRes.arrayBuffer());
+  assert.equal(studioZipHead.readUInt32LE(0), 0x04034b50);
+  assert.ok(studioZipHead.length >= 65 * 1024 * 1024);
 });

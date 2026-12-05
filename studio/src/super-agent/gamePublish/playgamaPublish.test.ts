@@ -10,7 +10,7 @@ import {
   PLAYGAMA_MAX_ARCHIVE_MB,
   hasOrderedPlaygamaBridgeScripts,
 } from '../../../../shared/game-sdk/index.ts';
-import { buildPlatformPackage } from './gamePackage';
+import { buildPlatformPackage, zipStore } from './gamePackage';
 import { ENABLED_PUBLISH_PLATFORMS, GAME_PUBLISH_PLATFORMS, gamePublishPlatform } from './platforms';
 
 function readZipEntries(zip: Uint8Array): Map<string, string> {
@@ -213,5 +213,55 @@ describe('Playgama publishing', () => {
     expect(pkg.checks.find(c => c.label === 'Playgama Bridge SDK')?.tone).toBe('ok');
     const entries = readZipEntries(new Uint8Array(await pkg.blob.arrayBuffer()));
     expect(hasOrderedPlaygamaBridgeScripts(entries.get('index.html') ?? '')).toBe(true);
+  });
+
+  it('requests ?target=playgama so >64 MiB Playgama games avoid the default 64 MiB /export 413 and still fail closed over 300 MiB', async () => {
+    const archive = zipStore([
+      {
+        name: 'index.html',
+        data: '<!DOCTYPE html><html><head><title>Large Playgama</title></head><body><img src="./_shared-assets/hero.png"><script>window.OpenDesignGameSDK.ads.showInterstitial("win");</script></body></html>',
+      },
+      { name: '_shared-assets/hero.png', data: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) },
+    ]);
+    const seenUrls: string[] = [];
+    const fetchLargeOk: typeof fetch = async input => {
+      const url = String(input);
+      seenUrls.push(url);
+      if (url === '/motion-api/games/g-big-pg/export') {
+        return new Response(JSON.stringify({ error: 'Game export exceeds 64 MiB limit' }), {
+          status: 413,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url === '/motion-api/games/g-big-pg/export?target=playgama') {
+        return new Response(archive, { status: 200, headers: { 'content-type': 'application/zip' } });
+      }
+      if (url.endsWith('/files')) return new Response(JSON.stringify({ files: [{ path: 'index.html' }] }));
+      return new Response('', { status: 404 });
+    };
+
+    const pkg = await buildPlatformPackage('g-big-pg', 'playgama', 'large-playgama', fetchLargeOk);
+    expect(seenUrls).toContain('/motion-api/games/g-big-pg/export?target=playgama');
+    expect(seenUrls).not.toContain('/motion-api/games/g-big-pg/export');
+    expect(pkg.limitBytes).toBe(PLAYGAMA_MAX_ARCHIVE_MB * 1024 * 1024);
+    expect(pkg.checks.some(c => c.tone === 'fail')).toBe(false);
+    const entries = readZipEntries(new Uint8Array(await pkg.blob.arrayBuffer()));
+    expect(entries.has('_shared-assets/hero.png')).toBe(true);
+    expect(hasOrderedPlaygamaBridgeScripts(entries.get('index.html') ?? '')).toBe(true);
+
+    // Above 300 MiB, ?target=playgama responds with 413 and must not silently fall back to raw /files.
+    const seenOverLimit: string[] = [];
+    const fetchOverLimit: typeof fetch = async input => {
+      const url = String(input);
+      seenOverLimit.push(url);
+      if (url === '/motion-api/games/g-over-300/export?target=playgama') {
+        return new Response('', { status: 413 });
+      }
+      return new Response('', { status: 404 });
+    };
+    await expect(buildPlatformPackage('g-over-300', 'playgama', 'too-big', fetchOverLimit)).rejects.toThrow(
+      new RegExp(`exceeds ${PLAYGAMA_MAX_ARCHIVE_MB} MiB limit`, 'i'),
+    );
+    expect(seenOverLimit).toEqual(['/motion-api/games/g-over-300/export?target=playgama']);
   });
 });

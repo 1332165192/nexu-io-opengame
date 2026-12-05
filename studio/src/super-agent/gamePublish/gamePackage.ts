@@ -902,11 +902,19 @@ async function listGameOwnedPaths(gameId: string, fetchImpl: typeof fetch): Prom
  * - Returns `null` only when `/export` is genuinely absent (`405`/`501`, non-JSON/empty `404` from
  *   legacy mocks, or `404` `"Unknown game endpoint"`), so legacy mocks can fall back to
  *   `loadGameDirectory` / `loadGameHtml`.
- * - Throws on `413` (>64 MiB), `GAME_NOT_FOUND` / server-side `ENOENT` `404`, and all other non-OK
- *   export responses so packaging never silently falls back to raw files with broken Studio URLs.
+ * - Throws on `413` (>64 MiB, or >`PLAYGAMA_MAX_ARCHIVE_MB` for Playgama), `GAME_NOT_FOUND` / server-side
+ *   `ENOENT` `404`, and all other non-OK export responses so packaging never silently falls back to raw
+ *   files with broken Studio URLs.
  */
-export async function loadGameExport(gameId: string, fetchImpl: typeof fetch = fetch): Promise<LoadedGameDirectory | null> {
-  const res = await fetchImpl(`/motion-api/games/${encodeURIComponent(gameId)}/export`, { cache: 'no-store' });
+export async function loadGameExport(
+  gameId: string,
+  fetchImpl: typeof fetch = fetch,
+  options: { target?: GamePackageTarget } = {},
+): Promise<LoadedGameDirectory | null> {
+  const isPlaygama = options.target === 'playgama';
+  const query = isPlaygama ? '?target=playgama' : '';
+  const limitMb = isPlaygama ? PLAYGAMA_MAX_ARCHIVE_MB : 64;
+  const res = await fetchImpl(`/motion-api/games/${encodeURIComponent(gameId)}/export${query}`, { cache: 'no-store' });
   if (res.status === 405 || res.status === 501) return null;
   if (res.status === 404) {
     const detail = await readErrorMessage(res);
@@ -917,7 +925,7 @@ export async function loadGameExport(gameId: string, fetchImpl: typeof fetch = f
     const detail = await readErrorMessage(res);
     throw new Error(detail
       ? `${detail}. Compress large images, audio, or 3D models first.`
-      : 'Game export exceeds 64 MiB limit. Compress large images, audio, or 3D models first.');
+      : `Game export exceeds ${limitMb} MiB limit. Compress large images, audio, or 3D models first.`);
   }
   if (!res.ok) {
     const detail = await readErrorMessage(res);
@@ -1424,7 +1432,7 @@ export async function buildPlatformPackage(
 ): Promise<GamePackageResult> {
   const folder = target === 'taptap' ? taptapFolderName(slug) : undefined;
   const checkOptions = { ...options, folder };
-  const directory = (await loadGameExport(gameId, fetchImpl)) ?? (await loadGameDirectory(gameId, fetchImpl));
+  const directory = (await loadGameExport(gameId, fetchImpl, { target })) ?? (await loadGameDirectory(gameId, fetchImpl));
   if (directory) {
     let entries: Array<{ name: string; data: Uint8Array | string }> = [];
     let html = directory.html;

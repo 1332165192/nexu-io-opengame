@@ -3577,7 +3577,7 @@ export class GameProjects {
       ...(options.includeMarkdown !== false ? { markdownReport: renderAuditMarkdown(report) } : {}),
     };
   }
-  async exportZip(id: string): Promise<{ filename: string; data: Buffer }> {
+  async exportZip(id: string, options: { maxBytes?: number } = {}): Promise<{ filename: string; data: Buffer }> {
     const offlineServeScript = `import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -3638,7 +3638,8 @@ server.listen(port, '127.0.0.1', () => {
     const offlinePlayReadme = `Play this game locally\n======================\nBrowsers block ES modules and 3D assets when opening index.html directly via file://.\n\n- macOS: double-click Start-Mac.command (or run: node serve.mjs --open)\n- Windows: double-click Start-Windows.bat (or run: node serve.mjs --open)\n- Any OS: run "node serve.mjs" and open the printed http://127.0.0.1 URL.\n`;
     const game = await this.get(id);
     const { dir } = await this.locate(id);
-    const maxExportBytes = 64 * 1024 * 1024;
+    const maxExportBytes = options.maxBytes ?? 64 * 1024 * 1024;
+    const maxExportMb = Math.floor(maxExportBytes / (1024 * 1024));
     let entries: { name: string; data: Buffer }[];
     try {
       const bundle = await buildPublishBundle({
@@ -3652,7 +3653,7 @@ server.listen(port, '127.0.0.1', () => {
       entries = bundle.files.map(item => ({ name: item.file, data: item.data }));
     } catch (error) {
       if (!/Entry HTML file "index\.html" does not exist/i.test((error as Error).message)) {
-        if (/exceeds .* MiB limit/i.test((error as Error).message)) throw new GameError('Game export exceeds 64 MiB limit', 413);
+        if (/exceeds .* MiB(?: raw)? limit/i.test((error as Error).message)) throw new GameError(`Game export exceeds ${maxExportMb} MiB limit`, 413);
         throw error;
       }
       const files = await inventory(dir);
@@ -3663,7 +3664,7 @@ server.listen(port, '127.0.0.1', () => {
         if (isPublishRecord(item.path)) continue;
         if (item.path.toLowerCase() === 'game.json' || nonPlayableAuxiliaryPath.test(item.path.toLowerCase())) continue;
         total += item.bytes;
-        if (total > maxExportBytes) throw new GameError('Game export exceeds 64 MiB limit', 413);
+        if (total > maxExportBytes) throw new GameError(`Game export exceeds ${maxExportMb} MiB limit`, 413);
         entries.push({ name: item.path, data: await readFile(await safeFile(dir, item.path)) });
       }
     }
@@ -3726,7 +3727,17 @@ server.listen(port, '127.0.0.1', () => {
         });
         staged = bundle.files.map(item => ({ path: item.file, data: item.data }));
       } catch (error) {
-        if (!/Entry HTML file "index\.html" does not exist/i.test((error as Error).message)) throw error;
+        if (!/Entry HTML file "index\.html" does not exist/i.test((error as Error).message)) {
+          if (/exceeds .* MiB(?: raw)? limit/i.test((error as Error).message)) {
+            throw new GameError(
+              `Game export exceeds ${Math.floor(stagingMaxBytes / (1024 * 1024))} MiB limit`,
+              413,
+              'GAME_EXPORT_TOO_LARGE',
+              false,
+            );
+          }
+          throw error;
+        }
         const files = await inventory(dir);
         staged = [];
         let stagedBytes = 0;
@@ -5606,7 +5617,9 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         res.end(exported.data);
         return true;
       }
-      const archive = await service.exportZip(id);
+      const target = url.searchParams.get('target');
+      const maxExportBytes = target === 'playgama' ? PLAYGAMA_MAX_ARCHIVE_MB * 1024 * 1024 : 64 * 1024 * 1024;
+      const archive = await service.exportZip(id, { maxBytes: maxExportBytes });
       res.writeHead(200, {
         'Content-Type': 'application/zip',
         'Content-Length': archive.data.length,
