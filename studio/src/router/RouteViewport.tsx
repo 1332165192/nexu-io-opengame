@@ -99,7 +99,7 @@ export type RouteViewportProps = {
   openModelFromPage: (id: string) => void;
   openModelHub: (id: string) => void;
   openScenarioHub: (fromPage?: boolean) => void;
-  openScenario: (scenario: ScenarioId, runId?: string, fromPage?: boolean) => void;
+  openScenario: (scenario: ScenarioId, runId?: string, fromPage?: boolean, entry?: WorkspacePage['scenarioEntry']) => void;
   openMotionEditor: (selection: 'first' | 'last') => Promise<void>;
   openMotionProject: (id: string) => Promise<boolean>;
   returnToExplore: () => void;
@@ -211,6 +211,7 @@ export function RouteViewport({
   const gameStudioActive = gameStudioEnabled && page.specialty?.id === 'game' && !skillsOpen && !settings && !templatesPage;
   const adsStudioActive = workflowsEnabled && page.specialty?.id === 'ads' && !skillsOpen && !settings && !templatesPage;
   const unifiedSuperAgentActive = superAgentActive || gameStudioActive;
+  const designWorkflowEntry = page.scenarioEntry === 'design';
   const mcpPage = externalAgentSetup && settings === 'mcp' && (
     <LazyMcpConnectionPage
       entry={connectionEntry}
@@ -303,11 +304,12 @@ export function RouteViewport({
       )}
 
       {workflowsEnabled && page.scenario && !templatesPage && !settings && (
-        <div className="om-assets-host om-scenario-host om-route-surface" style={{ padding: 0 }}>
+        <div className={`om-assets-host om-scenario-host${designWorkflowEntry ? '' : ' om-route-surface'}`} style={{ padding: 0 }}>
           <RouteSurface>
             <LazyScenarioWorkspace
-              key={page.scenario}
+              key={designWorkflowEntry ? `${page.scenario}:design` : page.scenario}
               scenarioId={page.scenario}
+              designEntry={designWorkflowEntry}
               runId={page.scenarioRun}
               stepId={page.scenarioStep}
               mode={page.scenarioMode}
@@ -332,7 +334,8 @@ export function RouteViewport({
                       page.scenario
                         ? (() => {
                             const meta = findScenarioRouting(page.scenario);
-                            return meta ? (isZh ? meta.studioZhTitle : meta.studioTitle) : 'OpenAds';
+                            if (!meta) return 'OpenAds';
+                            return designWorkflowEntry ? t(meta.title) : (isZh ? meta.studioZhTitle : meta.studioTitle);
                           })()
                         : 'OpenAds'
                     }
@@ -544,7 +547,7 @@ export function RouteViewport({
                 }
                 onExplore={returnToExplore}
                 onOpenMcp={() => openMcp(undefined, undefined, true)}
-                onStartScenario={workflowsEnabled ? () => openScenario('design-full-chain', undefined, true) : undefined}
+                onStartScenario={workflowsEnabled ? () => openScenario('design-full-chain', undefined, true, 'design') : undefined}
               />
             )}
           </RouteSurface>
