@@ -115,6 +115,8 @@ export const workflowRegistry = {
       craft: 'skills/openmotion-game/references/game-feel-craft.md',
       lookup: 'skills/openmotion-game/references/game-lookup.md',
       sourcing: 'skills/openmotion-game/references/game-model-sourcing.md',
+      generation: 'skills/openmotion-game/references/game-local-generation.md',
+      parts: 'skills/openmotion-game/references/game-local-parts.md',
       genres: 'skills/openmotion-game/references/game-genres.md',
       minigame: 'skills/openmotion-game/references/game-portrait-minigame.md',
       playable: 'skills/openmotion-game/references/game-playable-ad.md',
