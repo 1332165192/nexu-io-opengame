@@ -31,6 +31,7 @@ import {
   reconcileDriftedBlobRefCounts,
 } from '../../src/db/cas.ts';
 import type { Database } from '../../src/db/client.ts';
+import { prismPublicOrigin } from '../../shared/prism-publication.ts';
 import { parseConfig } from '../../src/infra/config.ts';
 import { createLogger, redactString, redactValue } from '../../src/infra/logger.ts';
 import {
@@ -120,8 +121,8 @@ describe('P1 Infra Config Validation & Safety Latch', () => {
       const config = parseConfig(baseDevEnv(settings));
       return [config.PRISM_CONTENT_ENV, config.PRISM_PUBLIC_ORIGIN];
     };
-    assert.deepEqual(motion(game), ['dev', 'https://r.powerformer.net']);
-    assert.deepEqual(motion({ ...game, APP_PRISM_ENV: 'prod' }), ['prod', 'https://r.open-design.ai']);
+    assert.deepEqual(motion(game), ['dev', prismPublicOrigin('dev')]);
+    assert.deepEqual(motion({ ...game, APP_PRISM_ENV: 'prod' }), ['prod', prismPublicOrigin('prod')]);
     assert.deepEqual(motion({ ...game, PRISM_CONTENT_ENV: 'prod' }), ['prod', undefined]);
     assert.deepEqual(motion({ ...game, PRISM_PUBLIC_ORIGIN: 'https://cms.example.test' }), ['dev', 'https://cms.example.test']);
     assert.deepEqual(motion({ ...game, APP_PRODUCT: 'openmotion' }), [undefined, undefined]);
