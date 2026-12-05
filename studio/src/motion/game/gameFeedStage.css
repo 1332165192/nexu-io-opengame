@@ -285,8 +285,10 @@
 }
 
 .om-gf-poster-progress-bar[data-determinate="true"] {
+  width: 100%;
   animation: none;
-  transition: width 220ms var(--motion-ease-out);
+  transform-origin: left center;
+  transition: transform 220ms var(--motion-ease-out);
 }
 
 .om-gf-poster-fallback {
@@ -377,10 +379,12 @@
 }
 
 .om-gf-loading-fill {
+  width: 100%;
   height: 100%;
   border-radius: var(--motion-radius-full);
   background: var(--motion-accent);
-  transition: width 220ms var(--motion-ease-out);
+  transform-origin: left center;
+  transition: transform 220ms var(--motion-ease-out);
 }
 
 .om-gf-loading-meta {
@@ -719,32 +723,17 @@
   pointer-events: none;
 }
 
-.om-gf-action-btn[data-variant="next"] {
+.om-gf-action-btn[data-variant="remix"] {
   width: 42px;
   height: 42px;
   min-height: 42px;
-  background: var(--motion-accent);
-  color: var(--motion-on-action);
+  background: var(--motion-brand);
+  color: var(--motion-on-brand);
   box-shadow: var(--motion-shadow-sm);
 }
 
-.om-gf-action-btn[data-variant="next"]:hover {
-  background: var(--motion-accent-hover);
-}
-
-:root[data-motion-studio]:not([data-theme="paper"]) .om-gf-action-btn[data-variant="next"],
-[data-theme="dark"] .om-gf-action-btn[data-variant="next"],
-.dark .om-gf-action-btn[data-variant="next"] {
-  color: var(--motion-on-brand);
-}
-
-.om-gf-action-btn[data-variant="remix"] {
-  background: var(--motion-accent-soft);
-  color: var(--motion-accent);
-}
-
 .om-gf-action-btn[data-variant="remix"]:hover {
-  background: color-mix(in srgb, var(--motion-accent) 18%, var(--motion-panel));
+  background: color-mix(in srgb, var(--motion-brand) 82%, var(--motion-panel));
 }
 
 .om-gf-action-btn[data-liked="true"] {
@@ -769,11 +758,6 @@
   white-space: nowrap;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
-}
-
-.om-gf-rail-label[data-accent="true"] {
-  color: var(--motion-strong);
-  font-weight: var(--motion-weight-semibold);
 }
 
 .om-gf-rail-label[data-liked="true"] {
@@ -809,7 +793,7 @@
 }
 
 .om-gf-action-btn[data-variant="remix"][data-nudging="true"] {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--motion-accent) 32%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--motion-brand) 32%, transparent);
 }
 
 .om-gf-action-btn[data-nudging="true"] .om-gf-like-icon {
@@ -1668,7 +1652,7 @@
     min-height: 36px;
   }
 
-  .om-gf-action-btn[data-variant="next"] {
+  .om-gf-action-btn[data-variant="remix"] {
     width: 40px;
     height: 40px;
     min-height: 40px;
@@ -1761,15 +1745,6 @@
     min-height: 36px;
   }
 
-  .om-gf-action-btn[data-variant="next"] {
-    width: auto;
-    min-width: 78px;
-    height: 36px;
-    min-height: 36px;
-    padding: 0 12px;
-    gap: 5px;
-  }
-
   .om-gf-action-btn[data-variant="like"],
   .om-gf-action-btn[data-variant="remix"] {
     width: auto;
@@ -1825,6 +1800,19 @@
   }
 }
 
+/* Keep the extra game navigation action within the narrow dock. */
+@container om-game-feed (max-width: 439px) {
+  .om-gf-rail:has([data-action="surprise"]) .om-gf-action-btn:is([data-variant="like"], [data-variant="remix"]) {
+    width: 36px;
+    min-width: 36px;
+    padding: 0;
+  }
+
+  .om-gf-rail:has([data-action="surprise"]) .om-gf-dock-inline-label {
+    display: none;
+  }
+}
+
 /* Ultra-narrow screens (< 380px): collapse dock pill captions cleanly */
 @container om-game-feed (max-width: 379px) {
   .om-gf-rail {
@@ -1837,7 +1825,6 @@
     gap: 6px;
   }
 
-  .om-gf-action-btn[data-variant="next"],
   .om-gf-action-btn[data-variant="like"],
   .om-gf-action-btn[data-variant="remix"] {
     width: 36px;
@@ -1898,7 +1885,6 @@
   }
 
   .om-gf-action-btn.om-gf-action-btn,
-  .om-gf-action-btn[data-variant="next"],
   .om-gf-action-btn[data-variant="like"],
   .om-gf-action-btn[data-variant="remix"] {
     width: 34px;

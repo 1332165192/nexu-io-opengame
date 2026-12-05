@@ -18,6 +18,7 @@ import { assetHttp } from './gateway/asset-http.ts';
 import { gameCommunityHttp, isCommunityFeedUnavailable, loadCommunityFeed } from './gateway/game-community.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
+import { loadGameRemixPreload } from './gateway/game-remix-preload.ts';
 import { buildChannelExportPackage, type ChannelExportOptions, type ChannelExportPackage, type GameChannelExportFormat } from './gateway/playable-exporter.ts';
 import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
 import { WorkspaceStore } from './workspace.ts';
@@ -31,7 +32,8 @@ import { lfsPointer } from './shared/repository-template-catalog.ts';
 import { zip } from './scripts/zip.mjs';
 import { auditOriginalRemake, renderAuditMarkdown } from './scripts/audit-original-remake.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
-import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, hasOriginalRemakeIntent, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameComplianceAuditSummary, type GameCreated, type GameEditableKind, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, hasOriginalRemakeIntent, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameComplianceAuditSummary, type GameCreated, type GameEditableKind, type GameGenre, type GameHandoff, type GameRemixAssetOverride, type GameRemixOptions, type GameRemixState, type GameRemixStateInput, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { injectGameRemixStateHtml, normalizePersistedRemixState } from './shared/game-remix-inject.ts';
 import { sanitizeExternalMcpOrigin, type ExternalMcpOrigin } from './shared/external-mcp-origin.ts';
 import { isGameCatalogListId, normalizePlaytestActions, normalizePlaytestScripts, PLAYTEST_VALID_ACTION_EXAMPLE } from './shared/game-tools.ts';
 import { isGameTuningFilePath } from './shared/game-tuning.ts';
@@ -1137,6 +1139,192 @@ function briefInput(raw: any): GameBrief {
   const style: GameStyle | null = raw.style ?? inferStyleFromPrompt(prompt);
   return { playableAd, prompt, multiplayer: raw.multiplayer, genre: raw.genre ?? null, style, setting: raw.setting ?? null, orientation: raw.orientation ?? 'landscape' };
 }
+const REMIX_ASSETS_DIR = 'remix-assets';
+const MAX_REMIX_IMAGE_BYTES = 4 * 1024 * 1024;
+const REMIX_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i;
+const REMIX_SAFE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const REMIX_SAFE_KEY = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+const REMIX_SAFE_REL = /^[A-Za-z0-9][A-Za-z0-9_./-]*$/;
+
+function parseRemixParamsInput(raw: unknown): Record<string, number> | undefined {
+  if (raw == null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new GameError('Invalid params');
+  const out: Record<string, number> = {};
+  let count = 0;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= 64) break;
+    if (!REMIX_SAFE_KEY.test(key)) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw new GameError(`Invalid param "${key}"`);
+    out[key] = value;
+    count += 1;
+  }
+  return out;
+}
+
+function parseRemixAssetsInput(raw: unknown): Record<string, GameRemixAssetOverride> | undefined {
+  if (raw == null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new GameError('Invalid assets');
+  const out: Record<string, GameRemixAssetOverride> = {};
+  let count = 0;
+  for (const [name, entry] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= 32) break;
+    if (!REMIX_SAFE_KEY.test(name)) continue;
+    if (typeof entry === 'string') {
+      const trimmed = entry.trim();
+      if (!trimmed) continue;
+      out[name] = { src: trimmed };
+      count += 1;
+    } else if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const obj = entry as Record<string, unknown>;
+      if (typeof obj.src !== 'string' || !obj.src.trim()) continue;
+      const fit = obj.fit === 'cover' || obj.fit === 'contain' ? obj.fit : undefined;
+      out[name] = fit ? { src: obj.src.trim(), fit } : { src: obj.src.trim() };
+      count += 1;
+    } else {
+      throw new GameError(`Invalid asset "${name}"`);
+    }
+  }
+  return out;
+}
+
+function remixStateInput(raw: unknown): GameRemixStateInput {
+  if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new GameError('Invalid remix state');
+  }
+  const obj = raw as Record<string, unknown>;
+  let skinId: string | undefined;
+  if (obj.skinId != null) {
+    if (typeof obj.skinId !== 'string' || !REMIX_SAFE_ID.test(obj.skinId.trim())) {
+      throw new GameError('Invalid skinId');
+    }
+    skinId = obj.skinId.trim();
+  }
+  const params = parseRemixParamsInput(obj.params);
+  let hero: string | null | undefined;
+  if (obj.hero === null) hero = null;
+  else if (obj.hero !== undefined) {
+    if (typeof obj.hero !== 'string') throw new GameError('Invalid hero');
+    hero = obj.hero.trim() || null;
+  }
+  let heroAsset: string | null | undefined;
+  if (obj.heroAsset === null) heroAsset = null;
+  else if (obj.heroAsset !== undefined) {
+    if (typeof obj.heroAsset !== 'string' || (obj.heroAsset.trim() && !REMIX_SAFE_KEY.test(obj.heroAsset.trim()))) {
+      throw new GameError('Invalid heroAsset');
+    }
+    heroAsset = obj.heroAsset.trim() || null;
+  }
+  const assets = obj.assets === null ? null : parseRemixAssetsInput(obj.assets);
+  if (obj.agentHero != null && typeof obj.agentHero !== 'boolean') {
+    throw new GameError('Invalid agentHero');
+  }
+  return {
+    ...(skinId !== undefined ? { skinId } : {}),
+    ...(params !== undefined ? { params } : {}),
+    ...(hero !== undefined ? { hero } : {}),
+    ...(heroAsset !== undefined ? { heroAsset } : {}),
+    ...(assets !== undefined ? { assets } : {}),
+    ...(obj.agentHero === true ? { agentHero: true } : {}),
+  };
+}
+
+async function materializeRemixAsset(
+  targetDir: string,
+  rawSrc: string,
+  prefix: string,
+  keptFiles: Set<string>,
+): Promise<string | undefined> {
+  const trimmed = rawSrc.trim();
+  if (!trimmed) return undefined;
+  const dataMatch = REMIX_DATA_URL_RE.exec(trimmed);
+  if (dataMatch) {
+    const subtype = dataMatch[1].toLowerCase();
+    const ext = subtype === 'jpeg' ? 'jpg' : subtype;
+    const bytes = Buffer.from(dataMatch[2].replace(/\s+/g, ''), 'base64');
+    if (bytes.length === 0) return undefined;
+    if (bytes.length > MAX_REMIX_IMAGE_BYTES) {
+      throw new GameError('Remix image exceeds 4 MiB limit');
+    }
+    const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+    const relPath = `${REMIX_ASSETS_DIR}/${prefix}-${digest}.${ext}`;
+    const absPath = await safeFile(targetDir, relPath, true);
+    await mkdir(path.dirname(absPath), { recursive: true });
+    const existing = await lstat(absPath).catch(() => null);
+    if (!existing?.isFile() || existing.size !== bytes.length) {
+      await writeFile(absPath, bytes);
+    }
+    keptFiles.add(relPath);
+    return relPath;
+  }
+  if (REMIX_SAFE_REL.test(trimmed) && !trimmed.includes('..') && trimmed.length <= 240) {
+    let normalizedRel: string;
+    try {
+      normalizedRel = cleanGamePath(trimmed);
+    } catch {
+      return undefined;
+    }
+    const absPath = await safeFile(targetDir, normalizedRel).catch(() => null);
+    const info = absPath ? await lstat(absPath).catch(() => null) : null;
+    if (info?.isFile()) {
+      if (normalizedRel.startsWith(`${REMIX_ASSETS_DIR}/`)) keptFiles.add(normalizedRel);
+      return normalizedRel;
+    }
+  }
+  return undefined;
+}
+
+async function persistRemixStateFiles(
+  targetDir: string,
+  input: GameRemixStateInput,
+): Promise<GameRemixState | undefined> {
+  const keptFiles = new Set<string>();
+  const heroAsset = typeof input.heroAsset === 'string' && REMIX_SAFE_KEY.test(input.heroAsset)
+    ? input.heroAsset
+    : undefined;
+  const hero = heroAsset && typeof input.hero === 'string'
+    ? await materializeRemixAsset(targetDir, input.hero, 'hero', keptFiles)
+    : undefined;
+
+  let assets: Record<string, GameRemixAssetOverride> | undefined;
+  if (input.assets && Object.keys(input.assets).length > 0) {
+    const resolved: Record<string, GameRemixAssetOverride> = {};
+    for (const [name, entry] of Object.entries(input.assets)) {
+      if (!REMIX_SAFE_KEY.test(name)) continue;
+      const src = await materializeRemixAsset(targetDir, entry.src, `theme-${name}`, keptFiles);
+      if (!src) continue;
+      resolved[name] = entry.fit ? { src, fit: entry.fit } : { src };
+    }
+    if (Object.keys(resolved).length > 0) assets = resolved;
+  }
+
+  // Prune stale remix-assets files no longer referenced by the current selection.
+  const remixDir = path.join(targetDir, REMIX_ASSETS_DIR);
+  const remixDirInfo = await lstat(remixDir).catch(() => null);
+  if (remixDirInfo && !remixDirInfo.isSymbolicLink() && remixDirInfo.isDirectory()) {
+    const remixEntries = await readdir(remixDir, { withFileTypes: true }).catch(() => null);
+    if (remixEntries) {
+      for (const entry of remixEntries) {
+        const relPath = `${REMIX_ASSETS_DIR}/${entry.name}`;
+        if (!keptFiles.has(relPath)) {
+          await rm(path.join(remixDir, entry.name), { recursive: true, force: true }).catch(() => {});
+        }
+      }
+      if (keptFiles.size === 0) {
+        await rm(remixDir, { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  }
+
+  const normalized = normalizePersistedRemixState({
+    skinId: input.skinId ?? 'original',
+    params: input.params ?? {},
+    ...(hero && heroAsset ? { hero, heroAsset } : heroAsset && assets ? { heroAsset } : {}),
+    ...(assets ? { assets } : {}),
+    ...(input.agentHero ? { agentHero: true } : {}),
+  });
+  return normalized ?? undefined;
+}
+
 function remixOverridesInput(raw: any): GameRemixOptions {
   if (raw == null) return {};
   if (typeof raw !== 'object' || Array.isArray(raw)) throw new GameError('Invalid remix options');
@@ -1146,6 +1334,23 @@ function remixOverridesInput(raw: any): GameRemixOptions {
   if (raw.orientation != null && raw.orientation !== 'landscape' && raw.orientation !== 'portrait') throw new GameError('Invalid orientation');
   if (raw.ready != null && typeof raw.ready !== 'boolean') throw new GameError('Invalid ready');
   if (raw.cleanScaffold != null && typeof raw.cleanScaffold !== 'boolean') throw new GameError('Invalid cleanScaffold');
+  let skinId: string | undefined;
+  if (raw.skinId != null) {
+    if (typeof raw.skinId !== 'string' || !REMIX_SAFE_ID.test(raw.skinId.trim())) throw new GameError('Invalid skinId');
+    skinId = raw.skinId.trim();
+  }
+  const params = parseRemixParamsInput(raw.params);
+  let hero: string | undefined;
+  if (raw.hero != null) {
+    if (typeof raw.hero !== 'string') throw new GameError('Invalid hero');
+    hero = raw.hero.trim() || undefined;
+  }
+  let heroAsset: string | undefined;
+  if (raw.heroAsset != null) {
+    if (typeof raw.heroAsset !== 'string' || (raw.heroAsset.trim() && !REMIX_SAFE_KEY.test(raw.heroAsset.trim()))) throw new GameError('Invalid heroAsset');
+    heroAsset = raw.heroAsset.trim() || undefined;
+  }
+  const assets = parseRemixAssetsInput(raw.assets);
   return {
     ...(raw.genre != null ? { genre: raw.genre } : {}),
     ...(raw.style != null ? { style: raw.style } : {}),
@@ -1153,6 +1358,11 @@ function remixOverridesInput(raw: any): GameRemixOptions {
     ...(raw.orientation != null ? { orientation: raw.orientation } : {}),
     ...(raw.ready === true ? { ready: true } : {}),
     ...(raw.cleanScaffold === true ? { cleanScaffold: true } : {}),
+    ...(skinId !== undefined ? { skinId } : {}),
+    ...(params !== undefined ? { params } : {}),
+    ...(hero !== undefined ? { hero } : {}),
+    ...(heroAsset !== undefined ? { heroAsset } : {}),
+    ...(assets !== undefined ? { assets } : {}),
   };
 }
 function assertSinglePlayerAuthoring(multiplayer: boolean) {
@@ -1186,9 +1396,9 @@ function templateOverrideSummary(
 /** Edit steps for a playable template copy: minimal in-place edits for source templates, clean replaceAll rebuild for compiled bundles. */
 export function remixCopyEditSteps(gameId: string, editableKind: GameEditableKind = 'source'): string {
   if (editableKind === 'compiled-bundle') {
-    return `This copy currently holds a pre-compiled engine bundle (editableKind="compiled-bundle") that cannot be safely patched in place for custom mechanics, theme, art, or aspect-ratio overhauls. Do NOT patch minified bundle files: read openmotion://workflow/game/start, call openmotion_game_set_status(id="${gameId}", status="building"), and replace the compiled bundle cleanly from scratch with openmotion_game_write_files(id="${gameId}", replaceAll=true, files=[...]) so all stale compiled bundle files are removed cleanly while preserving game.json and existing cover. Verify with openmotion_game_validate and openmotion_game_playtest (plus openmotion_game_simulate only when hasLogicModule=true), recapture the cover with openmotion_game_capture_cover, and update metadata with openmotion_game_update_meta.`;
+    return `This copy currently holds a pre-compiled engine bundle (editableKind="compiled-bundle") that cannot be safely patched in place for custom mechanics, theme, art, or aspect-ratio overhauls. Do NOT patch minified bundle files: read opendesign://workflow/game/start, call opendesign_project_write(action="set_status", studio="game", projectId="${gameId}", status="building"), and replace the compiled bundle cleanly from scratch with opendesign_file_write(action="write", studio="game", projectId="${gameId}", files=[...], params={replaceAll:true}) so all stale compiled bundle files are removed cleanly while preserving game.json and existing cover. Verify with opendesign_verify(studio="game", projectId="${gameId}", verifier="validate") and verifier="playtest" (plus verifier="simulate" only when hasLogicModule=true), recapture the cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${gameId}"), and update metadata with opendesign_project_write(action="update_meta", studio="game", projectId="${gameId}").`;
   }
-  return `The copy is already playable and open for the user, so keep it playable while you work: do NOT set its status to "building" and do NOT rewrite the game from scratch. Inspect only what the request touches with openmotion_game_get(id="${gameId}") and openmotion_game_read_file(id="${gameId}", path=...), then make the smallest in-place edits with openmotion_game_write_files. Read openmotion://workflow/game/start (or a specific section) only when the change needs new mechanics, newly generated media, or a structure you cannot follow from the files. Verify once: openmotion_game_validate, then a single openmotion_game_playtest (plus openmotion_game_simulate only when logic.js changed and the game has a deterministic logic.js module, i.e. hasLogicModule=true). Recapture the cover with openmotion_game_capture_cover only when the change alters what the cover shows, and call openmotion_game_update_meta only when the title or controls changed.`;
+  return `The copy is already playable and open for the user, so keep it playable while you work: do NOT set its status to "building" and do NOT rewrite the game from scratch. Inspect only what the request touches with opendesign_project_read(action="get", studio="game", projectId="${gameId}") and opendesign_file_read(studio="game", projectId="${gameId}", path=...), then make the smallest in-place edits with opendesign_file_write(action="write", studio="game", projectId="${gameId}", files=[...]). Read opendesign://workflow/game/start (or a specific section) only when the change needs new mechanics, newly generated media, or a structure you cannot follow from the files. Verify once: opendesign_verify(studio="game", projectId="${gameId}", verifier="validate"), then a single opendesign_verify(studio="game", projectId="${gameId}", verifier="playtest") (plus verifier="simulate" only when logic.js changed and the game has a deterministic logic.js module, i.e. hasLogicModule=true). Recapture the cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${gameId}") only when the change alters what the cover shows, and call opendesign_project_write(action="update_meta", studio="game", projectId="${gameId}") only when the title or controls changed.`;
 }
 function instruction(game: GameCard, brief: GameBrief, remix = false, templateContext?: TemplateInstructionContext) {
   const summary = [brief.style && `${brief.style} style`, brief.genre && gameGenreLabels[brief.genre].toLowerCase(), brief.setting && `${brief.setting} setting`].filter(Boolean).join(', ');
@@ -1202,16 +1412,16 @@ function instruction(game: GameCard, brief: GameBrief, remix = false, templateCo
     return [
       `This workspace game ${game.id} is a remix game copied from a complete, playable built-in template (code, assets, cover, controls, and metadata are already in place). Brief: ${summary ? summary + '. ' : ''}${prompt}${overrideLine}`,
       `First, infer from the user's message in this turn, any parameter overrides, and any attached resources whether the user asks for commercial release / original remake / IP cleanup, OR any custom modifications to this game (gameplay, mechanics, rules, theme, visuals/art, audio, language/UI copy, difficulty, layout/orientation, genre/style/setting, or new features).`,
-      `- If commercial release, WeChat Mini Game / store publication, software copyright filing (软著), copyright/IP risk avoidance, de-templating, or original remake intent is expressed on this template copy (e.g. 商用 / 一键翻新 / 发布到微信小游戏 / 软著 / 去侵权 / 去 Cocos / 去模板化 / 原创重制 / commercial release / clean-room original remake): DO NOT use the zero-rebuild fast path and DO NOT edit copied template files in place. Read openmotion://workflow/game/remake, create a detached clean project via openmotion_game_create, follow the 5-stage Clean-Room Original Remake workflow, and verify via openmotion_game_compliance_audit (writing provenance.json and COMMERCIAL_AUDIT.md via openmotion_game_write_files). Always note that automated checks are technical pre-submission aids, not legal advice.`,
-      `- If NO custom modifications are requested (e.g. empty message, unchanged game description, or generic requests like "build/make/remix this game" as-is, with no parameter overrides and no custom assets to integrate): deliver immediately with zero rebuild. Do NOT read openmotion://workflow/game/start or skill docs, do NOT edit files (openmotion_game_write_files), and do NOT run openmotion_game_validate, openmotion_game_playtest, openmotion_game_simulate, or openmotion_game_capture_cover. Call openmotion_game_set_status(id="${game.id}", status="ready") and openmotion_present_artifact(kind="game-project", projectId="${game.id}") silently right away without a pre-tool "opening preview" filler message (only call openmotion_game_get(id="${game.id}") first if you still need the game's controls or details to describe it).`,
-      `- If custom modifications ARE requested: ${remixCopyEditSteps(game.id, templateContext.editableKind ?? game.editableKind ?? 'source')} Build a single-player game. ${assetInstructions} Then set ready (and call openmotion_game_publish only when the user explicitly asks to publish), and present via openmotion_present_artifact(kind="game-project", projectId="${game.id}"). Never operate the user's visible browser or desktop.`,
+      `- If commercial release, WeChat Mini Game / store publication, software copyright filing (软著), copyright/IP risk avoidance, de-templating, or original remake intent is expressed on this template copy (e.g. 商用 / 一键翻新 / 发布到微信小游戏 / 软著 / 去侵权 / 去 Cocos / 去模板化 / 原创重制 / commercial release / clean-room original remake): DO NOT use the zero-rebuild fast path and DO NOT edit copied template files in place. Read opendesign://workflow/game/remake, create a detached clean project via opendesign_project_write(action="create", studio="game"), follow the 5-stage Clean-Room Original Remake workflow, and verify via opendesign_verify(studio="game", verifier="compliance") (writing provenance.json and COMMERCIAL_AUDIT.md via opendesign_file_write(action="write", studio="game")). Always note that automated checks are technical pre-submission aids, not legal advice.`,
+      `- If NO custom modifications are requested (e.g. empty message, unchanged game description, or generic requests like "build/make/remix this game" as-is, with no parameter overrides and no custom assets to integrate): deliver immediately with zero rebuild. Do NOT read opendesign://workflow/game/start or skill docs, do NOT edit files (opendesign_file_write), and do NOT run opendesign_verify or opendesign_studio_action(action="capture_cover"). Call opendesign_project_write(action="set_status", studio="game", projectId="${game.id}", status="ready") and opendesign_present(target="artifact", studio="game", projectId="${game.id}") silently right away without a pre-tool "opening preview" filler message (only call opendesign_project_read(action="get", studio="game", projectId="${game.id}") first if you still need the game's controls or details to describe it).`,
+      `- If custom modifications ARE requested: ${remixCopyEditSteps(game.id, templateContext.editableKind ?? game.editableKind ?? 'source')} Build a single-player game. ${assetInstructions} Then set ready (and call opendesign_publish(target="local_market", action="publish", studio="game", projectId="${game.id}") only when the user explicitly asks to publish), and present via opendesign_present(target="artifact", studio="game", projectId="${game.id}"). Never operate the user's visible browser or desktop.`,
       `- User-facing voice (applies to BOTH paths above): whether delivered as-is or customized in place, always open your final reply in the user's language as the builder who just coded and finished this game for them (e.g. "《<title>》已为你制作完成……" / "I've built <title> for you — ..."), summarize the gameplay highlights, any customized features, and real controls, invite them to play, and offer follow-up tweaks. Never open with passive "opened the preview" / "updated the existing game" wording, never mention templates, copying source files, reusing existing project files, internal skills/tools, or skipping build/test steps, and never fabricate checks you did not run.`,
     ].join('\n');
   }
   const remakeDirective = remix && hasOriginalRemakeIntent(brief.prompt, { isTemplateContext: true })
-    ? '\nClean-Room Original Remake intent detected on remix: ALSO read openmotion://workflow/game/remake, run openmotion_game_compliance_audit(id, triage=true) first before rewriting, and complete the detached clean-room workflow only if template/copyright risks are present.'
+    ? '\nClean-Room Original Remake intent detected on remix: ALSO read opendesign://workflow/game/remake, run opendesign_verify(studio="game", verifier="compliance", projectId=..., params={triage:true}) first before rewriting, and complete the detached clean-room workflow only if template/copyright risks are present.'
     : '';
-  return `Use the openmotion-game Skill to ${remix ? 'remix' : 'build'} game ${game.id} in this workspace. Read openmotion://workflow/game/start and openmotion_game_get(id=${game.id}). Brief: ${summary ? summary + '. ' : ''}${prompt}${remakeDirective}\nBuild a single-player game. ${assetInstructions} Follow the skill workflow: openmotion_game_set_status("building"), author files via openmotion_game_write_files, verify via openmotion_game_validate and openmotion_game_playtest (only call openmotion_game_simulate when the game has a deterministic logic.js module, i.e. hasLogicModule=true), capture a game-only cover with openmotion_game_capture_cover, update metadata via openmotion_game_update_meta, then set ready (and call openmotion_game_publish only when the user explicitly asks to publish). Never operate the user's visible browser or desktop.`;
+  return `Use the OpenDesign Game Studio workflow to ${remix ? 'remix' : 'build'} game ${game.id} in this workspace. Read opendesign://workflow/game/start and opendesign_project_read(action="get", studio="game", projectId="${game.id}"). Brief: ${summary ? summary + '. ' : ''}${prompt}${remakeDirective}\nBuild a single-player game. ${assetInstructions} Follow the workflow: opendesign_project_write(action="set_status", studio="game", projectId="${game.id}", status="building"), author files via opendesign_file_write(action="write", studio="game", projectId="${game.id}"), verify via opendesign_verify(studio="game", projectId="${game.id}", verifier="validate") and verifier="playtest" (only call verifier="simulate" when the game has a deterministic logic.js module, i.e. hasLogicModule=true), capture a game-only cover with opendesign_studio_action(studio="game", action="capture_cover", projectId="${game.id}"), update metadata via opendesign_project_write(action="update_meta", studio="game", projectId="${game.id}"), then set ready (and call opendesign_publish(target="local_market", action="publish", studio="game", projectId="${game.id}") only when the user explicitly asks to publish). Never operate the user's visible browser or desktop.`;
 }
 export const starterLogic = `export const meta = { minPlayers: 1, maxPlayers: 4, tickRate: 20, serverTick: true };
 export function setup(ctx, players) { return { scores: Object.fromEntries(players.map(id => [id, 0])) }; }
@@ -2462,6 +2672,7 @@ export class GameProjects {
   private readonly prewarmQueued = new Set<string>();
   private readonly prewarmActive = new Set<string>();
   private readonly prewarmDone = new Set<string>();
+  private readonly isolatedTemplateCache = new Map<string, boolean>();
   private foregroundActiveCount = 0;
   constructor(workspace: string, templates = process.env.OPENGAME_PRISM_TEMPLATE_DIR || templatesRoot, kits = kitsRoot) {
     this.root = path.resolve(workspace, 'games'); this.templates = templates; this.kits = kits;
@@ -2604,8 +2815,19 @@ export class GameProjects {
     const card = await this.locateCard(id, mineOnly);
     return card.source === 'template' ? { ...card, dir: await this.activeHosted().directory(card.resolvedId, card.dir) } : card;
   }
-  async get(id: string): Promise<GameCard> {
-    await this.ensureStorage();
+  /** Fast eligibility check for isolated template sub-resource requests without re-reading state/trailers. */
+  async canPlayIsolatedTemplate(id: string): Promise<boolean> {
+    const card = await this.locateCard(id);
+    if (card.source !== 'template') return false;
+    const cached = this.isolatedTemplateCache.get(card.dir);
+    if (cached !== undefined) return cached;
+    const stored = await jsonFile<StoredGame>(path.join(card.dir, 'game.json'));
+    const allowed = !stored.multiplayer && !stored.external;
+    this.isolatedTemplateCache.set(card.dir, allowed);
+    return allowed;
+  }
+  private async buildCard(id: string, sharedState?: Record<string, Viewer>): Promise<GameCard> {
+    if (!sharedState) await this.ensureStorage();
     const { dir, source, resolvedId } = await this.locateCard(id);
     const {
       rawPrompt: _rawPrompt,
@@ -2625,11 +2847,15 @@ export class GameProjects {
     const inspectDir = source === 'template' ? (this.activeHosted().cachedDirectory?.(dir) ?? dir) : dir;
     const detectedEditableKind = await detectGameEditableKindFromDir(inspectDir).catch(() => null);
     const editableKind: GameEditableKind = detectedEditableKind ?? stored.editableKind ?? 'source';
-    const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
+    const state = sharedState ?? await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
     const viewer = (Object.hasOwn(state, resolvedId) ? state[resolvedId] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
     const trailer=await this.readTrailer(resolvedId);
     const shareStats = source === 'mine' ? await readCachedWebPublishShareStats(path.dirname(this.root), 'game', resolvedId) : undefined;
-    return { ...stored, ...(mcpOrigin ? { mcpOrigin } : {}), editableKind, ...(trailer?{trailer}:{}), ...(shareStats ? { shareStats } : {}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${resolvedId}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id: resolvedId, source, playUrl: `/api/games/${resolvedId}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
+    const remixState = normalizePersistedRemixState(stored.remixState) ?? undefined;
+    return { ...stored, ...(mcpOrigin ? { mcpOrigin } : {}), ...(remixState ? { remixState } : { remixState: undefined }), editableKind, ...(trailer?{trailer}:{}), ...(shareStats ? { shareStats } : {}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${resolvedId}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id: resolvedId, source, playUrl: `/api/games/${resolvedId}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
+  }
+  async get(id: string): Promise<GameCard> {
+    return this.buildCard(id);
   }
   async catalog(): Promise<GameCatalog> {
     const games: GameCard[] = [], issues: GameCatalogIssue[] = [];
@@ -2640,16 +2866,29 @@ export class GameProjects {
     } catch (error) {
       issues.push({ id: 'templates', message: (error as Error).message });
     }
+    await this.ensureStorage();
+    const sharedState = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
+    const names: string[] = [];
     for (const root of [templates, this.root]) {
       if (!root) continue;
       const entries = await readdir(root, { withFileTypes: true }).catch(e => { if (e.code === 'ENOENT') return []; throw e; });
-      // One unreadable folder (an interrupted create, a malformed game.json) is reported, not allowed to hide every other game.
       for (const entry of entries) if (entry.isDirectory() && !entry.name.startsWith('.')) {
         if (root === templates && !isListedGameTemplate(entry.name)) continue;
-        try { games.push(await this.get(entry.name)); }
-        catch (error) { issues.push({ id: entry.name, message: (error as Error).message }); }
+        names.push(entry.name);
       }
     }
+    // Load cards with bounded concurrency so 270+ template folders do not serialize on disk I/O.
+    // One unreadable folder (an interrupted create, a malformed game.json) is reported, not allowed
+    // to hide every other game.
+    let cursor = 0;
+    const workerCount = Math.min(16, names.length);
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+      while (cursor < names.length) {
+        const name = names[cursor++];
+        try { games.push(await this.buildCard(name, sharedState)); }
+        catch (error) { issues.push({ id: name, message: (error as Error).message }); }
+      }
+    }));
     games.sort(compareGameCatalogOrder);
     const catalog: GameCatalog = { games };
     if (issues.length) catalog.issues = issues;
@@ -2971,13 +3210,45 @@ export class GameProjects {
       originalMeta.cover
       && (orientation === original.orientation || await storedCoverMatchesOrientation(target, originalMeta.cover, orientation)),
     );
-    const game: StoredGame = { ...original, mcpOrigin: undefined, originSurface: undefined, sidebarHidden: undefined, editableKind, genre, style, setting, orientation, playableAd, titleCustomized: undefined, tags: undefined, kit: scaffoldKit, cover: keepOriginalCover ? (originalMeta.cover ?? null) : null, ...(rawPrompt ? { rawPrompt } : {}), ...(readyBuiltInTemplate ? { pristineTemplateCopy: true } : {}), id: newId, title: readyBuiltInTemplate ? original.title : `${original.title.slice(0,72)} remix`, source: 'mine' as const, status: promoteToReady ? ('ready' as const) : ('draft' as const), plays: 0, likes: 0, dislikes: 0, reaction: 0 as const, favorite: false, remixOf: id, createdAt: now, updatedAt: now };
+    const hasExplicitRemixSelection = !overrides.cleanScaffold && (
+      overrides.skinId !== undefined
+      || overrides.params !== undefined
+      || overrides.hero !== undefined
+      || overrides.assets !== undefined
+    );
+    const persistedRemixState = hasExplicitRemixSelection
+      ? await persistRemixStateFiles(target, {
+        skinId: overrides.skinId,
+        params: overrides.params,
+        hero: overrides.hero,
+        heroAsset: overrides.heroAsset ?? originalMeta.remix?.heroAsset,
+        assets: overrides.assets,
+      })
+      : (!overrides.cleanScaffold ? normalizePersistedRemixState(originalMeta.remixState) ?? undefined : undefined);
+    const game: StoredGame = { ...original, mcpOrigin: undefined, originSurface: undefined, sidebarHidden: undefined, editableKind, genre, style, setting, orientation, playableAd, titleCustomized: undefined, tags: undefined, kit: scaffoldKit, cover: keepOriginalCover ? (originalMeta.cover ?? null) : null, ...(rawPrompt ? { rawPrompt } : {}), ...(readyBuiltInTemplate ? { pristineTemplateCopy: true } : {}), ...(persistedRemixState ? { remixState: persistedRemixState } : { remixState: undefined }), id: newId, title: readyBuiltInTemplate ? original.title : `${original.title.slice(0,72)} remix`, source: 'mine' as const, status: promoteToReady ? ('ready' as const) : ('draft' as const), plays: 0, likes: 0, dislikes: 0, reaction: 0 as const, favorite: false, remixOf: id, createdAt: now, updatedAt: now };
     await this.save(newId, game);
     const templateContext: TemplateInstructionContext | undefined = readyBuiltInTemplate
       ? { readyBuiltInTemplate: true, templateOverrides, editableKind }
       : undefined;
     return { game: await this.get(newId), agentInstruction: instruction(game, { prompt: rawPrompt ?? original.description, genre, style, setting, multiplayer: original.multiplayer, orientation, playableAd }, true, templateContext) };
     });
+  }); }
+  async updateRemixState(id: string, rawInput: unknown): Promise<GameCard> { return this.mutate(async () => {
+    const parsed = remixStateInput(rawInput);
+    const { dir } = await this.locate(id, true);
+    const stored = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+    const nextRemixState = await persistRemixStateFiles(dir, {
+      ...parsed,
+      heroAsset: parsed.heroAsset ?? stored.remix?.heroAsset ?? stored.remixState?.heroAsset,
+    });
+    if (nextRemixState) {
+      stored.remixState = nextRemixState;
+    } else {
+      delete stored.remixState;
+    }
+    stored.updatedAt = new Date().toISOString();
+    await this.save(id, stored);
+    return this.get(id);
   }); }
   /** The complete Agent handoff for a workspace draft: game id, brief and execution steps, available at any time (not only right after creation). */
   async handoff(id: string): Promise<GameHandoff> {
@@ -3628,7 +3899,10 @@ server.listen(port, '127.0.0.1', () => {
     if (title === undefined && modifiesPlayableSource) {
       delete stored.pristineTemplateCopy;
       delete stored.editableKind;
-      if (replaceAll) delete stored.kit;
+      if (replaceAll) {
+        delete stored.kit;
+        delete stored.remixState;
+      }
       if (stored.status === 'published' || stored.status === 'ready') stored.status = 'building';
     }
     const staging = await mkdtemp(path.join(dir, '.write-')), committed: number[] = [], movedRemovals: number[] = [], directories: string[] = [];
@@ -4961,13 +5235,21 @@ server.listen(port, '127.0.0.1', () => {
         relative,
       );
     }
-    let data = await readFile(file);
+    let resolvedFile = file;
+    let data = await readFile(resolvedFile);
     if (card.source === 'template' && root === card.dir && lfsPointer(data)) {
       const directory = await this.runForegroundTemplateDownload(() => hosted.directory(card.resolvedId, card.dir));
-      data = await readFile(await safeFile(directory, relative));
+      resolvedFile = await safeFile(directory, relative);
+      data = await readFile(resolvedFile);
       if (lfsPointer(data)) throw new GameError(`Missing Git LFS data for ${card.resolvedId}/${relative}`, 503);
     }
-    return { data, mime: mime[path.extname(file).toLowerCase()] ?? 'application/octet-stream' };
+    const statInfo = await lstat(resolvedFile).catch(() => null);
+    return {
+      data,
+      mime: mime[path.extname(resolvedFile).toLowerCase()] ?? 'application/octet-stream',
+      source: card.source,
+      mtimeMs: statInfo?.mtimeMs,
+    };
   }
 }
 
@@ -5287,20 +5569,30 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       return true;
     }
     if (action === 'play' && req.method === 'GET') {
-      const entry=!rest.length||(rest.length===1&&rest[0]==='index.html');
-      if (options.isolatedPreview && !canUseIsolatedPreview(await service.get(id))) return json(404, { error: 'Game preview unavailable' });
-      if (entry && req.headers?.['sec-fetch-dest'] === 'document' && options.localPreviewUrl && canUseIsolatedPreview(await service.get(id))) {
+      const relative = rest.length ? rest.join('/') : 'index.html';
+      const entry = !rest.length || (rest.length === 1 && rest[0] === 'index.html');
+      // Build the entry card once so the isolated-preview gate, the local-preview redirect,
+      // the multiplayer redirect and the remix bootstrap all share a single state read.
+      // Sub-resources use the cached template eligibility check instead of rebuilding the card.
+      const entryGame = entry ? await service.get(id) : null;
+      if (options.isolatedPreview) {
+        const isolatedAllowed = entry
+          ? Boolean(entryGame && canUseIsolatedPreview(entryGame))
+          : await service.canPlayIsolatedTemplate(id);
+        if (!isolatedAllowed) return json(404, { error: 'Game preview unavailable' });
+      }
+      if (entry && req.headers?.['sec-fetch-dest'] === 'document' && options.localPreviewUrl && entryGame && canUseIsolatedPreview(entryGame)) {
         res.writeHead(302, { Location: options.localPreviewUrl(id, url.search), 'Cache-Control': 'no-store' }).end();
         return true;
       }
-      if(entry&&!url.searchParams.has('room')&&(await service.get(id)).multiplayer){
+      if(entry&&!url.searchParams.has('room')&&entryGame?.multiplayer){
         const target=new URL(url);target.searchParams.set('room',randomUUID().replaceAll('-','').slice(0,8));
         res.writeHead(302,{'Location':target.pathname+target.search,'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'});res.end();return true;
       }
       const studioEntry = entry && url.searchParams.get('gameStartup') === '1';
-      let file;
+      let file: { data: Buffer; mime: string; source?: 'mine' | 'template'; mtimeMs?: number };
       try {
-        file = await service.staticFile(id,rest.length?rest.join('/'):'index.html');
+        file = await service.staticFile(id, relative);
       } catch (error) {
         if (!studioEntry) throw error;
         console.error(`[opengame] Failed to load game ${id}:`, error instanceof Error ? error.message : error);
@@ -5348,6 +5640,13 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         || req.headers?.['sec-fetch-dest'] === 'iframe';
       let payload: Buffer = file.data;
       if (entry && file.mime.startsWith('text/html')) {
+        if (entryGame?.remixState) {
+          const located = await service.locate(id).catch(() => null);
+          const preload = located
+            ? await loadGameRemixPreload(located.dir, entryGame.remixState, entryGame.remix)
+            : undefined;
+          payload = Buffer.from(injectGameRemixStateHtml(payload.toString('utf8'), entryGame.remixState, preload), 'utf8');
+        }
         payload = injectCocosChunkGuardHtml(payload);
         if (hasBridge) payload = injectPreviewBridgeHtml(payload, bridgeToken);
         if (wantsAudioBridge) payload = injectGameAudioBridgeHtml(payload);
@@ -5364,9 +5663,34 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       const executable = /^(?:text\/html|image\/svg\+xml)/.test(file.mime);
       const sandbox = options.isolatedPreview ? ' allow-same-origin' : '';
       const isolation = options.isolatedPreview ? "; object-src 'none'; base-uri 'none'" : '';
-      const csp = `sandbox allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals${sandbox}; default-src 'self' data: blob: ${playOrigins} ${assetOrigins}; connect-src 'self' blob: data: ${playOrigins} ${assetOrigins} ${sockets} ${gameCdnOrigins}; script-src 'self' 'unsafe-inline' 'unsafe-eval' ${playOrigins} ${gameCdnOrigins}; style-src 'self' 'unsafe-inline' ${playOrigins}; form-action 'none'; worker-src 'none'${isolation}`;
+      const csp = `sandbox allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals${sandbox}; default-src 'self' data: blob: ${playOrigins} ${assetOrigins}; connect-src 'self' blob: data: ${playOrigins} ${assetOrigins} ${sockets} ${gameCdnOrigins}; script-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval' ${playOrigins} ${gameCdnOrigins}; style-src 'self' data: blob: 'unsafe-inline' ${playOrigins}; form-action 'none'; worker-src 'none'${isolation}`;
       const originHeaders = options.isolatedPreview ? { 'Origin-Agent-Cluster': '?1', 'Referrer-Policy': 'no-referrer' } : { 'Access-Control-Allow-Origin': '*' };
-      res.writeHead(200, { ...originHeaders, 'Content-Type':file.mime, 'Content-Length':payload.length, 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', ...(executable ? { 'Content-Security-Policy': csp } : {}) }); res.end(payload); return true;
+      // Allow browser HTTP & V8 bytecode caching for immutable template sub-resources (JS/WASM/textures/audio)
+      // while keeping HTML entries, SVGs, trailers, and editable user workspace files strictly uncached.
+      const cacheableTemplateAsset = !entry && !executable && file.source === 'template' && !relative.startsWith('trailer/');
+      const etag = cacheableTemplateAsset && typeof file.mtimeMs === 'number'
+        ? `W/"${payload.length}-${Math.trunc(file.mtimeMs)}"`
+        : undefined;
+      const cacheControl = cacheableTemplateAsset ? 'public, max-age=3600' : 'no-store';
+      if (etag && req.headers?.['if-none-match'] === etag) {
+        res.writeHead(304, { ...originHeaders, 'Cache-Control': cacheControl, ETag: etag, 'X-Content-Type-Options': 'nosniff' });
+        res.end();
+        return true;
+      }
+      res.writeHead(200, {
+        ...originHeaders,
+        'Content-Type': file.mime,
+        'Content-Length': payload.length,
+        'Cache-Control': cacheControl,
+        ...(etag ? { ETag: etag } : {}),
+        'X-Content-Type-Options': 'nosniff',
+        ...(executable ? { 'Content-Security-Policy': csp } : {}),
+      });
+      res.end(payload);
+      return true;
+    }
+    if (parts.length === 2 && action === 'remix-state' && (req.method === 'PUT' || req.method === 'POST')) {
+      return json(200, await service.updateRemixState(id, await input(req, LIMIT)));
     }
     if (parts.length === 2 && req.method === 'POST') {
       if (action === 'capture-cover') return json(200,await service.captureCover(id,await input(req, LIMIT)));

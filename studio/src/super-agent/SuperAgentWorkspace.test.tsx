@@ -2466,11 +2466,21 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
   expect(turnBody?.mode).toBe('game');
   expect(turnBody?.attachments?.[0]?.id).toBe(GAME_ID);
 
-  // Sidebar & header display recognizable gamepad-line icon
+  // The sidebar identifies game conversations; the header title is an icon-free rename button.
   const sidebarIconSvg = document.querySelector('.om-sa-chat-icon[data-intent="game"] svg');
   expect(sidebarIconSvg?.getAttribute('data-remix-icon')).toBe('gamepad-line');
-  const headerIconSvg = document.querySelector('.om-sa-stream-title-icon svg');
-  expect(headerIconSvg?.getAttribute('data-remix-icon')).toBe('gamepad-line');
+  const headerTitle = container.querySelector<HTMLButtonElement>('.om-sa-stream-title')!;
+  expect(headerTitle.querySelector('svg')).toBeNull();
+  expect(headerTitle.title).toBe('Rename conversation');
+  await act(async () => headerTitle.click());
+  const titleInput = container.querySelector<HTMLInputElement>('.om-sa-head-rename input')!;
+  expect(titleInput.value).toBe(headerTitle.textContent);
+  expect(titleInput.parentElement?.querySelector('svg')).toBeNull();
+  await act(async () => titleInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  expect(container.querySelector('.om-sa-stream-title')).toBeTruthy();
+  expect(container.querySelector('.om-sa-stream-head .om-sa-model-trigger')).toBeNull();
+  expect(container.querySelector('.om-sa-stream-head .om-app-agent-header-sep')).toBeNull();
+  expect(container.querySelector('.om-sa-composer .om-sa-model-trigger')).toBeTruthy();
   expect(container.querySelector('.om-sa-stream-head button[aria-label="Artifact Viewer"]')).toBeTruthy();
 
   // Viewer opens game iframe in portrait viewport & supports Code inspection + Open in Game Studio
@@ -2480,13 +2490,15 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
   expect(viewer.querySelector('.om-sa-viewer-tabs-bar .om-web-publish-trigger')).toBeNull();
   const toolbarShareBtn = viewer.querySelector('.om-sa-viewer-toolbar .om-sa-share-trigger');
   expect(toolbarShareBtn).toBeTruthy();
-  expect(toolbarShareBtn?.textContent?.trim()).toBe('Share');
+  expect(toolbarShareBtn?.querySelector('.om-web-publish-trigger-label')?.textContent).toBe('Share');
+  expect(toolbarShareBtn?.querySelector('svg')).toBeNull();
+  expect(toolbarShareBtn?.hasAttribute('title')).toBe(false);
   // User's own game does not clutter the toolbar with an Attach to Chat button
   expect(viewer.querySelector('.om-sa-viewer-toolbar .om-sa-game-use-btn')).toBeNull();
   // Non-web game tab omits disabled Back/Forward browser history arrows
   expect(viewer.querySelector('.om-sa-nav-btns button[aria-label="Back"]')).toBeNull();
   expect(viewer.querySelector('.om-sa-nav-btns button[aria-label="Forward"]')).toBeNull();
-  expect(viewer.querySelector('.om-sa-nav-btns button[aria-label="Reload"]')).toBeTruthy();
+  expect(viewer.querySelector('.om-sa-game-studio-views button[aria-label="Reload"]')).toBeTruthy();
   const stage = viewer.querySelector('.om-sa-iframe-stage');
   expect(stage?.getAttribute('data-viewport')).toBe('mobile');
   const iframe = viewer.querySelector('iframe');
@@ -2494,7 +2506,10 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
 
   const menuBtn = viewer.querySelector('button[aria-label="Browser options"]') as HTMLButtonElement;
   expect(menuBtn).toBeTruthy();
-  expect(viewer.querySelector('.om-sa-viewer-toolbar button[aria-label="Capture screenshot to chat"]')).toBeTruthy();
+  const annotateButton = viewer.querySelector('.om-sa-viewer-toolbar button[aria-label="Annotate"]');
+  expect(annotateButton?.textContent).toBe('');
+  expect(annotateButton?.querySelector('svg')?.getAttribute('data-remix-icon')).toBe('pen-nib-line');
+  expect(viewer.querySelector('.om-sa-viewer-toolbar button[aria-label="Capture screenshot to chat"]')).toBeNull();
   await act(async () => menuBtn.click());
   await flush();
   const previewMenu = document.querySelector('.om-sa-browser-menu');
@@ -2520,7 +2535,7 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
   expect(stage?.getAttribute('data-viewport')).toBe('desktop');
   expect(document.querySelector('.om-sa-device-menu')).toBeNull();
 
-  // Game Studio mode uses a single-row header with direct Preview/Code/Publish tabs
+  // Game Studio keeps the Code view in the single-row header.
   expect(viewer.querySelector('.om-sa-viewer-tabs-bar')).toBeNull();
   const codeTabBtn = viewer.querySelector('.om-sa-game-studio-tabs [role="tab"][data-tab-id="code"]') as HTMLButtonElement;
   expect(codeTabBtn).toBeTruthy();
@@ -2545,6 +2560,360 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
   expect(openStudioBtn).toBeTruthy();
   await act(async () => openStudioBtn.click());
   expect(onOpenGameStudio).toHaveBeenCalledWith(GAME_ID);
+});
+
+it('keeps a trial tab and viewer closed when the player closes them while chat persistence is still in flight, including replays of a persisted game', async () => {
+  vi.stubGlobal('IntersectionObserver', NearScreenIntersectionObserver);
+  onTestFinished(() => vi.unstubAllGlobals());
+  clearSuperAgentCache();
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const baseFetch = globalThis.fetch;
+  // A game-mode chat without messages keeps the template gallery on screen while an Agent chat is active,
+  // so playing a template goes through the chat artifact persistence path.
+  let currentChat: SuperAgentChat = {
+    ...sampleChat, title: 'Trial play chat', intent: 'game', state: 'idle', approvals: [],
+    messages: [], artifacts: [], activeArtifactId: undefined,
+  };
+  const patchBodies: Array<Record<string, any>> = [];
+  const pendingPatches: Array<() => void> = [];
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === `${SUPER_AGENT_API}/chats/${CHAT_ID}` && init?.method === 'PATCH') {
+      const body = JSON.parse(String(init?.body || '{}'));
+      patchBodies.push(body);
+      // Hold the response so the player can close the trial while the persistence is still running.
+      return new Promise<Response>(resolve => {
+        pendingPatches.push(() => {
+          const added = body.addArtifact as Partial<SuperAgentArtifact>;
+          const artifact: SuperAgentArtifact = {
+            id: String(added.id),
+            kind: 'game-project',
+            title: added.title ?? '',
+            subtitle: added.subtitle,
+            ...(added.projectId ? { projectId: added.projectId } : {}),
+            scenario: added.scenario,
+            revision: added.revision,
+            url: added.url,
+            createdAt: 3000 + patchBodies.length,
+            updatedAt: 3000 + patchBodies.length,
+            presentedAt: 3000 + patchBodies.length,
+          };
+          currentChat = {
+            ...currentChat,
+            artifacts: [...currentChat.artifacts.filter(item => item.id !== artifact.id), artifact],
+            activeArtifactId: artifact.id,
+            updatedAt: 3000 + patchBodies.length,
+          };
+          resolve(json({ conversation: currentChat }));
+        });
+      });
+    }
+    if (url === `${SUPER_AGENT_API}/chats/${CHAT_ID}`) return json({ conversation: currentChat });
+    return baseFetch(input, init);
+  }) as typeof fetch;
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <SuperAgentWorkspace active chatId={CHAT_ID} requestedMode="game" onChatIdChange={vi.fn()}
+          onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()}
+          onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+
+  const viewerPane = () => container.querySelector('.om-sa-viewer-slot');
+  const gameFrame = (title: string) => viewerPane()?.querySelector<HTMLIFrameElement>(`iframe[title="${title}"]`);
+  // Game Studio mode lists trial tabs in its switcher popover, which portals outside the workspace root.
+  const openTabSwitcher = async () => {
+    await act(async () => viewerPane()!.querySelector<HTMLButtonElement>('.om-sa-game-target-trigger')!.click());
+    await flush();
+    expect(document.querySelector('.om-sa-game-switcher-popover')).toBeTruthy();
+  };
+  const switchTabTitles = () => [...document.querySelectorAll('.om-sa-game-tab-text strong')].map(tab => tab.textContent);
+  const activeTabLabel = () => viewerPane()?.querySelector('.om-sa-game-target-label')?.textContent;
+  const closeTabSwitcher = async () => {
+    await act(async () => document.body.click());
+    await flush();
+  };
+  const closeSwitcherTab = async (title: string) => {
+    const row = [...document.querySelectorAll('.om-sa-game-tab-row')]
+      .find(item => item.querySelector('.om-sa-game-tab-text strong')?.textContent === title)!;
+    expect(row).toBeTruthy();
+    await act(async () => row.querySelector<HTMLButtonElement>('.om-sa-game-tab-close')!.click());
+    await flush();
+  };
+  const playTemplate = async (gameId: string, query: string) => {
+    const search = container.querySelector<HTMLInputElement>('.om-sa-game-search input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, query);
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush();
+    const cover = container.querySelector<HTMLButtonElement>(`.om-sa-game-tile[data-game-preview-id="${gameId}"] .om-sa-game-tile-cover`)!;
+    expect(cover).toBeTruthy();
+    await act(async () => cover.click());
+    await flush();
+  };
+  const settlePersistence = async () => {
+    expect(pendingPatches).toHaveLength(1);
+    const settle = pendingPatches.shift()!;
+    await act(async () => { settle(); await Promise.resolve(); });
+    await flush();
+  };
+
+  // 1. A plain play keeps its tab and viewer once the persistence lands.
+  await playTemplate('gate-legion', 'Gate Legion');
+  await vi.waitFor(() => expect(gameFrame('Gate Legion')).toBeTruthy(), { timeout: 5000 });
+  expect(viewerPane()).toBeTruthy();
+  await openTabSwitcher();
+  expect(switchTabTitles()).toEqual(['Gate Legion']);
+  await closeTabSwitcher();
+  expect(patchBodies.map(body => body.addArtifact?.id)).toEqual(['game:gate-legion']);
+  await settlePersistence();
+  expect(viewerPane()).toBeTruthy();
+  expect(gameFrame('Gate Legion')).toBeTruthy();
+
+  // 2. Closing a trial tab while its PATCH is in flight is a deliberate dismissal.
+  await playTemplate('sky-runner', 'Sky Runner');
+  await vi.waitFor(() => expect(gameFrame('Sky Runner')).toBeTruthy(), { timeout: 5000 });
+  await openTabSwitcher();
+  expect(switchTabTitles()).toEqual(['Gate Legion', 'Sky Runner']);
+  await closeSwitcherTab('Sky Runner');
+  expect(activeTabLabel()).toBe('Gate Legion');
+
+  // 3. The resolving snapshot set the artifact active: it must not re-add that tab or take the viewer.
+  await settlePersistence();
+  expect(activeTabLabel()).toBe('Gate Legion');
+  await openTabSwitcher();
+  expect(switchTabTitles()).toEqual(['Gate Legion']);
+  await closeTabSwitcher();
+  // The artifact itself is still persisted, so the conversation keeps it available.
+  expect(currentChat.artifacts.map(item => item.id)).toEqual(['game:gate-legion', 'game:sky-runner']);
+  expect(currentChat.activeArtifactId).toBe('game:sky-runner');
+
+  // 4. Playing that game by hand again reopens it and stays open after its persistence lands.
+  await playTemplate('sky-runner', 'Sky Runner');
+  await vi.waitFor(() => expect(gameFrame('Sky Runner')).toBeTruthy(), { timeout: 5000 });
+  await openTabSwitcher();
+  expect(switchTabTitles()).toEqual(['Gate Legion', 'Sky Runner']);
+  await closeTabSwitcher();
+  await settlePersistence();
+  expect(viewerPane()).toBeTruthy();
+  expect(activeTabLabel()).toBe('Sky Runner');
+  expect(gameFrame('Sky Runner')).toBeTruthy();
+
+  // 5. Replaying an already-persisted game is the same in-flight race: closing its tab must stick, because
+  // the server bumps `presentedAt` and sets `activeArtifactId` for the replay too.
+  await playTemplate('gate-legion', 'Gate Legion');
+  await vi.waitFor(() => expect(gameFrame('Gate Legion')).toBeTruthy(), { timeout: 5000 });
+  await openTabSwitcher();
+  expect(switchTabTitles()).toEqual(['Gate Legion', 'Sky Runner']);
+  await closeSwitcherTab('Gate Legion');
+  expect(activeTabLabel()).toBe('Sky Runner');
+  await settlePersistence();
+  expect(viewerPane()).toBeTruthy();
+  expect(activeTabLabel()).toBe('Sky Runner');
+  await openTabSwitcher();
+  expect(switchTabTitles()).toEqual(['Sky Runner']);
+  await closeTabSwitcher();
+  expect(gameFrame('Sky Runner')).toBeTruthy();
+  // The replayed game stays in the conversation; only its presentation was dismissed.
+  expect([...currentChat.artifacts.map(item => item.id)].sort()).toEqual(['game:gate-legion', 'game:sky-runner']);
+
+  // 6. Closing the whole viewer during an already-persisted replay keeps it closed as well.
+  await playTemplate('sky-runner', 'Sky Runner');
+  await vi.waitFor(() => expect(gameFrame('Sky Runner')).toBeTruthy(), { timeout: 5000 });
+  await act(async () => viewerPane()!.querySelector<HTMLButtonElement>('[aria-label="Close viewer"]')!.click());
+  await flush();
+  expect(viewerPane()).toBeNull();
+  await settlePersistence();
+  expect(viewerPane()).toBeNull();
+
+  // 7. Closing the whole viewer during another trial's persistence keeps it closed too.
+  await playTemplate('lane-turret', 'Lane Turret');
+  await vi.waitFor(() => expect(gameFrame('Lane Turret')).toBeTruthy(), { timeout: 5000 });
+  await act(async () => viewerPane()!.querySelector<HTMLButtonElement>('[aria-label="Close viewer"]')!.click());
+  await flush();
+  expect(viewerPane()).toBeNull();
+  await settlePersistence();
+  expect(viewerPane()).toBeNull();
+  expect(currentChat.artifacts.map(item => item.id)).toEqual(['game:gate-legion', 'game:sky-runner', 'game:lane-turret']);
+});
+
+it('keeps the game the player chose when an older trial PATCH resolves or fails after a feed switch or a replay', async () => {
+  vi.stubGlobal('IntersectionObserver', NearScreenIntersectionObserver);
+  onTestFinished(() => vi.unstubAllGlobals());
+  clearSuperAgentCache();
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const baseFetch = globalThis.fetch;
+  // A game-mode chat without messages keeps the template gallery on screen while an Agent chat is active,
+  // so playing a template goes through the chat artifact persistence path.
+  let currentChat: SuperAgentChat = {
+    ...sampleChat, title: 'Trial play chat', intent: 'game', state: 'idle', approvals: [],
+    messages: [], artifacts: [], activeArtifactId: undefined,
+  };
+  let patchCount = 0;
+  // Each held PATCH can settle on demand so the tests control which response lands first.
+  const held: Array<{ id: string; setUpdatedAt: number; resolve: () => void; fail: () => void }> = [];
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === `${SUPER_AGENT_API}/chats/${CHAT_ID}` && init?.method === 'PATCH') {
+      const body = JSON.parse(String(init?.body || '{}'));
+      const added = body.addArtifact as Partial<SuperAgentArtifact>;
+      const artifactId = String(added.id);
+      const updatedAt = 4000 + (patchCount += 1);
+      return new Promise<Response>(resolve => {
+        held.push({
+          id: artifactId,
+          setUpdatedAt: updatedAt,
+          resolve: () => {
+            const artifact: SuperAgentArtifact = {
+              id: artifactId,
+              kind: 'game-project',
+              title: added.title ?? '',
+              subtitle: added.subtitle,
+              ...(added.projectId ? { projectId: added.projectId } : {}),
+              scenario: added.scenario,
+              revision: added.revision,
+              url: added.url,
+              createdAt: updatedAt,
+              updatedAt,
+              presentedAt: updatedAt,
+            };
+            currentChat = {
+              ...currentChat,
+              artifacts: [...currentChat.artifacts.filter(item => item.id !== artifact.id), artifact],
+              activeArtifactId: artifact.id,
+              updatedAt,
+            };
+            resolve(json({ conversation: currentChat }));
+          },
+          fail: () => resolve(json({ error: 'Trial persistence failed' }, 500)),
+        });
+      });
+    }
+    if (url === `${SUPER_AGENT_API}/chats/${CHAT_ID}`) return json({ conversation: currentChat });
+    return baseFetch(input, init);
+  }) as typeof fetch;
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <SuperAgentWorkspace active chatId={CHAT_ID} requestedMode="game" onChatIdChange={vi.fn()}
+          onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()}
+          onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+
+  const viewerPane = () => container.querySelector('.om-sa-viewer-slot');
+  const feedStageGameId = () => container.querySelector('[data-game-feed-stage]')?.getAttribute('data-game-id');
+  const activeTabLabel = () => viewerPane()?.querySelector('.om-sa-game-target-label')?.textContent;
+  const openTabSwitcher = async () => {
+    await act(async () => viewerPane()!.querySelector<HTMLButtonElement>('.om-sa-game-target-trigger')!.click());
+    await flush();
+    expect(document.querySelector('.om-sa-game-switcher-popover')).toBeTruthy();
+  };
+  const switchTabTitles = () => [...document.querySelectorAll('.om-sa-game-tab-text strong')].map(tab => tab.textContent);
+  const closeTabSwitcher = async () => {
+    await act(async () => document.body.click());
+    await flush();
+  };
+  const playTemplate = async (gameId: string, query: string) => {
+    const search = container.querySelector<HTMLInputElement>('.om-sa-game-search input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, query);
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush();
+    const cover = container.querySelector<HTMLButtonElement>(`.om-sa-game-tile[data-game-preview-id="${gameId}"] .om-sa-game-tile-cover`)!;
+    expect(cover).toBeTruthy();
+    await act(async () => cover.click());
+    await flush();
+  };
+  const nextFeedGame = async () => {
+    const next = viewerPane()!.querySelector<HTMLButtonElement>('.om-gf-rail button[aria-label="Next game"]')!;
+    expect(next).toBeTruthy();
+    await act(async () => next.click());
+    await flush();
+  };
+  const takeHeldPatch = () => {
+    expect(held.length).toBeGreaterThan(0);
+    return held.shift()!;
+  };
+  const settle = async (entry: { resolve: () => void; fail: () => void }, outcome: 'resolve' | 'fail') => {
+    await act(async () => { entry[outcome](); await Promise.resolve(); });
+    await flush();
+  };
+
+  // 1. Play a leaderboard/template game, then press Next game before its persistence lands. The resolving
+  //    snapshot still sets that artifact active, so it must merge into the chat without taking the viewer back.
+  await playTemplate('gate-legion', 'Gate Legion');
+  await vi.waitFor(() => expect(feedStageGameId()).toBe('gate-legion'), { timeout: 5000 });
+  const gateLegionPatch = takeHeldPatch();
+  expect(gateLegionPatch.id).toBe('game:gate-legion');
+  await nextFeedGame();
+  const switchedGameId = feedStageGameId();
+  expect(switchedGameId).toBeTruthy();
+  expect(switchedGameId).not.toBe('gate-legion');
+  const switchedTabLabel = activeTabLabel();
+  await settle(gateLegionPatch, 'resolve');
+  // The feed game the player chose stays on screen and keeps the tab.
+  expect(feedStageGameId()).toBe(switchedGameId);
+  expect(activeTabLabel()).toBe(switchedTabLabel);
+  expect(viewerPane()).toBeTruthy();
+  // The artifact is persisted in the conversation; only its presentation was superseded.
+  expect(currentChat.artifacts.map(item => item.id)).toContain('game:gate-legion');
+  await openTabSwitcher();
+  expect(switchTabTitles()).not.toContain('Gate Legion');
+  await closeTabSwitcher();
+
+  // 2. Replay the same game before the first PATCH resolves, then fail the older one. Its rollback must not
+  //    delete the preview entry and tab the newer attempt still owns.
+  await playTemplate('sky-runner', 'Sky Runner');
+  await vi.waitFor(() => expect(feedStageGameId()).toBe('sky-runner'), { timeout: 5000 });
+  const olderSkyRunnerPatch = takeHeldPatch();
+  expect(olderSkyRunnerPatch.id).toBe('game:sky-runner');
+  await playTemplate('sky-runner', 'Sky Runner');
+  const newerSkyRunnerPatch = takeHeldPatch();
+  expect(newerSkyRunnerPatch.id).toBe('game:sky-runner');
+  await settle(olderSkyRunnerPatch, 'fail');
+  expect(activeTabLabel()).toBe('Sky Runner');
+  expect(feedStageGameId()).toBe('sky-runner');
+  expect(viewerPane()).toBeTruthy();
+  await openTabSwitcher();
+  expect(switchTabTitles()).toContain('Sky Runner');
+  await closeTabSwitcher();
+  await settle(newerSkyRunnerPatch, 'resolve');
+  expect(activeTabLabel()).toBe('Sky Runner');
+  expect(feedStageGameId()).toBe('sky-runner');
+
+  // 3. A stale failure for a game the player already left behind must not disturb the current feed game,
+  //    and must not resurrect the tab that the feed switch replaced.
+  await playTemplate('lane-turret', 'Lane Turret');
+  await vi.waitFor(() => expect(feedStageGameId()).toBe('lane-turret'), { timeout: 5000 });
+  const laneTurretPatch = takeHeldPatch();
+  expect(laneTurretPatch.id).toBe('game:lane-turret');
+  await nextFeedGame();
+  const afterSwitchGameId = feedStageGameId();
+  expect(afterSwitchGameId).toBeTruthy();
+  expect(afterSwitchGameId).not.toBe('lane-turret');
+  const afterSwitchTabLabel = activeTabLabel();
+  await settle(laneTurretPatch, 'fail');
+  expect(feedStageGameId()).toBe(afterSwitchGameId);
+  expect(activeTabLabel()).toBe(afterSwitchTabLabel);
+  expect(viewerPane()).toBeTruthy();
+  await openTabSwitcher();
+  expect(switchTabTitles()).not.toContain('Lane Turret');
+  await closeTabSwitcher();
+  expect(held).toHaveLength(0);
 });
 
 it('supports web preview device toolbar, browser options menu, and visual element annotation into composer', async () => {
@@ -3160,7 +3529,7 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     expect(turnBody?.hiddenInstructions).toContain('Mode: Game Studio');
     expect(turnBody?.hiddenInstructions).toContain('Genre: Shooter');
     expect(turnBody?.hiddenInstructions).toContain('Style: Pixel art');
-    expect(turnBody?.hiddenInstructions).toContain('openmotion_present_artifact');
+    expect(turnBody?.hiddenInstructions).toContain('opendesign_present');
     expect(turnBody?.hiddenInstructions).toContain('goal=publishable mini-game with monetization potential');
     expect(turnBody?.contextTags?.map((tag: any) => tag.label)).toEqual([
       'Game',
@@ -3289,27 +3658,31 @@ it('supports unified Phase 2 Game preview console drawer ("Fix with Agent"), ele
   const bridgeToken = new URL(iframe.getAttribute('src')!, 'http://localhost').searchParams.get('omBridge')!;
   expect(bridgeToken).toBeTruthy();
 
-  // Dispatch runtime error & warning from sandboxed game bridge
+  expect(viewer.querySelector('.om-sa-game-runtime-errors')).toBeNull();
+  // A warning from the sandbox stays in the console. An error gets a toolbar action.
   await act(async () => {
     window.dispatchEvent(new MessageEvent('message', {
-      data: { type: 'om:preview-console', token: bridgeToken, level: 'error', text: 'ReferenceError: boss is undefined', timestamp: 1 },
-    }));
-    window.dispatchEvent(new MessageEvent('message', {
-      data: { type: 'om:preview-console', token: bridgeToken, level: 'warn', text: 'Low FPS warning', timestamp: 2 },
+      data: { type: 'om:preview-console', token: bridgeToken, level: 'warn', text: 'Low FPS warning', timestamp: 1 },
     }));
   });
-  await flush();
-
-  expect(viewer.querySelector('.om-sa-console-toolbar-badge')?.textContent).toBe('1');
-  const consoleBtn = viewer.querySelector('button[aria-label="Open console"]') as HTMLButtonElement;
+  expect(viewer.querySelector('.om-sa-game-runtime-errors')).toBeNull();
+  await act(async () => {
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'om:preview-console', token: bridgeToken, level: 'error', text: 'ReferenceError: boss is undefined', timestamp: 2 },
+    }));
+  });
+  const consoleBtn = viewer.querySelector<HTMLButtonElement>('.om-sa-game-runtime-errors')!;
+  expect(consoleBtn.getAttribute('aria-label')).toBe('1 runtime error');
+  const publishButton = viewer.querySelector<HTMLButtonElement>('.om-sa-publish-trigger')!;
+  expect(consoleBtn.parentElement?.nextElementSibling).toBe(publishButton);
+  expect(viewer.querySelector('.om-sa-console-drawer')).toBeNull();
+  await act(async () => publishButton.click());
+  expect(publishButton.getAttribute('aria-pressed')).toBe('true');
   await act(async () => consoleBtn.click());
-  await flush();
-
+  expect(publishButton.getAttribute('aria-pressed')).toBe('false');
   const drawer = viewer.querySelector('.om-sa-console-drawer')!;
+  expect(drawer.querySelector('.om-sa-console-filter-btn[data-active]')?.textContent).toBe('Errors');
   expect(drawer.textContent).toContain('ReferenceError: boss is undefined');
-  const errorsFilter = [...drawer.querySelectorAll('.om-sa-console-filter-btn')].find(b => b.textContent === 'Errors') as HTMLButtonElement;
-  await act(async () => errorsFilter.click());
-  await flush();
   expect(drawer.textContent).not.toContain('Low FPS warning');
 
   const fixBtn = [...drawer.querySelectorAll('button')].find(b => b.textContent?.includes('Fix with Agent')) as HTMLButtonElement;
@@ -3318,9 +3691,12 @@ it('supports unified Phase 2 Game preview console drawer ("Fix with Agent"), ele
   expect(turns.length).toBe(1);
   expect(turns[0].attachments?.[0]?.annotation?.mode).toBe('console');
   expect(turns[0].attachments?.[0]?.annotation?.consoleErrors?.[0]).toContain('boss is undefined');
+  const clearBtn = Array.from(drawer.querySelectorAll('button')).find(b => b.textContent === 'Clear')!;
+  await act(async () => clearBtn.click());
+  expect(viewer.querySelector('.om-sa-game-runtime-errors')).toBeNull();
 
   // Toggle Annotate -> verify Select (picked via bridge) and Draw freehand stroke
-  const annotBtn = viewer.querySelector('button[aria-label="Annotate elements, regions, and drawings"]') as HTMLButtonElement;
+  const annotBtn = viewer.querySelector<HTMLButtonElement>('button[aria-label="Annotate"]')!;
   await act(async () => annotBtn.click());
   await flush();
 
@@ -3394,6 +3770,22 @@ it('supports unified Phase 2 Game preview console drawer ("Fix with Agent"), ele
   expect(turns[1].attachments?.[0]?.annotation?.mode).toBe('draw');
   expect(turns[1].attachments?.[0]?.annotation?.strokeCount).toBe(1);
   expect(turns[1].attachments?.[0]?.annotation?.strokeBounds).toBeTruthy();
+
+  await act(async () => annotBtn.click());
+  const screenshotButton = viewer.querySelector<HTMLButtonElement>(
+    '.om-sa-annot-toolbar button[aria-label="Capture screenshot to chat"]',
+  )!;
+  expect(screenshotButton.textContent).toBe('Screenshot');
+  await act(async () => screenshotButton.click());
+  for (let i = 0; i < 80 && !document.querySelector('.om-sa-composer-chips .om-sa-attachment-chip[data-kind="browser-annotation"]'); i++) {
+    await flush();
+  }
+  expect(document.querySelector('.om-sa-composer-chips .om-sa-attachment-chip[data-kind="browser-annotation"]')?.textContent).toContain('Orbit Defender');
+  expect(turns).toHaveLength(2);
+  await act(async () => sendBtn.click());
+  await flush();
+  expect(turns[2]?.attachments?.[0]?.annotation?.mode).toBe('screenshot');
+  expect(turns[2]?.attachments?.[0]?.annotation?.screenshotUrl).toContain('game-shot-1.png');
 });
 
 it.each([
@@ -3603,8 +3995,8 @@ it('auto-opens and re-opens the right Artifact Viewer tab whenever a game artifa
   expect(iframe?.getAttribute('src')).toContain(`/motion-api/games/${GAME_ID}/play/index.html`);
   expect(iframe?.getAttribute('src')).toContain('rev=rev-1');
 
-  // User closes the Artifact Viewer pane manually.
-  const closeBtn = viewer.querySelector('button[aria-label="Close viewer"]') as HTMLButtonElement;
+  // The conversation header toggles the viewer in the split layout.
+  const closeBtn = container.querySelector<HTMLButtonElement>('.om-sa-viewer-toggle')!;
   expect(closeBtn).toBeTruthy();
   await act(async () => closeBtn.click());
   await flush();
@@ -3960,15 +4352,10 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await flush();
   await flush();
 
-  // Auto-switched into Game mode with a two-row cover gallery, search input, sort combobox, and masonry waterfall
+  // Opening a game directly leaves the composer and template browser available beside the trial.
   expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
-  expect(container.querySelectorAll('.om-sa-game-cover-grid img')).toHaveLength(8);
-  const covers = [...container.querySelectorAll<HTMLElement>('.om-sa-game-cover-grid [data-cover-id]')];
-  const sources = covers.map(cover => cover.querySelector('video')?.getAttribute('src'));
-  expect(sources).toEqual(covers.map(cover => gamePreviewUrl(`hero-${cover.dataset.coverId}`)));
-  expect(new Set(sources).size).toBe(8);
-  expect(container.querySelectorAll('.om-sa-game-cover-grid figcaption')).toHaveLength(4);
-  expect(container.querySelector('.om-sa-game-cover-column > :last-child figcaption')).toBeNull();
+  expect(container.querySelector('.om-sa-mode-hero')).toBeNull();
+  expect(container.querySelector('.om-sa-stream-head')).toBeNull();
   expect(container.querySelector('.om-sa-game-search input')).toBeTruthy();
   expect(container.querySelector('.om-sa-game-sort [role="combobox"]')).toBeTruthy();
   const landscapeCover = container.querySelector<HTMLElement>('.om-sa-game-tile[data-orientation="landscape"] .om-sa-game-tile-cover');
@@ -3982,6 +4369,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   const viewer = container.querySelector('.om-sa-viewer');
   expect(viewer).toBeTruthy();
   expect(viewer?.textContent).toContain('The Little Prince: Star Journey');
+  expect(viewer?.querySelector('button[aria-label="Close viewer"]')).toBeTruthy();
   expect(viewer?.querySelector('.om-sa-publish-trigger')).toBeNull();
   const targetTrigger = viewer?.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
   expect(targetTrigger?.textContent).toContain('The Little Prince: Star Journey');
@@ -4019,20 +4407,6 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await flush();
   expect(container.querySelector('.om-sa-composer-chips')).toBeNull();
   expect(gameInput.textContent).toBe('');
-
-  // The hero switch moves to the AAA headline and display cards, then back
-  const [moneyKey, epicKey] = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-sa-game-mode-option'));
-  expect(moneyKey.getAttribute('aria-checked')).toBe('true');
-  await act(async () => epicKey.click());
-  await flush();
-  expect(epicKey.getAttribute('aria-checked')).toBe('true');
-  expect(container.querySelectorAll('.om-sa-game-cover-stage figure')).toHaveLength(7);
-  expect(container.querySelector('.om-sa-game-cover-stage img, .om-sa-game-cover-stage video[poster]')).toBeNull();
-  expect(container.querySelectorAll('.om-sa-game-cover-stage video[autoplay]')).toHaveLength(7);
-  expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Make your next viral game.');
-  await act(async () => moneyKey.click());
-  await flush();
-  expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Build games. Turn play into pay.');
 
   // Selecting a gallery template fills an editable draft and preserves user edits across toggles.
   // The list pages its results, so search for this community racer.
@@ -4077,6 +4451,8 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   const gameFrame = () => container.querySelector<HTMLIFrameElement>(`iframe[title="${sampleCommunity.title}"]`);
   const originalFrame = gameFrame();
   expect(originalFrame?.getAttribute('src')).toBe(sampleCommunity.external!.url);
+  expect(container.querySelector('.om-sa-mode-hero')).toBeNull();
+  expect(container.querySelector('.om-sa-stream-head')).toBeNull();
   expect(communityCover.closest('.om-sa-game-tile')?.querySelector('.om-sa-game-tile-play-meta [data-playing]')?.textContent).toBe('Playing');
 
   expect(viewer?.querySelector('button[aria-label="Browser options"]')).toBeNull();
@@ -4155,6 +4531,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
     expect(viewer?.querySelector('[data-testid="mock-web-browser"]')?.textContent).toContain('https://example.com/');
   }, { timeout: 5000 });
   expect(viewer?.querySelector('[data-testid="mock-web-browser"]')?.getAttribute('data-endpoint')).toContain('/motion-api/super-agent/browser/');
+  expect(container.querySelector('.om-sa-stream-head')).toBeTruthy();
   expect(chatCreateCalls).toBe(0);
   expect(gameInput.textContent).toBe('Keep my draft intact');
   expect(container.querySelector('.om-sa-deliverables')).toBeNull();
@@ -4168,6 +4545,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await act(async () => gameTabOption.click());
   await flush();
   expect(viewer?.querySelector('iframe[title="Gate Legion"]')).toBeTruthy();
+  expect(container.querySelector('.om-sa-stream-head')).toBeNull();
 
   // Closing the last game preview tab via the switcher collapses the split viewer back to the full homepage
   const closeAllPreviewTabs = async () => {
@@ -4187,6 +4565,29 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   };
   await closeAllPreviewTabs();
   expect(container.querySelector('.om-sa-viewer')).toBeNull();
+
+  // The landing hero returns after closing the trial.
+  expect(container.querySelectorAll('.om-sa-game-cover-grid img')).toHaveLength(8);
+  const covers = [...container.querySelectorAll<HTMLElement>('.om-sa-game-cover-grid [data-cover-id]')];
+  const sources = covers.map(cover => cover.querySelector('video')?.getAttribute('src'));
+  expect(sources).toEqual(covers.map(cover => gamePreviewUrl(`hero-${cover.dataset.coverId}`)));
+  expect(new Set(sources).size).toBe(8);
+  expect(container.querySelectorAll('.om-sa-game-cover-grid figcaption')).toHaveLength(4);
+  expect(container.querySelector('.om-sa-game-cover-column > :last-child figcaption')).toBeNull();
+
+  // The hero switch moves to the AAA headline and display cards, then back
+  const [moneyKey, epicKey] = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-sa-game-mode-option'));
+  expect(moneyKey.getAttribute('aria-checked')).toBe('true');
+  await act(async () => epicKey.click());
+  await flush();
+  expect(epicKey.getAttribute('aria-checked')).toBe('true');
+  expect(container.querySelectorAll('.om-sa-game-cover-stage figure')).toHaveLength(7);
+  expect(container.querySelector('.om-sa-game-cover-stage img, .om-sa-game-cover-stage video[poster]')).toBeNull();
+  expect(container.querySelectorAll('.om-sa-game-cover-stage video[autoplay]')).toHaveLength(7);
+  expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Make your next viral game.');
+  await act(async () => moneyKey.click());
+  await flush();
+  expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Build games. Turn play into pay.');
 
   // Random play from the primary navigation opens the right-hand viewer directly on a game from the feed pool without creating a chat,
   // and clicking "Next game" switches in-place cleanly without stacking extra tabs.
@@ -4812,8 +5213,8 @@ it('sends built-in template instant-delivery vs in-place-edit inference signals 
     expect(turnPayload?.hiddenInstructions).toContain('No template parameters were overridden.');
     expect(turnPayload?.hiddenInstructions).toContain('The user did not write custom modification text in this turn.');
     expect(turnPayload?.hiddenInstructions).toContain('Controls: Tap or press Space to jump between lanterns.');
-    expect(turnPayload?.hiddenInstructions).toContain(`openmotion_game_set_status(id="${REMIXED_GAME_ID}", status="ready")`);
-    expect(turnPayload?.hiddenInstructions).toContain(`openmotion_present_artifact(kind="game-project", projectId="${REMIXED_GAME_ID}", title="Sky Lantern Dash")`);
+    expect(turnPayload?.hiddenInstructions).toContain(`opendesign_project_write(action="set_status", studio="game", projectId="${REMIXED_GAME_ID}", status="ready")`);
+    expect(turnPayload?.hiddenInstructions).toContain(`opendesign_present(target="artifact", studio="game", projectId="${REMIXED_GAME_ID}")`);
     expect(turnPayload?.hiddenInstructions).not.toContain('Proceed directly to building and testing');
     expect(turnPayload?.hiddenInstructions).not.toContain('Additional user notes:');
   } finally {
@@ -5935,7 +6336,7 @@ it('configures rich Image design scene/style/lighting/background options and sen
   expect(turnBodies[0]?.hiddenInstructions).toContain('Style: Editorial');
   expect(turnBodies[0]?.hiddenInstructions).toContain('Lighting: Neon');
   expect(turnBodies[0]?.hiddenInstructions).toContain('Background: Transparent');
-  expect(turnBodies[0]?.hiddenInstructions).toContain('openmotion_assets_use');
+  expect(turnBodies[0]?.hiddenInstructions).toContain('opendesign_capability_run');
   expect(container.querySelector('.om-sa-user-bubble')?.textContent).toBe('Neon product hero artwork');
 });
 
@@ -6019,7 +6420,7 @@ it('submits HTML Design Website clone with Reference URL, attached template, and
   expect(turnBodies[0]?.hiddenInstructions).toContain('Style: Bento');
   expect(turnBodies[0]?.hiddenInstructions).toContain('Theme: Dark');
   expect(turnBodies[0]?.hiddenInstructions).toContain('https://example.org/pricing');
-  expect(turnBodies[0]?.hiddenInstructions).toContain('openmotion_design_project');
+  expect(turnBodies[0]?.hiddenInstructions).toContain('opendesign_project_write');
   expect(container.querySelector('.om-sa-user-bubble')?.textContent).toBe('Rebuild pricing comparison section');
 });
 
@@ -8013,7 +8414,7 @@ it('auto-attaches sample reference images for edit cards, syncs scene/audioType,
   expect(sentTurns[0].attachments.some((a: any) => a.id === '11111111-1111-4111-8111-111111111111')).toBe(true);
   expect(sentTurns[0].hiddenInstructions).toContain('scene="image-edit"');
   expect(sentTurns[0].hiddenInstructions).toContain('"assetId":"11111111-1111-4111-8111-111111111111"');
-  expect(sentTurns[0].hiddenInstructions).toContain('openmotion_present_artifact(kind="asset", assetId=..., versionId=...)');
+  expect(sentTurns[0].hiddenInstructions).toContain('opendesign_present(target="artifact", assetId=..., versionId=...)');
   expect(editor.textContent).toBe('');
   expect(container.querySelector('.om-sa-followup-pill')).toBeNull();
 });
@@ -8309,6 +8710,7 @@ it('embeds Motion Studio Editor in Super Agent without remounting on revision up
   expect(src).toContain('project=mproj-1');
   expect(src).toContain('superAgent=1');
   expect(src).toContain('saBridge=');
+  expect(src).not.toContain('projectList=collapsed');
   const bridgeToken = new URLSearchParams(src.split('?')[1].split('#')[0]).get('saBridge')!;
   expect(bridgeToken).toBeTruthy();
 
@@ -8331,22 +8733,23 @@ it('embeds Motion Studio Editor in Super Agent without remounting on revision up
   });
   await flush();
 
-  // Revision bump via SSE snapshot must keep exact same iframe node (zero remount)
-  currentMotionChat = {
+  const emitMotionChat = async (next: SuperAgentChat) => {
+    currentMotionChat = next;
+    const listeners = MockEventSource.instances.at(-1)?.listeners.get('chat') ?? [];
+    expect(listeners.length).toBeGreaterThan(0);
+    await act(async () => {
+      for (const listener of listeners) {
+        listener(new MessageEvent('chat', { data: JSON.stringify(next) }));
+      }
+    });
+    await flush();
+  };
+
+  await emitMotionChat({
     ...currentMotionChat,
     artifacts: [{ ...currentMotionChat.artifacts[0], revision: 'mrev-2', updatedAt: 3000 }],
     updatedAt: 3000,
-  };
-  const es = MockEventSource.instances.at(-1);
-  if (es) {
-    const snapListeners = es.listeners.get('snapshot') ?? es.listeners.get('message') ?? [];
-    for (const fn of snapListeners) {
-      await act(async () => {
-        fn(new MessageEvent('snapshot', { data: JSON.stringify({ conversation: currentMotionChat }) }));
-      });
-    }
-    await flush();
-  }
+  });
   expect(document.querySelector('.om-sa-viewer iframe')).toBe(iframe);
 
   // Incoming om:sa-motion-selection updates the toolbar attach chip label
@@ -8426,6 +8829,26 @@ it('embeds Motion Studio Editor in Super Agent without remounting on revision up
     await flush();
     expect(postedToIframe.some((m: any) => m?.command === 'open-file' && m?.filePath === 'scenes/intro.html')).toBe(true);
   }
+
+  const closeViewer = container.querySelector<HTMLButtonElement>('.om-sa-viewer button[aria-label="Close viewer"]')!;
+  await act(async () => closeViewer.click());
+  expect(container.querySelector('.om-sa-viewer iframe')).toBeNull();
+
+  await emitMotionChat({
+    ...currentMotionChat,
+    artifacts: [{ ...currentMotionChat.artifacts[0], presentedAt: 4000, updatedAt: 4000 }],
+    updatedAt: 4000,
+  });
+  const automaticallyOpened = container.querySelector<HTMLIFrameElement>('.om-sa-viewer iframe')!;
+  expect(automaticallyOpened.src).toContain('projectList=collapsed');
+
+  await emitMotionChat({
+    ...currentMotionChat,
+    artifacts: [{ ...currentMotionChat.artifacts[0], presentedAt: 5000, updatedAt: 5000 }],
+    updatedAt: 5000,
+  });
+  expect(container.querySelector('.om-sa-viewer iframe')).toBe(automaticallyOpened);
+  expect(automaticallyOpened.src).toContain('projectList=collapsed');
 });
 
 it('enters Slide deck from primary Create slides card and Document from Explore more', async () => {
@@ -9682,7 +10105,7 @@ it('handles mode switching, tab release, publish state cleanup, and session tran
   });
   await flush();
 
-  // 1. Open viewer from header toggle on Game chat -> renders Game Studio mode; open Publish tab on game:arena-1
+  // 1. Open the Game Studio viewer and use Publish on game:arena-1.
   await vi.waitFor(async () => {
     await flush();
     expect(container.querySelector('button[aria-label="Artifact Viewer"]')).toBeTruthy();
@@ -9692,8 +10115,8 @@ it('handles mode switching, tab release, publish state cleanup, and session tran
     await flush();
     expect(container.querySelector('.om-sa-viewer')?.getAttribute('data-studio-mode')).toBe('game');
   }, { timeout: 3000 });
-  const publishTab = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tab[data-tab-id="publish"]')!;
-  await act(async () => publishTab.click());
+  const publishAction = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-actions button[aria-label="Publish"]')!;
+  await act(async () => publishAction.click());
   await flush();
   expect(container.querySelector('aside[aria-label="Publish panel"]')).toBeTruthy();
 

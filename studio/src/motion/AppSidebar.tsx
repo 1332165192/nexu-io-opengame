@@ -45,7 +45,6 @@ import { McpClientAvatar } from './McpClientAvatar';
 import { mcpClients, supportsLocalConnection, type McpClient } from './mcpClients';
 import { PricingEntry } from './PricingEntry';
 import type { SoundTabId } from './soundTabs';
-import { SourceUpdateNotice } from './SourceUpdateNotice';
 import { SuperAgentNavMenu } from './SuperAgentNavMenu';
 import { useMediaCatalog } from './useMediaCatalog';
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
@@ -1397,9 +1396,6 @@ export function AppSidebar({
           <PricingEntry trackingPage={trackingPage} layout="sidebar" />
         </div>
       )}
-      <div className="om-app-sidebar-update" onPointerEnter={() => scheduleCloseFlyout(70)}>
-        <SourceUpdateNotice layout="sidebar" onNotify={onNotify} />
-      </div>
       <div className="om-app-sidebar-foot" onPointerEnter={() => scheduleCloseFlyout(70)}>
         <div className="om-app-sidebar-foot-account">
           <ApplicationAccountMenu
@@ -1556,7 +1552,6 @@ export function AppCollapsedTopBar({
         <div className={isOverlay ? 'om-app-overlay-cluster' : 'om-app-collapsed-actions'}>
           {sidebarCollapsed && (
             <div className="om-app-header-links">
-              <SourceUpdateNotice onNotify={onNotify} />
               <CommunityLink />
               <GitHubLink />
             </div>

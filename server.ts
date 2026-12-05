@@ -27,7 +27,7 @@ import {
   resolveDefaultV2KernelMode,
 } from './shared/opendesign-kernel-tools.ts';
 import { superAgentConversations } from './gateway/super-agent.ts';
-import { searchModels } from './gateway/model-catalog.ts';
+import { readBuiltInKitPreview, searchModels } from './gateway/model-catalog.ts';
 import { collectWorkspaceResources } from './gateway/super-agent-resources.ts';
 import { pipeline } from 'node:stream/promises';
 import {
@@ -1009,6 +1009,14 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       }
     }
     if (motionRequest && url.pathname.startsWith('/api/model-catalog/')) {
+      const kitPreviewMatch = req.method === 'GET' ? /^\/api\/model-catalog\/kit-preview\/([a-z0-9_-]+)\/([a-z0-9_-]+)\.png$/.exec(url.pathname) : null;
+      if (kitPreviewMatch) {
+        const png = await readBuiltInKitPreview(kitPreviewMatch[1], kitPreviewMatch[2]);
+        if (!png) return json(res, 404, { error: 'Kit preview not found' });
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600', 'Content-Length': String(png.length) });
+        res.end(png);
+        return;
+      }
       if (req.method === 'GET' && url.pathname === '/api/model-catalog/search') return json(res, 200, await searchModels(url.searchParams.get('q'), url.searchParams.get('dimension'), url.searchParams.get('cursor')));
       if (req.method === 'POST' && ['/api/model-catalog/open', '/api/model-catalog/acquire'].includes(url.pathname)) {
         const data = await input(req, 8192);

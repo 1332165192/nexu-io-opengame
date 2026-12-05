@@ -9,16 +9,17 @@ import { useI18n } from '../i18n/I18n';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import { isIsolatedGameFrame, resolveGameFrameUrl } from '../motion/game/gameCatalog';
 import {
-  allParams, baseSkinId, changedParams, defaultSelection, isOriginalSelection, lookFor, playQuery, remixTemplateFor, setAiThemeThumb, setPendingMakeMine,
+  allParams, baseSkinId, buildRemixStateInput, defaultSelection, hydrateGameCopyFromServer, isOriginalSelection, lookFor, persistGameCopy, playQuery, remixTemplateFor, setAiThemeThumb, setPendingMakeMine,
   setSkinSelection, updateGameCopy, useRemixState, type GameRemixEvent, type GameSkinSelection, type GameSkinTemplate,
 } from '../motion/game/gameSkins';
+import { REMIX_HOST_QUERY_PARAM } from '../../../shared/game-remix-inject';
 import { partFit } from '../motion/game/themeDrawing';
 import { reportGameRemixClick, reportGameRemixResult, reportGameRemixShown } from '../motion/game/gameTracking';
 import type { GameCard, GameRemixOptions } from '../../../shared/game-contract';
 import type { SuperAgentActionCard, SuperAgentArtifact } from '../../../shared/super-agent';
 import { GameRemixPanel } from './GameRemixPanel';
 
-export type GameRemixOverrides = Pick<GameRemixOptions, 'skinId' | 'params'>;
+export type GameRemixOverrides = Pick<GameRemixOptions, 'skinId' | 'params' | 'hero' | 'heroAsset' | 'assets'>;
 
 /**
  * Plays a remix-aware game. The look and the numbers at load time travel in the URL; later number and
@@ -50,7 +51,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   const loadKey = `${gameId}|${baseSkinId(template, selection.skinId)}|${revision}|${reloadKey}|${retry}`;
   const path = useMemo(() => {
     const query = playQuery(template, selection);
-    return `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?${query ? `${query}&` : ''}rev=${encodeURIComponent(revision || String(reloadKey))}&r=${reloadKey}.${retry}&omViewportGuard=1&audioBridge=1`;
+    return `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?${query ? `${query}&` : ''}rev=${encodeURIComponent(revision || String(reloadKey))}&r=${reloadKey}.${retry}&omViewportGuard=1&audioBridge=1&${REMIX_HOST_QUERY_PARAM}=1`;
     // Numbers changed after load are posted to the running game instead of reloading it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadKey]);
@@ -73,7 +74,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   }, []);
   const params = allParams(template, selection);
   const paramsKey = JSON.stringify(params);
-  const look = lookFor(template, selection.skinId, remix.aiThemes);
+  const look = lookFor(template, selection.skinId, remix.aiThemes, gameId);
   const themeAssets = useMemo(() => {
     const assets = look.ai?.assets;
     if (!assets || !ownHeroFile || !template.heroAsset) return assets;
@@ -193,9 +194,10 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
 
 /** Matches the stylesheet's breakpoint where the panel stacks under the game. */
 const REMIX_STACKED_QUERY = '(max-width: 900px)';
+const REMIX_STACKED_PANE_WIDTH = 820;
 
 export function GameRemixHost({
-  artifact, isTrial, previewing, annotating, templateGame: trialTemplateGame, templateCatalog, orientation, canRemix, reloadKey, audio, feedRail,
+  artifact, isTrial, previewing, annotating, gameMeta, templateGame: trialTemplateGame, templateCatalog, orientation, canRemix, reloadKey, audio, feedRail,
   onMakeMine, onSendPrompt, onShare, onSignIn, onOpenCardSettings, children,
 }: {
   artifact: SuperAgentArtifact;
@@ -204,6 +206,8 @@ export function GameRemixHost({
   previewing: boolean;
   /** The annotation overlay belongs to the ordinary game view, so that view takes over while it is on. */
   annotating?: boolean;
+  /** Server record for a workspace copy, used to hydrate or backfill persisted remix state. */
+  gameMeta?: GameCard | null;
   /** The template card when the game on screen is a built-in template trial. */
   templateGame?: GameCard;
   /** Built-in template cards, so a remix copy's panel and reports are attributed to the template it came from. */
@@ -242,18 +246,30 @@ export function GameRemixHost({
   const [cleared, setCleared] = useState<GameRemixEvent | null>(null);
   const [makeState, setMakeState] = useState<'idle' | 'busy' | 'error'>('idle');
   const [resumed, setResumed] = useState(false);
-  // Wide windows: game, then this panel, then the feed's side rail at the far right. Narrow windows
-  // (the panel stacks under the game) leave the rail where the feed puts it, docked under the game.
+  // Wide panes: game, then this panel, then the feed's side rail at the far right. Narrow windows or split
+  // panes (the panel stacks under the game) leave the rail where the feed puts it, docked beside the game.
+  const [layoutEl, setLayoutEl] = useState<HTMLDivElement | null>(null);
   const [railSlot, setRailSlot] = useState<HTMLDivElement | null>(null);
   const [stacked, setStacked] = useState(() => typeof window !== 'undefined' && window.matchMedia?.(REMIX_STACKED_QUERY).matches);
   useEffect(() => {
     const query = window.matchMedia?.(REMIX_STACKED_QUERY);
-    if (!query) return;
-    const sync = () => setStacked(query.matches);
-    sync();
-    query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
-  }, []);
+    const compute = () => {
+      const paneWidth = layoutEl?.getBoundingClientRect().width ?? 0;
+      const paneNarrow = paneWidth > 0 && paneWidth <= REMIX_STACKED_PANE_WIDTH;
+      setStacked(Boolean(query?.matches) || paneNarrow);
+    };
+    compute();
+    query?.addEventListener('change', compute);
+    let observer: ResizeObserver | null = null;
+    if (layoutEl && typeof ResizeObserver === 'function') {
+      observer = new ResizeObserver(compute);
+      observer.observe(layoutEl);
+    }
+    return () => {
+      query?.removeEventListener('change', compute);
+      observer?.disconnect();
+    };
+  }, [layoutEl]);
   // DEV ONLY: `?remixSignedOut=1` on a dev server shows the signed-out path without signing out for real.
   const forcedSignedOut = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('remixSignedOut');
   const signedIn = !forcedSignedOut && getMotionSignedIn() === true;
@@ -272,19 +288,46 @@ export function GameRemixHost({
     reportGameRemixShown(templateGame);
   }, [gameId, mode, templateGame]);
 
+  const legacySyncedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (isTrial || !gameMeta) return;
+    if (gameMeta.remixState) {
+      hydrateGameCopyFromServer(gameMeta);
+      return;
+    }
+    if (
+      gameMeta.source === 'mine'
+      && gameMeta.id === gameId
+      && copy
+      && template
+      && !isOriginalSelection(template, copy)
+      && !legacySyncedRef.current.has(gameId)
+    ) {
+      legacySyncedRef.current.add(gameId);
+      void persistGameCopy(gameId, buildRemixStateInput(template, copy, { aiThemes: remix.aiThemes, agentHero: copy.agentHero, copyId: gameId }));
+    }
+  }, [copy, gameId, gameMeta, isTrial, remix.aiThemes, template]);
+
   const runMakeMine = useCallback(async () => {
     if (!template || !selection || !onMakeMine) return;
     setMakeState('busy');
     setPendingMakeMine(null);
     try {
-      const params = changedParams(template, selection);
-      // CALL POINT: `gameApi.remix(id, { ready: true, skinId, params })` in SuperAgentWorkspace.handleRemixGame.
-      const created = await onMakeMine({ skinId: selection.skinId, ...(Object.keys(params).length ? { params } : {}) });
+      const stateInput = buildRemixStateInput(template, selection, { aiThemes: remix.aiThemes });
+      const overrides: GameRemixOverrides = {
+        skinId: stateInput.skinId,
+        ...(stateInput.params && Object.keys(stateInput.params).length ? { params: stateInput.params } : {}),
+        ...(typeof stateInput.hero === 'string' ? { hero: stateInput.hero } : {}),
+        ...(typeof stateInput.heroAsset === 'string' ? { heroAsset: stateInput.heroAsset } : {}),
+        ...(stateInput.assets ? { assets: stateInput.assets } : {}),
+      };
+      // CALL POINT: `gameApi.remix(id, { ready: true, ...overrides })` in SuperAgentWorkspace.handleRemixGame.
+      const created = await onMakeMine(overrides);
       setMakeState(created === null ? 'error' : 'idle');
     } catch {
       setMakeState('error');
     }
-  }, [onMakeMine, selection, template]);
+  }, [onMakeMine, remix.aiThemes, selection, template]);
 
   // Sign-in finished while "make it mine" was waiting: continue with the same look and numbers.
   useEffect(() => {
@@ -400,7 +443,7 @@ export function GameRemixHost({
   };
 
   return (
-    <div className="om-remix-layout" data-testid="game-remix-layout" data-mode={mode}>
+    <div ref={setLayoutEl} className="om-remix-layout" data-testid="game-remix-layout" data-mode={mode}>
       <div ref={stageRef} className="om-remix-stage" data-skinned={(remixFrame && !inFeed) || undefined} data-orientation={template?.orientation ?? orientation ?? 'landscape'}>
         {/* Always wrapped, so the feed stage is not remounted when the remix picture takes over. */}
         {frameNode && !inFeed ? frameNode : (
@@ -425,8 +468,14 @@ export function GameRemixHost({
             if (!template) return;
             inPlayRef.current = true;
             setCompare('mine');
-            if (mode === 'copy') updateGameCopy(gameId, next);
-            else setSkinSelection(template.id, next);
+            if (mode === 'copy') {
+              const nextAgentHero = Boolean(copy?.agentHero && copy.skinId === next.skinId && !next.hero);
+              legacySyncedRef.current.add(gameId);
+              updateGameCopy(gameId, next);
+              void persistGameCopy(gameId, buildRemixStateInput(template, next, { aiThemes: remix.aiThemes, agentHero: nextAgentHero, copyId: gameId }));
+            } else {
+              setSkinSelection(template.id, next);
+            }
           }}
           resumedAfterSignIn={resumed && makeState !== 'error'}
           makeMineState={pendingHere && !signedIn ? 'needs-sign-in' : makeState}

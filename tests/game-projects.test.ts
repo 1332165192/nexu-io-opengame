@@ -70,14 +70,11 @@ test('draft lifecycle, remix, persisted local viewer and concurrent counters',()
   assert.match(agentInstruction,/pixel style, racing, space setting\. A small space racer/);
   assert.doesNotMatch(agentInstruction,/openmotion_generate_asset/);
   assert.doesNotMatch(agentInstruction,/openmotion_read_workflow/);
-  assert.match(agentInstruction,/openmotion:\/\/workflow\/game\/start/);
-  assert.match(agentInstruction,/openmotion_media_use/);
-  assert.match(agentInstruction,/openmotion_assets_use\(action="generate"\)/);
-  const phase1ToolNames = new Set(mcpRegistry('phase1').tools.map(tool => tool.name));
-  for (const match of agentInstruction.matchAll(/\bopenmotion_[a-z_]+\b/g)) {
-    assert.ok(phase1ToolNames.has(match[0]), `agentInstruction references hidden tool ${match[0]}`);
-  }
-  assert.match(agentInstruction,/openmotion-game/); assert.match(agentInstruction,new RegExp(game.id));
+  assert.match(agentInstruction,/opendesign:\/\/workflow\/game\/start/);
+  assert.match(agentInstruction,/opendesign_discover/);
+  assert.match(agentInstruction,/opendesign_capability_run/);
+  assert.doesNotMatch(agentInstruction,/\bopenmotion_[a-z_]+\b/);
+  assert.match(agentInstruction,/OpenDesign Game Studio/); assert.match(agentInstruction,new RegExp(game.id));
   assert.match((await service.read(game.id,'index.html')).content,/requestAnimationFrame/);
   assert.equal((await service.validate(game.id)).passed,true);
   await Promise.all(Array.from({length:12},()=>service.interact(game.id,'play')));
@@ -133,11 +130,11 @@ test('a one-click remix copies the template project files and briefs an in-place
   assert.match(handoff.agentInstruction,/copied from a complete, playable built-in template/);
   assert.match(handoff.agentInstruction,/keep it playable while you work: do NOT set its status to "building"/);
   assert.match(handoff.agentInstruction,/smallest in-place edits/);
-  assert.match(handoff.agentInstruction,/Verify once: openmotion_game_validate, then a single openmotion_game_playtest/);
+  assert.match(handoff.agentInstruction,/Verify once: opendesign_verify\(studio="game", projectId="[^"]+", verifier="validate"\), then a single opendesign_verify\(studio="game", projectId="[^"]+", verifier="playtest"\)/);
   // A game built from a brief has no template files to copy and keeps the full build workflow.
   const scratch=await service.handoff(game.id);
   assert.doesNotMatch(scratch.agentInstruction,/keep it playable while you work/);
-  assert.match(scratch.agentInstruction,/Use the openmotion-game Skill to build/);
+  assert.match(scratch.agentInstruction,/Use the OpenDesign Game Studio workflow to build/);
 }));
 
 test('safe static/text paths reject traversal, metadata, symlinks, invalid batches and oversized text',()=>fixture(async(service,workspace)=>{
@@ -457,7 +454,7 @@ test('playable-ad briefs are portrait single-player only and carry the ad recipe
   assert.equal(game.playableAd,true);
   assert.doesNotMatch(agentInstruction,/inline in index\.html/i);
   assert.doesNotMatch(agentInstruction,/loads nothing from the network/i);
-  assert.match(agentInstruction,/openmotion_media_use/);
+  assert.match(agentInstruction,/opendesign_discover/);
   const stored=JSON.parse(await readFile(path.join(service.root,game.id,'game.json'),'utf8'));
   assert.match(stored.rawPrompt,/portrait 9:16 phone game/);
   assert.match(stored.rawPrompt,/Format: playable ad/);
@@ -467,12 +464,12 @@ test('playable-ad briefs are portrait single-player only and carry the ad recipe
   const handoff=await service.handoff(game.id);
   assert.doesNotMatch(handoff.agentInstruction,/loads nothing from the network/i);
   assert.doesNotMatch(handoff.agentInstruction,/inline in index\.html/i);
-  assert.match(handoff.agentInstruction,/openmotion_media_use/);
+  assert.match(handoff.agentInstruction,/opendesign_discover/);
   // Direct same-orientation remix of a legacy playable ad also refreshes the stored suffix and instruction.
   const legacyRemix=await service.remix(game.id);
   assert.doesNotMatch(legacyRemix.agentInstruction,/loads nothing from the network/i);
   assert.doesNotMatch(legacyRemix.agentInstruction,/inline in index\.html/i);
-  assert.match(legacyRemix.agentInstruction,/openmotion_media_use/);
+  assert.match(legacyRemix.agentInstruction,/opendesign_discover/);
   const legacyRemixStored=JSON.parse(await readFile(path.join(service.root,legacyRemix.game.id,'game.json'),'utf8'));
   assert.doesNotMatch(legacyRemixStored.rawPrompt,/loads nothing from the network/i);
   // Landscape or multiplayer briefs ignore the flag rather than building a broken ad.
@@ -1288,6 +1285,9 @@ test('HTML and SVG have one opaque-origin sandbox CSP with local asset and room 
     assert.match(csp,/(?:^|;)\s*form-action 'none'(?:;|$)/);
     assert.doesNotMatch(csp,/allow-same-origin/);assert.equal(csp.match(/sandbox/g).length,1);
     assert.match(csp,/blob: data:|data: blob:/);assert(csp.includes(`ws://localhost:4321${prefix}/${game.id}/rooms/`));
+    assert.match(csp,/script-src [^;]*data:[^;]*blob:/);
+    assert.match(csp,/style-src [^;]*data:[^;]*blob:/);
+    assert.match(csp,/worker-src 'none'/);
     assert.equal(headers['Access-Control-Allow-Origin'],'*');
   }
 }));
@@ -1352,7 +1352,7 @@ test('single-player workspace drafts return a complete Agent handoff; templates 
   const handoff=await service.handoff(created.game.id);
   assert.equal(handoff.gameId,created.game.id); assert.equal(handoff.status,'draft');
   assert.equal(handoff.agentInstruction,created.agentInstruction);
-  for(const part of [created.game.id,'openmotion_game_get','openmotion_game_set_status','Zombie night shift','portrait 9:16','Build a single-player game']) assert(handoff.agentInstruction.includes(part),part);
+  for(const part of [created.game.id,'opendesign_project_read','opendesign_project_write','Zombie night shift','portrait 9:16','Build a single-player game']) assert(handoff.agentInstruction.includes(part),part);
   await service.status(created.game.id,'building'); assert.equal((await service.handoff(created.game.id)).status,'building');
   const template=path.join(service.templates,'racer'); await mkdir(template,{recursive:true});
   await writeFile(path.join(template,'game.json'),JSON.stringify({...created.game,id:'racer',status:'published',source:'template'}));
@@ -1577,7 +1577,7 @@ test('built-in published template remixes keep a clean title and emit dual-path 
   assert.match(plain.agentInstruction,/deliver immediately with zero rebuild/);
   assert.match(plain.agentInstruction,/never mention templates, copying source files/i);
   assert.match(plain.agentInstruction,/User-facing voice \(applies to BOTH paths above\)/);
-  assert.match(plain.agentInstruction,/openmotion_game_read_file/);
+  assert.match(plain.agentInstruction,/opendesign_file_read/);
   assert.doesNotMatch(plain.agentInstruction,/Explicit parameter overrides vs template defaults/);
   assert.equal((await service.handoff(plain.game.id)).agentInstruction,plain.agentInstruction);
 
@@ -1593,7 +1593,7 @@ test('built-in published template remixes keep a clean title and emit dual-path 
   assert.equal((await service.get(plain.game.id)).status,'draft');
   const editedHandoff=await service.handoff(plain.game.id);
   assert.doesNotMatch(editedHandoff.agentInstruction,/deliver immediately with zero rebuild/);
-  assert.match(editedHandoff.agentInstruction,/Use the openmotion-game Skill to remix game/);
+  assert.match(editedHandoff.agentInstruction,/Use the OpenDesign Game Studio workflow to remix game/);
 
   // Built-in template remix with explicit parameter overrides
   const overridden=await service.remix('ball-match',{style:'pixel',orientation:'landscape'});
@@ -1605,7 +1605,7 @@ test('built-in published template remixes keep a clean title and emit dual-path 
   await service.status(overridden.game.id,'failed');
   const failedHandoff=await service.handoff(overridden.game.id);
   assert.doesNotMatch(failedHandoff.agentInstruction,/deliver immediately with zero rebuild/);
-  assert.match(failedHandoff.agentInstruction,/Use the openmotion-game Skill to remix game/);
+  assert.match(failedHandoff.agentInstruction,/Use the OpenDesign Game Studio workflow to remix game/);
 
   // Unfinished (draft) template never triggers the built-in template fast path
   const draftTplDir=path.join(service.templates,'wip-template');
@@ -1621,7 +1621,7 @@ test('built-in published template remixes keep a clean title and emit dual-path 
   const ownRemix=await service.remix(draft.id);
   assert.match(ownRemix.game.title,/ remix$/);
   assert.doesNotMatch(ownRemix.agentInstruction,/deliver immediately with zero rebuild/);
-  assert.match(ownRemix.agentInstruction,/Use the openmotion-game Skill to remix game/);
+  assert.match(ownRemix.agentInstruction,/Use the OpenDesign Game Studio workflow to remix game/);
 }));
 
 test('3D briefs auto-infer style "3d" and scaffold vendored Three.js unless negated or overridden',()=>fixture(async(_,workspace)=>{
@@ -2209,7 +2209,7 @@ test('updateMeta supports correcting playableAd, orientation, and classification
   // and initial build instructions do not ask upfront for local-market publication consent.
   assert.match(created.agentInstruction, /UI composer metadata \(non-binding\)/);
   assert.doesNotMatch(created.agentInstruction, /Ask for local-market publication consent/i);
-  assert.match(created.agentInstruction, /call openmotion_game_publish only when the user explicitly asks to publish/);
+  assert.match(created.agentInstruction, /call opendesign_publish\(target="local_market", action="publish", studio="game", projectId="[^"]+"\) only when the user explicitly asks to publish/);
   assert.doesNotMatch(created.agentInstruction, /^[\s\S]*\nBuild a single-player game\. Follow the playable-ad recipe/);
 
   // Clearing playableAd refreshes stored rawPrompt so subsequent handoffs never resurrect Format: playable ad.

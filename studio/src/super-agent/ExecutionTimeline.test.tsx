@@ -1274,6 +1274,50 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
     expect(open.mock.calls).toEqual(assets.map(asset => [asset.id]));
   });
 
+  it('hides a duplicate Motion editor link only when the matching project card is shown', async () => {
+    const project: SuperAgentChat['artifacts'][number] = {
+      id: 'motion:reel', kind: 'motion-project', title: 'Product Reel', projectId: 'reel',
+      sessionId: 'reel-session', createdAt: 2, updatedAt: 2,
+    };
+    const exported: SuperAgentChat['artifacts'][number] = {
+      id: 'export:reel', kind: 'motion-export', title: 'Product Reel.mp4', projectId: 'reel',
+      createdAt: 2, updatedAt: 2,
+    };
+    const editorUrl = `${window.location.origin}/editor/reel?session=reel-session&embed=1#project/reel`;
+    const chat: SuperAgentChat = {
+      ...chatWithCards([]), intent: 'video', artifacts: [project, exported],
+      messages: [
+        { id: 'user', role: 'user', text: 'Make a product reel', createdAt: 1 },
+        { id: 'reply', role: 'assistant', phase: 'final_answer', createdAt: 2, text: [
+          'The reel is ready.',
+          `[Open the editable project](${editorUrl})`,
+          '[Review the second shot](/editor/reel#project/reel?t=2)',
+          '[Open another project](/editor/other)',
+          '[Review a different workspace](https://example.com/editor/reel)',
+        ].join('\n') },
+      ],
+    };
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const render = (conversation: SuperAgentChat) => act(async () => root!.render(
+      <I18nProvider initialLocale="en">
+        <ExecutionTimeline chat={conversation} busy={false} sending={false} onOpenArtifactId={vi.fn()}
+          onPreviewAttachment={vi.fn()} onCopyText={vi.fn()} onApprove={vi.fn()} />
+      </I18nProvider>,
+    ));
+
+    await render(chat);
+    expect(container.querySelector('.om-sa-deliverable-card[data-kind="motion-project"]')).toBeTruthy();
+    expect(container.textContent).not.toContain('Open the editable project');
+    expect(container.textContent).toContain('Review the second shot');
+    expect(container.textContent).toContain('Open another project');
+    expect(container.textContent).toContain('Review a different workspace');
+
+    await render({ ...chat, artifacts: [exported] });
+    expect(container.textContent).toContain('Open the editable project');
+  });
+
   it('promotes the primary game deliverable as a Hero card above supporting media assets and demotes changed files on creative turns', async () => {
     const now = Date.now();
     const chat: SuperAgentChat = {
@@ -2344,6 +2388,201 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
 
     // Same healKey (verify:validate) passing heals the earlier validation failure.
     expect(container.querySelector('.om-sa-work-pill[data-tone="danger"]')).toBeNull();
+  });
+
+  it('renders Kernel v2 game build status, media wait, workflow guide details, and inline tuning cards identically to legacy tools', async () => {
+    const now = Date.now();
+    const runningChat: SuperAgentChat = {
+      id: 'chat-kernel-v2-running',
+      title: 'Orbital Dash',
+      intent: 'game',
+      engine: 'codex',
+      model: 'default',
+      permissionMode: 'auto',
+      state: 'running',
+      createdAt: now - 10_000,
+      updatedAt: now,
+      artifacts: [],
+      approvals: [],
+      turnActivity: {
+        phase: 'tool',
+        activeToolName: 'opendesign_verify',
+        startedAt: now - 8_000,
+        updatedAt: now,
+      },
+      messages: [
+        { id: 'u1', role: 'user', text: 'Build an orbital dash game', createdAt: now - 10_000 },
+        {
+          id: 't-wf',
+          role: 'tool',
+          text: 'opendesign_catalog',
+          createdAt: now - 9_000,
+          toolEvent: {
+            callId: 'c-wf',
+            tool: 'opendesign_catalog',
+            label: 'Read workflow guide',
+            status: 'completed',
+            category: 'mcp',
+            domain: 'game',
+            operation: 'workflows:get',
+            readOnly: true,
+            progressKey: 'catalog:workflows',
+            inputPreview: JSON.stringify({ kind: 'workflows', action: 'get', id: 'game/start' }),
+            startedAt: now - 9_000,
+            finishedAt: now - 8_800,
+          },
+        },
+        {
+          id: 't-wait',
+          role: 'tool',
+          text: 'opendesign_job_read',
+          createdAt: now - 7_000,
+          toolEvent: {
+            callId: 'c-wait',
+            tool: 'opendesign_job_read',
+            label: 'Waited for background jobs',
+            status: 'running',
+            category: 'mcp',
+            domain: 'media',
+            operation: 'wait_all',
+            readOnly: true,
+            progressKey: 'job_read:wait_all',
+            inputPreview: JSON.stringify({ action: 'wait_all', jobIds: ['job-1'] }),
+            startedAt: now - 7_000,
+          },
+        },
+      ],
+    };
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <ExecutionTimeline
+            chat={runningChat}
+            busy={true}
+            sending={false}
+            engineLabel="Codex"
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onApprove={vi.fn()}
+            onCopyText={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    // opendesign_job_read(wait_all) must show media wait status instead of collapsing into prep checks.
+    expect(container.textContent).toContain('Waiting for media generation…');
+
+    // Running opendesign_verify(playtest) must display the progressive playtest label.
+    const playtestRunningChat: SuperAgentChat = {
+      ...runningChat,
+      messages: [
+        runningChat.messages[0]!,
+        {
+          id: 't-playtest',
+          role: 'tool',
+          text: 'opendesign_verify',
+          createdAt: now - 4_000,
+          toolEvent: {
+            callId: 'c-playtest',
+            tool: 'opendesign_verify',
+            label: 'Playtested game in headless browser',
+            status: 'running',
+            category: 'mcp',
+            domain: 'game',
+            operation: 'playtest',
+            readOnly: true,
+            progressKey: 'verify:playtest',
+            inputPreview: JSON.stringify({ studio: 'game', projectId: 'g1', verifier: 'playtest' }),
+            startedAt: now - 4_000,
+          },
+        },
+      ],
+    };
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <ExecutionTimeline
+            chat={playtestRunningChat}
+            busy={true}
+            sending={false}
+            engineLabel="Codex"
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onApprove={vi.fn()}
+            onCopyText={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    expect(container.textContent).toContain('Playtesting game…');
+
+    // Completed Kernel v2 tune call must render the inline live tuning card in the turn.
+    const tunedChat: SuperAgentChat = {
+      ...runningChat,
+      state: 'idle',
+      turnActivity: undefined,
+      messages: [
+        runningChat.messages[0]!,
+        {
+          id: 't-tune',
+          role: 'tool',
+          text: 'opendesign_studio_action',
+          createdAt: now - 2_000,
+          toolEvent: {
+            callId: 'c-tune',
+            tool: 'opendesign_studio_action',
+            label: 'Tuned game feel parameters',
+            status: 'completed',
+            category: 'mcp',
+            domain: 'game',
+            operation: 'tune:apply_draft',
+            readOnly: false,
+            progressKey: 'studio_action:tune',
+            inputPreview: JSON.stringify({ studio: 'game', projectId: 'g1', action: 'tune', params: { patch: { gravity: 960 } } }),
+            tuningCard: {
+              id: 'tune:g1:c-tune',
+              gameId: 'g1',
+              artifactId: 'game:g1',
+              action: 'apply_draft',
+              focusIds: ['gravity'],
+              previousValues: { gravity: 820 },
+              targetValues: { gravity: 960 },
+              note: 'Snappier fall',
+              appliedAt: now - 1_500,
+            },
+            startedAt: now - 2_000,
+            finishedAt: now - 1_500,
+          },
+        },
+      ],
+    };
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <ExecutionTimeline
+            chat={tunedChat}
+            busy={false}
+            sending={false}
+            engineLabel="Codex"
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onApprove={vi.fn()}
+            onCopyText={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    expect(container.querySelector('.om-sa-tuning-cards')).toBeTruthy();
   });
 });
 

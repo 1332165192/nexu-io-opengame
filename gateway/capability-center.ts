@@ -65,7 +65,15 @@ import {
 } from './media-telemetry.ts';
 import { balanceLowTopupForJob, busyQueueGuidanceForJob, codexCircuitRejectionFields, codexRecoveryHandoffForJob, mediaUse, type McpChannel } from './media-use.ts';
 import { canAutoRouteCodex } from './connections.ts';
-import { discoverOpenDesign3d, discoverOpenDesignSpatial, discoverOpenDesignWorld, type OpenDesign3dDiscovery } from './opendesign-3d.ts';
+import {
+  discoverOpenDesign3d,
+  discoverOpenDesignSpatial,
+  discoverOpenDesignWorld,
+  filterGlbCompatible3dOperations,
+  preflightOpenDesign3dRequest,
+  type OpenDesign3dDiscovery,
+} from './opendesign-3d.ts';
+import { extractSchemaParameterSummary } from './opendesign.ts';
 import { gatewayFor } from './service.ts';
 import { transcriptOperation } from './transcript-operations.ts';
 import { transcriptsFor } from './transcription.ts';
@@ -457,52 +465,103 @@ export async function capabilityDiscover(
   }
   if (args.action === 'models') {
     if (args.modality === '3d') {
-      const { live3d, liveWorld } = await discoverOpenDesignSpatial(store, args.refresh === true);
+      if (args.query !== undefined && (typeof args.query !== 'string' || args.query.length > 200)) {
+        throw new Error('Invalid model search');
+      }
+      const offset = args.offset ?? 0;
+      const limit = args.limit ?? 100;
+      if (!Number.isInteger(offset) || Number(offset) < 0 || !Number.isInteger(limit) || Number(limit) < 1 || Number(limit) > 100) {
+        throw new Error('Invalid model pagination');
+      }
+      const { live3d, liveWorld } = await discoverOpenDesignSpatial(store, args.refresh === true, args.provider);
       const byProvider = new Map<string, any[]>();
-      if (live3d.available && live3d.provider) {
+      if (live3d.available && live3d.provider && (!args.provider || live3d.provider === args.provider)) {
         byProvider.set(live3d.provider, [
           ...(byProvider.get(live3d.provider) ?? []),
-          ...live3d.models.map(item => ({
-            id: `${live3d.provider}:${item.modelId}`,
-            provider: live3d.provider,
-            modelId: item.modelId,
-            label: item.label,
-            modality: '3d',
-            mode: 'text-to-3d',
-            capabilityId: '3d-asset',
-            source: 'live',
-            ...(item.tier ? { tier: item.tier } : {}),
-            ...(item.bestFor?.length ? { bestFor: item.bestFor } : {}),
-            ...(item.description ? { description: item.description } : {}),
-            ...(item.capabilities ? { nativeOptions: item.capabilities } : {}),
-          })),
+          ...live3d.models.map(item => {
+            const schemaParams = extractSchemaParameterSummary(item.inputSchema);
+            const compatibleOps = filterGlbCompatible3dOperations(item);
+            return {
+              id: `${live3d.provider}:${item.modelId}`,
+              provider: live3d.provider,
+              modelId: item.modelId,
+              label: item.label,
+              modality: '3d',
+              mode: 'text-to-3d',
+              capabilityId: '3d-asset',
+              source: 'live',
+              ...(item.tier ? { tier: item.tier } : {}),
+              ...(item.bestFor?.length ? { bestFor: item.bestFor } : {}),
+              ...(item.description ? { description: item.description } : {}),
+              ...(item.recommendedCapabilities?.length ? { recommendedCapabilities: item.recommendedCapabilities } : {}),
+              ...(compatibleOps?.length ? { operations: compatibleOps } : {}),
+              ...(item.limits ? { limits: item.limits } : {}),
+              ...(schemaParams?.length ? { parameters: schemaParams } : {}),
+              ...(item.capabilities ? { nativeOptions: item.capabilities } : {}),
+            };
+          }),
         ]);
       }
-      if (liveWorld.available && liveWorld.provider) {
+      if (liveWorld.available && liveWorld.provider && (!args.provider || liveWorld.provider === args.provider)) {
         byProvider.set(liveWorld.provider, [
           ...(byProvider.get(liveWorld.provider) ?? []),
-          ...liveWorld.models.map(item => ({
-            id: `${liveWorld.provider}:${item.modelId}`,
-            provider: liveWorld.provider,
-            modelId: item.modelId,
-            label: item.label,
-            modality: '3d',
-            mode: 'text-to-world',
-            capabilityId: '3d-world',
-            source: 'live',
-            ...(item.tier ? { tier: item.tier } : {}),
-            ...(item.bestFor?.length ? { bestFor: item.bestFor } : {}),
-            ...(item.description ? { description: item.description } : {}),
-            ...(item.capabilities ? { nativeOptions: item.capabilities } : {}),
-          })),
+          ...liveWorld.models.map(item => {
+            // TODO(OPEND-5839): remove worldlabs-atlas guard once Admin replaces its Marble v1 parameters_schema with Atlas v2 fields (OPEND-6182).
+            const schemaParams = item.modelId === 'worldlabs-atlas' ? undefined : extractSchemaParameterSummary(item.inputSchema);
+            return {
+              id: `${liveWorld.provider}:${item.modelId}`,
+              provider: liveWorld.provider,
+              modelId: item.modelId,
+              label: item.label,
+              modality: '3d',
+              mode: 'text-to-world',
+              capabilityId: '3d-world',
+              source: 'live',
+              ...(item.tier ? { tier: item.tier } : {}),
+              ...(item.bestFor?.length ? { bestFor: item.bestFor } : {}),
+              ...(item.description ? { description: item.description } : {}),
+              ...(item.recommendedCapabilities?.length ? { recommendedCapabilities: item.recommendedCapabilities } : {}),
+              ...(item.operations?.length ? { operations: item.operations } : {}),
+              ...(item.limits ? { limits: item.limits } : {}),
+              ...(schemaParams?.length ? { parameters: schemaParams } : {}),
+              ...(item.capabilities ? { nativeOptions: item.capabilities } : {}),
+            };
+          }),
         ]);
       }
       if (byProvider.size === 0) {
         return { providers: [], catalogs: [], setupRequired: true };
       }
+      const searchTerms = typeof args.query === 'string' && args.query.trim()
+        ? args.query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+        : [];
+      const matchesQuery = (model: any) => {
+        if (searchTerms.length === 0) return true;
+        const haystack = [
+          model.id,
+          model.modelId,
+          model.label,
+          model.description,
+          model.capabilityId,
+          model.mode,
+          ...(Array.isArray(model.bestFor) ? model.bestFor : []),
+          ...(Array.isArray(model.operations) ? model.operations : []),
+          ...(Array.isArray(model.recommendedCapabilities) ? model.recommendedCapabilities : []),
+        ].filter(Boolean).join(' ').toLowerCase();
+        return searchTerms.every(term => haystack.includes(term));
+      };
       return {
         providers: [...byProvider.keys()],
-        catalogs: [...byProvider.entries()].map(([provider, models]) => ({ provider, models })),
+        catalogs: [...byProvider.entries()].map(([provider, rawModels]) => {
+          const filtered = rawModels.filter(matchesQuery);
+          const page = filtered.slice(Number(offset), Number(offset) + Number(limit));
+          return {
+            provider,
+            models: page,
+            total: filtered.length,
+            nextOffset: Number(offset) + Number(limit) < filtered.length ? Number(offset) + Number(limit) : null,
+          };
+        }),
         setupRequired: false,
       };
     }
@@ -716,15 +775,26 @@ export async function capabilityDiscover(
         ? (() => {
             const discovery = scriptId === 'opendesign-world' ? liveWorld : live3d;
             return discovery.available && discovery.provider
-              ? discovery.models.map(m => ({
-                  id: `${discovery.provider}:${m.modelId}`,
-                  provider: discovery.provider,
-                  modelId: m.modelId,
-                  label: m.label,
-                  mode: scriptId === 'opendesign-world' ? 'text-to-world' : 'text-to-3d',
-                  ...(trimDesc(m.description) ? { description: trimDesc(m.description) } : {}),
-                  ...(m.recommendedCapabilities?.length ? { recommendedCapabilities: m.recommendedCapabilities } : {}),
-                }))
+              ? discovery.models.map(m => {
+                  // TODO(OPEND-5839): remove worldlabs-atlas guard once Admin replaces its Marble v1 parameters_schema (OPEND-6182).
+                  const paramSummary = scriptId === 'opendesign-world' && m.modelId === 'worldlabs-atlas'
+                    ? undefined
+                    : extractSchemaParameterSummary(m.inputSchema);
+                  const parameterKeys = paramSummary?.map(p => p.key);
+                  const ops = scriptId === 'opendesign-3d' ? filterGlbCompatible3dOperations(m) : m.operations;
+                  return {
+                    id: `${discovery.provider}:${m.modelId}`,
+                    provider: discovery.provider,
+                    modelId: m.modelId,
+                    label: m.label,
+                    mode: scriptId === 'opendesign-world' ? 'text-to-world' : 'text-to-3d',
+                    ...(trimDesc(m.description) ? { description: trimDesc(m.description) } : {}),
+                    ...(m.recommendedCapabilities?.length ? { recommendedCapabilities: m.recommendedCapabilities } : {}),
+                    ...(ops?.length ? { operations: ops } : {}),
+                    ...(parameterKeys?.length ? { parameterKeys } : {}),
+                    ...(m.limits ? { limits: m.limits } : {}),
+                  };
+                })
               : [];
           })()
         : [];
@@ -1128,24 +1198,32 @@ export async function capabilityRun(
         if (!handler) throw new Error(`CAPABILITY_UNAVAILABLE: Script executor ${scriptId} is not registered`);
         if (isDryRun) {
           let selectedModel = `script:${scriptId}`;
-          if (scriptId === 'opendesign-3d' || scriptId === 'opendesign-world') {
+          if (scriptId === 'opendesign-3d') {
+            const preflight = await preflightOpenDesign3dRequest({
+              store,
+              model: typeof args.model === 'string' && args.model.trim() ? args.model.trim() : undefined,
+              prompt: rawPrompt,
+              referencesCount: references.length,
+              options,
+              parameters: args.parameters && typeof args.parameters === 'object' && !Array.isArray(args.parameters)
+                ? args.parameters as Record<string, unknown>
+                : {},
+            });
+            selectedModel = `${preflight.provider}:${preflight.modelId}`;
+          } else if (scriptId === 'opendesign-world') {
             const requestedModel = typeof args.model === 'string' && args.model.trim() ? args.model.trim() : undefined;
             const colon = requestedModel?.indexOf(':') ?? -1;
             const requestedProvider = colon > 0 && requestedModel ? requestedModel.slice(0, colon) : undefined;
             const requestedModelId = colon > 0 && requestedModel ? requestedModel.slice(colon + 1) : requestedModel;
-            const liveSpatial = scriptId === 'opendesign-world'
-              ? await discoverOpenDesignWorld(store, false, requestedProvider)
-              : await discoverOpenDesign3d(store, false, requestedProvider);
+            const liveSpatial = await discoverOpenDesignWorld(store, false, requestedProvider);
             if (!liveSpatial.available || !liveSpatial.provider) {
               throw new Error(
-                scriptId === 'opendesign-world'
-                  ? 'CAPABILITY_UNAVAILABLE: No active 3D world model is currently exposed on your configured OpenDesign account or Cloud gateway'
-                  : 'CAPABILITY_UNAVAILABLE: No active 3D model is currently exposed on your configured OpenDesign account or Cloud gateway',
+                'CAPABILITY_UNAVAILABLE: No active 3D world model is currently exposed on your configured OpenDesign account or Cloud gateway',
               );
             }
             const matchedModel = requestedModelId
               ? liveSpatial.models.find(m => m.modelId === requestedModelId)
-              : liveSpatial.models[0];
+              : liveSpatial.models.find(m => m.modelId === 'worldlabs-atlas') ?? liveSpatial.models[0];
             if (requestedModelId && !matchedModel) {
               throw new Error(`CAPABILITY_MODEL_INCOMPATIBLE: Model ${requestedModel} is not available for capability ${cap.id}`);
             }
