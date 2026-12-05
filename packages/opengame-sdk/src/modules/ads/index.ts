@@ -58,3 +58,12 @@ export {
   type MonetagTmaAdAdapterOptions,
   type MonetagTmaResult,
 } from './adapters/monetag-tma.ts';
+export {
+  createPlaygamaAdAdapter,
+  PLAYGAMA_BRIDGE_CDN_URL,
+  type PlaygamaAdAdapterOptions,
+  type PlaygamaAdState,
+  type PlaygamaBridgeAdvertisement,
+  type PlaygamaBridgeGlobal,
+  type PlaygamaBridgePlatform,
+} from './adapters/playgama.ts';

@@ -18,6 +18,7 @@ import type {
   GameBridgeAds,
 } from './types.ts';
 import { createCrazyGamesAdAdapter } from './adapters/crazygames.ts';
+import { createPlaygamaAdAdapter } from './adapters/playgama.ts';
 import { createPokiAdAdapter } from './adapters/poki.ts';
 import { createYouTubeAdAdapter } from './adapters/youtube.ts';
 
@@ -121,6 +122,7 @@ function findPreinstalledBridgeAds(
 }
 
 function autoResolveAdapter(ctx: SdkModuleContext): AdAdapter {
+  if (ctx.env.host === 'playgama') return createPlaygamaAdAdapter({ globalScope: ctx.host });
   if (ctx.env.host === 'crazygames') return createCrazyGamesAdAdapter({ globalScope: ctx.host });
   if (ctx.env.host === 'poki') return createPokiAdAdapter({ globalScope: ctx.host });
   if (ctx.env.host === 'youtube') return createYouTubeAdAdapter({ globalScope: ctx.host });

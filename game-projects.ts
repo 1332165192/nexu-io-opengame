@@ -19,7 +19,7 @@ import { gameCommunityHttp, isCommunityFeedUnavailable, loadCommunityFeed } from
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
 import { loadGameRemixPreload } from './gateway/game-remix-preload.ts';
-import { buildChannelExportPackage, type ChannelExportOptions, type ChannelExportPackage, type GameChannelExportFormat } from './gateway/playable-exporter.ts';
+import { buildChannelExportPackage, GAME_CHANNEL_EXPORT_FORMATS, type ChannelExportOptions, type ChannelExportPackage, type GameChannelExportFormat } from './gateway/playable-exporter.ts';
 import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
 import { WorkspaceStore } from './workspace.ts';
 import { ensureRuntime, execute, pluginRoot, HYPERFRAMES_VERSION } from './hyperframes.ts';
@@ -3687,8 +3687,8 @@ server.listen(port, '127.0.0.1', () => {
     rawOptions: Partial<Omit<ChannelExportOptions, 'slug'>> & { format?: GameChannelExportFormat; outputPath?: string } = {},
   ): Promise<ChannelExportPackage & { id: string; outputPath: string }> {
     const format: GameChannelExportFormat = rawOptions.format ?? 'playable';
-    if (!['playable', 'douyin_minigame', 'taptap', 'zip'].includes(format)) {
-      throw new GameError(`Unsupported export format "${String(format)}". Use playable, douyin_minigame, taptap, or zip.`, 400, 'GAME_EXPORT_INVALID', false);
+    if (!(GAME_CHANNEL_EXPORT_FORMATS as readonly string[]).includes(format)) {
+      throw new GameError(`Unsupported export format "${String(format)}". Use ${GAME_CHANNEL_EXPORT_FORMATS.join(', ')}.`, 400, 'GAME_EXPORT_INVALID', false);
     }
     const game = await this.get(id);
     const { dir, source, resolvedId } = await this.locate(id);
