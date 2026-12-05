@@ -33,6 +33,8 @@ Build, iterate, verify, and publish playable single-player browser games via the
    - **TapTap H5**: read `opendesign://workflow/game/taptap` before running CLI publish steps or store art prep.
    - **Playgama global web publishing**: read `opendesign://workflow/game/playgama` (and `opendesign://workflow/game/sdk` when wiring in-game ads or SDK hooks). Export with `format: "playgama"` so Playgama Bridge is injected automatically at export time—never hardcode external bridge scripts in source `index.html`.
 
+For scene lighting, PBR materials, Blender renders and interactive Three.js pages, read `opendesign://workflow/game/rendering`.
+
 ## Hard invariants
 
 - **Explicit intent over UI defaults**: Treat composer tabs, preset categories, viewport hints, or `playableAd` flags as soft context rather than rigid commands. Commercial or casual portrait mini-games (full gameplay loops with saved progress and optional in-game rewarded-video ad placements) are NOT 30–60s buy-side playable ads: clear `playableAd=false` via `opendesign_project_write(action="update_meta", studio="game", ...)` and read `opendesign://workflow/game/minigame`. Load `opendesign://workflow/game/playable` solely when the user actually wants a short interactive ad creative (no storage, store CTA end card). For long-session standalone games, clear mismatched `playableAd` or `orientation` flags before writing code. For pure game Q&A, feasibility checks, or read-only local source inspection—or when the user asks to align goals before starting—respond without creating or editing game files.
