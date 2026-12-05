@@ -583,3 +583,56 @@ test('injectScriptTagsHtml anchors after the real <body> instead of tag text ins
   );
   assert.ok(injected.indexOf('data-om-test-bridge') > injected.indexOf('";</script>'));
 });
+
+test('injectScriptTagsHtml ignores tag-like text and closing brackets inside quoted attributes', () => {
+  const html = '<!doctype html><div data-template="<head><body>" data-alt=\'<body>\'></div><body data-gt=">"></body>';
+  const injected = injectScriptTagsHtml(html, [{ markerAttr: 'data-om-test-bridge', src: './bridge.js' }]);
+  assert.equal(
+    injected,
+    '<!doctype html><div data-template="<head><body>" data-alt=\'<body>\'></div><body data-gt=">">\n'
+      + '<script data-om-test-bridge="1" src="./bridge.js"></script></body>',
+  );
+});
+
+test('buildStandardSdkModulesSnippet derives has()/capabilities from installed modules and persists WeChat scores', async () => {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { runScripts: 'dangerously' });
+  try {
+    dom.window.eval(`(function () { var root = window; ${buildStandardSdkModulesSnippet('web')} })();`);
+    const win = dom.window as unknown as Record<string, any>;
+    assert.equal(win.OpenDesignGameSDK.ads, undefined);
+    assert.equal(win.OpenDesignGameSDK.has('ads'), false);
+    assert.deepEqual([...win.OpenDesignGameSDK.capabilities], ['storage', 'device', 'share', 'ui', 'engagement']);
+    win.OpenDesignGameSDK.ads = { showRewarded: async () => ({ ok: false, rewarded: false, status: 'unavailable' }) };
+    assert.equal(win.OpenDesignGameSDK.has('ads'), true);
+    assert.equal(win.OpenDesignGameSDK.capabilities.includes('ads'), true);
+  } finally {
+    dom.window.close();
+  }
+
+  const wxDom = new JSDOM('<!doctype html><html><body></body></html>', { runScripts: 'dangerously' });
+  try {
+    const win = wxDom.window as unknown as Record<string, any>;
+    const saved: Array<Array<{ key: string; value: string }>> = [];
+    let shouldFail = false;
+    win.wx = {
+      setUserCloudStorage(opts: { KVDataList: Array<{ key: string; value: string }>; success?: () => void; fail?: (err: { errMsg: string }) => void }) {
+        if (shouldFail) {
+          opts.fail?.({ errMsg: 'quota exceeded' });
+          return;
+        }
+        saved.push(opts.KVDataList);
+        opts.success?.();
+      },
+    };
+    wxDom.window.eval(`(function () { var root = window; ${buildStandardSdkModulesSnippet('wechat')} })();`);
+    const okRes = await win.OpenDesignGameSDK.engagement.submitScore(420.9);
+    assert.deepEqual(JSON.parse(JSON.stringify(okRes)), { ok: true, provider: 'wechat', data: { score: 420 } });
+    assert.deepEqual(JSON.parse(JSON.stringify(saved)), [[{ key: 'score', value: '420' }]]);
+
+    shouldFail = true;
+    const failRes = await win.OpenDesignGameSDK.engagement.submitScore(500);
+    assert.deepEqual(JSON.parse(JSON.stringify(failRes)), { ok: false, provider: 'wechat', code: 'SCORE_SUBMIT_FAILED', message: 'quota exceeded' });
+  } finally {
+    wxDom.window.close();
+  }
+});
