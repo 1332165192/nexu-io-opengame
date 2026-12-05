@@ -1,6 +1,6 @@
 # Playgama global web publishing
 
-Use this when the user asks to publish a Game Studio game to **Playgama** (for Playgama.com, Playgama Wrap, and Playgama's partner portals such as Telegram, MSN Games, Samsung, Xiaomi, YouTube Playables, etc.).
+Follow this guide when exporting and distributing a playable build on **Playgama** (Playgama.com, Playgama Wrap, and Playgama's partner portals such as Telegram, MSN Games, Samsung, Xiaomi, YouTube Playables, etc.).
 
 Official sources (checked 2026-12-05):
 
