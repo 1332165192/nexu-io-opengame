@@ -90,12 +90,6 @@ export function pilotTurnTokenAccess(
   return owner && isCloudDataOwner(owner) ? { ...owner, issuer } : undefined;
 }
 
-/**
- * Send options Pilot needs to refresh the turn's MCP tokens. Field names follow the request to Pilot; Pilot SDK
- * 0.4.0 does not declare or send them yet, so until it does Pilot only receives the access token.
- */
-type PilotSendOptions = SendInputOptions & { mcpRefreshToken?: string; mcpTokenExpiresIn?: number };
-
 export type PilotTurnDeps = {
   sessions: PilotSessions;
   /** Reads the game's metadata; throws when the game does not exist. */
@@ -615,7 +609,7 @@ export async function runPilotTurn(
   ): Promise<SendResult> => {
     const { sessionId } = session;
     const tokens = await mcpTokens(session.game?.gameId);
-    const options: PilotSendOptions = {
+    const options: SendInputOptions = {
       ...(attachments.length ? { attachments } : {}),
       ...(tokens
         ? { mcpToken: tokens.accessToken, mcpRefreshToken: tokens.refreshToken, mcpTokenExpiresIn: tokens.expiresIn }
