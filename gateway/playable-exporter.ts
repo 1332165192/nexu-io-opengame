@@ -20,6 +20,8 @@ import {
   hasPlaygamaAdHooks,
   injectPlaygamaBridgeHtml,
   isValidJsonObject,
+  resolvePlaygamaInterstitialDelay,
+  stripPlaygamaExternalSocialMeta,
   PLAYGAMA_ADAPTER_SCRIPT_FILE,
   PLAYGAMA_BRIDGE_CONFIG_FILE,
   PLAYGAMA_MAX_ARCHIVE_MB,
@@ -722,7 +724,7 @@ export async function buildChannelExportPackage(
   if (options.format === 'playgama') {
     const hasIndex = fileMap.has('index.html');
     const rawHtml = fileMap.get('index.html')?.toString('utf8') ?? '';
-    const rewrittenHtml = hasIndex ? injectPlaygamaBridgeHtml(rawHtml) : '';
+    const rewrittenHtml = hasIndex ? injectPlaygamaBridgeHtml(stripPlaygamaExternalSocialMeta(rawHtml)) : '';
 
     const stageMap = new Map<string, Buffer>(fileMap);
     if (hasIndex) {
@@ -731,7 +733,13 @@ export async function buildChannelExportPackage(
     const rawConfig = stageMap.get(PLAYGAMA_BRIDGE_CONFIG_FILE)?.toString('utf8');
     const configValid = rawConfig !== undefined ? isValidJsonObject(rawConfig) : true;
     if (rawConfig === undefined) {
-      stageMap.set(PLAYGAMA_BRIDGE_CONFIG_FILE, Buffer.from(buildPlaygamaBridgeConfig(), 'utf8'));
+      const minimumDelayBetweenInterstitial = resolvePlaygamaInterstitialDelay(
+        options.placements ? { placements: options.placements } : undefined,
+      );
+      stageMap.set(
+        PLAYGAMA_BRIDGE_CONFIG_FILE,
+        Buffer.from(buildPlaygamaBridgeConfig({ minimumDelayBetweenInterstitial }), 'utf8'),
+      );
     }
     if (!stageMap.has(PLAYGAMA_ADAPTER_SCRIPT_FILE)) {
       stageMap.set(PLAYGAMA_ADAPTER_SCRIPT_FILE, Buffer.from(buildPlaygamaOpenGameBridgeScript(), 'utf8'));

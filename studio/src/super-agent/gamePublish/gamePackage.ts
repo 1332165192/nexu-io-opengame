@@ -51,6 +51,8 @@ import {
   hasPlaygamaAdHooks,
   injectPlaygamaBridgeHtml,
   isValidJsonObject,
+  resolvePlaygamaInterstitialDelay,
+  stripPlaygamaExternalSocialMeta,
   PLAYGAMA_ADAPTER_SCRIPT_FILE,
   PLAYGAMA_BRIDGE_CONFIG_FILE,
   PLAYGAMA_MAX_ARCHIVE_MB,
@@ -1352,8 +1354,9 @@ interface PlaygamaZipMeta {
 function preparePlaygamaZipEntries(
   rawHtml: string,
   extraFiles: ReadonlyMap<string, Uint8Array | string>,
+  metadata?: { placements?: readonly GameAdPlacement[] } | Record<string, unknown>,
 ): { html: string; entries: Array<{ name: string; data: Uint8Array | string }>; meta: PlaygamaZipMeta } {
-  const html = injectPlaygamaBridgeHtml(rawHtml);
+  const html = injectPlaygamaBridgeHtml(stripPlaygamaExternalSocialMeta(rawHtml));
   const entries: Array<{ name: string; data: Uint8Array | string }> = [{ name: 'index.html', data: html }];
   const decoder = new TextDecoder('utf-8');
   const adSources: string[] = [html];
@@ -1361,6 +1364,7 @@ function preparePlaygamaZipEntries(
   let hasConfig = false;
   let configValid = true;
   let hasAdapter = false;
+  let embeddedGameMeta: unknown;
 
   for (const [rel, raw] of extraFiles) {
     if (rel === 'index.html') continue;
@@ -1371,6 +1375,12 @@ function preparePlaygamaZipEntries(
       configValid = isValidJsonObject(cfgText);
     } else if (rel === PLAYGAMA_ADAPTER_SCRIPT_FILE) {
       hasAdapter = true;
+    } else if (rel === 'game.json') {
+      try {
+        embeddedGameMeta = JSON.parse(typeof raw === 'string' ? raw : decoder.decode(raw));
+      } catch {
+        embeddedGameMeta = undefined;
+      }
     } else if (/\.(?:html?|css|m?js|cjs)$/i.test(rel)) {
       const decoded = typeof raw === 'string' ? raw : decoder.decode(raw);
       adSources.push(decoded);
@@ -1379,7 +1389,12 @@ function preparePlaygamaZipEntries(
   }
 
   if (!hasConfig) {
-    entries.push({ name: PLAYGAMA_BRIDGE_CONFIG_FILE, data: buildPlaygamaBridgeConfig() });
+    const minimumDelayBetweenInterstitial = resolvePlaygamaInterstitialDelay(metadata)
+      ?? resolvePlaygamaInterstitialDelay(embeddedGameMeta);
+    entries.push({
+      name: PLAYGAMA_BRIDGE_CONFIG_FILE,
+      data: buildPlaygamaBridgeConfig({ minimumDelayBetweenInterstitial }),
+    });
   }
   if (!hasAdapter) {
     entries.push({ name: PLAYGAMA_ADAPTER_SCRIPT_FILE, data: buildPlaygamaOpenGameBridgeScript() });
@@ -1514,7 +1529,12 @@ function platformZipChecks(
   return { checks, limitBytes: limitMb ? limitMb * 1024 * 1024 : undefined };
 }
 
-export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePackageTarget, 'playable' | 'taptap' | 'taptap-store' | 'openpaas'>, slug: string): GamePackageResult {
+export function buildPlatformZip(
+  loaded: LoadedGameHtml,
+  target: Exclude<GamePackageTarget, 'playable' | 'taptap' | 'taptap-store' | 'openpaas'>,
+  slug: string,
+  options?: { placements?: readonly GameAdPlacement[] },
+): GamePackageResult {
   let html = loaded.html;
   let files: Array<{ name: string; data: Uint8Array | string }> = [{ name: 'index.html', data: loaded.html }];
   let splitInfo: { scripts: number; inlineHandlers: number } | undefined;
@@ -1524,7 +1544,7 @@ export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePac
     files = [{ name: 'index.html', data: split.html }, ...split.scripts];
     splitInfo = { scripts: split.scripts.length, inlineHandlers: split.inlineHandlers };
   } else if (target === 'playgama') {
-    const prepared = preparePlaygamaZipEntries(loaded.html, new Map());
+    const prepared = preparePlaygamaZipEntries(loaded.html, new Map(), options);
     html = prepared.html;
     files = prepared.entries;
     playgama = prepared.meta;
@@ -1541,6 +1561,7 @@ export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePac
  */
 export interface PlatformPackageOptions {
   orientation?: 'portrait' | 'landscape';
+  placements?: readonly GameAdPlacement[];
   openpaasUnits?: OpenPaaSExportUnits;
   openpaasConfiguredCount?: number;
   openpaasBridgeIncluded?: boolean;
@@ -1645,7 +1666,16 @@ export async function buildPlatformPackage(
       }
       splitInfo = { scripts: split.scripts.length, inlineHandlers: split.inlineHandlers };
     } else if (target === 'playgama') {
-      const prepared = preparePlaygamaZipEntries(html, directory.files);
+      const placements = options.placements ?? (
+        directory.files.has(PLAYGAMA_BRIDGE_CONFIG_FILE)
+          ? undefined
+          : await loadGameAdsPlacements(gameId, fetchImpl)
+      );
+      const prepared = preparePlaygamaZipEntries(
+        html,
+        directory.files,
+        placements && placements.length > 0 ? { placements } : undefined,
+      );
       html = prepared.html;
       entries = prepared.entries;
       playgama = prepared.meta;
@@ -1732,7 +1762,12 @@ export async function buildPlatformPackage(
     files = [{ name: 'index.html', data: split.html }, ...split.scripts];
     splitInfo = { scripts: split.scripts.length, inlineHandlers: split.inlineHandlers };
   } else if (target === 'playgama') {
-    const prepared = preparePlaygamaZipEntries(loaded.html, new Map());
+    const placements = options.placements ?? await loadGameAdsPlacements(gameId, fetchImpl);
+    const prepared = preparePlaygamaZipEntries(
+      loaded.html,
+      new Map(),
+      placements.length > 0 ? { placements } : undefined,
+    );
     html = prepared.html;
     files = prepared.entries;
     playgama = prepared.meta;
