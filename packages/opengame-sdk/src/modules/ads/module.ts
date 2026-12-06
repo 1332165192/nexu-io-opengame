@@ -53,6 +53,9 @@ function normalizeResult(raw: unknown, kind: AdKind, provider: string): AdResult
   }
   const candidate = raw as Partial<AdResult>;
   const code = typeof candidate.code === 'string' && candidate.code.trim() ? candidate.code.trim() : undefined;
+  const message = typeof candidate.message === 'string' && candidate.message.trim()
+    ? candidate.message.trim()
+    : undefined;
   const resolvedProvider = typeof candidate.provider === 'string' && candidate.provider.trim()
     ? candidate.provider.trim()
     : provider;
@@ -68,7 +71,14 @@ function normalizeResult(raw: unknown, kind: AdKind, provider: string): AdResult
       || candidate.status === 'error'
       ? candidate.status
       : 'dismissed';
-    return { ok: false, rewarded: false, status, provider: resolvedProvider, ...(code ? { code } : {}) };
+    return {
+      ok: false,
+      rewarded: false,
+      status,
+      provider: resolvedProvider,
+      ...(code ? { code } : {}),
+      ...(message ? { message } : {}),
+    };
   }
 
   if (candidate.status === 'completed') {
@@ -81,7 +91,14 @@ function normalizeResult(raw: unknown, kind: AdKind, provider: string): AdResult
     || candidate.status === 'error'
     ? candidate.status
     : 'error';
-  return { ok: false, rewarded: false, status, provider: resolvedProvider, ...(code ? { code } : {}) };
+  return {
+    ok: false,
+    rewarded: false,
+    status,
+    provider: resolvedProvider,
+    ...(code ? { code } : {}),
+    ...(message ? { message } : {}),
+  };
 }
 
 function createUnavailableAdAdapter(provider: string): AdAdapter {
@@ -98,7 +115,8 @@ function findPreinstalledBridgeAds(
 ): { ads: GameBridgeAds; lifecycle: Record<string, unknown> | null } | null {
   const isMockHost = host.__omGameAdsMockInstalled === true;
   const isPlaygamaHost = host.__omPlaygamaBridgeInstalled === true;
-  if (!isMockHost && !isPlaygamaHost) return null;
+  const isOpenPaaSHost = host.__omOpenPaaSAdsBridgeInstalled === true;
+  if (!isMockHost && !isPlaygamaHost && !isOpenPaaSHost) return null;
   for (const name of GAME_SDK_ALL_GLOBAL_NAMES) {
     const candidate = host[name];
     if (!candidate || typeof candidate !== 'object') continue;
@@ -108,7 +126,11 @@ function findPreinstalledBridgeAds(
       continue;
     }
     const provider = (ads as { provider?: unknown }).provider;
-    if ((isMockHost && provider === 'mock') || (isPlaygamaHost && provider === 'playgama')) {
+    if (
+      (isMockHost && provider === 'mock')
+      || (isPlaygamaHost && provider === 'playgama')
+      || (isOpenPaaSHost && provider === 'openpaas')
+    ) {
       const lifecycle = record.lifecycle && typeof record.lifecycle === 'object'
         ? (record.lifecycle as Record<string, unknown>)
         : null;

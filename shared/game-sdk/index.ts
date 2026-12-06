@@ -46,3 +46,13 @@ export {
   type PlaygamaBridgeConfigOptions,
   type PlaygamaBridgeScriptOptions,
 } from './playgama-bridge.ts';
+export {
+  OPENPAAS_BRIDGE_SCRIPT_FILE,
+  OPENPAAS_ADS_CONFIG_FILE,
+  buildOpenPaaSAdsConfig,
+  buildOpenPaaSBridgeScript,
+  injectOpenPaaSBridgeHtml,
+  type OpenPaaSExportUnits,
+  type OpenPaaSBridgeBundleInput,
+  type OpenPaaSAdsConfigFile,
+} from './openpaas-bridge.ts';
