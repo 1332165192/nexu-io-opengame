@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { parseHTMLContent, RUNTIME_BOOTSTRAP_ATTR } from '@hyperframes/core/compiler/html-document';
 import { designProjectsFor } from '../design-projects.ts';
 import { GameProjects, gameProjectsFor } from '../game-projects.ts';
 import { AccountRequestError, OpenDesignAccount, type OpenDesignWorkspaceInfo } from '../gateway/account.ts';
@@ -32,6 +33,42 @@ import { WorkspaceStore } from '../workspace.ts';
 import { fixture } from './fixtures.ts';
 
 const TINY_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+
+test('Motion share bundles compile mounted scenes into a playable, sandboxed preview', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'om-motion-share-test-'));
+  try {
+    const source = path.join(root, 'project');
+    await mkdir(path.join(source, 'scenes'), { recursive: true });
+    const entryPath = path.join(source, 'index.html');
+    const authored = `<!doctype html><html lang="zh-CN"><head><title>Tea &amp; Milk</title></head><body>
+      <main data-composition-id="main" data-width="640" data-height="360" data-duration="4">
+        <div class="clip" data-composition-id="shot" data-composition-src="scenes/shot.html" data-start="0" data-duration="4" data-track-index="0"></div>
+      </main></body></html>`;
+    await writeFile(entryPath, authored);
+    await writeFile(path.join(source, 'scenes', 'shot.html'), `<!doctype html><html><body>
+      <section data-composition-id="shot" data-width="640" data-height="360" data-duration="4">Tea poured here</section>
+      </body></html>`);
+    await writeFile(path.join(source, '.env'), 'LOCAL_ONLY_SHARE_TEST=true');
+
+    const options = { dataDirectory: root, kind: 'motion' as const, targetId: 'tea', sourcePath: source, entryPath: 'index.html' };
+    const bundle = await buildPublishBundle(options);
+    const entry = bundle.files.find(file => file.file === 'index.html')!.data.toString('utf8');
+    const document = parseHTMLContent(entry);
+    const player = document.querySelector('hyperframes-player[controls][sandbox-origin="opaque"]');
+    assert.ok(player);
+    assert.equal(document.title, 'Tea & Milk');
+    assert.equal(document.documentElement.lang, 'zh-CN');
+    const composition = parseHTMLContent(player.getAttribute('srcdoc') ?? '');
+    assert.match(composition.body.textContent ?? '', /Tea poured here/);
+    assert.ok(composition.querySelector(`script[${RUNTIME_BOOTSTRAP_ATTR}]:not([src])`));
+    assert.ok(!entry.includes('LOCAL_ONLY_SHARE_TEST'));
+    assert.ok(!bundle.files.some(file => file.file === '.env'));
+    assert.equal(await readFile(entryPath, 'utf8'), authored);
+    assert.equal((await buildPublishBundle(options)).contentFingerprint, bundle.contentFingerprint);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 function createMockWebPublishAccount() {
   const stagedFilesByPush: Array<{ root: string; metadata: Record<string, unknown> }> = [];

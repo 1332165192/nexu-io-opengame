@@ -156,6 +156,7 @@ export function WebPublishPopover({
   triggerPlaysCount,
 }: WebPublishPopoverProps) {
   const { t, locale } = useI18n();
+  const showPlayStats = targetKind !== 'motion';
   const [open, setOpenState] = useState(false);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
@@ -250,7 +251,9 @@ export function WebPublishPopover({
       setSessionExpired(false);
       setStatus(next);
       if (refreshRemote && !options.silent && next.refreshFailed) {
-        onNotifyRef.current?.(t('Could not refresh play stats. Showing last known data.'), 'error');
+        onNotifyRef.current?.(t(showPlayStats
+          ? 'Could not refresh play stats. Showing last known data.'
+          : 'Could not check share status'), 'error');
       }
     } catch (err) {
       if (requestGeneration !== statusGenerationRef.current) return;
@@ -265,7 +268,7 @@ export function WebPublishPopover({
         setLoading(false);
       }
     }
-  }, [embedUrl, filePath, revision, sourcePath, t, targetId, targetKind, title]);
+  }, [embedUrl, filePath, revision, showPlayStats, sourcePath, t, targetId, targetKind, title]);
 
   useEffect(() => {
     if (!open) {
@@ -459,14 +462,14 @@ export function WebPublishPopover({
 
   // Stale-while-revalidate remote stats once per open when the cached snapshot is older than 60s.
   useEffect(() => {
-    if (!open || !signedIn || !isPublished || !pub || mutating) return;
+    if (!showPlayStats || !open || !signedIn || !isPublished || !pub || mutating) return;
     const refreshKey = `${currentTargetKey}:${pub.slug}`;
     if (autoRefreshedKeyRef.current === refreshKey) return;
     const stale = !pub.statsFetchedAt || Date.now() - pub.statsFetchedAt > 60_000;
     if (!stale) return;
     autoRefreshedKeyRef.current = refreshKey;
     void refreshStatus(true, { silent: true });
-  }, [open, signedIn, isPublished, pub, mutating, currentTargetKey, refreshStatus]);
+  }, [showPlayStats, open, signedIn, isPublished, pub, mutating, currentTargetKey, refreshStatus]);
 
   const handleToggleLinkAccess = () => {
     if (!signedIn || mutating) return;
@@ -539,7 +542,7 @@ export function WebPublishPopover({
         >
           {triggerIcon && <RemixIcon name={triggerIcon} size={14} />}
           <span className="om-web-publish-trigger-label">{shareLabel}</span>
-          {triggerPlays > 0 ? (
+          {showPlayStats && triggerPlays > 0 ? (
             <span className="om-web-publish-trigger-count" data-testid="web-publish-trigger-count">
               {triggerPlays.toLocaleString(locale)}
             </span>
@@ -595,7 +598,9 @@ export function WebPublishPopover({
           <div className="om-web-publish-row">
             <div className="om-web-publish-row-text">
               <strong>{t('Link access')}</strong>
-              <span>{t('Recipients can view and play this live preview — not your conversation or code.')}</span>
+              <span>{targetKind === 'motion'
+                ? t('Anyone with the link can watch the video preview in a browser.')
+                : t('Recipients can view and play this live preview — not your conversation or code.')}</span>
             </div>
             <Button
               variant="plain"
@@ -638,7 +643,7 @@ export function WebPublishPopover({
             </div>
           )}
 
-          {isPublished && pub?.url && (
+          {showPlayStats && isPublished && pub?.url && (
             <WebPublishStatsStrip stats={pub.stats} isLive />
           )}
 
@@ -735,7 +740,9 @@ export function WebPublishPopover({
                   size={15}
                   className={activeOp === 'publish' ? 'om-web-publish-spin' : undefined}
                 />
-                <span>{t(activeOp === 'publish' ? 'Deploying to OpenDesign Cloud…' : 'Deploy & copy link')}</span>
+                <span>{activeOp === 'publish'
+                  ? t('Deploying to OpenDesign Cloud…')
+                  : targetKind === 'motion' ? t('Publish preview & copy link') : t('Deploy & copy link')}</span>
               </Button>
             )}
           </div>
@@ -745,7 +752,9 @@ export function WebPublishPopover({
           <div className="om-web-publish-row-text">
             <strong>{t('Link access')}</strong>
             <span>
-              {t('Sign in with your OpenDesign account to deploy this interactive preview and generate a shareable cloud link.')}
+              {targetKind === 'motion'
+                ? t('Sign in to OpenDesign to publish the video preview and get a share link.')
+                : t('Sign in with your OpenDesign account to deploy this interactive preview and generate a shareable cloud link.')}
             </span>
           </div>
 
