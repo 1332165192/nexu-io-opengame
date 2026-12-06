@@ -448,6 +448,8 @@ ${audioGuard}
         var releaseAudio = getAudioCtrl();
         if (releaseAudio) { try { releaseAudio.releaseMute('ads'); } catch (_) {} }
       }
+      inFlight = false;
+      syncPlatformState();
       if (paused) {
         emit('resume', placementId, kind);
         if (callOnResume) { try { callOnResume(); } catch (_) {} }
@@ -455,12 +457,9 @@ ${audioGuard}
           try { capturedGlobal.onResume(); } catch (_) {}
         }
       }
-      inFlight = false;
-      syncPlatformState();
     }
 
     emit('request', placementId, kind);
-    syncPlatformState();
     var acquireAudio = getAudioCtrl();
     if (acquireAudio) {
       try {
@@ -468,6 +467,7 @@ ${audioGuard}
         muted = true;
       } catch (_) {}
     }
+    syncPlatformState();
     emit('pause', placementId, kind);
     paused = true;
     if (capturedGlobal && typeof capturedGlobal.onPause === 'function') {

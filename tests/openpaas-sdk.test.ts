@@ -1789,7 +1789,14 @@ test('OpenPaaS export bridge exposes ES5-safe init() and platform audio/pause ho
 
   const audioLog: boolean[] = [];
   const pauseLog: boolean[] = [];
-  const offAudio = sdk.platform.onAudioChange((v: boolean) => audioLog.push(v));
+  let audioMutedOnDisable: boolean | null = null;
+  const offAudio = sdk.platform.onAudioChange((v: boolean) => {
+    audioLog.push(v);
+    if (v === false) {
+      const ctrl = sandbox.__OM_AUDIO_GUARD_CTRL__ as { isMuted?: () => boolean } | undefined;
+      audioMutedOnDisable = Boolean(ctrl?.isMuted?.());
+    }
+  });
   const offPause = sdk.platform.onPauseChange((v: boolean) => pauseLog.push(v));
 
   onHideCb?.();
@@ -1806,12 +1813,23 @@ test('OpenPaaS export bridge exposes ES5-safe init() and platform audio/pause ho
   assert.equal(sdk.platform.isPaused(), false);
   assert.equal(sdk.platform.isAudioEnabled(), true);
 
-  const flight = sdk.ads.showRewarded('revive');
+  audioMutedOnDisable = null;
+  let pausedInsideResume: boolean | null = null;
+  let audioInsideResume: boolean | null = null;
+  const flight = sdk.ads.showRewarded('revive', {
+    onResume: () => {
+      pausedInsideResume = sdk.platform.isPaused();
+      audioInsideResume = sdk.platform.isAudioEnabled();
+    },
+  });
+  assert.equal(audioMutedOnDisable, true, 'AudioGuard must already be muted when onAudioChange(false) fires on ad enter');
   assert.equal(sdk.platform.isPaused(), true);
   assert.equal(sdk.platform.isAudioEnabled(), false);
   await new Promise(resolve => setTimeout(resolve, 5));
   closeAdCb?.({ isEnded: true });
   assert.equal((await flight).rewarded, true);
+  assert.equal(pausedInsideResume, false, 'platform.isPaused() must be false inside onResume');
+  assert.equal(audioInsideResume, true, 'platform.isAudioEnabled() must be true inside onResume');
   assert.equal(sdk.platform.isPaused(), false);
   assert.equal(sdk.platform.isAudioEnabled(), true);
 

@@ -15,6 +15,7 @@ import {
   escapeHtmlAttr,
   extractExecutableScriptTags,
   findFirstExecutableHtmlAnchor,
+  maskHtmlRawBodiesAndQuotedAttrs,
   maskNonExecutableHtml,
   safeJson,
 } from '../../packages/opengame-sdk/src/bridges/common.ts';
@@ -97,30 +98,28 @@ const EXTERNAL_SOCIAL_IMAGE_META_KEYS = new Set([
  * self-contained Playgama zip archives.
  */
 export function stripPlaygamaExternalSocialMeta(html: string): string {
-  const masked = maskNonExecutableHtml(html);
-  const rawBodyRanges: Array<{ start: number; end: number }> = [];
-  for (const tag of extractExecutableScriptTags(html)) {
-    if (tag.openEnd < tag.end) rawBodyRanges.push({ start: tag.openEnd, end: tag.end });
-  }
-  for (const styleMatch of masked.matchAll(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi)) {
-    if (typeof styleMatch.index === 'number') {
-      rawBodyRanges.push({ start: styleMatch.index, end: styleMatch.index + styleMatch[0].length });
-    }
-  }
-  const insideRawBody = (pos: number): boolean =>
-    rawBodyRanges.some((r) => pos >= r.start && pos < r.end);
+  const masked = maskHtmlRawBodiesAndQuotedAttrs(html);
   const ranges: Array<{ start: number; end: number }> = [];
   for (const match of masked.matchAll(/<meta\b[^>]*>/gi)) {
-    const tag = match[0];
     const start = match.index;
-    if (typeof start !== 'number' || insideRawBody(start)) continue;
-    const keyMatch = /(?:^|[\s/])(?:property|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/i.exec(tag);
-    const key = (keyMatch?.[1] ?? keyMatch?.[2] ?? keyMatch?.[3] ?? '').trim().toLowerCase();
+    if (typeof start !== 'number') continue;
+    const rawTag = html.slice(start, start + match[0].length);
+    const attrSlice = rawTag.replace(/^<meta\b/i, '').replace(/\/?>$/, '');
+    let key = '';
+    let content = '';
+    const attrRe = /([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"'/]+)))?/g;
+    for (const attr of attrSlice.matchAll(attrRe)) {
+      const attrName = (attr[1] ?? '').toLowerCase();
+      const attrVal = (attr[2] ?? attr[3] ?? attr[4] ?? '').trim();
+      if ((attrName === 'property' || attrName === 'name') && !key) {
+        key = attrVal.toLowerCase();
+      } else if (attrName === 'content' && !content) {
+        content = attrVal;
+      }
+    }
     if (!EXTERNAL_SOCIAL_IMAGE_META_KEYS.has(key)) continue;
-    const contentMatch = /(?:^|[\s/])content\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/i.exec(tag);
-    const content = (contentMatch?.[1] ?? contentMatch?.[2] ?? contentMatch?.[3] ?? '').trim();
     if (!/^(?:https?:)?\/\//i.test(content)) continue;
-    let end = start + tag.length;
+    let end = start + match[0].length;
     if (html[end] === '\r' && html[end + 1] === '\n') end += 2;
     else if (html[end] === '\n') end += 1;
     ranges.push({ start, end });
@@ -794,7 +793,7 @@ ${standaloneAudioGuardSnippet}
     };
   }
 
-  function ensureInit() {
+  function ensureInit(skipSyncKeys) {
     var b = getRawBridge();
     if (!b || typeof b.initialize !== 'function') {
       return Promise.resolve({
@@ -809,7 +808,7 @@ ${standaloneAudioGuardSnippet}
     if (b.isInitialized) {
       initSucceeded = true;
       bindBridgeEvents(b);
-      syncPendingLocalToHost(b);
+      syncPendingLocalToHost(b, skipSyncKeys);
       var initSnapshot = readPlatformInitSnapshot(b);
       return Promise.resolve({
         ok: true,
@@ -1449,6 +1448,32 @@ ${standaloneAudioGuardSnippet}
     return ops.length > 0 ? Promise.all(ops).then(function () {}) : Promise.resolve();
   }
 
+  function makeKeyMap(keys) {
+    var map = Object.create(null);
+    for (var i = 0; i < keys.length; i++) {
+      map[String(keys[i])] = true;
+    }
+    return map;
+  }
+
+  function waitForPendingSyncs(keys, fn) {
+    var wait = [];
+    for (var i = 0; i < keys.length; i++) {
+      var k = String(keys[i]);
+      if (pendingKeySyncs[k]) wait.push(pendingKeySyncs[k]);
+    }
+    return wait.length > 0 ? Promise.all(wait).then(fn) : fn();
+  }
+
+  function areAllKeyEpochsSuperseded(keys, epochs) {
+    if (keys.length === 0) return false;
+    for (var i = 0; i < keys.length; i++) {
+      var k = String(keys[i]);
+      if ((keyEpochs[k] || 0) === epochs[k]) return false;
+    }
+    return true;
+  }
+
   function collectAllKnownKeys() {
     var set = Object.create(null);
     for (var k in trackedKeys) set[k] = true;
@@ -1583,10 +1608,11 @@ ${standaloneAudioGuardSnippet}
       });
     },
     set: function (key, value) {
-      return ensureInit().then(function (initInfo) {
+      var reqKeys = Array.isArray(key) ? key : [key];
+      return ensureInit(makeKeyMap(reqKeys)).then(function (initInfo) {
         var b = getRawBridge();
         var useHost = initInfo.ok && b && b.storage && typeof b.storage.set === 'function';
-        var keys = Array.isArray(key) ? key : [key];
+        var keys = reqKeys;
         var vals = Array.isArray(key) ? (Array.isArray(value) ? value : [value]) : [value];
         for (var ti = 0; ti < keys.length; ti++) trackKey(String(keys[ti]));
         if (useHost) {
@@ -1598,36 +1624,41 @@ ${standaloneAudioGuardSnippet}
           var encodedArg = Array.isArray(key)
             ? vals.map(encodeHostString)
             : encodeHostString(value);
-          var hostSetCall;
-          try {
-            hostSetCall = b.storage.set(key, encodedArg);
-          } catch (err) {
-            hostSetCall = Promise.reject(err);
-          }
-          return Promise.resolve(hostSetCall).then(function () {
-            for (var ui = 0; ui < keys.length; ui++) {
-              var targetKey = String(keys[ui]);
-              if ((keyEpochs[targetKey] || 0) === setEpochs[targetKey]) {
-                delete pendingLocalWrites[targetKey];
-                delete pendingLocalDeletes[targetKey];
-                removeLocalFallback(targetKey);
-              }
+          return waitForPendingSyncs(keys, function () {
+            if (areAllKeyEpochsSuperseded(keys, setEpochs)) {
+              return { ok: true, provider: 'playgama' };
             }
-            savePendingJournal();
-            return { ok: true, provider: 'playgama' };
-          }, function (err) {
-            pushLog('storage:set_fallback', { keys: keys.map(String), error: errorText(err) });
-            for (var fi = 0; fi < keys.length; fi++) {
-              var fallbackKey = String(keys[fi]);
-              if ((keyEpochs[fallbackKey] || 0) === setEpochs[fallbackKey]) {
-                var fallbackVal = String(vals[fi]);
-                pendingLocalWrites[fallbackKey] = fallbackVal;
-                delete pendingLocalDeletes[fallbackKey];
-                writeLocalFallback(fallbackKey, fallbackVal);
-              }
+            var hostSetCall;
+            try {
+              hostSetCall = b.storage.set(key, encodedArg);
+            } catch (err) {
+              hostSetCall = Promise.reject(err);
             }
-            savePendingJournal();
-            return { ok: true, provider: 'local' };
+            return Promise.resolve(hostSetCall).then(function () {
+              for (var ui = 0; ui < keys.length; ui++) {
+                var targetKey = String(keys[ui]);
+                if ((keyEpochs[targetKey] || 0) === setEpochs[targetKey]) {
+                  delete pendingLocalWrites[targetKey];
+                  delete pendingLocalDeletes[targetKey];
+                  removeLocalFallback(targetKey);
+                }
+              }
+              savePendingJournal();
+              return { ok: true, provider: 'playgama' };
+            }, function (err) {
+              pushLog('storage:set_fallback', { keys: keys.map(String), error: errorText(err) });
+              for (var fi = 0; fi < keys.length; fi++) {
+                var fallbackKey = String(keys[fi]);
+                if ((keyEpochs[fallbackKey] || 0) === setEpochs[fallbackKey]) {
+                  var fallbackVal = String(vals[fi]);
+                  pendingLocalWrites[fallbackKey] = fallbackVal;
+                  delete pendingLocalDeletes[fallbackKey];
+                  writeLocalFallback(fallbackKey, fallbackVal);
+                }
+              }
+              savePendingJournal();
+              return { ok: true, provider: 'local' };
+            });
           });
         }
         for (var i = 0; i < keys.length; i++) {
@@ -1643,47 +1674,53 @@ ${standaloneAudioGuardSnippet}
       });
     },
     remove: function (key) {
-      return ensureInit().then(function (initInfo) {
+      var reqKeys = Array.isArray(key) ? key : [key];
+      return ensureInit(makeKeyMap(reqKeys)).then(function (initInfo) {
         var b = getRawBridge();
         var useHost = initInfo.ok && b && b.storage && typeof b.storage.delete === 'function';
-        var keys = Array.isArray(key) ? key : [key];
+        var keys = reqKeys;
         if (useHost) {
           var delEpochs = Object.create(null);
           for (var ei = 0; ei < keys.length; ei++) {
             var ek = String(keys[ei]);
             delEpochs[ek] = bumpKeyEpoch(ek);
           }
-          var hostDelCall;
-          try {
-            hostDelCall = b.storage.delete(key);
-          } catch (err) {
-            hostDelCall = Promise.reject(err);
-          }
-          return Promise.resolve(hostDelCall).then(function () {
-            for (var ri = 0; ri < keys.length; ri++) {
-              var rk = String(keys[ri]);
-              if ((keyEpochs[rk] || 0) === delEpochs[rk]) {
-                delete trackedKeys[rk];
-                delete pendingLocalWrites[rk];
-                delete pendingLocalDeletes[rk];
-                removeLocalFallback(rk);
-              }
+          return waitForPendingSyncs(keys, function () {
+            if (areAllKeyEpochsSuperseded(keys, delEpochs)) {
+              return { ok: true, provider: 'playgama' };
             }
-            savePendingJournal();
-            return { ok: true, provider: 'playgama' };
-          }, function (err) {
-            pushLog('storage:remove_fallback', { keys: keys.map(String), error: errorText(err) });
-            for (var fri = 0; fri < keys.length; fri++) {
-              var frk = String(keys[fri]);
-              if ((keyEpochs[frk] || 0) === delEpochs[frk]) {
-                delete trackedKeys[frk];
-                delete pendingLocalWrites[frk];
-                removeLocalFallback(frk);
-                pendingLocalDeletes[frk] = true;
-              }
+            var hostDelCall;
+            try {
+              hostDelCall = b.storage.delete(key);
+            } catch (err) {
+              hostDelCall = Promise.reject(err);
             }
-            savePendingJournal();
-            return { ok: true, provider: 'local' };
+            return Promise.resolve(hostDelCall).then(function () {
+              for (var ri = 0; ri < keys.length; ri++) {
+                var rk = String(keys[ri]);
+                if ((keyEpochs[rk] || 0) === delEpochs[rk]) {
+                  delete trackedKeys[rk];
+                  delete pendingLocalWrites[rk];
+                  delete pendingLocalDeletes[rk];
+                  removeLocalFallback(rk);
+                }
+              }
+              savePendingJournal();
+              return { ok: true, provider: 'playgama' };
+            }, function (err) {
+              pushLog('storage:remove_fallback', { keys: keys.map(String), error: errorText(err) });
+              for (var fri = 0; fri < keys.length; fri++) {
+                var frk = String(keys[fri]);
+                if ((keyEpochs[frk] || 0) === delEpochs[frk]) {
+                  delete trackedKeys[frk];
+                  delete pendingLocalWrites[frk];
+                  removeLocalFallback(frk);
+                  pendingLocalDeletes[frk] = true;
+                }
+              }
+              savePendingJournal();
+              return { ok: true, provider: 'local' };
+            });
           });
         }
         for (var oi = 0; oi < keys.length; oi++) {
@@ -1702,7 +1739,9 @@ ${standaloneAudioGuardSnippet}
       return storageApi.remove(key);
     },
     clear: function () {
-      return ensureInit().then(function (initInfo) {
+      var preClearSkip = makeKeyMap(collectAllKnownKeys());
+      Object.keys(pendingLocalDeletes).forEach(function (dk) { preClearSkip[dk] = true; });
+      return ensureInit(preClearSkip).then(function (initInfo) {
         var b = getRawBridge();
         var useHost = initInfo.ok && b && b.storage && typeof b.storage.delete === 'function';
         var keys = collectAllKnownKeys();
@@ -1712,37 +1751,42 @@ ${standaloneAudioGuardSnippet}
             var ckKey = keys[ei];
             clrEpochs[ckKey] = bumpKeyEpoch(ckKey);
           }
-          var hostClrCall;
-          try {
-            hostClrCall = b.storage.delete(keys);
-          } catch (err) {
-            hostClrCall = Promise.reject(err);
-          }
-          return Promise.resolve(hostClrCall).then(function () {
-            for (var ci = 0; ci < keys.length; ci++) {
-              var ck = keys[ci];
-              if ((keyEpochs[ck] || 0) === clrEpochs[ck]) {
-                delete trackedKeys[ck];
-                delete pendingLocalWrites[ck];
-                delete pendingLocalDeletes[ck];
-                removeLocalFallback(ck);
-              }
+          return waitForPendingSyncs(keys, function () {
+            if (areAllKeyEpochsSuperseded(keys, clrEpochs)) {
+              return { ok: true, provider: 'playgama' };
             }
-            savePendingJournal();
-            return { ok: true, provider: 'playgama' };
-          }, function (err) {
-            pushLog('storage:clear_fallback', { keys: keys, error: errorText(err) });
-            for (var fci = 0; fci < keys.length; fci++) {
-              var fck = keys[fci];
-              if ((keyEpochs[fck] || 0) === clrEpochs[fck]) {
-                delete trackedKeys[fck];
-                delete pendingLocalWrites[fck];
-                removeLocalFallback(fck);
-                pendingLocalDeletes[fck] = true;
-              }
+            var hostClrCall;
+            try {
+              hostClrCall = b.storage.delete(keys);
+            } catch (err) {
+              hostClrCall = Promise.reject(err);
             }
-            savePendingJournal();
-            return { ok: true, provider: 'local' };
+            return Promise.resolve(hostClrCall).then(function () {
+              for (var ci = 0; ci < keys.length; ci++) {
+                var ck = keys[ci];
+                if ((keyEpochs[ck] || 0) === clrEpochs[ck]) {
+                  delete trackedKeys[ck];
+                  delete pendingLocalWrites[ck];
+                  delete pendingLocalDeletes[ck];
+                  removeLocalFallback(ck);
+                }
+              }
+              savePendingJournal();
+              return { ok: true, provider: 'playgama' };
+            }, function (err) {
+              pushLog('storage:clear_fallback', { keys: keys, error: errorText(err) });
+              for (var fci = 0; fci < keys.length; fci++) {
+                var fck = keys[fci];
+                if ((keyEpochs[fck] || 0) === clrEpochs[fck]) {
+                  delete trackedKeys[fck];
+                  delete pendingLocalWrites[fck];
+                  removeLocalFallback(fck);
+                  pendingLocalDeletes[fck] = true;
+                }
+              }
+              savePendingJournal();
+              return { ok: true, provider: 'local' };
+            });
           });
         }
         if (useHost) {

@@ -1574,8 +1574,15 @@ async function loadGameAdsPlacements(gameId: string, fetchImpl: typeof fetch): P
   try {
     const res = await fetchImpl(`/motion-api/games/${encodeURIComponent(gameId)}`, { cache: 'no-store' });
     if (!res.ok) return [];
-    const data = await res.json() as { ads?: { placements?: GameAdPlacement[] }; game?: { ads?: { placements?: GameAdPlacement[] } } };
-    const placements = data?.ads?.placements ?? data?.game?.ads?.placements;
+    interface GameMetaPayload {
+      ads?: { placements?: GameAdPlacement[] };
+      sdk?: { ads?: { placements?: GameAdPlacement[] } };
+    }
+    const data = await res.json() as GameMetaPayload & { game?: GameMetaPayload };
+    const placements = data?.sdk?.ads?.placements
+      ?? data?.ads?.placements
+      ?? data?.game?.sdk?.ads?.placements
+      ?? data?.game?.ads?.placements;
     return Array.isArray(placements) ? placements : [];
   } catch {
     return [];

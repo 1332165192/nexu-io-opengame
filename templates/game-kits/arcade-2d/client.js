@@ -19,7 +19,7 @@ const BEST_KEY = 'best';
 const getSdk = () => window.OpenDesignGameSDK;
 const ctx = { tick: 0, now: 0 };
 let state = L.setup(ctx, ['player-1']), running = false, paused = false, hostPaused = false, lastEvent = 0;
-let readySignaled = false, gameplaySignaled = false;
+let readySignaled = false, gameplaySignaled = false, bestHydrated = false, bestDirty = false;
 
 async function loadBest() {
   const storage = getSdk()?.storage;
@@ -68,9 +68,11 @@ const sx = x => ox + x * scale, sz = z => oy + z * scale;
 const keys = new Set(); let pointerDir = 0, pointerDown = false;
 function begin() {
   if (!running) {
-    running = true; ui.card.hidden = true; audio.unlock(); signalGameplayStart();
+    running = true; paused = false; ui.card.hidden = true; audio.unlock();
+    if (!hostPaused) signalGameplayStart();
   } else if (state.result) {
-    send({ type: 'restart' }); ui.card.hidden = true; signalGameplayStart();
+    paused = false; send({ type: 'restart' }); ui.card.hidden = true;
+    if (!hostPaused) signalGameplayStart();
   }
 }
 addEventListener('keydown', e => {
@@ -78,11 +80,23 @@ addEventListener('keydown', e => {
   keys.add(e.code);
   if (e.code === 'Enter' || (e.code === 'Space' && (!running || state.result))) return begin();
   if (e.code === 'Space' || e.code === 'ShiftLeft') send({ type: 'dash' });
-  if (e.code === 'KeyP') paused = !paused;
-  if (e.code === 'KeyR' && state.result) { send({ type: 'restart' }); ui.card.hidden = true; signalGameplayStart(); }
+  if (e.code === 'KeyP') {
+    paused = !paused;
+    if (running && !state.result) {
+      if (paused) signalGameplayStop();
+      else if (!hostPaused) signalGameplayStart();
+    }
+  }
+  if (e.code === 'KeyR' && state.result) {
+    paused = false; send({ type: 'restart' }); ui.card.hidden = true;
+    if (!hostPaused) signalGameplayStart();
+  }
 });
 addEventListener('keyup', e => keys.delete(e.code));
-addEventListener('blur', () => { keys.clear(); pointerDown = false; if (running && !state.result) paused = true; });
+addEventListener('blur', () => {
+  keys.clear(); pointerDown = false;
+  if (running && !state.result && !paused) { paused = true; signalGameplayStop(); }
+});
 canvas.addEventListener('pointerdown', e => { pointerDown = true; if (!running || state.result) return begin(); if (ONE_BUTTON) return send({ type: 'dash' }); aim(e); });
 canvas.addEventListener('pointermove', e => { if (pointerDown || e.pointerType === 'mouse') aim(e); });
 addEventListener('pointerup', () => { pointerDown = false; if (!ONE_BUTTON) pointerDir = 0; });
@@ -111,8 +125,11 @@ function onEvent(e) {
 }
 function showEnd() {
   signalGameplayStop();
-  state.best = Math.max(state.best, state.score);
-  void saveBest(state.best);
+  if (state.score > state.best) {
+    state.best = state.score;
+    if (bestHydrated) void saveBest(state.best);
+    else bestDirty = true;
+  }
   ui.title.textContent = state.result === 'win' ? T.win : T.loss; renderEndSub(); ui.btn.textContent = T.again; ui.card.hidden = false;
 }
 
@@ -178,20 +195,30 @@ function initHostSdk() {
     sdk.platform.onAudioChange?.(enabled => audio.setHostMuted(!enabled));
     sdk.platform.onPauseChange?.(nextPaused => {
       hostPaused = Boolean(nextPaused);
-      if (hostPaused) { keys.clear(); pointerDown = false; }
+      if (hostPaused) {
+        keys.clear(); pointerDown = false;
+        if (running && !state.result) signalGameplayStop();
+      } else if (running && !state.result && !paused) {
+        signalGameplayStart();
+      }
     });
   }
   Promise.resolve().then(() => sdk?.init?.()).catch(() => {});
   void loadBest().then(savedBest => {
-    if (Number.isFinite(savedBest) && savedBest > 0) {
-      // Merge upward so a late async hydrate never clobbers a score achieved during boot.
-      state.best = Math.max(state.best, savedBest);
+    const persisted = Number.isFinite(savedBest) && savedBest > 0 ? savedBest : 0;
+    bestHydrated = true;
+    if (persisted > state.best) {
+      // Merge upward so a late async hydrate never clobbers a higher cloud score or local score.
+      state.best = persisted;
       if (state.result && !ui.card.hidden) renderEndSub();
+    } else if (bestDirty && state.best > persisted) {
+      void saveBest(state.best);
     }
+    bestDirty = false;
   });
 }
 
-// Autostart lets headless playtests and covers see gameplay; humans still see the title card for under a second.
-if (new URLSearchParams(location.search).has('autostart')) begin();
+// Bootstrap host SDK before autostart so initial mute/pause hooks are attached first.
 initHostSdk();
+if (new URLSearchParams(location.search).has('autostart')) begin();
 requestAnimationFrame(frame);

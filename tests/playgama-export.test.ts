@@ -2801,3 +2801,194 @@ test('resolvePlaygamaInterstitialDelay and stripPlaygamaExternalSocialMeta wire 
   assert.equal(exportedHtml.includes('twitter:image'), false);
   assert.equal(exportedHtml.includes('data-om-game-sdk-fallback'), false);
 });
+
+test('Playgama storage avoids stale pending-journal retry racing newer set/remove/clear mutations', async () => {
+  const hostStore = new Map<string, string>();
+  const setCalls: Array<{ key: unknown; value: unknown; resolve: () => void; reject: (err: Error) => void }> = [];
+  const delCalls: Array<{ key: unknown; resolve: () => void; reject: (err: Error) => void }> = [];
+  let failNextSet = true;
+
+  const rawBridge = {
+    isInitialized: true,
+    initialize: () => Promise.resolve(),
+    platform: { id: 'qa_tool', language: 'en', isAudioEnabled: true, isPaused: false, on: () => {}, sendMessage: () => Promise.resolve() },
+    advertisement: { isInterstitialSupported: true, isRewardedSupported: true, on: () => {}, off: () => {} },
+    storage: {
+      get: (k: string) => Promise.resolve(hostStore.has(k) ? hostStore.get(k)! : null),
+      set: (key: string, value: string) => {
+        if (failNextSet) {
+          failNextSet = false;
+          return Promise.reject(new Error('STORAGE_NOT_AVAILABLE'));
+        }
+        return new Promise<void>((resolve, reject) => {
+          setCalls.push({
+            key,
+            value,
+            resolve: () => { hostStore.set(key, value); resolve(); },
+            reject,
+          });
+        });
+      },
+      delete: (key: string | string[]) => new Promise<void>((resolve, reject) => {
+        delCalls.push({
+          key,
+          resolve: () => {
+            const list = Array.isArray(key) ? key : [key];
+            for (const item of list) hostStore.delete(item);
+            resolve();
+          },
+          reject,
+        });
+      }),
+    },
+  };
+
+  const sandbox: Record<string, unknown> = {
+    bridge: rawBridge,
+    navigator: { language: 'en-US' },
+    setTimeout,
+    clearTimeout,
+    Promise,
+    Set,
+    Map,
+    WeakMap,
+    WeakRef,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(buildPlaygamaOpenGameBridgeScript(), sandbox);
+  const sdk = sandbox.OpenDesignGameSDK as {
+    init: () => Promise<unknown>;
+    storage: {
+      get: (k: string) => Promise<string | null>;
+      set: (k: string, v: string) => Promise<{ ok: boolean; provider: string }>;
+      remove: (k: string) => Promise<{ ok: boolean; provider: string }>;
+      clear: () => Promise<{ ok: boolean; provider: string }>;
+    };
+  };
+
+  // First write fails and records '10' in pendingLocalWrites.
+  const first = await sdk.storage.set('best', '10');
+  assert.equal(first.provider, 'local');
+
+  // Second write to the same key must NOT spawn a concurrent stale retry of '10'.
+  const secondPromise = sdk.storage.set('best', '20');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(setCalls.length, 1, 'Expected only one host set call for the latest value');
+  assert.ok(String(setCalls[0].value).includes('"20"'));
+  setCalls[0].resolve();
+  assert.equal((await secondPromise).provider, 'playgama');
+  assert.equal(await sdk.storage.get('best'), '20');
+
+  // When an unrelated init() already started syncing a failed write '30', a newer set('40') waits for it first.
+  failNextSet = true;
+  assert.equal((await sdk.storage.set('best', '30')).provider, 'local');
+  await sdk.init();
+  assert.equal(setCalls.length, 2, 'init() should kick off pending retry for 30');
+  const fourthPromise = sdk.storage.set('best', '40');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(setCalls.length, 2, 'Newer set(40) must wait for in-flight retry(30) to finish');
+  setCalls[1].resolve();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(setCalls.length, 3, 'Newer set(40) dispatches strictly after retry(30) resolves');
+  assert.ok(String(setCalls[2].value).includes('"40"'));
+  setCalls[2].resolve();
+  await fourthPromise;
+  assert.equal(await sdk.storage.get('best'), '40');
+
+  // Removing a key with a failed write must not re-sync the stale write.
+  failNextSet = true;
+  assert.equal((await sdk.storage.set('best', '50')).provider, 'local');
+  const remPromise = sdk.storage.remove('best');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(setCalls.length, 3, 'remove() must skip syncing stale pendingLocalWrites for the same key');
+  assert.equal(delCalls.length, 1);
+  delCalls[0].resolve();
+  await remPromise;
+  assert.equal(await sdk.storage.get('best'), null);
+});
+
+test('Standalone AudioGuard resumes AudioContext after async suspend resolves on fast mute/unmute', async () => {
+  let state: 'running' | 'suspended' = 'running';
+  let resumeCalls = 0;
+  let settleSuspend!: () => void;
+  class AsyncAudioContext {
+    get state() { return state; }
+    suspend() {
+      return new Promise<void>((resolve) => {
+        settleSuspend = () => {
+          state = 'suspended';
+          resolve();
+        };
+      });
+    }
+    resume() {
+      resumeCalls += 1;
+      state = 'running';
+      return Promise.resolve();
+    }
+  }
+  let autoplayState: 'running' | 'suspended' = 'suspended';
+  let autoplayResumeCalls = 0;
+  class AutoplaySuspendedContext {
+    get state() { return autoplayState; }
+    suspend() { return Promise.resolve(); }
+    resume() { autoplayResumeCalls += 1; autoplayState = 'running'; return Promise.resolve(); }
+  }
+
+  const sandbox: Record<string, unknown> = {
+    AudioContext: AsyncAudioContext,
+    webkitAudioContext: AutoplaySuspendedContext,
+    navigator: { language: 'en-US' },
+    setTimeout,
+    clearTimeout,
+    Promise,
+    Set,
+    WeakMap,
+    WeakRef,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(buildPlaygamaOpenGameBridgeScript(), sandbox);
+
+  const guard = sandbox.__OM_AUDIO_GUARD_CTRL__ as { acquireMute: (r: string) => void; releaseMute: (r: string) => void; isMuted: () => boolean };
+  vm.runInContext('new AudioContext(); new webkitAudioContext();', sandbox);
+
+  // Fast mute -> unmute before async suspend transitions state from 'running' to 'suspended'.
+  guard.acquireMute('ads');
+  guard.releaseMute('ads');
+  assert.equal(guard.isMuted(), false);
+  settleSuspend();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(state, 'running', 'AudioContext must not stay stuck suspended after fast mute/unmute');
+  assert.equal(resumeCalls, 1);
+  assert.equal(autoplayResumeCalls, 0, 'Autoplay-suspended context must never be resumed by guard');
+});
+
+test('stripPlaygamaExternalSocialMeta ignores raw script/style bodies and quoted attributes while stripping tricky active meta tags', () => {
+  const input = [
+    '<!doctype html><html><head>',
+    '<script>var fake = "<style>"; var m = \'<meta property="og:image" content="https://keep.example/in-script.png">\';</script>',
+    '<meta property="og:image" content="https://releases.open-design.ai/a.jpg">',
+    '<meta property="og:image" data-note="a > b" content="https://releases.open-design.ai/b.jpg">',
+    '<meta data-note=\'property="og:image"\' name="description" content="https://keep.example/desc">',
+    '<meta property="og:image" content="./local-cover.png">',
+    '<style>.x { content: "<meta property=\\"og:image\\" content=\\"https://keep.example/in-style.png\\">"; }</style>',
+    '</head><body>',
+    '<div data-tpl=\'<meta property="og:image" content="https://cdn.example.com/in-attr.png">\'></div>',
+    '<style>.unclosed { content: "<meta property=\\"og:image\\" content=\\"https://keep.example/unclosed.png\\">";',
+    '</body></html>',
+  ].join('\n');
+
+  const out = stripPlaygamaExternalSocialMeta(input);
+  assert.equal(out.includes('releases.open-design.ai/a.jpg'), false, 'Script string "<style>" must not swallow subsequent real <meta>');
+  assert.equal(out.includes('releases.open-design.ai/b.jpg'), false, '">" inside quoted attribute must not truncate <meta> match');
+  assert.equal(out.includes('keep.example/in-script.png'), true);
+  assert.equal(out.includes('keep.example/desc'), true, 'Attribute-like substring inside data-note must not cause false strip');
+  assert.equal(out.includes('./local-cover.png'), true);
+  assert.equal(out.includes('keep.example/in-style.png'), true);
+  assert.equal(out.includes('cdn.example.com/in-attr.png'), true, 'Quoted attribute template must stay intact');
+  assert.equal(out.includes('keep.example/unclosed.png'), true, 'Unclosed <style> body must stay intact');
+});

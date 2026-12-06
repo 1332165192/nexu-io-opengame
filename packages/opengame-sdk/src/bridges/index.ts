@@ -7,6 +7,7 @@ export {
   findFirstExecutableHtmlAnchor,
   hasExecutableBridgeScript,
   injectScriptTagsHtml,
+  maskHtmlRawBodiesAndQuotedAttrs,
   maskNonExecutableHtml,
   safeJson,
   type ExecutableScriptTag,

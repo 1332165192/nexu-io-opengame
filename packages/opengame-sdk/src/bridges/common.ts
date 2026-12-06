@@ -268,6 +268,14 @@ export function maskNonExecutableHtml(html: string): string {
   return scanExecutableHtml(html).masked;
 }
 
+/**
+ * Single-pass HTML tokenizer masking comments, nested/non-executable containers, raw `<script>`/`<style>`
+ * bodies (including unclosed ones), and quoted HTML attribute values while preserving exact tag offsets.
+ */
+export function maskHtmlRawBodiesAndQuotedAttrs(html: string): string {
+  return scanExecutableHtml(html, true).masked;
+}
+
 /** Extracts top-level active `<script>` elements from HTML without scanning inside script bodies, RCDATA containers, or comments. */
 export function extractExecutableScriptTags(html: string): ExecutableScriptTag[] {
   return scanExecutableHtml(html).scripts;
@@ -377,6 +385,27 @@ export function buildStandaloneAudioGuardSnippet(): string {
       return isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
     }
 
+    function suspendCtxEntry(entry) {
+      var ctx = entry && entry.ctx;
+      if (!ctx || typeof ctx.suspend !== 'function' || ctx.state !== 'running') return;
+      var tok = ++entry.suspendToken;
+      try {
+        var pending = ctx.suspend();
+        entry.suspendedByGuard = true;
+        Promise.resolve(pending).then(function () {
+          if (entry.suspendToken !== tok) return;
+          if (!isMutedNow() && entry.suspendedByGuard && typeof ctx.resume === 'function' && ctx.state === 'suspended') {
+            entry.suspendedByGuard = false;
+            try { Promise.resolve(ctx.resume()).catch(function () {}); } catch (_) {}
+          }
+        }, function () {
+          if (entry.suspendToken === tok) entry.suspendedByGuard = false;
+        });
+      } catch (_) {
+        if (entry.suspendToken === tok) entry.suspendedByGuard = false;
+      }
+    }
+
     // 1. Web Audio API (AudioContext / webkitAudioContext)
     ['AudioContext', 'webkitAudioContext'].forEach(function (name) {
       var NativeCtx = targetHost[name];
@@ -393,14 +422,9 @@ export function buildStandaloneAudioGuardSnippet(): string {
             Object.defineProperty(ctx, 'destination', { configurable: true, get: function () { return gain; } });
           }
         } catch (_) { gain = null; }
-        var entry = { ctx: ctx, gain: gain, suspendedByGuard: false };
+        var entry = { ctx: ctx, gain: gain, suspendedByGuard: false, suspendToken: 0 };
         masterGains.add(entry);
-        if (isMutedNow() && typeof ctx.suspend === 'function' && ctx.state !== 'closed') {
-          try {
-            entry.suspendedByGuard = true;
-            Promise.resolve(ctx.suspend()).catch(function () {});
-          } catch (_) {}
-        }
+        if (isMutedNow()) suspendCtxEntry(entry);
         return ctx;
       };
       WrappedCtx.prototype = NativeCtx.prototype;
@@ -506,10 +530,10 @@ export function buildStandaloneAudioGuardSnippet(): string {
         try {
           if (entry.ctx.state === 'closed') { masterGains.delete(entry); return; }
           if (entry.gain && entry.gain.gain) entry.gain.gain.value = g;
-          if (eff && typeof entry.ctx.suspend === 'function' && entry.ctx.state === 'running') {
-            entry.suspendedByGuard = true;
-            Promise.resolve(entry.ctx.suspend()).catch(function () {});
-          } else if (!eff && entry.suspendedByGuard && typeof entry.ctx.resume === 'function' && entry.ctx.state === 'suspended') {
+          if (eff) {
+            suspendCtxEntry(entry);
+          } else if (entry.suspendedByGuard && typeof entry.ctx.resume === 'function' && entry.ctx.state === 'suspended') {
+            entry.suspendToken += 1;
             entry.suspendedByGuard = false;
             Promise.resolve(entry.ctx.resume()).catch(function () {});
           }
