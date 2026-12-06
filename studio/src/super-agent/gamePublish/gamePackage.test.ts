@@ -805,6 +805,13 @@ describe('gamePackage', () => {
     expect(inspectOpenPaaSMainJs(`globalThis.fn?.(require('./openpaas-ads-bridge.js')); sud.createCanvas();`).loadsBridge).toBe(false);
     expect(inspectOpenPaaSMainJs(`globalThis.a?.b.c(require('./openpaas-ads-bridge.js')); sud.createCanvas();`).loadsBridge).toBe(false);
     expect(inspectOpenPaaSMainJs(`sud?.createCanvas(); require('./openpaas-ads-bridge.js');`).loadsBridge).toBe(false);
+    expect(inspectOpenPaaSMainJs(`if (globalThis.sud) sud.createCanvas(); require('./openpaas-ads-bridge.js');`).loadsBridge).toBe(false);
+    expect(inspectOpenPaaSMainJs(`globalThis.sud && sud.createCanvas(); require('./openpaas-ads-bridge.js');`).loadsBridge).toBe(false);
+    expect(inspectOpenPaaSMainJs(`globalThis.sud ? sud.createCanvas() : null; require('./openpaas-ads-bridge.js');`).loadsBridge).toBe(false);
+    expect(inspectOpenPaaSMainJs(`try { boot(); } catch (e) { sud.createCanvas(); } require('./openpaas-ads-bridge.js');`).loadsBridge).toBe(false);
+    expect(inspectOpenPaaSMainJs(`globalThis.fn?.(sud.createCanvas()); require('./openpaas-ads-bridge.js');`).loadsBridge).toBe(false);
+    // Uncalled helper declarations inside conditional branches before the bridge remain allowed.
+    expect(inspectOpenPaaSMainJs(`if (globalThis.sud) { function make() { sud.createCanvas(); } } require('./openpaas-ads-bridge.js');`).loadsBridge).toBe(true);
     expect(inspectOpenPaaSMainJs(`require('./openpaas-ads-bridge.js')?.init(); sud.createCanvas();`).loadsBridge).toBe(true);
     expect(inspectOpenPaaSMainJs(`require('./openpaas-ads-bridge.js'); import('./lazy.js'); sud.createCanvas();`)).toMatchObject({
       validSyntax: true,
@@ -1058,6 +1065,28 @@ describe('gamePackage', () => {
       value: 'openpaas-minigame/main.js does not require openpaas-ads-bridge.js',
     });
 
+    // Definitions-only helper module required before the bridge (no eager createCanvas call) is allowed.
+    const helperBeforeBridge = await buildPlatformPackage('g-bad', 'openpaas', 'demo', makeFetch({
+      'openpaas-minigame/main.js': "const boot = require('./boot.js'); require('./openpaas-ads-bridge.js'); boot.make();",
+      'openpaas-minigame/boot.js': 'exports.make = function () { return sud.createCanvas(); };',
+      'openpaas-minigame/port-report.json': JSON.stringify({ smokeTest: 'passed' }),
+    }));
+    expect(helperBeforeBridge.checks.find(check => check.label === 'Runtime 3 entry')).toMatchObject({
+      tone: 'ok',
+      value: 'Verified openpaas-minigame/main.js passed smoke test (ready for PinK import)',
+    });
+
+    // Conditional createCanvas() or conditional pre-bridge require() before the bridge fails bridge-order check.
+    const conditionalLateBridge = await buildPlatformPackage('g-bad', 'openpaas', 'demo', makeFetch({
+      'openpaas-minigame/main.js': "if (globalThis.sud) require('./boot.js'); require('./openpaas-ads-bridge.js');",
+      'openpaas-minigame/boot.js': 'if (globalThis.sud) sud.createCanvas();',
+      'openpaas-minigame/port-report.json': JSON.stringify({ smokeTest: 'passed' }),
+    }));
+    expect(conditionalLateBridge.checks.find(check => check.label === 'Runtime 3 entry')).toMatchObject({
+      tone: 'fail',
+      value: 'openpaas-minigame/main.js does not require openpaas-ads-bridge.js',
+    });
+
     // Extensionless required module (`boot`) is parsed for dynamic import() and transitive requires.
     const extlessEsm = await buildPlatformPackage('g-bad', 'openpaas', 'demo', makeFetch({
       'openpaas-minigame/main.js': "require('./openpaas-ads-bridge.js'); require('./boot'); sud.createCanvas();",
@@ -1192,8 +1221,9 @@ describe('gamePackage', () => {
       'index.html': '<!DOCTYPE html><html><head><title>Dual</title></head><body><script src="./client.js"></script></body></html>',
       'client.js': 'console.log("web");',
       'main.js': "require('./openpaas-ads-bridge.js'); const canvas = sud.createCanvas();",
-      // A stray report-only openpaas-minigame/ directory must not shadow a valid root dual-runtime main.js.
+      // Leftover report or asset files under openpaas-minigame/ without main.js must not shadow a valid root dual-runtime main.js.
       'openpaas-minigame/port-report.json': JSON.stringify({ smokeTest: 'failed' }),
+      'openpaas-minigame/images/hero.png': 'LEFTOVER_PNG',
     };
     const fetchMock: typeof fetch = async input => {
       const url = String(input);

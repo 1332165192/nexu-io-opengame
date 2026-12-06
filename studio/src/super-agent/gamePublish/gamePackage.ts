@@ -582,6 +582,7 @@ interface ParsedOpenPaaSScript {
   relativeRequires: string[];
   eagerRequiresBeforeBridge: string[];
   hasCreateCanvas: boolean;
+  callsCreateCanvasEagerly: boolean;
   externalHosts: string[];
 }
 
@@ -612,6 +613,7 @@ function parseOpenPaaSScript(source: string): ParsedOpenPaaSScript {
         relativeRequires: [],
         eagerRequiresBeforeBridge: [],
         hasCreateCanvas: false,
+        callsCreateCanvasEagerly: false,
         externalHosts: [],
       };
     }
@@ -661,6 +663,7 @@ function parseOpenPaaSScript(source: string): ParsedOpenPaaSScript {
       relativeRequires: [...relativeRequires],
       eagerRequiresBeforeBridge: [],
       hasCreateCanvas,
+      callsCreateCanvasEagerly: false,
       externalHosts: [...hosts],
     };
   }
@@ -671,6 +674,52 @@ function parseOpenPaaSScript(source: string): ParsedOpenPaaSScript {
   let loadsBridge = false;
   let sawCanvasCreate = false;
   const eagerRequiresBeforeBridge: string[] = [];
+
+  // Scans conditionally executed subtrees for possible pre-bridge `createCanvas()` calls or
+  // relative `require()` calls without treating a conditional bridge require as guaranteed.
+  // Skips uncalled function/class bodies while descending into IIFEs.
+  const scanConditionalPreBridge = (root: unknown): boolean => {
+    const stack: unknown[] = [root];
+    while (stack.length) {
+      const item = stack.pop();
+      if (!item || typeof item !== 'object' || typeof (item as Node).type !== 'string') continue;
+      const n = item as AstNode;
+      if (n.type === 'CallExpression') {
+        if (isCreateCanvasCall(n)) {
+          sawCanvasCreate = true;
+          return true;
+        }
+        const spec = staticRequireSpecifier(n);
+        if (spec && !OPENPAAS_BRIDGE_SPECIFIERS.has(spec) && (spec.startsWith('./') || spec.startsWith('../'))) {
+          eagerRequiresBeforeBridge.push(spec);
+        }
+        const iife = n.callee ? isIifeCallee(n.callee as Node) : null;
+        if (iife) {
+          stack.push(iife.body);
+          const args = Array.isArray(n.arguments) ? n.arguments : [];
+          for (let i = args.length - 1; i >= 0; i--) stack.push(args[i]);
+          continue;
+        }
+      }
+      if (
+        n.type === 'FunctionDeclaration'
+        || n.type === 'FunctionExpression'
+        || n.type === 'ArrowFunctionExpression'
+        || n.type === 'ClassDeclaration'
+        || n.type === 'ClassExpression'
+      ) {
+        continue;
+      }
+      for (const value of Object.values(n)) {
+        if (Array.isArray(value)) {
+          for (let i = value.length - 1; i >= 0; i--) stack.push(value[i]);
+        } else {
+          stack.push(value);
+        }
+      }
+    }
+    return false;
+  };
 
   const walkChainExpression = (exprRaw: unknown): 'continue' | 'halt' => {
     const steps: AstNode[] = [];
@@ -720,12 +769,24 @@ function parseOpenPaaSScript(source: string): ParsedOpenPaaSScript {
       }
     }
     // Optional steps do not execute unconditionally, so never treat a require() inside them
-    // as guaranteed; conservatively halt if an optional step itself invokes createCanvas().
+    // as guaranteed; conservatively halt if an optional step or its arguments can invoke createCanvas().
     for (let i = firstOptional; i < steps.length; i++) {
       const step = steps[i]!;
-      if (step.type === 'CallExpression' && isCreateCanvasCall(step)) {
-        sawCanvasCreate = true;
-        return 'halt';
+      if (step.type === 'CallExpression') {
+        if (isCreateCanvasCall(step)) {
+          sawCanvasCreate = true;
+          return 'halt';
+        }
+        const spec = staticRequireSpecifier(step);
+        if (spec && !OPENPAAS_BRIDGE_SPECIFIERS.has(spec) && (spec.startsWith('./') || spec.startsWith('../'))) {
+          eagerRequiresBeforeBridge.push(spec);
+        }
+        const args = Array.isArray(step.arguments) ? step.arguments : [];
+        for (const arg of args) {
+          if (scanConditionalPreBridge(arg)) return 'halt';
+        }
+      } else if (step.type === 'MemberExpression' && step.computed) {
+        if (scanConditionalPreBridge(step.property)) return 'halt';
       }
     }
     return 'continue';
@@ -814,23 +875,43 @@ function parseOpenPaaSScript(source: string): ParsedOpenPaaSScript {
       case 'BinaryExpression':
         return walkUnconditional(node.left) === 'halt' ? 'halt' : walkUnconditional(node.right);
       case 'LogicalExpression':
-        // Right side is conditionally short-circuited; only left runs unconditionally.
-        return walkUnconditional(node.left);
+        // Right side is conditionally short-circuited: only left can guarantee bridge loading,
+        // while a conditional createCanvas() on the right can still run before the bridge.
+        if (walkUnconditional(node.left) === 'halt') return 'halt';
+        return scanConditionalPreBridge(node.right) ? 'halt' : 'continue';
       case 'ConditionalExpression':
       case 'IfStatement':
-        return walkUnconditional(node.test);
-      case 'SwitchStatement':
-        return walkUnconditional(node.discriminant);
+        if (walkUnconditional(node.test) === 'halt') return 'halt';
+        if (scanConditionalPreBridge(node.consequent)) return 'halt';
+        return scanConditionalPreBridge(node.alternate) ? 'halt' : 'continue';
+      case 'SwitchStatement': {
+        if (walkUnconditional(node.discriminant) === 'halt') return 'halt';
+        const cases = Array.isArray(node.cases) ? node.cases : [];
+        for (const switchCase of cases) {
+          if (scanConditionalPreBridge(switchCase)) return 'halt';
+        }
+        return 'continue';
+      }
       case 'WhileStatement':
-        return walkUnconditional(node.test);
+        if (walkUnconditional(node.test) === 'halt') return 'halt';
+        return scanConditionalPreBridge(node.body) ? 'halt' : 'continue';
+      case 'DoWhileStatement':
+        if (scanConditionalPreBridge(node.body)) return 'halt';
+        return scanConditionalPreBridge(node.test) ? 'halt' : 'continue';
       case 'ForStatement':
-        return walkUnconditional(node.init) === 'halt' ? 'halt' : walkUnconditional(node.test);
+        if (walkUnconditional(node.init) === 'halt') return 'halt';
+        if (walkUnconditional(node.test) === 'halt') return 'halt';
+        if (scanConditionalPreBridge(node.body)) return 'halt';
+        return scanConditionalPreBridge(node.update) ? 'halt' : 'continue';
       case 'ForInStatement':
       case 'ForOfStatement':
-        return walkUnconditional(node.right);
+        if (walkUnconditional(node.right) === 'halt') return 'halt';
+        return scanConditionalPreBridge(node.body) ? 'halt' : 'continue';
       case 'TryStatement': {
         const blockResult = walkUnconditional(node.block);
         if (loadsBridge || sawCanvasCreate) return 'halt';
+        const handler = node.handler as AstNode | null | undefined;
+        if (handler && scanConditionalPreBridge(handler.body)) return 'halt';
         const finalResult = walkUnconditional(node.finalizer);
         return blockResult === 'halt' || finalResult === 'halt' ? 'halt' : 'continue';
       }
@@ -893,6 +974,7 @@ function parseOpenPaaSScript(source: string): ParsedOpenPaaSScript {
     relativeRequires: [...relativeRequires],
     eagerRequiresBeforeBridge,
     hasCreateCanvas,
+    callsCreateCanvasEagerly: sawCanvasCreate,
     externalHosts: [...hosts],
   };
 }
@@ -1067,7 +1149,7 @@ function inspectOpenPaaSPortGraph(files: Map<string, Uint8Array>): OpenPaaSPortG
         const nested = checkPreBridge(resolved, mod.eagerRequiresBeforeBridge);
         if (nested !== 'safe') return nested;
         if (mod.inspection.loadsBridge) return 'bridge-loaded';
-        if (mod.hasCreateCanvas) return 'canvas-first';
+        if (mod.callsCreateCanvasEagerly) return 'canvas-first';
       }
       return 'safe';
     };
@@ -1151,8 +1233,9 @@ async function loadOpenPaaSPortDirectory(gameId: string, fetchImpl: typeof fetch
     if (lower === OPENPAAS_BRIDGE_SCRIPT_FILE || lower === OPENPAAS_ADS_CONFIG_FILE) continue;
     targets.push({ full, rel });
   }
-  // Ignore an empty/report-only directory so it cannot shadow a valid dual-runtime root main.js.
-  if (!targets.some(item => item.rel !== 'port-report.json')) return null;
+  // Require a root `main.js` inside `openpaas-minigame/` so stale reports or leftover assets
+  // cannot shadow a valid dual-runtime root `main.js`.
+  if (!targets.some(item => item.rel === 'main.js')) return null;
 
   const base = `/motion-api/games/${encodeURIComponent(gameId)}/play/`;
   const files = new Map<string, Uint8Array>();
