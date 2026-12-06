@@ -24,6 +24,28 @@ import {
   PLAYGAMA_BRIDGE_CONFIG_FILE,
   PLAYGAMA_MAX_ARCHIVE_MB,
 } from '../shared/game-sdk/playgama-bridge.ts';
+import {
+  buildOpenPaaSAdsConfig,
+  buildOpenPaaSBridgeScript,
+  injectOpenPaaSBridgeHtml,
+  OPENPAAS_ADS_CONFIG_FILE,
+  OPENPAAS_BRIDGE_SCRIPT_FILE,
+  type OpenPaaSExportUnits,
+} from '../shared/game-sdk/openpaas-bridge.ts';
+import {
+  classifyOpenPaaSRuntime3Port,
+  countConfiguredOpenPaaSUnits,
+  inspectOpenPaaSPortGraph,
+  isModuleScriptForPath,
+  OPENPAAS_IGNORED_ENTRY_RE,
+  openPaaSAdUnitsValidationError,
+  openPaaSRuntime3Check,
+  parseOpenPaaSSmokePassed,
+  restoreOpenPaaSVfsRequires,
+  type OpenPaaSRuntime3Status,
+} from '../shared/game-sdk/openpaas-port.ts';
+import type { GameAdPlacement } from '../shared/game-sdk/schema.ts';
+import { hasExecutableBridgeScript } from '../packages/opengame-sdk/src/bridges/common.ts';
 
 export type PlayableExportNetworkId =
   | 'douyin_playable'
@@ -38,7 +60,7 @@ export type PlayableExportNetworkId =
   | 'moloco'
   | 'liftoff';
 
-export const GAME_CHANNEL_EXPORT_FORMATS = ['playable', 'douyin_minigame', 'taptap', 'playgama', 'zip'] as const;
+export const GAME_CHANNEL_EXPORT_FORMATS = ['playable', 'douyin_minigame', 'taptap', 'playgama', 'openpaas', 'zip'] as const;
 export type GameChannelExportFormat = (typeof GAME_CHANNEL_EXPORT_FORMATS)[number];
 
 export interface PlayableNetworkSpec {
@@ -231,6 +253,14 @@ export interface ChannelExportOptions {
   ctaText?: string;
   startLevel?: number;
   mode?: string;
+  rewardedUnitId?: string;
+  interstitialUnitId?: string;
+  bannerUnitId?: string;
+  placements?: readonly GameAdPlacement[];
+  /** Flattened entries read from canonical lowercase `openpaas-minigame/` (including `port-report.json` when present). */
+  openpaasPortFiles?: readonly ExportFileEntry[];
+  /** Loose root source files used to restore CommonJS deps packed into `_om_packs/vfs.js` for dual-runtime `main.js`. */
+  rawRootFiles?: readonly ExportFileEntry[];
 }
 
 export interface ChannelExportPackage {
@@ -784,6 +814,189 @@ export async function buildChannelExportPackage(
       bytes: data.length,
       limitBytes,
       format: 'playgama',
+      passed: checks.every(c => c.tone !== 'fail'),
+      checks,
+    };
+  }
+
+  if (options.format === 'openpaas') {
+    const units: OpenPaaSExportUnits = {
+      defaultRewardedUnitId: options.rewardedUnitId?.trim() || undefined,
+      defaultInterstitialUnitId: options.interstitialUnitId?.trim() || undefined,
+      defaultBannerUnitId: options.bannerUnitId?.trim() || undefined,
+    };
+    const unitProblem = openPaaSAdUnitsValidationError(units);
+    if (unitProblem) throw new Error(unitProblem);
+
+    const placements = options.placements ?? [];
+    const config = buildOpenPaaSAdsConfig({ placements, ...units });
+    const bridgeBuf = Buffer.from(buildOpenPaaSBridgeScript({ placements, ...units }), 'utf8');
+    const configBuf = Buffer.from(`${JSON.stringify(config, null, 2)}\n`, 'utf8');
+    const configuredCount = countConfiguredOpenPaaSUnits(config);
+    const limitBytes = 64 * 1024 * 1024;
+    const decoder = new TextDecoder('utf-8');
+    const findUnresolvedStudioRefs = (zipEntries: ReadonlyArray<{ name: string; data: Buffer }>): string[] => {
+      const refs = new Set<string>();
+      for (const entry of zipEntries) {
+        if (!/\.(?:html?|css|[cm]?js|json)$/i.test(entry.name)) continue;
+        if (entry.name.toLowerCase() === OPENPAAS_BRIDGE_SCRIPT_FILE) continue;
+        const text = entry.data.toString('utf8');
+        for (const match of text.matchAll(/\/(?:motion-api|api)\/(?:assets\/[^\s"'`<>)]+\/media|games\/[^\s"'`<>)]+\/play\/[^\s"'`<>)]+)/g)) {
+          refs.add(match[0]);
+        }
+      }
+      return [...refs];
+    };
+
+    const rawPortEntries = options.openpaasPortFiles ?? [];
+    const portMap = new Map<string, Buffer>();
+    let reportBuf: Buffer | undefined;
+    for (const item of rawPortEntries) {
+      const rel = item.path.replace(/\\/g, '/').replace(/^\/+/, '');
+      if (!rel || rel.split('/').includes('..')) continue;
+      const lower = rel.toLowerCase();
+      if (lower === 'port-report.json') {
+        reportBuf = item.data;
+        continue;
+      }
+      if (OPENPAAS_IGNORED_ENTRY_RE.test(rel)) continue;
+      if (lower === OPENPAAS_BRIDGE_SCRIPT_FILE || lower === OPENPAAS_ADS_CONFIG_FILE) continue;
+      portMap.set(rel, item.data);
+    }
+
+    const fromPortDir = portMap.has('main.js');
+    const stageMap = new Map<string, Buffer>();
+    let runtimeStatus: OpenPaaSRuntime3Status = 'missing-entry';
+    let bridgeIncluded = false;
+    let missingFiles: string[] = [];
+    let external: string[] = [];
+
+    if (fromPortDir) {
+      const smokePassed = parseOpenPaaSSmokePassed(reportBuf, portMap, decoder);
+      const classified = classifyOpenPaaSRuntime3Port(portMap, smokePassed);
+      runtimeStatus = classified.status;
+      missingFiles = classified.missingRequires;
+      external = classified.externalHosts;
+      stageMap.set(OPENPAAS_BRIDGE_SCRIPT_FILE, bridgeBuf);
+      stageMap.set(OPENPAAS_ADS_CONFIG_FILE, configBuf);
+      for (const [rel, buf] of portMap) stageMap.set(rel, buf);
+      bridgeIncluded = stageMap.has(OPENPAAS_BRIDGE_SCRIPT_FILE) && stageMap.has(OPENPAAS_ADS_CONFIG_FILE);
+    } else {
+      const rootMap = new Map<string, Buffer>(fileMap);
+      const rawHtml = rootMap.get('index.html')?.toString('utf8') ?? '';
+      if (rootMap.has('_om_packs/vfs.js') && rootMap.has('main.js') && !isModuleScriptForPath(rawHtml, './main.js')) {
+        const initialGraph = inspectOpenPaaSPortGraph(rootMap);
+        if (initialGraph && initialGraph.missingRequirePairs.length > 0 && options.rawRootFiles?.length) {
+          const rawFilesMap = new Map<string, Buffer>(
+            options.rawRootFiles.map(item => [item.path.replace(/\\/g, '/').replace(/^\/+/, ''), item.data]),
+          );
+          restoreOpenPaaSVfsRequires(rootMap, rawFilesMap, initialGraph);
+        }
+      }
+      const hasIndex = rootMap.has('index.html');
+      const rewrittenHtml = hasIndex ? injectOpenPaaSBridgeHtml(rawHtml) : '';
+      if (hasIndex) stageMap.set('index.html', Buffer.from(rewrittenHtml, 'utf8'));
+      stageMap.set(OPENPAAS_BRIDGE_SCRIPT_FILE, bridgeBuf);
+      stageMap.set(OPENPAAS_ADS_CONFIG_FILE, configBuf);
+      for (const [rel, buf] of rootMap) {
+        const lower = rel.toLowerCase();
+        if (lower === 'index.html' || lower === OPENPAAS_BRIDGE_SCRIPT_FILE || lower === OPENPAAS_ADS_CONFIG_FILE) continue;
+        stageMap.set(rel, buf);
+      }
+      let rootLoadsBridge = false;
+      let rootExternalHosts: string[] = [];
+      if (rootMap.has('main.js') && !isModuleScriptForPath(rewrittenHtml, './main.js')) {
+        const graph = inspectOpenPaaSPortGraph(rootMap);
+        if (
+          graph
+          && graph.mainCheck.validSyntax
+          && !graph.hasModuleSyntaxError
+          && !graph.mainCheck.hasEsmSyntax
+          && !graph.hasModuleEsmSyntax
+          && graph.loadsBridgeBeforeCanvas
+          && graph.usesSudApi
+        ) {
+          missingFiles = graph.missingRequires;
+          rootExternalHosts = graph.externalHosts;
+          runtimeStatus = graph.missingRequires.length === 0 ? 'ready-root' : 'smoke-unverified';
+          rootLoadsBridge = true;
+        }
+      }
+      external = [...new Set([...scanExternalUrls(rewrittenHtml, []), ...rootExternalHosts])];
+      bridgeIncluded = stageMap.has(OPENPAAS_BRIDGE_SCRIPT_FILE)
+        && stageMap.has(OPENPAAS_ADS_CONFIG_FILE)
+        && (!hasIndex || hasExecutableBridgeScript(rewrittenHtml, `./${OPENPAAS_BRIDGE_SCRIPT_FILE}`))
+        && (runtimeStatus !== 'ready-root' || rootLoadsBridge);
+    }
+
+    const zipEntries = [...stageMap.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, data]) => ({ name, data }));
+    const allMissing = [...new Set([...missingFiles, ...findUnresolvedStudioRefs(zipEntries)])];
+    const data = buildDeflatedZip(zipEntries);
+    const rtCheck = openPaaSRuntime3Check(runtimeStatus);
+    const checks: ExportCheck[] = [
+      {
+        id: 'package_size',
+        label: 'Package size',
+        tone: data.length <= limitBytes ? 'ok' : 'fail',
+        detail: `${data.length} B / ${limitBytes} B (64 MB cap)`,
+      },
+      {
+        id: 'entry_layout',
+        label: 'Entry',
+        tone: fromPortDir || runtimeStatus === 'ready-root' || stageMap.has('index.html') ? 'ok' : 'fail',
+        detail: fromPortDir || runtimeStatus === 'ready-root'
+          ? 'main.js at the root of the zip (Runtime 3)'
+          : stageMap.has('index.html')
+            ? 'index.html at the root of the zip'
+            : 'Missing main.js or index.html at the root of the zip',
+      },
+      {
+        id: 'bridge_sdk',
+        label: 'OpenPaaS Ads bridge',
+        tone: bridgeIncluded ? 'ok' : 'fail',
+        detail: bridgeIncluded
+          ? 'openpaas-ads-bridge.js and publish/ads-config.json included'
+          : 'Missing openpaas-ads-bridge.js or publish/ads-config.json',
+      },
+      {
+        id: 'runtime3_entry',
+        label: rtCheck.label,
+        tone: rtCheck.tone,
+        detail: rtCheck.fix ? `${rtCheck.value}. ${rtCheck.fix}` : rtCheck.value,
+      },
+      {
+        id: 'ad_units',
+        label: 'OpenPaaS ad units',
+        tone: configuredCount > 0 ? 'ok' : 'warn',
+        detail: configuredCount > 0
+          ? `${configuredCount} ad unit ID(s) bound`
+          : 'No adUnitId set yet: ad calls stay disabled until configured',
+      },
+      {
+        id: 'local_files',
+        label: 'Local files',
+        tone: allMissing.length === 0 ? 'ok' : 'fail',
+        detail: allMissing.length === 0
+          ? `Inlined ${zipEntries.length} file(s) into the package`
+          : `${allMissing.length} file(s) could not be read: ${allMissing.slice(0, 3).join(', ')}`,
+      },
+      {
+        id: 'external_resources',
+        label: 'External resources',
+        tone: external.length === 0 ? 'ok' : 'fail',
+        detail: external.length === 0 ? 'None' : `Still loads from ${external.join(', ')}`,
+      },
+    ];
+
+    return {
+      fileName: `${slug}-openpaas.zip`,
+      mimeType: 'application/zip',
+      data,
+      bytes: data.length,
+      limitBytes,
+      format: 'openpaas',
       passed: checks.every(c => c.tone !== 'fail'),
       checks,
     };

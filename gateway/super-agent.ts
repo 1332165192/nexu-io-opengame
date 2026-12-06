@@ -1750,6 +1750,7 @@ function isPlayableRuntimeFilePath(filePath: string): boolean {
   if (
     normalized.startsWith('trailer/')
     || normalized.startsWith('publish/')
+    || normalized.startsWith('openpaas-minigame/')
     || normalized.startsWith('assets/playtests/')
     || normalized.startsWith('assets-raw/')
     || /^assets\/cover\.[^/]+$/i.test(normalized)
@@ -1771,7 +1772,7 @@ async function computePlayableGameFingerprint(gameDir: string): Promise<string |
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (['design', 'trailer', 'publish', 'assets-raw', 'node_modules'].includes(entry.name) && !prefix) continue;
+        if (['design', 'trailer', 'publish', 'openpaas-minigame', 'assets-raw', 'node_modules'].includes(entry.name) && !prefix) continue;
         if (rel.toLowerCase() === 'assets/playtests') continue;
         await walk(full, rel);
       } else if (entry.isFile() && isPlayableRuntimeFilePath(rel)) {

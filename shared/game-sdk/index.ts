@@ -56,3 +56,21 @@ export {
   type OpenPaaSBridgeBundleInput,
   type OpenPaaSAdsConfigFile,
 } from './openpaas-bridge.ts';
+export {
+  OPENPAAS_PORT_PREFIX_RE,
+  OPENPAAS_IGNORED_ENTRY_RE,
+  inspectOpenPaaSMainJs,
+  isModuleScriptForPath,
+  resolvePortRequire,
+  inspectOpenPaaSPortGraph,
+  parseOpenPaaSSmokePassed,
+  classifyOpenPaaSRuntime3Port,
+  openPaaSRuntime3Check,
+  countConfiguredOpenPaaSUnits,
+  openPaaSAdUnitsValidationError,
+  restoreOpenPaaSVfsRequires,
+  type OpenPaaSMainJsInspection,
+  type OpenPaaSRuntime3Status,
+  type OpenPaaSPortGraphResult,
+  type OpenPaaSRuntime3CheckDescriptor,
+} from './openpaas-port.ts';

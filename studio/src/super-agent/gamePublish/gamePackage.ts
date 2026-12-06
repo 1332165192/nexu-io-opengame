@@ -12,6 +12,37 @@
  */
 import { parse, type Literal, type Node } from 'acorn';
 import {
+  buildOpenPaaSAdsConfig,
+  buildOpenPaaSBridgeScript,
+  injectOpenPaaSBridgeHtml,
+  OPENPAAS_ADS_CONFIG_FILE,
+  OPENPAAS_BRIDGE_SCRIPT_FILE,
+  type OpenPaaSExportUnits,
+} from '../../../../shared/game-sdk/openpaas-bridge';
+import {
+  classifyOpenPaaSRuntime3Port,
+  countConfiguredOpenPaaSUnits,
+  inspectOpenPaaSMainJs,
+  inspectOpenPaaSPortGraph,
+  isModuleScriptForPath,
+  OPENPAAS_IGNORED_ENTRY_RE,
+  OPENPAAS_PORT_PREFIX_RE,
+  openPaaSRuntime3Check,
+  parseOpenPaaSSmokePassed,
+  restoreOpenPaaSVfsRequires,
+  type OpenPaaSMainJsInspection,
+  type OpenPaaSRuntime3Status,
+} from '../../../../shared/game-sdk/openpaas-port';
+import type { GameAdPlacement } from '../../../../shared/game-sdk/schema';
+import { hasExecutableBridgeScript } from '../../../../packages/opengame-sdk/src/bridges/common';
+
+export {
+  classifyOpenPaaSRuntime3Port,
+  inspectOpenPaaSMainJs,
+  type OpenPaaSMainJsInspection,
+  type OpenPaaSRuntime3Status,
+};
+import {
   buildPlaygamaBridgeConfig,
   buildPlaygamaOpenGameBridgeScript,
   findNonAsciiPlaygamaPaths,
@@ -26,7 +57,7 @@ import {
 } from '../../../../shared/game-sdk/playgama-bridge';
 import { playableNetwork, type PlayableNetwork } from './playableNetworks';
 
-export type GamePackageTarget = 'itch' | 'douyin' | 'xiaohongshu' | 'taptap' | 'taptap-store' | 'playgama' | 'playable';
+export type GamePackageTarget = 'itch' | 'douyin' | 'xiaohongshu' | 'taptap' | 'taptap-store' | 'playgama' | 'openpaas' | 'playable';
 
 export interface GamePackageCheck {
   /** English source key. */
@@ -449,7 +480,72 @@ function mapEmbeddedModules(html: string, transform: (source: string) => string)
   });
 }
 
-const EXCLUDED_GAME_PATH = /^(?:publish|trailer|design|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$)|^game\.json$/i;
+const EXCLUDED_GAME_PATH = /^(?:publish|trailer|design|wechat-minigame|openpaas-minigame|assets\/playtests|assets-raw)(?:\/|$)|^game\.json$/i;
+interface LoadedOpenPaaSPort {
+  files: Map<string, Uint8Array>;
+  missing: string[];
+  smokePassed: boolean;
+}
+
+async function loadOpenPaaSPortDirectory(gameId: string, fetchImpl: typeof fetch): Promise<LoadedOpenPaaSPort | null> {
+  const listRes = await fetchImpl(`/motion-api/games/${encodeURIComponent(gameId)}/files`, { cache: 'no-store' }).catch(() => null);
+  if (!listRes?.ok) return null;
+  let payload: unknown;
+  try { payload = await listRes.json(); } catch { return null; }
+  const listed = (payload as { files?: unknown })?.files;
+  if (!Array.isArray(listed)) return null;
+
+  const targets: Array<{ full: string; rel: string }> = [];
+  for (const item of listed) {
+    const full = typeof item === 'object' && item && typeof (item as { path?: unknown }).path === 'string'
+      ? (item as { path: string }).path
+      : '';
+    const match = OPENPAAS_PORT_PREFIX_RE.exec(full);
+    if (!match) continue;
+    const rel = match[1].replace(/^\/+/, '');
+    if (!rel || rel.split('/').includes('..')) continue;
+    const lower = rel.toLowerCase();
+    if (lower === 'port-report.json') {
+      targets.push({ full, rel: 'port-report.json' });
+      continue;
+    }
+    if (OPENPAAS_IGNORED_ENTRY_RE.test(rel)) continue;
+    if (lower === OPENPAAS_BRIDGE_SCRIPT_FILE || lower === OPENPAAS_ADS_CONFIG_FILE) continue;
+    targets.push({ full, rel });
+  }
+  // Require a root `main.js` inside `openpaas-minigame/` so stale reports or leftover assets
+  // cannot shadow a valid dual-runtime root `main.js`.
+  if (!targets.some(item => item.rel === 'main.js')) return null;
+
+  const base = `/motion-api/games/${encodeURIComponent(gameId)}/play/`;
+  const files = new Map<string, Uint8Array>();
+  const missing: string[] = [];
+  const CONCURRENCY = 16;
+  let cursor = 0;
+
+  const worker = async () => {
+    while (cursor < targets.length) {
+      const next = targets[cursor++];
+      try {
+        const res = await fetchImpl(`${base}${encodeGameRelPath(next.full)}`, { cache: 'no-store' });
+        if (!res.ok) { missing.push(next.full); continue; }
+        files.set(next.rel, new Uint8Array(await res.arrayBuffer()));
+      } catch {
+        missing.push(next.full);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, targets.length) }, () => worker()));
+
+  const decoder = new TextDecoder('utf-8');
+  const reportBytes = files.get('port-report.json');
+  for (const rel of [...files.keys()]) {
+    if (OPENPAAS_IGNORED_ENTRY_RE.test(rel)) files.delete(rel);
+  }
+  const smokePassed = parseOpenPaaSSmokePassed(reportBytes, files, decoder);
+  return { files, missing, smokePassed };
+}
+
 const PART_FILE_RE = /^(.*)\.part(\d+)$/;
 const CHUNK_MAP_RE = /\bvar\s+MAP\s*=\s*(\{[^;\n]*\})\s*;/;
 
@@ -533,14 +629,25 @@ export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fet
   const missing = new Set<string>();
   let inlined = 0;
 
-  const readChunkedBytes = async (ref: string): Promise<{ bytes: Uint8Array; type: string } | null> => {
+  const isExcludedGameUrl = (targetUrl: URL): boolean => {
+    if (!targetUrl.href.startsWith(directoryUrl)) return false;
+    const rawRel = targetUrl.href.slice(directoryUrl.length).split('?')[0] ?? '';
+    let decodedRel = rawRel;
+    try { decodedRel = decodeURIComponent(rawRel); } catch { /* keep raw */ }
+    const normalizedRel = decodedRel.replace(/\\/g, '/').replace(/^\/+/, '');
+    return EXCLUDED_GAME_PATH.test(normalizedRel);
+  };
+
+  const readChunkedBytes = async (ref: string): Promise<{ bytes: Uint8Array; type: string } | 'excluded' | null> => {
     const normalized = ref.replace(/^\.\//, '');
     const parts = chunkMap[ref] ?? chunkMap[normalized] ?? chunkMap[`./${normalized}`];
     if (!parts?.length) return null;
     const dir = normalized.includes('/') ? normalized.slice(0, normalized.lastIndexOf('/') + 1) : '';
     const buffers: Uint8Array[] = [];
     for (const part of parts) {
-      const partRes = await fetchImpl(new URL(`${dir}${part}`, new URL(base, location.origin)).toString());
+      const partUrl = new URL(`${dir}${part}`, new URL(base, location.origin));
+      if (!partUrl.href.startsWith(directoryUrl) || isExcludedGameUrl(partUrl)) return 'excluded';
+      const partRes = await fetchImpl(partUrl.toString());
       if (!partRes.ok) return null;
       buffers.push(new Uint8Array(await partRes.arrayBuffer()));
     }
@@ -566,7 +673,15 @@ export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fet
     if (!result) {
       result = (async () => {
         try {
+          if (isExcludedGameUrl(request)) {
+            missing.add(fileName(request));
+            return null;
+          }
           const chunked = await readChunkedBytes(fileName(request));
+          if (chunked === 'excluded') {
+            missing.add(fileName(request));
+            return null;
+          }
           let file: Response;
           if (chunked) {
             file = new Response(new Uint8Array(chunked.bytes), { headers: { 'content-type': chunked.type } });
@@ -1341,6 +1456,12 @@ function platformZipChecks(
         tone: 'fail',
       }
       : { label: 'File names', value: 'All file names use ASCII characters', tone: 'ok' });
+  } else if (target === 'openpaas' && (options.openpaasRuntime3Status === 'ready-port' || options.openpaasRuntime3Status === 'ready-root')) {
+    checks.push({ label: 'Entry', value: 'main.js at the root of the zip (Runtime 3)', tone: 'ok' });
+  } else if (target === 'openpaas' && options.openpaasFromPortDir) {
+    if (options.openpaasRuntime3Status !== 'missing-entry') {
+      checks.push({ label: 'Entry', value: 'main.js at the root of the zip (Runtime 3)', tone: 'ok' });
+    }
   } else {
     checks.push({ label: 'Entry', value: 'index.html at the root of the zip', tone: 'ok' });
   }
@@ -1350,6 +1471,17 @@ function platformZipChecks(
       checks.push({ label: 'Inline event handlers', value: '{count} onclick-style attribute(s) left; Builder Hub may reject them', vars: { count: splitInfo.inlineHandlers }, tone: 'warn' });
     }
     checks.push({ label: 'ES2017', value: 'Not converted; Builder Hub checks it on upload', tone: 'warn' });
+  }
+  if (target === 'openpaas') {
+    const bridgeIncluded = Boolean(options.openpaasBridgeIncluded);
+    checks.push(bridgeIncluded
+      ? { label: 'OpenPaaS Ads bridge', value: 'openpaas-ads-bridge.js and publish/ads-config.json included', tone: 'ok' }
+      : { label: 'OpenPaaS Ads bridge', value: 'Missing openpaas-ads-bridge.js or publish/ads-config.json', tone: 'fail' });
+    checks.push(openPaaSRuntime3Check(options.openpaasRuntime3Status ?? 'missing-entry'));
+    const configuredCount = options.openpaasConfiguredCount ?? 0;
+    checks.push(configuredCount > 0
+      ? { label: 'OpenPaaS ad units', value: '{count} ad unit ID(s) bound', vars: { count: configuredCount }, tone: 'ok', notice: true }
+      : { label: 'OpenPaaS ad units', value: 'No adUnitId set yet: ad calls stay disabled until configured', tone: 'warn', notice: true });
   }
   checks.push(missing.length
     ? {
@@ -1362,7 +1494,9 @@ function platformZipChecks(
     : { label: 'Local files', value: 'Inlined {count} file(s) into the package', vars: { count: fileCount }, tone: 'ok' });
   const external = target === 'playgama'
     ? (options.playgama?.externalHosts ?? [])
-    : externalHosts(html, []);
+    : target === 'openpaas' && options.openpaasFromPortDir
+      ? (options.openpaasExternalHosts ?? [])
+      : [...new Set([...externalHosts(html, []), ...(options.openpaasExternalHosts ?? [])])];
   checks.push(external.length
     ? {
       label: 'External resources',
@@ -1380,7 +1514,7 @@ function platformZipChecks(
   return { checks, limitBytes: limitMb ? limitMb * 1024 * 1024 : undefined };
 }
 
-export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePackageTarget, 'playable' | 'taptap' | 'taptap-store'>, slug: string): GamePackageResult {
+export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePackageTarget, 'playable' | 'taptap' | 'taptap-store' | 'openpaas'>, slug: string): GamePackageResult {
   let html = loaded.html;
   let files: Array<{ name: string; data: Uint8Array | string }> = [{ name: 'index.html', data: loaded.html }];
   let splitInfo: { scripts: number; inlineHandlers: number } | undefined;
@@ -1407,6 +1541,24 @@ export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePac
  */
 export interface PlatformPackageOptions {
   orientation?: 'portrait' | 'landscape';
+  openpaasUnits?: OpenPaaSExportUnits;
+  openpaasConfiguredCount?: number;
+  openpaasBridgeIncluded?: boolean;
+  openpaasRuntime3Status?: OpenPaaSRuntime3Status;
+  openpaasFromPortDir?: boolean;
+  openpaasExternalHosts?: string[];
+}
+
+async function loadGameAdsPlacements(gameId: string, fetchImpl: typeof fetch): Promise<readonly GameAdPlacement[]> {
+  try {
+    const res = await fetchImpl(`/motion-api/games/${encodeURIComponent(gameId)}`, { cache: 'no-store' });
+    if (!res.ok) return [];
+    const data = await res.json() as { ads?: { placements?: GameAdPlacement[] }; game?: { ads?: { placements?: GameAdPlacement[] } } };
+    const placements = data?.ads?.placements ?? data?.game?.ads?.placements;
+    return Array.isArray(placements) ? placements : [];
+  } catch {
+    return [];
+  }
 }
 
 /** Folder name inside the TapTap zip: ASCII, as the upload preflight lists it. */
@@ -1431,7 +1583,50 @@ export async function buildPlatformPackage(
   options: PlatformPackageOptions = {},
 ): Promise<GamePackageResult> {
   const folder = target === 'taptap' ? taptapFolderName(slug) : undefined;
-  const checkOptions = { ...options, folder };
+  let openpaasBundle: { bridgeJs: string; configJson: string; configuredCount: number } | undefined;
+  if (target === 'openpaas') {
+    const placements = await loadGameAdsPlacements(gameId, fetchImpl);
+    const config = buildOpenPaaSAdsConfig({ placements, ...(options.openpaasUnits ?? {}) });
+    openpaasBundle = {
+      bridgeJs: buildOpenPaaSBridgeScript({ placements, ...(options.openpaasUnits ?? {}) }),
+      configJson: `${JSON.stringify(config, null, 2)}\n`,
+      configuredCount: countConfiguredOpenPaaSUnits(config),
+    };
+  }
+  const checkOptions = {
+    ...options,
+    folder,
+    openpaasConfiguredCount: openpaasBundle?.configuredCount,
+    openpaasBridgeIncluded: Boolean(openpaasBundle),
+  };
+  if (openpaasBundle) {
+    const portDir = await loadOpenPaaSPortDirectory(gameId, fetchImpl);
+    if (portDir) {
+      const entries: Array<{ name: string; data: Uint8Array | string }> = [
+        { name: OPENPAAS_BRIDGE_SCRIPT_FILE, data: openpaasBundle.bridgeJs },
+        { name: OPENPAAS_ADS_CONFIG_FILE, data: openpaasBundle.configJson },
+      ];
+      for (const [rel, bytes] of portDir.files) {
+        const lower = rel.toLowerCase();
+        if (lower === OPENPAAS_BRIDGE_SCRIPT_FILE || lower === OPENPAAS_ADS_CONFIG_FILE) continue;
+        entries.push({ name: rel, data: bytes });
+      }
+      const { status, missingRequires, externalHosts: portExternalHosts } = classifyOpenPaaSRuntime3Port(portDir.files, portDir.smokePassed);
+      const entryNames = new Set(entries.map(item => item.name));
+      const verifiedPortOptions = {
+        ...checkOptions,
+        openpaasFromPortDir: true,
+        openpaasRuntime3Status: status,
+        openpaasExternalHosts: portExternalHosts,
+        openpaasBridgeIncluded: entryNames.has(OPENPAAS_BRIDGE_SCRIPT_FILE)
+          && entryNames.has(OPENPAAS_ADS_CONFIG_FILE),
+      };
+      const missing = [...new Set([...portDir.missing, ...missingRequires, ...findUnresolvedStudioUrls(entries)])];
+      const data = await zipDeflate(entries);
+      const { checks, limitBytes } = platformZipChecks(target, data.length, '', entries.length, missing, undefined, verifiedPortOptions);
+      return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes, checks, blob: new Blob([data], { type: 'application/zip' }) };
+    }
+  }
   const directory = (await loadGameExport(gameId, fetchImpl, { target })) ?? (await loadGameDirectory(gameId, fetchImpl));
   if (directory) {
     let entries: Array<{ name: string; data: Uint8Array | string }> = [];
@@ -1454,6 +1649,25 @@ export async function buildPlatformPackage(
       html = prepared.html;
       entries = prepared.entries;
       playgama = prepared.meta;
+    } else if (openpaasBundle) {
+      // Restore loose CommonJS dependencies that the browser VFS pack optimizer moved into `_om_packs/`
+      // so a dual-runtime root `main.js` can still `require('./levels.json')` directly on Runtime 3.
+      if (directory.files.has('_om_packs/vfs.js') && directory.files.has('main.js') && !isModuleScriptForPath(html, './main.js')) {
+        const initialGraph = inspectOpenPaaSPortGraph(directory.files);
+        if (initialGraph && initialGraph.missingRequirePairs.length > 0) {
+          const rawDir = await loadGameDirectory(gameId, fetchImpl);
+          if (rawDir) restoreOpenPaaSVfsRequires(directory.files, rawDir.files, initialGraph);
+        }
+      }
+      html = injectOpenPaaSBridgeHtml(html);
+      entries.push({ name: 'index.html', data: html });
+      entries.push({ name: OPENPAAS_BRIDGE_SCRIPT_FILE, data: openpaasBundle.bridgeJs });
+      entries.push({ name: OPENPAAS_ADS_CONFIG_FILE, data: openpaasBundle.configJson });
+      for (const [rel, bytes] of directory.files) {
+        const lower = rel.toLowerCase();
+        if (lower === 'index.html' || lower === OPENPAAS_BRIDGE_SCRIPT_FILE || lower === OPENPAAS_ADS_CONFIG_FILE) continue;
+        entries.push({ name: rel, data: bytes });
+      }
     } else {
       entries.push({ name: 'index.html', data: html });
       for (const [rel, bytes] of directory.files) {
@@ -1461,9 +1675,49 @@ export async function buildPlatformPackage(
         entries.push({ name: rel, data: bytes });
       }
     }
-    const missing = [...new Set([...directory.missing, ...findUnresolvedStudioUrls(entries)])];
+    let openpaasRuntime3Status: OpenPaaSRuntime3Status | undefined;
+    let openpaasRootLoadsBridge = false;
+    let openpaasRootMissingRequires: string[] = [];
+    let openpaasRootExternalHosts: string[] = [];
+    if (target === 'openpaas') {
+      const rootMain = directory.files.get('main.js');
+      if (rootMain && !isModuleScriptForPath(html, './main.js')) {
+        const graph = inspectOpenPaaSPortGraph(directory.files);
+        if (
+          graph
+          && graph.mainCheck.validSyntax
+          && !graph.hasModuleSyntaxError
+          && !graph.mainCheck.hasEsmSyntax
+          && !graph.hasModuleEsmSyntax
+          && graph.loadsBridgeBeforeCanvas
+          && graph.usesSudApi
+        ) {
+          openpaasRootMissingRequires = graph.missingRequires;
+          openpaasRootExternalHosts = graph.externalHosts;
+          openpaasRuntime3Status = graph.missingRequires.length === 0 ? 'ready-root' : 'smoke-unverified';
+          openpaasRootLoadsBridge = true;
+        } else {
+          openpaasRuntime3Status = 'missing-entry';
+        }
+      } else {
+        openpaasRuntime3Status = 'missing-entry';
+      }
+    }
+    const entryNames = new Set(entries.map(item => item.name));
+    const verifiedCheckOptions = {
+      ...checkOptions,
+      playgama,
+      openpaasRuntime3Status,
+      openpaasExternalHosts: target === 'openpaas' ? openpaasRootExternalHosts : undefined,
+      openpaasBridgeIncluded: target === 'openpaas'
+        && entryNames.has(OPENPAAS_BRIDGE_SCRIPT_FILE)
+        && entryNames.has(OPENPAAS_ADS_CONFIG_FILE)
+        && hasExecutableBridgeScript(html, `./${OPENPAAS_BRIDGE_SCRIPT_FILE}`)
+        && (openpaasRuntime3Status !== 'ready-root' || openpaasRootLoadsBridge),
+    };
+    const missing = [...new Set([...directory.missing, ...openpaasRootMissingRequires, ...findUnresolvedStudioUrls(entries)])];
     const data = await zipDeflate(folder ? inTaptapFolder(entries, folder) : entries);
-    const { checks, limitBytes } = platformZipChecks(target, data.length, html, directory.fileCount, missing, splitInfo, { ...checkOptions, playgama });
+    const { checks, limitBytes } = platformZipChecks(target, data.length, html, directory.fileCount, missing, splitInfo, verifiedCheckOptions);
     return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes, checks, blob: new Blob([data], { type: 'application/zip' }) };
   }
 
@@ -1482,10 +1736,27 @@ export async function buildPlatformPackage(
     html = prepared.html;
     files = prepared.entries;
     playgama = prepared.meta;
+  } else if (openpaasBundle) {
+    html = injectOpenPaaSBridgeHtml(html);
+    files = [
+      { name: 'index.html', data: html },
+      { name: OPENPAAS_BRIDGE_SCRIPT_FILE, data: openpaasBundle.bridgeJs },
+      { name: OPENPAAS_ADS_CONFIG_FILE, data: openpaasBundle.configJson },
+    ];
   }
+  const fileNames = new Set(files.map(item => item.name));
+  const verifiedFallbackOptions = {
+    ...checkOptions,
+    playgama,
+    openpaasRuntime3Status: target === 'openpaas' ? ('missing-entry' as OpenPaaSRuntime3Status) : undefined,
+    openpaasBridgeIncluded: target === 'openpaas'
+      && fileNames.has(OPENPAAS_BRIDGE_SCRIPT_FILE)
+      && fileNames.has(OPENPAAS_ADS_CONFIG_FILE)
+      && hasExecutableBridgeScript(html, `./${OPENPAAS_BRIDGE_SCRIPT_FILE}`),
+  };
   const missing = [...new Set([...loaded.missing, ...findUnresolvedStudioUrls(files)])];
   const data = await zipDeflate(folder ? inTaptapFolder(files, folder) : files);
-  const { checks, limitBytes } = platformZipChecks(target, data.length, html, loaded.inlined, missing, splitInfo, { ...checkOptions, playgama });
+  const { checks, limitBytes } = platformZipChecks(target, data.length, html, loaded.inlined, missing, splitInfo, verifiedFallbackOptions);
   return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes, checks, blob: new Blob([data], { type: 'application/zip' }) };
 }
 
