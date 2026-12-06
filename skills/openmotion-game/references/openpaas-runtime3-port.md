@@ -19,7 +19,7 @@ Write all ported files strictly under `openpaas-minigame/` so the original web g
 - `openpaas-minigame/mock-sud-test.js` — Node smoke test described below (excluded from the exported ZIP).
 - `openpaas-minigame/port-report.json` — written last, **only after** `mock-sud-test.js` passes (excluded from the exported ZIP).
 
-Do **not** write `openpaas-ads-bridge.js` or `publish/ads-config.json` permanently as authoritative copies — Studio's Publish panel (**SUD OpenPaaS**) flattens `openpaas-minigame/` and generates fresh versions at the ZIP root using the user's configured `adUnitId` values (MCP `opendesign_studio_action(studio="game", action="export")` does not expose `format: "openpaas"` yet; use the Studio Publish panel to download the Runtime 3 ZIP). Include exact `{ "path", "bytes" }` sizes for packaged files in `port-report.json` so Studio detects stale reports if ported files change afterward.
+Do **not** write `openpaas-ads-bridge.js` or `publish/ads-config.json` permanently as authoritative copies — both Studio's Publish panel (**SUD OpenPaaS**) and MCP `opendesign_studio_action(studio="game", projectId, action="export", params={ format: "openpaas", rewardedUnitId?, interstitialUnitId?, bannerUnitId? })` flatten `openpaas-minigame/` (writing `exports/<slug>-openpaas.zip` via MCP) and generate fresh copies at the ZIP root from configured `adUnitId` values (final `.sp` signing, upload, and review stay manual in PinK and the OpenPaaS console). Include exact `{ "path", "bytes" }` sizes for packaged files in `port-report.json` so exporters detect stale reports if ported files change afterward.
 
 ## Runtime 3 Rules
 

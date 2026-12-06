@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { inflateRawSync } from 'node:zlib';
 import { parse as parseAcorn } from 'acorn';
 import { JSDOM } from 'jsdom';
+import { gameHttp } from '../game-projects.ts';
+import { buildChannelExportPackage } from '../gateway/playable-exporter.ts';
+import { Phase1Service } from '../phase1.ts';
+import { WorkspaceStore } from '../workspace.ts';
 
 import {
   GAME_SDK_ALL_GLOBAL_NAMES,
@@ -1520,4 +1531,202 @@ test('OpenPaaS cancellation never calls native show() after hideBanner/dispose, 
   } finally {
     globalThis.queueMicrotask = origQueueMicrotask;
   }
+});
+
+function readExportZipEntries(zip: Buffer): Map<string, Buffer> {
+  const out = new Map<string, Buffer>();
+  let offset = 0;
+  while (offset + 30 <= zip.length && zip.readUInt32LE(offset) === 0x04034b50) {
+    const method = zip.readUInt16LE(offset + 8);
+    const compSize = zip.readUInt32LE(offset + 18);
+    const nameLen = zip.readUInt16LE(offset + 26);
+    const extraLen = zip.readUInt16LE(offset + 28);
+    const name = zip.subarray(offset + 30, offset + 30 + nameLen).toString('utf8');
+    const bodyStart = offset + 30 + nameLen + extraLen;
+    const raw = zip.subarray(bodyStart, bodyStart + compSize);
+    out.set(name, method === 8 ? inflateRawSync(raw) : Buffer.from(raw));
+    offset = bodyStart + compSize;
+  }
+  return out;
+}
+
+test('Kernel MCP export action and HTTP GET /export support format=openpaas with shared Runtime 3 validation', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'openpaas-export-routes-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const store = new WorkspaceStore(dir);
+  const phase1 = new Phase1Service(store, repoRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: task => task(),
+    cancel: async (_pid, jobId) => ({ id: jobId, state: 'cancelled' }),
+  });
+
+  const created: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'game',
+    prompt: 'OpenPaaS route verification game',
+    title: 'Star Dodge',
+    orientation: 'portrait',
+  });
+  const projectId: string = created.game.id;
+  await phase1.callKernel('opendesign_project_write', {
+    action: 'update_meta',
+    studio: 'game',
+    projectId,
+    params: {
+      ads: {
+        placements: [
+          { id: 'revive', kind: 'rewarded', label: 'Revive' },
+          { id: 'stage_clear', kind: 'interstitial', label: 'Stage clear', minIntervalSec: 30 },
+        ],
+      },
+    },
+  });
+  await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'game',
+    projectId,
+    files: [
+      { path: 'index.html', content: '<!DOCTYPE html><html><head><title>Star Dodge</title></head><body><canvas></canvas></body></html>' },
+    ],
+  });
+  await phase1.callKernel('opendesign_project_write', {
+    action: 'set_status',
+    studio: 'game',
+    projectId,
+    status: 'ready',
+  });
+
+  // 1. Plain browser H5 game reports passed=false (missing-entry) instead of silently claiming ready.
+  const plainRes: any = await phase1.callKernel('opendesign_studio_action', {
+    studio: 'game',
+    projectId,
+    action: 'export',
+    params: { format: 'openpaas' },
+  });
+  assert.equal(plainRes.studio, 'game');
+  assert.equal(plainRes.format, 'openpaas');
+  assert.equal(plainRes.passed, false);
+  assert.equal('data' in plainRes, false);
+  assert.ok(plainRes.checks.some((c: { id: string; tone: string; detail: string }) =>
+    c.id === 'runtime3_entry' && c.tone === 'fail' && c.detail.includes('Missing openpaas-minigame/main.js')));
+
+  // 2. Whitespace inside adUnitId fails with GAME_EXPORT_INVALID schema recovery error.
+  await assert.rejects(
+    () => phase1.callKernel('opendesign_studio_action', {
+      studio: 'game',
+      projectId,
+      action: 'export',
+      params: { format: 'openpaas', rewardedUnitId: 'adunit with space' },
+    }),
+    (err: any) => /cannot contain spaces/i.test(String(err?.message)) && err?.code === 'GAME_EXPORT_INVALID',
+  );
+
+  // 3. Verified openpaas-minigame/ port flattens to zip root, injects fresh ES5 bridge & units, strips test/HTML files, and preserves ready status.
+  const mainSrc = "require('./openpaas-ads-bridge.js');\nconst core = require('./game-core.js');\ncore.boot();\n";
+  const coreSrc = 'exports.boot = function () { return sud.createCanvas(); };\n';
+  await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'game',
+    projectId,
+    files: [
+      { path: 'openpaas-minigame/main.js', content: mainSrc },
+      { path: 'openpaas-minigame/game-core.js', content: coreSrc },
+      { path: 'openpaas-minigame/openpaas-ads-bridge.js', content: '// stale copy' },
+      { path: 'openpaas-minigame/index.html', content: '<!doctype html><title>stray</title>' },
+      { path: 'openpaas-minigame/mock-sud-test.js', content: 'console.log("ok");' },
+      {
+        path: 'openpaas-minigame/port-report.json',
+        content: JSON.stringify({
+          smokeTest: 'passed',
+          files: [
+            { path: 'main.js', bytes: Buffer.byteLength(mainSrc) },
+            { path: 'game-core.js', bytes: Buffer.byteLength(coreSrc) },
+          ],
+        }),
+      },
+    ],
+  });
+  const gameAfterPort: any = await phase1.callKernel('opendesign_project_read', {
+    action: 'get',
+    studio: 'game',
+    projectId,
+  });
+  assert.equal((gameAfterPort.game ?? gameAfterPort.project ?? gameAfterPort).status, 'ready');
+
+  const okRes: any = await phase1.callKernel('opendesign_studio_action', {
+    studio: 'game',
+    projectId,
+    action: 'export',
+    params: {
+      format: 'openpaas',
+      rewardedUnitId: 'sud-rew-01',
+      interstitialUnitId: 'sud-int-02',
+    },
+  });
+  assert.equal(okRes.passed, true);
+  assert.equal(okRes.mimeType, 'application/zip');
+  assert.equal(okRes.fileName, 'star-dodge-openpaas.zip');
+  const entries = readExportZipEntries(await readFile(okRes.outputPath));
+  assert.equal(entries.has('main.js'), true);
+  assert.equal(entries.has('game-core.js'), true);
+  assert.equal(entries.has(OPENPAAS_BRIDGE_SCRIPT_FILE), true);
+  assert.equal(entries.has(OPENPAAS_ADS_CONFIG_FILE), true);
+  assert.equal(entries.has('mock-sud-test.js'), false);
+  assert.equal(entries.has('port-report.json'), false);
+  assert.equal(entries.has('index.html'), false);
+  const bridgeText = entries.get(OPENPAAS_BRIDGE_SCRIPT_FILE)!.toString('utf8');
+  assert.equal(bridgeText.includes('stale copy'), false);
+  assert.doesNotThrow(() => parseAcorn(bridgeText, { ecmaVersion: 5, sourceType: 'script' }));
+  assert.deepEqual(JSON.parse(entries.get(OPENPAAS_ADS_CONFIG_FILE)!.toString('utf8')).units, {
+    revive: 'sud-rew-01',
+    stage_clear: 'sud-int-02',
+  });
+
+  // 4. HTTP GET /motion-api/games/:id/export?format=openpaas forwards ad unit query parameters.
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    void gameHttp(req, res, url, store.directory, async () => ({}), repoRoot).then(handled => {
+      if (!handled) {
+        res.statusCode = 404;
+        res.end('Not found');
+      }
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const port = (server.address() as AddressInfo).port;
+  const httpRes = await fetch(`http://127.0.0.1:${port}/motion-api/games/${encodeURIComponent(projectId)}/export?format=openpaas&bannerUnitId=sud-ban-03`);
+  assert.equal(httpRes.status, 200);
+  assert.equal(httpRes.headers.get('x-openmotion-export-passed'), 'true');
+  const httpEntries = readExportZipEntries(Buffer.from(await httpRes.arrayBuffer()));
+  assert.equal(JSON.parse(httpEntries.get(OPENPAAS_ADS_CONFIG_FILE)!.toString('utf8')).defaultBannerUnitId, 'sud-ban-03');
+
+  // 5. Shared validator parity: conditional pre-bridge createCanvas fails, and VFS-packed dual-runtime deps restore cleanly.
+  const badConditional = await buildChannelExportPackage([], {
+    slug: 'cond',
+    format: 'openpaas',
+    openpaasPortFiles: [
+      { path: 'main.js', data: Buffer.from("if (globalThis.sud) sud.createCanvas(); require('./openpaas-ads-bridge.js');") },
+      { path: 'port-report.json', data: Buffer.from(JSON.stringify({ smokeTest: 'passed' })) },
+    ],
+  });
+  assert.equal(badConditional.passed, false);
+
+  const dualVfs = await buildChannelExportPackage(
+    [
+      { path: 'index.html', data: Buffer.from('<!doctype html><html><head><script src="./_om_packs/vfs.js"></script></head><body></body></html>') },
+      { path: '_om_packs/vfs.js', data: Buffer.from('/* vfs */') },
+      { path: 'main.js', data: Buffer.from("require('./openpaas-ads-bridge.js'); const lv = require('./levels.json'); sud.createCanvas(lv);") },
+    ],
+    {
+      slug: 'dual',
+      format: 'openpaas',
+      rawRootFiles: [{ path: 'levels.json', data: Buffer.from('{"stages":[1,2]}') }],
+    },
+  );
+  assert.equal(dualVfs.passed, true);
+  assert.equal(readExportZipEntries(dualVfs.data).get('levels.json')?.toString('utf8'), '{"stages":[1,2]}');
 });

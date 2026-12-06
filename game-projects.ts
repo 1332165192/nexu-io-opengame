@@ -27,7 +27,17 @@ import { verificationBinaries } from './scripts/verify-export.ts';
 import type { Duplex } from 'node:stream';
 import { injectAudioGuardHtml, injectGameAudioBridgeHtml, injectPreviewBridgeHtml, injectViewportGuardHtml, isValidPreviewBridgeToken } from './shared/preview-bridge.ts';
 import { lintGameAds } from './shared/game-sdk/lint.ts';
-import { PLAYGAMA_MAX_ARCHIVE_MB } from './shared/game-sdk/index.ts';
+import {
+  inspectOpenPaaSPortGraph,
+  isModuleScriptForPath,
+  OPENPAAS_ADS_CONFIG_FILE,
+  OPENPAAS_BRIDGE_SCRIPT_FILE,
+  OPENPAAS_IGNORED_ENTRY_RE,
+  OPENPAAS_PORT_PREFIX_RE,
+  openPaaSAdUnitsValidationError,
+  PLAYGAMA_MAX_ARCHIVE_MB,
+  resolvePortRequire,
+} from './shared/game-sdk/index.ts';
 import { injectGameAdsMockHtml } from './shared/game-sdk/preview-mock-script.ts';
 import { normalizeGameAdsManifest, readGameAdsManifest } from './shared/game-sdk/schema.ts';
 import type { GameAdsManifest } from './packages/opengame-sdk/src/modules/ads/types.ts';
@@ -3692,6 +3702,29 @@ server.listen(port, '127.0.0.1', () => {
     if (!(GAME_CHANNEL_EXPORT_FORMATS as readonly string[]).includes(format)) {
       throw new GameError(`Unsupported export format "${String(format)}". Use ${GAME_CHANNEL_EXPORT_FORMATS.join(', ')}.`, 400, 'GAME_EXPORT_INVALID', false);
     }
+    const readOptionalUnitId = (key: 'rewardedUnitId' | 'interstitialUnitId' | 'bannerUnitId'): string | undefined => {
+      const value = rawOptions[key];
+      if (value === undefined) return undefined;
+      if (typeof value !== 'string') {
+        throw new GameError(`${key} must be a string.`, 400, 'GAME_EXPORT_INVALID', false);
+      }
+      const trimmed = value.trim();
+      if (trimmed.length > 200) {
+        throw new GameError(`${key} must be at most 200 characters.`, 400, 'GAME_EXPORT_INVALID', false);
+      }
+      return trimmed || undefined;
+    };
+    const rewardedUnitId = readOptionalUnitId('rewardedUnitId');
+    const interstitialUnitId = readOptionalUnitId('interstitialUnitId');
+    const bannerUnitId = readOptionalUnitId('bannerUnitId');
+    if (format === 'openpaas') {
+      const unitError = openPaaSAdUnitsValidationError({
+        defaultRewardedUnitId: rewardedUnitId,
+        defaultInterstitialUnitId: interstitialUnitId,
+        defaultBannerUnitId: bannerUnitId,
+      });
+      if (unitError) throw new GameError(unitError, 400, 'GAME_EXPORT_INVALID', false);
+    }
     const game = await this.get(id);
     const { dir, source, resolvedId } = await this.locate(id);
     const slug = (game.title || game.id)
@@ -3713,48 +3746,129 @@ server.listen(port, '127.0.0.1', () => {
         checks: [{ id: 'package_size', label: 'Package size', tone: 'ok', detail: `${archive.data.length} B` }],
       };
     } else {
-      let staged: Array<{ path: string; data: Buffer }>;
+      let staged: Array<{ path: string; data: Buffer }> = [];
+      let openpaasPortFiles: Array<{ path: string; data: Buffer }> | undefined;
+      let rawRootFiles: Array<{ path: string; data: Buffer }> | undefined;
       // Playgama accepts its own (larger) archive budget; other channels keep the 64 MiB cap.
       const stagingMaxBytes = format === 'playgama' ? PLAYGAMA_MAX_ARCHIVE_MB * 1024 * 1024 : 64 * 1024 * 1024;
-      try {
-        const bundle = await buildPublishBundle({
-          dataDirectory: path.dirname(this.root),
-          kind: 'game',
-          targetId: id,
-          sourcePath: dir,
-          entryPath: 'index.html',
-          maxBytes: stagingMaxBytes,
-        });
-        staged = bundle.files.map(item => ({ path: item.file, data: item.data }));
-      } catch (error) {
-        if (!/Entry HTML file "index\.html" does not exist/i.test((error as Error).message)) {
-          if (/exceeds .* MiB(?: raw)? limit/i.test((error as Error).message)) {
-            throw new GameError(
-              `Game export exceeds ${Math.floor(stagingMaxBytes / (1024 * 1024))} MiB limit`,
-              413,
-              'GAME_EXPORT_TOO_LARGE',
-              false,
-            );
+      let cachedInventory: Awaited<ReturnType<typeof inventory>> | undefined;
+      if (format === 'openpaas') {
+        cachedInventory = await inventory(dir);
+        const portTargets: Array<{ full: string; rel: string }> = [];
+        for (const item of cachedInventory) {
+          const match = OPENPAAS_PORT_PREFIX_RE.exec(item.path);
+          if (!match) continue;
+          const rel = match[1].replace(/^\/+/, '');
+          if (!rel || rel.split('/').includes('..')) continue;
+          const lower = rel.toLowerCase();
+          if (lower === 'port-report.json') {
+            portTargets.push({ full: item.path, rel: 'port-report.json' });
+            continue;
           }
-          throw error;
+          if (OPENPAAS_IGNORED_ENTRY_RE.test(rel)) continue;
+          if (lower === OPENPAAS_BRIDGE_SCRIPT_FILE || lower === OPENPAAS_ADS_CONFIG_FILE) continue;
+          portTargets.push({ full: item.path, rel });
         }
-        const files = await inventory(dir);
-        staged = [];
-        let stagedBytes = 0;
-        for (const item of files) {
-          if (isPublishRecord(item.path)) continue;
-          if (item.path.toLowerCase() === 'game.json' || nonPlayableAuxiliaryPath.test(item.path.toLowerCase())) continue;
-          const data = await readFile(await safeFile(dir, item.path));
-          stagedBytes += data.length;
-          if (stagedBytes > stagingMaxBytes) {
-            throw new GameError(
-              `Staged channel export exceeds ${Math.floor(stagingMaxBytes / (1024 * 1024))} MiB`,
-              413,
-              'GAME_EXPORT_TOO_LARGE',
-              false,
-            );
+        // Require canonical `openpaas-minigame/main.js` before bypassing root bundle staging.
+        if (portTargets.some(target => target.rel === 'main.js')) {
+          openpaasPortFiles = [];
+          let portBytes = 0;
+          for (const target of portTargets) {
+            const data = await readFile(await safeFile(dir, target.full));
+            portBytes += data.length;
+            if (portBytes > stagingMaxBytes) {
+              throw new GameError(
+                `Staged channel export exceeds ${Math.floor(stagingMaxBytes / (1024 * 1024))} MiB`,
+                413,
+                'GAME_EXPORT_TOO_LARGE',
+                false,
+              );
+            }
+            openpaasPortFiles.push({ path: target.rel, data });
           }
-          staged.push({ path: item.path, data });
+        }
+      }
+      if (!openpaasPortFiles) {
+        try {
+          const bundle = await buildPublishBundle({
+            dataDirectory: path.dirname(this.root),
+            kind: 'game',
+            targetId: id,
+            sourcePath: dir,
+            entryPath: 'index.html',
+            maxBytes: stagingMaxBytes,
+          });
+          staged = bundle.files.map(item => ({ path: item.file, data: item.data }));
+          // Restore only loose non-auxiliary CommonJS files required by a dual-runtime `main.js`
+          // when the browser VFS optimizer moved them into `_om_packs/`.
+          if (format === 'openpaas') {
+            const stagedMap = new Map<string, Buffer>(staged.map(item => [item.path, item.data]));
+            const stagedHtml = stagedMap.get('index.html')?.toString('utf8') ?? '';
+            if (stagedMap.has('_om_packs/vfs.js') && stagedMap.has('main.js') && !isModuleScriptForPath(stagedHtml, './main.js')) {
+              const allFiles = cachedInventory ?? await inventory(dir);
+              const rawPlaceholders = new Map<string, Uint8Array>();
+              for (const item of allFiles) {
+                if (stagedMap.has(item.path) || isPublishRecord(item.path)) continue;
+                if (item.path.toLowerCase() === 'game.json' || nonPlayableAuxiliaryPath.test(item.path.toLowerCase())) continue;
+                rawPlaceholders.set(item.path, new Uint8Array(0));
+              }
+              rawRootFiles = [];
+              let extraBytes = staged.reduce((sum, item) => sum + item.data.length, 0);
+              let graph = inspectOpenPaaSPortGraph(stagedMap);
+              for (let pass = 0; pass <= rawPlaceholders.size && graph && graph.missingRequirePairs.length > 0; pass++) {
+                let loadedAny = false;
+                for (const pair of graph.missingRequirePairs) {
+                  const candidate = resolvePortRequire(pair.fromRel, pair.specifier, rawPlaceholders);
+                  if (!candidate || candidate === OPENPAAS_BRIDGE_SCRIPT_FILE || stagedMap.has(candidate)) continue;
+                  const data = await readFile(await safeFile(dir, candidate));
+                  extraBytes += data.length;
+                  if (extraBytes > stagingMaxBytes) {
+                    throw new GameError(
+                      `Staged channel export exceeds ${Math.floor(stagingMaxBytes / (1024 * 1024))} MiB`,
+                      413,
+                      'GAME_EXPORT_TOO_LARGE',
+                      false,
+                    );
+                  }
+                  stagedMap.set(candidate, data);
+                  rawRootFiles.push({ path: candidate, data });
+                  loadedAny = true;
+                }
+                if (!loadedAny) break;
+                graph = inspectOpenPaaSPortGraph(stagedMap);
+              }
+            }
+          }
+        } catch (error) {
+          if (!/Entry HTML file "index\.html" does not exist/i.test((error as Error).message)) {
+            if (/exceeds .* MiB(?: raw)? limit/i.test((error as Error).message)) {
+              throw new GameError(
+                `Game export exceeds ${Math.floor(stagingMaxBytes / (1024 * 1024))} MiB limit`,
+                413,
+                'GAME_EXPORT_TOO_LARGE',
+                false,
+              );
+            }
+            throw error;
+          }
+          const files = cachedInventory ?? await inventory(dir);
+          staged = [];
+          let stagedBytes = 0;
+          for (const item of files) {
+            if (isPublishRecord(item.path)) continue;
+            if (item.path.toLowerCase() === 'game.json' || nonPlayableAuxiliaryPath.test(item.path.toLowerCase())) continue;
+            const data = await readFile(await safeFile(dir, item.path));
+            stagedBytes += data.length;
+            if (stagedBytes > stagingMaxBytes) {
+              throw new GameError(
+                `Staged channel export exceeds ${Math.floor(stagingMaxBytes / (1024 * 1024))} MiB`,
+                413,
+                'GAME_EXPORT_TOO_LARGE',
+                false,
+              );
+            }
+            staged.push({ path: item.path, data });
+          }
         }
       }
       pkg = await buildChannelExportPackage(staged, {
@@ -3769,6 +3883,16 @@ server.listen(port, '127.0.0.1', () => {
         ctaText: rawOptions.ctaText,
         startLevel: rawOptions.startLevel,
         mode: rawOptions.mode,
+        ...(format === 'openpaas'
+          ? {
+            rewardedUnitId,
+            interstitialUnitId,
+            bannerUnitId,
+            placements: readGameAdsManifest(game)?.placements ?? [],
+            openpaasPortFiles,
+            rawRootFiles,
+          }
+          : {}),
       });
     }
 
@@ -5605,6 +5729,9 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
           difficulty: url.searchParams.get('difficulty') ?? undefined,
           ctaText: url.searchParams.get('ctaText') ?? undefined,
           mode: url.searchParams.get('mode') ?? undefined,
+          rewardedUnitId: url.searchParams.get('rewardedUnitId') ?? undefined,
+          interstitialUnitId: url.searchParams.get('interstitialUnitId') ?? undefined,
+          bannerUnitId: url.searchParams.get('bannerUnitId') ?? undefined,
         });
         res.writeHead(200, {
           'Content-Type': exported.mimeType,
