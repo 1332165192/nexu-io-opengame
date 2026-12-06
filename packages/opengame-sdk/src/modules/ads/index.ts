@@ -32,3 +32,19 @@ export {
   type PlaygamaBridgeGlobal,
   type PlaygamaBridgePlatform,
 } from './adapters/playgama.ts';
+export {
+  createOpenPaaSAdAdapter,
+  DEFAULT_OPENPAAS_ERROR_COOLDOWN_MS,
+  DEFAULT_OPENPAAS_LOAD_INTERVAL_MS,
+  type OpenPaaSAdAdapterOptions,
+  type OpenPaaSBannerAd,
+  type OpenPaaSBannerResizeEvent,
+  type OpenPaaSCloseEvent,
+  type OpenPaaSContainerInfo,
+  type OpenPaaSErrorDiagnostic,
+  type OpenPaaSErrorEvent,
+  type OpenPaaSHostApi,
+  type OpenPaaSInterstitialAd,
+  type OpenPaaSRewardedVideoAd,
+  type OpenPaaSServerSideVerificationData,
+} from './adapters/openpaas.ts';
