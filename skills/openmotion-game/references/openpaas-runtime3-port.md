@@ -4,10 +4,10 @@ Use this guide when converting an OpenGame / OpenDesign browser H5 game into a s
 
 ## MCP tool names
 
-Pick whichever namespace your current session provides:
+Whichever namespace your session exposes can run this port.
 
-- **Write files into `openpaas-minigame/`**: `opendesign_file_write(action="write", studio="game", projectId, requestId, files)` (v2) or `openmotion_game_write_files(id, files)` (legacy).
-- **Reset status to `ready` if any browser-game file was modified**: `opendesign_project_write(action="set_status", studio="game", projectId, status="ready")` (v2) or `openmotion_game_set_status(id, status="ready")` (legacy).
+- **Persist files under `openpaas-minigame/`** with `opendesign_file_write(action="write", studio="game", projectId, requestId, files)`. A session limited to legacy names reaches the same writer through the older `openmotion_game_write_files` tool.
+- **Bring the game back to `ready`** — only when browser-game files outside `openpaas-minigame/` were touched — with `opendesign_project_write(action="set_status", studio="game", projectId, status="ready")`, or the older `openmotion_game_set_status` tool when the session has no Kernel v2 surface.
 
 ## Output
 
@@ -19,7 +19,7 @@ Write all ported files strictly under `openpaas-minigame/` so the original web g
 - `openpaas-minigame/mock-sud-test.js` — Node smoke test described below (excluded from the exported ZIP).
 - `openpaas-minigame/port-report.json` — written last, **only after** `mock-sud-test.js` passes (excluded from the exported ZIP).
 
-Do **not** write `openpaas-ads-bridge.js` or `publish/ads-config.json` permanently as authoritative copies — Studio's Publish panel (**SUD OpenPaaS**) flattens `openpaas-minigame/` and generates fresh versions at the ZIP root using the user's configured `adUnitId` values (MCP `opendesign_studio_action(action="export")` does not expose `format: "openpaas"` yet; use the Studio Publish panel to download the Runtime 3 ZIP). Include exact `{ "path", "bytes" }` sizes for packaged files in `port-report.json` so Studio detects stale reports if ported files change afterward.
+Do **not** write `openpaas-ads-bridge.js` or `publish/ads-config.json` permanently as authoritative copies — Studio's Publish panel (**SUD OpenPaaS**) flattens `openpaas-minigame/` and generates fresh versions at the ZIP root using the user's configured `adUnitId` values (MCP `opendesign_studio_action(studio="game", action="export")` does not expose `format: "openpaas"` yet; use the Studio Publish panel to download the Runtime 3 ZIP). Include exact `{ "path", "bytes" }` sizes for packaged files in `port-report.json` so Studio detects stale reports if ported files change afterward.
 
 ## Runtime 3 Rules
 
