@@ -2,11 +2,6 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import {
-  escapeInlineScriptSource, findStartTags, hasCompositionOutsideTemplates, injectTagsAtHeadStart,
-  insertRuntimeTag, isTemplateEntry, parseHTMLContent, RUNTIME_BOOTSTRAP_ATTR, stripEmbeddedRuntimeScripts,
-} from '@hyperframes/core/compiler/html-document';
-import { getHyperframeRuntimeScript } from '@hyperframes/core/runtime-script';
 import { currentProductId, type ProductId } from '../shared/product-identity.ts';
 import type { WebPublishOptimizationSummary, WebPublishTargetKind } from '../shared/web-publish.ts';
 import { WorkspaceStore } from '../workspace.ts';
@@ -444,11 +439,18 @@ async function replaceMotionEntryWithPlayer(files: StagedPublishFile[], entryPat
   const entry = files.find(file => file.file === entryPath);
   if (!entry) return;
   const source = entry.data.toString('utf8');
+  const {
+    escapeInlineScriptSource, findStartTags, hasCompositionOutsideTemplates, injectTagsAtHeadStart,
+    insertRuntimeTag, isTemplateEntry, parseHTMLContent, RUNTIME_BOOTSTRAP_ATTR, stripEmbeddedRuntimeScripts,
+  } = await import('@hyperframes/core/compiler/html-document');
   if (!hasCompositionOutsideTemplates(source) && !isTemplateEntry(source)) return;
 
   const snapshot = await mkdtemp(path.join(tmpdir(), 'om-motion-share-'));
   try {
-    const { bundleToSingleHtml } = await import('@hyperframes/core/compiler');
+    const [{ bundleToSingleHtml }, { getHyperframeRuntimeScript }] = await Promise.all([
+      import('@hyperframes/core/compiler'),
+      import('@hyperframes/core/runtime-script'),
+    ]);
     await stagePublishFiles(snapshot, files);
     const compiled = await bundleToSingleHtml(snapshot, {
       entryFile: entryPath, inlineAssets: false, staticGuard: false, runtime: 'placeholder',
