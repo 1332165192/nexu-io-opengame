@@ -16,11 +16,12 @@ import { GAME_PUBLISH_DEV_TOOLS, type GamePublishDevToolId } from './devTools';
 import { PLAYABLE_NETWORKS, playableNetwork, type PlayableNetwork, type PlayableNetworkId } from './playableNetworks';
 import type { platformIcons } from '../../../../packages/design-system/platform-icons.js';
 
-export type GamePublishPlatformId = 'wechat' | 'douyin-minigame' | 'qq' | 'taptap' | 'xiaohongshu' | 'douyin' | 'playgama' | 'itch' | 'telegram' | 'playable-ad';
+export type GamePublishPlatformId = 'wechat' | 'douyin-minigame' | 'qq' | 'taptap' | 'xiaohongshu' | 'douyin' | 'playgama' | 'itch' | 'telegram' | 'openpaas' | 'playable-ad';
 
 export interface GamePublishField {
   label: string;
   placeholder?: string;
+  inputMode?: 'url' | 'text';
 }
 
 export interface GamePublishStep {
@@ -61,13 +62,16 @@ export interface GamePublishPlatform {
 }
 
 /** Game platforms shown in the platform tiles, in order. Playable ads are shown as one tile per network (PLAYABLE_NETWORKS). */
-export const ENABLED_PUBLISH_PLATFORMS: readonly GamePublishPlatformId[] = ['wechat', 'douyin-minigame', 'qq', 'taptap', 'xiaohongshu', 'douyin', 'playgama', 'itch', 'telegram'];
+export const ENABLED_PUBLISH_PLATFORMS: readonly GamePublishPlatformId[] = ['wechat', 'douyin-minigame', 'qq', 'taptap', 'xiaohongshu', 'douyin', 'playgama', 'itch', 'telegram', 'openpaas'];
 
 const WECHAT_CONSOLE = { label: 'Open WeChat console', href: 'https://mp.weixin.qq.com/' };
 const DOUYIN_CONSOLE = { label: 'Open Douyin developer console', href: 'https://developer.open-douyin.com/console' };
 const QQ_CONSOLE = { label: 'Open QQ console', href: 'https://q.qq.com/' };
 const PLAYGAMA_CONSOLE = { label: 'Open Playgama console', href: 'https://developer.playgama.com/' };
 const PLAYGAMA_DOCS = { label: 'Playgama Bridge SDK docs', href: 'https://wiki.playgama.com/playgama/bridge-sdk/getting-started' };
+const OPENPAAS_CONSOLE = { label: 'Open OpenPaaS console', href: 'https://openpaas.sud.tech/' };
+const OPENPAAS_DOCS = { label: 'OpenPaaS MiniGame docs', href: 'https://developer.sud.tech/openpaas/minigame/' };
+const OPENPAAS_ADAPT_DOCS = { label: 'OpenPaaS Runtime 3 adaptation guide', href: 'https://developer.sud.tech/openpaas/minigame/guide/game-engine/engine-adaptation.html' };
 /**
  * TapTap (China) H5 games. Requirements from the official docs (checked 2026-11-30):
  *  - store art: https://developer.taptap.cn/docs/store/release/publish/material/
@@ -419,6 +423,52 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
     resultDetail: 'It opens from the bot menu button',
   },
   {
+    id: 'openpaas',
+    group: 'Global',
+    name: 'SUD OpenPaaS',
+    effort: 'Configure ad units · download package · submit on OpenPaaS',
+    badge: 'SUD',
+    steps: [
+      {
+        short: 'Ad units',
+        title: 'Configure OpenPaaS ad unit IDs',
+        why: 'Paste adUnitIds from the OpenPaaS console, or leave them blank to test gameplay without ads first.',
+        todo: [],
+        fields: [
+          { label: 'Rewarded adUnitId', placeholder: 'Leave blank to skip ads during gameplay testing', inputMode: 'text' },
+          { label: 'Interstitial adUnitId', placeholder: 'Optional', inputMode: 'text' },
+          { label: 'Banner adUnitId', placeholder: 'Optional', inputMode: 'text' },
+        ],
+        cta: 'Build package',
+      },
+      {
+        kind: 'package',
+        packageTarget: 'openpaas',
+        short: 'Download',
+        title: 'Download the OpenPaaS Runtime 3 package',
+        why: 'Automatically adapts web games into a Runtime 3 entry (main.js) bundled with openpaas-ads-bridge.js and publish/ads-config.json.',
+        todo: ['Download the Runtime 3 zip'],
+        cta: 'Downloaded',
+      },
+      {
+        short: 'Publish',
+        title: 'Import into PinK, test in HelloPinK, and submit',
+        why: 'Unzip and open in PinK via Project → Third-party build (validates root main.js). Overseas pure-IAA (outside Vietnam) needs no copyright, filing, ICP or license number.',
+        todo: [
+          'Unzip the download, open it in PinK (Project → Third-party build), generate the signed .sp package, and upload',
+          'After changing the version or Game ID in PinK, click Regenerate before Upload to avoid stale-package 3007 conflicts',
+          'Open the OpenPaaS console (Version management → Development build), scan the version QR with HelloPinK, then upload 3–5 screenshots and submit (~1 calendar day)',
+        ],
+        links: [OPENPAAS_ADAPT_DOCS, OPENPAAS_CONSOLE, OPENPAAS_DOCS],
+        cta: 'I submitted it',
+      },
+    ],
+    resultTitle: 'You submitted it to SUD OpenPaaS',
+    resultDetail: 'The review result shows in the OpenPaaS console',
+    resultAction: 'Open OpenPaaS console',
+    resultHref: OPENPAAS_CONSOLE.href,
+  },
+  {
     id: 'playable-ad',
     group: 'Ads',
     name: 'Playable ad export',
@@ -495,6 +545,15 @@ export function storeLinkProblem(inputs: Record<string, string>): string | undef
   if (!ios && !android) return 'Add at least one store link.';
   for (const value of [ios, android]) {
     if (value && !/^https:\/\/\S+$/i.test(value)) return 'Store links must start with https://';
+  }
+  return undefined;
+}
+
+/** OpenPaaS adUnitIds are optional (blank skips ad calls during gameplay testing), but non-empty IDs must not contain spaces. */
+export function openpaasAdUnitsProblem(inputs: Record<string, string>): string | undefined {
+  for (const key of ['Rewarded adUnitId', 'Interstitial adUnitId', 'Banner adUnitId']) {
+    const value = inputs[key]?.trim();
+    if (value && /\s/.test(value)) return 'Ad unit IDs cannot contain spaces.';
   }
   return undefined;
 }
