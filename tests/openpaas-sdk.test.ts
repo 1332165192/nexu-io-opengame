@@ -1174,6 +1174,136 @@ test('OpenPaaS presenter allows webgl2->webgl1 fallback and wraps host rAF even 
   assert.ok(receivers.includes(sharedSud), 'Host rAF wrapper must preserve sud as `this` receiver');
 });
 
+test('OpenPaaS presenter flushes buffered canvas dimensions before the WebGL context probe', () => {
+  const script = buildOpenPaaSBridgeScript({ defaultRewardedUnitId: 'adunit-test' });
+
+  // Minimal GL stub: enough for initGlPipeline() and the presentation helpers to run.
+  function createGlStub() {
+    return {
+      NO_ERROR: 0, VERTEX_SHADER: 35633, FRAGMENT_SHADER: 35632, COMPILE_STATUS: 35713, LINK_STATUS: 35714,
+      COLOR_BUFFER_BIT: 16384, ARRAY_BUFFER: 34962, STATIC_DRAW: 35044, TEXTURE0: 33984, TEXTURE_2D: 3553,
+      TEXTURE_WRAP_S: 10242, TEXTURE_WRAP_T: 10243, TEXTURE_MIN_FILTER: 10241, TEXTURE_MAG_FILTER: 10240,
+      CLAMP_TO_EDGE: 33071, LINEAR: 9729, RGBA: 6408, UNSIGNED_BYTE: 5121, FLOAT: 5126, TRIANGLES: 4,
+      depthFunc() {}, enable() {}, colorMask() {}, disable() {},
+      getError: () => 0, viewport() {}, clearColor() {}, clear() {}, flush() {},
+      createShader: () => ({}), shaderSource() {}, compileShader() {}, getShaderParameter: () => true,
+      createProgram: () => ({}), attachShader() {}, linkProgram() {}, getProgramParameter: () => true,
+      useProgram() {}, getAttribLocation: () => 0, getUniformLocation: () => null,
+      createBuffer: () => ({}), bindBuffer() {}, bufferData() {},
+      createTexture: () => ({}), activeTexture() {}, bindTexture() {}, texParameteri() {},
+      uniform1f() {}, uniform1i() {}, uniform4f() {},
+      enableVertexAttribArray() {}, vertexAttribPointer() {}, drawArrays() {},
+    };
+  }
+
+  function makeScope(sud: Record<string, unknown>): Record<string, any> {
+    const scope: Record<string, unknown> = {
+      sud,
+      console, Float32Array, Uint8Array, Uint8ClampedArray,
+      Math, Number, String, Boolean, Array, Object, Date, JSON, Error, RegExp, Set, Promise, isFinite,
+      setTimeout, clearTimeout,
+    };
+    scope.globalThis = scope;
+    vm.runInContext(script, vm.createContext(scope));
+    return scope as Record<string, any>;
+  }
+
+  // 1. Buffered width/height must reach the native canvas before getContext('webgl') grabs the context.
+  {
+    const gl = createGlStub();
+    const native: Record<string, unknown> = { width: 1179, height: 2556 };
+    native.getContext = (type: string) => (type === 'webgl' ? gl : null);
+    const scope = makeScope({ createCanvas: () => native });
+    const c = scope.sud.createCanvas();
+    c.width = 786;
+    c.height = 1704;
+    assert.strictEqual(c.getContext('webgl'), gl);
+    assert.equal(native.width, 786, 'buffered width must be flushed before the WebGL probe');
+    assert.equal(native.height, 1704, 'buffered height must be flushed before the WebGL probe');
+    assert.equal(c.width, 786);
+    assert.equal(c.height, 1704);
+    c.width = 1000;
+    c.height = 1000;
+    assert.equal(native.width, 786, 'post-acquisition width writes stay ignored in webgl mode');
+    assert.equal(native.height, 1704, 'post-acquisition height writes stay ignored in webgl mode');
+    assert.equal(c.width, 786);
+    assert.equal(c.height, 1704);
+  }
+
+  // 2. A failed webgl2 probe keeps the buffered size so the webgl fallback still flushes it.
+  {
+    const gl = createGlStub();
+    const native: Record<string, unknown> = { width: 1179, height: 2556 };
+    native.getContext = (type: string) => (type === 'webgl' ? gl : null);
+    const scope = makeScope({ createCanvas: () => native });
+    const c = scope.sud.createCanvas();
+    c.width = 786;
+    c.height = 1704;
+    assert.equal(c.getContext('webgl2'), null);
+    assert.equal(native.width, 1179, 'failed probe must restore the native width');
+    assert.equal(native.height, 2556, 'failed probe must restore the native height');
+    assert.equal(c.width, 786, 'buffered width must survive the failed probe');
+    assert.equal(c.height, 1704, 'buffered height must survive the failed probe');
+    assert.strictEqual(c.getContext('webgl'), gl);
+    assert.equal(native.width, 786);
+    assert.equal(native.height, 1704);
+    assert.equal(c.width, 786);
+    assert.equal(c.height, 1704);
+  }
+
+  // 3. A webgl2 -> 2d fallback restores the native size while the off-screen 2D canvas gets the buffered size.
+  {
+    const gl = createGlStub();
+    const native: Record<string, unknown> = { width: 1179, height: 2556 };
+    native.getContext = (type: string) => (type === 'webgl' ? gl : null);
+    const off: Record<string, unknown> = { width: 300, height: 150 };
+    off.getContext = (type: string) => (type === '2d' ? { fillRect() {} } : null);
+    let rawCount = 0;
+    const scope = makeScope({
+      createCanvas: () => {
+        rawCount += 1;
+        return rawCount === 1 ? native : off;
+      },
+    });
+    const c = scope.sud.createCanvas();
+    c.width = 786;
+    c.height = 1704;
+    assert.equal(c.getContext('webgl2'), null);
+    assert.ok(c.getContext('2d'), '2d fallback should return the off-screen context');
+    assert.equal(native.width, 1179, 'native canvas keeps its full-screen width after the 2d fallback');
+    assert.equal(native.height, 2556, 'native canvas keeps its full-screen height after the 2d fallback');
+    assert.equal(off.width, 786, 'off-screen 2D canvas uses the buffered width');
+    assert.equal(off.height, 1704, 'off-screen 2D canvas uses the buffered height');
+    assert.equal(c.width, 786);
+    assert.equal(c.height, 1704);
+    assert.equal((scope.__OM_OPENPAAS_PRESENTER__ as Record<string, any>).active, true);
+  }
+
+  // 4. A read-only (throwing) native width setter must not throw during the GL probe.
+  {
+    const gl = createGlStub();
+    const native: Record<string, unknown> = {};
+    let nativeHeight = 2556;
+    Object.defineProperty(native, 'width', {
+      get: () => 1179,
+      set: () => { throw new Error('Must not mutate WebGL canvas.width'); },
+    });
+    Object.defineProperty(native, 'height', {
+      get: () => nativeHeight,
+      set: (value: number) => { nativeHeight = value; },
+    });
+    native.getContext = (type: string) => (type === 'webgl' ? gl : null);
+    const scope = makeScope({ createCanvas: () => native });
+    const c = scope.sud.createCanvas();
+    c.width = 786;
+    c.height = 1704;
+    assert.strictEqual(c.getContext('webgl'), gl);
+    assert.equal(native.width, 1179, 'read-only width stays at the native value');
+    assert.equal(c.width, 1179, 'proxy width reflects the real native canvas width after entering webgl mode');
+    assert.equal(native.height, 1704);
+  }
+});
+
 test('OpenPaaS cancellation never calls native show() after hideBanner/dispose, settles pending no-onLoad banners, deduplicates A->B->A post-show errors, and keeps logical tablets intact', async () => {
   // 1. Banner adapter: hideBanner right after onLoad prevents queued native show().
   let loadCb: (() => void) | undefined;

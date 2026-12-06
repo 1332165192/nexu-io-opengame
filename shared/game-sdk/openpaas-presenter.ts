@@ -445,14 +445,29 @@ export function buildOpenPaaSRuntime3PresenterSnippet(): string {
           }
 
           if (isGlContextType(normalized)) {
+            // Flush buffered pending dimensions into the native canvas before the GL probe so
+            // width/height assigned ahead of getContext('webgl') are honored (pending -> webgl).
+            var hadPendingW = pendingW > 0;
+            var hadPendingH = pendingH > 0;
+            var prevNativeW = nativeCanvas.width;
+            var prevNativeH = nativeCanvas.height;
+            if (hadPendingW) { try { nativeCanvas.width = pendingW; } catch (_) {} }
+            if (hadPendingH) { try { nativeCanvas.height = pendingH; } catch (_) {} }
             var probedGl = nativeCanvas.getContext(type, attrs);
             if (probedGl) {
+              pendingW = 0;
+              pendingH = 0;
               mode = 'webgl';
               directCtx = probedGl;
               directGlIs2 = isWebGl2;
               if (typeof directCtx.clear === 'function') {
                 recordScreenPixels(directCtx, nativeCanvas);
               }
+            } else {
+              // Failed probe (for example webgl2 before a webgl/2d fallback): undo the buffered
+              // resize but keep pendingW/pendingH so the next probe or the 2d fallback still sees them.
+              if (hadPendingW) { try { nativeCanvas.width = prevNativeW; } catch (_) {} }
+              if (hadPendingH) { try { nativeCanvas.height = prevNativeH; } catch (_) {} }
             }
             return probedGl;
           }
