@@ -69,7 +69,7 @@ export function artifactDeliverableMeta(artifact: SuperAgentArtifact): ArtifactD
       return {
         icon: 'movie-line',
         tone: 'video',
-        typeLabel: 'Motion Video',
+        typeLabel: 'Editable project',
         primaryActionLabel: 'Open editor',
         primaryActionIcon: 'movie-line',
       };
@@ -488,11 +488,14 @@ export function ArtifactDeliverableCard({
     || artifact.kind === 'motion-export'
     || artifact.kind === 'asset-video';
   const showViewerActiveState = !usesInlinePreview && isActiveInViewer;
+  const isMotionProjectOpen = showViewerActiveState && artifact.kind === 'motion-project';
   const primaryLabel = inlineAudio
     ? t(audio.playing ? 'Pause' : 'Play')
-    : showViewerActiveState
-      ? t(artifact.kind === 'game-project' ? 'Playing in Viewer' : 'Previewing in Viewer')
-      : t(meta.primaryActionLabel);
+    : isMotionProjectOpen
+      ? t('Editable project open')
+      : showViewerActiveState
+        ? t(artifact.kind === 'game-project' ? 'Playing in Viewer' : 'Previewing in Viewer')
+        : t(meta.primaryActionLabel);
   const primaryIcon = inlineAudio
     ? (audio.playing ? 'pause-fill' : 'play-fill')
     : showViewerActiveState
@@ -632,7 +635,7 @@ export function ArtifactDeliverableCard({
         aria-pressed={inlineAudio ? audio.playing : undefined}
         onClick={handlePrimaryAction}
       >
-        <RemixIcon name={primaryIcon} size={13} />
+        {!isMotionProjectOpen && <RemixIcon name={primaryIcon} size={13} />}
         <span>{primaryLabel}</span>
       </Button>
 

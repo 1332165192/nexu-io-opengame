@@ -2636,6 +2636,7 @@ export function ArtifactBrowserPane({
   artifacts,
   openTabIds,
   activeTabId,
+  collapseMotionProjectListOnOpen,
   expanded,
   workspaceItems,
   onSelectTab,
@@ -2681,6 +2682,7 @@ export function ArtifactBrowserPane({
   artifacts: SuperAgentArtifact[];
   openTabIds: string[];
   activeTabId: string;
+  collapseMotionProjectListOnOpen?: boolean;
   expanded: boolean;
   workspaceItems: SuperAgentResourceAttachment[];
   onSelectTab: (tabId: string) => void;
@@ -5263,6 +5265,7 @@ export function ArtifactBrowserPane({
             artifact={activeArtifact}
             chatId={chatId}
             reloadKey={reloadKey}
+            collapseProjectListOnOpen={collapseMotionProjectListOnOpen}
             requestedFile={requestedCodeFile?.artifactId === activeArtifact.id ? { path: requestedCodeFile.path, seq: requestedCodeFile.seq } : null}
             onSnapshotChange={setMotionSnapshot}
             onAttachAnnotation={onAttachBrowserAnnotation}

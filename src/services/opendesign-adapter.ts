@@ -7,6 +7,11 @@ import {
   streamMedia,
   type Fetcher,
 } from '../../gateway/network.ts';
+import {
+  extractSchemaSpeechVoices,
+  OPEN_DESIGN_MEDIA_MODELS_LEGACY_PATH,
+  OPEN_DESIGN_MEDIA_MODELS_PATH,
+} from '../../gateway/opendesign.ts';
 import type { Modality, Model } from '../../shared/gateway.ts';
 import {
   generationOptions,
@@ -314,16 +319,21 @@ export class OpenDesignModelGateway implements PlatformModelGateway {
     }
 
     const signal = ctx.signal ?? new AbortController().signal;
-    const body = await retryRead(
-      () =>
-        this.requestJson(`${this.apiUrl}/api/v1/media/models?include_audio=true`, {
-          method: 'GET',
-          headers: this.buildHeaders(ctx),
-          signal,
-        }),
+    const readCatalog = (path: string) => this.requestJson(this.apiUrl + path, {
+      method: 'GET',
+      headers: this.buildHeaders(ctx),
       signal,
-      3,
-    );
+    });
+    const body = await retryRead(async () => {
+      try {
+        return await readCatalog(OPEN_DESIGN_MEDIA_MODELS_PATH);
+      } catch (error) {
+        if (error instanceof GatewayError && (error.status === 400 || error.status === 422)) {
+          return readCatalog(OPEN_DESIGN_MEDIA_MODELS_LEGACY_PATH);
+        }
+        throw error;
+      }
+    }, signal, 3);
 
     if (!Array.isArray(body.models)) {
       throw new GatewayError('provider_error', 'OpenDesign media catalogue format changed');
@@ -357,6 +367,9 @@ export class OpenDesignModelGateway implements PlatformModelGateway {
             ? 'text-to-speech'
             : `text-to-${row.kind}`;
 
+      const schemaVoices = mode === 'text-to-speech'
+        ? extractSchemaSpeechVoices(row.model, 'speech', row.input_schema)
+        : undefined;
       const model: Model = {
         id,
         provider: 'opendesign',
@@ -366,6 +379,7 @@ export class OpenDesignModelGateway implements PlatformModelGateway {
         mode,
         source: 'live',
         ...normalizeCapabilities(row),
+        ...(schemaVoices ? { schemaVoices } : {}),
       };
       const opts = generationOptions(model);
       if (opts) model.generationOptions = opts;

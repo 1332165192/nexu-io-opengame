@@ -1335,5 +1335,9 @@
   "Added to {game}": "{game} oyununa eklendi",
   "Glacier": "Buzul",
   "Ember": "Kor",
-  "Could not load games": "Oyunlar yüklenemedi"
+  "Could not load games": "Oyunlar yüklenemedi",
+  "Editable project open": "Düzenlenebilir proje açık",
+  "Anyone with the link can watch the video preview in a browser.": "Bağlantıya sahip herkes video önizlemesini tarayıcıda izleyebilir.",
+  "Sign in to OpenDesign to publish the video preview and get a share link.": "Video önizlemesini yayımlamak ve paylaşım bağlantısı almak için OpenDesign’da oturum açın.",
+  "Publish preview & copy link": "Önizlemeyi yayımla ve bağlantıyı kopyala"
 }
