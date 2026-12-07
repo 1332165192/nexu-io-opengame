@@ -5,6 +5,7 @@ import { sanitizeBrowserDeviceId, sanitizeEntryId, sanitizeHookId, type CloudTra
 import type { AppConfig } from '../infra/config.ts';
 import { createLogger } from '../infra/logger.ts';
 import { isUuid } from '../../shared/project-validation.ts';
+import type { WebLoginStage } from '../../tracking/tool-fields.ts';
 import {
   AUTH_POPUP_CHANNEL_NAME,
   AUTH_POPUP_MESSAGE_TYPE,
@@ -404,6 +405,63 @@ function isSilentSignInState(state: string): boolean {
   return state.startsWith(SILENT_SIGNIN_STATE_PREFIX);
 }
 
+type WebSignInFailureMeta = {
+  errorCode: 'connector_unavailable' | 'setup_failed' | 'interrupted' | 'authorization_expired' | 'credentials_rejected';
+  errorKind: 'network_error' | 'browser_open_error' | 'oauth_timeout' | 'oauth_denied' | 'invalid_state' | 'credential_persist_error' | 'internal_error' | 'unknown';
+  httpStatus: number;
+};
+
+function classifyWebSignInFailure(error: unknown, stage: WebLoginStage): WebSignInFailureMeta {
+  const isTimeout =
+    (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) ||
+    (isCloudError(error) && /timeout/i.test(error.message));
+  const rawStatus = isCloudError(error) ? error.status : isTimeout ? 504 : 500;
+  const httpStatus = Number.isInteger(rawStatus) && rawStatus >= 100 && rawStatus <= 599 ? rawStatus : 500;
+
+  if (isTimeout) {
+    return { errorCode: 'connector_unavailable', errorKind: 'oauth_timeout', httpStatus };
+  }
+  if (stage === 'session_creation') {
+    return {
+      errorCode: httpStatus === 503 ? 'connector_unavailable' : 'setup_failed',
+      errorKind: 'credential_persist_error',
+      httpStatus,
+    };
+  }
+  if (
+    (isCloudError(error) && (error.code === 'SERVICE_UNAVAILABLE' || error.code === 'AUTH_UNAVAILABLE' || httpStatus === 502 || httpStatus === 503)) ||
+    error instanceof TypeError
+  ) {
+    return { errorCode: 'connector_unavailable', errorKind: 'network_error', httpStatus };
+  }
+  if (
+    isCloudError(error) &&
+    httpStatus === 401 &&
+    /expired|invalid state|missing oidc callback|corrupted|binding mismatch|nonce mismatch/i.test(error.message)
+  ) {
+    return {
+      errorCode: /expired|invalid state/i.test(error.message) ? 'authorization_expired' : 'credentials_rejected',
+      errorKind: 'invalid_state',
+      httpStatus,
+    };
+  }
+  if (stage === 'authorization_start') {
+    return {
+      errorCode: 'connector_unavailable',
+      errorKind: isCloudError(error) ? 'oauth_denied' : 'internal_error',
+      httpStatus,
+    };
+  }
+  if (stage === 'token_exchange' || stage === 'identity_verification' || stage === 'workspace_access') {
+    return {
+      errorCode: 'credentials_rejected',
+      errorKind: stage === 'identity_verification' ? 'invalid_state' : 'oauth_denied',
+      httpStatus,
+    };
+  }
+  return { errorCode: 'setup_failed', errorKind: 'internal_error', httpStatus };
+}
+
 function silentSignInCookieName(state: string): string {
   return `${SILENT_SIGNIN_COOKIE_PREFIX}${sha256Hex(state).slice(0, 16)}`;
 }
@@ -801,9 +859,17 @@ function renderAuthPopupCallbackResponse(options: {
       prompt: switchAccount ? 'login' : prompt,
       ...(silent ? { statePrefix: SILENT_SIGNIN_STATE_PREFIX } : {}),
     }).catch(error => {
-      deps.cloudTracking?.trackWebSignInResult({
-        outcome: 'failure', hookId, entryId, deviceId,
-      });
+      if (silent || hookId || entryId || deviceId) {
+        const failureMeta = classifyWebSignInFailure(error, 'authorization_start');
+        deps.cloudTracking?.trackWebSignInResult({
+          outcome: 'failure',
+          webFailedStage: 'authorization_start',
+          ...failureMeta,
+          hookId: hookId ?? (silent ? 'silent_sync' : undefined),
+          entryId,
+          deviceId,
+        });
+      }
       throw error;
     });
     const headers = new Headers();
@@ -907,9 +973,17 @@ function renderAuthPopupCallbackResponse(options: {
     };
     const canonicalAppOrigin = new URL(deps.config.APP_PUBLIC_ORIGIN).origin;
     let verifiedPopupMeta: { popup: boolean; popupAttemptId?: string; returnTo: string } | null = null;
+    const hasAttribution = Boolean(
+      silentSignIn || authAttribution.hookId || authAttribution.entryId || authAttribution.deviceId,
+    );
+    const resolvedHookId = authAttribution.hookId ?? (silentSignIn ? 'silent_sync' : undefined);
+    let failedStage: WebLoginStage | undefined;
 
     try {
       if (oauthError) {
+        if (hasAttribution) {
+          failedStage = 'authorization_start';
+        }
         const { returnTo, verified, popup, popupAttemptId } = await deps.oidc.resolveCancelledCallback({
           state,
           txCookieValue,
@@ -919,13 +993,15 @@ function renderAuthPopupCallbackResponse(options: {
             verifiedPopupMeta = meta;
           },
         });
+        failedStage = undefined;
         if (silentSignIn) {
           // No usable OpenDesign session (or the IdP needs interaction): return quietly so Studio shows its normal
           // signed-out state. Reported as `cancelled` under the silent hook, so it never mixes with user cancels.
           if (verified) {
             deps.cloudTracking?.trackWebSignInResult({
               outcome: 'cancelled',
-              hookId: authAttribution.hookId,
+              cancelSource: 'silent_sync',
+              hookId: resolvedHookId,
               entryId: authAttribution.entryId,
               deviceId: authAttribution.deviceId,
               durationMs: authAttribution.startedAt ? Date.now() - authAttribution.startedAt : 0,
@@ -939,7 +1015,8 @@ function renderAuthPopupCallbackResponse(options: {
         if (verified && (authAttribution.hookId || authAttribution.entryId || authAttribution.deviceId)) {
           deps.cloudTracking?.trackWebSignInResult({
             outcome: 'cancelled',
-            hookId: authAttribution.hookId,
+            cancelSource: 'browser',
+            hookId: resolvedHookId,
             entryId: authAttribution.entryId,
             deviceId: authAttribution.deviceId,
             durationMs: authAttribution.startedAt ? Date.now() - authAttribution.startedAt : 0,
@@ -966,7 +1043,10 @@ function renderAuthPopupCallbackResponse(options: {
         return new Response(null, { status: 302, headers });
       }
 
-      const { membership, returnTo, popup, popupAttemptId, oneTapVerified, idToken, motionSessionProof, amrPilotIdentity } = await deps.oidc.completeCallback(deps.store, {
+      if (hasAttribution) {
+        failedStage = 'token_exchange';
+      }
+      const { membership, isNewUser, returnTo, popup, popupAttemptId, oneTapVerified, idToken, motionSessionProof, amrPilotIdentity } = await deps.oidc.completeCallback(deps.store, {
         code,
         state,
         txCookieValue,
@@ -976,6 +1056,9 @@ function renderAuthPopupCallbackResponse(options: {
         amrPilotAuth,
         onTransactionVerified: (meta) => {
           verifiedPopupMeta = meta;
+        },
+        onVerifiedStage: (stage) => {
+          if (hasAttribution) failedStage = stage;
         },
       });
 
@@ -988,17 +1071,22 @@ function renderAuthPopupCallbackResponse(options: {
           authMode: deps.config.AUTH_MODE, cache: deps.cache,
         });
         if (active) {
+          failedStage = undefined;
           headers.set('Location', active.auth.userId === membership.user.id ? returnTo : silentSignInMissLocation(returnTo));
           return new Response(null, { status: 302, headers });
         }
         const grant = await deps.oidc.readSilentSession(txCookieValue!);
         if (!grant || grant.binding !== silentSessionBinding(cookies) || cookies[OIDC_TX_COOKIE_NAME]) {
+          failedStage = undefined;
           headers.set('Location', silentSignInMissLocation(returnTo));
           return new Response(null, { status: 302, headers });
         }
         silentToken = grant.token;
       } else {
         await cancelPendingSilentSignIns(cookies);
+      }
+      if (hasAttribution) {
+        failedStage = 'session_creation';
       }
       if (amrPilotIdentity && !deps.cache) {
         throw new CloudError('AUTH_UNAVAILABLE', 'Unable to save your AMR session.', { status: 503 });
@@ -1023,6 +1111,7 @@ function renderAuthPopupCallbackResponse(options: {
       }
 
       if (silentSignIn && !await deps.oidc.readSilentSession(txCookieValue!)) {
+        failedStage = undefined;
         await discardSilentSession(session.token);
         headers.set('Location', silentSignInMissLocation(returnTo));
         return new Response(null, { status: 302, headers });
@@ -1033,10 +1122,12 @@ function renderAuthPopupCallbackResponse(options: {
         rotateSignInIntent(headers, cookies);
       }
 
-      if (authAttribution.hookId || authAttribution.entryId || authAttribution.deviceId) {
+      failedStage = undefined;
+      if (hasAttribution) {
         deps.cloudTracking?.trackWebSignInResult({
           outcome: 'success',
-          hookId: authAttribution.hookId,
+          ...(typeof isNewUser === 'boolean' ? { isNewUser } : {}),
+          hookId: resolvedHookId,
           entryId: authAttribution.entryId,
           deviceId: authAttribution.deviceId,
           userId: membership.user.appUserId ?? membership.user.id,
@@ -1087,6 +1178,18 @@ function renderAuthPopupCallbackResponse(options: {
       headers.set('Location', returnTo);
       return new Response(null, { status: 302, headers });
     } catch (error) {
+      if (failedStage && hasAttribution) {
+        const failureMeta = classifyWebSignInFailure(error, failedStage);
+        deps.cloudTracking?.trackWebSignInResult({
+          outcome: 'failure',
+          webFailedStage: failedStage,
+          ...failureMeta,
+          hookId: resolvedHookId,
+          entryId: authAttribution.entryId,
+          deviceId: authAttribution.deviceId,
+          durationMs: authAttribution.startedAt ? Date.now() - authAttribution.startedAt : 0,
+        });
+      }
       const verifiedPopup = verifiedPopupMeta as { popup: boolean; popupAttemptId?: string; returnTo: string } | null;
       if (verifiedPopup?.popup) {
         const clearHeaders = new Headers();

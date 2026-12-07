@@ -7,7 +7,7 @@ type RuleValue<R> = R extends readonly string[] ? R[number] : R extends 'boolean
 export type EventFields<S extends Registry[string]> =
   { [K in S['required'][number]]: K extends keyof S['fields'] ? RuleValue<S['fields'][K]> : never } &
   { [K in Exclude<keyof S['fields'], S['required'][number]>]?: RuleValue<S['fields'][K]> };
-export type Entry = 'mcp' | 'studio' | 'webmcp' | 'installer' | 'worker';
+export type Entry = 'mcp' | 'studio' | 'webmcp' | 'installer' | 'worker' | 'api';
 export type PendingEvent = {
   event: string; event_id: string; occurred_at: string; entrypoint: Entry;
   device_timezone: string | null; utc_offset_minutes: number; properties: Fields;
@@ -59,7 +59,7 @@ export function validPending(registry: Registry, value: unknown): value is Pendi
   if (typeof e.occurred_at !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(e.occurred_at)) return false;
   const time = Date.parse(e.occurred_at), age = Date.now() - time;
   if (!uuid.test(e.event_id) || !Number.isFinite(time) || age < -300_000 || age > 86_400_000) return false;
-  if (!['mcp','studio','webmcp','installer','worker'].includes(e.entrypoint)) return false;
+  if (!['mcp','studio','webmcp','installer','worker','api'].includes(e.entrypoint)) return false;
   if (!Number.isInteger(e.utc_offset_minutes) || Math.abs(e.utc_offset_minutes) > 840) return false;
   if (e.device_timezone !== null) {
     if (typeof e.device_timezone !== 'string' || e.device_timezone.length > 64) return false;

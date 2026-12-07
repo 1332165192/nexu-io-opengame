@@ -16,7 +16,14 @@ import {
 import { createTracker, deviceContext, uuid, validProperties } from '../tracking/core.ts';
 import { cloudStudioEvents, mcpToolNames, omEvents } from '../tracking/events.ts';
 import { createPosthogSender, type PosthogEventIdentity } from '../tracking/node.ts';
-import { exportFailureCodes, exportFailureStages, toolFailureFields, toolInputFields } from '../tracking/tool-fields.ts';
+import {
+  exportFailureCodes,
+  exportFailureStages,
+  toolFailureFields,
+  toolInputFields,
+  webLoginStages,
+  type WebLoginStage,
+} from '../tracking/tool-fields.ts';
 import { runtimeEnv } from '../shared/runtime-env.ts';
 
 export { CLOUD_ALLOWED_STUDIO_EVENTS, CLOUD_BLOCKED_SURFACE_AREAS, isCloudFullTrackingEnabled };
@@ -36,6 +43,30 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 const MCP_TOOL_NAME_SET: ReadonlySet<string> = new Set(mcpToolNames);
 const EXPORT_FAILURE_STAGE_SET: ReadonlySet<string> = new Set(exportFailureStages);
 const EXPORT_FAILURE_CODE_SET: ReadonlySet<string> = new Set(exportFailureCodes);
+const WEB_LOGIN_STAGE_SET: ReadonlySet<string> = new Set(webLoginStages);
+const WEB_SIGN_IN_ERROR_CODE_SET: ReadonlySet<string> = new Set([
+  'connector_unavailable',
+  'setup_failed',
+  'interrupted',
+  'authorization_expired',
+  'credentials_rejected',
+]);
+const WEB_SIGN_IN_ERROR_KIND_SET: ReadonlySet<string> = new Set([
+  'network_error',
+  'browser_open_error',
+  'oauth_timeout',
+  'oauth_denied',
+  'invalid_state',
+  'credential_persist_error',
+  'internal_error',
+  'unknown',
+]);
+const WEB_SIGN_IN_CANCEL_SOURCE_SET: ReadonlySet<string> = new Set([
+  'app',
+  'browser',
+  'shutdown',
+  'silent_sync',
+]);
 
 export interface CloudTrackingOptions {
   readonly tracertFetch?: typeof fetch;
@@ -61,6 +92,12 @@ export interface CloudTrackingHandle {
   acceptBrowserBatch(payload: unknown, actor?: BrowserBatchActor): number;
   trackWebSignInResult(params: {
     outcome: 'success' | 'failure' | 'cancelled';
+    webFailedStage?: WebLoginStage;
+    errorCode?: 'connector_unavailable' | 'setup_failed' | 'interrupted' | 'authorization_expired' | 'credentials_rejected';
+    errorKind?: 'network_error' | 'browser_open_error' | 'oauth_timeout' | 'oauth_denied' | 'invalid_state' | 'credential_persist_error' | 'internal_error' | 'unknown';
+    cancelSource?: 'app' | 'browser' | 'shutdown' | 'silent_sync';
+    httpStatus?: number;
+    isNewUser?: boolean;
     hookId?: string | null;
     entryId?: string | null;
     deviceId?: string | null;
@@ -429,9 +466,21 @@ export function createCloudTracking(
       })
     : null;
 
+  const apiTracker = sender
+    ? createTracker({
+        registry: omEvents,
+        entrypoint: 'api',
+        enabled: true,
+        maxQueue: SERVER_TRACKER_MAX_QUEUE,
+        flushIntervalMs: STUDIO_TRACKER_FLUSH_INTERVAL_MS,
+        isEnabled: isPosthogActive,
+        send: sender,
+      })
+    : null;
+
   function emitServerEvent(params: {
     event: keyof typeof omEvents & string;
-    entrypoint: 'mcp' | 'worker';
+    entrypoint: 'mcp' | 'worker' | 'api';
     properties: Record<string, unknown>;
     userId?: string | null;
     deviceId?: string | null;
@@ -441,7 +490,12 @@ export function createCloudTracking(
     tracertEntrypoint?: string;
   }): void {
     if (!isActive()) return;
-    const targetTracker = params.entrypoint === 'worker' ? workerTracker : serverTracker;
+    const targetTracker =
+      params.entrypoint === 'worker'
+        ? workerTracker
+        : params.entrypoint === 'api'
+          ? apiTracker
+          : serverTracker;
     const posthogOn = Boolean(targetTracker && isPosthogActive());
     const tracertOn = Boolean(tracertNode && isTracertActive());
     if (!posthogOn && !tracertOn) return;
@@ -597,19 +651,57 @@ export function createCloudTracking(
       }
       return accepted;
     },
-    trackWebSignInResult({ outcome, hookId, entryId, deviceId, userId, durationMs }) {
+    trackWebSignInResult({
+      outcome,
+      webFailedStage,
+      errorCode,
+      errorKind,
+      cancelSource,
+      httpStatus,
+      isNewUser,
+      hookId,
+      entryId,
+      deviceId,
+      userId,
+      durationMs,
+    }) {
       const attemptId = crypto.randomUUID();
       const defaultEditorLogin = product === 'opengame' ? 'opengame_editor_login' : 'openmotion_editor_login';
+      const resolvedHookId = sanitizeHookId(hookId);
       const safeHook: EntitlementHookId | 'openmotion_editor_login' | 'opengame_editor_login' =
-        sanitizeHookId(hookId) ?? defaultEditorLogin;
+        resolvedHookId ?? defaultEditorLogin;
       const safeEntry = sanitizeEntryId(entryId);
       const safeDeviceId = sanitizeBrowserDeviceId(deviceId);
       const trimmedUserId = sanitizeIdentity(userId);
       const safeAmrUserId = trimmedUserId && CODE_PATTERN.test(trimmedUserId) ? trimmedUserId : undefined;
+      const safeWebFailedStage =
+        outcome === 'failure' && webFailedStage && WEB_LOGIN_STAGE_SET.has(webFailedStage)
+          ? webFailedStage
+          : undefined;
+      const safeErrorCode =
+        outcome === 'failure' && errorCode && WEB_SIGN_IN_ERROR_CODE_SET.has(errorCode)
+          ? errorCode
+          : undefined;
+      const safeErrorKind =
+        outcome === 'failure' && errorKind && WEB_SIGN_IN_ERROR_KIND_SET.has(errorKind)
+          ? errorKind
+          : undefined;
+      const safeCancelSource =
+        outcome === 'cancelled' && cancelSource && WEB_SIGN_IN_CANCEL_SOURCE_SET.has(cancelSource)
+          ? cancelSource
+          : undefined;
+      const safeHttpStatus =
+        outcome === 'failure' &&
+        typeof httpStatus === 'number' &&
+        Number.isInteger(httpStatus) &&
+        httpStatus >= 100 &&
+        httpStatus <= 599
+          ? httpStatus
+          : undefined;
 
       emitServerEvent({
         event: 'account_sign_in_result',
-        entrypoint: 'mcp',
+        entrypoint: 'api',
         userId: trimmedUserId,
         deviceId: safeDeviceId,
         anonymousId: safeDeviceId ?? safeEntry ?? attemptId,
@@ -617,10 +709,17 @@ export function createCloudTracking(
         properties: {
           attempt_id: attemptId,
           outcome,
+          ...(typeof isNewUser === 'boolean' ? { is_new_user: isNewUser } : {}),
           source_product: product,
           source_detail: safeHook,
+          ...(resolvedHookId ? { hook_id: resolvedHookId } : {}),
           ...(safeEntry ? { entry_id: safeEntry } : {}),
           ...(safeAmrUserId ? { amr_user_id: safeAmrUserId } : {}),
+          ...(safeWebFailedStage ? { web_failed_stage: safeWebFailedStage } : {}),
+          ...(safeErrorCode ? { error_code: safeErrorCode } : {}),
+          ...(safeErrorKind ? { error_kind: safeErrorKind } : {}),
+          ...(safeCancelSource ? { cancel_source: safeCancelSource } : {}),
+          ...(safeHttpStatus !== undefined ? { http_status: safeHttpStatus } : {}),
           connector_version: 'web-oidc',
           resumed: false,
           duration_ms: clampDurationMs(durationMs ?? 0),
@@ -836,6 +935,7 @@ export function createCloudTracking(
         drainPosthogTracker(studioTracker, timeoutMs),
         drainPosthogTracker(serverTracker, timeoutMs),
         drainPosthogTracker(workerTracker, timeoutMs),
+        drainPosthogTracker(apiTracker, timeoutMs),
       ]);
       if (!tracertNode || !isTracertActive()) return null;
       try {
@@ -850,11 +950,13 @@ export function createCloudTracking(
         drainPosthogTracker(studioTracker, timeoutMs),
         drainPosthogTracker(serverTracker, timeoutMs),
         drainPosthogTracker(workerTracker, timeoutMs),
+        drainPosthogTracker(apiTracker, timeoutMs),
         tracertNode ? tracertNode.shutdown({ timeoutMs }) : Promise.resolve(),
       ]);
       studioTracker?.close();
       serverTracker?.close();
       workerTracker?.close();
+      apiTracker?.close();
     },
   };
 }

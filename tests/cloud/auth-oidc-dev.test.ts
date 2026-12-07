@@ -1907,7 +1907,237 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
     assert.equal(signInCalls.length, 2);
     assert.equal(signInCalls[1]?.outcome, 'cancelled');
     assert.equal(signInCalls[1]?.hookId, 'bf_banner');
+    assert.equal(signInCalls[1]?.cancelSource, 'browser');
     assert.equal(signInCalls[1]?.entryId, entryId);
     assert.equal(signInCalls[1]?.deviceId, browserDeviceId);
+  });
+
+  it('tracks silent_sync isNewUser/cancelSource/failure stages and interactive callback failures while skipping unattributed noise', async () => {
+    const config = makeConfig({
+      APP_PUBLIC_ORIGIN: 'http://127.0.0.1:4173',
+      OIDC_CLIENT_SECRET: 'hs256-client-secret-32-bytes-minimum!',
+    });
+    const hsSecretBytes = new TextEncoder().encode(config.OIDC_CLIENT_SECRET!);
+    const signHs256Jwt = (claims: Record<string, unknown>) =>
+      new SignJWT(claims)
+        .setProtectedHeader({ alg: 'HS256' })
+        .setIssuedAt()
+        .setIssuer(config.OIDC_ISSUER!)
+        .setAudience(config.OIDC_CLIENT_ID!)
+        .setExpirationTime('10m')
+        .sign(hsSecretBytes);
+
+    let failTokenExchangeStatus: number | null = null;
+    let currentNonce = '';
+    const store = new InMemoryAuthStore();
+    const cache = new InMemoryAuthCache();
+    const oidcCfg = {
+      issuer: config.OIDC_ISSUER!,
+      clientId: config.OIDC_CLIENT_ID!,
+      clientSecret: config.OIDC_CLIENT_SECRET!,
+      callbackUrl: 'http://127.0.0.1:4173/auth/callback',
+      scopes: 'openid profile email',
+      claimSub: 'sub',
+      claimEmail: 'email',
+      claimName: 'name',
+    };
+    const oidc = new OidcService(
+      {
+        ...oidcCfg,
+        fetcher: async (input) => {
+          const target = String(input);
+          if (target.endsWith('/.well-known/openid-configuration')) {
+            return new Response(
+              JSON.stringify({
+                issuer: config.OIDC_ISSUER,
+                authorization_endpoint: 'https://idp.example.test/authorize',
+                token_endpoint: 'https://idp.example.test/token',
+                id_token_signing_alg_values_supported: ['HS256'],
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            );
+          }
+          if (target === 'https://idp.example.test/token') {
+            if (failTokenExchangeStatus !== null) {
+              return new Response('token error', { status: failTokenExchangeStatus });
+            }
+            const idToken = await signHs256Jwt({
+              sub: 'od-user-silent-1',
+              email: 'silent@example.test',
+              nonce: currentNonce,
+            });
+            return new Response(JSON.stringify({ id_token: idToken }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          return new Response('unexpected', { status: 500 });
+        },
+      },
+      cache,
+    );
+
+    const events: Array<Record<string, unknown>> = [];
+    const makeSpyCloudTracking = () => ({
+      isEnabled: () => true,
+      isPosthogEnabled: () => true,
+      isTracertEnabled: () => false,
+      lockReason: () => null,
+      browserConfig: () => ({
+        enabled: false,
+        posthogEnabled: false,
+        allowlistEnabled: false,
+        locked: false,
+        reason: null,
+        tracert: null,
+      }),
+      acceptBrowserBatch: () => 0,
+      trackWebSignInResult(params: Record<string, unknown>) {
+        events.push(params);
+      },
+      trackWorkGenerationStage: () => {},
+      trackMediaGenerationRequested: () => {},
+      trackMediaGenerationSubmitted: () => {},
+      trackMediaGenerationResult: () => {},
+      trackExportResult: () => {},
+      trackTaskAccepted: () => {},
+      trackTaskTerminal: () => {},
+      trackMcpToolFinished: () => {},
+      flush: async () => null,
+      shutdown: async () => {},
+    });
+    const app = new Hono<AuthEnv>();
+    app.route(
+      '/',
+      createAuthRoutes({
+        config,
+        store,
+        cache,
+        oidc,
+        cloudTracking: makeSpyCloudTracking(),
+      }),
+    );
+
+    const deviceId = 'dev_silent_flow_check_01';
+
+    // 1. silent_sync login_required -> cancelled with cancelSource='silent_sync' and deviceId
+    const missLogin = await app.request(
+      `/auth/login?returnTo=${encodeURIComponent('/auth/silent-complete')}&prompt=none&hook_id=silent_sync&device_id=${encodeURIComponent(deviceId)}`,
+    );
+    assert.equal(missLogin.status, 302);
+    const missState = new URL(missLogin.headers.get('location')!).searchParams.get('state')!;
+    const missCookies = missLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const missCb = await app.request(
+      `/auth/callback?error=login_required&state=${encodeURIComponent(missState)}`,
+      { headers: { Cookie: missCookies } },
+    );
+    assert.equal(missCb.status, 302);
+    assert.equal(events[0]?.outcome, 'cancelled');
+    assert.equal(events[0]?.cancelSource, 'silent_sync');
+    assert.equal(events[0]?.hookId, 'silent_sync');
+    assert.equal(events[0]?.deviceId, deviceId);
+
+    // 2. silent_sync success -> isNewUser=true on first user creation, false on second login
+    const okLogin1 = await app.request(
+      `/auth/login?returnTo=${encodeURIComponent('/auth/silent-complete')}&prompt=none&hook_id=silent_sync&device_id=${encodeURIComponent(deviceId)}`,
+    );
+    const okAuth1 = new URL(okLogin1.headers.get('location')!);
+    currentNonce = okAuth1.searchParams.get('nonce')!;
+    const okCookies1 = okLogin1.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const okCb1 = await app.request(
+      `/auth/callback?code=c1&state=${encodeURIComponent(okAuth1.searchParams.get('state')!)}&iss=${encodeURIComponent(config.OIDC_ISSUER!)}`,
+      { headers: { Cookie: okCookies1 } },
+    );
+    assert.equal(okCb1.status, 302);
+    assert.equal(events[1]?.outcome, 'success');
+    assert.equal(events[1]?.isNewUser, true);
+    assert.equal(events[1]?.hookId, 'silent_sync');
+    assert.equal(events[1]?.deviceId, deviceId);
+
+    const okLogin2 = await app.request(
+      `/auth/login?returnTo=${encodeURIComponent('/auth/silent-complete')}&prompt=none&hook_id=silent_sync&device_id=${encodeURIComponent(deviceId)}`,
+    );
+    const okAuth2 = new URL(okLogin2.headers.get('location')!);
+    currentNonce = okAuth2.searchParams.get('nonce')!;
+    const okCookies2 = okLogin2.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const okCb2 = await app.request(
+      `/auth/callback?code=c2&state=${encodeURIComponent(okAuth2.searchParams.get('state')!)}&iss=${encodeURIComponent(config.OIDC_ISSUER!)}`,
+      { headers: { Cookie: okCookies2 } },
+    );
+    assert.equal(okCb2.status, 302);
+    assert.equal(events[2]?.outcome, 'success');
+    assert.equal(events[2]?.isNewUser, false);
+
+    // 3. silent_sync downstream token exchange failure -> failure with webFailedStage='token_exchange' while still quiet 302
+    const failLogin = await app.request(
+      `/auth/login?returnTo=${encodeURIComponent('/auth/silent-complete')}&prompt=none&hook_id=silent_sync&device_id=${encodeURIComponent(deviceId)}`,
+    );
+    const failState = new URL(failLogin.headers.get('location')!).searchParams.get('state')!;
+    const failCookies = failLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    failTokenExchangeStatus = 502;
+    const failCb = await app.request(
+      `/auth/callback?code=bad&state=${encodeURIComponent(failState)}&iss=${encodeURIComponent(config.OIDC_ISSUER!)}`,
+      { headers: { Cookie: failCookies } },
+    );
+    failTokenExchangeStatus = null;
+    assert.equal(failCb.status, 302);
+    assert.equal(failCb.headers.get('location'), '/auth/silent-complete?od_sso=miss');
+    assert.equal(events[3]?.outcome, 'failure');
+    assert.equal(events[3]?.webFailedStage, 'token_exchange');
+    assert.equal(events[3]?.errorCode, 'credentials_rejected');
+    assert.equal(events[3]?.httpStatus, 401);
+    assert.equal(events[3]?.hookId, 'silent_sync');
+    assert.equal(events[3]?.deviceId, deviceId);
+
+    // 4. Interactive /auth/callback identity verification mismatch -> webFailedStage='identity_verification'
+    const intLogin = await app.request(
+      `/auth/login?returnTo=/studio&hook_id=header_signin&device_id=${encodeURIComponent(deviceId)}`,
+    );
+    const intState = new URL(intLogin.headers.get('location')!).searchParams.get('state')!;
+    const intCookies = intLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    currentNonce = 'wrong-nonce';
+    const intCb = await app.request(
+      `/auth/callback?code=c3&state=${encodeURIComponent(intState)}&iss=${encodeURIComponent(config.OIDC_ISSUER!)}`,
+      { headers: { Cookie: intCookies } },
+    );
+    assert.equal(intCb.status, 401);
+    assert.equal(events[4]?.outcome, 'failure');
+    assert.equal(events[4]?.webFailedStage, 'identity_verification');
+    assert.equal(events[4]?.errorCode, 'credentials_rejected');
+    assert.equal(events[4]?.errorKind, 'invalid_state');
+    assert.equal(events[4]?.httpStatus, 401);
+    assert.equal(events[4]?.hookId, 'header_signin');
+    assert.equal(events[4]?.deviceId, deviceId);
+
+    // 5. /auth/login discovery 503 -> webFailedStage='authorization_start'
+    const oidcFresh = new OidcService(
+      { ...oidcCfg, fetcher: async () => new Response('down', { status: 503 }) },
+      cache,
+    );
+    const appDown = new Hono<AuthEnv>();
+    appDown.route(
+      '/',
+      createAuthRoutes({
+        config,
+        store,
+        cache,
+        oidc: oidcFresh,
+        cloudTracking: makeSpyCloudTracking(),
+      }),
+    );
+    const downRes = await appDown.request(
+      `/auth/login?returnTo=/studio&hook_id=header_signin&device_id=${encodeURIComponent(deviceId)}`,
+    );
+    assert.equal(downRes.status, 500);
+    assert.equal(events[5]?.outcome, 'failure');
+    assert.equal(events[5]?.webFailedStage, 'authorization_start');
+    assert.equal(events[5]?.errorCode, 'connector_unavailable');
+    assert.equal(events[5]?.errorKind, 'network_error');
+    assert.equal(events[5]?.httpStatus, 502);
+
+    // 6. Unattributed /auth/callback forgery without cookies MUST NOT emit account_sign_in_result noise
+    const forgedCb = await app.request('/auth/callback?code=bad&state=unattributed');
+    assert.equal(forgedCb.status, 401);
+    assert.equal(events.length, 6);
   });
 });
