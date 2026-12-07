@@ -12,6 +12,19 @@
   background: var(--motion-bg);
 }
 
+.om-app-shell[data-unified-nav='true'] {
+  flex-direction: column;
+}
+
+.om-app-shell-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
 .om-app-sidebar-slot {
   flex: 0 0 248px;
   width: 248px;
@@ -110,6 +123,24 @@
 .om-app-sidebar-primary {
   flex-shrink: 0;
   padding: var(--motion-space-8) var(--motion-space-8) var(--motion-space-4);
+}
+
+.om-app-sidebar[data-workspace-only='true']:not(:has(.om-app-sidebar-head)) .om-app-sidebar-primary {
+  padding-top: var(--motion-space-12);
+}
+
+.om-app-sidebar-head-workspace {
+  border-bottom: 1px solid var(--motion-border-subtle);
+}
+
+.om-app-sidebar-drawer-title {
+  font-size: var(--motion-text-md);
+  font-weight: var(--motion-weight-semibold);
+  color: var(--motion-strong);
+}
+
+.om-app-sidebar[data-workspace-only='true'] .om-app-sidebar-upgrade {
+  padding-bottom: var(--motion-space-12);
 }
 
 /* Scrollable nav + tasks body */
