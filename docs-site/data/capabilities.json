@@ -40,7 +40,7 @@
       },
       {
         "title": "选择目标平台导出发布",
-        "desc": "确认体验没问题后，在发布面板选择目标渠道。Playgama 会自动注入 Bridge v2 桥接；SUD OpenPaaS 需先具备合格的小游戏入口（main.js）或已迁移目录才会生成可用的 Runtime 3 包；纯 H5 渠道（itch.io、TapTap、小红书、抖音互动空间）保留游戏原有脚本、不注入 SDK；微信/抖音小游戏等目前仅提供指引，SDK 尚未自动接入。"
+        "desc": "确认体验没问题后，在发布面板选择目标渠道。Playgama 会自动注入 Bridge v2 桥接；SUD OpenPaaS 需先具备合格的小游戏入口（main.js）或已迁移目录才会生成可用的 Runtime 3 包；纯 H5 渠道（itch.io、TapTap、小红书、抖音互动空间）保留游戏原有脚本、不注入 SDK；微信小游戏支持本地三步迁移、预览与授权上传（暂未自动注入 SDK）；抖音小游戏与 QQ 小游戏目前仅提供发布指引。"
       }
     ],
     "prompts": [
@@ -552,13 +552,13 @@
       "status": "in-progress",
       "autoInject": false,
       "needsAdUnitId": true,
-      "automation": "发布指引 · SDK 尚未接入导出",
+      "automation": "本地三步发布流（配置 → 迁移与冒烟 → 预览与授权上传）· SDK 尚未自动注入",
       "packageFormat": "微信小游戏目录（game.js + game.json）",
-      "sizeLimit": "渠道规范：首包 ≤ 4 MB / 总分包 ≤ 30 MB（当前无自动打包导出）",
+      "sizeLimit": "Studio 预检 ≤ 4 MiB 主包 / ≤ 30 MiB 总包（按 1024² 计算；对应微信官方首包 4 MB / 总分包 30 MB 规范）",
       "revShare": "按微信官方流量主与内购政策结算",
       "qualification": "需主体实名、软著与微信小游戏 ICP 备案（含内购须版号）",
-      "lastVerified": "2026-12-06",
-      "tagline": "底层适配器已完成编写，但尚未接入导出流程；当前导出包不包含 OpenDesignGameSDK 运行时。",
+      "lastVerified": "2026-12-07",
+      "tagline": "已支持 Studio 本地三步发布流（配置密钥 → 后台迁移与冒烟 → 生成预览码与授权上传）；底层 SDK 适配器尚未接入导出流程，产物暂不包含 OpenDesignGameSDK 运行时。",
       "icon": "/design-system/platforms/wechat-minigame.svg",
       "monogram": "WX",
       "capabilities": {
@@ -571,9 +571,9 @@
         "engagement": { "state": "planned", "note": "云端分数与提示弹窗适配器已编写，暂未接入导出流程，运行时尚不可用。" }
       },
       "steps": [
-        "在微信公众平台注册小游戏账号，完成主体认证、软著登记与 ICP 备案。",
-        "按发布向导将游戏迁移为微信小游戏目录包。",
-        "用微信开发者工具打开预览、配置广告位 ID 并提交审核。"
+        "在微信公众平台注册小游戏账号，完成主体认证、软著登记与 ICP 备案，下载上传密钥并配置 IP 白名单。",
+        "在 Studio 右侧发布面板按微信小游戏三步流程完成配置（AppID、上传 .key 密钥与 IP 检查），触发后台迁移至 wechat-minigame 目录并通过冒烟测试与包体预检。",
+        "在发布面板生成真机预览二维码并在用户授权后直接上传开发版；如需广告变现请另行配置广告位，随后在微信公众平台提交审核与发布。"
       ],
       "pitfalls": [
         "当前导出流程尚未自动打包 OpenDesignGameSDK 运行时，需手动引入或等待后续一键接入。",

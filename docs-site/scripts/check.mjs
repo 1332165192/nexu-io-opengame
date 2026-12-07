@@ -73,6 +73,48 @@ function assertMarkdownTablesBalanced(md, label) {
   }
 }
 
+function stripInlineCodeSpans(line) {
+  let out = '';
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === '`') {
+      let ticks = 0;
+      while (i + ticks < line.length && line[i + ticks] === '`') ticks += 1;
+      const delim = '`'.repeat(ticks);
+      const end = line.indexOf(delim, i + ticks);
+      if (end !== -1) {
+        i = end + ticks;
+        continue;
+      }
+      out += delim;
+      i += ticks;
+      continue;
+    }
+    out += line[i];
+    i += 1;
+  }
+  return out;
+}
+
+function assertNoRawHtmlTags(md, label) {
+  const lines = md.split(/\r?\n/);
+  let inFence = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^\s*(`{3,}|~{3,})/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const prose = stripInlineCodeSpans(line);
+    const match = prose.match(/<\/?[A-Za-z]/);
+    assert(
+      !match,
+      `unescaped HTML-like token "${match?.[0]}" in ${label} line ${i + 1}: ${line}`,
+    );
+  }
+}
+
 async function readAllThemeTsx(dir) {
   const entries = await readdir(dir, { withFileTypes: true });
   const parts = [];
@@ -127,15 +169,23 @@ async function main() {
     assert(Array.isArray(p.steps) && p.steps.length > 0, `platform ${p.id} must list steps`);
     assert(Array.isArray(p.pitfalls) && p.pitfalls.length > 0, `platform ${p.id} must list pitfalls`);
     for (const link of p.links ?? []) assertHttpsUrl(link.url, `platform.${p.id}.links`);
-    assert(typeof p.icon === 'string' && p.icon.length > 0, `platform ${p.id} must specify an official logo icon`);
-    if (p.icon.startsWith('/design-system/')) {
-      const iconDiskPath = join(repoRoot, 'packages', 'design-system', p.icon.slice('/design-system/'.length));
-      await access(iconDiskPath);
-    } else if (p.icon.startsWith('/platform-logos/')) {
-      const iconDiskPath = join(siteRoot, 'assets', 'platforms', p.icon.slice('/platform-logos/'.length));
-      await access(iconDiskPath);
+    if (p.icon === null) {
+      assert(
+        typeof p.monogram === 'string' && p.monogram.trim().length > 0,
+        `platform ${p.id} with icon: null must specify a non-empty monogram fallback`,
+      );
+    } else if (typeof p.icon === 'string' && p.icon.length > 0) {
+      if (p.icon.startsWith('/design-system/')) {
+        const iconDiskPath = join(repoRoot, 'packages', 'design-system', p.icon.slice('/design-system/'.length));
+        await access(iconDiskPath);
+      } else if (p.icon.startsWith('/platform-logos/')) {
+        const iconDiskPath = join(siteRoot, 'assets', 'platforms', p.icon.slice('/platform-logos/'.length));
+        await access(iconDiskPath);
+      } else {
+        assert(false, `platform icon must live under /design-system/ or /platform-logos/: ${p.icon}`);
+      }
     } else {
-      assert(false, `platform icon must live under /design-system/ or /platform-logos/: ${p.icon}`);
+      assert(false, `platform ${p.id} icon must be a non-empty asset path or null`);
     }
   }
 
@@ -144,13 +194,16 @@ async function main() {
     assert(statusKeys.has(w.status), `unknown wishlist status "${w.status}" on ${w.id}`);
   }
 
-  // Verify Markdown & llms.txt generation and GFM table column balance
+  // Verify Markdown & llms.txt generation, GFM table column balance, and HTML tag escaping
   const pages = buildMarkdownPages(data);
   for (const page of pages) {
     assertMarkdownTablesBalanced(page.markdown, `pages/${page.slug}.md`);
+    assertNoRawHtmlTags(page.markdown, `pages/${page.slug}.md`);
   }
   const llms = buildLlmsTxt(data, pages);
   const full = buildLlmsFullTxt(data, pages);
+  assertNoRawHtmlTags(llms, 'llms.txt');
+  assertNoRawHtmlTags(full, 'llms-full.txt');
   const expectedPages = data.platforms.length + data.modules.length + 6;
   assert(pages.length === expectedPages, `unexpected page count: ${pages.length} (expected ${expectedPages})`);
   assert(llms.includes('/pages/overview.md'), 'llms.txt missing overview');

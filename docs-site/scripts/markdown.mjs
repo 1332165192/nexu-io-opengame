@@ -7,6 +7,27 @@ export function escMdCell(str) {
   return String(str ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 }
 
+export function escMdText(str) {
+  const text = String(str ?? '');
+  // Preserve inline backtick code spans while escaping HTML-significant characters in prose
+  // so tokens such as `Promise<void>` or `<folder>` are not dropped by GFM HTML parsing.
+  return text
+    .split(/(`[^`]*`)/g)
+    .map((part, idx) =>
+      idx % 2 === 1
+        ? part
+        : part
+            .replace(/&(?=#?[A-Za-z0-9]+;)/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;'),
+    )
+    .join('');
+}
+
+function escMdProseCell(str) {
+  return escMdCell(escMdText(str));
+}
+
 export function buildMarkdownPages(data) {
   const pages = [];
   const { meta, statuses, cellStates, quickstart, modules, platforms, wishlist, changelog } = data;
@@ -18,11 +39,11 @@ export function buildMarkdownPages(data) {
   };
 
   // 1. Overview / Platform Capability Matrix
-  const matrixHeader = `| 平台 | 状态 | 区域 | 形态 | ${modules.map((m) => escMdCell(m.shortZh)).join(' | ')} |`;
+  const matrixHeader = `| 平台 | 状态 | 区域 | 形态 | ${modules.map((m) => escMdProseCell(m.shortZh)).join(' | ')} |`;
   const matrixSep = `| :--- | :--- | :--- | :--- | ${modules.map(() => ':---').join(' | ')} |`;
   const matrixRows = platforms.map((p) => {
-    const cells = modules.map((m) => escMdCell(cellText(p.capabilities[m.id]))).join(' | ');
-    return `| ${escMdCell(p.name)} | ${escMdCell(statusText(p.status))} | ${escMdCell(p.regionLabel)} | ${escMdCell(p.envLabel)} | ${cells} |`;
+    const cells = modules.map((m) => escMdProseCell(cellText(p.capabilities[m.id]))).join(' | ');
+    return `| ${escMdProseCell(p.name)} | ${escMdProseCell(statusText(p.status))} | ${escMdProseCell(p.regionLabel)} | ${escMdProseCell(p.envLabel)} | ${cells} |`;
   });
 
   const overviewMd = [
@@ -62,22 +83,22 @@ export function buildMarkdownPages(data) {
     '## 直接对 Super Agent 说',
     '',
     ...quickstart.prompts.flatMap((item) => [
-      `### ${item.title}（${item.tag}）`,
+      `### ${escMdText(item.title)}（${escMdText(item.tag)}）`,
       '',
-      `> ${item.prompt}`,
+      `> ${escMdText(item.prompt)}`,
       '',
     ]),
     '## 三步完成发布',
     '',
-    ...quickstart.steps.map((s, idx) => `${idx + 1}. **${s.title}**：${s.desc}`),
+    ...quickstart.steps.map((s, idx) => `${idx + 1}. **${escMdText(s.title)}**：${escMdText(s.desc)}`),
     '',
     '## 接入约定与导出边界',
     '',
-    ...quickstart.guarantees.map((g) => `- **${g.title}**：${g.desc}`),
+    ...quickstart.guarantees.map((g) => `- **${escMdText(g.title)}**：${escMdText(g.desc)}`),
     '',
     '## API 模块',
     '',
-    ...modules.map((m) => `- **${m.zh}（\`${m.id}\`）**：${m.summary} → \`/pages/api-${m.id}.md\``),
+    ...modules.map((m) => `- **${escMdText(m.zh)}（\`${m.id}\`）**：${escMdText(m.summary)} → \`/pages/api-${m.id}.md\``),
     '',
   ].join('\n');
 
@@ -100,7 +121,7 @@ export function buildMarkdownPages(data) {
     '| :--- | :--- | :--- | :--- | :--- |',
     ...modules.map(
       (m) =>
-        `| ${escMdCell(m.zh)} | \`${escMdCell(m.id)}\` | ${m.methods.length} | ${escMdCell(m.summary)} | \`/pages/api-${escMdCell(m.id)}.md\` |`,
+        `| ${escMdProseCell(m.zh)} | \`${escMdCell(m.id)}\` | ${m.methods.length} | ${escMdProseCell(m.summary)} | \`/pages/api-${escMdCell(m.id)}.md\` |`,
     ),
     '',
   ].join('\n');
@@ -117,14 +138,14 @@ export function buildMarkdownPages(data) {
   // 4. Per-module API Detail Pages
   for (const m of modules) {
     const mMd = [
-      `# ${m.zh}（${m.name}）`,
+      `# ${escMdText(m.zh)}（${escMdText(m.name)}）`,
       '',
       `> 全局路径：\`window.${meta.globalName}.${m.id === 'engagement' ? 'engagement / ui' : m.id}\``,
       '',
-      m.summary,
+      escMdText(m.summary),
       '',
       ...(m.prompts?.length
-        ? ['## 对 Agent 这样说', '', ...m.prompts.map((p) => `> ${p}\n`)]
+        ? ['## 对 Agent 这样说', '', ...m.prompts.map((p) => `> ${escMdText(p)}\n`)]
         : []),
       '## 接口列表',
       '',
@@ -132,7 +153,7 @@ export function buildMarkdownPages(data) {
       '| :--- | :--- | :--- |',
       ...m.methods.map(
         (fn) =>
-          `| \`${escMdCell(fn.sig)}\` | \`${escMdCell(fn.returns || 'void')}\` | ${escMdCell(fn.desc)} |`,
+          `| \`${escMdCell(fn.sig)}\` | \`${escMdCell(fn.returns || 'void')}\` | ${escMdProseCell(fn.desc)} |`,
       ),
       '',
       ...(m.returnShape ? [`返回值结构：\`${m.returnShape}\``, ''] : []),
@@ -143,7 +164,7 @@ export function buildMarkdownPages(data) {
       '```',
       '',
       ...(m.tips?.length
-        ? ['## 使用建议', '', ...m.tips.map((t) => `- ${t}`), '']
+        ? ['## 使用建议', '', ...m.tips.map((t) => `- ${escMdText(t)}`), '']
         : []),
       '## 各平台支持情况',
       '',
@@ -151,7 +172,7 @@ export function buildMarkdownPages(data) {
       '| :--- | :--- | :--- |',
       ...platforms.map((p) => {
         const c = p.capabilities[m.id];
-        return `| ${escMdCell(p.name)} | ${escMdCell(cellText(c))} | ${escMdCell(c.note)} |`;
+        return `| ${escMdProseCell(p.name)} | ${escMdProseCell(cellText(c))} | ${escMdProseCell(c.note)} |`;
       }),
       '',
     ].join('\n');
@@ -170,26 +191,26 @@ export function buildMarkdownPages(data) {
   for (const p of platforms) {
     const capLines = modules.map((m) => {
       const c = p.capabilities[m.id];
-      return `| ${escMdCell(m.zh)}（\`${escMdCell(m.id)}\`） | ${escMdCell(cellText(c))} | ${escMdCell(c.note)} |`;
+      return `| ${escMdProseCell(m.zh)}（\`${escMdCell(m.id)}\`） | ${escMdProseCell(cellText(c))} | ${escMdProseCell(c.note)} |`;
     });
 
     const pMd = [
-      `# ${p.name}`,
+      `# ${escMdText(p.name)}`,
       '',
-      `> 状态：${statusText(p.status)}｜区域：${p.regionLabel}｜形态：${p.envLabel}｜更新：${p.lastVerified}`,
+      `> 状态：${escMdText(statusText(p.status))}｜区域：${escMdText(p.regionLabel)}｜形态：${escMdText(p.envLabel)}｜更新：${escMdText(p.lastVerified)}`,
       '',
-      p.tagline,
+      escMdText(p.tagline),
       '',
       '## 基本信息',
       '',
-      `- **免逐个注册**：${p.kycProxyLabel}`,
+      `- **免逐个注册**：${escMdText(p.kycProxyLabel)}`,
       `- **接入方式**：${p.autoInject ? '导出自动接入' : '手动配置 / 计划自动接入'}`,
       `- **需要广告位 ID**：${p.needsAdUnitId ? '是' : '否'}`,
-      `- **发布方式**：${p.automation}`,
-      `- **包体格式**：${p.packageFormat}`,
-      `- **包体上限**：${p.sizeLimit}`,
-      `- **分成与结算**：${p.revShare}`,
-      `- **资质要求**：${p.qualification}`,
+      `- **发布方式**：${escMdText(p.automation)}`,
+      `- **包体格式**：${escMdText(p.packageFormat)}`,
+      `- **包体上限**：${escMdText(p.sizeLimit)}`,
+      `- **分成与结算**：${escMdText(p.revShare)}`,
+      `- **资质要求**：${escMdText(p.qualification)}`,
       '',
       '## 能力支持',
       '',
@@ -199,14 +220,14 @@ export function buildMarkdownPages(data) {
       '',
       '## 发布步骤',
       '',
-      ...p.steps.map((s, idx) => `${idx + 1}. ${s}`),
+      ...p.steps.map((s, idx) => `${idx + 1}. ${escMdText(s)}`),
       '',
       '## 注意事项',
       '',
-      ...p.pitfalls.map((s) => `- ${s}`),
+      ...p.pitfalls.map((s) => `- ${escMdText(s)}`),
       '',
       ...(p.links.length
-        ? ['## 官方链接', '', ...p.links.map((l) => `- [${l.label}](${l.url})`), '']
+        ? ['## 官方链接', '', ...p.links.map((l) => `- [${escMdText(l.label)}](${l.url})`), '']
         : []),
     ].join('\n');
 
@@ -230,7 +251,7 @@ export function buildMarkdownPages(data) {
     '| :--- | :--- | :--- | :--- | :--- |',
     ...wishlist.items.map(
       (w) =>
-        `| ${w.category === 'platform' ? '新平台' : 'SDK 能力'} | ${escMdCell(w.title)} | ${escMdCell(w.region)} | ${escMdCell(statusText(w.status))} | ${escMdCell(w.summary)} |`,
+        `| ${w.category === 'platform' ? '新平台' : 'SDK 能力'} | ${escMdProseCell(w.title)} | ${escMdProseCell(w.region)} | ${escMdProseCell(statusText(w.status))} | ${escMdProseCell(w.summary)} |`,
     ),
     '',
   ].join('\n');
@@ -248,7 +269,10 @@ export function buildMarkdownPages(data) {
   const changelogMd = [
     '# 更新日志',
     '',
-    ...changelog.map((c) => `- **${c.date} · ${c.tag}**：**${c.title}** — ${c.summary}`),
+    ...changelog.map(
+      (c) =>
+        `- **${escMdText(c.date)} · ${escMdText(c.tag)}**：**${escMdText(c.title)}** — ${escMdText(c.summary)}`,
+    ),
     '',
   ].join('\n');
 
@@ -304,7 +328,7 @@ export function buildLlmsTxt(data, pages, baseUrl = '') {
   for (const [section, list] of grouped) {
     lines.push(`## ${section}`, '');
     for (const p of list) {
-      lines.push(`- [${p.title}](${prefix}/pages/${p.slug}.md): ${p.description}`);
+      lines.push(`- [${escMdText(p.title)}](${prefix}/pages/${p.slug}.md): ${escMdText(p.description)}`);
     }
     lines.push('');
   }
