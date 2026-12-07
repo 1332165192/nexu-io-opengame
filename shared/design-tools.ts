@@ -103,7 +103,7 @@ export const designTools = [
       outputPath: { type: 'string', minLength: 1, maxLength: 1000, description: 'Optional local destination path for export.' },
       sourcePath: { type: 'string', minLength: 1, maxLength: 1000, description: 'Local ZIP file or project folder path for import.' },
     }, ['action']),
-    annotations: { ...destructive, openWorldHint: true },
+    annotations: { ...destructive, idempotentHint: false, openWorldHint: true },
   },
   {
     name: 'openmotion_design_edit',
@@ -146,7 +146,7 @@ export const designTools = [
       status: { enum: ['open', 'resolved'] },
       anchor: anchorSchema,
     }, ['action', 'projectId']),
-    annotations: destructive,
+    annotations: { ...destructive, idempotentHint: false },
   },
   {
     name: 'openmotion_design_verify',
