@@ -1576,7 +1576,8 @@ it('keeps Agent Skills available while the 3D studio is pending and preserves th
   ]);
   expect(container.querySelector('.om-specialty-feature')?.textContent).toContain('3D');
   expect(button('Create a shot from this brief')).toBeUndefined();
-  await clickWorkspaceBack();
+  expect(container.querySelector('.om-studio-back')).toBeNull();
+  await traverse(-1);
   expect(page()).toMatchObject({ explore: true, community: '3d-motion', specialty: null, skill: null });
   expect(container.querySelector('.om-explore')).toBe(feed);
   expect(feed.scrollTop).toBe(326);
@@ -1990,8 +1991,7 @@ it.each(['text-to-video', 'image-to-video'])('shows Coming soon for a direct 3D 
   await click('3D Creative Skills');
   expect(page()).toMatchObject({ specialty: { id: '3d' }, skill: null });
   expect(container.querySelector('.om-studio-coming-soon')).toBeNull();
-  await clickWorkspaceBack();
-  expect(page().explore).toBe(true);
+  expect(container.querySelector('.om-studio-back')).toBeNull();
 });
 
 it('shows only templates tagged as 3D animation on the 3D studio shelf, eight at a time', async () => {

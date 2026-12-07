@@ -23,7 +23,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it.each(['/', '/?tracking_context=home', '/agent', '/agent/chat-1', '/studios/game'])(
+it.each(['/?page=api', '/agent', '/agent/chat-1', '/studios/game'])(
   'warms the Super Agent workspace on %s', async url => {
     await start(url);
     expect(importLocaleChunk).toHaveBeenCalledWith('zh-CN');
@@ -32,11 +32,12 @@ it.each(['/', '/?tracking_context=home', '/agent', '/agent/chat-1', '/studios/ga
   },
 );
 
-it.each(['/?page=explore', '/explore/', '/explore/creators?medium=video'])(
+it.each(['/', '/?tracking_context=home', '/?page=explore', '/explore/', '/explore/creators?medium=video'])(
   'starts Explore on %s without waiting for the selected locale or shell mount', async url => {
     await start(url);
     expect(importLocaleChunk).toHaveBeenCalledWith('zh-CN');
     expect(loadExplorePage).toHaveBeenCalledOnce();
+    expect(loadSuperAgentPage).not.toHaveBeenCalled();
   },
 );
 

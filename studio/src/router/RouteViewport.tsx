@@ -602,7 +602,6 @@ export function RouteViewport({
             }}
             browseGameTemplates={gameStudioActive && page.gameTemplates}
             isGameStudioRoute={gameStudioActive}
-            onBack={gameStudioActive ? returnFromGameStudio : undefined}
             onChangeRequestedMode={mode => {
               navigatePage(
                 {
