@@ -285,7 +285,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const [bfBannerShown, setBfBannerShown] = useMinuteCondition(shouldShowBlackFridayBanner);
   const exploreCampaign = useExploreCampaign(lastExplore.current);
   const exploreShowsHero = exploreCampaign.showHero && page.explore && !templatesPage && !settings;
-  const bfBannerVisible = !hostChrome && bfBannerShown && !exploreShowsHero;
+  const bfBannerVisible = !hostChrome && bfBannerShown;
   const closeBfBanner = useCallback(() => { dismissBannerToday(); setBfBannerShown(false); }, [setBfBannerShown]);
   const expireBfBanner = useCallback(() => setBfBannerShown(false), [setBfBannerShown]);
   const [projectQuery, setProjectQuery] = useState('');
@@ -792,7 +792,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         )}
         <div className="om-app-stage">
           {homeLandscape && <Suspense fallback={null}><LazyHomeTopNav {...appNavProps} /></Suspense>}
-          {/* Under the top bar too: only the Explore hero replaces the banner (bfBannerVisible already excludes it). */}
+          {/* Every page, Explore included: directly under the landscape top bar when it exists, otherwise at the top of the stage. */}
           {bfBannerVisible && <BlackFridayTopBanner trackingPage={navTrackingPage} onClose={closeBfBanner} onExpire={expireBfBanner} />}
           <div className="om-app-stage-body">
             {!hostChrome && !showTopHeader && <DesktopWindowControls floating />}
