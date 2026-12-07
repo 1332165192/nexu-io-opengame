@@ -664,7 +664,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const navEditorActive = navEditorRoute && !navConnectionsOpen;
 
   const openNewAgentTask = useCallback(() => {
-    navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'game', settings: null, assets: false, skills: false, templates: false, template: null });
+    navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: null, settings: null, assets: false, skills: false, templates: false, template: null });
     setAgentHomeVisit(visit => visit + 1);
   }, [navigatePage]);
 
