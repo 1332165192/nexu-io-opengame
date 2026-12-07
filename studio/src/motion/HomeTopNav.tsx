@@ -20,7 +20,7 @@ import './homeLanding.css';
  * The Community path. Built from the Explore link so it keeps what every workspace link keeps (embedding
  * parameters, the open project, session and project hash), with Explore filters cleared and the path swapped for Community.
  */
-export function communityTarget() {
+function communityTarget() {
   const explore = new URL(workspacePageHref(window.location.href, { explore: true, community: null, medium: null }), window.location.origin);
   explore.pathname = HOME_COMMUNITY_PATH;
   return explore.pathname + explore.search + explore.hash;

@@ -436,7 +436,9 @@
     "Obstacles (3D asset category)": "障碍物",
     "Pickups (3D asset category)": "拾取物",
     "Mechanisms (3D asset category)": "机关",
-    "Towers (3D asset category)": "塔"
+    "Towers (3D asset category)": "塔",
+    "3D assets could not be loaded.": "3D 资产加载失败。",
+    "No 3D assets yet.": "还没有 3D 资产。"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -875,7 +877,9 @@
     "Obstacles (3D asset category)": "障害物",
     "Pickups (3D asset category)": "アイテム",
     "Mechanisms (3D asset category)": "ギミック",
-    "Towers (3D asset category)": "タワー"
+    "Towers (3D asset category)": "タワー",
+    "3D assets could not be loaded.": "3Dアセットを読み込めませんでした。",
+    "No 3D assets yet.": "3Dアセットはまだありません。"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1314,7 +1318,9 @@
     "Obstacles (3D asset category)": "장애물",
     "Pickups (3D asset category)": "획득 아이템",
     "Mechanisms (3D asset category)": "장치",
-    "Towers (3D asset category)": "타워"
+    "Towers (3D asset category)": "타워",
+    "3D assets could not be loaded.": "3D 에셋을 불러오지 못했습니다.",
+    "No 3D assets yet.": "아직 3D 에셋이 없습니다."
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -1753,7 +1759,9 @@
     "Obstacles (3D asset category)": "Hindernisse",
     "Pickups (3D asset category)": "Sammelobjekte",
     "Mechanisms (3D asset category)": "Mechanismen",
-    "Towers (3D asset category)": "Türme"
+    "Towers (3D asset category)": "Türme",
+    "3D assets could not be loaded.": "3D-Assets konnten nicht geladen werden.",
+    "No 3D assets yet.": "Noch keine 3D-Assets."
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -2192,7 +2200,9 @@
     "Obstacles (3D asset category)": "Obstacles",
     "Pickups (3D asset category)": "Objets à ramasser",
     "Mechanisms (3D asset category)": "Mécanismes",
-    "Towers (3D asset category)": "Tours"
+    "Towers (3D asset category)": "Tours",
+    "3D assets could not be loaded.": "Impossible de charger les ressources 3D.",
+    "No 3D assets yet.": "Aucune ressource 3D pour le moment."
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -2631,7 +2641,9 @@
     "Obstacles (3D asset category)": "Препятствия",
     "Pickups (3D asset category)": "Подбираемые предметы",
     "Mechanisms (3D asset category)": "Механизмы",
-    "Towers (3D asset category)": "Башни"
+    "Towers (3D asset category)": "Башни",
+    "3D assets could not be loaded.": "Не удалось загрузить 3D-ассеты.",
+    "No 3D assets yet.": "3D-ассетов пока нет."
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -3070,7 +3082,9 @@
     "Obstacles (3D asset category)": "Obstáculos",
     "Pickups (3D asset category)": "Objetos recogibles",
     "Mechanisms (3D asset category)": "Mecanismos",
-    "Towers (3D asset category)": "Torres"
+    "Towers (3D asset category)": "Torres",
+    "3D assets could not be loaded.": "No se pudieron cargar los recursos 3D.",
+    "No 3D assets yet.": "Aún no hay recursos 3D."
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -3509,7 +3523,9 @@
     "Obstacles (3D asset category)": "Obstáculos",
     "Pickups (3D asset category)": "Itens coletáveis",
     "Mechanisms (3D asset category)": "Mecanismos",
-    "Towers (3D asset category)": "Torres"
+    "Towers (3D asset category)": "Torres",
+    "3D assets could not be loaded.": "Não foi possível carregar os recursos 3D.",
+    "No 3D assets yet.": "Ainda não há recursos 3D."
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -3948,7 +3964,9 @@
     "Obstacles (3D asset category)": "Ostacoli",
     "Pickups (3D asset category)": "Oggetti raccoglibili",
     "Mechanisms (3D asset category)": "Meccanismi",
-    "Towers (3D asset category)": "Torri"
+    "Towers (3D asset category)": "Torri",
+    "3D assets could not be loaded.": "Impossibile caricare le risorse 3D.",
+    "No 3D assets yet.": "Nessuna risorsa 3D per ora."
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -4387,6 +4405,8 @@
     "Obstacles (3D asset category)": "Engeller",
     "Pickups (3D asset category)": "Toplanabilirler",
     "Mechanisms (3D asset category)": "Mekanizmalar",
-    "Towers (3D asset category)": "Kuleler"
+    "Towers (3D asset category)": "Kuleler",
+    "3D assets could not be loaded.": "3D varlıklar yüklenemedi.",
+    "No 3D assets yet.": "Henüz 3D varlık yok."
   }
 }

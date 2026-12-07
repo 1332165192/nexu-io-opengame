@@ -24,6 +24,7 @@ import { groupBrandSeries, rankDiscoverySeries } from '../motion/brandStoryData'
 import { cinemaTemplates } from '../motion/cinemaTemplates';
 import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
 import { GameCommunityFeed } from '../motion/game/GameCommunityFeed';
+import { GameAssets3D } from '../motion/game/GameAssets3D';
 import { clearCommunityTabRequest, consumeCommunityTabRequest, hasUnseenCommunityItems } from '../motion/game/gameCommunityFeedData';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
@@ -2009,6 +2010,8 @@ export function ModeResourceShowcase({
           setGameShowcaseTab(tab);
           if (tab === 'leaderboards') {
             reportGameClick('game_market', 'category_select', null, optionFilter('leaderboard'));
+          } else if (tab === 'assets' || tab === 'news') {
+            reportGameClick('game_market', 'category_select', null, optionFilter(tab === 'assets' ? '3d-assets' : 'news'));
           }
         }}
       >
@@ -2021,6 +2024,14 @@ export function ModeResourceShowcase({
             <Tab value="templates" className="om-sa-game-showcase-tab">
               <RemixIcon name="grid-fill" size={15} />
               {t('Templates')}
+            </Tab>
+            <Tab value="assets" className="om-sa-game-showcase-tab">
+              <RemixIcon name="box-3-line" size={15} />
+              {t('3D assets')}
+            </Tab>
+            <Tab value="news" className="om-sa-game-showcase-tab">
+              <RemixIcon name="file-text-fill" size={15} />
+              {t('News')}
             </Tab>
           </TabsList>
           {onSurpriseMe && (
@@ -2067,6 +2078,28 @@ export function ModeResourceShowcase({
           />
         </TabPanel>
         <TabPanel value="templates" className="om-sa-game-template-panel">{templates}</TabPanel>
+        <TabPanel value="assets">
+          <GameAssets3D onUse={prompt => {
+            // Seed the composer and leave sending to the reader, like the community feed's briefs.
+            onPickPrompt(prompt, { optionsPatch: { gameTemplate: null }, clearGameAttachments: true });
+            onApplyTemplate();
+            onFocusComposer?.();
+          }} />
+        </TabPanel>
+        <TabPanel value="news">
+          <GameCommunityFeed
+            signedIn={getMotionSignedIn()}
+            onRequireSignIn={communityChrome?.openAccountSettings}
+            games={publishedGameTemplates}
+            getGameTitle={game => localizedGameTitle(game, locale)}
+            onPlayGame={game => playShowcaseGame(game)}
+            onCreate={({ prompt }) => {
+              onPickPrompt(prompt, { optionsPatch: { gameTemplate: null }, clearGameAttachments: true });
+              onApplyTemplate();
+              onFocusComposer?.();
+            }}
+          />
+        </TabPanel>
       </Tabs>
     );
   }
