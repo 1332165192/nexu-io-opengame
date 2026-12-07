@@ -1626,27 +1626,6 @@
   border-radius: 0 0 var(--motion-radius-xl) var(--motion-radius-xl);
 }
 
-@container sa-stream (max-width: 460px) {
-  .om-sa-code-head {
-    padding: var(--motion-space-6) var(--motion-space-6) var(--motion-space-6) var(--motion-space-10);
-  }
-
-  .om-sa-code-pre {
-    padding: var(--motion-space-10);
-  }
-
-  .om-sa-code-card-foot {
-    padding: var(--motion-space-6) var(--motion-space-10);
-  }
-}
-
-@container sa-stream (max-width: 340px) {
-  .om-sa-code-card[data-expanded] .om-sa-code-card-sep,
-  .om-sa-code-card[data-expanded] .om-sa-code-card-count {
-    display: none;
-  }
-}
-
 /* Tool execution steps — flat T3-Code style hierarchy (zero nested borders) */
 .om-sa-tool-row {
   border: 0;
@@ -8041,6 +8020,18 @@
   .om-sa-model-trigger-name {
     max-width: 96px;
   }
+
+  .om-sa-code-head {
+    padding: var(--motion-space-6) var(--motion-space-6) var(--motion-space-6) var(--motion-space-10);
+  }
+
+  .om-sa-code-pre {
+    padding: var(--motion-space-10);
+  }
+
+  .om-sa-code-card-foot {
+    padding: var(--motion-space-6) var(--motion-space-10);
+  }
 }
 
 @container sa-stream (max-width: 380px) {
@@ -8065,6 +8056,13 @@
 @container sa-stream (max-width: 360px) {
   .om-sa-showcase-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@container sa-stream (max-width: 340px) {
+  .om-sa-code-card[data-expanded] .om-sa-code-card-sep,
+  .om-sa-code-card[data-expanded] .om-sa-code-card-count {
+    display: none;
   }
 }
 
