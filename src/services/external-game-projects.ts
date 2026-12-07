@@ -5,7 +5,8 @@ import type { ExternalGameToolName } from '../../shared/external-game-mcp.ts';
 import { hasMinRole, hasScope, type AuthContext } from '../contracts/auth.ts';
 import { CloudError } from '../contracts/errors.ts';
 import { canReadGameDraft, type GameProjectReadPort, type GameProjectRecord } from './game-ports.ts';
-import { normalizeGameId, type GamePlayService } from './game-play-service.ts';
+import { normalizeGameId } from './game-play-service.ts';
+import { ownedGamePreviewPath, requirePlayableGameVersion } from './owned-game-preview.ts';
 
 type Args = Record<string, unknown>;
 export type ExternalGameProjectTool = (auth: AuthContext, name: ExternalGameToolName, args: Args) => Promise<Args>;
@@ -16,7 +17,6 @@ type Options = {
   createOwnedGame: CreateOwnedGame;
   refreshGameDelivery(owner: CloudDataOwner, gameId: string): Promise<void>;
   shelf: Pick<ShelfClient, 'list' | 'read' | 'stat' | 'getRevision' | 'commit'>;
-  play: Pick<GamePlayService, 'resolvePreviewUrl'>;
   appOrigin: string;
 };
 
@@ -91,11 +91,9 @@ async function readSourceFile(shelf: Options['shelf'], shelfProjectId: string, a
 }
 
 async function presentVersion(options: Options, auth: AuthContext, projectId: string, shelfProjectId: string, versionId: string) {
-  const entry = await options.shelf.stat({ projectId: shelfProjectId, revision: versionId, path: 'index.html' });
-  if (!entry) throw new CloudError('NOT_FOUND', 'The selected game version has no index.html.');
-  const preview = await options.play.resolvePreviewUrl({ auth, gameId: projectId, revision: versionId, kind: 'project' });
-  if (preview.revision !== versionId) throw new CloudError('INVALID_ARGUMENT', 'The selected version cannot be represented by a preview token.');
-  return { studio: 'game', projectId, versionId, playUrl: new URL(preview.url, options.appOrigin).href, expiresAt: preview.expiresAt };
+  const path = ownedGamePreviewPath(auth, projectId, versionId);
+  await requirePlayableGameVersion(options.shelf, shelfProjectId, versionId);
+  return { studio: 'game', projectId, versionId, playUrl: new URL(path, options.appOrigin).href };
 }
 
 function externalFailure(error: unknown, name: ExternalGameToolName): never {

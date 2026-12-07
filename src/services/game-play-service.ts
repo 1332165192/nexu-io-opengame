@@ -212,7 +212,7 @@ export function normalizeGamePlayAssetPath(raw: string): string {
   return normalized;
 }
 
-function sanitizeRevisionToken(raw: string | undefined | null): string {
+export function sanitizeRevisionToken(raw: string | undefined | null): string {
   if (!raw) return 'v1';
   const cleaned = raw
     .replace(/[^a-zA-Z0-9_.:-]/g, '-')

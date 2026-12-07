@@ -49,7 +49,7 @@ export const externalGameTools = [
   },
   {
     name: 'opendesign_present', title: 'OpenGame · Present Preview',
-    description: 'Get a playable preview for an owned game at an explicit versionId.',
+    description: 'Get the owner’s sign-in-required play page for a saved game version.',
     inputSchema: object({ studio, target: { enum: ['artifact'] }, projectId, versionId }),
     annotations: read,
   },

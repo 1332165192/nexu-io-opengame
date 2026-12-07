@@ -6,7 +6,7 @@ import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 
 const starters = [
-  { capability: 'private-game', tools: externalGameTools.map(tool => tool.name), title: 'Build a private game', prompt: 'Create a private game where I catch falling stars. Save a playable version and give me its play link and expiry time.' },
+  { capability: 'private-game', tools: externalGameTools.map(tool => tool.name), title: 'Build a private game', prompt: 'Create a private game where I catch falling stars. Save a playable version and give me the link to play that version in my workspace.' },
   { capability: 'openmotion_media_use', tools: ['openmotion_media_use'], title: 'Find image models', prompt: 'List the image models available in my workspace.' },
   { capability: 'openmotion_assets_use', tools: ['openmotion_media_use', 'openmotion_assets_use'], title: 'Create a game cover', prompt: 'Generate a cover image for a cozy farming game and save it to my workspace Assets.' },
 ];
@@ -68,7 +68,7 @@ export function McpHostedGameFaq({ tools, onOpen }: { tools: Set<string>; onOpen
           </details>
           <details className="om-mcp-faq-acc" onToggle={event => { if (event.currentTarget.open) onOpen(4); }}>
             <summary>{t('Who can play my game?')}<RemixIcon name="arrow-down-s-line" size={18} aria-hidden="true" /></summary>
-            <p className="om-mcp-faq-ans">{t('Anyone with the signed link can play the saved version without signing in until the link expires. Your game stays unpublished. Ask your Agent for a fresh link when you need one.')}</p>
+            <p className="om-mcp-faq-ans">{t('The link opens the saved version only for the account that owns the game, in the workspace where it was saved. If you are signed out, you will be asked to sign in. Forwarding the link gives other accounts no access. Your game stays unpublished.')}</p>
           </details>
           <details className="om-mcp-faq-acc" onToggle={event => { if (event.currentTarget.open) onOpen(5); }}>
             <summary>{t('What if someone edited the game before I saved?')}<RemixIcon name="arrow-down-s-line" size={18} aria-hidden="true" /></summary>

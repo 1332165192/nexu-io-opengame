@@ -38,7 +38,11 @@ test('hosted OpenGame handbook matches discovery and demonstrates a guarded save
   assert.equal(calls[3].args.versionId, '<savedVersionId>');
   assert.match(hosted, /authorize again to grant the project scopes/);
   assert.match(hosted, /merge the requested changes.*fresh `requestId`/);
-  assert.match(hosted, /without signing in until the link expires/);
+  assert.match(hosted, /returned `playUrl`.*saved version and contains no credentials/);
+  assert.match(hosted, /requires the account that owns the game in the workspace where it was saved/);
+  assert.match(hosted, /Signed-out visitors are prompted to sign in/);
+  assert.match(hosted, /Forwarding the URL gives other accounts no access/);
+  assert.doesNotMatch(hosted, /expiresAt|expiry time|signed play link/i);
   assert.match(hosted, /stays private and unpublished/);
 
   const locales = JSON.parse(readFileSync(new URL('../../studio/src/i18n/mcp-migration-ui.json', import.meta.url), 'utf8'));

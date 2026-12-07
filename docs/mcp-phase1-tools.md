@@ -29,11 +29,11 @@ Open **MCP · Connect Agent** in Studio to connect an external client to the hos
 | `opendesign_project_write` | `create` a private game with a title and a stable `requestId` |
 | `opendesign_file_read` | `list` game files or `read` a UTF-8 file by relative `path`. Supply `versionId` to pin the read. |
 | `opendesign_file_write` | `write` up to 100 UTF-8 source files together as one version, up to 8 MiB per batch. Supply `expectedVersionId` and a stable `requestId`. |
-| `opendesign_present` | Request a signed play link with `target="artifact"`, `projectId` and the saved `versionId`. |
+| `opendesign_present` | Get the owner’s play URL for the saved `versionId` using `target="artifact"` and `projectId`. |
 | `openmotion_media_use` | `inspect`, `reference`, `models` |
 | `openmotion_assets_use` | `generate`, `jobs`, `status`, `get`, `read`, `cancel`, `retry_save`, `resume` |
 
-For example, ask your Agent to **create a private game where I catch falling stars, save a playable version, and give me its play link and expiry time**. An Agent can use these calls, substituting the IDs returned by earlier calls for the placeholders. Use a fresh request ID for each new creation or edit and reuse it when retrying that same request.
+For example, ask your Agent to **create a private game where I catch falling stars, save a playable version, and give me the link to play that version in my workspace**. An Agent can use these calls, substituting the IDs returned by earlier calls for the placeholders. Use a fresh request ID for each new creation or edit and reuse it when retrying that same request.
 
 ```text
 opendesign_project_write({"studio":"game","action":"create","title":"Catch the Stars","requestId":"stars-create-1"})
@@ -44,7 +44,9 @@ opendesign_present({"studio":"game","target":"artifact","projectId":"<projectId>
 
 To continue an existing game, use `opendesign_project_read` with `action="list"`, then `get` the selected project. List and read its files at the returned version before editing. If the write reports a conflict, get the current version again, read the affected files at that version, and merge the requested changes with the intervening edits. Submit the merged batch with the new `expectedVersionId` and a fresh `requestId`.
 
-The selected version must contain `index.html`. Present the returned `playUrl` and `expiresAt` to the user. Anyone holding the signed play link can play that saved version without signing in until the link expires. The game stays private and unpublished. Request a fresh link with `opendesign_present` for the same version when needed. Media downloads from Assets require the authorized bearer token. Pilot uses its own turn-scoped game contract on this endpoint.
+The selected version must contain `index.html`. Give the user the returned `playUrl`. It points to that saved version and contains no credentials. Opening the URL requires the account that owns the game in the workspace where it was saved. Signed-out visitors are prompted to sign in. Forwarding the URL gives other accounts no access. The game stays private and unpublished.
+
+Media downloads from Assets require the authorized bearer token. Pilot uses its own turn-scoped game contract on this endpoint.
 
 ## Optional native template presentation
 

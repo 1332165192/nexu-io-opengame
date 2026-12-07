@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { Hono } from 'hono';
 import { createCloudBridge } from '../gateway/cloud-bridge.ts';
 import { createGameShelfClient, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
 import { gameProjectsFor } from '../game-projects.ts';
@@ -13,6 +14,12 @@ import { GameBundleFiles } from '../src/services/game-bundle-files.ts';
 import { GamePlayService } from '../src/services/game-play-service.ts';
 import { CloudUserGameProjectReadPort } from '../src/services/game-search-service.ts';
 import { ShelfGameSource } from '../src/services/shelf-game-source.ts';
+import { createBrowserSession, SESSION_COOKIE_NAME } from '../src/auth/session.ts';
+import { InMemoryAuthStore } from '../src/auth/store.ts';
+import { parseConfig } from '../src/infra/config.ts';
+import { ownedGamePreviewRoutes } from '../src/routes/games/owned-preview.ts';
+import { createGamePlayRoutes } from '../src/routes/games/play.ts';
+import { OWNED_GAME_PREVIEW_PREFIX } from '../src/services/owned-game-preview.ts';
 
 const auth: AuthContext = {
   workspaceId: 'ae87a49f-d95f-4278-9906-84912f983365', userId: '9fceb883-2962-4b20-ba81-dff1970e1f1a',
@@ -93,7 +100,11 @@ test('external games use the My Games creation receipt and an atomic, owner-scop
   };
   const source = new ShelfGameSource({ dataDir, shelf, getShelfBinding: bridge.getShelfBinding, files: new GameBundleFiles(dataDir, createGameShelfClient(env)) });
   const play = new GamePlayService({ sources: [source], projects, draftPolicy: 'owner-only', tokenSecret: 'test-secret', appOrigin, previewOrigin: 'https://preview.example.test' });
-  const call = createExternalGameTool({ createOwnedGame: bridge.createOwnedGame, refreshGameDelivery: bridge.refreshGameDelivery, projects, shelf, appOrigin, play });
+  let createRequestId = '';
+  const call = createExternalGameTool({ createOwnedGame: async (owner, title, requestId) => {
+    createRequestId = requestId;
+    return bridge.createOwnedGame(owner, title, requestId);
+  }, refreshGameDelivery: bridge.refreshGameDelivery, projects, shelf, appOrigin });
   const create = { studio: 'game', action: 'create', title: 'Star catcher', requestId: 'create-1' };
   const made = await call(auth, 'opendesign_project_write', create);
   const projectId = String(made.projectId);
@@ -156,7 +167,7 @@ test('external games use the My Games creation receipt and an atomic, owner-scop
   await assert.rejects(call(auth, 'opendesign_file_read', { ...read, path: 'assets/bad.txt' }), { code: 'INVALID_ARGUMENT' });
   await assert.rejects(call(auth, 'opendesign_file_read', { ...read, path: 'assets/tile.png' }), { code: 'INVALID_PATH' });
   const competing = await Promise.allSettled(['blue', 'red'].map(color => call(auth, 'opendesign_file_write', {
-    ...write, expectedVersionId: 'r2', requestId: color, files: [{ path: 'style.css', content: `body { color: ${color} }` }],
+    ...write, expectedVersionId: 'r2', requestId: color, files: [{ path: 'game.js', content: `let color = '${color}';` }],
   })));
   assert.equal(competing.filter(result => result.status === 'fulfilled').length, 1);
   assert.ok(competing.some(result => result.status === 'rejected' && result.reason.code === 'VERSION_CONFLICT'));
@@ -166,11 +177,53 @@ test('external games use the My Games creation receipt and an atomic, owner-scop
   await assert.rejects(call(teammate, 'opendesign_present', present), { code: 'PROJECT_NOT_FOUND' });
   const preview = await call(auth, 'opendesign_present', present);
   const playUrl = new URL(String(preview.playUrl));
-  assert.equal(playUrl.origin, 'https://preview.example.test');
-  assert.equal(playUrl.searchParams.get('rev'), 'r2');
-  assert.ok(Date.parse(String(preview.expiresAt)) > Date.now());
-  const token = play.verifyPreviewToken(playUrl.pathname.split('/~t/')[1].split('/')[0], projectId);
-  assert.equal(token?.rev, 'r2');
-  const script = await play.servePlayFile({ gameId: projectId, relativePath: 'game.js', isolatedPreview: true, auth: null, previewToken: token, query: {} });
-  assert.equal(script.body.toString(), write.files[1].content);
+  assert.deepEqual(preview, { studio: 'game', projectId, versionId: 'r2', playUrl: `${appOrigin}/games/preview/${auth.workspaceId}/${auth.userId}/${projectId}/r2` });
+  const twin = gameProjectsFor(cloudDataDir(dataDir, teammate));
+  const twinShelf = createGameShelfClient(env)!;
+  twinShelf.createProject = async () => ({ projectId: 'shelf-teammate', revision: 'r2' });
+  twin.setShelfClient(twinShelf, dataDir);
+  assert.equal((await twin.create({ prompt: 'Other game', genre: null, style: null, setting: null, multiplayer: false, requestId: createRequestId })).game.id, projectId);
+
+  const store = new InMemoryAuthStore();
+  store.seedWorkspace(teammate);
+  store.seedWorkspace(auth);
+  const cookie = async (actor: AuthContext) => `${SESSION_COOKIE_NAME}=${(await createBrowserSession(store, actor)).token}`;
+  const ownerHeaders = { cookie: await cookie(auth) };
+  const peerHeaders = { cookie: await cookie(teammate) };
+  for (const isolated of [true, false]) {
+    const previewOrigin = isolated ? 'https://preview.example.test' : undefined;
+    const config = parseConfig({ NODE_ENV: 'test', APP_PRODUCT: 'opengame', WORKER_ROLE: 'api', APP_PUBLIC_ORIGIN: appOrigin,
+      PREVIEW_PUBLIC_ORIGIN: previewOrigin, AUTH_MODE: 'oidc', OIDC_ISSUER: 'https://idp.example.test', OIDC_CLIENT_ID: 'test', SESSION_SECRET: 's'.repeat(32),
+      DATABASE_URL: 'postgres://localhost/test', REDIS_URL: 'redis://localhost', MODEL_GATEWAY_MODE: 'mock' });
+    const player = new GamePlayService({ sources: [source], projects, draftPolicy: 'owner-only', tokenSecret: 'test-secret', appOrigin, previewOrigin });
+    const options = { auth: { store, config }, projects, shelf, play: player, isAppHost: (req: Request) => new URL(req.url).origin === appOrigin };
+    const http = new Hono();
+    http.route(OWNED_GAME_PREVIEW_PREFIX, ownedGamePreviewRoutes(options));
+    http.route('/motion-api/games', createGamePlayRoutes({ play: player, isIsolatedPreviewRequest: () => isolated }));
+    const anonymous = await http.request(`${playUrl.href}?returnTo=//elsewhere.test`);
+    assert.equal(anonymous.status, 302);
+    assert.equal(anonymous.headers.get('location'), `/auth/login?returnTo=${encodeURIComponent(playUrl.pathname)}`);
+    assert.equal((await http.request(playUrl.href, { headers: { authorization: 'Bearer test' } })).status, 302);
+    assert.equal((await http.request(playUrl.href, { headers: peerHeaders })).status, 404);
+    assert.equal((await http.request(playUrl.href.replace(auth.userId, teammate.userId), { headers: ownerHeaders })).status, 404);
+    assert.equal((await http.request(playUrl.href.replace(appOrigin, 'https://other.example.test'), { headers: ownerHeaders })).status, 404);
+    const page = await http.request(playUrl.href, { headers: ownerHeaders });
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get('cache-control'), 'private, no-store');
+    const markup = await page.text();
+    const sandbox = /<iframe[^>]* sandbox="([^"]+)"/.exec(markup)?.[1];
+    assert.ok(sandbox?.includes('allow-scripts'));
+    assert.equal(sandbox?.includes('allow-same-origin'), isolated);
+    const src = /<iframe[^>]* src="([^"]+)"/.exec(markup)?.[1];
+    assert.ok(src);
+    assert.equal(new URL(src).origin, previewOrigin ?? appOrigin);
+    const entry = await http.request(src);
+    assert.equal(entry.status, 200);
+    assert.equal(await entry.text(), write.files[0].content);
+    const script = await http.request(new URL('game.js', src).href);
+    assert.equal(script.status, 200);
+    assert.equal(await script.text(), write.files[1].content);
+    const dev = new Hono().route(OWNED_GAME_PREVIEW_PREFIX, ownedGamePreviewRoutes({ ...options, auth: { store, config: { ...config, AUTH_MODE: 'dev' } } }));
+    assert.equal((await dev.request(playUrl.href)).status, 401);
+  }
 });

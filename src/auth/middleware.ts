@@ -205,6 +205,16 @@ async function finalizeAuthContext(
   return { ...auth, entry };
 }
 
+/** Resolve a real browser session within the workspace named by an owner-only document link. */
+export async function resolveDocumentSession(deps: AuthMiddlewareDeps, request: Request, workspaceId: string) {
+  const token = parseCookies(request.headers.get('cookie'))[SESSION_COOKIE_NAME];
+  if (!token) return null;
+  const session = await resolveBrowserSession(deps.store, token, {
+    authMode: deps.config.AUTH_MODE, requestedWorkspaceId: workspaceId, cache: deps.cache,
+  });
+  return session ? finalizeAuthContext(deps, session.auth, 'web') : null;
+}
+
 /**
  * Best-effort optional auth resolution for guest-accessible endpoints such as `POST /motion-api/tracking`.
  * Never throws, never returns 401/403, and never auto-provisions dev tenants when no explicit
