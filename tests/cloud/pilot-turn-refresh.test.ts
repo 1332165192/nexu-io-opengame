@@ -3,11 +3,13 @@ import { describe, it } from 'node:test';
 import { InMemoryAuthStore, createAuthRoutes } from '../../src/auth/index.ts';
 import { REFRESH_REUSE_GRACE_SEC } from '../../src/auth/oauth21.ts';
 import {
-  PILOT_TURN_GRANT_TTL_SEC,
+  createPilotTurnTokenIssuer,
   isPilotTurnGrantLive,
   issuePilotTurnTokens,
+  pilotTurnGrantTtlSec,
   refreshPilotTurnTokens,
 } from '../../src/auth/pilot-turn-grants.ts';
+import { DEFAULT_PILOT_TURN_TIMEOUT_MINUTES } from '../../src/infra/config.ts';
 import {
   DEFAULT_PILOT_TURN_TOKEN_TTL_SEC,
   signPilotTurnRefreshToken,
@@ -48,6 +50,21 @@ function ageRotation(store: InMemoryAuthStore, seconds: number): void {
 }
 
 describe('Pilot turn token refresh (OPEND-6188)', () => {
+  it('keeps the tokens of a turn refreshable 30 minutes past the configured turn limit (OPEND-6261)', async () => {
+    const store = new InMemoryAuthStore();
+    const issuer = createPilotTurnTokenIssuer(store, { SESSION_SECRET: SECRET, DEV_PAT: 'unused-dev-pat-0000', AUTH_MODE: 'oidc', PILOT_TURN_TIMEOUT_MINUTES: 120 });
+    await issuer!.issue(CLAIMS);
+    const grant = store.pilotTurnGrants.get(CLAIMS.turnId)!;
+    assert.ok(Math.abs(grant.expiresAt.getTime() - (Date.now() + 150 * 60 * 1000)) < 5_000);
+  });
+
+  it('reads the turn limit from PILOT_TURN_TIMEOUT_MINUTES, 60 minutes by default', () => {
+    const base = { DATABASE_URL: 'postgres://localhost/test', REDIS_URL: 'redis://localhost', AUTH_MODE: 'dev', MODEL_GATEWAY_MODE: 'mock' };
+    assert.equal(parseConfig(base).PILOT_TURN_TIMEOUT_MINUTES, 60);
+    assert.equal(parseConfig({ ...base, PILOT_TURN_TIMEOUT_MINUTES: '45' }).PILOT_TURN_TIMEOUT_MINUTES, 45);
+    assert.throws(() => parseConfig({ ...base, PILOT_TURN_TIMEOUT_MINUTES: '0' }));
+  });
+
   it('issues a 15-minute access token and a refresh token of the first generation', async () => {
     const store = new InMemoryAuthStore();
     const tokens = await issuePilotTurnTokens(store, SECRET, CLAIMS);
@@ -58,7 +75,8 @@ describe('Pilot turn token refresh (OPEND-6188)', () => {
     assert.equal(refresh?.generation, 0);
     const grant = store.pilotTurnGrants.get(CLAIMS.turnId)!;
     assert.notEqual(grant.refreshNonceHash, refresh?.nonce, 'only a hash of the nonce is stored');
-    assert.ok(Math.abs(grant.expiresAt.getTime() - (Date.now() + PILOT_TURN_GRANT_TTL_SEC * 1000)) < 5_000);
+    assert.equal(pilotTurnGrantTtlSec(DEFAULT_PILOT_TURN_TIMEOUT_MINUTES), 90 * 60);
+    assert.ok(Math.abs(grant.expiresAt.getTime() - (Date.now() + 90 * 60 * 1000)) < 5_000);
     assert.equal(await isPilotTurnGrantLive(store, CLAIMS), true);
     assert.equal(await isPilotTurnGrantLive(store, { ...CLAIMS, gameId: 'game-2' }), false);
   });

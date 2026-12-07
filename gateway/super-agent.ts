@@ -158,6 +158,7 @@ import { agentRuntimesFor, deploymentMode, isLocalDirectEnabled, resolvePublicOr
 import { clientDirectory } from './client-directory.ts';
 import { dataDirKey } from '../shared/cloud-data-dir.ts';
 import type { PilotAccess, PilotGrantLease } from './cloud/pilot/authorization.ts';
+import type { AmrPilotGrant } from '../src/auth/amr-pilot-auth.ts';
 import { pilotClient } from './cloud/pilot/client.ts';
 import { CloudTurnError, cloudModelAcceptsImages, listGrantedCloudModels, resolveCloudTurnModel, splitModelValue } from './cloud/pilot/models.ts';
 import { conversationDigest } from './conversation-digest.ts';
@@ -168,6 +169,7 @@ import {
   cancelPilotInput,
   PILOT_STOP_CONFIRM_MS,
   pilotInputRequestId,
+  pilotTurnLimitMs,
   pilotTurnTokenAccess,
   resumePilotTurn,
   runPilotTurn,
@@ -438,6 +440,25 @@ export function addSuperAgentUsage(base: SuperAgentUsage | undefined, delta: Sup
 
 /** After Pilot could not be reached for a turn being picked up, wait this long before trying again. */
 const PILOT_RESUME_RETRY_MS = 15_000;
+/**
+ * A Pilot grant on disk whose request ID the conversation has not recorded yet may belong to a turn that is still
+ * starting in another process; it is revoked as stale only after this long (OPEND-6259).
+ */
+const PILOT_GRANT_ADOPT_GRACE_MS = 2 * 60_000;
+
+/**
+ * A cloud turn's Pilot grant, kept on disk from before the input is sent until the turn ends (OPEND-6259), so a
+ * process that picks the turn up keeps the grant Pilot holds alive instead of issuing one Pilot does not use.
+ * Kept apart from the conversation file, which is sent to the browser.
+ */
+interface StoredPilotGrant {
+  /** The Pilot input request ID of the turn the grant was issued for. */
+  requestId: string;
+  /** The hash of the session token of the person who started the turn. */
+  sessionKey: string;
+  grant: AmrPilotGrant;
+  savedAt: number;
+}
 
 /** A cloud turn whose input Pilot may still be running: it is picked up again instead of being marked failed. */
 function pilotTurnResumable(chat: SuperAgentChat): boolean {
@@ -2376,6 +2397,60 @@ export class SuperAgentConversations {
     await rm(file, { force: true }).catch(() => {});
   }
 
+  private async pilotGrantFile(id: string) {
+    if (!isSuperAgentId(id)) throw new Error('CONVERSATION_NOT_FOUND');
+    return this.store.safePath(`pilot-grants/${id}.json`, this.root);
+  }
+
+  private async readPilotGrant(id: string): Promise<StoredPilotGrant | null> {
+    try {
+      const stored = JSON.parse(await readFile(await this.pilotGrantFile(id), 'utf8')) as Partial<StoredPilotGrant> | null;
+      const grant = stored?.grant;
+      if (
+        typeof stored?.requestId !== 'string' || typeof stored.sessionKey !== 'string' || typeof stored.savedAt !== 'number'
+        || !grant || typeof grant.id !== 'string' || typeof grant.token !== 'string'
+        || typeof grant.actor !== 'string' || typeof grant.workspace !== 'string' || typeof grant.expires !== 'string'
+      ) return null;
+      return stored as StoredPilotGrant;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Removes the conversation's grant file if it still holds this grant; a later turn may have written its own. */
+  private async removePilotGrant(id: string, grantId: string): Promise<void> {
+    if ((await this.readPilotGrant(id))?.grant.id !== grantId) return;
+    await rm(await this.pilotGrantFile(id), { force: true }).catch(() => {});
+  }
+
+  /**
+   * Records a cloud turn's grant before Pilot gets it (OPEND-6259); revoking the returned lease ends the turn's
+   * grant and removes the record. A grant the record held before belongs to a turn this one replaces, so it is
+   * revoked once nothing refers to it.
+   */
+  private async keepPilotGrant(
+    id: string,
+    lease: PilotGrantLease,
+    owner: Pick<StoredPilotGrant, 'requestId' | 'sessionKey'>,
+    access: Pick<PilotAccess, 'discard'>,
+  ): Promise<PilotGrantLease> {
+    const replaced = await this.readPilotGrant(id);
+    const stored: StoredPilotGrant = { ...owner, grant: lease.grant, savedAt: Date.now() };
+    await atomicAssetJson(await this.pilotGrantFile(id), stored);
+    if (replaced && replaced.grant.id !== lease.grant.id) await access.discard(replaced.grant);
+    return this.endsWithPilotGrantFile(id, lease);
+  }
+
+  private endsWithPilotGrantFile(id: string, lease: PilotGrantLease): PilotGrantLease {
+    return {
+      ...lease,
+      revoke: async () => {
+        await lease.revoke();
+        await this.removePilotGrant(id, lease.grant.id);
+      },
+    };
+  }
+
   private async hasLiveExternalLease(id: string): Promise<boolean> {
     try {
       const raw = await readFile(await this.leaseFile(id), 'utf8');
@@ -3703,7 +3778,7 @@ export class SuperAgentConversations {
     void this.persist(active, immediate);
   }
 
-  /** The in-memory record of a running turn. The turn is stopped when `timeoutMs` runs out. */
+  /** The in-memory record of a running turn. The turn is stopped `limitMs` after `startedAt`, at once if that has passed. */
   private newActiveTurn(chat: SuperAgentChat, init: {
     turnOptions?: Pick<SuperAgentTurnInput, 'approvalTimeoutMs' | 'paidGenerationPolicy' | 'failFastOnApproval'>;
     pilotGrant?: PilotGrantLease;
@@ -3713,7 +3788,7 @@ export class SuperAgentConversations {
     runtime: SuperAgentRuntimeContext;
     runtimeId?: string;
     bin?: string;
-    timeoutMs: number;
+    limitMs: number;
   }): ActiveSuperAgentChat {
     let finish = () => {};
     const done = new Promise<void>(resolve => { finish = resolve; });
@@ -3746,8 +3821,11 @@ export class SuperAgentConversations {
       bin: init.bin,
       abortController: new AbortController(),
       timer: setTimeout(
-        () => void this.stop(chat.id, Object.assign(new Error('Agent session timed out. Existing projects and assets remain saved.'), { turnLimitReached: true })),
-        init.timeoutMs,
+        () => void this.stop(chat.id, Object.assign(new Error('Agent session timed out. Existing projects and assets remain saved.'), {
+          turnLimitReached: true,
+          turnLimitMs: init.limitMs,
+        })),
+        Math.max(0, init.startedAt + init.limitMs - Date.now()),
       ),
     };
   }
@@ -3808,6 +3886,15 @@ export class SuperAgentConversations {
         // The cloud runs every turn on Pilot with a model from the cloud model list (OPEND-5964).
         startingPilot?.abort.signal.throwIfAborted();
         pilotGrant = await pilotAccess?.open();
+        if (pilotGrant) {
+          pilotGrant = await this.keepPilotGrant(id, pilotGrant, {
+            requestId: pilotInputRequestId(id, input.requestId),
+            sessionKey: pilotAccess!.sessionKey!,
+          }, pilotAccess!).catch(async error => {
+            await pilotGrant!.revoke();
+            throw error;
+          });
+        }
         if (pilotGrant && startingPilot) {
           const { revoke } = pilotGrant;
           startingPilot.abort.signal.addEventListener('abort', () => void revoke(), { once: true });
@@ -3979,7 +4066,7 @@ export class SuperAgentConversations {
         runtime,
         runtimeId: resolvedRuntimeId,
         bin: resolvedBin,
-        timeoutMs: SUPER_AGENT_TURN_TIMEOUT_MS,
+        limitMs: resolvedRuntimeId === PILOT_RUNTIME_ID ? pilotTurnLimitMs() : SUPER_AGENT_TURN_TIMEOUT_MS,
       });
       this.active.set(id, active);
       if (resolvedRuntimeId !== PILOT_RUNTIME_ID) {
@@ -4015,6 +4102,7 @@ export class SuperAgentConversations {
       chat.error = undefined;
       chat.errorCode = undefined;
       chat.turnLimitReached = undefined;
+      chat.turnLimitMs = undefined;
       chat.lastTurnDiagnostics = undefined;
       chat.approvals = [];
       chat.lastTurnDurationMs = undefined;
@@ -5572,7 +5660,9 @@ export class SuperAgentConversations {
 
   /**
    * Lets go of a Pilot turn without ending it: the conversation stays running on disk with its input recorded,
-   * and a later request picks the turn up again. Used when this process shuts down or cannot reach Pilot.
+   * and a later request or the cloud bridge's scan picks the turn up again. Used when this process shuts down or
+   * cannot reach Pilot. The grant Pilot holds stays valid and on disk for the process that picks the turn up
+   * (OPEND-6259); only its renewal here stops.
    */
   private async detachPilot(active: ActiveSuperAgentChat): Promise<void> {
     const id = active.chat.id;
@@ -5583,7 +5673,7 @@ export class SuperAgentConversations {
     try {
       await this.persist(active, true);
     } finally {
-      await active.pilotGrant?.revoke();
+      active.pilotGrant?.release();
       this.active.delete(id);
       await this.removeLease(id).catch(() => {});
       active.finish();
@@ -5592,7 +5682,8 @@ export class SuperAgentConversations {
 
   /**
    * Picks up a cloud turn that was running when its process went away (OPEND-6093). Called for a request to
-   * that conversation, whose Pilot credential the turn then uses. Does nothing for any other conversation.
+   * that conversation and by the scan of turns whose grant is on disk (OPEND-6259). The turn adopts the grant
+   * Pilot holds; a turn sent before grants were kept on disk gets a new one. Does nothing for any other conversation.
    */
   async resumePilot(id: string, runtime: SuperAgentRuntimeContext): Promise<void> {
     if (deploymentMode() !== 'cloud' || !isSuperAgentId(id)) return;
@@ -5609,20 +5700,53 @@ export class SuperAgentConversations {
   private async pickUpPilotTurn(id: string, runtime: SuperAgentRuntimeContext): Promise<void> {
     this.starting.add(id);
     let pilotGrant: PilotGrantLease | undefined;
+    let signedOut = false;
     try {
       if (await this.hasLiveExternalLease(id)) return;
+      const access = runtime.pilotAccess;
       const chat = await this.readChat(id, false).catch(() => null);
       const record = chat?.remote?.activeInput;
+      let stored = await this.readPilotGrant(id);
+      if (stored && (!chat || !record || !pilotTurnResumable(chat) || stored.requestId !== record.requestId)) {
+        // The grant's turn has ended or was never sent. One saved a moment ago may still be starting elsewhere.
+        if (chat && Date.now() - stored.savedAt < PILOT_GRANT_ADOPT_GRACE_MS) return;
+        await access?.discard(stored.grant);
+        await this.removePilotGrant(id, stored.grant.id);
+        stored = null;
+      }
       if (!chat || !record || !pilotTurnResumable(chat)) return;
-      pilotGrant = await runtime.pilotAccess?.open();
+      if (stored) {
+        // Without a signed-in session here the grant is left for a request or scan that has one.
+        if (!access?.sessionKey) return;
+        try {
+          pilotGrant = this.endsWithPilotGrantFile(id, await access.adopt(stored.grant, stored.sessionKey));
+        } catch (error) {
+          if (!(error instanceof CloudTurnError && error.status === 401)) throw error;
+          // The person signed out or the session changed hands: the grant ends and the turn is shown stopped.
+          await access.discard(stored.grant);
+          await this.removePilotGrant(id, stored.grant.id);
+          signedOut = true;
+          return;
+        }
+      } else {
+        // A turn sent before grants were kept on disk: issue one and keep it from now on.
+        const opened = await access?.open();
+        if (opened) {
+          pilotGrant = await this.keepPilotGrant(id, opened, { requestId: record.requestId, sessionKey: access!.sessionKey! }, access!)
+            .catch(async error => {
+              await opened.revoke();
+              throw error;
+            });
+        }
+      }
       const active = this.newActiveTurn(chat, {
         pilotGrant,
         startedAt: record.startedAt,
         attachedDesignComments: [],
         runtime,
         runtimeId: PILOT_RUNTIME_ID,
-        // The turn keeps its original time limit; one already past it is stopped at once.
-        timeoutMs: Math.max(0, record.startedAt + SUPER_AGENT_TURN_TIMEOUT_MS - Date.now()),
+        // The turn keeps its original start time, so one already past the limit is stopped at once.
+        limitMs: pilotTurnLimitMs(),
       });
       active.pilotRequestId = record.requestId;
       active.turnUserMessageId = [...chat.messages].reverse().find(message => message.role === 'user')?.id;
@@ -5630,11 +5754,32 @@ export class SuperAgentConversations {
       await this.writeLease(id, record.startedAt).catch(() => {});
       void this.followPickedUpPilotTurn(active, runtime);
     } catch (error) {
-      await pilotGrant?.revoke();
+      // The grant stays on disk for the next attempt.
+      pilotGrant?.release();
       this.pilotResumeRetryAt.set(id, Date.now() + PILOT_RESUME_RETRY_MS);
       console.warn('[super-agent] Could not pick up the Pilot turn', { chatId: id, error: (error as Error)?.message });
     } finally {
       this.starting.delete(id);
+      if (signedOut) await this.stopDetachedPilot(id);
+    }
+  }
+
+  /**
+   * Picks up every cloud turn whose Pilot grant is on disk and that no process runs (OPEND-6259), so a turn left
+   * by a restart keeps its grant renewed while nobody has the conversation open. `runtimeFor` gives the turn the
+   * session of the person who started it. The cloud bridge calls this at startup and then periodically.
+   */
+  async resumeDetachedPilotTurns(runtimeFor: (sessionKey: string) => SuperAgentRuntimeContext): Promise<void> {
+    if (deploymentMode() !== 'cloud') return;
+    const names = await readdir(path.join(this.root, 'pilot-grants')).catch(() => [] as string[]);
+    for (const name of names) {
+      const id = name.endsWith('.json') ? name.slice(0, -'.json'.length) : '';
+      if (!isSuperAgentId(id) || this.active.has(id)) continue;
+      const stored = await this.readPilotGrant(id);
+      if (!stored) continue;
+      await this.resumePilot(id, runtimeFor(stored.sessionKey)).catch(error => {
+        console.warn('[super-agent] Could not pick up the Pilot turn', { chatId: id, error: (error as Error)?.message });
+      });
     }
   }
 
@@ -8922,9 +9067,9 @@ export class SuperAgentConversations {
     // Closed failure category so Studio can offer the right recovery (sign in, switch Agent, continue after timeout).
     active.chat.errorCode = error ? errorAttribution?.error_code : undefined;
     // Only the per-turn timer stop (not idle, request or network timeouts) is the hard turn limit.
-    active.chat.turnLimitReached = failure instanceof Error && (failure as Error & { turnLimitReached?: boolean }).turnLimitReached === true
-      ? true
-      : undefined;
+    const turnLimit = failure instanceof Error ? failure as Error & { turnLimitReached?: boolean; turnLimitMs?: number } : undefined;
+    active.chat.turnLimitReached = turnLimit?.turnLimitReached === true ? true : undefined;
+    active.chat.turnLimitMs = turnLimit?.turnLimitReached === true ? turnLimit.turnLimitMs : undefined;
     active.chat.approvals = [];
     active.chat.intent = inferSuperAgentIntent(active.chat);
     this.syncProjectDir(active.chat);

@@ -3171,7 +3171,7 @@ function TurnTimeoutCard({
   onContinue?: () => void;
 }) {
   const { t } = useI18n();
-  const minutes = Math.round(SUPER_AGENT_TURN_TIMEOUT_MS / 60_000);
+  const minutes = Math.round((chat.turnLimitMs ?? SUPER_AGENT_TURN_TIMEOUT_MS) / 60_000);
   const lastUserId = [...chat.messages].reverse().find(message => message.role === 'user')?.id;
   const changedCount = lastUserId ? chat.turnChangedFiles?.[lastUserId]?.length ?? 0 : 0;
   return (
