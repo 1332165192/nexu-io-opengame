@@ -428,7 +428,16 @@
     "Vertical short (motion scene)": "竖屏短片",
     "List (generations view)": "列表",
     "Large (generations view)": "大图",
-    "Pinned (sidebar)": "已置顶"
+    "Pinned (sidebar)": "已置顶",
+    "Generate with a model": "直接用模型生成",
+    "Fast images and edits, up to 16 references": "出图快、能改图，最多 16 张参考图",
+    "High-fidelity images, up to 16 references": "高保真出图，最多 16 张参考图",
+    "Latest Seedream, low-cost 1K/2K images": "最新一代 Seedream，低价 1K/2K 出图",
+    "Ultra-fast, low-cost images and edits": "极速、低价出图和改图",
+    "Up to 1080p video, 4–30s": "最高 1080p 视频，4–30 秒",
+    "Native 1080p video with references": "原生 1080p 视频，支持参考图",
+    "Fast, budget-friendly 720p video": "快速、低价的 720p 视频",
+    "720p/1080p video, 2–15s": "720p/1080p 视频，2–15 秒"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -859,7 +868,16 @@
     "Platformer (game genre)": "プラットフォーマー",
     "List (generations view)": "リスト",
     "Large (generations view)": "大サイズ",
-    "Pinned (sidebar)": "ピン留め"
+    "Pinned (sidebar)": "ピン留め",
+    "Generate with a model": "モデルで直接生成",
+    "Fast images and edits, up to 16 references": "高速な生成と編集、参照画像は最大 16 枚",
+    "High-fidelity images, up to 16 references": "高精細な画像、参照画像は最大 16 枚",
+    "Latest Seedream, low-cost 1K/2K images": "最新 Seedream、低コストで 1K/2K 画像",
+    "Ultra-fast, low-cost images and edits": "超高速・低コストで生成と編集",
+    "Up to 1080p video, 4–30s": "最大 1080p の動画、4〜30 秒",
+    "Native 1080p video with references": "ネイティブ 1080p 動画、参照画像に対応",
+    "Fast, budget-friendly 720p video": "高速・低価格の 720p 動画",
+    "720p/1080p video, 2–15s": "720p/1080p の動画、2〜15 秒"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1290,7 +1308,16 @@
     "Platformer (game genre)": "플랫포머",
     "List (generations view)": "목록",
     "Large (generations view)": "크게",
-    "Pinned (sidebar)": "고정됨"
+    "Pinned (sidebar)": "고정됨",
+    "Generate with a model": "모델로 바로 생성",
+    "Fast images and edits, up to 16 references": "빠른 생성과 편집, 참조 이미지 최대 16장",
+    "High-fidelity images, up to 16 references": "고품질 이미지, 참조 이미지 최대 16장",
+    "Latest Seedream, low-cost 1K/2K images": "최신 Seedream, 저렴한 1K/2K 이미지",
+    "Ultra-fast, low-cost images and edits": "초고속, 저렴한 생성과 편집",
+    "Up to 1080p video, 4–30s": "최대 1080p 영상, 4–30초",
+    "Native 1080p video with references": "네이티브 1080p 영상, 참조 이미지 지원",
+    "Fast, budget-friendly 720p video": "빠르고 저렴한 720p 영상",
+    "720p/1080p video, 2–15s": "720p/1080p 영상, 2–15초"
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -1721,7 +1748,16 @@
     "Platformer (game genre)": "Plattformer",
     "List (generations view)": "Liste",
     "Large (generations view)": "Groß",
-    "Pinned (sidebar)": "Angeheftet"
+    "Pinned (sidebar)": "Angeheftet",
+    "Generate with a model": "Direkt mit einem Modell generieren",
+    "Fast images and edits, up to 16 references": "Schnelle Bilder und Bearbeitung, bis zu 16 Referenzen",
+    "High-fidelity images, up to 16 references": "Bilder in hoher Wiedergabetreue, bis zu 16 Referenzen",
+    "Latest Seedream, low-cost 1K/2K images": "Neuestes Seedream, günstige 1K/2K-Bilder",
+    "Ultra-fast, low-cost images and edits": "Ultraschnelle, günstige Bilder und Bearbeitung",
+    "Up to 1080p video, 4–30s": "Video bis 1080p, 4–30 s",
+    "Native 1080p video with references": "Natives 1080p-Video mit Referenzen",
+    "Fast, budget-friendly 720p video": "Schnelles, günstiges 720p-Video",
+    "720p/1080p video, 2–15s": "720p/1080p-Video, 2–15 s"
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -2152,7 +2188,16 @@
     "Platformer (game genre)": "Plateforme",
     "List (generations view)": "Liste",
     "Large (generations view)": "Grand",
-    "Pinned (sidebar)": "Épinglés"
+    "Pinned (sidebar)": "Épinglés",
+    "Generate with a model": "Générer directement avec un modèle",
+    "Fast images and edits, up to 16 references": "Images et retouches rapides, jusqu’à 16 références",
+    "High-fidelity images, up to 16 references": "Images haute fidélité, jusqu’à 16 références",
+    "Latest Seedream, low-cost 1K/2K images": "Le dernier Seedream, images 1K/2K à petit prix",
+    "Ultra-fast, low-cost images and edits": "Images et retouches ultra-rapides et économiques",
+    "Up to 1080p video, 4–30s": "Vidéo jusqu’à 1080p, 4 à 30 s",
+    "Native 1080p video with references": "Vidéo 1080p native avec références",
+    "Fast, budget-friendly 720p video": "Vidéo 720p rapide et économique",
+    "720p/1080p video, 2–15s": "Vidéo 720p/1080p, 2 à 15 s"
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -2583,7 +2628,16 @@
     "Platformer (game genre)": "Платформер",
     "List (generations view)": "Список",
     "Large (generations view)": "Крупно",
-    "Pinned (sidebar)": "Закреплённые"
+    "Pinned (sidebar)": "Закреплённые",
+    "Generate with a model": "Создать с помощью модели",
+    "Fast images and edits, up to 16 references": "Быстрые изображения и правки, до 16 референсов",
+    "High-fidelity images, up to 16 references": "Изображения высокой точности, до 16 референсов",
+    "Latest Seedream, low-cost 1K/2K images": "Новейший Seedream, недорогие изображения 1K/2K",
+    "Ultra-fast, low-cost images and edits": "Сверхбыстрые и недорогие изображения и правки",
+    "Up to 1080p video, 4–30s": "Видео до 1080p, 4–30 с",
+    "Native 1080p video with references": "Нативное видео 1080p с референсами",
+    "Fast, budget-friendly 720p video": "Быстрое и недорогое видео 720p",
+    "720p/1080p video, 2–15s": "Видео 720p/1080p, 2–15 с"
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -3014,7 +3068,16 @@
     "Platformer (game genre)": "Plataformas",
     "List (generations view)": "Lista",
     "Large (generations view)": "Grande",
-    "Pinned (sidebar)": "Fijados"
+    "Pinned (sidebar)": "Fijados",
+    "Generate with a model": "Genera directamente con un modelo",
+    "Fast images and edits, up to 16 references": "Imágenes y ediciones rápidas, hasta 16 referencias",
+    "High-fidelity images, up to 16 references": "Imágenes de alta fidelidad, hasta 16 referencias",
+    "Latest Seedream, low-cost 1K/2K images": "El Seedream más reciente, imágenes 1K/2K de bajo coste",
+    "Ultra-fast, low-cost images and edits": "Imágenes y ediciones ultrarrápidas y económicas",
+    "Up to 1080p video, 4–30s": "Vídeo de hasta 1080p, 4–30 s",
+    "Native 1080p video with references": "Vídeo 1080p nativo con referencias",
+    "Fast, budget-friendly 720p video": "Vídeo 720p rápido y económico",
+    "720p/1080p video, 2–15s": "Vídeo 720p/1080p, 2–15 s"
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -3445,7 +3508,16 @@
     "Platformer (game genre)": "Plataforma",
     "List (generations view)": "Lista",
     "Large (generations view)": "Grande",
-    "Pinned (sidebar)": "Fixados"
+    "Pinned (sidebar)": "Fixados",
+    "Generate with a model": "Gere direto com um modelo",
+    "Fast images and edits, up to 16 references": "Imagens e edições rápidas, até 16 referências",
+    "High-fidelity images, up to 16 references": "Imagens de alta fidelidade, até 16 referências",
+    "Latest Seedream, low-cost 1K/2K images": "O Seedream mais recente, imagens 1K/2K de baixo custo",
+    "Ultra-fast, low-cost images and edits": "Imagens e edições ultrarrápidas e baratas",
+    "Up to 1080p video, 4–30s": "Vídeo de até 1080p, 4–30 s",
+    "Native 1080p video with references": "Vídeo 1080p nativo com referências",
+    "Fast, budget-friendly 720p video": "Vídeo 720p rápido e barato",
+    "720p/1080p video, 2–15s": "Vídeo 720p/1080p, 2–15 s"
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -3876,7 +3948,16 @@
     "Platformer (game genre)": "Platform",
     "List (generations view)": "Elenco",
     "Large (generations view)": "Grande",
-    "Pinned (sidebar)": "Fissati"
+    "Pinned (sidebar)": "Fissati",
+    "Generate with a model": "Genera direttamente con un modello",
+    "Fast images and edits, up to 16 references": "Immagini e modifiche rapide, fino a 16 riferimenti",
+    "High-fidelity images, up to 16 references": "Immagini ad alta fedeltà, fino a 16 riferimenti",
+    "Latest Seedream, low-cost 1K/2K images": "L’ultimo Seedream, immagini 1K/2K a basso costo",
+    "Ultra-fast, low-cost images and edits": "Immagini e modifiche ultrarapide ed economiche",
+    "Up to 1080p video, 4–30s": "Video fino a 1080p, 4–30 s",
+    "Native 1080p video with references": "Video 1080p nativo con riferimenti",
+    "Fast, budget-friendly 720p video": "Video 720p veloce ed economico",
+    "720p/1080p video, 2–15s": "Video 720p/1080p, 2–15 s"
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -4307,6 +4388,15 @@
     "Platformer (game genre)": "Platform",
     "List (generations view)": "Liste",
     "Large (generations view)": "Büyük",
-    "Pinned (sidebar)": "Sabitlenenler"
+    "Pinned (sidebar)": "Sabitlenenler",
+    "Generate with a model": "Doğrudan bir modelle oluştur",
+    "Fast images and edits, up to 16 references": "Hızlı görsel ve düzenleme, en fazla 16 referans",
+    "High-fidelity images, up to 16 references": "Yüksek doğrulukta görseller, en fazla 16 referans",
+    "Latest Seedream, low-cost 1K/2K images": "En yeni Seedream, düşük maliyetli 1K/2K görseller",
+    "Ultra-fast, low-cost images and edits": "Çok hızlı, düşük maliyetli görsel ve düzenleme",
+    "Up to 1080p video, 4–30s": "1080p’ye kadar video, 4–30 sn",
+    "Native 1080p video with references": "Referanslı yerel 1080p video",
+    "Fast, budget-friendly 720p video": "Hızlı, bütçe dostu 720p video",
+    "720p/1080p video, 2–15s": "720p/1080p video, 2–15 sn"
   }
 }
