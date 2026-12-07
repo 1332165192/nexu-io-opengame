@@ -147,24 +147,45 @@ function extractLeadingSlashJsPaths(source: string): string[] {
   const parsed = parseJsAst(source);
   if (!parsed) return [];
   const found: string[] = [];
-  const visit = (node: Node) => {
+  const visit = (node: Node, isConcatSuffix = false) => {
     if (node.type === 'Literal' && typeof (node as Literal).value === 'string') {
-      const literal = (node as Literal).value as string;
-      if (isRootRelativeStaticPath(literal)) found.push(literal);
-    } else if (node.type === 'TemplateLiteral') {
-      const templatePath = extractTemplateRootRelativePath(node as TemplateLiteral, source);
-      if (templatePath) found.push(templatePath);
+      if (!isConcatSuffix) {
+        const literal = (node as Literal).value as string;
+        if (isRootRelativeStaticPath(literal)) found.push(literal);
+      }
+      return;
+    }
+    if (node.type === 'TemplateLiteral') {
+      if (!isConcatSuffix) {
+        const templatePath = extractTemplateRootRelativePath(node as TemplateLiteral, source);
+        if (templatePath) found.push(templatePath);
+      }
+      // Still inspect expressions inside the template literal in case they hold standalone root paths.
+      for (const expr of (node as TemplateLiteral).expressions) {
+        visit(expr, false);
+      }
+      return;
+    }
+    if (node.type === 'BinaryExpression') {
+      const bin = node as Node & { operator?: string; left?: Node; right?: Node };
+      if (bin.operator === '+') {
+        if (bin.left) visit(bin.left, isConcatSuffix);
+        // The RHS of string concatenation (e.g. `"skins/" + skin + "/assets/" + name`)
+        // is a path suffix rather than a root-relative path start.
+        if (bin.right) visit(bin.right, true);
+        return;
+      }
     }
     for (const value of Object.values(node)) {
       const children = Array.isArray(value) ? value : [value];
       for (const child of children) {
         if (child && typeof child === 'object' && typeof child.type === 'string') {
-          visit(child as Node);
+          visit(child as Node, false);
         }
       }
     }
   };
-  visit(parsed.program);
+  visit(parsed.program, false);
   return found;
 }
 

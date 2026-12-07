@@ -509,6 +509,9 @@ describe('CrazyGames /export end-to-end packaging & SDK v3 checks', () => {
         text: [
           'const p = "/assets/sprite.png";',
           'const ok = "./assets/sprite.png";',
+          'const okSkinConcat = (prefix || "") + "skins/" + skin + "/assets/" + file;',
+          'const okSkinTpl = `skins/${skin}/assets/${file}`;',
+          'const badLeftConcat = "/data/" + id + ".json";',
           'const unlistedFile = "/custom-dir/map.json";',
           'const rootConfig = "/config.json";',
           'const baseDir = "/unlisted-base/";',
@@ -524,6 +527,7 @@ describe('CrazyGames /export end-to-end packaging & SDK v3 checks', () => {
       '/data/levels.json',
       '/assets/${id}.png',
       '/assets/sprite.png',
+      '/data/',
       '/custom-dir/map.json',
       '/config.json',
       '/unlisted-base/',
