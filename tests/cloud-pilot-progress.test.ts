@@ -65,6 +65,20 @@ test('pilot progress: a tool card gets the full result text, and an empty result
   assert.deepEqual(finished[1], { type: 'tool.finished', callId: 'c2', tool: 'screenshot', ok: true });
 });
 
+test('pilot progress: a JSON result reaches the card as data, other text stays text', async () => {
+  const events: AgentRunEvent[] = [];
+  const translator = createPilotEventTranslator(event => { events.push(event); }, 'turn-1');
+  const presented = { artifact: { id: 'art-1', kind: 'web', title: 'Space Run' } };
+  for (const update of [
+    { kind: 'settled', event: assistant('1', '', [{ id: 'c1', name: 'opendesign_present', arguments: { studio: 'game' } }]) },
+    { kind: 'settled', event: settled('2', { type: 'tool', entryId: 2, text: `\n${JSON.stringify(presented)}\n`, callId: 'c1', name: 'opendesign_present', outcome: 'ok' }) },
+    { kind: 'settled', event: settled('3', { type: 'tool', entryId: 3, text: '{not json} yet', callId: 'c2', name: 'bash', outcome: 'ok' }) },
+  ] as StreamUpdate[]) await translator.apply(update);
+  const finished = events.filter(event => event.type === 'tool.finished') as Extract<AgentRunEvent, { type: 'tool.finished' }>[];
+  assert.deepEqual(finished[0].output, presented);
+  assert.equal(finished[1].output, '{not json} yet');
+});
+
 test('tool card output preview: a missing output previews as empty, not as the text "undefined"', () => {
   assert.equal(previewJson(undefined), '');
   assert.equal(previewJson('undefined'), 'undefined');

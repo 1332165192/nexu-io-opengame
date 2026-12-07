@@ -19,6 +19,24 @@ function clip(text: string): string {
   return trimmed.length > TOOL_TEXT_MAX ? `${trimmed.slice(0, TOOL_TEXT_MAX - 1)}…` : trimmed;
 }
 
+/**
+ * A tool card's output from Pilot's result text. A JSON object or array is passed as data, the way local runtimes
+ * pass a tool's JSON result, so cards derived from the result (artifacts, action and tuning cards) read its
+ * fields. Other text is passed as is; an empty result has no output.
+ */
+function toolOutput(text: string): unknown {
+  const trimmed = text.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      // Not JSON after all; show the text.
+    }
+  }
+  return text;
+}
+
 type SettledOf<T extends SettledEvent['type']> = Extract<SettledEvent, { type: T }>;
 
 export type PilotEventTranslator = {
@@ -116,15 +134,16 @@ export function createPilotEventTranslator(
     finishedTools.add(event.callId);
     const args = callArgs.get(event.callId);
     callArgs.delete(event.callId);
-    // Pilot's result text is the tool's full text output; the conversation shows it as the card's Output and
-    // reads it the same way as a local runtime's result.
+    // Pilot's result text is the tool's full output; the conversation shows it as the card's Output and reads
+    // it the same way as a local runtime's result.
+    const output = toolOutput(event.text);
     await sink({
       type: 'tool.finished',
       callId: event.callId,
       tool: event.name,
       ...(args ? { args } : {}),
       ok: event.outcome === 'ok',
-      ...(event.text ? { output: event.text } : {}),
+      ...(output !== undefined ? { output } : {}),
       ...(event.text.trim() ? { summary: clip(event.text) } : {}),
     });
   };
