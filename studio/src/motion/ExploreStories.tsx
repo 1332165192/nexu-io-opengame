@@ -111,7 +111,7 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
           {games?.length === 0 && <p className="om-muted">{t('No games yet')}</p>}
           <ExploreGridPreview sectionLabel="Game templates" className="om-explore-cover-preview" onViewAll={() => onOpenGame(undefined, 'templates')}
             cards={games?.map((game, index) => (
-              <StoryCard key={game.id} title={localizedGameTitle(game, locale)} labels={[t(genreLabels[game.genre])]}
+              <StoryCard key={game.id} title={localizedGameTitle(game, locale)} labels={[t(genreLabels[game.genre], undefined, 'game genre')]}
                 featureLabel={!game.multiplayer && isReadyBuiltInTemplate(game) ? '1-Click Remix' : undefined}
                 poster={coverUrl(game) ?? ''} rank={index < 3 ? index + 1 : undefined} coverCaption tryGame
                 onClick={() => onOpenGame(game.id)} />
@@ -145,7 +145,7 @@ export const ExploreFableGames = memo(function ExploreFableGames({ onOpenGame, o
         onOpenCollection(FABLE_5_2_HUB_ID);
       }}
       cards={fableShowcaseGames.map(game => (
-        <StoryCard key={game.id} title={localizedGameTitle(game, locale)} labels={[t(genreLabels[game.genre])]}
+        <StoryCard key={game.id} title={localizedGameTitle(game, locale)} labels={[t(genreLabels[game.genre], undefined, 'game genre')]}
           poster={coverUrl(game) ?? ''} coverCaption tryGame onClick={() => onOpenGame(game.id)} />
       ))}
     />
