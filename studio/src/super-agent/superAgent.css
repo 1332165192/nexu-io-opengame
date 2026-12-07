@@ -6315,11 +6315,64 @@
   color: var(--motion-strong);
 }
 
+@property --om-sa-glow-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.om-sa-remix-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 2px;
+  border-radius: var(--motion-radius-xl);
+  pointer-events: none;
+  background: var(--motion-accent);
+  -webkit-mask: linear-gradient(var(--motion-overlay-ink) 0 0) content-box, linear-gradient(var(--motion-overlay-ink) 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(var(--motion-overlay-ink) 0 0) content-box, linear-gradient(var(--motion-overlay-ink) 0 0);
+  mask-composite: exclude;
+}
+
+.om-sa-dock-slot:not([data-position='inline']) .om-sa-remix-glow {
+  border-radius: inherit;
+}
+
+.om-sa-dock-frame[data-remix-glow='true'],
+.om-sa-composer[data-remix-glow='true'] {
+  border-color: color-mix(in srgb, var(--motion-accent) 35%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--motion-accent) 32%, transparent),
+    0 0 20px color-mix(in srgb, var(--motion-accent) 26%, transparent);
+}
+
+.om-sa-dock-slot[data-position='inline'] .om-sa-dock-frame[data-remix-glow='true'] {
+  border-radius: var(--motion-radius-xl);
+}
+
 .om-sa-template-sweep {
   display: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .om-sa-remix-glow {
+    background: conic-gradient(
+      from var(--om-sa-glow-angle),
+      color-mix(in srgb, var(--motion-accent) 16%, transparent) 0deg,
+      color-mix(in srgb, var(--motion-accent) 16%, transparent) 210deg,
+      color-mix(in srgb, var(--motion-accent) 55%, transparent) 265deg,
+      var(--motion-accent) 312deg,
+      var(--motion-overlay-ink) 338deg,
+      var(--motion-accent) 354deg,
+      color-mix(in srgb, var(--motion-accent) 16%, transparent) 360deg
+    );
+    animation: om-sa-remix-glow-spin 2.4s linear infinite;
+  }
+
+  @keyframes om-sa-remix-glow-spin {
+    to { --om-sa-glow-angle: 360deg; }
+  }
+
   .om-sa-template-sweep {
     display: block;
     position: absolute;

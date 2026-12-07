@@ -19,7 +19,7 @@ import type { SuperAgentContextTag, SuperAgentResourceAttachment } from '../../.
 import { Popover } from '../components/ui/Popover';
 import { Tooltip } from '../components/ui/Tooltip';
 import { PlayableAdPreview } from './PlayableAdPreview';
-import { useI18n } from '../i18n/I18n';
+import { useI18n, type Translate } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import {
   genreFigures,
@@ -1001,7 +1001,7 @@ export function buildModeContextTags(
   mode: SuperAgentModeSpec,
   options: ModeComposerOptions,
   mediaModels: Model[],
-  t: (text: string) => string,
+  t: Translate,
   locale = 'en',
   extra?: MediaPromptExtra,
 ): SuperAgentContextTag[] {
@@ -1075,7 +1075,7 @@ export function buildModeContextTags(
     });
     if (options.gameTemplate) {
       const tplTitle = options.gameTemplate.i18n?.[locale]?.title || options.gameTemplate.title;
-      tags.push({ kind: 'param', label: `${t('Remix')} · ${tplTitle}` });
+      tags.push({ kind: 'param', label: `${t('Remix', undefined, 'game')} · ${tplTitle}` });
     }
     return tags;
   }

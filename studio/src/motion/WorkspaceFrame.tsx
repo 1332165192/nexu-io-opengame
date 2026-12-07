@@ -64,6 +64,9 @@ import { scheduleIdleRouteWarmup } from '../router/routePrefetch';
 
 export type { WorkspaceSurfaceKey } from './WorkspaceChromeContext';
 
+// The home top bar pulls in the studio scene catalog, so it loads on demand instead of with the entry shell.
+const LazyHomeTopNav = lazyWithChunkReload(() => import('./HomeTopNav').then(m => ({ default: m.HomeTopNav })));
+
 const LazyMagi2LaunchModal = lazyWithChunkReload(() =>
   import('./Magi2LaunchModal').then(m => ({ default: m.Magi2LaunchModal })),
 );
@@ -500,7 +503,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const chooseStudio = (entry: CreativeStudio, kind?: Modality, fromPage = false) => {
     if (entry.surface === 'techniques') navigatePage({ specialty: entry, skill: null, templates: false, ...lastExplore.current });
     else if (entry.surface === 'editor') navigatePage({ motion: true, templates: false, ...lastExplore.current }, false, fromPage ? 'from-page' : undefined);
-    else if (entry.id === 'design' && !kind) navigatePage({ designScene: defaultDesignScene, templates: false, ...lastExplore.current }, false, fromPage ? 'from-page' : undefined);
+    // Design Studio opens Super Agent in its design mode (prompt box on top, templates below), not the design landing.
+    else if (entry.id === 'design' && !kind) navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'design', superAgentDesignModule: defaultDesignScene, settings: null, templates: false }, false, fromPage ? 'from-page' : undefined);
     else if (entry.id === 'cinema' && !kind) navigatePage({ cinemaLanding: true, templates: false, ...lastExplore.current }, false, fromPage ? 'from-page' : undefined);
     else if (!kind && hasStudioHome(entry)) openStudio({ ...studioDestination(entry, page.studio?.studio.id === entry.id ? page.studio.scene.id : null), home: true }, undefined, fromPage);
     else if (kind === 'audio') {
@@ -688,7 +692,15 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   })();
   const isAgentOwnedHeader = navPage.superAgent && !navPage.settings && !navTemplatesPage;
   const isEditorSurface = navEditorActive || (!navSettings && !navTemplatesPage && Boolean(navPage.designScene));
-  const showTopHeader = !hostChrome && (!appSidebarOpen || narrow || (!isAgentOwnedHeader && !isEditorSurface));
+  const showTopHeaderBase = !hostChrome && (!appSidebarOpen || narrow || (!isAgentOwnedHeader && !isEditorSurface));
+  // Home (Explore without a community or medium filter) is landscape: a top bar instead of the left sidebar.
+  // Only studios keep a sidebar: home, community and MCP use the top bar.
+  const homeLandscape = !hostChrome && !narrow && !navTemplatesPage
+    && ((navPage.explore && !navPage.community && !navPage.medium && !navSettings) || navCurrentPage === 'mcp' || (navPage.skills && !navSettings)
+      // The Image page (top-bar "Image") is not a studio either.
+      || (!navSettings && !navPage.designScene && !navPage.specialty && !navPage.cinemaLanding
+        && (navPage.studio?.scene.modality === 'image' || (navPage.studio?.scene.modality === 'video' && location.pathname.startsWith('/create/')))));
+  const showTopHeader = showTopHeaderBase && !homeLandscape;
 
   const appNavProps: AppNavigationProps = {
     currentPage: navCurrentPage,
@@ -745,7 +757,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     <Dialog.Root open={sidebarOpen && narrow && editorActive} onOpenChange={setSidebarOpen}>
     <div ref={applicationRef} className="om-application" data-embedded={presentation.embedded} data-host-chrome={hostChrome} data-navigation-collapsed={navigationCollapsed}>
       <div className="om-app-shell">
-        {!hostChrome && !narrow && (
+        {!hostChrome && !narrow && !homeLandscape && (
           <div
             className="om-app-sidebar-slot"
             data-collapsed={!appSidebarOpen || undefined}
@@ -779,6 +791,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
           </Dialog.Root>
         )}
         <div className="om-app-stage">
+          {homeLandscape && <Suspense fallback={null}><LazyHomeTopNav {...appNavProps} /></Suspense>}
+          {/* Under the top bar too: only the Explore hero replaces the banner (bfBannerVisible already excludes it). */}
           {bfBannerVisible && <BlackFridayTopBanner trackingPage={navTrackingPage} onClose={closeBfBanner} onExpire={expireBfBanner} />}
           <div className="om-app-stage-body">
             {!hostChrome && !showTopHeader && <DesktopWindowControls floating />}
