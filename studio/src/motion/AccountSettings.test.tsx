@@ -5,7 +5,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { AccountSummary } from '../../../shared/provider-directory';
 import { I18nProvider, type Locale } from '../i18n/I18n';
 import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
-import { AccountSettings, fetchAccountSummary } from './AccountSettings';
+import { AccountSettings, fetchAccountSummary, resetAccountSummaryCacheForTest } from './AccountSettings';
+import { openPlansDialogWith } from './upgradeRouting';
 import { clearActiveTemplateAttribution, readActiveTemplateAttribution, rememberActiveTemplateAttribution, setPendingAttribution } from './entitlementAttribution';
 import { GITHUB_REPOSITORY } from './githubRepository';
 import { notifyProvidersChanged } from './useProviderDirectory';
@@ -484,5 +485,126 @@ it('clears remembered template attribution on sign-out and cross-account identit
     expect(readActiveTemplateAttribution()).toBeNull();
   } finally {
     clearActiveTemplateAttribution();
+  }
+});
+
+it('signs out via /auth/logout in cloud mode on /settings/account without calling local settings/account/logout', async () => {
+  setCachedCloudDisklessMode(true);
+  resetAccountSummaryCacheForTest();
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } }),
+  );
+  try {
+    const page = await open({
+      state: 'signed-in',
+      user: { name: 'Ada', email: 'ada@example.test' },
+      plan: 'plus',
+    }, 'en', 'account');
+    hooks.request.mockClear();
+
+    await act(async () => {
+      button(page, 'Sign out')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(fetchSpy).toHaveBeenCalledWith('/auth/logout', expect.objectContaining({
+      method: 'POST',
+      credentials: 'same-origin',
+    }));
+    expect(hooks.request).not.toHaveBeenCalledWith('settings/account/logout', expect.anything(), expect.anything());
+    expect(document.body.textContent).not.toContain('Action not completed');
+    expect(document.body.textContent).not.toContain('Could not sign out');
+    expect(page.textContent).toContain('Sign in now');
+    expect(vi.mocked(notifyProvidersChanged)).toHaveBeenCalled();
+
+    // Failed /auth/logout surfaces the localized sign-out error instead of silently succeeding.
+    resetAccountSummaryCacheForTest();
+    act(() => root?.unmount()); document.body.innerHTML = '';
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'failed' }), { status: 500 }));
+    const retryPage = await open({
+      state: 'signed-in',
+      user: { name: 'Ada', email: 'ada@example.test' },
+      plan: 'plus',
+    }, 'zh-CN', 'account');
+    await act(async () => {
+      button(retryPage, '退出登录')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(document.body.textContent).toContain('无法退出登录');
+    expect(retryPage.textContent).toContain('退出登录');
+  } finally {
+    fetchSpy.mockRestore();
+    resetAccountSummaryCacheForTest();
+    setCachedCloudDisklessMode(null);
+  }
+});
+
+it('opens hosted /auth/upgrade-handoff for Manage subscription and openPlansDialogWith in cloud web mode', async () => {
+  setCachedCloudDisklessMode(true);
+  resetAccountSummaryCacheForTest();
+  const openedTab = { opener: window as Window | null };
+  const openSpy = vi.spyOn(window, 'open').mockReturnValue(openedTab as unknown as Window);
+  try {
+    hooks.account = {
+      authenticated: true,
+      authMode: 'oidc',
+      consoleUrl: 'https://open-design.ai',
+      user: { id: 'u-1', appUserId: 'usr_app_42', email: 'ada@example.test', displayName: 'Ada' },
+      billing: { plan: 'plus', balanceUsd: 12 },
+    };
+    hooks.request.mockImplementation(async () => hooks.account);
+    const container = document.createElement('div'); document.body.append(container); root = createRoot(container);
+    await act(async () => root!.render(
+      <I18nProvider initialLocale="zh-CN">
+        <AccountSettings subscription openProviders={() => {}} />
+      </I18nProvider>,
+    ));
+    hooks.request.mockClear();
+
+    const manage = [...container.querySelectorAll<HTMLButtonElement>('.om-settings-section button.om-button')]
+      .find(item => item.textContent === '管理订阅')!;
+    expect(manage).toBeDefined();
+
+    await act(async () => manage.click());
+
+    expect(hooks.request).not.toHaveBeenCalledWith('settings/account/subscription', expect.anything(), expect.anything());
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    const openedUrl = new URL(String(openSpy.mock.calls[0][0]));
+    expect(openedUrl.pathname).toBe('/auth/upgrade-handoff');
+    expect(openedUrl.searchParams.get('targetPath')).toBe('/dashboard');
+    expect(openedUrl.searchParams.get('billing')).toBe('plan');
+    expect(openedUrl.searchParams.get('requireAuth')).toBe('1');
+    expect(openedUrl.searchParams.get('expectedAppUserId')).toBe('usr_app_42');
+    expect(openedUrl.searchParams.get('od_entry_source')).toBe('settings_subscription');
+    expect(openedTab.opener).toBeNull();
+    expect(document.body.textContent).not.toContain('无法打开浏览器，请重试。');
+
+    // Popup-blocked browser falls back to an inline link instead of an error toast.
+    openSpy.mockReturnValueOnce(null);
+    await act(async () => manage.click());
+    const fallbackLink = container.querySelector<HTMLAnchorElement>('.om-settings-section > a.om-button');
+    expect(fallbackLink).not.toBeNull();
+    expect(new URL(fallbackLink!.href).pathname).toBe('/auth/upgrade-handoff');
+    expect(document.body.textContent).not.toContain('无法打开浏览器，请重试。');
+
+    // openPlansDialogWith also avoids local settings/account/subscription in cloud mode,
+    // and rejects on popup block so callers can fall back cleanly.
+    openSpy.mockClear();
+    openSpy.mockReturnValueOnce(openedTab as unknown as Window);
+    await openPlansDialogWith({ hookId: 'studio_free_gate', entryId: crypto.randomUUID(), studioId: 'assets', modality: 'audio' });
+    expect(hooks.request).not.toHaveBeenCalledWith('settings/account/subscription', expect.anything(), expect.anything());
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(new URL(String(openSpy.mock.calls[0][0])).pathname).toBe('/auth/upgrade-handoff');
+
+    openSpy.mockReturnValueOnce(null);
+    await expect(
+      openPlansDialogWith({ hookId: 'studio_free_gate', entryId: crypto.randomUUID(), studioId: 'assets', modality: 'audio' }),
+    ).rejects.toThrow('Popup blocked');
+  } finally {
+    openSpy.mockRestore();
+    resetAccountSummaryCacheForTest();
+    setCachedCloudDisklessMode(null);
   }
 });

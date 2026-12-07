@@ -4,7 +4,9 @@ import { gatewayRequest } from './gatewayClient';
 import { UPGRADE_PLANS_OPENED_EVENT, getMotionSignedIn, setMotionSignedIn, type UpgradePlansOpenedDetail } from './trackingContext';
 import { notifyProvidersChanged } from './useProviderDirectory';
 import { clearUpgradeIntent, saveUpgradeIntent } from './upgradeIntent';
-import { openExternalUrl } from '../utils/platformHost';
+import { buildCloudSubscriptionUrl } from './accountOffer';
+import { getCachedCloudDisklessMode, resolvePendingCloudDisklessMode } from '../utils/cloudRuntime';
+import { isDesktopApp, openExternalUrl } from '../utils/platformHost';
 import type { AccountSummary } from '../../../shared/provider-directory';
 import type { EntitlementHookId } from '../../../tracking/events.ts';
 import type { MonetizationModality } from '../../../shared/product-identity';
@@ -36,6 +38,17 @@ export function upgradeDestination(): UpgradeDestination {
  * `hookId` becomes `od_entry_source`.
  */
 export async function openPlansDialogWith(attribution: PlansAttribution) {
+  if (getCachedCloudDisklessMode() || await resolvePendingCloudDisklessMode()) {
+    const url = buildCloudSubscriptionUrl(attribution);
+    if (isDesktopApp()) {
+      await openExternalUrl(url);
+      return;
+    }
+    const page = window.open(url, '_blank');
+    if (!page) throw new Error('Popup blocked');
+    page.opener = null;
+    return;
+  }
   const { url, opened } = await gatewayRequest<{ url: string; opened: boolean }>('settings/account/subscription', 'POST', attribution);
   if (opened) return;
   // Through the host (system browser in the desktop app, a new tab otherwise); never navigate the editor itself.

@@ -1,14 +1,18 @@
 import {
+  dispatchCloudSignOutAccountChanged,
   hasDocumentCloudAuthMeta,
   isCloudSignOutDispatch,
   isKnownCloudGuest,
+  resolvePendingCloudDisklessMode,
   setCloudAuthHint,
   useCloudDisklessMode,
   useIsKnownCloudGuest,
 } from '../utils/cloudRuntime';
 import { markOdSilentSignInResolved, resetOdSilentSignInAfterSignIn, startOdSilentSignInIfEligible } from './odSilentSignIn';
+import { suppressOneTapAfterConfirmedLogout } from './googleOneTap';
 import { markAuthenticatedSession } from './authRecoveryStore';
 import { clearPrivateSwrCache, setPrivateSwrIdentity } from './swrCache';
+import { resetMotionTrackingIdentity } from './trackingIdentity';
 import { startAccountLogin } from './accountLogin';
 export { buildLoginUrl } from './accountLogin';
 import { Button } from 'open-design-ui/button';
@@ -30,7 +34,7 @@ import { notifyProvidersChanged } from './useProviderDirectory';
 import { createOfferVisit, reportOfferClick, useOfferImpression, type OfferVisit } from './offerTracking';
 import { AccountOfferBadge } from './AccountOfferBadge';
 import { MultimodalUpgradeButton } from './MultimodalOfferCard';
-import { activeAccountOffer, DEFAULT_CONSOLE_URL, MULTIMODAL_CAPABILITIES } from './accountOffer';
+import { activeAccountOffer, DEFAULT_CONSOLE_URL, MULTIMODAL_CAPABILITIES, setHostedSubscriptionAccount } from './accountOffer';
 import { ModelAvatar, SettingsError, SettingsLoading } from './settingsPrimitives';
 import offerStyles from './GenerationOffer.module.css';
 import { clearActiveTemplateAttribution, consumePendingAttribution, evaluateEntitlementRefresh, readAccountPlan, resolveSettingsAttribution, type EntryAttribution } from './entitlementAttribution';
@@ -314,6 +318,7 @@ function publishHostedAccount(value: CloudAccountSummary | null) {
     resetOdSilentSignInAfterSignIn();
   }
   hostedAccountSummary = value;
+  setHostedSubscriptionAccount(value);
   for (const listener of hostedAccountListeners) listener();
 }
 function subscribeHostedAccount(listener: () => void) {
@@ -405,6 +410,23 @@ export function markHostedAccountSignedOut(): void {
   setMotionSignedIn(false);
   setPrivateSwrIdentity(null);
   publishHostedAccount(DEFAULT_CLOUD_GUEST_ACCOUNT);
+}
+
+/**
+ * Sign out of the hosted cloud session via `/auth/logout` and clear all client-side
+ * session, One Tap / silent sign-in, SWR cache, and tracking identity state.
+ */
+export async function signOutHostedAccount(options?: { skipProviderRefresh?: boolean }): Promise<CloudAccountSummary> {
+  const response = await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
+  if (!response.ok) throw new Error('Could not sign out');
+  suppressOneTapAfterConfirmedLogout();
+  markAuthenticatedSession(false);
+  markHostedAccountSignedOut();
+  clearPrivateSwrCache();
+  resetMotionTrackingIdentity();
+  if (!options?.skipProviderRefresh) notifyProvidersChanged();
+  dispatchCloudSignOutAccountChanged();
+  return DEFAULT_CLOUD_GUEST_ACCOUNT;
 }
 
 /**
@@ -647,6 +669,14 @@ export function useAccountSignIn(area: GuideArea, showToast: ShowToast, provider
     if (!cardAttribution) trackAction(name === 'login' ? 'sign_in' : name === 'logout' ? 'sign_out' : 'cancel_sign_in', true, attribution);
     setBusy(true);
     try {
+      if (name === 'logout' && await resolvePendingCloudDisklessMode()) {
+        try {
+          await signOutHostedAccount({ skipProviderRefresh: inGenerator });
+        } catch {
+          showToast(t('Could not sign out'), 'error');
+        }
+        return;
+      }
       const updated = attribution ? await startAccountLogin(attribution)
         : await gatewayRequest<AccountSummary>('settings/account/' + name, 'POST', {});
       if (!updated) return;

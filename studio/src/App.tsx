@@ -602,6 +602,7 @@ export function StudioApp({ readOnlyPreview = false, readOnlyPreviewReason, reso
     unreachableProject: Boolean(sdkHandle.unreachableProject),
     compositionMissing: Boolean(sdkHandle.compositionMissing && activeCompPath),
     showToast,
+    dismissToast,
     onReloadPreview: reloadPreview,
   });
   if (resolving || waitingForServer || !projectId)

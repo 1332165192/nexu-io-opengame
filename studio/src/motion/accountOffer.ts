@@ -1,3 +1,7 @@
+import { attributedEntryId, buildPlacementId, currentProductId } from '../../../shared/product-identity';
+import { isDesktopApp } from '../utils/platformHost';
+import type { EntryAttribution } from './entitlementAttribution';
+
 /** What the account page promises about multimodal generation, and the optional campaign shown beside it. */
 export const MULTIMODAL_CAPABILITIES = [
   { icon: 'image-line', label: 'Images' },
@@ -60,6 +64,73 @@ export function buildSubscriptionUrl(
     return handoff.href;
   }
   const url = new URL((consoleUrl || DEFAULT_CONSOLE_URL).replace(/\/+$/, '') + '/dashboard');
+  url.search = params.toString();
+  return url.href;
+}
+
+export interface HostedSubscriptionAccount {
+  state?: 'signed-in' | 'signed-out' | 'authorizing' | 'reauth-required' | 'unavailable';
+  authMode?: 'oidc' | 'dev';
+  appUserId?: string | null;
+  consoleUrl?: string | null;
+}
+
+let hostedSubscriptionAccount: HostedSubscriptionAccount | null = null;
+
+export function setHostedSubscriptionAccount(account: HostedSubscriptionAccount | null): void {
+  hostedSubscriptionAccount = account;
+}
+
+export function getHostedSubscriptionAccount(): HostedSubscriptionAccount | null {
+  return hostedSubscriptionAccount;
+}
+
+/**
+ * Builds the hosted Web/Desktop subscription management URL for cloud mode without
+ * calling the local-only `settings/account/subscription` desktop gateway endpoint.
+ * Browser OIDC sessions route through same-origin `/auth/upgrade-handoff` so AMR
+ * binds the target OpenDesign Console session to the signed-in account.
+ */
+export function buildCloudSubscriptionUrl(
+  attribution: Pick<EntryAttribution, 'hookId' | 'entryId' | 'studioId' | 'modality' | 'gameId' | 'templateId'>,
+  account: HostedSubscriptionAccount | null = hostedSubscriptionAccount,
+): string {
+  const params = new URLSearchParams({
+    billing: 'plan',
+    od_origin: currentProductId(),
+    od_entry_source: attribution.hookId,
+    od_entry_id: attributedEntryId(attribution.entryId),
+    od_entry_at: new Date().toISOString(),
+    od_placement_id: buildPlacementId(
+      'gui',
+      'studio',
+      attribution.studioId ?? 'settings',
+      attribution.modality ?? 'all',
+    ),
+    ...(attribution.gameId ? { game_id: attribution.gameId } : {}),
+    ...(attribution.templateId ? { template_id: attribution.templateId } : {}),
+  });
+  const useUpgradeHandoff = !isDesktopApp() && account?.authMode !== 'dev';
+  if (useUpgradeHandoff) {
+    const baseOrigin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : DEFAULT_CONSOLE_URL;
+    const handoff = new URL('/auth/upgrade-handoff', baseOrigin);
+    handoff.searchParams.set('targetPath', '/dashboard');
+    if (account?.state === 'signed-in') {
+      handoff.searchParams.set('requireAuth', '1');
+      if (account.appUserId) {
+        handoff.searchParams.set('expectedAppUserId', account.appUserId);
+      }
+    }
+    for (const [key, value] of params.entries()) {
+      handoff.searchParams.set(key, value);
+    }
+    return handoff.href;
+  }
+  const consoleBase = (account?.consoleUrl || DEFAULT_CONSOLE_URL).replace(/\/+$/, '');
+  const url = new URL(`${consoleBase}/dashboard`);
   url.search = params.toString();
   return url.href;
 }
