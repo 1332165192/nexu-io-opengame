@@ -4739,6 +4739,7 @@ it('stages a built-in template as a reference chip with an editable prompt on Re
     await act(async () => templateCover.click());
     await flush();
     await flush();
+    const prevSweep = container.querySelector('.om-sa-template-sweep');
     const viewerRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-viewer .om-gf-rail button[aria-label="Remix"]')!;
     expect(viewerRemixBtn).toBeTruthy();
     await act(async () => {
@@ -4752,6 +4753,9 @@ it('stages a built-in template as a reference chip with an editable prompt on Re
     expect(container.querySelectorAll('.om-sa-composer-chips .om-sa-game-remix-chip')).toHaveLength(1);
     expect(container.querySelector('.om-sa-composer-chips .om-sa-game-remix-chip')?.textContent).toContain('Lantern Hop');
     expect(getComposerEditor().textContent?.trim()).toBe('Make a game based on Lantern Hop.');
+    const sweeps = container.querySelectorAll('.om-sa-template-sweep');
+    expect(sweeps).toHaveLength(1);
+    expect(sweeps[0]).not.toBe(prevSweep);
   } finally {
     globalThis.fetch = origFetch;
   }

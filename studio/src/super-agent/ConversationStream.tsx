@@ -1001,6 +1001,7 @@ export function ConversationStream({
     setActiveModeId('game');
     updateModeOptions({ gameTemplate: picked });
     setGameExampleDraft(getGameRemixPrompt(picked));
+    setTemplateRevision(value => value + 1);
     requestAnimationFrame(focusModeComposer);
   }, [gameTemplateSeed, focusModeComposer, getGameRemixPrompt, setGameExampleDraft, updateModeOptions]);
 
@@ -2574,6 +2575,9 @@ export function ConversationStream({
           data-approval-pending={hasPendingApproval || undefined}
           data-editing-queued={Boolean(editingQueuedId) || undefined}
         >
+          {(!hasModeLanding || activeMode?.id === 'coding') && templateRevision > 0 && (
+            <span key={templateRevision} className="om-sa-template-sweep" aria-hidden="true" />
+          )}
           {gameHeroOnScreen && modeTopBar}
           {hasPendingApproval && (
             <div className="om-sa-composer-approval-notice" role="status" aria-live="polite">
