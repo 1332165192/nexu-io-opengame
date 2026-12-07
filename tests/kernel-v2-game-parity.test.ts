@@ -1036,7 +1036,7 @@ test('Cloud share contract, external MCP default Kernel v2 (HTTP + stdio rpc), a
   });
   const port = (server.address() as { port: number }).port;
   const url = `http://127.0.0.1:${port}${MCP_HTTP_PATH}`;
-  const { token } = await gateway.tokenStore.create('default-v2-test', 'write', url);
+  const { token } = await gateway.tokenStore.create('default-v2-test', 'admin', url);
 
   const postMcp = async (payload: Record<string, unknown>, sessionId?: string) => {
     const res = await fetch(url, {
