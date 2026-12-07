@@ -27,7 +27,7 @@ function communityTarget() {
 }
 
 /** Studios shown on the home bar, in this order. Other studios are not on the bar this release. */
-const PRIMARY_STUDIOS = ['motion', 'game', 'design'] as const;
+const PRIMARY_STUDIOS = ['game', 'motion', 'design'] as const;
 
 /**
  * The home page's horizontal navigation. Home is the one landscape surface: it trades the left sidebar for a
