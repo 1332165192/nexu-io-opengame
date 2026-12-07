@@ -435,6 +435,8 @@ export function GameLeaderboards({
   const handleSelectTab = (tabId: LeaderboardViewId) => {
     dismissGuide();
     setManualView(tabId);
+    // The columns remount scrolled to the start, so the first chip is the one on screen again.
+    setActiveChip(null);
     if (tabId === 'trend_board') {
       reportLeaderboardChipClick({ id: 'trend_board', data: 'live' });
     } else if (spreadColumns[0]) {
