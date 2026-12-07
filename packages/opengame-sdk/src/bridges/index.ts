@@ -7,8 +7,10 @@ export {
   findFirstExecutableHtmlAnchor,
   hasExecutableBridgeScript,
   injectScriptTagsHtml,
+  maskHtmlRawBodiesAndQuotedAttrs,
   maskNonExecutableHtml,
   safeJson,
   type ExecutableScriptTag,
   type ScriptTagInjection,
+  type StandardSdkModulesOptions,
 } from './common.ts';

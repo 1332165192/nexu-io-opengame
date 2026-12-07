@@ -10,6 +10,7 @@ import { getHyperframeRuntimeScript } from '@hyperframes/core/runtime-script';
 import { currentProductId, type ProductId } from '../shared/product-identity.ts';
 import type { GameRemixSpec, GameRemixState } from '../shared/game-contract.ts';
 import { injectGameRemixStateHtml, normalizePersistedRemixState } from '../shared/game-remix-inject.ts';
+import { injectWebFallbackSdkHtml } from '../shared/game-sdk/web-fallback-script.ts';
 import type { WebPublishOptimizationSummary, WebPublishTargetKind } from '../shared/web-publish.ts';
 import { WorkspaceStore } from '../workspace.ts';
 import { AssetLibrary } from './asset-library.ts';
@@ -206,6 +207,7 @@ type LocalGameMetadata = {
   title?: string;
   description?: string;
   cover?: string;
+  playableAd?: boolean;
   remix?: GameRemixSpec;
   remixState?: GameRemixState;
 };
@@ -224,6 +226,7 @@ async function readLocalGameMetadata(sourcePath: string): Promise<LocalGameMetad
       title: typeof parsed.title === 'string' ? parsed.title : undefined,
       description: typeof parsed.description === 'string' ? parsed.description : undefined,
       cover: typeof parsed.cover === 'string' ? parsed.cover : undefined,
+      ...(parsed.playableAd === true ? { playableAd: true } : {}),
       ...(remix ? { remix } : {}),
       ...(remixState ? { remixState } : {}),
     };
@@ -525,13 +528,25 @@ export async function buildPublishBundle(input: {
   description?: string;
   coverImage?: string;
   bundleMode?: GamePublishBundleMode;
+  /** Inject the default silent Web Fallback SDK (`OpenDesignGameSDK`) into non-playableAd game bundles. Defaults to `false`. */
+  injectWebSdk?: boolean;
+  /** Inject Open Graph / Twitter Card share metadata into game entry HTML. Defaults to `true`. */
+  includeSocialMeta?: boolean;
 }): Promise<PublishBundle> {
   const maxBytes = input.maxBytes ?? MAX_PUBLISH_BYTES;
   const bundleMode = input.bundleMode ?? 'default';
   const product = currentProductId();
+  const includeSocialMeta = bundleMode === 'es2017' ? false : input.includeSocialMeta !== false;
   const gameMeta: LocalGameMetadata = input.kind === 'game' && input.virtualEntryHtml === undefined
     ? await readLocalGameMetadata(input.sourcePath)
     : {};
+  const shouldInjectWebSdk = (
+    bundleMode === 'default'
+    && input.injectWebSdk === true
+    && input.kind === 'game'
+    && input.virtualEntryHtml === undefined
+    && !gameMeta.playableAd
+  );
   const shouldUseCache = input.kind === 'game' && input.virtualEntryHtml === undefined && Boolean(input.sourcePath);
   const statSig = shouldUseCache ? await computeSourceStatSignature(input.sourcePath, input.kind).catch(() => null) : null;
   const cacheKey = shouldUseCache && statSig
@@ -546,6 +561,9 @@ export async function buildPublishBundle(input: {
         input.title ?? '',
         input.description ?? '',
         input.coverImage ?? '',
+        includeSocialMeta,
+        shouldInjectWebSdk,
+        gameMeta.playableAd ?? false,
         gameMeta.remixState ?? null,
         process.env.CWEBP_PATH ?? '',
         process.env.HYPERFRAMES_FFMPEG_PATH ?? '',
@@ -773,30 +791,33 @@ export async function buildPublishBundle(input: {
     }
   }
 
-  if (input.kind === 'game' && bundleMode === 'default') {
-
-    // Open Graph and Twitter Card unfurlers require absolute HTTPS image URLs.
-    // Relative local cover paths have no stable public origin at bundle time, so fall back to the default card image.
-    const resolveCoverOgImage = (): string => {
-      for (const rawCandidate of [gameMeta.cover, input.coverImage]) {
-        const httpsUrl = normalizeSafeOgImage(rawCandidate);
-        if (httpsUrl) return httpsUrl;
-      }
-      return DEFAULT_SOCIAL_IMAGE_URL;
-    };
-
-    const ogImage = resolveCoverOgImage();
+  if (input.kind === 'game' && (includeSocialMeta || shouldInjectWebSdk)) {
     const entryIdx = finalFiles.findIndex(item => item.file === input.entryPath);
     if (entryIdx >= 0) {
       const prevEntry = finalFiles[entryIdx];
-      const nextHtml = injectGameShareMetadata(prevEntry.data.toString('utf8'), {
-        title: gameMeta.title || input.title,
-        fallbackTitle: input.targetId,
-        description: gameMeta.description || input.description,
-        ogImage,
-        product,
-      });
-      const nextEntryBuf = Buffer.from(nextHtml, 'utf8');
+      let nextEntryBuf = prevEntry.data;
+      if (includeSocialMeta) {
+        // Open Graph and Twitter Card unfurlers require absolute HTTPS image URLs.
+        // Relative local cover paths have no stable public origin at bundle time, so fall back to the default card image.
+        const resolveCoverOgImage = (): string => {
+          for (const rawCandidate of [gameMeta.cover, input.coverImage]) {
+            const httpsUrl = normalizeSafeOgImage(rawCandidate);
+            if (httpsUrl) return httpsUrl;
+          }
+          return DEFAULT_SOCIAL_IMAGE_URL;
+        };
+        const nextHtml = injectGameShareMetadata(nextEntryBuf.toString('utf8'), {
+          title: gameMeta.title || input.title,
+          fallbackTitle: input.targetId,
+          description: gameMeta.description || input.description,
+          ogImage: resolveCoverOgImage(),
+          product,
+        });
+        nextEntryBuf = Buffer.from(nextHtml, 'utf8');
+      }
+      if (shouldInjectWebSdk) {
+        nextEntryBuf = injectWebFallbackSdkHtml(nextEntryBuf, { gameId: input.targetId });
+      }
       const delta = nextEntryBuf.length - prevEntry.data.length;
       if (delta !== 0 && totalBytes + delta <= maxBytes) {
         finalFiles = finalFiles.map((item, idx) => (idx === entryIdx ? { file: item.file, data: nextEntryBuf } : item));

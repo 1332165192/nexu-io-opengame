@@ -264,4 +264,54 @@ describe('Playgama publishing', () => {
     );
     expect(seenOverLimit).toEqual(['/motion-api/games/g-over-300/export?target=playgama']);
   });
+
+  it('passes interstitial minIntervalSec into playgama-bridge-config.json and strips external og:image/twitter:image meta tags', async () => {
+    const archive = zipStore([
+      {
+        name: 'index.html',
+        data: [
+          '<!DOCTYPE html><html><head>',
+          '<title>Sky Hop</title>',
+          '<meta property="og:title" content="Sky Hop · OpenGame" />',
+          '<meta property="og:image" content="https://releases.open-design.ai/open-motion/media/default.jpg" />',
+          '<meta name="twitter:image" content="https://releases.open-design.ai/open-motion/media/default.jpg" />',
+          '</head><body><script>window.OpenDesignGameSDK.ads.showInterstitial("round_end");</script></body></html>',
+        ].join('\n'),
+      },
+    ]);
+    const fetchMock: typeof fetch = async input => {
+      const url = String(input);
+      if (url === '/motion-api/games/g-pg-meta/export?target=playgama') {
+        return new Response(archive, { status: 200, headers: { 'content-type': 'application/zip' } });
+      }
+      if (url === '/motion-api/games/g-pg-meta') {
+        return new Response(JSON.stringify({
+          ads: {
+            placements: [
+              { id: 'revive', kind: 'rewarded', label: 'Revive' },
+              { id: 'stage_clear', kind: 'interstitial', label: 'Stage', minIntervalSec: 90 },
+              { id: 'round_end', kind: 'interstitial', label: 'Round', minIntervalSec: 30 },
+            ],
+          },
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('', { status: 404 });
+    };
+
+    const pkg = await buildPlatformPackage('g-pg-meta', 'playgama', 'sky-hop', fetchMock);
+    expect(pkg.checks.some(c => c.tone === 'fail')).toBe(false);
+    const entries = readZipEntries(new Uint8Array(await pkg.blob.arrayBuffer()));
+    const cfg = JSON.parse(entries.get(PLAYGAMA_BRIDGE_CONFIG_FILE)!);
+    expect(cfg.advertisement.minimumDelayBetweenInterstitial).toBe(30);
+    const adapterJs = entries.get('playgama-opengame-bridge.js')!;
+    expect(adapterJs).toContain('"og_pg:g-pg-meta:"');
+    expect(adapterJs).toContain('"__om_pg_pending__:g-pg-meta"');
+    expect(adapterJs).toContain('"stage_clear":90');
+    expect(adapterJs).toContain('"round_end":30');
+    const html = entries.get('index.html')!;
+    expect(html).not.toContain('releases.open-design.ai');
+    expect(html).not.toContain('og:image');
+    expect(html).not.toContain('twitter:image');
+    expect(html).toContain('og:title');
+  });
 });

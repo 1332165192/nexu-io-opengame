@@ -128,6 +128,8 @@ test('AD002 rejects unguarded rewarded calls across OpenDesignGameSDK and legacy
       ['good.js', `
         window.OpenDesignGameSDK.lifecycle.ready();
         window.OpenDesignGameSDK.lifecycle.gameplayStart();
+        window.OpenDesignGameSDK.platform.onAudioChange(() => {});
+        window.OpenDesignGameSDK.platform.onPauseChange(() => {});
         async function good1() {
           const res = await window.OpenDesignGameSDK.ads.showRewarded('revive', { onPause, onResume });
           if (res.rewarded === true) revivePlayer();
@@ -354,6 +356,9 @@ test('lintGameAds resolves local aliases, handles try/catch & nullish AD002 patt
       ['client.js', `
         const ads = window.OpenDesignGameSDK?.ads;
         const lifecycle = window.OpenDesignGameSDK?.lifecycle;
+        const platform = window.OpenDesignGameSDK?.platform;
+        platform?.onAudioChange?.(() => {});
+        platform?.onPauseChange?.(() => {});
         lifecycle?.ready();
         lifecycle?.gameplayStart();
         async function requestRevive() {
@@ -728,4 +733,146 @@ test('AD002 accepts Boolean() wrappers and promise/await aliases while rejecting
   });
   const unguardedFindings = unguarded.diagnostics.filter((d) => d.code === 'AD002');
   assert.equal(unguardedFindings.length, 3, JSON.stringify(unguarded.diagnostics));
+});
+
+test('SDK001 warns on bare localStorage in regular games while allowing OpenDesignGameSDK.storage fallback patterns and playableAd', async () => {
+  const bare = lintGameAds({
+    moduleSources: new Map([
+      ['client.js', `
+        const saved = localStorage.getItem('best');
+        window.localStorage.setItem('best', String(Number(saved || 0) + 1));
+      `],
+      ['shop.js', `
+        const ls = globalThis.localStorage;
+        ls.removeItem('cart');
+      `],
+      ['reset.js', `
+        const { clear } = window.localStorage;
+        clear();
+      `],
+    ]),
+  });
+  assert.equal(bare.passed, true, 'SDK001 must remain a non-blocking warning');
+  const sdk001 = bare.diagnostics.filter((d) => d.code === 'SDK001');
+  assert.equal(sdk001.length, 3);
+  assert.ok(sdk001.every((d) => d.severity === 'warning'));
+  assert.deepEqual(sdk001.map((d) => d.path).sort(), ['client.js', 'reset.js', 'shop.js']);
+
+  // Canonical game-sdk.md fallback pattern via zero-arg getSdk() helper must NOT false-positive.
+  const canonicalFallback = lintGameAds({
+    moduleSources: new Map([
+      ['save.js', `
+        const getSdk = () => window.OpenDesignGameSDK;
+        export async function loadSave(key, fallback) {
+          const storage = getSdk()?.storage;
+          if (storage?.getJson) return storage.getJson(key, fallback);
+          try {
+            const raw = window.localStorage?.getItem(key);
+            return raw ? JSON.parse(raw) : fallback;
+          } catch (_) {
+            return fallback;
+          }
+        }
+        export async function writeSave(key, value) {
+          const storage = getSdk()?.storage;
+          if (storage?.setJson) return storage.setJson(key, value);
+          try {
+            window.localStorage?.setItem(key, JSON.stringify(value));
+          } catch (_) {}
+        }
+      `],
+      ['destructured.js', `
+        const { storage } = window.OpenGameSDK ?? {};
+        export async function readKey(k) {
+          if (storage?.get) return storage.get(k);
+          return localStorage.getItem(k);
+        }
+      `],
+    ]),
+  });
+  assert.equal(canonicalFallback.diagnostics.filter((d) => d.code === 'SDK001').length, 0);
+
+  // Dead SDK reference without .storage does NOT suppress SDK001.
+  const deadRef = lintGameAds({
+    moduleSources: new Map([
+      ['client.js', `
+        const sdk = window.OpenDesignGameSDK;
+        sdk?.lifecycle?.ready?.();
+        localStorage.setItem('best', '10');
+      `],
+    ]),
+  });
+  assert.equal(deadRef.diagnostics.filter((d) => d.code === 'SDK001').length, 1);
+
+  // playableAd manifests skip SDK001 (playable-ad compliance handles storage separately).
+  const playable = lintGameAds({
+    manifest: { playableAd: true },
+    moduleSources: new Map([['client.js', `localStorage.getItem('x');`]]),
+  });
+  assert.equal(playable.diagnostics.filter((d) => d.code === 'SDK001').length, 0);
+
+  // Starter arcade-2d/client.js emits zero lint diagnostics.
+  const starterSource = await readFile(
+    path.resolve(import.meta.dirname, '..', 'templates', 'game-kits', 'arcade-2d', 'client.js'),
+    'utf8',
+  );
+  const starterAudit = lintGameAds({
+    moduleSources: new Map([['client.js', starterSource]]),
+  });
+  assert.equal(starterAudit.passed, true);
+  assert.deepEqual(starterAudit.diagnostics, []);
+});
+
+test('SDK002 warns when OpenDesignGameSDK.ads is called without platform audio/pause listeners', () => {
+  const missingHooks = lintGameAds({
+    manifest: TILE_MANIFEST,
+    moduleSources: new Map([
+      ['client.js', `
+        window.OpenDesignGameSDK.lifecycle.ready();
+        window.OpenDesignGameSDK.lifecycle.gameplayStart();
+        async function end() {
+          await window.OpenDesignGameSDK.ads.showInterstitial('level_end');
+        }
+        window.OpenDesignGameSDK.lifecycle.gameplayStop();
+      `],
+    ]),
+  });
+  assert.equal(missingHooks.passed, true, 'SDK002 must remain a non-blocking warning');
+  const sdk002 = missingHooks.diagnostics.filter((d) => d.code === 'SDK002');
+  assert.equal(sdk002.length, 1);
+  assert.equal(sdk002[0].severity, 'warning');
+  assert.match(sdk002[0].fix, /onAudioChange/);
+  assert.match(sdk002[0].fix, /onPauseChange/);
+  assert.match(sdk002[0].fix, /new Audio\(\)/);
+
+  // Subscribing via zero-arg getSdk() helper satisfies SDK002.
+  const viaGetter = lintGameAds({
+    manifest: TILE_MANIFEST,
+    moduleSources: new Map([
+      ['client.js', `
+        const getSdk = () => window.OpenDesignGameSDK;
+        getSdk()?.platform?.onAudioChange?.(() => {});
+        getSdk()?.lifecycle?.ready?.();
+        getSdk()?.lifecycle?.gameplayStart?.();
+        export async function end() {
+          await getSdk()?.ads?.showInterstitial('level_end');
+        }
+        getSdk()?.lifecycle?.gameplayStop?.();
+      `],
+    ]),
+  });
+  assert.equal(viaGetter.diagnostics.filter((d) => d.code === 'SDK002').length, 0);
+
+  // No ad calls -> no SDK002 warning even if placements exist in manifest.
+  const noCalls = lintGameAds({
+    manifest: TILE_MANIFEST,
+    moduleSources: new Map([
+      ['client.js', `
+        window.OpenDesignGameSDK.lifecycle.ready();
+        window.OpenDesignGameSDK.lifecycle.gameplayStart();
+        window.OpenDesignGameSDK.lifecycle.gameplayStop();
+      `],
+    ]),
+  });
+  assert.equal(noCalls.diagnostics.filter((d) => d.code === 'SDK002').length, 0);
 });

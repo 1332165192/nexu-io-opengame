@@ -52,6 +52,13 @@ import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, 
 import { injectGameRemixStateHtml, normalizePersistedRemixState } from './shared/game-remix-inject.ts';
 import { sanitizeExternalMcpOrigin, type ExternalMcpOrigin } from './shared/external-mcp-origin.ts';
 import { isGameCatalogListId, normalizePlaytestActions, normalizePlaytestScripts, PLAYTEST_VALID_ACTION_EXAMPLE } from './shared/game-tools.ts';
+import {
+  formatPlaytestBurstFilename,
+  formatPlaytestBurstLabel,
+  formatPlaytestContactSheetFilename,
+  formatPlaytestEndFilename,
+  formatPlaytestLabeledFilename,
+} from './shared/playtest-screenshots.ts';
 import { isGameTuningFilePath } from './shared/game-tuning.ts';
 import { GameTuningError, gameTuningStoreFor } from './gateway/game-tuning.ts';
 import { lookupCommunityShowcaseDetail } from './shared/community-games.ts';
@@ -3808,6 +3815,7 @@ server.listen(port, '127.0.0.1', () => {
             sourcePath: dir,
             entryPath: 'index.html',
             maxBytes: stagingMaxBytes,
+            includeSocialMeta: format !== 'playgama',
           });
           staged = bundle.files.map(item => ({ path: item.file, data: item.data }));
           // Restore only loose non-auxiliary CommonJS files required by a dual-runtime `main.js`
@@ -3894,6 +3902,12 @@ server.listen(port, '127.0.0.1', () => {
         ctaText: rawOptions.ctaText,
         startLevel: rawOptions.startLevel,
         mode: rawOptions.mode,
+        ...(format === 'playgama'
+          ? {
+            gameId: id,
+            placements: readGameAdsManifest(game)?.placements ?? [],
+          }
+          : {}),
         ...(format === 'openpaas'
           ? {
             rewardedUnitId,
@@ -5006,7 +5020,7 @@ server.listen(port, '127.0.0.1', () => {
           else if(a.type==='screenshot'){
             const label = a.label ?? `shot-${clientScreenshots[clientIndex].length + 1}`;
             const diagRoot = playtestDir ?? await this.ensurePlaytestDiagnosticsDir(id);
-            const filename = `${room}-${clientIndex+1}-${label}-${randomUUID().slice(0,8)}.png`;
+            const filename = formatPlaytestLabeledFilename({ room, clientNumber: clientIndex + 1, label, token: randomUUID() });
             const shotPath = await safeFile(diagRoot, filename, true);
             await mkdir(path.dirname(shotPath), { recursive: true });
             await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -5019,8 +5033,8 @@ server.listen(port, '127.0.0.1', () => {
             const diagRoot = playtestDir ?? await this.ensurePlaytestDiagnosticsDir(id);
             for (let frameIdx = 0; frameIdx < a.count; frameIdx++) {
               if (frameIdx > 0) await new Promise(resolve => setTimeout(resolve, intervalMs));
-              const label = `${baseLabel}_${frameIdx + 1}`;
-              const filename = `${room}-${clientIndex+1}-${label}-${randomUUID().slice(0,8)}.png`;
+              const label = formatPlaytestBurstLabel(baseLabel, frameIdx + 1);
+              const filename = formatPlaytestBurstFilename({ room, clientNumber: clientIndex + 1, baseLabel, frameNumber: frameIdx + 1, token: randomUUID() });
               const shotPath = await safeFile(diagRoot, filename, true);
               await mkdir(path.dirname(shotPath), { recursive: true });
               await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
@@ -5280,7 +5294,7 @@ server.listen(port, '127.0.0.1', () => {
           ? await safeFile(dir, 'trailer/recording-preview.png', true)
           : cover
             ? await safeFile(dir, 'assets/cover.png', true)
-            : await safeFile(playtestDir!, `${room}-${i+1}-${randomUUID()}.png`, true);
+            : await safeFile(playtestDir!, formatPlaytestEndFilename({ room, clientNumber: i + 1, uuid: randomUUID() }), true);
         await mkdir(path.dirname(screenshotPath),{recursive:true});
         const stagedCoverPath = cover && !recording
           ? path.join(path.dirname(screenshotPath), `.cover-capture-${randomUUID()}.png`)
@@ -5373,7 +5387,7 @@ server.listen(port, '127.0.0.1', () => {
         }
         let contactSheet: { path: string; legend: string; grid: { cols: number; rows: number } } | null = null;
         if (!cover && clientScreenshots[i].length >= 2) {
-          const sheetFilename = `${room}-${i+1}-sheet-${randomUUID().slice(0,8)}.png`;
+          const sheetFilename = formatPlaytestContactSheetFilename({ room, clientNumber: i + 1, token: randomUUID() });
           const sheetPath = await safeFile(playtestDir!, sheetFilename, true);
           contactSheet = await buildPlaytestContactSheet(clientScreenshots[i], sheetPath, { viewport });
         }
@@ -5872,7 +5886,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         // while raw `sec-fetch-dest: empty` reads (Code viewer / export / bundler) receive untouched source HTML.
         if (wantsAdsMock) {
           const adsManifest = await service.get(id).then(card => readGameAdsManifest(card), () => null);
-          payload = injectGameAdsMockHtml(payload, adsManifest ? { placements: adsManifest.placements } : {});
+          payload = injectGameAdsMockHtml(payload, adsManifest ? { placements: adsManifest.placements, gameId: id } : { gameId: id });
         }
         if (hasBridge) payload = injectPreviewBridgeHtml(payload, bridgeToken);
         if (wantsAudioBridge) payload = injectGameAudioBridgeHtml(payload);

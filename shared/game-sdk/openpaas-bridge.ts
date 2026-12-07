@@ -156,8 +156,54 @@ ${audioGuard}
   var lastInterstitialAt = Object.create(null);
   var activeBanners = Object.create(null);
   var listeners = new Set();
+  var audioListeners = new Set();
+  var pauseListeners = new Set();
   var globalPauseHandler = null;
   var inFlight = false;
+  var hostHidden = false;
+  var audioInterrupted = false;
+
+  function readPlatformLanguage() {
+    var api = getHostApi();
+    if (api && typeof api.getSystemInfoSync === 'function') {
+      try {
+        var info = api.getSystemInfoSync();
+        if (info && typeof info.language === 'string' && info.language.trim()) {
+          return info.language.trim().slice(0, 2);
+        }
+      } catch (_) {}
+    }
+    try {
+      if (root.navigator && root.navigator.language) {
+        return String(root.navigator.language).slice(0, 2);
+      }
+    } catch (_) {}
+    return 'en';
+  }
+
+  function isPlatformPaused() {
+    return Boolean(hostHidden || audioInterrupted || inFlight);
+  }
+
+  function isPlatformAudioEnabled() {
+    return Boolean(!hostHidden && !audioInterrupted && !inFlight);
+  }
+
+  var lastNotifiedAudio = isPlatformAudioEnabled();
+  var lastNotifiedPaused = isPlatformPaused();
+
+  function syncPlatformState() {
+    var nextAudio = isPlatformAudioEnabled();
+    var nextPaused = isPlatformPaused();
+    if (nextAudio !== lastNotifiedAudio) {
+      lastNotifiedAudio = nextAudio;
+      audioListeners.forEach(function (fn) { try { fn(nextAudio); } catch (_) {} });
+    }
+    if (nextPaused !== lastNotifiedPaused) {
+      lastNotifiedPaused = nextPaused;
+      pauseListeners.forEach(function (fn) { try { fn(nextPaused); } catch (_) {} });
+    }
+  }
 
   function swallowThenable(p) {
     if (p && typeof p.catch === 'function') {
@@ -402,6 +448,8 @@ ${audioGuard}
         var releaseAudio = getAudioCtrl();
         if (releaseAudio) { try { releaseAudio.releaseMute('ads'); } catch (_) {} }
       }
+      inFlight = false;
+      syncPlatformState();
       if (paused) {
         emit('resume', placementId, kind);
         if (callOnResume) { try { callOnResume(); } catch (_) {} }
@@ -409,7 +457,6 @@ ${audioGuard}
           try { capturedGlobal.onResume(); } catch (_) {}
         }
       }
-      inFlight = false;
     }
 
     emit('request', placementId, kind);
@@ -420,6 +467,7 @@ ${audioGuard}
         muted = true;
       } catch (_) {}
     }
+    syncPlatformState();
     emit('pause', placementId, kind);
     paused = true;
     if (capturedGlobal && typeof capturedGlobal.onPause === 'function') {
@@ -811,10 +859,58 @@ ${audioGuard}
     }
   };
 
+  var platformApi = {
+    id: function () { return PROVIDER; },
+    language: readPlatformLanguage,
+    isAudioEnabled: isPlatformAudioEnabled,
+    isPaused: isPlatformPaused,
+    onAudioChange: function (listener) {
+      if (typeof listener !== 'function') return function () {};
+      audioListeners.add(listener);
+      return function () { audioListeners.delete(listener); };
+    },
+    onPauseChange: function (listener) {
+      if (typeof listener !== 'function') return function () {};
+      pauseListeners.add(listener);
+      return function () { pauseListeners.delete(listener); };
+    }
+  };
+
+  function initOpenPaaSSdk() {
+    return Promise.resolve({
+      ok: true,
+      provider: PROVIDER,
+      platformId: PROVIDER,
+      language: readPlatformLanguage(),
+      isAudioEnabled: isPlatformAudioEnabled(),
+      isPaused: isPlatformPaused()
+    });
+  }
+
   ${readExistingSnippet}
+  existing.init = initOpenPaaSSdk;
+  existing.platform = platformApi;
   existing.ads = adsApi;
   ${installGlobalsSnippet}
 ${stdModules}
+  if (existing && typeof existing.onEvent === 'function') {
+    existing.onEvent(function (ev) {
+      if (!ev || ev.module !== 'core') return;
+      if (ev.type === 'hostHide') {
+        hostHidden = true;
+        syncPlatformState();
+      } else if (ev.type === 'hostShow') {
+        hostHidden = false;
+        syncPlatformState();
+      } else if (ev.type === 'audioInterruptBegin') {
+        audioInterrupted = true;
+        syncPlatformState();
+      } else if (ev.type === 'audioInterruptEnd') {
+        audioInterrupted = false;
+        syncPlatformState();
+      }
+    });
+  }
 ${presenterSnippet}
 })();
 `;
