@@ -4,6 +4,9 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
 import { consumePendingAttribution, resolveSettingsAttribution, type EntryAttribution } from './entitlementAttribution';
 import { gatewayRequest } from './gatewayClient';
+import { buildCloudSubscriptionUrl } from './accountOffer';
+import { getCachedCloudDisklessMode, resolvePendingCloudDisklessMode } from '../utils/cloudRuntime';
+import { isDesktopApp, openExternalUrl } from '../utils/platformHost';
 
 // The local service opens the subscription page in the system browser, where sign-in happened, with a fresh entry
 // and a one-time account intent. When no browser could be launched, Studio tries the returned link itself; the
@@ -38,7 +41,26 @@ export function useSubscriptionOpener(onClick: (action: SubscriptionAction, attr
     fallback.current = attribution;
     setSubscriptionUrl(undefined);
     const cancelCheckoutReturn = markCheckoutReturn(attribution);
+    const openHostedUrl = async () => {
+      const url = buildCloudSubscriptionUrl(attribution);
+      if (isDesktopApp()) {
+        await openExternalUrl(url);
+        return;
+      }
+      const page = window.open(url, '_blank');
+      if (page) page.opener = null;
+      else { cancelCheckoutReturn(); setSubscriptionUrl(url); }
+    };
     try {
+      // Open synchronously inside the click gesture when cloud mode is already known so browsers do not block the tab.
+      if (getCachedCloudDisklessMode()) {
+        await openHostedUrl();
+        return;
+      }
+      if (await resolvePendingCloudDisklessMode()) {
+        await openHostedUrl();
+        return;
+      }
       const { url, opened } = await gatewayRequest<{ url: string; opened: boolean }>('settings/account/subscription', 'POST', attribution);
       if (opened) return;
       const page = window.open(url, '_blank');

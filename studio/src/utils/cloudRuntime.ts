@@ -142,6 +142,16 @@ export function getCachedCloudDisklessMode(): boolean {
 }
 
 /**
+ * True while a startup config probe (from `warmCloudDisklessMode()`) is still deciding
+ * cloud-diskless mode. A caller that must keep its first request in the same tick as the
+ * user gesture awaits `resolvePendingCloudDisklessMode()` only when this is true: an
+ * already-known mode never needs the wait.
+ */
+export function isCloudDisklessModeProbePending(): boolean {
+  return cachedCloudMode === null && inflightDetection !== null;
+}
+
+/**
  * Resolve cloud-diskless mode synchronously when known, or await an already
  * in-flight startup config probe (from `warmCloudDisklessMode()`) without
  * initiating an unrequested fetch.

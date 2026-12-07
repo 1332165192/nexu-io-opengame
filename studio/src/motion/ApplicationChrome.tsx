@@ -1,8 +1,5 @@
 import { setObservabilityContext } from '@openmotion/observability/browser';
-import { syncMotionTrackingIdentity, resetMotionTrackingIdentity } from './trackingIdentity';
-import { suppressOneTapAfterConfirmedLogout } from './googleOneTap';
-import { markAuthenticatedSession } from './authRecoveryStore';
-import { clearPrivateSwrCache } from './swrCache';
+import { syncMotionTrackingIdentity } from './trackingIdentity';
 import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
@@ -13,8 +10,7 @@ import { languages, useI18n, type Locale } from '../i18n/I18n';
 import { setStudioTheme, useStudioThemePreference } from '../utils/studioTheme';
 import { exportDesktopDiagnosticBundle, getDesktopBridge, isDesktopApp } from '../utils/platformHost';
 import { useOdSilentSignInPending } from './odSilentSignIn';
-import { markHostedAccountSignedOut, useAccountSummary } from './AccountSettings';
-import { dispatchCloudSignOutAccountChanged } from '../utils/cloudRuntime';
+import { signOutHostedAccount, useAccountSummary } from './AccountSettings';
 import { clickMethod, clickOption, trackStudioClick } from './editorTracking';
 import type { CreativePage } from './exploreTracking';
 import { send } from './reporting';
@@ -98,14 +94,7 @@ export function ApplicationAccountMenu({
   const avatarInitial = avatarSegmenter.segment(userName)[Symbol.iterator]().next().value?.segment;
   async function signOut() {
     try {
-      const response = await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
-      if (!response.ok) throw new Error('Could not sign out');
-      suppressOneTapAfterConfirmedLogout();
-      markAuthenticatedSession(false);
-      markHostedAccountSignedOut();
-      clearPrivateSwrCache();
-      resetMotionTrackingIdentity();
-      dispatchCloudSignOutAccountChanged();
+      await signOutHostedAccount();
     } catch {
       openSettings('account');
     }
