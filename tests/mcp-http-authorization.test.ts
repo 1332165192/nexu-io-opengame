@@ -197,7 +197,15 @@ for (const { kernel, modern } of [
         assert.ok(names.includes(read));
         assert.equal(names.includes(write), scope !== 'read');
         assert.equal(names.includes(admin), scope === 'admin');
-        if (scope === 'read') assert.ok(tools.every(tool => tool.annotations?.readOnlyHint === true));
+        if (scope === 'read') {
+          assert.ok(tools.every(tool => tool.annotations?.readOnlyHint === true));
+          if (!isV2) {
+            for (const catalogTool of ['openmotion_list_templates', 'openmotion_get_template', 'openmotion_list_skills', 'openmotion_get_skill']) {
+              assert.ok(names.includes(catalogTool));
+            }
+            assert.ok(!names.includes('openmotion_media_use'));
+          }
+        }
         for (const [name, args, permitted] of [
           [read, readArgs, true],
           [write, writeArgs, scope !== 'read'],
