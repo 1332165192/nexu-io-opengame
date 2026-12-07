@@ -28,12 +28,14 @@ import {
   formatAspectTag,
   formatDayHeading,
   formatDurationShort,
+  formatJobParameterSpecs,
+  formatJobTime,
   formatResolutionTag,
   modelDisplayLabel,
   resolveLayoutAspect,
 } from './generationLabels';
 
-type FeedDensity = 'compact' | 'comfortable' | 'large';
+type FeedDensity = 'compact' | 'large';
 
 export type StreamItem =
   | { kind: 'job'; key: string; job: GenerationJob; asset?: LibraryAsset; timestamp: number }
@@ -313,7 +315,7 @@ export function MediaGenerationHistory({
 }) {
   const { t, locale } = useI18n();
   const { query, setQuery, sort, setSort, data, stale, loading, error, page, setPage, retry } = browser;
-  const [density, setDensity] = useState<FeedDensity>('comfortable');
+  const [density, setDensity] = useState<FeedDensity>('compact');
   const [searchOpen, setSearchOpen] = useState(false);
   const [previewId, setPreviewId] = useState<string>();
   const [lightboxAssetId, setLightboxAssetId] = useState<string | null>(null);
@@ -687,8 +689,12 @@ export function MediaGenerationHistory({
     }
     const ar = resolveJobAspect(job, assetsById);
     const modelName = modelDisplayLabel(models, job.model.id, job.model.label);
-    const ratioTag = formatAspectTag(undefined, undefined, job.parameters);
-    const metaParts = [modelName || job.model.label, ratioTag].filter(Boolean);
+    const metaParts = [
+      modelName || job.model.label,
+      ...formatJobParameterSpecs(job.parameters),
+      formatJobTime(job.createdAt),
+    ].filter(Boolean);
+    const taskTitle = job.prompt?.trim() || modelName || job.model.label;
     const captureRef = key === firstActiveJobKey;
 
     return (
@@ -705,6 +711,7 @@ export function MediaGenerationHistory({
             job={job}
             variant="overlay"
             active={active}
+            showTaskInfo={modality !== 'video'}
             models={models}
             onCancel={onCancelJob}
             onView={onViewJob}
@@ -716,8 +723,8 @@ export function MediaGenerationHistory({
         </div>
         {modality === 'video' && (
           <div className="om-gen-caption">
-            <Tooltip label={job.prompt || modelName || job.model.label} wrap>
-              <strong>{job.prompt || modelName || job.model.label}</strong>
+            <Tooltip label={taskTitle} wrap>
+              <strong>{taskTitle}</strong>
             </Tooltip>
             <span className="om-muted">{metaParts.join(' · ')}</span>
           </div>
@@ -807,19 +814,18 @@ export function MediaGenerationHistory({
 
             <div className="om-choice-tabs om-gen-view-scale" role="group" aria-label={t('Preview size')}>
               {([
-                ['compact', 'S'],
-                ['comfortable', 'M'],
-                ['large', 'L'],
-              ] as const).map(([value, label]) => (
+                ['compact', 'layout-grid-line', 'List'],
+                ['large', 'image-line', 'Large'],
+              ] as const).map(([value, icon, label]) => (
                 <Button
                   key={value}
                   variant="plain"
                   className="om-nav-item"
                   aria-pressed={density === value}
-                  aria-label={t(value === 'compact' ? 'Compact grid' : value === 'comfortable' ? 'Medium grid' : 'Large preview')}
                   onClick={() => setDensity(value)}
                 >
-                  {label}
+                  <RemixIcon name={icon} size={14} aria-hidden="true" />
+                  <span>{t(label, undefined, 'generations view')}</span>
                 </Button>
               ))}
             </div>

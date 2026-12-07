@@ -6,7 +6,7 @@ import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { Tooltip } from '../components/ui/Tooltip';
 import { WorkingIndicator } from './AssetCreationVisuals';
-import { formatElapsed, modelDisplayLabel } from './generationLabels';
+import { formatElapsed, formatJobParameterSpecs, formatJobTime, modelDisplayLabel } from './generationLabels';
 
 function formatJobError(error: string | undefined, t: (key: string) => string): string | undefined {
   if (!error) return undefined;
@@ -40,6 +40,7 @@ export function AssetGenerationPlaceholder({
   job,
   variant = 'tile',
   active = true,
+  showTaskInfo = false,
   models,
   onCancel,
   onView,
@@ -51,6 +52,7 @@ export function AssetGenerationPlaceholder({
   job: GenerationJob;
   variant?: 'overlay' | 'tile';
   active?: boolean;
+  showTaskInfo?: boolean;
   models?: readonly Model[];
   onCancel: (job: GenerationJob) => void;
   onView: (job: GenerationJob) => void;
@@ -102,6 +104,12 @@ export function AssetGenerationPlaceholder({
 
   const errorText = formatJobError(job.error, t);
   const modelName = modelDisplayLabel(models, job.model.id, job.model.label);
+  const taskTitle = job.prompt?.trim() || modelName || job.model.label;
+  const taskMeta = [
+    modelName || job.model.label,
+    ...formatJobParameterSpecs(job.parameters),
+    formatJobTime(job.createdAt),
+  ].filter(Boolean).join(' · ');
 
   const retrySave = async () => {
     if (!onRetrySave || retrying) return;
@@ -213,6 +221,15 @@ export function AssetGenerationPlaceholder({
             </div>
           )}
         </div>
+
+        {showTaskInfo && (
+          <div className="om-placeholder-meta">
+            <Tooltip label={taskTitle} wrap>
+              <strong className="om-placeholder-prompt">{taskTitle}</strong>
+            </Tooltip>
+            {taskMeta && <span className="om-placeholder-meta-sub">{taskMeta}</span>}
+          </div>
+        )}
 
         {(working || done) && (
           <div className="om-placeholder-progress" role="progressbar" aria-valuemin={0} aria-valuemax={3} aria-valuenow={activeSegment} aria-label={t('Generation progress')}>

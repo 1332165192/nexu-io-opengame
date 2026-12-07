@@ -411,8 +411,8 @@ const SidebarTasksSection = memo(function SidebarTasksSection({
   return (
     <div className="om-app-sidebar-tasks" aria-busy={loading} onPointerEnter={onPointerEnter}>
       {pinned.length > 0 && (
-        <section className="om-sa-chat-group" aria-label={t('Pinned')}>
-          <h2 className="om-sa-chat-group-title">{t('Pinned')}</h2>
+        <section className="om-sa-chat-group" aria-label={t('Pinned', undefined, 'sidebar')}>
+          <h2 className="om-sa-chat-group-title">{t('Pinned', undefined, 'sidebar')}</h2>
           {pinned.map(renderTaskRow)}
         </section>
       )}

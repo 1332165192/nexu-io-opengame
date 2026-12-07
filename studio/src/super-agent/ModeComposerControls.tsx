@@ -309,7 +309,7 @@ export const IMAGE_SCENE_CHOICES: readonly {
 }[] = [
   { id: 'text-to-image', label: 'Text to image', icon: 'image-line', description: 'Generate original posters, hero visuals & artwork' },
   { id: 'image-edit', label: 'Image edit', icon: 'edit-line', description: 'Modify, restyle, or refine an attached reference image' },
-  { id: 'remove-background', label: 'Remove background', icon: 'scissors-line', description: 'Isolate a crisp subject with transparent or clean backdrop' },
+  { id: 'remove-background', label: 'Remove background', icon: 'remove-background-line', description: 'Isolate a crisp subject with transparent or clean backdrop' },
   { id: 'relight', label: 'Relight', icon: 'flashlight-line', description: 'Change lighting mood, direction & atmosphere cleanly' },
   { id: 'image-blend', label: 'Image blend', icon: 'group-line', description: 'Blend subjects, props, and references into one cohesive scene' },
 ];
