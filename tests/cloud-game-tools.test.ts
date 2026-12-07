@@ -263,6 +263,11 @@ describe('cloud game tools', () => {
     assert.equal(ready.status, 'ready');
     const meta = await tools.callGameTool(claims(), { name: 'openmotion_game_update_meta', args: { id: gameId, description: 'Slide the square' }, revision: r3 }) as any;
     assert.equal(meta.description, 'Slide the square');
+    const ads = { placements: [{ id: 'revive', kind: 'rewarded', label: 'Continue' }] };
+    await kernelCall('opendesign_project_write', { action: 'update_meta', params: { ads } }, r3);
+    assert.deepEqual((await games.get(gameId)).ads, ads);
+    await kernelCall('opendesign_project_write', { action: 'update_meta', params: { ads: null } }, r3);
+    assert.equal((await games.get(gameId)).ads, undefined);
 
     await assert.rejects(tools.callGameTool(claims(), { name: 'openmotion_game_publish', args: { id: gameId }, revision: r3 }),
       status(409, 'GAME_VALIDATION_FAILED'));

@@ -1,3 +1,5 @@
+import { readGameAdsManifest } from '../../shared/game-sdk/schema.ts';
+import { injectGameAdsMockHtml } from '../../shared/game-sdk/preview-mock-script.ts';
 import { createHash } from 'node:crypto';
 import { access, lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -391,6 +393,7 @@ export class BuiltinTemplateGameSource implements GamePlayContentSource {
       title: meta.title,
       multiplayer: Boolean(meta.multiplayer),
       playableAd: Boolean(meta.playableAd),
+      ads: readGameAdsManifest(meta) ?? undefined,
     };
   }
 
@@ -906,6 +909,9 @@ export class GamePlayService {
       const wantsViewportGuard =
         hasBridge || Boolean(input.query.omViewportGuard) || Boolean(input.query.isIframeDest);
 
+      if (resolved.entry.kind !== 'share' && (studioEntry || hasBridge || wantsAudioBridge || wantsViewportGuard)) {
+        payload = injectGameAdsMockHtml(payload, { placements: resolved.entry.ads?.placements });
+      }
       const bridgeParentOrigin = input.isolatedPreview ? this.appOrigin : undefined;
       if (hasBridge && bridgeToken) {
         payload = injectPreviewBridgeHtml(payload, bridgeToken, false, bridgeParentOrigin);

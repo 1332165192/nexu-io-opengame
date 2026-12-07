@@ -317,6 +317,8 @@ export const invalidFields = [
   'multiplayer', 'genre', 'style', 'setting', 'orientation', 'playableAd', 'subAction', 'shelfRevision',
   'deletePaths', 'deletePaths[]', 'replaceAll',
   'description', 'controls', 'cover', 'i18n', 'room', 'delayMs', 'waitForReadyMs',
+  'ads', 'ads.placements', 'ads.placements[]', 'ads.placements[].id', 'ads.placements[].kind',
+  'ads.placements[].label', 'ads.placements[].minIntervalSec',
   'actions', 'actions[]', 'actions[].type', 'actions[].key', 'actions[].event', 'actions[].x', 'actions[].y',
   'actions[].selector', 'actions[].button', 'actions[].ms', 'actions[].label', 'actions[].count',
   'actions[].intervalMs', 'actions[].repeat', 'actions[].action',
