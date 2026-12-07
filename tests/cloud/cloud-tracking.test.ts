@@ -1180,4 +1180,95 @@ describe('cloud tracking allowlist (shared PostHog & Tracert strict filtering)',
     assert.equal(trSignIn.properties.source_product, 'opengame');
     assert.equal(trSignIn.properties.source_detail, 'opengame_editor_login');
   });
+
+  it('emits PostHog entrypoint=api with closed web_failed_stage, error_code, cancel_source, is_new_user, and rejects api packets via browser batch', async () => {
+    const sinks = createMockSinks();
+    const tracker = createCloudTracking(
+      '1.6.0',
+      {
+        ...BASE_ENV,
+        APP_PRODUCT: 'opengame',
+        APP_TRACERT_SPM_A: '11',
+      },
+      {
+        posthogFetch: sinks.posthogFetch,
+        tracertFetch: sinks.tracertFetch,
+        serviceEntrypoint: 'api',
+      },
+    );
+
+    const browserDeviceId = 'dev_api_entrypoint_check_1';
+    tracker.trackWebSignInResult({
+      outcome: 'success',
+      hookId: 'silent_sync',
+      deviceId: browserDeviceId,
+      userId: 'amr_user_api_1',
+      isNewUser: true,
+      durationMs: 95,
+    });
+    tracker.trackWebSignInResult({
+      outcome: 'cancelled',
+      hookId: 'silent_sync',
+      cancelSource: 'silent_sync',
+      deviceId: browserDeviceId,
+      durationMs: 30,
+    });
+    tracker.trackWebSignInResult({
+      outcome: 'failure',
+      hookId: 'header_signin',
+      deviceId: browserDeviceId,
+      webFailedStage: 'token_exchange',
+      errorCode: 'credentials_rejected',
+      errorKind: 'oauth_denied',
+      httpStatus: 401,
+      durationMs: 140,
+    });
+
+    assert.equal(
+      tracker.acceptBrowserBatch({
+        events: [
+          { ...makePacket('ui_click', { page_name: 'home', area: 'workspace', element: 'new_creation' }), entrypoint: 'api' },
+          makePacket('account_sign_in_result', {
+            attempt_id: crypto.randomUUID(),
+            outcome: 'success',
+            connector_version: 'web-oidc',
+            resumed: false,
+            duration_ms: 1,
+          }),
+        ],
+      }),
+      0,
+    );
+
+    await tracker.flush({ timeoutMs: 2000 });
+    await tracker.shutdown({ timeoutMs: 1000 });
+
+    assert.equal(sinks.posthogEvents.length, 3);
+    const phSuccess = sinks.posthogEvents.find((ev) => ev.properties.outcome === 'success');
+    const phCancelled = sinks.posthogEvents.find((ev) => ev.properties.outcome === 'cancelled');
+    const phFailure = sinks.posthogEvents.find((ev) => ev.properties.outcome === 'failure');
+    assert.ok(phSuccess && phCancelled && phFailure);
+
+    for (const ev of [phSuccess, phCancelled, phFailure]) {
+      assert.equal(ev.properties.entrypoint, 'api');
+      assert.equal(ev.properties.runtime, 'node');
+      assert.equal(ev.properties.device_id, browserDeviceId);
+      assert.equal(ev.properties.device_id_source, 'browser');
+    }
+
+    assert.equal(phSuccess.properties.source_detail, 'silent_sync');
+    assert.equal(phSuccess.properties.hook_id, 'silent_sync');
+    assert.equal(phSuccess.properties.is_new_user, true);
+    assert.equal(phCancelled.properties.cancel_source, 'silent_sync');
+    assert.equal(phFailure.properties.web_failed_stage, 'token_exchange');
+    assert.equal(phFailure.properties.error_code, 'credentials_rejected');
+    assert.equal(phFailure.properties.error_kind, 'oauth_denied');
+    assert.equal(phFailure.properties.http_status, 401);
+
+    const trFailure = sinks.tracertEvents.find((ev) => ev.properties.outcome === 'failure');
+    assert.ok(trFailure);
+    assert.equal(trFailure.properties.entrypoint, 'api');
+    assert.equal(trFailure.properties.web_failed_stage, 'token_exchange');
+    assert.equal(trFailure.properties.error_code, 'credentials_rejected');
+  });
 });

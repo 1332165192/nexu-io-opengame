@@ -1,3 +1,4 @@
+import type { WebLoginStage } from '../../tracking/tool-fields.ts';
 import {
   createRemoteJWKSet,
   decodeProtectedHeader,
@@ -394,9 +395,11 @@ export class OidcService {
       amrIdentity?: AmrIdentityClient;
       amrPilotAuth?: AmrPilotAuthClient;
       onTransactionVerified?: (meta: { popup: boolean; popupAttemptId?: string; returnTo: string }) => void;
+      onVerifiedStage?: (stage: WebLoginStage) => void;
     },
   ): Promise<{
     membership: MembershipResolution;
+    isNewUser: boolean;
     returnTo: string;
     popup: boolean;
     popupAttemptId?: string;
@@ -444,6 +447,7 @@ export class OidcService {
     const safeReturnTo = assertSafeReturnTo(tx.returnTo);
     input.onTransactionVerified?.({ popup, popupAttemptId, returnTo: safeReturnTo });
 
+    input.onVerifiedStage?.('provider_discovery');
     const doc = await this.discover();
     if (input.iss && input.iss !== doc.issuer) {
       throw new CloudError('UNAUTHORIZED', 'OIDC callback issuer mismatch', { status: 401 });
@@ -458,6 +462,7 @@ export class OidcService {
       form.set('client_secret', this.cfg.clientSecret);
     }
 
+    input.onVerifiedStage?.('token_exchange');
     const tokenRes = await this.fetcher(doc.token_endpoint, {
       method: 'POST',
       headers: {
@@ -472,7 +477,7 @@ export class OidcService {
       throw new CloudError(
         'UNAUTHORIZED',
         `OIDC token exchange failed with HTTP ${tokenRes.status}`,
-        { status: 401 },
+        { status: 401, cause: { upstreamStatus: tokenRes.status } },
       );
     }
 
@@ -483,6 +488,7 @@ export class OidcService {
       });
     }
 
+    input.onVerifiedStage?.('identity_verification');
     let payload: JWTPayload;
     try {
       payload = await this.verifyIdToken(tokenJson.id_token, doc);
@@ -498,6 +504,7 @@ export class OidcService {
     if (!sub) {
       throw new CloudError('UNAUTHORIZED', 'OIDC id_token missing subject claim', { status: 401 });
     }
+    input.onVerifiedStage?.('workspace_access');
     const amrPilotIdentity = await input.amrPilotAuth?.resolveIdentity(sub);
     const email = readStringClaim(payload, this.cfg.claimEmail);
     const displayName =
@@ -507,6 +514,7 @@ export class OidcService {
       ? readStringClaim(payload, this.cfg.claimWorkspace)
       : null;
 
+    const existedBefore = Boolean(await store.findUserByOidcSub(sub));
     const membership = input.amrIdentity
       ? (
           await input.amrIdentity.resolveAndProjectLogin(store, {
@@ -532,7 +540,7 @@ export class OidcService {
         ? payload.motion_session_proof.trim()
         : null;
 
-    return { membership, returnTo: safeReturnTo, popup, popupAttemptId, oneTapVerified, idToken: tokenJson.id_token, motionSessionProof, amrPilotIdentity };
+    return { membership, isNewUser: !existedBefore, returnTo: safeReturnTo, popup, popupAttemptId, oneTapVerified, idToken: tokenJson.id_token, motionSessionProof, amrPilotIdentity };
   }
 
   /**

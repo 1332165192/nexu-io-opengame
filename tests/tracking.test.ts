@@ -12,7 +12,7 @@ import { APP_COMMIT, normalizeAppCommit, resolveAppCommit, resolveFullAppCommit 
 import { buildUnifiedAiGenerationEvent, deliverSessionEventsInChunks, loadSessionTrackingContext } from '../shared/session-trace-common.ts';
 import { omEvents, studioEvents, superAgentFeedbackReasons } from '../tracking/events.ts';
 import { SUPER_AGENT_FEEDBACK_REASONS } from '../shared/super-agent.ts';
-import { assetActions, gameResultStatusIsLifecycle, gameToolFields, superAgentError, superAgentErrorAttribution, superAgentErrorCodes, superAgentErrorSignature, superAgentFailedStages, toolFailureFields, toolInputFields } from '../tracking/tool-fields.ts';
+import { assetActions, gameResultStatusIsLifecycle, gameToolFields, superAgentError, superAgentErrorAttribution, superAgentErrorCodes, superAgentErrorSignature, superAgentFailedStages, toolFailureFields, toolInputFields, webLoginStages } from '../tracking/tool-fields.ts';
 import { closeTracking, createAppTracking, resolvePosthogConfig, resolveTracertConfig, saveTrackingPreference, trackingError } from '../shared/tracking.ts';
 import { Phase1Service } from '../phase1.ts';
 import { cancelExport, renderNext, technicalCheckResult, trackExportTerminal } from '../server.ts';
@@ -1884,3 +1884,48 @@ test('session trace delivery dual-writes $ai_generation to PostHog and Tracert a
   assert.equal(midTr[0].batch[0].properties.$ai_input[0].content.length, 4_096);
   assert(Buffer.byteLength(JSON.stringify(midTr[0].batch[0])) <= TRACERT_EVENT_BYTES);
 }, false)));
+
+test('account_sign_in_result admits api producer with closed web failure and silent_sync cancel attribution while remaining non-studio', () => {
+  assert.deepEqual(omEvents.account_sign_in_result.producers, ['mcp', 'api']);
+  assert.equal(Object.hasOwn(studioEvents, 'account_sign_in_result'), false);
+
+  const sent: PendingEvent[] = [];
+  const apiTracker = createTracker({
+    registry: omEvents,
+    entrypoint: 'api',
+    enabled: true,
+    flushIntervalMs: 0,
+    maxQueue: 16,
+    send: async (events) => {
+      sent.push(...events);
+      return 'accepted';
+    },
+  });
+
+  const base = {
+    attempt_id: crypto.randomUUID(),
+    source_product: 'opengame',
+    source_detail: 'silent_sync',
+    hook_id: 'silent_sync',
+    connector_version: 'web-oidc',
+    resumed: false,
+    duration_ms: 42,
+  } as const;
+
+  assert.equal(apiTracker.track('account_sign_in_result', { ...base, outcome: 'success', is_new_user: true }), 'queued');
+  assert.equal(apiTracker.track('account_sign_in_result', { ...base, outcome: 'cancelled', cancel_source: 'silent_sync' }), 'queued');
+  for (const stage of webLoginStages) {
+    assert.equal(validProperties(omEvents, 'account_sign_in_result', {
+      ...base,
+      outcome: 'failure',
+      web_failed_stage: stage,
+      error_code: 'credentials_rejected',
+      error_kind: 'invalid_state',
+      http_status: 401,
+    }), true, stage);
+  }
+  assert.equal(validProperties(omEvents, 'account_sign_in_result', { ...base, outcome: 'failure', web_failed_stage: 'RAW_STAGE' }), false);
+  assert.equal(validProperties(omEvents, 'account_sign_in_result', { ...base, outcome: 'cancelled', cancel_source: 'other' }), false);
+  assert.equal(validProperties(omEvents, 'account_sign_in_result', { ...base, outcome: 'success', is_new_user: 'yes' }), false);
+  assert.equal(sent.length, 0);
+});
