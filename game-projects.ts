@@ -1159,7 +1159,7 @@ function briefInput(raw: any): GameBrief {
 const REMIX_ASSETS_DIR = 'remix-assets';
 const MAX_REMIX_IMAGE_BYTES = 4 * 1024 * 1024;
 const REMIX_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i;
-const REMIX_AUDIO_DATA_URL_RE = /^data:audio\/(mpeg|mp3|wav|wave|x-wav|ogg|mp4|x-m4a|m4a|aac|webm);base64,([A-Za-z0-9+/=\s]+)$/i;
+const REMIX_AUDIO_DATA_URL_RE = /^data:audio\/(mpeg|mp3|wav|wave|x-wav|ogg|mp4|x-m4a|m4a|webm);base64,([A-Za-z0-9+/=\s]+)$/i;
 const REMIX_SAFE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const REMIX_SAFE_KEY = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const REMIX_SAFE_REL = /^[A-Za-z0-9][A-Za-z0-9_./-]*$/;
@@ -1287,8 +1287,7 @@ function audioExtFromSubtype(subtype: string): string {
     case 'ogg': return 'ogg';
     case 'mp4':
     case 'x-m4a':
-    case 'm4a':
-    case 'aac': return 'm4a';
+    case 'm4a': return 'm4a';
     case 'webm': return 'webm';
     default: return 'mp3';
   }

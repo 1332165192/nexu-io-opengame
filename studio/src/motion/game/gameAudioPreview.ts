@@ -8,11 +8,10 @@ const AUDIO_EXT_MIME: Record<string, string> = {
   wav: 'audio/wav',
   ogg: 'audio/ogg',
   m4a: 'audio/mp4',
-  aac: 'audio/aac',
   webm: 'audio/webm',
 };
 
-const SUPPORTED_AUDIO_MIME_RE = /^audio\/(mpeg|mp3|wav|wave|x-wav|ogg|mp4|x-m4a|m4a|aac|webm)$/i;
+const SUPPORTED_AUDIO_MIME_RE = /^audio\/(mpeg|mp3|wav|wave|x-wav|ogg|mp4|x-m4a|m4a|webm)$/i;
 
 export type ReadAudioError = 'too_large' | 'unsupported' | 'failed';
 

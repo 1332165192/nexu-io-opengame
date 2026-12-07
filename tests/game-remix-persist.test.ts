@@ -609,8 +609,15 @@ test('sound pack and custom BGM persist into remix-assets, prune when cleared, a
     assert.ok(entryHtml.includes(`"bgm":"${bgmRel}"`));
     assert.ok(bundle.files.some(f => f.file === bgmRel), 'uploaded BGM should be included in publish/ZIP bundle');
 
-    // Reject invalid soundId
+    // Reject invalid soundId and ignore raw ADTS audio/aac (must not be materialized as .m4a)
     await assert.rejects(() => service.updateRemixState(created.game.id, { soundId: 'bad-pack' }), /Invalid soundId/);
+    const aacAttempt = await service.updateRemixState(created.game.id, { soundId: 'retro8bit', bgm: 'data:audio/aac;base64,//FQgAAAAA==' });
+    assert.equal(aacAttempt.remixState?.bgm, undefined, 'raw audio/aac must not be mislabeled or persisted as .m4a');
+
+    // Accept new per-template procedural sound pack IDs
+    const themed = await service.updateRemixState(created.game.id, { soundId: 'deepsea', bgm: TINY_MP3_DATA_URL, bgmName: 'my-loop.mp3' });
+    assert.equal(themed.remixState?.soundId, 'deepsea');
+    assert.match(themed.remixState?.bgm ?? '', /^remix-assets\/bgm-[a-f0-9]{12}\.mp3$/);
 
     // Resetting back to original prunes remix-assets/bgm-*.mp3 cleanly
     const reset = await service.updateRemixState(created.game.id, { skinId: 'original', params: {}, soundId: 'original', bgm: null });
