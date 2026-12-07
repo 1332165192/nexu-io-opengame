@@ -8,7 +8,7 @@ import { useCommunityText } from './game/gameCommunityText';
 import { send, slugField } from './reporting';
 import './homeLanding.css';
 
-/** Community news at the end of the home page; each item opens its post. */
+/** Community news on home, beside the 3D assets; each item opens its post on the Community page. */
 export function NewsColumn({ onOpen }: { onOpen: () => void }) {
   const { t, locale } = useI18n();
   const text = useCommunityText(locale);

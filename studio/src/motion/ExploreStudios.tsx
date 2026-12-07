@@ -31,6 +31,9 @@ import { gptImageStory, seedanceStory } from './exploreModelStories';
 import { ExploreSpotlight, featuredSceneIds } from './ExploreSpotlight';
 import { ExploreBlackFridayHero } from './ExploreBlackFridayHero';
 import { NewsColumn } from './HomeNews';
+import { HomeAssets3D } from './HomeAssets3D';
+import { writeWorkspaceHistory } from '../utils/workspaceHistory';
+import { communityTarget } from './HomeTopNav';
 import { MotionTemplateShelf } from './MotionTemplateShelf';
 import { HomeGameShelf } from './HomeGameShelf';
 import { HOME_COMMUNITY_PATH } from './homeRoutes';
@@ -698,9 +701,12 @@ function ExploreStudiosView({ pathname, ...props }: ExploreProps & { pathname: s
     {showBlackFridayHero && !isExploreHome && <ExploreBlackFridayHero active={props.active} onExpire={expireHeroCampaign}
       onMarkCheckoutReturn={props.onMarkHeroCheckoutReturn} />}
     {isExploreHome ? <div className="om-discovery-page om-home-templates" ref={homeTemplatesRoot}>
+      <div className="om-home-row om-home-row-discover">
+        <HomeAssets3D onOpenAgent={() => props.onBuildGameInSuperAgent ? props.onBuildGameInSuperAgent() : openGame()} />
+        <NewsColumn onOpen={() => writeWorkspaceHistory(communityTarget())} />
+      </div>
       <HomeGameShelf onOpenGame={id => openGame(id)} onOpenAll={() => openGame(undefined, 'templates')} />
       <MotionTemplateShelf root={homeTemplatesRoot} active={props.active} maxItems={24} tracking={{ page: 'explore', area: 'explore_feed' }} />
-      <NewsColumn onOpen={() => openGame(undefined, 'templates')} />
     </div> :     <div className="om-discovery-page">
       <header className={showBlackFridayHero || isExploreHome ? 'om-discovery-heading om-discovery-heading-compact' : 'om-discovery-heading'}>
         {!showBlackFridayHero && !isExploreHome && <h1 className="om-explore-title">{t(!community && props.filters.medium ? mediaLabels[props.filters.medium] : 'Explore')}</h1>}
