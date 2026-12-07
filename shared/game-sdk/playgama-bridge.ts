@@ -38,36 +38,95 @@ export interface PlaygamaBridgeConfigOptions {
 export interface PlaygamaBridgeScriptOptions {
   initTimeoutMs?: number;
   showTimeoutMs?: number;
+  /** Optional game identifier used to isolate per-game localStorage fallback & pending journal keys. */
+  gameId?: string;
+  /** Optional explicit storage prefix override (defaults to `og_pg:<safeGameId>:` or `og_pg:`). */
+  storageNamespace?: string;
+  /** Optional declared ad placements (`game.json`, `{ placements }`, or array) used to enforce per-placement interstitial `minIntervalSec` cooldowns. */
+  placements?: unknown;
+}
+
+function extractPlaygamaPlacements(manifestOrGame: unknown): readonly unknown[] | null {
+  if (!manifestOrGame || typeof manifestOrGame !== 'object') return null;
+  if (Array.isArray(manifestOrGame)) return manifestOrGame;
+  const record = manifestOrGame as Record<string, unknown>;
+  const sdk = record.sdk && typeof record.sdk === 'object' && !Array.isArray(record.sdk)
+    ? (record.sdk as Record<string, unknown>)
+    : null;
+  const ads = record.ads && typeof record.ads === 'object' && !Array.isArray(record.ads)
+    ? (record.ads as Record<string, unknown>)
+    : null;
+  const sdkAds = sdk?.ads && typeof sdk.ads === 'object' && !Array.isArray(sdk.ads)
+    ? (sdk.ads as Record<string, unknown>)
+    : null;
+  const placements = Array.isArray(record.placements)
+    ? record.placements
+    : Array.isArray(sdkAds?.placements)
+      ? sdkAds.placements
+      : ads?.placements;
+  return Array.isArray(placements) ? placements : null;
+}
+
+function collectInterstitialMinIntervals(manifestOrGame: unknown): Record<string, number> {
+  const placements = extractPlaygamaPlacements(manifestOrGame);
+  const map: Record<string, number> = Object.create(null);
+  if (!placements) return map;
+  for (const item of placements) {
+    if (!item || typeof item !== 'object') continue;
+    const entry = item as Record<string, unknown>;
+    if (entry.kind !== 'interstitial') continue;
+    const id = typeof entry.id === 'string' ? entry.id.trim() : '';
+    if (!id) continue;
+    if (typeof entry.minIntervalSec !== 'number' || !Number.isFinite(entry.minIntervalSec) || entry.minIntervalSec < 0) {
+      continue;
+    }
+    const rounded = Math.round(entry.minIntervalSec);
+    if (map[id] === undefined || rounded > map[id]) {
+      map[id] = rounded;
+    }
+  }
+  return map;
+}
+
+function resolvePlaygamaStorageKeys(options: PlaygamaBridgeScriptOptions): { localPrefix: string; pendingJournalKey: string } {
+  const customNs = typeof options.storageNamespace === 'string' ? options.storageNamespace.trim() : '';
+  if (customNs) {
+    const localPrefix = customNs.endsWith(':') ? customNs : `${customNs}:`;
+    const journalScope = customNs.replace(/:+$/, '');
+    return {
+      localPrefix,
+      pendingJournalKey: journalScope ? `__om_pg_pending__:${journalScope}` : '__om_pg_pending__',
+    };
+  }
+  if (typeof options.gameId === 'string' && options.gameId.trim().length > 0) {
+    const safe = options.gameId
+      .trim()
+      .replace(/[^a-zA-Z0-9._-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 64);
+    if (safe) {
+      return {
+        localPrefix: `og_pg:${safe}:`,
+        pendingJournalKey: `__om_pg_pending__:${safe}`,
+      };
+    }
+  }
+  return {
+    localPrefix: 'og_pg:',
+    pendingJournalKey: '__om_pg_pending__',
+  };
 }
 
 /**
  * Extracts the minimum declared non-negative `minIntervalSec` across interstitial placements
- * from a `game.json` object, an ads manifest (`{ placements }`), or a placements array.
+ * for Playgama's global `minimumDelayBetweenInterstitial` config floor so shorter placements
+ * are not over-throttled, while `buildPlaygamaOpenGameBridgeScript({ placements })` enforces
+ * each placement's exact `minIntervalSec` and returns `status: 'cooldown'`.
  * Returns `undefined` when no interstitial interval is declared so callers fall back to `60`.
  */
 export function resolvePlaygamaInterstitialDelay(manifestOrGame: unknown): number | undefined {
-  if (!manifestOrGame || typeof manifestOrGame !== 'object') return undefined;
-  let placements: unknown;
-  if (Array.isArray(manifestOrGame)) {
-    placements = manifestOrGame;
-  } else {
-    const record = manifestOrGame as Record<string, unknown>;
-    const sdk = record.sdk && typeof record.sdk === 'object' && !Array.isArray(record.sdk)
-      ? (record.sdk as Record<string, unknown>)
-      : null;
-    const ads = record.ads && typeof record.ads === 'object' && !Array.isArray(record.ads)
-      ? (record.ads as Record<string, unknown>)
-      : null;
-    const sdkAds = sdk?.ads && typeof sdk.ads === 'object' && !Array.isArray(sdk.ads)
-      ? (sdk.ads as Record<string, unknown>)
-      : null;
-    placements = Array.isArray(record.placements)
-      ? record.placements
-      : Array.isArray(sdkAds?.placements)
-        ? sdkAds.placements
-        : ads?.placements;
-  }
-  if (!Array.isArray(placements)) return undefined;
+  const placements = extractPlaygamaPlacements(manifestOrGame);
+  if (!placements) return undefined;
   let minDelay: number | undefined;
   for (const item of placements) {
     if (!item || typeof item !== 'object') continue;
@@ -107,7 +166,7 @@ export function stripPlaygamaExternalSocialMeta(html: string): string {
     const attrSlice = rawTag.replace(/^<meta\b/i, '').replace(/\/?>$/, '');
     let key = '';
     let content = '';
-    const attrRe = /([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"'/]+)))?/g;
+    const attrRe = /([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?/g;
     for (const attr of attrSlice.matchAll(attrRe)) {
       const attrName = (attr[1] ?? '').toLowerCase();
       const attrVal = (attr[2] ?? attr[3] ?? attr[4] ?? '').trim();
@@ -555,10 +614,18 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
     ? Math.round(options.showTimeoutMs)
     : 90000;
 
+  const { localPrefix, pendingJournalKey } = resolvePlaygamaStorageKeys(options);
+  const localPrefixJson = safeJson(localPrefix);
+  const pendingJournalKeyJson = safeJson(pendingJournalKey);
+  const interstitialCooldownsJson = safeJson(collectInterstitialMinIntervals(options.placements));
+
   const standaloneAudioGuardSnippet = buildStandaloneAudioGuardSnippet();
   const readExistingSnippet = buildReadOrInitSdkGlobalSnippet('root', 'existing');
   const installGlobalsSnippet = buildInstallSdkGlobalsSnippet('root', 'existing');
-  const standardModulesSnippet = buildStandardSdkModulesSnippet('playgama', { preserveExisting: true });
+  const standardModulesSnippet = buildStandardSdkModulesSnippet('playgama', {
+    namespace: localPrefix,
+    preserveExisting: true,
+  });
   const primaryNameJson = safeJson(GAME_SDK_CONFIG.globalName);
 
   return `/* @opengame/sdk — Playgama Bridge v2 Adapter (${GAME_SDK_CONFIG.globalName}) */
@@ -570,6 +637,8 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
   var AD_LOG_LIMIT = 100;
   var INIT_TIMEOUT_MS = ${initTimeoutMs};
   var SHOW_TIMEOUT_MS = ${showTimeoutMs};
+  var INTERSTITIAL_COOLDOWNS = ${interstitialCooldownsJson};
+  var lastInterstitialAt = Object.create(null);
   var logBuffer = Array.isArray(root.__PLAYGAMA_AD_LOG__) ? root.__PLAYGAMA_AD_LOG__ : [];
   root.__PLAYGAMA_AD_LOG__ = logBuffer;
 
@@ -984,6 +1053,14 @@ ${standaloneAudioGuardSnippet}
       || ad.rewardedState === 'rewarded';
   }
 
+  function isInterstitialInCooldown(place) {
+    if (!Object.prototype.hasOwnProperty.call(INTERSTITIAL_COOLDOWNS, place)) return false;
+    var minSec = INTERSTITIAL_COOLDOWNS[place];
+    if (!(typeof minSec === 'number' && minSec > 0)) return false;
+    var lastShown = lastInterstitialAt[place];
+    return typeof lastShown === 'number' && (Date.now() - lastShown) < minSec * 1000;
+  }
+
   function runFullscreenAd(kind, placement, hooks) {
     var place = typeof placement === 'string' && placement.trim() ? placement.trim() : kind;
     if (inFlight) {
@@ -1006,12 +1083,26 @@ ${standaloneAudioGuardSnippet}
         code: 'AWAITING_CLOSE'
       });
     }
+    if (kind === 'interstitial' && isInterstitialInCooldown(place)) {
+      emitAdEvent('cooldown', place, kind, { code: 'AD_COOLDOWN', rewarded: false });
+      return Promise.resolve({
+        ok: false,
+        rewarded: false,
+        status: 'cooldown',
+        provider: 'playgama',
+        code: 'AD_COOLDOWN'
+      });
+    }
 
     return ensureInit().then(function (initInfo) {
       if (!initInfo.ok) {
         var initCode = initInfo.code || 'PLAYGAMA_INIT_FAILED';
         emitAdEvent('unavailable', place, kind, { code: initCode, rewarded: false });
         return { ok: false, rewarded: false, status: 'unavailable', provider: 'playgama', code: initCode };
+      }
+      if (kind === 'interstitial' && isInterstitialInCooldown(place)) {
+        emitAdEvent('cooldown', place, kind, { code: 'AD_COOLDOWN', rewarded: false });
+        return { ok: false, rewarded: false, status: 'cooldown', provider: 'playgama', code: 'AD_COOLDOWN' };
       }
       var b = getRawBridge();
       var ad = b && b.advertisement;
@@ -1090,6 +1181,7 @@ ${standaloneAudioGuardSnippet}
             rewarded = true;
           } else if (state === 'closed') {
             if (kind === 'interstitial') {
+              lastInterstitialAt[place] = Date.now();
               emitAdEvent('completed', place, kind, { rewarded: false });
               finish({ ok: true, rewarded: false, status: 'completed', provider: 'playgama' });
             } else if (rewarded) {
@@ -1281,8 +1373,8 @@ ${standaloneAudioGuardSnippet}
   var pendingLocalDeletes = Object.create(null);
   var pendingKeySyncs = Object.create(null);
   var keyEpochs = Object.create(null);
-  var LOCAL_PREFIX = 'og_pg:';
-  var PENDING_JOURNAL_KEY = '__om_pg_pending__';
+  var LOCAL_PREFIX = ${localPrefixJson};
+  var PENDING_JOURNAL_KEY = ${pendingJournalKeyJson};
 
   function loadPendingJournal() {
     try {

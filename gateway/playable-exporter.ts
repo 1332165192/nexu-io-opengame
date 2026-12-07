@@ -245,6 +245,7 @@ export interface ExportCheck {
 
 export interface ChannelExportOptions {
   slug: string;
+  gameId?: string;
   format: GameChannelExportFormat;
   network?: string;
   orientation?: 'portrait' | 'landscape';
@@ -742,7 +743,16 @@ export async function buildChannelExportPackage(
       );
     }
     if (!stageMap.has(PLAYGAMA_ADAPTER_SCRIPT_FILE)) {
-      stageMap.set(PLAYGAMA_ADAPTER_SCRIPT_FILE, Buffer.from(buildPlaygamaOpenGameBridgeScript(), 'utf8'));
+      stageMap.set(
+        PLAYGAMA_ADAPTER_SCRIPT_FILE,
+        Buffer.from(
+          buildPlaygamaOpenGameBridgeScript({
+            gameId: options.gameId || options.slug,
+            placements: options.placements,
+          }),
+          'utf8',
+        ),
+      );
     }
 
     const zipEntries = [...stageMap.entries()]

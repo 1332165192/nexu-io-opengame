@@ -965,6 +965,15 @@ export function buildStandardSdkModulesSnippet(
     // ---- share ----
     var shareApi = {
       get provider() { return HOST; },
+      canShare: function () {
+        if (hostMini && typeof hostMini.shareAppMessage === 'function') return true;
+        var nav = targetHost.navigator;
+        if (nav && typeof nav === 'object') {
+          if (typeof nav.share === 'function') return true;
+          if (nav.clipboard && typeof nav.clipboard.writeText === 'function') return true;
+        }
+        return false;
+      },
       share: function (opts) {
         var o = opts || {};
         if (hostMini && typeof hostMini.shareAppMessage === 'function') {

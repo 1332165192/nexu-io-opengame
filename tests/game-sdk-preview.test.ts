@@ -610,6 +610,16 @@ test('Web Fallback SDK silences ads, wires visibilitychange + AudioGuard, degrad
     assert.equal(sdk.has('share'), true);
     assert.equal(sdk.has('ui'), true);
     assert.equal(sdk.has('engagement'), true);
+    assert.equal(typeof sdk.share.canShare, 'function');
+    assert.equal(sdk.share.canShare(), false);
+    Object.defineProperty(dom.window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => {} },
+    });
+    assert.equal(sdk.share.canShare(), true);
+    Object.defineProperty(dom.window.navigator, 'clipboard', { configurable: true, value: undefined });
+    Object.defineProperty(dom.window.navigator, 'share', { configurable: true, value: async () => {} });
+    assert.equal(sdk.share.canShare(), true);
   } finally {
     dom.window.close();
   }
@@ -652,5 +662,24 @@ test('Web Fallback SDK silences ads, wires visibilitychange + AudioGuard, degrad
     } finally {
       hostDom.window.close();
     }
+  }
+
+  // 4. Studio preview mock exposes share.canShare() matching navigator capabilities.
+  const previewDom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+    url: 'http://127.0.0.1:4100/api/games/share-check/play/index.html',
+    runScripts: 'dangerously',
+  });
+  try {
+    const win = previewDom.window as unknown as Record<string, any>;
+    previewDom.window.eval(extractScriptBody(buildGameAdsMockScript({ gameId: 'share-check' })));
+    assert.equal(typeof win.OpenDesignGameSDK.share.canShare, 'function');
+    assert.equal(win.OpenDesignGameSDK.share.canShare(), false);
+    Object.defineProperty(previewDom.window.navigator, 'share', {
+      configurable: true,
+      value: async () => {},
+    });
+    assert.equal(win.OpenDesignGameSDK.share.canShare(), true);
+  } finally {
+    previewDom.window.close();
   }
 });

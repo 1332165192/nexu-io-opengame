@@ -303,6 +303,11 @@ describe('Playgama publishing', () => {
     const entries = readZipEntries(new Uint8Array(await pkg.blob.arrayBuffer()));
     const cfg = JSON.parse(entries.get(PLAYGAMA_BRIDGE_CONFIG_FILE)!);
     expect(cfg.advertisement.minimumDelayBetweenInterstitial).toBe(30);
+    const adapterJs = entries.get('playgama-opengame-bridge.js')!;
+    expect(adapterJs).toContain('"og_pg:g-pg-meta:"');
+    expect(adapterJs).toContain('"__om_pg_pending__:g-pg-meta"');
+    expect(adapterJs).toContain('"stage_clear":90');
+    expect(adapterJs).toContain('"round_end":30');
     const html = entries.get('index.html')!;
     expect(html).not.toContain('releases.open-design.ai');
     expect(html).not.toContain('og:image');

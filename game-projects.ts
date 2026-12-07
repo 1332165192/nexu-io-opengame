@@ -3886,6 +3886,7 @@ server.listen(port, '127.0.0.1', () => {
         mode: rawOptions.mode,
         ...(format === 'playgama'
           ? {
+            gameId: id,
             placements: readGameAdsManifest(game)?.placements ?? [],
           }
           : {}),

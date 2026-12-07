@@ -1354,7 +1354,7 @@ interface PlaygamaZipMeta {
 function preparePlaygamaZipEntries(
   rawHtml: string,
   extraFiles: ReadonlyMap<string, Uint8Array | string>,
-  metadata?: { placements?: readonly GameAdPlacement[] } | Record<string, unknown>,
+  metadata?: { gameId?: string; placements?: readonly GameAdPlacement[] } | Record<string, unknown>,
 ): { html: string; entries: Array<{ name: string; data: Uint8Array | string }>; meta: PlaygamaZipMeta } {
   const html = injectPlaygamaBridgeHtml(stripPlaygamaExternalSocialMeta(rawHtml));
   const entries: Array<{ name: string; data: Uint8Array | string }> = [{ name: 'index.html', data: html }];
@@ -1397,7 +1397,24 @@ function preparePlaygamaZipEntries(
     });
   }
   if (!hasAdapter) {
-    entries.push({ name: PLAYGAMA_ADAPTER_SCRIPT_FILE, data: buildPlaygamaOpenGameBridgeScript() });
+    const scopeId = metadata && typeof (metadata as { gameId?: unknown }).gameId === 'string'
+      ? (metadata as { gameId: string }).gameId
+      : embeddedGameMeta && typeof (embeddedGameMeta as { id?: unknown }).id === 'string'
+        ? (embeddedGameMeta as { id: string }).id
+        : undefined;
+    entries.push({
+      name: PLAYGAMA_ADAPTER_SCRIPT_FILE,
+      data: buildPlaygamaOpenGameBridgeScript({
+        gameId: scopeId,
+        placements: metadata && (
+          Array.isArray((metadata as { placements?: unknown }).placements)
+          || Boolean((metadata as { ads?: unknown }).ads)
+          || Boolean((metadata as { sdk?: unknown }).sdk)
+        )
+          ? metadata
+          : embeddedGameMeta,
+      }),
+    });
     hasAdapter = true;
   }
 
@@ -1544,7 +1561,10 @@ export function buildPlatformZip(
     files = [{ name: 'index.html', data: split.html }, ...split.scripts];
     splitInfo = { scripts: split.scripts.length, inlineHandlers: split.inlineHandlers };
   } else if (target === 'playgama') {
-    const prepared = preparePlaygamaZipEntries(loaded.html, new Map(), options);
+    const prepared = preparePlaygamaZipEntries(loaded.html, new Map(), {
+      ...options,
+      gameId: slug,
+    });
     html = prepared.html;
     files = prepared.entries;
     playgama = prepared.meta;
@@ -1673,15 +1693,18 @@ export async function buildPlatformPackage(
       }
       splitInfo = { scripts: split.scripts.length, inlineHandlers: split.inlineHandlers };
     } else if (target === 'playgama') {
+      const needsPlaygamaMeta = !directory.files.has(PLAYGAMA_BRIDGE_CONFIG_FILE)
+        || !directory.files.has(PLAYGAMA_ADAPTER_SCRIPT_FILE);
       const placements = options.placements ?? (
-        directory.files.has(PLAYGAMA_BRIDGE_CONFIG_FILE)
-          ? undefined
-          : await loadGameAdsPlacements(gameId, fetchImpl)
+        needsPlaygamaMeta ? await loadGameAdsPlacements(gameId, fetchImpl) : undefined
       );
       const prepared = preparePlaygamaZipEntries(
         html,
         directory.files,
-        placements && placements.length > 0 ? { placements } : undefined,
+        {
+          gameId,
+          ...(placements && placements.length > 0 ? { placements } : {}),
+        },
       );
       html = prepared.html;
       entries = prepared.entries;
@@ -1773,7 +1796,10 @@ export async function buildPlatformPackage(
     const prepared = preparePlaygamaZipEntries(
       loaded.html,
       new Map(),
-      placements.length > 0 ? { placements } : undefined,
+      {
+        gameId,
+        ...(placements.length > 0 ? { placements } : {}),
+      },
     );
     html = prepared.html;
     files = prepared.entries;
