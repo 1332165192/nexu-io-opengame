@@ -66,6 +66,13 @@ function sha256Hex(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
+function matchesBearer(header: string | undefined, credential: string | undefined): boolean {
+  if (!header || !credential) return false;
+  const received = Buffer.from(header);
+  const expected = Buffer.from(`Bearer ${credential}`);
+  return received.length === expected.length && timingSafeEqual(received, expected);
+}
+
 function isLoopbackAddress(address: string | undefined): boolean {
   if (address === '::1') return true;
   const ipv4 = address?.replace(/^::ffff:/i, '') ?? '';
@@ -318,8 +325,14 @@ export class McpHttpGateway {
     return !isLocalMcpListener(env) || env.MOTION_MCP_REQUIRE_AUTH === '1';
   }
 
-  canManageTokens(req: IncomingMessage, editorToken?: string, env = process.env): boolean {
-    return Boolean(editorToken && req.headers.authorization === `Bearer ${editorToken}`)
+  canManageTokens(req: IncomingMessage, options: {
+    editorToken?: string;
+    mcpManagementToken?: string;
+    env?: NodeJS.ProcessEnv;
+  } = {}): boolean {
+    const { editorToken, mcpManagementToken, env } = options;
+    return matchesBearer(req.headers.authorization, editorToken)
+      || matchesBearer(req.headers.authorization, mcpManagementToken)
       || (!this.isAuthRequired(env) && isDirectLoopback(req));
   }
 
@@ -397,7 +410,7 @@ export class McpHttpGateway {
   ): Promise<{ scope: McpTokenScope; tokenId?: string }> {
     const authHeader = req.headers.authorization;
     if (authHeader !== undefined) {
-      if (editorToken && authHeader === `Bearer ${editorToken}`) {
+      if (matchesBearer(authHeader, editorToken)) {
         return { scope: 'admin' };
       }
       const verified = await this.tokenStore.verify(authHeader);

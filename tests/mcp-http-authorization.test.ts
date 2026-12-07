@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
+import path from 'node:path';
 import test from 'node:test';
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server';
 import { McpHttpGateway, McpTokenStore, mcpHttpFor } from '../gateway/mcp-http.ts';
-import { handler } from '../server.ts';
+import { handler, startServer } from '../server.ts';
 import { designTools } from '../shared/design-tools.ts';
 import { gameTools } from '../shared/game-tools.ts';
 import { getKernelTool } from '../shared/opendesign-kernel-tools.ts';
@@ -18,7 +20,7 @@ test('MCP authorization accepts direct loopback and requires Bearer for remote a
   let canManageTokens = false;
   const server = createServer((req, res) => {
     Object.defineProperty(req.socket, 'remoteAddress', { value: peer, configurable: true });
-    canManageTokens = gateway.canManageTokens(req, editorToken, env);
+    canManageTokens = gateway.canManageTokens(req, { editorToken, env });
     void gateway.handle(req, res, { env, editorToken, invokePhase1: async () => assert.fail('No tool should be dispatched') });
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -103,6 +105,42 @@ test('MCP token management in auth-required mode accepts only the editor credent
     else process.env.MOTION_MCP_REQUIRE_AUTH = previous;
     await gateway.close();
     await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+}, false));
+
+test('MCP management credential file bootstraps tokens without granting tool access', t => fixture(async store => {
+  const tokenFile = path.join(store.directory, 'management-token');
+  const secret = randomBytes(32).toString('hex');
+  await writeFile(tokenFile, secret + '\n', { mode: 0o600 });
+  const previousFile = process.env.MOTION_MCP_MANAGEMENT_TOKEN_FILE;
+  const previousAuth = process.env.MOTION_MCP_REQUIRE_AUTH;
+  process.env.MOTION_MCP_MANAGEMENT_TOKEN_FILE = tokenFile;
+  process.env.MOTION_MCP_REQUIRE_AUTH = '1';
+  t.after(() => {
+    if (previousFile === undefined) delete process.env.MOTION_MCP_MANAGEMENT_TOKEN_FILE;
+    else process.env.MOTION_MCP_MANAGEMENT_TOKEN_FILE = previousFile;
+    if (previousAuth === undefined) delete process.env.MOTION_MCP_REQUIRE_AUTH;
+    else process.env.MOTION_MCP_REQUIRE_AUTH = previousAuth;
+  });
+  const running = await startServer(store, 0, { editor: false });
+  const origin = `http://127.0.0.1:${(running.server.address() as { port: number }).port}`;
+  try {
+    const issued = await fetch(origin + '/motion-api/mcp/tokens', {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+      body: JSON.stringify({ label: 'Bootstrap test', scope: 'read' }),
+    });
+    assert.equal(issued.status, 201);
+    const { token } = await issued.json();
+    const list = (credential: string) => fetch(origin + '/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${credential}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    assert.equal((await list(secret)).status, 401);
+    assert.equal((await list(token)).status, 200);
+  } finally {
+    await running.close();
   }
 }, false));
 
