@@ -110,6 +110,7 @@ export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onCl
     timerLabel: t('Ends in'),
     offerBefore: t('Black Friday lowest of the year! '),
     offerHighlight: t('Unlimited Magi-2, Seedream 5.5, DeepSeek v4.1 Flash & more'),
+    offerNew: t(' · New: Happywan'),
     offerAfter: t(' · Up to 50% off'),
     bfCta: t('Claim offer'),
     closeLabel: t('Close campaign banner'),
@@ -131,6 +132,7 @@ export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onCl
         <p className={styles.offer}>
           {copy.offerBefore}
           <b>{copy.offerHighlight}</b>
+          {copy.offerNew}
           {copy.offerAfter}
         </p>
         <a className={styles.cta} href={pricingHref} {...pricingLinkTargetProps()} onClick={claimOffer} onAuxClick={event => { if (event.button === 1) claimOffer(event); }}>
