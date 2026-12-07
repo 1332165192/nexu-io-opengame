@@ -100,7 +100,8 @@ export function HomeTopNav({
   const onAudio = Boolean(soundTab) || destination?.scene.modality === 'audio';
   const onImage = !onAudio && !anyPrimaryStudioActive && !settings && !assetsOpen && destination?.scene.modality === 'image';
   const onVideo = !onAudio && !anyPrimaryStudioActive && !settings && !assetsOpen && (destination?.scene.modality === 'video' || Boolean(cinemaActive));
-  const onExplore = currentPage === 'explore' && !isOnCommunity && !onMcp && !onSkills && !onImage && !onVideo && !onAudio && !anyPrimaryStudioActive && !assetsOpen && !settings;
+  const onAgent = currentPage === 'agent' && !anyPrimaryStudioActive && !assetsOpen && !settings;
+  const onExplore = currentPage === 'explore' && !isOnCommunity && !onMcp && !onSkills && !onImage && !onVideo && !onAudio && !anyPrimaryStudioActive && !onAgent && !assetsOpen && !settings;
 
   // Like the sidebar: re-entering the current modality keeps its scene and model; another modality starts on its first scene.
   const openMedia = (scene: StudioScene) => onNavigate(destination?.landing && destination.scene.modality === scene.modality
@@ -138,6 +139,16 @@ export function HomeTopNav({
           {t('Explore')}
         </Button>
         <span className="om-home-topnav-divider" aria-hidden="true" />
+        <Button
+          variant="plain"
+          type="button"
+          className="om-home-topnav-link"
+          data-studio="agent"
+          aria-current={onAgent ? 'page' : undefined}
+          onClick={() => { click('nav_studio', 'agent', false, 'agent'); onNewTask(); }}
+        >
+          Agent
+        </Button>
         {primary.map(studio => (
           <Button
             key={studio.id}

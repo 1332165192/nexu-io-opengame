@@ -566,7 +566,7 @@ export function SuperAgentWorkspace({
   browseGameTemplates?: boolean;
   isGameStudioRoute?: boolean;
   onBack?: () => void;
-  onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
+  onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null, designModule?: SuperAgentDesignModuleId | null) => void;
   onChatIdChange: (id: string | null, replace?: boolean, mode?: SuperAgentCreationModeId | null) => void;
   onOpenDesignProject: (projectId: string) => void;
   onOpenMotionProject: (projectId: string) => void;
@@ -3425,9 +3425,9 @@ export function SuperAgentWorkspace({
             permissionMode={permissionMode}
             followUpBehavior={followUpBehavior}
             onBack={onBack}
-            onChangeRequestedMode={mode => {
+            onChangeRequestedMode={(mode, designModule) => {
               setDraftSeed(null);
-              onChangeRequestedMode?.(mode);
+              onChangeRequestedMode?.(mode, designModule);
             }}
             onPlayGame={(game, leaderboardOrigin) => void handlePlayGame(game, leaderboardOrigin ? { leaderboardOrigin } : undefined)}
             onDeployGame={game => void handleDeployGame(game)}

@@ -1090,16 +1090,11 @@ export function AppSidebar({
       ) : null}
 
       <div className="om-app-sidebar-primary">
-        <div
-          className="om-app-sidebar-split om-app-sidebar-new-task-wrap"
-          data-active={isNewTaskActive || undefined}
-          data-open={openFlyout === 'agent' || undefined}
-          onPointerEnter={event => scheduleOpenFlyout('agent', event.currentTarget)}
-        >
+        {workspaceOnly ? (
           <Button
             variant="plain"
             type="button"
-            className="om-app-sidebar-item om-app-sidebar-new-task om-app-sidebar-split-main"
+            className="om-app-sidebar-item om-app-sidebar-new-task"
             data-active={isNewTaskActive || undefined}
             aria-current={isNewTaskActive ? 'page' : undefined}
             onPointerEnter={() => prefetchStudioTarget('agent')}
@@ -1111,20 +1106,43 @@ export function AppSidebar({
             </span>
             <span className="om-app-sidebar-item-label">{t('New task')}</span>
           </Button>
-          {!inDrawer && (
+        ) : (
+          <div
+            className="om-app-sidebar-split om-app-sidebar-new-task-wrap"
+            data-active={isNewTaskActive || undefined}
+            data-open={openFlyout === 'agent' || undefined}
+            onPointerEnter={event => scheduleOpenFlyout('agent', event.currentTarget)}
+          >
             <Button
               variant="plain"
               type="button"
-              className="om-app-sidebar-split-trigger"
-              aria-label={`${t('New task')} · ${t('Features')}`}
-              aria-expanded={openFlyout === 'agent'}
-              aria-controls={openFlyout === 'agent' ? 'om-sidebar-flyout-agent' : undefined}
-              onClick={event => toggleFlyoutClick('agent', event.currentTarget.parentElement, event.currentTarget, event.detail === 0)}
+              className="om-app-sidebar-item om-app-sidebar-new-task om-app-sidebar-split-main"
+              data-active={isNewTaskActive || undefined}
+              aria-current={isNewTaskActive ? 'page' : undefined}
+              onPointerEnter={() => prefetchStudioTarget('agent')}
+              onFocus={() => prefetchStudioTarget('agent')}
+              onClick={() => navigateAndClose(onNewTask)}
             >
-              <RemixIcon name="arrow-right-s-line" size={14} />
+              <span className="om-app-sidebar-item-icon" aria-hidden="true">
+                <RemixIcon name="edit-line" size={16} />
+              </span>
+              <span className="om-app-sidebar-item-label">{t('New task')}</span>
             </Button>
-          )}
-        </div>
+            {!inDrawer && (
+              <Button
+                variant="plain"
+                type="button"
+                className="om-app-sidebar-split-trigger"
+                aria-label={`${t('New task')} · ${t('Features')}`}
+                aria-expanded={openFlyout === 'agent'}
+                aria-controls={openFlyout === 'agent' ? 'om-sidebar-flyout-agent' : undefined}
+                onClick={event => toggleFlyoutClick('agent', event.currentTarget.parentElement, event.currentTarget, event.detail === 0)}
+              >
+                <RemixIcon name="arrow-right-s-line" size={14} />
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       <div

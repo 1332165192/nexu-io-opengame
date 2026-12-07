@@ -2101,7 +2101,7 @@ export function ModeResourceShowcase({
         className="om-sa-mode-hero"
         data-game-theme={mode.id === 'game' ? gameTheme : undefined}
       >
-        {mode.id !== 'game' && (
+        {mode.id !== 'game' && mode.id !== 'design' && (
           <div className="om-sa-mode-hero-close">
             <IconButton
               variant="ghost"
