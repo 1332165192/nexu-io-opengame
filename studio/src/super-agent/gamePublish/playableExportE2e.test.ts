@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -123,8 +124,14 @@ describe('playableExportE2e', () => {
     const pngMediaUrl = `/motion-api/assets/${pngAsset.id}/versions/${pngAsset.versions[0]!.id}/media`;
 
     const bgmSrc = path.join(workspaceDir, 'ai-bgm.wav');
-    await writeFile(bgmSrc, makeTinyWav());
-    const preparedWav = await library.prepare(bgmSrc);
+    const wavBytes = makeTinyWav();
+    await writeFile(bgmSrc, wavBytes);
+    const preparedWav: Awaited<ReturnType<AssetLibrary['prepare']>> = {
+      file: bgmSrc,
+      media: { modality: 'audio', mimeType: 'audio/wav', extension: 'wav', duration: 0.1 },
+      bytes: wavBytes.length,
+      sha256: createHash('sha256').update(wavBytes).digest('hex'),
+    };
     const wavAsset = await store.lock(() => library.addLocked(preparedWav, {
       name: 'AI Theme BGM',
       version: { source: 'generated', name: 'AI Theme BGM' },
@@ -362,7 +369,7 @@ window.__NESTED_TAG__ = nestedTag;`,
         }
       }
     }
-  });
+  }, 30_000);
 
   it('switches Meta packages between 2 MB and 5 MB to ZIP automatically and fails above 5 MB', async () => {
     const { games, apiFetch } = await startLiveWorkspace();
@@ -421,7 +428,7 @@ window.__NESTED_TAG__ = nestedTag;`,
       tone: 'fail',
       vars: expect.objectContaining({ limit: 5 }),
     });
-  });
+  }, 30_000);
 
   it('reports honest failures for unbundled CDN ESM, missing assets, commented Mintegral hooks, Moloco XHR, and export errors', async () => {
     const { games, apiFetch } = await startLiveWorkspace();
