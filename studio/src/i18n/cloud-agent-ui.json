@@ -18,7 +18,8 @@
     "Could not reach the cloud Agent. Try again.": "连不上云端 Agent，请重试。",
     "The previous message is still running on the cloud Agent. Try again in a moment.": "上一条消息还在云端 Agent 上运行，请稍后重试。",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "云端 Agent 用不了这类附件。去掉后再发送。",
-    "The cloud model cannot take these attachments. Choose another model or remove them.": "当前云端模型接收不了这些附件。换个模型，或去掉附件再发送。"
+    "The cloud model cannot take these attachments. Choose another model or remove them.": "当前云端模型接收不了这些附件。换个模型，或去掉附件再发送。",
+    "Sign in to send": "登录后发送"
   },
   "ja": {
     "Cloud models": "クラウドモデル",
@@ -39,7 +40,8 @@
     "Could not reach the cloud Agent. Try again.": "クラウド Agent に接続できませんでした。もう一度お試しください。",
     "The previous message is still running on the cloud Agent. Try again in a moment.": "前のメッセージがまだクラウド Agent で実行中です。しばらくしてからもう一度お試しください。",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "クラウド Agent はこの種類の添付を使えません。外してからもう一度送信してください。",
-    "The cloud model cannot take these attachments. Choose another model or remove them.": "選択中のクラウドモデルはこれらの添付を受け取れません。別のモデルを選ぶか、添付を外してください。"
+    "The cloud model cannot take these attachments. Choose another model or remove them.": "選択中のクラウドモデルはこれらの添付を受け取れません。別のモデルを選ぶか、添付を外してください。",
+    "Sign in to send": "ログインして送信"
   },
   "ko": {
     "Cloud models": "클라우드 모델",
@@ -60,7 +62,8 @@
     "Could not reach the cloud Agent. Try again.": "클라우드 Agent에 연결할 수 없습니다. 다시 시도하세요.",
     "The previous message is still running on the cloud Agent. Try again in a moment.": "이전 메시지가 아직 클라우드 Agent에서 실행 중입니다. 잠시 후 다시 시도하세요.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "클라우드 Agent는 이 유형의 첨부를 사용할 수 없습니다. 제거한 뒤 다시 보내세요.",
-    "The cloud model cannot take these attachments. Choose another model or remove them.": "선택한 클라우드 모델은 이 첨부를 받을 수 없습니다. 다른 모델을 선택하거나 첨부를 제거하세요."
+    "The cloud model cannot take these attachments. Choose another model or remove them.": "선택한 클라우드 모델은 이 첨부를 받을 수 없습니다. 다른 모델을 선택하거나 첨부를 제거하세요.",
+    "Sign in to send": "로그인 후 보내기"
   },
   "de": {
     "Cloud models": "Cloud-Modelle",
@@ -81,7 +84,8 @@
     "Could not reach the cloud Agent. Try again.": "Der Cloud-Agent ist nicht erreichbar. Versuche es erneut.",
     "The previous message is still running on the cloud Agent. Try again in a moment.": "Die vorherige Nachricht läuft noch im Cloud-Agent. Versuche es gleich noch einmal.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "Der Cloud-Agent kann diese Art von Anhang nicht verwenden. Entfernen Sie ihn und senden Sie erneut.",
-    "The cloud model cannot take these attachments. Choose another model or remove them.": "Das Cloud-Modell kann diese Anhänge nicht annehmen. Wählen Sie ein anderes Modell oder entfernen Sie sie."
+    "The cloud model cannot take these attachments. Choose another model or remove them.": "Das Cloud-Modell kann diese Anhänge nicht annehmen. Wählen Sie ein anderes Modell oder entfernen Sie sie.",
+    "Sign in to send": "Zum Senden anmelden"
   },
   "fr": {
     "Cloud models": "Modèles cloud",
@@ -102,7 +106,8 @@
     "Could not reach the cloud Agent. Try again.": "Impossible de joindre l'Agent cloud. Réessayez.",
     "The previous message is still running on the cloud Agent. Try again in a moment.": "Le message précédent est encore en cours sur l'Agent cloud. Réessayez dans un instant.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "L'Agent cloud ne peut pas utiliser ce type de pièce jointe. Retirez-la et renvoyez.",
-    "The cloud model cannot take these attachments. Choose another model or remove them.": "Le modèle cloud ne peut pas recevoir ces pièces jointes. Choisissez un autre modèle ou retirez-les."
+    "The cloud model cannot take these attachments. Choose another model or remove them.": "Le modèle cloud ne peut pas recevoir ces pièces jointes. Choisissez un autre modèle ou retirez-les.",
+    "Sign in to send": "Se connecter pour envoyer"
   },
   "ru": {
     "Cloud models": "Облачные модели",
@@ -123,7 +128,8 @@
     "Could not reach the cloud Agent. Try again.": "Не удалось связаться с облачным Agent. Повторите попытку.",
     "The previous message is still running on the cloud Agent. Try again in a moment.": "Предыдущее сообщение всё ещё выполняется в облачном Agent. Повторите попытку через некоторое время.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "Облачный Agent не может использовать такое вложение. Удалите его и отправьте снова.",
-    "The cloud model cannot take these attachments. Choose another model or remove them.": "Облачная модель не принимает эти вложения. Выберите другую модель или удалите их."
+    "The cloud model cannot take these attachments. Choose another model or remove them.": "Облачная модель не принимает эти вложения. Выберите другую модель или удалите их.",
+    "Sign in to send": "Войдите, чтобы отправить"
   },
   "es": {
     "Cloud models": "Modelos en la nube",
@@ -144,7 +150,8 @@
     "Could not reach the cloud Agent. Try again.": "No se pudo conectar con el Agent en la nube. Inténtalo de nuevo.",
     "The previous message is still running on the cloud Agent. Try again in a moment.": "El mensaje anterior sigue ejecutándose en el Agent en la nube. Inténtalo de nuevo en un momento.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "El Agent en la nube no puede usar este tipo de adjunto. Quítalo y vuelve a enviar.",
-    "The cloud model cannot take these attachments. Choose another model or remove them.": "El modelo en la nube no puede recibir estos adjuntos. Elige otro modelo o quítalos."
+    "The cloud model cannot take these attachments. Choose another model or remove them.": "El modelo en la nube no puede recibir estos adjuntos. Elige otro modelo o quítalos.",
+    "Sign in to send": "Inicia sesión para enviar"
   },
   "pt-BR": {
     "Cloud models": "Modelos na nuvem",
@@ -165,7 +172,8 @@
     "Could not reach the cloud Agent. Try again.": "Não foi possível acessar o Agent na nuvem. Tente novamente.",
     "The previous message is still running on the cloud Agent. Try again in a moment.": "A mensagem anterior ainda está em execução no Agent na nuvem. Tente novamente em instantes.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "O Agent na nuvem não pode usar este tipo de anexo. Remova-o e envie novamente.",
-    "The cloud model cannot take these attachments. Choose another model or remove them.": "O modelo na nuvem não aceita esses anexos. Escolha outro modelo ou remova-os."
+    "The cloud model cannot take these attachments. Choose another model or remove them.": "O modelo na nuvem não aceita esses anexos. Escolha outro modelo ou remova-os.",
+    "Sign in to send": "Entre para enviar"
   },
   "it": {
     "Cloud models": "Modelli cloud",
@@ -186,7 +194,8 @@
     "Could not reach the cloud Agent. Try again.": "Impossibile raggiungere l'Agent cloud. Riprova.",
     "The previous message is still running on the cloud Agent. Try again in a moment.": "Il messaggio precedente è ancora in esecuzione sull'Agent cloud. Riprova tra poco.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "L'Agent cloud non può usare questo tipo di allegato. Rimuovilo e invia di nuovo.",
-    "The cloud model cannot take these attachments. Choose another model or remove them.": "Il modello cloud non può ricevere questi allegati. Scegli un altro modello o rimuovili."
+    "The cloud model cannot take these attachments. Choose another model or remove them.": "Il modello cloud non può ricevere questi allegati. Scegli un altro modello o rimuovili.",
+    "Sign in to send": "Accedi per inviare"
   },
   "tr": {
     "Cloud models": "Bulut modelleri",
@@ -207,6 +216,7 @@
     "Could not reach the cloud Agent. Try again.": "Bulut Agent'a ulaşılamadı. Yeniden deneyin.",
     "The previous message is still running on the cloud Agent. Try again in a moment.": "Önceki mesaj hâlâ bulut Agent'ta çalışıyor. Birazdan yeniden deneyin.",
     "The cloud Agent cannot use this kind of attachment. Remove it and send again.": "Bulut Agent bu tür eki kullanamaz. Kaldırıp yeniden gönderin.",
-    "The cloud model cannot take these attachments. Choose another model or remove them.": "Bulut modeli bu ekleri alamaz. Başka bir model seçin veya ekleri kaldırın."
+    "The cloud model cannot take these attachments. Choose another model or remove them.": "Bulut modeli bu ekleri alamaz. Başka bir model seçin veya ekleri kaldırın.",
+    "Sign in to send": "Göndermek için giriş yapın"
   }
 }
