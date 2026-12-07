@@ -49,7 +49,7 @@ export function prefetchStudioTarget(target: string): void {
     return;
   }
   if (target === 'mcp') {
-    if (externalAgentSetupAvailable()) prefetchIntegrationInfo();
+    prefetchIntegrationInfo();
     return;
   }
   if (target === 'agent' || target === 'game') {
@@ -58,7 +58,7 @@ export function prefetchStudioTarget(target: string): void {
   }
   if (target === 'design') {
     if (!isKnownCloudGuest()) prefetchDesignScene('prototype');
-    if (externalAgentSetupAvailable()) prefetchIntegrationInfo();
+    prefetchIntegrationInfo();
     return;
   }
   if (target === 'explore' || target === 'motion' || target === 'cinema') {

@@ -6,22 +6,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { SettledEvent, StreamUpdate } from '@powerformer-internal/pilot-sdk';
 import type { PilotAccess } from '../gateway/cloud/pilot/authorization.ts';
+import { CloudTurnError } from '../gateway/cloud/pilot/models.ts';
+import type { AmrPilotGrant } from '../src/auth/amr-pilot-auth.ts';
 import {
   PILOT_MESSAGES,
   pilotFailureMessage,
   pilotInputRequestId,
   resumePilotTurn,
   runPilotTurn,
+  setPilotTurnLimitMs,
   settlePilotInput,
   type PilotSessions,
   type PilotTurnDeps,
 } from '../gateway/cloud/pilot/run.ts';
 import { SuperAgentConversations } from '../gateway/super-agent.ts';
 import type { AgentRunEvent } from '../shared/agent-runtimes.ts';
-import type { SuperAgentChat, SuperAgentPilotInput } from '../shared/super-agent.ts';
+import type { SuperAgentChat, SuperAgentPilotInput, SuperAgentResourceAttachment } from '../shared/super-agent.ts';
 import { applyChatPatch, type SuperAgentChatPatch } from '../shared/super-agent-stream.ts';
 import { fixture } from './fixtures.ts';
 
@@ -196,9 +199,9 @@ const sendId = pilotInputRequestId('chat-1', 'req-2');
 const earlierRecord = (): SuperAgentPilotInput => ({ requestId: 'og-turn:chat-1:req-1', sessionId: 's-1', startedAt: 1 });
 const settle = async () => { for (let i = 0; i < 5; i += 1) await delay(5); };
 /** Waits for something the service does in the background. */
-const until = async (done: () => boolean, what: string) => {
-  for (let i = 0; i < 400 && !done(); i += 1) await delay(5);
-  assert.ok(done(), `timed out waiting until ${what}`);
+const until = async (done: () => boolean | Promise<boolean>, what: string) => {
+  for (let i = 0; i < 400 && !await done(); i += 1) await delay(5);
+  assert.ok(await done(), `timed out waiting until ${what}`);
 };
 
 test('pilot failure messages follow Pilot\'s reason', () => {
@@ -409,22 +412,55 @@ test('picking a turn up: no answer from Pilot concludes nothing; an input Pilot 
   assert.deepEqual(await resumePilotTurn({ chat: stopped.chat }, stopped.deps), { state: 'cancelled' });
 });
 
+/** What the fake Pilot authorization was asked to do. */
+type PilotGrants = { opened: number; revoked: number; released: number; adopted: string[]; discarded: string[]; signedOut: boolean };
+
+const testGrant = (id: string): AmrPilotGrant => ({
+  id,
+  token: `amr-grant-${id.padEnd(43, 'x')}`,
+  actor: 'actor-1',
+  workspace: 'workspace-1',
+  expires: '9999-01-01T00:00:00Z',
+});
+
+/** The conversation's Pilot grant file (OPEND-6259). */
+const grantFile = (store: any, chatId: string) => path.join(store.directory, 'super-agent', 'pilot-grants', `${chatId}.json`);
+const readGrantFile = async (store: any, chatId: string) => {
+  try {
+    return JSON.parse(await readFile(grantFile(store, chatId), 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
 /** The conversation service in cloud mode, with every request carrying a credential for the fake Pilot. */
 async function cloudService(store: any, pilot: FakePilot, run: (ctx: {
   service: () => SuperAgentConversations;
   restart: () => Promise<void>;
   runtime: any;
-  grants: { opened: number; revoked: number };
+  grants: PilotGrants;
 }) => Promise<void>) {
   const saved = { ...process.env };
   process.env.APP_DEPLOYMENT_MODE = 'cloud';
-  const grants = { opened: 0, revoked: 0 };
+  const grants: PilotGrants = { opened: 0, revoked: 0, released: 0, adopted: [], discarded: [], signedOut: false };
+  const lease = (grant: AmrPilotGrant) => ({
+    client: pilot as any,
+    grant,
+    revoke: async () => { grants.revoked += 1; },
+    release: () => { grants.released += 1; },
+  });
   const pilotAccess: PilotAccess = {
     sessionKey: 'session-1',
     open: async () => {
       grants.opened += 1;
-      return { client: pilot as any, revoke: async () => { grants.revoked += 1; } };
+      return lease(testGrant(`grant-${grants.opened}`));
     },
+    adopt: async grant => {
+      if (grants.signedOut) throw new CloudTurnError(401, 'AMR_SESSION_REQUIRED', 'Sign in again to use cloud models.');
+      grants.adopted.push(grant.id);
+      return lease(grant);
+    },
+    discard: async grant => { grants.discarded.push(grant.id); },
   };
   const runtime = { origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('not used'); }, pilotAccess };
   let current = new SuperAgentConversations(store, { pilotStopConfirmMs: 60 });
@@ -454,6 +490,11 @@ test('cloud turn: Stop cancels the input on Pilot and the conversation can send 
     await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the first input');
     const first = pilotInputRequestId(chat.id, 'req-1');
     assert.equal(pilot.inputs.get(first)?.state, 'processing');
+    const kept = await readGrantFile(store, chat.id);
+    assert.equal(kept?.requestId, first, 'the grant is kept on disk for the input it was issued for');
+    assert.equal(kept?.sessionKey, 'session-1');
+    assert.equal(kept?.grant.id, 'grant-1');
+    assert.ok(!(await readFile(await service().file(chat.id), 'utf8')).includes('amr-grant-'), 'the conversation file never holds the token');
 
     const stopped = await service().stop(chat.id);
     assert.equal(stopped.state, 'cancelled');
@@ -461,6 +502,7 @@ test('cloud turn: Stop cancels the input on Pilot and the conversation can send 
     assert.equal(pilot.inputs.get(first)?.state, 'cancelled', 'Pilot stopped running the input');
     assert.equal(stopped.remote?.activeInput, undefined);
     assert.equal(grants.revoked, grants.opened, 'the credential is given back after Pilot answered');
+    await until(async () => await readGrantFile(store, chat.id) === null, 'the ended turn\'s grant file is removed');
 
     await service().start(chat.id, { requestId: 'req-2', text: 'Add a boss wave' }, runtime);
     await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-2')), 'Pilot holds the second input');
@@ -552,7 +594,7 @@ test('cloud turn: when Pilot does not answer Stop in time, the turn ends here an
 
 test('cloud turn: a restart leaves the turn running and the next request picks it up to its end', () => fixture(async store => {
   const pilot = new FakePilot();
-  await cloudService(store, pilot, async ({ service, restart, runtime }) => {
+  await cloudService(store, pilot, async ({ service, restart, runtime, grants }) => {
     const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
     await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
     await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the first input');
@@ -564,6 +606,9 @@ test('cloud turn: a restart leaves the turn running and the next request picks i
     const first = pilotInputRequestId(chat.id, 'req-1');
     assert.equal(pilot.inputs.get(first)?.state, 'processing', 'the restart did not cancel the input');
     assert.equal(pilot.cancels, 0);
+    assert.deepEqual({ revoked: grants.revoked, released: grants.released }, { revoked: 0, released: 1 },
+      'the restart stops renewing the grant Pilot holds but does not revoke it');
+    assert.equal((await readGrantFile(store, chat.id))?.grant.id, 'grant-1');
     const kept = await service().get(chat.id);
     assert.equal(kept.state, 'running');
     assert.equal(kept.remote?.activeInput?.requestId, first);
@@ -573,6 +618,8 @@ test('cloud turn: a restart leaves the turn running and the next request picks i
     await service().resumePilot(chat.id, runtime);
     await service().resumePilot(chat.id, runtime);
     await until(() => service().active.get(chat.id)?.chat.remote?.cursor?.value === '2', 'the picked-up turn shows the second reply');
+    assert.deepEqual(grants.adopted, ['grant-1'], 'the picked-up turn adopts the grant Pilot holds, once');
+    assert.equal(grants.opened, 1, 'no new grant is issued for it');
     pilot.finish(first, 'completed');
 
     // The queued message was waiting from before the restart; it goes out once the turn has ended.
@@ -611,6 +658,161 @@ test('cloud turn: while Pilot is unreachable a picked-up turn stays running, and
   });
 }));
 
+test('cloud turn: after a restart the scan picks a turn up with its grant while nobody has the conversation open', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, restart, runtime, grants }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    const first = pilotInputRequestId(chat.id, 'req-1');
+    await until(() => pilot.inputs.has(first), 'Pilot holds the input');
+    await restart();
+
+    const sessions: string[] = [];
+    await service().resumeDetachedPilotTurns(sessionKey => {
+      sessions.push(sessionKey);
+      return runtime;
+    });
+    assert.deepEqual(sessions, ['session-1'], 'the turn is picked up with the session of the person who started it');
+    assert.ok(service().active.has(chat.id));
+    assert.deepEqual(grants.adopted, ['grant-1']);
+    // A second scan leaves a turn that is already followed alone.
+    await service().resumeDetachedPilotTurns(() => runtime);
+    assert.deepEqual(grants.adopted, ['grant-1']);
+
+    pilot.emit(reply('1', 'The runner is ready.'));
+    pilot.finish(first, 'completed');
+    assert.equal((await service().waitForChat(chat.id)).state, 'idle');
+    await until(async () => await readGrantFile(store, chat.id) === null, 'the grant file is removed when the turn ends');
+    assert.equal(grants.revoked, 1);
+  });
+}));
+
+test('cloud turn: when the person signed out before the turn is picked up, its grant is revoked and the turn stops', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, restart, runtime, grants }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the input');
+    await restart();
+
+    grants.signedOut = true;
+    await service().resumeDetachedPilotTurns(() => runtime);
+    assert.deepEqual(grants.discarded, ['grant-1']);
+    assert.equal(await readGrantFile(store, chat.id), null);
+    assert.equal(service().active.has(chat.id), false);
+    const stopped = await onDisk(service(), chat.id);
+    assert.equal(stopped.state, 'cancelled');
+    assert.equal(stopped.remote?.activeInput?.stopRequested, true, 'the next message cancels the input on Pilot first');
+  });
+}));
+
+test('cloud turn: a grant on disk for a turn the conversation does not record is revoked once it is no longer new', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, runtime, grants }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    const stale = (savedAt: number) => mkdir(path.dirname(grantFile(store, chat.id)), { recursive: true })
+      .then(() => writeFile(grantFile(store, chat.id), JSON.stringify({
+        requestId: pilotInputRequestId(chat.id, 'never-sent'), sessionKey: 'session-1', grant: testGrant('grant-stale'), savedAt,
+      })));
+
+    // A turn may still be starting in another process; its grant is left alone for a while.
+    await stale(Date.now());
+    await service().resumeDetachedPilotTurns(() => runtime);
+    assert.deepEqual(grants.discarded, []);
+    await access(grantFile(store, chat.id));
+
+    await stale(Date.now() - 10 * 60_000);
+    await service().resumeDetachedPilotTurns(() => runtime);
+    assert.deepEqual(grants.discarded, ['grant-stale']);
+    assert.equal(await readGrantFile(store, chat.id), null);
+    assert.deepEqual(grants.adopted, []);
+    assert.equal(service().active.has(chat.id), false);
+  });
+}));
+
+test('cloud turn: a new turn revokes the grant an earlier turn left on disk before replacing it', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, runtime, grants }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    // Left by a turn that could not be picked up yet; the next message starts a turn of its own.
+    await mkdir(path.dirname(grantFile(store, chat.id)), { recursive: true });
+    await writeFile(grantFile(store, chat.id), JSON.stringify({
+      requestId: pilotInputRequestId(chat.id, 'earlier'), sessionKey: 'session-1', grant: testGrant('grant-earlier'), savedAt: Date.now(),
+    }));
+
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the input');
+    assert.equal((await readGrantFile(store, chat.id))?.grant.id, 'grant-1');
+    assert.deepEqual(grants.discarded, ['grant-earlier'], 'the replaced grant does not outlive its record');
+
+    pilot.emit(reply('1', 'The runner is ready.'));
+    pilot.finish(pilotInputRequestId(chat.id, 'req-1'), 'completed');
+    assert.equal((await service().waitForChat(chat.id)).state, 'idle');
+    assert.deepEqual(grants.discarded, ['grant-earlier']);
+  });
+}));
+
+test('cloud turn: the configured turn limit stops the turn and the conversation records that limit', () => fixture(async store => {
+  const pilot = new FakePilot();
+  setPilotTurnLimitMs(200);
+  try {
+    await cloudService(store, pilot, async ({ service, runtime }) => {
+      const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+      await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+      const done = await service().waitForChat(chat.id);
+      assert.equal(done.errorCode, 'TIMEOUT', done.error);
+      assert.equal(done.turnLimitReached, true);
+      assert.equal(done.turnLimitMs, 200);
+      assert.equal(pilot.inputs.get(pilotInputRequestId(chat.id, 'req-1'))?.state, 'cancelled');
+    });
+  } finally {
+    setPilotTurnLimitMs(undefined);
+  }
+}));
+
+test('picking a turn up: the configured limit counts from the turn\'s original start', () => fixture(async store => {
+  const pilot = new FakePilot();
+  const limitMs = 60 * 60_000;
+  setPilotTurnLimitMs(limitMs);
+  try {
+    await cloudService(store, pilot, async ({ service, restart, runtime }) => {
+      const startedMinutesAgo = async (id: string, minutes: number) => {
+        const file = await service().file(id);
+        const saved = JSON.parse(await readFile(file, 'utf8')) as SuperAgentChat;
+        saved.remote!.activeInput!.startedAt = Date.now() - minutes * 60_000;
+        await writeFile(file, JSON.stringify(saved, null, 2));
+      };
+
+      // Past the former 30-minute limit but within the configured one: the picked-up turn keeps running.
+      const within = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+      await service().start(within.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+      await until(() => pilot.inputs.has(pilotInputRequestId(within.id, 'req-1')), 'Pilot holds the input');
+      await restart();
+      await startedMinutesAgo(within.id, 31);
+      await service().resumePilot(within.id, runtime);
+      await until(() => service().active.has(within.id), 'the turn is picked up');
+      await settle();
+      assert.equal((await service().get(within.id)).state, 'running');
+      pilot.finish(pilotInputRequestId(within.id, 'req-1'), 'completed');
+      assert.equal((await service().waitForChat(within.id)).state, 'idle');
+
+      // Past the configured limit: the picked-up turn is stopped at once.
+      const past = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+      await service().start(past.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+      await until(() => pilot.inputs.has(pilotInputRequestId(past.id, 'req-1')), 'Pilot holds the input');
+      await restart();
+      await startedMinutesAgo(past.id, 61);
+      await service().resumePilot(past.id, runtime);
+      const stopped = await service().waitForChat(past.id);
+      assert.equal(stopped.errorCode, 'TIMEOUT', stopped.error);
+      assert.equal(stopped.turnLimitReached, true);
+      assert.equal(stopped.turnLimitMs, limitMs);
+    });
+  } finally {
+    setPilotTurnLimitMs(undefined);
+  }
+}));
+
 test('standalone TapTap publishing mounts the owned Shelf game and preserves its pinned preview after the turn', () => fixture(async store => {
   const pilot = new FakePilot();
   await cloudService(store, pilot, async ({ service, runtime }) => {
@@ -639,6 +841,8 @@ test('standalone TapTap publishing mounts the owned Shelf game and preserves its
       assert.ok(pilot.texts[0].includes('https://studio.example/motion-api/games/space-game/' + resource + '?revision=17'));
     }
     assert.match(pilot.texts[0], /exact blocker.*Download H5 package.*Download store art.*Never claim upload success/s);
+    assert.match(pilot.texts[0], /three distinct gameplay screenshots/);
+    assert.match(pilot.texts[0], /user-provided recording of the selected revision.*15 seconds/);
     assert.doesNotMatch(pilot.texts[0], /local-only-marker/);
     pilot.emit(reply('1', 'The sandbox could not reach TapTap.'));
     pilot.finish(requestId, 'completed');
@@ -650,3 +854,57 @@ test('standalone TapTap publishing mounts the owned Shelf game and preserves its
     assert.deepEqual(done.messages.map(item => item.text), [text, 'The sandbox could not reach TapTap.']);
   });
 }));
+
+function publishTurn(target: SuperAgentResourceAttachment['publishTarget'], action: SuperAgentResourceAttachment['publishAction']) {
+  const attachment: SuperAgentResourceAttachment = { id: 'space-game', title: 'Space Game', kind: 'game-project',
+    versionId: '17', publishTarget: target, publishAction: action, publishChecks: ['Entry', 'browser-only-marker'] };
+  const setup = turnSetup(chatRecord({ messages: [{ id: 'user-1', role: 'user', text: 'Help with this package', createdAt: 1, attachments: [attachment] }] }));
+  setup.deps.sessions.ensureSession = async () => ({ sessionId: 's-1', fresh: true, game: { gameId: 'space-game', shelfProjectId: 'owned-shelf' } });
+  setup.deps.readGame = async () => ({ title: 'Space Game', description: '', remixOf: null, genre: 'casual', style: 'pixel', setting: 'space', status: 'ready', updatedAt: '2026-12-07' });
+  setup.deps.appOrigin = 'https://studio.example';
+  setup.deps.readPublishRevision = async id => { assert.equal(id, 'owned-shelf'); return '17'; };
+  const send = () => runPilotTurn({ chat: setup.chat, turnUserMessageId: 'user-1' }, { ...input, hiddenInstructions: 'browser-only-marker' }, setup.deps);
+  return { ...setup, send, attachment };
+}
+
+for (const [target, guide, manual] of [
+  ['crazygames', 'crazygames-publish', 'Developer Portal'], ['xiaohongshu', 'xiaohongshu-minitool-publish', 'Builder Hub'],
+  ['openpaas', 'openpaas-runtime3-port', 'HelloPinK'], ['playgama', 'playgama-publish', 'Playgama QA Tool'],
+] as const) {
+  test(`Pilot receives server-owned ${target} repair guidance for the selected game and revision`, async () => {
+    const { pilot, send } = publishTurn(target, 'fix');
+    const pending = send();
+    await until(() => pilot.inputs.has(sendId), 'Pilot received the repair');
+    assert.ok(pilot.texts[0].includes(`references/${guide}.md`));
+    assert.ok(pilot.texts[0].includes(manual));
+    assert.match(pilot.texts[0], /space-game\/play\/\?revision=17/);
+    assert.match(pilot.texts[0], /Studio flagged these checks: Entry/);
+    assert.doesNotMatch(pilot.texts[0], /browser-only-marker|opendesign_file_write|opendesign_catalog/);
+    pilot.finish(sendId, 'completed');
+    assert.equal((await pending).state, 'idle');
+  });
+}
+
+test('CrazyGames help can inspect a historical build while SDK edits require its current mount', async () => {
+  for (const action of ['guide', 'sdk'] as const) {
+    const { pilot, send, deps } = publishTurn('crazygames', action);
+    if (action === 'guide') deps.readPublishRevision = async () => '18';
+    const pending = send();
+    await until(() => pilot.inputs.has(sendId), 'Pilot received the panel action');
+    assert.ok(pilot.texts[0].includes(action === 'guide' ? 'Keep the game files as they are' : 'SDK.init()'));
+    pilot.finish(sendId, 'completed');
+    assert.equal((await pending).state, 'idle');
+  }
+});
+
+test('a wrong game, stale revision or unsupported channel action never reaches Pilot', async () => {
+  for (const invalid of ['game', 'revision', 'action', 'bound game'] as const) {
+    const { attachment, pilot, send, deps, chat } = publishTurn('playgama', 'fix');
+    if (invalid === 'game') attachment.id = 'other';
+    if (invalid === 'revision') deps.readPublishRevision = async () => '18';
+    if (invalid === 'action') attachment.publishAction = 'sdk';
+    if (invalid === 'bound game') chat.remote = { session: { gameId: 'other' } as NonNullable<SuperAgentChat['remote']>['session'] };
+    assert.equal((await send()).state, 'failed');
+    assert.equal(pilot.texts.length, 0);
+  }
+});

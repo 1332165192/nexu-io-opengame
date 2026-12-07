@@ -2093,13 +2093,16 @@ export class AssetLibraryService {
   async openAssetVersionFile(
     ctx: AuthContext,
     reference: AssetReference,
-    options: { range?: string; allowTrash?: boolean; moveToShelf?: boolean } = {},
+    options: { range?: string; allowTrash?: boolean; moveToShelf?: boolean; maxBytes?: number } = {},
   ): Promise<OpenedAssetFile> {
     const metadata = await this.getAssetVersionMetadata(ctx, reference, {
       allowTrash: options.allowTrash ?? true,
     });
     const range = parseByteRange(options.range, metadata.sizeBytes);
     const contentLength = range ? range.end - range.start + 1 : metadata.sizeBytes;
+    if (options.maxBytes !== undefined && contentLength > options.maxBytes) {
+      throw new CloudError('QUOTA_EXCEEDED', 'The asset exceeds the remaining byte budget.', { status: 413, applied: false });
+    }
     const contentRange = range ? `bytes ${range.start}-${range.end}/${metadata.sizeBytes}` : undefined;
     let body: AsyncIterable<Uint8Array>;
     if (metadata.location) {

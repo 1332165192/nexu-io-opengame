@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { parseHTMLContent, RUNTIME_BOOTSTRAP_ATTR } from '@hyperframes/core/compiler/html-document';
 import { designProjectsFor } from '../design-projects.ts';
 import { GameProjects, gameProjectsFor } from '../game-projects.ts';
 import { AccountRequestError, OpenDesignAccount, type OpenDesignWorkspaceInfo } from '../gateway/account.ts';
@@ -32,6 +33,42 @@ import { WorkspaceStore } from '../workspace.ts';
 import { fixture } from './fixtures.ts';
 
 const TINY_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+
+test('Motion share bundles compile mounted scenes into a playable, sandboxed preview', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'om-motion-share-test-'));
+  try {
+    const source = path.join(root, 'project');
+    await mkdir(path.join(source, 'scenes'), { recursive: true });
+    const entryPath = path.join(source, 'index.html');
+    const authored = `<!doctype html><html lang="zh-CN"><head><title>Tea &amp; Milk</title></head><body>
+      <main data-composition-id="main" data-width="640" data-height="360" data-duration="4">
+        <div class="clip" data-composition-id="shot" data-composition-src="scenes/shot.html" data-start="0" data-duration="4" data-track-index="0"></div>
+      </main></body></html>`;
+    await writeFile(entryPath, authored);
+    await writeFile(path.join(source, 'scenes', 'shot.html'), `<!doctype html><html><body>
+      <section data-composition-id="shot" data-width="640" data-height="360" data-duration="4">Tea poured here</section>
+      </body></html>`);
+    await writeFile(path.join(source, '.env'), 'LOCAL_ONLY_SHARE_TEST=true');
+
+    const options = { dataDirectory: root, kind: 'motion' as const, targetId: 'tea', sourcePath: source, entryPath: 'index.html' };
+    const bundle = await buildPublishBundle(options);
+    const entry = bundle.files.find(file => file.file === 'index.html')!.data.toString('utf8');
+    const document = parseHTMLContent(entry);
+    const player = document.querySelector('hyperframes-player[controls][sandbox-origin="opaque"]');
+    assert.ok(player);
+    assert.equal(document.title, 'Tea & Milk');
+    assert.equal(document.documentElement.lang, 'zh-CN');
+    const composition = parseHTMLContent(player.getAttribute('srcdoc') ?? '');
+    assert.match(composition.body.textContent ?? '', /Tea poured here/);
+    assert.ok(composition.querySelector(`script[${RUNTIME_BOOTSTRAP_ATTR}]:not([src])`));
+    assert.ok(!entry.includes('LOCAL_ONLY_SHARE_TEST'));
+    assert.ok(!bundle.files.some(file => file.file === '.env'));
+    assert.equal(await readFile(entryPath, 'utf8'), authored);
+    assert.equal((await buildPublishBundle(options)).contentFingerprint, bundle.contentFingerprint);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 function createMockWebPublishAccount() {
   const stagedFilesByPush: Array<{ root: string; metadata: Record<string, unknown> }> = [];
@@ -1544,6 +1581,175 @@ test('WebPublishService parses, caches, preserves, and resets share stats across
     assert.equal(sideStatusCalls, 2);
     assert.equal(defaultRefresh.active?.filePath, 'side.html');
     assert.equal(defaultRefresh.active?.stats?.plays, 140);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('buildPublishBundle injects silent Web Fallback SDK only when injectWebSdk=true on non-playableAd games, keeping exportZip untouched', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'om-web-sdk-fallback-'));
+  try {
+    const dataDir = path.join(root, 'data');
+    const games = new GameProjects(dataDir);
+    const regular = await games.create({ prompt: 'Regular share game', multiplayer: false });
+    await games.write(regular.game.id, [
+      { path: 'index.html', content: '<!doctype html><html><head><title>Regular</title></head><body><script src="./app.js"></script></body></html>' },
+      { path: 'app.js', content: 'console.log("ok");' },
+    ]);
+    const regularDir = (await games.locate(regular.game.id)).dir;
+
+    // Default buildPublishBundle leaves HTML without fallback SDK (and caches separately from injectWebSdk=true).
+    const plainBundle = await buildPublishBundle({
+      dataDirectory: dataDir,
+      kind: 'game',
+      targetId: regular.game.id,
+      sourcePath: regularDir,
+      entryPath: 'index.html',
+    });
+    const plainHtml = plainBundle.files.find(f => f.file === 'index.html')!.data.toString('utf8');
+    assert.equal(plainHtml.includes('data-om-game-sdk-fallback="1"'), false);
+    assert.equal(plainHtml.includes('og:image'), true);
+
+    const webSdkBundle = await buildPublishBundle({
+      dataDirectory: dataDir,
+      kind: 'game',
+      targetId: regular.game.id,
+      sourcePath: regularDir,
+      entryPath: 'index.html',
+      injectWebSdk: true,
+    });
+    const webSdkHtml = webSdkBundle.files.find(f => f.file === 'index.html')!.data.toString('utf8');
+    assert.equal(webSdkHtml.includes('data-om-game-sdk-fallback="1"'), true);
+    assert.ok(webSdkHtml.includes(`"og:${regular.game.id}:"`));
+    assert.notEqual(webSdkBundle.contentFingerprint, plainBundle.contentFingerprint);
+
+    // includeSocialMeta=false omits OG/Twitter meta tags and gets its own cache entry.
+    const noMetaBundle = await buildPublishBundle({
+      dataDirectory: dataDir,
+      kind: 'game',
+      targetId: regular.game.id,
+      sourcePath: regularDir,
+      entryPath: 'index.html',
+      includeSocialMeta: false,
+    });
+    const noMetaHtml = noMetaBundle.files.find(f => f.file === 'index.html')!.data.toString('utf8');
+    assert.equal(noMetaHtml.includes('og:image'), false);
+    assert.equal(noMetaHtml.includes('twitter:image'), false);
+    assert.equal(noMetaHtml.includes('data-om-game-sdk-fallback="1"'), false);
+
+    // exportZip remains free of the web fallback SDK.
+    const zipArchive = await games.exportZip(regular.game.id);
+    assert.equal(zipArchive.data.toString('latin1').includes('data-om-game-sdk-fallback'), false);
+
+    // playableAd games (portrait single-player) skip silent Web Fallback SDK even when injectWebSdk=true.
+    const playable = await games.create({
+      prompt: 'Playable ad creative',
+      multiplayer: false,
+      orientation: 'portrait',
+      playableAd: true,
+    });
+    assert.equal(playable.game.playableAd, true);
+    await games.write(playable.game.id, [
+      { path: 'index.html', content: '<!doctype html><html><head><title>Ad</title></head><body></body></html>' },
+    ]);
+    const playableDir = (await games.locate(playable.game.id)).dir;
+    const playableBundle = await buildPublishBundle({
+      dataDirectory: dataDir,
+      kind: 'game',
+      targetId: playable.game.id,
+      sourcePath: playableDir,
+      entryPath: 'index.html',
+      injectWebSdk: true,
+    });
+    const playableHtml = playableBundle.files.find(f => f.file === 'index.html')!.data.toString('utf8');
+    assert.equal(playableHtml.includes('data-om-game-sdk-fallback="1"'), false);
+
+    // WebPublishService.publish() stages the silent fallback SDK for regular games and keeps status() fresh.
+    let pushedHtml = '';
+    const mockAccount: WebPublishAccountClient = {
+      isSignedIn: async () => true,
+      listWorkspaces: async () => [{
+        workspaceId: 'ws-1',
+        workspaceName: 'Personal',
+        workspaceType: 'personal',
+        workspaceMemberId: 'mem-1',
+        isDefault: true,
+      }],
+      runWithEnv: async (args) => {
+        if (args[0] === 'team-projects' && args[1] === 'ensure-private') {
+          return JSON.stringify({ projectId: args[2] });
+        }
+        if (args[0] === 'team-projects' && args[1] === 'register-resource') {
+          return JSON.stringify({ ok: true });
+        }
+        if (args[0] === 'resource' && args[1] === 'push') {
+          pushedHtml = await readFile(path.join(args[4], 'index.html'), 'utf8');
+          return JSON.stringify({ id: 'ver-1' });
+        }
+        if (args[0] === 'team-projects' && args[1] === 'get') {
+          const cid = args[2];
+          return JSON.stringify({
+            projectId: cid,
+            workspaceId: 'ws-1',
+            ownerMemberId: 'mem-1',
+            resourceId: 'root-res-1',
+            metadata: {
+              _commentFiles: {
+                schemaVersion: 1,
+                revision: 1,
+                files: [{
+                  sourceFilePath: 'index.html',
+                  entryPath: 'index.html',
+                  sourceFileId: (mockAccount as any)._sfid ?? '',
+                  resourceId: (mockAccount as any)._rid ?? '',
+                  versionId: 'ver-1',
+                  retired: false,
+                }],
+              },
+            },
+          });
+        }
+        if (args[0] === 'team-projects' && args[1] === 'upsert') {
+          const metaIdx = args.indexOf('--metadata-json');
+          const meta = JSON.parse(args[metaIdx + 1]);
+          (mockAccount as any)._sfid = meta._commentFiles.files[0].sourceFileId;
+          (mockAccount as any)._rid = meta._commentFiles.resourceId;
+          return JSON.stringify({ ok: true });
+        }
+        if (args[0] === 'share' && args[1] === 'publish') {
+          const slug = args[args.indexOf('--slug') + 1];
+          const projectId = args[args.indexOf('--project-id') + 1];
+          const versionId = args[args.indexOf('--version-id') + 1];
+          return JSON.stringify({
+            status: 'published',
+            slug,
+            version: 1,
+            publishedAt: Date.now(),
+            url: `https://share.open-design.ai/artifact/${encodeURIComponent(projectId)}/${encodeURIComponent(slug)}`,
+            snapshot: { versionId },
+          });
+        }
+        return JSON.stringify({});
+      },
+    };
+    const svc = new WebPublishService(dataDir, mockAccount);
+    const pub = await svc.publish({
+      kind: 'game',
+      id: regular.game.id,
+      title: 'Regular',
+      entryPath: 'index.html',
+      sourceRevision: 'rev-1',
+      sourcePath: regularDir,
+    });
+    assert.equal(pushedHtml.includes('data-om-game-sdk-fallback="1"'), true);
+    assert.equal(pub.publication.contentFingerprint, webSdkBundle.contentFingerprint);
+    const st = await svc.status({
+      kind: 'game',
+      id: regular.game.id,
+      entryPath: 'index.html',
+      sourcePath: regularDir,
+    });
+    assert.equal(st.freshness, 'fresh');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

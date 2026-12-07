@@ -153,25 +153,30 @@ async function mountApp(path: string, key = 0) {
 const calledUrls = () => fetcher.mock.calls.map(([input]) => new URL(String(input), location.origin).pathname);
 
 describe('Cloud Phase 1 feature gates', () => {
-  it('keeps hosted OpenGame creation available without offering external Agent setup', async () => {
+  it('keeps hosted OpenGame creation available alongside external media MCP setup', async () => {
     vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
     setCloudFeatureOverridesForTest({ gameStudio: true, localAgents: true });
     await mountApp('/explore');
 
-    const sidebar = container.querySelector('.om-app-sidebar')!;
-    expect(sidebar.textContent).toContain('New task');
-    expect(sidebar.textContent).not.toContain('MCP');
+    await act(() => vi.dynamicImportSettled());
+    expect(container.querySelector('textarea[aria-label="Create a game"]')).not.toBeNull();
+    expect(container.querySelector('.om-home-topnav')!.textContent).toContain('MCP');
     expect(container.querySelector('.om-capability-index')!.textContent).not.toContain('Connect Agent');
     expect(container.textContent).not.toContain('Connect OpenDesign MCP');
 
     await mountApp('/settings/general', 1);
-    expect(container.querySelector('.om-settings-sections')!.textContent).not.toMatch(/Local Agents|MCP/);
-    expect(container.querySelector('.om-settings-main')!.textContent).not.toContain('Set up connection');
+    expect(container.querySelector('.om-settings-sections')!.textContent).not.toContain('Local Agents');
+    expect(container.querySelector('.om-settings-sections')!.textContent).toContain('MCP');
+    expect(container.querySelector('.om-settings-main')!.textContent).toContain('Set up connection');
+
+    setCloudFeatureOverridesForTest({ gameStudio: false });
+    await mountApp('/explore', 2);
+    await act(() => vi.dynamicImportSettled());
+    expect(container.querySelector('.om-home-landing')).not.toBeNull();
+    expect(container.querySelector('.om-home-agent')).toBeNull();
   });
 
   it.each([
-    ['/mcp-setup/codex?setup=manual', '/agent?mode=game'],
-    ['/settings/mcp', '/settings/models'],
     ['/settings/local', '/settings/models'],
   ])('replaces hosted OpenGame setup link %s with %s', async (from, to) => {
     vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
@@ -183,6 +188,13 @@ describe('Cloud Phase 1 feature gates', () => {
     expect(history.length).toBe(length);
     expect(container.querySelector('#mcp-title')).toBeNull();
     expect(container.textContent).not.toContain('Set up connection');
+  });
+
+  it.each(['/mcp-setup/codex?setup=manual', '/settings/mcp'])('opens hosted OpenGame connection UI at %s', async path => {
+    vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
+    await mountApp(path);
+    expect(location.pathname + location.search).toBe(path);
+    expect(container.querySelector('#mcp-title')).not.toBeNull();
   });
 
   it('keeps local OpenGame setup links and Settings available', async () => {
@@ -200,16 +212,14 @@ describe('Cloud Phase 1 feature gates', () => {
     localStorage.setItem('openmotion.app-sidebar.studios-expanded', '1');
     await mountApp('/explore');
 
-    const header = container.querySelector('.om-app-sidebar')!;
+    await act(() => vi.dynamicImportSettled());
+    const header = container.querySelector('.om-home-topnav')!;
     const headerButtons = [...header.querySelectorAll('button')].map(el => el.getAttribute('aria-label') || el.querySelector('.om-app-sidebar-item-label')?.textContent || el.textContent?.trim());
     expect(headerButtons).toContain('Explore');
     expect(headerButtons).toContain('Image');
     expect(headerButtons).toContain('Video');
-    expect(headerButtons).toContain('Audio');
     expect(headerButtons).toContain('MCP');
     expect(headerButtons).toContain('Motion Studio');
-    expect(headerButtons).toContain('Cinema Studio');
-    expect(headerButtons).toContain('Library');
 
     expect(headerButtons).not.toContain('Workflows');
     expect(headerButtons).not.toContain('OpenAds');
@@ -218,7 +228,7 @@ describe('Cloud Phase 1 feature gates', () => {
     expect(headerButtons).not.toContain('Brand Kit');
 
     // Explore body hides deferred sections while retaining Image creation
-    expect(container.querySelector('[data-studio="image"]')).not.toBeNull();
+    expect(container.querySelector('.om-home-agent')).not.toBeNull();
     expect(container.querySelector('[data-studio="design"]')).toBeNull();
     expect(container.querySelector('[data-studio="game"]')).toBeNull();
     expect(container.querySelector('[data-scene="ai-influencer"]')).toBeNull();
@@ -240,7 +250,8 @@ describe('Cloud Phase 1 feature gates', () => {
     expect(urls.some(u => u.includes('/games'))).toBe(false);
     expect(urls.some(u => u.includes('/brand-kits'))).toBe(false);
 
-    // Search omits disabled studios
+    // Studios retain the full sidebar and its feature-filtered search.
+    await mountApp('/studios/motion', 1);
     const searchTrigger = container.querySelector<HTMLButtonElement>('button[aria-label="Search workspace"]')!;
     await act(async () => searchTrigger.click());
     await act(() => vi.dynamicImportSettled());

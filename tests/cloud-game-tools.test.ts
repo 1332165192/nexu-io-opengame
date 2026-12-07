@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { browserExecutable } from '../browser.ts';
+import { deflateSync } from 'node:zlib';
 import { GameError, gameProjectsFor } from '../game-projects.ts';
 import { createCloudGameTools, type CloudGameTools } from '../gateway/cloud/game-tools.ts';
 import { loadShelfSdk, setGameShelfForTesting, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
@@ -63,9 +63,14 @@ function fakeShelf() {
       if (!body) throw new ShelfError('not_found', 'file not found', { status: 404 });
       return { status: 'ok' as const, body: new Uint8Array(body), revision, etag: `${revision}:${input.path}` };
     },
+    async stat(input: { projectId: string; path: string; revision?: string }) {
+      const { revision, files } = at(input.projectId, input.revision);
+      const body = files.get(input.path);
+      return body ? { path: input.path, size: body.length, etag: `${revision}:${input.path}` } : null;
+    },
   } as unknown as ShelfClient;
   /** What the Agent's sandbox does through Pilot: a new revision with these files. */
-  const commit = (projectId: string, files: Record<string, string>) => {
+  const commit = (projectId: string, files: Record<string, string | Buffer>) => {
     const revisions = revisionsOf(projectId);
     revisions.push(new Map(Object.entries(files).map(([name, body]) => [name, Buffer.from(body)])));
     commits += 1;
@@ -74,7 +79,7 @@ function fakeShelf() {
   return { client, commit, revisionWaits, commits: () => commits };
 }
 
-/** A canvas game whose square moves right while `d` is held, so playtests see a visual response. */
+/** A canvas game whose square moves right while `d` is held. */
 const playableHtml = `<!doctype html><html><body style="margin:0;background:#0f172a">
 <canvas id="game" width="1280" height="720" style="width:1280px;height:720px"></canvas>
 <script src="./main.js"></script></body></html>`;
@@ -92,6 +97,47 @@ function frame() {
 frame();
 `;
 const brokenHtml = '<!doctype html><html><body><canvas id="game"></canvas><script src="./missing.js"></script></body></html>';
+
+/** The start of a PNG file: enough for the cover size check, which reads only the IHDR dimensions. */
+function pngHeader(width: number, height: number) {
+  const bytes = Buffer.alloc(33);
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(bytes);
+  bytes.writeUInt32BE(13, 8);
+  bytes.write('IHDR', 12, 'ascii');
+  bytes.writeUInt32BE(width, 16);
+  bytes.writeUInt32BE(height, 20);
+  return bytes;
+}
+
+/** A complete PNG filled with one color, like a screenshot taken before the game paints. */
+function solidPng(width: number, height: number) {
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length, 0);
+    head.write(type, 4, 'ascii');
+    let crc = ~0;
+    for (const byte of Buffer.concat([head.subarray(4), data])) {
+      crc ^= byte;
+      for (let k = 0; k < 8; k++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+    const tail = Buffer.alloc(4);
+    tail.writeUInt32BE(~crc >>> 0, 0);
+    return Buffer.concat([head, data, tail]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const row = Buffer.alloc(1 + width * 3); // filter 0, black pixels
+  const raw = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
 
 const status = (expected: number, code?: string) => (error: unknown) => {
   assert.ok(error instanceof Error);
@@ -226,23 +272,16 @@ describe('cloud game tools', () => {
       status(400, 'invalid_revision'));
   });
 
-  test('get and read_file return the requested revision, not a later one', async () => {
+  test('get returns the requested revision, not a later one', async () => {
     const got = await kernelCall('opendesign_project_read', { action: 'get' }, r2);
     assert.equal(got.id, gameId);
     assert.equal(got.revision, r2);
     assert.deepEqual(got.files.map((file: { path: string }) => file.path), ['index.html', 'main.js', 'notes.md']);
     const later = await tools.callGameTool(claims(), { name: 'openmotion_game_get', args: { id: gameId }, revision: r3 }) as any;
     assert.deepEqual(later.files.map((file: { path: string }) => file.path), ['index.html', 'notes.md']);
-
-    const read = await kernelCall('opendesign_file_read', { path: 'notes.md' }, r2);
-    assert.deepEqual(read, { path: 'notes.md', content: 'revision two', revision: r2 });
-    await assert.rejects(tools.callGameTool(claims(), { name: 'openmotion_game_read_file', args: { id: gameId, path: 'main.js' }, revision: r3 }),
-      status(404));
-    await assert.rejects(tools.callGameTool(claims(), { name: 'openmotion_game_read_file', args: { id: gameId, path: 'game.json' }, revision: r2 }),
-      status(400));
   });
 
-  test('validate and simulate run on a snapshot of the revision, which is removed afterwards', async () => {
+  test('validate runs on a snapshot of the revision, which is removed afterwards', async () => {
     const good = await kernelCall('opendesign_verify', { verifier: 'validate' }, r2);
     assert.equal(good.id, gameId);
     assert.equal(good.revision, r2);
@@ -251,8 +290,6 @@ describe('cloud game tools', () => {
     const bad = await tools.callGameTool(claims(), { name: 'openmotion_game_validate', args: { id: gameId }, revision: r3 }) as any;
     assert.equal(bad.passed, false);
     assert.ok(bad.diagnostics.some((item: { message: string }) => /missing\.js/.test(item.message)), JSON.stringify(bad.diagnostics));
-    await assert.rejects(tools.callGameTool(claims(), { name: 'openmotion_game_simulate', args: { id: gameId }, revision: r2 }),
-      status(400, 'GAME_NO_LOGIC_MODULE'));
     assert.deepEqual(await readdir(snapshotDir), []);
   });
 
@@ -263,6 +300,11 @@ describe('cloud game tools', () => {
     assert.equal(ready.status, 'ready');
     const meta = await tools.callGameTool(claims(), { name: 'openmotion_game_update_meta', args: { id: gameId, description: 'Slide the square' }, revision: r3 }) as any;
     assert.equal(meta.description, 'Slide the square');
+    const ads = { placements: [{ id: 'revive', kind: 'rewarded', label: 'Continue' }] };
+    await kernelCall('opendesign_project_write', { action: 'update_meta', params: { ads } }, r3);
+    assert.deepEqual((await games.get(gameId)).ads, ads);
+    await kernelCall('opendesign_project_write', { action: 'update_meta', params: { ads: null } }, r3);
+    assert.equal((await games.get(gameId)).ads, undefined);
 
     await assert.rejects(tools.callGameTool(claims(), { name: 'openmotion_game_publish', args: { id: gameId }, revision: r3 }),
       status(409, 'GAME_VALIDATION_FAILED'));
@@ -275,9 +317,11 @@ describe('cloud game tools', () => {
     assert.deepEqual(await readdir(snapshotDir), []);
   });
 
-  test('unknown tools, games kept on disk and other owners are refused', async () => {
-    await assert.rejects(tools.callGameTool(claims(), { name: 'openmotion_game_write_files', args: { id: gameId }, revision: r2 }),
-      status(404, 'unknown_tool'));
+  test('unknown and retired tools, games kept on disk and other owners are refused', async () => {
+    for (const name of ['openmotion_game_write_files', 'openmotion_game_read_file', 'openmotion_game_simulate', 'openmotion_game_playtest']) {
+      await assert.rejects(tools.callGameTool(claims(), { name, args: { id: gameId, path: 'index.html' }, revision: r2 }),
+        status(404, 'unknown_tool'));
+    }
     await assert.rejects(tools.callGameTool({ ...claims(), userId: 'nobody' }, { name: 'openmotion_game_get', args: {}, revision: r2 }),
       status(400, 'INVALID_WORKSPACE'));
     const local = gameProjectsFor((await storeFor(LOCAL_OWNER)).directory);
@@ -286,53 +330,33 @@ describe('cloud game tools', () => {
       status(409, 'game_not_on_shelf'));
   });
 
-  test('capture_cover and playtest run in a browser on the revision and keep their images on the data disk', async t => {
-    if (!await browserExecutable().catch(() => undefined)) { t.skip('Local Chrome is unavailable'); return; }
+  // Runs last: it commits revisions after r3.
+  test('capture_cover makes the screenshot the Agent saved in the revision the cover, without a browser', async () => {
     const games = gameProjectsFor((await storeFor(OWNER)).directory);
-    const gameDir = path.join(games.root, gameId);
+    const coverOf = async () => JSON.parse(await readFile(path.join(games.root, gameId, 'game.json'), 'utf8')).cover;
+    const capture = (revision: string) => tools.callGameTool(claims(), { name: 'openmotion_game_capture_cover', args: { id: gameId }, revision });
+    const before = await coverOf();
+
+    await assert.rejects(capture(r2), status(404, 'GAME_COVER_NOT_FOUND'));
+    const notImage = shelf.commit(projectId, { 'index.html': playableHtml, 'assets/cover.png': 'not an image' });
+    await assert.rejects(capture(notImage), status(400, 'GAME_COVER_INVALID'));
+    const tooSmall = shelf.commit(projectId, { 'index.html': playableHtml, 'assets/cover.png': pngHeader(320, 180) });
+    await assert.rejects(capture(tooSmall), status(400, 'GAME_COVER_INVALID'));
+    const blank = shelf.commit(projectId, { 'index.html': playableHtml, 'assets/cover.png': solidPng(1280, 720) });
+    await assert.rejects(capture(blank), status(422, 'GAME_BLANK_SCREEN'));
+    assert.equal(await coverOf(), before, 'a rejected cover leaves the game unchanged');
+
+    const saved = shelf.commit(projectId, { 'index.html': playableHtml, 'main.js': playableMain, 'assets/cover.png': pngHeader(1280, 720) });
     const commits = shelf.commits();
-    const playBase = (await games.get(gameId)).playUrl.replace(/index\.html$/, '');
-    try {
-      const captured = await tools.callGameTool(claims(), { name: 'openmotion_game_capture_cover', args: { id: gameId, delayMs: 200 }, revision: r2 }) as any;
-      assert.match(captured.cover, /^assets\/playtests\/cover-[a-f0-9]{8}\.png$/);
-      assert.equal(captured.screenshotPath, playBase + captured.cover);
-      assert.equal(captured.revision, r2);
-      assert.equal(JSON.parse(await readFile(path.join(gameDir, 'game.json'), 'utf8')).cover, captured.cover);
-      assert.equal(captured.game.cover, playBase + captured.cover);
-      const served = await games.staticFile(gameId, captured.cover);
-      assert.equal(served.mime, 'image/png');
-
-      const again = await tools.callGameTool(claims(), { name: 'openmotion_game_capture_cover', args: { id: gameId, delayMs: 200 }, revision: r2 }) as any;
-      const covers = (await readdir(path.join(gameDir, 'assets', 'playtests'))).filter(name => name.startsWith('cover-'));
-      assert.deepEqual(covers, [path.posix.basename(again.cover)], 'a new cover replaces the one captured before');
-
-      const report = await kernelCall('opendesign_verify', {
-        verifier: 'playtest', durationMs: 600, scripts: [{ type: 'key', key: 'd', event: 'down' }, { type: 'wait', ms: 300 }, { type: 'screenshot', label: 'moved' }, { type: 'key', key: 'd', event: 'up' }],
-      }, r2);
-      assert.equal(report.revision, r2);
-      const [client] = report.clients;
-      assert.ok(client.screenshotPath.startsWith('/motion-api/games/' + gameId + '/playtests/'), client.screenshotPath);
-      assert.ok(!JSON.stringify(report).includes(snapshotDir), 'no snapshot paths leak into the result');
-      for (const url of [client.screenshotPath, ...client.screenshots.map((shot: { path: string }) => shot.path)]) {
-        assert.equal((await games.playtestDiagnosticFile(gameId, path.posix.basename(url))).mime, 'image/png');
-      }
-      let failureImage: string | undefined;
-      await assert.rejects(tools.callGameTool(claims(), {
-        name: 'openmotion_game_playtest', args: { durationMs: 50 }, revision: r3,
-      }), (error: GameError) => {
-        assert.equal(error.code, 'GAME_ASSET_LOAD_FAILED');
-        failureImage = error.message.match(/Screenshot: (\/motion-api\/games\/[^ ]+\.png)/)?.[1];
-        return Boolean(failureImage);
-      });
-      assert.equal((await games.playtestDiagnosticFile(gameId, path.posix.basename(failureImage!))).mime, 'image/png');
-    } catch (error) {
-      if (/EPERM|EACCES|Operation not permitted|Failed to launch|sandbox|MachPortRendezvous|bootstrap_check_in/i.test(String(error))) {
-        t.skip('Sandbox blocks local Chrome or loopback: ' + String(error).slice(0, 300));
-        return;
-      }
-      throw error;
-    }
-    assert.equal(shelf.commits(), commits, 'outputs never go to Shelf');
-    assert.deepEqual(await readdir(snapshotDir), []);
+    const captured = await kernelCall('opendesign_studio_action', { action: 'capture_cover' }, saved);
+    assert.equal(captured.cover, 'assets/cover.png');
+    assert.equal(captured.revision, saved);
+    assert.equal(captured.game.cover, (await games.get(gameId)).playUrl.replace(/index\.html$/, '') + 'assets/cover.png');
+    assert.equal(await coverOf(), 'assets/cover.png');
+    const served = await games.staticFile(gameId, 'assets/cover.png');
+    assert.equal(served.mime, 'image/png');
+    assert.deepEqual(served.data, pngHeader(1280, 720));
+    assert.equal(shelf.commits(), commits, 'the tool never writes Shelf');
+    assert.deepEqual(await readdir(snapshotDir), [], 'no snapshot is made');
   });
 });

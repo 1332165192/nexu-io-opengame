@@ -16,7 +16,7 @@ import {
   McpToolDispatcher,
   createMcpHttpRoutes,
 } from '../../src/mcp/index.ts';
-const KERNEL_NAMES = ['opendesign_project_read', 'opendesign_file_read', 'opendesign_verify', 'opendesign_project_write', 'opendesign_studio_action', 'opendesign_publish'];
+const KERNEL_NAMES = ['opendesign_project_read', 'opendesign_verify', 'opendesign_project_write', 'opendesign_studio_action', 'opendesign_publish'];
 
 const SECRET = '0'.repeat(32);
 const GAME_ID = 'game-1';
@@ -24,6 +24,7 @@ const project = { studio: 'game', projectId: GAME_ID };
 
 function makeConfig(): AppConfig {
   return parseConfig({
+    APP_PRODUCT: 'opengame',
     NODE_ENV: 'test',
     WORKER_ROLE: 'api',
     APP_PUBLIC_ORIGIN: 'https://motion.example.test',
@@ -83,7 +84,6 @@ function setup(options: { active?: boolean; withBridge?: boolean; bridgeError?: 
       async callGameTool(c, call) {
         bridgeCalls.push({ claims: c, call });
         if (options.bridgeError) throw options.bridgeError;
-        if (call.name === 'openmotion_game_read_file') return { path: call.args.path, content: 'Héllo', revision: call.revision };
         if (call.name === 'openmotion_game_get') return { id: call.args.id, files: ['index.html'], revision: call.revision };
         return { id: call.args.id, revision: call.revision, ok: true };
       },
@@ -286,7 +286,7 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
 
   it('rejects a game other than the turn game with 403 game_not_in_turn', async () => {
     const { app, token, bridgeCalls } = setup();
-    const body = await callTool(app, token, 'opendesign_file_read', { ...project, projectId: 'other-game', path: 'index.html' });
+    const body = await callTool(app, token, 'opendesign_project_read', { ...project, projectId: 'other-game', action: 'get' });
     assert.equal(body.result.isError, true);
     assert.equal(body.result.structuredContent.error?.code, 'game_not_in_turn');
     assert.equal(body.result.structuredContent.error?.status, 403);
@@ -295,17 +295,26 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
 
   it('passes the claims, revision and arguments to the bridge and returns its result', async () => {
     const { app, token, bridgeCalls, claims } = setup();
-    const body = await callTool(app, token, 'opendesign_file_read', { ...project, path: 'index.html', offset: 1, length: 2 });
+    const body = await callTool(app, token, 'opendesign_project_read', { ...project, action: 'get' });
     assert.notEqual(body.result.isError, true);
-    assert.deepEqual(body.result.structuredContent, { path: 'index.html', content: 'é', revision: 'rev-42', offset: 1, bytes: 2, totalBytes: 6, nextOffset: 3 });
-    assert.deepEqual(bridgeCalls, [{
-      claims,
-      call: { name: 'openmotion_game_read_file', args: { id: GAME_ID, path: 'index.html' }, revision: 'rev-42' },
-    }]);
+    assert.deepEqual(body.result.structuredContent, { id: GAME_ID, studio: 'game', revision: 'rev-42', files: ['index.html'] });
+    assert.deepEqual(bridgeCalls, [{ claims, call: { name: 'openmotion_game_get', args: { id: GAME_ID }, revision: 'rev-42' } }]);
+  });
 
-    const inventory = await callTool(app, token, 'opendesign_file_read', project);
-    assert.deepEqual(inventory.result.structuredContent, { ...project, revision: 'rev-42', files: ['index.html'] });
-    assert.deepEqual(bridgeCalls[1]?.call, { name: 'openmotion_game_get', args: { id: GAME_ID }, revision: 'rev-42' });
+  it('tells the Agent where file reading, playtests and simulations moved without calling the bridge', async () => {
+    const { app, token, bridgeCalls } = setup();
+    const fileRead = await callTool(app, token, 'opendesign_file_read', { ...project, path: 'index.html' });
+    assert.equal(fileRead.result.isError, true);
+    assert.equal(fileRead.result.structuredContent.error?.status, 404);
+    assert.match(JSON.stringify(fileRead.result.structuredContent), /directly under \/workspace/);
+    for (const [verifier, hint] of [['playtest', /sandbox browser/], ['simulate', /Node/]] as const) {
+      const body = await callTool(app, token, 'opendesign_verify', { ...project, verifier });
+      assert.equal(body.result.isError, true, verifier);
+      assert.equal(body.result.structuredContent.error?.status, 400, verifier);
+      assert.equal((body.result.structuredContent.error as Record<string, unknown>)?.invalid_field, 'verifier', verifier);
+      assert.match(JSON.stringify(body.result.structuredContent), hint, verifier);
+    }
+    assert.equal(bridgeCalls.length, 0);
   });
 
   it('routes each enabled operation to the game and revision authorized for this turn', async () => {
@@ -313,13 +322,13 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     const cases: Array<[string, Record<string, unknown>, string, Record<string, unknown>]> = [
       ['project_read', { action: 'get' }, 'get', {}],
       ['verify', { verifier: 'validate' }, 'validate', {}],
-      ['verify', { verifier: 'playtest', clients: 1, params: { durationMs: 800 } }, 'playtest', { clients: 1, durationMs: 800 }],
       ['verify', { verifier: 'compliance', params: { triage: true } }, 'compliance_audit', { triage: true }],
-      ['verify', { verifier: 'simulate', scripts: 'idle' }, 'simulate', { scripts: 'idle' }],
       ['project_write', { action: 'update_meta', title: 'Updated' }, 'update_meta', { title: 'Updated' }],
       ['project_write', { action: 'set_status', status: 'ready' }, 'set_status', { status: 'ready' }],
       ['studio_action', { action: 'search_game_props', params: { query: 'hover' } }, 'search_game_props', { query: 'hover' }],
       ['studio_action', { action: 'import_game_prop', params: { catalogId: 'opengame-kits:vehicles/drift_coupe', palette: 'ember' } }, 'import_game_prop', { catalogId: 'opengame-kits:vehicles/drift_coupe', palette: 'ember' }],
+      ['studio_action', { action: 'customize', params: { subAction: 'get' } }, 'customize', { subAction: 'get' }],
+      ['studio_action', { action: 'customize', params: { subAction: 'save', customization: { skinId: 'blue' }, shelfRevision: 'rev-42' } }, 'customize', { subAction: 'save', customization: { skinId: 'blue' }, shelfRevision: 'rev-42' }],
       ['studio_action', { action: 'capture_cover', params: { delayMs: 20 } }, 'capture_cover', { delayMs: 20 }],
       ['studio_action', { action: 'tune', params: { subAction: 'commit', patch: { speed: 2 } } }, 'tune', { action: 'commit', patch: { speed: 2 } }],
       ['publish', { target: 'local_market', action: 'publish' }, 'publish', {}],
@@ -340,8 +349,8 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
       ['project_read', { action: 'list' }],
       ['project_write', { action: 'create' }],
       ['project_write', { action: 'update_meta', params: { id: 'another-game' } }],
-      ['verify', { verifier: 'playtest', params: { projectId: 'another-game' } }],
-      ['verify', { verifier: 'playtest', params: { action: 'export' } }],
+      ['verify', { verifier: 'validate', params: { projectId: 'another-game' } }],
+      ['verify', { verifier: 'compliance', params: { action: 'export' } }],
       ['studio_action', { action: 'export' }],
       ['studio_action', { action: 'tune', params: { subAction: 'get', action: 'commit' } }],
       ['publish', { target: 'cloud_web', action: 'publish' }],

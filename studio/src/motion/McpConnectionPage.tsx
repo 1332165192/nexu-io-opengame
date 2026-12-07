@@ -1,6 +1,7 @@
 import { Collapsible } from '@base-ui/react/collapsible';
 import { Button } from 'open-design-ui/button';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { currentProductId } from '../../../shared/product-identity';
 import { claudeDesktopManualConnection, integrationConfig, isStreamableHttpTransport, manualConnection, setupGuideUrl, setupPrompt, transcriptExamplePrompt, type IntegrationInfo } from '../../../shared/integration';
 import { clipMoveExample, projectEditExample } from '../../../shared/clip-move-guide';
 import { projectFileExample } from '../../../shared/project-file-guide';
@@ -9,6 +10,7 @@ import { findScenario, scenarioAgentPrompt } from '../../../shared/scenarios';
 import { findTechniqueStudio } from '../../../shared/studio-catalog';
 import { brand, designSystemAsset } from '../../../packages/design-system/index.js';
 import { Tabs, TabsIndicator, TabsList, Tab } from '../components/ui/Tabs';
+import { Skeleton } from '../components/ui/Skeleton';
 import { StudioToastViewport } from '../components/StudioToastViewport';
 import { copyTextToClipboard } from '../utils/clipboard';
 import { useToast } from '../hooks/useToast';
@@ -22,6 +24,7 @@ import { McpDeveloperDrawer } from './McpDeveloperDrawer';
 import { McpFeatureCarousels } from './McpFeatureCarousels';
 import { McpHeroAmbientCanvas } from './McpHeroAmbientCanvas';
 import { McpHeroShowcaseStage } from './McpHeroShowcaseStage';
+import { McpHostedMediaFaq, McpHostedMediaSteps } from './McpHostedMediaGuide';
 import { McpManualConfiguration } from './McpManualConfiguration';
 import { McpSiteFooter } from './McpSiteFooter';
 import { McpTemplateShowcase } from './McpTemplateShowcase';
@@ -105,7 +108,10 @@ export function McpConnectionPage({
   const { info, failed, retry } = useIntegrationInfo();
   const brandKitEnabled = useCloudFeatureEnabled('brandKit');
   const httpTransport = isStreamableHttpTransport(info?.transport) ? info.transport : null;
-  const primaryClients = httpTransport ? clients : clients.filter(supportsLocalConnection);
+  const cloudWeb = useCloudWebMode();
+  const mediaOnly = cloudWeb && (info ? info.name === 'OpenGame' : currentProductId() === 'opengame');
+  const loadingMediaSetup = mediaOnly && !info && !failed;
+  const primaryClients = httpTransport || mediaOnly ? clients : clients.filter(supportsLocalConnection);
   const [manualScenario, setManualScenario] = useState<{ id: string; text: string } | null>(null);
   const [localRoute, setLocalRoute] = useState(() => readWorkspacePage(location.search, location.hash, location.pathname));
   const [setupResult, setSetupResult] = useState<{
@@ -172,7 +178,6 @@ export function McpConnectionPage({
 
   const page = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const cloudWeb = useCloudWebMode();
   const { account } = useAccountSummary({ eager: !inSettings });
   const signedOut = account?.state === 'signed-out';
   const [galleryPosition] = useState(readMcpGalleryPosition);
@@ -361,9 +366,17 @@ export function McpConnectionPage({
   const primaryCtaIcon = desktop ? 'arrow-down-s-line' : cursorDeeplink ? 'arrow-right-up-line' : 'file-copy-line';
 
   const [heroLine1Before, heroLine1After = ''] = t('In {agent}', { agent: '__AGENT__' }).split('__AGENT__');
-  const [heroLine2Before, heroLine2After = ''] = t('Create editable videos with {brand}', { brand: '__BRAND__' }).split('__BRAND__');
+  const [heroLine2Before, heroLine2After = ''] = t(mediaOnly ? 'Connect to {brand} MCP' : 'Create editable videos with {brand}', { brand: '__BRAND__' }).split('__BRAND__');
   const [entitlementBefore, entitlementAfter] = t('Sign in with OpenDesign to view {details}.', { details: '__DETAILS__' }).split('__DETAILS__');
   const Container = inSettings ? 'section' : 'main';
+  const renderSetup = (controls: ReactNode) => mediaOnly ? (
+    <McpHostedMediaSteps key={client.id} agent={agent} tools={availableCloudTools} enabled={Boolean(httpTransport && supported)}
+      onCopy={(text, tool) => copy(text, { kind: 'starter', capability: tool, includesSetup: false }, t('Copied. Paste into your Agent.'))}>
+      {failed ? <SettingsError retry={retry} /> : info && !httpTransport ? (
+        <p className="om-muted">{t('Remote connection unavailable')}</p>
+      ) : controls}
+    </McpHostedMediaSteps>
+  ) : controls;
 
   return (
     <Tabs
@@ -373,6 +386,7 @@ export function McpConnectionPage({
         <Container
           ref={page}
           className="om-mcp-page"
+          data-media-guide={mediaOnly || undefined}
           data-in-settings={inSettings || undefined}
           aria-labelledby="mcp-title"
           onKeyDown={event => event.stopPropagation()}
@@ -434,12 +448,14 @@ export function McpConnectionPage({
                   <span className="om-mcp-h1-logo om-mcp-h1-od" aria-hidden="true">
                     <img src={designSystemAsset(brand.loadingMark)} alt="" />
                   </span>
-                  <span>OpenDesign</span>
+                  <span>{mediaOnly ? 'OpenGame' : 'OpenDesign'}</span>
                 </span>
                 {heroLine2After.trim() ? <span>{heroLine2After.trim()}</span> : null}
               </span>
             </h1>
-
+            {mediaOnly && <p className="om-muted om-mcp-media-lead">{t('Generate images, videos, and audio in your workspace.')}</p>}
+            {renderSetup(<>
+            {loadingMediaSetup && <div className="om-mcp-media-endpoint-loading" role="status" aria-label={t('Loading settings…')}><Skeleton className="size-full" /></div>}
             {httpTransport && (
               <div className="om-settings-tags om-mcp-hero-endpoint" data-mcp-endpoint>
                 <span className="om-badge" data-active="true">Streamable HTTP · {httpTransport.url}</span>
@@ -451,7 +467,7 @@ export function McpConnectionPage({
               </div>
             )}
 
-            {!supported ? (
+            {!supported && !loadingMediaSetup ? (
               <div className="om-card om-mcp-unavailable om-mcp-unavailable-hero">
                 <RemixIcon name="information-line" size={28} />
                 <h2>{t(httpTransport ? 'HTTPS required for ChatGPT Cloud' : 'Remote connection unavailable')}</h2>
@@ -472,6 +488,7 @@ export function McpConnectionPage({
               </div>
             ) : (
               <>
+                {mediaOnly && !desktop && !manualOpen && <p className="om-muted">{t('Send this instruction to your Agent to register the Streamable HTTP /mcp server and verify your workspace.')}</p>}
                 <div className="om-mcp-hero-cta-row">
                   <Button
                     variant="plain"
@@ -479,6 +496,7 @@ export function McpConnectionPage({
                     aria-label={primaryCtaLabel}
                     aria-expanded={desktop ? manualOpen : undefined}
                     aria-controls={desktop ? manualPanelId : undefined}
+                    disabled={mediaOnly && !httpTransport}
                     data-copied={setupCopied || undefined}
                     onClick={() => void handlePrimarySetup()}
                   >
@@ -489,6 +507,7 @@ export function McpConnectionPage({
                     <Button
                       variant="plain"
                       className="om-mcp-btn-secondary"
+                      disabled={loadingMediaSetup}
                       aria-expanded={manualOpen}
                       aria-controls={manualPanelId}
                       onClick={handleToggleManual}
@@ -498,7 +517,7 @@ export function McpConnectionPage({
                   )}
                 </div>
 
-                {httpTransport && client.host !== 'chatgpt' && !desktop && (
+                {httpTransport && !mediaOnly && client.host !== 'chatgpt' && !desktop && (
                   <p className="om-mcp-hero-note" data-mcp-local-migration-hint>
                     <RemixIcon name="information-line" size={14} aria-hidden="true" />
                     <span>{t('Upgrading from local OpenMotion? Paste the instruction above—your Agent will remove the legacy local MCP/plugin and switch to Cloud (local project files stay intact).')}</span>
@@ -569,13 +588,13 @@ export function McpConnectionPage({
                         </McpManualConfiguration>
                       )}
 
-                      {httpTransport && client.host !== 'chatgpt' && (
+                      {httpTransport && !mediaOnly && client.host !== 'chatgpt' && (
                         <div className="om-mcp-manual-note" data-mcp-manual-migration-note>
                           <span>{t('Switching from local OpenMotion? Remove any legacy local stdio MCP entry or local Codex plugin first (for example, codex mcp remove openmotion) before applying the setup above. Local project files stay intact.')}</span>
                         </div>
                       )}
 
-                      {!httpTransport && client.host === 'deepseek' && (
+                      {!mediaOnly && !httpTransport && client.host === 'deepseek' && (
                         <div className="om-mcp-manual-note">
                           <span>{t('Optional: embed the Studio editor right inside DeepSeek Harness with the standalone host plugin (remove the plain MCP entry above first).')}</span>
                           <a href={DSH_PLUGIN_URL} target="_blank" rel="noreferrer">
@@ -585,7 +604,7 @@ export function McpConnectionPage({
                         </div>
                       )}
 
-                      {!httpTransport && client.id === 'desktop' && (
+                      {!mediaOnly && !httpTransport && client.id === 'desktop' && (
                         <div className="om-mcp-manual-note">
                           <span>{t('Note: Claude Desktop has no local terminal access — keep your local OpenDesign service running before merging this JSON.')}</span>
                         </div>
@@ -595,12 +614,14 @@ export function McpConnectionPage({
                 </Collapsible.Root>
               </>
             )}
+            </>)}
           </section>
         </div>
       </div>
 
       {/* Main Content Container */}
-      <div className="om-mcp-content">
+      {mediaOnly && <McpHostedMediaFaq tools={availableCloudTools} onOpen={index => click('mcp_faq', 'faq_open', { faq_index: index })} />}
+      {!mediaOnly && <div className="om-mcp-content">
         {matchedExample && (
           <section
             id={`mcp-example-${matchedExample.id}`}
@@ -745,9 +766,9 @@ export function McpConnectionPage({
           onToggleTools={expanded => click('mcp_capabilities', 'tool_list_open', { expanded })}
           onFaqOpen={faqIndex => click('mcp_faq', 'faq_open', { faq_index: faqIndex })}
         />
-      </div>
+      </div>}
 
-      {!inSettings && (
+      {!inSettings && !mediaOnly && (
         <McpSiteFooter
           community={community}
           onScrollTo={scrollTo}

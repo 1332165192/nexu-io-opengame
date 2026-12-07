@@ -59,14 +59,17 @@ it('keeps template browsing separate from connection setup', async () => {
   await mount('templates'); expect(document.body.textContent).toBe('Template library fixture'); expect(fetcher).not.toHaveBeenCalled();
 });
 
-it('skips the external connection dialog and discovery on hosted OpenGame', async () => {
+it('opens the external connection dialog with hosted OpenGame discovery', async () => {
   vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
   setCachedCloudDisklessMode(true);
-  const fetcher = vi.fn();
+  const integration = buildCloudIntegrationInfo({
+    product: 'opengame', publicOrigin: 'https://game.example.test', version: '1.2.3', authMode: 'oidc', tools: [],
+  });
+  const fetcher = vi.fn(async (_url: string) => Response.json(integration));
   vi.stubGlobal('fetch', fetcher);
   await mount();
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
-  expect(fetcher).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Workspace reachable');
+  expect(fetcher.mock.calls[0][0]).toBe('/motion-api/account/integration');
 });
 
 it('recovers from an unavailable integration without showing stale configuration', async () => {

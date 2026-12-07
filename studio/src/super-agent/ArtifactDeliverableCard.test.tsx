@@ -3,8 +3,10 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SuperAgentArtifact } from '../../../shared/super-agent';
+import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { I18nProvider } from '../i18n/I18n';
-import { bundledGames, communityGames } from '../motion/game/gameCatalog';
+import { persistGameCopy, resetGameSkinsForTest } from '../motion/game/gameSkins';
+import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
 import { ArtifactDeliverableCard } from './ArtifactDeliverableCard';
 import { SupportingAssetsSection } from './SupportingAssetsSection';
 import { gamePublishActions, gamePublishSessionFor, resetGamePublishStore } from './gamePublish/gamePublishStore';
@@ -19,7 +21,9 @@ async function flush() {
 }
 
 afterEach(() => {
+  setCachedCloudDisklessMode(null);
   resetGamePublishStore();
+  resetGameSkinsForTest();
   document.body.innerHTML = '';
   vi.restoreAllMocks();
 });
@@ -124,6 +128,33 @@ describe('ArtifactDeliverableCard', () => {
     act(() => root.unmount());
   });
 
+  it.each([true, false])('downloads the resolved Shelf revision only after saving (success: %s)', async succeeds => {
+    const game = { ...bundledGames[0], id: 'g-export', shelfProjectId: 'shelf-copy', shelfRevision: 'r1' };
+    const deferred = Promise.withResolvers<typeof game>();
+    vi.spyOn(gameApi, 'saveRemixState').mockImplementation(() => deferred.promise);
+    const fetchZip = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new Blob(['zip'])));
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:zip');
+    const { container, onNotify, root } = renderCard({
+      id: 'game:g-export', projectId: game.id, kind: 'game-project', title: 'Game',
+      createdAt: 1, updatedAt: 1, url: '/cloud-api/games/g-export/play/index.html?revision=r1',
+    });
+    const saving = persistGameCopy(game, { skinId: 'sea' }).catch(() => {});
+    const button = [...container.querySelectorAll('button')].find(item => item.textContent?.includes('Export ZIP'))!;
+    await act(async () => button.click());
+    expect(fetchZip).not.toHaveBeenCalled();
+    await act(async () => {
+      if (succeeds) deferred.resolve({ ...game, shelfRevision: 'r2' });
+      else deferred.reject(new Error('Game changed'));
+      await saving;
+    });
+    if (succeeds) expect(fetchZip).toHaveBeenCalledWith('/cloud-api/games/g-export/export?revision=r2');
+    else {
+      expect(fetchZip).not.toHaveBeenCalled();
+      expect(onNotify).toHaveBeenCalledWith('Game changed', 'error');
+    }
+    act(() => root.unmount());
+  });
+
   it('provides tailored share/export actions across design, motion, asset, brand-kit, and web artifacts', async () => {
     const cases: { artifact: SuperAgentArtifact; expected: string[] }[] = [
       {
@@ -213,6 +244,32 @@ describe('ArtifactDeliverableCard', () => {
       act(() => root.unmount());
       container.remove();
     }
+  });
+
+  it.each(['motion-project', 'motion-export', 'asset-video', 'asset-image'] as const)(
+    'offers cloud preview sharing only on the editable Motion project (%s)', kind => {
+      setCachedCloudDisklessMode(true);
+      const { root, container } = renderCard({
+        id: 'artifact', kind, title: 'Reel', projectId: 'motion-reel', createdAt: 1, updatedAt: 1,
+      });
+      expect(Boolean(container.querySelector('button[aria-label="Share"]'))).toBe(kind === 'motion-project');
+      act(() => root.unmount());
+    },
+  );
+
+  it('labels an open Motion project as editable and shows the active action without an icon', () => {
+    const project: SuperAgentArtifact = {
+      id: 'motion:reel', kind: 'motion-project', title: 'Product Reel', projectId: 'reel',
+      createdAt: 1, updatedAt: 2,
+    };
+    const { container, root } = renderCard(project, { isActiveInViewer: true });
+    const action = container.querySelector('.om-sa-deliverable-btn[data-primary]');
+    expect(container.textContent).toContain('Editable project');
+    expect(action?.textContent).toBe('Editable project open');
+    expect(action?.hasAttribute('data-viewer-active')).toBe(true);
+    expect(action?.querySelector('svg')).toBeNull();
+    act(() => root.unmount());
+    container.remove();
   });
 
   it('strips internal routing prefixes from model subtitles, frames portrait covers, and reflects active Viewer state', async () => {
@@ -386,15 +443,13 @@ describe('ArtifactDeliverableCard', () => {
     expect(playSpy).toHaveBeenCalledTimes(1);
     expect(onOpenArtifactId).not.toHaveBeenCalled();
 
-    // Image card opens lightbox with cleaned model subtitle without invoking onOpenArtifactId
+    // The image card uses its cleaned model tooltip and opens the Viewer.
     const imgMain = container.querySelector<HTMLButtonElement>('.om-sa-visual-card[data-kind="asset-image"] .om-sa-visual-card-trigger')!;
     expect(imgMain.title).toContain('GPT Image 2');
     await act(async () => imgMain.click());
     await flush();
-    expect(document.querySelector('.om-sa-lightbox-popup')).toBeTruthy();
-    expect(document.querySelector('.om-sa-lightbox-sub')?.textContent).toContain('GPT Image 2');
-    expect(document.querySelector<HTMLImageElement>('.om-sa-lightbox-img')?.src).toContain('/motion-api/assets/bg-1/versions/v-1/media');
-    expect(onOpenArtifactId).not.toHaveBeenCalled();
+    expect(document.querySelector('.om-sa-lightbox-popup')).toBeNull();
+    expect(onOpenArtifactId).toHaveBeenCalledExactlyOnceWith(imgArtifact.id);
 
     act(() => root.unmount());
     expect(pauseSpy).toHaveBeenCalled();

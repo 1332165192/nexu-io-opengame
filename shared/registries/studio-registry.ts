@@ -4,6 +4,7 @@
  */
 import { designExportFormats, designScenarios } from '../design-project.ts';
 import { gameGenres, gameSettings, gameStyles } from '../game-contract.ts';
+import { gameCustomizeFields } from '../game-tools.ts';
 import { canvasPresets } from '../composition-canvas.ts';
 import type { StudioOperationSpec, StudioSpec } from './types.ts';
 
@@ -143,6 +144,12 @@ const gameStudioSpec: StudioSpec = {
     },
   },
   actions: {
+    customize: {
+      id: 'customize',
+      summary: 'Read or save an owned game copy’s remix settings. For save, supply the full customization and the shelfRevision returned by get for hosted games.',
+      readOnly: false, readOnlySubActions: ['get'], schemaMode: 'on_demand',
+      inputSchema: obj(gameCustomizeFields, ['subAction']), responseEnvelope: 'json',
+    },
     capture_cover: {
       id: 'capture_cover',
       summary: 'Capture 1280x720 cover image to assets/cover.png via server-owned headless Chrome.',
@@ -172,7 +179,7 @@ const gameStudioSpec: StudioSpec = {
       readOnly: false,
       schemaMode: 'on_demand',
       inputSchema: obj({
-        format: { enum: ['playable', 'douyin_minigame', 'taptap', 'zip'] },
+        format: { enum: ['playable', 'douyin_minigame', 'taptap', 'playgama', 'openpaas', 'zip'] },
         network: { enum: ['douyin_playable', 'tencent_playable', 'mraid', 'applovin', 'google', 'unity', 'meta', 'tiktok', 'mintegral', 'moloco', 'liftoff'] },
         ios: { type: 'string', maxLength: 500 },
         android: { type: 'string', maxLength: 500 },
@@ -181,6 +188,9 @@ const gameStudioSpec: StudioSpec = {
         ctaText: { type: 'string', maxLength: 80 },
         startLevel: { type: 'integer', minimum: 1, maximum: 50 },
         mode: { type: 'string', maxLength: 40 },
+        rewardedUnitId: { type: 'string', maxLength: 200 },
+        interstitialUnitId: { type: 'string', maxLength: 200 },
+        bannerUnitId: { type: 'string', maxLength: 200 },
         outputPath: { type: 'string', maxLength: 400 },
       }, ['format']),
       responseEnvelope: 'json',

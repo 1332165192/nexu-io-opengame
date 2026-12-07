@@ -11,7 +11,7 @@
  * local Agent CLIs on the server.
  */
 import { constants } from 'node:fs';
-import { access, mkdir } from 'node:fs/promises';
+import { access, mkdir, readdir } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-auth.ts';
@@ -20,7 +20,7 @@ import type { PilotTurnClaims } from '../src/auth/pilot-turn-token.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
 import { setLibraryAccess, type LibraryIndexInput, type LibraryVersionFile } from './cloud/shelf/library-index.ts';
 import { configuredRemixShelf } from './cloud/shelf-remix.ts';
-import { cloudDataDir, cloudDataKey, isCloudDataOwner, type CloudDataOwner } from '../shared/cloud-data-dir.ts';
+import { cloudDataDir, cloudDataKey, isCloudDataOwner, listCloudDataOwners, type CloudDataOwner } from '../shared/cloud-data-dir.ts';
 import { runtimeEnv } from '../shared/runtime-env.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 
@@ -28,14 +28,24 @@ type ServerModule = typeof import('../server.ts');
 type WorkspaceModule = typeof import('../workspace.ts');
 type SuperAgentModule = typeof import('./super-agent.ts');
 
+/** How often the bridge looks for cloud turns whose Pilot grant no process renews (OPEND-6259). */
+export const PILOT_TURN_SCAN_MS = 60_000;
+
 export type CloudBridgeOptions = {
   /** Root of the persistent data disk; each person gets the directory `shared/cloud-data-dir.ts` names. */
   dataDir: string;
   /** Public origin of the cloud app (`APP_PUBLIC_ORIGIN`). */
   publicOrigin: string;
   amrPilotAuth?: AmrPilotAuthClient;
+  /**
+   * Rebuilds a signed-in session from its token hash, so a cloud turn left by a restart is picked up and its Pilot
+   * grant renewed while nobody has the conversation open (OPEND-6259). Without it turns are picked up on request only.
+   */
+  pilotSession?: (sessionKey: string) => AmrPilotSession;
   /** Issues each Pilot turn's OpenGame MCP tokens (OPEND-6188); without it turns run without them. */
   pilotTurnTokens?: PilotTurnTokenIssuer;
+  /** Hard limit of one Pilot turn (`PILOT_TURN_TIMEOUT_MINUTES`); `SUPER_AGENT_TURN_TIMEOUT_MS` without it. */
+  pilotTurnLimitMs?: number;
   /** The workspace's asset library (OPEND-6234); the api binds it to its asset library service. */
   library?: {
     index(workspaceId: string, input: LibraryIndexInput): Promise<unknown>;
@@ -45,6 +55,7 @@ export type CloudBridgeOptions = {
 
 export type CloudBridge = {
   importGameProp(owner: CloudDataOwner, gameId: string, catalogId: unknown, palette?: unknown): ReturnType<import('../game-projects.ts').GameProjects['importBuiltInProp']>;
+  customizeGame(owner: CloudDataOwner, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
   /** Runs one request through `server.ts` against the signed-in person's own data directory. */
   handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
@@ -122,6 +133,7 @@ export async function createCloudBridge(
     import('./cloud/pilot/run.ts'),
   ]);
   pilotRun.setPilotTurnTokenIssuer(options.pilotTurnTokens);
+  pilotRun.setPilotTurnLimitMs(options.pilotTurnLimitMs);
   if (runtimes.isLocalDirectEnabled(env)) {
     throw new CloudBridgeConfigError('local Agent CLIs are still enabled after setting the cloud deployment mode');
   }
@@ -158,12 +170,45 @@ export async function createCloudBridge(
   const context: Parameters<ServerModule['handler']>[3] = {};
   const pilotAuthorization = options.amrPilotAuth && createPilotAuthorization(options.amrPilotAuth, env);
   let closing = false;
+
+  // Cloud turns whose grant is on disk but renewed by no process: one left by a restart, or one whose process
+  // could not reach Pilot. Each is picked up with the session of the person who started it.
+  const pilotSession = pilotAuthorization ? options.pilotSession : undefined;
+  let scanning: Promise<void> | undefined;
+  const resumeDetachedPilotTurns = async (session: (sessionKey: string) => AmrPilotSession) => {
+    for (const owner of await listCloudDataOwners(dataDir)) {
+      if (closing) return;
+      const grants = await readdir(path.join(cloudDataDir(dataDir, owner), 'super-agent', 'pilot-grants')).catch(() => []);
+      if (!grants.length) continue;
+      const store = await storeFor(owner);
+      await superAgent.superAgentConversations(store).resumeDetachedPilotTurns(sessionKey =>
+        server.superAgentRuntimeFor(store, context, publicOrigin.origin, pilotAuthorization!.access(session(sessionKey))));
+    }
+  };
+  const scanPilotTurns = () => {
+    if (closing || scanning || !pilotSession) return;
+    scanning = resumeDetachedPilotTurns(pilotSession)
+      .catch(error => console.warn('[cloud-bridge] Could not pick up cloud turns', { error: (error as Error)?.message }))
+      .finally(() => { scanning = undefined; });
+  };
+  const scanTimer = pilotSession ? setInterval(scanPilotTurns, PILOT_TURN_SCAN_MS) : undefined;
+  scanTimer?.unref();
+  scanPilotTurns();
+
   const gameTools = gameToolsModule.createCloudGameTools({ storeFor, shelf });
 
   return {
     async importGameProp(owner, gameId, catalogId, palette) {
       const store = await storeFor(owner);
       return games.gameProjectsFor(store.directory).importBuiltInProp(gameId, catalogId, palette);
+    },
+    async customizeGame(owner, args) {
+      if (!isCloudDataOwner(owner)) throw new games.GameError('Invalid workspace', 400);
+      const store = await storeFor(owner);
+      const service = games.gameProjectsFor(store.directory);
+      const id = String(args.id);
+      return args.subAction === 'get' ? service.getRemixState(id)
+        : service.updateRemixState(id, args.customization, typeof args.shelfRevision === 'string' ? args.shelfRevision : undefined);
     },
     async getShelfBinding(owner, gameId) {
       if (!isCloudDataOwner(owner)) return undefined;
@@ -203,6 +248,8 @@ export async function createCloudBridge(
     },
     async close() {
       closing = true;
+      clearInterval(scanTimer);
+      await scanning;
       await Promise.allSettled(
         [...stores.values()].map(store => superAgent.superAgentConversations(store).close()),
       );

@@ -230,6 +230,7 @@ function createMockStorage(stagedSizes: Map<string, number>): StoragePort {
 
 function makeMcpConfig(overrides: Record<string, string | undefined> = {}): AppConfig {
   return parseConfig({
+    APP_PRODUCT: 'openmotion',
     NODE_ENV: 'test',
     WORKER_ROLE: 'api',
     APP_PUBLIC_ORIGIN: 'https://motion.example.test',

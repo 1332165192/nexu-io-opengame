@@ -17,13 +17,15 @@ Studio sends `POST /cloud-api/games/{id}/remix` with the selected card's `templa
 
 Read the selected card's `remix` field for skin IDs, numeric fields and limits, and replaceable image slots. Pass image choices in `customization.images`, keyed by slot. The returned game owns the selected artwork and settings in its Shelf project. Opening the game on another device, sharing it or exporting it reads those saved files. An exact retry uses the original request ID.
 
+To edit an owned copy, sign in and read `GET /cloud-api/games/{id}/remix-state` using the copy’s ID. Send the full `customization` and the returned `shelfRevision` as `expectedRevision` in a `POST` to the same URL. An empty customization restores the copy’s original settings. If another edit advanced the revision, the save returns HTTP 409. Reopen the copy to see the current selection. Use the revision returned by a successful save when publishing or downloading the ZIP.
+
 ## Game sharing
 
 For an owned game, call `openmotion_assets_use` with `action="web_publish"` and a `webPublish` object containing `targetKind="game"`, `targetId` and `command`. Use `files` with an optional `revision` for the directory and an authenticated ZIP download URL (64 MiB maximum). Use `status` for freshness, `publish` to freeze the latest playable revision, and `unpublish` to disable the public URL. With `command="publish"`, `deployMode="resume"` reopens the frozen revision and `new_link` replaces its URL.
 
 Use `command="audit"` with the selected `revision` to check the source before publishing. Set `chinaStore=true` for China store checks. The report includes reasons and a check count. The creator can still publish if the audit is unavailable. For a channel package, use `command="export"` with `format="taptap"`, `"douyin_minigame"` or `"playable"`. Playable ads also accept a network and store URLs. The response includes package checks and an authenticated download URL for that revision.
 
-A Pilot turn calls `opendesign_verify` with `studio="game"`, its bound `projectId`, and `verifier="compliance"` to read the full report and file digests at its Shelf revision. Use `verifier="playtest"` to play the same revision. Pilot edits source files in its mounted workspace. The scoped tool list is available from `tools/list`. Playtest results include owner-authenticated image URLs for captures and contact sheets. These files stay outside exported games. The hosted original-remake action opens a separate Shelf game and conversation for the editable starter.
+A Pilot turn calls `opendesign_verify` with `studio="game"`, its bound `projectId`, and `verifier="compliance"` to read the full report and file digests at its Shelf revision. Pilot reads and edits source files in its mounted workspace, and plays the game and runs its logic in its own sandbox; OpenGame cloud MCP offers no file reading, playtest or simulation. The scoped tool list is available from `tools/list`. The hosted original-remake action opens a separate Shelf game and conversation for the editable starter.
 
 
 ### WeChat Mini Game publishing

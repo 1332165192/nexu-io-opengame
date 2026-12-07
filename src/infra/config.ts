@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { prismPublicOrigin } from '../../shared/prism-publication.ts';
 import { RuntimeEnv } from '../../shared/runtime-env.ts';
 import { resolveNodeProductId } from '../../shared/product-identity.ts';
 import {
@@ -41,6 +42,9 @@ const renderCaptureWorkersEnv = z.preprocess((value) => {
   }
   return value;
 }, z.union([z.literal('auto'), z.number().int().min(1).max(8)]));
+
+/** Default hard limit of one Pilot turn in minutes (OPEND-6261). */
+export const DEFAULT_PILOT_TURN_TIMEOUT_MINUTES = 60;
 
 const rawConfigSchema = z.object({
   // Core service
@@ -122,6 +126,8 @@ const rawConfigSchema = z.object({
   // Pilot's confidential OAuth client: it refreshes each turn's OpenGame MCP tokens at `POST /oauth/token` (OPEND-6188).
   PILOT_OAUTH_CLIENT_ID: optionalNonEmptyString.pipe(z.string().max(128).optional()),
   PILOT_OAUTH_CLIENT_SECRET: optionalNonEmptyString.pipe(z.string().min(32).optional()),
+  // Hard limit of one Pilot turn in minutes; the turn is stopped (keeping saved files) when it elapses (OPEND-6261).
+  PILOT_TURN_TIMEOUT_MINUTES: z.coerce.number().int().min(1).max(24 * 60).default(DEFAULT_PILOT_TURN_TIMEOUT_MINUTES),
   OPENDESIGN_API_URL: z.string().url().default('https://amr-api.open-design.ai'),
   OPENDESIGN_LINK_URL: z.string().url().default('https://amr-link.open-design.ai'),
   // OpenDesign web console that account/plan links open; non-production environments point at their own console.
@@ -156,7 +162,7 @@ const rawConfigSchema = z.object({
   APP_TRACERT_ENDPOINT: optionalNonEmptyString,
 });
 
-export type AppConfig = z.infer<typeof rawConfigSchema>;
+export type AppConfig = z.infer<typeof rawConfigSchema> & { readonly objectStorageConfigured?: boolean };
 
 /**
  * Settings that the cloud shares with the rest of the product are read through the runtime
@@ -164,9 +170,15 @@ export type AppConfig = z.infer<typeof rawConfigSchema>;
  */
 function cloudInput(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const runtime = new RuntimeEnv(env);
+  const product = resolveNodeProductId({ env });
+  const gameEnv = runtime.raw('prismEnv')?.trim();
+  const inheritedEnv = product === 'opengame' && !env.PRISM_CONTENT_ENV && (gameEnv === 'dev' || gameEnv === 'prod')
+    ? gameEnv : undefined;
   return {
     ...env,
-    APP_PRODUCT: resolveNodeProductId({ env }),
+    APP_PRODUCT: product,
+    PRISM_CONTENT_ENV: env.PRISM_CONTENT_ENV || inheritedEnv,
+    PRISM_PUBLIC_ORIGIN: env.PRISM_PUBLIC_ORIGIN?.trim() || (inheritedEnv && prismPublicOrigin(inheritedEnv)),
     APP_PUBLIC_ORIGIN: runtime.raw('publicOrigin'),
     PREVIEW_PUBLIC_ORIGIN: env.PREVIEW_PUBLIC_ORIGIN || env.APP_GAME_PREVIEW_ORIGIN,
     PORT: runtime.raw('port'),
@@ -248,7 +260,10 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     );
   }
 
-  return Object.freeze(config);
+  return Object.freeze({
+    ...config,
+    objectStorageConfigured: Boolean(env.S3_BUCKET || config.S3_ENDPOINT || config.S3_ACCESS_KEY_ID),
+  });
 }
 
 let cachedConfig: AppConfig | null = null;

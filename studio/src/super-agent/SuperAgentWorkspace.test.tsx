@@ -343,6 +343,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  delete (globalThis as { __OM_IP_COUNTRY__?: unknown }).__OM_IP_COUNTRY__;
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith('motion.super-agent.read-result.')) localStorage.removeItem(key);
   }
@@ -860,6 +861,9 @@ it('shows Chinese image controls and keeps the draft when switching creation mod
   expect(composer.getAttribute('data-placeholder')).toBe('描述你想生成的海报、插画、产品视觉图或参考修图需求…');
   await act(async () => example.click());
   expect(composer.textContent).toMatch(/[\u3400-\u9fff]/u);
+  // Generic image/design template cards trigger the light sweep only, not the game Remix border glow.
+  expect(container.querySelector('.om-sa-template-sweep')).not.toBeNull();
+  expect(container.querySelector('[data-testid="composer-remix-glow"]')).toBeNull();
 
   const group = container.querySelector('.om-sa-mode-composer-group')!;
   const slot = group.querySelector<HTMLElement>('.om-sa-dock-slot')!;
@@ -2235,6 +2239,7 @@ it('binds a standalone publish session to the conversation holding the game and 
 async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', lookupDelay?: Promise<void>) {
   clearSuperAgentCache();
   resetGamePublishStore();
+  (globalThis as { __OM_IP_COUNTRY__?: unknown }).__OM_IP_COUNTRY__ = 'CN';
   const game: GameCard = {
     id: `douyin-publish-${lookup}`, title: 'Sling Castle', description: '',
     source: 'mine', status: 'ready', genre: 'casual', style: null, setting: null,
@@ -2467,6 +2472,7 @@ it.each(['composer', 'existing-chat handoff'])('refreshes the draft model and se
 });
 
 it('keeps the standalone TapTap preview and manual downloads with the new cloud conversation', async () => {
+  (globalThis as { __OM_IP_COUNTRY__?: string }).__OM_IP_COUNTRY__ = 'CN';
   const shell = document.createElement('meta');
   shell.name = 'openmotion-runtime';
   shell.content = 'cloud-diskless';
@@ -4701,8 +4707,10 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   const racingRemixBtn = container.querySelector<HTMLButtonElement>(`.om-sa-game-tile-remix[aria-label="Remix: ${racingGame.title}"]`)!;
   await act(async () => racingRemixBtn.click());
   expect(gameInput.textContent).toBe(`Make a game based on ${racingGame.title}.`);
+  expect(container.querySelectorAll('[data-testid="composer-remix-glow"]')).toHaveLength(1);
   await act(async () => racingRemixBtn.click());
   expect(container.querySelector('.om-sa-composer-chips')).toBeNull();
+  expect(container.querySelector('[data-testid="composer-remix-glow"]')).toBeNull();
   expect(gameInput.textContent).toBe('');
   await act(async () => racingRemixBtn.click());
   await typeInComposer(gameInput, 'Make the race three laps.', { clear: true });
@@ -4902,18 +4910,23 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
 const firstGamePublication = '55555555-5555-4555-8555-555555555555';
 const nextGamePublication = '66666666-6666-4666-8666-666666666666';
 
-it('copies the opened Prism trial immediately and sends later edits to that copy', async () => {
+it.each(['game route', 'reskin tile'] as const)('copies the opened Prism trial from the %s and sends later edits to that copy', async entry => {
   setCachedCloudDisklessMode(true);
-  onTestFinished(() => setCachedCloudDisklessMode(null));
+  setCloudAuthHint('authenticated');
+  onTestFinished(() => { setCloudAuthHint(null); setCachedCloudDisklessMode(null); });
   const settings = window.happyDOM.settings;
   const loadFrames = settings.enableIframePageLoading;
   settings.enableIframePageLoading = false;
   onTestFinished(() => { settings.enableIframePageLoading = loadFrames; });
   const card = { ...communityGames[0], id: 'trial-lantern', title: 'Trial Lantern', genre: 'platformer' as const,
     source: 'template' as const, external: undefined, multiplayer: false, templatePublicationId: firstGamePublication,
+    remix: { skins: [
+      { id: 'original', name: 'Original', thumb: 'assets/original.png' },
+      { id: 'sea', name: 'Sea', thumb: 'assets/sea.png' },
+    ], params: [] },
     playUrl: '/api/games/trial-lantern/play/index.html' };
   const copy = { ...card, id: 'my-trial-copy', title: 'My Trial Lantern', status: 'draft', source: 'mine', templatePublicationId: undefined,
-    remixOf: card.id, remixOfPublicationId: card.templatePublicationId, shelfProjectId: 'my-shelf-project' };
+    remixOf: card.id, remixOfPublicationId: card.templatePublicationId, shelfProjectId: 'prj_0123456789abcdef01234567', shelfRevision: '1' };
   let catalogCard = card;
   const requests: { templatePublicationId: string; requestId: string }[] = [];
   const chatRequestIds: string[] = [];
@@ -4925,8 +4938,9 @@ it('copies the opened Prism trial immediately and sends later edits to that copy
     if (url === '/cloud-api/games') return Response.json({ games: [catalogCard, copy], templateSource: 'prism' });
     if (url.startsWith('/cloud-api/games?')) return Response.json({ games: [catalogCard], counts: { all: 1 }, total: 1, nextOffset: null });
     if (url === `/cloud-api/games/${card.id}/card`) return Response.json(catalogCard);
-    if (url === `/cloud-api/games/${card.id}/card?templatePublicationId=${firstGamePublication}`) return Response.json(card);
+    if (url === `/cloud-api/games/${card.id}/card?templatePublicationId=${firstGamePublication}&details=play`) return Response.json(card);
     if (url === `/cloud-api/games/${copy.id}/card`) return Response.json(copy);
+    if (url === `/cloud-api/games/${copy.id}/remix-state`) return Response.json(copy);
     if (url === `/cloud-api/games/${card.id}/remix`) {
       requests.push(JSON.parse(String(init?.body)));
       if (requests.length === 1) return Response.json({ error: 'Retry the copy' }, { status: 503 });
@@ -4946,11 +4960,27 @@ it('copies the opened Prism trial immediately and sends later edits to that copy
     }
     return fallback(input, init);
   });
-  await act(async () => root.render(<I18nProvider initialLocale="en"><SuperAgentWorkspace active chatId={null} requestedMode="game" requestedGameId={card.id}
+  await act(async () => root.render(<I18nProvider initialLocale="en"><SuperAgentWorkspace active chatId={null} requestedMode="game" requestedGameId={entry === 'game route' ? card.id : undefined}
     onChatIdChange={vi.fn()} onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()}
     onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()} /></I18nProvider>));
   await flush();
   await flush();
+  if (entry === 'reskin tile') {
+    const tile = await vi.waitFor(() => {
+      const button = container.querySelector<HTMLButtonElement>(`[data-game-preview-id="${card.id}"] [data-testid="remix-strip-open"]`);
+      expect(button).toBeTruthy();
+      return button!;
+    });
+    await act(async () => tile.click());
+    await flush();
+  }
+  const toggle = () => container.querySelector<HTMLButtonElement>('[data-testid="feed-rail-reskin"]')!;
+  const panel = () => container.querySelector('[data-testid="game-remix-panel"]');
+  expect(toggle().getAttribute('aria-pressed')).toBe('true');
+  expect(panel()?.querySelector('[data-skin="sea"] img')?.getAttribute('src')).toContain(`.publication/${firstGamePublication}/`);
+  await act(async () => toggle().click());
+  expect(panel()).toBeNull();
+  expect(toggle().getAttribute('aria-pressed')).toBe('false');
   const remixButton = () => container.querySelector<HTMLButtonElement>('.om-gf-rail-item[data-action="remix"] button')!;
   expect(remixButton()).toBeTruthy();
   expect(container.querySelector('.om-sa-viewer iframe')?.getAttribute('src')).toContain(`templatePublicationId=${firstGamePublication}`);
@@ -4969,6 +4999,7 @@ it('copies the opened Prism trial immediately and sends later edits to that copy
   expect(chat.artifacts[0]).toMatchObject({ projectId: copy.id, url: `/motion-api/games/${copy.id}/play/index.html` });
   expect(container.querySelector('.om-sa-viewer')?.textContent).toContain(copy.title);
   expect(container.querySelector('.om-sa-viewer iframe')?.getAttribute('src')).toContain(`/games/${copy.id}/play/index.html`);
+  expect(container.querySelectorAll('[data-testid="composer-remix-glow"]')).toHaveLength(1);
   expect(turn).toBeUndefined();
   await typeInComposer(getComposerEditor(container), 'Make the lantern blue.');
   await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!.click());
@@ -4983,9 +5014,16 @@ it('copies the opened Prism trial immediately and sends later edits to that copy
   await act(async () => original.click());
   await flush();
   expect(container.querySelector('.om-sa-viewer iframe')?.getAttribute('src')).toContain(`templatePublicationId=${firstGamePublication}`);
-  await act(async () => remixButton().click());
+  if (entry === 'reskin tile') {
+    if (!panel()) await act(async () => toggle().click());
+    await act(async () => panel()!.querySelector<HTMLButtonElement>('[data-skin="sea"]')!.click());
+    await act(async () => panel()!.querySelector<HTMLButtonElement>('[data-testid="remix-make-mine"]')!.click());
+  } else {
+    await act(async () => remixButton().click());
+  }
   await flush();
   expect(requests).toHaveLength(3);
+  if (entry === 'reskin tile') expect(requests[2]).toMatchObject({ ready: true, customization: { skinId: 'sea' } });
   expect(requests[2].templatePublicationId).toBe(firstGamePublication);
   expect(requests[2].requestId).not.toBe(requests[0].requestId);
   expect(chatRequestIds[2]).toBe(requests[2].requestId);
@@ -5371,6 +5409,7 @@ it('stages an unpinned template from its tile and viewer before creating a game'
     await act(async () => templateCover.click());
     await flush();
     await flush();
+    const prevSweep = container.querySelector('.om-sa-template-sweep');
     const viewerRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-viewer .om-gf-rail button[aria-label="Remix"]')!;
     expect(viewerRemixBtn).toBeTruthy();
     await act(async () => {
@@ -5384,6 +5423,22 @@ it('stages an unpinned template from its tile and viewer before creating a game'
     expect(container.querySelectorAll('.om-sa-composer-chips .om-sa-game-remix-chip')).toHaveLength(1);
     expect(container.querySelector('.om-sa-composer-chips .om-sa-game-remix-chip')?.textContent).toContain('Lantern Hop');
     expect(getComposerEditor().textContent?.trim()).toBe('Make a game based on Lantern Hop.');
+    const sweeps = container.querySelectorAll('.om-sa-template-sweep');
+    expect(sweeps).toHaveLength(1);
+    expect(sweeps[0]).not.toBe(prevSweep);
+    // Flowing glowing border stays active after programmatic focus until the user hovers or activates the composer.
+    expect(container.querySelectorAll('[data-testid="composer-remix-glow"]')).toHaveLength(1);
+    const dockFrame = container.querySelector<HTMLElement>('.om-sa-dock-frame')!;
+    await act(async () => {
+      dockFrame.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    expect(container.querySelector('[data-testid="composer-remix-glow"]')).toBeNull();
+    // Clicking Remix again re-enables the border glow.
+    await act(async () => {
+      viewerRemixBtn.click();
+    });
+    await flush();
+    expect(container.querySelectorAll('[data-testid="composer-remix-glow"]')).toHaveLength(1);
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -9426,6 +9481,7 @@ it('embeds Motion Studio Editor in Super Agent without remounting on revision up
   expect(src).toContain('project=mproj-1');
   expect(src).toContain('superAgent=1');
   expect(src).toContain('saBridge=');
+  expect(src).not.toContain('projectList=collapsed');
   const bridgeToken = new URLSearchParams(src.split('?')[1].split('#')[0]).get('saBridge')!;
   expect(bridgeToken).toBeTruthy();
 
@@ -9448,22 +9504,23 @@ it('embeds Motion Studio Editor in Super Agent without remounting on revision up
   });
   await flush();
 
-  // Revision bump via SSE snapshot must keep exact same iframe node (zero remount)
-  currentMotionChat = {
+  const emitMotionChat = async (next: SuperAgentChat) => {
+    currentMotionChat = next;
+    const listeners = MockEventSource.instances.at(-1)?.listeners.get('chat') ?? [];
+    expect(listeners.length).toBeGreaterThan(0);
+    await act(async () => {
+      for (const listener of listeners) {
+        listener(new MessageEvent('chat', { data: JSON.stringify(next) }));
+      }
+    });
+    await flush();
+  };
+
+  await emitMotionChat({
     ...currentMotionChat,
     artifacts: [{ ...currentMotionChat.artifacts[0], revision: 'mrev-2', updatedAt: 3000 }],
     updatedAt: 3000,
-  };
-  const es = MockEventSource.instances.at(-1);
-  if (es) {
-    const snapListeners = es.listeners.get('snapshot') ?? es.listeners.get('message') ?? [];
-    for (const fn of snapListeners) {
-      await act(async () => {
-        fn(new MessageEvent('snapshot', { data: JSON.stringify({ conversation: currentMotionChat }) }));
-      });
-    }
-    await flush();
-  }
+  });
   expect(document.querySelector('.om-sa-viewer iframe')).toBe(iframe);
 
   // Incoming om:sa-motion-selection updates the toolbar attach chip label
@@ -9543,6 +9600,26 @@ it('embeds Motion Studio Editor in Super Agent without remounting on revision up
     await flush();
     expect(postedToIframe.some((m: any) => m?.command === 'open-file' && m?.filePath === 'scenes/intro.html')).toBe(true);
   }
+
+  const closeViewer = container.querySelector<HTMLButtonElement>('.om-sa-viewer button[aria-label="Close viewer"]')!;
+  await act(async () => closeViewer.click());
+  expect(container.querySelector('.om-sa-viewer iframe')).toBeNull();
+
+  await emitMotionChat({
+    ...currentMotionChat,
+    artifacts: [{ ...currentMotionChat.artifacts[0], presentedAt: 4000, updatedAt: 4000 }],
+    updatedAt: 4000,
+  });
+  const automaticallyOpened = container.querySelector<HTMLIFrameElement>('.om-sa-viewer iframe')!;
+  expect(automaticallyOpened.src).toContain('projectList=collapsed');
+
+  await emitMotionChat({
+    ...currentMotionChat,
+    artifacts: [{ ...currentMotionChat.artifacts[0], presentedAt: 5000, updatedAt: 5000 }],
+    updatedAt: 5000,
+  });
+  expect(container.querySelector('.om-sa-viewer iframe')).toBe(automaticallyOpened);
+  expect(automaticallyOpened.src).toContain('projectList=collapsed');
 });
 
 it('enters Slide deck from primary Create slides card and Document from Explore more', async () => {
@@ -10672,7 +10749,7 @@ it('opens the Artifact Viewer publish panel directly from the game deliverable h
     await flush();
     expect(publishPanel()).toBeTruthy();
   }, { timeout: 3000 });
-  expect(publishPanel()?.querySelector('[role="radio"][aria-label="WeChat Mini Game"]')).toBeTruthy();
+  expect(publishPanel()?.querySelector('[role="radio"][aria-label="itch.io"]')).toBeTruthy();
   expect(cardPublishBtn()?.getAttribute('aria-pressed')).toBe('true');
   expect(viewerPublishBtn()?.getAttribute('aria-pressed')).toBe('true');
 

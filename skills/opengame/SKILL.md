@@ -13,7 +13,7 @@ Discover the current host's OpenGame MCP tools first: by default both source che
 
 If OpenGame is missing or disconnected, read the maintained [OpenGame setup guide](https://github.com/nexu-io/opengame/blob/main/docs/opengame-setup.md) and follow its local source-checkout and MCP instructions. Skip the guide's Skills CLI step when this `opengame` Skill is already installed from `nexu-io/opengame`.
 
-Installing this Skill with Skills CLI installs instructions only. Complete the local source checkout, Studio build, MCP registration, and browser/media prerequisites in the setup guide before claiming production readiness. Use actual startup URLs and transport settings: the Studio UI route (`/game`) is not an MCP endpoint. This version provides local stdio MCP and authenticated local HTTP MCP at the Studio server's `/mcp` endpoint, not a hosted cloud MCP endpoint. Native tools must be discovered and verified against the intended workspace before claiming the host is connected. Report concrete blockers when host recovery is needed.
+Installing this Skill with Skills CLI installs instructions only. Complete the local source checkout, Studio build, MCP registration, and browser/media prerequisites in the setup guide before claiming production readiness. Local game authoring uses local stdio MCP or authenticated local HTTP MCP at the Studio server's `/mcp` endpoint. The local Studio URL is not a hosted cloud MCP endpoint. Verify native tools in the intended workspace. For hosted media generation, connect through Studio's MCP connection page and authorize the external client with OAuth. Hosted `/mcp` offers external clients `openmotion_media_use` and `openmotion_assets_use`. Pilot edits games through its own turn-scoped tools in the conversation.
 
 With the default OpenDesign Kernel v2 (`opendesign_*`), use the 15 `opendesign_*` tools and `opendesign://workflow/*` resources (passing `studio="game"`), including `opendesign_publish(target="cloud_web", action="publish", studio="game", projectId, requestId)` whenever the user asks to share a playable link with teammates or friends. Legacy connections (`OPENDESIGN_MCP_KERNEL=legacy`) continue to support `openmotion_game_*`, the `openmotion-game` Skill, and `openmotion://workflow/*` URIs.
 
@@ -25,9 +25,11 @@ Read the selected installed Skill, or its full MCP resource through `resources/r
 
 | User intent | Kernel v2 MCP resource (`opendesign_*`) | Legacy v1 Skill & URI (`openmotion_game_*`) |
 | --- | --- | --- |
+| Light and shade a 3D scene for Blender or an interactive Three.js page | `opendesign://workflow/game/rendering` | `openmotion://workflow/game/rendering` |
 | Find or extract a model from an installed game or find 2D sprites, tiles, UI art and 3D models in the public catalog | `opendesign://workflow/game/sourcing` | `openmotion-game` / `openmotion://workflow/game/sourcing` |
 | Show an existing game asset or link several files for the user to inspect in a Studio conversation | `opendesign://workflow/game/start` | `openmotion-game` / `openmotion://workflow/game/start` |
-| Build, remix, re-style, validate, simulate, playtest, capture cover, export a playable ad or WeChat Mini Game, or publish a playable browser game | `opendesign://workflow/game/start` | `openmotion-game` / `openmotion://workflow/game/start` |
+| Build, remix, re-style, validate, simulate, playtest, capture cover, export a playable ad, Playgama package, or WeChat Mini Game, or publish a playable browser game | `opendesign://workflow/game/start` | `openmotion-game` / `openmotion://workflow/game/start` |
+| Integrate `window.OpenDesignGameSDK` (in-game ads, cross-platform saves, lifecycle hooks, haptics/safe-area, share, UI, or score hooks) in a regular game | `opendesign://workflow/game/sdk` | `openmotion-game` / `openmotion://workflow/game/sdk` |
 | Rebuild a built-in template or reference genre from scratch for commercial release, store submission, software copyright preparation, or clean-room original remake | `opendesign://workflow/game/remake` | `openmotion-game` / `openmotion://workflow/game/remake` |
 | Generate standalone game art, textures, sprites, 3D assets, BGM, SFX, or voice via configured BYOK providers or an OpenDesign account | `opendesign://workflow/media/start` | `openmotion-media` / `openmotion://workflow/media/start` |
 

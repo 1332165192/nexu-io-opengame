@@ -8,7 +8,8 @@ import { loadReportingTransport } from './reporting';
 import { validProperties, uuid } from '../../../tracking/core';
 import { studioEvents } from '../../../tracking/events';
 import { AssetComposer, type AssetDraft } from './AssetComposer';
-import type { Model } from '../../../shared/gateway';
+import type { Model, ProviderState } from '../../../shared/gateway';
+import { defaultCapabilities, type CapabilityDefinition } from '../../../shared/capability-registry';
 const { generate, loadGateway, gatewayRequest, chrome, translate } = vi.hoisted(() => ({
   generate: vi.fn(), loadGateway: vi.fn(), gatewayRequest: vi.fn(), translate: vi.fn((text: string, _values?: Record<string, unknown>) => text),
   chrome: { openModelSettings: vi.fn(), openProviderSettings: vi.fn(), openAccountSettings: vi.fn(), openSubscriptionSettings: vi.fn() },
@@ -774,6 +775,169 @@ async function renderFeature(scene: 'remove-background' | 'relight' | 'image-ble
 }
 const optionNames = () => [...document.querySelectorAll('[role="option"] strong')].map(node => node.textContent);
 const reference = (id: string) => ({ reference: { assetId: id, versionId: 'v1' }, name: id });
+
+const unifiedCloudProvider: ProviderState = {
+  id: 'opendesign', label: 'OpenDesign', enabled: true, configured: true, available: true,
+  credentialSource: 'environment', verification: 'verified', reason: 'Unified OpenDesign platform gateway',
+  mediaEntitlement: 'included',
+};
+
+async function renderBackgroundRemoval(models: Model[], providers: ProviderState[], { capabilities, guestPreview = false, local = false }: {
+  capabilities?: CapabilityDefinition[]; guestPreview?: boolean; local?: boolean;
+} = {}) {
+  const { mediaEditorDestination } = await import('./creativeStudios');
+  await act(async () => root.render(<AssetComposer {...props} studio={{
+    catalog: { catalog: { models, capabilities, mode: local ? undefined : 'opendesign', status: { routes: {}, providers, agents: [], capabilities: [] } }, failed: false, retry: vi.fn() },
+    chooseModel: vi.fn(), remember: vi.fn(),
+    destination: mediaEditorDestination('remove-background', 'opendesign:previous-model'),
+    guestPreview,
+  }} />));
+}
+
+it('shows recovery actions for signed-in cloud users when no catalog model supports background removal', async () => {
+  const video: Model = { id: 'opendesign:video', modelId: 'video', label: 'Video', provider: 'opendesign', modality: 'video', mode: 'text-to-video', source: 'live' };
+  await renderBackgroundRemoval([video], [unifiedCloudProvider]);
+
+  const notice = container.querySelector('.om-creation-model [role="status"]')!;
+  expect(notice.textContent).toContain('No compatible OpenDesign models are currently available for this feature.');
+  expect(container.textContent).not.toMatch(/Add an OpenDesign Cloud API key|Sign in with OpenDesign|Configure \{provider\}|This task’s model is unavailable/);
+  expect(container.querySelector<HTMLButtonElement>('.om-creation-submit-button')?.disabled).toBe(true);
+  const actions = [...notice.querySelectorAll('button')];
+  await act(async () => actions.find(button => button.textContent === 'Model gateway')!.click());
+  expect(chrome.openModelSettings).toHaveBeenCalledOnce();
+  await act(async () => actions.find(button => button.textContent === 'Sync models')!.click());
+  expect(gatewayRequest).toHaveBeenCalledExactlyOnceWith('models/catalog?refresh=true', 'GET');
+});
+
+it('keeps cloud recovery available when a compatible cached model can no longer run', async () => {
+  const models = [featureModels().sunburst];
+  await renderBackgroundRemoval(models, [unifiedCloudProvider]);
+  expect(container.querySelector('button[aria-label="Generation model"]')).not.toBeNull();
+
+  await renderBackgroundRemoval(models, [{ ...unifiedCloudProvider, available: false }]);
+  const notice = container.querySelector('.om-creation-model [role="status"]')!;
+  expect(notice.textContent).toContain('No media models available yet.');
+  expect(container.textContent).not.toMatch(/needs setup before generating|Configure a provider|Sign in with OpenDesign|This task’s model is unavailable/);
+  expect(container.querySelector('button[aria-label="Generation model"]')).toBeNull();
+  expect(container.querySelector<HTMLButtonElement>('.om-creation-submit-button')?.disabled).toBe(true);
+  await act(async () => [...notice.querySelectorAll('button')].find(button => button.textContent === 'Sync models')!.click());
+  expect(gatewayRequest).toHaveBeenCalledExactlyOnceWith('models/catalog?refresh=true', 'GET');
+});
+
+it('keeps the server preview model picker for cloud guests when no model can run', async () => {
+  const preview: Model = { ...featureModels().sunburst, label: 'Server preview', source: 'builtin' };
+  await renderBackgroundRemoval([preview], [{ ...unifiedCloudProvider, available: false }], { guestPreview: true });
+
+  const picker = container.querySelector<HTMLButtonElement>('button[aria-label="Generation model"]');
+  expect(picker?.textContent).toContain(preview.label);
+  expect(picker?.disabled).toBe(false);
+  expect(container.textContent).not.toContain('No media models available yet.');
+});
+
+it.each(['included', 'not-included'] as const)('handles an empty cloud catalog when media is %s in the plan', async mediaEntitlement => {
+  await renderBackgroundRemoval([], [{ ...unifiedCloudProvider, available: false, mediaEntitlement }]);
+
+  const notice = container.querySelector('.om-creation-model [role="status"]')!;
+  expect(notice.textContent).toContain(mediaEntitlement === 'included'
+    ? 'No media models available yet.'
+    : 'Signed in; multimodal generation requires OpenDesign Plus or above');
+  expect(container.textContent).not.toMatch(/Add an OpenDesign Cloud API key|Sign in with OpenDesign|Configure \{provider\}|This task’s model is unavailable/);
+  expect(container.querySelector('button[aria-label="Generation model"]')).toBeNull();
+  expect(container.querySelector<HTMLButtonElement>('.om-creation-submit-button')?.disabled).toBe(true);
+  if (mediaEntitlement === 'not-included') {
+    await act(async () => notice.querySelector('button')!.click());
+    expect(chrome.openSubscriptionSettings).toHaveBeenCalledOnce();
+  }
+});
+
+it.each([
+  ['image-edit', 'empty', 'image'],
+  ['image-edit', 'cached', 'image'],
+  ['text-to-image', 'empty', 'image'],
+  ['text-to-video', 'empty', 'video'],
+  ['image-to-video', 'empty', 'video'],
+] as const)('shows the cloud subscription gate for %s when the catalog is %s', async (scene, catalogState, modality) => {
+  const { mediaEditorDestination } = await import('./creativeStudios');
+  const provider = { ...unifiedCloudProvider, available: false, plan: 'free', mediaEntitlement: 'not-included' as const };
+  const { generationOptions } = await import('../../../shared/generation-options');
+  const flare = featureModels().flare;
+  const models = catalogState === 'cached' ? [{ ...flare, generationOptions: generationOptions(flare) }] : [];
+  const references = scene === 'image-edit' || scene === 'image-to-video' ? [reference('source')] : [];
+  const draft = { ...props.draft, modality, references };
+  await act(async () => root.render(<AssetComposer {...props} draft={draft} studio={{
+    catalog: { catalog: { models, mode: 'opendesign', status: { routes: {}, providers: [provider], agents: [], capabilities: [] } }, failed: false, retry: vi.fn() },
+    chooseModel: vi.fn(), remember: vi.fn(),
+    destination: mediaEditorDestination(scene, models[0]?.id),
+  }} />));
+
+  const notice = container.querySelector('.om-creation-model [role="status"]')!;
+  expect(notice?.textContent ?? '').toContain('Signed in; multimodal generation requires OpenDesign Plus or above');
+  expect(notice.querySelector('a')?.textContent).toMatch(/Upgrade/);
+  expect(container.textContent).not.toMatch(/needs setup before generating|Configure \{provider\}|This task’s model is unavailable|Sync models/);
+  expect(container.querySelector('button[aria-label="Generation model"]')).toBeNull();
+  expect(container.querySelector('.om-generation-summary')).toBeNull();
+  const submit = container.querySelector<HTMLButtonElement>('.om-creation-submit-button')!;
+  expect(submit.disabled).toBe(true);
+  await act(async () => submit.click());
+  expect(generate).not.toHaveBeenCalled();
+  await act(async () => notice.querySelector('button')!.click());
+  expect(chrome.openSubscriptionSettings).toHaveBeenCalledOnce();
+});
+
+it.each(['plus', 'local', 'guest'] as const)('keeps the image editing model and its %s behavior', async plan => {
+  const { mediaEditorDestination } = await import('./creativeStudios');
+  const flare = featureModels().flare;
+  const provider: ProviderState = {
+    ...unifiedCloudProvider,
+    plan: plan === 'plus' ? plan : undefined,
+    available: plan === 'plus',
+    configured: plan !== 'local',
+    credentialSource: plan === 'local' ? 'none' : 'environment',
+    mediaEntitlement: plan === 'local' ? undefined : plan === 'plus' ? 'included' : 'not-included',
+  };
+  const draft = { ...props.draft, parameters: undefined, references: [reference('source')] };
+  await act(async () => root.render(<AssetComposer {...props} draft={draft} studio={{
+    catalog: { catalog: { models: [flare], mode: plan === 'local' ? undefined : 'opendesign', status: { routes: {}, providers: [provider], agents: [], capabilities: [] } }, failed: false, retry: vi.fn() },
+    chooseModel: vi.fn(), remember: vi.fn(),
+    destination: mediaEditorDestination('image-edit', flare.id),
+    guestPreview: plan === 'guest',
+  }} />));
+
+  expect(container.querySelector('button[aria-label="Generation model"]')?.textContent).toContain(plan === 'guest' ? flare.label : 'GPT Image 2.6 Flare');
+  expect(container.textContent).not.toContain('Manage subscription');
+  const submit = container.querySelector<HTMLButtonElement>('.om-creation-submit-button')!;
+  expect(submit.disabled).toBe(plan !== 'plus');
+  if (plan === 'local') {
+    const notice = container.querySelector('.om-provider-setup[role="status"]')!;
+    expect(notice.textContent).toContain('{provider} needs setup before generating.');
+    await act(async () => notice.querySelector('button')!.click());
+    expect(chrome.openProviderSettings).toHaveBeenCalledExactlyOnceWith('opendesign');
+  } else if (plan === 'plus') {
+    generate.mockResolvedValue({ job: { id: 'image-edit-job' } });
+    await act(async () => submit.click());
+    expect(generate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: 'generate', model: flare.id }));
+  }
+});
+
+it('keeps the local setup and sign-in actions when background removal has no compatible model', async () => {
+  const missingDedicatedModel: CapabilityDefinition = {
+    ...defaultCapabilities.find(capability => capability.id === 'remove-background')!,
+    executor: { kind: 'dedicated-model', models: ['dedicated-cutout'], recommendedModel: 'dedicated-cutout', providers: ['opendesign'] },
+  };
+  await renderBackgroundRemoval([], [
+    { ...unifiedCloudProvider, available: false, configured: false, credentialSource: 'none', mediaEntitlement: undefined },
+  ], { capabilities: [missingDedicatedModel], local: true });
+
+  const notice = container.querySelector('.om-creation-model [role="status"]')!;
+  expect(notice.textContent).toContain('This feature uses OpenDesign models. Add an OpenDesign Cloud API key or sign in to continue.');
+  const [configure, signIn] = [...notice.querySelectorAll('button')];
+  expect(configure.textContent).toBe('Configure {provider}');
+  expect(signIn.textContent).toBe('Sign in with OpenDesign');
+  await act(async () => configure.click());
+  await act(async () => signIn.click());
+  expect(chrome.openProviderSettings).toHaveBeenCalledExactlyOnceWith('opendesign');
+  expect(chrome.openAccountSettings).toHaveBeenCalledOnce();
+});
 
 it('removes an image reference only when its remove button is activated', async () => {
   const references = [reference('first'), reference('second')];

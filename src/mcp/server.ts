@@ -1,12 +1,14 @@
+import { externalMediaTools } from '../../shared/external-media-mcp.ts';
+import { assetUseTool } from '../../shared/cloud-asset-tools.ts';
 import { Server } from '@modelcontextprotocol/server';
 import { createToolRegistry } from '../../shared/mcp-registry.ts';
 import {
   cloudMcpLocalMigrationInstructions,
   cloudMcpPostAuthorizationInstructions,
 } from '../../shared/integration.ts';
-import { wechatGameTool } from '../../shared/game-tools.ts';
+import { wechatGameTool, gameCustomizeTool } from '../../shared/game-tools.ts';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
-import { finalVideoTool } from '../../shared/phase1-tools.ts';
+import { finalVideoTool, validateInput } from '../../shared/phase1-tools.ts';
 import { VERSION } from '../../shared/version.ts';
 import type { AuthContext } from '../contracts/auth.ts';
 import {
@@ -14,7 +16,8 @@ import {
   readCloudMcpResource,
   type McpTemplatePresentation,
 } from './resources.ts';
-import type { McpToolDispatcher } from './tool-dispatcher.ts';
+import { CloudError } from '../contracts/errors.ts';
+import { formatErrorResult, type McpToolDispatcher } from './tool-dispatcher.ts';
 import { pilotTurnGameTools } from './pilot-game-kernel.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 
@@ -33,6 +36,7 @@ export interface McpSessionState {
 }
 
 export interface CreatePerRequestMcpServerOptions {
+  mediaOnly?: boolean;
   auth: AuthContext;
   sessionState: McpSessionState | null;
   dispatcher: McpToolDispatcher;
@@ -96,13 +100,27 @@ export function detectMcpAppsUiSupport(capabilities: unknown): boolean {
   return Array.isArray(mimeTypes) && mimeTypes.includes('text/html;profile=mcp-app');
 }
 
+const mediaToolDefinitions = externalMediaTools.map(({ name, description, actions, fields }) => {
+  const tool = name === assetUseTool.name ? assetUseTool : cloudPhase1Tools().find(entry => entry.name === name)!;
+  const properties = Object.fromEntries(Object.entries(tool.inputSchema.properties as Record<string, unknown>)
+    .filter(([key]) => fields.includes(key)));
+  const inputSchema = {
+    type: 'object', required: ['action'], additionalProperties: false,
+    properties: { action: { enum: actions }, ...properties },
+    ...(name === assetUseTool.name ? {
+      oneOf: assetUseTool.inputSchema.oneOf.filter(branch => actions.includes(branch.properties.action.enum[0])),
+    } : {}),
+  };
+  return { ...tool, description, inputSchema };
+});
+
 /**
  * Constructs a lightweight per-request `@modelcontextprotocol/server@2.4.0` `Server`
  * hydrated with `(auth, sessionState)` so multi-replica `api` pods need ZERO sticky sessions
  * while preserving negotiated MCP Apps UI extensions and HostContext.
  */
 export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOptions): Server {
-  const supportsUi = options.sessionState?.supportsMcpAppsUi === true;
+  const supportsUi = !options.mediaOnly && options.sessionState?.supportsMcpAppsUi === true;
   const templatePresentation = supportsUi
     ? (options.templatePresentation ?? getCachedTemplatePresentation())
     : null;
@@ -111,19 +129,22 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
     ? [...(templatePresentation ? [templatePresentation.tool] : []), finalVideoTool]
     : [];
 
-  const gameTools = options.dispatcher.supportsWechatPublish ? [wechatGameTool] : [];
-  const registry = createToolRegistry(cloudPhase1Tools(options.publicOrigin), 'phase1-cloud', [...gameTools, ...extensions]);
+  const registry = createToolRegistry(cloudPhase1Tools(options.publicOrigin), 'phase1-cloud', [
+    ...(options.dispatcher.supportsWechatPublish ? [wechatGameTool] : []),
+    ...(options.dispatcher.supportsGameCustomize ? [gameCustomizeTool] : []),
+    ...extensions,
+  ]);
   // A cloud Pilot turn gets only the workspace game tools for its one game (OPEND-6188). Pilot generates game
   // assets itself and writes them into the game project, so media and asset-library tools are not offered.
   const pilotTurn = options.auth.authMethod === 'pilot_turn' ? options.auth.pilotTurn : undefined;
-  const tools = pilotTurn ? pilotTurnGameTools : registry.tools;
+  const tools = options.mediaOnly ? mediaToolDefinitions : pilotTurn ? pilotTurnGameTools : registry.tools;
   const envLine = `Connected cloud server origin: ${options.publicOrigin.replace(/\/+$/, '')} (workspace: ${options.auth.workspaceId}, auth: ${options.auth.authMode}).`;
   const instructions = (pilotTurn
     ? [
         envLine,
         `Game tools act only on game ${pilotTurn.gameId} and read the Shelf revision named by the X-Shelf-Revision header.`,
       ]
-    : [
+    : options.mediaOnly ? [envLine, ...externalMediaTools.map(tool => tool.description)] : [
         registry.instructions,
         envLine,
         cloudMcpLocalMigrationInstructions(options.publicOrigin),
@@ -132,14 +153,14 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
 
   const server = new Server(
     {
-      name: 'openmotion',
-      title: 'OpenMotion',
+      name: options.mediaOnly ? 'opengame' : 'openmotion',
+      title: options.mediaOnly ? 'OpenGame' : 'OpenMotion',
       version: VERSION,
     },
     {
       capabilities: {
         tools: {},
-        resources: {},
+        ...(options.mediaOnly ? {} : { resources: {} }),
       },
       instructions,
     },
@@ -159,6 +180,15 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
   });
 
   server.setRequestHandler('tools/call', async (request) => {
+    if (options.mediaOnly) {
+      const tool = mediaToolDefinitions.find(entry => entry.name === request.params.name);
+      if (!tool) return formatErrorResult(new CloudError('NOT_FOUND', 'Unknown OpenGame media tool.', { applied: false }));
+      try {
+        validateInput(tool.inputSchema, request.params.arguments ?? {});
+      } catch (error) {
+        return formatErrorResult(error);
+      }
+    }
     const result = await options.dispatcher.dispatch(
       request.params.name,
       request.params.arguments ?? {},
@@ -175,6 +205,8 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
     );
     return result;
   });
+
+  if (options.mediaOnly) return server;
 
   server.setRequestHandler('resources/list', async () => {
     return {

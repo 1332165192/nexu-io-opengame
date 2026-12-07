@@ -16,12 +16,23 @@ import { SuperAgentConversations } from '../gateway/super-agent.ts';
 import { PILOT_RUNTIME_ID } from '../shared/agent-runtimes.ts';
 import { fixture } from './fixtures.ts';
 
+/** A Pilot authorization that hands every turn the same client and a grant that needs no AMR. */
+const testPilotAccess = (client: unknown) => {
+  const grant = { id: 'grant-test', token: `amr-grant-${'t'.repeat(43)}`, actor: 'actor', workspace: 'workspace', expires: '9999-01-01T00:00:00Z' };
+  const lease = () => ({ client: client as any, grant, revoke: async () => {}, release: () => {} });
+  return { sessionKey: 'session-test', open: async () => lease(), adopt: async () => lease(), discard: async () => {} };
+};
+
 type Received = { sessionId: string; requestId: string; text: string; recordOnDisk: any };
 type Created = { requestId: string; modelProvider: string; modelId: string; instructions: string; project?: { shelfProjectId: string } };
 
+/** What Pilot streams for an input before its final reply: draft frames, or settled events without a cursor. */
+type TurnItem = { progress: { text: string; tools: unknown[] } } | Record<string, unknown>;
+
 /** Pilot's HTTP protocol, reduced to the calls a send makes. */
 function startPilot(readRecord: () => Promise<any>, isComplete = () => true,
-  readProject: (session: Created) => Created['project'] = session => session.project) {
+  readProject: (session: Created) => Created['project'] = session => session.project,
+  turnItems: (requestId: string) => TurnItem[] = () => []) {
   const requests: Array<{ path: string; method: string; authorization?: string }> = [];
   const sessions = new Map<string, Map<string, string>>();
   const created = new Map<string, Created & { sessionId: string }>();
@@ -34,6 +45,28 @@ function startPilot(readRecord: () => Promise<any>, isComplete = () => true,
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  };
+  /**
+   * Every input's events in order, numbered with cursors: its turn items, then a final reply. A draft frame is
+   * kept with the cursor it follows (`at`); a settled event with its own cursor minus one.
+   */
+  const timeline = (inputs: Map<string, string>) => {
+    const frames: Array<{ at: number; event?: Record<string, unknown> & { cursor: string }; progress?: { text: string; tools: unknown[] } }> = [];
+    const finals = new Map<string, string>();
+    let cursor = 0;
+    const settle = (event: Record<string, unknown>) => {
+      frames.push({ at: cursor, event: { v: 1, cursor: String(cursor + 1), entryId: cursor + 1, ...event } });
+      cursor += 1;
+    };
+    for (const requestId of inputs.keys()) {
+      for (const item of turnItems(requestId)) {
+        if ('progress' in item) frames.push({ at: cursor, progress: item.progress as { text: string; tools: unknown[] } });
+        else settle(item);
+      }
+      settle({ type: 'assistant', text: `Pilot finished ${requestId}`, calls: [], usage: { input: 1, output: 1, total: 2, cost: 0 }, outcome: 'stop' });
+      finals.set(requestId, String(cursor));
+    }
+    return { frames, finals };
   };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://pilot.test');
@@ -63,14 +96,16 @@ function startPilot(readRecord: () => Promise<any>, isComplete = () => true,
     if (!match || !inputs) return reply(res, 404, { error: { code: 'not_found' } });
     const sessionId = decodeURIComponent(match[1]);
     if (req.method === 'GET' && match[2] !== 'inputs') {
-      const events = [...inputs.keys()].map((requestId, index) => ({
-        v: 1, cursor: String(index + 1), type: 'assistant', entryId: index + 1,
-        text: `Pilot finished ${requestId}`, calls: [], usage: { input: 1, output: 1, total: 2, cost: 0 }, outcome: 'stop',
-      })).slice(Number(url.searchParams.get('after')));
-      if (match[2] === 'history') return reply(res, 200, { items: events, next: null });
+      const after = Number(url.searchParams.get('after'));
+      const { frames } = timeline(inputs);
+      const shown = frames.filter(frame => frame.at >= after);
+      if (match[2] === 'history') return reply(res, 200, { items: shown.flatMap(frame => frame.event ? [frame.event] : []), next: null });
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.flushHeaders();
-      for (const event of events) res.write(`id: ${event.cursor}\nevent: settled\ndata: ${JSON.stringify(event)}\n\n`);
+      for (const frame of shown) {
+        if (frame.event) res.write(`id: ${frame.event.cursor}\nevent: settled\ndata: ${JSON.stringify(frame.event)}\n\n`);
+        else res.write(`event: progress\ndata: ${JSON.stringify({ v: 1, offset: 0, ...frame.progress })}\n\n`);
+      }
       return;
     }
     if (req.method === 'POST') {
@@ -83,7 +118,7 @@ function startPilot(readRecord: () => Promise<any>, isComplete = () => true,
     const requestId = url.searchParams.get('requestId') ?? '';
     if (!inputs.has(requestId)) return reply(res, 404, { error: { code: 'not_found' } });
     const completed = isComplete();
-    const finalCursor = completed ? String([...inputs.keys()].indexOf(requestId) + 1) : null;
+    const finalCursor = completed ? timeline(inputs).finals.get(requestId) ?? null : null;
     return reply(res, 200, { requestId, state: completed ? 'completed' : 'processing', finalCursor, reason: null });
   });
   return { server, sessions, created, received, requests };
@@ -161,6 +196,45 @@ test('cloud turn: the message reaches Pilot once, with game facts, after the sen
   }
 }));
 
+test('a Pilot tool card shows its arguments, its result and the artifact a JSON result presents (OPEND-6302)', () => fixture(async store => {
+  const saved = { ...process.env };
+  const service = new SuperAgentConversations(store);
+  const presented = { artifact: { id: 'art-1', kind: 'web', title: 'Space Run', url: 'https://example.com/space-run' } };
+  const pilot = startPilot(async () => ({}), () => true, session => session.project, () => [
+    // Pilot shows the call in a draft before the model's reply with its arguments settles.
+    { progress: { text: '', tools: [{ callId: 'c1', name: 'opendesign_present', status: 'running', text: 'Presenting the game' }] } },
+    { type: 'assistant', text: '', calls: [{ id: 'c1', name: 'opendesign_present', arguments: { studio: 'game', projectId: 'p-1' } }],
+      usage: { input: 1, output: 1, total: 2, cost: 0 }, outcome: 'toolUse' },
+    { type: 'tool', text: JSON.stringify(presented), callId: 'c1', name: 'opendesign_present', outcome: 'ok' },
+  ]);
+  await new Promise<void>(resolve => pilot.server.listen(0, '127.0.0.1', resolve));
+  try {
+    process.env.APP_DEPLOYMENT_MODE = 'cloud';
+    process.env.PILOT_URLS = `http://127.0.0.1:${(pilot.server.address() as AddressInfo).port}`;
+    process.env.PILOT_TICKET = 'test-ticket';
+    const runtime = {
+      origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('not used'); },
+      pilotAccess: testPilotAccess(createPilotClient()!),
+    };
+    const chat = await service.create({});
+    await service.start(chat.id, { requestId: 'req-present', text: 'Show me the game' }, runtime);
+    const finished = await service.waitForChat(chat.id);
+    assert.equal(finished.state, 'idle', finished.error);
+    assert.equal(pilot.requests.filter(request => request.path.endsWith('/history')).length, 0, 'the card came from the stream');
+    const card = finished.messages.find(message => message.id === 'tool:c1')?.toolEvent;
+    assert.ok(card);
+    assert.equal(card.status, 'completed');
+    assert.equal(card.label, 'Presenting the game');
+    assert.deepEqual(JSON.parse(card.inputPreview ?? ''), { studio: 'game', projectId: 'p-1' });
+    assert.equal(card.artifactId, 'art-1');
+    assert.deepEqual(JSON.parse(card.outputPreview ?? ''), presented);
+  } finally {
+    await service.close();
+    process.env = saved;
+    await new Promise<void>(resolve => pilot.server.close(() => resolve()));
+  }
+}));
+
 test('a Pilot turn on a migrated conversation ignores changes in its former local working directory', () => fixture(async store => {
   const saved = { ...process.env };
   const service = new SuperAgentConversations(store);
@@ -179,7 +253,7 @@ test('a Pilot turn on a migrated conversation ignores changes in its former loca
     const client = createPilotClient()!;
     const runtime = {
       origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('not used'); },
-      pilotAccess: { open: async () => ({ client, revoke: async () => {} }) },
+      pilotAccess: testPilotAccess(client),
     };
     await service.start(chat.id, { requestId: 'req-migrated', text: 'Summarize the task' }, runtime);
     const finished = await service.waitForChat(chat.id);
@@ -221,7 +295,7 @@ test('a Shelf-backed turn sends input only after Pilot confirms the owned projec
     const client = createPilotClient()!;
     const runtime = {
       origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('not used'); },
-      pilotAccess: { open: async () => ({ client, revoke: async () => {} }) },
+      pilotAccess: testPilotAccess(client),
     };
     const chat = await service.create({ engine: 'codex', permissionMode: 'on-request' });
     const turn = async (requestId: string, conversations = service, chatId = chat.id) => {

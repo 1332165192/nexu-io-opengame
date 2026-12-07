@@ -297,9 +297,14 @@ describe('gameFeedEngine', () => {
     }
   });
 
-  it('loads the cloud feed on the first surprise pick without fetching it on landing', async () => {
+  it('coalesces intent and click into one server pick, then buffers upcoming games without the full catalog', async () => {
     setCachedCloudDisklessMode(true);
-    const catalog = vi.spyOn(gameApi, 'catalog').mockResolvedValue({ games: [makeGame('cloud-game')] });
+    const catalog = vi.spyOn(gameApi, 'catalog');
+    const first = makeGame('first-pick');
+    const second = makeGame('second-pick');
+    const picks = vi.spyOn(gameApi, 'randomTrial').mockImplementation(async request => ({
+      items: request.limit === 1 ? [first] : [second], totalAvailable: 500, cycled: false,
+    }));
     const root = createRoot(document.createElement('div'));
     let controller: GameFeedController;
     function Probe() {
@@ -308,14 +313,21 @@ describe('gameFeedEngine', () => {
     }
     try {
       await act(async () => { root.render(createElement(Probe)); });
-      expect(catalog).not.toHaveBeenCalled();
+      expect(picks).not.toHaveBeenCalled();
       await act(async () => {
-        expect(await controller.pickSurpriseGame()).not.toBeNull();
-        expect(await controller.pickSurpriseGame()).not.toBeNull();
+        const intent = controller.preparePool();
+        expect((await controller.pickSurpriseGame())?.id).toBe(first.id);
+        await intent;
       });
-      expect(catalog).toHaveBeenCalledTimes(1);
+      expect(picks.mock.calls.map(([request]) => request.limit)).toEqual([1, 6]);
+      expect(picks.mock.calls[1][0].excludeIds).toContain(first.id);
+      expect(controller!.totalPoolCount).toBe(500);
+      await act(async () => { expect(controller.goNext()?.id).toBe(second.id); });
+      await act(async () => { expect(controller.goPrevious()?.id).toBe(first.id); });
+      expect(catalog).not.toHaveBeenCalled();
     } finally {
       await act(async () => { root.unmount(); });
+      picks.mockRestore();
       catalog.mockRestore();
       setCachedCloudDisklessMode(null);
     }

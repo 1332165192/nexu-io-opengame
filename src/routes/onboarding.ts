@@ -11,7 +11,7 @@ import {
 } from '../services/cloud-onboarding.ts';
 
 export interface OnboardingRoutesDeps {
-  config: Pick<AppConfig, 'APP_PUBLIC_ORIGIN'>;
+  config: Pick<AppConfig, 'APP_PUBLIC_ORIGIN'> & Partial<Pick<AppConfig, 'APP_PRODUCT'>>;
   runtimeRoot: string;
 }
 
@@ -30,6 +30,7 @@ export function createOnboardingRoutes(deps: OnboardingRoutesDeps): Hono {
   app.get('/install.md', async (c) => {
     try {
       const markdown = await renderCloudInstallGuide({
+        product: deps.config.APP_PRODUCT,
         runtimeRoot: deps.runtimeRoot,
         publicOrigin: deps.config.APP_PUBLIC_ORIGIN,
       });

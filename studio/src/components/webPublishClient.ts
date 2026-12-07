@@ -8,6 +8,10 @@ import {
 } from '../../../shared/web-publish';
 import { normalizeWebPublicationRecord, normalizeWebPublishList, normalizeWebPublishStatus } from './webPublishStats';
 
+export function supportsHostedWebPublish(targetKind: WebPublishTargetKind): boolean {
+  return targetKind === 'game' || targetKind === 'motion';
+}
+
 export class WebPublishApiError extends Error {
   readonly code: string;
   readonly status: number;

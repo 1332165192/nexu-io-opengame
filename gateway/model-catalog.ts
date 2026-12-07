@@ -9,6 +9,8 @@ import type { SuperAgentChat } from '../shared/super-agent.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { openTaskWorkspaceFile, resolveBrowsableRoots } from './super-agent-workspace.ts';
 
+export { getBuiltInKitMeta, readBuiltInKitPreview } from './game-prop-catalog.ts';
+
 const api = 'https://3d.shep.bot/v1';
 const kitOnlyQuery = /^(?:opengame[-_ ]?kits?|built-?in(?:\s+kits?)?|white-?box)$/i;
 const modelId = /^polyhaven:[a-z0-9][a-z0-9_-]{0,100}$/i;
@@ -287,6 +289,13 @@ export async function searchModels(input: unknown, dimensionInput?: unknown, cur
   }).finally(() => searches.delete(requestKey));
   searches.set(requestKey, pending);
   return pending;
+}
+
+/** Drop memoized pages and cursors so a test can rerun one search after changing upstream behavior. */
+export function resetModelCatalogCacheForTests() {
+  searches.clear();
+  results.clear();
+  continuations.clear();
 }
 
 function localPath(value: unknown): value is string {

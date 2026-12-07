@@ -1,9 +1,10 @@
 import type { SuperAgentHandoffPayload } from '../../../shared/capability-hub';
 import { pickPreferredLocalAgent, type AgentDirectory } from '../../../shared/local-agents';
-import type { SuperAgentChat } from '../../../shared/super-agent';
+import { isHostedPackageTarget, type SuperAgentChat } from '../../../shared/super-agent';
 import { gatewayRequest } from '../motion/gatewayClient';
+import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { savedPermissionMode } from '../utils/superAgentPreferences';
-import { createSuperAgentChat, startSuperAgentTurn } from './superAgentClient';
+import { createSuperAgentChat, deleteSuperAgentChat, startSuperAgentTurn } from './superAgentClient';
 
 export type BackgroundSuperAgentTask =
   | { ok: true; chat: SuperAgentChat }
@@ -16,6 +17,20 @@ export type BackgroundSuperAgentTask =
  * verified installed Agent. Resolves no-agent when none can run.
  */
 export async function startBackgroundSuperAgentTask(payload: SuperAgentHandoffPayload): Promise<BackgroundSuperAgentTask> {
+  const requestId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `sa-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const repair = payload.attachments?.find(item => item.kind === 'game-project' && isHostedPackageTarget(item.publishTarget) && item.publishAction === 'fix');
+  if (repair && getCachedCloudDisklessMode()) {
+    const { conversation } = await createSuperAgentChat({ title: payload.title, intent: 'game' });
+    try {
+      const result = await startSuperAgentTurn(conversation.id, { requestId, text: payload.prompt, mode: 'game', attachments: [repair] });
+      return { ok: true, chat: result.conversation ?? conversation };
+    } catch (error) {
+      await deleteSuperAgentChat(conversation.id).catch(() => {});
+      throw error;
+    }
+  }
   const directory = await gatewayRequest<AgentDirectory>('settings/agents');
   const agents = Array.isArray(directory?.agents) ? directory.agents : [];
   const agent = pickPreferredLocalAgent(agents, directory?.default ?? null);
@@ -30,9 +45,6 @@ export async function startBackgroundSuperAgentTask(payload: SuperAgentHandoffPa
     permissionMode,
     ...(payload.title ? { title: payload.title } : {}),
   });
-  const requestId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `sa-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const result = await startSuperAgentTurn(created.conversation.id, {
     requestId,
     text: payload.prompt,

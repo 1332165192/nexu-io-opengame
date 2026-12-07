@@ -1,8 +1,10 @@
+import type { GameTrialRequest } from '../../../../shared/game-trial-request';
+import type { SelectRandomGameFeedResult } from '../../../../shared/game-trial-selection';
 import { isolatedPreviewOrigin } from '../../player/lib/previewLease';
 import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import { readSwrCache, writeSwrCache } from '../swrCache';
 import { apiUrl } from '../../../../shared/api-paths';
-import { compareGameCatalogOrder, gameGenreLabels, gameGenres, gameSettings, gameStyles, isListedGameTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCreated, type GameGenre, type GameRemixOptions, type GameSetting, type GameStyle, type GameTrailer, type GameHandoff } from '../../../../shared/game-contract';
+import { compareGameCatalogOrder, gameGenreLabels, gameGenres, gameSettings, gameStyles, isListedGameTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCreated, type GameCustomization, type GameGenre, type GameRemixOptions, type GameSetting, type GameStyle, type GameTrailer, type GameHandoff } from '../../../../shared/game-contract';
 import { buildCommunityGameCard, COMMUNITY_GAME_BRIEFS, COMMUNITY_MORE_GAMES, CURATED_COMMUNITY_SHOWCASE, type CommunityShowcaseEntry } from '../../../../shared/community-games';
 import { motionApi } from '../useWorkspace';
 import { injectGameAudioBridgeText } from './gameAudioPref';
@@ -818,6 +820,7 @@ export function gameRemixIntent(game: Pick<GameCard, 'id' | 'templatePublication
 let inflightGameCatalog: Promise<GameCatalog> | null = null;
 
 export const gameApi = {
+  randomTrial: (request: GameTrialRequest) => motionApi<SelectRandomGameFeedResult>('/games/random-trial', json(request)),
   catalog: async () => {
     const cloud = getCachedCloudDisklessMode();
     if (!cloud && inflightGameCatalog) return inflightGameCatalog;
@@ -831,8 +834,8 @@ export const gameApi = {
       if (inflightGameCatalog === run) inflightGameCatalog = null;
     });
   },
-  lookup: async (id: string, templatePublicationId?: string) => {
-    if (templatePublicationId) return motionApi<GameCard>(`/games/${encodeURIComponent(id)}/card?templatePublicationId=${encodeURIComponent(templatePublicationId)}`);
+  lookup: async (id: string, templatePublicationId?: string, playDetails = false) => {
+    if (templatePublicationId) return motionApi<GameCard>(`/games/${encodeURIComponent(id)}/card?templatePublicationId=${encodeURIComponent(templatePublicationId)}${playDetails ? '&details=play' : ''}`);
     if (getCachedCloudDisklessMode()) return motionApi<GameCard>(`/games/${encodeURIComponent(id)}/card`);
     return (await gameApi.catalog()).games.find(game => game.id === id);
   },
@@ -855,6 +858,9 @@ export const gameApi = {
   create: (brief: GameBrief) => motionApi<GameCreated>('/games', json(brief)),
   delete: (id: string) => motionApi<{ deleted: boolean; id: string }>(`/games/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   remix: (id: string, overrides?: GameRemixOptions) => motionApi<GameCreated>(`/games/${encodeURIComponent(id)}/remix`, json(overrides ?? {})),
+  remixState: (id: string) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/remix-state`),
+  saveRemixState: (id: string, customization: GameCustomization, expectedRevision?: string) =>
+    motionApi<GameCard>(`/games/${encodeURIComponent(id)}/remix-state`, json({ customization, expectedRevision })),
   interactions: (ids: readonly string[]) =>
     motionApi<{ items: Record<string, GameInteractionSummary> }>(
       `/games/interactions?ids=${encodeURIComponent(ids.join(','))}`,

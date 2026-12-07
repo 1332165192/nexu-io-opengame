@@ -24,14 +24,13 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AttachmentRef, InputStatus, PilotClient, SendInputOptions } from '@powerformer-internal/pilot-sdk';
 import { dataDirKey, isCloudDataOwner } from '../../../shared/cloud-data-dir.ts';
-import type { SuperAgentChat, SuperAgentPilotInput } from '../../../shared/super-agent.ts';
+import { SUPER_AGENT_TURN_TIMEOUT_MS, type SuperAgentChat, type SuperAgentPilotInput } from '../../../shared/super-agent.ts';
 import type { PilotTurnClaims, PilotTurnTokens } from '../../../src/auth/pilot-turn-token.ts';
 import type { PilotHandover } from './attachments.ts';
 import { createPilotEventTranslator, pilotMessageId, type PilotEventSink, type PilotTranslatorResume } from './events.ts';
-import { taptapPublishInstructions } from '../../../shared/taptap-publish.ts';
 import { ATTACHMENT_MESSAGES } from '../shelf/attachments.ts';
 import { CloudTurnError } from './models.ts';
-import { buildPilotInput, stripNul, taptapTurnAttachment, type PilotGame } from './input.ts';
+import { buildPilotInput, pilotPublishInstructions, publishTurnAttachment, stripNul, type PilotGame } from './input.ts';
 import type { PilotSession, PilotSessionGame, PilotSessions, PilotTurn } from './sessions.ts';
 
 export type { PilotSession, PilotSessions, PilotTurn };
@@ -72,6 +71,18 @@ export function setPilotTurnTokenIssuer(issuer: PilotTurnTokenIssuer | undefined
   processTurnTokenIssuer = issuer;
 }
 
+let processTurnLimitMs: number | undefined;
+
+/** Called by the cloud bridge at startup with the configured per-turn limit (`PILOT_TURN_TIMEOUT_MINUTES`). */
+export function setPilotTurnLimitMs(limitMs: number | undefined): void {
+  processTurnLimitMs = limitMs;
+}
+
+/** The hard limit of one Pilot turn: the cloud server's setting, otherwise `SUPER_AGENT_TURN_TIMEOUT_MS`. */
+export function pilotTurnLimitMs(): number {
+  return processTurnLimitMs ?? SUPER_AGENT_TURN_TIMEOUT_MS;
+}
+
 /** Who a conversation store's turn tokens are issued for, and the issuer (none: no tokens). */
 export type PilotTurnTokenAccess = { workspaceId: string; userId: string; issuer: PilotTurnTokenIssuer };
 
@@ -89,12 +100,6 @@ export function pilotTurnTokenAccess(
   const owner = match ? { workspaceId: match[1], userId: match[2] } : undefined;
   return owner && isCloudDataOwner(owner) ? { ...owner, issuer } : undefined;
 }
-
-/**
- * Send options Pilot needs to refresh the turn's MCP tokens. Field names follow the request to Pilot; Pilot SDK
- * 0.4.0 does not declare or send them yet, so until it does Pilot only receives the access token.
- */
-type PilotSendOptions = SendInputOptions & { mcpRefreshToken?: string; mcpTokenExpiresIn?: number };
 
 export type PilotTurnDeps = {
   sessions: PilotSessions;
@@ -118,6 +123,7 @@ export type PilotTurnDeps = {
    */
   turnToken?: PilotTurnTokenAccess;
   appOrigin?: string;
+  readPublishRevision?: (shelfProjectId: string) => Promise<string | undefined>;
   sendDeadlineMs?: number;
   streamSettleMs?: number;
   streamResubscribeMs?: number;
@@ -615,7 +621,7 @@ export async function runPilotTurn(
   ): Promise<SendResult> => {
     const { sessionId } = session;
     const tokens = await mcpTokens(session.game?.gameId);
-    const options: PilotSendOptions = {
+    const options: SendInputOptions = {
       ...(attachments.length ? { attachments } : {}),
       ...(tokens
         ? { mcpToken: tokens.accessToken, mcpRefreshToken: tokens.refreshToken, mcpTokenExpiresIn: tokens.expiresIn }
@@ -669,6 +675,9 @@ export async function runPilotTurn(
     // Step 1: the session and the conversation's game.
     let session: PilotSession;
     try {
+      const selection = publishTurnAttachment(turn);
+      const bound = chat.remote?.session?.gameId ?? chat.artifacts.find(item => item.id === chat.activeArtifactId && item.kind === 'game-project')?.projectId;
+      if (selection && bound && selection.id !== bound) return { state: 'failed', error: 'The selected game differs from this conversation. Reopen Publish on the intended game.' };
       session = await sessions.ensureSession(turn);
     } catch (error) {
       checkStopped();
@@ -687,15 +696,14 @@ export async function runPilotTurn(
     }
 
     // Step 2: the input. Attachments go into the session's project first, where Pilot reads them.
-    const publish = taptapTurnAttachment(turn, session.game?.gameId);
+    const publish = publishTurnAttachment(turn);
     const buildInput = async (current: PilotSession): Promise<{ text: string; attachments: AttachmentRef[] }> => {
+      const publishInstructions = await pilotPublishInstructions(publish, current.game, deps.appOrigin, game?.orientation, deps.readPublishRevision);
       const handed = deps.attachments ? await deps.attachments.handOver(current.game?.shelfProjectId) : undefined;
       const text = await buildPilotInput({
         text: input.text,
         attachments: handed?.text,
-        publishInstructions: publish && deps.appOrigin
-          ? taptapPublishInstructions(publish.id, deps.appOrigin, typeof publish.versionId === 'string' ? publish.versionId : undefined, game?.orientation)
-          : undefined,
+        publishInstructions,
         game,
         summary: current.fresh ? await sessions.sessionSummary(turn) : '',
       });

@@ -2,7 +2,7 @@ import * as tracking from './pageTracking';
 import type { MouseEvent } from 'react';
 import { buildSubscriptionUrl } from './accountOffer';
 import { markExternalCheckoutPending } from './entitlementModalBus';
-import type { GatewayStatus, Model, ProviderState } from '../../../shared/gateway';
+import type { GatewayStatus, Model } from '../../../shared/gateway';
 import { Button } from 'open-design-ui/button';
 import { useToast } from '../hooks/useToast';
 import { StudioToastViewport } from '../components/StudioToastViewport';
@@ -17,6 +17,8 @@ import { reportOfferClick, type OfferKind, type OfferVisit } from './offerTracki
 import { useSubscriptionOpener } from './useSubscriptionOpener';
 import { RemixIcon } from '../icons/RemixIcons';
 import styles from './GenerationOffer.module.css';
+
+export { isUnifiedCloudGateway } from './imageMenuModels';
 
 export function ProviderSetupNotice({ message, children }: {
   message: string; children: ReactNode;
@@ -91,13 +93,6 @@ export function GenerationSignInNotice({ destination, onSignIn, visit }: { visit
       : signInCard(() => void state.refresh())}
     <StudioToastViewport {...toast} />
   </>;
-}
-
-export function isUnifiedCloudGateway(providers: readonly ProviderState[] | undefined): boolean {
-  return Boolean(
-    providers?.length
-    && providers.every(provider => provider.id === 'opendesign' && provider.credentialSource === 'environment'),
-  );
 }
 
 export function isCloudEmptyCatalog(

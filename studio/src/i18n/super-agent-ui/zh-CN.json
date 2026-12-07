@@ -583,7 +583,7 @@
   "Screenshot": "截图",
   "Open external": "外部打开",
   "Open original": "打开原站",
-  "Remix · {title}": "做同款 · {title}",
+  "Remix · {title}": "二创 · {title}",
   "Artifact actions": "成品操作",
   "Download failed": "下载失败",
   "Downloaded {name}": "已下载 {name}",
@@ -1335,5 +1335,9 @@
   "Added to {game}": "已添加到「{game}」",
   "Glacier": "冰川",
   "Ember": "余烬",
-  "Could not load games": "游戏加载失败"
+  "Could not load games": "游戏加载失败",
+  "Editable project open": "已打开可编辑工程",
+  "Anyone with the link can watch the video preview in a browser.": "获得链接的人可以在浏览器中观看视频预览。",
+  "Sign in to OpenDesign to publish the video preview and get a share link.": "登录 OpenDesign 后发布视频预览，即可获得分享链接。",
+  "Publish preview & copy link": "发布预览并复制链接"
 }

@@ -1,5 +1,6 @@
 /** Workspace game metadata is scoped to the creator. File contents come from Shelf or the owner's data disk. */
 import { createHash } from 'node:crypto';
+import { readGameAdsManifest } from '../../shared/game-sdk/schema.ts';
 import type { GameBundleFiles } from './game-bundle-files.ts';
 import { CloudError } from '../contracts/errors.ts';
 import { readFile } from 'node:fs/promises';
@@ -109,6 +110,7 @@ export class ShelfGameSource implements GamePlayContentSource, GameProjectReadPo
       style: meta.style ?? null,
       status: meta.status ?? 'draft',
       cover: null,
+      playableAd: Boolean(meta.playableAd),
       revision: revisionOf(meta),
       updatedAt: meta.updatedAt ?? '',
       shelfProjectId: this.shelf ? meta.shelfProjectId : undefined,
@@ -140,6 +142,7 @@ export class ShelfGameSource implements GamePlayContentSource, GameProjectReadPo
       ...(located.meta.title ? { title: located.meta.title } : {}),
       multiplayer: Boolean(located.meta.multiplayer),
       playableAd: Boolean(located.meta.playableAd),
+      ads: readGameAdsManifest(located.meta) ?? undefined,
     };
   }
 

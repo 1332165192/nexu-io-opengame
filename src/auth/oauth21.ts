@@ -110,6 +110,7 @@ export interface OAuth21Config {
   issuer: string;
   resourceUrl: string;
   resourceMetadataUrl: string;
+  product?: AppConfig['APP_PRODUCT'];
   supportedScopes: readonly PatScope[];
   verifiedHttpsHosts: readonly string[];
   blockedHttpsHosts: readonly string[];
@@ -138,6 +139,7 @@ export function buildOAuth21Config(
     Partial<
       Pick<
         AppConfig,
+        | 'APP_PRODUCT'
         | 'OAUTH_DCR_ALLOWED_HTTPS_HOSTS'
         | 'OAUTH_DCR_BLOCKED_HTTPS_HOSTS'
         | 'OAUTH_DCR_RATE_LIMIT_PER_MIN'
@@ -160,7 +162,8 @@ export function buildOAuth21Config(
     issuer,
     resourceUrl,
     resourceMetadataUrl,
-    supportedScopes: [...DEFAULT_PAT_SCOPES],
+    product: config.APP_PRODUCT,
+    supportedScopes: config.APP_PRODUCT === 'opengame' ? ['mcp:tools', 'assets:read', 'media:generate'] : [...DEFAULT_PAT_SCOPES],
     verifiedHttpsHosts: parseAllowedHttpsHosts(config.OAUTH_DCR_ALLOWED_HTTPS_HOSTS),
     blockedHttpsHosts: parseHttpsHostList(config.OAUTH_DCR_BLOCKED_HTTPS_HOSTS),
     dcrRateLimitPerMin: config.OAUTH_DCR_RATE_LIMIT_PER_MIN ?? 30,
@@ -473,6 +476,10 @@ export async function validateAuthorizeRequest(
     }
   }
 
+  if (cfg.product === 'opengame' && params.scope?.trim()
+      && params.scope.trim().split(/\s+/).some(scope => !cfg.supportedScopes.some(allowed => allowed === scope))) {
+    throw new CloudError('INVALID_ARGUMENT', 'Unsupported OAuth scope for this resource', { status: 400 });
+  }
   // Self-registered MCP clients must never be granted workspace:admin.
   const scopes = parseScopeString(params.scope, cfg.supportedScopes).filter(
     (s) => s !== 'workspace:admin',

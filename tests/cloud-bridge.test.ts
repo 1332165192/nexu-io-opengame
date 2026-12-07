@@ -163,6 +163,14 @@ describe('cloud bridge requests', () => {
       ((await (await asUser(userId, '/cloud-api/games')).json()) as { games: Array<{ id: string }> }).games.map(item => item.id);
     assert.ok((await gamesOf(USER_1)).includes(game.id));
     assert.ok(!(await gamesOf(USER_2)).includes(game.id), 'a teammate does not see the game in My games');
+    const trials = await asUser(USER_1, '/cloud-api/games/random-trial', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seed: 'owned-trial', limit: 1, excludeIds: [], reactions: {} }),
+    });
+    assert.equal(trials.status, 200, await trials.clone().text());
+    const trial = await trials.json();
+    assert.equal(trial.items.length, 1);
+    assert.notEqual(trial.items[0].id, game.id, 'a fresh draft is not playable');
     assert.equal((await asUser(USER_1, `/cloud-api/games/${game.id}/files`)).status, 200);
     for (const url of [`/cloud-api/games/${game.id}/card`, `/cloud-api/games/${game.id}/files`]) {
       assert.equal((await asUser(USER_2, url)).status, 404, `${url} for a teammate`);
@@ -178,9 +186,16 @@ describe('cloud bridge requests', () => {
     const page = await call('/cloud-api/model-catalog/search?q=opengame-kits');
     assert.equal(page.status, 200);
     const { models, nextCursor } = await page.json();
-    assert.equal(models.length, 20);
-    assert.equal(nextCursor, null);
-    for (const model of models) {
+    assert.equal(models.length, 24);
+    assert.equal(typeof nextCursor, 'string');
+    const next = await call('/cloud-api/model-catalog/search?q=opengame-kits&cursor=' + encodeURIComponent(nextCursor));
+    assert.equal(next.status, 200);
+    const tail = await next.json();
+    assert.equal(tail.nextCursor, null);
+    const all = [...models, ...tail.models];
+    assert.equal(all.length, 42);
+    assert.equal(new Set(all.map(model => model.id)).size, 42);
+    for (const model of all) {
       const png = await call(model.thumbnailUrl);
       assert.equal(png.headers.get('content-type'), 'image/png');
       assert.equal(Buffer.from(await png.arrayBuffer()).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
@@ -210,7 +225,7 @@ describe('cloud bridge requests', () => {
     const created = await call('/motion-api/games', { prompt: 'A racing game', multiplayer: false });
     assert.equal(created.status, 201, await created.clone().text());
     const { game } = await created.json();
-    const catalogId = 'opengame-kits:vehicles/drift_coupe';
+    const catalogId = 'opengame-kits:characters/scout_drone';
     const data = { gameId: game.id, catalogId, palette: 'glacier' };
     const endpoint = '/motion-api/model-catalog/import';
     assert.equal((await call(endpoint, data, USER_1)).status, 404);
@@ -381,6 +396,40 @@ describe('cloud bridge requests', () => {
     const badUser = await request(WORKSPACE_A, '/motion-api/super-agent/chats', { headers: { 'x-test-user': '../../escape' } });
     assert.equal(badUser.status, 400);
     assert.ok(!existsSync(path.join(dataDir, 'ws', 'escape')));
+  });
+});
+
+describe('cloud bridge pickup of cloud turns', () => {
+  it('at startup revokes a kept Pilot grant whose conversation is gone, with the session it was issued under', async () => {
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-grants-'));
+    const chatId = '00000000-0000-4000-8000-0000000000c1';
+    const grant = { id: 'grant-orphan', token: `amr-grant-${'o'.repeat(43)}`, actor: 'actor', workspace: 'workspace', expires: '9999-01-01T00:00:00Z' };
+    const grantFile = path.join(cloudDataDir(dataDir, { workspaceId: WORKSPACE_A, userId: USER_1 }), 'super-agent', 'pilot-grants', `${chatId}.json`);
+    await mkdir(path.dirname(grantFile), { recursive: true });
+    await writeFile(grantFile, JSON.stringify({ requestId: `og-turn:${chatId}:req-1`, sessionKey: 'session-hash', grant, savedAt: Date.now() }));
+    const revoked: string[] = [];
+    const sessions: string[] = [];
+    const amrPilotAuth = {
+      revokePilotGrant: async ({ id }: { id: string }) => { revoked.push(id); },
+    } as unknown as NonNullable<Parameters<typeof createCloudBridge>[0]['amrPilotAuth']>;
+    const bridge = await createCloudBridge({
+      dataDir,
+      publicOrigin: PUBLIC_ORIGIN,
+      amrPilotAuth,
+      pilotSession: key => {
+        sessions.push(key);
+        return { key, readIdentity: async () => ({ actor: 'actor', workspace: 'workspace' }) };
+      },
+    });
+    try {
+      for (let i = 0; i < 200 && existsSync(grantFile); i += 1) await new Promise(resolve => setTimeout(resolve, 10));
+      assert.equal(existsSync(grantFile), false, 'the grant file is removed');
+      assert.deepEqual(revoked, ['grant-orphan']);
+      assert.deepEqual(sessions, ['session-hash']);
+    } finally {
+      await bridge.close();
+      await rm(dataDir, { recursive: true, force: true });
+    }
   });
 });
 

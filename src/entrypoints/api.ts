@@ -1,3 +1,6 @@
+import { externalMediaTools } from '../../shared/external-media-mcp.ts';
+import { pickGameTrials } from '../../gateway/game-trial-feed.ts';
+import { isGameTrialRequest } from '../../shared/game-trial-request.ts';
 import { projectSourceReadUrl } from '../../shared/project-source-url.ts';
 import { formatFileVersion } from '../studio/etag.ts';
 import { readMcpProjectFile, type ProjectFileQuery } from '../mcp/project-file-read.ts';
@@ -43,6 +46,7 @@ import {
   injectRuntimeConfigIntoHtml,
 } from '../../packages/observability/config.ts';
 import { injectTrackingRuntimeConfigIntoHtml } from '../../shared/tracking-runtime-config.ts';
+import { detectRequestCountry, injectRuntimeCountry, studioCountryVary } from '../../shared/runtime-country.ts';
 import { commitProjectEdit } from '../services/project-edit.ts';
 import type { CanvasFit, CanvasRatio } from '../../shared/composition-canvas.ts';
 import type { AudioKind } from '../../shared/audio-kind.ts';
@@ -71,7 +75,7 @@ import { CLOUD_P1_FEATURES } from '../../shared/cloud-features.ts';
 import type { CloudDataOwner } from '../../shared/cloud-data-dir.ts';
 import { communityGames } from '../../shared/community-games.ts';
 import { gameGalleryPage } from '../../shared/game-gallery.ts';
-import { isGamePublicationId } from '../../shared/prism-game-templates.ts';
+import { cloudPrismGameCacheDir, isGamePublicationId, prismGameCover } from '../../shared/prism-game-templates.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 import {
   AmrIdentityClient,
@@ -86,6 +90,7 @@ import {
   createRedisAuthCache,
   getAuthContext,
   oidcConfigFromAppConfig,
+  readBrowserSessionToken,
   requireScope,
   type AuthEnv,
   type AuthKeyValueCache,
@@ -102,11 +107,9 @@ import {
   amrPilotSessionCacheKey,
   hasActiveBrowserSessionToken,
   parseCookies,
-  SESSION_COOKIE_NAME,
 } from '../auth/session.ts';
-import { extractBearerToken, resolveOptionalTrackingAuth } from '../auth/middleware.ts';
-import { createPilotTurnTokenIssuer, isPilotOAuthClient, type PilotTurnTokenIssuer } from '../auth/pilot-turn-grants.ts';
-import { readOAuthTokenRequest } from '../auth/routes.ts';
+import { resolveOptionalTrackingAuth } from '../auth/middleware.ts';
+import { createPilotTurnTokenIssuer, type PilotTurnTokenIssuer } from '../auth/pilot-turn-grants.ts';
 import {
   PREVIEW_TOKEN_QUERY_PARAM,
   buildPreviewAuthContext,
@@ -117,7 +120,7 @@ import {
   verifyPreviewToken,
 } from '../auth/preview-token.ts';
 import { extractGamePreviewToken } from '../auth/game-preview-token.ts';
-import { isPilotTurnToken, type PilotTurnClaims } from '../auth/pilot-turn-token.ts';
+import { type PilotTurnClaims } from '../auth/pilot-turn-token.ts';
 import { GameCommunityService } from '../services/game-community.ts';
 import { createGamesRouter } from '../routes/games/index.ts';
 import {
@@ -137,14 +140,17 @@ import type {
   GameTemplateCatalogPort,
 } from '../services/game-ports.ts';
 import { GameBundleFiles } from '../services/game-bundle-files.ts';
+import { MotionWebPublishService } from '../services/motion-web-publish.ts';
+import { MotionShareStorage } from '../services/motion-share-storage.ts';
+import { createMotionSourceLoader } from '../services/motion-share-source.ts';
 import { GameWebPublishService } from '../services/game-web-publish.ts';
 import { WechatCredentialCipher } from '../services/wechat-credentials.ts';
 import { WechatCloudPublishService } from '../services/wechat-cloud-publish.ts';
 import { WechatPublishStore } from '../services/wechat-publish-store.ts';
 import { wechatPublishRoutes } from '../routes/games/wechat-publish.ts';
-import { pgGamePublications } from '../services/game-publication-store.ts';
+import { pgGamePublications, type GamePublicationStore } from '../services/game-publication-store.ts';
 import { fleetRetireWorkspace } from '../../gateway/cloud/shelf/retire.ts';
-import { publicGameRoutes, gamePublicationRoutes, gameRequestContext } from '../routes/games/publication.ts';
+import { publicPreviewRoutes, webPublicationRoutes, gameRequestContext } from '../routes/games/publication.ts';
 import {
   CatalogGameTemplateSearchPort,
   CloudUserGameProjectReadPort,
@@ -438,6 +444,7 @@ export type ApiEventBusPort = StudioEventBusPort &
 /** Shape of `gateway/cloud-bridge.ts`; declared here so the strict cloud type check never loads it. */
 interface CloudBridge {
   importGameProp(owner: CloudDataOwner, gameId: string, catalogId: unknown, palette?: unknown): Promise<Record<string, unknown>>;
+  customizeGame(owner: CloudDataOwner, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
   handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
@@ -461,6 +468,8 @@ interface CloudBridgeModule {
     publicOrigin: string;
     amrPilotAuth?: AmrPilotAuthClient;
     pilotTurnTokens?: PilotTurnTokenIssuer;
+    pilotSession?: (sessionKey: string) => AmrPilotSession;
+    pilotTurnLimitMs?: number;
     library?: {
       index(workspaceId: string, input: CloudLibraryIndexInput): Promise<unknown>;
       versionFile(workspaceId: string, assetId: string, versionId: string): Promise<CloudLibraryVersionFile | null>;
@@ -487,6 +496,27 @@ const CLOUD_BRIDGE_ROUTES = [
 ] as const;
 
 let cloudBridge: Promise<CloudBridge> | undefined;
+
+/**
+ * The AMR identity of a signed-in browser session, by the hash of its session token. Null once the person signed
+ * out or the session expired; `unknown` when the session is active but the auth cache lost its AMR identity, so a
+ * cache flush is not taken for a sign-out. Built per request, and by the cloud bridge for turns it picks up
+ * (OPEND-6259).
+ */
+export function amrPilotSession(
+  sessionKey: string,
+  authCache: Pick<AuthKeyValueCache, 'get'>,
+  authStore: Pick<AuthStore, 'findActiveSessionByTokenHash'>,
+): AmrPilotSession {
+  return {
+    key: sessionKey,
+    async readIdentity() {
+      const raw = await authCache.get(amrPilotSessionCacheKey(sessionKey));
+      if (!await authStore.findActiveSessionByTokenHash(sessionKey)) return null;
+      return raw ? amrPilotIdentitySchema.parse(JSON.parse(raw)) : 'unknown';
+    },
+  };
+}
 /**
  * The asset library of the running api app. The bridge is a process singleton loaded on first use, so the app
  * binds its library here when it is created and the bridge reaches it through this indirection.
@@ -501,12 +531,13 @@ export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): b
 /**
  * Loads `gateway/cloud-bridge.ts` once. The module URL is computed so `tsc -p tsconfig.cloud.json`
  * does not follow it into `server.ts`, which is outside the strict cloud type check. With the auth store,
- * Pilot turns get OpenGame MCP tokens (OPEND-6188); the first call decides.
+ * Pilot turns get OpenGame MCP tokens (OPEND-6188); with the auth cache too, cloud turns left by a restart are
+ * picked up without waiting for a request (OPEND-6259). The first call decides.
  */
 export function loadCloudBridge(config: Pick<AppConfig,
   | 'APP_DATA_DIR' | 'APP_PUBLIC_ORIGIN' | 'AMR_API_INTERNAL_URL' | 'OPENDESIGN_API_URL' | 'OPENGAME_INTERNAL_API_TOKEN'
-  | 'SESSION_SECRET' | 'DEV_PAT' | 'AUTH_MODE'
->, authStore?: AuthStore): Promise<CloudBridge> {
+  | 'SESSION_SECRET' | 'DEV_PAT' | 'AUTH_MODE' | 'PILOT_TURN_TIMEOUT_MINUTES'
+>, authStore?: AuthStore, authCache?: Pick<AuthKeyValueCache, 'get'>): Promise<CloudBridge> {
   cloudBridge ??= (async () => {
     const moduleUrl = new URL('../../gateway/cloud-bridge.ts', import.meta.url).href;
     const bridgeModule = (await import(moduleUrl)) as CloudBridgeModule;
@@ -516,6 +547,10 @@ export function loadCloudBridge(config: Pick<AppConfig,
       publicOrigin: config.APP_PUBLIC_ORIGIN,
       amrPilotAuth: amrPilotAuthFromConfig(config),
       ...(pilotTurnTokens ? { pilotTurnTokens } : {}),
+      ...(config.OPENGAME_INTERNAL_API_TOKEN && authStore && authCache
+        ? { pilotSession: (sessionKey: string) => amrPilotSession(sessionKey, authCache, authStore) }
+        : {}),
+      pilotTurnLimitMs: config.PILOT_TURN_TIMEOUT_MINUTES * 60_000,
       library: {
         index: async (workspaceId, input) => cloudLibraryIndexer?.indexShelfFiles({ workspaceId, ...input }),
         versionFile: async (workspaceId, assetId, versionId) => {
@@ -566,6 +601,7 @@ export interface CreateApiAppDeps {
   readonly gameInteractionStore?: GameInteractionStore;
   readonly gameContentSources?: readonly GamePlayContentSource[];
   readonly wechatCiRunner?: import('../services/wechat-ci-runner.ts').WechatCiRunner;
+  readonly gamePublicationStore?: GamePublicationStore;
   readonly gameProjectReadPort?: GameProjectReadPort;
   readonly gameShareSnapshotPort?: GameShareSnapshotPort;
   readonly gameSearchTemplateCatalog?: GameTemplateCatalogPort;
@@ -2457,7 +2493,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
   });
   // Cloud workspace games keep their files in Shelf when it is configured (OPEND-6092).
   const shelfForGames = isCloudBridgeEnabled(config) ? gameShelf() : null;
-  const bundleFiles = config.APP_DATA_DIR ? new GameBundleFiles(config.APP_DATA_DIR, shelfForGames) : null;
+  const appOriginUrl = new URL(config.APP_PUBLIC_ORIGIN);
+  const bundleFiles = config.APP_DATA_DIR ? new GameBundleFiles(config.APP_DATA_DIR, shelfForGames, { assets, appOrigin: appOriginUrl.origin }) : null;
   const shelfGames = bundleFiles && config.APP_DATA_DIR
     ? new ShelfGameSource({ dataDir: config.APP_DATA_DIR, shelf: shelfForGames, files: bundleFiles,
         getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config, authStore)).getShelfBinding(owner, gameId),
@@ -2465,15 +2502,21 @@ export function createApiApp(deps: CreateApiAppDeps): {
     : null;
   const shareOrigin = new URL(config.WEB_PUBLISH_PUBLIC_ORIGIN ?? config.APP_GAME_PREVIEW_ORIGIN ?? config.PREVIEW_PUBLIC_ORIGIN ?? config.APP_PUBLIC_ORIGIN);
   const publication = bundleFiles && shelfGames ? new GameWebPublishService({
-    projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: pgGamePublications(db),
+    projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: deps.gamePublicationStore ?? pgGamePublications(db),
     origin: shareOrigin.origin, retire: fleetRetireWorkspace(),
   }) : undefined;
+  const motionPublication = new MotionWebPublishService({
+    origin: shareOrigin.origin, store: pgGamePublications(db, 'motion'),
+    source: createMotionSourceLoader({ db, files, assets, dataDir: config.APP_DATA_DIR, appOrigin: appOriginUrl.origin }),
+    storage: new MotionShareStorage(config.APP_DATA_DIR && !config.objectStorageConfigured
+      ? { dataDir: config.APP_DATA_DIR } : { storage }),
+  });
   const wechatPublish = bundleFiles && shelfGames ? new WechatCloudPublishService({
     projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: new WechatPublishStore(db),
     runner: deps.wechatCiRunner, cipher: new WechatCredentialCipher(config), egressIp: config.WECHAT_EGRESS_IP,
   }) : undefined;
-  const mcpCapabilities = wechatPublish
-    ? { ...cloudPhase1McpCapabilities, tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, true).map(tool => tool.name) }
+  const mcpCapabilities = wechatPublish || isCloudBridgeEnabled(config)
+    ? { ...cloudPhase1McpCapabilities, tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, Boolean(wechatPublish), isCloudBridgeEnabled(config)).map(tool => tool.name) }
     : cloudPhase1McpCapabilities;
   const mcpDispatcher = new McpToolDispatcher(
     config,
@@ -2494,15 +2537,18 @@ export function createApiApp(deps: CreateApiAppDeps): {
       importAssets,
       gateway,
       mediaJobs,
-    }), gamePublication: publication, wechatPublish,
+    }), gamePublication: publication, motionPublication, wechatPublish,
     // The cloud Pilot Agent's game tools run in the bridge against the Shelf revision Pilot committed (OPEND-6188).
     ...(isCloudBridgeEnabled(config)
-      ? { importGameProp: async (auth, gameId, catalogId, palette) =>
-          (await loadCloudBridge(config, authStore)).importGameProp(auth, gameId, catalogId, palette),
-        pilotGames: {
-          callGameTool: async (claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }) =>
-            (await loadCloudBridge(config, authStore)).callGameTool(claims, call),
-        } }
+      ? {
+          importGameProp: async (owner, gameId, catalogId, palette) =>
+            (await loadCloudBridge(config, authStore)).importGameProp(owner, gameId, catalogId, palette),
+          customizeGame: async (owner, args) => (await loadCloudBridge(config, authStore)).customizeGame(owner, args),
+          pilotGames: {
+            callGameTool: async (claims: PilotTurnClaims, call: { name: string; args: Record<string, unknown>; revision: string }) =>
+              (await loadCloudBridge(config, authStore)).callGameTool(claims, call),
+          },
+        }
       : {}) },
     { cloudTracking },
   );
@@ -2512,9 +2558,14 @@ export function createApiApp(deps: CreateApiAppDeps): {
     resolveTemplatesRoot: resolveGameTemplateRoot,
     usePrismBundleIndex: !prismEnvActive,
   });
+  if (config.APP_PRODUCT === 'opengame' && prismEnvActive) {
+    // Start the same release sync used by guest and workspace galleries before the first visit.
+    void templateGames.catalog().catch(error => logger.warn('Game catalog warmup failed', { error }));
+  }
   const gameContentSources: readonly GamePlayContentSource[] = deps.gameContentSources ?? [
     templateGames,
     ...(shelfGames ? [shelfGames] : []),
+    ...(publication ? [publication] : []),
   ];
   const gameInteractions = new GameInteractionService({
     store: deps.gameInteractionStore ?? new PgGameInteractionStore(db),
@@ -2625,7 +2676,6 @@ export function createApiApp(deps: CreateApiAppDeps): {
     }
   };
 
-  const appOriginUrl = new URL(config.APP_PUBLIC_ORIGIN);
   const previewOriginUrl = config.PREVIEW_PUBLIC_ORIGIN ? new URL(config.PREVIEW_PUBLIC_ORIGIN) : null;
   const previewHostIsolationEnabled = Boolean(
     previewOriginUrl && previewOriginUrl.host.toLowerCase() !== appOriginUrl.host.toLowerCase(),
@@ -2730,14 +2780,17 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.use('*', async (c, next) => {
     const incoming = normalizeHostForOrigin(resolveIncomingRequestHost(c.req.raw, config.TRUST_PROXY_HOPS), shareOrigin);
     const shareHost = incoming === shareOrigin.host.toLowerCase();
-    if (c.req.path.startsWith('/share/game/')) {
+    if (c.req.path.startsWith('/share/motion/')) {
+      if (!shareHost) return c.notFound();
+    } else if (c.req.path.startsWith('/share/game/')) {
       if (!shareHost || !publication) return c.notFound();
     } else if (shareHost && shareOrigin.host !== appOriginUrl.host && shareOrigin.host !== previewOriginUrl?.host) {
       return c.notFound();
     }
     return next();
   });
-  if (publication) app.route('/share/game', publicGameRoutes(publication, appOriginUrl.origin));
+  app.route('/share/motion', publicPreviewRoutes('motion', motionPublication, appOriginUrl.origin));
+  if (publication) app.route('/share/game', publicPreviewRoutes('game', publication, appOriginUrl.origin));
 
   // 0. Cookie-less Preview Subdomain Isolation Middleware (c5)
   //    Active whenever PREVIEW_PUBLIC_ORIGIN is configured on a distinct host.
@@ -2894,7 +2947,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
 
   const runtimeProductId = config.APP_PRODUCT;
   const externalMcpCapabilities = runtimeProductId === 'opengame'
-    ? { available: false, tools: [] }
+    ? { protocol: 1, tools: externalMediaTools.map(tool => tool.name) }
     : mcpCapabilities;
 
   const checkReadiness = async () => {
@@ -2981,19 +3034,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // -------------------------------------------------------------------------
 
   if (runtimeProductId === 'opengame') {
-    // Browser sign-in and Studio's phase1 dispatcher have separate routes from external Agent setup.
-    for (const route of [
-      '/mcp', '/connect/integration', '/connect/config', '/connect/guide', '/install.md', '/api/onboarding/*',
-      '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp',
-      '/.well-known/oauth-authorization-server', '/oauth/register', '/oauth/authorize', '/oauth/token',
-    ]) {
-      app.all(route, async (c, next) => {
-        // The cloud Pilot Agent reaches the game tools with its turn tokens and refreshes them (OPEND-6188).
-        if (route === '/mcp' && isPilotTurnToken(extractBearerToken(c.req.raw))) return next();
-        if (route === '/oauth/token' && isPilotOAuthClient(config, (await readOAuthTokenRequest(c)).clientId)) return next();
-        return c.json({ code: 'EXTERNAL_AGENT_UNAVAILABLE', error: externalAgentUnavailable }, 404);
-      });
-    }
+    app.all('/api/onboarding/*', (c) =>
+      c.json({ code: 'EXTERNAL_AGENT_UNAVAILABLE', error: externalAgentUnavailable }, 404));
   }
 
   app.route('/', createAuthRoutes({
@@ -3094,7 +3136,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       patEnabled: true,
       authorizationServerUrl: oauth21.issuer,
       resourceMetadataUrl: oauth21.resourceMetadataUrl,
-      tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, Boolean(wechatPublish)).map(tool => ({ name: tool.name, description: tool.description })),
+      tools: cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, Boolean(wechatPublish), isCloudBridgeEnabled(config)).map(tool => ({ name: tool.name, description: tool.description })),
     });
 
   app.get('/motion-api/integration', authWithWelcome, (c) => {
@@ -3145,6 +3187,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       return c.redirect(target, 302);
     }
     const markdown = await renderCloudInstallGuide({
+      product: runtimeProductId,
       runtimeRoot,
       publicOrigin: config.APP_PUBLIC_ORIGIN,
     });
@@ -3376,7 +3419,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         c.req.path === '/motion-api/models/status');
     if (isPublicCatalogRead && config.AUTH_MODE === 'oidc') {
       const hasAuthHeader = c.req.header('authorization') !== undefined;
-      const hasSessionCookie = Boolean(parseCookies(c.req.header('cookie'))[SESSION_COOKIE_NAME]);
+      const hasSessionCookie = Boolean(readBrowserSessionToken(parseCookies(c.req.header('cookie'))));
       if (!hasAuthHeader && !hasSessionCookie) {
         await next();
         return;
@@ -3451,8 +3494,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     }
     if (config.AUTH_MODE === 'oidc') {
       const hasAuthHeader = c.req.header('authorization') !== undefined;
-      const cookieHeader = c.req.header('cookie') ?? '';
-      const hasSessionCookie = /(?:^|;\s*)om_session=/.test(cookieHeader);
+      const hasSessionCookie = Boolean(readBrowserSessionToken(parseCookies(c.req.header('cookie'))));
       if (!hasAuthHeader && !hasSessionCookie) {
         await next();
         return;
@@ -3464,7 +3506,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         c.req.method === 'GET' ||
         c.req.method === 'HEAD' ||
         c.req.method === 'OPTIONS' ||
-        (c.req.method === 'POST' && /^\/(?:motion-api|cloud-api)\/games\/[^/]+\/play$/.test(c.req.path));
+        (c.req.method === 'POST' && /^\/(?:motion-api|cloud-api)\/games\/(?:[^/]+\/play|random-trial)$/.test(c.req.path));
       let authPassed = false;
       try {
         const authRes = await authenticate(c, async () => {
@@ -3521,7 +3563,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const wechatRouter = wechatPublishRoutes(wechatPublish, authWithWelcome);
   app.route('/motion-api/publish/wechat', wechatRouter);
   app.route('/cloud-api/publish/wechat', wechatRouter);
-  if (publication) app.route('/motion-api/web-publish/game', gamePublicationRoutes(publication, authWithWelcome));
+  const motionShareRouter = webPublicationRoutes(motionPublication, authWithWelcome);
+  app.route('/motion-api/web-publish/motion', motionShareRouter);
+  app.route('/cloud-api/web-publish/motion', motionShareRouter);
+  if (publication) app.route('/motion-api/web-publish/game', webPublicationRoutes(publication, authWithWelcome));
   app.route('/motion-api/games', gamesRouter);
   app.route('/cloud-api/games', gamesRouter);
 
@@ -3539,18 +3584,29 @@ export function createApiApp(deps: CreateApiAppDeps): {
     const auth = getAuthContext(c);
     const bridge = await loadCloudBridge(config, authStore);
     const sessionKey = auth.authMethod === 'session_cookie' ? c.get('sessionTokenHash') : undefined;
-    const session: AmrPilotSession | undefined = config.OPENGAME_INTERNAL_API_TOKEN && sessionKey ? {
-      key: sessionKey,
-      async readIdentity() {
-        const raw = await authCache.get(amrPilotSessionCacheKey(sessionKey));
-        if (!raw || !await authStore.findActiveSessionByTokenHash(sessionKey)) return null;
-        return amrPilotIdentitySchema.parse(JSON.parse(raw));
-      },
-    } : undefined;
+    const session = config.OPENGAME_INTERNAL_API_TOKEN && sessionKey ? amrPilotSession(sessionKey, authCache, authStore) : undefined;
     await bridge.handleRequest(bindings.incoming, bindings.outgoing, { workspaceId: auth.workspaceId, userId: auth.userId }, session);
     return RESPONSE_ALREADY_SENT;
   };
+  const writeBridgeArtifact = async (c: Context<AuthEnv>) => {
+    const auth = getAuthContext(c);
+    if (!hasMinRole(auth, 'editor') || (auth.effectiveWriteAccess !== undefined && auth.effectiveWriteAccess !== 'writable')) {
+      throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { status: 403, applied: false });
+    }
+    return toCloudBridge(c);
+  };
   const gallery = new Hono<AuthEnv>();
+  gallery.get('/:id/remix-state', authMiddleware, requireScope('projects:read'), toCloudBridge);
+  gallery.post('/:id/remix-state', authMiddleware, requireScope('projects:write'), writeBridgeArtifact);
+  gallery.post('/random-trial', optionalGameAuth(authMiddleware), async (c, next) => {
+    if (c.get('auth')) return toCloudBridge(c);
+    return next();
+  }, bodyLimit({ maxSize: 256 * 1024 }), async c => {
+    const request = await c.req.json().catch(() => null);
+    if (!isGameTrialRequest(request)) return c.json({ error: 'Invalid trial request' }, 400);
+    c.header('Cache-Control', 'private, no-store');
+    return c.json(await pickGameTrials(() => templateGames.catalog(), request));
+  });
   gallery.get('/', optionalGameAuth(authMiddleware), async c => {
     if (c.get('auth')) return toCloudBridge(c);
     c.header('Cache-Control', 'private, no-store');
@@ -3564,26 +3620,25 @@ export function createApiApp(deps: CreateApiAppDeps): {
       throw error;
     }
   });
+  gallery.get('/:id/catalog-cover/:pin', async c => {
+    if (!prismEnvActive) return c.notFound();
+    const cover = await prismGameCover(runtimeEnv.get('prismEnv')!, cloudPrismGameCacheDir(), c.req.param('id'), c.req.param('pin'));
+    if (!cover) return c.notFound();
+    return new Response(new Uint8Array(cover.data), { headers: { 'Content-Type': cover.mime, 'Cache-Control': 'private, no-cache', 'X-Content-Type-Options': 'nosniff' } });
+  });
   gallery.get('/:id/card', optionalGameAuth(authMiddleware), async c => {
     if (c.get('auth')) return toCloudBridge(c);
     c.header('Cache-Control', 'private, no-store');
     const pin = c.req.query('templatePublicationId');
     if (pin !== undefined && !isGamePublicationId(pin)) return c.json({ error: 'Invalid templatePublicationId' }, 400);
     const id = c.req.param('id') ?? '';
-    const card = await templateGames.getCard(id, pin) ?? (pin === undefined ? communityGames.find(game => game.id === id) : undefined);
+    const card = await templateGames.getCard(id, pin, undefined, c.req.query('details') === 'play') ?? (pin === undefined ? communityGames.find(game => game.id === id) : undefined);
     return card ? c.json(card) : c.json({ error: 'Game not found' }, 404);
   });
   app.route('/cloud-api/games', gallery);
   app.route('/motion-api/games', gallery);
   for (const route of CLOUD_BRIDGE_ROUTES) app.all(route, authMiddleware, toCloudBridge);
 
-  const writeBridgeArtifact = async (c: Context<AuthEnv>) => {
-    const auth = getAuthContext(c);
-    if (!hasMinRole(auth, 'editor') || (auth.effectiveWriteAccess !== undefined && auth.effectiveWriteAccess !== 'writable')) {
-      throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { status: 403, applied: false });
-    }
-    return toCloudBridge(c);
-  };
   for (const prefix of ['/cloud-api', '/motion-api']) {
     app.get(`${prefix}/model-catalog/kit-preview/:category/:name`, authMiddleware, requireScope('assets:read'), toCloudBridge);
     app.post(`${prefix}/model-catalog/import`, authMiddleware, requireScope('projects:write'), requireScope('assets:write'), writeBridgeArtifact);
@@ -3812,7 +3867,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     fontsDir: detectedFontsDir,
     runtimeRoot,
     studioVersion: VERSION,
-    previewOrigin: previewOriginUrl ? previewOriginUrl.origin : null,
+    previewOrigin: previewHostIsolationEnabled && previewOriginUrl ? previewOriginUrl.origin : null,
     studioOrigin: appOriginUrl.origin,
   };
   const studioApp = createDisklessStudioApp(studioDeps);
@@ -3886,11 +3941,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
       // Expose the browser request's auth hint (`guest` when OIDC has no session cookie or
       // Authorization header) and One Tap availability so Studio skips auth-only cold-load
       // fetches for guests without delaying sign-in transitions.
-      // A present `om_session` cookie is NOT proof of a session: validate it against the local
-      // auth store (shared short-lived cache, no upstream call) so an expired or revoked cookie
-      // renders the guest shell and cannot fire 401s through the editor preloads below.
+      // Validate the selected browser session before including authenticated editor preloads.
       const hasAuthHeader = c.req.header('authorization') !== undefined;
-      const rawSessionCookie = parseCookies(c.req.header('cookie'))[SESSION_COOKIE_NAME];
+      const rawSessionCookie = readBrowserSessionToken(parseCookies(c.req.header('cookie')));
       const hasValidBrowserSession = rawSessionCookie
         ? await hasActiveBrowserSessionToken(authStore, rawSessionCookie, {
             authMode: config.AUTH_MODE,
@@ -3912,15 +3965,16 @@ export function createApiApp(deps: CreateApiAppDeps): {
       const productScript = `<script>window.__OM_SOURCE_PRODUCT__=${JSON.stringify(runtimeProductId)};</script>`;
       const studioHtml = renderedHtml.replace('</head>',
         `${productScript}${preconnectHints}${projectHints}<meta name="openmotion-runtime" content="cloud-diskless" data-editor-open="1" data-file-source="query">${authMeta}${cloudFeaturesMeta}${previewOriginMeta}</head>`);
-      const bytes = Buffer.from(studioHtml, 'utf8');
+      const bytes = Buffer.from(injectRuntimeCountry(studioHtml, detectRequestCountry(c.req.raw)), 'utf8');
       const etag = `"sha256:${createHash('sha256').update(bytes).digest('hex')}"`;
       const originAgentClusterHeaders: Record<string, string> = previewHostIsolationEnabled
         ? { 'Origin-Agent-Cluster': '?1' }
         : {};
-      const htmlCacheHeaders: Record<string, string> = config.AUTH_MODE === 'oidc'
-        ? { 'Cache-Control': 'private, no-cache', Vary: 'Cookie' }
-        : { 'Cache-Control': 'no-cache' };
-      if (!notFoundRoute && c.req.header('if-none-match')?.trim() === etag) {
+      const htmlCacheHeaders = {
+        'Cache-Control': config.AUTH_MODE === 'oidc' ? 'private, no-cache' : 'no-cache',
+        Vary: config.AUTH_MODE === 'oidc' ? `Cookie, Authorization, ${studioCountryVary}` : studioCountryVary,
+      };
+      if (!notFoundRoute && matchesIfNoneMatch(c.req.header('if-none-match'), etag)) {
         return new Response(null, {
           status: 304,
           headers: {
@@ -3938,7 +3992,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
           ...studioDocumentSecurityHeaders,
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Length': String(bytes.byteLength),
-          ...(notFoundRoute ? { 'Cache-Control': 'no-store' } : { ETag: etag, ...htmlCacheHeaders }),
+          ...htmlCacheHeaders,
+          ...(notFoundRoute ? { 'Cache-Control': 'no-store' } : { ETag: etag }),
           'X-Content-Type-Options': 'nosniff',
           ...originAgentClusterHeaders,
         },
@@ -4035,7 +4090,7 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
 
   // Load the cloud bridge before serving so a wrong deployment mode or data disk stops startup.
   if (isCloudBridgeEnabled(config)) {
-    await loadCloudBridge(config, authStore);
+    await loadCloudBridge(config, authStore, authCache);
     logger.info('Cloud bridge enabled', { dataDir: config.APP_DATA_DIR });
   }
 

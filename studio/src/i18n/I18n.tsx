@@ -26,8 +26,8 @@ export {
   sourceMessage,
 } from './messages';
 export type { Locale, I18nNamespace, MessageValues, Translate } from './messages';
-import { browserLocale, LOCALE_STORAGE_KEY, readLocale } from './localePreference';
-export { LOCALE_STORAGE_KEY, readLocale } from './localePreference';
+import { browserLocale, LOCALE_STORAGE_KEY, readLocaleChoice } from './localePreference';
+export { LOCALE_STORAGE_KEY, readLocale, readLocaleChoice } from './localePreference';
 import { syncDesktopLocale } from '../utils/platformHost';
 function languageTools(locale: Locale) {
   return {
@@ -39,11 +39,18 @@ function languageTools(locale: Locale) {
 }
 
 // Standalone upstream components keep English unless a product host provides a locale.
-const I18nContext = createContext({ ...languageTools('en'), setLocale: (_locale: Locale) => {} });
+const I18nContext = createContext({ ...languageTools('en'), localeExplicit: true, setLocale: (_locale: Locale) => {} });
 export const useI18n = () => useContext(I18nContext);
 
 export function I18nProvider({ children, initialLocale }: { children: ReactNode; initialLocale?: Locale }) {
-  const [locale, updateLocale] = useState<Locale>(() => initialLocale ?? readLocale());
+  const initialChoice = useMemo(
+    () => (initialLocale ? { locale: initialLocale, explicit: true } : readLocaleChoice()),
+    // Initial mount reads persisted/browser locale once unless initialLocale is supplied.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const [locale, updateLocale] = useState<Locale>(initialChoice.locale);
+  const [localeExplicit, setLocaleExplicit] = useState<boolean>(initialChoice.explicit);
   const [loadedVersion, setLoadedVersion] = useState(0);
   const requestSeq = useRef(0);
 
@@ -78,6 +85,7 @@ export function I18nProvider({ children, initialLocale }: { children: ReactNode;
   const setLocale = useCallback((next: Locale) => {
     if (!isLocale(next)) return;
     try { localStorage.setItem(LOCALE_STORAGE_KEY, next); } catch { /* Switching still works without persistence. */ }
+    setLocaleExplicit(true);
     applyLocale(next);
   }, [applyLocale]);
 
@@ -112,13 +120,20 @@ export function I18nProvider({ children, initialLocale }: { children: ReactNode;
     const onStorage = (event: StorageEvent) => {
       if (event.storageArea && event.storageArea !== localStorage) return;
       if (event.key === LOCALE_STORAGE_KEY || event.key === null) {
-        applyLocale(isLocale(event.newValue) ? event.newValue : browserLocale() ?? 'zh-CN');
+        if (isLocale(event.newValue)) {
+          setLocaleExplicit(true);
+          applyLocale(event.newValue);
+        } else {
+          const detected = browserLocale();
+          setLocaleExplicit(Boolean(detected));
+          applyLocale(detected ?? 'zh-CN');
+        }
       }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, [locale, applyLocale]);
 
-  const value = useMemo(() => ({ ...languageTools(locale), setLocale }), [locale, setLocale, loadedVersion]);
+  const value = useMemo(() => ({ ...languageTools(locale), localeExplicit, setLocale }), [locale, localeExplicit, setLocale, loadedVersion]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

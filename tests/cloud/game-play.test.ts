@@ -388,6 +388,8 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
     const retryEntry = await app.request(`${previewData.url}&gameStartup=1`);
     assert.equal(retryEntry.status, 200);
     const retryHtml = await retryEntry.text();
+    assert.ok(retryHtml.includes('data-om-game-ads-mock="1"'));
+    assert.ok(retryHtml.includes('og_preview:draft-game-a:'));
     assert.ok(retryHtml.includes("type:'opengame:startup',state"));
   });
 
@@ -709,10 +711,12 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
 
     // Plain play with a tampered `rev` still reads the pinned snapshot revision.
     const playRes = await pinnedApp.request(
-      `${APP_ORIGIN}/motion-api/games/shared-neon/play/index.html?rev=tampered`,
+      `${APP_ORIGIN}/motion-api/games/shared-neon/play/index.html?rev=tampered&omViewportGuard=1`,
     );
     assert.equal(playRes.status, 200);
-    assert.match(await playRes.text(), /shared snapshot/);
+    const shareHtml = await playRes.text();
+    assert.match(shareHtml, /shared snapshot/);
+    assert.doesNotMatch(shareHtml, /data-om-game-ads-mock/);
     assert.deepEqual(shareSource.readRevisions, ['snap-2026-11']);
 
     // Path-embedded preview token plus a tampered `rev` also reads the pinned revision.

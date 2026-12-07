@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import type { SettledEvent, StreamUpdate } from '@powerformer-internal/pilot-sdk';
 import type { AgentRunEvent } from '../shared/agent-runtimes.ts';
 import { createPilotEventTranslator } from '../gateway/cloud/pilot/events.ts';
+import { previewJson } from '../gateway/super-agent.ts';
 import { followPilotTurn, type PilotInputClient } from '../gateway/cloud/pilot/run.ts';
 import { checkPilotDelivery, shelfFilesDigest } from '../gateway/cloud/pilot/delivery.ts';
 import { SHELF_ATTACHMENTS_DIR } from '../gateway/cloud/shelf/client.ts';
@@ -40,8 +41,50 @@ test('pilot progress: drafts stream into one message, tools get cards, settled e
   const completes = events.filter(event => event.type === 'message.complete') as Extract<AgentRunEvent, { type: 'message.complete' }>[];
   assert.deepEqual(completes.map(event => [event.messageId, event.text]), [['pilot:turn-1:0', 'Building the game.'], ['pilot:turn-1:1', 'Done. Try it.']]);
   assert.deepEqual(events.find(event => event.type === 'tool.started'), { type: 'tool.started', callId: 'c1', tool: 'edit_file', title: 'Editing index.html' });
-  assert.deepEqual(events.find(event => event.type === 'tool.finished'), { type: 'tool.finished', callId: 'c1', tool: 'edit_file', ok: true, summary: 'edited c1' });
+  assert.deepEqual(events.find(event => event.type === 'tool.finished'), {
+    type: 'tool.finished', callId: 'c1', tool: 'edit_file', args: { path: 'index.html' }, ok: true, output: 'edited c1', summary: 'edited c1',
+  });
   assert.deepEqual(events.at(-1), { type: 'usage.update', usage: { inputTokens: 20, outputTokens: 10, totalTokens: 30 } });
+});
+
+test('pilot progress: a tool card gets the full result text, and an empty result has no output', async () => {
+  const events: AgentRunEvent[] = [];
+  const translator = createPilotEventTranslator(event => { events.push(event); }, 'turn-1');
+  const long = `${'x'.repeat(300)} end`;
+  for (const update of [
+    { kind: 'settled', event: assistant('1', '', [{ id: 'c1', name: 'opendesign_verify', arguments: { verifier: 'compliance' } }]) },
+    { kind: 'settled', event: settled('2', { type: 'tool', entryId: 2, text: long, callId: 'c1', name: 'opendesign_verify', outcome: 'ok' }) },
+    // A tool the stream started without a model reply (so no arguments), returning only an image.
+    { kind: 'draft', text: '', tools: [{ callId: 'c2', name: 'screenshot', status: 'running', text: '' }], reset: false },
+    { kind: 'settled', event: settled('3', { type: 'tool', entryId: 3, text: '', callId: 'c2', name: 'screenshot', outcome: 'ok' }) },
+  ] as StreamUpdate[]) await translator.apply(update);
+  const finished = events.filter(event => event.type === 'tool.finished') as Extract<AgentRunEvent, { type: 'tool.finished' }>[];
+  assert.equal(finished[0].output, long, 'the output is not clipped like the summary');
+  assert.equal(finished[0].summary?.length, 240);
+  assert.deepEqual(finished[0].args, { verifier: 'compliance' });
+  assert.deepEqual(finished[1], { type: 'tool.finished', callId: 'c2', tool: 'screenshot', ok: true });
+});
+
+test('pilot progress: a JSON result reaches the card as data, other text stays text', async () => {
+  const events: AgentRunEvent[] = [];
+  const translator = createPilotEventTranslator(event => { events.push(event); }, 'turn-1');
+  const presented = { artifact: { id: 'art-1', kind: 'web', title: 'Space Run' } };
+  for (const update of [
+    { kind: 'settled', event: assistant('1', '', [{ id: 'c1', name: 'opendesign_present', arguments: { studio: 'game' } }]) },
+    { kind: 'settled', event: settled('2', { type: 'tool', entryId: 2, text: `\n${JSON.stringify(presented)}\n`, callId: 'c1', name: 'opendesign_present', outcome: 'ok' }) },
+    { kind: 'settled', event: settled('3', { type: 'tool', entryId: 3, text: '{not json} yet', callId: 'c2', name: 'bash', outcome: 'ok' }) },
+  ] as StreamUpdate[]) await translator.apply(update);
+  const finished = events.filter(event => event.type === 'tool.finished') as Extract<AgentRunEvent, { type: 'tool.finished' }>[];
+  assert.deepEqual(finished[0].output, presented);
+  assert.equal(finished[1].output, '{not json} yet');
+});
+
+test('tool card output preview: a missing output previews as empty, not as the text "undefined"', () => {
+  assert.equal(previewJson(undefined), '');
+  assert.equal(previewJson('undefined'), 'undefined');
+  assert.equal(previewJson('plain text'), 'plain text');
+  assert.equal(previewJson({ ok: true }), '{\n  "ok": true\n}');
+  assert.equal(previewJson('abcdef', 3), 'abc\n…');
 });
 
 type FakeOptions = {
@@ -199,11 +242,14 @@ test('pilot delivery: changed files with the game page deliver; the same files a
   const files = ['assets/ship.png', 'index.html'];
   const digest = shelfFilesDigest(files.map(path => ({ path, size: 10, etag: `e-${path}` })));
   const first = fakeGames({ projectId: 'p-1' });
-  assert.equal(await checkPilotDelivery({ gameId: 'g', games: first.games, shelf: shelfWith(files) }), 'delivered');
+  const delivered: string[] = [];
+  const onDelivered = (revision: string) => { delivered.push(revision); };
+  assert.equal(await checkPilotDelivery({ gameId: 'g', games: first.games, shelf: shelfWith(files), onDelivered }), 'delivered');
   assert.deepEqual(first.recorded, [{ gameId: 'g', digest, playable: true }]);
 
   const again = fakeGames({ projectId: 'p-1', filesDigest: digest });
-  assert.equal(await checkPilotDelivery({ gameId: 'g', games: again.games, shelf: shelfWith(files) }), 'unchanged');
+  assert.equal(await checkPilotDelivery({ gameId: 'g', games: again.games, shelf: shelfWith(files), onDelivered }), 'unchanged');
+  assert.deepEqual(delivered, ['r']);
   assert.deepEqual(again.recorded, []);
 
   // Attachments copied into the project before the turn are not game changes.

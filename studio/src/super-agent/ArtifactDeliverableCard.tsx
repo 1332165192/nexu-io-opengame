@@ -9,6 +9,7 @@ import { isPlayableAdArtifact, type SuperAgentArtifact } from '../../../shared/s
 import type { WebPublishTargetKind } from '../../../shared/web-publish';
 import { Popover } from '../components/ui/Popover';
 import { WebPublishPopover } from '../components/WebPublishPopover';
+import { resolveRemixOutputRevision } from '../motion/game/gameSkins';
 import { designClient } from '../design/designClient';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
@@ -68,7 +69,7 @@ export function artifactDeliverableMeta(artifact: SuperAgentArtifact): ArtifactD
       return {
         icon: 'movie-line',
         tone: 'video',
-        typeLabel: 'Motion Video',
+        typeLabel: 'Editable project',
         primaryActionLabel: 'Open editor',
         primaryActionIcon: 'movie-line',
       };
@@ -439,7 +440,7 @@ export function ArtifactDeliverableCard({
   const isHero = layout === 'hero';
   const subtitleText = formatArtifactCardSubtitle(artifact, t);
   const cloud = useCloudDisklessMode();
-  const cloudTarget = cloud ? null : resolveArtifactCloudTarget(artifact);
+  const cloudTarget = !cloud || artifact.kind === 'motion-project' ? resolveArtifactCloudTarget(artifact) : null;
   // Game publish wizard: only local workspace game projects can be packaged/published to platforms.
   const publishGameId = resolvePublishableGameId(artifact);
   const publishSession = useGamePublishSession(publishGameId ? artifact.id : null);
@@ -487,11 +488,14 @@ export function ArtifactDeliverableCard({
     || artifact.kind === 'motion-export'
     || artifact.kind === 'asset-video';
   const showViewerActiveState = !usesInlinePreview && isActiveInViewer;
+  const isMotionProjectOpen = showViewerActiveState && artifact.kind === 'motion-project';
   const primaryLabel = inlineAudio
     ? t(audio.playing ? 'Pause' : 'Play')
-    : showViewerActiveState
-      ? t(artifact.kind === 'game-project' ? 'Playing in Viewer' : 'Previewing in Viewer')
-      : t(meta.primaryActionLabel);
+    : isMotionProjectOpen
+      ? t('Editable project open')
+      : showViewerActiveState
+        ? t(artifact.kind === 'game-project' ? 'Playing in Viewer' : 'Previewing in Viewer')
+        : t(meta.primaryActionLabel);
   const primaryIcon = inlineAudio
     ? (audio.playing ? 'pause-fill' : 'play-fill')
     : showViewerActiveState
@@ -518,9 +522,11 @@ export function ArtifactDeliverableCard({
     if (!artifact.projectId || exportBusy) return;
     setExportBusy(true);
     try {
+      const revision = await resolveRemixOutputRevision(artifact.projectId, resolveGameCloudTarget(artifact)?.revision);
+      const query = revision ? '?revision=' + encodeURIComponent(revision) : '';
       const fallback = `${safeFilenameSlug(artifact.title, artifact.projectId)}.zip`;
       const filename = await triggerFetchDownload(
-        apiUrl(`games/${encodeURIComponent(artifact.projectId)}/export`),
+        apiUrl(`games/${encodeURIComponent(artifact.projectId)}/export`) + query,
         fallback,
       );
       onNotify?.(t('Exported {name}', { name: filename }), 'info');
@@ -629,7 +635,7 @@ export function ArtifactDeliverableCard({
         aria-pressed={inlineAudio ? audio.playing : undefined}
         onClick={handlePrimaryAction}
       >
-        <RemixIcon name={primaryIcon} size={13} />
+        {!isMotionProjectOpen && <RemixIcon name={primaryIcon} size={13} />}
         <span>{primaryLabel}</span>
       </Button>
 

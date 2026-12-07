@@ -136,6 +136,7 @@ import {
   type SuperAgentPreferences,
   type SuperAgentPromptSegment,
   type SuperAgentQueuedMessage,
+  isHostedPackageTarget,
   type SuperAgentResourceAttachment,
   type SuperAgentToolEvent,
   type SuperAgentTurnActivity,
@@ -158,6 +159,7 @@ import { agentRuntimesFor, deploymentMode, isLocalDirectEnabled, resolvePublicOr
 import { clientDirectory } from './client-directory.ts';
 import { dataDirKey } from '../shared/cloud-data-dir.ts';
 import type { PilotAccess, PilotGrantLease } from './cloud/pilot/authorization.ts';
+import type { AmrPilotGrant } from '../src/auth/amr-pilot-auth.ts';
 import { pilotClient } from './cloud/pilot/client.ts';
 import { CloudTurnError, cloudModelAcceptsImages, listGrantedCloudModels, resolveCloudTurnModel, splitModelValue } from './cloud/pilot/models.ts';
 import { conversationDigest } from './conversation-digest.ts';
@@ -168,13 +170,14 @@ import {
   cancelPilotInput,
   PILOT_STOP_CONFIRM_MS,
   pilotInputRequestId,
+  pilotTurnLimitMs,
   pilotTurnTokenAccess,
   resumePilotTurn,
   runPilotTurn,
   type PilotTurnDeps,
   type PilotTurnOutcome,
 } from './cloud/pilot/run.ts';
-import { taptapTurnAttachment } from './cloud/pilot/input.ts';
+import { publishTurnAttachment } from './cloud/pilot/input.ts';
 import { checkPilotDelivery, PILOT_DELIVERY_NOTICES } from './cloud/pilot/delivery.ts';
 import { gameShelf } from './cloud/shelf/client.ts';
 import { libraryAccessFor } from './cloud/shelf/library-index.ts';
@@ -186,7 +189,7 @@ import { configuredPilotSkills, createPilotSessions, pilotMcpUrl, type PilotSess
 import { AgentConnectionClosedError, AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
 import { resolveAssetPresentation, type AssetPresentationSource } from './asset-presentation.ts';
-import { acquireCatalogFile, catalogDimension, catalogQuery } from './model-catalog.ts';
+import { acquireCatalogFile, catalogDimension, catalogQuery, getBuiltInKitMeta } from './model-catalog.ts';
 import { withProcessLock } from '../shared/process-lock.ts';
 import { readBrandCatalog } from './brand-catalog.ts';
 import { brandKitsFor } from './brand-kits.ts';
@@ -223,6 +226,7 @@ import {
   inferAttachmentMimeType,
   mergeTurnChangedFiles,
   normalizeRegisteredAttachmentRootKeys,
+  resolveBrowsableRoots,
   resolveTaskProjectDir,
   type WorkspaceSnapshot,
 } from './super-agent-workspace.ts';
@@ -438,6 +442,25 @@ export function addSuperAgentUsage(base: SuperAgentUsage | undefined, delta: Sup
 
 /** After Pilot could not be reached for a turn being picked up, wait this long before trying again. */
 const PILOT_RESUME_RETRY_MS = 15_000;
+/**
+ * A Pilot grant on disk whose request ID the conversation has not recorded yet may belong to a turn that is still
+ * starting in another process; it is revoked as stale only after this long (OPEND-6259).
+ */
+const PILOT_GRANT_ADOPT_GRACE_MS = 2 * 60_000;
+
+/**
+ * A cloud turn's Pilot grant, kept on disk from before the input is sent until the turn ends (OPEND-6259), so a
+ * process that picks the turn up keeps the grant Pilot holds alive instead of issuing one Pilot does not use.
+ * Kept apart from the conversation file, which is sent to the browser.
+ */
+interface StoredPilotGrant {
+  /** The Pilot input request ID of the turn the grant was issued for. */
+  requestId: string;
+  /** The hash of the session token of the person who started the turn. */
+  sessionKey: string;
+  grant: AmrPilotGrant;
+  savedAt: number;
+}
 
 /** A cloud turn whose input Pilot may still be running: it is picked up again instead of being marked failed. */
 function pilotTurnResumable(chat: SuperAgentChat): boolean {
@@ -491,6 +514,8 @@ async function pickCodexCatalogModel(
 
 const wechatPublishInstructions = 'For WeChat Mini Game publishing, read opendesign://workflow/game/wechat via opendesign_catalog(kind="workflows", action="get", id="game/wechat") and call opendesign_publish(target="wechat_minigame", action="status", studio="game", projectId=...) first, then follow status.guidance one step at a time. Studio\'s right-hand Publish → WeChat Mini Game panel owns AppID/key entry, background porting, preview QR display, and upload controls—never ask for, read, or print .key text or local key paths, and never tell users to look for a button or QR code under chat messages. Require explicit user authorization (version and description) before calling upload; if an upload outcome is unknown, ask the user to verify Version management → Development versions and call confirm_upload(present) before retrying the same version.';
 
+const gameSdkAndPlaygamaInstructions = 'For in-game ads/SDK read id="game/sdk"; Playgama publish: id="game/playgama".';
+
 const gameIntentPrecedenceInstructions = 'Treat UI composer selections (active tab, genre, style, setting, orientation, and playableAd/"Ad-revenue game" hints) as neutral metadata, never hard overrides of the user\'s message. Prioritize explicit user intent: (a) if the user is only asking a question, comparing engines/templates, evaluating feasibility, inspecting local code, or asking to align before starting, respond or inspect directly without building or editing game files; (b) distinguish full commercial/ad-monetized mini-games (persistent saves, long progression, optional in-game rewarded/interstitial ad placements) from buy-side playable ads (30–60s interactive ad creatives with no save storage and an App Store CTA); (c) apply references/game-playable-ad.md only when the user actually wants a short interactive ad creative, and if a pre-created draft has mismatched playableAd or orientation flags from UI defaults, correct them with opendesign_project_write(action="update_meta", studio="game", ...) before building.';
 
 export const SUPER_AGENT_INSTRUCTIONS = `You are OpenDesign Super Agent — the unified Agent-first creative workspace powered by the 15-tool OpenDesign Kernel (opendesign_*). Always pass explicit studio ("game"|"design"|"motion") on project/file/verify/studio_action/present calls.
@@ -510,6 +535,7 @@ export const SUPER_AGENT_INSTRUCTIONS = `You are OpenDesign Super Agent — the 
    - Otherwise, read opendesign://workflow/game/start via opendesign_catalog(kind="workflows", action="get", id="game/start") (or MCP resource) and opendesign_project_read(action="get", studio="game") as the single owner of Game Studio build rules and default multimodal packs. Respect Fast Track read budget: start is self-contained for 2D games & custom remixes (do NOT bulk-read gates, audio, flow, style, craft, controls, brief, genres, or review); load animation/playable/minigame/lookup strictly on demand via opendesign_catalog(kind="workflows", action="get", id="game/<section>") without slicing, and NEVER shell-read ~/.codex/plugins/cache/.
    - Create/remix single-player games only (explain single-player scope and ask before adapting explicit multiplayer requests; existing multiplayer projects may be inspected/playtested).
    - For TapTap publishing/store art, read opendesign_catalog(kind="workflows", action="get", id="game/taptap") (auto-install @taptap/cli if missing, agree scope once, --dry-run before every --yes, never handle codes/tokens or submit for review, deliver 4 individual store image cards).
+   - ${gameSdkAndPlaygamaInstructions}
    - ${wechatPublishInstructions}
    - Build & verify loop: set status="building", write core code via opendesign_file_write(action="write", studio="game", files=[...]) while media runs (skip renaming, embed literal asset URLs without startsWith('/') guards, load sprites via offscreen new Image()), run opendesign_verify(studio="game", verifier="validate") when runnable, then ONE opendesign_verify(studio="game", verifier="playtest") (opendesign_verify(studio="game", verifier="simulate") only when hasLogicModule is true). Fix hard defects before ready; inspect contactSheetPath critically and allow at most 1 focused visual/cohesion/onboarding polish pass (file_write + 1 playtest). Capture cover once (opendesign_studio_action studio="game" action="capture_cover"), update metadata (opendesign_project_write action="update_meta" studio="game"), set status="ready" (local_market only when asked), and present via opendesign_present(target="artifact", studio="game", projectId=...). For team/friend share links, validate and call opendesign_publish(target="cloud_web", action="publish", studio="game", projectId=...) (never teach localhost/tunnels); on OPENDESIGN_SIGN_IN_REQUIRED, stop without retrying or calling opendesign_present for /settings/providers — Studio shows the inline sign-in card automatically.
    - ${gameIntentPrecedenceInstructions}
@@ -555,6 +581,7 @@ Use the registered OpenDesign MCP tools (mcp__openmotion__opendesign_* / opendes
      * Reply voice (BOTH paths): open in the user's language as the builder who just finished the game ("《<title>》已为你制作完成……" / "I've built <title> for you — ..."), summarize highlights and real controls, and never say you copied a template, reused existing files, used internal skills, or skipped checks; never fabricate unexecuted checks.
    - Otherwise, call opendesign_catalog(kind="workflows", action="get", id="game/start") and opendesign_project_read(action="get", studio="game", projectId=...) as the single owner of Game Studio build rules and default multimodal asset packs. Respect its Fast Track read budget (start is self-contained for standard 2D games and custom remixes; do NOT bulk-read gates, audio, flow, style, craft, controls, brief, genres, or review; load animation/playable/minigame/lookup strictly on demand without slicing, and NEVER shell-read stale plugin caches under ~/.codex/plugins/cache/). Create/remix single-player games only.
    - For TapTap publishing or store image previews, read opendesign_catalog(kind="workflows", action="get", id="game/taptap") and follow it step by step (auto-install @taptap/cli if missing, agree scope once, --dry-run before every --yes, never handle codes/tokens or submit for review, deliver 4 individual store image cards).
+   - ${gameSdkAndPlaygamaInstructions}
    - ${wechatPublishInstructions}
    - Build & verify loop: set status="building", author cohesive files via opendesign_file_write(action="write", studio="game", projectId=..., files=[...]) while multimodal jobs run (skip optional renaming, embed whole literal asset URLs without startsWith('/') guards, load canvas sprites via offscreen new Image()), run opendesign_verify(studio="game", verifier="validate") as soon as runnable, then ONE consolidated opendesign_verify(studio="game", verifier="playtest") (call opendesign_verify(studio="game", verifier="simulate") only when hasLogicModule is true / the game uses logic.js). Fix all hard defects before ready; once passing with 0 errors, inspect contactSheetPath critically and allow at most 1 focused visual/cohesion/onboarding polish pass (file_write + 1 confirmation playtest), then stop. Capture cover once (opendesign_studio_action(studio="game", action="capture_cover")), update metadata (opendesign_project_write(action="update_meta", studio="game")), set status="ready" (call opendesign_publish(target="local_market", studio="game") only when explicitly asked), and present via opendesign_present(target="artifact", studio="game", projectId=...). When asked to share a game with teammates/friends or get an online link, validate and publish via opendesign_publish(target="cloud_web", action="publish", studio="game", projectId=...) (never teach localhost/tunnels); on OPENDESIGN_SIGN_IN_REQUIRED, stop without retrying or calling opendesign_present for /settings/providers — Studio renders the inline publish sign-in card automatically.
    - ${gameIntentPrecedenceInstructions}
@@ -1653,9 +1680,11 @@ const presentArtifactTool: AgentDynamicToolDef = {
 
 const exposedPhase1Tools = phase1Tools.filter(tool => tool.name !== 'openmotion_assets');
 
-function previewJson(value: unknown, max = 3600): string {
+export function previewJson(value: unknown, max = 3600): string {
   try {
-    const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+    // JSON.stringify returns undefined for values it cannot represent (such as a missing tool output);
+    // those preview as empty instead of the literal text "undefined".
+    const text = typeof value === 'string' ? value : (JSON.stringify(value, null, 2) as string | undefined) ?? '';
     return text.length > max ? text.slice(0, max) + '\n…' : text;
   } catch {
     return String(value).slice(0, max);
@@ -1832,6 +1861,7 @@ function isPlayableRuntimeFilePath(filePath: string): boolean {
   if (
     normalized.startsWith('trailer/')
     || normalized.startsWith('publish/')
+    || normalized.startsWith('openpaas-minigame/')
     || normalized.startsWith('assets/playtests/')
     || normalized.startsWith('assets-raw/')
     || /^assets\/cover\.[^/]+$/i.test(normalized)
@@ -1853,7 +1883,7 @@ async function computePlayableGameFingerprint(gameDir: string): Promise<string |
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (['design', 'trailer', 'publish', 'assets-raw', 'node_modules'].includes(entry.name) && !prefix) continue;
+        if (['design', 'trailer', 'publish', 'openpaas-minigame', 'assets-raw', 'node_modules'].includes(entry.name) && !prefix) continue;
         if (rel.toLowerCase() === 'assets/playtests') continue;
         await walk(full, rel);
       } else if (entry.isFile() && isPlayableRuntimeFilePath(rel)) {
@@ -2374,6 +2404,60 @@ export class SuperAgentConversations {
   private async removeLease(id: string): Promise<void> {
     const file = await this.leaseFile(id);
     await rm(file, { force: true }).catch(() => {});
+  }
+
+  private async pilotGrantFile(id: string) {
+    if (!isSuperAgentId(id)) throw new Error('CONVERSATION_NOT_FOUND');
+    return this.store.safePath(`pilot-grants/${id}.json`, this.root);
+  }
+
+  private async readPilotGrant(id: string): Promise<StoredPilotGrant | null> {
+    try {
+      const stored = JSON.parse(await readFile(await this.pilotGrantFile(id), 'utf8')) as Partial<StoredPilotGrant> | null;
+      const grant = stored?.grant;
+      if (
+        typeof stored?.requestId !== 'string' || typeof stored.sessionKey !== 'string' || typeof stored.savedAt !== 'number'
+        || !grant || typeof grant.id !== 'string' || typeof grant.token !== 'string'
+        || typeof grant.actor !== 'string' || typeof grant.workspace !== 'string' || typeof grant.expires !== 'string'
+      ) return null;
+      return stored as StoredPilotGrant;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Removes the conversation's grant file if it still holds this grant; a later turn may have written its own. */
+  private async removePilotGrant(id: string, grantId: string): Promise<void> {
+    if ((await this.readPilotGrant(id))?.grant.id !== grantId) return;
+    await rm(await this.pilotGrantFile(id), { force: true }).catch(() => {});
+  }
+
+  /**
+   * Records a cloud turn's grant before Pilot gets it (OPEND-6259); revoking the returned lease ends the turn's
+   * grant and removes the record. A grant the record held before belongs to a turn this one replaces, so it is
+   * revoked once nothing refers to it.
+   */
+  private async keepPilotGrant(
+    id: string,
+    lease: PilotGrantLease,
+    owner: Pick<StoredPilotGrant, 'requestId' | 'sessionKey'>,
+    access: Pick<PilotAccess, 'discard'>,
+  ): Promise<PilotGrantLease> {
+    const replaced = await this.readPilotGrant(id);
+    const stored: StoredPilotGrant = { ...owner, grant: lease.grant, savedAt: Date.now() };
+    await atomicAssetJson(await this.pilotGrantFile(id), stored);
+    if (replaced && replaced.grant.id !== lease.grant.id) await access.discard(replaced.grant);
+    return this.endsWithPilotGrantFile(id, lease);
+  }
+
+  private endsWithPilotGrantFile(id: string, lease: PilotGrantLease): PilotGrantLease {
+    return {
+      ...lease,
+      revoke: async () => {
+        await lease.revoke();
+        await this.removePilotGrant(id, lease.grant.id);
+      },
+    };
   }
 
   private async hasLiveExternalLease(id: string): Promise<boolean> {
@@ -2903,11 +2987,42 @@ export class SuperAgentConversations {
 
   async acquireModel(conversationId: string, id: unknown) {
     const chat = await this.get(conversationId);
-    const path = await acquireCatalogFile(this.store, chat, id);
-    return this.presentConversationArtifact(conversationId, current => {
+    const acquiredPath = await acquireCatalogFile(this.store, chat, id);
+    const presented = await this.presentConversationArtifact(conversationId, current => {
       if (current.workingDir !== chat.workingDir) throw new Error('Conversation workspace changed during download');
-      return resolveAssetPresentation(this.store, current, { path });
+      return resolveAssetPresentation(this.store, current, { path: acquiredPath });
     });
+    const kitMeta = await getBuiltInKitMeta(id);
+    const kitFields = kitMeta ? { semanticSlots: kitMeta.materialSlots, movableNodes: kitMeta.movableNodes } : {};
+    if (/\.glb$/i.test(acquiredPath)) {
+      const roots = await resolveBrowsableRoots(this.store.directory, chat);
+      const root = roots.find(item => item.key === (chat.workingDir ? `custom:${chat.workingDir}` : `workspace:${chat.id}`));
+      if (root) {
+        try {
+          const library = new AssetLibrary(this.store);
+          const absPath = path.join(root.dir, acquiredPath);
+          let asset = await library.importFile(absPath, {
+            // Include the content-addressed acquiredPath so updated catalog GLBs never hit REQUEST_ID_CONFLICT.
+            requestId: `catalog_${assetHash([String(id), acquiredPath]).slice(0, 24)}`,
+            name: path.basename(acquiredPath),
+          });
+          // Restore a previously trashed library entry so web_publish bundling (allowTrash=false) succeeds.
+          if (asset.trashedAt) {
+            asset = await library.update(asset.id, { trashed: false });
+          }
+          return {
+            ...presented,
+            assetId: asset.id,
+            versionId: asset.currentVersionId,
+            mediaUrl: assetMediaUrl(asset.id, asset.currentVersionId),
+            ...kitFields,
+          };
+        } catch {
+          // Keep workspace artifact presentation and built-in kit metadata intact if library registration fails.
+        }
+      }
+    }
+    return { ...presented, ...kitFields };
   }
 
   private async presentConversationArtifact(conversationId: string, resolve: (chat: SuperAgentChat) => Promise<Omit<SuperAgentArtifact, 'createdAt' | 'updatedAt'>>, title?: string) {
@@ -3703,7 +3818,7 @@ export class SuperAgentConversations {
     void this.persist(active, immediate);
   }
 
-  /** The in-memory record of a running turn. The turn is stopped when `timeoutMs` runs out. */
+  /** The in-memory record of a running turn. The turn is stopped `limitMs` after `startedAt`, at once if that has passed. */
   private newActiveTurn(chat: SuperAgentChat, init: {
     turnOptions?: Pick<SuperAgentTurnInput, 'approvalTimeoutMs' | 'paidGenerationPolicy' | 'failFastOnApproval'>;
     pilotGrant?: PilotGrantLease;
@@ -3713,7 +3828,7 @@ export class SuperAgentConversations {
     runtime: SuperAgentRuntimeContext;
     runtimeId?: string;
     bin?: string;
-    timeoutMs: number;
+    limitMs: number;
   }): ActiveSuperAgentChat {
     let finish = () => {};
     const done = new Promise<void>(resolve => { finish = resolve; });
@@ -3746,8 +3861,11 @@ export class SuperAgentConversations {
       bin: init.bin,
       abortController: new AbortController(),
       timer: setTimeout(
-        () => void this.stop(chat.id, Object.assign(new Error('Agent session timed out. Existing projects and assets remain saved.'), { turnLimitReached: true })),
-        init.timeoutMs,
+        () => void this.stop(chat.id, Object.assign(new Error('Agent session timed out. Existing projects and assets remain saved.'), {
+          turnLimitReached: true,
+          turnLimitMs: init.limitMs,
+        })),
+        Math.max(0, init.startedAt + init.limitMs - Date.now()),
       ),
     };
   }
@@ -3808,6 +3926,15 @@ export class SuperAgentConversations {
         // The cloud runs every turn on Pilot with a model from the cloud model list (OPEND-5964).
         startingPilot?.abort.signal.throwIfAborted();
         pilotGrant = await pilotAccess?.open();
+        if (pilotGrant) {
+          pilotGrant = await this.keepPilotGrant(id, pilotGrant, {
+            requestId: pilotInputRequestId(id, input.requestId),
+            sessionKey: pilotAccess!.sessionKey!,
+          }, pilotAccess!).catch(async error => {
+            await pilotGrant!.revoke();
+            throw error;
+          });
+        }
         if (pilotGrant && startingPilot) {
           const { revoke } = pilotGrant;
           startingPilot.abort.signal.addEventListener('abort', () => void revoke(), { once: true });
@@ -3979,7 +4106,7 @@ export class SuperAgentConversations {
         runtime,
         runtimeId: resolvedRuntimeId,
         bin: resolvedBin,
-        timeoutMs: SUPER_AGENT_TURN_TIMEOUT_MS,
+        limitMs: resolvedRuntimeId === PILOT_RUNTIME_ID ? pilotTurnLimitMs() : SUPER_AGENT_TURN_TIMEOUT_MS,
       });
       this.active.set(id, active);
       if (resolvedRuntimeId !== PILOT_RUNTIME_ID) {
@@ -4015,6 +4142,7 @@ export class SuperAgentConversations {
       chat.error = undefined;
       chat.errorCode = undefined;
       chat.turnLimitReached = undefined;
+      chat.turnLimitMs = undefined;
       chat.lastTurnDiagnostics = undefined;
       chat.approvals = [];
       chat.lastTurnDurationMs = undefined;
@@ -5482,6 +5610,7 @@ export class SuperAgentConversations {
     const turnToken = pilotTurnTokenAccess(this.store.directory, runtimeEnv.get('dataDir'));
     return {
       appOrigin: resolvePublicOrigin(runtime.origin),
+      readPublishRevision: async projectId => (await gameShelf()?.getRevision({ projectId }))?.revision,
       sessions: this.pilotSessionsFor(active),
       readGame: gameId => gameProjectsFor(this.store.directory).get(gameId),
       persist: () => this.persist(active, true),
@@ -5497,8 +5626,11 @@ export class SuperAgentConversations {
   /** Ends a Pilot turn on what Pilot said about its input. */
   private async endPilotTurn(active: ActiveSuperAgentChat, outcome: PilotTurnOutcome) {
     if (outcome.state === 'stopped' || active.stopped) return;
-    if (outcome.state === 'idle' && outcome.game && !taptapTurnAttachment(active, outcome.game.gameId)) {
-      await this.deliverPilotGame(active, outcome.game.gameId);
+    if (outcome.state === 'idle' && outcome.game) {
+      const selection = publishTurnAttachment(active);
+      if (selection?.publishTarget !== 'taptap' && selection?.publishAction !== 'guide') {
+        await this.deliverPilotGame(active, outcome.game.gameId, selection);
+      }
     }
     if (active.stopped) return;
     const stop = active.pilotStop;
@@ -5572,7 +5704,9 @@ export class SuperAgentConversations {
 
   /**
    * Lets go of a Pilot turn without ending it: the conversation stays running on disk with its input recorded,
-   * and a later request picks the turn up again. Used when this process shuts down or cannot reach Pilot.
+   * and a later request or the cloud bridge's scan picks the turn up again. Used when this process shuts down or
+   * cannot reach Pilot. The grant Pilot holds stays valid and on disk for the process that picks the turn up
+   * (OPEND-6259); only its renewal here stops.
    */
   private async detachPilot(active: ActiveSuperAgentChat): Promise<void> {
     const id = active.chat.id;
@@ -5583,7 +5717,7 @@ export class SuperAgentConversations {
     try {
       await this.persist(active, true);
     } finally {
-      await active.pilotGrant?.revoke();
+      active.pilotGrant?.release();
       this.active.delete(id);
       await this.removeLease(id).catch(() => {});
       active.finish();
@@ -5592,7 +5726,8 @@ export class SuperAgentConversations {
 
   /**
    * Picks up a cloud turn that was running when its process went away (OPEND-6093). Called for a request to
-   * that conversation, whose Pilot credential the turn then uses. Does nothing for any other conversation.
+   * that conversation and by the scan of turns whose grant is on disk (OPEND-6259). The turn adopts the grant
+   * Pilot holds; a turn sent before grants were kept on disk gets a new one. Does nothing for any other conversation.
    */
   async resumePilot(id: string, runtime: SuperAgentRuntimeContext): Promise<void> {
     if (deploymentMode() !== 'cloud' || !isSuperAgentId(id)) return;
@@ -5609,20 +5744,53 @@ export class SuperAgentConversations {
   private async pickUpPilotTurn(id: string, runtime: SuperAgentRuntimeContext): Promise<void> {
     this.starting.add(id);
     let pilotGrant: PilotGrantLease | undefined;
+    let signedOut = false;
     try {
       if (await this.hasLiveExternalLease(id)) return;
+      const access = runtime.pilotAccess;
       const chat = await this.readChat(id, false).catch(() => null);
       const record = chat?.remote?.activeInput;
+      let stored = await this.readPilotGrant(id);
+      if (stored && (!chat || !record || !pilotTurnResumable(chat) || stored.requestId !== record.requestId)) {
+        // The grant's turn has ended or was never sent. One saved a moment ago may still be starting elsewhere.
+        if (chat && Date.now() - stored.savedAt < PILOT_GRANT_ADOPT_GRACE_MS) return;
+        await access?.discard(stored.grant);
+        await this.removePilotGrant(id, stored.grant.id);
+        stored = null;
+      }
       if (!chat || !record || !pilotTurnResumable(chat)) return;
-      pilotGrant = await runtime.pilotAccess?.open();
+      if (stored) {
+        // Without a signed-in session here the grant is left for a request or scan that has one.
+        if (!access?.sessionKey) return;
+        try {
+          pilotGrant = this.endsWithPilotGrantFile(id, await access.adopt(stored.grant, stored.sessionKey));
+        } catch (error) {
+          if (!(error instanceof CloudTurnError && error.status === 401)) throw error;
+          // The person signed out or the session changed hands: the grant ends and the turn is shown stopped.
+          await access.discard(stored.grant);
+          await this.removePilotGrant(id, stored.grant.id);
+          signedOut = true;
+          return;
+        }
+      } else {
+        // A turn sent before grants were kept on disk: issue one and keep it from now on.
+        const opened = await access?.open();
+        if (opened) {
+          pilotGrant = await this.keepPilotGrant(id, opened, { requestId: record.requestId, sessionKey: access!.sessionKey! }, access!)
+            .catch(async error => {
+              await opened.revoke();
+              throw error;
+            });
+        }
+      }
       const active = this.newActiveTurn(chat, {
         pilotGrant,
         startedAt: record.startedAt,
         attachedDesignComments: [],
         runtime,
         runtimeId: PILOT_RUNTIME_ID,
-        // The turn keeps its original time limit; one already past it is stopped at once.
-        timeoutMs: Math.max(0, record.startedAt + SUPER_AGENT_TURN_TIMEOUT_MS - Date.now()),
+        // The turn keeps its original start time, so one already past the limit is stopped at once.
+        limitMs: pilotTurnLimitMs(),
       });
       active.pilotRequestId = record.requestId;
       active.turnUserMessageId = [...chat.messages].reverse().find(message => message.role === 'user')?.id;
@@ -5630,11 +5798,32 @@ export class SuperAgentConversations {
       await this.writeLease(id, record.startedAt).catch(() => {});
       void this.followPickedUpPilotTurn(active, runtime);
     } catch (error) {
-      await pilotGrant?.revoke();
+      // The grant stays on disk for the next attempt.
+      pilotGrant?.release();
       this.pilotResumeRetryAt.set(id, Date.now() + PILOT_RESUME_RETRY_MS);
       console.warn('[super-agent] Could not pick up the Pilot turn', { chatId: id, error: (error as Error)?.message });
     } finally {
       this.starting.delete(id);
+      if (signedOut) await this.stopDetachedPilot(id);
+    }
+  }
+
+  /**
+   * Picks up every cloud turn whose Pilot grant is on disk and that no process runs (OPEND-6259), so a turn left
+   * by a restart keeps its grant renewed while nobody has the conversation open. `runtimeFor` gives the turn the
+   * session of the person who started it. The cloud bridge calls this at startup and then periodically.
+   */
+  async resumeDetachedPilotTurns(runtimeFor: (sessionKey: string) => SuperAgentRuntimeContext): Promise<void> {
+    if (deploymentMode() !== 'cloud') return;
+    const names = await readdir(path.join(this.root, 'pilot-grants')).catch(() => [] as string[]);
+    for (const name of names) {
+      const id = name.endsWith('.json') ? name.slice(0, -'.json'.length) : '';
+      if (!isSuperAgentId(id) || this.active.has(id)) continue;
+      const stored = await this.readPilotGrant(id);
+      if (!stored) continue;
+      await this.resumePilot(id, runtimeFor(stored.sessionKey)).catch(error => {
+        console.warn('[super-agent] Could not pick up the Pilot turn', { chatId: id, error: (error as Error)?.message });
+      });
     }
   }
 
@@ -5663,9 +5852,16 @@ export class SuperAgentConversations {
    * playable change marks the game as written this turn, so ending the turn sets it ready and shows the
    * delivery card through the same path local Agents use.
    */
-  private async deliverPilotGame(active: ActiveSuperAgentChat, gameId: string) {
+  private async deliverPilotGame(active: ActiveSuperAgentChat, gameId: string, selection?: SuperAgentResourceAttachment) {
     const result = await checkPilotDelivery({
       gameId,
+      onDelivered: revision => {
+        if (selection?.id === gameId && selection.publishAction === 'fix' && isHostedPackageTarget(selection.publishTarget)) {
+          active.chat.remote = { ...active.chat.remote, packageRepair: {
+            gameId, target: selection.publishTarget, sourceRevision: selection.versionId, revision,
+          } };
+        }
+      },
       games: gameProjectsFor(this.store.directory),
       shelf: gameShelf(),
       signal: active.abortController?.signal,
@@ -5939,7 +6135,11 @@ export class SuperAgentConversations {
             ...(fileOp ? { fileOp } : {}),
             ...(files ? { files } : {}),
             summary,
-            inputPreview: prevEvent?.inputPreview ?? previewJson(toolArgs, 1800),
+            // Arguments can arrive only with the result: Pilot starts a tool from a draft, before the model's
+            // reply with the arguments settles. Otherwise keep the preview shown while the tool ran.
+            inputPreview: Object.keys(toolArgs).length > 0
+              ? previewJson(toolArgs, 1800)
+              : prevEvent?.inputPreview ?? previewJson(toolArgs, 1800),
             outputPreview: previewJson(ev.output, 2400),
             validationPassed: validated,
             ...(artifact ? { artifactId: artifact.id } : prevEvent?.artifactId ? { artifactId: prevEvent.artifactId } : {}),
@@ -8922,9 +9122,9 @@ export class SuperAgentConversations {
     // Closed failure category so Studio can offer the right recovery (sign in, switch Agent, continue after timeout).
     active.chat.errorCode = error ? errorAttribution?.error_code : undefined;
     // Only the per-turn timer stop (not idle, request or network timeouts) is the hard turn limit.
-    active.chat.turnLimitReached = failure instanceof Error && (failure as Error & { turnLimitReached?: boolean }).turnLimitReached === true
-      ? true
-      : undefined;
+    const turnLimit = failure instanceof Error ? failure as Error & { turnLimitReached?: boolean; turnLimitMs?: number } : undefined;
+    active.chat.turnLimitReached = turnLimit?.turnLimitReached === true ? true : undefined;
+    active.chat.turnLimitMs = turnLimit?.turnLimitReached === true ? turnLimit.turnLimitMs : undefined;
     active.chat.approvals = [];
     active.chat.intent = inferSuperAgentIntent(active.chat);
     this.syncProjectDir(active.chat);

@@ -54,6 +54,8 @@ export async function checkPilotDelivery(input: {
   log?: (message: string, detail?: Record<string, unknown>) => void;
   /** Puts the game's changed media into the library (OPEND-6234); its failure never affects the delivery. */
   indexLibrary?: LibraryIndexer;
+  /** Immutable version of a changed, playable project after recording its delivery. */
+  onDelivered?: (revision: string) => void;
 }): Promise<PilotDelivery> {
   const { gameId, games, shelf } = input;
   const log = input.log ?? (() => {});
@@ -88,5 +90,6 @@ export async function checkPilotDelivery(input: {
       game: { id: gameId, title: card?.title || gameId },
     }).catch(error => log('Could not index the game media into the library', { gameId, error: (error as Error)?.message }));
   }
+  if (playable) input.onDelivered?.(revision);
   return playable ? 'delivered' : 'no-entry';
 }

@@ -15,9 +15,11 @@ import {
   DEFAULT_SESSION_TTL_SEC,
   DESKTOP_OIDC_CTX_COOKIE_NAME,
   SESSION_COOKIE_NAME,
+  readBrowserSessionToken,
   clearCookie,
   createBrowserSession,
   isHttpsOrigin,
+  oidcEndSessionOnLogoutCacheKey,
   oidcIdTokenCacheKey,
   parseCookies,
   resolveBrowserSession,
@@ -469,7 +471,7 @@ export function mountDesktopHandoffRoutes(
     }
 
     const cookies = parseCookies(c.req.header('cookie'));
-    const rawSession = cookies[SESSION_COOKIE_NAME];
+    const rawSession = readBrowserSessionToken(cookies);
     const rawDesktopOidcCtx = cookies[DESKTOP_OIDC_CTX_COOKIE_NAME];
     let userId: string | null = null;
     let workspaceId: string | null = null;
@@ -649,6 +651,7 @@ export function mountDesktopHandoffRoutes(
     });
     if (record.idToken) {
       await deps.cache?.set(oidcIdTokenCacheKey(session.token), record.idToken, DEFAULT_SESSION_TTL_SEC).catch(() => {});
+      await deps.cache?.set(oidcEndSessionOnLogoutCacheKey(session.token), '1', DEFAULT_SESSION_TTL_SEC).catch(() => {});
     }
 
     let planTier: DesktopHandoffPlanTier = 'unknown';

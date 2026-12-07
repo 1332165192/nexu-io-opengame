@@ -84,6 +84,7 @@ import {
   type GameAudioPref,
 } from '../motion/game/gameAudioPref';
 import { getExternalPlayableGameById, isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
+import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
 import { reportGameAction, reportGameClick, reportGameDetailShown, type LeaderboardOrigin } from '../motion/game/gameTracking';
@@ -1436,7 +1437,7 @@ function GameProjectArtifactView({
     }
     let cancelled = false;
     let revoked: string | null = null;
-    void gameApi.lookup(projectId, trialPublication)
+    void gameApi.lookup(projectId, trialPublication, true)
       .then(found => {
         if (cancelled) return;
         const trailerUrl = found?.trailer?.status === 'ready' && found.trailer.videoUrl
@@ -2636,6 +2637,7 @@ export function ArtifactBrowserPane({
   artifacts,
   openTabIds,
   activeTabId,
+  collapseMotionProjectListOnOpen,
   expanded,
   workspaceItems,
   onSelectTab,
@@ -2681,6 +2683,7 @@ export function ArtifactBrowserPane({
   artifacts: SuperAgentArtifact[];
   openTabIds: string[];
   activeTabId: string;
+  collapseMotionProjectListOnOpen?: boolean;
   expanded: boolean;
   workspaceItems: SuperAgentResourceAttachment[];
   onSelectTab: (tabId: string) => void;
@@ -3639,11 +3642,13 @@ export function ArtifactBrowserPane({
     ?? (resolvedMediaUrl ? `${resolvedMediaUrl}?download=1` : undefined);
 
   const isGameStudio = studioMode === 'game';
+  const sourceUpdateAnchor = useOptionalWorkspaceChrome()?.setSourceUpdateAnchor;
   const hasModeSwitch = activeArtifact?.kind === 'design-project' || Boolean(activeGameProjectId && !isGameTrial);
   const gameCloudTarget = resolveGameCloudTarget(activeArtifact);
-  const canCloudShare = !showNewTab && (!cloud || Boolean(publishGameId && gameCloudTarget)) && (
-    (Boolean(activeArtifact?.projectId) && (activeArtifact?.kind === 'design-project' || activeArtifact?.kind === 'motion-project'))
-    || Boolean(gameCloudTarget)
+  const canCloudShare = !showNewTab && (
+    (activeArtifact?.kind === 'motion-project' && Boolean(activeArtifact.projectId))
+    || (!cloud && activeArtifact?.kind === 'design-project' && Boolean(activeArtifact.projectId))
+    || (Boolean(gameCloudTarget) && (!cloud || Boolean(publishGameId)))
   );
   const activeDeviceIcon = activeArtifact?.kind === 'web'
     ? (webDevicePreset === 'mobile' ? 'smartphone-line' : webDevicePreset === 'tablet' ? 'tablet-line' : 'computer-line')
@@ -3871,16 +3876,16 @@ export function ArtifactBrowserPane({
     card?.id === activeGameProjectId && (!trialPin || card?.templatePublicationId === trialPin));
   const remixPanelOwnsRemix = isGameTrial && Boolean(readRemixSpec(trialCard));
   const remixButtonNode = !hasTrialActionRail && toolbarGameAction && activeArtifact && !remixPanelOwnsRemix ? (
-    <Tooltip label={t('Remix')}>
+    <Tooltip label={t('Remix', undefined, 'game')}>
       <Button
         variant="plain"
         type="button"
         className="om-sa-toolbar-btn om-sa-game-use-btn"
-        aria-label={t('Remix')}
+        aria-label={t('Remix', undefined, 'game')}
         onClick={() => toolbarGameAction(activeArtifact)}
       >
         <RemixIcon name="sparkling-line" size={14} />
-        <span>{t('Remix')}</span>
+        <span>{t('Remix', undefined, 'game')}</span>
       </Button>
     </Tooltip>
   ) : null;
@@ -4715,12 +4720,12 @@ export function ArtifactBrowserPane({
                 />
               </Tooltip>
               {toolbarSurpriseAction && (
-                <Tooltip label={t('Surprise me')}>
+                <Tooltip label={t('Surprise me', undefined, 'game')}>
                   <IconButton
                     variant="plain"
                     className="om-sa-new-tab-btn om-sa-surprise-tab-btn"
                     data-browser-game-surprise
-                    aria-label={t('Surprise me')}
+                    aria-label={t('Surprise me', undefined, 'game')}
                     onClick={toolbarSurpriseAction}
                     icon={<RemixIcon name="gamepad-line" size={15} />}
                   />
@@ -5001,6 +5006,7 @@ export function ArtifactBrowserPane({
       )}
 
       <div
+        ref={isGameStudio && active ? sourceUpdateAnchor : undefined}
         className="om-sa-viewer-stage"
         data-console={consoleOpen && supportsAnnotate ? 'true' : undefined}
         data-publish-open={publishPanelOpen || undefined}
@@ -5116,7 +5122,7 @@ export function ArtifactBrowserPane({
                     <RemixIcon name="gamepad-fill" size={18} />
                   </span>
                   <span className="om-sa-newtab-surprise-copy">
-                    <strong>{t('Surprise me')}</strong>
+                    <strong>{t('Surprise me', undefined, 'game')}</strong>
                     <small>{t('Jump straight into a random game from {count} titles', { count: Math.max(1, gameFeed.totalPoolCount) })}</small>
                   </span>
                   <RemixIcon name="arrow-right-up-line" size={16} />
@@ -5263,6 +5269,7 @@ export function ArtifactBrowserPane({
             artifact={activeArtifact}
             chatId={chatId}
             reloadKey={reloadKey}
+            collapseProjectListOnOpen={collapseMotionProjectListOnOpen}
             requestedFile={requestedCodeFile?.artifactId === activeArtifact.id ? { path: requestedCodeFile.path, seq: requestedCodeFile.seq } : null}
             onSnapshotChange={setMotionSnapshot}
             onAttachAnnotation={onAttachBrowserAnnotation}
@@ -5314,6 +5321,8 @@ export function ArtifactBrowserPane({
             isTrial={isGameTrial}
             previewing={isGameTrial || viewMode === 'preview'}
             annotating={supportsAnnotate && annotateActive}
+            gameMeta={gameSnapshot}
+            onNotify={onNotify}
             templateGame={isGameTrial ? trialCard ?? undefined : undefined}
             templateCatalog={bundledGames}
             orientation={gameMeta?.orientation ?? bundledMatch?.orientation}

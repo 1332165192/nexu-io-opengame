@@ -99,7 +99,7 @@ export type RouteViewportProps = {
   openModelFromPage: (id: string) => void;
   openModelHub: (id: string) => void;
   openScenarioHub: (fromPage?: boolean) => void;
-  openScenario: (scenario: ScenarioId, runId?: string, fromPage?: boolean) => void;
+  openScenario: (scenario: ScenarioId, runId?: string, fromPage?: boolean, entry?: WorkspacePage['scenarioEntry']) => void;
   openMotionEditor: (selection: 'first' | 'last') => Promise<void>;
   openMotionProject: (id: string) => Promise<boolean>;
   returnToExplore: () => void;
@@ -211,7 +211,8 @@ export function RouteViewport({
   const gameStudioActive = gameStudioEnabled && page.specialty?.id === 'game' && !skillsOpen && !settings && !templatesPage;
   const adsStudioActive = workflowsEnabled && page.specialty?.id === 'ads' && !skillsOpen && !settings && !templatesPage;
   const unifiedSuperAgentActive = superAgentActive || gameStudioActive;
-  const mcpPage = externalAgentSetup && settings === 'mcp' && (
+  const designWorkflowEntry = page.scenarioEntry === 'design';
+  const mcpPage = settings === 'mcp' && (
     <LazyMcpConnectionPage
       entry={connectionEntry}
       projectId={projectId}
@@ -271,6 +272,9 @@ export function RouteViewport({
             onStartScenario={workflowsEnabled ? id => openScenario(id, undefined, true) : undefined}
             onOpenScenarioHub={workflowsEnabled ? () => openScenarioHub(true) : undefined}
             onOpenGameStudio={openGameStudioDetail}
+            onOpenAgent={() => {
+              navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: null, templates: false });
+            }}
             onBuildGameInSuperAgent={() => {
               navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'game', templates: false });
             }}
@@ -303,11 +307,12 @@ export function RouteViewport({
       )}
 
       {workflowsEnabled && page.scenario && !templatesPage && !settings && (
-        <div className="om-assets-host om-scenario-host om-route-surface" style={{ padding: 0 }}>
+        <div className={`om-assets-host om-scenario-host${designWorkflowEntry ? '' : ' om-route-surface'}`} style={{ padding: 0 }}>
           <RouteSurface>
             <LazyScenarioWorkspace
-              key={page.scenario}
+              key={designWorkflowEntry ? `${page.scenario}:design` : page.scenario}
               scenarioId={page.scenario}
+              designEntry={designWorkflowEntry}
               runId={page.scenarioRun}
               stepId={page.scenarioStep}
               mode={page.scenarioMode}
@@ -332,7 +337,8 @@ export function RouteViewport({
                       page.scenario
                         ? (() => {
                             const meta = findScenarioRouting(page.scenario);
-                            return meta ? (isZh ? meta.studioZhTitle : meta.studioTitle) : 'OpenAds';
+                            if (!meta) return 'OpenAds';
+                            return designWorkflowEntry ? t(meta.title) : (isZh ? meta.studioZhTitle : meta.studioTitle);
                           })()
                         : 'OpenAds'
                     }
@@ -401,6 +407,7 @@ export function RouteViewport({
               editorDisabled={motionEditorDisabled}
               onBackToExplore={fromExplore ? returnToExplore : undefined}
               onStartScenario={workflowsEnabled ? () => openScenario('motion-full-chain', undefined, true) : undefined}
+              onOpenAgent={() => navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'motion', templates: false })}
             />
           </RouteSurface>
         </div>
@@ -544,7 +551,7 @@ export function RouteViewport({
                 }
                 onExplore={returnToExplore}
                 onOpenMcp={() => openMcp(undefined, undefined, true)}
-                onStartScenario={workflowsEnabled ? () => openScenario('design-full-chain', undefined, true) : undefined}
+                onStartScenario={workflowsEnabled ? () => openScenario('design-full-chain', undefined, true, 'design') : undefined}
               />
             )}
           </RouteSurface>

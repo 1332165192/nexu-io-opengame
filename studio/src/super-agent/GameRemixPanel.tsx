@@ -40,70 +40,29 @@ export const clock = (ms: number) => {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 };
 
-const STRIP_KEY = 'og.remix-flow.strip.v1';
-const readStripOpen = () => { try { return window.localStorage.getItem(STRIP_KEY) === 'open'; } catch { return false; } };
-const writeStripOpen = (open: boolean) => { try { window.localStorage.setItem(STRIP_KEY, open ? 'open' : 'closed'); } catch { /* private mode */ } };
-
 /**
- * Looks on a template tile. Folded it is a small "1-click remix" entry; opened it lists the look thumbnails
- * (asked for only then) with a button that folds it again. The player's choice is remembered for every tile.
+ * Direct "1-click reskin" entry button on a template tile (matches the adjacent Remix pill without an icon).
+ * Clicking opens the game template detail view directly with the reskin panel open.
  */
-export function GameSkinStrip({ template, onPick }: { template: GameSkinTemplate; onPick: (skinId: string) => void }) {
+export function GameSkinStrip({ template, onOpen }: { template: GameSkinTemplate; onOpen: () => void }) {
   const { t } = useI18n();
-  const [open, setOpenState] = useState(readStripOpen);
-  const setOpen = (next: boolean) => { setOpenState(next); writeStripOpen(next); };
   if (template.skins.length < 2) return null;
-  const label = t('{count} themes', { count: template.skins.length });
-  if (!open) {
-    return (
-      <div className="om-remix-strip" data-open={undefined} role="group" aria-label={label}>
-        <Button
-          variant="plain"
-          type="button"
-          className="om-remix-strip-toggle"
-          data-testid="remix-strip-open"
-          aria-expanded={false}
-          title={label}
-          onClick={event => { event.stopPropagation(); setOpen(true); }}
-        >
-          <RemixIcon name="sparkling-fill" size={13} />
-          <strong>{t('1-click remix')}</strong>
-        </Button>
-      </div>
-    );
-  }
+  const label = t('1-click reskin');
   return (
-    <div className="om-remix-strip" data-open role="group" aria-label={label}>
-      <RemixIcon name="sparkling-fill" size={13} />
-      {template.skins.slice(0, 4).map(skin => (
-        <Button
-          key={skin.id}
-          variant="plain"
-          type="button"
-          className="om-remix-strip-item"
-          data-skin={skin.id}
-          title={t('Try the {skin} theme', { skin: t(skin.name) })}
-          aria-label={t('Try the {skin} theme', { skin: t(skin.name) })}
-          onClick={event => {
-            event.stopPropagation();
-            onPick(skin.id);
-          }}
-        >
-          <img src={gamePlayFileUrl(template.id, skin.thumb, template.templatePublicationId)} alt="" decoding="async" />
-        </Button>
-      ))}
-      <span className="om-remix-strip-count"><strong>{t('1-click remix')}</strong>{label}</span>
+    <div className="om-remix-strip">
       <Button
         variant="plain"
         type="button"
-        className="om-remix-strip-fold"
-        data-testid="remix-strip-close"
-        aria-label={t('Fold the themes')}
-        title={t('Fold the themes')}
-        aria-expanded
-        onClick={event => { event.stopPropagation(); setOpen(false); }}
+        className="om-sa-game-tile-remix om-remix-strip-toggle"
+        data-testid="remix-strip-open"
+        title={t('{count} themes', { count: template.skins.length })}
+        aria-label={label}
+        onClick={event => {
+          event.stopPropagation();
+          onOpen();
+        }}
       >
-        <RemixIcon name="arrow-left-s-line" size={16} />
+        <span>{label}</span>
       </Button>
     </div>
   );
@@ -135,7 +94,7 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
 }) {
   const { t } = useI18n();
   const remix = useRemixState();
-  const drawnThemes = template.themeAi ? aiThemesFor(template.id, remix.aiThemes) : [];
+  const drawnThemes = template.themeAi ? aiThemesFor(template.id, remix.aiThemes, gameId) : [];
   const changedCount = Object.keys(changedParams(template, selection)).length;
   return (
     <>
@@ -263,9 +222,9 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
   );
 }
 
-export function selectionSummary(template: GameSkinTemplate | null, selection: GameSkinSelection | null, t: (key: string, vars?: Record<string, string | number>) => string, themes?: Record<string, AiTheme>): string {
+export function selectionSummary(template: GameSkinTemplate | null, selection: GameSkinSelection | null, t: (key: string, vars?: Record<string, string | number>) => string, themes?: Record<string, AiTheme>, copyId?: string): string {
   if (!template || !selection) return '';
-  const look = lookFor(template, selection.skinId, themes);
+  const look = lookFor(template, selection.skinId, themes, copyId);
   const count = Object.keys(changedParams(template, selection)).length;
   return [
     template.skins.length > 1 || look.ai ? t('{skin} theme', { skin: look.ai ? look.name : t(look.name) }) : '',
@@ -314,7 +273,7 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
   const { mode, game, gameId, template, selection, title, cleared } = props;
   const remix = useRemixState();
   const effective = selection ?? (template ? defaultSelection(template) : null);
-  const summary = selectionSummary(template, effective, t, remix.aiThemes);
+  const summary = selectionSummary(template, effective, t, remix.aiThemes, gameId);
   const [subject, setSubject] = useState('');
   const suggestions = useMemo(() => remixSuggestions(template?.id ?? game?.remixOf), [game?.remixOf, template?.id]);
 
