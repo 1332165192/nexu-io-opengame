@@ -1356,6 +1356,45 @@ describe('SoundStudioWorkspace', () => {
     }
   });
 
+  it.each(['cloud-entitled', 'account-entitled', 'local-key', 'account-locked'] as const)(
+    'honors the runnable model and shows at most one upgrade gate for %s with a Go account',
+    async scenario => {
+      setCachedCloudDisklessMode(true);
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ state: 'signed-in', plan: 'go' }));
+      const modal = vi.fn();
+      const unsubscribe = subscribeEntitlementModal(modal);
+      const accountRoute = scenario.startsWith('account-');
+      const providerId = accountRoute ? 'account' : 'opendesign';
+      const model = { ...accountMusic, id: providerId + ':' + accountMusic.modelId, provider: providerId };
+      const studio = makeStudio('music', model.id, []);
+      studio.catalog.catalog = {
+        mode: scenario === 'cloud-entitled' ? 'opendesign' : undefined,
+        models: [model],
+        status: { routes: {}, capabilities: [], agents: [], providers: [{
+          id: providerId, label: 'OpenDesign', enabled: true, configured: true, available: true, verification: 'verified',
+          credentialSource: scenario === 'cloud-entitled' ? 'environment' : accountRoute ? 'account' : 'stored',
+          mediaEntitlement: scenario === 'local-key' ? undefined : 'not-included',
+          entitledModelIds: scenario.endsWith('-entitled') ? [model.id] : undefined,
+        }] },
+      };
+      try {
+        await renderSound(studio, { assets: [], initialPrompt: 'A short audio clip' });
+        expect(host.querySelector('.om-entitlement-gate')).toBeNull();
+        const locked = scenario === 'account-locked';
+        expect(host.querySelectorAll('[data-testid="sound-studio-free-gate"]')).toHaveLength(locked ? 1 : 0);
+        const submit = host.querySelector<HTMLButtonElement>('.om-creation-submit-button')!;
+        expect(submit.disabled).toBe(locked);
+        await act(async () => submit.click());
+        expect(modal).not.toHaveBeenCalled();
+        if (locked) expect(assetRequestMock).not.toHaveBeenCalled();
+        else expect(assetRequestMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: 'generate', model: model.id }));
+      } finally {
+        unsubscribe();
+        await act(async () => resetAccountSummaryCacheForTest());
+      }
+    },
+  );
+
   it('shows Cloud upgrade guidance instead of legacy BYOK/fal setup when the unified gateway has zero models', async () => {
     const soundStudio = findMediaStudio('sound')!;
     const emptyCloudStudio: StudioCreation = {

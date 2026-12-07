@@ -2,7 +2,7 @@ import { CloudEmptyModelsNotice, isCloudEmptyCatalog, isUnifiedCloudGateway } fr
 import { upgradePlan, useAccountSummary } from './AccountSettings';
 import { hasEntitlementModalListeners, openEntitlementModal, useCloudWebMode } from './entitlementModalBus';
 import { FreePlanGenerationGate } from './EntitlementTouchpointCards';
-import { isOpenDesignProvider, needsUnifiedCloudMediaUpgrade } from './imageMenuModels';
+import { needsUnifiedCloudMediaUpgrade } from './imageMenuModels';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useEffect, useId, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
@@ -165,17 +165,17 @@ export function SoundComposer({
   const cloudProvider = unifiedCloudOnly ? gateway?.status.providers[0] : undefined;
   const cloudMediaLocked = needsUnifiedCloudMediaUpgrade(gateway?.status.providers);
   const cloudUpgradeNeeded = cloudMediaLocked && !failed && !studio.guestPreview && !cloudGuestSubmit;
-  const isHostedSelected = Boolean(selected && (cloudWeb || isOpenDesignProvider(selected.provider) || selected.provider === 'account'));
-  const hostedPlanUpgrade = (cloudWeb || isHostedSelected) && cloudProvider?.mediaEntitlement !== 'included' ? upgradePlan(account) : undefined;
-  const cloudFreeUpgradeSubmit = Boolean(hostedPlanUpgrade && cloudWeb && !cloudMediaLocked && hasEntitlementModalListeners());
+  const hostedPlanUpgrade = cloudWeb && cloudProvider && !selected && !cloudMediaLocked && cloudProvider.mediaEntitlement !== 'included'
+    ? upgradePlan(account)
+    : undefined;
+  const cloudFreeUpgradeSubmit = Boolean(hostedPlanUpgrade && hasEntitlementModalListeners());
   const entitlementGate = hostedPlanUpgrade
     ? (
       <FreePlanGenerationGate
-        onOpenProviders={cloudWeb ? undefined : openModelSettings}
         hookId="studio_free_gate"
         attribution={{
-          modelId: selected?.modelId,
-          modelProvider: selected?.provider,
+          modelId: preferred?.modelId,
+          modelProvider: preferred?.provider,
           modality: 'audio',
           gateReason: 'plan_locked',
           userPlan: account?.plan ?? undefined,
@@ -677,7 +677,7 @@ export function SoundComposer({
       </div>
 
       <div className="om-creation-submit om-sound-submit">
-        {!cloudMediaLocked && entitlementGate}
+        {!accountNotIncluded && entitlementGate}
         <Button
           type="button"
           variant="plain"
