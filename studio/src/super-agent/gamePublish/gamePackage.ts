@@ -1512,6 +1512,116 @@ function preparePlaygamaZipEntries(
   };
 }
 
+const XHS_PROTOCOL_RELATIVE_RE = /^\/\/((?:[a-z0-9-]+(?:\.[a-z0-9-]+)+|(?:\d{1,3}\.){3}\d{1,3}|\[[0-9a-f:.]+\]|localhost)(?::\d+)?)(?:[/?#]|$)/i;
+
+function isXmlNamespaceUri(url: string): boolean {
+  const lower = url.trim().toLowerCase().replace(/\/+$/, '');
+  return lower === 'http://www.w3.org/2000/svg'
+    || lower === 'https://www.w3.org/2000/svg'
+    || lower === 'http://www.w3.org/1999/xlink'
+    || lower === 'https://www.w3.org/1999/xlink'
+    || lower === 'http://www.w3.org/xml/1998/namespace'
+    || lower === 'https://www.w3.org/xml/1998/namespace'
+    || lower === 'http://www.w3.org/2000/xmlns'
+    || lower === 'https://www.w3.org/2000/xmlns'
+    || lower === 'http://www.w3.org/1999/xhtml'
+    || lower === 'https://www.w3.org/1999/xhtml'
+    || lower === 'http://www.w3.org/1998/math/mathml'
+    || lower === 'https://www.w3.org/1998/math/mathml'
+    || lower.startsWith('http://www.w3.org/1999/02/22-rdf-syntax-ns')
+    || lower.startsWith('http://www.w3.org/2000/01/rdf-schema')
+    || lower.startsWith('http://purl.org/dc/')
+    || lower.startsWith('http://ns.adobe.com/')
+    || lower.startsWith('http://creativecommons.org/ns')
+    || lower.startsWith('http://www.inkscape.org/namespaces/')
+    || lower.startsWith('http://sodipodi.sourceforge.net/dtd/')
+    || lower.startsWith('http://www.bohemiancoding.com/sketch/ns');
+}
+
+function extractRemoteHost(
+  rawUrl: string,
+  options: {
+    allowWs?: boolean;
+    ignoreXmlNamespaces?: boolean;
+    allowBareSchemePrefix?: boolean;
+    allowTemplateInterpolation?: boolean;
+  } = {},
+): string | null {
+  const clean = rawUrl.trim();
+  if (!clean) return null;
+  const schemeRe = options.allowWs ? /^(?:https?|wss?):\/\//i : /^https?:\/\//i;
+  let normalized: string | null = null;
+  if (schemeRe.test(clean)) {
+    if (options.allowBareSchemePrefix && /^(?:https?|wss?):\/\/$/i.test(clean)) {
+      return clean.toLowerCase();
+    }
+    normalized = clean;
+  } else if (clean.startsWith('//')) {
+    if (options.allowBareSchemePrefix && clean === '//') {
+      return '//';
+    }
+    if (XHS_PROTOCOL_RELATIVE_RE.test(clean)) {
+      normalized = `https:${clean}`;
+    }
+  }
+  if (!normalized) return null;
+  if (options.ignoreXmlNamespaces && isXmlNamespaceUri(normalized)) return null;
+  try {
+    const parsed = new URL(normalized);
+    return parsed.host || null;
+  } catch {
+    if (options.allowTemplateInterpolation && normalized.includes('${')) {
+      const m = /^(?:https?|wss?):\/\/([^/?#\s"'`]+)/i.exec(normalized);
+      return m?.[1] || null;
+    }
+    return null;
+  }
+}
+
+function collectCssExternalHosts(
+  css: string,
+  hosts: Set<string>,
+  options: { ignoreXmlNamespaces?: boolean } = {},
+): void {
+  const cleaned = css.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  for (const match of cleaned.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]+))\s*\)/gi)) {
+    const raw = match[1] ?? match[2] ?? match[3] ?? '';
+    const host = extractRemoteHost(raw, options);
+    if (host) hosts.add(host);
+  }
+  for (const match of cleaned.matchAll(/@import\s+(?:"([^"]*)"|'([^']*)')/gi)) {
+    const raw = match[1] ?? match[2] ?? '';
+    const host = extractRemoteHost(raw, options);
+    if (host) hosts.add(host);
+  }
+}
+
+function collectJsonExternalHosts(jsonText: string, hosts: Set<string>): void {
+  const visit = (value: unknown) => {
+    if (typeof value === 'string') {
+      const host = extractRemoteHost(value, { allowWs: true, ignoreXmlNamespaces: true });
+      if (host) hosts.add(host);
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (value && typeof value === 'object') {
+      for (const item of Object.values(value as Record<string, unknown>)) visit(item);
+    }
+  };
+  try {
+    visit(JSON.parse(jsonText));
+  } catch {
+    for (const match of jsonText.matchAll(/"((?:\\.|[^"\\])*)"/g)) {
+      const raw = (match[1] ?? '').replace(/\\\//g, '/');
+      const host = extractRemoteHost(raw, { allowWs: true, ignoreXmlNamespaces: true });
+      if (host) hosts.add(host);
+    }
+  }
+}
+
 function inspectXiaohongshuJs(source: string): {
   es2017ScriptOk: boolean;
   hasModuleSyntax: boolean;
@@ -1534,17 +1644,100 @@ function inspectXiaohongshuJs(source: string): {
       try {
         program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
       } catch {
-        program = null;
+        try {
+          program = parse(source, { ecmaVersion: 'latest', sourceType: 'script' });
+        } catch {
+          program = null;
+        }
       }
     }
   }
 
+  const networkHosts = new Set<string>();
+
   if (program) {
     type AstNode = Node & {
       callee?: AstNode;
+      object?: AstNode;
+      property?: AstNode;
+      computed?: boolean;
+      arguments?: AstNode[];
+      source?: AstNode;
+      value?: unknown;
       name?: string;
       meta?: { name?: string };
+      operator?: string;
+      left?: AstNode;
+      right?: AstNode;
+      consequent?: AstNode;
+      alternate?: AstNode;
+      expressions?: AstNode[];
+      quasis?: Array<AstNode & { value?: { cooked?: string | null; raw?: string } }>;
     };
+
+    const memberPropName = (node?: AstNode): string | null => {
+      if (!node || node.type !== 'MemberExpression') return null;
+      if (!node.computed && node.property?.type === 'Identifier') return node.property.name ?? null;
+      if (node.computed && node.property?.type === 'Literal' && typeof node.property.value === 'string') return node.property.value;
+      return null;
+    };
+
+    const isGlobalReceiver = (node?: AstNode): boolean =>
+      node?.type === 'Identifier' && (node.name === 'window' || node.name === 'globalThis' || node.name === 'self');
+
+    const collectExprHosts = (
+      expr: AstNode | undefined,
+      allowWs: boolean,
+      allowConcatPrefix = false,
+    ): void => {
+      if (!expr) return;
+      if (expr.type === 'Literal' && typeof expr.value === 'string') {
+        const host = extractRemoteHost(expr.value, { allowWs, allowBareSchemePrefix: allowConcatPrefix });
+        if (host) networkHosts.add(host);
+        return;
+      }
+      if (expr.type === 'TemplateLiteral') {
+        const quasis = expr.quasis ?? [];
+        const hasExpr = (expr.expressions?.length ?? 0) > 0;
+        const first = quasis[0]?.value?.cooked ?? quasis[0]?.value?.raw ?? '';
+        const direct = extractRemoteHost(first, { allowWs, allowBareSchemePrefix: hasExpr || allowConcatPrefix });
+        if (direct) {
+          networkHosts.add(direct);
+          return;
+        }
+        if (hasExpr && first.trim()) {
+          const trimmed = first.trim();
+          if (trimmed.startsWith('//') && /^\/\/[a-z0-9._-]+$/i.test(trimmed)) {
+            const joined = quasis.map(q => q.value?.cooked ?? q.value?.raw ?? '').join('${expr}');
+            const host = extractRemoteHost(`https:${joined}`, { allowWs, allowTemplateInterpolation: true });
+            if (host) networkHosts.add(host);
+          } else if ((allowWs ? /^(?:https?|wss?):\/\//i : /^https?:\/\//i).test(trimmed)) {
+            const joined = quasis.map(q => q.value?.cooked ?? q.value?.raw ?? '').join('${expr}');
+            const host = extractRemoteHost(joined, { allowWs, allowTemplateInterpolation: true });
+            if (host) networkHosts.add(host);
+          }
+        }
+        return;
+      }
+      if (expr.type === 'BinaryExpression' && expr.operator === '+') {
+        collectExprHosts(expr.left, allowWs, true);
+        return;
+      }
+      if (expr.type === 'ConditionalExpression') {
+        collectExprHosts(expr.consequent, allowWs, allowConcatPrefix);
+        collectExprHosts(expr.alternate, allowWs, allowConcatPrefix);
+        return;
+      }
+      if (expr.type === 'LogicalExpression') {
+        collectExprHosts(expr.left, allowWs, allowConcatPrefix);
+        collectExprHosts(expr.right, allowWs, allowConcatPrefix);
+        return;
+      }
+      if (expr.type === 'SequenceExpression' && expr.expressions?.length) {
+        collectExprHosts(expr.expressions[expr.expressions.length - 1], allowWs, allowConcatPrefix);
+      }
+    };
+
     const pending: AstNode[] = [program as AstNode];
     while (pending.length) {
       const node = pending.pop()!;
@@ -1557,12 +1750,60 @@ function inspectXiaohongshuJs(source: string): {
         || (node.type === 'MetaProperty' && node.meta?.name === 'import')
       ) {
         hasModuleSyntax = true;
+        if (node.source) collectExprHosts(node.source, false);
       }
       if (
         (node.type === 'CallExpression' && node.callee?.type === 'Identifier' && (node.callee.name === 'eval' || node.callee.name === 'Function'))
         || (node.type === 'NewExpression' && node.callee?.type === 'Identifier' && node.callee.name === 'Function')
       ) {
         usesDynamicEval = true;
+      }
+      if (node.type === 'CallExpression' || node.type === 'NewExpression') {
+        const args = node.arguments ?? [];
+        const callee = node.callee;
+        if (callee?.type === 'Identifier') {
+          const fn = callee.name;
+          if (node.type === 'CallExpression' && (fn === 'fetch' || fn === 'sendBeacon')) {
+            collectExprHosts(args[0], false);
+          } else if (fn === 'WebSocket') {
+            collectExprHosts(args[0], true);
+          } else if (fn === 'EventSource' || fn === 'Request') {
+            collectExprHosts(args[0], false);
+          } else if (node.type === 'NewExpression' && fn === 'URL') {
+            collectExprHosts(args[0], true);
+            collectExprHosts(args[1], true);
+          } else if (node.type === 'CallExpression' && fn === 'importScripts') {
+            for (const arg of args) collectExprHosts(arg, false);
+          }
+        } else if (callee?.type === 'MemberExpression') {
+          const prop = memberPropName(callee);
+          if (node.type === 'CallExpression' && prop === 'open' && args.length >= 2) {
+            collectExprHosts(args[1], false);
+          } else if (node.type === 'CallExpression' && prop === 'sendBeacon') {
+            collectExprHosts(args[0], false);
+          } else if (isGlobalReceiver(callee.object)) {
+            if (node.type === 'CallExpression' && prop === 'fetch') {
+              collectExprHosts(args[0], false);
+            } else if (prop === 'WebSocket') {
+              collectExprHosts(args[0], true);
+            } else if (prop === 'EventSource' || prop === 'Request') {
+              collectExprHosts(args[0], false);
+            } else if (node.type === 'NewExpression' && prop === 'URL') {
+              collectExprHosts(args[0], true);
+              collectExprHosts(args[1], true);
+            }
+          }
+        }
+      }
+      if (node.type === 'Literal' && typeof node.value === 'string' && /\burl\s*\(/i.test(node.value)) {
+        collectCssExternalHosts(node.value, networkHosts, { ignoreXmlNamespaces: true });
+      } else if (node.type === 'TemplateElement') {
+        const txt = (node.value as { cooked?: string | null; raw?: string } | undefined)?.cooked
+          ?? (node.value as { raw?: string } | undefined)?.raw
+          ?? '';
+        if (/\burl\s*\(/i.test(txt)) {
+          collectCssExternalHosts(txt, networkHosts, { ignoreXmlNamespaces: true });
+        }
       }
       for (const value of Object.values(node)) {
         for (const child of Array.isArray(value) ? value : [value]) {
@@ -1572,14 +1813,24 @@ function inspectXiaohongshuJs(source: string): {
         }
       }
     }
-  }
-
-  const networkHosts: string[] = [];
-  const ranges = jsLiteralAndCommentRanges(source);
-  for (const m of source.matchAll(/\b(?:fetch\s*\(\s*|new\s+WebSocket\s*\(\s*)["']((?:https?|wss?):\/\/[^"']+)["']/gi)) {
-    const idx = m.index ?? 0;
-    if (ranges && ranges.comments.some(([s, e]) => idx >= s && idx < e)) continue;
-    try { networkHosts.push(new URL(m[1]).host); } catch { networkHosts.push(m[1]); }
+  } else {
+    // Fallback scanner when JS fails to parse: strip comments outside strings/templates.
+    const stripped = source.replace(
+      /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+      match => (match.startsWith('/') ? ' ' : match),
+    );
+    for (const m of stripped.matchAll(/\b(?:fetch|WebSocket|EventSource|sendBeacon|URL|Request)\s*\(\s*(["'`])([^"'`]+)\1/gi)) {
+      const host = extractRemoteHost(m[2] ?? '', { allowWs: true });
+      if (host) networkHosts.add(host);
+    }
+    for (const m of stripped.matchAll(/\.open\s*\(\s*["'`][^"'`]+["'`]\s*,\s*(["'`])([^"'`]+)\1/gi)) {
+      const host = extractRemoteHost(m[2] ?? '', { allowWs: false });
+      if (host) networkHosts.add(host);
+    }
+    for (const m of stripped.matchAll(/\b(?:import|export)\s*(?:[^;\n]*\bfrom\s*)?(["'])([^"']+)\1|\bimport\s*\(\s*(["'`])([^"'`]+)\3/gi)) {
+      const host = extractRemoteHost(m[2] ?? m[4] ?? '', { allowWs: false });
+      if (host) networkHosts.add(host);
+    }
   }
 
   return {
@@ -1588,16 +1839,126 @@ function inspectXiaohongshuJs(source: string): {
     })()),
     hasModuleSyntax,
     usesDynamicEval,
-    networkHosts,
+    networkHosts: [...networkHosts],
   };
 }
 
-function xiaohongshuExternalHosts(html: string, extraTexts: string[], jsNetworkHosts: readonly string[]): string[] {
-  const hosts = new Set<string>(externalHosts(html, [], extraTexts));
-  for (const host of jsNetworkHosts) hosts.add(host);
-  for (const match of html.matchAll(/<meta\b[^>]*\bcontent\s*=\s*["'](https?:\/\/[^"']+)["']/gi)) {
-    try { hosts.add(new URL(match[1]).host); } catch { hosts.add(match[1]); }
+function collectSvgExternalHosts(svgText: string, hosts: Set<string>): void {
+  const noComments = svgText.replace(/<!--[\s\S]*?-->/g, ' ');
+  for (const pi of noComments.matchAll(/<\?xml-stylesheet\b([\s\S]*?)\?>/gi)) {
+    const href = readTagAttr(pi[1] ?? '', 'href');
+    const host = href ? extractRemoteHost(href, { ignoreXmlNamespaces: true }) : null;
+    if (host) hosts.add(host);
   }
+  for (const styleMatch of noComments.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
+    const css = (styleMatch[1] ?? '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+    collectCssExternalHosts(css, hosts, { ignoreXmlNamespaces: true });
+  }
+  for (const scriptMatch of noComments.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    const attrs = scriptMatch[1] ?? '';
+    const body = (scriptMatch[2] ?? '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+    if (
+      readTagAttr(attrs, 'src') === null
+      && readTagAttr(attrs, 'href') === null
+      && readTagAttr(attrs, 'xlink:href') === null
+      && body.trim()
+    ) {
+      for (const host of inspectXiaohongshuJs(body).networkHosts) hosts.add(host);
+    }
+  }
+  const markupOnly = noComments
+    .replace(/<script\b([^>]*)>[\s\S]*?<\/script\s*>/gi, '<script$1></script>')
+    .replace(/<style\b([^>]*)>[\s\S]*?<\/style\s*>/gi, '<style$1></style>');
+  for (const tag of markupOnly.matchAll(/<[a-zA-Z][^\s/>]*\s+((?:"[^"]*"|'[^']*'|[^>])*)\/?>/g)) {
+    const attrs = tag[1] ?? '';
+    for (const attr of attrs.matchAll(/([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/g)) {
+      const name = attr[1].toLowerCase();
+      const value = (attr[2] ?? attr[3] ?? attr[4] ?? '').trim();
+      if (!value || name === 'xmlns' || name.startsWith('xmlns:')) continue;
+      if (name === 'href' || name === 'xlink:href' || name === 'src' || name === 'data' || name === 'poster') {
+        const host = extractRemoteHost(value, { ignoreXmlNamespaces: true });
+        if (host) hosts.add(host);
+      } else if (name === 'style' || /\burl\s*\(/i.test(value)) {
+        collectCssExternalHosts(value, hosts, { ignoreXmlNamespaces: true });
+      }
+    }
+  }
+}
+
+function collectHtmlExternalHosts(html: string, hosts: Set<string>): void {
+  const noComments = html.replace(/<!--[\s\S]*?-->/g, ' ');
+  for (const styleMatch of noComments.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
+    collectCssExternalHosts(styleMatch[1] ?? '', hosts);
+  }
+  for (const scriptMatch of noComments.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    const attrs = scriptMatch[1] ?? '';
+    const body = scriptMatch[2] ?? '';
+    if (readTagAttr(attrs, 'src') !== null || !body.trim()) continue;
+    const type = (readTagAttr(attrs, 'type') ?? '').trim().toLowerCase();
+    if (!type || /^(?:text\/javascript|module|application\/javascript)$/i.test(type)) {
+      for (const host of inspectXiaohongshuJs(body).networkHosts) hosts.add(host);
+    } else if (type === 'application/json' || type === 'importmap') {
+      collectJsonExternalHosts(body, hosts);
+    }
+  }
+  const markupOnly = noComments
+    .replace(/<script\b([^>]*)>[\s\S]*?<\/script\s*>/gi, '<script$1></script>')
+    .replace(/<style\b([^>]*)>[\s\S]*?<\/style\s*>/gi, '<style$1></style>');
+  for (const tag of markupOnly.matchAll(/<([a-zA-Z][^\s/>]*)\s+((?:"[^"]*"|'[^']*'|[^>])*)\/?>/g)) {
+    const tagName = tag[1].toLowerCase();
+    const attrs = tag[2] ?? '';
+    for (const attr of attrs.matchAll(/([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/g)) {
+      const name = attr[1].toLowerCase();
+      const value = (attr[2] ?? attr[3] ?? attr[4] ?? '').trim();
+      if (!value || name === 'xmlns' || name.startsWith('xmlns:')) continue;
+      if (
+        name === 'src'
+        || name === 'href'
+        || name === 'xlink:href'
+        || name === 'poster'
+        || name === 'data'
+        || name === 'action'
+        || name === 'formaction'
+      ) {
+        const host = extractRemoteHost(value, { ignoreXmlNamespaces: name === 'xlink:href' || tagName === 'svg' });
+        if (host) hosts.add(host);
+      } else if (name === 'srcset' || name === 'imagesrcset') {
+        for (const item of value.split(',')) {
+          const candidate = item.trim().split(/\s+/)[0] ?? '';
+          const host = extractRemoteHost(candidate);
+          if (host) hosts.add(host);
+        }
+      } else if (name === 'style') {
+        collectCssExternalHosts(value, hosts);
+      } else if (tagName === 'meta' && name === 'content') {
+        const directHost = extractRemoteHost(value);
+        if (directHost) {
+          hosts.add(directHost);
+        } else {
+          const refreshUrl = /(?:^|;)\s*url\s*=\s*([^\s;]+)/i.exec(value)?.[1];
+          const refreshHost = refreshUrl ? extractRemoteHost(refreshUrl) : null;
+          if (refreshHost) hosts.add(refreshHost);
+        }
+      } else if (/\burl\s*\(/i.test(value)) {
+        collectCssExternalHosts(value, hosts, { ignoreXmlNamespaces: true });
+      }
+    }
+  }
+}
+
+function xiaohongshuExternalHosts(sources: {
+  htmlTexts: readonly string[];
+  cssTexts: readonly string[];
+  svgTexts: readonly string[];
+  jsonTexts: readonly string[];
+  jsNetworkHosts: readonly string[];
+}): string[] {
+  const hosts = new Set<string>();
+  for (const html of sources.htmlTexts) collectHtmlExternalHosts(html, hosts);
+  for (const css of sources.cssTexts) collectCssExternalHosts(css, hosts);
+  for (const svg of sources.svgTexts) collectSvgExternalHosts(svg, hosts);
+  for (const json of sources.jsonTexts) collectJsonExternalHosts(json, hosts);
+  for (const host of sources.jsNetworkHosts) hosts.add(host);
   return [...hosts];
 }
 
@@ -1614,24 +1975,29 @@ function collectMissingRefsForXiaohongshu(entries: ReadonlyArray<{ name: string;
   for (const entry of entries) {
     const text = typeof entry.data === 'string' ? entry.data : null;
     if (/\.html?$/i.test(entry.name)) {
-      const html = text ?? decoder.decode(entry.data as Uint8Array);
-      for (const m of html.matchAll(/<(?:img|audio|video|source|track|script)\b([^>]*)>/gi)) {
+      const rawHtml = text ?? decoder.decode(entry.data as Uint8Array);
+      const htmlNoComments = rawHtml.replace(/<!--[\s\S]*?-->/g, ' ');
+      const htmlForTags = htmlNoComments
+        .replace(/<script\b([^>]*)>[\s\S]*?<\/script\s*>/gi, '<script$1></script>')
+        .replace(/<style\b([^>]*)>[\s\S]*?<\/style\s*>/gi, '<style$1></style>');
+      for (const m of htmlForTags.matchAll(/<(?:img|audio|video|source|track|script)\b([^>]*)>/gi)) {
         checkRel(entry.name, readTagAttr(m[1] ?? '', 'src'));
       }
-      for (const m of html.matchAll(/<link\b([^>]*)>/gi)) {
+      for (const m of htmlForTags.matchAll(/<link\b([^>]*)>/gi)) {
         const attrs = m[1] ?? '';
         const relAttr = (readTagAttr(attrs, 'rel') ?? '').toLowerCase();
         if (relAttr.includes('stylesheet') || relAttr.includes('icon')) {
           checkRel(entry.name, readTagAttr(attrs, 'href'));
         }
       }
-      for (const m of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
-        for (const u of (m[1] ?? '').matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s"']+))\s*\)/gi)) {
+      for (const m of htmlNoComments.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
+        const css = (m[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, ' ');
+        for (const u of css.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s"']+))\s*\)/gi)) {
           checkRel(entry.name, u[1] ?? u[2] ?? u[3] ?? null);
         }
       }
     } else if (/\.css$/i.test(entry.name)) {
-      const css = text ?? decoder.decode(entry.data as Uint8Array);
+      const css = (text ?? decoder.decode(entry.data as Uint8Array)).replace(/\/\*[\s\S]*?\*\//g, ' ');
       for (const u of css.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s"']+))\s*\)/gi)) {
         checkRel(entry.name, u[1] ?? u[2] ?? u[3] ?? null);
       }
@@ -1654,7 +2020,10 @@ function evaluateXiaohongshuChecks(
   let uncompressedBytes = 0;
   let totalTextBytes = 0;
   let finalHtml = '';
-  const extraTexts: string[] = [];
+  const htmlTexts: string[] = [];
+  const cssTexts: string[] = [];
+  const svgTexts: string[] = [];
+  const jsonTexts: string[] = [];
   const jsEntries: Array<{ name: string; code: string }> = [];
   const oversizedTextFiles: string[] = [];
   const unsupportedFiles: string[] = [];
@@ -1671,14 +2040,19 @@ function evaluateXiaohongshuChecks(
     if (!XIAOHONGSHU_ALLOWED_EXT_RE.test(entry.name)) {
       unsupportedFiles.push(entry.name);
     }
-    if (entry.name === 'index.html') {
-      finalHtml = typeof entry.data === 'string' ? entry.data : decoder.decode(entry.data);
+    if (/\.html?$/i.test(entry.name)) {
+      const htmlText = typeof entry.data === 'string' ? entry.data : decoder.decode(entry.data);
+      if (entry.name === 'index.html') finalHtml = htmlText;
+      htmlTexts.push(htmlText);
     } else if (/\.(?:m?js|cjs)$/i.test(entry.name)) {
       const code = typeof entry.data === 'string' ? entry.data : decoder.decode(entry.data);
-      extraTexts.push(code);
       jsEntries.push({ name: entry.name, code });
     } else if (/\.css$/i.test(entry.name)) {
-      extraTexts.push(typeof entry.data === 'string' ? entry.data : decoder.decode(entry.data));
+      cssTexts.push(typeof entry.data === 'string' ? entry.data : decoder.decode(entry.data));
+    } else if (/\.svg$/i.test(entry.name)) {
+      svgTexts.push(typeof entry.data === 'string' ? entry.data : decoder.decode(entry.data));
+    } else if (/\.json$/i.test(entry.name)) {
+      jsonTexts.push(typeof entry.data === 'string' ? entry.data : decoder.decode(entry.data));
     }
   }
 
@@ -1874,7 +2248,13 @@ function evaluateXiaohongshuChecks(
     }
     : { label: 'Local files', value: 'Inlined {count} file(s) into the package', vars: { count: inlinedCount }, tone: 'ok' });
 
-  const external = xiaohongshuExternalHosts(finalHtml, extraTexts, jsNetworkHosts);
+  const external = xiaohongshuExternalHosts({
+    htmlTexts,
+    cssTexts,
+    svgTexts,
+    jsonTexts,
+    jsNetworkHosts,
+  });
   checks.push(external.length
     ? {
       label: 'External resources',

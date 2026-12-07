@@ -133,7 +133,7 @@ function isPinnedUnpacked(
 }
 
 function isRemoteOrSpecialRef(ref: string): boolean {
-  return /^(?:https?:|data:|blob:|mailto:|javascript:|\/\/|#)/i.test(ref.trim());
+  return /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref.trim());
 }
 
 function resolveRelativePosix(fromFile: string, rawRef: string): string | null {
@@ -372,16 +372,16 @@ function rewriteImportMetaForClassic(
       const asset = first.value;
       const cleanAsset = asset.split(/[?#]/)[0];
       const suffix = asset.slice(cleanAsset.length);
-      const relClean = resolveRelativePosix(relPath, cleanAsset);
-      const modDir = path.posix.dirname(relPath);
-      const fallbackRel = modDir === '.' ? cleanAsset.replace(/^\.\//, '') : path.posix.normalize(`${modDir}/${cleanAsset}`);
-      const targetRel = relClean && fileMap.has(relClean) ? `./${relClean}${suffix}` : `./${fallbackRel.replace(/^\.\//, '')}${suffix}`;
-      edits.push({
-        start: node.start,
-        end: node.end,
-        replacement: `(function(u){try{return new URL(u,document.baseURI)}catch(e){return {href:u,toString:function(){return u}}}}(${JSON.stringify(targetRel)}))`,
-      });
-      continue;
+      const relClean = isRemoteOrSpecialRef(asset) ? null : resolveRelativePosix(relPath, cleanAsset);
+      if (relClean && fileMap.has(relClean)) {
+        const targetRel = `./${relClean}${suffix}`;
+        edits.push({
+          start: node.start,
+          end: node.end,
+          replacement: `(function(u){try{return new URL(u,document.baseURI)}catch(e){return {href:u,toString:function(){return u}}}}(${JSON.stringify(targetRel)}))`,
+        });
+        continue;
+      }
     }
     if (isMetaUrl(node)) {
       const fullRel = `./${relPath}`;

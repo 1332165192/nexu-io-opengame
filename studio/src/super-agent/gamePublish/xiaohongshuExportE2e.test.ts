@@ -150,6 +150,45 @@ describe('Xiaohongshu Mini Tool /export?bundle=es2017 end-to-end packaging', () 
       expect(extracted3d.has('vendor/three.module.min.js')).toBe(false);
       expect(extracted3d.has('DESIGN.md')).toBe(false);
       expect([...extracted3d.keys()].some(k => /\.(?:md|txt)$/i.test(k))).toBe(false);
+
+      // Non-local new URL(..., import.meta.url) calls must survive es2017 bundling verbatim so
+      // Xiaohongshu preflight detects preserved remote https:// and // URLs without flagging data:.
+      const { game: gameMetaUrls } = await games.create({
+        prompt: 'Import Meta URLs',
+        genre: 'casual',
+        multiplayer: false,
+      });
+      await games.write(gameMetaUrls.id, [
+        {
+          path: 'index.html',
+          content: '<!DOCTYPE html><html><head><title>Meta URLs</title></head><body><script type="module" src="./src/app.js"></script></body></html>',
+        },
+        {
+          path: 'src/app.js',
+          content: [
+            'window.__URLS = [',
+            '  new URL("https://cdn.example.com/x.png", import.meta.url).href,',
+            '  new URL("//img.example.org/y.png", import.meta.url).href,',
+            '  new URL("data:text/plain,hi", import.meta.url).href,',
+            '];',
+          ].join('\n'),
+        },
+      ]);
+      clearPublishBundleCache();
+      const metaPkg = await buildPlatformPackage(gameMetaUrls.id, 'xiaohongshu', 'meta-urls', realHttpFetch);
+      expect(metaPkg.checks.find(c => c.label === 'ES2017')?.tone).toBe('ok');
+      expect(metaPkg.checks.find(c => c.label === 'ES modules')?.tone).toBe('ok');
+      const metaExternal = metaPkg.checks.find(c => c.label === 'External resources');
+      expect(metaExternal?.tone).toBe('fail');
+      expect(metaExternal?.vars?.hosts).toContain('cdn.example.com');
+      expect(metaExternal?.vars?.hosts).toContain('img.example.org');
+      expect(String(metaExternal?.vars?.hosts ?? '')).not.toContain('data:');
+      const metaFiles = await unzipArchive(new Uint8Array(await metaPkg.blob.arrayBuffer()));
+      const bundledMetaApp = decoder.decode(metaFiles.get('src/app.js')!);
+      expect(bundledMetaApp).toContain('"https://cdn.example.com/x.png"');
+      expect(bundledMetaApp).toContain('"//img.example.org/y.png"');
+      expect(bundledMetaApp).toContain('"data:text/plain,hi"');
+      expect(bundledMetaApp).not.toContain('./src/https:/');
     } finally {
       await new Promise<void>(resolve => server.close(() => resolve()));
       await rm(workspace, { recursive: true, force: true });

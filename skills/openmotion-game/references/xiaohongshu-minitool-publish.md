@@ -76,8 +76,8 @@ When invoked to fix Xiaohongshu packaging failures or help prepare Builder Hub s
    - **Standalone audio (`.wav` / `.mp3` / `.ogg` / `.m4a`)**: Because Builder Hub strictly rejects standalone audio extensions, convert needed audio to procedural Web Audio synthesis or compact mono clips stored as Base64 inside an external `.js` module decoded via `AudioContext.decodeAudioData()` (never `<audio src="data:...">`), keeping every decoded Base64 item strictly **`< 1 MiB`** and each `.js` file **`≤ 2 MiB`**.
    - If the project has `> 500` loose files (without VFS), merge small JSON/level payloads into a single `.js` or `.json` file so total files stay `≤ 500` without `.ompack`.
 4. **Verify after edits:**
-   - Run `openmotion_game_validate`, then run one `openmotion_game_playtest` at portrait mobile dimensions (`390×844` or `720×1280` matching orientation) to confirm zero console errors, responsive touch controls, non-overlapping top-right HUD, and functioning audio after first touch.
-   - Restore ready state with `openmotion_game_set_status("ready")` after final playable writes so Studio re-exports cleanly.
+   - Run `opendesign_verify(studio="game", verifier="validate")`, then run one `opendesign_verify(studio="game", verifier="playtest")` at portrait mobile dimensions (`390×844` or `720×1280` matching orientation) to confirm zero console errors, responsive touch controls, non-overlapping top-right HUD, and functioning audio after first touch.
+   - Restore ready state with `opendesign_project_write(action="set_status", studio="game", status="ready")` after final playable writes so Studio re-exports cleanly.
 5. **Grounded Chinese Builder Hub submission kit:**
    - Ground every field strictly in real gameplay (never invent unimplemented mechanics) and give the user paste-ready copy + exact upload reminders:
      - **小工具名称 ***（≤ 14 字，简洁易记，无违禁词/外链）

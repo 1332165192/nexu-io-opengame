@@ -764,3 +764,65 @@ test('game publish bundler es2017 mode preserves importmap when zero module scri
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('game publish bundler es2017 mode preserves non-local URLs in new URL(..., import.meta.url) without mangling while rewriting existing local assets', async () => {
+  clearPublishBundleCache();
+  const root = await mkdtemp(path.join(os.tmpdir(), 'om-bundler-es2017-import-meta-'));
+  try {
+    const dataDir = path.join(root, 'data');
+    const gameDir = path.join(root, 'game');
+    await mkdir(path.join(gameDir, 'src'), { recursive: true });
+
+    await writeFile(path.join(gameDir, 'src', 'sprite.png'), TINY_PNG_BYTES);
+    await writeFile(
+      path.join(gameDir, 'src', 'app.js'),
+      [
+        'window.__URLS = {',
+        '  local: new URL("./sprite.png?v=1", import.meta.url).href,',
+        '  https: new URL("https://cdn.example.com/x.png", import.meta.url).href,',
+        '  data: new URL("data:text/plain,hi", import.meta.url).href,',
+        '  protoRel: new URL("//cdn.example.com/x.png", import.meta.url).href,',
+        '};',
+      ].join('\n'),
+    );
+    await writeFile(
+      path.join(gameDir, 'index.html'),
+      '<!doctype html><html><head><meta charset="utf-8"></head><body><script type="module" src="./src/app.js"></script></body></html>',
+    );
+
+    const bundle = await buildPublishBundle({
+      dataDirectory: dataDir,
+      kind: 'game',
+      targetId: 'xhs-import-meta-urls',
+      sourcePath: gameDir,
+      entryPath: 'index.html',
+      bundleMode: 'es2017',
+    });
+
+    const appFile = bundle.files.find(f => f.file === 'src/app.js');
+    assert.ok(appFile, 'expected bundled src/app.js');
+    const code = appFile.data.toString('utf8');
+
+    // Non-local and special URLs must remain verbatim inside new URL(...), never mangled into ./src/https:/...
+    assert.ok(code.includes('"https://cdn.example.com/x.png"'), `expected verbatim https URL in ${code}`);
+    assert.ok(code.includes('"data:text/plain,hi"'), `expected verbatim data URL in ${code}`);
+    assert.ok(code.includes('"//cdn.example.com/x.png"'), `expected verbatim protocol-relative URL in ${code}`);
+    assert.doesNotMatch(code, /\.\/src\/(?:https?:|data:|cdn\.example\.com)/i, `must not mangle non-local URLs into local paths: ${code}`);
+    assert.doesNotMatch(code, /\bimport\.meta\b/, `must not leave raw import.meta in classic output: ${code}`);
+
+    // Existing local asset next to the module is still rewritten cleanly relative to the entry root.
+    assert.ok(code.includes('"./src/sprite.png?v=1"'), `expected local asset rewrite in ${code}`);
+
+    // Output must parse as valid ES2017 classic JS.
+    const { parse } = await import('acorn');
+    for (const file of bundle.files) {
+      if (!file.file.endsWith('.js')) continue;
+      assert.doesNotThrow(
+        () => parse(file.data.toString('utf8'), { ecmaVersion: 2017, sourceType: 'script' }),
+        `expected classic ES2017 script for ${file.file}`,
+      );
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
