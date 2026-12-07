@@ -1,4 +1,5 @@
 import { externalMediaTools } from './external-media-mcp.ts';
+import { externalGameTools } from './external-game-mcp.ts';
 import { assetManageActions } from './capability-tools.ts';
 import { projectFileExample, projectFileInstruction } from './project-file-guide.ts';
 import { clipMoveExample, clipMoveInstruction, clipMoveLimits, projectEditExample, projectEditInstruction } from './clip-move-guide.ts';
@@ -60,6 +61,8 @@ export type IntegrationTransport =
 
 export const externalAgentUnavailable = 'External Agent connections are unavailable on OpenGame Cloud. Create games with Pilot in Game Studio.';
 
+export const hostedOpenGameTools = [...externalMediaTools, ...externalGameTools];
+
 export type IntegrationInfo = {
   deployment?: { type: 'docker' | 'cloud'; containerName?: string };
   templateSource?: 'repository' | 'hosted' | 'cms' | 'catalog';
@@ -112,7 +115,7 @@ export function buildCloudIntegrationInfo(options: {
           options.resourceMetadataUrl ?? `${origin}/.well-known/oauth-protected-resource/mcp`,
       },
     },
-    tools: options.product === 'opengame' ? externalMediaTools.map(({ name, description }) => ({ name, description })) : options.tools,
+    tools: options.product === 'opengame' ? hostedOpenGameTools.map(({ name, description }) => ({ name, description })) : options.tools,
   };
 }
 

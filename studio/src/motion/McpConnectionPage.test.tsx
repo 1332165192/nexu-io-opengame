@@ -10,6 +10,8 @@ import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { formatMcpAgentPrompt, localizedMcpExample, mcpHeroBeats, mcpShowcaseModules } from './mcpShowcaseData';
 import { mcpGalleryCards } from './mcpGallery';
 import { mcpCapabilities } from './mcpCapabilities';
+import { externalGameTools } from '../../../shared/external-game-mcp';
+import { externalMediaTools } from '../../../shared/external-media-mcp';
 import { buildCloudIntegrationInfo, containerIntegration, gameRemixInstruction, manualConnection, setupPrompt, type IntegrationInfo } from '../../../shared/integration';
 
 // Reporting is covered separately. Its lazy initialization/retries must not
@@ -293,6 +295,7 @@ it('preserves cloud connection, manual download and project-file guidance on the
 describe('hosted OpenGame MCP onboarding', () => {
   const origin = 'https://game.example.test';
   const examples = [
+    ['Build a private game', 'Create a private game where I catch falling stars. Save a playable version and give me its play link and expiry time.'],
     ['Find image models', 'List the image models available in my workspace.'],
     ['Create a game cover', 'Generate a cover image for a cozy farming game and save it to my workspace Assets.'],
   ] as const;
@@ -306,7 +309,7 @@ describe('hosted OpenGame MCP onboarding', () => {
   });
   afterEach(() => setCachedCloudDisklessMode(null));
 
-  it('guides the selected Agent through connection and creation with media-specific help', async () => {
+  it('guides the selected Agent through game and media creation, play link access, and conflict recovery', async () => {
     const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     await mount('en', 'project');
     expect(document.body.textContent).toContain('Connect your Agent');
@@ -314,6 +317,13 @@ describe('hosted OpenGame MCP onboarding', () => {
     const faq = [...document.querySelectorAll('h2, h3, [role="heading"]')]
       .find(title => /frequently asked questions|\bFAQ\b/i.test(title.textContent ?? ''))?.closest('section, [role="region"]');
     expect(faq?.textContent).toContain('What if my Agent cannot connect?');
+    expect(faq?.textContent).toContain('projects:read and projects:write');
+    expect(faq?.textContent).toContain('without signing in until the link expires');
+    expect(faq?.textContent).toContain('Your game stays unpublished');
+    expect(faq?.textContent).toContain('merge your edits with the latest changes');
+    expect([...faq!.querySelectorAll('dt code')].map(node => node.textContent).sort()).toEqual(
+      [...externalGameTools, ...externalMediaTools].map(tool => tool.name).sort(),
+    );
     for (const unrelated of ['Costs & local permissions', 'Prepare a platform version', 'Name project assets', 'openmotion_get_project']) {
       expect(document.body.textContent).not.toContain(unrelated);
     }

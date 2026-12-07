@@ -1838,6 +1838,7 @@ function renderAuthPopupCallbackResponse(options: {
     }
 
     const html = renderOAuthConsentHtml({
+      productName: deps.config.APP_PRODUCT === 'opengame' ? 'OpenGame' : 'OpenMotion',
       clientName: validated.client.clientName,
       redirectUri: validated.redirectUri,
       redirectHostVerified: isVerifiedOAuthRedirectUri(validated.redirectUri, oauthCfg.verifiedHttpsHosts),

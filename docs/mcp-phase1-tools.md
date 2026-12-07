@@ -19,14 +19,32 @@ Both stdio and Streamable HTTP at `/mcp` support the `2026-07-28` stateless prot
 
 Local public connections default to the `opendesign` Kernel v2 profile. Clients can use `opendesign_discover` and `tools/list` to inspect their workspace. `OPENDESIGN_MCP_KERNEL=legacy` selects the local `phase1` compatibility tools described below. The OpenMotion cloud `/mcp` endpoint uses `phase1-cloud` with 22 registered domain names. Its four Design Studio tools return `FEATURE_DEFERRED_P2` in Phase 1. Game tools and the four local capability/asset meta-tools are available through local profiles. Cloud asset imports support upload tickets, public HTTPS URLs and pinned workspace library assets. See [the per-profile registration lists](../shared/mcp-profiles.json).
 
-Hosted OpenGame accepts external clients over Streamable HTTP at `/mcp`. Open the MCP connection page in Studio to configure the client and authorize it with OAuth. The public `/connect/integration` route provides connection metadata. The external OAuth scopes are `mcp:tools`, `assets:read` and `media:generate`. External clients discover two tools via `tools/list`:
+### Hosted OpenGame
+
+Open **MCP · Connect Agent** in Studio to connect an external client to the hosted `/mcp` endpoint using Streamable HTTP. The public `/connect/integration` route provides connection metadata. Authorize the client in your workspace. OAuth uses `mcp:tools` for the connection, `projects:read` and `projects:write` for game access, and `assets:read` and `media:generate` for media. If you connected before game access was available, authorize again to grant the project scopes. Run `tools/list` to see the tools available to your client.
 
 | Tool | Supported actions |
 | --- | --- |
+| `opendesign_project_read` | `list` the games you own in this workspace or `get` one by `projectId` and read its current version |
+| `opendesign_project_write` | `create` a private game with a title and a stable `requestId` |
+| `opendesign_file_read` | `list` game files or `read` a UTF-8 file by relative `path`. Supply `versionId` to pin the read. |
+| `opendesign_file_write` | `write` up to 100 UTF-8 source files together as one version, up to 8 MiB per batch. Supply `expectedVersionId` and a stable `requestId`. |
+| `opendesign_present` | Request a signed play link with `target="artifact"`, `projectId` and the saved `versionId`. |
 | `openmotion_media_use` | `inspect`, `reference`, `models` |
 | `openmotion_assets_use` | `generate`, `jobs`, `status`, `get`, `read`, `cancel`, `retry_save`, `resume` |
 
-Download saved asset versions with the authorized bearer token. Pilot uses a separate, turn-scoped game tool contract on the same endpoint.
+For example, ask your Agent to **create a private game where I catch falling stars, save a playable version, and give me its play link and expiry time**. An Agent can use these calls, substituting the IDs returned by earlier calls for the placeholders. Use a fresh request ID for each new creation or edit and reuse it when retrying that same request.
+
+```text
+opendesign_project_write({"studio":"game","action":"create","title":"Catch the Stars","requestId":"stars-create-1"})
+opendesign_project_read({"studio":"game","action":"get","projectId":"<projectId>"})
+opendesign_file_write({"studio":"game","action":"write","projectId":"<projectId>","expectedVersionId":"<currentVersionId>","requestId":"stars-edit-1","files":[{"path":"index.html","content":"<!doctype html><meta charset=utf-8><title>Catch the Stars</title><style>@keyframes fall{from{top:0}to{top:90vh}}button{position:absolute;left:50%;animation:fall 3s linear infinite;font-size:2rem}</style><p>Catch the stars! Score: <output id=score>0</output></p><button aria-label='Catch star' onclick='score.value=Number(score.value)+1;this.style.left=Math.random()*85+`vw`'>⭐</button>"}]})
+opendesign_present({"studio":"game","target":"artifact","projectId":"<projectId>","versionId":"<savedVersionId>"})
+```
+
+To continue an existing game, use `opendesign_project_read` with `action="list"`, then `get` the selected project. List and read its files at the returned version before editing. If the write reports a conflict, get the current version again, read the affected files at that version, and merge the requested changes with the intervening edits. Submit the merged batch with the new `expectedVersionId` and a fresh `requestId`.
+
+The selected version must contain `index.html`. Present the returned `playUrl` and `expiresAt` to the user. Anyone holding the signed play link can play that saved version without signing in until the link expires. The game stays private and unpublished. Request a fresh link with `opendesign_present` for the same version when needed. Media downloads from Assets require the authorized bearer token. Pilot uses its own turn-scoped game contract on this endpoint.
 
 ## Optional native template presentation
 
@@ -434,7 +452,7 @@ The remix accepts optional `genre`, `style`, `setting` and `orientation` overrid
 
 `openmotion_game_tune` inspects and live-tunes the numeric and boolean feel parameters declared in a game's `tuning.json` without reloading the preview or rewriting source JS. `action="get"` returns the parameter schema, current and saved values and presets, and is read-only. `action="apply_draft"` pushes `patch` values (clamped to each parameter's min/max) over the live bridge, optionally focusing 2–5 parameter ids with `focusIds` and explaining the change in `note`, and renders an inline tuning card in the conversation; supplying a stored `presetId` instead of `patch` applies that preset. `action="propose_presets"` offers 2–3 named feel presets with an optional `presetId` to apply one immediately. `action="commit"` writes `tuning.json` atomically for the applied values, and `action="reset"` restores the saved values. Draft values stay in memory until commit; built-in templates are read-only and must be remixed first. Live values reach the preview through the Studio bridge, so Agents and Studio share one state; actual gameplay feel and human acceptance remain separate.
 
-To edit a saved copy, call `opendesign_studio_action(studio="game", action="customize", projectId, params={subAction:"get"})`. The result includes the copy’s remix manifest, persisted selection and current Shelf revision. Send `params={subAction:"save", customization, shelfRevision}` with the complete selection and the returned `shelfRevision`. A conflicting edit returns HTTP 409. Read the copy again before choosing which changes to keep. A hosted Pilot turn must also be bound to that game and revision. The hosted phase-one dispatcher exposes `openmotion_game_customize` with `id`, `subAction` and the same save fields. On hosted OpenGame, game tools require a Pilot turn token bound to the game.
+To edit a saved copy, call `opendesign_studio_action(studio="game", action="customize", projectId, params={subAction:"get"})`. The result includes the copy’s remix manifest, persisted selection and current Shelf revision. Send `params={subAction:"save", customization, shelfRevision}` with the complete selection and the returned `shelfRevision`. A conflicting edit returns HTTP 409. Read the copy again before choosing which changes to keep. A hosted Pilot turn must also be bound to that game and revision. The hosted phase-one dispatcher exposes `openmotion_game_customize` with `id`, `subAction` and the same save fields. On hosted OpenGame, these customization tools require a Pilot turn token bound to the game. External clients use the [hosted game project tools](#hosted-opengame).
 
 Hosted template copies accept an optional `customization` object on `openmotion_game_create(action="remix")` and the remix HTTP endpoint. Its `skinId`, numeric `params` map and `images` map refer to choices, ranges and artwork slots in the selected publication’s `game.json.remix`. Images may be raster data URLs or a hero choice from that manifest. Supply the same publication, request ID and customization on retry. Play, export and Pilot read the confirmed settings and artwork from the resulting Shelf project.
 
