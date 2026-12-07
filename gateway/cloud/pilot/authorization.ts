@@ -50,10 +50,11 @@ export interface PilotAccess {
   open(): Promise<PilotGrantLease>;
   /**
    * Takes over a grant another process issued for a turn Pilot still runs (OPEND-6259): checks that the signed-in
-   * person still owns it, renews it at once and keeps renewing it here. Throws 401 `AMR_SESSION_REQUIRED` when the
-   * session ended or belongs to someone else, and 503 when the session cannot be checked now.
+   * person still owns it, renews it at once and keeps renewing it here. `grantSessionKey` is the session the grant
+   * was kept for. Throws 401 `AMR_SESSION_REQUIRED` when the session ended or belongs to someone else, and 503 when
+   * the session cannot be checked now, including another active session whose AMR identity is not cached.
    */
-  adopt(grant: AmrPilotGrant): Promise<PilotGrantLease>;
+  adopt(grant: AmrPilotGrant, grantSessionKey: string): Promise<PilotGrantLease>;
   /** Revokes a grant no turn will use again. */
   discard(grant: AmrPilotGrant): Promise<void>;
 }
@@ -64,10 +65,11 @@ const defaultTimers: PilotAuthorizationTimers = {
 };
 
 function sameIdentity(
-  actual: AmrPilotIdentity | null,
+  actual: AmrPilotIdentity | 'unknown' | null,
   expected: Pick<AmrPilotIdentity, 'actor' | 'workspace'>,
 ): boolean {
-  return actual !== null && actual.actor === expected.actor && actual.workspace === expected.workspace;
+  return typeof actual === 'object' && actual !== null
+    && actual.actor === expected.actor && actual.workspace === expected.workspace;
 }
 
 export function createPilotAuthorization(
@@ -85,8 +87,9 @@ export function createPilotAuthorization(
   const now = options.now ?? (() => Date.now());
   const timers = options.timers ?? defaultTimers;
 
+  const sessionUnavailable = () => new CloudTurnError(503, 'PILOT_AUTH_UNAVAILABLE', 'Unable to verify your cloud session.');
   const readIdentity = (session: AmrPilotSession) => session.readIdentity().catch(() => {
-    throw new CloudTurnError(503, 'PILOT_AUTH_UNAVAILABLE', 'Unable to verify your cloud session.');
+    throw sessionUnavailable();
   });
   const requireAddresses = () => {
     const addresses = pilotAddresses(env);
@@ -99,7 +102,8 @@ export function createPilotAuthorization(
   async function open(session: AmrPilotSession | undefined): Promise<PilotGrantLease> {
     if (!session) throw sessionRequired();
     const identity = await readIdentity(session);
-    if (!identity) throw sessionRequired();
+    // A new grant needs the AMR identity; without it the person signs in again.
+    if (!identity || identity === 'unknown') throw sessionRequired();
     const addresses = requireAddresses();
     const grant = await auth.issuePilotGrant(identity).catch(error => {
       if (error instanceof AmrPilotAuthError && error.status === 403) {
@@ -119,8 +123,20 @@ export function createPilotAuthorization(
     }
   }
 
-  async function adopt(session: AmrPilotSession | undefined, grant: AmrPilotGrant): Promise<PilotGrantLease> {
-    if (!session || !sameIdentity(await readIdentity(session), grant)) throw sessionRequired();
+  async function adopt(
+    session: AmrPilotSession | undefined,
+    grant: AmrPilotGrant,
+    grantSessionKey: string,
+  ): Promise<PilotGrantLease> {
+    if (!session) throw sessionRequired();
+    const identity = await readIdentity(session);
+    if (identity === 'unknown') {
+      // Still signed in, but the AMR identity is not cached: the session the grant was kept for still owns it, since a
+      // session's identity is fixed at sign-in. Another session cannot be matched now and is retried later.
+      if (session.key !== grantSessionKey) throw sessionUnavailable();
+    } else if (!sameIdentity(identity, grant)) {
+      throw sessionRequired();
+    }
     const { lease, startRenewal } = track(session, grant, requireAddresses());
     // The process that renewed the grant has gone away: renew now, then on the usual schedule.
     startRenewal(true);
@@ -216,7 +232,7 @@ export function createPilotAuthorization(
 
     const renewOnce = async () => {
       if (renewalStopped || revocation) return;
-      let current: AmrPilotIdentity | null;
+      let current: AmrPilotIdentity | 'unknown' | null;
       try {
         current = await session.readIdentity();
       } catch {
@@ -225,7 +241,9 @@ export function createPilotAuthorization(
         return;
       }
       if (renewalStopped || revocation) return;
-      if (!sameIdentity(current, grant)) {
+      // Only a sign-out or another identity ends the grant. The session that holds it was checked when it got the
+      // grant, so one still signed in whose identity is not cached keeps renewing it.
+      if (current !== 'unknown' && !sameIdentity(current, grant)) {
         void revoke();
         return;
       }
@@ -280,7 +298,7 @@ export function createPilotAuthorization(
       return {
         sessionKey: session?.key,
         open: () => open(session),
-        adopt: grant => adopt(session, grant),
+        adopt: (grant, grantSessionKey) => adopt(session, grant, grantSessionKey),
         discard: grant => auth.revokePilotGrant(grant)
           .catch(() => console.warn('[pilot-auth] Could not revoke a Pilot grant')),
       };

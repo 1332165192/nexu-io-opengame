@@ -498,7 +498,9 @@ let cloudBridge: Promise<CloudBridge> | undefined;
 
 /**
  * The AMR identity of a signed-in browser session, by the hash of its session token. Null once the person signed
- * out or the session expired. Built per request, and by the cloud bridge for turns it picks up (OPEND-6259).
+ * out or the session expired; `unknown` when the session is active but the auth cache lost its AMR identity, so a
+ * cache flush is not taken for a sign-out. Built per request, and by the cloud bridge for turns it picks up
+ * (OPEND-6259).
  */
 export function amrPilotSession(
   sessionKey: string,
@@ -509,8 +511,8 @@ export function amrPilotSession(
     key: sessionKey,
     async readIdentity() {
       const raw = await authCache.get(amrPilotSessionCacheKey(sessionKey));
-      if (!raw || !await authStore.findActiveSessionByTokenHash(sessionKey)) return null;
-      return amrPilotIdentitySchema.parse(JSON.parse(raw));
+      if (!await authStore.findActiveSessionByTokenHash(sessionKey)) return null;
+      return raw ? amrPilotIdentitySchema.parse(JSON.parse(raw)) : 'unknown';
     },
   };
 }

@@ -13,6 +13,8 @@ import {
 } from '../../gateway/cloud/pilot/authorization.ts';
 import { AmrPilotAuthClient, AmrPilotAuthError, amrPilotAuthFromConfig, type AmrPilotIdentity } from '../../src/auth/amr-pilot-auth.ts';
 import { parseConfig } from '../../src/infra/config.ts';
+import { amrPilotSessionCacheKey } from '../../src/auth/session.ts';
+import { amrPilotSession } from '../../src/entrypoints/api.ts';
 
 const baseUrl = 'https://amr.example.test';
 const serviceToken = 'dummy-service-token-'.repeat(2);
@@ -617,7 +619,7 @@ test('A released Pilot grant stays valid, and another process adopts it: renewed
     // The process that picks the turn up adopts the same grant.
     const picking = createPilotAuthorization(auth, { PILOT_URLS: pilot.url }, { now: scheduler.now, timers: scheduler.timers });
     await scheduler.advanceBy(120_000);
-    const adopted = await picking.access(session).adopt(first.grant);
+    const adopted = await picking.access(session).adopt(first.grant, session.key);
     await scheduler.flushMicrotasks();
     assert.equal(issued, 1, 'no second grant is issued');
     assert.deepEqual(renewTimes, [scheduler.now()], 'the adopted grant is renewed at once');
@@ -635,16 +637,35 @@ test('A released Pilot grant stays valid, and another process adopts it: renewed
     // A session that ended or now belongs to someone else cannot adopt the grant.
     for (const readIdentity of [async () => null, async () => ({ ...identity, actor: 'someone-else' })]) {
       await assert.rejects(
-        picking.access({ key: 'session-other', readIdentity }).adopt(first.grant),
+        picking.access({ key: 'session-other', readIdentity }).adopt(first.grant, session.key),
         (error: Error & { status?: number; code?: string }) => error.status === 401 && error.code === 'AMR_SESSION_REQUIRED',
       );
     }
-    await assert.rejects(picking.access(undefined).adopt(first.grant), (error: Error & { status?: number }) => error.status === 401);
+    await assert.rejects(picking.access(undefined).adopt(first.grant, session.key), (error: Error & { status?: number }) => error.status === 401);
     await assert.rejects(
-      picking.access({ key: 'session-down', readIdentity: async () => { throw new Error('redis down'); } }).adopt(first.grant),
+      picking.access({ key: 'session-down', readIdentity: async () => { throw new Error('redis down'); } }).adopt(first.grant, session.key),
       (error: Error & { status?: number }) => error.status === 503,
     );
+    // Another session still signed in but without a cached AMR identity cannot be matched now: retried, not revoked.
+    await assert.rejects(
+      picking.access({ key: 'session-other', readIdentity: async () => 'unknown' as const }).adopt(first.grant, session.key),
+      (error: Error & { status?: number; code?: string }) => error.status === 503 && error.code === 'PILOT_AUTH_UNAVAILABLE',
+    );
     assert.equal(renewTimes.length, 2, 'a refused adoption renews nothing');
+
+    // The session the grant was kept for still owns it after the auth cache lost its AMR identity.
+    const cacheLost = createPilotAuthorization(auth, { PILOT_URLS: pilot.url }, { now: scheduler.now, timers: scheduler.timers });
+    const kept = await cacheLost.access({ key: session.key, readIdentity: async () => 'unknown' as const }).adopt(first.grant, session.key);
+    await scheduler.flushMicrotasks();
+    assert.equal(renewTimes.length, 3, 'the grant is renewed at once');
+    kept.release();
+    assert.equal(revoked, 1);
+    // A new grant still needs the identity, so a new turn asks the person to sign in again.
+    await assert.rejects(
+      cacheLost.access({ key: session.key, readIdentity: async () => 'unknown' as const }).open(),
+      (error: Error & { status?: number; code?: string }) => error.status === 401 && error.code === 'AMR_SESSION_REQUIRED',
+    );
+    assert.equal(issued, 1);
 
     await picking.access(session).discard(first.grant);
     assert.equal(revoked, 2);
@@ -714,6 +735,7 @@ test('Pilot grant renewal revokes and stops without renewing when the session di
     // Transient error from readIdentity() triggers retry rather than revoking.
     const scheduler = new FakeScheduler();
     let failIdentityReads = 0;
+    let identityCached = true;
     let renewCalls = 0;
     let revokeCalls = 0;
     const auth = new AmrPilotAuthClient({
@@ -756,7 +778,7 @@ test('Pilot grant renewal revokes and stops without renewing when the session di
           failIdentityReads -= 1;
           throw new Error('temporary session store outage');
         }
-        return identity;
+        return identityCached ? identity : 'unknown';
       },
     }).open();
 
@@ -768,6 +790,12 @@ test('Pilot grant renewal revokes and stops without renewing when the session di
 
     await scheduler.advanceBy(PILOT_GRANT_RETRY_INTERVAL_MS);
     assert.equal(renewCalls, 1);
+    assert.equal(revokeCalls, 0);
+
+    // A session still signed in whose AMR identity left the auth cache keeps renewing its grant (OPEND-6259).
+    identityCached = false;
+    await scheduler.advanceBy(300_000);
+    assert.equal(renewCalls, 2);
     assert.equal(revokeCalls, 0);
 
     await lease.revoke();
@@ -1131,4 +1159,20 @@ test('Pilot grant lease renews using default global timers under node:test mock 
   } finally {
     await pilot.close();
   }
+});
+
+test('a signed-in session reads its AMR identity, ends only with the session, and reports a lost cache entry as unknown', async () => {
+  const cache = new Map<string, string>([[amrPilotSessionCacheKey('hash-1'), JSON.stringify(identity)]]);
+  let active = true;
+  const session = amrPilotSession('hash-1', { get: async key => cache.get(key) ?? null }, {
+    findActiveSessionByTokenHash: async () => (active ? {} as never : null),
+  });
+  assert.deepEqual(await session.readIdentity(), identity);
+  // A flushed or evicted auth cache is not a sign-out (OPEND-6259).
+  cache.clear();
+  assert.equal(await session.readIdentity(), 'unknown');
+  active = false;
+  assert.equal(await session.readIdentity(), null);
+  cache.set(amrPilotSessionCacheKey('hash-1'), JSON.stringify(identity));
+  assert.equal(await session.readIdentity(), null, 'an ended session has no identity even while the cache still holds one');
 });

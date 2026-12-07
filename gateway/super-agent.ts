@@ -5719,7 +5719,7 @@ export class SuperAgentConversations {
         // Without a signed-in session here the grant is left for a request or scan that has one.
         if (!access?.sessionKey) return;
         try {
-          pilotGrant = this.endsWithPilotGrantFile(id, await access.adopt(stored.grant));
+          pilotGrant = this.endsWithPilotGrantFile(id, await access.adopt(stored.grant, stored.sessionKey));
         } catch (error) {
           if (!(error instanceof CloudTurnError && error.status === 401)) throw error;
           // The person signed out or the session changed hands: the grant ends and the turn is shown stopped.

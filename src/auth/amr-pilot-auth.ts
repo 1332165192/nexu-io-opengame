@@ -5,9 +5,14 @@ import type { AppConfig } from '../infra/config.ts';
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 export const amrPilotIdentitySchema = z.object({ actor: id, workspace: id });
 export type AmrPilotIdentity = z.infer<typeof amrPilotIdentitySchema>;
+/**
+ * A signed-in browser session whose AMR identity is checked before its Pilot grants are issued, renewed or taken
+ * over. `readIdentity()` gives null only once the session ended (signed out or expired), and `unknown` while the
+ * session is active but its AMR identity is missing from the auth cache, which is not a sign-out (OPEND-6259).
+ */
 export interface AmrPilotSession {
   key: string;
-  readIdentity(): Promise<AmrPilotIdentity | null>;
+  readIdentity(): Promise<AmrPilotIdentity | 'unknown' | null>;
 }
 
 const resolvedIdentity = amrPilotIdentitySchema.extend({ status: z.string() });
