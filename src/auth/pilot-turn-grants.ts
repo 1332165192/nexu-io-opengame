@@ -9,7 +9,7 @@
  * grant as well; the access token verifier checks both the grant and the turn.
  */
 import { CloudError } from '../contracts/errors.ts';
-import type { AppConfig } from '../infra/config.ts';
+import { DEFAULT_PILOT_TURN_TIMEOUT_MINUTES, type AppConfig } from '../infra/config.ts';
 import { REFRESH_REUSE_GRACE_SEC } from './oauth21.ts';
 import {
   DEFAULT_PILOT_TURN_TOKEN_TTL_SEC,
@@ -23,10 +23,12 @@ import { resolvePreviewTokenSecret } from './preview-token.ts';
 import { randomBase64Url, sha256Hex, timingSafeStringEqual, type AuthStore, type PilotTurnGrantRecord } from './store.ts';
 
 /**
- * How long a turn's tokens can be refreshed. A turn runs at most 30 minutes (`SUPER_AGENT_TURN_TIMEOUT_MS`),
- * also when it is picked up after a restart; the turn check normally ends the grant much earlier.
+ * How long a turn's tokens can be refreshed: the turn limit (`PILOT_TURN_TIMEOUT_MINUTES`, which also holds for a turn
+ * picked up after a restart) plus 30 minutes. The turn check normally ends the grant much earlier.
  */
-export const PILOT_TURN_GRANT_TTL_SEC = 60 * 60;
+export function pilotTurnGrantTtlSec(turnLimitMinutes: number): number {
+  return (turnLimitMinutes + 30) * 60;
+}
 
 /** What the cloud bridge uses to give each Pilot turn its tokens and to end them with the turn. */
 export interface PilotTurnTokenIssuer {
@@ -61,6 +63,7 @@ export async function issuePilotTurnTokens(
   store: AuthStore,
   secret: string,
   claims: PilotTurnClaims,
+  grantTtlSec = pilotTurnGrantTtlSec(DEFAULT_PILOT_TURN_TIMEOUT_MINUTES),
   nowMs = Date.now(),
 ): Promise<PilotTurnTokens> {
   const turn = turnClaims(claims);
@@ -68,7 +71,7 @@ export async function issuePilotTurnTokens(
   const generation = await store.issuePilotTurnGrant({
     ...turn,
     refreshNonceHash: sha256Hex(nonce),
-    expiresAt: new Date(nowMs + PILOT_TURN_GRANT_TTL_SEC * 1000),
+    expiresAt: new Date(nowMs + grantTtlSec * 1000),
   });
   if (generation === null) throw new Error('The Pilot turn grant was revoked');
   return mintTokens(turn, generation, nonce, secret);
@@ -146,7 +149,7 @@ export function authenticatePilotOAuthClient(
 /** The issuer for the cloud bridge, signing with the preview-token secret; none without one. */
 export function createPilotTurnTokenIssuer(
   store: AuthStore,
-  config: Pick<AppConfig, 'SESSION_SECRET' | 'DEV_PAT' | 'AUTH_MODE'>,
+  config: Pick<AppConfig, 'SESSION_SECRET' | 'DEV_PAT' | 'AUTH_MODE' | 'PILOT_TURN_TIMEOUT_MINUTES'>,
 ): PilotTurnTokenIssuer | undefined {
   let secret: string;
   try {
@@ -155,7 +158,7 @@ export function createPilotTurnTokenIssuer(
     return undefined;
   }
   return {
-    issue: claims => issuePilotTurnTokens(store, secret, claims),
+    issue: claims => issuePilotTurnTokens(store, secret, claims, pilotTurnGrantTtlSec(config.PILOT_TURN_TIMEOUT_MINUTES)),
     async revoke(turnId) {
       await store.revokePilotTurnGrant(turnId);
     },

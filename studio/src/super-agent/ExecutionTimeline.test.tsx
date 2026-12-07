@@ -2685,6 +2685,23 @@ describe('failed turn recovery cards', () => {
     expect(onContinue).toHaveBeenCalledTimes(1);
   });
 
+  it('names the limit that stopped the turn when the server configures its own', async () => {
+    await render(
+      <ExecutionTimeline
+        chat={{ ...failedChat('TIMEOUT', 'Agent session timed out. Existing projects and assets remain saved.', true), turnLimitMs: 60 * 60_000 }}
+        busy={false}
+        sending={false}
+        engineLabel="Codex"
+        onOpenArtifactId={vi.fn()}
+        onPreviewAttachment={vi.fn()}
+        onCopyText={vi.fn()}
+        onApprove={vi.fn()}
+        onContinue={vi.fn()}
+      />,
+    );
+    expect(container!.querySelector('[data-recovery="timeout"]')!.textContent).toContain('This turn reached the 60-minute limit');
+  });
+
   it('keeps idle or request timeouts on the generic paused card', async () => {
     await render(
       <ExecutionTimeline

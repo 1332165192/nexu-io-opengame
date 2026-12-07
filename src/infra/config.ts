@@ -43,6 +43,9 @@ const renderCaptureWorkersEnv = z.preprocess((value) => {
   return value;
 }, z.union([z.literal('auto'), z.number().int().min(1).max(8)]));
 
+/** Default hard limit of one Pilot turn in minutes (OPEND-6261). */
+export const DEFAULT_PILOT_TURN_TIMEOUT_MINUTES = 60;
+
 const rawConfigSchema = z.object({
   // Core service
   APP_PRODUCT: z.enum(['openmotion', 'opengame']),
@@ -123,6 +126,8 @@ const rawConfigSchema = z.object({
   // Pilot's confidential OAuth client: it refreshes each turn's OpenGame MCP tokens at `POST /oauth/token` (OPEND-6188).
   PILOT_OAUTH_CLIENT_ID: optionalNonEmptyString.pipe(z.string().max(128).optional()),
   PILOT_OAUTH_CLIENT_SECRET: optionalNonEmptyString.pipe(z.string().min(32).optional()),
+  // Hard limit of one Pilot turn in minutes; the turn is stopped (keeping saved files) when it elapses (OPEND-6261).
+  PILOT_TURN_TIMEOUT_MINUTES: z.coerce.number().int().min(1).max(24 * 60).default(DEFAULT_PILOT_TURN_TIMEOUT_MINUTES),
   OPENDESIGN_API_URL: z.string().url().default('https://amr-api.open-design.ai'),
   OPENDESIGN_LINK_URL: z.string().url().default('https://amr-link.open-design.ai'),
   // OpenDesign web console that account/plan links open; non-production environments point at their own console.
