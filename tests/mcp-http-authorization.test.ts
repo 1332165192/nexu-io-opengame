@@ -83,8 +83,8 @@ test('MCP token scopes default to read in new and previously stored records', ()
 }, false));
 
 test('MCP token management in auth-required mode accepts only the editor credential', () => fixture(async store => {
-  const previous = process.env.MOTION_MCP_REQUIRE_AUTH;
-  process.env.MOTION_MCP_REQUIRE_AUTH = '1';
+  const previous = process.env.APP_MCP_REQUIRE_AUTH;
+  process.env.APP_MCP_REQUIRE_AUTH = '1';
   const editorToken = 'local-editor-fixture';
   const gateway = mcpHttpFor(store);
   const server = createServer((req, res) => { void handler(req, res, store, { editorToken }); });
@@ -99,8 +99,8 @@ test('MCP token management in auth-required mode accepts only the editor credent
     assert.equal(response.status, 200);
     assert.equal((await response.json()).tokens[0].scope, 'admin');
   } finally {
-    if (previous === undefined) delete process.env.MOTION_MCP_REQUIRE_AUTH;
-    else process.env.MOTION_MCP_REQUIRE_AUTH = previous;
+    if (previous === undefined) delete process.env.APP_MCP_REQUIRE_AUTH;
+    else process.env.APP_MCP_REQUIRE_AUTH = previous;
     await gateway.close();
     await new Promise<void>(resolve => server.close(() => resolve()));
   }

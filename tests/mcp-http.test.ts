@@ -348,7 +348,11 @@ for (const legacy of [false, true]) test(`strict MCP 2026-07-28 HTTP clients dis
     let gameId: string;
     if (legacy) {
       assert.ok(plain.some((tool: { name: string }) => tool.name === 'openmotion_game_get'));
-      const create = plain.find((tool: { name: string }) => tool.name === 'openmotion_game_create');
+      assert.ok(!plain.some((tool: { name: string }) => tool.name === 'openmotion_game_create'));
+      const { token: writeToken } = await mcpHttpFor(store).tokenStore.create('Game author', 'write', url);
+      const writeTools = (await (await request('tools/list', {}, {}, writeToken)).json()).result.tools;
+      const create = writeTools.find((tool: { name: string }) => tool.name === 'openmotion_game_create');
+      assert.ok(create);
       assert.equal(create.inputSchema.type, 'object');
       assert.equal(create.annotations.readOnlyHint, false);
       const remix = { action: 'remix', templateId: 'demo', templatePublicationId: '00000000-0000-4000-8000-000000000001', requestId: 'retry-1' };
@@ -363,7 +367,6 @@ for (const legacy of [false, true]) test(`strict MCP 2026-07-28 HTTP clients dis
       assert.ok(!plain.some((tool: { name: string }) => tool.name === 'openmotion_show_template_recommendations'));
       const workflow = await request('resources/read', { uri: 'openmotion://workflow/game/start' });
       assert.ok((await workflow.json()).result.contents[0].text.includes('openmotion_game'));
-      const { token: writeToken } = await mcpHttpFor(store).tokenStore.create('Game author', 'write', url);
       const createGame = async (args: Record<string, unknown>) => {
         const response = await request('tools/call', { name: create.name, arguments: args }, {}, writeToken);
         assert.equal(response.status, 200);

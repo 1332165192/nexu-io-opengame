@@ -199,7 +199,7 @@ export const cloudDesignTools = designTools.filter(tool => tool.name !== 'openmo
   const { deployMode, refresh, workspaceId, ...properties } = tool.inputSchema.properties;
   return {
     ...tool,
-    annotations: destructive,
+    annotations: { ...tool.annotations, openWorldHint: false },
     description: 'Create, inspect, organize, preview, open in a local app, export (zip, open-design round-trip zip, standalone html, pdf, png, pptx) and import (Open Design / Claude Design / OpenMotion ZIP or folder) HTML Design Studio projects. Call action=open after editing so the user gets the live previewUrl and Studio editorUrl. Export with outputPath writes the artifact to disk; delete requires the project to be in Trash first.',
     inputSchema: {
       ...tool.inputSchema,
