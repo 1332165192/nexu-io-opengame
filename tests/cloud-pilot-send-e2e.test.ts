@@ -16,6 +16,13 @@ import { SuperAgentConversations } from '../gateway/super-agent.ts';
 import { PILOT_RUNTIME_ID } from '../shared/agent-runtimes.ts';
 import { fixture } from './fixtures.ts';
 
+/** A Pilot authorization that hands every turn the same client and a grant that needs no AMR. */
+const testPilotAccess = (client: unknown) => {
+  const grant = { id: 'grant-test', token: `amr-grant-${'t'.repeat(43)}`, actor: 'actor', workspace: 'workspace', expires: '9999-01-01T00:00:00Z' };
+  const lease = () => ({ client: client as any, grant, revoke: async () => {}, release: () => {} });
+  return { sessionKey: 'session-test', open: async () => lease(), adopt: async () => lease(), discard: async () => {} };
+};
+
 type Received = { sessionId: string; requestId: string; text: string; recordOnDisk: any };
 type Created = { requestId: string; modelProvider: string; modelId: string; instructions: string; project?: { shelfProjectId: string } };
 
@@ -179,7 +186,7 @@ test('a Pilot turn on a migrated conversation ignores changes in its former loca
     const client = createPilotClient()!;
     const runtime = {
       origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('not used'); },
-      pilotAccess: { open: async () => ({ client, revoke: async () => {} }) },
+      pilotAccess: testPilotAccess(client),
     };
     await service.start(chat.id, { requestId: 'req-migrated', text: 'Summarize the task' }, runtime);
     const finished = await service.waitForChat(chat.id);
@@ -221,7 +228,7 @@ test('a Shelf-backed turn sends input only after Pilot confirms the owned projec
     const client = createPilotClient()!;
     const runtime = {
       origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('not used'); },
-      pilotAccess: { open: async () => ({ client, revoke: async () => {} }) },
+      pilotAccess: testPilotAccess(client),
     };
     const chat = await service.create({ engine: 'codex', permissionMode: 'on-request' });
     const turn = async (requestId: string, conversations = service, chatId = chat.id) => {

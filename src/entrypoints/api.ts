@@ -467,6 +467,7 @@ interface CloudBridgeModule {
     publicOrigin: string;
     amrPilotAuth?: AmrPilotAuthClient;
     pilotTurnTokens?: PilotTurnTokenIssuer;
+    pilotSession?: (sessionKey: string) => AmrPilotSession;
     pilotTurnLimitMs?: number;
     library?: {
       index(workspaceId: string, input: CloudLibraryIndexInput): Promise<unknown>;
@@ -494,6 +495,27 @@ const CLOUD_BRIDGE_ROUTES = [
 ] as const;
 
 let cloudBridge: Promise<CloudBridge> | undefined;
+
+/**
+ * The AMR identity of a signed-in browser session, by the hash of its session token. Null once the person signed
+ * out or the session expired; `unknown` when the session is active but the auth cache lost its AMR identity, so a
+ * cache flush is not taken for a sign-out. Built per request, and by the cloud bridge for turns it picks up
+ * (OPEND-6259).
+ */
+export function amrPilotSession(
+  sessionKey: string,
+  authCache: Pick<AuthKeyValueCache, 'get'>,
+  authStore: Pick<AuthStore, 'findActiveSessionByTokenHash'>,
+): AmrPilotSession {
+  return {
+    key: sessionKey,
+    async readIdentity() {
+      const raw = await authCache.get(amrPilotSessionCacheKey(sessionKey));
+      if (!await authStore.findActiveSessionByTokenHash(sessionKey)) return null;
+      return raw ? amrPilotIdentitySchema.parse(JSON.parse(raw)) : 'unknown';
+    },
+  };
+}
 /**
  * The asset library of the running api app. The bridge is a process singleton loaded on first use, so the app
  * binds its library here when it is created and the bridge reaches it through this indirection.
@@ -508,12 +530,13 @@ export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): b
 /**
  * Loads `gateway/cloud-bridge.ts` once. The module URL is computed so `tsc -p tsconfig.cloud.json`
  * does not follow it into `server.ts`, which is outside the strict cloud type check. With the auth store,
- * Pilot turns get OpenGame MCP tokens (OPEND-6188); the first call decides.
+ * Pilot turns get OpenGame MCP tokens (OPEND-6188); with the auth cache too, cloud turns left by a restart are
+ * picked up without waiting for a request (OPEND-6259). The first call decides.
  */
 export function loadCloudBridge(config: Pick<AppConfig,
   | 'APP_DATA_DIR' | 'APP_PUBLIC_ORIGIN' | 'AMR_API_INTERNAL_URL' | 'OPENDESIGN_API_URL' | 'OPENGAME_INTERNAL_API_TOKEN'
   | 'SESSION_SECRET' | 'DEV_PAT' | 'AUTH_MODE' | 'PILOT_TURN_TIMEOUT_MINUTES'
->, authStore?: AuthStore): Promise<CloudBridge> {
+>, authStore?: AuthStore, authCache?: Pick<AuthKeyValueCache, 'get'>): Promise<CloudBridge> {
   cloudBridge ??= (async () => {
     const moduleUrl = new URL('../../gateway/cloud-bridge.ts', import.meta.url).href;
     const bridgeModule = (await import(moduleUrl)) as CloudBridgeModule;
@@ -523,6 +546,9 @@ export function loadCloudBridge(config: Pick<AppConfig,
       publicOrigin: config.APP_PUBLIC_ORIGIN,
       amrPilotAuth: amrPilotAuthFromConfig(config),
       ...(pilotTurnTokens ? { pilotTurnTokens } : {}),
+      ...(config.OPENGAME_INTERNAL_API_TOKEN && authStore && authCache
+        ? { pilotSession: (sessionKey: string) => amrPilotSession(sessionKey, authCache, authStore) }
+        : {}),
       pilotTurnLimitMs: config.PILOT_TURN_TIMEOUT_MINUTES * 60_000,
       library: {
         index: async (workspaceId, input) => cloudLibraryIndexer?.indexShelfFiles({ workspaceId, ...input }),
@@ -3567,14 +3593,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     const auth = getAuthContext(c);
     const bridge = await loadCloudBridge(config, authStore);
     const sessionKey = auth.authMethod === 'session_cookie' ? c.get('sessionTokenHash') : undefined;
-    const session: AmrPilotSession | undefined = config.OPENGAME_INTERNAL_API_TOKEN && sessionKey ? {
-      key: sessionKey,
-      async readIdentity() {
-        const raw = await authCache.get(amrPilotSessionCacheKey(sessionKey));
-        if (!raw || !await authStore.findActiveSessionByTokenHash(sessionKey)) return null;
-        return amrPilotIdentitySchema.parse(JSON.parse(raw));
-      },
-    } : undefined;
+    const session = config.OPENGAME_INTERNAL_API_TOKEN && sessionKey ? amrPilotSession(sessionKey, authCache, authStore) : undefined;
     await bridge.handleRequest(bindings.incoming, bindings.outgoing, { workspaceId: auth.workspaceId, userId: auth.userId }, session);
     return RESPONSE_ALREADY_SENT;
   };
@@ -4080,7 +4099,7 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
 
   // Load the cloud bridge before serving so a wrong deployment mode or data disk stops startup.
   if (isCloudBridgeEnabled(config)) {
-    await loadCloudBridge(config, authStore);
+    await loadCloudBridge(config, authStore, authCache);
     logger.info('Cloud bridge enabled', { dataDir: config.APP_DATA_DIR });
   }
 

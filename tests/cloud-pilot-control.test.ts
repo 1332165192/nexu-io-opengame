@@ -6,9 +6,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { SettledEvent, StreamUpdate } from '@powerformer-internal/pilot-sdk';
 import type { PilotAccess } from '../gateway/cloud/pilot/authorization.ts';
+import { CloudTurnError } from '../gateway/cloud/pilot/models.ts';
+import type { AmrPilotGrant } from '../src/auth/amr-pilot-auth.ts';
 import {
   PILOT_MESSAGES,
   pilotFailureMessage,
@@ -197,9 +199,9 @@ const sendId = pilotInputRequestId('chat-1', 'req-2');
 const earlierRecord = (): SuperAgentPilotInput => ({ requestId: 'og-turn:chat-1:req-1', sessionId: 's-1', startedAt: 1 });
 const settle = async () => { for (let i = 0; i < 5; i += 1) await delay(5); };
 /** Waits for something the service does in the background. */
-const until = async (done: () => boolean, what: string) => {
-  for (let i = 0; i < 400 && !done(); i += 1) await delay(5);
-  assert.ok(done(), `timed out waiting until ${what}`);
+const until = async (done: () => boolean | Promise<boolean>, what: string) => {
+  for (let i = 0; i < 400 && !await done(); i += 1) await delay(5);
+  assert.ok(await done(), `timed out waiting until ${what}`);
 };
 
 test('pilot failure messages follow Pilot\'s reason', () => {
@@ -410,22 +412,55 @@ test('picking a turn up: no answer from Pilot concludes nothing; an input Pilot 
   assert.deepEqual(await resumePilotTurn({ chat: stopped.chat }, stopped.deps), { state: 'cancelled' });
 });
 
+/** What the fake Pilot authorization was asked to do. */
+type PilotGrants = { opened: number; revoked: number; released: number; adopted: string[]; discarded: string[]; signedOut: boolean };
+
+const testGrant = (id: string): AmrPilotGrant => ({
+  id,
+  token: `amr-grant-${id.padEnd(43, 'x')}`,
+  actor: 'actor-1',
+  workspace: 'workspace-1',
+  expires: '9999-01-01T00:00:00Z',
+});
+
+/** The conversation's Pilot grant file (OPEND-6259). */
+const grantFile = (store: any, chatId: string) => path.join(store.directory, 'super-agent', 'pilot-grants', `${chatId}.json`);
+const readGrantFile = async (store: any, chatId: string) => {
+  try {
+    return JSON.parse(await readFile(grantFile(store, chatId), 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
 /** The conversation service in cloud mode, with every request carrying a credential for the fake Pilot. */
 async function cloudService(store: any, pilot: FakePilot, run: (ctx: {
   service: () => SuperAgentConversations;
   restart: () => Promise<void>;
   runtime: any;
-  grants: { opened: number; revoked: number };
+  grants: PilotGrants;
 }) => Promise<void>) {
   const saved = { ...process.env };
   process.env.APP_DEPLOYMENT_MODE = 'cloud';
-  const grants = { opened: 0, revoked: 0 };
+  const grants: PilotGrants = { opened: 0, revoked: 0, released: 0, adopted: [], discarded: [], signedOut: false };
+  const lease = (grant: AmrPilotGrant) => ({
+    client: pilot as any,
+    grant,
+    revoke: async () => { grants.revoked += 1; },
+    release: () => { grants.released += 1; },
+  });
   const pilotAccess: PilotAccess = {
     sessionKey: 'session-1',
     open: async () => {
       grants.opened += 1;
-      return { client: pilot as any, revoke: async () => { grants.revoked += 1; } };
+      return lease(testGrant(`grant-${grants.opened}`));
     },
+    adopt: async grant => {
+      if (grants.signedOut) throw new CloudTurnError(401, 'AMR_SESSION_REQUIRED', 'Sign in again to use cloud models.');
+      grants.adopted.push(grant.id);
+      return lease(grant);
+    },
+    discard: async grant => { grants.discarded.push(grant.id); },
   };
   const runtime = { origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('not used'); }, pilotAccess };
   let current = new SuperAgentConversations(store, { pilotStopConfirmMs: 60 });
@@ -455,6 +490,11 @@ test('cloud turn: Stop cancels the input on Pilot and the conversation can send 
     await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the first input');
     const first = pilotInputRequestId(chat.id, 'req-1');
     assert.equal(pilot.inputs.get(first)?.state, 'processing');
+    const kept = await readGrantFile(store, chat.id);
+    assert.equal(kept?.requestId, first, 'the grant is kept on disk for the input it was issued for');
+    assert.equal(kept?.sessionKey, 'session-1');
+    assert.equal(kept?.grant.id, 'grant-1');
+    assert.ok(!(await readFile(await service().file(chat.id), 'utf8')).includes('amr-grant-'), 'the conversation file never holds the token');
 
     const stopped = await service().stop(chat.id);
     assert.equal(stopped.state, 'cancelled');
@@ -462,6 +502,7 @@ test('cloud turn: Stop cancels the input on Pilot and the conversation can send 
     assert.equal(pilot.inputs.get(first)?.state, 'cancelled', 'Pilot stopped running the input');
     assert.equal(stopped.remote?.activeInput, undefined);
     assert.equal(grants.revoked, grants.opened, 'the credential is given back after Pilot answered');
+    await until(async () => await readGrantFile(store, chat.id) === null, 'the ended turn\'s grant file is removed');
 
     await service().start(chat.id, { requestId: 'req-2', text: 'Add a boss wave' }, runtime);
     await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-2')), 'Pilot holds the second input');
@@ -553,7 +594,7 @@ test('cloud turn: when Pilot does not answer Stop in time, the turn ends here an
 
 test('cloud turn: a restart leaves the turn running and the next request picks it up to its end', () => fixture(async store => {
   const pilot = new FakePilot();
-  await cloudService(store, pilot, async ({ service, restart, runtime }) => {
+  await cloudService(store, pilot, async ({ service, restart, runtime, grants }) => {
     const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
     await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
     await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the first input');
@@ -565,6 +606,9 @@ test('cloud turn: a restart leaves the turn running and the next request picks i
     const first = pilotInputRequestId(chat.id, 'req-1');
     assert.equal(pilot.inputs.get(first)?.state, 'processing', 'the restart did not cancel the input');
     assert.equal(pilot.cancels, 0);
+    assert.deepEqual({ revoked: grants.revoked, released: grants.released }, { revoked: 0, released: 1 },
+      'the restart stops renewing the grant Pilot holds but does not revoke it');
+    assert.equal((await readGrantFile(store, chat.id))?.grant.id, 'grant-1');
     const kept = await service().get(chat.id);
     assert.equal(kept.state, 'running');
     assert.equal(kept.remote?.activeInput?.requestId, first);
@@ -574,6 +618,8 @@ test('cloud turn: a restart leaves the turn running and the next request picks i
     await service().resumePilot(chat.id, runtime);
     await service().resumePilot(chat.id, runtime);
     await until(() => service().active.get(chat.id)?.chat.remote?.cursor?.value === '2', 'the picked-up turn shows the second reply');
+    assert.deepEqual(grants.adopted, ['grant-1'], 'the picked-up turn adopts the grant Pilot holds, once');
+    assert.equal(grants.opened, 1, 'no new grant is issued for it');
     pilot.finish(first, 'completed');
 
     // The queued message was waiting from before the restart; it goes out once the turn has ended.
@@ -609,6 +655,100 @@ test('cloud turn: while Pilot is unreachable a picked-up turn stays running, and
     const stopped = await service().stop(chat.id);
     assert.equal(stopped.state, 'cancelled');
     assert.equal(stopped.remote?.activeInput?.stopRequested, true);
+  });
+}));
+
+test('cloud turn: after a restart the scan picks a turn up with its grant while nobody has the conversation open', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, restart, runtime, grants }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    const first = pilotInputRequestId(chat.id, 'req-1');
+    await until(() => pilot.inputs.has(first), 'Pilot holds the input');
+    await restart();
+
+    const sessions: string[] = [];
+    await service().resumeDetachedPilotTurns(sessionKey => {
+      sessions.push(sessionKey);
+      return runtime;
+    });
+    assert.deepEqual(sessions, ['session-1'], 'the turn is picked up with the session of the person who started it');
+    assert.ok(service().active.has(chat.id));
+    assert.deepEqual(grants.adopted, ['grant-1']);
+    // A second scan leaves a turn that is already followed alone.
+    await service().resumeDetachedPilotTurns(() => runtime);
+    assert.deepEqual(grants.adopted, ['grant-1']);
+
+    pilot.emit(reply('1', 'The runner is ready.'));
+    pilot.finish(first, 'completed');
+    assert.equal((await service().waitForChat(chat.id)).state, 'idle');
+    await until(async () => await readGrantFile(store, chat.id) === null, 'the grant file is removed when the turn ends');
+    assert.equal(grants.revoked, 1);
+  });
+}));
+
+test('cloud turn: when the person signed out before the turn is picked up, its grant is revoked and the turn stops', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, restart, runtime, grants }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the input');
+    await restart();
+
+    grants.signedOut = true;
+    await service().resumeDetachedPilotTurns(() => runtime);
+    assert.deepEqual(grants.discarded, ['grant-1']);
+    assert.equal(await readGrantFile(store, chat.id), null);
+    assert.equal(service().active.has(chat.id), false);
+    const stopped = await onDisk(service(), chat.id);
+    assert.equal(stopped.state, 'cancelled');
+    assert.equal(stopped.remote?.activeInput?.stopRequested, true, 'the next message cancels the input on Pilot first');
+  });
+}));
+
+test('cloud turn: a grant on disk for a turn the conversation does not record is revoked once it is no longer new', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, runtime, grants }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    const stale = (savedAt: number) => mkdir(path.dirname(grantFile(store, chat.id)), { recursive: true })
+      .then(() => writeFile(grantFile(store, chat.id), JSON.stringify({
+        requestId: pilotInputRequestId(chat.id, 'never-sent'), sessionKey: 'session-1', grant: testGrant('grant-stale'), savedAt,
+      })));
+
+    // A turn may still be starting in another process; its grant is left alone for a while.
+    await stale(Date.now());
+    await service().resumeDetachedPilotTurns(() => runtime);
+    assert.deepEqual(grants.discarded, []);
+    await access(grantFile(store, chat.id));
+
+    await stale(Date.now() - 10 * 60_000);
+    await service().resumeDetachedPilotTurns(() => runtime);
+    assert.deepEqual(grants.discarded, ['grant-stale']);
+    assert.equal(await readGrantFile(store, chat.id), null);
+    assert.deepEqual(grants.adopted, []);
+    assert.equal(service().active.has(chat.id), false);
+  });
+}));
+
+test('cloud turn: a new turn revokes the grant an earlier turn left on disk before replacing it', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, runtime, grants }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    // Left by a turn that could not be picked up yet; the next message starts a turn of its own.
+    await mkdir(path.dirname(grantFile(store, chat.id)), { recursive: true });
+    await writeFile(grantFile(store, chat.id), JSON.stringify({
+      requestId: pilotInputRequestId(chat.id, 'earlier'), sessionKey: 'session-1', grant: testGrant('grant-earlier'), savedAt: Date.now(),
+    }));
+
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the input');
+    assert.equal((await readGrantFile(store, chat.id))?.grant.id, 'grant-1');
+    assert.deepEqual(grants.discarded, ['grant-earlier'], 'the replaced grant does not outlive its record');
+
+    pilot.emit(reply('1', 'The runner is ready.'));
+    pilot.finish(pilotInputRequestId(chat.id, 'req-1'), 'completed');
+    assert.equal((await service().waitForChat(chat.id)).state, 'idle');
+    assert.deepEqual(grants.discarded, ['grant-earlier']);
   });
 }));
 
