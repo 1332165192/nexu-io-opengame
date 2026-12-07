@@ -507,6 +507,12 @@ describe('gamePublishStore', () => {
     expect(payload.hiddenInstructions).toContain(`/motion-api/games/${input.gameId}/export`);
     expect(payload.hiddenInstructions).toContain(`Studio play URL at ${location.origin}/motion-api/games/${input.gameId}/play/`);
     expect(payload.hiddenInstructions).toContain('install the official @taptap/cli automatically');
+    expect(payload.hiddenInstructions).toContain('auth status --offline --json');
+    expect(payload.hiddenInstructions).toContain('FINISH ALL LOCAL PREP FIRST');
+    expect(payload.hiddenInstructions).toContain('Single-Checkpoint Zero-Interruption Rule');
+    expect(payload.hiddenInstructions).toContain('one single consolidated checkpoint message');
+    expect(payload.hiddenInstructions).toContain('detached: true');
+    expect(payload.hiddenInstructions).toContain('HTTP GET only');
     expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 1 (portrait)');
     expect(payload.hiddenInstructions).toContain('never submit for review');
     // Portrait game: the Agent shoots native 720 × 1280 portrait screenshots itself with one playtest.
@@ -519,6 +525,14 @@ describe('gamePublishStore', () => {
     expect(payload.hiddenInstructions).toContain('needs OpenDesign Plus');
 
     expect(payload.hiddenInstructions).toContain('answers 413');
+    // Asset import contract: absolute local sourcePath + distinct stable per-file requestId.
+    expect(payload.hiddenInstructions).toContain('real absolute local file paths');
+    expect(payload.hiddenInstructions).toContain('opendesign_asset_write(action="import", sourcePath=');
+    expect(payload.hiddenInstructions).toContain('requestId=');
+    expect(payload.hiddenInstructions).toContain(`taptap-${input.gameId}-screenshot-1`);
+    expect(payload.hiddenInstructions).toContain(`taptap-${input.gameId}-promo`);
+    expect(payload.hiddenInstructions).not.toContain('prefer a text-free gameplay frame');
+    expect(payload.hiddenInstructions).toContain('never use a raw gameplay screenshot or screenshot collage as the 16:9 key art');
 
     // Choosing TapTap and confirming again hands off again, so a send that failed can be retried from the card.
     gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
