@@ -6,7 +6,6 @@
 import { designExportFormats, designScenarios } from './design-project.ts';
 
 const read = { readOnlyHint: true, openWorldHint: false };
-const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const destructive = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
@@ -104,7 +103,7 @@ export const designTools = [
       outputPath: { type: 'string', minLength: 1, maxLength: 1000, description: 'Optional local destination path for export.' },
       sourcePath: { type: 'string', minLength: 1, maxLength: 1000, description: 'Local ZIP file or project folder path for import.' },
     }, ['action']),
-    annotations: destructive,
+    annotations: { ...destructive, openWorldHint: true },
   },
   {
     name: 'openmotion_design_edit',
@@ -130,7 +129,7 @@ export const designTools = [
       versionId: uuid,
       cursor: { type: 'string', maxLength: 40 },
     }, ['action', 'projectId']),
-    annotations: write,
+    annotations: destructive,
   },
   {
     name: 'openmotion_design_comments',
@@ -147,7 +146,7 @@ export const designTools = [
       status: { enum: ['open', 'resolved'] },
       anchor: anchorSchema,
     }, ['action', 'projectId']),
-    annotations: write,
+    annotations: destructive,
   },
   {
     name: 'openmotion_design_verify',
