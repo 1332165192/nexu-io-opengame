@@ -4,6 +4,10 @@ export const SUPER_AGENT_HANDOFF_EVENT = 'motion:super-agent-handoff';
 
 let pendingHandoff: SuperAgentHandoffPayload | null = null;
 
+export function gameBriefHandoff(prompt: string, requestId: string): SuperAgentHandoffPayload {
+  return { prompt, mode: 'game', newChat: true, autoSend: true, gameBriefRequestId: requestId };
+}
+
 export function queueSuperAgentHandoff(payload: SuperAgentHandoffPayload): void {
   pendingHandoff = payload;
   if (typeof window !== 'undefined') {

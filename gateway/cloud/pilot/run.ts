@@ -28,10 +28,9 @@ import { SUPER_AGENT_TURN_TIMEOUT_MS, type SuperAgentChat, type SuperAgentPilotI
 import type { PilotTurnClaims, PilotTurnTokens } from '../../../src/auth/pilot-turn-token.ts';
 import type { PilotHandover } from './attachments.ts';
 import { createPilotEventTranslator, pilotMessageId, type PilotEventSink, type PilotTranslatorResume } from './events.ts';
-import { taptapPublishInstructions } from '../../../shared/taptap-publish.ts';
 import { ATTACHMENT_MESSAGES } from '../shelf/attachments.ts';
 import { CloudTurnError } from './models.ts';
-import { buildPilotInput, stripNul, taptapTurnAttachment, type PilotGame } from './input.ts';
+import { buildPilotInput, pilotPublishInstructions, publishTurnAttachment, stripNul, type PilotGame } from './input.ts';
 import type { PilotSession, PilotSessionGame, PilotSessions, PilotTurn } from './sessions.ts';
 
 export type { PilotSession, PilotSessions, PilotTurn };
@@ -124,6 +123,7 @@ export type PilotTurnDeps = {
    */
   turnToken?: PilotTurnTokenAccess;
   appOrigin?: string;
+  readPublishRevision?: (shelfProjectId: string) => Promise<string | undefined>;
   sendDeadlineMs?: number;
   streamSettleMs?: number;
   streamResubscribeMs?: number;
@@ -675,6 +675,9 @@ export async function runPilotTurn(
     // Step 1: the session and the conversation's game.
     let session: PilotSession;
     try {
+      const selection = publishTurnAttachment(turn);
+      const bound = chat.remote?.session?.gameId ?? chat.artifacts.find(item => item.id === chat.activeArtifactId && item.kind === 'game-project')?.projectId;
+      if (selection && bound && selection.id !== bound) return { state: 'failed', error: 'The selected game differs from this conversation. Reopen Publish on the intended game.' };
       session = await sessions.ensureSession(turn);
     } catch (error) {
       checkStopped();
@@ -693,15 +696,14 @@ export async function runPilotTurn(
     }
 
     // Step 2: the input. Attachments go into the session's project first, where Pilot reads them.
-    const publish = taptapTurnAttachment(turn, session.game?.gameId);
+    const publish = publishTurnAttachment(turn);
     const buildInput = async (current: PilotSession): Promise<{ text: string; attachments: AttachmentRef[] }> => {
+      const publishInstructions = await pilotPublishInstructions(publish, current.game, deps.appOrigin, game?.orientation, deps.readPublishRevision);
       const handed = deps.attachments ? await deps.attachments.handOver(current.game?.shelfProjectId) : undefined;
       const text = await buildPilotInput({
         text: input.text,
         attachments: handed?.text,
-        publishInstructions: publish && deps.appOrigin
-          ? taptapPublishInstructions(publish.id, deps.appOrigin, typeof publish.versionId === 'string' ? publish.versionId : undefined, game?.orientation)
-          : undefined,
+        publishInstructions,
         game,
         summary: current.fresh ? await sessions.sessionSummary(turn) : '',
       });

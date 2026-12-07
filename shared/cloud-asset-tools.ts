@@ -62,7 +62,8 @@ export const workspaceAssetUseTool = {
       webPublish: object({
         command: { enum: ['status', 'publish', 'unpublish', 'files', 'audit', 'export'] }, targetKind: { enum: ['game', 'motion'] },
         targetId: { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$' },
-        format: { enum: ['playable', 'douyin_minigame', 'taptap'] }, network: { type: 'string', maxLength: 40 },
+        format: { enum: ['playable', 'douyin_minigame', 'taptap', 'playgama', 'openpaas'] }, network: { type: 'string', maxLength: 40 },
+        rewardedUnitId: { type: 'string', maxLength: 200 }, interstitialUnitId: { type: 'string', maxLength: 200 }, bannerUnitId: { type: 'string', maxLength: 200 },
         orientation: { enum: ['portrait', 'landscape'] }, chinaStore: { type: 'boolean' },
         ios: { type: 'string', maxLength: 2048 }, android: { type: 'string', maxLength: 2048 },
         ctaText: { type: 'string', maxLength: 120 }, lang: { type: 'string', maxLength: 40 },

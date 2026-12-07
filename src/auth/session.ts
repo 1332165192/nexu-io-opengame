@@ -11,6 +11,8 @@ import {
 } from './store.ts';
 
 export const SESSION_COOKIE_NAME = 'om_session';
+export const OIDC_INTENT_COOKIE_NAME = 'om_oidc_intent';
+export const SILENT_SESSION_COOKIE_NAME = 'om_sso_session';
 export const OIDC_TX_COOKIE_NAME = 'om_oidc_tx';
 export const ONETAP_CTX_COOKIE_NAME = 'om_onetap_ctx';
 export const ONETAP_CTX_COOKIE_PREFIX = 'om_onetap_ctx_';
@@ -18,6 +20,40 @@ export const ONETAP_CTX_TTL_SEC = 300;
 export const DESKTOP_OIDC_CTX_COOKIE_NAME = 'om_desktop_oidc_ctx';
 export const DEFAULT_SESSION_TTL_SEC = 7 * 24 * 60 * 60; // 7 days
 const SESSION_CACHE_TTL_SEC = 60;
+
+// Bind the fallback to the explicit cookie seen at login (which may itself be expired).
+// An explicit callback always writes a fresh token, including One Tap and desktop.
+export function silentSessionBinding(cookies: Record<string, string>): string {
+  const explicit = sha256Hex(cookies[SESSION_COOKIE_NAME] ?? '').slice(0, 32);
+  const intent = sha256Hex(cookies[OIDC_INTENT_COOKIE_NAME] ?? '').slice(0, 32);
+  return `${explicit}.${intent}`;
+}
+
+export function silentSessionCookieName(cookies: Record<string, string>): string {
+  const intent = cookies[OIDC_INTENT_COOKIE_NAME];
+  return intent ? `${SILENT_SESSION_COOKIE_NAME}_${sha256Hex(intent).slice(0, 32)}` : SILENT_SESSION_COOKIE_NAME;
+}
+
+export function isSilentSessionCookieName(name: string): boolean {
+  return /^om_sso_session(?:_[a-f0-9]{32})?$/.test(name);
+}
+
+export function readBrowserSessionToken(cookies: Record<string, string>): string | undefined {
+  const explicit = cookies[SESSION_COOKIE_NAME];
+  const intent = cookies[OIDC_INTENT_COOKIE_NAME];
+  let silent = cookies[silentSessionCookieName(cookies)];
+  if (!silent && !intent) {
+    // The marker outlives all sessions from earlier choices. A session issued
+    // under the last choice may still be valid when its marker expires.
+    const key = Object.keys(cookies).find(isSilentSessionCookieName);
+    if (key) silent = cookies[key];
+  }
+  if (!silent) return explicit;
+  const [primaryBinding, sessionIntent, secret] = silent.split('.');
+  if (!secret || (intent && sha256Hex(intent).slice(0, 32) !== sessionIntent)) return explicit;
+  if (explicit && primaryBinding !== sha256Hex(explicit).slice(0, 32)) return explicit;
+  return silent;
+}
 
 export function oneTapChallengeCookieName(challengeId: string): string {
   return `${ONETAP_CTX_COOKIE_PREFIX}${sha256Hex(challengeId).slice(0, 16)}`;
@@ -46,6 +82,15 @@ export function oneTapSessionProofCacheKey(tokenHash: string): string {
 
 export function oidcIdTokenCacheKey(rawSessionToken: string): string {
   return `oidc:id_token:${sha256Hex(rawSessionToken)}`;
+}
+
+/**
+ * Marks a desktop-client session whose logout must also end the upstream OpenDesign session (OPEND-5726).
+ * Hosted Studio browser sessions never carry it: signing out of a sub-product keeps the OpenDesign website
+ * signed in (OPEND-6189 REQ-03).
+ */
+export function oidcEndSessionOnLogoutCacheKey(rawSessionToken: string): string {
+  return `oidc:end_session_on_logout:${sha256Hex(rawSessionToken)}`;
 }
 
 export function isHttpsOrigin(origin: string): boolean {
@@ -133,9 +178,10 @@ export async function createBrowserSession(
     userId: string;
     workspaceId: string;
     ttlSec?: number;
+    token?: string;
   },
 ): Promise<CreatedBrowserSession> {
-  const token = randomBase64Url(32);
+  const token = input.token ?? randomBase64Url(32);
   const csrfToken = randomBase64Url(32);
   const tokenHash = sha256Hex(token);
   const csrfTokenHash = sha256Hex(csrfToken);

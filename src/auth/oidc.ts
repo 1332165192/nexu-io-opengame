@@ -248,14 +248,15 @@ export class OidcService {
 
   async startLogin(
     returnTo?: string | null,
-    options: { prompt?: string | null; popup?: boolean; popupAttemptId?: string } = {},
+    options: { prompt?: string | null; statePrefix?: string; popup?: boolean; popupAttemptId?: string } = {},
   ): Promise<{
     authorizationUrl: string;
     state: string;
     txCookieValue: string;
   }> {
     const doc = await this.discover();
-    const state = randomBase64Url(24);
+    // An optional prefix lets the callback classify the attempt (e.g. silent sign-in) before reading any cookie.
+    const state = `${options.statePrefix ?? ''}${randomBase64Url(24)}`;
     const nonce = randomBase64Url(24);
     const txCookieValue = randomBase64Url(24);
     const { codeVerifier, codeChallenge } = generatePkcePair();
@@ -280,7 +281,9 @@ export class OidcService {
     authUrl.searchParams.set('nonce', nonce);
     authUrl.searchParams.set('code_challenge', codeChallenge);
     authUrl.searchParams.set('code_challenge_method', 'S256');
-    if (options.prompt && ['login', 'select_account', 'consent'].includes(options.prompt)) {
+    // `none` asks the identity provider to answer without any interaction: an existing OpenDesign session
+    // signs the user in silently, otherwise it returns `login_required` (see OIDC_CANCELLED_ERRORS).
+    if (options.prompt && ['none', 'login', 'select_account', 'consent'].includes(options.prompt)) {
       authUrl.searchParams.set('prompt', options.prompt);
     }
 
@@ -289,6 +292,24 @@ export class OidcService {
       state,
       txCookieValue,
     };
+  }
+
+  // The browser knows the OIDC transaction secret, but receives the session token
+  // only after the verified callback. Keep the grant through the exchange so an
+  // explicit action on any replica can cancel pending or just-committed issuance.
+  async prepareSilentSession(txSecret: string, binding: string, ttlSec: number): Promise<void> {
+    const grant = { salt: randomBase64Url(32), binding };
+    await this.cache.set(`om:oidc:silent-session:${sha256Hex(txSecret)}`, JSON.stringify(grant), ttlSec);
+  }
+
+  async readSilentSession(txSecret: string, cancel = false): Promise<{ token: string; binding: string } | null> {
+    const key = `om:oidc:silent-session:${sha256Hex(txSecret)}`;
+    const raw = cancel && this.cache.getdel ? await this.cache.getdel(key) : await this.cache.get(key);
+    if (cancel && !this.cache.getdel) await this.cache.del(key);
+    if (!raw) return null;
+    const { salt, binding } = JSON.parse(raw) as { salt: string; binding: string };
+    // Neither the cached grant nor the pre-login browser cookie is a session credential.
+    return { binding, token: `${binding}.${sha256Hex(`${salt}:${txSecret}`)}` };
   }
 
   /**

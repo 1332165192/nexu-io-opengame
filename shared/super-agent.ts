@@ -282,11 +282,20 @@ export type SuperAgentBrowserAnnotation = {
   keyframeCount?: number;
 };
 
+const hostedPackageTargets = ['crazygames', 'xiaohongshu', 'openpaas', 'playgama'] as const;
+export type HostedPackageTarget = (typeof hostedPackageTargets)[number];
+export function isHostedPackageTarget(value: unknown): value is HostedPackageTarget {
+  return hostedPackageTargets.some(target => target === value);
+}
+
 export type SuperAgentResourceAttachment = {
   id: string;
   kind: SuperAgentResourceKind;
-  /** A game attachment selected for a TapTap publish turn. versionId pins the game files. */
-  publishTarget?: 'taptap';
+  /** Publish panel selection. versionId identifies the selected game revision. */
+  publishTarget?: 'taptap' | HostedPackageTarget;
+  publishAction?: 'guide' | 'sdk' | 'fix';
+  /** Source labels of failed Studio checks. Pilot recognizes only known check labels. */
+  publishChecks?: string[];
   title: string;
   subtitle?: string;
   playableAd?: boolean;
@@ -792,6 +801,8 @@ export type SuperAgentPilotInput = {
 
 /** State of the conversation on the cloud Agent service (Pilot). */
 export type SuperAgentRemoteState = {
+  /** The observed playable output of a completed package repair, scoped to its original selection. */
+  packageRepair?: { gameId: string; target: HostedPackageTarget; sourceRevision?: string; revision: string };
   session?: SuperAgentPilotSession;
   /** The turn input Pilot may still be running; cleared once the turn has a known outcome. */
   activeInput?: SuperAgentPilotInput;

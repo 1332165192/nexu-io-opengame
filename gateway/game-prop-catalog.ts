@@ -55,6 +55,13 @@ export async function readBuiltInKitPreview(category: string, name: string) {
   return readFile(new URL('previews/' + id + '.png', root));
 }
 
+export async function getBuiltInKitMeta(id: unknown) {
+  if (typeof id !== 'string' || !kitId.test(id)) return null;
+  const entry = (await kits()).find(item => item.id === id.slice('opengame-kits:'.length));
+  if (!entry) return null;
+  return { materialSlots: entry.materialSlots, movableNodes: entry.movableNodes, params: entry.params };
+}
+
 export async function localKitBundle(id: unknown, palette: unknown = 'original') {
   if (typeof id !== 'string' || !kitId.test(id)) throw new ToolInputError('Choose a built-in prop', 'catalogId', 'invalid_format');
   const key = id.slice('opengame-kits:'.length);

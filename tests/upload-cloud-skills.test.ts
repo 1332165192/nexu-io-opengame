@@ -74,6 +74,11 @@ test('dry run writes the repository Skill package and --publish needs a version'
   }
 
   const entry = skillPackage.skills[0].files.find(file => file.path === 'openmotion-game/SKILL.md')!.content;
+  for (const reference of ['crazygames-publish', 'xiaohongshu-minitool-publish', 'openpaas-runtime3-port', 'playgama-publish']) {
+    const relative = `references/${reference}.md`;
+    assert.ok(entry.includes(`](${relative})`));
+    assert.ok(skillPackage.skills[0].files.some(file => file.path === `openmotion-game/${relative}`));
+  }
   assert.match(entry, /opendesign_verify/);
   assert.match(entry, /\/workspace/);
   assert.doesNotMatch(entry, /openmotion_(?:game|assets|media)_|opendesign_file_write/);

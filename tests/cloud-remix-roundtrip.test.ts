@@ -15,6 +15,7 @@ import { createApiApp, loadCloudBridge, type CreateApiAppDeps } from '../src/ent
 import { parseConfig } from '../src/infra/config.ts';
 import { configuredRemixShelf } from '../gateway/cloud/shelf-remix.ts';
 import { readProjectZip } from '../shared/project-zip.ts';
+import { injectWebFallbackSdkHtml } from '../shared/game-sdk/web-fallback-script.ts';
 import { zip } from '../scripts/zip.mjs';
 import { syncPrismGameTemplates } from '../shared/prism-game-templates.ts';
 import { prismCatalogUrl } from '../shared/prism-publication.ts';
@@ -489,7 +490,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     const sharedHero = await app.request(new URL(saved.remixState.hero, published.url).href);
     assert.deepEqual(Buffer.from(await sharedHero.arrayBuffer()), newArt);
     assert.deepEqual(await bytes(new URL(saved.remixState.hero, new URL(made.game.playUrl, base)).href), newArt);
-    assert.equal(await shared.text(), entry);
+    assert.equal(await shared.text(), injectWebFallbackSdkHtml(entry, { gameId: made.game.id }).toString());
     assert.equal(await (await request(made.game.playUrl, 200)).text(), entry);
     assert.equal(remixQuery(entry).get('tempo'), String(saved.remixState.params.tempo));
     const original = readProjectZip(await bytes(own + '/export?revision=1'));
@@ -575,7 +576,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     assert.deepEqual(archive.get(imagePath), art);
     assert.equal(archive.get('index.html')?.toString(), entry);
     const published = await (await request('/motion-api/web-publish/game/' + id, 200, { revision: saved.shelfRevision })).json();
-    assert.equal(await (await app.request(published.url)).text(), entry);
+    assert.equal(await (await app.request(published.url)).text(), injectWebFallbackSdkHtml(entry, { gameId: id }).toString());
     const sharedArt = await app.request(new URL(imagePath, published.url).href);
     assert.deepEqual(Buffer.from(await sharedArt.arrayBuffer()), art);
   });
@@ -630,7 +631,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
       assert.equal(publicResponse.status, 200);
       const shareEntry = await publicResponse.text();
       const exportEntry = readProjectZip(await bytes(`${games}/${copy.id}/export`)).get('index.html')!.toString();
-      assert.equal(shareEntry, exportEntry);
+      assert.equal(shareEntry, injectWebFallbackSdkHtml(exportEntry, { gameId: copy.id }).toString());
       for (const entry of [shareEntry, exportEntry, await (await request(copy.playUrl, 200)).text()]) {
         assert.equal(remixQuery(entry).get(field), String(value));
       }

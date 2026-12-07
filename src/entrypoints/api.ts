@@ -45,6 +45,7 @@ import {
   injectRuntimeConfigIntoHtml,
 } from '../../packages/observability/config.ts';
 import { injectTrackingRuntimeConfigIntoHtml } from '../../shared/tracking-runtime-config.ts';
+import { detectRequestCountry, injectRuntimeCountry, studioCountryVary } from '../../shared/runtime-country.ts';
 import { commitProjectEdit } from '../services/project-edit.ts';
 import type { CanvasFit, CanvasRatio } from '../../shared/composition-canvas.ts';
 import type { AudioKind } from '../../shared/audio-kind.ts';
@@ -89,6 +90,7 @@ import {
   createRedisAuthCache,
   getAuthContext,
   oidcConfigFromAppConfig,
+  readBrowserSessionToken,
   requireScope,
   type AuthEnv,
   type AuthKeyValueCache,
@@ -105,7 +107,6 @@ import {
   amrPilotSessionCacheKey,
   hasActiveBrowserSessionToken,
   parseCookies,
-  SESSION_COOKIE_NAME,
 } from '../auth/session.ts';
 import { resolveOptionalTrackingAuth } from '../auth/middleware.ts';
 import { createPilotTurnTokenIssuer, type PilotTurnTokenIssuer } from '../auth/pilot-turn-grants.ts';
@@ -2498,13 +2499,13 @@ export function createApiApp(deps: CreateApiAppDeps): {
   });
   // Cloud workspace games keep their files in Shelf when it is configured (OPEND-6092).
   const shelfForGames = isCloudBridgeEnabled(config) ? gameShelf() : null;
-  const bundleFiles = config.APP_DATA_DIR ? new GameBundleFiles(config.APP_DATA_DIR, shelfForGames) : null;
+  const appOriginUrl = new URL(config.APP_PUBLIC_ORIGIN);
+  const bundleFiles = config.APP_DATA_DIR ? new GameBundleFiles(config.APP_DATA_DIR, shelfForGames, { assets, appOrigin: appOriginUrl.origin }) : null;
   const shelfGames = bundleFiles && config.APP_DATA_DIR
     ? new ShelfGameSource({ dataDir: config.APP_DATA_DIR, shelf: shelfForGames, files: bundleFiles,
         getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config, authStore)).getShelfBinding(owner, gameId),
       })
     : null;
-  const appOriginUrl = new URL(config.APP_PUBLIC_ORIGIN);
   const shareOrigin = new URL(config.WEB_PUBLISH_PUBLIC_ORIGIN ?? config.APP_GAME_PREVIEW_ORIGIN ?? config.PREVIEW_PUBLIC_ORIGIN ?? config.APP_PUBLIC_ORIGIN);
   const publication = bundleFiles && shelfGames ? new GameWebPublishService({
     projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: deps.gamePublicationStore ?? pgGamePublications(db),
@@ -2570,6 +2571,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const gameContentSources: readonly GamePlayContentSource[] = deps.gameContentSources ?? [
     templateGames,
     ...(shelfGames ? [shelfGames] : []),
+    ...(publication ? [publication] : []),
   ];
   const gameInteractions = new GameInteractionService({
     store: deps.gameInteractionStore ?? new PgGameInteractionStore(db),
@@ -3436,7 +3438,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         c.req.path === '/motion-api/models/status');
     if (isPublicCatalogRead && config.AUTH_MODE === 'oidc') {
       const hasAuthHeader = c.req.header('authorization') !== undefined;
-      const hasSessionCookie = Boolean(parseCookies(c.req.header('cookie'))[SESSION_COOKIE_NAME]);
+      const hasSessionCookie = Boolean(readBrowserSessionToken(parseCookies(c.req.header('cookie'))));
       if (!hasAuthHeader && !hasSessionCookie) {
         await next();
         return;
@@ -3511,8 +3513,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     }
     if (config.AUTH_MODE === 'oidc') {
       const hasAuthHeader = c.req.header('authorization') !== undefined;
-      const cookieHeader = c.req.header('cookie') ?? '';
-      const hasSessionCookie = /(?:^|;\s*)om_session=/.test(cookieHeader);
+      const hasSessionCookie = Boolean(readBrowserSessionToken(parseCookies(c.req.header('cookie'))));
       if (!hasAuthHeader && !hasSessionCookie) {
         await next();
         return;
@@ -3885,7 +3886,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     fontsDir: detectedFontsDir,
     runtimeRoot,
     studioVersion: VERSION,
-    previewOrigin: previewOriginUrl ? previewOriginUrl.origin : null,
+    previewOrigin: previewHostIsolationEnabled && previewOriginUrl ? previewOriginUrl.origin : null,
     studioOrigin: appOriginUrl.origin,
   };
   const studioApp = createDisklessStudioApp(studioDeps);
@@ -3959,11 +3960,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
       // Expose the browser request's auth hint (`guest` when OIDC has no session cookie or
       // Authorization header) and One Tap availability so Studio skips auth-only cold-load
       // fetches for guests without delaying sign-in transitions.
-      // A present `om_session` cookie is NOT proof of a session: validate it against the local
-      // auth store (shared short-lived cache, no upstream call) so an expired or revoked cookie
-      // renders the guest shell and cannot fire 401s through the editor preloads below.
+      // Validate the selected browser session before including authenticated editor preloads.
       const hasAuthHeader = c.req.header('authorization') !== undefined;
-      const rawSessionCookie = parseCookies(c.req.header('cookie'))[SESSION_COOKIE_NAME];
+      const rawSessionCookie = readBrowserSessionToken(parseCookies(c.req.header('cookie')));
       const hasValidBrowserSession = rawSessionCookie
         ? await hasActiveBrowserSessionToken(authStore, rawSessionCookie, {
             authMode: config.AUTH_MODE,
@@ -3985,15 +3984,16 @@ export function createApiApp(deps: CreateApiAppDeps): {
       const productScript = `<script>window.__OM_SOURCE_PRODUCT__=${JSON.stringify(runtimeProductId)};</script>`;
       const studioHtml = renderedHtml.replace('</head>',
         `${productScript}${preconnectHints}${projectHints}<meta name="openmotion-runtime" content="cloud-diskless" data-editor-open="1" data-file-source="query">${authMeta}${cloudFeaturesMeta}${previewOriginMeta}</head>`);
-      const bytes = Buffer.from(studioHtml, 'utf8');
+      const bytes = Buffer.from(injectRuntimeCountry(studioHtml, detectRequestCountry(c.req.raw)), 'utf8');
       const etag = `"sha256:${createHash('sha256').update(bytes).digest('hex')}"`;
       const originAgentClusterHeaders: Record<string, string> = previewHostIsolationEnabled
         ? { 'Origin-Agent-Cluster': '?1' }
         : {};
-      const htmlCacheHeaders: Record<string, string> = config.AUTH_MODE === 'oidc'
-        ? { 'Cache-Control': 'private, no-cache', Vary: 'Cookie' }
-        : { 'Cache-Control': 'no-cache' };
-      if (!notFoundRoute && c.req.header('if-none-match')?.trim() === etag) {
+      const htmlCacheHeaders = {
+        'Cache-Control': config.AUTH_MODE === 'oidc' ? 'private, no-cache' : 'no-cache',
+        Vary: config.AUTH_MODE === 'oidc' ? `Cookie, Authorization, ${studioCountryVary}` : studioCountryVary,
+      };
+      if (!notFoundRoute && matchesIfNoneMatch(c.req.header('if-none-match'), etag)) {
         return new Response(null, {
           status: 304,
           headers: {
@@ -4011,7 +4011,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
           ...studioDocumentSecurityHeaders,
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Length': String(bytes.byteLength),
-          ...(notFoundRoute ? { 'Cache-Control': 'no-store' } : { ETag: etag, ...htmlCacheHeaders }),
+          ...htmlCacheHeaders,
+          ...(notFoundRoute ? { 'Cache-Control': 'no-store' } : { ETag: etag }),
           'X-Content-Type-Options': 'nosniff',
           ...originAgentClusterHeaders,
         },

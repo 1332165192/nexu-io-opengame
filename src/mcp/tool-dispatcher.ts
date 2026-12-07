@@ -927,16 +927,18 @@ export class McpToolDispatcher {
       if (input.command === 'audit' || input.command === 'export') {
         const { resolveReleaseRevision, auditGameRevision, exportGameChannel, channelExportOptions } = await import('../services/game-release-tools.ts');
         const game = await service.project(auth, input.targetId);
-        const revision = await resolveReleaseRevision(service.files, game, input.revision);
-        if (input.command === 'audit') return auditGameRevision(service.files, game, revision, input.chinaStore === true);
+        if (input.command === 'audit') {
+          const revision = await resolveReleaseRevision(service.files, game, input.revision);
+          return auditGameRevision(service.files, game, revision, input.chinaStore === true);
+        }
         const url = new URL('/motion-api/games/' + encodeURIComponent(game.id) + '/export', this.config.APP_PUBLIC_ORIGIN);
-        for (const key of ['format', 'orientation', 'network', 'ios', 'android', 'lang', 'mode', 'difficulty', 'ctaText', 'startLevel']) {
+        for (const key of ['format', 'orientation', 'network', 'ios', 'android', 'lang', 'mode', 'difficulty', 'ctaText', 'startLevel', 'rewardedUnitId', 'interstitialUnitId', 'bannerUnitId']) {
           const value = (input as Record<string, unknown>)[key];
           if (value !== undefined) url.searchParams.set(key, String(value));
         }
-        url.searchParams.set('revision', revision);
-        const { data: _bytes, ...report } = await exportGameChannel(service.files, game, revision, channelExportOptions(url.searchParams, game.title || game.id));
-        return { ...report, revision, downloadUrl: url.href };
+        const { data: _bytes, ...report } = await exportGameChannel(service.files, auth, game, input.revision, channelExportOptions(url.searchParams, game.title || game.id));
+        url.searchParams.set('revision', report.revision);
+        return { ...report, downloadUrl: url.href };
       }
       if (input.command === 'files') {
         const game = await service.project(auth, input.targetId);

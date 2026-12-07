@@ -84,6 +84,7 @@ import {
   type GameAudioPref,
 } from '../motion/game/gameAudioPref';
 import { getExternalPlayableGameById, isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
+import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
 import { reportGameAction, reportGameClick, reportGameDetailShown, type LeaderboardOrigin } from '../motion/game/gameTracking';
@@ -3641,6 +3642,7 @@ export function ArtifactBrowserPane({
     ?? (resolvedMediaUrl ? `${resolvedMediaUrl}?download=1` : undefined);
 
   const isGameStudio = studioMode === 'game';
+  const sourceUpdateAnchor = useOptionalWorkspaceChrome()?.setSourceUpdateAnchor;
   const hasModeSwitch = activeArtifact?.kind === 'design-project' || Boolean(activeGameProjectId && !isGameTrial);
   const gameCloudTarget = resolveGameCloudTarget(activeArtifact);
   const canCloudShare = !showNewTab && (
@@ -3874,16 +3876,16 @@ export function ArtifactBrowserPane({
     card?.id === activeGameProjectId && (!trialPin || card?.templatePublicationId === trialPin));
   const remixPanelOwnsRemix = isGameTrial && Boolean(readRemixSpec(trialCard));
   const remixButtonNode = !hasTrialActionRail && toolbarGameAction && activeArtifact && !remixPanelOwnsRemix ? (
-    <Tooltip label={t('Remix')}>
+    <Tooltip label={t('Remix', undefined, 'game')}>
       <Button
         variant="plain"
         type="button"
         className="om-sa-toolbar-btn om-sa-game-use-btn"
-        aria-label={t('Remix')}
+        aria-label={t('Remix', undefined, 'game')}
         onClick={() => toolbarGameAction(activeArtifact)}
       >
         <RemixIcon name="sparkling-line" size={14} />
-        <span>{t('Remix')}</span>
+        <span>{t('Remix', undefined, 'game')}</span>
       </Button>
     </Tooltip>
   ) : null;
@@ -4718,12 +4720,12 @@ export function ArtifactBrowserPane({
                 />
               </Tooltip>
               {toolbarSurpriseAction && (
-                <Tooltip label={t('Surprise me')}>
+                <Tooltip label={t('Surprise me', undefined, 'game')}>
                   <IconButton
                     variant="plain"
                     className="om-sa-new-tab-btn om-sa-surprise-tab-btn"
                     data-browser-game-surprise
-                    aria-label={t('Surprise me')}
+                    aria-label={t('Surprise me', undefined, 'game')}
                     onClick={toolbarSurpriseAction}
                     icon={<RemixIcon name="gamepad-line" size={15} />}
                   />
@@ -5004,6 +5006,7 @@ export function ArtifactBrowserPane({
       )}
 
       <div
+        ref={isGameStudio && active ? sourceUpdateAnchor : undefined}
         className="om-sa-viewer-stage"
         data-console={consoleOpen && supportsAnnotate ? 'true' : undefined}
         data-publish-open={publishPanelOpen || undefined}
@@ -5119,7 +5122,7 @@ export function ArtifactBrowserPane({
                     <RemixIcon name="gamepad-fill" size={18} />
                   </span>
                   <span className="om-sa-newtab-surprise-copy">
-                    <strong>{t('Surprise me')}</strong>
+                    <strong>{t('Surprise me', undefined, 'game')}</strong>
                     <small>{t('Jump straight into a random game from {count} titles', { count: Math.max(1, gameFeed.totalPoolCount) })}</small>
                   </span>
                   <RemixIcon name="arrow-right-up-line" size={16} />

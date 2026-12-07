@@ -23,6 +23,7 @@ export interface AuthPendingDraft {
   readonly returnTo: string;
   readonly action:
     | 'create_project'
+    | 'create_game'
     | 'start_session'
     | 'use_template'
     | 'open_editor'

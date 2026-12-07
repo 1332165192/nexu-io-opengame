@@ -32,7 +32,8 @@ import { CommunityFeedQueryError, searchCommunityFeed, type CommunityFeedItem, t
 import { gameCommunityHttp, isCommunityFeedUnavailable, loadCommunityFeed } from './gateway/game-community.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
-import { buildChannelExportPackage, type ChannelExportOptions, type ChannelExportPackage, type GameChannelExportFormat } from './gateway/playable-exporter.ts';
+import { optimizeGamePublishBundle, type GamePublishBundleMode } from './gateway/game-publish-bundler.ts';
+import { buildChannelExportPackage, GAME_CHANNEL_EXPORT_FORMATS, type ChannelExportOptions, type ChannelExportPackage, type GameChannelExportFormat } from './gateway/playable-exporter.ts';
 import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
 import { WorkspaceStore } from './workspace.ts';
 import { ensureRuntime, execute, pluginRoot, HYPERFRAMES_VERSION } from './hyperframes.ts';
@@ -42,6 +43,17 @@ import { injectAudioGuardHtml, injectGameAudioBridgeHtml, injectPreviewBridgeHtm
 import { injectCocosChunkGuardHtml, injectCocosStartupHtml } from './shared/cocos-preview.ts';
 import { GAME_CDN_HOSTS, GAME_CDN_ORIGINS, gameScriptAndStylePolicy } from './shared/game-preview-policy.ts';
 import { lintGameAds } from './shared/game-sdk/lint.ts';
+import {
+  inspectOpenPaaSPortGraph,
+  isModuleScriptForPath,
+  OPENPAAS_ADS_CONFIG_FILE,
+  OPENPAAS_BRIDGE_SCRIPT_FILE,
+  OPENPAAS_IGNORED_ENTRY_RE,
+  OPENPAAS_PORT_PREFIX_RE,
+  openPaaSAdUnitsValidationError,
+  PLAYGAMA_MAX_ARCHIVE_MB,
+  resolvePortRequire,
+} from './shared/game-sdk/index.ts';
 import { injectGameAdsMockHtml } from './shared/game-sdk/preview-mock-script.ts';
 import { normalizeGameAdsManifest, readGameAdsManifest } from './shared/game-sdk/schema.ts';
 import type { GameAdsManifest } from './packages/opengame-sdk/src/modules/ads/types.ts';
@@ -56,6 +68,13 @@ import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, 
 import { RuntimeEnv, runtimeEnv } from './shared/runtime-env.ts';
 import { dataDirKey } from './shared/cloud-data-dir.ts';
 import { sanitizeExternalMcpOrigin, type ExternalMcpOrigin } from './shared/external-mcp-origin.ts';
+import {
+  formatPlaytestBurstFilename,
+  formatPlaytestBurstLabel,
+  formatPlaytestContactSheetFilename,
+  formatPlaytestEndFilename,
+  formatPlaytestLabeledFilename,
+} from './shared/playtest-screenshots.ts';
 import { gameCreateInput, isGameCatalogListId, normalizePlaytestActions, normalizePlaytestScripts, PLAYTEST_VALID_ACTION_EXAMPLE } from './shared/game-tools.ts';
 import { normalizeToolInput, validateInput } from './shared/phase1-tools.ts';
 import { gameShelf, shelfProjectRequestId, type ShelfClient } from './gateway/cloud/shelf/client.ts';
@@ -1702,6 +1721,12 @@ export function inspectPlayableAdCompliance(
   return { diagnostics, warnings };
 }
 
+export const TERMINAL_GAME_PHASES = ['win', 'loss', 'over', 'won', 'lost'] as const;
+
+export function isTerminalGameState(state: { result?: unknown; phase?: unknown } | null | undefined): boolean {
+  return Boolean(state?.result || (typeof state?.phase === 'string' && (TERMINAL_GAME_PHASES as readonly string[]).includes(state.phase)));
+}
+
 export function gamePlaytestAssertions(input: {
   before:any;
   after:any;
@@ -1767,7 +1792,7 @@ export function gamePlaytestAssertions(input: {
   return [
     ...(input.autoJoin?[{name:'autoJoin',passed:input.autoJoin.joined&&input.autoJoin.elapsedMs!==null&&input.autoJoin.elapsedMs<=5000,expected:'joined within 5000ms without clicks or typing',actual:input.autoJoin,reason:input.autoJoin.joined?undefined:'No joined socket message or authoritative self player before inputs'}]:[]),
     {name:'playerCount',passed:count===input.clients,expected:input.clients,actual:count,reason:state?undefined:'Missing authoritative __omGame state'},
-    {name:'phase',passed:input.expectedPhase?phase===input.expectedPhase:['breather','combat','playing','explore','sandbox','win','loss','over','won','lost'].includes(phase),expected,actual:phase??null},
+    {name:'phase',passed:input.expectedPhase?phase===input.expectedPhase:['breather','combat','playing','explore','sandbox',...TERMINAL_GAME_PHASES].includes(phase),expected,actual:phase??null},
     // movementThreshold 0 marks a game with no moving player (tap puzzles, pull-the-pin). Movement is then not asserted, and the
     // record says so; authoritative state is still required, so a missing hook or selfId fails instead of passing silently.
     input.movementThreshold===0
@@ -2096,14 +2121,17 @@ export async function startGameBrowserPage(
     }
   }
   try {
-    await page.waitForFunction((tick: number | null) => {
+    await page.waitForFunction((tick: number | null, terminalPhases: readonly string[]) => {
       const hook = (window as any).__omGame;
       if (!hook) return true; // Legacy games have no authoritative startup observation.
+      const hasState = typeof hook.getState === 'function' || typeof hook.state === 'function';
+      if (!hasState && typeof hook.getStats !== 'function') return true;
       const state = typeof hook.getState === 'function' ? hook.getState() : typeof hook.state === 'function' ? hook.state() : undefined;
       const current = state?.tick ?? hook.getStats?.()?.tick;
       if (tick !== null && typeof current === 'number') return current > tick;
-      return state?.running === true || ['playing', 'running', 'explore', 'sandbox', 'win', 'loss', 'won', 'lost'].includes(state?.phase);
-    }, { timeout: effectiveTimeoutMs }, initialTick);
+      const phases = Array.isArray(terminalPhases) ? terminalPhases : ['win', 'loss', 'over', 'won', 'lost'];
+      return state?.running === true || ['playing', 'running', 'explore', 'sandbox', ...phases].includes(state?.phase);
+    }, { timeout: effectiveTimeoutMs }, initialTick, [...TERMINAL_GAME_PHASES]);
     return { autoStarted: true, autoStartTimedOut: false };
   } catch {
     if (recording) {
@@ -2122,6 +2150,10 @@ type ShelfFileLister = (projectId: string) => Promise<ShelfFileList>;
 
 function internalShelfPath(name: string) {
   return /^(?:game\.json|trailer|publish|assets\/playtests)(?:\/|$)/i.test(name) || name.split('/').some(part => part.startsWith('.'));
+}
+
+function gameExportTooLarge(maxBytes: number) {
+  return new GameError(`Game export exceeds ${Math.floor(maxBytes / (1024 * 1024))} MiB limit`, 413, 'GAME_EXPORT_TOO_LARGE', false);
 }
 
 function exportableGamePath(name: string) {
@@ -2989,7 +3021,7 @@ export class GameProjects {
     const sourceId = location?.resolvedId ?? id;
     let original: GameCard, originalMeta: StoredGame;
     const shelfFiles = shelfRequestId ? new Map<string, Buffer>() : undefined;
-    const copyFromSource = (name: string) => !overrides.cleanScaffold || name === originalMeta.cover;
+    const copyFromSource = (name: string) => isRemixSourcePath(name) && (!overrides.cleanScaffold || name === originalMeta.cover);
     if (pin) {
       const { files, game } = await this.readRemixSource(sourceId, pin);
       original = game;
@@ -3034,7 +3066,7 @@ export class GameProjects {
         original.remixState = originalMeta.remixState;
       } else {
         for (const file of await inventory(filesDir)) {
-          if (isPublishRecord(file.path) || !copyFromSource(file.path)) continue;
+          if (!copyFromSource(file.path)) continue;
           const sourceFile = await safeFile(filesDir, file.path);
           if (shelfFiles) {
             if (!internalShelfPath(file.path)) shelfFiles.set(file.path, await readFile(sourceFile));
@@ -3345,16 +3377,23 @@ export class GameProjects {
     if (!Buffer.isBuffer(data)) throw new GameError('Invalid Shelf file response', 502);
     return data;
   }
-  private async shelfArchiveEntries(projectId: string) {
-    const snapshot = await this.listShelfFiles(projectId);
+  private async shelfArchiveEntries(projectId: string, maxBytes: number, mode?: GamePublishBundleMode, selected?: ShelfFileList) {
+    const snapshot = selected ?? await this.listShelfFiles(projectId);
     const files = snapshot.files.filter(item => exportableGamePath(item.path));
-    if (files.reduce((sum, item) => sum + item.bytes, 0) > maxGameExportBytes) throw new GameError('Game export exceeds 64 MiB limit', 413);
+    const originalBytes = files.reduce((sum, item) => sum + item.bytes, 0);
+    if (originalBytes > maxBytes) throw gameExportTooLarge(maxBytes);
     const entries = [];
     for (const item of files) {
       const data = await this.readShelfEntry(projectId, snapshot.revision, item);
       entries.push({ name: item.path, data });
     }
-    return entries;
+    if (mode !== 'es2017') return entries;
+    const optimized = await optimizeGamePublishBundle({
+      entryPath: 'index.html', files: entries.map(({ name, data }) => ({ file: name, data })),
+      originalFileCount: files.length, originalBytes, maxBytes, bundleMode: mode,
+    });
+    if (optimized.totalBytes > maxBytes) throw gameExportTooLarge(maxBytes);
+    return optimized.files.map(({ file, data }) => ({ name: file, data }));
   }
   private async readShelfEntry(projectId: string, revision: string, item: ShelfFileList['files'][number]) {
     const data = await this.readShelfFile(projectId, item.path, revision);
@@ -3515,7 +3554,7 @@ export class GameProjects {
       ...(options.includeMarkdown !== false ? { markdownReport: renderAuditMarkdown(report) } : {}),
     };
   }
-  async exportZip(id: string): Promise<{ filename: string; data: Buffer }> {
+  async exportZip(id: string, options: { maxBytes?: number; bundle?: GamePublishBundleMode } = {}): Promise<{ filename: string; data: Buffer }> {
     const offlineServeScript = `import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -3577,7 +3616,10 @@ server.listen(port, '127.0.0.1', () => {
     const game = await this.get(id);
     const { dir, source } = await this.locate(id);
     const projectId = source === 'mine' ? await this.getShelfBinding(id) : undefined;
-    const entries = projectId ? await this.shelfArchiveEntries(projectId) : await this.localArchiveEntries(id, dir);
+    const maxBytes = options.maxBytes ?? maxGameExportBytes;
+    const entries = projectId
+      ? await this.shelfArchiveEntries(projectId, maxBytes, options.bundle)
+      : await this.localArchiveEntries(id, dir, maxBytes, { bundleMode: options.bundle });
     const existing = new Set(entries.map(e => e.name.split('/')[0].toLowerCase()));
     for (const [name, content] of [
       ['serve.mjs', offlineServeScript],
@@ -3594,9 +3636,37 @@ server.listen(port, '127.0.0.1', () => {
       .slice(0, 60) || game.id;
     return { filename: `${slug}.zip`, data: zip(entries) };
   }
-  async exportChannel(id: string, raw: Partial<Omit<ChannelExportOptions, 'slug'>> & { outputPath?: string } = {}): Promise<ChannelExportPackage & { id: string; outputPath: string }> {
-    const format = raw.format ?? 'playable';
-    if (!['playable', 'douyin_minigame', 'taptap', 'zip'].includes(format)) throw new GameError('Unsupported game export format');
+  async exportChannel(
+    id: string,
+    rawOptions: Partial<Omit<ChannelExportOptions, 'slug'>> & { format?: GameChannelExportFormat; outputPath?: string } = {},
+  ): Promise<ChannelExportPackage & { id: string; outputPath: string }> {
+    const format: GameChannelExportFormat = rawOptions.format ?? 'playable';
+    if (!(GAME_CHANNEL_EXPORT_FORMATS as readonly string[]).includes(format)) {
+      throw new GameError(`Unsupported export format "${String(format)}". Use ${GAME_CHANNEL_EXPORT_FORMATS.join(', ')}.`, 400, 'GAME_EXPORT_INVALID', false);
+    }
+    const readOptionalUnitId = (key: 'rewardedUnitId' | 'interstitialUnitId' | 'bannerUnitId'): string | undefined => {
+      const value = rawOptions[key];
+      if (value === undefined) return undefined;
+      if (typeof value !== 'string') {
+        throw new GameError(`${key} must be a string.`, 400, 'GAME_EXPORT_INVALID', false);
+      }
+      const trimmed = value.trim();
+      if (trimmed.length > 200) {
+        throw new GameError(`${key} must be at most 200 characters.`, 400, 'GAME_EXPORT_INVALID', false);
+      }
+      return trimmed || undefined;
+    };
+    const rewardedUnitId = readOptionalUnitId('rewardedUnitId');
+    const interstitialUnitId = readOptionalUnitId('interstitialUnitId');
+    const bannerUnitId = readOptionalUnitId('bannerUnitId');
+    if (format === 'openpaas') {
+      const unitError = openPaaSAdUnitsValidationError({
+        defaultRewardedUnitId: rewardedUnitId,
+        defaultInterstitialUnitId: interstitialUnitId,
+        defaultBannerUnitId: bannerUnitId,
+      });
+      if (unitError) throw new GameError(unitError, 400, 'GAME_EXPORT_INVALID', false);
+    }
     const game = await this.get(id);
     const { dir, source, resolvedId } = await this.locate(id);
     const slug = game.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || game.id;
@@ -3605,24 +3675,108 @@ server.listen(port, '127.0.0.1', () => {
       const archive = await this.exportZip(id);
       pkg = { format, fileName: archive.filename, mimeType: 'application/zip', data: archive.data, bytes: archive.data.length, passed: true, checks: [] };
     } else {
+      let staged: Array<{ path: string; data: Buffer }> = [];
+      let openpaasPortFiles: Array<{ path: string; data: Buffer }> | undefined;
+      let rawRootFiles: Array<{ path: string; data: Buffer }> | undefined;
+      // Playgama accepts its own (larger) archive budget; other channels keep the 64 MiB cap.
+      const stagingMaxBytes = format === 'playgama' ? PLAYGAMA_MAX_ARCHIVE_MB * 1024 * 1024 : maxGameExportBytes;
       const projectId = source === 'mine' ? await this.getShelfBinding(id) : undefined;
-      const entries = projectId ? await this.shelfArchiveEntries(projectId) : await this.localArchiveEntries(id, dir);
-      pkg = await buildChannelExportPackage(entries.map(({ name, data }) => ({ path: name, data })), {
-        ...raw, format, slug, orientation: raw.orientation ?? game.orientation ?? 'portrait',
+      const selected = projectId ? await this.listShelfFiles(projectId) : undefined;
+      const inventoryFiles = format === 'openpaas' ? selected?.files ?? await inventory(dir) : undefined;
+      if (inventoryFiles?.some(item => item.path === 'openpaas-minigame/main.js')) {
+        openpaasPortFiles = [];
+        let portBytes = 0;
+        for (const item of inventoryFiles) {
+          const rel = OPENPAAS_PORT_PREFIX_RE.exec(item.path)?.[1];
+          if (!rel || (OPENPAAS_IGNORED_ENTRY_RE.test(rel) && rel.toLowerCase() !== 'port-report.json')) continue;
+          if (rel.toLowerCase() === OPENPAAS_BRIDGE_SCRIPT_FILE || rel.toLowerCase() === OPENPAAS_ADS_CONFIG_FILE) continue;
+          portBytes += item.bytes;
+          if (portBytes > stagingMaxBytes) throw gameExportTooLarge(stagingMaxBytes);
+          const data = projectId && selected
+            ? await this.readShelfEntry(projectId, selected.revision, item)
+            : await readFile(await safeFile(dir, item.path));
+          openpaasPortFiles.push({ path: rel, data });
+        }
+      } else {
+        const entries = projectId
+          ? await this.shelfArchiveEntries(projectId, stagingMaxBytes, undefined, selected)
+          : await this.localArchiveEntries(id, dir, stagingMaxBytes, { includeSocialMeta: format !== 'playgama' });
+        staged = entries.map(({ name, data }) => ({ path: name, data }));
+        // Restore only loose non-auxiliary CommonJS files required by a dual-runtime `main.js`
+        // when the browser VFS optimizer moved them into `_om_packs/`.
+        if (!projectId && format === 'openpaas') {
+          const stagedMap = new Map<string, Buffer>(staged.map(item => [item.path, item.data]));
+          const stagedHtml = stagedMap.get('index.html')?.toString('utf8') ?? '';
+          if (stagedMap.has('_om_packs/vfs.js') && stagedMap.has('main.js') && !isModuleScriptForPath(stagedHtml, './main.js')) {
+            const allFiles = inventoryFiles ?? await inventory(dir);
+            const rawPlaceholders = new Map<string, Uint8Array>();
+            for (const item of allFiles) {
+              if (stagedMap.has(item.path) || !exportableGamePath(item.path)) continue;
+              rawPlaceholders.set(item.path, new Uint8Array(0));
+            }
+            rawRootFiles = [];
+            let extraBytes = staged.reduce((sum, item) => sum + item.data.length, 0);
+            let graph = inspectOpenPaaSPortGraph(stagedMap);
+            for (let pass = 0; pass <= rawPlaceholders.size && graph && graph.missingRequirePairs.length > 0; pass++) {
+              let loadedAny = false;
+              for (const pair of graph.missingRequirePairs) {
+                const candidate = resolvePortRequire(pair.fromRel, pair.specifier, rawPlaceholders);
+                if (!candidate || candidate === OPENPAAS_BRIDGE_SCRIPT_FILE || stagedMap.has(candidate)) continue;
+                const data = await readFile(await safeFile(dir, candidate));
+                extraBytes += data.length;
+                if (extraBytes > stagingMaxBytes) throw gameExportTooLarge(stagingMaxBytes);
+                stagedMap.set(candidate, data);
+                rawRootFiles.push({ path: candidate, data });
+                loadedAny = true;
+              }
+              if (!loadedAny) break;
+              graph = inspectOpenPaaSPortGraph(stagedMap);
+            }
+          }
+        }
+      }
+      pkg = await buildChannelExportPackage(staged, {
+        slug,
+        format,
+        network: rawOptions.network,
+        orientation: rawOptions.orientation ?? game.orientation ?? 'portrait',
+        ios: rawOptions.ios,
+        android: rawOptions.android,
+        lang: rawOptions.lang,
+        difficulty: rawOptions.difficulty,
+        ctaText: rawOptions.ctaText,
+        startLevel: rawOptions.startLevel,
+        mode: rawOptions.mode,
+        ...(format === 'playgama'
+          ? {
+            gameId: id,
+            placements: readGameAdsManifest(game)?.placements ?? [],
+          }
+          : {}),
+        ...(format === 'openpaas'
+          ? {
+            rewardedUnitId,
+            interstitialUnitId,
+            bannerUnitId,
+            placements: readGameAdsManifest(game)?.placements ?? [],
+            openpaasPortFiles,
+            rawRootFiles,
+          }
+          : {}),
       });
     }
     const exportRoot = source === 'mine' ? dir : path.join(path.dirname(this.root), 'game-exports', resolvedId);
-    const outputPath = await safeFile(exportRoot, cleanGamePath(raw.outputPath ?? `exports/${pkg.fileName}`), true);
+    const outputPath = await safeFile(exportRoot, cleanGamePath(rawOptions.outputPath ?? `exports/${pkg.fileName}`), true);
     await mkdir(path.dirname(outputPath), { recursive: true });
     await writeFile(outputPath, pkg.data);
     return { ...pkg, id, outputPath };
   }
-  private async localArchiveEntries(id: string, dir: string) {
+  private async localArchiveEntries(id: string, dir: string, maxBytes: number, options: { bundleMode?: GamePublishBundleMode; includeSocialMeta?: boolean }) {
     try {
-      const bundle = await buildPublishBundle({ dataDirectory: path.dirname(this.root), kind: 'game', targetId: id, sourcePath: dir, entryPath: 'index.html', maxBytes: maxGameExportBytes });
+      const bundle = await buildPublishBundle({ dataDirectory: path.dirname(this.root), kind: 'game', targetId: id, sourcePath: dir, entryPath: 'index.html', maxBytes, ...options });
       return bundle.files.map(item => ({ name: item.file, data: item.data }));
     } catch (error) {
-      if (/exceeds .* MiB limit/i.test((error as Error).message)) throw new GameError('Game export exceeds 64 MiB limit', 413);
+      if (/exceeds .* MiB(?: raw)? limit/i.test((error as Error).message)) throw gameExportTooLarge(maxBytes);
       if (!/Entry HTML file "index\.html" does not exist/i.test((error as Error).message)) throw error;
     }
     const entries = [];
@@ -3630,7 +3784,7 @@ server.listen(port, '127.0.0.1', () => {
     for (const item of await inventory(dir)) {
       if (isPublishRecord(item.path) || !exportableGamePath(item.path)) continue;
       total += item.bytes;
-      if (total > maxGameExportBytes) throw new GameError('Game export exceeds 64 MiB limit', 413);
+      if (total > maxBytes) throw gameExportTooLarge(maxBytes);
       entries.push({ name: item.path, data: await readFile(await safeFile(dir, item.path)) });
     }
     return entries;
@@ -4445,8 +4599,8 @@ server.listen(port, '127.0.0.1', () => {
     let anyAudioMuxed = false;
     for(let index=0;index<3;index++){
       if(index)await new Promise(resolve=>setTimeout(resolve,recording.mode==='playable_fail_close'?900:2000+index*1000));
-      const ended=await page.evaluate(()=>{const h=(window as any).__omGame;const s=typeof h?.getState==='function'?h.getState():typeof h?.state==='function'?h.state():undefined;return Boolean(s?.result);});
-      if(ended && (recording.mode !== 'playable_fail_close' || index < 2)){const restart=await page.$('#restart:not([disabled]), #play-again:not([disabled])');if(restart)await restart.click();}
+      const ended=await page.evaluate((terminalPhases: readonly string[])=>{const h=(window as any).__omGame;const s=typeof h?.getState==='function'?h.getState():typeof h?.state==='function'?h.state():undefined;return Boolean(s?.result||(typeof s?.phase==='string'&&terminalPhases.includes(s.phase)));},[...TERMINAL_GAME_PHASES]);
+      if(ended && (recording.mode !== 'playable_fail_close' || index < 2)){const restart=await page.$('#restart:not([disabled]), #play-again:not([disabled])');if(restart)await restart.click();else await page.evaluate(()=>{const h=(window as any).__omGame;if(typeof h?.restart==='function'){h.restart();if(typeof h?.start==='function')h.start();}});}
       const isKit=await page.evaluate(()=>{const h=(window as any).__omGame;const s=typeof h?.getState==='function'?h.getState():typeof h?.state==='function'?h.state():undefined;return Boolean(s?.rules);});
       const actions:GameBrowserAction[] = recording.mode === 'playable_fail_close'
         ? (index === 0
@@ -4784,7 +4938,7 @@ server.listen(port, '127.0.0.1', () => {
           else if(a.type==='screenshot'){
             const label = a.label ?? `shot-${clientScreenshots[clientIndex].length + 1}`;
             const diagRoot = playtestDir ?? await this.ensurePlaytestDiagnosticsDir(id);
-            const filename = `${room}-${clientIndex+1}-${label}-${randomUUID().slice(0,8)}.png`;
+            const filename = formatPlaytestLabeledFilename({ room, clientNumber: clientIndex + 1, label, token: randomUUID() });
             const shotPath = await safeFile(diagRoot, filename, true);
             await mkdir(path.dirname(shotPath), { recursive: true });
             await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -4797,8 +4951,8 @@ server.listen(port, '127.0.0.1', () => {
             const diagRoot = playtestDir ?? await this.ensurePlaytestDiagnosticsDir(id);
             for (let frameIdx = 0; frameIdx < a.count; frameIdx++) {
               if (frameIdx > 0) await new Promise(resolve => setTimeout(resolve, intervalMs));
-              const label = `${baseLabel}_${frameIdx + 1}`;
-              const filename = `${room}-${clientIndex+1}-${label}-${randomUUID().slice(0,8)}.png`;
+              const label = formatPlaytestBurstLabel(baseLabel, frameIdx + 1);
+              const filename = formatPlaytestBurstFilename({ room, clientNumber: clientIndex + 1, baseLabel, frameNumber: frameIdx + 1, token: randomUUID() });
               const shotPath = await safeFile(diagRoot, filename, true);
               await mkdir(path.dirname(shotPath), { recursive: true });
               await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
@@ -5058,7 +5212,7 @@ server.listen(port, '127.0.0.1', () => {
           ? await safeFile(dir, 'trailer/recording-preview.png', true)
           : cover
             ? await safeFile(dir, 'assets/cover.png', true)
-            : await safeFile(playtestDir!, `${room}-${i+1}-${randomUUID()}.png`, true);
+            : await safeFile(playtestDir!, formatPlaytestEndFilename({ room, clientNumber: i + 1, uuid: randomUUID() }), true);
         await mkdir(path.dirname(screenshotPath),{recursive:true});
         const stagedCoverPath = cover && !recording
           ? path.join(path.dirname(screenshotPath), `.cover-capture-${randomUUID()}.png`)
@@ -5151,7 +5305,7 @@ server.listen(port, '127.0.0.1', () => {
         }
         let contactSheet: { path: string; legend: string; grid: { cols: number; rows: number } } | null = null;
         if (!cover && clientScreenshots[i].length >= 2) {
-          const sheetFilename = `${room}-${i+1}-sheet-${randomUUID().slice(0,8)}.png`;
+          const sheetFilename = formatPlaytestContactSheetFilename({ room, clientNumber: i + 1, token: randomUUID() });
           const sheetPath = await safeFile(playtestDir!, sheetFilename, true);
           contactSheet = await buildPlaytestContactSheet(clientScreenshots[i], sheetPath, { viewport });
         }
@@ -5209,7 +5363,7 @@ server.listen(port, '127.0.0.1', () => {
     return game.shelfProjectId;
   }
 
-  async staticFile(id: string, relative: string, pin?: string): Promise<{ data: Buffer; mime: string }> {
+  async staticFile(id: string, relative: string, pin?: string): Promise<{ data: Buffer; mime: string; templateAssetMtimeMs?: number }> {
     if (relative.toLowerCase() === 'game.json' || relative.toLowerCase()==='trailer/job.json' || isPublishRecord(relative)) throw new GameError('Private game metadata', 404);
     cleanGamePath(relative);
     if (pin !== undefined) return this.withPublication(id, pin, async dir => {
@@ -5261,10 +5415,17 @@ server.listen(port, '127.0.0.1', () => {
     let data = await readFile(file);
     if (card.source === 'template' && root === card.dir && lfsPointer(data)) {
       const directory = await this.runForegroundTemplateDownload(() => hosted.directory(card.resolvedId, card.dir));
-      data = await readFile(await safeFile(directory, relative));
+      file = await safeFile(directory, relative);
+      data = await readFile(file);
       if (lfsPointer(data)) throw new GameError(`Missing Git LFS data for ${card.resolvedId}/${relative}`, 503);
     }
-    return { data, mime: mime[path.extname(file).toLowerCase()] ?? 'application/octet-stream' };
+    const localTemplateAsset = runtimeEnv.deploymentMode() === 'local' && card.source === 'template'
+      && !relative.startsWith('trailer/') && !relative.toLowerCase().startsWith('assets/playtests/');
+    return {
+      data,
+      mime: mime[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
+      ...(localTemplateAsset ? { templateAssetMtimeMs: (await lstat(file)).mtimeMs } : {}),
+    };
   }
 }
 
@@ -5344,10 +5505,17 @@ export function gameProjectsFor(workspace: string, runtimeRoot?: string) {
 export function forgetGameProjects(workspace: string) {
   services.delete(path.resolve(workspace));
 }
+function normalizeGameArtifactPath(relative: string) {
+  return path.posix.normalize(relative.replace(/\\/g, '/')).replace(/^(?:\.\/|\/)+/, '');
+}
 /** Canonical lowercase non-playable auxiliary directories excluded from web exports and status downgrades on write. */
-const nonPlayableAuxiliaryPath = /^(?:trailer|design|exports|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$)/;
+const nonPlayableAuxiliaryPath = /^(?:trailer|design|exports|wechat-minigame|openpaas-minigame|assets\/playtests|assets-raw)(?:\/|$)/;
 /** publish/ holds this computer's publish records (WeChat AppID, preview code): never served, exported or remixed. */
-function isPublishRecord(relative: string) { return /^publish(?:\/|$)/i.test(path.posix.normalize(relative.replace(/\\/g, '/')).replace(/^(?:\.\/|\/)+/, '')); }
+function isPublishRecord(relative: string) { return /^publish(?:\/|$)/i.test(normalizeGameArtifactPath(relative)); }
+/** Derived WeChat ports, local publish records and playtest captures do not belong to a new game. */
+function isRemixSourcePath(relative: string) {
+  return !/^(?:publish|wechat-minigame|assets\/playtests)(?:\/|$)/i.test(normalizeGameArtifactPath(relative));
+}
 
 /**
  * The community feed for the read-only MCP tool. It reads through the server's own loader (`gateway/game-community.ts`):
@@ -5596,6 +5764,9 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
           difficulty: url.searchParams.get('difficulty') ?? undefined,
           ctaText: url.searchParams.get('ctaText') ?? undefined,
           mode: url.searchParams.get('mode') ?? undefined,
+          rewardedUnitId: url.searchParams.get('rewardedUnitId') ?? undefined,
+          interstitialUnitId: url.searchParams.get('interstitialUnitId') ?? undefined,
+          bannerUnitId: url.searchParams.get('bannerUnitId') ?? undefined,
         });
         res.writeHead(200, {
           'Content-Type': exported.mimeType,
@@ -5608,7 +5779,16 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         res.end(exported.data);
         return true;
       }
-      const archive = await service.exportZip(id);
+      const target = url.searchParams.get('target');
+      const rawBundle = url.searchParams.get('bundle');
+      if (rawBundle !== null && rawBundle !== 'default' && rawBundle !== 'es2017') {
+        return json(400, { error: 'Unsupported bundle mode' });
+      }
+      const maxExportBytes = target === 'playgama' ? PLAYGAMA_MAX_ARCHIVE_MB * 1024 * 1024 : maxGameExportBytes;
+      const archive = await service.exportZip(id, {
+        maxBytes: maxExportBytes,
+        ...(rawBundle === 'es2017' ? { bundle: 'es2017' as const } : {}),
+      });
       res.writeHead(200, {
         'Content-Type': 'application/zip',
         'Content-Length': archive.data.length,
@@ -5679,7 +5859,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         // while raw `sec-fetch-dest: empty` reads (Code viewer / export / bundler) receive untouched source HTML.
         if (wantsAdsMock) {
           const adsManifest = await service.get(id).then(card => readGameAdsManifest(card), () => null);
-          payload = injectGameAdsMockHtml(payload, adsManifest ? { placements: adsManifest.placements } : {});
+          payload = injectGameAdsMockHtml(payload, adsManifest ? { placements: adsManifest.placements, gameId: id } : { gameId: id });
         }
         if (hasBridge) payload = injectPreviewBridgeHtml(payload, bridgeToken);
         if (wantsAudioBridge) payload = injectGameAudioBridgeHtml(payload);
@@ -5698,7 +5878,26 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       const isolation = options.isolatedPreview ? "; object-src 'none'; base-uri 'none'" : '';
       const csp = `sandbox allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals${sandbox}; default-src 'self' data: blob: ${playOrigins} ${assetOrigins}; connect-src 'self' blob: data: ${playOrigins} ${assetOrigins} ${sockets} ${GAME_CDN_ORIGINS}; ${gameScriptAndStylePolicy(playOrigins, entry)}; form-action 'none'; worker-src 'none'${isolation}`;
       const originHeaders = options.isolatedPreview ? { 'Origin-Agent-Cluster': '?1', 'Referrer-Policy': 'no-referrer' } : { 'Access-Control-Allow-Origin': '*' };
-      res.writeHead(200, { ...originHeaders, 'Content-Type':file.mime, 'Content-Length':payload.length, 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', ...(executable ? { 'Content-Security-Policy': csp } : {}) }); res.end(payload); return true;
+      const etag = !entry && !executable && file.templateAssetMtimeMs !== undefined
+        ? `W/"${payload.length}-${Math.trunc(file.templateAssetMtimeMs)}"`
+        : undefined;
+      const cacheControl = etag ? 'public, max-age=3600' : 'no-store';
+      if (etag && req.headers?.['if-none-match'] === etag) {
+        res.writeHead(304, { ...originHeaders, 'Cache-Control': cacheControl, ETag: etag, 'X-Content-Type-Options': 'nosniff' });
+        res.end();
+        return true;
+      }
+      res.writeHead(200, {
+        ...originHeaders,
+        'Content-Type': file.mime,
+        'Content-Length': payload.length,
+        'Cache-Control': cacheControl,
+        ...(etag ? { ETag: etag } : {}),
+        'X-Content-Type-Options': 'nosniff',
+        ...(executable ? { 'Content-Security-Policy': csp } : {}),
+      });
+      res.end(payload);
+      return true;
     }
     if (parts.length === 2 && req.method === 'POST') {
       if (action === 'capture-cover') return json(200,await service.captureCover(id,await input(req, LIMIT)));

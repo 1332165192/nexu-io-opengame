@@ -682,6 +682,8 @@ export function SuperAgentWorkspace({
   const [draftSeed, setDraftSeed] = useState<{
     id: number;
     text: string;
+    gameBriefRequestId?: string;
+    remix?: boolean;
     hiddenInstructions?: string;
     contextTags?: SuperAgentContextTag[];
     mode?: SuperAgentCreationModeId;
@@ -1432,7 +1434,7 @@ export function SuperAgentWorkspace({
 
     setAttachments(mergedAttachments);
 
-    if (payload.autoSend) {
+    if (payload.autoSend && !payload.gameBriefRequestId) {
       setPendingAutoSends(current => [
         ...current.filter(entry => entry.payload.existingChatId),
         { id: seq, payload: { ...payload, attachments: mergedAttachments } },
@@ -1448,6 +1450,7 @@ export function SuperAgentWorkspace({
     setDraftSeed({
       id: seq,
       text: payload.prompt,
+      gameBriefRequestId: payload.gameBriefRequestId,
       ...(payload.hiddenInstructions ? { hiddenInstructions: payload.hiddenInstructions } : {}),
       ...(payload.contextTags?.length ? { contextTags: payload.contextTags } : {}),
       mode: payload.mode,
@@ -1473,7 +1476,7 @@ export function SuperAgentWorkspace({
         .catch(() => { /* composer still holds draft + attachments */ });
     }
 
-    if (payload.prompt.trim() || payload.mode || mergedAttachments.length > 0 || payload.initialArtifact) {
+    if (!payload.gameBriefRequestId && (payload.prompt.trim() || payload.mode || mergedAttachments.length > 0 || payload.initialArtifact)) {
       showToast(t('Loaded into Super Agent'), 'info', 'feedback');
     }
   }, [active, chatId, attachments, selection.runtimeId, selection.engine, selection.model, permissionMode, applyChatSnapshot, onChatIdChange, showToast, t]);
@@ -2771,8 +2774,9 @@ export function SuperAgentWorkspace({
         setActiveTabId(`game:${copy.id}`);
         setViewerOpen(true);
         setAttachments([toGameResourceAttachment(copy, title)]);
-        setDraftSeed({ id: ++handoffSeqRef.current, text: '', mode: 'game' });
+        setDraftSeed({ id: ++handoffSeqRef.current, text: '', mode: 'game', remix: !overrides });
         onChatIdChange(conversation.id, true);
+        if (!overrides) showToast(t('Remix - edit in the left input box'), 'info', 'feedback');
         return copy;
       } catch (error) {
         showToast(error instanceof Error ? error.message : t('Could not remix template'), 'error', 'feedback');
@@ -2788,9 +2792,8 @@ export function SuperAgentWorkspace({
       if (!game.external && overrides) {
         return handleRemixGame(game, overrides);
       }
-      const displayTitle = localizedGameTitle(game, locale);
       setGameTemplateSeed({ id: ++handoffSeqRef.current, game });
-      showToast(t('Remix · {title}', { title: displayTitle }), 'info', 'feedback');
+      showToast(t('Remix - edit in the left input box'), 'info', 'feedback');
       return;
     }
 
@@ -3050,7 +3053,7 @@ export function SuperAgentWorkspace({
     if (!active || !pendingAutoSend || sending) return;
     const { payload } = pendingAutoSend;
     const existingChatId = payload.existingChatId;
-    const publishArtifactId = payload.attachments?.some(item => item.publishTarget === 'taptap')
+    const publishArtifactId = payload.attachments?.some(item => item.kind === 'game-project' && item.publishTarget && item.id === payload.initialArtifact?.projectId)
       ? payload.initialArtifact?.id : undefined;
     const needsCloudRuntime = publishArtifactId && getCachedCloudDisklessMode() && !runtimesDir && !runtimesError;
     if (!existingChatId && ((!agentsLoaded && !runtimesError) || needsCloudRuntime)) return;

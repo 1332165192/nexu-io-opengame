@@ -110,6 +110,7 @@ export class ShelfGameSource implements GamePlayContentSource, GameProjectReadPo
       style: meta.style ?? null,
       status: meta.status ?? 'draft',
       cover: null,
+      playableAd: Boolean(meta.playableAd),
       revision: revisionOf(meta),
       updatedAt: meta.updatedAt ?? '',
       shelfProjectId: this.shelf ? meta.shelfProjectId : undefined,
