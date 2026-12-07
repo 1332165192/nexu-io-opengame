@@ -8,6 +8,8 @@ import { findMediaStudio } from '../../../../shared/studio-catalog';
 import { I18nProvider } from '../../i18n/I18n';
 import { AssetComposer, type AssetDraft } from '../AssetComposer';
 import { studioDestination } from '../creativeStudios';
+import { consumeExternalCheckoutPending } from '../entitlementModalBus';
+import { StudioFreeGateCard } from './StudioFreeGateCard';
 import { MediaGenerator } from '../MediaGenerator';
 import {
   closeMonetizationGate,
@@ -65,6 +67,27 @@ describe('Scene-isolated monetization gate attribution (Motion, Assets, Design) 
     await act(async () => root.unmount());
     container.remove();
     closeMonetizationGate();
+  });
+
+  it('opens hosted upgrade pricing in a new tab and arms the cloud checkout return', async () => {
+    await act(async () => root.render(<I18nProvider initialLocale="en">
+      <StudioFreeGateCard pageName="creative_studio" studioId="design" modality="image"
+        cloudCheckout={{ modality: 'image', userPlan: 'free' }} onManageSubscription={vi.fn()} />
+    </I18nProvider>));
+    const upgrade = container.querySelector<HTMLAnchorElement>('a')!;
+    expect(upgrade.target).toBe('_blank');
+    const href = new URL(upgrade.href);
+    expect(href.pathname).toContain('pricing');
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    await act(async () => upgrade.dispatchEvent(click));
+
+    expect(click.defaultPrevented).toBe(false);
+    expect(consumeExternalCheckoutPending()).toEqual({
+      hookId: 'studio_free_gate',
+      entryId: expect.stringMatching(UUID_RE),
+      attribution: { studioId: 'design', modality: 'image', userPlan: 'free' },
+    });
+    expect(mocks.gatewayRequest).not.toHaveBeenCalled();
   });
 
   it('MediaGenerator passes studioId=motion and modality on submit balance error and failure_card_topup click', async () => {

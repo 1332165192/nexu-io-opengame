@@ -9,7 +9,8 @@ import {
   pricingLinkTargetProps,
   useBlackFridayActive,
 } from '../campaignAttribution';
-import { routeUpgradeClick } from '../upgradeRouting';
+import { markExternalCheckoutPending, type EntitlementAttributionContext } from '../entitlementModalBus';
+import { routeUpgradeClick, type UpgradeDestination } from '../upgradeRouting';
 import { setPendingAttribution, useCheckoutReturnRefresh } from '../entitlementAttribution';
 import * as tracking from '../pageTracking';
 import { send } from '../reporting';
@@ -23,6 +24,7 @@ export interface StudioFreeGateCardProps {
   gameId?: string;
   testId?: string;
   iconSize?: number;
+  cloudCheckout?: Pick<EntitlementAttributionContext, 'modality' | 'userPlan'>;
   onManageSubscription: () => void;
 }
 
@@ -38,6 +40,7 @@ export function StudioFreeGateCard({
   gameId,
   testId = 'studio-free-gate',
   iconSize = 20,
+  cloudCheckout,
   onManageSubscription,
 }: StudioFreeGateCardProps) {
   const { locale, t } = useI18n();
@@ -49,7 +52,7 @@ export function StudioFreeGateCard({
     studioId: effectiveStudioId,
     ...(modality ? { modality } : {}),
     ...(validGameId ? { gameId: validGameId } : {}),
-  });
+  }, { enabled: !cloudCheckout });
   const reportedRef = useRef(false);
 
   useEffect(() => {
@@ -67,26 +70,28 @@ export function StudioFreeGateCard({
   // Shared by click and middle click, so both arm the checkout-return refresh and report the click.
   const upgrade = (event: MouseEvent<HTMLAnchorElement>) => {
     const clickedId = entryId;
-    markCheckoutReturn(clickedId);
-    routeUpgradeClick(event, 'opengame_studio_free_gate', clickedId, {
-      context: {
-        studioId: effectiveStudioId,
-        modality: modality ?? 'all',
-        ...(validGameId ? { gameId: validGameId } : {}),
-      },
-      report: destination => send('ui_click', {
-        page_name: pageName,
-        area: 'asset_create',
-        element: 'open_pricing',
-        hook_id: 'studio_free_gate',
-        entry_id: clickedId,
-        destination,
-        ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
-        studio_id: effectiveStudioId,
-        ...(modality ? { modality } : {}),
-        ...(validGameId ? { game_id: validGameId } : {}),
-      }),
+    const report = (destination: UpgradeDestination) => send('ui_click', {
+      page_name: pageName,
+      area: 'asset_create',
+      element: 'open_pricing',
+      hook_id: 'studio_free_gate',
+      entry_id: clickedId,
+      destination,
+      ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+      studio_id: effectiveStudioId,
+      ...(modality ? { modality } : {}),
+      ...(validGameId ? { game_id: validGameId } : {}),
     });
+    if (cloudCheckout) {
+      markExternalCheckoutPending('studio_free_gate', clickedId, { ...cloudCheckout, studioId: effectiveStudioId });
+      report('landing_pricing');
+    } else {
+      markCheckoutReturn(clickedId);
+      routeUpgradeClick(event, 'opengame_studio_free_gate', clickedId, {
+        context: { studioId: effectiveStudioId, modality: modality ?? 'all', ...(validGameId ? { gameId: validGameId } : {}) },
+        report,
+      });
+    }
     window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
   };
 
@@ -103,7 +108,7 @@ export function StudioFreeGateCard({
             modality: modality ?? 'all',
             ...(validGameId ? { gameId: validGameId } : {}),
           })}
-          {...pricingLinkTargetProps()}
+          {...(cloudCheckout ? { target: '_blank', rel: 'noopener noreferrer' } : pricingLinkTargetProps())}
           onAuxClick={event => { if (event.button === 1) upgrade(event); }}
           onClick={upgrade}
         >
