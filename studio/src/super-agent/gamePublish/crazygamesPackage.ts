@@ -44,8 +44,11 @@ export interface CrazyGamesSdkStatus {
 }
 
 const JS_FILE_RE = /\.(?:m?js|cjs)$/i;
+const CSS_FILE_RE = /\.css$/i;
 const TEXT_SCAN_RE = /\.(?:html?|css|m?js|cjs|json|svg)$/i;
 const STUDIO_API_PATH_RE = /^\/(?:motion-api|api)(?:\/|$)/;
+const CSS_URL_RE = /(?<![A-Za-z0-9_-])url\s*\(\s*(?:"((?:\\.|[^"\\])*)"\s*|'((?:\\.|[^'\\])*)'\s*|([^"'()\s][^()]*))\)/gi;
+const CSS_IMPORT_STRING_RE = /@import\s+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')/gi;
 const ROOT_RELATIVE_FILE_PATH_RE = /^\/(?:[A-Za-z0-9._~@+-]+\/)*[A-Za-z0-9._~@+-]+\.[A-Za-z][A-Za-z0-9]{0,11}(?:[?#][^\s"'`]*)?$/;
 const ROOT_RELATIVE_DIR_PREFIX_RE = /^\/[A-Za-z][A-Za-z0-9._~@+-]*(?:\/[A-Za-z0-9._~@+-]+)*\/$/;
 const ROOT_RELATIVE_TEMPLATE_HEAD_RE = /^\/[A-Za-z0-9._~@+-]*(?:\/[A-Za-z0-9._~@+-]*)*$/;
@@ -110,6 +113,45 @@ function extractHtmlScripts(html: string): { srcs: string[]; inlineBodies: strin
     }
   }
   return { srcs, inlineBodies };
+}
+
+function extractHtmlStyles(html: string): string[] {
+  const noHtmlComments = html.replace(/<!--[\s\S]*?-->/g, ' ');
+  const styles: string[] = [];
+  for (const match of noHtmlComments.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
+    const body = match[1];
+    if (body) styles.push(body);
+  }
+  return styles;
+}
+
+function stripCssComments(css: string): string {
+  // Preserve quoted strings so `/*` inside `data:` URIs or `content:` strings is not treated as a comment.
+  return css.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?\*\//g, match => (
+    match.startsWith('/*') ? ' ' : match
+  ));
+}
+
+function isCrazyGamesRootRelativeCssUrl(raw: string): boolean {
+  const value = raw.trim();
+  if (!value.startsWith('/') || value.startsWith('//') || STUDIO_API_PATH_RE.test(value)) {
+    return false;
+  }
+  return value.length > 1 && !/[\r\n]/.test(value);
+}
+
+function extractLeadingSlashCssPaths(source: string): string[] {
+  const cleanCss = stripCssComments(source);
+  const found: string[] = [];
+  for (const match of cleanCss.matchAll(CSS_URL_RE)) {
+    const raw = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+    if (isCrazyGamesRootRelativeCssUrl(raw)) found.push(raw);
+  }
+  for (const match of cleanCss.matchAll(CSS_IMPORT_STRING_RE)) {
+    const raw = (match[1] ?? match[2] ?? '').trim();
+    if (isCrazyGamesRootRelativeCssUrl(raw)) found.push(raw);
+  }
+  return found;
 }
 
 function isRootRelativeStaticPath(value: string): boolean {
@@ -252,7 +294,7 @@ export function inspectCrazyGamesSdk(
   const hasAdFinished = /\badFinished\b/.test(jsCorpus);
   const hasAdError = /\badError\b/.test(jsCorpus);
   const hasMuteAudioHandling = /\bmuteAudio\b|\baddSettingsChangeListener\b/.test(jsCorpus);
-  const hasAdblockFallback = /\badError\b|\bhasAdblock\b|\benvironment\b/.test(jsCorpus);
+  const hasAdblockFallback = /\badError\b|\bhasAdblock\b/.test(jsCorpus);
 
   const missingHooks: string[] = [];
   if (!hasSdkScript) missingHooks.push('crazygames-sdk-v3.js');
@@ -288,11 +330,12 @@ export function inspectCrazyGamesSdk(
 
 /**
  * Finds non-Studio leading-slash root paths (`/assets/...`, `/data/levels.json`, `` `/assets/${id}.png` ``)
- * in HTML attributes, inline `<script>` bodies, and JS modules that break under CrazyGames sub-path hosting.
+ * in HTML attributes, inline `<style>` / `style="..."` blocks, inline `<script>` bodies, JS modules,
+ * and CSS stylesheets (`url(...)` / `@import`) that break under CrazyGames sub-path hosting.
  */
 export function findCrazyGamesLeadingSlashPaths(
   html: string,
-  jsEntries: Iterable<{ name: string; text: string }> = [],
+  assetEntries: Iterable<{ name: string; text: string }> = [],
 ): string[] {
   const found = new Set<string>();
   const cleanHtml = html.replace(/<!--[\s\S]*?-->/g, ' ');
@@ -301,16 +344,37 @@ export function findCrazyGamesLeadingSlashPaths(
     if (!value.startsWith('/') || value.startsWith('//') || STUDIO_API_PATH_RE.test(value)) continue;
     found.add(value);
   }
+  for (const styleBody of extractHtmlStyles(html)) {
+    for (const candidate of extractLeadingSlashCssPaths(styleBody)) {
+      found.add(candidate);
+    }
+  }
+  const htmlWithoutScriptOrStyle = cleanHtml
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, ' ');
+  for (const match of htmlWithoutScriptOrStyle.matchAll(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+    const styleAttr = match[1] ?? match[2] ?? '';
+    for (const candidate of extractLeadingSlashCssPaths(styleAttr)) {
+      found.add(candidate);
+    }
+  }
   const { inlineBodies } = extractHtmlScripts(html);
   for (const body of inlineBodies) {
     for (const candidate of extractLeadingSlashJsPaths(body)) {
       found.add(candidate);
     }
   }
-  for (const entry of jsEntries) {
-    if (!JS_FILE_RE.test(entry.name)) continue;
-    for (const candidate of extractLeadingSlashJsPaths(entry.text)) {
-      found.add(candidate);
+  for (const entry of assetEntries) {
+    if (JS_FILE_RE.test(entry.name)) {
+      for (const candidate of extractLeadingSlashJsPaths(entry.text)) {
+        found.add(candidate);
+      }
+      continue;
+    }
+    if (CSS_FILE_RE.test(entry.name)) {
+      for (const candidate of extractLeadingSlashCssPaths(entry.text)) {
+        found.add(candidate);
+      }
     }
   }
   return [...found];
@@ -384,15 +448,24 @@ export function evaluateCrazyGamesChecks(input: CrazyGamesCheckInput): {
       tone: 'fail',
     });
   } else if (input.bytes > initialLimitBytes) {
-    checks.push({
-      label: 'Package size',
-      value: sdk.mode === 'basic'
-        ? '{size} exceeds Basic Launch 50 MB cap (Studio exports up to 64 MB; CrazyGames Full Launch with SDK v3 allows 250 MB total, 50 MB initial)'
-        : '{size} exceeds 50 MB initial download target (Studio exports up to 64 MB; CrazyGames allows 250 MB total with SDK v3)',
-      vars: { size: formatBytes(input.bytes) },
-      tone: 'warn',
-      notice: true,
-    });
+    if (sdk.mode === 'basic') {
+      checks.push({
+        label: 'Package size',
+        value: '{size} exceeds Basic Launch 50 MB cap (Studio exports up to 64 MB; CrazyGames Full Launch with SDK v3 allows 250 MB total, 50 MB initial)',
+        vars: { size: formatBytes(input.bytes) },
+        fix: 'Compress or remove large images, audio, or assets so the package stays under {limit} MB.',
+        fixVars: { limit: CRAZYGAMES_INITIAL_LIMIT_MB },
+        tone: 'fail',
+      });
+    } else {
+      checks.push({
+        label: 'Package size',
+        value: '{size} exceeds 50 MB initial download target (Studio exports up to 64 MB; CrazyGames allows 250 MB total with SDK v3)',
+        vars: { size: formatBytes(input.bytes) },
+        tone: 'warn',
+        notice: true,
+      });
+    }
   } else {
     checks.push({
       label: 'Package size',
@@ -424,17 +497,17 @@ export function evaluateCrazyGamesChecks(input: CrazyGamesCheckInput): {
       tone: 'ok',
     });
 
-  const textJsEntries: Array<{ name: string; text: string }> = [
+  const textAssetEntries: Array<{ name: string; text: string }> = [
     ...input.entries
-      .filter(entry => JS_FILE_RE.test(entry.name))
+      .filter(entry => JS_FILE_RE.test(entry.name) || CSS_FILE_RE.test(entry.name))
       .map(entry => ({
         name: entry.name,
         text: typeof entry.data === 'string' ? entry.data : decoder.decode(entry.data),
       })),
-    ...(input.packedTexts ?? []).filter(item => JS_FILE_RE.test(item.name)),
+    ...(input.packedTexts ?? []).filter(item => JS_FILE_RE.test(item.name) || CSS_FILE_RE.test(item.name)),
   ];
 
-  const leadingSlashPaths = findCrazyGamesLeadingSlashPaths(input.html, textJsEntries);
+  const leadingSlashPaths = findCrazyGamesLeadingSlashPaths(input.html, textAssetEntries);
   checks.push(leadingSlashPaths.length
     ? {
       label: 'Relative paths',

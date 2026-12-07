@@ -58,7 +58,7 @@ it('features five global destinations and hides China-only platforms for global 
     await act(async () => trigger.click());
 
     const platforms = [...document.querySelectorAll('.om-game-targets-directory ul[aria-label="Platforms"] li')].map(li => li.lastElementChild?.textContent);
-    expect(platforms).toEqual(['OpenDesign', 'Playgama', 'itch.io', 'Telegram Mini App', 'SUD OpenPaaS']);
+    expect(platforms).toEqual(['OpenDesign', 'Playgama', 'CrazyGames', 'itch.io', 'Telegram Mini App', 'SUD OpenPaaS']);
     expect(platforms).not.toContain('WeChat Mini Game');
     expect(platforms).not.toContain('Douyin Mini Game');
     expect(platforms).not.toContain('TapTap');

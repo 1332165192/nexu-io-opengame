@@ -19,6 +19,9 @@ import {
   findCrazyGamesLeadingSlashPaths,
   inspectCrazyGamesSdk,
 } from './crazygamesPackage';
+import crazygamesUi from '../../i18n/game-publish-crazygames-ui.json';
+import { isKnownMessage, preloadAllLocales, translate } from '../../i18n/messages';
+import { gamePublishPlatform } from './platforms';
 
 async function zipEntryNames(blob: Blob): Promise<string[]> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -332,9 +335,9 @@ describe('CrazyGames /export end-to-end packaging & SDK v3 checks', () => {
     });
     expect(over50MbBasic.limitBytes).toBe(CRAZYGAMES_INITIAL_LIMIT_MB * 1024 * 1024);
     expect(over50MbBasic.checks.find(c => c.label === 'Package size')).toMatchObject({
-      tone: 'warn',
-      notice: true,
-      value: expect.stringContaining('Studio exports up to 64 MB'),
+      tone: 'fail',
+      value: expect.stringContaining('Basic Launch 50 MB cap'),
+      fixVars: { limit: CRAZYGAMES_INITIAL_LIMIT_MB },
     });
 
     const over50MbFull = evaluateCrazyGamesChecks({
@@ -481,6 +484,37 @@ describe('CrazyGames /export end-to-end packaging & SDK v3 checks', () => {
     expect(commentOnly.mode).toBe('basic');
     expect(commentOnly.hasLoadingStart).toBe(false);
     expect(commentOnly.hasLoadingStop).toBe(false);
+
+    // Checking `sdk.environment === 'disabled'` alone must NOT satisfy the AdBlock fallback check.
+    const envWithoutAdblock = `
+      async function boot(setMuted) {
+        const sdk = window.CrazyGames?.SDK;
+        if (!sdk || sdk.environment === 'disabled') return;
+        sdk.game.loadingStart();
+        await sdk.init();
+        sdk.game.loadingStop();
+        setMuted(Boolean(sdk.game?.settings?.muteAudio));
+        sdk.game.gameplayStart();
+        sdk.game.gameplayStop();
+        sdk.ad.requestAd('midgame', { adStarted: () => {}, adFinished: () => {} });
+      }
+    `;
+    const missingAdblock = inspectCrazyGamesSdk([
+      { name: 'index.html', data: sdkHtml },
+      { name: 'game.js', data: envWithoutAdblock },
+    ]);
+    expect(missingAdblock.mode).toBe('partial');
+    expect(missingAdblock.hasAdblockFallback).toBe(false);
+    expect(missingAdblock.missingHooks).toContain('adError / AdBlock fallback');
+    expect(missingAdblock.missingHooks).toEqual(['adError / AdBlock fallback']);
+
+    const withAdErrorOnly = inspectCrazyGamesSdk([
+      { name: 'index.html', data: sdkHtml },
+      { name: 'game.js', data: envWithoutAdblock.replace('adFinished: () => {}', 'adFinished: () => {}, adError: () => {}') },
+    ]);
+    expect(withAdErrorOnly.mode).toBe('full');
+    expect(withAdErrorOnly.hasAdblockFallback).toBe(true);
+    expect(withAdErrorOnly.missingHooks).toEqual([]);
   });
 
   it('catches root-relative paths in inline scripts, template literals, and unlisted directories without false positives', () => {
@@ -546,6 +580,159 @@ describe('CrazyGames /export end-to-end packaging & SDK v3 checks', () => {
       tone: 'fail',
       vars: { paths: '/data/levels.json' },
     });
+  });
+
+  it('scans CSS url() and @import in inline <style>, unpacked .css, and VFS-packed .css without false positives', () => {
+    const htmlWithStyles = [
+      '<!DOCTYPE html><html><head>',
+      '<style>',
+      '  /* background: url(/assets/commented-inline.png); @import "/assets/commented.css"; */',
+      '  @import "/assets/theme.css";',
+      '  .hero { background: url(/assets/bg.png) no-repeat center / cover; }',
+      '  .ok-rel { background: url(./assets/bg.png); }',
+      '  .ok-data { background: url("data:image/png;base64,iVBORw0KGgo="); }',
+      '  .ok-svg { background: url("data:image/svg+xml,<svg>/*not a comment*/</svg>"); }',
+      '  .ok-https { background: url(https://cdn.example.com/bg.png); }',
+      '  .ok-proto { background: url(//cdn.example.com/bg.png); }',
+      '  .ok-studio { background: url(/motion-api/assets/a1/versions/v1/media); }',
+      '</style>',
+      '</head><body style="background-image: url(\'/assets/inline-attr.png\')">',
+      '<div style="background: url(./assets/ok-inline.png)"></div>',
+      '</body></html>',
+    ].join('\n');
+
+    const detected = findCrazyGamesLeadingSlashPaths(htmlWithStyles, [
+      {
+        name: 'styles/main.css',
+        text: [
+          '/* @import "/assets/ignored.css"; background: url(/assets/ignored.png); */',
+          '@import \'/assets/reset.css\' screen;',
+          '@import url("/assets/ui.css");',
+          '.card { background-image: url("/assets/card.png?v=2"); }',
+          '.ok-rel { background: url(./assets/card.png); }',
+          '.ok-data { background: url(data:image/png;base64,AAA); }',
+          '.ok-https { background: url("https://cdn.example.com/card.png"); }',
+          '.ok-proto { background: url("//cdn.example.com/card.png"); }',
+        ].join('\n'),
+      },
+    ]);
+
+    expect(detected).toEqual([
+      '/assets/bg.png',
+      '/assets/theme.css',
+      '/assets/inline-attr.png',
+      '/assets/ui.css',
+      '/assets/card.png?v=2',
+      '/assets/reset.css',
+    ]);
+
+    // Unpacked .css file fails Relative paths check.
+    const unpackedCssCheck = evaluateCrazyGamesChecks({
+      bytes: 2048,
+      fileCount: 2,
+      html: '<!DOCTYPE html><html><head><link rel="stylesheet" href="./styles/app.css"></head><body></body></html>',
+      missingFiles: [],
+      entries: [
+        { name: 'index.html', data: '<!DOCTYPE html><html><head><link rel="stylesheet" href="./styles/app.css"></head><body></body></html>' },
+        { name: 'styles/app.css', data: '@import "/assets/theme.css"; body { background: url(/assets/bg.png); }' },
+      ],
+    });
+    expect(unpackedCssCheck.checks.find(c => c.label === 'Relative paths')).toMatchObject({
+      tone: 'fail',
+      vars: { paths: '/assets/bg.png, /assets/theme.css' },
+    });
+
+    // VFS-packed .css file also fails Relative paths check.
+    const packedCssCheck = evaluateCrazyGamesChecks({
+      bytes: 2048,
+      fileCount: 2,
+      html: '<!DOCTYPE html><html><body></body></html>',
+      missingFiles: [],
+      entries: [{ name: 'index.html', data: '<!DOCTYPE html><html><body></body></html>' }],
+      packedTexts: [{ name: 'styles/vfs.css', text: 'body { background: url(/assets/vfs-bg.png); }' }],
+    });
+    expect(packedCssCheck.checks.find(c => c.label === 'Relative paths')).toMatchObject({
+      tone: 'fail',
+      vars: { paths: '/assets/vfs-bg.png' },
+    });
+
+    // Relative, data:, https://, and // URLs in CSS pass cleanly.
+    const cleanCssCheck = evaluateCrazyGamesChecks({
+      bytes: 2048,
+      fileCount: 2,
+      html: '<!DOCTYPE html><html><head><style>.a{background:url(./assets/bg.png);}</style></head><body></body></html>',
+      missingFiles: [],
+      entries: [
+        { name: 'index.html', data: '<!DOCTYPE html><html><head><style>.a{background:url(./assets/bg.png);}</style></head><body></body></html>' },
+        {
+          name: 'styles/clean.css',
+          data: [
+            '@import "./theme.css";',
+            '.a { background: url(./assets/bg.png); }',
+            '.b { background: url("data:image/png;base64,AAA"); }',
+            '.c { background: url(https://cdn.example.com/a.png); }',
+            '.d { background: url(//cdn.example.com/b.png); }',
+          ].join('\n'),
+        },
+      ],
+    });
+    expect(cleanCssCheck.checks.find(c => c.label === 'Relative paths')?.tone).toBe('ok');
+  });
+
+  it('instructs unzipping the package and uploading the unzipped folder on developer.crazygames.com/submit and keeps all 10 non-English locales synced', async () => {
+    await preloadAllLocales();
+    const cg = gamePublishPlatform('crazygames')!;
+    const downloadStep = cg.steps[0];
+    const uploadStep = cg.steps[1];
+    expect(downloadStep.title.toLowerCase()).toContain('unzip');
+    expect(downloadStep.why.toLowerCase()).toContain('unzip');
+    expect(downloadStep.why).toContain('index.html');
+    expect(uploadStep.todo[0]).toContain('crazygames.com/preview');
+    expect(uploadStep.todo[0].toLowerCase()).toContain('zip');
+    expect(uploadStep.todo[1]).toContain('developer.crazygames.com/submit');
+    expect(uploadStep.todo[1].toLowerCase()).toContain('unzipped folder');
+    expect(uploadStep.todo[1]).toContain('index.html');
+
+    const locales = Object.keys(crazygamesUi) as Array<keyof typeof crazygamesUi>;
+    expect(locales.length).toBe(10);
+    const zhKeys = Object.keys(crazygamesUi['zh-CN']).sort();
+    const stepStrings = [
+      cg.name,
+      cg.effort,
+      cg.resultTitle,
+      cg.resultDetail,
+      cg.resultAction,
+      ...cg.steps.flatMap(step => [
+        step.short,
+        step.title,
+        step.why,
+        ...step.todo,
+        step.cta,
+        ...(step.links ?? []).map(link => link.label),
+      ]),
+    ].filter((value): value is string => Boolean(value));
+
+    for (const text of stepStrings) {
+      expect(isKnownMessage(text), `unknown i18n key: "${text}"`).toBe(true);
+    }
+
+    for (const locale of locales) {
+      const entries = crazygamesUi[locale] as Record<string, string>;
+      expect(Object.keys(entries).sort(), locale).toEqual(zhKeys);
+      for (const [key, value] of Object.entries(entries)) {
+        expect(value.trim(), `${locale}: ${key}`).not.toBe('');
+        const keyPlaceholders = [...key.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
+        const valPlaceholders = [...value.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
+        expect(valPlaceholders, `${locale}: ${key}`).toEqual(keyPlaceholders);
+      }
+      for (const text of stepStrings) {
+        const translated = translate(locale, text);
+        expect(translated.trim(), `${locale}: empty translation for "${text}"`).not.toBe('');
+        if (text !== 'CrazyGames' && text !== 'QA & Upload') {
+          expect(translated, `${locale}: untranslated "${text}"`).not.toBe(text);
+        }
+      }
+    }
   });
 
   it('propagates VFS manifest mismatches cleanly via shared readVfsPackedEntries instead of silently ignoring them', async () => {

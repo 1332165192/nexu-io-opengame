@@ -1129,7 +1129,7 @@ describe('GamePublish right-panel consolidation', () => {
 
       const gameGroup = host.querySelector('section[aria-label="Game platforms"]');
       const gameLabels = [...(gameGroup?.querySelectorAll('[role="radio"]') ?? [])].map(el => el.getAttribute('aria-label'));
-      expect(gameLabels).toEqual(['Playgama', 'itch.io', 'Telegram Mini App', 'SUD OpenPaaS']);
+      expect(gameLabels).toEqual(['Playgama', 'CrazyGames', 'itch.io', 'Telegram Mini App', 'SUD OpenPaaS']);
 
       const adGroup = host.querySelector('section[aria-label="Playable ad networks"]');
       const adLabels = [...(adGroup?.querySelectorAll('[role="radio"]') ?? [])].map(el => el.getAttribute('aria-label'));
@@ -1169,7 +1169,7 @@ describe('GamePublish right-panel consolidation', () => {
       expect(host.querySelector('button.om-gp-china-toggle')).toBeNull();
       const cnGameGroup = host.querySelector('section[aria-label="游戏平台"]');
       const cnLabels = [...(cnGameGroup?.querySelectorAll('[role="radio"]') ?? [])].map(el => el.getAttribute('aria-label'));
-      expect(cnLabels.length).toBe(10);
+      expect(cnLabels.length).toBe(11);
       expect(cnLabels[0]).toBe('微信小游戏');
     } finally {
       delete (globalThis as { __OM_IP_COUNTRY__?: unknown }).__OM_IP_COUNTRY__;

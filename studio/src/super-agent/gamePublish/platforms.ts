@@ -371,16 +371,16 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
     id: 'crazygames',
     group: 'Global',
     name: 'CrazyGames',
-    effort: 'Download the zip · test in QA Tool · Basic or SDK v3',
+    effort: 'Download & unzip · test in QA Tool · Basic or SDK v3',
     badge: 'CG',
     steps: [
       {
         kind: 'package',
         packageTarget: 'crazygames',
         short: 'Download',
-        title: 'Download the CrazyGames zip',
-        why: 'CrazyGames takes a root-index.html zip (up to 50 MB for Basic Launch; CrazyGames allows up to 250 MB with SDK v3, while Studio exports up to 64 MB).',
-        todo: ['Download the zip'],
+        title: 'Download and unzip the CrazyGames package',
+        why: 'Download the zip and unzip it so index.html sits at the root of the folder (up to 50 MB for Basic Launch; CrazyGames allows up to 250 MB with SDK v3, while Studio exports up to 64 MB).',
+        todo: ['Download the zip and unzip it into a folder with index.html at the root'],
         cta: 'Downloaded',
       },
       {
@@ -388,8 +388,8 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
         title: 'Test in QA Tool and upload in Developer Portal',
         why: 'Only your CrazyGames developer account can upload builds and verify ad/audio hooks in the QA Tool.',
         todo: [
-          'Open the CrazyGames QA Tool and drag in the zip to verify loading, relative paths, and SDK v3 hooks (if integrated)',
-          'Sign in to CrazyGames Developer Portal, create a game, and upload the zip',
+          'Open the CrazyGames QA Tool (crazygames.com/preview) and drag in the zip to verify loading, relative paths, and SDK v3 hooks (if integrated)',
+          'Sign in at developer.crazygames.com/submit, create a game, and upload the unzipped folder (with index.html at the root — /submit rejects .zip files)',
           'Fill in English title, description, controls, tags, cover artwork, and gameplay video/screenshots',
         ],
         links: [CRAZYGAMES_PORTAL, CRAZYGAMES_PREVIEW, CRAZYGAMES_DOCS],
