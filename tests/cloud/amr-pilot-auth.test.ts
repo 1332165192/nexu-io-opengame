@@ -575,6 +575,84 @@ test('Revoking a session stops renewal for its active Pilot grant leases', async
   }
 });
 
+test('A released Pilot grant stays valid, and another process adopts it: renewed at once and on schedule, with the same ticket', async () => {
+  const pilot = await startPilotStub();
+  try {
+    const scheduler = new FakeScheduler();
+    const token = `amr-grant-${'h'.repeat(43)}`;
+    const renewTimes: number[] = [];
+    let issued = 0;
+    let revoked = 0;
+    const auth = new AmrPilotAuthClient({
+      baseUrl,
+      serviceToken,
+      now: scheduler.now,
+      fetch: async (url, init) => {
+        const { pathname } = new URL(String(url));
+        if (init?.method === 'POST' && pathname === '/api/internal/pilot/authorizations') {
+          issued += 1;
+          return Response.json({ ...identity, id: 'grant-handover', token, expires: new Date(scheduler.now() + 600_000).toISOString() }, { status: 201 });
+        }
+        if (init?.method === 'POST' && pathname === '/api/internal/pilot/authorizations/grant-handover/renew') {
+          renewTimes.push(scheduler.now());
+          return Response.json({ ...identity, id: 'grant-handover', expires: new Date(scheduler.now() + 600_000).toISOString() }, { status: 200 });
+        }
+        if (init?.method === 'DELETE' && pathname === '/api/internal/pilot/authorizations/grant-handover') {
+          revoked += 1;
+          return new Response(null, { status: 204 });
+        }
+        throw new Error(`Unexpected request: ${init?.method} ${pathname}`);
+      },
+    });
+    const session = { key: 'session-handover', readIdentity: async () => identity };
+
+    // The process that started the turn shuts down: it stops renewing and does not revoke.
+    const leaving = createPilotAuthorization(auth, { PILOT_URLS: pilot.url }, { now: scheduler.now, timers: scheduler.timers });
+    const first = await leaving.access(session).open();
+    first.release();
+    await leaving.revokeSession(session.key);
+    assert.equal(scheduler.pendingCount, 0);
+    assert.equal(revoked, 0, 'a released grant is not revoked, not even on logout in the old process');
+
+    // The process that picks the turn up adopts the same grant.
+    const picking = createPilotAuthorization(auth, { PILOT_URLS: pilot.url }, { now: scheduler.now, timers: scheduler.timers });
+    await scheduler.advanceBy(120_000);
+    const adopted = await picking.access(session).adopt(first.grant);
+    await scheduler.flushMicrotasks();
+    assert.equal(issued, 1, 'no second grant is issued');
+    assert.deepEqual(renewTimes, [scheduler.now()], 'the adopted grant is renewed at once');
+    assert.equal(scheduler.pendingCount, 1);
+    await scheduler.advanceBy(300_000);
+    assert.equal(renewTimes.length, 2, 'then on the usual schedule');
+    await adopted.client.listModels();
+    assert.deepEqual(pilot.authorizations, [`Bearer ${token}`], 'Pilot is called with the grant it already holds');
+
+    // Logout revokes the adopted grant.
+    await picking.revokeSession(session.key);
+    assert.equal(revoked, 1);
+    assert.equal(scheduler.pendingCount, 0);
+
+    // A session that ended or now belongs to someone else cannot adopt the grant.
+    for (const readIdentity of [async () => null, async () => ({ ...identity, actor: 'someone-else' })]) {
+      await assert.rejects(
+        picking.access({ key: 'session-other', readIdentity }).adopt(first.grant),
+        (error: Error & { status?: number; code?: string }) => error.status === 401 && error.code === 'AMR_SESSION_REQUIRED',
+      );
+    }
+    await assert.rejects(picking.access(undefined).adopt(first.grant), (error: Error & { status?: number }) => error.status === 401);
+    await assert.rejects(
+      picking.access({ key: 'session-down', readIdentity: async () => { throw new Error('redis down'); } }).adopt(first.grant),
+      (error: Error & { status?: number }) => error.status === 503,
+    );
+    assert.equal(renewTimes.length, 2, 'a refused adoption renews nothing');
+
+    await picking.access(session).discard(first.grant);
+    assert.equal(revoked, 2);
+  } finally {
+    await pilot.close();
+  }
+});
+
 test('Pilot grant renewal revokes and stops without renewing when the session disappears or changes identity, and retries on readIdentity errors', async () => {
   const pilot = await startPilotStub();
   try {

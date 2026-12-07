@@ -2,6 +2,7 @@ import type { PilotClient } from '@powerformer-internal/pilot-sdk';
 import {
   AmrPilotAuthError,
   type AmrPilotAuthClient,
+  type AmrPilotGrant,
   type AmrPilotIdentity,
   type AmrPilotSession,
 } from '../../../src/auth/amr-pilot-auth.ts';
@@ -37,12 +38,24 @@ export interface PilotAuthorizationOptions {
 
 export interface PilotGrantLease {
   client: PilotClient;
+  /** The grant Pilot holds for the turn, kept on disk so another process can take the turn over (OPEND-6259). */
+  grant: AmrPilotGrant;
   revoke(): Promise<void>;
+  /** Stops renewing the grant here without revoking it, so another process can adopt it. */
+  release(): void;
 }
 
 export interface PilotAccess {
   sessionKey?: string;
   open(): Promise<PilotGrantLease>;
+  /**
+   * Takes over a grant another process issued for a turn Pilot still runs (OPEND-6259): checks that the signed-in
+   * person still owns it, renews it at once and keeps renewing it here. Throws 401 `AMR_SESSION_REQUIRED` when the
+   * session ended or belongs to someone else, and 503 when the session cannot be checked now.
+   */
+  adopt(grant: AmrPilotGrant): Promise<PilotGrantLease>;
+  /** Revokes a grant no turn will use again. */
+  discard(grant: AmrPilotGrant): Promise<void>;
 }
 
 const defaultTimers: PilotAuthorizationTimers = {
@@ -72,24 +85,50 @@ export function createPilotAuthorization(
   const now = options.now ?? (() => Date.now());
   const timers = options.timers ?? defaultTimers;
 
-  async function open(session: AmrPilotSession | undefined): Promise<PilotGrantLease> {
-    if (!session) throw sessionRequired();
-    const readIdentity = () => session.readIdentity().catch(() => {
-      throw new CloudTurnError(503, 'PILOT_AUTH_UNAVAILABLE', 'Unable to verify your cloud session.');
-    });
-    const identity = await readIdentity();
-    if (!identity) throw sessionRequired();
+  const readIdentity = (session: AmrPilotSession) => session.readIdentity().catch(() => {
+    throw new CloudTurnError(503, 'PILOT_AUTH_UNAVAILABLE', 'Unable to verify your cloud session.');
+  });
+  const requireAddresses = () => {
     const addresses = pilotAddresses(env);
     if (!addresses.length) {
       throw new CloudTurnError(503, 'PILOT_UNAVAILABLE', 'The cloud Agent is unavailable.');
     }
+    return addresses;
+  };
+
+  async function open(session: AmrPilotSession | undefined): Promise<PilotGrantLease> {
+    if (!session) throw sessionRequired();
+    const identity = await readIdentity(session);
+    if (!identity) throw sessionRequired();
+    const addresses = requireAddresses();
     const grant = await auth.issuePilotGrant(identity).catch(error => {
       if (error instanceof AmrPilotAuthError && error.status === 403) {
         throw new CloudTurnError(403, 'PILOT_AUTH_FORBIDDEN', 'Your AMR account cannot use this cloud workspace.');
       }
       throw new CloudTurnError(503, 'PILOT_AUTH_UNAVAILABLE', 'Unable to authorize the cloud Agent.');
     });
+    const { lease, revoke, startRenewal } = track(session, grant, addresses);
+    try {
+      // Logout can race issuance or the session recheck. Revoke the late grant in both cases.
+      if (!sameIdentity(await readIdentity(session), grant)) throw sessionRequired();
+      startRenewal(false);
+      return lease();
+    } catch (error) {
+      await revoke();
+      throw error;
+    }
+  }
 
+  async function adopt(session: AmrPilotSession | undefined, grant: AmrPilotGrant): Promise<PilotGrantLease> {
+    if (!session || !sameIdentity(await readIdentity(session), grant)) throw sessionRequired();
+    const { lease, startRenewal } = track(session, grant, requireAddresses());
+    // The process that renewed the grant has gone away: renew now, then on the usual schedule.
+    startRenewal(true);
+    return lease();
+  }
+
+  /** Tracks a grant under its session, renews it on a schedule and builds the Pilot client that presents it. */
+  function track(session: AmrPilotSession, grant: AmrPilotGrant, addresses: ReturnType<typeof pilotAddresses>) {
     let leases = active.get(session.key);
     if (!leases) {
       leases = new Set();
@@ -211,26 +250,40 @@ export function createPilotAuthorization(
       }
     };
 
-    try {
-      // Logout can race issuance or the session recheck. Revoke the late grant in both cases.
-      if (!sameIdentity(await readIdentity(), grant) || revocation) throw sessionRequired();
-      const client = createPilotClient(env, {
-        getTicket: async () => {
-          if (revocation) throw new Error('The Pilot grant has been revoked.');
-          return grant.token;
-        },
-      }, addresses)!;
-      scheduleNextRenewal();
-      return { client, revoke };
-    } catch (error) {
-      await revoke();
-      throw error;
-    }
+    const release = () => {
+      stopRenewal();
+      tracked.delete(revoke);
+      if (!tracked.size && active.get(session.key) === tracked) active.delete(session.key);
+    };
+
+    return {
+      revoke,
+      startRenewal(now: boolean) {
+        if (revocation) throw sessionRequired();
+        if (now) void renewOnce();
+        else scheduleNextRenewal();
+      },
+      lease(): PilotGrantLease {
+        const client = createPilotClient(env, {
+          getTicket: async () => {
+            if (revocation) throw new Error('The Pilot grant has been revoked.');
+            return grant.token;
+          },
+        }, addresses)!;
+        return { client, grant, revoke, release };
+      },
+    };
   }
 
   return {
     access(session: AmrPilotSession | undefined): PilotAccess {
-      return { sessionKey: session?.key, open: () => open(session) };
+      return {
+        sessionKey: session?.key,
+        open: () => open(session),
+        adopt: grant => adopt(session, grant),
+        discard: grant => auth.revokePilotGrant(grant)
+          .catch(() => console.warn('[pilot-auth] Could not revoke a Pilot grant')),
+      };
     },
     async revokeSession(sessionKey: string): Promise<void> {
       await Promise.all([...active.get(sessionKey) ?? []].map(revoke => revoke()));
