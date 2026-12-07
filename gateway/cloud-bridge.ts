@@ -44,6 +44,8 @@ export type CloudBridgeOptions = {
   pilotSession?: (sessionKey: string) => AmrPilotSession;
   /** Issues each Pilot turn's OpenGame MCP tokens (OPEND-6188); without it turns run without them. */
   pilotTurnTokens?: PilotTurnTokenIssuer;
+  /** Hard limit of one Pilot turn (`PILOT_TURN_TIMEOUT_MINUTES`); `SUPER_AGENT_TURN_TIMEOUT_MS` without it. */
+  pilotTurnLimitMs?: number;
   /** The workspace's asset library (OPEND-6234); the api binds it to its asset library service. */
   library?: {
     index(workspaceId: string, input: LibraryIndexInput): Promise<unknown>;
@@ -131,6 +133,7 @@ export async function createCloudBridge(
     import('./cloud/pilot/run.ts'),
   ]);
   pilotRun.setPilotTurnTokenIssuer(options.pilotTurnTokens);
+  pilotRun.setPilotTurnLimitMs(options.pilotTurnLimitMs);
   if (runtimes.isLocalDirectEnabled(env)) {
     throw new CloudBridgeConfigError('local Agent CLIs are still enabled after setting the cloud deployment mode');
   }

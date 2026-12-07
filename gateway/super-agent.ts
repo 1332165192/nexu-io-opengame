@@ -169,6 +169,7 @@ import {
   cancelPilotInput,
   PILOT_STOP_CONFIRM_MS,
   pilotInputRequestId,
+  pilotTurnLimitMs,
   pilotTurnTokenAccess,
   resumePilotTurn,
   runPilotTurn,
@@ -3777,7 +3778,7 @@ export class SuperAgentConversations {
     void this.persist(active, immediate);
   }
 
-  /** The in-memory record of a running turn. The turn is stopped when `timeoutMs` runs out. */
+  /** The in-memory record of a running turn. The turn is stopped `limitMs` after `startedAt`, at once if that has passed. */
   private newActiveTurn(chat: SuperAgentChat, init: {
     turnOptions?: Pick<SuperAgentTurnInput, 'approvalTimeoutMs' | 'paidGenerationPolicy' | 'failFastOnApproval'>;
     pilotGrant?: PilotGrantLease;
@@ -3787,7 +3788,7 @@ export class SuperAgentConversations {
     runtime: SuperAgentRuntimeContext;
     runtimeId?: string;
     bin?: string;
-    timeoutMs: number;
+    limitMs: number;
   }): ActiveSuperAgentChat {
     let finish = () => {};
     const done = new Promise<void>(resolve => { finish = resolve; });
@@ -3820,8 +3821,11 @@ export class SuperAgentConversations {
       bin: init.bin,
       abortController: new AbortController(),
       timer: setTimeout(
-        () => void this.stop(chat.id, Object.assign(new Error('Agent session timed out. Existing projects and assets remain saved.'), { turnLimitReached: true })),
-        init.timeoutMs,
+        () => void this.stop(chat.id, Object.assign(new Error('Agent session timed out. Existing projects and assets remain saved.'), {
+          turnLimitReached: true,
+          turnLimitMs: init.limitMs,
+        })),
+        Math.max(0, init.startedAt + init.limitMs - Date.now()),
       ),
     };
   }
@@ -4062,7 +4066,7 @@ export class SuperAgentConversations {
         runtime,
         runtimeId: resolvedRuntimeId,
         bin: resolvedBin,
-        timeoutMs: SUPER_AGENT_TURN_TIMEOUT_MS,
+        limitMs: resolvedRuntimeId === PILOT_RUNTIME_ID ? pilotTurnLimitMs() : SUPER_AGENT_TURN_TIMEOUT_MS,
       });
       this.active.set(id, active);
       if (resolvedRuntimeId !== PILOT_RUNTIME_ID) {
@@ -4098,6 +4102,7 @@ export class SuperAgentConversations {
       chat.error = undefined;
       chat.errorCode = undefined;
       chat.turnLimitReached = undefined;
+      chat.turnLimitMs = undefined;
       chat.lastTurnDiagnostics = undefined;
       chat.approvals = [];
       chat.lastTurnDurationMs = undefined;
@@ -5740,8 +5745,8 @@ export class SuperAgentConversations {
         attachedDesignComments: [],
         runtime,
         runtimeId: PILOT_RUNTIME_ID,
-        // The turn keeps its original time limit; one already past it is stopped at once.
-        timeoutMs: Math.max(0, record.startedAt + SUPER_AGENT_TURN_TIMEOUT_MS - Date.now()),
+        // The turn keeps its original start time, so one already past the limit is stopped at once.
+        limitMs: pilotTurnLimitMs(),
       });
       active.pilotRequestId = record.requestId;
       active.turnUserMessageId = [...chat.messages].reverse().find(message => message.role === 'user')?.id;
@@ -9062,9 +9067,9 @@ export class SuperAgentConversations {
     // Closed failure category so Studio can offer the right recovery (sign in, switch Agent, continue after timeout).
     active.chat.errorCode = error ? errorAttribution?.error_code : undefined;
     // Only the per-turn timer stop (not idle, request or network timeouts) is the hard turn limit.
-    active.chat.turnLimitReached = failure instanceof Error && (failure as Error & { turnLimitReached?: boolean }).turnLimitReached === true
-      ? true
-      : undefined;
+    const turnLimit = failure instanceof Error ? failure as Error & { turnLimitReached?: boolean; turnLimitMs?: number } : undefined;
+    active.chat.turnLimitReached = turnLimit?.turnLimitReached === true ? true : undefined;
+    active.chat.turnLimitMs = turnLimit?.turnLimitReached === true ? turnLimit.turnLimitMs : undefined;
     active.chat.approvals = [];
     active.chat.intent = inferSuperAgentIntent(active.chat);
     this.syncProjectDir(active.chat);

@@ -24,7 +24,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AttachmentRef, InputStatus, PilotClient, SendInputOptions } from '@powerformer-internal/pilot-sdk';
 import { dataDirKey, isCloudDataOwner } from '../../../shared/cloud-data-dir.ts';
-import type { SuperAgentChat, SuperAgentPilotInput } from '../../../shared/super-agent.ts';
+import { SUPER_AGENT_TURN_TIMEOUT_MS, type SuperAgentChat, type SuperAgentPilotInput } from '../../../shared/super-agent.ts';
 import type { PilotTurnClaims, PilotTurnTokens } from '../../../src/auth/pilot-turn-token.ts';
 import type { PilotHandover } from './attachments.ts';
 import { createPilotEventTranslator, pilotMessageId, type PilotEventSink, type PilotTranslatorResume } from './events.ts';
@@ -70,6 +70,18 @@ let processTurnTokenIssuer: PilotTurnTokenIssuer | undefined;
 /** Called by the cloud bridge at startup with the server's issuer. */
 export function setPilotTurnTokenIssuer(issuer: PilotTurnTokenIssuer | undefined): void {
   processTurnTokenIssuer = issuer;
+}
+
+let processTurnLimitMs: number | undefined;
+
+/** Called by the cloud bridge at startup with the configured per-turn limit (`PILOT_TURN_TIMEOUT_MINUTES`). */
+export function setPilotTurnLimitMs(limitMs: number | undefined): void {
+  processTurnLimitMs = limitMs;
+}
+
+/** The hard limit of one Pilot turn: the cloud server's setting, otherwise `SUPER_AGENT_TURN_TIMEOUT_MS`. */
+export function pilotTurnLimitMs(): number {
+  return processTurnLimitMs ?? SUPER_AGENT_TURN_TIMEOUT_MS;
 }
 
 /** Who a conversation store's turn tokens are issued for, and the issuer (none: no tokens). */

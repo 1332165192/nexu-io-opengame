@@ -468,6 +468,7 @@ interface CloudBridgeModule {
     amrPilotAuth?: AmrPilotAuthClient;
     pilotTurnTokens?: PilotTurnTokenIssuer;
     pilotSession?: (sessionKey: string) => AmrPilotSession;
+    pilotTurnLimitMs?: number;
     library?: {
       index(workspaceId: string, input: CloudLibraryIndexInput): Promise<unknown>;
       versionFile(workspaceId: string, assetId: string, versionId: string): Promise<CloudLibraryVersionFile | null>;
@@ -532,7 +533,7 @@ export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): b
  */
 export function loadCloudBridge(config: Pick<AppConfig,
   | 'APP_DATA_DIR' | 'APP_PUBLIC_ORIGIN' | 'AMR_API_INTERNAL_URL' | 'OPENDESIGN_API_URL' | 'OPENGAME_INTERNAL_API_TOKEN'
-  | 'SESSION_SECRET' | 'DEV_PAT' | 'AUTH_MODE'
+  | 'SESSION_SECRET' | 'DEV_PAT' | 'AUTH_MODE' | 'PILOT_TURN_TIMEOUT_MINUTES'
 >, authStore?: AuthStore, authCache?: Pick<AuthKeyValueCache, 'get'>): Promise<CloudBridge> {
   cloudBridge ??= (async () => {
     const moduleUrl = new URL('../../gateway/cloud-bridge.ts', import.meta.url).href;
@@ -546,6 +547,7 @@ export function loadCloudBridge(config: Pick<AppConfig,
       ...(config.OPENGAME_INTERNAL_API_TOKEN && authStore && authCache
         ? { pilotSession: (sessionKey: string) => amrPilotSession(sessionKey, authCache, authStore) }
         : {}),
+      pilotTurnLimitMs: config.PILOT_TURN_TIMEOUT_MINUTES * 60_000,
       library: {
         index: async (workspaceId, input) => cloudLibraryIndexer?.indexShelfFiles({ workspaceId, ...input }),
         versionFile: async (workspaceId, assetId, versionId) => {

@@ -799,7 +799,10 @@ export type SuperAgentRemoteState = {
   cursor?: { sessionId: string; value: string };
 };
 
-/** Hard per-turn limit for a Super Agent run; the gateway stops the turn (keeping saved files) when it elapses. */
+/**
+ * Hard per-turn limit for a Super Agent run; the gateway stops the turn (keeping saved files) when it elapses.
+ * The cloud server configures its own limit for Pilot turns (`PILOT_TURN_TIMEOUT_MINUTES`).
+ */
 export const SUPER_AGENT_TURN_TIMEOUT_MS = 30 * 60_000;
 
 export type SuperAgentChat = {
@@ -848,8 +851,10 @@ export type SuperAgentChat = {
   error?: string;
   /** Closed failure category of the last failed turn (same values as `super_agent_turn_result.error_code`). */
   errorCode?: SuperAgentErrorCode;
-  /** True when the last turn was stopped by the hard per-turn limit (`SUPER_AGENT_TURN_TIMEOUT_MS`). */
+  /** True when the last turn was stopped by the hard per-turn limit. */
   turnLimitReached?: boolean;
+  /** The limit that stopped the last turn, set with `turnLimitReached`. */
+  turnLimitMs?: number;
   /** Lightweight per-turn runtime recovery and guard diagnostics. */
   lastTurnDiagnostics?: {
     routingDiscoveryRetried?: boolean;

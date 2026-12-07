@@ -17,6 +17,7 @@ import {
   pilotInputRequestId,
   resumePilotTurn,
   runPilotTurn,
+  setPilotTurnLimitMs,
   settlePilotInput,
   type PilotSessions,
   type PilotTurnDeps,
@@ -749,6 +750,67 @@ test('cloud turn: a new turn revokes the grant an earlier turn left on disk befo
     assert.equal((await service().waitForChat(chat.id)).state, 'idle');
     assert.deepEqual(grants.discarded, ['grant-earlier']);
   });
+}));
+
+test('cloud turn: the configured turn limit stops the turn and the conversation records that limit', () => fixture(async store => {
+  const pilot = new FakePilot();
+  setPilotTurnLimitMs(200);
+  try {
+    await cloudService(store, pilot, async ({ service, runtime }) => {
+      const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+      await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+      const done = await service().waitForChat(chat.id);
+      assert.equal(done.errorCode, 'TIMEOUT', done.error);
+      assert.equal(done.turnLimitReached, true);
+      assert.equal(done.turnLimitMs, 200);
+      assert.equal(pilot.inputs.get(pilotInputRequestId(chat.id, 'req-1'))?.state, 'cancelled');
+    });
+  } finally {
+    setPilotTurnLimitMs(undefined);
+  }
+}));
+
+test('picking a turn up: the configured limit counts from the turn\'s original start', () => fixture(async store => {
+  const pilot = new FakePilot();
+  const limitMs = 60 * 60_000;
+  setPilotTurnLimitMs(limitMs);
+  try {
+    await cloudService(store, pilot, async ({ service, restart, runtime }) => {
+      const startedMinutesAgo = async (id: string, minutes: number) => {
+        const file = await service().file(id);
+        const saved = JSON.parse(await readFile(file, 'utf8')) as SuperAgentChat;
+        saved.remote!.activeInput!.startedAt = Date.now() - minutes * 60_000;
+        await writeFile(file, JSON.stringify(saved, null, 2));
+      };
+
+      // Past the former 30-minute limit but within the configured one: the picked-up turn keeps running.
+      const within = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+      await service().start(within.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+      await until(() => pilot.inputs.has(pilotInputRequestId(within.id, 'req-1')), 'Pilot holds the input');
+      await restart();
+      await startedMinutesAgo(within.id, 31);
+      await service().resumePilot(within.id, runtime);
+      await until(() => service().active.has(within.id), 'the turn is picked up');
+      await settle();
+      assert.equal((await service().get(within.id)).state, 'running');
+      pilot.finish(pilotInputRequestId(within.id, 'req-1'), 'completed');
+      assert.equal((await service().waitForChat(within.id)).state, 'idle');
+
+      // Past the configured limit: the picked-up turn is stopped at once.
+      const past = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+      await service().start(past.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+      await until(() => pilot.inputs.has(pilotInputRequestId(past.id, 'req-1')), 'Pilot holds the input');
+      await restart();
+      await startedMinutesAgo(past.id, 61);
+      await service().resumePilot(past.id, runtime);
+      const stopped = await service().waitForChat(past.id);
+      assert.equal(stopped.errorCode, 'TIMEOUT', stopped.error);
+      assert.equal(stopped.turnLimitReached, true);
+      assert.equal(stopped.turnLimitMs, limitMs);
+    });
+  } finally {
+    setPilotTurnLimitMs(undefined);
+  }
 }));
 
 test('standalone TapTap publishing mounts the owned Shelf game and preserves its pinned preview after the turn', () => fixture(async store => {
