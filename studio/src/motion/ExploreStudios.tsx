@@ -669,7 +669,8 @@ function RoutedExploreStudios(props: ExploreProps) {
   // While Explore sits hidden behind another page, keep the route it was showing, so returning to the
   // community feed finds its open post and filters instead of a freshly mounted home.
   const shown = useRef(pathname);
-  if (props.active) shown.current = pathname;
+  // Only Explore's own paths count: on the way out the location changes before `active` turns off.
+  if (props.active && (pathname === '/' || pathname === '/explore' || pathname.startsWith('/explore/'))) shown.current = pathname;
   return <ExploreStudiosView {...props} pathname={shown.current} />;
 }
 

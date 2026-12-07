@@ -13,15 +13,17 @@ import { PricingEntry } from './PricingEntry';
 import { useLocation } from 'react-router';
 import { HOME_COMMUNITY_PATH } from './homeRoutes';
 import { writeWorkspaceHistory } from '../utils/workspaceHistory';
+import { workspacePageHref } from './workspacePageRouting';
 import './homeLanding.css';
 
-/** The Community path, keeping the embedding parameters (`embed`, `hostChrome`) every other page keeps. */
+/**
+ * The Community path. Built from the Explore link so it keeps what every workspace link keeps (embedding
+ * parameters, the open project, session and project hash), with only the path swapped for Community.
+ */
 function communityTarget() {
-  const current = new URLSearchParams(window.location.search);
-  const kept = new URLSearchParams();
-  for (const key of ['embed', 'hostChrome']) { const value = current.get(key); if (value !== null) kept.set(key, value); }
-  const search = kept.toString();
-  return search ? `${HOME_COMMUNITY_PATH}?${search}` : HOME_COMMUNITY_PATH;
+  const explore = new URL(workspacePageHref(window.location.href, { explore: true }), window.location.origin);
+  explore.pathname = HOME_COMMUNITY_PATH;
+  return explore.pathname + explore.search + explore.hash;
 }
 
 /** Studios shown on the home bar, in this order. Other studios are not on the bar this release. */
