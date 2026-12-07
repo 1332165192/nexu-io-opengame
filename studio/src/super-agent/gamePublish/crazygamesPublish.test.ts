@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -101,7 +102,20 @@ describe('CrazyGames /export end-to-end packaging & SDK v3 checks', () => {
         name: 'AI Hero Sprite',
         version: { source: 'generated', name: 'AI Hero Sprite' },
       }));
-      const bgmPrepared = await library.prepare(bgmPath);
+      // Studio CI runners do not install ffmpeg/ffprobe, so build the prepared WAV snapshot
+      // directly while still exercising AssetLibrary disk storage and live HTTP /export bundling.
+      const bgmPrepared: Awaited<ReturnType<AssetLibrary['prepare']>> = {
+        file: bgmPath,
+        media: {
+          modality: 'audio',
+          mimeType: 'audio/wav',
+          extension: 'wav',
+          bytes: wavBytes.length,
+          duration: 0.1,
+        },
+        bytes: wavBytes.length,
+        sha256: createHash('sha256').update(wavBytes).digest('hex'),
+      };
       const bgmAsset = await store.lock(() => library.addLocked(bgmPrepared, {
         name: 'AI BGM Loop',
         version: { source: 'generated', name: 'AI BGM Loop' },
