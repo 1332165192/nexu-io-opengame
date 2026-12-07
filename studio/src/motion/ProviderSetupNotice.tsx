@@ -2,7 +2,7 @@ import * as tracking from './pageTracking';
 import type { MouseEvent } from 'react';
 import { buildSubscriptionUrl } from './accountOffer';
 import { markExternalCheckoutPending } from './entitlementModalBus';
-import type { GatewayStatus, Model, ProviderState } from '../../../shared/gateway';
+import type { GatewayStatus, Model } from '../../../shared/gateway';
 import { Button } from 'open-design-ui/button';
 import { useToast } from '../hooks/useToast';
 import { StudioToastViewport } from '../components/StudioToastViewport';
