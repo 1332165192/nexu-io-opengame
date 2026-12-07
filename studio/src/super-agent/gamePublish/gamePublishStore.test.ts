@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { inflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { zipStore } from './gamePackage';
+import { setCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import { validProperties } from '../../../../tracking/core.ts';
 import { studioEvents } from '../../../../tracking/events.ts';
 
@@ -44,6 +46,8 @@ const startBgTask = vi.fn();
 vi.mock('../backgroundSuperAgentTask', () => ({
   startBackgroundSuperAgentTask: (...args: unknown[]) => startBgTask(...args),
 }));
+const createHostedChat = vi.fn();
+const startHostedTurn = vi.fn();
 const getChat = vi.fn();
 const stopChat = vi.fn();
 const deleteChat = vi.fn();
@@ -51,6 +55,8 @@ const trackSilentChat = vi.fn(() => () => {});
 vi.mock('../superAgentClient', () => ({
   SILENT_PUBLISH_CHAT_PREFIX: '__opengame_publish_bg__:',
   trackSilentPublishChat: (...args: unknown[]) => trackSilentChat(...args),
+  createSuperAgentChat: (...args: unknown[]) => createHostedChat(...args),
+  startSuperAgentTurn: (...args: unknown[]) => startHostedTurn(...args),
   getSuperAgentChat: (...args: unknown[]) => getChat(...args),
   stopSuperAgentChat: (...args: unknown[]) => stopChat(...args),
   deleteSuperAgentChat: (...args: unknown[]) => deleteChat(...args),
@@ -622,6 +628,60 @@ describe('gamePublishStore', () => {
     const session = gamePublishSessionFor(input.artifactId)!;
     expect(session.package?.state).toBe('ready');
     expect(session.package?.result?.checks.some(c => c.tone === 'fail')).toBe(false);
+  });
+
+  it('starts a bound hosted repair without an installed local Agent or client instructions', async () => {
+    setCachedCloudDisklessMode(true);
+    try {
+      const { startBackgroundSuperAgentTask } = await vi.importActual<typeof import('../backgroundSuperAgentTask')>('../backgroundSuperAgentTask');
+      createHostedChat.mockResolvedValue({ conversation: { id: 'hosted-repair' } });
+      startHostedTurn.mockResolvedValue({ conversation: { id: 'hosted-repair', state: 'running' } });
+      const attachment = { kind: 'game-project', id: input.gameId, title: input.gameTitle, versionId: '17', publishTarget: 'playgama', publishAction: 'fix' } as const;
+      const result = await startBackgroundSuperAgentTask({ title: 'repair', prompt: 'Fix the package', mode: 'game', attachments: [attachment], hiddenInstructions: 'client-only' });
+      expect(result.ok).toBe(true);
+      expect(createHostedChat).toHaveBeenCalledWith({ title: 'repair', intent: 'game' });
+      expect(startHostedTurn).toHaveBeenCalledWith('hosted-repair', { requestId: expect.any(String), text: 'Fix the package', mode: 'game', attachments: [attachment] });
+    } finally {
+      setCachedCloudDisklessMode(null);
+    }
+  });
+
+  it('carries the selected build to hosted SDK and guide turns and rebuilds the exact repaired revision', async () => {
+    setCachedCloudDisklessMode(true);
+    try {
+      vi.stubGlobal('location', new URL('https://studio.example'));
+      const seenRevisions: string[] = [];
+      vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+        const url = new URL(path, location.origin);
+        if (url.pathname.endsWith('/files')) return Response.json({ files: [{ path: 'index.html' }] });
+        if (url.pathname.endsWith('/export')) {
+          const revision = url.searchParams.get('revision') ?? '';
+          seenRevisions.push(revision);
+          const script = revision === '17' ? '<script src="/assets/game.js"></script>' : '';
+          return new Response(zipStore([{ name: 'index.html', data: `<!doctype html><html><head>${script}</head><body><canvas></canvas></body></html>` }]));
+        }
+        return new Response('missing', { status: 404 });
+      }));
+      startBgTask.mockResolvedValueOnce({ ok: true, chat: { id: 'repair', state: 'idle', remote: { packageRepair: {
+        gameId: input.gameId, sourceRevision: '17', target: 'crazygames', revision: '18',
+      } } } });
+      gamePublishActions.open({ ...input, revision: '17' });
+      gamePublishActions.setLinkToo(input.artifactId, false);
+      gamePublishActions.choose(input.artifactId, 'crazygames');
+      await settle();
+      const repair = startBgTask.mock.calls[0]?.[0];
+      const common = { kind: 'game-project', publishTarget: 'crazygames', versionId: '17', id: input.gameId };
+      expect(repair?.attachments, JSON.stringify(gamePublishSessionFor(input.artifactId)?.package)).toEqual([expect.objectContaining({ ...common, publishAction: 'fix', publishChecks: expect.arrayContaining(['Relative paths']) })]);
+      expect(repair.hiddenInstructions).toBeUndefined();
+      expect(seenRevisions).toContain('18');
+      expect(gamePublishSessionFor(input.artifactId)?.revision).toBe('17');
+      for (const [focus, action] of [['sdk', 'sdk'], ['publish', 'guide']] as const) {
+        gamePublishActions.startCrazyGamesAgent(input.artifactId, { focus });
+        expect(handoff.mock.calls.at(-1)?.[0].attachments).toEqual([expect.objectContaining({ ...common, publishAction: action })]);
+      }
+    } finally {
+      setCachedCloudDisklessMode(null);
+    }
   });
 
   it('does not trigger silent auto-adapt when reading game files fails with a transient exception', async () => {

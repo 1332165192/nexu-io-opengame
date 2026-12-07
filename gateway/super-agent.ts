@@ -136,6 +136,7 @@ import {
   type SuperAgentPreferences,
   type SuperAgentPromptSegment,
   type SuperAgentQueuedMessage,
+  isHostedPackageTarget,
   type SuperAgentResourceAttachment,
   type SuperAgentToolEvent,
   type SuperAgentTurnActivity,
@@ -176,7 +177,7 @@ import {
   type PilotTurnDeps,
   type PilotTurnOutcome,
 } from './cloud/pilot/run.ts';
-import { taptapTurnAttachment } from './cloud/pilot/input.ts';
+import { publishTurnAttachment } from './cloud/pilot/input.ts';
 import { checkPilotDelivery, PILOT_DELIVERY_NOTICES } from './cloud/pilot/delivery.ts';
 import { gameShelf } from './cloud/shelf/client.ts';
 import { libraryAccessFor } from './cloud/shelf/library-index.ts';
@@ -5607,6 +5608,7 @@ export class SuperAgentConversations {
     const turnToken = pilotTurnTokenAccess(this.store.directory, runtimeEnv.get('dataDir'));
     return {
       appOrigin: resolvePublicOrigin(runtime.origin),
+      readPublishRevision: async projectId => (await gameShelf()?.getRevision({ projectId }))?.revision,
       sessions: this.pilotSessionsFor(active),
       readGame: gameId => gameProjectsFor(this.store.directory).get(gameId),
       persist: () => this.persist(active, true),
@@ -5622,8 +5624,11 @@ export class SuperAgentConversations {
   /** Ends a Pilot turn on what Pilot said about its input. */
   private async endPilotTurn(active: ActiveSuperAgentChat, outcome: PilotTurnOutcome) {
     if (outcome.state === 'stopped' || active.stopped) return;
-    if (outcome.state === 'idle' && outcome.game && !taptapTurnAttachment(active, outcome.game.gameId)) {
-      await this.deliverPilotGame(active, outcome.game.gameId);
+    if (outcome.state === 'idle' && outcome.game) {
+      const selection = publishTurnAttachment(active);
+      if (selection?.publishTarget !== 'taptap' && selection?.publishAction !== 'guide') {
+        await this.deliverPilotGame(active, outcome.game.gameId, selection);
+      }
     }
     if (active.stopped) return;
     const stop = active.pilotStop;
@@ -5845,9 +5850,16 @@ export class SuperAgentConversations {
    * playable change marks the game as written this turn, so ending the turn sets it ready and shows the
    * delivery card through the same path local Agents use.
    */
-  private async deliverPilotGame(active: ActiveSuperAgentChat, gameId: string) {
+  private async deliverPilotGame(active: ActiveSuperAgentChat, gameId: string, selection?: SuperAgentResourceAttachment) {
     const result = await checkPilotDelivery({
       gameId,
+      onDelivered: revision => {
+        if (selection?.id === gameId && selection.publishAction === 'fix' && isHostedPackageTarget(selection.publishTarget)) {
+          active.chat.remote = { ...active.chat.remote, packageRepair: {
+            gameId, target: selection.publishTarget, sourceRevision: selection.versionId, revision,
+          } };
+        }
+      },
       games: gameProjectsFor(this.store.directory),
       shelf: gameShelf(),
       signal: active.abortController?.signal,

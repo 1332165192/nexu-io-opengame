@@ -812,7 +812,11 @@ function files(contents: Record<string, string>, sizes: Record<string, number> =
 }
 
 it('downloads one H5 folder with the entry and dynamic assets from the pinned revision', async () => {
-  const requests = files({ 'index.html': 'game', 'assets/audio #1.wav': 'sound', 'game.json': 'private' });
+  const requests = files({
+    'index.html': 'game', 'assets/audio #1.wav': 'sound', 'game.json': 'private',
+    'wechat-minigame/game.js': 'wechat port', 'openpaas-minigame/main.js': 'sud port',
+    'assets/playtests/frame.png': 'diagnostic',
+  }, { 'assets/playtests/frame.png': 80 * 1024 * 1024 });
   open();
   const result = await gamePublishActions.buildPackage(artifact.id, 'taptap');
   const zip = readProjectZip(Buffer.from(await result!.blob.arrayBuffer()));
@@ -861,8 +865,8 @@ it('hands a hosted game revision to channel publishing without carrying signed p
   gamePublishActions.startCrazyGamesAgent(artifact.id);
   const handoff = consumeSuperAgentHandoff()!;
   expect(handoff.initialArtifact?.url).toBe('/motion-api/games/space-game/play/index.html?revision=17');
-  expect(handoff.attachments).toEqual([{ kind: 'game-project', id: gameId, title: artifact.title, versionId: '17' }]);
-  expect(handoff.hiddenInstructions).toContain('/motion-api/games/space-game/export?revision=17');
+  expect(handoff.attachments).toEqual([{ kind: 'game-project', id: gameId, title: artifact.title, versionId: '17', publishTarget: 'crazygames', publishAction: 'guide' }]);
+  expect(handoff.hiddenInstructions).toBeUndefined();
   expect(JSON.stringify(handoff)).not.toContain('preview-token');
 });
 

@@ -670,7 +670,7 @@ export function gameReader(gameId: string, ...[first, second]: LoaderArgs) {
 export async function buildTaptapPackage(gameId: string, slug: string, revision?: string): Promise<GamePackageResult> {
   const reader = gameReader(gameId, revision);
   const files = (await reader.inventory()).filter(file =>
-    !/^(?:game\.json$|publish\/|trailer\/job\.json$)/i.test(file.path)
+    !EXCLUDED_GAME_PATH.test(file.path)
     && !file.path.split('/').some(part => part.startsWith('.')));
   if (!files.some(file => file.path === 'index.html')) throw loadError('index.html', 404);
   if (files.length > 65535) throw new Error('Too many files for a ZIP. Remove unused game assets and retry.');

@@ -28,7 +28,7 @@ import { publishAccountAttribution } from '../../motion/pageTracking';
 import { newTrackingId, send } from '../../motion/reporting';
 import { queueSuperAgentHandoff } from '../../motion/superAgentHandoff';
 import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
-import type { SuperAgentArtifact } from '../../../../shared/super-agent';
+import { isHostedPackageTarget, type HostedPackageTarget, type SuperAgentArtifact, type SuperAgentChat, type SuperAgentResourceAttachment } from '../../../../shared/super-agent';
 import { startBackgroundSuperAgentTask } from '../backgroundSuperAgentTask';
 import { deleteSuperAgentChat, getSuperAgentChat, SILENT_PUBLISH_CHAT_PREFIX, stopSuperAgentChat, trackSilentPublishChat } from '../superAgentClient';
 import { wechatClient, wechatSizeIssue, type WechatConfirmStepKey, type WechatPublishStatus } from './wechatClient';
@@ -164,9 +164,10 @@ function update(artifactId: string, patch: Partial<GamePublishSession>) {
   emit();
 }
 
-function publishGameAttachment(session: GamePublishSession) {
-  const versionId = remixEditRevision(session.gameId, session.revision);
-  return { kind: 'game-project' as const, id: session.gameId, title: session.gameTitle, ...(versionId ? { versionId } : {}) };
+function publishGameAttachment(session: GamePublishSession, versionId: string | undefined,
+  publishTarget?: HostedPackageTarget, publishAction?: SuperAgentResourceAttachment['publishAction']) {
+  return { kind: 'game-project' as const, id: session.gameId, title: session.gameTitle, ...(versionId ? { versionId } : {}),
+    ...(publishTarget ? { publishTarget, publishAction } : {}) };
 }
 
 function hostedPublishArtifact(session: GamePublishSession, revision?: string): Partial<SuperAgentArtifact> {
@@ -735,7 +736,7 @@ export const gamePublishActions = {
    * When blocking errors occur on the first attempt, silently triggers a background Agent adaptation
    * without exposing manual fix buttons or polluting the user's conversation, then rebuilds once.
    */
-  async buildPackage(artifactId: string, options?: { allowAutoFix?: boolean } | 'taptap' | 'taptap-store'): Promise<GamePackageResult | undefined> {
+  async buildPackage(artifactId: string, options?: { allowAutoFix?: boolean; repairRevision?: string } | 'taptap' | 'taptap-store'): Promise<GamePackageResult | undefined> {
     const session = sessions.get(artifactId);
     const platform = sessionPublishPlatform(session);
     const step = platform?.steps[session?.stepIndex ?? 0];
@@ -755,6 +756,8 @@ export const gamePublishActions = {
     const slug = gameSlug(session.gameTitle, session.gameId);
     const runAutoAdapt = async (
       failureItems: string[],
+      checkLabels: string[],
+      revision: string | undefined,
       fallbackPatch: { package: GamePublishPackageState; status: GamePublishStatus },
     ) => {
       if (!allowAutoFix || !failureItems.length) {
@@ -786,8 +789,10 @@ export const gamePublishActions = {
         const started = await startBackgroundSuperAgentTask({
           title: `${SILENT_PUBLISH_CHAT_PREFIX}adapt:${session.gameId}`,
           prompt: say('Fix packaging issues for “{title}” ({name})', { title: session.gameTitle, name: targetName }),
-          hiddenInstructions,
-          ...(getCachedCloudDisklessMode() ? { attachments: [publishGameAttachment(session)] } : {}),
+          ...(getCachedCloudDisklessMode() ? {
+            attachments: [{ ...publishGameAttachment(session, revision, isHostedPackageTarget(target) ? target : undefined, 'fix'),
+              ...(isHostedPackageTarget(target) ? { publishChecks: checkLabels } : {}) }],
+          } : { hiddenInstructions }),
           mode: 'game',
         });
         if (!isCurrent()) {
@@ -820,13 +825,22 @@ export const gamePublishActions = {
         autoFixCleanups.set(artifactId, () => cleanup(true));
 
         let polls = 0;
-        const finishAndRebuild = (stopRunning: boolean) => {
+        const finishAndRebuild = (stopRunning: boolean, conversation?: SuperAgentChat) => {
           if (settled) return;
           settled = true;
           cleanup(stopRunning);
           if (!isCurrent()) return;
+          let repairRevision: string | undefined;
+          if (getCachedCloudDisklessMode() && isHostedPackageTarget(target)) {
+            const repair = conversation?.remote?.packageRepair;
+            if (conversation?.state !== 'idle' || !repair || repair.gameId !== session.gameId || repair.target !== target || repair.sourceRevision !== revision) {
+              update(artifactId, fallbackPatch);
+              return;
+            }
+            repairRevision = repair.revision;
+          }
           update(artifactId, { package: undefined, status: WAITING });
-          void gamePublishActions.buildPackage(artifactId, { allowAutoFix: false });
+          void gamePublishActions.buildPackage(artifactId, { allowAutoFix: false, repairRevision });
         };
 
         const checkState = async () => {
@@ -839,7 +853,7 @@ export const gamePublishActions = {
               timer = setTimeout(() => void checkState(), AUTO_FIX_POLL_MS);
               return;
             }
-            finishAndRebuild(conversation.state === 'running' || conversation.state === 'waiting');
+            finishAndRebuild(conversation.state === 'running' || conversation.state === 'waiting', conversation);
           } catch {
             if (cancelled || settled || !isCurrent()) return;
             if (polls < 3) {
@@ -859,7 +873,7 @@ export const gamePublishActions = {
           }, maxPolls * AUTO_FIX_POLL_MS);
           timer = setTimeout(() => void checkState(), AUTO_FIX_POLL_MS);
         } else {
-          finishAndRebuild(started.chat.state === 'waiting');
+          finishAndRebuild(started.chat.state === 'waiting', started.chat);
         }
       } catch {
         if (!isCurrent()) return;
@@ -868,7 +882,7 @@ export const gamePublishActions = {
     };
 
     try {
-      const revision = await resolveRemixOutputRevision(session.gameId, session.revision);
+      const revision = (typeof options === 'object' && options.repairRevision) || await resolveRemixOutputRevision(session.gameId, session.revision);
       if (!isCurrent()) return;
       const remixVersion = getCopySyncedVersion(session.gameId);
       const fetchFiles = gamePackageFetch(session.gameId, revision);
@@ -917,7 +931,7 @@ export const gamePublishActions = {
           const detail = `${say(check.label)}: ${say(check.value, check.vars)}`;
           return check.fix ? `${detail} (${say(check.fix, check.fixVars)})` : detail;
         });
-        await runAutoAdapt(failureItems, {
+        await runAutoAdapt(failureItems, failedChecks.map(check => check.label), revision, {
           package: { state: 'ready', target, result, remixVersion, autoFixAttempted: true },
           status: { tone: 'error', key: '{count} check(s) failed', vars: { count: failedChecks.length } },
         });
@@ -1051,12 +1065,24 @@ export const gamePublishActions = {
    * CrazyGames: hands CrazyGames SDK v3 integration, build adaptation, and grounded English
    * submission prep (stopping before legal attestation and Submit for review) to the Agent.
    */
-  startCrazyGamesAgent(artifactId: string, options?: { focus?: 'publish' | 'sdk' }) {
+  async startCrazyGamesAgent(artifactId: string, options?: { focus?: 'publish' | 'sdk' }) {
     const session = sessions.get(artifactId);
     if (!session) return;
     const slug = gameSlug(session.gameTitle, session.gameId);
     const origin = typeof location === 'undefined' ? '' : location.origin;
-    const revision = remixEditRevision(session.gameId, session.revision);
+    const run = platformRuns.get(artifactId);
+    let revision = remixEditRevision(session.gameId, session.revision);
+    if (getCachedCloudDisklessMode() && hasUnsavedRemixChanges(session.gameId)) {
+      try {
+        revision = await resolveRemixOutputRevision(session.gameId, session.revision);
+      } catch (error) {
+        if (platformRuns.get(artifactId) === run) update(artifactId, {
+          package: { state: 'failed', target: 'crazygames', error: error instanceof Error ? error.message : String(error) },
+        });
+        return;
+      }
+      if (platformRuns.get(artifactId) !== run) return;
+    }
     const exportUrl = origin + gamePublishPath(session.gameId, 'export', revision);
     const orientation = session.orientation ?? 'unknown (inspect project metadata or canvas)';
     const checks = session.package?.result?.checks ?? [];
@@ -1067,7 +1093,7 @@ export const gamePublishActions = {
     update(artifactId, { status: { tone: 'running', key: 'The Agent is guiding you in the conversation' } });
     queueSuperAgentHandoff({
       prompt,
-      hiddenInstructions: [
+      hiddenInstructions: getCachedCloudDisklessMode() ? undefined : [
         `The user requested CrazyGames publishing assistance for “${session.gameTitle}” (game ID ${session.gameId}, orientation: ${orientation}).`,
         'Read the CrazyGames publishing & SDK v3 guide first via opendesign://workflow/game/crazygames (opendesign_catalog(kind="workflows", action="get", id="game/crazygames")).',
         `1. Inspect the project via opendesign_project_read(action="get", studio="game", projectId="${session.gameId}") and opendesign_file_read(studio="game", projectId="${session.gameId}", path=...) on index.html and primary JS entries.`,
@@ -1084,11 +1110,11 @@ export const gamePublishActions = {
       newChat: !session.chatId,
       autoSend: true,
       ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
-      ...(!session.chatId && session.artifact ? {
+      ...(!session.chatId && (getCachedCloudDisklessMode() || session.artifact) ? {
         initialArtifact: getCachedCloudDisklessMode() ? hostedPublishArtifact(session, revision) : { ...session.artifact, id: session.artifactId },
         title: session.gameTitle,
       } : {}),
-      ...(getCachedCloudDisklessMode() ? { attachments: [publishGameAttachment(session)] } : {}),
+      ...(getCachedCloudDisklessMode() ? { attachments: [publishGameAttachment(session, revision, 'crazygames', options?.focus === 'sdk' ? 'sdk' : 'guide')] } : {}),
     });
   },
   /** On-demand Agent help for a manual console step when the user explicitly requests assistance. */
@@ -1124,7 +1150,7 @@ export const gamePublishActions = {
       }),
       hiddenInstructions,
       ...(getCachedCloudDisklessMode() ? {
-        attachments: [publishGameAttachment(session)],
+        attachments: [publishGameAttachment(session, remixEditRevision(session.gameId, session.revision))],
         ...(!session.chatId ? { initialArtifact: hostedPublishArtifact(session, remixEditRevision(session.gameId, session.revision)), title: session.gameTitle } : {}),
       } : {}),
       mode: 'game',
