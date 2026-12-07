@@ -33,7 +33,7 @@ import { getMotionSignedIn } from '../motion/trackingContext';
 import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { GameLeaderboards } from '../motion/game/GameLeaderboards';
 import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
-import { getRemixState, readRemixSpec, setSkinSelection } from '../motion/game/gameSkins';
+import { readRemixSpec, requestRemixPanelOpen } from '../motion/game/gameSkins';
 import { GameSkinStrip } from './GameRemixPanel';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
 import {
@@ -1079,7 +1079,7 @@ export function ModeResourceShowcase({
   onSurpriseMe?: () => void | Promise<void>;
   onPreloadGameFeed?: () => void;
   composer: ReactNode;
-  onApplyTemplate: () => void;
+  onApplyTemplate: (options?: { remix?: boolean }) => void;
   onFocusComposer?: () => void;
   onPickPrompt: (prompt: string, meta?: PickPromptMeta) => void;
   onOpenAllResources: (category: ResourceCategoryTab) => void;
@@ -1801,7 +1801,7 @@ export function ModeResourceShowcase({
       gameTemplate: isSelected ? null : game,
     });
     if (!isSelected) {
-      onApplyTemplate();
+      onApplyTemplate({ remix: true });
       onFocusComposer?.();
     }
   };
@@ -1868,6 +1868,7 @@ export function ModeResourceShowcase({
     const title = localizedGameTitle(game, locale);
     const cover = coverUrl(game) ?? (game.source === 'mine' ? genreCovers[game.genre] : null);
     const isMine = game.source === 'mine';
+    const reskinTemplate = !isMine && !game.multiplayer && onPlayGame ? readRemixSpec(game) : null;
     const mineAttachment = isMine ? toGameResourceAttachment(game, title) : null;
     const isSelected = isMine
       ? Boolean(mineAttachment && selectedKeys.has(resourceKey(mineAttachment)))
@@ -1944,14 +1945,13 @@ export function ModeResourceShowcase({
                 icon={<RemixIcon name="share-forward-line" size={13} />}
               />
             )}
-            {/* The 1-click remix entry sits between share and remix; it stays on screen, they show on hover. */}
-            {!isMine && onPlayGame && readRemixSpec(game) && (
+            {/* The 1-click reskin entry sits between share and remix and opens the template detail directly. */}
+            {reskinTemplate && (
               <GameSkinStrip
-                template={readRemixSpec(game)!}
-                onPick={skinId => {
-                  // Opens the trial with this look already on; numbers the player set earlier are kept.
-                  setSkinSelection(game.id, { ...getRemixState().selections[game.id], skinId, params: getRemixState().selections[game.id]?.params ?? {} });
-                  reportGameRemixClick('skin_option', game, skinId);
+                template={reskinTemplate}
+                onOpen={() => {
+                  requestRemixPanelOpen(game.id, game.templatePublicationId);
+                  reportGameRemixClick('skin_option', game, 'open');
                   playShowcaseGame(game);
                 }}
               />
@@ -1964,8 +1964,8 @@ export function ModeResourceShowcase({
                 data-composer-source
                 data-selected={isSelected ? true : undefined}
                 aria-pressed={isSelected}
-                title={`${t(isMine ? 'Attach' : 'Remix')}: ${title}`}
-                aria-label={`${t(isMine ? 'Attach' : 'Remix')}: ${title}`}
+                title={`${isMine ? t('Attach') : t('Remix', undefined, 'game')}: ${title}`}
+                aria-label={`${isMine ? t('Attach') : t('Remix', undefined, 'game')}: ${title}`}
                 onClick={() => {
                   if (!isMine && !isSelected) reportGameClick('game_market', 'remix_game', game);
                   selectGameForAgent(game);
@@ -1976,7 +1976,7 @@ export function ModeResourceShowcase({
                   size={12}
                 />
                 <span>
-                  {isMine ? (isSelected ? t('Selected') : t('Attach')) : t('Remix')}
+                  {isMine ? (isSelected ? t('Selected') : t('Attach')) : t('Remix', undefined, 'game')}
                 </span>
               </Button>
             )}
@@ -2092,7 +2092,7 @@ export function ModeResourceShowcase({
               // Attach the template as a reference, prefill an editable prompt, and focus the composer
               // so the user can review or customize their request before sending.
               onChangeModeOptions?.({ gameTemplate: game });
-              onApplyTemplate();
+              onApplyTemplate({ remix: true });
               onFocusComposer?.();
             }}
             onCreateFromTrend={(opportunity) => {
