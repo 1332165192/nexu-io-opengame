@@ -55,6 +55,8 @@ export function createPilotEventTranslator(
   let replaceNext = false;
   const startedTools = new Set<string>();
   const finishedTools = new Set<string>();
+  /** Each call's arguments from the model's reply, kept until its result arrives. */
+  const callArgs = new Map<string, Record<string, unknown>>();
   const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
 
   const nextMessage = () => {
@@ -98,7 +100,10 @@ export function createPilotEventTranslator(
     const text = event.text || draftText;
     if (text.trim()) await sink({ type: 'message.complete', messageId, text });
     nextMessage();
-    for (const call of event.calls) await startTool(call.id, call.name, undefined, call.arguments);
+    for (const call of event.calls) {
+      callArgs.set(call.id, call.arguments);
+      await startTool(call.id, call.name, undefined, call.arguments);
+    }
     usage.inputTokens += event.usage.input;
     usage.outputTokens += event.usage.output;
     usage.totalTokens += event.usage.total;
@@ -109,11 +114,17 @@ export function createPilotEventTranslator(
     if (finishedTools.has(event.callId)) return;
     await startTool(event.callId, event.name);
     finishedTools.add(event.callId);
+    const args = callArgs.get(event.callId);
+    callArgs.delete(event.callId);
+    // Pilot's result text is the tool's full text output; the conversation shows it as the card's Output and
+    // reads it the same way as a local runtime's result.
     await sink({
       type: 'tool.finished',
       callId: event.callId,
       tool: event.name,
+      ...(args ? { args } : {}),
       ok: event.outcome === 'ok',
+      ...(event.text ? { output: event.text } : {}),
       ...(event.text.trim() ? { summary: clip(event.text) } : {}),
     });
   };
