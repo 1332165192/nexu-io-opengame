@@ -29,22 +29,35 @@ Open **MCP · Connect Agent** in Studio to connect an external client to the hos
 | `opendesign_project_write` | `create` a private game with a title and a stable `requestId` |
 | `opendesign_file_read` | `list` game files or `read` a UTF-8 file by relative `path`. Supply `versionId` to pin the read. |
 | `opendesign_file_write` | `write` up to 100 UTF-8 source files together as one version, up to 8 MiB per batch. Supply `expectedVersionId` and a stable `requestId`. |
-| `opendesign_present` | Get the owner’s play URL for the saved `versionId` using `target="artifact"` and `projectId`. |
+| `opendesign_present` | Use `studio="game"`, `target="share"`, and `projectId` to manage a public link. Supply `versionId` only for `action="publish"`. The other actions are `status`, `stop`, and `resume`. |
 | `openmotion_media_use` | `inspect`, `reference`, `models` |
 | `openmotion_assets_use` | `generate`, `jobs`, `status`, `get`, `read`, `cancel`, `retry_save`, `resume` |
 
-For example, ask your Agent to **create a private game where I catch falling stars, save a playable version, and give me the link to play that version in my workspace**. An Agent can use these calls, substituting the IDs returned by earlier calls for the placeholders. Use a fresh request ID for each new creation or edit and reuse it when retrying that same request.
+For example, ask your Agent to **make a game where I catch falling stars, save it, and open its private preview in Game Studio**. Substitute the IDs returned by earlier calls for the placeholders. Use a fresh request ID for each new creation or edit and reuse it when retrying that same request.
 
 ```text
 opendesign_project_write({"studio":"game","action":"create","title":"Catch the Stars","requestId":"stars-create-1"})
 opendesign_project_read({"studio":"game","action":"get","projectId":"<projectId>"})
 opendesign_file_write({"studio":"game","action":"write","projectId":"<projectId>","expectedVersionId":"<currentVersionId>","requestId":"stars-edit-1","files":[{"path":"index.html","content":"<!doctype html><meta charset=utf-8><title>Catch the Stars</title><style>@keyframes fall{from{top:0}to{top:90vh}}button{position:absolute;left:50%;animation:fall 3s linear infinite;font-size:2rem}</style><p>Catch the stars! Score: <output id=score>0</output></p><button aria-label='Catch star' onclick='score.value=Number(score.value)+1;this.style.left=Math.random()*85+`vw`'>⭐</button>"}]})
-opendesign_present({"studio":"game","target":"artifact","projectId":"<projectId>","versionId":"<savedVersionId>"})
 ```
+
+For a preview, open the returned `studioUrl` in the user's browser. `opendesign_project_read` with `action="get"`, successful project creation, and a successful file save all return this URL. Its `/studios/game?game=<id>` route selects the owned project and shows the current saved game in the private preview on the right. If the client cannot open a browser, give the user a clickable `studioUrl`. Keep Studio open while editing. The visible project preview checks for newly delivered game versions, including when the tab regains focus. An untouched preview updates automatically. During play, use **New version ready · Refresh** when you are ready to restart. Previewing requires no share action.
 
 To continue an existing game, use `opendesign_project_read` with `action="list"`, then `get` the selected project. List and read its files at the returned version before editing. If the write reports a conflict, get the current version again, read the affected files at that version, and merge the requested changes with the intervening edits. Submit the merged batch with the new `expectedVersionId` and a fresh `requestId`.
 
-The selected version must contain `index.html`. Give the user the returned `playUrl`. It points to that saved version and contains no credentials. Opening the URL requires the account that owns the game in the workspace where it was saved. Signed-out visitors are prompted to sign in. Forwarding the URL gives other accounts no access. The game stays private and unpublished.
+Saving alone does not publish a game. Publish only when the user asks to share the current saved version, for example **publish this saved version and give me a public link**. The version must include `index.html`. If the version has changed since the user selected it, read the project again and confirm which version they want to share. Anyone with the public link can play that version without signing in. Return the `url`, sharing `status`, and `versionId` from the tool. Later saves appear in Studio. The public link keeps serving the published version until the user publishes another one.
+
+```text
+opendesign_present({"studio":"game","target":"share","action":"publish","projectId":"<projectId>","versionId":"<savedVersionId>"})
+```
+
+Use `status` to check sharing. Before the first publication, `status` is `unshared` and both `url` and `versionId` are `null`. If the user asks to stop sharing, `stop` disables the public link and returns `status="stopped"`, a null `url`, and the last shared `versionId`. If they ask to share it again, `resume` restores the same link and version with `status="published"`. Studio’s private embedded preview stays available when sharing is stopped.
+
+```text
+opendesign_present({"studio":"game","target":"share","action":"status","projectId":"<projectId>"})
+opendesign_present({"studio":"game","target":"share","action":"stop","projectId":"<projectId>"})
+opendesign_present({"studio":"game","target":"share","action":"resume","projectId":"<projectId>"})
+```
 
 Media downloads from Assets require the authorized bearer token. Pilot uses its own turn-scoped game contract on this endpoint.
 

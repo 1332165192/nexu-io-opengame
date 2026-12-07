@@ -1,19 +1,18 @@
 /**
  * Decides whether a completed Pilot turn delivered a playable game (OPEND-6092).
  *
- * There are no file versions in this phase, so the server compares the game's Shelf file list with the one it
- * recorded at the last delivery. When the list changed and the game page exists, the game becomes playable
- * and the conversation shows the delivery card; otherwise the game's state stays as it was.
+ * A changed Shelf file list with a game page identifies an immutable playable delivery.
  */
 import { createHash } from 'node:crypto';
 import { listShelfFilesAt, SHELF_ATTACHMENTS_DIR, SHELF_GAME_ENTRY, type ShelfClient, type ShelfFileEntry } from '../shelf/client.ts';
 import { gameMediaFiles, type LibraryIndexer } from '../shelf/library-index.ts';
 
 export type PilotDeliveryGames = {
+  withShelfDeliveryLock<T>(gameId: string, check: () => Promise<T>): Promise<T>;
   /** The game's Shelf project and the file-list digest recorded at its last delivery. */
   shelfProject(gameId: string): Promise<{ projectId: string; filesDigest?: string } | undefined>;
   /** Records the new digest and, when playable, sets the game ready. */
-  recordShelfDelivery(gameId: string, filesDigest: string, playable: boolean): Promise<{ title?: string } | undefined>;
+  recordShelfDelivery(gameId: string, filesDigest: string, playable: boolean, revision: string): Promise<{ title?: string } | undefined>;
 };
 
 export type PilotDelivery =
@@ -46,7 +45,7 @@ export function shelfFilesDigest(files: readonly ShelfFileEntry[]): string {
   return hash.digest('hex');
 }
 
-export async function checkPilotDelivery(input: {
+type PilotDeliveryInput = {
   gameId: string;
   games: PilotDeliveryGames;
   shelf: Pick<ShelfClient, 'list'> | null;
@@ -56,7 +55,9 @@ export async function checkPilotDelivery(input: {
   indexLibrary?: LibraryIndexer;
   /** Immutable version of a changed, playable project after recording its delivery. */
   onDelivered?: (revision: string) => void;
-}): Promise<PilotDelivery> {
+};
+
+async function recordLatestDelivery(input: PilotDeliveryInput) {
   const { gameId, games, shelf } = input;
   const log = input.log ?? (() => {});
   let project;
@@ -72,6 +73,7 @@ export async function checkPilotDelivery(input: {
   let revision: string;
   try {
     ({ files, revision } = await listShelfFilesAt(shelf, project.projectId, input.signal));
+    if (!revision?.trim()) return 'unreadable';
   } catch (error) {
     log('Could not list the game files in Shelf', { gameId, projectId: project.projectId, error: (error as Error)?.message });
     return 'unreadable';
@@ -79,16 +81,25 @@ export async function checkPilotDelivery(input: {
   const digest = shelfFilesDigest(files);
   if (digest === project.filesDigest) return 'unchanged';
   const playable = files.some(file => file.path === SHELF_GAME_ENTRY);
-  const card = await games.recordShelfDelivery(gameId, digest, playable);
+  const card = await games.recordShelfDelivery(gameId, digest, playable, revision);
+  if (!card) return 'unchanged';
+  return { projectId: project.projectId, revision, files, playable, card };
+}
+
+export async function checkPilotDelivery(input: PilotDeliveryInput): Promise<PilotDelivery> {
+  const { gameId, games } = input;
+  const recorded = await games.withShelfDeliveryLock(gameId, () => recordLatestDelivery(input));
+  if (typeof recorded === 'string') return recorded;
+  const { projectId, revision, files, playable, card } = recorded;
   const media = gameMediaFiles(files);
   if (input.indexLibrary && media.length) {
     await input.indexLibrary({
-      projectId: project.projectId,
+      projectId,
       revision,
       files: media,
       source: 'game',
-      game: { id: gameId, title: card?.title || gameId },
-    }).catch(error => log('Could not index the game media into the library', { gameId, error: (error as Error)?.message }));
+      game: { id: gameId, title: card.title || gameId },
+    }).catch(error => input.log?.('Could not index the game media into the library', { gameId, error: (error as Error)?.message }));
   }
   if (playable) input.onDelivered?.(revision);
   return playable ? 'delivered' : 'no-entry';

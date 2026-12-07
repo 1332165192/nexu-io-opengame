@@ -123,8 +123,6 @@ import { extractGamePreviewToken } from '../auth/game-preview-token.ts';
 import { type PilotTurnClaims } from '../auth/pilot-turn-token.ts';
 import { GameCommunityService } from '../services/game-community.ts';
 import { createGamesRouter } from '../routes/games/index.ts';
-import { ownedGamePreviewRoutes } from '../routes/games/owned-preview.ts';
-import { OWNED_GAME_PREVIEW_PREFIX } from '../services/owned-game-preview.ts';
 import {
   GameInteractionService,
   PgGameInteractionStore,
@@ -2611,8 +2609,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
     draftPolicy: 'owner-only',
   });
 
-  const externalGameTool = deps.externalGameTool ?? (shelfForGames && gameSearchProjects ? createExternalGameTool({
-    projects: gameSearchProjects, shelf: shelfForGames, appOrigin: appOriginUrl.origin,
+  const externalGameTool = deps.externalGameTool ?? (shelfForGames && gameSearchProjects && publication ? createExternalGameTool({
+    projects: gameSearchProjects, shelf: shelfForGames, appOrigin: appOriginUrl.origin, publication,
     createOwnedGame: async (owner, title, requestId) => (await loadCloudBridge(config, authStore)).createOwnedGame(owner, title, requestId),
     refreshGameDelivery: async (owner, gameId) => (await loadCloudBridge(config, authStore)).refreshGameDelivery(owner, gameId),
   }) : undefined);
@@ -3066,10 +3064,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
 
   const mcpSessionStore = deps.mcpSessionStore ?? new InMemoryMcpSessionStore();
   if (runtimeProductId === 'opengame') {
-    app.route(OWNED_GAME_PREVIEW_PREFIX, ownedGamePreviewRoutes({
-      auth: authDeps, projects: gameSearchProjects, shelf: shelfForGames, play: gamePlay,
-      isAppHost: req => normalizeHostForOrigin(resolveIncomingRequestHost(req, config.TRUST_PROXY_HOPS), appOriginUrl) === appOriginUrl.host.toLowerCase(),
-    }));
+    app.all('/games/preview/*', c => c.notFound());
   }
   app.route(
     '/',

@@ -6,7 +6,7 @@ import { hasMinRole, hasScope, type AuthContext } from '../contracts/auth.ts';
 import { CloudError } from '../contracts/errors.ts';
 import { canReadGameDraft, type GameProjectReadPort, type GameProjectRecord } from './game-ports.ts';
 import { normalizeGameId } from './game-play-service.ts';
-import { ownedGamePreviewPath, requirePlayableGameVersion } from './owned-game-preview.ts';
+import type { GameWebPublishService } from './game-web-publish.ts';
 
 type Args = Record<string, unknown>;
 export type ExternalGameProjectTool = (auth: AuthContext, name: ExternalGameToolName, args: Args) => Promise<Args>;
@@ -18,6 +18,7 @@ type Options = {
   refreshGameDelivery(owner: CloudDataOwner, gameId: string): Promise<void>;
   shelf: Pick<ShelfClient, 'list' | 'read' | 'stat' | 'getRevision' | 'commit'>;
   appOrigin: string;
+  publication: Pick<GameWebPublishService, 'status' | 'change'>;
 };
 
 const maxTextBytes = 8 * 1024 * 1024;
@@ -90,10 +91,33 @@ async function readSourceFile(shelf: Options['shelf'], shelfProjectId: string, a
   } catch { throw new CloudError('INVALID_ARGUMENT', 'The selected game file is not UTF-8.'); }
 }
 
-async function presentVersion(options: Options, auth: AuthContext, projectId: string, shelfProjectId: string, versionId: string) {
-  const path = ownedGamePreviewPath(auth, projectId, versionId);
-  await requirePlayableGameVersion(options.shelf, shelfProjectId, versionId);
-  return { studio: 'game', projectId, versionId, playUrl: new URL(path, options.appOrigin).href };
+function studioUrl(origin: string, projectId: string) {
+  const url = new URL('/studios/game', origin);
+  url.searchParams.set('game', projectId);
+  return url.href;
+}
+
+export function requireExternalGameAccess(auth: AuthContext, name: ExternalGameToolName, args: Args) {
+  if (!isCloudDataOwner(auth) || auth.authMethod === 'pilot_turn' || auth.authMethod === 'preview_token') throw new CloudError('FORBIDDEN', 'An authenticated workspace owner identity is required.');
+  if (name === 'opendesign_present' && args.target === 'artifact') {
+    throw new CloudError('INVALID_ARGUMENT', 'For a preview, call opendesign_project_read with studio="game", action="get", and projectId, then open studioUrl. Use target="share" and action="publish" with the current versionId only for an explicitly requested public link.', { applied: false });
+  }
+  const write = name === 'opendesign_project_write' || name === 'opendesign_file_write' || (name === 'opendesign_present' && args.action !== 'status');
+  const scope = write ? 'projects:write' : 'projects:read';
+  if (!hasScope(auth, scope)) throw new CloudError('INSUFFICIENT_SCOPE', `Missing required scope '${scope}'`, { applied: false, details: { requiredScope: scope } });
+  if (write && (!hasMinRole(auth, 'editor') || (auth.effectiveWriteAccess !== undefined && auth.effectiveWriteAccess !== 'writable'))) throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { applied: false });
+}
+
+async function shareGame(publication: Options['publication'], auth: AuthContext, projectId: string, args: Args) {
+  const { action, target, versionId } = args;
+  if (target !== 'share' || (action !== 'status' && action !== 'publish' && action !== 'stop' && action !== 'resume')) {
+    throw new CloudError('INVALID_ARGUMENT', 'Select target="share" and a share action.');
+  }
+  if (action !== 'publish' && versionId !== undefined) throw new CloudError('INVALID_ARGUMENT', 'Only publish accepts a versionId.');
+  const record = action === 'status'
+    ? (await publication.status(auth, projectId)).active
+    : (await publication.change(auth, projectId, action, action === 'publish' ? version(versionId) : undefined)).publication;
+  return { projectId, status: record?.status ?? 'unshared', versionId: record?.versionId ?? null, url: record?.url ?? null };
 }
 
 function externalFailure(error: unknown, name: ExternalGameToolName): never {
@@ -115,17 +139,14 @@ function externalFailure(error: unknown, name: ExternalGameToolName): never {
 export function createExternalGameTool(options: Options): ExternalGameProjectTool {
   const { shelf, projects } = options;
   return async (auth, name, args) => {
-    if (!isCloudDataOwner(auth) || auth.authMethod === 'pilot_turn' || auth.authMethod === 'preview_token') throw new CloudError('FORBIDDEN', 'An authenticated workspace owner identity is required.');
-    const write = name === 'opendesign_project_write' || name === 'opendesign_file_write';
-    if (!hasScope(auth, write ? 'projects:write' : 'projects:read')) throw new CloudError('INSUFFICIENT_SCOPE', 'Missing project access scope.');
-    if (write && (!hasMinRole(auth, 'editor') || (auth.effectiveWriteAccess !== undefined && auth.effectiveWriteAccess !== 'writable'))) throw new CloudError('FORBIDDEN', 'This workspace is read-only.');
+    requireExternalGameAccess(auth, name, args);
     if (args.studio !== 'game') throw new CloudError('INVALID_ARGUMENT', 'Select the game studio.');
     try {
       if (name === 'opendesign_project_write' && args.action === 'create') {
         const title = typeof args.title === 'string' && args.title.trim();
         if (!title || title.length > 200) throw new CloudError('INVALID_ARGUMENT', 'Supply a game title of 1–200 characters.');
         const created = await options.createOwnedGame(auth, title, requestKey(args.requestId, cloudDataKey(auth)));
-        return { studio: 'game', ...created, title };
+        return { studio: 'game', ...created, title, studioUrl: studioUrl(options.appOrigin, created.projectId) };
       }
       if (name === 'opendesign_project_read' && args.action === 'list') {
         const owned = await projects.searchProjects(auth, '', Number.MAX_SAFE_INTEGER);
@@ -138,7 +159,7 @@ export function createExternalGameTool(options: Options): ExternalGameProjectToo
       }
       const location = { projectId: project.shelfProjectId };
       if (name === 'opendesign_project_read' && args.action === 'get') {
-        return { studio: 'game', ...projectSummary(project), versionId: (await shelf.getRevision(location)).revision };
+        return { studio: 'game', ...projectSummary(project), versionId: (await shelf.getRevision(location)).revision, studioUrl: studioUrl(options.appOrigin, projectId) };
       }
       if (name === 'opendesign_file_write' && args.action === 'write') {
         const puts = fileBatch(args.files);
@@ -153,7 +174,7 @@ export function createExternalGameTool(options: Options): ExternalGameProjectToo
             applied: true, details: { projectId, versionId: saved.revision }, cause,
           });
         }
-        return { studio: 'game', projectId, versionId: saved.revision, files: puts.map(file => file.path) };
+        return { studio: 'game', projectId, versionId: saved.revision, files: puts.map(file => file.path), studioUrl: studioUrl(options.appOrigin, projectId) };
       }
       if (name === 'opendesign_file_read' && args.action === 'list') {
         const { revision, files } = await listShelfFilesAt(shelf, location.projectId, undefined, args.versionId === undefined ? undefined : version(args.versionId));
@@ -162,8 +183,8 @@ export function createExternalGameTool(options: Options): ExternalGameProjectToo
       if (name === 'opendesign_file_read' && args.action === 'read') {
         return { studio: 'game', projectId, ...await readSourceFile(shelf, location.projectId, args) };
       }
-      if (name === 'opendesign_present' && args.target === 'artifact') {
-        return await presentVersion(options, auth, projectId, location.projectId, version(args.versionId));
+      if (name === 'opendesign_present') {
+        return await shareGame(options.publication, auth, projectId, args);
       }
       throw new CloudError('INVALID_ARGUMENT', 'Unknown game operation.');
     } catch (error) { return externalFailure(error, name); }

@@ -1,12 +1,12 @@
 import { Button } from 'open-design-ui/button';
 import { useState, type ReactNode } from 'react';
-import { externalGameTools } from '../../../shared/external-game-mcp';
 import { hostedOpenGameTools } from '../../../shared/integration';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 
 const starters = [
-  { capability: 'private-game', tools: externalGameTools.map(tool => tool.name), title: 'Build a private game', prompt: 'Create a private game where I catch falling stars. Save a playable version and give me the link to play that version in my workspace.' },
+  { capability: 'private-game', tools: ['opendesign_project_write', 'opendesign_project_read', 'opendesign_file_write'], title: 'Build and preview a game', prompt: 'Make a game where I catch falling stars. Save it and open its private preview in Game Studio. If you can’t open my browser, give me a clickable Studio link.' },
+  { capability: 'share-game', tools: ['opendesign_project_read', 'opendesign_present'], title: 'Share a saved game', prompt: 'Publish the saved game version I selected and give me a public link anyone can play without signing in.' },
   { capability: 'openmotion_media_use', tools: ['openmotion_media_use'], title: 'Find image models', prompt: 'List the image models available in my workspace.' },
   { capability: 'openmotion_assets_use', tools: ['openmotion_media_use', 'openmotion_assets_use'], title: 'Create a game cover', prompt: 'Generate a cover image for a cozy farming game and save it to my workspace Assets.' },
 ];
@@ -58,7 +58,7 @@ export function McpHostedGameFaq({ tools, onOpen }: { tools: Set<string>; onOpen
         <div className="om-mcp-faq-acc-list">
           <details className="om-mcp-faq-acc" open>
             <summary onClick={event => { if (!event.currentTarget.closest('details')?.open) onOpen(1); }}>{t('What can my Agent do here?')}<RemixIcon name="arrow-down-s-line" size={18} aria-hidden="true" /></summary>
-            <p className="om-mcp-faq-ans">{t('Your Agent can create and list private games in your workspace, open a game, read and edit its text files, and save a version for playtesting.')}</p>
+            <p className="om-mcp-faq-ans">{t('Your Agent can list, create, and edit games in your workspace. Ask for a preview to open your project in Game Studio and play the current save on the right. If your Agent cannot open a browser, it gives you a clickable Studio link. Saving and previewing are private.')}</p>
             <p className="om-mcp-faq-ans">{t('Your Agent can find image, video, and audio models, generate media, and check or retrieve saved results in Assets.')}</p>
           </details>
           <details className="om-mcp-faq-acc" onToggle={event => { if (event.currentTarget.open) onOpen(2); }}>
@@ -68,7 +68,7 @@ export function McpHostedGameFaq({ tools, onOpen }: { tools: Set<string>; onOpen
           </details>
           <details className="om-mcp-faq-acc" onToggle={event => { if (event.currentTarget.open) onOpen(4); }}>
             <summary>{t('Who can play my game?')}<RemixIcon name="arrow-down-s-line" size={18} aria-hidden="true" /></summary>
-            <p className="om-mcp-faq-ans">{t('The link opens the saved version only for the account that owns the game, in the workspace where it was saved. If you are signed out, you will be asked to sign in. Forwarding the link gives other accounts no access. Your game stays unpublished.')}</p>
+            <p className="om-mcp-faq-ans">{t('When you ask your Agent to share a saved version, anyone with the link can play without signing in. Ask your Agent to check sharing status or stop sharing to disable the link. Resuming restores the same link and version. Your private Studio preview stays available.')}</p>
           </details>
           <details className="om-mcp-faq-acc" onToggle={event => { if (event.currentTarget.open) onOpen(5); }}>
             <summary>{t('What if someone edited the game before I saved?')}<RemixIcon name="arrow-down-s-line" size={18} aria-hidden="true" /></summary>

@@ -2245,6 +2245,10 @@ export function SuperAgentWorkspace({
     return current.id.startsWith('game:') ? current.id.slice('game:'.length) : null;
   }, [viewerOpen, activeTabId, viewerArtifacts]);
 
+  const openedGame = cloud && !cloudGuest && isGameStudioRoute && !chatId && playingGameId
+    && playingGameId === requestedGameId && localPreviewArtifactIds.has(activeTabId)
+    ? playedGamesRef.current.get(playingGameId) : undefined;
+
   const gameFeed = useGameFeedController({
     enabled: active && viewerStudioMode === 'game',
     currentGameId: playingGameId,
@@ -3735,6 +3739,7 @@ export function SuperAgentWorkspace({
           <Suspense fallback={<RouteSurfaceFallback compact />}>
             <ArtifactBrowserPane
               active={active}
+              openedGame={openedGame}
               studioMode={viewerStudioMode}
               chatId={activeChat?.id ?? null}
               previewBrowserSessionId={previewBrowserSessionIdRef.current}
