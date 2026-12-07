@@ -289,6 +289,7 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
       const htmlRes = await app.request(entryUrl);
       assert.equal(htmlRes.status, 200);
       assert.match(htmlRes.headers.get('content-type') ?? '', /^text\/html/);
+      assert.equal(htmlRes.headers.get('cache-control'), 'no-store, no-transform');
       const csp = htmlRes.headers.get('content-security-policy') ?? '';
       assert.match(csp, /script-src [^;]*data: blob:/);
       assert.match(csp, /style-src [^;]*data: blob:/);
@@ -306,6 +307,7 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
       const jsRes = await app.request(new URL('./app.js', baseDirUrl).href);
       assert.equal(jsRes.status, 200);
       assert.match(jsRes.headers.get('content-type') ?? '', /^text\/javascript/);
+      assert.doesNotMatch(jsRes.headers.get('cache-control') ?? '', /no-transform/);
       assert.equal(await jsRes.text(), 'window.__gameReady = true;');
 
       const svgRes = await app.request(new URL('./assets/icon.svg', baseDirUrl).href);
@@ -381,6 +383,7 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
     draftSource.failNextEntryRead = true;
     const failedEntry = await app.request(`${previewData.url}&gameStartup=1`);
     assert.equal(failedEntry.status, 503);
+    assert.equal(failedEntry.headers.get('cache-control'), 'no-store, no-transform');
     const failedHtml = await failedEntry.text();
     assert.ok(failedHtml.includes("type:'opengame:startup',state:'failed'"));
 
