@@ -26,7 +26,7 @@ import {
   type GoogleAccountsIdInitializeConfig,
   type GooglePromptMomentNotification,
 } from './googleOneTap';
-import { OD_SILENT_SIGNIN_OPT_OUT_KEY } from './odSilentSignIn';
+import { OD_SILENT_SIGNIN_OPT_OUT_KEY, odSilentSignInFrame } from './odSilentSignIn';
 import { WorkspaceGoogleOneTap } from './WorkspaceFrame';
 
 const tracked: Array<{ event: string; properties: Record<string, unknown> }> = [];
@@ -440,7 +440,7 @@ it('omits prompt_parent_id on mobile viewports (< 768px) and reports script_load
   });
 });
 
-it('suppresses once after confirmed logout, cancels queued prompts, and discards late GIS callbacks', async () => {
+it('suppresses prompts after confirmed logout, cancels queued prompts, and discards late GIS callbacks', async () => {
   let capturedInit: GoogleAccountsIdInitializeConfig | null = null;
   const disableAutoSelect = vi.fn();
   const cancel = vi.fn();
@@ -507,14 +507,14 @@ it('suppresses once after confirmed logout, cancels queued prompts, and discards
     reason: 'suppressed_after_logout',
   });
 
-  // Subsequent mount (manual refresh) resumes prompting normally
+  // A manual refresh still honors a confirmed Studio sign-out.
   act(() => root!.unmount());
   mountOneTap();
   await act(async () => {
     await vi.advanceTimersByTimeAsync(MOTION_ONETAP_DELAY_MS);
     await Promise.resolve();
   });
-  expect(fetchSpy).toHaveBeenCalledTimes(2);
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
 });
 
 it('reports onetap_login_failed and invokes onError without clearing drafts when backend rejects login', async () => {
@@ -656,6 +656,7 @@ it('consumes cross-origin od_onetap_suppress=1 on first landing, cleans the URL,
 });
 
 it('degrades silently on pre-display challenge failure, shows localized failure alert + Go-to-Login CTA on post-click failure, and preserves drafts/filters (ERR-06/07)', async () => {
+  vi.spyOn(odSilentSignInFrame, 'run').mockResolvedValue(false);
   let challengeSeq = 0;
   let capturedInit: GoogleAccountsIdInitializeConfig | null = null;
   window.google = {
@@ -885,6 +886,7 @@ it('parses real od-landing compact od_attr cookie keys (s/m/c/ct/tm/lp) and trea
 });
 
 it('supports cross-tab logout cancellation and in-place retry with a fresh challenge', async () => {
+  vi.spyOn(odSilentSignInFrame, 'run').mockResolvedValue(false);
   let challengeSeq = 0;
   let capturedInit: GoogleAccountsIdInitializeConfig | null = null;
   const disableAutoSelect = vi.fn();

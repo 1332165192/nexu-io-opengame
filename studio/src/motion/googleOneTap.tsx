@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { normalizeDesktopHandoffPlanTier } from '../../../shared/desktop-auth-handoff';
 import { isCloudOneTapDisabled, setCloudAuthHint } from '../utils/cloudRuntime';
 import { isDesktopApp } from '../utils/platformHost';
-import { optOutOfOdSilentSignIn, isOdSilentSignInOptedOut } from './odSilentSignIn';
+import { optOutOfOdSilentSignIn, isOdSilentSignInOptedOut, useOdSilentSignInPending } from './odSilentSignIn';
 import type { CloudAccountSummary } from './AccountSettings';
 import { campaignPricingHref, newCampaignEntryId, productCampaignSource } from './campaignAttribution';
 import { clearPrivateSwrCache } from './swrCache';
@@ -742,7 +742,9 @@ export function useMotionGoogleOneTap({
     };
   }, []);
 
+  const silentSyncPending = useOdSilentSignInPending();
   const eligible =
+    !silentSyncPending &&
     !hostChrome &&
     !isDesktopApp() &&
     !isCloudOneTapDisabled() &&

@@ -25,7 +25,7 @@ export function HomeGameShelf({ onOpenGame, onOpenAll }: { onOpenGame: (id: stri
   useEffect(() => {
     let active = true;
     const fallback = getCachedCloudDisklessMode() ? communityGames : [...communityGames, ...bundledGames];
-    void gameApi.catalog(locale).then(({ games, templateSource }) => {
+    void gameApi.catalog().then(({ games, templateSource }) => {
       if (active) setCatalog(games.length || templateSource === 'prism' ? [...communityGames, ...games] : fallback);
     })
       .catch(() => { if (active) setCatalog(fallback); });
