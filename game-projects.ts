@@ -5833,7 +5833,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         if (!studioEntry) throw error;
         console.error(`[opengame] Failed to load game ${id}:`, error instanceof Error ? error.message : error);
         const status = error instanceof GameError ? error.status : (error as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 503;
-        res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; sandbox allow-scripts" });
+        res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; sandbox allow-scripts" });
         res.end(`<script>parent.postMessage({type:'opengame:startup',state:'failed'}, '*')</script>`);
         return true;
       }
@@ -5891,7 +5891,8 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         ...originHeaders,
         'Content-Type': file.mime,
         'Content-Length': payload.length,
-        'Cache-Control': cacheControl,
+        // no-transform keeps proxies (e.g. Cloudflare Web Analytics) from injecting scripts into game HTML.
+        'Cache-Control': file.mime.startsWith('text/html') ? `${cacheControl}, no-transform` : cacheControl,
         ...(etag ? { ETag: etag } : {}),
         'X-Content-Type-Options': 'nosniff',
         ...(executable ? { 'Content-Security-Policy': csp } : {}),

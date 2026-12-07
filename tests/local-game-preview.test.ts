@@ -37,7 +37,7 @@ test('local game previews expose only the game mapped to the isolated origin', a
   });
   const entry = await read(url.pathname);
   assert.equal(entry.status, 200);
-  assert.equal(entry.cacheControl, 'no-store');
+  assert.equal(entry.cacheControl, 'no-store, no-transform');
   assert.match(entry.csp ?? '', /sandbox [^;]*\ballow-same-origin\b/);
   const assetPath = url.pathname.replace(/index\.html$/, 'assets/archipelago.webp');
   const asset = await read(assetPath);
@@ -102,7 +102,7 @@ test('the game routes advertise isolated previews through the local Studio proxy
   assert.deepEqual(await ownedPreview.json(), { url: null });
   const ownedAsset = await send(ownedPath + '/play/index.html', { headers: documentHeaders });
   assert.equal(ownedAsset.status, 200);
-  assert.equal(ownedAsset.headers.get('cache-control'), 'no-store');
+  assert.equal(ownedAsset.headers.get('cache-control'), 'no-store, no-transform');
   const ownedScript = await send(ownedPath + '/play/logic.js');
   assert.equal(ownedScript.status, 200);
   assert.equal(ownedScript.headers.get('cache-control'), 'no-store');

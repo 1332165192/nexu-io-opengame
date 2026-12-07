@@ -472,6 +472,11 @@ test('single-player pixel platformer copies every arcade file and keeps kit meta
     await gameHttp({method:'GET'} as any,{writeHead(code:number,values:Record<string,string>){status=code;headers=values;},end(){}} as any,new URL(`${prefix}/games/${game.id}/play/index.html`,'http://localhost'),workspace,async()=>({}));
     assert.equal(status,200);assert.equal(headers.Location,undefined);
   }
+  // A failed Studio entry load still returns HTML, so it must also forbid proxy transforms.
+  let failedHeaders:Record<string,string>={};
+  await rm(path.join(service.root,game.id,'index.html'));
+  await gameHttp({method:'GET'} as any,{writeHead(_code:number,values:Record<string,string>){failedHeaders=values;},end(){}} as any,new URL(`/api/games/${game.id}/play/index.html?gameStartup=1`,'http://localhost'),workspace,async()=>({}));
+  assert.equal(failedHeaders['Cache-Control'],'no-store, no-transform');
 }));
 
 test('multiplayer shooter selects coop with vendor and characters',()=>fixture(async(_,workspace)=>{
