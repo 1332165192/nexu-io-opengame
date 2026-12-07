@@ -215,7 +215,7 @@ test('MCP static annotations snapshot covers destructive operations and cloud pu
   const cases = [
     'opendesign_publish', 'openmotion_design_comments', 'openmotion_design_project',
     'opendesign_file_write', 'openmotion_design_edit', 'opendesign_asset_write', 'opendesign_studio_action',
-    'openmotion_game_write_files',
+    'openmotion_game_write_files', 'opendesign_project_write',
   ];
   const local = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
   const external = { ...local, openWorldHint: true };
@@ -229,5 +229,6 @@ test('MCP static annotations snapshot covers destructive operations and cloud pu
     opendesign_asset_write: external,
     opendesign_studio_action: nonIdempotent,
     openmotion_game_write_files: nonIdempotent,
+    opendesign_project_write: nonIdempotent,
   });
 });

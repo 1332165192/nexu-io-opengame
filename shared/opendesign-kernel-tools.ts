@@ -259,12 +259,12 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     annotations: readLocal,
   },
 
-  // 7. Non-destructive project mutation (explicit studio required; flat hot create fields, no oneOf)
+  // 7. Project mutation (explicit studio required; flat hot create fields, no oneOf)
   {
     name: 'opendesign_project_write',
     title: 'OpenDesign · Project Write',
     description:
-      'Non-destructive project mutations requiring explicit studio: create (pass flat hot fields directly—Game: prompt, style, orientation; Design: scenario, title, templateId, designSystemId; Motion: projectType, title, requirements, templateId, requestId), update_meta, set_status (game), duplicate, archive (reversible trash), restore, and restore_version. Hard delete is prohibited.',
+      'Project mutations requiring explicit studio: create (pass flat hot fields directly—Game: prompt, style, orientation; Design: scenario, title, templateId, designSystemId; Motion: projectType, title, requirements, templateId, requestId), update_meta, set_status (game), duplicate, archive (reversible trash), restore, and restore_version (which can replace current source files). Hard delete is prohibited.',
     inputSchema: obj(
       {
         action: { enum: ['create', 'update_meta', 'set_status', 'duplicate', 'archive', 'restore', 'restore_version'] },
@@ -297,7 +297,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
       },
       ['action', 'studio'],
     ),
-    annotations: writeLocal,
+    annotations: { ...destructiveLocal, idempotentHint: false },
   },
 
   // 8. Cross-studio file write & project asset import (explicit studio required)
