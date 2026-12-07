@@ -137,6 +137,7 @@
   display: grid;
   gap: var(--motion-space-12);
   min-width: 0;
+  container: om-game-boards / inline-size;
 }
 
 .om-game-boards-chips {
@@ -240,6 +241,14 @@
   grid-column: span 2;
   min-width: 0;
   scroll-snap-align: start;
+}
+
+/* Too narrow for two columns side by side: the pulse takes one column, so its header can come
+   fully into view and report its impression. */
+@container om-game-boards (max-width: 760px) {
+  .om-game-boards-pulse {
+    grid-column: auto;
+  }
 }
 
 .om-game-boards-scroll .om-game-board-list {
