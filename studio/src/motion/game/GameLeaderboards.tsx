@@ -58,6 +58,7 @@ import {
 import { MarketTrendBoardSection } from './MarketTrendBoardSection';
 import guideHandUrl from './art/guide-hand.webp';
 import './gameLeaderboards.css';
+import { ChipRail } from './ChipRail';
 
 export interface OpportunitySelection {
   mechanicId: MechanicId;
@@ -413,7 +414,7 @@ export function GameLeaderboards({
     <section ref={boardsRef} className="om-game-boards" aria-label={t('Leaderboards')}>
       <div className="om-game-boards-toolbar">
         {spreadColumns.length > 1 ? (
-          <div className="om-game-boards-chips" role="group" aria-label={t('Jump to a leaderboard')}>
+          <ChipRail className="om-game-boards-chips" role="group" aria-label={t('Jump to a leaderboard')}>
             {spreadColumns.map(column => (
               <Button
                 key={column.key}
@@ -427,7 +428,7 @@ export function GameLeaderboards({
                 {column.label}
               </Button>
             ))}
-          </div>
+          </ChipRail>
         ) : <span />}
         <div className="om-game-boards-region">
           <Select
