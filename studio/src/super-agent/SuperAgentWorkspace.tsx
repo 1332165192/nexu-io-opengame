@@ -2406,14 +2406,23 @@ export function SuperAgentWorkspace({
     if (narrow) setViewerExpanded(true);
   }, [activeTabId, isCloudMode, locale, narrow, previewArtifacts, updateGameRecord]);
 
+  const pickingTrial = useRef(false);
   const handleSurpriseMe = useCallback(async () => {
-    ArtifactBrowserPane.preload?.();
-    const next = await pickSurpriseGame(playingGameId);
-    if (next) {
+    if (pickingTrial.current) return;
+    pickingTrial.current = true;
+    try {
+      ArtifactBrowserPane.preload?.();
+      const next = await pickSurpriseGame(playingGameId);
+      if (!next) {
+        showToast(t('No community games to play right now'), 'info', 'feedback');
+        return;
+      }
       reportGameClick('game_market', 'surprise_me', next);
-      void handleSwitchFeedGame(next);
+      await handleSwitchFeedGame(next);
+    } finally {
+      pickingTrial.current = false;
     }
-  }, [handleSwitchFeedGame, pickSurpriseGame, playingGameId]);
+  }, [handleSwitchFeedGame, pickSurpriseGame, playingGameId, showToast, t]);
 
   // Play while you wait: the build keeps running on the server while the player tries community games.
   const runStartedAtRef = useRef(new Map<string, number>());
@@ -3567,7 +3576,7 @@ export function SuperAgentWorkspace({
             onSendGamePrompt={handleSendGamePrompt}
             latestRemixedGame={latestRemixedGame}
             onSurpriseMe={handleSurpriseMe}
-            onPreloadGameFeed={() => { ArtifactBrowserPane.preload?.(); }}
+            onPreloadGameFeed={() => { ArtifactBrowserPane.preload?.(); void gameFeed.preparePool(); }}
             onRetryLoad={() => setChatRetry(value => value + 1)}
             onOpenSidebar={() => setSidebarOpen(true)}
             onToggleViewer={() => {
@@ -3759,7 +3768,8 @@ export function SuperAgentWorkspace({
                 totalPoolCount: gameFeed.totalPoolCount,
                 transitionDirection: gameFeed.transitionDirection,
                 cycledNotice: gameFeed.cycledNotice,
-                onNextGame: () => {
+                onNextGame: async () => {
+                  await gameFeed.preparePool();
                   const next = goNextFeedGame();
                   if (next) void handleSwitchFeedGame(next);
                 },

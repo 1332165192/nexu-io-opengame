@@ -1,3 +1,5 @@
+import { pickGameTrials } from './gateway/game-trial-feed.ts';
+import { isGameTrialRequest } from './shared/game-trial-request.ts';
 import { ToolInputError } from './shared/tool-input-error.ts';
 import { applyRemixSelection, obsoleteRemixAssetPaths, readLegacyRemixState, remixSelectionInput } from './gateway/game-remix-selection.ts';
 import { normalizePersistedRemixState } from './shared/game-remix-inject.ts';
@@ -5467,6 +5469,11 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
   try {
     const service = gameProjectsFor(workspace, runtimeRoot), parts = url.pathname.slice(prefix.length).split('/').filter(Boolean).map(decodeURIComponent);
     if (runtimeEnv.deploymentMode() === 'local' && await gameCommunityHttp(req, res, parts, workspace, input)) return true;
+    if (parts.length === 1 && parts[0] === 'random-trial' && req.method === 'POST') {
+      const request = await input(req, 256 * 1024);
+      if (!isGameTrialRequest(request)) return json(400, { error: 'Invalid trial request' });
+      return json(200, await pickGameTrials(() => service.catalog(), request));
+    }
     if (!parts.length && req.method === 'GET' && url.searchParams.has('limit')) {
       try {
         const page = await service.gallery(url.searchParams);

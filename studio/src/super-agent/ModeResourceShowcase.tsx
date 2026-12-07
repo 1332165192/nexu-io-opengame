@@ -1076,7 +1076,7 @@ export function ModeResourceShowcase({
   onRemixGame?: (game: GameCard) => void | Promise<GameCard | null | void>;
   /** Most recently remixed game created outside or inside the showcase so "My games" stays fresh. */
   latestRemixedGame?: GameCard | null;
-  onSurpriseMe?: () => void;
+  onSurpriseMe?: () => void | Promise<void>;
   onPreloadGameFeed?: () => void;
   composer: ReactNode;
   onApplyTemplate: () => void;
@@ -1112,6 +1112,7 @@ export function ModeResourceShowcase({
   const [gameCatalog, setGameCatalog] = useState<GameCard[]>(() => cloud ? communityGames : [...communityGames, ...bundledGames]);
   // External H5 single games stay isolated from Explore's template grid and only feed the dedicated leaderboard column.
   const externalPlayableGames = useExternalPlayableGames(mode.id === 'game');
+  const [pickingTrial, setPickingTrial] = useState(false);
   const [loadingKind, setLoadingKind] = useState<string | null>(null);
 
   useEffect(() => {
@@ -2066,9 +2067,15 @@ export function ModeResourceShowcase({
               className="om-sa-game-bar-surprise"
               onPointerEnter={() => onPreloadGameFeed?.()}
               onFocus={() => onPreloadGameFeed?.()}
-              onClick={onSurpriseMe}
+              icon={<GamepadIcon size={14} />}
+              aria-busy={pickingTrial}
+              loading={pickingTrial}
+              onClick={async () => {
+                setPickingTrial(true);
+                try { await onSurpriseMe(); }
+                finally { setPickingTrial(false); }
+              }}
             >
-              <GamepadIcon size={14} />
               <span>{t('Play a random game')}</span>
             </Button>
           )}

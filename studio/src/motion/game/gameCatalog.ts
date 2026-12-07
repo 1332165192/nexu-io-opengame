@@ -1,3 +1,5 @@
+import type { GameTrialRequest } from '../../../../shared/game-trial-request';
+import type { SelectRandomGameFeedResult } from '../../../../shared/game-trial-selection';
 import { isolatedPreviewOrigin } from '../../player/lib/previewLease';
 import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import { readSwrCache, writeSwrCache } from '../swrCache';
@@ -818,6 +820,7 @@ export function gameRemixIntent(game: Pick<GameCard, 'id' | 'templatePublication
 let inflightGameCatalog: Promise<GameCatalog> | null = null;
 
 export const gameApi = {
+  randomTrial: (request: GameTrialRequest) => motionApi<SelectRandomGameFeedResult>('/games/random-trial', json(request)),
   catalog: async () => {
     const cloud = getCachedCloudDisklessMode();
     if (!cloud && inflightGameCatalog) return inflightGameCatalog;

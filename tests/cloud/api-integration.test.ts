@@ -1494,6 +1494,23 @@ describe('Cloud API Entrypoint — Health Probes', () => {
     assert.equal(manifests, 1);
   });
 
+  it('returns a bounded guest random trial with a fresh choice outside the exclusions', async () => {
+    const { app } = createApiFixture({ config: { AUTH_MODE: 'oidc' } });
+    const pick = (body: unknown) => app.request('/cloud-api/games/random-trial', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const request = { seed: 'trial-test', limit: 1, excludeIds: [], reactions: {} };
+    const first = await pick(request);
+    assert.equal(first.status, 200);
+    const { items, totalAvailable } = await first.json();
+    assert.equal(items.length, 1);
+    assert.ok(totalAvailable > 1);
+    assert.notEqual(items[0].source, 'mine');
+    const next = await pick({ ...request, excludeIds: [items[0].id], currentId: items[0].id });
+    assert.notEqual((await next.json()).items[0].id, items[0].id);
+    assert.equal((await pick({ ...request, limit: 500 })).status, 400);
+  });
+
   it('serves /api/health/live (200), /api/health/ready (200 healthy, 503 degraded), and /api/health', async () => {
     let pgOk = true;
     let redisOk = true;
