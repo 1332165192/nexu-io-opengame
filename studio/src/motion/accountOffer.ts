@@ -90,10 +90,14 @@ export function getHostedSubscriptionAccount(): HostedSubscriptionAccount | null
  * calling the local-only `settings/account/subscription` desktop gateway endpoint.
  * Browser OIDC sessions route through same-origin `/auth/upgrade-handoff` so AMR
  * binds the target OpenDesign Console session to the signed-in account.
+ *
+ * `requireAuth` marks a link that must end in the visitor's own console session: the handoff then signs a guest in
+ * before it lands the plans page, so one click works whether the browser already holds a session or not.
  */
 export function buildCloudSubscriptionUrl(
   attribution: Pick<EntryAttribution, 'hookId' | 'entryId' | 'studioId' | 'modality' | 'gameId' | 'templateId'>,
   account: HostedSubscriptionAccount | null = hostedSubscriptionAccount,
+  options?: { requireAuth?: boolean },
 ): string {
   const params = new URLSearchParams({
     billing: 'plan',
@@ -118,9 +122,9 @@ export function buildCloudSubscriptionUrl(
         : DEFAULT_CONSOLE_URL;
     const handoff = new URL('/auth/upgrade-handoff', baseOrigin);
     handoff.searchParams.set('targetPath', '/dashboard');
-    if (account?.state === 'signed-in') {
+    if (options?.requireAuth || account?.state === 'signed-in') {
       handoff.searchParams.set('requireAuth', '1');
-      if (account.appUserId) {
+      if (account?.appUserId) {
         handoff.searchParams.set('expectedAppUserId', account.appUserId);
       }
     }
