@@ -507,7 +507,7 @@ describe('TapTap publishing', () => {
     });
   });
 
-  it('avoids double-drawing titles over known box-art covers and prefers a text-free gameplay frame when available', async () => {
+  it('keeps known box-art covers without double-drawing titles and never substitutes a gameplay screenshot for 16:9 key art', async () => {
     expect(isKnownBoxArtCover({ cover: '/api/games/g1/play/cover.webp', source: 'mine', remixOf: 'snow-dash' })).toBe(true);
     expect(isKnownBoxArtCover({ cover: 'cover.webp' })).toBe(true);
     expect(isKnownBoxArtCover({ cover: '/api/games/g1/play/assets/hero-box.png', source: 'template' })).toBe(true);
@@ -576,10 +576,12 @@ describe('TapTap publishing', () => {
       item: 'promo',
       reason: expect.stringContaining('skipped drawing a second title'),
     });
+    expect(noShots.gaps.find(g => g.item === 'promo')?.reason).not.toContain('gameplay frame');
     const noShotsExtracted = await unzipArchive(new Uint8Array(await noShots.blob.arrayBuffer()));
     expect(new TextDecoder().decode(noShotsExtracted.get('store-text.txt')!)).toContain('沿用原封面未重复叠加标题');
 
-    // Case 2: Known box-art cover.webp WITH a gameplay screenshot -> switches promo backdrop to gameplay frame and draws title ONCE.
+    // Case 2: Known box-art cover.webp WITH a gameplay screenshot -> STILL keeps box-art cover (never
+    // substitutes a raw gameplay screenshot for 16:9 key art), draws no second title, and warns honestly.
     promoCalls.length = 0;
     hasScreenshot = true;
     const withShot = await buildTaptapStoreArt({
@@ -591,13 +593,20 @@ describe('TapTap publishing', () => {
       rasterize,
       iconEdges: async () => 'art',
     });
-    expect(promoCalls).toEqual([{ tag: 'gameplay', promoTitle: 'Snow Dash' }]);
+    expect(withShot.screenshots.included).toBe(1);
+    expect(promoCalls).toEqual([{ tag: 'boxart', promoTitle: undefined }]);
     expect(withShot.checks.find(c => c.label === 'Name on the 16:9 image')).toMatchObject({
-      value: 'Rendered “{title}” on the 1920 × 1080 image with no extra slogans',
+      value: 'Kept the box-art cover without adding a second title; check that it shows “{title}” cleanly with no extra slogans',
       vars: { title: 'Snow Dash' },
-      tone: 'ok',
+      tone: 'warn',
+      notice: true,
     });
-    expect(withShot.gaps.some(g => g.item === 'promo')).toBe(false);
+    expect(withShot.gaps).toContainEqual({
+      item: 'promo',
+      reason: expect.stringContaining('skipped drawing a second title'),
+    });
+    const withShotExtracted = await unzipArchive(new Uint8Array(await withShot.blob.arrayBuffer()));
+    expect(new TextDecoder().decode(withShotExtracted.get('store-text.txt')!)).toContain('沿用原封面未重复叠加标题');
   });
 
   it('keeps the shared playtest screenshot writer and classifier grammar in lockstep', () => {
@@ -731,6 +740,8 @@ describe('TapTap publishing', () => {
     expect(payload.hiddenInstructions).toContain('opendesign_asset_write(action="import", sourcePath=');
     expect(payload.hiddenInstructions).toContain('taptap-tap12345-screenshot-1');
     expect(payload.hiddenInstructions).toContain('taptap-tap12345-promo');
+    expect(payload.hiddenInstructions).not.toContain('prefer a text-free gameplay frame');
+    expect(payload.hiddenInstructions).toContain('never use a raw gameplay screenshot or screenshot collage as the 16:9 key art');
 
     const skillDoc = readFileSync(path.resolve(__dirname, '../../../../skills/openmotion-game/references/taptap-h5-publish.md'), 'utf8');
     expect(skillDoc).toContain('openmotion_game_trailer');

@@ -337,6 +337,11 @@ describe('TapTap /export end-to-end packaging', () => {
         files: ['screenshot-1.png', 'screenshot-2.png', 'screenshot-3.png'],
       });
       expect(store.gaps).toEqual([]);
+      expect(store.checks.find(c => c.label === 'Name on the 16:9 image')).toMatchObject({
+        value: 'Rendered “{title}” on the 1920 × 1080 image with no extra slogans',
+        vars: { title: '星光跑酷' },
+        tone: 'ok',
+      });
       expect(store.checks.some(check => check.tone === 'fail')).toBe(false);
 
       const extracted = await unzipArchive(new Uint8Array(await store.blob.arrayBuffer()));
@@ -352,8 +357,9 @@ describe('TapTap /export end-to-end packaging', () => {
       expect(Buffer.from(extracted.get('screenshot-2.png')!)).toEqual(shot2Bytes);
       expect(Buffer.from(extracted.get('screenshot-3.png')!)).toEqual(shot1Bytes);
 
-      // Known box-art cover (`cover.webp`): prefers gameplay screenshot for promo (draws title once)
-      // when playtest shots exist, and skips double-drawing title when only box-art cover exists.
+      // Known box-art cover (`cover.webp`): NEVER substitutes a gameplay screenshot as the 16:9 key art
+      // (TapTap rules forbid screenshots/collages for 16:9 key art). Keeps the box-art cover without drawing
+      // a second title and warns honestly, both when playtest shots exist and when none exist.
       const boxArtCoverBytes = makePngWithDimensions(1920, 1080, 88);
       await writeFile(path.join(dir, 'cover.webp'), boxArtCoverBytes);
       await games.updateMeta(game.id, { cover: 'cover.webp' });
@@ -372,7 +378,7 @@ describe('TapTap /export end-to-end packaging', () => {
         return { ...dims, tag: bytes[41] ?? 0, close() {} } as unknown as ImageBitmap;
       };
 
-      const withPlaytestBackdrop = await buildTaptapStoreArt({
+      const withPlaytestShots = await buildTaptapStoreArt({
         gameId: game.id,
         gameTitle: 'Starlight Runner',
         orientation: 'landscape',
@@ -383,11 +389,21 @@ describe('TapTap /export end-to-end packaging', () => {
         rasterize: boxArtRasterize,
         iconEdges: async () => 'art',
       });
-      // First prioritized screenshot (`boss`, tag 33) becomes the clean promo backdrop with title rendered once.
-      expect(promoSources).toEqual([{ tag: 33, promoTitle: '星光跑酷' }]);
-      expect(withPlaytestBackdrop.checks.find(c => c.label === 'Name on the 16:9 image')).toMatchObject({ tone: 'ok' });
+      // Box-art cover (tag 88) is preserved with no second title overlay — never replaced by playtest shot (tag 33).
+      expect(withPlaytestShots.screenshots.included).toBe(3);
+      expect(promoSources).toEqual([{ tag: 88, promoTitle: undefined }]);
+      expect(withPlaytestShots.checks.find(c => c.label === 'Name on the 16:9 image')).toMatchObject({
+        value: 'Kept the box-art cover without adding a second title; check that it shows “{title}” cleanly with no extra slogans',
+        vars: { title: '星光跑酷' },
+        tone: 'warn',
+        notice: true,
+      });
+      expect(withPlaytestShots.gaps).toContainEqual({
+        item: 'promo',
+        reason: expect.stringContaining('skipped drawing a second title'),
+      });
 
-      // Remove playtest frames so only box-art `cover.webp` remains -> skips drawing a second title and warns.
+      // Remove playtest frames so only box-art `cover.webp` remains -> same box-art behavior + screenshot gap.
       await rm(path.join(dir, 'assets/playtests'), { recursive: true, force: true });
       promoSources.length = 0;
       const boxArtOnly = await buildTaptapStoreArt({

@@ -531,6 +531,8 @@ describe('gamePublishStore', () => {
     expect(payload.hiddenInstructions).toContain('requestId=');
     expect(payload.hiddenInstructions).toContain(`taptap-${input.gameId}-screenshot-1`);
     expect(payload.hiddenInstructions).toContain(`taptap-${input.gameId}-promo`);
+    expect(payload.hiddenInstructions).not.toContain('prefer a text-free gameplay frame');
+    expect(payload.hiddenInstructions).toContain('never use a raw gameplay screenshot or screenshot collage as the 16:9 key art');
 
     // Choosing TapTap and confirming again hands off again, so a send that failed can be retried from the card.
     gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });

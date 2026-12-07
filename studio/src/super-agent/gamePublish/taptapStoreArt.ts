@@ -291,7 +291,6 @@ function detectImageFormat(contentType: string | null, blobType: string, url: st
 type CollectedScreenshots = {
   packed: Array<{ name: string; data: Uint8Array }>;
   orientation?: 'portrait' | 'landscape';
-  firstFrameBlob?: Blob;
 };
 
 async function collectTapTapScreenshots(options: {
@@ -330,7 +329,6 @@ async function collectTapTapScreenshots(options: {
   const seenRawBuffers: Uint8Array[] = [];
   const seenPackedBuffers: Uint8Array[] = [];
   const packed: Array<{ name: string; data: Uint8Array }> = [];
-  let firstFrameBlob: Blob | undefined;
 
   for (const url of candidateUrls.slice(0, 15)) {
     if (packed.length >= TAPTAP_SCREENSHOT_COUNT) break;
@@ -371,7 +369,6 @@ async function collectTapTapScreenshots(options: {
       if (finalBytes.length === 0 || seenPackedBuffers.some(prev => bytesEqual(prev, finalBytes))) continue;
       seenRawBuffers.push(rawBytes);
       seenPackedBuffers.push(finalBytes);
-      if (!firstFrameBlob) firstFrameBlob = blob;
       packed.push({ name: `screenshot-${packed.length + 1}.${ext}`, data: finalBytes });
     } catch {
       /* skip unreadable or invalid screenshot candidates */
@@ -379,10 +376,10 @@ async function collectTapTapScreenshots(options: {
       bitmap?.close?.();
     }
   }
-  return { packed, orientation: expectedOrientation, firstFrameBlob };
+  return { packed, orientation: expectedOrientation };
 }
 
-type PromoTitleMode = 'rendered' | 'rendered-on-gameplay' | 'kept-box-art' | 'missing';
+type PromoTitleMode = 'rendered' | 'kept-box-art' | 'missing';
 
 function storeText(
   meta: TaptapGameMeta,
@@ -448,11 +445,11 @@ export async function buildTaptapStoreArt(input: TaptapStoreArtInput): Promise<T
   const cover = await decode(await coverRes.blob());
 
   const promoTitle = text.title.trim();
+  const promoSourceWidth = cover.width;
+  const promoSourceHeight = cover.height;
   let icon: Blob;
   let edge: IconEdge;
   let promo: Blob;
-  let promoSourceWidth = cover.width;
-  let promoSourceHeight = cover.height;
   let promoTitleMode: PromoTitleMode;
   let collected: CollectedScreenshots;
   try {
@@ -465,24 +462,9 @@ export async function buildTaptapStoreArt(input: TaptapStoreArtInput): Promise<T
       decode,
       rasterize,
     });
-    if (coverIsBoxArt && collected.firstFrameBlob) {
-      const frameBitmap = await decode(collected.firstFrameBlob);
-      try {
-        promoSourceWidth = frameBitmap.width;
-        promoSourceHeight = frameBitmap.height;
-        promo = await underLimit(quality => rasterize(
-          frameBitmap,
-          TAPTAP_PROMO.width,
-          TAPTAP_PROMO.height,
-          'image/jpeg',
-          quality,
-          promoTitle ? { promoTitle } : undefined,
-        ));
-      } finally {
-        frameBitmap.close?.();
-      }
-      promoTitleMode = promoTitle ? 'rendered-on-gameplay' : 'missing';
-    } else if (coverIsBoxArt) {
+    if (coverIsBoxArt) {
+      // Keep the original box-art cover without drawing a second title overlay, and never substitute a
+      // gameplay screenshot (TapTap 16:9 key-art rules forbid raw screenshots or screenshot collages).
       promo = await underLimit(quality => rasterize(
         cover,
         TAPTAP_PROMO.width,
@@ -538,7 +520,7 @@ export async function buildTaptapStoreArt(input: TaptapStoreArtInput): Promise<T
   } else if (promoTitleMode === 'kept-box-art') {
     gaps.push({
       item: 'promo',
-      reason: `Cover appears to be box art; skipped drawing a second title (“${promoTitle}”) — verify the 16:9 image shows only the game name cleanly or capture a text-free gameplay frame`,
+      reason: `Cover appears to be box art; skipped drawing a second title (“${promoTitle}”) — verify the 16:9 key art shows only the current game name cleanly with no extra slogans, or replace it with dedicated 16:9 key art`,
     });
   }
   if (!promoTitle) {
@@ -564,7 +546,7 @@ export async function buildTaptapStoreArt(input: TaptapStoreArtInput): Promise<T
         ? { label: 'Icon', value: ICON_EDGE_PROBLEM[edge], tone: 'warn', notice: true }
         : { label: 'Icon', value: '{size} · 512 × 512 PNG, square corners, cover colour behind the art', vars: { size: formatBytes(icon.size) }, tone: 'ok' },
     { label: '16:9 image', value: '{size} · 1920 × 1080 JPEG', vars: { size: formatBytes(promo.size) }, tone: promo.size <= TAPTAP_IMAGE_LIMIT_BYTES ? 'ok' : 'fail' },
-    promoTitleMode === 'rendered' || promoTitleMode === 'rendered-on-gameplay'
+    promoTitleMode === 'rendered'
       ? { label: 'Name on the 16:9 image', value: 'Rendered “{title}” on the 1920 × 1080 image with no extra slogans', vars: { title: promoTitle }, tone: 'ok' }
       : promoTitleMode === 'kept-box-art'
         ? { label: 'Name on the 16:9 image', value: 'Kept the box-art cover without adding a second title; check that it shows “{title}” cleanly with no extra slogans', vars: { title: promoTitle }, tone: 'warn', notice: true }
