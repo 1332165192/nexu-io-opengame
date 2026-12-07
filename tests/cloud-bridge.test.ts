@@ -178,9 +178,16 @@ describe('cloud bridge requests', () => {
     const page = await call('/cloud-api/model-catalog/search?q=opengame-kits');
     assert.equal(page.status, 200);
     const { models, nextCursor } = await page.json();
-    assert.equal(models.length, 20);
-    assert.equal(nextCursor, null);
-    for (const model of models) {
+    assert.equal(models.length, 24);
+    assert.equal(typeof nextCursor, 'string');
+    const next = await call('/cloud-api/model-catalog/search?q=opengame-kits&cursor=' + encodeURIComponent(nextCursor));
+    assert.equal(next.status, 200);
+    const tail = await next.json();
+    assert.equal(tail.nextCursor, null);
+    const all = [...models, ...tail.models];
+    assert.equal(all.length, 42);
+    assert.equal(new Set(all.map(model => model.id)).size, 42);
+    for (const model of all) {
       const png = await call(model.thumbnailUrl);
       assert.equal(png.headers.get('content-type'), 'image/png');
       assert.equal(Buffer.from(await png.arrayBuffer()).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
@@ -210,7 +217,7 @@ describe('cloud bridge requests', () => {
     const created = await call('/motion-api/games', { prompt: 'A racing game', multiplayer: false });
     assert.equal(created.status, 201, await created.clone().text());
     const { game } = await created.json();
-    const catalogId = 'opengame-kits:vehicles/drift_coupe';
+    const catalogId = 'opengame-kits:characters/scout_drone';
     const data = { gameId: game.id, catalogId, palette: 'glacier' };
     const endpoint = '/motion-api/model-catalog/import';
     assert.equal((await call(endpoint, data, USER_1)).status, 404);
