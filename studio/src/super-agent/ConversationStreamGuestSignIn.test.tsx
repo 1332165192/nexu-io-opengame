@@ -110,7 +110,7 @@ it('lets a cloud guest press send to sign in, keeping the prompt for the return 
   const button = sendButton()!;
   expect(button.disabled).toBe(false);
   expect(button.getAttribute('aria-label')).toBe('Sign in to send');
-  
+  expect(button.title).toBe('Sign in to send');
 
   await act(async () => { button.click(); });
   await flush();
@@ -162,5 +162,6 @@ it('keeps the plain disabled send for a signed-in visitor without a runnable Age
   const button = sendButton()!;
   expect(button.disabled).toBe(true);
   expect(button.getAttribute('aria-label')).toBe('Send');
+  expect(button.title).toBe('');
   expect(startAccountLogin).not.toHaveBeenCalled();
 });

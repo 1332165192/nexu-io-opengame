@@ -2157,37 +2157,37 @@ export function ConversationStream({
     }
   };
   const sendAction = (!busy || Boolean(editingQueuedId) || (isRunning && hasDraft)) && (
-    <Tooltip label={t('Sign in to send')} disabled={!signInToSend} side="top">
-      <IconButton
-        variant="plain"
-        className="om-sa-send-btn"
-        data-ready={canSubmit || (signInToSend && hasDraft) || undefined}
-        data-sending={(sending || scaffoldingGame || startingSignIn) || undefined}
-        aria-label={
-          signInToSend
-            ? t('Sign in to send')
-            : editingQueuedId
+    <IconButton
+      variant="plain"
+      className="om-sa-send-btn"
+      // A native hint keeps the button a direct child of the dock frame, which its layout rules expect.
+      title={signInToSend ? t('Sign in to send') : undefined}
+      data-ready={canSubmit || (signInToSend && hasDraft) || undefined}
+      data-sending={(sending || scaffoldingGame || startingSignIn) || undefined}
+      aria-label={
+        signInToSend
+          ? t('Sign in to send')
+          : editingQueuedId
             ? t('Save queued message')
             : isRunning
               ? t(followUpBehavior === 'queue' ? 'Queue message' : 'Steer')
               : t('Send')
-        }
-        disabled={signInToSend ? startingSignIn : !canSubmit}
-        onClick={() => void (signInToSend ? startSignInToSend() : handleSubmit())}
-        icon={
-          <RemixIcon
-            name={
-              (sending || scaffoldingGame || startingSignIn)
-                ? 'loader-4-line'
-                : editingQueuedId
-                  ? 'check-line'
-                  : 'arrow-right-line'
-            }
-            size={18}
-          />
-        }
-      />
-    </Tooltip>
+      }
+      disabled={signInToSend ? startingSignIn : !canSubmit}
+      onClick={() => void (signInToSend ? startSignInToSend() : handleSubmit())}
+      icon={
+        <RemixIcon
+          name={
+            (sending || scaffoldingGame || startingSignIn)
+              ? 'loader-4-line'
+              : editingQueuedId
+                ? 'check-line'
+                : 'arrow-right-line'
+          }
+          size={18}
+        />
+      }
+    />
   );
   const artifactCount = chat?.artifacts.length ?? 0;
 
