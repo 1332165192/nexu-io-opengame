@@ -52,6 +52,7 @@ import {
   SESSION_COOKIE_NAME,
   clearCookie,
   createBrowserSession,
+  hasActiveBrowserSessionToken,
   isHttpsOrigin,
   isSilentSessionCookieName,
   oidcEndSessionOnLogoutCacheKey,
@@ -1183,6 +1184,27 @@ function renderAuthPopupCallbackResponse(options: {
       await deps.oidc.endSession(cachedIdToken);
     }
     return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
+  });
+
+  /**
+   * Lightweight guest-safe browser session probe.
+   * Always returns HTTP 200 with a boolean `authenticated` flag so popup-close
+   * checks never generate console 401 noise when a visitor cancels sign-in.
+   */
+  app.get('/auth/session', async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    c.header('Vary', 'Cookie, Authorization');
+    if (deps.config.AUTH_MODE === 'dev') {
+      return c.json({ authenticated: true, authMode: deps.config.AUTH_MODE }, 200);
+    }
+    const rawSession = readBrowserSessionToken(parseCookies(c.req.header('cookie')));
+    const authenticated = rawSession
+      ? await hasActiveBrowserSessionToken(deps.store, rawSession, {
+          authMode: deps.config.AUTH_MODE,
+          cache: deps.cache,
+        })
+      : false;
+    return c.json({ authenticated, authMode: deps.config.AUTH_MODE }, 200);
   });
 
   app.get('/auth/me', authMiddleware, async (c) => {

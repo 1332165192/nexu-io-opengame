@@ -442,6 +442,35 @@ export async function syncHostedAccountAfterSignIn(): Promise<CloudAccountSummar
   }
 }
 
+/**
+ * Probe the guest-safe `/auth/session` endpoint before hitting `/motion-api/account/summary`
+ * so canceling an OIDC popup never emits a 401 in browser DevTools.
+ * Falls back to `syncHostedAccountAfterSignIn()` only when `/auth/session` is unavailable.
+ */
+export async function probeHostedAccountAfterSignIn(): Promise<CloudAccountSummary | null> {
+  const change = hostedAccountChange;
+  try {
+    const response = await fetch('/auth/session', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (change !== hostedAccountChange) return null;
+    if (response.ok) {
+      const data = (await response.json().catch(() => null)) as { authenticated?: unknown } | null;
+      if (change !== hostedAccountChange) return null;
+      if (typeof data?.authenticated === 'boolean') {
+        if (!data.authenticated) return null;
+        return syncHostedAccountAfterSignIn();
+      }
+    }
+  } catch {
+    if (change !== hostedAccountChange) return null;
+    // Fall back to direct summary sync when the lightweight probe cannot be reached.
+  }
+  return syncHostedAccountAfterSignIn();
+}
+
 export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean }) {
   const cloud = useCloudDisklessMode();
   const cloudGuest = useIsKnownCloudGuest();
