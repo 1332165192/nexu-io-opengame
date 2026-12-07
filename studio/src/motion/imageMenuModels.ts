@@ -46,6 +46,12 @@ export function imageModelBadge(model: Model) {
 export function isOpenDesignProvider(providerId: string) {
   return providerId === 'account' || providerId === 'opendesign';
 }
+export function isUnifiedCloudGateway(providers: readonly ProviderState[] | undefined): boolean {
+  return Boolean(
+    providers?.length
+    && providers.every(provider => provider.id === 'opendesign' && provider.credentialSource === 'environment'),
+  );
+}
 export function providerDisplayName(providerId: string, providers: ProviderState[] = []) {
   return providers.find(provider => provider.id === providerId)?.label ?? registeredProvider(providerId)?.label ?? providerId;
 }
