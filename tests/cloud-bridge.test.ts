@@ -163,6 +163,14 @@ describe('cloud bridge requests', () => {
       ((await (await asUser(userId, '/cloud-api/games')).json()) as { games: Array<{ id: string }> }).games.map(item => item.id);
     assert.ok((await gamesOf(USER_1)).includes(game.id));
     assert.ok(!(await gamesOf(USER_2)).includes(game.id), 'a teammate does not see the game in My games');
+    const trials = await asUser(USER_1, '/cloud-api/games/random-trial', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seed: 'owned-trial', limit: 1, excludeIds: [], reactions: {} }),
+    });
+    assert.equal(trials.status, 200, await trials.clone().text());
+    const trial = await trials.json();
+    assert.equal(trial.items.length, 1);
+    assert.notEqual(trial.items[0].id, game.id, 'a fresh draft is not playable');
     assert.equal((await asUser(USER_1, `/cloud-api/games/${game.id}/files`)).status, 200);
     for (const url of [`/cloud-api/games/${game.id}/card`, `/cloud-api/games/${game.id}/files`]) {
       assert.equal((await asUser(USER_2, url)).status, 404, `${url} for a teammate`);

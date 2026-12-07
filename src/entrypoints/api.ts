@@ -1,3 +1,5 @@
+import { pickGameTrials } from '../../gateway/game-trial-feed.ts';
+import { isGameTrialRequest } from '../../shared/game-trial-request.ts';
 import { projectSourceReadUrl } from '../../shared/project-source-url.ts';
 import { formatFileVersion } from '../studio/etag.ts';
 import { readMcpProjectFile, type ProjectFileQuery } from '../mcp/project-file-read.ts';
@@ -3485,7 +3487,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         c.req.method === 'GET' ||
         c.req.method === 'HEAD' ||
         c.req.method === 'OPTIONS' ||
-        (c.req.method === 'POST' && /^\/(?:motion-api|cloud-api)\/games\/[^/]+\/play$/.test(c.req.path));
+        (c.req.method === 'POST' && /^\/(?:motion-api|cloud-api)\/games\/(?:[^/]+\/play|random-trial)$/.test(c.req.path));
       let authPassed = false;
       try {
         const authRes = await authenticate(c, async () => {
@@ -3584,6 +3586,15 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const gallery = new Hono<AuthEnv>();
   gallery.get('/:id/remix-state', authMiddleware, requireScope('projects:read'), toCloudBridge);
   gallery.post('/:id/remix-state', authMiddleware, requireScope('projects:write'), writeBridgeArtifact);
+  gallery.post('/random-trial', optionalGameAuth(authMiddleware), async (c, next) => {
+    if (c.get('auth')) return toCloudBridge(c);
+    return next();
+  }, bodyLimit({ maxSize: 256 * 1024 }), async c => {
+    const request = await c.req.json().catch(() => null);
+    if (!isGameTrialRequest(request)) return c.json({ error: 'Invalid trial request' }, 400);
+    c.header('Cache-Control', 'private, no-store');
+    return c.json(await pickGameTrials(() => templateGames.catalog(), request));
+  });
   gallery.get('/', optionalGameAuth(authMiddleware), async c => {
     if (c.get('auth')) return toCloudBridge(c);
     c.header('Cache-Control', 'private, no-store');
