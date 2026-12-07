@@ -2186,6 +2186,24 @@ body:has(.om-hub-lightbox-backdrop) .om-explore { overflow: hidden; }
   margin-bottom: var(--motion-space-16);
 }
 
+.om-home-templates > .om-fable-marquee-banner[data-theme="seedance"] {
+  margin-top: var(--motion-space-32);
+}
+
+.om-fable-marquee-banner[data-theme="seedance"]::before {
+  width: 100%;
+  height: 350px;
+  background: url('./model-hubs/seedance-2-5/hero.webp') center 28% / cover no-repeat;
+  opacity: 0.44;
+  mask-image: linear-gradient(180deg, currentColor 0%, currentColor 58%, transparent 100%);
+  -webkit-mask-composite: source-over;
+  mask-composite: add;
+}
+
+.om-fable-marquee-banner[data-theme="seedance"]::after {
+  display: none;
+}
+
 .om-fable-marquee-banner::before {
   content: '';
   position: absolute;
@@ -2360,7 +2378,8 @@ body:has(.om-hub-lightbox-backdrop) .om-explore { overflow: hidden; }
   display: block;
 }
 
-.om-fable-marquee-media > img {
+.om-fable-marquee-media > img,
+.om-fable-marquee-media > video {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -2368,7 +2387,8 @@ body:has(.om-hub-lightbox-backdrop) .om-explore { overflow: hidden; }
   transition: transform var(--motion-duration-slow) var(--motion-ease-out);
 }
 
-.om-fable-marquee-card:is(:hover, :focus-visible) .om-fable-marquee-media > img {
+.om-fable-marquee-card:is(:hover, :focus-visible) .om-fable-marquee-media > img,
+.om-fable-marquee-card:is(:hover, :focus-visible) .om-fable-marquee-media > video {
   transform: scale(1.04);
 }
 
