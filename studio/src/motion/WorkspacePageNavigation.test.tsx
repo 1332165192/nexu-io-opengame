@@ -14,6 +14,7 @@ import { editorProjectIdFromPath } from '../../../shared/spa-routes';
 import { workspaceHistoryIndex, writeWorkspaceHistory } from '../utils/workspaceHistory';
 import { preloadAllWorkspacePages } from '../router/lazyPages';
 import { resetBannerDismissal } from './campaignAttribution';
+import { clearAdsStudioSeed, peekAdsStudioSeed, readRunVisualSeed, saveRunVisualSeed, setAdsStudioSeed } from '../scenario/adsStudioSeed';
 
 const editor = vi.hoisted(() => ({ mounts: 0, fail: false, wait: async () => {} }));
 vi.mock('./AssetsPage', () => ({
@@ -102,7 +103,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   // These tests cover the regular Explore layout; the Black Friday hero takes it over from 2026-11-25 20:00 (UTC+8)
-  // until 2026-12-05, so pin a clock inside the campaign but before the hero. Hero tests set their own time.
+  // until 2026-12-12, so pin a clock inside the campaign but before the hero. Hero tests set their own time.
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(Date.parse('2026-11-25T12:00:00+08:00'));
   localStorage.clear();
@@ -1118,6 +1119,47 @@ it.each([
   expect(location.href).toBe(origin);
   expect(carousel.getAttribute('data-scene')).toBe(slide);
   expect(feed.scrollTop).toBe(64);
+});
+
+it('opens the design workflow directly while preserving the OpenAds game context', async () => {
+  history.replaceState(null, '', '/design/prototype');
+  const gameContext = { isGameSeed: true, brand: 'PALE MERIDIAN' };
+  saveRunVisualSeed('design-full-chain', gameContext);
+  setAdsStudioSeed({ ...gameContext, targetScenarioId: 'design-full-chain' });
+  try {
+    await mount();
+    await click('Start workflow');
+    await waitForMount(() => container.querySelector('[data-studio-view="design-full-chain"]'), 'design workflow');
+
+    expect(page()).toMatchObject({ scenario: 'design-full-chain', scenarioEntry: 'design', scenarioRun: null });
+    expect(button('Design Studio').getAttribute('aria-current')).toBe('page');
+    expect(button('OpenAds').getAttribute('aria-current')).toBeNull();
+    expect(container.querySelector('.om-scenario-host')?.classList.contains('om-route-surface')).toBe(false);
+    expect(container.querySelector('.om-ads-cat-bar')).toBeNull();
+    const sampleBoard = container.querySelector('.om-ads-platform-stage');
+    expect(sampleBoard?.textContent).toContain('AeroNote v2.0 Launch Promo');
+    expect(sampleBoard?.textContent).not.toMatch(/Steam|TapTap|PALE MERIDIAN/);
+    expect(button('Games')).toBeUndefined();
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/phase1/call'))).toBe(false);
+    expect(readRunVisualSeed('design-full-chain')).toEqual(gameContext);
+    expect(peekAdsStudioSeed('design-full-chain')).toMatchObject(gameContext);
+
+    await click('Step by step');
+    expect(page()).toMatchObject({ scenarioEntry: 'design', scenarioMode: 'manual' });
+    expect(button('Design Studio').getAttribute('aria-current')).toBe('page');
+    expect(button('OpenAds').getAttribute('aria-current')).toBeNull();
+    await traverse(-1);
+    expect(page()).toMatchObject({ scenarioEntry: 'design', scenarioMode: null });
+    expect(button('Design Studio').getAttribute('aria-current')).toBe('page');
+    expect(button('OpenAds').getAttribute('aria-current')).toBeNull();
+
+    await click('OpenAds');
+    expect(button('OpenAds').getAttribute('aria-current')).toBe('page');
+    expect(button('Design Studio').getAttribute('aria-current')).toBeNull();
+  } finally {
+    clearAdsStudioSeed();
+    saveRunVisualSeed('design-full-chain', null);
+  }
 });
 
 it('opens the Gemini 4 hub from the third Explore slide and returns with browser Back', async () => {
@@ -2289,7 +2331,8 @@ it.each([
   const gameHeader = container.querySelector('.om-sa-stream[data-mode="game"] .om-sa-stream-head-actions');
   const pricingEntry = 'a[data-layout="sidebar"]';
 
-  expect(Boolean(gameHeader)).toBe(viewerOpen);
+  expect(gameHeader).toBeNull();
+  expect(Boolean(container.querySelector('.om-sa-viewer-slot'))).toBe(viewerOpen);
   expect(container.querySelectorAll(`.om-app-collapsed-bar ${pricingEntry}`)).toHaveLength(1);
   expect(container.querySelectorAll(pricingEntry)).toHaveLength(1);
 });

@@ -86,7 +86,7 @@ describe('publishAudience', () => {
     expect(cnIds).toEqual([...ENABLED_PUBLISH_PLATFORMS]);
 
     const globalIds = visiblePublishPlatformIds('global');
-    expect(globalIds).toEqual(['itch', 'telegram']);
+    expect(globalIds).toEqual(['playgama', 'itch', 'telegram', 'openpaas']);
     for (const id of globalIds) {
       expect(gamePublishPlatform(id)?.group).not.toBe('China');
     }

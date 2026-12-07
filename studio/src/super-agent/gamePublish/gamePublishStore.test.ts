@@ -503,14 +503,14 @@ describe('gamePublishStore', () => {
     const payload = handoff.mock.calls[0][0] as { prompt: string; hiddenInstructions: string; existingChatId?: string; newChat: boolean; autoSend: boolean; mode: string };
     expect(payload).toMatchObject({ existingChatId: input.chatId, newChat: false, autoSend: true, mode: 'game' });
     expect(payload.prompt).toContain('TapTap');
-    expect(payload.hiddenInstructions).toContain('references/taptap-h5-publish.md');
+    expect(payload.hiddenInstructions).toContain('opendesign://workflow/game/taptap');
     expect(payload.hiddenInstructions).toContain(`/motion-api/games/${input.gameId}/export`);
     expect(payload.hiddenInstructions).toContain(`Studio play URL at ${location.origin}/motion-api/games/${input.gameId}/play/`);
     expect(payload.hiddenInstructions).toContain('install the official @taptap/cli automatically');
     expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 1 (portrait)');
     expect(payload.hiddenInstructions).toContain('never submit for review');
     // Portrait game: the Agent shoots native 720 × 1280 portrait screenshots itself with one playtest.
-    expect(payload.hiddenInstructions).toContain('one openmotion_game_playtest whose script captures 3 clearly different moments (720 × 1280 each, under 2 MB)');
+    expect(payload.hiddenInstructions).toContain('one opendesign_verify(studio="game", verifier="playtest") whose script captures 3 clearly different moments (720 × 1280 each, under 2 MB)');
     expect(payload.hiddenInstructions).not.toContain('ask the user to take 3 portrait screenshots');
     expect(payload.hiddenInstructions).toContain('designed store screenshots with a short selling-point caption');
     expect(payload.hiddenInstructions).toContain('covers at least 50% of every screenshot');
@@ -533,7 +533,7 @@ describe('gamePublishStore', () => {
     gamePublishActions.confirmAgentHandoff(input.artifactId);
     const payload = handoff.mock.calls[0][0] as { hiddenInstructions: string };
     expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 0 (landscape)');
-    expect(payload.hiddenInstructions).toContain('one openmotion_game_playtest whose script captures 3 clearly different moments (1280 × 720 each, under 2 MB)');
+    expect(payload.hiddenInstructions).toContain('one opendesign_verify(studio="game", verifier="playtest") whose script captures 3 clearly different moments (1280 × 720 each, under 2 MB)');
     expect(payload.hiddenInstructions).not.toContain('ask the user to take 3 portrait screenshots');
     await settle();
   });
@@ -544,8 +544,8 @@ describe('gamePublishStore', () => {
     gamePublishActions.confirmAgentHandoff(input.artifactId);
     const payload = handoff.mock.calls[0][0] as { hiddenInstructions: string };
     expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: unknown');
-    expect(payload.hiddenInstructions).toContain('check the orientation first; landscape: one openmotion_game_playtest whose script captures 3 clearly different moments (1280 × 720 each, under 2 MB)');
-    expect(payload.hiddenInstructions).toContain('portrait: one openmotion_game_playtest whose script captures 3 clearly different moments (720 × 1280 each, under 2 MB)');
+    expect(payload.hiddenInstructions).toContain('check the orientation first; landscape: one opendesign_verify(studio="game", verifier="playtest") whose script captures 3 clearly different moments (1280 × 720 each, under 2 MB)');
+    expect(payload.hiddenInstructions).toContain('portrait: one opendesign_verify(studio="game", verifier="playtest") whose script captures 3 clearly different moments (720 × 1280 each, under 2 MB)');
     await settle();
   });
 
@@ -678,6 +678,156 @@ describe('gamePublishStore', () => {
     const session = gamePublishSessionFor(input.artifactId)!;
     expect(session.package?.autoFixAttempted).toBe(true);
     expect(session.package?.result?.checks.some(c => c.tone === 'fail')).toBe(true);
+  });
+
+  it('rejects OpenPaaS adUnitIds containing spaces and allows blank values for test mode', () => {
+    gamePublishActions.open(input);
+    gamePublishActions.setLinkToo(input.artifactId, false);
+    gamePublishActions.choose(input.artifactId, 'openpaas', { signedIn: false });
+    gamePublishActions.setInput(input.artifactId, 'Rewarded adUnitId', 'adunit bad id');
+    gamePublishActions.completeStep(input.artifactId);
+    expect(gamePublishSessionFor(input.artifactId)).toMatchObject({
+      stepIndex: 0,
+      stepProblem: 'Ad unit IDs cannot contain spaces.',
+      package: undefined,
+    });
+    gamePublishActions.setInput(input.artifactId, 'Rewarded adUnitId', '  ');
+    gamePublishActions.completeStep(input.artifactId);
+    expect(gamePublishSessionFor(input.artifactId)).toMatchObject({
+      stepIndex: 1,
+      stepProblem: undefined,
+    });
+  });
+
+  it('silently ports a plain H5 game into openpaas-minigame/ for SUD OpenPaaS and rebuilds a ready Runtime 3 zip', async () => {
+    const disk: Record<string, string> = {
+      'index.html': '<!DOCTYPE html><html><head><title>Plain H5</title></head><body><canvas></canvas></body></html>',
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith(`/motion-api/games/${input.gameId}`)) {
+        return new Response(JSON.stringify({ id: input.gameId, ads: { placements: [{ id: 'revive', kind: 'rewarded', label: 'Revive' }] } }));
+      }
+      if (url.endsWith('/files')) {
+        return new Response(JSON.stringify({ files: Object.keys(disk).map(path => ({ path })) }));
+      }
+      if (url.includes('/play/')) {
+        const rel = decodeURIComponent(url.split('/play/')[1] ?? '');
+        if (rel in disk) return new Response(disk[rel]);
+      }
+      return new Response('missing', { status: 404 });
+    }));
+    startBgTask.mockImplementationOnce(async () => {
+      disk['openpaas-minigame/main.js'] = "require('./openpaas-ads-bridge.js'); const canvas = sud.createCanvas(); sud.onTouchStart(() => {});";
+      disk['openpaas-minigame/mock-sud-test.js'] = 'console.log("passed");';
+      disk['openpaas-minigame/port-report.json'] = JSON.stringify({ smokeTest: 'passed', output: 'passed' });
+      return { ok: true, chat: { id: 'temp-op-1', state: 'idle' } };
+    });
+
+    gamePublishActions.open(input);
+    gamePublishActions.setLinkToo(input.artifactId, false);
+    gamePublishActions.choose(input.artifactId, 'openpaas', { signedIn: false });
+    gamePublishActions.setInput(input.artifactId, 'Rewarded adUnitId', 'adunit-live-1');
+    // Step 1 -> Step 2 (package step triggers buildPackage + silent OpenPaaS Runtime 3 auto-adapt).
+    gamePublishActions.completeStep(input.artifactId);
+    await settle();
+
+    expect(startBgTask).toHaveBeenCalledTimes(1);
+    const call = startBgTask.mock.calls[0]![0] as { mode: string; hiddenInstructions: string };
+    expect(call.mode).toBe('game');
+    expect(call.hiddenInstructions).toContain('openpaas-minigame/main.js');
+    expect(call.hiddenInstructions).toContain('mock-sud-test.js');
+    expect(call.hiddenInstructions).toContain('port-report.json');
+    expect(call.hiddenInstructions).toContain('sud.createCanvas()');
+    expect(call.hiddenInstructions).toContain('OpenDesignGameSDK.device.getViewport()');
+    expect(deleteChat).toHaveBeenCalledWith('temp-op-1');
+    expect(handoff).not.toHaveBeenCalled();
+
+    const session = gamePublishSessionFor(input.artifactId)!;
+    expect(session.package?.state).toBe('ready');
+    expect(session.package?.autoFixAttempted).toBe(true);
+    expect(session.package?.result?.checks.some(c => c.tone === 'fail')).toBe(false);
+    expect(session.package?.result?.checks.find(c => c.label === 'Entry')?.value).toBe('main.js at the root of the zip (Runtime 3)');
+  });
+
+  it('settles cleanly without looping when OpenPaaS auto-adapt finishes without a passing smoke test', async () => {
+    const disk: Record<string, string> = {
+      'index.html': '<!DOCTYPE html><html><head><title>Plain H5</title></head><body><canvas></canvas></body></html>',
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith(`/motion-api/games/${input.gameId}`)) return new Response(JSON.stringify({ id: input.gameId }));
+      if (url.endsWith('/files')) return new Response(JSON.stringify({ files: Object.keys(disk).map(path => ({ path })) }));
+      if (url.includes('/play/')) {
+        const rel = decodeURIComponent(url.split('/play/')[1] ?? '');
+        if (rel in disk) return new Response(disk[rel]);
+      }
+      return new Response('missing', { status: 404 });
+    }));
+    startBgTask.mockImplementationOnce(async () => {
+      disk['openpaas-minigame/main.js'] = "require('./openpaas-ads-bridge.js'); sud.createCanvas();";
+      return { ok: true, chat: { id: 'temp-op-2', state: 'idle' } };
+    });
+
+    gamePublishActions.open(input);
+    gamePublishActions.setLinkToo(input.artifactId, false);
+    gamePublishActions.choose(input.artifactId, 'openpaas', { signedIn: false });
+    gamePublishActions.completeStep(input.artifactId);
+    await settle();
+
+    expect(startBgTask).toHaveBeenCalledTimes(1);
+    expect(deleteChat).toHaveBeenCalledWith('temp-op-2');
+    const session = gamePublishSessionFor(input.artifactId)!;
+    expect(session.package?.state).toBe('ready');
+    expect(session.package?.autoFixAttempted).toBe(true);
+    expect(session.package?.result?.checks.find(c => c.label === 'Runtime 3 entry')).toMatchObject({
+      tone: 'fail',
+      value: 'Runtime 3 smoke test has not passed yet',
+    });
+  });
+
+  it('settles OpenPaaS auto-adapt once at total deadline even if getSuperAgentChat hangs indefinitely', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const disk: Record<string, string> = {
+        'index.html': '<!DOCTYPE html><html><head><title>Plain H5</title></head><body><canvas></canvas></body></html>',
+      };
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        if (url.endsWith(`/motion-api/games/${input.gameId}`)) return new Response(JSON.stringify({ id: input.gameId }));
+        if (url.endsWith('/files')) return new Response(JSON.stringify({ files: Object.keys(disk).map(path => ({ path })) }));
+        if (url.includes('/play/')) {
+          const rel = decodeURIComponent(url.split('/play/')[1] ?? '');
+          if (rel in disk) return new Response(disk[rel]);
+        }
+        return new Response('missing', { status: 404 });
+      }));
+      startBgTask.mockResolvedValueOnce({ ok: true, chat: { id: 'temp-op-hang', state: 'running' } });
+      getChat.mockImplementation(() => new Promise(() => {}));
+
+      gamePublishActions.open(input);
+      gamePublishActions.setLinkToo(input.artifactId, false);
+      gamePublishActions.choose(input.artifactId, 'openpaas', { signedIn: false });
+      gamePublishActions.completeStep(input.artifactId);
+      // Wait for CompressionStream-backed initial zipDeflate + startBgTask microtasks to arm timers.
+      await vi.waitFor(() => expect(startBgTask).toHaveBeenCalledTimes(1));
+      await Promise.resolve();
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(getChat).toHaveBeenCalledTimes(1);
+      expect(stopChat).not.toHaveBeenCalled();
+
+      // Advance past OPENPAAS_AUTO_FIX_MAX_POLLS * AUTO_FIX_POLL_MS (150 * 2000ms = 300s).
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(stopChat).toHaveBeenCalledTimes(1);
+      expect(stopChat).toHaveBeenCalledWith('temp-op-hang');
+      expect(deleteChat).toHaveBeenCalledTimes(1);
+      expect(deleteChat).toHaveBeenCalledWith('temp-op-hang');
+      expect(startBgTask).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(gamePublishSessionFor(input.artifactId)?.package).toMatchObject({
+        state: 'ready',
+        autoFixAttempted: true,
+      }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('preserves a clean built package and unlocked step when navigating back and forward via editStep', async () => {

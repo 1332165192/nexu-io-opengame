@@ -135,7 +135,7 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
 }) {
   const { t } = useI18n();
   const remix = useRemixState();
-  const drawnThemes = template.themeAi ? aiThemesFor(template.id, remix.aiThemes) : [];
+  const drawnThemes = template.themeAi ? aiThemesFor(template.id, remix.aiThemes, gameId) : [];
   const changedCount = Object.keys(changedParams(template, selection)).length;
   return (
     <>
@@ -263,9 +263,9 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
   );
 }
 
-export function selectionSummary(template: GameSkinTemplate | null, selection: GameSkinSelection | null, t: (key: string, vars?: Record<string, string | number>) => string, themes?: Record<string, AiTheme>): string {
+export function selectionSummary(template: GameSkinTemplate | null, selection: GameSkinSelection | null, t: (key: string, vars?: Record<string, string | number>) => string, themes?: Record<string, AiTheme>, copyId?: string): string {
   if (!template || !selection) return '';
-  const look = lookFor(template, selection.skinId, themes);
+  const look = lookFor(template, selection.skinId, themes, copyId);
   const count = Object.keys(changedParams(template, selection)).length;
   return [
     template.skins.length > 1 || look.ai ? t('{skin} theme', { skin: look.ai ? look.name : t(look.name) }) : '',
@@ -314,7 +314,7 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
   const { mode, game, gameId, template, selection, title, cleared } = props;
   const remix = useRemixState();
   const effective = selection ?? (template ? defaultSelection(template) : null);
-  const summary = selectionSummary(template, effective, t, remix.aiThemes);
+  const summary = selectionSummary(template, effective, t, remix.aiThemes, gameId);
   const [subject, setSubject] = useState('');
   const suggestions = useMemo(() => remixSuggestions(template?.id ?? game?.remixOf), [game?.remixOf, template?.id]);
 

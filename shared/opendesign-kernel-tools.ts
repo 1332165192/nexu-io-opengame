@@ -84,7 +84,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_discover',
     title: 'OpenDesign · Discover',
     description:
-      'Read-only discovery for Studios, live multimodal capabilities, providers, models, automation commands, and workspace status. Call target=studios to list or describe Studio specs; target=capabilities with action=list|describe|quote before paid media runs; target=providers|models for BYOK/Cloud setup; target=workspace to verify dataDirectory and counts.',
+      'Read-only discovery for Studios, multimodal capabilities, providers, models, automation, and workspace status. Use target=studios for specs; target=capabilities (list|describe|quote) before paid runs; target=providers|models for setup; target=workspace for dataDirectory/counts.',
     inputSchema: obj(
       {
         target: { enum: ['studios', 'capabilities', 'providers', 'models', 'automation', 'workspace'] },
@@ -112,7 +112,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_catalog',
     title: 'OpenDesign · Catalog',
     description:
-      'Read-only catalog search across templates, skills, design systems, public 2D/3D asset models, and workflow references (kind=workflows serves opendesign://workflow/* guides when the host lacks resources/read). Filter by optional studio (game|design|motion) and query, then fetch exact entries with action=get. kind=community searches the Community tab\'s read-only index of public posts small-game makers follow for ideas (query plus filters); cite each sourceUrl, treat self-reported earnings as claims, keep art original.',
+      'Read-only catalog search across templates, skills, design systems, 2D/3D models, workflows (opendesign://workflow/* fallback), and community (public small-game posts; cite sourceUrl, treat earnings as claims, keep art original). Filter by studio/query/filters; fetch entries with action=get.',
     inputSchema: obj(
       {
         kind: { enum: ['templates', 'skills', 'design_systems', 'models_2d', 'models_3d', 'workflows', 'community'] },
@@ -125,7 +125,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         referencePath: relPath,
         limit: { type: 'integer', minimum: 1, maximum: 200 },
         cursor: { type: 'string', maxLength: 2000 },
-        filters: { type: 'object', properties: communityFeedFilterProperties, additionalProperties: false, description: 'kind=community only: view (posts|hot_posts|hot_topics|tags), type, gamePlatform, region, topicId, tags, since, until, days.' },
+        filters: { type: 'object', properties: communityFeedFilterProperties, additionalProperties: false },
       },
       ['kind', 'action'],
     ),
@@ -137,7 +137,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_project_read',
     title: 'OpenDesign · Project Read',
     description:
-      'Read projects and version histories across Game, Design, and Motion studios without mutating workspace state. Use action=list (optional studio filter, trashed, cursor) to browse, or action=get|versions with explicit studio and projectId to inspect metadata, revision/version locks, file inventory, or snapshots.',
+      'Read projects and version histories across Game, Design, and Motion without mutating state. Use action=list (optional studio, trashed, cursor, limit) to browse, or action=get|versions with explicit studio and projectId for metadata, revision locks, files, or snapshots.',
     inputSchema: obj(
       {
         action: { enum: ['list', 'get', 'versions'] },
@@ -146,6 +146,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         sessionId: idStr,
         trashed: { type: 'boolean' },
         cursor: { type: 'string', maxLength: 2000 },
+        limit: { type: 'integer', minimum: 1, maximum: 200 },
         exportJobId: idStr,
         workId: uuid,
         expectedRevision: rev,
@@ -216,6 +217,10 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         movementThreshold: { type: 'number', minimum: 0, maximum: 100 },
         expectedPhase: { type: 'string', maxLength: 64 },
         waitForReadyMs: { type: 'integer', minimum: 0, maximum: 30000 },
+        query: { anyOf: [{ type: 'string', maxLength: 500 }, { type: 'object', additionalProperties: true }] },
+        containerAudit: { type: 'boolean' },
+        audioAudit: { type: 'boolean' },
+        personaAudit: { type: 'boolean' },
         scripts: {
           anyOf: [
             { enum: ['idle', 'reference'] },
@@ -420,7 +425,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_job_read',
     title: 'OpenDesign · Job Read',
     description:
-      'Read-only async job listing and status polling across multimodal generation and Motion export jobs, plus batch wait_all for multimodal generation jobs only (up to 20 jobIds, waitMs default 120000 max 180000, mode all|any; use status for Motion exports). Tool-level readOnlyHint=true ensures approval-free polling. Use opendesign_job_write for cancel, retry_save, or resume.',
+      'Read-only async job listing and status polling across multimodal and Motion export jobs, plus batch wait_all for multimodal generation jobs only (<=20 jobIds, waitMs default 120000 max 180000, mode all|any; use status for Motion exports). readOnlyHint=true; use opendesign_job_write for cancel/retry_save/resume.',
     inputSchema: obj(
       {
         action: { enum: ['list', 'status', 'wait_all'] },
@@ -430,7 +435,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
           minItems: 1,
           maxItems: 20,
           items: idStr,
-          description: 'Multimodal generation job IDs for action=wait_all (use action=status for Motion exports).',
+          description: 'Multimodal generation job IDs for wait_all.',
         },
         waitMs: { type: 'integer', minimum: 0, maximum: 180000 },
         mode: { enum: ['all', 'any'] },
@@ -450,7 +455,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_publish',
     title: 'OpenDesign · Publish',
     description:
-      'Publish or manage external/market releases. PUBLISH & WECHAT SECURITY REDLINE: requires explicit user authorization and passing validation before release; never auto-publish during drafting. target=local_market publishes a workspace game locally. target=cloud_web publishes/deploys, checks status/deploy_status, unpublishes, or lists live HTTPS OpenDesign Cloud links for game/design/motion (via studio+projectId) or standalone HTML (params.targetKind="html", params.sourcePath) (returns settingsHandoff when signed out). target=wechat_minigame manages WeChat Mini Game steps (check action=status first and follow status.guidance; upload private keys are selected only via Studio\'s right-hand Publish → WeChat Mini Game panel—NEVER ask users for key text or local key paths; use set_appid for AppID and confirm only for account/testers/category/review/filing/release; ip_check/preview/upload contact WeChat; on uncertain upload ask user to check console then call confirm_upload(present), and retrying an uncertain version is blocked unless confirmMissing=true).',
+      'Publish or share deliverables online. REDLINE: never auto-publish during drafting; validate first. target=cloud_web publishes/updates/checks/unpublishes/lists live HTTPS OpenDesign Cloud links (studio+projectId, or html via params.targetKind/sourcePath) — call whenever asked to share with teammates/friends or get an online play link (if signed out, surface settingsHandoff; never tell users to self-host). target=local_market publishes locally when asked. target=wechat_minigame manages WeChat Mini Game (check status first; .key stays in Studio\'s Publish → WeChat Mini Game panel—NEVER ask for key text/paths; set_appid for AppID; confirm only for account/testers/category/review/filing/release; on uncertain upload call confirm_upload(present), blocked unless confirmMissing=true).',
     inputSchema: obj(
       {
         target: { enum: ['cloud_web', 'local_market', 'wechat_minigame'] },
@@ -461,7 +466,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         appid: { type: 'string', pattern: '^wx[0-9a-fA-F]{16}$' },
         step: {
           enum: ['account', 'testers', 'category', 'review', 'filing', 'release'],
-          description: 'Confirmable milestone only (account, testers, category, review, filing, release). Use action="set_appid" for appid, Studio\'s right-hand Publish panel for key, and ip_check/preview/upload for CI steps.',
+          description: 'Confirmable milestone only; use set_appid for AppID and Studio\'s Publish panel for key.',
         },
         version: { type: 'string', pattern: '^\\d+\\.\\d+\\.\\d+$' },
         desc: { type: 'string', maxLength: 200 },
@@ -479,7 +484,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_present',
     title: 'OpenDesign · Present',
     description:
-      'Read-only host presentation adapter for opening live Studio previews or workspace surfaces. Use target=artifact with studio + projectId (or assetId + versionId) to return previewUrl/handoff; use target=workspace_surface with surface=explore|templates|providers (and optional entry) to open onboarding or provider sign-in/upgrade cards.',
+      'Read-only host presentation adapter for Studio previews or workspace surfaces. target=artifact with studio+projectId (or assetId+versionId) returns previewUrl/handoff; target=workspace_surface with surface=explore|templates|providers opens onboarding or sign-in/upgrade cards.',
     inputSchema: obj(
       {
         target: { enum: ['artifact', 'workspace_surface'] },
@@ -584,6 +589,147 @@ export function getKernelTool(name: string): KernelToolDefinition | undefined {
 
 const CONTROL_PARAM_KEYS = ['action', 'subAction', 'command', 'operation'] as const;
 
+const GAME_STUDIO_ACTION_HOIST_KEYS: Readonly<Record<string, readonly string[]>> = {
+  tune: ['subAction', 'patch', 'focusIds', 'presets', 'presetId', 'note'],
+  trailer: ['subAction', 'mode'],
+  export: ['format', 'network', 'ios', 'android', 'lang', 'difficulty', 'ctaText', 'startLevel', 'mode', 'outputPath'],
+  capture_cover: ['room', 'actions', 'delayMs', 'waitForReadyMs'],
+};
+
+const GAME_UPDATE_META_HOIST_KEYS = ['description', 'controls', 'cover', 'i18n'] as const;
+const GAME_FILE_WRITE_HOIST_KEYS = ['deletePaths', 'replaceAll'] as const;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function hoistTopLevelIntoParams(
+  out: Record<string, unknown>,
+  keys: readonly string[],
+): void {
+  const rawParams = out.params;
+  if (rawParams !== undefined && !isPlainRecord(rawParams)) return;
+  const baseParams = isPlainRecord(rawParams) ? rawParams : undefined;
+  let nextParams: Record<string, unknown> | undefined;
+  for (const key of keys) {
+    if (!Object.hasOwn(out, key) || out[key] === undefined) continue;
+    const paramsObj = nextParams ?? (baseParams ? { ...baseParams } : {});
+    if (key === 'subAction') {
+      const existingControl = paramsObj.subAction ?? paramsObj.action;
+      if (existingControl === undefined) {
+        paramsObj.subAction = out[key];
+        delete out[key];
+        nextParams = paramsObj;
+      } else if (existingControl === out[key]) {
+        delete out[key];
+      }
+      // Contradictory top-level subAction vs params.subAction/action is left in place to fail validation.
+      continue;
+    }
+    if (paramsObj[key] === undefined) {
+      paramsObj[key] = out[key];
+      delete out[key];
+      nextParams = paramsObj;
+    } else if (paramsObj[key] === out[key]) {
+      delete out[key];
+    }
+  }
+  if (nextParams) out.params = nextParams;
+}
+
+/**
+ * Unambiguously infer the Game Studio `tune` sub-action when omitted without
+ * overriding explicit or contradictory control fields.
+ */
+export function inferGameTuneSubAction(
+  params: Record<string, unknown>,
+): 'get' | 'apply_draft' | 'propose_presets' | undefined {
+  for (const key of CONTROL_PARAM_KEYS) {
+    if (params[key] !== undefined) return undefined;
+  }
+  if (params.presets !== undefined) return 'propose_presets';
+  if (params.patch !== undefined || params.presetId !== undefined) return 'apply_draft';
+  const hasDefinedKeys = Object.entries(params).some(([, value]) => value !== undefined);
+  return hasDefinedKeys ? undefined : 'get';
+}
+
+/**
+ * Tolerantly normalize common flat-vs-nested LLM argument slips on Game Studio
+ * Kernel v2 calls before both authorization checks (`kernelToolAnnotations`) and
+ * execution (`dispatchKernelTool`), while keeping studio explicitness, billing
+ * redlines, non-destructive deletes, and control-conflict rejections strict.
+ */
+export function normalizeGameKernelArgs(name: string, rawArgs: unknown): unknown {
+  if (!isPlainRecord(rawArgs)) return rawArgs;
+  const studio = rawArgs.studio;
+  const target = rawArgs.target;
+  const action = rawArgs.action;
+  const isGameStudio = studio === 'game';
+  const isGamePublishTarget = target === 'local_market' || target === 'wechat_minigame';
+  if (!isGameStudio && !isGamePublishTarget) return rawArgs;
+
+  const out: Record<string, unknown> = { ...rawArgs };
+
+  // Accept legacy `id` alias as `projectId` on game-scoped tools that do not define an `id` property.
+  const acceptsProjectIdAlias =
+    (name === 'opendesign_project_read' && isGameStudio && action !== 'list')
+    || (name === 'opendesign_file_read' && isGameStudio)
+    || (name === 'opendesign_file_write' && isGameStudio)
+    || (name === 'opendesign_project_write' && isGameStudio && action !== 'create')
+    || (name === 'opendesign_verify' && isGameStudio)
+    || (name === 'opendesign_studio_action' && isGameStudio)
+    || (name === 'opendesign_publish' && isGamePublishTarget)
+    || (name === 'opendesign_present' && isGameStudio && target === 'artifact');
+  if (
+    acceptsProjectIdAlias
+    && out.projectId === undefined
+    && typeof out.id === 'string'
+    && out.id.trim().length > 0
+  ) {
+    out.projectId = out.id.trim();
+    delete out.id;
+  }
+
+  if (name === 'opendesign_studio_action' && isGameStudio && typeof action === 'string') {
+    const hoistKeys = GAME_STUDIO_ACTION_HOIST_KEYS[action];
+    if (hoistKeys) hoistTopLevelIntoParams(out, hoistKeys);
+  } else if (name === 'opendesign_project_write' && isGameStudio) {
+    if (action === 'update_meta') {
+      hoistTopLevelIntoParams(out, GAME_UPDATE_META_HOIST_KEYS);
+    } else if (action === 'set_status' && isPlainRecord(out.params) && out.params.status !== undefined) {
+      if (out.status === undefined) {
+        out.status = out.params.status;
+        const nextParams = { ...out.params };
+        delete nextParams.status;
+        out.params = nextParams;
+      } else if (out.status === out.params.status) {
+        const nextParams = { ...out.params };
+        delete nextParams.status;
+        out.params = nextParams;
+      }
+    }
+  } else if (name === 'opendesign_file_write' && isGameStudio && action === 'write') {
+    hoistTopLevelIntoParams(out, GAME_FILE_WRITE_HOIST_KEYS);
+    if (out.files === undefined && isPlainRecord(out.params) && Array.isArray(out.params.files)) {
+      out.files = out.params.files;
+      const nextParams = { ...out.params };
+      delete nextParams.files;
+      out.params = nextParams;
+    }
+    const paramsObj = isPlainRecord(out.params) ? out.params : undefined;
+    if (
+      Array.isArray(out.files)
+      && out.files.length === 0
+      && Array.isArray(paramsObj?.deletePaths)
+      && paramsObj.deletePaths.length > 0
+    ) {
+      delete out.files;
+    }
+  }
+
+  return out;
+}
+
 function hasConflictingControlParams(
   params: Record<string, unknown>,
   allowedKeys: readonly string[],
@@ -604,7 +750,8 @@ function hasConflictingControlParams(
  * so external MCP hosts also honor static ToolAnnotations.readOnlyHint cleanly.
  */
 export function kernelToolAnnotations(name: string, args: unknown): KernelToolAnnotations | undefined {
-  const input = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+  const normalizedInput = normalizeGameKernelArgs(name, args);
+  const input = (normalizedInput && typeof normalizedInput === 'object' ? normalizedInput : {}) as Record<string, unknown>;
   if (name === 'opendesign_job_read') return readOpen;
   if (name === 'opendesign_job_write') return writeOpen;
   if (name === 'opendesign_publish') {
@@ -659,12 +806,18 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
           return readLocal;
         }
       } else {
-        const subAction = typeof params.subAction === 'string'
+        // Any remaining top-level subAction indicates a conflict with params and must stay write-scoped.
+        if (input.subAction !== undefined) return writeLocal;
+        const explicitSub = typeof params.subAction === 'string'
           ? params.subAction
           : typeof params.action === 'string'
             ? params.action
             : '';
-        if (op.readOnlySubActions.includes(subAction) && !hasConflictingControlParams(params, ['subAction', 'action'], subAction)) {
+        const subAction = explicitSub || (studio === 'game' && action === 'tune' ? (inferGameTuneSubAction(params) ?? '') : '');
+        if (
+          op.readOnlySubActions.includes(subAction)
+          && !hasConflictingControlParams(params, ['subAction', 'action'], explicitSub || undefined)
+        ) {
           return readLocal;
         }
       }
@@ -692,7 +845,7 @@ export function kernelInstructions(): string {
     'You are connected to OpenDesign (Game, Design, Motion, and Media workspace) via 15 base opendesign_* tools.',
     'Before authoring in any studio, read opendesign://workflow/<domain>/start (domain=game|design|motion|media) via resources/read or opendesign_catalog(kind=workflows, action=get, id="<domain>/start").',
     'Always pass explicit studio ("game"|"design"|"motion") on project/file/verify/studio_action calls.',
-    'Use opendesign_job_read for approval-free polling, opendesign_job_write for cancel/resume/retry_save, and opendesign_publish for local_market/cloud_web/wechat_minigame releases.',
+    'Use opendesign_job_read for approval-free polling, opendesign_job_write for cancel/resume/retry_save, and opendesign_publish for local_market/cloud_web/wechat_minigame releases. When a user asks for a public shareable link (e.g. to send a game or page to teammates), call opendesign_publish(target="cloud_web", action="publish", studio, projectId, requestId) after validation instead of telling them to host locally.',
     'Respect StudioSpec.filePolicy locks, reuse stable requestId on retries, never ask for WeChat private key text/paths, and never hard-delete projects.',
   ].join(' ');
 }
