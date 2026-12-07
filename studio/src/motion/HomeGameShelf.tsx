@@ -25,7 +25,8 @@ import { localizedGameTitle } from './game/gameSuperAgent';
 import { send, slugField } from './reporting';
 import './homeLanding.css';
 
-const PAGE = 24;
+/** One screen on home: two rows of the four-column grid (CSS trims to two rows on narrower grids). */
+const PAGE = 8;
 const HOT_COMMUNITY_VIEWS_THRESHOLD = 300_000;
 const MAX_HOT_BADGES = 4;
 const HOVER_VIDEO_DELAY_MS = 150;

@@ -47,6 +47,7 @@ import { destinationTarget, reportCreativeClick, type CreativeTarget } from './e
 import { skillCategoryId } from './pageTracking';
 import { optionId, send, slugField } from './reporting';
 import { ExploreDesignSection } from '../design/scenes/ExploreDesignSection';
+import { HomeDesignShelf } from '../design/scenes/HomeDesignShelf';
 import type { DesignTabId } from '../design/scenes/DesignSceneTabs';
 import { scenarioDefinitions, type ScenarioId } from '../../../shared/scenarios';
 import { communityGames, coverUrl, genreLabels } from './game/gameCatalog';
@@ -127,6 +128,8 @@ type ExploreProps = {
   onOpenAgent?: () => void;
   /** Owner-provided checkout-return marker so the hero stays covered while Explore is inside `<Activity>`. */
   onMarkHeroCheckoutReturn?: (entryId: string) => void;
+  /** Same as onMarkHeroCheckoutReturn, for the Black Friday card beside the home model grid. */
+  onMarkGridCheckoutReturn?: (entryId: string) => void;
   active: boolean;
   filters: ExploreFilters;
 };
@@ -693,13 +696,14 @@ function ExploreStudiosView({ pathname, ...props }: ExploreProps & { pathname: s
   }
   return <main className="om-explore" data-home-landing={isExploreHome || undefined}>
     {isExploreHome && <Suspense fallback={null}><HomeLanding showCampaignHero={showBlackFridayHero} active={props.active} onExpireCampaign={expireHeroCampaign}
-      onMarkHeroCheckoutReturn={props.onMarkHeroCheckoutReturn} onOpenModelHub={props.onModelHub}
+      onMarkHeroCheckoutReturn={props.onMarkHeroCheckoutReturn} onMarkGridCheckoutReturn={props.onMarkGridCheckoutReturn} onOpenModelHub={props.onModelHub} onOpenModel={target => props.onNavigate(target)}
       onOpenAgent={() => props.onOpenAgent ? props.onOpenAgent() : props.onBuildGameInSuperAgent?.()} /></Suspense>}
     {showBlackFridayHero && !isExploreHome && <ExploreBlackFridayHero active={props.active} onExpire={expireHeroCampaign}
       onMarkCheckoutReturn={props.onMarkHeroCheckoutReturn} />}
     {isExploreHome ? <div className="om-discovery-page om-home-templates" ref={homeTemplatesRoot}>
       <HomeGameShelf onOpenGame={id => openGame(id)} onOpenAll={() => openGame(undefined, 'templates')} />
-      <MotionTemplateShelf root={homeTemplatesRoot} active={props.active} maxItems={24} tracking={{ page: 'explore', area: 'explore_feed' }} />
+      <MotionTemplateShelf root={homeTemplatesRoot} active={props.active} maxItems={8} tracking={{ page: 'explore', area: 'explore_feed' }} />
+      {props.onSelectDesignScene && props.onOpenDesignProject && <HomeDesignShelf active={props.active} onSelectDesignScene={props.onSelectDesignScene} onOpenProject={props.onOpenDesignProject} />}
       <NewsColumn onOpen={() => openGame(undefined, 'templates')} />
     </div> :     <div className="om-discovery-page">
       <header className={showBlackFridayHero || isExploreHome ? 'om-discovery-heading om-discovery-heading-compact' : 'om-discovery-heading'}>

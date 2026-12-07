@@ -155,6 +155,8 @@ export function RouteViewport({
   // The Explore hero sits inside the `<Activity mode="hidden">` keep-alive boundary, so this viewport (mounted
   // across route switches) owns its checkout-return listener and stays reachable after the user leaves Explore.
   const markHeroCheckoutReturn = useCheckoutReturnRefresh('explore', 'explore_bf_hero');
+  // Kept here, like the hero's, so a purchase finished after leaving Explore still refreshes the plan.
+  const markGridCheckoutReturn = useCheckoutReturnRefresh('explore', 'explore_bf_grid');
   const [externalGameRemixSeed, setExternalGameRemixSeed] = useState<{ id: number; game: GameCard } | null>(null);
   const [externalSelectionSeed, setExternalSelectionSeed] = useState<{
     id: number;
@@ -236,6 +238,7 @@ export function RouteViewport({
           <LazyExploreStudios
             campaign={exploreCampaign}
             onMarkHeroCheckoutReturn={markHeroCheckoutReturn}
+            onMarkGridCheckoutReturn={markGridCheckoutReturn}
             initialTemplateCollection={page.templateCollection}
             onModel={openModelFromPage}
             onModelHub={openModelHub}

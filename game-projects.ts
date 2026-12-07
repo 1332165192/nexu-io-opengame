@@ -70,16 +70,18 @@ import {
   type ExternalPlayableCatalog,
   type ExternalPlayableProvider,
 } from './shared/external-playable-feed.ts';
+import { resolveRemoteFeedUrl } from './shared/remote-feed.ts';
 import {
   DEFAULT_EXTERNAL_PLAYABLE_FEED_URL,
   DEFAULT_MARKET_TRENDS_FEED_URL,
   DEFAULT_TREND_BOARD_FEED_URL,
   emptyProductTrendBoardCatalog,
   isValidMarketTrendsFeedPayload,
-  normalizeSafePublicHttpsUrl,
   parseProductTrendBoardCatalog,
   type ProductTrendBoardCatalog,
 } from './shared/trend-board-feed.ts';
+
+export { resolveRemoteFeedUrl };
 
 const templatesRoot = fileURLToPath(new URL('./templates/games/', import.meta.url));
 const kitsRoot = fileURLToPath(new URL('./templates/game-kits/', import.meta.url));
@@ -91,8 +93,6 @@ const LOCAL_FEED_TTL_MS = 30 * 1000;
 // short window so requests never re-wait on the 5 s fetch timeout while the remote stays down.
 const REMOTE_FEED_FAILURE_TTL_MS = 60 * 1000;
 const REMOTE_FEED_MAX_BYTES = 1024 * 1024;
-const REMOTE_FEED_OFF_VALUES = new Set(['off', 'local', 'none', '0', 'false']);
-const TRUTHY_FLAG_VALUES = new Set(['1', 'true', 'yes', 'on']);
 const EXTERNAL_COVER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const EXTERNAL_COVER_FAILURE_TTL_MS = 60 * 1000;
 const EXTERNAL_COVER_FETCH_TIMEOUT_MS = 3500;
@@ -102,35 +102,6 @@ const EXTERNAL_COVER_ALLOWED_MIMES = new Set(['image/webp', 'image/avif', 'image
 const externalCoverCache = new Map<string, { data: Buffer; contentType: string; expiresAt: number }>();
 const externalCoverFailures = new Map<string, number>();
 const externalCoverInflight = new Map<string, Promise<{ data: Buffer; contentType: string } | null>>();
-
-function isAutomatedTestRuntime(): boolean {
-  return Boolean(
-    process.env.NODE_TEST_CONTEXT
-    || process.env.VITEST
-    || process.execArgv.includes('--test'),
-  );
-}
-
-/**
- * Resolve a hosted feed URL from its env override or the default R2 CDN URL.
- * Automated tests default to local-only snapshots unless the env var is explicitly configured,
- * and operators can force local-only mode with `OPENGAME_FEEDS_OFFLINE=1` or `<ENV>=off`.
- */
-export function resolveRemoteFeedUrl(envVarName: string, defaultUrl: string): string {
-  const offlineFlag = process.env.OPENGAME_FEEDS_OFFLINE?.trim().toLowerCase() ?? '';
-  if (TRUTHY_FLAG_VALUES.has(offlineFlag)) {
-    return '';
-  }
-  const explicit = process.env[envVarName]?.trim();
-  if (explicit) {
-    if (REMOTE_FEED_OFF_VALUES.has(explicit.toLowerCase())) return '';
-    return normalizeSafePublicHttpsUrl(explicit) ?? '';
-  }
-  if (isAutomatedTestRuntime()) {
-    return '';
-  }
-  return normalizeSafePublicHttpsUrl(defaultUrl) ?? '';
-}
 
 async function readBoundedResponseBody(response: Response, maxBytes: number): Promise<Buffer | null> {
   const declared = Number(response.headers.get('content-length'));
@@ -5548,8 +5519,9 @@ function isPlaytestArtifact(relative: string) { return /^assets\/playtests(?:\/|
 
 /**
  * The community feed for the read-only MCP tool. It reads through the server's own loader (`gateway/game-community.ts`):
- * the remote collection when `OPENGAME_COMMUNITY_FEED_URL` is set, else the shipped snapshot, with the same contract
- * check and cache, so the Agent and the Community tab see the same posts.
+ * the hosted R2 feed by default outside automated tests (overridable via `OPENGAME_COMMUNITY_FEED_URL`, or disabled
+ * with `off` / `OPENGAME_FEEDS_OFFLINE=1`), else the shipped snapshot, with the same contract check and cache, so
+ * the Agent and the Community tab see the same posts.
  */
 async function loadCommunityFeedItems(): Promise<{ items: CommunityFeedItem[]; source: 'bundled' | 'remote' }> {
   try {
