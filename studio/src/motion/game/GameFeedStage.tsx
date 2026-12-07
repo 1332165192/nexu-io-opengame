@@ -772,7 +772,7 @@ export function GameFeedStage({
             id: 'remix-convert',
             icon: 'sparkling-fill',
             label: t(isSignedIn ? '1-Click Remix' : '1-Click Remix & Sign In'),
-            badge: t('Remix'),
+            badge: t('Remix', undefined, 'game'),
             tone: 'accent',
             onAction: onRemix,
           });
@@ -1196,21 +1196,21 @@ export function GameFeedStage({
 
           {canRemix && onRemix && (
             <div className="om-gf-rail-item" data-action="remix">
-              <Tooltip label={t('Remix')} side="left">
+              <Tooltip label={t('Remix', undefined, 'game')} side="left">
                 <Button
                   variant="plain"
                   type="button"
                   className="om-gf-action-btn"
                   data-variant="remix"
                   data-nudging={isRemixNudgeActive ? 'true' : undefined}
-                  aria-label={t('Remix')}
+                  aria-label={t('Remix', undefined, 'game')}
                   onClick={() => onRemix()}
                 >
                   <RemixIcon name="sparkling-line" size={17} />
-                  <span className="om-gf-dock-inline-label">{t('Remix')}</span>
+                  <span className="om-gf-dock-inline-label">{t('Remix', undefined, 'game')}</span>
                 </Button>
               </Tooltip>
-              <span className="om-gf-rail-label">{t('Remix')}</span>
+              <span className="om-gf-rail-label">{t('Remix', undefined, 'game')}</span>
             </div>
           )}
 

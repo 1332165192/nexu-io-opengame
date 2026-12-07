@@ -3465,16 +3465,16 @@ export function ArtifactBrowserPane({
   // A template with prebuilt looks keeps one remix button: the panel's, which carries the chosen look and numbers.
   const remixPanelOwnsRemix = isGameTrial && Boolean(remixTemplateFor(activeGameProjectId));
   const remixButtonNode = !hasTrialActionRail && toolbarGameAction && activeArtifact && !remixPanelOwnsRemix ? (
-    <Tooltip label={t('Remix')}>
+    <Tooltip label={t('Remix', undefined, 'game')}>
       <Button
         variant="plain"
         type="button"
         className="om-sa-toolbar-btn om-sa-game-use-btn"
-        aria-label={t('Remix')}
+        aria-label={t('Remix', undefined, 'game')}
         onClick={() => toolbarGameAction(activeArtifact)}
       >
         <RemixIcon name="sparkling-line" size={14} />
-        <span>{t('Remix')}</span>
+        <span>{t('Remix', undefined, 'game')}</span>
       </Button>
     </Tooltip>
   ) : null;

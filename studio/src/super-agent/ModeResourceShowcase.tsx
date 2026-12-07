@@ -1926,8 +1926,8 @@ export function ModeResourceShowcase({
                 data-composer-source
                 data-selected={isSelected ? true : undefined}
                 aria-pressed={isSelected}
-                title={`${t(isMine ? 'Attach' : 'Remix')}: ${title}`}
-                aria-label={`${t(isMine ? 'Attach' : 'Remix')}: ${title}`}
+                title={`${isMine ? t('Attach') : t('Remix', undefined, 'game')}: ${title}`}
+                aria-label={`${isMine ? t('Attach') : t('Remix', undefined, 'game')}: ${title}`}
                 onClick={() => {
                   if (!isMine && !isSelected) reportGameClick('game_market', 'remix_game', game);
                   selectGameForAgent(game);
@@ -1938,7 +1938,7 @@ export function ModeResourceShowcase({
                   size={12}
                 />
                 <span>
-                  {isMine ? (isSelected ? t('Selected') : t('Attach')) : t('Remix')}
+                  {isMine ? (isSelected ? t('Selected') : t('Attach')) : t('Remix', undefined, 'game')}
                 </span>
               </Button>
             )}

@@ -1616,7 +1616,7 @@ export function ConversationStream({
               t,
             ),
             ...(selectedTemplate
-              ? [{ kind: 'param' as const, label: `${t('Remix')} · ${localizedGameTitle(selectedTemplate, locale)}` }]
+              ? [{ kind: 'param' as const, label: `${t('Remix', undefined, 'game')} · ${localizedGameTitle(selectedTemplate, locale)}` }]
               : []),
           ];
           const nextAttachments = [...cappedAttachments, toGameResourceAttachment(effectiveGameForInstructions, displayTitle)];
