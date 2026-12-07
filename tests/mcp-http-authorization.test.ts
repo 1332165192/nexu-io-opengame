@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { createServer, request } from 'node:http';
+import test from 'node:test';
+import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server';
+import { McpHttpGateway, McpTokenStore } from '../gateway/mcp-http.ts';
+import { designTools } from '../shared/design-tools.ts';
+import { getKernelTool } from '../shared/opendesign-kernel-tools.ts';
+import { fixture } from './fixtures.ts';
+
+test('MCP authorization accepts direct loopback and requires Bearer for remote and proxied peers', () => fixture(async store => {
+  const gateway = new McpHttpGateway(store);
+  let peer = '127.0.0.1';
+  let env: NodeJS.ProcessEnv = {};
+  let canManageTokens = false;
+  const server = createServer((req, res) => {
+    Object.defineProperty(req.socket, 'remoteAddress', { value: peer, configurable: true });
+    canManageTokens = gateway.canManageTokens(req, undefined, env);
+    void gateway.handle(req, res, { env, invokePhase1: async () => assert.fail('No tool should be dispatched') });
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  function list(headers: Record<string, string> = {}) {
+    return new Promise<{ status: number; canManageTokens: boolean }>((resolve, reject) => {
+      const req = request({ hostname: '127.0.0.1', port, path: '/mcp', method: 'POST', headers }, res => {
+        res.resume().once('end', () => resolve({ status: res.statusCode!, canManageTokens }));
+      });
+      req.once('error', reject);
+      req.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
+    });
+  }
+  try {
+    assert.deepEqual(await list({ Host: 'gateway.example.test' }), { status: 200, canManageTokens: true });
+    peer = '::ffff:127.0.0.1';
+    assert.deepEqual(await list(), { status: 200, canManageTokens: true });
+    const forwardingHeaders: Record<string, string>[] = [
+      { Forwarded: 'for=192.0.2.10' },
+      { 'X-Forwarded-For': '127.0.0.1' },
+      { 'X-Real-IP': '127.0.0.1' },
+    ];
+    for (const headers of forwardingHeaders) {
+      assert.deepEqual(await list(headers), { status: 401, canManageTokens: false });
+    }
+    peer = '192.0.2.10';
+    assert.deepEqual(await list({ Host: 'localhost' }), { status: 401, canManageTokens: false });
+    peer = '127.0.0.1';
+    for (const configuration of [
+      { APP_DEPLOYMENT_MODE: 'cloud' },
+      { APP_DEPLOYMENT_MODE: 'hybrid' },
+      { APP_BIND_HOST: '0.0.0.0' },
+      { APP_PUBLIC_ORIGIN: 'https://gateway.example.test' },
+    ]) {
+      env = configuration;
+      assert.deepEqual(await list(), { status: 401, canManageTokens: false });
+    }
+    env = { APP_MCP_REQUIRE_AUTH: '1' };
+    assert.deepEqual(await list(), { status: 401, canManageTokens: true });
+    const { token } = await gateway.tokenStore.create('Proxy fixture', 'read', 'http://localhost/mcp');
+    assert.deepEqual(await list({ Authorization: `Bearer ${token}`, Forwarded: 'for=192.0.2.10' }),
+      { status: 200, canManageTokens: false });
+  } finally {
+    await gateway.close();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+}, false));
+
+test('MCP token scopes default to read in new and previously stored records', () => fixture(async store => {
+  const tokenStore = new McpTokenStore(store.directory);
+  const created = await tokenStore.create('Unrecognized scope', 'custom', 'http://localhost/mcp');
+  assert.equal(created.summary.scope, 'read');
+  const omitted = await tokenStore.create('Omitted scope', undefined, 'http://localhost/mcp');
+  assert.equal(omitted.summary.scope, 'read');
+  const stored = JSON.parse(await readFile(tokenStore.file, 'utf8'));
+  stored.tokens[0].scope = 'unrecognized-legacy-scope';
+  await writeFile(tokenStore.file, JSON.stringify(stored));
+  const reopened = new McpTokenStore(store.directory);
+  assert.equal((await reopened.list())[0].scope, 'read');
+  assert.equal((await reopened.verify(`Bearer ${omitted.token}`)).scope, 'read');
+}, false));
+
+for (const { kernel, modern } of [
+  { kernel: 'v2', modern: false },
+  { kernel: 'v2', modern: true },
+  { kernel: 'legacy', modern: false },
+]) {
+  test(`MCP ${kernel} ${modern ? 'stateless' : 'legacy HTTP'} filters discovery and enforces scope before dispatch`, () => fixture(async store => {
+    const gateway = new McpHttpGateway(store);
+    const env = { OPENDESIGN_MCP_KERNEL: kernel };
+    const server = createServer((req, res) => {
+      // A test double verifies authorization at the dispatch boundary without changing workspace state.
+      void gateway.handle(req, res, { env, invokePhase1: async ({ name }) => ({ dispatched: name }) });
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const endpoint = `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`;
+    const version = '2026-07-28';
+    const rpc = async (token: string, method: string, params: { name?: string; arguments?: object } = {}) => {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      if (modern) {
+        headers.Accept = 'application/json, text/event-stream';
+        headers['Mcp-Protocol-Version'] = version;
+        headers['Mcp-Method'] = method;
+        if (params.name) headers['Mcp-Name'] = params.name;
+      }
+      const res = await fetch(endpoint, {
+        method: 'POST', headers, body: JSON.stringify({
+          jsonrpc: '2.0', method, id: 1, params: modern ? { ...params, _meta: {
+            [PROTOCOL_VERSION_META_KEY]: version,
+            [CLIENT_INFO_META_KEY]: { name: 'MCP authorization test', version: '1.0.0' },
+            [CLIENT_CAPABILITIES_META_KEY]: {},
+          } } : params,
+        }),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      return res.json();
+    };
+    const isV2 = kernel === 'v2';
+    const read = isV2 ? 'opendesign_project_read' : 'openmotion_get_project';
+    const write = isV2 ? 'opendesign_project_write' : 'openmotion_design_comments';
+    const admin = isV2 ? 'opendesign_publish' : 'openmotion_game_publish';
+    const projectId = '00000000-0000-0000-0000-000000000000';
+    const readArgs = isV2 ? { action: 'list', studio: 'design' } : {};
+    const writeArgs = isV2 ? { action: 'update_meta', studio: 'design', projectId } : { action: 'list', projectId };
+    const adminArgs = isV2 ? { target: 'cloud_web', action: 'unpublish', studio: 'design', projectId } : { id: projectId };
+    try {
+      for (const scope of ['read', 'write', 'admin'] as const) {
+        const { token } = await gateway.tokenStore.create(scope, scope, endpoint);
+        const tools = (await rpc(token, 'tools/list')).result.tools as { name: string; annotations?: { readOnlyHint?: boolean } }[];
+        const names = tools.map(tool => tool.name);
+        assert.ok(names.includes(read));
+        assert.equal(names.includes(write), scope !== 'read');
+        assert.equal(names.includes(admin), scope === 'admin');
+        if (scope === 'read') assert.ok(tools.every(tool => tool.annotations?.readOnlyHint === true));
+        for (const [name, args, permitted] of [
+          [read, readArgs, true],
+          [write, writeArgs, scope !== 'read'],
+          [admin, adminArgs, scope === 'admin'],
+        ] as const) {
+          const reply = await rpc(token, 'tools/call', { name, arguments: args });
+          if (permitted) assert.ok(reply.result?.structuredContent, JSON.stringify(reply));
+          else assert.equal(reply.error?.code, -32003, JSON.stringify(reply));
+        }
+        const removal = {
+          name: isV2 ? 'opendesign_studio_action' : 'openmotion_design_comments',
+          arguments: isV2
+            ? { studio: ' design ', action: ' comments ', projectId, params: { action: 'delete' } }
+            : { action: ' delete ', projectId },
+        };
+        const reply = await rpc(token, 'tools/call', removal);
+        if (scope === 'admin') assert.equal(reply.result?.structuredContent?.dispatched, removal.name);
+        else assert.equal(reply.error?.code, -32003);
+      }
+    } finally {
+      await gateway.close();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  }, false));
+}
+
+test('MCP static annotations snapshot covers destructive operations and cloud publishing', () => {
+  function annotations(name: string) {
+    return (getKernelTool(name) ?? designTools.find(tool => tool.name === name))?.annotations;
+  }
+  const cases = [
+    'opendesign_publish', 'openmotion_design_comments', 'openmotion_design_project',
+    'opendesign_file_write', 'openmotion_design_edit', 'opendesign_asset_write', 'opendesign_studio_action',
+  ];
+  const local = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
+  const external = { ...local, openWorldHint: true };
+  assert.deepEqual(Object.fromEntries(cases.map(name => [name, annotations(name)])), {
+    opendesign_publish: external,
+    openmotion_design_comments: local,
+    openmotion_design_project: external,
+    opendesign_file_write: local,
+    openmotion_design_edit: local,
+    opendesign_asset_write: external,
+    opendesign_studio_action: local,
+  });
+});

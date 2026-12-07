@@ -41,6 +41,8 @@ const readLocal: KernelToolAnnotations = { readOnlyHint: true, openWorldHint: fa
 const readOpen: KernelToolAnnotations = { readOnlyHint: true, openWorldHint: true };
 const writeLocal: KernelToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const writeOpen: KernelToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true };
+const destructiveLocal: KernelToolAnnotations = { ...writeLocal, destructiveHint: true };
+const destructiveOpen: KernelToolAnnotations = { ...writeOpen, destructiveHint: true };
 
 const obj = (properties: Record<string, unknown>, required: string[] = [], additionalProperties = false) => ({
   type: 'object',
@@ -324,7 +326,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
       },
       ['action', 'studio', 'projectId'],
     ),
-    annotations: writeLocal,
+    annotations: destructiveLocal,
   },
 
   // 9. Workspace asset & brand kit write
@@ -348,7 +350,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
       },
       ['action'],
     ),
-    annotations: writeOpen,
+    annotations: destructiveOpen,
   },
 
   // 10. In-workspace Studio domain actions (explicit studio required; WeChat moved to opendesign_publish)
@@ -386,7 +388,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
       },
       ['studio', 'action'],
     ),
-    annotations: writeLocal,
+    annotations: destructiveLocal,
   },
 
   // 11. Billed multimodal capability execution (REDLINE <= 1200 chars: anti-double-billing & idempotency)
@@ -476,7 +478,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
       },
       ['target'],
     ),
-    annotations: writeOpen,
+    annotations: destructiveOpen,
   },
 
   // 14. Host presentation adapter (artifact vs workspace_surface; NO MCP Apps)
@@ -745,7 +747,7 @@ function hasConflictingControlParams(
 }
 
 /**
- * Authorization annotations for Kernel v2 tools (used by HTTP scope="read" enforcement).
+ * Action annotations for Kernel v2 calls used by HTTP authorization.
  * Job read/write are now split at tool level (opendesign_job_read vs opendesign_job_write)
  * so external MCP hosts also honor static ToolAnnotations.readOnlyHint cleanly.
  */
@@ -757,7 +759,7 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
   if (name === 'opendesign_publish') {
     const target = typeof input.target === 'string' ? input.target : '';
     const params = (input.params && typeof input.params === 'object' ? input.params : {}) as Record<string, unknown>;
-    if (target === 'local_market') return writeOpen;
+    if (target === 'local_market') return destructiveOpen;
     if (target === 'wechat_minigame') {
       const action = typeof input.action === 'string'
         ? input.action
@@ -769,7 +771,7 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
       if (action === 'status' && !hasConflictingControlParams(params, ['subAction', 'action'], action)) {
         return readOpen;
       }
-      return writeOpen;
+      return destructiveOpen;
     }
     if (target === 'cloud_web') {
       const action = typeof input.action === 'string'
@@ -788,7 +790,7 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
         return readOpen;
       }
     }
-    return writeOpen;
+    return destructiveOpen;
   }
   if (name === 'opendesign_studio_action') {
     const studio = typeof input.studio === 'string' ? input.studio : '';
@@ -796,6 +798,8 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
     const params = (input.params && typeof input.params === 'object' ? input.params : {}) as Record<string, unknown>;
     const op = getStudioSpec(studio)?.actions[action];
     if (!op) return writeLocal;
+    if (studio === 'design' && action === 'comments'
+      && (params.subAction === 'delete' || params.action === 'delete')) return destructiveLocal;
     if (op.readOnly) {
       return hasConflictingControlParams(params, []) ? writeLocal : readLocal;
     }

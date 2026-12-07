@@ -831,6 +831,9 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     }
     if (motionRequest && url.pathname.startsWith('/api/mcp/')) {
       const mcpGateway = mcpHttpFor(store);
+      if (!mcpGateway.canManageTokens(req, context.editorToken)) {
+        return json(res, 403, { error: 'MCP token management requires a direct local connection or editor credentials' });
+      }
       if (url.pathname === '/api/mcp/status' && req.method === 'GET') {
         return json(res, 200, await mcpGateway.status(originUrl));
       }
