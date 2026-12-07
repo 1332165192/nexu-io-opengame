@@ -786,6 +786,24 @@ function injectEs2017Polyfill(entryPath: string, fileMap: Map<string, Buffer>): 
   return polyfillPath;
 }
 
+const ES2017_DOC_ARTIFACT_RE = /(?:^|\/)(?:design|readme|license|notice|changelog)(?:[-_.][^/]*)?\.(?:md|txt)$/i;
+
+function isEsModuleSource(code: string, acorn: AcornModule | null): boolean {
+  if (acorn) {
+    try {
+      const program = acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'module' }) as AcornNode & {
+        body?: Array<{ type?: string }>;
+      };
+      return (program.body ?? []).some(
+        stmt => typeof stmt.type === 'string' && (stmt.type.startsWith('Import') || stmt.type.startsWith('Export')),
+      );
+    } catch {
+      // Fall through to lexical fallback if syntax is malformed.
+    }
+  }
+  return /(?:^|[\n;{}])\s*(?:import(?:\s|['"{*])|export(?:\s|[{*]))/m.test(code);
+}
+
 async function bundleEntryModulesAndStyles(
   entryPath: string,
   fileMap: Map<string, Buffer>,
@@ -816,23 +834,47 @@ async function bundleEntryModulesAndStyles(
     skipJsPaths.add(polyfillPath);
     html = fileMap.get(entryPath)?.toString('utf8') ?? html;
 
-    // Prune unreferenced dead ESM helper modules (e.g. unused starter kits/*.js or logic.js)
-    // so strict no-ESM upload scanners do not reject unused files left on disk.
-    const unreferencedEsmCandidates = new Set<string>();
-    for (const [relPath, buf] of fileMap.entries()) {
-      if (skipJsPaths.has(relPath) || !/\.(?:m?js)$/i.test(relPath)) continue;
-      const code = buf.toString('utf8');
-      if (/(?:^|\n)\s*(?:import|export)\s/m.test(code)) {
-        unreferencedEsmCandidates.add(relPath);
+    // Iteratively prune unreferenced dead ESM helper/vendor modules (e.g. unused starter kits/*.js,
+    // logic.js, or absorbed/unused vendor/three.module.min.js whose minified `export{...}` would
+    // otherwise trip strict no-ESM upload checks).
+    const acorn = await loadAcorn();
+    for (let pass = 0; pass < 6; pass += 1) {
+      const unreferencedEsmCandidates = new Set<string>();
+      for (const [relPath, buf] of fileMap.entries()) {
+        if (skipJsPaths.has(relPath) || !/\.(?:m?js)$/i.test(relPath)) continue;
+        if (isEsModuleSource(buf.toString('utf8'), acorn)) {
+          unreferencedEsmCandidates.add(relPath);
+        }
       }
-    }
-    if (unreferencedEsmCandidates.size > 0) {
+      if (unreferencedEsmCandidates.size === 0) break;
       const corpus = buildTextCorpus(fileMap, unreferencedEsmCandidates);
       const stillReferenced = findReferencedPaths(corpus, unreferencedEsmCandidates);
+      let removed = 0;
       for (const relPath of unreferencedEsmCandidates) {
         if (!stillReferenced.has(relPath)) {
           fileMap.delete(relPath);
           treeShakenModules += 1;
+          removed += 1;
+        }
+      }
+      if (removed === 0) break;
+    }
+
+    // Strip unreferenced documentation/license sidecar files (e.g. DESIGN.md, vendor/LICENSE*.txt,
+    // vendor/NOTICE*.md) AFTER dead ESM helpers are removed so comments in unused vendor files do not
+    // pin sidecar `.md`/`.txt` files that strict containers like Xiaohongshu Builder Hub reject.
+    const unreferencedDocCandidates = new Set<string>();
+    for (const relPath of fileMap.keys()) {
+      if (ES2017_DOC_ARTIFACT_RE.test(relPath)) {
+        unreferencedDocCandidates.add(relPath);
+      }
+    }
+    if (unreferencedDocCandidates.size > 0) {
+      const corpus = buildTextCorpus(fileMap, unreferencedDocCandidates);
+      const stillReferenced = findReferencedPaths(corpus, unreferencedDocCandidates);
+      for (const relPath of unreferencedDocCandidates) {
+        if (!stillReferenced.has(relPath)) {
+          fileMap.delete(relPath);
         }
       }
     }

@@ -119,6 +119,37 @@ describe('Xiaohongshu Mini Tool /export?bundle=es2017 end-to-end packaging', () 
         tone: 'fail',
         vars: { files: 'assets/jump.wav' },
       });
+
+      // 3D Three.js starter game: bundles minified vendor/three.module.min.js cleanly via importmap,
+      // prunes unused starter ESM helpers + minified vendor/three.module.min.js, and strips unreferenced
+      // DESIGN.md / vendor license sidecars rejected by Builder Hub's strict extension whitelist.
+      const { game: game3d } = await games.create({
+        prompt: '3D Three.js Cube',
+        genre: 'casual',
+        multiplayer: false,
+      });
+      await games.write(game3d.id, [
+        {
+          path: 'index.html',
+          content: '<!DOCTYPE html><html><head><title>3D Cube</title><script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script></head><body><script type="module" src="./app.js"></script></body></html>',
+        },
+        {
+          path: 'app.js',
+          content: 'import * as THREE from "three"; const scene = new THREE.Scene(); scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial())); window.__SCENE__ = scene;',
+        },
+        {
+          path: 'DESIGN.md',
+          content: '# Internal Design Notes\n',
+        },
+      ]);
+      clearPublishBundleCache();
+      const pkg3d = await buildPlatformPackage(game3d.id, 'xiaohongshu', 'three-cube', realHttpFetch);
+      expect(pkg3d.checks.filter(c => c.tone === 'fail')).toEqual([]);
+      const extracted3d = await unzipArchive(new Uint8Array(await pkg3d.blob.arrayBuffer()));
+      expect(extracted3d.has('app.js')).toBe(true);
+      expect(extracted3d.has('vendor/three.module.min.js')).toBe(false);
+      expect(extracted3d.has('DESIGN.md')).toBe(false);
+      expect([...extracted3d.keys()].some(k => /\.(?:md|txt)$/i.test(k))).toBe(false);
     } finally {
       await new Promise<void>(resolve => server.close(() => resolve()));
       await rm(workspace, { recursive: true, force: true });
