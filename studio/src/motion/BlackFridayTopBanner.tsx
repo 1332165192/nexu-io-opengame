@@ -13,6 +13,7 @@ export { COUNTDOWN_CYCLE_SECONDS, readBlackFridayCountdown };
 
 /** The "New: Happywan" line joins the banner copy from 2026-12-08 00:10 Beijing time, after the model launches. */
 export const HAPPYWAN_BANNER_STARTS_AT = Date.parse('2026-12-08T00:10:00+08:00');
+const HAPPYWAN_MODEL_NAME = 'Happywan';
 export const happywanBannerActive = (now = Date.now()) => now >= HAPPYWAN_BANNER_STARTS_AT;
 
 // One impression per page load: the banner remounts when the workspace frame does, which is not a new view.
@@ -136,7 +137,7 @@ export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onCl
         <p className={styles.offer}>
           {copy.offerBefore}
           <b>{copy.offerHighlight}</b>
-          {happywanBannerActive() && copy.offerNew}
+          {happywanBannerActive() && <HappywanLine text={copy.offerNew} />}
           {copy.offerAfter}
         </p>
         <a className={styles.cta} href={pricingHref} {...pricingLinkTargetProps()} onClick={claimOffer} onAuxClick={event => { if (event.button === 1) claimOffer(event); }}>
@@ -151,4 +152,11 @@ export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onCl
       </Button>
     </aside>
   );
+}
+
+/** Shows the translated "New: Happywan" line with the model name in the banner's orange highlight. */
+function HappywanLine({ text }: { text: string }) {
+  const at = text.indexOf(HAPPYWAN_MODEL_NAME);
+  if (at < 0) return <>{text}</>;
+  return <>{text.slice(0, at)}<b>{HAPPYWAN_MODEL_NAME}</b>{text.slice(at + HAPPYWAN_MODEL_NAME.length)}</>;
 }
