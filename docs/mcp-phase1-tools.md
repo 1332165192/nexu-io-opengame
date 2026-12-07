@@ -19,7 +19,7 @@ Both stdio and Streamable HTTP at `/mcp` support the `2026-07-28` stateless prot
 
 ### Local gateway HTTP authorization
 
-Direct loopback connections to the default local gateway can use ordinary workspace tools without a token. Non-loopback listeners, cloud and hybrid modes, public origins and requests with proxy headers require a Bearer token. Set `MOTION_MCP_REQUIRE_AUTH=1` whenever a reverse proxy fronts the gateway, including a proxy on the same host. Forwarding headers cannot establish local access. Manage tokens from the direct local Studio connection or with the application's private editor credential.
+Direct loopback connections to the default local gateway can use ordinary workspace tools without a token. Non-loopback listeners, cloud and hybrid modes, public origins and requests with proxy headers require a Bearer token. Set `MOTION_MCP_REQUIRE_AUTH=1` whenever a reverse proxy fronts the gateway, including a proxy on the same host. Forwarding headers cannot establish local access. Create client tokens from the direct local Studio connection before enabling the proxy. In auth-required mode, token management requires the application's private editor credential.
 
 - **Read** lists standalone read-only tools. Previously supported read-only actions of tools with mixed actions still work when called explicitly. An omitted or unrecognized token scope is treated as Read.
 - **Write** adds ordinary workspace operations. It excludes release and automation tools from discovery, and privileged operations on mixed tools are rejected on invocation.

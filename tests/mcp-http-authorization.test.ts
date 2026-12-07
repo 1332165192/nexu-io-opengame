@@ -10,13 +10,14 @@ import { fixture } from './fixtures.ts';
 
 test('MCP authorization accepts direct loopback and requires Bearer for remote and proxied peers', () => fixture(async store => {
   const gateway = new McpHttpGateway(store);
+  const editorToken = 'local-editor-fixture';
   let peer = '127.0.0.1';
   let env: NodeJS.ProcessEnv = {};
   let canManageTokens = false;
   const server = createServer((req, res) => {
     Object.defineProperty(req.socket, 'remoteAddress', { value: peer, configurable: true });
-    canManageTokens = gateway.canManageTokens(req, undefined, env);
-    void gateway.handle(req, res, { env, invokePhase1: async () => assert.fail('No tool should be dispatched') });
+    canManageTokens = gateway.canManageTokens(req, editorToken, env);
+    void gateway.handle(req, res, { env, editorToken, invokePhase1: async () => assert.fail('No tool should be dispatched') });
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as { port: number }).port;
@@ -54,10 +55,11 @@ test('MCP authorization accepts direct loopback and requires Bearer for remote a
       assert.deepEqual(await list(), { status: 401, canManageTokens: false });
     }
     env = { MOTION_MCP_REQUIRE_AUTH: '1' };
-    assert.deepEqual(await list(), { status: 401, canManageTokens: true });
+    assert.deepEqual(await list(), { status: 401, canManageTokens: false });
     const { token } = await gateway.tokenStore.create('Proxy fixture', 'read', 'http://localhost/mcp');
     assert.deepEqual(await list({ Authorization: `Bearer ${token}`, Forwarded: 'for=192.0.2.10' }),
       { status: 200, canManageTokens: false });
+    assert.deepEqual(await list({ Authorization: `Bearer ${editorToken}` }), { status: 200, canManageTokens: true });
   } finally {
     await gateway.close();
     await new Promise<void>(resolve => server.close(() => resolve()));
