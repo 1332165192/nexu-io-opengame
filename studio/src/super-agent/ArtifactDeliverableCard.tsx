@@ -440,7 +440,7 @@ export function ArtifactDeliverableCard({
   const isHero = layout === 'hero';
   const subtitleText = formatArtifactCardSubtitle(artifact, t);
   const cloud = useCloudDisklessMode();
-  const cloudTarget = cloud ? null : resolveArtifactCloudTarget(artifact);
+  const cloudTarget = !cloud || artifact.kind === 'motion-project' ? resolveArtifactCloudTarget(artifact) : null;
   // Game publish wizard: only local workspace game projects can be packaged/published to platforms.
   const publishGameId = resolvePublishableGameId(artifact);
   const publishSession = useGamePublishSession(publishGameId ? artifact.id : null);

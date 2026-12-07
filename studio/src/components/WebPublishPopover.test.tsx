@@ -535,6 +535,53 @@ it('publishes with the hosted web session and refreshes an outdated game without
   expect(methods).toEqual(['GET', 'POST']);
 });
 
+it('publishes, copies, updates, closes and reopens a Motion preview with the browser session', async () => {
+  setCachedCloudDisklessMode(true);
+  const url = 'https://preview.example.test/share/motion/same-link/index.html';
+  const copy = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copy } });
+  const actions: string[] = [];
+  let publication: { status: string; url: string | null; slug: string } | null = null;
+  let freshness = 'unknown';
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    expect(String(input).split('?')[0]).toBe('/motion-api/web-publish/motion/reel');
+    expect(init?.credentials).toBe('same-origin');
+    if (!init?.method || init.method === 'GET') {
+      return jsonResponse({ active: publication, publications: publication ? [publication] : [], freshness, accountSignedIn: true });
+    }
+    const action = init.method === 'DELETE' ? 'stop' : JSON.parse(String(init.body)).deployMode;
+    actions.push(action);
+    publication = { status: action === 'stop' ? 'stopped' : 'published', url: action === 'stop' ? null : url, slug: 'same-link' };
+    freshness = 'current';
+    return jsonResponse({ publication, deployment: publication, url: publication.url });
+  });
+  vi.stubGlobal('fetch', fetch);
+  await act(async () => root!.render(
+    <I18nProvider initialLocale="en"><WebPublishPopover targetKind="motion" targetId="reel" autoOpen /></I18nProvider>,
+  ));
+  await flushUi();
+  async function click(selector: string, label?: string) {
+    const button = [...document.querySelectorAll<HTMLButtonElement>(selector)].find(b => !label || b.textContent?.includes(label));
+    expect(button).toBeTruthy();
+    await act(async () => button!.click());
+    await flushUi();
+  }
+  await click('button', 'Publish preview & copy link');
+  expect(copy).toHaveBeenCalledWith(url);
+  expect(document.querySelector('a[aria-label="Open in new window"]')?.getAttribute('href')).toBe(url);
+  freshness = 'outdated';
+  await click('button[aria-label="Refresh status"]');
+  expect(document.body.textContent).toContain('Changes pending');
+  await click('button', 'Update live link');
+  expect(document.body.textContent).toContain('Up to date');
+  await click('button[role="switch"]');
+  expect(document.body.textContent).toContain('The link is disabled');
+  await click('button', 'Reopen share link');
+  expect(document.querySelector('a[aria-label="Open in new window"]')?.getAttribute('href')).toBe(url);
+  expect(actions).toEqual(['publish', 'publish', 'stop', 'resume']);
+  expect(fetch.mock.calls.every(([url]) => String(url).startsWith('/motion-api/web-publish/motion/reel'))).toBe(true);
+});
+
 it.each([true, false])('waits for the last edit before updating the live link (save succeeds: %s)', async succeeds => {
   setCachedCloudDisklessMode(true);
   const game = { ...bundledGames[0], id: 'my-copy', shelfProjectId: 'shelf-copy', shelfRevision: 'r1' };

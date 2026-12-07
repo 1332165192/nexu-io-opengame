@@ -5,6 +5,8 @@ import { withGameRequestHeaders } from '../../../gateway/cloud/shelf/request-con
 import { getAuthContext, type AuthEnv } from '../../auth/middleware.ts';
 import { CloudError } from '../../contracts/errors.ts';
 import { gameMimeForPath, normalizeGamePlayAssetPath, resolveSafeDiskFile } from '../../services/game-play-service.ts';
+import { getMimeType } from '../../studio/etag.ts';
+import type { MotionWebPublishService } from '../../services/motion-web-publish.ts';
 import type { GameWebPublishService } from '../../services/game-web-publish.ts';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -79,7 +81,7 @@ export function gameFileRoutes(service: GameWebPublishService, auth?: Middleware
   return router;
 }
 
-export function gamePublicationRoutes(service: GameWebPublishService, auth: MiddlewareHandler<AuthEnv>) {
+export function webPublicationRoutes(service: GameWebPublishService | MotionWebPublishService, auth: MiddlewareHandler<AuthEnv>) {
   const router = publicationRouter();
   router.use('/:id', gameRequestContext, auth);
   router.get('/:id', async c => c.json(await service.status(getAuthContext(c), c.req.param('id')), 200, { 'Cache-Control': 'no-store' }));
@@ -92,9 +94,9 @@ export function gamePublicationRoutes(service: GameWebPublishService, auth: Midd
     const actor = getAuthContext(c);
     if (body.workspaceId && body.workspaceId !== actor.workspaceId) throw new CloudError('FORBIDDEN', 'Workspace does not match the signed-in user.');
     const mode = body.deployMode ?? 'publish';
-    if (!['publish', 'resume', 'new_link'].includes(mode)) throw new CloudError('INVALID_ARGUMENT', 'Unknown game publication mode.');
+    if (!['publish', 'resume', 'new_link'].includes(mode)) throw new CloudError('INVALID_ARGUMENT', 'Unknown publication mode.');
     if (body.revision !== undefined && (typeof body.revision !== 'string' || !body.revision)) {
-      throw new CloudError('INVALID_ARGUMENT', 'Expected a non-empty game revision.');
+      throw new CloudError('INVALID_ARGUMENT', 'Expected a non-empty revision.');
     }
     return c.json(await service.change(actor, c.req.param('id'), mode, body.revision));
   });
@@ -102,10 +104,12 @@ export function gamePublicationRoutes(service: GameWebPublishService, auth: Midd
   return router;
 }
 
-/** Mounted before every session middleware. Game documents run with an opaque sandbox origin even on localhost. */
-export function publicGameRoutes(service: GameWebPublishService, appOrigin: string) {
+/** Mounted before session resolution. Shared documents have an opaque origin even on localhost. */
+export function publicPreviewRoutes(kind: 'game' | 'motion', service: { origin: string; readShare(slug: string, name: string): Promise<Buffer> }, appOrigin: string) {
   const router = publicationRouter();
-  router.use('*', gameRequestContext, async (c, next) => {
+  if (kind === 'game') router.use('*', gameRequestContext);
+  router.use('*', async (c, next) => {
+    c.header('Origin-Agent-Cluster', '?1');
     c.header('Content-Security-Policy', "sandbox; default-src 'none'");
     c.header('Cache-Control', 'no-store');
     c.header('X-Content-Type-Options', 'nosniff');
@@ -114,22 +118,27 @@ export function publicGameRoutes(service: GameWebPublishService, appOrigin: stri
   });
   router.get('/:slug/*', async c => {
     const slug = c.req.param('slug');
-    const prefix = '/share/game/' + slug + '/';
+    const prefix = '/share/' + kind + '/' + slug + '/';
     let relative: string;
     try { relative = decodeURIComponent(new URL(c.req.url).pathname.slice(prefix.length)); }
     catch { throw new CloudError('INVALID_PATH', 'Invalid game asset path.'); }
-    const name = normalizeGamePlayAssetPath(relative);
+    if (kind === 'motion' && relative && relative.split('/').some(part =>
+      !part || part.startsWith('.') || /[\\:\x00-\x1f]/.test(part),
+    )) throw new CloudError('INVALID_PATH', 'Invalid Motion preview path.');
+    const name = kind === 'motion' ? relative || 'index.html' : normalizeGamePlayAssetPath(relative);
     const data = await service.readShare(slug, name);
     const assets = service.origin + prefix;
+    const scopedScripts = kind === 'motion' ? assets : assets + ' ' + GAME_CDN_ORIGINS;
     const csp = [
-      'sandbox allow-scripts allow-pointer-lock', "default-src 'none'",
-      `script-src 'unsafe-inline' 'unsafe-eval' ${assets} ${GAME_CDN_ORIGINS}`,
+      kind === 'motion' ? 'sandbox allow-scripts' : 'sandbox allow-scripts allow-pointer-lock', "default-src 'none'",
+      `script-src 'unsafe-inline' 'unsafe-eval' ${scopedScripts}`,
       `style-src 'unsafe-inline' ${assets}`, `img-src data: blob: ${assets}`, `media-src blob: data: ${assets}`,
-      `font-src data: ${assets}`, `connect-src blob: data: ${assets} ${GAME_CDN_ORIGINS}`,
+      `font-src data: ${assets}`, `connect-src blob: data: ${scopedScripts}`,
+      ...(kind === 'motion' ? ['frame-src about: blob:', `worker-src blob: ${assets}`] : []),
       "base-uri 'none'", "form-action 'none'", `frame-ancestors 'self' ${appOrigin}`,
     ].join('; ');
     return new Response(new Uint8Array(data), { headers: {
-      'Content-Type': gameMimeForPath(name), 'Content-Security-Policy': csp, 'Cache-Control': 'no-store',
+      'Content-Type': kind === 'motion' ? getMimeType(name) : gameMimeForPath(name), 'Content-Security-Policy': csp, 'Cache-Control': 'no-store',
       'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer', 'Origin-Agent-Cluster': '?1',
     } });

@@ -137,6 +137,9 @@ import type {
   GameTemplateCatalogPort,
 } from '../services/game-ports.ts';
 import { GameBundleFiles } from '../services/game-bundle-files.ts';
+import { MotionWebPublishService } from '../services/motion-web-publish.ts';
+import { MotionShareStorage } from '../services/motion-share-storage.ts';
+import { createMotionSourceLoader } from '../services/motion-share-source.ts';
 import { GameWebPublishService } from '../services/game-web-publish.ts';
 import { WechatCredentialCipher } from '../services/wechat-credentials.ts';
 import { WechatCloudPublishService } from '../services/wechat-cloud-publish.ts';
@@ -144,7 +147,7 @@ import { WechatPublishStore } from '../services/wechat-publish-store.ts';
 import { wechatPublishRoutes } from '../routes/games/wechat-publish.ts';
 import { pgGamePublications, type GamePublicationStore } from '../services/game-publication-store.ts';
 import { fleetRetireWorkspace } from '../../gateway/cloud/shelf/retire.ts';
-import { publicGameRoutes, gamePublicationRoutes, gameRequestContext } from '../routes/games/publication.ts';
+import { publicPreviewRoutes, webPublicationRoutes, gameRequestContext } from '../routes/games/publication.ts';
 import {
   CatalogGameTemplateSearchPort,
   CloudUserGameProjectReadPort,
@@ -2465,11 +2468,18 @@ export function createApiApp(deps: CreateApiAppDeps): {
         getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config, authStore)).getShelfBinding(owner, gameId),
       })
     : null;
+  const appOriginUrl = new URL(config.APP_PUBLIC_ORIGIN);
   const shareOrigin = new URL(config.WEB_PUBLISH_PUBLIC_ORIGIN ?? config.APP_GAME_PREVIEW_ORIGIN ?? config.PREVIEW_PUBLIC_ORIGIN ?? config.APP_PUBLIC_ORIGIN);
   const publication = bundleFiles && shelfGames ? new GameWebPublishService({
     projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: deps.gamePublicationStore ?? pgGamePublications(db),
     origin: shareOrigin.origin, retire: fleetRetireWorkspace(),
   }) : undefined;
+  const motionPublication = new MotionWebPublishService({
+    origin: shareOrigin.origin, store: pgGamePublications(db, 'motion'),
+    source: createMotionSourceLoader({ db, files, assets, dataDir: config.APP_DATA_DIR, appOrigin: appOriginUrl.origin }),
+    storage: new MotionShareStorage(config.APP_DATA_DIR && !config.objectStorageConfigured
+      ? { dataDir: config.APP_DATA_DIR } : { storage }),
+  });
   const wechatPublish = bundleFiles && shelfGames ? new WechatCloudPublishService({
     projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: new WechatPublishStore(db),
     runner: deps.wechatCiRunner, cipher: new WechatCredentialCipher(config), egressIp: config.WECHAT_EGRESS_IP,
@@ -2496,7 +2506,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       importAssets,
       gateway,
       mediaJobs,
-    }), gamePublication: publication, wechatPublish,
+    }), gamePublication: publication, motionPublication, wechatPublish,
     // The cloud Pilot Agent's game tools run in the bridge against the Shelf revision Pilot committed (OPEND-6188).
     ...(isCloudBridgeEnabled(config)
       ? {
@@ -2634,7 +2644,6 @@ export function createApiApp(deps: CreateApiAppDeps): {
     }
   };
 
-  const appOriginUrl = new URL(config.APP_PUBLIC_ORIGIN);
   const previewOriginUrl = config.PREVIEW_PUBLIC_ORIGIN ? new URL(config.PREVIEW_PUBLIC_ORIGIN) : null;
   const previewHostIsolationEnabled = Boolean(
     previewOriginUrl && previewOriginUrl.host.toLowerCase() !== appOriginUrl.host.toLowerCase(),
@@ -2739,14 +2748,17 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.use('*', async (c, next) => {
     const incoming = normalizeHostForOrigin(resolveIncomingRequestHost(c.req.raw, config.TRUST_PROXY_HOPS), shareOrigin);
     const shareHost = incoming === shareOrigin.host.toLowerCase();
-    if (c.req.path.startsWith('/share/game/')) {
+    if (c.req.path.startsWith('/share/motion/')) {
+      if (!shareHost) return c.notFound();
+    } else if (c.req.path.startsWith('/share/game/')) {
       if (!shareHost || !publication) return c.notFound();
     } else if (shareHost && shareOrigin.host !== appOriginUrl.host && shareOrigin.host !== previewOriginUrl?.host) {
       return c.notFound();
     }
     return next();
   });
-  if (publication) app.route('/share/game', publicGameRoutes(publication, appOriginUrl.origin));
+  app.route('/share/motion', publicPreviewRoutes('motion', motionPublication, appOriginUrl.origin));
+  if (publication) app.route('/share/game', publicPreviewRoutes('game', publication, appOriginUrl.origin));
 
   // 0. Cookie-less Preview Subdomain Isolation Middleware (c5)
   //    Active whenever PREVIEW_PUBLIC_ORIGIN is configured on a distinct host.
@@ -3530,7 +3542,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const wechatRouter = wechatPublishRoutes(wechatPublish, authWithWelcome);
   app.route('/motion-api/publish/wechat', wechatRouter);
   app.route('/cloud-api/publish/wechat', wechatRouter);
-  if (publication) app.route('/motion-api/web-publish/game', gamePublicationRoutes(publication, authWithWelcome));
+  const motionShareRouter = webPublicationRoutes(motionPublication, authWithWelcome);
+  app.route('/motion-api/web-publish/motion', motionShareRouter);
+  app.route('/cloud-api/web-publish/motion', motionShareRouter);
+  if (publication) app.route('/motion-api/web-publish/game', webPublicationRoutes(publication, authWithWelcome));
   app.route('/motion-api/games', gamesRouter);
   app.route('/cloud-api/games', gamesRouter);
 

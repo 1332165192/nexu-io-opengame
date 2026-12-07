@@ -157,7 +157,7 @@ const rawConfigSchema = z.object({
   APP_TRACERT_ENDPOINT: optionalNonEmptyString,
 });
 
-export type AppConfig = z.infer<typeof rawConfigSchema>;
+export type AppConfig = z.infer<typeof rawConfigSchema> & { readonly objectStorageConfigured?: boolean };
 
 /**
  * Settings that the cloud shares with the rest of the product are read through the runtime
@@ -255,7 +255,10 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     );
   }
 
-  return Object.freeze(config);
+  return Object.freeze({
+    ...config,
+    objectStorageConfigured: Boolean(env.S3_BUCKET || config.S3_ENDPOINT || config.S3_ACCESS_KEY_ID),
+  });
 }
 
 let cachedConfig: AppConfig | null = null;

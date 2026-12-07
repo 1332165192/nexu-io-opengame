@@ -124,9 +124,7 @@ function scanScriptRefs(
   knownPaths: ReadonlySet<string>,
   outRefs: Set<string>,
 ): { dynamic: boolean } {
-  if (DYNAMIC_MEDIA_LOAD_RE.test(script) || DYNAMIC_TEMPLATE_MEDIA_RE.test(script)) {
-    return { dynamic: true };
-  }
+  const dynamic = DYNAMIC_MEDIA_LOAD_RE.test(script) || DYNAMIC_TEMPLATE_MEDIA_RE.test(script);
   JS_STRING_LITERAL_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = JS_STRING_LITERAL_RE.exec(script)) !== null) {
@@ -135,7 +133,7 @@ function scanScriptRefs(
     const resolved = resolveProjectRef(owner, raw, knownPaths);
     if (resolved) outRefs.add(resolved);
   }
-  return { dynamic: false };
+  return { dynamic };
 }
 
 function scanHtmlStaticRefs(
@@ -143,15 +141,17 @@ function scanHtmlStaticRefs(
   html: string,
   knownPaths: ReadonlySet<string>,
   outRefs: Set<string>,
+  forPublication = false,
 ): { dynamic: boolean } {
-  if (DYNAMIC_EMBED_TAG_RE.test(html)) {
+  if (!forPublication && DYNAMIC_EMBED_TAG_RE.test(html)) {
     return { dynamic: true };
   }
   for (const tag of scanHtmlOpeningTags(html)) {
     for (const attr of tag.attributes) {
       if (attr.kind !== 'value') continue;
       const name = attr.name.toLowerCase();
-      if (HTML_MEDIA_ATTRS.has(name)) {
+      if (forPublication && tag.name.toLowerCase() === 'a' && name === 'href') continue;
+      if (HTML_MEDIA_ATTRS.has(name) || (forPublication && name === 'data-composition-src')) {
         const resolved = resolveProjectRef(owner, decodeAuthoredAttribute(attr.value), knownPaths);
         if (resolved) outRefs.add(resolved);
       } else if (name === 'srcset') {
@@ -175,11 +175,20 @@ function scanHtmlStaticRefs(
   let scriptMatch: RegExpExecArray | null;
   while ((scriptMatch = SCRIPT_TAG_RE.exec(html)) !== null) {
     const body = scriptMatch[2] ?? '';
-    if (body && scanScriptRefs(owner, body, knownPaths, outRefs).dynamic) {
+    if (body && scanScriptRefs(owner, body, knownPaths, outRefs).dynamic && !forPublication) {
       return { dynamic: true };
     }
   }
   return { dynamic: false };
+}
+
+/** Static project-local resources used by one document, stylesheet or script during shared playback. */
+export function motionPlaybackReferences(owner: string, source: string, paths: ReadonlySet<string>): Set<string> {
+  const refs = new Set<string>();
+  if (/\.(?:html?|svg)$/i.test(owner)) scanHtmlStaticRefs(owner, source, paths, refs, true);
+  else if (/\.css$/i.test(owner)) collectCssRefs(owner, source, paths, refs);
+  else scanScriptRefs(owner, source, paths, refs);
+  return refs;
 }
 
 /**

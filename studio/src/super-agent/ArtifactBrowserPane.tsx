@@ -3643,9 +3643,10 @@ export function ArtifactBrowserPane({
   const isGameStudio = studioMode === 'game';
   const hasModeSwitch = activeArtifact?.kind === 'design-project' || Boolean(activeGameProjectId && !isGameTrial);
   const gameCloudTarget = resolveGameCloudTarget(activeArtifact);
-  const canCloudShare = !showNewTab && (!cloud || Boolean(publishGameId && gameCloudTarget)) && (
-    (Boolean(activeArtifact?.projectId) && (activeArtifact?.kind === 'design-project' || activeArtifact?.kind === 'motion-project'))
-    || Boolean(gameCloudTarget)
+  const canCloudShare = !showNewTab && (
+    (activeArtifact?.kind === 'motion-project' && Boolean(activeArtifact.projectId))
+    || (!cloud && activeArtifact?.kind === 'design-project' && Boolean(activeArtifact.projectId))
+    || (Boolean(gameCloudTarget) && (!cloud || Boolean(publishGameId)))
   );
   const activeDeviceIcon = activeArtifact?.kind === 'web'
     ? (webDevicePreset === 'mobile' ? 'smartphone-line' : webDevicePreset === 'tablet' ? 'tablet-line' : 'computer-line')
