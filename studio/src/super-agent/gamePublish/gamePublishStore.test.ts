@@ -950,40 +950,11 @@ describe('gamePublishStore', () => {
     });
   });
 
-  it('auto-wakes the CrazyGames Skill Agent on choose() while keeping Basic Launch packaging reference, tracking schema, and on-demand help', async () => {
+  it('builds CrazyGames Basic Launch quietly on choose() and routes on-demand SDK v3 and help actions via Kernel v2', async () => {
     gamePublishActions.open({ ...input, orientation: 'landscape' });
     gamePublishActions.setLinkToo(input.artifactId, false);
     gamePublishActions.choose(input.artifactId, 'crazygames', { signedIn: false });
-    expect(handoff).toHaveBeenCalledTimes(1);
-    const autoPayload = handoff.mock.calls[0]![0] as {
-      prompt: string;
-      hiddenInstructions: string;
-      existingChatId?: string;
-      newChat: boolean;
-      autoSend: boolean;
-      mode: string;
-    };
-    expect(autoPayload).toMatchObject({
-      existingChatId: input.chatId,
-      newChat: false,
-      autoSend: true,
-      mode: 'game',
-      prompt: 'Publish “Coin Jar” to CrazyGames',
-    });
-    expect(autoPayload.hiddenInstructions).toContain('openmotion_read_workflow(workflow="game", section="crazygames")');
-    expect(autoPayload.hiddenInstructions).toContain('coin-jar-crazygames.zip');
-    expect(autoPayload.hiddenInstructions).toContain('crazygames-qa');
-    expect(autoPayload.hiddenInstructions).toContain('publish-portal.mjs open crazygames');
-    expect(autoPayload.hiddenInstructions).toContain('input[webkitdirectory]');
-    expect(autoPayload.hiddenInstructions).toContain('Game engine* = HTML5');
-    expect(autoPayload.hiddenInstructions).toContain('HTTP GET');
-    expect(autoPayload.hiddenInstructions).toContain('Submit for review');
-    expect(autoPayload.hiddenInstructions).toContain('SAFETY_STOP_FINAL_SUBMIT');
-    expect(autoPayload.hiddenInstructions).toContain('Ads are not allowed in basic launch');
-    expect(autoPayload.hiddenInstructions).toContain('1920 × 1080');
-    expect(autoPayload.hiddenInstructions).toContain('800 × 1200');
-    expect(autoPayload.hiddenInstructions).toContain('800 × 800');
-    expect(autoPayload.hiddenInstructions).toContain('muted / zero audio track');
+    expect(handoff).not.toHaveBeenCalled();
     await settle();
 
     const session = gamePublishSessionFor(input.artifactId)!;
@@ -1002,27 +973,48 @@ describe('gamePublishStore', () => {
     })).toBe(true);
 
     gamePublishActions.startCrazyGamesAgent(input.artifactId, { focus: 'sdk' });
-    expect(handoff).toHaveBeenCalledTimes(2);
-    expect(handoff.mock.calls[1]![0]).toMatchObject({
+    expect(handoff).toHaveBeenCalledTimes(1);
+    const sdkPayload = handoff.mock.calls[0]![0] as {
+      prompt: string;
+      hiddenInstructions: string;
+      existingChatId?: string;
+      newChat: boolean;
+      autoSend: boolean;
+      mode: string;
+    };
+    expect(sdkPayload).toMatchObject({
       existingChatId: input.chatId,
       newChat: false,
       autoSend: true,
       mode: 'game',
       prompt: 'Integrate CrazyGames SDK v3 and prepare “Coin Jar” for CrazyGames',
-      hiddenInstructions: expect.stringContaining('openmotion_read_workflow(workflow="game", section="crazygames")'),
     });
+    expect(sdkPayload.hiddenInstructions).toContain('opendesign://workflow/game/crazygames');
+    expect(sdkPayload.hiddenInstructions).toContain('opendesign_catalog(kind="workflows", action="get", id="game/crazygames")');
+    expect(sdkPayload.hiddenInstructions).toContain('coin-jar-crazygames.zip');
+    expect(sdkPayload.hiddenInstructions).toContain('Ads are not allowed in basic launch');
+    expect(sdkPayload.hiddenInstructions).toContain('1920 × 1080');
+    expect(sdkPayload.hiddenInstructions).toContain('800 × 1200');
+    expect(sdkPayload.hiddenInstructions).toContain('800 × 800');
+    expect(sdkPayload.hiddenInstructions).toContain('Game engine = HTML5');
+    expect(sdkPayload.hiddenInstructions).not.toContain('publish-portal.mjs');
+    expect(sdkPayload.hiddenInstructions).not.toMatch(/\bopenmotion_[a-z_]+/);
 
     gamePublishActions.completeStep(input.artifactId);
     expect(gamePublishSessionFor(input.artifactId)?.stepIndex).toBe(1);
     gamePublishActions.askAgentForHelp(input.artifactId);
-    expect(handoff).toHaveBeenCalledTimes(3);
-    expect((handoff.mock.calls[2]![0] as { hiddenInstructions: string }).hiddenInstructions).toContain('references/crazygames-publish.md');
+    expect(handoff).toHaveBeenCalledTimes(2);
+    const helpPayload = handoff.mock.calls[1]![0] as { hiddenInstructions: string };
+    expect(helpPayload.hiddenInstructions).toContain('opendesign://workflow/game/crazygames');
+    expect(helpPayload.hiddenInstructions).not.toContain('publish-portal.mjs');
 
-    // From a standalone preview (no chatId), choosing CrazyGames creates a conversation that carries the game artifact.
+    // From a standalone preview (no chatId), requesting CrazyGames Agent help creates a conversation carrying the game artifact.
     handoff.mockClear();
     const standaloneArtifact = { id: 'game:cg-solo', kind: 'game-project' as const, title: 'Coin Jar', projectId: input.gameId };
     gamePublishActions.open({ ...input, artifactId: 'game:cg-solo', chatId: null, artifact: standaloneArtifact });
     gamePublishActions.choose('game:cg-solo', 'crazygames', { signedIn: false });
+    expect(handoff).not.toHaveBeenCalled();
+    gamePublishActions.startCrazyGamesAgent('game:cg-solo');
     expect(handoff).toHaveBeenCalledTimes(1);
     expect(handoff.mock.calls[0]![0]).toMatchObject({
       newChat: true,
@@ -1034,7 +1026,7 @@ describe('gamePublishStore', () => {
     await settle();
   });
 
-  it('passes section="crazygames" to silent auto-adapt when CrazyGames buildPackage hits blocking checks', async () => {
+  it('passes Kernel v2 crazygames workflow to silent auto-adapt when CrazyGames buildPackage hits blocking checks', async () => {
     let fixed = false;
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.endsWith('/play/index.html')) {
@@ -1058,16 +1050,10 @@ describe('gamePublishStore', () => {
     gamePublishActions.choose(input.artifactId, 'crazygames', { signedIn: false });
     await settle();
 
-    // Initial choose() keeps right-panel build non-competing while the conversation Agent wakes; explicit rebuild triggers section="crazygames" auto-adapt.
-    expect(startBgTask).not.toHaveBeenCalled();
-    expect(gamePublishSessionFor(input.artifactId)?.package?.result?.checks.some(c => c.tone === 'fail')).toBe(true);
-
-    await gamePublishActions.buildPackage(input.artifactId);
-    await settle();
     expect(startBgTask).toHaveBeenCalledTimes(1);
     expect(startBgTask).toHaveBeenCalledWith(expect.objectContaining({
       mode: 'game',
-      hiddenInstructions: expect.stringContaining('openmotion_read_workflow(workflow="game", section="crazygames")'),
+      hiddenInstructions: expect.stringContaining('opendesign_catalog(kind="workflows", action="get", id="game/crazygames")'),
     }));
     expect(gamePublishSessionFor(input.artifactId)?.package?.result?.checks.some(c => c.tone === 'fail')).toBe(false);
   });

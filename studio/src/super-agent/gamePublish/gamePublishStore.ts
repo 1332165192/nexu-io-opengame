@@ -554,12 +554,6 @@ export const gamePublishActions = {
       update(artifactId, { agentOffer: 'pending' });
       return;
     }
-    if (platform.id === 'crazygames') {
-      // Right-hand panel keeps Basic Launch auto-packaging as reference while the Agent immediately runs end-to-end CrazyGames publishing in chat.
-      enterStep(artifactId, platform, 0, { allowAutoFix: false });
-      gamePublishActions.startCrazyGamesAgent(artifactId);
-      return;
-    }
     if (platform.devTool) {
       update(artifactId, { toolCheck: { toolId: platform.devTool, state: 'missing' } });
       return;
@@ -649,7 +643,7 @@ export const gamePublishActions = {
           hiddenInstructions: [
             `Automatically adapt game “${session.gameTitle}” (game ID ${session.gameId}) so it passes packaging checks for ${targetName}:`,
             ...(target === 'crazygames'
-              ? ['Read the CrazyGames guide first via openmotion_read_workflow(workflow="game", section="crazygames").']
+              ? ['Read the CrazyGames guide first via opendesign://workflow/game/crazygames (opendesign_catalog(kind="workflows", action="get", id="game/crazygames")).']
               : []),
             ...failureItems.map((item, idx) => `${idx + 1}. ${item}`),
             'Inspect and update the game files directly using opendesign_file_read / opendesign_file_write (studio="game") while preserving gameplay. Keep changes minimal, remove any forbidden external links or APIs, and verify the game remains playable.',
@@ -854,9 +848,8 @@ export const gamePublishActions = {
     });
   },
   /**
-   * CrazyGames: hands end-to-end CrazyGames publishing (on-demand SDK v3 integration, local export +
-   * cover/English copy prep, optional crazygames-qa sandbox, and visible persistent Chrome portal
-   * automation via publish-portal.mjs stopping before Submit for review) to the conversation Agent.
+   * CrazyGames: hands CrazyGames SDK v3 integration, build adaptation, and grounded English
+   * submission prep (stopping before legal attestation and Submit for review) to the Agent.
    */
   startCrazyGamesAgent(artifactId: string, options?: { focus?: 'publish' | 'sdk' }) {
     const session = sessions.get(artifactId);
@@ -874,24 +867,17 @@ export const gamePublishActions = {
     queueSuperAgentHandoff({
       prompt,
       hiddenInstructions: [
-        `The user selected CrazyGames publishing for “${session.gameTitle}” (game ID ${session.gameId}, orientation: ${orientation}).`,
-        'Read the CrazyGames publishing & SDK v3 guide first via openmotion_read_workflow(workflow="game", section="crazygames") (references/crazygames-publish.md).',
-        'Zero-manual-effort & zero-waste rule: automate every feasible prep, packaging, QA, and portal step; do NOT waste turns running sed/rg on publish-portal.mjs or redundant webSearch loops; pause ONLY for sign-in, CAPTCHA/human verification, the "Before you submit" user confirmations, or QA Results attestation / final "Submit for review".',
-        `1. Open visible Chrome FIRST (within seconds, BEFORE packaging or code edits): run \`node skills/openmotion-game/scripts/publish-portal.mjs open crazygames\` (~/.openmotion/publish-profiles/crazygames). Check needsLogin / hasCaptcha (NEVER ask for passwords, SMS codes, or cookies in chat and NEVER fill password fields): pause immediately if login/CAPTCHA appears and resume via \`wait-login crazygames --timeout 180\`. Whenever "Before you submit" appears, summarize all 6 checkboxes in 3 tight lines against your verified build right away.`,
-        `2. Inspect & adapt on demand: call openmotion_game_get(id="${session.gameId}") and openmotion_game_read_file on index.html and primary JS entry modules.`,
+        `The user requested CrazyGames publishing assistance for “${session.gameTitle}” (game ID ${session.gameId}, orientation: ${orientation}).`,
+        'Read the CrazyGames publishing & SDK v3 guide first via opendesign://workflow/game/crazygames (opendesign_catalog(kind="workflows", action="get", id="game/crazygames")).',
+        `1. Inspect the project via opendesign_project_read(action="get", studio="game", projectId="${session.gameId}") and opendesign_file_read(studio="game", projectId="${session.gameId}", path=...) on index.html and primary JS entries.`,
         ...(options?.focus === 'sdk'
-          ? ['- The user explicitly invoked CrazyGames SDK v3 / Full Launch integration (note: every new CrazyGames title must pass Basic Launch first where "Ads are not allowed in basic launch"; confirm whether this game already passed Basic Launch before enabling live ad calls, then wire or verify SDK v3 + cgSdk.js cleanly before exporting and driving the portal).']
-          : ['- Official 2-Stage Launch Rule (Basic Launch FIRST for new games): every new CrazyGames title MUST pass Basic Launch first (7–21 day soft launch test; no SDK required, "Ads are not allowed in basic launch", pure HTML5 unzipped folder <= 50 MB, zero external ads or external logins). Default to the fast Basic Launch path (clean SDK-free / ad-free HTML5 build <= 50 MB, skip unnecessary SDK ad hooks that could conflict with Basic Launch!). Only integrate crazygames-sdk-v3.js + cgSdk.js + requestAd("midgame"|"rewarded") when the user explicitly asks for Full Launch / SDK v3 monetization or is upgrading a game that already passed Basic Launch.']),
-        '- When integrating CrazyGames SDK v3 for Full Launch (only if explicitly requested or upgrading past Basic Launch), add https://sdk.crazygames.com/crazygames-sdk-v3.js and wire window.CrazyGames.SDK defensively: await SDK.init(), SDK.game.loadingStart()/loadingStop(), gameplayStart()/gameplayStop(), SDK.game.settings.muteAudio + addSettingsChangeListener (portal mute overrides in-game toggles), and requestAd("midgame"|"rewarded", { adStarted, adFinished, adError }) callbacks pausing gameplay and muting audio during ads, with graceful fallback when environment === "disabled" or AdBlock is active.',
-        '- Keep all paths relative (no leading-slash /assets/... paths and zero unresolved /motion-api/... URLs), keep <= 1,500 files and <= 50 MB Basic (<= 64 MiB via Studio /export; CrazyGames Full Launch accepts up to 250 MB total externally with <= 50 MB initial load), run openmotion_game_validate + openmotion_game_playtest, and restore status to ready.',
-        `3. Export via HTTP GET (NEVER HEAD / curl --head!) into BOTH an unzipped upload folder AND backup ZIP: fetch ${gameUrl}/export with HTTP GET (never raw /files; Studio /export caps single bundles at 64 MiB and returns HTTP 413 above that even though CrazyGames Full Launch accepts up to 250 MB externally — on HTTP 413, stop and compress heavy media non-destructively or package externally), unzip into a clean folder, delete export-injected offline helpers (serve.mjs, Start-Mac.command, Start-Windows.bat, PLAY-README.txt) only when absent from GET ${gameUrl}/files, exclude Studio metadata (game.json, publish/, design/, trailer/, wechat-minigame/, assets/playtests/), keep that unzipped folder (index.html at root) ready for portal upload, AND save ${slug}-crazygames.zip locally as archive/QA backup (optional crazygames-qa sandbox).`,
-        `- Save cover artwork locally from ${gameUrl}/play/assets/cover.png (or openmotion_game_get cover) and prepare concise English Title (<= 35 chars matching in-game title), Description, Tags, and Controls. Official Step 3 store media specs (0 webSearch needed): 3 mandatory cover images — Landscape 16:9 (1920 × 1080), Portrait 2:3 (800 × 1200), Square 1:1 (800 × 800); 2 preview videos (Landscape 16:9 1080p + Portrait 2:3 1080p), 15–20 seconds max (longer clips get auto-trimmed), <= 50 MB each, muted / zero audio track, no black bars, no default mouse cursor, no promotional text like "Play Now", opening frame matching the static cover.`,
+          ? ['- The user explicitly invoked CrazyGames SDK v3 / Full Launch integration (note: every new CrazyGames title must pass Basic Launch first where "Ads are not allowed in basic launch"; confirm whether this game already passed Basic Launch before enabling live ad calls, then wire or verify SDK v3 + cgSdk.js cleanly).']
+          : ['- Official 2-Stage Launch Rule (Basic Launch FIRST for new games): every new CrazyGames title MUST pass Basic Launch first (7–21 day soft launch test; no SDK required, "Ads are not allowed in basic launch", pure HTML5 unzipped folder <= 50 MB, zero external ads or external logins). Default to the fast Basic Launch path unless the user explicitly asks for Full Launch / SDK v3 monetization or is upgrading past Basic Launch.']),
+        '- When integrating CrazyGames SDK v3 for Full Launch, add https://sdk.crazygames.com/crazygames-sdk-v3.js and wire window.CrazyGames.SDK defensively: await SDK.init(), SDK.game.loadingStart()/loadingStop(), gameplayStart()/gameplayStop(), SDK.game.settings.muteAudio + addSettingsChangeListener (portal mute overrides in-game toggles), and requestAd("midgame"|"rewarded", { adStarted, adFinished, adError }) callbacks pausing gameplay and muting audio during ads, with graceful fallback when environment === "disabled" or AdBlock is active.',
+        `- Keep all paths relative (no leading-slash /assets/... paths and zero unresolved /motion-api/... URLs), keep <= 1,500 files and <= 50 MB Basic (<= 64 MiB via Studio ${gameUrl}/export; CrazyGames Full Launch accepts up to 250 MB total externally with <= 50 MB initial load), edit via opendesign_file_write(action="write", studio="game", projectId="${session.gameId}", files=[...]), verify via opendesign_verify(studio="game", projectId="${session.gameId}", verifier="validate"|"playtest"), and restore status via opendesign_project_write(action="set_status", studio="game", projectId="${session.gameId}", status="ready").`,
         ...(checkSummary.length ? ['Current CrazyGames package inspection results:', ...checkSummary] : []),
-        `4. Live /submit & QA rules (Chrome Translate resilient — always run \`inspect crazygames\` and prefer --ref / role / value over hardcoded English text):`,
-        `- CRITICAL ORDER: Fill Game name* (<= 35 chars) and select \`Game engine* = HTML5\` via [role="combobox"] FIRST, BEFORE clicking save-progress radios (NOTNEEDED / SDKPS / LOCALSTORAGE) or checkboxes (Mobile support, CrazyGames SDK mute), because changing Game engine resets lower fields!`,
-        `- CRITICAL UPLOAD FORMAT: developer.crazygames.com/submit REJECTS .zip files! Upload the UNZIPPED staging folder to input[webkitdirectory] via \`upload crazygames --selector 'input[webkitdirectory]' --file "<unzippedFolder>"\`.`,
-        `- Step 2 QA: click Preview by --ref, briefly click Play inside the QA preview so First gameplay start turns Yes (automatic) alongside Initial download size <50MB, then click Continue to reach QA Results.`,
-        '- STRICT SAFETY STOP: never click the QA Results legal attestation checkbox, "Submit for review", developer agreements, or any publish/payment/delete action (publish-portal.mjs enforces SAFETY_STOP_FINAL_SUBMIT). Pause cleanly on QA Results, report verified size/file count/SDK v3 status/prepared English copy, and ask the user to verify QA Results, tick the attestation box, and continue into Step 3 Details / Step 4 Submit (or reply "已继续" once on Step 3 Details so you upload covers/videos/metadata). Never fabricate unverified portal actions.',
+        `2. Deliver a grounded English submission kit for ${slug}-crazygames.zip: concise English Title (<= 35 chars matching in-game title), Description, Tags, Controls, Step 3 media specs (covers: 1920 × 1080 16:9, 800 × 1200 2:3, 800 × 800 1:1; preview videos: 16:9 + 2:3 1080p, 15–20 s max, <= 50 MB, muted/zero audio, no black bars/cursor/"Play Now", opening frame matching static cover), and the 3-line "Before you submit" 6-checkbox guide.`,
+        '3. Remind the user of live developer.crazygames.com/submit rules: unzip the downloaded ZIP first (/submit rejects .zip archives and requires an unzipped folder with index.html at root), fill Game name and pick Game engine = HTML5 BEFORE setting save-progress radios or checkboxes, click Play briefly in Step 2 QA preview so First gameplay start turns Yes (automatic), and review QA Results & submit personally. Never ask for passwords/tokens and never claim unverified portal actions.',
       ].join('\n'),
       mode: 'game',
       newChat: !session.chatId,

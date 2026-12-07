@@ -924,7 +924,7 @@ describe('GamePublish right-panel consolidation', () => {
     }
   });
 
-  it('auto-wakes the CrazyGames Agent on choose() while keeping Basic Launch reference and switching SDK v3 button label', async () => {
+  it('builds CrazyGames Basic Launch quietly on choose() and triggers Kernel v2 Agent handoff on demand while switching SDK v3 button label', async () => {
     let integrated = false;
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.endsWith('/play/index.html')) {
@@ -951,20 +951,19 @@ describe('GamePublish right-panel consolidation', () => {
       );
     });
 
-    expect(handoff).toHaveBeenCalledTimes(1);
-    expect((handoff.mock.calls[0][0] as { prompt: string; hiddenInstructions: string })).toMatchObject({
-      prompt: 'Publish “CG Runner” to CrazyGames',
-      hiddenInstructions: expect.stringContaining('publish-portal.mjs open crazygames'),
-    });
+    expect(handoff).not.toHaveBeenCalled();
     expect(host.textContent).toContain('Ready for Basic Launch (no-SDK test)');
     const integrateBtn = host.querySelector('button.om-gp-help-btn') as HTMLButtonElement | null;
     expect(integrateBtn?.textContent).toContain('Let Agent integrate CrazyGames SDK v3');
     await act(async () => integrateBtn!.click());
-    expect(handoff).toHaveBeenCalledTimes(2);
-    expect(handoff.mock.calls[1][0]).toMatchObject({
+    expect(handoff).toHaveBeenCalledTimes(1);
+    const sdkPayload = handoff.mock.calls[0][0] as { prompt: string; hiddenInstructions: string };
+    expect(sdkPayload).toMatchObject({
       prompt: 'Integrate CrazyGames SDK v3 and prepare “CG Runner” for CrazyGames',
-      hiddenInstructions: expect.stringContaining('openmotion_read_workflow(workflow="game", section="crazygames")'),
+      hiddenInstructions: expect.stringContaining('opendesign_catalog(kind="workflows", action="get", id="game/crazygames")'),
     });
+    expect(sdkPayload.hiddenInstructions).not.toContain('publish-portal.mjs');
+    expect(sdkPayload.hiddenInstructions).not.toMatch(/\bopenmotion_[a-z_]+/);
 
     integrated = true;
     await act(async () => {
