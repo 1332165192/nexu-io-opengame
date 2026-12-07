@@ -413,14 +413,14 @@ describe('gamePublishStore', () => {
     const session = gamePublishSessionFor(input.artifactId)!;
     const result = session.package!.result!;
     expect(session).toMatchObject({ stepIndex: 1, picked: network.name, package: { state: 'ready', target: 'playable' } });
-    const zipped = ['google', 'tiktok'].includes(network.id);
+    const zipped = ['google', 'tiktok', 'douyin_playable', 'tencent_playable'].includes(network.id);
     expect(result.fileName).toBe(`coin-jar-${network.id}.${zipped ? 'zip' : 'html'}`);
     const content = await readBlobText(result.blob, zipped);
     expect(content).toContain(network.ctaCode);
     expect(content).toContain('"ios":"https://apps.apple.com/app/id1"');
     expect(content).toContain('"android":"https://play.google.com/store/apps/details?id=test"');
     if (network.id === 'google') expect(content).toContain('name="ad.orientation" content="landscape"');
-    if (network.id === 'tiktok') expect(content).toContain('"playable_orientation":2');
+    if (network.id === 'tiktok' || network.id === 'douyin_playable') expect(content).toContain('"playable_orientation":2');
     expect(publish).not.toHaveBeenCalled();
     gamePublishActions.completeStep(input.artifactId);
     expect(gamePublishSessionFor(input.artifactId)?.view).toBe('result');
@@ -635,6 +635,12 @@ describe('gamePublishStore', () => {
     expect(payload.hiddenInstructions).toContain(`/motion-api/games/${input.gameId}/export`);
     expect(payload.hiddenInstructions).toContain(`Studio play URL at ${location.origin}/motion-api/games/${input.gameId}/play/`);
     expect(payload.hiddenInstructions).toContain('install the official @taptap/cli automatically');
+    expect(payload.hiddenInstructions).toContain('auth status --offline --json');
+    expect(payload.hiddenInstructions).toContain('FINISH ALL LOCAL PREP FIRST');
+    expect(payload.hiddenInstructions).toContain('Single-Checkpoint Zero-Interruption Rule');
+    expect(payload.hiddenInstructions).toContain('one single consolidated checkpoint message');
+    expect(payload.hiddenInstructions).toContain('detached: true');
+    expect(payload.hiddenInstructions).toContain('HTTP GET only');
     expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 1 (portrait)');
     expect(payload.hiddenInstructions).toContain('never submit for review');
     // Portrait game: the Agent shoots native 720 × 1280 portrait screenshots itself with one playtest.
@@ -647,6 +653,14 @@ describe('gamePublishStore', () => {
     expect(payload.hiddenInstructions).toContain('needs OpenDesign Plus');
 
     expect(payload.hiddenInstructions).toContain('answers 413');
+    // Asset import contract: absolute local sourcePath + distinct stable per-file requestId.
+    expect(payload.hiddenInstructions).toContain('real absolute local file paths');
+    expect(payload.hiddenInstructions).toContain('opendesign_asset_write(action="import", sourcePath=');
+    expect(payload.hiddenInstructions).toContain('requestId=');
+    expect(payload.hiddenInstructions).toContain(`taptap-${input.gameId}-screenshot-1`);
+    expect(payload.hiddenInstructions).toContain(`taptap-${input.gameId}-promo`);
+    expect(payload.hiddenInstructions).not.toContain('prefer a text-free gameplay frame');
+    expect(payload.hiddenInstructions).toContain('never use a raw gameplay screenshot or screenshot collage as the 16:9 key art');
 
     // Choosing TapTap and confirming again hands off again, so a send that failed can be retried from the card.
     gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
@@ -1226,5 +1240,138 @@ describe('gamePublishStore', () => {
       copied: false,
       account_state: 'signed_in',
     });
+  });
+
+  it('routes Xiaohongshu Agent help to the Kernel v2 xiaohongshu workflow without browser-script or legacy tool references', () => {
+    resetGamePublishStore();
+    handoff.mockClear();
+    gamePublishActions.open({
+      artifactId: 'game:xhs-help',
+      chatId: 'chat-xhs',
+      gameId: 'xhs-help',
+      gameTitle: '星际冲刺',
+      orientation: 'portrait',
+    });
+    gamePublishActions.choose('game:xhs-help', 'xiaohongshu');
+    gamePublishActions.askAgentForHelp('game:xhs-help');
+
+    expect(handoff).toHaveBeenCalledTimes(1);
+    const payload = handoff.mock.calls[0]![0] as { hiddenInstructions: string; mode: string; existingChatId?: string };
+    expect(payload.mode).toBe('game');
+    expect(payload.existingChatId).toBe('chat-xhs');
+    expect(payload.hiddenInstructions).toContain('opendesign://workflow/game/xiaohongshu');
+    expect(payload.hiddenInstructions).toContain('opendesign_catalog(kind="workflows", action="get", id="game/xiaohongshu")');
+    expect(payload.hiddenInstructions).toContain('/export?bundle=es2017');
+    expect(payload.hiddenInstructions).toContain('不需要权限');
+    expect(payload.hiddenInstructions).not.toContain('publish-portal.mjs');
+    expect(payload.hiddenInstructions).not.toMatch(/\bopenmotion_[a-z_]+/);
+  });
+
+  it('builds CrazyGames Basic Launch quietly on choose() and routes on-demand SDK v3 and help actions via Kernel v2', async () => {
+    gamePublishActions.open({ ...input, orientation: 'landscape' });
+    gamePublishActions.setLinkToo(input.artifactId, false);
+    gamePublishActions.choose(input.artifactId, 'crazygames', { signedIn: false });
+    expect(handoff).not.toHaveBeenCalled();
+    await settle();
+
+    const session = gamePublishSessionFor(input.artifactId)!;
+    expect(session).toMatchObject({
+      platformId: 'crazygames',
+      view: 'step',
+      stepIndex: 0,
+      package: { state: 'ready', target: 'crazygames', result: { fileName: 'coin-jar-crazygames.zip' } },
+    });
+    expect(validProperties(studioEvents, 'ui_click', {
+      page_name: 'creative_studio',
+      area: 'game_publish',
+      element: 'choose_platform',
+      studio_id: 'game',
+      publish_platform: 'crazygames',
+    })).toBe(true);
+
+    gamePublishActions.startCrazyGamesAgent(input.artifactId, { focus: 'sdk' });
+    expect(handoff).toHaveBeenCalledTimes(1);
+    const sdkPayload = handoff.mock.calls[0]![0] as {
+      prompt: string;
+      hiddenInstructions: string;
+      existingChatId?: string;
+      newChat: boolean;
+      autoSend: boolean;
+      mode: string;
+    };
+    expect(sdkPayload).toMatchObject({
+      existingChatId: input.chatId,
+      newChat: false,
+      autoSend: true,
+      mode: 'game',
+      prompt: 'Integrate CrazyGames SDK v3 and prepare “Coin Jar” for CrazyGames',
+    });
+    expect(sdkPayload.hiddenInstructions).toContain('opendesign://workflow/game/crazygames');
+    expect(sdkPayload.hiddenInstructions).toContain('opendesign_catalog(kind="workflows", action="get", id="game/crazygames")');
+    expect(sdkPayload.hiddenInstructions).toContain('coin-jar-crazygames.zip');
+    expect(sdkPayload.hiddenInstructions).toContain('Ads are not allowed in basic launch');
+    expect(sdkPayload.hiddenInstructions).toContain('1920 × 1080');
+    expect(sdkPayload.hiddenInstructions).toContain('800 × 1200');
+    expect(sdkPayload.hiddenInstructions).toContain('800 × 800');
+    expect(sdkPayload.hiddenInstructions).toContain('Game engine = HTML5');
+    expect(sdkPayload.hiddenInstructions).not.toContain('publish-portal.mjs');
+    expect(sdkPayload.hiddenInstructions).not.toMatch(/\bopenmotion_[a-z_]+/);
+
+    gamePublishActions.completeStep(input.artifactId);
+    expect(gamePublishSessionFor(input.artifactId)?.stepIndex).toBe(1);
+    gamePublishActions.askAgentForHelp(input.artifactId);
+    expect(handoff).toHaveBeenCalledTimes(2);
+    const helpPayload = handoff.mock.calls[1]![0] as { hiddenInstructions: string };
+    expect(helpPayload.hiddenInstructions).toContain('opendesign://workflow/game/crazygames');
+    expect(helpPayload.hiddenInstructions).not.toContain('publish-portal.mjs');
+
+    // From a standalone preview (no chatId), requesting CrazyGames Agent help creates a conversation carrying the game artifact.
+    handoff.mockClear();
+    const standaloneArtifact = { id: 'game:cg-solo', kind: 'game-project' as const, title: 'Coin Jar', projectId: input.gameId };
+    gamePublishActions.open({ ...input, artifactId: 'game:cg-solo', chatId: null, artifact: standaloneArtifact });
+    gamePublishActions.choose('game:cg-solo', 'crazygames', { signedIn: false });
+    expect(handoff).not.toHaveBeenCalled();
+    gamePublishActions.startCrazyGamesAgent('game:cg-solo');
+    expect(handoff).toHaveBeenCalledTimes(1);
+    expect(handoff.mock.calls[0]![0]).toMatchObject({
+      newChat: true,
+      autoSend: true,
+      title: input.gameTitle,
+      initialArtifact: expect.objectContaining({ id: 'game:cg-solo', kind: 'game-project', projectId: input.gameId }),
+    });
+    expect((handoff.mock.calls[0]![0] as { existingChatId?: string }).existingChatId).toBeUndefined();
+    await settle();
+  });
+
+  it('passes Kernel v2 crazygames workflow to silent auto-adapt when CrazyGames buildPackage hits blocking checks', async () => {
+    let fixed = false;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/play/index.html')) {
+        return new Response(
+          fixed
+            ? '<!DOCTYPE html><html><head><title>Coin Jar</title></head><body><img src="./assets/logo.png"></body></html>'
+            : '<!DOCTYPE html><html><head><title>Coin Jar</title></head><body><img src="/assets/logo.png"></body></html>',
+          { headers: { 'content-type': 'text/html' } },
+        );
+      }
+      if (url.endsWith('/play/assets/logo.png')) return new Response(new Uint8Array([1, 2, 3]));
+      return new Response('missing', { status: 404 });
+    }));
+    startBgTask.mockImplementationOnce(async () => {
+      fixed = true;
+      return { ok: true, chat: { id: 'temp-cg-bg-1', state: 'idle' } };
+    });
+
+    gamePublishActions.open(input);
+    gamePublishActions.setLinkToo(input.artifactId, false);
+    gamePublishActions.choose(input.artifactId, 'crazygames', { signedIn: false });
+    await settle();
+
+    expect(startBgTask).toHaveBeenCalledTimes(1);
+    expect(startBgTask).toHaveBeenCalledWith(expect.objectContaining({
+      mode: 'game',
+      hiddenInstructions: expect.stringContaining('opendesign_catalog(kind="workflows", action="get", id="game/crazygames")'),
+    }));
+    expect(gamePublishSessionFor(input.artifactId)?.package?.result?.checks.some(c => c.tone === 'fail')).toBe(false);
   });
 });

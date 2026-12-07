@@ -43,6 +43,8 @@ export const PORTAL_URLS = Object.freeze({
   'mintegral-preview': 'https://www.playturbo.com/review',
   moloco: 'https://portal.moloco.cloud/',
   liftoff: 'https://accelerate.liftoff.io/',
+  douyin_playable: 'https://ad.oceanengine.com/',
+  tencent_playable: 'https://e.qq.com/',
 });
 
 /** Platform-specific sign-in / registration / preview hints surfaced whenever needsLogin is true. */

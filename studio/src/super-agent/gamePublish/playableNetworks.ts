@@ -8,12 +8,25 @@
 
 import type { platformIcons } from '../../../../packages/design-system/platform-icons.js';
 
-export type PlayableNetworkId = 'mraid' | 'applovin' | 'google' | 'unity' | 'meta' | 'tiktok' | 'mintegral' | 'moloco' | 'liftoff';
+export type PlayableNetworkId =
+  | 'mraid'
+  | 'applovin'
+  | 'google'
+  | 'unity'
+  | 'meta'
+  | 'tiktok'
+  | 'mintegral'
+  | 'moloco'
+  | 'liftoff'
+  | 'douyin_playable'
+  | 'tencent_playable';
 
 export interface PlayableNetwork {
   id: PlayableNetworkId;
   /** Display name (brand names stay untranslated). */
   name: string;
+  /** Optional region marker ('cn' for China ad networks, default 'global'). */
+  region?: 'global' | 'cn';
   /** Package form, English source key. */
   format: string;
   limitMb: number;
@@ -46,9 +59,39 @@ export const PLAYABLE_NETWORKS: readonly PlayableNetwork[] = [
   { id: 'mintegral', name: 'Mintegral', format: 'Single HTML', limitMb: 5, cta: 'window.install()', ctaCode: 'window.install()', mraid: 'No mraid.js; call gameReady / gameEnd / gameRetry', extra: '1200×627 image and 512 px icon', console: { label: 'Mintegral advertiser console', href: 'https://adv.mintegral.com/' }, badge: 'MI' },
   { id: 'moloco', name: 'Moloco', format: 'Single HTML, assets as data URIs', limitMb: 5, cta: 'FbPlayableAd.onCTAClick()', ctaCode: 'FbPlayableAd.onCTAClick()', mraid: 'mraid.js and XMLHttpRequest must not appear', console: { label: 'Moloco Ads console', href: 'https://www.moloco.com/' }, badge: 'MO' },
   { id: 'liftoff', name: 'Liftoff', format: 'Single HTML', limitMb: 5, cta: 'mraid.open(url)', ctaCode: 'mraid.open(url)', mraid: 'Wait for mraid ready and visible', console: { label: 'Liftoff dashboard', href: 'https://liftoff.io/' }, badge: 'LO' },
+  {
+    id: 'douyin_playable',
+    name: 'Douyin / OceanEngine',
+    region: 'cn',
+    format: 'Zip with config.json',
+    limitMb: 3,
+    cta: 'window.playableSDK.openAppStore()',
+    ctaCode: 'if(window.playableSDK&&window.playableSDK.openAppStore){window.playableSDK.openAppStore();}else if(typeof window.openAppStore==="function"){window.openAppStore();}',
+    mraid: 'mraid.js must not appear; include config.json',
+    extra: 'Verify in OceanEngine Playable Preview',
+    console: { label: 'OceanEngine Ads console', href: 'https://ad.oceanengine.com/' },
+    short: 'Douyin Ads',
+    icon: 'douyin',
+    badge: 'DY',
+  },
+  {
+    id: 'tencent_playable',
+    name: 'Tencent Ads / YLH',
+    region: 'cn',
+    format: 'Zip (pure-ASCII paths)',
+    limitMb: 3,
+    cta: 'window.TencentGDT.NATIVE.doClick()',
+    ctaCode: 'if(window.TencentGDT&&window.TencentGDT.NATIVE&&window.TencentGDT.NATIVE.doClick){window.TencentGDT.NATIVE.doClick();}else if(typeof window.openAppStore==="function"){window.openAppStore();}',
+    mraid: 'mraid.js and cross-origin tags must not appear',
+    extra: 'Verify in Tencent Ads Playable Studio',
+    console: { label: 'Tencent Ads console', href: 'https://e.qq.com/' },
+    short: 'Tencent Ads',
+    badge: 'TX',
+  },
 ];
 
 
 export function playableNetwork(nameOrId: string | undefined): PlayableNetwork | undefined {
-  return PLAYABLE_NETWORKS.find(network => network.name === nameOrId || network.id === nameOrId);
+  if (!nameOrId) return undefined;
+  return PLAYABLE_NETWORKS.find(network => network.name === nameOrId || network.id === nameOrId || network.short === nameOrId);
 }

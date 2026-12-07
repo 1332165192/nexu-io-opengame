@@ -16,7 +16,7 @@ import { GAME_PUBLISH_DEV_TOOLS, type GamePublishDevToolId } from './devTools';
 import { PLAYABLE_NETWORKS, playableNetwork, type PlayableNetwork, type PlayableNetworkId } from './playableNetworks';
 import type { platformIcons } from '../../../../packages/design-system/platform-icons.js';
 
-export type GamePublishPlatformId = 'wechat' | 'douyin-minigame' | 'qq' | 'taptap' | 'xiaohongshu' | 'douyin' | 'playgama' | 'itch' | 'telegram' | 'openpaas' | 'playable-ad';
+export type GamePublishPlatformId = 'wechat' | 'douyin-minigame' | 'qq' | 'taptap' | 'xiaohongshu' | 'douyin' | 'playgama' | 'crazygames' | 'itch' | 'telegram' | 'openpaas' | 'playable-ad';
 
 export interface GamePublishField {
   label: string;
@@ -62,12 +62,15 @@ export interface GamePublishPlatform {
 }
 
 /** Game platforms shown in the platform tiles, in order. Playable ads are shown as one tile per network (PLAYABLE_NETWORKS). */
-export const ENABLED_PUBLISH_PLATFORMS: readonly GamePublishPlatformId[] = ['wechat', 'douyin-minigame', 'qq', 'taptap', 'xiaohongshu', 'douyin', 'playgama', 'itch', 'telegram', 'openpaas'];
+export const ENABLED_PUBLISH_PLATFORMS: readonly GamePublishPlatformId[] = ['wechat', 'douyin-minigame', 'qq', 'taptap', 'xiaohongshu', 'douyin', 'playgama', 'crazygames', 'itch', 'telegram', 'openpaas'];
 
 const WECHAT_CONSOLE = { label: 'Open WeChat console', href: 'https://mp.weixin.qq.com/' };
 const DOUYIN_CONSOLE = { label: 'Open Douyin developer console', href: 'https://developer.open-douyin.com/console' };
 const QQ_CONSOLE = { label: 'Open QQ console', href: 'https://q.qq.com/' };
 const PLAYGAMA_CONSOLE = { label: 'Open Playgama console', href: 'https://developer.playgama.com/' };
+const CRAZYGAMES_PORTAL = { label: 'Open CrazyGames Developer Portal', href: 'https://developer.crazygames.com/' };
+const CRAZYGAMES_PREVIEW = { label: 'Open CrazyGames QA Tool', href: 'https://www.crazygames.com/preview' };
+const CRAZYGAMES_DOCS = { label: 'CrazyGames technical & SDK v3 docs', href: 'https://docs.crazygames.com/' };
 const PLAYGAMA_DOCS = { label: 'Playgama Bridge SDK docs', href: 'https://wiki.playgama.com/playgama/bridge-sdk/getting-started' };
 const OPENPAAS_CONSOLE = { label: 'Open OpenPaaS console', href: 'https://openpaas.sud.tech/' };
 const OPENPAAS_DOCS = { label: 'OpenPaaS MiniGame docs', href: 'https://developer.sud.tech/openpaas/minigame/' };
@@ -363,6 +366,51 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
     resultDetail: 'Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically',
     resultAction: 'Open Playgama console',
     resultHref: PLAYGAMA_CONSOLE.href,
+  },
+  {
+    id: 'crazygames',
+    group: 'Global',
+    name: 'CrazyGames',
+    effort: 'Download & unzip · test in QA Tool · Basic or SDK v3',
+    badge: 'CG',
+    steps: [
+      {
+        kind: 'package',
+        packageTarget: 'crazygames',
+        short: 'Download',
+        title: 'Download and unzip the CrazyGames package',
+        why: 'Download the zip and unzip it so index.html sits at the root of the folder (up to 50 MB for Basic Launch; CrazyGames allows up to 250 MB with SDK v3, while Studio exports up to 64 MB).',
+        todo: ['Download the zip and unzip it into a folder with index.html at the root'],
+        cta: 'Downloaded',
+      },
+      {
+        short: 'QA & Upload',
+        title: 'Test in QA Tool and upload in Developer Portal',
+        why: 'Only your CrazyGames developer account can upload builds and verify ad/audio hooks in the QA Tool.',
+        todo: [
+          'Open the CrazyGames QA Tool (crazygames.com/preview) and drag in the zip to verify loading, relative paths, and SDK v3 hooks (if integrated)',
+          'Sign in at developer.crazygames.com/submit, create a game, and upload the unzipped folder (with index.html at the root — /submit rejects .zip files)',
+          'Fill in English title, description, controls, tags, cover artwork, and gameplay video/screenshots',
+        ],
+        links: [CRAZYGAMES_PORTAL, CRAZYGAMES_PREVIEW, CRAZYGAMES_DOCS],
+        cta: 'I uploaded it',
+      },
+      {
+        short: 'Review',
+        title: 'Submit for Basic or Full Launch',
+        why: 'CrazyGames only lets you submit your build for review in the Developer Portal.',
+        todo: [
+          'Choose Basic Launch (no-SDK 7–21 day test) or Full Launch (with SDK v3 ads and mute/pause handling)',
+          'Submit the build for CrazyGames QA review',
+        ],
+        links: [CRAZYGAMES_PORTAL],
+        cta: 'I submitted it',
+      },
+    ],
+    resultTitle: 'You submitted it to CrazyGames',
+    resultDetail: 'Review status and Basic/Full Launch metrics show in the CrazyGames Developer Portal',
+    resultAction: 'Open CrazyGames Developer Portal',
+    resultHref: CRAZYGAMES_PORTAL.href,
   },
   {
     id: 'itch',

@@ -20,6 +20,8 @@ import {
   hasPlaygamaAdHooks,
   injectPlaygamaBridgeHtml,
   isValidJsonObject,
+  resolvePlaygamaInterstitialDelay,
+  stripPlaygamaExternalSocialMeta,
   PLAYGAMA_ADAPTER_SCRIPT_FILE,
   PLAYGAMA_BRIDGE_CONFIG_FILE,
   PLAYGAMA_MAX_ARCHIVE_MB,
@@ -243,6 +245,7 @@ export interface ExportCheck {
 
 export interface ChannelExportOptions {
   slug: string;
+  gameId?: string;
   format: GameChannelExportFormat;
   network?: string;
   orientation?: 'portrait' | 'landscape';
@@ -407,33 +410,138 @@ async function loadEsbuild(): Promise<EsbuildModule | null> {
   return cachedEsbuild;
 }
 
+type PlayableImportMap = {
+  imports?: Record<string, string>;
+  scopes?: Record<string, Record<string, string>>;
+};
+
+const PLAYABLE_IMPORTMAP_BASE = 'https://om.local/';
+
+function extractPlayableImportMaps(html: string): PlayableImportMap[] {
+  const maps: PlayableImportMap[] = [];
+  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    const type = (readAttr(match[1] ?? '', 'type') ?? '').trim().toLowerCase();
+    if (type !== 'importmap') continue;
+    try {
+      const parsed = JSON.parse(match[2] ?? '{}') as PlayableImportMap;
+      if (parsed && typeof parsed === 'object') maps.push(parsed);
+    } catch { /* ignore invalid importmap JSON */ }
+  }
+  return maps;
+}
+
+function lookupPlayableImportMap(
+  table: Record<string, string> | undefined,
+  specifiers: string[],
+): string | null {
+  if (!table) return null;
+  let prefix: [number, string] | null = null;
+  for (const [rawKey, target] of Object.entries(table)) {
+    if (typeof target !== 'string') continue;
+    const key = /^(?:\.{1,2}\/|\/)/.test(rawKey) ? new URL(rawKey, PLAYABLE_IMPORTMAP_BASE).href : rawKey;
+    for (const specifier of specifiers) {
+      if (specifier === key) return target;
+      if (key.endsWith('/') && specifier.startsWith(key) && (!prefix || key.length > prefix[0])) {
+        prefix = [key.length, target + specifier.slice(key.length)];
+      }
+    }
+  }
+  return prefix?.[1] ?? null;
+}
+
+function resolvePlayableImportMap(
+  specifier: string,
+  importerRel: string,
+  maps: readonly PlayableImportMap[],
+): string | null {
+  if (!maps.length) return null;
+  const importerUrl = new URL(importerRel, PLAYABLE_IMPORTMAP_BASE).href;
+  const specifiers = /^(?:\.{1,2}\/|\/)/.test(specifier)
+    ? [specifier, new URL(specifier, importerUrl).href]
+    : [specifier];
+  for (const map of maps) {
+    const scopes = Object.entries(map.scopes ?? {})
+      .map(([scope, table]) => [new URL(scope, PLAYABLE_IMPORTMAP_BASE).href, table] as const)
+      .sort((a, b) => b[0].length - a[0].length);
+    for (const [scopeUrl, table] of scopes) {
+      if (importerUrl.startsWith(scopeUrl)) {
+        const hit = lookupPlayableImportMap(table, specifiers);
+        if (hit !== null) return hit;
+      }
+    }
+    const topHit = lookupPlayableImportMap(map.imports, specifiers);
+    if (topHit !== null) return topHit;
+  }
+  return null;
+}
+
+function decodePlayableDataModule(uri: string): { contents: string; loader: 'js' | 'json' } | null {
+  const match = /^data:([^,;]+)?(?:;(base64))?,([\s\S]*)$/i.exec(uri);
+  if (!match) return null;
+  const mime = (match[1] ?? 'text/javascript').toLowerCase();
+  const rawPayload = match[3].split('#')[0];
+  const contents = match[2] ? Buffer.from(rawPayload, 'base64').toString('utf8') : decodeURIComponent(rawPayload);
+  return { contents, loader: mime.includes('json') ? 'json' : 'js' };
+}
+
+function looksLikeEsModule(source: string): boolean {
+  return /(?:^|[\n;{}])\s*(?:import(?:\s|['"{*])|export(?:\s|[{*]))/m.test(source);
+}
+
 async function bundleScriptToClassicIife(
   entryRel: string,
   inlineCode: string | null,
   fileMap: Map<string, Buffer>,
   esbuild: EsbuildModule | null,
-): Promise<string> {
+  importMaps: readonly PlayableImportMap[] = [],
+): Promise<{ code: string; converted: boolean }> {
   const source = inlineCode ?? fileMap.get(entryRel)?.toString('utf8') ?? '';
   if (!esbuild) {
-    return source
-      .replace(/^\s*import\s+[^;\n]+;?\s*$/gm, '')
-      .replace(/\bexport\s+(?=(?:const|let|var|function|class|async)\b)/g, '');
+    return {
+      code: source
+        .replace(/^\s*import\s+[^;\n]+;?\s*$/gm, '')
+        .replace(/\bexport\s+(?=(?:const|let|var|function|class|async)\b)/g, ''),
+      converted: false,
+    };
   }
   const virtualEntry = inlineCode !== null ? '__om_inline_entry__.js' : entryRel;
+  const dataModules = new Map<string, { contents: string; loader: 'js' | 'json' }>();
+  let unresolvedExternal = false;
   const vfsPlugin = {
     name: 'om-playable-vfs',
     setup(build: import('esbuild').PluginBuild) {
       build.onResolve({ filter: /.*/ }, args => {
         if (args.kind === 'entry-point') return { path: virtualEntry, namespace: 'om-playable' };
-        if (/^(?:https?:|data:|blob:|mailto:)/i.test(args.path)) return { path: args.path, external: true };
-        const baseDir = args.resolveDir.replace(/^\/+/, '');
-        const clean = args.path.startsWith('/')
-          ? path.posix.normalize(args.path.replace(/^\/+/, ''))
-          : path.posix.normalize(baseDir && baseDir !== '.' ? `${baseDir}/${args.path}` : args.path);
+        const importerRel = args.importer && args.importer !== '__om_inline_entry__.js'
+          ? args.importer.replace(/^\/+/, '')
+          : 'index.html';
+        const mapped = resolvePlayableImportMap(args.path, importerRel, importMaps);
+        const target = mapped ?? args.path;
+        if (/^data:/i.test(target)) {
+          const decoded = decodePlayableDataModule(target);
+          if (decoded) {
+            const key = `__om_data_${dataModules.size}.js`;
+            dataModules.set(key, decoded);
+            return { path: key, namespace: 'om-playable-data' };
+          }
+        }
+        if (/^(?:https?:|data:|blob:|mailto:)/i.test(target)) {
+          unresolvedExternal = true;
+          return { path: target, external: true };
+        }
+        const baseDir = mapped !== null ? '' : args.resolveDir.replace(/^\/+/, '');
+        const clean = target.startsWith('/')
+          ? path.posix.normalize(target.replace(/^\/+/, ''))
+          : path.posix.normalize(baseDir && baseDir !== '.' ? `${baseDir}/${target}` : target);
         for (const candidate of [clean, `${clean}.js`, `${clean}.mjs`, `${clean}/index.js`]) {
           if (fileMap.has(candidate)) return { path: candidate, namespace: 'om-playable' };
         }
-        return { path: args.path, external: true };
+        unresolvedExternal = true;
+        return { path: target, external: true };
+      });
+      build.onLoad({ filter: /.*/, namespace: 'om-playable-data' }, args => {
+        const mod = dataModules.get(args.path);
+        return mod ? { contents: mod.contents, loader: mod.loader, resolveDir: '/' } : null;
       });
       build.onLoad({ filter: /.*/, namespace: 'om-playable' }, args => {
         if (args.path === '__om_inline_entry__.js' && inlineCode !== null) {
@@ -455,14 +563,36 @@ async function bundleScriptToClassicIife(
     entryPoints: [virtualEntry],
     absWorkingDir: '/',
     bundle: true,
-    minify: true,
+    minifyWhitespace: true,
+    minifySyntax: true,
+    minifyIdentifiers: false,
     format: 'iife',
     target: ['es2020'],
     write: false,
     logLevel: 'silent',
     plugins: [vfsPlugin],
   });
-  return res.outputFiles?.[0]?.text ?? source;
+  return { code: res.outputFiles?.[0]?.text ?? source, converted: !unresolvedExternal };
+}
+
+async function transformClassicScriptPreservingGlobals(
+  source: string,
+  esbuild: EsbuildModule | null,
+): Promise<string> {
+  if (!esbuild || !source.trim()) return source;
+  try {
+    const res = await esbuild.transform(source, {
+      loader: 'js',
+      target: ['es2020'],
+      minifyWhitespace: true,
+      minifySyntax: true,
+      minifyIdentifiers: false,
+      logLevel: 'silent',
+    });
+    return res.code || source;
+  } catch {
+    return source;
+  }
 }
 
 function inlineBinaryReferences(
@@ -490,10 +620,15 @@ function inlineBinaryReferences(
 
 function stripWindowOpen(source: string): { code: string; rewrites: number } {
   let rewrites = 0;
-  const code = source.replace(/\bwindow\.open\s*\(/g, () => {
-    rewrites += 1;
-    return 'window.__omCta(';
-  });
+  const code = source
+    .replace(/\bfunction\s+openStore\s*\(/g, () => {
+      rewrites += 1;
+      return 'function __omGameOpenStore(';
+    })
+    .replace(/\bwindow\.open\s*\(/g, () => {
+      rewrites += 1;
+      return 'window.__omCta(';
+    });
   return { code, rewrites };
 }
 
@@ -583,9 +718,12 @@ async function compilePlayableHtml(
     html = html.slice(0, start) + `<style>${css}</style>` + html.slice(start + match[0].length);
   }
 
-  // 2. Bundle all script tags into classic IIFE scripts (zero type="module")
+  // 2. Bundle module scripts into classic IIFE scripts and inline classic <script src> preserving global scope
+  const importMaps = extractPlayableImportMaps(html);
   const scriptMatches = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
   let rewrittenOpenCalls = 0;
+  let convertedModuleCount = 0;
+  let allModulesConverted = true;
   for (const match of scriptMatches.reverse()) {
     const attrs = match[1] ?? '';
     const body = match[2] ?? '';
@@ -596,9 +734,20 @@ async function compilePlayableHtml(
     if (src) {
       const local = resolveLocalPath('index.html', src);
       if (!local || !fileMap.has(local)) continue;
-      bundled = await bundleScriptToClassicIife(local, null, fileMap, esbuild);
+      const rawSrc = fileMap.get(local)!.toString('utf8');
+      if (type === 'module' || looksLikeEsModule(rawSrc)) {
+        const res = await bundleScriptToClassicIife(local, null, fileMap, esbuild, importMaps);
+        bundled = res.code;
+        if (res.converted) convertedModuleCount += 1;
+        else allModulesConverted = false;
+      } else {
+        bundled = await transformClassicScriptPreservingGlobals(rawSrc, esbuild);
+      }
     } else if (type === 'module') {
-      bundled = await bundleScriptToClassicIife('index.html', body, fileMap, esbuild);
+      const res = await bundleScriptToClassicIife('index.html', body, fileMap, esbuild, importMaps);
+      bundled = res.code;
+      if (res.converted) convertedModuleCount += 1;
+      else allModulesConverted = false;
     } else {
       bundled = body;
     }
@@ -608,15 +757,42 @@ async function compilePlayableHtml(
     const safeScript = stripped.code.replace(/<\/script/gi, '<\\/script');
     const start = match.index ?? 0;
     const headCloseIdx = html.search(/<\/head\s*>/i);
-    const shouldDeferInHead = headCloseIdx !== -1 && start < headCloseIdx && (type === 'module' || /\bdefer\b/i.test(attrs));
+    const shouldDeferInHead = headCloseIdx !== -1 && start < headCloseIdx && (type === 'module' || /\b(?:defer|async)\b/i.test(attrs));
     const finalScript = shouldDeferInHead
       ? `if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",function(){${safeScript}},{once:true});}else{${safeScript}}`
       : safeScript;
     html = html.slice(0, start) + `<script>${finalScript}</script>` + html.slice(start + match[0].length);
   }
 
+  // Strip importmap tags once all ES module entries have been collapsed cleanly into classic scripts.
+  if (convertedModuleCount > 0 && allModulesConverted) {
+    html = html.replace(/<script\b[^>]*\btype\s*=\s*["']importmap["'][^>]*>[\s\S]*?<\/script\s*>/gi, '');
+  }
+
   // 3. Inline remaining binary refs inside HTML attributes (img src, link icon, etc.)
   html = inlineBinaryReferences(html, fileMap, { inlineAssets, referencedOut: referencedAssets, asciiMap });
+
+  // 3b. When inlining assets, expose any remaining non-code binary assets via window.__OM_ASSETS__
+  //     so dynamically constructed paths (e.g. `./assets/${i}.webp`) load with zero 404s.
+  let assetShimScript = '';
+  if (inlineAssets) {
+    const dynamicAssets: Record<string, string> = {};
+    for (const [relPath, buf] of fileMap.entries()) {
+      if (/\.(?:html?|css|m?js|cjs)$/i.test(relPath)) continue;
+      if (/^assets\/cover\.(?:png|webp|jpe?g)$/i.test(relPath) && !referencedAssets.has(relPath)) continue;
+      if (!referencedAssets.has(relPath)) {
+        dynamicAssets[relPath] = `data:${mimeFor(relPath)};base64,${buf.toString('base64')}`;
+        referencedAssets.add(relPath);
+      }
+    }
+    if (Object.keys(dynamicAssets).length > 0) {
+      const ser = JSON.stringify(dynamicAssets).replace(/</g, '\\u003c');
+      const patchXhr = !spec.forbidsXhr
+        ? 'var X=typeof XMLHttpRequest==="function"?XMLHttpRequest:null;if(X&&X.prototype&&X.prototype.open){var OX=X.prototype.open;X.prototype.open=function(m,u){var a=Array.prototype.slice.call(arguments),r=K(u);if(r)a[1]=r;return OX.apply(this,a);};}'
+        : '';
+      assetShimScript = `<script>(function(){var M=window.__OM_ASSETS__=${ser};function K(u){var r=typeof u==="string"?u:(u&&u.href||u&&u.url||"");if(!r||/^(?:data:|blob:|https?:|\\/\\/)/i.test(r))return null;var k=r.split(/[?#]/)[0].replace(/^\\.\\//,"").replace(/^\\/+/,"");return Object.prototype.hasOwnProperty.call(M,k)?M[k]:null;}function W(P){if(!P||!P.prototype)return;var d=Object.getOwnPropertyDescriptor(P.prototype,"src"),sa=P.prototype.setAttribute;if(d&&d.set){Object.defineProperty(P.prototype,"src",{configurable:true,enumerable:true,get:d.get,set:function(v){var r=K(v);return d.set.call(this,r||v);}});}if(sa){P.prototype.setAttribute=function(n,v){if(String(n).toLowerCase()==="src"){var r=K(v);if(r)return sa.call(this,n,r);}return sa.call(this,n,v);};}}W(typeof HTMLImageElement!=="undefined"&&HTMLImageElement);W(typeof HTMLMediaElement!=="undefined"&&HTMLMediaElement);W(typeof HTMLSourceElement!=="undefined"&&HTMLSourceElement);if(typeof Audio==="function"){var OA=Audio;window.Audio=function Audio(u){var r=u!==undefined?K(u):null;return r?new OA(r):(arguments.length?new OA(u):new OA());};window.Audio.prototype=OA.prototype;}if(typeof window.fetch==="function"){var OF=window.fetch.bind(window);window.fetch=function(i,o){var d=K(i);if(!d)return OF(i,o);var c=d.indexOf(","),m=d.slice(5,c).split(";")[0]||"application/octet-stream",b=atob(d.slice(c+1)),a=new Uint8Array(b.length);for(var j=0;j<b.length;j++)a[j]=b.charCodeAt(j);return Promise.resolve(new Response(a,{status:200,headers:{"Content-Type":m}}));};}${patchXhr}})();</script>`;
+    }
+  }
 
   // 4. Strip pre-existing mraid.js, cloud-share og:/twitter: meta tags, and modulepreload hints left by ESM bundlers
   html = html
@@ -649,6 +825,7 @@ async function compilePlayableHtml(
     headParts.push(`<script type="text/javascript" src="${GOOGLE_EXIT_API}"></script>`);
   }
   headParts.push(shim);
+  if (assetShimScript) headParts.push(assetShimScript);
 
   if (/<head\b[^>]*>/i.test(html)) {
     html = html.replace(/<head\b[^>]*>/i, m => `${m}${headParts.join('')}`);
@@ -722,7 +899,7 @@ export async function buildChannelExportPackage(
   if (options.format === 'playgama') {
     const hasIndex = fileMap.has('index.html');
     const rawHtml = fileMap.get('index.html')?.toString('utf8') ?? '';
-    const rewrittenHtml = hasIndex ? injectPlaygamaBridgeHtml(rawHtml) : '';
+    const rewrittenHtml = hasIndex ? injectPlaygamaBridgeHtml(stripPlaygamaExternalSocialMeta(rawHtml)) : '';
 
     const stageMap = new Map<string, Buffer>(fileMap);
     if (hasIndex) {
@@ -731,10 +908,25 @@ export async function buildChannelExportPackage(
     const rawConfig = stageMap.get(PLAYGAMA_BRIDGE_CONFIG_FILE)?.toString('utf8');
     const configValid = rawConfig !== undefined ? isValidJsonObject(rawConfig) : true;
     if (rawConfig === undefined) {
-      stageMap.set(PLAYGAMA_BRIDGE_CONFIG_FILE, Buffer.from(buildPlaygamaBridgeConfig(), 'utf8'));
+      const minimumDelayBetweenInterstitial = resolvePlaygamaInterstitialDelay(
+        options.placements ? { placements: options.placements } : undefined,
+      );
+      stageMap.set(
+        PLAYGAMA_BRIDGE_CONFIG_FILE,
+        Buffer.from(buildPlaygamaBridgeConfig({ minimumDelayBetweenInterstitial }), 'utf8'),
+      );
     }
     if (!stageMap.has(PLAYGAMA_ADAPTER_SCRIPT_FILE)) {
-      stageMap.set(PLAYGAMA_ADAPTER_SCRIPT_FILE, Buffer.from(buildPlaygamaOpenGameBridgeScript(), 'utf8'));
+      stageMap.set(
+        PLAYGAMA_ADAPTER_SCRIPT_FILE,
+        Buffer.from(
+          buildPlaygamaOpenGameBridgeScript({
+            gameId: options.gameId || options.slug,
+            placements: options.placements,
+          }),
+          'utf8',
+        ),
+      );
     }
 
     const zipEntries = [...stageMap.entries()]

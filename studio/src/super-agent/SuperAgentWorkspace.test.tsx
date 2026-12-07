@@ -341,6 +341,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  delete (globalThis as { __OM_IP_COUNTRY__?: unknown }).__OM_IP_COUNTRY__;
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith('motion.super-agent.read-result.')) localStorage.removeItem(key);
   }
@@ -858,6 +859,9 @@ it('shows Chinese image controls and keeps the draft when switching creation mod
   expect(composer.getAttribute('data-placeholder')).toBe('描述你想生成的海报、插画、产品视觉图或参考修图需求…');
   await act(async () => example.click());
   expect(composer.textContent).toMatch(/[\u3400-\u9fff]/u);
+  // Generic image/design template cards trigger the light sweep only, not the game Remix border glow.
+  expect(container.querySelector('.om-sa-template-sweep')).not.toBeNull();
+  expect(container.querySelector('[data-testid="composer-remix-glow"]')).toBeNull();
 
   const group = container.querySelector('.om-sa-mode-composer-group')!;
   const slot = group.querySelector<HTMLElement>('.om-sa-dock-slot')!;
@@ -2231,6 +2235,7 @@ it('binds a standalone publish session to the conversation holding the game and 
 async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', lookupDelay?: Promise<void>) {
   clearSuperAgentCache();
   resetGamePublishStore();
+  (globalThis as { __OM_IP_COUNTRY__?: unknown }).__OM_IP_COUNTRY__ = 'CN';
   const game: GameCard = {
     id: `douyin-publish-${lookup}`, title: 'Sling Castle', description: '',
     source: 'mine', status: 'ready', genre: 'casual', style: null, setting: null,
@@ -4420,8 +4425,10 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   const racingRemixBtn = container.querySelector<HTMLButtonElement>(`.om-sa-game-tile-remix[aria-label="Remix: ${racingGame.title}"]`)!;
   await act(async () => racingRemixBtn.click());
   expect(gameInput.textContent).toBe(`Make a game based on ${racingGame.title}.`);
+  expect(container.querySelectorAll('[data-testid="composer-remix-glow"]')).toHaveLength(1);
   await act(async () => racingRemixBtn.click());
   expect(container.querySelector('.om-sa-composer-chips')).toBeNull();
+  expect(container.querySelector('[data-testid="composer-remix-glow"]')).toBeNull();
   expect(gameInput.textContent).toBe('');
   await act(async () => racingRemixBtn.click());
   await typeInComposer(gameInput, 'Make the race three laps.', { clear: true });
@@ -4739,6 +4746,7 @@ it('stages a built-in template as a reference chip with an editable prompt on Re
     await act(async () => templateCover.click());
     await flush();
     await flush();
+    const prevSweep = container.querySelector('.om-sa-template-sweep');
     const viewerRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-viewer .om-gf-rail button[aria-label="Remix"]')!;
     expect(viewerRemixBtn).toBeTruthy();
     await act(async () => {
@@ -4752,6 +4760,22 @@ it('stages a built-in template as a reference chip with an editable prompt on Re
     expect(container.querySelectorAll('.om-sa-composer-chips .om-sa-game-remix-chip')).toHaveLength(1);
     expect(container.querySelector('.om-sa-composer-chips .om-sa-game-remix-chip')?.textContent).toContain('Lantern Hop');
     expect(getComposerEditor().textContent?.trim()).toBe('Make a game based on Lantern Hop.');
+    const sweeps = container.querySelectorAll('.om-sa-template-sweep');
+    expect(sweeps).toHaveLength(1);
+    expect(sweeps[0]).not.toBe(prevSweep);
+    // Flowing glowing border stays active after programmatic focus until the user hovers or activates the composer.
+    expect(container.querySelectorAll('[data-testid="composer-remix-glow"]')).toHaveLength(1);
+    const dockFrame = container.querySelector<HTMLElement>('.om-sa-dock-frame')!;
+    await act(async () => {
+      dockFrame.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    expect(container.querySelector('[data-testid="composer-remix-glow"]')).toBeNull();
+    // Clicking Remix again re-enables the border glow.
+    await act(async () => {
+      viewerRemixBtn.click();
+    });
+    await flush();
+    expect(container.querySelectorAll('[data-testid="composer-remix-glow"]')).toHaveLength(1);
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -9970,7 +9994,7 @@ it('opens the Artifact Viewer publish panel directly from the game deliverable h
     await flush();
     expect(publishPanel()).toBeTruthy();
   }, { timeout: 3000 });
-  expect(publishPanel()?.querySelector('[role="radio"][aria-label="WeChat Mini Game"]')).toBeTruthy();
+  expect(publishPanel()?.querySelector('[role="radio"][aria-label="itch.io"]')).toBeTruthy();
   expect(cardPublishBtn()?.getAttribute('aria-pressed')).toBe('true');
   expect(viewerPublishBtn()?.getAttribute('aria-pressed')).toBe('true');
 

@@ -18,6 +18,7 @@ import { assetHttp } from './gateway/asset-http.ts';
 import { gameCommunityHttp, isCommunityFeedUnavailable, loadCommunityFeed } from './gateway/game-community.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
+import type { GamePublishBundleMode } from './gateway/game-publish-bundler.ts';
 import { loadGameRemixPreload } from './gateway/game-remix-preload.ts';
 import { buildChannelExportPackage, GAME_CHANNEL_EXPORT_FORMATS, type ChannelExportOptions, type ChannelExportPackage, type GameChannelExportFormat } from './gateway/playable-exporter.ts';
 import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
@@ -51,6 +52,13 @@ import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, 
 import { injectGameRemixStateHtml, normalizePersistedRemixState } from './shared/game-remix-inject.ts';
 import { sanitizeExternalMcpOrigin, type ExternalMcpOrigin } from './shared/external-mcp-origin.ts';
 import { isGameCatalogListId, normalizePlaytestActions, normalizePlaytestScripts, PLAYTEST_VALID_ACTION_EXAMPLE } from './shared/game-tools.ts';
+import {
+  formatPlaytestBurstFilename,
+  formatPlaytestBurstLabel,
+  formatPlaytestContactSheetFilename,
+  formatPlaytestEndFilename,
+  formatPlaytestLabeledFilename,
+} from './shared/playtest-screenshots.ts';
 import { isGameTuningFilePath } from './shared/game-tuning.ts';
 import { GameTuningError, gameTuningStoreFor } from './gateway/game-tuning.ts';
 import { lookupCommunityShowcaseDetail } from './shared/community-games.ts';
@@ -2156,6 +2164,12 @@ export function inspectPlayableAdCompliance(
   return { diagnostics, warnings };
 }
 
+export const TERMINAL_GAME_PHASES = ['win', 'loss', 'over', 'won', 'lost'] as const;
+
+export function isTerminalGameState(state: { result?: unknown; phase?: unknown } | null | undefined): boolean {
+  return Boolean(state?.result || (typeof state?.phase === 'string' && (TERMINAL_GAME_PHASES as readonly string[]).includes(state.phase)));
+}
+
 export function gamePlaytestAssertions(input: {
   before:any;
   after:any;
@@ -2221,7 +2235,7 @@ export function gamePlaytestAssertions(input: {
   return [
     ...(input.autoJoin?[{name:'autoJoin',passed:input.autoJoin.joined&&input.autoJoin.elapsedMs!==null&&input.autoJoin.elapsedMs<=5000,expected:'joined within 5000ms without clicks or typing',actual:input.autoJoin,reason:input.autoJoin.joined?undefined:'No joined socket message or authoritative self player before inputs'}]:[]),
     {name:'playerCount',passed:count===input.clients,expected:input.clients,actual:count,reason:state?undefined:'Missing authoritative __omGame state'},
-    {name:'phase',passed:input.expectedPhase?phase===input.expectedPhase:['breather','combat','playing','explore','sandbox','win','loss','over','won','lost'].includes(phase),expected,actual:phase??null},
+    {name:'phase',passed:input.expectedPhase?phase===input.expectedPhase:['breather','combat','playing','explore','sandbox',...TERMINAL_GAME_PHASES].includes(phase),expected,actual:phase??null},
     // movementThreshold 0 marks a game with no moving player (tap puzzles, pull-the-pin). Movement is then not asserted, and the
     // record says so; authoritative state is still required, so a missing hook or selfId fails instead of passing silently.
     input.movementThreshold===0
@@ -2519,14 +2533,17 @@ export async function startGameBrowserPage(
     }
   }
   try {
-    await page.waitForFunction((tick: number | null) => {
+    await page.waitForFunction((tick: number | null, terminalPhases: readonly string[]) => {
       const hook = (window as any).__omGame;
       if (!hook) return true; // Legacy games have no authoritative startup observation.
+      const hasState = typeof hook.getState === 'function' || typeof hook.state === 'function';
+      if (!hasState && typeof hook.getStats !== 'function') return true;
       const state = typeof hook.getState === 'function' ? hook.getState() : typeof hook.state === 'function' ? hook.state() : undefined;
       const current = state?.tick ?? hook.getStats?.()?.tick;
       if (tick !== null && typeof current === 'number') return current > tick;
-      return state?.running === true || ['playing', 'running', 'explore', 'sandbox', 'win', 'loss', 'won', 'lost'].includes(state?.phase);
-    }, { timeout: effectiveTimeoutMs }, initialTick);
+      const phases = Array.isArray(terminalPhases) ? terminalPhases : ['win', 'loss', 'over', 'won', 'lost'];
+      return state?.running === true || ['playing', 'running', 'explore', 'sandbox', ...phases].includes(state?.phase);
+    }, { timeout: effectiveTimeoutMs }, initialTick, [...TERMINAL_GAME_PHASES]);
     return { autoStarted: true, autoStartTimedOut: false };
   } catch {
     if (recording) {
@@ -3204,7 +3221,7 @@ export class GameProjects {
       }
       editableKind = 'source';
     } else {
-      const copiedFiles = (await inventory(dir)).filter(file => !isPublishRecord(file.path));
+      const copiedFiles = (await inventory(dir)).filter(file => !isPublishRecord(file.path) && !isWechatPortArtifact(file.path) && !isPlaytestArtifact(file.path));
       for (const file of copiedFiles) {
         const dest = path.join(target, file.path);
         await mkdir(path.dirname(dest), { recursive: true });
@@ -3587,7 +3604,7 @@ export class GameProjects {
       ...(options.includeMarkdown !== false ? { markdownReport: renderAuditMarkdown(report) } : {}),
     };
   }
-  async exportZip(id: string, options: { bundle?: 'default' | 'classic'; maxBytes?: number } = {}): Promise<{ filename: string; data: Buffer }> {
+  async exportZip(id: string, options: { maxBytes?: number; bundle?: GamePublishBundleMode } = {}): Promise<{ filename: string; data: Buffer }> {
     const offlineServeScript = `import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -3659,7 +3676,7 @@ server.listen(port, '127.0.0.1', () => {
         sourcePath: dir,
         entryPath: 'index.html',
         maxBytes: maxExportBytes,
-        bundleMode: options?.bundle ?? 'default',
+        ...(options?.bundle ? { bundleMode: options.bundle } : {}),
       });
       entries = bundle.files.map(item => ({ name: item.file, data: item.data }));
     } catch (error) {
@@ -3671,8 +3688,8 @@ server.listen(port, '127.0.0.1', () => {
       let total = 0;
       entries = [];
       for (const item of files) {
-        // WeChat publish progress belongs to this computer, not to the game source.
-        if (isPublishRecord(item.path)) continue;
+        // WeChat publish progress and derived Mini Game ports belong to the platform target, not the web game source.
+        if (isPublishRecord(item.path) || isWechatPortArtifact(item.path)) continue;
         if (item.path.toLowerCase() === 'game.json' || nonPlayableAuxiliaryPath.test(item.path.toLowerCase())) continue;
         total += item.bytes;
         if (total > maxExportBytes) throw new GameError(`Game export exceeds ${maxExportMb} MiB limit`, 413);
@@ -3798,6 +3815,8 @@ server.listen(port, '127.0.0.1', () => {
             sourcePath: dir,
             entryPath: 'index.html',
             maxBytes: stagingMaxBytes,
+            includeSocialMeta: format !== 'playgama' && format !== 'playable',
+            ...(format === 'playable' ? { bundleMode: 'classic' as const } : {}),
           });
           staged = bundle.files.map(item => ({ path: item.file, data: item.data }));
           // Restore only loose non-auxiliary CommonJS files required by a dual-runtime `main.js`
@@ -3884,6 +3903,12 @@ server.listen(port, '127.0.0.1', () => {
         ctaText: rawOptions.ctaText,
         startLevel: rawOptions.startLevel,
         mode: rawOptions.mode,
+        ...(format === 'playgama'
+          ? {
+            gameId: id,
+            placements: readGameAdsManifest(game)?.placements ?? [],
+          }
+          : {}),
         ...(format === 'openpaas'
           ? {
             rewardedUnitId,
@@ -4660,8 +4685,8 @@ server.listen(port, '127.0.0.1', () => {
     let anyAudioMuxed = false;
     for(let index=0;index<3;index++){
       if(index)await new Promise(resolve=>setTimeout(resolve,recording.mode==='playable_fail_close'?900:2000+index*1000));
-      const ended=await page.evaluate(()=>{const h=(window as any).__omGame;const s=typeof h?.getState==='function'?h.getState():typeof h?.state==='function'?h.state():undefined;return Boolean(s?.result);});
-      if(ended && (recording.mode !== 'playable_fail_close' || index < 2)){const restart=await page.$('#restart:not([disabled]), #play-again:not([disabled])');if(restart)await restart.click();}
+      const ended=await page.evaluate((terminalPhases: readonly string[])=>{const h=(window as any).__omGame;const s=typeof h?.getState==='function'?h.getState():typeof h?.state==='function'?h.state():undefined;return Boolean(s?.result||(typeof s?.phase==='string'&&terminalPhases.includes(s.phase)));},[...TERMINAL_GAME_PHASES]);
+      if(ended && (recording.mode !== 'playable_fail_close' || index < 2)){const restart=await page.$('#restart:not([disabled]), #play-again:not([disabled])');if(restart)await restart.click();else await page.evaluate(()=>{const h=(window as any).__omGame;if(typeof h?.restart==='function'){h.restart();if(typeof h?.start==='function')h.start();}});}
       const isKit=await page.evaluate(()=>{const h=(window as any).__omGame;const s=typeof h?.getState==='function'?h.getState():typeof h?.state==='function'?h.state():undefined;return Boolean(s?.rules);});
       const actions:GameBrowserAction[] = recording.mode === 'playable_fail_close'
         ? (index === 0
@@ -4996,7 +5021,7 @@ server.listen(port, '127.0.0.1', () => {
           else if(a.type==='screenshot'){
             const label = a.label ?? `shot-${clientScreenshots[clientIndex].length + 1}`;
             const diagRoot = playtestDir ?? await this.ensurePlaytestDiagnosticsDir(id);
-            const filename = `${room}-${clientIndex+1}-${label}-${randomUUID().slice(0,8)}.png`;
+            const filename = formatPlaytestLabeledFilename({ room, clientNumber: clientIndex + 1, label, token: randomUUID() });
             const shotPath = await safeFile(diagRoot, filename, true);
             await mkdir(path.dirname(shotPath), { recursive: true });
             await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -5009,8 +5034,8 @@ server.listen(port, '127.0.0.1', () => {
             const diagRoot = playtestDir ?? await this.ensurePlaytestDiagnosticsDir(id);
             for (let frameIdx = 0; frameIdx < a.count; frameIdx++) {
               if (frameIdx > 0) await new Promise(resolve => setTimeout(resolve, intervalMs));
-              const label = `${baseLabel}_${frameIdx + 1}`;
-              const filename = `${room}-${clientIndex+1}-${label}-${randomUUID().slice(0,8)}.png`;
+              const label = formatPlaytestBurstLabel(baseLabel, frameIdx + 1);
+              const filename = formatPlaytestBurstFilename({ room, clientNumber: clientIndex + 1, baseLabel, frameNumber: frameIdx + 1, token: randomUUID() });
               const shotPath = await safeFile(diagRoot, filename, true);
               await mkdir(path.dirname(shotPath), { recursive: true });
               await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
@@ -5270,7 +5295,7 @@ server.listen(port, '127.0.0.1', () => {
           ? await safeFile(dir, 'trailer/recording-preview.png', true)
           : cover
             ? await safeFile(dir, 'assets/cover.png', true)
-            : await safeFile(playtestDir!, `${room}-${i+1}-${randomUUID()}.png`, true);
+            : await safeFile(playtestDir!, formatPlaytestEndFilename({ room, clientNumber: i + 1, uuid: randomUUID() }), true);
         await mkdir(path.dirname(screenshotPath),{recursive:true});
         const stagedCoverPath = cover && !recording
           ? path.join(path.dirname(screenshotPath), `.cover-capture-${randomUUID()}.png`)
@@ -5363,7 +5388,7 @@ server.listen(port, '127.0.0.1', () => {
         }
         let contactSheet: { path: string; legend: string; grid: { cols: number; rows: number } } | null = null;
         if (!cover && clientScreenshots[i].length >= 2) {
-          const sheetFilename = `${room}-${i+1}-sheet-${randomUUID().slice(0,8)}.png`;
+          const sheetFilename = formatPlaytestContactSheetFilename({ room, clientNumber: i + 1, token: randomUUID() });
           const sheetPath = await safeFile(playtestDir!, sheetFilename, true);
           contactSheet = await buildPlaytestContactSheet(clientScreenshots[i], sheetPath, { viewport });
         }
@@ -5510,10 +5535,17 @@ export function gameProjectsFor(workspace: string, runtimeRoot?: string) {
   const key = path.resolve(workspace); if (!services.has(key)) services.set(key,new GameProjects(key));
   const service = services.get(key)!; if (runtimeRoot) service.runtimeRoot = runtimeRoot; return service;
 }
+function normalizeGameArtifactPath(relative: string) {
+  return path.posix.normalize(relative.replace(/\\/g, '/')).replace(/^(?:\.\/|\/)+/, '');
+}
 /** Canonical lowercase non-playable auxiliary directories excluded from web exports and status downgrades on write. */
 const nonPlayableAuxiliaryPath = /^(?:trailer|design|exports|wechat-minigame|openpaas-minigame|assets\/playtests|assets-raw)(?:\/|$)/;
 /** publish/ holds this computer's publish records (WeChat AppID, preview code): never served, exported or remixed. */
-function isPublishRecord(relative: string) { return /^publish(?:\/|$)/i.test(path.posix.normalize(relative.replace(/\\/g, '/')).replace(/^(?:\.\/|\/)+/, '')); }
+function isPublishRecord(relative: string) { return /^publish(?:\/|$)/i.test(normalizeGameArtifactPath(relative)); }
+/** wechat-minigame/ holds a derived platform port and smoke-test report: never inherited by remixes or web exports. */
+function isWechatPortArtifact(relative: string) { return /^wechat-minigame(?:\/|$)/i.test(normalizeGameArtifactPath(relative)); }
+/** assets/playtests/ holds ephemeral playtest captures for the source game: never inherited by remixes. */
+function isPlaytestArtifact(relative: string) { return /^assets\/playtests(?:\/|$)/i.test(normalizeGameArtifactPath(relative)); }
 
 /**
  * The community feed for the read-only MCP tool. It reads through the server's own loader (`gateway/game-community.ts`):
@@ -5745,12 +5777,15 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         res.end(exported.data);
         return true;
       }
-      const bundleMode = url.searchParams.get('bundle') === 'classic' ? 'classic' : 'default';
       const target = url.searchParams.get('target');
+      const rawBundle = url.searchParams.get('bundle');
+      if (rawBundle !== null && rawBundle !== 'default' && rawBundle !== 'classic' && rawBundle !== 'es2017') {
+        return json(400, { error: 'Unsupported bundle mode' });
+      }
       const maxExportBytes = target === 'playgama' ? PLAYGAMA_MAX_ARCHIVE_MB * 1024 * 1024 : 64 * 1024 * 1024;
       const archive = await service.exportZip(id, {
         maxBytes: maxExportBytes,
-        ...(bundleMode === 'classic' ? { bundle: 'classic' as const } : {}),
+        ...(rawBundle === 'classic' || rawBundle === 'es2017' ? { bundle: rawBundle } : {}),
       });
       res.writeHead(200, {
         'Content-Type': 'application/zip',
@@ -5852,7 +5887,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         // while raw `sec-fetch-dest: empty` reads (Code viewer / export / bundler) receive untouched source HTML.
         if (wantsAdsMock) {
           const adsManifest = await service.get(id).then(card => readGameAdsManifest(card), () => null);
-          payload = injectGameAdsMockHtml(payload, adsManifest ? { placements: adsManifest.placements } : {});
+          payload = injectGameAdsMockHtml(payload, adsManifest ? { placements: adsManifest.placements, gameId: id } : { gameId: id });
         }
         if (hasBridge) payload = injectPreviewBridgeHtml(payload, bridgeToken);
         if (wantsAudioBridge) payload = injectGameAudioBridgeHtml(payload);

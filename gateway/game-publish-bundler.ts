@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { parse, type Node } from 'acorn';
+import type { Node as AcornNode } from 'acorn';
 import type { WebPublishOptimizationSummary } from '../shared/web-publish.ts';
 import { transcodeRasterToWebp } from './glb-optimize.ts';
 
@@ -25,6 +25,8 @@ export interface StagedPublishFileInput {
   data: Buffer;
 }
 
+export type GamePublishBundleMode = 'default' | 'classic' | 'es2017';
+
 export interface GamePublishOptimizeInput {
   entryPath: string;
   files: StagedPublishFileInput[];
@@ -35,7 +37,7 @@ export interface GamePublishOptimizeInput {
   vfsPackThreshold?: number;
   maxFiles?: number;
   maxBytes?: number;
-  bundleMode?: 'default' | 'classic';
+  bundleMode?: GamePublishBundleMode;
 }
 
 export interface GamePublishOptimizeResult {
@@ -131,7 +133,7 @@ function isPinnedUnpacked(
 }
 
 function isRemoteOrSpecialRef(ref: string): boolean {
-  return /^(?:https?:|data:|blob:|mailto:|javascript:|\/\/|#)/i.test(ref.trim());
+  return /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref.trim());
 }
 
 function resolveRelativePosix(fromFile: string, rawRef: string): string | null {
@@ -202,6 +204,15 @@ async function loadEsbuild(): Promise<EsbuildModule | null> {
   return cachedEsbuild;
 }
 
+type AcornModule = typeof import('acorn');
+let cachedAcorn: Promise<AcornModule | null> | null = null;
+async function loadAcorn(): Promise<AcornModule | null> {
+  if (!cachedAcorn) {
+    cachedAcorn = import('acorn').catch(() => null);
+  }
+  return cachedAcorn;
+}
+
 const LOCAL_IMPORT_RE = /(?:^|[^A-Za-z0-9_$])(?:import|export)\s+(?:[^"'`]*?\s+from\s+)?(["'])(\.[^"'`]+)\1|import\(\s*(["'])(\.[^"'`]+)\3\s*\)/m;
 
 function hasLocalImportStatement(code: string, entryRel: string, fileMap: Map<string, Buffer>): boolean {
@@ -241,17 +252,14 @@ function extractImportMaps(html: string): ImportMapData[] {
       const parsed = JSON.parse(match[2] ?? '{}') as ImportMapData;
       if (parsed && typeof parsed === 'object') maps.push(parsed);
     } catch {
-      /* Ignore malformed importmap JSON; conversion will fail safely if bare specifiers stay unresolved. */
+      /* Ignore malformed importmap JSON; conversion fails safely if bare specifiers stay unresolved. */
     }
   }
   return maps;
 }
 
 function normalizeImportMapKey(rawKey: string, entryDirUrl: string): string {
-  if (/^(?:\.{1,2}\/|\/)/.test(rawKey)) {
-    return new URL(rawKey, entryDirUrl).href;
-  }
-  return rawKey;
+  return /^(?:\.{1,2}\/|\/)/.test(rawKey) ? new URL(rawKey, entryDirUrl).href : rawKey;
 }
 
 function lookupImportMapTable(
@@ -307,30 +315,31 @@ function decodeDataModuleUri(uri: string): { contents: string; loader: 'js' | 'j
   const match = /^data:([^,;]+)?(?:;(base64))?,([\s\S]*)$/i.exec(uri);
   if (!match) return null;
   const mime = (match[1] ?? 'text/javascript').toLowerCase();
-  const isBase64 = Boolean(match[2]);
   const rawPayload = match[3].split('#')[0];
-  const contents = isBase64
+  const contents = match[2]
     ? Buffer.from(rawPayload, 'base64').toString('utf8')
     : decodeURIComponent(rawPayload);
-  return {
-    contents,
-    loader: mime.includes('json') ? 'json' : 'js',
-  };
+  return { contents, loader: mime.includes('json') ? 'json' : 'js' };
 }
 
 /**
  * Rewrites `import.meta.url` and `new URL('...', import.meta.url)` before `esbuild` bundles
- * modules as classic IIFE scripts, preserving discoverable relative paths for asset inlining.
+ * ES modules into classic IIFE scripts so relative asset lookups keep working offline.
  */
-function rewriteImportMetaForClassic(source: string, relPath: string, fileMap: ReadonlyMap<string, Buffer>): string {
-  if (!source.includes('import.meta')) return source;
-  let program: Node;
+function rewriteImportMetaForClassic(
+  source: string,
+  relPath: string,
+  fileMap: ReadonlyMap<string, Buffer>,
+  acorn: AcornModule | null,
+): string {
+  if (!source.includes('import.meta') || !acorn) return source;
+  let program: AcornNode;
   try {
-    program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
+    program = acorn.parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
   } catch {
     return source;
   }
-  type LooseNode = Node & {
+  type LooseNode = AcornNode & {
     object?: LooseNode;
     meta?: { name?: string };
     property?: { name?: string };
@@ -363,16 +372,16 @@ function rewriteImportMetaForClassic(source: string, relPath: string, fileMap: R
       const asset = first.value;
       const cleanAsset = asset.split(/[?#]/)[0];
       const suffix = asset.slice(cleanAsset.length);
-      const relClean = resolveRelativePosix(relPath, cleanAsset);
-      const modDir = path.posix.dirname(relPath);
-      const fallbackRel = modDir === '.' ? cleanAsset.replace(/^\.\//, '') : path.posix.normalize(`${modDir}/${cleanAsset}`);
-      const targetRel = relClean && fileMap.has(relClean) ? `./${relClean}${suffix}` : `./${fallbackRel.replace(/^\.\//, '')}${suffix}`;
-      edits.push({
-        start: node.start,
-        end: node.end,
-        replacement: `(function(u){try{return new URL(u,document.baseURI)}catch(e){return {href:u,toString:function(){return u}}}}(${JSON.stringify(targetRel)}))`,
-      });
-      continue;
+      const relClean = isRemoteOrSpecialRef(asset) ? null : resolveRelativePosix(relPath, cleanAsset);
+      if (relClean && fileMap.has(relClean)) {
+        const targetRel = `./${relClean}${suffix}`;
+        edits.push({
+          start: node.start,
+          end: node.end,
+          replacement: `(function(u){try{return new URL(u,document.baseURI)}catch(e){return {href:u,toString:function(){return u}}}}(${JSON.stringify(targetRel)}))`,
+        });
+        continue;
+      }
     }
     if (isMetaUrl(node)) {
       const fullRel = `./${relPath}`;
@@ -402,41 +411,77 @@ function rewriteImportMetaForClassic(source: string, relPath: string, fileMap: R
   return out;
 }
 
+const ES2017_STDLIB_POLYFILL = [
+  '(function(){',
+  '"use strict";',
+  'if(typeof globalThis==="undefined"){',
+  'var _g=typeof self!=="undefined"?self:typeof window!=="undefined"?window:typeof global!=="undefined"?global:this;',
+  'if(_g)_g.globalThis=_g;',
+  '}',
+  'if(!Object.fromEntries){Object.fromEntries=function(it){var o={};if(!it)return o;var arr=Array.isArray(it)?it:Array.from(it);for(var i=0;i<arr.length;i++){var e=arr[i];if(e!=null)o[e[0]]=e[1];}return o;};}',
+  'if(!Object.hasOwn){var _hop=Object.prototype.hasOwnProperty;Object.hasOwn=function(o,k){if(o==null)throw new TypeError("Cannot convert undefined or null to object");return _hop.call(Object(o),k);};}',
+  'if(!Array.prototype.flat){Object.defineProperty(Array.prototype,"flat",{configurable:true,writable:true,value:function(d){var dp=d===undefined?1:Number(d);var r=[];(function fl(a,n){for(var i=0;i<a.length;i++){if(!(i in a))continue;var v=a[i];if(n>0&&Array.isArray(v))fl(v,n-1);else r.push(v);}})(Object(this),dp);return r;}});}',
+  'if(!Array.prototype.flatMap){Object.defineProperty(Array.prototype,"flatMap",{configurable:true,writable:true,value:function(fn,ta){var a=Object(this),len=a.length>>>0,r=[];for(var i=0;i<len;i++){if(!(i in a))continue;var m=fn.call(ta,a[i],i,a);if(Array.isArray(m)){for(var j=0;j<m.length;j++){if(j in m)r.push(m[j]);}}else r.push(m);}return r;}});}',
+  'if(!String.prototype.replaceAll){Object.defineProperty(String.prototype,"replaceAll",{configurable:true,writable:true,value:function(s,r){var str=String(this);if(s instanceof RegExp){if(!s.global)throw new TypeError("replaceAll must be called with a global RegExp");return str.replace(s,r);}return str.replace(new RegExp(String(s).replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\$&"),"g"),r);}});}',
+  'if(typeof Promise!=="undefined"&&!Promise.prototype.finally){Object.defineProperty(Promise.prototype,"finally",{configurable:true,writable:true,value:function(fn){var P=this.constructor||Promise;return this.then(function(v){return P.resolve(typeof fn==="function"?fn():undefined).then(function(){return v;});},function(e){return P.resolve(typeof fn==="function"?fn():undefined).then(function(){throw e;});});}});}',
+  'if(typeof Promise!=="undefined"&&!Promise.allSettled){Promise.allSettled=function(it){var arr=Array.from(it||[]);return Promise.all(arr.map(function(p){return Promise.resolve(p).then(function(v){return{status:"fulfilled",value:v};},function(r){return{status:"rejected",reason:r};});}));};}',
+  '})();',
+].join('\n');
+
+function htmlCommentRanges(html: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  for (const m of html.matchAll(/<!--[\s\S]*?-->/g)) {
+    const start = m.index ?? 0;
+    ranges.push([start, start + m[0].length]);
+  }
+  return ranges;
+}
+
+function insideHtmlComment(index: number, ranges: ReadonlyArray<readonly [number, number]>): boolean {
+  return ranges.some(([s, e]) => index >= s && index < e);
+}
+
+function allocateUniqueAssetPath(
+  fileMap: ReadonlyMap<string, Buffer>,
+  snapshot: ReadonlyMap<string, Buffer>,
+  buildName: (seq: number) => string,
+): string {
+  let seq = 1;
+  let candidate = buildName(seq);
+  while (fileMap.has(candidate) || snapshot.has(candidate)) {
+    seq += 1;
+    candidate = buildName(seq);
+  }
+  return candidate;
+}
+
 async function bundleClassicEntryModules(
   entryPath: string,
   html: string,
   fileMap: Map<string, Buffer>,
   esbuild: EsbuildModule | null,
-): Promise<{ html: string; treeShakenModules: number; minifiedFiles: number }> {
-  if (!esbuild) return { html, treeShakenModules: 0, minifiedFiles: 0 };
+  options: { target: 'es2017' | 'es2020'; inlineModulePlacement: 'inline' | 'external' },
+): Promise<{ html: string; treeShakenModules: number; minifiedFiles: number; bundledPaths: Set<string> }> {
+  if (!esbuild) return { html, treeShakenModules: 0, minifiedFiles: 0, bundledPaths: new Set() };
+  const acorn = await loadAcorn();
   const sourceSnapshot = new Map(fileMap);
   const importMaps = extractImportMaps(html);
+  const comments = htmlCommentRanges(html);
   const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 
-  type ModuleTag = {
-    full: string;
-    start: number;
-    end: number;
-    attrs: string;
-    content: string;
-    src: string | null;
-    inHead: boolean;
-  };
-  const headCloseIdx = html.search(/<\/head>/i);
+  type ModuleTag = { start: number; end: number; attrs: string; content: string; src: string | null };
   const moduleTags: ModuleTag[] = [];
   for (const match of html.matchAll(scriptRe)) {
-    const attrs = match[1] ?? '';
-    const type = (readAttr(attrs, 'type') ?? '').trim().toLowerCase();
-    if (type !== 'module') continue;
     const start = match.index ?? 0;
+    if (insideHtmlComment(start, comments)) continue;
+    const attrs = match[1] ?? '';
+    if ((readAttr(attrs, 'type') ?? '').trim().toLowerCase() !== 'module') continue;
     moduleTags.push({
-      full: match[0],
       start,
       end: start + match[0].length,
       attrs,
       content: match[2] ?? '',
       src: readAttr(attrs, 'src'),
-      inHead: headCloseIdx >= 0 && start < headCloseIdx,
     });
   }
 
@@ -445,7 +490,7 @@ async function bundleClassicEntryModules(
   let minifiedFiles = 0;
   const keptEntryFiles = new Set<string>();
   const allAbsorbed = new Set<string>();
-  const replacements = new Map<number, { tag: ModuleTag; code?: string; outPath?: string }>();
+  const replacements = new Map<number, { outPath?: string; injectSrc?: string; inlineCode?: string }>();
   let inlineSeq = 0;
 
   for (const tag of moduleTags) {
@@ -472,12 +517,12 @@ async function bundleClassicEntryModules(
     } else {
       inlineSeq += 1;
       virtualEntryPath = `__om_inline_module_${inlineSeq}.js`;
-      inlineEntryCode = rewriteImportMetaForClassic(tag.content, entryPath, sourceSnapshot);
+      inlineEntryCode = rewriteImportMetaForClassic(tag.content, entryPath, sourceSnapshot, acorn);
     }
 
     let abortExternal = false;
-    const classicVfsPlugin = {
-      name: 'om-classic-vfs',
+    const es2017VfsPlugin = {
+      name: 'om-es2017-vfs',
       setup(build: import('esbuild').PluginBuild) {
         build.onResolve({ filter: /.*/ }, args => {
           if (args.kind === 'entry-point') {
@@ -500,9 +545,7 @@ async function bundleClassicEntryModules(
           const candidateSpec = mapped ?? args.path;
 
           if (/^data:/i.test(candidateSpec)) {
-            if (decodeDataModuleUri(candidateSpec)) {
-              return { path: candidateSpec, namespace: 'om-data' };
-            }
+            if (decodeDataModuleUri(candidateSpec)) return { path: candidateSpec, namespace: 'om-data' };
             abortExternal = true;
             return { path: candidateSpec, external: true };
           }
@@ -524,9 +567,7 @@ async function bundleClassicEntryModules(
               : path.posix.normalize(cleanResolveDir && cleanResolveDir !== '.' ? `${cleanResolveDir}/${candidateSpec}` : candidateSpec);
 
           for (const candidate of [base, `${base}.js`, `${base}.mjs`, `${base}/index.js`]) {
-            if (sourceSnapshot.has(candidate)) {
-              return { path: candidate, namespace: 'om-vfs' };
-            }
+            if (sourceSnapshot.has(candidate)) return { path: candidate, namespace: 'om-vfs' };
           }
           abortExternal = true;
           return { path: candidateSpec, external: true };
@@ -537,17 +578,10 @@ async function bundleClassicEntryModules(
           loader: 'js',
           resolveDir: virtualEntryDir,
         }));
-
         build.onLoad({ filter: /.*/, namespace: 'om-data' }, args => {
           const decoded = decodeDataModuleUri(args.path);
-          if (!decoded) return null;
-          return {
-            contents: decoded.contents,
-            loader: decoded.loader,
-            resolveDir: '/',
-          };
+          return decoded ? { contents: decoded.contents, loader: decoded.loader, resolveDir: '/' } : null;
         });
-
         build.onLoad({ filter: /.*/, namespace: 'om-vfs' }, args => {
           const data = sourceSnapshot.get(args.path);
           if (!data) return null;
@@ -555,7 +589,7 @@ async function bundleClassicEntryModules(
           const raw = data.toString('utf8');
           const isJson = args.path.endsWith('.json');
           return {
-            contents: isJson ? raw : rewriteImportMetaForClassic(raw, args.path, sourceSnapshot),
+            contents: isJson ? raw : rewriteImportMetaForClassic(raw, args.path, sourceSnapshot, acorn),
             loader: isJson ? 'json' : 'js',
             resolveDir: dir === '.' ? '/' : `/${dir}`,
           };
@@ -574,12 +608,12 @@ async function bundleClassicEntryModules(
         minifyIdentifiers: false,
         format: 'iife',
         splitting: false,
-        target: ['es2020'],
+        target: [options.target],
         outdir: '/',
         write: false,
         metafile: true,
         logLevel: 'silent',
-        plugins: [classicVfsPlugin],
+        plugins: [es2017VfsPlugin],
       });
 
       if (abortExternal || !result.outputFiles?.length) {
@@ -590,17 +624,20 @@ async function bundleClassicEntryModules(
       const bundledBytes = Buffer.from(result.outputFiles[0].contents);
       for (const key of Object.keys(result.metafile?.inputs ?? {})) {
         const clean = key.replace(/^om-vfs:/, '').replace(/^\/+/, '');
-        if (clean !== entryRelPath && sourceSnapshot.has(clean)) {
-          allAbsorbed.add(clean);
-        }
+        if (clean !== entryRelPath && sourceSnapshot.has(clean)) allAbsorbed.add(clean);
       }
 
       if (entryRelPath) {
         fileMap.set(entryRelPath, bundledBytes);
         keptEntryFiles.add(entryRelPath);
-        replacements.set(tag.start, { tag, outPath: entryRelPath });
+        replacements.set(tag.start, { outPath: entryRelPath });
+      } else if (options.inlineModulePlacement === 'inline') {
+        replacements.set(tag.start, { inlineCode: bundledBytes.toString('utf8') });
       } else {
-        replacements.set(tag.start, { tag, code: bundledBytes.toString('utf8') });
+        const outPath = allocateUniqueAssetPath(fileMap, sourceSnapshot, n => `_om_xhs_mod_${n}.js`);
+        fileMap.set(outPath, bundledBytes);
+        keptEntryFiles.add(outPath);
+        replacements.set(tag.start, { outPath, injectSrc: relativePosixFrom(entryPath, outPath) });
       }
       minifiedFiles += 1;
     } catch {
@@ -609,14 +646,14 @@ async function bundleClassicEntryModules(
   }
 
   if (replacements.size === 0) {
-    return { html, treeShakenModules, minifiedFiles };
+    return { html, treeShakenModules, minifiedFiles, bundledPaths: keptEntryFiles };
   }
 
-  const deferredToBodyEnd: string[] = [];
   let cursor = 0;
   const parts: string[] = [];
   for (const match of html.matchAll(scriptRe)) {
     const start = match.index ?? 0;
+    if (insideHtmlComment(start, comments)) continue;
     const end = start + match[0].length;
     const attrs = match[1] ?? '';
     const type = (readAttr(attrs, 'type') ?? '').trim().toLowerCase();
@@ -636,39 +673,24 @@ async function bundleClassicEntryModules(
     const cleanAttrs = attrs
       .replace(/\s*\btype\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
       .replace(/\s*\bcrossorigin(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, '')
+      .replace(/\s*\bintegrity\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
       .replace(/\s*\bnomodule\b/gi, '');
-
-    if (rep.outPath) {
+    if (rep.inlineCode !== undefined) {
+      parts.push(`<script${cleanAttrs}>${rep.inlineCode.replace(/<\/script/gi, '<\\/script')}</script>`);
+    } else {
       const hasDefer = /\bdefer\b/i.test(cleanAttrs);
-      const nextTag = `<script${hasDefer ? '' : ' defer'}${cleanAttrs}></script>`;
-      if (rep.tag.inHead) {
-        deferredToBodyEnd.push(nextTag);
-      } else {
-        parts.push(nextTag);
-      }
-    } else if (rep.code !== undefined) {
-      const safeCode = rep.code.replace(/<\/script/gi, '<\\/script');
-      const nextTag = `<script${cleanAttrs}>${safeCode}</script>`;
-      if (rep.tag.inHead) {
-        deferredToBodyEnd.push(nextTag);
-      } else {
-        parts.push(nextTag);
-      }
+      const srcAttr = rep.injectSrc ? ` src="${rep.injectSrc}"` : '';
+      parts.push(`<script${hasDefer ? '' : ' defer'}${cleanAttrs}${srcAttr}></script>`);
     }
   }
   parts.push(html.slice(cursor));
   let nextHtml = parts.join('');
-  if (deferredToBodyEnd.length > 0) {
-    const block = deferredToBodyEnd.join('\n');
-    nextHtml = /<\/body>/i.test(nextHtml)
-      ? nextHtml.replace(/<\/body>/i, match => `${block}\n${match}`)
-      : `${nextHtml}\n${block}`;
+  if (allConverted) {
+    nextHtml = nextHtml.replace(/<link\b[^>]*rel\s*=\s*(?:"[^"]*\bmodulepreload\b[^"]*"|'[^']*\bmodulepreload\b[^']*'|modulepreload)[^>]*>\s*/gi, '');
   }
   fileMap.set(entryPath, Buffer.from(nextHtml, 'utf8'));
 
-  for (const mod of keptEntryFiles) {
-    allAbsorbed.delete(mod);
-  }
+  for (const mod of keptEntryFiles) allAbsorbed.delete(mod);
   if (allAbsorbed.size > 0) {
     const corpus = buildTextCorpus(fileMap, allAbsorbed);
     const stillReferenced = findReferencedPaths(corpus, allAbsorbed);
@@ -679,27 +701,198 @@ async function bundleClassicEntryModules(
       }
     }
   }
-  return { html: nextHtml, treeShakenModules, minifiedFiles };
+  return { html: nextHtml, treeShakenModules, minifiedFiles, bundledPaths: keptEntryFiles };
+}
+
+/**
+ * Extracts classic inline `<script>` tags into external files and lowers them to ES2017
+ * for strict no-inline-script containers such as Xiaohongshu Mini Tools.
+ */
+async function externalizeAndTranspileInlineScripts(
+  entryPath: string,
+  html: string,
+  fileMap: Map<string, Buffer>,
+  esbuild: EsbuildModule | null,
+): Promise<{ html: string; minifiedFiles: number; externalPaths: Set<string> }> {
+  const comments = htmlCommentRanges(html);
+  const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+  const parts: string[] = [];
+  let cursor = 0;
+  let minifiedFiles = 0;
+  const externalPaths = new Set<string>();
+
+  for (const match of html.matchAll(scriptRe)) {
+    const start = match.index ?? 0;
+    if (insideHtmlComment(start, comments)) continue;
+    const end = start + match[0].length;
+    const attrs = match[1] ?? '';
+    if (readAttr(attrs, 'src') !== null) continue;
+    const type = (readAttr(attrs, 'type') ?? '').trim().toLowerCase();
+    if (type && !/^(?:text|application)\/javascript$/i.test(type)) continue;
+
+    parts.push(html.slice(cursor, start));
+    cursor = end;
+
+    const body = match[2] ?? '';
+    const cleanAttrs = attrs.replace(/\s*\bintegrity\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    if (!body.trim() && !cleanAttrs.trim()) continue;
+
+    let code = body;
+    if (esbuild && body.trim()) {
+      try {
+        const res = await esbuild.transform(body, {
+          loader: 'js',
+          target: ['es2017'],
+          minifyWhitespace: true,
+          minifySyntax: true,
+          minifyIdentifiers: false,
+          logLevel: 'silent',
+        });
+        code = res.code;
+      } catch {
+        // Keep original source so downstream ES2017 AST checks report the exact failure.
+      }
+    }
+
+    const scriptPath = allocateUniqueAssetPath(fileMap, fileMap, n => `script-${n}.js`);
+    fileMap.set(scriptPath, Buffer.from(code, 'utf8'));
+    externalPaths.add(scriptPath);
+    minifiedFiles += 1;
+    parts.push(`<script${cleanAttrs} src="${relativePosixFrom(entryPath, scriptPath)}"></script>`);
+  }
+
+  if (cursor === 0) return { html, minifiedFiles: 0, externalPaths };
+  parts.push(html.slice(cursor));
+  const nextHtml = parts.join('');
+  fileMap.set(entryPath, Buffer.from(nextHtml, 'utf8'));
+  return { html: nextHtml, minifiedFiles, externalPaths };
+}
+
+function injectEs2017Polyfill(entryPath: string, fileMap: Map<string, Buffer>): string {
+  const polyfillPath = allocateUniqueAssetPath(
+    fileMap,
+    fileMap,
+    n => (n === 1 ? '_om_es2017_polyfill.js' : `_om_es2017_polyfill_${n}.js`),
+  );
+  fileMap.set(polyfillPath, Buffer.from(ES2017_STDLIB_POLYFILL, 'utf8'));
+  const htmlBuf = fileMap.get(entryPath);
+  if (!htmlBuf) return polyfillPath;
+
+  let html = htmlBuf.toString('utf8');
+  const tag = `<script src="${relativePosixFrom(entryPath, polyfillPath)}"></script>`;
+  if (/<head\b[^>]*>/i.test(html)) {
+    html = html.replace(/<head\b[^>]*>/i, match => `${match}\n${tag}`);
+  } else if (/<html\b[^>]*>/i.test(html)) {
+    html = html.replace(/<html\b[^>]*>/i, match => `${match}\n<head>\n${tag}\n</head>`);
+  } else if (/<!doctype[^>]*>/i.test(html)) {
+    html = html.replace(/<!doctype[^>]*>/i, match => `${match}\n${tag}`);
+  } else {
+    html = `${tag}\n${html}`;
+  }
+  fileMap.set(entryPath, Buffer.from(html, 'utf8'));
+  return polyfillPath;
+}
+
+const ES2017_DOC_ARTIFACT_RE = /(?:^|\/)(?:design|readme|license|notice|changelog)(?:[-_.][^/]*)?\.(?:md|txt)$/i;
+
+function isEsModuleSource(code: string, acorn: AcornModule | null): boolean {
+  if (acorn) {
+    try {
+      const program = acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'module' }) as AcornNode & {
+        body?: Array<{ type?: string }>;
+      };
+      return (program.body ?? []).some(
+        stmt => typeof stmt.type === 'string' && (stmt.type.startsWith('Import') || stmt.type.startsWith('Export')),
+      );
+    } catch {
+      // Fall through to lexical fallback if syntax is malformed.
+    }
+  }
+  return /(?:^|[\n;{}])\s*(?:import(?:\s|['"{*])|export(?:\s|[{*]))/m.test(code);
 }
 
 async function bundleEntryModulesAndStyles(
   entryPath: string,
   fileMap: Map<string, Buffer>,
   esbuild: EsbuildModule | null,
-  bundleMode: 'default' | 'classic' = 'default',
-): Promise<{ treeShakenModules: number; minifiedFiles: number }> {
+  bundleMode: GamePublishBundleMode = 'default',
+): Promise<{ treeShakenModules: number; minifiedFiles: number; skipJsPaths: Set<string> }> {
   const htmlBuf = fileMap.get(entryPath);
-  if (!htmlBuf) return { treeShakenModules: 0, minifiedFiles: 0 };
+  if (!htmlBuf) return { treeShakenModules: 0, minifiedFiles: 0, skipJsPaths: new Set() };
   let html = htmlBuf.toString('utf8');
   let treeShakenModules = 0;
   let minifiedFiles = 0;
+  const skipJsPaths = new Set<string>();
 
-  // 1. ES Module bundling + tree-shaking + dynamic import() code splitting (or IIFE classic collapse)
-  if (bundleMode === 'classic') {
-    const classicResult = await bundleClassicEntryModules(entryPath, html, fileMap, esbuild);
-    html = classicResult.html;
-    treeShakenModules += classicResult.treeShakenModules;
-    minifiedFiles += classicResult.minifiedFiles;
+  // 1. ES Module bundling + tree-shaking + dynamic import() code splitting (or classic / ES2017 IIFE collapse)
+  if (bundleMode === 'classic' || bundleMode === 'es2017') {
+    const isEs2017 = bundleMode === 'es2017';
+    const modResult = await bundleClassicEntryModules(entryPath, html, fileMap, esbuild, {
+      target: isEs2017 ? 'es2017' : 'es2020',
+      inlineModulePlacement: isEs2017 ? 'external' : 'inline',
+    });
+    html = modResult.html;
+    treeShakenModules += modResult.treeShakenModules;
+    minifiedFiles += modResult.minifiedFiles;
+    for (const bundledPath of modResult.bundledPaths) skipJsPaths.add(bundledPath);
+
+    if (isEs2017) {
+      const extResult = await externalizeAndTranspileInlineScripts(entryPath, html, fileMap, esbuild);
+      html = extResult.html;
+      minifiedFiles += extResult.minifiedFiles;
+      for (const extPath of extResult.externalPaths) skipJsPaths.add(extPath);
+
+      const polyfillPath = injectEs2017Polyfill(entryPath, fileMap);
+      skipJsPaths.add(polyfillPath);
+      html = fileMap.get(entryPath)?.toString('utf8') ?? html;
+    }
+
+    // Iteratively prune unreferenced dead ESM helper/vendor modules (e.g. unused starter kits/*.js,
+    // logic.js, or absorbed/unused vendor/three.module.min.js whose minified `export{...}` would
+    // otherwise trip strict no-ESM upload checks).
+    const acorn = await loadAcorn();
+    for (let pass = 0; pass < 6; pass += 1) {
+      const unreferencedEsmCandidates = new Set<string>();
+      for (const [relPath, buf] of fileMap.entries()) {
+        if (skipJsPaths.has(relPath) || !/\.(?:m?js)$/i.test(relPath)) continue;
+        if (isEsModuleSource(buf.toString('utf8'), acorn)) {
+          unreferencedEsmCandidates.add(relPath);
+        }
+      }
+      if (unreferencedEsmCandidates.size === 0) break;
+      const corpus = buildTextCorpus(fileMap, unreferencedEsmCandidates);
+      const stillReferenced = findReferencedPaths(corpus, unreferencedEsmCandidates);
+      let removed = 0;
+      for (const relPath of unreferencedEsmCandidates) {
+        if (!stillReferenced.has(relPath)) {
+          fileMap.delete(relPath);
+          treeShakenModules += 1;
+          removed += 1;
+        }
+      }
+      if (removed === 0) break;
+    }
+
+    if (isEs2017) {
+      // Strip unreferenced documentation/license sidecar files (e.g. DESIGN.md, vendor/LICENSE*.txt,
+      // vendor/NOTICE*.md) AFTER dead ESM helpers are removed so comments in unused vendor files do not
+      // pin sidecar `.md`/`.txt` files that strict containers like Xiaohongshu Builder Hub reject.
+      const unreferencedDocCandidates = new Set<string>();
+      for (const relPath of fileMap.keys()) {
+        if (ES2017_DOC_ARTIFACT_RE.test(relPath)) {
+          unreferencedDocCandidates.add(relPath);
+        }
+      }
+      if (unreferencedDocCandidates.size > 0) {
+        const corpus = buildTextCorpus(fileMap, unreferencedDocCandidates);
+        const stillReferenced = findReferencedPaths(corpus, unreferencedDocCandidates);
+        for (const relPath of unreferencedDocCandidates) {
+          if (!stillReferenced.has(relPath)) {
+            fileMap.delete(relPath);
+          }
+        }
+      }
+    }
   } else {
   const usesImportMap = /<script\b[^>]*type=["']importmap["']/i.test(html) || /\bSystem\.import\b/.test(html);
   if (esbuild && !usesImportMap) {
@@ -891,13 +1084,15 @@ async function bundleEntryModulesAndStyles(
     fileMap.set(entryPath, Buffer.from(html, 'utf8'));
   }
 
-  return { treeShakenModules, minifiedFiles };
+  return { treeShakenModules, minifiedFiles, skipJsPaths };
 }
 
 async function minifyTextAssets(
   entryPath: string,
   fileMap: Map<string, Buffer>,
   esbuild: EsbuildModule | null,
+  bundleMode: GamePublishBundleMode = 'default',
+  skipJsPaths: ReadonlySet<string> = new Set(),
 ): Promise<number> {
   let minifiedFiles = 0;
   for (const [relPath, buf] of [...fileMap.entries()]) {
@@ -939,24 +1134,26 @@ async function minifyTextAssets(
       continue;
     }
 
+    const isEs2017 = bundleMode === 'es2017';
     if (
       /\.(?:m?js|cjs)$/i.test(relPath)
       && !relPath.startsWith('_om_chunks/')
-      && !ALREADY_MINIFIED_JS_RE.test(relPath)
-      && buf.length >= STANDALONE_JS_MINIFY_MIN_BYTES
+      && !skipJsPaths.has(relPath)
+      && (isEs2017 || (!ALREADY_MINIFIED_JS_RE.test(relPath) && buf.length >= STANDALONE_JS_MINIFY_MIN_BYTES))
       && esbuild
     ) {
       const raw = buf.toString('utf8');
       try {
         const res = await esbuild.transform(raw, {
           loader: 'js',
+          ...(isEs2017 ? { target: ['es2017'] } : {}),
           minifyWhitespace: true,
           minifySyntax: true,
           minifyIdentifiers: false,
           logLevel: 'silent',
         });
         const nextBuf = Buffer.from(res.code, 'utf8');
-        if (nextBuf.length > 0 && nextBuf.length < buf.length) {
+        if (nextBuf.length > 0 && (isEs2017 ? res.code !== raw : nextBuf.length < buf.length)) {
           fileMap.set(relPath, nextBuf);
           minifiedFiles += 1;
         }
@@ -1706,6 +1903,7 @@ export async function optimizeGamePublishBundle(input: GamePublishOptimizeInput)
   }
   const mimeOverrides = new Map<string, string>();
   const esbuild = await loadEsbuild();
+  const bundleMode: GamePublishBundleMode = input.bundleMode ?? 'default';
   const maxFiles = input.maxFiles ?? MAX_GAME_CLOUD_FILES;
   const vfsThreshold = input.vfsPackThreshold ?? VFS_PACK_FILE_THRESHOLD;
 
@@ -1733,15 +1931,14 @@ export async function optimizeGamePublishBundle(input: GamePublishOptimizeInput)
   }
 
   // Stage 2: ES module bundling, tree-shaking & code splitting + multi-CSS merge
-  const bundleMode = input.bundleMode ?? 'default';
   const stage2Stats = await bundleEntryModulesAndStyles(input.entryPath, fileMap, esbuild, bundleMode);
 
-  // Stage 3: JSON, CSS & standalone JS minification
-  const stage3Minified = await minifyTextAssets(input.entryPath, fileMap, esbuild);
+  // Stage 3: JSON, CSS & standalone JS minification (and ES2017 lowering when bundleMode === 'es2017')
+  const stage3Minified = await minifyTextAssets(input.entryPath, fileMap, esbuild, bundleMode, stage2Stats.skipJsPaths);
 
   // Decide whether VFS packing will run before running raster compression
-  // Classic export (for playable ads) preserves actual relative files rather than VFS packs.
-  const willPackVfs = bundleMode !== 'classic' && (fileMap.size > vfsThreshold || fileMap.size > maxFiles);
+  // Classic (playable ads) and Xiaohongshu (es2017) forbid .ompack VFS packs.
+  const willPackVfs = bundleMode === 'default' && (fileMap.size > vfsThreshold || fileMap.size > maxFiles);
   const pinned = willPackVfs ? collectPinnedAssets(input.entryPath, fileMap) : new Set<string>();
 
   // Stage 4: Game-local raster compression to WebP (in-place inside VFS, or safe path-rewritten WebP when unpacked)
@@ -1750,9 +1947,7 @@ export async function optimizeGamePublishBundle(input: GamePublishOptimizeInput)
     : await compressUnpackedRastersToWebp(fileMap, input.entryPath);
 
   // Stage 5: HTML preload & lazy-loading hints
-  if (bundleMode !== 'classic') {
-    applyHtmlPerformanceHints(input.entryPath, fileMap);
-  }
+  applyHtmlPerformanceHints(input.entryPath, fileMap);
 
   // Stage 6: Tiered Lazy-Loaded VFS Asset Packing
   let packCount = 0;
@@ -1803,6 +1998,9 @@ export async function optimizeGamePublishBundle(input: GamePublishOptimizeInput)
   };
 
   const advisories: string[] = [];
+  if (bundleMode === 'es2017' && !esbuild) {
+    advisories.push('esbuild is unavailable; ES2017 module bundling and syntax transpilation could not run.');
+  }
   if (input.maxBytes && totalBytes > 15 * 1024 * 1024) {
     advisories.push(`Bundle is ${(totalBytes / (1024 * 1024)).toFixed(2)} MiB; consider downscaling oversized audio or textures for even faster cold starts.`);
   }

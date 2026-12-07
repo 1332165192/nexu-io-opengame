@@ -1,7 +1,7 @@
 /**
- * Deterministic AST static guardrails (`AD001-AD004`) for OpenGame Ads (`window.OpenDesignGameSDK.ads`).
- * Uses vendored Acorn (`../vendor/acorn.mjs`) so packaged builds without `node_modules`
- * can audit game code and emit structured `fix` instructions for Agent self-healing.
+ * Deterministic AST static guardrails (`AD001-AD004`, `SDK001-SDK002`) for OpenGame SDK & Ads
+ * (`window.OpenDesignGameSDK`). Uses vendored Acorn (`../vendor/acorn.mjs`) so packaged builds
+ * without `node_modules` can audit game code and emit structured `fix` instructions for Agent self-healing.
  */
 import type { AdKind, GameAdsManifest } from '../../packages/opengame-sdk/src/modules/ads/types.ts';
 import { extractExecutableScriptTags } from '../../packages/opengame-sdk/src/bridges/common.ts';
@@ -9,7 +9,7 @@ import { parse as parseJs } from '../vendor/acorn.mjs';
 import { GAME_SDK_ALL_GLOBAL_NAMES, GAME_SDK_CONFIG } from './config.ts';
 import { validateGameAdsManifest } from './schema.ts';
 
-export type GameAdsLintCode = 'AD001' | 'AD002' | 'AD003' | 'AD004';
+export type GameAdsLintCode = 'AD001' | 'AD002' | 'AD003' | 'AD004' | 'SDK001' | 'SDK002';
 export type GameAdsLintSeverity = 'error' | 'warning';
 
 export interface GameAdsLintDiagnostic {
@@ -96,7 +96,10 @@ const TRACKED_ALIAS_ROOTS = new Set<string>([
   'ytgame',
   'adBreak',
   'invokeApplixirVideoUnit',
+  'localStorage',
 ]);
+
+const LOCAL_STORAGE_METHODS = new Set<string>(['getItem', 'setItem', 'removeItem', 'clear']);
 
 const DIRECT_PLATFORM_CALLS: ReadonlyArray<{ chain: readonly string[]; label: string }> = [
   { chain: ['bridge', 'advertisement', 'showRewarded'], label: 'bridge.advertisement.showRewarded' },
@@ -176,16 +179,27 @@ function readPropertyName(node: AstNode): string | null {
   return null;
 }
 
-function extractCalleeChain(rawCallee: AstNode | undefined): string[] | null {
+function extractCalleeChain(
+  rawCallee: AstNode | undefined,
+  getters?: ReadonlyMap<string, readonly string[]>,
+): string[] | null {
   const callee = unwrapChain(rawCallee);
   if (!callee) return null;
   if (callee.type === 'Identifier' && typeof callee.name === 'string') {
     return [callee.name];
   }
+  if (callee.type === 'CallExpression' && getters && getters.size > 0) {
+    const args = callee.arguments as AstNode[] | undefined;
+    const inner = unwrapChain(callee.callee as AstNode | undefined);
+    if ((!args || args.length === 0) && inner?.type === 'Identifier' && typeof inner.name === 'string') {
+      const target = getters.get(inner.name);
+      if (target) return [...target];
+    }
+  }
   if (callee.type === 'MemberExpression') {
     const prop = readPropertyName(callee);
     if (!prop) return null;
-    const prefix = extractCalleeChain(callee.object as AstNode | undefined);
+    const prefix = extractCalleeChain(callee.object as AstNode | undefined, getters);
     if (!prefix) return null;
     return [...prefix, prop];
   }
@@ -199,14 +213,64 @@ function stripGlobalPrefix(chain: readonly string[]): readonly string[] {
   return chain;
 }
 
-function extractAliasSourceChain(rawNode: AstNode | undefined): readonly string[] | null {
+function extractAliasSourceChain(
+  rawNode: AstNode | undefined,
+  getters?: ReadonlyMap<string, readonly string[]>,
+): readonly string[] | null {
   let node = unwrapChain(rawNode);
   while (node && node.type === 'LogicalExpression' && (node.operator === '??' || node.operator === '||')) {
     node = unwrapChain(node.left as AstNode | undefined);
   }
   if (!node) return null;
-  const chain = extractCalleeChain(node);
+  const chain = extractCalleeChain(node, getters);
   return chain ? stripGlobalPrefix(chain) : null;
+}
+
+function extractZeroArgSdkGetterChain(fnNode: AstNode | undefined): readonly string[] | null {
+  if (!fnNode) return null;
+  if (
+    fnNode.type !== 'ArrowFunctionExpression'
+    && fnNode.type !== 'FunctionExpression'
+    && fnNode.type !== 'FunctionDeclaration'
+  ) {
+    return null;
+  }
+  const params = fnNode.params as AstNode[] | undefined;
+  if (params && params.length > 0) return null;
+  const body = fnNode.body as AstNode | undefined;
+  if (!body) return null;
+  let returned: AstNode | undefined;
+  if (body.type === 'BlockStatement') {
+    const stmts = (body.body as AstNode[] | undefined) ?? [];
+    if (stmts.length === 1 && stmts[0]?.type === 'ReturnStatement') {
+      returned = stmts[0].argument as AstNode | undefined;
+    }
+  } else {
+    returned = body;
+  }
+  const chain = extractAliasSourceChain(returned);
+  if (!chain || chain.length === 0 || !SDK_GLOBAL_NAMES.has(chain[0])) return null;
+  return chain;
+}
+
+function collectSdkGetters(ast: AstNode): Map<string, readonly string[]> {
+  const getters = new Map<string, readonly string[]>();
+  walkAst(ast, [], (node) => {
+    if (node.type === 'FunctionDeclaration') {
+      const id = node.id as AstNode | undefined;
+      if (id?.type === 'Identifier' && typeof id.name === 'string') {
+        const chain = extractZeroArgSdkGetterChain(node);
+        if (chain) getters.set(id.name, chain);
+      }
+    } else if (node.type === 'VariableDeclarator') {
+      const id = node.id as AstNode | undefined;
+      if (id?.type === 'Identifier' && typeof id.name === 'string') {
+        const chain = extractZeroArgSdkGetterChain(node.init as AstNode | undefined);
+        if (chain) getters.set(id.name, chain);
+      }
+    }
+  });
+  return getters;
 }
 
 function resolveAliasedChain(
@@ -261,16 +325,19 @@ function bindPatternAliases(
   }
 }
 
-function collectTrackedAliases(ast: AstNode): Map<string, readonly string[]> {
+function collectTrackedAliases(
+  ast: AstNode,
+  getters?: ReadonlyMap<string, readonly string[]>,
+): Map<string, readonly string[]> {
   const rawAliases = new Map<string, readonly string[]>();
   walkAst(ast, [], (node) => {
     if (node.type === 'VariableDeclarator') {
-      const sourceChain = extractAliasSourceChain(node.init as AstNode | undefined);
+      const sourceChain = extractAliasSourceChain(node.init as AstNode | undefined, getters);
       if (sourceChain) {
         bindPatternAliases(node.id as AstNode | undefined, sourceChain, rawAliases);
       }
     } else if (node.type === 'AssignmentExpression' && node.operator === '=') {
-      const sourceChain = extractAliasSourceChain(node.right as AstNode | undefined);
+      const sourceChain = extractAliasSourceChain(node.right as AstNode | undefined, getters);
       if (sourceChain) {
         bindPatternAliases(node.left as AstNode | undefined, sourceChain, rawAliases);
       }
@@ -912,17 +979,48 @@ export function lintGameAds(input: GameAdsLintInput): GameAdsLintResult {
     }
   }
 
+  const isPlayableAd = Boolean(
+    input.manifest
+    && typeof input.manifest === 'object'
+    && !Array.isArray(input.manifest)
+    && (input.manifest as Record<string, unknown>).playableAd === true,
+  );
+  const sdkStorageFiles = new Set<string>();
+  const localStorageHitsByFile = new Map<string, { line: number; method: string }>();
+  let hasAudioChange = false;
+  let hasPauseChange = false;
+  let firstAdCallSite: { path: string; line: number } | null = null;
+
   const scanSource = (filePath: string, source: string, lineOffset = 0): void => {
     const ast = parseProgram(source);
     if (!ast) return;
-    const aliases = collectTrackedAliases(ast);
+    const getters = collectSdkGetters(ast);
+    const aliases = collectTrackedAliases(ast, getters);
 
     walkAst(ast, [], (node, ancestors) => {
+      if (node.type === 'MemberExpression') {
+        const rawMember = extractCalleeChain(node, getters);
+        if (rawMember) {
+          const memberChain = resolveAliasedChain(rawMember, aliases);
+          if (memberChain.length >= 2 && SDK_GLOBAL_NAMES.has(memberChain[0]) && memberChain[1] === 'storage') {
+            sdkStorageFiles.add(filePath);
+          }
+        }
+        return;
+      }
       if (node.type !== 'CallExpression') return;
-      const rawChain = extractCalleeChain(node.callee as AstNode | undefined);
+      const rawChain = extractCalleeChain(node.callee as AstNode | undefined, getters);
       if (!rawChain) return;
       const chain = resolveAliasedChain(rawChain, aliases);
       const line = (node.loc?.start.line ?? 1) + lineOffset;
+
+      // Direct localStorage usage tracking for SDK001 (regular games only)
+      if (chain.length === 2 && chain[0] === 'localStorage' && LOCAL_STORAGE_METHODS.has(chain[1])) {
+        if (!localStorageHitsByFile.has(filePath)) {
+          localStorageHitsByFile.set(filePath, { line, method: chain[1] });
+        }
+        return;
+      }
 
       // AD001: Direct platform SDK API calls
       if (chain.length === 1 && MONETAG_ZONE_FN_RE.test(chain[0])) {
@@ -958,12 +1056,26 @@ export function lintGameAds(input: GameAdsLintInput): GameAdsLintResult {
         return;
       }
 
+      // SDK platform.* audio/pause tracking for SDK002
+      if (chain.length === 3 && SDK_GLOBAL_NAMES.has(chain[0]) && chain[1] === 'platform') {
+        if (chain[2] === 'onAudioChange') hasAudioChange = true;
+        if (chain[2] === 'onPauseChange') hasPauseChange = true;
+        return;
+      }
+
+      // SDK storage.* tracking for SDK001 (also covers destructured storage method aliases)
+      if (chain.length >= 2 && SDK_GLOBAL_NAMES.has(chain[0]) && chain[1] === 'storage') {
+        sdkStorageFiles.add(filePath);
+        return;
+      }
+
       // SDK ads.showRewarded / showInterstitial / showBanner
       if (chain.length === 3 && SDK_GLOBAL_NAMES.has(chain[0]) && chain[1] === 'ads') {
         const method = chain[2];
         const expectedKind = AD_METHOD_TO_KIND[method];
         if (!expectedKind) return;
 
+        if (!firstAdCallSite) firstAdCallSite = { path: filePath, line };
         if (expectedKind === 'rewarded') stats.rewardedCalls += 1;
         else if (expectedKind === 'interstitial') stats.interstitialCalls += 1;
         else stats.bannerCalls += 1;
@@ -1063,6 +1175,34 @@ export function lintGameAds(input: GameAdsLintInput): GameAdsLintResult {
         fix: `Call ${SDK_GLOBAL_NAME}.lifecycle.ready() once after initial boot and pair ${SDK_GLOBAL_NAME}.lifecycle.gameplayStart() / ${SDK_GLOBAL_NAME}.lifecycle.gameplayStop() around active gameplay rounds.`,
       });
     }
+  }
+
+  // SDK001: Direct localStorage usage without OpenDesignGameSDK.storage as primary in regular games.
+  if (!isPlayableAd) {
+    for (const [filePath, hit] of localStorageHitsByFile.entries()) {
+      if (sdkStorageFiles.has(filePath)) continue;
+      diagnostics.push({
+        code: 'SDK001',
+        severity: 'warning',
+        path: filePath,
+        line: hit.line,
+        message: `Direct localStorage.${hit.method}() usage without ${SDK_GLOBAL_NAME}.storage may fail in sandboxed or portal cloud-save hosts.`,
+        fix: `Prefer async window.${SDK_GLOBAL_NAME}?.storage?.getJson / setJson (keeping try/catch localStorage only as a fallback when SDK storage is absent).`,
+      });
+    }
+  }
+
+  // SDK002: Ad calls present without subscribing to platform audio or pause state hooks.
+  const totalAdCalls = stats.rewardedCalls + stats.interstitialCalls + stats.bannerCalls;
+  if (totalAdCalls > 0 && !hasAudioChange && !hasPauseChange) {
+    diagnostics.push({
+      code: 'SDK002',
+      severity: 'warning',
+      path: firstAdCallSite?.path ?? 'index.html',
+      line: firstAdCallSite?.line ?? 1,
+      message: `Game calls ${SDK_GLOBAL_NAME}.ads without subscribing to platform.onAudioChange or platform.onPauseChange.`,
+      fix: `Subscribe to both window.${SDK_GLOBAL_NAME}?.platform?.onAudioChange?.(...) and onPauseChange?.(...) so host mute/pause events silence game loops and audio (including detached new Audio() instances).`,
+    });
   }
 
   return {

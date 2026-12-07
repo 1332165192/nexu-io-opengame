@@ -111,7 +111,7 @@ async function startLiveWorkspace() {
 }
 
 describe('playableExportE2e', () => {
-  it('bundles AI assets, ESM/importmap, dynamic paths & Mintegral/TikTok hooks across all 9 networks through live /export?bundle=classic', async () => {
+  it('bundles AI assets, ESM/importmap, dynamic paths & Mintegral/TikTok/CN hooks across all 11 networks through live /export?bundle=classic', async () => {
     const { workspaceDir, store, library, games, apiFetch } = await startLiveWorkspace();
 
     const spriteSrc = path.join(workspaceDir, 'ai-sprite.png');
@@ -297,6 +297,18 @@ window.__NESTED_TAG__ = nestedTag;`,
             playable_orientation: 2,
             playable_languages: ['zh', 'en'],
           });
+        }
+        if (network.id === 'douyin_playable') {
+          expect(indexHtml).toContain('playableSDK.openAppStore');
+          expect(JSON.parse(decoder.decode(byName.get('config.json')))).toEqual({
+            playable_orientation: 2,
+            playable_languages: ['zh', 'en'],
+          });
+        }
+        if (network.id === 'tencent_playable') {
+          expect(indexHtml).toContain('TencentGDT.NATIVE.doClick');
+          expect(pkg.checks.find(c => c.label === 'Pure-ASCII filenames')).toMatchObject({ tone: 'ok' });
+          expect(pkg.checks.find(c => c.label === 'Cross-origin tags')).toMatchObject({ tone: 'ok' });
         }
       } else {
         const html = decoder.decode(raw);
@@ -735,5 +747,211 @@ window.bootLocal = function() { return true; };
       tone: 'ok',
       value: 'None besides exitapi.js',
     });
+  });
+
+  it('preserves synchronous <head> classic script execution order before body inline scripts in single-HTML packages', async () => {
+    const { games, apiFetch } = await startLiveWorkspace();
+    const created = await games.create({ prompt: 'Head Classic Order', orientation: 'portrait', playableAd: true, multiplayer: false });
+    await games.write(created.game.id, [
+      {
+        path: 'index.html',
+        content: `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Head Order</title>
+  <script src="./head-config.js"></script>
+</head>
+<body>
+  <button id="cta" onclick="window.openStore()">Install</button>
+  <script>
+    window.__READ_IN_BODY__ = window.__HEAD_CONFIG__ ? window.__HEAD_CONFIG__.multiplier * 7 : -1;
+  </script>
+  <script defer src="./deferred.js"></script>
+</body>
+</html>`,
+      },
+      { path: 'head-config.js', content: 'window.__HEAD_CONFIG__ = { multiplier: 3 };' },
+      { path: 'deferred.js', content: 'window.__DEFERRED_OBSERVED__ = window.__READ_IN_BODY__;' },
+    ]);
+
+    const pkg = await buildPlayablePackage(created.game.id, {
+      orientation: 'portrait',
+      ios: 'https://apps.apple.com/app/id5',
+      android: 'https://play.google.com/store/apps/details?id=com.headorder',
+      buttonText: 'Install',
+      networkName: 'AppLovin',
+      slug: 'head-order',
+    }, apiFetch);
+
+    expect(pkg.checks.filter(c => c.tone === 'fail')).toEqual([]);
+    const html = await pkg.blob.text();
+    const scripts = inlineScriptBodies(html);
+    const headIdx = scripts.findIndex(s => s.includes('__HEAD_CONFIG__') && s.includes('multiplier'));
+    const bodyIdx = scripts.findIndex(s => s.includes('__READ_IN_BODY__'));
+    const deferIdx = scripts.findIndex(s => s.includes('__DEFERRED_OBSERVED__'));
+    expect(headIdx).toBeGreaterThanOrEqual(0);
+    expect(bodyIdx).toBeGreaterThan(headIdx);
+    expect(deferIdx).toBeGreaterThan(bodyIdx);
+
+    const fakeWin: Record<string, unknown> = { navigator: { userAgent: 'iPhone' } };
+    const ctx = vm.createContext({ window: fakeWin, navigator: fakeWin.navigator });
+    for (const s of scripts) vm.runInContext(s, ctx);
+    expect(fakeWin.__READ_IN_BODY__).toBe(21);
+    expect(fakeWin.__DEFERRED_OBSERVED__).toBe(21);
+  });
+
+  it('inlines HTML srcset and maps dynamic srcset, Audio, Image, and XMLHttpRequest in the asset-map shim without violating Moloco XHR bans', async () => {
+    const { games, apiFetch } = await startLiveWorkspace();
+    const created = await games.create({ prompt: 'Srcset Audio XHR', orientation: 'portrait', playableAd: true, multiplayer: false });
+    const { dir: gameDir } = await games.locate(created.game.id, true);
+    await mkdir(path.join(gameDir, 'assets'), { recursive: true });
+    await writeFile(path.join(gameDir, 'assets/hero-1x.webp'), TINY_WEBP);
+    await writeFile(path.join(gameDir, 'assets/hero-2x.webp'), TINY_WEBP);
+    await writeFile(path.join(gameDir, 'assets/sfx.wav'), makeTinyWav());
+
+    await games.write(created.game.id, [
+      {
+        path: 'index.html',
+        content: `<!DOCTYPE html>
+<html><head><title>Media</title></head><body>
+  <picture>
+    <source srcset="./assets/hero-2x.webp 2x">
+    <img id="hero" src="./assets/hero-1x.webp" srcset="./assets/hero-1x.webp 1x, ./assets/hero-2x.webp 2x">
+  </picture>
+  <button onclick="window.openStore()">Play</button>
+  <script>
+    window.__MEDIA_PATHS__ = ['hero-1x', 'hero-2x'].map(n => './assets/' + n + '.webp');
+    window.__AUDIO_PATH__ = './assets/' + 'sfx' + '.wav';
+  </script>
+</body></html>`,
+      },
+    ]);
+
+    const applovinPkg = await buildPlayablePackage(created.game.id, {
+      orientation: 'portrait',
+      ios: 'https://apps.apple.com/app/id6',
+      android: 'https://play.google.com/store/apps/details?id=com.media',
+      buttonText: 'Play',
+      networkName: 'AppLovin',
+      slug: 'media-applovin',
+    }, apiFetch);
+    expect(applovinPkg.checks.filter(c => c.tone === 'fail')).toEqual([]);
+    const html = await applovinPkg.blob.text();
+    expect(html).not.toContain('./assets/hero-1x.webp 1x');
+    expect(html).not.toContain('./assets/hero-2x.webp 2x');
+    expect(html).toMatch(/srcset="data:image\/webp;base64,[^"]+ 1x, data:image\/webp;base64,[^"]+ 2x"/);
+    expect(html).toMatch(/<source\b[^>]*srcset="data:image\/webp;base64,[^"]+ 2x"/);
+
+    const shimScript = inlineScriptBodies(html).find(s => s.includes('window.__OM_ASSETS__='));
+    expect(shimScript).toBeDefined();
+
+    class FakeImg {
+      private _src = '';
+      private _srcset = '';
+      get src() { return this._src; }
+      set src(v: string) { this._src = v; }
+      get srcset() { return this._srcset; }
+      set srcset(v: string) { this._srcset = v; }
+      setAttribute(name: string, val: string) {
+        if (name.toLowerCase() === 'src') this._src = val;
+        if (name.toLowerCase() === 'srcset') this._srcset = val;
+      }
+    }
+    class FakeAudio {
+      passedSrc?: string;
+      constructor(src?: string) { this.passedSrc = src; }
+    }
+    class FakeXHR {
+      openedUrl = '';
+      open(_method: string, url: string) { this.openedUrl = url; }
+    }
+    const fakeWin: Record<string, unknown> = { Audio: FakeAudio, Image: FakeImg, XMLHttpRequest: FakeXHR };
+    const ctx = vm.createContext({
+      window: fakeWin,
+      HTMLImageElement: FakeImg,
+      HTMLSourceElement: FakeImg,
+      HTMLMediaElement: undefined,
+      Audio: FakeAudio,
+      Image: FakeImg,
+      XMLHttpRequest: FakeXHR,
+      document: { baseURI: 'https://ads.example.com/ad/index.html' },
+      URL,
+    });
+    vm.runInContext(shimScript!, ctx);
+
+    const a = new (fakeWin.Audio as typeof FakeAudio)('./assets/sfx.wav');
+    expect(a.passedSrc?.startsWith('data:audio/wav;base64,')).toBe(true);
+    const img = new (fakeWin.Image as typeof FakeImg)();
+    img.srcset = './assets/hero-1x.webp 1x, ./assets/hero-2x.webp 2x';
+    expect(img.srcset).toMatch(/^data:image\/webp;base64,[^ ]+ 1x, data:image\/webp;base64,[^ ]+ 2x$/);
+    const xhr = new FakeXHR();
+    xhr.open('GET', './assets/hero-1x.webp');
+    expect(xhr.openedUrl.startsWith('data:image/webp;base64,')).toBe(true);
+
+    // Moloco must NOT emit XMLHttpRequest in the asset shim so its XHR ban stays clean.
+    const molocoPkg = await buildPlayablePackage(created.game.id, {
+      orientation: 'portrait',
+      ios: 'https://apps.apple.com/app/id6',
+      android: 'https://play.google.com/store/apps/details?id=com.media',
+      buttonText: 'Play',
+      networkName: 'Moloco',
+      slug: 'media-moloco',
+    }, apiFetch);
+    expect(molocoPkg.checks.filter(c => c.tone === 'fail')).toEqual([]);
+    expect(molocoPkg.checks.find(c => c.label === 'XMLHttpRequest')).toMatchObject({ tone: 'ok' });
+    expect(await molocoPkg.blob.text()).not.toContain('XMLHttpRequest');
+  });
+
+  it('audits all text assets (JSON, GLTF, atlas, SVG) in ZIP packages for external hosts and remaps Tencent non-ASCII paths', async () => {
+    const { games, apiFetch } = await startLiveWorkspace();
+    const created = await games.create({ prompt: 'Text Asset Audit', orientation: 'portrait', playableAd: true, multiplayer: false });
+    const { dir: gameDir } = await games.locate(created.game.id, true);
+    await mkdir(path.join(gameDir, 'assets'), { recursive: true });
+    await writeFile(path.join(gameDir, 'assets/英雄.png'), TINY_PNG);
+    await writeFile(path.join(gameDir, 'assets/scene.gltf'), JSON.stringify({
+      asset: { version: '2.0' },
+      images: [{ uri: 'https://cdn-model.example.com/tex.png' }],
+    }));
+    await writeFile(path.join(gameDir, 'assets/icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle r="8"/></svg>');
+    await games.write(created.game.id, [{
+      path: 'index.html',
+      content: '<!DOCTYPE html><html><head><title>Audit</title></head><body><img src="./assets/英雄.png"><img src="./assets/icon.svg"><button onclick="window.openStore()">Go</button></body></html>',
+    }]);
+
+    for (const networkName of ['Google Ads', 'TikTok / Pangle', 'Douyin / OceanEngine', 'Tencent Ads / YLH']) {
+      const pkg = await buildPlayablePackage(created.game.id, {
+        orientation: 'portrait',
+        ios: 'https://apps.apple.com/app/id7',
+        android: 'https://play.google.com/store/apps/details?id=com.audit',
+        buttonText: 'Go',
+        networkName,
+        slug: 'zip-text-audit',
+      }, apiFetch);
+      expect(pkg.checks.find(c => c.label === 'External resources')).toMatchObject({
+        tone: 'fail',
+        vars: { hosts: 'cdn-model.example.com' },
+      });
+    }
+
+    // Replace remote URI with local asset -> all ZIP checks pass, including Tencent pure-ASCII remapping & SVG xmlns allowance.
+    clearPublishBundleCache();
+    await writeFile(path.join(gameDir, 'assets/scene.gltf'), JSON.stringify({
+      asset: { version: '2.0' },
+      images: [{ uri: './icon.svg' }],
+    }));
+    const tencentClean = await buildPlayablePackage(created.game.id, {
+      orientation: 'portrait',
+      ios: 'https://apps.apple.com/app/id7',
+      android: 'https://play.google.com/store/apps/details?id=com.audit',
+      buttonText: 'Go',
+      networkName: 'Tencent Ads / YLH',
+      slug: 'zip-tencent-clean',
+    }, apiFetch);
+    expect(tencentClean.checks.filter(c => c.tone === 'fail')).toEqual([]);
+    expect(tencentClean.checks.find(c => c.label === 'Pure-ASCII filenames')).toMatchObject({ tone: 'ok' });
+    expect(tencentClean.checks.find(c => c.label === 'Cross-origin tags')).toMatchObject({ tone: 'ok' });
+    const tencentZip = await unzipArchive(new Uint8Array(await tencentClean.blob.arrayBuffer()));
+    expect([...tencentZip.keys()].every(name => /^[\x20-\x7e]+$/.test(name))).toBe(true);
   });
 });

@@ -1730,3 +1730,111 @@ test('Kernel MCP export action and HTTP GET /export support format=openpaas with
   assert.equal(dualVfs.passed, true);
   assert.equal(readExportZipEntries(dualVfs.data).get('levels.json')?.toString('utf8'), '{"stages":[1,2]}');
 });
+
+test('OpenPaaS export bridge exposes ES5-safe init() and platform audio/pause hooks wired to sud lifecycle events', async () => {
+  const script = buildOpenPaaSBridgeScript({
+    placements: [{ id: 'revive', kind: 'rewarded', label: 'Revive' }],
+    defaultRewardedUnitId: 'adunit-r1',
+    minLoadIntervalMs: 0,
+    errorCooldownMs: 0,
+  });
+  assert.doesNotThrow(() => {
+    parseAcorn(script, { ecmaVersion: 5, sourceType: 'script' });
+  });
+
+  let onHideCb: (() => void) | undefined;
+  let onShowCb: (() => void) | undefined;
+  let onIntBeginCb: (() => void) | undefined;
+  let onIntEndCb: (() => void) | undefined;
+  let closeAdCb: ((res?: { isEnded?: boolean }) => void) | undefined;
+
+  const sandbox: Record<string, unknown> = {
+    console,
+    Math, Number, String, Boolean, Array, Object, Date, JSON, Error, RegExp, Set, Promise, isFinite,
+    setTimeout, clearTimeout,
+    sud: {
+      getSystemInfoSync: () => ({ language: 'zh_CN', windowWidth: 390, windowHeight: 844, pixelRatio: 2 }),
+      onHide: (fn: () => void) => { onHideCb = fn; },
+      onShow: (fn: () => void) => { onShowCb = fn; },
+      onAudioInterruptionBegin: (fn: () => void) => { onIntBeginCb = fn; },
+      onAudioInterruptionEnd: (fn: () => void) => { onIntEndCb = fn; },
+      createRewardedVideoAd: () => {
+        let onLoadCb: (() => void) | undefined;
+        return {
+          onLoad: (fn: () => void) => { onLoadCb = fn; },
+          onClose: (fn: (res?: { isEnded?: boolean }) => void) => { closeAdCb = fn; },
+          onError: () => {},
+          load: () => { queueMicrotask(() => onLoadCb?.()); return Promise.resolve(); },
+          show: () => Promise.resolve(),
+          destroy: () => {},
+        };
+      },
+    },
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInContext(script, vm.createContext(sandbox));
+
+  const sdk = sandbox[GAME_SDK_CONFIG.globalName] as Record<string, any>;
+  const initInfo = await sdk.init();
+  assert.deepEqual(JSON.parse(JSON.stringify(initInfo)), {
+    ok: true,
+    provider: 'openpaas',
+    platformId: 'openpaas',
+    language: 'zh',
+    isAudioEnabled: true,
+    isPaused: false,
+  });
+  assert.equal(sdk.platform.id(), 'openpaas');
+  assert.equal(sdk.platform.language(), 'zh');
+
+  const audioLog: boolean[] = [];
+  const pauseLog: boolean[] = [];
+  let audioMutedOnDisable: boolean | null = null;
+  const offAudio = sdk.platform.onAudioChange((v: boolean) => {
+    audioLog.push(v);
+    if (v === false) {
+      const ctrl = sandbox.__OM_AUDIO_GUARD_CTRL__ as { isMuted?: () => boolean } | undefined;
+      audioMutedOnDisable = Boolean(ctrl?.isMuted?.());
+    }
+  });
+  const offPause = sdk.platform.onPauseChange((v: boolean) => pauseLog.push(v));
+
+  onHideCb?.();
+  assert.equal(sdk.platform.isPaused(), true);
+  assert.equal(sdk.platform.isAudioEnabled(), false);
+  onShowCb?.();
+  assert.equal(sdk.platform.isPaused(), false);
+  assert.equal(sdk.platform.isAudioEnabled(), true);
+
+  onIntBeginCb?.();
+  assert.equal(sdk.platform.isPaused(), true);
+  assert.equal(sdk.platform.isAudioEnabled(), false);
+  onIntEndCb?.();
+  assert.equal(sdk.platform.isPaused(), false);
+  assert.equal(sdk.platform.isAudioEnabled(), true);
+
+  audioMutedOnDisable = null;
+  let pausedInsideResume: boolean | null = null;
+  let audioInsideResume: boolean | null = null;
+  const flight = sdk.ads.showRewarded('revive', {
+    onResume: () => {
+      pausedInsideResume = sdk.platform.isPaused();
+      audioInsideResume = sdk.platform.isAudioEnabled();
+    },
+  });
+  assert.equal(audioMutedOnDisable, true, 'AudioGuard must already be muted when onAudioChange(false) fires on ad enter');
+  assert.equal(sdk.platform.isPaused(), true);
+  assert.equal(sdk.platform.isAudioEnabled(), false);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  closeAdCb?.({ isEnded: true });
+  assert.equal((await flight).rewarded, true);
+  assert.equal(pausedInsideResume, false, 'platform.isPaused() must be false inside onResume');
+  assert.equal(audioInsideResume, true, 'platform.isAudioEnabled() must be true inside onResume');
+  assert.equal(sdk.platform.isPaused(), false);
+  assert.equal(sdk.platform.isAudioEnabled(), true);
+
+  offAudio();
+  offPause();
+  assert.deepEqual(audioLog, [false, true, false, true, false, true]);
+  assert.deepEqual(pauseLog, [true, false, true, false, true, false]);
+});
