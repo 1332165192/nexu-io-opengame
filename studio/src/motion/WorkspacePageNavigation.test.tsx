@@ -1303,7 +1303,8 @@ it('opens each home example and the image creation entry', async () => {
   expect(container.querySelector<HTMLInputElement>('[aria-label="Asset draft"]')?.value).toContain('amber glass bottle');
   await traverse(-1);
   await click('Design Studio');
-  expect(page()).toMatchObject({ designScene: 'prototype', studio: null });
+  // Design Studio opens Super Agent in its design mode, on the interactive prototype module.
+  expect(page()).toMatchObject({ superAgent: true, superAgentMode: 'design', superAgentDesignModule: 'prototype', studio: null });
   await traverse(-1);
 });
 
@@ -1712,8 +1713,7 @@ it.each([
   if (studioEntry) {
     expect(studioEntry.getAttribute('aria-current')).toBeNull();
     await click(studioTitle!);
-    expect(page().designScene).toBeTruthy();
-    expect(page().studio).toBeNull();
+    expect(page()).toMatchObject({ superAgent: true, superAgentMode: 'design', studio: null });
     // The studio page shows the sidebar, which no longer lists Design Studio, so only the generator entry is checked.
     expect(button(label).getAttribute('aria-current')).toBeNull();
     await traverse(-2);
@@ -2267,10 +2267,10 @@ it('does not restore the Skills trigger when navigating home via the wordmark', 
   expect(page().skills).toBe(true);
 
   const restoreFocus = vi.spyOn(skills, 'focus');
-  // The Skills page shows the top bar, whose wordmark starts a new task.
+  // The Skills page shows the top bar, whose wordmark goes back to the Explore home.
   const wordmark = container.querySelector<HTMLButtonElement>('.om-home-topnav-brand')!;
   await act(async () => wordmark.click());
-  expect(page()).toMatchObject({ superAgent: true, skills: false });
+  expect(page()).toMatchObject({ explore: true, superAgent: false, skills: false });
   expect(restoreFocus).not.toHaveBeenCalled();
 });
 

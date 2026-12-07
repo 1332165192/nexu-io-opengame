@@ -70,7 +70,7 @@ export function HomeTopNav({
 
   return (
     <header className="om-home-topnav" aria-label={t('Home navigation')}>
-      <Button variant="plain" type="button" className="om-nav-item om-home-topnav-brand" aria-label={brand.editorName} onClick={onNewTask}>
+      <Button variant="plain" type="button" className="om-nav-item om-home-topnav-brand" aria-label={brand.editorName} onClick={() => { click('nav_explore', 'explore'); onOpenPage('explore'); }}>
         <BrandLogo variant="editor" compact />
       </Button>
       <nav className="om-home-topnav-links" aria-label={t('Home navigation')}>

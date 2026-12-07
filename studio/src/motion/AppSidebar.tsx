@@ -1021,9 +1021,7 @@ export function AppSidebar({
             type="button"
             className="om-nav-item om-app-brand"
             aria-label={brand.editorName}
-            onPointerEnter={() => prefetchStudioTarget('agent')}
-            onFocus={() => prefetchStudioTarget('agent')}
-            onClick={() => navigateAndClose(onNewTask)}
+            onClick={() => navigateAndClose(() => onOpenPage('explore'))}
           >
             <BrandLogo variant="editor" compact />
           </Button>
@@ -1442,9 +1440,11 @@ export function AppCollapsedTopBar({
   settings,
   trackingPage,
   pageTitle,
+  onOpenPage,
 }: Pick<
   AppNavigationProps,
   | 'currentPage'
+  | 'onOpenPage'
   | 'onNewTask'
   | 'onSelectChat'
   | 'onNavigate'
@@ -1540,7 +1540,7 @@ export function AppCollapsedTopBar({
             type="button"
             className="om-nav-item om-app-brand"
             aria-label={brand.editorName}
-            onClick={onNewTask}
+            onClick={() => onOpenPage('explore')}
           >
             <BrandLogo variant="editor" compact />
           </Button>
