@@ -17,6 +17,7 @@ import { ScaledPreviewThumb } from '../design/ScaledPreviewThumb';
 import { useI18n } from '../i18n/I18n';
 import { useNearViewport } from '../hooks/useNearViewport';
 import { AssetHoverVideo } from '../motion/AssetHoverVideo';
+import { HorizontalRail } from '../motion/HorizontalRail';
 import { GameModeIcon } from '../../../packages/design-system/react/GameModeIcon';
 import { GamepadIcon } from '../icons/GamepadIcon';
 import { RemixIcon } from '../icons/RemixIcons';
@@ -1122,12 +1123,10 @@ export function ModeResourceShowcase({
   }, []);
   const [gameSort, setGameSort] = useState<GameSort>('relevance');
   const [visibleCount, setVisibleCount] = useState(PAGE_BATCH_SIZE);
-  const [tabsOverflow, setTabsOverflow] = useState<{ start: boolean; end: boolean }>({ start: false, end: false });
   const [showcaseBarStuck, setShowcaseBarStuck] = useState(false);
   const gameTitleRef = useRef<HTMLDivElement>(null);
   const showcaseSectionRef = useRef<HTMLElement | null>(null);
   const showcaseBarSentinelRef = useRef<HTMLDivElement | null>(null);
-  const tabsRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const scrollToShowcase = useCallback((destination: 'templates' | 'game-title', fromNavigation = false) => {
@@ -1705,26 +1704,6 @@ export function ModeResourceShowcase({
       observer?.disconnect();
     };
   }, [mode.id, showGameLeaderboards]);
-
-  // Track horizontal overflow on the filter tab strip to reveal subtle edge fades without extra chrome.
-  useEffect(() => {
-    const el = tabsRef.current;
-    if (!el) return;
-    const syncOverflow = () => {
-      const maxScroll = el.scrollWidth - el.clientWidth;
-      const start = el.scrollLeft > 4;
-      const end = maxScroll - el.scrollLeft > 4;
-      setTabsOverflow(prev => (prev.start === start && prev.end === end ? prev : { start, end }));
-    };
-    syncOverflow();
-    el.addEventListener('scroll', syncOverflow, { passive: true });
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(syncOverflow) : null;
-    observer?.observe(el);
-    return () => {
-      el.removeEventListener('scroll', syncOverflow);
-      observer?.disconnect();
-    };
-  }, [filters, mode.id, showGameLeaderboards]);
 
   const isLoading = activeResourceList ? activeResourceList.state.status === 'loading' : !curatedCards
     && (
@@ -2331,15 +2310,19 @@ export function ModeResourceShowcase({
           <div ref={showcaseBarSentinelRef} className="om-sa-showcase-bar-sentinel" aria-hidden="true" />
         )}
         <div className="om-sa-showcase-bar" data-stuck={mode.id === 'game' && showcaseBarStuck ? 'true' : undefined}>
-          <div
-            ref={tabsRef}
-            className={mode.id === 'game' ? 'om-sa-showcase-tabs om-game-category-tabs' : 'om-sa-showcase-tabs'}
-            data-overflow-start={tabsOverflow.start || undefined}
-            data-overflow-end={tabsOverflow.end || undefined}
-            role="tablist"
-            aria-label={t('Template filters')}
+          <HorizontalRail
+            label="Template filters"
+            className="om-category-strip om-sa-showcase-tabs-rail"
+            viewportClassName="om-category-strip-viewport"
+            selection={activeFilter}
+            plainArrows
           >
-            {filters.map(({ id, label, count = workspaceCounts[id] }) => (
+            <div
+              className={mode.id === 'game' ? 'om-sa-showcase-tabs om-game-category-tabs' : 'om-sa-showcase-tabs'}
+              role="tablist"
+              aria-label={t('Template filters')}
+            >
+              {filters.map(({ id, label, count = workspaceCounts[id] }) => (
               <Button
                 key={id}
                 variant="plain"
@@ -2398,7 +2381,8 @@ export function ModeResourceShowcase({
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>
             ))}
-          </div>
+            </div>
+          </HorizontalRail>
           {(mode.id === 'design' || mode.id === 'research' || mode.id === 'visualization') ? (
             <div className="om-sa-design-bar-controls">
               <span className="om-field om-sa-game-search om-sa-design-search">

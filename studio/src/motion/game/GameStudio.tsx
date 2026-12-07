@@ -40,7 +40,6 @@ import {
   reportEntitlementModalClick,
   reportEntitlementModalView,
 } from '../pageTracking';
-import { WorkspaceBack } from '../WorkspaceBack';
 import { useOptionalWorkspaceChrome } from '../WorkspaceChromeContext';
 import { MotionIcon } from '../icons';
 import { projectHref } from '../workspaceRouting';
@@ -661,7 +660,6 @@ export function GameStudio({
     <div className="om-game-main">
     <div ref={root} className="om-game-scroll">
     <div className="om-game-page">
-      <WorkspaceBack fallback={onExplore} />
       <section className="om-game-showcase" aria-label={t('Game Studio')}>
         {/* The five most popular games fan out above the headline; each opens its detail page. */}
         <div className="om-game-fan">{fanned.map((game, index) => <Button key={game.id} variant="plain" className="om-game-fan-card" data-slot={index} aria-label={t('Play {title}', { title: game.title })} onClick={() => open(game, 'game_market', index)}>

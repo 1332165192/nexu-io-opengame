@@ -6544,9 +6544,21 @@
     gap: var(--motion-space-8);
   }
 
-  .om-sa-showcase-bar > .om-sa-showcase-tabs {
+  .om-sa-showcase-bar > :is(.om-sa-showcase-tabs, .om-sa-showcase-tabs-rail) {
     flex: 1 1 100%;
   }
+}
+
+.om-sa-showcase-tabs-rail {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.om-sa-showcase-tabs-rail .om-sa-showcase-tabs {
+  width: max-content;
+  flex-wrap: nowrap;
+  overflow-x: visible;
+  mask-image: none;
 }
 
 .om-sa-showcase-tabs {
@@ -6625,7 +6637,7 @@
 }
 
 .om-sa-showcase-tabs.om-game-category-tabs {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   overflow-x: visible;
   mask-image: none;
 }
