@@ -19,7 +19,7 @@ import {
   styleLabels,
 } from './game/gameCatalog';
 import { LEADERBOARD_IP_EXCLUDED } from './game/gameLeaderboardData';
-import { bundledMarketTrendsSnapshot, type MarketTrendRegion } from './game/gameMarketTrends';
+import { bundledMarketTrendsSnapshot, detectDefaultTrendRegion, type MarketTrendRegion } from './game/gameMarketTrends';
 import { gamePreviewUrl } from './game/gamePreviewUrl';
 import { localizedGameTitle } from './game/gameSuperAgent';
 import { send, slugField } from './reporting';
@@ -360,7 +360,7 @@ export function HomeGameShelf({ onOpenGame, onOpenAll }: { onOpenGame: (id: stri
     return () => { active = false; };
   }, []);
 
-  const region: MarketTrendRegion = locale.toLowerCase().startsWith('zh') ? 'cn' : 'global';
+  const region = useMemo(() => detectDefaultTrendRegion(locale), [locale]);
   const eligible = useMemo(
     () => (catalog ?? []).filter(game => isMarketGame(game) && coverUrl(game) && !LEADERBOARD_IP_EXCLUDED.has(game.id)),
     [catalog],
