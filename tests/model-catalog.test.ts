@@ -409,7 +409,7 @@ test('Super Agent chat acquire_catalog binds built-in kits to the current conver
   t.mock.method(globalThis, 'fetch', async () => { remoteCalls++; throw new Error('Offline remote catalog'); });
   const results = new Map<number, any>();
   const calls = [
-    { action: 'acquire_catalog', catalogId: 'opengame-kits:environment/treasure_chest', dimension: '3d', requestId: 'kit-1' },
+    { action: 'acquire_catalog', catalogId: 'opengame-kits:environment/treasure_chest', dimension: null, requestId: 'kit-1' },
     { action: 'acquire_catalog', catalogId: 'opengame-kits:environment/treasure_chest', dimension: '3d', requestId: 'kit-2',
       params: { conversationId: '00000000-0000-4000-8000-0000000000ff' } },
   ];
