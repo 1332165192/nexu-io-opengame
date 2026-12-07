@@ -72,7 +72,7 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
       data-reaction={reaction.id}
       onClick={() => { react(reaction.id); onPick?.(); }}
     >
-      <span key={burst?.id === reaction.id ? burst.count : 0} className={burst?.id === reaction.id ? 'om-game-community-pop' : undefined} aria-hidden="true">{reaction.emoji}</span>
+      <span key={burst?.id === reaction.id ? burst.count : 0} className={burst?.id === reaction.id ? 'om-game-community-reaction-emoji om-game-community-pop' : 'om-game-community-reaction-emoji'} aria-hidden="true">{reaction.emoji}</span>
       {count(reaction.id) > 0 && <span className="om-game-community-reaction-count">{formatCommunityCount(count(reaction.id), locale)}</span>}
     </Button>
   );
@@ -103,7 +103,7 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
         onClick={() => setPickerOpen(open => !open)}
       >
         <span key={burst?.count ?? 0} className={burst ? 'om-game-community-reaction-stack om-game-community-pop' : 'om-game-community-reaction-stack'} aria-hidden="true">
-          {top.length > 0 ? top.map(reaction => <span key={reaction.id}>{reaction.emoji}</span>) : <span>🙂</span>}
+          {top.length > 0 ? top.map(reaction => <span key={reaction.id} className="om-game-community-reaction-emoji">{reaction.emoji}</span>) : <span className="om-game-community-reaction-emoji">🙂</span>}
         </span>
         {total > 0 ? <span className="om-game-community-reaction-count" data-reaction-total>{formatCommunityCount(total, locale)}</span> : <RemixIcon name="add-line" size={11} />}
       </Button>

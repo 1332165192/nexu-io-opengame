@@ -170,8 +170,12 @@
 .om-game-community-reaction-add { gap: 1px; color: var(--motion-muted); }
 .om-game-community-reaction-summary { gap: var(--motion-space-6); padding: 0 var(--motion-space-8); }
 .om-game-community-reaction-stack { display: inline-flex; align-items: center; }
-.om-game-community-reaction-stack > span { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-inline-start: -2px; border-radius: var(--motion-radius-full);
-  background: var(--motion-panel); font-size: 13px; line-height: 1; }
+/* Emoji take their line metrics from the emoji font, not the UI font, in a square whole-pixel cell: otherwise each glyph
+   lands on a fractional pixel and they render at visibly different heights side by side. */
+.om-game-community-reaction-emoji { display: inline-grid; place-items: center; width: 18px; height: 18px; flex-shrink: 0;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-size: 15px; line-height: 18px; text-align: center; }
+.om-game-community-reaction-stack > .om-game-community-reaction-emoji { width: 20px; height: 20px; margin-inline-start: -2px; border-radius: var(--motion-radius-full);
+  background: var(--motion-panel); font-size: 14px; line-height: 20px; }
 .om-game-community-reaction-stack > span:first-child { margin-inline-start: 0; }
 .om-game-community-reaction-summary .om-game-community-reaction-count { color: var(--motion-muted); }
 .om-game-community-reaction-add[aria-expanded="true"] { background: var(--motion-hover); }
