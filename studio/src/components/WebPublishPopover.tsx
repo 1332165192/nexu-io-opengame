@@ -35,8 +35,9 @@ export interface WebPublishPopoverProps {
   lazy?: boolean;
   disabled?: boolean;
   triggerLabel?: string;
-  triggerIcon?: string;
+  triggerIcon?: string | null;
   triggerClassName?: string;
+  showTriggerTitle?: boolean;
   iconOnly?: boolean;
   autoOpen?: boolean;
   onAutoOpenConsumed?: () => void;
@@ -138,6 +139,7 @@ export function WebPublishPopover({
   triggerLabel,
   triggerIcon = 'share-forward-line',
   triggerClassName,
+  showTriggerTitle = true,
   iconOnly = false,
   autoOpen = false,
   onAutoOpenConsumed,
@@ -506,7 +508,7 @@ export function WebPublishPopover({
           data-active={open || undefined}
           aria-label={shareLabel}
           aria-expanded={open}
-          icon={<RemixIcon name={triggerIcon} size={17} />}
+          icon={<RemixIcon name={triggerIcon ?? 'share-forward-line'} size={17} />}
         />
       ) : (
         <Button
@@ -524,10 +526,10 @@ export function WebPublishPopover({
           data-active={open || undefined}
           data-live={triggerLive || undefined}
           aria-label={shareLabel}
-          title={shareLabel}
+          title={showTriggerTitle ? shareLabel : undefined}
           aria-expanded={open}
         >
-          <RemixIcon name={triggerIcon} size={14} />
+          {triggerIcon && <RemixIcon name={triggerIcon} size={14} />}
           <span className="om-web-publish-trigger-label">{shareLabel}</span>
           {showPlayStats && triggerPlays > 0 ? (
             <span className="om-web-publish-trigger-count" data-testid="web-publish-trigger-count">

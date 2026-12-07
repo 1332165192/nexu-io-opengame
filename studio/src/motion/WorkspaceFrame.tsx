@@ -33,6 +33,7 @@ import { GITHUB_REPOSITORY } from './githubRepository';
 import { trackMotion } from './tracking';
 import { WorkspaceUtilityActions } from './ApplicationChrome';
 import { AppCollapsedTopBar, AppSidebar, DesktopWindowControls, preloadSidebarFlyoutMenus, type AppNavigationProps } from './AppSidebar';
+import { SourceUpdateNotice } from './SourceUpdateNotice';
 import { AgentTasksProvider } from '../super-agent/AgentTasksContext';
 import { BlackFridayTopBanner } from './BlackFridayTopBanner';
 import { lazyWithChunkReload } from '../utils/chunkReload';
@@ -414,6 +415,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const openAccountSettings = useCallback(() => openSettings('account'), [openSettings]);
   const openSubscriptionSettings = useCallback(() => openSettings('subscription'), [openSettings]);
   const effectiveSaveState = editorState?.saveState || saveState;
+  const [sourceUpdateAnchor, setSourceUpdateAnchor] = useState<HTMLElement | null>(null);
   const chromeAssetsOpen = assetsOpen && !settings && !templatesPage;
   const chromeSkillsOpen = skillsOpen && !settings;
   const chromeSettingsOpen = Boolean(settings) || pageOpen;
@@ -449,6 +451,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     navigationCollapsed,
     projectNavigation,
     settingsOpen: chromeSettingsOpen,
+    setSourceUpdateAnchor,
   }), [
     workspace,
     switchingDisabled,
@@ -522,8 +525,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const openScenarioHub = useCallback((fromPage = false) => {
     navigatePage({ scenarioHub: true, scenarioCategory: null, templates: false, ...lastExplore.current }, false, fromPage ? 'from-page' : undefined);
   }, [navigatePage]);
-  const openScenario = useCallback((scenario: ScenarioId, runId?: string, fromPage = false) => {
-    navigatePage({ scenario, scenarioRun: runId ?? null, scenarioStep: null, templates: false, ...lastExplore.current }, false, fromPage ? 'from-page' : undefined);
+  const openScenario = useCallback((scenario: ScenarioId, runId?: string, fromPage = false, scenarioEntry?: WorkspacePage['scenarioEntry']) => {
+    navigatePage({ scenario, scenarioEntry, scenarioRun: runId ?? null, scenarioStep: null, templates: false, ...lastExplore.current }, false, fromPage ? 'from-page' : undefined);
   }, [navigatePage]);
   const visibleSettings = templatesPage || standaloneMcp ? null : settings;
   const superAgentActive = page.superAgent && !visibleSettings && !templatesPage;
@@ -658,6 +661,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     setAgentHomeVisit(visit => visit + 1);
   }, [navigatePage]);
 
+  const navDesignWorkflow = navPage.scenarioEntry === 'design';
   const collapsedPageTitle = (() => {
     if (navSettings === 'brand-kit') return t('Library');
     if (navSettings) return t('Settings');
@@ -666,6 +670,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     if (navPage.modelOverview) return t('Models');
     if (navCurrentPage === 'explore') return t('Explore');
     if (navCurrentPage === 'mcp') return 'MCP';
+    if (navDesignWorkflow) return t('Design Studio');
     if (navPage.scenario || navPage.scenarioHub) return t('Workflows');
     if (navPage.specialty) return t(navPage.specialty.title);
     if (navPage.motion || navEditorActive) return t('Motion Studio');
@@ -693,9 +698,11 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     soundTab: navTemplatesPage ? null : navPage.soundTab ?? null,
     specialty: navPage.specialty,
     motionActive: !navTemplatesPage && (navPage.motion || navEditorActive),
-    designActive: !navTemplatesPage && Boolean(navPage.designScene),
+    designActive: !navTemplatesPage && (Boolean(navPage.designScene) || navDesignWorkflow),
     cinemaActive: !navTemplatesPage && navPage.cinemaLanding,
-    scenarioActive: !navTemplatesPage && !navSettings ? (navPage.scenario ?? (navPage.scenarioHub ? 'hub' : null)) : null,
+    scenarioActive: !navTemplatesPage && !navSettings && !navDesignWorkflow
+      ? (navPage.scenario ?? (navPage.scenarioHub ? 'hub' : null))
+      : null,
     settings: navSettings,
     trackingPage: navTrackingPage,
     onNewTask: openNewAgentTask,
@@ -848,6 +855,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         selectAssetRoute={selectAssetRoute}
       />
       <OverlayLayer {...overlaySharedProps} placement="in-workspace" />
+      {!hostChrome && <SourceUpdateNotice anchor={sourceUpdateAnchor} onNotify={appNavProps.onNotify} />}
             </div>
           </div>
         </div>

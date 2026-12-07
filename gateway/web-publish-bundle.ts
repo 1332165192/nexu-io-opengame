@@ -330,7 +330,7 @@ export function clearPublishBundleCache(): void {
   bundleCache.clear();
 }
 
-const GAME_NON_SOURCE_DIR_RE = /^(?:trailer|design|exports|publish|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$)/i;
+const GAME_NON_SOURCE_DIR_RE = /^(?:trailer|design|exports|publish|wechat-minigame|openpaas-minigame|assets\/playtests|assets-raw)(?:\/|$)/i;
 
 async function computeSourceStatSignature(
   sourcePath: string,
@@ -380,6 +380,7 @@ async function collectSourceFiles(
   sourcePath: string,
   entryPath: string,
   kind: WebPublishTargetKind,
+  maxBytes = MAX_PUBLISH_BYTES,
 ): Promise<Array<{ path: string; data: Buffer }>> {
   const resolvedRoot = path.resolve(sourcePath);
   const rootInfo = await lstat(resolvedRoot).catch(() => null);
@@ -394,8 +395,9 @@ async function collectSourceFiles(
     if (!/\.html?$/i.test(resolvedRoot)) {
       throw new Error('INVALID_ARGUMENT: Single-file web publishing requires an .html or .htm file');
     }
-    if (rootInfo.size > MAX_PUBLISH_BYTES) {
-      throw new Error(`INVALID_ARGUMENT: Publication exceeds ${MAX_PUBLISH_BYTES / (1024 * 1024)} MiB limit`);
+    const singleFileLimit = Math.max(MAX_PUBLISH_BYTES, maxBytes);
+    if (rootInfo.size > singleFileLimit) {
+      throw new Error(`INVALID_ARGUMENT: Publication exceeds ${Math.round(singleFileLimit / (1024 * 1024))} MiB limit`);
     }
     return [{ path: entryPath, data: await readFile(resolvedRoot) }];
   }
@@ -436,9 +438,12 @@ async function collectSourceFiles(
         throw new Error(`INVALID_ARGUMENT: Publication exceeds ${MAX_PUBLISH_FILES} files limit`);
       }
       totalBytes += info.size;
-      const collectLimit = kind === 'game' || /\.glb$/i.test(relPosix) ? MAX_RAW_COLLECT_BYTES : MAX_PUBLISH_BYTES;
-      if (totalBytes > Math.max(collectLimit, results.some(f => /\.glb$/i.test(f.path)) ? MAX_RAW_COLLECT_BYTES : MAX_PUBLISH_BYTES)) {
-        throw new Error(`INVALID_ARGUMENT: Publication exceeds ${MAX_PUBLISH_BYTES / (1024 * 1024)} MiB limit`);
+      const rawCollectLimit = Math.max(MAX_RAW_COLLECT_BYTES, maxBytes);
+      const baseLimit = Math.max(MAX_PUBLISH_BYTES, maxBytes);
+      const collectLimit = kind === 'game' || /\.glb$/i.test(relPosix) ? rawCollectLimit : baseLimit;
+      const effectiveLimit = Math.max(collectLimit, results.some(f => /\.glb$/i.test(f.path)) ? rawCollectLimit : baseLimit);
+      if (totalBytes > effectiveLimit) {
+        throw new Error(`INVALID_ARGUMENT: Publication exceeds ${Math.round(effectiveLimit / (1024 * 1024))} MiB limit`);
       }
       results.push({ path: relPosix, data: await readFile(absPath) });
     }
@@ -555,7 +560,7 @@ export async function buildPublishBundle(input: {
 
   const rawFiles = input.virtualEntryHtml !== undefined
     ? [{ path: input.entryPath, data: Buffer.from(input.virtualEntryHtml, 'utf8') }]
-    : await collectSourceFiles(input.sourcePath, input.entryPath, input.kind);
+    : await collectSourceFiles(input.sourcePath, input.entryPath, input.kind, maxBytes);
 
   let assetLibrary: AssetLibrary | null = null;
   const getAssetLibrary = () => {
@@ -613,8 +618,9 @@ export async function buildPublishBundle(input: {
     if (!deferGameBudgetCheck && (rawFiles.length + bundledAssets.size >= MAX_PUBLISH_FILES || totalBytes > maxBytes)) {
       throw new Error(`INVALID_ARGUMENT: Bundled publication exceeds ${maxBytes / (1024 * 1024)} MiB limit`);
     }
-    if (deferGameBudgetCheck && (rawFiles.length + bundledAssets.size >= MAX_RAW_GAME_FILES || totalBytes > MAX_RAW_COLLECT_BYTES)) {
-      throw new Error(`INVALID_ARGUMENT: Bundled publication exceeds ${MAX_RAW_COLLECT_BYTES / (1024 * 1024)} MiB raw limit`);
+    const rawCollectLimit = Math.max(MAX_RAW_COLLECT_BYTES, maxBytes);
+    if (deferGameBudgetCheck && (rawFiles.length + bundledAssets.size >= MAX_RAW_GAME_FILES || totalBytes > rawCollectLimit)) {
+      throw new Error(`INVALID_ARGUMENT: Bundled publication exceeds ${Math.round(rawCollectLimit / (1024 * 1024))} MiB raw limit`);
     }
 
     let targetPath = `_shared-assets/${assetId}-${versionId}${safeExt}`;

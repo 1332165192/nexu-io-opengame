@@ -1285,6 +1285,9 @@ test('HTML and SVG have one opaque-origin sandbox CSP with local asset and room 
     assert.match(csp,/(?:^|;)\s*form-action 'none'(?:;|$)/);
     assert.doesNotMatch(csp,/allow-same-origin/);assert.equal(csp.match(/sandbox/g).length,1);
     assert.match(csp,/blob: data:|data: blob:/);assert(csp.includes(`ws://localhost:4321${prefix}/${game.id}/rooms/`));
+    assert.match(csp,/script-src [^;]*data:[^;]*blob:/);
+    assert.match(csp,/style-src [^;]*data:[^;]*blob:/);
+    assert.match(csp,/worker-src 'none'/);
     assert.equal(headers['Access-Control-Allow-Origin'],'*');
   }
 }));
@@ -2723,10 +2726,12 @@ test('writing non-playable auxiliary files preserves ready/published status and 
   });
   await service.status(game.id, 'ready');
 
-  // Writing WeChat port and design/playtest auxiliary files on a ready game must not downgrade it to building.
+  // Writing WeChat/OpenPaaS port and design/playtest auxiliary files on a ready game must not downgrade it to building.
   await service.write(game.id, [
     { path: 'wechat-minigame/game.js', content: 'console.log("wx");' },
     { path: 'wechat-minigame/port-report.json', content: '{"smokeTest":"passed"}' },
+    { path: 'openpaas-minigame/main.js', content: 'require("./openpaas-ads-bridge.js"); sud.createCanvas();' },
+    { path: 'openpaas-minigame/port-report.json', content: '{"smokeTest":"passed"}' },
     { path: 'design/notes.md', content: '# Notes' },
     { path: 'assets/playtests/summary.json', content: '{"ok":true}' },
     { path: 'assets-raw/brief.txt', content: 'brief' },
@@ -2738,8 +2743,14 @@ test('writing non-playable auxiliary files preserves ready/published status and 
   assert.equal((await service.get(game.id)).status, 'published');
   await service.write(game.id, [
     { path: 'wechat-minigame/game.json', content: '{"deviceOrientation":"portrait"}' },
+    { path: 'openpaas-minigame/game-core.js', content: 'exports.boot = function () {};' },
   ]);
   assert.equal((await service.get(game.id)).status, 'published');
+
+  // Web/offline exportZip must exclude openpaas-minigame/ port files.
+  const exported = await service.exportZip(game.id);
+  assert.equal(exported.data.includes(Buffer.from('openpaas-minigame/main.js')), false);
+  assert.equal(exported.data.includes(Buffer.from('openpaas-minigame/game-core.js')), false);
 
   // Private local publish records under publish/ cannot be written via writeSourceFiles.
   await assert.rejects(

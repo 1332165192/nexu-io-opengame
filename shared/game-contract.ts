@@ -8,6 +8,7 @@
  */
 
 import type { ExternalMcpOrigin } from './external-mcp-origin.ts';
+import type { GameAdsManifest } from '../packages/opengame-sdk/src/modules/ads/types.ts';
 
 export const gameGenres = ['shooter', 'platformer', 'story', 'casual', 'racing', 'horror', 'strategy'] as const;
 export const gameStyles = ['pixel', 'minimal', 'ascii', 'voxel', 'anime', '3d'] as const;
@@ -89,6 +90,12 @@ export type GameCard = {
   i18n?: Record<string, { title?: string; description?: string; controls?: string }>;
   /** Optional featured curation tags (e.g. "TOP赚钱") exposed as visible card badges and market filters. */
   tags?: string[];
+  /** Optional expanded 12-genre catalog taxonomy id matching the `genre-*` dimension in `shared/game-tags.ts`. */
+  genreId?: string;
+  /** Optional normalized cross-surface tag ids from `shared/game-tags.ts`. */
+  tagIds?: string[];
+  /** Optional editorial badge ids from `shared/game-tags.ts` (e.g. "hot", "top-earning"). */
+  badges?: string[];
   /** Latest trailer job for this game, if one was started. */
   trailer?: GameTrailer;
   /** Cached cloud share play summary for owner-created games, when published. */
@@ -101,6 +108,8 @@ export type GameCard = {
   mcpOrigin?: ExternalMcpOrigin;
   /** Persisted quick-remix look, numbers, hero, and drawn-theme asset overrides saved on this copy. */
   remixState?: GameRemixState;
+  /** Optional public ad placements manifest declared in game.json (channel-agnostic; never stores real ad unit IDs). */
+  ads?: GameAdsManifest;
   createdAt: string;
   updatedAt: string;
 };
