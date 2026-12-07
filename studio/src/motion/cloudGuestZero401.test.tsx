@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
+import { buildCloudIntegrationInfo } from '../../../shared/integration';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18n';
@@ -56,6 +57,10 @@ async function flushUi(ms = 40) {
     await new Promise(resolve => setTimeout(resolve, ms));
   });
 }
+
+const publicIntegration = buildCloudIntegrationInfo({
+  product: 'opengame', publicOrigin: 'https://game.example.test', version: '1.2.3', authMode: 'oidc', tools: [],
+});
 
 function GuestProbeHarness() {
   const { account } = useAccountSummary();
@@ -161,7 +166,8 @@ describe('Cloud guest zero-401 / zero-404 gating and sign-in transition', () => 
       if (pathname === '/motion-api/models/catalog') {
         return respond({ provider: 'opendesign', mode: 'opendesign', defaults: {}, models: [] });
       }
-      if (pathname === '/auth/one-tap/challenge' || pathname === '/motion-api/capabilities' || pathname === '/connect/integration') {
+      if (pathname === '/connect/integration') return respond(publicIntegration);
+      if (pathname === '/auth/one-tap/challenge' || pathname === '/motion-api/capabilities') {
         return respond({ error: 'Not found' }, 404);
       }
 
@@ -254,7 +260,8 @@ describe('Cloud guest zero-401 / zero-404 gating and sign-in transition', () => 
     expect(requestedUrls).not.toContain('/cloud-api/settings/agents');
     expect(requestedUrls).not.toContain('/motion-api/account/integration');
     expect(requestedUrls).not.toContain('/motion-api/integration');
-    expect(requestedUrls).not.toContain('/connect/integration');
+    expect(requestedUrls).toContain('/connect/integration');
+    expect(probe.dataset.integrationLoaded).toBe('true');
     expect(requestedUrls).not.toContain('/motion-api/diagnostics/events');
     expect(requestedUrls).not.toContain('/motion-api/phase1/call');
     expect(requestedUrls).not.toContain('/motion-api/models/capabilities');
@@ -313,6 +320,7 @@ describe('Cloud guest zero-401 / zero-404 gating and sign-in transition', () => 
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       const pathname = new URL(url, location.origin).pathname;
       requestedUrls.push(pathname);
+      if (pathname === '/connect/integration') return Response.json(publicIntegration);
       if (!signedIn) return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
       if (pathname === '/motion-api/account/summary') {
         return Response.json({
@@ -345,7 +353,7 @@ describe('Cloud guest zero-401 / zero-404 gating and sign-in transition', () => 
       );
     });
     await flushUi(50);
-    expect(requestedUrls).toEqual([]);
+    expect(requestedUrls).toEqual(['/connect/integration']);
 
     signedIn = true;
     await act(async () => {
