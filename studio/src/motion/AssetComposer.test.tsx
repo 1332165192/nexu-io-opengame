@@ -806,6 +806,21 @@ it('shows recovery actions for signed-in cloud users when no catalog model suppo
   expect(gatewayRequest).toHaveBeenCalledExactlyOnceWith('models/catalog?refresh=true', 'GET');
 });
 
+it('keeps cloud recovery available when a compatible cached model can no longer run', async () => {
+  const models = [featureModels().sunburst];
+  await renderBackgroundRemoval(models, [unifiedCloudProvider]);
+  expect(container.querySelector('button[aria-label="Generation model"]')).not.toBeNull();
+
+  await renderBackgroundRemoval(models, [{ ...unifiedCloudProvider, available: false }]);
+  const notice = container.querySelector('.om-creation-model [role="status"]')!;
+  expect(notice.textContent).toContain('No media models available yet.');
+  expect(container.textContent).not.toMatch(/needs setup before generating|Configure a provider|Sign in with OpenDesign|This task’s model is unavailable/);
+  expect(container.querySelector('button[aria-label="Generation model"]')).toBeNull();
+  expect(container.querySelector<HTMLButtonElement>('.om-creation-submit-button')?.disabled).toBe(true);
+  await act(async () => [...notice.querySelectorAll('button')].find(button => button.textContent === 'Sync models')!.click());
+  expect(gatewayRequest).toHaveBeenCalledExactlyOnceWith('models/catalog?refresh=true', 'GET');
+});
+
 it.each(['included', 'not-included'] as const)('handles an empty cloud catalog when media is %s in the plan', async mediaEntitlement => {
   await renderBackgroundRemoval([], [{ ...unifiedCloudProvider, available: false, mediaEntitlement }]);
 

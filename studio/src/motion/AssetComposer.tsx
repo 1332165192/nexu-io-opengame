@@ -99,8 +99,9 @@ export function AssetComposer({ active, studio, draft, setDraft, agentReferences
   );
   const { available, selected, choices, compatible, preferred, accountPrompt } = resolvedModels;
   const unifiedCloudOnly = isUnifiedCloudGateway(gateway?.status.providers);
+  const cloudFeatureUnavailable = featureMode && unifiedCloudOnly && !available.length;
   const preferredProvider = preferred && gateway?.status.providers.find(provider => provider.id === preferred.provider);
-  const unconfiguredPreferred = Boolean(studio && gateway && preferred && !selected && preferredProvider && !preferredProvider.available);
+  const unconfiguredPreferred = Boolean(studio && gateway && preferred && !selected && preferredProvider && !preferredProvider.available && !cloudFeatureUnavailable);
   const providerLabel = preferredProvider?.label ?? (preferred && registeredProvider(preferred.provider)?.label) ?? preferred?.provider ?? '';
   const accountProvider = gateway?.status.providers.find(provider => provider.id === 'account');
   const activeAccountModel = selected ?? preferred;
@@ -228,7 +229,6 @@ export function AssetComposer({ active, studio, draft, setDraft, agentReferences
     return () => document.removeEventListener('paste', handleDocumentPaste);
   }, [active, hasUploadFiles, mode, showReferenceSection]);
   const featureWithoutModels = Boolean(studio && gateway && featureMode && !compatible.length);
-  const cloudFeatureUnavailable = featureWithoutModels && unifiedCloudOnly;
   const cloudProvider = unifiedCloudOnly ? gateway?.status.providers[0] : undefined;
   const cloudEmptyCatalog = cloudFeatureUnavailable && cloudProvider?.available === false;
   const cloudUpgradeNeeded = cloudEmptyCatalog && cloudProvider.mediaEntitlement === 'not-included';
@@ -428,13 +428,13 @@ export function AssetComposer({ active, studio, draft, setDraft, agentReferences
           </Button>
         </ProviderSetupNotice>
         : <p className="om-muted" role="status">{t('{provider} needs setup before generating.', { provider: providerLabel })}</p>)}
-      {studio && gateway && !available.length && compatible.length > 0 && !unconfiguredPreferred && !accountNotIncluded && (imageWorkspace
+      {studio && gateway && !available.length && compatible.length > 0 && !unconfiguredPreferred && !accountNotIncluded && !cloudFeatureUnavailable && (imageWorkspace
         ? manageProvidersNotice
         : <Button variant="ghost" className="om-button h-auto" onClick={openModelSettings}>{t('Configure a provider or sign in to use media models.')}</Button>)}
       {accountNotIncluded && subscriptionNotice}
-      {gateway && modelId && !selected && !unconfiguredPreferred && !featureWithoutModels && !accountNotIncluded && <p className="om-muted" role="status">{scene && <strong>{gateway.models.find(model => model.id === modelId)?.label ?? modelId} · </strong>}{t('This task’s model is unavailable. Choose a model to continue.')}</p>}
+      {gateway && modelId && !selected && !unconfiguredPreferred && !featureWithoutModels && !accountNotIncluded && !cloudFeatureUnavailable && <p className="om-muted" role="status">{scene && <strong>{gateway.models.find(model => model.id === modelId)?.label ?? modelId} · </strong>}{t('This task’s model is unavailable. Choose a model to continue.')}</p>}
   </>;
-  const modelPicker = gateway && !failed && (studio ? compatible.length > 0 : choices.length > 0) ? (studio
+  const modelPicker = gateway && !failed && !cloudFeatureUnavailable && (studio ? compatible.length > 0 : choices.length > 0) ? (studio
     ? <CreationModelPicker models={compatible} providers={gateway.status.providers} selected={preferred} appearance={formAppearance}
       accountPrompt={accountPrompt} providerNotice={providerNotice} providerHeading={providerHeading} modelHeading={studioModelHeading} disabled={busy} onChoose={chooseModel} popupClassName={formPopupClass} onManageProviders={openModelSettings} onConfigureProvider={configureProvider} />
     : <GenerationModelPickers models={choices} preferred={preferred} modelHeading={modelHeading} disabled={busy} onChoose={chooseModel} />) : <>
