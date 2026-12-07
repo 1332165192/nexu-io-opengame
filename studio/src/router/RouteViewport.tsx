@@ -595,7 +595,6 @@ export function RouteViewport({
             requestedGameId={(gameStudioActive || (page.superAgent && page.superAgentMode === 'game')) ? (page.gameId ?? null) : null}
             browseGameTemplates={gameStudioActive && page.gameTemplates}
             isGameStudioRoute={gameStudioActive}
-            pricingInWorkspaceHeader={gameStudioActive && !hostChrome}
             onBack={gameStudioActive ? returnFromGameStudio : undefined}
             onChangeRequestedMode={mode => {
               navigatePage(
