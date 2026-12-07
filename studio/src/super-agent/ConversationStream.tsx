@@ -624,6 +624,29 @@ export function ConversationStream({
   const layoutBeforeMoneyModeRef = useRef<ModeComposerOptions['gameOrientation']>(null);
   const gameExampleDraftRef = useRef<string | null>(null);
   const [templateRevision, setTemplateRevision] = useState(0);
+  const [remixBorderGlow, setRemixBorderGlow] = useState(false);
+  const ignoreRemixFocusUntilRef = useRef(0);
+  const triggerRemixAttention = useCallback(() => {
+    // Ignore the immediate programmatic focusModeComposer() call triggered alongside Remix so
+    // the flowing border stays visible until the user actually hovers, clicks, types, or focuses it.
+    ignoreRemixFocusUntilRef.current = Date.now() + 300;
+    setTemplateRevision(value => value + 1);
+    setRemixBorderGlow(true);
+  }, []);
+  const handleApplyTemplate = useCallback((options?: { remix?: boolean }) => {
+    if (options?.remix) {
+      triggerRemixAttention();
+      return;
+    }
+    setTemplateRevision(value => value + 1);
+  }, [triggerRemixAttention]);
+  const dismissRemixGlow = useCallback(() => {
+    setRemixBorderGlow(prev => (prev ? false : prev));
+  }, []);
+  const handleComposerFocusCapture = useCallback(() => {
+    if (Date.now() < ignoreRemixFocusUntilRef.current) return;
+    dismissRemixGlow();
+  }, [dismissRemixGlow]);
   const [autoSendPromptTick, setAutoSendPromptTick] = useState(0);
   const updateModeOptions = useCallback((patch: Partial<ModeComposerOptions>) => {
     const current = modeOptionsRef.current;
@@ -647,6 +670,7 @@ export function ConversationStream({
   ) => {
     const resolved = resolveCreationModeEntry(mode, designModule);
     setActiveModeId(resolved.modeId);
+    if (resolved.modeId !== 'game') setRemixBorderGlow(false);
     const mergedPatch = {
       ...(resolved.optionsPatch ?? {}),
       ...(extraOptions ?? {}),
@@ -995,7 +1019,8 @@ export function ConversationStream({
     setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
     // Its prefilled "make a game based on …" goes too, unless the player has written their own words.
     setGameExampleDraft('');
-  }, [latestRemixedGame, setGameExampleDraft]);
+    dismissRemixGlow();
+  }, [dismissRemixGlow, latestRemixedGame, setGameExampleDraft]);
 
   const appliedGameTemplateSeedRef = useRef<number | null>(null);
   useEffect(() => {
@@ -1006,8 +1031,9 @@ export function ConversationStream({
     setActiveModeId('game');
     updateModeOptions({ gameTemplate: picked });
     setGameExampleDraft(getGameRemixPrompt(picked));
+    triggerRemixAttention();
     requestAnimationFrame(focusModeComposer);
-  }, [gameTemplateSeed, focusModeComposer, getGameRemixPrompt, setGameExampleDraft, updateModeOptions]);
+  }, [gameTemplateSeed, focusModeComposer, getGameRemixPrompt, setGameExampleDraft, triggerRemixAttention, updateModeOptions]);
 
   const handleComposerSnapshotChange = useCallback(
     (snap: ComposerSnapshot) => {
@@ -1603,7 +1629,7 @@ export function ConversationStream({
               t,
             ),
             ...(selectedTemplate
-              ? [{ kind: 'param' as const, label: `${t('Remix')} · ${localizedGameTitle(selectedTemplate, locale)}` }]
+              ? [{ kind: 'param' as const, label: `${t('Remix', undefined, 'game')} · ${localizedGameTitle(selectedTemplate, locale)}` }]
               : []),
           ];
           const nextAttachments = [...cappedAttachments, toGameResourceAttachment(effectiveGameForInstructions, displayTitle)];
@@ -1924,6 +1950,7 @@ export function ConversationStream({
     if (!hasGameLanding) return;
     if (patch.gameTemplate !== undefined) {
       setGameExampleDraft(patch.gameTemplate ? getGameRemixPrompt(patch.gameTemplate) : '');
+      if (!patch.gameTemplate) dismissRemixGlow();
     } else if (!hasRemix && patch.gameGenre !== undefined) {
       setGameExampleDraft(patch.gameGenre ? t(genrePlaceholders[patch.gameGenre]) : '');
     }
@@ -2278,9 +2305,12 @@ export function ConversationStream({
                 ? <div className="om-sa-composer-placement" ref={mountComposer} />
                 : <DockableModeComposer ref={dockRef} scrollRef={listRef} mountEditor={mountComposer}
                     focusEditor={focusEditor} templateRevision={templateRevision}
+                    remixGlow={remixBorderGlow && activeMode.id === 'game'}
+                    onDismissRemixGlow={dismissRemixGlow}
+                    onComposerFocusCapture={handleComposerFocusCapture}
                     preview={text.trim() || getModeComposerPlaceholder(activeMode, modeOptions, t)}
                     action={sendAction} />}
-              onApplyTemplate={() => setTemplateRevision(value => value + 1)}
+              onApplyTemplate={handleApplyTemplate}
               onFocusComposer={focusModeComposer}
               onPickPrompt={(prompt, meta) => {
                 if (sending || scaffoldingGame || submittingRef.current) return;
@@ -2578,7 +2608,19 @@ export function ConversationStream({
           className="om-sa-composer"
           data-approval-pending={hasPendingApproval || undefined}
           data-editing-queued={Boolean(editingQueuedId) || undefined}
+          data-remix-glow={(!hasModeLanding || activeMode?.id === 'coding') && remixBorderGlow ? 'true' : undefined}
+          onPointerEnter={remixBorderGlow ? dismissRemixGlow : undefined}
+          onMouseEnter={remixBorderGlow ? dismissRemixGlow : undefined}
+          onPointerDownCapture={remixBorderGlow ? dismissRemixGlow : undefined}
+          onKeyDownCapture={remixBorderGlow ? dismissRemixGlow : undefined}
+          onFocusCapture={remixBorderGlow ? handleComposerFocusCapture : undefined}
         >
+          {(!hasModeLanding || activeMode?.id === 'coding') && templateRevision > 0 && (
+            <span key={templateRevision} className="om-sa-template-sweep" aria-hidden="true" />
+          )}
+          {(!hasModeLanding || activeMode?.id === 'coding') && remixBorderGlow && (
+            <span className="om-sa-remix-glow" data-testid="composer-remix-glow" aria-hidden="true" />
+          )}
           {gameHeroOnScreen && modeTopBar}
           {hasPendingApproval && (
             <div className="om-sa-composer-approval-notice" role="status" aria-live="polite">

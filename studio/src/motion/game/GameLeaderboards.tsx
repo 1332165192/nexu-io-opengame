@@ -773,11 +773,11 @@ function LeaderboardRow({
             aria-busy={remixing || undefined}
             data-guided={guided || undefined}
             disabled={remixBusy}
-            title={`${t('Remix')}: ${title}`}
-            aria-label={`${t('Remix')}: ${title}`}
+            title={`${t('Remix', undefined, 'game')}: ${title}`}
+            aria-label={`${t('Remix', undefined, 'game')}: ${title}`}
             onClick={onRemix}
           >
-            <span>{t('Remix')}</span>
+            <span>{t('Remix', undefined, 'game')}</span>
           </Button>
           {guided && <PointingHandCue />}
         </span>
