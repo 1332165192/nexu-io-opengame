@@ -672,9 +672,13 @@ export function ConversationStream({
   const appliedDraftSeedRef = useRef<number | null>(null);
   const pendingHiddenInstructionsRef = useRef<string | undefined>(undefined);
   const pendingContextTagsRef = useRef<SuperAgentContextTag[] | undefined>(undefined);
+  // Set when a draft seed lands in this commit, so a chat switch committed alongside it (a new-chat handoff
+  // leaving an open conversation) does not clear the prefill. Reset after every commit's effects.
+  const seededThisCommitRef = useRef(false);
   useEffect(() => {
     if (!draftSeed || appliedDraftSeedRef.current === draftSeed.id) return;
     appliedDraftSeedRef.current = draftSeed.id;
+    seededThisCommitRef.current = true;
     setText(draftSeed.text);
     setSegments([]);
     setInlineMentions([]);
@@ -959,7 +963,7 @@ export function ConversationStream({
     setRenaming(false);
     setMentionMenuOpen(false);
     setEditingQueuedId(null);
-    if (prevId && prevId !== chat?.id) {
+    if (prevId && prevId !== chat?.id && !seededThisCommitRef.current) {
       setText('');
       setSegments([]);
       setInlineMentions([]);
@@ -979,6 +983,7 @@ export function ConversationStream({
     }
     followRef.current = true;
   }, [chat?.id]);
+  useEffect(() => { seededThisCommitRef.current = false; });
 
   // The remix panel's "make it mine" just made a copy: it replaces a template staged by 做同款, so the next
   // send edits that copy (with its theme and numbers) instead of starting another remix from the template.

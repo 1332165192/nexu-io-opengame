@@ -8,7 +8,7 @@ import { embeddedView, modelFields, newTrackingId, optionId, send, slugField, ty
 
 type Click = Fields<'ui_click'>;
 export type CreativePage = NonNullable<Click['page_name']>;
-type CreativeArea = Extract<Click['area'], 'asset_create' | 'creative_nav' | 'explore_tabs' | 'explore_spotlight' | 'explore_featured' | 'explore_feed' | 'explore_collection' | 'capability_index' | 'studio_bar' | 'model_overview'>;
+export type CreativeArea = Extract<Click['area'], 'asset_create' | 'creative_nav' | 'explore_tabs' | 'explore_spotlight' | 'explore_featured' | 'explore_feed' | 'explore_collection' | 'capability_index' | 'studio_bar' | 'model_overview'>;
 type Medium = NonNullable<Click['medium']>;
 /** The primary navigation this build renders. Sent with navigation clicks and creative page views so the top bar and the sidebar can be compared. */
 export const NAV_LAYOUT: NonNullable<Click['nav_layout']> = 'sidebar';

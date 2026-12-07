@@ -666,7 +666,11 @@ export function ExploreStudios(props: ExploreProps) {
 
 function RoutedExploreStudios(props: ExploreProps) {
   const { pathname } = useLocation();
-  return <ExploreStudiosView {...props} pathname={pathname} />;
+  // While Explore sits hidden behind another page, keep the route it was showing, so returning to the
+  // community feed finds its open post and filters instead of a freshly mounted home.
+  const shown = useRef(pathname);
+  if (props.active) shown.current = pathname;
+  return <ExploreStudiosView {...props} pathname={shown.current} />;
 }
 
 function ExploreStudiosView({ pathname, ...props }: ExploreProps & { pathname: string }) {
@@ -694,7 +698,7 @@ function ExploreStudiosView({ pathname, ...props }: ExploreProps & { pathname: s
       onMarkCheckoutReturn={props.onMarkHeroCheckoutReturn} />}
     {isExploreHome ? <div className="om-discovery-page om-home-templates" ref={homeTemplatesRoot}>
       <HomeGameShelf onOpenGame={id => openGame(id)} onOpenAll={() => openGame(undefined, 'templates')} />
-      <MotionTemplateShelf root={homeTemplatesRoot} active={props.active} maxItems={24} />
+      <MotionTemplateShelf root={homeTemplatesRoot} active={props.active} maxItems={24} tracking={{ page: 'explore', area: 'explore_feed' }} />
       <NewsColumn onOpen={() => openGame(undefined, 'templates')} />
     </div> :     <div className="om-discovery-page">
       <header className={showBlackFridayHero || isExploreHome ? 'om-discovery-heading om-discovery-heading-compact' : 'om-discovery-heading'}>
