@@ -2026,6 +2026,43 @@ it.each(['three-js', 'babylon-js', 'lume', 'blender', 'openmotion-surreal-3d-pos
   expect(container.querySelector('.om-studio-techniques-title')?.textContent).toBe('3D Creative Skills');
 });
 
+it.each([
+  ['gpt-image-2.6-sunburst', 'image', 'text-to-image'],
+  ['magi-2', 'video', 'text-to-video'],
+] as const)('opens the editor with the account model picked from the home model grid tile %s', async (modelId, modality, mode) => {
+  const baseFetch = fetcher.getMockImplementation()!;
+  const account = (id: string, kind: 'image' | 'video', sceneMode: string) =>
+    ({ id: 'account:' + id, provider: 'account', modelId: id, label: id, modality: kind, mode: sceneMode, source: 'live' });
+  const image = account('gpt-image-2.6-sunburst', 'image', 'text-to-image');
+  const video = account('magi-2', 'video', 'text-to-video');
+  // The same model served by an API key must not win over the account-billed one.
+  const keyed = { ...image, id: 'opendesign:gpt-image-2.6-sunburst', provider: 'opendesign' };
+  fetcher.mockImplementation(async (input: string, init?: RequestInit) => {
+    const path = new URL(input, location.origin).pathname;
+    if (path === '/motion-api/models') return Response.json({ models: [keyed, image, video], nextOffset: null });
+    if (path === '/motion-api/models/capabilities') return Response.json({
+      providers: [{ id: 'account', available: true, mediaEntitlement: 'included' }, { id: 'opendesign', available: true }], routes: {} });
+    return baseFetch(input, init);
+  });
+  const { trackMotion } = await import('./tracking') as unknown as { trackMotion: ReturnType<typeof vi.fn> };
+  await (await import('./reporting')).loadReportingTransport();
+  trackMotion.mockClear();
+  history.replaceState(null, '', '/explore');
+  await mount();
+  const tile = () => container.querySelector<HTMLButtonElement>(`.om-explore-host:not([hidden]) .om-home-model-tile[data-model="${modelId}"]`);
+  await waitForMount(tile, 'model grid tile');
+  // Only models the catalogue serves get a tile.
+  expect([...container.querySelectorAll<HTMLElement>('.om-explore-host:not([hidden]) .om-home-model-tile')].map(node => node.dataset.model))
+    .toEqual(['magi-2', 'gpt-image-2.6-sunburst']);
+  await act(async () => tile()!.click());
+  expect(location.pathname).toBe('/create/' + mode);
+  expect(page().studio).toMatchObject({ model: 'account:' + modelId, scene: { id: mode } });
+  const clicks = trackMotion.mock.calls.filter(([event]) => event === 'ui_click').map(([, properties]) => properties);
+  expect(clicks.at(-1)).toMatchObject({ page_name: 'explore', area: 'explore_featured', element: 'select_model', nav_target: 'media-editor',
+    medium: modality, position: modelId === 'magi-2' ? 1 : 2, model_provider: 'account', model_id: modelId });
+  expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith('/generations') && init?.method === 'POST')).toBe(false);
+});
+
 it('opens model cases with a compatible provider and the same prompt from both discovery entries', async () => {
   const baseFetch = fetcher.getMockImplementation()!;
   const image = { id: 'cloud:gpt-image-2.6-flare', provider: 'cloud', modelId: 'gpt-image-2.6-flare', label: 'GPT Image 2.6', modality: 'image', mode: 'text-to-image', source: 'live' };

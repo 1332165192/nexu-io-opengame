@@ -100,7 +100,8 @@ export function HomeModelGrid({ active, showCampaign, onExpireCampaign, onMarkCh
   onNavigate: (target: StudioDestination) => void;
 }) {
   const { t } = useI18n();
-  const { catalog, failed } = useMediaCatalog(active);
+  // Resolve a restored sign-in's plan first, so the grid picks account models (billed to credits), not an API key.
+  const { catalog, failed } = useMediaCatalog(active, true);
   const tiles = GRID_MODELS.flatMap(entry => {
     const model = cloudModel(catalog?.models, entry.modelId);
     return model ? [{ entry, model }] : [];
