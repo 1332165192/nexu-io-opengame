@@ -99,11 +99,11 @@ it('loads a hidden frame and settles on load or after the timeout, removing the 
   expect(frame.hidden).toBe(true);
   expect(frame.getAttribute('aria-hidden')).toBe('true');
   vi.advanceTimersByTime(5000);
-  await pending;
+  expect(await pending).toBe(false);
   expect(document.body.querySelector('iframe')).toBeNull();
 
   const loaded = originalRun('/auth/silent-complete', 5000);
   document.body.querySelector('iframe')!.dispatchEvent(new Event('load'));
-  await loaded;
+  expect(await loaded).toBe(true);
   expect(document.body.querySelector('iframe')).toBeNull();
 });

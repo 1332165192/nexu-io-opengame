@@ -59,3 +59,9 @@ it('does not sync after a manual sign-out', async () => {
   expect((await readHostedAccountSummary(false, true))?.state).toBe('signed-out');
   expect(odSilentSignInFrame.run).not.toHaveBeenCalled();
 });
+
+it('keeps the hosted guest shell free of private account reads when silent sign-in misses', async () => {
+  odSilentSignInFrame.run = vi.fn(async () => false);
+  expect((await readHostedAccountSummary(false, true, true)).state).toBe('signed-out');
+  expect(hooks.request).not.toHaveBeenCalled();
+});

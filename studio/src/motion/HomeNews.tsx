@@ -37,4 +37,3 @@ export function NewsColumn({ onOpen }: { onOpen: () => void }) {
     </section>
   );
 }
-
