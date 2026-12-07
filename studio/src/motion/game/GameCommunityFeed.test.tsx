@@ -351,8 +351,27 @@ it('shows a friendly fallback with a return button when an open post disappears 
   expect(missing.getAttribute('role')).toBe('status');
   expect(missing.textContent).toContain('This post is no longer in the feed.');
   expect(cards()).toEqual([]);
+  const backButton = button('Back to the feed');
+  expect(document.activeElement).toBe(backButton);
 
-  click(button('Back to the feed'));
+  click(backButton);
   expect(document.querySelector('[data-community-missing]')).toBeNull();
   expect(cards()).toEqual(['policy', 'older']);
+  expect(document.activeElement).toBe(document.querySelector('.om-game-community-chip'));
+});
+
+it('leaves modified clicks (including Alt and Meta) to native link navigation instead of opening in-tab detail', () => {
+  for (const selector of [
+    '[data-community-item="newest"] a.om-game-community-open',
+    '[data-community-item="newest"] a.om-game-community-thumb',
+    'a[data-board-post="newest"]',
+  ]) {
+    const anchor = document.querySelector(selector)!;
+    for (const init of [{ altKey: true }, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }]) {
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true, ...init });
+      act(() => { anchor.dispatchEvent(event); });
+      expect(event.defaultPrevented, `${selector} ${JSON.stringify(init)}`).toBe(false);
+      expect(document.querySelector('[data-community-detail]')).toBeNull();
+    }
+  }
 });

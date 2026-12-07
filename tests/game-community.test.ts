@@ -109,7 +109,32 @@ test('feed drops invalid fields, invalid calendar dates and duplicates while pre
     item('timestamped', '2026-12-01T00:00:00Z')];
   assert.deepEqual(parseCommunityFeed([valid, ...invalid, { ...valid, summary: { en: 'duplicate', 'zh-CN': '重复' } }, item('new', '2026-12-01')]),
     [item('new', '2026-12-01'), valid]);
+  assert.deepEqual(parseCommunityFeed([]), []);
+  assert.equal(parseCommunityFeed([{ id: 'wrong' }, { ...valid, verified: false }]), null);
   assert.equal(parseCommunityFeed({ items: [valid] }), null);
+
+  // Malformed optional fields are stripped instead of crashing Studio detail rendering or MCP search.
+  const sanitized = parseCommunityFeed([{
+    ...valid,
+    images: 'https://example.invalid/not-an-array.png',
+    keyPoints: { en: 123, 'zh-CN': ['ok'] },
+    excerpt: { text: 42, lang: 'en' },
+    engagement: 'bad',
+    tags: 'not-an-array',
+    sourceAvatar: 99,
+    topicId: ['bad'],
+    genre: { bad: true },
+    addedAt: 20261201,
+    presetLikes: Number.NaN,
+    presetReactions: ['bad'],
+  }, {
+    ...item('partial-images', '2026-12-02'),
+    images: ['http://insecure.invalid/a.png', 'https://good.invalid/b.png', 7],
+    tags: ['monetization-ads', 42],
+  }])!;
+  assert.deepEqual(sanitized.find(entry => entry.id === 'old'), valid);
+  assert.deepEqual(sanitized.find(entry => entry.id === 'partial-images')?.images, ['https://good.invalid/b.png']);
+  assert.deepEqual(sanitized.find(entry => entry.id === 'partial-images')?.tags, ['monetization-ads']);
 });
 
 test('bundled cache expires after five minutes and filters invalid snapshot entries', t => fixture(async workspace => {
@@ -268,6 +293,64 @@ test('remote refresh errors keep serving stale remote cache for the same URL unt
   assert.equal(recovered.source, 'remote');
   assert.equal(recovered.items[0].id, 'remote-v2');
   assert.equal(calls, 4);
+});
+
+test('non-empty all-invalid remote refresh preserves stale remote cache instead of storing an empty list', async t => {
+  process.env.OPENGAME_COMMUNITY_FEED_URL = 'https://community.invalid/schema-drift.json';
+  let now = 1000;
+  let broken = false;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(broken ? [{ id: 'wrong' }] : [item('good-v1')])));
+  const loader = new CommunityFeedLoader();
+  assert.deepEqual((await loader.load()).items.map(entry => entry.id), ['good-v1']);
+  now += 300001;
+  broken = true;
+  const refreshed = await loader.load();
+  assert.equal(refreshed.source, 'remote');
+  assert.deepEqual(refreshed.items.map(entry => entry.id), ['good-v1']);
+});
+
+test('overlapping URL switches keep remote caches and failure cooldowns isolated per URL', async t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  let releaseA!: () => void;
+  const gateA = new Promise<void>(resolve => { releaseA = resolve; });
+  const counts: Record<string, number> = {};
+  let failMode = false;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    counts[url] = (counts[url] ?? 0) + 1;
+    if (failMode) return new Response('', { status: 503 });
+    if (url.endsWith('/a.json')) {
+      await gateA;
+      return new Response(JSON.stringify([item('from-a')]));
+    }
+    return new Response(JSON.stringify([item('from-b')]));
+  });
+  const loader = new CommunityFeedLoader();
+  const urlA = 'https://community.invalid/a.json';
+  const urlB = 'https://community.invalid/b.json';
+
+  // Start slow A, switch to B and finish B, then let A complete: B's fresh cache must stay intact.
+  process.env.OPENGAME_COMMUNITY_FEED_URL = urlA;
+  const pendingA = loader.load();
+  process.env.OPENGAME_COMMUNITY_FEED_URL = urlB;
+  assert.equal((await loader.load()).items[0].id, 'from-b');
+  releaseA();
+  assert.equal((await pendingA).items[0].id, 'from-a');
+  assert.equal((await loader.load()).items[0].id, 'from-b');
+  assert.equal(counts[urlB], 1);
+
+  // Separate failure cooldowns: A fails, then B fails, switching back to A within 60s must not retry A.
+  now += 300001;
+  failMode = true;
+  process.env.OPENGAME_COMMUNITY_FEED_URL = urlA;
+  assert.equal((await loader.load()).items[0].id, 'from-a');
+  process.env.OPENGAME_COMMUNITY_FEED_URL = urlB;
+  assert.equal((await loader.load()).items[0].id, 'from-b');
+  process.env.OPENGAME_COMMUNITY_FEED_URL = urlA;
+  assert.equal((await loader.load()).items[0].id, 'from-a');
+  assert.equal(counts[urlA], 2);
+  assert.equal(counts[urlB], 2);
 });
 
 test('unsafe remote URLs never fetch and remote URL changes bypass unrelated caches', async t => {
