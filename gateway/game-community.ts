@@ -6,9 +6,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { accountDirectory } from './account-directory.ts';
-import { isSafeExternalUrl } from '../shared/external-playable-feed.ts';
 import { isValidCommunityItem } from '../shared/game-community-contract.ts';
 import { communityPresetLikes, communityPresetReactions, type CommunityPresetItem } from '../shared/game-community-presets.ts';
+import { resolveRemoteFeedUrl, type RemoteFeedResolveOptions } from '../shared/remote-feed.ts';
+import { DEFAULT_COMMUNITY_FEED_URL } from '../shared/trend-board-feed.ts';
 
 const FEED_TTL = 5 * 60 * 1000;
 const FAILURE_TTL = 60 * 1000;
@@ -81,19 +82,33 @@ async function boundedBody(response: Response): Promise<Buffer> {
   } finally { reader.releaseLock(); }
 }
 
+/**
+ * Resolve the community feed URL: `OPENGAME_COMMUNITY_FEED_URL` when explicitly set, or the hosted
+ * R2 feed (`DEFAULT_COMMUNITY_FEED_URL`) outside automated tests. Returns `''` when disabled via
+ * `OPENGAME_FEEDS_OFFLINE=1`, `<ENV>=off|none|local|false|0`, or an unsafe/non-public HTTPS URL.
+ */
+export function resolveCommunityFeedUrl(options?: RemoteFeedResolveOptions): string {
+  return resolveRemoteFeedUrl('OPENGAME_COMMUNITY_FEED_URL', DEFAULT_COMMUNITY_FEED_URL, options);
+}
+
 export class CommunityFeedLoader {
   private snapshotPath: string;
+  private resolveUrl: () => string;
   private bundled?: { expiresAt: number; feed: Feed };
   private remote?: { url: string; expiresAt: number; feed: Feed };
   private failure?: { url: string; expiresAt: number };
   private inflight = new Map<string, Promise<Feed>>();
-  constructor(snapshotPath = bundledFeedPath) { this.snapshotPath = snapshotPath; }
+  constructor(snapshotPath = bundledFeedPath, resolveUrl: () => string = () => resolveCommunityFeedUrl()) {
+    this.snapshotPath = snapshotPath;
+    this.resolveUrl = resolveUrl;
+  }
 
   async load(): Promise<Feed> {
-    const configured = process.env.OPENGAME_COMMUNITY_FEED_URL?.trim() || '';
-    const url = isSafeExternalUrl(configured) ? configured : '';
-    if (url && this.remote?.url === url && this.remote.expiresAt > Date.now()) return this.remote.feed;
-    const cooling = url && this.failure?.url === url && this.failure.expiresAt > Date.now();
+    const url = this.resolveUrl();
+    const now = Date.now();
+    if (url && this.remote?.url === url && this.remote.expiresAt > now) return this.remote.feed;
+    const cooling = Boolean(url && this.failure?.url === url && this.failure.expiresAt > now);
+    if (url && cooling && this.remote?.url === url) return this.remote.feed;
     const key = url && !cooling ? url : '__bundled__';
     const pending = this.inflight.get(key);
     if (pending) return pending;
@@ -111,7 +126,11 @@ export class CommunityFeedLoader {
           this.remote = { url, expiresAt: Date.now() + FEED_TTL, feed };
           this.failure = undefined;
           return feed;
-        } catch { this.failure = { url, expiresAt: Date.now() + FAILURE_TTL }; }
+        } catch {
+          this.failure = { url, expiresAt: Date.now() + FAILURE_TTL };
+          // Keep serving the stale remote cache for the same URL on transient refresh errors.
+          if (this.remote?.url === url) return this.remote.feed;
+        }
       }
       if (this.bundled && this.bundled.expiresAt > Date.now()) return this.bundled.feed;
       try {
@@ -132,9 +151,10 @@ export class CommunityFeedLoader {
 const feedLoader = new CommunityFeedLoader();
 
 /**
- * The Community feed as the server serves it: the remote collection (`OPENGAME_COMMUNITY_FEED_URL`, cached five minutes)
- * or the shipped snapshot. The read-only `openmotion_game_community` MCP tool reads through this same loader, so an
- * Agent sees the posts the Community tab shows.
+ * The Community feed as the server serves it: the hosted R2 feed (`DEFAULT_COMMUNITY_FEED_URL` outside automated
+ * tests, overridable via `OPENGAME_COMMUNITY_FEED_URL`, cached five minutes with stale-while-error fallback)
+ * or the shipped snapshot when disabled (`off` / `OPENGAME_FEEDS_OFFLINE=1`) or unreachable. The read-only
+ * `openmotion_game_community` MCP tool reads through this same loader, so an Agent sees the posts the Community tab shows.
  */
 export function loadCommunityFeed(): Promise<Feed> {
   return feedLoader.load();

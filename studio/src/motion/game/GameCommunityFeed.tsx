@@ -256,6 +256,14 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
           signedIn={signedIn}
           onRequireSignIn={onRequireSignIn}
         />
+      ) : openId ? (
+        <div className="om-game-community-empty" data-community-missing={openId} role="status">
+          <p>{t('This post is no longer in the feed.')}</p>
+          <Button variant="plain" type="button" className="om-game-community-action" onClick={() => { clearCommunityEntryTarget(); setOpenId(null); }}>
+            <RemixIcon name="arrow-left-line" size={14} />
+            <span>{t('Back to the feed')}</span>
+          </Button>
+        </div>
       ) : (
       <div className="om-game-community-layout">
         <div className="om-game-community-main">
@@ -321,6 +329,8 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
                         <a
                           className="om-game-community-open"
                           href={item.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           onClick={event => {
                             // A plain click opens the post here; a modified click keeps the browser's own behaviour.
                             if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
@@ -343,6 +353,8 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
                       <a
                         className="om-game-community-thumb"
                         href={item.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         aria-label={t('Open the post')}
                         onClick={event => {
                           if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
@@ -443,6 +455,8 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
                         data-top={index < 3 || undefined}
                         data-board-post={item.id}
                         href={item.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         onClick={event => {
                           // The same post as in the feed: a plain click opens its detail here.
                           if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;

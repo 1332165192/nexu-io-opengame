@@ -187,8 +187,13 @@ test('openmotion_game_community is a read-only tool that serves the shipped feed
 
 test('openmotion_game_community reads through the server loader, so a configured remote feed reaches the Agent', async t => {
   const previous = process.env.OPENGAME_COMMUNITY_FEED_URL;
+  const previousOffline = process.env.OPENGAME_FEEDS_OFFLINE;
+  delete process.env.OPENGAME_FEEDS_OFFLINE;
   process.env.OPENGAME_COMMUNITY_FEED_URL = 'https://community.invalid/mcp-feed.json';
-  t.after(() => { if (previous === undefined) delete process.env.OPENGAME_COMMUNITY_FEED_URL; else process.env.OPENGAME_COMMUNITY_FEED_URL = previous; });
+  t.after(() => {
+    if (previous === undefined) delete process.env.OPENGAME_COMMUNITY_FEED_URL; else process.env.OPENGAME_COMMUNITY_FEED_URL = previous;
+    if (previousOffline === undefined) delete process.env.OPENGAME_FEEDS_OFFLINE; else process.env.OPENGAME_FEEDS_OFFLINE = previousOffline;
+  });
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     calls++;
@@ -206,6 +211,17 @@ test('openmotion_game_community reads through the server loader, so a configured
   const wechat = await dispatchGameTool('openmotion_game_community', { tags: ['platform-wechat'] }, tmpdir()) as any;
   assert.deepEqual(wechat.items.map((post: any) => post.id), ['remote-wechat']);
   assert.equal(calls, 1, 'the five-minute cache is shared with the Community routes');
+
+  process.env.OPENGAME_FEEDS_OFFLINE = '1';
+  const offline = await dispatchGameTool('openmotion_game_community', { limit: 1 }, tmpdir()) as any;
+  assert.equal(offline.dataSource.kind, 'bundled');
+  assert.equal(calls, 1);
+
+  delete process.env.OPENGAME_FEEDS_OFFLINE;
+  process.env.OPENGAME_COMMUNITY_FEED_URL = 'off';
+  const disabled = await dispatchGameTool('openmotion_game_community', { limit: 1 }, tmpdir()) as any;
+  assert.equal(disabled.dataSource.kind, 'bundled');
+  assert.equal(calls, 1);
 });
 
 test('the expanded tag table and editorial badges provide complete 11-locale labels without CJK leaks', () => {
