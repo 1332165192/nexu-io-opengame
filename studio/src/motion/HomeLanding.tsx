@@ -71,12 +71,13 @@ function ModelHubCard({ hub, onOpen }: { hub: typeof modelHubs[number]; onOpen: 
 }
 
 /** The landscape home page: the campaign hero beside the Agent entry, the model hubs, then the model grid. */
-export function HomeLanding({ showCampaignHero, active, onExpireCampaign, onMarkHeroCheckoutReturn, onOpenModelHub, onOpenAgent, onOpenModel }: {
+export function HomeLanding({ showCampaignHero, active, onExpireCampaign, onMarkHeroCheckoutReturn, onMarkGridCheckoutReturn, onOpenModelHub, onOpenAgent, onOpenModel }: {
   /** The Black Friday hero shows while the campaign runs and the visitor has not dismissed it. */
   showCampaignHero: boolean;
   active: boolean;
   onExpireCampaign: () => void;
   onMarkHeroCheckoutReturn?: (entryId: string) => void;
+  onMarkGridCheckoutReturn?: (entryId: string) => void;
   onOpenModelHub: (id: string) => void;
   onOpenAgent: () => void;
   /** Opens the image or video editor with a model already picked. */
@@ -104,7 +105,7 @@ export function HomeLanding({ showCampaignHero, active, onExpireCampaign, onMark
           <ModelHubCard key={hub.id} hub={hub} onOpen={() => { track({ ...slugField('hub_id', hub.id), nav_target: 'model-hub' } as Record<string, string>); onOpenModelHub(hub.id); }} />
         ))}
       </section>
-      <HomeModelGrid active={active} showCampaign={showCampaignHero} onExpireCampaign={onExpireCampaign} onNavigate={onOpenModel} />
+      <HomeModelGrid active={active} showCampaign={showCampaignHero} onExpireCampaign={onExpireCampaign} onMarkCheckoutReturn={onMarkGridCheckoutReturn} onNavigate={onOpenModel} />
     </div>
   );
 }

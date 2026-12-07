@@ -127,6 +127,8 @@ type ExploreProps = {
   onOpenAgent?: () => void;
   /** Owner-provided checkout-return marker so the hero stays covered while Explore is inside `<Activity>`. */
   onMarkHeroCheckoutReturn?: (entryId: string) => void;
+  /** Same as onMarkHeroCheckoutReturn, for the Black Friday card beside the home model grid. */
+  onMarkGridCheckoutReturn?: (entryId: string) => void;
   active: boolean;
   filters: ExploreFilters;
 };
@@ -693,7 +695,7 @@ function ExploreStudiosView({ pathname, ...props }: ExploreProps & { pathname: s
   }
   return <main className="om-explore" data-home-landing={isExploreHome || undefined}>
     {isExploreHome && <Suspense fallback={null}><HomeLanding showCampaignHero={showBlackFridayHero} active={props.active} onExpireCampaign={expireHeroCampaign}
-      onMarkHeroCheckoutReturn={props.onMarkHeroCheckoutReturn} onOpenModelHub={props.onModelHub} onOpenModel={target => props.onNavigate(target)}
+      onMarkHeroCheckoutReturn={props.onMarkHeroCheckoutReturn} onMarkGridCheckoutReturn={props.onMarkGridCheckoutReturn} onOpenModelHub={props.onModelHub} onOpenModel={target => props.onNavigate(target)}
       onOpenAgent={() => props.onOpenAgent ? props.onOpenAgent() : props.onBuildGameInSuperAgent?.()} /></Suspense>}
     {showBlackFridayHero && !isExploreHome && <ExploreBlackFridayHero active={props.active} onExpire={expireHeroCampaign}
       onMarkCheckoutReturn={props.onMarkHeroCheckoutReturn} />}

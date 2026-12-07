@@ -43,12 +43,14 @@ function cloudModel(models: readonly Model[] | undefined, modelId: string) {
 }
 
 /** Compact Black Friday card beside the model tiles: the same countdown and offer as the Explore hero, its own entry id. */
-function CampaignCard({ active, onExpire }: { active: boolean; onExpire: () => void }) {
+function CampaignCard({ active, onExpire, onMarkCheckoutReturn }: { active: boolean; onExpire: () => void; onMarkCheckoutReturn?: (entryId: string) => void }) {
   const { t, locale } = useI18n();
   const copy = resolveExploreHeroCopy(t);
   const [time, setTime] = useState(() => readBlackFridayCountdown());
   const [entryId, setEntryId] = useState(newCampaignEntryId);
-  const markCheckoutReturn = useCheckoutReturnRefresh('explore', 'explore_bf_grid');
+  // The route viewport owns the listener so it outlives Explore; the local one is only a fallback when rendered alone.
+  const localMarkCheckoutReturn = useCheckoutReturnRefresh('explore', 'explore_bf_grid', undefined, { enabled: !onMarkCheckoutReturn });
+  const markCheckoutReturn = onMarkCheckoutReturn ?? localMarkCheckoutReturn;
   useEffect(() => {
     if (!active) return;
     const tick = () => {
@@ -89,10 +91,11 @@ function CampaignCard({ active, onExpire }: { active: boolean; onExpire: () => v
  * picked, so the visitor goes straight to generating (billed to their OpenDesign credits). Only models the live
  * catalogue serves are shown.
  */
-export function HomeModelGrid({ active, showCampaign, onExpireCampaign, onNavigate }: {
+export function HomeModelGrid({ active, showCampaign, onExpireCampaign, onMarkCheckoutReturn, onNavigate }: {
   active: boolean;
   showCampaign: boolean;
   onExpireCampaign: () => void;
+  onMarkCheckoutReturn?: (entryId: string) => void;
   onNavigate: (target: StudioDestination) => void;
 }) {
   const { t } = useI18n();
@@ -113,7 +116,7 @@ export function HomeModelGrid({ active, showCampaign, onExpireCampaign, onNaviga
   return (
     <section className="om-home-model-grid" data-campaign={showCampaign || undefined} data-tiles={hideTiles ? undefined : true}
       aria-label={t('Generate with a model')} aria-busy={!catalog && !failed}>
-      {showCampaign && <CampaignCard active={active} onExpire={onExpireCampaign} />}
+      {showCampaign && <CampaignCard active={active} onExpire={onExpireCampaign} onMarkCheckoutReturn={onMarkCheckoutReturn} />}
       {!hideTiles && <div className="om-home-model-grid-tiles">
         {!catalog ? GRID_MODELS.map(entry => <Skeleton key={entry.modelId} className="om-home-model-tile-skeleton" />)
           : tiles.map(({ entry, model }, index) => (
