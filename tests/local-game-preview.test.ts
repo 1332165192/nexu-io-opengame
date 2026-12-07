@@ -103,6 +103,10 @@ test('the game routes advertise isolated previews through the local Studio proxy
   const ownedAsset = await send(ownedPath + '/play/index.html', { headers: documentHeaders });
   assert.equal(ownedAsset.status, 200);
   assert.equal(ownedAsset.headers.get('cache-control'), 'no-store');
+  const ownedScript = await send(ownedPath + '/play/logic.js');
+  assert.equal(ownedScript.status, 200);
+  assert.equal(ownedScript.headers.get('cache-control'), 'no-store');
+  assert.equal(ownedScript.headers.get('etag'), null);
 
   const template = await projects.get('tidebreaker');
   const getTemplate = t.mock.method(projects, 'get', async () => ({ ...template, multiplayer: true }));

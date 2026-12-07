@@ -5363,7 +5363,7 @@ server.listen(port, '127.0.0.1', () => {
     return game.shelfProjectId;
   }
 
-  async staticFile(id: string, relative: string, pin?: string): Promise<{ data: Buffer; mime: string }> {
+  async staticFile(id: string, relative: string, pin?: string): Promise<{ data: Buffer; mime: string; templateAssetMtimeMs?: number }> {
     if (relative.toLowerCase() === 'game.json' || relative.toLowerCase()==='trailer/job.json' || isPublishRecord(relative)) throw new GameError('Private game metadata', 404);
     cleanGamePath(relative);
     if (pin !== undefined) return this.withPublication(id, pin, async dir => {
@@ -5415,10 +5415,17 @@ server.listen(port, '127.0.0.1', () => {
     let data = await readFile(file);
     if (card.source === 'template' && root === card.dir && lfsPointer(data)) {
       const directory = await this.runForegroundTemplateDownload(() => hosted.directory(card.resolvedId, card.dir));
-      data = await readFile(await safeFile(directory, relative));
+      file = await safeFile(directory, relative);
+      data = await readFile(file);
       if (lfsPointer(data)) throw new GameError(`Missing Git LFS data for ${card.resolvedId}/${relative}`, 503);
     }
-    return { data, mime: mime[path.extname(file).toLowerCase()] ?? 'application/octet-stream' };
+    const localTemplateAsset = runtimeEnv.deploymentMode() === 'local' && card.source === 'template'
+      && !relative.startsWith('trailer/') && !relative.toLowerCase().startsWith('assets/playtests/');
+    return {
+      data,
+      mime: mime[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
+      ...(localTemplateAsset ? { templateAssetMtimeMs: (await lstat(file)).mtimeMs } : {}),
+    };
   }
 }
 
@@ -5871,7 +5878,26 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       const isolation = options.isolatedPreview ? "; object-src 'none'; base-uri 'none'" : '';
       const csp = `sandbox allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals${sandbox}; default-src 'self' data: blob: ${playOrigins} ${assetOrigins}; connect-src 'self' blob: data: ${playOrigins} ${assetOrigins} ${sockets} ${GAME_CDN_ORIGINS}; ${gameScriptAndStylePolicy(playOrigins, entry)}; form-action 'none'; worker-src 'none'${isolation}`;
       const originHeaders = options.isolatedPreview ? { 'Origin-Agent-Cluster': '?1', 'Referrer-Policy': 'no-referrer' } : { 'Access-Control-Allow-Origin': '*' };
-      res.writeHead(200, { ...originHeaders, 'Content-Type':file.mime, 'Content-Length':payload.length, 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', ...(executable ? { 'Content-Security-Policy': csp } : {}) }); res.end(payload); return true;
+      const etag = !entry && !executable && file.templateAssetMtimeMs !== undefined
+        ? `W/"${payload.length}-${Math.trunc(file.templateAssetMtimeMs)}"`
+        : undefined;
+      const cacheControl = etag ? 'public, max-age=3600' : 'no-store';
+      if (etag && req.headers?.['if-none-match'] === etag) {
+        res.writeHead(304, { ...originHeaders, 'Cache-Control': cacheControl, ETag: etag, 'X-Content-Type-Options': 'nosniff' });
+        res.end();
+        return true;
+      }
+      res.writeHead(200, {
+        ...originHeaders,
+        'Content-Type': file.mime,
+        'Content-Length': payload.length,
+        'Cache-Control': cacheControl,
+        ...(etag ? { ETag: etag } : {}),
+        'X-Content-Type-Options': 'nosniff',
+        ...(executable ? { 'Content-Security-Policy': csp } : {}),
+      });
+      res.end(payload);
+      return true;
     }
     if (parts.length === 2 && req.method === 'POST') {
       if (action === 'capture-cover') return json(200,await service.captureCover(id,await input(req, LIMIT)));
