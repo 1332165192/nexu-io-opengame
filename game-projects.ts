@@ -18,6 +18,7 @@ import { assetHttp } from './gateway/asset-http.ts';
 import { gameCommunityHttp, isCommunityFeedUnavailable, loadCommunityFeed } from './gateway/game-community.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
+import type { GamePublishBundleMode } from './gateway/game-publish-bundler.ts';
 import { loadGameRemixPreload } from './gateway/game-remix-preload.ts';
 import { buildChannelExportPackage, GAME_CHANNEL_EXPORT_FORMATS, type ChannelExportOptions, type ChannelExportPackage, type GameChannelExportFormat } from './gateway/playable-exporter.ts';
 import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
@@ -3603,7 +3604,7 @@ export class GameProjects {
       ...(options.includeMarkdown !== false ? { markdownReport: renderAuditMarkdown(report) } : {}),
     };
   }
-  async exportZip(id: string, options: { maxBytes?: number } = {}): Promise<{ filename: string; data: Buffer }> {
+  async exportZip(id: string, options: { maxBytes?: number; bundle?: GamePublishBundleMode } = {}): Promise<{ filename: string; data: Buffer }> {
     const offlineServeScript = `import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -3675,6 +3676,7 @@ server.listen(port, '127.0.0.1', () => {
         sourcePath: dir,
         entryPath: 'index.html',
         maxBytes: maxExportBytes,
+        ...(options?.bundle ? { bundleMode: options.bundle } : {}),
       });
       entries = bundle.files.map(item => ({ name: item.file, data: item.data }));
     } catch (error) {
@@ -5775,8 +5777,15 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         return true;
       }
       const target = url.searchParams.get('target');
+      const rawBundle = url.searchParams.get('bundle');
+      if (rawBundle !== null && rawBundle !== 'default' && rawBundle !== 'es2017') {
+        return json(400, { error: 'Unsupported bundle mode' });
+      }
       const maxExportBytes = target === 'playgama' ? PLAYGAMA_MAX_ARCHIVE_MB * 1024 * 1024 : 64 * 1024 * 1024;
-      const archive = await service.exportZip(id, { maxBytes: maxExportBytes });
+      const archive = await service.exportZip(id, {
+        maxBytes: maxExportBytes,
+        ...(rawBundle === 'es2017' ? { bundle: 'es2017' as const } : {}),
+      });
       res.writeHead(200, {
         'Content-Type': 'application/zip',
         'Content-Length': archive.data.length,
