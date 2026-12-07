@@ -8,7 +8,9 @@ import {
   InMemoryAuthCache,
   InMemoryAuthStore,
   SESSION_COOKIE_NAME,
+  SILENT_SESSION_COOKIE_NAME,
   createBrowserSession,
+  silentSessionBinding,
 } from '../../src/auth/index.ts';
 import type { StoragePort } from '../../src/contracts/storage.ts';
 import { createDbHandle } from '../../src/db/client.ts';
@@ -352,6 +354,21 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
     assert.ok(sessionHtml.includes('<script>window.__OM_IP_COUNTRY__="US";</script>'));
     assert.ok(sessionHtml.includes('<meta name="openmotion-auth" content="session" data-one-tap="0">'));
     assert.ok(sessionHtml.includes('data-editor-bootstrap'));
+
+    const silentSession = await createBrowserSession(authStore, {
+      userId: ws.user.id, workspaceId: ws.workspace.id, token: `${silentSessionBinding({})}.${session.token}`,
+    });
+    const silentCookie = `${SILENT_SESSION_COOKIE_NAME}=${silentSession.token}`;
+    const silentPage = await requestPage({ ...us, cookie: silentCookie });
+    assert.equal(silentPage.status, 200);
+    assert.equal(await silentPage.text(), sessionHtml);
+    for (const endpoint of ['/motion-api/models/catalog', '/cloud-api/games/community-feed']) {
+      const response = await app.request(endpoint, {
+        headers: { cookie: silentCookie, 'X-OpenMotion-Workspace-Id': 'not-a-uuid' },
+      });
+      assert.equal(response.status, 400, `${endpoint} should validate the signed-in user's workspace`);
+      assert.equal((await response.json()).code, 'INVALID_ARGUMENT');
+    }
 
     for (const [headers, response] of [[us, guestRes], [sessionHeaders, sessionRes]] as const) {
       const tag = response.headers.get('etag');

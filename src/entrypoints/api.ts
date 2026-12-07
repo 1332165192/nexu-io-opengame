@@ -90,6 +90,7 @@ import {
   createRedisAuthCache,
   getAuthContext,
   oidcConfigFromAppConfig,
+  readBrowserSessionToken,
   requireScope,
   type AuthEnv,
   type AuthKeyValueCache,
@@ -106,7 +107,6 @@ import {
   amrPilotSessionCacheKey,
   hasActiveBrowserSessionToken,
   parseCookies,
-  SESSION_COOKIE_NAME,
 } from '../auth/session.ts';
 import { resolveOptionalTrackingAuth } from '../auth/middleware.ts';
 import { createPilotTurnTokenIssuer, type PilotTurnTokenIssuer } from '../auth/pilot-turn-grants.ts';
@@ -2493,13 +2493,13 @@ export function createApiApp(deps: CreateApiAppDeps): {
   });
   // Cloud workspace games keep their files in Shelf when it is configured (OPEND-6092).
   const shelfForGames = isCloudBridgeEnabled(config) ? gameShelf() : null;
-  const bundleFiles = config.APP_DATA_DIR ? new GameBundleFiles(config.APP_DATA_DIR, shelfForGames) : null;
+  const appOriginUrl = new URL(config.APP_PUBLIC_ORIGIN);
+  const bundleFiles = config.APP_DATA_DIR ? new GameBundleFiles(config.APP_DATA_DIR, shelfForGames, { assets, appOrigin: appOriginUrl.origin }) : null;
   const shelfGames = bundleFiles && config.APP_DATA_DIR
     ? new ShelfGameSource({ dataDir: config.APP_DATA_DIR, shelf: shelfForGames, files: bundleFiles,
         getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config, authStore)).getShelfBinding(owner, gameId),
       })
     : null;
-  const appOriginUrl = new URL(config.APP_PUBLIC_ORIGIN);
   const shareOrigin = new URL(config.WEB_PUBLISH_PUBLIC_ORIGIN ?? config.APP_GAME_PREVIEW_ORIGIN ?? config.PREVIEW_PUBLIC_ORIGIN ?? config.APP_PUBLIC_ORIGIN);
   const publication = bundleFiles && shelfGames ? new GameWebPublishService({
     projects: deps.gameProjectReadPort ?? shelfGames, files: bundleFiles, store: deps.gamePublicationStore ?? pgGamePublications(db),
@@ -3419,7 +3419,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         c.req.path === '/motion-api/models/status');
     if (isPublicCatalogRead && config.AUTH_MODE === 'oidc') {
       const hasAuthHeader = c.req.header('authorization') !== undefined;
-      const hasSessionCookie = Boolean(parseCookies(c.req.header('cookie'))[SESSION_COOKIE_NAME]);
+      const hasSessionCookie = Boolean(readBrowserSessionToken(parseCookies(c.req.header('cookie'))));
       if (!hasAuthHeader && !hasSessionCookie) {
         await next();
         return;
@@ -3494,8 +3494,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     }
     if (config.AUTH_MODE === 'oidc') {
       const hasAuthHeader = c.req.header('authorization') !== undefined;
-      const cookieHeader = c.req.header('cookie') ?? '';
-      const hasSessionCookie = /(?:^|;\s*)om_session=/.test(cookieHeader);
+      const hasSessionCookie = Boolean(readBrowserSessionToken(parseCookies(c.req.header('cookie'))));
       if (!hasAuthHeader && !hasSessionCookie) {
         await next();
         return;
@@ -3942,11 +3941,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
       // Expose the browser request's auth hint (`guest` when OIDC has no session cookie or
       // Authorization header) and One Tap availability so Studio skips auth-only cold-load
       // fetches for guests without delaying sign-in transitions.
-      // A present `om_session` cookie is NOT proof of a session: validate it against the local
-      // auth store (shared short-lived cache, no upstream call) so an expired or revoked cookie
-      // renders the guest shell and cannot fire 401s through the editor preloads below.
+      // Validate the selected browser session before including authenticated editor preloads.
       const hasAuthHeader = c.req.header('authorization') !== undefined;
-      const rawSessionCookie = parseCookies(c.req.header('cookie'))[SESSION_COOKIE_NAME];
+      const rawSessionCookie = readBrowserSessionToken(parseCookies(c.req.header('cookie')));
       const hasValidBrowserSession = rawSessionCookie
         ? await hasActiveBrowserSessionToken(authStore, rawSessionCookie, {
             authMode: config.AUTH_MODE,

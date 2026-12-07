@@ -9,6 +9,7 @@ import { WorkspaceStore } from '../workspace.ts';
 import { AssetLibrary } from './asset-library.ts';
 import { optimizeGamePublishBundle, type GamePublishBundleMode } from './game-publish-bundler.ts';
 import { optimizeGlbTexturesForPublish, transcodeRasterToWebp } from './glb-optimize.ts';
+import { allocatePublishAssetPath, publishAssetExtension, relativePosixPath, REWRITABLE_TEXT_FILE, rewritePublishAssetRefs, runtimeUrlBase } from './publish-asset-refs.ts';
 
 export const MAX_PUBLISH_FILES = 500;
 export const MAX_PUBLISH_BYTES = 50 * 1024 * 1024;
@@ -258,28 +259,9 @@ const EXCLUDED_NAMES = new Set([
   '.pypirc',
 ]);
 
-const REWRITABLE_TEXT_FILE = /\.(?:html?|css|m?js|cjs|json|svg|webmanifest)$/i;
-const DOCUMENT_RELATIVE_URL_FILE = /\.(?:m?js|cjs|json)$/i;
 const JS_MODULE_FILE = /\.(?:m?js|cjs)$/i;
-const ASSET_MEDIA_REF = /(?:(https?:\/\/[^/"'`\s<>\\]+))?\/(?:motion-api|cloud-api|api)\/assets\/([A-Za-z0-9_-]+)\/versions\/([A-Za-z0-9_-]+)\/(?:file|media)(?:\?[^"'`\s)\\]*)?/g;
 const GAME_PLAY_REF = /(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)?\/(?:motion-api|api)\/games\/([^/]+)\/play\/([^"'`\s)\\?#]+(?:\?[^"'`\s)\\#]*)?(?:#[^"'`\s)\\]*)?)/g;
 const DESIGN_RAW_REF = /(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)?\/(?:motion-api|api)\/design\/raw\/([^/]+)\/([^"'`\s)\\?#]+(?:\?[^"'`\s)\\#]*)?(?:#[^"'`\s)\\]*)?)/g;
-
-const MIME_EXTENSIONS: Record<string, string> = {
-  'image/png': '.png',
-  'image/jpeg': '.jpg',
-  'image/webp': '.webp',
-  'image/gif': '.gif',
-  'image/svg+xml': '.svg',
-  'video/mp4': '.mp4',
-  'video/webm': '.webm',
-  'audio/mpeg': '.mp3',
-  'audio/mp3': '.mp3',
-  'audio/wav': '.wav',
-  'audio/ogg': '.ogg',
-  'audio/mp4': '.m4a',
-  'model/gltf-binary': '.glb',
-};
 
 export interface StagedPublishFile {
   file: string;
@@ -354,12 +336,6 @@ async function computeSourceStatSignature(
   }
   await walkStat('');
   return createHash('sha256').update(lines.join('\n')).digest('hex');
-}
-
-function relativePosixPath(fromFilePath: string, targetFilePath: string): string {
-  const dir = path.posix.dirname(fromFilePath);
-  const rel = path.posix.relative(dir === '.' ? '' : dir, targetFilePath);
-  return rel.startsWith('.') ? rel : `./${rel}`;
 }
 
 async function collectSourceFiles(
@@ -615,8 +591,7 @@ export async function buildPublishBundle(input: {
     const rawBytes = asset.data;
     originalBytes += rawBytes.length;
 
-    const rawExt = path.extname(asset.filename || '') || MIME_EXTENSIONS[asset.mimeType || ''] || '';
-    const safeRawExt = /^\.[A-Za-z0-9]{1,10}$/.test(rawExt) ? rawExt.toLowerCase() : '';
+    const safeRawExt = publishAssetExtension(asset.filename, asset.mimeType);
     let bytes: Buffer;
     let safeExt: string;
     if (safeRawExt === '.glb' || asset.mimeType === 'model/gltf-binary') {
@@ -644,12 +619,7 @@ export async function buildPublishBundle(input: {
       throw new Error(`INVALID_ARGUMENT: Bundled publication exceeds ${Math.round(rawCollectLimit / (1024 * 1024))} MiB raw limit`);
     }
 
-    let targetPath = `_shared-assets/${assetId}-${versionId}${safeExt}`;
-    let collisionIndex = 1;
-    while (knownPaths.has(targetPath)) {
-      targetPath = `_shared-assets/${assetId}-${versionId}-${collisionIndex++}${safeExt}`;
-    }
-    knownPaths.add(targetPath);
+    const targetPath = allocatePublishAssetPath(assetId, versionId, safeExt, knownPaths);
     bundledAssets.set(key, { file: targetPath, data: bytes });
     return targetPath;
   };
@@ -671,30 +641,14 @@ export async function buildPublishBundle(input: {
       stagedFiles.push({ file: file.path, data });
       continue;
     }
-    let text = file.data.toString('utf8');
-    // Runtime URL strings in JS/JSON (fetch, GLTFLoader, TextureLoader, Audio, img.src)
-    // resolve against document.baseURI (entryPath), whereas HTML/CSS/SVG/webmanifest resolve against file.path.
-    const runtimeBasePath = DOCUMENT_RELATIVE_URL_FILE.test(file.path) ? input.entryPath : file.path;
-
-    const assetMatches = [...text.matchAll(ASSET_MEDIA_REF)];
-    if (assetMatches.length > 0) {
-      const replacements = new Map<string, string>();
-      for (const match of assetMatches) {
-        const full = match[0];
-        if (replacements.has(full)) continue;
-        const [, origin, assetId, versionId] = match;
-        if (origin && origin !== input.motionSource?.appOrigin && !/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(origin)) continue;
-        const bundledPath = await resolveBundledAssetPath(assetId, versionId);
-        if (bundledPath) {
-          replacements.set(full, relativePosixPath(runtimeBasePath, bundledPath));
-        } else if (unresolvedLocalAssetRefs.length < 10) {
-          unresolvedLocalAssetRefs.push(`${file.path}: ${full}`);
-        }
-      }
-      if (replacements.size > 0) {
-        text = text.replace(ASSET_MEDIA_REF, matched => replacements.get(matched) ?? matched);
-      }
-    }
+    const runtimeBasePath = runtimeUrlBase(file.path, input.entryPath);
+    let text = await rewritePublishAssetRefs(file.data.toString('utf8'), runtimeBasePath, {
+      appOrigin: input.motionSource?.appOrigin,
+      resolveAssetPath: resolveBundledAssetPath,
+      unresolved(url) {
+        if (unresolvedLocalAssetRefs.length < 10) unresolvedLocalAssetRefs.push(`${file.path}: ${url}`);
+      },
+    });
 
     if (input.kind === 'game') {
       text = text.replace(GAME_PLAY_REF, (matched, rawGameId: string, relSuffix: string) => {

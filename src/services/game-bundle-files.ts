@@ -6,14 +6,18 @@ import path from 'node:path';
 import { listShelfFiles, verifyShelfRevision, type ShelfClient } from '../../gateway/cloud/shelf/client.ts';
 import { cloudDataDir } from '../../shared/cloud-data-dir.ts';
 import type { GamePublishBundleMode } from '../../gateway/game-publish-bundler.ts';
+import { allocatePublishAssetPath, publishAssetExtension, REWRITABLE_TEXT_FILE, rewritePublishAssetRefs, runtimeUrlBase } from '../../gateway/publish-asset-refs.ts';
 import { OPENPAAS_IGNORED_ENTRY_RE, OPENPAAS_PORT_PREFIX_RE } from '../../shared/game-sdk/openpaas-port.ts';
 import { OPENPAAS_BRIDGE_SCRIPT_FILE } from '../../shared/game-sdk/openpaas-bridge.ts';
 import { zip } from '../../scripts/zip.mjs';
 import { CloudError } from '../contracts/errors.ts';
+import { hasScope, type AuthContext } from '../contracts/auth.ts';
+import type { AssetLibraryService } from './asset-library-service.ts';
 import { normalizeGamePlayAssetPath, resolveSafeDiskFile } from './game-play-service.ts';
 
 export type GameFileLocation = { id: string; workspaceId: string; ownerUserId: string; shelfProjectId?: string | null };
 type GameFile = { path: string; bytes: number };
+type GameExportMedia = { assets: AssetLibraryService; appOrigin: string };
 export type GameReleaseFiles = 'web' | 'playgama' | 'openpaas' | 'audit';
 export const GAME_ZIP_LIMIT = 64 * 1024 * 1024;
 const diskRevision = /^[a-f0-9]{64}$/;
@@ -26,9 +30,10 @@ export function isGameWebFile(name: string) {
   return !/^(?:trailer|design|exports|publish|wechat-minigame|openpaas-minigame|assets\/playtests|assets-raw)(?:\/|$)/i.test(name);
 }
 
+const zipEntryHeader = (name: string) => 76 + 2 * Buffer.byteLength(name);
 function zipHeaders(files: GameFile[]) {
   if (files.length > 65535) throw new CloudError('QUOTA_EXCEEDED', 'Too many files for a ZIP export.', { status: 413 });
-  return files.reduce((sum, file) => sum + 76 + 2 * Buffer.byteLength(file.path), 22);
+  return files.reduce((sum, file) => sum + zipEntryHeader(file.path), 22);
 }
 
 function requireGameEntry(files: GameFile[], scope: GameReleaseFiles) {
@@ -64,9 +69,11 @@ async function diskFiles(root: string, directory = '', webOnly = false): Promise
 export class GameBundleFiles {
   readonly dataDir: string;
   readonly shelf: ShelfClient | null;
-  constructor(dataDir: string, shelf: ShelfClient | null) {
+  private readonly media?: GameExportMedia;
+  constructor(dataDir: string, shelf: ShelfClient | null, media?: GameExportMedia) {
     this.dataDir = dataDir;
     this.shelf = shelf;
+    this.media = media;
   }
 
   private root(game: GameFileLocation, revision?: string) {
@@ -200,11 +207,61 @@ export class GameBundleFiles {
     return entries;
   }
 
-  async export(game: GameFileLocation, revision?: string, mode: GamePublishBundleMode = 'default', limit = GAME_ZIP_LIMIT) {
+  async exportEntries(auth: AuthContext, game: GameFileLocation, revision: string | undefined, scope: Exclude<GameReleaseFiles, 'audit'>, limit = GAME_ZIP_LIMIT) {
+    const entries = await this.entries(game, revision, scope, limit);
+    const port = scope === 'openpaas' && entries.some(entry => entry.name === 'openpaas-minigame/main.js');
+    if (port) for (const entry of entries) entry.name = entry.name.replace(OPENPAAS_PORT_PREFIX_RE, '$1');
+    const paths = new Set(entries.map(entry => entry.name));
+    const versions = new Map<string, string>();
+    let total = entries.reduce((sum, entry) => sum + zipEntryHeader(entry.name) + entry.data.length, 22);
+
+    const resolveAssetPath = async (assetId: string, versionId: string) => {
+      const key = `${assetId}/${versionId}`;
+      const bundled = versions.get(key);
+      if (bundled) return bundled;
+      if (!hasScope(auth, 'assets:read')) throw new CloudError('FORBIDDEN', 'Reading library media requires assets:read.');
+      if (!this.media) throw new CloudError('SERVICE_UNAVAILABLE', 'Workspace library media is unavailable.');
+      if (entries.length >= 65535) throw new CloudError('QUOTA_EXCEEDED', 'Too many files for a ZIP export.', { status: 413 });
+      const { body, metadata } = await this.media.assets.openAssetVersionFile(auth, { assetId, versionId }, {
+        allowTrash: false, moveToShelf: false, maxBytes: limit - total,
+      });
+      const name = allocatePublishAssetPath(assetId, versionId, publishAssetExtension(metadata.filename, metadata.mimeType), paths);
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for await (const chunk of body) {
+        size += chunk.length;
+        checkSize(total + zipEntryHeader(name) + size, limit);
+        chunks.push(chunk);
+      }
+      if (size !== metadata.sizeBytes) throw new CloudError('STORAGE_ERROR', 'Library media size differs from the pinned version.');
+      total += zipEntryHeader(name) + size;
+      checkSize(total, limit);
+      entries.push({ name, data: Buffer.concat(chunks, size) });
+      versions.set(key, name);
+      return name;
+    };
+
+    for (const file of entries) {
+      if (!REWRITABLE_TEXT_FILE.test(file.name) || (port && file.name === 'port-report.json')) continue;
+      const before = file.data.toString('utf8');
+      total -= file.data.length;
+      const text = await rewritePublishAssetRefs(before, runtimeUrlBase(file.name, port ? 'main.js' : 'index.html'), {
+        appOrigin: this.media?.appOrigin, resolveAssetPath, rejectOtherStudioRefs: true,
+        modulePath: /\.(?:m?js|cjs)$/i.test(file.name) ? file.name : undefined,
+        unresolved() { throw new CloudError('INVALID_ARGUMENT', `Unresolved Studio URL in ${file.name}. Use a pinned library version or a bundled game file.`); },
+      });
+      if (text !== before) file.data = Buffer.from(text);
+      total += file.data.length;
+      checkSize(total, limit);
+    }
+    return { entries, port };
+  }
+
+  async export(auth: AuthContext, game: GameFileLocation, revision?: string, mode: GamePublishBundleMode = 'default', limit = GAME_ZIP_LIMIT) {
     if (mode === 'es2017' && !revision && !(this.shelf && game.shelfProjectId)) {
       revision = (await this.inspect(game, true, 'web', limit)).revision;
     }
-    const entries = await this.entries(game, revision, 'web', limit);
+    const { entries } = await this.exportEntries(auth, game, revision, 'web', limit);
     if (mode === 'default') return zip(entries);
     const { optimizeGamePublishBundle } = await import('../../gateway/game-publish-bundler.ts');
     const optimized = await optimizeGamePublishBundle({

@@ -294,6 +294,24 @@ export class OidcService {
     };
   }
 
+  // The browser knows the OIDC transaction secret, but receives the session token
+  // only after the verified callback. Keep the grant through the exchange so an
+  // explicit action on any replica can cancel pending or just-committed issuance.
+  async prepareSilentSession(txSecret: string, binding: string, ttlSec: number): Promise<void> {
+    const grant = { salt: randomBase64Url(32), binding };
+    await this.cache.set(`om:oidc:silent-session:${sha256Hex(txSecret)}`, JSON.stringify(grant), ttlSec);
+  }
+
+  async readSilentSession(txSecret: string, cancel = false): Promise<{ token: string; binding: string } | null> {
+    const key = `om:oidc:silent-session:${sha256Hex(txSecret)}`;
+    const raw = cancel && this.cache.getdel ? await this.cache.getdel(key) : await this.cache.get(key);
+    if (cancel && !this.cache.getdel) await this.cache.del(key);
+    if (!raw) return null;
+    const { salt, binding } = JSON.parse(raw) as { salt: string; binding: string };
+    // Neither the cached grant nor the pre-login browser cookie is a session credential.
+    return { binding, token: `${binding}.${sha256Hex(`${salt}:${txSecret}`)}` };
+  }
+
   /**
    * Resolves an OIDC authorization error callback (such as `login_required` or `access_denied`
    * when the user clicks "Cancel" on the IdP login screen).

@@ -55,11 +55,12 @@ export function gameFileRoutes(service: GameWebPublishService, auth?: Middleware
     return c.json(await auditGameRevision(service.files, game, revision, chinaStore), 200, { 'Cache-Control': 'no-store' });
   });
   router.get('/:id/export', async c => {
-    const game = await service.project(getAuthContext(c), c.req.param('id'));
+    const actor = getAuthContext(c);
+    const game = await service.project(actor, c.req.param('id'));
     const url = new URL(c.req.url);
     if (url.searchParams.has('format') && url.searchParams.get('format') !== 'zip') {
       const options = channelExportOptions(url.searchParams, game.title || game.id);
-      const { data, ...report } = await exportGameChannel(service.files, game, c.req.query('revision'), options);
+      const { data, ...report } = await exportGameChannel(service.files, actor, game, c.req.query('revision'), options);
       if (url.searchParams.get('report') === '1') {
         url.searchParams.delete('report');
         url.searchParams.set('revision', report.revision);
@@ -74,7 +75,7 @@ export function gameFileRoutes(service: GameWebPublishService, auth?: Middleware
     }
     const mode = url.searchParams.get('bundle') ?? 'default';
     if (mode !== 'default' && mode !== 'es2017') throw new CloudError('INVALID_ARGUMENT', 'Unsupported bundle mode.');
-    const data = await service.files.export(game, c.req.query('revision'), mode);
+    const data = await service.files.export(actor, game, c.req.query('revision'), mode);
     return new Response(data, { headers: {
       'Content-Type': 'application/zip', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
       'Content-Disposition': 'attachment; filename="' + encodeURIComponent(game.id) + '.zip"',

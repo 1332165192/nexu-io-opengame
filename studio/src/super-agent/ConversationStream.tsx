@@ -445,6 +445,7 @@ export function ConversationStream({
   draftSeed?: {
     id: number;
     text: string;
+    gameBriefRequestId?: string;
     remix?: boolean;
     hiddenInstructions?: string;
     contextTags?: SuperAgentContextTag[];
@@ -721,6 +722,7 @@ export function ConversationStream({
   }, [selection.engine]);
 
   const appliedDraftSeedRef = useRef<number | null>(null);
+  const pendingGameBrief = useRef<{ text: string; requestId: string } | null>(null);
   const pendingHiddenInstructionsRef = useRef<string | undefined>(undefined);
   const pendingContextTagsRef = useRef<SuperAgentContextTag[] | undefined>(undefined);
   // Set when a draft seed lands in this commit, so a chat switch committed alongside it (a new-chat handoff
@@ -729,6 +731,7 @@ export function ConversationStream({
   useEffect(() => {
     if (!draftSeed || appliedDraftSeedRef.current === draftSeed.id) return;
     appliedDraftSeedRef.current = draftSeed.id;
+    pendingGameBrief.current = draftSeed.gameBriefRequestId ? { text: draftSeed.text, requestId: draftSeed.gameBriefRequestId } : null;
     seededThisCommitRef.current = true;
     setText(draftSeed.text);
     setSegments([]);
@@ -739,7 +742,7 @@ export function ConversationStream({
     pendingContextTagsRef.current = draftSeed.contextTags?.length ? draftSeed.contextTags : undefined;
     setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
     if (draftSeed.mode && !chat?.messages.length) {
-      enterMode(draftSeed.mode, draftSeed.designModule, { gameTemplate: null });
+      enterMode(draftSeed.mode, draftSeed.designModule, draftSeed.gameBriefRequestId ? DEFAULT_MODE_COMPOSER_OPTIONS : { gameTemplate: null });
     } else if (!draftSeed.mode) {
       setActiveModeId(null);
     }
@@ -911,7 +914,8 @@ export function ConversationStream({
     && (activeMode ? activeMode.id === 'game' : !chat?.messages.length || chat.intent === 'game')
     && localDirectAvailable && (!activeRuntime || activeRuntime.kind === 'local-direct');
   const hasDraft = Boolean(text.trim()) || hasInlineMentions || hasBrowserAnnotation || hasGameStudioBrief;
-  const canSubmit = hasDraft && !sending && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
+  const waitingForBriefRuntime = Boolean(pendingGameBrief.current && selection.runtimeId !== PILOT_RUNTIME_ID);
+  const canSubmit = hasDraft && !waitingForBriefRuntime && !sending && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
 
   // Coding turns run without OpenMotion media tools on every engine, so the media hint does not apply.
   const codingConversation = activeMode?.id === 'coding' || chat?.intent === 'coding';
@@ -1006,6 +1010,7 @@ export function ConversationStream({
     if (homeVisit !== previousHomeVisit.current) {
       // Top-nav Super Agent visits reset in-component mode/template state to the requested route mode (defaulting to game).
       firstSendRef.current = null;
+      if (!seededThisCommitRef.current) pendingGameBrief.current = null;
       setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
       enterMode(requestedMode ?? 'game', requestedDesignModule);
     } else if (requestedMode && !chat?.messages.length) {
@@ -1410,6 +1415,8 @@ export function ConversationStream({
   const handleSubmit = async (overrideBehavior?: SuperAgentFollowUpMode) => {
     if (!canSubmit || submittingRef.current) return;
     submittingRef.current = true;
+    const submittedBrief = pendingGameBrief.current;
+    pendingGameBrief.current = null;
     try {
       if (pendingSampleUploadRef.current) {
         await pendingSampleUploadRef.current;
@@ -1557,7 +1564,9 @@ export function ConversationStream({
         && (freshRemixOfCopy || !cappedAttachments.some(att => att.kind === 'game-project'))
       ) {
         const selectedTemplate = selectedGameTemplate;
-        const firstSendId = firstSendRequestId(firstSendRef, JSON.stringify([snapText.trim(), activeModeOptions, outgoingSegments, cappedAttachments]));
+        const firstSendKey = JSON.stringify([snapText.trim(), activeModeOptions, outgoingSegments, cappedAttachments]);
+        if (submittedBrief?.text === snapText.trim()) firstSendRef.current = { key: firstSendKey, id: submittedBrief.requestId };
+        const firstSendId = firstSendRequestId(firstSendRef, firstSendKey);
         const pendingGameText = getCachedCloudDisklessMode() ? snapText.trim() || (selectedTemplate
           ? t('Remix · {title}', { title: localizedGameTitle(selectedTemplate, locale) }) : gameBrief) : '';
         if (pendingGameText) {
@@ -1983,6 +1992,13 @@ export function ConversationStream({
 
   const handleSubmitRef = useRef<() => Promise<void>>(async () => {});
   handleSubmitRef.current = () => handleSubmit();
+  useEffect(() => {
+    if (!active || chat) pendingGameBrief.current = null;
+    const brief = pendingGameBrief.current;
+    if (!brief || text !== brief.text || activeMode?.id !== 'game') return;
+    if (!canSubmit || selection.runtimeId !== PILOT_RUNTIME_ID) return;
+    void handleSubmitRef.current();
+  }, [draftSeed, active, chat, activeMode?.id, canSubmit, text, selection.runtimeId]);
   useEffect(() => {
     if (!autoSendPromptTick) return;
     setAutoSendPromptTick(0);

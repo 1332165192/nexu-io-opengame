@@ -918,7 +918,7 @@ export class McpToolDispatcher {
           const value = (input as Record<string, unknown>)[key];
           if (value !== undefined) url.searchParams.set(key, String(value));
         }
-        const { data: _bytes, ...report } = await exportGameChannel(service.files, game, input.revision, channelExportOptions(url.searchParams, game.title || game.id));
+        const { data: _bytes, ...report } = await exportGameChannel(service.files, auth, game, input.revision, channelExportOptions(url.searchParams, game.title || game.id));
         url.searchParams.set('revision', report.revision);
         return { ...report, downloadUrl: url.href };
       }

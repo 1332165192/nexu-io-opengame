@@ -159,7 +159,7 @@ describe('Cloud Phase 1 feature gates', () => {
     await mountApp('/explore');
 
     await act(() => vi.dynamicImportSettled());
-    expect(container.querySelector('textarea[aria-label="Create anything"]')).not.toBeNull();
+    expect(container.querySelector('textarea[aria-label="Create a game"]')).not.toBeNull();
     expect(container.querySelector('.om-home-topnav')!.textContent).toContain('MCP');
     expect(container.querySelector('.om-capability-index')!.textContent).not.toContain('Connect Agent');
     expect(container.textContent).not.toContain('Connect OpenDesign MCP');
@@ -168,6 +168,12 @@ describe('Cloud Phase 1 feature gates', () => {
     expect(container.querySelector('.om-settings-sections')!.textContent).not.toContain('Local Agents');
     expect(container.querySelector('.om-settings-sections')!.textContent).toContain('MCP');
     expect(container.querySelector('.om-settings-main')!.textContent).toContain('Set up connection');
+
+    setCloudFeatureOverridesForTest({ gameStudio: false });
+    await mountApp('/explore', 2);
+    await act(() => vi.dynamicImportSettled());
+    expect(container.querySelector('.om-home-landing')).not.toBeNull();
+    expect(container.querySelector('.om-home-agent')).toBeNull();
   });
 
   it.each([

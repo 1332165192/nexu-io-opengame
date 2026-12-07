@@ -1,4 +1,4 @@
-import { queueSuperAgentHandoff } from './superAgentHandoff';
+import { gameBriefHandoff, queueSuperAgentHandoff } from './superAgentHandoff';
 import { type SuperAgentHandoffPayload } from '../../../shared/capability-hub';
 import { AuthRecoveryNotice } from './authRecovery';
 import { clearAuthPendingDraft, currentReturnToPath, readAuthPendingDraft, saveAuthPendingDraft, type AuthPendingDraft } from './authRecoveryStore';
@@ -517,7 +517,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     if (cloudWeb && !isDesktopApp() && hasEntitlementModalListeners()) {
       openEntitlementModal({
         mode: 'guest',
-        hookId: intent.action === 'use_template' ? 'template_use' : 'header_signin',
+        hookId: intent.action === 'create_game' ? 'studio_generate' : intent.action === 'use_template' ? 'template_use' : 'header_signin',
         returnTo,
       });
       return;
@@ -530,6 +530,13 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     }
   }, [cloudWeb]);
   const resumePendingDraft = useCallback(async (draft: AuthPendingDraft): Promise<boolean> => {
+    if (draft.action === 'create_game') {
+      if (draft.instruction) {
+        queueSuperAgentHandoff(gameBriefHandoff(draft.instruction, draft.idempotencyKey));
+        navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'game', templates: false });
+      }
+      return true;
+    }
     if (draft.action === 'game_reaction' || draft.action === 'game_favorite') {
       const GAME_INTERACTION_RESUME_TTL_MS = 5 * 60_000;
       if (Date.now() - draft.savedAt > GAME_INTERACTION_RESUME_TTL_MS) return true;
@@ -600,7 +607,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       return workspace.startSession(draft.instruction, undefined, 'motion', draft.idempotencyKey);
     }
     return true;
-  }, [sessionId, workspace.createArtifact, workspace.startSession, workspace.create, workspace.open, workspace.projects, projectId, openEditor]);
+  }, [navigatePage, sessionId, workspace.createArtifact, workspace.startSession, workspace.create, workspace.open, workspace.projects, projectId, openEditor]);
   const autoResumeRef = useRef<{ key: string; failures: number; waiting: boolean } | null>(null);
   const autoResumeTimer = useRef<number | undefined>(undefined);
   const [autoResumeRetry, setAutoResumeRetry] = useState(0);
@@ -608,10 +615,10 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   useEffect(() => {
     const pending = readAuthPendingDraft();
     if (!pending?.autoResume) return;
-    const isGameInteractionDraft = pending.action === 'game_reaction' || pending.action === 'game_favorite';
+    const isGameDraft = pending.action === 'create_game' || pending.action === 'game_reaction' || pending.action === 'game_favorite';
     const hostedSignedOut =
       hostedAccount?.state === 'signed-out' || hostedAccount?.state === 'reauth-required';
-    if (isGameInteractionDraft) {
+    if (isGameDraft) {
       if (guestMode || hostedSignedOut || (hostedAccount?.state !== 'signed-in' && !workspace.status)) return;
     } else {
       if (!workspace.status || guestMode || workspace.busy) return;

@@ -15,6 +15,7 @@ import {
   DEFAULT_SESSION_TTL_SEC,
   DESKTOP_OIDC_CTX_COOKIE_NAME,
   SESSION_COOKIE_NAME,
+  readBrowserSessionToken,
   clearCookie,
   createBrowserSession,
   isHttpsOrigin,
@@ -470,7 +471,7 @@ export function mountDesktopHandoffRoutes(
     }
 
     const cookies = parseCookies(c.req.header('cookie'));
-    const rawSession = cookies[SESSION_COOKIE_NAME];
+    const rawSession = readBrowserSessionToken(cookies);
     const rawDesktopOidcCtx = cookies[DESKTOP_OIDC_CTX_COOKIE_NAME];
     let userId: string | null = null;
     let workspaceId: string | null = null;

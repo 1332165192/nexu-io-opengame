@@ -44,6 +44,7 @@ import { resolvePreviewTokenSecret } from './preview-token.ts';
 import {
   DEFAULT_SESSION_TTL_SEC,
   DESKTOP_OIDC_CTX_COOKIE_NAME,
+  OIDC_INTENT_COOKIE_NAME,
   OIDC_TX_COOKIE_NAME,
   ONETAP_CTX_COOKIE_NAME,
   ONETAP_CTX_COOKIE_PREFIX,
@@ -52,6 +53,7 @@ import {
   clearCookie,
   createBrowserSession,
   isHttpsOrigin,
+  isSilentSessionCookieName,
   oidcEndSessionOnLogoutCacheKey,
   oidcIdTokenCacheKey,
   amrPilotSessionCacheKey,
@@ -61,10 +63,13 @@ import {
   oneTapSessionProofCacheKey,
   oneTapUserLogoutEpochCacheKey,
   parseCookies,
+  readBrowserSessionToken,
   resolveBrowserSession,
   resolveTrackingAttestationSecret,
   revokeBrowserSession,
   serializeCookie,
+  silentSessionBinding,
+  silentSessionCookieName,
   verifyCsrfOrigin,
 } from './session.ts';
 import { assertSafeReturnTo, randomBase64Url, sha256Hex, timingSafeStringEqual } from './store.ts';
@@ -408,8 +413,7 @@ interface SilentSignInAttempt {
   attribution: ReturnType<typeof parseAuthAttributionCookie>;
 }
 
-function readSilentSignInAttempt(cookies: Record<string, string>, state: string): SilentSignInAttempt {
-  const raw = cookies[silentSignInCookieName(state)];
+function parseSilentSignInAttempt(raw: string | undefined): SilentSignInAttempt {
   const fallback: SilentSignInAttempt = { txCookieValue: null, returnTo: SILENT_SIGNIN_COMPLETE_PATH, attribution: {} };
   if (!raw) return fallback;
   try {
@@ -521,6 +525,33 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
       await deps.cache.del(oneTapSessionProofCacheKey(tokenHash));
     }
   };
+
+  function rotateSignInIntent(headers: Headers, cookies: Record<string, string>) {
+    headers.append('Set-Cookie', serializeCookie(OIDC_INTENT_COOKIE_NAME, randomBase64Url(18), {
+      secure: secureCookie, maxAgeSec: DEFAULT_SESSION_TTL_SEC + SILENT_SIGNIN_COOKIE_MAX_AGE_SEC,
+    }));
+    for (const name of Object.keys(cookies)) {
+      if (isSilentSessionCookieName(name)) {
+        headers.append('Set-Cookie', clearCookie(name, secureCookie, '/'));
+      }
+    }
+  }
+
+  async function discardSilentSession(token: string) {
+    await revokeBrowserSession(deps.store, { rawToken: token }, deps.cache);
+    await deleteSessionProof(sha256Hex(token));
+    await deps.cache?.del(oidcIdTokenCacheKey(token));
+  }
+
+  async function cancelPendingSilentSignIns(cookies: Record<string, string>) {
+    for (const [name, value] of Object.entries(cookies)) {
+      if (!name.startsWith(SILENT_SIGNIN_COOKIE_PREFIX)) continue;
+      const { txCookieValue } = parseSilentSignInAttempt(value);
+      if (!txCookieValue) continue;
+      const grant = await deps.oidc?.readSilentSession(txCookieValue, true);
+      if (grant) await discardSilentSession(grant.token);
+    }
+  }
 
   // Server-side logout revocation barrier: prevents in-flight One Tap exchanges from issuing
   // an om_session after a concurrent /auth/logout completes in another tab.
@@ -738,10 +769,10 @@ function renderAuthPopupCallbackResponse(options: {
     const popup = c.req.query('popup') === '1' && !parseDesktopStartReturnTo(returnTo);
     const popupAttemptId = popup ? sanitizeAuthPopupAttemptId(c.req.query('popup_id')) : undefined;
     const silent = prompt === 'none' && !switchAccount && !popup && !parseDesktopStartReturnTo(returnTo);
+    const cookies = parseCookies(c.req.header('cookie'));
 
     if (switchAccount) {
-      const cookies = parseCookies(c.req.header('cookie'));
-      const rawSession = cookies[SESSION_COOKIE_NAME];
+      const rawSession = readBrowserSessionToken(cookies);
       if (rawSession) {
         await revokeBrowserSession(deps.store, { rawToken: rawSession }, deps.cache);
         await deps.cache?.del(oidcIdTokenCacheKey(rawSession)).catch(() => {});
@@ -763,6 +794,7 @@ function renderAuthPopupCallbackResponse(options: {
     if (!deps.oidc) {
       return c.json({ code: 'SERVICE_UNAVAILABLE', error: 'OIDC service is not configured' }, 503);
     }
+    if (!silent) await cancelPendingSilentSignIns(cookies);
     const { authorizationUrl, txCookieValue, state } = await deps.oidc.startLogin(returnTo, {
       popup, popupAttemptId,
       prompt: switchAccount ? 'login' : prompt,
@@ -775,6 +807,7 @@ function renderAuthPopupCallbackResponse(options: {
     });
     const headers = new Headers();
     if (silent) {
+      await deps.oidc.prepareSilentSession(txCookieValue, silentSessionBinding(cookies), SILENT_SIGNIN_COOKIE_MAX_AGE_SEC);
       // Never write (or clear) the shared interactive cookies: another tab may be mid sign-in.
       headers.append(
         'Set-Cookie',
@@ -792,6 +825,10 @@ function renderAuthPopupCallbackResponse(options: {
       );
       headers.set('Location', authorizationUrl);
       return new Response(null, { status: 302, headers });
+    }
+    // Keep an established silent session usable if ordinary interactive login is cancelled.
+    if (switchAccount || readBrowserSessionToken(cookies) === cookies[SESSION_COOKIE_NAME]) {
+      rotateSignInIntent(headers, cookies);
     }
     if (switchAccount) {
       headers.append('Set-Cookie', clearCookie(SESSION_COOKIE_NAME, secureCookie, '/'));
@@ -854,7 +891,7 @@ function renderAuthPopupCallbackResponse(options: {
     const oauthError = c.req.query('error') ?? null;
     const cookies = parseCookies(c.req.header('cookie'));
     // A silent attempt reads and clears only its own state-named cookie; interactive cookies stay untouched.
-    const silentSignIn = isSilentSignInState(state) ? readSilentSignInAttempt(cookies, state) : null;
+    const silentSignIn = isSilentSignInState(state) ? parseSilentSignInAttempt(cookies[silentSignInCookieName(state)]) : null;
     const txCookieValue = silentSignIn ? silentSignIn.txCookieValue : (cookies[OIDC_TX_COOKIE_NAME] ?? null);
     const authAttribution = silentSignIn
       ? silentSignIn.attribution
@@ -941,6 +978,27 @@ function renderAuthPopupCallbackResponse(options: {
         },
       });
 
+      const headers = new Headers();
+      clearAttemptCookies(headers);
+      let silentToken: string | undefined;
+      if (silentSignIn) {
+        const existing = readBrowserSessionToken(cookies);
+        const active = existing && await resolveBrowserSession(deps.store, existing, {
+          authMode: deps.config.AUTH_MODE, cache: deps.cache,
+        });
+        if (active) {
+          headers.set('Location', active.auth.userId === membership.user.id ? returnTo : silentSignInMissLocation(returnTo));
+          return new Response(null, { status: 302, headers });
+        }
+        const grant = await deps.oidc.readSilentSession(txCookieValue!);
+        if (!grant || grant.binding !== silentSessionBinding(cookies) || cookies[OIDC_TX_COOKIE_NAME]) {
+          headers.set('Location', silentSignInMissLocation(returnTo));
+          return new Response(null, { status: 302, headers });
+        }
+        silentToken = grant.token;
+      } else {
+        await cancelPendingSilentSignIns(cookies);
+      }
       if (amrPilotIdentity && !deps.cache) {
         throw new CloudError('AUTH_UNAVAILABLE', 'Unable to save your AMR session.', { status: 503 });
       }
@@ -948,6 +1006,7 @@ function renderAuthPopupCallbackResponse(options: {
         userId: membership.user.id,
         workspaceId: membership.workspace.id,
         ttlSec: DEFAULT_SESSION_TTL_SEC,
+        token: silentToken,
       });
       if (amrPilotIdentity) {
         try {
@@ -962,6 +1021,17 @@ function renderAuthPopupCallbackResponse(options: {
         await saveSessionProof(session.tokenHash, motionSessionProof, SESSION_PROOF_TTL_SEC);
       }
 
+      if (silentSignIn && !await deps.oidc.readSilentSession(txCookieValue!)) {
+        await discardSilentSession(session.token);
+        headers.set('Location', silentSignInMissLocation(returnTo));
+        return new Response(null, { status: 302, headers });
+      }
+      if (!silentSignIn) {
+        const existing = readBrowserSessionToken(cookies);
+        if (existing && existing !== cookies[SESSION_COOKIE_NAME]) await discardSilentSession(existing);
+        rotateSignInIntent(headers, cookies);
+      }
+
       if (authAttribution.hookId || authAttribution.entryId || authAttribution.deviceId) {
         deps.cloudTracking?.trackWebSignInResult({
           outcome: 'success',
@@ -973,11 +1043,9 @@ function renderAuthPopupCallbackResponse(options: {
         });
       }
 
-      const headers = new Headers();
-      clearAttemptCookies(headers);
       headers.append(
         'Set-Cookie',
-        serializeCookie(SESSION_COOKIE_NAME, session.token, {
+        serializeCookie(silentSignIn ? silentSessionCookieName(cookies) : SESSION_COOKIE_NAME, session.token, {
           httpOnly: true,
           secure: secureCookie,
           sameSite: 'Lax',
@@ -1056,18 +1124,19 @@ function renderAuthPopupCallbackResponse(options: {
 
   app.post('/auth/logout', async (c) => {
     const cookies = parseCookies(c.req.header('cookie'));
-    const rawSession = cookies[SESSION_COOKIE_NAME];
+    const rawSession = readBrowserSessionToken(cookies);
     const oneTapCookieEntries = Object.entries(cookies).filter(
       ([name, value]) =>
         Boolean(value) && (name === ONETAP_CTX_COOKIE_NAME || name.startsWith(ONETAP_CTX_COOKIE_PREFIX)),
     );
 
-    if (rawSession || oneTapCookieEntries.length > 0) {
+    if (rawSession || oneTapCookieEntries.length > 0 || deps.config.AUTH_MODE === 'oidc') {
       if (!verifyCsrfOrigin(c.req.raw, deps.config.APP_PUBLIC_ORIGIN)) {
         return c.json({ code: 'FORBIDDEN', error: 'CSRF Origin check failed on logout' }, 403);
       }
     }
 
+    await cancelPendingSilentSignIns(cookies);
     let cachedIdToken: string | null = null;
     if (rawSession) {
       const tokenHash = sha256Hex(rawSession);
@@ -1100,6 +1169,7 @@ function renderAuthPopupCallbackResponse(options: {
       'cache-control': 'no-store',
     });
     headers.append('Set-Cookie', clearCookie(SESSION_COOKIE_NAME, secureCookie, '/'));
+    if (deps.config.AUTH_MODE === 'oidc') rotateSignInIntent(headers, cookies);
     headers.append('Set-Cookie', clearCookie(ONETAP_CTX_COOKIE_NAME, secureCookie, '/auth/one-tap'));
     headers.append('Set-Cookie', clearCookie(ONETAP_CTX_COOKIE_NAME, secureCookie, '/auth'));
     for (const [cookieName, cookieValue] of oneTapCookieEntries) {
@@ -1363,6 +1433,7 @@ function renderAuthPopupCallbackResponse(options: {
           );
         }
 
+        await cancelPendingSilentSignIns(cookies);
         const session = await createBrowserSession(deps.store, {
           userId: membership.user.id,
           workspaceId: membership.workspace.id,
@@ -1430,6 +1501,7 @@ function renderAuthPopupCallbackResponse(options: {
           'cache-control': 'no-store',
           pragma: 'no-cache',
         });
+        rotateSignInIntent(headers, cookies);
         headers.append(
           'Set-Cookie',
           serializeCookie(SESSION_COOKIE_NAME, session.token, {
@@ -1496,7 +1568,7 @@ function renderAuthPopupCallbackResponse(options: {
         Boolean(expectedSessionParam);
 
       const cookies = parseCookies(c.req.header('cookie'));
-      const rawSession = cookies[SESSION_COOKIE_NAME];
+      const rawSession = readBrowserSessionToken(cookies);
       const isUnavailableView = c.req.query('unavailable') === '1';
       const isReauthReturn = c.req.query('reauth') === '1';
       const signUpgradeSessionBinding = (sessionToken: string): string =>
@@ -1908,7 +1980,7 @@ function renderAuthPopupCallbackResponse(options: {
 
     // Resolve browser user session (or dev tenant in AUTH_MODE=dev).
     const cookies = parseCookies(c.req.header('cookie'));
-    const rawSession = cookies[SESSION_COOKIE_NAME];
+    const rawSession = readBrowserSessionToken(cookies);
     let userId: string | null = null;
     let workspaceId: string | null = null;
     let workspaceName = 'Workspace';
@@ -2022,7 +2094,7 @@ function renderAuthPopupCallbackResponse(options: {
 
     // Authenticate the browser session (or dev mode) + enforce CSRF Origin check on cookie sessions.
     const cookies = parseCookies(c.req.header('cookie'));
-    const rawSession = cookies[SESSION_COOKIE_NAME];
+    const rawSession = readBrowserSessionToken(cookies);
     let auth;
     if (rawSession) {
       if (!verifyCsrfOrigin(c.req.raw, deps.config.APP_PUBLIC_ORIGIN)) {

@@ -5,7 +5,8 @@ import { auditOriginalRemake } from '../../scripts/audit-original-remake.mjs';
 import { classifyOriginalRemakeReport } from '../../shared/game-audit-summary.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 import { buildChannelExportPackage, GAME_CHANNEL_EXPORT_FORMATS, getPlayableNetworkSpec, type ChannelExportOptions } from '../../gateway/playable-exporter.ts';
-import { OPENPAAS_PORT_PREFIX_RE, openPaaSAdUnitsValidationError } from '../../shared/game-sdk/openpaas-port.ts';
+import { openPaaSAdUnitsValidationError } from '../../shared/game-sdk/openpaas-port.ts';
+import type { AuthContext } from '../contracts/auth.ts';
 import { CloudError } from '../contracts/errors.ts';
 import { GAME_ZIP_LIMIT, type GameBundleFiles, type GameReleaseFiles } from './game-bundle-files.ts';
 import type { GameProjectRecord } from './game-ports.ts';
@@ -52,12 +53,11 @@ export function channelExportOptions(params: URLSearchParams, slug: string): Cha
   };
 }
 
-export async function exportGameChannel(files: GameBundleFiles, game: GameProjectRecord, requestedRevision: string | undefined, options: ChannelExportOptions) {
+export async function exportGameChannel(files: GameBundleFiles, auth: AuthContext, game: GameProjectRecord, requestedRevision: string | undefined, options: ChannelExportOptions) {
   const scope = options.format === 'openpaas' || options.format === 'playgama' ? options.format : 'web';
   const revision = await resolveReleaseRevision(files, game, requestedRevision, scope);
-  const entries = await files.entries(game, revision, scope);
-  const port = scope === 'openpaas' && entries.some(entry => entry.name === 'openpaas-minigame/main.js');
-  const inputs = entries.map(({ name, data }) => ({ path: port ? name.replace(OPENPAAS_PORT_PREFIX_RE, '$1') : name, data }));
+  const { entries, port } = await files.exportEntries(auth, game, revision, scope);
+  const inputs = entries.map(({ name, data }) => ({ path: name, data }));
   const pkg = await buildChannelExportPackage(port ? [] : inputs, {
     ...options, gameId: game.id, openpaasPortFiles: port ? inputs : undefined,
   });

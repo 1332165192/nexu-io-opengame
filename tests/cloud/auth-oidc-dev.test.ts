@@ -8,7 +8,7 @@ import {
   PAT_SCOPES,
   hasScope,
 } from '../../src/contracts/auth.ts';
-import { amrPilotSessionCacheKey } from '../../src/auth/session.ts';
+import { SILENT_SESSION_COOKIE_NAME, amrPilotSessionCacheKey } from '../../src/auth/session.ts';
 import { parseConfig, type AppConfig } from '../../src/infra/config.ts';
 import {
   InMemoryAuthCache,
@@ -1108,7 +1108,7 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
     assert.equal(me.user.displayName, 'Alice Vela');
   });
 
-  it('signs in silently with prompt=none and returns quietly with od_sso=miss when no OpenDesign session exists', async () => {
+  it('signs in silently with prompt=none and returns quietly with od_sso=miss when no OpenDesign session exists', async t => {
     const config = makeVelaConfig();
     const store = new InMemoryAuthStore();
     const cache = new InMemoryAuthCache();
@@ -1130,11 +1130,12 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
           token_endpoint: `${VELA_ISSUER}/oauth2/token`,
           id_token_signing_alg_values_supported: ['HS256'],
         },
-        fetcher: async (url) => {
+        fetcher: async (url, init) => {
           if (String(url) !== `${VELA_ISSUER}/oauth2/token`) return new Response('Not Found', { status: 404 });
           if (tokenMode === 'fail') return new Response('upstream down', { status: 500 });
+          const account = new URLSearchParams(String(init?.body)).get('code') === 'account-b' ? 'b' : 'a';
           const idToken = await signHs256Jwt({
-            sub: 'vela_user_silent', email: 'silent@example.test', name: 'Silent', sid: 'sid_silent', nonce: capturedNonce,
+            sub: `vela_user_${account}`, email: `${account}@example.test`, nonce: capturedNonce,
           });
           return Response.json({ id_token: idToken, access_token: 'opaque_at', token_type: 'Bearer' });
         },
@@ -1147,6 +1148,7 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
     } as unknown as Parameters<typeof createAuthRoutes>[0]['cloudTracking'];
     const app = new Hono<AuthEnv>();
     app.route('/', createAuthRoutes({ config, store, cache, oidc, cloudTracking }));
+    app.post('/mcp', createMcpBearerAuthMiddleware({ config, store, cache }), c => c.json({ ok: true }));
 
     const isSilentCookie = (c: string) => c.startsWith('om_oidc_silent_');
     const touchesInteractiveCookies = (setCookies: string[]) =>
@@ -1220,7 +1222,7 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       assert.equal(cb.status, 302);
       assert.equal(cb.headers.get('location'), '/create/image?tab=draft');
       const setCookies = cb.headers.getSetCookie();
-      assert.ok(extractCookieValue(setCookies, SESSION_COOKIE_NAME));
+      assert.ok(extractCookieValue(setCookies, SILENT_SESSION_COOKIE_NAME));
       assert.ok(setCookies.some((c) => c.startsWith(`${attempt.cookieName}=;`)));
       assert.equal(touchesInteractiveCookies(setCookies), false);
     }
@@ -1287,27 +1289,122 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       ]);
     }
 
-    // 5. The reverse ordering: a silent attempt is in flight when tab A starts and finishes an interactive sign-in.
-    //    The interactive callback leaves the silent cookie alone, and the silent attempt still completes on its own.
-    {
-      const silentAttempt = await startSilent('/auth/silent-complete');
-      const tabA = await startInteractive('/library');
-      capturedNonce = tabA.nonce;
-      const interactiveCb = await app.request(
-        `/auth/callback?code=interactive-code-2&state=${encodeURIComponent(tabA.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
-        { headers: { Cookie: `${tabA.cookie}; ${silentAttempt.cookie}` } },
-      );
-      assert.equal(interactiveCb.headers.get('location'), '/library');
-      assert.equal(interactiveCb.headers.getSetCookie().some(isSilentCookie), false);
+    await t.test('keeps explicit account changes and logout across tabs and delayed silent responses', async () => {
+      const jar = new Map<string, string>();
+      const cookieHeader = () => [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
+      function apply(res: Response) {
+        for (const line of res.headers.getSetCookie()) {
+          const [pair] = line.split(';');
+          const i = pair.indexOf('=');
+          const name = pair.slice(0, i);
+          if (line.includes('Max-Age=0;')) jar.delete(name);
+          else jar.set(name, pair.slice(i + 1));
+        }
+        return res;
+      }
+      function issuedSilentToken(res: Response) {
+        const header = res.headers.getSetCookie().find(line => line.startsWith(SILENT_SESSION_COOKIE_NAME));
+        assert.ok(header);
+        return header.split(';')[0].split('=')[1];
+      }
+      async function begin(query: string) {
+        const res = apply(await app.request(`/auth/login?returnTo=/library&${query}`, { headers: { Cookie: cookieHeader() } }));
+        return new URL(res.headers.get('location')!).searchParams;
+      }
+      function finish(attempt: URLSearchParams, code: string) {
+        capturedNonce = attempt.get('nonce')!;
+        return app.request(`/auth/callback?code=${code}&state=${attempt.get('state')}`, { headers: { Cookie: cookieHeader() } });
+      }
+      async function who() {
+        const me = await app.request('/auth/me', { headers: { Cookie: cookieHeader() } });
+        if (me.status === 401) return null;
+        assert.equal(me.status, 200);
+        return (await me.json() as { user: { email: string } }).user.email;
+      }
+      async function logout() {
+        const res = apply(await app.request('/auth/logout', {
+          method: 'POST', headers: { Cookie: cookieHeader(), Origin: config.APP_PUBLIC_ORIGIN },
+        }));
+        assert.equal(res.status, 200);
+      }
 
-      capturedNonce = silentAttempt.nonce;
-      const silentCb = await app.request(
-        `/auth/callback?code=silent-code-3&state=${encodeURIComponent(silentAttempt.state)}&iss=${encodeURIComponent(VELA_ISSUER)}`,
-        { headers: { Cookie: silentAttempt.cookie } },
-      );
-      assert.equal(silentCb.headers.get('location'), '/auth/silent-complete');
-      assert.ok(extractCookieValue(silentCb.headers.getSetCookie(), SESSION_COOKIE_NAME));
-    }
+      const pending = await begin('prompt=none');
+      const lateA = await finish(pending, 'account-a');
+      const silentA = issuedSilentToken(lateA);
+      assert.ok(await store.findActiveSessionByTokenHash(sha256Hex(silentA)));
+      const explicit = await begin('switch=1');
+      assert.equal(await store.findActiveSessionByTokenHash(sha256Hex(silentA)), null);
+      apply(await finish(explicit, 'account-b'));
+      const chosenB = jar.get(SESSION_COOKIE_NAME)!;
+      apply(lateA);
+      assert.equal(await who(), 'b@example.test');
+      assert.equal(jar.get(SESSION_COOKIE_NAME), chosenB);
+
+      for (const [code, location] of [['account-a', '/library?od_sso=miss'], ['account-b', '/library']]) {
+        const count = store.sessions.size;
+        const silent = await begin('prompt=none');
+        const cb = apply(await finish(silent, code));
+        assert.equal(cb.headers.get('location'), location);
+        assert.equal(store.sessions.size, count);
+        assert.equal(await who(), 'b@example.test');
+      }
+
+      await logout();
+      assert.equal(await who(), null);
+      assert.equal(await store.findActiveSessionByTokenHash(sha256Hex(chosenB)), null);
+
+      const beforeLogout = await begin('prompt=none');
+      const delayed = await finish(beforeLogout, 'account-a');
+      const delayedToken = issuedSilentToken(delayed);
+      await logout();
+      apply(delayed);
+      assert.equal(await who(), null);
+      assert.equal(await store.findActiveSessionByTokenHash(sha256Hex(delayedToken)), null);
+
+      // The callback has already consumed its OIDC state when logout wins the DB insert race.
+      const duringInsert = await begin('prompt=none');
+      const insert = store.createSession.bind(store);
+      let attemptedHash = '';
+      store.createSession = async input => {
+        attemptedHash = input.tokenHash;
+        await logout();
+        return insert(input);
+      };
+      try {
+        const cb = apply(await finish(duringInsert, 'account-a'));
+        assert.equal(cb.headers.get('location'), '/library?od_sso=miss');
+        assert.ok(attemptedHash);
+        assert.equal(await store.findActiveSessionByTokenHash(attemptedHash), null);
+        assert.equal(await who(), null);
+      } finally {
+        store.createSession = insert;
+      }
+
+      const superseded = await begin('prompt=none');
+      const manual = await begin('');
+      apply(await finish(manual, 'account-b'));
+      const count = store.sessions.size;
+      const cb = apply(await finish(superseded, 'account-a'));
+      assert.equal(cb.headers.get('location'), '/library?od_sso=miss');
+      assert.equal(store.sessions.size, count);
+      assert.equal(await who(), 'b@example.test');
+      await logout();
+      const fresh = await begin('prompt=none');
+      apply(await finish(fresh, 'account-a'));
+      apply(delayed);
+      assert.equal(await who(), 'a@example.test');
+      const mcp = await app.request('/mcp', { method: 'POST', headers: { Cookie: cookieHeader() } });
+      assert.equal(mcp.status, 401);
+      assert.match(await mcp.text(), /Browser session cookies are not accepted/);
+
+      const cancelled = await begin('');
+      apply(await app.request(`/auth/callback?error=access_denied&state=${cancelled.get('state')}`, {
+        headers: { Cookie: cookieHeader() },
+      }));
+      assert.equal(await who(), 'a@example.test');
+      await logout();
+      assert.equal(await who(), null);
+    });
 
     // 6. Another tab's interactive cancellation keeps auth_cancelled even while a silent attempt is pending.
     {
