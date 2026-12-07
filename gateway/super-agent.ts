@@ -1674,9 +1674,11 @@ const presentArtifactTool: AgentDynamicToolDef = {
 
 const exposedPhase1Tools = phase1Tools.filter(tool => tool.name !== 'openmotion_assets');
 
-function previewJson(value: unknown, max = 3600): string {
+export function previewJson(value: unknown, max = 3600): string {
   try {
-    const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+    // JSON.stringify returns undefined for values it cannot represent (such as a missing tool output);
+    // those preview as empty instead of the literal text "undefined".
+    const text = typeof value === 'string' ? value : (JSON.stringify(value, null, 2) as string | undefined) ?? '';
     return text.length > max ? text.slice(0, max) + '\n…' : text;
   } catch {
     return String(value).slice(0, max);
