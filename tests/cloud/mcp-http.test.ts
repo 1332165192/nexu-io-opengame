@@ -268,6 +268,75 @@ async function rpcPost(
 // ---------------------------------------------------------------------------
 
 describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 MiB Body Limit', () => {
+  it('offers hosted game tools to external callers and validates calls before forwarding the authenticated owner', async () => {
+    const config = makeMcpConfig({ APP_PRODUCT: 'opengame' });
+    const auth: AuthContext = { workspaceId: randomUUID(), userId: randomUUID(), role: 'editor',
+      authMode: 'oidc', authMethod: 'oauth_bearer', scopes: ['mcp:tools', 'projects:read', 'projects:write'] };
+    const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    const handler = new McpStreamableHttpHandler({ config, sessionStore: new InMemoryMcpSessionStore(),
+      dispatcher: new McpToolDispatcher(config, {}), async externalGameTool(owner, name, args) {
+        assert.deepEqual(owner, auth);
+        calls.push({ name, args });
+        return { projectId: 'game-1', versionId: 'v1' };
+      } });
+    const rpc = async (method: string, params: unknown, actor = auth) => {
+      const response = await handler.handle(new Request(`${config.APP_PUBLIC_ORIGIN}/mcp`, { method: 'POST',
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      }), actor);
+      assert.equal(response.status, 200);
+      return (await response.json()).result;
+    };
+    const invoke = (name: string, args: Record<string, unknown>, actor = auth) => rpc('tools/call', { name, arguments: args }, actor);
+    const [projects, create, files, write, present] = ['opendesign_project_read', 'opendesign_project_write', 'opendesign_file_read',
+      'opendesign_file_write', 'opendesign_present'] as const;
+    const listed = (await rpc('tools/list', {})).tools;
+    assert.deepEqual(listed.map((tool: { name: string }) => tool.name), [
+      'openmotion_media_use', 'openmotion_assets_use', projects, create, files, write, present,
+    ]);
+
+    const list = { studio: 'game', action: 'list' };
+    const get = { studio: 'game', action: 'get', projectId: 'game-1' };
+    const createArgs = { studio: 'game', action: 'create', title: 'Orbit', requestId: 'create-1' };
+    const inventory = { ...list, projectId: 'game-1' };
+    const read = { ...inventory, action: 'read', path: 'index.html', versionId: 'v1' };
+    const edit = { ...inventory, action: 'write', expectedVersionId: 'v1', requestId: 'edit-1', files: [{ path: 'index.html', content: '' }] };
+    const preview = { studio: 'game', target: 'artifact', projectId: 'game-1', versionId: 'v1' };
+    const valid: Array<[string, Record<string, unknown>]> = [[projects, list], [projects, get], [create, createArgs], [files, inventory],
+      [files, read], [write, edit], [present, preview]];
+    for (const [name, args] of valid) {
+      assert.deepEqual((await invoke(name, args)).structuredContent, { projectId: 'game-1', versionId: 'v1' });
+    }
+    assert.deepEqual(calls, valid.map(([name, args]) => ({ name, args })));
+
+    const invalid: Array<[string, Record<string, unknown>]> = [
+      [projects, { ...get, studio: 'design' }], [projects, { ...list, projectId: 'game-1' }], [projects, { ...list, action: 'get' }],
+      [create, { ...createArgs, action: 'remove' }], [files, { ...inventory, path: 'index.html' }], [files, { ...inventory, action: 'read' }],
+      [write, { ...edit, files: [] }], [write, { ...edit, expectedVersionId: '' }], [write, { ...edit, action: 'import_asset' }],
+      [write, { ...edit, files: [{ path: 'index.html', content: 123 }] }], [write, { ...edit, userId: 'another-user' }],
+      [present, { ...preview, versionId: undefined }], [present, { ...preview, target: 'workspace_surface' }],
+    ];
+    for (const [name, args] of invalid) assert.equal((await invoke(name, args)).structuredContent.error.status, 400, JSON.stringify(args));
+    assert.equal((await invoke('opendesign_publish', preview)).structuredContent.error.status, 404);
+    for (const [name, args] of valid) {
+      assert.equal((await invoke(name, args, { ...auth, scopes: ['mcp:tools', 'assets:read', 'media:generate'] })).structuredContent.error.code, 'INSUFFICIENT_SCOPE');
+    }
+    assert.equal((await invoke(projects, list, { ...auth, scopes: ['projects:read'] })).structuredContent.error.details.requiredScope, 'mcp:tools');
+    assert.equal((await invoke(write, edit, { ...auth, scopes: ['mcp:tools', 'projects:read'] })).structuredContent.error.details.requiredScope, 'projects:write');
+    for (const [name, args] of [[write, edit], [create, createArgs]] as const) {
+      for (const actor of [{ ...auth, role: 'viewer' as const }, { ...auth, effectiveWriteAccess: 'read_only' as const }]) {
+        assert.equal((await invoke(name, args, actor)).structuredContent.error.code, 'FORBIDDEN');
+      }
+    }
+    const pilot: AuthContext = { ...auth, authMethod: 'pilot_turn', pilotTurn: { gameId: 'game-1', chatId: 'chat', turnId: 'turn' } };
+    const pilotNames = (await rpc('tools/list', {}, pilot)).tools.map((tool: { name: string }) => tool.name);
+    assert.ok(pilotNames.includes('opendesign_verify'));
+    assert.ok(!pilotNames.includes(present));
+    for (const [name, args] of [[projects, list], [create, createArgs], [files, read], [write, edit], [present, preview]] as const) {
+      assert.equal((await invoke(name, args, pilot)).isError, true);
+    }
+    assert.equal(calls.length, valid.length);
+  });
+
   it('charges each RPC message once before dispatch and counts one semantic batch as one tool call', async (t) => {
     const config = makeMcpConfig();
     const auth: AuthContext = { userId: randomUUID(), workspaceId: randomUUID(), role: 'owner',

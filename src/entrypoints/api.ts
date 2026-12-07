@@ -1,4 +1,3 @@
-import { externalMediaTools } from '../../shared/external-media-mcp.ts';
 import { pickGameTrials } from '../../gateway/game-trial-feed.ts';
 import { isGameTrialRequest } from '../../shared/game-trial-request.ts';
 import { projectSourceReadUrl } from '../../shared/project-source-url.ts';
@@ -53,6 +52,7 @@ import type { AudioKind } from '../../shared/audio-kind.ts';
 import {
   buildCloudIntegrationInfo,
   externalAgentUnavailable,
+  hostedOpenGameTools,
   integrationConfig,
   integrationHost,
 } from '../../shared/integration.ts';
@@ -123,6 +123,8 @@ import { extractGamePreviewToken } from '../auth/game-preview-token.ts';
 import { type PilotTurnClaims } from '../auth/pilot-turn-token.ts';
 import { GameCommunityService } from '../services/game-community.ts';
 import { createGamesRouter } from '../routes/games/index.ts';
+import { ownedGamePreviewRoutes } from '../routes/games/owned-preview.ts';
+import { OWNED_GAME_PREVIEW_PREFIX } from '../services/owned-game-preview.ts';
 import {
   GameInteractionService,
   PgGameInteractionStore,
@@ -157,6 +159,7 @@ import {
   GameSearchService,
 } from '../services/game-search-service.ts';
 import { ShelfGameSource } from '../services/shelf-game-source.ts';
+import { createExternalGameTool, type CreateOwnedGame, type ExternalGameProjectTool } from '../services/external-game-projects.ts';
 import { gameShelf } from '../../gateway/cloud/shelf/client.ts';
 import { ShelfLibraryFileStore, type LibraryFileStore } from '../services/shelf-asset-store.ts';
 import { PREVIEW_BRIDGE_ASSET_RE, PREVIEW_BRIDGE_PATH } from '../studio/engine/preview-bridge.ts';
@@ -443,6 +446,8 @@ export type ApiEventBusPort = StudioEventBusPort &
 
 /** Shape of `gateway/cloud-bridge.ts`; declared here so the strict cloud type check never loads it. */
 interface CloudBridge {
+  createOwnedGame: CreateOwnedGame;
+  refreshGameDelivery(owner: CloudDataOwner, gameId: string): Promise<void>;
   importGameProp(owner: CloudDataOwner, gameId: string, catalogId: unknown, palette?: unknown): Promise<Record<string, unknown>>;
   customizeGame(owner: CloudDataOwner, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
@@ -600,6 +605,7 @@ export interface CreateApiAppDeps {
   readonly checkStorageHealth?: () => Promise<boolean>;
   readonly gameInteractionStore?: GameInteractionStore;
   readonly gameContentSources?: readonly GamePlayContentSource[];
+  readonly externalGameTool?: ExternalGameProjectTool;
   readonly wechatCiRunner?: import('../services/wechat-ci-runner.ts').WechatCiRunner;
   readonly gamePublicationStore?: GamePublicationStore;
   readonly gameProjectReadPort?: GameProjectReadPort;
@@ -2605,6 +2611,12 @@ export function createApiApp(deps: CreateApiAppDeps): {
     draftPolicy: 'owner-only',
   });
 
+  const externalGameTool = deps.externalGameTool ?? (shelfForGames && gameSearchProjects ? createExternalGameTool({
+    projects: gameSearchProjects, shelf: shelfForGames, appOrigin: appOriginUrl.origin,
+    createOwnedGame: async (owner, title, requestId) => (await loadCloudBridge(config, authStore)).createOwnedGame(owner, title, requestId),
+    refreshGameDelivery: async (owner, gameId) => (await loadCloudBridge(config, authStore)).refreshGameDelivery(owner, gameId),
+  }) : undefined);
+
   const services: ApiAppServices = {
     authStore,
     gateway,
@@ -2947,7 +2959,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
 
   const runtimeProductId = config.APP_PRODUCT;
   const externalMcpCapabilities = runtimeProductId === 'opengame'
-    ? { protocol: 1, tools: externalMediaTools.map(tool => tool.name) }
+    ? { protocol: 1, tools: hostedOpenGameTools.map(tool => tool.name) }
     : mcpCapabilities;
 
   const checkReadiness = async () => {
@@ -3053,12 +3065,19 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // -------------------------------------------------------------------------
 
   const mcpSessionStore = deps.mcpSessionStore ?? new InMemoryMcpSessionStore();
+  if (runtimeProductId === 'opengame') {
+    app.route(OWNED_GAME_PREVIEW_PREFIX, ownedGamePreviewRoutes({
+      auth: authDeps, projects: gameSearchProjects, shelf: shelfForGames, play: gamePlay,
+      isAppHost: req => normalizeHostForOrigin(resolveIncomingRequestHost(req, config.TRUST_PROXY_HOPS), appOriginUrl) === appOriginUrl.host.toLowerCase(),
+    }));
+  }
   app.route(
     '/',
     createMcpHttpRoutes({
       config,
       auth: authDeps,
       dispatcher: mcpDispatcher,
+      externalGameTool,
       sessionStore: mcpSessionStore,
       eventBus,
       rateLimiter: deps.rateLimiter,

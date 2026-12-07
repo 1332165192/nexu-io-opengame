@@ -6,6 +6,8 @@ import { clipMoveExample, projectEditExample } from '../../shared/clip-move-guid
 import { validateInput } from '../../shared/phase1-tools.ts';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
 import { agentGuide, buildCloudIntegrationInfo } from '../../shared/integration.ts';
+import { externalGameTools } from '../../shared/external-game-mcp.ts';
+import { externalMediaTools } from '../../shared/external-media-mcp.ts';
 import { cloudMcpCapabilities, cloudMcpClientComparison, cloudMcpFaq } from '../../studio/src/motion/mcpCloudGuide.ts';
 import { NON_ENGLISH_LOCALES } from '../../studio/src/i18n/manifest.ts';
 
@@ -19,6 +21,35 @@ function loadMcpUiTranslations(): Record<string, Record<string, string>> {
 }
 
 const cloudTools = cloudPhase1Tools('https://motion.example.com');
+
+test('hosted OpenGame handbook matches discovery and demonstrates a guarded save and version-pinned play link', () => {
+  const reference = readFileSync(new URL('../../docs/mcp-phase1-tools.md', import.meta.url), 'utf8');
+  const hosted = reference.split('### Hosted OpenGame\n')[1].split('\n## ')[0];
+  const documentedNames = [...hosted.matchAll(/^\| `([\w]+)` \|/gm)].map(match => match[1]);
+  assert.deepEqual(documentedNames.sort(), [...externalGameTools, ...externalMediaTools].map(tool => tool.name).sort());
+  const calls = [...hosted.matchAll(/^(opendesign_\w+)\((.+)\)$/gm)].map(([, name, json]) => {
+    const args = JSON.parse(json);
+    const tool = externalGameTools.find(tool => tool.name === name)!;
+    validateInput(tool.inputSchema, args);
+    return { name, args };
+  });
+  assert.deepEqual(calls.map(call => call.name), ['opendesign_project_write', 'opendesign_project_read', 'opendesign_file_write', 'opendesign_present']);
+  assert.equal(calls[2].args.expectedVersionId, '<currentVersionId>');
+  assert.equal(calls[3].args.versionId, '<savedVersionId>');
+  assert.match(hosted, /authorize again to grant the project scopes/);
+  assert.match(hosted, /merge the requested changes.*fresh `requestId`/);
+  assert.match(hosted, /returned `playUrl`.*saved version and contains no credentials/);
+  assert.match(hosted, /requires the account that owns the game in the workspace where it was saved/);
+  assert.match(hosted, /Signed-out visitors are prompted to sign in/);
+  assert.match(hosted, /Forwarding the URL gives other accounts no access/);
+  assert.doesNotMatch(hosted, /expiresAt|expiry time|signed play link/i);
+  assert.match(hosted, /stays private and unpublished/);
+
+  const locales = JSON.parse(readFileSync(new URL('../../studio/src/i18n/mcp-migration-ui.json', import.meta.url), 'utf8'));
+  for (const locale of NON_ENGLISH_LOCALES) {
+    for (const tool of externalGameTools) assert.ok(locales[locale][tool.description]?.trim(), `${locale}: ${tool.name}`);
+  }
+});
 
 test('cloud clip move example uses the public edit contract in the handbook and guide', () => {
   const card = cloudMcpCapabilities.find(item => item.id === 'clip-move')!;
