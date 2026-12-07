@@ -956,9 +956,11 @@ export class GamePlayService {
       `frame-ancestors 'self' ${this.appOrigin}`,
     ].join('; ');
 
+    const cacheControl = isEntry || resolved.entry.kind === 'project' ? 'no-store' : 'private, max-age=300';
     const baseHeaders: Record<string, string> = {
       'Content-Type': file.mime,
-      'Cache-Control': isEntry || resolved.entry.kind === 'project' ? 'no-store' : 'private, max-age=300',
+      // no-transform keeps proxies (e.g. Cloudflare Web Analytics) from injecting scripts into game HTML.
+      'Cache-Control': file.mime.startsWith('text/html') ? `${cacheControl}, no-transform` : cacheControl,
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'Origin-Agent-Cluster': '?1',
@@ -1051,7 +1053,7 @@ function buildStartupFailureResponse(appOrigin: string): ServedGamePlayResponse 
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Length': String(body.byteLength),
-      'Cache-Control': 'no-store',
+      'Cache-Control': 'no-store, no-transform',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'Origin-Agent-Cluster': '?1',

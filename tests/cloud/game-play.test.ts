@@ -260,6 +260,7 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
         '<!doctype html><html><head><title>Sample</title></head><body><script src="./app.js"></script><img src="./assets/icon.svg" /></body></html>',
       );
       await writeFile(path.join(gameDir, 'app.js'), 'window.__gameReady = true;');
+      await writeFile(path.join(gameDir, 'level.html'), '<!doctype html><html><body>level</body></html>');
       await writeFile(path.join(gameDir, 'assets', 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
 
       const play = new GamePlayService({
@@ -298,6 +299,7 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
       assert.match(csp, new RegExp(`frame-ancestors 'self' ${APP_ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
       assert.equal(htmlRes.headers.get('origin-agent-cluster'), '?1');
       assert.equal(htmlRes.headers.get('referrer-policy'), 'no-referrer');
+      assert.equal(htmlRes.headers.get('cache-control'), 'no-store, no-transform');
       const htmlBody = await htmlRes.text();
       assert.ok(htmlBody.includes('vela:game-audio'), 'Expected audio bridge injection');
 
@@ -307,10 +309,17 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
       assert.equal(jsRes.status, 200);
       assert.match(jsRes.headers.get('content-type') ?? '', /^text\/javascript/);
       assert.equal(await jsRes.text(), 'window.__gameReady = true;');
+      assert.doesNotMatch(jsRes.headers.get('cache-control') ?? '', /no-transform/);
+
+      // Non-entry HTML pages keep their cache lifetime but also forbid proxy transforms.
+      const pageRes = await app.request(new URL('./level.html', baseDirUrl).href);
+      assert.equal(pageRes.status, 200);
+      assert.equal(pageRes.headers.get('cache-control'), 'private, max-age=300, no-transform');
 
       const svgRes = await app.request(new URL('./assets/icon.svg', baseDirUrl).href);
       assert.equal(svgRes.status, 200);
       assert.equal(svgRes.headers.get('content-type'), 'image/svg+xml');
+      assert.doesNotMatch(svgRes.headers.get('cache-control') ?? '', /no-transform/);
       assert.doesNotMatch(svgRes.headers.get('content-security-policy') ?? '', /(?:script|style)-src [^;]*(?:blob:|data:)/);
 
       // 5. Path traversal and hidden-file attempts are rejected cleanly (400 INVALID_PATH on route match)
@@ -381,6 +390,7 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
     draftSource.failNextEntryRead = true;
     const failedEntry = await app.request(`${previewData.url}&gameStartup=1`);
     assert.equal(failedEntry.status, 503);
+    assert.equal(failedEntry.headers.get('cache-control'), 'no-store, no-transform');
     const failedHtml = await failedEntry.text();
     assert.ok(failedHtml.includes("type:'opengame:startup',state:'failed'"));
 
