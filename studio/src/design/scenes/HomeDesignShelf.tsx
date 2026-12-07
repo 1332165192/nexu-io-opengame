@@ -105,7 +105,7 @@ export function HomeDesignShelf({ active, onSelectDesignScene, onOpenProject }: 
       send('ui_click', { page_name: 'explore', area: 'explore_feed', element: 'category_select', studio_id: 'design', filter_group: 'uses', ...optionId(next) });
     }}
     action="All templates" onOpen={openAll}>
-    <div className="om-studio-template-grid om-home-design-grid">
+    <div className="om-studio-template-grid">
       {!templates && !failed && Array.from({ length: HOME_LIMIT }, (_, index) => <Skeleton key={index} />)}
       {items.map((template, index) => {
         const scene = findDesignScenario(template.scenario);
