@@ -1,28 +1,40 @@
 import { Button } from 'open-design-ui/button';
+import { useEffect, useState, type MouseEvent } from 'react';
 import type { Model } from '../../../shared/gateway';
 import { openDesignModels } from '../../../shared/opendesign-models';
 import { useI18n } from '../i18n/I18n';
-import { RemixIcon } from '../icons/RemixIcons';
 import { Skeleton } from '../components/ui/Skeleton';
 import { ModelAvatar } from './settingsPrimitives';
 import { modelDestination, type StudioDestination } from './creativeStudios';
 import { useMediaCatalog } from './useMediaCatalog';
 import { modelFields, send } from './reporting';
+import {
+  BLACK_FRIDAY_CAMPAIGN,
+  blackFridayHeroActive,
+  campaignPricingUrl,
+  newCampaignEntryId,
+  pricingLinkTargetProps,
+  readBlackFridayCountdown,
+} from './campaignAttribution';
+import { useCheckoutReturnRefresh } from './entitlementAttribution';
+import { resolveExploreHeroCopy } from './ExploreBlackFridayHero';
+import { trackMotion } from './tracking';
+import { routeUpgradeClick } from './upgradeRouting';
 
-/** One line per model, taken from the Cloud catalogue's own description so the grid never promises more than the model does. */
-const TAGLINES: Record<string, string> = {
-  'gpt-image-2.6-flare': 'Fast images and edits, up to 16 references',
-  'gpt-image-2.6-sunburst': 'High-fidelity images, up to 16 references',
-  'seedream-5.5': 'Latest Seedream, low-cost 1K/2K images',
-  'seedream-5.0-flash': 'Ultra-fast, low-cost images and edits',
-  'doubao-seedance-2-5-260628': 'Up to 1080p video, 4–30s',
-  'magi-2': 'Native 1080p video with references',
-  'doubao-seedance-2-5-flash-261115': 'Fast, budget-friendly 720p video',
-  'wan-2.7': '720p/1080p video, 2–15s',
-};
+/**
+ * Six OpenDesign Cloud models, in grid order. Each line comes from the Cloud catalogue's own description, so a
+ * tile never promises more than the model does; a badge only states a fact (a new model, its top resolution).
+ */
+const GRID_MODELS: { modelId: string; note: string; badge?: { label: string; tone: 'new' | 'spec' } }[] = [
+  { modelId: 'magi-2', note: 'Native 1080p video with references', badge: { label: 'New', tone: 'new' } },
+  { modelId: 'doubao-seedance-2-5-260628', note: 'Up to 1080p video, 4–30s', badge: { label: '1080P', tone: 'spec' } },
+  { modelId: 'gpt-image-2.6-sunburst', note: 'High-fidelity images, up to 16 references' },
+  { modelId: 'doubao-seedance-2-5-flash-261115', note: 'Fast, budget-friendly 720p video' },
+  { modelId: 'seedream-5.5', note: 'Latest Seedream, low-cost 1K/2K images' },
+  { modelId: 'gpt-image-2.6-flare', note: 'Fast images and edits, up to 16 references' },
+];
 
-/** The OpenDesign Cloud image and video models, in the official menu order. */
-export const homeGridModels = openDesignModels.filter(model => model.modality === 'image' || model.modality === 'video');
+const officialLabel = (modelId: string) => openDesignModels.find(model => model.modelId === modelId)?.label ?? modelId;
 
 /** The account-billed catalogue entry for a Cloud model, else the same model served by an OpenDesign API key. */
 function cloudModel(models: readonly Model[] | undefined, modelId: string) {
@@ -30,20 +42,67 @@ function cloudModel(models: readonly Model[] | undefined, modelId: string) {
     ?? models?.find(model => model.provider === 'opendesign' && model.modelId === modelId);
 }
 
+/** Compact Black Friday card beside the model tiles: the same countdown and offer as the Explore hero, its own entry id. */
+function CampaignCard({ active, onExpire }: { active: boolean; onExpire: () => void }) {
+  const { t, locale } = useI18n();
+  const copy = resolveExploreHeroCopy(t);
+  const [time, setTime] = useState(() => readBlackFridayCountdown());
+  const [entryId, setEntryId] = useState(newCampaignEntryId);
+  const markCheckoutReturn = useCheckoutReturnRefresh('explore', 'explore_bf_grid');
+  useEffect(() => {
+    if (!active) return;
+    const tick = () => {
+      if (!blackFridayHeroActive()) { onExpire(); return; }
+      setTime(readBlackFridayCountdown());
+    };
+    const timer = window.setInterval(tick, 1000);
+    tick();
+    return () => window.clearInterval(timer);
+  }, [active, onExpire]);
+  const claim = (event: MouseEvent<HTMLAnchorElement>) => {
+    const clickedId = entryId;
+    markCheckoutReturn(clickedId);
+    const interactionMethod = event.detail === 0 ? 'keyboard' as const : 'pointer' as const;
+    event.currentTarget.href = campaignPricingUrl(locale, 'opengame_explore_bf_grid', clickedId);
+    routeUpgradeClick(event, 'opengame_explore_bf_grid', clickedId, { report: destination => void trackMotion('ui_click', {
+      page_name: 'explore', area: 'campaign_banner', element: 'claim_offer', hook_id: 'explore_bf_grid',
+      campaign_id: BLACK_FRIDAY_CAMPAIGN, entry_id: clickedId, destination, interaction_method: interactionMethod,
+    }) });
+    window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
+  };
+  return (
+    <div className="om-home-card om-home-grid-campaign" role="group" aria-label={copy.sectionLabel}>
+      <time className="om-home-grid-countdown" dateTime={time.datetime}>
+        <span><b>{time.hours}</b>h</span><span><b>{time.minutes}</b>m</span><span><b>{time.seconds}</b>s</span>
+      </time>
+      <strong className="om-home-grid-campaign-title" lang="en"><span>BLACK FRIDAY</span><span>50% OFF</span></strong>
+      <p>{copy.cnHeadline}</p>
+      <a className="om-home-grid-campaign-cta" href={campaignPricingUrl(locale, 'opengame_explore_bf_grid', entryId)} {...pricingLinkTargetProps()}
+        onClick={claim} onAuxClick={event => { if (event.button === 1) claim(event); }}>{copy.primaryCta}</a>
+    </div>
+  );
+}
+
 /**
- * Model grid on the home page: each tile opens the image or video editor with that Cloud model already picked,
- * so the visitor goes straight to generating (billed to their OpenDesign credits) instead of a model's showcase.
- * Only models the live catalogue serves are shown.
+ * Home row after the model hubs, laid out like Higgsfield's Explore: the Black Friday card on the left while the
+ * campaign runs, six model tiles on the right. A tile opens the image or video editor with that Cloud model already
+ * picked, so the visitor goes straight to generating (billed to their OpenDesign credits). Only models the live
+ * catalogue serves are shown.
  */
-export function HomeModelGrid({ active, onNavigate }: { active: boolean; onNavigate: (target: StudioDestination) => void }) {
+export function HomeModelGrid({ active, showCampaign, onExpireCampaign, onNavigate }: {
+  active: boolean;
+  showCampaign: boolean;
+  onExpireCampaign: () => void;
+  onNavigate: (target: StudioDestination) => void;
+}) {
   const { t } = useI18n();
   const { catalog, failed } = useMediaCatalog(active);
-  if (failed) return null;
-  const tiles = homeGridModels.flatMap(entry => {
+  const tiles = GRID_MODELS.flatMap(entry => {
     const model = cloudModel(catalog?.models, entry.modelId);
     return model ? [{ entry, model }] : [];
   });
-  if (catalog && !tiles.length) return null;
+  const hideTiles = failed || (catalog && !tiles.length);
+  if (hideTiles && !showCampaign) return null;
   const open = (model: Model, position: number) => {
     let target: StudioDestination;
     try { target = modelDestination(model); } catch { return; }
@@ -52,22 +111,23 @@ export function HomeModelGrid({ active, onNavigate }: { active: boolean; onNavig
     onNavigate(target);
   };
   return (
-    <section className="om-home-model-grid" aria-label={t('Generate with a model')} aria-busy={!catalog}>
-      <h2 className="om-home-model-grid-title">{t('Generate with a model')}</h2>
-      <div className="om-home-model-grid-tiles">
-        {!catalog ? homeGridModels.map(entry => <Skeleton key={entry.modelId} className="om-home-model-tile-skeleton" />)
+    <section className="om-home-model-grid" data-campaign={showCampaign || undefined} data-tiles={hideTiles ? undefined : true}
+      aria-label={t('Generate with a model')} aria-busy={!catalog && !failed}>
+      {showCampaign && <CampaignCard active={active} onExpire={onExpireCampaign} />}
+      {!hideTiles && <div className="om-home-model-grid-tiles">
+        {!catalog ? GRID_MODELS.map(entry => <Skeleton key={entry.modelId} className="om-home-model-tile-skeleton" />)
           : tiles.map(({ entry, model }, index) => (
-            <Button key={entry.modelId} variant="plain" type="button" className="om-home-model-tile" data-model={entry.modelId} data-modality={entry.modality}
+            <Button key={entry.modelId} variant="plain" type="button" className="om-home-model-tile" data-model={entry.modelId}
               onClick={() => open(model, index + 1)}>
-              <span className="om-home-model-tile-head">
-                <ModelAvatar name={entry.label} modelId={entry.modelId} provider={{ id: model.provider, custom: false }} />
-                <small>{t(entry.modality === 'video' ? 'Video' : 'Image')}</small>
+              <ModelAvatar name={officialLabel(entry.modelId)} modelId={entry.modelId} provider={{ id: model.provider, custom: false }} />
+              <span className="om-home-model-tile-name">
+                <strong>{officialLabel(entry.modelId)}</strong>
+                {entry.badge && <em data-tone={entry.badge.tone}>{entry.badge.tone === 'new' ? t(entry.badge.label) : entry.badge.label}</em>}
               </span>
-              <strong>{entry.label}<RemixIcon name="arrow-right-line" size={14} /></strong>
-              <span className="om-home-model-tile-note">{t(TAGLINES[entry.modelId] ?? '')}</span>
+              <span className="om-home-model-tile-note">{t(entry.note)}</span>
             </Button>
           ))}
-      </div>
+      </div>}
     </section>
   );
 }
