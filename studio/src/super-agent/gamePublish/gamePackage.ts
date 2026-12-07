@@ -1026,8 +1026,16 @@ export async function readVfsPackedEntries(
  * >40 files) so unresolved Studio asset/play URLs inside packed JSON/SVG/JS assets cannot bypass preflight.
  */
 async function findUnresolvedStudioUrlsInVfsPacks(files: ReadonlyMap<string, Uint8Array>): Promise<string[]> {
-  const scanEntries = await readVfsPackedEntries(files, relPath => STUDIO_TEXT_FILE_RE.test(relPath));
-  return findUnresolvedStudioUrls(scanEntries);
+  try {
+    const scanEntries = await readVfsPackedEntries(files, relPath => STUDIO_TEXT_FILE_RE.test(relPath));
+    return findUnresolvedStudioUrls(scanEntries);
+  } catch (error) {
+    // Fail loudly when actual `.ompack` payloads exist alongside an unreadable VFS manifest;
+    // a stub `_om_packs/vfs.js` without pack blobs has no packed entries to scan.
+    const hasPackFiles = [...files.keys()].some(name => name.startsWith('_om_packs/') && name.endsWith('.ompack'));
+    if (hasPackFiles) throw error;
+    return [];
+  }
 }
 
 /** Thrown when `/motion-api/games/:id/export` rejects a bundle over Studio's 64 MiB export cap (HTTP 413). */
