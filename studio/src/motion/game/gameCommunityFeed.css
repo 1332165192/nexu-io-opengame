@@ -176,6 +176,9 @@
   font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-size: 15px; line-height: 18px; text-align: center; }
 .om-game-community-reaction-stack > .om-game-community-reaction-emoji { width: 20px; height: 20px; margin-inline-start: -2px; border-radius: var(--motion-radius-full);
   background: var(--motion-panel); font-size: 14px; line-height: 20px; }
+/* Optical nudge: 🙌's hands fill the lower half under thin sparkle lines, so its visual weight sits ~11% of its size below
+   the other reactions even though its outline is centred. */
+.om-game-community-reaction-emoji[data-emoji="hands"] { translate: 0 -0.08em; }
 .om-game-community-reaction-stack > span:first-child { margin-inline-start: 0; }
 .om-game-community-reaction-summary .om-game-community-reaction-count { color: var(--motion-muted); }
 .om-game-community-reaction-add[aria-expanded="true"] { background: var(--motion-hover); }
