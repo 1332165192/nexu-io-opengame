@@ -959,7 +959,7 @@ export class GamePlayService {
     const cacheControl = isEntry || resolved.entry.kind === 'project' ? 'no-store' : 'private, max-age=300';
     const baseHeaders: Record<string, string> = {
       'Content-Type': file.mime,
-      // no-transform keeps proxies (e.g. Cloudflare Web Analytics) from injecting scripts into game HTML.
+      // Keep edge-injected analytics scripts out of sandboxed game documents.
       'Cache-Control': file.mime.startsWith('text/html') ? `${cacheControl}, no-transform` : cacheControl,
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',

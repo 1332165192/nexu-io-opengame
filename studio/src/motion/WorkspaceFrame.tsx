@@ -3,6 +3,7 @@ import { type SuperAgentHandoffPayload } from '../../../shared/capability-hub';
 import { AuthRecoveryNotice } from './authRecovery';
 import { clearAuthPendingDraft, currentReturnToPath, readAuthPendingDraft, saveAuthPendingDraft, type AuthPendingDraft } from './authRecoveryStore';
 import { buildLoginUrl, useAccountSummary } from './AccountSettings';
+import { ArtifactViewActive } from './ArtifactViewState';
 import { isCloudFeatureEnabled, useCloudFeatureEnabled } from '../utils/cloudFeatures';
 import { parseProjectIdFromHash } from '../utils/projectRouting';
 import type { WorkspaceRoute } from './workspaceRouting';
@@ -56,6 +57,7 @@ import { isMagi2ModalRouteSuppressed } from './magi2LaunchModalSuppression';
 import { MotionGoogleOneTap, type RegisteredLoginErrorCode } from './googleOneTap';
 import { MonetizationGateModal } from './monetization/MonetizationGateModal';
 import { dismissBannerToday, shouldShowBlackFridayBanner, useExploreCampaign, useMinuteCondition } from './campaignAttribution';
+import { useCheckoutReturnRefresh } from './entitlementAttribution';
 import type { McpEntry } from './pageTracking';
 import { WorkspaceProjectsButton } from './WorkspaceProjectsButton';
 import { getSuperAgentMotionEmbedConfig } from './superAgentMotionBridge';
@@ -333,7 +335,6 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const projectListStartsOpen = !narrow && !projectListInitiallyCollapsed;
   const [sidebarOpen, setSidebarOpen] = useState(projectListStartsOpen);
   const [appSidebarOpen, setAppSidebarOpen] = useState(() => {
-    if (window.innerWidth < 768) return false;
     try {
       const saved = localStorage.getItem('openmotion.app-sidebar.open');
       if (saved === '0' || saved === 'false') return false;
@@ -341,6 +342,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     } catch { /* Ignore unavailable storage. */ }
     return true;
   });
+  const [appSidebarDrawerOpen, setAppSidebarDrawerOpen] = useState(false);
+  useEffect(() => setAppSidebarDrawerOpen(false), [routerLocation.key]);
   const updateAppSidebarOpen = useCallback((next: boolean) => {
     setAppSidebarOpen(next);
     if (!narrow) {
@@ -446,8 +449,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       // Close the desktop list in the same render that enables the modal drawer.
       if (query.matches) {
         setSidebarOpen(false);
-        setAppSidebarOpen(false);
       }
+      setAppSidebarDrawerOpen(false);
       setNarrow(query.matches);
       setMobileViewport(mobileQuery.matches);
     };
@@ -897,8 +900,9 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     else reportCreativePageView('creative_studio', hasProject, routeArrivalTarget(routeView, page));
     // Only an arrival counts; filter changes within Explore are reported as clicks.
   }, [routeView]);
-  // Where the top navigation is shown, so its clicks segment by the page the user was on.
   const navTrackingPage = resolveNavTrackingPage(page, { templatesPage, standaloneMcp });
+  // Keep listening for checkout returns after the sidebar drawer closes.
+  const markPricingCheckout = useCheckoutReturnRefresh(navTrackingPage, 'header_pricing', undefined, { enabled: !hostChrome });
   const returnToExplore = () => {
     if (source && fromExplore && restoreWorkspaceSource(source)) return;
     const filters = page.motion || page.cinemaLanding || page.modelOverview || page.modelHub || page.specialty || page.scenarioHub || page.scenario || page.studio || page.skills
@@ -1148,13 +1152,13 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
           >
             <AppSidebar
               {...appNavProps}
-              showPricing={!showTopHeader && !isAgentOwnedHeader}
+              onPricingCheckout={markPricingCheckout}
               onCollapse={() => updateAppSidebarOpen(false)}
             />
           </div>
         )}
-        {!hostChrome && narrow && appSidebarOpen && (
-          <Dialog.Root open onOpenChange={setAppSidebarOpen}>
+        {!hostChrome && (narrow || homeLandscape) && (
+          <Dialog.Root open={appSidebarDrawerOpen} onOpenChange={setAppSidebarDrawerOpen}>
             <Dialog.Portal>
               <Dialog.Backdrop className="hf-overlay-backdrop" />
               <Dialog.Popup
@@ -1165,15 +1169,16 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
                 <AppSidebar
                   {...appNavProps}
                   inDrawer
-                  onCollapse={() => setAppSidebarOpen(false)}
-                  onAfterNavigate={() => setAppSidebarOpen(false)}
+                  onPricingCheckout={markPricingCheckout}
+                  onCollapse={() => setAppSidebarDrawerOpen(false)}
+                  onAfterNavigate={() => setAppSidebarDrawerOpen(false)}
                 />
               </Dialog.Popup>
             </Dialog.Portal>
           </Dialog.Root>
         )}
         <div className="om-app-stage">
-          {homeLandscape && <Suspense fallback={null}><LazyHomeTopNav {...appNavProps} /></Suspense>}
+          {homeLandscape && <Suspense fallback={null}><LazyHomeTopNav {...appNavProps} onOpenSidebar={() => setAppSidebarDrawerOpen(true)} /></Suspense>}
           {/* Under the top bar too: only the Explore hero replaces the banner (bfBannerVisible already excludes it). */}
           {bfBannerVisible && <BlackFridayTopBanner trackingPage={navTrackingPage} onClose={closeBfBanner} onExpire={expireBfBanner} />}
           {cloudWeb && <AuthRecoveryNotice
@@ -1189,8 +1194,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
                 sidebarCollapsed={!appSidebarOpen || narrow}
                 variant={exploreShowsHero ? 'overlay' : 'bar'}
                 overDarkHero={exploreShowsHero}
-                hidePricing={isAgentOwnedHeader}
-                onExpand={() => updateAppSidebarOpen(true)}
+                onExpand={() => narrow ? setAppSidebarDrawerOpen(true) : updateAppSidebarOpen(true)}
                 pageTitle={collapsedPageTitle}
               />
             )}
@@ -1209,7 +1213,9 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       <div className="motion-workspace-content" hidden={!desktopEditorVisible} aria-hidden={!desktopEditorVisible} inert={!desktopEditorVisible}>
         {visibleNotice && <ErrorNotice key={noticeKey} message={notice}
           onDismiss={() => { setDismissedNotice(noticeKey); if (workspaceNotice) workspace.clearError(); }} />}
-        {children}
+        <ArtifactViewActive.Provider value={desktopEditorVisible}>
+          {children}
+        </ArtifactViewActive.Provider>
       </div>
       {mobileEditorGate && (
         <div className="om-explore-host">

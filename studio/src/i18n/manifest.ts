@@ -203,6 +203,7 @@ export const CORE_SHELL_PROMOTED_KEYS: readonly string[] = [
   'Could not remix template',
   'Could not rename conversation',
   'Could not save. Try again.',
+  'Could not sign out',
   'Could not start Super Agent',
   'Could not update conversation',
   'Couldn\'t load your plan and balance. Account models are unaffected and can be used as usual.',

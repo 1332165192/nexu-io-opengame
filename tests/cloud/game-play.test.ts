@@ -290,6 +290,7 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
       const htmlRes = await app.request(entryUrl);
       assert.equal(htmlRes.status, 200);
       assert.match(htmlRes.headers.get('content-type') ?? '', /^text\/html/);
+      assert.equal(htmlRes.headers.get('cache-control'), 'no-store, no-transform');
       const csp = htmlRes.headers.get('content-security-policy') ?? '';
       assert.match(csp, /script-src [^;]*data: blob:/);
       assert.match(csp, /style-src [^;]*data: blob:/);
@@ -299,7 +300,6 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
       assert.match(csp, new RegExp(`frame-ancestors 'self' ${APP_ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
       assert.equal(htmlRes.headers.get('origin-agent-cluster'), '?1');
       assert.equal(htmlRes.headers.get('referrer-policy'), 'no-referrer');
-      assert.equal(htmlRes.headers.get('cache-control'), 'no-store, no-transform');
       const htmlBody = await htmlRes.text();
       assert.ok(htmlBody.includes('vela:game-audio'), 'Expected audio bridge injection');
 
@@ -308,8 +308,8 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
       const jsRes = await app.request(new URL('./app.js', baseDirUrl).href);
       assert.equal(jsRes.status, 200);
       assert.match(jsRes.headers.get('content-type') ?? '', /^text\/javascript/);
-      assert.equal(await jsRes.text(), 'window.__gameReady = true;');
       assert.doesNotMatch(jsRes.headers.get('cache-control') ?? '', /no-transform/);
+      assert.equal(await jsRes.text(), 'window.__gameReady = true;');
 
       // Non-entry HTML pages keep their cache lifetime but also forbid proxy transforms.
       const pageRes = await app.request(new URL('./level.html', baseDirUrl).href);

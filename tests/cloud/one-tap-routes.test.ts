@@ -638,6 +638,34 @@ describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
     assert.equal(untrustedRes.headers.get('location'), null);
   });
 
+  it('forwards od_placement_id through /auth/upgrade-handoff like the rest of the upgrade attribution', async () => {
+    const config = makeConfig();
+    const store = new InMemoryAuthStore();
+    const cache = new InMemoryAuthCache();
+    const app = new Hono<AuthEnv>();
+    app.route('/', createAuthRoutes({ config, store, cache }));
+
+    // Cloud Studio subscription and plan links emit od_placement_id; the guest Pricing redirect must keep it.
+    const guest = await app.request(
+      '/auth/upgrade-handoff?targetPath=%2Fpricing&od_origin=openmotion&od_entry_source=header_pricing&od_entry_id=guest-placement-1&od_placement_id=gui__studio__header__all',
+    );
+    assert.equal(guest.status, 302);
+    const guestDest = new URL(guest.headers.get('location')!);
+    assert.equal(guestDest.origin, 'https://open-design.ai');
+    assert.equal(guestDest.pathname, '/pricing');
+    assert.equal(guestDest.searchParams.get('od_placement_id'), 'gui__studio__header__all');
+    assert.equal(guestDest.searchParams.get('od_entry_source'), 'header_pricing');
+
+    // A placement id carrying control characters is still dropped by the allowlist sanitizer.
+    const rejected = await app.request(
+      '/auth/upgrade-handoff?targetPath=%2Fpricing&od_origin=openmotion&od_entry_id=guest-placement-2&od_placement_id=gui__studio__header__all%00',
+    );
+    assert.equal(rejected.status, 302);
+    const rejectedDest = new URL(rejected.headers.get('location')!);
+    assert.equal(rejectedDest.searchParams.get('od_placement_id'), null);
+    assert.equal(rejectedDest.searchParams.get('od_entry_id'), 'guest-placement-2');
+  });
+
   it('caps the stored One Tap session proof at AMR expiry and recovers from terminal handoff-ticket rejections', async () => {
     const t0 = Date.parse('2026-11-24T12:00:00.000Z');
     mock.timers.enable({ apis: ['Date'], now: t0 });

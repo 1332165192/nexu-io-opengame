@@ -85,12 +85,15 @@ const UPGRADE_ALLOWED_TARGET_PREFIXES = [
   '/zh/pricing',
 ] as const;
 const PUBLIC_PRICING_TARGET_PREFIXES = ['/pricing', '/plans', '/zh/pricing'] as const;
+// Attribution the upgrade handoff may forward to the console. Studio's cloud subscription and plan links emit
+// `od_placement_id`, so the allowlist must carry it or placement attribution survives the direct console URL only.
 const UPGRADE_ATTRIBUTION_QUERY_KEYS = [
   'billing',
   'od_origin',
   'od_entry_source',
   'od_entry_id',
   'od_entry_at',
+  'od_placement_id',
   'game_id',
   'template_id',
   'utm_source',

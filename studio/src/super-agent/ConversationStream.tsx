@@ -87,7 +87,6 @@ import { WorkspaceBack } from '../motion/WorkspaceBack';
 import { AgentModelPicker } from './AgentModelPicker';
 import { ExternalHandoffReadyPanel, ExternalMcpHandoffPanel } from './ExternalMcpHandoffPanel';
 import { GameStudioEntry } from './GameStudioEntry';
-import { PricingEntry } from '../motion/PricingEntry';
 import { HostAppHandoff } from './HostAppHandoff';
 import { hostAppLabel } from '../../../shared/host-default-agent';
 import { compactDirLabel, isInternalManagedStorageDir } from './changedFilePaths';
@@ -148,7 +147,13 @@ import {
   type ModeComposerOptions,
 } from './ModeComposerControls';
 import { CreationHome } from './CreationHome';
-import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { getCachedCloudDisklessMode, useIsKnownCloudGuest } from '../utils/cloudRuntime';
+import { startAccountLogin } from '../motion/accountLogin';
+import { newTrackingId, send as sendMotionReport } from '../motion/reporting';
+
+// A cloud guest's draft, kept across the sign-in page round trip started from the send button (OPEND-6277).
+const GUEST_SEND_DRAFT_KEY = 'om:sa-guest-send-draft';
+type GuestSendDraft = { text: string; example: boolean; gameTemplate: GameCard | null };
 
 const PRIMARY_PROJECT_ARTIFACT_KINDS = new Set<SuperAgentArtifact['kind']>([
   'game-project',
@@ -346,7 +351,6 @@ export function ConversationStream({
   requestedDesignModule = null,
   browseGameTemplates = false,
   isGameStudioRoute = false,
-  pricingInWorkspaceHeader = false,
   playingGameId = null,
   externalMirrorGame = null,
   takingOverExternalGame = false,
@@ -428,7 +432,6 @@ export function ConversationStream({
   requestedDesignModule?: SuperAgentDesignModuleId | null;
   browseGameTemplates?: boolean;
   isGameStudioRoute?: boolean;
-  pricingInWorkspaceHeader?: boolean;
   playingGameId?: string | null;
   externalMirrorGame?: GameCard | null;
   takingOverExternalGame?: boolean;
@@ -560,6 +563,7 @@ export function ConversationStream({
     return () => window.clearTimeout(timer);
   }, [activeViewerArtifactId, chat?.id]);
   const { t, locale } = useI18n();
+  const cloudGuest = useIsKnownCloudGuest();
   const [text, setText] = useState('');
   const [segments, setSegments] = useState<SuperAgentPromptSegment[]>([]);
   const [inlineMentions, setInlineMentions] = useState<SuperAgentResourceAttachment[]>([]);
@@ -916,6 +920,39 @@ export function ConversationStream({
   const hasDraft = Boolean(text.trim()) || hasInlineMentions || hasBrowserAnnotation || hasGameStudioBrief;
   const waitingForBriefRuntime = Boolean(pendingGameBrief.current && selection.runtimeId !== PILOT_RUNTIME_ID);
   const canSubmit = hasDraft && !waitingForBriefRuntime && !sending && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
+  // Cloud guests have no runnable Agent until they sign in: the send button starts the sign-in instead of sitting disabled.
+  const signInToSend = cloudGuest && !editingQueuedId && runnableEngines.length === 0;
+  const [startingSignIn, setStartingSignIn] = useState(false);
+  async function startSignInToSend() {
+    const hookId = 'studio_generate';
+    const entryId = newTrackingId();
+    const studioId = activeMode?.id === 'game' ? 'game' : undefined;
+    sendMotionReport('ui_click', {
+      page_name: 'creative_studio',
+      area: studioId ? 'game_composer' : 'asset_create',
+      element: 'sign_in',
+      hook_id: hookId,
+      entry_id: entryId,
+      ...(studioId ? { studio_id: studioId } : {}),
+    });
+    try {
+      const draft: GuestSendDraft = {
+        text,
+        example: Boolean(text.trim()) && text === gameExampleDraftRef.current,
+        gameTemplate: activeMode?.id === 'game' ? modeOptions.gameTemplate : null,
+      };
+      if (draft.text.trim() || draft.gameTemplate) sessionStorage.setItem(GUEST_SEND_DRAFT_KEY, JSON.stringify(draft));
+    } catch { /* storage unavailable: sign in without keeping the draft */ }
+    setStartingSignIn(true);
+    try {
+      await startAccountLogin({ hookId, entryId, ...(studioId ? { studioId } : {}) });
+    } catch {
+      const message = t('Could not update account');
+      if (onNotify) onNotify(message, 'error'); else onError(message);
+    } finally {
+      setStartingSignIn(false);
+    }
+  }
 
   // Coding turns run without OpenMotion media tools on every engine, so the media hint does not apply.
   const codingConversation = activeMode?.id === 'coding' || chat?.intent === 'coding';
@@ -1079,6 +1116,35 @@ export function ConversationStream({
     triggerRemixAttention();
     requestAnimationFrame(focusModeComposer);
   }, [gameTemplateSeed, chat?.messages.length, focusModeComposer, getGameRemixPrompt, setGameExampleDraft, triggerRemixAttention, updateModeOptions]);
+
+  // Back from the sign-in page started by the send button: put the guest's draft back once (OPEND-6277),
+  // with its picked template and, for a prefilled "make a game based on …", the same replaceable example.
+  useEffect(() => {
+    let saved: GuestSendDraft | null = null;
+    try {
+      const raw = sessionStorage.getItem(GUEST_SEND_DRAFT_KEY);
+      if (raw === null) return;
+      sessionStorage.removeItem(GUEST_SEND_DRAFT_KEY);
+      saved = JSON.parse(raw) as GuestSendDraft;
+    } catch { return; }
+    // A prompt or template handed to this composer now is newer than the one saved before signing in.
+    if (!saved || chat?.messages.length || draftSeed || gameTemplateSeed) return;
+    const picked = saved.gameTemplate && !saved.gameTemplate.multiplayer ? saved.gameTemplate : null;
+    if (picked) {
+      setActiveModeId('game');
+      updateModeOptions({ gameTemplate: picked });
+      firstSendRef.current = null;
+      selectedRemix.current = gameRemixIntent(picked);
+    }
+    if (saved.example) {
+      // Still the prefilled example (template or genre): restore it as one, so a later pick replaces it.
+      setGameExampleDraft(picked ? getGameRemixPrompt(picked) : saved.text);
+    } else if (saved.text.trim()) {
+      setText(saved.text);
+      composerRef.current?.setPlainText(saved.text);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
+  }, []);
 
   const handleComposerSnapshotChange = useCallback(
     (snap: ComposerSnapshot) => {
@@ -2091,21 +2157,25 @@ export function ConversationStream({
     <IconButton
       variant="plain"
       className="om-sa-send-btn"
-      data-ready={canSubmit || undefined}
-      data-sending={(sending || scaffoldingGame) || undefined}
+      // A native hint keeps the button a direct child of the dock frame, which its layout rules expect.
+      title={signInToSend ? t('Sign in to send') : undefined}
+      data-ready={canSubmit || (signInToSend && hasDraft) || undefined}
+      data-sending={(sending || scaffoldingGame || startingSignIn) || undefined}
       aria-label={
-        editingQueuedId
-          ? t('Save queued message')
-          : isRunning
-            ? t(followUpBehavior === 'queue' ? 'Queue message' : 'Steer')
-            : t('Send')
+        signInToSend
+          ? t('Sign in to send')
+          : editingQueuedId
+            ? t('Save queued message')
+            : isRunning
+              ? t(followUpBehavior === 'queue' ? 'Queue message' : 'Steer')
+              : t('Send')
       }
-      disabled={!canSubmit}
-      onClick={() => void handleSubmit()}
+      disabled={signInToSend ? startingSignIn : !canSubmit}
+      onClick={() => void (signInToSend ? startSignInToSend() : handleSubmit())}
       icon={
         <RemixIcon
           name={
-            (sending || scaffoldingGame)
+            (sending || scaffoldingGame || startingSignIn)
               ? 'loader-4-line'
               : editingQueuedId
                 ? 'check-line'
@@ -2307,7 +2377,6 @@ export function ConversationStream({
         </div>
 
         <div className="om-sa-stream-head-actions">
-          {!pricingInWorkspaceHeader && <PricingEntry trackingPage="creative_studio" layout="sidebar" />}
           <Tooltip label={artifactCount > 0 ? `${t('Artifact Viewer')} (${artifactCount})` : t('Artifact Viewer')}>
             <IconButton
               variant="plain"

@@ -10,6 +10,7 @@ const PREVIEW_PATH_TOKEN_RE = /(\/play\/)(?:~t\/[^/\s?#)'"]+|t\/om_gpt_[^/\s?#)'
 const PREVIEW_PATH_HAS_TOKEN_RE = /\/play\/(?:~t\/[^/?#]+|t\/om_gpt_[^/?#]+)(?:\/|$)/;
 const GAME_PLAY_PATH_RE = /^\/(?:motion-api|cloud-api|api)\/games\/[^/]+\/play(?:\/|$)/;
 const RAW_GAME_PREVIEW_TOKEN_RE = /\bom_gpt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?![A-Za-z0-9_-])/g;
+const CLOUDFLARE_BEACON_SCRIPT_RE = /^https:\/\/static\.cloudflareinsights\.com\/beacon\.min\.js(?:\/v[0-9a-fA-F]+)?(?:[?#]|$)/;
 
 export function isValidPreviewBridgeToken(raw: unknown): raw is string {
   return typeof raw === 'string' && BRIDGE_TOKEN_RE.test(raw);
@@ -260,6 +261,7 @@ ${designAnnotations ? DESIGN_ANNOTATION_BRIDGE + DESIGN_DECK_BRIDGE : ''}
   window.addEventListener('error', function(e) {
     if (e && e.target && e.target !== window) {
       var t = e.target;
+      if (t.localName === 'script' && ${CLOUDFLARE_BEACON_SCRIPT_RE}.test(t.src)) return;
       var src = t.src || t.href || '';
       if (src) postConsole('error', 'Failed to load resource: ' + src, src);
       return;

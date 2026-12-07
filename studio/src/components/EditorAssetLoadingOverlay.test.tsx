@@ -12,6 +12,7 @@ import {
 import { usePlayerStore } from "../player/store/playerStore";
 import { registerRetryFailedAssetsHandler } from "../player/store/readinessSlice";
 import { thumbnailScheduler } from "../player/lib/thumbnailScheduler";
+import { ArtifactViewActive } from "../motion/ArtifactViewState";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -253,6 +254,81 @@ describe("useEditorAssetReadiness", () => {
     });
     expect(latest.blocking).toBe(false);
     expect(usePlayerStore.getState().editorInputLocked).toBe(false);
+  });
+
+  it("dismisses the asset-failure toast when leaving the Motion view and suppresses background failure toasts while inactive", () => {
+    let nextToastId = 10;
+    const showToast = vi.fn(() => ++nextToastId);
+    const dismissToast = vi.fn();
+
+    function Harness({ active }: { active: boolean }) {
+      return (
+        <ArtifactViewActive.Provider value={active}>
+          <Inner />
+        </ArtifactViewActive.Provider>
+      );
+    }
+
+    function Inner() {
+      useEditorAssetReadiness({
+        projectId: "proj-leave",
+        fileTreeLoaded: true,
+        unreachableProject: false,
+        compositionMissing: false,
+        showToast,
+        dismissToast,
+      });
+      return null;
+    }
+
+    usePlayerStore.getState().beginTimelineSession("proj-leave");
+    const gen = usePlayerStore.getState().assetReadinessGeneration;
+    act(() => root!.render(<Harness active={true} />));
+
+    act(() => {
+      usePlayerStore.getState().updateAssetReadiness(
+        {
+          status: "ready",
+          completed: 2,
+          total: 2,
+          failed: [
+            { id: "a1", label: "a1.png", kind: "img", reason: "error" },
+            { id: "a2", label: "a2.png", kind: "img", reason: "error" },
+          ],
+        },
+        gen,
+      );
+    });
+
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(
+      "2 assets failed to load",
+      "error",
+      "feedback",
+      expect.objectContaining({ label: "Retry" }),
+    );
+    expect(dismissToast).not.toHaveBeenCalled();
+
+    // Navigating away from Motion deactivates ArtifactViewActive and clears the active failure toast.
+    act(() => root!.render(<Harness active={false} />));
+    expect(dismissToast).toHaveBeenCalledWith(11);
+
+    // New failures arriving while hidden must not emit a cross-route toast.
+    showToast.mockClear();
+    act(() => {
+      usePlayerStore.getState().beginTimelineSession("proj-leave");
+      const nextGen = usePlayerStore.getState().assetReadinessGeneration;
+      usePlayerStore.getState().updateAssetReadiness(
+        {
+          status: "ready",
+          completed: 1,
+          total: 1,
+          failed: [{ id: "a3", label: "a3.png", kind: "img", reason: "error" }],
+        },
+        nextGen,
+      );
+    });
+    expect(showToast).not.toHaveBeenCalled();
   });
 
 });
