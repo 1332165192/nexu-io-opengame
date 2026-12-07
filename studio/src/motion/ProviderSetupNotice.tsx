@@ -18,6 +18,8 @@ import { useSubscriptionOpener } from './useSubscriptionOpener';
 import { RemixIcon } from '../icons/RemixIcons';
 import styles from './GenerationOffer.module.css';
 
+export { isUnifiedCloudGateway } from './imageMenuModels';
+
 export function ProviderSetupNotice({ message, children }: {
   message: string; children: ReactNode;
 }) {
@@ -91,13 +93,6 @@ export function GenerationSignInNotice({ destination, onSignIn, visit }: { visit
       : signInCard(() => void state.refresh())}
     <StudioToastViewport {...toast} />
   </>;
-}
-
-export function isUnifiedCloudGateway(providers: readonly ProviderState[] | undefined): boolean {
-  return Boolean(
-    providers?.length
-    && providers.every(provider => provider.id === 'opendesign' && provider.credentialSource === 'environment'),
-  );
 }
 
 export function isCloudEmptyCatalog(
