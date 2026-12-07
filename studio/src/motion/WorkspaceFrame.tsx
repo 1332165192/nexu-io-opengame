@@ -353,7 +353,9 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const [bfBannerShown, setBfBannerShown] = useMinuteCondition(shouldShowBlackFridayBanner);
   const exploreCampaign = useExploreCampaign(lastExplore.current);
   const exploreShowsHero = exploreCampaign.showHero && page.explore && !templatesPage && !settings;
-  const bfBannerVisible = !hostChrome && bfBannerShown && !exploreShowsHero;
+  // Explore home carries its own Black Friday hero and card, so the top banner stays off there (other pages keep it).
+  const onExploreHome = page.explore && !templatesPage && !settings && !page.community && !page.medium;
+  const bfBannerVisible = !hostChrome && bfBannerShown && !onExploreHome;
   const closeBfBanner = useCallback(() => { dismissBannerToday(); setBfBannerShown(false); }, [setBfBannerShown]);
   const expireBfBanner = useCallback(() => setBfBannerShown(false), [setBfBannerShown]);
   const [projectQuery, setProjectQuery] = useState('');
@@ -1179,7 +1181,6 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         )}
         <div className="om-app-stage">
           {homeLandscape && <Suspense fallback={null}><LazyHomeTopNav {...appNavProps} onOpenSidebar={() => setAppSidebarDrawerOpen(true)} /></Suspense>}
-          {/* Under the top bar too: only the Explore hero replaces the banner (bfBannerVisible already excludes it). */}
           {bfBannerVisible && <BlackFridayTopBanner trackingPage={navTrackingPage} onClose={closeBfBanner} onExpire={expireBfBanner} />}
           {cloudWeb && <AuthRecoveryNotice
             signedIn={!guestMode && Boolean(workspace.status)}

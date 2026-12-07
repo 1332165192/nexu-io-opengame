@@ -12,7 +12,8 @@ import { localizedGameTitle } from './game/gameSuperAgent';
 import { send, slugField } from './reporting';
 import './homeLanding.css';
 
-const PAGE = 24;
+/** One screen on home: two rows of the four-column grid (CSS trims to two rows on narrower grids). */
+const PAGE = 8;
 
 /**
  * Game templates on home, in the same shelf as Motion templates: title + "All templates", genre chips, a count,

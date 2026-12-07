@@ -8,7 +8,7 @@ import { I18nProvider } from '../i18n/I18n';
 import { studioEvents } from '../../../tracking/events.ts';
 import { validProperties } from '../../../tracking/core.ts';
 import { attributedEntryId, currentProductId } from '../../../shared/product-identity';
-import { BlackFridayTopBanner, resetBlackFridayImpression } from './BlackFridayTopBanner';
+import { BlackFridayTopBanner, HAPPYWAN_BANNER_STARTS_AT, resetBlackFridayImpression } from './BlackFridayTopBanner';
 import { ExploreBlackFridayHero, resolveExploreHeroCopy } from './ExploreBlackFridayHero';
 import campaignUi from '../i18n/campaign-ui.json';
 import { BLACK_FRIDAY_ENDS_AT, BLACK_FRIDAY_HERO_ENDS_AT, BLACK_FRIDAY_HERO_STARTS_AT, BLACK_FRIDAY_STARTS_AT, bannerDismissedToday, blackFridayActive, blackFridayHeroActive, campaignPlansAttribution, campaignPricingUrl, dismissBannerToday, readBlackFridayCountdown, resetBannerDismissal } from './campaignAttribution';
@@ -189,6 +189,7 @@ it('registers every reported campaign event in the closed schema', () => {
 
 it('shows the campaign only inside its window and drops campaign fields afterwards', async () => {
   expect(BLACK_FRIDAY_STARTS_AT).toBe(Date.parse('2026-11-21T18:00:00+08:00'));
+  expect(BLACK_FRIDAY_ENDS_AT).toBe(Date.parse('2026-12-13T00:00:00+08:00'));
   expect(blackFridayActive(BLACK_FRIDAY_STARTS_AT - 1)).toBe(false);
   expect(blackFridayActive(BLACK_FRIDAY_STARTS_AT)).toBe(true);
   expect(blackFridayActive(Date.parse('2026-11-25T12:00:00+08:00'))).toBe(true);
@@ -219,10 +220,12 @@ it('keeps a dismissed banner hidden for the rest of the local day only', () => {
 });
 
 it('localizes the banner and the Pricing label in every supported language', () => {
+  vi.setSystemTime(HAPPYWAN_BANNER_STARTS_AT);
   for (const locale of ['zh-CN', 'ja', 'ko', 'de', 'fr', 'ru', 'es', 'pt-BR', 'it', 'tr'] as const) {
     const messages = campaignUi[locale];
     act(() => root.render(<I18nProvider key={locale} initialLocale={locale}><BlackFridayTopBanner trackingPage="explore" onClose={() => {}} /><PricingEntry trackingPage="studio" /></I18nProvider>));
     expect(container.textContent).toContain(messages['Claim offer']);
+    expect(container.textContent).toContain(messages[' · New: Happywan']);
     expect(container.textContent).toContain(messages['Unlimited Magi-2, Seedream 5.5, DeepSeek v4.1 Flash & more']);
     expect(container.querySelector('aside')!.getAttribute('aria-label')).toBe(messages['Black Friday campaign banner']);
     // Signed out (the account request fails here): the entry is the localized Pricing label.
@@ -494,5 +497,20 @@ it('carries remembered game_id or template_id into Pricing URL, plans attributio
     });
   } finally {
     clearActiveTemplateAttribution();
+  }
+});
+
+it('adds the Happywan launch line to the banner from 2026-12-08 00:10 Beijing time', () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  try {
+    expect(HAPPYWAN_BANNER_STARTS_AT).toBe(Date.parse('2026-12-08T00:10:00+08:00'));
+    vi.setSystemTime(HAPPYWAN_BANNER_STARTS_AT - 1_000);
+    render(<BlackFridayTopBanner trackingPage="explore" onClose={() => {}} />);
+    expect(container.textContent).not.toContain('上新 Happywan');
+    act(() => vi.advanceTimersByTime(1000));
+    expect(container.textContent).toContain(' · 上新 Happywan · 会员低至5折');
+    expect([...container.querySelectorAll('b')].map(node => node.textContent)).toContain('Happywan');
+  } finally {
+    vi.useRealTimers();
   }
 });
