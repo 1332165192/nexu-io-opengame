@@ -403,8 +403,8 @@ export function AssetComposer({ active, studio, draft, setDraft, agentReferences
   const cloudFeatureNotice = cloudUpgradeNeeded ? subscriptionNotice : <ProviderSetupNotice message={t(cloudEmptyCatalog
     ? 'No media models available yet. Check your OpenDesign plan or sync models in Settings.'
     : 'No compatible OpenDesign models are currently available for this feature. Check Model gateway or sync models.')}>
-    <Button variant="plain" className="om-button" onClick={openModelSettings}>{t('Model gateway')}</Button>
-    <Button variant="plain" className="om-button" disabled={syncing} onClick={() => void syncModels()}>{t(syncing ? 'Working…' : 'Sync models')}</Button>
+    <Button variant="ghost" onClick={openModelSettings}>{t('Model gateway')}</Button>
+    <Button variant="ghost" disabled={syncing} onClick={() => void syncModels()}>{t(syncing ? 'Working…' : 'Sync models')}</Button>
   </ProviderSetupNotice>;
   const chooseModel = (model: string) => {
     setDraft(current => ({ ...current, model, parameters: undefined }));
