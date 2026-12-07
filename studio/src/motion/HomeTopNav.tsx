@@ -18,10 +18,10 @@ import './homeLanding.css';
 
 /**
  * The Community path. Built from the Explore link so it keeps what every workspace link keeps (embedding
- * parameters, the open project, session and project hash), with only the path swapped for Community.
+ * parameters, the open project, session and project hash), with Explore filters cleared and the path swapped for Community.
  */
 function communityTarget() {
-  const explore = new URL(workspacePageHref(window.location.href, { explore: true }), window.location.origin);
+  const explore = new URL(workspacePageHref(window.location.href, { explore: true, community: null, medium: null }), window.location.origin);
   explore.pathname = HOME_COMMUNITY_PATH;
   return explore.pathname + explore.search + explore.hash;
 }
@@ -50,8 +50,10 @@ export function HomeTopNav({
   const onMcp = pathname.startsWith('/mcp-setup');
   const onSkills = pathname.startsWith('/skills');
   const createScene = pathname.startsWith('/create/') ? pathname.split('/')[2] : null;
-  const onVideo = Boolean(createScene) && studioScenes.find(scene => scene.id === createScene)?.modality === 'video';
-  const onImage = Boolean(createScene) && !onVideo;
+  // From the parsed destination, so capability scenes (`/create/<capabilityId>`) count too.
+  const createModality = createScene ? destination?.scene.modality : undefined;
+  const onVideo = createModality === 'video';
+  const onImage = createModality === 'image';
   const studioById = new Map<string, CreativeStudio>(creativeStudios.map(studio => [studio.id, studio]));
   const primary = PRIMARY_STUDIOS.map(id => studioById.get(id)).filter((studio): studio is CreativeStudio => Boolean(studio));
   const imageScene = studioScenes.find(scene => scene.id === 'text-to-image');

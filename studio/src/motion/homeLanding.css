@@ -3,8 +3,7 @@
   position: sticky; top: 0; z-index: 20;
   display: flex; align-items: center; gap: 16px;
   height: 56px; padding: 0 24px;
-  background: color-mix(in srgb, var(--motion-bg) 88%, transparent);
-  backdrop-filter: blur(12px);
+  background: var(--motion-bg);
   border-bottom: 1px solid var(--motion-border-subtle);
 }
 .om-home-topnav-brand { flex: none; }
@@ -89,7 +88,7 @@
 }
 
 /* Studio prompt box (Motion studio hero, over dark artwork) */
-.om-studio-prompt { position: relative; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; width: min(560px, 100%); min-height: 96px; margin: 4px 0 8px; padding: 14px 14px 14px 18px; border-radius: 18px; border: 1px solid var(--motion-brand); background: var(--motion-video-overlay); backdrop-filter: blur(8px); color: color-mix(in srgb, var(--motion-overlay-ink) 70%, transparent); font-size: 15px; text-align: left; }
+.om-studio-prompt { position: relative; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; width: min(560px, 100%); min-height: 96px; margin: 4px 0 8px; padding: 14px 14px 14px 18px; border-radius: 18px; border: 1px solid var(--motion-brand); background: var(--motion-video-overlay); color: color-mix(in srgb, var(--motion-overlay-ink) 70%, transparent); font-size: 15px; text-align: left; }
 .om-studio-prompt .om-home-agent-input { padding: 14px 64px 14px 18px; color: var(--motion-overlay-ink); }
 .om-studio-prompt .om-home-agent-input::placeholder { color: color-mix(in srgb, var(--motion-overlay-ink) 60%, transparent); }
 .om-studio-prompt:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--motion-brand) 25%, transparent); }
