@@ -432,10 +432,10 @@ it('adds the Happywan launch line to the banner from 2026-12-08 00:10 Beijing ti
   try {
     vi.setSystemTime(HAPPYWAN_BANNER_STARTS_AT - 1_000);
     render(<BlackFridayTopBanner trackingPage="explore" onClose={() => {}} />);
-    expect(container.textContent).not.toContain('上新Happywan');
+    expect(container.textContent).not.toContain('上新 Happywan');
     vi.setSystemTime(HAPPYWAN_BANNER_STARTS_AT);
     render(<BlackFridayTopBanner trackingPage="explore" onClose={() => {}} />);
-    expect(container.textContent).toContain(' · 上新Happywan · 会员低至5折');
+    expect(container.textContent).toContain(' · 上新 Happywan · 会员低至5折');
     expect([...container.querySelectorAll('b')].map(node => node.textContent)).toContain('Happywan');
   } finally {
     vi.useRealTimers();
