@@ -2021,6 +2021,10 @@ export function ModeResourceShowcase({
               <span className="om-sa-tab-rank-icon" aria-hidden="true"><RemixIcon name="bar-chart-fill" size={15} /><RemixIcon name="sparkling-fill" size={8} /></span>
               {t('Leaderboards')}
             </Tab>
+            <Tab value="news" className="om-sa-game-showcase-tab">
+              <RemixIcon name="file-text-fill" size={15} />
+              {t('News')}
+            </Tab>
             <Tab value="templates" className="om-sa-game-showcase-tab">
               <RemixIcon name="grid-fill" size={15} />
               {t('Templates')}
@@ -2028,10 +2032,6 @@ export function ModeResourceShowcase({
             <Tab value="assets" className="om-sa-game-showcase-tab">
               <RemixIcon name="box-3-line" size={15} />
               {t('3D assets')}
-            </Tab>
-            <Tab value="news" className="om-sa-game-showcase-tab">
-              <RemixIcon name="file-text-fill" size={15} />
-              {t('News')}
             </Tab>
           </TabsList>
           {onSurpriseMe && (
