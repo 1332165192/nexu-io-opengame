@@ -11,6 +11,8 @@ import { languages } from '../i18n/messages';
 import soundStudioUi from '../i18n/sound-studio-ui.json';
 import { setCloudFeatureOverridesForTest } from '../utils/cloudFeatures';
 import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { resetAccountSummaryCacheForTest } from './AccountSettings';
+import { subscribeEntitlementModal } from './entitlementModalBus';
 import type { AssetDraft } from './AssetComposer';
 import type { useAssetBrowser } from './AssetBrowser';
 import { studioDestination } from './creativeStudios';
@@ -1285,6 +1287,72 @@ describe('SoundStudioWorkspace', () => {
       expect(host.querySelector('.om-sound-param-card, .om-sound-advanced')).not.toBeNull();
       await act(async () => submit.click());
       expect(assetRequestMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'generate', model: model.id }));
+    }
+  });
+
+  it('honors hosted audio entitlement ahead of the cached account summary and guest fallback', async () => {
+    setCachedCloudDisklessMode(true);
+    let signedIn = true;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(
+      signedIn ? { state: 'signed-in', plan: 'free' } : { state: 'signed-out' },
+    ));
+    const modal = vi.fn();
+    const unsubscribe = subscribeEntitlementModal(modal);
+    const model = { ...accountMusic, id: 'opendesign:' + accountMusic.modelId, provider: 'opendesign' };
+    const studio = makeStudio('music', model.id, []);
+    const setCatalog = (mediaEntitlement: 'included' | 'not-included', failed = false) => {
+      studio.catalog = { ...studio.catalog, failed, catalog: {
+        mode: 'opendesign',
+        models: [model],
+        status: { routes: {}, capabilities: [], agents: [], providers: [{
+          id: 'opendesign', label: 'OpenDesign', enabled: true, configured: true,
+          credentialSource: 'environment', verification: 'verified',
+          available: mediaEntitlement === 'included', mediaEntitlement,
+        }] },
+      } };
+    };
+    const options = { assets: [], initialPrompt: 'A short audio clip' };
+    const submit = () => host.querySelector<HTMLButtonElement>('.om-creation-submit-button')!;
+    try {
+      setCatalog('not-included');
+      await renderSound(studio, options);
+      expect(host.querySelector('[data-testid="sound-studio-free-gate"]')).not.toBeNull();
+      expect(submit().disabled).toBe(true);
+      await act(async () => {
+        submit().click();
+        host.querySelector('textarea')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
+      });
+      expect(modal).not.toHaveBeenCalled();
+      expect(assetRequestMock).not.toHaveBeenCalled();
+
+      setCatalog('not-included', true);
+      await renderSound(studio, options);
+      expect(host.textContent).toContain('Retry loading models');
+      expect(host.querySelector('[data-testid="sound-studio-free-gate"]')).toBeNull();
+
+      setCatalog('included');
+      await renderSound(studio, options);
+      expect(submit().disabled).toBe(false);
+      await act(async () => submit().click());
+      expect(assetRequestMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: 'generate', model: model.id }));
+      expect(modal).not.toHaveBeenCalled();
+
+      signedIn = false;
+      await act(async () => {
+        resetAccountSummaryCacheForTest();
+        window.dispatchEvent(new Event('motion:account-changed'));
+      });
+      setCatalog('not-included');
+      await renderSound(studio, options);
+      expect(host.textContent).toContain('Sign in with OpenDesign to continue.');
+      expect(host.querySelector('[data-testid="sound-studio-free-gate"]')).toBeNull();
+      expect(host.textContent).not.toContain('This task’s model is unavailable');
+      await act(async () => submit().click());
+      expect(modal).toHaveBeenCalledExactlyOnceWith({ mode: 'guest', hookId: 'studio_generate' });
+      expect(assetRequestMock).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+      await act(async () => resetAccountSummaryCacheForTest());
     }
   });
 

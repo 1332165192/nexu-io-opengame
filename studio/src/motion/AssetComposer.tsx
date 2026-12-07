@@ -121,8 +121,9 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
   const { available, selected, choices, compatible, preferred, accountPrompt } = resolvedModels;
   const unifiedCloudOnly = isUnifiedCloudGateway(gateway?.status.providers);
   const cloudFeatureUnavailable = featureMode && unifiedCloudOnly && !available.length;
-  const cloudUpgradeNeeded = !studio?.guestPreview && !hostedGuest && needsUnifiedCloudMediaUpgrade(gateway?.status.providers);
-  const cloudModelsUnavailable = cloudFeatureUnavailable || cloudUpgradeNeeded;
+  const cloudMediaLocked = needsUnifiedCloudMediaUpgrade(gateway?.status.providers);
+  const cloudUpgradeNeeded = cloudMediaLocked && !studio?.guestPreview && !hostedGuest;
+  const cloudModelsUnavailable = cloudFeatureUnavailable || cloudMediaLocked;
   const preferredProvider = preferred && gateway?.status.providers.find(provider => provider.id === preferred.provider);
   const unconfiguredPreferred = Boolean(studio && gateway && preferred && !selected && preferredProvider && !preferredProvider.available && !cloudModelsUnavailable);
   const providerLabel = preferredProvider?.label ?? (preferred && registeredProvider(preferred.provider)?.label) ?? preferred?.provider ?? '';
@@ -277,7 +278,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
   const invalidReferences = draft.references.length < minimumReferences || draft.references.length > maximumReferences;
   const missingBlendReferences = feature === 'image-blend' && minimumReferences >= 2 && draft.references.length < minimumReferences;
   const shotPreferences = draft.shotPreferences ?? (studio?.destination.studio.id === 'shorts' ? { aspect: '9:16' } : undefined);
-  const parameterModel = selected ?? (studio?.guestPreview || (!gateway?.mode && !cloudUpgradeNeeded) ? preferred : undefined);
+  const parameterModel = selected ?? (studio?.guestPreview || (!gateway?.mode && !cloudMediaLocked) ? preferred : undefined);
   const parameterModelKey = parameterModel
     ? (isOpenDesignProvider(parameterModel.provider) ? `opendesign:${parameterModel.modelId}` : parameterModel.id)
     : '';
@@ -425,6 +426,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
     pageName={trackingPage}
     studioId={effectiveStudioId}
     modality={draft.modality}
+    cloudCheckout={cloudWeb ? { modality: draft.modality, userPlan: cloudProvider?.plan } : undefined}
     onManageSubscription={() => (openSubscriptionSettings ?? openAccountSettings ?? openModelSettings)()}
   />;
   const cloudFeatureNotice = <ProviderSetupNotice message={t(cloudEmptyCatalog
@@ -463,6 +465,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
   </>;
   const modelPicker = studio?.guestPreview
     ? <GenerationModelPickers models={compatible} preferred={preferred} modelHeading={studioModelHeading} disabled={!compatible.length} onChoose={chooseModel} />
+    : hostedGuest && cloudMediaLocked ? null
     : gateway && !failed && !cloudModelsUnavailable && (studio ? compatible.length > 0 : choices.length > 0) ? (studio
     ? <CreationModelPicker models={compatible} providers={gateway.status.providers} selected={preferred} appearance={formAppearance}
       accountPrompt={accountPrompt} providerNotice={providerNotice} providerHeading={providerHeading} modelHeading={studioModelHeading} disabled={busy} onChoose={chooseModel} popupClassName={formPopupClass} onManageProviders={openModelSettings} onConfigureProvider={configureProvider} />

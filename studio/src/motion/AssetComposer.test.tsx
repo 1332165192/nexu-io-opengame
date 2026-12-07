@@ -893,7 +893,7 @@ it.each(['plus', 'local', 'guest'] as const)('keeps the image editing model and 
     available: plan === 'plus',
     configured: plan !== 'local',
     credentialSource: plan === 'local' ? 'none' : 'environment',
-    mediaEntitlement: plan === 'plus' ? 'included' : undefined,
+    mediaEntitlement: plan === 'local' ? undefined : plan === 'plus' ? 'included' : 'not-included',
   };
   const draft = { ...props.draft, parameters: undefined, references: [reference('source')] };
   await act(async () => root.render(<AssetComposer {...props} draft={draft} studio={{
