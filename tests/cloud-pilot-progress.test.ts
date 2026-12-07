@@ -218,13 +218,14 @@ test('pilot progress: without a known start the turn completes without reading e
 });
 
 function fakeGames(project?: { projectId: string; filesDigest?: string }) {
-  const recorded: { gameId: string; digest: string; playable: boolean }[] = [];
+  const recorded: { gameId: string; digest: string; playable: boolean; revision: string }[] = [];
   return {
     recorded,
     games: {
+      withShelfDeliveryLock<T>(_gameId: string, check: () => Promise<T>) { return check(); },
       async shelfProject() { return project; },
-      async recordShelfDelivery(gameId: string, digest: string, playable: boolean) {
-        recorded.push({ gameId, digest, playable });
+      async recordShelfDelivery(gameId: string, digest: string, playable: boolean, revision: string) {
+        recorded.push({ gameId, digest, playable, revision });
         return { title: 'Space Run' };
       },
     },
@@ -245,7 +246,7 @@ test('pilot delivery: changed files with the game page deliver; the same files a
   const delivered: string[] = [];
   const onDelivered = (revision: string) => { delivered.push(revision); };
   assert.equal(await checkPilotDelivery({ gameId: 'g', games: first.games, shelf: shelfWith(files), onDelivered }), 'delivered');
-  assert.deepEqual(first.recorded, [{ gameId: 'g', digest, playable: true }]);
+  assert.deepEqual(first.recorded, [{ gameId: 'g', digest, playable: true, revision: 'r' }]);
 
   const again = fakeGames({ projectId: 'p-1', filesDigest: digest });
   assert.equal(await checkPilotDelivery({ gameId: 'g', games: again.games, shelf: shelfWith(files), onDelivered }), 'unchanged');
@@ -274,6 +275,24 @@ test('pilot delivery: a missing game page, an unreadable list and a game outside
   unverified.games.shelfProject = async () => { throw Object.assign(new Error('Invalid workspace Shelf binding'), { status: 409 }); };
   assert.equal(await checkPilotDelivery({ gameId: 'g', games: unverified.games, shelf: shelfWith(['index.html']) }), 'unreadable');
   assert.deepEqual(unverified.recorded, []);
+});
+
+test('pilot delivery records the revision shared by every list page and rejects an unversioned listing', async () => {
+  const { games, recorded } = fakeGames({ projectId: 'p-1' });
+  const entry = { kind: 'file' as const, path: 'index.html', size: 1, etag: 'page' };
+  const result = await checkPilotDelivery({ gameId: 'g', games, shelf: {
+    async list({ revision, cursor }) {
+      if (!cursor) return { revision: 'snapshot', entries: [], nextCursor: 'more' };
+      assert.equal(revision, 'snapshot');
+      return { revision, entries: [entry] };
+    },
+  } });
+  assert.equal(result, 'delivered');
+  assert.equal(recorded[0]?.revision, 'snapshot');
+  assert.equal(await checkPilotDelivery({ gameId: 'g', games, shelf: {
+    async list() { return { revision: '', entries: [entry] }; },
+  } }), 'unreadable');
+  assert.equal(recorded.length, 1);
 });
 
 test('pilot delivery: changed game media is handed to the library; unchanged files and library failures are not', async () => {

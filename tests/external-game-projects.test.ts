@@ -12,14 +12,11 @@ import type { AuthContext } from '../src/contracts/auth.ts';
 import { createExternalGameTool } from '../src/services/external-game-projects.ts';
 import { GameBundleFiles } from '../src/services/game-bundle-files.ts';
 import { GamePlayService } from '../src/services/game-play-service.ts';
+import type { GamePublication } from '../src/services/game-publication-store.ts';
 import { CloudUserGameProjectReadPort } from '../src/services/game-search-service.ts';
+import { GameWebPublishService } from '../src/services/game-web-publish.ts';
 import { ShelfGameSource } from '../src/services/shelf-game-source.ts';
-import { createBrowserSession, SESSION_COOKIE_NAME, SILENT_SESSION_COOKIE_NAME, silentSessionBinding } from '../src/auth/session.ts';
-import { InMemoryAuthStore } from '../src/auth/store.ts';
-import { parseConfig } from '../src/infra/config.ts';
-import { ownedGamePreviewRoutes } from '../src/routes/games/owned-preview.ts';
-import { createGamePlayRoutes } from '../src/routes/games/play.ts';
-import { OWNED_GAME_PREVIEW_PREFIX } from '../src/services/owned-game-preview.ts';
+import { publicPreviewRoutes, webPublicationRoutes } from '../src/routes/games/publication.ts';
 
 const auth: AuthContext = {
   workspaceId: 'ae87a49f-d95f-4278-9906-84912f983365', userId: '9fceb883-2962-4b20-ba81-dff1970e1f1a',
@@ -98,16 +95,27 @@ test('external games use the My Games creation receipt and an atomic, owner-scop
       return { revision, status: 'ok', etag: revision, body };
     },
   };
-  const source = new ShelfGameSource({ dataDir, shelf, getShelfBinding: bridge.getShelfBinding, files: new GameBundleFiles(dataDir, createGameShelfClient(env)) });
+  const files = new GameBundleFiles(dataDir, Object.assign(createGameShelfClient(env)!, shelf, {
+    async getLockState() { return { locked: false }; },
+  }));
+  const source = new ShelfGameSource({ dataDir, shelf, getShelfBinding: bridge.getShelfBinding, files });
   const play = new GamePlayService({ sources: [source], projects, draftPolicy: 'owner-only', tokenSecret: 'test-secret', appOrigin, previewOrigin: 'https://preview.example.test' });
-  let createRequestId = '';
-  const call = createExternalGameTool({ createOwnedGame: async (owner, title, requestId) => {
-    createRequestId = requestId;
-    return bridge.createOwnedGame(owner, title, requestId);
-  }, refreshGameDelivery: bridge.refreshGameDelivery, projects, shelf, appOrigin });
+  let shared: GamePublication | null = null;
+  const publication = new GameWebPublishService({ files, projects, origin: 'https://share.example.test', store: {
+    byGame: async id => shared?.gameId === id ? shared : null,
+    bySlug: async slug => shared?.slug === slug ? shared : null,
+    async mutate(id, update) {
+      shared = await update(shared?.gameId === id ? shared : null);
+      return shared;
+    },
+  } });
+  const call = createExternalGameTool({ createOwnedGame: bridge.createOwnedGame,
+    refreshGameDelivery: bridge.refreshGameDelivery, projects, shelf, appOrigin, publication });
   const create = { studio: 'game', action: 'create', title: 'Star catcher', requestId: 'create-1' };
   const made = await call(auth, 'opendesign_project_write', create);
   const projectId = String(made.projectId);
+  const studioUrl = `${appOrigin}/studios/game?game=${encodeURIComponent(projectId)}`;
+  assert.equal(made.studioUrl, studioUrl);
   assert.equal(made.versionId, 'r1');
   assert.deepEqual(await call(auth, 'opendesign_project_write', create), made);
   assert.equal(creates, 1);
@@ -121,6 +129,7 @@ test('external games use the My Games creation receipt and an atomic, owner-scop
   const { projects: mine } = await call(auth, 'opendesign_project_read', list);
   assert.ok(Array.isArray(mine) && mine.some(project => project.projectId === projectId));
   const get = { studio: 'game', action: 'get', projectId };
+  assert.equal((await call(auth, 'opendesign_project_read', get)).studioUrl, studioUrl);
   const write = { studio: 'game', action: 'write', projectId, expectedVersionId: 'r1', requestId: 'save-1', files: [
     { path: 'index.html', content: '<script src="game.js"></script>' }, { path: 'game.js', content: 'let score = 0;' },
   ] };
@@ -140,9 +149,14 @@ test('external games use the My Games creation receipt and an atomic, owner-scop
   assert.equal(versions.size, 2);
   assert.equal((await studio.get(projectId)).status, 'draft');
   failDelivery = false;
+  assert.equal((await studio.get(projectId)).deliveredShelfRevision, undefined);
   const saved = await call(auth, 'opendesign_file_write', write);
   assert.equal(saved.versionId, 'r2');
-  assert.equal((await studio.get(projectId)).status, 'ready');
+  assert.equal(saved.studioUrl, studioUrl);
+  const delivered = await studio.get(projectId);
+  assert.equal(delivered.status, 'ready');
+  assert.equal(delivered.deliveredShelfRevision, saved.versionId);
+  assert.equal(delivered.shelfRevision, made.versionId);
   assert.equal((await call(auth, 'opendesign_project_read', get)).status, 'ready');
   const frame = await play.resolvePreviewUrl({ auth, gameId: projectId, kind: 'project' });
   assert.equal(frame.revision, 'r2');
@@ -173,60 +187,75 @@ test('external games use the My Games creation receipt and an atomic, owner-scop
   assert.ok(competing.some(result => result.status === 'rejected' && result.reason.code === 'VERSION_CONFLICT'));
   assert.deepEqual(await call(auth, 'opendesign_file_write', write), saved);
   assert.equal((await call(auth, 'opendesign_project_read', get)).versionId, 'r3');
-  const present = { studio: 'game', target: 'artifact', projectId, versionId: 'r2' };
-  await assert.rejects(call(teammate, 'opendesign_present', present), { code: 'PROJECT_NOT_FOUND' });
-  const preview = await call(auth, 'opendesign_present', present);
-  const playUrl = new URL(String(preview.playUrl));
-  assert.deepEqual(preview, { studio: 'game', projectId, versionId: 'r2', playUrl: `${appOrigin}/games/preview/${auth.workspaceId}/${auth.userId}/${projectId}/r2` });
-  const twin = gameProjectsFor(cloudDataDir(dataDir, teammate));
-  const twinShelf = createGameShelfClient(env)!;
-  twinShelf.createProject = async () => ({ projectId: 'shelf-teammate', revision: 'r2' });
-  twin.setShelfClient(twinShelf, dataDir);
-  assert.equal((await twin.create({ prompt: 'Other game', genre: null, style: null, setting: null, multiplayer: false, requestId: createRequestId })).game.id, projectId);
+  assert.equal((await studio.get(projectId)).deliveredShelfRevision, 'r3', 'replaying an earlier write keeps the latest delivery');
+  await t.test('only explicit share actions change the public link and its frozen game files', async () => {
+    const share = (action: string, versionId?: string, owner = auth) => call(owner, 'opendesign_present', {
+      studio: 'game', target: 'share', projectId, action, ...(versionId && { versionId }),
+    });
+    const publicHttp = new Hono().route('/share/game', publicPreviewRoutes('game', publication, appOrigin));
+    const studioHttp = new Hono().route('/motion-api/web-publish/game', webPublicationRoutes(publication, async (c, next) => {
+      c.set('auth', auth);
+      await next();
+    }));
+    const studioStatus = async () => {
+      const response = await studioHttp.request(`${appOrigin}/motion-api/web-publish/game/${projectId}`);
+      assert.equal(response.status, 200);
+      return (await response.json()).active;
+    };
+    assert.equal(await studioStatus(), null);
+    await assert.rejects(call(auth, 'opendesign_present', { studio: 'game', target: 'artifact', projectId, versionId: head }), { status: 400 });
+    const unshared = await share('status');
+    assert.deepEqual(unshared, { projectId, status: 'unshared', url: null, versionId: null });
+    assert.equal(await studioStatus(), null);
 
-  const store = new InMemoryAuthStore();
-  store.seedWorkspace(teammate);
-  store.seedWorkspace(auth);
-  const cookie = async (actor: AuthContext) => `${SESSION_COOKIE_NAME}=${(await createBrowserSession(store, actor)).token}`;
-  const ownerHeaders = { cookie: await cookie(auth) };
-  const peerHeaders = { cookie: await cookie(teammate) };
-  const silentSession = await createBrowserSession(store, { ...auth, token: `${silentSessionBinding({})}.${crypto.randomUUID()}` });
-  const silentHeaders = { cookie: `${SILENT_SESSION_COOKIE_NAME}=${silentSession.token}` };
-  for (const isolated of [true, false]) {
-    const previewOrigin = isolated ? 'https://preview.example.test' : undefined;
-    const config = parseConfig({ NODE_ENV: 'test', APP_PRODUCT: 'opengame', WORKER_ROLE: 'api', APP_PUBLIC_ORIGIN: appOrigin,
-      PREVIEW_PUBLIC_ORIGIN: previewOrigin, AUTH_MODE: 'oidc', OIDC_ISSUER: 'https://idp.example.test', OIDC_CLIENT_ID: 'test', SESSION_SECRET: 's'.repeat(32),
-      DATABASE_URL: 'postgres://localhost/test', REDIS_URL: 'redis://localhost', MODEL_GATEWAY_MODE: 'mock' });
-    const player = new GamePlayService({ sources: [source], projects, draftPolicy: 'owner-only', tokenSecret: 'test-secret', appOrigin, previewOrigin });
-    const options = { auth: { store, config }, projects, shelf, play: player, isAppHost: (req: Request) => new URL(req.url).origin === appOrigin };
-    const http = new Hono();
-    http.route(OWNED_GAME_PREVIEW_PREFIX, ownedGamePreviewRoutes(options));
-    http.route('/motion-api/games', createGamePlayRoutes({ play: player, isIsolatedPreviewRequest: () => isolated }));
-    const anonymous = await http.request(`${playUrl.href}?returnTo=//elsewhere.test`);
-    assert.equal(anonymous.status, 302);
-    assert.equal(anonymous.headers.get('location'), `/auth/login?returnTo=${encodeURIComponent(playUrl.pathname)}`);
-    assert.equal((await http.request(playUrl.href, { headers: { authorization: 'Bearer test' } })).status, 302);
-    assert.equal((await http.request(playUrl.href, { headers: peerHeaders })).status, 404);
-    assert.equal((await http.request(playUrl.href, { headers: silentHeaders })).status, 200);
-    assert.equal((await http.request(playUrl.href.replace(auth.userId, teammate.userId), { headers: ownerHeaders })).status, 404);
-    assert.equal((await http.request(playUrl.href.replace(appOrigin, 'https://other.example.test'), { headers: ownerHeaders })).status, 404);
-    const page = await http.request(playUrl.href, { headers: ownerHeaders });
-    assert.equal(page.status, 200);
-    assert.equal(page.headers.get('cache-control'), 'private, no-store');
-    const markup = await page.text();
-    const sandbox = /<iframe[^>]* sandbox="([^"]+)"/.exec(markup)?.[1];
-    assert.ok(sandbox?.includes('allow-scripts'));
-    assert.equal(sandbox?.includes('allow-same-origin'), isolated);
-    const src = /<iframe[^>]* src="([^"]+)"/.exec(markup)?.[1];
-    assert.ok(src);
-    assert.equal(new URL(src).origin, previewOrigin ?? appOrigin);
-    const entry = await http.request(src);
-    assert.equal(entry.status, 200);
-    assert.equal(await entry.text(), write.files[0].content);
-    const script = await http.request(new URL('game.js', src).href);
-    assert.equal(script.status, 200);
-    assert.equal(await script.text(), write.files[1].content);
-    const dev = new Hono().route(OWNED_GAME_PREVIEW_PREFIX, ownedGamePreviewRoutes({ ...options, auth: { store, config: { ...config, AUTH_MODE: 'dev' } } }));
-    assert.equal((await dev.request(playUrl.href)).status, 401);
-  }
+    const published = await share('publish', 'r3');
+    const url = String(published.url);
+    assert.equal(new URL(url).origin, publication.origin);
+    assert.deepEqual([published.status, published.versionId], ['published', 'r3']);
+    const publishedInStudio = await studioStatus();
+    assert.equal(publishedInStudio.url, url);
+    assert.deepEqual(await share('publish', 'r3'), published);
+    assert.equal((await studioStatus()).version, publishedInStudio.version);
+    const scriptUrl = new URL('game.js', url).href;
+    const readPublic = async (target: string) => {
+      const response = await publicHttp.request(target);
+      assert.equal(response.status, 200);
+      return response.text();
+    };
+    const originalHtml = await readPublic(url);
+    assert.ok(originalHtml.includes(write.files[0].content));
+    const originalScript = await readPublic(scriptUrl);
+    assert.equal(originalScript, (await call(auth, 'opendesign_file_read', { ...read, path: 'game.js', versionId: 'r3' })).content);
+    const readOnly: AuthContext = { ...auth, scopes: ['projects:read'] };
+    const readOnlyStatus = await share('status', undefined, readOnly);
+    assert.deepEqual([readOnlyStatus.status, readOnlyStatus.url, readOnlyStatus.versionId], ['published', url, 'r3']);
+    for (const action of ['publish', 'stop', 'resume']) {
+      const versionId = action === 'publish' ? 'r3' : undefined;
+      await assert.rejects(share(action, versionId, teammate), { status: 404 });
+      await assert.rejects(share(action, versionId, readOnly), { status: 403 });
+      await assert.rejects(share(action, versionId, { ...auth, effectiveWriteAccess: 'read_only' }), { status: 403 });
+    }
+    const stopped = await share('stop');
+    assert.deepEqual([stopped.status, stopped.url, stopped.versionId], ['stopped', null, 'r3']);
+    assert.equal((await studioStatus()).status, 'stopped');
+    for (const target of [url, scriptUrl]) assert.equal((await publicHttp.request(target)).status, 404);
+
+    const nextFiles = [{ path: 'index.html', content: '<title>New draft</title><script src="game.js"></script>' },
+      { path: 'game.js', content: 'let score = 100;' }];
+    const draft = await call(auth, 'opendesign_file_write', { ...write, files: nextFiles, expectedVersionId: 'r3', requestId: 'next-draft' });
+    assert.deepEqual([draft.versionId, draft.studioUrl], ['r4', studioUrl]);
+    const status = await share('status');
+    assert.deepEqual([status.status, status.url, status.versionId], ['stopped', null, 'r3']);
+    await assert.rejects(share('publish', 'r3'), { status: 409 });
+    assert.equal((await publicHttp.request(url)).status, 404);
+    const resumed = await share('resume');
+    assert.deepEqual([resumed.status, resumed.url, resumed.versionId], ['published', url, 'r3']);
+    assert.equal(await readPublic(url), originalHtml);
+    assert.equal(await readPublic(scriptUrl), originalScript);
+    const updated = await share('publish', 'r4');
+    assert.deepEqual([updated.status, updated.url, updated.versionId], ['published', url, 'r4']);
+    assert.equal((await studioStatus()).versionId, 'r4');
+    assert.ok((await readPublic(url)).includes(nextFiles[0].content));
+    assert.equal(await readPublic(scriptUrl), nextFiles[1].content);
+  });
 });

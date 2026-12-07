@@ -105,16 +105,21 @@ export class GameWebPublishService implements GameShareSnapshotPort, GamePlayCon
       const now = new Date();
       if (mode === 'stop' || mode === 'resume') {
         if (!previous) throw notFound();
-        return { ...previous, status: mode === 'stop' ? 'stopped' : 'published', updatedAt: now };
+        const status = mode === 'stop' ? 'stopped' : 'published';
+        return previous.status === status ? previous : { ...previous, status, updatedAt: now };
       }
       const snapshot = await this.freeze(game);
       if (expectedRevision && expectedRevision !== snapshot.revision) {
         throw new CloudError('REVISION_CONFLICT', 'The selected game revision is no longer current. Refresh the game before publishing.',
           { applied: false, details: { currentRevision: snapshot.revision } });
       }
+      const shelfProjectId = this.files.shelf ? game.shelfProjectId ?? null : null;
+      if (mode === 'publish' && expectedRevision && previous?.status === 'published'
+        && previous.frozenRevision === snapshot.revision && previous.shelfProjectId === shelfProjectId
+        && previous.webSdkFallback === !game.playableAd && previous.title === game.title) return previous;
       return {
         id: previous?.id ?? randomUUID(), gameId: id, ownerId: auth.userId, workspaceId: auth.workspaceId,
-        targetKind: 'game', title: game.title, shelfProjectId: this.files.shelf ? game.shelfProjectId ?? null : null,
+        targetKind: 'game', title: game.title, shelfProjectId,
         slug: mode === 'new_link' ? randomUUID() : previous?.slug ?? randomUUID(),
         frozenRevision: snapshot.revision, webSdkFallback: !game.playableAd, status: 'published', publishedAt: now, updatedAt: now,
         version: (previous?.version ?? 0) + 1, fileCount: snapshot.fileCount, totalBytes: snapshot.totalBytes,

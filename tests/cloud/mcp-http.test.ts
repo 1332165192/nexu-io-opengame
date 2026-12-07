@@ -300,9 +300,13 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 M
     const inventory = { ...list, projectId: 'game-1' };
     const read = { ...inventory, action: 'read', path: 'index.html', versionId: 'v1' };
     const edit = { ...inventory, action: 'write', expectedVersionId: 'v1', requestId: 'edit-1', files: [{ path: 'index.html', content: '' }] };
-    const preview = { studio: 'game', target: 'artifact', projectId: 'game-1', versionId: 'v1' };
+    const share = { studio: 'game', target: 'share', projectId: 'game-1' };
+    const publish = { ...share, action: 'publish', versionId: 'v1' };
+    const stop = { ...share, action: 'stop' };
+    const resume = { ...share, action: 'resume' };
+    const status = { ...share, action: 'status' };
     const valid: Array<[string, Record<string, unknown>]> = [[projects, list], [projects, get], [create, createArgs], [files, inventory],
-      [files, read], [write, edit], [present, preview]];
+      [files, read], [write, edit], [present, publish], [present, status], [present, stop], [present, resume]];
     for (const [name, args] of valid) {
       assert.deepEqual((await invoke(name, args)).structuredContent, { projectId: 'game-1', versionId: 'v1' });
     }
@@ -313,16 +317,22 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 M
       [create, { ...createArgs, action: 'remove' }], [files, { ...inventory, path: 'index.html' }], [files, { ...inventory, action: 'read' }],
       [write, { ...edit, files: [] }], [write, { ...edit, expectedVersionId: '' }], [write, { ...edit, action: 'import_asset' }],
       [write, { ...edit, files: [{ path: 'index.html', content: 123 }] }], [write, { ...edit, userId: 'another-user' }],
-      [present, { ...preview, versionId: undefined }], [present, { ...preview, target: 'workspace_surface' }],
+      [present, share], [present, { ...share, action: 'publish' }], [present, { ...publish, projectId: undefined }],
+      [present, { ...publish, versionId: '' }], [present, { ...publish, studio: 'design' }], [present, { ...share, action: 'new_link' }],
+      [present, { ...status, versionId: 'v1' }], [present, { ...stop, versionId: 'v1' }], [present, { ...resume, versionId: 'v1' }],
+      [present, { ...publish, target: 'artifact' }], [present, { ...publish, target: 'workspace_surface' }],
     ];
     for (const [name, args] of invalid) assert.equal((await invoke(name, args)).structuredContent.error.status, 400, JSON.stringify(args));
-    assert.equal((await invoke('opendesign_publish', preview)).structuredContent.error.status, 404);
+    const legacy = await invoke(present, { studio: 'game', target: 'artifact', projectId: 'game-1', versionId: 'v1' });
+    assert.equal(legacy.structuredContent.error.applied, false);
+    assert.match(legacy.structuredContent.error.message, /studioUrl/);
+    assert.equal((await invoke('opendesign_publish', publish)).structuredContent.error.status, 404);
     for (const [name, args] of valid) {
       assert.equal((await invoke(name, args, { ...auth, scopes: ['mcp:tools', 'assets:read', 'media:generate'] })).structuredContent.error.code, 'INSUFFICIENT_SCOPE');
     }
     assert.equal((await invoke(projects, list, { ...auth, scopes: ['projects:read'] })).structuredContent.error.details.requiredScope, 'mcp:tools');
-    assert.equal((await invoke(write, edit, { ...auth, scopes: ['mcp:tools', 'projects:read'] })).structuredContent.error.details.requiredScope, 'projects:write');
-    for (const [name, args] of [[write, edit], [create, createArgs]] as const) {
+    for (const [name, args] of [[write, edit], [create, createArgs], [present, publish], [present, stop], [present, resume]] as const) {
+      assert.equal((await invoke(name, args, { ...auth, scopes: ['mcp:tools', 'projects:read'] })).structuredContent.error.details.requiredScope, 'projects:write');
       for (const actor of [{ ...auth, role: 'viewer' as const }, { ...auth, effectiveWriteAccess: 'read_only' as const }]) {
         assert.equal((await invoke(name, args, actor)).structuredContent.error.code, 'FORBIDDEN');
       }
@@ -331,7 +341,7 @@ describe('Streamable HTTP /mcp Multi-Replica Sessions, 23 Tools, Security & 10 M
     const pilotNames = (await rpc('tools/list', {}, pilot)).tools.map((tool: { name: string }) => tool.name);
     assert.ok(pilotNames.includes('opendesign_verify'));
     assert.ok(!pilotNames.includes(present));
-    for (const [name, args] of [[projects, list], [create, createArgs], [files, read], [write, edit], [present, preview]] as const) {
+    for (const [name, args] of [[projects, list], [create, createArgs], [files, read], [write, edit], [present, publish]] as const) {
       assert.equal((await invoke(name, args, pilot)).isError, true);
     }
     assert.equal(calls.length, valid.length);

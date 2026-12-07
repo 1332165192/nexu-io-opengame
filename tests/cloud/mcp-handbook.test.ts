@@ -22,7 +22,7 @@ function loadMcpUiTranslations(): Record<string, Record<string, string>> {
 
 const cloudTools = cloudPhase1Tools('https://motion.example.com');
 
-test('hosted OpenGame handbook matches discovery and demonstrates a guarded save and version-pinned play link', () => {
+test('hosted OpenGame handbook matches discovery and demonstrates a guarded save and explicit public sharing', () => {
   const reference = readFileSync(new URL('../../docs/mcp-phase1-tools.md', import.meta.url), 'utf8');
   const hosted = reference.split('### Hosted OpenGame\n')[1].split('\n## ')[0];
   const documentedNames = [...hosted.matchAll(/^\| `([\w]+)` \|/gm)].map(match => match[1]);
@@ -33,17 +33,23 @@ test('hosted OpenGame handbook matches discovery and demonstrates a guarded save
     validateInput(tool.inputSchema, args);
     return { name, args };
   });
-  assert.deepEqual(calls.map(call => call.name), ['opendesign_project_write', 'opendesign_project_read', 'opendesign_file_write', 'opendesign_present']);
+  assert.deepEqual(calls.slice(0, 3).map(call => call.name), ['opendesign_project_write', 'opendesign_project_read', 'opendesign_file_write']);
   assert.equal(calls[2].args.expectedVersionId, '<currentVersionId>');
-  assert.equal(calls[3].args.versionId, '<savedVersionId>');
+  assert.deepEqual(calls.slice(3), ['publish', 'status', 'stop', 'resume'].map(action => ({
+    name: 'opendesign_present',
+    args: { studio: 'game', target: 'share', action, projectId: '<projectId>', ...(action === 'publish' ? { versionId: '<savedVersionId>' } : {}) },
+  })));
   assert.match(hosted, /authorize again to grant the project scopes/);
   assert.match(hosted, /merge the requested changes.*fresh `requestId`/);
-  assert.match(hosted, /returned `playUrl`.*saved version and contains no credentials/);
-  assert.match(hosted, /requires the account that owns the game in the workspace where it was saved/);
-  assert.match(hosted, /Signed-out visitors are prompted to sign in/);
-  assert.match(hosted, /Forwarding the URL gives other accounts no access/);
-  assert.doesNotMatch(hosted, /expiresAt|expiry time|signed play link/i);
-  assert.match(hosted, /stays private and unpublished/);
+  assert.match(hosted, /open the returned `studioUrl` in the user's browser/);
+  assert.match(hosted, /`\/studios\/game\?game=<id>` route selects the owned project and shows the current saved game in the private preview on the right/);
+  assert.match(hosted, /cannot open a browser, give the user a clickable `studioUrl`/);
+  assert.match(hosted, /Saving alone does not publish a game/);
+  assert.match(hosted, /Anyone with the public link can play that version without signing in/);
+  assert.match(hosted, /Return the `url`, sharing `status`, and `versionId`/);
+  assert.match(hosted, /`stop` disables the public link/);
+  assert.match(hosted, /`resume` restores the same link and version/);
+  assert.match(hosted, /private embedded preview stays available/);
 
   const locales = JSON.parse(readFileSync(new URL('../../studio/src/i18n/mcp-migration-ui.json', import.meta.url), 'utf8'));
   for (const locale of NON_ENGLISH_LOCALES) {

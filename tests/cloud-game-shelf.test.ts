@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import fs, { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
-import { GameError, gameProjectsFor } from '../game-projects.ts';
+import { GameError, GameProjects, gameProjectsFor } from '../game-projects.ts';
+import { checkPilotDelivery } from '../gateway/cloud/pilot/delivery.ts';
 import { setGameShelfForTesting, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
 import { uuidForRequest } from '../gateway/request-uuid.ts';
 import { SuperAgentConversations } from '../gateway/super-agent.ts';
@@ -84,7 +85,7 @@ test('in the cloud the starter files go to one Shelf project and the game folder
     await assert.rejects(peer.get(game.id), { status: 409 });
     await writeFile(path.join(peerDir, 'game.json'), JSON.stringify({ source: 'mine', id: game.id, shelfProjectId: 'p-1' }));
     await assert.rejects(peer.getShelfBinding(game.id), { status: 409 });
-    await assert.rejects(peer.recordShelfDelivery(game.id, 'fake', true), { status: 409 });
+    await assert.rejects(peer.recordShelfDelivery(game.id, 'fake', true, '2'), { status: 409 });
 
     // Renaming a cloud game changes its record only: the page in Shelf belongs to the Agent sandbox.
     const renamed = await games.rename(game.id, 'Star Racer');
@@ -92,12 +93,62 @@ test('in the cloud the starter files go to one Shelf project and the game folder
     assert.equal(shelf.calls.length, 1, 'renaming does not write to Shelf');
     assert.deepEqual(await readdir(path.join(store.directory, 'games', game.id)), ['game.json']);
 
-    const delivered = await games.recordShelfDelivery(game.id, 'digest-1', true);
-    assert.equal(delivered.status, 'ready');
+    assert.equal(renamed.deliveredShelfRevision, undefined);
+    const delivered = await games.recordShelfDelivery(game.id, 'digest-1', true, '2');
+    assert.equal(delivered?.status, 'ready');
+    assert.equal(delivered.deliveredShelfRevision, '2');
+    assert.equal(delivered.shelfRevision, '1');
     assert.deepEqual(await games.shelfProject(game.id), { projectId: 'p-1', filesDigest: 'digest-1' });
   } finally {
     setGameShelfForTesting(undefined);
   }
+}));
+
+test('overlapping delivery checks record the latest playable listing once across game service instances', () => fixture(async store => {
+  const games = gameProjectsFor(store.directory);
+  games.setShelfClient(fakeShelf().client);
+  const { game } = await games.create(brief);
+  const worker = new GameProjects(store.directory);
+  let revision = '1';
+  let entry = 'index.html';
+  const started = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  const shelf = { async list() {
+    const snapshot = { revision, entries: [{ kind: 'file' as const, path: entry, size: 1, etag: revision }] };
+    if (revision === 'first-cut') { started.resolve(); await resume.promise; }
+    return snapshot;
+  } };
+  const check = (instance = games) => checkPilotDelivery({ gameId: game.id, games: instance, shelf });
+  assert.equal(await check(), 'unchanged', 'the creation receipt belongs to the starter');
+  revision = 'no-page';
+  entry = 'game.js';
+  assert.equal(await check(), 'no-entry');
+  const draft = await worker.get(game.id);
+  assert.equal(draft.status, 'draft');
+  assert.equal(draft.deliveredShelfRevision, undefined);
+
+  revision = 'first-cut';
+  entry = 'index.html';
+  const first = check();
+  await started.promise;
+  revision = 'final-cut';
+  const next = check(worker), duplicate = check(worker);
+  resume.resolve();
+  assert.equal(await first, 'delivered');
+  assert.deepEqual((await Promise.all([next, duplicate])).sort(), ['delivered', 'unchanged']);
+  const delivered = await games.get(game.id);
+  assert.equal(delivered.deliveredShelfRevision, 'final-cut');
+  assert.equal(delivered.shelfRevision, '1');
+  const renamed = await games.rename(game.id, 'New title');
+  assert.equal(await check(), 'unchanged');
+  assert.equal((await worker.get(game.id)).updatedAt, renamed.updatedAt);
+  revision = 'removed-page';
+  entry = 'game.js';
+  assert.equal(await check(), 'no-entry');
+  const response = await transport(store)(`/motion-api/games/${game.id}/card`);
+  assert.equal(response.status, 200);
+  const card = await response.json();
+  assert.equal(card.deliveredShelfRevision, 'final-cut');
+  assert.equal(card.shelfRevision, '1');
 }));
 
 test('when Shelf is unavailable the game is not created and a resend can try again', () => fixture(async store => {
@@ -157,6 +208,8 @@ test('a first-send remix copies one remote revision into an independent Shelf pr
   setGameShelfForTesting(client);
   const games = gameProjectsFor(store.directory);
   const original = await games.create(brief);
+  assert.equal(await checkPilotDelivery({ gameId: original.game.id, games, shelf: client }), 'delivered');
+  assert.equal((await games.get(original.game.id)).deliveredShelfRevision, '2');
   const options = { requestId: 'og-first:copy' };
   const createProject = client.createProject;
   client.createProject = async input => {
@@ -170,10 +223,12 @@ test('a first-send remix copies one remote revision into an independent Shelf pr
   assert.equal(copy.game.id, uuidForRequest('og-game', options.requestId));
   assert.equal(await games.getShelfBinding(original.game.id), 'p-1');
   assert.equal(await games.getShelfBinding(copy.game.id), 'p-2');
+  assert.equal(copy.game.deliveredShelfRevision, undefined);
+  assert.equal((await games.get(copy.game.id)).deliveredShelfRevision, undefined);
   assert.deepEqual(await games.remix(original.game.id, options), copy);
   await assert.rejects(games.remix(original.game.id, { ...options, style: 'voxel' }), { status: 409 });
   await assert.rejects(games.create({ ...brief, ...options }), { status: 409 });
-  assert.equal(listings, 1);
+  assert.equal(listings, 2, 'one delivery check and one pinned copy listing');
   assert.equal(calls.length, 3);
   assert.deepEqual(calls[1], calls[2]);
   assert.deepEqual(calls[1].files, [{ path: 'index.html', body: edited }]);

@@ -94,6 +94,8 @@ export type GameCard = {
   /** Shelf receipt for this owned game when its cloud copy completed. */
   shelfProjectId?: string;
   shelfRevision?: string;
+  /** Immutable Shelf revision of the last verified playable delivery of this owned game. */
+  deliveredShelfRevision?: string;
   controls: string;
   /** Optional per-locale title, description and controls shipped with the game (e.g. { 'zh-CN': { title, description } }). */
   i18n?: Record<string, { title?: string; description?: string; controls?: string }>;

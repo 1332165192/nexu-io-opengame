@@ -453,7 +453,7 @@ export function McpConnectionPage({
                 {heroLine2After.trim() ? <span>{heroLine2After.trim()}</span> : null}
               </span>
             </h1>
-            {hostedGame && <p className="om-muted om-mcp-media-lead">{t('Build private games and generate images, videos, and audio in your workspace.')}</p>}
+            {hostedGame && <p className="om-muted om-mcp-media-lead">{t('Build games, share playable versions, and generate images, videos, and audio in your workspace.')}</p>}
             {renderSetup(<>
             {loadingHostedSetup && <div className="om-mcp-media-endpoint-loading" role="status" aria-label={t('Loading settings…')}><Skeleton className="size-full" /></div>}
             {httpTransport && (

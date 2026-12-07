@@ -811,8 +811,8 @@ function summarizeConsentScopes(scopes: readonly string[], productName: 'OpenGam
   const groups: ConsentPermissionGroup[] = [];
 
   if (productName === 'OpenGame') {
-    if (remaining.delete('projects:read')) groups.push({ title: '读取我的游戏并生成试玩链接', detail: '查看游戏源码，使用创建游戏的账号登录后试玩指定版本' });
-    if (remaining.delete('projects:write')) groups.push({ title: '创建和修改我的游戏', detail: '在所选工作区新建游戏、编辑源码并保存新版本' });
+    if (remaining.delete('projects:read')) groups.push({ title: '读取我的游戏', detail: '查看游戏源码、分享状态和已分享的版本' });
+    if (remaining.delete('projects:write')) groups.push({ title: '创建和修改我的游戏', detail: '保存游戏，创建任何人可打开的链接，或停止分享和恢复分享' });
     if (remaining.delete('mcp:tools')) groups.push({ title: '通过 MCP 连接 OpenGame', detail: '在当前 Agent 中调用云端创作工具' });
   } else if (remaining.has('projects:read') && remaining.has('projects:write')) {
     remaining.delete('projects:read');

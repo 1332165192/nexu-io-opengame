@@ -6,7 +6,7 @@ import { assetReadToolResult, type AssetReadResult } from '../../shared/asset-li
 import { designScenarios } from '../../shared/design-project.ts';
 import { inlineVideoUri } from '../../shared/inline-video.ts';
 import type { externalGameTools } from '../../shared/external-game-mcp.ts';
-import type { ExternalGameProjectTool } from '../services/external-game-projects.ts';
+import { requireExternalGameAccess, type ExternalGameProjectTool } from '../services/external-game-projects.ts';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
 import { queryHostedCommunityFeed } from '../services/game-community.ts';
 import { pilotGameOperation } from './pilot-game-kernel.ts';
@@ -374,11 +374,8 @@ export class McpToolDispatcher {
 
       if (ctx.externalGame && ctx.externalGame.definition.name === name) {
         const { definition, call } = ctx.externalGame;
-        const readOnly = definition.annotations.readOnlyHint;
-        requireToolScopes(ctx.auth, [readOnly ? 'projects:read' : 'projects:write']);
-        if (!readOnly && (!hasMinRole(ctx.auth, 'editor') || (ctx.auth.effectiveWriteAccess !== undefined && ctx.auth.effectiveWriteAccess !== 'writable'))) {
-          throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { applied: false });
-        }
+        requireToolScopes(ctx.auth, []);
+        requireExternalGameAccess(ctx.auth, definition.name, argsObj);
         validateInput(definition.inputSchema, rawArgs);
         if (!call) throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.', { applied: false });
         accepted = true;

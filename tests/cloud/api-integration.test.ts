@@ -1625,7 +1625,7 @@ describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
     const consent = await app.request('/oauth/authorize?' + authorization, { headers: { Cookie: cookie } });
     const consentPage = await consent.text();
     assert.match(consentPage, /创建和修改我的游戏/);
-    assert.match(consentPage, /使用创建游戏的账号登录后试玩指定版本/);
+    assert.match(consentPage, /停止分享/);
     const consentToken = /name="consent_token" value="([^"]+)"/.exec(consentPage)?.[1];
     assert.ok(consentToken);
     const approval = await app.request('/oauth/authorize', {
@@ -4309,19 +4309,6 @@ function cloudPreviewTemplateSource(): GamePlayContentSource {
 describe('Cloud API Entrypoint — Cloud game play isolated preview gate', () => {
   const MAIN_ORIGIN = 'https://motion.example.test';
   const PREVIEW_ORIGIN = 'https://preview.example.test';
-
-  it('routes private game documents to browser sign-in only on the app host', async () => {
-    const { app } = createApiFixture({ config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc',
-      APP_PUBLIC_ORIGIN: MAIN_ORIGIN, PREVIEW_PUBLIC_ORIGIN: PREVIEW_ORIGIN } });
-    const path = `/games/preview/${randomUUID()}/${randomUUID()}/stars/r7`;
-    const expired = await app.request(`${MAIN_ORIGIN}${path}?returnTo=https://outside.test`, {
-      headers: { Cookie: `${SESSION_COOKIE_NAME}=expired-session-token` },
-    });
-    assert.equal(expired.status, 302);
-    assert.equal(expired.headers.get('location'), `/auth/login?returnTo=${encodeURIComponent(path)}`);
-    assert.equal((await app.request(PREVIEW_ORIGIN + path)).status, 403);
-    assert.equal((await app.request('https://unknown.example.test' + path)).status, 404);
-  });
 
   it('requires a scoped token for play, blocks other game routes, and never sets cookies on the preview origin', async () => {
     const { app } = createApiFixture({

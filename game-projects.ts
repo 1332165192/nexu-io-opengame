@@ -36,6 +36,7 @@ import { optimizeGamePublishBundle, type GamePublishBundleMode } from './gateway
 import { buildChannelExportPackage, GAME_CHANNEL_EXPORT_FORMATS, type ChannelExportOptions, type ChannelExportPackage, type GameChannelExportFormat } from './gateway/playable-exporter.ts';
 import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
 import { WorkspaceStore } from './workspace.ts';
+import { withProcessLock } from './shared/process-lock.ts';
 import { ensureRuntime, execute, pluginRoot, HYPERFRAMES_VERSION } from './hyperframes.ts';
 import { verificationBinaries } from './scripts/verify-export.ts';
 import type { Duplex } from 'node:stream';
@@ -2285,11 +2286,12 @@ async function readGalleryCard(dir: string, id: string, source: 'template' | 'mi
   const api = runtimeEnv.deploymentMode() === 'cloud' ? '/motion-api' : '/api';
   const urls = gameCardUrls(id, api, metadata.cover, cleanGamePath, templatePublicationId);
   const shelfProjectId = await verifyShelf?.(metadata);
-  const { rawPrompt: _rawPrompt, kit: _kit, trailer: _storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, metadataEdited: _metadataEdited, shareStats: _storedShareStats, templateBrief: _templateBrief, templatePublicationId: _claimedPin, shelfProjectId: _claimedProject, shelfRevision, shelfRemixReceiptKey: _receiptKey, shelfFiles: _filesDigest, createRequest: _createRequest, originSurface: _originSurface, sidebarHidden: _sidebarHidden, ...stored } = metadata;
+  const { rawPrompt: _rawPrompt, kit: _kit, trailer: _storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, metadataEdited: _metadataEdited, shareStats: _storedShareStats, templateBrief: _templateBrief, templatePublicationId: _claimedPin, shelfProjectId: _claimedProject, shelfRevision, deliveredShelfRevision, shelfRemixReceiptKey: _receiptKey, shelfFiles: _filesDigest, createRequest: _createRequest, originSurface: _originSurface, sidebarHidden: _sidebarHidden, ...stored } = metadata;
   if (stored.i18n?.['pt-br']) stored.i18n['pt-BR'] ??= stored.i18n['pt-br'];
   const editableKind = shelfProjectId ? stored.editableKind : await detectGameEditableKindFromDir(dir);
   return { ...stored, editableKind: editableKind ?? stored.editableKind ?? 'source', id, source, ...(templatePublicationId ? { templatePublicationId } : {}),
     ...(source === 'mine' && shelfProjectId && shelfRevision ? { shelfProjectId, shelfRevision } : {}), remixOf: stored.remixOf ?? null,
+    ...(source === 'mine' && shelfProjectId && deliveredShelfRevision ? { deliveredShelfRevision } : {}),
     ...urls, reaction: 0, favorite: false };
 }
 
@@ -2675,16 +2677,22 @@ export class GameProjects {
     const projectId = await this.verifiedShelfProjectId(id, stored);
     return projectId ? { projectId, ...(stored.shelfFiles ? { filesDigest: stored.shelfFiles } : {}) } : undefined;
   }
-  /**
-   * Records what an Agent turn delivered to a cloud game: the new file-list digest, and when the game's page
-   * exists, the playable status. Returns the updated card.
-   */
-  async recordShelfDelivery(id: string, filesDigest: string, playable: boolean): Promise<GameCard> { return this.mutate(async () => {
+  /** Shelf revisions are opaque. Serialize the latest listing and its write across workers for this game. */
+  async withShelfDeliveryLock<T>(id: string, check: () => Promise<T>): Promise<T> {
+    await this.ensureStorage();
+    return withProcessLock(path.join(this.root, `.delivery-${idPart(id)}.lock`), check);
+  }
+  async recordShelfDelivery(id: string, filesDigest: string, playable: boolean, revision: string): Promise<GameCard | undefined> { return this.mutate(async () => {
     const { dir } = await this.locateCard(id, true);
     const stored = await jsonFile<StoredGame>(await safeFile(dir, 'game.json'));
     if (!await this.verifiedShelfProjectId(id, stored)) throw new GameError('Game has no Shelf project', 409);
+    if (stored.shelfFiles === filesDigest) return;
+    if (playable && revision === stored.shelfRevision && (stored.status === 'draft' || stored.status === 'building')) return;
     stored.shelfFiles = filesDigest;
-    if (playable && stored.status !== 'published') stored.status = 'ready';
+    if (playable) {
+      stored.deliveredShelfRevision = revision;
+      if (stored.status !== 'published') stored.status = 'ready';
+    }
     stored.updatedAt = new Date().toISOString();
     await this.save(id, stored);
     return this.get(id);
@@ -3128,6 +3136,7 @@ export class GameProjects {
     delete game.remixOfPublicationId;
     delete game.shelfProjectId;
     delete game.shelfRevision;
+    delete game.deliveredShelfRevision;
     if (overrides.cleanScaffold) {
       game.remixOf = null;
       delete game.templateBrief;

@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { SuperAgentArtifact, SuperAgentResourceAttachment } from '../../../shared/super-agent';
+import type { GameCard } from '../../../shared/game-contract';
 import { I18nProvider } from '../i18n/I18n';
 import { gameApi } from '../motion/game/gameCatalog';
 import { ArtifactBrowserPane, NEW_VIEWER_TAB_ID } from './ArtifactBrowserPane';
@@ -39,7 +40,7 @@ function renderNewTabPane(overrides?: {
   const noop = vi.fn();
   const onOpenResource = overrides?.onOpenResource ?? vi.fn();
 
-  const render = () =>
+  const render = (props?: Partial<ComponentProps<typeof ArtifactBrowserPane>>) =>
     act(async () => {
       root.render(
         <I18nProvider>
@@ -64,6 +65,7 @@ function renderNewTabPane(overrides?: {
             onOpenInMotionStudio={noop}
             onOpenInAssets={noop}
             onOpenInBrandKit={noop}
+            {...props}
           />
         </I18nProvider>,
       );
@@ -71,6 +73,153 @@ function renderNewTabPane(overrides?: {
 
   return { container, root, render, onOpenResource };
 }
+
+function ownedGamePane(status: GameCard['status'] = 'ready', deliveredShelfRevision?: string) {
+  const settings = window.happyDOM.settings;
+  const loadFrames = settings.enableIframePageLoading;
+  settings.enableIframePageLoading = false;
+  onTestFinished(() => { settings.enableIframePageLoading = loadFrames; });
+  const game: GameCard = {
+    id: 'owned-runner', source: 'mine', title: 'Runner', genre: 'casual', description: '',
+    style: null, setting: null, multiplayer: false, maxPlayers: 1, status, cover: null,
+    playUrl: '/motion-api/games/owned-runner/play/index.html', controls: '', remixOf: null,
+    plays: 0, likes: 0, dislikes: 0, reaction: 0, favorite: false,
+    createdAt: '2026-12-01', updatedAt: '2026-12-02', deliveredShelfRevision,
+  };
+  const artifact: SuperAgentArtifact = {
+    id: `game:${game.id}`, projectId: game.id, kind: 'game-project', url: game.playUrl,
+    title: game.title, revision: game.updatedAt, createdAt: 1, updatedAt: 2,
+  };
+  const pane = renderNewTabPane({ activeTabId: artifact.id, artifacts: [artifact] });
+  const render = (props?: Partial<ComponentProps<typeof ArtifactBrowserPane>>) => pane.render({
+    chatId: null, studioMode: 'game', openedGame: game, ...props,
+  });
+  const signedRevisions: Array<string | null> = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    const url = new URL(String(input), location.href);
+    if (url.pathname.endsWith('/preview-url')) {
+      const revision = url.searchParams.get('revision');
+      signedRevisions.push(revision);
+      return Response.json({ url: `/signed/${revision ?? 'current'}/index.html`, revision });
+    }
+    return Response.json({});
+  });
+  const frame = () => pane.container.querySelector<HTMLIFrameElement>('iframe[title="Runner"]');
+  const refresh = () => pane.container.querySelector<HTMLButtonElement>('button[aria-label="New version ready · Refresh"]');
+  return { ...pane, game, artifact, render, signedRevisions, frame, refresh };
+}
+
+describe('owned cloud game deliveries in the open preview', () => {
+  it('loads a new committed revision automatically and waits for Refresh once the player interacts', async () => {
+    const pane = ownedGamePane('ready', 'shelf-a');
+    const card = vi.spyOn(gameApi, 'cloudCard').mockResolvedValue({ ...pane.game, updatedAt: 'new title timestamp' });
+    try {
+      await pane.render();
+      const first = pane.frame();
+      expect(first?.src).toContain('/signed/shelf-a/index.html');
+      await act(() => vi.advanceTimersByTimeAsync(5000));
+      expect(card).toHaveBeenCalledTimes(2);
+      expect(pane.frame()).toBe(first);
+      expect(pane.signedRevisions).toEqual(['shelf-a']);
+
+      card.mockResolvedValue({ ...pane.game, deliveredShelfRevision: 'shelf-b' });
+      await act(() => vi.advanceTimersByTimeAsync(5000));
+      const second = pane.frame();
+      expect(second).not.toBe(first);
+      expect(second?.src).toContain('/signed/shelf-b/index.html');
+      expect(pane.refresh()).toBeNull();
+
+      await act(async () => second!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+      card.mockResolvedValue({ ...pane.game, deliveredShelfRevision: 'shelf-c' });
+      await act(async () => window.dispatchEvent(new Event('focus')));
+      expect(pane.frame()).toBe(second);
+      expect(pane.frame()?.src).toContain('/signed/shelf-b/index.html');
+      expect(pane.signedRevisions).toEqual(['shelf-a', 'shelf-b']);
+      expect(pane.refresh()).toBeTruthy();
+      await act(async () => pane.refresh()!.click());
+      expect(pane.frame()?.src).toContain('/signed/shelf-c/index.html');
+      expect(pane.refresh()).toBeNull();
+    } finally {
+      await act(async () => pane.root.unmount());
+    }
+  });
+
+  it('recognizes the first delivery after a legacy draft opens and waits until it is ready', async () => {
+    const pane = ownedGamePane('draft');
+    const card = vi.spyOn(gameApi, 'cloudCard').mockResolvedValue({ ...pane.game, deliveredShelfRevision: 'first-save' });
+    try {
+      await pane.render();
+      expect(pane.frame()).toBeNull();
+      card.mockResolvedValue({ ...pane.game, deliveredShelfRevision: 'first-save', status: 'ready' });
+      await act(async () => window.dispatchEvent(new Event('focus')));
+      expect(pane.frame()?.src).toContain('/signed/first-save/index.html');
+      expect(pane.signedRevisions).toEqual(['first-save']);
+    } finally {
+      await act(async () => pane.root.unmount());
+    }
+  });
+
+  it('pauses in Code and keeps an explicitly selected historical revision pinned', async () => {
+    const pane = ownedGamePane('ready', 'opened');
+    const card = vi.spyOn(gameApi, 'cloudCard').mockResolvedValue(pane.game);
+    try {
+      await pane.render();
+      await act(async () => pane.container.querySelector<HTMLButtonElement>('button[data-tab-id="code"]')!.click());
+      const codeReads = card.mock.calls.length;
+      await act(async () => window.dispatchEvent(new Event('focus')));
+      await act(() => vi.advanceTimersByTimeAsync(10000));
+      expect(card).toHaveBeenCalledTimes(codeReads);
+
+      const historic = { ...pane.artifact, url: `${pane.game.playUrl}?revision=historical` };
+      await pane.render({ artifacts: [historic] });
+      await act(async () => pane.container.querySelector<HTMLButtonElement>('button[data-tab-id="preview"]')!.click());
+      const historicalReads = card.mock.calls.length;
+      const frame = pane.frame();
+      expect(frame?.src).toContain('/signed/historical/index.html');
+      card.mockResolvedValue({ ...pane.game, deliveredShelfRevision: 'latest' });
+      await act(() => vi.advanceTimersByTimeAsync(10000));
+      expect(card).toHaveBeenCalledTimes(historicalReads);
+      expect(pane.frame()).toBe(frame);
+      expect(pane.refresh()).toBeNull();
+    } finally {
+      await act(async () => pane.root.unmount());
+    }
+  });
+
+  it('checks once on visibility restore and ignores pending reads when the preview becomes hidden or inactive', async () => {
+    const pane = ownedGamePane('ready', 'shelf-a');
+    let resolveCard!: (game: GameCard) => void;
+    const card = vi.spyOn(gameApi, 'cloudCard').mockImplementation(() => new Promise(resolve => { resolveCard = resolve; }));
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      await pane.render();
+      const first = pane.frame();
+      await act(async () => window.dispatchEvent(new Event('focus')));
+      await act(() => vi.advanceTimersByTimeAsync(10000));
+      expect(card).toHaveBeenCalledTimes(1);
+
+      hidden.mockReturnValue(true);
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      expect(card.mock.calls[0]?.[1]?.aborted).toBe(true);
+      await act(async () => resolveCard({ ...pane.game, deliveredShelfRevision: 'stale' }));
+      await act(() => vi.advanceTimersByTimeAsync(10000));
+      expect(card).toHaveBeenCalledTimes(1);
+      expect(pane.frame()).toBe(first);
+
+      hidden.mockReturnValue(false);
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      expect(card).toHaveBeenCalledTimes(2);
+      await pane.render({ active: false });
+      expect(card.mock.calls[1]?.[1]?.aborted).toBe(true);
+      await act(async () => resolveCard({ ...pane.game, deliveredShelfRevision: 'inactive' }));
+      await act(async () => window.dispatchEvent(new Event('focus')));
+      expect(card).toHaveBeenCalledTimes(2);
+      expect(pane.signedRevisions).toEqual(['shelf-a']);
+    } finally {
+      await act(async () => pane.root.unmount());
+    }
+  });
+});
 
 it('opens cloud sharing from the Motion project viewer', async () => {
   const artifact: SuperAgentArtifact = {
