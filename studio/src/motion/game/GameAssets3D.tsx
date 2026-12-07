@@ -43,7 +43,7 @@ export async function loadGameAssets(): Promise<GameAsset[]> {
 }
 
 /**
- * The Game Studio's 3D assets tab: the built-in 3D props with category chips and a grid of previews.
+ * The Game Studio's Free assets tab: the built-in 3D props with category chips and a grid of previews.
  * Choosing a prop hands back a brief that names it; the studio puts it in the composer without sending.
  */
 export function GameAssets3D({ onUse, load = loadGameAssets }: { onUse: (prompt: string, asset: GameAsset) => void; load?: () => Promise<GameAsset[]> }) {
@@ -67,14 +67,14 @@ export function GameAssets3D({ onUse, load = loadGameAssets }: { onUse: (prompt:
 
   if (failed) {
     return <div className="om-game-assets-empty" role="alert">
-      <span>{t('3D assets could not be loaded.')}</span>
+      <span>{t('Free assets could not be loaded.')}</span>
       <Button type="button" variant="secondary" className="om-button" onClick={() => setAttempt(n => n + 1)}>{t('Retry')}</Button>
     </div>;
   }
   return (
-    <section className="om-game-assets" aria-label={t('3D assets')}>
+    <section className="om-game-assets" aria-label={t('Free assets')}>
       <div className="om-game-assets-bar">
-        <div className="om-game-assets-chips" role="group" aria-label={t('3D asset categories')}>
+        <div className="om-game-assets-chips" role="group" aria-label={t('Free asset categories')}>
           {['all', ...categories].map(id => (
             <Button key={id} variant="plain" type="button" className="om-game-assets-chip" aria-pressed={category === id} onClick={() => {
               send('ui_click', { ...track, element: 'category_select', resource_id: 'opengame-kits', ...slugField('filter_value', id) });
@@ -84,7 +84,7 @@ export function GameAssets3D({ onUse, load = loadGameAssets }: { onUse: (prompt:
         </div>
         {assets && <span className="om-muted" role="status">{t('{count} 3D props', { count: matches.length })}</span>}
       </div>
-      {assets && !assets.length ? <p className="om-muted">{t('No 3D assets yet.')}</p> : (
+      {assets && !assets.length ? <p className="om-muted">{t('No free assets yet.')}</p> : (
         <ul className="om-game-assets-grid">
           {!assets && Array.from({ length: 10 }, (_, index) => <li key={index}><Skeleton /></li>)}
           {matches.map((asset, index) => (

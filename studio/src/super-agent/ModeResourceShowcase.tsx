@@ -2031,7 +2031,7 @@ export function ModeResourceShowcase({
             </Tab>
             <Tab value="assets" className="om-sa-game-showcase-tab">
               <RemixIcon name="box-3-line" size={15} />
-              {t('3D assets')}
+              {t('Free assets')}
             </Tab>
           </TabsList>
           {onSurpriseMe && (

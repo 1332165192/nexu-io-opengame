@@ -424,8 +424,6 @@
     "Sale promo (motion scene)": "大促宣传",
     "Kinetic type (motion scene)": "动态文字",
     "Vertical short (motion scene)": "竖屏短片",
-    "3D assets": "3D 资产",
-    "3D asset categories": "3D 资产分类",
     "{count} 3D props": "{count} 个 3D 道具",
     "Make a 3D game with the built-in prop “{title}” ({id}).": "用内置 3D 道具「{title}」（{id}）做一个 3D 游戏。",
     "Characters (3D asset category)": "角色",
@@ -437,8 +435,10 @@
     "Pickups (3D asset category)": "拾取物",
     "Mechanisms (3D asset category)": "机关",
     "Towers (3D asset category)": "塔",
-    "3D assets could not be loaded.": "3D 资产加载失败。",
-    "No 3D assets yet.": "还没有 3D 资产。"
+    "Free assets": "免费资产",
+    "Free assets could not be loaded.": "免费资产加载失败。",
+    "No free assets yet.": "还没有免费资产。",
+    "Free asset categories": "免费资产分类"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -865,8 +865,6 @@
     "Strategy (game genre)": "ストラテジー・タワーディフェンス",
     "Horror (game genre)": "ホラー",
     "Platformer (game genre)": "プラットフォーマー",
-    "3D assets": "3Dアセット",
-    "3D asset categories": "3Dアセットのカテゴリ",
     "{count} 3D props": "3Dプロップ {count} 個",
     "Make a 3D game with the built-in prop “{title}” ({id}).": "内蔵の3Dプロップ「{title}」（{id}）を使って3Dゲームを作って。",
     "Characters (3D asset category)": "キャラクター",
@@ -878,8 +876,10 @@
     "Pickups (3D asset category)": "アイテム",
     "Mechanisms (3D asset category)": "ギミック",
     "Towers (3D asset category)": "タワー",
-    "3D assets could not be loaded.": "3Dアセットを読み込めませんでした。",
-    "No 3D assets yet.": "3Dアセットはまだありません。"
+    "Free assets": "無料アセット",
+    "Free assets could not be loaded.": "無料アセットを読み込めませんでした。",
+    "No free assets yet.": "無料アセットはまだありません。",
+    "Free asset categories": "無料アセットのカテゴリ"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1306,8 +1306,6 @@
     "Strategy (game genre)": "전략·타워 디펜스",
     "Horror (game genre)": "호러",
     "Platformer (game genre)": "플랫포머",
-    "3D assets": "3D 에셋",
-    "3D asset categories": "3D 에셋 카테고리",
     "{count} 3D props": "3D 소품 {count}개",
     "Make a 3D game with the built-in prop “{title}” ({id}).": "내장 3D 소품 “{title}”({id})로 3D 게임을 만들어 줘.",
     "Characters (3D asset category)": "캐릭터",
@@ -1319,8 +1317,10 @@
     "Pickups (3D asset category)": "획득 아이템",
     "Mechanisms (3D asset category)": "장치",
     "Towers (3D asset category)": "타워",
-    "3D assets could not be loaded.": "3D 에셋을 불러오지 못했습니다.",
-    "No 3D assets yet.": "아직 3D 에셋이 없습니다."
+    "Free assets": "무료 에셋",
+    "Free assets could not be loaded.": "무료 에셋을 불러오지 못했습니다.",
+    "No free assets yet.": "아직 무료 에셋이 없습니다.",
+    "Free asset categories": "무료 에셋 카테고리"
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -1747,8 +1747,6 @@
     "Strategy (game genre)": "Strategie & Tower Defense",
     "Horror (game genre)": "Horror",
     "Platformer (game genre)": "Plattformer",
-    "3D assets": "3D-Assets",
-    "3D asset categories": "3D-Asset-Kategorien",
     "{count} 3D props": "{count} 3D-Requisiten",
     "Make a 3D game with the built-in prop “{title}” ({id}).": "Erstelle ein 3D-Spiel mit der integrierten Requisite „{title}“ ({id}).",
     "Characters (3D asset category)": "Figuren",
@@ -1760,8 +1758,10 @@
     "Pickups (3D asset category)": "Sammelobjekte",
     "Mechanisms (3D asset category)": "Mechanismen",
     "Towers (3D asset category)": "Türme",
-    "3D assets could not be loaded.": "3D-Assets konnten nicht geladen werden.",
-    "No 3D assets yet.": "Noch keine 3D-Assets."
+    "Free assets": "Kostenlose Assets",
+    "Free assets could not be loaded.": "Kostenlose Assets konnten nicht geladen werden.",
+    "No free assets yet.": "Noch keine kostenlosen Assets.",
+    "Free asset categories": "Kategorien kostenloser Assets"
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -2188,8 +2188,6 @@
     "Strategy (game genre)": "Stratégie et tower defense",
     "Horror (game genre)": "Horreur",
     "Platformer (game genre)": "Plateforme",
-    "3D assets": "Ressources 3D",
-    "3D asset categories": "Catégories de ressources 3D",
     "{count} 3D props": "{count} accessoires 3D",
     "Make a 3D game with the built-in prop “{title}” ({id}).": "Crée un jeu 3D avec l’accessoire intégré « {title} » ({id}).",
     "Characters (3D asset category)": "Personnages",
@@ -2201,8 +2199,10 @@
     "Pickups (3D asset category)": "Objets à ramasser",
     "Mechanisms (3D asset category)": "Mécanismes",
     "Towers (3D asset category)": "Tours",
-    "3D assets could not be loaded.": "Impossible de charger les ressources 3D.",
-    "No 3D assets yet.": "Aucune ressource 3D pour le moment."
+    "Free assets": "Ressources gratuites",
+    "Free assets could not be loaded.": "Impossible de charger les ressources gratuites.",
+    "No free assets yet.": "Aucune ressource gratuite pour le moment.",
+    "Free asset categories": "Catégories de ressources gratuites"
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -2629,8 +2629,6 @@
     "Strategy (game genre)": "Стратегии и Tower Defense",
     "Horror (game genre)": "Хоррор",
     "Platformer (game genre)": "Платформер",
-    "3D assets": "3D-ассеты",
-    "3D asset categories": "Категории 3D-ассетов",
     "{count} 3D props": "3D-объектов: {count}",
     "Make a 3D game with the built-in prop “{title}” ({id}).": "Сделай 3D-игру со встроенным объектом «{title}» ({id}).",
     "Characters (3D asset category)": "Персонажи",
@@ -2642,8 +2640,10 @@
     "Pickups (3D asset category)": "Подбираемые предметы",
     "Mechanisms (3D asset category)": "Механизмы",
     "Towers (3D asset category)": "Башни",
-    "3D assets could not be loaded.": "Не удалось загрузить 3D-ассеты.",
-    "No 3D assets yet.": "3D-ассетов пока нет."
+    "Free assets": "Бесплатные ассеты",
+    "Free assets could not be loaded.": "Не удалось загрузить бесплатные ассеты.",
+    "No free assets yet.": "Бесплатных ассетов пока нет.",
+    "Free asset categories": "Категории бесплатных ассетов"
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -3070,8 +3070,6 @@
     "Strategy (game genre)": "Estrategia y defensa de torres",
     "Horror (game genre)": "Terror",
     "Platformer (game genre)": "Plataformas",
-    "3D assets": "Recursos 3D",
-    "3D asset categories": "Categorías de recursos 3D",
     "{count} 3D props": "{count} objetos 3D",
     "Make a 3D game with the built-in prop “{title}” ({id}).": "Crea un juego 3D con el objeto integrado «{title}» ({id}).",
     "Characters (3D asset category)": "Personajes",
@@ -3083,8 +3081,10 @@
     "Pickups (3D asset category)": "Objetos recogibles",
     "Mechanisms (3D asset category)": "Mecanismos",
     "Towers (3D asset category)": "Torres",
-    "3D assets could not be loaded.": "No se pudieron cargar los recursos 3D.",
-    "No 3D assets yet.": "Aún no hay recursos 3D."
+    "Free assets": "Recursos gratuitos",
+    "Free assets could not be loaded.": "No se pudieron cargar los recursos gratuitos.",
+    "No free assets yet.": "Aún no hay recursos gratuitos.",
+    "Free asset categories": "Categorías de recursos gratuitos"
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -3511,8 +3511,6 @@
     "Strategy (game genre)": "Estratégia e tower defense",
     "Horror (game genre)": "Terror",
     "Platformer (game genre)": "Plataforma",
-    "3D assets": "Recursos 3D",
-    "3D asset categories": "Categorias de recursos 3D",
     "{count} 3D props": "{count} objetos 3D",
     "Make a 3D game with the built-in prop “{title}” ({id}).": "Crie um jogo 3D com o objeto integrado “{title}” ({id}).",
     "Characters (3D asset category)": "Personagens",
@@ -3524,8 +3522,10 @@
     "Pickups (3D asset category)": "Itens coletáveis",
     "Mechanisms (3D asset category)": "Mecanismos",
     "Towers (3D asset category)": "Torres",
-    "3D assets could not be loaded.": "Não foi possível carregar os recursos 3D.",
-    "No 3D assets yet.": "Ainda não há recursos 3D."
+    "Free assets": "Recursos gratuitos",
+    "Free assets could not be loaded.": "Não foi possível carregar os recursos gratuitos.",
+    "No free assets yet.": "Ainda não há recursos gratuitos.",
+    "Free asset categories": "Categorias de recursos gratuitos"
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -3952,8 +3952,6 @@
     "Strategy (game genre)": "Strategia e tower defense",
     "Horror (game genre)": "Horror",
     "Platformer (game genre)": "Platform",
-    "3D assets": "Risorse 3D",
-    "3D asset categories": "Categorie di risorse 3D",
     "{count} 3D props": "{count} oggetti 3D",
     "Make a 3D game with the built-in prop “{title}” ({id}).": "Crea un gioco 3D con l’oggetto integrato «{title}» ({id}).",
     "Characters (3D asset category)": "Personaggi",
@@ -3965,8 +3963,10 @@
     "Pickups (3D asset category)": "Oggetti raccoglibili",
     "Mechanisms (3D asset category)": "Meccanismi",
     "Towers (3D asset category)": "Torri",
-    "3D assets could not be loaded.": "Impossibile caricare le risorse 3D.",
-    "No 3D assets yet.": "Nessuna risorsa 3D per ora."
+    "Free assets": "Risorse gratuite",
+    "Free assets could not be loaded.": "Impossibile caricare le risorse gratuite.",
+    "No free assets yet.": "Nessuna risorsa gratuita per ora.",
+    "Free asset categories": "Categorie di risorse gratuite"
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -4393,8 +4393,6 @@
     "Strategy (game genre)": "Strateji ve kule savunması",
     "Horror (game genre)": "Korku",
     "Platformer (game genre)": "Platform",
-    "3D assets": "3D varlıklar",
-    "3D asset categories": "3D varlık kategorileri",
     "{count} 3D props": "{count} 3D nesne",
     "Make a 3D game with the built-in prop “{title}” ({id}).": "Yerleşik “{title}” ({id}) nesnesiyle bir 3D oyun yap.",
     "Characters (3D asset category)": "Karakterler",
@@ -4406,7 +4404,9 @@
     "Pickups (3D asset category)": "Toplanabilirler",
     "Mechanisms (3D asset category)": "Mekanizmalar",
     "Towers (3D asset category)": "Kuleler",
-    "3D assets could not be loaded.": "3D varlıklar yüklenemedi.",
-    "No 3D assets yet.": "Henüz 3D varlık yok."
+    "Free assets": "Ücretsiz varlıklar",
+    "Free assets could not be loaded.": "Ücretsiz varlıklar yüklenemedi.",
+    "No free assets yet.": "Henüz ücretsiz varlık yok.",
+    "Free asset categories": "Ücretsiz varlık kategorileri"
   }
 }
