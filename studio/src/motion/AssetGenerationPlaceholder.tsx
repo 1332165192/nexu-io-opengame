@@ -17,7 +17,7 @@ function formatJobError(error: string | undefined, t: (key: string) => string): 
   return t(error);
 }
 
-function useElapsedLabel(startedAt: number, active: boolean): string {
+function useElapsedMs(startedAt: number, active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
@@ -27,7 +27,7 @@ function useElapsedLabel(startedAt: number, active: boolean): string {
     }, 1000);
     return () => window.clearInterval(id);
   }, [active, startedAt]);
-  return formatElapsed(Math.max(0, now - startedAt));
+  return Math.max(0, now - startedAt);
 }
 
 /**
@@ -72,7 +72,8 @@ export function AssetGenerationPlaceholder({
   const [backdropFailed, setBackdropFailed] = useState(false);
   const resuming = useRef(false);
 
-  const elapsed = useElapsedLabel(job.startedAt ?? job.createdAt, active && working);
+  const elapsedMs = useElapsedMs(job.startedAt ?? job.createdAt, active && working);
+  const elapsed = formatElapsed(elapsedMs);
 
   const reference = job.library?.references?.[0];
   const result = job.libraryAssets?.[0];
@@ -123,8 +124,16 @@ export function AssetGenerationPlaceholder({
     try { await onResume(job); } finally { resuming.current = false; setRetrying(false); }
   };
 
-  // 3-segment 2px progress bar: 0 = queued, 1 = generating, 2 = saving
-  const activeSegment = done ? 3 : saving ? 2 : job.state === 'running' ? 1 : 0;
+  // Single continuous bottom progress bar (0–100%).
+  const progressPercent = done
+    ? 100
+    : accountImage && job.download && job.download.totalBytes > 0
+      ? Math.round(78 + Math.min(1, job.download.receivedBytes / job.download.totalBytes) * 20)
+      : saving
+        ? 86
+        : job.state === 'running'
+          ? Math.round(24 + 56 * (1 - Math.exp(-elapsedMs / 35_000)))
+          : 14;
 
   const stage = (
     <div
@@ -232,15 +241,12 @@ export function AssetGenerationPlaceholder({
         )}
 
         {(working || done) && (
-          <div className="om-placeholder-progress" role="progressbar" aria-valuemin={0} aria-valuemax={3} aria-valuenow={activeSegment} aria-label={t('Generation progress')}>
-            {[0, 1, 2].map(segment => (
-              <span
-                key={segment}
-                className="om-placeholder-segment"
-                data-complete={segment < activeSegment || undefined}
-                data-current={working && segment === activeSegment || undefined}
-              />
-            ))}
+          <div className="om-placeholder-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPercent} aria-label={t('Generation progress')}>
+            <span
+              className="om-placeholder-progress-bar"
+              style={{ transform: `scaleX(${progressPercent / 100})` }}
+              data-active={working || undefined}
+            />
           </div>
         )}
       </div>

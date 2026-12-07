@@ -128,7 +128,12 @@ export function formatJobTime(timestamp?: number): string | undefined {
   if (!timestamp || !Number.isFinite(timestamp)) return undefined;
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return undefined;
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const md = `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const hm = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return date.getFullYear() === new Date().getFullYear()
+    ? `${md} ${hm}`
+    : `${date.getFullYear()}-${md} ${hm}`;
 }
 
 export function formatJobParameterSpecs(parameters?: Record<string, unknown>): string[] {
