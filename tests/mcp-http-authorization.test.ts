@@ -3,8 +3,10 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import test from 'node:test';
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from '@modelcontextprotocol/server';
-import { McpHttpGateway, McpTokenStore } from '../gateway/mcp-http.ts';
+import { McpHttpGateway, McpTokenStore, mcpHttpFor } from '../gateway/mcp-http.ts';
+import { handler } from '../server.ts';
 import { designTools } from '../shared/design-tools.ts';
+import { gameTools } from '../shared/game-tools.ts';
 import { getKernelTool } from '../shared/opendesign-kernel-tools.ts';
 import { fixture } from './fixtures.ts';
 
@@ -80,10 +82,35 @@ test('MCP token scopes default to read in new and previously stored records', ()
   assert.equal((await reopened.verify(`Bearer ${omitted.token}`)).scope, 'read');
 }, false));
 
+test('MCP token management in auth-required mode accepts only the editor credential', () => fixture(async store => {
+  const previous = process.env.MOTION_MCP_REQUIRE_AUTH;
+  process.env.MOTION_MCP_REQUIRE_AUTH = '1';
+  const editorToken = 'local-editor-fixture';
+  const gateway = mcpHttpFor(store);
+  const server = createServer((req, res) => { void handler(req, res, store, { editorToken }); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    const { token } = await gateway.tokenStore.create('Client admin', 'admin', origin + '/mcp');
+    const url = origin + '/motion-api/mcp/tokens';
+    assert.equal((await fetch(url)).status, 403);
+    assert.equal((await fetch(url, { headers: { Authorization: `Bearer ${token}` } })).status, 403);
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${editorToken}` } });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).tokens[0].scope, 'admin');
+  } finally {
+    if (previous === undefined) delete process.env.MOTION_MCP_REQUIRE_AUTH;
+    else process.env.MOTION_MCP_REQUIRE_AUTH = previous;
+    await gateway.close();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+}, false));
+
 for (const { kernel, modern } of [
   { kernel: 'v2', modern: false },
   { kernel: 'v2', modern: true },
   { kernel: 'legacy', modern: false },
+  { kernel: 'legacy', modern: true },
 ]) {
   test(`MCP ${kernel} ${modern ? 'stateless' : 'legacy HTTP'} filters discovery and enforces scope before dispatch`, () => fixture(async store => {
     const gateway = new McpHttpGateway(store);
@@ -151,6 +178,28 @@ for (const { kernel, modern } of [
         const reply = await rpc(token, 'tools/call', removal);
         if (scope === 'admin') assert.equal(reply.result?.structuredContent?.dispatched, removal.name);
         else assert.equal(reply.error?.code, -32003);
+
+        const restore = {
+          name: isV2 ? 'opendesign_project_write' : 'openmotion_design_edit',
+          arguments: { action: 'restore_version', ...(isV2 ? { studio: 'design' } : {}), projectId, versionId: projectId },
+        };
+        const restored = await rpc(token, 'tools/call', restore);
+        if (scope === 'admin') assert.equal(restored.result?.structuredContent?.dispatched, restore.name);
+        else assert.equal(restored.error?.code, -32003);
+
+        if (!isV2) {
+          const name = 'openmotion_assets_use';
+          const batch = await rpc(token, 'tools/call', {
+            name, arguments: { action: 'batch', batch: { command: 'start', batchId: projectId } },
+          });
+          if (scope === 'admin') assert.equal(batch.result?.structuredContent?.dispatched, name);
+          else assert.equal(batch.error?.code, -32003);
+          const published = await rpc(token, 'tools/call', {
+            name, arguments: { action: 'web_publish', webPublish: { command: 'list' } },
+          });
+          if (scope === 'read') assert.equal(published.error?.code, -32003);
+          else assert.equal(published.result?.structuredContent?.dispatched, name);
+        }
       }
     } finally {
       await gateway.close();
@@ -161,21 +210,24 @@ for (const { kernel, modern } of [
 
 test('MCP static annotations snapshot covers destructive operations and cloud publishing', () => {
   function annotations(name: string) {
-    return (getKernelTool(name) ?? designTools.find(tool => tool.name === name))?.annotations;
+    return (getKernelTool(name) ?? designTools.find(tool => tool.name === name) ?? gameTools.find(tool => tool.name === name))?.annotations;
   }
   const cases = [
     'opendesign_publish', 'openmotion_design_comments', 'openmotion_design_project',
     'opendesign_file_write', 'openmotion_design_edit', 'opendesign_asset_write', 'opendesign_studio_action',
+    'openmotion_game_write_files',
   ];
   const local = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
   const external = { ...local, openWorldHint: true };
+  const nonIdempotent = { ...local, idempotentHint: false };
   assert.deepEqual(Object.fromEntries(cases.map(name => [name, annotations(name)])), {
     opendesign_publish: external,
-    openmotion_design_comments: local,
-    openmotion_design_project: external,
+    openmotion_design_comments: nonIdempotent,
+    openmotion_design_project: { ...nonIdempotent, openWorldHint: true },
     opendesign_file_write: local,
     openmotion_design_edit: local,
     opendesign_asset_write: external,
-    opendesign_studio_action: local,
+    opendesign_studio_action: nonIdempotent,
+    openmotion_game_write_files: nonIdempotent,
   });
 });

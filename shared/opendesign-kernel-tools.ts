@@ -388,7 +388,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
       },
       ['studio', 'action'],
     ),
-    annotations: destructiveLocal,
+    annotations: { ...destructiveLocal, idempotentHint: false },
   },
 
   // 11. Billed multimodal capability execution (REDLINE <= 1200 chars: anti-double-billing & idempotency)

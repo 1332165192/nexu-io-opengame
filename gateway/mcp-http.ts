@@ -112,13 +112,17 @@ function requiresAdmin(tool: McpScopedTool, rawArgs?: unknown): boolean {
       return true;
     case 'openmotion_design_project':
       return args.action === 'delete' || args.action === 'deploy' || args.action === 'unpublish';
+    case 'opendesign_project_write':
+      return args.studio === 'design' && args.action === 'restore_version';
     case 'openmotion_design_comments':
       return args.action === 'delete';
+    case 'openmotion_manage_project':
+      return args.action === 'delete' || (args.action === 'comments' && args.operation === 'delete');
     case 'opendesign_studio_action':
       return args.studio === 'design' && args.action === 'comments'
         && (params.subAction === 'delete' || params.action === 'delete');
     case 'openmotion_design_edit':
-      return hasEntries(args.deletes);
+      return args.action === 'restore_version' || hasEntries(args.deletes);
     case 'openmotion_game_write_files':
       return hasEntries(args.deletePaths) || args.replaceAll === true;
     case 'opendesign_file_write':
@@ -127,10 +131,12 @@ function requiresAdmin(tool: McpScopedTool, rawArgs?: unknown): boolean {
       return args.action === 'brand_kit_write' && (args.operation === 'remove' || params.operation === 'remove');
     case 'openmotion_assets':
     case 'openmotion_assets_use':
-    case 'openmotion_asset_manage':
-      return args.action === 'web_publish'
-        || args.action === 'trigger'
+    case 'openmotion_asset_manage': {
+      const webPublish = args.webPublish as { command?: unknown } | undefined;
+      return (args.action === 'web_publish' && webPublish?.command !== 'status' && webPublish?.command !== 'list')
+        || args.action === 'trigger' || args.action === 'batch'
         || (args.action === 'brand_kit' && (args.brandKit as { operation?: unknown } | undefined)?.operation === 'remove');
+    }
     default:
       return false;
   }

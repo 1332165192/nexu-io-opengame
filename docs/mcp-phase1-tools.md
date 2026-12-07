@@ -23,7 +23,7 @@ Direct loopback connections to the default local gateway can use ordinary worksp
 
 - **Read** lists standalone read-only tools. Previously supported read-only actions of tools with mixed actions still work when called explicitly. An omitted or unrecognized token scope is treated as Read.
 - **Write** adds ordinary workspace operations. It excludes release and automation tools from discovery, and privileged operations on mixed tools are rejected on invocation.
-- **Admin** also permits publishing changes, permanent Design project or comment deletion, explicit Design or Game source removal or replacement, Brand Kit removal and automation triggers. An existing Write token used for one of these actions needs to be replaced by an Admin token.
+- **Admin** also permits publishing changes, permanent Design or Motion project or comment deletion, Design source restoration, explicit Design or Game source removal or replacement, Brand Kit removal and automation batches or triggers. An existing Write token used for one of these actions needs to be replaced by an Admin token.
 
 These scopes apply to the local gateway over HTTP in both supported protocol flows. Local stdio keeps the same tool names and operations.
 
