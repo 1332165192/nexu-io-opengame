@@ -435,9 +435,8 @@
     "Up to 1080p video, 4–30s": "最高 1080p 视频，4–30 秒",
     "Native 1080p video with references": "原生 1080p 视频，支持参考图",
     "Fast, budget-friendly 720p video": "快速、低价的 720p 视频",
-    "Create a 3D model with Tripo 3.0: ": "用 Tripo 3.0 生成 3D 模型：",
-    "3D models (.glb) from text or an image, rigging optional": "文字或图片生成 3D 模型（.glb），可加骨骼",
-    "Design scenarios": "设计场景"
+    "Design scenarios": "设计场景",
+    "High-detail 1K/2K images and edits, up to 5 references": "高细节 1K/2K 出图与改图，最多 5 张参考图"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -875,9 +874,8 @@
     "Up to 1080p video, 4–30s": "最大 1080p の動画、4〜30 秒",
     "Native 1080p video with references": "ネイティブ 1080p 動画、参照画像に対応",
     "Fast, budget-friendly 720p video": "高速・低価格の 720p 動画",
-    "Create a 3D model with Tripo 3.0: ": "Tripo 3.0 で 3D モデルを作成：",
-    "3D models (.glb) from text or an image, rigging optional": "テキストや画像から 3D モデル（.glb）、リギングも可能",
-    "Design scenarios": "デザインシーン"
+    "Design scenarios": "デザインシーン",
+    "High-detail 1K/2K images and edits, up to 5 references": "高精細な 1K/2K 画像生成と編集、参照画像は最大 5 枚"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1315,9 +1313,8 @@
     "Up to 1080p video, 4–30s": "최대 1080p 영상, 4–30초",
     "Native 1080p video with references": "네이티브 1080p 영상, 참조 이미지 지원",
     "Fast, budget-friendly 720p video": "빠르고 저렴한 720p 영상",
-    "Create a 3D model with Tripo 3.0: ": "Tripo 3.0으로 3D 모델 만들기: ",
-    "3D models (.glb) from text or an image, rigging optional": "텍스트나 이미지로 3D 모델(.glb) 생성, 리깅 선택 가능",
-    "Design scenarios": "디자인 시나리오"
+    "Design scenarios": "디자인 시나리오",
+    "High-detail 1K/2K images and edits, up to 5 references": "고디테일 1K/2K 이미지 생성·편집, 참조 이미지 최대 5장"
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -1755,9 +1752,8 @@
     "Up to 1080p video, 4–30s": "Video bis 1080p, 4–30 s",
     "Native 1080p video with references": "Natives 1080p-Video mit Referenzen",
     "Fast, budget-friendly 720p video": "Schnelles, günstiges 720p-Video",
-    "Create a 3D model with Tripo 3.0: ": "Erstelle mit Tripo 3.0 ein 3D-Modell: ",
-    "3D models (.glb) from text or an image, rigging optional": "3D-Modelle (.glb) aus Text oder Bild, Rigging optional",
-    "Design scenarios": "Design-Szenarien"
+    "Design scenarios": "Design-Szenarien",
+    "High-detail 1K/2K images and edits, up to 5 references": "Detailreiche 1K/2K-Bilder und -Bearbeitung, bis zu 5 Referenzen"
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -2195,9 +2191,8 @@
     "Up to 1080p video, 4–30s": "Vidéo jusqu’à 1080p, 4 à 30 s",
     "Native 1080p video with references": "Vidéo 1080p native avec références",
     "Fast, budget-friendly 720p video": "Vidéo 720p rapide et économique",
-    "Create a 3D model with Tripo 3.0: ": "Créer un modèle 3D avec Tripo 3.0 : ",
-    "3D models (.glb) from text or an image, rigging optional": "Modèles 3D (.glb) à partir d’un texte ou d’une image, rigging en option",
-    "Design scenarios": "Scénarios de design"
+    "Design scenarios": "Scénarios de design",
+    "High-detail 1K/2K images and edits, up to 5 references": "Images et retouches 1K/2K très détaillées, jusqu’à 5 références"
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -2635,9 +2630,8 @@
     "Up to 1080p video, 4–30s": "Видео до 1080p, 4–30 с",
     "Native 1080p video with references": "Нативное видео 1080p с референсами",
     "Fast, budget-friendly 720p video": "Быстрое и недорогое видео 720p",
-    "Create a 3D model with Tripo 3.0: ": "Создай 3D-модель с Tripo 3.0: ",
-    "3D models (.glb) from text or an image, rigging optional": "3D-модели (.glb) из текста или изображения, риггинг по желанию",
-    "Design scenarios": "Сценарии дизайна"
+    "Design scenarios": "Сценарии дизайна",
+    "High-detail 1K/2K images and edits, up to 5 references": "Детальные изображения и правки 1K/2K, до 5 референсов"
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -3075,9 +3069,8 @@
     "Up to 1080p video, 4–30s": "Vídeo de hasta 1080p, 4–30 s",
     "Native 1080p video with references": "Vídeo 1080p nativo con referencias",
     "Fast, budget-friendly 720p video": "Vídeo 720p rápido y económico",
-    "Create a 3D model with Tripo 3.0: ": "Crea un modelo 3D con Tripo 3.0: ",
-    "3D models (.glb) from text or an image, rigging optional": "Modelos 3D (.glb) a partir de texto o imagen, rigging opcional",
-    "Design scenarios": "Escenarios de diseño"
+    "Design scenarios": "Escenarios de diseño",
+    "High-detail 1K/2K images and edits, up to 5 references": "Imágenes y ediciones 1K/2K muy detalladas, hasta 5 referencias"
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -3515,9 +3508,8 @@
     "Up to 1080p video, 4–30s": "Vídeo de até 1080p, 4–30 s",
     "Native 1080p video with references": "Vídeo 1080p nativo com referências",
     "Fast, budget-friendly 720p video": "Vídeo 720p rápido e barato",
-    "Create a 3D model with Tripo 3.0: ": "Crie um modelo 3D com o Tripo 3.0: ",
-    "3D models (.glb) from text or an image, rigging optional": "Modelos 3D (.glb) a partir de texto ou imagem, rigging opcional",
-    "Design scenarios": "Cenários de design"
+    "Design scenarios": "Cenários de design",
+    "High-detail 1K/2K images and edits, up to 5 references": "Imagens e edições 1K/2K com muitos detalhes, até 5 referências"
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -3955,9 +3947,8 @@
     "Up to 1080p video, 4–30s": "Video fino a 1080p, 4–30 s",
     "Native 1080p video with references": "Video 1080p nativo con riferimenti",
     "Fast, budget-friendly 720p video": "Video 720p veloce ed economico",
-    "Create a 3D model with Tripo 3.0: ": "Crea un modello 3D con Tripo 3.0: ",
-    "3D models (.glb) from text or an image, rigging optional": "Modelli 3D (.glb) da testo o immagine, rigging opzionale",
-    "Design scenarios": "Scenari di design"
+    "Design scenarios": "Scenari di design",
+    "High-detail 1K/2K images and edits, up to 5 references": "Immagini e modifiche 1K/2K ricche di dettagli, fino a 5 riferimenti"
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -4395,8 +4386,7 @@
     "Up to 1080p video, 4–30s": "1080p’ye kadar video, 4–30 sn",
     "Native 1080p video with references": "Referanslı yerel 1080p video",
     "Fast, budget-friendly 720p video": "Hızlı, bütçe dostu 720p video",
-    "Create a 3D model with Tripo 3.0: ": "Tripo 3.0 ile 3D model oluştur: ",
-    "3D models (.glb) from text or an image, rigging optional": "Metin veya görselden 3D model (.glb), isteğe bağlı rig",
-    "Design scenarios": "Tasarım senaryoları"
+    "Design scenarios": "Tasarım senaryoları",
+    "High-detail 1K/2K images and edits, up to 5 references": "Yüksek detaylı 1K/2K görsel üretimi ve düzenleme, en fazla 5 referans"
   }
 }

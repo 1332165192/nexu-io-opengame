@@ -363,10 +363,6 @@
       "source": "lobe",
       "path": "packages/static-svg/icons/trae-color.svg"
     },
-    "models/tripo-color.svg": {
-      "source": "lobeLatest",
-      "path": "packages/static-svg/icons/tripo-color.svg"
-    },
     "models/sandai.svg": {
       "source": "sandai",
       "path": "migrated/assets/svg/favicon.svg"
@@ -376,11 +372,6 @@
     "repository": "https://github.com/lobehub/lobe-icons",
     "package": "@lobehub/icons-static-svg",
     "version": "1.102.0",
-    "license": "lobe-icons-LICENSE.txt"
-  },
-  "lobeLatest": {
-    "repository": "https://github.com/lobehub/lobe-icons",
-    "revision": "5034719d101444e1e5931831bdc1a858c9111f8a",
     "license": "lobe-icons-LICENSE.txt"
   },
   "sandai": {
