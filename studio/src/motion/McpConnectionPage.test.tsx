@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import englishReadme from '../../../README.md?raw';
 import chineseReadme from '../../../README.zh-CN.md?raw';
 import { I18nProvider, languages, translate, type Locale } from '../i18n/I18n';
@@ -288,6 +288,58 @@ it('preserves cloud connection, manual download and project-file guidance on the
   } finally {
     setCachedCloudDisklessMode(null);
   }
+});
+
+describe('hosted OpenGame MCP onboarding', () => {
+  const origin = 'https://game.example.test';
+  const examples = [
+    ['Find image models', 'List the image models available in my workspace.'],
+    ['Create a game cover', 'Generate a cover image for a cozy farming game and save it to my workspace Assets.'],
+  ] as const;
+
+  beforeEach(() => {
+    vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
+    setCachedCloudDisklessMode(true);
+    const cloud = buildCloudIntegrationInfo({ product: 'opengame', publicOrigin: origin, version: '1.2.3', authMode: 'oidc', tools: [] });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/motion-api/account/integration'
+      ? Response.json(cloud) : new Response('', { status: 404 })));
+  });
+  afterEach(() => setCachedCloudDisklessMode(null));
+
+  it('guides the selected Agent through connection and creation with media-specific help', async () => {
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    await mount('en', 'project');
+    expect(document.body.textContent).toContain('Connect your Agent');
+    expect(document.body.textContent).toContain('Start creating in Codex');
+    const faq = [...document.querySelectorAll('h2, h3, [role="heading"]')]
+      .find(title => /frequently asked questions|\bFAQ\b/i.test(title.textContent ?? ''))?.closest('section, [role="region"]');
+    expect(faq?.textContent).toContain('What if my Agent cannot connect?');
+    for (const unrelated of ['Costs & local permissions', 'Prepare a platform version', 'Name project assets', 'openmotion_get_project']) {
+      expect(document.body.textContent).not.toContain(unrelated);
+    }
+
+    await act(async () => tab('Claude Code').click());
+    expect(document.body.textContent).toContain('Start creating in Claude Code');
+    expect(document.body.textContent).not.toContain('Start creating in Codex');
+    await act(async () => button('Manual setup').click());
+    await act(async () => button('Copy configuration').click());
+    expect(copy).toHaveBeenLastCalledWith(expect.stringContaining('claude mcp add'));
+    expect(copy).toHaveBeenLastCalledWith(expect.stringContaining(`${origin}/mcp`));
+  });
+
+  it.each(examples)('copies the exact prompt for %s and offers it when clipboard access fails', async (label, prompt) => {
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    await mount();
+    const trigger = [...document.querySelectorAll('button')].find(node =>
+      node.getAttribute('aria-label')?.includes(label) || node.textContent?.includes(label));
+    expect(trigger, label).toBeDefined();
+    copy.mockRejectedValueOnce(new Error('Clipboard unavailable'));
+    await act(async () => trigger!.click());
+    expect([...document.querySelectorAll('textarea')].map(field => field.value)).toContain(prompt);
+    await act(async () => trigger!.click());
+    expect(copy).toHaveBeenCalledTimes(2);
+    expect(copy).toHaveBeenLastCalledWith(prompt);
+  });
 });
 
 it('uses the HTTP endpoint reported by workspace discovery when a guest visits /mcp-setup', async () => {

@@ -100,6 +100,54 @@
 .om-mcp-unavailable-hero { margin: 0 auto; max-width: 640px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .om-mcp-unavailable pre { white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; width: 100%; }
 
+/* Hosted media setup keeps both steps in view, including inside Settings. */
+[data-media-guide] .om-mcp-client-subbar { padding-block-start: var(--motion-space-32); }
+[data-motion-studio] [data-media-guide] .om-mcp-client-ico [data-provider="cursor-agent"] { background: transparent; }
+[data-media-guide] .om-mcp-hero-top { max-width: 1040px; padding-block: var(--motion-space-32) var(--motion-space-40); }
+[data-media-guide] .om-mcp-hero-h1 { margin-block-end: 0; inset-block-start: auto; }
+:root[data-motion-ui] [data-media-guide] .om-mcp-hero-h1:focus { outline: none; }
+.om-mcp-content .om-mcp-media-lead { margin: var(--motion-space-12) 0 var(--motion-space-32); }
+.om-mcp-media-steps {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--motion-space-16);
+  margin: 0; padding: 0; list-style: none; text-align: start;
+}
+.om-mcp-media-steps > li {
+  min-width: 0; padding: var(--motion-space-24); border-radius: var(--motion-radius-xl);
+  background: var(--motion-panel);
+}
+.om-mcp-media-steps > li > h2 {
+  display: flex; align-items: baseline; gap: var(--motion-space-12);
+  margin-block-end: var(--motion-space-16); font-size: var(--motion-text-title);
+}
+.om-mcp-step-number { display: inline-grid; place-items: center; flex: none; width: var(--motion-space-24); height: var(--motion-space-24); border-radius: var(--motion-radius-full); background: var(--motion-inset); color: var(--motion-muted); font: var(--motion-weight-semibold) var(--motion-text-body)/1 var(--motion-font-mono); }
+.om-mcp-media-steps .om-mcp-hero-endpoint { justify-content: flex-start; margin: 0 0 var(--motion-space-16); }
+.om-mcp-media-endpoint-loading { width: 75%; height: var(--motion-space-24); margin-block-end: var(--motion-space-16); }
+.om-mcp-media-steps .om-mcp-hero-endpoint .om-badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.om-mcp-media-steps .om-mcp-hero-cta-row { justify-content: flex-start; gap: var(--motion-space-8); }
+.om-mcp-media-steps .om-mcp-hero-cta-row button { max-width: 100%; height: auto; min-height: var(--motion-control); padding: var(--motion-space-8) var(--motion-space-16); white-space: normal; font-size: var(--motion-text-body); }
+.om-mcp-media-steps .om-mcp-btn-secondary { border: 0; }
+.om-mcp-media-steps .om-mcp-manual-pop { padding: var(--motion-space-16) 0 0; border: 0; border-top: 1px solid var(--motion-border-subtle); border-radius: 0; background: transparent; }
+.om-mcp-media-starters { display: grid; gap: var(--motion-space-8); }
+.om-mcp-media-starter .om-mcp-stage-step-head { width: 100%; justify-content: space-between; }
+.om-mcp-media-starter .om-mcp-stage-step-head svg { flex: none; color: var(--motion-muted); }
+.om-mcp-page .om-mcp-media-starter .om-mcp-stage-step-desc { padding: 0; color: var(--motion-muted); font-size: var(--motion-text-md); }
+.om-mcp-media-starters + textarea { margin-top: var(--motion-space-12); }
+.om-mcp-media-faq { max-width: 1112px; padding-block: var(--motion-space-24) var(--motion-space-48); }
+.om-mcp-media-faq .om-mcp-faq-ans { margin: 0; }
+.om-mcp-media-tools { display: grid; gap: var(--motion-space-12); margin: 0; padding: 0 var(--motion-space-4) var(--motion-space-16); }
+.om-mcp-media-tools code { overflow-wrap: anywhere; font-size: var(--motion-text-sm); }
+.om-mcp-media-tools dd { margin: 0; color: var(--motion-muted); font-size: var(--motion-text-sm); }
+@container (max-width: 720px) {
+  .om-mcp-media-steps { grid-template-columns: minmax(0, 1fr); }
+  .om-mcp-media-steps > li { padding: var(--motion-space-16); }
+  [data-media-guide] .om-mcp-hero-top { padding-block: var(--motion-space-24); }
+  .om-mcp-page[data-media-guide] .om-mcp-hero-h1 { font-size: var(--motion-text-section); }
+  [data-media-guide] .om-mcp-media-lead { margin-block-end: var(--motion-space-16); }
+  [data-media-guide] .om-mcp-client-subbar { padding-block-start: var(--motion-space-16); }
+  [data-media-guide] .om-mcp-entitlement-strip { flex-wrap: nowrap; gap: var(--motion-space-8); }
+  [data-media-guide] .om-mcp-entitlement-cta { flex: none; }
+}
+
 .om-mcp-tilt { display: grid; min-width: 0; }
 
 /* Hero Lower: Left 4-step rail + right visual showcase + bottom prompt bar */
