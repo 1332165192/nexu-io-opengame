@@ -887,7 +887,7 @@ it('shows the landscape home blocks in order and keeps media examples and the Sk
   const { modelHubs } = await import('./modelHubs');
   expect([...explore.querySelectorAll<HTMLElement>('.om-home-model')].map(card => card.dataset.hub)).toEqual(modelHubs.map(hub => hub.id));
   expect([...explore.querySelector('.om-home-templates')!.children].map(node => node.getAttribute('aria-label') ?? node.getAttribute('aria-labelledby')))
-    .toEqual(['Game templates', 'Motion templates', 'Design templates', 'om-home-news-title']);
+    .toEqual(['explore-claude', 'Game templates', 'Motion templates', 'Design templates', 'om-home-news-title']);
   expect(explore.querySelector('.om-capability-index')).not.toBeNull();
   // The previous home blocks are gone from home.
   expect(explore.querySelector('.om-feature-carousel, .om-explore-sections, [aria-labelledby="explore-featured-studios"]')).toBeNull();
@@ -2187,15 +2187,20 @@ it('opens prompt drafts from Explore image and video model examples', async () =
 });
 
 it('opens the Fable collection and games from home without a Game Studio banner', async () => {
-  // Home's Fable 5.2 model card and game shelf replace the Fable showcase section.
   await mount();
   await click('Explore');
   const home = container.querySelector<HTMLElement>('.om-explore-host:not([hidden]) .om-explore')!;
   await waitForMount(() => home.querySelector('.om-home-model[data-hub="fable-5-2"]'), 'Fable card');
-  expect(home.querySelector('[aria-labelledby="explore-claude"]')).toBeNull();
+  const fableBanner = home.querySelector<HTMLElement>('.om-home-templates > [aria-labelledby="explore-claude"]');
+  expect(fableBanner).not.toBeNull();
+  expect(fableBanner?.nextElementSibling?.getAttribute('aria-label')).toBe('Game templates');
   await act(async () => home.querySelector<HTMLButtonElement>('.om-home-model[data-hub="fable-5-2"]')!.click());
   expect(page().modelHub).toBe('fable-5-2');
   expect(location.pathname).toBe('/model-hub/fable-5-2');
+  await traverse(-1);
+  expect(page().explore).toBe(true);
+  await act(async () => home.querySelector<HTMLButtonElement>('.om-fable-marquee-cta')!.click());
+  expect(page().modelHub).toBe('fable-5-2');
   await traverse(-1);
   expect(page().explore).toBe(true);
   const game = () => home.querySelector<HTMLButtonElement>('.om-explore-shelf[aria-label="Game templates"] .om-gallery-cover');

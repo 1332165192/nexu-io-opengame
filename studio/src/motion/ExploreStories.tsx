@@ -1,9 +1,9 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
 import { isReadyBuiltInTemplate } from '../../../shared/game-contract';
 import { ExploreGridPreview } from './ExploreGridPreview';
 import { HorizontalRail } from './HorizontalRail';
-import { useI18n } from '../i18n/I18n';
+import { ensureLocaleNamespaces, useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { CoverPlaceholder } from '../components/ui/CoverPlaceholder';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -132,22 +132,180 @@ export const ExploreFableGames = memo(function ExploreFableGames({ onOpenGame, o
   onOpenCollection: (id: string) => void;
 }) {
   const { t, locale } = useI18n();
-  return <section className="om-explore-shelf" aria-labelledby="explore-claude">
-    <header className="om-discovery-heading">
-      <h2 id="explore-claude" tabIndex={-1}>{t('Fable 5.2 Game Showcase')}</h2>
-    </header>
-    <ExploreGridPreview
-      sectionLabel="Fable 5.2 Game Showcase"
-      className="om-explore-cover-preview om-explore-fable-preview"
-      fullRows="fit-two"
-      onViewAll={() => {
-        reportCreativeClick('explore', 'explore_collection', 'open_collection', { collection: FABLE_5_2_HUB_ID });
-        onOpenCollection(FABLE_5_2_HUB_ID);
-      }}
-      cards={fableShowcaseGames.map(game => (
-        <StoryCard key={game.id} title={localizedGameTitle(game, locale)} labels={[t(genreLabels[game.genre])]}
-          poster={coverUrl(game) ?? ''} coverCaption tryGame onClick={() => onOpenGame(game.id)} />
-      ))}
-    />
-  </section>;
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const hoveredRef = useRef(false);
+  const focusedRef = useRef(false);
+  const inViewRef = useRef(true);
+  const manualPauseUntilRef = useRef(0);
+
+  useEffect(() => {
+    void ensureLocaleNamespaces(locale, ['game', 'model-hub']);
+  }, [locale]);
+
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      entries => {
+        inViewRef.current = entries.some(entry => entry.isIntersecting);
+      },
+      { rootMargin: '120px 0px' },
+    );
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || typeof window === 'undefined') return;
+    const reducedMotion = typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) return;
+
+    let frame = 0;
+    let lastTime = 0;
+    let carry = 0;
+    const speedPxPerSec = 52;
+
+    const tick = (now: number) => {
+      if (lastTime > 0 && inViewRef.current && !hoveredRef.current && !focusedRef.current && now >= manualPauseUntilRef.current) {
+        const dt = Math.min(now - lastTime, 64);
+        const half = scroller.scrollWidth / 2;
+        if (half > scroller.clientWidth) {
+          carry += (dt / 1000) * speedPxPerSec;
+          const step = Math.floor(carry);
+          if (step >= 1) {
+            carry -= step;
+            let next = scroller.scrollLeft + step;
+            if (next >= half) next -= half;
+            scroller.scrollLeft = next;
+          }
+        }
+      }
+      lastTime = now;
+      frame = window.requestAnimationFrame(tick);
+    };
+
+    frame = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
+  const stepCarousel = useCallback((direction: -1 | 1) => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const half = scroller.scrollWidth / 2;
+    const firstCard = scroller.querySelector<HTMLElement>('.om-fable-marquee-card');
+    const step = (firstCard?.offsetWidth ?? 320) + 16;
+    manualPauseUntilRef.current = performance.now() + 1400;
+    if (half > scroller.clientWidth) {
+      if (direction < 0 && scroller.scrollLeft < step) {
+        scroller.scrollLeft += half;
+      } else if (direction > 0 && scroller.scrollLeft + step >= half) {
+        scroller.scrollLeft -= half;
+      }
+    }
+    scroller.scrollBy?.({ left: direction * step, behavior: 'smooth' });
+  }, []);
+
+  const playLabel = t('Play', undefined, 'game');
+  const openCollection = () => {
+    reportCreativeClick('explore', 'explore_collection', 'open_collection', { collection: FABLE_5_2_HUB_ID });
+    onOpenCollection(FABLE_5_2_HUB_ID);
+  };
+
+  const renderCard = (game: typeof fableShowcaseGames[number], clone: boolean) => {
+    const poster = coverUrl(game);
+    const title = localizedGameTitle(game, locale);
+    return (
+      <Button
+        key={clone ? `${game.id}-clone` : game.id}
+        type="button"
+        variant="plain"
+        className="om-fable-marquee-card"
+        data-marquee-clone={clone ? 'true' : undefined}
+        aria-hidden={clone || undefined}
+        tabIndex={clone ? -1 : undefined}
+        onClick={() => onOpenGame(game.id)}
+      >
+        <span className="om-fable-marquee-media">
+          {poster ? (
+            <img src={poster} alt="" loading="lazy" decoding="async" />
+          ) : (
+            <CoverPlaceholder className="om-fable-marquee-placeholder" />
+          )}
+        </span>
+        <span className="om-fable-marquee-scrim" aria-hidden="true" />
+        <span className="om-fable-marquee-play" aria-hidden="true">{playLabel}</span>
+        <span className="om-fable-marquee-caption">
+          <strong>{title}</strong>
+          <span className="om-fable-marquee-chip">{t(genreLabels[game.genre])}</span>
+        </span>
+      </Button>
+    );
+  };
+
+  return (
+    <section ref={sectionRef} className="om-fable-marquee-banner" aria-labelledby="explore-claude">
+      <div className="om-fable-marquee-grid-bg" aria-hidden="true" />
+      <header className="om-fable-marquee-head">
+        <div className="om-fable-marquee-center">
+          <h2 id="explore-claude" tabIndex={-1} className="sr-only">{t('Fable 5.2 Game Showcase')}</h2>
+          <div className="om-fable-marquee-emblem" lang="en" aria-hidden="true">
+            <span className="om-fable-marquee-emblem-main">FABLE</span>
+            <span className="om-fable-marquee-emblem-ver">5.2</span>
+          </div>
+          <p className="om-fable-marquee-sub">
+            {t('Generate complete 3D and web games from a single prompt, or play curated Fable 5.2 creations')}
+          </p>
+          <Button
+            type="button"
+            variant="plain"
+            className="om-fable-marquee-cta"
+            aria-label={t('View all') + ' · ' + t('Fable 5.2 Game Showcase')}
+            onClick={openCollection}
+          >
+            {t('Explore Fable 5.2')}
+          </Button>
+        </div>
+      </header>
+
+      <div
+        className="om-fable-marquee-stage"
+        onMouseEnter={() => { hoveredRef.current = true; }}
+        onMouseLeave={() => { hoveredRef.current = false; }}
+        onFocusCapture={() => { focusedRef.current = true; }}
+        onBlurCapture={event => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focusedRef.current = false;
+        }}
+      >
+        <Button
+          type="button"
+          variant="plain"
+          className="om-fable-marquee-arrow om-fable-marquee-arrow-prev"
+          aria-label={t('Previous')}
+          onClick={() => stepCarousel(-1)}
+        >
+          <RemixIcon name="arrow-left-s-line" size={20} aria-hidden="true" />
+        </Button>
+
+        <div ref={scrollerRef} className="om-fable-marquee-scroller">
+          <div className="om-fable-marquee-track">
+            {fableShowcaseGames.map(game => renderCard(game, false))}
+            {fableShowcaseGames.map(game => renderCard(game, true))}
+          </div>
+        </div>
+
+        <Button
+          type="button"
+          variant="plain"
+          className="om-fable-marquee-arrow om-fable-marquee-arrow-next"
+          aria-label={t('Next')}
+          onClick={() => stepCarousel(1)}
+        >
+          <RemixIcon name="arrow-right-s-line" size={20} aria-hidden="true" />
+        </Button>
+      </div>
+    </section>
+  );
 });
