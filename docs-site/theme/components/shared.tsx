@@ -43,6 +43,10 @@ export interface PlatformItem {
   id: string;
   name: string;
   shortName: string;
+  hideInMatrix?: boolean;
+  via?: string;
+  viaLabel?: string;
+  tierBadge?: string;
   region: 'global' | 'china' | 'both';
   regionLabel: string;
   env: 'dom' | 'non-dom';
@@ -60,6 +64,7 @@ export interface PlatformItem {
   lastVerified: string;
   tagline: string;
   icon: string | null;
+  iconSprite?: string;
   iconBleed?: boolean;
   iconMono?: boolean;
   monogram: string;
@@ -98,6 +103,7 @@ export interface LedgerData {
     repo: string;
     repoUrl: string;
     version: string;
+    displayVersion?: string;
     updatedAt: string;
   };
   statuses: Record<string, StatusDef>;
@@ -120,6 +126,9 @@ export interface LedgerData {
 }
 
 export const ledger = rawLedger as LedgerData;
+
+/** Creator-facing destination channels shown in the matrix and per-module API tables. */
+export const MATRIX_PLATFORMS = ledger.platforms.filter((p) => !p.hideInMatrix);
 
 export const SDK_READY_STATUSES = new Set(['ga', 'beta', 'partial']);
 export const EXPORT_ONLY_STATUSES = new Set(['export-only']);
@@ -179,6 +188,13 @@ export function PlatformAvatar({ platform }: { platform: PlatformItem }) {
     return (
       <span className={`od-avatar ${platform.iconBleed ? 'od-avatar--bleed' : ''}`.trim()}>
         <img className={imgCls} src={platform.icon} alt="" loading="eager" />
+      </span>
+    );
+  }
+  if (platform.iconSprite) {
+    return (
+      <span className="od-avatar od-avatar--sprite">
+        <SpriteIcon name={platform.iconSprite} size={15} />
       </span>
     );
   }
@@ -301,10 +317,11 @@ export function getJsonSliceForRoute(pathname: string) {
     if (!mod) return ledger.modules;
     return {
       ...mod,
-      platforms: ledger.platforms.map((p) => ({
+      platforms: MATRIX_PLATFORMS.map((p) => ({
         id: p.id,
         name: p.name,
         status: p.status,
+        ...(p.tierBadge ? { tierBadge: p.tierBadge } : {}),
         capability: p.capabilities[mod.id],
       })),
     };
@@ -318,10 +335,12 @@ export function getJsonSliceForRoute(pathname: string) {
     updatedAt: ledger.meta.updatedAt,
     globalName: ledger.meta.globalName,
     modules: ledger.modules.map((m) => ({ id: m.id, name: m.name, zh: m.zh })),
-    platforms: ledger.platforms.map((p) => ({
+    platforms: MATRIX_PLATFORMS.map((p) => ({
       id: p.id,
       name: p.name,
       status: p.status,
+      ...(p.tierBadge ? { tierBadge: p.tierBadge } : {}),
+      ...(p.via ? { via: p.via } : {}),
       region: p.regionLabel,
       env: p.envLabel,
       autoInject: p.autoInject,

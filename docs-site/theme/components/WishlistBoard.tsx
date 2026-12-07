@@ -7,21 +7,9 @@ import {
   buildGithubIssueUrl,
   copyToClipboard,
   ledger,
-  showToast,
 } from './shared';
 
 type CategoryFilter = 'all' | 'platform' | 'sdk';
-
-interface GithubIssueItem {
-  id: number;
-  number: number;
-  title: string;
-  html_url: string;
-  updated_at?: string;
-  pull_request?: unknown;
-  labels?: Array<{ name?: string } | string>;
-  reactions?: { '+1'?: number };
-}
 
 const REGION_EN: Record<string, string> = {
   全球: 'Global',
@@ -101,62 +89,27 @@ export function WishlistBoard() {
   const [region, setRegion] = React.useState('全球');
   const [title, setTitle] = React.useState('');
   const [desc, setDesc] = React.useState('');
-  const [syncing, setSyncing] = React.useState(false);
-  const [syncError, setSyncError] = React.useState(false);
-  const [liveIssues, setLiveIssues] = React.useState<GithubIssueItem[]>([]);
 
   React.useEffect(() => {
     try {
       const raw = localStorage.getItem('od-sdk-docs-votes');
-      if (raw) setVotes(new Set(JSON.parse(raw)));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setVotes(new Set(parsed.filter((item): item is string => typeof item === 'string')));
+        }
+      }
     } catch {}
   }, []);
 
   const toggleVote = (id: string) => {
-    setVotes((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      try {
-        localStorage.setItem('od-sdk-docs-votes', JSON.stringify([...next]));
-      } catch {}
-      return next;
-    });
-  };
-
-  const handleSyncGithub = async () => {
-    setSyncing(true);
-    setSyncError(false);
+    const next = new Set(votes);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setVotes(next);
     try {
-      const prefixes = [
-        ledger.wishlist.titlePrefixPlatform.toLowerCase(),
-        ledger.wishlist.titlePrefixSdk.toLowerCase(),
-      ];
-      const url = `https://api.github.com/repos/${ledger.meta.repo}/issues?state=open&per_page=100`;
-      const res = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const list = (await res.json()) as GithubIssueItem[];
-      const matched = Array.isArray(list)
-        ? list.filter((iss) => {
-            if (iss.pull_request) return false;
-            const lowerTitle = String(iss.title ?? '').trim().toLowerCase();
-            if (prefixes.some((prefix) => lowerTitle.startsWith(prefix))) return true;
-            const labelNames = (iss.labels ?? []).map((lb) =>
-              typeof lb === 'string' ? lb.toLowerCase() : String(lb?.name ?? '').toLowerCase(),
-            );
-            return labelNames.includes('platform-request') || labelNames.includes('sdk-request');
-          })
-        : [];
-      const sorted = [...matched].sort(
-        (a, b) => (b.reactions?.['+1'] ?? 0) - (a.reactions?.['+1'] ?? 0),
-      );
-      setLiveIssues(sorted);
-      showToast(sorted.length ? `已同步 ${sorted.length} 条提案` : '暂无新的 GitHub 提案');
-    } catch {
-      setSyncError(true);
-    } finally {
-      setSyncing(false);
-    }
+      localStorage.setItem('od-sdk-docs-votes', JSON.stringify([...next]));
+    } catch {}
   };
 
   const items = React.useMemo(
@@ -210,15 +163,6 @@ export function WishlistBoard() {
         <div className="od-row-wrap od-ml-auto">
           <button
             type="button"
-            className="od-btn od-btn--sm"
-            onClick={handleSyncGithub}
-            disabled={syncing}
-          >
-            <SpriteIcon name="ri-refresh-line" size={14} />
-            <span>{syncing ? '同步中…' : '同步 GitHub'}</span>
-          </button>
-          <button
-            type="button"
             id="openWishModalBtn"
             className="od-btn od-btn--primary od-btn--sm"
             onClick={() => setModalOpen(true)}
@@ -228,23 +172,6 @@ export function WishlistBoard() {
           </button>
         </div>
       </div>
-
-      {syncError && (
-        <div className="od-notice">
-          <SpriteIcon name="ri-information-line" size={16} />
-          <span>
-            暂时无法同步 GitHub Issues，请直接前往{' '}
-            <a
-              href={ledger.wishlist.githubIssuesUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              GitHub Issues ↗
-            </a>{' '}
-            查看或投票。
-          </span>
-        </div>
-      )}
 
       <div className="od-wish-list">
         {items.map((w) => {
@@ -293,48 +220,6 @@ export function WishlistBoard() {
           );
         })}
       </div>
-
-      {liveIssues.length > 0 && (
-        <div className="od-wish-live">
-          <h3>GitHub 提案</h3>
-          <div className="od-wish-list">
-            {liveIssues.map((iss) => (
-              <div key={iss.id} className="od-wish-card">
-                <div className="od-vote-btn od-vote-btn--static">
-                  <SpriteIcon name="ri-thumb-up-line" size={15} />
-                  <span className="od-vote-btn__count">{iss.reactions?.['+1'] ?? 0}</span>
-                </div>
-                <div className="od-wish-card__body">
-                  <div className="od-wish-card__head">
-                    <a
-                      className="od-wish-card__title od-link-plain"
-                      href={iss.html_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {iss.title}
-                    </a>
-                  </div>
-                  <div className="od-wish-card__foot">
-                    <span>#{iss.number}</span>
-                    <span>·</span>
-                    <span>{(iss.updated_at || '').slice(0, 10)}</span>
-                    <span>·</span>
-                    <a
-                      className="od-text-link"
-                      href={iss.html_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      前往投票 ↗
-                    </a>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       <Dialog.Root open={modalOpen} onOpenChange={setModalOpen}>
         <Dialog.Portal>
