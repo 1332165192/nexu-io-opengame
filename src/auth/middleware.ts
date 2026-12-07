@@ -83,7 +83,8 @@ function buildWwwAuthenticateHeader(resourceMetadataUrl: string, error?: string)
   return parts.join(', ');
 }
 
-function buildMcpAuthGuidance(publicOrigin: string, resourceMetadataUrl: string) {
+function buildMcpAuthGuidance(publicOrigin: string, resourceMetadataUrl: string, product: AppConfig['APP_PRODUCT']) {
+  const server = product === 'opengame' ? 'opengame' : 'openmotion';
   const origin = publicOrigin.replace(/\/+$/, '');
   return {
     preferred: 'oauth2.1' as const,
@@ -95,8 +96,8 @@ function buildMcpAuthGuidance(publicOrigin: string, resourceMetadataUrl: string)
     patSettingsUrl: `${origin}/settings/account#tokens`,
     resourceMetadataUrl,
     cli: {
-      codex: `codex mcp add openmotion --url '${origin}/mcp' && codex mcp login openmotion`,
-      claude: `claude mcp add --transport http --scope user openmotion '${origin}/mcp' && claude mcp login openmotion`,
+      codex: `codex mcp add ${server} --url '${origin}/mcp' && codex mcp login ${server}`,
+      claude: `claude mcp add --transport http --scope user ${server} '${origin}/mcp' && claude mcp login ${server}`,
     },
   };
 }
@@ -107,6 +108,7 @@ async function resolveBearerAuth(
   token: string,
   requestedWorkspaceId: string | null,
   provisionDev: () => Promise<AuthContext>,
+  mediaResourceRequest = false,
 ): Promise<AuthContext | null> {
   // Pilot turn tokens are accepted only by the `/mcp` middleware, never on other API routes.
   if (isPilotTurnToken(token)) return null;
@@ -126,6 +128,7 @@ async function resolveBearerAuth(
 
   // 3. OAuth 2.1 proxy access token (`om_oat_...`).
   if (isOAuthAccessToken(token)) {
+    if (!mediaResourceRequest && deps.config.APP_PRODUCT === 'opengame') return null;
     return verifyOAuthAccessToken(deps.store, token, {
       authMode: deps.config.AUTH_MODE,
       expectedResource: oauthCfg.resourceUrl,
@@ -136,7 +139,7 @@ async function resolveBearerAuth(
   // 4. Direct OIDC / delegated OAuth 2.1 JWT verified via JWKS (`jose`).
   if (deps.oidc && token.split('.').length === 3) {
     const expectedAudience =
-      oauthCfg.mode === 'delegated'
+      oauthCfg.mode === 'delegated' && (mediaResourceRequest || deps.config.APP_PRODUCT !== 'opengame')
         ? [oauthCfg.resourceUrl, deps.config.OIDC_CLIENT_ID ?? oauthCfg.resourceUrl]
         : deps.config.OIDC_CLIENT_ID;
     return deps.oidc.verifyBearerJwt(deps.store, token, {
@@ -262,7 +265,10 @@ export function createAuthMiddleware(deps: AuthMiddlewareDeps): MiddlewareHandle
         );
       }
       try {
-        const rawAuth = await resolveBearerAuth(deps, oauthCfg, bearer, requestedWorkspaceId, provisionDev);
+        // assets_use/read returns a workspace-authorized URL for the selected version.
+        const assetDownload = (c.req.method === 'GET' || c.req.method === 'HEAD')
+          && /^\/motion-api\/assets\/[a-f0-9-]+\/versions\/[a-f0-9-]+\/file$/.test(c.req.path);
+        const rawAuth = await resolveBearerAuth(deps, oauthCfg, bearer, requestedWorkspaceId, provisionDev, assetDownload);
         if (!rawAuth) {
           return c.json(
             {
@@ -361,7 +367,7 @@ export function createMcpBearerAuthMiddleware(deps: AuthMiddlewareDeps): Middlew
     const authHeader = c.req.header('authorization');
     const cookies = parseCookies(c.req.header('cookie'));
     const hasSessionCookie = Boolean(cookies[SESSION_COOKIE_NAME]);
-    const authGuidance = buildMcpAuthGuidance(deps.config.APP_PUBLIC_ORIGIN, oauthCfg.resourceMetadataUrl);
+    const authGuidance = buildMcpAuthGuidance(deps.config.APP_PUBLIC_ORIGIN, oauthCfg.resourceMetadataUrl, deps.config.APP_PRODUCT);
 
     // If an Authorization header is present, verify Bearer token strictly.
     if (authHeader !== undefined) {
@@ -400,6 +406,7 @@ export function createMcpBearerAuthMiddleware(deps: AuthMiddlewareDeps): Middlew
           bearer,
           c.req.header('x-openmotion-workspace-id') ?? null,
           provisionDev,
+          true,
         );
         if (!rawAuth) {
           c.header('WWW-Authenticate', buildWwwAuthenticateHeader(oauthCfg.resourceMetadataUrl, 'invalid_token'));
@@ -438,7 +445,7 @@ export function createMcpBearerAuthMiddleware(deps: AuthMiddlewareDeps): Middlew
     }
 
     // In AUTH_MODE=dev without cookie and without requireBearerOnDevMcp, allow local DX bypass.
-    if (deps.config.AUTH_MODE === 'dev' && !deps.requireBearerOnDevMcp) {
+    if (deps.config.AUTH_MODE === 'dev' && deps.config.APP_PRODUCT !== 'opengame' && !deps.requireBearerOnDevMcp) {
       const auth = { ...(await provisionDev()), entry: 'mcp' as const };
       c.set('auth', auth);
       await next();

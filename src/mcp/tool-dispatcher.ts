@@ -205,7 +205,7 @@ function pilotGameToolError(error: unknown): unknown {
   });
 }
 
-function formatErrorResult(error: unknown): McpToolCallResponse {
+export function formatErrorResult(error: unknown): McpToolCallResponse {
   if (error instanceof ToolInputError) {
     const payload = {
       error: {

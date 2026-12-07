@@ -1,6 +1,7 @@
 import { Collapsible } from '@base-ui/react/collapsible';
 import { Button } from 'open-design-ui/button';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { currentProductId } from '../../../shared/product-identity';
 import { claudeDesktopManualConnection, integrationConfig, isStreamableHttpTransport, manualConnection, setupGuideUrl, setupPrompt, transcriptExamplePrompt, type IntegrationInfo } from '../../../shared/integration';
 import { clipMoveExample, projectEditExample } from '../../../shared/clip-move-guide';
 import { projectFileExample } from '../../../shared/project-file-guide';
@@ -173,6 +174,7 @@ export function McpConnectionPage({
   const page = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const cloudWeb = useCloudWebMode();
+  const mediaOnly = cloudWeb && (info ? info.name === 'OpenGame' : currentProductId() === 'opengame');
   const { account } = useAccountSummary({ eager: !inSettings });
   const signedOut = account?.state === 'signed-out';
   const [galleryPosition] = useState(readMcpGalleryPosition);
@@ -361,7 +363,7 @@ export function McpConnectionPage({
   const primaryCtaIcon = desktop ? 'arrow-down-s-line' : cursorDeeplink ? 'arrow-right-up-line' : 'file-copy-line';
 
   const [heroLine1Before, heroLine1After = ''] = t('In {agent}', { agent: '__AGENT__' }).split('__AGENT__');
-  const [heroLine2Before, heroLine2After = ''] = t('Create editable videos with {brand}', { brand: '__BRAND__' }).split('__BRAND__');
+  const [heroLine2Before, heroLine2After = ''] = t(mediaOnly ? 'Connect to {brand} MCP' : 'Create editable videos with {brand}', { brand: '__BRAND__' }).split('__BRAND__');
   const [entitlementBefore, entitlementAfter] = t('Sign in with OpenDesign to view {details}.', { details: '__DETAILS__' }).split('__DETAILS__');
   const Container = inSettings ? 'section' : 'main';
 
@@ -434,7 +436,7 @@ export function McpConnectionPage({
                   <span className="om-mcp-h1-logo om-mcp-h1-od" aria-hidden="true">
                     <img src={designSystemAsset(brand.loadingMark)} alt="" />
                   </span>
-                  <span>OpenDesign</span>
+                  <span>{mediaOnly ? 'OpenGame' : 'OpenDesign'}</span>
                 </span>
                 {heroLine2After.trim() ? <span>{heroLine2After.trim()}</span> : null}
               </span>
@@ -479,6 +481,7 @@ export function McpConnectionPage({
                     aria-label={primaryCtaLabel}
                     aria-expanded={desktop ? manualOpen : undefined}
                     aria-controls={desktop ? manualPanelId : undefined}
+                    disabled={mediaOnly && !httpTransport}
                     data-copied={setupCopied || undefined}
                     onClick={() => void handlePrimarySetup()}
                   >
@@ -498,7 +501,8 @@ export function McpConnectionPage({
                   )}
                 </div>
 
-                {httpTransport && client.host !== 'chatgpt' && !desktop && (
+                {mediaOnly && <p className="om-mcp-hero-note">{t('Generate images, videos, and audio in your workspace.')}</p>}
+                {httpTransport && !mediaOnly && client.host !== 'chatgpt' && !desktop && (
                   <p className="om-mcp-hero-note" data-mcp-local-migration-hint>
                     <RemixIcon name="information-line" size={14} aria-hidden="true" />
                     <span>{t('Upgrading from local OpenMotion? Paste the instruction above—your Agent will remove the legacy local MCP/plugin and switch to Cloud (local project files stay intact).')}</span>
@@ -569,7 +573,7 @@ export function McpConnectionPage({
                         </McpManualConfiguration>
                       )}
 
-                      {httpTransport && client.host !== 'chatgpt' && (
+                      {httpTransport && !mediaOnly && client.host !== 'chatgpt' && (
                         <div className="om-mcp-manual-note" data-mcp-manual-migration-note>
                           <span>{t('Switching from local OpenMotion? Remove any legacy local stdio MCP entry or local Codex plugin first (for example, codex mcp remove openmotion) before applying the setup above. Local project files stay intact.')}</span>
                         </div>
@@ -600,7 +604,7 @@ export function McpConnectionPage({
       </div>
 
       {/* Main Content Container */}
-      <div className="om-mcp-content">
+      {!mediaOnly && <div className="om-mcp-content">
         {matchedExample && (
           <section
             id={`mcp-example-${matchedExample.id}`}
@@ -745,9 +749,9 @@ export function McpConnectionPage({
           onToggleTools={expanded => click('mcp_capabilities', 'tool_list_open', { expanded })}
           onFaqOpen={faqIndex => click('mcp_faq', 'faq_open', { faq_index: faqIndex })}
         />
-      </div>
+      </div>}
 
-      {!inSettings && (
+      {!inSettings && !mediaOnly && (
         <McpSiteFooter
           community={community}
           onScrollTo={scrollTo}

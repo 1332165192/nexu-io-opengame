@@ -212,7 +212,7 @@ export function RouteViewport({
   const adsStudioActive = workflowsEnabled && page.specialty?.id === 'ads' && !skillsOpen && !settings && !templatesPage;
   const unifiedSuperAgentActive = superAgentActive || gameStudioActive;
   const designWorkflowEntry = page.scenarioEntry === 'design';
-  const mcpPage = externalAgentSetup && settings === 'mcp' && (
+  const mcpPage = settings === 'mcp' && (
     <LazyMcpConnectionPage
       entry={connectionEntry}
       projectId={projectId}

@@ -11,6 +11,7 @@ import { PAT_SCOPES, type AuthContext } from '../../src/contracts/auth.ts';
 
 function makeMcpHarness() {
   const config = parseConfig({
+    APP_PRODUCT: 'openmotion',
     DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
     REDIS_URL: 'redis://127.0.0.1:6379',
     AUTH_MODE: 'dev',

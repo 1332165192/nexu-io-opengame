@@ -38,6 +38,7 @@ import {
 
 function makeConfig(overrides: Record<string, string | undefined> = {}): AppConfig {
   return parseConfig({
+    APP_PRODUCT: 'openmotion',
     NODE_ENV: 'test',
     WORKER_ROLE: 'api',
     APP_PUBLIC_ORIGIN: 'https://motion.example.test',

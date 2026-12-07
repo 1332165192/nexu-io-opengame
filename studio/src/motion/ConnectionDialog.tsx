@@ -20,7 +20,7 @@ type Props = ComponentProps<typeof TemplateLibraryDialog> & { section?: 'setup' 
 export function ConnectionDialog(props: Props) {
   const mvp = useMvpEditor();
   const externalAgentSetup = useExternalAgentSetupAvailable();
-  if (props.section === 'setup') return props.open && externalAgentSetup ? <AgentConnectionDialog onClose={props.onClose} returnFocus={props.returnFocus} /> : null;
+  if (props.section === 'setup') return props.open ? <AgentConnectionDialog onClose={props.onClose} returnFocus={props.returnFocus} /> : null;
   return mvp || !externalAgentSetup || props.section === 'templates' ? <TemplateLibraryDialog {...props} /> : <LegacyConnectionDialog {...props} />;
 }
 

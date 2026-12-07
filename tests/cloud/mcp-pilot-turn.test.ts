@@ -24,6 +24,7 @@ const project = { studio: 'game', projectId: GAME_ID };
 
 function makeConfig(): AppConfig {
   return parseConfig({
+    APP_PRODUCT: 'opengame',
     NODE_ENV: 'test',
     WORKER_ROLE: 'api',
     APP_PUBLIC_ORIGIN: 'https://motion.example.test',
