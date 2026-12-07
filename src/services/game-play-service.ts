@@ -910,7 +910,7 @@ export class GamePlayService {
         hasBridge || Boolean(input.query.omViewportGuard) || Boolean(input.query.isIframeDest);
 
       if (resolved.entry.kind !== 'share' && (studioEntry || hasBridge || wantsAudioBridge || wantsViewportGuard)) {
-        payload = injectGameAdsMockHtml(payload, { placements: resolved.entry.ads?.placements });
+        payload = injectGameAdsMockHtml(payload, { gameId, placements: resolved.entry.ads?.placements });
       }
       const bridgeParentOrigin = input.isolatedPreview ? this.appOrigin : undefined;
       if (hasBridge && bridgeToken) {

@@ -343,6 +343,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  delete (globalThis as { __OM_IP_COUNTRY__?: unknown }).__OM_IP_COUNTRY__;
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith('motion.super-agent.read-result.')) localStorage.removeItem(key);
   }
@@ -2235,6 +2236,7 @@ it('binds a standalone publish session to the conversation holding the game and 
 async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', lookupDelay?: Promise<void>) {
   clearSuperAgentCache();
   resetGamePublishStore();
+  (globalThis as { __OM_IP_COUNTRY__?: unknown }).__OM_IP_COUNTRY__ = 'CN';
   const game: GameCard = {
     id: `douyin-publish-${lookup}`, title: 'Sling Castle', description: '',
     source: 'mine', status: 'ready', genre: 'casual', style: null, setting: null,
@@ -2467,6 +2469,7 @@ it.each(['composer', 'existing-chat handoff'])('refreshes the draft model and se
 });
 
 it('keeps the standalone TapTap preview and manual downloads with the new cloud conversation', async () => {
+  (globalThis as { __OM_IP_COUNTRY__?: string }).__OM_IP_COUNTRY__ = 'CN';
   const shell = document.createElement('meta');
   shell.name = 'openmotion-runtime';
   shell.content = 'cloud-diskless';
@@ -10694,7 +10697,7 @@ it('opens the Artifact Viewer publish panel directly from the game deliverable h
     await flush();
     expect(publishPanel()).toBeTruthy();
   }, { timeout: 3000 });
-  expect(publishPanel()?.querySelector('[role="radio"][aria-label="WeChat Mini Game"]')).toBeTruthy();
+  expect(publishPanel()?.querySelector('[role="radio"][aria-label="itch.io"]')).toBeTruthy();
   expect(cardPublishBtn()?.getAttribute('aria-pressed')).toBe('true');
   expect(viewerPublishBtn()?.getAttribute('aria-pressed')).toBe('true');
 

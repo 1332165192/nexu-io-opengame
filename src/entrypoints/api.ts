@@ -46,6 +46,7 @@ import {
   injectRuntimeConfigIntoHtml,
 } from '../../packages/observability/config.ts';
 import { injectTrackingRuntimeConfigIntoHtml } from '../../shared/tracking-runtime-config.ts';
+import { detectRequestCountry, injectRuntimeCountry, studioCountryVary } from '../../shared/runtime-country.ts';
 import { commitProjectEdit } from '../services/project-edit.ts';
 import type { CanvasFit, CanvasRatio } from '../../shared/composition-canvas.ts';
 import type { AudioKind } from '../../shared/audio-kind.ts';
@@ -3966,15 +3967,16 @@ export function createApiApp(deps: CreateApiAppDeps): {
       const productScript = `<script>window.__OM_SOURCE_PRODUCT__=${JSON.stringify(runtimeProductId)};</script>`;
       const studioHtml = renderedHtml.replace('</head>',
         `${productScript}${preconnectHints}${projectHints}<meta name="openmotion-runtime" content="cloud-diskless" data-editor-open="1" data-file-source="query">${authMeta}${cloudFeaturesMeta}${previewOriginMeta}</head>`);
-      const bytes = Buffer.from(studioHtml, 'utf8');
+      const bytes = Buffer.from(injectRuntimeCountry(studioHtml, detectRequestCountry(c.req.raw)), 'utf8');
       const etag = `"sha256:${createHash('sha256').update(bytes).digest('hex')}"`;
       const originAgentClusterHeaders: Record<string, string> = previewHostIsolationEnabled
         ? { 'Origin-Agent-Cluster': '?1' }
         : {};
-      const htmlCacheHeaders: Record<string, string> = config.AUTH_MODE === 'oidc'
-        ? { 'Cache-Control': 'private, no-cache', Vary: 'Cookie' }
-        : { 'Cache-Control': 'no-cache' };
-      if (!notFoundRoute && c.req.header('if-none-match')?.trim() === etag) {
+      const htmlCacheHeaders = {
+        'Cache-Control': config.AUTH_MODE === 'oidc' ? 'private, no-cache' : 'no-cache',
+        Vary: config.AUTH_MODE === 'oidc' ? `Cookie, Authorization, ${studioCountryVary}` : studioCountryVary,
+      };
+      if (!notFoundRoute && matchesIfNoneMatch(c.req.header('if-none-match'), etag)) {
         return new Response(null, {
           status: 304,
           headers: {
@@ -3992,7 +3994,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
           ...studioDocumentSecurityHeaders,
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Length': String(bytes.byteLength),
-          ...(notFoundRoute ? { 'Cache-Control': 'no-store' } : { ETag: etag, ...htmlCacheHeaders }),
+          ...htmlCacheHeaders,
+          ...(notFoundRoute ? { 'Cache-Control': 'no-store' } : { ETag: etag }),
           'X-Content-Type-Options': 'nosniff',
           ...originAgentClusterHeaders,
         },

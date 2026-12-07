@@ -18,7 +18,6 @@ import { Menu, MenuItem, MenuSeparator } from '../components/ui/Menu';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Tooltip } from '../components/ui/Tooltip';
 import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
-import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { ensureActiveLocaleNamespaces, useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { preloadWorkspacePage } from '../router/lazyPages';
@@ -48,7 +47,6 @@ import { McpClientAvatar } from './McpClientAvatar';
 import { mcpClients, supportsLocalConnection, type McpClient } from './mcpClients';
 import { PricingEntry } from './PricingEntry';
 import type { SoundTabId } from './soundTabs';
-import { SourceUpdateNotice } from './SourceUpdateNotice';
 import { SuperAgentNavMenu } from './SuperAgentNavMenu';
 import { useMediaCatalog } from './useMediaCatalog';
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
@@ -570,7 +568,6 @@ export function AppSidebar({
   const gamesEnabled = useCloudFeatureEnabled('gameStudio');
   const workflowsEnabled = useCloudFeatureEnabled('workflows');
   const designEnabled = useCloudFeatureEnabled('designStudio');
-  const cloud = useCloudDisklessMode();
   const { openAssets, assetsOpen } = useWorkspaceChrome();
   const agentTasks = useOptionalAgentTasks();
 
@@ -1405,9 +1402,6 @@ export function AppSidebar({
           <PricingEntry trackingPage={trackingPage} layout="sidebar" />
         </div>
       )}
-      {!cloud && <div className="om-app-sidebar-update" onPointerEnter={() => scheduleCloseFlyout(70)}>
-        <SourceUpdateNotice layout="sidebar" onNotify={onNotify} />
-      </div>}
       <div className="om-app-sidebar-foot" onPointerEnter={() => scheduleCloseFlyout(70)}>
         <div className="om-app-sidebar-foot-account">
           <ApplicationAccountMenu
@@ -1487,7 +1481,6 @@ export function AppCollapsedTopBar({
   pageTitle?: string;
 }) {
   const { t } = useI18n();
-  const cloud = useCloudDisklessMode();
   const { openAssets } = useWorkspaceChrome();
   const isOverlay = variant === 'overlay';
 
@@ -1565,7 +1558,6 @@ export function AppCollapsedTopBar({
         <div className={isOverlay ? 'om-app-overlay-cluster' : 'om-app-collapsed-actions'}>
           {sidebarCollapsed && (
             <div className="om-app-header-links">
-              {!cloud && <SourceUpdateNotice onNotify={onNotify} />}
               <CommunityLink />
               <GitHubLink />
             </div>

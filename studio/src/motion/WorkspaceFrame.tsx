@@ -74,6 +74,7 @@ import { isWorkspacePageOpen, resolveNavTrackingPage, resolveRouteArrival, route
 import { RouteViewport } from '../router/RouteViewport';
 import { OverlayLayer } from '../router/OverlayLayer';
 import { EntitlementModalHost } from './EntitlementModalHost';
+import { SourceUpdateNotice } from './SourceUpdateNotice';
 import { hasEntitlementModalListeners, openEntitlementModal, useCloudWebMode } from './entitlementModalBus';
 import { StudioRouterProvider } from '../router/createAppRouter';
 import { useWorkspaceBlocker } from '../router/useWorkspaceBlocker';
@@ -481,6 +482,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   }, [editorActive, openSettings, toggleSidebar]);
   const cloudWeb = useCloudWebMode();
+  const [sourceUpdateAnchor, setSourceUpdateAnchor] = useState<HTMLElement | null>(null);
   const { account: hostedAccount } = useAccountSummary({ eager: false });
   const guestMode = cloudWeb && Boolean(workspace.authRequired);
   useEffect(() => {
@@ -764,6 +766,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     switchingDisabled,
     guestMode,
     startGuestSignIn,
+    setSourceUpdateAnchor,
     saveState: effectiveSaveState,
     registerEditor,
     beforeViewChange,
@@ -1172,6 +1175,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
               />
             )}
             <div className="motion-workspace">
+      {!cloudWeb && !hostChrome && <SourceUpdateNotice anchor={sourceUpdateAnchor} onNotify={appNavProps.onNotify} />}
       {isRoutePending && <div className="motion-route-progress" role="progressbar" aria-hidden="true" />}
       <Dialog.Portal>
         <Dialog.Backdrop className="hf-overlay-backdrop motion-sidebar-backdrop" />

@@ -84,6 +84,7 @@ import {
   type GameAudioPref,
 } from '../motion/game/gameAudioPref';
 import { getExternalPlayableGameById, isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
+import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
 import { reportGameAction, reportGameClick, reportGameDetailShown, type LeaderboardOrigin } from '../motion/game/gameTracking';
@@ -3641,6 +3642,7 @@ export function ArtifactBrowserPane({
     ?? (resolvedMediaUrl ? `${resolvedMediaUrl}?download=1` : undefined);
 
   const isGameStudio = studioMode === 'game';
+  const sourceUpdateAnchor = useOptionalWorkspaceChrome()?.setSourceUpdateAnchor;
   const hasModeSwitch = activeArtifact?.kind === 'design-project' || Boolean(activeGameProjectId && !isGameTrial);
   const gameCloudTarget = resolveGameCloudTarget(activeArtifact);
   const canCloudShare = !showNewTab && (
@@ -5004,6 +5006,7 @@ export function ArtifactBrowserPane({
       )}
 
       <div
+        ref={isGameStudio && active ? sourceUpdateAnchor : undefined}
         className="om-sa-viewer-stage"
         data-console={consoleOpen && supportsAnnotate ? 'true' : undefined}
         data-publish-open={publishPanelOpen || undefined}

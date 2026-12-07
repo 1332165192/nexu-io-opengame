@@ -841,6 +841,8 @@ test('standalone TapTap publishing mounts the owned Shelf game and preserves its
       assert.ok(pilot.texts[0].includes('https://studio.example/motion-api/games/space-game/' + resource + '?revision=17'));
     }
     assert.match(pilot.texts[0], /exact blocker.*Download H5 package.*Download store art.*Never claim upload success/s);
+    assert.match(pilot.texts[0], /three distinct gameplay screenshots/);
+    assert.match(pilot.texts[0], /user-provided recording of the selected revision.*15 seconds/);
     assert.doesNotMatch(pilot.texts[0], /local-only-marker/);
     pilot.emit(reply('1', 'The sandbox could not reach TapTap.'));
     pilot.finish(requestId, 'completed');

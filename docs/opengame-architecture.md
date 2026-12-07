@@ -28,7 +28,7 @@ Game Studio exposes genre, style, setting, orientation and playable-ad choices. 
 
 ### Working with an Agent
 
-In hosted OpenGame, sign in and submit the brief in the browser. Pilot runs each turn against the game in the signed-in workspace. External Agent connections are disabled for this deployment.
+In hosted OpenGame, sign in and submit the brief in the browser. Pilot runs each turn against the game in the signed-in workspace. External clients can connect to the [hosted media MCP](mcp-phase1-tools.md#mcp-transports-and-versions) to discover models and use workspace media. Game edits in the browser run on Pilot.
 
 A local installation supports two entry points.
 

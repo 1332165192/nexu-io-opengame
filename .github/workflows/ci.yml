@@ -75,6 +75,29 @@ jobs:
           node --test tests/publish-template-catalog.test.mjs
           node --test tests/publish-source-update.test.mjs
           node --test --test-skip-pattern="^the scanner opens the nested application" tests/release-scan.test.mjs
+      - name: Check and build SDK capability ledger site when relevant paths change
+        if: steps.scope.outputs.full == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          should_run=true
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            base="$(git rev-parse HEAD^1)"
+            if [[ -z "$(git diff --name-only "$base" HEAD -- docs-site packages/opengame-sdk shared/game-sdk studio/src/super-agent/gamePublish .github/workflows/ci.yml)" ]]; then
+              should_run=false
+            fi
+          elif [[ "$GITHUB_EVENT_NAME" == "push" && "$BASE_SHA" =~ ^[a-f0-9]{40}$ && ! "$BASE_SHA" =~ ^0+$ ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            if [[ -z "$(git diff --name-only "$BASE_SHA" HEAD -- docs-site packages/opengame-sdk shared/game-sdk studio/src/super-agent/gamePublish .github/workflows/ci.yml)" ]]; then
+              should_run=false
+            fi
+          fi
+          if [[ "$should_run" == "true" ]]; then
+            npm --prefix docs-site ci --no-audit --no-fund
+            npm --prefix docs-site run check:drift
+            npm --prefix docs-site run build
+          else
+            echo "Skipping docs-site check (no SDK, publish, or docs-site changes)."
+          fi
 
   checks:
     name: Source checks
@@ -384,7 +407,7 @@ jobs:
             tests/provider-settings.test.ts tests/local-agents.test.ts tests/agent-cmd-shim.test.ts tests/host-default-agent.test.ts tests/agent-runtimes.test.ts tests/super-agent-adapters.test.ts \
             tests/web-publish.test.ts tests/game-publish-bundler.test.ts tests/content-batch.test.ts tests/design-deploy.test.ts tests/e2e-deploy-game-chain.test.ts tests/mcp-http.test.ts \
             tests/wechat-minigame.test.ts tests/original-remake.test.ts tests/game-community.test.ts tests/game-community-mcp.test.ts tests/local-game-preview.test.ts tests/game-playtest-reliability.test.ts tests/game-tuning.test.ts tests/game-skill-fusion-e2e.test.ts tests/game-compiled-template-and-gates.test.ts tests/workspace-json-preview.test.ts \
-            tests/model-catalog.test.ts tests/model-catalog-pagination.test.ts tests/catalog-download-guide.test.ts \
+            tests/model-catalog.test.ts tests/model-catalog-pagination.test.ts tests/catalog-download-guide.test.ts tests/prop-kit-skill.test.ts \
             tests/performance-lifecycle.test.ts tests/triggers.test.ts tests/mcp-registry.test.ts tests/public-names.test.ts tests/mcp-runtime.test.ts \
             tests/mcp-upgrade.test.ts tests/preview.test.ts tests/editor-urls.test.ts tests/workspace-studio.test.ts tests/preview-fonts.test.ts \
             tests/studio-render-attempts.test.ts tests/sync.test.ts tests/phase1.test.ts tests/project-archive.test.ts tests/project-management.test.ts \
@@ -399,10 +422,15 @@ jobs:
             tests/inline-video.test.ts tests/extension-boundary.test.ts tests/connections.test.ts tests/readme-resources.test.ts \
             tests/motion-design-remix.test.ts tests/motion-package.test.ts tests/account-quota.test.ts tests/explore-preview.test.ts \
             tests/opendesign-kernel-unit.test.ts tests/opendesign-kernel-security.test.ts tests/opendesign-kernel-e2e.test.ts tests/kernel-v2-game-parity.test.ts \
-            tests/opengame-sdk.test.ts tests/game-sdk-ads-adapters.test.ts tests/game-sdk-lint.test.ts tests/game-sdk-preview.test.ts
+            tests/opengame-sdk.test.ts tests/game-sdk-ads-adapters.test.ts tests/game-sdk-lint.test.ts tests/game-sdk-preview.test.ts tests/playgama-export.test.ts tests/openpaas-sdk.test.ts
       - name: Game model sourcing adapter regression
         if: matrix.suite == 'runtime'
         run: |
+          python3 -B tests/test_local_3d_generate.py
+          python3 -B tests/test_local_3d_inspection.py
+          python3 -B tests/test_local_3d_patch.py
+          python3 -B tests/test_project_atlas.py
+          python3 -B tests/test_stitch_part.py
           python3 -B tests/test_game_model_tools.py
           python3 -B tests/test_game_template_dev_delivery.py
       - name: Application diagnostics

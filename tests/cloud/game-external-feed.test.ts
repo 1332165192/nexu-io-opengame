@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -294,7 +295,7 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
     }
   });
 
-  it('injects openmotion-auth meta tag and private cache headers on Studio SPA HTML', async (t) => {
+  it('serves and revalidates Studio SPA HTML by country and authentication state', { timeout: 10_000 }, async (t) => {
     const runtimeRoot = await mkdtemp(path.join(tmpdir(), 'om-guest-html-'));
     t.after(() => rm(runtimeRoot, { recursive: true, force: true }));
     await mkdir(path.join(runtimeRoot, 'studio/build'), { recursive: true });
@@ -304,36 +305,67 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
       'utf8',
     );
 
-    const { app, authStore } = createOidcTestApi(runtimeRoot);
+    const { app, authStore } = createOidcTestApi(runtimeRoot, { APP_DATA_DIR: runtimeRoot });
     const projectId = '10000000-0000-4000-8000-000000000001';
+    const requestPage = (headers: Record<string, string>) => app.request(`/editor/${projectId}`, { headers });
+    const us = { 'CF-IPCountry': 'us' };
 
-    // 1. OIDC guest (no cookie) receives content="guest", data-one-tap="0", Vary: Cookie, and no editor preloads.
-    const guestRes = await app.request(`/editor/${projectId}`);
+    const guestRes = await requestPage(us);
     assert.equal(guestRes.status, 200);
     assert.equal(guestRes.headers.get('cache-control'), 'private, no-cache');
-    assert.equal(guestRes.headers.get('vary'), 'Cookie');
+    assert.deepEqual(new Set(guestRes.headers.get('vary')?.toLowerCase().split(/,\s*/)), new Set([
+      'cookie', 'authorization', 'accept-encoding', 'cf-ipcountry', 'x-vercel-ip-country', 'cloudfront-viewer-country', 'x-country-code',
+    ]));
     const guestHtml = await guestRes.text();
+    const guestTag = guestRes.headers.get('etag');
+    assert.equal(guestTag, `"sha256:${createHash('sha256').update(guestHtml).digest('hex')}"`);
+    assert.ok(guestHtml.includes('<script>window.__OM_IP_COUNTRY__="US";</script>'));
+    assert.ok(guestHtml.includes('window.__OM_SOURCE_PRODUCT__="opengame"'));
+    assert.ok(guestHtml.includes('<meta name="cloud-features" content="gameStudio">'));
     assert.ok(guestHtml.includes('<meta name="openmotion-runtime" content="cloud-diskless" data-editor-open="1" data-file-source="query">'));
     assert.ok(guestHtml.includes('<meta name="openmotion-auth" content="guest" data-one-tap="0">'));
     assert.ok(!guestHtml.includes('data-editor-bootstrap'), 'guests must not receive authenticated editor fetch preloads');
 
-    // 2. A verified om_session cookie receives content="session" and a distinct ETag.
+    const cn = await requestPage({ 'CF-IPCountry': 'XX', 'X-Vercel-IP-Country': 'cn', 'If-None-Match': guestTag });
+    assert.equal(cn.status, 200);
+    assert.equal(await cn.text(), guestHtml.replace('window.__OM_IP_COUNTRY__="US"', 'window.__OM_IP_COUNTRY__="CN"'));
+    assert.notEqual(cn.headers.get('etag'), guestTag);
+    const missing = await requestPage({ 'If-None-Match': guestTag });
+    assert.equal(missing.status, 200);
+    assert.doesNotMatch(await missing.text(), /__OM_IP_COUNTRY__/);
+    const missingTag = missing.headers.get('etag');
+    assert.ok(missingTag);
+    const invalid = await requestPage({ 'X-Country-Code': 'INVALID', 'If-None-Match': missingTag });
+    assert.equal(invalid.status, 304);
+
+    // A verified om_session cookie receives content="session" and a distinct ETag.
     const ws = authStore.seedWorkspace({ role: 'owner', name: 'Hint Workspace' });
     const session = await createBrowserSession(authStore, {
       userId: ws.user.id,
       workspaceId: ws.workspace.id,
     });
-    const sessionRes = await app.request(`/editor/${projectId}`, {
-      headers: { cookie: `${SESSION_COOKIE_NAME}=${session.token}` },
-    });
+    const sessionHeaders = { ...us, cookie: `${SESSION_COOKIE_NAME}=${session.token}` };
+    const sessionRes = await requestPage({ ...sessionHeaders, 'If-None-Match': guestTag });
     assert.equal(sessionRes.status, 200);
     assert.notEqual(sessionRes.headers.get('etag'), guestRes.headers.get('etag'));
     const sessionHtml = await sessionRes.text();
+    assert.ok(sessionHtml.includes('<script>window.__OM_IP_COUNTRY__="US";</script>'));
     assert.ok(sessionHtml.includes('<meta name="openmotion-auth" content="session" data-one-tap="0">'));
     assert.ok(sessionHtml.includes('data-editor-bootstrap'));
 
-    // 3. A present-but-unverifiable cookie is not a session: an expired or revoked om_session
-    //    renders the guest shell, so auth-only editor preloads never fire 401s.
+    for (const [headers, response] of [[us, guestRes], [sessionHeaders, sessionRes]] as const) {
+      const tag = response.headers.get('etag');
+      assert.ok(tag);
+      const cached = await requestPage({ ...headers, 'If-None-Match': tag });
+      assert.equal(cached.status, 304);
+      assert.equal(await cached.text(), '');
+      assert.ok(cached.headers.get('content-security-policy-report-only'));
+      for (const name of ['etag', 'cache-control', 'vary', 'content-security-policy-report-only']) {
+        assert.equal(cached.headers.get(name), response.headers.get(name));
+      }
+    }
+
+    // Expired and revoked cookies receive the guest shell without editor preloads.
     const revokedSession = await createBrowserSession(authStore, {
       userId: ws.user.id,
       workspaceId: ws.workspace.id,
@@ -341,7 +373,7 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
     await authStore.revokeSessionByTokenHash(revokedSession.tokenHash);
     for (const staleToken of ['expired-session-token-value-1234', revokedSession.token]) {
       const staleRes = await app.request(`/editor/${projectId}`, {
-        headers: { cookie: `${SESSION_COOKIE_NAME}=${staleToken}` },
+        headers: { ...us, cookie: `${SESSION_COOKIE_NAME}=${staleToken}` },
       });
       assert.equal(staleRes.status, 200);
       const staleHtml = await staleRes.text();
@@ -353,7 +385,7 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
       assert.equal(staleRes.headers.get('etag'), guestRes.headers.get('etag'));
     }
 
-    // 4. OIDC deployment with One Tap configured advertises data-one-tap="1".
+    // OIDC deployment with One Tap configured advertises data-one-tap="1".
     const { app: oneTapApp } = createOidcTestApi(runtimeRoot, {
       OPENDESIGN_API_URL: 'https://amr-api.example.test',
       OPENDESIGN_INTERNAL_API_TOKEN: 'test-internal-token',
@@ -363,7 +395,7 @@ describe('Cloud guest public external playable routes, HTML auth hints, and auth
     const oneTapHtml = await (await oneTapApp.request('/agent?mode=game')).text();
     assert.ok(oneTapHtml.includes('<meta name="openmotion-auth" content="guest" data-one-tap="1">'));
 
-    // 5. AUTH_MODE=dev advertises content="dev".
+    // AUTH_MODE=dev advertises content="dev".
     const { app: devApp } = createOidcTestApi(runtimeRoot, { AUTH_MODE: 'dev' });
     const devHtml = await (await devApp.request('/agent?mode=game')).text();
     assert.ok(devHtml.includes('<meta name="openmotion-auth" content="dev" data-one-tap="0">'));

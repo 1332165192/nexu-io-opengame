@@ -36,6 +36,16 @@ scratch
 outputs
 research
 
+# Workstation modeling and rendering tools. Keep handbook resources available to the server.
+skills/openmotion-game/scripts/forge*.py
+skills/openmotion-game/scripts/forge_workers
+skills/openmotion-game/scripts/local_3d_*.py
+skills/openmotion-game/cinematic-scene-rendering/agents
+skills/openmotion-game/cinematic-scene-rendering/assets
+skills/openmotion-game/cinematic-scene-rendering/scripts
+skills/openmotion-game/cinematic-scene-rendering/web
+docs-site
+
 # Prism delivers playable templates. Studio imports these four showcase covers during its build.
 templates/games/**
 !templates/games/*/game.json

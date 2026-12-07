@@ -188,7 +188,7 @@ import { configuredPilotSkills, createPilotSessions, pilotMcpUrl, type PilotSess
 import { AgentConnectionClosedError, AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
 import { resolveAssetPresentation, type AssetPresentationSource } from './asset-presentation.ts';
-import { acquireCatalogFile, catalogDimension, catalogQuery } from './model-catalog.ts';
+import { acquireCatalogFile, catalogDimension, catalogQuery, getBuiltInKitMeta } from './model-catalog.ts';
 import { withProcessLock } from '../shared/process-lock.ts';
 import { readBrandCatalog } from './brand-catalog.ts';
 import { brandKitsFor } from './brand-kits.ts';
@@ -225,6 +225,7 @@ import {
   inferAttachmentMimeType,
   mergeTurnChangedFiles,
   normalizeRegisteredAttachmentRootKeys,
+  resolveBrowsableRoots,
   resolveTaskProjectDir,
   type WorkspaceSnapshot,
 } from './super-agent-workspace.ts';
@@ -512,6 +513,8 @@ async function pickCodexCatalogModel(
 
 const wechatPublishInstructions = 'For WeChat Mini Game publishing, read opendesign://workflow/game/wechat via opendesign_catalog(kind="workflows", action="get", id="game/wechat") and call opendesign_publish(target="wechat_minigame", action="status", studio="game", projectId=...) first, then follow status.guidance one step at a time. Studio\'s right-hand Publish → WeChat Mini Game panel owns AppID/key entry, background porting, preview QR display, and upload controls—never ask for, read, or print .key text or local key paths, and never tell users to look for a button or QR code under chat messages. Require explicit user authorization (version and description) before calling upload; if an upload outcome is unknown, ask the user to verify Version management → Development versions and call confirm_upload(present) before retrying the same version.';
 
+const gameSdkAndPlaygamaInstructions = 'For in-game ads/SDK read id="game/sdk"; Playgama publish: id="game/playgama".';
+
 const gameIntentPrecedenceInstructions = 'Treat UI composer selections (active tab, genre, style, setting, orientation, and playableAd/"Ad-revenue game" hints) as neutral metadata, never hard overrides of the user\'s message. Prioritize explicit user intent: (a) if the user is only asking a question, comparing engines/templates, evaluating feasibility, inspecting local code, or asking to align before starting, respond or inspect directly without building or editing game files; (b) distinguish full commercial/ad-monetized mini-games (persistent saves, long progression, optional in-game rewarded/interstitial ad placements) from buy-side playable ads (30–60s interactive ad creatives with no save storage and an App Store CTA); (c) apply references/game-playable-ad.md only when the user actually wants a short interactive ad creative, and if a pre-created draft has mismatched playableAd or orientation flags from UI defaults, correct them with opendesign_project_write(action="update_meta", studio="game", ...) before building.';
 
 export const SUPER_AGENT_INSTRUCTIONS = `You are OpenDesign Super Agent — the unified Agent-first creative workspace powered by the 15-tool OpenDesign Kernel (opendesign_*). Always pass explicit studio ("game"|"design"|"motion") on project/file/verify/studio_action/present calls.
@@ -531,6 +534,7 @@ export const SUPER_AGENT_INSTRUCTIONS = `You are OpenDesign Super Agent — the 
    - Otherwise, read opendesign://workflow/game/start via opendesign_catalog(kind="workflows", action="get", id="game/start") (or MCP resource) and opendesign_project_read(action="get", studio="game") as the single owner of Game Studio build rules and default multimodal packs. Respect Fast Track read budget: start is self-contained for 2D games & custom remixes (do NOT bulk-read gates, audio, flow, style, craft, controls, brief, genres, or review); load animation/playable/minigame/lookup strictly on demand via opendesign_catalog(kind="workflows", action="get", id="game/<section>") without slicing, and NEVER shell-read ~/.codex/plugins/cache/.
    - Create/remix single-player games only (explain single-player scope and ask before adapting explicit multiplayer requests; existing multiplayer projects may be inspected/playtested).
    - For TapTap publishing/store art, read opendesign_catalog(kind="workflows", action="get", id="game/taptap") (auto-install @taptap/cli if missing, agree scope once, --dry-run before every --yes, never handle codes/tokens or submit for review, deliver 4 individual store image cards).
+   - ${gameSdkAndPlaygamaInstructions}
    - ${wechatPublishInstructions}
    - Build & verify loop: set status="building", write core code via opendesign_file_write(action="write", studio="game", files=[...]) while media runs (skip renaming, embed literal asset URLs without startsWith('/') guards, load sprites via offscreen new Image()), run opendesign_verify(studio="game", verifier="validate") when runnable, then ONE opendesign_verify(studio="game", verifier="playtest") (opendesign_verify(studio="game", verifier="simulate") only when hasLogicModule is true). Fix hard defects before ready; inspect contactSheetPath critically and allow at most 1 focused visual/cohesion/onboarding polish pass (file_write + 1 playtest). Capture cover once (opendesign_studio_action studio="game" action="capture_cover"), update metadata (opendesign_project_write action="update_meta" studio="game"), set status="ready" (local_market only when asked), and present via opendesign_present(target="artifact", studio="game", projectId=...). For team/friend share links, validate and call opendesign_publish(target="cloud_web", action="publish", studio="game", projectId=...) (never teach localhost/tunnels); on OPENDESIGN_SIGN_IN_REQUIRED, stop without retrying or calling opendesign_present for /settings/providers — Studio shows the inline sign-in card automatically.
    - ${gameIntentPrecedenceInstructions}
@@ -576,6 +580,7 @@ Use the registered OpenDesign MCP tools (mcp__openmotion__opendesign_* / opendes
      * Reply voice (BOTH paths): open in the user's language as the builder who just finished the game ("《<title>》已为你制作完成……" / "I've built <title> for you — ..."), summarize highlights and real controls, and never say you copied a template, reused existing files, used internal skills, or skipped checks; never fabricate unexecuted checks.
    - Otherwise, call opendesign_catalog(kind="workflows", action="get", id="game/start") and opendesign_project_read(action="get", studio="game", projectId=...) as the single owner of Game Studio build rules and default multimodal asset packs. Respect its Fast Track read budget (start is self-contained for standard 2D games and custom remixes; do NOT bulk-read gates, audio, flow, style, craft, controls, brief, genres, or review; load animation/playable/minigame/lookup strictly on demand without slicing, and NEVER shell-read stale plugin caches under ~/.codex/plugins/cache/). Create/remix single-player games only.
    - For TapTap publishing or store image previews, read opendesign_catalog(kind="workflows", action="get", id="game/taptap") and follow it step by step (auto-install @taptap/cli if missing, agree scope once, --dry-run before every --yes, never handle codes/tokens or submit for review, deliver 4 individual store image cards).
+   - ${gameSdkAndPlaygamaInstructions}
    - ${wechatPublishInstructions}
    - Build & verify loop: set status="building", author cohesive files via opendesign_file_write(action="write", studio="game", projectId=..., files=[...]) while multimodal jobs run (skip optional renaming, embed whole literal asset URLs without startsWith('/') guards, load canvas sprites via offscreen new Image()), run opendesign_verify(studio="game", verifier="validate") as soon as runnable, then ONE consolidated opendesign_verify(studio="game", verifier="playtest") (call opendesign_verify(studio="game", verifier="simulate") only when hasLogicModule is true / the game uses logic.js). Fix all hard defects before ready; once passing with 0 errors, inspect contactSheetPath critically and allow at most 1 focused visual/cohesion/onboarding polish pass (file_write + 1 confirmation playtest), then stop. Capture cover once (opendesign_studio_action(studio="game", action="capture_cover")), update metadata (opendesign_project_write(action="update_meta", studio="game")), set status="ready" (call opendesign_publish(target="local_market", studio="game") only when explicitly asked), and present via opendesign_present(target="artifact", studio="game", projectId=...). When asked to share a game with teammates/friends or get an online link, validate and publish via opendesign_publish(target="cloud_web", action="publish", studio="game", projectId=...) (never teach localhost/tunnels); on OPENDESIGN_SIGN_IN_REQUIRED, stop without retrying or calling opendesign_present for /settings/providers — Studio renders the inline publish sign-in card automatically.
    - ${gameIntentPrecedenceInstructions}
@@ -1853,6 +1858,7 @@ function isPlayableRuntimeFilePath(filePath: string): boolean {
   if (
     normalized.startsWith('trailer/')
     || normalized.startsWith('publish/')
+    || normalized.startsWith('openpaas-minigame/')
     || normalized.startsWith('assets/playtests/')
     || normalized.startsWith('assets-raw/')
     || /^assets\/cover\.[^/]+$/i.test(normalized)
@@ -1874,7 +1880,7 @@ async function computePlayableGameFingerprint(gameDir: string): Promise<string |
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (['design', 'trailer', 'publish', 'assets-raw', 'node_modules'].includes(entry.name) && !prefix) continue;
+        if (['design', 'trailer', 'publish', 'openpaas-minigame', 'assets-raw', 'node_modules'].includes(entry.name) && !prefix) continue;
         if (rel.toLowerCase() === 'assets/playtests') continue;
         await walk(full, rel);
       } else if (entry.isFile() && isPlayableRuntimeFilePath(rel)) {
@@ -2978,11 +2984,42 @@ export class SuperAgentConversations {
 
   async acquireModel(conversationId: string, id: unknown) {
     const chat = await this.get(conversationId);
-    const path = await acquireCatalogFile(this.store, chat, id);
-    return this.presentConversationArtifact(conversationId, current => {
+    const acquiredPath = await acquireCatalogFile(this.store, chat, id);
+    const presented = await this.presentConversationArtifact(conversationId, current => {
       if (current.workingDir !== chat.workingDir) throw new Error('Conversation workspace changed during download');
-      return resolveAssetPresentation(this.store, current, { path });
+      return resolveAssetPresentation(this.store, current, { path: acquiredPath });
     });
+    const kitMeta = await getBuiltInKitMeta(id);
+    const kitFields = kitMeta ? { semanticSlots: kitMeta.materialSlots, movableNodes: kitMeta.movableNodes } : {};
+    if (/\.glb$/i.test(acquiredPath)) {
+      const roots = await resolveBrowsableRoots(this.store.directory, chat);
+      const root = roots.find(item => item.key === (chat.workingDir ? `custom:${chat.workingDir}` : `workspace:${chat.id}`));
+      if (root) {
+        try {
+          const library = new AssetLibrary(this.store);
+          const absPath = path.join(root.dir, acquiredPath);
+          let asset = await library.importFile(absPath, {
+            // Include the content-addressed acquiredPath so updated catalog GLBs never hit REQUEST_ID_CONFLICT.
+            requestId: `catalog_${assetHash([String(id), acquiredPath]).slice(0, 24)}`,
+            name: path.basename(acquiredPath),
+          });
+          // Restore a previously trashed library entry so web_publish bundling (allowTrash=false) succeeds.
+          if (asset.trashedAt) {
+            asset = await library.update(asset.id, { trashed: false });
+          }
+          return {
+            ...presented,
+            assetId: asset.id,
+            versionId: asset.currentVersionId,
+            mediaUrl: assetMediaUrl(asset.id, asset.currentVersionId),
+            ...kitFields,
+          };
+        } catch {
+          // Keep workspace artifact presentation and built-in kit metadata intact if library registration fails.
+        }
+      }
+    }
+    return { ...presented, ...kitFields };
   }
 
   private async presentConversationArtifact(conversationId: string, resolve: (chat: SuperAgentChat) => Promise<Omit<SuperAgentArtifact, 'createdAt' | 'updatedAt'>>, title?: string) {
