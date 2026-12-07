@@ -56,7 +56,8 @@ test('Streamable HTTP /mcp supports initialize, tools/list, tools/call, scoped t
   fixture(async store => {
     const previousKernel = process.env.OPENDESIGN_MCP_KERNEL;
     delete process.env.OPENDESIGN_MCP_KERNEL;
-    const running = await startServer(store, 0, { editor: false });
+    const editorToken = 'local-editor-fixture';
+    const running = await startServer(store, 0, { editor: false, editorToken });
     const port = (running.server.address() as { port: number }).port;
     const origin = `http://127.0.0.1:${port}`;
     const mcpUrl = `${origin}${MCP_HTTP_PATH}`;
@@ -271,7 +272,7 @@ test('Streamable HTTP /mcp supports initialize, tools/list, tools/call, scoped t
 
         const revokeRes = await fetch(`${origin}${MCP_TOKENS_API}/${readTokenBundle.summary.id}`, {
           method: 'DELETE',
-          headers: { Origin: origin },
+          headers: { Origin: origin, Authorization: `Bearer ${editorToken}` },
         });
         assert.equal(revokeRes.status, 200);
 

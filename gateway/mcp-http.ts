@@ -315,7 +315,7 @@ export class McpHttpGateway {
 
   canManageTokens(req: IncomingMessage, editorToken?: string, env = process.env): boolean {
     return Boolean(editorToken && req.headers.authorization === `Bearer ${editorToken}`)
-      || (isLocalMcpListener(env) && isDirectLoopback(req));
+      || (!this.isAuthRequired(env) && isDirectLoopback(req));
   }
 
   async status(fallbackOrigin: string, env: NodeJS.ProcessEnv = process.env): Promise<McpHttpStatus> {
