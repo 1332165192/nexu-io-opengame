@@ -52,6 +52,7 @@ export function HomeDesignShelf({ active, onSelectDesignScene, onOpenProject }: 
 
   const openAll = () => {
     reportCreativeClick('explore', 'explore_feed', 'view_all_templates', { studio: 'design' });
+    // Design Studio has no all-scenario view: "All" lands on its default first tab (Prototype), as the top nav does.
     onSelectDesignScene(scenario === 'all' ? 'prototype' : scenario);
   };
   const openPreview = (index: number, trigger: HTMLButtonElement, template: DesignTemplateSummary) => {
