@@ -65,6 +65,7 @@
       "openmotion_game_set_status",
       "openmotion_game_publish",
       "openmotion_game_tune",
+      "openmotion_game_customize",
       "openmotion_game_community",
       "openmotion_game_wechat"
     ],

@@ -472,6 +472,7 @@ export async function markNativeComponentFailed(root, componentId, { errorCode =
   return true;
 }
 
+/** @param {string[] | null} onlyComponents */
 export async function nativeRuntimeStatus(root, onlyComponents = null, options = {}) {
   const native = await configureNativeEnvironment(root);
   if (!native) {
@@ -650,6 +651,7 @@ export async function ensureNativeRuntime(root, components) {
   if (failed) throw failed.reason;
 }
 
+/** @param {string[] | null} onlyComponents */
 export async function startNativePreparation(root, retry = false, onlyComponents = null) {
   const launchKey = Array.isArray(onlyComponents) ? `${root}\0${onlyComponents.join(',')}` : root;
   if (launching.has(launchKey)) return launching.get(launchKey);

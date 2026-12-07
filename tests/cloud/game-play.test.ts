@@ -290,6 +290,9 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
       assert.equal(htmlRes.status, 200);
       assert.match(htmlRes.headers.get('content-type') ?? '', /^text\/html/);
       const csp = htmlRes.headers.get('content-security-policy') ?? '';
+      assert.match(csp, /script-src [^;]*data: blob:/);
+      assert.match(csp, /style-src [^;]*data: blob:/);
+      assert.match(csp, /worker-src 'none'/);
       assert.match(csp, /sandbox allow-scripts/);
       assert.match(csp, /allow-same-origin/);
       assert.match(csp, new RegExp(`frame-ancestors 'self' ${APP_ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
@@ -308,6 +311,7 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
       const svgRes = await app.request(new URL('./assets/icon.svg', baseDirUrl).href);
       assert.equal(svgRes.status, 200);
       assert.equal(svgRes.headers.get('content-type'), 'image/svg+xml');
+      assert.doesNotMatch(svgRes.headers.get('content-security-policy') ?? '', /(?:script|style)-src [^;]*(?:blob:|data:)/);
 
       // 5. Path traversal and hidden-file attempts are rejected cleanly (400 INVALID_PATH on route match)
       const encodedSlashTraversal = await app.request(
@@ -384,6 +388,7 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
     const retryEntry = await app.request(`${previewData.url}&gameStartup=1`);
     assert.equal(retryEntry.status, 200);
     const retryHtml = await retryEntry.text();
+    assert.ok(retryHtml.includes('data-om-game-ads-mock="1"'));
     assert.ok(retryHtml.includes("type:'opengame:startup',state"));
   });
 
@@ -705,10 +710,12 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
 
     // Plain play with a tampered `rev` still reads the pinned snapshot revision.
     const playRes = await pinnedApp.request(
-      `${APP_ORIGIN}/motion-api/games/shared-neon/play/index.html?rev=tampered`,
+      `${APP_ORIGIN}/motion-api/games/shared-neon/play/index.html?rev=tampered&omViewportGuard=1`,
     );
     assert.equal(playRes.status, 200);
-    assert.match(await playRes.text(), /shared snapshot/);
+    const shareHtml = await playRes.text();
+    assert.match(shareHtml, /shared snapshot/);
+    assert.doesNotMatch(shareHtml, /data-om-game-ads-mock/);
     assert.deepEqual(shareSource.readRevisions, ['snap-2026-11']);
 
     // Path-embedded preview token plus a tampered `rev` also reads the pinned revision.

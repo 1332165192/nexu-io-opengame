@@ -4,7 +4,7 @@ import {
   cloudMcpLocalMigrationInstructions,
   cloudMcpPostAuthorizationInstructions,
 } from '../../shared/integration.ts';
-import { wechatGameTool } from '../../shared/game-tools.ts';
+import { wechatGameTool, gameCustomizeTool } from '../../shared/game-tools.ts';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
 import { finalVideoTool } from '../../shared/phase1-tools.ts';
 import { VERSION } from '../../shared/version.ts';
@@ -111,8 +111,11 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
     ? [...(templatePresentation ? [templatePresentation.tool] : []), finalVideoTool]
     : [];
 
-  const gameTools = options.dispatcher.supportsWechatPublish ? [wechatGameTool] : [];
-  const registry = createToolRegistry(cloudPhase1Tools(options.publicOrigin), 'phase1-cloud', [...gameTools, ...extensions]);
+  const registry = createToolRegistry(cloudPhase1Tools(options.publicOrigin), 'phase1-cloud', [
+    ...(options.dispatcher.supportsWechatPublish ? [wechatGameTool] : []),
+    ...(options.dispatcher.supportsGameCustomize ? [gameCustomizeTool] : []),
+    ...extensions,
+  ]);
   // A cloud Pilot turn gets only the workspace game tools for its one game (OPEND-6188). Pilot generates game
   // assets itself and writes them into the game project, so media and asset-library tools are not offered.
   const pilotTurn = options.auth.authMethod === 'pilot_turn' ? options.auth.pilotTurn : undefined;

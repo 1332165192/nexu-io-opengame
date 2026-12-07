@@ -17,6 +17,8 @@ vi.mock('../motion/reporting', async importOriginal => {
 
 import { I18nProvider } from '../i18n/I18n';
 import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { bundledGames, gameApi } from '../motion/game/gameCatalog';
+import { persistGameCopy, resetGameSkinsForTest } from '../motion/game/gameSkins';
 import { publishAccountAttribution } from '../motion/pageTracking';
 import { buildShareOnXUrl, WebPublishPopover } from './WebPublishPopover';
 
@@ -56,6 +58,7 @@ afterEach(async () => {
   }
   container?.remove();
   container = null;
+  resetGameSkinsForTest();
   setCachedCloudDisklessMode(null);
   vi.restoreAllMocks();
 });
@@ -224,6 +227,40 @@ it('signs in with OpenDesign in-place and automatically deploys and copies the l
   expect(signInReport?.properties).toMatchObject({ outcome: 'success', account_state: 'signed_in', is_guest: false });
   const publishReport = reportedEvents.find(e => e.event === 'web_publish_result' && e.properties.action === 'publish');
   expect(publishReport?.properties).toMatchObject({ outcome: 'success', account_state: 'signed_in', is_guest: false });
+});
+
+it.each([true, false])('describes Motion sharing as a video preview (signed in: %s)', async signedIn => {
+  const accountState = signedIn ? 'signed-in' : 'signed-out';
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/motion-api/settings/account')) {
+      return jsonResponse({ state: accountState, user: signedIn ? { id: 'u1' } : undefined });
+    }
+    if (url.includes('/motion-api/web-publish/motion/reel')) {
+      return jsonResponse({
+        targetKind: 'motion', targetId: 'reel', title: 'Product Reel',
+        accountSignedIn: signedIn, accountState, freshness: 'unknown',
+        fileCount: 3, totalBytes: 512, publications: [], deployments: [], active: null,
+      });
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  }));
+
+  await act(async () => {
+    root!.render(
+      <I18nProvider initialLocale="en">
+        <WebPublishPopover targetKind="motion" targetId="reel" title="Product Reel" />
+      </I18nProvider>,
+    );
+  });
+  await act(async () => container!.querySelector<HTMLButtonElement>('.om-web-publish-trigger')!.click());
+  await flushUi();
+
+  const popover = document.querySelector('.om-web-publish-popover');
+  expect(popover?.textContent).toContain(signedIn
+    ? 'Anyone with the link can watch the video preview in a browser.'
+    : 'Sign in to OpenDesign to publish the video preview and get a share link.');
+  if (signedIn) expect(popover?.textContent).toContain('Publish preview & copy link');
 });
 
 it('renders Link access switch, Update live link when outdated, new_link rotation when stopped, and compact trigger', async () => {
@@ -496,6 +533,83 @@ it('publishes with the hosted web session and refreshes an outdated game without
   await flushUi();
   expect(document.body.textContent).toContain('Up to date');
   expect(methods).toEqual(['GET', 'POST']);
+});
+
+it('publishes, copies, updates, closes and reopens a Motion preview with the browser session', async () => {
+  setCachedCloudDisklessMode(true);
+  const url = 'https://preview.example.test/share/motion/same-link/index.html';
+  const copy = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copy } });
+  const actions: string[] = [];
+  let publication: { status: string; url: string | null; slug: string } | null = null;
+  let freshness = 'unknown';
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    expect(String(input).split('?')[0]).toBe('/motion-api/web-publish/motion/reel');
+    expect(init?.credentials).toBe('same-origin');
+    if (!init?.method || init.method === 'GET') {
+      return jsonResponse({ active: publication, publications: publication ? [publication] : [], freshness, accountSignedIn: true });
+    }
+    const action = init.method === 'DELETE' ? 'stop' : JSON.parse(String(init.body)).deployMode;
+    actions.push(action);
+    publication = { status: action === 'stop' ? 'stopped' : 'published', url: action === 'stop' ? null : url, slug: 'same-link' };
+    freshness = 'current';
+    return jsonResponse({ publication, deployment: publication, url: publication.url });
+  });
+  vi.stubGlobal('fetch', fetch);
+  await act(async () => root!.render(
+    <I18nProvider initialLocale="en"><WebPublishPopover targetKind="motion" targetId="reel" autoOpen /></I18nProvider>,
+  ));
+  await flushUi();
+  async function click(selector: string, label?: string) {
+    const button = [...document.querySelectorAll<HTMLButtonElement>(selector)].find(b => !label || b.textContent?.includes(label));
+    expect(button).toBeTruthy();
+    await act(async () => button!.click());
+    await flushUi();
+  }
+  await click('button', 'Publish preview & copy link');
+  expect(copy).toHaveBeenCalledWith(url);
+  expect(document.querySelector('a[aria-label="Open in new window"]')?.getAttribute('href')).toBe(url);
+  freshness = 'outdated';
+  await click('button[aria-label="Refresh status"]');
+  expect(document.body.textContent).toContain('Changes pending');
+  await click('button', 'Update live link');
+  expect(document.body.textContent).toContain('Up to date');
+  await click('button[role="switch"]');
+  expect(document.body.textContent).toContain('The link is disabled');
+  await click('button', 'Reopen share link');
+  expect(document.querySelector('a[aria-label="Open in new window"]')?.getAttribute('href')).toBe(url);
+  expect(actions).toEqual(['publish', 'publish', 'stop', 'resume']);
+  expect(fetch.mock.calls.every(([url]) => String(url).startsWith('/motion-api/web-publish/motion/reel'))).toBe(true);
+});
+
+it.each([true, false])('waits for the last edit before updating the live link (save succeeds: %s)', async succeeds => {
+  setCachedCloudDisklessMode(true);
+  const game = { ...bundledGames[0], id: 'my-copy', shelfProjectId: 'shelf-copy', shelfRevision: 'r1' };
+  const published: string[] = [];
+  const publication = { status: 'published', url: 'https://preview.test/game/copy', sourceRevision: 'r0' };
+  vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'POST') published.push(JSON.parse(String(init.body)).revision);
+    return jsonResponse(init?.method === 'POST' ? { publication, deployment: publication, url: publication.url }
+      : { active: publication, accountSignedIn: true, publications: [publication], freshness: 'outdated' });
+  }));
+  await act(async () => root!.render(
+    <I18nProvider initialLocale="en"><WebPublishPopover targetKind="game" targetId={game.id} revision="r1" autoOpen /></I18nProvider>,
+  ));
+  await flushUi();
+  const deferred = Promise.withResolvers<typeof game>();
+  vi.spyOn(gameApi, 'saveRemixState').mockImplementation(() => deferred.promise);
+  const saving = persistGameCopy(game, { params: { time: 90 } }).catch(() => {});
+  const update = [...document.body.querySelectorAll('button')].find(button => button.textContent?.includes('Update live link'));
+  await act(async () => update!.click());
+  expect(published).toEqual([]);
+  await act(async () => {
+    if (succeeds) deferred.resolve({ ...game, shelfRevision: 'r2' });
+    else deferred.reject(new Error('Save conflict'));
+    await saving;
+  });
+  await flushUi();
+  expect(published).toEqual(succeeds ? ['r2'] : []);
+  if (!succeeds) expect(document.body.textContent).toContain('Save conflict');
 });
 
 it('does not claim clipboard success when async post-publish copy is rejected, shows confirmation state with manual copy and Share on X, and reports real copy outcome', async () => {
@@ -870,11 +984,15 @@ it('displays cached share stats and performs stale-while-revalidate remote refre
   expect(triggerCount.textContent).toContain('128');
 });
 
-it('shows zero-player hook inside popover when a published link has 0 plays', async () => {
-  const shareUrl = 'https://open-design.app/artifact/44444444-4444-5444-8444-444444444444/dddddddd-dddd-4ddd-8ddd-dddddddddddd?kind=game';
+it.each([
+  { targetKind: 'game', plays: 0 },
+  { targetKind: 'motion', plays: 0 },
+  { targetKind: 'motion', plays: 3 },
+] as const)('shows the play stats empty state only for game links ($targetKind, $plays plays)', async ({ targetKind, plays }) => {
+  const shareUrl = 'https://open-design.app/artifact/44444444-4444-5444-8444-444444444444/dddddddd-dddd-4ddd-8ddd-dddddddddddd';
   const zeroPub = {
     schemaVersion: 1,
-    targetKind: 'game',
+    targetKind,
     targetId: 'g-zero',
     cloudProjectId: '44444444-4444-5444-8444-444444444444',
     projectId: 'g-zero',
@@ -899,7 +1017,7 @@ it('shows zero-player hook inside popover when a published link has 0 plays', as
     contentFingerprint: 'fp-zero',
     sourceRevision: '1',
     stats: {
-      plays: 0,
+      plays,
       uniquePlayers: 0,
       last7dPlays: 0,
       last7dUniquePlayers: 0,
@@ -917,9 +1035,9 @@ it('shows zero-player hook inside popover when a published link has 0 plays', as
     if (url.endsWith('/motion-api/settings/account')) {
       return jsonResponse({ state: 'signed-in', user: { id: 'u1', email: 'maker@example.com' }, consoleUrl: 'https://open-design.app' });
     }
-    if (url.includes('/motion-api/web-publish/game/g-zero')) {
+    if (url.includes(`/motion-api/web-publish/${targetKind}/g-zero`)) {
       return jsonResponse({
-        targetKind: 'game',
+        targetKind,
         targetId: 'g-zero',
         projectId: 'g-zero',
         title: 'Fresh Arena',
@@ -939,7 +1057,7 @@ it('shows zero-player hook inside popover when a published link has 0 plays', as
   await act(async () => {
     root!.render(
       <I18nProvider initialLocale="en">
-        <WebPublishPopover targetKind="game" targetId="g-zero" title="Fresh Arena" />
+        <WebPublishPopover targetKind={targetKind} targetId="g-zero" title="Fresh Arena" />
       </I18nProvider>,
     );
   });
@@ -951,9 +1069,11 @@ it('shows zero-player hook inside popover when a published link has 0 plays', as
   });
   await flushUi();
 
-  const hook = document.body.querySelector('[data-testid="web-publish-stats-empty"]') as HTMLElement;
-  expect(hook).toBeTruthy();
-  expect(hook.textContent).toContain('Share your link to invite players');
+  const popover = document.querySelector('.om-web-publish-popover');
+  expect(popover?.textContent).toContain('Copy share link');
+  expect(popover?.textContent?.includes('Share your link to invite players')).toBe(targetKind === 'game');
+  expect(popover?.querySelector('[data-testid="web-publish-stats"]')).toBeNull();
+  expect(trigger.querySelector('[data-testid="web-publish-trigger-count"]')).toBeNull();
 });
 
 it('shows the share-invitation strip when stats are missing and surfaces manual refresh failure while preserving cached stats', async () => {

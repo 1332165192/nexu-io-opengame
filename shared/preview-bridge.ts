@@ -815,13 +815,16 @@ var parentOrigin=${safeParentOrigin};
 var targetOrigin=parentOrigin||'*';
 var startMuted=/[?&]audioStartMuted=1(?:&|$)/.test(location.search);
 var state={muted:startMuted,volume:startMuted?0:1,hidden:document.visibilityState==='hidden'};
+var extMutes=Object.create(null);
+function hasExtMute(){for(var k in extMutes){if(extMutes[k]>0)return true;}return false;}
+function isEffMuted(){return state.hidden||state.muted||hasExtMute();}
 var contexts=new Set();
 var gainByCtx=new WeakMap();
 var baseVolByEl=new WeakMap();
 var mediaEls=new Set();
 var origConnect=typeof AudioNode!=='undefined'&&AudioNode.prototype&&AudioNode.prototype.connect;
 function clamp(v){return Math.max(0,Math.min(1,Number.isFinite(v)?v:1));}
-function effGain(){return state.muted||state.hidden?0:clamp(state.volume);}
+function effGain(){return isEffMuted()?0:clamp(state.volume);}
 function ensureMaster(ctx){
   if(!ctx||!origConnect)return null;
   var g=gainByCtx.get(ctx);
@@ -834,7 +837,7 @@ function ensureMaster(ctx){
     origConnect.call(g,dest);
     gainByCtx.set(ctx,g);
     contexts.add(ctx);
-    if((state.muted||state.hidden)&&typeof ctx.suspend==='function'){ctx.suspend().catch(function(){});}
+    if(isEffMuted()&&typeof ctx.suspend==='function'){ctx.suspend().catch(function(){});}
     return g;
   }catch(_){return null;}
 }
@@ -854,6 +857,7 @@ if(origConnect){
   };
 }
 function applyAudio(){
+  var effMuted=isEffMuted();
   var gain=effGain();
   contexts.forEach(function(ctx){
     try{
@@ -866,9 +870,9 @@ function applyAudio(){
           g.gain.value=gain;
         }
       }
-      if((state.hidden||state.muted)&&ctx.state==='running'&&typeof ctx.suspend==='function'){
+      if(effMuted&&ctx.state==='running'&&typeof ctx.suspend==='function'){
         ctx.suspend().catch(function(){});
-      }else if(!state.hidden&&!state.muted&&ctx.state==='suspended'&&typeof ctx.resume==='function'){
+      }else if(!effMuted&&ctx.state==='suspended'&&typeof ctx.resume==='function'){
         ctx.resume().catch(function(){});
       }
     }catch(_){}
@@ -879,7 +883,7 @@ function applyAudio(){
     try{
       if(!baseVolByEl.has(el))baseVolByEl.set(el,clamp(el.volume));
       var base=baseVolByEl.get(el);
-      el.muted=state.muted||state.hidden||gain<=0;
+      el.muted=effMuted||gain<=0;
       el.volume=clamp(base*clamp(state.volume));
     }catch(_){}
   });
@@ -899,7 +903,7 @@ function wakeOnGesture(){
     userInteractedReported=true;
     try{window.parent.postMessage(bridgeToken?{type:'om:preview-user-interacted',token:bridgeToken}:{type:'om:preview-user-interacted'},targetOrigin);}catch(_){}
   }
-  if(state.hidden||state.muted)return;
+  if(isEffMuted())return;
   contexts.forEach(function(ctx){
     try{
       if(ctx.state==='suspended'&&typeof ctx.resume==='function'){
@@ -938,6 +942,11 @@ window.addEventListener('message',function(ev){
   if(typeof d.volume==='number'&&Number.isFinite(d.volume))state.volume=clamp(d.volume);
   applyAudio();
 });
+window.__OM_AUDIO_GUARD_CTRL__={
+  acquireMute:function(src){var k=String(src||'default');extMutes[k]=(extMutes[k]||0)+1;applyAudio();},
+  releaseMute:function(src){var k=String(src||'default');if(extMutes[k]>1){extMutes[k]-=1;}else{delete extMutes[k];}applyAudio();},
+  isMuted:function(){return isEffMuted();}
+};
 try{window.parent.postMessage(bridgeToken?{type:'vela:game-audio-ready',token:bridgeToken}:{type:'vela:game-audio-ready'},targetOrigin);}catch(_){}
 try{window.parent.postMessage(bridgeToken?{type:'om:audio-guard-ready',token:bridgeToken}:{type:'om:audio-guard-ready'},targetOrigin);}catch(_){}
 })();
@@ -977,13 +986,23 @@ export function buildAudioGuardScript(parentOrigin?: string): string {
 
   var masterMuted = false;
   var masterVolume = 1;
+  var extMutes = Object.create(null);
+  var hasExtMute = function() {
+    for (var k in extMutes) {
+      if (extMutes[k] > 0) return true;
+    }
+    return false;
+  };
+  var isEffectiveMuted = function() {
+    return masterMuted || hasExtMute();
+  };
   var clamp01 = function(v) {
     var n = Number(v);
     if (!Number.isFinite(n)) return 1;
     return n < 0 ? 0 : n > 1 ? 1 : n;
   };
   var effectiveGain = function() {
-    return masterMuted ? 0 : clamp01(masterVolume);
+    return isEffectiveMuted() ? 0 : clamp01(masterVolume);
   };
 
   // --- 1. Web Audio API master gain interception ---
@@ -1096,12 +1115,13 @@ export function buildAudioGuardScript(parentOrigin?: string): string {
   function applyMedia(el) {
     var st = ensureMediaTracked(el);
     if (!st) return;
+    var effMuted = isEffectiveMuted();
     try {
       if (origMutedDesc && origMutedDesc.set) {
-        origMutedDesc.set.call(el, masterMuted || st.muted);
+        origMutedDesc.set.call(el, effMuted || st.muted);
       }
       if (origVolDesc && origVolDesc.set) {
-        origVolDesc.set.call(el, masterMuted ? 0 : clamp01(st.volume * masterVolume));
+        origVolDesc.set.call(el, effMuted ? 0 : clamp01(st.volume * masterVolume));
       }
     } catch {}
   }
@@ -1189,10 +1209,27 @@ export function buildAudioGuardScript(parentOrigin?: string): string {
         applyMedia(el);
       });
     }
-    if (masterMuted && window.speechSynthesis && typeof window.speechSynthesis.cancel === 'function') {
+    if (isEffectiveMuted() && window.speechSynthesis && typeof window.speechSynthesis.cancel === 'function') {
       try { window.speechSynthesis.cancel(); } catch {}
     }
   }
+
+  window.__OM_AUDIO_GUARD_CTRL__ = {
+    acquireMute: function(source) {
+      var key = String(source || 'default');
+      extMutes[key] = (extMutes[key] || 0) + 1;
+      applyAll();
+    },
+    releaseMute: function(source) {
+      var key = String(source || 'default');
+      if (extMutes[key] > 1) extMutes[key] -= 1;
+      else delete extMutes[key];
+      applyAll();
+    },
+    isMuted: function() {
+      return isEffectiveMuted();
+    }
+  };
 
   window.addEventListener('message', function(event) {
     if (!event || event.source !== window.parent) return;

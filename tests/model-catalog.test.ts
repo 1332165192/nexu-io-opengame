@@ -187,7 +187,7 @@ test('2D searches keep free source links, verify single original PNGs and scope 
   await assert.rejects(searchModels('forest', '4d'), /Choose 2d or 3d/);
   const [first, second, three] = await Promise.all([searchModels('forest', '2d'), searchModels('forest', '2d'), searchModels('forest')]);
   assert.deepEqual(first, second);
-  assert.deepEqual(three.models, []);
+  assert.deepEqual(three.models.map(row => row.id), ['opengame-kits:nature/alpine_pine']);
   assert.deepEqual(first.models.map(row => [row.id, row.downloadable]), [[id, true], [archive.id, false], [kenney.id, false], [itch.id, false]]);
   assert.equal(first.models[0].author, detail.author);
   assert.equal(first.models[0].dimension, '2d');

@@ -211,7 +211,7 @@ describe('OpenDesignModelGateway Direct S2S HTTP Contract (Zero vela-cli / Zero 
         body: typeof init.body === 'string' ? init.body : undefined,
       });
 
-      if (url === 'https://amr-api.open-design.ai/api/v1/media/models?include_audio=true') {
+      if (url === 'https://amr-api.open-design.ai/api/v1/media/models?include_audio=true&expand=schema') {
         return new Response(
           JSON.stringify({
             models: [
@@ -434,6 +434,44 @@ describe('OpenDesignModelGateway Direct S2S HTTP Contract (Zero vela-cli / Zero 
     assert.equal(result.remoteTaskId, 'custom-task');
   });
 
+  it('reads published speech voices and preserves actor scope when a legacy catalog rejects schema expansion', async () => {
+    const calls: string[] = [];
+    let status = 200;
+    const gateway = new OpenDesignModelGateway({
+      apiUrl: 'https://api.example.test',
+      linkUrl: 'https://link.example.test',
+      internalToken: 'test-token',
+      fetcher: async (input, init) => {
+        const url = new URL(String(input));
+        calls.push(url.search);
+        const headers = new Headers(init?.headers);
+        assert.equal(headers.get('x-internal-token'), 'test-token');
+        assert.equal(headers.get('x-workspace-member-id'), 'member-a');
+        const expanded = url.searchParams.has('expand');
+        if (expanded && status !== 200) return new Response(null, { status });
+        return Response.json({ models: [{
+          model: 'test-speech', kind: 'audio_speech',
+          ...(expanded ? { input_schema: { properties: { voice: { enum: ['river', 'cloud'] } } } } : {}),
+        }] });
+      },
+    });
+    const ctx = { workspaceId: randomUUID(), amrWorkspaceMemberId: 'member-a' };
+    const [speech] = await gateway.listMediaModels(ctx);
+    assert.deepEqual(speech.schemaVoices, ['river', 'cloud']);
+    assert.deepEqual(speech.generationOptions?.fields.find(field => field.key === 'voice')?.choices?.map(choice => choice.value), ['river', 'cloud']);
+    for (status of [400, 422]) {
+      calls.length = 0;
+      const [legacy] = await gateway.listMediaModels(ctx);
+      assert.equal(legacy.modelId, speech.modelId);
+      assert.equal(legacy.schemaVoices, undefined);
+      assert.deepEqual(calls, ['?include_audio=true&expand=schema', '?include_audio=true']);
+    }
+    calls.length = 0;
+    status = 403;
+    await assert.rejects(gateway.listMediaModels(ctx), (error: unknown) => error instanceof GatewayError && error.status === 403);
+    assert.equal(calls.length, 1);
+  });
+
   it('returns an honest empty catalog without fabricated fallback models, skips caching empty results, and scopes cache by actor', async () => {
     const store = new Map<string, string>();
     const deletedKeys: string[] = [];
@@ -456,7 +494,7 @@ describe('OpenDesignModelGateway Direct S2S HTTP Contract (Zero vela-cli / Zero 
 
     const mockFetcher: typeof fetch = async (input, init = {}) => {
       const url = String(input);
-      assert.equal(url, 'https://amr-api.open-design.ai/api/v1/media/models?include_audio=true');
+      assert.equal(url, 'https://amr-api.open-design.ai/api/v1/media/models?include_audio=true&expand=schema');
       const hdrs = new Headers(init.headers);
       const memberId = hdrs.get('x-workspace-member-id');
       if (memberId === 'mem-a') {

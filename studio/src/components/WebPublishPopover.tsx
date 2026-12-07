@@ -17,8 +17,9 @@ import { gatewayRequest } from '../motion/gatewayClient';
 import { notifyProvidersChanged } from '../motion/useProviderDirectory';
 import { publishAccountAttribution } from '../motion/pageTracking';
 import { newTrackingId, send } from '../motion/reporting';
+import { resolveRemixOutputRevision, useCopySyncedVersion } from '../motion/game/gameSkins';
 import { Popover } from './ui/Popover';
-import { WebPublishApiError, webPublishClient, webPublishErrorKind, type WebPublishErrorKind } from './webPublishClient';
+import { supportsHostedWebPublish, WebPublishApiError, webPublishClient, webPublishErrorKind, type WebPublishErrorKind } from './webPublishClient';
 import { WebPublishStatsStrip } from './WebPublishStatsStrip';
 import { normalizeWebPublishStats } from './webPublishStats';
 import './webPublishPopover.css';
@@ -36,8 +37,9 @@ export interface WebPublishPopoverProps {
   lazy?: boolean;
   disabled?: boolean;
   triggerLabel?: string;
-  triggerIcon?: string;
+  triggerIcon?: string | null;
   triggerClassName?: string;
+  showTriggerTitle?: boolean;
   iconOnly?: boolean;
   autoOpen?: boolean;
   onAutoOpenConsumed?: () => void;
@@ -140,6 +142,7 @@ export function WebPublishPopover({
   triggerLabel,
   triggerIcon = 'share-forward-line',
   triggerClassName,
+  showTriggerTitle = true,
   iconOnly = false,
   autoOpen = false,
   onAutoOpenConsumed,
@@ -153,6 +156,7 @@ export function WebPublishPopover({
   triggerPlaysCount,
 }: WebPublishPopoverProps) {
   const { t, locale } = useI18n();
+  const showPlayStats = targetKind !== 'motion';
   const [open, setOpenState] = useState(false);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
@@ -167,13 +171,14 @@ export function WebPublishPopover({
     setOpenState(next);
   }, [targetKind]);
   const hosted = useCloudDisklessMode();
-  const cloudGame = hosted && targetKind === 'game';
+  const remixVersion = useCopySyncedVersion(targetKind === 'game' ? targetId : null);
+  const usesWebSession = hosted && supportsHostedWebPublish(targetKind);
   const [sessionExpired, setSessionExpired] = useState(false);
-  const { account, refresh: refreshAccount, setAccount } = useAccountSummary({ eager: !lazy, enabled: !cloudGame });
+  const { account, refresh: refreshAccount, setAccount } = useAccountSummary({ eager: !lazy, enabled: !usesWebSession });
   const publishHookId = targetKind === 'game' ? 'game_publish_signin' as const : 'cloud_share_signin' as const;
   const [status, setStatus] = useState<WebPublishStatusResponse | null>(null);
   const resolvedAccountState: AccountSummary['state'] | undefined =
-    cloudGame ? (sessionExpired ? 'signed-out' : 'signed-in') : account?.state ?? status?.accountState ?? (status ? (status.accountSignedIn ? 'signed-in' : 'signed-out') : undefined);
+    usesWebSession ? (sessionExpired ? 'signed-out' : 'signed-in') : account?.state ?? status?.accountState ?? (status ? (status.accountSignedIn ? 'signed-in' : 'signed-out') : undefined);
   const accountStateRef = useRef<AccountSummary['state'] | undefined>(resolvedAccountState);
   accountStateRef.current = resolvedAccountState;
   const reportPublish = useCallback((action: 'publish' | 'resume' | 'new_link' | 'stop' | 'copy_link' | 'sign_in', outcome: 'success' | 'failure' | 'cancelled',
@@ -234,6 +239,7 @@ export function WebPublishPopover({
     }
     const requestGeneration = statusGenerationRef.current;
     try {
+      if (targetKind === 'game') await resolveRemixOutputRevision(targetId, revision);
       const next = await webPublishClient.getStatus(targetKind, targetId, {
         filePath,
         sourcePath,
@@ -245,7 +251,9 @@ export function WebPublishPopover({
       setSessionExpired(false);
       setStatus(next);
       if (refreshRemote && !options.silent && next.refreshFailed) {
-        onNotifyRef.current?.(t('Could not refresh play stats. Showing last known data.'), 'error');
+        onNotifyRef.current?.(t(showPlayStats
+          ? 'Could not refresh play stats. Showing last known data.'
+          : 'Could not check share status'), 'error');
       }
     } catch (err) {
       if (requestGeneration !== statusGenerationRef.current) return;
@@ -260,7 +268,7 @@ export function WebPublishPopover({
         setLoading(false);
       }
     }
-  }, [embedUrl, filePath, sourcePath, t, targetId, targetKind, title]);
+  }, [embedUrl, filePath, revision, showPlayStats, sourcePath, t, targetId, targetKind, title]);
 
   useEffect(() => {
     if (!open) {
@@ -268,9 +276,9 @@ export function WebPublishPopover({
       autoRefreshedKeyRef.current = null;
       return;
     }
-    if (!cloudGame) void refreshAccount();
+    if (!usesWebSession) void refreshAccount();
     void refreshStatus(false);
-  }, [cloudGame, open, targetId, filePath, revisionKey, refreshAccount, refreshStatus]);
+  }, [usesWebSession, open, targetId, filePath, revisionKey, remixVersion, refreshAccount, refreshStatus]);
 
   const copyUrl = useCallback(async (url: string, notifyUser = true) => {
     let copiedLink = false;
@@ -324,12 +332,13 @@ export function WebPublishPopover({
         return;
       }
 
+      const outputRevision = targetKind === 'game' ? await resolveRemixOutputRevision(targetId, revision) : undefined;
       const published = await webPublishClient.publish(targetKind, targetId, {
         filePath,
         sourcePath,
         embedUrl,
         deployMode: op,
-        ...(cloudGame && revision ? { revision } : {}),
+        ...(usesWebSession && outputRevision ? { revision: outputRevision } : {}),
         name: title,
       });
       statusGenerationRef.current += 1;
@@ -342,7 +351,7 @@ export function WebPublishPopover({
           targetKind,
           targetId,
           published.publication,
-          cloudGame && op !== 'resume' ? 'current' : published.publication.contentFingerprint ? 'fresh' : (prev?.freshness ?? 'unknown'),
+          usesWebSession && op !== 'resume' ? 'current' : published.publication.contentFingerprint ? 'fresh' : (prev?.freshness ?? 'unknown'),
         ),
       );
 
@@ -365,7 +374,7 @@ export function WebPublishPopover({
       const errorKind = webPublishErrorKind(err);
       reportPublish(op, 'failure', { error_kind: errorKind });
       if (errorKind === 'auth_required') {
-        if (cloudGame) setSessionExpired(true);
+        if (usesWebSession) setSessionExpired(true);
         else void refreshAccount();
       }
       if (errorKind === 'conflict') {
@@ -374,11 +383,11 @@ export function WebPublishPopover({
     } finally {
       setActiveOp(null);
     }
-  }, [cloudGame, revision, activeOp, copyUrl, currentTargetKey, embedUrl, filePath, onNotify, refreshAccount, refreshStatus, reportPublish, sourcePath, t, targetId, targetKind, title]);
+  }, [usesWebSession, revision, activeOp, copyUrl, currentTargetKey, embedUrl, filePath, onNotify, refreshAccount, refreshStatus, reportPublish, sourcePath, t, targetId, targetKind, title]);
 
   // Automatically continue deploying as soon as an in-popover OpenDesign sign-in completes for this exact target.
   useEffect(() => {
-    if (cloudGame) return;
+    if (usesWebSession) return;
     const nextState = account?.state;
     const prevState = prevAccountStateRef.current;
     prevAccountStateRef.current = nextState;
@@ -392,10 +401,10 @@ export function WebPublishPopover({
         void refreshStatus(false);
       }
     }
-  }, [cloudGame, account?.state, currentTargetKey, open, refreshStatus, runMutation]);
+  }, [usesWebSession, account?.state, currentTargetKey, open, refreshStatus, runMutation]);
 
   const handleAccountAction = async (action: 'login' | 'cancel') => {
-    if (cloudGame) {
+    if (usesWebSession) {
       window.location.assign(buildLoginUrl(undefined, { hookId: publishHookId }));
       return;
     }
@@ -453,14 +462,14 @@ export function WebPublishPopover({
 
   // Stale-while-revalidate remote stats once per open when the cached snapshot is older than 60s.
   useEffect(() => {
-    if (!open || !signedIn || !isPublished || !pub || mutating) return;
+    if (!showPlayStats || !open || !signedIn || !isPublished || !pub || mutating) return;
     const refreshKey = `${currentTargetKey}:${pub.slug}`;
     if (autoRefreshedKeyRef.current === refreshKey) return;
     const stale = !pub.statsFetchedAt || Date.now() - pub.statsFetchedAt > 60_000;
     if (!stale) return;
     autoRefreshedKeyRef.current = refreshKey;
     void refreshStatus(true, { silent: true });
-  }, [open, signedIn, isPublished, pub, mutating, currentTargetKey, refreshStatus]);
+  }, [showPlayStats, open, signedIn, isPublished, pub, mutating, currentTargetKey, refreshStatus]);
 
   const handleToggleLinkAccess = () => {
     if (!signedIn || mutating) return;
@@ -510,7 +519,7 @@ export function WebPublishPopover({
           data-active={open || undefined}
           aria-label={shareLabel}
           aria-expanded={open}
-          icon={<RemixIcon name={triggerIcon} size={17} />}
+          icon={<RemixIcon name={triggerIcon ?? 'share-forward-line'} size={17} />}
         />
       ) : (
         <Button
@@ -528,12 +537,12 @@ export function WebPublishPopover({
           data-active={open || undefined}
           data-live={triggerLive || undefined}
           aria-label={shareLabel}
-          title={shareLabel}
+          title={showTriggerTitle ? shareLabel : undefined}
           aria-expanded={open}
         >
-          <RemixIcon name={triggerIcon} size={14} />
+          {triggerIcon && <RemixIcon name={triggerIcon} size={14} />}
           <span className="om-web-publish-trigger-label">{shareLabel}</span>
-          {triggerPlays > 0 ? (
+          {showPlayStats && triggerPlays > 0 ? (
             <span className="om-web-publish-trigger-count" data-testid="web-publish-trigger-count">
               {triggerPlays.toLocaleString(locale)}
             </span>
@@ -589,7 +598,9 @@ export function WebPublishPopover({
           <div className="om-web-publish-row">
             <div className="om-web-publish-row-text">
               <strong>{t('Link access')}</strong>
-              <span>{t('Recipients can view and play this live preview — not your conversation or code.')}</span>
+              <span>{targetKind === 'motion'
+                ? t('Anyone with the link can watch the video preview in a browser.')
+                : t('Recipients can view and play this live preview — not your conversation or code.')}</span>
             </div>
             <Button
               variant="plain"
@@ -632,7 +643,7 @@ export function WebPublishPopover({
             </div>
           )}
 
-          {isPublished && pub?.url && (
+          {showPlayStats && isPublished && pub?.url && (
             <WebPublishStatsStrip stats={pub.stats} isLive />
           )}
 
@@ -721,7 +732,7 @@ export function WebPublishPopover({
                 type="button"
                 className="om-button om-web-publish-full"
                 data-primary
-                disabled={mutating || loading || !prepublishEnabled || (cloudGame && !status)}
+                disabled={mutating || loading || !prepublishEnabled || (usesWebSession && !status)}
                 onClick={() => void runMutation('publish', true)}
               >
                 <RemixIcon
@@ -729,7 +740,9 @@ export function WebPublishPopover({
                   size={15}
                   className={activeOp === 'publish' ? 'om-web-publish-spin' : undefined}
                 />
-                <span>{t(activeOp === 'publish' ? 'Deploying to OpenDesign Cloud…' : 'Deploy & copy link')}</span>
+                <span>{activeOp === 'publish'
+                  ? t('Deploying to OpenDesign Cloud…')
+                  : targetKind === 'motion' ? t('Publish preview & copy link') : t('Deploy & copy link')}</span>
               </Button>
             )}
           </div>
@@ -739,7 +752,9 @@ export function WebPublishPopover({
           <div className="om-web-publish-row-text">
             <strong>{t('Link access')}</strong>
             <span>
-              {t('Sign in with your OpenDesign account to deploy this interactive preview and generate a shareable cloud link.')}
+              {targetKind === 'motion'
+                ? t('Sign in to OpenDesign to publish the video preview and get a share link.')
+                : t('Sign in with your OpenDesign account to deploy this interactive preview and generate a shareable cloud link.')}
             </span>
           </div>
 

@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import type { gamePropPalettes } from '../../../shared/game-prop-palettes';
+import { Select } from '../components/ui/Select';
+import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { Dialog } from '@base-ui/react/dialog';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
@@ -10,9 +13,12 @@ import { catalogDownloadPrompt, type CatalogModel } from '../../../shared/model-
 import './modelCatalog.css';
 
 const modelQueries = [
+  ['Built-in Kits', 'opengame-kits'],
   ['Characters', 'character'], ['Animals', 'animal'], ['Vegetation', 'tree'],
   ['Buildings', 'building'], ['Furniture', 'furniture'], ['Vehicles', 'vehicle'], ['Props', 'crate'], ['Animation', 'animation'],
 ] as const;
+
+const paletteLabels = { original: 'Original', glacier: 'Glacier', ember: 'Ember' } satisfies Record<keyof typeof gamePropPalettes, string>;
 
 const spriteQueries = [
   ['Character sprites', 'character'], ['Animation frames', 'sprite animation'], ['Visual effects', 'explosion'],
@@ -35,6 +41,7 @@ function officialPage(model: CatalogModel) {
 }
 
 function providerName(model: CatalogModel) {
+  if (model.provider === 'opengame-kits') return 'OpenGame Kits';
   const source = officialPage(model);
   if (source?.hostname.endsWith('.itch.io')) return 'itch.io';
   return source && providersByHost[source.hostname.replace(/^www\./, '')] || model.provider;
@@ -109,6 +116,21 @@ export function ModelCatalogView({ query, dimension, conversationId, onAskAgent,
   const [appendCount, setAppendCount] = useState(0);
   const [adding, setAdding] = useState<string | null>(null);
   const [failedImports, setFailedImports] = useState<Set<string>>(() => new Set());
+  const [games, setGames] = useState<{ id: string; title: string }[]>([]);
+  const [gameId, setGameId] = useState(':workspace');
+  const [palette, setPalette] = useState('original');
+  const hasHostedProps = useCloudDisklessMode() && Array.isArray(results) && results.some(model => model.provider === 'opengame-kits');
+  useEffect(() => {
+    if (!hasHostedProps) return;
+    const controller = new AbortController();
+    void motionApi<{ games: { id: string; title: string; source: string; shelfProjectId?: string }[] }>('/games', { signal: controller.signal })
+      .then(({ games }) => {
+        if (!controller.signal.aborted) setGames(games.filter(game => game.source === 'mine' && game.shelfProjectId));
+      })
+      .catch(() => { if (!controller.signal.aborted) notify?.(t('Could not load games'), 'error'); });
+    return () => controller.abort();
+  }, [hasHostedProps]);
+  const targetGame = games.find(game => game.id === gameId);
   const is2d = dimension === '2d';
   const browseQueries = is2d ? spriteQueries : modelQueries;
   useEffect(() => {
@@ -208,7 +230,15 @@ export function ModelCatalogView({ query, dimension, conversationId, onAskAgent,
 
   async function add(id: string) {
     setAdding(id);
-    try { await acquire(id); }
+    try {
+      if (hasHostedProps && targetGame && id.startsWith('opengame-kits:')) {
+        await motionApi('/model-catalog/import', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ gameId: targetGame.id, catalogId: id, palette }),
+        });
+        notify?.(t('Added to {game}', { game: targetGame.title }), 'info');
+      } else await acquire(id);
+    }
     catch {
       setFailedImports(ids => new Set(ids).add(id));
       notify?.(t('Could not add asset'), 'error');
@@ -250,11 +280,17 @@ export function ModelCatalogView({ query, dimension, conversationId, onAskAgent,
         aria-pressed={query === term} onClick={() => search(term)}>{t(label)}</Button>)}
     </div>
     <h3 className="om-model-shelf-title">{category ? t(category[0]) : query ? t('Results for “{query}”', { query }) : is2d ? t('Featured assets') : t('Featured models')}</h3>
+    {hasHostedProps && games.length > 0 && <div className="om-control-row">
+      <Select label={t('Add built-in props to')} value={targetGame?.id ?? ':workspace'} onCommit={setGameId}
+        options={[{ value: ':workspace', label: t('Workspace') }, ...games.map(game => ({ value: game.id, label: game.title }))]} />
+      {targetGame && <Select label={t('Palette')} value={palette} onCommit={setPalette}
+        options={Object.entries(paletteLabels).map(([value, label]) => ({ value, label: t(label) }))} />}
+    </div>}
     <span className="sr-only" role="status">{(results === 'loading' || more === 'loading') && t('Loading…')}</span>
     {results === 'failed' ? <div role="status">{t('Could not load assets')} <Button type="button" variant="ghost" onClick={() => setAttempt(value => value + 1)}>{t('Retry')}</Button></div>
       : Array.isArray(results) && !results.length && more === 'end' ? <p role="status">{t('No assets found')}</p>
       : <ul ref={grid} className="om-model-grid" data-discovery={!query || undefined} aria-busy={results === 'loading' || more === 'loading'}>{Array.isArray(results) && results.map(model => <li key={model.id}>
-        <ModelThumbnail key={model.thumbnailUrl} model={model} preview={is2d} />
+        <ModelThumbnail key={model.thumbnailUrl} model={model} preview={is2d || model.provider === 'opengame-kits'} />
         <div className="om-model-details">
         <strong>{model.title}</strong>
         <div className="om-model-credit">
@@ -263,8 +299,8 @@ export function ModelCatalogView({ query, dimension, conversationId, onAskAgent,
           {' · '}{model.license || t('License not specified')}
         </div>
         <div className="om-model-actions">
-          {model.downloadable && <Button type="button" size="sm" variant="ghost" loading={adding === model.id} disabled={adding !== null} onClick={() => void add(model.id)}>{t('Add to workspace')}</Button>}
-          {(!model.downloadable || failedImports.has(model.id)) && <Button type="button" variant="ghost" size="sm" disabled={!conversationId || !onAskAgent}
+          {model.downloadable && <Button type="button" size="sm" variant="ghost" loading={adding === model.id} disabled={adding !== null} onClick={() => void add(model.id)}>{t(model.provider === 'opengame-kits' && targetGame ? 'Add to game' : 'Add to workspace')}</Button>}
+          {(model.provider !== 'opengame-kits' && (!model.downloadable || failedImports.has(model.id))) && <Button type="button" variant="ghost" size="sm" disabled={!conversationId || !onAskAgent}
             onClick={() => {
               if (conversationId) onAskAgent?.(conversationId, catalogDownloadPrompt({ ...model, sourceUrl: officialPage(model)?.href }, { dimension, conversationId, locale }));
             }}>{t('Ask Agent to download')}</Button>}

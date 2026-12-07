@@ -1,9 +1,4 @@
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
-import { Hono } from 'hono';
-import { GameWebPublishService } from '../src/services/game-web-publish.ts';
-import { publicGameRoutes } from '../src/routes/games/publication.ts';
-import { GameBundleFiles } from '../src/services/game-bundle-files.ts';
 import type { GamePublication } from '../src/services/game-publication-store.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
@@ -13,6 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { getRequestListener } from '@hono/node-server';
+import { createPat } from '../src/auth/pat.ts';
 import { createBrowserSession } from '../src/auth/session.ts';
 import { InMemoryAuthStore } from '../src/auth/store.ts';
 import { createApiApp, loadCloudBridge, type CreateApiAppDeps } from '../src/entrypoints/api.ts';
@@ -25,6 +21,20 @@ import { prismCatalogUrl } from '../shared/prism-publication.ts';
 import { JSDOM } from 'jsdom';
 import { applyRemixSelection } from '../gateway/game-remix-selection.ts';
 import { mediaDigest } from '../shared/repository-media.ts';
+
+/** Execute only the package's startup defaults in an opaque-frame-like launch. */
+function remixQuery(entry: string) {
+  const { window } = new JSDOM(entry, { url: 'https://preview.example/game/', runScripts: 'outside-only' });
+  try {
+    window.history.replaceState = () => { throw new window.DOMException('History unavailable', 'SecurityError'); };
+    const script = window.document.querySelector('script[data-om-remix-defaults]');
+    assert.ok(script, 'saved defaults run before the game starts');
+    window.eval(script.textContent!);
+    return new window.URLSearchParams(window.location.search);
+  } finally {
+    window.close();
+  }
+}
 
 async function listen(t: TestContext, handler: RequestListener) {
   const server = createServer(handler);
@@ -93,6 +103,7 @@ async function shelfConfig(t: TestContext) {
       next.set(file.path, bytes);
       return { path: file.path, size: bytes.length, etag: `"${mediaDigest(bytes)}"` };
     });
+    for (const path of body.deletes ?? []) next.delete(path);
     snapshots.push(next);
     if (create) { creates.add(key); projects.set(projectId, snapshots); }
     const revision = String(snapshots.length);
@@ -110,11 +121,15 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   t.mock.property(process, 'env', { ...process.env, ...config, APP_PRISM_ENV: 'dev', APP_PRISM_CACHE_DIR: cache, APP_PRISM_INTERNAL_ORIGIN: internal });
   const template = new URL('../templates/games/sort-stack/', import.meta.url);
   const html = await readFile(new URL('index.html', template));
-  const manifest = await readFile(new URL('game.json', template));
+  const manifest = Buffer.from(JSON.stringify({
+    ...JSON.parse(await readFile(new URL('game.json', template), 'utf8')),
+    genreId: 'puzzle', tagIds: ['format-2d'], badges: ['featured'],
+  }));
   const cover = await readFile(new URL('cover.webp', template));
   assert.equal(cover.subarray(8, 12).toString(), 'WEBP');
   const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
   const channel = new URL('.', prismCatalogUrl('dev', resourceId));
+  const coverImageUrl = 'https://r.open-design.ai/files/' + mediaDigest(cover);
   const levelPath = 'assets/levels/rules.txt', imagePath = 'assets/art/cover.webp';
   const releases = ['A', 'B', 'withdrawn'].map((label, i) => {
     const id = `00000000-0000-4000-8000-00000000000${i + 1}`;
@@ -125,9 +140,10 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
       params: [{ id: label === 'A' ? 'tempo' : 'gravity', label: 'Speed', min: 1, max: 4, default: 1, step: 1 }],
       heroAsset: 'lead',
     };
-    const metadata = Buffer.from(JSON.stringify({ ...JSON.parse(manifest.toString()), remix }));
+    const metadata = Buffer.from(JSON.stringify({ ...JSON.parse(manifest.toString()), cover: coverImageUrl, remix }));
     const archive = zip([{ name: 'game.json', data: metadata }, { name: 'index.html', data: entry },
-      { name: 'cover.webp', data: cover }, { name: levelPath, data: rules }, { name: imagePath, data: cover }]);
+      { name: 'skins/night/skin.json', data: Buffer.from(JSON.stringify({ css: { accent: '#183560' } })) },
+      { name: levelPath, data: rules }, { name: imagePath, data: cover }]);
     return { id, label, entry, rules, archive, main: new URL(`versions/${id}/main.json`, channel).href, source: `${internal}/files/${mediaDigest(archive)}` };
   });
   const [a, b, withdrawn] = releases;
@@ -144,17 +160,23 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   let active = a;
   const network = globalThis.fetch;
   const shelfRequests: string[] = [];
+  const archiveDownloads: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const identity = { resourceId, environment: 'dev', channel: 'default', publicationId: active.id };
     if (url.href === new URL('manifest.json', channel).href) return Response.json({ ...identity, mainUrl: active.main });
+    if (url.href === coverImageUrl) return new Response(new Uint8Array(cover));
     const packageFile = official.find(item => item.card.source === url.href);
     if (packageFile) return new Response(new Uint8Array(packageFile.archive));
     if (active.id === officialPin && url.href === active.main) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: official.map(item => item.card) } } });
     if (url.href === active.main) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: [
-      { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort the kaleidoscopic rings', source: active.source, isVisible: active !== withdrawn },
+      { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort the kaleidoscopic rings', genreId: 'puzzle', tagIds: ['format-2d'], badges: ['featured'], source: active.source, coverImageUrl, isVisible: active !== withdrawn },
     ] } } });
-    if (url.href === active.source) return new Response(new Uint8Array(active.archive));
+    const pinnedArchive = releases.find(release => release.source === url.href);
+    if (pinnedArchive) {
+      archiveDownloads.push(pinnedArchive.id);
+      return new Response(new Uint8Array(pinnedArchive.archive));
+    }
     assert.equal(url.origin, new URL(config.APP_SHELF_URL).origin, 'unexpected outbound request');
     const response = await network(input, init);
     shelfRequests.push(`${init?.method ?? 'GET'} ${url.pathname}${url.search} ${response.status}`);
@@ -171,14 +193,26 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   });
   const authStore = new InMemoryAuthStore();
   const sessions = new Map<string, string>();
+  const tenants = new Map<string, { userId: string; workspaceId: string }>();
   const teamWorkspaceId = randomUUID();
   for (const name of ['owner', 'teammate', 'other']) {
     const tenant = { workspaceId: name === 'other' ? randomUUID() : teamWorkspaceId, userId: randomUUID() };
+    tenants.set(name, tenant);
     await authStore.ensureDevTenant(tenant);
     const session = await createBrowserSession(authStore, tenant);
     sessions.set(name, `om_session=${session.token}`);
   }
+  const publications = new Map<string, GamePublication>();
   const { app } = createApiApp({
+    gamePublicationStore: {
+      byGame: async id => publications.get(id) ?? null,
+      bySlug: async slug => [...publications.values()].find(row => row.slug === slug) ?? null,
+      async mutate(id, update) {
+        const next = await update(publications.get(id) ?? null);
+        publications.set(id, next);
+        return next;
+      },
+    },
     config: apiConfig, authStore, disableWelcomeBootstrap: true,
     db: {} as CreateApiAppDeps['db'], storage: {} as CreateApiAppDeps['storage'],
     queues: {} as CreateApiAppDeps['queues'], eventBus: {} as CreateApiAppDeps['eventBus'],
@@ -202,6 +236,15 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   const card = (await listed()).find((row: {id: string}) => row.id === 'sort-stack');
   assert.equal(card?.templatePublicationId, a.id);
   const selected = (await (await request(`${game}/card?templatePublicationId=${card.templatePublicationId}`, 200)).json()).templatePublicationId;
+  for (const session of ['owner', 'signed-out']) {
+    for (const query of ['limit=1', 'limit=1&offset=1', 'query=kaleidoscopic&category=genre:puzzle&limit=1']) {
+      await request(games + '?' + query, 200, undefined, session);
+    }
+  }
+  const listingCard = await (await request(game + '/card', 200, undefined, 'signed-out')).json();
+  assert.deepEqual(await bytes(listingCard.cover), cover);
+  await request(game + '/preview-url?warm=1&kind=template&templatePublicationId=' + selected, 200, undefined, 'signed-out');
+  assert.deepEqual(archiveDownloads, [], 'browsing, covers and hover must never download a game archive');
   active = b;
   const second = await syncPrismGameTemplates('dev', cache);
   assert.equal(second.publicationId, b.id);
@@ -256,6 +299,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   await request(game + '/remix', 409, { ...options, templatePublicationId: b.id });
   assert.deepEqual((await mine()).map((row: {id: string}) => row.id), [id]);
   assert.deepEqual(shelfRequests, ['POST /v1/projects 201']);
+  assert.deepEqual(await bytes(created.game.cover), cover);
 
   await t.test('guests can browse and play the public gallery while workspace reads and writes stay scoped', async () => {
     const prefix = '/cloud-api/games';
@@ -273,7 +317,15 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     assert.equal(current.reaction, 0);
     assert.deepEqual(Buffer.from(await (await guest(current.cover)).arrayBuffer()), cover);
 
-    const page = await (await guest(`${prefix}?limit=1&query=kaleidoscopic&category=genre:${current.genre}`)).json();
+    assert.equal(current.genreId, 'puzzle');
+    assert.deepEqual(current.tagIds, ['format-2d']);
+    assert.deepEqual(current.badges, ['featured']);
+    const route = `${prefix}?limit=1&query=kaleidoscopic&category=genre:puzzle`;
+    const page = await (await guest(route)).json();
+    const signedInPage = await (await request(route, 200)).json();
+    assert.deepEqual(signedInPage.games.map((row: { id: string }) => row.id), ['sort-stack']);
+    assert.equal(signedInPage.counts['genre:puzzle'], page.counts['genre:puzzle']);
+    assert.equal(page.games[0].genreId, 'puzzle');
     assert.deepEqual(page.games.map((row: { id: string }) => row.id), ['sort-stack']);
     assert.equal(page.total, 1);
     assert.equal(page.nextOffset, null);
@@ -294,6 +346,9 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     const launch = await (await guest(`${prefix}/sort-stack/preview-url?templatePublicationId=${a.id}`)).json();
     assert.equal(launch.revision, a.id);
     assert.equal(new URL(launch.url).searchParams.get('templatePublicationId'), a.id);
+    const warm = await (await guest(`${prefix}/sort-stack/preview-url?warm=1&kind=template&templatePublicationId=${a.id}`)).json();
+    assert.equal(warm.revision, a.id);
+    await preview(a.id, warm.url);
     await guest(`${prefix}/sort-stack/card?templatePublicationId=invalid`, 400);
     await guest(`${prefix}/${id}/card`, 404);
     await guest(`${prefix}/${id}/files`, 401);
@@ -358,7 +413,8 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   await t.test('a pinned manifest controls customization and the confirmed bytes belong to the Shelf copy', async () => {
     const source = await (await request(`${game}/card?templatePublicationId=${selected}`, 200, undefined, 'signed-out')).json();
     assert.equal(source.remix.params[0].id, 'tempo');
-    const customization = { skinId: 'night', params: { tempo: 3 }, images: { lead: 'data:image/webp;base64,' + cover.toString('base64') } };
+    const uploaded = await readFile(new URL('../templates/games/gold-miner/cover.webp', import.meta.url));
+    const customization = { skinId: 'night', params: { tempo: 3 }, images: { lead: 'data:image/webp;base64,' + uploaded.toString('base64') } };
     const action = { ...options, requestId: randomUUID(), customization };
     const made = await (await request(game + '/remix', 201, action)).json();
     assert.deepEqual(await (await request(game + '/remix', 201, action)).json(), made);
@@ -367,11 +423,99 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     for (const invalid of [{ skinId: 'absent' }, { params: { gravity: 3 } }, { params: { tempo: 6 } }, { images: { undeclared: imagePath } }]) {
       await request(game + '/remix', 400, { ...options, requestId: randomUUID(), customization: invalid });
     }
-    const archive = readProjectZip(await bytes(`${games}/${made.game.id}/export`));
-    assert.match(archive.get('index.html')!.toString(), /skin=night&tempo=3/);
-    assert.deepEqual(archive.get('skins/night/' + imagePath), cover);
-    assert.match(await (await request(made.game.playUrl, 200)).text(), /skin=night&tempo=3/);
-    await request(made.game.playUrl, 404, undefined, 'other');
+    const own = games + '/' + made.game.id;
+    const editor = own + '/remix-state';
+    const reopened = await (await request(editor, 200)).json();
+    assert.equal(reopened.shelfProjectId, made.game.shelfProjectId);
+    assert.equal(reopened.shelfRevision, '1');
+    assert.equal(reopened.remixState.skinId, 'night');
+    assert.deepEqual(reopened.remixState.params, { tempo: 3 });
+    const firstArt = reopened.remixState.hero ?? reopened.remixState.assets?.lead.src;
+    assert.deepEqual(await bytes(new URL(firstArt, new URL(made.game.playUrl, base)).href), uploaded);
+    const initial = new JSDOM(await (await request(made.game.playUrl, 200)).text(), {
+      url: new URL(made.game.playUrl, origin).href, runScripts: 'outside-only',
+    });
+    try {
+      initial.window.eval(initial.window.document.querySelector('script[data-om-remix-defaults]')!.textContent!);
+      assert.equal(initial.window.document.documentElement.style.getPropertyValue('--accent'), '#183560');
+      const hero = new initial.window.Image();
+      hero.src = imagePath;
+      assert.equal(hero.getAttribute('src'), firstArt);
+    } finally { initial.window.close(); }
+    const newArt = await readFile(new URL('../templates/games/sky-runner/cover.webp', import.meta.url));
+    assert.notDeepEqual(newArt, cover);
+    const hero = 'data:image/webp;base64,' + newArt.toString('base64');
+    const save = { expectedRevision: reopened.shelfRevision, customization: { skinId: 'original', params: { tempo: 2 }, hero } };
+    const beforeForeign = shelfRequests.length;
+    for (const member of ['teammate', 'other', 'signed-out']) {
+      const status = member === 'signed-out' ? 401 : 404;
+      await request(editor, status, undefined, member);
+      await request(editor, status, save, member);
+    }
+    assert.equal(shelfRequests.length, beforeForeign, 'unowned requests cannot reach Shelf');
+    await request(editor, 400, { customization: save.customization });
+    await request(editor, 400, { ...save, customization: { params: { tempo: 99 } } });
+    const sibling = { ...save, customization: { skinId: 'night', params: { tempo: 4 }, hero } };
+    async function concurrentSave(body: typeof save) {
+      return network(new URL(editor, base), {
+        method: 'POST', headers: { cookie: sessions.get('owner')!, origin, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    }
+    const results = await Promise.all([concurrentSave(save), concurrentSave(sibling)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+    const saved = await results.find(r => r.ok)!.json();
+    assert.equal(saved.shelfRevision, '2');
+    assert.equal(saved.shelfProjectId, reopened.shelfProjectId);
+    const latest = await (await request(editor, 200)).json();
+    assert.deepEqual(latest.remixState, saved.remixState);
+    assert.equal(latest.shelfRevision, saved.shelfRevision);
+    await request(editor, 409, save);
+
+    const publish = '/motion-api/web-publish/game/' + made.game.id;
+    await request(publish, 409, { revision: reopened.shelfRevision });
+    const published = await (await request(publish, 200, { revision: saved.shelfRevision })).json();
+    assert.equal(published.publication.sourceRevision, saved.shelfRevision);
+    const shared = await app.request(published.url);
+    assert.equal(shared.status, 200);
+    const archive = readProjectZip(await bytes(own + '/export?revision=' + saved.shelfRevision));
+    const entry = archive.get('index.html')!.toString();
+    assert.equal(archive.has(firstArt), false, 'superseded uploaded art is removed from the ZIP');
+    assert.deepEqual(archive.get(saved.remixState.hero), newArt);
+    const declaredPath = saved.remixState.skinId === 'night' ? 'skins/night/' + imagePath : imagePath;
+    assert.deepEqual(archive.get(declaredPath), newArt);
+    const sharedDeclaredImage = await app.request(new URL(declaredPath, published.url).href);
+    assert.deepEqual(Buffer.from(await sharedDeclaredImage.arrayBuffer()), newArt);
+    const sharedHero = await app.request(new URL(saved.remixState.hero, published.url).href);
+    assert.deepEqual(Buffer.from(await sharedHero.arrayBuffer()), newArt);
+    assert.deepEqual(await bytes(new URL(saved.remixState.hero, new URL(made.game.playUrl, base)).href), newArt);
+    assert.equal(await shared.text(), entry);
+    assert.equal(await (await request(made.game.playUrl, 200)).text(), entry);
+    assert.equal(remixQuery(entry).get('tempo'), String(saved.remixState.params.tempo));
+    const original = readProjectZip(await bytes(own + '/export?revision=1'));
+    assert.deepEqual(original.get(firstArt), uploaded);
+    assert.deepEqual(original.get('skins/night/' + imagePath), uploaded);
+    assert.equal(remixQuery(original.get('index.html')!.toString()).get('tempo'), '3');
+    const clone = (await (await request(own + '/remix', 201, { requestId: randomUUID() })).json()).game;
+    assert.notEqual(clone.shelfProjectId, saved.shelfProjectId);
+    assert.deepEqual(clone.remixState, saved.remixState);
+    const reopenedClone = await (await request(games + '/' + clone.id + '/remix-state', 200)).json();
+    assert.deepEqual(reopenedClone.remixState, saved.remixState);
+    assert.equal(reopenedClone.shelfRevision, '1');
+
+    const reset = await (await request(editor, 200, { customization: {}, expectedRevision: saved.shelfRevision })).json();
+    const resetZip = readProjectZip(await bytes(own + '/export?revision=' + reset.shelfRevision));
+    assert.deepEqual(resetZip.get(imagePath), cover, 'the original source image is restored');
+    assert.equal(resetZip.has('skins/night/' + imagePath), false, 'a target absent in the source is removed');
+    assert.equal(resetZip.has(saved.remixState.hero), false);
+    const agentArt = Buffer.concat([newArt, Buffer.from('redrawn on the copy')]);
+    const agentRevision = await shelf.commit({ projectId: clone.shelfProjectId, baseRevision: reopenedClone.shelfRevision, requestId: randomUUID(),
+      puts: [{ path: declaredPath, body: agentArt }] });
+    const keepAgent = await (await request(games + '/' + clone.id + '/remix-state', 200, {
+      expectedRevision: agentRevision.revision, customization: { skinId: saved.remixState.skinId, agentHero: true },
+    })).json();
+    const agentExport = readProjectZip(await bytes(games + '/' + clone.id + '/export?revision=' + keepAgent.shelfRevision));
+    assert.deepEqual(agentExport.get(declaredPath), agentArt, 'removing an override preserves an Agent redraw');
   });
   await t.test('preview, cancellation and stale saves share the owned Shelf tuning revision', async () => {
     const route = `${games}/${id}/tuning`;
@@ -404,7 +548,69 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   assert.equal((await app.request(new URL(levelPath, selectedPreview).href)).status, 404);
   assert.equal((await app.request(isolatedSelection.href)).status, 404);
   assert.equal(shelfRequests.length, afterPrivatePreviews);
-  assert.deepEqual(shelfRequests.filter(r => r.startsWith('POST')), ['POST /v1/projects 201', `POST /v1/projects/${projectId}/commits 200`, 'POST /v1/projects 201', 'POST /v1/projects 201', 'POST /v1/projects 201', `POST /v1/projects/${projectId}/commits 200`]);
+  assert.equal(shelfRequests.filter(r => r === 'POST /v1/projects 201').length, 5);
+
+  await t.test('reopening a pre-editor copy recovers the baked defaults and preserves later Agent work', async () => {
+    const label = '<title>Revised by Agent</title>';
+    const legacy = '<script>(function(){const u=new URL(location.href);for(const [k,v] of new URLSearchParams("skin=night&tempo=3"))if(!u.searchParams.has(k))u.searchParams.set(k,v);window.OG_REMIX_SEARCH=u.search;try{history.replaceState(history.state,"",u.href)}catch{}})();</script>';
+    const art = Buffer.concat([cover, Buffer.from('Agent revision')]);
+    const current = await shelf.getRevision({ projectId });
+    const legacyRevision = await shelf.commit({ projectId, baseRevision: current.revision, requestId: randomUUID(), puts: [
+      { path: 'index.html', body: '<!doctype html><html><head>' + legacy + label + '</head></html>' },
+      { path: imagePath, body: art },
+    ] });
+    const editor = games + '/' + id + '/remix-state';
+    const opened = await (await request(editor, 200)).json();
+    assert.equal(opened.shelfRevision, legacyRevision.revision);
+    assert.deepEqual(opened.remixState, { skinId: 'night', params: { tempo: 3 } });
+    const saved = await (await request(editor, 200, { expectedRevision: opened.shelfRevision, customization: {
+      skinId: 'original', params: { tempo: 2 }, agentHero: true,
+    } })).json();
+    assert.equal(saved.remixState.agentHero, true);
+    const entry = await (await request(playUrl, 200)).text();
+    assert.ok(entry.includes(label));
+    assert.ok(!entry.includes(legacy));
+    assert.equal(remixQuery(entry).get('tempo'), '2');
+    const archive = readProjectZip(await bytes(games + '/' + id + '/export?revision=' + saved.shelfRevision));
+    assert.deepEqual(archive.get(imagePath), art);
+    assert.equal(archive.get('index.html')?.toString(), entry);
+    const published = await (await request('/motion-api/web-publish/game/' + id, 200, { revision: saved.shelfRevision })).json();
+    assert.equal(await (await app.request(published.url)).text(), entry);
+    const sharedArt = await app.request(new URL(imagePath, published.url).href);
+    assert.deepEqual(Buffer.from(await sharedArt.arrayBuffer()), art);
+  });
+
+  await t.test('the hosted MCP dispatcher and Studio edit the same owner revision', async () => {
+    async function caller(user: string, readOnly = false) {
+      const tenant = tenants.get(user)!;
+      const credential = await createPat(authStore, {
+        ...tenant, authMode: 'oidc', authMethod: 'session_cookie', role: 'owner', scopes: ['workspace:admin'],
+      }, { name: 'Remix integration', scopes: readOnly ? ['mcp:tools', 'projects:read'] : ['mcp:tools', 'projects:read', 'projects:write'] });
+      return async (args: object, status: number) => {
+        const response = await app.request(origin + '/motion-api/phase1/call', {
+          method: 'POST', headers: { authorization: 'Bearer ' + credential.token, 'content-type': 'application/json' },
+          body: JSON.stringify({ name: 'openmotion_game_customize', arguments: { id, ...args } }),
+        });
+        const result = await response.json();
+        assert.equal(response.status, status, JSON.stringify(result));
+        return result;
+      };
+    }
+    const owner = await caller('owner');
+    const reader = await caller('owner', true);
+    const other = await caller('other');
+    const opened = await owner({ subAction: 'get' }, 200);
+    assert.equal(opened.shelfProjectId, projectId);
+    const save = { subAction: 'save', shelfRevision: opened.shelfRevision, customization: { params: { tempo: 4 } } };
+    assert.equal((await reader({ subAction: 'get' }, 200)).shelfRevision, save.shelfRevision);
+    await reader(save, 403);
+    await other({ subAction: 'get' }, 404);
+    const changed = await owner(save, 200);
+    const studio = await (await request('/cloud-api/games/' + id + '/remix-state', 200)).json();
+    assert.equal(studio.shelfRevision, changed.shelfRevision);
+    assert.equal(studio.remixState.params.tempo, 4);
+    await owner(save, 409);
+  });
 
   await t.test('Gold Miner and Sky Runner use their own published ranges for owned, exported and shared games', async () => {
     active = { ...a, id: officialPin, main: new URL('versions/' + officialPin + '/main.json', channel).href };
@@ -419,33 +625,14 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
         templatePublicationId: officialPin, requestId: randomUUID(), customization: { params: { [field]: value } },
       });
       const { game: copy } = await response.json();
-      const provider = configuredRemixShelf(config)!;
-      const owner = { workspaceId: teamWorkspaceId, userId: 'fixture-owner', role: 'owner', authMode: 'oidc', authMethod: 'session_cookie', scopes: ['projects:read', 'projects:write'] } as const;
-      let record: GamePublication | null = null;
-      const shares = new GameWebPublishService({
-        files: new GameBundleFiles(root, provider), origin,
-        projects: {
-          getProject: async (_auth, requested) => requested === copy.id ? { ...copy, revision: copy.shelfRevision, workspaceId: owner.workspaceId, ownerUserId: owner.userId } : null,
-          searchProjects: async () => [],
-        },
-        store: {
-          byGame: async () => record, bySlug: async slug => record?.slug === slug ? record : null,
-          mutate: async (_id, update) => (record = await update(record)),
-        },
-      });
-      const published = await shares.change(owner, copy.id, 'publish', copy.shelfRevision);
-      const publicApp = new Hono().route('/share/game', publicGameRoutes(shares, origin));
-      const publicResponse = await publicApp.request(published.url!);
+      const published = await (await request('/motion-api/web-publish/game/' + copy.id, 200, { revision: copy.shelfRevision })).json();
+      const publicResponse = await app.request(published.url);
       assert.equal(publicResponse.status, 200);
       const shareEntry = await publicResponse.text();
       const exportEntry = readProjectZip(await bytes(`${games}/${copy.id}/export`)).get('index.html')!.toString();
       assert.equal(shareEntry, exportEntry);
       for (const entry of [shareEntry, exportEntry, await (await request(copy.playUrl, 200)).text()]) {
-        const script = entry.match(/<script>(\(function\(\)\{const u=new URL\(location\.href\).*?)<\/script>/s)?.[1];
-        assert.ok(script, 'the playable entry initializes its defaults before game startup');
-        const fresh = { window: {} as { OG_REMIX_SEARCH?: string }, location: new URL(origin), URL, URLSearchParams };
-        vm.runInNewContext(script, fresh, { timeout: 100 });
-        assert.equal(new URLSearchParams(fresh.window.OG_REMIX_SEARCH).get(field), String(value));
+        assert.equal(remixQuery(entry).get(field), String(value));
       }
     }
     const createsBeforeInvalid = shelfRequests.filter(request => request === 'POST /v1/projects 201').length;
@@ -462,7 +649,7 @@ test('Arrow Out applies its saved skin when the frame cannot update the launch U
   const { remix } = JSON.parse(await readFile(new URL('game.json', dir), 'utf8'));
   let entry = await readFile(new URL('index.html', dir));
   await applyRemixSelection(remix, { skinId: 'meme-doodle' }, {
-    read: async name => { assert.equal(name, 'index.html'); return entry; },
+    read: async name => name === 'index.html' ? entry : readFile(new URL(name, dir)),
     write: async (name, content) => { assert.equal(name, 'index.html'); entry = content; },
   });
   for (const [query, expected] of [['', 'meme-doodle'], ['?skin=retro-pixel', 'retro-pixel']]) {
@@ -471,7 +658,7 @@ test('Arrow Out applies its saved skin when the frame cannot update the launch U
       window.history.replaceState = () => { throw new window.DOMException('History unavailable', 'SecurityError'); };
       // Run the package's bootstrap and its real skin consumer, without loading the unrelated 3D engine.
       for (const script of window.document.scripts) {
-        if (script.textContent.includes('window.OG_REMIX_SEARCH') || script.textContent.includes('window.__OG_ARROW3D_SKIN_ID')) {
+        if (script.hasAttribute('data-om-remix-defaults') || script.textContent.includes('window.__OG_ARROW3D_SKIN_ID')) {
           window.eval(script.textContent);
         }
       }

@@ -1,7 +1,8 @@
-import type { GameCustomization, GameRemixSpec } from '../shared/game-contract.ts';
+import { compileRemixArtwork, digest, readOptional, validAsset, type RemixFiles } from './game-remix-artwork.ts';
+import { injectGameRemixStateHtml, normalizePersistedRemixState, type GameRemixPreload } from '../shared/game-remix-inject.ts';
+import { partFit, type GameCustomization, type GameRemixAssetOverride, type GameRemixSpec, type GameRemixState } from '../shared/game-contract.ts';
 
 const validId = /^[a-zA-Z0-9_-]{1,80}$/;
-const validAsset = /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.(?:png|webp|jpe?g)$/i;
 
 function invalid(message: string): never {
   throw Object.assign(new Error(message), { status: 400 });
@@ -18,9 +19,12 @@ function imageBytes(value: string) {
 }
 
 export function remixSelectionInput(raw: unknown): GameCustomization {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(key => !['skinId', 'params', 'images'].includes(key))) invalid('Invalid template customization');
-  const { skinId, params, images } = raw as Record<string, unknown>;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(key => !['skinId', 'params', 'images', 'themeId', 'hero', 'agentHero'].includes(key))) invalid('Invalid template customization');
+  const { skinId, params, images, themeId, hero, agentHero } = raw as Record<string, unknown>;
   if (skinId !== undefined && (typeof skinId !== 'string' || !validId.test(skinId))) invalid('Invalid remix skin');
+  if (themeId !== undefined && (typeof themeId !== 'string' || !/^ai-[a-zA-Z0-9_-]{1,76}$/.test(themeId))) invalid('Invalid drawn theme');
+  if (hero !== undefined && typeof hero !== 'string') invalid('Invalid hero');
+  if (agentHero !== undefined && typeof agentHero !== 'boolean') invalid('Invalid agent hero');
   for (const [kind, value] of Object.entries({ params, images })) {
     if (value === undefined) continue;
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length > 40) invalid('Invalid remix ' + kind);
@@ -30,51 +34,126 @@ export function remixSelectionInput(raw: unknown): GameCustomization {
     }
   }
   return {
+    ...(themeId ? { themeId: themeId as string } : {}),
+    ...(hero ? { hero: hero as string } : {}),
+    ...(agentHero === true ? { agentHero } : {}),
     ...(skinId ? { skinId: skinId as string } : {}),
     ...(params ? { params: Object.fromEntries(Object.entries(params as Record<string, number>).sort(([a], [b]) => a.localeCompare(b))) } : {}),
     ...(images ? { images: Object.fromEntries(Object.entries(images as Record<string, string>).sort(([a], [b]) => a.localeCompare(b))) } : {}),
   };
 }
 
-/** Compile the confirmed selection into ordinary game files, shared by play, export and the Agent. */
-export async function applyRemixSelection(spec: GameRemixSpec | undefined, options: GameCustomization, files: {
-  read(path: string): Promise<Buffer>;
-  write(path: string, bytes: Buffer): Promise<void>;
-}) {
-  if (!options.skinId && !options.params && !options.images) return;
-  if (!spec) invalid('This template does not declare remix settings');
+// The original compiler wrote this fixed, unmarked script into the copied entry.
+const legacyBootstrap = /<script>\(function\(\)\{const u=new URL\(location\.href\);for\(const \[k,v\] of new URLSearchParams\("([a-zA-Z0-9_~.+%=&-]*)"\)\)if\(!u\.searchParams\.has\(k\)\)u\.searchParams\.set\(k,v\);window\.OG_REMIX_SEARCH=u\.search;try\{history\.replaceState\(history\.state,"",u\.href\)\}catch\{\}\}\)\(\);<\/script>/;
+const currentBootstrap = /\n?<script data-om-remix-defaults>[\s\S]*?<\/script>/i;
+const managedAssetPath = /^remix-assets\/(?:base-)?[a-f0-9]{64}\.(?:png|jpe?g|webp)$/;
+
+export function readLegacyRemixState(html: string, spec?: GameRemixSpec): GameRemixState | undefined {
+  const query = legacyBootstrap.exec(html)?.[1];
+  if (!query || !spec) return undefined;
+  const defaults = new URLSearchParams(query);
+  const skinId = spec.skins.find(skin => skin.id === defaults.get('skin'))?.id ?? spec.skins[0]?.id ?? 'original';
+  const params: Record<string, number> = {};
+  for (const field of spec.params) {
+    const value = Number(defaults.get(field.id));
+    if (defaults.has(field.id) && Number.isFinite(value) && value >= field.min && value <= field.max) params[field.id] = value;
+  }
+  return { skinId, params };
+}
+
+function managedAssets(state?: GameRemixState): string[] {
+  return [...new Set([state?.hero, ...Object.values(state?.assets ?? {}).map(asset => asset.src),
+    ...Object.values(state?.fileOverrides ?? {}).map(file => file.original)]
+    .filter((src): src is string => Boolean(src && managedAssetPath.test(src))))];
+}
+
+export function obsoleteRemixAssetPaths(previous?: GameRemixState, next?: GameRemixState): string[] {
+  const kept = new Set(managedAssets(next));
+  return managedAssets(previous).filter(src => !kept.has(src));
+}
+
+async function materialize(value: string, files: RemixFiles, retained?: string, presets: string[] = []) {
+  if (value.startsWith('data:')) {
+    const bytes = imageBytes(value);
+    const ext = bytes[0] === 0x89 ? 'png' : bytes[0] === 0xff ? 'jpg' : 'webp';
+    const name = 'remix-assets/' + digest(bytes) + '.' + ext;
+    if (name !== retained) await files.write(name, bytes);
+    return name;
+  }
+  if (!validAsset.test(value) || !(value === retained || presets.includes(value))) invalid('Unknown remix image');
+  await files.read(value);
+  return value;
+}
+
+async function preloadSkin(files: RemixFiles, spec: GameRemixSpec, skin: GameRemixSpec['skins'][number]): Promise<GameRemixPreload> {
+  const assetSourcePaths: Record<string, string[]> = Object.create(null);
+  for (const part of spec.themeAi?.parts ?? []) {
+    if (part.file && validAsset.test(part.file)) {
+      assetSourcePaths[part.asset] = [part.file, 'skins/' + skin.id + '/' + part.file];
+    }
+  }
+  const preload: GameRemixPreload = { assetSourcePaths };
+  if (spec.heroAsset) {
+    assetSourcePaths[spec.heroAsset] = [...(assetSourcePaths[spec.heroAsset] ?? []), ...spec.skins.flatMap(item => item.hero ? [item.hero] : [])];
+    preload.heroFit = partFit(spec.themeAi?.parts.find(part => part.asset === spec.heroAsset));
+  }
+  if (skin !== spec.skins[0]) {
+    const skinJsonPath = 'skins/' + skin.id + '/skin.json';
+    const bytes = await readOptional(files, skinJsonPath);
+    if (bytes && bytes.length <= 64 * 1024) {
+      try {
+        const parsed = JSON.parse(bytes.toString('utf8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          Object.assign(preload, { skinJsonPath, skinJsonText: JSON.stringify(parsed), skinCss: parsed.css });
+        }
+      } catch { /* A malformed optional skin manifest is left to the game to handle. */ }
+    }
+  }
+  return preload;
+}
+
+/** Apply a complete selection to the playable entry. The template's artwork remains available for resets and Agent edits. */
+export async function applyRemixSelection(
+  spec: GameRemixSpec | undefined, options: GameCustomization, files: RemixFiles, previous?: GameRemixState,
+): Promise<GameRemixState | undefined> {
+  if (!spec) {
+    if (options.skinId || options.params || options.images || options.hero || options.themeId) invalid('This template does not declare remix settings');
+    return undefined;
+  }
   const skin = spec.skins.find(item => item.id === (options.skinId ?? spec.skins[0]?.id));
-  if (!skin) invalid('This template does not declare that skin');
-  const query = new URLSearchParams();
-  if (skin !== spec.skins[0]) query.set('skin', skin.id);
-  for (const [key, value] of Object.entries(options.params ?? {})) {
+  if (!skin || !validId.test(skin.id)) invalid('This template does not declare that skin');
+  if (options.themeId && (!spec.themeAi?.enabled || skin !== spec.skins[0])) invalid('This template does not declare a drawn theme');
+  const params = options.params ?? {};
+  for (const [key, value] of Object.entries(params)) {
     const param = spec.params.find(item => item.id === key);
     if (!param || value < param.min || value > param.max) invalid('Invalid value for remix parameter ' + key);
-    query.set(key, String(value));
   }
+  const assets: Record<string, GameRemixAssetOverride> = Object.create(null);
+  let hero = options.hero;
   for (const [name, value] of Object.entries(options.images ?? {})) {
-    const hero = name === spec.heroAsset;
-    const part = spec.themeAi?.parts.find(item => item.asset === name);
-    const originalFile = hero ? spec.skins[0]?.hero ?? part?.file : part?.file;
-    if (!originalFile || !validAsset.test(originalFile)) invalid('Unknown remix artwork ' + name);
-    const selectedFile = skin === spec.skins[0] ? originalFile : (hero && skin.hero) || 'skins/' + skin.id + '/' + originalFile;
-    if (!validAsset.test(selectedFile)) invalid('Invalid skin artwork path');
-    let bytes: Buffer;
-    if (value.startsWith('data:')) bytes = imageBytes(value);
-    else {
-      if (!hero || !validAsset.test(value) || !spec.skins.some(item => item.hero === value || item.heroes?.some(option => option.src === value))) invalid('Unknown hero image');
-      bytes = await files.read(value);
+    if (options.agentHero && name === spec.heroAsset) continue;
+    // Older clients put both uploads and prebuilt heroes into the named artwork map.
+    if (name === spec.heroAsset && !options.themeId) {
+      hero ??= value;
+      continue;
     }
-    await files.write(selectedFile, bytes);
+    const part = spec.themeAi?.parts.find(item => item.asset === name);
+    if (!part) invalid('Unknown remix artwork ' + name);
+    assets[name] = { src: await materialize(value, files, previous?.assets?.[name]?.src), fit: partFit(part) };
   }
-  if (query.size) {
-    const entry = (await files.read('index.html')).toString('utf8');
-    // Keep the package playable without any Studio bridge. Known templates can also read the defaults
-    // in an opaque iframe where the browser disallows history.replaceState.
-    const bootstrap = `<script>(function(){const u=new URL(location.href);for(const [k,v] of new URLSearchParams(${JSON.stringify(query.toString())}))if(!u.searchParams.has(k))u.searchParams.set(k,v);window.OG_REMIX_SEARCH=u.search;try{history.replaceState(history.state,"",u.href)}catch{}})();</script>`;
-    const source = entry.replace(/new URLSearchParams\(\s*(?:window\.)?location\.search\s*\)/g, 'new URLSearchParams(window.OG_REMIX_SEARCH || location.search)');
-    const head = /<head(?:\s[^>]*)?>/i.exec(source);
-    const offset = head ? head.index + head[0].length : /^\s*<!doctype[^>]*>/i.exec(source)?.[0].length ?? 0;
-    await files.write('index.html', Buffer.from(source.slice(0, offset) + bootstrap + source.slice(offset)));
-  }
+  if (hero && !spec.heroAsset) invalid('Unknown hero image');
+  const heroPath = hero && !options.agentHero ? await materialize(hero, files, previous?.hero,
+    spec.skins.flatMap(item => [...(item.hero ? [item.hero] : []), ...(item.heroes ?? []).map(hero => hero.src)])) : undefined;
+  let state = normalizePersistedRemixState({
+    skinId: options.themeId ?? skin.id, params, hero: heroPath, heroAsset: spec.heroAsset, assets, agentHero: options.agentHero,
+  }) ?? undefined;
+  await compileRemixArtwork(files, spec, skin, previous, state);
+  state = normalizePersistedRemixState(state) ?? undefined;
+  const entry = (await files.read('index.html')).toString('utf8');
+  const source = entry.replace(currentBootstrap, '').replace(legacyBootstrap, '');
+  // The first skin is the template default, including manifests whose first ID is not "original".
+  const runtime = state && state.skinId === spec.skins[0]?.id ? { ...state, skinId: 'original' } : state;
+  const next = runtime ? injectGameRemixStateHtml(source, runtime, await preloadSkin(files, spec, skin)) : source;
+  if (next !== entry) await files.write('index.html', Buffer.from(next));
+  return state;
 }

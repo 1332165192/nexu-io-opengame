@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
+import type { GameCard } from '../../../../shared/game-contract';
+import { gameApi } from './gameCatalog';
+import * as cloudRuntime from '../../utils/cloudRuntime';
+import * as swrCache from '../swrCache';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  buildRemixCustomization, hydrateGameCopyFromServer, persistAgentHero, persistGameCopy, remixSaveAttempt, resolveRemixOutputRevision,
   aiThemesFor, allParams, baseSkinId, changedParams, defaultSelection, gamePlayFileUrl, getRemixState, heroPreviewUrl, isOriginalSelection, lookFor, playQuery, readRemixSpec,
   finishAgentEdit, recordGameCopy, remixTemplateFor, resetGameSkinsForTest, saveAiTheme, setAiThemeThumb, setSkinSelection, startAgentEdit, updateGameCopy, type AiTheme,
 } from './gameSkins';
@@ -201,5 +206,126 @@ describe('game remix spec', () => {
     expect(ids).toContain('ai-1');
     expect(ids.slice(0, 6)).toEqual(['ai-9', 'ai-8', 'ai-7', 'ai-6', 'ai-5', 'ai-4']);
     expect(ids).toHaveLength(7);
+  });
+});
+
+describe('persisted copy edits', () => {
+  const game = {
+    ...card, id: 'my-copy', remixOf: 'demo', source: 'mine', shelfProjectId: 'project', shelfRevision: 'r1',
+    remixState: { skinId: 'sea', params: {}, assets: { sky: { src: 'remix-assets/sky.png', fit: 'cover' } } },
+  } as GameCard;
+  beforeEach(() => { sessionStorage.clear(); localStorage.clear(); resetGameSkinsForTest(); });
+
+  it('carries independent image slots across numeric edits and isolates copy-local AI artwork', () => {
+    const template = readRemixSpec(card)!;
+    hydrateGameCopyFromServer(game);
+    expect(buildRemixCustomization(template, { skinId: 'sea', params: { time: 90 } }, { copyId: game.id }))
+      .toEqual({ skinId: 'sea', params: { time: 90 }, images: { sky: 'remix-assets/sky.png' } });
+    expect(lookFor(template, 'sea', undefined, game.id).images).toEqual({ sky: 'remix-assets/sky.png' });
+    const themeGame = { ...game, shelfRevision: 'r2', remixState: { ...game.remixState!, skinId: 'ai-blue' } };
+    hydrateGameCopyFromServer(themeGame);
+    const saved = getRemixState().copies[game.id];
+    expect(buildRemixCustomization(template, saved, { copyId: game.id })).toEqual({
+      skinId: 'original', themeId: 'ai-blue', images: { sky: 'remix-assets/sky.png' },
+    });
+    expect(aiThemesFor('demo', undefined, game.id)).toHaveLength(1);
+    expect(aiThemesFor('demo', undefined, 'another')).toHaveLength(0);
+    expect(localStorage.getItem('og.remix-flow.ai-themes.v1')).not.toContain('remix-assets');
+    updateGameCopy(game.id, { skinId: 'sea', params: {} });
+    expect(aiThemesFor('demo', undefined, game.id)).toHaveLength(0);
+  });
+
+  it('rejects queued edits when the active workspace changes before the queue starts', async () => {
+    vi.spyOn(cloudRuntime, 'getCachedCloudDisklessMode').mockReturnValue(true);
+    vi.spyOn(cloudRuntime, 'getCloudAuthHint').mockReturnValue('authenticated');
+    const scope = vi.spyOn(swrCache, 'getPrivateSwrIdentity').mockReturnValue('first-workspace');
+    const write = vi.spyOn(gameApi, 'saveRemixState');
+    const read = vi.spyOn(gameApi, 'remixState');
+    try {
+      const edit = persistGameCopy(game, { params: { time: 50 } });
+      const hero = persistAgentHero(game.id);
+      scope.mockReturnValue('second-workspace');
+      await expect(edit).rejects.toThrow('workspace changed');
+      await expect(hero).rejects.toThrow('workspace changed');
+      expect(write).not.toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('waits for the latest queued edit, pins its saved revision, and preserves an unrelated delivery', async () => {
+    let release!: () => void;
+    let markStarted!: () => void;
+    const started = new Promise<void>(resolve => { markStarted = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const write = vi.spyOn(gameApi, 'saveRemixState')
+      .mockImplementationOnce(async () => { markStarted(); await gate; return { ...game, shelfRevision: 'r2' }; })
+      .mockResolvedValueOnce({ ...game, shelfRevision: 'r3' });
+    try {
+      const first = persistGameCopy(game, { params: { time: 50 } });
+      await started;
+      const output = resolveRemixOutputRevision(game.id);
+      const old = resolveRemixOutputRevision(game.id, 'delivery');
+      const middle = persistGameCopy(game, { params: { time: 75 } });
+      const last = persistGameCopy(game, { params: { time: 80 } });
+      release();
+      expect(await output).toBe('r3');
+      expect(await old).toBe('delivery');
+      await Promise.all([first, middle, last]);
+      expect(write.mock.calls).toEqual([
+        [game.id, { params: { time: 50 } }, 'r1'],
+        [game.id, { params: { time: 80 } }, 'r2'],
+      ]);
+      expect(await resolveRemixOutputRevision(game.id)).toBeUndefined();
+      expect(await resolveRemixOutputRevision(game.id, 'r1')).toBe('r3');
+      hydrateGameCopyFromServer({ ...game, shelfRevision: 'unrelated' }, { openedAfter: remixSaveAttempt(game.id) });
+      expect(await resolveRemixOutputRevision(game.id, 'r1')).toBe('r1');
+    } finally { write.mockRestore(); }
+  });
+
+  it('blocks output through save failures until the player makes a fresh edit or explicitly reopens the current version', async () => {
+    const write = vi.spyOn(gameApi, 'saveRemixState').mockRejectedValue(new Error('Revision changed'));
+    const startingAttempt = remixSaveAttempt(game.id);
+    try {
+      await expect(persistGameCopy(game, { skinId: 'sea' })).rejects.toThrow('Revision changed');
+      hydrateGameCopyFromServer(game, { openedAfter: startingAttempt });
+      await expect(resolveRemixOutputRevision(game.id)).rejects.toThrow('Revision changed');
+      hydrateGameCopyFromServer({ ...game, shelfRevision: 'r2' }, { openedAfter: remixSaveAttempt(game.id) });
+      await expect(resolveRemixOutputRevision(game.id, 'r2')).resolves.toBe('r2');
+      expect(getRemixState().copies[game.id].skinId).toBe('sea');
+    } finally { write.mockRestore(); }
+  });
+
+  it('keeps output blocked when an automatic hero update follows a failed player selection', async () => {
+    const read = vi.spyOn(gameApi, 'remixState').mockResolvedValue(game);
+    const write = vi.spyOn(gameApi, 'saveRemixState')
+      .mockRejectedValueOnce(new Error('Selection was not saved'))
+      .mockResolvedValue({ ...game, shelfRevision: 'r2' });
+    try {
+      const selection = persistGameCopy(game, { params: { time: 90 } });
+      const hero = persistAgentHero(game.id);
+      const output = resolveRemixOutputRevision(game.id);
+      await Promise.all([selection, hero, output].map(request =>
+        expect(request).rejects.toThrow('Selection was not saved')));
+      expect(read).not.toHaveBeenCalled();
+      expect(write).toHaveBeenCalledTimes(1);
+      await persistGameCopy(game, { params: { time: 90 }, agentHero: true });
+      await expect(resolveRemixOutputRevision(game.id, 'r1')).resolves.toBe('r2');
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('saves the agent redraw against the revision that contains the changed hero file', async () => {
+    const agent = { ...game, shelfRevision: 'r4', remixState: { ...game.remixState!, hero: 'old.png', skinId: 'ai-blue' } };
+    const read = vi.spyOn(gameApi, 'remixState').mockResolvedValue(agent);
+    const write = vi.spyOn(gameApi, 'saveRemixState').mockResolvedValue({ ...agent, shelfRevision: 'r5' });
+    try {
+      await persistAgentHero(game.id);
+      expect(write).toHaveBeenCalledWith(game.id, {
+        skinId: 'original', themeId: 'ai-blue', params: {}, images: { sky: 'remix-assets/sky.png' }, agentHero: true,
+      }, 'r4');
+    } finally { read.mockRestore(); write.mockRestore(); }
   });
 });

@@ -4,6 +4,7 @@ import type { AuthContext } from '../contracts/auth.ts';
 import { CloudError } from '../contracts/errors.ts';
 import { cloudDataDir, isCloudDataOwner, type CloudDataOwner } from '../../shared/cloud-data-dir.ts';
 import { communityGames } from '../../shared/community-games.ts';
+import { taxonomySearchTerms } from '../../shared/game-gallery.ts';
 import { rankSearchResults, type SearchDocumentInput } from '../../shared/fuzzy-search.ts';
 import {
   gameGenreLabels,
@@ -37,6 +38,9 @@ export interface GameSearchTemplateResult {
   readonly source: 'template' | 'community';
   readonly templatePublicationId?: string;
   readonly external?: GameTemplateSearchExternal;
+  readonly genreId?: string;
+  readonly tagIds?: readonly string[];
+  readonly badges?: readonly string[];
   readonly tags?: readonly string[];
   readonly i18n?: Readonly<Record<string, { title?: string; description?: string }>>;
 }
@@ -96,6 +100,7 @@ function buildTemplateSearchDoc(item: GameTemplateSearchRecord): SearchDocumentI
       gameGenreLabels[item.genre],
       ...(item.style ? [item.style] : []),
       ...(item.tags ?? []),
+      ...taxonomySearchTerms(item),
       item.source,
       ...(item.external?.model ? [item.external.model] : []),
     ],
@@ -170,6 +175,9 @@ function cardToSearchRecord(game: GameCard): GameTemplateSearchRecord {
     source,
     ...(game.templatePublicationId ? { templatePublicationId: game.templatePublicationId } : {}),
     ...(sanitizedExternal ? { external: sanitizedExternal } : {}),
+    genreId: game.genreId,
+    tagIds: game.tagIds,
+    badges: game.badges,
     ...(game.tags?.length ? { tags: game.tags } : {}),
     ...(i18n && Object.keys(i18n).length > 0 ? { i18n } : {}),
     ...(typeof game.plays === 'number' ? { plays: game.plays } : {}),
@@ -514,6 +522,9 @@ export class GameSearchService {
         source: item.source,
         ...(item.templatePublicationId ? { templatePublicationId: item.templatePublicationId } : {}),
         ...(external ? { external } : {}),
+        genreId: item.genreId,
+        tagIds: item.tagIds,
+        badges: item.badges,
         ...(item.tags?.length ? { tags: item.tags } : {}),
         ...(item.i18n ? { i18n: item.i18n } : {}),
       });

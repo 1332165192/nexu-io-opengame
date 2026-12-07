@@ -8,6 +8,7 @@
  */
 
 import type { ExternalMcpOrigin } from './external-mcp-origin.ts';
+import type { GameAdsManifest } from '../packages/opengame-sdk/src/modules/ads/types.ts';
 
 export const gameGenres = ['shooter', 'platformer', 'story', 'casual', 'racing', 'horror', 'strategy'] as const;
 export const gameStyles = ['pixel', 'minimal', 'ascii', 'voxel', 'anime', '3d'] as const;
@@ -52,6 +53,8 @@ export type GameBrief = {
 
 export type GameCard = {
   remix?: GameRemixSpec;
+  /** Saved settings of this owned copy. Image paths are relative to its playable entry. */
+  remixState?: GameRemixState;
   id: string;
   title: string;
   /** The workspace owner named the game explicitly. Keep it when the Agent revises the game. */
@@ -96,6 +99,12 @@ export type GameCard = {
   i18n?: Record<string, { title?: string; description?: string; controls?: string }>;
   /** Optional featured curation tags (e.g. "TOP赚钱") exposed as visible card badges and market filters. */
   tags?: string[];
+  /** Optional expanded 12-genre catalog taxonomy id matching the `genre-*` dimension in `shared/game-tags.ts`. */
+  genreId?: string;
+  /** Optional normalized cross-surface tag ids from `shared/game-tags.ts`. */
+  tagIds?: string[];
+  /** Optional editorial badge ids from `shared/game-tags.ts` (e.g. "hot", "top-earning"). */
+  badges?: string[];
   /** Latest trailer job for this game, if one was started. */
   trailer?: GameTrailer;
   /** Cached cloud share play summary for owner-created games, when published. */
@@ -106,6 +115,8 @@ export type GameCard = {
   };
   /** Provenance recorded when an external MCP client creates, edits, or presents this workspace game. */
   mcpOrigin?: ExternalMcpOrigin;
+  /** Optional public ad placements manifest declared in game.json (channel-agnostic; never stores real ad unit IDs). */
+  ads?: GameAdsManifest;
   createdAt: string;
   updatedAt: string;
 };
@@ -188,11 +199,36 @@ export type ThemeAiPartSpec = {
   describe?: string; view?: HeroAiView; subject?: HeroAiSubject; fit?: 'cover' | 'contain';
 };
 
+/** True when a part is drawn as a cut-out on a transparent background. */
+export const isCutOut = (part: ThemeAiPartSpec) => part.transparent ?? (part.role === 'hero' || part.role === 'prop');
+
+/** How the game fits a part into the original picture's frame (sent with `og-asset`). */
+export const partFit = (part: ThemeAiPartSpec | undefined): 'cover' | 'contain' => part?.fit ?? (part && !isCutOut(part) ? 'cover' : 'contain');
+
+export type GameRemixAssetOverride = { src: string; fit?: 'cover' | 'contain' };
+export type GameRemixFileOverride = { slot: string; applied: string; original?: string };
+export type GameRemixState = {
+  /** Images written to declared template paths, and their copy-local originals for a reversible edit. */
+  fileOverrides?: Record<string, GameRemixFileOverride>;
+  skinId: string;
+  params: Record<string, number>;
+  hero?: string;
+  heroAsset?: string;
+  assets?: Record<string, GameRemixAssetOverride>;
+  agentHero?: boolean;
+};
+
 /** Fields and artwork slots are declared by the selected publication's game.json remix manifest. */
 export type GameCustomization = {
   skinId?: string;
   params?: Record<string, number>;
   images?: Record<string, string>;
+  /** A generated theme layered over the template's original skin. */
+  themeId?: string;
+  /** The selected hero takes precedence over a theme's hero slot. */
+  hero?: string;
+  /** Keep the copy's own hero file after an Agent redraw. */
+  agentHero?: boolean;
 };
 
 /** Optional metadata overrides applied when remixing an existing local game or template. */

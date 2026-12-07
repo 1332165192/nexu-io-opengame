@@ -47,7 +47,9 @@ import {
 // ---------------------------------------------------------------------------
 
 export interface McpDomainPorts {
+  customizeGame?: (owner: { workspaceId: string; userId: string }, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   wechatPublish?: import('../services/wechat-cloud-publish.ts').WechatCloudPublishService;
+  motionPublication?: import('../services/motion-web-publish.ts').MotionWebPublishService;
   gamePublication?: import('../services/game-web-publish.ts').GameWebPublishService;
   componentFiles?: MotionComponentFiles;
   projects?: {
@@ -84,6 +86,7 @@ export interface McpDomainPorts {
   mediaJobs?: {
     handleMediaAction(auth: AuthContext, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   };
+  importGameProp?(auth: AuthContext, gameId: string, catalogId: unknown, palette?: unknown): Promise<Record<string, unknown>>;
   importAssets?: CloudImportAssetsService;
   gateway?: PlatformModelGateway;
   getWorkspaceDefaultModels?: (workspaceId: string) => Promise<Record<string, string | undefined>>;
@@ -290,9 +293,10 @@ export class McpToolDispatcher {
     this.config = config;
     this.ports = ports;
     this.cloudTracking = options?.cloudTracking;
-    this.phase1ByName = new Map(cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, Boolean(ports.wechatPublish)).map(tool => [tool.name, tool]));
+    this.phase1ByName = new Map(cloudPhase1Tools(config.APP_PUBLIC_ORIGIN, Boolean(ports.wechatPublish), Boolean(ports.customizeGame)).map(tool => [tool.name, tool]));
   }
 
+  get supportsGameCustomize() { return Boolean(this.ports.customizeGame); }
   get supportsWechatPublish() { return Boolean(this.ports.wechatPublish); }
 
   async dispatch(
@@ -564,6 +568,17 @@ export class McpToolDispatcher {
     const { auth } = ctx;
 
     switch (name) {
+      case 'openmotion_game_customize': {
+        const read = args.subAction === 'get';
+        requireToolScopes(auth, [read ? 'projects:read' : 'projects:write']);
+        if (!read && (!hasMinRole(auth, 'editor') || (auth.effectiveWriteAccess !== undefined && auth.effectiveWriteAccess !== 'writable'))) {
+          throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { status: 403, applied: false });
+        }
+        if (!this.ports.customizeGame) throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.');
+        try {
+          return await this.ports.customizeGame({ workspaceId: auth.workspaceId, userId: auth.userId }, args);
+        } catch (error) { throw pilotGameToolError(error); }
+      }
       case 'openmotion_game_wechat': {
         requireToolScopes(auth, [args.action === 'status' ? 'projects:read' : 'projects:write']);
         if (!this.ports.wechatPublish) throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.');
@@ -879,9 +894,17 @@ export class McpToolDispatcher {
     const action = String(args.action ?? '');
 
     if (action === 'web_publish') {
+      const input = args.webPublish as { targetKind: 'game' | 'motion'; targetId: string; command: string; chinaStore?: boolean; format?: string; deployMode?: 'publish' | 'resume' | 'new_link'; revision?: string };
+      if (input.targetKind === 'motion') {
+        const motion = this.ports.motionPublication;
+        if (!motion) throw new CloudError('SERVICE_UNAVAILABLE', 'Motion publication is unavailable.');
+        if (input.command === 'status') return motion.status(auth, input.targetId);
+        if (input.command === 'unpublish') return motion.change(auth, input.targetId, 'stop');
+        if (input.command === 'publish') return motion.change(auth, input.targetId, input.deployMode ?? 'publish', input.revision);
+        throw new CloudError('INVALID_ARGUMENT', 'Unsupported Motion publication command.');
+      }
       const service = this.ports.gamePublication;
       if (!service) throw new CloudError('SERVICE_UNAVAILABLE', 'Workspace game storage is unavailable.');
-      const input = args.webPublish as { targetId: string; command: string; chinaStore?: boolean; format?: string; deployMode?: 'publish' | 'resume' | 'new_link'; revision?: string };
       if (input.command === 'status') return service.status(auth, input.targetId);
       if (input.command === 'audit' || input.command === 'export') {
         const { resolveReleaseRevision, auditGameRevision, exportGameChannel, channelExportOptions } = await import('../services/game-release-tools.ts');
@@ -906,6 +929,20 @@ export class McpToolDispatcher {
       return service.change(auth, input.targetId, input.command === 'unpublish' ? 'stop' : input.deployMode ?? 'publish', input.revision);
     }
 
+    if (action === 'search_game_props') {
+      requireToolScopes(auth, ['assets:read']);
+      const { searchGameProps } = await import('../../gateway/game-prop-catalog.ts');
+      return searchGameProps(args.query);
+    }
+    if (action === 'import_game_prop') {
+      requireToolScopes(auth, ['assets:write', 'projects:write']);
+      if (!hasMinRole(auth, 'editor') || (auth.effectiveWriteAccess !== undefined && auth.effectiveWriteAccess !== 'writable')) {
+        throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { status: 403, applied: false });
+      }
+      if (!this.ports.importGameProp) throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.', { status: 503 });
+      try { return await this.ports.importGameProp(auth, String(args.gameId), args.catalogId, args.palette); }
+      catch (error) { throw pilotGameToolError(error); }
+    }
     if (action === 'list_components') {
       requireToolScopes(auth, ['projects:read']);
       return listMotionComponents(args.query as string | undefined, args.offset as number | undefined, args.limit as number | undefined);

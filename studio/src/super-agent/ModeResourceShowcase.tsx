@@ -3,11 +3,13 @@ import { useCloudAccountEpoch, useCloudDisklessMode, useIsKnownCloudGuest } from
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { preconnect } from 'react-dom';
+import { useTrialPlayIntent } from '../motion/game/useTrialPlayIntent';
 import { blackFridayTemplates } from '../../../shared/black-friday-collection';
 import type { GalleryTemplate } from '../../../shared/catalog';
 import { designScenarios, isDesignScenario } from '../../../shared/design-project';
-import { gameGenres, type GameCard, type GameGenre } from '../../../shared/game-contract';
+import { galleryGenreId, galleryGenres } from '../../../shared/game-gallery';
+import { gameTagLabel } from '../../../shared/game-tags';
+import { gameGenres, type GameCard } from '../../../shared/game-contract';
 import type { Modality } from '../../../shared/gateway';
 import type { SuperAgentDesignModuleId, SuperAgentResourceAttachment } from '../../../shared/super-agent';
 import { Select } from '../components/ui/Select';
@@ -99,12 +101,6 @@ import { resourceDisplaySubtitle, resourceDisplayTitle, resourceIcon, resourceKe
 import { fetchWorkspaceResources } from './superAgentClient';
 import { PublishTargets } from './PublishTargets';
 import { useGameCoverLookahead } from './useGameCoverLookahead';
-
-function preconnectGame(game: GameCard) {
-  if (!game.external?.embeddable) return;
-  const url = new URL(game.external.url);
-  if (url.protocol === 'https:') preconnect(url.origin);
-}
 
 export type SuperAgentCreationModeId = 'coding' | 'design' | 'research' | 'visualization' | 'game' | 'website' | 'motion' | 'deck' | 'document' | 'image' | 'media' | 'audio';
 
@@ -1109,6 +1105,7 @@ export function ModeResourceShowcase({
   const [designTemplates, setDesignTemplates] = useState<SuperAgentResourceAttachment[] | null>(null);
   const [designProjects, setDesignProjects] = useState<SuperAgentResourceAttachment[] | null>(null);
   const [designSkills, setDesignSkills] = useState<SuperAgentResourceAttachment[] | null>(null);
+  const trialIntent = useTrialPlayIntent(onPreloadGameFeed);
   const cloud = useCloudDisklessMode();
   const cloudGuest = useIsKnownCloudGuest();
   const accountEpoch = useCloudAccountEpoch();
@@ -1354,10 +1351,10 @@ export function ModeResourceShowcase({
           { id: 'community', label: 'Community' },
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: 'Top earning', count: topEarningCount }] : []),
           ...((pagedGames ? galleryCounts.mine : myGames.length) > 0 ? [{ id: 'mine', label: 'My games', count: pagedGames ? galleryCounts.mine : myGames.length }] : []),
-          ...gameGenres.map(g => ({
-            id: `genre:${g}`,
-            label: genreLabels[g],
-            count: pagedGames ? galleryCounts['genre:' + g] ?? 0 : publishedGameTemplates.filter(item => item.genre === g).length,
+          ...galleryGenres.map(({ id, tag }) => ({
+            id: `genre:${id}`,
+            label: gameTagLabel(tag, locale),
+            count: pagedGames ? galleryCounts['genre:' + id] ?? 0 : publishedGameTemplates.filter(item => galleryGenreId(item) === id).length,
           })),
           { id: 'portrait', label: 'Playable ads', count: portraitCount },
         ];
@@ -1389,7 +1386,7 @@ export function ModeResourceShowcase({
         ];
       }
     }
-  }, [mode.id, modeOptions?.designFormat, isPureVideoView, designTemplates, designProjects, designSkills, publishedGameTemplates, myGames, pagedGames, galleryCounts, coveredMotion.catalog, motionCatalog, motionPurposes, isZh]);
+  }, [mode.id, modeOptions?.designFormat, isPureVideoView, designTemplates, designProjects, designSkills, publishedGameTemplates, myGames, pagedGames, galleryCounts, coveredMotion.catalog, motionCatalog, motionPurposes, isZh, locale]);
 
   const brandKitList = useShowcaseResourceList('brand-kit', active && filters.some(filter => filter.id === 'brand-kit'));
   const resourceQuery = mode.id === 'design' || mode.id === 'research' || mode.id === 'visualization'
@@ -1671,7 +1668,7 @@ export function ModeResourceShowcase({
         : activeFilter === 'portrait'
           ? publishedGameTemplates.filter(g => g.orientation === 'portrait')
           : activeFilter.startsWith('genre:')
-            ? publishedGameTemplates.filter(item => item.genre === (activeFilter.slice(6) as GameGenre))
+            ? publishedGameTemplates.filter(item => galleryGenreId(item) === activeFilter.slice(6))
             : publishedGameTemplates;
     const result = searchGamesWithFallback(base, publishedGameTemplates, needle, {
       locale,
@@ -1896,8 +1893,10 @@ export function ModeResourceShowcase({
           className="om-sa-game-tile-cover"
           aria-label={onPlayGame ? t('Try game: {title}', { title }) : t('Play {title}', { title })}
           disabled={game.multiplayer && !onPlayGame}
-          onPointerEnter={() => preconnectGame(game)}
-          onFocus={() => preconnectGame(game)}
+          onPointerEnter={() => trialIntent.warm(game)}
+          onPointerLeave={trialIntent.cancel}
+          onFocus={() => trialIntent.warm(game)}
+          onBlur={trialIntent.cancel}
           onClick={() => {
             const position = sourceList.indexOf(game);
             playShowcaseGame(game, position >= 0 ? { position } : undefined);
@@ -2054,11 +2053,10 @@ export function ModeResourceShowcase({
             <Tab value="leaderboards" className="om-sa-game-showcase-tab">
               <span className="om-sa-tab-rank-icon" aria-hidden="true"><RemixIcon name="bar-chart-fill" size={15} /><RemixIcon name="sparkling-fill" size={8} /></span>
               {t('Leaderboards')}
-              <RemixIcon className="om-sa-game-showcase-tab-arrow" name="arrow-up-fill" size={12} />
             </Tab>
             <Tab value="templates" className="om-sa-game-showcase-tab">
+              <RemixIcon name="grid-fill" size={15} />
               {t('Templates')}
-              <RemixIcon className="om-sa-game-showcase-tab-arrow" name="arrow-up-fill" size={12} />
             </Tab>
           </TabsList>
           {onSurpriseMe && (
@@ -2079,6 +2077,7 @@ export function ModeResourceShowcase({
           <GameLeaderboards
             games={publishedGameTemplates}
             externalGames={externalPlayableGames}
+            onPreloadGameFeed={onPreloadGameFeed}
             getTitle={game => localizedGameTitle(game, locale)}
             onOpen={(game, leaderboardOrigin) => playShowcaseGame(game, { fromLeaderboard: true, leaderboardOrigin })}
             onRemix={game => {
@@ -2122,7 +2121,7 @@ export function ModeResourceShowcase({
 
   return (
     <div className="om-sa-mode-showcase">
-      <div
+      {(mode.id !== 'game' || !playingGameId) && <div
         className="om-sa-mode-hero"
         data-game-theme={mode.id === 'game' ? gameTheme : undefined}
       >
@@ -2313,7 +2312,7 @@ export function ModeResourceShowcase({
           );
         })()}
 
-      </div>
+      </div>}
       <div className="om-sa-mode-composer-group">
         {composer}
         {mode.id !== 'game' && (
@@ -2431,7 +2430,7 @@ export function ModeResourceShowcase({
               >
                 {id === 'top-earning' && <RemixIcon name="money-cny-circle-fill" size={14} />}
                 {id === 'community' && <RemixIcon name="group-line" size={15} />}
-                <span>{id === 'community' ? t(label, undefined, 'game community') : t(label)}</span>
+                <span>{id.startsWith('genre:') ? label : id === 'community' ? t(label, undefined, 'game community') : t(label)}</span>
                 {id === 'community' && communityUnseen && activeFilter !== 'community' && <span className="om-game-community-tab-dot" aria-hidden="true" />}
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>

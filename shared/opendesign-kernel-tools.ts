@@ -121,7 +121,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         id: { type: 'string', minLength: 1, maxLength: 256 },
         query: { type: 'string', maxLength: 200 },
         scenario: { type: 'string', maxLength: 80 },
-        category: { type: 'string', maxLength: 80 },
+        category: { type: 'string', maxLength: 80, description: 'Motion template category or game gallery genre filter, for example genre:puzzle.' },
         referencePath: relPath,
         limit: { type: 'integer', minimum: 1, maximum: 200 },
         cursor: { type: 'string', maxLength: 2000 },
@@ -356,12 +356,12 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_studio_action',
     title: 'OpenDesign · Studio Action',
     description:
-      'Execute in-workspace studio actions requiring explicit studio: Game (capture_cover, trailer, tune, export), Design (comments, export, import, open_in), Motion (export, canvas, captions, work_round, archive). External releases including WeChat Mini Game belong to opendesign_publish. Hot parameters are flat optional fields; errors return expectedSchema.',
+      'Execute in-workspace studio actions requiring explicit studio: Game (capture_cover, trailer, tune, customize, export), Design (comments, export, import, open_in), Motion (export, canvas, captions, work_round, archive). External releases including WeChat Mini Game belong to opendesign_publish. Hot parameters are flat optional fields; errors return expectedSchema.',
     inputSchema: obj(
       {
         studio: studioEnum,
         projectId: idStr,
-        action: { enum: ['capture_cover', 'trailer', 'tune', 'comments', 'export', 'import', 'open_in', 'canvas', 'captions', 'work_round', 'archive'] },
+        action: { enum: ['capture_cover', 'trailer', 'tune', 'customize', 'comments', 'export', 'import', 'open_in', 'canvas', 'captions', 'work_round', 'archive'] },
         requestId: reqId,
         params: {
           type: 'object',

@@ -1,3 +1,4 @@
+import { kitId, localKitBundle, matchBuiltInKits } from './game-prop-catalog.ts';
 import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -9,6 +10,7 @@ import type { WorkspaceStore } from '../workspace.ts';
 import { openTaskWorkspaceFile, resolveBrowsableRoots } from './super-agent-workspace.ts';
 
 const api = 'https://3d.shep.bot/v1';
+const kitOnlyQuery = /^(?:opengame[-_ ]?kits?|built-?in(?:\s+kits?)?|white-?box)$/i;
 const modelId = /^polyhaven:[a-z0-9][a-z0-9_-]{0,100}$/i;
 const directGlbId = /^(polyfork|threedassets|grab3d|blenderkit):([a-z0-9][a-z0-9_-]{0,180})$/;
 const maxGlb = 48 * 1024 * 1024;
@@ -182,14 +184,32 @@ function topicsFor(query: string, dimension: Dimension): [string, Kind][] {
 }
 
 async function browseModels(query: string, dimension: Dimension, key: string, initial?: CatalogState): Promise<CatalogPage> {
-  const sources: CatalogSource[] = initial ? [...initial.sources] : topicsFor(query, dimension).map(([q, kind]) => ({ query: q, kind, offset: 0 }));
+  const localOnly = dimension === '3d' && kitOnlyQuery.test(query);
+  // The empty-query home page keeps the live provider order and count verbatim, so built-in kits only
+  // fill it as an offline fallback instead of being prepended ahead of provider results.
+  const homeFallback = dimension === '3d' && !query;
+  const sources: CatalogSource[] = initial
+    ? [...initial.sources]
+    : localOnly
+      ? []
+      : topicsFor(query, dimension).map(([q, kind]) => ({ query: q, kind, offset: 0 }));
   const pending = initial ? [...initial.pending] : [];
   const seen = new Set(initial?.seen);
+  const seedBuiltInKits = async () => {
+    for (const item of await matchBuiltInKits(query)) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      pending.push(item);
+    }
+  };
+  if (!initial && dimension === '3d' && !homeFallback) await seedBuiltInKits();
   if (pending.length < 24 && sources.length) {
     const batch = sources.splice(0, 4);
     const limit = !initial && !query ? 8 : 24;
     const fetched = await Promise.allSettled(batch.map(source => fetchModels(source, limit)));
     const shelves = fetched.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+    // Keep the built-in kit catalog usable when the remote provider is unreachable, including the home page.
+    if (!shelves.length && homeFallback) await seedBuiltInKits();
     if (!shelves.length && !pending.length) throw new CatalogUnavailableError('Model catalog unavailable');
     for (let i = 0; i < Math.max(...shelves.map(shelf => shelf.sources.length)); i++) {
       for (const shelf of shelves) if (shelf.sources[i]) sources.push(shelf.sources[i]);
@@ -440,6 +460,7 @@ async function directGlbBundle(id: string, signal: AbortSignal) {
 }
 
 async function modelBundle(id: string, signal: AbortSignal) {
+  if (kitId.test(id)) return localKitBundle(id);
   if (directGlbId.test(id)) return directGlbBundle(id, signal);
   const detail = await metadata(`${api}/assets/${encodeURIComponent(id)}`, signal);
   const sourceUrl = `https://polyhaven.com/a/${id.slice('polyhaven:'.length)}`;
@@ -514,7 +535,7 @@ async function downloadModel(store: WorkspaceStore, chat: SuperAgentChat, id: st
 const downloads = new Map<string, Promise<string>>();
 
 export function acquireCatalogFile(store: WorkspaceStore, chat: SuperAgentChat, id: unknown) {
-  if (typeof id !== 'string' || !(modelId.test(id) || directGlbId.test(id) || ogaId.test(id))) throw new ToolInputError('Choose a downloadable catalog model or OpenGameArt PNG ID', 'id', 'invalid_format');
+  if (typeof id !== 'string' || !(kitId.test(id) || modelId.test(id) || directGlbId.test(id) || ogaId.test(id))) throw new ToolInputError('Choose a downloadable catalog model or OpenGameArt PNG ID', 'id', 'invalid_format');
   const key = JSON.stringify([store.directory, chat.id, chat.workingDir, id]);
   const existing = downloads.get(key);
   if (existing) return existing;

@@ -1334,5 +1334,16 @@
   "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "Décrivez ci-dessous les modifications souhaitées pour « {title} ». Super Agent inspectera les fichiers existants et les modifiera sur place.",
   "Polish gameplay feel and pacing": "Peaufiner les sensations et le rythme",
   "Upgrade visuals and UI details": "Améliorer les visuels et l’interface",
-  "Check and fix current issues": "Vérifier et corriger les problèmes actuels"
+  "Check and fix current issues": "Vérifier et corriger les problèmes actuels",
+  "Built-in Kits": "Kits intégrés",
+  "Add built-in props to": "Destination des objets intégrés",
+  "Add to game": "Ajouter au jeu",
+  "Added to {game}": "Ajouté à « {game} »",
+  "Glacier": "Glacier",
+  "Ember": "Braise",
+  "Could not load games": "Impossible de charger les jeux",
+  "Editable project open": "Projet modifiable ouvert",
+  "Anyone with the link can watch the video preview in a browser.": "Toute personne disposant du lien peut regarder l’aperçu vidéo dans son navigateur.",
+  "Sign in to OpenDesign to publish the video preview and get a share link.": "Connectez-vous à OpenDesign pour publier l’aperçu vidéo et obtenir un lien de partage.",
+  "Publish preview & copy link": "Publier l’aperçu et copier le lien"
 }

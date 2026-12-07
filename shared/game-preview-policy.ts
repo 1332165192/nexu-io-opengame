@@ -9,3 +9,9 @@ export const GAME_CDN_HOSTS: readonly string[] = ['cdnjs.cloudflare.com', 'cdn.j
 
 /** Space-separated `https://` origins used verbatim in the game CSP. */
 export const GAME_CDN_ORIGINS = GAME_CDN_HOSTS.map((host) => `https://${host}`).join(' ');
+
+/** Self-contained game entries can load bundled scripts and styles from data or blob URLs. */
+export function gameScriptAndStylePolicy(playOrigins: string, entry: boolean): string {
+  const embedded = entry ? ' data: blob:' : '';
+  return `script-src 'self'${embedded} 'unsafe-inline' 'unsafe-eval' ${playOrigins} ${GAME_CDN_ORIGINS}; style-src 'self'${embedded} 'unsafe-inline' ${playOrigins}`;
+}

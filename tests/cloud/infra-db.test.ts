@@ -31,6 +31,7 @@ import {
   reconcileDriftedBlobRefCounts,
 } from '../../src/db/cas.ts';
 import type { Database } from '../../src/db/client.ts';
+import { prismPublicOrigin } from '../../shared/prism-publication.ts';
 import { parseConfig } from '../../src/infra/config.ts';
 import { createLogger, redactString, redactValue } from '../../src/infra/logger.ts';
 import {
@@ -114,6 +115,20 @@ function baseDevEnv(overrides: Record<string, string | undefined> = {}): NodeJS.
 }
 
 describe('P1 Infra Config Validation & Safety Latch', () => {
+  it('uses the hosted OpenGame Prism environment for Motion when no separate catalog was selected', () => {
+    const game = { APP_PRODUCT: 'opengame', APP_PRISM_ENV: 'dev' };
+    const motion = (settings: Record<string, string>) => {
+      const config = parseConfig(baseDevEnv(settings));
+      return [config.PRISM_CONTENT_ENV, config.PRISM_PUBLIC_ORIGIN];
+    };
+    assert.deepEqual(motion(game), ['dev', prismPublicOrigin('dev')]);
+    assert.deepEqual(motion({ ...game, APP_PRISM_ENV: 'prod' }), ['prod', prismPublicOrigin('prod')]);
+    assert.deepEqual(motion({ ...game, PRISM_CONTENT_ENV: 'prod' }), ['prod', undefined]);
+    assert.deepEqual(motion({ ...game, PRISM_PUBLIC_ORIGIN: 'https://cms.example.test' }), ['dev', 'https://cms.example.test']);
+    assert.deepEqual(motion({ ...game, APP_PRODUCT: 'openmotion' }), [undefined, undefined]);
+    assert.deepEqual(motion({ APP_PRODUCT: 'opengame' }), [undefined, undefined]);
+  });
+
   it('parses valid dev config with canonical defaults', () => {
     const config = parseConfig(baseDevEnv());
     assert.equal(config.APP_PUBLIC_ORIGIN, 'http://127.0.0.1:4173');
@@ -215,6 +230,21 @@ describe('S3 Tenant-Scoped Keyspace, Dual Clients & CORS Spec', () => {
       () => assertTenantScopedKey(WID_A, `workspaces/${WID_A}/../${WID_B}/blobs/${SHA_A}`),
       { code: 'INVALID_PATH' },
     );
+  });
+
+  it('writes immutable snapshot objects conditionally and accepts an existing object', async t => {
+    const storage = new StorageService({ bucket: 'test', region: 'us-east-1' });
+    t.after(() => storage.close());
+    let stored = false;
+    t.mock.method(storage.internalClient, 'send', async (command: { input: Record<string, unknown> }) => {
+      assert.equal(command.input.IfNoneMatch, '*');
+      if (stored) throw Object.assign(new Error('Precondition failed'), { $metadata: { httpStatusCode: 412 } });
+      stored = true;
+      return {};
+    });
+    const write = () => storage.putBlobIfAbsent('motion-share-snapshots/frozen/file', Buffer.from('content'), 'text/html', '*');
+    assert.deepEqual(await write(), { uploaded: true });
+    assert.deepEqual(await write(), { uploaded: false });
   });
 
   it('uses separate internalClient and signerClient when S3_PUBLIC_ENDPOINT differs', async () => {

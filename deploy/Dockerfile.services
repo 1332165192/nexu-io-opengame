@@ -17,6 +17,10 @@ RUN --mount=type=secret,id=npm_registry,env=OPENGAME_NPM_REGISTRY,required=true 
     sh /cloud-npm-ci.sh
 
 COPY . .
+# Keep card defaults available to the API without adding them to the Studio bundle.
+RUN mkdir -p /app/card-defaults && for card in templates/games/*/game.json; do \
+      mkdir -p "/app/card-defaults/$(dirname "$card")" && mv "$card" "/app/card-defaults/$card"; \
+    done
 ARG APP_PRODUCT
 ARG STUDIO_SOURCEMAP=false
 ARG SENTRY_DEBUG_IDS=
@@ -92,6 +96,7 @@ COPY library/design/ ./library/design/
 COPY library/skills/ ./library/skills/
 COPY docs/transcripts.md docs/cloud-install.md ./docs/
 COPY packages/design-system/ ./packages/design-system/
+COPY packages/opengame-sdk/ ./packages/opengame-sdk/
 COPY packages/edit-core/ ./packages/edit-core/
 COPY packages/motion-package/ ./packages/motion-package/
 COPY packages/observability/ ./packages/observability/
@@ -150,6 +155,7 @@ COPY scripts/diagnostic-redaction.mjs scripts/diagnostics.mjs scripts/game-glb-i
      scripts/workbuddy-config.mjs scripts/runtime-lock.json \
      scripts/audit-original-remake.mjs ./scripts/
 COPY packages/multimodal-models/ ./packages/multimodal-models/
+COPY --from=deps-build /app/card-defaults/templates/games/ ./templates/card-defaults/
 COPY templates/game-kits/ ./templates/game-kits/
 COPY templates/game-downloads.json ./templates/game-downloads.json
 COPY docs/readme/opendesign-symbol.svg docs/readme/opendesign-symbol-dark.svg ./docs/readme/

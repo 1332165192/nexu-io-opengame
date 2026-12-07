@@ -109,6 +109,7 @@ export const workflowRegistry = {
     sections: {
       start: 'skills/openmotion-game/SKILL.md',
       provenance: 'skills/openmotion-game/PROVENANCE.md',
+      sdk: 'skills/openmotion-game/references/game-sdk.md',
       brief: 'skills/openmotion-game/references/game-brief.md',
       gates: 'skills/openmotion-game/references/game-gates.md',
       controls: 'skills/openmotion-game/references/game-3c-modules.md',
@@ -179,6 +180,7 @@ const LEGACY_TO_KERNEL_V2_TOOLS: Readonly<Record<string, KernelV2ToolReplacement
   openmotion_game_playtest: { bare: 'opendesign_verify', label: 'opendesign_verify(studio="game", verifier="playtest")' },
   openmotion_game_capture_cover: { bare: 'opendesign_studio_action', label: 'opendesign_studio_action(studio="game", action="capture_cover")' },
   openmotion_game_trailer: { bare: 'opendesign_studio_action', label: 'opendesign_studio_action(studio="game", action="trailer")' },
+  openmotion_game_customize: { bare: 'opendesign_studio_action', label: 'opendesign_studio_action(studio="game", action="customize")' },
   openmotion_game_tune: { bare: 'opendesign_studio_action', label: 'opendesign_studio_action(studio="game", action="tune")' },
   openmotion_game_publish: { bare: 'opendesign_publish', label: 'opendesign_publish(target="local_market", action="publish", studio="game")' },
   openmotion_game_wechat: { bare: 'opendesign_publish', label: 'opendesign_publish(target="wechat_minigame", action="status", studio="game")' },

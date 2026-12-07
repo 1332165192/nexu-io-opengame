@@ -4,6 +4,7 @@
  */
 import { designExportFormats, designScenarios } from '../design-project.ts';
 import { gameGenres, gameSettings, gameStyles } from '../game-contract.ts';
+import { gameCustomizeFields } from '../game-tools.ts';
 import { canvasPresets } from '../composition-canvas.ts';
 import type { StudioOperationSpec, StudioSpec } from './types.ts';
 
@@ -143,6 +144,12 @@ const gameStudioSpec: StudioSpec = {
     },
   },
   actions: {
+    customize: {
+      id: 'customize',
+      summary: 'Read or save an owned game copy’s remix settings. For save, supply the full customization and the shelfRevision returned by get for hosted games.',
+      readOnly: false, readOnlySubActions: ['get'], schemaMode: 'on_demand',
+      inputSchema: obj(gameCustomizeFields, ['subAction']), responseEnvelope: 'json',
+    },
     capture_cover: {
       id: 'capture_cover',
       summary: 'Capture 1280x720 cover image to assets/cover.png via server-owned headless Chrome.',

@@ -1328,5 +1328,16 @@
   "Describe what you want to change in “{title}” below. Super Agent will inspect the existing files and edit in place.": "直接在下方描述想对《{title}》修改的内容，Super Agent 会先读取现有工程文件再就地调整。",
   "Polish gameplay feel and pacing": "优化玩法手感与难度节奏",
   "Upgrade visuals and UI details": "升级美术画面与界面细节",
-  "Check and fix current issues": "检查并修复当前问题"
+  "Check and fix current issues": "检查并修复当前问题",
+  "Built-in Kits": "内置白模",
+  "Add built-in props to": "将内置道具添加到",
+  "Add to game": "添加到游戏",
+  "Added to {game}": "已添加到「{game}」",
+  "Glacier": "冰川",
+  "Ember": "余烬",
+  "Could not load games": "游戏加载失败",
+  "Editable project open": "已打开可编辑工程",
+  "Anyone with the link can watch the video preview in a browser.": "获得链接的人可以在浏览器中观看视频预览。",
+  "Sign in to OpenDesign to publish the video preview and get a share link.": "登录 OpenDesign 后发布视频预览，即可获得分享链接。",
+  "Publish preview & copy link": "发布预览并复制链接"
 }

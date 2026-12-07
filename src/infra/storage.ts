@@ -404,7 +404,18 @@ export class StorageService implements StoragePort {
     );
   }
 
-  async putBlobIfAbsent(key: string, body: Buffer, contentType: string): Promise<{ uploaded: boolean }> {
+  async putBlobIfAbsent(key: string, body: Buffer, contentType: string, ifNoneMatch?: '*'): Promise<{ uploaded: boolean }> {
+    if (ifNoneMatch) {
+      try {
+        await this.internalClient.send(new PutObjectCommand({
+          Bucket: this.bucket, Key: key, Body: body, ContentType: contentType, IfNoneMatch: ifNoneMatch,
+        }));
+        return { uploaded: true };
+      } catch (error) {
+        if ((error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 412) return { uploaded: false };
+        throw error;
+      }
+    }
     if (body.byteLength >= HEAD_SKIP_THRESHOLD_BYTES) {
       const existing = await this.headObject(key);
       if (existing && existing.contentLength === body.byteLength) {

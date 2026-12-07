@@ -1,3 +1,6 @@
+import { localKitBundle } from '../gateway/game-prop-catalog.ts';
+import { gameProjectsFor } from '../game-projects.ts';
+import type { ShelfClient } from '../gateway/cloud/shelf/client.ts';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -164,6 +167,88 @@ describe('cloud bridge requests', () => {
     for (const url of [`/cloud-api/games/${game.id}/card`, `/cloud-api/games/${game.id}/files`]) {
       assert.equal((await asUser(USER_2, url)).status, 404, `${url} for a teammate`);
     }
+  });
+
+  it('previews the bundled catalog and imports immutable palette variants into the owner’s Shelf game', async () => {
+    const owner = { workspaceId: WORKSPACE_B, userId: USER_2 };
+    const call = (url: string, data?: object, user = USER_2) => request(WORKSPACE_B, url, {
+      method: data ? 'POST' : 'GET', headers: { 'x-test-user': user, 'content-type': 'application/json' },
+      ...(data ? { body: JSON.stringify(data) } : {}),
+    });
+    const page = await call('/cloud-api/model-catalog/search?q=opengame-kits');
+    assert.equal(page.status, 200);
+    const { models, nextCursor } = await page.json();
+    assert.equal(models.length, 24);
+    assert.equal(typeof nextCursor, 'string');
+    const next = await call('/cloud-api/model-catalog/search?q=opengame-kits&cursor=' + encodeURIComponent(nextCursor));
+    assert.equal(next.status, 200);
+    const tail = await next.json();
+    assert.equal(tail.nextCursor, null);
+    const all = [...models, ...tail.models];
+    assert.equal(all.length, 42);
+    assert.equal(new Set(all.map(model => model.id)).size, 42);
+    for (const model of all) {
+      const png = await call(model.thumbnailUrl);
+      assert.equal(png.headers.get('content-type'), 'image/png');
+      assert.equal(Buffer.from(await png.arrayBuffer()).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    }
+    assert.equal((await call('/cloud-api/model-catalog/kit-preview/vehicles/missing.png')).status, 404);
+
+    let head = 1;
+    const files = new Map<string, Buffer>();
+    const shelf = {
+      async createProject() { return { projectId: 'props-project', revision: 'r1' }; },
+      async getRevision() { return { revision: 'r' + head }; },
+      async read({ path }: { path: string }) {
+        const body = files.get(path);
+        if (!body) throw Object.assign(new Error('File not found'), { code: 'not_found' });
+        return { status: 'ok', revision: 'r' + head, body };
+      },
+      async commit(input: { projectId: string; baseRevision: string; puts: { path: string; body: Buffer }[] }) {
+        assert.equal(input.projectId, 'props-project');
+        assert.equal(input.baseRevision, 'r' + head);
+        assert.equal(input.puts.length, 2);
+        for (const file of input.puts) files.set(file.path, file.body);
+        return { revision: 'r' + ++head };
+      },
+    };
+    const games = gameProjectsFor(cloudDataDir(dataDir, owner));
+    games.setShelfClient(shelf as unknown as ShelfClient, dataDir);
+    const created = await call('/motion-api/games', { prompt: 'A racing game', multiplayer: false });
+    assert.equal(created.status, 201, await created.clone().text());
+    const { game } = await created.json();
+    const catalogId = 'opengame-kits:characters/scout_drone';
+    const data = { gameId: game.id, catalogId, palette: 'glacier' };
+    const endpoint = '/motion-api/model-catalog/import';
+    assert.equal((await call(endpoint, data, USER_1)).status, 404);
+    assert.equal((await call(endpoint, { ...data, palette: 'unknown' })).status, 400);
+    assert.equal((await call(endpoint, { ...data, catalogId: 'polyhaven:chair' })).status, 400);
+    assert.equal(head, 1);
+    const response = await call(endpoint, data);
+    assert.equal(response.status, 200, await response.clone().text());
+    const imported = await response.json();
+    assert.equal(imported.revision, 'r2');
+    assert.ok(imported.semanticSlots.includes('primary'));
+    assert.equal(JSON.parse(files.get(imported.provenancePath)!.toString()).palette, 'glacier');
+    const body = files.get(imported.path)!;
+    const playable = await call('/cloud-api/games/' + game.id + '/play/' + imported.path);
+    assert.equal(playable.status, 200);
+    assert.deepEqual(Buffer.from(await playable.arrayBuffer()), body);
+    const original = await localKitBundle(catalogId);
+    const source = original.contents.get(original.name)!;
+    const json = (buf: Buffer) => JSON.parse(buf.toString('utf8', 20, 20 + buf.readUInt32LE(12)));
+    const primary = (buf: Buffer) => json(buf).materials.find((m: { name: string }) => m.name === 'primary').pbrMetallicRoughness.baseColorFactor;
+    assert.notDeepEqual(primary(source), primary(body));
+    assert.equal(body.readUInt32LE(8), body.length);
+    assert.deepEqual(body.subarray(20 + body.readUInt32LE(12)), source.subarray(20 + source.readUInt32LE(12)));
+    assert.deepEqual(await bridge.importGameProp(owner, game.id, catalogId, 'glacier'), imported);
+    assert.equal(head, 2);
+    const other = await call(endpoint, { ...data, palette: 'ember' });
+    assert.notEqual((await other.json()).path, imported.path);
+    assert.equal(head, 3);
+    files.set(imported.path, Buffer.from('edited'));
+    assert.equal((await call(endpoint, data)).status, 409);
+    assert.equal(head, 3);
   });
 
   it('serves the game catalog and the Agent runtime directory', async () => {

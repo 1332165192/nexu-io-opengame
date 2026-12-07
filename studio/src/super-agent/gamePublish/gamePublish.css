@@ -426,15 +426,17 @@
   text-underline-offset: 2px;
 }
 
-/* Viewer toolbar entry: tonal so it sits beside the solid Share button. */
 .om-sa-viewer .om-sa-share-trigger.om-sa-publish-trigger {
-  background: color-mix(in srgb, var(--motion-text) 9%, transparent);
-  color: var(--motion-text);
   margin-left: var(--motion-space-4);
 }
 
-.om-sa-viewer .om-sa-share-trigger.om-sa-publish-trigger:hover,
-.om-sa-viewer .om-sa-share-trigger.om-sa-publish-trigger[data-active] {
+/* Outside Game Studio the viewer keeps Share as its primary action. */
+.om-sa-viewer:not([data-studio-mode="game"]) .om-sa-share-trigger.om-sa-publish-trigger {
+  background: color-mix(in srgb, var(--motion-text) 9%, transparent);
+  color: var(--motion-text);
+}
+
+.om-sa-viewer:not([data-studio-mode="game"]) .om-sa-share-trigger.om-sa-publish-trigger:is(:hover, [data-active]) {
   background: color-mix(in srgb, var(--motion-text) 14%, transparent);
   color: var(--motion-text);
 }

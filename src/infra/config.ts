@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { prismPublicOrigin } from '../../shared/prism-publication.ts';
 import { RuntimeEnv } from '../../shared/runtime-env.ts';
 import { resolveNodeProductId } from '../../shared/product-identity.ts';
 import {
@@ -156,7 +157,7 @@ const rawConfigSchema = z.object({
   APP_TRACERT_ENDPOINT: optionalNonEmptyString,
 });
 
-export type AppConfig = z.infer<typeof rawConfigSchema>;
+export type AppConfig = z.infer<typeof rawConfigSchema> & { readonly objectStorageConfigured?: boolean };
 
 /**
  * Settings that the cloud shares with the rest of the product are read through the runtime
@@ -164,9 +165,15 @@ export type AppConfig = z.infer<typeof rawConfigSchema>;
  */
 function cloudInput(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const runtime = new RuntimeEnv(env);
+  const product = resolveNodeProductId({ env });
+  const gameEnv = runtime.raw('prismEnv')?.trim();
+  const inheritedEnv = product === 'opengame' && !env.PRISM_CONTENT_ENV && (gameEnv === 'dev' || gameEnv === 'prod')
+    ? gameEnv : undefined;
   return {
     ...env,
-    APP_PRODUCT: resolveNodeProductId({ env }),
+    APP_PRODUCT: product,
+    PRISM_CONTENT_ENV: env.PRISM_CONTENT_ENV || inheritedEnv,
+    PRISM_PUBLIC_ORIGIN: env.PRISM_PUBLIC_ORIGIN?.trim() || (inheritedEnv && prismPublicOrigin(inheritedEnv)),
     APP_PUBLIC_ORIGIN: runtime.raw('publicOrigin'),
     PREVIEW_PUBLIC_ORIGIN: env.PREVIEW_PUBLIC_ORIGIN || env.APP_GAME_PREVIEW_ORIGIN,
     PORT: runtime.raw('port'),
@@ -248,7 +255,10 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     );
   }
 
-  return Object.freeze(config);
+  return Object.freeze({
+    ...config,
+    objectStorageConfigured: Boolean(env.S3_BUCKET || config.S3_ENDPOINT || config.S3_ACCESS_KEY_ID),
+  });
 }
 
 let cachedConfig: AppConfig | null = null;

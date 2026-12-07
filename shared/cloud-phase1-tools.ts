@@ -1,4 +1,4 @@
-import { wechatGameTool, communityGameTool } from './game-tools.ts';
+import { wechatGameTool, gameCustomizeTool, communityGameTool } from './game-tools.ts';
 import { projectEditExample } from './clip-move-guide.ts';
 import { preparedTextEditsSchema } from './prepared-text-edits-schema.ts';
 import { editRequestSchema, editSchemaDefinitions } from '../packages/edit-core/schema.ts';
@@ -225,12 +225,12 @@ const cloudToolDefinitions = [
   ...designTools,
 ];
 
-export function cloudPhase1Tools(publicOrigin?: string, gameStudio = false) {
+export function cloudPhase1Tools(publicOrigin?: string, gameStudio = false, gameCustomize = gameStudio) {
   const origin = publicOrigin?.trim().replace(/\/+$/, '') ?? '';
   const mcpEndpoint = origin ? `${origin}/mcp` : '/mcp';
   const installGuide = origin ? `${origin}/install.md` : '/install.md';
   const cloudGetProjectNote = ` Cloud Streamable HTTP workspace tool (${mcpEndpoint}). If a legacy local stdio OpenMotion MCP server or local plugin is also configured and conflicts with this cloud server, do not route cloud tasks to the local stdio server—advise removing the legacy local MCP/plugin registration (keeping local project files intact) per ${installGuide}.`;
-  const definitions = gameStudio ? [...cloudToolDefinitions, wechatGameTool] : cloudToolDefinitions;
+  const definitions = [...cloudToolDefinitions, ...(gameStudio ? [wechatGameTool] : []), ...(gameCustomize ? [gameCustomizeTool] : [])];
   return definitions.map((tool) => {
     if (tool.name === projectArchiveTool.name) return cloudProjectArchiveTool(origin);
     if (tool.name === 'openmotion_get_project') {
