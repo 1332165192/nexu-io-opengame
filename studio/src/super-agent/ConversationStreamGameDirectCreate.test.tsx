@@ -169,8 +169,8 @@ it('auto-sends a leaderboard Create-original pick exactly once while clearing pr
   await flush();
   await openLeaderboards();
 
-  // The boards view opens first and lays the blue-ocean column out next to the playable boards.
-  expect(container!.querySelector('[data-view-tab="boards"]')?.getAttribute('aria-selected')).toBe('true');
+  // Every board is on one level, so the blue-ocean column is already on the page.
+  expect(container!.querySelector('[data-board-chip="opportunities"]')).toBeTruthy();
 
   const createOriginal = boardAction('opportunities');
   expect(createOriginal?.getAttribute('title')).toMatch(/^Create a game: /);

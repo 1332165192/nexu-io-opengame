@@ -131,8 +131,7 @@
     "Multi-platform": "多平台热门",
     "Ad-supported": "广告变现",
     "In-app purchases": "内购",
-    "Platforms & gameplay": "上榜平台与玩法",
-    "Boards (game-leaderboards)": "榜单"
+    "Platforms & gameplay": "上榜平台与玩法"
   },
   "ja": {
     "Leaderboards": "ランキング",
@@ -266,8 +265,7 @@
     "Multi-platform": "複数プラットフォーム",
     "Ad-supported": "広告型",
     "In-app purchases": "アプリ内課金",
-    "Platforms & gameplay": "掲載プラットフォームと遊び方",
-    "Boards (game-leaderboards)": "ランキング"
+    "Platforms & gameplay": "掲載プラットフォームと遊び方"
   },
   "ko": {
     "Leaderboards": "랭킹",
@@ -401,8 +399,7 @@
     "Multi-platform": "멀티 플랫폼",
     "Ad-supported": "광고 수익형",
     "In-app purchases": "인앱 결제",
-    "Platforms & gameplay": "플랫폼 및 게임플레이",
-    "Boards (game-leaderboards)": "순위표"
+    "Platforms & gameplay": "플랫폼 및 게임플레이"
   },
   "de": {
     "Leaderboards": "Charts",
@@ -536,8 +533,7 @@
     "Multi-platform": "Plattformübergreifend",
     "Ad-supported": "Werbefinanziert",
     "In-app purchases": "In-App-Käufe",
-    "Platforms & gameplay": "Plattformen & Gameplay",
-    "Boards (game-leaderboards)": "Ranglisten"
+    "Platforms & gameplay": "Plattformen & Gameplay"
   },
   "fr": {
     "Leaderboards": "Classements",
@@ -671,8 +667,7 @@
     "Multi-platform": "Multi-plateforme",
     "Ad-supported": "Avec publicité",
     "In-app purchases": "Achats intégrés",
-    "Platforms & gameplay": "Plateformes et gameplay",
-    "Boards (game-leaderboards)": "Classements"
+    "Platforms & gameplay": "Plateformes et gameplay"
   },
   "ru": {
     "Leaderboards": "Рейтинги",
@@ -806,8 +801,7 @@
     "Multi-platform": "Мультиплатформа",
     "Ad-supported": "С рекламой",
     "In-app purchases": "Встроенные покупки",
-    "Platforms & gameplay": "Платформы и геймплей",
-    "Boards (game-leaderboards)": "Рейтинги"
+    "Platforms & gameplay": "Платформы и геймплей"
   },
   "es": {
     "Leaderboards": "Rankings",
@@ -941,8 +935,7 @@
     "Multi-platform": "Multiplataforma",
     "Ad-supported": "Con anuncios",
     "In-app purchases": "Compras integradas",
-    "Platforms & gameplay": "Plataformas y jugabilidad",
-    "Boards (game-leaderboards)": "Clasificaciones"
+    "Platforms & gameplay": "Plataformas y jugabilidad"
   },
   "pt-BR": {
     "Leaderboards": "Rankings",
@@ -1076,8 +1069,7 @@
     "Multi-platform": "Multiplataforma",
     "Ad-supported": "Com anúncios",
     "In-app purchases": "Compras no app",
-    "Platforms & gameplay": "Plataformas e jogabilidade",
-    "Boards (game-leaderboards)": "Rankings"
+    "Platforms & gameplay": "Plataformas e jogabilidade"
   },
   "it": {
     "Leaderboards": "Classifiche",
@@ -1211,8 +1203,7 @@
     "Multi-platform": "Multipiattaforma",
     "Ad-supported": "Con annunci",
     "In-app purchases": "Acquisti in-app",
-    "Platforms & gameplay": "Piattaforme e gameplay",
-    "Boards (game-leaderboards)": "Classifiche"
+    "Platforms & gameplay": "Piattaforme e gameplay"
   },
   "tr": {
     "Leaderboards": "Listeler",
@@ -1346,7 +1337,6 @@
     "Multi-platform": "Çoklu platform",
     "Ad-supported": "Reklam destekli",
     "In-app purchases": "Uygulama içi satın alma",
-    "Platforms & gameplay": "Platformlar ve oynanış",
-    "Boards (game-leaderboards)": "Sıralamalar"
+    "Platforms & gameplay": "Platformlar ve oynanış"
   }
 }

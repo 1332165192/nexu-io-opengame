@@ -44,7 +44,7 @@ const header = (id: string) => document.querySelector(`[data-leaderboard-id="${i
 const intersect = (id: string, ratio: number) => act(() => { observed.get(header(id))!(ratio); });
 const boardChip = (id: string) => document.querySelector<HTMLButtonElement>(`[data-board-chip="${id}"]`)!;
 const chipOrder = () => [...document.querySelectorAll('[data-board-chip]')].map(node => node.getAttribute('data-board-chip'));
-const columnOrder = () => [...document.querySelectorAll('.om-game-boards-scroll > section.om-game-board[data-board]')].map(node => node.getAttribute('data-board'));
+const columnOrder = () => [...document.querySelectorAll('.om-game-boards-scroll > [data-board]')].map(node => node.getAttribute('data-board'));
 const SPREAD_ROWS = 10;
 
 const sampleTrendCatalog: ProductTrendBoardCatalog = {
@@ -165,16 +165,14 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-it('renders the boards spread first and the market pulse second, falling back to boards only when offline', async () => {
+it('lays every board out on one level, blue-ocean second and the market pulse last, without view tabs', async () => {
   expect(packets().filter(row => row.properties.element === 'library')).toHaveLength(1);
-  // Offline/unseeded: only the boards view; every board is a column on the page at once, blue-ocean second.
-  expect([...document.querySelectorAll('[data-view-tab]')].map(node => node.getAttribute('data-view-tab')))
-    .toEqual(['boards']);
-  const boardsTab = document.querySelector('[data-view-tab="boards"]')!;
-  expect(boardsTab.getAttribute('aria-selected')).toBe('true');
-  expect(boardsTab.id).toBe('om-game-boards-tab-boards');
+  // No second row of view tabs: one row of chips, one row of columns.
+  expect(document.querySelector('.om-game-boards [role="tab"]')).toBeNull();
+  expect(document.querySelector('[data-view-tab]')).toBeNull();
   expect(document.querySelector('.om-game-board-subtabs')).toBeNull();
   expect(document.querySelector('[data-playable-sort]')).toBeNull();
+  // Offline/unseeded trend board: no market pulse column.
   expect(chipOrder()).toEqual(['market_trends', 'opportunities', 'social', 'new', 'h5_playable', 'monetize']);
   expect(columnOrder()).toEqual(chipOrder());
   expect(document.querySelector('.om-game-boards-chips')?.getAttribute('aria-label')).toBe('Jump to a leaderboard');
@@ -184,25 +182,19 @@ it('renders the boards spread first and the market pulse second, falling back to
   }
 
   await renderBoards({ defaultRegion: 'cn', trendBoardCatalog: sampleTrendCatalog });
-  expect([...document.querySelectorAll('[data-view-tab]')].map(node => node.getAttribute('data-view-tab')))
-    .toEqual(['boards', 'trend_board']);
-  expect(document.querySelector('[data-view-tab="boards"]')?.getAttribute('aria-selected')).toBe('true');
-  // Regional ordering promotes WeChat earners right after the blue-ocean column for cn.
-  expect(chipOrder()).toEqual(['market_trends', 'opportunities', 'monetize', 'social', 'new', 'h5_playable']);
+  // Regional ordering promotes WeChat earners right after the blue-ocean column for cn; the market pulse comes last.
+  expect(chipOrder()).toEqual(['market_trends', 'opportunities', 'monetize', 'social', 'new', 'h5_playable', 'trend_board']);
+  expect(columnOrder()).toEqual(chipOrder());
+  expect(boardChip('trend_board').textContent).toBe('Market pulse');
+  expect(document.querySelector('[data-board="trend_board"]')?.getAttribute('aria-label')).toBe('Market pulse');
+  expect(document.querySelector('[data-board="trend_board"]')?.childElementCount).toBeGreaterThan(0);
 
-  // Keyboard navigation across primary view tabs, with each switch reported once.
+  // Jumping to the market pulse and back reports each chip once.
   vi.mocked(trackMotion).mockClear();
-  const tab = (id: string) => document.querySelector<HTMLButtonElement>(`[data-view-tab="${id}"]`)!;
-  await act(async () => {
-    tab('boards').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-  });
-  expect(tab('trend_board').getAttribute('aria-selected')).toBe('true');
-  expect(document.querySelector('[data-board-chip]')).toBeNull();
-  await act(async () => {
-    tab('trend_board').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-  });
-  expect(tab('boards').getAttribute('aria-selected')).toBe('true');
-  expect(chipOrder()).toEqual(['market_trends', 'opportunities', 'monetize', 'social', 'new', 'h5_playable']);
+  await act(async () => { boardChip('trend_board').click(); });
+  expect(boardChip('trend_board').getAttribute('aria-pressed')).toBe('true');
+  expect(boardChip('market_trends').getAttribute('aria-pressed')).toBe('false');
+  await act(async () => { boardChip('market_trends').click(); });
   expect(packets().filter(row => row.event === 'ui_click')).toEqual([
     { event: 'ui_click', properties: expect.objectContaining({ element: 'collection_tab', leaderboard_id: 'trend_board', leaderboard_data: 'live' }) },
     { event: 'ui_click', properties: expect.objectContaining({ element: 'collection_tab', leaderboard_id: 'market_trends' }) },
@@ -312,7 +304,7 @@ it('prevents duplicate Remix/Create triggers on rapid double clicks and avoids d
   expect(createdOpportunities).toHaveLength(1);
 
   vi.mocked(trackMotion).mockClear();
-  await renderBoards({ onCreateFromTrend: undefined, defaultView: 'boards' });
+  await renderBoards({ onCreateFromTrend: undefined });
   expect(document.querySelector('[data-opportunity="stone-gacha"]')).toBeNull();
   const oppAction = document.querySelector<HTMLButtonElement>('[data-board="opportunities"] .om-game-board-action')!;
   expect(oppAction.textContent).toContain('Play');
@@ -424,7 +416,6 @@ it('preloads the viewer chunk and debounces studio template prewarm on leaderboa
       onPreloadGameFeed={onPreloadGameFeed}
       trendBoardCatalog={sampleTrendCatalog}
       defaultRegion="global"
-      defaultView="boards"
     />,
   ));
 
@@ -467,7 +458,6 @@ it('merges sparse (<8) external H5 games into the social column and keeps extern
       onRemix={game => remixedGames.push(game)}
       trendBoardCatalog={sampleTrendCatalog}
       defaultRegion="global"
-      defaultView="boards"
     />,
   ));
 

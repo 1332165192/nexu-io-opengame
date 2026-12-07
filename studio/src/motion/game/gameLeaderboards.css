@@ -166,6 +166,13 @@
   scroll-snap-align: start;
 }
 
+/* The market pulse keeps its own two-column list, so it spans two column widths at the end of the row. */
+.om-game-boards-pulse {
+  grid-column: span 2;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+
 .om-game-boards-scroll .om-game-board-list {
   grid-template-columns: minmax(0, 1fr);
 }
