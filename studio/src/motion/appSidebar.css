@@ -32,9 +32,9 @@
 
 .om-app-sidebar-drawer {
   position: fixed;
-  top: var(--om-desktop-safe-top);
+  top: var(--om-desktop-safe-top, 0px);
   left: 0;
-  height: var(--om-viewport-height);
+  height: var(--om-viewport-height, calc(100dvh - var(--om-desktop-safe-top, 0px)));
   width: min(296px, 86vw);
   z-index: 70;
   display: flex;

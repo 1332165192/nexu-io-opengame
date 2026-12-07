@@ -1,16 +1,17 @@
 import { Button } from 'open-design-ui/button';
+import { IconButton } from 'open-design-ui/icon-button';
 import { creativeStudios, type CreativeStudio } from '../../../shared/studio-catalog';
 import { BrandLogo } from '../../../packages/design-system/react/BrandLogo';
 import { brand } from '../../../packages/design-system/index.js';
 import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
 import { useI18n } from '../i18n/I18n';
+import { Tooltip } from '../components/ui/Tooltip';
 import { RemixIcon } from '../icons/RemixIcons';
 import type { AppNavigationProps } from './AppSidebar';
 import { ApplicationAccountMenu } from './ApplicationChrome';
 import { mediaEditorDestination, studioScenes, type StudioScene } from './creativeStudios';
 import { send, slugField } from './reporting';
 import { GitHubLink } from './GitHubLink';
-import { PricingEntry } from './PricingEntry';
 import { useLocation } from 'react-router';
 import { HOME_COMMUNITY_PATH } from './homeRoutes';
 import { writeWorkspaceHistory } from '../utils/workspaceHistory';
@@ -31,20 +32,20 @@ function communityTarget() {
 const PRIMARY_STUDIOS = ['game', 'motion', 'design'] as const;
 
 /**
- * The home page's horizontal navigation. Home is the one landscape surface: it trades the left sidebar for a
- * single top bar (Explore | studios | Image, Video | Community, MCP | pricing, GitHub, account). Every studio
- * keeps its own left sidebar once opened.
+ * Horizontal navigation for landscape pages. The sidebar opens as a drawer so the page keeps its full width.
  */
 export function HomeTopNav({
   destination,
   onOpenPage,
   onChooseStudio,
   onNavigate,
-  onNewTask,
   openSettings,
   settings,
   trackingPage,
-}: Pick<AppNavigationProps, 'destination' | 'onOpenPage' | 'onChooseStudio' | 'onNavigate' | 'onNewTask' | 'openSettings' | 'settings' | 'trackingPage'>) {
+  onOpenSidebar,
+}: Pick<AppNavigationProps, 'destination' | 'onOpenPage' | 'onChooseStudio' | 'onNavigate' | 'openSettings' | 'settings' | 'trackingPage'> & {
+  onOpenSidebar: () => void;
+}) {
   const { t } = useI18n();
   const pathname = useLocation().pathname.replace(/\/$/, '');
   const onCommunity = pathname === HOME_COMMUNITY_PATH;
@@ -75,6 +76,17 @@ export function HomeTopNav({
 
   return (
     <header className="om-home-topnav" aria-label={t('Home navigation')}>
+      <Tooltip label={t('Open sidebar')} side="bottom">
+        <IconButton
+          variant="ghost"
+          type="button"
+          className="motion-icon-button"
+          aria-label={t('Open sidebar')}
+          aria-haspopup="dialog"
+          onClick={onOpenSidebar}
+          icon={<RemixIcon name="side-bar-line" size={16} />}
+        />
+      </Tooltip>
       <Button variant="plain" type="button" className="om-nav-item om-home-topnav-brand" aria-label={brand.editorName} onClick={() => { click('nav_explore', 'explore'); onOpenPage('explore'); }}>
         <BrandLogo variant="editor" compact />
       </Button>
@@ -108,7 +120,6 @@ export function HomeTopNav({
         </Button>
       </nav>
       <div className="om-home-topnav-actions">
-        <PricingEntry trackingPage={trackingPage} layout="sidebar" />
         <GitHubLink />
         <ApplicationAccountMenu variant="header" settings={settings} openSettings={openSettings} trackingPage={trackingPage} />
       </div>

@@ -87,7 +87,6 @@ import { WorkspaceBack } from '../motion/WorkspaceBack';
 import { AgentModelPicker } from './AgentModelPicker';
 import { ExternalHandoffReadyPanel, ExternalMcpHandoffPanel } from './ExternalMcpHandoffPanel';
 import { GameStudioEntry } from './GameStudioEntry';
-import { PricingEntry } from '../motion/PricingEntry';
 import { HostAppHandoff } from './HostAppHandoff';
 import { hostAppLabel } from '../../../shared/host-default-agent';
 import { compactDirLabel, isInternalManagedStorageDir } from './changedFilePaths';
@@ -346,7 +345,6 @@ export function ConversationStream({
   requestedDesignModule = null,
   browseGameTemplates = false,
   isGameStudioRoute = false,
-  pricingInWorkspaceHeader = false,
   playingGameId = null,
   externalMirrorGame = null,
   takingOverExternalGame = false,
@@ -428,7 +426,6 @@ export function ConversationStream({
   requestedDesignModule?: SuperAgentDesignModuleId | null;
   browseGameTemplates?: boolean;
   isGameStudioRoute?: boolean;
-  pricingInWorkspaceHeader?: boolean;
   playingGameId?: string | null;
   externalMirrorGame?: GameCard | null;
   takingOverExternalGame?: boolean;
@@ -2307,7 +2304,6 @@ export function ConversationStream({
         </div>
 
         <div className="om-sa-stream-head-actions">
-          {!pricingInWorkspaceHeader && <PricingEntry trackingPage="creative_studio" layout="sidebar" />}
           <Tooltip label={artifactCount > 0 ? `${t('Artifact Viewer')} (${artifactCount})` : t('Artifact Viewer')}>
             <IconButton
               variant="plain"
