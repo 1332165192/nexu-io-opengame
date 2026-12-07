@@ -306,6 +306,7 @@ const DEFAULT_CLOUD_GUEST_ACCOUNT: CloudAccountSummary = Object.freeze({
 });
 
 let hostedAccountSummary: CloudAccountSummary | null = null;
+let hostedAccountChange = 0;
 const hostedAccountListeners = new Set<() => void>();
 function publishHostedAccount(value: CloudAccountSummary | null) {
   if (value?.state === 'signed-in') {
@@ -357,10 +358,12 @@ function fetchCloudAccountSummary(options?: { billing?: boolean; coalesce?: bool
 }
 
 export async function readHostedAccountSummary(billing: boolean, coalesce: boolean, knownGuest = false): Promise<CloudAccountSummary> {
+  let signedOut = DEFAULT_CLOUD_GUEST_ACCOUNT;
   if (!knownGuest) {
     try {
       const account = normalizeAccountSummary(await fetchCloudAccountSummary({ billing, coalesce }));
-      if (account.state !== 'signed-out') return account;
+      if (account.state !== 'signed-out' || account.authMode === 'dev') return account;
+      signedOut = account;
     } catch (error) {
       if (!(error instanceof Error && 'status' in error && error.status === 401)) throw error;
     }
@@ -368,7 +371,7 @@ export async function readHostedAccountSummary(billing: boolean, coalesce: boole
   if (await startOdSilentSignInIfEligible()) {
     return normalizeAccountSummary(await fetchCloudAccountSummary({ coalesce: true }));
   }
-  return DEFAULT_CLOUD_GUEST_ACCOUNT;
+  return signedOut;
 }
 
 /** Coalesces simultaneous cold-start `settings/account` reads without caching settled responses. */
@@ -395,6 +398,7 @@ export function getHostedAccountState(): CloudAccountSummary['state'] | null {
 }
 
 export function markHostedAccountSignedOut(): void {
+  hostedAccountChange++;
   syncAccountAttributionBoundary(DEFAULT_CLOUD_GUEST_ACCOUNT);
   pendingCloudAccountSummary = null;
   if (hasDocumentCloudAuthMeta()) setCloudAuthHint('guest');
@@ -409,6 +413,7 @@ export function markHostedAccountSignedOut(): void {
  * clearing SWR caches prematurely if the summary request fails transiently.
  */
 export async function syncHostedAccountAfterSignIn(): Promise<CloudAccountSummary | null> {
+  const change = ++hostedAccountChange;
   try {
     const raw = await gatewayRequest<CloudSummaryApiResponse>(
       'account/summary?refresh=true',
@@ -417,7 +422,7 @@ export async function syncHostedAccountAfterSignIn(): Promise<CloudAccountSummar
       { suppressAuthRecovery: true },
     );
     const value = normalizeAccountSummary(raw);
-    if (value.state !== 'signed-in') {
+    if (change !== hostedAccountChange || value.state !== 'signed-in') {
       return null;
     }
     clearPrivateSwrCache();
@@ -454,11 +459,12 @@ export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean
   const setAccount = useCallback((value: AccountSummary) => { request.current++; syncAccountAttributionBoundary(value); setMotionSignedIn(value.state === 'signed-in'); updateAccount(value); setError(false); }, [updateAccount]);
   const refresh = useCallback(async (billing = false, coalesce = false, knownGuest = false) => {
     const current = ++request.current;
+    const change = hostedAccountChange;
     try {
       const value: CloudAccountSummary = cloud
         ? await readHostedAccountSummary(billing, coalesce, knownGuest)
         : await fetchAccountSummary({ billing, coalesce });
-      if (current !== request.current) return;
+      if (current !== request.current || (cloud && change !== hostedAccountChange)) return;
       syncAccountAttributionBoundary(value);
       setMotionSignedIn(value.state === 'signed-in');
       if (cloud) {
@@ -476,7 +482,7 @@ export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean
       updateAccount(value); setError(false);
       return value;
     } catch (error) {
-      if (current !== request.current) return;
+      if (current !== request.current || (cloud && change !== hostedAccountChange)) return;
       if (cloud && error instanceof Error && 'status' in error && error.status === 401) {
         if (hasDocumentCloudAuthMeta()) setCloudAuthHint('guest');
         setPrivateSwrIdentity(null);

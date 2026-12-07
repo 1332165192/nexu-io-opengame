@@ -65,3 +65,10 @@ it('keeps the hosted guest shell free of private account reads when silent sign-
   expect((await readHostedAccountSummary(false, true, true)).state).toBe('signed-out');
   expect(hooks.request).not.toHaveBeenCalled();
 });
+
+it('preserves a development account response without starting browser OIDC', async () => {
+  hooks.request.mockResolvedValue({ state: 'signed-out', authMode: 'dev', consoleUrl: 'https://console.example.test' });
+  odSilentSignInFrame.run = vi.fn(async () => false);
+  expect(await readHostedAccountSummary(false, true)).toMatchObject({ authMode: 'dev', consoleUrl: 'https://console.example.test' });
+  expect(odSilentSignInFrame.run).not.toHaveBeenCalled();
+});
