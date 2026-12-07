@@ -858,6 +858,9 @@ it('shows Chinese image controls and keeps the draft when switching creation mod
   expect(composer.getAttribute('data-placeholder')).toBe('描述你想生成的海报、插画、产品视觉图或参考修图需求…');
   await act(async () => example.click());
   expect(composer.textContent).toMatch(/[\u3400-\u9fff]/u);
+  // Generic image/design template cards trigger the light sweep only, not the game Remix border glow.
+  expect(container.querySelector('.om-sa-template-sweep')).not.toBeNull();
+  expect(container.querySelector('[data-testid="composer-remix-glow"]')).toBeNull();
 
   const group = container.querySelector('.om-sa-mode-composer-group')!;
   const slot = group.querySelector<HTMLElement>('.om-sa-dock-slot')!;
@@ -4420,8 +4423,10 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   const racingRemixBtn = container.querySelector<HTMLButtonElement>(`.om-sa-game-tile-remix[aria-label="Remix: ${racingGame.title}"]`)!;
   await act(async () => racingRemixBtn.click());
   expect(gameInput.textContent).toBe(`Make a game based on ${racingGame.title}.`);
+  expect(container.querySelectorAll('[data-testid="composer-remix-glow"]')).toHaveLength(1);
   await act(async () => racingRemixBtn.click());
   expect(container.querySelector('.om-sa-composer-chips')).toBeNull();
+  expect(container.querySelector('[data-testid="composer-remix-glow"]')).toBeNull();
   expect(gameInput.textContent).toBe('');
   await act(async () => racingRemixBtn.click());
   await typeInComposer(gameInput, 'Make the race three laps.', { clear: true });

@@ -1059,7 +1059,7 @@ export function ModeResourceShowcase({
   onSurpriseMe?: () => void;
   onPreloadGameFeed?: () => void;
   composer: ReactNode;
-  onApplyTemplate: () => void;
+  onApplyTemplate: (options?: { remix?: boolean }) => void;
   onFocusComposer?: () => void;
   onPickPrompt: (prompt: string, meta?: PickPromptMeta) => void;
   onOpenAllResources: (category: ResourceCategoryTab) => void;
@@ -1757,7 +1757,7 @@ export function ModeResourceShowcase({
       gameTemplate: isSelected ? null : game,
     });
     if (!isSelected) {
-      onApplyTemplate();
+      onApplyTemplate({ remix: true });
       onFocusComposer?.();
     }
   };
@@ -2048,7 +2048,7 @@ export function ModeResourceShowcase({
               // Attach the template as a reference, prefill an editable prompt, and focus the composer
               // so the user can review or customize their request before sending.
               onChangeModeOptions?.({ gameTemplate: game });
-              onApplyTemplate();
+              onApplyTemplate({ remix: true });
               onFocusComposer?.();
             }}
             onCreateFromTrend={(opportunity) => {

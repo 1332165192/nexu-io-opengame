@@ -633,6 +633,13 @@ export function ConversationStream({
     setTemplateRevision(value => value + 1);
     setRemixBorderGlow(true);
   }, []);
+  const handleApplyTemplate = useCallback((options?: { remix?: boolean }) => {
+    if (options?.remix) {
+      triggerRemixAttention();
+      return;
+    }
+    setTemplateRevision(value => value + 1);
+  }, [triggerRemixAttention]);
   const dismissRemixGlow = useCallback(() => {
     setRemixBorderGlow(prev => (prev ? false : prev));
   }, []);
@@ -663,6 +670,7 @@ export function ConversationStream({
   ) => {
     const resolved = resolveCreationModeEntry(mode, designModule);
     setActiveModeId(resolved.modeId);
+    if (resolved.modeId !== 'game') setRemixBorderGlow(false);
     const mergedPatch = {
       ...(resolved.optionsPatch ?? {}),
       ...(extraOptions ?? {}),
@@ -2292,12 +2300,12 @@ export function ConversationStream({
                 ? <div className="om-sa-composer-placement" ref={mountComposer} />
                 : <DockableModeComposer ref={dockRef} scrollRef={listRef} mountEditor={mountComposer}
                     focusEditor={focusEditor} templateRevision={templateRevision}
-                    remixGlow={remixBorderGlow}
+                    remixGlow={remixBorderGlow && activeMode.id === 'game'}
                     onDismissRemixGlow={dismissRemixGlow}
                     onComposerFocusCapture={handleComposerFocusCapture}
                     preview={text.trim() || getModeComposerPlaceholder(activeMode, modeOptions, t)}
                     action={sendAction} />}
-              onApplyTemplate={triggerRemixAttention}
+              onApplyTemplate={handleApplyTemplate}
               onFocusComposer={focusModeComposer}
               onPickPrompt={(prompt, meta) => {
                 if (sending || scaffoldingGame || submittingRef.current) return;
