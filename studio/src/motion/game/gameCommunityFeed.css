@@ -177,8 +177,11 @@
 .om-game-community-reaction-stack > .om-game-community-reaction-emoji { width: 20px; height: 20px; margin-inline-start: -2px; border-radius: var(--motion-radius-full);
   background: var(--motion-panel); font-size: 14px; line-height: 20px; }
 /* Optical nudge: 🙌's hands fill the lower half under thin sparkle lines, so its visual weight sits ~11% of its size below
-   the other reactions even though its outline is centred. */
-.om-game-community-reaction-emoji[data-emoji="hands"] { translate: 0 -0.08em; }
+   the other reactions even though its outline is centred. Lift only the glyph (padding moves the centre up 0.08em): moving
+   the cell (translate/position) would also paint it, backing circle included, over the next emoji. The line box shrinks by
+   the padding so it fits and the grid centres it 0.08em higher. */
+.om-game-community-reaction-emoji[data-emoji="hands"] { box-sizing: border-box; padding-block-end: 0.16em; line-height: calc(20px - 0.16em); }
+.om-game-community-reaction > .om-game-community-reaction-emoji[data-emoji="hands"] { line-height: calc(18px - 0.16em); }
 .om-game-community-reaction-stack > span:first-child { margin-inline-start: 0; }
 .om-game-community-reaction-summary .om-game-community-reaction-count { color: var(--motion-muted); }
 .om-game-community-reaction-add[aria-expanded="true"] { background: var(--motion-hover); }
