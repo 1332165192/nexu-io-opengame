@@ -2438,38 +2438,32 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect(location.pathname).toBe('/agent');
 });
 
-it('opens Game mode from the top Super Agent navigation and New task while letting Clear mode return to the Agent home', async () => {
-  history.replaceState(null, '', '/agent');
+it('opens New task with no studio selected and restores the previous studio on Back', async () => {
+  history.replaceState(null, '', '/agent?mode=game');
   await mount();
-  expect(container.querySelector('.om-sa-home')).not.toBeNull();
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
 
   await click('New task');
+  expect(location.pathname + location.search).toBe('/agent');
+  expect(container.querySelector('.om-sa-home')).not.toBeNull();
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBeNull();
+
+  await traverse(-1);
   expect(location.pathname + location.search).toBe('/agent?mode=game');
   expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
-  expect(container.querySelector('.om-sa-home')).toBeNull();
-  expect(container.querySelector('.om-sa-active-mode-pill .om-sa-mode-select [data-select-arrow]')).not.toBeNull();
 
   await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-chip-remove[aria-label="Clear mode"]')!.click());
   expect(location.pathname + location.search).toBe('/agent');
   expect(container.querySelector('.om-sa-home')).not.toBeNull();
 
-  await act(async () => container.querySelector<HTMLButtonElement>('.om-app-sidebar-new-task')!.click());
-  expect(location.pathname + location.search).toBe('/agent?mode=game');
-  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
-
-  // Browser Back from New task returns to `/agent` and must restore CreationHome instead of staying pinned in Game mode.
-  await traverse(-1);
-  expect(location.pathname + location.search).toBe('/agent');
-  expect(container.querySelector('.om-sa-home')).not.toBeNull();
-  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBeNull();
-
   await act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.om-sa-starter-card')]
     .find(card => card.textContent?.includes('Design Studio'))!).click());
   expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('design');
 
-  await click('New task');
-  expect(location.pathname + location.search).toBe('/agent?mode=game');
-  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-app-sidebar-new-task')!.click());
+  expect(location.pathname + location.search).toBe('/agent');
+  expect(container.querySelector('.om-sa-home')).not.toBeNull();
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBeNull();
 });
 
 it('returns to the originating Super Agent conversation from Assets back action and top-nav Super Agent', async () => {
@@ -2548,7 +2542,8 @@ it('returns to the originating Super Agent conversation from Assets back action 
   await click('Swan Coin Pond');
   expect(location.pathname).toBe(`/agent/${chatId}`);
 
-  // Clicking New task while on the conversation starts a fresh Game mode home.
+  // Clicking New task while on the conversation returns to the unselected home.
   await click('New task');
-  expect(location.pathname + location.search).toBe('/agent?mode=game');
+  expect(location.pathname + location.search).toBe('/agent');
+  expect(container.querySelector('.om-sa-home')).not.toBeNull();
 });
