@@ -5,8 +5,8 @@
  * Pilot commits the sandbox to a new Shelf revision and names it in `X-Shelf-Revision`; the tools here run against
  * exactly that revision:
  *
- * - `get` and `read_file` read the revision from Shelf.
- * - `validate`, `simulate`, `playtest` and `publish` copy the revision into a temporary snapshot laid out like a
+ * - `get` reads the revision from Shelf.
+ * - `validate`, `compliance_audit` and `publish` copy the revision into a temporary snapshot laid out like a
  *   local workspace (`<tmp>/games/<id>/`, with the game's metadata) and run the same game-projects operations the
  *   local MCP uses against it. The snapshot is removed afterwards.
  * - `capture_cover` takes no screenshot (OPEND-6125): the Agent screenshots the game with its sandbox browser and
@@ -14,11 +14,11 @@
  *   the game's cover at it.
  * - `set_status` and `update_meta` change the game record through the local MCP code path.
  *
- * Playtest screenshots are outputs, not game source: they go to the game's folder on the owner-scoped diagnostics
- * directory. Returned paths are rewritten to the game's play URLs.
+ * Reading files, simulating logic and playtesting are not offered here (OPEND-6301): the Agent reads `/workspace`
+ * and plays the game in its own sandbox.
  */
 import { shelfGameTuning } from './shelf/game-tuning.ts';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { PilotTurnClaims } from '../../src/auth/pilot-turn-token.ts';
@@ -33,13 +33,10 @@ export const CLOUD_GAME_TOOL_NAMES = [
   'openmotion_game_get',
   'openmotion_game_search_game_props',
   'openmotion_game_import_game_prop',
-  'openmotion_game_read_file',
   'openmotion_game_tune',
   'openmotion_game_customize',
   'openmotion_game_validate',
   'openmotion_game_compliance_audit',
-  'openmotion_game_simulate',
-  'openmotion_game_playtest',
   'openmotion_game_capture_cover',
   'openmotion_game_set_status',
   'openmotion_game_update_meta',
@@ -91,27 +88,14 @@ function shelfFailure(error: unknown, revision: string): unknown {
 type Snapshot = {
   /** The temporary workspace: `<workspace>/games/<id>/` holds the game. */
   workspace: string;
-  gameDir: string;
-  /** Paths copied from the revision, so outputs can be told apart from source. */
-  files: Set<string>;
   service: GameProjects;
 };
-
-/** Rewrites snapshot file paths in a result (or error message) to the URLs play serves them at. */
-function relocate<T>(value: T, replacements: Array<[string, string]>): T {
-  let text = JSON.stringify(value);
-  if (text === undefined) return value;
-  for (const [from, to] of replacements) text = text.replaceAll(JSON.stringify(from).slice(1, -1), JSON.stringify(to).slice(1, -1));
-  return JSON.parse(text);
-}
 
 export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameTools {
   const { storeFor, shelf } = options;
   const waitMs = options.revisionWaitMs ?? DEFAULT_REVISION_WAIT_MS;
   // Shelf-bound games only: the data directory argument is used for games kept on disk, never here.
   const bundles = shelf ? new GameBundleFiles(tmpdir(), shelf) : undefined;
-  // One headless browser run at a time per person, as the local service queues them per workspace.
-  const browserRuns = new Map<string, Promise<unknown>>();
 
   const ownerOf = (claims: PilotTurnClaims) => ({ workspaceId: claims.workspaceId, userId: claims.userId });
 
@@ -167,7 +151,7 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
         }
       }));
       await writeFile(path.join(gameDir, 'game.json'), JSON.stringify(stored, null, 2));
-      return { workspace, gameDir, files: new Set(files.map(file => file.path)), service: gameProjectsFor(workspace, games.runtimeRoot) };
+      return { workspace, service: gameProjectsFor(workspace, games.runtimeRoot) };
     } catch (error) {
       await rm(workspace, { recursive: true, force: true });
       throw error;
@@ -177,48 +161,6 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
   async function dispose(snapshot: Snapshot) {
     forgetGameProjects(snapshot.workspace);
     await rm(snapshot.workspace, { recursive: true, force: true, maxRetries: 3 });
-  }
-
-  async function keepPlaytestOutputs(snapshot: Snapshot, games: GameProjects, gameId: string) {
-    const from = snapshot.service.playtestDiagnosticsDir(gameId);
-    const entries = await readdir(from, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return [];
-      throw error;
-    });
-    const to = games.playtestDiagnosticsDir(gameId);
-    for (const entry of entries) {
-      if (!entry.isFile() || !/\.(?:png|webp|jpe?g)$/i.test(entry.name)) continue;
-      await mkdir(to, { recursive: true });
-      await copyFile(path.join(from, entry.name), path.join(to, entry.name));
-    }
-  }
-
-  /** Runs a headless browser tool after the owner's earlier ones. */
-  function queueBrowserRun<T>(key: string, run: () => Promise<T>): Promise<T> {
-    const previous = browserRuns.get(key) ?? Promise.resolve();
-    const result = previous.catch(() => {}).then(run);
-    const settled = result.catch(() => {});
-    browserRuns.set(key, settled);
-    void settled.then(() => { if (browserRuns.get(key) === settled) browserRuns.delete(key); });
-    return result;
-  }
-
-  async function runPlaytest(games: GameProjects, snapshot: Snapshot, gameId: string, args: Record<string, unknown>) {
-    const playBase = (await games.get(gameId)).playUrl.replace(/index\.html$/, '');
-    const replacements: Array<[string, string]> = [
-      [snapshot.service.playtestDiagnosticsDir(gameId) + path.sep, '/motion-api/games/' + encodeURIComponent(gameId) + '/playtests/'],
-      [snapshot.gameDir + path.sep, playBase],
-    ];
-    try {
-      const result = await snapshot.service.playtest(gameId, args as Parameters<GameProjects['playtest']>[1]);
-      await keepPlaytestOutputs(snapshot, games, gameId);
-      return relocate(result, replacements);
-    } catch (error) {
-      if (!(error instanceof GameError)) throw error;
-      // A failed playtest names its screenshot; keep it and point the message at it.
-      await keepPlaytestOutputs(snapshot, games, gameId).catch(() => {});
-      throw new GameError(relocate(error.message, replacements), error.status, error.code, error.applied);
-    }
   }
 
   /** Points the game's cover at the screenshot the Agent saved in this revision. */
@@ -310,24 +252,18 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
         const files = await listRevision(location, revision);
         return { ...await games.get(gameId), hasLogicModule: files.some(file => file.path === 'logic.js'), files, revision };
       }
-      if (tool === 'read_file') return { ...await games.read(gameId, call.args.path as string, revision), revision };
       if (tool === 'capture_cover') return { ...await captureCover(games, location, revision), revision };
 
-      const run = async () => {
-        const snapshot = await materialize(games, location, revision);
-        try {
-          switch (tool) {
-            case 'compliance_audit': return { ...await snapshot.service.complianceAuditReport(gameId, args as Parameters<GameProjects['complianceAuditReport']>[1]), revision };
-            case 'validate': return { ...await snapshot.service.validate(gameId), revision };
-            case 'simulate': return { ...await snapshot.service.simulate(gameId, args as Parameters<GameProjects['simulate']>[1]), revision };
-            case 'publish': return { ...await games.publish(gameId, snapshot.service), revision };
-            default: return { ...await runPlaytest(games, snapshot, gameId, args), revision };
-          }
-        } finally {
-          await dispose(snapshot);
+      const snapshot = await materialize(games, location, revision);
+      try {
+        switch (tool) {
+          case 'compliance_audit': return { ...await snapshot.service.complianceAuditReport(gameId, args as Parameters<GameProjects['complianceAuditReport']>[1]), revision };
+          case 'validate': return { ...await snapshot.service.validate(gameId), revision };
+          default: return { ...await games.publish(gameId, snapshot.service), revision };
         }
-      };
-      return tool === 'playtest' ? queueBrowserRun(store.directory, run) : run();
+      } finally {
+        await dispose(snapshot);
+      }
     },
   };
 }

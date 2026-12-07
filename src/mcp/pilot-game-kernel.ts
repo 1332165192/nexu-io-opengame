@@ -2,7 +2,6 @@ import { gamePropPalettes } from '../../shared/game-prop-palettes.ts';
 import { gameTools } from '../../shared/game-tools.ts';
 import { getKernelTool, inferGameTuneSubAction, normalizeGameKernelArgs } from '../../shared/opendesign-kernel-tools.ts';
 import { normalizeToolInput, validateInput } from '../../shared/phase1-tools.ts';
-import { sliceUtf8TextFile } from '../../shared/slice-utf8-file.ts';
 import { ToolInputError } from '../../shared/tool-input-error.ts';
 import { CloudError } from '../contracts/errors.ts';
 
@@ -29,11 +28,7 @@ function pilotTool(
 
 export const pilotTurnGameTools = [
   pilotTool('opendesign_project_read', 'Read the current game and its file inventory.', [], { action: ['get'] }),
-  pilotTool('opendesign_file_read', 'List files or read a UTF-8 file in the current game, optionally by byte range.', ['path', 'offset', 'length']),
-  pilotTool('opendesign_verify', 'Validate, simulate, playtest or audit the current game revision.', [
-    'clients', 'players', 'durationMs', 'maxTicks', 'room', 'movementThreshold', 'expectedPhase',
-    'waitForReadyMs', 'query', 'containerAudit', 'audioAudit', 'personaAudit', 'scripts', 'params',
-  ], { verifier: ['validate', 'simulate', 'playtest', 'compliance'] }),
+  pilotTool('opendesign_verify', 'Validate or audit the current game revision. Play the game and run its logic in your sandbox.', ['params'], { verifier: ['validate', 'compliance'] }),
   pilotTool('opendesign_project_write', 'Update game metadata or its status.', [
     'status', 'title', 'genre', 'style', 'setting', 'orientation', 'playableAd', 'params',
   ], { action: ['update_meta', 'set_status'] }),
@@ -41,6 +36,17 @@ export const pilotTurnGameTools = [
   pilotTool('opendesign_publish', 'Publish the current game to its workspace market when requested.', [], { target: ['local_market'], action: ['publish'] }),
 ];
 const toolsByName = new Map(pilotTurnGameTools.map(tool => [tool.name, tool]));
+/**
+ * Operations a cloud Pilot turn no longer offers (OPEND-6301), with what the Agent does instead. Sessions created
+ * with earlier instructions may still ask for them, so the error says where the work moved.
+ */
+const retiredTools: Record<string, string> = {
+  opendesign_file_read: 'Read the game files directly under /workspace.',
+};
+const retiredVerifiers: Record<string, string> = {
+  playtest: 'Open /workspace/index.html in your sandbox browser and play it there.',
+  simulate: 'Run logic.js in your sandbox with Node, or load it in the sandbox browser.',
+};
 const propOperations = ['search_game_props', 'import_game_prop'].map(action => {
   const read = action === 'search_game_props';
   return {
@@ -58,8 +64,14 @@ const gameOperations = new Map([...gameTools, ...propOperations].map(tool => [to
 /** Route a validated Kernel operation to the existing revision-aware game bridge. */
 export function pilotGameOperation(name: string, raw: Args, gameId: string) {
   const tool = toolsByName.get(name);
-  if (!tool) throw new CloudError('NOT_FOUND', `MCP_TOOL_NOT_EXPOSED: ${name}`, { status: 404, applied: false });
+  if (!tool) {
+    const instead = Object.hasOwn(retiredTools, name) ? `. ${retiredTools[name]}` : '';
+    throw new CloudError('NOT_FOUND', `MCP_TOOL_NOT_EXPOSED: ${name}${instead}`, { status: 404, applied: false });
+  }
   const input = normalizeGameKernelArgs(name, raw) as Args;
+  if (name === 'opendesign_verify' && typeof input.verifier === 'string' && Object.hasOwn(retiredVerifiers, input.verifier)) {
+    throw new ToolInputError(`verifier="${input.verifier}" is not available in OpenGame cloud. ${retiredVerifiers[input.verifier]}`, 'verifier', 'invalid_enum');
+  }
   validateInput(tool.inputSchema, input);
   const { studio, projectId, action, target, verifier, params, ...fields } = input;
   if (projectId !== gameId) {
@@ -79,25 +91,6 @@ export function pilotGameOperation(name: string, raw: Args, gameId: string) {
       operation = 'get';
       result = value => ({ ...value, studio });
       break;
-    case 'opendesign_file_read': {
-      const { offset, length } = options;
-      delete options.offset;
-      delete options.length;
-      if (options.path) {
-        operation = 'read_file';
-        if (offset !== undefined || length !== undefined) {
-          result = value => ({
-            ...sliceUtf8TextFile(value as { path: string; content: string }, offset as number | undefined, length as number | undefined),
-            revision: value.revision,
-          });
-        }
-      } else {
-        if (offset !== undefined || length !== undefined) throw new ToolInputError('File ranges require path.', 'path', 'missing');
-        operation = 'get';
-        result = value => ({ studio, projectId, files: value.files, revision: value.revision });
-      }
-      break;
-    }
     case 'opendesign_verify':
       operation = verifier === 'compliance' ? 'compliance_audit' : String(verifier);
       break;

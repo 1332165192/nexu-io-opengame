@@ -782,12 +782,15 @@ const unifiedCloudProvider: ProviderState = {
   mediaEntitlement: 'included',
 };
 
-async function renderBackgroundRemoval(models: Model[], providers: ProviderState[], capabilities?: CapabilityDefinition[]) {
+async function renderBackgroundRemoval(models: Model[], providers: ProviderState[], { capabilities, guestPreview = false, local = false }: {
+  capabilities?: CapabilityDefinition[]; guestPreview?: boolean; local?: boolean;
+} = {}) {
   const { mediaEditorDestination } = await import('./creativeStudios');
   await act(async () => root.render(<AssetComposer {...props} studio={{
-    catalog: { catalog: { models, capabilities, status: { routes: {}, providers, agents: [], capabilities: [] } }, failed: false, retry: vi.fn() },
+    catalog: { catalog: { models, capabilities, mode: local ? undefined : 'opendesign', status: { routes: {}, providers, agents: [], capabilities: [] } }, failed: false, retry: vi.fn() },
     chooseModel: vi.fn(), remember: vi.fn(),
     destination: mediaEditorDestination('remove-background', 'opendesign:previous-model'),
+    guestPreview,
   }} />));
 }
 
@@ -821,6 +824,16 @@ it('keeps cloud recovery available when a compatible cached model can no longer 
   expect(gatewayRequest).toHaveBeenCalledExactlyOnceWith('models/catalog?refresh=true', 'GET');
 });
 
+it('keeps the server preview model picker for cloud guests when no model can run', async () => {
+  const preview: Model = { ...featureModels().sunburst, label: 'Server preview', source: 'builtin' };
+  await renderBackgroundRemoval([preview], [{ ...unifiedCloudProvider, available: false }], { guestPreview: true });
+
+  const picker = container.querySelector<HTMLButtonElement>('button[aria-label="Generation model"]');
+  expect(picker?.textContent).toContain(preview.label);
+  expect(picker?.disabled).toBe(false);
+  expect(container.textContent).not.toContain('No media models available yet.');
+});
+
 it.each(['included', 'not-included'] as const)('handles an empty cloud catalog when media is %s in the plan', async mediaEntitlement => {
   await renderBackgroundRemoval([], [{ ...unifiedCloudProvider, available: false, mediaEntitlement }]);
 
@@ -844,7 +857,7 @@ it('keeps the local setup and sign-in actions when background removal has no com
   };
   await renderBackgroundRemoval([], [
     { ...unifiedCloudProvider, available: false, configured: false, credentialSource: 'none', mediaEntitlement: undefined },
-  ], [missingDedicatedModel]);
+  ], { capabilities: [missingDedicatedModel], local: true });
 
   const notice = container.querySelector('.om-creation-model [role="status"]')!;
   expect(notice.textContent).toContain('This feature uses OpenDesign models. Add an OpenDesign Cloud API key or sign in to continue.');
