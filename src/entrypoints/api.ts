@@ -2565,6 +2565,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const gameContentSources: readonly GamePlayContentSource[] = deps.gameContentSources ?? [
     templateGames,
     ...(shelfGames ? [shelfGames] : []),
+    ...(publication ? [publication] : []),
   ];
   const gameInteractions = new GameInteractionService({
     store: deps.gameInteractionStore ?? new PgGameInteractionStore(db),

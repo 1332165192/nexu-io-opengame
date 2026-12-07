@@ -85,6 +85,13 @@
       "when": 1796443200000,
       "tag": "0011_library_assets_in_shelf",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796630400000,
+      "tag": "0012_game_share_web_sdk",
+      "breakpoints": true
     }
   ]
 }

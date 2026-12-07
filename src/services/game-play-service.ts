@@ -865,6 +865,13 @@ export class GamePlayService {
       throw error;
     }
 
+    if (resolved.entry.kind === 'share' && resolved.entry.externalUrl) {
+      // Keep published HTML, relative assets and sandbox policy together on the configured share origin.
+      const location = new URL(normalizedPath.split('/').map(encodeURIComponent).join('/'), resolved.entry.externalUrl);
+      return { status: 302, body: Buffer.alloc(0), headers: {
+        Location: location.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+      } };
+    }
     let file: GamePlayResolvedFile | null;
     try {
       file = await resolved.source.readFile(gameId, normalizedPath, {

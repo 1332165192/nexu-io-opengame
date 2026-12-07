@@ -99,7 +99,7 @@ export class MotionWebPublishService {
       }
       return {
         id: previous?.id ?? randomUUID(), targetKind: 'motion', gameId: key, title: project.title,
-        workspaceId: auth.workspaceId, ownerId: auth.userId, shelfProjectId: null,
+        workspaceId: auth.workspaceId, ownerId: auth.userId, shelfProjectId: null, webSdkFallback: null,
         slug: mode === 'new_link' ? randomUUID() : previous?.slug ?? randomUUID(),
         status: 'published', frozenRevision: bundle.contentFingerprint, version: (previous?.version ?? 0) + 1,
         fileCount: bundle.fileCount, totalBytes: bundle.totalBytes, publishedAt: now, updatedAt: now,

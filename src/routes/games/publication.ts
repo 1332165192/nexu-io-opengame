@@ -59,22 +59,24 @@ export function gameFileRoutes(service: GameWebPublishService, auth?: Middleware
     const url = new URL(c.req.url);
     if (url.searchParams.has('format') && url.searchParams.get('format') !== 'zip') {
       const options = channelExportOptions(url.searchParams, game.title || game.id);
-      const revision = await resolveReleaseRevision(service.files, game, c.req.query('revision'));
-      const { data, ...report } = await exportGameChannel(service.files, game, revision, options);
+      const { data, ...report } = await exportGameChannel(service.files, game, c.req.query('revision'), options);
       if (url.searchParams.get('report') === '1') {
         url.searchParams.delete('report');
-        url.searchParams.set('revision', revision);
-        return c.json({ ...report, revision, downloadUrl: url.pathname + url.search }, 200, { 'Cache-Control': 'no-store' });
+        url.searchParams.set('revision', report.revision);
+        return c.json({ ...report, downloadUrl: url.pathname + url.search }, 200, { 'Cache-Control': 'no-store' });
       }
       return new Response(new Uint8Array(data), { headers: {
         'Content-Type': report.mimeType, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
         'Content-Disposition': 'attachment; filename="' + encodeURIComponent(report.fileName) + '"',
+        'X-OpenMotion-Export-Passed': String(report.passed),
         'Content-Security-Policy': "sandbox; default-src 'none'",
       } });
     }
-    const data = await service.files.export(game, c.req.query('revision'));
+    const mode = url.searchParams.get('bundle') ?? 'default';
+    if (mode !== 'default' && mode !== 'es2017') throw new CloudError('INVALID_ARGUMENT', 'Unsupported bundle mode.');
+    const data = await service.files.export(game, c.req.query('revision'), mode);
     return new Response(data, { headers: {
-      'Content-Type': 'application/zip', 'Cache-Control': 'no-store',
+      'Content-Type': 'application/zip', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
       'Content-Disposition': 'attachment; filename="' + encodeURIComponent(game.id) + '.zip"',
     } });
   });
