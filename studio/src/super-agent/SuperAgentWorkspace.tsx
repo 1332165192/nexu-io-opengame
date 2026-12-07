@@ -540,7 +540,6 @@ export function SuperAgentWorkspace({
   requestedGameId = null,
   browseGameTemplates = false,
   isGameStudioRoute,
-  pricingInWorkspaceHeader = false,
   onBack,
   onChangeRequestedMode,
   onChatIdChange,
@@ -566,7 +565,6 @@ export function SuperAgentWorkspace({
   requestedGameId?: string | null;
   browseGameTemplates?: boolean;
   isGameStudioRoute?: boolean;
-  pricingInWorkspaceHeader?: boolean;
   onBack?: () => void;
   onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
   onChatIdChange: (id: string | null, replace?: boolean, mode?: SuperAgentCreationModeId | null) => void;
@@ -3396,7 +3394,6 @@ export function SuperAgentWorkspace({
             requestedDesignModule={requestedDesignModule}
             browseGameTemplates={browseGameTemplates}
             isGameStudioRoute={isGameStudioRoute}
-            pricingInWorkspaceHeader={pricingInWorkspaceHeader}
             playingGameId={playingGameId}
             externalMirrorGame={externalMirrorGame}
             takingOverExternalGame={takingOverExternalGame}

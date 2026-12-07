@@ -553,12 +553,12 @@ export function AppSidebar({
   onNotify,
   onCollapse,
   onAfterNavigate,
-  showPricing = false,
+  onPricingCheckout,
   inDrawer = false,
 }: AppNavigationProps & {
   onCollapse: () => void;
   onAfterNavigate?: () => void;
-  showPricing?: boolean;
+  onPricingCheckout?: (entryId: string) => void;
   inDrawer?: boolean;
 }) {
   const { t } = useI18n();
@@ -1388,11 +1388,9 @@ export function AppSidebar({
         />
       </div>
 
-      {showPricing && (
-        <div className="om-app-sidebar-upgrade" onPointerEnter={() => scheduleCloseFlyout(70)}>
-          <PricingEntry trackingPage={trackingPage} layout="sidebar" />
-        </div>
-      )}
+      <div className="om-app-sidebar-upgrade" onPointerEnter={() => scheduleCloseFlyout(70)}>
+        <PricingEntry trackingPage={trackingPage} layout="sidebar" onCheckout={onPricingCheckout} />
+      </div>
       <div className="om-app-sidebar-foot" onPointerEnter={() => scheduleCloseFlyout(70)}>
         <div className="om-app-sidebar-foot-account">
           <ApplicationAccountMenu
@@ -1416,8 +1414,6 @@ export function AppCollapsedTopBar({
   sidebarCollapsed = true,
   variant = 'bar',
   overDarkHero = false,
-  hidePricing = false,
-  currentPage,
   onExpand,
   onNewTask,
   onSelectChat,
@@ -1443,7 +1439,6 @@ export function AppCollapsedTopBar({
   onOpenPage,
 }: Pick<
   AppNavigationProps,
-  | 'currentPage'
   | 'onOpenPage'
   | 'onNewTask'
   | 'onSelectChat'
@@ -1469,7 +1464,6 @@ export function AppCollapsedTopBar({
   sidebarCollapsed?: boolean;
   variant?: 'bar' | 'overlay';
   overDarkHero?: boolean;
-  hidePricing?: boolean;
   onExpand: () => void;
   pageTitle?: string;
 }) {
@@ -1555,7 +1549,6 @@ export function AppCollapsedTopBar({
               <GitHubLink />
             </div>
           )}
-          {!hidePricing && currentPage !== 'agent' && <PricingEntry trackingPage={trackingPage} layout="sidebar" />}
           {sidebarCollapsed && (
             <ApplicationAccountMenu
               variant="header"
