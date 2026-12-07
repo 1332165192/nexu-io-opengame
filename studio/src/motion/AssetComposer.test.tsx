@@ -837,6 +837,74 @@ it.each(['included', 'not-included'] as const)('handles an empty cloud catalog w
   }
 });
 
+it.each([
+  ['image-edit', 'empty', 'image'],
+  ['image-edit', 'cached', 'image'],
+  ['text-to-image', 'empty', 'image'],
+  ['text-to-video', 'empty', 'video'],
+  ['image-to-video', 'empty', 'video'],
+] as const)('shows the cloud subscription gate for %s when the catalog is %s', async (scene, catalogState, modality) => {
+  const { mediaEditorDestination } = await import('./creativeStudios');
+  const provider = { ...unifiedCloudProvider, available: false, plan: 'free', mediaEntitlement: 'not-included' as const };
+  const { generationOptions } = await import('../../../shared/generation-options');
+  const flare = featureModels().flare;
+  const models = catalogState === 'cached' ? [{ ...flare, generationOptions: generationOptions(flare) }] : [];
+  const references = scene === 'image-edit' || scene === 'image-to-video' ? [reference('source')] : [];
+  const draft = { ...props.draft, modality, references };
+  await act(async () => root.render(<AssetComposer {...props} draft={draft} studio={{
+    catalog: { catalog: { models, status: { routes: {}, providers: [provider], agents: [], capabilities: [] } }, failed: false, retry: vi.fn() },
+    chooseModel: vi.fn(), remember: vi.fn(),
+    destination: mediaEditorDestination(scene, models[0]?.id),
+  }} />));
+
+  const notice = container.querySelector('.om-creation-model [role="status"]')!;
+  expect(notice?.textContent ?? '').toContain('Signed in; multimodal generation requires OpenDesign Plus or above');
+  expect(notice.querySelector('a')?.textContent).toMatch(/Upgrade/);
+  expect(container.textContent).not.toMatch(/needs setup before generating|Configure \{provider\}|This task’s model is unavailable|Sync models/);
+  expect(container.querySelector('button[aria-label="Generation model"]')).toBeNull();
+  expect(container.querySelector('.om-generation-summary')).toBeNull();
+  const submit = container.querySelector<HTMLButtonElement>('.om-creation-submit-button')!;
+  expect(submit.disabled).toBe(true);
+  await act(async () => submit.click());
+  expect(generate).not.toHaveBeenCalled();
+  await act(async () => notice.querySelector('button')!.click());
+  expect(chrome.openSubscriptionSettings).toHaveBeenCalledOnce();
+});
+
+it.each(['plus', 'local', 'guest'] as const)('keeps the image editing model and its %s behavior', async plan => {
+  const { mediaEditorDestination } = await import('./creativeStudios');
+  const flare = featureModels().flare;
+  const provider: ProviderState = {
+    ...unifiedCloudProvider,
+    plan: plan === 'plus' ? plan : undefined,
+    available: plan === 'plus',
+    configured: plan !== 'local',
+    credentialSource: plan === 'local' ? 'none' : 'environment',
+    mediaEntitlement: plan === 'plus' ? 'included' : undefined,
+  };
+  const draft = { ...props.draft, parameters: undefined, references: [reference('source')] };
+  await act(async () => root.render(<AssetComposer {...props} draft={draft} studio={{
+    catalog: { catalog: { models: [flare], status: { routes: {}, providers: [provider], agents: [], capabilities: [] } }, failed: false, retry: vi.fn() },
+    chooseModel: vi.fn(), remember: vi.fn(),
+    destination: mediaEditorDestination('image-edit', flare.id),
+  }} />));
+
+  expect(container.querySelector('button[aria-label="Generation model"]')?.textContent).toContain('GPT Image 2.6 Flare');
+  expect(container.textContent).not.toContain('Manage subscription');
+  const submit = container.querySelector<HTMLButtonElement>('.om-creation-submit-button')!;
+  expect(submit.disabled).toBe(plan !== 'plus');
+  if (plan === 'local') {
+    const notice = container.querySelector('.om-provider-setup[role="status"]')!;
+    expect(notice.textContent).toContain('{provider} needs setup before generating.');
+    await act(async () => notice.querySelector('button')!.click());
+    expect(chrome.openProviderSettings).toHaveBeenCalledExactlyOnceWith('opendesign');
+  } else if (plan === 'plus') {
+    generate.mockResolvedValue({ job: { id: 'image-edit-job' } });
+    await act(async () => submit.click());
+    expect(generate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: 'generate', model: flare.id }));
+  }
+});
+
 it('keeps the local setup and sign-in actions when background removal has no compatible model', async () => {
   const missingDedicatedModel: CapabilityDefinition = {
     ...defaultCapabilities.find(capability => capability.id === 'remove-background')!,

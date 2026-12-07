@@ -48,6 +48,10 @@ export function isOpenDesignProvider(providerId: string) {
 export function isUnifiedCloudGateway(providers: readonly ProviderState[] | undefined): boolean {
   return providers?.length === 1 && providers[0].id === 'opendesign' && providers[0].credentialSource === 'environment';
 }
+export function needsUnifiedCloudMediaUpgrade(providers: readonly ProviderState[] | undefined): boolean {
+  const provider = providers?.[0];
+  return isUnifiedCloudGateway(providers) && provider?.available === false && provider.mediaEntitlement === 'not-included';
+}
 export function providerDisplayName(providerId: string, providers: ProviderState[] = []) {
   return providers.find(provider => provider.id === providerId)?.label ?? registeredProvider(providerId)?.label ?? providerId;
 }
