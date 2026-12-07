@@ -1,5 +1,5 @@
 /**
- * One shared publish state per game. All 8 platforms (including WeChat Mini Game) run completely
+ * One shared publish state per game. All 9 platforms (including WeChat Mini Game) run completely
  * inside the right-hand publish panel without polluting the conversation stream.
  * State lives in memory for the session; persisting it is a backend task.
  *
@@ -396,7 +396,12 @@ function say(key: string, vars?: Record<string, string | number>) {
 }
 
 /** Makes step `index` current, builds its package if it has one and no clean build is cached. */
-function enterStep(artifactId: string, platform: GamePublishPlatform, index: number) {
+function enterStep(
+  artifactId: string,
+  platform: GamePublishPlatform,
+  index: number,
+  buildOptions?: { allowAutoFix?: boolean },
+) {
   const current = sessions.get(artifactId);
   const step = platform.steps[index];
   const hasCleanPackage = Boolean(
@@ -413,7 +418,9 @@ function enterStep(artifactId: string, platform: GamePublishPlatform, index: num
     stepProblem: undefined,
     status: WAITING,
   });
-  if (step.kind === 'package' && step.packageTarget && !hasCleanPackage) void gamePublishActions.buildPackage(artifactId);
+  if (step.kind === 'package' && step.packageTarget && !hasCleanPackage) {
+    void gamePublishActions.buildPackage(artifactId, buildOptions);
+  }
 }
 
 export interface GamePublishOpenInput {
@@ -663,6 +670,9 @@ export const gamePublishActions = {
           ? openpaasAutoAdaptInstructions(session, failureItems)
           : [
             `Automatically adapt game “${session.gameTitle}” (game ID ${session.gameId}) so it passes packaging checks for ${targetName}:`,
+            ...(target === 'crazygames'
+              ? ['Read the CrazyGames guide first via opendesign://workflow/game/crazygames (opendesign_catalog(kind="workflows", action="get", id="game/crazygames")).']
+              : []),
             ...failureItems.map((item, idx) => `${idx + 1}. ${item}`),
             'Inspect and update the game files directly using opendesign_file_read / opendesign_file_write (studio="game") while preserving gameplay. Keep changes minimal, remove any forbidden external links or APIs, and verify the game remains playable.',
             NON_DESTRUCTIVE_ASSET_RULE,
@@ -897,11 +907,54 @@ export const gamePublishActions = {
       ...(!session.chatId && session.artifact ? { initialArtifact: { ...session.artifact, id: session.artifactId }, title: session.gameTitle } : {}),
     });
   },
+  /**
+   * CrazyGames: hands CrazyGames SDK v3 integration, build adaptation, and grounded English
+   * submission prep (stopping before legal attestation and Submit for review) to the Agent.
+   */
+  startCrazyGamesAgent(artifactId: string, options?: { focus?: 'publish' | 'sdk' }) {
+    const session = sessions.get(artifactId);
+    if (!session) return;
+    const slug = gameSlug(session.gameTitle, session.gameId);
+    const origin = typeof location === 'undefined' ? '' : location.origin;
+    const gameUrl = `${origin}/motion-api/games/${encodeURIComponent(session.gameId)}`;
+    const orientation = session.orientation ?? 'unknown (inspect project metadata or canvas)';
+    const checks = session.package?.result?.checks ?? [];
+    const checkSummary = checks.map(check => `- ${say(check.label)} [${check.tone}]: ${say(check.value, check.vars)}`);
+    const prompt = options?.focus === 'sdk'
+      ? say('Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames', { title: session.gameTitle })
+      : say('Publish “{title}” to CrazyGames', { title: session.gameTitle });
+    update(artifactId, { status: { tone: 'running', key: 'The Agent is guiding you in the conversation' } });
+    queueSuperAgentHandoff({
+      prompt,
+      hiddenInstructions: [
+        `The user requested CrazyGames publishing assistance for “${session.gameTitle}” (game ID ${session.gameId}, orientation: ${orientation}).`,
+        'Read the CrazyGames publishing & SDK v3 guide first via opendesign://workflow/game/crazygames (opendesign_catalog(kind="workflows", action="get", id="game/crazygames")).',
+        `1. Inspect the project via opendesign_project_read(action="get", studio="game", projectId="${session.gameId}") and opendesign_file_read(studio="game", projectId="${session.gameId}", path=...) on index.html and primary JS entries.`,
+        ...(options?.focus === 'sdk'
+          ? ['- The user explicitly invoked CrazyGames SDK v3 / Full Launch integration (note: every new CrazyGames title must pass Basic Launch first where "Ads are not allowed in basic launch"; confirm whether this game already passed Basic Launch before enabling live ad calls, then wire or verify SDK v3 + cgSdk.js cleanly).']
+          : ['- Official 2-Stage Launch Rule (Basic Launch FIRST for new games): every new CrazyGames title MUST pass Basic Launch first (7–21 day soft launch test; no SDK required, "Ads are not allowed in basic launch", pure HTML5 unzipped folder <= 50 MB, zero external ads or external logins). Default to the fast Basic Launch path unless the user explicitly asks for Full Launch / SDK v3 monetization or is upgrading past Basic Launch.']),
+        '- When integrating CrazyGames SDK v3 for Full Launch, add https://sdk.crazygames.com/crazygames-sdk-v3.js and wire window.CrazyGames.SDK defensively: await SDK.init(), SDK.game.loadingStart()/loadingStop(), gameplayStart()/gameplayStop(), SDK.game.settings.muteAudio + addSettingsChangeListener (portal mute overrides in-game toggles), and requestAd("midgame"|"rewarded", { adStarted, adFinished, adError }) callbacks pausing gameplay and muting audio during ads, with graceful fallback when environment === "disabled" or AdBlock is active.',
+        `- Keep all paths relative (no leading-slash /assets/... paths and zero unresolved /motion-api/... URLs), keep <= 1,500 files and <= 50 MB Basic (<= 64 MiB via Studio ${gameUrl}/export; CrazyGames Full Launch accepts up to 250 MB total externally with <= 50 MB initial load), edit via opendesign_file_write(action="write", studio="game", projectId="${session.gameId}", files=[...]), verify via opendesign_verify(studio="game", projectId="${session.gameId}", verifier="validate"|"playtest"), and restore status via opendesign_project_write(action="set_status", studio="game", projectId="${session.gameId}", status="ready").`,
+        ...(checkSummary.length ? ['Current CrazyGames package inspection results:', ...checkSummary] : []),
+        `2. Deliver a grounded English submission kit for ${slug}-crazygames.zip: concise English Title (<= 35 chars matching in-game title), Description, Tags, Controls, Step 3 media specs (covers: 1920 × 1080 16:9, 800 × 1200 2:3, 800 × 800 1:1; preview videos: 16:9 + 2:3 1080p, 15–20 s max, <= 50 MB, muted/zero audio, no black bars/cursor/"Play Now", opening frame matching static cover), and the 3-line "Before you submit" 6-checkbox guide.`,
+        '3. Remind the user of live developer.crazygames.com/submit rules: unzip the downloaded ZIP first (/submit rejects .zip archives and requires an unzipped folder with index.html at root), fill Game name and pick Game engine = HTML5 BEFORE setting save-progress radios or checkboxes, click Play briefly in Step 2 QA preview so First gameplay start turns Yes (automatic), and review QA Results & submit personally. Never ask for passwords/tokens and never claim unverified portal actions.',
+      ].join('\n'),
+      mode: 'game',
+      newChat: !session.chatId,
+      autoSend: true,
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
+      ...(!session.chatId && session.artifact ? { initialArtifact: { ...session.artifact, id: session.artifactId }, title: session.gameTitle } : {}),
+    });
+  },
   /** On-demand Agent help for a manual console step when the user explicitly requests assistance. */
   askAgentForHelp(artifactId: string) {
     const session = sessions.get(artifactId);
     const platform = sessionPublishPlatform(session);
     if (!session || !platform || platform.id === 'wechat') return;
+    if (platform.id === 'crazygames') {
+      gamePublishActions.startCrazyGamesAgent(artifactId);
+      return;
+    }
     const step = platform.steps[session.stepIndex];
     if (!step) return;
     queueSuperAgentHandoff({
