@@ -96,6 +96,7 @@ COPY library/design/ ./library/design/
 COPY library/skills/ ./library/skills/
 COPY docs/transcripts.md docs/cloud-install.md ./docs/
 COPY packages/design-system/ ./packages/design-system/
+COPY packages/opengame-sdk/ ./packages/opengame-sdk/
 COPY packages/edit-core/ ./packages/edit-core/
 COPY packages/motion-package/ ./packages/motion-package/
 COPY packages/observability/ ./packages/observability/

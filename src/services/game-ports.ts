@@ -1,3 +1,4 @@
+import type { GameAdsManifest } from '../../packages/opengame-sdk/src/modules/ads/types.ts';
 import type { AuthContext } from '../contracts/auth.ts';
 import type { CloudDataOwner } from '../../shared/cloud-data-dir.ts';
 import type { GameGenre, GameStyle } from '../../shared/game-contract.ts';
@@ -32,6 +33,7 @@ export interface GamePlayEntryResolution {
   readonly title?: string;
   readonly multiplayer?: boolean;
   readonly playableAd?: boolean;
+  readonly ads?: GameAdsManifest;
   readonly externalUrl?: string;
   readonly embeddable?: boolean;
   readonly shareStatus?: 'active' | 'revoked' | 'expired';

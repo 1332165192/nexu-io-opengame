@@ -852,7 +852,8 @@ export async function distributionFiles(profile: string, include: (file: string)
       }
     }
   }
-  for (const directory of ['shared', 'gateway']) await walk(directory, /\.(?:ts|mjs|json)$/);
+  files.push('packages/opengame-sdk/package.json');
+  for (const directory of ['shared', 'gateway', 'packages/opengame-sdk/src']) await walk(directory, /\.(?:ts|mjs|json)$/);
   await walk('packages/edit-core', /\.(?:ts|js)$/);
   // Public, pinned design-system references; generated local kits stay outside the checkout.
   const brandRoot = 'library/brand-kits';

@@ -7,6 +7,8 @@ description: Build, remix, test, and publish single-player browser games with Op
 
 For **2D/3D sourcing**, see [model sourcing](references/game-model-sourcing.md) (`openmotion://workflow/game/sourcing`). For **asset previews**, call `openmotion_asset_manage(action:"present_asset", conversationId, path|assetId+versionId)` (exact GLB `animation`; BVH is skeleton only).
 
+For game SDK and in-game advertising requests, read [Game SDK integration](references/game-sdk.md).
+
 ## 0. Built-in Template Remix Path
 
 For a ready built-in `remixOf`:
