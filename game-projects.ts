@@ -19,13 +19,28 @@ import { gameCommunityHttp, isCommunityFeedUnavailable, loadCommunityFeed } from
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
 import { loadGameRemixPreload } from './gateway/game-remix-preload.ts';
-import { buildChannelExportPackage, type ChannelExportOptions, type ChannelExportPackage, type GameChannelExportFormat } from './gateway/playable-exporter.ts';
+import { buildChannelExportPackage, GAME_CHANNEL_EXPORT_FORMATS, type ChannelExportOptions, type ChannelExportPackage, type GameChannelExportFormat } from './gateway/playable-exporter.ts';
 import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
 import { WorkspaceStore } from './workspace.ts';
 import { ensureRuntime, execute, pluginRoot, HYPERFRAMES_VERSION } from './hyperframes.ts';
 import { verificationBinaries } from './scripts/verify-export.ts';
 import type { Duplex } from 'node:stream';
 import { injectAudioGuardHtml, injectGameAudioBridgeHtml, injectPreviewBridgeHtml, injectViewportGuardHtml, isValidPreviewBridgeToken } from './shared/preview-bridge.ts';
+import { lintGameAds } from './shared/game-sdk/lint.ts';
+import {
+  inspectOpenPaaSPortGraph,
+  isModuleScriptForPath,
+  OPENPAAS_ADS_CONFIG_FILE,
+  OPENPAAS_BRIDGE_SCRIPT_FILE,
+  OPENPAAS_IGNORED_ENTRY_RE,
+  OPENPAAS_PORT_PREFIX_RE,
+  openPaaSAdUnitsValidationError,
+  PLAYGAMA_MAX_ARCHIVE_MB,
+  resolvePortRequire,
+} from './shared/game-sdk/index.ts';
+import { injectGameAdsMockHtml } from './shared/game-sdk/preview-mock-script.ts';
+import { normalizeGameAdsManifest, readGameAdsManifest } from './shared/game-sdk/schema.ts';
+import type { GameAdsManifest } from './packages/opengame-sdk/src/modules/ads/types.ts';
 import { attachmentDisposition } from './shared/http-header.ts';
 import { HostedGameTemplates, type HostedTemplateLoadStatus } from './shared/hosted-game-templates.ts';
 import { lfsPointer } from './shared/repository-template-catalog.ts';
@@ -2536,7 +2551,7 @@ type StoredGame = GameCard & {
   originSurface?: 'studio' | 'external_mcp';
   sidebarHidden?: boolean;
 };
-type GameMetaPatch = Pick<Partial<GameCard>, 'title' | 'description' | 'controls' | 'cover' | 'i18n' | 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd'>;
+type GameMetaPatch = Pick<Partial<GameCard>, 'title' | 'description' | 'controls' | 'cover' | 'i18n' | 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd'> & { ads?: GameAdsManifest | null };
 type Viewer = { plays: number; reaction: -1 | 0 | 1; favorite: boolean };
 
 function syncLocalizedTitles(game: StoredGame) {
@@ -3579,7 +3594,7 @@ export class GameProjects {
       ...(options.includeMarkdown !== false ? { markdownReport: renderAuditMarkdown(report) } : {}),
     };
   }
-  async exportZip(id: string): Promise<{ filename: string; data: Buffer }> {
+  async exportZip(id: string, options: { maxBytes?: number } = {}): Promise<{ filename: string; data: Buffer }> {
     const offlineServeScript = `import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -3640,7 +3655,8 @@ server.listen(port, '127.0.0.1', () => {
     const offlinePlayReadme = `Play this game locally\n======================\nBrowsers block ES modules and 3D assets when opening index.html directly via file://.\n\n- macOS: double-click Start-Mac.command (or run: node serve.mjs --open)\n- Windows: double-click Start-Windows.bat (or run: node serve.mjs --open)\n- Any OS: run "node serve.mjs" and open the printed http://127.0.0.1 URL.\n`;
     const game = await this.get(id);
     const { dir } = await this.locate(id);
-    const maxExportBytes = 64 * 1024 * 1024;
+    const maxExportBytes = options.maxBytes ?? 64 * 1024 * 1024;
+    const maxExportMb = Math.floor(maxExportBytes / (1024 * 1024));
     let entries: { name: string; data: Buffer }[];
     try {
       const bundle = await buildPublishBundle({
@@ -3654,7 +3670,7 @@ server.listen(port, '127.0.0.1', () => {
       entries = bundle.files.map(item => ({ name: item.file, data: item.data }));
     } catch (error) {
       if (!/Entry HTML file "index\.html" does not exist/i.test((error as Error).message)) {
-        if (/exceeds .* MiB limit/i.test((error as Error).message)) throw new GameError('Game export exceeds 64 MiB limit', 413);
+        if (/exceeds .* MiB(?: raw)? limit/i.test((error as Error).message)) throw new GameError(`Game export exceeds ${maxExportMb} MiB limit`, 413);
         throw error;
       }
       const files = await inventory(dir);
@@ -3665,7 +3681,7 @@ server.listen(port, '127.0.0.1', () => {
         if (isPublishRecord(item.path)) continue;
         if (item.path.toLowerCase() === 'game.json' || nonPlayableAuxiliaryPath.test(item.path.toLowerCase())) continue;
         total += item.bytes;
-        if (total > maxExportBytes) throw new GameError('Game export exceeds 64 MiB limit', 413);
+        if (total > maxExportBytes) throw new GameError(`Game export exceeds ${maxExportMb} MiB limit`, 413);
         entries.push({ name: item.path, data: await readFile(await safeFile(dir, item.path)) });
       }
     }
@@ -3690,8 +3706,31 @@ server.listen(port, '127.0.0.1', () => {
     rawOptions: Partial<Omit<ChannelExportOptions, 'slug'>> & { format?: GameChannelExportFormat; outputPath?: string } = {},
   ): Promise<ChannelExportPackage & { id: string; outputPath: string }> {
     const format: GameChannelExportFormat = rawOptions.format ?? 'playable';
-    if (!['playable', 'douyin_minigame', 'taptap', 'zip'].includes(format)) {
-      throw new GameError(`Unsupported export format "${String(format)}". Use playable, douyin_minigame, taptap, or zip.`, 400, 'GAME_EXPORT_INVALID', false);
+    if (!(GAME_CHANNEL_EXPORT_FORMATS as readonly string[]).includes(format)) {
+      throw new GameError(`Unsupported export format "${String(format)}". Use ${GAME_CHANNEL_EXPORT_FORMATS.join(', ')}.`, 400, 'GAME_EXPORT_INVALID', false);
+    }
+    const readOptionalUnitId = (key: 'rewardedUnitId' | 'interstitialUnitId' | 'bannerUnitId'): string | undefined => {
+      const value = rawOptions[key];
+      if (value === undefined) return undefined;
+      if (typeof value !== 'string') {
+        throw new GameError(`${key} must be a string.`, 400, 'GAME_EXPORT_INVALID', false);
+      }
+      const trimmed = value.trim();
+      if (trimmed.length > 200) {
+        throw new GameError(`${key} must be at most 200 characters.`, 400, 'GAME_EXPORT_INVALID', false);
+      }
+      return trimmed || undefined;
+    };
+    const rewardedUnitId = readOptionalUnitId('rewardedUnitId');
+    const interstitialUnitId = readOptionalUnitId('interstitialUnitId');
+    const bannerUnitId = readOptionalUnitId('bannerUnitId');
+    if (format === 'openpaas') {
+      const unitError = openPaaSAdUnitsValidationError({
+        defaultRewardedUnitId: rewardedUnitId,
+        defaultInterstitialUnitId: interstitialUnitId,
+        defaultBannerUnitId: bannerUnitId,
+      });
+      if (unitError) throw new GameError(unitError, 400, 'GAME_EXPORT_INVALID', false);
     }
     const game = await this.get(id);
     const { dir, source, resolvedId } = await this.locate(id);
@@ -3714,25 +3753,129 @@ server.listen(port, '127.0.0.1', () => {
         checks: [{ id: 'package_size', label: 'Package size', tone: 'ok', detail: `${archive.data.length} B` }],
       };
     } else {
-      let staged: Array<{ path: string; data: Buffer }>;
-      try {
-        const bundle = await buildPublishBundle({
-          dataDirectory: path.dirname(this.root),
-          kind: 'game',
-          targetId: id,
-          sourcePath: dir,
-          entryPath: 'index.html',
-          maxBytes: 64 * 1024 * 1024,
-        });
-        staged = bundle.files.map(item => ({ path: item.file, data: item.data }));
-      } catch (error) {
-        if (!/Entry HTML file "index\.html" does not exist/i.test((error as Error).message)) throw error;
-        const files = await inventory(dir);
-        staged = [];
-        for (const item of files) {
-          if (isPublishRecord(item.path)) continue;
-          if (item.path.toLowerCase() === 'game.json' || nonPlayableAuxiliaryPath.test(item.path.toLowerCase())) continue;
-          staged.push({ path: item.path, data: await readFile(await safeFile(dir, item.path)) });
+      let staged: Array<{ path: string; data: Buffer }> = [];
+      let openpaasPortFiles: Array<{ path: string; data: Buffer }> | undefined;
+      let rawRootFiles: Array<{ path: string; data: Buffer }> | undefined;
+      // Playgama accepts its own (larger) archive budget; other channels keep the 64 MiB cap.
+      const stagingMaxBytes = format === 'playgama' ? PLAYGAMA_MAX_ARCHIVE_MB * 1024 * 1024 : 64 * 1024 * 1024;
+      let cachedInventory: Awaited<ReturnType<typeof inventory>> | undefined;
+      if (format === 'openpaas') {
+        cachedInventory = await inventory(dir);
+        const portTargets: Array<{ full: string; rel: string }> = [];
+        for (const item of cachedInventory) {
+          const match = OPENPAAS_PORT_PREFIX_RE.exec(item.path);
+          if (!match) continue;
+          const rel = match[1].replace(/^\/+/, '');
+          if (!rel || rel.split('/').includes('..')) continue;
+          const lower = rel.toLowerCase();
+          if (lower === 'port-report.json') {
+            portTargets.push({ full: item.path, rel: 'port-report.json' });
+            continue;
+          }
+          if (OPENPAAS_IGNORED_ENTRY_RE.test(rel)) continue;
+          if (lower === OPENPAAS_BRIDGE_SCRIPT_FILE || lower === OPENPAAS_ADS_CONFIG_FILE) continue;
+          portTargets.push({ full: item.path, rel });
+        }
+        // Require canonical `openpaas-minigame/main.js` before bypassing root bundle staging.
+        if (portTargets.some(target => target.rel === 'main.js')) {
+          openpaasPortFiles = [];
+          let portBytes = 0;
+          for (const target of portTargets) {
+            const data = await readFile(await safeFile(dir, target.full));
+            portBytes += data.length;
+            if (portBytes > stagingMaxBytes) {
+              throw new GameError(
+                `Staged channel export exceeds ${Math.floor(stagingMaxBytes / (1024 * 1024))} MiB`,
+                413,
+                'GAME_EXPORT_TOO_LARGE',
+                false,
+              );
+            }
+            openpaasPortFiles.push({ path: target.rel, data });
+          }
+        }
+      }
+      if (!openpaasPortFiles) {
+        try {
+          const bundle = await buildPublishBundle({
+            dataDirectory: path.dirname(this.root),
+            kind: 'game',
+            targetId: id,
+            sourcePath: dir,
+            entryPath: 'index.html',
+            maxBytes: stagingMaxBytes,
+          });
+          staged = bundle.files.map(item => ({ path: item.file, data: item.data }));
+          // Restore only loose non-auxiliary CommonJS files required by a dual-runtime `main.js`
+          // when the browser VFS optimizer moved them into `_om_packs/`.
+          if (format === 'openpaas') {
+            const stagedMap = new Map<string, Buffer>(staged.map(item => [item.path, item.data]));
+            const stagedHtml = stagedMap.get('index.html')?.toString('utf8') ?? '';
+            if (stagedMap.has('_om_packs/vfs.js') && stagedMap.has('main.js') && !isModuleScriptForPath(stagedHtml, './main.js')) {
+              const allFiles = cachedInventory ?? await inventory(dir);
+              const rawPlaceholders = new Map<string, Uint8Array>();
+              for (const item of allFiles) {
+                if (stagedMap.has(item.path) || isPublishRecord(item.path)) continue;
+                if (item.path.toLowerCase() === 'game.json' || nonPlayableAuxiliaryPath.test(item.path.toLowerCase())) continue;
+                rawPlaceholders.set(item.path, new Uint8Array(0));
+              }
+              rawRootFiles = [];
+              let extraBytes = staged.reduce((sum, item) => sum + item.data.length, 0);
+              let graph = inspectOpenPaaSPortGraph(stagedMap);
+              for (let pass = 0; pass <= rawPlaceholders.size && graph && graph.missingRequirePairs.length > 0; pass++) {
+                let loadedAny = false;
+                for (const pair of graph.missingRequirePairs) {
+                  const candidate = resolvePortRequire(pair.fromRel, pair.specifier, rawPlaceholders);
+                  if (!candidate || candidate === OPENPAAS_BRIDGE_SCRIPT_FILE || stagedMap.has(candidate)) continue;
+                  const data = await readFile(await safeFile(dir, candidate));
+                  extraBytes += data.length;
+                  if (extraBytes > stagingMaxBytes) {
+                    throw new GameError(
+                      `Staged channel export exceeds ${Math.floor(stagingMaxBytes / (1024 * 1024))} MiB`,
+                      413,
+                      'GAME_EXPORT_TOO_LARGE',
+                      false,
+                    );
+                  }
+                  stagedMap.set(candidate, data);
+                  rawRootFiles.push({ path: candidate, data });
+                  loadedAny = true;
+                }
+                if (!loadedAny) break;
+                graph = inspectOpenPaaSPortGraph(stagedMap);
+              }
+            }
+          }
+        } catch (error) {
+          if (!/Entry HTML file "index\.html" does not exist/i.test((error as Error).message)) {
+            if (/exceeds .* MiB(?: raw)? limit/i.test((error as Error).message)) {
+              throw new GameError(
+                `Game export exceeds ${Math.floor(stagingMaxBytes / (1024 * 1024))} MiB limit`,
+                413,
+                'GAME_EXPORT_TOO_LARGE',
+                false,
+              );
+            }
+            throw error;
+          }
+          const files = cachedInventory ?? await inventory(dir);
+          staged = [];
+          let stagedBytes = 0;
+          for (const item of files) {
+            if (isPublishRecord(item.path)) continue;
+            if (item.path.toLowerCase() === 'game.json' || nonPlayableAuxiliaryPath.test(item.path.toLowerCase())) continue;
+            const data = await readFile(await safeFile(dir, item.path));
+            stagedBytes += data.length;
+            if (stagedBytes > stagingMaxBytes) {
+              throw new GameError(
+                `Staged channel export exceeds ${Math.floor(stagingMaxBytes / (1024 * 1024))} MiB`,
+                413,
+                'GAME_EXPORT_TOO_LARGE',
+                false,
+              );
+            }
+            staged.push({ path: item.path, data });
+          }
         }
       }
       pkg = await buildChannelExportPackage(staged, {
@@ -3747,6 +3890,16 @@ server.listen(port, '127.0.0.1', () => {
         ctaText: rawOptions.ctaText,
         startLevel: rawOptions.startLevel,
         mode: rawOptions.mode,
+        ...(format === 'openpaas'
+          ? {
+            rewardedUnitId,
+            interstitialUnitId,
+            bannerUnitId,
+            placements: readGameAdsManifest(game)?.placements ?? [],
+            openpaasPortFiles,
+            rawRootFiles,
+          }
+          : {}),
       });
     }
 
@@ -3956,7 +4109,7 @@ server.listen(port, '127.0.0.1', () => {
   }
   async updateMeta(id: string, patch: GameMetaPatch) { return this.mutate(async () => {
     const { dir } = await this.locate(id, true);
-    const allowedKeys = ['title','description','controls','cover','i18n','genre','style','setting','orientation','playableAd'];
+    const allowedKeys = ['title','description','controls','cover','i18n','genre','style','setting','orientation','playableAd','ads'];
     if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).some(key => !allowedKeys.includes(key))) throw new GameError('Invalid metadata fields');
     const text = (key: string, value: unknown) => {
       const limit = key === 'title' ? 200 : key === 'controls' ? 4000 : 20000;
@@ -3984,6 +4137,18 @@ server.listen(port, '127.0.0.1', () => {
     if (Object.hasOwn(patch, 'playableAd')) {
       if (typeof patch.playableAd !== 'boolean') throw new GameError('Invalid metadata playableAd');
       changes.playableAd = patch.playableAd;
+    }
+    let clearAds = false;
+    if (Object.hasOwn(patch, 'ads')) {
+      if (patch.ads === null) {
+        clearAds = true;
+      } else {
+        try {
+          changes.ads = normalizeGameAdsManifest(patch.ads);
+        } catch (error) {
+          throw new GameError(error instanceof Error ? error.message : 'Invalid metadata ads');
+        }
+      }
     }
     const game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
     const nextOrientation = changes.orientation ?? game.orientation ?? 'landscape';
@@ -4027,6 +4192,7 @@ server.listen(port, '127.0.0.1', () => {
     }
     if (game.titleCustomized) delete changes.title;
     Object.assign(game,changes);
+    if (clearAds) delete game.ads;
     if (clearMismatchedCover) game.cover = null;
     if (formatChanged) {
       game.rawPrompt = formatGameBriefPrompt(stripGameBriefPromptSuffixes(prePatchPrompt), {
@@ -4040,7 +4206,7 @@ server.listen(port, '127.0.0.1', () => {
     await this.save(id, game); return this.get(id);
   }); }
   async validate(id: string) {
-    const game = await this.get(id), diagnostics: { path: string; message: string }[] = [], warnings: string[] = [];
+    const game = await this.get(id), diagnostics: { path: string; message: string; code?: string; line?: number; fix?: string }[] = [], warnings: string[] = [];
     const { dir } = await this.locate(id);
     // Playable ads may name app-store destinations for a user-initiated CTA.
     const allowedHosts = game.playableAd ? adStoreHosts : gameCdnHosts;
@@ -4136,6 +4302,24 @@ server.listen(port, '127.0.0.1', () => {
       warnings.push(`Cloud-publish portability warning in ${item.path}: ${item.message}`);
     }
     warnings.push(...portability.warnings);
+    const adsAudit = lintGameAds({
+      moduleSources: moduleGraph.moduleSources,
+      indexHtml: indexHtmlSource,
+      manifest: game as unknown as Record<string, unknown>,
+    });
+    for (const finding of adsAudit.diagnostics) {
+      if (finding.severity === 'error') {
+        diagnostics.push({
+          path: finding.path,
+          message: `[${finding.code}] ${finding.message}`,
+          code: finding.code,
+          line: finding.line,
+          fix: finding.fix,
+        });
+      } else {
+        warnings.push(`[${finding.code}] ${finding.path}:${finding.line}: ${finding.message} Fix: ${finding.fix}`);
+      }
+    }
     if (game.style === '3d' || moduleGraph.importsThree) {
       const hasFixedLogicTick = logicInfo.hasLogicModule
         || [...moduleGraph.moduleSources.values()].some(src => /\btickRate\b|1\s*\/\s*(?:20|30)\b/.test(src));
@@ -5333,7 +5517,7 @@ export function gameProjectsFor(workspace: string, runtimeRoot?: string) {
   const service = services.get(key)!; if (runtimeRoot) service.runtimeRoot = runtimeRoot; return service;
 }
 /** Canonical lowercase non-playable auxiliary directories excluded from web exports and status downgrades on write. */
-const nonPlayableAuxiliaryPath = /^(?:trailer|design|exports|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$)/;
+const nonPlayableAuxiliaryPath = /^(?:trailer|design|exports|wechat-minigame|openpaas-minigame|assets\/playtests|assets-raw)(?:\/|$)/;
 /** publish/ holds this computer's publish records (WeChat AppID, preview code): never served, exported or remixed. */
 function isPublishRecord(relative: string) { return /^publish(?:\/|$)/i.test(path.posix.normalize(relative.replace(/\\/g, '/')).replace(/^(?:\.\/|\/)+/, '')); }
 
@@ -5552,6 +5736,9 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
           difficulty: url.searchParams.get('difficulty') ?? undefined,
           ctaText: url.searchParams.get('ctaText') ?? undefined,
           mode: url.searchParams.get('mode') ?? undefined,
+          rewardedUnitId: url.searchParams.get('rewardedUnitId') ?? undefined,
+          interstitialUnitId: url.searchParams.get('interstitialUnitId') ?? undefined,
+          bannerUnitId: url.searchParams.get('bannerUnitId') ?? undefined,
         });
         res.writeHead(200, {
           'Content-Type': exported.mimeType,
@@ -5564,7 +5751,9 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         res.end(exported.data);
         return true;
       }
-      const archive = await service.exportZip(id);
+      const target = url.searchParams.get('target');
+      const maxExportBytes = target === 'playgama' ? PLAYGAMA_MAX_ARCHIVE_MB * 1024 * 1024 : 64 * 1024 * 1024;
+      const archive = await service.exportZip(id, { maxBytes: maxExportBytes });
       res.writeHead(200, {
         'Content-Type': 'application/zip',
         'Content-Length': archive.data.length,
@@ -5642,9 +5831,15 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       const bridgeToken = url.searchParams.get('omBridge');
       const hasBridge = isValidPreviewBridgeToken(bridgeToken);
       const wantsAudioBridge = url.searchParams.get('audioBridge') === '1';
+      const fetchDest = String(req.headers?.['sec-fetch-dest'] ?? '').toLowerCase();
       const wantsViewportGuard = hasBridge
         || url.searchParams.get('omViewportGuard') === '1'
-        || req.headers?.['sec-fetch-dest'] === 'iframe';
+        || fetchDest === 'iframe';
+      const wantsAdsMock = fetchDest !== 'empty'
+        || wantsViewportGuard
+        || wantsAudioBridge
+        || url.searchParams.has('adsMock')
+        || url.searchParams.has('adsMockDelay');
       let payload: Buffer = file.data;
       if (entry && file.mime.startsWith('text/html')) {
         if (entryGame?.remixState) {
@@ -5655,6 +5850,12 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
           payload = Buffer.from(injectGameRemixStateHtml(payload.toString('utf8'), entryGame.remixState, preload), 'utf8');
         }
         payload = injectCocosChunkGuardHtml(payload);
+        // Studio local preview & playtest are hard-locked to MockAdapter (zero external ad requests, unchanged CSP),
+        // while raw `sec-fetch-dest: empty` reads (Code viewer / export / bundler) receive untouched source HTML.
+        if (wantsAdsMock) {
+          const adsManifest = await service.get(id).then(card => readGameAdsManifest(card), () => null);
+          payload = injectGameAdsMockHtml(payload, adsManifest ? { placements: adsManifest.placements } : {});
+        }
         if (hasBridge) payload = injectPreviewBridgeHtml(payload, bridgeToken);
         if (wantsAudioBridge) payload = injectGameAudioBridgeHtml(payload);
         if (wantsViewportGuard) {
