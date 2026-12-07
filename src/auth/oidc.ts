@@ -477,7 +477,7 @@ export class OidcService {
       throw new CloudError(
         'UNAUTHORIZED',
         `OIDC token exchange failed with HTTP ${tokenRes.status}`,
-        { status: 401 },
+        { status: 401, cause: { upstreamStatus: tokenRes.status } },
       );
     }
 

@@ -416,10 +416,25 @@ function classifyWebSignInFailure(error: unknown, stage: WebLoginStage): WebSign
     (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) ||
     (isCloudError(error) && /timeout/i.test(error.message));
   const rawStatus = isCloudError(error) ? error.status : isTimeout ? 504 : 500;
-  const httpStatus = Number.isInteger(rawStatus) && rawStatus >= 100 && rawStatus <= 599 ? rawStatus : 500;
+  const cause = error instanceof Error ? (error as Error & { cause?: unknown }).cause : undefined;
+  const upstreamStatus =
+    cause && typeof cause === 'object' && typeof (cause as { upstreamStatus?: unknown }).upstreamStatus === 'number'
+      ? (cause as { upstreamStatus: number }).upstreamStatus
+      : undefined;
+  const candidateStatus = upstreamStatus ?? rawStatus;
+  const httpStatus =
+    Number.isInteger(candidateStatus) && candidateStatus >= 100 && candidateStatus <= 599
+      ? candidateStatus
+      : 500;
 
   if (isTimeout) {
     return { errorCode: 'connector_unavailable', errorKind: 'oauth_timeout', httpStatus };
+  }
+  if (upstreamStatus !== undefined) {
+    if (upstreamStatus >= 500 || upstreamStatus === 429) {
+      return { errorCode: 'connector_unavailable', errorKind: 'network_error', httpStatus };
+    }
+    return { errorCode: 'credentials_rejected', errorKind: 'oauth_denied', httpStatus };
   }
   if (stage === 'session_creation') {
     return {
@@ -974,9 +989,9 @@ function renderAuthPopupCallbackResponse(options: {
     const canonicalAppOrigin = new URL(deps.config.APP_PUBLIC_ORIGIN).origin;
     let verifiedPopupMeta: { popup: boolean; popupAttemptId?: string; returnTo: string } | null = null;
     const hasAttribution = Boolean(
-      silentSignIn || authAttribution.hookId || authAttribution.entryId || authAttribution.deviceId,
+      authAttribution.hookId || authAttribution.entryId || authAttribution.deviceId,
     );
-    const resolvedHookId = authAttribution.hookId ?? (silentSignIn ? 'silent_sync' : undefined);
+    const resolvedHookId = authAttribution.hookId;
     let failedStage: WebLoginStage | undefined;
 
     try {
@@ -997,7 +1012,7 @@ function renderAuthPopupCallbackResponse(options: {
         if (silentSignIn) {
           // No usable OpenDesign session (or the IdP needs interaction): return quietly so Studio shows its normal
           // signed-out state. Reported as `cancelled` under the silent hook, so it never mixes with user cancels.
-          if (verified) {
+          if (verified && hasAttribution) {
             deps.cloudTracking?.trackWebSignInResult({
               outcome: 'cancelled',
               cancelSource: 'silent_sync',
@@ -1044,7 +1059,7 @@ function renderAuthPopupCallbackResponse(options: {
       }
 
       if (hasAttribution) {
-        failedStage = 'token_exchange';
+        failedStage = 'authorization_start';
       }
       const { membership, isNewUser, returnTo, popup, popupAttemptId, oneTapVerified, idToken, motionSessionProof, amrPilotIdentity } = await deps.oidc.completeCallback(deps.store, {
         code,

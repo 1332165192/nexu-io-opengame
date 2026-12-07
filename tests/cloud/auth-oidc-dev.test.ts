@@ -2068,7 +2068,7 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
     assert.equal(events[2]?.outcome, 'success');
     assert.equal(events[2]?.isNewUser, false);
 
-    // 3. silent_sync downstream token exchange failure -> failure with webFailedStage='token_exchange' while still quiet 302
+    // 3. silent_sync downstream 5xx token exchange failure -> failure with connector_unavailable + network_error + httpStatus=502 while still quiet 302
     const failLogin = await app.request(
       `/auth/login?returnTo=${encodeURIComponent('/auth/silent-complete')}&prompt=none&hook_id=silent_sync&device_id=${encodeURIComponent(deviceId)}`,
     );
@@ -2084,10 +2084,32 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
     assert.equal(failCb.headers.get('location'), '/auth/silent-complete?od_sso=miss');
     assert.equal(events[3]?.outcome, 'failure');
     assert.equal(events[3]?.webFailedStage, 'token_exchange');
-    assert.equal(events[3]?.errorCode, 'credentials_rejected');
-    assert.equal(events[3]?.httpStatus, 401);
+    assert.equal(events[3]?.errorCode, 'connector_unavailable');
+    assert.equal(events[3]?.errorKind, 'network_error');
+    assert.equal(events[3]?.httpStatus, 502);
     assert.equal(events[3]?.hookId, 'silent_sync');
     assert.equal(events[3]?.deviceId, deviceId);
+
+    // 3b. interactive 400 token endpoint rejection -> credentials_rejected + oauth_denied + httpStatus=400
+    const rejectLogin = await app.request(
+      `/auth/login?returnTo=/studio&hook_id=header_signin&device_id=${encodeURIComponent(deviceId)}`,
+    );
+    const rejectState = new URL(rejectLogin.headers.get('location')!).searchParams.get('state')!;
+    const rejectCookies = rejectLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    failTokenExchangeStatus = 400;
+    const rejectCb = await app.request(
+      `/auth/callback?code=bad_code&state=${encodeURIComponent(rejectState)}&iss=${encodeURIComponent(config.OIDC_ISSUER!)}`,
+      { headers: { Cookie: rejectCookies } },
+    );
+    failTokenExchangeStatus = null;
+    assert.equal(rejectCb.status, 401);
+    assert.equal(events[4]?.outcome, 'failure');
+    assert.equal(events[4]?.webFailedStage, 'token_exchange');
+    assert.equal(events[4]?.errorCode, 'credentials_rejected');
+    assert.equal(events[4]?.errorKind, 'oauth_denied');
+    assert.equal(events[4]?.httpStatus, 400);
+    assert.equal(events[4]?.hookId, 'header_signin');
+    assert.equal(events[4]?.deviceId, deviceId);
 
     // 4. Interactive /auth/callback identity verification mismatch -> webFailedStage='identity_verification'
     const intLogin = await app.request(
@@ -2101,13 +2123,13 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       { headers: { Cookie: intCookies } },
     );
     assert.equal(intCb.status, 401);
-    assert.equal(events[4]?.outcome, 'failure');
-    assert.equal(events[4]?.webFailedStage, 'identity_verification');
-    assert.equal(events[4]?.errorCode, 'credentials_rejected');
-    assert.equal(events[4]?.errorKind, 'invalid_state');
-    assert.equal(events[4]?.httpStatus, 401);
-    assert.equal(events[4]?.hookId, 'header_signin');
-    assert.equal(events[4]?.deviceId, deviceId);
+    assert.equal(events[5]?.outcome, 'failure');
+    assert.equal(events[5]?.webFailedStage, 'identity_verification');
+    assert.equal(events[5]?.errorCode, 'credentials_rejected');
+    assert.equal(events[5]?.errorKind, 'invalid_state');
+    assert.equal(events[5]?.httpStatus, 401);
+    assert.equal(events[5]?.hookId, 'header_signin');
+    assert.equal(events[5]?.deviceId, deviceId);
 
     // 5. /auth/login discovery 503 -> webFailedStage='authorization_start'
     const oidcFresh = new OidcService(
@@ -2129,15 +2151,39 @@ describe('AUTH_MODE=oidc HS256 ID Token Interop (OpenDesign / Vela Better Auth) 
       `/auth/login?returnTo=/studio&hook_id=header_signin&device_id=${encodeURIComponent(deviceId)}`,
     );
     assert.equal(downRes.status, 500);
-    assert.equal(events[5]?.outcome, 'failure');
-    assert.equal(events[5]?.webFailedStage, 'authorization_start');
-    assert.equal(events[5]?.errorCode, 'connector_unavailable');
-    assert.equal(events[5]?.errorKind, 'network_error');
-    assert.equal(events[5]?.httpStatus, 502);
+    assert.equal(events[6]?.outcome, 'failure');
+    assert.equal(events[6]?.webFailedStage, 'authorization_start');
+    assert.equal(events[6]?.errorCode, 'connector_unavailable');
+    assert.equal(events[6]?.errorKind, 'network_error');
+    assert.equal(events[6]?.httpStatus, 502);
 
-    // 6. Unattributed /auth/callback forgery without cookies MUST NOT emit account_sign_in_result noise
+    // 6. Expired silent_sync transaction with valid silent cookie -> authorization_start + authorization_expired
+    const expiredLogin = await app.request(
+      `/auth/login?returnTo=${encodeURIComponent('/auth/silent-complete')}&prompt=none&hook_id=silent_sync&device_id=${encodeURIComponent(deviceId)}`,
+    );
+    const expiredState = new URL(expiredLogin.headers.get('location')!).searchParams.get('state')!;
+    const expiredCookies = expiredLogin.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    await cache.del(`om:oidc:tx:${expiredState}`);
+    const expiredCb = await app.request(
+      `/auth/callback?code=stale&state=${encodeURIComponent(expiredState)}&iss=${encodeURIComponent(config.OIDC_ISSUER!)}`,
+      { headers: { Cookie: expiredCookies } },
+    );
+    assert.equal(expiredCb.status, 302);
+    assert.equal(expiredCb.headers.get('location'), '/auth/silent-complete?od_sso=miss');
+    assert.equal(events[7]?.outcome, 'failure');
+    assert.equal(events[7]?.webFailedStage, 'authorization_start');
+    assert.equal(events[7]?.errorCode, 'authorization_expired');
+    assert.equal(events[7]?.errorKind, 'invalid_state');
+    assert.equal(events[7]?.httpStatus, 401);
+    assert.equal(events[7]?.hookId, 'silent_sync');
+    assert.equal(events[7]?.deviceId, deviceId);
+
+    // 7. Unattributed /auth/callback and forged silent-prefixed callbacks without cookies MUST NOT emit noise
     const forgedCb = await app.request('/auth/callback?code=bad&state=unattributed');
     assert.equal(forgedCb.status, 401);
-    assert.equal(events.length, 6);
+    const forgedSilentCb = await app.request('/auth/callback?code=bad&state=s.forged_without_cookie');
+    assert.equal(forgedSilentCb.status, 302);
+    assert.equal(forgedSilentCb.headers.get('location'), '/auth/silent-complete?od_sso=miss');
+    assert.equal(events.length, 8);
   });
 });
