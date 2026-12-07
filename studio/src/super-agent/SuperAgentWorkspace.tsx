@@ -682,6 +682,7 @@ export function SuperAgentWorkspace({
   const [draftSeed, setDraftSeed] = useState<{
     id: number;
     text: string;
+    remix?: boolean;
     hiddenInstructions?: string;
     contextTags?: SuperAgentContextTag[];
     mode?: SuperAgentCreationModeId;
@@ -2771,8 +2772,9 @@ export function SuperAgentWorkspace({
         setActiveTabId(`game:${copy.id}`);
         setViewerOpen(true);
         setAttachments([toGameResourceAttachment(copy, title)]);
-        setDraftSeed({ id: ++handoffSeqRef.current, text: '', mode: 'game' });
+        setDraftSeed({ id: ++handoffSeqRef.current, text: '', mode: 'game', remix: !overrides });
         onChatIdChange(conversation.id, true);
+        if (!overrides) showToast(t('Remix - edit in the left input box'), 'info', 'feedback');
         return copy;
       } catch (error) {
         showToast(error instanceof Error ? error.message : t('Could not remix template'), 'error', 'feedback');
@@ -2788,9 +2790,8 @@ export function SuperAgentWorkspace({
       if (!game.external && overrides) {
         return handleRemixGame(game, overrides);
       }
-      const displayTitle = localizedGameTitle(game, locale);
       setGameTemplateSeed({ id: ++handoffSeqRef.current, game });
-      showToast(t('Remix · {title}', { title: displayTitle }), 'info', 'feedback');
+      showToast(t('Remix - edit in the left input box'), 'info', 'feedback');
       return;
     }
 

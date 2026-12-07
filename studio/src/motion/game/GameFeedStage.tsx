@@ -303,7 +303,7 @@ export function GameFeedStage({
   onNext,
   onSurpriseMe,
   onReplay,
-  onRemix: onRemixProp,
+  onRemix,
   onShare,
   shareControl,
   onOpenExternal,
@@ -319,7 +319,7 @@ export function GameFeedStage({
   const override = useGameStageOverride();
   const stageOverride = override?.stage ?? null;
   const placeRail = (rail: ReactNode) => override?.railTarget ? createPortal(rail, override.railTarget) : rail;
-  const onRemix = override?.onRemix ?? onRemixProp;
+  const reskinControl = override?.reskin;
   const isCloudMode = useCloudDisklessMode();
   const toast = useToast();
   const { account: resolvedAccount } = useAccountSummary({
@@ -1182,7 +1182,7 @@ export function GameFeedStage({
             id: 'remix-convert',
             icon: 'sparkling-fill',
             label: t(isSignedIn ? '1-Click Remix' : '1-Click Remix & Sign In'),
-            badge: t('Remix'),
+            badge: t('Remix', undefined, 'game'),
             tone: 'accent',
             onAction: signInToRemix ?? onRemix,
           });
@@ -1555,11 +1555,11 @@ export function GameFeedStage({
 
           {onSurpriseMe && (
             <div className="om-gf-rail-item" data-action="surprise">
-              <Tooltip label={t('Surprise me')} side="left">
+              <Tooltip label={t('Surprise me', undefined, 'game')} side="left">
                 <IconButton
                   variant="plain"
                   className="om-gf-action-btn"
-                  aria-label={t('Surprise me')}
+                  aria-label={t('Surprise me', undefined, 'game')}
                   onClick={onSurpriseMe}
                   icon={<RemixIcon name="gamepad-line" size={18} />}
                 />
@@ -1609,21 +1609,48 @@ export function GameFeedStage({
 
           {canRemix && onRemix && (
             <div className="om-gf-rail-item" data-action="remix">
-              <Tooltip label={t('Remix')} side="left">
+              <Tooltip label={t('Remix', undefined, 'game')} side="left">
                 <Button
                   variant="plain"
                   type="button"
                   className="om-gf-action-btn"
                   data-variant="remix"
                   data-nudging={isRemixNudgeActive ? 'true' : undefined}
-                  aria-label={t('Remix')}
+                  aria-label={t('Remix', undefined, 'game')}
                   onClick={() => onRemix()}
                 >
                   <RemixIcon name="sparkling-line" size={17} />
-                  <span className="om-gf-dock-inline-label">{t('Remix')}</span>
+                  <span className="om-gf-dock-inline-label">{t('Remix', undefined, 'game')}</span>
                 </Button>
               </Tooltip>
-              <span className="om-gf-rail-label">{t('Remix')}</span>
+              <span className="om-gf-rail-label">{t('Remix', undefined, 'game')}</span>
+            </div>
+          )}
+
+          {reskinControl && (
+            <div className="om-gf-rail-item" data-action="reskin">
+              <Tooltip label={t('1-click reskin')} side="left">
+                <Button
+                  variant="plain"
+                  type="button"
+                  className="om-gf-action-btn"
+                  data-variant="reskin"
+                  data-active={reskinControl.open ? 'true' : undefined}
+                  data-testid="feed-rail-reskin"
+                  aria-label={t('1-click reskin')}
+                  aria-pressed={reskinControl.open}
+                  onClick={() => reskinControl.onToggle()}
+                >
+                  <RemixIcon name="palette-line" size={17} />
+                  <span className="om-gf-dock-inline-label">{t('1-click reskin')}</span>
+                </Button>
+              </Tooltip>
+              <span
+                className="om-gf-rail-label"
+                data-active={reskinControl.open ? 'true' : undefined}
+              >
+                {t('1-click reskin')}
+              </span>
             </div>
           )}
 
