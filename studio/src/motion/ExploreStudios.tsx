@@ -694,7 +694,7 @@ function ExploreStudiosView({ pathname, ...props }: ExploreProps & { pathname: s
       onMarkCheckoutReturn={props.onMarkHeroCheckoutReturn} />}
     {isExploreHome ? <div className="om-discovery-page om-home-templates" ref={homeTemplatesRoot}>
       <HomeGameShelf onOpenGame={id => openGame(id)} onOpenAll={() => openGame(undefined, 'templates')} />
-      <MotionTemplateShelf root={homeTemplatesRoot} active={props.active} maxItems={23} />
+      <MotionTemplateShelf root={homeTemplatesRoot} active={props.active} maxItems={24} />
       <NewsColumn onOpen={() => openGame(undefined, 'templates')} />
     </div> :     <div className="om-discovery-page">
       <header className={showBlackFridayHero || isExploreHome ? 'om-discovery-heading om-discovery-heading-compact' : 'om-discovery-heading'}>

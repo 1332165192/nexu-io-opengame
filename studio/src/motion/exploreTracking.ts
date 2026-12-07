@@ -54,11 +54,22 @@ export function reportCreativeClick(
   });
 }
 
+/**
+ * The navigation the viewed page actually renders, matching WorkspaceFrame: on wide screens the Explore home,
+ * Community, MCP, Skills and the Image/Video create pages use the top bar; everything else the sidebar.
+ */
+function pageNavLayout(page: string, community: string | null | undefined, medium: string | null | undefined): NonNullable<Click['nav_layout']> {
+  if (typeof window === 'undefined' || window.innerWidth < 768) return NAV_LAYOUT;
+  const path = window.location.pathname.replace(/\/$/, '');
+  if (page === 'explore' && !community && (!medium || medium === 'all')) return 'top';
+  if (path.startsWith('/create/') || path.startsWith('/mcp-setup') || path.startsWith('/skills') || path === '/explore/community') return 'top';
+  return NAV_LAYOUT;
+}
+
 type ViewPage = Extract<CreativePage, 'explore' | 'creative_studio' | 'model_overview'>;
 export function reportCreativePageView(page: ViewPage, hasProject: boolean, target: CreativeTarget & { landing?: boolean } = {}) {
   const { studio, scene, model, community, medium, landing } = target;
-  // The unfiltered Explore home renders the top bar instead of the sidebar (wide screens).
-  const navLayout: NonNullable<Click['nav_layout']> = page === 'explore' && !community && (!medium || medium === 'all') && typeof window !== 'undefined' && window.innerWidth >= 768 ? 'top' : NAV_LAYOUT;
+  const navLayout = pageNavLayout(page, community, medium);
   send('page_view', { page_name: page, view_id: newTrackingId(), embedded: embeddedView(), has_project: hasProject,
     ...slugField('studio_id', studio), ...slugField('scene_id', scene), ...modelFields(model),
     ...slugField('explore_community', community ?? undefined), ...(medium ? { medium } : {}), ...(landing === undefined ? {} : { landing }), nav_layout: navLayout });

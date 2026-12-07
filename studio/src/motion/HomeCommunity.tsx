@@ -5,6 +5,7 @@ import { communityGames } from './game/gameCatalog';
 import { localizedGameTitle } from './game/gameSuperAgent';
 import { queueSuperAgentHandoff } from './superAgentHandoff';
 import { getMotionSignedIn } from './trackingContext';
+import { useAccountSummary } from './AccountSettings';
 import { useOptionalWorkspaceChrome } from './WorkspaceChromeContext';
 import './homeLanding.css';
 
@@ -16,10 +17,13 @@ import './homeLanding.css';
 export function HomeCommunity({ onOpenGame, onOpenAgent }: { onOpenGame: (gameId: string) => void; onOpenAgent: () => void }) {
   const { locale } = useI18n();
   const chrome = useOptionalWorkspaceChrome();
+  // Follow the account as it loads, so a signed-out visitor is asked to sign in instead of liking locally.
+  const { account } = useAccountSummary();
+  const signedIn = account ? account.state === 'signed-in' : getMotionSignedIn();
   return (
     <div className="om-home-community">
       <GameCommunityFeed
-        signedIn={getMotionSignedIn()}
+        signedIn={signedIn}
         onRequireSignIn={chrome?.openAccountSettings}
         games={communityGames}
         getGameTitle={(game: GameCard) => localizedGameTitle(game, locale)}

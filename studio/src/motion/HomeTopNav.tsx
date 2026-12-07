@@ -15,6 +15,15 @@ import { HOME_COMMUNITY_PATH } from './homeRoutes';
 import { writeWorkspaceHistory } from '../utils/workspaceHistory';
 import './homeLanding.css';
 
+/** The Community path, keeping the embedding parameters (`embed`, `hostChrome`) every other page keeps. */
+function communityTarget() {
+  const current = new URLSearchParams(window.location.search);
+  const kept = new URLSearchParams();
+  for (const key of ['embed', 'hostChrome']) { const value = current.get(key); if (value !== null) kept.set(key, value); }
+  const search = kept.toString();
+  return search ? `${HOME_COMMUNITY_PATH}?${search}` : HOME_COMMUNITY_PATH;
+}
+
 /** Studios shown on the home bar, in this order. Other studios are not on the bar this release. */
 const PRIMARY_STUDIOS = ['motion', 'game', 'design'] as const;
 
@@ -84,7 +93,7 @@ export function HomeTopNav({
           </Button>
         )}
         <span className="om-home-topnav-divider" aria-hidden="true" />
-        <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={onCommunity ? 'page' : undefined} onClick={() => { click('nav_more', 'community'); writeWorkspaceHistory(HOME_COMMUNITY_PATH); }}>
+        <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={onCommunity ? 'page' : undefined} onClick={() => { click('nav_more', 'community'); writeWorkspaceHistory(communityTarget()); }}>
           {t('Community', undefined, 'home nav')}
         </Button>
         <Button variant="plain" type="button" className="om-home-topnav-link" aria-current={onMcp ? 'page' : undefined} onClick={() => { click('nav_mcp', 'mcp'); onOpenPage('mcp'); }}>

@@ -70,7 +70,8 @@ export function MotionTemplateShelf({ root, active, maxItems }: { root: RefObjec
     {!failed && !catalog && !firstPage && <div className="om-studio-template-grid" role="status" aria-label={t('Loading templates…')}>
       {Array.from({ length: 8 }, (_, index) => <Skeleton key={index} />)}</div>}
     <div className="om-studio-template-grid">
-      <article className="om-gallery-card" data-new-project="true">
+      {/* The home preview shows templates only; starting a blank project belongs to the Motion studio. */}
+      {!maxItems && <article className="om-gallery-card" data-new-project="true">
         <div className="om-gallery-card-media">
           <Button variant="plain" type="button" className="om-studio-new-project-button" disabled={switchingDisabled}
             aria-label={t('New project')}
@@ -83,7 +84,7 @@ export function MotionTemplateShelf({ root, active, maxItems }: { root: RefObjec
             <small>{t('Create blank project')}</small>
           </Button>
         </div>
-      </article>
+      </article>}
       {visible.map((item, index) => {
         const tags = [...new Set([discoveryPurposes(item)[0], item.styles?.[0]].filter((tag): tag is string => Boolean(tag)))];
         return <TemplateGalleryCard key={item.id} template={item} active={playing.has(item.id)} onPriority={setPriority}

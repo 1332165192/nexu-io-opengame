@@ -553,7 +553,12 @@ it('keeps Assets and editor drafts mounted across page history and restores the 
 it('switches studios and restores a scene through history while retaining the editor', async () => {
   await mount();
   const draft = container.querySelector<HTMLInputElement>('[aria-label="Editor draft"]')!;
-  await click('Design Studio');
+  // Design Studio is no longer listed in the sidebar; its route stays reachable through history.
+  await act(async () => {
+    history.pushState(null, '', firstUrl.replace('#', '&page=design#'));
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
   expect(page().designScene).toBe('prototype');
   const designPage = container.querySelector('.om-design-template-page')!;
   expect(designPage.querySelector('.om-studio-landing-hero + section h2')?.textContent).toBe('Design templates');
@@ -1145,8 +1150,9 @@ it('opens the design workflow directly while preserving the OpenAds game context
     await waitForMount(() => container.querySelector('[data-studio-view="design-full-chain"]'), 'design workflow');
 
     expect(page()).toMatchObject({ scenario: 'design-full-chain', scenarioEntry: 'design', scenarioRun: null });
-    expect(button('Design Studio').getAttribute('aria-current')).toBe('page');
-    expect(button('OpenAds').getAttribute('aria-current')).toBeNull();
+    // Design Studio and OpenAds stay routable but are not listed in the sidebar.
+    expect(button('Design Studio')).toBeUndefined();
+    expect(button('OpenAds')).toBeUndefined();
     expect(container.querySelector('.om-scenario-host')?.classList.contains('om-route-surface')).toBe(false);
     expect(container.querySelector('.om-ads-cat-bar')).toBeNull();
     const sampleBoard = container.querySelector('.om-ads-platform-stage');
@@ -1159,16 +1165,8 @@ it('opens the design workflow directly while preserving the OpenAds game context
 
     await click('Step by step');
     expect(page()).toMatchObject({ scenarioEntry: 'design', scenarioMode: 'manual' });
-    expect(button('Design Studio').getAttribute('aria-current')).toBe('page');
-    expect(button('OpenAds').getAttribute('aria-current')).toBeNull();
     await traverse(-1);
     expect(page()).toMatchObject({ scenarioEntry: 'design', scenarioMode: null });
-    expect(button('Design Studio').getAttribute('aria-current')).toBe('page');
-    expect(button('OpenAds').getAttribute('aria-current')).toBeNull();
-
-    await click('OpenAds');
-    expect(button('OpenAds').getAttribute('aria-current')).toBe('page');
-    expect(button('Design Studio').getAttribute('aria-current')).toBeNull();
   } finally {
     clearAdsStudioSeed();
     saveRunVisualSeed('design-full-chain', null);
@@ -1589,10 +1587,10 @@ it('lists each primary destination once in order, with the Image mega menu and t
   await mount();
   const nav = container.querySelector('.om-app-sidebar nav.om-app-sidebar-nav')!;
   const destinations = [...nav.querySelectorAll('button:not([aria-expanded]),a')].map(node => node.querySelector('.om-app-sidebar-item-label')?.textContent?.trim() ?? node.getAttribute('aria-label') ?? node.textContent?.trim());
-  expect(destinations).toEqual(['Explore', 'Library', 'Image', 'Video', 'Audio', '3D', 'Game Studio', 'OpenAds', 'Motion Studio', 'Design Studio', 'Cinema Studio', 'Shorts Studio', 'Marketing Studio', 'Explainer Studio', 'MCP']);
+  expect(destinations).toEqual(['Explore', 'Library', 'Image', 'Video', 'Audio', '3D', 'Game Studio', 'Motion Studio', 'Cinema Studio', 'Shorts Studio', 'Marketing Studio', 'Explainer Studio', 'MCP']);
   const badges = [...nav.querySelectorAll('.om-app-sidebar-badge')].map(badge =>
     [badge.closest('button')?.querySelector('.om-app-sidebar-item-label')?.textContent?.trim(), badge.textContent]);
-  expect(badges).toEqual([['Game Studio', 'Hot'], ['OpenAds', 'New'], ['Motion Studio', 'Top'], ['Design Studio', 'New'], ['Cinema Studio', 'Hot']]);
+  expect(badges).toEqual([['Game Studio', 'Hot'], ['Motion Studio', 'Top'], ['Cinema Studio', 'Hot']]);
   await clickFromSidebar('Image · Scenes');
   const menu = document.querySelector('.om-creative-menu-image')!;
   expect([...menu.querySelectorAll('.om-media-mega-columns h2')].map(node => node.textContent)).toEqual(['Features', 'Models']);
@@ -1678,13 +1676,13 @@ it('localizes every top navigation Studio label in Chinese while keeping English
   await act(async () => root.render(<I18nProvider initialLocale="zh-CN"><MotionApp /></I18nProvider>));
   const nav = container.querySelector('.om-app-sidebar nav.om-app-sidebar-nav')!;
   const destinations = [...nav.querySelectorAll('button:not([aria-expanded]),a')].map(node => node.querySelector('.om-app-sidebar-item-label')?.textContent?.trim() ?? node.getAttribute('aria-label') ?? node.textContent?.trim());
-  expect(destinations).toEqual(['探索', '库', '图片', '视频', '音频', '3D', '游戏工作室', '宣发工作室', 'Motion 工作室', '设计工作室', '影视工作室', '短视频工作室', '营销工作室', '讲解视频工作室', 'MCP']);
+  expect(destinations).toEqual(['探索', '库', '图片', '视频', '音频', '3D', '游戏工作室', 'Motion 工作室', '影视工作室', '短视频工作室', '营销工作室', '讲解视频工作室', 'MCP']);
   const badges = [...nav.querySelectorAll('.om-app-sidebar-badge')].map(badge => [
     badge.closest('button')?.querySelector('.om-app-sidebar-item-label')?.textContent?.trim(),
     badge.textContent,
     badge.getAttribute('lang'),
   ]);
-  expect(badges).toEqual([['游戏工作室', 'Hot', 'en'], ['宣发工作室', 'New', 'en'], ['Motion 工作室', 'Top', 'en'], ['设计工作室', 'New', 'en'], ['影视工作室', 'Hot', 'en']]);
+  expect(badges).toEqual([['游戏工作室', 'Hot', 'en'], ['Motion 工作室', 'Top', 'en'], ['影视工作室', 'Hot', 'en']]);
 });
 
 it.each([
@@ -1716,7 +1714,7 @@ it.each([
     await click(studioTitle!);
     expect(page().designScene).toBeTruthy();
     expect(page().studio).toBeNull();
-    expect(button(studioTitle!).getAttribute('aria-current')).toBe('page');
+    // The studio page shows the sidebar, which no longer lists Design Studio, so only the generator entry is checked.
     expect(button(label).getAttribute('aria-current')).toBeNull();
     await traverse(-2);
   } else {
@@ -1844,7 +1842,6 @@ it.each([
   ['?page=create&scene=text-to-image', 'Image', 'page', 'Design Studio'],
   ['?page=create&scene=text-to-video', 'Video', 'page', 'Image'],
   ['?page=audio&scene=music', 'Audio', 'page', 'Video'],
-  ['?page=design&scene=prototype', 'Design Studio', 'page', 'Image'],
   ['?page=cinema', 'Cinema Studio', 'page', 'Video'],
   ['?page=sound&home=1', 'Audio', 'page', 'Video'],
 ])('highlights only the matching top navigation entry for %s', async (search, current, kind, other) => {
