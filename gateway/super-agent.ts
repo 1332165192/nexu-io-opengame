@@ -2424,11 +2424,19 @@ export class SuperAgentConversations {
 
   /**
    * Records a cloud turn's grant before Pilot gets it (OPEND-6259); revoking the returned lease ends the turn's
-   * grant and removes the record.
+   * grant and removes the record. A grant the record held before belongs to a turn this one replaces, so it is
+   * revoked once nothing refers to it.
    */
-  private async keepPilotGrant(id: string, lease: PilotGrantLease, owner: Pick<StoredPilotGrant, 'requestId' | 'sessionKey'>): Promise<PilotGrantLease> {
+  private async keepPilotGrant(
+    id: string,
+    lease: PilotGrantLease,
+    owner: Pick<StoredPilotGrant, 'requestId' | 'sessionKey'>,
+    access: Pick<PilotAccess, 'discard'>,
+  ): Promise<PilotGrantLease> {
+    const replaced = await this.readPilotGrant(id);
     const stored: StoredPilotGrant = { ...owner, grant: lease.grant, savedAt: Date.now() };
     await atomicAssetJson(await this.pilotGrantFile(id), stored);
+    if (replaced && replaced.grant.id !== lease.grant.id) await access.discard(replaced.grant);
     return this.endsWithPilotGrantFile(id, lease);
   }
 
@@ -3878,7 +3886,7 @@ export class SuperAgentConversations {
           pilotGrant = await this.keepPilotGrant(id, pilotGrant, {
             requestId: pilotInputRequestId(id, input.requestId),
             sessionKey: pilotAccess!.sessionKey!,
-          }).catch(async error => {
+          }, pilotAccess!).catch(async error => {
             await pilotGrant!.revoke();
             throw error;
           });
@@ -5719,7 +5727,7 @@ export class SuperAgentConversations {
         // A turn sent before grants were kept on disk: issue one and keep it from now on.
         const opened = await access?.open();
         if (opened) {
-          pilotGrant = await this.keepPilotGrant(id, opened, { requestId: record.requestId, sessionKey: access!.sessionKey! })
+          pilotGrant = await this.keepPilotGrant(id, opened, { requestId: record.requestId, sessionKey: access!.sessionKey! }, access!)
             .catch(async error => {
               await opened.revoke();
               throw error;

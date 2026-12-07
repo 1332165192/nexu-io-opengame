@@ -729,6 +729,28 @@ test('cloud turn: a grant on disk for a turn the conversation does not record is
   });
 }));
 
+test('cloud turn: a new turn revokes the grant an earlier turn left on disk before replacing it', () => fixture(async store => {
+  const pilot = new FakePilot();
+  await cloudService(store, pilot, async ({ service, runtime, grants }) => {
+    const chat = await service().create({ engine: 'codex', permissionMode: 'on-request' });
+    // Left by a turn that could not be picked up yet; the next message starts a turn of its own.
+    await mkdir(path.dirname(grantFile(store, chat.id)), { recursive: true });
+    await writeFile(grantFile(store, chat.id), JSON.stringify({
+      requestId: pilotInputRequestId(chat.id, 'earlier'), sessionKey: 'session-1', grant: testGrant('grant-earlier'), savedAt: Date.now(),
+    }));
+
+    await service().start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    await until(() => pilot.inputs.has(pilotInputRequestId(chat.id, 'req-1')), 'Pilot holds the input');
+    assert.equal((await readGrantFile(store, chat.id))?.grant.id, 'grant-1');
+    assert.deepEqual(grants.discarded, ['grant-earlier'], 'the replaced grant does not outlive its record');
+
+    pilot.emit(reply('1', 'The runner is ready.'));
+    pilot.finish(pilotInputRequestId(chat.id, 'req-1'), 'completed');
+    assert.equal((await service().waitForChat(chat.id)).state, 'idle');
+    assert.deepEqual(grants.discarded, ['grant-earlier']);
+  });
+}));
+
 test('standalone TapTap publishing mounts the owned Shelf game and preserves its pinned preview after the turn', () => fixture(async store => {
   const pilot = new FakePilot();
   await cloudService(store, pilot, async ({ service, runtime }) => {
