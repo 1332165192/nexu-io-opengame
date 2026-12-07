@@ -698,12 +698,18 @@ div.om-remix-skins-note .om-remix-link { margin-top: 0; margin-left: auto; }
   border-radius: 0;
 }
 
-/* On a showcase tile the 1-click reskin entry sits in the top-right action group, between share and remix.
-   It stays visible with the same neutral pill UI as Remix; share and unselected remix appear on hover. */
-.om-sa-game-tile-actions:has(.om-remix-strip) { opacity: 1; }
-/* Keep neighboring buttons in flow while hidden so the reskin button never shifts under the pointer. */
-.om-sa-game-tile-actions:has(.om-remix-strip) > :not(.om-remix-strip):not([data-selected]) { opacity: 0; pointer-events: none; transition: opacity var(--motion-duration-fast) var(--motion-ease-out); }
-.om-sa-game-tile:is(:hover, :focus-within) .om-sa-game-tile-actions:has(.om-remix-strip) > :not(.om-remix-strip) { opacity: 1; pointer-events: auto; }
+/* On a showcase tile the 1-click reskin entry sits between share and remix and reveals on hover/focus
+   together with the rest of `.om-sa-game-tile-actions` (hidden when a selected tile rests unhovered). */
+.om-sa-game-tile-actions[data-visible] .om-remix-strip {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+.om-sa-game-tile:hover .om-sa-game-tile-actions[data-visible] .om-remix-strip,
+.om-sa-game-tile:focus-within .om-sa-game-tile-actions[data-visible] .om-remix-strip {
+  opacity: 1;
+  pointer-events: auto;
+}
 .om-sa-game-tile-actions .om-remix-strip-toggle { cursor: pointer; }
 /* On hover the three actions need the whole top row, so the TOP badge steps aside until the pointer leaves. */
 .om-sa-game-tile:has(.om-remix-strip):is(:hover, :focus-within) .om-sa-game-top-badge { opacity: 0; }

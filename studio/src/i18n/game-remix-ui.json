@@ -243,7 +243,8 @@
     "Toy brick": "积木砖",
     "Target height": "目标高度",
     "stone": "石块",
-    "1-click reskin": "一键换肤"
+    "1-click reskin": "一键换肤",
+    "Remix - edit in the left input box": "做同款-请到左侧输入框内进行二创"
   },
   "ja": {
     "Original version": "オリジナル版",
@@ -489,7 +490,8 @@
     "Toy brick": "おもちゃブロック",
     "Target height": "目標の高さ",
     "stone": "石",
-    "1-click reskin": "ワンクリック着せ替え"
+    "1-click reskin": "ワンクリック着せ替え",
+    "Remix - edit in the left input box": "リミックス - 左側の入力欄でアレンジしてください"
   },
   "ko": {
     "Original version": "원본 버전",
@@ -735,7 +737,8 @@
     "Toy brick": "장난감 블록",
     "Target height": "목표 높이",
     "stone": "돌",
-    "1-click reskin": "원클릭 스킨 변경"
+    "1-click reskin": "원클릭 스킨 변경",
+    "Remix - edit in the left input box": "리믹스 - 왼쪽 입력창에서 2차 창작을 진행하세요"
   },
   "de": {
     "Original version": "Originalversion",
@@ -981,7 +984,8 @@
     "Toy brick": "Spielzeugstein",
     "Target height": "Zielhöhe",
     "stone": "Stein",
-    "1-click reskin": "1-Klick-Skin"
+    "1-click reskin": "1-Klick-Skin",
+    "Remix - edit in the left input box": "Remix – im linken Eingabefeld weiterbearbeiten"
   },
   "fr": {
     "Original version": "Version d’origine",
@@ -1227,7 +1231,8 @@
     "Toy brick": "Brique jouet",
     "Target height": "Hauteur cible",
     "stone": "pierre",
-    "1-click reskin": "Skin en un clic"
+    "1-click reskin": "Skin en un clic",
+    "Remix - edit in the left input box": "Remix – poursuivez dans le champ de saisie à gauche"
   },
   "ru": {
     "Original version": "Оригинальная версия",
@@ -1473,7 +1478,8 @@
     "Toy brick": "Кубик-конструктор",
     "Target height": "Целевая высота",
     "stone": "камень",
-    "1-click reskin": "Скин в один клик"
+    "1-click reskin": "Скин в один клик",
+    "Remix - edit in the left input box": "Ремикс — продолжите в поле ввода слева"
   },
   "es": {
     "Original version": "Versión original",
@@ -1719,7 +1725,8 @@
     "Toy brick": "Bloque de juguete",
     "Target height": "Altura objetivo",
     "stone": "piedra",
-    "1-click reskin": "Skin en un clic"
+    "1-click reskin": "Skin en un clic",
+    "Remix - edit in the left input box": "Remix: continúa editando en el cuadro de la izquierda"
   },
   "pt-BR": {
     "Original version": "Versão original",
@@ -1965,7 +1972,8 @@
     "Toy brick": "Bloco de brinquedo",
     "Target height": "Altura-alvo",
     "stone": "pedra",
-    "1-click reskin": "Skin em um clique"
+    "1-click reskin": "Skin em um clique",
+    "Remix - edit in the left input box": "Remix — continue editando na caixa à esquerda"
   },
   "it": {
     "Original version": "Versione originale",
@@ -2211,7 +2219,8 @@
     "Toy brick": "Mattoncino giocattolo",
     "Target height": "Altezza obiettivo",
     "stone": "pietra",
-    "1-click reskin": "Skin in un clic"
+    "1-click reskin": "Skin in un clic",
+    "Remix - edit in the left input box": "Remix: continua a modificare nel campo a sinistra"
   },
   "tr": {
     "Original version": "Orijinal sürüm",
@@ -2457,6 +2466,7 @@
     "Toy brick": "Oyuncak tuğla",
     "Target height": "Hedef yükseklik",
     "stone": "taş",
-    "1-click reskin": "Tek tıkla görünüm"
+    "1-click reskin": "Tek tıkla görünüm",
+    "Remix - edit in the left input box": "Remix - soldaki giriş kutusunda düzenlemeye devam edin"
   }
 }

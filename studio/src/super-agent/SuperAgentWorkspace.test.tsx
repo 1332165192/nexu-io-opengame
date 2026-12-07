@@ -4756,6 +4756,19 @@ it('stages a built-in template as a reference chip with an editable prompt on Re
     const sweeps = container.querySelectorAll('.om-sa-template-sweep');
     expect(sweeps).toHaveLength(1);
     expect(sweeps[0]).not.toBe(prevSweep);
+    // Flowing glowing border stays active after programmatic focus until the user hovers or activates the composer.
+    expect(container.querySelectorAll('[data-testid="composer-remix-glow"]')).toHaveLength(1);
+    const dockFrame = container.querySelector<HTMLElement>('.om-sa-dock-frame')!;
+    await act(async () => {
+      dockFrame.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    expect(container.querySelector('[data-testid="composer-remix-glow"]')).toBeNull();
+    // Clicking Remix again re-enables the border glow.
+    await act(async () => {
+      viewerRemixBtn.click();
+    });
+    await flush();
+    expect(container.querySelectorAll('[data-testid="composer-remix-glow"]')).toHaveLength(1);
   } finally {
     globalThis.fetch = origFetch;
   }
