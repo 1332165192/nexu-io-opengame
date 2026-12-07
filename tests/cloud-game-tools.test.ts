@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { deflateSync } from 'node:zlib';
 import { browserExecutable } from '../browser.ts';
 import { GameError, gameProjectsFor } from '../game-projects.ts';
 import { createCloudGameTools, type CloudGameTools } from '../gateway/cloud/game-tools.ts';
@@ -107,6 +108,36 @@ function pngHeader(width: number, height: number) {
   bytes.writeUInt32BE(width, 16);
   bytes.writeUInt32BE(height, 20);
   return bytes;
+}
+
+/** A complete PNG filled with one color, like a screenshot taken before the game paints. */
+function solidPng(width: number, height: number) {
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length, 0);
+    head.write(type, 4, 'ascii');
+    let crc = ~0;
+    for (const byte of Buffer.concat([head.subarray(4), data])) {
+      crc ^= byte;
+      for (let k = 0; k < 8; k++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+    const tail = Buffer.alloc(4);
+    tail.writeUInt32BE(~crc >>> 0, 0);
+    return Buffer.concat([head, data, tail]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const row = Buffer.alloc(1 + width * 3); // filter 0, black pixels
+  const raw = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 
 const status = (expected: number, code?: string) => (error: unknown) => {
@@ -354,6 +385,8 @@ describe('cloud game tools', () => {
     await assert.rejects(capture(notImage), status(400, 'GAME_COVER_INVALID'));
     const tooSmall = shelf.commit(projectId, { 'index.html': playableHtml, 'assets/cover.png': pngHeader(320, 180) });
     await assert.rejects(capture(tooSmall), status(400, 'GAME_COVER_INVALID'));
+    const blank = shelf.commit(projectId, { 'index.html': playableHtml, 'assets/cover.png': solidPng(1280, 720) });
+    await assert.rejects(capture(blank), status(422, 'GAME_BLANK_SCREEN'));
     assert.equal(await coverOf(), before, 'a rejected cover leaves the game unchanged');
 
     const saved = shelf.commit(projectId, { 'index.html': playableHtml, 'main.js': playableMain, 'assets/cover.png': pngHeader(1280, 720) });

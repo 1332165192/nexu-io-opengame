@@ -10,7 +10,7 @@
  *   local workspace (`<tmp>/games/<id>/`, with the game's metadata) and run the same game-projects operations the
  *   local MCP uses against it. The snapshot is removed afterwards.
  * - `capture_cover` takes no screenshot (OPEND-6125): the Agent screenshots the game with its sandbox browser and
- *   saves `assets/cover.png`, which Pilot's commit puts in the revision. The tool checks the file is there and points
+ *   saves `assets/cover.png`, which Pilot's commit puts in the revision. The tool checks the file is there and not blank, and points
  *   the game's cover at it.
  * - `set_status` and `update_meta` change the game record through the local MCP code path.
  *
@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { PilotTurnClaims } from '../../src/auth/pilot-turn-token.ts';
 import { GameBundleFiles, type GameFileLocation } from '../../src/services/game-bundle-files.ts';
-import { dispatchGameTool, forgetGameProjects, GameError, gameProjectsFor, type GameProjects } from '../../game-projects.ts';
+import { analyzePngFrame, dispatchGameTool, forgetGameProjects, GameError, gameProjectsFor, type GameProjects } from '../../game-projects.ts';
 import { isCloudDataOwner, type CloudDataOwner } from '../../shared/cloud-data-dir.ts';
 import type { WorkspaceStore } from '../../workspace.ts';
 import { superAgentConversations } from '../super-agent.ts';
@@ -222,19 +222,30 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
   }
 
   /** Points the game's cover at the screenshot the Agent saved in this revision. */
-  async function captureCover(games: GameProjects, projectId: string, gameId: string, revision: string) {
+  async function captureCover(games: GameProjects, location: GameFileLocation, revision: string) {
     let saved;
     try {
-      saved = await shelf!.stat({ projectId, path: COVER_PATH, revision });
+      saved = await shelf!.stat({ projectId: location.shelfProjectId, path: COVER_PATH, revision });
     } catch (error) {
       throw shelfFailure(error, revision);
     }
     if (!saved) {
       throw fail(`No ${COVER_PATH} in this revision. Screenshot the running game in your sandbox browser and save it to /workspace/${COVER_PATH} first.`, 404, 'GAME_COVER_NOT_FOUND');
     }
+    let bytes: Buffer;
+    try {
+      bytes = await bundles!.read(location, COVER_PATH, revision);
+    } catch (error) {
+      throw shelfFailure(error, revision);
+    }
+    // A screenshot taken before the game paints is one flat color; the server-side capture rejected those too.
+    const frame = analyzePngFrame(bytes);
+    if (frame?.isBlank) {
+      throw fail(`${COVER_PATH} is blank/monochrome (${(frame.dominantRatio * 100).toFixed(2)}% uniform ${frame.dominantColor}). Wait until the game has drawn its scene, then screenshot it again.`, 422, 'GAME_BLANK_SCREEN');
+    }
     try {
       // updateMeta reads the cover from Shelf and accepts only an image of cover size, as it does for local covers.
-      return { game: await games.updateMeta(gameId, { cover: COVER_PATH }), cover: COVER_PATH };
+      return { game: await games.updateMeta(location.id, { cover: COVER_PATH }), cover: COVER_PATH };
     } catch (error) {
       if (error instanceof GameError && error.status === 400 && !error.code) throw fail(error.message, 400, 'GAME_COVER_INVALID');
       throw error;
@@ -300,7 +311,7 @@ export function createCloudGameTools(options: CloudGameToolsOptions): CloudGameT
         return { ...await games.get(gameId), hasLogicModule: files.some(file => file.path === 'logic.js'), files, revision };
       }
       if (tool === 'read_file') return { ...await games.read(gameId, call.args.path as string, revision), revision };
-      if (tool === 'capture_cover') return { ...await captureCover(games, projectId, gameId, revision), revision };
+      if (tool === 'capture_cover') return { ...await captureCover(games, location, revision), revision };
 
       const run = async () => {
         const snapshot = await materialize(games, location, revision);
