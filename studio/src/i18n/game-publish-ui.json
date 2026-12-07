@@ -834,7 +834,10 @@
     "Complete the English title, description, how-to-play, category, covers, and distribution exclusions": "补全英文标题、简介、玩法说明、分类、封面图及分发排除设置",
     "Click Submit Game to send it for moderation": "点击 Submit Game 提交审核",
     "You submitted it to Playgama": "你已提交至 Playgama",
-    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "审核通常需 1–5 个工作日，过审后 Playgama 会自动代投到所选海外合作渠道"
+    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "审核通常需 1–5 个工作日，过审后 Playgama 会自动代投到所选海外合作渠道",
+    "Show China platforms ({count})": "显示中国区平台（{count}）",
+    "Hide China platforms": "收起中国区平台",
+    "China platforms": "中国区平台"
   },
   "ja": {
     "WeChat Mini Game": "WeChat ミニゲーム",
@@ -1671,7 +1674,10 @@
     "Complete the English title, description, how-to-play, category, covers, and distribution exclusions": "英語タイトル・説明・遊び方・カテゴリ・カバー・配信除外設定を入力",
     "Click Submit Game to send it for moderation": "Submit Game をクリックして審査に送信",
     "You submitted it to Playgama": "Playgama に提出しました",
-    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "審査は通常 1〜5 営業日かかり、承認後は選択した提携ポータルへ自動配信されます"
+    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "審査は通常 1〜5 営業日かかり、承認後は選択した提携ポータルへ自動配信されます",
+    "Show China platforms ({count})": "中国向けプラットフォームを表示（{count}）",
+    "Hide China platforms": "中国向けプラットフォームを非表示",
+    "China platforms": "中国向けプラットフォーム"
   },
   "ko": {
     "WeChat Mini Game": "WeChat 미니게임",
@@ -2508,7 +2514,10 @@
     "Complete the English title, description, how-to-play, category, covers, and distribution exclusions": "영문 제목, 설명, 플레이 방법, 카테고리, 커버 및 배포 제외 설정 입력",
     "Click Submit Game to send it for moderation": "Submit Game을 클릭해 검수에 제출",
     "You submitted it to Playgama": "Playgama에 제출했습니다",
-    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "검수는 보통 1~5영업일이 소요되며 승인 후 선택한 파트너 포털에 자동 배포됩니다"
+    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "검수는 보통 1~5영업일이 소요되며 승인 후 선택한 파트너 포털에 자동 배포됩니다",
+    "Show China platforms ({count})": "중국 플랫폼 보기({count})",
+    "Hide China platforms": "중국 플랫폼 숨기기",
+    "China platforms": "중국 플랫폼"
   },
   "de": {
     "WeChat Mini Game": "WeChat-Minispiel",
@@ -3345,7 +3354,10 @@
     "Complete the English title, description, how-to-play, category, covers, and distribution exclusions": "Englischen Titel, Beschreibung, Spielanleitung, Kategorie, Cover und Verteilungsausnahmen ausfüllen",
     "Click Submit Game to send it for moderation": "Klicke auf Submit Game, um das Spiel zur Prüfung einzureichen",
     "You submitted it to Playgama": "Bei Playgama eingereicht",
-    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "Die Prüfung dauert 1–5 Werktage; danach verteilt Playgama automatisch an ausgewählte Partnerportale"
+    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "Die Prüfung dauert 1–5 Werktage; danach verteilt Playgama automatisch an ausgewählte Partnerportale",
+    "Show China platforms ({count})": "Chinesische Plattformen anzeigen ({count})",
+    "Hide China platforms": "Chinesische Plattformen ausblenden",
+    "China platforms": "Chinesische Plattformen"
   },
   "fr": {
     "WeChat Mini Game": "Mini-jeu WeChat",
@@ -4182,7 +4194,10 @@
     "Complete the English title, description, how-to-play, category, covers, and distribution exclusions": "Complétez le titre anglais, la description, les commandes, la catégorie, les couvertures et les exclusions",
     "Click Submit Game to send it for moderation": "Cliquez sur Submit Game pour envoyer en modération",
     "You submitted it to Playgama": "Soumis sur Playgama",
-    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "La modération prend 1 à 5 jours ouvrés et Playgama distribue automatiquement vers les portails retenus"
+    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "La modération prend 1 à 5 jours ouvrés et Playgama distribue automatiquement vers les portails retenus",
+    "Show China platforms ({count})": "Afficher les plateformes chinoises ({count})",
+    "Hide China platforms": "Masquer les plateformes chinoises",
+    "China platforms": "Plateformes chinoises"
   },
   "ru": {
     "WeChat Mini Game": "Мини-игра WeChat",
@@ -5019,7 +5034,10 @@
     "Complete the English title, description, how-to-play, category, covers, and distribution exclusions": "Заполните название на английском, описание, правила, категорию, обложки и исключения площадок",
     "Click Submit Game to send it for moderation": "Нажмите Submit Game, чтобы отправить игру на модерацию",
     "You submitted it to Playgama": "Отправлено в Playgama",
-    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "Модерация занимает 1–5 рабочих дней, после чего Playgama автоматически опубликует игру на выбранных площадках"
+    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "Модерация занимает 1–5 рабочих дней, после чего Playgama автоматически опубликует игру на выбранных площадках",
+    "Show China platforms ({count})": "Показать китайские платформы ({count})",
+    "Hide China platforms": "Скрыть китайские платформы",
+    "China platforms": "Китайские платформы"
   },
   "es": {
     "WeChat Mini Game": "Minijuego de WeChat",
@@ -5856,7 +5874,10 @@
     "Complete the English title, description, how-to-play, category, covers, and distribution exclusions": "Completa título en inglés, descripción, cómo jugar, categoría, portadas y exclusiones",
     "Click Submit Game to send it for moderation": "Haz clic en Submit Game para enviarlo a moderación",
     "You submitted it to Playgama": "Lo enviaste a Playgama",
-    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "La moderación tarda entre 1 y 5 días hábiles y Playgama distribuye automáticamente a los portales seleccionados"
+    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "La moderación tarda entre 1 y 5 días hábiles y Playgama distribuye automáticamente a los portales seleccionados",
+    "Show China platforms ({count})": "Mostrar plataformas de China ({count})",
+    "Hide China platforms": "Ocultar plataformas de China",
+    "China platforms": "Plataformas de China"
   },
   "pt-BR": {
     "WeChat Mini Game": "Minijogo do WeChat",
@@ -6693,7 +6714,10 @@
     "Complete the English title, description, how-to-play, category, covers, and distribution exclusions": "Preencha título em inglês, descrição, como jogar, categoria, capas e exclusões",
     "Click Submit Game to send it for moderation": "Clique em Submit Game para enviar para moderação",
     "You submitted it to Playgama": "Você enviou para o Playgama",
-    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "A moderação leva de 1 a 5 dias úteis e o Playgama distribui automaticamente aos portais selecionados"
+    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "A moderação leva de 1 a 5 dias úteis e o Playgama distribui automaticamente aos portais selecionados",
+    "Show China platforms ({count})": "Mostrar plataformas da China ({count})",
+    "Hide China platforms": "Ocultar plataformas da China",
+    "China platforms": "Plataformas da China"
   },
   "it": {
     "WeChat Mini Game": "Minigioco WeChat",
@@ -7530,7 +7554,10 @@
     "Complete the English title, description, how-to-play, category, covers, and distribution exclusions": "Completa titolo in inglese, descrizione, istruzioni, categoria, copertine ed esclusioni",
     "Click Submit Game to send it for moderation": "Clicca Submit Game per inviare il gioco alla revisione",
     "You submitted it to Playgama": "Inviato a Playgama",
-    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "La revisione richiede 1–5 giorni lavorativi e Playgama distribuisce automaticamente sui portali selezionati"
+    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "La revisione richiede 1–5 giorni lavorativi e Playgama distribuisce automaticamente sui portali selezionati",
+    "Show China platforms ({count})": "Mostra piattaforme cinesi ({count})",
+    "Hide China platforms": "Nascondi piattaforme cinesi",
+    "China platforms": "Piattaforme cinesi"
   },
   "tr": {
     "WeChat Mini Game": "WeChat Mini Oyunu",
@@ -8367,6 +8394,9 @@
     "Complete the English title, description, how-to-play, category, covers, and distribution exclusions": "İngilizce başlık, açıklama, nasıl oynanır, kategori, kapaklar ve dağıtım istisnalarını tamamlayın",
     "Click Submit Game to send it for moderation": "İncelemeye göndermek için Submit Game'e tıklayın",
     "You submitted it to Playgama": "Playgama'ya gönderildi",
-    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "İnceleme 1–5 iş günü sürer ve Playgama seçili iş ortağı portallarına otomatik dağıtır"
+    "Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically": "İnceleme 1–5 iş günü sürer ve Playgama seçili iş ortağı portallarına otomatik dağıtır",
+    "Show China platforms ({count})": "Çin platformlarını göster ({count})",
+    "Hide China platforms": "Çin platformlarını gizle",
+    "China platforms": "Çin platformları"
   }
 }
