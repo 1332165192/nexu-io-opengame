@@ -17,7 +17,6 @@ import { useOptionalWorkspaceChrome } from './WorkspaceChromeContext';
 import { buildSuperAgentHandoff } from '../../../shared/capability-hub';
 import { rankSearchResults } from '../../../shared/fuzzy-search';
 import { StudioTemplateShelf } from './StudioTemplateShelf';
-import { WorkspaceBack } from './WorkspaceBack';
 import { SkillMedia } from './SkillMedia';
 import { ComingSoonGuide } from './ComingSoonGuide';
 import { GitHubMark } from '../../../packages/design-system/react/GitHubMark';
@@ -215,7 +214,6 @@ export function SkillsPage({ skillId, onSkillChange, routeCategory, onCategoryCh
     } : undefined}>
     <StudioToastViewport {...toast} />
     {!detailOnly && <div ref={main} className="om-skills-main">
-      {studio && onExplore && <WorkspaceBack fallback={onExplore} />}
       <main className="om-gallery-results">
         {studio ? <section className="om-specialty-intro" data-coming-soon={comingSoon || undefined}>
           <div><h1 className="om-title"><span className="om-studio-heading-icon" data-tone={studioIconTone(studio)}><RemixIcon name={studio.icon} size={24} /></span>{t(studio.title)}</h1><p className="om-muted">{t(studio.briefHint)}</p>

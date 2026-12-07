@@ -430,7 +430,10 @@
     "Logo animation (motion scene)": "Logo 动画",
     "Sale promo (motion scene)": "大促宣传",
     "Kinetic type (motion scene)": "动态文字",
-    "Vertical short (motion scene)": "竖屏短片"
+    "Vertical short (motion scene)": "竖屏短片",
+    "List (generations view)": "列表",
+    "Large (generations view)": "大图",
+    "Pinned (sidebar)": "已置顶"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -863,7 +866,10 @@
     "Casual (game genre)": "ハイパーカジュアル",
     "Strategy (game genre)": "ストラテジー・タワーディフェンス",
     "Horror (game genre)": "ホラー",
-    "Platformer (game genre)": "プラットフォーマー"
+    "Platformer (game genre)": "プラットフォーマー",
+    "List (generations view)": "リスト",
+    "Large (generations view)": "大サイズ",
+    "Pinned (sidebar)": "ピン留め"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1296,7 +1302,10 @@
     "Casual (game genre)": "하이퍼 캐주얼",
     "Strategy (game genre)": "전략·타워 디펜스",
     "Horror (game genre)": "호러",
-    "Platformer (game genre)": "플랫포머"
+    "Platformer (game genre)": "플랫포머",
+    "List (generations view)": "목록",
+    "Large (generations view)": "크게",
+    "Pinned (sidebar)": "고정됨"
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -1729,7 +1738,10 @@
     "Casual (game genre)": "Hypercasual",
     "Strategy (game genre)": "Strategie & Tower Defense",
     "Horror (game genre)": "Horror",
-    "Platformer (game genre)": "Plattformer"
+    "Platformer (game genre)": "Plattformer",
+    "List (generations view)": "Liste",
+    "Large (generations view)": "Groß",
+    "Pinned (sidebar)": "Angeheftet"
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -2162,7 +2174,10 @@
     "Casual (game genre)": "Hypercasual",
     "Strategy (game genre)": "Stratégie et tower defense",
     "Horror (game genre)": "Horreur",
-    "Platformer (game genre)": "Plateforme"
+    "Platformer (game genre)": "Plateforme",
+    "List (generations view)": "Liste",
+    "Large (generations view)": "Grand",
+    "Pinned (sidebar)": "Épinglés"
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -2595,7 +2610,10 @@
     "Casual (game genre)": "Гиперказуальные",
     "Strategy (game genre)": "Стратегии и Tower Defense",
     "Horror (game genre)": "Хоррор",
-    "Platformer (game genre)": "Платформер"
+    "Platformer (game genre)": "Платформер",
+    "List (generations view)": "Список",
+    "Large (generations view)": "Крупно",
+    "Pinned (sidebar)": "Закреплённые"
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -3028,7 +3046,10 @@
     "Casual (game genre)": "Hipercasual",
     "Strategy (game genre)": "Estrategia y defensa de torres",
     "Horror (game genre)": "Terror",
-    "Platformer (game genre)": "Plataformas"
+    "Platformer (game genre)": "Plataformas",
+    "List (generations view)": "Lista",
+    "Large (generations view)": "Grande",
+    "Pinned (sidebar)": "Fijados"
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -3461,7 +3482,10 @@
     "Casual (game genre)": "Hipercasual",
     "Strategy (game genre)": "Estratégia e tower defense",
     "Horror (game genre)": "Terror",
-    "Platformer (game genre)": "Plataforma"
+    "Platformer (game genre)": "Plataforma",
+    "List (generations view)": "Lista",
+    "Large (generations view)": "Grande",
+    "Pinned (sidebar)": "Fixados"
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -3894,7 +3918,10 @@
     "Casual (game genre)": "Hypercasual",
     "Strategy (game genre)": "Strategia e tower defense",
     "Horror (game genre)": "Horror",
-    "Platformer (game genre)": "Platform"
+    "Platformer (game genre)": "Platform",
+    "List (generations view)": "Elenco",
+    "Large (generations view)": "Grande",
+    "Pinned (sidebar)": "Fissati"
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -4327,6 +4354,9 @@
     "Casual (game genre)": "Hiper gündelik",
     "Strategy (game genre)": "Strateji ve kule savunması",
     "Horror (game genre)": "Korku",
-    "Platformer (game genre)": "Platform"
+    "Platformer (game genre)": "Platform",
+    "List (generations view)": "Liste",
+    "Large (generations view)": "Büyük",
+    "Pinned (sidebar)": "Sabitlenenler"
   }
 }
