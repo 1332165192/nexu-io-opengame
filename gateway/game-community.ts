@@ -5,15 +5,16 @@ import { lstat, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runtimeEnv } from '../shared/runtime-env.ts';
 import { accountDirectory } from './account-directory.ts';
-import { isSafeExternalUrl } from '../shared/external-playable-feed.ts';
-import { isValidCommunityItem } from '../shared/game-community-contract.ts';
+import { resolveRemoteFeedUrl } from '../shared/external-playable-loader.ts';
+import { isValidCommunityItem, sanitizeCommunityItem } from '../shared/game-community-contract.ts';
 import { communityPresetLikes, communityPresetReactions, type CommunityPresetItem } from '../shared/game-community-presets.ts';
+import { DEFAULT_COMMUNITY_FEED_URL } from '../shared/trend-board-feed.ts';
 
 const FEED_TTL = 5 * 60 * 1000;
 const FAILURE_TTL = 60 * 1000;
 const FEED_MAX_BYTES = 8 * 1024 * 1024;
+const MAX_CACHED_SOURCES = 8;
 const WRITE_MAX_BYTES = 4 * 1024;
 const STATE_LIMIT = 2000;
 export const communityReactionIds = new Set(['love', 'unicorn', 'mindblown', 'hands', 'fire', 'money']);
@@ -47,15 +48,24 @@ function isoDate(value: unknown): value is string {
   return Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === value.slice(0, 10) && Number.isFinite(Date.parse(value));
 }
 
-/** The shipped snapshot is a top-level array; preserve all authored fields. Items must pass the shared contract. */
+/** Each valid refresh replaces the list. An empty array is valid, but a nonempty array of unusable posts is a failed refresh. */
 export function parseCommunityFeed(payload: unknown): CommunityItem[] | null {
   if (!Array.isArray(payload)) return null;
   const seen = new Set<string>();
-  return payload.filter((item): item is CommunityItem => {
-    if (!isValidCommunityItem(item) || seen.has((item as CommunityItem).id)) return false;
-    seen.add((item as CommunityItem).id);
-    return true;
-  }).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  const items: CommunityItem[] = [];
+  for (const item of payload) {
+    if (!isValidCommunityItem(item) || seen.has(item.id)) continue;
+    seen.add(item.id);
+    items.push(sanitizeCommunityItem(item));
+  }
+  if (payload.length && !items.length) return null;
+  return items.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+}
+
+function cacheSource<T>(cache: Map<string, T>, url: string, value: T) {
+  cache.delete(url);
+  cache.set(url, value);
+  if (cache.size > MAX_CACHED_SOURCES) cache.delete(cache.keys().next().value!);
 }
 
 async function boundedBody(response: Response): Promise<Buffer> {
@@ -85,16 +95,17 @@ async function boundedBody(response: Response): Promise<Buffer> {
 export class CommunityFeedLoader {
   private snapshotPath: string;
   private bundled?: { expiresAt: number; feed: Feed };
-  private remote?: { url: string; expiresAt: number; feed: Feed };
-  private failure?: { url: string; expiresAt: number };
+  private remote = new Map<string, { expiresAt: number; feed: Feed }>();
+  private failures = new Map<string, number>();
   private inflight = new Map<string, Promise<Feed>>();
   constructor(snapshotPath = bundledFeedPath) { this.snapshotPath = snapshotPath; }
 
   async load(): Promise<Feed> {
-    const configured = runtimeEnv.get('communityFeedUrl')?.trim() || '';
-    const url = isSafeExternalUrl(configured) ? configured : '';
-    if (url && this.remote?.url === url && this.remote.expiresAt > Date.now()) return this.remote.feed;
-    const cooling = url && this.failure?.url === url && this.failure.expiresAt > Date.now();
+    const url = resolveRemoteFeedUrl('communityFeedUrl', DEFAULT_COMMUNITY_FEED_URL);
+    const now = Date.now();
+    const cached = this.remote.get(url);
+    const cooling = (this.failures.get(url) ?? 0) > now;
+    if (cached && (cached.expiresAt > now || cooling)) return cached.feed;
     const key = url && !cooling ? url : '__bundled__';
     const pending = this.inflight.get(key);
     if (pending) return pending;
@@ -109,10 +120,13 @@ export class CommunityFeedLoader {
           const items = parseCommunityFeed(JSON.parse((await boundedBody(response)).toString('utf8')));
           if (!items) throw new Error('Invalid community feed');
           const feed: Feed = { items, source: 'remote', generatedAt: new Date().toISOString() };
-          this.remote = { url, expiresAt: Date.now() + FEED_TTL, feed };
-          this.failure = undefined;
+          cacheSource(this.remote, url, { expiresAt: Date.now() + FEED_TTL, feed });
+          this.failures.delete(url);
           return feed;
-        } catch { this.failure = { url, expiresAt: Date.now() + FAILURE_TTL }; }
+        } catch {
+          cacheSource(this.failures, url, Date.now() + FAILURE_TTL);
+          if (cached) return cached.feed;
+        }
       }
       if (this.bundled && this.bundled.expiresAt > Date.now()) return this.bundled.feed;
       try {
@@ -132,11 +146,7 @@ export class CommunityFeedLoader {
 }
 const feedLoader = new CommunityFeedLoader();
 
-/**
- * The Community feed as the server serves it: the remote collection (`APP_COMMUNITY_FEED_URL`, cached five minutes)
- * or the shipped snapshot. The read-only `openmotion_game_community` MCP tool reads through this same loader, so an
- * Agent sees the posts the Community tab shows.
- */
+/** HTTP and MCP share the hosted feed, its last successful refresh and the bundled offline snapshot. */
 export function loadCommunityFeed(): Promise<Feed> {
   return feedLoader.load();
 }

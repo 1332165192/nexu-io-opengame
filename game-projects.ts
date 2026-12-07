@@ -5719,8 +5719,7 @@ function isRemixSourcePath(relative: string) {
 
 /**
  * The community feed for the read-only MCP tool. It reads through the server's own loader (`gateway/game-community.ts`):
- * the remote collection when `APP_COMMUNITY_FEED_URL` is set, else the shipped snapshot, with the same contract
- * check and cache, so the Agent and the Community tab see the same posts.
+ * the hosted feed, the last successful refresh for its URL, or the bundled offline snapshot.
  */
 async function loadCommunityFeedItems(): Promise<{ items: CommunityFeedItem[]; source: 'bundled' | 'remote' }> {
   try {

@@ -170,6 +170,8 @@ services:
     environment:
       NODE_ENV: ${NODE_ENV:-development}
       WORKER_ROLE: api
+      APP_COMMUNITY_FEED_URL: ${APP_COMMUNITY_FEED_URL:-}
+      APP_FEEDS_OFFLINE: ${APP_FEEDS_OFFLINE:-}
       PORT: ${PORT:-4173}
       PREVIEW_TOKEN_TTL_SEC: ${PREVIEW_TOKEN_TTL_SEC:-900}
       BIND_HOST: 0.0.0.0
