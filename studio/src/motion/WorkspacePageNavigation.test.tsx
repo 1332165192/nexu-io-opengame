@@ -2296,7 +2296,7 @@ it('shows a separate Skills shelf on filtered Explore and a full-bleed footer on
 it.each([
   ['2026-11-25T12:00:00+08:00', false],
   ['2026-11-25T20:00:00+08:00', true],
-] as const)('shows the banner on Explore beside the hero, reports the explore page and honors dismissal at %s', async (now, heroVisible) => {
+] as const)('keeps the banner off Explore home (the hero owns the offer), shows it on other pages and honors dismissal at %s', async (now, heroVisible) => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(Date.parse(now));
   localStorage.clear();
@@ -2310,27 +2310,30 @@ it.each([
     await mount();
     const banner = () => container.querySelector<HTMLElement>('aside[aria-label="Black Friday campaign banner"]');
     const hero = () => Boolean(container.querySelector('.om-explore-host:not([hidden]) [data-bf-hero]'));
-    expect(banner()).not.toBeNull();
+    // Explore home carries its own Black Friday hero and card, so the top banner stays off there.
+    expect(banner()).toBeNull();
     expect(hero()).toBe(heroVisible);
+
+    await click('Motion Studio');
+    expect(banner()).not.toBeNull();
     // Same placement as other pages: a direct stage child above the stage body, after the landscape top bar if any.
     expect(banner()!.parentElement?.classList.contains('om-app-stage')).toBe(true);
     expect(banner()!.nextElementSibling?.classList.contains('om-app-stage-body')).toBe(true);
     const before = banner()!.previousElementSibling;
     expect(before === null || before.classList.contains('om-home-topnav')).toBe(true);
     expect(trackMotion.mock.calls.filter(([event, properties]) => event === 'surface_view' && (properties as { hook_id?: string }).hook_id === 'bf_banner'))
-      .toEqual([['surface_view', expect.objectContaining({ page_name: 'explore', area: 'campaign_banner', element: 'banner' })]]);
-
-    await click('Motion Studio');
-    expect(banner()).not.toBeNull();
+      .toEqual([['surface_view', expect.objectContaining({ area: 'campaign_banner', element: 'banner' })]]);
 
     await click('Explore');
-    expect(banner()).not.toBeNull();
+    expect(banner()).toBeNull();
     expect(hero()).toBe(heroVisible);
 
+    await click('Motion Studio');
     await act(async () => banner()!.querySelector<HTMLButtonElement>('button[aria-label="Close campaign banner"]')!.click());
     expect(banner()).toBeNull();
-    expect(trackMotion).toHaveBeenCalledWith('ui_click', expect.objectContaining({ page_name: 'explore', area: 'campaign_banner', element: 'close_banner' }));
+    expect(trackMotion).toHaveBeenCalledWith('ui_click', expect.objectContaining({ area: 'campaign_banner', element: 'close_banner' }));
 
+    await click('Explore');
     await click('Motion Studio');
     expect(banner()).toBeNull();
   } finally {
