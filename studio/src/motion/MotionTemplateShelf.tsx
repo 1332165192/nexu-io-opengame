@@ -20,12 +20,13 @@ import { useWorkspaceChrome } from './WorkspaceChromeContext';
 const batchSize = 16;
 const topBrandsLimit = 100;
 
-export function MotionTemplateShelf({ root, active }: { root: RefObject<HTMLElement | null>; active: boolean }) {
+/** `maxItems` caps the shelf (home preview): no scroll loading, a "View all" button opens the library instead. */
+export function MotionTemplateShelf({ root, active, maxItems }: { root: RefObject<HTMLElement | null>; active: boolean; maxItems?: number }) {
   const { locale, t } = useI18n();
   const { openLibrary, workspace, switchingDisabled } = useWorkspaceChrome();
   const { catalog, firstPage, failed, retry } = useCoveredTemplates(locale, true, { showFirstPage: true });
   const [collection, setCollection] = useState<TemplateCollection | null>(null);
-  const [limit, setLimit] = useState(batchSize);
+  const [limit, setLimit] = useState(maxItems ?? batchSize);
   const [priority, setPriority] = useState<string | null>(null);
   const facet = collectionFacet(collection);
   const { purposes, industries } = useMemo(() => templateCollectionFacets(catalog ?? []), [catalog]);
@@ -40,7 +41,8 @@ export function MotionTemplateShelf({ root, active }: { root: RefObject<HTMLElem
   const count = catalog ? matches.length : firstPage?.total;
   const visible = matches.slice(0, limit);
   const playing = useTemplatePlayback(root, visible.map(item => item.id).join('|'), active, true, priority, true);
-  const hasMore = visible.length < matches.length;
+  const hasMore = !maxItems && visible.length < matches.length;
+  const capped = Boolean(maxItems) && visible.length < matches.length;
   // The next batch appears as the user scrolls toward the end of the shelf; no "More templates" click.
   const sentinel = useLoadMoreOnScroll(root, hasMore, () => {
     reportCreativeClick('creative_studio', 'studio_bar', 'load_more', { studio: 'motion' });
@@ -49,7 +51,7 @@ export function MotionTemplateShelf({ root, active }: { root: RefObject<HTMLElem
   const selectCollection = (next: TemplateCollection | null, group: 'uses' | 'industries' | 'editable' | 'brand') => {
     if (next === collection) return;
     setCollection(next);
-    setLimit(batchSize);
+    setLimit(maxItems ?? batchSize);
     setPriority(null);
     send('ui_click', { page_name: 'creative_studio', area: 'studio_bar', element: 'category_select', studio_id: 'motion',
       filter_group: group, ...optionId(collectionFacet(next)?.value ?? next ?? 'all') });
@@ -98,6 +100,10 @@ export function MotionTemplateShelf({ root, active }: { root: RefObject<HTMLElem
     {visible.length > 0 && <span className="sr-only" aria-live="polite">{t('{count} templates', { count: visible.length })}</span>}
     {catalog && !matches.length && <p className="om-muted">{t('No matching templates.')}</p>}
     {hasMore && <div ref={sentinel} className="om-shelf-sentinel" aria-hidden="true" />}
+    {capped && <Button variant="ghost" className="om-button h-auto om-home-more" onClick={event => {
+      reportCreativeClick('creative_studio', 'studio_bar', 'view_all_templates', { studio: 'motion' });
+      openLibrary(event.currentTarget, undefined, collection ?? undefined);
+    }}>{t('View all')}<RemixIcon name="arrow-right-line" size={16} /></Button>}
     {failed && <div className="om-discovery-empty" role="alert"><span>{t('Templates could not be loaded.')}</span>
       <Button variant="ghost" className="om-button h-auto" onClick={retry}>{t('Retry')}</Button></div>}
   </ExploreShelf>;
