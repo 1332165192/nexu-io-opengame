@@ -1680,9 +1680,11 @@ const presentArtifactTool: AgentDynamicToolDef = {
 
 const exposedPhase1Tools = phase1Tools.filter(tool => tool.name !== 'openmotion_assets');
 
-function previewJson(value: unknown, max = 3600): string {
+export function previewJson(value: unknown, max = 3600): string {
   try {
-    const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+    // JSON.stringify returns undefined for values it cannot represent (such as a missing tool output);
+    // those preview as empty instead of the literal text "undefined".
+    const text = typeof value === 'string' ? value : (JSON.stringify(value, null, 2) as string | undefined) ?? '';
     return text.length > max ? text.slice(0, max) + '\n…' : text;
   } catch {
     return String(value).slice(0, max);
@@ -6133,7 +6135,11 @@ export class SuperAgentConversations {
             ...(fileOp ? { fileOp } : {}),
             ...(files ? { files } : {}),
             summary,
-            inputPreview: prevEvent?.inputPreview ?? previewJson(toolArgs, 1800),
+            // Arguments can arrive only with the result: Pilot starts a tool from a draft, before the model's
+            // reply with the arguments settles. Otherwise keep the preview shown while the tool ran.
+            inputPreview: Object.keys(toolArgs).length > 0
+              ? previewJson(toolArgs, 1800)
+              : prevEvent?.inputPreview ?? previewJson(toolArgs, 1800),
             outputPreview: previewJson(ev.output, 2400),
             validationPassed: validated,
             ...(artifact ? { artifactId: artifact.id } : prevEvent?.artifactId ? { artifactId: prevEvent.artifactId } : {}),
