@@ -3,7 +3,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18n';
-import { buildRemixStateInput, isOriginalSelection, remixTemplateFor, resetGameSkinsForTest, type GameSkinSelection } from '../motion/game/gameSkins';
+import { buildRemixStateInput, isOriginalSelection, readRemixSpec, remixTemplateFor, resetGameSkinsForTest, type GameSkinSelection } from '../motion/game/gameSkins';
+import { TEMPLATE_SOUND_PACKS, soundPacksForTemplate } from '../../../shared/game-audio-packs';
 
 vi.mock('../motion/game/gameTracking', () => ({
   reportGameRemixClick: vi.fn(),
@@ -90,11 +91,10 @@ describe('GameAudioPicker across quick-remix templates', () => {
     container.remove();
   });
 
-  it('renders 6 sound packs on every template type (including PR #441) and stays quiet on original skin', () => {
-    for (const id of [
-      'tile-stack', 'arrow-out-3d', 'gold-miner', 'comet-guard',
-      '3d-mahjong', 'block-blast', 'bus-queue-sort', 'knit-yarn-unravel', 'parking-jam-hero', 'screw-puzzle',
-    ]) {
+  it('renders tailored sound packs across all 22 quick-remix templates without clutter', () => {
+    const templateIds = Object.keys(TEMPLATE_SOUND_PACKS);
+    expect(templateIds).toHaveLength(22);
+    for (const id of templateIds) {
       const template = remixTemplateFor(id)!;
       expect(template, id).not.toBeNull();
       act(() => root.render(
@@ -111,7 +111,9 @@ describe('GameAudioPicker across quick-remix templates', () => {
         </I18nProvider>,
       ));
       expect(q('remix-audio'), id).not.toBeNull();
-      expect(container.querySelectorAll('.om-remix-audio-card')).toHaveLength(6);
+      const expected = soundPacksForTemplate(id);
+      const rendered = [...container.querySelectorAll<HTMLElement>('.om-remix-audio-card')].map(el => el.dataset.sound);
+      expect(rendered, id).toEqual(expected.map(pack => pack.id));
       expect(container.querySelectorAll('[data-testid^="remix-sound-play-"]')).toHaveLength(0);
       expect(q('remix-audio-ai'), id).not.toBeNull();
       expect(q('remix-audio-rec')).toBeNull();
@@ -120,9 +122,15 @@ describe('GameAudioPicker across quick-remix templates', () => {
       expect(q('remix-bgm-input')).toBeNull();
       expect(q('remix-audio')?.querySelector('.om-remix-hint')).toBeNull();
     }
+    // Different games present distinct lineups aligned with their own themes & feel.
+    expect(soundPacksForTemplate('gold-miner').map(p => p.id)).toEqual(['original', 'deepsea', 'space', 'candy']);
+    expect(soundPacksForTemplate('neon-drift').map(p => p.id)).toEqual(['original', 'desert', 'crystal', 'toyblock']);
+    expect(soundPacksForTemplate('gate-legion').map(p => p.id)).toEqual(['original', 'mech', 'pirate', 'guofeng']);
+    expect(soundPacksForTemplate('screw-puzzle').map(p => p.id)).toEqual(['original', 'mech', 'toyblock', 'woodfish', 'cyber', 'gems']);
+    expect(soundPacksForTemplate('tile-stack').map(p => p.id)).toEqual(['original', 'guofeng', 'woodfish', 'musicbox', 'spooky', 'retro8bit']);
   });
 
-  it('keeps soundBgm undefined (auto-follow original structure) and hides BGM toggle / upload / hint on preset pick', async () => {
+  it('keeps soundBgm undefined (auto-follow original structure) when picking a tailored pack and preserves legacy soundId', async () => {
     const template = remixTemplateFor('gold-miner')!;
     let selection: GameSkinSelection = { skinId: 'original', params: {} };
     const render = () => act(() => root.render(
@@ -139,17 +147,38 @@ describe('GameAudioPicker across quick-remix templates', () => {
       </I18nProvider>,
     ));
     render();
-    await click(q('remix-sound-retro8bit'));
-    expect(selection.soundId).toBe('retro8bit');
+    await click(q('remix-sound-deepsea'));
+    expect(selection.soundId).toBe('deepsea');
     expect(selection.soundBgm).toBeUndefined();
     expect(q('remix-audio-bgm-toggle')).toBeNull();
     expect(q('remix-bgm-upload')).toBeNull();
     expect(q('remix-audio')?.querySelector('.om-remix-hint')).toBeNull();
     expect(buildRemixStateInput(template, selection)).toMatchObject({
       skinId: 'original',
-      soundId: 'retro8bit',
+      soundId: 'deepsea',
     });
     expect(buildRemixStateInput(template, selection).soundBgm).toBeUndefined();
+
+    // Legacy copy with a soundId outside the template's curated lineup remains visible & active.
+    selection = { skinId: 'original', params: {}, soundId: 'retro8bit' };
+    render();
+    expect(q('remix-sound-retro8bit')?.getAttribute('aria-checked')).toBe('true');
+
+    // Explicit `remix.sounds` on a game card overrides the default lineup while keeping `original` first.
+    const customSpec = readRemixSpec({
+      id: 'custom-card',
+      orientation: 'landscape',
+      remix: {
+        skins: [
+          { id: 'original', name: 'Original', thumb: 'a.webp' },
+          { id: 'alt', name: 'Alt', thumb: 'b.webp' },
+        ],
+        params: [],
+        sounds: ['pirate', 'invalid-id', 'wardrum'],
+      },
+    });
+    expect(customSpec?.sounds).toEqual(['pirate', 'wardrum']);
+    expect(soundPacksForTemplate('custom-card', customSpec?.sounds).map(p => p.id)).toEqual(['original', 'pirate', 'wardrum']);
   });
 
   it('hides the recommendation banner on themed skins, switches packs directly, and resets cleanly to original', async () => {

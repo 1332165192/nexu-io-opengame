@@ -209,6 +209,8 @@ function LightEdits({ gameId, template, selection, onChange, onPreview, game, ac
       )}
       <GameAudioPicker
         gameId={gameId}
+        templateId={template.id}
+        templateSounds={template.sounds}
         selection={selection}
         onChange={onChange}
         onOpenAccount={account?.onSignIn}

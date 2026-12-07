@@ -102,6 +102,7 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
       // Without its own description the hero is named the way the panel names it (heroNoun, e.g. "rocket").
       ...(!part.describe && heroNoun ? { describe: `The player's ${heroNoun}` } : {}),
     }));
+  const sounds = Array.isArray(spec.sounds) ? spec.sounds.filter(isBuiltInSoundPackId) : [];
   if (skins.length < 2 && params.length === 0 && !heroAsset && themeParts.length === 0) return null;
   return {
     id: card.id,
@@ -116,6 +117,7 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
       ...(heroSubjects.includes(spec.heroAi.subject as HeroAiSubject) ? { subject: spec.heroAi.subject } : {}),
     } } : {}),
     ...(themeParts.length ? { themeAi: { enabled: true, parts: themeParts } } : {}),
+    ...(sounds.length ? { sounds } : {}),
   };
 }
 

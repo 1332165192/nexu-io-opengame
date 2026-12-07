@@ -11,10 +11,11 @@ import { useI18n } from '../i18n/I18n';
 import type { AssetReference } from '../../../shared/asset-library';
 import type { SuperAgentActionCard } from '../../../shared/super-agent';
 import {
-  GAME_AUDIO_PACKS,
   ORIGINAL_SOUND_ID,
+  audioExamplesForTemplate,
   matchSoundPackForPrompt,
   normalizeSoundId,
+  soundPacksForTemplate,
   type BuiltInSoundPackId,
 } from '../../../shared/game-audio-packs';
 import {
@@ -31,23 +32,20 @@ import { RemixGateCard, remixAudioGate, type RemixGate } from './GameRemixGate';
 /** How long the AI audio popover stays open after generation starts; progress then moves inline. */
 export const AUDIO_POPOVER_AUTO_CLOSE_MS = 3000;
 
-const AUDIO_EXAMPLES = [
-  'Cyberpunk neon synthwave',
-  'Kyoto tea house guzheng',
-  'Retro arcade 8-bit adventure',
-  'Cozy cafe music box',
-];
-
 type AudioAiFailure = 'failed' | 'timeout' | 'no_model' | 'concurrency' | 'too_large';
 
 export function GameAudioPicker({
   gameId,
+  templateId,
+  templateSounds,
   selection,
   onChange,
   onOpenAccount,
   onOpenSettings,
 }: {
   gameId: string;
+  templateId?: string;
+  templateSounds?: readonly string[];
   selection: GameSkinSelection;
   onChange: (next: GameSkinSelection) => void;
   onOpenAccount?: () => void;
@@ -193,6 +191,8 @@ export function GameAudioPicker({
 
   const activeSoundId = normalizeSoundId(selection.soundId);
   const hasCustomBgm = Boolean(selection.bgm);
+  const packs = soundPacksForTemplate(templateId, templateSounds, activeSoundId);
+  const audioExamples = audioExamplesForTemplate(templateId);
 
   const pickSound = (nextId: BuiltInSoundPackId) => {
     if (nextId === activeSoundId) return;
@@ -234,7 +234,7 @@ export function GameAudioPicker({
       </header>
 
       <div className="om-remix-audio-grid" role="radiogroup" aria-label={t('Sound & BGM')}>
-        {GAME_AUDIO_PACKS.map(pack => {
+        {packs.map(pack => {
           const active = activeSoundId === pack.id;
           return (
             <Button
@@ -355,7 +355,7 @@ export function GameAudioPicker({
                   onChange={event => setPrompt(event.target.value)}
                 />
                 <div className="om-remix-chips">
-                  {AUDIO_EXAMPLES.map(example => (
+                  {audioExamples.map(example => (
                     <Button
                       key={example}
                       variant="plain"

@@ -170,6 +170,11 @@ export type GameRemixSpec = {
    * Each part is one picture of the bundle the game swaps live by name (`og-asset` with `name: asset`); see ThemeAiPart.
    */
   themeAi?: { enabled: boolean; parts: ThemeAiPartSpec[] };
+  /**
+   * Optional curated built-in sound pack IDs for this template (`original` is always kept first).
+   * When omitted, Studio uses the template's curated preset map or the default 6-pack fallback.
+   */
+  sounds?: string[];
 };
 
 /**

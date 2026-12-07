@@ -375,39 +375,68 @@ function playPackSfxCue(ctx,recipe,durSec,seed,volScale){
 
   if(isFanfare){
     var chord=[notes[0],notes[2%notes.length],notes[4%notes.length],notes[Math.min(notes.length-1,5)]];
-    var fWave=style==="retro8bit"?"square":style==="cyber"?"sawtooth":style==="guofeng"?"triangle":"sine";
-    var fVol=style==="retro8bit"||style==="cyber"?0.11:0.16;
+    var fWave=style==="retro8bit"||style==="metallic"?"square":style==="cyber"?"sawtooth":style==="guofeng"||style==="drum"||style==="spooky"?"triangle":"sine";
+    var fVol=style==="retro8bit"||style==="cyber"||style==="metallic"?0.11:0.16;
     for(var c=0;c<chord.length;c++){
-      emitTone(chord[c],t+c*0.085,0.28,fVol,fWave,style==="woodfish"?chord[c]*0.78:0,recipe.bgmFilterHz||2800,1.2,"lowpass");
+      var fEnd=style==="woodfish"||style==="drum"?chord[c]*0.72:style==="bubble"?chord[c]*1.28:0;
+      emitTone(chord[c],t+c*0.085,0.28,fVol,fWave,fEnd,recipe.bgmFilterHz||2800,1.2,"lowpass");
     }
     return;
   }
 
   if(style==="woodfish"){
-    // Hollow resonant temple woodblock "tok!" (pitch drop + narrow bandpass knock harmonic).
-    var wHz=280+((idx%5)*38);
-    emitTone(wHz*1.42,t,0.11,0.28,"sine",wHz*0.64,980,3.2,"lowpass");
-    emitTone(wHz*2.35,t,0.045,0.12,"triangle",wHz*1.45,1400,4.5,"bandpass");
-    if(isMedium)emitTone(wHz*1.65,t+0.09,0.14,0.2,"sine",wHz*0.78,1050,2.8,"lowpass");
+    // Hollow resonant temple woodblock / wooden toy block tap (pitch drop + narrow bandpass knock harmonic).
+    var wHz=Math.max(220,Math.min(720,baseHz*0.95));
+    emitTone(wHz*1.42,t,0.11,0.28,"sine",wHz*0.64,recipe.filterFreq||980,3.2,"lowpass");
+    emitTone(wHz*2.35,t,0.045,0.12,"triangle",wHz*1.45,(recipe.filterFreq||980)*1.45,4.5,"bandpass");
+    if(isMedium)emitTone(wHz*1.65,t+0.09,0.14,0.2,"sine",wHz*0.78,(recipe.filterFreq||980)*1.08,2.8,"lowpass");
+  }else if(style==="bubble"){
+    // Upward watery bubble pop / bouncy candy plink.
+    var rise=recipe.pitchDrop&&recipe.pitchDrop>1?recipe.pitchDrop:1.55;
+    emitTone(baseHz*0.76,t,0.095,0.2,"sine",baseHz*0.76*rise,recipe.filterFreq||1600,3.4,"lowpass");
+    emitTone(baseHz*1.18,t+0.02,0.065,0.08,"triangle",baseHz*1.18*1.25,2800,1.6,"lowpass");
+    if(isMedium)emitTone(notes[(idx+2)%notes.length]*0.82,t+0.075,0.12,0.17,"sine",notes[(idx+2)%notes.length]*0.82*rise,2200,2.8,"lowpass");
+  }else if(style==="crystal"){
+    // Sparkling frost / gem / festive bell chime with shimmering fifth + octave overtones.
+    emitTone(baseHz,t,0.3,0.15,"sine",0,0,0,"allpass");
+    emitTone(baseHz*1.5,t+0.004,0.19,0.065,"sine",0,0,0,"allpass");
+    emitTone(baseHz*2.756,t,0.09,0.04,"triangle",0,0,0,"allpass");
+    if(isMedium)emitTone(notes[(idx+1)%notes.length],t+0.065,0.32,0.13,"sine",0,0,0,"allpass");
+  }else if(style==="metallic"){
+    // Crisp tactile mechanical switch / workshop wrench click.
+    emitTone(baseHz*1.9,t,0.036,0.14,"square",baseHz*0.92,2900,5.2,"bandpass");
+    emitTone(baseHz*0.85,t+0.006,0.065,0.13,"triangle",baseHz*0.48,1400,2.4,"lowpass");
+    if(isMedium)emitTone(baseHz*2.4,t+0.045,0.05,0.11,"square",baseHz*1.3,3400,4.6,"bandpass");
+  }else if(style==="drum"){
+    // Punchy low tribal bongo / war taiko / gritty rally thump.
+    var dHz=Math.max(95,Math.min(360,baseHz));
+    emitTone(dHz*1.85,t,0.13,0.3,"sine",dHz*0.44,recipe.filterFreq||920,2.0,"lowpass");
+    emitTone(dHz*2.6,t,0.04,0.11,recipe.wave==="sawtooth"?"sawtooth":"triangle",dHz*1.1,1200,2.8,"bandpass");
+    if(isMedium)emitTone(dHz*2.1,t+0.085,0.14,0.22,"sine",dHz*0.52,recipe.filterFreq||920,1.8,"lowpass");
+  }else if(style==="spooky"){
+    // Eerie haunted organ wavering downward gliss + detuned minor ghost overtone.
+    emitTone(baseHz*1.08,t,0.22,0.16,"triangle",baseHz*0.82,1500,3.2,"bandpass");
+    emitTone(baseHz*1.498,t+0.015,0.2,0.08,"sine",baseHz*1.26,1800,2.4,"lowpass");
+    if(isMedium)emitTone(baseHz*0.94,t+0.095,0.26,0.13,"triangle",baseHz*0.7,1300,3.5,"bandpass");
   }else if(style==="retro8bit"){
-    // Crisp NES chiptune square jump / coin blip.
+    // Crisp NES chiptune square jump / coin blip (or jaunty accordion chirp).
     emitTone(baseHz,t,0.06,0.12,"square",baseHz*1.5,3200,0.7,"lowpass");
     if(isMedium)emitTone(baseHz*1.5,t+0.055,0.11,0.11,"square",baseHz*2,3400,0.7,"lowpass");
   }else if(style==="cyber"){
     // Punchy synthwave laser/resonant filter sweep + sub thump.
-    emitTone(baseHz*1.6,t,0.12,0.13,"sawtooth",baseHz*0.52,1850,4.2,"lowpass");
+    emitTone(baseHz*1.6,t,0.12,0.13,"sawtooth",baseHz*0.52,recipe.filterFreq||1850,4.2,"lowpass");
     emitTone(baseHz*0.5,t,0.09,0.12,"sine",baseHz*0.28,0,0,"lowpass");
-    if(isMedium)emitTone(baseHz*2,t+0.06,0.15,0.09,"sawtooth",baseHz*1.25,2400,3.5,"lowpass");
+    if(isMedium)emitTone(baseHz*2,t+0.06,0.15,0.09,"sawtooth",baseHz*1.25,(recipe.filterFreq||1850)*1.3,3.5,"lowpass");
   }else if(style==="musicbox"){
     // Sparkling high-octave celesta/music-box bell + shimmer harmonic.
     emitTone(baseHz,t,0.26,0.16,"sine",0,0,0,"allpass");
     emitTone(baseHz*2,t,0.12,0.065,"sine",0,0,0,"allpass");
     if(isMedium)emitTone(notes[(idx+2)%notes.length],t+0.075,0.28,0.14,"sine",0,0,0,"allpass");
   }else{
-    // Guofeng plucked guzheng / jade chime pentatonic note + warm fifth shimmer.
-    emitTone(baseHz,t,0.24,0.19,"triangle",baseHz*0.992,2400,1.1,"lowpass");
+    // Guofeng / forest plucked string note + warm fifth shimmer.
+    emitTone(baseHz,t,0.24,0.19,"triangle",baseHz*0.992,recipe.filterFreq||2400,1.1,"lowpass");
     emitTone(baseHz*1.5,t+0.008,0.13,0.07,"sine",0,2800,0.8,"lowpass");
-    if(isMedium)emitTone(notes[(idx+1)%notes.length],t+0.07,0.26,0.15,"triangle",0,2400,1.0,"lowpass");
+    if(isMedium)emitTone(notes[(idx+1)%notes.length],t+0.07,0.26,0.15,"triangle",0,recipe.filterFreq||2400,1.0,"lowpass");
   }
 }
 
@@ -554,7 +583,7 @@ if(BaseCtxProto&&typeof BaseCtxProto.createOscillator==="function"){
                 var startT=typeof when==="number"&&Number.isFinite(when)?when:(osc.context.currentTime||0);
                 var startHz=baseHz||(valDesc&&valDesc.get?valDesc.get.call(fp):440);
                 if(origExp&&startHz>40){
-                  origExp(Math.max(40,startHz*cur.pitchDrop),startT+0.075);
+                  origExp(Math.min(4800,Math.max(40,startHz*cur.pitchDrop)),startT+0.075);
                 }
               }
             }catch(_){}
@@ -693,8 +722,13 @@ function playSynthStep(recipe){
       ownNodes.add(osc);ownNodes.add(g);
       osc.type=recipe.bgmWave||"sine";
       osc.frequency.setValueAtTime(hz,t);
-      if(recipe.sfxStyle==="woodfish"){
-        osc.frequency.exponentialRampToValueAtTime(Math.max(40,hz*0.76),t+Math.min(0.11,dec));
+      if(recipe.detune)osc.detune.value=recipe.detune*0.5;
+      if(recipe.sfxStyle==="woodfish"||recipe.sfxStyle==="drum"){
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40,hz*(recipe.sfxStyle==="drum"?0.62:0.76)),t+Math.min(0.11,dec));
+      }else if(recipe.sfxStyle==="bubble"){
+        osc.frequency.exponentialRampToValueAtTime(Math.min(4200,hz*1.24),t+Math.min(0.12,dec));
+      }else if(recipe.sfxStyle==="spooky"){
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40,hz*0.93),t+dec);
       }
       g.gain.setValueAtTime(0.0001,t);
       g.gain.linearRampToValueAtTime(vol,t+0.016);
