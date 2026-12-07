@@ -41,7 +41,7 @@
     "Portrait · {genre}": "竖屏 · {genre}",
     "Market pulse": "市场风向",
     "Playable & Remix": "热门可玩",
-    "Sort playable games": "切换可玩榜单",
+    "Jump to a leaderboard": "跳到榜单",
     "Try example": "试玩示例",
     "Blue ocean": "蓝海机会",
     "Balanced (game-opportunity)": "潜力方向",
@@ -131,7 +131,8 @@
     "Multi-platform": "多平台热门",
     "Ad-supported": "广告变现",
     "In-app purchases": "内购",
-    "Platforms & gameplay": "上榜平台与玩法"
+    "Platforms & gameplay": "上榜平台与玩法",
+    "Boards (game-leaderboards)": "榜单"
   },
   "ja": {
     "Leaderboards": "ランキング",
@@ -175,7 +176,7 @@
     "Portrait · {genre}": "縦画面 · {genre}",
     "Market pulse": "市場トレンド",
     "Playable & Remix": "今すぐプレイ＆リミックス",
-    "Sort playable games": "プレイ可能ゲームの並び替え",
+    "Jump to a leaderboard": "ランキングへ移動",
     "Try example": "サンプル試遊",
     "Blue ocean": "ブルーオーシャン",
     "Balanced (game-opportunity)": "有力ジャンル",
@@ -265,7 +266,8 @@
     "Multi-platform": "複数プラットフォーム",
     "Ad-supported": "広告型",
     "In-app purchases": "アプリ内課金",
-    "Platforms & gameplay": "掲載プラットフォームと遊び方"
+    "Platforms & gameplay": "掲載プラットフォームと遊び方",
+    "Boards (game-leaderboards)": "ランキング"
   },
   "ko": {
     "Leaderboards": "랭킹",
@@ -309,7 +311,7 @@
     "Portrait · {genre}": "세로형 · {genre}",
     "Market pulse": "시장 트렌드",
     "Playable & Remix": "바로 플레이 & 리믹스",
-    "Sort playable games": "플레이 가능 게임 정렬",
+    "Jump to a leaderboard": "순위표로 이동",
     "Try example": "예시 플레이",
     "Blue ocean": "블루오션",
     "Balanced (game-opportunity)": "유망 장르",
@@ -399,7 +401,8 @@
     "Multi-platform": "멀티 플랫폼",
     "Ad-supported": "광고 수익형",
     "In-app purchases": "인앱 결제",
-    "Platforms & gameplay": "플랫폼 및 게임플레이"
+    "Platforms & gameplay": "플랫폼 및 게임플레이",
+    "Boards (game-leaderboards)": "순위표"
   },
   "de": {
     "Leaderboards": "Charts",
@@ -443,7 +446,7 @@
     "Portrait · {genre}": "Hochformat · {genre}",
     "Market pulse": "Marktpuls",
     "Playable & Remix": "Spielbar & Remix",
-    "Sort playable games": "Spielbare Spiele sortieren",
+    "Jump to a leaderboard": "Zur Rangliste springen",
     "Try example": "Beispiel testen",
     "Blue ocean": "Nischenchance",
     "Balanced (game-opportunity)": "Vielversprechend",
@@ -533,7 +536,8 @@
     "Multi-platform": "Plattformübergreifend",
     "Ad-supported": "Werbefinanziert",
     "In-app purchases": "In-App-Käufe",
-    "Platforms & gameplay": "Plattformen & Gameplay"
+    "Platforms & gameplay": "Plattformen & Gameplay",
+    "Boards (game-leaderboards)": "Ranglisten"
   },
   "fr": {
     "Leaderboards": "Classements",
@@ -577,7 +581,7 @@
     "Portrait · {genre}": "Vertical · {genre}",
     "Market pulse": "Tendances du marché",
     "Playable & Remix": "Jouables & Remix",
-    "Sort playable games": "Trier les jeux jouables",
+    "Jump to a leaderboard": "Aller au classement",
     "Try example": "Essayer un exemple",
     "Blue ocean": "Océan bleu",
     "Balanced (game-opportunity)": "Prometteur",
@@ -667,7 +671,8 @@
     "Multi-platform": "Multi-plateforme",
     "Ad-supported": "Avec publicité",
     "In-app purchases": "Achats intégrés",
-    "Platforms & gameplay": "Plateformes et gameplay"
+    "Platforms & gameplay": "Plateformes et gameplay",
+    "Boards (game-leaderboards)": "Classements"
   },
   "ru": {
     "Leaderboards": "Рейтинги",
@@ -711,7 +716,7 @@
     "Portrait · {genre}": "Вертикальная · {genre}",
     "Market pulse": "Пульс рынка",
     "Playable & Remix": "Играть и ремикс",
-    "Sort playable games": "Сортировать доступные игры",
+    "Jump to a leaderboard": "Перейти к рейтингу",
     "Try example": "Попробовать пример",
     "Blue ocean": "Голубой океан",
     "Balanced (game-opportunity)": "Перспективно",
@@ -801,7 +806,8 @@
     "Multi-platform": "Мультиплатформа",
     "Ad-supported": "С рекламой",
     "In-app purchases": "Встроенные покупки",
-    "Platforms & gameplay": "Платформы и геймплей"
+    "Platforms & gameplay": "Платформы и геймплей",
+    "Boards (game-leaderboards)": "Рейтинги"
   },
   "es": {
     "Leaderboards": "Rankings",
@@ -845,7 +851,7 @@
     "Portrait · {genre}": "Vertical · {genre}",
     "Market pulse": "Pulso del mercado",
     "Playable & Remix": "Jugables y Remix",
-    "Sort playable games": "Ordenar juegos jugables",
+    "Jump to a leaderboard": "Ir a la clasificación",
     "Try example": "Probar ejemplo",
     "Blue ocean": "Océano azul",
     "Balanced (game-opportunity)": "Prometedor",
@@ -935,7 +941,8 @@
     "Multi-platform": "Multiplataforma",
     "Ad-supported": "Con anuncios",
     "In-app purchases": "Compras integradas",
-    "Platforms & gameplay": "Plataformas y jugabilidad"
+    "Platforms & gameplay": "Plataformas y jugabilidad",
+    "Boards (game-leaderboards)": "Clasificaciones"
   },
   "pt-BR": {
     "Leaderboards": "Rankings",
@@ -979,7 +986,7 @@
     "Portrait · {genre}": "Vertical · {genre}",
     "Market pulse": "Pulso do mercado",
     "Playable & Remix": "Jogáveis e Remix",
-    "Sort playable games": "Ordenar jogos jogáveis",
+    "Jump to a leaderboard": "Ir para o ranking",
     "Try example": "Testar exemplo",
     "Blue ocean": "Oceano azul",
     "Balanced (game-opportunity)": "Promissor",
@@ -1069,7 +1076,8 @@
     "Multi-platform": "Multiplataforma",
     "Ad-supported": "Com anúncios",
     "In-app purchases": "Compras no app",
-    "Platforms & gameplay": "Plataformas e jogabilidade"
+    "Platforms & gameplay": "Plataformas e jogabilidade",
+    "Boards (game-leaderboards)": "Rankings"
   },
   "it": {
     "Leaderboards": "Classifiche",
@@ -1113,7 +1121,7 @@
     "Portrait · {genre}": "Verticale · {genre}",
     "Market pulse": "Polso del mercato",
     "Playable & Remix": "Giocabili e Remix",
-    "Sort playable games": "Ordina giochi giocabili",
+    "Jump to a leaderboard": "Vai alla classifica",
     "Try example": "Prova esempio",
     "Blue ocean": "Oceano blu",
     "Balanced (game-opportunity)": "Promettente",
@@ -1203,7 +1211,8 @@
     "Multi-platform": "Multipiattaforma",
     "Ad-supported": "Con annunci",
     "In-app purchases": "Acquisti in-app",
-    "Platforms & gameplay": "Piattaforme e gameplay"
+    "Platforms & gameplay": "Piattaforme e gameplay",
+    "Boards (game-leaderboards)": "Classifiche"
   },
   "tr": {
     "Leaderboards": "Listeler",
@@ -1247,7 +1256,7 @@
     "Portrait · {genre}": "Dikey · {genre}",
     "Market pulse": "Pazar nabzı",
     "Playable & Remix": "Oynanabilir ve Remix",
-    "Sort playable games": "Oynanabilir oyunları sırala",
+    "Jump to a leaderboard": "Sıralamaya git",
     "Try example": "Örneği dene",
     "Blue ocean": "Mavi okyanus",
     "Balanced (game-opportunity)": "Umut verici",
@@ -1337,6 +1346,7 @@
     "Multi-platform": "Çoklu platform",
     "Ad-supported": "Reklam destekli",
     "In-app purchases": "Uygulama içi satın alma",
-    "Platforms & gameplay": "Platformlar ve oynanış"
+    "Platforms & gameplay": "Platformlar ve oynanış",
+    "Boards (game-leaderboards)": "Sıralamalar"
   }
 }
