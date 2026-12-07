@@ -31,7 +31,7 @@ import { videoFeatureParameters, videoFeaturePrompt, videoFeatures } from '../..
 import { FieldTextarea } from '../components/ui/FormField';
 import { Select } from '../components/ui/Select';
 import { attachableReferenceLimit, creationModels } from './creationModels';
-import { isOpenDesignProvider, isUnifiedCloudGateway, modelFamilyLabel, providerDisplayName } from './imageMenuModels';
+import { isOpenDesignProvider, isUnifiedCloudGateway, modelFamilyLabel, needsUnifiedCloudMediaUpgrade, providerDisplayName } from './imageMenuModels';
 import { registeredProvider } from '../../../shared/provider-registry';
 import { createOfferVisit } from './offerTracking';
 import { ProviderSetupNotice, GenerationSignInNotice, GenerationUpgradeNotice } from './ProviderSetupNotice';
@@ -121,8 +121,10 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
   const { available, selected, choices, compatible, preferred, accountPrompt } = resolvedModels;
   const unifiedCloudOnly = isUnifiedCloudGateway(gateway?.status.providers);
   const cloudFeatureUnavailable = featureMode && unifiedCloudOnly && !available.length;
+  const cloudUpgradeNeeded = !studio?.guestPreview && !hostedGuest && needsUnifiedCloudMediaUpgrade(gateway?.status.providers);
+  const cloudModelsUnavailable = cloudFeatureUnavailable || cloudUpgradeNeeded;
   const preferredProvider = preferred && gateway?.status.providers.find(provider => provider.id === preferred.provider);
-  const unconfiguredPreferred = Boolean(studio && gateway && preferred && !selected && preferredProvider && !preferredProvider.available && !cloudFeatureUnavailable);
+  const unconfiguredPreferred = Boolean(studio && gateway && preferred && !selected && preferredProvider && !preferredProvider.available && !cloudModelsUnavailable);
   const providerLabel = preferredProvider?.label ?? (preferred && registeredProvider(preferred.provider)?.label) ?? preferred?.provider ?? '';
   const accountProvider = gateway?.status.providers.find(provider => provider.id === 'account');
   const activeAccountModel = selected ?? preferred;
@@ -252,9 +254,8 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
   const featureWithoutModels = Boolean(studio && gateway && featureMode && !compatible.length);
   const cloudProvider = unifiedCloudOnly ? gateway?.status.providers[0] : undefined;
   const cloudEmptyCatalog = cloudFeatureUnavailable && cloudProvider?.available === false;
-  const cloudUpgradeNeeded = cloudEmptyCatalog && cloudProvider.mediaEntitlement === 'not-included';
   const unknownReferences = selected?.provider === 'opendesign' && selected.modality === 'image' && selected.supportsImageReference === undefined;
-  const cloudModelMissing = !!gateway && !!modelId?.startsWith('opendesign:') && !selected && !unconfiguredPreferred && !cloudFeatureUnavailable;
+  const cloudModelMissing = !!gateway && !!modelId?.startsWith('opendesign:') && !selected && !unconfiguredPreferred && !cloudModelsUnavailable;
   const openDesignMissing = featureWithoutModels && !unifiedCloudOnly;
   const setupProvider = unconfiguredPreferred ? preferred!.provider : openDesignMissing ? 'opendesign' : undefined;
   const syncModels = async () => {
@@ -276,7 +277,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
   const invalidReferences = draft.references.length < minimumReferences || draft.references.length > maximumReferences;
   const missingBlendReferences = feature === 'image-blend' && minimumReferences >= 2 && draft.references.length < minimumReferences;
   const shotPreferences = draft.shotPreferences ?? (studio?.destination.studio.id === 'shorts' ? { aspect: '9:16' } : undefined);
-  const parameterModel = selected ?? (studio?.guestPreview || !gateway?.mode ? preferred : undefined);
+  const parameterModel = selected ?? (studio?.guestPreview || (!gateway?.mode && !cloudUpgradeNeeded) ? preferred : undefined);
   const parameterModelKey = parameterModel
     ? (isOpenDesignProvider(parameterModel.provider) ? `opendesign:${parameterModel.modelId}` : parameterModel.id)
     : '';
@@ -426,7 +427,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
     modality={draft.modality}
     onManageSubscription={() => (openSubscriptionSettings ?? openAccountSettings ?? openModelSettings)()}
   />;
-  const cloudFeatureNotice = cloudUpgradeNeeded ? subscriptionNotice : <ProviderSetupNotice message={t(cloudEmptyCatalog
+  const cloudFeatureNotice = <ProviderSetupNotice message={t(cloudEmptyCatalog
     ? 'No media models available yet. Check your OpenDesign plan or sync models in Settings.'
     : 'No compatible OpenDesign models are currently available for this feature. Check Model gateway or sync models.')}>
     <Button variant="ghost" onClick={openModelSettings}>{t('Model gateway')}</Button>
@@ -454,15 +455,15 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
           </Button>
         </ProviderSetupNotice>
         : <p className="om-muted" role="status">{t('{provider} needs setup before generating.', { provider: providerLabel })}</p>)}
-      {studio && gateway && !available.length && compatible.length > 0 && !unconfiguredPreferred && !accountNotIncluded && !cloudFeatureUnavailable && (imageWorkspace
+      {studio && gateway && !available.length && compatible.length > 0 && !unconfiguredPreferred && !accountNotIncluded && !cloudModelsUnavailable && (imageWorkspace
         ? manageProvidersNotice
         : <Button variant="ghost" className="om-button h-auto" onClick={openModelSettings}>{t('Configure a provider or sign in to use media models.')}</Button>)}
       {accountNotIncluded && subscriptionNotice}
-      {gateway && modelId && !selected && !unconfiguredPreferred && !featureWithoutModels && !accountNotIncluded && !cloudFeatureUnavailable && <p className="om-muted" role="status">{scene && <strong>{gateway.models.find(model => model.id === modelId)?.label ?? modelId} · </strong>}{t('This task’s model is unavailable. Choose a model to continue.')}</p>}
+      {gateway && modelId && !selected && !unconfiguredPreferred && !featureWithoutModels && !accountNotIncluded && !cloudModelsUnavailable && <p className="om-muted" role="status">{scene && <strong>{gateway.models.find(model => model.id === modelId)?.label ?? modelId} · </strong>}{t('This task’s model is unavailable. Choose a model to continue.')}</p>}
   </>;
   const modelPicker = studio?.guestPreview
     ? <GenerationModelPickers models={compatible} preferred={preferred} modelHeading={studioModelHeading} disabled={!compatible.length} onChoose={chooseModel} />
-    : gateway && !failed && !cloudFeatureUnavailable && (studio ? compatible.length > 0 : choices.length > 0) ? (studio
+    : gateway && !failed && !cloudModelsUnavailable && (studio ? compatible.length > 0 : choices.length > 0) ? (studio
     ? <CreationModelPicker models={compatible} providers={gateway.status.providers} selected={preferred} appearance={formAppearance}
       accountPrompt={accountPrompt} providerNotice={providerNotice} providerHeading={providerHeading} modelHeading={studioModelHeading} disabled={busy} onChoose={chooseModel} popupClassName={formPopupClass} onManageProviders={openModelSettings} onConfigureProvider={configureProvider} />
     : <GenerationModelPickers models={choices} preferred={preferred} modelHeading={modelHeading} disabled={busy} onChoose={chooseModel} />) : <>
@@ -470,9 +471,10 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
     {failed
       ? <Button variant="ghost" className="om-button h-auto" onClick={retry}><RemixIcon name="refresh-line" size={16} />{t('Retry loading models')}</Button>
       : !gateway ? <Skeleton className="om-asset-model-skeleton" />
-        : cloudFeatureUnavailable ? cloudFeatureNotice
-          : openDesignMissing ? openDesignSetup
-            : accountNotIncluded ? null : manageProvidersNotice}
+        : cloudUpgradeNeeded ? subscriptionNotice
+          : cloudFeatureUnavailable ? cloudFeatureNotice
+            : openDesignMissing ? openDesignSetup
+              : accountNotIncluded ? null : manageProvidersNotice}
   </>;
   const modelNotice = unknownReferences || cloudModelMissing ? <p className="om-muted" role="status">{unknownReferences && t('Image editing capability is unknown. Sync models to check reference support.')} <Button variant="ghost" className="om-button h-auto" disabled={syncing} onClick={() => void syncModels()}>{t(syncing ? 'Working…' : 'Sync models')}</Button></p> : selected && draft.references.length > 0 && <p className="om-muted">{t(maximumReferences ? draft.modality === 'video' ? 'This video model uses one image as its first frame.' : 'This model edits up to {count} image references.' : 'This model cannot use asset references. Choose an image model that supports editing, or remove the references.', { count: maximumReferences })}</p>;
   const generationSettings = parameterModel && <GenerationParameters key={parameterKey} model={parameterModel} draft={parameters}
