@@ -723,19 +723,6 @@
   pointer-events: none;
 }
 
-.om-gf-action-btn[data-variant="remix"] {
-  width: 42px;
-  height: 42px;
-  min-height: 42px;
-  background: var(--motion-brand);
-  color: var(--motion-on-brand);
-  box-shadow: var(--motion-shadow-sm);
-}
-
-.om-gf-action-btn[data-variant="remix"]:hover {
-  background: color-mix(in srgb, var(--motion-brand) 82%, var(--motion-panel));
-}
-
 .om-gf-action-btn[data-variant="reskin"][data-active="true"] {
   background: var(--motion-accent-soft);
   color: var(--motion-accent);
@@ -1665,12 +1652,6 @@
     width: 36px;
     height: 36px;
     min-height: 36px;
-  }
-
-  .om-gf-action-btn[data-variant="remix"] {
-    width: 40px;
-    height: 40px;
-    min-height: 40px;
   }
 
   .om-gf-rail-label {
