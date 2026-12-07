@@ -9,7 +9,7 @@
 import { getCachedCloudDisklessMode, isKnownCloudGuest } from '../../utils/cloudRuntime';
 import { getPrivateSwrIdentity } from '../swrCache';
 import type { GameCard } from '../../../../shared/game-contract';
-import { isValidCommunityItem } from '../../../../shared/game-community-contract';
+import { isValidCommunityItem, sanitizeCommunityItem } from '../../../../shared/game-community-contract';
 import { communityGeneratedLikes, communityPresetLikes, communityPresetReactions } from '../../../../shared/game-community-presets';
 import feedData from '../../../../shared/game-community-feed.json';
 
@@ -41,7 +41,7 @@ export function communityItems(): CommunityFeedItem[] {
 
 /** Switch every helper to the server's list. Items that miss the shared contract are left out; an empty list is valid. */
 export function replaceCommunityItems(items: CommunityFeedItem[]): void {
-  allItems = items.filter(isValidCommunityItem);
+  allItems = items.filter(isValidCommunityItem).map(item => sanitizeCommunityItem(item));
 }
 
 /** Displayable items matching the filters, newest first; equal dates keep catalogue order. */

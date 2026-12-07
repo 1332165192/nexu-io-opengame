@@ -201,7 +201,7 @@ export async function loadExternalPlayableCover(id: string): Promise<{ data: Buf
   return fetchExternalCoverByUrl(entry.id, entry.provider, entry.coverUrl);
 }
 
-type FeedUrlSetting = 'externalFeedUrl' | 'marketTrendsUrl' | 'trendBoardUrl';
+type FeedUrlSetting = 'externalFeedUrl' | 'marketTrendsUrl' | 'trendBoardUrl' | 'communityFeedUrl';
 
 export function resolveRemoteFeedUrl(setting: FeedUrlSetting, defaultUrl: string): string {
   if (runtimeEnv.bool('feedsOffline')) return '';

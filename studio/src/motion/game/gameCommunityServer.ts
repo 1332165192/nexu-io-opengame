@@ -35,6 +35,8 @@ import {
 export const COMMUNITY_FEED_ENDPOINT = '/motion-api/games/community-feed';
 export const COMMUNITY_FOLLOWS_ENDPOINT = '/motion-api/games/community-follows';
 const MIGRATED_KEY = 'openmotion.game.community.migrated';
+const CLIENT_FEED_TTL_MS = 5 * 60 * 1000;
+const CLIENT_BUNDLED_RETRY_TTL_MS = 60 * 1000;
 
 type Totals = Record<string, { likes: number; reactions: Partial<Record<CommunityReactionId, number>> }>;
 
@@ -63,8 +65,11 @@ type Change =
 type State = { status: 'idle' | 'loading' | 'ready' | 'unavailable'; totals: Totals; version: number };
 
 let state: State = { status: 'idle', totals: {}, version: 0 };
+let freshUntil = 0;
 let inflight: Promise<void> | null = null;
 let loadGeneration = 0;
+// A same-reader refresh waits for pending writes. An account switch cancels them.
+let viewerGeneration = 0;
 let loadScope: string | null | undefined;
 let authenticated: boolean | undefined;
 let listeningForAccountChanges = false;
@@ -165,41 +170,69 @@ function adjustTotals(itemId: string, change: (entry: Totals[string]) => void) {
   publish({ totals: { ...state.totals, [itemId]: entry } });
 }
 
+class HttpStatusError extends Error {
+  status: number;
+  constructor(status: number) {
+    super(`HTTP ${status}`);
+    this.status = status;
+  }
+}
+
 async function put(url: string, body: unknown): Promise<any> {
   const response = await fetch(url, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) throw new HttpStatusError(response.status);
   return response.json();
 }
 
 /** Send one change; called only through the queue, so answers arrive in the order changes were made. */
 async function send(change: Change): Promise<void> {
-  const generation = loadGeneration;
+  const generation = viewerGeneration;
+  const hosted = getCachedCloudDisklessMode();
+  const sameViewer = () => generation === viewerGeneration && (!hosted || loadScope === communityViewerScope());
   try {
-    if (getCachedCloudDisklessMode() && loadScope !== communityViewerScope()) return;
+    if (!sameViewer()) return;
     if (change.kind === 'like') {
       const result = await put(`${COMMUNITY_FEED_ENDPOINT}/${encodeURIComponent(change.itemId)}/like`, { liked: change.on });
-      if (generation === loadGeneration && typeof result?.recordedLikes === 'number') adjustTotals(change.itemId, entry => { entry.likes = result.recordedLikes; });
+      if (sameViewer() && typeof result?.recordedLikes === 'number') adjustTotals(change.itemId, entry => { entry.likes = result.recordedLikes; });
     } else if (change.kind === 'reaction') {
       const result = await put(`${COMMUNITY_FEED_ENDPOINT}/${encodeURIComponent(change.itemId)}/reactions`, { reaction: change.reaction, on: change.on });
-      if (generation === loadGeneration && result?.recordedReactions && typeof result.recordedReactions === 'object') {
+      if (sameViewer() && result?.recordedReactions && typeof result.recordedReactions === 'object') {
         adjustTotals(change.itemId, entry => { entry.reactions = parseReactions(result.recordedReactions); });
       }
     } else {
       // The whole list as this browser has it now, which already includes every earlier change.
       await put(COMMUNITY_FOLLOWS_ENDPOINT, { communities: [...readFollowedCommunities()], topics: [...readFollowedTopics()] });
     }
-  } catch {
-    if (getCachedCloudDisklessMode() && generation === loadGeneration) void loadCommunityServer({ force: true });
+  } catch (error) {
+    if (!sameViewer()) return;
+    if (error instanceof HttpStatusError && error.status >= 400 && error.status < 500) {
+      if (change.kind === 'like') {
+        applyLocally({ ...change, on: !change.on });
+        adjustTotals(change.itemId, entry => { entry.likes = Math.max(0, entry.likes + (change.on ? -1 : 1)); });
+      } else if (change.kind === 'reaction') {
+        applyLocally({ ...change, on: !change.on });
+        adjustTotals(change.itemId, entry => {
+          const next = Math.max(0, (entry.reactions[change.reaction] ?? 0) + (change.on ? -1 : 1));
+          if (next > 0) entry.reactions[change.reaction] = next;
+          else delete entry.reactions[change.reaction];
+        });
+      }
+    }
+    if (hosted || (error instanceof HttpStatusError && error.status === 404)) {
+      // Refresh the hosted viewer's marks and remove retired posts once queued writes finish.
+      freshUntil = 0;
+      void loadCommunityServer();
+    }
   }
 }
 
 function enqueue(change: Change): Promise<void> {
-  const generation = loadGeneration;
-  const next = queue.then(() => generation === loadGeneration ? send(change) : undefined);
+  const generation = viewerGeneration;
+  const next = queue.then(() => generation === viewerGeneration ? send(change) : undefined);
   queue = next.catch(() => {});
   return next;
 }
@@ -273,7 +306,8 @@ export function loadCommunityServer({ force = false }: { force?: boolean } = {})
     listeningForAccountChanges = true;
   }
   const scope = hosted ? communityViewerScope() : undefined;
-  if (!force && scope === loadScope && (state.status === 'ready' || inflight)) return inflight ?? Promise.resolve();
+  if (!force && scope === loadScope && (inflight || (state.status === 'ready' && Date.now() < freshUntil))) return inflight ?? Promise.resolve();
+  if (scope !== loadScope) viewerGeneration++;
   loadScope = scope;
   const generation = ++loadGeneration;
   if (hosted) {
@@ -294,9 +328,10 @@ export function loadCommunityServer({ force = false }: { force?: boolean } = {})
       if (!data || !Array.isArray(data.items)) throw new Error('Invalid community feed');
       if (generation !== loadGeneration) return;
       if (hosted && scope !== communityViewerScope()) return loadCommunityServer({ force: true });
-      const viewer = data.viewer ?? {};
+      // Ignore viewer fields on a public response or after the shell has confirmed sign-out.
+      authenticated = data.authenticated === true && scope !== 'guest';
+      const viewer = hosted && !authenticated ? {} : data.viewer ?? {};
       const knownIds = new Set(data.items.map(item => item.id));
-      authenticated = data.authenticated;
       const legacy = hosted || typeof data.authenticated === 'boolean' || readMigrated() ? [] : legacyChanges(viewer, knownIds);
       if (!hosted) writeMigrated();
       replaceCommunityItems(data.items);
@@ -305,6 +340,7 @@ export function loadCommunityServer({ force = false }: { force?: boolean } = {})
       const replay = [...legacy, ...deferred];
       deferred = [];
       replay.forEach(applyLocally);
+      freshUntil = Date.now() + (data.source === 'bundled' ? CLIENT_BUNDLED_RETRY_TTL_MS : CLIENT_FEED_TTL_MS);
       state = { ...state, totals: parseTotals(data.recorded) };
       publish({ status: 'ready' });
       for (const change of replay) void record(change);
@@ -312,6 +348,7 @@ export function loadCommunityServer({ force = false }: { force?: boolean } = {})
       try { globalThis.dispatchEvent?.(new StorageEvent('storage', { key: COMMUNITY_FOLLOW_KEY })); } catch { /* No window outside the browser. */ }
     } catch {
       if (generation !== loadGeneration) return;
+      freshUntil = 0;
       deferred = [];
       publish({ status: 'unavailable' });
     }
@@ -322,7 +359,10 @@ export function loadCommunityServer({ force = false }: { force?: boolean } = {})
 
 /** Invalidate the previous hosted reader immediately, including when the next request fails. */
 export function reloadCommunityForAccountChange(): Promise<void> {
-  if (getCachedCloudDisklessMode()) adoptServerMarks({});
+  if (getCachedCloudDisklessMode()) {
+    viewerGeneration++;
+    adoptServerMarks({});
+  }
   return loadCommunityServer({ force: true });
 }
 
@@ -334,10 +374,12 @@ export function communityServerSettled(): Promise<unknown> {
 /** Tests: forget what was loaded. */
 export function resetCommunityServerForTests(): void {
   state = { status: 'idle', totals: {}, version: state.version + 1 };
+  freshUntil = 0;
   inflight = null;
   loadScope = undefined;
   authenticated = undefined;
   deferred = [];
   queue = Promise.resolve();
   loadGeneration++;
+  viewerGeneration++;
 }

@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { EDITOR_I18N_NAMESPACES, LAZY_PAGE_I18N_MANIFEST } from '../router/lazyPages';
 import { gameGenreLabels } from '../../../shared/game-contract';
 import { HOME_COMMUNITY_I18N_NAMESPACES } from '../motion/homeRoutes';
+import navigationCopy from './studio-navigation-ui.json';
 import {
   I18nProvider,
   LOCALE_STORAGE_KEY,
@@ -178,6 +179,16 @@ describe('per-locale lazy i18n loading', () => {
         ? designMod.default[sampleDesignKey]
         : designMod.default[sampleDesignKey].other,
     );
+  });
+
+  it('loads the featured model descriptions and Design shelf labels with Explore in every language', async () => {
+    const keys = ['Generate with a model', 'Native 1080p video with references', 'Up to 1080p video, 4–30s',
+      'High-fidelity images, up to 16 references', 'Fast, budget-friendly 720p video',
+      'Latest Seedream, low-cost 1K/2K images', 'High-detail 1K/2K images and edits, up to 5 references', 'Design scenarios'] as const;
+    for (const locale of NON_ENGLISH_LOCALES) {
+      await ensureLocaleNamespaces(locale, LAZY_PAGE_I18N_MANIFEST['motion/ExploreStudios.tsx']);
+      for (const key of keys) expect(translate(locale, key)).toBe(navigationCopy[locale][key]);
+    }
   });
 
   it('renders localized game genre badges on a cold Explore visit', async () => {

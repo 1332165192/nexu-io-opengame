@@ -8,6 +8,7 @@ import { CLOUD_P1_FEATURES, setCloudFeatureOverridesForTest } from '../utils/clo
 import { providerSettingsPreview } from '../../../shared/workspace-url';
 import { MotionApp } from './MotionApp';
 import { useWorkspaceChrome } from './WorkspaceFrame';
+import { trackMotion } from './tracking';
 import { preloadAllWorkspacePages } from '../router/lazyPages';
 import { AssetsPage } from './AssetsPage';
 import { CaptionsPanel } from './CaptionsPanel';
@@ -153,6 +154,41 @@ async function mountApp(path: string, key = 0) {
 const calledUrls = () => fetcher.mock.calls.map(([input]) => new URL(String(input), location.origin).pathname);
 
 describe('Cloud Phase 1 feature gates', () => {
+  it('shows executable hosted model cards and sends the campaign claim to attributed Pricing', async () => {
+    vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-08T00:10:00+08:00'));
+    const model = (id: string) => ({ id: `opendesign:${id}`, modelId: id, label: id, provider: 'opendesign', modality: 'image', mode: 'text-to-image', source: 'live' });
+    const available = model('seedream-5.5');
+    const preview = model('nano-banana-2');
+    const fallback = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input: string, init?: RequestInit) => {
+      const path = new URL(input, location.origin).pathname;
+      if (path.endsWith('/models/catalog')) return Response.json({ mode: 'opendesign', models: [available, preview] });
+      if (path.endsWith('/models/status')) return Response.json({ providers: [{ id: 'opendesign', available: true }],
+        capabilities: [{ modality: 'image', available: true, modelIds: [available.id] }] });
+      return fallback(input, init);
+    });
+    try {
+      await mountApp('/explore');
+      await act(() => vi.dynamicImportSettled());
+      expect([...container.querySelectorAll<HTMLElement>('.om-home-model-tile')].map(tile => tile.dataset.model)).toEqual([available.modelId]);
+      const claim = container.querySelector<HTMLAnchorElement>('.om-home-grid-campaign-cta')!;
+      const url = new URL(claim.href);
+      expect(url.origin + url.pathname).toBe('https://open-design.ai/pricing/');
+      expect(url.searchParams.get('od_origin')).toBe('opengame');
+      expect(url.searchParams.get('od_entry_id')).toMatch(/^opengame-[0-9a-f-]{36}$/);
+      expect(url.searchParams.get('od_entry_source')).toBe('explore_bf_grid');
+      expect(url.searchParams.get('od_placement_id')).toBe('gui__studio__explore__all');
+      claim.addEventListener('click', event => event.preventDefault(), { once: true });
+      await act(async () => claim.click());
+      expect(trackMotion).toHaveBeenCalledWith('ui_click', expect.objectContaining({ hook_id: 'explore_bf_grid',
+        entry_id: url.searchParams.get('od_entry_id')!.slice('opengame-'.length), destination: 'landing_pricing' }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps hosted OpenGame creation available alongside external media MCP setup', async () => {
     vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
     setCloudFeatureOverridesForTest({ gameStudio: true, localAgents: true });
@@ -229,6 +265,7 @@ describe('Cloud Phase 1 feature gates', () => {
 
     // Explore body hides deferred sections while retaining Image creation
     expect(container.querySelector('.om-home-agent')).not.toBeNull();
+    expect(container.querySelector('.om-home-templates [aria-label="Design templates"]')).toBeNull();
     expect(container.querySelector('[data-studio="design"]')).toBeNull();
     expect(container.querySelector('[data-studio="game"]')).toBeNull();
     expect(container.querySelector('[data-scene="ai-influencer"]')).toBeNull();

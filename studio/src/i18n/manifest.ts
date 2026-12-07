@@ -352,6 +352,8 @@ export const CORE_SHELL_PROMOTED_KEYS: readonly string[] = [
   'Revoking…',
   'Run the Black Friday campaign workflow',
   'Saved {size}',
+  'Scroll left',
+  'Scroll right',
   'Search all projects',
   'Search conversations',
   'Search conversations…',

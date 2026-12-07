@@ -22,6 +22,8 @@ services:
       # Linux. Set OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT= (empty) or 0 to fail closed.
       OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT: ${OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT-1}
       DO_NOT_TRACK: ${DO_NOT_TRACK:-}
+      APP_COMMUNITY_FEED_URL: ${APP_COMMUNITY_FEED_URL:-}
+      APP_FEEDS_OFFLINE: ${APP_FEEDS_OFFLINE:-}
     ports:
       # Loopback only. This is what keeps other machines out: the Studio has no
       # sign-in, so do not publish the port on another interface.

@@ -236,6 +236,7 @@ export const providerIcons = Object.freeze({
   "flux": { "file": "providers/models/flux.svg", "monochrome": true },
   "suno": { "file": "providers/models/suno.svg", "monochrome": true },
   "elevenlabs": { "file": "providers/models/elevenlabs.svg", "monochrome": true },
+  "sandai": { "file": "providers/models/sandai.svg" },
   "atlascloud": {
     "file": "providers/atlascloud.svg"
   },
@@ -306,4 +307,5 @@ const mediaFamilies = [
   [/^(?:fal-ai\/)?wan(?:[-/.0-9]|$)/, 'alibaba'],
   [/^suno(?:[-/]|$)/, 'suno'],
   [/^elevenlabs(?:[-/]|$)/, 'elevenlabs'],
+  [/^(?:sand-?ai\/)?magi(?:[-/.0-9]|$)/, 'sandai'],
 ];

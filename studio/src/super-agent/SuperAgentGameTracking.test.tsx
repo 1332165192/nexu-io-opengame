@@ -135,9 +135,10 @@ it('reports Super Agent game market open, filter, search, and remix events match
     }),
   ]);
 
-  const [leaderboardTab, templatesTab] = container!.querySelectorAll<HTMLButtonElement>('.om-sa-game-showcase-tabs [role="tab"]');
-  expect(leaderboardTab?.textContent).toBe('Leaderboards');
-  expect(templatesTab?.textContent).toBe('Templates');
+  const showcaseTabs = [...container!.querySelectorAll<HTMLButtonElement>('.om-sa-game-showcase-tabs [role="tab"]')];
+  expect(showcaseTabs.map(tab => tab.textContent)).toEqual(['Leaderboards', 'Templates', 'News', 'Free assets']);
+  const leaderboardTab = showcaseTabs.find(tab => tab.textContent === 'Leaderboards');
+  const templatesTab = showcaseTabs.find(tab => tab.textContent === 'Templates');
   expect(templatesTab?.getAttribute('aria-selected')).toBe('true');
 
   // Visiting Leaderboards must not reset the template query or emit another search result.
