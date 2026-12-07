@@ -25,6 +25,7 @@ import { cinemaTemplates } from '../motion/cinemaTemplates';
 import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
 import { GameCommunityFeed } from '../motion/game/GameCommunityFeed';
 import { GameAssets3D } from '../motion/game/GameAssets3D';
+import { ChipRail } from '../motion/game/ChipRail';
 import { clearCommunityTabRequest, consumeCommunityTabRequest, hasUnseenCommunityItems } from '../motion/game/gameCommunityFeedData';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
@@ -2365,15 +2366,15 @@ export function ModeResourceShowcase({
           <div ref={showcaseBarSentinelRef} className="om-sa-showcase-bar-sentinel" aria-hidden="true" />
         )}
         <div className="om-sa-showcase-bar" data-stuck={mode.id === 'game' && showcaseBarStuck ? 'true' : undefined}>
-          <div
-            ref={tabsRef}
-            className={mode.id === 'game' ? 'om-sa-showcase-tabs om-game-category-tabs' : 'om-sa-showcase-tabs'}
-            data-overflow-start={tabsOverflow.start || undefined}
-            data-overflow-end={tabsOverflow.end || undefined}
-            role="tablist"
-            aria-label={t('Template filters')}
-          >
-            {filters.map(({ id, label, count = workspaceCounts[id] }) => (
+          {(() => {
+            const tabProps = {
+              className: mode.id === 'game' ? 'om-sa-showcase-tabs om-game-category-tabs' : 'om-sa-showcase-tabs',
+              'data-overflow-start': tabsOverflow.start || undefined,
+              'data-overflow-end': tabsOverflow.end || undefined,
+              role: 'tablist',
+              'aria-label': t('Template filters'),
+            };
+            const tabButtons = filters.map(({ id, label, count = workspaceCounts[id] }) => (
               <Button
                 key={id}
                 variant="plain"
@@ -2431,8 +2432,11 @@ export function ModeResourceShowcase({
                 {id === 'community' && communityUnseen && activeFilter !== 'community' && <span className="om-game-community-tab-dot" aria-hidden="true" />}
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>
-            ))}
-          </div>
+            ));
+            return mode.id === 'game'
+              ? <ChipRail trackRef={tabsRef} {...tabProps}>{tabButtons}</ChipRail>
+              : <div ref={tabsRef} {...tabProps}>{tabButtons}</div>;
+          })()}
           {(mode.id === 'design' || mode.id === 'research' || mode.id === 'visualization') ? (
             <div className="om-sa-design-bar-controls">
               <span className="om-field om-sa-game-search om-sa-design-search">

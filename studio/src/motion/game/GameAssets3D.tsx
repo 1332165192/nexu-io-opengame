@@ -6,6 +6,7 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { motionApi } from '../useWorkspace';
 import { send, slugField } from '../reporting';
 import './gameAssets3D.css';
+import { ChipRail } from './ChipRail';
 
 /** Built-in 3D props from the model catalog (`opengame-kits:<category>/<name>`), with their category. */
 export interface GameAsset { id: string; title: string; thumbnailUrl: string; category: string }
@@ -74,14 +75,14 @@ export function GameAssets3D({ onUse, load = loadGameAssets }: { onUse: (prompt:
   return (
     <section className="om-game-assets" aria-label={t('Free assets')}>
       <div className="om-game-assets-bar">
-        <div className="om-game-assets-chips" role="group" aria-label={t('Free asset categories')}>
+        <ChipRail className="om-game-assets-chips" role="group" aria-label={t('Free asset categories')}>
           {['all', ...categories].map(id => (
             <Button key={id} variant="plain" type="button" className="om-game-assets-chip" aria-pressed={category === id} onClick={() => {
               send('ui_click', { ...track, element: 'category_select', resource_id: 'opengame-kits', ...slugField('filter_value', id) });
               setCategory(id);
             }}>{id === 'all' ? t('All') : label(id)}</Button>
           ))}
-        </div>
+        </ChipRail>
         {assets && <span className="om-muted" role="status">{t('{count} 3D props', { count: matches.length })}</span>}
       </div>
       {assets && !assets.length ? <p className="om-muted">{t('No free assets yet.')}</p> : (

@@ -49,6 +49,7 @@ import { GameCommunityReactions } from './GameCommunityReactions';
 import { communityServerLikes, loadCommunityServer, saveLike, useCommunityServer } from './gameCommunityServer';
 import { useCommunityText } from './gameCommunityText';
 import './gameCommunityFeed.css';
+import { ChipRail } from './ChipRail';
 
 const typeCopy: Record<CommunityFeedType, { label: string; icon: string }> = {
   earnings: { label: 'Who earned what', icon: 'money-cny-circle-line' },
@@ -260,7 +261,7 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
       <div className="om-game-community-layout">
         <div className="om-game-community-main">
           <div className="om-game-community-toolbar">
-            <div className="om-game-community-chips" role="group" aria-label={t('Content type')}>
+            <ChipRail className="om-game-community-chips" role="group" aria-label={t('Content type')}>
               <Button variant="plain" type="button" className="om-game-community-chip" aria-pressed={type === 'all'}
                 onClick={() => { if (type !== 'all') pickType('all'); }}>
                 <span>{t('For you')}</span>
@@ -271,7 +272,7 @@ export function GameCommunityFeed({ onCreate, items: itemsProp, games, getGameTi
                   <span>{t(typeCopy[entry].label)}</span>
                 </Button>
               ))}
-            </div>
+            </ChipRail>
             <Select
               label={t('Region')}
               value={region}
