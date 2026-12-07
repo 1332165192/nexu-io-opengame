@@ -362,7 +362,7 @@ function ActiveStepCard({ session, platform, step, stepIndex, accountState, onNo
           <span className="om-gp-field-label">{t(field.label)}</span>
           <input
             className="om-gp-input"
-            inputMode="url"
+            inputMode={field.inputMode ?? 'url'}
             value={session.inputs[field.label] ?? ''}
             placeholder={field.placeholder ? t(field.placeholder) : undefined}
             onChange={event => gamePublishActions.setInput(session.artifactId, field.label, event.target.value)}

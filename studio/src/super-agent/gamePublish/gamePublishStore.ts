@@ -14,7 +14,14 @@ import { webPublishErrorKind } from '../../components/webPublishClient';
 import { flushPendingRemixSaves, hasPendingRemixSaves } from '../../motion/game/gameSkins';
 import { describeLinkError, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishDevToolId } from './devTools';
-import { sessionPublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
+import {
+  openpaasAdUnitsProblem,
+  sessionPublishPlatform,
+  storeLinkProblem,
+  type GamePublishPlatform,
+  type GamePublishPlatformId,
+  type GamePublishStep,
+} from './platforms';
 import { playableNetwork, type PlayableNetworkId } from './playableNetworks';
 import { publishAccountAttribution } from '../../motion/pageTracking';
 import { newTrackingId, send } from '../../motion/reporting';
@@ -25,6 +32,7 @@ import { deleteSuperAgentChat, getSuperAgentChat, SILENT_PUBLISH_CHAT_PREFIX, st
 import { wechatClient, wechatSizeIssue, type WechatConfirmStepKey, type WechatPublishStatus } from './wechatClient';
 import { readLocale, translate } from '../../i18n/I18n';
 import wechatPortGuide from '../../../../skills/openmotion-game/references/wechat-minigame-port.md?raw';
+import openpaasPortGuide from '../../../../skills/openmotion-game/references/openpaas-runtime3-port.md?raw';
 import { registerGamePublishLifecycle } from './gamePublishLifecycle';
 
 export type GamePublishView = 'list' | 'step' | 'result';
@@ -186,6 +194,7 @@ function patchWechat(artifactId: string, patch: Partial<GamePublishWechatState>)
 const autoFixCleanups = new Map<string, () => void>();
 const AUTO_FIX_POLL_MS = 2000;
 const AUTO_FIX_MAX_POLLS = 90;
+const OPENPAAS_AUTO_FIX_MAX_POLLS = 150;
 
 function cancelAutoFix(artifactId: string) {
   const stop = autoFixCleanups.get(artifactId);
@@ -345,6 +354,26 @@ export function wechatPortRetryGuidance(project: WechatPublishStatus['project'] 
     guidance.push('Previous files exist in wechat-minigame/ but the smoke test did not pass yet. Inspect the existing files, fix any errors, run node wechat-minigame/mock-wx-test.js until it passes, and write port-report.json.');
   }
   return guidance;
+}
+
+/** Hidden instructions for silent background SUD OpenPaaS Runtime 3 porting. */
+export function openpaasAutoAdaptInstructions(
+  session: Pick<GamePublishSession, 'gameTitle' | 'gameId' | 'orientation'>,
+  failureItems: readonly string[],
+): string {
+  const orientation = session.orientation ?? 'portrait';
+  return [
+    openpaasPortGuide.trim(),
+    '',
+    `Automatically adapt game “${session.gameTitle}” (game ID: ${session.gameId}, orientation: ${orientation}) so it passes SUD OpenPaaS Runtime 3 packaging checks:`,
+    ...failureItems.map((item, idx) => `${idx + 1}. ${item}`),
+    'Write all ported files strictly under openpaas-minigame/ so the browser game (index.html, web preview, and ready/published status) remains untouched.',
+    'Write openpaas-minigame/main.js (CommonJS only, calling require("./openpaas-ads-bridge.js") as the first statement before creating any canvas so the Runtime 3 WebGL presenter and viewport normalizer are installed) and openpaas-minigame/mock-sud-test.js, run node openpaas-minigame/mock-sud-test.js until it exits 0, then write openpaas-minigame/port-report.json with {"smokeTest":"passed",...}.',
+    'Read logical viewport and safeArea from OpenDesignGameSDK.device.getViewport() (mirrored on legacy aliases such as GameBridge), scale raw sud touch coordinates by __OM_OPENPAAS_PRESENTER__.getTouchScale(), cap 2D render DPR at 2, and paint solid opaque backgrounds (never rely solely on createLinearGradient, which can render white on iOS Runtime 3).',
+    'Only if you had to edit files outside openpaas-minigame/, restore the web game status to ready after verifying the web game still works.',
+    NON_DESTRUCTIVE_ASSET_RULE,
+    'Do not ask the user questions; Studio will rebuild and bundle fresh openpaas-ads-bridge.js and publish/ads-config.json automatically once you finish.',
+  ].join('\n');
 }
 
 /** Hidden instructions for silent background WeChat Mini Game porting (never touches the user's conversation). */
@@ -637,10 +666,9 @@ export const gamePublishActions = {
         status: { tone: 'running', key: 'Adapting for {name}…', vars: { name: targetName } },
       });
       try {
-        const started = await startBackgroundSuperAgentTask({
-          title: `${SILENT_PUBLISH_CHAT_PREFIX}adapt:${session.gameId}`,
-          prompt: say('Fix packaging issues for “{title}” ({name})', { title: session.gameTitle, name: targetName }),
-          hiddenInstructions: [
+        const hiddenInstructions = target === 'openpaas'
+          ? openpaasAutoAdaptInstructions(session, failureItems)
+          : [
             `Automatically adapt game “${session.gameTitle}” (game ID ${session.gameId}) so it passes packaging checks for ${targetName}:`,
             ...(target === 'crazygames'
               ? ['Read the CrazyGames guide first via opendesign://workflow/game/crazygames (opendesign_catalog(kind="workflows", action="get", id="game/crazygames")).']
@@ -648,7 +676,12 @@ export const gamePublishActions = {
             ...failureItems.map((item, idx) => `${idx + 1}. ${item}`),
             'Inspect and update the game files directly using opendesign_file_read / opendesign_file_write (studio="game") while preserving gameplay. Keep changes minimal, remove any forbidden external links or APIs, and verify the game remains playable.',
             NON_DESTRUCTIVE_ASSET_RULE,
-          ].join('\n'),
+          ].join('\n');
+        const maxPolls = target === 'openpaas' ? OPENPAAS_AUTO_FIX_MAX_POLLS : AUTO_FIX_MAX_POLLS;
+        const started = await startBackgroundSuperAgentTask({
+          title: `${SILENT_PUBLISH_CHAT_PREFIX}adapt:${session.gameId}`,
+          prompt: say('Fix packaging issues for “{title}” ({name})', { title: session.gameTitle, name: targetName }),
+          hiddenInstructions,
           mode: 'game',
         });
         if (!isCurrent()) {
@@ -665,10 +698,14 @@ export const gamePublishActions = {
         const tempChatId = started.chat.id;
         const untrackSilentChat = trackSilentPublishChat(tempChatId);
         let cancelled = false;
+        let settled = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
+        let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
         const cleanup = (stopRunning: boolean) => {
+          if (cancelled) return;
           cancelled = true;
           if (timer) clearTimeout(timer);
+          if (deadlineTimer) clearTimeout(deadlineTimer);
           autoFixCleanups.delete(artifactId);
           untrackSilentChat();
           if (stopRunning) void stopSuperAgentChat(tempChatId).catch(() => {});
@@ -678,6 +715,8 @@ export const gamePublishActions = {
 
         let polls = 0;
         const finishAndRebuild = (stopRunning: boolean) => {
+          if (settled) return;
+          settled = true;
           cleanup(stopRunning);
           if (!isCurrent()) return;
           update(artifactId, { package: undefined, status: WAITING });
@@ -685,28 +724,33 @@ export const gamePublishActions = {
         };
 
         const checkState = async () => {
-          if (cancelled || !isCurrent()) return;
+          if (cancelled || settled || !isCurrent()) return;
           polls += 1;
           try {
             const { conversation } = await getSuperAgentChat(tempChatId, { fresh: true });
-            if (cancelled || !isCurrent()) return;
-            if (conversation.state === 'running' && polls < AUTO_FIX_MAX_POLLS) {
+            if (cancelled || settled || !isCurrent()) return;
+            if (conversation.state === 'running' && polls < maxPolls) {
               timer = setTimeout(() => void checkState(), AUTO_FIX_POLL_MS);
               return;
             }
             finishAndRebuild(conversation.state === 'running' || conversation.state === 'waiting');
           } catch {
-            if (cancelled || !isCurrent()) return;
+            if (cancelled || settled || !isCurrent()) return;
             if (polls < 3) {
               timer = setTimeout(() => void checkState(), AUTO_FIX_POLL_MS);
               return;
             }
+            settled = true;
             cleanup(false);
             update(artifactId, fallbackPatch);
           }
         };
 
         if (started.chat.state === 'running') {
+          // Independent total deadline ensures a hung poll request never strands the UI in "Adapting...".
+          deadlineTimer = setTimeout(() => {
+            if (!cancelled && !settled) finishAndRebuild(true);
+          }, maxPolls * AUTO_FIX_POLL_MS);
           timer = setTimeout(() => void checkState(), AUTO_FIX_POLL_MS);
         } else {
           finishAndRebuild(started.chat.state === 'waiting');
@@ -732,7 +776,18 @@ export const gamePublishActions = {
         })
         : target === 'taptap-store'
           ? await buildTaptapStoreArt({ gameId: session.gameId, gameTitle: session.gameTitle, orientation: session.orientation, locale: readLocale(), slug })
-          : await buildPlatformPackage(session.gameId, target, slug, fetch, { orientation: session.orientation });
+          : await buildPlatformPackage(session.gameId, target, slug, fetch, {
+            orientation: session.orientation,
+            ...(target === 'openpaas'
+              ? {
+                openpaasUnits: {
+                  defaultRewardedUnitId: session.inputs['Rewarded adUnitId']?.trim() || undefined,
+                  defaultInterstitialUnitId: session.inputs['Interstitial adUnitId']?.trim() || undefined,
+                  defaultBannerUnitId: session.inputs['Banner adUnitId']?.trim() || undefined,
+                },
+              }
+              : {}),
+          });
       if (!isCurrent()) return;
       const failedChecks = result.checks.filter(check => check.tone === 'fail');
       if (failedChecks.length > 0) {
@@ -1419,7 +1474,8 @@ export const gamePublishActions = {
     const step = platform.steps[session.stepIndex];
     const problem = step.pick && !session.picked
       ? 'Choose one first.'
-      : step.fields ? storeLinkProblem(session.inputs)
+      : step.fields
+        ? (platform.id === 'openpaas' ? openpaasAdUnitsProblem(session.inputs) : storeLinkProblem(session.inputs))
         : step.kind === 'package' && session.package?.state !== 'ready' ? 'The package is not ready yet.'
           : step.kind === 'link' && !session.linkUrl ? 'Publish the OpenDesign link first.'
             : undefined;

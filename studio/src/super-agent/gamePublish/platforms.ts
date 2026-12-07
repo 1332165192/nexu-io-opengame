@@ -16,11 +16,12 @@ import { GAME_PUBLISH_DEV_TOOLS, type GamePublishDevToolId } from './devTools';
 import { PLAYABLE_NETWORKS, playableNetwork, type PlayableNetwork, type PlayableNetworkId } from './playableNetworks';
 import type { platformIcons } from '../../../../packages/design-system/platform-icons.js';
 
-export type GamePublishPlatformId = 'wechat' | 'taptap' | 'crazygames' | 'xiaohongshu' | 'itch' | 'douyin-minigame' | 'qq' | 'douyin' | 'telegram' | 'playable-ad';
+export type GamePublishPlatformId = 'wechat' | 'douyin-minigame' | 'qq' | 'taptap' | 'xiaohongshu' | 'douyin' | 'playgama' | 'crazygames' | 'itch' | 'telegram' | 'openpaas' | 'playable-ad';
 
 export interface GamePublishField {
   label: string;
   placeholder?: string;
+  inputMode?: 'url' | 'text';
 }
 
 export interface GamePublishStep {
@@ -61,11 +62,19 @@ export interface GamePublishPlatform {
 }
 
 /** Game platforms shown in the platform tiles, in order. Playable ads are shown as one tile per network (PLAYABLE_NETWORKS). */
-export const ENABLED_PUBLISH_PLATFORMS: readonly GamePublishPlatformId[] = ['wechat', 'taptap', 'crazygames', 'xiaohongshu', 'itch', 'douyin-minigame', 'qq', 'douyin', 'telegram'];
+export const ENABLED_PUBLISH_PLATFORMS: readonly GamePublishPlatformId[] = ['wechat', 'douyin-minigame', 'qq', 'taptap', 'xiaohongshu', 'douyin', 'playgama', 'crazygames', 'itch', 'telegram', 'openpaas'];
 
 const WECHAT_CONSOLE = { label: 'Open WeChat console', href: 'https://mp.weixin.qq.com/' };
 const DOUYIN_CONSOLE = { label: 'Open Douyin developer console', href: 'https://developer.open-douyin.com/console' };
 const QQ_CONSOLE = { label: 'Open QQ console', href: 'https://q.qq.com/' };
+const PLAYGAMA_CONSOLE = { label: 'Open Playgama console', href: 'https://developer.playgama.com/' };
+const CRAZYGAMES_PORTAL = { label: 'Open CrazyGames Developer Portal', href: 'https://developer.crazygames.com/' };
+const CRAZYGAMES_PREVIEW = { label: 'Open CrazyGames QA Tool', href: 'https://www.crazygames.com/preview' };
+const CRAZYGAMES_DOCS = { label: 'CrazyGames technical & SDK v3 docs', href: 'https://docs.crazygames.com/' };
+const PLAYGAMA_DOCS = { label: 'Playgama Bridge SDK docs', href: 'https://wiki.playgama.com/playgama/bridge-sdk/getting-started' };
+const OPENPAAS_CONSOLE = { label: 'Open OpenPaaS console', href: 'https://openpaas.sud.tech/' };
+const OPENPAAS_DOCS = { label: 'OpenPaaS MiniGame docs', href: 'https://developer.sud.tech/openpaas/minigame/' };
+const OPENPAAS_ADAPT_DOCS = { label: 'OpenPaaS Runtime 3 adaptation guide', href: 'https://developer.sud.tech/openpaas/minigame/guide/game-engine/engine-adaptation.html' };
 /**
  * TapTap (China) H5 games. Requirements from the official docs (checked 2026-11-30):
  *  - store art: https://developer.taptap.cn/docs/store/release/publish/material/
@@ -79,15 +88,6 @@ const QQ_CONSOLE = { label: 'Open QQ console', href: 'https://q.qq.com/' };
 const TAPTAP_CONSOLE = { label: 'Open TapTap developer center', href: 'https://developer.taptap.cn/' };
 const TAPTAP_MATERIAL_DOCS = { label: 'TapTap store art rules', href: 'https://developer.taptap.cn/docs/store/release/publish/material/' };
 const TAPTAP_CLI_DOCS = { label: 'TapTap CLI docs', href: 'https://developer.taptap.cn/v3/cli/' };
-/**
- * CrazyGames (Global Web IAA). Official limits (checked 2026-12-02):
- *  - Basic Launch (no SDK): 7–21 day soft launch test, zip root index.html, total <= 50 MB.
- *  - Full Launch (SDK v3): https://docs.crazygames.com/sdk/html5-v3/, initial <= 50 MB (<= 20 MB mobile homepage),
- *    total <= 250 MB, <= 1,500 files, relative paths only.
- */
-const CRAZYGAMES_PORTAL = { label: 'Open CrazyGames Developer Portal', href: 'https://developer.crazygames.com/' };
-const CRAZYGAMES_PREVIEW = { label: 'Open CrazyGames QA Tool', href: 'https://www.crazygames.com/preview' };
-const CRAZYGAMES_DOCS = { label: 'CrazyGames technical & SDK v3 docs', href: 'https://docs.crazygames.com/' };
 
 export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
   {
@@ -105,184 +105,6 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
     resultDetail: 'Every WeChat user can find and play it.',
     resultAction: 'Open WeChat console',
     resultHref: WECHAT_CONSOLE.href,
-  },
-  {
-    id: 'taptap',
-    group: 'China',
-    name: 'TapTap',
-    effort: 'The Agent publishes it with TapTap CLI in the conversation · steps also here',
-    badge: 'Tap',
-    steps: [
-      {
-        short: 'Account',
-        title: 'Verify your developer account and create the game',
-        why: 'Only a verified TapTap developer can submit for review, and only you can verify your identity.',
-        todo: [
-          'Sign in to the TapTap developer center and finish developer verification (ID card for individuals, business license for companies)',
-          'Click Create game and choose Mini Game as the play type',
-          'Use the same game name as on your software copyright or license, with only these symbols: ：，？！~ - ·',
-        ],
-        links: [TAPTAP_CONSOLE],
-        cta: 'Next step',
-      },
-      {
-        kind: 'package',
-        packageTarget: 'taptap',
-        short: 'Download',
-        title: 'Download the H5 package',
-        why: 'TapTap takes a zip whose root holds one game folder with index.html directly inside it.',
-        todo: ['Download the zip'],
-        cta: 'Downloaded',
-      },
-      {
-        kind: 'package',
-        packageTarget: 'taptap-store',
-        short: 'Store art',
-        title: 'Download the store art',
-        why: 'Built from the game cover and description in the sizes TapTap asks for. If the Agent is publishing for you, it takes the gameplay screenshots in the conversation.',
-        todo: ['Download the zip', 'If publishing without the Agent: take at least 3 different gameplay screenshots in the preview'],
-        links: [TAPTAP_MATERIAL_DOCS],
-        cta: 'Downloaded',
-      },
-      {
-        short: 'Upload',
-        title: 'Fill in the store page and upload the package',
-        why: 'Uploading needs your TapTap developer account.',
-        todo: [
-          'Open Store, then Store info: the icon, the 16:9 image, 3 or more screenshots and the description go here; if the Agent is publishing for you, it uploads the ones it made',
-          'If players can download or play it, TapTap\'s material rules also ask for a gameplay video of 15 seconds or more',
-          'Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game',
-          'If the Agent is publishing for you, it does this with TapTap CLI in the conversation; sign in when it sends you the link',
-        ],
-        links: [TAPTAP_CONSOLE, TAPTAP_CLI_DOCS],
-        cta: 'I uploaded it',
-      },
-      {
-        short: 'Review',
-        title: 'Fill in qualifications, then submit for review',
-        why: 'TapTap only lets you submit for review yourself.',
-        todo: [
-          'Open Store, then Mini Game, then Qualifications, and fill them in',
-          'Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable',
-          'Open the development version, click Submit for review, set the status and launch time, then submit',
-        ],
-        links: [TAPTAP_CONSOLE],
-        cta: 'I submitted it',
-      },
-    ],
-    resultTitle: 'You submitted it to TapTap',
-    resultDetail: 'A new game is usually reviewed in 1–3 days; the result shows in the TapTap developer center',
-    resultAction: 'Open TapTap developer center',
-    resultHref: TAPTAP_CONSOLE.href,
-  },
-  {
-    id: 'crazygames',
-    group: 'Global',
-    name: 'CrazyGames',
-    effort: 'Download the zip · test in QA Tool · Basic or SDK v3',
-    badge: 'CG',
-    steps: [
-      {
-        kind: 'package',
-        packageTarget: 'crazygames',
-        short: 'Download',
-        title: 'Download the CrazyGames zip',
-        why: 'CrazyGames takes a root-index.html zip (up to 50 MB for Basic Launch; CrazyGames allows up to 250 MB with SDK v3, while Studio exports up to 64 MB).',
-        todo: ['Download the zip'],
-        cta: 'Downloaded',
-      },
-      {
-        short: 'QA & Upload',
-        title: 'Test in QA Tool and upload in Developer Portal',
-        why: 'Only your CrazyGames developer account can upload builds and verify ad/audio hooks in the QA Tool.',
-        todo: [
-          'Open the CrazyGames QA Tool and drag in the zip to verify loading, relative paths, and SDK v3 hooks (if integrated)',
-          'Sign in to CrazyGames Developer Portal, create a game, and upload the zip',
-          'Fill in English title, description, controls, tags, cover artwork, and gameplay video/screenshots',
-        ],
-        links: [CRAZYGAMES_PORTAL, CRAZYGAMES_PREVIEW, CRAZYGAMES_DOCS],
-        cta: 'I uploaded it',
-      },
-      {
-        short: 'Review',
-        title: 'Submit for Basic or Full Launch',
-        why: 'CrazyGames only lets you submit your build for review in the Developer Portal.',
-        todo: [
-          'Choose Basic Launch (no-SDK 7–21 day test) or Full Launch (with SDK v3 ads and mute/pause handling)',
-          'Submit the build for CrazyGames QA review',
-        ],
-        links: [CRAZYGAMES_PORTAL],
-        cta: 'I submitted it',
-      },
-    ],
-    resultTitle: 'You submitted it to CrazyGames',
-    resultDetail: 'Review status and Basic/Full Launch metrics show in the CrazyGames Developer Portal',
-    resultAction: 'Open CrazyGames Developer Portal',
-    resultHref: CRAZYGAMES_PORTAL.href,
-  },
-  {
-    id: 'xiaohongshu',
-    group: 'China',
-    name: 'Xiaohongshu Mini Tool',
-    effort: 'Download the package · upload in Builder Hub',
-    badge: '书',
-    icon: 'xiaohongshu',
-    steps: [
-      {
-        kind: 'package',
-        packageTarget: 'xiaohongshu',
-        short: 'Download',
-        title: 'Download the offline package',
-        why: 'Xiaohongshu does not allow inline scripts, so the scripts are moved into files.',
-        todo: ['Download the zip'],
-        cta: 'Downloaded',
-      },
-      {
-        short: 'Upload',
-        title: 'Upload in Builder Hub and submit',
-        why: 'Uploading needs your Xiaohongshu account.',
-        todo: ['Open the Xiaohongshu creator platform, then Builder Hub, then Mini Tools', 'Create a Mini Tool and upload the zip', 'Fix anything its check reports, then submit for review'],
-        links: [
-          { label: 'Open Builder Hub', href: 'https://creator.xiaohongshu.com/new/red-app' },
-          { label: 'Mini Tool docs', href: 'https://miniapp-sandbox.xiaohongshu.com/minitool/doc' },
-        ],
-        cta: 'I submitted it',
-      },
-    ],
-    resultTitle: 'You submitted it to Xiaohongshu',
-    resultDetail: 'The review result shows in Builder Hub',
-    resultAction: 'Open Builder Hub',
-    resultHref: 'https://creator.xiaohongshu.com/new/red-app',
-  },
-  {
-    id: 'itch',
-    group: 'Global',
-    name: 'itch.io',
-    effort: 'Download the zip · upload on itch.io',
-    badge: 'it',
-    steps: [
-      {
-        kind: 'package',
-        packageTarget: 'itch',
-        short: 'Download',
-        title: 'Download the HTML5 zip',
-        why: 'itch.io plays HTML5 games from a zip with index.html at the root.',
-        todo: ['Download the zip'],
-        cta: 'Downloaded',
-      },
-      {
-        short: 'Upload',
-        title: 'Create the page and upload',
-        why: 'Creating the page needs your itch.io account.',
-        todo: ['Create a new project', 'Set Kind of project to HTML and upload the zip', 'Tick "This file will be played in the browser"', 'Save, then set the page to Public'],
-        links: [{ label: 'Create project', href: 'https://itch.io/game/new' }],
-        cta: 'I published it',
-      },
-    ],
-    resultTitle: 'You published it on itch.io',
-    resultDetail: 'Your page is on your itch.io dashboard',
-    resultAction: 'Open itch.io dashboard',
-    resultHref: 'https://itch.io/dashboard',
   },
   {
     id: 'douyin-minigame',
@@ -361,6 +183,109 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
     resultHref: QQ_CONSOLE.href,
   },
   {
+    id: 'taptap',
+    group: 'China',
+    name: 'TapTap',
+    effort: 'The Agent publishes it with TapTap CLI in the conversation · steps also here',
+    badge: 'Tap',
+    steps: [
+      {
+        short: 'Account',
+        title: 'Verify your developer account and create the game',
+        why: 'Only a verified TapTap developer can submit for review, and only you can verify your identity.',
+        todo: [
+          'Sign in to the TapTap developer center and finish developer verification (ID card for individuals, business license for companies)',
+          'Click Create game and choose Mini Game as the play type',
+          'Use the same game name as on your software copyright or license, with only these symbols: ：，？！~ - ·',
+        ],
+        links: [TAPTAP_CONSOLE],
+        cta: 'Next step',
+      },
+      {
+        kind: 'package',
+        packageTarget: 'taptap',
+        short: 'Download',
+        title: 'Download the H5 package',
+        why: 'TapTap takes a zip whose root holds one game folder with index.html directly inside it.',
+        todo: ['Download the zip'],
+        cta: 'Downloaded',
+      },
+      {
+        kind: 'package',
+        packageTarget: 'taptap-store',
+        short: 'Store art',
+        title: 'Download the store art',
+        why: 'Built from the game cover and description in the sizes TapTap asks for. If the Agent is publishing for you, it takes the gameplay screenshots in the conversation.',
+        todo: ['Download the zip', 'If publishing without the Agent: take at least 3 different gameplay screenshots in the preview'],
+        links: [TAPTAP_MATERIAL_DOCS],
+        cta: 'Downloaded',
+      },
+      {
+        short: 'Upload',
+        title: 'Fill in the store page and upload the package',
+        why: 'Uploading needs your TapTap developer account.',
+        todo: [
+          'Open Store, then Store info: the icon, the 16:9 image, 3 or more screenshots and the description go here; if the Agent is publishing for you, it uploads the ones it made',
+          'If players can download or play it, TapTap\'s material rules also ask for a gameplay video of 15 seconds or more',
+          'Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game',
+          'If the Agent is publishing for you, it does this with TapTap CLI in the conversation; sign in when it sends you the link',
+        ],
+        links: [TAPTAP_CONSOLE, TAPTAP_CLI_DOCS],
+        cta: 'I uploaded it',
+      },
+      {
+        short: 'Review',
+        title: 'Fill in qualifications, then submit for review',
+        why: 'TapTap only lets you submit for review yourself.',
+        todo: [
+          'Open Store, then Mini Game, then Qualifications, and fill them in',
+          'Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable',
+          'Open the development version, click Submit for review, set the status and launch time, then submit',
+        ],
+        links: [TAPTAP_CONSOLE],
+        cta: 'I submitted it',
+      },
+    ],
+    resultTitle: 'You submitted it to TapTap',
+    resultDetail: 'A new game is usually reviewed in 1–3 days; the result shows in the TapTap developer center',
+    resultAction: 'Open TapTap developer center',
+    resultHref: TAPTAP_CONSOLE.href,
+  },
+  {
+    id: 'xiaohongshu',
+    group: 'China',
+    name: 'Xiaohongshu Mini Tool',
+    effort: 'Download the package · upload in Builder Hub',
+    badge: '书',
+    icon: 'xiaohongshu',
+    steps: [
+      {
+        kind: 'package',
+        packageTarget: 'xiaohongshu',
+        short: 'Download',
+        title: 'Download the offline package',
+        why: 'Xiaohongshu does not allow inline scripts, so the scripts are moved into files.',
+        todo: ['Download the zip'],
+        cta: 'Downloaded',
+      },
+      {
+        short: 'Upload',
+        title: 'Upload in Builder Hub and submit',
+        why: 'Uploading needs your Xiaohongshu account.',
+        todo: ['Open the Xiaohongshu creator platform, then Builder Hub, then Mini Tools', 'Create a Mini Tool and upload the zip', 'Fix anything its check reports, then submit for review'],
+        links: [
+          { label: 'Open Builder Hub', href: 'https://creator.xiaohongshu.com/new/red-app' },
+          { label: 'Mini Tool docs', href: 'https://miniapp-sandbox.xiaohongshu.com/minitool/doc' },
+        ],
+        cta: 'I submitted it',
+      },
+    ],
+    resultTitle: 'You submitted it to Xiaohongshu',
+    resultDetail: 'The review result shows in Builder Hub',
+    resultAction: 'Open Builder Hub',
+    resultHref: 'https://creator.xiaohongshu.com/new/red-app',
+  },
+  {
     id: 'douyin',
     group: 'China',
     name: 'Douyin Interactive Space',
@@ -397,6 +322,127 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
     resultHref: 'https://vcreate.douyin.com/',
   },
   {
+    id: 'playgama',
+    group: 'Global',
+    name: 'Playgama',
+    effort: 'Auto-injects Bridge SDK · test ads in QA Tool',
+    badge: 'PG',
+    steps: [
+      {
+        kind: 'package',
+        packageTarget: 'playgama',
+        short: 'Download',
+        title: 'Download the Playgama zip',
+        why: 'Includes Playgama Bridge SDK v2 and playgama-bridge-config.json at the zip root with zero ad unit IDs needed.',
+        todo: ['Download the zip'],
+        links: [PLAYGAMA_DOCS],
+        cta: 'Downloaded',
+      },
+      {
+        short: 'Test ads',
+        title: 'Upload and verify ads in Playgama QA Tool',
+        why: 'Your Playgama developer account handles distribution and ad monetization across Playgama and partner portals.',
+        todo: [
+          'Sign in at developer.playgama.com, click Add Game, and upload the zip under Game Archive',
+          'Wait for the automatic build check to pass, then click Test Game to open Playgama QA Tool',
+          'Play once in QA Tool and trigger interstitial or rewarded ads to confirm ad overlays, mute, and pause work',
+        ],
+        links: [PLAYGAMA_CONSOLE],
+        cta: 'Ads verified in QA Tool',
+      },
+      {
+        short: 'Submit',
+        title: 'Fill in details and submit for review',
+        why: 'Moderation and partner channel selection stay under your developer account.',
+        todo: [
+          'Complete the English title, description, how-to-play, category, covers, and distribution exclusions',
+          'Click Submit Game to send it for moderation',
+        ],
+        links: [PLAYGAMA_CONSOLE],
+        cta: 'I submitted it',
+      },
+    ],
+    resultTitle: 'You submitted it to Playgama',
+    resultDetail: 'Moderation takes 1–5 business days and Playgama distributes to selected partner portals automatically',
+    resultAction: 'Open Playgama console',
+    resultHref: PLAYGAMA_CONSOLE.href,
+  },
+  {
+    id: 'crazygames',
+    group: 'Global',
+    name: 'CrazyGames',
+    effort: 'Download the zip · test in QA Tool · Basic or SDK v3',
+    badge: 'CG',
+    steps: [
+      {
+        kind: 'package',
+        packageTarget: 'crazygames',
+        short: 'Download',
+        title: 'Download the CrazyGames zip',
+        why: 'CrazyGames takes a root-index.html zip (up to 50 MB for Basic Launch; CrazyGames allows up to 250 MB with SDK v3, while Studio exports up to 64 MB).',
+        todo: ['Download the zip'],
+        cta: 'Downloaded',
+      },
+      {
+        short: 'QA & Upload',
+        title: 'Test in QA Tool and upload in Developer Portal',
+        why: 'Only your CrazyGames developer account can upload builds and verify ad/audio hooks in the QA Tool.',
+        todo: [
+          'Open the CrazyGames QA Tool and drag in the zip to verify loading, relative paths, and SDK v3 hooks (if integrated)',
+          'Sign in to CrazyGames Developer Portal, create a game, and upload the zip',
+          'Fill in English title, description, controls, tags, cover artwork, and gameplay video/screenshots',
+        ],
+        links: [CRAZYGAMES_PORTAL, CRAZYGAMES_PREVIEW, CRAZYGAMES_DOCS],
+        cta: 'I uploaded it',
+      },
+      {
+        short: 'Review',
+        title: 'Submit for Basic or Full Launch',
+        why: 'CrazyGames only lets you submit your build for review in the Developer Portal.',
+        todo: [
+          'Choose Basic Launch (no-SDK 7–21 day test) or Full Launch (with SDK v3 ads and mute/pause handling)',
+          'Submit the build for CrazyGames QA review',
+        ],
+        links: [CRAZYGAMES_PORTAL],
+        cta: 'I submitted it',
+      },
+    ],
+    resultTitle: 'You submitted it to CrazyGames',
+    resultDetail: 'Review status and Basic/Full Launch metrics show in the CrazyGames Developer Portal',
+    resultAction: 'Open CrazyGames Developer Portal',
+    resultHref: CRAZYGAMES_PORTAL.href,
+  },
+  {
+    id: 'itch',
+    group: 'Global',
+    name: 'itch.io',
+    effort: 'Download the zip · upload on itch.io',
+    badge: 'it',
+    steps: [
+      {
+        kind: 'package',
+        packageTarget: 'itch',
+        short: 'Download',
+        title: 'Download the HTML5 zip',
+        why: 'itch.io plays HTML5 games from a zip with index.html at the root.',
+        todo: ['Download the zip'],
+        cta: 'Downloaded',
+      },
+      {
+        short: 'Upload',
+        title: 'Create the page and upload',
+        why: 'Creating the page needs your itch.io account.',
+        todo: ['Create a new project', 'Set Kind of project to HTML and upload the zip', 'Tick "This file will be played in the browser"', 'Save, then set the page to Public'],
+        links: [{ label: 'Create project', href: 'https://itch.io/game/new' }],
+        cta: 'I published it',
+      },
+    ],
+    resultTitle: 'You published it on itch.io',
+    resultDetail: 'Your page is on your itch.io dashboard',
+    resultAction: 'Open itch.io dashboard',
+    resultHref: 'https://itch.io/dashboard',
+  },
+  {
     id: 'telegram',
     group: 'Global',
     name: 'Telegram Mini App',
@@ -423,6 +469,52 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
     ],
     resultTitle: 'You attached it to your Telegram bot',
     resultDetail: 'It opens from the bot menu button',
+  },
+  {
+    id: 'openpaas',
+    group: 'Global',
+    name: 'SUD OpenPaaS',
+    effort: 'Configure ad units · download package · submit on OpenPaaS',
+    badge: 'SUD',
+    steps: [
+      {
+        short: 'Ad units',
+        title: 'Configure OpenPaaS ad unit IDs',
+        why: 'Paste adUnitIds from the OpenPaaS console, or leave them blank to test gameplay without ads first.',
+        todo: [],
+        fields: [
+          { label: 'Rewarded adUnitId', placeholder: 'Leave blank to skip ads during gameplay testing', inputMode: 'text' },
+          { label: 'Interstitial adUnitId', placeholder: 'Optional', inputMode: 'text' },
+          { label: 'Banner adUnitId', placeholder: 'Optional', inputMode: 'text' },
+        ],
+        cta: 'Build package',
+      },
+      {
+        kind: 'package',
+        packageTarget: 'openpaas',
+        short: 'Download',
+        title: 'Download the OpenPaaS Runtime 3 package',
+        why: 'Automatically adapts web games into a Runtime 3 entry (main.js) bundled with openpaas-ads-bridge.js and publish/ads-config.json.',
+        todo: ['Download the Runtime 3 zip'],
+        cta: 'Downloaded',
+      },
+      {
+        short: 'Publish',
+        title: 'Import into PinK, test in HelloPinK, and submit',
+        why: 'Unzip and open in PinK via Project → Third-party build (validates root main.js). Overseas pure-IAA (outside Vietnam) needs no copyright, filing, ICP or license number.',
+        todo: [
+          'Unzip the download, open it in PinK (Project → Third-party build), generate the signed .sp package, and upload',
+          'After changing the version or Game ID in PinK, click Regenerate before Upload to avoid stale-package 3007 conflicts',
+          'Open the OpenPaaS console (Version management → Development build), scan the version QR with HelloPinK, then upload 3–5 screenshots and submit (~1 calendar day)',
+        ],
+        links: [OPENPAAS_ADAPT_DOCS, OPENPAAS_CONSOLE, OPENPAAS_DOCS],
+        cta: 'I submitted it',
+      },
+    ],
+    resultTitle: 'You submitted it to SUD OpenPaaS',
+    resultDetail: 'The review result shows in the OpenPaaS console',
+    resultAction: 'Open OpenPaaS console',
+    resultHref: OPENPAAS_CONSOLE.href,
   },
   {
     id: 'playable-ad',
@@ -501,6 +593,15 @@ export function storeLinkProblem(inputs: Record<string, string>): string | undef
   if (!ios && !android) return 'Add at least one store link.';
   for (const value of [ios, android]) {
     if (value && !/^https:\/\/\S+$/i.test(value)) return 'Store links must start with https://';
+  }
+  return undefined;
+}
+
+/** OpenPaaS adUnitIds are optional (blank skips ad calls during gameplay testing), but non-empty IDs must not contain spaces. */
+export function openpaasAdUnitsProblem(inputs: Record<string, string>): string | undefined {
+  for (const key of ['Rewarded adUnitId', 'Interstitial adUnitId', 'Banner adUnitId']) {
+    const value = inputs[key]?.trim();
+    if (value && /\s/.test(value)) return 'Ad unit IDs cannot contain spaces.';
   }
   return undefined;
 }

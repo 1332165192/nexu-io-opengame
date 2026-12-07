@@ -11,6 +11,50 @@
  * Every check result is measured on the file the user downloads.
  */
 import { parse, type Literal, type Node } from 'acorn';
+import {
+  buildOpenPaaSAdsConfig,
+  buildOpenPaaSBridgeScript,
+  injectOpenPaaSBridgeHtml,
+  OPENPAAS_ADS_CONFIG_FILE,
+  OPENPAAS_BRIDGE_SCRIPT_FILE,
+  type OpenPaaSExportUnits,
+} from '../../../../shared/game-sdk/openpaas-bridge';
+import {
+  classifyOpenPaaSRuntime3Port,
+  countConfiguredOpenPaaSUnits,
+  inspectOpenPaaSMainJs,
+  inspectOpenPaaSPortGraph,
+  isModuleScriptForPath,
+  OPENPAAS_IGNORED_ENTRY_RE,
+  OPENPAAS_PORT_PREFIX_RE,
+  openPaaSRuntime3Check,
+  parseOpenPaaSSmokePassed,
+  restoreOpenPaaSVfsRequires,
+  type OpenPaaSMainJsInspection,
+  type OpenPaaSRuntime3Status,
+} from '../../../../shared/game-sdk/openpaas-port';
+import type { GameAdPlacement } from '../../../../shared/game-sdk/schema';
+import { hasExecutableBridgeScript } from '../../../../packages/opengame-sdk/src/bridges/common';
+
+export {
+  classifyOpenPaaSRuntime3Port,
+  inspectOpenPaaSMainJs,
+  type OpenPaaSMainJsInspection,
+  type OpenPaaSRuntime3Status,
+};
+import {
+  buildPlaygamaBridgeConfig,
+  buildPlaygamaOpenGameBridgeScript,
+  findNonAsciiPlaygamaPaths,
+  findPlaygamaExternalHosts,
+  hasOrderedPlaygamaBridgeScripts,
+  hasPlaygamaAdHooks,
+  injectPlaygamaBridgeHtml,
+  isValidJsonObject,
+  PLAYGAMA_ADAPTER_SCRIPT_FILE,
+  PLAYGAMA_BRIDGE_CONFIG_FILE,
+  PLAYGAMA_MAX_ARCHIVE_MB,
+} from '../../../../shared/game-sdk/playgama-bridge';
 import { playableNetwork, type PlayableNetwork } from './playableNetworks';
 import {
   buildCrazyGamesPackageFromLoaded,
@@ -19,7 +63,7 @@ import {
   CRAZYGAMES_TOTAL_LIMIT_MB,
 } from './crazygamesPackage';
 
-export type GamePackageTarget = 'itch' | 'douyin' | 'xiaohongshu' | 'taptap' | 'taptap-store' | 'crazygames' | 'playable';
+export type GamePackageTarget = 'itch' | 'douyin' | 'xiaohongshu' | 'taptap' | 'taptap-store' | 'playgama' | 'crazygames' | 'openpaas' | 'playable';
 
 export interface GamePackageCheck {
   /** English source key. */
@@ -442,7 +486,72 @@ function mapEmbeddedModules(html: string, transform: (source: string) => string)
   });
 }
 
-const EXCLUDED_GAME_PATH = /^(?:publish|trailer|design|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$)|^game\.json$/i;
+const EXCLUDED_GAME_PATH = /^(?:publish|trailer|design|wechat-minigame|openpaas-minigame|assets\/playtests|assets-raw)(?:\/|$)|^game\.json$/i;
+interface LoadedOpenPaaSPort {
+  files: Map<string, Uint8Array>;
+  missing: string[];
+  smokePassed: boolean;
+}
+
+async function loadOpenPaaSPortDirectory(gameId: string, fetchImpl: typeof fetch): Promise<LoadedOpenPaaSPort | null> {
+  const listRes = await fetchImpl(`/motion-api/games/${encodeURIComponent(gameId)}/files`, { cache: 'no-store' }).catch(() => null);
+  if (!listRes?.ok) return null;
+  let payload: unknown;
+  try { payload = await listRes.json(); } catch { return null; }
+  const listed = (payload as { files?: unknown })?.files;
+  if (!Array.isArray(listed)) return null;
+
+  const targets: Array<{ full: string; rel: string }> = [];
+  for (const item of listed) {
+    const full = typeof item === 'object' && item && typeof (item as { path?: unknown }).path === 'string'
+      ? (item as { path: string }).path
+      : '';
+    const match = OPENPAAS_PORT_PREFIX_RE.exec(full);
+    if (!match) continue;
+    const rel = match[1].replace(/^\/+/, '');
+    if (!rel || rel.split('/').includes('..')) continue;
+    const lower = rel.toLowerCase();
+    if (lower === 'port-report.json') {
+      targets.push({ full, rel: 'port-report.json' });
+      continue;
+    }
+    if (OPENPAAS_IGNORED_ENTRY_RE.test(rel)) continue;
+    if (lower === OPENPAAS_BRIDGE_SCRIPT_FILE || lower === OPENPAAS_ADS_CONFIG_FILE) continue;
+    targets.push({ full, rel });
+  }
+  // Require a root `main.js` inside `openpaas-minigame/` so stale reports or leftover assets
+  // cannot shadow a valid dual-runtime root `main.js`.
+  if (!targets.some(item => item.rel === 'main.js')) return null;
+
+  const base = `/motion-api/games/${encodeURIComponent(gameId)}/play/`;
+  const files = new Map<string, Uint8Array>();
+  const missing: string[] = [];
+  const CONCURRENCY = 16;
+  let cursor = 0;
+
+  const worker = async () => {
+    while (cursor < targets.length) {
+      const next = targets[cursor++];
+      try {
+        const res = await fetchImpl(`${base}${encodeGameRelPath(next.full)}`, { cache: 'no-store' });
+        if (!res.ok) { missing.push(next.full); continue; }
+        files.set(next.rel, new Uint8Array(await res.arrayBuffer()));
+      } catch {
+        missing.push(next.full);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, targets.length) }, () => worker()));
+
+  const decoder = new TextDecoder('utf-8');
+  const reportBytes = files.get('port-report.json');
+  for (const rel of [...files.keys()]) {
+    if (OPENPAAS_IGNORED_ENTRY_RE.test(rel)) files.delete(rel);
+  }
+  const smokePassed = parseOpenPaaSSmokePassed(reportBytes, files, decoder);
+  return { files, missing, smokePassed };
+}
+
 const PART_FILE_RE = /^(.*)\.part(\d+)$/;
 const CHUNK_MAP_RE = /\bvar\s+MAP\s*=\s*(\{[^;\n]*\})\s*;/;
 
@@ -526,14 +635,25 @@ export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fet
   const missing = new Set<string>();
   let inlined = 0;
 
-  const readChunkedBytes = async (ref: string): Promise<{ bytes: Uint8Array; type: string } | null> => {
+  const isExcludedGameUrl = (targetUrl: URL): boolean => {
+    if (!targetUrl.href.startsWith(directoryUrl)) return false;
+    const rawRel = targetUrl.href.slice(directoryUrl.length).split('?')[0] ?? '';
+    let decodedRel = rawRel;
+    try { decodedRel = decodeURIComponent(rawRel); } catch { /* keep raw */ }
+    const normalizedRel = decodedRel.replace(/\\/g, '/').replace(/^\/+/, '');
+    return EXCLUDED_GAME_PATH.test(normalizedRel);
+  };
+
+  const readChunkedBytes = async (ref: string): Promise<{ bytes: Uint8Array; type: string } | 'excluded' | null> => {
     const normalized = ref.replace(/^\.\//, '');
     const parts = chunkMap[ref] ?? chunkMap[normalized] ?? chunkMap[`./${normalized}`];
     if (!parts?.length) return null;
     const dir = normalized.includes('/') ? normalized.slice(0, normalized.lastIndexOf('/') + 1) : '';
     const buffers: Uint8Array[] = [];
     for (const part of parts) {
-      const partRes = await fetchImpl(new URL(`${dir}${part}`, new URL(base, location.origin)).toString());
+      const partUrl = new URL(`${dir}${part}`, new URL(base, location.origin));
+      if (!partUrl.href.startsWith(directoryUrl) || isExcludedGameUrl(partUrl)) return 'excluded';
+      const partRes = await fetchImpl(partUrl.toString());
       if (!partRes.ok) return null;
       buffers.push(new Uint8Array(await partRes.arrayBuffer()));
     }
@@ -559,7 +679,15 @@ export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fet
     if (!result) {
       result = (async () => {
         try {
+          if (isExcludedGameUrl(request)) {
+            missing.add(fileName(request));
+            return null;
+          }
           const chunked = await readChunkedBytes(fileName(request));
+          if (chunked === 'excluded') {
+            missing.add(fileName(request));
+            return null;
+          }
           let file: Response;
           if (chunked) {
             file = new Response(new Uint8Array(chunked.bytes), { headers: { 'content-type': chunked.type } });
@@ -953,11 +1081,19 @@ async function listGameOwnedPaths(gameId: string, fetchImpl: typeof fetch): Prom
  * - Returns `null` only when `/export` is genuinely absent (`405`/`501`, non-JSON/empty `404` from
  *   legacy mocks, or `404` `"Unknown game endpoint"`), so legacy mocks can fall back to
  *   `loadGameDirectory` / `loadGameHtml`.
- * - Throws on `413` (>64 MiB), `GAME_NOT_FOUND` / server-side `ENOENT` `404`, and all other non-OK
- *   export responses so packaging never silently falls back to raw files with broken Studio URLs.
+ * - Throws on `413` (>64 MiB, or >`PLAYGAMA_MAX_ARCHIVE_MB` for Playgama), `GAME_NOT_FOUND` / server-side
+ *   `ENOENT` `404`, and all other non-OK export responses so packaging never silently falls back to raw
+ *   files with broken Studio URLs.
  */
-export async function loadGameExport(gameId: string, fetchImpl: typeof fetch = fetch): Promise<LoadedGameDirectory | null> {
-  const res = await fetchImpl(`/motion-api/games/${encodeURIComponent(gameId)}/export`, { cache: 'no-store' });
+export async function loadGameExport(
+  gameId: string,
+  fetchImpl: typeof fetch = fetch,
+  options: { target?: GamePackageTarget } = {},
+): Promise<LoadedGameDirectory | null> {
+  const isPlaygama = options.target === 'playgama';
+  const query = isPlaygama ? '?target=playgama' : '';
+  const limitMb = isPlaygama ? PLAYGAMA_MAX_ARCHIVE_MB : 64;
+  const res = await fetchImpl(`/motion-api/games/${encodeURIComponent(gameId)}/export${query}`, { cache: 'no-store' });
   if (res.status === 405 || res.status === 501) return null;
   if (res.status === 404) {
     const detail = await readErrorMessage(res);
@@ -968,7 +1104,7 @@ export async function loadGameExport(gameId: string, fetchImpl: typeof fetch = f
     const detail = await readErrorMessage(res);
     throw new GameExportTooLargeError(detail
       ? `${detail}. Compress large images, audio, or 3D models first.`
-      : 'Game export exceeds 64 MiB limit. Compress large images, audio, or 3D models first.');
+      : `Game export exceeds ${limitMb} MiB limit. Compress large images, audio, or 3D models first.`);
   }
   if (!res.ok) {
     const detail = await readErrorMessage(res);
@@ -1267,7 +1403,65 @@ export function splitInlineScripts(
   return { html: `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`, scripts, inlineHandlers };
 }
 
-const PLATFORM_LIMIT_MB: Partial<Record<GamePackageTarget, number>> = { douyin: 8, xiaohongshu: 8 };
+const PLATFORM_LIMIT_MB: Partial<Record<GamePackageTarget, number>> = { douyin: 8, xiaohongshu: 8, playgama: PLAYGAMA_MAX_ARCHIVE_MB };
+
+interface PlaygamaZipMeta {
+  bridgeSdkOk: boolean;
+  configValid: boolean;
+  nonAsciiPaths: string[];
+  externalHosts: string[];
+  hasAdHooks: boolean;
+}
+
+function preparePlaygamaZipEntries(
+  rawHtml: string,
+  extraFiles: ReadonlyMap<string, Uint8Array | string>,
+): { html: string; entries: Array<{ name: string; data: Uint8Array | string }>; meta: PlaygamaZipMeta } {
+  const html = injectPlaygamaBridgeHtml(rawHtml);
+  const entries: Array<{ name: string; data: Uint8Array | string }> = [{ name: 'index.html', data: html }];
+  const decoder = new TextDecoder('utf-8');
+  const adSources: string[] = [html];
+  const textEntries: Array<{ name: string; content: string }> = [{ name: 'index.html', content: html }];
+  let hasConfig = false;
+  let configValid = true;
+  let hasAdapter = false;
+
+  for (const [rel, raw] of extraFiles) {
+    if (rel === 'index.html') continue;
+    entries.push({ name: rel, data: raw });
+    if (rel === PLAYGAMA_BRIDGE_CONFIG_FILE) {
+      hasConfig = true;
+      const cfgText = typeof raw === 'string' ? raw : decoder.decode(raw);
+      configValid = isValidJsonObject(cfgText);
+    } else if (rel === PLAYGAMA_ADAPTER_SCRIPT_FILE) {
+      hasAdapter = true;
+    } else if (/\.(?:html?|css|m?js|cjs)$/i.test(rel)) {
+      const decoded = typeof raw === 'string' ? raw : decoder.decode(raw);
+      adSources.push(decoded);
+      textEntries.push({ name: rel, content: decoded });
+    }
+  }
+
+  if (!hasConfig) {
+    entries.push({ name: PLAYGAMA_BRIDGE_CONFIG_FILE, data: buildPlaygamaBridgeConfig() });
+  }
+  if (!hasAdapter) {
+    entries.push({ name: PLAYGAMA_ADAPTER_SCRIPT_FILE, data: buildPlaygamaOpenGameBridgeScript() });
+    hasAdapter = true;
+  }
+
+  return {
+    html,
+    entries,
+    meta: {
+      bridgeSdkOk: hasOrderedPlaygamaBridgeScripts(html) && hasAdapter,
+      configValid,
+      nonAsciiPaths: findNonAsciiPlaygamaPaths(entries.map(e => e.name)),
+      externalHosts: findPlaygamaExternalHosts(textEntries),
+      hasAdHooks: hasPlaygamaAdHooks(adSources),
+    },
+  };
+}
 
 function platformZipChecks(
   target: Exclude<GamePackageTarget, 'playable' | 'taptap-store'>,
@@ -1276,7 +1470,7 @@ function platformZipChecks(
   fileCount: number,
   missing: string[],
   splitInfo?: { scripts: number; inlineHandlers: number },
-  options: PlatformPackageOptions & { folder?: string } = {},
+  options: PlatformPackageOptions & { folder?: string; playgama?: PlaygamaZipMeta } = {},
 ): { checks: GamePackageCheck[]; limitBytes?: number } {
   const checks: GamePackageCheck[] = [];
   const limitMb = PLATFORM_LIMIT_MB[target];
@@ -1299,6 +1493,39 @@ function platformZipChecks(
     checks.push(options.orientation
       ? { label: 'Screen orientation', value: options.orientation === 'portrait' ? 'Portrait: choose portrait when uploading' : 'Landscape: choose landscape when uploading', tone: 'ok', notice: true }
       : { label: 'Screen orientation', value: 'Unknown: choose the one the game is built for when uploading', tone: 'warn', notice: true });
+  } else if (target === 'playgama') {
+    const pg = options.playgama;
+    checks.push(pg && !pg.configValid
+      ? {
+        label: 'Entry',
+        value: 'playgama-bridge-config.json is invalid JSON',
+        fix: 'Fix playgama-bridge-config.json so it is a valid JSON object, then rebuild.',
+        tone: 'fail',
+      }
+      : { label: 'Entry', value: 'index.html and playgama-bridge-config.json at the root of the zip', tone: 'ok' });
+    checks.push(pg?.bridgeSdkOk
+      ? { label: 'Playgama Bridge SDK', value: 'Injected Bridge SDK v2 and OpenGame adapter in <head>', tone: 'ok' }
+      : {
+        label: 'Playgama Bridge SDK',
+        value: 'Missing Playgama Bridge SDK script',
+        fix: 'Ensure index.html has a valid <head> tag and rebuild so Bridge SDK can be injected.',
+        tone: 'fail',
+      });
+    checks.push(pg && pg.nonAsciiPaths.length > 0
+      ? {
+        label: 'File names',
+        value: '{count} file(s) use non-ASCII names: {files}',
+        vars: { count: pg.nonAsciiPaths.length, files: pg.nonAsciiPaths.slice(0, 3).join(', ') },
+        fix: 'Rename non-ASCII file paths to Latin/ASCII characters, then rebuild.',
+        tone: 'fail',
+      }
+      : { label: 'File names', value: 'All file names use ASCII characters', tone: 'ok' });
+  } else if (target === 'openpaas' && (options.openpaasRuntime3Status === 'ready-port' || options.openpaasRuntime3Status === 'ready-root')) {
+    checks.push({ label: 'Entry', value: 'main.js at the root of the zip (Runtime 3)', tone: 'ok' });
+  } else if (target === 'openpaas' && options.openpaasFromPortDir) {
+    if (options.openpaasRuntime3Status !== 'missing-entry') {
+      checks.push({ label: 'Entry', value: 'main.js at the root of the zip (Runtime 3)', tone: 'ok' });
+    }
   } else {
     checks.push({ label: 'Entry', value: 'index.html at the root of the zip', tone: 'ok' });
   }
@@ -1309,6 +1536,17 @@ function platformZipChecks(
     }
     checks.push({ label: 'ES2017', value: 'Not converted; Builder Hub checks it on upload', tone: 'warn' });
   }
+  if (target === 'openpaas') {
+    const bridgeIncluded = Boolean(options.openpaasBridgeIncluded);
+    checks.push(bridgeIncluded
+      ? { label: 'OpenPaaS Ads bridge', value: 'openpaas-ads-bridge.js and publish/ads-config.json included', tone: 'ok' }
+      : { label: 'OpenPaaS Ads bridge', value: 'Missing openpaas-ads-bridge.js or publish/ads-config.json', tone: 'fail' });
+    checks.push(openPaaSRuntime3Check(options.openpaasRuntime3Status ?? 'missing-entry'));
+    const configuredCount = options.openpaasConfiguredCount ?? 0;
+    checks.push(configuredCount > 0
+      ? { label: 'OpenPaaS ad units', value: '{count} ad unit ID(s) bound', vars: { count: configuredCount }, tone: 'ok', notice: true }
+      : { label: 'OpenPaaS ad units', value: 'No adUnitId set yet: ad calls stay disabled until configured', tone: 'warn', notice: true });
+  }
   checks.push(missing.length
     ? {
       label: 'Local files',
@@ -1318,7 +1556,11 @@ function platformZipChecks(
       tone: 'fail',
     }
     : { label: 'Local files', value: 'Inlined {count} file(s) into the package', vars: { count: fileCount }, tone: 'ok' });
-  const external = externalHosts(html, []);
+  const external = target === 'playgama'
+    ? (options.playgama?.externalHosts ?? [])
+    : target === 'openpaas' && options.openpaasFromPortDir
+      ? (options.openpaasExternalHosts ?? [])
+      : [...new Set([...externalHosts(html, []), ...(options.openpaasExternalHosts ?? [])])];
   checks.push(external.length
     ? {
       label: 'External resources',
@@ -1327,20 +1569,32 @@ function platformZipChecks(
       ...(target === 'itch' || target === 'taptap' ? {} : { fix: 'Move external scripts, fonts, or images into local game files so the package runs offline.' }),
       tone: target === 'itch' || target === 'taptap' ? 'warn' : 'fail',
     }
-    : { label: 'External resources', value: 'None', tone: 'ok' });
+    : { label: 'External resources', value: target === 'playgama' ? 'None besides Playgama Bridge SDK' : 'None', tone: 'ok' });
+  if (target === 'playgama') {
+    checks.push(options.playgama?.hasAdHooks
+      ? { label: 'In-game ads', value: 'Interstitial or rewarded ad calls detected', tone: 'ok' }
+      : { label: 'In-game ads', value: 'No ad calls detected yet; add OpenDesignGameSDK.ads.showInterstitial() at pauses before submitting', tone: 'warn', notice: true });
+  }
   return { checks, limitBytes: limitMb ? limitMb * 1024 * 1024 : undefined };
 }
 
-export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePackageTarget, 'playable' | 'taptap' | 'taptap-store'>, slug: string): GamePackageResult {
-  let files: Array<{ name: string; data: string }> = [{ name: 'index.html', data: loaded.html }];
+export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePackageTarget, 'playable' | 'taptap' | 'taptap-store' | 'openpaas'>, slug: string): GamePackageResult {
+  let html = loaded.html;
+  let files: Array<{ name: string; data: Uint8Array | string }> = [{ name: 'index.html', data: loaded.html }];
   let splitInfo: { scripts: number; inlineHandlers: number } | undefined;
+  let playgama: PlaygamaZipMeta | undefined;
   if (target === 'xiaohongshu') {
     const split = splitInlineScripts(loaded.html);
     files = [{ name: 'index.html', data: split.html }, ...split.scripts];
     splitInfo = { scripts: split.scripts.length, inlineHandlers: split.inlineHandlers };
+  } else if (target === 'playgama') {
+    const prepared = preparePlaygamaZipEntries(loaded.html, new Map());
+    html = prepared.html;
+    files = prepared.entries;
+    playgama = prepared.meta;
   }
   const data = zipStore(files);
-  const { checks, limitBytes } = platformZipChecks(target, data.length, loaded.html, loaded.inlined, loaded.missing, splitInfo);
+  const { checks, limitBytes } = platformZipChecks(target, data.length, html, loaded.inlined, loaded.missing, splitInfo, { playgama });
   return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes, checks, blob: new Blob([data], { type: 'application/zip' }) };
 }
 
@@ -1351,6 +1605,24 @@ export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePac
  */
 export interface PlatformPackageOptions {
   orientation?: 'portrait' | 'landscape';
+  openpaasUnits?: OpenPaaSExportUnits;
+  openpaasConfiguredCount?: number;
+  openpaasBridgeIncluded?: boolean;
+  openpaasRuntime3Status?: OpenPaaSRuntime3Status;
+  openpaasFromPortDir?: boolean;
+  openpaasExternalHosts?: string[];
+}
+
+async function loadGameAdsPlacements(gameId: string, fetchImpl: typeof fetch): Promise<readonly GameAdPlacement[]> {
+  try {
+    const res = await fetchImpl(`/motion-api/games/${encodeURIComponent(gameId)}`, { cache: 'no-store' });
+    if (!res.ok) return [];
+    const data = await res.json() as { ads?: { placements?: GameAdPlacement[] }; game?: { ads?: { placements?: GameAdPlacement[] } } };
+    const placements = data?.ads?.placements ?? data?.game?.ads?.placements;
+    return Array.isArray(placements) ? placements : [];
+  } catch {
+    return [];
+  }
 }
 
 /** Folder name inside the TapTap zip: ASCII, as the upload preflight lists it. */
@@ -1390,43 +1662,180 @@ export async function buildPlatformPackage(
     return buildCrazyGamesPackageFromLoaded(slug, loaded);
   }
   const folder = target === 'taptap' ? taptapFolderName(slug) : undefined;
-  const checkOptions = { ...options, folder };
-  const directory = (await loadGameExport(gameId, fetchImpl)) ?? (await loadGameDirectory(gameId, fetchImpl));
+  let openpaasBundle: { bridgeJs: string; configJson: string; configuredCount: number } | undefined;
+  if (target === 'openpaas') {
+    const placements = await loadGameAdsPlacements(gameId, fetchImpl);
+    const config = buildOpenPaaSAdsConfig({ placements, ...(options.openpaasUnits ?? {}) });
+    openpaasBundle = {
+      bridgeJs: buildOpenPaaSBridgeScript({ placements, ...(options.openpaasUnits ?? {}) }),
+      configJson: `${JSON.stringify(config, null, 2)}\n`,
+      configuredCount: countConfiguredOpenPaaSUnits(config),
+    };
+  }
+  const checkOptions = {
+    ...options,
+    folder,
+    openpaasConfiguredCount: openpaasBundle?.configuredCount,
+    openpaasBridgeIncluded: Boolean(openpaasBundle),
+  };
+  if (openpaasBundle) {
+    const portDir = await loadOpenPaaSPortDirectory(gameId, fetchImpl);
+    if (portDir) {
+      const entries: Array<{ name: string; data: Uint8Array | string }> = [
+        { name: OPENPAAS_BRIDGE_SCRIPT_FILE, data: openpaasBundle.bridgeJs },
+        { name: OPENPAAS_ADS_CONFIG_FILE, data: openpaasBundle.configJson },
+      ];
+      for (const [rel, bytes] of portDir.files) {
+        const lower = rel.toLowerCase();
+        if (lower === OPENPAAS_BRIDGE_SCRIPT_FILE || lower === OPENPAAS_ADS_CONFIG_FILE) continue;
+        entries.push({ name: rel, data: bytes });
+      }
+      const { status, missingRequires, externalHosts: portExternalHosts } = classifyOpenPaaSRuntime3Port(portDir.files, portDir.smokePassed);
+      const entryNames = new Set(entries.map(item => item.name));
+      const verifiedPortOptions = {
+        ...checkOptions,
+        openpaasFromPortDir: true,
+        openpaasRuntime3Status: status,
+        openpaasExternalHosts: portExternalHosts,
+        openpaasBridgeIncluded: entryNames.has(OPENPAAS_BRIDGE_SCRIPT_FILE)
+          && entryNames.has(OPENPAAS_ADS_CONFIG_FILE),
+      };
+      const missing = [...new Set([...portDir.missing, ...missingRequires, ...findUnresolvedStudioUrls(entries)])];
+      const data = await zipDeflate(entries);
+      const { checks, limitBytes } = platformZipChecks(target, data.length, '', entries.length, missing, undefined, verifiedPortOptions);
+      return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes, checks, blob: new Blob([data], { type: 'application/zip' }) };
+    }
+  }
+  const directory = (await loadGameExport(gameId, fetchImpl, { target })) ?? (await loadGameDirectory(gameId, fetchImpl));
   if (directory) {
-    const entries: Array<{ name: string; data: Uint8Array | string }> = [];
+    let entries: Array<{ name: string; data: Uint8Array | string }> = [];
     let html = directory.html;
     let splitInfo: { scripts: number; inlineHandlers: number } | undefined;
+    let playgama: PlaygamaZipMeta | undefined;
     if (target === 'xiaohongshu') {
       const taken = new Set(directory.files.keys());
       const split = splitInlineScripts(html, taken);
       html = split.html;
       entries.push({ name: 'index.html', data: html });
       for (const script of split.scripts) entries.push({ name: script.name, data: script.data });
+      for (const [rel, bytes] of directory.files) {
+        if (rel === 'index.html') continue;
+        entries.push({ name: rel, data: bytes });
+      }
       splitInfo = { scripts: split.scripts.length, inlineHandlers: split.inlineHandlers };
+    } else if (target === 'playgama') {
+      const prepared = preparePlaygamaZipEntries(html, directory.files);
+      html = prepared.html;
+      entries = prepared.entries;
+      playgama = prepared.meta;
+    } else if (openpaasBundle) {
+      // Restore loose CommonJS dependencies that the browser VFS pack optimizer moved into `_om_packs/`
+      // so a dual-runtime root `main.js` can still `require('./levels.json')` directly on Runtime 3.
+      if (directory.files.has('_om_packs/vfs.js') && directory.files.has('main.js') && !isModuleScriptForPath(html, './main.js')) {
+        const initialGraph = inspectOpenPaaSPortGraph(directory.files);
+        if (initialGraph && initialGraph.missingRequirePairs.length > 0) {
+          const rawDir = await loadGameDirectory(gameId, fetchImpl);
+          if (rawDir) restoreOpenPaaSVfsRequires(directory.files, rawDir.files, initialGraph);
+        }
+      }
+      html = injectOpenPaaSBridgeHtml(html);
+      entries.push({ name: 'index.html', data: html });
+      entries.push({ name: OPENPAAS_BRIDGE_SCRIPT_FILE, data: openpaasBundle.bridgeJs });
+      entries.push({ name: OPENPAAS_ADS_CONFIG_FILE, data: openpaasBundle.configJson });
+      for (const [rel, bytes] of directory.files) {
+        const lower = rel.toLowerCase();
+        if (lower === 'index.html' || lower === OPENPAAS_BRIDGE_SCRIPT_FILE || lower === OPENPAAS_ADS_CONFIG_FILE) continue;
+        entries.push({ name: rel, data: bytes });
+      }
     } else {
       entries.push({ name: 'index.html', data: html });
+      for (const [rel, bytes] of directory.files) {
+        if (rel === 'index.html') continue;
+        entries.push({ name: rel, data: bytes });
+      }
     }
-    for (const [rel, bytes] of directory.files) {
-      if (rel === 'index.html') continue;
-      entries.push({ name: rel, data: bytes });
+    let openpaasRuntime3Status: OpenPaaSRuntime3Status | undefined;
+    let openpaasRootLoadsBridge = false;
+    let openpaasRootMissingRequires: string[] = [];
+    let openpaasRootExternalHosts: string[] = [];
+    if (target === 'openpaas') {
+      const rootMain = directory.files.get('main.js');
+      if (rootMain && !isModuleScriptForPath(html, './main.js')) {
+        const graph = inspectOpenPaaSPortGraph(directory.files);
+        if (
+          graph
+          && graph.mainCheck.validSyntax
+          && !graph.hasModuleSyntaxError
+          && !graph.mainCheck.hasEsmSyntax
+          && !graph.hasModuleEsmSyntax
+          && graph.loadsBridgeBeforeCanvas
+          && graph.usesSudApi
+        ) {
+          openpaasRootMissingRequires = graph.missingRequires;
+          openpaasRootExternalHosts = graph.externalHosts;
+          openpaasRuntime3Status = graph.missingRequires.length === 0 ? 'ready-root' : 'smoke-unverified';
+          openpaasRootLoadsBridge = true;
+        } else {
+          openpaasRuntime3Status = 'missing-entry';
+        }
+      } else {
+        openpaasRuntime3Status = 'missing-entry';
+      }
     }
-    const missing = [...new Set([...directory.missing, ...findUnresolvedStudioUrls(entries)])];
+    const entryNames = new Set(entries.map(item => item.name));
+    const verifiedCheckOptions = {
+      ...checkOptions,
+      playgama,
+      openpaasRuntime3Status,
+      openpaasExternalHosts: target === 'openpaas' ? openpaasRootExternalHosts : undefined,
+      openpaasBridgeIncluded: target === 'openpaas'
+        && entryNames.has(OPENPAAS_BRIDGE_SCRIPT_FILE)
+        && entryNames.has(OPENPAAS_ADS_CONFIG_FILE)
+        && hasExecutableBridgeScript(html, `./${OPENPAAS_BRIDGE_SCRIPT_FILE}`)
+        && (openpaasRuntime3Status !== 'ready-root' || openpaasRootLoadsBridge),
+    };
+    const missing = [...new Set([...directory.missing, ...openpaasRootMissingRequires, ...findUnresolvedStudioUrls(entries)])];
     const data = await zipDeflate(folder ? inTaptapFolder(entries, folder) : entries);
-    const { checks, limitBytes } = platformZipChecks(target, data.length, directory.html, directory.fileCount, missing, splitInfo, checkOptions);
+    const { checks, limitBytes } = platformZipChecks(target, data.length, html, directory.fileCount, missing, splitInfo, verifiedCheckOptions);
     return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes, checks, blob: new Blob([data], { type: 'application/zip' }) };
   }
 
   const loaded = await loadGameHtml(gameId, fetchImpl);
-  let files: Array<{ name: string; data: string }> = [{ name: 'index.html', data: loaded.html }];
+  let html = loaded.html;
+  let files: Array<{ name: string; data: Uint8Array | string }> = [{ name: 'index.html', data: loaded.html }];
   let splitInfo: { scripts: number; inlineHandlers: number } | undefined;
+  let playgama: PlaygamaZipMeta | undefined;
   if (target === 'xiaohongshu') {
     const split = splitInlineScripts(loaded.html);
+    html = split.html;
     files = [{ name: 'index.html', data: split.html }, ...split.scripts];
     splitInfo = { scripts: split.scripts.length, inlineHandlers: split.inlineHandlers };
+  } else if (target === 'playgama') {
+    const prepared = preparePlaygamaZipEntries(loaded.html, new Map());
+    html = prepared.html;
+    files = prepared.entries;
+    playgama = prepared.meta;
+  } else if (openpaasBundle) {
+    html = injectOpenPaaSBridgeHtml(html);
+    files = [
+      { name: 'index.html', data: html },
+      { name: OPENPAAS_BRIDGE_SCRIPT_FILE, data: openpaasBundle.bridgeJs },
+      { name: OPENPAAS_ADS_CONFIG_FILE, data: openpaasBundle.configJson },
+    ];
   }
+  const fileNames = new Set(files.map(item => item.name));
+  const verifiedFallbackOptions = {
+    ...checkOptions,
+    playgama,
+    openpaasRuntime3Status: target === 'openpaas' ? ('missing-entry' as OpenPaaSRuntime3Status) : undefined,
+    openpaasBridgeIncluded: target === 'openpaas'
+      && fileNames.has(OPENPAAS_BRIDGE_SCRIPT_FILE)
+      && fileNames.has(OPENPAAS_ADS_CONFIG_FILE)
+      && hasExecutableBridgeScript(html, `./${OPENPAAS_BRIDGE_SCRIPT_FILE}`),
+  };
   const missing = [...new Set([...loaded.missing, ...findUnresolvedStudioUrls(files)])];
   const data = await zipDeflate(folder ? inTaptapFolder(files, folder) : files);
-  const { checks, limitBytes } = platformZipChecks(target, data.length, loaded.html, loaded.inlined, missing, splitInfo, checkOptions);
+  const { checks, limitBytes } = platformZipChecks(target, data.length, html, loaded.inlined, missing, splitInfo, verifiedFallbackOptions);
   return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes, checks, blob: new Blob([data], { type: 'application/zip' }) };
 }
 
