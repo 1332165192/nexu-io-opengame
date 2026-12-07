@@ -881,13 +881,13 @@ it('shows the landscape home blocks in order and keeps media examples and the Sk
   await mount(); await click('Explore');
   const explore = container.querySelector('.om-explore')!;
   await waitForMount(() => explore.querySelector('.om-home-landing'), 'home landing');
-  // Home: campaign + Agent, model hubs, game banners; then the game shelf, the Motion shelf and the news.
+  // Home: campaign + Agent, model hubs, game banners; then the game, Motion and design shelves and the news.
   expect(explore.getAttribute('data-home-landing')).toBe('true');
   expect(explore.querySelector('.om-home-agent')).not.toBeNull();
   const { modelHubs } = await import('./modelHubs');
   expect([...explore.querySelectorAll<HTMLElement>('.om-home-model')].map(card => card.dataset.hub)).toEqual(modelHubs.map(hub => hub.id));
   expect([...explore.querySelector('.om-home-templates')!.children].map(node => node.getAttribute('aria-label') ?? node.getAttribute('aria-labelledby')))
-    .toEqual(['Game templates', 'Motion templates', 'om-home-news-title']);
+    .toEqual(['Game templates', 'Motion templates', 'Design templates', 'om-home-news-title']);
   expect(explore.querySelector('.om-capability-index')).not.toBeNull();
   // The previous home blocks are gone from home.
   expect(explore.querySelector('.om-feature-carousel, .om-explore-sections, [aria-labelledby="explore-featured-studios"]')).toBeNull();
@@ -2026,6 +2026,43 @@ it.each(['three-js', 'babylon-js', 'lume', 'blender', 'openmotion-surreal-3d-pos
   expect(container.querySelector('.om-studio-techniques-title')?.textContent).toBe('3D Creative Skills');
 });
 
+it.each([
+  ['gpt-image-2.6-sunburst', 'image', 'text-to-image'],
+  ['magi-2', 'video', 'text-to-video'],
+] as const)('opens the editor with the account model picked from the home model grid tile %s', async (modelId, modality, mode) => {
+  const baseFetch = fetcher.getMockImplementation()!;
+  const account = (id: string, kind: 'image' | 'video', sceneMode: string) =>
+    ({ id: 'account:' + id, provider: 'account', modelId: id, label: id, modality: kind, mode: sceneMode, source: 'live' });
+  const image = account('gpt-image-2.6-sunburst', 'image', 'text-to-image');
+  const video = account('magi-2', 'video', 'text-to-video');
+  // The same model served by an API key must not win over the account-billed one.
+  const keyed = { ...image, id: 'opendesign:gpt-image-2.6-sunburst', provider: 'opendesign' };
+  fetcher.mockImplementation(async (input: string, init?: RequestInit) => {
+    const path = new URL(input, location.origin).pathname;
+    if (path === '/motion-api/models') return Response.json({ models: [keyed, image, video], nextOffset: null });
+    if (path === '/motion-api/models/capabilities') return Response.json({
+      providers: [{ id: 'account', available: true, mediaEntitlement: 'included' }, { id: 'opendesign', available: true }], routes: {} });
+    return baseFetch(input, init);
+  });
+  const { trackMotion } = await import('./tracking') as unknown as { trackMotion: ReturnType<typeof vi.fn> };
+  await (await import('./reporting')).loadReportingTransport();
+  trackMotion.mockClear();
+  history.replaceState(null, '', '/explore');
+  await mount();
+  const tile = () => container.querySelector<HTMLButtonElement>(`.om-explore-host:not([hidden]) .om-home-model-tile[data-model="${modelId}"]`);
+  await waitForMount(tile, 'model grid tile');
+  // Only models the catalogue serves get a tile.
+  expect([...container.querySelectorAll<HTMLElement>('.om-explore-host:not([hidden]) .om-home-model-tile')].map(node => node.dataset.model))
+    .toEqual(['magi-2', 'gpt-image-2.6-sunburst']);
+  await act(async () => tile()!.click());
+  expect(location.pathname).toBe('/create/' + mode);
+  expect(page().studio).toMatchObject({ model: 'account:' + modelId, scene: { id: mode } });
+  const clicks = trackMotion.mock.calls.filter(([event]) => event === 'ui_click').map(([, properties]) => properties);
+  expect(clicks.at(-1)).toMatchObject({ page_name: 'explore', area: 'explore_featured', element: 'select_model', nav_target: 'media-editor',
+    medium: modality, position: modelId === 'magi-2' ? 1 : 2, model_provider: 'account', model_id: modelId });
+  expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith('/generations') && init?.method === 'POST')).toBe(false);
+});
+
 it('opens model cases with a compatible provider and the same prompt from both discovery entries', async () => {
   const baseFetch = fetcher.getMockImplementation()!;
   const image = { id: 'cloud:gpt-image-2.6-flare', provider: 'cloud', modelId: 'gpt-image-2.6-flare', label: 'GPT Image 2.6', modality: 'image', mode: 'text-to-image', source: 'live' };
@@ -2296,7 +2333,7 @@ it('shows a separate Skills shelf on filtered Explore and a full-bleed footer on
 it.each([
   ['2026-11-25T12:00:00+08:00', false],
   ['2026-11-25T20:00:00+08:00', true],
-] as const)('shows the banner on Explore beside the hero, reports the explore page and honors dismissal at %s', async (now, heroVisible) => {
+] as const)('keeps the banner off Explore home (the hero owns the offer), shows it on other pages and honors dismissal at %s', async (now, heroVisible) => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(Date.parse(now));
   localStorage.clear();
@@ -2310,27 +2347,30 @@ it.each([
     await mount();
     const banner = () => container.querySelector<HTMLElement>('aside[aria-label="Black Friday campaign banner"]');
     const hero = () => Boolean(container.querySelector('.om-explore-host:not([hidden]) [data-bf-hero]'));
-    expect(banner()).not.toBeNull();
+    // Explore home carries its own Black Friday hero and card, so the top banner stays off there.
+    expect(banner()).toBeNull();
     expect(hero()).toBe(heroVisible);
+
+    await click('Motion Studio');
+    expect(banner()).not.toBeNull();
     // Same placement as other pages: a direct stage child above the stage body, after the landscape top bar if any.
     expect(banner()!.parentElement?.classList.contains('om-app-stage')).toBe(true);
     expect(banner()!.nextElementSibling?.classList.contains('om-app-stage-body')).toBe(true);
     const before = banner()!.previousElementSibling;
     expect(before === null || before.classList.contains('om-home-topnav')).toBe(true);
     expect(trackMotion.mock.calls.filter(([event, properties]) => event === 'surface_view' && (properties as { hook_id?: string }).hook_id === 'bf_banner'))
-      .toEqual([['surface_view', expect.objectContaining({ page_name: 'explore', area: 'campaign_banner', element: 'banner' })]]);
-
-    await click('Motion Studio');
-    expect(banner()).not.toBeNull();
+      .toEqual([['surface_view', expect.objectContaining({ area: 'campaign_banner', element: 'banner' })]]);
 
     await click('Explore');
-    expect(banner()).not.toBeNull();
+    expect(banner()).toBeNull();
     expect(hero()).toBe(heroVisible);
 
+    await click('Motion Studio');
     await act(async () => banner()!.querySelector<HTMLButtonElement>('button[aria-label="Close campaign banner"]')!.click());
     expect(banner()).toBeNull();
-    expect(trackMotion).toHaveBeenCalledWith('ui_click', expect.objectContaining({ page_name: 'explore', area: 'campaign_banner', element: 'close_banner' }));
+    expect(trackMotion).toHaveBeenCalledWith('ui_click', expect.objectContaining({ area: 'campaign_banner', element: 'close_banner' }));
 
+    await click('Explore');
     await click('Motion Studio');
     expect(banner()).toBeNull();
   } finally {
@@ -2358,12 +2398,12 @@ it('shows neutral game cover placeholders until the catalog loads', async () => 
   expect(shelf()!.querySelectorAll('.om-studio-template-grid > [aria-hidden="true"]').length).toBeGreaterThan(0);
   expect(shelf()!.querySelector('.om-gallery-cover, img')).toBeNull();
 
-  await act(async () => resolveCatalog(Response.json({ games: [{ ...monetizedGame, cover: '/confirmed-cover.webp' }] })));
+  await act(async () => resolveCatalog(Response.json({ games: [{ ...monetizedGame, genre: 'platformer', cover: '/confirmed-cover.webp' }] })));
   await waitForMount(() => shelf()!.querySelector('.om-gallery-cover img'), 'covers');
   expect(shelf()!.querySelectorAll('.om-studio-template-grid > [aria-hidden="true"]')).toHaveLength(0);
-  // The catalog's own cover is used: narrow to its genre to bring it onto the first page.
+  // The catalog's own cover is used: narrow to its genre (one with few community games, as home shows two rows) to bring it onto the first page.
   const { genreLabels } = await import('./game/gameCatalog');
-  const genre = [...shelf()!.querySelectorAll<HTMLButtonElement>('.om-filter-pill')].find(node => node.textContent === genreLabels[monetizedGame.genre])!;
+  const genre = [...shelf()!.querySelectorAll<HTMLButtonElement>('.om-filter-pill')].find(node => node.textContent === genreLabels.platformer)!;
   await act(async () => genre.click());
   expect(shelf()!.querySelector('img[src="/confirmed-cover.webp"]')).not.toBeNull();
 });
