@@ -12,6 +12,7 @@ import {
   readFollowedTopics,
   readLikedCommunityItems,
   replaceCommunityItems,
+  writeCommunityReactions,
   writeFollowedCommunities,
   writeLikedCommunityItems,
   type CommunityFeedItem,
@@ -270,4 +271,145 @@ it('keeps hosted marks account-scoped while sessions change and never imports br
   } finally {
     setCachedCloudDisklessMode(null);
   }
+});
+
+it('finishes queued hosted writes before refreshing a feed for the same reader', async () => {
+  setCachedCloudDisklessMode(true);
+  try {
+    fakeServer({ authenticated: true });
+    await loadCommunityServer();
+    const firstWrite = saveLike(first.id, true);
+    const secondWrite = saveLike(second.id, true);
+    const refresh = loadCommunityServer({ force: true });
+    await Promise.all([firstWrite, secondWrite, refresh]);
+    expect(readLikedCommunityItems()).toEqual(new Set([first.id, second.id]));
+    expect(calls.map(call => call.method)).toEqual(['GET', 'PUT', 'PUT', 'GET']);
+    expect(canChangeCommunityMarks()).toBe(true);
+  } finally {
+    setCachedCloudDisklessMode(null);
+  }
+});
+
+it('discards a late rejected write and queued marks when the hosted account changes', async () => {
+  setCachedCloudDisklessMode(true);
+  const rejected = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<void>();
+  try {
+    let activeReader = 'a';
+    const request = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') { started.resolve(); return rejected.promise; }
+      const liked = activeReader === 'a' ? [first.id] : [second.id];
+      return Response.json({ items: [first, second], source: 'remote', authenticated: true, viewer: { liked } });
+    });
+    vi.stubGlobal('fetch', request);
+    setPrivateSwrIdentity({ userId: activeReader, workspaceId: 'studio' });
+    await loadCommunityServer();
+    writeLikedCommunityItems(new Set());
+    const firstWrite = saveLike(first.id, false);
+    const queued = saveReaction(first.id, 'love', true);
+    await started.promise;
+
+    activeReader = 'b';
+    setPrivateSwrIdentity({ userId: activeReader, workspaceId: 'studio' });
+    window.dispatchEvent(new Event('motion:account-changed'));
+    expect(readLikedCommunityItems().size).toBe(0);
+    expect(canChangeCommunityMarks()).toBe(false);
+    rejected.resolve(new Response(null, { status: 404 }));
+    await Promise.all([firstWrite, queued, loadCommunityServer()]);
+    expect(readLikedCommunityItems()).toEqual(new Set([second.id]));
+    expect(readCommunityReactions()).toEqual({});
+    expect(request.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET', 'PUT', 'GET']);
+  } finally {
+    setCachedCloudDisklessMode(null);
+    setPrivateSwrIdentity(null);
+  }
+});
+
+it('revalidates on re-entry after TTL expires (60s for bundled fallback, 5m for remote)', async () => {
+  let now = 10_000;
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
+  let source: 'bundled' | 'remote' = 'bundled';
+  let serverItems = [first];
+  let getCalls = 0;
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    getCalls++;
+    return new Response(JSON.stringify({ source, items: serverItems, recorded: {}, viewer: {} }));
+  }));
+
+  await loadCommunityServer();
+  expect(getCalls).toBe(1);
+  expect(communityItems().map(item => item.id)).toEqual([first.id]);
+
+  // Within the 60s bundled retry window, reuse cached state.
+  now += 30_000;
+  await loadCommunityServer();
+  expect(getCalls).toBe(1);
+
+  // After 60s, recover to the remote list on next entry.
+  now += 30_001;
+  source = 'remote';
+  serverItems = [extra, first];
+  await loadCommunityServer();
+  expect(getCalls).toBe(2);
+  expect(communityItems().map(item => item.id)).toEqual([extra.id, first.id]);
+
+  // Remote list stays cached for 5 minutes, then refreshes on entry.
+  now += 299_000;
+  await loadCommunityServer();
+  expect(getCalls).toBe(2);
+  now += 1_001;
+  serverItems = [second];
+  await loadCommunityServer();
+  expect(getCalls).toBe(3);
+  expect(communityItems().map(item => item.id)).toEqual([second.id]);
+  vi.restoreAllMocks();
+});
+
+it('rolls back optimistic likes and reactions on 4xx rejection and reconciles retired posts on 404', async () => {
+  let serverItems = [first, second];
+  let putStatus = 409;
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    if (method === 'GET' && url === COMMUNITY_FEED_ENDPOINT) {
+      return new Response(JSON.stringify({ source: 'remote', items: serverItems, recorded: {}, viewer: { liked: [], reactions: {} } }));
+    }
+    return new Response(JSON.stringify({ error: 'rejected' }), { status: putStatus });
+  }));
+
+  await loadCommunityServer();
+  writeLikedCommunityItems(new Set([first.id]));
+  await saveLike(first.id, true);
+  await communityServerSettled();
+  expect(readLikedCommunityItems().has(first.id)).toBe(false);
+  expect(communityServerLikes(first.id)).toBe(0);
+
+  writeCommunityReactions({ [first.id]: ['love'] });
+  await saveReaction(first.id, 'love', true);
+  expect(readCommunityReactions()[first.id]).toEqual([]);
+  expect(communityServerReactions(first.id)).toEqual({});
+
+  // 404 for a retired post reverts the optimistic mark and triggers a refresh dropping the post.
+  putStatus = 404;
+  serverItems = [second];
+  writeLikedCommunityItems(new Set([first.id]));
+  await saveLike(first.id, true);
+  await communityServerSettled();
+  await loadCommunityServer();
+  expect(readLikedCommunityItems().has(first.id)).toBe(false);
+  expect(communityItems().map(item => item.id)).toEqual([second.id]);
+});
+
+it('strips malformed optional fields when adopting server items', async () => {
+  const dirty = {
+    ...first,
+    id: 'dirty-item',
+    images: 'https://example.invalid/not-an-array.png',
+    keyPoints: { en: 42, 'zh-CN': ['ok'] },
+  } as unknown as CommunityFeedItem;
+  fakeServer({ items: [dirty] });
+  await loadCommunityServer();
+  const loaded = communityItems()[0];
+  expect(loaded.id).toBe('dirty-item');
+  expect(loaded.images).toBeUndefined();
+  expect(loaded.keyPoints).toBeUndefined();
 });
