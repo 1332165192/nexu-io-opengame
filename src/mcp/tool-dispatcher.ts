@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { assetReadToolResult, type AssetReadResult } from '../../shared/asset-library.ts';
 import { designScenarios } from '../../shared/design-project.ts';
 import { inlineVideoUri } from '../../shared/inline-video.ts';
+import type { externalGameTools } from '../../shared/external-game-mcp.ts';
+import type { ExternalGameProjectTool } from '../services/external-game-projects.ts';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
 import { queryHostedCommunityFeed } from '../services/game-community.ts';
 import { pilotGameOperation } from './pilot-game-kernel.ts';
@@ -106,6 +108,7 @@ export interface McpDispatchContext {
   boundProjectId?: string;
   supportsMcpAppsUi: boolean;
   skipMcpToolTracking?: boolean;
+  externalGame?: { definition: typeof externalGameTools[number]; call?: ExternalGameProjectTool };
   templatePresentation?: McpTemplatePresentation | null;
   renderTemplateRecommendations?: (
     presentation: McpTemplatePresentation,
@@ -367,6 +370,21 @@ export class McpToolDispatcher {
           content: [{ type: 'text', text: JSON.stringify(result) }],
           structuredContent: result,
         };
+      }
+
+      if (ctx.externalGame && ctx.externalGame.definition.name === name) {
+        const { definition, call } = ctx.externalGame;
+        const readOnly = definition.annotations.readOnlyHint;
+        requireToolScopes(ctx.auth, [readOnly ? 'projects:read' : 'projects:write']);
+        if (!readOnly && (!hasMinRole(ctx.auth, 'editor') || (ctx.auth.effectiveWriteAccess !== undefined && ctx.auth.effectiveWriteAccess !== 'writable'))) {
+          throw new CloudError('FORBIDDEN', 'This workspace is read-only.', { applied: false });
+        }
+        validateInput(definition.inputSchema, rawArgs);
+        if (!call) throw new CloudError('SERVICE_UNAVAILABLE', 'Game storage is unavailable.', { applied: false });
+        accepted = true;
+        const result = await call(ctx.auth, definition.name, argsObj);
+        emitToolFinished('success', { replayed: result.replayed === true });
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
       }
 
       // 1. Optional negotiated MCP Apps presentation tools.

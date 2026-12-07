@@ -18,6 +18,7 @@ import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-
 import type { PilotTurnTokenIssuer } from '../src/auth/pilot-turn-grants.ts';
 import type { PilotTurnClaims } from '../src/auth/pilot-turn-token.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
+import { checkPilotDelivery } from './cloud/pilot/delivery.ts';
 import { setLibraryAccess, type LibraryIndexInput, type LibraryVersionFile } from './cloud/shelf/library-index.ts';
 import { configuredRemixShelf } from './cloud/shelf-remix.ts';
 import { cloudDataDir, cloudDataKey, isCloudDataOwner, listCloudDataOwners, type CloudDataOwner } from '../shared/cloud-data-dir.ts';
@@ -54,6 +55,8 @@ export type CloudBridgeOptions = {
 };
 
 export type CloudBridge = {
+  createOwnedGame(owner: CloudDataOwner, title: string, requestId: string): Promise<{ projectId: string; versionId: string }>;
+  refreshGameDelivery(owner: CloudDataOwner, gameId: string): Promise<void>;
   importGameProp(owner: CloudDataOwner, gameId: string, catalogId: unknown, palette?: unknown): ReturnType<import('../game-projects.ts').GameProjects['importBuiltInProp']>;
   customizeGame(owner: CloudDataOwner, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
@@ -198,6 +201,22 @@ export async function createCloudBridge(
   const gameTools = gameToolsModule.createCloudGameTools({ storeFor, shelf });
 
   return {
+    async createOwnedGame(owner, title, requestId) {
+      if (!isCloudDataOwner(owner)) throw new games.GameError('Invalid workspace', 400);
+      if (!shelf) throw new games.GameError('Shelf storage is unavailable', 503);
+      const store = await storeFor(owner);
+      const { game } = await games.gameProjectsFor(store.directory).create({
+        prompt: title, genre: null, style: null, setting: null, multiplayer: false, requestId,
+      }, title);
+      if (!game.shelfRevision) throw new games.GameError('The game has no confirmed Shelf version', 503);
+      return { projectId: game.id, versionId: game.shelfRevision };
+    },
+    async refreshGameDelivery(owner, gameId) {
+      if (!isCloudDataOwner(owner)) throw new games.GameError('Invalid workspace', 400);
+      const store = await storeFor(owner);
+      const delivery = await checkPilotDelivery({ games: games.gameProjectsFor(store.directory), gameId, shelf: shelf ?? null });
+      if (delivery === 'unreadable' || delivery === 'not-in-shelf') throw new games.GameError('Cannot refresh the game delivery', 503);
+    },
     async importGameProp(owner, gameId, catalogId, palette) {
       const store = await storeFor(owner);
       return games.gameProjectsFor(store.directory).importBuiltInProp(gameId, catalogId, palette);

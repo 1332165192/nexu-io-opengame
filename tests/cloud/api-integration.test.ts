@@ -1584,12 +1584,13 @@ describe('Cloud API Entrypoint — Health Probes', () => {
 // ---------------------------------------------------------------------------
 
 describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstrap', () => {
-  it('offers workspace media to external OpenGame clients independently of Studio and Pilot', async (t) => {
+  it('offers workspace media and owned games to external OpenGame clients independently of Pilot', async (t) => {
     const { app, authStore, config, db, gateway, eventBus, storage, library } = createApiFixture({ config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc' } });
-    const names = ['openmotion_media_use', 'openmotion_assets_use'];
+    const names = ['openmotion_media_use', 'openmotion_assets_use', 'opendesign_project_read', 'opendesign_project_write', 'opendesign_file_read', 'opendesign_file_write', 'opendesign_present'];
     for (const path of ['/api/health', '/motion-api/health']) {
       const health = await (await app.request(path)).json();
-      assert.deepEqual(health.mcp, { protocol: 1, tools: names });
+      assert.equal(health.mcp.protocol, 1);
+      assert.deepEqual(health.mcp.tools.toSorted(), names.toSorted());
     }
     const authorizationUrl = `${config.OIDC_ISSUER}/authorize`;
     t.mock.method(OidcService.prototype, 'startLogin', async () => ({ authorizationUrl, state: 'state', txCookieValue: 'test-login' }));
@@ -1607,7 +1608,7 @@ describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
       assert.ok((await response.text()).includes(config.APP_PUBLIC_ORIGIN + '/mcp'));
     }
     const resource = await (await app.request('/.well-known/oauth-protected-resource/mcp')).json();
-    assert.deepEqual(resource.scopes_supported, ['mcp:tools', 'assets:read', 'media:generate']);
+    assert.deepEqual(resource.scopes_supported, ['mcp:tools', 'assets:read', 'media:generate', 'projects:read', 'projects:write']);
     assert.equal((await app.request('/mcp', { method: 'POST' })).status, 401);
     const redirectUri = 'http://127.0.0.1:43877/callback';
     const registration = await app.request('/oauth/register', {
@@ -1622,7 +1623,10 @@ describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
       code_challenge_method: 'S256', resource: resource.resource,
     });
     const consent = await app.request('/oauth/authorize?' + authorization, { headers: { Cookie: cookie } });
-    const consentToken = /name="consent_token" value="([^"]+)"/.exec(await consent.text())?.[1];
+    const consentPage = await consent.text();
+    assert.match(consentPage, /创建和修改我的游戏/);
+    assert.match(consentPage, /使用创建游戏的账号登录后试玩指定版本/);
+    const consentToken = /name="consent_token" value="([^"]+)"/.exec(consentPage)?.[1];
     assert.ok(consentToken);
     const approval = await app.request('/oauth/authorize', {
       method: 'POST', headers: { Cookie: cookie, Origin: config.APP_PUBLIC_ORIGIN },
@@ -1648,7 +1652,7 @@ describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
     assert.equal(init.status, 200);
     headers['Mcp-Session-Id'] = init.headers.get('mcp-session-id')!;
     const listed = (await (await rpc('tools/list', {})).json()).result.tools;
-    assert.deepEqual(listed.map((tool: { name: string }) => tool.name), names);
+    assert.deepEqual(listed.map((tool: { name: string }) => tool.name).sort(), names.toSorted());
     const invoke = async (name: string, action: string, args: Record<string, unknown> = {}) =>
       (await (await rpc('tools/call', { name, arguments: { action, ...args } })).json()).result;
     assert.deepEqual((await invoke('openmotion_assets_use', 'jobs')).structuredContent.jobs, []);
@@ -1693,7 +1697,7 @@ describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
       assert.ok(isIntegrationInfo(info));
       assert.equal(info.workspaceId, workspaceId);
       assert.equal(info.transport.type, 'streamable-http');
-      assert.deepEqual(info.tools.map((tool: { name: string }) => tool.name), names);
+      assert.deepEqual(info.tools.map((tool: { name: string }) => tool.name).sort(), names.toSorted());
     }
 
     const call = (headers: Record<string, string>) => app.request('/motion-api/phase1/call', {
@@ -4305,6 +4309,19 @@ function cloudPreviewTemplateSource(): GamePlayContentSource {
 describe('Cloud API Entrypoint — Cloud game play isolated preview gate', () => {
   const MAIN_ORIGIN = 'https://motion.example.test';
   const PREVIEW_ORIGIN = 'https://preview.example.test';
+
+  it('routes private game documents to browser sign-in only on the app host', async () => {
+    const { app } = createApiFixture({ config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc',
+      APP_PUBLIC_ORIGIN: MAIN_ORIGIN, PREVIEW_PUBLIC_ORIGIN: PREVIEW_ORIGIN } });
+    const path = `/games/preview/${randomUUID()}/${randomUUID()}/stars/r7`;
+    const expired = await app.request(`${MAIN_ORIGIN}${path}?returnTo=https://outside.test`, {
+      headers: { Cookie: `${SESSION_COOKIE_NAME}=expired-session-token` },
+    });
+    assert.equal(expired.status, 302);
+    assert.equal(expired.headers.get('location'), `/auth/login?returnTo=${encodeURIComponent(path)}`);
+    assert.equal((await app.request(PREVIEW_ORIGIN + path)).status, 403);
+    assert.equal((await app.request('https://unknown.example.test' + path)).status, 404);
+  });
 
   it('requires a scoped token for play, blocks other game routes, and never sets cookies on the preview origin', async () => {
     const { app } = createApiFixture({

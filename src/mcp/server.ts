@@ -1,4 +1,5 @@
 import { externalMediaTools } from '../../shared/external-media-mcp.ts';
+import { externalGameTools } from '../../shared/external-game-mcp.ts';
 import { assetUseTool } from '../../shared/cloud-asset-tools.ts';
 import { Server } from '@modelcontextprotocol/server';
 import { createToolRegistry } from '../../shared/mcp-registry.ts';
@@ -17,6 +18,7 @@ import {
   type McpTemplatePresentation,
 } from './resources.ts';
 import { CloudError } from '../contracts/errors.ts';
+import type { ExternalGameProjectTool } from '../services/external-game-projects.ts';
 import { formatErrorResult, type McpToolDispatcher } from './tool-dispatcher.ts';
 import { pilotTurnGameTools } from './pilot-game-kernel.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
@@ -36,7 +38,8 @@ export interface McpSessionState {
 }
 
 export interface CreatePerRequestMcpServerOptions {
-  mediaOnly?: boolean;
+  hostedOpenGame?: boolean;
+  externalGameTool?: ExternalGameProjectTool;
   auth: AuthContext;
   sessionState: McpSessionState | null;
   dispatcher: McpToolDispatcher;
@@ -114,13 +117,15 @@ const mediaToolDefinitions = externalMediaTools.map(({ name, description, action
   return { ...tool, description, inputSchema };
 });
 
+const externalTools = [...mediaToolDefinitions, ...externalGameTools];
+
 /**
  * Constructs a lightweight per-request `@modelcontextprotocol/server@2.4.0` `Server`
  * hydrated with `(auth, sessionState)` so multi-replica `api` pods need ZERO sticky sessions
  * while preserving negotiated MCP Apps UI extensions and HostContext.
  */
 export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOptions): Server {
-  const supportsUi = !options.mediaOnly && options.sessionState?.supportsMcpAppsUi === true;
+  const supportsUi = !options.hostedOpenGame && options.sessionState?.supportsMcpAppsUi === true;
   const templatePresentation = supportsUi
     ? (options.templatePresentation ?? getCachedTemplatePresentation())
     : null;
@@ -137,14 +142,14 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
   // A cloud Pilot turn gets only the workspace game tools for its one game (OPEND-6188). Pilot generates game
   // assets itself and writes them into the game project, so media and asset-library tools are not offered.
   const pilotTurn = options.auth.authMethod === 'pilot_turn' ? options.auth.pilotTurn : undefined;
-  const tools = options.mediaOnly ? mediaToolDefinitions : pilotTurn ? pilotTurnGameTools : registry.tools;
+  const tools = options.hostedOpenGame ? externalTools : pilotTurn ? pilotTurnGameTools : registry.tools;
   const envLine = `Connected cloud server origin: ${options.publicOrigin.replace(/\/+$/, '')} (workspace: ${options.auth.workspaceId}, auth: ${options.auth.authMode}).`;
   const instructions = (pilotTurn
     ? [
         envLine,
         `Game tools act only on game ${pilotTurn.gameId} and read the Shelf revision named by the X-Shelf-Revision header.`,
       ]
-    : options.mediaOnly ? [envLine, ...externalMediaTools.map(tool => tool.description)] : [
+    : options.hostedOpenGame ? [envLine, ...externalTools.map(tool => tool.description)] : [
         registry.instructions,
         envLine,
         cloudMcpLocalMigrationInstructions(options.publicOrigin),
@@ -153,14 +158,14 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
 
   const server = new Server(
     {
-      name: options.mediaOnly ? 'opengame' : 'openmotion',
-      title: options.mediaOnly ? 'OpenGame' : 'OpenMotion',
+      name: options.hostedOpenGame ? 'opengame' : 'openmotion',
+      title: options.hostedOpenGame ? 'OpenGame' : 'OpenMotion',
       version: VERSION,
     },
     {
       capabilities: {
         tools: {},
-        ...(options.mediaOnly ? {} : { resources: {} }),
+        ...(options.hostedOpenGame ? {} : { resources: {} }),
       },
       instructions,
     },
@@ -180,13 +185,18 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
   });
 
   server.setRequestHandler('tools/call', async (request) => {
-    if (options.mediaOnly) {
-      const tool = mediaToolDefinitions.find(entry => entry.name === request.params.name);
-      if (!tool) return formatErrorResult(new CloudError('NOT_FOUND', 'Unknown OpenGame media tool.', { applied: false }));
-      try {
-        validateInput(tool.inputSchema, request.params.arguments ?? {});
-      } catch (error) {
-        return formatErrorResult(error);
+    const gameTool = options.hostedOpenGame && externalGameTools.find(tool => tool.name === request.params.name);
+    if (options.hostedOpenGame) {
+      const name = request.params.name;
+      const mediaTool = mediaToolDefinitions.find(entry => entry.name === name);
+      if (mediaTool) {
+        try {
+          validateInput(mediaTool.inputSchema, request.params.arguments ?? {});
+        } catch (error) {
+          return formatErrorResult(error);
+        }
+      } else if (!gameTool) {
+        return formatErrorResult(new CloudError('NOT_FOUND', 'Unknown hosted OpenGame tool.', { applied: false }));
       }
     }
     const result = await options.dispatcher.dispatch(
@@ -200,13 +210,14 @@ export function createPerRequestMcpServer(options: CreatePerRequestMcpServerOpti
         templatePresentation,
         renderTemplateRecommendations: cachedShowTemplateRecommendations ?? undefined,
         onBindSelection: options.onBindSelection,
+        ...(gameTool ? { externalGame: { definition: gameTool, call: options.externalGameTool } } : {}),
         ...(options.shelfRevision ? { shelfRevision: options.shelfRevision } : {}),
       },
     );
     return result;
   });
 
-  if (options.mediaOnly) return server;
+  if (options.hostedOpenGame) return server;
 
   server.setRequestHandler('resources/list', async () => {
     return {

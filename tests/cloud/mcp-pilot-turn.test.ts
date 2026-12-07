@@ -229,8 +229,8 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
     assert.equal(res.status, 401);
   });
 
-  it('lists only the enabled game tools for a Pilot turn and none of them for a PAT', async () => {
-    const { app, token, store, tenant } = setup();
+  it('keeps the Pilot turn contract separate from the hosted project and media tools available to a PAT', async () => {
+    const { app, token, store, tenant, bridgeCalls } = setup();
     const pilotNames = await listToolNames(app, token);
     assert.deepEqual([...pilotNames].sort(), [...KERNEL_NAMES].sort());
 
@@ -247,12 +247,15 @@ describe('Pilot turn tokens on cloud /mcp (OPEND-6188)', () => {
       { name: 'PAT' },
     );
     const patNames = await listToolNames(app, pat.token);
-    assert.ok(patNames.every(name => !KERNEL_NAMES.includes(name)));
-    assert.ok(patNames.includes('openmotion_media_use'));
+    assert.deepEqual(patNames.toSorted(), [
+      'opendesign_project_read', 'opendesign_project_write', 'opendesign_file_read', 'opendesign_file_write',
+      'opendesign_present', 'openmotion_media_use', 'openmotion_assets_use',
+    ].sort());
 
-    const patCall = await callTool(app, pat.token, 'opendesign_project_read', { ...project, action: 'get' });
+    const patCall = await callTool(app, pat.token, 'opendesign_verify', { ...project, action: 'verify' });
     assert.equal(patCall.result.isError, true);
     assert.equal(patCall.result.structuredContent.error?.status, 404);
+    assert.equal(bridgeCalls.length, 0);
   });
 
   it('rejects media, asset-library and other non-game tools in a Pilot turn with 404', async () => {

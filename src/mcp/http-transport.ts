@@ -37,6 +37,7 @@ import {
   loadOptionalTemplatePresentation,
   type McpSessionState,
 } from './server.ts';
+import type { ExternalGameProjectTool } from '../services/external-game-projects.ts';
 import type { McpToolDispatcher } from './tool-dispatcher.ts';
 
 export const DEFAULT_MCP_SESSION_TTL_SEC = 86_400; // 24 hours
@@ -268,6 +269,7 @@ function normalizeStreamableHttpRequest(request: Request): Request {
 export interface McpHttpTransportDeps {
   config: AppConfig;
   dispatcher: McpToolDispatcher;
+  externalGameTool?: ExternalGameProjectTool;
   sessionStore: McpSessionStore;
   eventBus?: McpEventBusPort;
   rateLimiter?: Pick<RateLimiter, 'consume'>;
@@ -462,12 +464,13 @@ export class McpStreamableHttpHandler {
         }
       : undefined;
 
-    const mediaOnly = this.deps.config.APP_PRODUCT === 'opengame' && auth.authMethod !== 'pilot_turn';
+    const hostedOpenGame = this.deps.config.APP_PRODUCT === 'opengame' && auth.authMethod !== 'pilot_turn';
     const templatePresentation =
-      !mediaOnly && sessionState?.supportsMcpAppsUi === true ? await loadOptionalTemplatePresentation() : null;
+      !hostedOpenGame && sessionState?.supportsMcpAppsUi === true ? await loadOptionalTemplatePresentation() : null;
 
     const server = createPerRequestMcpServer({
-      mediaOnly,
+      hostedOpenGame,
+      externalGameTool: this.deps.externalGameTool,
       auth,
       sessionState,
       dispatcher: this.deps.dispatcher,
