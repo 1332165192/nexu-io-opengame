@@ -399,6 +399,40 @@ describe('cloud bridge requests', () => {
   });
 });
 
+describe('cloud bridge pickup of cloud turns', () => {
+  it('at startup revokes a kept Pilot grant whose conversation is gone, with the session it was issued under', async () => {
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-grants-'));
+    const chatId = '00000000-0000-4000-8000-0000000000c1';
+    const grant = { id: 'grant-orphan', token: `amr-grant-${'o'.repeat(43)}`, actor: 'actor', workspace: 'workspace', expires: '9999-01-01T00:00:00Z' };
+    const grantFile = path.join(cloudDataDir(dataDir, { workspaceId: WORKSPACE_A, userId: USER_1 }), 'super-agent', 'pilot-grants', `${chatId}.json`);
+    await mkdir(path.dirname(grantFile), { recursive: true });
+    await writeFile(grantFile, JSON.stringify({ requestId: `og-turn:${chatId}:req-1`, sessionKey: 'session-hash', grant, savedAt: Date.now() }));
+    const revoked: string[] = [];
+    const sessions: string[] = [];
+    const amrPilotAuth = {
+      revokePilotGrant: async ({ id }: { id: string }) => { revoked.push(id); },
+    } as unknown as NonNullable<Parameters<typeof createCloudBridge>[0]['amrPilotAuth']>;
+    const bridge = await createCloudBridge({
+      dataDir,
+      publicOrigin: PUBLIC_ORIGIN,
+      amrPilotAuth,
+      pilotSession: key => {
+        sessions.push(key);
+        return { key, readIdentity: async () => ({ actor: 'actor', workspace: 'workspace' }) };
+      },
+    });
+    try {
+      for (let i = 0; i < 200 && existsSync(grantFile); i += 1) await new Promise(resolve => setTimeout(resolve, 10));
+      assert.equal(existsSync(grantFile), false, 'the grant file is removed');
+      assert.deepEqual(revoked, ['grant-orphan']);
+      assert.deepEqual(sessions, ['session-hash']);
+    } finally {
+      await bridge.close();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('cloud data directory keys', () => {
   it('names a person\'s directory by its path under the data disk, and any other directory by its name', async () => {
     const { cloudDataDir, dataDirKey } = await import('../shared/cloud-data-dir.ts');

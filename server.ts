@@ -625,6 +625,16 @@ function requestOriginMatches(
   }
 }
 
+/** The runtime a conversation turn of this store runs with; the cloud bridge also uses it to pick up turns. */
+export function superAgentRuntimeFor(store: WorkspaceStore, context: Service, origin: string, pilotAccess?: PilotAccess) {
+  return {
+    pilotAccess,
+    origin,
+    phase1: () => ensurePhase1(store, context, origin),
+    runtimeRoot: context.runtimeRoot,
+  };
+}
+
 export async function handler(req: IncomingMessage, res: ServerResponse, store = sharedStore, context = service, pilotAccess?: PilotAccess) {
   res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Cache-Control', 'no-store');
   const rawPath = (req.url || '/').split('?', 1)[0];
@@ -1050,12 +1060,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     }
     if (motionRequest && url.pathname.startsWith('/api/super-agent')) {
       const superAgent = superAgentConversations(store, context.tracking);
-      const superAgentRuntime = () => ({
-        pilotAccess,
-        origin: originUrl,
-        phase1: () => ensurePhase1(store, context, originUrl),
-        runtimeRoot: context.runtimeRoot,
-      });
+      const superAgentRuntime = () => superAgentRuntimeFor(store, context, originUrl, pilotAccess);
       if (url.pathname === '/api/super-agent/resources' && req.method === 'GET') {
         const modality = url.searchParams.get('modality');
         const groupBy = url.searchParams.get('groupBy');
