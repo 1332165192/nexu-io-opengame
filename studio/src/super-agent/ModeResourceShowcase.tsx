@@ -79,6 +79,13 @@ import moneyCatchPiggyArt from '../../../templates/games/catch-piggy/cover.webp'
 import moneyScrewPuzzleArt from '../motion/game/hero-art/money-screw-puzzle.webp';
 import moneySnowDashArt from '../../../templates/games/snow-dash-runner/cover.webp';
 import moneyTileStackArt from '../motion/game/hero-art/money-tile-stack.webp';
+import epicBlackMythWukongArt from '../motion/game/hero-art/black-myth-wukong.webp';
+import epicForzaHorizon5Art from '../motion/game/hero-art/forza-horizon-5.webp';
+import epicGtaViArt from '../motion/game/hero-art/gta-vi.webp';
+import epicOriArt from '../motion/game/hero-art/ori.webp';
+import epicSeaOfStarsArt from '../motion/game/hero-art/sea-of-stars.webp';
+import epicSilksongArt from '../motion/game/hero-art/silksong.webp';
+import epicZeldaArt from '../motion/game/hero-art/zelda.webp';
 import lunarRef from '../motion/scene-art/apollo-11.jpg';
 import speakerRoomRef from '../motion/scene-art/speaker-room.webp';
 import speakerStudioRef from '../motion/scene-art/speaker-studio.webp';
@@ -482,8 +489,15 @@ const MONEY_HERO_COLUMNS: [MoneyGameCover, MoneyGameCover][] = [
     { id: 'catch-fish', src: moneyCatchFishArt },
   ],
 ];
-const EPIC_HERO_IDS = [
-  'silksong', 'ori', 'forza-horizon-5', 'gta-vi', 'black-myth-wukong', 'zelda', 'sea-of-stars',
+// Cards play their highlight clip. A build without the published clip shows the still art instead of an empty frame.
+const EPIC_HERO_COVERS = [
+  { id: 'silksong', src: epicSilksongArt },
+  { id: 'ori', src: epicOriArt },
+  { id: 'forza-horizon-5', src: epicForzaHorizon5Art },
+  { id: 'gta-vi', src: epicGtaViArt },
+  { id: 'black-myth-wukong', src: epicBlackMythWukongArt },
+  { id: 'zelda', src: epicZeldaArt },
+  { id: 'sea-of-stars', src: epicSeaOfStarsArt },
 ];
 
 function useGameHeroPlayback() {
@@ -532,14 +546,15 @@ function MoneyGameCoverGallery() {
   );
 }
 
-function EpicGameCoverStage() {
+export function EpicGameCoverStage() {
   const { setStage, playback } = useGameHeroPlayback();
   return (
     <div className="om-sa-game-cover-stage" ref={setStage} aria-hidden="true">
-      {EPIC_HERO_IDS.map(id => {
+      {EPIC_HERO_COVERS.map(({ id, src }) => {
         const clip = gamePreviewUrl(`hero-${id}`);
         return (
-          <figure key={id} className="om-sa-game-hero-cover">
+          <figure key={id} className="om-sa-game-hero-cover" data-cover-id={id}>
+            {!clip && <img src={src} alt="" decoding="async" />}
             {playback !== 'hidden' && clip && (
               <video key={playback} className="om-sa-game-highlight" src={clip}
                 autoPlay={playback === 'play'} muted loop playsInline preload={playback === 'play' ? 'auto' : 'metadata'} />
