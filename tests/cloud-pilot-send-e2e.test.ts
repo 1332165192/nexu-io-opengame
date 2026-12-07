@@ -196,7 +196,7 @@ test('cloud turn: the message reaches Pilot once, with game facts, after the sen
   }
 }));
 
-test('a Pilot tool card shows its result and the artifact a JSON result presents (OPEND-6302)', () => fixture(async store => {
+test('a Pilot tool card shows its arguments, its result and the artifact a JSON result presents (OPEND-6302)', () => fixture(async store => {
   const saved = { ...process.env };
   const service = new SuperAgentConversations(store);
   const presented = { artifact: { id: 'art-1', kind: 'web', title: 'Space Run', url: 'https://example.com/space-run' } };
@@ -224,6 +224,8 @@ test('a Pilot tool card shows its result and the artifact a JSON result presents
     const card = finished.messages.find(message => message.id === 'tool:c1')?.toolEvent;
     assert.ok(card);
     assert.equal(card.status, 'completed');
+    assert.equal(card.label, 'Presenting the game');
+    assert.deepEqual(JSON.parse(card.inputPreview ?? ''), { studio: 'game', projectId: 'p-1' });
     assert.equal(card.artifactId, 'art-1');
     assert.deepEqual(JSON.parse(card.outputPreview ?? ''), presented);
   } finally {

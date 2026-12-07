@@ -6086,7 +6086,11 @@ export class SuperAgentConversations {
             ...(fileOp ? { fileOp } : {}),
             ...(files ? { files } : {}),
             summary,
-            inputPreview: prevEvent?.inputPreview ?? previewJson(toolArgs, 1800),
+            // Arguments can arrive only with the result: Pilot starts a tool from a draft, before the model's
+            // reply with the arguments settles. Otherwise keep the preview shown while the tool ran.
+            inputPreview: Object.keys(toolArgs).length > 0
+              ? previewJson(toolArgs, 1800)
+              : prevEvent?.inputPreview ?? previewJson(toolArgs, 1800),
             outputPreview: previewJson(ev.output, 2400),
             validationPassed: validated,
             ...(artifact ? { artifactId: artifact.id } : prevEvent?.artifactId ? { artifactId: prevEvent.artifactId } : {}),
