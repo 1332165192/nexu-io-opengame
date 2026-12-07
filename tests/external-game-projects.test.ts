@@ -14,7 +14,7 @@ import { GameBundleFiles } from '../src/services/game-bundle-files.ts';
 import { GamePlayService } from '../src/services/game-play-service.ts';
 import { CloudUserGameProjectReadPort } from '../src/services/game-search-service.ts';
 import { ShelfGameSource } from '../src/services/shelf-game-source.ts';
-import { createBrowserSession, SESSION_COOKIE_NAME } from '../src/auth/session.ts';
+import { createBrowserSession, SESSION_COOKIE_NAME, SILENT_SESSION_COOKIE_NAME, silentSessionBinding } from '../src/auth/session.ts';
 import { InMemoryAuthStore } from '../src/auth/store.ts';
 import { parseConfig } from '../src/infra/config.ts';
 import { ownedGamePreviewRoutes } from '../src/routes/games/owned-preview.ts';
@@ -190,6 +190,8 @@ test('external games use the My Games creation receipt and an atomic, owner-scop
   const cookie = async (actor: AuthContext) => `${SESSION_COOKIE_NAME}=${(await createBrowserSession(store, actor)).token}`;
   const ownerHeaders = { cookie: await cookie(auth) };
   const peerHeaders = { cookie: await cookie(teammate) };
+  const silentSession = await createBrowserSession(store, { ...auth, token: `${silentSessionBinding({})}.${crypto.randomUUID()}` });
+  const silentHeaders = { cookie: `${SILENT_SESSION_COOKIE_NAME}=${silentSession.token}` };
   for (const isolated of [true, false]) {
     const previewOrigin = isolated ? 'https://preview.example.test' : undefined;
     const config = parseConfig({ NODE_ENV: 'test', APP_PRODUCT: 'opengame', WORKER_ROLE: 'api', APP_PUBLIC_ORIGIN: appOrigin,
@@ -205,6 +207,7 @@ test('external games use the My Games creation receipt and an atomic, owner-scop
     assert.equal(anonymous.headers.get('location'), `/auth/login?returnTo=${encodeURIComponent(playUrl.pathname)}`);
     assert.equal((await http.request(playUrl.href, { headers: { authorization: 'Bearer test' } })).status, 302);
     assert.equal((await http.request(playUrl.href, { headers: peerHeaders })).status, 404);
+    assert.equal((await http.request(playUrl.href, { headers: silentHeaders })).status, 200);
     assert.equal((await http.request(playUrl.href.replace(auth.userId, teammate.userId), { headers: ownerHeaders })).status, 404);
     assert.equal((await http.request(playUrl.href.replace(appOrigin, 'https://other.example.test'), { headers: ownerHeaders })).status, 404);
     const page = await http.request(playUrl.href, { headers: ownerHeaders });

@@ -207,7 +207,7 @@ async function finalizeAuthContext(
 
 /** Resolve a real browser session within the workspace named by an owner-only document link. */
 export async function resolveDocumentSession(deps: AuthMiddlewareDeps, request: Request, workspaceId: string) {
-  const token = parseCookies(request.headers.get('cookie'))[SESSION_COOKIE_NAME];
+  const token = readBrowserSessionToken(parseCookies(request.headers.get('cookie')));
   if (!token) return null;
   const session = await resolveBrowserSession(deps.store, token, {
     authMode: deps.config.AUTH_MODE, requestedWorkspaceId: workspaceId, cache: deps.cache,
