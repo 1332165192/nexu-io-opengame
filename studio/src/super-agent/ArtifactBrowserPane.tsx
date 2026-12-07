@@ -4305,12 +4305,12 @@ export function ArtifactBrowserPane({
                 />
               </Tooltip>
               {toolbarSurpriseAction && (
-                <Tooltip label={t('Surprise me')}>
+                <Tooltip label={t('Surprise me', undefined, 'game')}>
                   <IconButton
                     variant="plain"
                     className="om-sa-new-tab-btn om-sa-surprise-tab-btn"
                     data-browser-game-surprise
-                    aria-label={t('Surprise me')}
+                    aria-label={t('Surprise me', undefined, 'game')}
                     onClick={toolbarSurpriseAction}
                     icon={<RemixIcon name="gamepad-line" size={15} />}
                   />
@@ -4692,7 +4692,7 @@ export function ArtifactBrowserPane({
                     <RemixIcon name="gamepad-fill" size={18} />
                   </span>
                   <span className="om-sa-newtab-surprise-copy">
-                    <strong>{t('Surprise me')}</strong>
+                    <strong>{t('Surprise me', undefined, 'game')}</strong>
                     <small>{t('Jump straight into a random game from {count} titles', { count: Math.max(1, gameFeed.totalPoolCount) })}</small>
                   </span>
                   <RemixIcon name="arrow-right-up-line" size={16} />

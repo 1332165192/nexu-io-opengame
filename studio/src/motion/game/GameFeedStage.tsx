@@ -1142,11 +1142,11 @@ export function GameFeedStage({
 
           {onSurpriseMe && (
             <div className="om-gf-rail-item" data-action="surprise">
-              <Tooltip label={t('Surprise me')} side="left">
+              <Tooltip label={t('Surprise me', undefined, 'game')} side="left">
                 <IconButton
                   variant="plain"
                   className="om-gf-action-btn"
-                  aria-label={t('Surprise me')}
+                  aria-label={t('Surprise me', undefined, 'game')}
                   onClick={onSurpriseMe}
                   icon={<RemixIcon name="gamepad-line" size={18} />}
                 />

@@ -37,9 +37,12 @@ describe('editor language resources', () => {
     expect(translate('zh-CN', 'Remix', undefined, 'game')).toBe('二创');
     expect(translate('zh-CN', 'Remix')).toBe('做同款');
     expect(translate('zh-CN', 'Remix · {title}', { title: '黄金矿工' })).toBe('二创 · 黄金矿工');
+    expect(translate('en', 'Surprise me', undefined, 'game')).toBe('Surprise me');
+    expect(translate('zh-CN', 'Surprise me', undefined, 'game')).toBe('随机试玩');
     for (const { locale } of languages) {
       if (locale === 'en' || locale === 'zh-CN') continue;
       expect(translate(locale, 'Remix', undefined, 'game'), locale).toBe(translate(locale, 'Remix'));
+      expect(translate(locale, 'Surprise me', undefined, 'game'), locale).toBe(translate(locale, 'Surprise me'));
     }
   });
 

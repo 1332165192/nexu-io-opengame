@@ -720,7 +720,7 @@ export function GameStudio({
               <option value="relevance">{t('Relevance')}</option><option value="plays">{t('Most played')}</option><option value="newest">{t('Newest')}</option></select></label>
             <Button variant="plain" type="button" className="om-game-surprise-btn" onClick={openSurpriseGame}>
               <RemixIcon name="sparkling-fill" size={14} />
-              <span>{t('Surprise me')}</span>
+              <span>{t('Surprise me', undefined, 'game')}</span>
             </Button>
           </span>
         </div>
