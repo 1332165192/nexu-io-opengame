@@ -268,6 +268,14 @@ export function maskNonExecutableHtml(html: string): string {
   return scanExecutableHtml(html).masked;
 }
 
+/**
+ * Single-pass HTML tokenizer masking comments, nested/non-executable containers, raw `<script>`/`<style>`
+ * bodies (including unclosed ones), and quoted HTML attribute values while preserving exact tag offsets.
+ */
+export function maskHtmlRawBodiesAndQuotedAttrs(html: string): string {
+  return scanExecutableHtml(html, true).masked;
+}
+
 /** Extracts top-level active `<script>` elements from HTML without scanning inside script bodies, RCDATA containers, or comments. */
 export function extractExecutableScriptTags(html: string): ExecutableScriptTag[] {
   return scanExecutableHtml(html).scripts;
@@ -354,8 +362,11 @@ export function injectScriptTagsHtml(html: string, tags: readonly ScriptTagInjec
 export function buildStandaloneAudioGuardSnippet(): string {
   return `
   (function installStandaloneAudioGuard(targetHost) {
-    if (targetHost.__OM_AUDIO_GUARD_CTRL__ && typeof targetHost.__OM_AUDIO_GUARD_CTRL__.acquireMute === 'function') return;
-    if (!targetHost.document || typeof targetHost.document.createElement !== 'function') return;
+    if (
+      targetHost.__OM_AUDIO_GUARD_CTRL__
+      && typeof targetHost.__OM_AUDIO_GUARD_CTRL__.acquireMute === 'function'
+      && typeof targetHost.__OM_AUDIO_GUARD_CTRL__.releaseMute === 'function'
+    ) return;
     var extMutes = Object.create(null);
     var masterGains = new Set();
     var mediaRefs = typeof WeakRef === 'function' ? new Set() : null;
@@ -374,20 +385,46 @@ export function buildStandaloneAudioGuardSnippet(): string {
       return isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
     }
 
+    function suspendCtxEntry(entry) {
+      var ctx = entry && entry.ctx;
+      if (!ctx || typeof ctx.suspend !== 'function' || ctx.state !== 'running') return;
+      var tok = ++entry.suspendToken;
+      try {
+        var pending = ctx.suspend();
+        entry.suspendedByGuard = true;
+        Promise.resolve(pending).then(function () {
+          if (entry.suspendToken !== tok) return;
+          if (!isMutedNow() && entry.suspendedByGuard && typeof ctx.resume === 'function' && ctx.state === 'suspended') {
+            entry.suspendedByGuard = false;
+            try { Promise.resolve(ctx.resume()).catch(function () {}); } catch (_) {}
+          }
+        }, function () {
+          if (entry.suspendToken === tok) entry.suspendedByGuard = false;
+        });
+      } catch (_) {
+        if (entry.suspendToken === tok) entry.suspendedByGuard = false;
+      }
+    }
+
     // 1. Web Audio API (AudioContext / webkitAudioContext)
     ['AudioContext', 'webkitAudioContext'].forEach(function (name) {
       var NativeCtx = targetHost[name];
       if (typeof NativeCtx !== 'function' || NativeCtx.__omGuarded) return;
       var WrappedCtx = function () {
         var ctx = arguments.length ? new (Function.prototype.bind.apply(NativeCtx, [null].concat(Array.prototype.slice.call(arguments))))() : new NativeCtx();
+        var gain = null;
         try {
-          var gain = ctx.createGain();
-          var nativeDest = ctx.destination;
-          gain.gain.value = isMutedNow() ? 0 : 1;
-          gain.connect(nativeDest);
-          Object.defineProperty(ctx, 'destination', { configurable: true, get: function () { return gain; } });
-          masterGains.add({ ctx: ctx, gain: gain });
-        } catch (_) {}
+          if (typeof ctx.createGain === 'function') {
+            gain = ctx.createGain();
+            var nativeDest = ctx.destination;
+            gain.gain.value = isMutedNow() ? 0 : 1;
+            gain.connect(nativeDest);
+            Object.defineProperty(ctx, 'destination', { configurable: true, get: function () { return gain; } });
+          }
+        } catch (_) { gain = null; }
+        var entry = { ctx: ctx, gain: gain, suspendedByGuard: false, suspendToken: 0 };
+        masterGains.add(entry);
+        if (isMutedNow()) suspendCtxEntry(entry);
         return ctx;
       };
       WrappedCtx.prototype = NativeCtx.prototype;
@@ -410,9 +447,11 @@ export function buildStandaloneAudioGuardSnippet(): string {
         var muted = false;
         try {
           if (origVolDesc && origVolDesc.get) vol = clamp01(origVolDesc.get.call(el));
+          else if (typeof el.volume === 'number') vol = clamp01(el.volume);
           if (origMutedDesc && origMutedDesc.get) muted = !!origMutedDesc.get.call(el);
+          else if (typeof el.muted === 'boolean') muted = el.muted;
         } catch (_) {}
-        st = { volume: vol, muted: muted };
+        st = { volume: vol, muted: muted, appliedMute: false };
         mediaState.set(el, st);
         if (mediaRefs) mediaRefs.add(new WeakRef(el));
       }
@@ -424,37 +463,54 @@ export function buildStandaloneAudioGuardSnippet(): string {
       if (!st) return;
       var eff = isMutedNow();
       try {
-        if (origMutedDesc && origMutedDesc.set) origMutedDesc.set.call(el, eff || st.muted);
-        if (origVolDesc && origVolDesc.set) origVolDesc.set.call(el, eff ? 0 : st.volume);
+        if (origMutedDesc && origMutedDesc.set) {
+          origMutedDesc.set.call(el, eff || st.muted);
+        } else if ('muted' in el) {
+          if (!st.appliedMute && typeof el.muted === 'boolean') st.muted = el.muted;
+          el.muted = eff || st.muted;
+        }
+        if (origVolDesc && origVolDesc.set) {
+          origVolDesc.set.call(el, eff ? 0 : st.volume);
+        } else if ('volume' in el) {
+          if (!st.appliedMute && typeof el.volume === 'number') st.volume = clamp01(el.volume);
+          el.volume = eff ? 0 : st.volume;
+        }
+        st.appliedMute = eff;
       } catch (_) {}
     }
 
-    if (MediaProto && origVolDesc && origVolDesc.configurable) {
+    if (MediaProto && origVolDesc && origVolDesc.configurable && !(origVolDesc.get && origVolDesc.get.__omGuarded)) {
       try {
+        var volGetter = function () { var st = ensureTracked(this); return st ? st.volume : 1; };
+        volGetter.__omGuarded = true;
         Object.defineProperty(MediaProto, 'volume', {
           configurable: true,
           enumerable: origVolDesc.enumerable,
-          get: function () { var st = ensureTracked(this); return st ? st.volume : 1; },
+          get: volGetter,
           set: function (v) { var st = ensureTracked(this); if (st) st.volume = clamp01(v); applyMedia(this); }
         });
       } catch (_) {}
     }
-    if (MediaProto && origMutedDesc && origMutedDesc.configurable) {
+    if (MediaProto && origMutedDesc && origMutedDesc.configurable && !(origMutedDesc.get && origMutedDesc.get.__omGuarded)) {
       try {
+        var mutedGetter = function () { var st = ensureTracked(this); return st ? st.muted : false; };
+        mutedGetter.__omGuarded = true;
         Object.defineProperty(MediaProto, 'muted', {
           configurable: true,
           enumerable: origMutedDesc.enumerable,
-          get: function () { var st = ensureTracked(this); return st ? st.muted : false; },
+          get: mutedGetter,
           set: function (v) { var st = ensureTracked(this); if (st) st.muted = !!v; applyMedia(this); }
         });
       } catch (_) {}
     }
-    if (MediaProto && origPlay) {
+    if (MediaProto && origPlay && !origPlay.__omGuarded) {
       try {
-        MediaProto.play = function () { applyMedia(this); return origPlay.apply(this, arguments); };
+        var wrappedPlay = function () { applyMedia(this); return origPlay.apply(this, arguments); };
+        wrappedPlay.__omGuarded = true;
+        MediaProto.play = wrappedPlay;
       } catch (_) {}
     }
-    if (typeof targetHost.Audio === 'function') {
+    if (typeof targetHost.Audio === 'function' && !targetHost.Audio.__omGuarded) {
       var NativeAudio = targetHost.Audio;
       var WrappedAudio = function (src) {
         var el = arguments.length > 0 ? new NativeAudio(src) : new NativeAudio();
@@ -462,6 +518,7 @@ export function buildStandaloneAudioGuardSnippet(): string {
         return el;
       };
       WrappedAudio.prototype = NativeAudio.prototype;
+      WrappedAudio.__omGuarded = true;
       try { Object.setPrototypeOf(WrappedAudio, NativeAudio); } catch (_) {}
       try { targetHost.Audio = WrappedAudio; } catch (_) {}
     }
@@ -472,7 +529,14 @@ export function buildStandaloneAudioGuardSnippet(): string {
       masterGains.forEach(function (entry) {
         try {
           if (entry.ctx.state === 'closed') { masterGains.delete(entry); return; }
-          entry.gain.gain.value = g;
+          if (entry.gain && entry.gain.gain) entry.gain.gain.value = g;
+          if (eff) {
+            suspendCtxEntry(entry);
+          } else if (entry.suspendedByGuard && typeof entry.ctx.resume === 'function' && entry.ctx.state === 'suspended') {
+            entry.suspendToken += 1;
+            entry.suspendedByGuard = false;
+            Promise.resolve(entry.ctx.resume()).catch(function () {});
+          }
         } catch (_) {}
       });
       if (targetHost.document && typeof targetHost.document.querySelectorAll === 'function') {
@@ -509,13 +573,26 @@ export function buildStandaloneAudioGuardSnippet(): string {
 `;
 }
 
+export interface StandardSdkModulesOptions {
+  /** Custom storage key prefix (defaults to `'og:'`). */
+  namespace?: string;
+  /** When true, keep pre-installed module objects on the SDK global instead of overwriting them. */
+  preserveExisting?: boolean;
+}
+
 /**
  * Generates an ES5-compatible IIFE helper that attaches `@opengame/sdk` standard modules
  * (`env`, `sdkVersion`, `capabilities`, `has`, `onEvent`, `lifecycle`, `storage`, `device`,
- * `share`, `ui`, `engagement`) onto `root.GameBridge` without overwriting an existing `ads` module.
+ * `share`, `ui`, `engagement`) onto `root.OpenDesignGameSDK` without overwriting an existing `ads` module.
  */
-export function buildStandardSdkModulesSnippet(hostPlatform: 'openpaas' | 'playgama' | 'wechat' | 'douyin' | 'web'): string {
+export function buildStandardSdkModulesSnippet(
+  hostPlatform: 'openpaas' | 'playgama' | 'wechat' | 'douyin' | 'web',
+  options: StandardSdkModulesOptions = {},
+): string {
   const hostJson = safeJson(hostPlatform);
+  const rawNamespace = typeof options.namespace === 'string' ? options.namespace.trim() : '';
+  const storagePrefixJson = safeJson(rawNamespace || 'og:');
+  const preserveExisting = options.preserveExisting === true;
   return `
   (function installStandardSdk(targetHost) {
     var HOST = ${hostJson};
@@ -527,7 +604,8 @@ export function buildStandardSdkModulesSnippet(hostPlatform: 'openpaas' | 'playg
     var firstFrameSent = false;
     var readySent = false;
     var gameplayActive = false;
-    var storagePrefix = 'og:';
+    var storagePrefix = ${storagePrefixJson};
+    var preserveExisting = ${preserveExisting ? 'true' : 'false'};
     var memStore = Object.create(null);
 
     function emitSdk(mod, type, payload) {
@@ -887,6 +965,15 @@ export function buildStandardSdkModulesSnippet(hostPlatform: 'openpaas' | 'playg
     // ---- share ----
     var shareApi = {
       get provider() { return HOST; },
+      canShare: function () {
+        if (hostMini && typeof hostMini.shareAppMessage === 'function') return true;
+        var nav = targetHost.navigator;
+        if (nav && typeof nav === 'object') {
+          if (typeof nav.share === 'function') return true;
+          if (nav.clipboard && typeof nav.clipboard.writeText === 'function') return true;
+        }
+        return false;
+      },
       share: function (opts) {
         var o = opts || {};
         if (hostMini && typeof hostMini.shareAppMessage === 'function') {
@@ -1074,42 +1161,48 @@ export function buildStandardSdkModulesSnippet(hostPlatform: 'openpaas' | 'playg
         && KNOWN_MODULES.indexOf(name) !== -1
         && Boolean(bridge[name] && typeof bridge[name] === 'object');
     }
-    bridge.sdkVersion = '0.1.0';
-    bridge.env = Object.freeze({ mode: 'production', host: HOST, hasDom: hasDom });
-    Object.defineProperty(bridge, 'capabilities', {
-      configurable: true,
-      enumerable: true,
-      get: function () {
-        var installed = [];
-        for (var ci = 0; ci < KNOWN_MODULES.length; ci += 1) {
-          if (hasInstalledModule(KNOWN_MODULES[ci])) installed.push(KNOWN_MODULES[ci]);
-        }
-        return Object.freeze(installed);
-      }
-    });
-    bridge.has = hasInstalledModule;
-    bridge.onEvent = function (fn) {
-      if (typeof fn !== 'function') return function () {};
-      sdkEventListeners.add(fn);
-      return function () { sdkEventListeners.delete(fn); };
-    };
-    bridge.setPauseHandler = function (handler) {
-      sdkPauseHandler = handler && typeof handler === 'object'
-        ? {
-            onPause: typeof handler.onPause === 'function' ? handler.onPause : undefined,
-            onResume: typeof handler.onResume === 'function' ? handler.onResume : undefined
+    if (!preserveExisting || !bridge.sdkVersion) bridge.sdkVersion = '0.1.0';
+    if (!preserveExisting || !bridge.env) bridge.env = Object.freeze({ mode: 'production', host: HOST, hasDom: hasDom });
+    if (!preserveExisting || !Object.getOwnPropertyDescriptor(bridge, 'capabilities')) {
+      Object.defineProperty(bridge, 'capabilities', {
+        configurable: true,
+        enumerable: true,
+        get: function () {
+          var installed = [];
+          for (var ci = 0; ci < KNOWN_MODULES.length; ci += 1) {
+            if (hasInstalledModule(KNOWN_MODULES[ci])) installed.push(KNOWN_MODULES[ci]);
           }
-        : null;
-      if (bridge.ads && typeof bridge.ads.setPauseHandler === 'function') {
-        bridge.ads.setPauseHandler(sdkPauseHandler);
-      }
-    };
-    bridge.lifecycle = lifecycleApi;
-    bridge.storage = storageApi;
-    bridge.device = deviceApi;
-    bridge.share = shareApi;
-    bridge.ui = uiApi;
-    bridge.engagement = engagementApi;
+          return Object.freeze(installed);
+        }
+      });
+    }
+    if (!preserveExisting || typeof bridge.has !== 'function') bridge.has = hasInstalledModule;
+    if (!preserveExisting || typeof bridge.onEvent !== 'function') {
+      bridge.onEvent = function (fn) {
+        if (typeof fn !== 'function') return function () {};
+        sdkEventListeners.add(fn);
+        return function () { sdkEventListeners.delete(fn); };
+      };
+    }
+    if (!preserveExisting || typeof bridge.setPauseHandler !== 'function') {
+      bridge.setPauseHandler = function (handler) {
+        sdkPauseHandler = handler && typeof handler === 'object'
+          ? {
+              onPause: typeof handler.onPause === 'function' ? handler.onPause : undefined,
+              onResume: typeof handler.onResume === 'function' ? handler.onResume : undefined
+            }
+          : null;
+        if (bridge.ads && typeof bridge.ads.setPauseHandler === 'function') {
+          bridge.ads.setPauseHandler(sdkPauseHandler);
+        }
+      };
+    }
+    if (!preserveExisting || !(bridge.lifecycle && typeof bridge.lifecycle === 'object')) bridge.lifecycle = lifecycleApi;
+    if (!preserveExisting || !(bridge.storage && typeof bridge.storage === 'object')) bridge.storage = storageApi;
+    if (!preserveExisting || !(bridge.device && typeof bridge.device === 'object')) bridge.device = deviceApi;
+    if (!preserveExisting || !(bridge.share && typeof bridge.share === 'object')) bridge.share = shareApi;
+    if (!preserveExisting || !(bridge.ui && typeof bridge.ui === 'object')) bridge.ui = uiApi;
+    if (!preserveExisting || !(bridge.engagement && typeof bridge.engagement === 'object')) bridge.engagement = engagementApi;
     ${buildInstallSdkGlobalsSnippet('targetHost', 'bridge')}
   })(root);
 `;

@@ -22,6 +22,8 @@ import {
   hasOrderedPlaygamaBridgeScripts,
   hasPlaygamaBridgeScript,
   injectPlaygamaBridgeHtml,
+  resolvePlaygamaInterstitialDelay,
+  stripPlaygamaExternalSocialMeta,
   PLAYGAMA_ADAPTER_SCRIPT_FILE,
   PLAYGAMA_BRIDGE_CDN_URL,
   PLAYGAMA_BRIDGE_CONFIG_FILE,
@@ -1551,8 +1553,9 @@ test('Playgama persisted pending journal syncs immediately on reload init() and 
   failInit = false;
   failHostSet = true;
   await sdk3.init();
-  await assert.rejects(() => sdk3.storage.set('level', '99'), /host_write_failed/);
-  assert.equal(await sdk3.storage.get('level'), '42');
+  const fallbackWrite = await sdk3.storage.set('level', '99');
+  assert.deepEqual(JSON.parse(JSON.stringify(fallbackWrite)), { ok: true, provider: 'local' });
+  assert.equal(await sdk3.storage.get('level'), '99');
 });
 
 test('Playgama masks textarea scripts, catches unquoted style + //IPv4, and retries ready() through installStandardGameBridge', async () => {
@@ -2539,4 +2542,621 @@ test('GameProjects.exportChannel enforces PLAYGAMA_MAX_ARCHIVE_MB for Playgama w
   const studioZipHead = Buffer.from(await studioPlaygamaRes.arrayBuffer());
   assert.equal(studioZipHead.readUInt32LE(0), 0x04034b50);
   assert.ok(studioZipHead.length >= 65 * 1024 * 1024);
+});
+
+test('Playgama bridge handles storage rejections, stale write epochs, detached new Audio() muting, and standard module parity', async () => {
+  const localMap = new Map<string, string>();
+  const adListeners = new Map<string, Array<(state: string) => void>>();
+  let rejectHostGet = false;
+  let rejectHostSet = false;
+  let rejectHostDelete = false;
+  let rejectHostFlush = false;
+  let deferredSetReject: ((err: Error) => void) | null = null;
+  let setCallCount = 0;
+
+  class FakeAudio {
+    src: string;
+    muted = false;
+    volume = 0.8;
+    constructor(src = '') {
+      this.src = src;
+    }
+  }
+
+  const fakeWin: Record<string, unknown> = {
+    Audio: FakeAudio,
+    navigator: { language: 'zh-CN' },
+    innerWidth: 412,
+    innerHeight: 915,
+    devicePixelRatio: 2,
+    localStorage: {
+      getItem: (k: string) => (localMap.has(k) ? localMap.get(k)! : null),
+      setItem: (k: string, v: string) => { localMap.set(k, String(v)); },
+      removeItem: (k: string) => { localMap.delete(k); },
+      key: (i: number) => [...localMap.keys()][i] ?? null,
+      get length() { return localMap.size; },
+    },
+    bridge: {
+      isInitialized: true,
+      initialize: async () => {},
+      platform: {
+        id: 'playgama',
+        language: 'zh',
+        isAudioEnabled: true,
+        isPaused: false,
+        on() {},
+        sendMessage: async () => {},
+      },
+      storage: {
+        get: async () => {
+          if (rejectHostGet) throw new Error('STORAGE_NOT_AVAILABLE');
+          return null;
+        },
+        set: () => {
+          setCallCount += 1;
+          if (setCallCount === 2) {
+            return new Promise((_resolve, reject) => { deferredSetReject = reject; });
+          }
+          if (rejectHostSet) return Promise.reject(new Error('STORAGE_NOT_SUPPORTED'));
+          return Promise.resolve();
+        },
+        delete: async () => {
+          if (rejectHostDelete) throw new Error('STORAGE_QUOTA_EXCEEDED');
+        },
+        flush: async () => {
+          if (rejectHostFlush) throw new Error('STORAGE_NOT_AVAILABLE');
+        },
+      },
+      advertisement: {
+        isInterstitialSupported: true,
+        isRewardedSupported: true,
+        on(ev: string, fn: (s: string) => void) {
+          adListeners.set(ev, [...(adListeners.get(ev) ?? []), fn]);
+        },
+        off(ev: string, fn: (s: string) => void) {
+          adListeners.set(ev, (adListeners.get(ev) ?? []).filter(item => item !== fn));
+        },
+        showInterstitial() {
+          const emit = (s: string) => { for (const fn of [...(adListeners.get('interstitial_state_changed') ?? [])]) fn(s); };
+          emit('opened');
+          assert.equal(detached.muted, true, 'Detached new Audio() must be muted while ad is open');
+          assert.equal(detached.volume, 0);
+          emit('closed');
+        },
+        showRewarded() {},
+      },
+    },
+    Set, Promise, Error, Number, String, Boolean, Array, Object, Math, JSON, Date, WeakMap, WeakRef, setTimeout, clearTimeout,
+  };
+  fakeWin.window = fakeWin;
+  fakeWin.globalThis = fakeWin;
+  const ctx = vm.createContext(fakeWin);
+  vm.runInContext(buildPlaygamaOpenGameBridgeScript(), ctx);
+
+  // Guard exports both globals pointing to the exact same controller.
+  assert.equal((ctx as any).__OM_PLAYGAMA_AUDIO_GUARD__, (ctx as any).__OM_AUDIO_GUARD_CTRL__);
+
+  // Detached new Audio() created by game code is muted during ad overlay and restored afterwards.
+  const detached = vm.runInContext('new Audio("bgm.mp3")', ctx) as FakeAudio;
+  assert.equal(detached.muted, false);
+  assert.equal(detached.volume, 0.8);
+
+  const sdk = (ctx as any).OpenDesignGameSDK;
+  const interRes = await sdk.ads.showInterstitial('level_end');
+  assert.equal(interRes.ok, true);
+  assert.equal(detached.muted, false);
+  assert.equal(detached.volume, 0.8);
+
+  // Standard SDK modules are exposed without clobbering Playgama lifecycle/storage/ads/platform.
+  assert.equal(sdk.provider, 'playgama');
+  assert.equal(sdk.ads.provider, 'playgama');
+  assert.equal(sdk.storage.provider, 'playgama');
+  assert.equal(sdk.platform.id(), 'playgama');
+  assert.equal(typeof sdk.lifecycle.levelStart, 'function');
+  assert.equal(sdk.has('device'), true);
+  assert.equal(sdk.has('share'), true);
+  assert.equal(sdk.has('ui'), true);
+  assert.equal(sdk.has('engagement'), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(sdk.device.getViewport())), {
+    width: 412,
+    height: 915,
+    pixelRatio: 2,
+    safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+    menuButton: null,
+  });
+
+  // 1. Storage set/get/array-get/remove/clear/flush rejection fallbacks.
+  rejectHostSet = true;
+  const setRes1 = await sdk.storage.set('best', '100');
+  assert.deepEqual(JSON.parse(JSON.stringify(setRes1)), { ok: true, provider: 'local' });
+  assert.equal(localMap.get('og_pg:best'), '100');
+
+  // Seed another local-only fallback value without pending write to exercise host get rejection.
+  localMap.set('og_pg:cached', 'hello');
+  rejectHostGet = true;
+  assert.equal(await sdk.storage.get('cached'), 'hello');
+  assert.deepEqual(JSON.parse(JSON.stringify(await sdk.storage.get(['best', 'cached', 'missing']))), ['100', 'hello', null]);
+
+  // 2. Stale rejected write must not clobber a newer write (`keyEpochs` protection).
+  rejectHostSet = false;
+  const staleWrite = sdk.storage.set('score', 'stale-1'); // setCallCount === 2 (deferred reject)
+  await Promise.resolve();
+  const newerWrite = await sdk.storage.set('score', 'fresh-2'); // setCallCount === 3 (resolves)
+  assert.deepEqual(JSON.parse(JSON.stringify(newerWrite)), { ok: true, provider: 'playgama' });
+  assert.ok(deferredSetReject);
+  deferredSetReject!(new Error('STORAGE_NOT_AVAILABLE'));
+  await staleWrite;
+  assert.equal(localMap.has('og_pg:score'), false, 'Stale failure must not overwrite newer confirmed epoch');
+
+  // 3. remove & clear catch rejections and persist pending deletes locally.
+  rejectHostDelete = true;
+  assert.deepEqual(JSON.parse(JSON.stringify(await sdk.storage.remove('best'))), { ok: true, provider: 'local' });
+  assert.equal(await sdk.storage.get('best'), null);
+  assert.deepEqual(JSON.parse(JSON.stringify(await sdk.storage.get(['best', 'cached']))), [null, 'hello']);
+
+  assert.deepEqual(JSON.parse(JSON.stringify(await sdk.storage.clear())), { ok: true, provider: 'local' });
+  assert.equal(await sdk.storage.get('cached'), null);
+
+  // 4. flush swallows host rejection without throwing.
+  rejectHostFlush = true;
+  await assert.doesNotReject(() => sdk.storage.flush());
+
+  // 5. setJson catches circular objects and non-serializable values.
+  const circular: Record<string, unknown> = {};
+  circular.self = circular;
+  const circRes = await sdk.storage.setJson('bad', circular);
+  assert.equal(circRes.ok, false);
+  assert.equal(circRes.code, 'SERIALIZE_FAILED');
+  const fnRes = await sdk.storage.setJson('fn', () => {});
+  assert.equal(fnRes.ok, false);
+  assert.equal(fnRes.code, 'SERIALIZE_FAILED');
+});
+
+test('resolvePlaygamaInterstitialDelay and stripPlaygamaExternalSocialMeta wire cleanly through Playgama exports', async t => {
+  assert.equal(resolvePlaygamaInterstitialDelay(null), undefined);
+  assert.equal(resolvePlaygamaInterstitialDelay({ placements: [{ id: 'revive', kind: 'rewarded' }] }), undefined);
+  assert.equal(
+    resolvePlaygamaInterstitialDelay({
+      ads: {
+        placements: [
+          { id: 'revive', kind: 'rewarded', label: 'Revive' },
+          { id: 'stage_clear', kind: 'interstitial', label: 'Stage', minIntervalSec: 90 },
+          { id: 'game_over', kind: 'interstitial', label: 'Over', minIntervalSec: 45 },
+        ],
+      },
+    }),
+    45,
+  );
+  assert.equal(
+    resolvePlaygamaInterstitialDelay({
+      sdk: { ads: { placements: [{ id: 'instant', kind: 'interstitial', minIntervalSec: 0 }] } },
+    }),
+    0,
+  );
+  assert.equal(
+    resolvePlaygamaInterstitialDelay({
+      placements: [{ id: 'frac', kind: 'interstitial', minIntervalSec: 29.6 }],
+    }),
+    30,
+  );
+
+  const rawMetaHtml = [
+    '<!doctype html><html><head>',
+    '<meta property="og:title" content="Neon Hop" />',
+    '<meta property="og:image" content="https://releases.open-design.ai/open-motion/media/card.jpg" />',
+    '<meta name="twitter:image" content="https://releases.open-design.ai/open-motion/media/card.jpg" />',
+    '<meta property="og:image" content="./local-card.png" />',
+    '<!-- <meta property="og:image" content="https://comment.example/keep.jpg" /> -->',
+    '</head><body><script>const s = \'<meta property="og:image" content="https://str.example/keep.jpg">\';</script></body></html>',
+  ].join('\n');
+  const stripped = stripPlaygamaExternalSocialMeta(rawMetaHtml);
+  assert.equal(stripped.includes('releases.open-design.ai'), false);
+  assert.equal(stripped.includes('og:title'), true);
+  assert.equal(stripped.includes('./local-card.png'), true);
+  assert.equal(stripped.includes('comment.example/keep.jpg'), true);
+  assert.equal(stripped.includes('str.example/keep.jpg'), true);
+
+  // Direct buildChannelExportPackage passes minimum interstitial delay & strips external og/twitter image meta.
+  const pkg = await buildChannelExportPackage(
+    [{ path: 'index.html', data: Buffer.from(rawMetaHtml) }],
+    {
+      slug: 'neon-hop',
+      format: 'playgama',
+      placements: [
+        { id: 'stage_clear', kind: 'interstitial', label: 'Clear', minIntervalSec: 90 },
+        { id: 'retry', kind: 'interstitial', label: 'Retry', minIntervalSec: 35 },
+      ],
+    },
+  );
+  const pkgFiles = readZipEntries(pkg.data);
+  assert.equal(JSON.parse(pkgFiles.get(PLAYGAMA_BRIDGE_CONFIG_FILE)!).advertisement.minimumDelayBetweenInterstitial, 35);
+  assert.equal(pkgFiles.get('index.html')!.includes('releases.open-design.ai'), false);
+
+  // GameProjects.exportChannel passes game.json ads.placements delay and omits injected cloud social meta.
+  const workspace = await mkdtemp(path.join(tmpdir(), 'playgama-delay-meta-'));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const games = new GameProjects(workspace);
+  const created = await games.create({ prompt: 'Playgama delay test', multiplayer: false });
+  await games.updateMeta(created.game.id, {
+    ads: {
+      placements: [
+        { id: 'revive', kind: 'rewarded', label: 'Revive' },
+        { id: 'round_end', kind: 'interstitial', label: 'Round end', minIntervalSec: 42 },
+      ],
+    },
+  });
+  await games.write(created.game.id, [
+    {
+      path: 'index.html',
+      content: '<!doctype html><html><head><title>Delay Test</title></head><body><script>window.OpenDesignGameSDK.ads.showInterstitial("round_end");</script></body></html>',
+    },
+  ]);
+  const exported = await games.exportChannel(created.game.id, { format: 'playgama' });
+  assert.equal(exported.passed, true);
+  const exportedEntries = readZipEntries(exported.data);
+  assert.equal(JSON.parse(exportedEntries.get(PLAYGAMA_BRIDGE_CONFIG_FILE)!).advertisement.minimumDelayBetweenInterstitial, 42);
+  const exportedHtml = exportedEntries.get('index.html')!;
+  assert.equal(exportedHtml.includes('releases.open-design.ai'), false);
+  assert.equal(exportedHtml.includes('og:image'), false);
+  assert.equal(exportedHtml.includes('twitter:image'), false);
+  assert.equal(exportedHtml.includes('data-om-game-sdk-fallback'), false);
+});
+
+test('Playgama storage avoids stale pending-journal retry racing newer set/remove/clear mutations', async () => {
+  const hostStore = new Map<string, string>();
+  const setCalls: Array<{ key: unknown; value: unknown; resolve: () => void; reject: (err: Error) => void }> = [];
+  const delCalls: Array<{ key: unknown; resolve: () => void; reject: (err: Error) => void }> = [];
+  let failNextSet = true;
+
+  const rawBridge = {
+    isInitialized: true,
+    initialize: () => Promise.resolve(),
+    platform: { id: 'qa_tool', language: 'en', isAudioEnabled: true, isPaused: false, on: () => {}, sendMessage: () => Promise.resolve() },
+    advertisement: { isInterstitialSupported: true, isRewardedSupported: true, on: () => {}, off: () => {} },
+    storage: {
+      get: (k: string) => Promise.resolve(hostStore.has(k) ? hostStore.get(k)! : null),
+      set: (key: string, value: string) => {
+        if (failNextSet) {
+          failNextSet = false;
+          return Promise.reject(new Error('STORAGE_NOT_AVAILABLE'));
+        }
+        return new Promise<void>((resolve, reject) => {
+          setCalls.push({
+            key,
+            value,
+            resolve: () => { hostStore.set(key, value); resolve(); },
+            reject,
+          });
+        });
+      },
+      delete: (key: string | string[]) => new Promise<void>((resolve, reject) => {
+        delCalls.push({
+          key,
+          resolve: () => {
+            const list = Array.isArray(key) ? key : [key];
+            for (const item of list) hostStore.delete(item);
+            resolve();
+          },
+          reject,
+        });
+      }),
+    },
+  };
+
+  const sandbox: Record<string, unknown> = {
+    bridge: rawBridge,
+    navigator: { language: 'en-US' },
+    setTimeout,
+    clearTimeout,
+    Promise,
+    Set,
+    Map,
+    WeakMap,
+    WeakRef,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(buildPlaygamaOpenGameBridgeScript(), sandbox);
+  const sdk = sandbox.OpenDesignGameSDK as {
+    init: () => Promise<unknown>;
+    storage: {
+      get: (k: string) => Promise<string | null>;
+      set: (k: string, v: string) => Promise<{ ok: boolean; provider: string }>;
+      remove: (k: string) => Promise<{ ok: boolean; provider: string }>;
+      clear: () => Promise<{ ok: boolean; provider: string }>;
+    };
+  };
+
+  // First write fails and records '10' in pendingLocalWrites.
+  const first = await sdk.storage.set('best', '10');
+  assert.equal(first.provider, 'local');
+
+  // Second write to the same key must NOT spawn a concurrent stale retry of '10'.
+  const secondPromise = sdk.storage.set('best', '20');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(setCalls.length, 1, 'Expected only one host set call for the latest value');
+  assert.ok(String(setCalls[0].value).includes('"20"'));
+  setCalls[0].resolve();
+  assert.equal((await secondPromise).provider, 'playgama');
+  assert.equal(await sdk.storage.get('best'), '20');
+
+  // When an unrelated init() already started syncing a failed write '30', a newer set('40') waits for it first.
+  failNextSet = true;
+  assert.equal((await sdk.storage.set('best', '30')).provider, 'local');
+  await sdk.init();
+  assert.equal(setCalls.length, 2, 'init() should kick off pending retry for 30');
+  const fourthPromise = sdk.storage.set('best', '40');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(setCalls.length, 2, 'Newer set(40) must wait for in-flight retry(30) to finish');
+  setCalls[1].resolve();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(setCalls.length, 3, 'Newer set(40) dispatches strictly after retry(30) resolves');
+  assert.ok(String(setCalls[2].value).includes('"40"'));
+  setCalls[2].resolve();
+  await fourthPromise;
+  assert.equal(await sdk.storage.get('best'), '40');
+
+  // Removing a key with a failed write must not re-sync the stale write.
+  failNextSet = true;
+  assert.equal((await sdk.storage.set('best', '50')).provider, 'local');
+  const remPromise = sdk.storage.remove('best');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(setCalls.length, 3, 'remove() must skip syncing stale pendingLocalWrites for the same key');
+  assert.equal(delCalls.length, 1);
+  delCalls[0].resolve();
+  await remPromise;
+  assert.equal(await sdk.storage.get('best'), null);
+});
+
+test('Standalone AudioGuard resumes AudioContext after async suspend resolves on fast mute/unmute', async () => {
+  let state: 'running' | 'suspended' = 'running';
+  let resumeCalls = 0;
+  let settleSuspend!: () => void;
+  class AsyncAudioContext {
+    get state() { return state; }
+    suspend() {
+      return new Promise<void>((resolve) => {
+        settleSuspend = () => {
+          state = 'suspended';
+          resolve();
+        };
+      });
+    }
+    resume() {
+      resumeCalls += 1;
+      state = 'running';
+      return Promise.resolve();
+    }
+  }
+  let autoplayState: 'running' | 'suspended' = 'suspended';
+  let autoplayResumeCalls = 0;
+  class AutoplaySuspendedContext {
+    get state() { return autoplayState; }
+    suspend() { return Promise.resolve(); }
+    resume() { autoplayResumeCalls += 1; autoplayState = 'running'; return Promise.resolve(); }
+  }
+
+  const sandbox: Record<string, unknown> = {
+    AudioContext: AsyncAudioContext,
+    webkitAudioContext: AutoplaySuspendedContext,
+    navigator: { language: 'en-US' },
+    setTimeout,
+    clearTimeout,
+    Promise,
+    Set,
+    WeakMap,
+    WeakRef,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(buildPlaygamaOpenGameBridgeScript(), sandbox);
+
+  const guard = sandbox.__OM_AUDIO_GUARD_CTRL__ as { acquireMute: (r: string) => void; releaseMute: (r: string) => void; isMuted: () => boolean };
+  vm.runInContext('new AudioContext(); new webkitAudioContext();', sandbox);
+
+  // Fast mute -> unmute before async suspend transitions state from 'running' to 'suspended'.
+  guard.acquireMute('ads');
+  guard.releaseMute('ads');
+  assert.equal(guard.isMuted(), false);
+  settleSuspend();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(state, 'running', 'AudioContext must not stay stuck suspended after fast mute/unmute');
+  assert.equal(resumeCalls, 1);
+  assert.equal(autoplayResumeCalls, 0, 'Autoplay-suspended context must never be resumed by guard');
+});
+
+test('stripPlaygamaExternalSocialMeta ignores raw script/style bodies and quoted attributes while stripping tricky active meta tags', () => {
+  const input = [
+    '<!doctype html><html><head>',
+    '<script>var fake = "<style>"; var m = \'<meta property="og:image" content="https://keep.example/in-script.png">\';</script>',
+    '<meta property="og:image" content="https://releases.open-design.ai/a.jpg">',
+    '<meta property="og:image" data-note="a > b" content="https://releases.open-design.ai/b.jpg">',
+    '<meta property=og:image content=https://releases.example/unquoted.jpg>',
+    '<meta property=og:image content=//cdn.example/proto-relative.png>',
+    '<meta name=twitter:image content=https://releases.example/self-closing.jpg/>',
+    '<meta property=og:image content=./unquoted-local.png>',
+    '<meta data-note=\'property="og:image"\' name="description" content="https://keep.example/desc">',
+    '<meta property="og:image" content="./local-cover.png">',
+    '<style>.x { content: "<meta property=\\"og:image\\" content=\\"https://keep.example/in-style.png\\">"; }</style>',
+    '</head><body>',
+    '<div data-tpl=\'<meta property="og:image" content="https://cdn.example.com/in-attr.png">\'></div>',
+    '<style>.unclosed { content: "<meta property=\\"og:image\\" content=\\"https://keep.example/unclosed.png\\">";',
+    '</body></html>',
+  ].join('\n');
+
+  const out = stripPlaygamaExternalSocialMeta(input);
+  assert.equal(out.includes('releases.open-design.ai/a.jpg'), false, 'Script string "<style>" must not swallow subsequent real <meta>');
+  assert.equal(out.includes('releases.open-design.ai/b.jpg'), false, '">" inside quoted attribute must not truncate <meta> match');
+  assert.equal(out.includes('releases.example/unquoted.jpg'), false, 'Unquoted external https:// content URL must be stripped');
+  assert.equal(out.includes('cdn.example/proto-relative.png'), false, 'Unquoted protocol-relative // content URL must be stripped');
+  assert.equal(out.includes('releases.example/self-closing.jpg'), false, 'Unquoted self-closing external content URL must be stripped');
+  assert.equal(out.includes('./unquoted-local.png'), true, 'Unquoted relative local image must be preserved');
+  assert.equal(out.includes('keep.example/in-script.png'), true);
+  assert.equal(out.includes('keep.example/desc'), true, 'Attribute-like substring inside data-note must not cause false strip');
+  assert.equal(out.includes('./local-cover.png'), true);
+  assert.equal(out.includes('keep.example/in-style.png'), true);
+  assert.equal(out.includes('cdn.example.com/in-attr.png'), true, 'Quoted attribute template must stay intact');
+  assert.equal(out.includes('keep.example/unclosed.png'), true, 'Unclosed <style> body must stay intact');
+});
+
+test('Playgama bridge enforces per-placement interstitial minIntervalSec cooldowns and exposes share.canShare()', async () => {
+  let fakeNow = 1_000_000;
+  const FakeDate = class extends Date {
+    static override now() { return fakeNow; }
+  };
+  const listeners = new Map<string, Set<(state: string) => void>>();
+  const shown: string[] = [];
+  const rawBridge = {
+    isInitialized: true,
+    initialize: () => Promise.resolve(),
+    platform: { id: 'qa_tool', language: 'en', isAudioEnabled: true, isPaused: false, on: () => {}, sendMessage: () => Promise.resolve() },
+    advertisement: {
+      isInterstitialSupported: true,
+      isRewardedSupported: true,
+      on: (ev: string, fn: (state: string) => void) => {
+        if (!listeners.has(ev)) listeners.set(ev, new Set());
+        listeners.get(ev)!.add(fn);
+      },
+      off: (ev: string, fn: (state: string) => void) => { listeners.get(ev)?.delete(fn); },
+      showInterstitial: (place: string) => {
+        shown.push(place);
+        queueMicrotask(() => {
+          listeners.get('interstitial_state_changed')?.forEach(fn => fn('opened'));
+          listeners.get('interstitial_state_changed')?.forEach(fn => fn('closed'));
+        });
+      },
+    },
+  };
+
+  const sandbox: Record<string, unknown> = {
+    bridge: rawBridge,
+    navigator: { language: 'en-US' },
+    Date: FakeDate,
+    setTimeout,
+    clearTimeout,
+    Promise,
+    Set,
+    WeakMap,
+    WeakRef,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(
+    buildPlaygamaOpenGameBridgeScript({
+      gameId: 'cooldown-game',
+      placements: [
+        { id: 'stage_clear', kind: 'interstitial', label: 'Stage', minIntervalSec: 90 },
+        { id: 'retry', kind: 'interstitial', label: 'Retry', minIntervalSec: 35 },
+      ],
+    }),
+    sandbox,
+  );
+  const sdk = sandbox.OpenDesignGameSDK as {
+    ads: { showInterstitial: (p: string) => Promise<{ ok: boolean; status: string; code?: string }> };
+    share: { canShare: () => boolean };
+  };
+  assert.equal(typeof sdk.share.canShare, 'function');
+  assert.equal(sdk.share.canShare(), false);
+
+  const first = await sdk.ads.showInterstitial('stage_clear');
+  assert.equal(first.status, 'completed');
+
+  // 40s later: retry (35s) is allowed, stage_clear (90s) is in cooldown.
+  fakeNow += 40_000;
+  const cooled = await sdk.ads.showInterstitial('stage_clear');
+  assert.equal(cooled.ok, false);
+  assert.equal(cooled.status, 'cooldown');
+  assert.equal(cooled.code, 'AD_COOLDOWN');
+  const retryRes = await sdk.ads.showInterstitial('retry');
+  assert.equal(retryRes.status, 'completed');
+
+  // 20s after retry (60s after stage_clear): both retry and stage_clear are in cooldown.
+  fakeNow += 20_000;
+  assert.equal((await sdk.ads.showInterstitial('retry')).status, 'cooldown');
+  assert.equal((await sdk.ads.showInterstitial('stage_clear')).status, 'cooldown');
+
+  // 95s after stage_clear: stage_clear can show again.
+  fakeNow += 35_000;
+  assert.equal((await sdk.ads.showInterstitial('stage_clear')).status, 'completed');
+  assert.deepEqual(shown, ['stage_clear', 'retry', 'stage_clear']);
+});
+
+test('Playgama bridge isolates pending storage journal and local fallback per gameId on a shared origin', async () => {
+  const sharedLsMap = new Map<string, string>();
+  const sharedLocalStorage = {
+    get length() { return sharedLsMap.size; },
+    key: (i: number) => [...sharedLsMap.keys()][i] ?? null,
+    getItem: (k: string) => (sharedLsMap.has(k) ? sharedLsMap.get(k)! : null),
+    setItem: (k: string, v: string) => { sharedLsMap.set(k, String(v)); },
+    removeItem: (k: string) => { sharedLsMap.delete(k); },
+  };
+
+  // Game A fails a cloud write; journal & fallback are scoped under game-a.
+  const sandboxA: Record<string, unknown> = {
+    bridge: {
+      isInitialized: true,
+      initialize: () => Promise.resolve(),
+      platform: { id: 'qa_tool', language: 'en', isAudioEnabled: true, isPaused: false, on: () => {}, sendMessage: () => Promise.resolve() },
+      advertisement: { isInterstitialSupported: true, isRewardedSupported: true, on: () => {}, off: () => {} },
+      storage: {
+        get: () => Promise.resolve(null),
+        set: () => Promise.reject(new Error('STORAGE_NOT_AVAILABLE')),
+        delete: () => Promise.resolve(),
+      },
+    },
+    localStorage: sharedLocalStorage,
+    navigator: { language: 'en-US' },
+    setTimeout,
+    clearTimeout,
+    Promise,
+    Set,
+    WeakMap,
+    WeakRef,
+  };
+  sandboxA.window = sandboxA;
+  sandboxA.globalThis = sandboxA;
+  vm.createContext(sandboxA);
+  vm.runInContext(buildPlaygamaOpenGameBridgeScript({ gameId: 'game-a' }), sandboxA);
+  const sdkA = sandboxA.OpenDesignGameSDK as { storage: { set: (k: string, v: string) => Promise<{ provider: string }> } };
+  assert.equal((await sdkA.storage.set('best', '999')).provider, 'local');
+  assert.equal(sharedLsMap.has('__om_pg_pending__:game-a'), true);
+  assert.equal(sharedLsMap.has('og_pg:game-a:best'), true);
+
+  // Game B on the same origin must NOT replay Game A's journal into Game B's cloud storage.
+  const gameBHostWrites: Array<[string, string]> = [];
+  const sandboxB: Record<string, unknown> = {
+    bridge: {
+      isInitialized: true,
+      initialize: () => Promise.resolve(),
+      platform: { id: 'qa_tool', language: 'en', isAudioEnabled: true, isPaused: false, on: () => {}, sendMessage: () => Promise.resolve() },
+      advertisement: { isInterstitialSupported: true, isRewardedSupported: true, on: () => {}, off: () => {} },
+      storage: {
+        get: () => Promise.resolve(null),
+        set: (k: string, v: string) => { gameBHostWrites.push([k, v]); return Promise.resolve(); },
+        delete: () => Promise.resolve(),
+      },
+    },
+    localStorage: sharedLocalStorage,
+    navigator: { language: 'en-US' },
+    setTimeout,
+    clearTimeout,
+    Promise,
+    Set,
+    WeakMap,
+    WeakRef,
+  };
+  sandboxB.window = sandboxB;
+  sandboxB.globalThis = sandboxB;
+  vm.createContext(sandboxB);
+  vm.runInContext(buildPlaygamaOpenGameBridgeScript({ gameId: 'game-b' }), sandboxB);
+  const sdkB = sandboxB.OpenDesignGameSDK as {
+    init: () => Promise<unknown>;
+    storage: { get: (k: string) => Promise<string | null> };
+  };
+  await sdkB.init();
+  assert.deepEqual(gameBHostWrites, [], 'Game B must not replay Game A pending writes');
+  assert.equal(await sdkB.storage.get('best'), null, 'Game B must not read Game A local fallback');
 });

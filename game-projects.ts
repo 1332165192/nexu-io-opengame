@@ -3813,6 +3813,7 @@ server.listen(port, '127.0.0.1', () => {
             sourcePath: dir,
             entryPath: 'index.html',
             maxBytes: stagingMaxBytes,
+            includeSocialMeta: format !== 'playgama',
           });
           staged = bundle.files.map(item => ({ path: item.file, data: item.data }));
           // Restore only loose non-auxiliary CommonJS files required by a dual-runtime `main.js`
@@ -3899,6 +3900,12 @@ server.listen(port, '127.0.0.1', () => {
         ctaText: rawOptions.ctaText,
         startLevel: rawOptions.startLevel,
         mode: rawOptions.mode,
+        ...(format === 'playgama'
+          ? {
+            gameId: id,
+            placements: readGameAdsManifest(game)?.placements ?? [],
+          }
+          : {}),
         ...(format === 'openpaas'
           ? {
             rewardedUnitId,
@@ -5870,7 +5877,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         // while raw `sec-fetch-dest: empty` reads (Code viewer / export / bundler) receive untouched source HTML.
         if (wantsAdsMock) {
           const adsManifest = await service.get(id).then(card => readGameAdsManifest(card), () => null);
-          payload = injectGameAdsMockHtml(payload, adsManifest ? { placements: adsManifest.placements } : {});
+          payload = injectGameAdsMockHtml(payload, adsManifest ? { placements: adsManifest.placements, gameId: id } : { gameId: id });
         }
         if (hasBridge) payload = injectPreviewBridgeHtml(payload, bridgeToken);
         if (wantsAudioBridge) payload = injectGameAudioBridgeHtml(payload);

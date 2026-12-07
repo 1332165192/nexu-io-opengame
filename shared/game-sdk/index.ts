@@ -27,6 +27,11 @@ export {
   type PreviewAdsMockOptions,
 } from './preview-mock-script.ts';
 export {
+  buildWebFallbackSdkScript,
+  injectWebFallbackSdkHtml,
+  type WebFallbackSdkOptions,
+} from './web-fallback-script.ts';
+export {
   PLAYGAMA_BRIDGE_CDN_URL,
   PLAYGAMA_BRIDGE_CONFIG_FILE,
   PLAYGAMA_ADAPTER_SCRIPT_FILE,
@@ -34,6 +39,8 @@ export {
   PLAYGAMA_CONSOLE_URL,
   PLAYGAMA_DOCS_URL,
   buildPlaygamaBridgeConfig,
+  resolvePlaygamaInterstitialDelay,
+  stripPlaygamaExternalSocialMeta,
   hasPlaygamaBridgeScript,
   hasPlaygamaAdapterScript,
   hasOrderedPlaygamaBridgeScripts,

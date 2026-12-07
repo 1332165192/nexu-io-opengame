@@ -10,10 +10,12 @@
 import {
   buildInstallSdkGlobalsSnippet,
   buildReadOrInitSdkGlobalSnippet,
+  buildStandaloneAudioGuardSnippet,
+  buildStandardSdkModulesSnippet,
   escapeHtmlAttr,
   extractExecutableScriptTags,
   findFirstExecutableHtmlAnchor,
-  hasExecutableBridgeScript,
+  maskHtmlRawBodiesAndQuotedAttrs,
   maskNonExecutableHtml,
   safeJson,
 } from '../../packages/opengame-sdk/src/bridges/common.ts';
@@ -36,6 +38,157 @@ export interface PlaygamaBridgeConfigOptions {
 export interface PlaygamaBridgeScriptOptions {
   initTimeoutMs?: number;
   showTimeoutMs?: number;
+  /** Optional game identifier used to isolate per-game localStorage fallback & pending journal keys. */
+  gameId?: string;
+  /** Optional explicit storage prefix override (defaults to `og_pg:<safeGameId>:` or `og_pg:`). */
+  storageNamespace?: string;
+  /** Optional declared ad placements (`game.json`, `{ placements }`, or array) used to enforce per-placement interstitial `minIntervalSec` cooldowns. */
+  placements?: unknown;
+}
+
+function extractPlaygamaPlacements(manifestOrGame: unknown): readonly unknown[] | null {
+  if (!manifestOrGame || typeof manifestOrGame !== 'object') return null;
+  if (Array.isArray(manifestOrGame)) return manifestOrGame;
+  const record = manifestOrGame as Record<string, unknown>;
+  const sdk = record.sdk && typeof record.sdk === 'object' && !Array.isArray(record.sdk)
+    ? (record.sdk as Record<string, unknown>)
+    : null;
+  const ads = record.ads && typeof record.ads === 'object' && !Array.isArray(record.ads)
+    ? (record.ads as Record<string, unknown>)
+    : null;
+  const sdkAds = sdk?.ads && typeof sdk.ads === 'object' && !Array.isArray(sdk.ads)
+    ? (sdk.ads as Record<string, unknown>)
+    : null;
+  const placements = Array.isArray(record.placements)
+    ? record.placements
+    : Array.isArray(sdkAds?.placements)
+      ? sdkAds.placements
+      : ads?.placements;
+  return Array.isArray(placements) ? placements : null;
+}
+
+function collectInterstitialMinIntervals(manifestOrGame: unknown): Record<string, number> {
+  const placements = extractPlaygamaPlacements(manifestOrGame);
+  const map: Record<string, number> = Object.create(null);
+  if (!placements) return map;
+  for (const item of placements) {
+    if (!item || typeof item !== 'object') continue;
+    const entry = item as Record<string, unknown>;
+    if (entry.kind !== 'interstitial') continue;
+    const id = typeof entry.id === 'string' ? entry.id.trim() : '';
+    if (!id) continue;
+    if (typeof entry.minIntervalSec !== 'number' || !Number.isFinite(entry.minIntervalSec) || entry.minIntervalSec < 0) {
+      continue;
+    }
+    const rounded = Math.round(entry.minIntervalSec);
+    if (map[id] === undefined || rounded > map[id]) {
+      map[id] = rounded;
+    }
+  }
+  return map;
+}
+
+function resolvePlaygamaStorageKeys(options: PlaygamaBridgeScriptOptions): { localPrefix: string; pendingJournalKey: string } {
+  const customNs = typeof options.storageNamespace === 'string' ? options.storageNamespace.trim() : '';
+  if (customNs) {
+    const localPrefix = customNs.endsWith(':') ? customNs : `${customNs}:`;
+    const journalScope = customNs.replace(/:+$/, '');
+    return {
+      localPrefix,
+      pendingJournalKey: journalScope ? `__om_pg_pending__:${journalScope}` : '__om_pg_pending__',
+    };
+  }
+  if (typeof options.gameId === 'string' && options.gameId.trim().length > 0) {
+    const safe = options.gameId
+      .trim()
+      .replace(/[^a-zA-Z0-9._-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 64);
+    if (safe) {
+      return {
+        localPrefix: `og_pg:${safe}:`,
+        pendingJournalKey: `__om_pg_pending__:${safe}`,
+      };
+    }
+  }
+  return {
+    localPrefix: 'og_pg:',
+    pendingJournalKey: '__om_pg_pending__',
+  };
+}
+
+/**
+ * Extracts the minimum declared non-negative `minIntervalSec` across interstitial placements
+ * for Playgama's global `minimumDelayBetweenInterstitial` config floor so shorter placements
+ * are not over-throttled, while `buildPlaygamaOpenGameBridgeScript({ placements })` enforces
+ * each placement's exact `minIntervalSec` and returns `status: 'cooldown'`.
+ * Returns `undefined` when no interstitial interval is declared so callers fall back to `60`.
+ */
+export function resolvePlaygamaInterstitialDelay(manifestOrGame: unknown): number | undefined {
+  const placements = extractPlaygamaPlacements(manifestOrGame);
+  if (!placements) return undefined;
+  let minDelay: number | undefined;
+  for (const item of placements) {
+    if (!item || typeof item !== 'object') continue;
+    const entry = item as Record<string, unknown>;
+    if (entry.kind !== 'interstitial') continue;
+    if (typeof entry.minIntervalSec !== 'number' || !Number.isFinite(entry.minIntervalSec) || entry.minIntervalSec < 0) {
+      continue;
+    }
+    const rounded = Math.round(entry.minIntervalSec);
+    if (minDelay === undefined || rounded < minDelay) {
+      minDelay = rounded;
+    }
+  }
+  return minDelay;
+}
+
+const EXTERNAL_SOCIAL_IMAGE_META_KEYS = new Set([
+  'og:image',
+  'og:image:url',
+  'og:image:secure_url',
+  'twitter:image',
+  'twitter:image:src',
+]);
+
+/**
+ * Removes active `<meta>` tags for `og:image*` and `twitter:image*` whose `content` points to
+ * an external URL (`http://`, `https://`, or `//`) so cloud-share social cards do not leak into
+ * self-contained Playgama zip archives.
+ */
+export function stripPlaygamaExternalSocialMeta(html: string): string {
+  const masked = maskHtmlRawBodiesAndQuotedAttrs(html);
+  const ranges: Array<{ start: number; end: number }> = [];
+  for (const match of masked.matchAll(/<meta\b[^>]*>/gi)) {
+    const start = match.index;
+    if (typeof start !== 'number') continue;
+    const rawTag = html.slice(start, start + match[0].length);
+    const attrSlice = rawTag.replace(/^<meta\b/i, '').replace(/\/?>$/, '');
+    let key = '';
+    let content = '';
+    const attrRe = /([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+)))?/g;
+    for (const attr of attrSlice.matchAll(attrRe)) {
+      const attrName = (attr[1] ?? '').toLowerCase();
+      const attrVal = (attr[2] ?? attr[3] ?? attr[4] ?? '').trim();
+      if ((attrName === 'property' || attrName === 'name') && !key) {
+        key = attrVal.toLowerCase();
+      } else if (attrName === 'content' && !content) {
+        content = attrVal;
+      }
+    }
+    if (!EXTERNAL_SOCIAL_IMAGE_META_KEYS.has(key)) continue;
+    if (!/^(?:https?:)?\/\//i.test(content)) continue;
+    let end = start + match[0].length;
+    if (html[end] === '\r' && html[end + 1] === '\n') end += 2;
+    else if (html[end] === '\n') end += 1;
+    ranges.push({ start, end });
+  }
+  if (ranges.length === 0) return html;
+  let out = html;
+  for (let i = ranges.length - 1; i >= 0; i -= 1) {
+    out = `${out.slice(0, ranges[i].start)}${out.slice(ranges[i].end)}`;
+  }
+  return out;
 }
 
 /**
@@ -461,8 +614,18 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
     ? Math.round(options.showTimeoutMs)
     : 90000;
 
+  const { localPrefix, pendingJournalKey } = resolvePlaygamaStorageKeys(options);
+  const localPrefixJson = safeJson(localPrefix);
+  const pendingJournalKeyJson = safeJson(pendingJournalKey);
+  const interstitialCooldownsJson = safeJson(collectInterstitialMinIntervals(options.placements));
+
+  const standaloneAudioGuardSnippet = buildStandaloneAudioGuardSnippet();
   const readExistingSnippet = buildReadOrInitSdkGlobalSnippet('root', 'existing');
   const installGlobalsSnippet = buildInstallSdkGlobalsSnippet('root', 'existing');
+  const standardModulesSnippet = buildStandardSdkModulesSnippet('playgama', {
+    namespace: localPrefix,
+    preserveExisting: true,
+  });
   const primaryNameJson = safeJson(GAME_SDK_CONFIG.globalName);
 
   return `/* @opengame/sdk — Playgama Bridge v2 Adapter (${GAME_SDK_CONFIG.globalName}) */
@@ -474,6 +637,8 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
   var AD_LOG_LIMIT = 100;
   var INIT_TIMEOUT_MS = ${initTimeoutMs};
   var SHOW_TIMEOUT_MS = ${showTimeoutMs};
+  var INTERSTITIAL_COOLDOWNS = ${interstitialCooldownsJson};
+  var lastInterstitialAt = Object.create(null);
   var logBuffer = Array.isArray(root.__PLAYGAMA_AD_LOG__) ? root.__PLAYGAMA_AD_LOG__ : [];
   root.__PLAYGAMA_AD_LOG__ = logBuffer;
 
@@ -484,120 +649,37 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
     } catch (_) {}
   }
 
-  // Prefer Studio's host __OM_AUDIO_GUARD_CTRL__ when active to avoid double AudioContext wrapping;
-  // otherwise install a standalone ref-counted AudioContext + media guard and export both globals.
-  var audioGuard = (function resolveOrInstallAudioGuard() {
-    var existingCtrl = root.__OM_AUDIO_GUARD_CTRL__;
+  // Reuse Studio's host __OM_AUDIO_GUARD_CTRL__ when active to avoid double AudioContext/Audio
+  // wrapping; otherwise install the shared standalone guard (covering AudioContext, DOM media,
+  // and detached new Audio() instances) and mirror it to __OM_PLAYGAMA_AUDIO_GUARD__.
+${standaloneAudioGuardSnippet}
+  var audioGuard = (function resolveAudioGuard() {
+    var ctrl = root.__OM_AUDIO_GUARD_CTRL__;
     if (
-      existingCtrl
-      && typeof existingCtrl.acquireMute === 'function'
-      && typeof existingCtrl.releaseMute === 'function'
+      ctrl
+      && typeof ctrl.acquireMute === 'function'
+      && typeof ctrl.releaseMute === 'function'
     ) {
-      root.__OM_PLAYGAMA_AUDIO_GUARD__ = existingCtrl;
+      root.__OM_PLAYGAMA_AUDIO_GUARD__ = ctrl;
       return {
         isMuted: function () {
-          return typeof existingCtrl.isMuted === 'function' ? Boolean(existingCtrl.isMuted()) : false;
+          return typeof ctrl.isMuted === 'function' ? Boolean(ctrl.isMuted()) : false;
         },
         acquireMute: function (reason) {
-          existingCtrl.acquireMute(reason || 'ads');
+          ctrl.acquireMute(reason || 'ads');
         },
         releaseMute: function (reason) {
-          existingCtrl.releaseMute(reason || 'ads');
+          ctrl.releaseMute(reason || 'ads');
         }
       };
     }
-
-    var contexts = [];
-    var mediaState = [];
-    var reasons = Object.create(null);
-
-    function hasAnyMute() {
-      for (var k in reasons) {
-        if (reasons[k] > 0) return true;
-      }
-      return false;
-    }
-
-    function registerContext(ctx) {
-      if (!ctx || contexts.indexOf(ctx) !== -1) return ctx;
-      contexts.push(ctx);
-      if (hasAnyMute() && typeof ctx.suspend === 'function') {
-        try { Promise.resolve(ctx.suspend()).catch(function () {}); } catch (_) {}
-      }
-      return ctx;
-    }
-
-    function wrapCtor(name) {
-      var Original = root[name];
-      if (typeof Original !== 'function' || Original.__omPlaygamaWrapped) return;
-      function WrappedAudioContext() {
-        var instance = arguments.length
-          ? new (Function.prototype.bind.apply(Original, [null].concat(Array.prototype.slice.call(arguments))))()
-          : new Original();
-        return registerContext(instance);
-      }
-      WrappedAudioContext.prototype = Original.prototype;
-      WrappedAudioContext.__omPlaygamaWrapped = true;
-      try {
-        Object.setPrototypeOf(WrappedAudioContext, Original);
-      } catch (_) {}
-      root[name] = WrappedAudioContext;
-    }
-
-    wrapCtor('AudioContext');
-    wrapCtor('webkitAudioContext');
-
-    function applyMuteState(muted) {
-      var i;
-      for (i = 0; i < contexts.length; i++) {
-        var ctx = contexts[i];
-        try {
-          if (muted && typeof ctx.suspend === 'function' && ctx.state === 'running') {
-            Promise.resolve(ctx.suspend()).catch(function () {});
-          } else if (!muted && typeof ctx.resume === 'function' && ctx.state === 'suspended') {
-            Promise.resolve(ctx.resume()).catch(function () {});
-          }
-        } catch (_) {}
-      }
-      var doc = root.document;
-      if (doc && typeof doc.querySelectorAll === 'function') {
-        try {
-          var elems = doc.querySelectorAll('audio, video');
-          if (muted) {
-            mediaState = [];
-            for (i = 0; i < elems.length; i++) {
-              mediaState.push({ el: elems[i], wasMuted: Boolean(elems[i].muted) });
-              elems[i].muted = true;
-            }
-          } else {
-            for (i = 0; i < mediaState.length; i++) {
-              if (!mediaState[i].wasMuted) mediaState[i].el.muted = false;
-            }
-            mediaState = [];
-          }
-        } catch (_) {}
-      }
-    }
-
-    var standalone = {
-      isMuted: function () { return hasAnyMute(); },
-      acquireMute: function (reason) {
-        var key = String(reason || 'default');
-        var wasMuted = hasAnyMute();
-        reasons[key] = (reasons[key] || 0) + 1;
-        if (!wasMuted && hasAnyMute()) applyMuteState(true);
-      },
-      releaseMute: function (reason) {
-        var key = String(reason || 'default');
-        var wasMuted = hasAnyMute();
-        if (reasons[key] > 1) reasons[key] -= 1;
-        else delete reasons[key];
-        if (wasMuted && !hasAnyMute()) applyMuteState(false);
-      }
+    var noop = {
+      isMuted: function () { return false; },
+      acquireMute: function () {},
+      releaseMute: function () {}
     };
-    root.__OM_AUDIO_GUARD_CTRL__ = standalone;
-    root.__OM_PLAYGAMA_AUDIO_GUARD__ = standalone;
-    return standalone;
+    root.__OM_PLAYGAMA_AUDIO_GUARD__ = noop;
+    return noop;
   })();
 
   function getRawBridge() {
@@ -780,7 +862,7 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
     };
   }
 
-  function ensureInit() {
+  function ensureInit(skipSyncKeys) {
     var b = getRawBridge();
     if (!b || typeof b.initialize !== 'function') {
       return Promise.resolve({
@@ -795,7 +877,7 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
     if (b.isInitialized) {
       initSucceeded = true;
       bindBridgeEvents(b);
-      syncPendingLocalToHost(b);
+      syncPendingLocalToHost(b, skipSyncKeys);
       var initSnapshot = readPlatformInitSnapshot(b);
       return Promise.resolve({
         ok: true,
@@ -971,6 +1053,14 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
       || ad.rewardedState === 'rewarded';
   }
 
+  function isInterstitialInCooldown(place) {
+    if (!Object.prototype.hasOwnProperty.call(INTERSTITIAL_COOLDOWNS, place)) return false;
+    var minSec = INTERSTITIAL_COOLDOWNS[place];
+    if (!(typeof minSec === 'number' && minSec > 0)) return false;
+    var lastShown = lastInterstitialAt[place];
+    return typeof lastShown === 'number' && (Date.now() - lastShown) < minSec * 1000;
+  }
+
   function runFullscreenAd(kind, placement, hooks) {
     var place = typeof placement === 'string' && placement.trim() ? placement.trim() : kind;
     if (inFlight) {
@@ -993,12 +1083,26 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
         code: 'AWAITING_CLOSE'
       });
     }
+    if (kind === 'interstitial' && isInterstitialInCooldown(place)) {
+      emitAdEvent('cooldown', place, kind, { code: 'AD_COOLDOWN', rewarded: false });
+      return Promise.resolve({
+        ok: false,
+        rewarded: false,
+        status: 'cooldown',
+        provider: 'playgama',
+        code: 'AD_COOLDOWN'
+      });
+    }
 
     return ensureInit().then(function (initInfo) {
       if (!initInfo.ok) {
         var initCode = initInfo.code || 'PLAYGAMA_INIT_FAILED';
         emitAdEvent('unavailable', place, kind, { code: initCode, rewarded: false });
         return { ok: false, rewarded: false, status: 'unavailable', provider: 'playgama', code: initCode };
+      }
+      if (kind === 'interstitial' && isInterstitialInCooldown(place)) {
+        emitAdEvent('cooldown', place, kind, { code: 'AD_COOLDOWN', rewarded: false });
+        return { ok: false, rewarded: false, status: 'cooldown', provider: 'playgama', code: 'AD_COOLDOWN' };
       }
       var b = getRawBridge();
       var ad = b && b.advertisement;
@@ -1077,6 +1181,7 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
             rewarded = true;
           } else if (state === 'closed') {
             if (kind === 'interstitial') {
+              lastInterstitialAt[place] = Date.now();
               emitAdEvent('completed', place, kind, { rewarded: false });
               finish({ ok: true, rewarded: false, status: 'completed', provider: 'playgama' });
             } else if (rewarded) {
@@ -1268,8 +1373,8 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
   var pendingLocalDeletes = Object.create(null);
   var pendingKeySyncs = Object.create(null);
   var keyEpochs = Object.create(null);
-  var LOCAL_PREFIX = 'og_pg:';
-  var PENDING_JOURNAL_KEY = '__om_pg_pending__';
+  var LOCAL_PREFIX = ${localPrefixJson};
+  var PENDING_JOURNAL_KEY = ${pendingJournalKeyJson};
 
   function loadPendingJournal() {
     try {
@@ -1435,6 +1540,32 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
     return ops.length > 0 ? Promise.all(ops).then(function () {}) : Promise.resolve();
   }
 
+  function makeKeyMap(keys) {
+    var map = Object.create(null);
+    for (var i = 0; i < keys.length; i++) {
+      map[String(keys[i])] = true;
+    }
+    return map;
+  }
+
+  function waitForPendingSyncs(keys, fn) {
+    var wait = [];
+    for (var i = 0; i < keys.length; i++) {
+      var k = String(keys[i]);
+      if (pendingKeySyncs[k]) wait.push(pendingKeySyncs[k]);
+    }
+    return wait.length > 0 ? Promise.all(wait).then(fn) : fn();
+  }
+
+  function areAllKeyEpochsSuperseded(keys, epochs) {
+    if (keys.length === 0) return false;
+    for (var i = 0; i < keys.length; i++) {
+      var k = String(keys[i]);
+      if ((keyEpochs[k] || 0) === epochs[k]) return false;
+    }
+    return true;
+  }
+
   function collectAllKnownKeys() {
     var set = Object.create(null);
     for (var k in trackedKeys) set[k] = true;
@@ -1495,7 +1626,7 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
           }
           var readyForKeys = waitSelected.length > 0 ? Promise.all(waitSelected) : Promise.resolve();
           return readyForKeys.then(function () {
-            return Promise.resolve(b.storage.get(hostKeys)).then(function (arr) {
+            function buildArrayResult(arr) {
               var out = new Array(keyOrKeys.length);
               for (var pIdx = 0; pIdx < keyOrKeys.length; pIdx++) {
                 if (Object.prototype.hasOwnProperty.call(preResolved, pIdx)) {
@@ -1515,6 +1646,16 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
                 }
               }
               return out;
+            }
+            var hostGetCall;
+            try {
+              hostGetCall = b.storage.get(hostKeys);
+            } catch (err) {
+              hostGetCall = Promise.reject(err);
+            }
+            return Promise.resolve(hostGetCall).then(buildArrayResult, function (err) {
+              pushLog('storage:get_fallback', { keys: hostKeys, error: errorText(err) });
+              return buildArrayResult(null);
             });
           });
         }
@@ -1531,9 +1672,26 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
             if (Object.prototype.hasOwnProperty.call(pendingLocalWrites, cleanKey)) {
               return String(pendingLocalWrites[cleanKey]);
             }
-            return Promise.resolve(b.storage.get(cleanKey)).then(function (rawHost) {
+            var singleGetCall;
+            try {
+              singleGetCall = b.storage.get(cleanKey);
+            } catch (err) {
+              singleGetCall = Promise.reject(err);
+            }
+            return Promise.resolve(singleGetCall).then(function (rawHost) {
+              if (pendingLocalDeletes[cleanKey]) return null;
+              if (Object.prototype.hasOwnProperty.call(pendingLocalWrites, cleanKey)) {
+                return String(pendingLocalWrites[cleanKey]);
+              }
               var decoded = decodeHostValue(rawHost);
               if (decoded !== null) return decoded;
+              return readLocalFallback(cleanKey);
+            }, function (err) {
+              pushLog('storage:get_fallback', { key: cleanKey, error: errorText(err) });
+              if (pendingLocalDeletes[cleanKey]) return null;
+              if (Object.prototype.hasOwnProperty.call(pendingLocalWrites, cleanKey)) {
+                return String(pendingLocalWrites[cleanKey]);
+              }
               return readLocalFallback(cleanKey);
             });
           });
@@ -1542,10 +1700,11 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
       });
     },
     set: function (key, value) {
-      return ensureInit().then(function (initInfo) {
+      var reqKeys = Array.isArray(key) ? key : [key];
+      return ensureInit(makeKeyMap(reqKeys)).then(function (initInfo) {
         var b = getRawBridge();
         var useHost = initInfo.ok && b && b.storage && typeof b.storage.set === 'function';
-        var keys = Array.isArray(key) ? key : [key];
+        var keys = reqKeys;
         var vals = Array.isArray(key) ? (Array.isArray(value) ? value : [value]) : [value];
         for (var ti = 0; ti < keys.length; ti++) trackKey(String(keys[ti]));
         if (useHost) {
@@ -1557,17 +1716,41 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
           var encodedArg = Array.isArray(key)
             ? vals.map(encodeHostString)
             : encodeHostString(value);
-          return Promise.resolve(b.storage.set(key, encodedArg)).then(function () {
-            for (var ui = 0; ui < keys.length; ui++) {
-              var targetKey = String(keys[ui]);
-              if ((keyEpochs[targetKey] || 0) === setEpochs[targetKey]) {
-                delete pendingLocalWrites[targetKey];
-                delete pendingLocalDeletes[targetKey];
-                removeLocalFallback(targetKey);
-              }
+          return waitForPendingSyncs(keys, function () {
+            if (areAllKeyEpochsSuperseded(keys, setEpochs)) {
+              return { ok: true, provider: 'playgama' };
             }
-            savePendingJournal();
-            return { ok: true, provider: 'playgama' };
+            var hostSetCall;
+            try {
+              hostSetCall = b.storage.set(key, encodedArg);
+            } catch (err) {
+              hostSetCall = Promise.reject(err);
+            }
+            return Promise.resolve(hostSetCall).then(function () {
+              for (var ui = 0; ui < keys.length; ui++) {
+                var targetKey = String(keys[ui]);
+                if ((keyEpochs[targetKey] || 0) === setEpochs[targetKey]) {
+                  delete pendingLocalWrites[targetKey];
+                  delete pendingLocalDeletes[targetKey];
+                  removeLocalFallback(targetKey);
+                }
+              }
+              savePendingJournal();
+              return { ok: true, provider: 'playgama' };
+            }, function (err) {
+              pushLog('storage:set_fallback', { keys: keys.map(String), error: errorText(err) });
+              for (var fi = 0; fi < keys.length; fi++) {
+                var fallbackKey = String(keys[fi]);
+                if ((keyEpochs[fallbackKey] || 0) === setEpochs[fallbackKey]) {
+                  var fallbackVal = String(vals[fi]);
+                  pendingLocalWrites[fallbackKey] = fallbackVal;
+                  delete pendingLocalDeletes[fallbackKey];
+                  writeLocalFallback(fallbackKey, fallbackVal);
+                }
+              }
+              savePendingJournal();
+              return { ok: true, provider: 'local' };
+            });
           });
         }
         for (var i = 0; i < keys.length; i++) {
@@ -1583,28 +1766,53 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
       });
     },
     remove: function (key) {
-      return ensureInit().then(function (initInfo) {
+      var reqKeys = Array.isArray(key) ? key : [key];
+      return ensureInit(makeKeyMap(reqKeys)).then(function (initInfo) {
         var b = getRawBridge();
         var useHost = initInfo.ok && b && b.storage && typeof b.storage.delete === 'function';
-        var keys = Array.isArray(key) ? key : [key];
+        var keys = reqKeys;
         if (useHost) {
           var delEpochs = Object.create(null);
           for (var ei = 0; ei < keys.length; ei++) {
             var ek = String(keys[ei]);
             delEpochs[ek] = bumpKeyEpoch(ek);
           }
-          return Promise.resolve(b.storage.delete(key)).then(function () {
-            for (var ri = 0; ri < keys.length; ri++) {
-              var rk = String(keys[ri]);
-              if ((keyEpochs[rk] || 0) === delEpochs[rk]) {
-                delete trackedKeys[rk];
-                delete pendingLocalWrites[rk];
-                delete pendingLocalDeletes[rk];
-                removeLocalFallback(rk);
-              }
+          return waitForPendingSyncs(keys, function () {
+            if (areAllKeyEpochsSuperseded(keys, delEpochs)) {
+              return { ok: true, provider: 'playgama' };
             }
-            savePendingJournal();
-            return { ok: true, provider: 'playgama' };
+            var hostDelCall;
+            try {
+              hostDelCall = b.storage.delete(key);
+            } catch (err) {
+              hostDelCall = Promise.reject(err);
+            }
+            return Promise.resolve(hostDelCall).then(function () {
+              for (var ri = 0; ri < keys.length; ri++) {
+                var rk = String(keys[ri]);
+                if ((keyEpochs[rk] || 0) === delEpochs[rk]) {
+                  delete trackedKeys[rk];
+                  delete pendingLocalWrites[rk];
+                  delete pendingLocalDeletes[rk];
+                  removeLocalFallback(rk);
+                }
+              }
+              savePendingJournal();
+              return { ok: true, provider: 'playgama' };
+            }, function (err) {
+              pushLog('storage:remove_fallback', { keys: keys.map(String), error: errorText(err) });
+              for (var fri = 0; fri < keys.length; fri++) {
+                var frk = String(keys[fri]);
+                if ((keyEpochs[frk] || 0) === delEpochs[frk]) {
+                  delete trackedKeys[frk];
+                  delete pendingLocalWrites[frk];
+                  removeLocalFallback(frk);
+                  pendingLocalDeletes[frk] = true;
+                }
+              }
+              savePendingJournal();
+              return { ok: true, provider: 'local' };
+            });
           });
         }
         for (var oi = 0; oi < keys.length; oi++) {
@@ -1623,7 +1831,9 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
       return storageApi.remove(key);
     },
     clear: function () {
-      return ensureInit().then(function (initInfo) {
+      var preClearSkip = makeKeyMap(collectAllKnownKeys());
+      Object.keys(pendingLocalDeletes).forEach(function (dk) { preClearSkip[dk] = true; });
+      return ensureInit(preClearSkip).then(function (initInfo) {
         var b = getRawBridge();
         var useHost = initInfo.ok && b && b.storage && typeof b.storage.delete === 'function';
         var keys = collectAllKnownKeys();
@@ -1633,18 +1843,42 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
             var ckKey = keys[ei];
             clrEpochs[ckKey] = bumpKeyEpoch(ckKey);
           }
-          return Promise.resolve(b.storage.delete(keys)).then(function () {
-            for (var ci = 0; ci < keys.length; ci++) {
-              var ck = keys[ci];
-              if ((keyEpochs[ck] || 0) === clrEpochs[ck]) {
-                delete trackedKeys[ck];
-                delete pendingLocalWrites[ck];
-                delete pendingLocalDeletes[ck];
-                removeLocalFallback(ck);
-              }
+          return waitForPendingSyncs(keys, function () {
+            if (areAllKeyEpochsSuperseded(keys, clrEpochs)) {
+              return { ok: true, provider: 'playgama' };
             }
-            savePendingJournal();
-            return { ok: true, provider: 'playgama' };
+            var hostClrCall;
+            try {
+              hostClrCall = b.storage.delete(keys);
+            } catch (err) {
+              hostClrCall = Promise.reject(err);
+            }
+            return Promise.resolve(hostClrCall).then(function () {
+              for (var ci = 0; ci < keys.length; ci++) {
+                var ck = keys[ci];
+                if ((keyEpochs[ck] || 0) === clrEpochs[ck]) {
+                  delete trackedKeys[ck];
+                  delete pendingLocalWrites[ck];
+                  delete pendingLocalDeletes[ck];
+                  removeLocalFallback(ck);
+                }
+              }
+              savePendingJournal();
+              return { ok: true, provider: 'playgama' };
+            }, function (err) {
+              pushLog('storage:clear_fallback', { keys: keys, error: errorText(err) });
+              for (var fci = 0; fci < keys.length; fci++) {
+                var fck = keys[fci];
+                if ((keyEpochs[fck] || 0) === clrEpochs[fck]) {
+                  delete trackedKeys[fck];
+                  delete pendingLocalWrites[fck];
+                  removeLocalFallback(fck);
+                  pendingLocalDeletes[fck] = true;
+                }
+              }
+              savePendingJournal();
+              return { ok: true, provider: 'local' };
+            });
           });
         }
         if (useHost) {
@@ -1671,17 +1905,35 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
     setJson: function (key, value) {
       var cleanKey = String(key);
       if (value === undefined) return storageApi.remove(cleanKey);
-      return storageApi.set(cleanKey, JSON.stringify(value));
+      var serialized;
+      try {
+        serialized = JSON.stringify(value);
+      } catch (_) {
+        return Promise.resolve({ ok: false, provider: storageApi.provider, code: 'SERIALIZE_FAILED' });
+      }
+      if (typeof serialized !== 'string') {
+        return Promise.resolve({ ok: false, provider: storageApi.provider, code: 'SERIALIZE_FAILED' });
+      }
+      return storageApi.set(cleanKey, serialized);
     },
     flush: function () {
       if (!hasReadyHostBridge()) return Promise.resolve();
       var b = getRawBridge();
       if (b && b.storage && typeof b.storage.flush === 'function') {
         return syncPendingLocalToHost(b).then(function () {
-          return b.storage.flush();
-        });
+          var flushCall;
+          try {
+            flushCall = b.storage.flush();
+          } catch (err) {
+            pushLog('storage:flush_failed', { error: errorText(err) });
+            return;
+          }
+          return Promise.resolve(flushCall).then(function () {}, function (err) {
+            pushLog('storage:flush_failed', { error: errorText(err) });
+          });
+        }, function () {});
       }
-      return syncPendingLocalToHost(b);
+      return syncPendingLocalToHost(b).then(function () {}, function () {});
     }
   };
   Object.defineProperty(storageApi, 'provider', {
@@ -1727,6 +1979,7 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
   existing.getRawBridge = getRawBridge;
   existing.getLogs = function () { return logBuffer.slice(); };
   ${installGlobalsSnippet}
+${standardModulesSnippet}
 
   // Start SDK initialization immediately; send game_ready after load+frames if game did not call it explicitly.
   ensureInit();
