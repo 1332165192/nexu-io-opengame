@@ -179,12 +179,13 @@ function drawPromoTitle(context: CanvasRenderingContext2D, width: number, height
     const scrimTop = Math.round(height * 0.54);
     if (typeof context.createLinearGradient === 'function') {
       const scrim = context.createLinearGradient(0, scrimTop, 0, height);
-      scrim.addColorStop(0, 'rgba(9, 13, 24, 0)');
-      scrim.addColorStop(0.55, 'rgba(9, 13, 24, 0.5)');
-      scrim.addColorStop(1, 'rgba(9, 13, 24, 0.88)');
+      scrim.addColorStop(0, 'transparent');
+      scrim.addColorStop(1, 'black');
+      context.globalAlpha = 0.85;
       context.fillStyle = scrim;
     } else {
-      context.fillStyle = 'rgba(9, 13, 24, 0.62)';
+      context.globalAlpha = 0.62;
+      context.fillStyle = 'black';
     }
     context.fillRect(0, scrimTop, width, height - scrimTop);
 
@@ -213,20 +214,23 @@ function drawPromoTitle(context: CanvasRenderingContext2D, width: number, height
     const pillLeft = Math.max(0, padX - pillPadX);
     const pillWidth = Math.min(width - pillLeft, Math.max(fontSize, Math.round(measuredWidth + pillPadX * 2)));
     const pillHeight = Math.min(height - pillTop, Math.round(fontSize + pillPadY * 2));
-    context.fillStyle = 'rgba(9, 13, 24, 0.56)';
+    context.globalAlpha = 0.56;
+    context.fillStyle = 'black';
     context.fillRect(pillLeft, pillTop, pillWidth, pillHeight);
 
     context.textAlign = 'left';
     context.textBaseline = 'bottom';
     context.lineJoin = 'round';
-    context.strokeStyle = 'rgba(9, 13, 24, 0.94)';
+    context.globalAlpha = 0.94;
+    context.strokeStyle = 'black';
     context.lineWidth = Math.max(6, Math.round(fontSize * 0.12));
-    context.shadowColor = 'rgba(0, 0, 0, 0.75)';
+    context.shadowColor = 'black';
     context.shadowBlur = Math.round(fontSize * 0.24);
     context.shadowOffsetX = 0;
     context.shadowOffsetY = Math.round(fontSize * 0.06);
     context.strokeText(cleanTitle, padX, textBottom, maxTextWidth);
-    context.fillStyle = '#ffffff';
+    context.globalAlpha = 1;
+    context.fillStyle = 'white';
     context.fillText(cleanTitle, padX, textBottom, maxTextWidth);
   } finally {
     context.restore();
