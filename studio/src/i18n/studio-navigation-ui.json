@@ -427,7 +427,8 @@
     "Kinetic type (motion scene)": "动态文字",
     "Vertical short (motion scene)": "竖屏短片",
     "List (generations view)": "列表",
-    "Large (generations view)": "大图"
+    "Large (generations view)": "大图",
+    "Pinned (sidebar)": "已置顶"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -857,7 +858,8 @@
     "Horror (game genre)": "ホラー",
     "Platformer (game genre)": "プラットフォーマー",
     "List (generations view)": "リスト",
-    "Large (generations view)": "大サイズ"
+    "Large (generations view)": "大サイズ",
+    "Pinned (sidebar)": "ピン留め"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1287,7 +1289,8 @@
     "Horror (game genre)": "호러",
     "Platformer (game genre)": "플랫포머",
     "List (generations view)": "목록",
-    "Large (generations view)": "크게"
+    "Large (generations view)": "크게",
+    "Pinned (sidebar)": "고정됨"
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -1717,7 +1720,8 @@
     "Horror (game genre)": "Horror",
     "Platformer (game genre)": "Plattformer",
     "List (generations view)": "Liste",
-    "Large (generations view)": "Groß"
+    "Large (generations view)": "Groß",
+    "Pinned (sidebar)": "Angeheftet"
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -2147,7 +2151,8 @@
     "Horror (game genre)": "Horreur",
     "Platformer (game genre)": "Plateforme",
     "List (generations view)": "Liste",
-    "Large (generations view)": "Grand"
+    "Large (generations view)": "Grand",
+    "Pinned (sidebar)": "Épinglés"
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -2577,7 +2582,8 @@
     "Horror (game genre)": "Хоррор",
     "Platformer (game genre)": "Платформер",
     "List (generations view)": "Список",
-    "Large (generations view)": "Крупно"
+    "Large (generations view)": "Крупно",
+    "Pinned (sidebar)": "Закреплённые"
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -3007,7 +3013,8 @@
     "Horror (game genre)": "Terror",
     "Platformer (game genre)": "Plataformas",
     "List (generations view)": "Lista",
-    "Large (generations view)": "Grande"
+    "Large (generations view)": "Grande",
+    "Pinned (sidebar)": "Fijados"
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -3437,7 +3444,8 @@
     "Horror (game genre)": "Terror",
     "Platformer (game genre)": "Plataforma",
     "List (generations view)": "Lista",
-    "Large (generations view)": "Grande"
+    "Large (generations view)": "Grande",
+    "Pinned (sidebar)": "Fixados"
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -3867,7 +3875,8 @@
     "Horror (game genre)": "Horror",
     "Platformer (game genre)": "Platform",
     "List (generations view)": "Elenco",
-    "Large (generations view)": "Grande"
+    "Large (generations view)": "Grande",
+    "Pinned (sidebar)": "Fissati"
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -4297,6 +4306,7 @@
     "Horror (game genre)": "Korku",
     "Platformer (game genre)": "Platform",
     "List (generations view)": "Liste",
-    "Large (generations view)": "Büyük"
+    "Large (generations view)": "Büyük",
+    "Pinned (sidebar)": "Sabitlenenler"
   }
 }

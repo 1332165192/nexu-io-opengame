@@ -1323,8 +1323,7 @@
     "Polish gameplay feel and pacing": "优化玩法手感与难度节奏",
     "Upgrade visuals and UI details": "升级美术画面与界面细节",
     "Check and fix current issues": "检查并修复当前问题",
-    "Built-in Kits": "内置白模",
-    "Pinned (sidebar)": "已置顶"
+    "Built-in Kits": "内置白模"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2650,8 +2649,7 @@
     "Polish gameplay feel and pacing": "操作感とテンポを改善する",
     "Upgrade visuals and UI details": "ビジュアルと UI の細部を磨く",
     "Check and fix current issues": "現在の問題を確認して修正する",
-    "Built-in Kits": "内蔵キット",
-    "Pinned (sidebar)": "ピン留め"
+    "Built-in Kits": "内蔵キット"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3977,8 +3975,7 @@
     "Polish gameplay feel and pacing": "게임플레이 손맛과 템포 다듬기",
     "Upgrade visuals and UI details": "비주얼과 UI 디테일 업그레이드",
     "Check and fix current issues": "현재 문제 점검 및 수정",
-    "Built-in Kits": "기본 키트",
-    "Pinned (sidebar)": "고정됨"
+    "Built-in Kits": "기본 키트"
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -5310,8 +5307,7 @@
     "Polish gameplay feel and pacing": "Spielgefühl und Tempo verfeinern",
     "Upgrade visuals and UI details": "Optik und UI-Details verbessern",
     "Check and fix current issues": "Aktuelle Probleme prüfen und beheben",
-    "Built-in Kits": "Integrierte Kits",
-    "Pinned (sidebar)": "Angeheftet"
+    "Built-in Kits": "Integrierte Kits"
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -6643,8 +6639,7 @@
     "Polish gameplay feel and pacing": "Peaufiner les sensations et le rythme",
     "Upgrade visuals and UI details": "Améliorer les visuels et l’interface",
     "Check and fix current issues": "Vérifier et corriger les problèmes actuels",
-    "Built-in Kits": "Kits intégrés",
-    "Pinned (sidebar)": "Épinglés"
+    "Built-in Kits": "Kits intégrés"
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7975,8 +7970,7 @@
     "Polish gameplay feel and pacing": "Улучшить динамику и ощущения от игры",
     "Upgrade visuals and UI details": "Улучшить графику и детали интерфейса",
     "Check and fix current issues": "Проверить и исправить текущие проблемы",
-    "Built-in Kits": "Встроенные наборы",
-    "Pinned (sidebar)": "Закреплённые"
+    "Built-in Kits": "Встроенные наборы"
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -9308,8 +9302,7 @@
     "Polish gameplay feel and pacing": "Pulir sensaciones y ritmo de juego",
     "Upgrade visuals and UI details": "Mejorar visuales y detalles de UI",
     "Check and fix current issues": "Revisar y corregir problemas actuales",
-    "Built-in Kits": "Kits integrados",
-    "Pinned (sidebar)": "Fijados"
+    "Built-in Kits": "Kits integrados"
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -10641,8 +10634,7 @@
     "Polish gameplay feel and pacing": "Polir a jogabilidade e o ritmo",
     "Upgrade visuals and UI details": "Aprimorar visuais e detalhes de UI",
     "Check and fix current issues": "Verificar e corrigir problemas atuais",
-    "Built-in Kits": "Kits integrados",
-    "Pinned (sidebar)": "Fixados"
+    "Built-in Kits": "Kits integrados"
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -11974,8 +11966,7 @@
     "Polish gameplay feel and pacing": "Rifinisci feeling e ritmo di gioco",
     "Upgrade visuals and UI details": "Migliora grafica e dettagli UI",
     "Check and fix current issues": "Controlla e risolvi i problemi attuali",
-    "Built-in Kits": "Kit integrati",
-    "Pinned (sidebar)": "Fissati"
+    "Built-in Kits": "Kit integrati"
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -13301,7 +13292,6 @@
     "Polish gameplay feel and pacing": "Oynanış hissini ve tempoyu iyileştir",
     "Upgrade visuals and UI details": "Görselleri ve arayüz detaylarını geliştir",
     "Check and fix current issues": "Mevcut sorunları kontrol edip düzelt",
-    "Built-in Kits": "Yerleşik kitler",
-    "Pinned (sidebar)": "Sabitlenenler"
+    "Built-in Kits": "Yerleşik kitler"
   }
 }
