@@ -24,7 +24,7 @@ import { resolvePreviewTokenSecret } from './preview-token.ts';
 import { isPilotTurnGrantLive } from './pilot-turn-grants.ts';
 import { isPilotTurnToken, verifyPilotTurnToken, type PilotTurnClaims } from './pilot-turn-token.ts';
 import {
-  SESSION_COOKIE_NAME,
+  readBrowserSessionToken,
   isMutatingMethod,
   parseCookies,
   resolveBrowserSession,
@@ -228,7 +228,7 @@ export async function resolveOptionalTrackingAuth(
     }
 
     const cookies = parseCookies(request.headers.get('cookie'));
-    const sessionCookie = cookies[SESSION_COOKIE_NAME];
+    const sessionCookie = readBrowserSessionToken(cookies);
     if (!sessionCookie) return null;
 
     const resolved = await resolveBrowserSession(deps.store, sessionCookie, {
@@ -294,7 +294,7 @@ export function createAuthMiddleware(deps: AuthMiddlewareDeps): MiddlewareHandle
 
     // Branch B: Browser `om_session` cookie (authoritative PG `auth_sessions` + CSRF Origin check).
     const cookies = parseCookies(c.req.header('cookie'));
-    const sessionCookie = cookies[SESSION_COOKIE_NAME];
+    const sessionCookie = readBrowserSessionToken(cookies);
     if (sessionCookie) {
       try {
         const resolved = await resolveBrowserSession(deps.store, sessionCookie, {
@@ -366,7 +366,7 @@ export function createMcpBearerAuthMiddleware(deps: AuthMiddlewareDeps): Middlew
   return async (c, next) => {
     const authHeader = c.req.header('authorization');
     const cookies = parseCookies(c.req.header('cookie'));
-    const hasSessionCookie = Boolean(cookies[SESSION_COOKIE_NAME]);
+    const hasSessionCookie = Boolean(readBrowserSessionToken(cookies));
     const authGuidance = buildMcpAuthGuidance(deps.config.APP_PUBLIC_ORIGIN, oauthCfg.resourceMetadataUrl, deps.config.APP_PRODUCT);
 
     // If an Authorization header is present, verify Bearer token strictly.

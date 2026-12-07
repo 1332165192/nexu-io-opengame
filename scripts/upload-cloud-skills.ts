@@ -83,13 +83,24 @@ export function frontMatterValue(content: string, key: string): string {
   return value.replace(/^(['"])(.*)\1$/, '$2');
 }
 
-// Every regular file below `directory`, sorted by path. Dotfiles are skipped; symlinks are rejected
-// because following or dropping them would change what the Agent receives.
+// Pilot uses the shared handbook and model sourcing adapter. Device-side Blender and ML
+// tools, their instructions and binary examples belong to the standalone distribution.
+function isPilotGamePath(relative: string): boolean {
+  if (!relative.startsWith('openmotion-game/')) return true;
+  const file = relative.slice('openmotion-game/'.length);
+  if (file.startsWith('references/')) {
+    return file.endsWith('.md') && !['references/game-local-generation.md', 'references/game-local-parts.md'].includes(file);
+  }
+  return ['SKILL.md', 'PROVENANCE.md', 'LICENSE-HIGGSFIELD', 'references', 'scripts', 'scripts/game_model_tools.py'].includes(file);
+}
+
+// Return the selected regular files in stable order, rejecting symlinks in the package.
 async function listFiles(directory: string, prefix: string): Promise<string[]> {
   const result: string[] = [];
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue;
     const relative = path.posix.join(prefix, entry.name);
+    if (!isPilotGamePath(relative)) continue;
     if (entry.isSymbolicLink()) throw new Error(`Symlinks are not packaged: ${relative}`);
     if (entry.isDirectory()) result.push(...await listFiles(path.join(directory, entry.name), relative));
     else if (entry.isFile()) result.push(relative);

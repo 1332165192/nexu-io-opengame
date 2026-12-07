@@ -28,7 +28,7 @@ Game Studio exposes genre, style, setting, orientation and playable-ad choices. 
 
 ### Working with an Agent
 
-In hosted OpenGame, sign in and submit the brief in the browser. Pilot runs each turn against the game in the signed-in workspace. External Agent connections are disabled for this deployment.
+In hosted OpenGame, sign in and submit the brief in the browser. Pilot runs each turn against the game in the signed-in workspace. External clients can connect to the [hosted media MCP](mcp-phase1-tools.md#mcp-transports-and-versions) to discover models and use workspace media. Game edits in the browser run on Pilot.
 
 A local installation supports two entry points.
 
@@ -66,6 +66,8 @@ The game service serializes mutations within its service instance, restricts wri
 ### Remix a published game
 
 An official Prism card includes the publication ID used for its preview. The entry page and its relative assets resolve within that publication. Selecting the card in the composer holds the selection until the user sends a request. Remix in the trial viewer immediately creates an owned copy. Both entry points submit the selected publication and a request ID to the game service. A retry reopens the same copy. A withdrawn or expired selection requires selecting an available card again. Community links keep their existing reference-based creation flow.
+
+On a template with multiple looks, **1-click reskin** opens the selected publication with its customization panel. The rail toggle shows or hides the panel while retaining the current look. **Make this my game** creates an independent copy with the chosen settings. The plain **Remix** action opens its copy and highlights the composer for follow-up edits.
 
 Before a copy is created, a previous publication can be opened on replicas that retained it. If the request reaches a new replica after the catalog changes, the selected version may be unavailable. Refresh the catalog and select the card again to authorize a different version. [Deployment and routing](../deploy/services.md#game-studio-catalog)
 

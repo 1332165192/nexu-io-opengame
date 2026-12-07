@@ -15,6 +15,7 @@ import { useMotionHistoryOperation } from './MotionHistoryState';
 import { trackMotion } from './tracking';
 import { AssetImportMenu } from './AssetLibraryImport';
 import { readFileSync } from 'node:fs';
+import { useWorkspaceChrome } from './WorkspaceChromeContext';
 vi.mock('./assetClient', () => ({ assetRequest: vi.fn(async () => ({ assets: [], total: 0, nextOffset: null })) }));
 vi.mock('./tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
 vi.mock('./AccountSettings', () => ({ useAccountSummary: () => ({ account: null }) }));
@@ -614,6 +615,52 @@ it('shows connection failure as one reconnecting toast and removes it on recover
   state.workspaceBusy = false;
   render();
   expect(connectionToasts()).toHaveLength(0);
+});
+
+it('moves a single local update status into the preview without a separate header', async () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+  const fetchBefore = globalThis.fetch;
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    if (input === '/motion-api/update/status?automatic=1') {
+      return Promise.resolve(Response.json({
+        status: 'up_to_date',
+        updateAvailable: false,
+        restartRequired: true,
+        runningCommit: '1111111aaaa',
+        currentCommit: '7777777aaaa',
+      }));
+    }
+    return fetchBefore(input, init);
+  });
+  const noticeSelector = '.om-header-update-notice';
+  function PreviewAnchor() {
+    const { setSourceUpdateAnchor } = useWorkspaceChrome();
+    return <div className="om-sa-viewer-stage" ref={setSourceUpdateAnchor} />;
+  }
+  try {
+    await act(async () => render());
+    expect(container.querySelector(`.motion-workspace > ${noticeSelector}`)?.textContent)
+      .toContain(translate('zh-CN', 'Restart to apply'));
+    expect(container.querySelector('.om-app-collapsed-bar')).toBeNull();
+
+    await act(async () => render(false, <PreviewAnchor />));
+    const notice = container.querySelector(`.om-sa-viewer-stage > ${noticeSelector}`);
+    expect(notice?.textContent).toContain(translate('zh-CN', 'Restart to apply'));
+    expect(container.querySelector(`.om-app-sidebar ${noticeSelector}`)).toBeNull();
+
+    const collapseLabel = translate('zh-CN', 'Collapse sidebar');
+    await act(async () => container.querySelector<HTMLButtonElement>(`[aria-label="${collapseLabel}"]`)!.click());
+    expect(container.querySelector('.om-app-collapsed-bar')?.getAttribute('data-variant')).toBe('bar');
+    expect(container.querySelectorAll(noticeSelector)).toHaveLength(1);
+    expect(container.querySelector(`.om-sa-viewer-stage > ${noticeSelector}`)).toBe(notice);
+
+    await act(async () => render());
+    expect(container.querySelectorAll(noticeSelector)).toHaveLength(1);
+    expect(container.querySelector(`.motion-workspace > ${noticeSelector}`)).not.toBeNull();
+    expect(fetchSpy.mock.calls.filter(([input]) => input === '/motion-api/update/status?automatic=1')).toHaveLength(1);
+  } finally {
+    fetchSpy.mockRestore();
+  }
 });
 
 it('renders non-overlapping desktop window controls while the app sidebar is expanded', () => {

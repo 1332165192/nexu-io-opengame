@@ -24,7 +24,7 @@ import {
 } from '../gateway/cloud/pilot/run.ts';
 import { SuperAgentConversations } from '../gateway/super-agent.ts';
 import type { AgentRunEvent } from '../shared/agent-runtimes.ts';
-import type { SuperAgentChat, SuperAgentPilotInput } from '../shared/super-agent.ts';
+import type { SuperAgentChat, SuperAgentPilotInput, SuperAgentResourceAttachment } from '../shared/super-agent.ts';
 import { applyChatPatch, type SuperAgentChatPatch } from '../shared/super-agent-stream.ts';
 import { fixture } from './fixtures.ts';
 
@@ -841,6 +841,8 @@ test('standalone TapTap publishing mounts the owned Shelf game and preserves its
       assert.ok(pilot.texts[0].includes('https://studio.example/motion-api/games/space-game/' + resource + '?revision=17'));
     }
     assert.match(pilot.texts[0], /exact blocker.*Download H5 package.*Download store art.*Never claim upload success/s);
+    assert.match(pilot.texts[0], /three distinct gameplay screenshots/);
+    assert.match(pilot.texts[0], /user-provided recording of the selected revision.*15 seconds/);
     assert.doesNotMatch(pilot.texts[0], /local-only-marker/);
     pilot.emit(reply('1', 'The sandbox could not reach TapTap.'));
     pilot.finish(requestId, 'completed');
@@ -852,3 +854,57 @@ test('standalone TapTap publishing mounts the owned Shelf game and preserves its
     assert.deepEqual(done.messages.map(item => item.text), [text, 'The sandbox could not reach TapTap.']);
   });
 }));
+
+function publishTurn(target: SuperAgentResourceAttachment['publishTarget'], action: SuperAgentResourceAttachment['publishAction']) {
+  const attachment: SuperAgentResourceAttachment = { id: 'space-game', title: 'Space Game', kind: 'game-project',
+    versionId: '17', publishTarget: target, publishAction: action, publishChecks: ['Entry', 'browser-only-marker'] };
+  const setup = turnSetup(chatRecord({ messages: [{ id: 'user-1', role: 'user', text: 'Help with this package', createdAt: 1, attachments: [attachment] }] }));
+  setup.deps.sessions.ensureSession = async () => ({ sessionId: 's-1', fresh: true, game: { gameId: 'space-game', shelfProjectId: 'owned-shelf' } });
+  setup.deps.readGame = async () => ({ title: 'Space Game', description: '', remixOf: null, genre: 'casual', style: 'pixel', setting: 'space', status: 'ready', updatedAt: '2026-12-07' });
+  setup.deps.appOrigin = 'https://studio.example';
+  setup.deps.readPublishRevision = async id => { assert.equal(id, 'owned-shelf'); return '17'; };
+  const send = () => runPilotTurn({ chat: setup.chat, turnUserMessageId: 'user-1' }, { ...input, hiddenInstructions: 'browser-only-marker' }, setup.deps);
+  return { ...setup, send, attachment };
+}
+
+for (const [target, guide, manual] of [
+  ['crazygames', 'crazygames-publish', 'Developer Portal'], ['xiaohongshu', 'xiaohongshu-minitool-publish', 'Builder Hub'],
+  ['openpaas', 'openpaas-runtime3-port', 'HelloPinK'], ['playgama', 'playgama-publish', 'Playgama QA Tool'],
+] as const) {
+  test(`Pilot receives server-owned ${target} repair guidance for the selected game and revision`, async () => {
+    const { pilot, send } = publishTurn(target, 'fix');
+    const pending = send();
+    await until(() => pilot.inputs.has(sendId), 'Pilot received the repair');
+    assert.ok(pilot.texts[0].includes(`references/${guide}.md`));
+    assert.ok(pilot.texts[0].includes(manual));
+    assert.match(pilot.texts[0], /space-game\/play\/\?revision=17/);
+    assert.match(pilot.texts[0], /Studio flagged these checks: Entry/);
+    assert.doesNotMatch(pilot.texts[0], /browser-only-marker|opendesign_file_write|opendesign_catalog/);
+    pilot.finish(sendId, 'completed');
+    assert.equal((await pending).state, 'idle');
+  });
+}
+
+test('CrazyGames help can inspect a historical build while SDK edits require its current mount', async () => {
+  for (const action of ['guide', 'sdk'] as const) {
+    const { pilot, send, deps } = publishTurn('crazygames', action);
+    if (action === 'guide') deps.readPublishRevision = async () => '18';
+    const pending = send();
+    await until(() => pilot.inputs.has(sendId), 'Pilot received the panel action');
+    assert.ok(pilot.texts[0].includes(action === 'guide' ? 'Keep the game files as they are' : 'SDK.init()'));
+    pilot.finish(sendId, 'completed');
+    assert.equal((await pending).state, 'idle');
+  }
+});
+
+test('a wrong game, stale revision or unsupported channel action never reaches Pilot', async () => {
+  for (const invalid of ['game', 'revision', 'action', 'bound game'] as const) {
+    const { attachment, pilot, send, deps, chat } = publishTurn('playgama', 'fix');
+    if (invalid === 'game') attachment.id = 'other';
+    if (invalid === 'revision') deps.readPublishRevision = async () => '18';
+    if (invalid === 'action') attachment.publishAction = 'sdk';
+    if (invalid === 'bound game') chat.remote = { session: { gameId: 'other' } as NonNullable<SuperAgentChat['remote']>['session'] };
+    assert.equal((await send()).state, 'failed');
+    assert.equal(pilot.texts.length, 0);
+  }
+});

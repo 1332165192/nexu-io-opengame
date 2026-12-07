@@ -4,7 +4,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18n';
 import { preloadAllWorkspacePages } from '../router/lazyPages';
-import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { setCachedCloudDisklessMode, setCloudAuthHint } from '../utils/cloudRuntime';
+import { setCloudFeatureOverridesForTest } from '../utils/cloudFeatures';
+import { PILOT_RUNTIME_ID } from '../../../shared/agent-runtimes';
+import { SUPER_AGENT_API } from '../../../shared/super-agent';
 import { resetAccountSummaryCacheForTest } from './AccountSettings';
 import { readAuthPendingDraft, saveAuthPendingDraft } from './authRecoveryStore';
 import { MotionApp } from './MotionApp';
@@ -47,6 +50,7 @@ afterEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   setCachedCloudDisklessMode(null);
+  setCloudFeatureOverridesForTest(null);
   history.replaceState(null, '', '/');
   vi.useRealTimers();
 });
@@ -138,6 +142,124 @@ function stubSignedInApi({ failures = 1 } = {}) {
   }));
   return { calls, catalog, createdProjects: () => [...projectsByRequest.values()] };
 }
+
+function stubGameApi(failFirstCreate = false) {
+  stubSignedInApi();
+  const fallback = globalThis.fetch;
+  const writes: Call[] = [];
+  const agent = { id: 'pilot', label: 'Pilot', installed: true, auth: 'signed-in', models: [{ id: 'cloud-model', label: 'Cloud model', default: true }] };
+  const chat = { id: SAMPLE_SESSION, title: 'Sky race', intent: 'game', state: 'idle', runtimeId: PILOT_RUNTIME_ID, engine: 'pilot', model: 'cloud-model', permissionMode: 'auto', messages: [], approvals: [], artifacts: [] };
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), location.origin).pathname;
+    const method = init?.method ?? 'GET';
+    const body = JSON.parse(String(init?.body ?? '{}'));
+    if (path.endsWith('/settings/agents')) return Response.json({ agents: [agent] });
+    if (path.endsWith('/agent-runtimes')) return Response.json({
+      deploymentMode: 'cloud', defaultRuntimeId: PILOT_RUNTIME_ID, localDirectAvailable: false,
+      runtimes: [{ id: PILOT_RUNTIME_ID, kind: 'remote-service', name: 'Cloud', status: 'online', agents: [agent], runnableAgentIds: ['pilot'] }],
+    });
+    if (path.endsWith('/games') && method === 'POST') {
+      writes.push({ path, method, body });
+      if (failFirstCreate && writes.length === 1) return Response.json({ error: 'Shelf unavailable' }, { status: 503 });
+      return Response.json({ game: { id: CREATED, shelfProjectId: 'shelf-race', source: 'mine', status: 'draft', genre: 'casual', orientation: 'landscape', title: chat.title, description: body.prompt, controls: 'Arrows' }, agentInstruction: 'Build the bound game.' });
+    }
+    if (path === `${SUPER_AGENT_API}/chats` || path === `${SUPER_AGENT_API}/chats/${chat.id}/turn`) {
+      if (method === 'POST') {
+        writes.push({ path, method, body });
+        return Response.json({ conversation: chat });
+      }
+      return Response.json({ conversations: [] });
+    }
+    if (path === `${SUPER_AGENT_API}/chats/${chat.id}`) return Response.json({ conversation: chat });
+    if (path.endsWith('/games')) return Response.json({ games: [], counts: {}, total: 0, nextOffset: null });
+    return fallback(input, init);
+  }));
+  return writes;
+}
+
+it.each(['signed in', 'guest sign-in', 'cancelled sign-in', 'retry'])('sends a hosted Home brief to Pilot with its newly created game after %s', async entry => {
+  vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
+  setCloudFeatureOverridesForTest({ gameStudio: true });
+  const guest = entry === 'guest sign-in' || entry === 'cancelled sign-in';
+  setCloudAuthHint(guest ? 'guest' : 'authenticated');
+  let writes: Call[] = [];
+  if (guest) stubGuestApi();
+  else writes = stubGameApi(entry === 'retry');
+  history.replaceState(null, '', '/explore');
+  await mountApp();
+  const input = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Create a game"]')!;
+  const prompt = 'Race gliders through a canyon.';
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, prompt);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const send = () => host.querySelector<HTMLButtonElement>('.om-home-agent button[aria-label="Send"]')!;
+  let expectedKey: string | undefined;
+  if (guest) {
+    const returnTo = await signInFrom(send);
+    expect(returnTo).toBe('/explore');
+    expect(input.value).toBe(prompt);
+    const pending = readAuthPendingDraft();
+    expect(pending).toMatchObject({ action: 'create_game', instruction: prompt, autoResume: true });
+    expectedKey = pending!.idempotencyKey;
+    expect(vi.mocked(fetch).mock.calls.filter(([url, init]) => init?.method === 'POST' && /\/(games|chats|turn)$/.test(String(url)))).toEqual([]);
+    act(() => root.unmount());
+    host.remove();
+    history.replaceState(null, '', entry === 'cancelled sign-in' ? `${returnTo}?auth_cancelled=1` : returnTo);
+    resetAccountSummaryCacheForTest();
+    setCloudAuthHint('authenticated');
+    writes = stubGameApi();
+    await mountApp();
+    if (entry === 'cancelled sign-in') {
+      expect(writes).toEqual([]);
+      expect(readAuthPendingDraft()).toMatchObject({ instruction: prompt, idempotencyKey: expectedKey });
+      expect(readAuthPendingDraft()?.autoResume).toBeUndefined();
+      expect(host.querySelector<HTMLTextAreaElement>('.om-home-agent-input')?.value).toBe(prompt);
+      await act(async () => send().click());
+    }
+  } else {
+    await act(async () => send().click());
+  }
+  if (entry === 'retry') {
+    const composerSend = () => host.querySelector<HTMLButtonElement>('.om-sa-send-btn');
+    await settle(() => writes.length === 1 && composerSend()?.disabled === false);
+    expect(host.querySelector('.om-sa-composer-editor')?.textContent).toBe(prompt);
+    expect(writes.map(write => write.path)).toEqual(['/cloud-api/games']);
+    expectedKey = String(writes[0].body.requestId);
+    await act(async () => composerSend()!.click());
+    await settle(() => writes.length === 4);
+    writes = writes.slice(1);
+  }
+  await settle(() => writes.length >= 3, 3_000);
+  expect(writes.map(write => write.path)).toEqual(['/cloud-api/games', `${SUPER_AGENT_API}/chats`, `${SUPER_AGENT_API}/chats/${SAMPLE_SESSION}/turn`]);
+  expectedKey ??= String(writes[0].body.requestId);
+  expect(writes[0].body).toMatchObject({ prompt, requestId: expectedKey });
+  expect(writes[1].body).toMatchObject({ intent: 'game', runtimeId: PILOT_RUNTIME_ID, requestId: expectedKey });
+  expect(writes[2].body).toMatchObject({ text: prompt, mode: 'game', runtimeId: PILOT_RUNTIME_ID, requestId: expectedKey, attachments: [{ kind: 'game-project', id: CREATED }] });
+  expect(readAuthPendingDraft()).toBeNull();
+});
+
+it('rotates only game examples on hosted Home and opens the selected example as an editable game draft', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
+  setCloudFeatureOverridesForTest({ gameStudio: true });
+  setCloudAuthHint('authenticated');
+  const writes = stubGameApi();
+  history.replaceState(null, '', '/explore');
+  await mountApp();
+  const input = host.querySelector<HTMLTextAreaElement>('.om-home-agent-input')!;
+  const first = input.placeholder;
+  expect(first).toBe('Make a Mario-style 2D platformer');
+  await act(async () => { vi.advanceTimersByTime(2800); });
+  const second = input.placeholder;
+  expect(second).toBe('A match-3 puzzle with fruit');
+  await act(async () => { vi.advanceTimersByTime(2800); });
+  expect(input.placeholder).toBe(first);
+  await act(async () => host.querySelector<HTMLButtonElement>('.om-home-agent button')!.click());
+  await settle(() => Boolean(host.querySelector('.om-sa-stream[data-mode="game"] .om-sa-composer-editor')?.textContent));
+  expect(host.querySelector('.om-sa-composer-editor')?.textContent).toBe(first);
+  expect(writes).toEqual([]);
+});
 
 /** Clicks the guest entry, confirms the login prompt and returns the `returnTo` the server would redirect back to. */
 async function signInFrom(click: () => HTMLButtonElement | undefined) {

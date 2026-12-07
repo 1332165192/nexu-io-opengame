@@ -19,7 +19,7 @@ test('a Prism refresh pins internal source bytes and atomically replaces visible
   const root = await mkdtemp(path.join(tmpdir(), 'prism-games-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const bytes = zip([
-    { name: 'game.json', data: Buffer.from('{"id":"demo","title":"Original"}') },
+    { name: 'game.json', data: Buffer.from('{"id":"demo","title":"Original","genre":"casual"}') },
     { name: 'index.html', data: Buffer.from('<canvas></canvas>') },
   ]);
   const digest = mediaDigest(bytes);
@@ -57,6 +57,7 @@ test('a Prism refresh pins internal source bytes and atomically replaces visible
   const metaPath = path.join(first.templates, 'demo/game.json');
   const meta = JSON.parse(await readFile(metaPath, 'utf8'));
   assert.equal(meta.title, 'Published title');
+  assert.equal(meta.genre, 'casual');
   assert.equal(meta.genreId, 'puzzle');
   assert.deepEqual(meta.tagIds, card.tagIds);
   assert.deepEqual(meta.badges, card.badges);

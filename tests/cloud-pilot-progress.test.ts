@@ -242,11 +242,14 @@ test('pilot delivery: changed files with the game page deliver; the same files a
   const files = ['assets/ship.png', 'index.html'];
   const digest = shelfFilesDigest(files.map(path => ({ path, size: 10, etag: `e-${path}` })));
   const first = fakeGames({ projectId: 'p-1' });
-  assert.equal(await checkPilotDelivery({ gameId: 'g', games: first.games, shelf: shelfWith(files) }), 'delivered');
+  const delivered: string[] = [];
+  const onDelivered = (revision: string) => { delivered.push(revision); };
+  assert.equal(await checkPilotDelivery({ gameId: 'g', games: first.games, shelf: shelfWith(files), onDelivered }), 'delivered');
   assert.deepEqual(first.recorded, [{ gameId: 'g', digest, playable: true }]);
 
   const again = fakeGames({ projectId: 'p-1', filesDigest: digest });
-  assert.equal(await checkPilotDelivery({ gameId: 'g', games: again.games, shelf: shelfWith(files) }), 'unchanged');
+  assert.equal(await checkPilotDelivery({ gameId: 'g', games: again.games, shelf: shelfWith(files), onDelivered }), 'unchanged');
+  assert.deepEqual(delivered, ['r']);
   assert.deepEqual(again.recorded, []);
 
   // Attachments copied into the project before the turn are not game changes.

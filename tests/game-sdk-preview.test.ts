@@ -8,7 +8,12 @@ import { JSDOM } from 'jsdom';
 import { gameHttp, GameProjects } from '../game-projects.ts';
 import { installStandardGameBridge } from '../packages/opengame-sdk/src/index.ts';
 import { buildAudioGuardScript, buildGameAudioBridgeScript } from '../shared/preview-bridge.ts';
-import { buildGameAdsMockScript, GAME_SDK_ALL_GLOBAL_NAMES } from '../shared/game-sdk/index.ts';
+import {
+  buildGameAdsMockScript,
+  buildWebFallbackSdkScript,
+  GAME_SDK_ALL_GLOBAL_NAMES,
+  injectWebFallbackSdkHtml,
+} from '../shared/game-sdk/index.ts';
 
 function plain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -423,5 +428,258 @@ test('Preview MockAdapter defaults automated browsers to rewarded while keeping 
     assert.equal((await pending).status, 'rewarded');
   } finally {
     human.dom.window.close();
+  }
+});
+
+test('Preview MockAdapter scopes storage by gameId, exposes init/platform/level lifecycle, and adds standard SDK modules', async () => {
+  const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+    url: 'http://127.0.0.1/api/games/game-alpha/play/index.html?adsMock=rewarded&adsMockDelay=0',
+    runScripts: 'dangerously',
+    beforeParse(window) {
+      Object.defineProperty(window.document, 'hidden', { value: false, configurable: true });
+      Object.defineProperty(window.document, 'visibilityState', { value: 'visible', configurable: true });
+    },
+  });
+  try {
+    const win = dom.window as unknown as Record<string, any>;
+    dom.window.eval(extractScriptBody(buildAudioGuardScript()));
+    dom.window.eval(extractScriptBody(buildGameAdsMockScript({
+      gameId: 'game/alpha 1',
+      placements: [{ id: 'revive', kind: 'rewarded', label: 'Revive' }],
+    })));
+
+    const sdk = win.OpenDesignGameSDK;
+    assert.equal(sdk.env.mode, 'preview');
+    const initRes = await sdk.init();
+    assert.equal(initRes.ok, true);
+    assert.equal(initRes.provider, 'mock');
+    assert.equal(initRes.platformId, 'mock');
+    assert.equal(initRes.isAudioEnabled, true);
+    assert.equal(initRes.isPaused, false);
+
+    // gameId scopes localStorage key cleanly while sanitizing unsafe chars.
+    await sdk.storage.set('best', '77');
+    assert.equal(dom.window.localStorage.getItem('og_preview:game_alpha_1:best'), '77');
+    assert.equal(dom.window.localStorage.getItem('og_preview:best'), null);
+
+    // platform hooks sync with __OM_ADS_TEST__.setAudioEnabled / setPaused, ad modal, and visibilitychange.
+    const audioChanges: boolean[] = [];
+    const pauseChanges: boolean[] = [];
+    const offAudio = sdk.platform.onAudioChange((v: boolean) => audioChanges.push(v));
+    const offPause = sdk.platform.onPauseChange((v: boolean) => pauseChanges.push(v));
+    assert.equal(sdk.platform.id(), 'mock');
+
+    win.__OM_ADS_TEST__.setAudioEnabled(false);
+    assert.equal(sdk.platform.isAudioEnabled(), false);
+    assert.equal(win.__OM_AUDIO_GUARD_CTRL__.isMuted(), true);
+    win.__OM_ADS_TEST__.setAudioEnabled(true);
+    assert.equal(sdk.platform.isAudioEnabled(), true);
+    assert.equal(win.__OM_AUDIO_GUARD_CTRL__.isMuted(), false);
+
+    win.__OM_ADS_TEST__.setPaused(true);
+    assert.equal(sdk.platform.isPaused(), true);
+    assert.equal(sdk.platform.isAudioEnabled(), false);
+    win.__OM_ADS_TEST__.reset();
+    assert.equal(sdk.platform.isPaused(), false);
+    assert.equal(sdk.platform.isAudioEnabled(), true);
+    assert.equal(win.__OM_AUDIO_GUARD_CTRL__.isMuted(), false);
+
+    // Visibility change triggers pause/audio change events.
+    Object.defineProperty(dom.window.document, 'hidden', { value: true, configurable: true });
+    Object.defineProperty(dom.window.document, 'visibilityState', { value: 'hidden', configurable: true });
+    dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange'));
+    assert.equal(sdk.platform.isPaused(), true);
+    assert.equal(sdk.platform.isAudioEnabled(), false);
+    Object.defineProperty(dom.window.document, 'hidden', { value: false, configurable: true });
+    Object.defineProperty(dom.window.document, 'visibilityState', { value: 'visible', configurable: true });
+    dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange'));
+    assert.equal(sdk.platform.isPaused(), false);
+    assert.equal(sdk.platform.isAudioEnabled(), true);
+    offAudio();
+    offPause();
+    assert.ok(audioChanges.length >= 4);
+    assert.ok(pauseChanges.length >= 4);
+
+    // Extended lifecycle methods log cleanly.
+    assert.equal(sdk.lifecycle.isReadySent(), false);
+    sdk.lifecycle.setLoadingProgress(30);
+    sdk.lifecycle.setLoadingProgress(20);
+    sdk.lifecycle.ready();
+    assert.equal(sdk.lifecycle.isReadySent(), true);
+    sdk.lifecycle.levelStart();
+    sdk.lifecycle.levelPause();
+    sdk.lifecycle.levelResume();
+    sdk.lifecycle.levelComplete();
+    sdk.lifecycle.levelFail();
+    assert.deepEqual(plain(win.__OM_ADS_TEST__.getLifecycle()), [
+      'setLoadingProgress:30',
+      'ready',
+      'levelStart',
+      'levelPause',
+      'levelResume',
+      'levelComplete',
+      'levelFail',
+    ]);
+
+    // Standard SDK modules are installed alongside mock ads/storage/lifecycle.
+    assert.equal(sdk.has('device'), true);
+    assert.equal(sdk.has('share'), true);
+    assert.equal(sdk.has('ui'), true);
+    assert.equal(sdk.has('engagement'), true);
+    assert.equal(typeof sdk.device.getViewport, 'function');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('Web Fallback SDK silences ads, wires visibilitychange + AudioGuard, degrades storage in sandbox, and respects existing bridges', async () => {
+  const rawHtml = '<!doctype html><html><head><!-- <script data-om-game-sdk-fallback="1"></script> --><title>Share</title></head><body><script src="./app.js"></script></body></html>';
+  const once = injectWebFallbackSdkHtml(rawHtml, { gameId: 'sky-hop' }).toString('utf8');
+  const twice = injectWebFallbackSdkHtml(once, { gameId: 'sky-hop' }).toString('utf8');
+  assert.equal(once, twice, 'injectWebFallbackSdkHtml must be idempotent');
+  assert.match(once, /<script data-om-game-sdk-fallback="1">/);
+  assert.ok(once.indexOf('<script data-om-game-sdk-fallback="1">') < once.indexOf('./app.js'));
+
+  // 1. Standard browser execution: silent ads, namespaced storage, visibilitychange mute/pause, standard modules.
+  const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+    url: 'https://share.example/game/index.html',
+    runScripts: 'dangerously',
+    beforeParse(window) {
+      Object.defineProperty(window.document, 'hidden', { value: false, configurable: true });
+      Object.defineProperty(window.document, 'visibilityState', { value: 'visible', configurable: true });
+    },
+  });
+  try {
+    const win = dom.window as unknown as Record<string, any>;
+    dom.window.eval(extractScriptBody(buildWebFallbackSdkScript({ gameId: 'sky-hop' })));
+    const sdk = win.OpenDesignGameSDK;
+    for (const alias of GAME_SDK_ALL_GLOBAL_NAMES) {
+      assert.equal(win[alias], sdk);
+    }
+    const initInfo = await sdk.init();
+    assert.equal(initInfo.ok, true);
+    assert.equal(initInfo.provider, 'web');
+    assert.equal(initInfo.platformId, 'web');
+
+    assert.equal(sdk.ads.provider, 'web');
+    assert.equal(sdk.ads.isAvailable('revive'), false);
+    assert.equal(sdk.ads.isInterstitialSupported(), false);
+    assert.equal(sdk.ads.isRewardedSupported(), false);
+    const expectedUnavailable = {
+      ok: false,
+      rewarded: false,
+      status: 'unavailable',
+      provider: 'web',
+      code: 'AD_PLATFORM_UNSUPPORTED',
+    };
+    assert.deepEqual(plain(await sdk.ads.showRewarded('revive')), expectedUnavailable);
+    assert.deepEqual(plain(await sdk.ads.showInterstitial('stage_clear')), expectedUnavailable);
+    assert.deepEqual(plain(await sdk.ads.showBanner('footer')), expectedUnavailable);
+    assert.equal(dom.window.document.querySelector('[role="dialog"]'), null, 'Silent fallback must render zero ad modals');
+    sdk.ads.hideBanner();
+    sdk.ads.trackButtonShown('revive');
+    sdk.ads.setPauseHandler({ onPause() {}, onResume() {} });
+    const offAd = sdk.ads.onEvent(() => {});
+    assert.equal(typeof offAd, 'function');
+    offAd();
+
+    await sdk.storage.setJson('save', { best: 99 });
+    assert.equal(dom.window.localStorage.getItem('og:sky-hop:save'), '{"best":99}');
+    assert.deepEqual(plain(await sdk.storage.getJson('save', { best: 0 })), { best: 99 });
+
+    const seenAudio: boolean[] = [];
+    const seenPause: boolean[] = [];
+    sdk.platform.onAudioChange((v: boolean) => seenAudio.push(v));
+    sdk.platform.onPauseChange((v: boolean) => seenPause.push(v));
+    Object.defineProperty(dom.window.document, 'hidden', { value: true, configurable: true });
+    Object.defineProperty(dom.window.document, 'visibilityState', { value: 'hidden', configurable: true });
+    dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange'));
+    assert.equal(sdk.platform.isPaused(), true);
+    assert.equal(sdk.platform.isAudioEnabled(), false);
+    assert.equal(win.__OM_AUDIO_GUARD_CTRL__.isMuted(), true);
+    Object.defineProperty(dom.window.document, 'hidden', { value: false, configurable: true });
+    Object.defineProperty(dom.window.document, 'visibilityState', { value: 'visible', configurable: true });
+    dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange'));
+    assert.equal(sdk.platform.isPaused(), false);
+    assert.equal(sdk.platform.isAudioEnabled(), true);
+    assert.equal(win.__OM_AUDIO_GUARD_CTRL__.isMuted(), false);
+    assert.deepEqual(seenAudio, [false, true]);
+    assert.deepEqual(seenPause, [true, false]);
+
+    assert.equal(sdk.has('device'), true);
+    assert.equal(sdk.has('share'), true);
+    assert.equal(sdk.has('ui'), true);
+    assert.equal(sdk.has('engagement'), true);
+    assert.equal(typeof sdk.share.canShare, 'function');
+    assert.equal(sdk.share.canShare(), false);
+    Object.defineProperty(dom.window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => {} },
+    });
+    assert.equal(sdk.share.canShare(), true);
+    Object.defineProperty(dom.window.navigator, 'clipboard', { configurable: true, value: undefined });
+    Object.defineProperty(dom.window.navigator, 'share', { configurable: true, value: async () => {} });
+    assert.equal(sdk.share.canShare(), true);
+  } finally {
+    dom.window.close();
+  }
+
+  // 2. Sandboxed iframe without allow-same-origin: throwing localStorage degrades to in-memory without errors.
+  const sandboxDom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+    runScripts: 'dangerously',
+    beforeParse(window) {
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get() { throw new Error('SecurityError: sandboxed origin'); },
+      });
+    },
+  });
+  try {
+    const win = sandboxDom.window as unknown as Record<string, any>;
+    sandboxDom.window.eval(extractScriptBody(buildWebFallbackSdkScript({ gameId: 'sandbox-game' })));
+    assert.equal(win.OpenDesignGameSDK.storage.provider, 'memory');
+    assert.deepEqual(plain(await win.OpenDesignGameSDK.storage.setJson('best', 55)), { ok: true, provider: 'memory' });
+    assert.equal(await win.OpenDesignGameSDK.storage.getJson('best', 0), 55);
+  } finally {
+    sandboxDom.window.close();
+  }
+
+  // 3. Never overwrites pre-installed host bridges or non-'web' ads adapters.
+  for (const setup of [
+    (w: Record<string, any>) => { w.__omPlaygamaBridgeInstalled = true; w.OpenDesignGameSDK = { ads: { provider: 'playgama' } }; },
+    (w: Record<string, any>) => { w.__omGameAdsMockInstalled = true; w.OpenDesignGameSDK = { ads: { provider: 'mock' } }; },
+    (w: Record<string, any>) => { w.__omOpenPaaSAdsBridgeInstalled = true; w.OpenDesignGameSDK = { ads: { provider: 'openpaas' } }; },
+    (w: Record<string, any>) => { w.OpenDesignGameSDK = { ads: { provider: 'custom-portal' } }; },
+  ]) {
+    const hostDom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { runScripts: 'dangerously' });
+    try {
+      const win = hostDom.window as unknown as Record<string, any>;
+      setup(win);
+      const original = win.OpenDesignGameSDK;
+      hostDom.window.eval(extractScriptBody(buildWebFallbackSdkScript({ gameId: 'hosted' })));
+      assert.equal(win.OpenDesignGameSDK, original);
+      assert.equal(win.__omWebFallbackSdkInstalled, undefined);
+    } finally {
+      hostDom.window.close();
+    }
+  }
+
+  // 4. Studio preview mock exposes share.canShare() matching navigator capabilities.
+  const previewDom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+    url: 'http://127.0.0.1:4100/api/games/share-check/play/index.html',
+    runScripts: 'dangerously',
+  });
+  try {
+    const win = previewDom.window as unknown as Record<string, any>;
+    previewDom.window.eval(extractScriptBody(buildGameAdsMockScript({ gameId: 'share-check' })));
+    assert.equal(typeof win.OpenDesignGameSDK.share.canShare, 'function');
+    assert.equal(win.OpenDesignGameSDK.share.canShare(), false);
+    Object.defineProperty(previewDom.window.navigator, 'share', {
+      configurable: true,
+      value: async () => {},
+    });
+    assert.equal(win.OpenDesignGameSDK.share.canShare(), true);
+  } finally {
+    previewDom.window.close();
   }
 });

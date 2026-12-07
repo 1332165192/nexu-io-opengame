@@ -1,4 +1,4 @@
-import { queueSuperAgentHandoff } from './superAgentHandoff';
+import { gameBriefHandoff, queueSuperAgentHandoff } from './superAgentHandoff';
 import { type SuperAgentHandoffPayload } from '../../../shared/capability-hub';
 import { AuthRecoveryNotice } from './authRecovery';
 import { clearAuthPendingDraft, currentReturnToPath, readAuthPendingDraft, saveAuthPendingDraft, type AuthPendingDraft } from './authRecoveryStore';
@@ -74,6 +74,7 @@ import { isWorkspacePageOpen, resolveNavTrackingPage, resolveRouteArrival, route
 import { RouteViewport } from '../router/RouteViewport';
 import { OverlayLayer } from '../router/OverlayLayer';
 import { EntitlementModalHost } from './EntitlementModalHost';
+import { SourceUpdateNotice } from './SourceUpdateNotice';
 import { hasEntitlementModalListeners, openEntitlementModal, useCloudWebMode } from './entitlementModalBus';
 import { StudioRouterProvider } from '../router/createAppRouter';
 import { useWorkspaceBlocker } from '../router/useWorkspaceBlocker';
@@ -82,6 +83,9 @@ import { scheduleIdleRouteWarmup } from '../router/routePrefetch';
 
 import { WorkspaceChromeContext, useWorkspaceChrome, type WorkspaceChrome, type EditorGuard, type GuestSignInIntent, type WorkspaceSurfaceKey } from './WorkspaceChromeContext';
 export type { WorkspaceSurfaceKey } from './WorkspaceChromeContext';
+
+// The home top bar pulls in the studio scene catalog, so it loads on demand instead of with the entry shell.
+const LazyHomeTopNav = lazyWithChunkReload(() => import('./HomeTopNav').then(m => ({ default: m.HomeTopNav })));
 
 const LazyMagi2LaunchModal = lazyWithChunkReload(() =>
   import('./Magi2LaunchModal').then(m => ({ default: m.Magi2LaunchModal })),
@@ -481,6 +485,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   }, [editorActive, openSettings, toggleSidebar]);
   const cloudWeb = useCloudWebMode();
+  const [sourceUpdateAnchor, setSourceUpdateAnchor] = useState<HTMLElement | null>(null);
   const { account: hostedAccount } = useAccountSummary({ eager: false });
   const guestMode = cloudWeb && Boolean(workspace.authRequired);
   useEffect(() => {
@@ -512,7 +517,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     if (cloudWeb && !isDesktopApp() && hasEntitlementModalListeners()) {
       openEntitlementModal({
         mode: 'guest',
-        hookId: intent.action === 'use_template' ? 'template_use' : 'header_signin',
+        hookId: intent.action === 'create_game' ? 'studio_generate' : intent.action === 'use_template' ? 'template_use' : 'header_signin',
         returnTo,
       });
       return;
@@ -525,6 +530,13 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     }
   }, [cloudWeb]);
   const resumePendingDraft = useCallback(async (draft: AuthPendingDraft): Promise<boolean> => {
+    if (draft.action === 'create_game') {
+      if (draft.instruction) {
+        queueSuperAgentHandoff(gameBriefHandoff(draft.instruction, draft.idempotencyKey));
+        navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'game', templates: false });
+      }
+      return true;
+    }
     if (draft.action === 'game_reaction' || draft.action === 'game_favorite') {
       const GAME_INTERACTION_RESUME_TTL_MS = 5 * 60_000;
       if (Date.now() - draft.savedAt > GAME_INTERACTION_RESUME_TTL_MS) return true;
@@ -595,7 +607,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       return workspace.startSession(draft.instruction, undefined, 'motion', draft.idempotencyKey);
     }
     return true;
-  }, [sessionId, workspace.createArtifact, workspace.startSession, workspace.create, workspace.open, workspace.projects, projectId, openEditor]);
+  }, [navigatePage, sessionId, workspace.createArtifact, workspace.startSession, workspace.create, workspace.open, workspace.projects, projectId, openEditor]);
   const autoResumeRef = useRef<{ key: string; failures: number; waiting: boolean } | null>(null);
   const autoResumeTimer = useRef<number | undefined>(undefined);
   const [autoResumeRetry, setAutoResumeRetry] = useState(0);
@@ -603,10 +615,10 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   useEffect(() => {
     const pending = readAuthPendingDraft();
     if (!pending?.autoResume) return;
-    const isGameInteractionDraft = pending.action === 'game_reaction' || pending.action === 'game_favorite';
+    const isGameDraft = pending.action === 'create_game' || pending.action === 'game_reaction' || pending.action === 'game_favorite';
     const hostedSignedOut =
       hostedAccount?.state === 'signed-out' || hostedAccount?.state === 'reauth-required';
-    if (isGameInteractionDraft) {
+    if (isGameDraft) {
       if (guestMode || hostedSignedOut || (hostedAccount?.state !== 'signed-in' && !workspace.status)) return;
     } else {
       if (!workspace.status || guestMode || workspace.busy) return;
@@ -764,6 +776,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     switchingDisabled,
     guestMode,
     startGuestSignIn,
+    setSourceUpdateAnchor,
     saveState: effectiveSaveState,
     registerEditor,
     beforeViewChange,
@@ -843,7 +856,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     if (entry.surface === 'techniques') navigatePage({ specialty: entry, skill: null, templates: false, ...lastExplore.current });
     else if (entry.surface === 'editor') navigatePage({ motion: true, templates: false, ...lastExplore.current }, false, fromPage ? 'from-page' : undefined);
     else if (entry.id === 'design' && !kind) {
-      if (designStudioEnabled) navigatePage({ designScene: defaultDesignScene, templates: false, ...lastExplore.current }, false, fromPage ? 'from-page' : undefined);
+      if (designStudioEnabled) navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'design', superAgentDesignModule: defaultDesignScene, settings: null, templates: false }, false, fromPage ? 'from-page' : undefined);
       else openStudio(studioDestination(entry, 'text-to-image'), undefined, fromPage);
     }
     else if (entry.id === 'cinema' && !kind) navigatePage({ cinemaLanding: true, templates: false, ...lastExplore.current }, false, fromPage ? 'from-page' : undefined);
@@ -1037,7 +1050,15 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   })();
   const isAgentOwnedHeader = navPage.superAgent && !navPage.settings && !navTemplatesPage;
   const isEditorSurface = navEditorActive || (!navSettings && !navTemplatesPage && Boolean(navPage.designScene));
-  const showTopHeader = !hostChrome && (!appSidebarOpen || narrow || (!isAgentOwnedHeader && !isEditorSurface));
+  const showTopHeaderBase = !hostChrome && (!appSidebarOpen || narrow || (!isAgentOwnedHeader && !isEditorSurface));
+  // Home (Explore without a community or medium filter) is landscape: a top bar instead of the left sidebar.
+  // Only studios keep a sidebar: home, community and MCP use the top bar.
+  const homeLandscape = !hostChrome && !narrow && !navTemplatesPage
+    && ((navPage.explore && !navPage.community && !navPage.medium && !navSettings) || navCurrentPage === 'mcp' || (navPage.skills && !navSettings)
+      // The Image page (top-bar "Image") is not a studio either.
+      || (!navSettings && !navPage.designScene && !navPage.specialty && !navPage.cinemaLanding
+        && (navPage.studio?.scene.modality === 'image' || (navPage.studio?.scene.modality === 'video' && location.pathname.startsWith('/create/')))));
+  const showTopHeader = showTopHeaderBase && !homeLandscape;
 
   const appNavProps: AppNavigationProps = {
     currentPage: navCurrentPage,
@@ -1118,7 +1139,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     <Dialog.Root open={sidebarOpen && narrow && editorActive && !mobileEditorGate} onOpenChange={setSidebarOpen}>
     <div ref={applicationRef} className="om-application" data-embedded={presentation.embedded} data-host-chrome={hostChrome} data-has-bf-banner={bfBannerVisible || undefined} data-navigation-collapsed={navigationCollapsed}>
       <div className="om-app-shell">
-        {!hostChrome && !narrow && (
+        {!hostChrome && !narrow && !homeLandscape && (
           <div
             className="om-app-sidebar-slot"
             data-collapsed={!appSidebarOpen || undefined}
@@ -1152,6 +1173,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
           </Dialog.Root>
         )}
         <div className="om-app-stage">
+          {homeLandscape && <Suspense fallback={null}><LazyHomeTopNav {...appNavProps} /></Suspense>}
+          {/* Under the top bar too: only the Explore hero replaces the banner (bfBannerVisible already excludes it). */}
           {bfBannerVisible && <BlackFridayTopBanner trackingPage={navTrackingPage} onClose={closeBfBanner} onExpire={expireBfBanner} />}
           {cloudWeb && <AuthRecoveryNotice
             signedIn={!guestMode && Boolean(workspace.status)}
@@ -1172,6 +1195,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
               />
             )}
             <div className="motion-workspace">
+      {!cloudWeb && !hostChrome && <SourceUpdateNotice anchor={sourceUpdateAnchor} onNotify={appNavProps.onNotify} />}
       {isRoutePending && <div className="motion-route-progress" role="progressbar" aria-hidden="true" />}
       <Dialog.Portal>
         <Dialog.Backdrop className="hf-overlay-backdrop motion-sidebar-backdrop" />

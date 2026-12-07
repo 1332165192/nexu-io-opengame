@@ -389,6 +389,7 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
     assert.equal(retryEntry.status, 200);
     const retryHtml = await retryEntry.text();
     assert.ok(retryHtml.includes('data-om-game-ads-mock="1"'));
+    assert.ok(retryHtml.includes('og_preview:draft-game-a:'));
     assert.ok(retryHtml.includes("type:'opengame:startup',state"));
   });
 

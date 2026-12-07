@@ -445,6 +445,8 @@ export function ConversationStream({
   draftSeed?: {
     id: number;
     text: string;
+    gameBriefRequestId?: string;
+    remix?: boolean;
     hiddenInstructions?: string;
     contextTags?: SuperAgentContextTag[];
     mode?: SuperAgentCreationModeId;
@@ -650,6 +652,29 @@ export function ConversationStream({
   const gameExampleDraftRef = useRef<string | null>(null);
   const selectedRemix = useRef<ReturnType<typeof gameRemixIntent> | null>(null);
   const [templateRevision, setTemplateRevision] = useState(0);
+  const [remixBorderGlow, setRemixBorderGlow] = useState(false);
+  const ignoreRemixFocusUntilRef = useRef(0);
+  const triggerRemixAttention = useCallback(() => {
+    // Ignore the immediate programmatic focusModeComposer() call triggered alongside Remix so
+    // the flowing border stays visible until the user actually hovers, clicks, types, or focuses it.
+    ignoreRemixFocusUntilRef.current = Date.now() + 300;
+    setTemplateRevision(value => value + 1);
+    setRemixBorderGlow(true);
+  }, []);
+  const handleApplyTemplate = useCallback((options?: { remix?: boolean }) => {
+    if (options?.remix) {
+      triggerRemixAttention();
+      return;
+    }
+    setTemplateRevision(value => value + 1);
+  }, [triggerRemixAttention]);
+  const dismissRemixGlow = useCallback(() => {
+    setRemixBorderGlow(prev => (prev ? false : prev));
+  }, []);
+  const handleComposerFocusCapture = useCallback(() => {
+    if (Date.now() < ignoreRemixFocusUntilRef.current) return;
+    dismissRemixGlow();
+  }, [dismissRemixGlow]);
   const [autoSendPromptTick, setAutoSendPromptTick] = useState(0);
   const updateModeOptions = useCallback((patch: Partial<ModeComposerOptions>) => {
     const current = modeOptionsRef.current;
@@ -673,6 +698,7 @@ export function ConversationStream({
   ) => {
     const resolved = resolveCreationModeEntry(mode, designModule);
     setActiveModeId(resolved.modeId);
+    if (resolved.modeId !== 'game') setRemixBorderGlow(false);
     const mergedPatch = {
       ...(resolved.optionsPatch ?? {}),
       ...(extraOptions ?? {}),
@@ -696,11 +722,17 @@ export function ConversationStream({
   }, [selection.engine]);
 
   const appliedDraftSeedRef = useRef<number | null>(null);
+  const pendingGameBrief = useRef<{ text: string; requestId: string } | null>(null);
   const pendingHiddenInstructionsRef = useRef<string | undefined>(undefined);
   const pendingContextTagsRef = useRef<SuperAgentContextTag[] | undefined>(undefined);
+  // Set when a draft seed lands in this commit, so a chat switch committed alongside it (a new-chat handoff
+  // leaving an open conversation) does not clear the prefill. Reset after every commit's effects.
+  const seededThisCommitRef = useRef(false);
   useEffect(() => {
     if (!draftSeed || appliedDraftSeedRef.current === draftSeed.id) return;
     appliedDraftSeedRef.current = draftSeed.id;
+    pendingGameBrief.current = draftSeed.gameBriefRequestId ? { text: draftSeed.text, requestId: draftSeed.gameBriefRequestId } : null;
+    seededThisCommitRef.current = true;
     setText(draftSeed.text);
     setSegments([]);
     setInlineMentions([]);
@@ -710,12 +742,13 @@ export function ConversationStream({
     pendingContextTagsRef.current = draftSeed.contextTags?.length ? draftSeed.contextTags : undefined;
     setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
     if (draftSeed.mode && !chat?.messages.length) {
-      enterMode(draftSeed.mode, draftSeed.designModule, { gameTemplate: null });
+      enterMode(draftSeed.mode, draftSeed.designModule, draftSeed.gameBriefRequestId ? DEFAULT_MODE_COMPOSER_OPTIONS : { gameTemplate: null });
     } else if (!draftSeed.mode) {
       setActiveModeId(null);
     }
+    if (draftSeed.remix) triggerRemixAttention();
     requestAnimationFrame(() => composerRef.current?.focus());
-  }, [draftSeed, chat?.messages.length, enterMode]);
+  }, [draftSeed, chat?.messages.length, enterMode, triggerRemixAttention]);
 
   useEffect(() => {
     if (!active || !showHeaderModelPicker) setHeaderModelMenuOpen(false);
@@ -881,7 +914,8 @@ export function ConversationStream({
     && (activeMode ? activeMode.id === 'game' : !chat?.messages.length || chat.intent === 'game')
     && localDirectAvailable && (!activeRuntime || activeRuntime.kind === 'local-direct');
   const hasDraft = Boolean(text.trim()) || hasInlineMentions || hasBrowserAnnotation || hasGameStudioBrief;
-  const canSubmit = hasDraft && !sending && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
+  const waitingForBriefRuntime = Boolean(pendingGameBrief.current && selection.runtimeId !== PILOT_RUNTIME_ID);
+  const canSubmit = hasDraft && !waitingForBriefRuntime && !sending && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
 
   // Coding turns run without OpenMotion media tools on every engine, so the media hint does not apply.
   const codingConversation = activeMode?.id === 'coding' || chat?.intent === 'coding';
@@ -976,6 +1010,7 @@ export function ConversationStream({
     if (homeVisit !== previousHomeVisit.current) {
       // Top-nav Super Agent visits reset in-component mode/template state to the requested route mode (defaulting to game).
       firstSendRef.current = null;
+      if (!seededThisCommitRef.current) pendingGameBrief.current = null;
       setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
       enterMode(requestedMode ?? 'game', requestedDesignModule);
     } else if (requestedMode && !chat?.messages.length) {
@@ -993,7 +1028,7 @@ export function ConversationStream({
     setRenaming(false);
     setMentionMenuOpen(false);
     setEditingQueuedId(null);
-    if (prevId && prevId !== chat?.id) {
+    if (prevId && prevId !== chat?.id && !seededThisCommitRef.current) {
       setText('');
       setSegments([]);
       setInlineMentions([]);
@@ -1013,6 +1048,7 @@ export function ConversationStream({
     }
     followRef.current = true;
   }, [chat?.id]);
+  useEffect(() => { seededThisCommitRef.current = false; });
 
   // The remix panel's "make it mine" just made a copy: it replaces a template staged by 做同款, so the next
   // send edits that copy (with its theme and numbers) instead of starting another remix from the template.
@@ -1024,7 +1060,8 @@ export function ConversationStream({
     setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
     // Its prefilled "make a game based on …" goes too, unless the player has written their own words.
     setGameExampleDraft('');
-  }, [latestRemixedGame, setGameExampleDraft]);
+    dismissRemixGlow();
+  }, [dismissRemixGlow, latestRemixedGame, setGameExampleDraft]);
 
   const appliedGameTemplateSeedRef = useRef<number | null>(null);
   useEffect(() => {
@@ -1039,8 +1076,9 @@ export function ConversationStream({
       selectedRemix.current = gameRemixIntent(picked);
     }
     setGameExampleDraft(getGameRemixPrompt(picked));
+    triggerRemixAttention();
     requestAnimationFrame(focusModeComposer);
-  }, [gameTemplateSeed, chat?.messages.length, focusModeComposer, getGameRemixPrompt, setGameExampleDraft, updateModeOptions]);
+  }, [gameTemplateSeed, chat?.messages.length, focusModeComposer, getGameRemixPrompt, setGameExampleDraft, triggerRemixAttention, updateModeOptions]);
 
   const handleComposerSnapshotChange = useCallback(
     (snap: ComposerSnapshot) => {
@@ -1377,6 +1415,8 @@ export function ConversationStream({
   const handleSubmit = async (overrideBehavior?: SuperAgentFollowUpMode) => {
     if (!canSubmit || submittingRef.current) return;
     submittingRef.current = true;
+    const submittedBrief = pendingGameBrief.current;
+    pendingGameBrief.current = null;
     try {
       if (pendingSampleUploadRef.current) {
         await pendingSampleUploadRef.current;
@@ -1524,7 +1564,9 @@ export function ConversationStream({
         && (freshRemixOfCopy || !cappedAttachments.some(att => att.kind === 'game-project'))
       ) {
         const selectedTemplate = selectedGameTemplate;
-        const firstSendId = firstSendRequestId(firstSendRef, JSON.stringify([snapText.trim(), activeModeOptions, outgoingSegments, cappedAttachments]));
+        const firstSendKey = JSON.stringify([snapText.trim(), activeModeOptions, outgoingSegments, cappedAttachments]);
+        if (submittedBrief?.text === snapText.trim()) firstSendRef.current = { key: firstSendKey, id: submittedBrief.requestId };
+        const firstSendId = firstSendRequestId(firstSendRef, firstSendKey);
         const pendingGameText = getCachedCloudDisklessMode() ? snapText.trim() || (selectedTemplate
           ? t('Remix · {title}', { title: localizedGameTitle(selectedTemplate, locale) }) : gameBrief) : '';
         if (pendingGameText) {
@@ -1662,7 +1704,7 @@ export function ConversationStream({
               t,
             ),
             ...(selectedTemplate
-              ? [{ kind: 'param' as const, label: `${t('Remix')} · ${localizedGameTitle(selectedTemplate, locale)}` }]
+              ? [{ kind: 'param' as const, label: `${t('Remix', undefined, 'game')} · ${localizedGameTitle(selectedTemplate, locale)}` }]
               : []),
           ];
           const nextAttachments = [...cappedAttachments, toGameResourceAttachment(effectiveGameForInstructions, displayTitle)];
@@ -1951,6 +1993,13 @@ export function ConversationStream({
   const handleSubmitRef = useRef<() => Promise<void>>(async () => {});
   handleSubmitRef.current = () => handleSubmit();
   useEffect(() => {
+    if (!active || chat) pendingGameBrief.current = null;
+    const brief = pendingGameBrief.current;
+    if (!brief || text !== brief.text || activeMode?.id !== 'game') return;
+    if (!canSubmit || selection.runtimeId !== PILOT_RUNTIME_ID) return;
+    void handleSubmitRef.current();
+  }, [draftSeed, active, chat, activeMode?.id, canSubmit, text, selection.runtimeId]);
+  useEffect(() => {
     if (!autoSendPromptTick) return;
     setAutoSendPromptTick(0);
     if (!canSubmit || submittingRef.current) return;
@@ -2033,6 +2082,7 @@ export function ConversationStream({
       firstSendRef.current = null;
       selectedRemix.current = patch.gameTemplate ? gameRemixIntent(patch.gameTemplate) : null;
       setGameExampleDraft(patch.gameTemplate ? getGameRemixPrompt(patch.gameTemplate) : '');
+      if (!patch.gameTemplate) dismissRemixGlow();
     } else if (!hasRemix && patch.gameGenre !== undefined) {
       setGameExampleDraft(patch.gameGenre ? t(genrePlaceholders[patch.gameGenre]) : '');
     }
@@ -2387,9 +2437,12 @@ export function ConversationStream({
                 ? <div className="om-sa-composer-placement" ref={mountComposer} />
                 : <DockableModeComposer ref={dockRef} scrollRef={listRef} mountEditor={mountComposer}
                     focusEditor={focusEditor} templateRevision={templateRevision}
+                    remixGlow={remixBorderGlow && activeMode.id === 'game'}
+                    onDismissRemixGlow={dismissRemixGlow}
+                    onComposerFocusCapture={handleComposerFocusCapture}
                     preview={text.trim() || getModeComposerPlaceholder(activeMode, modeOptions, t)}
                     action={sendAction} />}
-              onApplyTemplate={() => setTemplateRevision(value => value + 1)}
+              onApplyTemplate={handleApplyTemplate}
               onFocusComposer={focusModeComposer}
               onPickPrompt={(prompt, meta) => {
                 if (sending || scaffoldingGame || submittingRef.current) return;
@@ -2688,7 +2741,19 @@ export function ConversationStream({
           className="om-sa-composer"
           data-approval-pending={hasPendingApproval || undefined}
           data-editing-queued={Boolean(editingQueuedId) || undefined}
+          data-remix-glow={(!hasModeLanding || activeMode?.id === 'coding') && remixBorderGlow ? 'true' : undefined}
+          onPointerEnter={remixBorderGlow ? dismissRemixGlow : undefined}
+          onMouseEnter={remixBorderGlow ? dismissRemixGlow : undefined}
+          onPointerDownCapture={remixBorderGlow ? dismissRemixGlow : undefined}
+          onKeyDownCapture={remixBorderGlow ? dismissRemixGlow : undefined}
+          onFocusCapture={remixBorderGlow ? handleComposerFocusCapture : undefined}
         >
+          {(!hasModeLanding || activeMode?.id === 'coding') && templateRevision > 0 && (
+            <span key={templateRevision} className="om-sa-template-sweep" aria-hidden="true" />
+          )}
+          {(!hasModeLanding || activeMode?.id === 'coding') && remixBorderGlow && (
+            <span className="om-sa-remix-glow" data-testid="composer-remix-glow" aria-hidden="true" />
+          )}
           {gameHeroOnScreen && modeTopBar}
           {hasPendingApproval && (
             <div className="om-sa-composer-approval-notice" role="status" aria-live="polite">

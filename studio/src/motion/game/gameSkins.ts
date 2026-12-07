@@ -235,6 +235,8 @@ type RemixState = {
   heroLibrary: Record<string, Array<{ id: string; src: string; kind: 'upload' | 'ai' }>>;
   /** Themes the player had drawn, kept in local storage so a copy made with one still has it after a reload. */
   aiThemes: Record<string, AiTheme>;
+  /** In-memory signal bumped when the player clicks a tile's "1-click reskin" button to reopen the panel. */
+  panelOpenRequest: { gameId: string; publicationId?: string } | null;
 };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach(listener => listener());
@@ -258,14 +260,14 @@ const read = <T,>(storage: 'sessionStorage' | 'localStorage', key: string, fallb
 const write = (storage: 'sessionStorage' | 'localStorage', key: string, value: unknown) => {
   try { window[storage].setItem(scopedKey(key), JSON.stringify(value)); } catch { /* private mode or full storage: state stays in memory */ }
 };
-const emptySession = (): Omit<RemixState, 'copies' | 'aiThemes'> => ({ selections: {}, agentEdits: {}, pendingMakeMine: null, heroLibrary: {} });
+const emptySession = (): Omit<RemixState, 'copies' | 'aiThemes' | 'panelOpenRequest'> => ({ selections: {}, agentEdits: {}, pendingMakeMine: null, heroLibrary: {} });
 const initialState = (): RemixState => {
   const session = typeof window === 'undefined'
     ? emptySession()
     : read('sessionStorage', SESSION_KEY, emptySession());
   const copies = typeof window === 'undefined' ? {} : read<Record<string, GameCopyRecord>>('localStorage', COPIES_KEY, {});
   const aiThemes = typeof window === 'undefined' ? {} : read<Record<string, AiTheme>>('localStorage', AI_THEMES_KEY, {});
-  return { ...session, copies, aiThemes };
+  return { ...session, copies, aiThemes, panelOpenRequest: null };
 };
 let state: RemixState = initialState();
 /**
@@ -308,7 +310,7 @@ const setState = (next: RemixState) => {
   const themesChanged = next.aiThemes !== state.aiThemes;
   state = next;
   if (typeof window !== 'undefined') {
-    const { copies, aiThemes, ...session } = next;
+    const { copies, aiThemes, panelOpenRequest: _panelOpenRequest, ...session } = next;
     write('sessionStorage', SESSION_KEY, session);
     write('localStorage', COPIES_KEY, copies);
     // Pictures are large: written only when the themes themselves changed. Themes left out of storage for room
@@ -344,6 +346,11 @@ export const getRemixState = refreshScope;
 
 export function setSkinSelection(templateId: string, selection: GameSkinSelection) {
   setState({ ...state, selections: { ...state.selections, [templateId]: selection } });
+}
+/** Signals the active `GameRemixHost` to ensure the 1-click reskin panel is open for `gameId`. */
+export function requestRemixPanelOpen(gameId: string, publicationId?: string) {
+  state = { ...refreshScope(), panelOpenRequest: { gameId, publicationId } };
+  emit();
 }
 export function setPendingMakeMine(templateId: string | null) {
   if (state.pendingMakeMine !== templateId) setState({ ...state, pendingMakeMine: templateId });
@@ -465,6 +472,6 @@ export function hydrateGameCopyFromServer(game: GameCard, options?: { openedAfte
 export function resetGameSkinsForTest() {
   resetRemixSaveQueues();
   hydrated.clear();
-  state = { ...emptySession(), copies: {}, aiThemes: {} };
+  state = { ...emptySession(), copies: {}, aiThemes: {}, panelOpenRequest: null };
   emit();
 }

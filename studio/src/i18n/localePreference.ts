@@ -17,7 +17,15 @@ export function browserLocale(): Locale | undefined {
   return undefined;
 }
 
+export function readLocaleChoice(): { locale: Locale; explicit: boolean } {
+  try {
+    const saved = localStorage.getItem(LOCALE_STORAGE_KEY);
+    if (isLocale(saved)) return { locale: saved, explicit: true };
+  } catch { /* Private browsing can deny storage. */ }
+  const detected = browserLocale();
+  return { locale: detected ?? 'zh-CN', explicit: Boolean(detected) };
+}
+
 export function readLocale(): Locale {
-  try { const saved = localStorage.getItem(LOCALE_STORAGE_KEY); if (isLocale(saved)) return saved; } catch { /* Private browsing can deny storage. */ }
-  return browserLocale() ?? 'zh-CN';
+  return readLocaleChoice().locale;
 }

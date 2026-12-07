@@ -8,7 +8,7 @@ import type { ProviderSetupEntry } from '../../../shared/workspace-url';
 import type { McpEntry } from './pageTracking';
 
 export type GuestSignInIntent = {
-  action: 'use_template' | 'create_project' | 'open_editor';
+  action: 'use_template' | 'create_project' | 'create_game' | 'open_editor';
   templateId?: string;
   instruction?: string;
   idempotencyKey?: string;
@@ -56,6 +56,7 @@ export type WorkspaceChrome = {
   navigationCollapsed: boolean;
   projectNavigation?: ReactNode;
   settingsOpen?: boolean;
+  setSourceUpdateAnchor?: (element: HTMLElement | null) => void;
   registerEditor: (guard: EditorGuard | null) => void;
   beforeViewChange: () => Promise<void>;
 };

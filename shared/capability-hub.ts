@@ -244,6 +244,8 @@ export type SuperAgentHandoffPayload = {
   designModule?: SuperAgentDesignModuleId;
   title?: string;
   autoSend?: boolean;
+  /** Submit a new game brief through the Game Studio composer, reusing this key after sign-in. */
+  gameBriefRequestId?: string;
   newChat?: boolean;
   /** Auto-send only while this existing conversation is open. */
   existingChatId?: string;

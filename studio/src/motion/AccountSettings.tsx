@@ -6,6 +6,7 @@ import {
   useCloudDisklessMode,
   useIsKnownCloudGuest,
 } from '../utils/cloudRuntime';
+import { markOdSilentSignInResolved, resetOdSilentSignInAfterSignIn, startOdSilentSignInIfEligible } from './odSilentSignIn';
 import { markAuthenticatedSession } from './authRecoveryStore';
 import { clearPrivateSwrCache, setPrivateSwrIdentity } from './swrCache';
 import { startAccountLogin } from './accountLogin';
@@ -305,8 +306,13 @@ const DEFAULT_CLOUD_GUEST_ACCOUNT: CloudAccountSummary = Object.freeze({
 });
 
 let hostedAccountSummary: CloudAccountSummary | null = null;
+let hostedAccountChange = 0;
 const hostedAccountListeners = new Set<() => void>();
 function publishHostedAccount(value: CloudAccountSummary | null) {
+  if (value?.state === 'signed-in') {
+    markOdSilentSignInResolved();
+    resetOdSilentSignInAfterSignIn();
+  }
   hostedAccountSummary = value;
   for (const listener of hostedAccountListeners) listener();
 }
@@ -351,6 +357,23 @@ function fetchCloudAccountSummary(options?: { billing?: boolean; coalesce?: bool
   return pendingCloudAccountSummary;
 }
 
+export async function readHostedAccountSummary(billing: boolean, coalesce: boolean, knownGuest = false): Promise<CloudAccountSummary> {
+  let signedOut = DEFAULT_CLOUD_GUEST_ACCOUNT;
+  if (!knownGuest) {
+    try {
+      const account = normalizeAccountSummary(await fetchCloudAccountSummary({ billing, coalesce }));
+      if (account.state !== 'signed-out' || account.authMode === 'dev') return account;
+      signedOut = account;
+    } catch (error) {
+      if (!(error instanceof Error && 'status' in error && error.status === 401)) throw error;
+    }
+  }
+  if (await startOdSilentSignInIfEligible()) {
+    return normalizeAccountSummary(await fetchCloudAccountSummary({ coalesce: true }));
+  }
+  return signedOut;
+}
+
 /** Coalesces simultaneous cold-start `settings/account` reads without caching settled responses. */
 export function fetchAccountSummary(options?: { billing?: boolean; coalesce?: boolean }): Promise<AccountSummary> {
   if (options?.billing) {
@@ -375,6 +398,7 @@ export function getHostedAccountState(): CloudAccountSummary['state'] | null {
 }
 
 export function markHostedAccountSignedOut(): void {
+  hostedAccountChange++;
   syncAccountAttributionBoundary(DEFAULT_CLOUD_GUEST_ACCOUNT);
   pendingCloudAccountSummary = null;
   if (hasDocumentCloudAuthMeta()) setCloudAuthHint('guest');
@@ -389,6 +413,7 @@ export function markHostedAccountSignedOut(): void {
  * clearing SWR caches prematurely if the summary request fails transiently.
  */
 export async function syncHostedAccountAfterSignIn(): Promise<CloudAccountSummary | null> {
+  const change = ++hostedAccountChange;
   try {
     const raw = await gatewayRequest<CloudSummaryApiResponse>(
       'account/summary?refresh=true',
@@ -397,7 +422,7 @@ export async function syncHostedAccountAfterSignIn(): Promise<CloudAccountSummar
       { suppressAuthRecovery: true },
     );
     const value = normalizeAccountSummary(raw);
-    if (value.state !== 'signed-in') {
+    if (change !== hostedAccountChange || value.state !== 'signed-in') {
       return null;
     }
     clearPrivateSwrCache();
@@ -432,13 +457,14 @@ export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean
   const updateAccount = cloud ? publishHostedAccount : setLocalAccount;
   const request = useRef(0);
   const setAccount = useCallback((value: AccountSummary) => { request.current++; syncAccountAttributionBoundary(value); setMotionSignedIn(value.state === 'signed-in'); updateAccount(value); setError(false); }, [updateAccount]);
-  const refresh = useCallback(async (billing = false, coalesce = false) => {
+  const refresh = useCallback(async (billing = false, coalesce = false, knownGuest = false) => {
     const current = ++request.current;
+    const change = hostedAccountChange;
     try {
       const value: CloudAccountSummary = cloud
-        ? normalizeAccountSummary(await fetchCloudAccountSummary({ billing, coalesce }))
+        ? await readHostedAccountSummary(billing, coalesce, knownGuest)
         : await fetchAccountSummary({ billing, coalesce });
-      if (current !== request.current) return;
+      if (current !== request.current || (cloud && change !== hostedAccountChange)) return;
       syncAccountAttributionBoundary(value);
       setMotionSignedIn(value.state === 'signed-in');
       if (cloud) {
@@ -456,7 +482,7 @@ export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean
       updateAccount(value); setError(false);
       return value;
     } catch (error) {
-      if (current !== request.current) return;
+      if (current !== request.current || (cloud && change !== hostedAccountChange)) return;
       if (cloud && error instanceof Error && 'status' in error && error.status === 401) {
         if (hasDocumentCloudAuthMeta()) setCloudAuthHint('guest');
         setPrivateSwrIdentity(null);
@@ -469,16 +495,7 @@ export function useAccountSummary(options?: { eager?: boolean; enabled?: boolean
   useEffect(() => {
     if (!enabled) return;
     if (eager) {
-      if (cloud && isKnownCloudGuest()) {
-        setMotionSignedIn(false);
-        setPrivateSwrIdentity(null);
-        if (hostedAccountSummary?.state !== 'signed-out') {
-          publishHostedAccount(DEFAULT_CLOUD_GUEST_ACCOUNT);
-        }
-        setError(false);
-      } else {
-        void refresh(false, true);
-      }
+      void refresh(false, true, cloud && isKnownCloudGuest());
     }
     const update = () => {
       if (cloud && isCloudSignOutDispatch()) return;

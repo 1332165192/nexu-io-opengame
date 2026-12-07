@@ -16,11 +16,19 @@ import type { GameAdPlacement } from '../../packages/opengame-sdk/src/modules/ad
 import {
   buildInstallSdkGlobalsSnippet,
   buildReadOrInitSdkGlobalSnippet,
+  buildStandardSdkModulesSnippet,
   findFirstExecutableHtmlAnchor,
 } from '../../packages/opengame-sdk/src/bridges/common.ts';
 
 export interface PreviewAdsMockOptions {
   placements?: readonly GameAdPlacement[];
+  gameId?: string;
+}
+
+function resolvePreviewStoragePrefix(gameId?: string): string {
+  if (typeof gameId !== 'string') return 'og_preview:';
+  const safe = gameId.trim().replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);
+  return safe ? `og_preview:${safe}:` : 'og_preview:';
 }
 
 function safeInlineJson(value: unknown): string {
@@ -54,8 +62,14 @@ function injectHeadScriptHtml(rawHtml: Buffer | string, script: string): Buffer 
 
 export function buildGameAdsMockScript(options: PreviewAdsMockOptions = {}): string {
   const placementsJson = safeInlineJson(options.placements ?? []);
+  const storagePrefix = resolvePreviewStoragePrefix(options.gameId);
+  const storagePrefixJson = safeInlineJson(storagePrefix);
   const readExistingSnippet = buildReadOrInitSdkGlobalSnippet('window', 'existingBridge');
   const installGlobalsSnippet = buildInstallSdkGlobalsSnippet('window', 'existingBridge');
+  const standardModulesSnippet = buildStandardSdkModulesSnippet('web', {
+    namespace: storagePrefix,
+    preserveExisting: true,
+  });
 
   return `<script data-om-game-ads-mock="1">
 (function(){
@@ -111,8 +125,55 @@ export function buildGameAdsMockScript(options: PreviewAdsMockOptions = {}): str
   var firstFrameReported = false;
   var readyReported = false;
   var gameplayActive = false;
+  var lastLoadingProgress = -1;
   var activeBannerEl = null;
   var activeBannerPlacement = null;
+  var mockAudioEnabled = true;
+  var mockPaused = false;
+  var visibilityHidden = Boolean(document && (document.hidden === true || document.visibilityState === 'hidden'));
+  var audioListeners = new Set();
+  var pauseListeners = new Set();
+
+  function readLanguage() {
+    try {
+      return window.navigator && window.navigator.language ? String(window.navigator.language).slice(0, 2) : 'en';
+    } catch (_) {
+      return 'en';
+    }
+  }
+
+  function effectivePaused() {
+    return Boolean(mockPaused || visibilityHidden || activeFlight);
+  }
+
+  function effectiveAudioEnabled() {
+    return Boolean(mockAudioEnabled && !mockPaused && !visibilityHidden && !activeFlight);
+  }
+
+  var lastNotifiedAudio = effectiveAudioEnabled();
+  var lastNotifiedPaused = effectivePaused();
+
+  function syncPlatformNotifications() {
+    var nextPaused = effectivePaused();
+    var nextAudio = effectiveAudioEnabled();
+    if (nextAudio !== lastNotifiedAudio) {
+      lastNotifiedAudio = nextAudio;
+      audioListeners.forEach(function(fn) { try { fn(nextAudio); } catch (_) {} });
+    }
+    if (nextPaused !== lastNotifiedPaused) {
+      lastNotifiedPaused = nextPaused;
+      pauseListeners.forEach(function(fn) { try { fn(nextPaused); } catch (_) {} });
+    }
+  }
+
+  if (document && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', function() {
+      var nextHidden = Boolean(document.hidden === true || document.visibilityState === 'hidden');
+      if (nextHidden === visibilityHidden) return;
+      visibilityHidden = nextHidden;
+      syncPlatformNotifications();
+    });
+  }
 
   function emit(type, placement, kind, extra) {
     var payload = {
@@ -361,6 +422,7 @@ export function buildGameAdsMockScript(options: PreviewAdsMockOptions = {}): str
     if (audio) {
       try { audio.acquireMute('ads'); muted = true; } catch (_) { muted = false; }
     }
+    syncPlatformNotifications();
     emit('pause', placement, kind);
     try { if (capturedGlobal && capturedGlobal.onPause) capturedGlobal.onPause(); } catch (_) {}
     try { if (hooks && hooks.onPause) hooks.onPause(); } catch (_) {}
@@ -371,10 +433,11 @@ export function buildGameAdsMockScript(options: PreviewAdsMockOptions = {}): str
         var a = getAudioCtrl();
         if (a) { try { a.releaseMute('ads'); } catch (_) {} }
       }
+      activeFlight = false;
+      syncPlatformNotifications();
       emit('resume', placement, kind);
       try { if (hooks && hooks.onResume) hooks.onResume(); } catch (_) {}
       try { if (capturedGlobal && capturedGlobal.onResume) capturedGlobal.onResume(); } catch (_) {}
-      activeFlight = false;
     }
 
     function finalize(result, recordOutcome) {
@@ -537,6 +600,15 @@ export function buildGameAdsMockScript(options: PreviewAdsMockOptions = {}): str
       firstFrameReported = true;
       lifecycleLog.push('firstFrameReady');
     },
+    setLoadingProgress: function(percent) {
+      var n = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+      if (n <= lastLoadingProgress) return;
+      lastLoadingProgress = n;
+      lifecycleLog.push('setLoadingProgress:' + n);
+    },
+    isReadySent: function() {
+      return readyReported;
+    },
     ready: function() {
       if (readyReported) return;
       readyReported = true;
@@ -551,8 +623,51 @@ export function buildGameAdsMockScript(options: PreviewAdsMockOptions = {}): str
       if (!gameplayActive) return;
       gameplayActive = false;
       lifecycleLog.push('gameplayStop');
+    },
+    levelStart: function() {
+      lifecycleLog.push('levelStart');
+    },
+    levelComplete: function() {
+      lifecycleLog.push('levelComplete');
+    },
+    levelFail: function() {
+      lifecycleLog.push('levelFail');
+    },
+    levelPause: function() {
+      lifecycleLog.push('levelPause');
+    },
+    levelResume: function() {
+      lifecycleLog.push('levelResume');
     }
   };
+
+  var platformApi = {
+    id: function() { return 'mock'; },
+    language: readLanguage,
+    isAudioEnabled: effectiveAudioEnabled,
+    isPaused: effectivePaused,
+    onAudioChange: function(listener) {
+      if (typeof listener !== 'function') return function() {};
+      audioListeners.add(listener);
+      return function() { audioListeners.delete(listener); };
+    },
+    onPauseChange: function(listener) {
+      if (typeof listener !== 'function') return function() {};
+      pauseListeners.add(listener);
+      return function() { pauseListeners.delete(listener); };
+    }
+  };
+
+  function initMockSdk() {
+    return Promise.resolve({
+      ok: true,
+      provider: 'mock',
+      platformId: 'mock',
+      language: readLanguage(),
+      isAudioEnabled: effectiveAudioEnabled(),
+      isPaused: effectivePaused()
+    });
+  }
 
   window.__OM_ADS_TEST__ = {
     setMode: function(nextMode) { if (VALID_MODES[nextMode]) mode = nextMode; },
@@ -563,6 +678,32 @@ export function buildGameAdsMockScript(options: PreviewAdsMockOptions = {}): str
       queue.push({ placement: typeof placement === 'string' && placement.trim() ? placement.trim() : undefined, result: Object.assign({}, result) });
     },
     clearNextResults: function() { queue.length = 0; },
+    setAudioEnabled: function(enabled) {
+      var next = Boolean(enabled);
+      if (next === mockAudioEnabled) return;
+      mockAudioEnabled = next;
+      var ctrl = getAudioCtrl();
+      if (ctrl) {
+        try {
+          if (!next) ctrl.acquireMute('mock_platform_audio');
+          else ctrl.releaseMute('mock_platform_audio');
+        } catch (_) {}
+      }
+      syncPlatformNotifications();
+    },
+    setPaused: function(paused) {
+      var next = Boolean(paused);
+      if (next === mockPaused) return;
+      mockPaused = next;
+      var ctrl = getAudioCtrl();
+      if (ctrl) {
+        try {
+          if (next) ctrl.acquireMute('mock_platform_pause');
+          else ctrl.releaseMute('mock_platform_pause');
+        } catch (_) {}
+      }
+      syncPlatformNotifications();
+    },
     getHistory: function() { return history.map(function(item) { return { placement: item.placement, kind: item.kind, result: Object.assign({}, item.result), timestamp: item.timestamp }; }); },
     getLifecycle: function() { return lifecycleLog.slice(); },
     reset: function() {
@@ -573,6 +714,17 @@ export function buildGameAdsMockScript(options: PreviewAdsMockOptions = {}): str
         try { abort(); } catch (_) {}
       }
       adsApi.hideBanner();
+      var ctrl = getAudioCtrl();
+      if (!mockAudioEnabled) {
+        mockAudioEnabled = true;
+        if (ctrl) { try { ctrl.releaseMute('mock_platform_audio'); } catch (_) {} }
+      }
+      if (mockPaused) {
+        mockPaused = false;
+        if (ctrl) { try { ctrl.releaseMute('mock_platform_pause'); } catch (_) {} }
+      }
+      visibilityHidden = Boolean(document && (document.hidden === true || document.visibilityState === 'hidden'));
+      syncPlatformNotifications();
       mode = initialMode;
       delayMs = initialDelayMs;
       queue.length = 0;
@@ -582,10 +734,11 @@ export function buildGameAdsMockScript(options: PreviewAdsMockOptions = {}): str
       firstFrameReported = false;
       readyReported = false;
       gameplayActive = false;
+      lastLoadingProgress = -1;
     }
   };
 
-  var STORAGE_PREFIX = 'og_preview:';
+  var STORAGE_PREFIX = ${storagePrefixJson};
   var memoryStorage = Object.create(null);
 
   function getWebStorage() {
@@ -671,14 +824,40 @@ export function buildGameAdsMockScript(options: PreviewAdsMockOptions = {}): str
     && typeof existingBridge.lifecycle.ready === 'function'
     && typeof existingBridge.lifecycle.gameplayStart === 'function'
     && typeof existingBridge.lifecycle.gameplayStop === 'function';
+  if (!existingBridge.env) {
+    existingBridge.env = Object.freeze({
+      mode: 'preview',
+      host: 'web',
+      hasDom: Boolean(window.document && typeof window.document.createElement === 'function')
+    });
+  }
+  if (typeof existingBridge.init !== 'function') existingBridge.init = initMockSdk;
+  if (!(existingBridge.platform && typeof existingBridge.platform === 'object')) existingBridge.platform = platformApi;
   existingBridge.ads = adsApi;
   if (!existingBridge.storage) existingBridge.storage = storageApi;
   if (!hasExternalLifecycle) {
     existingBridge.lifecycle = lifecycleApi;
-  } else if (typeof existingBridge.lifecycle.firstFrameReady !== 'function') {
-    existingBridge.lifecycle.firstFrameReady = lifecycleApi.firstFrameReady;
+  } else {
+    var optionalLifecycleMethods = [
+      'firstFrameReady',
+      'setLoadingProgress',
+      'isReadySent',
+      'levelStart',
+      'levelComplete',
+      'levelFail',
+      'levelPause',
+      'levelResume'
+    ];
+    for (var li = 0; li < optionalLifecycleMethods.length; li++) {
+      var methodName = optionalLifecycleMethods[li];
+      if (typeof existingBridge.lifecycle[methodName] !== 'function') {
+        existingBridge.lifecycle[methodName] = lifecycleApi[methodName];
+      }
+    }
   }
   ${installGlobalsSnippet}
+  var root = window;
+${standardModulesSnippet}
 })();
 </script>`;
 }
