@@ -1,4 +1,4 @@
-import { useCloudFeatureEnabled, useExternalAgentSetupAvailable } from '../utils/cloudFeatures';
+import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
 import '../../../packages/design-system/studio/mcp.css';
 import '../../../packages/design-system/studio/discovery.css';
 import { Button } from 'open-design-ui/button';
@@ -40,8 +40,7 @@ const cloudModelKinds = ['image', 'video', 'audio'] as const;
 export function SettingsCenter({ section, onSection: onSectionRaw, onBack, openConnections, providerId, onProviderChange, mcp, hasProject = false }: { hasProject?: boolean; section: SettingsSection; onSection: (section: SettingsSection) => void; onBack?: () => void; openConnections: (entry: McpEntry) => void; providerId?: string | null; onProviderChange?: (id: string | null) => void; mcp?: ReactNode }) {
   const localAgentsEnabled = useCloudFeatureEnabled('localAgents');
   const modelProvidersEnabled = useCloudFeatureEnabled('modelProviders');
-  const externalAgentSetup = useExternalAgentSetupAvailable();
-  const sections = visibleSettingsCenterSections(localAgentsEnabled, modelProvidersEnabled).filter(item => externalAgentSetup || item.id !== 'mcp');
+  const sections = visibleSettingsCenterSections(localAgentsEnabled, modelProvidersEnabled);
   const { t } = useI18n();
   const [search, setSearch] = useState('');
   const filtered = rankSearchResults(sections, search, item => ({
@@ -72,15 +71,14 @@ export function SettingsCenter({ section, onSection: onSectionRaw, onBack, openC
         : section === 'models' ? <DefaultModels openProviders={() => onSection('providers')} />
         : section === 'appearance' ? <AppearanceSettings />
         : section === 'privacy' ? <div className="om-settings-page"><h1 className="om-title">{t('Privacy & data')}</h1><PrivacySettings embedded onClose={() => {}} /></div>
-        : section === 'general' ? <GeneralSettings openConnections={externalAgentSetup ? () => openConnections('settings_general') : undefined} />
-        : <ResourceSettings about={section === 'about'} openConnections={externalAgentSetup ? () => openConnections('settings_resources') : undefined} />}
+        : section === 'general' ? <GeneralSettings openConnections={() => openConnections('settings_general')} />
+        : <ResourceSettings about={section === 'about'} openConnections={() => openConnections('settings_resources')} />}
       </SettingsSurfaceBoundary>
     </main>
   </div>;
 }
 function CloudDefaultModels({ openProviders, openAccount, openSignIn }: { openProviders?: () => void; openAccount: () => void; openSignIn: () => void }) {
   const { t, locale } = useI18n();
-  const externalAgentSetup = useExternalAgentSetupAvailable();
   const directory = useProviderDirectory();
   const signedOut = useModelSettingsSignedOut(directory.authRequired);
   const hasModels = (directory.data?.models.length ?? 0) > 0;
@@ -132,7 +130,7 @@ function CloudDefaultModels({ openProviders, openAccount, openSignIn }: { openPr
           </div>
         </>
       )}
-      {externalAgentSetup && <p className="om-muted">{t('External MCP Agents use these workspace defaults when a generation request omits an explicit model.')}</p>}
+      <p className="om-muted">{t('External MCP Agents use these workspace defaults when a generation request omits an explicit model.')}</p>
     </div>
   );
 }

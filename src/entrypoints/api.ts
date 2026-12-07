@@ -1,3 +1,4 @@
+import { externalMediaTools } from '../../shared/external-media-mcp.ts';
 import { pickGameTrials } from '../../gateway/game-trial-feed.ts';
 import { isGameTrialRequest } from '../../shared/game-trial-request.ts';
 import { projectSourceReadUrl } from '../../shared/project-source-url.ts';
@@ -106,9 +107,8 @@ import {
   parseCookies,
   SESSION_COOKIE_NAME,
 } from '../auth/session.ts';
-import { extractBearerToken, resolveOptionalTrackingAuth } from '../auth/middleware.ts';
-import { createPilotTurnTokenIssuer, isPilotOAuthClient, type PilotTurnTokenIssuer } from '../auth/pilot-turn-grants.ts';
-import { readOAuthTokenRequest } from '../auth/routes.ts';
+import { resolveOptionalTrackingAuth } from '../auth/middleware.ts';
+import { createPilotTurnTokenIssuer, type PilotTurnTokenIssuer } from '../auth/pilot-turn-grants.ts';
 import {
   PREVIEW_TOKEN_QUERY_PARAM,
   buildPreviewAuthContext,
@@ -119,7 +119,7 @@ import {
   verifyPreviewToken,
 } from '../auth/preview-token.ts';
 import { extractGamePreviewToken } from '../auth/game-preview-token.ts';
-import { isPilotTurnToken, type PilotTurnClaims } from '../auth/pilot-turn-token.ts';
+import { type PilotTurnClaims } from '../auth/pilot-turn-token.ts';
 import { GameCommunityService } from '../services/game-community.ts';
 import { createGamesRouter } from '../routes/games/index.ts';
 import {
@@ -2945,7 +2945,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
 
   const runtimeProductId = config.APP_PRODUCT;
   const externalMcpCapabilities = runtimeProductId === 'opengame'
-    ? { available: false, tools: [] }
+    ? { protocol: 1, tools: externalMediaTools.map(tool => tool.name) }
     : mcpCapabilities;
 
   const checkReadiness = async () => {
@@ -3032,19 +3032,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // -------------------------------------------------------------------------
 
   if (runtimeProductId === 'opengame') {
-    // Browser sign-in and Studio's phase1 dispatcher have separate routes from external Agent setup.
-    for (const route of [
-      '/mcp', '/connect/integration', '/connect/config', '/connect/guide', '/install.md', '/api/onboarding/*',
-      '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp',
-      '/.well-known/oauth-authorization-server', '/oauth/register', '/oauth/authorize', '/oauth/token',
-    ]) {
-      app.all(route, async (c, next) => {
-        // The cloud Pilot Agent reaches the game tools with its turn tokens and refreshes them (OPEND-6188).
-        if (route === '/mcp' && isPilotTurnToken(extractBearerToken(c.req.raw))) return next();
-        if (route === '/oauth/token' && isPilotOAuthClient(config, (await readOAuthTokenRequest(c)).clientId)) return next();
-        return c.json({ code: 'EXTERNAL_AGENT_UNAVAILABLE', error: externalAgentUnavailable }, 404);
-      });
-    }
+    app.all('/api/onboarding/*', (c) =>
+      c.json({ code: 'EXTERNAL_AGENT_UNAVAILABLE', error: externalAgentUnavailable }, 404));
   }
 
   app.route('/', createAuthRoutes({
@@ -3196,6 +3185,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       return c.redirect(target, 302);
     }
     const markdown = await renderCloudInstallGuide({
+      product: runtimeProductId,
       runtimeRoot,
       publicOrigin: config.APP_PUBLIC_ORIGIN,
     });

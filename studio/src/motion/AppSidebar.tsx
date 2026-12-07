@@ -17,7 +17,7 @@ import { brand } from '../../../packages/design-system/index.js';
 import { Menu, MenuItem, MenuSeparator } from '../components/ui/Menu';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Tooltip } from '../components/ui/Tooltip';
-import { externalAgentSetupAvailable, useCloudFeatureEnabled } from '../utils/cloudFeatures';
+import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
 import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { ensureActiveLocaleNamespaces, useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
@@ -571,7 +571,6 @@ export function AppSidebar({
   const workflowsEnabled = useCloudFeatureEnabled('workflows');
   const designEnabled = useCloudFeatureEnabled('designStudio');
   const cloud = useCloudDisklessMode();
-  const externalAgentSetup = externalAgentSetupAvailable(cloud);
   const { openAssets, assetsOpen } = useWorkspaceChrome();
   const agentTasks = useOptionalAgentTasks();
 
@@ -952,7 +951,7 @@ export function AppSidebar({
         </div>
       );
     }
-    if (id === 'mcp' && externalAgentSetup) {
+    if (id === 'mcp') {
       return (
         <>
           <h2 lang="en">Generate with Open Design MCP</h2>
@@ -1340,7 +1339,7 @@ export function AppSidebar({
               </div>
             )}
 
-            {externalAgentSetup && <div
+            <div
               className="om-app-sidebar-split"
               data-active={currentPage === 'mcp' || undefined}
               data-open={openFlyout === 'mcp' || undefined}
@@ -1377,7 +1376,7 @@ export function AppSidebar({
                   <RemixIcon name="arrow-right-s-line" size={14} />
                 </Button>
               )}
-            </div>}
+            </div>
           </div>
         </nav>
 

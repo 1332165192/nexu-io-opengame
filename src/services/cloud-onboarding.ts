@@ -340,10 +340,20 @@ function requirePublicOrigin(rawOrigin: string): string {
  * cloud setup instructions without hardcoding a specific deployment hostname.
  */
 export async function renderCloudInstallGuide(options: {
+  product?: string;
   runtimeRoot: string;
   publicOrigin: string;
 }): Promise<string> {
   const origin = requirePublicOrigin(options.publicOrigin);
+  if (options.product === 'opengame') {
+    return `# Connect to OpenGame media
+Configure a remote Streamable HTTP MCP server at ${origin}/mcp and authorize it in your browser.
+For Codex, run \`codex mcp add opengame --url ${origin}/mcp\` followed by \`codex mcp login opengame\`.
+For Claude Code, run \`claude mcp add --transport http opengame ${origin}/mcp\`, then open \`/mcp\` to authenticate.
+
+Call openmotion_media_use with action=models to verify access. For a requested image, video or audio asset, call openmotion_assets_use with action=generate and a stable requestId. Poll action=status with the returned jobId and use action=read with the resulting assetId and versionId. Resolve the returned file URL against this server and send the same bearer token to download the saved version.
+`;
+  }
   const guidePath = path.join(options.runtimeRoot, 'docs/cloud-install.md');
   let raw: string;
   try {

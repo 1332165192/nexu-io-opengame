@@ -23,6 +23,7 @@ import {
   SESSION_COOKIE_NAME,
   createBrowserSession,
   createPat,
+  generatePkcePair,
 } from '../../src/auth/index.ts';
 import {
   resolvePreviewTokenSecret,
@@ -1582,11 +1583,12 @@ describe('Cloud API Entrypoint — Health Probes', () => {
 // ---------------------------------------------------------------------------
 
 describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstrap', () => {
-  it('keeps OpenGame Studio and browser sign-in available while disabling external Agent connections', async (t) => {
-    const { app, authStore, config } = createApiFixture({ config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc' } });
+  it('offers workspace media to external OpenGame clients independently of Studio and Pilot', async (t) => {
+    const { app, authStore, config, db, gateway, eventBus, storage, library } = createApiFixture({ config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc' } });
+    const names = ['openmotion_media_use', 'openmotion_assets_use'];
     for (const path of ['/api/health', '/motion-api/health']) {
       const health = await (await app.request(path)).json();
-      assert.deepEqual(health.mcp, { available: false, tools: [] });
+      assert.deepEqual(health.mcp, { protocol: 1, tools: names });
     }
     const authorizationUrl = `${config.OIDC_ISSUER}/authorize`;
     t.mock.method(OidcService.prototype, 'startLogin', async () => ({ authorizationUrl, state: 'state', txCookieValue: 'test-login' }));
@@ -1598,26 +1600,90 @@ describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
     authStore.seedWorkspace({ userId, workspaceId, oidcSub: 'game-creator', role: 'owner', slug: 'game', name: 'Game' });
     const session = await createBrowserSession(authStore, { userId, workspaceId });
     const cookie = `${SESSION_COOKIE_NAME}=${session.token}`;
-    const pat = await createPat(authStore, {
-      userId, workspaceId, role: 'owner', scopes: [...DEFAULT_PAT_SCOPES], authMode: 'oidc', authMethod: 'session_cookie',
-    }, { name: 'Existing Agent', scopes: [...DEFAULT_PAT_SCOPES] });
-
-    for (const [method, path] of [
-      ['POST', '/mcp'], ['GET', '/mcp'], ['DELETE', '/mcp'], ['GET', '/install.md'],
-      ['GET', '/connect/config'], ['GET', '/connect/guide'], ['GET', '/connect/integration'],
-      ['GET', '/api/onboarding/prepare'], ['GET', '/api/onboarding/cards.html'],
-      ['GET', '/.well-known/oauth-protected-resource/mcp'], ['GET', '/.well-known/oauth-protected-resource'],
-      ['GET', '/.well-known/oauth-authorization-server'], ['POST', '/oauth/register'],
-      ['GET', '/oauth/authorize'], ['POST', '/oauth/token'],
-    ]) {
-      const res = await app.request(`${path}?product=openmotion`, {
-        method, headers: { Authorization: `Bearer ${pat.token}`, 'X-OpenMotion-Product': 'openmotion' },
-      });
-      assert.equal(res.status, 404, `${method} ${path}`);
-      assert.equal((await res.json()).code, 'EXTERNAL_AGENT_UNAVAILABLE');
-      assert.equal(res.headers.get('www-authenticate'), null);
+    for (const path of ['/install.md', '/connect/guide', '/connect/config?host=codex']) {
+      const response = await app.request(path);
+      assert.equal(response.status, 200);
+      assert.ok((await response.text()).includes(config.APP_PUBLIC_ORIGIN + '/mcp'));
     }
+    const resource = await (await app.request('/.well-known/oauth-protected-resource/mcp')).json();
+    assert.deepEqual(resource.scopes_supported, ['mcp:tools', 'assets:read', 'media:generate']);
+    assert.equal((await app.request('/mcp', { method: 'POST' })).status, 401);
+    const redirectUri = 'http://127.0.0.1:43877/callback';
+    const registration = await app.request('/oauth/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_name: 'Media client', redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' }),
+    });
+    assert.equal(registration.status, 201);
+    const { client_id } = await registration.json();
+    const { codeVerifier, codeChallenge } = generatePkcePair();
+    const authorization = new URLSearchParams({
+      client_id, redirect_uri: redirectUri, response_type: 'code', code_challenge: codeChallenge,
+      code_challenge_method: 'S256', resource: resource.resource,
+    });
+    const consent = await app.request('/oauth/authorize?' + authorization, { headers: { Cookie: cookie } });
+    const consentToken = /name="consent_token" value="([^"]+)"/.exec(await consent.text())?.[1];
+    assert.ok(consentToken);
+    const approval = await app.request('/oauth/authorize', {
+      method: 'POST', headers: { Cookie: cookie, Origin: config.APP_PUBLIC_ORIGIN },
+      body: new URLSearchParams({ ...Object.fromEntries(authorization), decision: 'approve', consent_token: consentToken }),
+    });
+    assert.equal(approval.status, 302);
+    const code = new URL(approval.headers.get('location')!).searchParams.get('code')!;
+    const token = await app.request('/oauth/token', { method: 'POST', body: new URLSearchParams({
+      grant_type: 'authorization_code', redirect_uri: redirectUri, code_verifier: codeVerifier, client_id, code,
+    }) });
+    assert.equal(token.status, 200);
+    const credentials = await token.json();
+    assert.equal(credentials.scope, resource.scopes_supported.join(' '));
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${credentials.access_token}`, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json',
+    };
+    assert.equal((await app.request('/motion-api/projects', { headers })).status, 401);
+    let id = 0;
+    const rpc = (method: string, params: unknown) => app.request('/mcp', {
+      method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }),
+    });
+    const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'media-client', version: '1' } });
+    assert.equal(init.status, 200);
+    headers['Mcp-Session-Id'] = init.headers.get('mcp-session-id')!;
+    const listed = (await (await rpc('tools/list', {})).json()).result.tools;
+    assert.deepEqual(listed.map((tool: { name: string }) => tool.name), names);
+    const invoke = async (name: string, action: string, args: Record<string, unknown> = {}) =>
+      (await (await rpc('tools/call', { name, arguments: { action, ...args } })).json()).result;
+    assert.deepEqual((await invoke('openmotion_assets_use', 'jobs')).structuredContent.jobs, []);
+    assert.equal((await invoke('openmotion_assets_use', 'web_publish')).isError, true);
+    assert.equal((await invoke('openmotion_get_project', 'get')).isError, true);
 
+    const models = await invoke('openmotion_media_use', 'models');
+    const createdJobIds: string[] = [];
+    for (const [modality, model] of [
+      ['image', 'opendesign:mock-image-1'], ['video', 'opendesign:mock-video-1'], ['audio', 'opendesign:mock-music-1'],
+    ]) {
+      assert.ok(models.structuredContent.models.some((model: { modality: string }) => model.modality === modality));
+      const generated = await invoke('openmotion_assets_use', 'generate', {
+        requestId: `external-${modality}`, model, modality, prompt: 'A yellow flower',
+      });
+      assert.ok(!generated.isError, JSON.stringify(generated));
+      const jobId = generated.structuredContent.jobId ?? generated.structuredContent.job?.id;
+      assert.ok(jobId);
+      createdJobIds.push(jobId);
+      await processMediaGenerateJob({ db, storage, library, eventBus, gateway, logger: SILENT_LOGGER,
+        workerId: 'external-media', generateThumbnailBuffer: async () => null,
+      }, 'generate_media', { jobId, workspaceId });
+      const completed = await invoke('openmotion_assets_use', 'status', { jobId });
+      assert.ok(!completed.isError);
+      const savedJob = completed.structuredContent.job ?? completed.structuredContent;
+      assert.equal(savedJob.state, 'completed');
+      const [asset] = savedJob.libraryAssets;
+      const saved = await invoke('openmotion_assets_use', 'get', { assetId: asset.assetId });
+      assert.ok(!saved.isError);
+      const file = (await invoke('openmotion_assets_use', 'read', {
+        assetId: asset.assetId, versionId: asset.versionId,
+      })).structuredContent;
+      const download = await app.request(file.url, { headers: { Authorization: headers.Authorization } });
+      assert.equal(download.status, 200);
+      assert.equal(createHash('sha256').update(Buffer.from(await download.arrayBuffer())).digest('hex'), file.sha256);
+    }
     assert.equal((await app.request('/auth/me', { headers: { Cookie: cookie } })).status, 200);
     for (const path of ['/motion-api/account/integration', '/motion-api/integration', '/api/integration']) {
       const res = await app.request(path, { headers: { Cookie: cookie } });
@@ -1625,8 +1691,8 @@ describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
       const info = await res.json();
       assert.ok(isIntegrationInfo(info));
       assert.equal(info.workspaceId, workspaceId);
-      assert.deepEqual(info.transport, { type: 'unavailable' });
-      assert.ok(info.tools.some((tool: { name: string }) => tool.name === 'openmotion_get_project'));
+      assert.equal(info.transport.type, 'streamable-http');
+      assert.deepEqual(info.tools.map((tool: { name: string }) => tool.name), names);
     }
 
     const call = (headers: Record<string, string>) => app.request('/motion-api/phase1/call', {
@@ -1636,11 +1702,11 @@ describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
     assert.equal((await call({})).status, 401);
     const jobs = await call({ Cookie: cookie, Origin: config.APP_PUBLIC_ORIGIN });
     assert.equal(jobs.status, 200);
-    assert.deepEqual((await jobs.json()).jobs, []);
+    assert.deepEqual(new Set((await jobs.json()).jobs.map((job: { id: string }) => job.id)), new Set(createdJobIds));
   });
 
 
-  it('lets the cloud Pilot Agent through the OpenGame external Agent block with its own tokens (OPEND-6188)', async () => {
+  it('keeps Pilot turn credentials separate from external media clients', async () => {
     const secret = 'p'.repeat(40);
     const { app } = createApiFixture({
       config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc', PILOT_OAUTH_CLIENT_ID: 'amr-pilot', PILOT_OAUTH_CLIENT_SECRET: secret },
@@ -1657,8 +1723,8 @@ describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
     const other = await app.request('/oauth/token', {
       method: 'POST', headers: form, body: 'grant_type=refresh_token&refresh_token=x&client_id=someone-else',
     });
-    assert.equal(other.status, 404);
-    assert.equal((await other.json()).code, 'EXTERNAL_AGENT_UNAVAILABLE');
+    assert.equal(other.status, 401);
+    assert.equal((await other.json()).error, 'invalid_client');
 
     const mcp = await app.request('/mcp', {
       method: 'POST',

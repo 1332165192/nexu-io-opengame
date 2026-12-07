@@ -1,3 +1,4 @@
+import { externalMediaTools } from './external-media-mcp.ts';
 import { assetManageActions } from './capability-tools.ts';
 import { projectFileExample, projectFileInstruction } from './project-file-guide.ts';
 import { clipMoveExample, clipMoveInstruction, clipMoveLimits, projectEditExample, projectEditInstruction } from './clip-move-guide.ts';
@@ -98,20 +99,20 @@ export function buildCloudIntegrationInfo(options: {
     version: options.version,
     previewUrl: origin,
     dataDirectory: options.workspaceId ? `workspace:${options.workspaceId}` : '',
-    transport: options.product === 'opengame' ? { type: 'unavailable' } : {
+    transport: {
       type: 'streamable-http',
       url: mcpUrl,
       auth: {
         mode: options.authMode,
         oauth2: options.oauth2Enabled ?? true,
         pat: options.patEnabled ?? true,
-        devBypass: options.authMode === 'dev',
+        devBypass: options.authMode === 'dev' && options.product !== 'opengame',
         authorizationServerUrl: options.authorizationServerUrl ?? origin,
         resourceMetadataUrl:
           options.resourceMetadataUrl ?? `${origin}/.well-known/oauth-protected-resource/mcp`,
       },
     },
-    tools: options.tools,
+    tools: options.product === 'opengame' ? externalMediaTools.map(({ name, description }) => ({ name, description })) : options.tools,
   };
 }
 
@@ -183,7 +184,8 @@ export function isIntegrationInfo(value: IntegrationInfo): boolean {
   const transport = value?.transport;
   if (!Array.isArray(value?.tools) || !value.previewUrl) return false;
   if (transport?.type === 'unavailable') return value.name === 'OpenGame' && value.deployment?.type === 'cloud';
-  if (!['OpenMotion', 'OpenDesign', 'OpenDesign Motion'].includes(value?.name)) return false;
+  const hostedGame = value.name === 'OpenGame' && value.deployment?.type === 'cloud' && isStreamableHttpTransport(transport);
+  if (!hostedGame && !['OpenMotion', 'OpenDesign', 'OpenDesign Motion'].includes(value?.name)) return false;
   if (isStreamableHttpTransport(transport)) {
     try {
       const parsed = new URL(transport.url);
@@ -216,7 +218,7 @@ export function deepseekConfig(info: IntegrationInfo) {
       '- id: mcp-openmotion',
       "  name: '@deepseek-ai/dsh-mcp-client'",
       '  config:',
-      '    serverName: openmotion',
+      `    serverName: ${cloudServerName(info)}`,
       '    transport: streamable-http',
       `    url: ${JSON.stringify(info.transport.url)}`,
       ...(info.transport.auth.pat
@@ -238,9 +240,14 @@ export function deepseekConfig(info: IntegrationInfo) {
   return '- insert:\n' + entry.map(line => '    ' + line).join('\n') + '\n';
 }
 
+function cloudServerName(info: IntegrationInfo): string {
+  return info.name === 'OpenGame' ? 'opengame' : 'openmotion';
+}
+
 export function integrationConfig(info: IntegrationInfo, host: IntegrationHost) {
   if (info.transport.type === 'unavailable') throw new Error(externalAgentUnavailable);
   if (isStreamableHttpTransport(info.transport)) {
+    const server = cloudServerName(info);
     const { url, auth } = info.transport;
     if (host === 'chatgpt') {
       if (!supportsChatgptCloud(info)) {
@@ -251,7 +258,7 @@ export function integrationConfig(info: IntegrationInfo, host: IntegrationHost) 
         contentType: 'application/json; charset=utf-8',
         text: JSON.stringify(
           {
-            name: 'OpenMotion',
+            name: info.name,
             transport: 'streamable-http',
             url,
             authentication: 'oauth2',
@@ -273,7 +280,7 @@ export function integrationConfig(info: IntegrationInfo, host: IntegrationHost) 
       return {
         filename: 'openmotion-codex.toml',
         contentType: 'text/plain; charset=utf-8',
-        text: `[mcp_servers.openmotion]\nurl = ${JSON.stringify(url)}\n${!auth.oauth2 && auth.pat ? 'bearer_token_env_var = "OPENMOTION_TOKEN"\n' : ''}`,
+        text: `[mcp_servers.${server}]\nurl = ${JSON.stringify(url)}\n${!auth.oauth2 && auth.pat ? 'bearer_token_env_var = "OPENMOTION_TOKEN"\n' : ''}`,
       };
     }
     const headers = !auth.oauth2 && auth.pat ? { Authorization: 'Bearer ${OPENMOTION_TOKEN}' } : undefined;
@@ -283,7 +290,7 @@ export function integrationConfig(info: IntegrationInfo, host: IntegrationHost) 
       text: JSON.stringify(
         {
           mcpServers: {
-            openmotion: {
+            [server]: {
               type: 'http',
               url,
               ...(headers ? { headers } : {}),
@@ -310,6 +317,7 @@ export function integrationConfig(info: IntegrationInfo, host: IntegrationHost) 
 export function manualConnection(info: IntegrationInfo, host: IntegrationHost, locale: 'zh-CN' | 'en' = 'zh-CN') {
   if (info.transport.type === 'unavailable') return externalAgentUnavailable;
   if (isStreamableHttpTransport(info.transport)) {
+    const server = cloudServerName(info);
     const { url, auth } = info.transport;
     if (host === 'deepseek') return deepseekConfig(info);
     if (host === 'mcp') return integrationConfig(info, host).text;
@@ -325,12 +333,12 @@ export function manualConnection(info: IntegrationInfo, host: IntegrationHost, l
     }
     if (host === 'codex') {
       return auth.oauth2
-        ? `codex mcp add openmotion --url ${shellQuote(url)}\ncodex mcp login openmotion\ncodex mcp get openmotion`
-        : `codex mcp add openmotion --url ${shellQuote(url)}\ncodex mcp get openmotion`;
+        ? `codex mcp add ${server} --url ${shellQuote(url)}\ncodex mcp login ${server}\ncodex mcp get ${server}`
+        : `codex mcp add ${server} --url ${shellQuote(url)}\ncodex mcp get ${server}`;
     }
     return auth.oauth2
-      ? `claude mcp add --transport http --scope user openmotion ${shellQuote(url)}\nclaude mcp login openmotion\nclaude mcp get openmotion`
-      : `claude mcp add --transport http --scope user openmotion ${shellQuote(url)}\nclaude mcp get openmotion`;
+      ? `claude mcp add --transport http --scope user ${server} ${shellQuote(url)}\nclaude mcp login ${server}\nclaude mcp get ${server}`
+      : `claude mcp add --transport http --scope user ${server} ${shellQuote(url)}\nclaude mcp get ${server}`;
   }
 
   if (host === 'deepseek') return deepseekConfig(info);
@@ -425,6 +433,11 @@ export function setupPrompt(
       return locale === 'en'
         ? `ChatGPT Cloud requires a public HTTPS Streamable HTTP MCP endpoint with OAuth 2.1. Current endpoint: ${mcpUrl}.`
         : `ChatGPT 云端需要公开 HTTPS Streamable HTTP MCP 端点与 OAuth 2.1 授权。当前端点：${mcpUrl}。`;
+    }
+    if (info.name === 'OpenGame') {
+      return locale === 'zh-CN'
+        ? `请按 ${guide} 将 ${hostNames[host]} 连接到 ${mcpUrl}，在浏览器完成授权，然后调用 openmotion_media_use 的 models 操作验证连接。等我给出要求后再生成素材。`
+        : `Follow ${guide} to connect ${hostNames[host]} to ${mcpUrl}. Authorize in the browser, then verify with openmotion_media_use action=models. Wait for my request before generating media.`;
     }
     if (locale === 'zh-CN') {
       const lines = [

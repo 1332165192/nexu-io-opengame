@@ -462,10 +462,12 @@ export class McpStreamableHttpHandler {
         }
       : undefined;
 
+    const mediaOnly = this.deps.config.APP_PRODUCT === 'opengame' && auth.authMethod !== 'pilot_turn';
     const templatePresentation =
-      sessionState?.supportsMcpAppsUi === true ? await loadOptionalTemplatePresentation() : null;
+      !mediaOnly && sessionState?.supportsMcpAppsUi === true ? await loadOptionalTemplatePresentation() : null;
 
     const server = createPerRequestMcpServer({
+      mediaOnly,
       auth,
       sessionState,
       dispatcher: this.deps.dispatcher,
