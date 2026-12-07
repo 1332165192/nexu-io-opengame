@@ -77,20 +77,21 @@ describe('HomeGameShelf helpers', () => {
       genreId: 'arcade',
     });
 
-    const { ordered, hotIds } = sortHomeGames(
+    const { ordered, hotBadgeIds } = sortHomeGames(
       [communityLow, templateRegular, templateTopEarn, templateHot],
       'cn',
     );
-    expect(hotIds.has('hot-puzzle-hit')).toBe(true);
+    expect(hotBadgeIds.has('hot-puzzle-hit')).toBe(true);
+    expect(hotBadgeIds.size).toBeLessThanOrEqual(4);
     expect(ordered[0].id).toBe('hot-puzzle-hit');
     expect(ordered.findIndex(item => item.id === 'top-earn-sim')).toBeLessThan(
       ordered.findIndex(item => item.id === 'community-obscure'),
     );
   });
 
-  it('builds informative localized tags without showing noisy Community badges', () => {
+  it('builds informative localized tags without showing noisy Community or repetitive Hot badges', () => {
     const t = (key: string) => key;
-    const hotIds = new Set(['puzzle-template']);
+    const hotBadgeIds = new Set(['puzzle-template']);
     const template = makeGame({
       id: 'puzzle-template',
       title: 'Screw Master',
@@ -99,9 +100,12 @@ describe('HomeGameShelf helpers', () => {
       tagIds: ['genre-puzzle', 'mechanic-screw-puzzle'],
       badges: ['hot'],
     });
-    const zhTags = buildHomeGameTags(template, 'zh-CN', hotIds, t);
+    const zhTags = buildHomeGameTags(template, 'zh-CN', hotBadgeIds, t);
     expect(zhTags.map(tag => tag.label)).toEqual(['热门', '益智解谜', '物理拆螺丝']);
     expect(zhTags[0].tone).toBe('hot');
+
+    const nonHeadliner = buildHomeGameTags(template, 'zh-CN', new Set(), t);
+    expect(nonHeadliner.map(tag => tag.label)).toEqual(['益智解谜', '物理拆螺丝']);
 
     const community = makeGame({
       id: 'community-kart',
@@ -116,17 +120,16 @@ describe('HomeGameShelf helpers', () => {
     expect(communityTags.some(tag => tag.label === '社区' || tag.label === 'Community')).toBe(false);
   });
 
-  it('builds categories with All, Hot, and fine-grained genres sorted by volume', () => {
+  it('builds categories with All and fine-grained genres sorted by volume without a redundant Hot tab', () => {
     const t = (key: string) => key;
     const games = [
       makeGame({ id: 'a', title: 'A', genre: 'casual', genreId: 'puzzle' }),
       makeGame({ id: 'b', title: 'B', genre: 'casual', genreId: 'puzzle' }),
       makeGame({ id: 'c', title: 'C', genre: 'casual', genreId: 'simulation' }),
     ];
-    const categories = buildHomeGameCategories(games, new Set(['a']), 'zh-CN', t);
+    const categories = buildHomeGameCategories(games, 'zh-CN', t);
     expect(categories).toEqual([
       ['all', 'All'],
-      ['hot', '热门'],
       ['puzzle', '益智解谜'],
       ['simulation', '模拟经营'],
     ]);
@@ -190,7 +193,7 @@ describe('HomeGameShelf component', () => {
 
     const pills = [...container.querySelectorAll<HTMLButtonElement>('.om-filter-pill')];
     expect(pills.map(pill => pill.textContent)).toContain('All');
-    expect(pills.map(pill => pill.textContent)).toContain('Hot');
+    expect(pills.map(pill => pill.textContent)).not.toContain('Hot');
     expect(pills.map(pill => pill.textContent)).toContain('Puzzle');
     expect(pills.map(pill => pill.textContent)).toContain('Simulation');
 

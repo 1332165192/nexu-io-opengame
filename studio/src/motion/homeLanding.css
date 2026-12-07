@@ -62,6 +62,15 @@
 @media (max-width: 1280px) { .om-explore .om-home-templates .om-explore-grid-preview, .om-explore .om-home-templates .om-explore-feed { --feed-columns: 4; } }
 @media (max-width: 900px) { .om-explore .om-home-templates .om-explore-grid-preview, .om-explore .om-home-templates .om-explore-feed { --feed-columns: 2; } }
 .om-home-game-cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.om-home-game-preview-video {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
 .om-home-game-card { position: relative; }
 .om-home-game-badge-hot {
   background: color-mix(in srgb, var(--motion-brand) 16%, var(--motion-inset));

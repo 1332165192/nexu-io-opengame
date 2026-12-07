@@ -5,6 +5,7 @@ import { gameBadge, gameTag, gameTagLabel } from '../../../shared/game-tags';
 import { useI18n } from '../i18n/I18n';
 import { Skeleton } from '../components/ui/Skeleton';
 import { RemixIcon } from '../icons/RemixIcons';
+import { AssetHoverVideo } from './AssetHoverVideo';
 import { ExploreShelf } from './ExploreShelf';
 import {
   bundledGames,
@@ -19,14 +20,17 @@ import {
 } from './game/gameCatalog';
 import { LEADERBOARD_IP_EXCLUDED } from './game/gameLeaderboardData';
 import { bundledMarketTrendsSnapshot, type MarketTrendRegion } from './game/gameMarketTrends';
+import { gamePreviewUrl } from './game/gamePreviewUrl';
 import { localizedGameTitle } from './game/gameSuperAgent';
 import { send, slugField } from './reporting';
 import './homeLanding.css';
 
 const PAGE = 24;
 const HOT_COMMUNITY_VIEWS_THRESHOLD = 300_000;
+const MAX_HOT_BADGES = 4;
+const HOVER_VIDEO_DELAY_MS = 150;
 
-export type HomeGameCategoryId = 'all' | 'hot' | string;
+export type HomeGameCategoryId = 'all' | string;
 
 export type HomeGameTag = {
   key: string;
@@ -86,11 +90,12 @@ function buildTrendRankMap(region: MarketTrendRegion): Map<string, number> {
 /**
  * Rank Explore home games by popularity so the first screen surfaces trending official templates
  * interleaved with viral, embeddable community hits rather than dumping all community links first.
+ * Only the top few headliners receive a visible Hot badge to avoid repetitive badge clutter.
  */
 export function sortHomeGames(
   games: readonly GameCard[],
   region: MarketTrendRegion,
-): { ordered: GameCard[]; hotIds: Set<string> } {
+): { ordered: GameCard[]; hotBadgeIds: Set<string> } {
   const trendRank = buildTrendRankMap(region);
 
   const isViralEmbeddableCommunity = (game: GameCard) =>
@@ -125,6 +130,8 @@ export function sortHomeGames(
     const rankA = trendRank.get(a.id) ?? Number.MAX_SAFE_INTEGER;
     const rankB = trendRank.get(b.id) ?? Number.MAX_SAFE_INTEGER;
     if (rankA !== rankB) return rankA - rankB;
+    const previewDiff = Number(Boolean(gamePreviewUrl(b.id))) - Number(Boolean(gamePreviewUrl(a.id)));
+    if (previewDiff !== 0) return previewDiff;
     const earnDiff = Number(isTopEarningGame(b)) - Number(isTopEarningGame(a));
     if (earnDiff !== 0) return earnDiff;
     return b.createdAt.localeCompare(a.createdAt);
@@ -137,20 +144,20 @@ export function sortHomeGames(
     return (communityPostViews.get(b.id) ?? 0) - (communityPostViews.get(a.id) ?? 0);
   });
 
-  const hotIds = new Set<string>([...hotTemplates, ...hotCommunity].map(game => game.id));
   const tier1 = interleaveLists(hotTemplates, hotCommunity, 3);
+  const hotBadgeIds = new Set<string>(tier1.slice(0, MAX_HOT_BADGES).map(game => game.id));
   const tier2 = interleaveLists(topEarningTemplates, otherCommunity.filter(game => (communityPostViews.get(game.id) ?? 0) > 0), 4);
   const seenTier2 = new Set(tier2.map(game => game.id));
   const remainingCommunity = otherCommunity.filter(game => !seenTier2.has(game.id));
   const ordered = [...tier1, ...tier2, ...restTemplates, ...remainingCommunity];
-  return { ordered, hotIds };
+  return { ordered, hotBadgeIds };
 }
 
-/** Build meaningful, localized card tags (status/genre/mechanic or style) without noisy "Community" badges. */
+/** Build concise, localized card tags (optional headliner Hot badge + genre + mechanic/style/orientation). */
 export function buildHomeGameTags(
   game: GameCard,
   locale: string,
-  hotIds: ReadonlySet<string>,
+  hotBadgeIds: ReadonlySet<string>,
   t: (key: string, params?: Record<string, string | number>, context?: string) => string,
 ): HomeGameTag[] {
   const tags: HomeGameTag[] = [];
@@ -164,12 +171,9 @@ export function buildHomeGameTags(
     tags.push({ key, label: clean, tone });
   };
 
-  if (hotIds.has(game.id) || game.badges?.includes('hot')) {
+  if (hotBadgeIds.has(game.id)) {
     const badge = gameBadge('hot');
     if (badge) push('badge-hot', gameTagLabel(badge, locale), 'hot');
-  } else if (isTopEarningGame(game)) {
-    const badge = gameBadge('top-earning');
-    if (badge) push('badge-top-earning', gameTagLabel(badge, locale));
   }
 
   const genreId = resolveGameGenreId(game);
@@ -192,10 +196,9 @@ export function buildHomeGameTags(
   return tags.slice(0, 3);
 }
 
-/** Build Explore game shelf categories: All, Hot, then fine-grained genres sorted by catalog volume. */
+/** Build Explore game shelf categories: All, followed by fine-grained genres sorted by catalog volume. */
 export function buildHomeGameCategories(
   games: readonly GameCard[],
-  hotIds: ReadonlySet<string>,
   locale: string,
   t: (key: string, params?: Record<string, string | number>, context?: string) => string,
 ): readonly (readonly [HomeGameCategoryId, string])[] {
@@ -209,16 +212,18 @@ export function buildHomeGameCategories(
     .map(([id]) => id);
 
   const categories: Array<readonly [HomeGameCategoryId, string]> = [['all', 'All']];
-  if (hotIds.size > 0) {
-    const hotBadge = gameBadge('hot');
-    if (hotBadge) categories.push(['hot', gameTagLabel(hotBadge, locale)]);
-  }
   for (const id of genreIds) {
     const entry = gameTag(`genre-${id}`);
     const fallback = genreLabels[id as keyof typeof genreLabels] ?? id;
     categories.push([id, entry ? gameTagLabel(entry, locale) : t(fallback, undefined, 'game genre')]);
   }
   return categories;
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 function HomeGameCard({
@@ -238,6 +243,23 @@ function HomeGameCard({
   const cardRef = useRef<HTMLElement>(null);
   const playCue = useRef<HTMLSpanElement>(null);
   const cueTilt = useRef<Animation | null>(null);
+  const previewTimer = useRef<number | undefined>(undefined);
+  const [hoverPreviewActive, setHoverPreviewActive] = useState(false);
+  const previewSrc = game.source !== 'mine' ? gamePreviewUrl(game.id) : undefined;
+
+  useEffect(() => () => window.clearTimeout(previewTimer.current), []);
+
+  function startHoverPreview(event: PointerEvent<HTMLButtonElement>) {
+    if (event.pointerType !== 'mouse' || !previewSrc || prefersReducedMotion()) return;
+    window.clearTimeout(previewTimer.current);
+    previewTimer.current = window.setTimeout(() => setHoverPreviewActive(true), HOVER_VIDEO_DELAY_MS);
+  }
+
+  function stopHoverPreview() {
+    window.clearTimeout(previewTimer.current);
+    previewTimer.current = undefined;
+    setHoverPreviewActive(false);
+  }
 
   function followPointer(event: PointerEvent<HTMLButtonElement>) {
     const cue = playCue.current;
@@ -274,9 +296,15 @@ function HomeGameCard({
           className="motion-gallery-card-cover om-gallery-cover"
           style={{ aspectRatio: '16 / 10' }}
           aria-label={localizedGameTitle(game, locale)}
-          onPointerEnter={followPointer}
+          onPointerEnter={event => {
+            followPointer(event);
+            startHoverPreview(event);
+          }}
           onPointerMove={followPointer}
+          onPointerLeave={stopHoverPreview}
+          onPointerCancel={stopHoverPreview}
           onClick={() => {
+            stopHoverPreview();
             send('ui_click', {
               page_name: 'explore',
               area: 'explore_featured',
@@ -288,6 +316,9 @@ function HomeGameCard({
           }}
         >
           <img src={coverUrl(game)!} alt="" loading="lazy" className="om-home-game-cover" />
+          {hoverPreviewActive && previewSrc && (
+            <AssetHoverVideo src={previewSrc} className="om-home-game-preview-video" />
+          )}
           <span className="om-gallery-card-shade" />
           <span className="om-gallery-card-bottom">
             <span className="om-gallery-card-caption"><strong>{localizedGameTitle(game, locale)}</strong></span>
@@ -314,7 +345,7 @@ function HomeGameCard({
 
 /**
  * Game templates on home, in the same shelf as Motion templates: title + "All templates",
- * fine-grained genre chips with a Hot shortcut, a count, and a four-column grid sorted by popularity.
+ * fine-grained genre chips, a count, and a four-column grid sorted by popularity with hover video previews.
  */
 export function HomeGameShelf({ onOpenGame, onOpenAll }: { onOpenGame: (id: string) => void; onOpenAll: () => void }) {
   const { t, locale } = useI18n();
@@ -334,16 +365,15 @@ export function HomeGameShelf({ onOpenGame, onOpenAll }: { onOpenGame: (id: stri
     () => (catalog ?? []).filter(game => isMarketGame(game) && coverUrl(game) && !LEADERBOARD_IP_EXCLUDED.has(game.id)),
     [catalog],
   );
-  const { ordered: games, hotIds } = useMemo(() => sortHomeGames(eligible, region), [eligible, region]);
+  const { ordered: games, hotBadgeIds } = useMemo(() => sortHomeGames(eligible, region), [eligible, region]);
   const categories = useMemo(
-    () => buildHomeGameCategories(games, hotIds, locale, t),
-    [games, hotIds, locale, t],
+    () => buildHomeGameCategories(games, locale, t),
+    [games, locale, t],
   );
   const matches = useMemo(() => {
     if (category === 'all') return games;
-    if (category === 'hot') return games.filter(game => hotIds.has(game.id));
     return games.filter(game => resolveGameGenreId(game) === category);
-  }, [games, hotIds, category]);
+  }, [games, category]);
 
   return <ExploreShelf<HomeGameCategoryId> title="Game templates" categoriesLabel="Game genres" categories={categories} selected={category}
     onCategory={next => { setCategory(next); setLimit(PAGE); send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'category_select', filter_group: 'uses', ...slugField('filter_value', next) }); }}
@@ -357,7 +387,7 @@ export function HomeGameShelf({ onOpenGame, onOpenAll }: { onOpenGame: (id: stri
           game={game}
           index={index}
           locale={locale}
-          tags={buildHomeGameTags(game, locale, hotIds, t)}
+          tags={buildHomeGameTags(game, locale, hotBadgeIds, t)}
           onOpen={() => onOpenGame(game.id)}
         />
       ))}
