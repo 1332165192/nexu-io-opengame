@@ -25,6 +25,8 @@ import { groupBrandSeries, rankDiscoverySeries } from '../motion/brandStoryData'
 import { cinemaTemplates } from '../motion/cinemaTemplates';
 import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
 import { GameCommunityFeed } from '../motion/game/GameCommunityFeed';
+import { GameAssets3D } from '../motion/game/GameAssets3D';
+import { ChipRail } from '../motion/game/ChipRail';
 import { clearCommunityTabRequest, consumeCommunityTabRequest, hasUnseenCommunityItems } from '../motion/game/gameCommunityFeedData';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
@@ -1987,6 +1989,8 @@ export function ModeResourceShowcase({
           setGameShowcaseTab(tab);
           if (tab === 'leaderboards') {
             reportGameClick('game_market', 'category_select', null, optionFilter('leaderboard'));
+          } else if (tab === 'assets' || tab === 'news') {
+            reportGameClick('game_market', 'category_select', null, optionFilter(tab === 'assets' ? '3d-assets' : 'news'));
           }
         }}
       >
@@ -1999,6 +2003,14 @@ export function ModeResourceShowcase({
             <Tab value="templates" className="om-sa-game-showcase-tab">
               <RemixIcon name="grid-fill" size={15} />
               {t('Templates')}
+            </Tab>
+            <Tab value="news" className="om-sa-game-showcase-tab">
+              <RemixIcon name="file-text-fill" size={15} />
+              {t('News')}
+            </Tab>
+            <Tab value="assets" className="om-sa-game-showcase-tab">
+              <RemixIcon name="box-3-line" size={15} />
+              {t('Free assets')}
             </Tab>
           </TabsList>
           {onSurpriseMe && (
@@ -2045,6 +2057,28 @@ export function ModeResourceShowcase({
           />
         </TabPanel>
         <TabPanel value="templates" className="om-sa-game-template-panel">{templates}</TabPanel>
+        <TabPanel value="assets">
+          <GameAssets3D onUse={prompt => {
+            // Seed the composer and leave sending to the reader, like the community feed's briefs.
+            onPickPrompt(prompt, { optionsPatch: { gameTemplate: null }, clearGameAttachments: true });
+            onApplyTemplate();
+            onFocusComposer?.();
+          }} />
+        </TabPanel>
+        <TabPanel value="news">
+          <GameCommunityFeed
+            signedIn={getMotionSignedIn()}
+            onRequireSignIn={communityChrome?.openAccountSettings}
+            games={publishedGameTemplates}
+            getGameTitle={game => localizedGameTitle(game, locale)}
+            onPlayGame={game => playShowcaseGame(game)}
+            onCreate={({ prompt }) => {
+              onPickPrompt(prompt, { optionsPatch: { gameTemplate: null }, clearGameAttachments: true });
+              onApplyTemplate();
+              onFocusComposer?.();
+            }}
+          />
+        </TabPanel>
       </Tabs>
     );
   }
@@ -2310,19 +2344,9 @@ export function ModeResourceShowcase({
           <div ref={showcaseBarSentinelRef} className="om-sa-showcase-bar-sentinel" aria-hidden="true" />
         )}
         <div className="om-sa-showcase-bar" data-stuck={mode.id === 'game' && showcaseBarStuck ? 'true' : undefined}>
-          <HorizontalRail
-            label="Template filters"
-            className="om-category-strip om-sa-showcase-tabs-rail"
-            viewportClassName="om-category-strip-viewport"
-            selection={activeFilter}
-            plainArrows
-          >
-            <div
-              className={mode.id === 'game' ? 'om-sa-showcase-tabs om-game-category-tabs' : 'om-sa-showcase-tabs'}
-              role="tablist"
-              aria-label={t('Template filters')}
-            >
-              {filters.map(({ id, label, count = workspaceCounts[id] }) => (
+          {(() => {
+            const tablistClass = mode.id === 'game' ? 'om-sa-showcase-tabs om-game-category-tabs' : 'om-sa-showcase-tabs';
+            const tabButtons = filters.map(({ id, label, count = workspaceCounts[id] }) => (
               <Button
                 key={id}
                 variant="plain"
@@ -2380,9 +2404,21 @@ export function ModeResourceShowcase({
                 {id === 'community' && communityUnseen && activeFilter !== 'community' && <span className="om-game-community-tab-dot" aria-hidden="true" />}
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>
-            ))}
-            </div>
-          </HorizontalRail>
+            ));
+            return mode.id === 'game'
+              ? <ChipRail className={tablistClass} role="tablist" aria-label={t('Template filters')}>{tabButtons}</ChipRail>
+              : (
+                <HorizontalRail
+                  label="Template filters"
+                  className="om-category-strip om-sa-showcase-tabs-rail"
+                  viewportClassName="om-category-strip-viewport"
+                  selection={activeFilter}
+                  plainArrows
+                >
+                  <div className={tablistClass} role="tablist" aria-label={t('Template filters')}>{tabButtons}</div>
+                </HorizontalRail>
+              );
+          })()}
           {(mode.id === 'design' || mode.id === 'research' || mode.id === 'visualization') ? (
             <div className="om-sa-design-bar-controls">
               <span className="om-field om-sa-game-search om-sa-design-search">

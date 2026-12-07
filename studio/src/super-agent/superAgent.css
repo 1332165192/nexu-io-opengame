@@ -6871,8 +6871,28 @@
 
 .om-sa-showcase-tabs.om-game-category-tabs {
   flex-wrap: nowrap;
-  overflow-x: visible;
-  mask-image: none;
+  overflow-x: auto;
+}
+
+/* Game category chips sit in the boxed one-line chip rail (motion/game/chipRail.css). The featured
+   filters keep their warm text, and their selected fill stays the gradient. */
+:root .om-chip-rail > .om-game-category-tabs > .om-sa-showcase-tab[data-featured]:not([data-active]) {
+  color: var(--motion-warning);
+}
+
+:root .om-chip-rail > .om-game-category-tabs > .om-sa-showcase-tab[data-featured][data-active] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--motion-bg);
+}
+
+.om-chip-rail > .om-game-category-tabs > .om-sa-showcase-tab:not([data-featured])[data-active]::before {
+  content: none;
+}
+
+.om-chip-rail > .om-game-category-tabs > .om-sa-showcase-tab[aria-selected='true'] .om-sa-tab-count {
+  color: inherit;
+  opacity: 0.7;
 }
 
 .om-game-category-tabs > .om-sa-showcase-tab {
