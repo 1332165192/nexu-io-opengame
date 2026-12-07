@@ -32,6 +32,7 @@ import {
   formatJobTime,
   formatResolutionTag,
   modelDisplayLabel,
+  parseRatioString,
   resolveLayoutAspect,
 } from './generationLabels';
 
@@ -59,12 +60,56 @@ export function resolveAssetAspect(asset: LibraryAsset): number {
   });
 }
 
-/** One aspect ratio per pending job, including its first reference's ratio as the last fallback. */
-export function resolveJobAspect(job: GenerationJob, assetsById: Map<string, LibraryAsset>): number {
+function modelDefaultAspect(job: GenerationJob, models?: readonly Model[]): number | undefined {
+  const matched = models?.find(m => m.id === job.model.id || m.modelId === job.model.modelId);
+  const candidates: unknown[] = [
+    matched?.defaults?.ratio,
+    matched?.defaults?.aspect_ratio,
+    matched?.defaults?.size,
+    matched?.defaults?.image_size,
+  ];
+  const opts = matched?.nativeOptions;
+  if (opts && typeof opts === 'object') {
+    const rec = opts as Record<string, unknown>;
+    const ratios = rec.ratios as Record<string, unknown> | undefined;
+    const sizes = rec.sizes as Record<string, unknown> | undefined;
+    const profiles = rec.imageProfiles as Record<string, unknown> | undefined;
+    const defProfile = profiles?.default as Record<string, unknown> | undefined;
+    candidates.push(defProfile?.aspect_ratio, ratios?.default, sizes?.default);
+  }
+  for (const raw of candidates) {
+    const parsed = parseRatioString(raw);
+    if (parsed) return parsed;
+  }
+  return undefined;
+}
+
+function recentOutputAspect(job: GenerationJob, assetsById: Map<string, LibraryAsset>): number | undefined {
+  let modalityFallback: number | undefined;
+  for (const asset of assetsById.values()) {
+    if (asset.modality !== job.modality) continue;
+    const version = assetVersion(asset);
+    if (!version?.width || !version?.height) continue;
+    const ratio = version.width / version.height;
+    if (version.model === job.model.id) return ratio;
+    if (modalityFallback === undefined) modalityFallback = ratio;
+  }
+  return modalityFallback;
+}
+
+/** One aspect ratio per pending job, matching explicit params, reference, model default, or recent sibling output. */
+export function resolveJobAspect(
+  job: GenerationJob,
+  assetsById: Map<string, LibraryAsset>,
+  models?: readonly Model[],
+): number {
   const reference = job.library?.references?.[0];
   const refAsset = reference ? assetsById.get(reference.assetId) : undefined;
   const refVersion = refAsset ? assetVersion(refAsset, reference?.versionId) : undefined;
-  const fallbackRatio = refVersion?.width && refVersion?.height ? refVersion.width / refVersion.height : undefined;
+  const fallbackRatio = (refVersion?.width && refVersion?.height ? refVersion.width / refVersion.height : undefined)
+    ?? modelDefaultAspect(job, models)
+    ?? recentOutputAspect(job, assetsById)
+    ?? (job.modality === 'image' ? 3 / 2 : undefined);
   return resolveLayoutAspect({
     parameters: job.parameters,
     fallbackRatio,
@@ -73,9 +118,13 @@ export function resolveJobAspect(job: GenerationJob, assetsById: Map<string, Lib
 }
 
 /** The aspect ratio a stream row packs against, shared with the card that renders it. */
-export function resolveStreamItemAspect(item: StreamItem, assetsById: Map<string, LibraryAsset>): number {
+export function resolveStreamItemAspect(
+  item: StreamItem,
+  assetsById: Map<string, LibraryAsset>,
+  models?: readonly Model[],
+): number {
   if (item.kind === 'asset') return resolveAssetAspect(item.asset);
-  return item.asset ? resolveAssetAspect(item.asset) : resolveJobAspect(item.job, assetsById);
+  return item.asset ? resolveAssetAspect(item.asset) : resolveJobAspect(item.job, assetsById, models);
 }
 
 const SKELETON_ASPECTS = [1, 1.77, 0.56, 1.33, 1, 0.75];
@@ -454,7 +503,7 @@ export function MediaGenerationHistory({
         });
       }
       const packed = packJustifiedGenerationRows(
-        group.items.map(item => ({ item, aspectRatio: resolveStreamItemAspect(item, assetsById) })),
+        group.items.map(item => ({ item, aspectRatio: resolveStreamItemAspect(item, assetsById, models) })),
         virtualMetrics.containerWidth,
         targetRowHeight,
         GEN_FLOW_GAP,
@@ -479,6 +528,7 @@ export function MediaGenerationHistory({
     groups,
     assets.length,
     assetsById,
+    models,
     t,
     locale,
   ]);
@@ -687,7 +737,7 @@ export function MediaGenerationHistory({
     if (asset) {
       return renderAssetCard(asset, key, revealingJobIds.has(job.id));
     }
-    const ar = resolveJobAspect(job, assetsById);
+    const ar = resolveJobAspect(job, assetsById, models);
     const modelName = modelDisplayLabel(models, job.model.id, job.model.label);
     const metaParts = [
       modelName || job.model.label,
