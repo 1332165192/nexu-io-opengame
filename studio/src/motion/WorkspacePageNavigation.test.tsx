@@ -881,13 +881,13 @@ it('shows the landscape home blocks in order and keeps media examples and the Sk
   await mount(); await click('Explore');
   const explore = container.querySelector('.om-explore')!;
   await waitForMount(() => explore.querySelector('.om-home-landing'), 'home landing');
-  // Home: campaign + Agent, model hubs, game banners; then the game shelf, the Motion shelf and the news.
+  // Home: campaign + Agent, model hubs, game banners; then the game, Motion and design shelves and the news.
   expect(explore.getAttribute('data-home-landing')).toBe('true');
   expect(explore.querySelector('.om-home-agent')).not.toBeNull();
   const { modelHubs } = await import('./modelHubs');
   expect([...explore.querySelectorAll<HTMLElement>('.om-home-model')].map(card => card.dataset.hub)).toEqual(modelHubs.map(hub => hub.id));
   expect([...explore.querySelector('.om-home-templates')!.children].map(node => node.getAttribute('aria-label') ?? node.getAttribute('aria-labelledby')))
-    .toEqual(['Game templates', 'Motion templates', 'om-home-news-title']);
+    .toEqual(['Game templates', 'Motion templates', 'Design templates', 'om-home-news-title']);
   expect(explore.querySelector('.om-capability-index')).not.toBeNull();
   // The previous home blocks are gone from home.
   expect(explore.querySelector('.om-feature-carousel, .om-explore-sections, [aria-labelledby="explore-featured-studios"]')).toBeNull();
@@ -2358,12 +2358,12 @@ it('shows neutral game cover placeholders until the catalog loads', async () => 
   expect(shelf()!.querySelectorAll('.om-studio-template-grid > [aria-hidden="true"]').length).toBeGreaterThan(0);
   expect(shelf()!.querySelector('.om-gallery-cover, img')).toBeNull();
 
-  await act(async () => resolveCatalog(Response.json({ games: [{ ...monetizedGame, cover: '/confirmed-cover.webp' }] })));
+  await act(async () => resolveCatalog(Response.json({ games: [{ ...monetizedGame, genre: 'platformer', cover: '/confirmed-cover.webp' }] })));
   await waitForMount(() => shelf()!.querySelector('.om-gallery-cover img'), 'covers');
   expect(shelf()!.querySelectorAll('.om-studio-template-grid > [aria-hidden="true"]')).toHaveLength(0);
-  // The catalog's own cover is used: narrow to its genre to bring it onto the first page.
+  // The catalog's own cover is used: narrow to its genre (one with few community games, as home shows two rows) to bring it onto the first page.
   const { genreLabels } = await import('./game/gameCatalog');
-  const genre = [...shelf()!.querySelectorAll<HTMLButtonElement>('.om-filter-pill')].find(node => node.textContent === genreLabels[monetizedGame.genre])!;
+  const genre = [...shelf()!.querySelectorAll<HTMLButtonElement>('.om-filter-pill')].find(node => node.textContent === genreLabels.platformer)!;
   await act(async () => genre.click());
   expect(shelf()!.querySelector('img[src="/confirmed-cover.webp"]')).not.toBeNull();
 });

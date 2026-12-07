@@ -32,3 +32,5 @@ colors come from Lobe Icons static SVG package 1.102.0 under the included MIT
 license. The corresponding badge for each glyph is listed in `sources.json`.
 
 Local Agent artwork additions (Kimi, Cursor, Kiro, Kilo, Hermes, Devin, Antigravity, Amp, CodeBuddy, Qoder, Trae, Cline and Pi) come from the MIT-licensed [Lobe Icons static SVG collection](https://github.com/lobehub/lobe-icons/tree/master/packages/static-svg/icons), retrieved 2026-11-15. The existing Lobe Icons license applies. Agents without published artwork use a neutral letter mark rather than a different brand.
+
+Model marks added 2026-12-07: the Tripo mark (`models/tripo-color.svg`) is the unmodified Lobe Icons static SVG at commit `5034719d101444e1e5931831bdc1a858c9111f8a` under the included MIT license. The Sand AI mark (`models/sandai.svg`, used for MAGI-2) is the unmodified site icon published at https://sand.ai/migrated/assets/svg/favicon.svg; it identifies the model vendor and implies no endorsement.

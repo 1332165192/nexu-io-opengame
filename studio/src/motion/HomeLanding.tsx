@@ -105,7 +105,8 @@ export function HomeLanding({ showCampaignHero, active, onExpireCampaign, onMark
           <ModelHubCard key={hub.id} hub={hub} onOpen={() => { track({ ...slugField('hub_id', hub.id), nav_target: 'model-hub' } as Record<string, string>); onOpenModelHub(hub.id); }} />
         ))}
       </section>
-      <HomeModelGrid active={active} showCampaign={showCampaignHero} onExpireCampaign={onExpireCampaign} onMarkCheckoutReturn={onMarkGridCheckoutReturn} onNavigate={onOpenModel} />
+      <HomeModelGrid active={active} showCampaign={showCampaignHero} onExpireCampaign={onExpireCampaign} onMarkCheckoutReturn={onMarkGridCheckoutReturn} onNavigate={onOpenModel}
+        onOpenAgent={handoff => { queueSuperAgentHandoff(handoff); onOpenAgent(); }} />
     </div>
   );
 }

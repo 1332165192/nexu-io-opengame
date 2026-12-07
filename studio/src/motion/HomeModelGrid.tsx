@@ -20,9 +20,10 @@ import { useCheckoutReturnRefresh } from './entitlementAttribution';
 import { resolveExploreHeroCopy } from './ExploreBlackFridayHero';
 import { trackMotion } from './tracking';
 import { routeUpgradeClick } from './upgradeRouting';
+import type { SuperAgentHandoffPayload } from '../../../shared/capability-hub';
 
 /**
- * Six OpenDesign Cloud models, in grid order. Each line comes from the Cloud catalogue's own description, so a
+ * Five OpenDesign Cloud media models, in grid order, then Tripo 3.0. Each line comes from the Cloud catalogue's own description, so a
  * tile never promises more than the model does; a badge only states a fact (a new model, its top resolution).
  */
 const GRID_MODELS: { modelId: string; note: string; badge?: { label: string; tone: 'new' | 'spec' } }[] = [
@@ -31,8 +32,17 @@ const GRID_MODELS: { modelId: string; note: string; badge?: { label: string; ton
   { modelId: 'gpt-image-2.6-sunburst', note: 'High-fidelity images, up to 16 references' },
   { modelId: 'doubao-seedance-2-5-flash-261115', note: 'Fast, budget-friendly 720p video' },
   { modelId: 'seedream-5.5', note: 'Latest Seedream, low-cost 1K/2K images' },
-  { modelId: 'gpt-image-2.6-flare', note: 'Fast images and edits, up to 16 references' },
 ];
+
+/**
+ * Tripo 3.0 has no editor page: OpenDesign Cloud serves it to the Agent through the 3d-asset capability. Its tile
+ * opens a new Agent chat with the brief prefilled (not sent), so the visitor names the object before any spend.
+ */
+const TRIPO = { modelId: 'tripo-3.0', label: 'Tripo 3.0', note: '3D models (.glb) from text or an image, rigging optional' };
+const tripoHandoff = (prompt: string): SuperAgentHandoffPayload => ({
+  prompt, newChat: true, autoSend: false,
+  hiddenInstructions: 'Generate the 3D model with the OpenDesign 3D model tripo-3.0 through the 3d-asset capability (operation text_to_model, or image_to_model when an image is attached). Discover the model first and confirm spend before submitting.',
+});
 
 const officialLabel = (modelId: string) => openDesignModels.find(model => model.modelId === modelId)?.label ?? modelId;
 
@@ -91,12 +101,14 @@ function CampaignCard({ active, onExpire, onMarkCheckoutReturn }: { active: bool
  * picked, so the visitor goes straight to generating (billed to their OpenDesign credits). Only models the live
  * catalogue serves are shown.
  */
-export function HomeModelGrid({ active, showCampaign, onExpireCampaign, onMarkCheckoutReturn, onNavigate }: {
+export function HomeModelGrid({ active, showCampaign, onExpireCampaign, onMarkCheckoutReturn, onNavigate, onOpenAgent }: {
   active: boolean;
   showCampaign: boolean;
   onExpireCampaign: () => void;
   onMarkCheckoutReturn?: (entryId: string) => void;
   onNavigate: (target: StudioDestination) => void;
+  /** Opens a new Agent chat with this handoff queued. */
+  onOpenAgent: (handoff: SuperAgentHandoffPayload) => void;
 }) {
   const { t } = useI18n();
   const { catalog, failed } = useMediaCatalog(active);
@@ -118,7 +130,7 @@ export function HomeModelGrid({ active, showCampaign, onExpireCampaign, onMarkCh
       aria-label={t('Generate with a model')} aria-busy={!catalog && !failed}>
       {showCampaign && <CampaignCard active={active} onExpire={onExpireCampaign} onMarkCheckoutReturn={onMarkCheckoutReturn} />}
       {!hideTiles && <div className="om-home-model-grid-tiles">
-        {!catalog ? GRID_MODELS.map(entry => <Skeleton key={entry.modelId} className="om-home-model-tile-skeleton" />)
+        {!catalog ? [...GRID_MODELS, TRIPO].map(entry => <Skeleton key={entry.modelId} className="om-home-model-tile-skeleton" />)
           : tiles.map(({ entry, model }, index) => (
             <Button key={entry.modelId} variant="plain" type="button" className="om-home-model-tile" data-model={entry.modelId}
               onClick={() => open(model, index + 1)}>
@@ -130,6 +142,15 @@ export function HomeModelGrid({ active, showCampaign, onExpireCampaign, onMarkCh
               <span className="om-home-model-tile-note">{t(entry.note)}</span>
             </Button>
           ))}
+        {catalog && <Button variant="plain" type="button" className="om-home-model-tile" data-model={TRIPO.modelId} onClick={() => {
+          send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'select_model', nav_target: 'super-agent',
+            position: tiles.length + 1, ...modelFields('opendesign:' + TRIPO.modelId) });
+          onOpenAgent(tripoHandoff(t('Create a 3D model with Tripo 3.0: ')));
+        }}>
+          <ModelAvatar name={TRIPO.label} modelId={TRIPO.modelId} provider={{ id: 'opendesign', custom: false }} />
+          <span className="om-home-model-tile-name"><strong>{TRIPO.label}</strong><em data-tone="spec">3D</em></span>
+          <span className="om-home-model-tile-note">{t(TRIPO.note)}</span>
+        </Button>}
       </div>}
     </section>
   );

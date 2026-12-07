@@ -430,12 +430,14 @@
     "Large (generations view)": "大图",
     "Pinned (sidebar)": "已置顶",
     "Generate with a model": "直接用模型生成",
-    "Fast images and edits, up to 16 references": "出图快、能改图，最多 16 张参考图",
     "High-fidelity images, up to 16 references": "高保真出图，最多 16 张参考图",
     "Latest Seedream, low-cost 1K/2K images": "最新一代 Seedream，低价 1K/2K 出图",
     "Up to 1080p video, 4–30s": "最高 1080p 视频，4–30 秒",
     "Native 1080p video with references": "原生 1080p 视频，支持参考图",
-    "Fast, budget-friendly 720p video": "快速、低价的 720p 视频"
+    "Fast, budget-friendly 720p video": "快速、低价的 720p 视频",
+    "Create a 3D model with Tripo 3.0: ": "用 Tripo 3.0 生成 3D 模型：",
+    "3D models (.glb) from text or an image, rigging optional": "文字或图片生成 3D 模型（.glb），可加骨骼",
+    "Design scenarios": "设计场景"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -868,12 +870,14 @@
     "Large (generations view)": "大サイズ",
     "Pinned (sidebar)": "ピン留め",
     "Generate with a model": "モデルで直接生成",
-    "Fast images and edits, up to 16 references": "高速な生成と編集、参照画像は最大 16 枚",
     "High-fidelity images, up to 16 references": "高精細な画像、参照画像は最大 16 枚",
     "Latest Seedream, low-cost 1K/2K images": "最新 Seedream、低コストで 1K/2K 画像",
     "Up to 1080p video, 4–30s": "最大 1080p の動画、4〜30 秒",
     "Native 1080p video with references": "ネイティブ 1080p 動画、参照画像に対応",
-    "Fast, budget-friendly 720p video": "高速・低価格の 720p 動画"
+    "Fast, budget-friendly 720p video": "高速・低価格の 720p 動画",
+    "Create a 3D model with Tripo 3.0: ": "Tripo 3.0 で 3D モデルを作成：",
+    "3D models (.glb) from text or an image, rigging optional": "テキストや画像から 3D モデル（.glb）、リギングも可能",
+    "Design scenarios": "デザインシーン"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1306,12 +1310,14 @@
     "Large (generations view)": "크게",
     "Pinned (sidebar)": "고정됨",
     "Generate with a model": "모델로 바로 생성",
-    "Fast images and edits, up to 16 references": "빠른 생성과 편집, 참조 이미지 최대 16장",
     "High-fidelity images, up to 16 references": "고품질 이미지, 참조 이미지 최대 16장",
     "Latest Seedream, low-cost 1K/2K images": "최신 Seedream, 저렴한 1K/2K 이미지",
     "Up to 1080p video, 4–30s": "최대 1080p 영상, 4–30초",
     "Native 1080p video with references": "네이티브 1080p 영상, 참조 이미지 지원",
-    "Fast, budget-friendly 720p video": "빠르고 저렴한 720p 영상"
+    "Fast, budget-friendly 720p video": "빠르고 저렴한 720p 영상",
+    "Create a 3D model with Tripo 3.0: ": "Tripo 3.0으로 3D 모델 만들기: ",
+    "3D models (.glb) from text or an image, rigging optional": "텍스트나 이미지로 3D 모델(.glb) 생성, 리깅 선택 가능",
+    "Design scenarios": "디자인 시나리오"
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -1744,12 +1750,14 @@
     "Large (generations view)": "Groß",
     "Pinned (sidebar)": "Angeheftet",
     "Generate with a model": "Direkt mit einem Modell generieren",
-    "Fast images and edits, up to 16 references": "Schnelle Bilder und Bearbeitung, bis zu 16 Referenzen",
     "High-fidelity images, up to 16 references": "Bilder in hoher Wiedergabetreue, bis zu 16 Referenzen",
     "Latest Seedream, low-cost 1K/2K images": "Neuestes Seedream, günstige 1K/2K-Bilder",
     "Up to 1080p video, 4–30s": "Video bis 1080p, 4–30 s",
     "Native 1080p video with references": "Natives 1080p-Video mit Referenzen",
-    "Fast, budget-friendly 720p video": "Schnelles, günstiges 720p-Video"
+    "Fast, budget-friendly 720p video": "Schnelles, günstiges 720p-Video",
+    "Create a 3D model with Tripo 3.0: ": "Erstelle mit Tripo 3.0 ein 3D-Modell: ",
+    "3D models (.glb) from text or an image, rigging optional": "3D-Modelle (.glb) aus Text oder Bild, Rigging optional",
+    "Design scenarios": "Design-Szenarien"
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -2182,12 +2190,14 @@
     "Large (generations view)": "Grand",
     "Pinned (sidebar)": "Épinglés",
     "Generate with a model": "Générer directement avec un modèle",
-    "Fast images and edits, up to 16 references": "Images et retouches rapides, jusqu’à 16 références",
     "High-fidelity images, up to 16 references": "Images haute fidélité, jusqu’à 16 références",
     "Latest Seedream, low-cost 1K/2K images": "Le dernier Seedream, images 1K/2K à petit prix",
     "Up to 1080p video, 4–30s": "Vidéo jusqu’à 1080p, 4 à 30 s",
     "Native 1080p video with references": "Vidéo 1080p native avec références",
-    "Fast, budget-friendly 720p video": "Vidéo 720p rapide et économique"
+    "Fast, budget-friendly 720p video": "Vidéo 720p rapide et économique",
+    "Create a 3D model with Tripo 3.0: ": "Créer un modèle 3D avec Tripo 3.0 : ",
+    "3D models (.glb) from text or an image, rigging optional": "Modèles 3D (.glb) à partir d’un texte ou d’une image, rigging en option",
+    "Design scenarios": "Scénarios de design"
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -2620,12 +2630,14 @@
     "Large (generations view)": "Крупно",
     "Pinned (sidebar)": "Закреплённые",
     "Generate with a model": "Создать с помощью модели",
-    "Fast images and edits, up to 16 references": "Быстрые изображения и правки, до 16 референсов",
     "High-fidelity images, up to 16 references": "Изображения высокой точности, до 16 референсов",
     "Latest Seedream, low-cost 1K/2K images": "Новейший Seedream, недорогие изображения 1K/2K",
     "Up to 1080p video, 4–30s": "Видео до 1080p, 4–30 с",
     "Native 1080p video with references": "Нативное видео 1080p с референсами",
-    "Fast, budget-friendly 720p video": "Быстрое и недорогое видео 720p"
+    "Fast, budget-friendly 720p video": "Быстрое и недорогое видео 720p",
+    "Create a 3D model with Tripo 3.0: ": "Создай 3D-модель с Tripo 3.0: ",
+    "3D models (.glb) from text or an image, rigging optional": "3D-модели (.glb) из текста или изображения, риггинг по желанию",
+    "Design scenarios": "Сценарии дизайна"
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -3058,12 +3070,14 @@
     "Large (generations view)": "Grande",
     "Pinned (sidebar)": "Fijados",
     "Generate with a model": "Genera directamente con un modelo",
-    "Fast images and edits, up to 16 references": "Imágenes y ediciones rápidas, hasta 16 referencias",
     "High-fidelity images, up to 16 references": "Imágenes de alta fidelidad, hasta 16 referencias",
     "Latest Seedream, low-cost 1K/2K images": "El Seedream más reciente, imágenes 1K/2K de bajo coste",
     "Up to 1080p video, 4–30s": "Vídeo de hasta 1080p, 4–30 s",
     "Native 1080p video with references": "Vídeo 1080p nativo con referencias",
-    "Fast, budget-friendly 720p video": "Vídeo 720p rápido y económico"
+    "Fast, budget-friendly 720p video": "Vídeo 720p rápido y económico",
+    "Create a 3D model with Tripo 3.0: ": "Crea un modelo 3D con Tripo 3.0: ",
+    "3D models (.glb) from text or an image, rigging optional": "Modelos 3D (.glb) a partir de texto o imagen, rigging opcional",
+    "Design scenarios": "Escenarios de diseño"
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -3496,12 +3510,14 @@
     "Large (generations view)": "Grande",
     "Pinned (sidebar)": "Fixados",
     "Generate with a model": "Gere direto com um modelo",
-    "Fast images and edits, up to 16 references": "Imagens e edições rápidas, até 16 referências",
     "High-fidelity images, up to 16 references": "Imagens de alta fidelidade, até 16 referências",
     "Latest Seedream, low-cost 1K/2K images": "O Seedream mais recente, imagens 1K/2K de baixo custo",
     "Up to 1080p video, 4–30s": "Vídeo de até 1080p, 4–30 s",
     "Native 1080p video with references": "Vídeo 1080p nativo com referências",
-    "Fast, budget-friendly 720p video": "Vídeo 720p rápido e barato"
+    "Fast, budget-friendly 720p video": "Vídeo 720p rápido e barato",
+    "Create a 3D model with Tripo 3.0: ": "Crie um modelo 3D com o Tripo 3.0: ",
+    "3D models (.glb) from text or an image, rigging optional": "Modelos 3D (.glb) a partir de texto ou imagem, rigging opcional",
+    "Design scenarios": "Cenários de design"
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -3934,12 +3950,14 @@
     "Large (generations view)": "Grande",
     "Pinned (sidebar)": "Fissati",
     "Generate with a model": "Genera direttamente con un modello",
-    "Fast images and edits, up to 16 references": "Immagini e modifiche rapide, fino a 16 riferimenti",
     "High-fidelity images, up to 16 references": "Immagini ad alta fedeltà, fino a 16 riferimenti",
     "Latest Seedream, low-cost 1K/2K images": "L’ultimo Seedream, immagini 1K/2K a basso costo",
     "Up to 1080p video, 4–30s": "Video fino a 1080p, 4–30 s",
     "Native 1080p video with references": "Video 1080p nativo con riferimenti",
-    "Fast, budget-friendly 720p video": "Video 720p veloce ed economico"
+    "Fast, budget-friendly 720p video": "Video 720p veloce ed economico",
+    "Create a 3D model with Tripo 3.0: ": "Crea un modello 3D con Tripo 3.0: ",
+    "3D models (.glb) from text or an image, rigging optional": "Modelli 3D (.glb) da testo o immagine, rigging opzionale",
+    "Design scenarios": "Scenari di design"
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -4372,11 +4390,13 @@
     "Large (generations view)": "Büyük",
     "Pinned (sidebar)": "Sabitlenenler",
     "Generate with a model": "Doğrudan bir modelle oluştur",
-    "Fast images and edits, up to 16 references": "Hızlı görsel ve düzenleme, en fazla 16 referans",
     "High-fidelity images, up to 16 references": "Yüksek doğrulukta görseller, en fazla 16 referans",
     "Latest Seedream, low-cost 1K/2K images": "En yeni Seedream, düşük maliyetli 1K/2K görseller",
     "Up to 1080p video, 4–30s": "1080p’ye kadar video, 4–30 sn",
     "Native 1080p video with references": "Referanslı yerel 1080p video",
-    "Fast, budget-friendly 720p video": "Hızlı, bütçe dostu 720p video"
+    "Fast, budget-friendly 720p video": "Hızlı, bütçe dostu 720p video",
+    "Create a 3D model with Tripo 3.0: ": "Tripo 3.0 ile 3D model oluştur: ",
+    "3D models (.glb) from text or an image, rigging optional": "Metin veya görselden 3D model (.glb), isteğe bağlı rig",
+    "Design scenarios": "Tasarım senaryoları"
   }
 }
