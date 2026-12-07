@@ -33,7 +33,7 @@ import {
   useExternalPlayableGames,
   warmExternalGameOrigins,
 } from '../motion/game/externalPlayableGames';
-import { getRemixState, remixTemplateFor, setSkinSelection } from '../motion/game/gameSkins';
+import { remixTemplateFor, requestRemixPanelOpen } from '../motion/game/gameSkins';
 import { GameSkinStrip } from './GameRemixPanel';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
 import {
@@ -1907,14 +1907,13 @@ export function ModeResourceShowcase({
                 icon={<RemixIcon name="share-forward-line" size={13} />}
               />
             )}
-            {/* The 1-click remix entry sits between share and remix; it stays on screen, they show on hover. */}
+            {/* The 1-click reskin entry sits between share and remix and opens the template detail directly. */}
             {!isMine && onPlayGame && remixTemplateFor(game.id) && (
               <GameSkinStrip
                 template={remixTemplateFor(game.id)!}
-                onPick={skinId => {
-                  // Opens the trial with this look already on; numbers the player set earlier are kept.
-                  setSkinSelection(game.id, { ...getRemixState().selections[game.id], skinId, params: getRemixState().selections[game.id]?.params ?? {} });
-                  reportGameRemixClick('skin_option', game, skinId);
+                onOpen={() => {
+                  requestRemixPanelOpen(game.id);
+                  reportGameRemixClick('skin_option', game, 'open');
                   playShowcaseGame(game);
                 }}
               />

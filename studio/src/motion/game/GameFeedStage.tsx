@@ -250,7 +250,8 @@ export function GameFeedStage({
   const stageOverride = override?.stage ?? null;
   // A wrapper may give the rail a place of its own (the remix trial puts it right of its panel).
   const placeRail = (rail: ReactNode) => (override?.railTarget ? createPortal(rail, override.railTarget) : rail);
-  const onRemix = override?.onRemix ? () => override.onRemix!() : onRemixProp;
+  const onRemix = onRemixProp;
+  const reskinControl = override?.reskin ?? null;
   const { account: resolvedAccount } = useAccountSummary({
     eager: isSignedInProp === undefined && getMotionSignedIn() === undefined,
   });
@@ -1210,6 +1211,33 @@ export function GameFeedStage({
                 </Button>
               </Tooltip>
               <span className="om-gf-rail-label">{t('Remix')}</span>
+            </div>
+          )}
+
+          {reskinControl && (
+            <div className="om-gf-rail-item" data-action="reskin">
+              <Tooltip label={t('1-click reskin')} side="left">
+                <Button
+                  variant="plain"
+                  type="button"
+                  className="om-gf-action-btn"
+                  data-variant="reskin"
+                  data-active={reskinControl.open ? 'true' : undefined}
+                  data-testid="feed-rail-reskin"
+                  aria-label={t('1-click reskin')}
+                  aria-pressed={reskinControl.open}
+                  onClick={() => reskinControl.onToggle()}
+                >
+                  <RemixIcon name="palette-line" size={17} />
+                  <span className="om-gf-dock-inline-label">{t('1-click reskin')}</span>
+                </Button>
+              </Tooltip>
+              <span
+                className="om-gf-rail-label"
+                data-active={reskinControl.open ? 'true' : undefined}
+              >
+                {t('1-click reskin')}
+              </span>
             </div>
           )}
 
