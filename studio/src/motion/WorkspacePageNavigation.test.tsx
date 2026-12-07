@@ -2368,21 +2368,65 @@ it('shows neutral game cover placeholders until the catalog loads', async () => 
   expect(shelf()!.querySelector('img[src="/confirmed-cover.webp"]')).not.toBeNull();
 });
 
+const pricingEntry = 'a[data-layout="sidebar"]';
+const pricingDrawer = '.om-app-sidebar-drawer';
+const sidebarPricing = () => document.querySelector<HTMLAnchorElement>(`.om-app-sidebar-upgrade ${pricingEntry}`);
+
 it.each([
-  ['/studios/game', false],
-  ['/studios/game?game=community-omw-castle-valley', true],
-])('keeps one pricing entry on the narrow Game Studio route %s', async (url, viewerOpen) => {
-  vi.stubGlobal('innerWidth', 700);
+  ['/?page=explore', 'explore', 1280, true],
+  ['/motion', 'creative_studio', 1280, false],
+  ['/agent/review-chat', 'creative_studio', 1280, false],
+  ['/studios/game', 'skills', 1280, false],
+  ['/studios/game?game=community-omw-castle-valley', 'skills', 700, true],
+] as const)('keeps pricing in the sidebar on %s with source %s at %d px', async (url, trackingPage, width, drawer) => {
+  vi.stubGlobal('innerWidth', width);
+  const { trackMotion } = await import('./tracking');
+  const baseFetcher = fetcher.getMockImplementation()!;
+  fetcher.mockImplementation((input: string, init?: RequestInit) => {
+    if (String(input).includes('/settings/account/subscription')) return Promise.resolve(Response.json({ opened: true }));
+    return baseFetcher(input, init);
+  });
   history.replaceState(null, '', url);
   await mount();
 
-  const gameHeader = container.querySelector('.om-sa-stream[data-mode="game"] .om-sa-stream-head-actions');
-  const pricingEntry = 'a[data-layout="sidebar"]';
+  if (drawer) {
+    expect(document.querySelector(pricingEntry)).toBeNull();
+    await click('Open sidebar');
+    expect(sidebarPricing()?.closest(pricingDrawer)).not.toBeNull();
+  } else {
+    expect(sidebarPricing()?.closest('.om-app-sidebar-slot')).not.toBeNull();
+  }
+  expect(document.querySelectorAll(pricingEntry)).toHaveLength(1);
+  expect(sidebarPricing()?.textContent).toContain('50% OFF');
 
-  expect(gameHeader).toBeNull();
-  expect(Boolean(container.querySelector('.om-sa-viewer-slot'))).toBe(viewerOpen);
-  expect(container.querySelectorAll(`.om-app-collapsed-bar ${pricingEntry}`)).toHaveLength(1);
-  expect(container.querySelectorAll(pricingEntry)).toHaveLength(1);
+  const link = sidebarPricing()!;
+  link.addEventListener('click', event => event.preventDefault());
+  await act(async () => link.click());
+  expect(trackMotion).toHaveBeenCalledWith('ui_click', expect.objectContaining({
+    page_name: trackingPage, hook_id: 'header_pricing', element: 'open_pricing',
+  }));
+
+  if (drawer) {
+    await click('Collapse sidebar');
+    await waitForMount(() => !document.querySelector(pricingDrawer), 'closed sidebar drawer');
+    if (trackingPage === 'explore') await click('Motion Studio');
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    expect(trackMotion).toHaveBeenCalledWith('entitlement_refresh_result', expect.objectContaining({
+      page_name: trackingPage, hook_id: 'header_pricing',
+    }));
+  }
+});
+
+it('reopens the desktop sidebar to reach pricing from a collapsed Agent conversation', async () => {
+  history.replaceState(null, '', '/agent/review-chat');
+  localStorage.setItem('openmotion.app-sidebar.open', '0');
+  await mount();
+
+  expect(sidebarPricing()?.closest('[inert]')).not.toBeNull();
+  expect(container.querySelector(`.om-app-collapsed-bar ${pricingEntry}`)).toBeNull();
+  await click('Open sidebar');
+  expect(sidebarPricing()?.closest('[inert]')).toBeNull();
+  expect(document.querySelectorAll(pricingEntry)).toHaveLength(1);
 });
 
 it('opens workspace search separately from Game Studio attachment actions', async () => {
