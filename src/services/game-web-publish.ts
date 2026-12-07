@@ -14,6 +14,17 @@ function locked(error?: unknown) {
     applied: false, details: { retryAfterSeconds: Math.max(1, Math.ceil((ms ?? 3000) / 1000)) },
   });
 }
+export function publicationRecord(row: GamePublication, kind: 'game' | 'motion', origin: string, projectId = row.gameId): WebPublicationRecord {
+  return {
+    schemaVersion: 1, targetKind: kind, targetId: projectId, projectId, cloudProjectId: row.id,
+    name: row.title, filePath: 'index.html', entryPath: 'index.html', workspaceId: row.workspaceId,
+    ownerMemberId: row.ownerId, resourceId: row.id, sourceFileId: projectId, sourceKey: projectId,
+    slug: row.slug, status: row.status, url: row.status === 'published' ? origin + '/share/' + kind + '/' + row.slug + '/index.html' : null,
+    sourceRevision: row.frozenRevision, version: row.version, versionId: row.frozenRevision,
+    publishedAt: row.publishedAt.getTime(), updatedAt: row.updatedAt.getTime(), fileCount: row.fileCount, totalBytes: row.totalBytes,
+  };
+}
+
 export class GameWebPublishService implements GameShareSnapshotPort {
   readonly files: GameBundleFiles;
   readonly origin: string;
@@ -41,22 +52,11 @@ export class GameWebPublishService implements GameShareSnapshotPort {
     return project;
   }
 
-  private record(row: GamePublication): WebPublicationRecord {
-    return {
-      schemaVersion: 1, targetKind: 'game', targetId: row.gameId, projectId: row.gameId, cloudProjectId: row.id,
-      name: row.title, filePath: 'index.html', entryPath: 'index.html', workspaceId: row.workspaceId,
-      ownerMemberId: row.ownerId, resourceId: row.id, sourceFileId: row.gameId, sourceKey: row.gameId,
-      slug: row.slug, status: row.status, url: row.status === 'published' ? this.origin + '/share/game/' + row.slug + '/index.html' : null,
-      sourceRevision: row.frozenRevision, version: row.version, versionId: row.frozenRevision,
-      publishedAt: row.publishedAt.getTime(), updatedAt: row.updatedAt.getTime(), fileCount: row.fileCount, totalBytes: row.totalBytes,
-    };
-  }
-
   async status(auth: AuthContext, id: string): Promise<WebPublishStatusResponse> {
     const game = await this.project(auth, id);
     const row = await this.store.byGame(id);
     if (row && (row.ownerId !== auth.userId || row.workspaceId !== auth.workspaceId)) throw forbidden();
-    const active = row ? this.record(row) : null;
+    const active = row ? publicationRecord(row, 'game', this.origin) : null;
     const list = active ? [active] : [];
     const latest = row ? await this.files.inspect(game, false) : null;
     const current = row && latest && row.frozenRevision === latest.revision
@@ -116,7 +116,7 @@ export class GameWebPublishService implements GameShareSnapshotPort {
         version: (previous?.version ?? 0) + 1, fileCount: snapshot.fileCount, totalBytes: snapshot.totalBytes,
       };
     });
-    const publication = this.record(next);
+    const publication = publicationRecord(next, 'game', this.origin);
     return { publication, deployment: publication, url: publication.url, updated };
   }
 

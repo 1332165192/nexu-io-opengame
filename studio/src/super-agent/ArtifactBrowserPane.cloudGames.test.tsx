@@ -28,6 +28,7 @@ afterEach(() => {
 });
 
 function renderNewTabPane(overrides?: {
+  activeTabId?: string;
   artifacts?: SuperAgentArtifact[];
   workspaceItems?: SuperAgentResourceAttachment[];
   onOpenResource?: (item: SuperAgentResourceAttachment) => void;
@@ -45,8 +46,8 @@ function renderNewTabPane(overrides?: {
           <ArtifactBrowserPane
             chatId="chat-1"
             artifacts={overrides?.artifacts ?? []}
-            openTabIds={[]}
-            activeTabId={NEW_VIEWER_TAB_ID}
+            openTabIds={overrides?.activeTabId ? [overrides.activeTabId] : []}
+            activeTabId={overrides?.activeTabId ?? NEW_VIEWER_TAB_ID}
             expanded={false}
             workspaceItems={overrides?.workspaceItems ?? []}
             onSelectTab={noop}
@@ -70,6 +71,26 @@ function renderNewTabPane(overrides?: {
 
   return { container, root, render, onOpenResource };
 }
+
+it('opens cloud sharing from the Motion project viewer', async () => {
+  const artifact: SuperAgentArtifact = {
+    id: 'reel', kind: 'motion-project', projectId: 'project-id', title: 'Motion reel', createdAt: 1, updatedAt: 1,
+  };
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
+    active: null, publications: [], accountSignedIn: true, freshness: 'unknown',
+  }));
+  const pane = renderNewTabPane({ artifacts: [artifact], activeTabId: artifact.id });
+  try {
+    await pane.render();
+    const share = pane.container.querySelector<HTMLButtonElement>('button[aria-label="Share"]');
+    expect(share).toBeTruthy();
+    await act(async () => share!.click());
+    expect(fetch.mock.calls.some(([url]) => String(url).startsWith('/motion-api/web-publish/motion/project-id'))).toBe(true);
+    expect(document.body.textContent).toContain('Publish preview & copy link');
+  } finally {
+    await act(async () => pane.root.unmount());
+  }
+});
 
 describe('ArtifactBrowserPane cloud quick-open games', () => {
   it('fetches default cloud games immediately on new tab, separates session artifacts, and opens templates/community/projects with exact previewUrl', async () => {

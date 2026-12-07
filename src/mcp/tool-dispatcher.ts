@@ -49,6 +49,7 @@ import {
 export interface McpDomainPorts {
   customizeGame?: (owner: { workspaceId: string; userId: string }, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   wechatPublish?: import('../services/wechat-cloud-publish.ts').WechatCloudPublishService;
+  motionPublication?: import('../services/motion-web-publish.ts').MotionWebPublishService;
   gamePublication?: import('../services/game-web-publish.ts').GameWebPublishService;
   componentFiles?: MotionComponentFiles;
   projects?: {
@@ -893,9 +894,17 @@ export class McpToolDispatcher {
     const action = String(args.action ?? '');
 
     if (action === 'web_publish') {
+      const input = args.webPublish as { targetKind: 'game' | 'motion'; targetId: string; command: string; chinaStore?: boolean; format?: string; deployMode?: 'publish' | 'resume' | 'new_link'; revision?: string };
+      if (input.targetKind === 'motion') {
+        const motion = this.ports.motionPublication;
+        if (!motion) throw new CloudError('SERVICE_UNAVAILABLE', 'Motion publication is unavailable.');
+        if (input.command === 'status') return motion.status(auth, input.targetId);
+        if (input.command === 'unpublish') return motion.change(auth, input.targetId, 'stop');
+        if (input.command === 'publish') return motion.change(auth, input.targetId, input.deployMode ?? 'publish', input.revision);
+        throw new CloudError('INVALID_ARGUMENT', 'Unsupported Motion publication command.');
+      }
       const service = this.ports.gamePublication;
       if (!service) throw new CloudError('SERVICE_UNAVAILABLE', 'Workspace game storage is unavailable.');
-      const input = args.webPublish as { targetId: string; command: string; chinaStore?: boolean; format?: string; deployMode?: 'publish' | 'resume' | 'new_link'; revision?: string };
       if (input.command === 'status') return service.status(auth, input.targetId);
       if (input.command === 'audit' || input.command === 'export') {
         const { resolveReleaseRevision, auditGameRevision, exportGameChannel, channelExportOptions } = await import('../services/game-release-tools.ts');

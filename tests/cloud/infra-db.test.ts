@@ -232,6 +232,21 @@ describe('S3 Tenant-Scoped Keyspace, Dual Clients & CORS Spec', () => {
     );
   });
 
+  it('writes immutable snapshot objects conditionally and accepts an existing object', async t => {
+    const storage = new StorageService({ bucket: 'test', region: 'us-east-1' });
+    t.after(() => storage.close());
+    let stored = false;
+    t.mock.method(storage.internalClient, 'send', async (command: { input: Record<string, unknown> }) => {
+      assert.equal(command.input.IfNoneMatch, '*');
+      if (stored) throw Object.assign(new Error('Precondition failed'), { $metadata: { httpStatusCode: 412 } });
+      stored = true;
+      return {};
+    });
+    const write = () => storage.putBlobIfAbsent('motion-share-snapshots/frozen/file', Buffer.from('content'), 'text/html', '*');
+    assert.deepEqual(await write(), { uploaded: true });
+    assert.deepEqual(await write(), { uploaded: false });
+  });
+
   it('uses separate internalClient and signerClient when S3_PUBLIC_ENDPOINT differs', async () => {
     const storage = new StorageService({
       bucket: 'openmotion',

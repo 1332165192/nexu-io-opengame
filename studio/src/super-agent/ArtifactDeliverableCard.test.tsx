@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SuperAgentArtifact } from '../../../shared/super-agent';
+import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { I18nProvider } from '../i18n/I18n';
 import { persistGameCopy, resetGameSkinsForTest } from '../motion/game/gameSkins';
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
@@ -20,6 +21,7 @@ async function flush() {
 }
 
 afterEach(() => {
+  setCachedCloudDisklessMode(null);
   resetGamePublishStore();
   resetGameSkinsForTest();
   document.body.innerHTML = '';
@@ -243,6 +245,17 @@ describe('ArtifactDeliverableCard', () => {
       container.remove();
     }
   });
+
+  it.each(['motion-project', 'motion-export', 'asset-video', 'asset-image'] as const)(
+    'offers cloud preview sharing only on the editable Motion project (%s)', kind => {
+      setCachedCloudDisklessMode(true);
+      const { root, container } = renderCard({
+        id: 'artifact', kind, title: 'Reel', projectId: 'motion-reel', createdAt: 1, updatedAt: 1,
+      });
+      expect(Boolean(container.querySelector('button[aria-label="Share"]'))).toBe(kind === 'motion-project');
+      act(() => root.unmount());
+    },
+  );
 
   it('labels an open Motion project as editable and shows the active action without an icon', () => {
     const project: SuperAgentArtifact = {

@@ -19,7 +19,7 @@ import { publishAccountAttribution } from '../motion/pageTracking';
 import { newTrackingId, send } from '../motion/reporting';
 import { resolveRemixOutputRevision, useCopySyncedVersion } from '../motion/game/gameSkins';
 import { Popover } from './ui/Popover';
-import { WebPublishApiError, webPublishClient, webPublishErrorKind, type WebPublishErrorKind } from './webPublishClient';
+import { supportsHostedWebPublish, WebPublishApiError, webPublishClient, webPublishErrorKind, type WebPublishErrorKind } from './webPublishClient';
 import { WebPublishStatsStrip } from './WebPublishStatsStrip';
 import { normalizeWebPublishStats } from './webPublishStats';
 import './webPublishPopover.css';
@@ -172,13 +172,13 @@ export function WebPublishPopover({
   }, [targetKind]);
   const hosted = useCloudDisklessMode();
   const remixVersion = useCopySyncedVersion(targetKind === 'game' ? targetId : null);
-  const cloudGame = hosted && targetKind === 'game';
+  const usesWebSession = hosted && supportsHostedWebPublish(targetKind);
   const [sessionExpired, setSessionExpired] = useState(false);
-  const { account, refresh: refreshAccount, setAccount } = useAccountSummary({ eager: !lazy, enabled: !cloudGame });
+  const { account, refresh: refreshAccount, setAccount } = useAccountSummary({ eager: !lazy, enabled: !usesWebSession });
   const publishHookId = targetKind === 'game' ? 'game_publish_signin' as const : 'cloud_share_signin' as const;
   const [status, setStatus] = useState<WebPublishStatusResponse | null>(null);
   const resolvedAccountState: AccountSummary['state'] | undefined =
-    cloudGame ? (sessionExpired ? 'signed-out' : 'signed-in') : account?.state ?? status?.accountState ?? (status ? (status.accountSignedIn ? 'signed-in' : 'signed-out') : undefined);
+    usesWebSession ? (sessionExpired ? 'signed-out' : 'signed-in') : account?.state ?? status?.accountState ?? (status ? (status.accountSignedIn ? 'signed-in' : 'signed-out') : undefined);
   const accountStateRef = useRef<AccountSummary['state'] | undefined>(resolvedAccountState);
   accountStateRef.current = resolvedAccountState;
   const reportPublish = useCallback((action: 'publish' | 'resume' | 'new_link' | 'stop' | 'copy_link' | 'sign_in', outcome: 'success' | 'failure' | 'cancelled',
@@ -276,9 +276,9 @@ export function WebPublishPopover({
       autoRefreshedKeyRef.current = null;
       return;
     }
-    if (!cloudGame) void refreshAccount();
+    if (!usesWebSession) void refreshAccount();
     void refreshStatus(false);
-  }, [cloudGame, open, targetId, filePath, revisionKey, remixVersion, refreshAccount, refreshStatus]);
+  }, [usesWebSession, open, targetId, filePath, revisionKey, remixVersion, refreshAccount, refreshStatus]);
 
   const copyUrl = useCallback(async (url: string, notifyUser = true) => {
     let copiedLink = false;
@@ -338,7 +338,7 @@ export function WebPublishPopover({
         sourcePath,
         embedUrl,
         deployMode: op,
-        ...(cloudGame && outputRevision ? { revision: outputRevision } : {}),
+        ...(usesWebSession && outputRevision ? { revision: outputRevision } : {}),
         name: title,
       });
       statusGenerationRef.current += 1;
@@ -351,7 +351,7 @@ export function WebPublishPopover({
           targetKind,
           targetId,
           published.publication,
-          cloudGame && op !== 'resume' ? 'current' : published.publication.contentFingerprint ? 'fresh' : (prev?.freshness ?? 'unknown'),
+          usesWebSession && op !== 'resume' ? 'current' : published.publication.contentFingerprint ? 'fresh' : (prev?.freshness ?? 'unknown'),
         ),
       );
 
@@ -374,7 +374,7 @@ export function WebPublishPopover({
       const errorKind = webPublishErrorKind(err);
       reportPublish(op, 'failure', { error_kind: errorKind });
       if (errorKind === 'auth_required') {
-        if (cloudGame) setSessionExpired(true);
+        if (usesWebSession) setSessionExpired(true);
         else void refreshAccount();
       }
       if (errorKind === 'conflict') {
@@ -383,11 +383,11 @@ export function WebPublishPopover({
     } finally {
       setActiveOp(null);
     }
-  }, [cloudGame, revision, activeOp, copyUrl, currentTargetKey, embedUrl, filePath, onNotify, refreshAccount, refreshStatus, reportPublish, sourcePath, t, targetId, targetKind, title]);
+  }, [usesWebSession, revision, activeOp, copyUrl, currentTargetKey, embedUrl, filePath, onNotify, refreshAccount, refreshStatus, reportPublish, sourcePath, t, targetId, targetKind, title]);
 
   // Automatically continue deploying as soon as an in-popover OpenDesign sign-in completes for this exact target.
   useEffect(() => {
-    if (cloudGame) return;
+    if (usesWebSession) return;
     const nextState = account?.state;
     const prevState = prevAccountStateRef.current;
     prevAccountStateRef.current = nextState;
@@ -401,10 +401,10 @@ export function WebPublishPopover({
         void refreshStatus(false);
       }
     }
-  }, [cloudGame, account?.state, currentTargetKey, open, refreshStatus, runMutation]);
+  }, [usesWebSession, account?.state, currentTargetKey, open, refreshStatus, runMutation]);
 
   const handleAccountAction = async (action: 'login' | 'cancel') => {
-    if (cloudGame) {
+    if (usesWebSession) {
       window.location.assign(buildLoginUrl(undefined, { hookId: publishHookId }));
       return;
     }
@@ -732,7 +732,7 @@ export function WebPublishPopover({
                 type="button"
                 className="om-button om-web-publish-full"
                 data-primary
-                disabled={mutating || loading || !prepublishEnabled || (cloudGame && !status)}
+                disabled={mutating || loading || !prepublishEnabled || (usesWebSession && !status)}
                 onClick={() => void runMutation('publish', true)}
               >
                 <RemixIcon
