@@ -272,6 +272,9 @@ export function RouteViewport({
             onStartScenario={workflowsEnabled ? id => openScenario(id, undefined, true) : undefined}
             onOpenScenarioHub={workflowsEnabled ? () => openScenarioHub(true) : undefined}
             onOpenGameStudio={openGameStudioDetail}
+            onOpenAgent={() => {
+              navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: null, templates: false });
+            }}
             onBuildGameInSuperAgent={() => {
               navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'game', templates: false });
             }}
@@ -404,6 +407,7 @@ export function RouteViewport({
               editorDisabled={motionEditorDisabled}
               onBackToExplore={fromExplore ? returnToExplore : undefined}
               onStartScenario={workflowsEnabled ? () => openScenario('motion-full-chain', undefined, true) : undefined}
+              onOpenAgent={() => navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'motion', templates: false })}
             />
           </RouteSurface>
         </div>
