@@ -16,7 +16,7 @@ const ui = { card: document.getElementById('card'), title: document.getElementBy
 const debug = new URLSearchParams(location.search).has('debug');
 const STORE = 'om-best:' + location.pathname;
 const BEST_KEY = 'best';
-const getSdk = () => window.OpenDesignGameSDK;
+const getSdk = () => globalThis.OpenDesignGameSDK;
 const ctx = { tick: 0, now: 0 };
 let state = L.setup(ctx, ['player-1']), running = false, paused = false, hostPaused = false, lastEvent = 0;
 let readySignaled = false, gameplaySignaled = false, bestHydrated = false, bestDirty = false;

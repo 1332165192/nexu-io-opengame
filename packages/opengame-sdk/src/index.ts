@@ -1,6 +1,6 @@
 /**
  * `@opengame/sdk` — Unified cross-channel runtime SDK for OpenGame
- * (primary global `window.OpenDesignGameSDK`, backwards-compatible `GameBridge` aliases).
+ * (primary global `globalThis.OpenDesignGameSDK`, backwards-compatible `GameBridge` aliases).
  * Zero Node or DOM build dependencies.
  */
 export * from './core/index.ts';

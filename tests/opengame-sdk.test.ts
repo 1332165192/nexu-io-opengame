@@ -25,6 +25,7 @@ import {
   installGameBridge,
   installStandardGameBridge,
   maskNonExecutableHtml,
+  resolveSdkGlobalScope,
 } from '../packages/opengame-sdk/src/index.ts';
 
 test('GAME_SDK_CONFIG mounts OpenDesignGameSDK primary global and preserves compatibility aliases', () => {
@@ -634,5 +635,153 @@ test('buildStandardSdkModulesSnippet derives has()/capabilities from installed m
     assert.deepEqual(JSON.parse(JSON.stringify(failRes)), { ok: false, provider: 'wechat', code: 'SCORE_SUBMIT_FAILED', message: 'quota exceeded' });
   } finally {
     wxDom.window.close();
+  }
+});
+
+test('buildStandardSdkModulesSnippet emits only host-specific branches and ignores foreign host globals', async () => {
+  const playgamaSnippet = buildStandardSdkModulesSnippet('playgama');
+  const webSnippet = buildStandardSdkModulesSnippet('web');
+  const openpaasSnippet = buildStandardSdkModulesSnippet('openpaas');
+  const wechatSnippet = buildStandardSdkModulesSnippet('wechat');
+  const douyinSnippet = buildStandardSdkModulesSnippet('douyin');
+
+  const webDisallowed = /\b(sud|openpaas|__OM_OPENPAAS_SCREEN_PX__|getContainerInfo|wx|tt|wechat|douyin|setUserCloudStorage|shareAppMessage|getStorageSync|vibrateShort|GameGlobal)\b/i;
+  assert.doesNotMatch(playgamaSnippet, webDisallowed);
+  assert.doesNotMatch(webSnippet, webDisallowed);
+
+  assert.match(openpaasSnippet, /\btargetHost\.sud\b/);
+  assert.match(openpaasSnippet, /\bgetContainerInfo\b/);
+  assert.match(openpaasSnippet, /\b__OM_OPENPAAS_SCREEN_PX__\b/);
+  assert.doesNotMatch(openpaasSnippet, /\b(wx|tt|wechat|douyin|setUserCloudStorage)\b/i);
+
+  assert.match(wechatSnippet, /\btargetHost\.wx\b/);
+  assert.match(wechatSnippet, /\bsetUserCloudStorage\b/);
+  assert.doesNotMatch(wechatSnippet, /\b(sud|openpaas|__OM_OPENPAAS_SCREEN_PX__|getContainerInfo|tt|douyin)\b/i);
+
+  assert.match(douyinSnippet, /\btargetHost\.tt\b/);
+  assert.doesNotMatch(douyinSnippet, /\b(sud|openpaas|__OM_OPENPAAS_SCREEN_PX__|getContainerInfo|wx|wechat|setUserCloudStorage)\b/i);
+
+  // Stray mini-game globals must not hijack browser-only ('playgama' / 'web') snippets.
+  for (const host of ['playgama', 'web'] as const) {
+    const dom = new JSDOM('<!doctype html><html><body></body></html>', { runScripts: 'dangerously' });
+    try {
+      const win = dom.window as unknown as Record<string, any>;
+      let foreignCalls = 0;
+      const foreignHost = {
+        getStorageSync: () => { foreignCalls += 1; return 'foreign'; },
+        setStorageSync: () => { foreignCalls += 1; },
+        getWindowInfo: () => { foreignCalls += 1; return { windowWidth: 111, windowHeight: 222, pixelRatio: 3 }; },
+        vibrateShort: () => { foreignCalls += 1; },
+        shareAppMessage: () => { foreignCalls += 1; },
+        showToast: () => { foreignCalls += 1; },
+      };
+      win.sud = foreignHost;
+      win.wx = foreignHost;
+      win.tt = foreignHost;
+      dom.window.eval(`(function () { var root = window; ${buildStandardSdkModulesSnippet(host)} })();`);
+      await win.OpenDesignGameSDK.storage.set('k', 'v');
+      assert.equal(await win.OpenDesignGameSDK.storage.get('k'), 'v');
+      assert.equal(win.OpenDesignGameSDK.storage.provider, 'memory');
+      win.OpenDesignGameSDK.device.getViewport();
+      win.OpenDesignGameSDK.device.vibrate('light');
+      await win.OpenDesignGameSDK.share.share({ title: 'hi' });
+      await win.OpenDesignGameSDK.ui.showToast({ title: 'ok' });
+      assert.equal(foreignCalls, 0, `${host} snippet must ignore foreign mini-game globals`);
+    } finally {
+      dom.window.close();
+    }
+  }
+
+  // Douyin snippet binds exclusively to `tt` even when `wx` is also present.
+  const ttDom = new JSDOM('<!doctype html><html><body></body></html>', { runScripts: 'dangerously' });
+  try {
+    const win = ttDom.window as unknown as Record<string, any>;
+    const ttStore = new Map<string, string>();
+    let wxTouched = 0;
+    win.wx = {
+      getStorageSync: () => { wxTouched += 1; return 'wrong'; },
+      setStorageSync: () => { wxTouched += 1; },
+      getWindowInfo: () => { wxTouched += 1; return { windowWidth: 100, windowHeight: 100, pixelRatio: 1 }; },
+    };
+    win.tt = {
+      getStorageSync: (k: string) => ttStore.get(k) ?? '',
+      setStorageSync: (k: string, v: string) => { ttStore.set(k, v); },
+      getWindowInfo: () => ({ windowWidth: 390, windowHeight: 844, pixelRatio: 2 }),
+    };
+    ttDom.window.eval(`(function () { var root = window; ${douyinSnippet} })();`);
+    assert.equal(win.OpenDesignGameSDK.storage.provider, 'douyin');
+    await win.OpenDesignGameSDK.storage.set('score', '77');
+    assert.equal(await win.OpenDesignGameSDK.storage.get('score'), '77');
+    const vp = win.OpenDesignGameSDK.device.getViewport();
+    assert.equal(vp.width, 390);
+    assert.equal(vp.height, 844);
+    assert.equal(wxTouched, 0);
+  } finally {
+    ttDom.window.close();
+  }
+
+  // Mini-game snippets mirror globals onto a distinct GameGlobal object and bind host lifecycle hooks from it.
+  let wxHideCb: (() => void) | undefined;
+  let wxShowCb: (() => void) | undefined;
+  const distinctGameGlobal: Record<string, any> = {
+    wx: {
+      onHide: (fn: () => void) => { wxHideCb = fn; },
+      onShow: (fn: () => void) => { wxShowCb = fn; },
+    },
+  };
+  const wxMirrorDom = new JSDOM('<!doctype html><html><body></body></html>', { runScripts: 'dangerously' });
+  try {
+    const win = wxMirrorDom.window as unknown as Record<string, any>;
+    win.GameGlobal = distinctGameGlobal;
+    wxMirrorDom.window.eval(`(function () { var root = window; ${wechatSnippet} })();`);
+    for (const name of GAME_SDK_ALL_GLOBAL_NAMES) {
+      assert.equal(distinctGameGlobal[name], win.OpenDesignGameSDK, `GameGlobal.${name} should mirror wechat snippet`);
+    }
+    const events: string[] = [];
+    win.OpenDesignGameSDK.lifecycle.onSuspend(() => events.push('suspend'));
+    win.OpenDesignGameSDK.lifecycle.onResume(() => events.push('resume'));
+    wxHideCb?.();
+    wxShowCb?.();
+    assert.deepEqual(events, ['suspend', 'resume']);
+  } finally {
+    wxMirrorDom.window.close();
+  }
+
+  // installGameBridge tolerates a read-only legacy alias on targetScope without aborting remaining assignments.
+  const roScope: Record<string, unknown> = {};
+  Object.defineProperty(roScope, 'GameBridge', { value: Object.freeze({ legacy: true }), writable: false, configurable: false });
+  const roBridge = installGameBridge(createGameBridge({ globalScope: roScope }), roScope);
+  assert.equal(roScope.OpenDesignGameSDK, roBridge);
+  assert.equal(roScope.OpenGameSDK, roBridge);
+  assert.equal((roBridge as unknown as Record<string, unknown>).legacy, true);
+  roBridge.dispose();
+
+  // resolveSdkGlobalScope defaults to globalThis, and installGameBridge mirrors distinct GameGlobal only when globalScope is omitted.
+  assert.equal(resolveSdkGlobalScope(), globalThis as unknown as Record<string, unknown>);
+  const g = globalThis as Record<string, unknown>;
+  const prevGameGlobal = g.GameGlobal;
+  const prevSdkValues = new Map(GAME_SDK_ALL_GLOBAL_NAMES.map((name) => [name, g[name]]));
+  const ambientGameGlobal: Record<string, unknown> = {};
+  try {
+    g.GameGlobal = ambientGameGlobal;
+    const isolated: Record<string, unknown> = {};
+    const isolatedBridge = installGameBridge(createGameBridge({ globalScope: isolated }), isolated);
+    assert.equal(isolated.OpenDesignGameSDK, isolatedBridge);
+    assert.equal(ambientGameGlobal.OpenDesignGameSDK, undefined, 'explicit globalScope must not leak to ambient GameGlobal');
+
+    const defaultBridge = installGameBridge(createGameBridge());
+    for (const name of GAME_SDK_ALL_GLOBAL_NAMES) {
+      assert.equal(g[name], defaultBridge);
+      assert.equal(ambientGameGlobal[name], defaultBridge);
+    }
+    defaultBridge.dispose();
+    isolatedBridge.dispose();
+  } finally {
+    if (prevGameGlobal === undefined) delete g.GameGlobal;
+    else g.GameGlobal = prevGameGlobal;
+    for (const [name, prev] of prevSdkValues) {
+      if (prev === undefined) delete g[name];
+      else g[name] = prev;
+    }
   }
 });

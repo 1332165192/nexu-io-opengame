@@ -1838,3 +1838,141 @@ test('OpenPaaS export bridge exposes ES5-safe init() and platform audio/pause ho
   assert.deepEqual(audioLog, [false, true, false, true, false, true]);
   assert.deepEqual(pauseLog, [true, false, true, false, true, false]);
 });
+
+test('OpenPaaS export bridge exports singleton via CommonJS module.exports and mirrors distinct GameGlobal without window', () => {
+  const script = buildOpenPaaSBridgeScript({
+    placements: [{ id: 'revive', kind: 'rewarded', label: 'Revive' }],
+    defaultRewardedUnitId: 'adunit-r1',
+  });
+  assert.doesNotThrow(() => {
+    parseAcorn(script, { ecmaVersion: 5, sourceType: 'script' });
+  });
+
+  const separateGameGlobal: Record<string, any> = {
+    OpenDesignGameSDK: { customPreinstalledTag: 'keep-me' },
+  };
+  const mod1: { exports: Record<string, any> } = { exports: {} };
+  const sandbox: Record<string, any> = {
+    console,
+    Math, Number, String, Boolean, Array, Object, Date, JSON, Error, RegExp, Set, Promise, isFinite,
+    setTimeout, clearTimeout,
+    GameGlobal: separateGameGlobal,
+    module: mod1,
+    exports: mod1.exports,
+    sud: {
+      getSystemInfoSync: () => ({ language: 'en', windowWidth: 390, windowHeight: 844, pixelRatio: 2 }),
+    },
+  };
+  sandbox.globalThis = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(script, ctx);
+
+  const sdk = sandbox[GAME_SDK_CONFIG.globalName];
+  assert.ok(sdk && typeof sdk.init === 'function');
+  assert.equal(mod1.exports, sdk, 'first require() must export the installed SDK singleton');
+  assert.equal(sdk.customPreinstalledTag, 'keep-me', 'preinstalled property on GameGlobal must be merged');
+  for (const name of GAME_SDK_ALL_GLOBAL_NAMES) {
+    assert.equal(separateGameGlobal[name], sdk, `GameGlobal.${name} must mirror globalThis.${name}`);
+  }
+
+  // Re-evaluating the script (e.g. bypassed require cache) still populates module.exports with the same singleton.
+  const mod2: { exports: Record<string, any> } = { exports: {} };
+  sandbox.module = mod2;
+  sandbox.exports = mod2.exports;
+  vm.runInContext(script, ctx);
+  assert.equal(mod2.exports, sdk, 'subsequent require() must return the existing SDK singleton');
+
+  // Frozen distinct GameGlobal must not break installation.
+  const frozenGameGlobal = Object.freeze({});
+  const mod3: { exports: Record<string, any> } = { exports: {} };
+  const frozenSandbox: Record<string, any> = {
+    console,
+    Math, Number, String, Boolean, Array, Object, Date, JSON, Error, RegExp, Set, Promise, isFinite,
+    setTimeout, clearTimeout,
+    GameGlobal: frozenGameGlobal,
+    module: mod3,
+    exports: mod3.exports,
+    sud: {},
+  };
+  frozenSandbox.globalThis = frozenSandbox;
+  assert.doesNotThrow(() => {
+    vm.runInContext(script, vm.createContext(frozenSandbox));
+  });
+  assert.equal(mod3.exports, frozenSandbox[GAME_SDK_CONFIG.globalName]);
+
+  // Pre-installed frozen OpenDesignGameSDK stub clones into a mutable SDK instead of crashing.
+  const frozenStubGlobal: Record<string, any> = {
+    OpenDesignGameSDK: Object.freeze({ customTag: 'frozen-keep' }),
+  };
+  const modFrozenStub: { exports: any } = { exports: undefined };
+  const stubSandbox: Record<string, any> = {
+    console,
+    Math, Number, String, Boolean, Array, Object, Date, JSON, Error, RegExp, Set, Promise, isFinite,
+    setTimeout, clearTimeout,
+    GameGlobal: frozenStubGlobal,
+    module: modFrozenStub,
+    sud: {},
+  };
+  stubSandbox.globalThis = stubSandbox;
+  assert.doesNotThrow(() => {
+    vm.runInContext(`'use strict';\n${script}`, vm.createContext(stubSandbox));
+  });
+  assert.equal(modFrozenStub.exports.customTag, 'frozen-keep');
+  assert.equal(modFrozenStub.exports.has('storage'), true);
+  assert.ok(modFrozenStub.exports.capabilities.includes('ads'));
+
+  // Frozen root (globalThis === null, falling back to frozen GameGlobal) still exports full standard modules.
+  const frozenRoot = Object.freeze({});
+  const modFrozenRoot: { exports: any } = { exports: null };
+  const frozenRootSandbox: Record<string, any> = {
+    console,
+    Math, Number, String, Boolean, Array, Object, Date, JSON, Error, RegExp, Set, Promise, isFinite,
+    setTimeout, clearTimeout,
+    globalThis: null,
+    GameGlobal: frozenRoot,
+    module: modFrozenRoot,
+    sud: { getSystemInfoSync: () => ({ language: 'ja', windowWidth: 390, windowHeight: 844, pixelRatio: 2 }) },
+  };
+  assert.doesNotThrow(() => {
+    vm.runInContext(`'use strict';\n${script}`, vm.createContext(frozenRootSandbox));
+  });
+  assert.equal(typeof modFrozenRoot.exports.storage?.get, 'function');
+  assert.equal(typeof modFrozenRoot.exports.device?.getViewport, 'function');
+  assert.equal(typeof modFrozenRoot.exports.lifecycle?.ready, 'function');
+  assert.equal(modFrozenRoot.exports.platform.language(), 'ja');
+
+  // Multi-realm shared GameGlobal deduplicates install and avoids double-registering sud lifecycle hooks.
+  let onHideRegistrations = 0;
+  const sharedSud = {
+    onHide: () => { onHideRegistrations += 1; },
+    onShow: () => {},
+  };
+  const sharedGameGlobal: Record<string, any> = {};
+  const realm1Mod: { exports: any } = { exports: undefined };
+  const realm1: Record<string, any> = {
+    console,
+    Math, Number, String, Boolean, Array, Object, Date, JSON, Error, RegExp, Set, Promise, isFinite,
+    setTimeout, clearTimeout,
+    GameGlobal: sharedGameGlobal,
+    module: realm1Mod,
+    sud: sharedSud,
+  };
+  realm1.globalThis = realm1;
+  vm.runInContext(script, vm.createContext(realm1));
+
+  const realm2Mod: { exports: any } = { exports: undefined };
+  const realm2: Record<string, any> = {
+    console,
+    Math, Number, String, Boolean, Array, Object, Date, JSON, Error, RegExp, Set, Promise, isFinite,
+    setTimeout, clearTimeout,
+    GameGlobal: sharedGameGlobal,
+    module: realm2Mod,
+    sud: sharedSud,
+  };
+  realm2.globalThis = realm2;
+  vm.runInContext(script, vm.createContext(realm2));
+
+  assert.equal(onHideRegistrations, 1, 'shared GameGlobal must prevent duplicate host lifecycle registration');
+  assert.equal(realm2Mod.exports, realm1Mod.exports);
+  assert.equal(realm2[GAME_SDK_CONFIG.globalName], realm1Mod.exports);
+});

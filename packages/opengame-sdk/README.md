@@ -4,7 +4,7 @@ Zero-dependency modular client SDK base for OpenGame projects.
 
 ## Architecture
 
-- **`src/core/` (`SdkKernel`)**: Thin shared kernel owning unified `OpenDesignGameSDK` global configuration (`src/core/config.ts`, mounting `window.OpenDesignGameSDK` plus compatibility aliases `OpenGameSDK`, `GameBridge`, `OpenGamePlaygama`), host platform detection (`openpaas`, `playgama`, `douyin`, `wechat`, `web`), lifecycle dispatching (`firstFrameReady`, `ready`, `gameplayStart`, `gameplayStop`, host suspend/resume & audio interruption), ref-counted `AudioGuard` mute locks, compatible `AbortSignal` fallback, and structured event bus.
+- **`src/core/` (`SdkKernel`)**: Thin shared kernel owning unified `OpenDesignGameSDK` global configuration (`src/core/config.ts`, mounting `globalThis.OpenDesignGameSDK` plus compatibility aliases `OpenGameSDK`, `GameBridge`, `OpenGamePlaygama` and mirroring distinct `GameGlobal` hosts), cross-runtime `resolveSdkGlobalScope()` (`globalThis` -> `GameGlobal` -> `window` -> `self` -> `global`), host platform detection (`openpaas`, `playgama`, `douyin`, `wechat`, `web`), lifecycle dispatching (`firstFrameReady`, `ready`, `gameplayStart`, `gameplayStop`, host suspend/resume & audio interruption), ref-counted `AudioGuard` mute locks, compatible `AbortSignal` fallback, and structured event bus.
 - **`src/modules/`**: Opt-in capability plugins assembled via `bridge.use(module)`:
   - `ads`: Monetization guard core + built-in adapters (`mock` for local preview/tests and `minigame` for WeChat `wx` / Douyin `tt`, plus channel adapters added by target integrations such as Playgama and SUD OpenPaaS)
   - `storage`: Cross-host persistence (`sud.*`, `wx/tt.*`, `localStorage`, memory fallback)

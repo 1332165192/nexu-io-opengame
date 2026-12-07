@@ -4,8 +4,8 @@
  *
  * Pure ES/TypeScript module with zero Node-only dependencies, consuming the unmodified
  * Playgama Bridge v2 CDN script (LGPL-3.0-or-later) loaded at runtime in Playgama exports.
- * Mounts `window.OpenDesignGameSDK` plus compatibility aliases (`OpenGameSDK`, `GameBridge`,
- * `OpenGamePlaygama`) driven by `GAME_SDK_CONFIG`.
+ * Mounts `globalThis.OpenDesignGameSDK` (also `window.OpenDesignGameSDK` in browsers) plus compatibility
+ * aliases (`OpenGameSDK`, `GameBridge`, `OpenGamePlaygama`) driven by `GAME_SDK_CONFIG`.
  */
 import {
   buildInstallSdkGlobalsSnippet,
@@ -630,7 +630,13 @@ export function buildPlaygamaOpenGameBridgeScript(options: PlaygamaBridgeScriptO
 
   return `/* @opengame/sdk — Playgama Bridge v2 Adapter (${GAME_SDK_CONFIG.globalName}) */
 (function () {
-  var root = typeof globalThis !== 'undefined' ? globalThis : window;
+  var root = (typeof globalThis !== 'undefined' && globalThis && typeof globalThis === 'object')
+    ? globalThis
+    : ((typeof window !== 'undefined' && window && typeof window === 'object')
+      ? window
+      : ((typeof self !== 'undefined' && self && typeof self === 'object')
+        ? self
+        : (this && typeof this === 'object' ? this : {})));
   if (root.__omPlaygamaBridgeInstalled) return;
   root.__omPlaygamaBridgeInstalled = true;
 

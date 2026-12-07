@@ -10,6 +10,7 @@
  * - `errCode 1004` cooldown backoff across rewarded, interstitial, and banner ads without
  *   recursive `onError` retries.
  */
+import { resolveSdkGlobalScope } from '../../../core/env.ts';
 import type {
   AdAdapter,
   AdAdapterContext,
@@ -138,7 +139,7 @@ function isNoFillError(err: unknown, errCode: number | undefined): boolean {
 function resolveHost(
   options: MiniGameAdAdapterOptions,
 ): { provider: 'wechat' | 'douyin'; api: MiniGameHostApi | null } {
-  const scope = options.globalScope ?? (globalThis as Record<string, unknown>);
+  const scope = options.globalScope ?? resolveSdkGlobalScope();
   if (options.hostApi !== undefined) {
     const provider = options.platform === 'douyin' ? 'douyin' : 'wechat';
     return { provider, api: options.hostApi };

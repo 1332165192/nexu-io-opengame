@@ -2,8 +2,8 @@
  * Default silent Web Fallback SDK HTML injector for `web_publish` and standalone web hosts
  * where no channel-specific host bridge (Playgama, Studio preview mock, SUD OpenPaaS) runs.
  *
- * - Installs `window.OpenDesignGameSDK` plus compatibility aliases (`OpenGameSDK`, `GameBridge`,
- *   `OpenGamePlaygama`) via `GAME_SDK_CONFIG`.
+ * - Installs `globalThis.OpenDesignGameSDK` (also `window.OpenDesignGameSDK` in browsers) plus compatibility
+ *   aliases (`OpenGameSDK`, `GameBridge`, `OpenGamePlaygama`) via `GAME_SDK_CONFIG`.
  * - Never overwrites a pre-installed host bridge or non-`'web'` `ads` adapter.
  * - Silences monetization (`ads.isAvailable()` returns `false`; `showRewarded` /
  *   `showInterstitial` / `showBanner` resolve quietly with `status: 'unavailable'`,
@@ -72,7 +72,13 @@ export function buildWebFallbackSdkScript(options: WebFallbackSdkOptions = {}): 
 
   return `<script ${FALLBACK_MARKER_ATTR}="1">
 (function () {
-  var root = typeof globalThis !== 'undefined' ? globalThis : window;
+  var root = (typeof globalThis !== 'undefined' && globalThis && typeof globalThis === 'object')
+    ? globalThis
+    : ((typeof window !== 'undefined' && window && typeof window === 'object')
+      ? window
+      : ((typeof self !== 'undefined' && self && typeof self === 'object')
+        ? self
+        : (this && typeof this === 'object' ? this : {})));
   if (root.__omWebFallbackSdkInstalled) return;
   if (
     root.__omPlaygamaBridgeInstalled

@@ -14,6 +14,7 @@
  * - Banner layout in logical pixels via `sud.getContainerInfo()` (normalizing physical pixels
  *   when a host reports raw screen pixels matching `__OM_OPENPAAS_SCREEN_PX__`).
  */
+import { resolveSdkGlobalScope } from '../../../core/env.ts';
 import type {
   AdAdapter,
   AdAdapterContext,
@@ -320,7 +321,7 @@ export function createOpenPaaSAdAdapter(options: OpenPaaSAdAdapterOptions = {}):
       ? options.errorCooldownMs
       : DEFAULT_OPENPAAS_ERROR_COOLDOWN_MS,
   );
-  const globalScope = options.globalScope ?? (globalThis as unknown as Record<string, unknown>);
+  const globalScope = options.globalScope ?? resolveSdkGlobalScope();
   const units = { ...(options.units ?? {}) };
 
   const lastLoadAt = new Map<string, number>();

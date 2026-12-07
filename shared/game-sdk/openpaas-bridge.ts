@@ -106,23 +106,58 @@ export function buildOpenPaaSBridgeScript(input: OpenPaaSBridgeBundleInput = {})
     errorCooldownMs,
   });
   const audioGuard = buildStandaloneAudioGuardSnippet();
-  const readExistingSnippet = buildReadOrInitSdkGlobalSnippet('root', 'existing');
-  const installGlobalsSnippet = buildInstallSdkGlobalsSnippet('root', 'existing');
-  const stdModules = buildStandardSdkModulesSnippet('openpaas');
+  const readExistingSnippet = buildReadOrInitSdkGlobalSnippet('root', 'existing', { mirrorGameGlobal: true });
+  const installGlobalsSnippet = buildInstallSdkGlobalsSnippet('root', 'existing', { mirrorGameGlobal: true });
+  const mirrorInstalledSnippet = buildInstallSdkGlobalsSnippet('root', 'installedSdk', { mirrorGameGlobal: true });
+  const primaryNameJson = safeJson(GAME_SDK_CONFIG.globalName);
+  const stdModules = buildStandardSdkModulesSnippet('openpaas', { targetVar: 'existing' });
   const presenterSnippet = buildOpenPaaSRuntime3PresenterSnippet();
 
   return `/* @opengame/sdk — SUD OpenPaaS Runtime 3 Bridge (${GAME_SDK_CONFIG.globalName}, auto-generated on export) */
 (function () {
-  var root = typeof globalThis !== 'undefined'
+  var root = (typeof globalThis !== 'undefined' && globalThis && typeof globalThis === 'object')
     ? globalThis
-    : (typeof GameGlobal !== 'undefined' ? GameGlobal : (typeof window !== 'undefined' ? window : this));
-  if (typeof root.sud === 'undefined') {
-    if (typeof sud !== 'undefined') root.sud = sud;
-    else if (typeof GameGlobal !== 'undefined' && GameGlobal.sud) root.sud = GameGlobal.sud;
-    else if (typeof window !== 'undefined' && window.sud) root.sud = window.sud;
+    : ((typeof GameGlobal !== 'undefined' && GameGlobal && typeof GameGlobal === 'object')
+      ? GameGlobal
+      : ((typeof window !== 'undefined' && window && typeof window === 'object')
+        ? window
+        : ((typeof self !== 'undefined' && self && typeof self === 'object')
+          ? self
+          : ((typeof global !== 'undefined' && global && typeof global === 'object')
+            ? global
+            : (this && typeof this === 'object' ? this : {})))));
+  var distinctGameGlobal = (typeof GameGlobal !== 'undefined' && GameGlobal && typeof GameGlobal === 'object' && GameGlobal !== root)
+    ? GameGlobal
+    : null;
+  function exportCjs(value) {
+    if ((typeof module === 'object' || typeof module === 'function') && module !== null && 'exports' in module) {
+      try { module.exports = value; } catch (_) {}
+    }
   }
-  if (root.__omOpenPaaSAdsBridgeInstalled) return;
-  root.__omOpenPaaSAdsBridgeInstalled = true;
+  var fallbackSud = null;
+  if (typeof root.sud === 'undefined') {
+    var discoveredSud = null;
+    if (typeof sud !== 'undefined' && sud && typeof sud === 'object') discoveredSud = sud;
+    else if (distinctGameGlobal && distinctGameGlobal.sud && typeof distinctGameGlobal.sud === 'object') discoveredSud = distinctGameGlobal.sud;
+    else if (typeof window !== 'undefined' && window && typeof window === 'object' && window.sud && typeof window.sud === 'object') discoveredSud = window.sud;
+    if (discoveredSud) {
+      try { root.sud = discoveredSud; } catch (_) { fallbackSud = discoveredSud; }
+      if (!(root.sud && typeof root.sud === 'object')) fallbackSud = discoveredSud;
+    }
+  }
+  if (root.__omOpenPaaSAdsBridgeInstalled || (distinctGameGlobal && distinctGameGlobal.__omOpenPaaSAdsBridgeInstalled)) {
+    var installedSdk = (root[${primaryNameJson}] && typeof root[${primaryNameJson}] === 'object')
+      ? root[${primaryNameJson}]
+      : (distinctGameGlobal && distinctGameGlobal[${primaryNameJson}] && typeof distinctGameGlobal[${primaryNameJson}] === 'object'
+        ? distinctGameGlobal[${primaryNameJson}]
+        : null);
+    if (installedSdk) {
+      ${mirrorInstalledSnippet}
+      try { root.__omOpenPaaSAdsBridgeInstalled = true; } catch (_) {}
+    }
+    exportCjs(installedSdk || {});
+    return;
+  }
 ${audioGuard}
 
   var CONFIG = ${payload};
@@ -259,8 +294,10 @@ ${audioGuard}
   }
 
   function getHostApi() {
-    var candidate = root.sud;
-    return candidate && typeof candidate === 'object' ? candidate : null;
+    if (root && 'sud' in root) {
+      return root.sud && typeof root.sud === 'object' ? root.sud : null;
+    }
+    return fallbackSud;
   }
 
   function getAudioCtrl() {
@@ -912,6 +949,11 @@ ${stdModules}
     });
   }
 ${presenterSnippet}
+  try { root.__omOpenPaaSAdsBridgeInstalled = true; } catch (_) {}
+  if (distinctGameGlobal) {
+    try { distinctGameGlobal.__omOpenPaaSAdsBridgeInstalled = true; } catch (_) {}
+  }
+  exportCjs(existing);
 })();
 `;
 }

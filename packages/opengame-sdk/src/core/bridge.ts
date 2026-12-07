@@ -6,7 +6,7 @@
  */
 import { createSdkAbortController } from './abort.ts';
 import { GAME_SDK_ALL_GLOBAL_NAMES, GAME_SDK_CONFIG } from './config.ts';
-import { detectSdkEnvironment } from './env.ts';
+import { detectSdkEnvironment, resolveSdkGlobalScope } from './env.ts';
 import type {
   GameBridgeCore,
   GameBridgeLifecycle,
@@ -35,6 +35,8 @@ interface HostAudioCtrl {
   releaseMute?(source?: string): void;
   isMuted?(): boolean;
 }
+
+declare const GameGlobal: unknown;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object';
@@ -116,7 +118,7 @@ function createAudioService(scope: Record<string, unknown>): SdkAudioService & {
 }
 
 export function createGameBridge(options: CreateGameBridgeOptions = {}): GameBridgeCore {
-  const scope = options.globalScope ?? (globalThis as unknown as Record<string, unknown>);
+  const scope = options.globalScope ?? resolveSdkGlobalScope();
   const now = options.now ?? (() => Date.now());
   const env: SdkEnvironment = detectSdkEnvironment({
     mode: options.mode,
@@ -376,27 +378,54 @@ export function createGameBridge(options: CreateGameBridgeOptions = {}): GameBri
  * Installs the bridge onto `globalScope[GAME_SDK_CONFIG.globalName]` (default `OpenDesignGameSDK`)
  * and mirrors every backwards-compatible alias (`OpenGameSDK`, `GameBridge`, `OpenGamePlaygama`)
  * to the same instance while preserving unrelated existing properties and live getters.
+ * When `globalScope` is omitted on mini-game hosts whose `GameGlobal` differs from `globalThis`,
+ * also mirrors the same instance onto `GameGlobal` without throwing on frozen globals.
  */
 export function installGameBridge<T extends GameBridgeCore>(
   bridge: T,
-  globalScope: Record<string, unknown> = globalThis as unknown as Record<string, unknown>,
+  globalScope?: Record<string, unknown>,
   globalName: string = GAME_SDK_CONFIG.globalName,
 ): T {
+  const targetScope = globalScope ?? resolveSdkGlobalScope();
+  const distinctGameGlobal = (
+    globalScope === undefined
+    && typeof GameGlobal !== 'undefined'
+    && isObject(GameGlobal)
+    && GameGlobal !== targetScope
+  )
+    ? GameGlobal
+    : null;
+  const scopes = distinctGameGlobal ? [targetScope, distinctGameGlobal] : [targetScope];
   const names = [globalName, ...GAME_SDK_ALL_GLOBAL_NAMES].filter(
     (name, idx, arr) => Boolean(name) && arr.indexOf(name) === idx,
   );
-  for (const name of names) {
-    const existing = isObject(globalScope[name]) ? globalScope[name] : null;
-    if (existing && existing !== (bridge as unknown)) {
-      for (const key of Object.keys(existing)) {
-        if (!(key in bridge)) {
-          (bridge as Record<string, unknown>)[key] = existing[key];
+  for (const scope of scopes) {
+    for (const name of names) {
+      const existing = isObject(scope[name]) ? scope[name] : null;
+      if (existing && existing !== (bridge as unknown)) {
+        for (const key of Object.keys(existing)) {
+          if (!(key in bridge)) {
+            (bridge as Record<string, unknown>)[key] = existing[key];
+          }
         }
       }
     }
   }
   for (const name of names) {
-    globalScope[name] = bridge;
+    try {
+      targetScope[name] = bridge;
+    } catch {
+      // Ignore frozen or read-only host global properties.
+    }
+  }
+  if (distinctGameGlobal) {
+    for (const name of names) {
+      try {
+        distinctGameGlobal[name] = bridge;
+      } catch {
+        // Ignore frozen or read-only host GameGlobal properties.
+      }
+    }
   }
   return bridge;
 }

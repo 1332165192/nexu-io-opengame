@@ -876,3 +876,110 @@ test('SDK002 warns when OpenDesignGameSDK.ads is called without platform audio/p
   });
   assert.equal(noCalls.diagnostics.filter((d) => d.code === 'SDK002').length, 0);
 });
+
+test('lintGameAds tracks GameGlobal prefixes and cross-runtime ternary global root getters', () => {
+  const gameGlobalBad = lintGameAds({
+    manifest: TILE_MANIFEST,
+    moduleSources: new Map([
+      ['minigame.js', `
+        GameGlobal.sud.createRewardedVideoAd({ adUnitId: 'adunit-sud-1' });
+        async function broken() {
+          await GameGlobal.OpenDesignGameSDK.ads.showRewarded('unknown_slot');
+        }
+      `],
+    ]),
+  });
+  assert.equal(gameGlobalBad.passed, false);
+  assert.equal(gameGlobalBad.diagnostics.filter((d) => d.code === 'AD001').length, 1);
+  assert.equal(gameGlobalBad.diagnostics.filter((d) => d.code === 'AD002').length, 1);
+  assert.equal(gameGlobalBad.diagnostics.filter((d) => d.code === 'AD003').length, 1);
+  assert.ok(gameGlobalBad.diagnostics.some((d) => d.fix.includes('globalThis.OpenDesignGameSDK')));
+
+  const ternaryGood = lintGameAds({
+    manifest: TILE_MANIFEST,
+    target: 'portal',
+    moduleSources: new Map([
+      ['cross-host.js', `
+        const getSdk = () => (
+          typeof globalThis !== 'undefined'
+            ? globalThis
+            : typeof GameGlobal !== 'undefined'
+              ? GameGlobal
+              : typeof window !== 'undefined'
+                ? window
+                : undefined
+        )?.OpenDesignGameSDK;
+        getSdk()?.platform?.onAudioChange?.(() => {});
+        getSdk()?.platform?.onPauseChange?.(() => {});
+        getSdk()?.lifecycle?.ready?.();
+        getSdk()?.lifecycle?.gameplayStart?.();
+        export async function loadBest() {
+          const storage = getSdk()?.storage;
+          if (storage?.getJson) return storage.getJson('best', 0);
+          return Number(localStorage.getItem('best') || 0);
+        }
+        export async function tryRevive() {
+          const res = await getSdk()?.ads?.showRewarded?.('revive');
+          if (res?.rewarded === true) return true;
+          return false;
+        }
+        getSdk()?.lifecycle?.gameplayStop?.();
+      `],
+    ]),
+  });
+  assert.equal(ternaryGood.passed, true, JSON.stringify(ternaryGood.diagnostics));
+  assert.deepEqual(ternaryGood.diagnostics, []);
+
+  // Global-root variable alias ending in `global` / `{}` works for both violations and clean getSdk() helpers.
+  const aliasedRootBad = lintGameAds({
+    manifest: TILE_MANIFEST,
+    moduleSources: new Map([
+      ['root-bad.js', `
+        const root = typeof globalThis !== 'undefined'
+          ? globalThis
+          : typeof GameGlobal !== 'undefined'
+            ? GameGlobal
+            : typeof global !== 'undefined'
+              ? global
+              : {};
+        root.sud.createRewardedVideoAd({ adUnitId: 'adunit-sud-1' });
+        root.localStorage.getItem('best');
+        async function broken() {
+          await root.OpenDesignGameSDK.ads.showRewarded('unknown_slot');
+        }
+      `],
+    ]),
+  });
+  assert.equal(aliasedRootBad.passed, false);
+  assert.equal(aliasedRootBad.diagnostics.filter((d) => d.code === 'AD001').length, 1);
+  assert.equal(aliasedRootBad.diagnostics.filter((d) => d.code === 'AD002').length, 1);
+  assert.equal(aliasedRootBad.diagnostics.filter((d) => d.code === 'AD003').length, 1);
+  assert.equal(aliasedRootBad.diagnostics.filter((d) => d.code === 'SDK001').length, 1);
+
+  const aliasedRootGood = lintGameAds({
+    manifest: TILE_MANIFEST,
+    target: 'portal',
+    moduleSources: new Map([
+      ['root-good.js', `
+        const root = typeof globalThis !== 'undefined' ? globalThis : typeof GameGlobal !== 'undefined' ? GameGlobal : {};
+        const getSdk = () => root?.OpenDesignGameSDK;
+        getSdk()?.platform?.onAudioChange?.(() => {});
+        getSdk()?.platform?.onPauseChange?.(() => {});
+        getSdk()?.lifecycle?.ready?.();
+        getSdk()?.lifecycle?.gameplayStart?.();
+        export async function loadBest() {
+          const storage = getSdk()?.storage;
+          if (storage?.getJson) return storage.getJson('best', 0);
+          return Number(root.localStorage?.getItem('best') || 0);
+        }
+        export async function tryRevive() {
+          const res = await getSdk()?.ads?.showRewarded?.('revive');
+          return res?.rewarded === true;
+        }
+        getSdk()?.lifecycle?.gameplayStop?.();
+      `],
+    ]),
+  });
+  assert.equal(aliasedRootGood.passed, true, JSON.stringify(aliasedRootGood.diagnostics));
+  assert.deepEqual(aliasedRootGood.diagnostics, []);
+});

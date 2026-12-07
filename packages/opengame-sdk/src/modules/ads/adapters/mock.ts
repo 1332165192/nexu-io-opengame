@@ -4,6 +4,7 @@
  * programmatic fault injection via `window.__OM_ADS_TEST__`, and an optional interactive
  * presenter hook for browser previews. Zero DOM hard dependencies.
  */
+import { resolveSdkGlobalScope } from '../../../core/env.ts';
 import type {
   AdAbortSignal,
   AdAdapter,
@@ -130,7 +131,7 @@ export interface MockAdAdapterHandle {
 }
 
 export function createMockAdAdapter(options: MockAdAdapterOptions = {}): MockAdAdapterHandle {
-  const host = options.host ?? (globalThis as Record<string, unknown>);
+  const host = options.host ?? resolveSdkGlobalScope();
   const now = options.now ?? Date.now;
   const locationObj = host.location && typeof host.location === 'object'
     ? (host.location as { search?: unknown })

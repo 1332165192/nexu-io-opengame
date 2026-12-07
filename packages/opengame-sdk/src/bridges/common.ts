@@ -5,14 +5,37 @@
  */
 import { GAME_SDK_ALL_GLOBAL_NAMES, GAME_SDK_CONFIG } from '../core/config.ts';
 
+export interface SdkGlobalSnippetOptions {
+  /** Also read from and mirror onto `GameGlobal` when it exists as a distinct object (mini-game runtimes). */
+  mirrorGameGlobal?: boolean;
+}
+
 /** Emits ES5 code that locates an existing SDK global object across configured primary + alias names. */
-export function buildReadOrInitSdkGlobalSnippet(rootVar = 'root', outVar = 'existing'): string {
+export function buildReadOrInitSdkGlobalSnippet(
+  rootVar = 'root',
+  outVar = 'existing',
+  options: SdkGlobalSnippetOptions = {},
+): string {
   const namesJson = safeJson(GAME_SDK_ALL_GLOBAL_NAMES);
-  return `var ${outVar} = (function (scope) {
-    var names = ${namesJson};
-    var merged = {};
-    var found = null;
-    for (var i = 0; i < names.length; i++) {
+  const loopBlock = options.mirrorGameGlobal === true
+    ? `    var scopes = [scope];
+    if (typeof GameGlobal !== 'undefined' && GameGlobal && typeof GameGlobal === 'object' && GameGlobal !== scope) {
+      scopes.push(GameGlobal);
+    }
+    for (var s = 0; s < scopes.length; s++) {
+      var cur = scopes[s];
+      for (var i = 0; i < names.length; i++) {
+        var candidate = cur[names[i]];
+        if (candidate && typeof candidate === 'object') {
+          if (!found) found = candidate;
+          var keys = Object.keys(candidate);
+          for (var k = 0; k < keys.length; k++) {
+            if (!(keys[k] in merged)) merged[keys[k]] = candidate[keys[k]];
+          }
+        }
+      }
+    }`
+    : `    for (var i = 0; i < names.length; i++) {
       var candidate = scope[names[i]];
       if (candidate && typeof candidate === 'object') {
         if (!found) found = candidate;
@@ -21,25 +44,44 @@ export function buildReadOrInitSdkGlobalSnippet(rootVar = 'root', outVar = 'exis
           if (!(keys[k] in merged)) merged[keys[k]] = candidate[keys[k]];
         }
       }
-    }
-    if (!found) return merged;
+    }`;
+  return `var ${outVar} = (function (scope) {
+    var names = ${namesJson};
+    var merged = {};
+    var found = null;
+${loopBlock}
+    if (!found || (typeof Object.isExtensible === 'function' && !Object.isExtensible(found))) return merged;
     var mergedKeys = Object.keys(merged);
     for (var m = 0; m < mergedKeys.length; m++) {
       var mk = mergedKeys[m];
-      if (!(mk in found)) found[mk] = merged[mk];
+      if (!(mk in found)) {
+        try { found[mk] = merged[mk]; } catch (_) { return merged; }
+      }
     }
     return found;
   })(${rootVar});`;
 }
 
 /** Emits ES5 code that binds a bridge object to `GAME_SDK_CONFIG.globalName` and all aliases. */
-export function buildInstallSdkGlobalsSnippet(rootVar = 'root', bridgeVar = 'bridge'): string {
+export function buildInstallSdkGlobalsSnippet(
+  rootVar = 'root',
+  bridgeVar = 'bridge',
+  options: SdkGlobalSnippetOptions = {},
+): string {
   const namesJson = safeJson([GAME_SDK_CONFIG.globalName, ...GAME_SDK_CONFIG.legacyGlobalAliases]);
+  const mirrorBlock = options.mirrorGameGlobal === true
+    ? `
+    if (typeof GameGlobal !== 'undefined' && GameGlobal && typeof GameGlobal === 'object' && GameGlobal !== scope) {
+      for (var g = 0; g < names.length; g++) {
+        try { GameGlobal[names[g]] = sdkObj; } catch (_) {}
+      }
+    }`
+    : '';
   return `(function (scope, sdkObj) {
     var names = ${namesJson};
     for (var i = 0; i < names.length; i++) {
-      scope[names[i]] = sdkObj;
-    }
+      try { scope[names[i]] = sdkObj; } catch (_) {}
+    }${mirrorBlock}
   })(${rootVar}, ${bridgeVar});`;
 }
 
@@ -555,20 +597,22 @@ export function buildStandaloneAudioGuardSnippet(): string {
       }
     }
 
-    targetHost.__OM_AUDIO_GUARD_CTRL__ = {
-      acquireMute: function (source) {
-        var key = String(source || 'default');
-        extMutes[key] = (extMutes[key] || 0) + 1;
-        applyAll();
-      },
-      releaseMute: function (source) {
-        var key = String(source || 'default');
-        if (extMutes[key] > 1) extMutes[key] -= 1;
-        else delete extMutes[key];
-        applyAll();
-      },
-      isMuted: isMutedNow
-    };
+    try {
+      targetHost.__OM_AUDIO_GUARD_CTRL__ = {
+        acquireMute: function (source) {
+          var key = String(source || 'default');
+          extMutes[key] = (extMutes[key] || 0) + 1;
+          applyAll();
+        },
+        releaseMute: function (source) {
+          var key = String(source || 'default');
+          if (extMutes[key] > 1) extMutes[key] -= 1;
+          else delete extMutes[key];
+          applyAll();
+        },
+        isMuted: isMutedNow
+      };
+    } catch (_) {}
   })(root);
 `;
 }
@@ -578,52 +622,30 @@ export interface StandardSdkModulesOptions {
   namespace?: string;
   /** When true, keep pre-installed module objects on the SDK global instead of overwriting them. */
   preserveExisting?: boolean;
+  /** Optional outer-scope JS identifier of the SDK object to attach modules onto directly (survives frozen globals). */
+  targetVar?: string;
 }
 
-/**
- * Generates an ES5-compatible IIFE helper that attaches `@opengame/sdk` standard modules
- * (`env`, `sdkVersion`, `capabilities`, `has`, `onEvent`, `lifecycle`, `storage`, `device`,
- * `share`, `ui`, `engagement`) onto `root.OpenDesignGameSDK` without overwriting an existing `ads` module.
- */
-export function buildStandardSdkModulesSnippet(
-  hostPlatform: 'openpaas' | 'playgama' | 'wechat' | 'douyin' | 'web',
-  options: StandardSdkModulesOptions = {},
-): string {
-  const hostJson = safeJson(hostPlatform);
-  const rawNamespace = typeof options.namespace === 'string' ? options.namespace.trim() : '';
-  const storagePrefixJson = safeJson(rawNamespace || 'og:');
-  const preserveExisting = options.preserveExisting === true;
+type StandardSdkHostPlatform = 'openpaas' | 'playgama' | 'wechat' | 'douyin' | 'web';
+
+function resolveMiniHostGlobalKey(hostPlatform: StandardSdkHostPlatform): 'sud' | 'wx' | 'tt' | null {
+  switch (hostPlatform) {
+    case 'openpaas':
+      return 'sud';
+    case 'wechat':
+      return 'wx';
+    case 'douyin':
+      return 'tt';
+    default:
+      return null;
+  }
+}
+
+function buildMiniHostLifecycleHookSnippet(): string {
   return `
-  (function installStandardSdk(targetHost) {
-    var HOST = ${hostJson};
-    var hasDom = !!(targetHost.document && typeof targetHost.document.createElement === 'function');
-    var sdkEventListeners = new Set();
-    var suspendListeners = new Set();
-    var resumeListeners = new Set();
-    var sdkPauseHandler = null;
-    var firstFrameSent = false;
-    var readySent = false;
-    var gameplayActive = false;
-    var storagePrefix = ${storagePrefixJson};
-    var preserveExisting = ${preserveExisting ? 'true' : 'false'};
-    var memStore = Object.create(null);
-
-    function emitSdk(mod, type, payload) {
-      var ev = { module: mod, type: type, timestamp: Date.now(), payload: payload || {} };
-      sdkEventListeners.forEach(function (fn) { try { fn(ev); } catch (_) {} });
-    }
-
     function audioCtrl() {
       var c = targetHost.__OM_AUDIO_GUARD_CTRL__;
       return c && typeof c.acquireMute === 'function' && typeof c.releaseMute === 'function' ? c : null;
-    }
-
-    function miniHost() {
-      if (HOST === 'openpaas' && targetHost.sud && typeof targetHost.sud === 'object') return targetHost.sud;
-      // Douyin global (tt) is checked before WeChat global (wx) because some Douyin hosts alias wx.
-      if (targetHost.tt && typeof targetHost.tt === 'object') return targetHost.tt;
-      if (targetHost.wx && typeof targetHost.wx === 'object') return targetHost.wx;
-      return null;
     }
 
     function triggerSuspend(reason) {
@@ -642,8 +664,7 @@ export function buildStandardSdkModulesSnippet(
       }
     }
 
-    var hostMini = miniHost();
-    if (HOST === 'openpaas' && hostMini) {
+    if (hostMini) {
       if (typeof hostMini.onHide === 'function') hostMini.onHide(function () { triggerSuspend('hostHide'); });
       if (typeof hostMini.onShow === 'function') hostMini.onShow(function () { triggerResume('hostShow'); });
       if (typeof hostMini.onAudioInterruptionBegin === 'function') {
@@ -660,7 +681,349 @@ export function buildStandardSdkModulesSnippet(
           triggerResume('audioInterruptEnd');
         });
       }
-    }
+    }`;
+}
+
+function buildMiniViewportSnippet(isOpenPaaS: boolean): string {
+  const containerSizeDecl = isOpenPaaS ? '\n          var hasContainerSize = false;' : '';
+  const containerGuard = isOpenPaaS ? '!hasContainerSize && ' : '';
+  const containerInfoBranch = isOpenPaaS
+    ? `
+            if (typeof hostMini.getContainerInfo === 'function') {
+              var ci = hostMini.getContainerInfo();
+              var cw = ci && (typeof ci.containerWidth === 'number' ? ci.containerWidth : ci.width);
+              var ch = ci && (typeof ci.containerHeight === 'number' ? ci.containerHeight : ci.height);
+              if (cw > 0 && ch > 0) {
+                w = cw;
+                h = ch;
+                hasContainerSize = true;
+              }
+              if (ci && ci.pixelRatio > 0) {
+                pr = ci.pixelRatio;
+                hasPixelRatio = true;
+              }
+            }`
+    : '';
+  const screenPxDecl = isOpenPaaS
+    ? `
+            var screenPx = targetHost.__OM_OPENPAAS_SCREEN_PX__;
+            var screenPxW = screenPx && screenPx.width > 0 ? Number(screenPx.width) : 0;`
+    : '';
+  const viewportPhysicalExpr = isOpenPaaS
+    ? `
+            var matchesScreenPx = !!(
+              screenPxW > 0 &&
+              displayScale >= 1.5 &&
+              Math.abs(w - screenPxW) <= Math.max(4, screenPxW * 0.02) &&
+              (w / displayScale) >= 260
+            );
+            var isViewportPhysical = !!(
+              matchesScreenPx ||
+              (isMenuPhysical && displayScale >= 1.5 && w >= 640 && (w / displayScale) >= 260)
+            );`
+    : `
+            var isViewportPhysical = !!(
+              isMenuPhysical && displayScale >= 1.5 && w >= 640 && (w / displayScale) >= 260
+            );`;
+
+  return `
+        if (hostMini) {${containerSizeDecl}
+          var hasPixelRatio = false;
+          var winW = 0;
+          var winH = 0;
+          var sysW = 0;
+          var sysH = 0;
+          var rawSafe = null;
+          var rawSafeW = 0;
+          var rawSafeH = 0;
+          try {${containerInfoBranch}
+            if (typeof hostMini.getWindowInfo === 'function') {
+              var wi = hostMini.getWindowInfo();
+              if (wi) {
+                winW = wi.windowWidth > 0 ? wi.windowWidth : (wi.screenWidth > 0 ? wi.screenWidth : 0);
+                winH = wi.windowHeight > 0 ? wi.windowHeight : (wi.screenHeight > 0 ? wi.screenHeight : 0);
+                if (${containerGuard}winW > 0 && winH > 0) {
+                  w = winW;
+                  h = winH;
+                }
+                if (wi.pixelRatio > 0 && (!hasPixelRatio || pr <= 1)) {
+                  pr = wi.pixelRatio;
+                  hasPixelRatio = true;
+                }
+                if (wi.safeArea && typeof wi.safeArea === 'object') {
+                  rawSafe = wi.safeArea;
+                  rawSafeW = winW > 0 ? winW : w;
+                  rawSafeH = winH > 0 ? winH : h;
+                }
+              }
+            }
+            if (typeof hostMini.getSystemInfoSync === 'function') {
+              var si = hostMini.getSystemInfoSync();
+              if (si) {
+                sysW = si.windowWidth > 0 ? si.windowWidth : (si.screenWidth > 0 ? si.screenWidth : 0);
+                sysH = si.windowHeight > 0 ? si.windowHeight : (si.screenHeight > 0 ? si.screenHeight : 0);
+                if (${containerGuard}winW <= 0 && sysW > 0 && sysH > 0) {
+                  w = sysW;
+                  h = sysH;
+                }
+                if (si.pixelRatio > 0 && (!hasPixelRatio || pr <= 1)) {
+                  pr = si.pixelRatio;
+                  hasPixelRatio = true;
+                }
+                if (!rawSafe && si.safeArea && typeof si.safeArea === 'object') {
+                  rawSafe = si.safeArea;
+                  rawSafeW = sysW > 0 ? sysW : w;
+                  rawSafeH = sysH > 0 ? sysH : h;
+                }
+              }
+            }
+            if (typeof hostMini.getMenuButtonBoundingClientRect === 'function') {
+              var mb = hostMini.getMenuButtonBoundingClientRect();
+              if (mb && mb.width > 0 && mb.height > 0) {
+                menuButton = {
+                  top: Number(mb.top) || 0,
+                  left: Number(mb.left) || 0,
+                  width: Number(mb.width),
+                  height: Number(mb.height),
+                  right: typeof mb.right === 'number' ? mb.right : (Number(mb.left) || 0) + Number(mb.width),
+                  bottom: typeof mb.bottom === 'number' ? mb.bottom : (Number(mb.top) || 0) + Number(mb.height)
+                };
+              }
+            }${screenPxDecl}
+            var displayScale = pr > 1.25 ? pr : 1;
+            if (displayScale <= 1.25 && menuButton && menuButton.height >= 52) {
+              displayScale = Math.min(4, Math.max(2, Math.round(menuButton.height / 32)));
+            }
+            var isMenuPhysical = !!(
+              menuButton &&
+              displayScale >= 1.5 &&
+              menuButton.height >= 48 &&
+              (menuButton.height / displayScale) >= 20 &&
+              (menuButton.height / displayScale) <= 52
+            );${viewportPhysicalExpr}
+            if (isViewportPhysical) {
+              w = Math.max(1, Math.round(w / displayScale));
+              h = Math.max(1, Math.round(h / displayScale));
+              if (pr <= 1.25) pr = displayScale;
+            }
+            if (rawSafe) {
+              var saTop = Math.max(0, Number(rawSafe.top) || 0);
+              var saLeft = Math.max(0, Number(rawSafe.left) || 0);
+              var saRight = Math.max(0, rawSafeW - (typeof rawSafe.right === 'number' ? rawSafe.right : rawSafeW));
+              var saBottom = Math.max(0, rawSafeH - (typeof rawSafe.bottom === 'number' ? rawSafe.bottom : rawSafeH));
+              var safeIsPhysical = !!(
+                displayScale >= 1.5 &&
+                rawSafeW > 0 &&
+                Math.abs((rawSafeW / w) - displayScale) <= 0.15
+              );
+              if (safeIsPhysical) {
+                saTop = Math.round(saTop / displayScale);
+                saLeft = Math.round(saLeft / displayScale);
+                saRight = Math.round(saRight / displayScale);
+                saBottom = Math.round(saBottom / displayScale);
+              }
+              safeArea = { top: saTop, right: saRight, bottom: saBottom, left: saLeft };
+            }
+            if (menuButton) {
+              if (isMenuPhysical || (displayScale >= 1.5 && menuButton.right > w * 1.25)) {
+                menuButton = {
+                  top: Math.round(menuButton.top / displayScale),
+                  left: Math.round(menuButton.left / displayScale),
+                  width: Math.round(menuButton.width / displayScale),
+                  height: Math.round(menuButton.height / displayScale),
+                  right: Math.round(menuButton.right / displayScale),
+                  bottom: Math.round(menuButton.bottom / displayScale)
+                };
+              }
+              if (safeArea.top < menuButton.bottom) safeArea.top = menuButton.bottom;
+            }
+          } catch (_) {}
+        }`;
+}
+
+function buildWechatSubmitScoreSnippet(): string {
+  return `
+        if (hostMini && typeof hostMini.setUserCloudStorage === 'function') {
+          return new Promise(function (resolve) {
+            var settled = false;
+            var finish = function (res) { if (!settled) { settled = true; resolve(res); } };
+            try {
+              hostMini.setUserCloudStorage({
+                KVDataList: [{ key: 'score', value: String(score) }],
+                success: function () {
+                  emitSdk('engagement', 'score_submitted', { score: score, provider: HOST });
+                  finish({ ok: true, provider: HOST, data: { score: score } });
+                },
+                fail: function (err) {
+                  finish({ ok: false, provider: HOST, code: 'SCORE_SUBMIT_FAILED', message: err && err.errMsg });
+                }
+              });
+            } catch (err) {
+              finish({ ok: false, provider: HOST, code: 'SCORE_SUBMIT_FAILED', message: err && err.message ? err.message : String(err) });
+            }
+          });
+        }`;
+}
+
+/**
+ * Generates an ES5-compatible IIFE helper that attaches `@opengame/sdk` standard modules
+ * (`env`, `sdkVersion`, `capabilities`, `has`, `onEvent`, `lifecycle`, `storage`, `device`,
+ * `share`, `ui`, `engagement`) onto `root.OpenDesignGameSDK` without overwriting an existing `ads` module.
+ * Branches are emitted strictly for `hostPlatform` so exported bundles contain no dead cross-channel code.
+ */
+export function buildStandardSdkModulesSnippet(
+  hostPlatform: StandardSdkHostPlatform,
+  options: StandardSdkModulesOptions = {},
+): string {
+  const hostJson = safeJson(hostPlatform);
+  const rawNamespace = typeof options.namespace === 'string' ? options.namespace.trim() : '';
+  const storagePrefixJson = safeJson(rawNamespace || 'og:');
+  const preserveExisting = options.preserveExisting === true;
+  const miniHostKey = resolveMiniHostGlobalKey(hostPlatform);
+  const isMiniHost = miniHostKey !== null;
+  const isOpenPaaS = hostPlatform === 'openpaas';
+  const isWechat = hostPlatform === 'wechat';
+
+  const miniHostDecl = isMiniHost
+    ? `\n    var hostMini = (targetHost.${miniHostKey} && typeof targetHost.${miniHostKey} === 'object')`
+      + ` ? targetHost.${miniHostKey}`
+      + ` : ((typeof GameGlobal !== 'undefined' && GameGlobal && typeof GameGlobal === 'object' && GameGlobal.${miniHostKey} && typeof GameGlobal.${miniHostKey} === 'object') ? GameGlobal.${miniHostKey} : null);`
+    : '';
+  const miniHostLifecycleSnippet = isMiniHost ? buildMiniHostLifecycleHookSnippet() : '';
+  const targetVar = typeof options.targetVar === 'string' && /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(options.targetVar)
+    ? options.targetVar
+    : null;
+  const bridgeBindingSnippet = targetVar
+    ? `var bridge = ${targetVar};`
+    : buildReadOrInitSdkGlobalSnippet('targetHost', 'bridge', { mirrorGameGlobal: isMiniHost });
+  const storageProviderExpr = isMiniHost
+    ? `(hostMini && typeof hostMini.getStorageSync === 'function' && typeof hostMini.setStorageSync === 'function')
+      ? HOST : (webStorage ? 'web' : 'memory')`
+    : `webStorage ? 'web' : 'memory'`;
+  const miniStorageGet = isMiniHost
+    ? `
+        if (storageProvider === HOST && hostMini) {
+          try {
+            var v = hostMini.getStorageSync(storagePrefix + k);
+            if (typeof v === 'string' && v.length > 0) return Promise.resolve(v);
+            if (v === '' && Object.prototype.hasOwnProperty.call(memStore, k)) return Promise.resolve('');
+            return Promise.resolve(null);
+          } catch (_) { return Promise.resolve(Object.prototype.hasOwnProperty.call(memStore, k) ? memStore[k] : null); }
+        }`
+    : '';
+  const miniStorageSet = isMiniHost
+    ? `
+        if (storageProvider === HOST && hostMini) {
+          try { hostMini.setStorageSync(storagePrefix + k, value); emitSdk('storage', 'set', { key: k, provider: storageProvider }); return Promise.resolve({ ok: true, provider: storageProvider }); }
+          catch (e) { return Promise.resolve({ ok: false, provider: storageProvider, code: 'STORAGE_WRITE_FAILED', message: String(e) }); }
+        }`
+    : '';
+  const miniStorageRemove = isMiniHost
+    ? `
+        if (storageProvider === HOST && hostMini && typeof hostMini.removeStorageSync === 'function') {
+          try { hostMini.removeStorageSync(storagePrefix + k); return Promise.resolve({ ok: true, provider: storageProvider }); }
+          catch (e) { return Promise.resolve({ ok: false, provider: storageProvider, code: 'STORAGE_WRITE_FAILED', message: String(e) }); }
+        }`
+    : '';
+  const webStorageClearBody = `          try {
+            var rm = [];
+            for (var j = 0; j < webStorage.length; j++) {
+              var wk = webStorage.key(j);
+              if (wk && wk.indexOf(storagePrefix) === 0) rm.push(wk);
+            }
+            for (var r = 0; r < rm.length; r++) webStorage.removeItem(rm[r]);
+          } catch (_) {}`;
+  const storageClearBlock = isMiniHost
+    ? `        if (storageProvider === HOST && hostMini && typeof hostMini.getStorageInfoSync === 'function' && typeof hostMini.removeStorageSync === 'function') {
+          try {
+            var info = hostMini.getStorageInfoSync();
+            var ks = info && Array.isArray(info.keys) ? info.keys : [];
+            for (var i = 0; i < ks.length; i++) {
+              if (typeof ks[i] === 'string' && ks[i].indexOf(storagePrefix) === 0) hostMini.removeStorageSync(ks[i]);
+            }
+          } catch (_) {}
+        } else if (webStorage) {
+${webStorageClearBody}
+        }`
+    : `        if (webStorage) {
+${webStorageClearBody}
+        }`;
+  const miniVibrate = isMiniHost
+    ? `
+        if (hostMini) {
+          try {
+            if (s === 'heavy' && typeof hostMini.vibrateLong === 'function') { hostMini.vibrateLong(); emitSdk('device', 'vibrate', { style: s, provider: HOST }); return { ok: true, provider: HOST }; }
+            if (typeof hostMini.vibrateShort === 'function') { hostMini.vibrateShort({ type: s }); emitSdk('device', 'vibrate', { style: s, provider: HOST }); return { ok: true, provider: HOST }; }
+          } catch (e) { return { ok: false, provider: HOST, code: 'VIBRATE_FAILED', message: String(e) }; }
+        }`
+    : '';
+  const miniViewport = isMiniHost ? buildMiniViewportSnippet(isOpenPaaS) : '';
+  const miniCanShare = isMiniHost
+    ? `\n        if (hostMini && typeof hostMini.shareAppMessage === 'function') return true;`
+    : '';
+  const miniShare = isMiniHost
+    ? `
+        if (hostMini && typeof hostMini.shareAppMessage === 'function') {
+          try {
+            hostMini.shareAppMessage({ title: o.title || '', imageUrl: o.imageUrl, query: o.query });
+            emitSdk('share', 'shared', { provider: HOST });
+            return Promise.resolve({ ok: true, provider: HOST });
+          } catch (e) {
+            return Promise.resolve({ ok: false, provider: HOST, code: 'SHARE_FAILED', message: String(e) });
+          }
+        }`
+    : '';
+  const miniToast = isMiniHost
+    ? `
+        if (hostMini && typeof hostMini.showToast === 'function') {
+          try {
+            hostMini.showToast({ title: title, icon: opts.icon || 'none', duration: duration });
+            emitSdk('ui', 'toast', { title: title, provider: HOST });
+            return Promise.resolve({ ok: true, provider: HOST });
+          } catch (e) { return Promise.resolve({ ok: false, provider: HOST, code: 'TOAST_FAILED', message: String(e) }); }
+        }`
+    : '';
+  const miniModal = isMiniHost
+    ? `
+        if (hostMini && typeof hostMini.showModal === 'function') {
+          return new Promise(function (resolve) {
+            var done = false;
+            function fin(r) { if (!done) { done = true; resolve(r); } }
+            try {
+              hostMini.showModal({
+                title: o.title || '',
+                content: o.content || '',
+                confirmText: o.confirmText || 'OK',
+                cancelText: o.cancelText || 'Cancel',
+                showCancel: o.showCancel !== false,
+                success: function (res) { fin({ ok: true, provider: HOST, data: { confirmed: !!(res && res.confirm) } }); },
+                fail: function (err) { fin({ ok: false, provider: HOST, code: 'MODAL_FAILED', message: err && err.errMsg }); }
+              });
+            } catch (e) { fin({ ok: false, provider: HOST, code: 'MODAL_FAILED', message: String(e) }); }
+          });
+        }`
+    : '';
+  const wechatSubmitScore = isWechat ? buildWechatSubmitScoreSnippet() : '';
+
+  return `
+  (function installStandardSdk(targetHost) {
+    var HOST = ${hostJson};
+    var hasDom = !!(targetHost.document && typeof targetHost.document.createElement === 'function');
+    var sdkEventListeners = new Set();
+    var suspendListeners = new Set();
+    var resumeListeners = new Set();
+    var sdkPauseHandler = null;
+    var firstFrameSent = false;
+    var readySent = false;
+    var gameplayActive = false;
+    var storagePrefix = ${storagePrefixJson};
+    var preserveExisting = ${preserveExisting ? 'true' : 'false'};
+    var memStore = Object.create(null);
+
+    function emitSdk(mod, type, payload) {
+      var ev = { module: mod, type: type, timestamp: Date.now(), payload: payload || {} };
+      sdkEventListeners.forEach(function (fn) { try { fn(ev); } catch (_) {} });
+    }${miniHostDecl}${miniHostLifecycleSnippet}
 
     var lifecycleApi = {
       firstFrameReady: function () {
@@ -709,22 +1072,13 @@ export function buildStandardSdkModulesSnippet(
       }
     } catch (_) { webStorage = null; }
 
-    var storageProvider = (hostMini && typeof hostMini.getStorageSync === 'function' && typeof hostMini.setStorageSync === 'function')
-      ? HOST : (webStorage ? 'web' : 'memory');
+    var storageProvider = ${storageProviderExpr};
 
     var storageApi = {
       get provider() { return storageProvider; },
       get: function (key) {
         var k = typeof key === 'string' ? key.trim() : '';
-        if (!k) return Promise.resolve(null);
-        if (storageProvider === HOST && hostMini) {
-          try {
-            var v = hostMini.getStorageSync(storagePrefix + k);
-            if (typeof v === 'string' && v.length > 0) return Promise.resolve(v);
-            if (v === '' && Object.prototype.hasOwnProperty.call(memStore, k)) return Promise.resolve('');
-            return Promise.resolve(null);
-          } catch (_) { return Promise.resolve(Object.prototype.hasOwnProperty.call(memStore, k) ? memStore[k] : null); }
-        }
+        if (!k) return Promise.resolve(null);${miniStorageGet}
         if (webStorage) {
           try { return Promise.resolve(webStorage.getItem(storagePrefix + k)); } catch (_) {}
         }
@@ -733,11 +1087,7 @@ export function buildStandardSdkModulesSnippet(
       set: function (key, value) {
         var k = typeof key === 'string' ? key.trim() : '';
         if (!k || typeof value !== 'string') return Promise.resolve({ ok: false, provider: storageProvider, code: 'INVALID_ARGUMENT' });
-        memStore[k] = value;
-        if (storageProvider === HOST && hostMini) {
-          try { hostMini.setStorageSync(storagePrefix + k, value); emitSdk('storage', 'set', { key: k, provider: storageProvider }); return Promise.resolve({ ok: true, provider: storageProvider }); }
-          catch (e) { return Promise.resolve({ ok: false, provider: storageProvider, code: 'STORAGE_WRITE_FAILED', message: String(e) }); }
-        }
+        memStore[k] = value;${miniStorageSet}
         if (webStorage) {
           try { webStorage.setItem(storagePrefix + k, value); emitSdk('storage', 'set', { key: k, provider: storageProvider }); return Promise.resolve({ ok: true, provider: storageProvider }); }
           catch (e) { return Promise.resolve({ ok: false, provider: storageProvider, code: 'QUOTA_EXCEEDED', message: String(e) }); }
@@ -748,34 +1098,13 @@ export function buildStandardSdkModulesSnippet(
       remove: function (key) {
         var k = typeof key === 'string' ? key.trim() : '';
         if (!k) return Promise.resolve({ ok: false, provider: storageProvider, code: 'INVALID_ARGUMENT' });
-        delete memStore[k];
-        if (storageProvider === HOST && hostMini && typeof hostMini.removeStorageSync === 'function') {
-          try { hostMini.removeStorageSync(storagePrefix + k); return Promise.resolve({ ok: true, provider: storageProvider }); }
-          catch (e) { return Promise.resolve({ ok: false, provider: storageProvider, code: 'STORAGE_WRITE_FAILED', message: String(e) }); }
-        }
+        delete memStore[k];${miniStorageRemove}
         if (webStorage) { try { webStorage.removeItem(storagePrefix + k); } catch (_) {} }
         return Promise.resolve({ ok: true, provider: storageProvider });
       },
       clear: function () {
         memStore = Object.create(null);
-        if (storageProvider === HOST && hostMini && typeof hostMini.getStorageInfoSync === 'function' && typeof hostMini.removeStorageSync === 'function') {
-          try {
-            var info = hostMini.getStorageInfoSync();
-            var ks = info && Array.isArray(info.keys) ? info.keys : [];
-            for (var i = 0; i < ks.length; i++) {
-              if (typeof ks[i] === 'string' && ks[i].indexOf(storagePrefix) === 0) hostMini.removeStorageSync(ks[i]);
-            }
-          } catch (_) {}
-        } else if (webStorage) {
-          try {
-            var rm = [];
-            for (var j = 0; j < webStorage.length; j++) {
-              var wk = webStorage.key(j);
-              if (wk && wk.indexOf(storagePrefix) === 0) rm.push(wk);
-            }
-            for (var r = 0; r < rm.length; r++) webStorage.removeItem(rm[r]);
-          } catch (_) {}
-        }
+${storageClearBlock}
         return Promise.resolve({ ok: true, provider: storageProvider });
       },
       getJson: function (key, fallback) {
@@ -796,13 +1125,7 @@ export function buildStandardSdkModulesSnippet(
     var deviceApi = {
       get provider() { return HOST; },
       vibrate: function (style) {
-        var s = style || 'light';
-        if (hostMini) {
-          try {
-            if (s === 'heavy' && typeof hostMini.vibrateLong === 'function') { hostMini.vibrateLong(); emitSdk('device', 'vibrate', { style: s, provider: HOST }); return { ok: true, provider: HOST }; }
-            if (typeof hostMini.vibrateShort === 'function') { hostMini.vibrateShort({ type: s }); emitSdk('device', 'vibrate', { style: s, provider: HOST }); return { ok: true, provider: HOST }; }
-          } catch (e) { return { ok: false, provider: HOST, code: 'VIBRATE_FAILED', message: String(e) }; }
-        }
+        var s = style || 'light';${miniVibrate}
         if (targetHost.navigator && typeof targetHost.navigator.vibrate === 'function') {
           try {
             var ms = s === 'heavy' ? 80 : (s === 'medium' ? 35 : 15);
@@ -818,146 +1141,7 @@ export function buildStandardSdkModulesSnippet(
         var h = (targetHost.innerHeight > 0 ? targetHost.innerHeight : 844);
         var pr = (targetHost.devicePixelRatio > 0 ? targetHost.devicePixelRatio : 1);
         var safeArea = { top: 0, right: 0, bottom: 0, left: 0 };
-        var menuButton = null;
-        if (hostMini) {
-          var hasContainerSize = false;
-          var hasPixelRatio = false;
-          var winW = 0;
-          var winH = 0;
-          var sysW = 0;
-          var sysH = 0;
-          var rawSafe = null;
-          var rawSafeW = 0;
-          var rawSafeH = 0;
-          try {
-            if (typeof hostMini.getContainerInfo === 'function') {
-              var ci = hostMini.getContainerInfo();
-              var cw = ci && (typeof ci.containerWidth === 'number' ? ci.containerWidth : ci.width);
-              var ch = ci && (typeof ci.containerHeight === 'number' ? ci.containerHeight : ci.height);
-              if (cw > 0 && ch > 0) {
-                w = cw;
-                h = ch;
-                hasContainerSize = true;
-              }
-              if (ci && ci.pixelRatio > 0) {
-                pr = ci.pixelRatio;
-                hasPixelRatio = true;
-              }
-            }
-            if (typeof hostMini.getWindowInfo === 'function') {
-              var wi = hostMini.getWindowInfo();
-              if (wi) {
-                winW = wi.windowWidth > 0 ? wi.windowWidth : (wi.screenWidth > 0 ? wi.screenWidth : 0);
-                winH = wi.windowHeight > 0 ? wi.windowHeight : (wi.screenHeight > 0 ? wi.screenHeight : 0);
-                if (!hasContainerSize && winW > 0 && winH > 0) {
-                  w = winW;
-                  h = winH;
-                }
-                if (wi.pixelRatio > 0 && (!hasPixelRatio || pr <= 1)) {
-                  pr = wi.pixelRatio;
-                  hasPixelRatio = true;
-                }
-                if (wi.safeArea && typeof wi.safeArea === 'object') {
-                  rawSafe = wi.safeArea;
-                  rawSafeW = winW > 0 ? winW : w;
-                  rawSafeH = winH > 0 ? winH : h;
-                }
-              }
-            }
-            if (typeof hostMini.getSystemInfoSync === 'function') {
-              var si = hostMini.getSystemInfoSync();
-              if (si) {
-                sysW = si.windowWidth > 0 ? si.windowWidth : (si.screenWidth > 0 ? si.screenWidth : 0);
-                sysH = si.windowHeight > 0 ? si.windowHeight : (si.screenHeight > 0 ? si.screenHeight : 0);
-                if (!hasContainerSize && winW <= 0 && sysW > 0 && sysH > 0) {
-                  w = sysW;
-                  h = sysH;
-                }
-                if (si.pixelRatio > 0 && (!hasPixelRatio || pr <= 1)) {
-                  pr = si.pixelRatio;
-                  hasPixelRatio = true;
-                }
-                if (!rawSafe && si.safeArea && typeof si.safeArea === 'object') {
-                  rawSafe = si.safeArea;
-                  rawSafeW = sysW > 0 ? sysW : w;
-                  rawSafeH = sysH > 0 ? sysH : h;
-                }
-              }
-            }
-            if (typeof hostMini.getMenuButtonBoundingClientRect === 'function') {
-              var mb = hostMini.getMenuButtonBoundingClientRect();
-              if (mb && mb.width > 0 && mb.height > 0) {
-                menuButton = {
-                  top: Number(mb.top) || 0,
-                  left: Number(mb.left) || 0,
-                  width: Number(mb.width),
-                  height: Number(mb.height),
-                  right: typeof mb.right === 'number' ? mb.right : (Number(mb.left) || 0) + Number(mb.width),
-                  bottom: typeof mb.bottom === 'number' ? mb.bottom : (Number(mb.top) || 0) + Number(mb.height)
-                };
-              }
-            }
-            var screenPx = targetHost.__OM_OPENPAAS_SCREEN_PX__;
-            var screenPxW = screenPx && screenPx.width > 0 ? Number(screenPx.width) : 0;
-            var displayScale = pr > 1.25 ? pr : 1;
-            if (displayScale <= 1.25 && menuButton && menuButton.height >= 52) {
-              displayScale = Math.min(4, Math.max(2, Math.round(menuButton.height / 32)));
-            }
-            var isMenuPhysical = !!(
-              menuButton &&
-              displayScale >= 1.5 &&
-              menuButton.height >= 48 &&
-              (menuButton.height / displayScale) >= 20 &&
-              (menuButton.height / displayScale) <= 52
-            );
-            var matchesScreenPx = !!(
-              screenPxW > 0 &&
-              displayScale >= 1.5 &&
-              Math.abs(w - screenPxW) <= Math.max(4, screenPxW * 0.02) &&
-              (w / displayScale) >= 260
-            );
-            var isViewportPhysical = !!(
-              matchesScreenPx ||
-              (isMenuPhysical && displayScale >= 1.5 && w >= 640 && (w / displayScale) >= 260)
-            );
-            if (isViewportPhysical) {
-              w = Math.max(1, Math.round(w / displayScale));
-              h = Math.max(1, Math.round(h / displayScale));
-              if (pr <= 1.25) pr = displayScale;
-            }
-            if (rawSafe) {
-              var saTop = Math.max(0, Number(rawSafe.top) || 0);
-              var saLeft = Math.max(0, Number(rawSafe.left) || 0);
-              var saRight = Math.max(0, rawSafeW - (typeof rawSafe.right === 'number' ? rawSafe.right : rawSafeW));
-              var saBottom = Math.max(0, rawSafeH - (typeof rawSafe.bottom === 'number' ? rawSafe.bottom : rawSafeH));
-              var safeIsPhysical = !!(
-                displayScale >= 1.5 &&
-                rawSafeW > 0 &&
-                Math.abs((rawSafeW / w) - displayScale) <= 0.15
-              );
-              if (safeIsPhysical) {
-                saTop = Math.round(saTop / displayScale);
-                saLeft = Math.round(saLeft / displayScale);
-                saRight = Math.round(saRight / displayScale);
-                saBottom = Math.round(saBottom / displayScale);
-              }
-              safeArea = { top: saTop, right: saRight, bottom: saBottom, left: saLeft };
-            }
-            if (menuButton) {
-              if (isMenuPhysical || (displayScale >= 1.5 && menuButton.right > w * 1.25)) {
-                menuButton = {
-                  top: Math.round(menuButton.top / displayScale),
-                  left: Math.round(menuButton.left / displayScale),
-                  width: Math.round(menuButton.width / displayScale),
-                  height: Math.round(menuButton.height / displayScale),
-                  right: Math.round(menuButton.right / displayScale),
-                  bottom: Math.round(menuButton.bottom / displayScale)
-                };
-              }
-              if (safeArea.top < menuButton.bottom) safeArea.top = menuButton.bottom;
-            }
-          } catch (_) {}
-        }
+        var menuButton = null;${miniViewport}
         return { width: w, height: h, pixelRatio: pr, safeArea: safeArea, menuButton: menuButton };
       }
     };
@@ -965,8 +1149,7 @@ export function buildStandardSdkModulesSnippet(
     // ---- share ----
     var shareApi = {
       get provider() { return HOST; },
-      canShare: function () {
-        if (hostMini && typeof hostMini.shareAppMessage === 'function') return true;
+      canShare: function () {${miniCanShare}
         var nav = targetHost.navigator;
         if (nav && typeof nav === 'object') {
           if (typeof nav.share === 'function') return true;
@@ -975,16 +1158,7 @@ export function buildStandardSdkModulesSnippet(
         return false;
       },
       share: function (opts) {
-        var o = opts || {};
-        if (hostMini && typeof hostMini.shareAppMessage === 'function') {
-          try {
-            hostMini.shareAppMessage({ title: o.title || '', imageUrl: o.imageUrl, query: o.query });
-            emitSdk('share', 'shared', { provider: HOST });
-            return Promise.resolve({ ok: true, provider: HOST });
-          } catch (e) {
-            return Promise.resolve({ ok: false, provider: HOST, code: 'SHARE_FAILED', message: String(e) });
-          }
-        }
+        var o = opts || {};${miniShare}
         if (targetHost.navigator && typeof targetHost.navigator.share === 'function') {
           return Promise.resolve().then(function () {
             return targetHost.navigator.share({ title: o.title, text: o.text, url: o.url });
@@ -1018,14 +1192,7 @@ export function buildStandardSdkModulesSnippet(
       showToast: function (opts) {
         var title = (opts && typeof opts.title === 'string') ? opts.title.trim() : '';
         if (!title) return Promise.resolve({ ok: false, provider: HOST, code: 'INVALID_ARGUMENT' });
-        var duration = Math.max(400, Math.min(8000, Number(opts.durationMs) || 1800));
-        if (hostMini && typeof hostMini.showToast === 'function') {
-          try {
-            hostMini.showToast({ title: title, icon: opts.icon || 'none', duration: duration });
-            emitSdk('ui', 'toast', { title: title, provider: HOST });
-            return Promise.resolve({ ok: true, provider: HOST });
-          } catch (e) { return Promise.resolve({ ok: false, provider: HOST, code: 'TOAST_FAILED', message: String(e) }); }
-        }
+        var duration = Math.max(400, Math.min(8000, Number(opts.durationMs) || 1800));${miniToast}
         if (hasDom && targetHost.document.body) {
           try {
             if (activeToastTimer) clearTimeout(activeToastTimer);
@@ -1050,24 +1217,7 @@ export function buildStandardSdkModulesSnippet(
         return Promise.resolve({ ok: true, provider: HOST });
       },
       showModal: function (opts) {
-        var o = opts || {};
-        if (hostMini && typeof hostMini.showModal === 'function') {
-          return new Promise(function (resolve) {
-            var done = false;
-            function fin(r) { if (!done) { done = true; resolve(r); } }
-            try {
-              hostMini.showModal({
-                title: o.title || '',
-                content: o.content || '',
-                confirmText: o.confirmText || 'OK',
-                cancelText: o.cancelText || 'Cancel',
-                showCancel: o.showCancel !== false,
-                success: function (res) { fin({ ok: true, provider: HOST, data: { confirmed: !!(res && res.confirm) } }); },
-                fail: function (err) { fin({ ok: false, provider: HOST, code: 'MODAL_FAILED', message: err && err.errMsg }); }
-              });
-            } catch (e) { fin({ ok: false, provider: HOST, code: 'MODAL_FAILED', message: String(e) }); }
-          });
-        }
+        var o = opts || {};${miniModal}
         if (hasDom && targetHost.document.body) {
           return new Promise(function (resolve) {
             var doc = targetHost.document;
@@ -1125,27 +1275,7 @@ export function buildStandardSdkModulesSnippet(
         if (typeof rawScore !== 'number' || !Number.isFinite(rawScore) || rawScore < 0) {
           return Promise.resolve({ ok: false, provider: HOST, code: 'INVALID_SCORE' });
         }
-        var score = Math.floor(rawScore);
-        if (HOST === 'wechat' && hostMini && typeof hostMini.setUserCloudStorage === 'function') {
-          return new Promise(function (resolve) {
-            var settled = false;
-            var finish = function (res) { if (!settled) { settled = true; resolve(res); } };
-            try {
-              hostMini.setUserCloudStorage({
-                KVDataList: [{ key: 'score', value: String(score) }],
-                success: function () {
-                  emitSdk('engagement', 'score_submitted', { score: score, provider: HOST });
-                  finish({ ok: true, provider: HOST, data: { score: score } });
-                },
-                fail: function (err) {
-                  finish({ ok: false, provider: HOST, code: 'SCORE_SUBMIT_FAILED', message: err && err.errMsg });
-                }
-              });
-            } catch (err) {
-              finish({ ok: false, provider: HOST, code: 'SCORE_SUBMIT_FAILED', message: err && err.message ? err.message : String(err) });
-            }
-          });
-        }
+        var score = Math.floor(rawScore);${wechatSubmitScore}
         emitSdk('engagement', 'score_submitted', { score: score, provider: HOST });
         return Promise.resolve({ ok: true, provider: HOST, data: { score: score } });
       },
@@ -1154,7 +1284,7 @@ export function buildStandardSdkModulesSnippet(
       }
     };
 
-    ${buildReadOrInitSdkGlobalSnippet('targetHost', 'bridge')}
+    ${bridgeBindingSnippet}
     var KNOWN_MODULES = ['ads', 'storage', 'device', 'share', 'ui', 'engagement'];
     function hasInstalledModule(name) {
       return typeof name === 'string'
@@ -1163,7 +1293,8 @@ export function buildStandardSdkModulesSnippet(
     }
     if (!preserveExisting || !bridge.sdkVersion) bridge.sdkVersion = '0.1.0';
     if (!preserveExisting || !bridge.env) bridge.env = Object.freeze({ mode: 'production', host: HOST, hasDom: hasDom });
-    if (!preserveExisting || !Object.getOwnPropertyDescriptor(bridge, 'capabilities')) {
+    var capDesc = Object.getOwnPropertyDescriptor(bridge, 'capabilities');
+    if ((!preserveExisting || !capDesc) && (!capDesc || capDesc.configurable)) {
       Object.defineProperty(bridge, 'capabilities', {
         configurable: true,
         enumerable: true,
@@ -1203,7 +1334,7 @@ export function buildStandardSdkModulesSnippet(
     if (!preserveExisting || !(bridge.share && typeof bridge.share === 'object')) bridge.share = shareApi;
     if (!preserveExisting || !(bridge.ui && typeof bridge.ui === 'object')) bridge.ui = uiApi;
     if (!preserveExisting || !(bridge.engagement && typeof bridge.engagement === 'object')) bridge.engagement = engagementApi;
-    ${buildInstallSdkGlobalsSnippet('targetHost', 'bridge')}
+    ${buildInstallSdkGlobalsSnippet('targetHost', 'bridge', { mirrorGameGlobal: isMiniHost })}
   })(root);
 `;
 }

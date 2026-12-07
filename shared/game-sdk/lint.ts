@@ -1,6 +1,6 @@
 /**
  * Deterministic AST static guardrails (`AD001-AD004`, `SDK001-SDK002`) for OpenGame SDK & Ads
- * (`window.OpenDesignGameSDK`). Uses vendored Acorn (`../vendor/acorn.mjs`) so packaged builds
+ * (`globalThis.OpenDesignGameSDK`). Uses vendored Acorn (`../vendor/acorn.mjs`) so packaged builds
  * without `node_modules` can audit game code and emit structured `fix` instructions for Agent self-healing.
  */
 import type { AdKind, GameAdsManifest } from '../../packages/opengame-sdk/src/modules/ads/types.ts';
@@ -179,6 +179,38 @@ function readPropertyName(node: AstNode): string | null {
   return null;
 }
 
+const GLOBAL_OBJECT_NAMES = new Set(['window', 'globalThis', 'GameGlobal', 'self', 'global']);
+
+function isNullishNode(node: AstNode | undefined): boolean {
+  if (!node) return false;
+  if (node.type === 'Identifier' && node.name === 'undefined') return true;
+  if (node.type === 'Literal' && (node.value === null || node.value === undefined)) return true;
+  return node.type === 'UnaryExpression' && node.operator === 'void';
+}
+
+function isEmptyFallbackNode(node: AstNode | undefined): boolean {
+  if (isNullishNode(node)) return true;
+  if (!node || node.type !== 'ObjectExpression') return false;
+  const props = node.properties as AstNode[] | undefined;
+  return !Array.isArray(props) || props.length === 0;
+}
+
+function isGlobalRootExpression(rawNode: AstNode | undefined): boolean {
+  const node = unwrapChain(rawNode);
+  if (!node) return false;
+  if (node.type === 'Identifier' && typeof node.name === 'string') {
+    return GLOBAL_OBJECT_NAMES.has(node.name);
+  }
+  if (node.type === 'ConditionalExpression') {
+    const cons = unwrapChain(node.consequent as AstNode | undefined);
+    const alt = unwrapChain(node.alternate as AstNode | undefined);
+    const consGlobal = isGlobalRootExpression(cons);
+    const altGlobal = isGlobalRootExpression(alt);
+    return (consGlobal && (altGlobal || isEmptyFallbackNode(alt))) || (altGlobal && isEmptyFallbackNode(cons));
+  }
+  return false;
+}
+
 function extractCalleeChain(
   rawCallee: AstNode | undefined,
   getters?: ReadonlyMap<string, readonly string[]>,
@@ -187,6 +219,9 @@ function extractCalleeChain(
   if (!callee) return null;
   if (callee.type === 'Identifier' && typeof callee.name === 'string') {
     return [callee.name];
+  }
+  if (callee.type === 'ConditionalExpression' && isGlobalRootExpression(callee)) {
+    return ['globalThis'];
   }
   if (callee.type === 'CallExpression' && getters && getters.size > 0) {
     const args = callee.arguments as AstNode[] | undefined;
@@ -207,7 +242,7 @@ function extractCalleeChain(
 }
 
 function stripGlobalPrefix(chain: readonly string[]): readonly string[] {
-  if (chain.length > 1 && (chain[0] === 'window' || chain[0] === 'globalThis' || chain[0] === 'self')) {
+  if (chain.length > 1 && GLOBAL_OBJECT_NAMES.has(chain[0])) {
     return chain.slice(1);
   }
   return chain;
@@ -226,7 +261,10 @@ function extractAliasSourceChain(
   return chain ? stripGlobalPrefix(chain) : null;
 }
 
-function extractZeroArgSdkGetterChain(fnNode: AstNode | undefined): readonly string[] | null {
+function extractZeroArgSdkGetterChain(
+  fnNode: AstNode | undefined,
+  aliases?: ReadonlyMap<string, readonly string[]>,
+): readonly string[] | null {
   if (!fnNode) return null;
   if (
     fnNode.type !== 'ArrowFunctionExpression'
@@ -248,24 +286,29 @@ function extractZeroArgSdkGetterChain(fnNode: AstNode | undefined): readonly str
   } else {
     returned = body;
   }
-  const chain = extractAliasSourceChain(returned);
-  if (!chain || chain.length === 0 || !SDK_GLOBAL_NAMES.has(chain[0])) return null;
+  const rawChain = extractAliasSourceChain(returned);
+  if (!rawChain || rawChain.length === 0) return null;
+  const chain = aliases && aliases.size > 0 ? resolveAliasedChain(rawChain, aliases) : rawChain;
+  if (chain.length === 0 || !SDK_GLOBAL_NAMES.has(chain[0])) return null;
   return chain;
 }
 
-function collectSdkGetters(ast: AstNode): Map<string, readonly string[]> {
+function collectSdkGetters(
+  ast: AstNode,
+  aliases?: ReadonlyMap<string, readonly string[]>,
+): Map<string, readonly string[]> {
   const getters = new Map<string, readonly string[]>();
   walkAst(ast, [], (node) => {
     if (node.type === 'FunctionDeclaration') {
       const id = node.id as AstNode | undefined;
       if (id?.type === 'Identifier' && typeof id.name === 'string') {
-        const chain = extractZeroArgSdkGetterChain(node);
+        const chain = extractZeroArgSdkGetterChain(node, aliases);
         if (chain) getters.set(id.name, chain);
       }
     } else if (node.type === 'VariableDeclarator') {
       const id = node.id as AstNode | undefined;
       if (id?.type === 'Identifier' && typeof id.name === 'string') {
-        const chain = extractZeroArgSdkGetterChain(node.init as AstNode | undefined);
+        const chain = extractZeroArgSdkGetterChain(node.init as AstNode | undefined, aliases);
         if (chain) getters.set(id.name, chain);
       }
     }
@@ -347,7 +390,7 @@ function collectTrackedAliases(
   const resolved = new Map<string, readonly string[]>();
   for (const [name, target] of rawAliases.entries()) {
     const canonical = resolveAliasedChain(target, rawAliases);
-    if (isTrackedAliasRoot(canonical)) {
+    if (isTrackedAliasRoot(canonical) || (canonical.length === 1 && GLOBAL_OBJECT_NAMES.has(canonical[0]))) {
       resolved.set(name, canonical);
     }
   }
@@ -973,7 +1016,7 @@ export function lintGameAds(input: GameAdsLintInput): GameAdsLintResult {
           path: 'index.html',
           line: lineAtOffset(input.indexHtml, tag.start),
           message: `Direct platform ad SDK script (${host}) is forbidden in game source.`,
-          fix: `Remove the external ad SDK <script> tag from index.html and call window.${SDK_GLOBAL_NAME}.ads.*; OpenGame injects the target channel adapter during publish.`,
+          fix: `Remove the external ad SDK <script> tag from index.html and call globalThis.${SDK_GLOBAL_NAME}.ads.*; OpenGame injects the target channel adapter during publish.`,
         });
       }
     }
@@ -994,8 +1037,9 @@ export function lintGameAds(input: GameAdsLintInput): GameAdsLintResult {
   const scanSource = (filePath: string, source: string, lineOffset = 0): void => {
     const ast = parseProgram(source);
     if (!ast) return;
-    const getters = collectSdkGetters(ast);
-    const aliases = collectTrackedAliases(ast, getters);
+    const baseAliases = collectTrackedAliases(ast);
+    const getters = collectSdkGetters(ast, baseAliases);
+    const aliases = getters.size > 0 ? collectTrackedAliases(ast, getters) : baseAliases;
 
     walkAst(ast, [], (node, ancestors) => {
       if (node.type === 'MemberExpression') {
@@ -1030,7 +1074,7 @@ export function lintGameAds(input: GameAdsLintInput): GameAdsLintResult {
           path: filePath,
           line,
           message: `Direct Monetag TMA call "${chain[0]}()" is forbidden in game source.`,
-          fix: `Replace direct show_<zoneId>() calls with await window.${SDK_GLOBAL_NAME}.ads.showRewarded("<placement>", { onPause, onResume }) and configure zoneId in publish/ads-config.json.`,
+          fix: `Replace direct show_<zoneId>() calls with await globalThis.${SDK_GLOBAL_NAME}.ads.showRewarded("<placement>", { onPause, onResume }) and configure zoneId in publish/ads-config.json.`,
         });
         return;
       }
@@ -1042,7 +1086,7 @@ export function lintGameAds(input: GameAdsLintInput): GameAdsLintResult {
             path: filePath,
             line,
             message: `Direct platform ad SDK call "${forbidden.label}()" is forbidden in game source.`,
-            fix: `Remove direct platform SDK calls and use window.${SDK_GLOBAL_NAME}.ads.showRewarded / showInterstitial / showBanner instead so the game stays 100% channel-agnostic.`,
+            fix: `Remove direct platform SDK calls and use globalThis.${SDK_GLOBAL_NAME}.ads.showRewarded / showInterstitial / showBanner instead so the game stays 100% channel-agnostic.`,
           });
           return;
         }
@@ -1088,7 +1132,7 @@ export function lintGameAds(input: GameAdsLintInput): GameAdsLintResult {
             path: filePath,
             line,
             message: `${SDK_GLOBAL_NAME}.ads.showRewarded() must inspect res.rewarded === true before granting any reward.`,
-            fix: `Await the result (\`const res = await window.${SDK_GLOBAL_NAME}.ads.showRewarded("<placement>", { onPause, onResume });\`) and grant rewards strictly inside \`if (res.rewarded === true)\`.`,
+            fix: `Await the result (\`const res = await globalThis.${SDK_GLOBAL_NAME}.ads.showRewarded("<placement>", { onPause, onResume });\`) and grant rewards strictly inside \`if (res.rewarded === true)\`.`,
           });
         }
 
@@ -1187,7 +1231,7 @@ export function lintGameAds(input: GameAdsLintInput): GameAdsLintResult {
         path: filePath,
         line: hit.line,
         message: `Direct localStorage.${hit.method}() usage without ${SDK_GLOBAL_NAME}.storage may fail in sandboxed or portal cloud-save hosts.`,
-        fix: `Prefer async window.${SDK_GLOBAL_NAME}?.storage?.getJson / setJson (keeping try/catch localStorage only as a fallback when SDK storage is absent).`,
+        fix: `Prefer async globalThis.${SDK_GLOBAL_NAME}?.storage?.getJson / setJson (keeping try/catch localStorage only as a fallback when SDK storage is absent).`,
       });
     }
   }
@@ -1201,7 +1245,7 @@ export function lintGameAds(input: GameAdsLintInput): GameAdsLintResult {
       path: firstAdCallSite?.path ?? 'index.html',
       line: firstAdCallSite?.line ?? 1,
       message: `Game calls ${SDK_GLOBAL_NAME}.ads without subscribing to platform.onAudioChange or platform.onPauseChange.`,
-      fix: `Subscribe to both window.${SDK_GLOBAL_NAME}?.platform?.onAudioChange?.(...) and onPauseChange?.(...) so host mute/pause events silence game loops and audio (including detached new Audio() instances).`,
+      fix: `Subscribe to both globalThis.${SDK_GLOBAL_NAME}?.platform?.onAudioChange?.(...) and onPauseChange?.(...) so host mute/pause events silence game loops and audio (including detached new Audio() instances).`,
     });
   }
 

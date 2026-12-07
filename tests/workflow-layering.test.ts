@@ -630,7 +630,7 @@ test('openmotion-game prioritizes multimodal discovery, 3-view->3D slot, and man
   assert.match(superAgentSource, /const gameSdkAndPlaygamaInstructions =[\s\S]*id="game\/sdk"[\s\S]*id="game\/playgama"/);
 
   const gameSdk = await getWorkflow('sdk', 'game');
-  assert.match(gameSdk.content, /window\.OpenDesignGameSDK/);
+  assert.match(gameSdk.content, /globalThis\.OpenDesignGameSDK/);
   for (const code of ['AD001', 'AD002', 'AD003', 'AD004']) {
     assert.match(gameSdk.content, new RegExp(`\\b${code}\\b`), `game-sdk.md must document ${code}`);
   }

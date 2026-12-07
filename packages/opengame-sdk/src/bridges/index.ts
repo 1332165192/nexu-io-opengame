@@ -12,5 +12,6 @@ export {
   safeJson,
   type ExecutableScriptTag,
   type ScriptTagInjection,
+  type SdkGlobalSnippetOptions,
   type StandardSdkModulesOptions,
 } from './common.ts';

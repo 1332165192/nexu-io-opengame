@@ -11,6 +11,7 @@
  * - Awaits `bridge.initialize()` (deduped) and sends `game_ready` once before ad requests.
  * - Zero Node.js or DOM hard dependencies.
  */
+import { resolveSdkGlobalScope } from '../../../core/env.ts';
 import type {
   AdAdapter,
   AdAdapterContext,
@@ -81,7 +82,7 @@ function isHostFullscreenBusy(ad: PlaygamaBridgeAdvertisement | undefined): bool
 
 export function createPlaygamaAdAdapter(options: PlaygamaAdAdapterOptions = {}): AdAdapter {
   const provider = 'playgama';
-  const scope = options.globalScope ?? (globalThis as unknown as Record<string, unknown>);
+  const scope = options.globalScope ?? resolveSdkGlobalScope();
   const initTimeoutMs = typeof options.initTimeoutMs === 'number'
     && Number.isFinite(options.initTimeoutMs)
     && options.initTimeoutMs > 0

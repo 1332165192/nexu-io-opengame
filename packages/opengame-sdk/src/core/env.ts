@@ -5,11 +5,39 @@
  */
 import type { SdkEnvironment, SdkHostPlatform, SdkRuntimeMode } from './types.ts';
 
+declare const GameGlobal: unknown;
+declare const window: unknown;
+declare const self: unknown;
+declare const global: unknown;
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object';
 }
 
-export function detectSdkHostPlatform(scope: Record<string, unknown> = globalThis as unknown as Record<string, unknown>): SdkHostPlatform {
+/**
+ * Resolves the active host global object without assuming browser `window`.
+ * Order: `globalThis` -> `GameGlobal` (mini-game runtimes) -> `window` -> `self` -> `global`.
+ */
+export function resolveSdkGlobalScope(): Record<string, unknown> {
+  if (typeof globalThis !== 'undefined' && isObject(globalThis)) {
+    return globalThis as unknown as Record<string, unknown>;
+  }
+  if (typeof GameGlobal !== 'undefined' && isObject(GameGlobal)) {
+    return GameGlobal;
+  }
+  if (typeof window !== 'undefined' && isObject(window)) {
+    return window;
+  }
+  if (typeof self !== 'undefined' && isObject(self)) {
+    return self;
+  }
+  if (typeof global !== 'undefined' && isObject(global)) {
+    return global;
+  }
+  return {};
+}
+
+export function detectSdkHostPlatform(scope: Record<string, unknown> = resolveSdkGlobalScope()): SdkHostPlatform {
   // 1. SUD OpenPaaS Runtime 3 (`sud.*`)
   const sud = scope.sud;
   if (
@@ -76,7 +104,7 @@ export function detectSdkEnvironment(options: {
   host?: SdkHostPlatform;
   globalScope?: Record<string, unknown>;
 } = {}): SdkEnvironment {
-  const scope = options.globalScope ?? (globalThis as unknown as Record<string, unknown>);
+  const scope = options.globalScope ?? resolveSdkGlobalScope();
   const hasDom = isObject(scope.document) && typeof (scope.document as Record<string, unknown>).createElement === 'function';
   const host = options.host ?? detectSdkHostPlatform(scope);
   const hasPreviewMock = scope.__omGameAdsMockInstalled === true
