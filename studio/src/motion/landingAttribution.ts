@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'od_landing_attribution_v1';
+const SESSION_STORAGE_NAME = 'openmotion:landing-attribution';
 const CODE_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 const DOMAIN_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
@@ -90,7 +90,7 @@ function readStoredAttribution(): LandingAttributionFields {
   if (cachedAttribution) return { ...cachedAttribution };
   if (typeof window === 'undefined') return {};
   try {
-    const raw = window.sessionStorage?.getItem(STORAGE_KEY);
+    const raw = window.sessionStorage?.getItem(SESSION_STORAGE_NAME);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
@@ -119,7 +119,7 @@ function writeStoredAttribution(fields: LandingAttributionFields): void {
   cachedAttribution = { ...fields };
   if (typeof window === 'undefined') return;
   try {
-    window.sessionStorage?.setItem(STORAGE_KEY, JSON.stringify(fields));
+    window.sessionStorage?.setItem(SESSION_STORAGE_NAME, JSON.stringify(fields));
   } catch {
     // Storage may be unavailable in private browsing or sandboxed iframes.
   }
@@ -179,7 +179,7 @@ export function resetLandingAttributionForTests(): void {
   cachedAttribution = null;
   if (typeof window === 'undefined') return;
   try {
-    window.sessionStorage?.removeItem(STORAGE_KEY);
+    window.sessionStorage?.removeItem(SESSION_STORAGE_NAME);
   } catch {
     // ignore
   }
