@@ -135,8 +135,8 @@
   gap: var(--motion-space-4);
 }
 
-.om-app-sidebar-primary-row .om-app-sidebar-new-task {
-  flex: 1 1 auto;
+:root[data-motion-ui][data-motion-studio] .om-app-sidebar-primary-row .om-app-sidebar-new-task {
+  flex: 1 1 0;
   min-width: 0;
   width: auto;
 }

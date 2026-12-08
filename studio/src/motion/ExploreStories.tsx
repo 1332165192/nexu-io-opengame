@@ -516,7 +516,7 @@ export const ExploreSeedanceBanner = memo(function ExploreSeedanceBanner({ onNav
             <span className="om-fable-marquee-emblem-ver">2.5</span>
           </div>
           <p className="om-fable-marquee-sub">
-            {t('Generate cinematic 4K multi-shot videos from a single prompt, or try curated Seedance 2.5 creations')}
+            {t('The most capable video model yet! Generate cinematic 4K multi-shot films from a single prompt')}
           </p>
           <Button
             type="button"
