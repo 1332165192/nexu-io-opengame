@@ -90,3 +90,45 @@ it('suppresses landing attribution capture when Do Not Track is enabled', () => 
   });
   expect(res).toEqual({});
 });
+
+it('preserves landing UTMs and referrer even when SPA navigation happens while tracking config fetch is still pending', async () => {
+  let resolveConfig!: (res: Response) => void;
+  const requests: Array<{ url: string; body?: string }> = [];
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    requests.push({ url, body: init?.body as string | undefined });
+    if (requests.length === 1) {
+      return new Promise<Response>((resolve) => { resolveConfig = resolve; });
+    }
+    return Promise.resolve(new Response(JSON.stringify({ enabled: true })));
+  }));
+
+  Object.defineProperty(document, 'referrer', {
+    value: 'https://news.ycombinator.com/item?id=12345',
+    configurable: true,
+  });
+  window.history.replaceState({}, '', '/?utm_source=hackernews&utm_medium=social&utm_campaign=launch');
+
+  const tracking = await import('./tracking');
+  const pendingTrack = tracking.trackMotion('page_view', {
+    page_name: 'explore',
+    view_id: crypto.randomUUID(),
+    embedded: false,
+    has_project: false,
+  });
+
+  // Navigate away and clear referrer BEFORE `/motion-api/tracking` config resolves.
+  window.history.replaceState({}, '', '/studio');
+  Object.defineProperty(document, 'referrer', { value: '', configurable: true });
+  resolveConfig(new Response(JSON.stringify({ enabled: true })));
+
+  expect(await pendingTrack).toBe('queued');
+  await tracking.flushMotionTracking();
+
+  const payload = JSON.parse(requests[1].body!);
+  expect(payload.events).toHaveLength(1);
+  expect(payload.events[0].properties.utm_source).toBe('hackernews');
+  expect(payload.events[0].properties.utm_medium).toBe('social');
+  expect(payload.events[0].properties.utm_campaign).toBe('launch');
+  expect(payload.events[0].properties.referring_domain).toBe('news.ycombinator.com');
+  expect(payload.events[0].properties.referrer_kind).toBe('other');
+});

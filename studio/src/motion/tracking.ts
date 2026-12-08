@@ -143,6 +143,16 @@ export function initializeTracking() {
 }
 
 export async function trackMotion<E extends StudioEvent>(event: E, fields: EventFields<typeof studioEvents[E]>) {
+  // Snapshot the landing URL and referrer synchronously before awaiting config hydration,
+  // so an SPA route change during a slow/retrying `/motion-api/tracking` fetch never drops landing UTMs.
+  const landingSnapshot =
+    typeof window !== 'undefined'
+      ? {
+          search: window.location.search,
+          referrer: typeof document !== 'undefined' ? document.referrer : '',
+          hostname: window.location.hostname,
+        }
+      : undefined;
   await initializeTracking();
   if (configuration === 'unavailable' && !isDoNotTrackEnabled()) return 'config_unavailable' as const;
   if (isDoNotTrackEnabled()) return 'disabled' as const;
@@ -157,7 +167,7 @@ export async function trackMotion<E extends StudioEvent>(event: E, fields: Event
     ? { signed_in: signedIn, ...fields }
     : { ...fields };
   if (eventSpec) {
-    const landing = captureLandingAttribution();
+    const landing = captureLandingAttribution(landingSnapshot);
     for (const [key, value] of Object.entries(landing)) {
       if (value !== undefined && !(key in baseFields) && key in eventSpec.fields) {
         baseFields[key] = value;
