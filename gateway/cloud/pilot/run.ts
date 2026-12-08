@@ -753,7 +753,7 @@ export async function runPilotTurn(
       }
     }
 
-    // The turn context lists the active game first, then the conversation's other projects, newest first.
+    // The turn context lists the active game first, then the conversation's most recently added other projects.
     const turnContext = async (current: PilotSession): Promise<string> => {
       const activeId = current.game?.gameId;
       const activeRecord = activeId

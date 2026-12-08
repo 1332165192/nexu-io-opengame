@@ -65,7 +65,7 @@ function contextProject({ record, game }: PilotContextProject): TurnContextProje
 
 /**
  * The `<opendesign_turn_context>` block of one turn: the active project, then the other projects of the
- * conversation, most recently added first.
+ * conversation, which the block lists by ID.
  */
 export function formatTurnContext(
   entryMode: EntryMode,
