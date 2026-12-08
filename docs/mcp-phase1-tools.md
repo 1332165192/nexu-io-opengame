@@ -19,6 +19,35 @@ Both stdio and Streamable HTTP at `/mcp` support the `2026-07-28` stateless prot
 
 Local public connections default to the `opendesign` Kernel v2 profile. Clients can use `opendesign_discover` and `tools/list` to inspect their workspace. `OPENDESIGN_MCP_KERNEL=legacy` selects the local `phase1` compatibility tools described below. The OpenMotion cloud `/mcp` endpoint uses `phase1-cloud` with 22 registered domain names. Its four Design Studio tools return `FEATURE_DEFERRED_P2` in Phase 1. Game tools and the four local capability/asset meta-tools are available through local profiles. Cloud asset imports support upload tickets, public HTTPS URLs and pinned workspace library assets. See [the per-profile registration lists](../shared/mcp-profiles.json).
 
+### Local gateway HTTP authorization
+
+Direct loopback connections to the default local gateway can use ordinary workspace tools without a token. Non-loopback listeners, cloud and hybrid modes, public origins and requests with proxy headers require a Bearer token. Set `APP_MCP_REQUIRE_AUTH=1` whenever a reverse proxy fronts the gateway, including a proxy on the same host. Forwarding headers cannot establish local access. Create client tokens in the direct local Studio or use a management credential for a gateway that requires authentication.
+
+- **Read** lists standalone read-only tools. Explicit calls also retain the mixed actions that were already allowed by the gateway, such as Kernel v2 publish status and the legacy game tune query. Other mixed legacy tools retain their existing Write requirement. An omitted or unrecognized token scope is treated as Read.
+- **Write** adds ordinary workspace operations. It excludes release and automation tools from discovery, and privileged operations on mixed tools are rejected on invocation.
+- **Admin** also permits publishing changes, permanent Design or Motion project or comment deletion, Design source restoration, explicit Design or Game source removal or replacement, Brand Kit removal and automation batches or triggers. An existing Write token used for one of these actions needs to be replaced by an Admin token.
+
+These scopes apply to the local gateway over HTTP in both supported protocol flows. Local stdio keeps the same tool names and operations.
+
+#### Provision tokens for an authenticated gateway
+
+Generate 32 random bytes as lowercase hex with `openssl rand -hex 32`, saving them to an owner-readable file outside the application checkout. Set `APP_MCP_MANAGEMENT_TOKEN_FILE` to the file path before starting the standalone gateway. For Docker, mount the file read-only and set the variable to its container path. The gateway reads the credential at startup and accepts it only on MCP token management routes. An operator can use it to list, issue or revoke client tokens. Restart after replacing the management file.
+
+Issue a client token from the gateway host or through its configured HTTPS origin. The output contains the new client credential and should stay in a private file.
+
+```sh
+umask 077
+mcp_origin=http://127.0.0.1:4173
+mcp_response=$(mktemp)
+{ printf 'Authorization: Bearer '; cat "$APP_MCP_MANAGEMENT_TOKEN_FILE"; } |
+  curl --fail --silent --show-error --header @- \
+    --header "Origin: $mcp_origin" --header 'Content-Type: application/json' \
+    --data '{"label":"Remote Agent","scope":"read"}' \
+    --output "$mcp_response" "$mcp_origin/motion-api/mcp/tokens"
+```
+
+Use the same management credential with `GET /motion-api/mcp/tokens` to list token metadata, or `DELETE /motion-api/mcp/tokens/<id>` to revoke a client token. Send the gateway origin header on write requests as shown above.
+
 ### Hosted OpenGame
 
 Open **MCP · Connect Agent** in Studio to connect an external client to the hosted `/mcp` endpoint using Streamable HTTP. The public `/connect/integration` route provides connection metadata. Authorize the client in your workspace. OAuth uses `mcp:tools` for the connection, `projects:read` and `projects:write` for game access, and `assets:read` and `media:generate` for media. If you connected before game access was available, authorize again to grant the project scopes. Run `tools/list` to see the tools available to your client.
