@@ -187,9 +187,47 @@ test('choice card parsing strips fenced JSON, caps 3 groups, normalizes defaults
   assert.equal(direct.text, 'Before I build this, pick the direction you prefer:');
   assert.equal(direct.choiceCard, undefined);
 
-  // Streaming fence helper hides in-progress partial JSON cleanly.
-  const partialStream = 'Picking a few quick options:\n\n```opendesign-choice-card\n{"title":"Partial';
-  assert.equal(stripStreamingChoiceCardFence(partialStream), 'Picking a few quick options:');
+  // Streaming fence helper hides partial opening fence prefixes and in-progress JSON
+  // without breaking normal closed Markdown code blocks or inline code.
+  for (const streamingSample of [
+    'Picking a few quick options:\n\n`',
+    'Picking a few quick options:\n\n``',
+    'Picking a few quick options:\n\n```',
+    'Picking a few quick options:\n\n```open',
+    'Picking a few quick options:\n\n```opendesign-choice',
+    'Picking a few quick options:\n\n```choice-',
+    'Picking a few quick options:\n\n```opendesign-choice-card\n{"title":"Partial',
+  ]) {
+    assert.equal(stripStreamingChoiceCardFence(streamingSample), 'Picking a few quick options:');
+  }
+  const normalCodeBlock = 'Here is sample code:\n\n```js\nconst score = 1;\n```';
+  assert.equal(stripStreamingChoiceCardFence(normalCodeBlock), normalCodeBlock);
+  assert.equal(stripStreamingChoiceCardFence('Here is sample code:\n\n```js'), 'Here is sample code:\n\n```js');
+  assert.equal(stripStreamingChoiceCardFence('Run `npm run check` now'), 'Run `npm run check` now');
+  assert.equal(
+    stripStreamingChoiceCardFence(`${normalCodeBlock}\n\n\`\`\`opendesign-choice`),
+    normalCodeBlock,
+  );
+
+  // Truncated / unclosed choice-card fences are stripped cleanly during finalization.
+  const truncatedJson = extractSuperAgentChoiceCardFromText(
+    'Before I build:\n\n```opendesign-choice-card\n{"id":"c1","title":"Truncated","groups":[',
+    { allowChoiceCard: true, allowConceptArt: true },
+  );
+  assert.equal(truncatedJson.text, 'Before I build:');
+  assert.equal(truncatedJson.choiceCard, undefined);
+
+  const truncatedTag = extractSuperAgentChoiceCardFromText(
+    'Before I build:\n\n```opendesign-choice',
+    { allowChoiceCard: true, allowConceptArt: true },
+  );
+  assert.equal(truncatedTag.text, 'Before I build:');
+  assert.equal(truncatedTag.choiceCard, undefined);
+
+  assert.deepEqual(
+    extractSuperAgentChoiceCardFromText(normalCodeBlock, { allowChoiceCard: true, allowConceptArt: true }),
+    { text: normalCodeBlock },
+  );
 
   // Malformed JSON is stripped safely without throwing.
   const malformed = extractSuperAgentChoiceCardFromText(
@@ -414,6 +452,138 @@ test('SuperAgentConversations runs stateless 2-turn Choice Card flow, enforces c
 
   await manager.close();
   await offlineMediaManager.close();
+}));
+
+test('SuperAgentConversations strips streaming choice-card fences from live readChat/get snapshots and truncated turns', () => fixture(async store => {
+  let releaseMidStream!: () => void;
+  const midStreamGate = new Promise<void>(resolve => { releaseMidStream = resolve; });
+  let onMidStreamReached!: () => void;
+  const midStreamReached = new Promise<void>(resolve => { onMidStreamReached = resolve; });
+
+  const fullCardBlock = [
+    'Pick a direction before I build:',
+    '',
+    '```opendesign-choice-card',
+    JSON.stringify({
+      id: 'stream-card-1',
+      title: 'Choose direction',
+      groups: [
+        {
+          id: 'loop',
+          label: 'Core loop',
+          selectionMode: 'single',
+          options: [
+            { id: 'waves', label: 'Arena waves' },
+            { id: 'explore', label: 'Exploration' },
+          ],
+          defaultOptionIds: ['waves'],
+        },
+      ],
+      defaultActionLabel: 'Start with defaults',
+    }),
+    '```',
+  ].join('\n');
+
+  let mode: 'stream-complete' | 'truncated-error' = 'stream-complete';
+  const manager = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/claude',
+    isImageMediaAvailable: () => false,
+    runClaude: async ({ onEvent }) => {
+      await onEvent({ type: 'system', subtype: 'init', session_id: `sess-${mode}` });
+      if (mode === 'stream-complete') {
+        await onEvent({
+          type: 'stream_event',
+          event: {
+            type: 'content_block_delta',
+            delta: {
+              type: 'text_delta',
+              text: 'Pick a direction before I build:\n\n```opendesign-choice-card\n{"id":"stream-card-1","title":"Cho',
+            },
+          },
+        });
+        onMidStreamReached();
+        await midStreamGate;
+        await onEvent({
+          type: 'assistant',
+          message: {
+            id: 'msg-live-1',
+            content: [{ type: 'text', text: fullCardBlock }],
+          },
+        });
+        await onEvent({ type: 'result', subtype: 'success' });
+      } else {
+        await onEvent({
+          type: 'stream_event',
+          event: {
+            type: 'content_block_delta',
+            delta: {
+              type: 'text_delta',
+              text: 'Pick a direction first:\n\n```opendesign-choice-card\n{"id":"trunc","title":"Half-written',
+            },
+          },
+        });
+        throw new Error('Synthetic mid-stream disconnect');
+      }
+    },
+  });
+
+  const runtime = {
+    origin: 'http://127.0.0.1:4173',
+    phase1: () => new Phase1Service(store),
+  };
+
+  // 1) Active chat readChat()/get() must strip raw choice-card fences mid-stream without mutating live buffer.
+  const chat = await manager.create({
+    engine: 'claude',
+    intent: 'game',
+    interactionTrack: 'creative-align',
+    supportsChoiceCard: true,
+  });
+  await manager.start(chat.id, {
+    requestId: 'req-live-snapshot',
+    text: 'Make a dreamy lantern glider exploration game',
+    mode: 'game',
+    interactionTrack: 'creative-align',
+    supportsChoiceCard: true,
+  }, runtime);
+  await midStreamReached;
+
+  const liveSnapshot = await manager.get(chat.id);
+  const liveAssistant = liveSnapshot.messages.find(m => m.role === 'assistant');
+  assert.ok(liveAssistant);
+  assert.equal(liveAssistant.text, 'Pick a direction before I build:');
+  assert.doesNotMatch(liveAssistant.text, /opendesign-choice-card|stream-card-1/);
+
+  releaseMidStream();
+  const completed = await manager.waitForChat(chat.id);
+  const finalAssistant = completed.messages.find(m => m.role === 'assistant');
+  assert.equal(completed.state, 'idle');
+  assert.equal(finalAssistant?.text, 'Pick a direction before I build:');
+  assert.equal(finalAssistant?.choiceCard?.id, 'stream-card-1');
+
+  // 2) Interrupted/truncated Turn 1 strips unclosed choice-card JSON from persisted message text.
+  mode = 'truncated-error';
+  const truncChat = await manager.create({
+    engine: 'claude',
+    intent: 'game',
+    interactionTrack: 'creative-align',
+    supportsChoiceCard: true,
+  });
+  await manager.start(truncChat.id, {
+    requestId: 'req-truncated-turn',
+    text: 'Make a dreamy lantern glider exploration game',
+    mode: 'game',
+    interactionTrack: 'creative-align',
+    supportsChoiceCard: true,
+  }, runtime);
+  const afterTrunc = await manager.waitForChat(truncChat.id);
+  const truncAssistant = afterTrunc.messages.find(m => m.role === 'assistant');
+  assert.equal(afterTrunc.state, 'failed');
+  assert.equal(truncAssistant?.text, 'Pick a direction first:');
+  assert.equal(truncAssistant?.choiceCard, undefined);
+  assert.doesNotMatch(truncAssistant?.text ?? '', /opendesign-choice-card|Half-written/);
+
+  await manager.close();
 }));
 
 test('harmonized dual-track alignment rules remove unconditional Never-ask defaults across skills and Super Agent instructions', async () => {

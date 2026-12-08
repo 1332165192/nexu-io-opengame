@@ -1150,7 +1150,7 @@ function ProgressNoteStepRow({
   onOpenFilePath?: (filePath: string, label?: string) => void;
 }) {
   const { t } = useI18n();
-  const cleaned = normalizeInternalJargon(message.text.trim(), t);
+  const cleaned = normalizeInternalJargon(stripStreamingChoiceCardFence(message.text).trim(), t);
   if (!cleaned) return null;
   return (
     <div className="om-sa-progress-note-row">
@@ -1504,6 +1504,8 @@ function WorkLogSection({
           {consumerDigest.blocks.map(block => {
             if (block.kind === 'commentary') {
               const msg = block.message;
+              const commentaryContent = normalizeInternalJargon(stripStreamingChoiceCardFence(msg.text).trim(), t);
+              if (!commentaryContent) return null;
               return (
                 <article
                   key={msg.id}
@@ -1515,7 +1517,7 @@ function WorkLogSection({
                   <div className="om-sa-message-body">
                     <div className="om-sa-assistant-content">
                       <SimpleMarkdown
-                        content={normalizeInternalJargon(msg.text.trim(), t)}
+                        content={commentaryContent}
                         collapsibleCodeBlocks
                         onCopyCode={onCopyText}
                         onOpenWebUrl={onOpenWebUrl}

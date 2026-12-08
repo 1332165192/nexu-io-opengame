@@ -2567,12 +2567,28 @@ export class SuperAgentConversations {
     chat.projectKind = resolved.projectKind;
   }
 
+  private stripLiveChoiceCardFencesFromSnapshot(snapshot: SuperAgentChat, isLiveTurn: boolean): SuperAgentChat {
+    if (!snapshot.messages.some(msg => msg.role === 'assistant' && msg.text && (isLiveTurn || msg.status === 'streaming'))) {
+      return snapshot;
+    }
+    let mutated = false;
+    const messages = snapshot.messages.map(msg => {
+      if (msg.role !== 'assistant' || !msg.text) return msg;
+      if (!isLiveTurn && msg.status !== 'streaming') return msg;
+      const sanitized = stripStreamingChoiceCardFence(msg.text);
+      if (sanitized === msg.text) return msg;
+      mutated = true;
+      return { ...msg, text: sanitized };
+    });
+    return mutated ? { ...snapshot, messages } : snapshot;
+  }
+
   private async readChat(id: string, hydrateFiles: boolean): Promise<SuperAgentChat> {
     const live = this.active.get(id)?.chat;
     if (live) {
       live.intent = inferSuperAgentIntent(live);
       this.syncProjectDir(live);
-      return structuredClone(live);
+      return this.stripLiveChoiceCardFencesFromSnapshot(structuredClone(live), true);
     }
     let raw: string;
     try {
@@ -2599,7 +2615,8 @@ export class SuperAgentConversations {
       const hydrated = await hydrateLegacyTurnChangedFiles(this.store.directory, chat).catch(() => undefined);
       if (hydrated) chat.turnChangedFiles = hydrated;
     }
-    return chat;
+    const isExternallyActive = chat.state === 'running' || chat.state === 'waiting';
+    return this.stripLiveChoiceCardFencesFromSnapshot(chat, isExternallyActive);
   }
 
   async get(id: string): Promise<SuperAgentChat> {

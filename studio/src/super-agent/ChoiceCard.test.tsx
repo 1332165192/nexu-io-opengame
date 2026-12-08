@@ -279,4 +279,78 @@ describe('ChoiceCard', () => {
     expect(onSubmitChoiceCard).toHaveBeenCalledTimes(1);
     expect(onSubmitChoiceCard.mock.calls[0][0].response.cardId).toBe('card-align-1');
   });
+
+  it('strips streaming partial choice-card fences from live commentary and progress notes in ExecutionTimeline', async () => {
+    const now = Date.now();
+    const chat: SuperAgentChat = {
+      id: 'chat-streaming-fence',
+      title: 'Lantern glider',
+      engine: 'codex',
+      intent: 'game',
+      permissionMode: 'auto',
+      interactionTrack: 'creative-align',
+      supportsChoiceCard: true,
+      state: 'running',
+      createdAt: now,
+      updatedAt: now,
+      artifacts: [],
+      approvals: [],
+      messages: [
+        {
+          id: 'u1',
+          role: 'user',
+          text: 'Make a lantern glider exploration game',
+          createdAt: now,
+          interactionTrack: 'creative-align',
+          supportsChoiceCard: true,
+        },
+        {
+          id: 'c1',
+          role: 'assistant',
+          phase: 'commentary',
+          status: 'streaming',
+          text: 'Preparing your options:\n\n```opendesign-choice-card\n{"id":"leak","title":"Hidden',
+          createdAt: now + 5,
+        },
+        {
+          id: 't1',
+          role: 'tool',
+          text: 'inspect',
+          status: 'completed',
+          createdAt: now + 10,
+          toolEvent: { name: 'opendesign_project_read', status: 'completed' },
+        },
+        {
+          id: 'c2',
+          role: 'assistant',
+          phase: 'commentary',
+          status: 'streaming',
+          text: 'Almost ready:\n\n```opendesign-choice',
+          createdAt: now + 15,
+        },
+      ],
+    };
+
+    mount(
+      <I18nProvider initialLocale="en">
+        <ExecutionTimeline
+          chat={chat}
+          busy={true}
+          sending={false}
+          onOpenArtifactId={vi.fn()}
+          onPreviewAttachment={vi.fn()}
+          onCopyText={vi.fn()}
+          onApprove={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+
+    const textContent = container!.textContent ?? '';
+    expect(textContent).toContain('Preparing your options:');
+    expect(textContent).toContain('Almost ready:');
+    expect(textContent).not.toContain('opendesign-choice');
+    expect(textContent).not.toContain('"leak"');
+    expect(textContent).not.toContain('Hidden');
+  });
 });

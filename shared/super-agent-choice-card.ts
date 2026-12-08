@@ -358,27 +358,58 @@ export function sanitizeSuperAgentChoiceCard(
   };
 }
 
+const CHOICE_CARD_FENCE_TAGS = ['opendesign-choice-card', 'openmotion-choice-card', 'choice-card'] as const;
 const CHOICE_CARD_COMPLETE_FENCE_RE = /```(?:opendesign-choice-card|openmotion-choice-card|choice-card)[ \t]*\r?\n([\s\S]*?)```/gi;
 const CHOICE_CARD_OPEN_TAIL_RE = /```(?:opendesign-choice-card|openmotion-choice-card|choice-card)(?:[ \t]*\r?\n[\s\S]*)?$/i;
+
+function isChoiceCardFenceTagPrefix(rawTag: string): boolean {
+  const lower = rawTag.toLowerCase();
+  if (!lower) return true;
+  return CHOICE_CARD_FENCE_TAGS.some(tag => tag.startsWith(lower));
+}
+
+function stripTrailingPartialOpeningFence(text: string): string {
+  const tripleMatch = /```([a-zA-Z0-9_-]*)[ \t]*$/.exec(text);
+  if (tripleMatch && isChoiceCardFenceTagPrefix(tripleMatch[1])) {
+    const prefix = text.slice(0, tripleMatch.index);
+    const priorFences = prefix.match(/```/g)?.length ?? 0;
+    if (priorFences % 2 === 0) {
+      return prefix;
+    }
+  }
+  const backtickStartMatch = /(?:^|\r?\n)[ \t]*`{1,2}$/.exec(text);
+  if (backtickStartMatch) {
+    const prefix = text.slice(0, backtickStartMatch.index);
+    const priorFences = prefix.match(/```/g)?.length ?? 0;
+    if (priorFences % 2 === 0) {
+      return prefix;
+    }
+  }
+  return text;
+}
 
 function normalizeStrippedProse(text: string): string {
   return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 /**
- * Strips any complete or in-progress streaming `opendesign-choice-card` fenced block from
- * assistant text so raw JSON never flashes in the conversation stream while generating.
+ * Strips any complete, open, or partial streaming `opendesign-choice-card` fenced block
+ * (including trailing partial opening fence prefixes like ```` ``` ```` or ```` ```open ````)
+ * from assistant text so raw fence syntax or JSON never flashes while streaming.
  */
 export function stripStreamingChoiceCardFence(text: string): string {
-  if (!text || !text.includes('```')) return text;
+  if (!text || !text.includes('`')) return text;
   const withoutComplete = text.replace(CHOICE_CARD_COMPLETE_FENCE_RE, '');
   const withoutTail = withoutComplete.replace(CHOICE_CARD_OPEN_TAIL_RE, '');
-  return normalizeStrippedProse(withoutTail);
+  const withoutPartial = stripTrailingPartialOpeningFence(withoutTail);
+  if (withoutPartial === text) return text;
+  return normalizeStrippedProse(withoutPartial);
 }
 
 /**
  * Extracts and sanitizes at most one structured `SuperAgentChoiceCard` from assistant output
- * while stripping all `opendesign-choice-card` fenced blocks from the visible prose.
+ * while stripping all complete, unclosed, or partial `opendesign-choice-card` fenced blocks
+ * from the visible prose (including truncated/interrupted Turn 1 outputs).
  */
 export function extractSuperAgentChoiceCardFromText(
   rawText: string,
@@ -390,7 +421,7 @@ export function extractSuperAgentChoiceCardFromText(
 
   let parsedCard: SuperAgentChoiceCard | undefined;
   let matchedAny = false;
-  const stripped = rawText.replace(CHOICE_CARD_COMPLETE_FENCE_RE, (_full, body: string) => {
+  let stripped = rawText.replace(CHOICE_CARD_COMPLETE_FENCE_RE, (_full, body: string) => {
     matchedAny = true;
     if (options.allowChoiceCard && !parsedCard && typeof body === 'string') {
       const trimmedJson = body.trim();
@@ -408,6 +439,21 @@ export function extractSuperAgentChoiceCardFromText(
     }
     return '';
   });
+
+  if (CHOICE_CARD_OPEN_TAIL_RE.test(stripped)) {
+    matchedAny = true;
+    stripped = stripped.replace(CHOICE_CARD_OPEN_TAIL_RE, '');
+  }
+
+  const partialMatch = /```([a-zA-Z0-9_-]+)[ \t]*$/.exec(stripped);
+  if (partialMatch && isChoiceCardFenceTagPrefix(partialMatch[1])) {
+    const prefix = stripped.slice(0, partialMatch.index);
+    const priorFences = prefix.match(/```/g)?.length ?? 0;
+    if (priorFences % 2 === 0) {
+      matchedAny = true;
+      stripped = prefix;
+    }
+  }
 
   if (!matchedAny) {
     return { text: rawText };
