@@ -71,7 +71,7 @@ export const jobs = pgTable(
       .where(sql`${t.state} IN ('queued', 'running', 'cancelling')`),
     check(
       'chk_jobs_kind',
-      sql`${t.kind} IN ('export_render', 'media_generate', 'media_ingest', 'media_thumbnail', 'archive_export', 'archive_import')`,
+      sql`${t.kind} IN ('export_render', 'media_generate', 'media_ingest', 'media_thumbnail', 'archive_export', 'archive_import', 'game_trailer')`,
     ),
     check(
       'chk_jobs_state',
