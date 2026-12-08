@@ -269,91 +269,11 @@
       "sha256": "c6c679c644c168ffbdf30214d791d57c6c43eafd3ae79f91ee04d2deade96f97",
       "bytes": 7717012
     },
-    "ceo-comeback-sim": {
-      "sha256": "666b1674a826a8ca85405589329752d845a5e129f099bae3e97e0cf16612b0ec",
-      "bytes": 8112920
-    },
-    "chamber-block-clear": {
-      "sha256": "3ecb91a6844a49f4499317be212d8e8d2f687bfb95436b13936a9dd2abff1135",
-      "bytes": 11425456
-    },
-    "chibi-3kingdoms": {
-      "sha256": "45e3c37320bf8bed0849186226ea0296c1fddd4d439d101d9ddb2592fedcaed4",
-      "bytes": 6723542
-    },
-    "chill-puzzle-300": {
-      "sha256": "359e7edf3387dddfdbc5e7904f819661e6f55569e5e9d86248258c309e7368ea",
-      "bytes": 9252142
-    },
-    "chinese-chess-solo": {
-      "sha256": "0b73601b2dcc84845fc979339995ca69c584cf80a1a3e85a0aa5eae6b05368f7",
-      "bytes": 6130422
-    },
-    "chubby-bird-gym": {
-      "sha256": "bf155e42f75e44181d37e047b4f89843b63a427735516144712daf34ad10fe9a",
-      "bytes": 25036591
-    },
-    "chubby-hero-run": {
-      "sha256": "fbb809df5c035f6a21f61fbf8ce785dc4db7ee4261bd7467380a4f6d316542f9",
-      "bytes": 10121247
-    },
     "circle-word": {
       "sha256": "055668c4d79ea5c367b41c5f528dfad1622db05ace23cc02f809ed0eaf6ace0b",
       "bytes": 3745496,
       "format": "html",
       "url": "https://r.open-design.ai/files/055668c4d79ea5c367b41c5f528dfad1622db05ace23cc02f809ed0eaf6ace0b"
-    },
-    "classic-jigsaw": {
-      "sha256": "e65e0d06bd2138dc6aa0b31ea954a5b825786ba6977201e481db55b8d278a00e",
-      "bytes": 7715049
-    },
-    "classic-sokoban-box": {
-      "sha256": "95597a3de23a08018e81dacac7aab893269697014434a51f6c91bf4ce7831994",
-      "bytes": 2284466
-    },
-    "classic-sudoku-pro": {
-      "sha256": "142e09237343febd565bc230c15dfdf7c2ee5598467ad752b1bb118a61251bbc",
-      "bytes": 2715416
-    },
-    "cliff-escape-jump": {
-      "sha256": "bb7b6f288f200315267db82ed782afa65ad233d532ba1191ee8583ee44571124",
-      "bytes": 2333339
-    },
-    "cloud-2048-match": {
-      "sha256": "c70c76f70efe2a7fcda33493a6aa093c84193f98c5b4988135da378a2e048c4d",
-      "bytes": 2751072
-    },
-    "color-jump-arcade": {
-      "sha256": "a8951f87ee744cdc28e5b726256bd7d0f84f9f7f09d17ac11a3fb6ad3ddc74b0",
-      "bytes": 1357920
-    },
-    "comeback-life-quest": {
-      "sha256": "a752196a31bdc8d87d36e1c4012ae508e2746ecbf914f5e7135fd5cd026bd8b1",
-      "bytes": 15176901
-    },
-    "corgi-dash-run": {
-      "sha256": "908ac97c9583b19d62368ec4f46a98616fe9b34c88646fc89e65972253ece9f5",
-      "bytes": 2991123
-    },
-    "crazy-crowd-brawl": {
-      "sha256": "5c8a41a4214610b81f2d3952ebfde0b3677c2a6bebb8aa36cba6dd2fe7e9d841",
-      "bytes": 6074954
-    },
-    "crowd-rush-3d": {
-      "sha256": "b2c1e72ab375559fb5a8696e27c976e790766196ffb3a7630bab874dcb2f2ead",
-      "bytes": 20019805
-    },
-    "cube-chain-2048": {
-      "sha256": "852386a569f01a894dfd66216bb08f34ac2282c15dfac4254819daf4c7ad4c51",
-      "bytes": 6702290
-    },
-    "cut-the-rope-mini": {
-      "sha256": "815d3eba3a0067342b19c73383739af8a5bf16a64bec57f6f46f3d76798240b9",
-      "bytes": 7533583
-    },
-    "cyber-wooden-fish": {
-      "sha256": "449729519a5275d92a09bf3f76779bcc6e73e74a7621b387512ba6c02d45c68e",
-      "bytes": 4560834
     },
     "d83adcicdqbc73c7oqc0-sv": {
       "sha256": "fb11c55ac1c982be476d23907783312ce4a3effb5393b7d10e78e109a0471096",
@@ -487,27 +407,11 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/a369590561defb4403b11fcc10656be9e38bd5f18a6472b4b07d018274839767"
     },
-    "daily-drift-3d": {
-      "sha256": "c58f0ae0b19bca25d25f68991e41dfc048dc7340697262b1397970a2037692f3",
-      "bytes": 24749596
-    },
-    "daily-match-pop": {
-      "sha256": "6196493f7eed9f8824695a50358a0189f76928e82dd895d6be60b2f2e545814c",
-      "bytes": 7669072
-    },
-    "daily-meme-quiz": {
-      "sha256": "2dcca48f5372fdb4a55dcd2655cda7a0dfce554b5d7f0e852aac4a77d80bcba6",
-      "bytes": 5885203
-    },
     "dead-again-dtq": {
       "sha256": "898aac57f83ce3f5f48790d880fe52c5f76aef12a4a3547d33a23c513c127fa7",
       "bytes": 3822528,
       "format": "html",
       "url": "https://r.open-design.ai/files/898aac57f83ce3f5f48790d880fe52c5f76aef12a4a3547d33a23c513c127fa7"
-    },
-    "dino-island-3d": {
-      "sha256": "73ce9854036565e870b2e0c99247e0727631467166c29b747e9a0baaab61f957",
-      "bytes": 18489070
     },
     "dino-merge-evo": {
       "sha256": "1b830728a573ccd8c12b00da2254ecbe0447e7203c1a6e4f7b58d550d5f4f2d4",
