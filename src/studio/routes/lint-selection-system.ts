@@ -255,6 +255,7 @@ export function createStudioSystemRoutes(deps: StudioSystemRouteDeps): Hono<{ Va
   app.get('/api/projects/:id/selection', async (c) => {
     const auth = await getAuthContext(c, deps, { scope: 'projects:read' });
     const projectId = c.req.param('id');
+    await deps.workspace.getProject(auth, projectId, { allowTrashed: true });
     const key = `${auth.workspaceId}:${projectId}`;
     const existing = latestSelections.get(key);
     return c.json(

@@ -1217,34 +1217,13 @@ function createCloudMediaJobsPort(deps: {
     const limit = Math.min(Math.max(1, query.limit ?? 50), 100);
     const offset = Math.max(0, query.offset ?? 0);
     const rawProjectId = typeof query.projectId === 'string' ? query.projectId.trim() : '';
+    const projectId = isUuid(rawProjectId) ? rawProjectId : undefined;
+    if (projectId) {
+      await loadProjectOrThrow(deps.db, auth.workspaceId, projectId, { allowTrashed: true, auth });
+    }
 
-    if (auth.authMethod === 'oauth_bearer') {
-      if (rawProjectId) {
-        if (!isUuid(rawProjectId)) {
-          return { jobs: [], total: 0, offset, limit };
-        }
-        await loadProjectOrThrow(deps.db, auth.workspaceId, rawProjectId, { allowTrashed: true, auth });
-        const rows = await deps.db
-          .select()
-          .from(jobs)
-          .where(
-            and(
-              eq(jobs.workspaceId, auth.workspaceId),
-              eq(jobs.kind, 'media_generate'),
-              eq(jobs.projectId, rawProjectId),
-            ),
-          )
-          .orderBy(desc(jobs.createdAt))
-          .limit(limit)
-          .offset(offset);
-        return {
-          jobs: rows.map(serializeJob),
-          total: rows.length,
-          offset,
-          limit,
-        };
-      }
-
+    if (auth.authMethod === 'oauth_bearer' && !projectId) {
+      if (rawProjectId) return { jobs: [], total: 0, offset, limit };
       const accessibleProjects = await deps.db
         .select({ id: projects.id, ownerUserId: projects.ownerUserId })
         .from(projects)
@@ -1280,11 +1259,11 @@ function createCloudMediaJobsPort(deps: {
     }
 
     const predicate =
-      rawProjectId && isUuid(rawProjectId)
+      projectId
         ? and(
             eq(jobs.workspaceId, auth.workspaceId),
             eq(jobs.kind, 'media_generate'),
-            eq(jobs.projectId, rawProjectId),
+            eq(jobs.projectId, projectId),
           )
         : and(eq(jobs.workspaceId, auth.workspaceId), eq(jobs.kind, 'media_generate'));
 
