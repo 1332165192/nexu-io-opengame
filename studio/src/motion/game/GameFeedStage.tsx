@@ -72,6 +72,7 @@ import {
   writeStoredGameReaction,
   type GameReactionValue,
 } from './gameReactions';
+import { LIKE_PRESS_CLASS, LikeIcon, RollingCount } from './LikeMotion';
 import './gameFeedStage.css';
 
 const WHEEL_SWITCH_COOLDOWN_MS = 550;
@@ -1468,23 +1469,19 @@ export function GameFeedStage({
               <Button
                 variant="plain"
                 type="button"
-                className={`om-gf-info-pill${likeBurst?.surface === 'info' ? ' om-gf-like-bursting' : ''}`}
+                className={`om-gf-info-pill ${LIKE_PRESS_CLASS}`}
                 data-active={isLiked ? 'like' : undefined}
                 aria-pressed={isLiked}
                 onClick={() => handleReact('like', 'info')}
               >
-                <RemixIcon
-                  name={isLiked ? 'thumb-up-fill' : 'thumb-up-line'}
+                <LikeIcon
+                  liked={isLiked}
                   size={14}
+                  pop={likeBurst?.surface === 'info' ? likeBurst.id : 0}
                   className="om-gf-like-icon"
                 />
                 <span>{t(isLiked ? 'Liked' : 'Like')}</span>
-                <span
-                  className="om-gf-info-pill-count"
-                  data-bouncing={likeBurst ? 'true' : undefined}
-                >
-                  {formattedLikes}
-                </span>
+                <RollingCount className="om-gf-info-pill-count" value={displayLikes} text={formattedLikes} />
                 {likeBurst?.surface === 'info' && renderLikeBurstLayer(likeBurst.id)}
               </Button>
               <Button
@@ -1576,7 +1573,7 @@ export function GameFeedStage({
               <Button
                 variant="plain"
                 type="button"
-                className={`om-gf-action-btn${likeBurst?.surface === 'rail' ? ' om-gf-like-bursting' : ''}`}
+                className={`om-gf-action-btn ${LIKE_PRESS_CLASS}`}
                 data-variant="like"
                 data-liked={isLiked || undefined}
                 data-nudging={isLikeNudgeActive ? 'true' : undefined}
@@ -1584,26 +1581,20 @@ export function GameFeedStage({
                 aria-pressed={isLiked}
                 onClick={() => handleReact('like', 'rail')}
               >
-                <RemixIcon
-                  name={isLiked ? 'thumb-up-fill' : 'thumb-up-line'}
+                <LikeIcon
+                  liked={isLiked}
                   size={18}
+                  pop={likeBurst?.surface === 'rail' ? likeBurst.id : 0}
                   className="om-gf-like-icon"
                 />
-                <span
-                  className="om-gf-dock-inline-label"
-                  data-bouncing={likeBurst?.surface === 'rail' ? 'true' : undefined}
-                >
-                  {formattedLikes}
+                <span className="om-gf-dock-inline-label">
+                  <RollingCount value={displayLikes} text={formattedLikes} />
                 </span>
                 {likeBurst?.surface === 'rail' && renderLikeBurstLayer(likeBurst.id)}
               </Button>
             </Tooltip>
-            <span
-              className="om-gf-rail-label"
-              data-liked={isLiked || undefined}
-              data-bouncing={likeBurst ? 'true' : undefined}
-            >
-              {formattedLikes}
+            <span className="om-gf-rail-label" data-liked={isLiked || undefined}>
+              <RollingCount value={displayLikes} text={formattedLikes} />
             </span>
           </div>
 
