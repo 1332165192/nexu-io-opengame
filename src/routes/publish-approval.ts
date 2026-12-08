@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { publishApprovalId, type PublishApprovals } from '../../shared/publish-approval.ts';
 import { isPublishApprovalSubmission, publishApprovalPage, publishApprovalPageHeaders } from '../../shared/publish-approval-page.ts';
 import { getAuthContext, type AuthEnv } from '../auth/middleware.ts';
-import { cloudPublishIdentity } from '../services/publish-approval.ts';
+import { cloudPublishIdentity, isCloudPublishBrowserActor } from '../services/publish-approval.ts';
 
 export function publishApprovalRoutes(approvals: PublishApprovals, auth: MiddlewareHandler<AuthEnv>, origin: string) {
   const router = new Hono<AuthEnv>();
@@ -22,7 +22,7 @@ export function publishApprovalRoutes(approvals: PublishApprovals, auth: Middlew
     const actor = getAuthContext(c);
     const respond = (status: number, state: Parameters<typeof publishApprovalPage>[0], record?: Parameters<typeof publishApprovalPage>[1]) =>
       new Response(publishApprovalPage(state, record), { status, headers: publishApprovalPageHeaders });
-    if (c.req.header('Authorization') || actor.authMethod !== 'session_cookie') return respond(401, 'signed_out');
+    if (!isCloudPublishBrowserActor(actor, c.req.header('Authorization'))) return respond(401, 'signed_out');
     if (!publishApprovalId.test(id)) return respond(404, 'unavailable');
 
     const identity = cloudPublishIdentity(actor);

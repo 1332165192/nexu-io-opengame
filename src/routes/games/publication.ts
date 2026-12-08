@@ -1,5 +1,5 @@
 import type { PublishApprovals } from '../../../shared/publish-approval.ts';
-import { requireCloudPublishApproval } from '../../services/publish-approval.ts';
+import { isCloudPublishBrowserActor, requireCloudPublishApproval } from '../../services/publish-approval.ts';
 import { Hono, type MiddlewareHandler } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { ShelfError } from '@powerformer-internal/shelf-sdk';
@@ -109,7 +109,7 @@ export function webPublicationRoutes(
     const id = c.req.param('id');
     let expectedRevision = body.revision as string | undefined;
     let expectedPublication: string | undefined;
-    if (gate && actor.authMethod !== 'session_cookie') {
+    if (gate && !isCloudPublishBrowserActor(actor, c.req.header('Authorization'))) {
       const approval = await requireCloudPublishApproval(gate.approvals, gate.origin, actor, gate.kind, id, mode, body.revision, body.approvalId,
         () => service.approvalSelection(actor, id, mode));
       if (approval.required) return c.json(approval.required, 409, { 'Cache-Control': 'no-store' });
@@ -122,7 +122,7 @@ export function webPublicationRoutes(
     const actor = getAuthContext(c);
     const id = c.req.param('id');
     let expectedPublication: string | undefined;
-    if (gate && actor.authMethod !== 'session_cookie') {
+    if (gate && !isCloudPublishBrowserActor(actor, c.req.header('Authorization'))) {
       const approval = await requireCloudPublishApproval(gate.approvals, gate.origin, actor, gate.kind, id, 'stop', undefined, c.req.header('X-Publish-Approval-Id'),
         () => service.approvalSelection(actor, id, 'stop'));
       if (approval.required) return c.json(approval.required, 409, { 'Cache-Control': 'no-store' });

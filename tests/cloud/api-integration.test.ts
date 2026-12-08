@@ -6619,6 +6619,52 @@ describe('Cloud game publication', () => {
     return { ...fixture, request, actor, root, headers, publish, publication, session, origin };
   }
 
+  it('keeps local dev Studio publication usable while requiring approval for MCP and explicit bearer calls', async t => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'dev-game-publication-test-'));
+    t.after(() => rm(dataDir, { recursive: true, force: true }));
+    setGameShelfForTesting(null);
+    t.after(() => setGameShelfForTesting(undefined));
+    const origin = 'http://127.0.0.1:4173';
+    const f = createApiFixture({ config: { APP_DATA_DIR: dataDir, AUTH_MODE: 'dev', APP_PUBLIC_ORIGIN: origin } });
+    const actor = { workspaceId: f.config.DEV_WORKSPACE_ID, userId: f.config.DEV_USER_ID };
+    const root = path.join(cloudDataDir(dataDir, actor), 'games', 'arcade');
+    await mkdir(root, { recursive: true });
+    await writeFile(path.join(root, 'game.json'), JSON.stringify({ id: 'arcade', title: 'Arcade', source: 'mine' }));
+    await writeFile(path.join(root, 'index.html'), '<html><body>Local development fixture</body></html>');
+    const publication = origin + '/motion-api/web-publish/game/arcade';
+    const headers = { Origin: origin, 'Content-Type': 'application/json' };
+    const manual = await f.app.request(publication, { method: 'POST', headers, body: '{}' });
+    assert.equal(manual.status, 200, await manual.clone().text());
+    assert.equal((await manual.json()).publication.status, 'published');
+    assert.equal((await f.app.request(publication, { method: 'DELETE', headers })).status, 200);
+    const explicit = await f.app.request(publication, {
+      method: 'POST', headers: { ...headers, Authorization: 'Bearer ' + f.config.DEV_PAT },
+      body: JSON.stringify({ deployMode: 'resume' }),
+    });
+    assert.equal(explicit.status, 409);
+    const mcp = (approvalId?: string) => f.app.request(origin + '/motion-api/phase1/call', {
+      method: 'POST', headers, body: JSON.stringify({
+        name: 'openmotion_assets_use', arguments: { action: 'web_publish',
+          webPublish: { targetKind: 'game', targetId: 'arcade', command: 'publish', deployMode: 'resume', approvalId },
+        },
+      }),
+    });
+    const requested = await mcp();
+    assert.equal(requested.status, 409);
+    const pending = await requested.json();
+    assert.equal(pending.code, 'PUBLISH_APPROVAL_REQUIRED');
+    assert.equal((await f.app.request(pending.approvalUrl, { headers: { Authorization: 'Bearer ' + f.config.DEV_PAT } })).status, 401);
+    const approved = await f.app.request(pending.approvalUrl, {
+      method: 'POST', headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Dest': 'document', 'Sec-Fetch-User': '?1' },
+      body: new URLSearchParams({ decision: 'approve' }),
+    });
+    assert.equal(approved.status, 200);
+    const retried = await mcp(pending.approvalId);
+    assert.equal(retried.status, 200);
+    assert.equal((await retried.json()).publication.status, 'published');
+  });
+
   it('requires owner approval for agent publication and binds stopping to the selected public link', async t => {
     const f = await setup(t);
     await writeFile(path.join(f.root, 'index.html'), '<html><body>Approval fixture</body></html>');
@@ -6716,6 +6762,18 @@ describe('Cloud game publication', () => {
     assert.equal((await confirm(restApproval.approvalUrl)).status, 200);
     assert.equal((await restStop(restApproval.approvalId)).status, 200);
     assert.equal((await status()).active.status, 'stopped');
+
+    const staleResume = await (await rest('resume')).json();
+    assert.equal(staleResume.code, 'PUBLISH_APPROVAL_REQUIRED');
+    assert.equal((await confirm(staleResume.approvalUrl)).status, 200);
+    const newer = await f.publish('new_link');
+    assert.equal(newer.status, 200);
+    const newerUrl = (await newer.json()).url;
+    const staleResumeRetry = await rest('resume', staleResume.approvalId);
+    assert.equal(staleResumeRetry.status, 409);
+    assert.equal((await staleResumeRetry.json()).code, 'PUBLISH_APPROVAL_REQUIRED');
+    assert.equal((await status()).active.url, newerUrl);
+    assert.equal((await f.request(f.publication, { method: 'DELETE', headers: f.headers })).status, 200);
 
     const modern = async (extra: Record<string, unknown> = {}) => {
       const version = '2026-07-28', name = 'motion_assets_use';

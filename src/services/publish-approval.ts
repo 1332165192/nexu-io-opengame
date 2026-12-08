@@ -46,6 +46,12 @@ export function cloudPublishIdentity(auth: AuthContext) {
   return { user: auth.userId, workspace: auth.workspaceId };
 }
 
+/** In the explicitly insecure local development mode, browser access uses the dev tenant instead of a session cookie. */
+export function isCloudPublishBrowserActor(auth: AuthContext, authorization: string | undefined) {
+  return authorization === undefined && (auth.authMethod === 'session_cookie'
+    || (auth.authMode === 'dev' && auth.authMethod === 'dev_bypass'));
+}
+
 export function cloudPublicationDigest(row: GamePublication | null) {
   return sha256Canonical(row ? [row.id, row.slug, row.workspaceId, row.status, row.version, row.frozenRevision] : null);
 }
