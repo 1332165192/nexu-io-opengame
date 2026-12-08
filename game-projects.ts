@@ -25,7 +25,7 @@ import { parse as parseModule } from './shared/vendor/acorn.mjs';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { mkdtemp } from 'node:fs/promises';
-import { browserExecutable, browserAutomation } from './browser.ts';
+import { browserExecutable, browserAutomation, requireLinuxChromiumSandbox } from './browser.ts';
 import type { Page, Browser, ElementHandle, HTTPRequest, KeyInput } from 'puppeteer-core';
 import { assetHttp } from './gateway/asset-http.ts';
 import { CommunityFeedQueryError, searchCommunityFeed, type CommunityFeedItem, type CommunityFeedQuery } from './shared/game-community-feed.ts';
@@ -181,11 +181,13 @@ export async function launchGameBrowser(
     args: baseArgs,
   };
   try {
-    return await puppeteer.launch(launchOpts);
+    const browser = await puppeteer.launch(launchOpts);
+    if (platform === 'linux') await requireLinuxChromiumSandbox(browser);
+    return browser;
   } catch (error) {
     const rawMessage = error instanceof Error ? error.message : String(error);
     const hint = platform === 'linux'
-      ? ' Chromium requires a working Linux sandbox. Run as a non-root user on a runtime that supports Chromium sandboxing.'
+      ? ' Chromium requires a working Linux sandbox. Run as a non-root user on a runtime that allows unprivileged user namespaces. For Docker Compose, check that deploy/chromium-seccomp.json is applied.'
       : '';
     throw new GameError(`Headless game browser failed to launch: ${rawMessage}${hint}`, 500, 'GAME_BROWSER_LAUNCH_FAILED', false);
   }

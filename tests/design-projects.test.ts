@@ -1066,7 +1066,19 @@ test('visual export renders local images, local fonts, data/blob images, and mul
 
 test('launchDesignHeadlessBrowser keeps sandbox enabled by default and allows downgrade only on opted-in Linux exports', async () => {
   const launched: Array<Record<string, unknown>> = [];
-  const fakeBrowser = { close: async () => {} } as any;
+  const probes: string[] = [];
+  let active = true;
+  let browserClosed = 0;
+  const fakeBrowser = {
+    async newPage() {
+      return {
+        async goto(url: string) { probes.push(url); },
+        async waitForFunction() { return { async jsonValue() { return { active }; } }; },
+        async close() {},
+      };
+    },
+    async close() { browserClosed++; },
+  } as any;
   const okPuppeteer = {
     launch: async (opts: Record<string, unknown>) => {
       launched.push(opts);
@@ -1095,6 +1107,24 @@ test('launchDesignHeadlessBrowser keeps sandbox enabled by default and allows do
     assert.ok(!args.includes('--disable-gpu-sandbox'), `default ${platform} launch must not disable GPU sandbox`);
     assert.ok(!args.includes('--disable-setuid-sandbox'));
   }
+  assert.deepEqual(probes, ['chrome://sandbox/']);
+
+  active = false;
+  await assert.rejects(
+    () => launchDesignHeadlessBrowser(okPuppeteer, {
+      executablePath: '/usr/bin/chrome',
+      mode: 'export',
+      allowedOrigin: 'http://127.0.0.1:45678',
+      env: {},
+      platform: 'linux',
+    }),
+    (error: unknown) => error instanceof DesignError
+      && error.code === 'UNSUPPORTED'
+      && error.status === 503
+      && error.message.includes('Could not verify active Chromium PID and network namespaces and Seccomp-BPF sandboxing'),
+  );
+  assert.equal(browserClosed, 1);
+  active = true;
 
   // Linux sandbox startup error must NOT silently auto-fallback to --no-sandbox.
   let attempts = 0;
@@ -1127,6 +1157,7 @@ test('launchDesignHeadlessBrowser keeps sandbox enabled by default and allows do
   assert.equal(allowDesignExportNoSandbox({ OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT: 'true' }, 'linux'), false);
 
   launched.length = 0;
+  probes.length = 0;
   await launchDesignHeadlessBrowser(okPuppeteer, {
     executablePath: '/usr/bin/chrome',
     mode: 'export',
@@ -1140,6 +1171,7 @@ test('launchDesignHeadlessBrowser keeps sandbox enabled by default and allows do
   assert.ok(linuxOptInArgs.includes('--no-sandbox'));
   assert.ok(linuxOptInArgs.includes('--disable-setuid-sandbox'));
   assert.ok(!linuxOptInArgs.includes('--disable-gpu-sandbox'));
+  assert.deepEqual(probes, []);
 
   for (const mode of ['cloud', 'hybrid', 'unknown']) {
     const env = { APP_DEPLOYMENT_MODE: mode, OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT: '1' };

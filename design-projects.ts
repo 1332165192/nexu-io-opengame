@@ -18,7 +18,7 @@ import { withProcessLock } from './shared/process-lock.ts';
 import { readProjectZip } from './shared/project-zip.ts';
 import { attachmentDisposition } from './shared/http-header.ts';
 import { zip } from './scripts/zip.mjs';
-import { browserExecutable } from './browser.ts';
+import { browserExecutable, requireLinuxChromiumSandbox } from './browser.ts';
 import { runtimeEnv } from './shared/runtime-env.ts';
 import { validateReviewAnnotation } from './shared/review-comments.ts';
 import { injectPreviewBridgeHtml, isValidPreviewBridgeToken } from './shared/preview-bridge.ts';
@@ -729,12 +729,16 @@ export async function launchDesignHeadlessBrowser(
     args,
   };
   try {
-    return await puppeteer.launch(launchOpts);
+    const browser = await puppeteer.launch(launchOpts);
+    if (platform === 'linux' && options.mode === 'export' && !noSandboxAllowed) {
+      await requireLinuxChromiumSandbox(browser);
+    }
+    return browser;
   } catch (error) {
     if (options.mode === 'comment-preview') throw error;
     const message = error instanceof Error ? error.message : String(error);
     const hint = platform === 'linux' && !noSandboxAllowed
-      ? ' Verify that the Linux host and container runtime allow Chromium to use unprivileged user namespaces, or run the export on a host with a working Chromium sandbox.'
+      ? ' Verify that the Linux host and container runtime allow Chromium to use unprivileged user namespaces. For Docker Compose, check that deploy/chromium-seccomp.json is applied.'
       : '';
     throw new DesignError('UNSUPPORTED', `Headless browser failed to launch for visual export: ${message}${hint}`, 503);
   }
