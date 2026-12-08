@@ -196,6 +196,9 @@ import {
 } from './cloud/pilot/sessions.ts';
 import { AgentConnectionClosedError, AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
+import { pilotTurnStoreFor } from './super-agent-turns.ts';
+export { setPilotTurnStore } from './super-agent-turns.ts';
+import type { PilotTurnStore, StoredPilotGrant } from '../src/contracts/pilot-turns.ts';
 import { resolveAssetPresentation, type AssetPresentationSource } from './asset-presentation.ts';
 import { acquireCatalogFile, catalogDimension, catalogQuery, getBuiltInKitMeta } from './model-catalog.ts';
 import { withProcessLock } from '../shared/process-lock.ts';
@@ -451,24 +454,10 @@ export function addSuperAgentUsage(base: SuperAgentUsage | undefined, delta: Sup
 /** After Pilot could not be reached for a turn being picked up, wait this long before trying again. */
 const PILOT_RESUME_RETRY_MS = 15_000;
 /**
- * A Pilot grant on disk whose request ID the conversation has not recorded yet may belong to a turn that is still
+ * A stored Pilot grant whose request ID the conversation has not recorded yet may belong to a turn that is still
  * starting in another process; it is revoked as stale only after this long (OPEND-6259).
  */
 const PILOT_GRANT_ADOPT_GRACE_MS = 2 * 60_000;
-
-/**
- * A cloud turn's Pilot grant, kept on disk from before the input is sent until the turn ends (OPEND-6259), so a
- * process that picks the turn up keeps the grant Pilot holds alive instead of issuing one Pilot does not use.
- * Kept apart from the conversation file, which is sent to the browser.
- */
-interface StoredPilotGrant {
-  /** The Pilot input request ID of the turn the grant was issued for. */
-  requestId: string;
-  /** The hash of the session token of the person who started the turn. */
-  sessionKey: string;
-  grant: AmrPilotGrant;
-  savedAt: number;
-}
 
 /** A cloud turn whose input Pilot may still be running: it is picked up again instead of being marked failed. */
 function pilotTurnResumable(chat: SuperAgentChat): boolean {
@@ -2318,20 +2307,12 @@ async function closeRpcAndWait(rpc?: AssetAgentRpc): Promise<void> {
   }
 }
 
-const SUPER_AGENT_LEASE_TTL_MS = 45_000;
-
-function isProcessAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException)?.code === 'EPERM';
-  }
-}
+const TURN_HELD_ELSEWHERE = 'This task is running in another window. Control it from that window or wait until it finishes.';
 
 export class SuperAgentConversations {
   readonly store: WorkspaceStore;
+  /** Which process runs each turn, and each cloud turn's Pilot grant (OPEND-6399). */
+  private readonly turns: PilotTurnStore;
   readonly active = new Map<string, ActiveSuperAgentChat>();
   private starting = new Set<string>();
   private startingPilot = new Map<string, { access: PilotAccess; abort: AbortController }>();
@@ -2374,12 +2355,11 @@ export class SuperAgentConversations {
 
   constructor(store: WorkspaceStore, options: SuperAgentConversations['options'] = {}) {
     this.store = store.workspaceStore ?? store;
+    this.turns = pilotTurnStoreFor(this.store, this.root);
     this.options = options;
     this.heartbeatTimer = setInterval(() => {
       for (const [id, active] of this.active) {
-        if (!active.stopped && !active.deleted) {
-          void this.writeLease(id, active.turnStartedAt).catch(() => {});
-        }
+        if (!active.stopped && !active.deleted) void this.renewHold(id, active);
       }
       for (const [id, set] of this.listeners) {
         for (const res of set) {
@@ -2395,49 +2375,16 @@ export class SuperAgentConversations {
     this.heartbeatTimer.unref();
   }
 
-  private async leaseFile(id: string) {
-    if (!isSuperAgentId(id)) throw new Error('CONVERSATION_NOT_FOUND');
-    return this.store.safePath(`leases/${id}.json`, this.root);
-  }
-
-  private async writeLease(id: string, startedAt: number): Promise<void> {
-    const file = await this.leaseFile(id);
-    await atomicAssetJson(file, {
-      pid: process.pid,
-      startedAt,
-      heartbeatAt: Date.now(),
-    });
-  }
-
-  private async removeLease(id: string): Promise<void> {
-    const file = await this.leaseFile(id);
-    await rm(file, { force: true }).catch(() => {});
-  }
-
-  private async pilotGrantFile(id: string) {
-    if (!isSuperAgentId(id)) throw new Error('CONVERSATION_NOT_FOUND');
-    return this.store.safePath(`pilot-grants/${id}.json`, this.root);
-  }
-
-  private async readPilotGrant(id: string): Promise<StoredPilotGrant | null> {
-    try {
-      const stored = JSON.parse(await readFile(await this.pilotGrantFile(id), 'utf8')) as Partial<StoredPilotGrant> | null;
-      const grant = stored?.grant;
-      if (
-        typeof stored?.requestId !== 'string' || typeof stored.sessionKey !== 'string' || typeof stored.savedAt !== 'number'
-        || !grant || typeof grant.id !== 'string' || typeof grant.token !== 'string'
-        || typeof grant.actor !== 'string' || typeof grant.workspace !== 'string' || typeof grant.expires !== 'string'
-      ) return null;
-      return stored as StoredPilotGrant;
-    } catch {
-      return null;
-    }
-  }
-
-  /** Removes the conversation's grant file if it still holds this grant; a later turn may have written its own. */
-  private async removePilotGrant(id: string, grantId: string): Promise<void> {
-    if ((await this.readPilotGrant(id))?.grant.id !== grantId) return;
-    await rm(await this.pilotGrantFile(id), { force: true }).catch(() => {});
+  /**
+   * Renews this process's hold on a running turn. A hold another process has taken means this one missed its
+   * heartbeats for longer than the hold lasts and the other process picked the turn up: this one lets the turn go.
+   */
+  private async renewHold(id: string, active: ActiveSuperAgentChat): Promise<void> {
+    // A failed write is retried at the next heartbeat; the hold lasts three of them.
+    if (await this.turns.hold(id).catch(() => true)) return;
+    if (active.stopped || this.active.get(id) !== active) return;
+    console.warn('[super-agent] Another process took over the turn', { chatId: id });
+    if (active.runtimeId === PILOT_RUNTIME_ID) await this.detachPilot(active).catch(() => {});
   }
 
   /**
@@ -2451,42 +2398,26 @@ export class SuperAgentConversations {
     owner: Pick<StoredPilotGrant, 'requestId' | 'sessionKey'>,
     access: Pick<PilotAccess, 'discard'>,
   ): Promise<PilotGrantLease> {
-    const replaced = await this.readPilotGrant(id);
+    const replaced = await this.turns.readGrant(id);
     const stored: StoredPilotGrant = { ...owner, grant: lease.grant, savedAt: Date.now() };
-    await atomicAssetJson(await this.pilotGrantFile(id), stored);
+    await this.turns.saveGrant(id, stored);
     if (replaced && replaced.grant.id !== lease.grant.id) await access.discard(replaced.grant);
-    return this.endsWithPilotGrantFile(id, lease);
+    return this.endsWithStoredGrant(id, lease);
   }
 
-  private endsWithPilotGrantFile(id: string, lease: PilotGrantLease): PilotGrantLease {
+  private endsWithStoredGrant(id: string, lease: PilotGrantLease): PilotGrantLease {
     return {
       ...lease,
       revoke: async () => {
         await lease.revoke();
-        await this.removePilotGrant(id, lease.grant.id);
+        await this.turns.removeGrant(id, lease.grant.id);
       },
     };
   }
 
-  private async hasLiveExternalLease(id: string): Promise<boolean> {
-    try {
-      const raw = await readFile(await this.leaseFile(id), 'utf8');
-      const lease = JSON.parse(raw) as { pid?: unknown; heartbeatAt?: unknown };
-      const pid = typeof lease?.pid === 'number' ? lease.pid : 0;
-      const heartbeatAt = typeof lease?.heartbeatAt === 'number' ? lease.heartbeatAt : 0;
-      if (!pid || pid === process.pid) return false;
-      if (Date.now() - heartbeatAt > SUPER_AGENT_LEASE_TTL_MS) return false;
-      return isProcessAlive(pid);
-    } catch {
-      return false;
-    }
-  }
-
   private async assertNotOwnedExternally(id: string): Promise<void> {
     if (this.active.has(id)) return;
-    if (await this.hasLiveExternalLease(id)) {
-      throw new Error('This task is running in another window. Control it from that window or wait until it finishes.');
-    }
+    if (await this.turns.heldElsewhere(id)) throw new Error(TURN_HELD_ELSEWHERE);
   }
 
   get pending() {
@@ -2732,7 +2663,7 @@ export class SuperAgentConversations {
     const chat: SuperAgentChat = JSON.parse(raw);
     if (chat.state === 'running' || chat.state === 'waiting') {
       const ownedElsewhere = !this.starting.has(id) && !this.steering.has(id)
-        ? await this.hasLiveExternalLease(id)
+        ? await this.turns.heldElsewhere(id)
         : true;
       if (!ownedElsewhere && !pilotTurnResumable(chat)) {
         chat.state = 'failed';
@@ -3941,8 +3872,11 @@ export class SuperAgentConversations {
     const startingPilot = pilotAccess ? { access: pilotAccess, abort: new AbortController() } : undefined;
     if (startingPilot) this.startingPilot.set(id, startingPilot);
     let pilotGrant: PilotGrantLease | undefined;
+    // Set while this call holds the turn and has not handed the hold to a running turn yet.
+    let holding = false;
     try {
-      await this.assertNotOwnedExternally(id);
+      if (!(await this.turns.hold(id))) throw new Error(TURN_HELD_ELSEWHERE);
+      holding = true;
       const chat = await this.get(id);
       if (isReplay(chat, input.requestId, requestHash)) return this.get(id);
       if (this.pending > 4) throw new Error('Finish an active conversation before starting another');
@@ -4139,6 +4073,7 @@ export class SuperAgentConversations {
         limitMs: resolvedRuntimeId === PILOT_RUNTIME_ID ? pilotTurnLimitMs() : SUPER_AGENT_TURN_TIMEOUT_MS,
       });
       this.active.set(id, active);
+      holding = false;
       if (resolvedRuntimeId !== PILOT_RUNTIME_ID) {
         active.unsubscribeMediaProgress = subscribeCapabilityProgress(id, event => {
           if (active.stopped || active.deleted) return;
@@ -4159,7 +4094,8 @@ export class SuperAgentConversations {
           );
         });
       }
-      await this.writeLease(id, startedAt).catch(() => {});
+      // Preparing the turn may have taken a while; renew the hold taken at the start.
+      await this.turns.hold(id).catch(() => {});
       if (active.stopped) {
         await active.done;
         return this.get(id);
@@ -4231,6 +4167,7 @@ export class SuperAgentConversations {
       await pilotGrant?.revoke();
       throw error;
     } finally {
+      if (holding) await this.turns.release(id).catch(() => {});
       this.startingPilot.delete(id);
       this.starting.delete(id);
     }
@@ -5739,10 +5676,10 @@ export class SuperAgentConversations {
   }
 
   /**
-   * Lets go of a Pilot turn without ending it: the conversation stays running on disk with its input recorded,
-   * and a later request or the cloud bridge's scan picks the turn up again. Used when this process shuts down or
-   * cannot reach Pilot. The grant Pilot holds stays valid and on disk for the process that picks the turn up
-   * (OPEND-6259); only its renewal here stops.
+   * Lets go of a Pilot turn without ending it: the conversation stays running with its input recorded,
+   * and a later request or the cloud bridge's scan picks the turn up again. Used when this process shuts down,
+   * cannot reach Pilot, or lost the turn to another process. The grant Pilot holds stays valid and stored for the
+   * process that picks the turn up (OPEND-6259); only its renewal here stops.
    */
   private async detachPilot(active: ActiveSuperAgentChat): Promise<void> {
     const id = active.chat.id;
@@ -5755,15 +5692,15 @@ export class SuperAgentConversations {
     } finally {
       active.pilotGrant?.release();
       this.active.delete(id);
-      await this.removeLease(id).catch(() => {});
+      await this.turns.release(id).catch(() => {});
       active.finish();
     }
   }
 
   /**
    * Picks up a cloud turn that was running when its process went away (OPEND-6093). Called for a request to
-   * that conversation and by the scan of turns whose grant is on disk (OPEND-6259). The turn adopts the grant
-   * Pilot holds; a turn sent before grants were kept on disk gets a new one. Does nothing for any other conversation.
+   * that conversation and by the scan of turns whose grant is stored (OPEND-6259). The turn adopts the grant
+   * Pilot holds; a turn sent before grants were stored gets a new one. Does nothing for any other conversation.
    */
   async resumePilot(id: string, runtime: SuperAgentRuntimeContext): Promise<void> {
     if (deploymentMode() !== 'cloud' || !isSuperAgentId(id)) return;
@@ -5781,35 +5718,39 @@ export class SuperAgentConversations {
     this.starting.add(id);
     let pilotGrant: PilotGrantLease | undefined;
     let signedOut = false;
+    let holding = false;
     try {
-      if (await this.hasLiveExternalLease(id)) return;
+      if (await this.turns.heldElsewhere(id)) return;
       const access = runtime.pilotAccess;
       const chat = await this.readChat(id, false).catch(() => null);
       const record = chat?.remote?.activeInput;
-      let stored = await this.readPilotGrant(id);
+      let stored = await this.turns.readGrant(id);
       if (stored && (!chat || !record || !pilotTurnResumable(chat) || stored.requestId !== record.requestId)) {
         // The grant's turn has ended or was never sent. One saved a moment ago may still be starting elsewhere.
         if (chat && Date.now() - stored.savedAt < PILOT_GRANT_ADOPT_GRACE_MS) return;
         await access?.discard(stored.grant);
-        await this.removePilotGrant(id, stored.grant.id);
+        await this.turns.removeGrant(id, stored.grant.id);
         stored = null;
       }
       if (!chat || !record || !pilotTurnResumable(chat)) return;
+      // Without a signed-in session here the grant is left for a request or scan that has one.
+      if (stored && !access?.sessionKey) return;
+      // Another replica may be picking the same turn up: only the one that takes the hold goes on.
+      if (!(await this.turns.hold(id))) return;
+      holding = true;
       if (stored) {
-        // Without a signed-in session here the grant is left for a request or scan that has one.
-        if (!access?.sessionKey) return;
         try {
-          pilotGrant = this.endsWithPilotGrantFile(id, await access.adopt(stored.grant, stored.sessionKey));
+          pilotGrant = this.endsWithStoredGrant(id, await access!.adopt(stored.grant, stored.sessionKey));
         } catch (error) {
           if (!(error instanceof CloudTurnError && error.status === 401)) throw error;
           // The person signed out or the session changed hands: the grant ends and the turn is shown stopped.
-          await access.discard(stored.grant);
-          await this.removePilotGrant(id, stored.grant.id);
+          await access!.discard(stored.grant);
+          await this.turns.removeGrant(id, stored.grant.id);
           signedOut = true;
           return;
         }
       } else {
-        // A turn sent before grants were kept on disk: issue one and keep it from now on.
+        // A turn sent before grants were stored: issue one and keep it from now on.
         const opened = await access?.open();
         if (opened) {
           pilotGrant = await this.keepPilotGrant(id, opened, { requestId: record.requestId, sessionKey: access!.sessionKey! }, access!)
@@ -5831,31 +5772,30 @@ export class SuperAgentConversations {
       active.pilotRequestId = record.requestId;
       active.turnUserMessageId = [...chat.messages].reverse().find(message => message.role === 'user')?.id;
       this.active.set(id, active);
-      await this.writeLease(id, record.startedAt).catch(() => {});
+      holding = false;
       void this.followPickedUpPilotTurn(active, runtime);
     } catch (error) {
-      // The grant stays on disk for the next attempt.
+      // The grant stays stored for the next attempt.
       pilotGrant?.release();
       this.pilotResumeRetryAt.set(id, Date.now() + PILOT_RESUME_RETRY_MS);
       console.warn('[super-agent] Could not pick up the Pilot turn', { chatId: id, error: (error as Error)?.message });
     } finally {
+      if (holding) await this.turns.release(id).catch(() => {});
       this.starting.delete(id);
       if (signedOut) await this.stopDetachedPilot(id);
     }
   }
 
   /**
-   * Picks up every cloud turn whose Pilot grant is on disk and that no process runs (OPEND-6259), so a turn left
+   * Picks up every cloud turn whose Pilot grant is stored and that no process runs (OPEND-6259), so a turn left
    * by a restart keeps its grant renewed while nobody has the conversation open. `runtimeFor` gives the turn the
    * session of the person who started it. The cloud bridge calls this at startup and then periodically.
    */
   async resumeDetachedPilotTurns(runtimeFor: (sessionKey: string) => SuperAgentRuntimeContext): Promise<void> {
     if (deploymentMode() !== 'cloud') return;
-    const names = await readdir(path.join(this.root, 'pilot-grants')).catch(() => [] as string[]);
-    for (const name of names) {
-      const id = name.endsWith('.json') ? name.slice(0, -'.json'.length) : '';
-      if (!isSuperAgentId(id) || this.active.has(id)) continue;
-      const stored = await this.readPilotGrant(id);
+    for (const id of await this.turns.listGrants()) {
+      if (this.active.has(id)) continue;
+      const stored = await this.turns.readGrant(id);
       if (!stored) continue;
       await this.resumePilot(id, runtimeFor(stored.sessionKey)).catch(error => {
         console.warn('[super-agent] Could not pick up the Pilot turn', { chatId: id, error: (error as Error)?.message });
@@ -9326,7 +9266,7 @@ export class SuperAgentConversations {
         await closeRpcAndWait(active.rpc);
       }
       this.active.delete(id);
-      await this.removeLease(id).catch(() => {});
+      await this.turns.release(id).catch(() => {});
       active.finish();
     }
     if (shouldAutoDequeue) {

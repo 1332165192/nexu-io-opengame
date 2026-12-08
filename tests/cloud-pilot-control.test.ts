@@ -22,7 +22,8 @@ import {
   type PilotSessions,
   type PilotTurnDeps,
 } from '../gateway/cloud/pilot/run.ts';
-import { SuperAgentConversations } from '../gateway/super-agent.ts';
+import { SuperAgentConversations, setPilotTurnStore } from '../gateway/super-agent.ts';
+import { PILOT_TURN_HOLD_TTL_MS, type PilotTurnStore, type StoredPilotGrant } from '../src/contracts/pilot-turns.ts';
 import type { AgentRunEvent } from '../shared/agent-runtimes.ts';
 import type { SuperAgentChat, SuperAgentPilotInput, SuperAgentResourceAttachment } from '../shared/super-agent.ts';
 import { applyChatPatch, type SuperAgentChatPatch } from '../shared/super-agent-stream.ts';
@@ -749,6 +750,78 @@ test('cloud turn: a new turn revokes the grant an earlier turn left on disk befo
     pilot.finish(pilotInputRequestId(chat.id, 'req-1'), 'completed');
     assert.equal((await service().waitForChat(chat.id)).state, 'idle');
     assert.deepEqual(grants.discarded, ['grant-earlier']);
+  });
+}));
+
+/** Turn holds and grants shared by simulated replicas, as PostgreSQL keeps them in the cloud (OPEND-6399). */
+function sharedTurns() {
+  const holds = new Map<string, { holder: string; heartbeatAt: number }>();
+  const grants = new Map<string, StoredPilotGrant>();
+  const live = (chatId: string, holder: string) => {
+    const hold = holds.get(chatId);
+    return Boolean(hold && hold.holder !== holder && Date.now() - hold.heartbeatAt <= PILOT_TURN_HOLD_TTL_MS);
+  };
+  const replica = (holder: string): PilotTurnStore => ({
+    hold: async chatId => {
+      if (live(chatId, holder)) return false;
+      holds.set(chatId, { holder, heartbeatAt: Date.now() });
+      return true;
+    },
+    release: async chatId => { if (holds.get(chatId)?.holder === holder) holds.delete(chatId); },
+    heldElsewhere: async chatId => live(chatId, holder),
+    readGrant: async chatId => grants.get(chatId) ?? null,
+    saveGrant: async (chatId, stored) => { grants.set(chatId, stored); },
+    removeGrant: async (chatId, grantId) => { if (grants.get(chatId)?.grant.id === grantId) grants.delete(chatId); },
+    listGrants: async () => [...grants.keys()],
+  });
+  return { holds, grants, replica };
+}
+
+test('cloud turn: a turn another replica runs is neither started nor picked up here until that replica stops heartbeating', () => fixture(async store => {
+  const pilot = new FakePilot();
+  const turns = sharedTurns();
+  setPilotTurnStore(store.directory, turns.replica('replica-a'));
+  await cloudService(store, pilot, async ({ service, runtime, grants }) => {
+    const replicaA = service();
+    const chat = await replicaA.create({ engine: 'codex', permissionMode: 'on-request' });
+    await replicaA.start(chat.id, { requestId: 'req-1', text: 'Make a runner' }, runtime);
+    const first = pilotInputRequestId(chat.id, 'req-1');
+    await until(() => pilot.inputs.has(first), 'Pilot holds the input');
+    assert.equal(turns.grants.get(chat.id)?.grant.id, 'grant-1', 'the grant is kept where every replica reads it');
+
+    setPilotTurnStore(store.directory, turns.replica('replica-b'));
+    const replicaB = new SuperAgentConversations(store, { pilotStopConfirmMs: 60 });
+    try {
+      await replicaB.resumePilot(chat.id, runtime);
+      await replicaB.resumeDetachedPilotTurns(() => runtime);
+      assert.equal(replicaB.active.has(chat.id), false, 'a turn another replica runs is not picked up');
+      assert.deepEqual(grants.adopted, []);
+      await assert.rejects(replicaB.start(chat.id, { requestId: 'req-2', text: 'Add a boss wave' }, runtime), /running in another window/);
+      assert.equal(pilot.sent.length, 1, 'nothing is sent for a turn another replica runs');
+
+      // Replica A stops heartbeating, so replica B picks the turn up with the grant Pilot holds.
+      turns.holds.set(chat.id, { holder: 'replica-a', heartbeatAt: Date.now() - PILOT_TURN_HOLD_TTL_MS - 1 });
+      await replicaB.resumeDetachedPilotTurns(() => runtime);
+      assert.ok(replicaB.active.has(chat.id));
+      assert.deepEqual(grants.adopted, ['grant-1']);
+      assert.equal(turns.holds.get(chat.id)?.holder, 'replica-b');
+
+      // Replica A's next heartbeat finds the turn taken over and lets it go without ending it.
+      const released = grants.released;
+      await (replicaA as any).renewHold(chat.id, replicaA.active.get(chat.id));
+      assert.equal(replicaA.active.has(chat.id), false);
+      assert.equal(grants.released, released + 1, 'replica A stops renewing the grant');
+      assert.equal(grants.revoked, 0, 'the grant replica B uses stays valid');
+      assert.equal(pilot.cancels, 0, 'the input keeps running on Pilot');
+      assert.equal(turns.holds.get(chat.id)?.holder, 'replica-b', 'replica B keeps its hold');
+
+      pilot.emit(reply('1', 'The runner is ready.'));
+      pilot.finish(first, 'completed');
+      assert.equal((await replicaB.waitForChat(chat.id)).state, 'idle');
+      await until(() => !turns.grants.has(chat.id) && !turns.holds.has(chat.id), 'the turn ends with no hold or grant left');
+    } finally {
+      await replicaB.close();
+    }
   });
 }));
 
