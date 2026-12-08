@@ -215,10 +215,6 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/898aac57f83ce3f5f48790d880fe52c5f76aef12a4a3547d33a23c513c127fa7"
     },
-    "dino-merge-evo": {
-      "sha256": "1b830728a573ccd8c12b00da2254ecbe0447e7203c1a6e4f7b58d550d5f4f2d4",
-      "bytes": 18829894
-    },
     "dirtnap-sandbox": {
       "sha256": "209179c3d82a795a01e38550037db667d858c09248799fa24a251c79b67084ff",
       "bytes": 2554703,
@@ -231,25 +227,9 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/14b3274d55dffd7734c7df2d5c5c3e99c0f0ab077a6b8d28dbb165c968d8172e"
     },
-    "doctor-sim-3d": {
-      "sha256": "f45bc09cb5cc94bff3b57950a8cf0cb440bfbf75fc923cdc1cf3b14e1c7ce64e",
-      "bytes": 9424907
-    },
-    "doomsday-escape-run": {
-      "sha256": "a4ce4572c57e41e2cf051ab8bf14945b9f0afd65833a7b37f431d71be50dc0f4",
-      "bytes": 14821363
-    },
-    "doomsday-survivor": {
-      "sha256": "bc73cc5b598519b02f5dc6a49075175e5d5c09835d93a7d14fac65a24a6efc16",
-      "bytes": 17941914
-    },
     "doomsday-zombie-rush": {
       "sha256": "d145b56570b7432dbe073e9dba17d55097a77fc405a528522ae094f69fbb5be1",
       "bytes": 31469824
-    },
-    "draw-maze-puzzle": {
-      "sha256": "974be9704fe514df2a9832b4eafe90a38cd5dd619621c229e2c48b28bdf5b801",
-      "bytes": 6978155
     },
     "draw-to-smash-logic-puzzle": {
       "sha256": "d89504edb5d5e1b7c744fb12f1a5fe68f67ffa18a9410fa495d6d3572d2f0c4e",
@@ -263,35 +243,11 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/a9288e773632266797a9deb1710fa24bebd1451659f613e5c4a171f19c3ec4af"
     },
-    "dream-kitchen-chef": {
-      "sha256": "caafa97d32a4a2af853092881f27d23205cc2146947fb4aec620c07f88313d35",
-      "bytes": 11035516
-    },
-    "drift-king-rush": {
-      "sha256": "289a3bd39f820cfc14126a2197e8cb5658d3a46eb7dabfe7588856d5718d50f0",
-      "bytes": 3437549
-    },
     "drive-mad": {
       "sha256": "4e76e661590eef14d1ff6e2eeb286633436b3fd304ba657b72e351ba84533bab",
       "bytes": 7253432,
       "format": "html",
       "url": "https://r.open-design.ai/files/4e76e661590eef14d1ff6e2eeb286633436b3fd304ba657b72e351ba84533bab"
-    },
-    "dual-lane-racer": {
-      "sha256": "5c067f8d5323dac47cbe52ca26b16769b408d0d9c976373f3721509a71469cc5",
-      "bytes": 17226925
-    },
-    "duck-king-arena": {
-      "sha256": "287c167634f329047fa41cb15b18fdd57366c9911fd4d7923b5471930cf06488",
-      "bytes": 2161879
-    },
-    "duke-duck-quest": {
-      "sha256": "258a6dc6b5a0a599b0d2e2557da8a98bea811a25081678a0fca14a5eb76a8b49",
-      "bytes": 11039061
-    },
-    "dungeon-escape-horde": {
-      "sha256": "6af799d0a6342e6c36cad79f93828b0e94a72f16301c23f1fcd608877a4c02a4",
-      "bytes": 18527857
     },
     "duxwt7laadhl7jcdqtb0bu-sv": {
       "sha256": "c87c90d33d3b6f2db4b2cd9a5b00f1eb2bbf1949c81390414808de169619b03c",
@@ -299,23 +255,11 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/c87c90d33d3b6f2db4b2cd9a5b00f1eb2bbf1949c81390414808de169619b03c"
     },
-    "eagle-eye-spotter": {
-      "sha256": "d845e732e97dc8a1f67fa27ce1a04eeb65b82a539f4c31367bfb7bd842d18645",
-      "bytes": 10694414
-    },
-    "earn-100-million": {
-      "sha256": "d60a40c4572fc97071f0138c36e9c02fd0b50fca92a9bf9362d2f60c6fe489ae",
-      "bytes": 3563237
-    },
     "edyzxgmtr24p8ltnry1dog-sv": {
       "sha256": "57ab918cc8ab0d5fda194c44f6b9ebc7c6d21b16b0d8ba6710d468afe5092d29",
       "bytes": 2565233,
       "format": "html",
       "url": "https://r.open-design.ai/files/57ab918cc8ab0d5fda194c44f6b9ebc7c6d21b16b0d8ba6710d468afe5092d29"
-    },
-    "escape-match": {
-      "sha256": "4b11d3055ecc9c61cf82e4e89d236caade64f02c513e07a4afe6d57be87bb864",
-      "bytes": 10996597
     },
     "fake-or-break-sg": {
       "sha256": "e774540a9466cd342eb60f3c739c5ad33f58dce4d3d617625684eb24b2fea3d9",
@@ -323,47 +267,11 @@
       "format": "html",
       "url": "https://r.open-design.ai/files/e774540a9466cd342eb60f3c739c5ad33f58dce4d3d617625684eb24b2fea3d9"
     },
-    "farm-match-harvest": {
-      "sha256": "927e367d4a502352f0c5d330ff170f844929cea81a99d325be0ddb96f0443b50",
-      "bytes": 16880786
-    },
-    "find-the-cow": {
-      "sha256": "cf08a277032e1e7e7fc908b103daac21e26e1cbc4b34bebd5462f23ad37e94e3",
-      "bytes": 7624425
-    },
-    "fire-water-duo": {
-      "sha256": "fe661c1ed06a5a21ef980633b67f9c3280d8e091e4817b87a8ab2bfd3e2d90f9",
-      "bytes": 6882901
-    },
-    "five-star-clinic": {
-      "sha256": "05d85ae0964750ec212a8dc18d204ef697b68cc3a5a1ba67540385852d99054e",
-      "bytes": 6278886
-    },
-    "fix-the-typo": {
-      "sha256": "242995628aaa9c4cd192d623042cfb5eb3ef9a28aa1eabc4afbf1458cf672daa",
-      "bytes": 3847991
-    },
-    "flappy-pixel-bird": {
-      "sha256": "17a2175981a010c8d143d7583a90b7b6c04aae7509e86cc7718b4ea09639af20",
-      "bytes": 2244957
-    },
     "flip-bros": {
       "sha256": "e68ef57d60e9f92808ccb4526b13b838e5268eb691ba5cf8273c677e3c575cd7",
       "bytes": 25985462,
       "format": "html",
       "url": "https://r.open-design.ai/files/e68ef57d60e9f92808ccb4526b13b838e5268eb691ba5cf8273c677e3c575cd7"
-    },
-    "fruit-bubble-pop": {
-      "sha256": "41fda286b945a0b76e5ef27c71e239323f3f5868c5a1893663ec503cf1b76c27",
-      "bytes": 3130562
-    },
-    "fruit-link-match": {
-      "sha256": "9487cb6fe6913579281ac2cb01466f6debc795757df26554a526e3d234deb03f",
-      "bytes": 3228214
-    },
-    "fruit-slash-frenzy": {
-      "sha256": "ec21d3b4a6e591f00a25c5a0b2ed85715f27940b190bf5951b51213a4cfc3691",
-      "bytes": 16235368
     },
     "fy03mqzzl6wg3ynp85vkkf-sv": {
       "sha256": "ba23052cdb98bc6c85e6512e568e9558286d7dad9d27c9d8a78958458b9975f4",
