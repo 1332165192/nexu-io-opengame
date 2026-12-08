@@ -30,8 +30,8 @@ const MOTION_HINTS = [
   'Kinetic typography for my podcast quote',
 ];
 
-export function MotionStudioPage({ active, editorDisabled, onOpenEditor, onBackToExplore, onStartScenario, onOpenAgent }: {
-  active: boolean; editorDisabled: boolean; onOpenEditor: () => void; onBackToExplore?: () => void; onStartScenario?: () => void; onOpenAgent?: () => void;
+export function MotionStudioPage({ active, editorDisabled, onOpenEditor, onBackToExplore, onStartScenario, onOpenAgent, onOpenSkill }: {
+  active: boolean; editorDisabled: boolean; onOpenEditor: () => void; onBackToExplore?: () => void; onStartScenario?: () => void; onOpenAgent?: () => void; onOpenSkill?: (id: string) => void;
 }) {
   const { t, locale } = useI18n();
   const root = useRef<HTMLElement>(null);
@@ -68,6 +68,6 @@ export function MotionStudioPage({ active, editorDisabled, onOpenEditor, onBackT
         </div>
       </div>
     </header>
-    <MotionTemplateShelf key={locale} root={root} active={active} />
+    <MotionTemplateShelf key={locale} root={root} active={active} onOpenSkill={onOpenSkill} />
   </div></main>;
 }

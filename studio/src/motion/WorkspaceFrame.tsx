@@ -5,6 +5,7 @@ import { clearAuthPendingDraft, currentReturnToPath, readAuthPendingDraft, saveA
 import { buildLoginUrl, useAccountSummary } from './AccountSettings';
 import { ArtifactViewActive } from './ArtifactViewState';
 import { isCloudFeatureEnabled, useCloudFeatureEnabled } from '../utils/cloudFeatures';
+import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { parseProjectIdFromHash } from '../utils/projectRouting';
 import type { WorkspaceRoute } from './workspaceRouting';
 import isMobile from 'ismobilejs';
@@ -144,6 +145,7 @@ export function WorkspaceFrame(props: WorkspaceFrameProps) {
 
 function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blocked = false, message = '', saveState = '', onLibraryClose, onNavigate, onInvalidProject }: WorkspaceFrameProps) {
   const { t, locale } = useI18n();
+  const cloudDiskless = useCloudDisklessMode();
   const localAgentsEnabled = useCloudFeatureEnabled('localAgents');
   const modelProvidersEnabled = useCloudFeatureEnabled('modelProviders');
   const gameStudioEnabled = useCloudFeatureEnabled('gameStudio');
@@ -172,7 +174,6 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const hostChrome = window.parent !== window && new URLSearchParams(routerLocation.search).get('hostChrome') === '1';
   const superAgentEmbed = getSuperAgentMotionEmbedConfig(routerLocation.search);
   const showProjectNavigation = !hostChrome || Boolean(superAgentEmbed);
-  const projectListInitiallyCollapsed = superAgentEmbed?.projectListInitiallyCollapsed ?? false;
   const templatesPage = libraryRequested && !hostChrome;
   // Resource pages cover the editor without unmounting it.
   const pageOpen = isWorkspacePageOpen(page, templatesPage);
@@ -249,8 +250,9 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     if (
       (page.settings === 'providers' && !modelProvidersEnabled)
       || (page.settings === 'local' && !localAgentsEnabled)
+      || (page.settings === 'privacy' && cloudDiskless)
     ) {
-      const fallbackSection: SettingsSection = modelProvidersEnabled ? 'providers' : 'models';
+      const fallbackSection: SettingsSection = page.settings === 'privacy' ? 'general' : modelProvidersEnabled ? 'providers' : 'models';
       navigatePage({ settings: fallbackSection, provider: null, mcpInSettings: false, assets: false, skills: false, templates: false }, true);
       return;
     }
@@ -266,7 +268,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     ) {
       navigatePage({ explore: true, templates: false, ...lastExplore.current }, true);
     }
-  }, [routerLocation.pathname, routerLocation.search, routerLocation.hash, routeCapabilities, pendingCreateScene, dynamicRouteCatalog.catalog, dynamicRouteCatalog.failed, page.settings, page.mcpInSettings, page.designScene, page.scenarioHub, page.scenario, page.specialty, page.modelHub, page.studio?.studio.id, page.soundTab, localAgentsEnabled, modelProvidersEnabled, brandKitEnabled, designStudioEnabled, workflowsEnabled, gameStudioEnabled, soundEffectsEnabled, navigatePage]);
+  }, [routerLocation.pathname, routerLocation.search, routerLocation.hash, routeCapabilities, pendingCreateScene, dynamicRouteCatalog.catalog, dynamicRouteCatalog.failed, page.settings, page.mcpInSettings, page.designScene, page.scenarioHub, page.scenario, page.specialty, page.modelHub, page.studio?.studio.id, page.soundTab, cloudDiskless, localAgentsEnabled, modelProvidersEnabled, brandKitEnabled, designStudioEnabled, workflowsEnabled, gameStudioEnabled, soundEffectsEnabled, navigatePage]);
   const presentation = workspacePresentation(location.search);
   const guard = useRef<EditorGuard | null>(null);
   const [editorState, setEditorState] = useState<Pick<EditorGuard, 'blocked' | 'saveState' | 'message'> | null>(null);
@@ -338,8 +340,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const [narrow, setNarrow] = useState(() => window.innerWidth < 768);
   const [mobileViewport, setMobileViewport] = useState(() => window.innerWidth < 640);
   const [phone] = useState(() => isMobile(window.navigator).phone);
-  const projectListStartsOpen = !narrow && !projectListInitiallyCollapsed;
-  const [sidebarOpen, setSidebarOpen] = useState(projectListStartsOpen);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [appSidebarOpen, setAppSidebarOpen] = useState(() => {
     try {
       const saved = localStorage.getItem('openmotion.app-sidebar.open');
@@ -408,7 +409,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     navigationToast.showToast(currentError, 'error', 'feedback');
     workspace.clearError();
   }, [motionTemplatesOpen, workspace.errorSource, workspace.error, workspace.clearError, navigationToast.showToast]);
-  useEffect(() => setSidebarOpen(editorRoute && projectListStartsOpen), [editorRoute, projectListStartsOpen]);
+  useEffect(() => setSidebarOpen(false), [editorRoute]);
   const navigationCollapsed = !editorActive;
   const toggleSidebar = useCallback(() => setSidebarOpen(open => !open), []);
   const openEditor = useCallback(() => { navigatePage({ motion: false, templates: false }); if (narrow) setSidebarOpen(false); }, [navigatePage, narrow]);
@@ -865,7 +866,9 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const chooseStudio = (entry: CreativeStudio, kind?: Modality, fromPage = false) => {
     if ((entry.id === 'ads' && !workflowsEnabled) || (entry.id === 'game' && !gameStudioEnabled)) return;
     if (entry.surface === 'techniques') navigatePage({ specialty: entry, skill: null, templates: false, ...lastExplore.current });
-    else if (entry.surface === 'editor') navigatePage({ motion: true, templates: false, ...lastExplore.current }, false, fromPage ? 'from-page' : undefined);
+    // Motion Studio opens Super Agent in its motion mode directly (scenes + composer on top, templates below).
+    else if (entry.surface === 'editor') navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'motion', settings: null, templates: false }, false, fromPage ? 'from-page' : undefined);
+    // Design Studio opens Super Agent in its design mode (prompt box on top, templates below), falling back to image studio when disabled.
     else if (entry.id === 'design' && !kind) {
       if (designStudioEnabled) navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'design', superAgentDesignModule: defaultDesignScene, settings: null, templates: false }, false, fromPage ? 'from-page' : undefined);
       else openStudio(studioDestination(entry, 'text-to-image'), undefined, fromPage);
@@ -1106,7 +1109,10 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     }
     if (navCurrentPage === 'agent') {
       if (navPage.superAgentChat) return undefined;
-      return navPage.superAgentMode === 'game' ? t('Game Studio') : t('Super Agent');
+      if (navPage.superAgentMode === 'game') return t('Game Studio');
+      if (navPage.superAgentMode === 'motion') return t('Motion Studio');
+      if (navPage.superAgentMode === 'design') return t('Design Studio');
+      return t('Super Agent');
     }
     return undefined;
   })();
@@ -1129,8 +1135,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     destination: navTemplatesPage ? null : navPage.studio,
     soundTab: navTemplatesPage ? null : navPage.soundTab ?? null,
     specialty: navPage.specialty,
-    motionActive: !navTemplatesPage && (navPage.motion || navEditorActive),
-    designActive: !navTemplatesPage && (Boolean(navPage.designScene) || navDesignWorkflow),
+    motionActive: !navTemplatesPage && (navPage.motion || navEditorActive || (navSuperAgentActive && navPage.superAgentMode === 'motion')),
+    designActive: !navTemplatesPage && (Boolean(navPage.designScene) || navDesignWorkflow || (navSuperAgentActive && navPage.superAgentMode === 'design')),
     cinemaActive: !navTemplatesPage && navPage.cinemaLanding,
     scenarioActive: !navTemplatesPage && !navSettings && !navDesignWorkflow
       ? (navPage.scenario ?? (navPage.scenarioHub ? 'hub' : null))

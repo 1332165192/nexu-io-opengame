@@ -687,10 +687,6 @@
   justify-content: center;
 }
 
-[data-motion-studio] :is(.om-app-sidebar, .om-app-collapsed-bar) .om-account-trigger .om-default-avatar-icon-solid {
-  display: none;
-}
-
 [data-motion-studio] :is(.om-app-sidebar, .om-app-collapsed-bar) .om-account-trigger .om-avatar[data-round] {
   display: grid;
   place-items: center;

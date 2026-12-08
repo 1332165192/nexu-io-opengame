@@ -88,6 +88,8 @@ export const trackingWorks = pgTable(
     index('idx_tracking_works_author').on(t.authorAccountId),
     index('idx_tracking_works_workspace').on(t.workspaceId),
     index('idx_tracking_works_created').on(t.createdAt),
+    index('idx_tracking_works_created_work').on(t.createdAt.desc(), t.workId.desc()),
+    index('idx_tracking_works_updated_work').on(t.updatedAt.asc(), t.workId.asc()),
   ],
 );
 

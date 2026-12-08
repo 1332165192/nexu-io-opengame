@@ -8,14 +8,9 @@ import { trackMotion } from './tracking';
 import { trackV2ElementClicked } from './trackingV2';
 import { mapCreativePageToV2Page } from '../router/routeRegistry';
 import styles from './BalanceEntry.module.css';
+import { formatBalance } from './balanceFormat';
 
-const amount = (value: string) => { const number = Number(value); return value.trim() !== '' && Number.isFinite(number) ? number : null; };
-
-/** Shows an OpenDesign balance string as dollars with two decimals; anything that is not a number is shown as given. */
-export function formatBalance(balance: string) {
-  const value = amount(balance);
-  return value === null ? `$${balance}` : `$${value.toFixed(2)}`;
-}
+export { formatBalance };
 
 /** The plan's display name: `free` becomes the Free plan; other tiers are capitalised, as the account service names them. */
 export function planLabel(plan: string, t: (message: string, values?: Record<string, string | number>) => string) {

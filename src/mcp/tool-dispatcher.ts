@@ -407,12 +407,13 @@ export class McpToolDispatcher {
         failureCode?: V2ToolFailureCode;
         failureCategory?: V2FailureCategory;
         workId?: string;
+        metricOutcome?: 'ok' | 'error';
       },
     ): void => {
       if (!ctx.skipMcpToolTracking) {
         recordMcpToolCall({
           tool: name,
-          outcome: outcome === 'success' ? 'ok' : 'error',
+          outcome: extra?.metricOutcome ?? (outcome === 'success' ? 'ok' : 'error'),
           durationSeconds: elapsedSecondsSince(startNs),
         });
       }
@@ -565,7 +566,11 @@ export class McpToolDispatcher {
             publication ? () => publication.approvalSelection(ctx.auth, project, argsObj.action as 'publish' | 'resume' | 'stop') : undefined);
           const pending = publishApprovalMcpResult(approval.required, undefined);
           if (pending && 'content' in pending) {
-            emitToolFinished('failure', { failureCode: 'policy_blocked', failureCategory: 'policy' });
+            emitToolFinished('failure', {
+              failureCode: 'policy_blocked',
+              failureCategory: 'policy',
+              metricOutcome: 'ok',
+            });
             return pending as McpToolCallResponse;
           }
           expectedPublication = approval.expectedPublication;
@@ -721,7 +726,11 @@ export class McpToolDispatcher {
       const result = await this.dispatchDomainTool(name, argsObj, ctx);
       const approval = publishApprovalMcpResult(result, undefined);
       if (approval && 'content' in approval) {
-        emitToolFinished('failure', { failureCode: 'policy_blocked', failureCategory: 'policy' });
+        emitToolFinished('failure', {
+          failureCode: 'policy_blocked',
+          failureCategory: 'policy',
+          metricOutcome: 'ok',
+        });
         return approval as McpToolCallResponse;
       }
 

@@ -119,6 +119,7 @@ export function savePersistedStudioDraft(key: string, draft: unknown): void {
         prompt: typeof record.prompt === 'string' ? record.prompt : '',
         references: Array.isArray(record.references) ? record.references : [],
       };
+      if (record.capabilityOptions !== undefined) serializable.capabilityOptions = record.capabilityOptions;
       if (record.relight !== undefined) serializable.relight = record.relight;
       if (record.videoChoices !== undefined) serializable.videoChoices = record.videoChoices;
       if (record.shotPreferences !== undefined) serializable.shotPreferences = record.shotPreferences;
@@ -197,6 +198,7 @@ export function consumeAuthCancelledFromUrl(): boolean {
  * user-entered drafts stay available for a manual resume.
  */
 export function cancelAuthPendingIntent(): void {
+  clearGuestStudioAutoSubmit();
   const existing = readAuthPendingDraft();
   if (!existing) return;
   if (existing.instruction?.trim() || existing.homeDraftSnapshot?.trim()) {
@@ -329,6 +331,60 @@ export function clearAuthPendingDraft(): void {
     // Ignore storage failures.
   }
   notifyAuthPendingDraftChanged();
+}
+
+const GUEST_STUDIO_AUTOSUBMIT_KEY = 'om:guest-studio-autosubmit';
+
+interface GuestStudioAutoSubmitEntry {
+  draftKey: string;
+  savedAt: number;
+}
+
+export function armGuestStudioAutoSubmit(draftKey: string): void {
+  if (typeof window === 'undefined' || !draftKey) return;
+  try {
+    const entry: GuestStudioAutoSubmitEntry = { draftKey, savedAt: Date.now() };
+    window.sessionStorage.setItem(GUEST_STUDIO_AUTOSUBMIT_KEY, JSON.stringify(entry));
+  } catch {
+    // Ignore storage quota / private mode failures.
+  }
+}
+
+export function clearGuestStudioAutoSubmit(draftKey?: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (draftKey) {
+      const raw = window.sessionStorage.getItem(GUEST_STUDIO_AUTOSUBMIT_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<GuestStudioAutoSubmitEntry>;
+      if (parsed.draftKey !== draftKey) return;
+    }
+    window.sessionStorage.removeItem(GUEST_STUDIO_AUTOSUBMIT_KEY);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+export function hasPendingGuestStudioAutoSubmit(draftKey: string, nowMs = Date.now()): boolean {
+  if (typeof window === 'undefined' || !draftKey) return false;
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('auth_cancelled') === '1') {
+      clearGuestStudioAutoSubmit(draftKey);
+      return false;
+    }
+    const raw = window.sessionStorage.getItem(GUEST_STUDIO_AUTOSUBMIT_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Partial<GuestStudioAutoSubmitEntry>;
+    if (parsed.draftKey !== draftKey) return false;
+    if (typeof parsed.savedAt !== 'number' || nowMs - parsed.savedAt > PENDING_DRAFT_TTL_MS) {
+      window.sessionStorage.removeItem(GUEST_STUDIO_AUTOSUBMIT_KEY);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function classifyAuthHttpError(

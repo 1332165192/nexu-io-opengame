@@ -14,6 +14,7 @@ import {
   parseTracertSpmA,
 } from '../../shared/tracking-runtime-config.ts';
 import { resolveTrackingEnvironmentGate } from '../../tracking/v2/ingest-helpers.ts';
+import { cloudTrackingLockReason } from '../cloud-tracking.ts';
 
 const booleanEnv = z.preprocess((value) => {
   if (typeof value === 'boolean') return value;
@@ -294,9 +295,11 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const runtimeVars = new RuntimeEnv(env);
   const trackingFlag = (runtimeVars.get('trackingEnabled') ?? '').toLowerCase();
   const posthogToken = runtimeVars.get('posthogToken') || runtimeVars.get('posthogKey') || '';
+  const trackingLockedOff = cloudTrackingLockReason(env) !== null;
   const hasTrackingSink =
-    Boolean(config.APP_TRACERT_SPM_A) ||
-    ((trackingFlag === '1' || trackingFlag === 'true') && Boolean(posthogToken));
+    !trackingLockedOff &&
+    (Boolean(config.APP_TRACERT_SPM_A) ||
+      ((trackingFlag === '1' || trackingFlag === 'true') && Boolean(posthogToken)));
   const envGate = resolveTrackingEnvironmentGate({
     rawTrackingEnv: config.APP_TRACKING_ENV ?? runtimeVars.raw('trackingEnv'),
     nodeEnv: config.NODE_ENV,

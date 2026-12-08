@@ -6,20 +6,24 @@ import { I18nProvider } from '../i18n/I18n';
 import {
   clearCommunityTabRequest,
   communityFeed,
+  hasUnseenCommunityItems,
   requestCommunityFeed,
   requestCommunityPost,
 } from '../motion/game/gameCommunityFeedData';
+import { setCloudFeatureOverridesForTest } from '../utils/cloudFeatures';
 import { findSuperAgentMode, ModeResourceShowcase } from './ModeResourceShowcase';
 
 const gameMode = findSuperAgentMode('game')!;
 
-describe('ModeResourceShowcase Explore news routing (OPEND-6481)', () => {
+describe('ModeResourceShowcase Community tab and Explore news routing', () => {
   let root: Root | null = null;
   let container: HTMLDivElement | null = null;
 
   beforeEach(() => {
+    localStorage.clear();
     sessionStorage.clear();
     clearCommunityTabRequest();
+    setCloudFeatureOverridesForTest({ gameStudio: true });
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline in test')));
@@ -30,8 +34,10 @@ describe('ModeResourceShowcase Explore news routing (OPEND-6481)', () => {
     container?.remove();
     root = null;
     container = null;
+    localStorage.clear();
     sessionStorage.clear();
     clearCommunityTabRequest();
+    setCloudFeatureOverridesForTest(null);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -67,26 +73,54 @@ describe('ModeResourceShowcase Explore news routing (OPEND-6481)', () => {
     return { getTab };
   };
 
-  it('opens the News top-level tab when entering from an Explore news post', () => {
+  it('opens the Community tab when entering from an Explore news post', () => {
     const firstPost = communityFeed()[0]!;
     requestCommunityPost(firstPost.id);
 
     const { getTab } = renderShowcase(true);
-    expect(getTab('News')?.getAttribute('aria-selected')).toBe('true');
+    expect(getTab('Community')?.getAttribute('aria-selected')).toBe('true');
     expect(getTab('Templates')?.getAttribute('aria-selected')).toBe('false');
   });
 
-  it('opens the News top-level tab when entering from Explore News View all', () => {
+  it('opens the Community tab when selecting View all in Explore News', () => {
     requestCommunityFeed();
 
     const { getTab } = renderShowcase(true);
-    expect(getTab('News')?.getAttribute('aria-selected')).toBe('true');
+    expect(getTab('Community')?.getAttribute('aria-selected')).toBe('true');
     expect(getTab('Templates')?.getAttribute('aria-selected')).toBe('false');
   });
 
   it('keeps the Templates top-level tab selected for normal template browsing', () => {
     const { getTab } = renderShowcase(true);
     expect(getTab('Templates')?.getAttribute('aria-selected')).toBe('true');
-    expect(getTab('News')?.getAttribute('aria-selected')).toBe('false');
+    expect(getTab('Community')?.getAttribute('aria-selected')).toBe('false');
+  });
+
+  it.each([true, false])('shows the Community filter only as a fallback when game discovery is %s', discoveryAvailable => {
+    setCloudFeatureOverridesForTest({ gameStudio: discoveryAvailable });
+    const { getTab } = renderShowcase(true);
+    const filters = container!.querySelector('[role="tablist"][aria-label="Template filters"]');
+    expect(filters).not.toBeNull();
+    const filterLabels = [...filters!.querySelectorAll('[role="tab"]')].map(tab => tab.textContent?.trim());
+    expect(filterLabels.includes('Community')).toBe(!discoveryAvailable);
+    expect(Boolean(getTab('Community'))).toBe(discoveryAvailable);
+  });
+
+  it('shows the group icon and clears the unread dot after visiting Community', () => {
+    expect(hasUnseenCommunityItems()).toBe(true);
+    const { getTab } = renderShowcase(true);
+    const communityTab = getTab('Community')!;
+    const dot = '.om-game-community-tab-dot';
+    expect(communityTab.getAttribute('aria-selected')).toBe('false');
+    expect(communityTab.querySelector('svg[data-remix-icon="group-line"]')).not.toBeNull();
+    expect(communityTab.querySelector(dot)?.getAttribute('aria-hidden')).toBe('true');
+
+    act(() => communityTab.click());
+    expect(communityTab.getAttribute('aria-selected')).toBe('true');
+    expect(communityTab.querySelector(dot)).toBeNull();
+    expect(hasUnseenCommunityItems()).toBe(false);
+
+    act(() => getTab('Templates')!.click());
+    expect(communityTab.querySelector(dot)).toBeNull();
   });
 });
