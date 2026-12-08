@@ -1,5 +1,6 @@
 {
   "zh-CN": {
+    "View plans": "查看套餐",
     "Billing needs attention": "账单需要处理",
     "Credits required to continue": "需要补充额度以继续",
     "Concurrency limit reached": "已达并发任务上限",
@@ -79,6 +80,7 @@
     "Free (signup grant)": "免费"
   },
   "ja": {
+    "View plans": "プランを見る",
     "Billing needs attention": "お支払い状況の確認が必要です",
     "Credits required to continue": "続行するにはクレジットが必要です",
     "Concurrency limit reached": "同時実行の上限に達しました",
@@ -158,6 +160,7 @@
     "Free (signup grant)": "無料"
   },
   "ko": {
+    "View plans": "플랜 보기",
     "Billing needs attention": "결제 확인이 필요합니다",
     "Credits required to continue": "계속하려면 크레딧이 필요합니다",
     "Concurrency limit reached": "동시 작업 한도에 도달했습니다",
@@ -237,6 +240,7 @@
     "Free (signup grant)": "무료"
   },
   "de": {
+    "View plans": "Pläne ansehen",
     "Billing needs attention": "Abrechnung prüfen",
     "Credits required to continue": "Guthaben zum Fortfahren erforderlich",
     "Concurrency limit reached": "Parallelitätslimit erreicht",
@@ -316,6 +320,7 @@
     "Free (signup grant)": "Kostenlos"
   },
   "fr": {
+    "View plans": "Voir les forfaits",
     "Billing needs attention": "Facturation à vérifier",
     "Credits required to continue": "Crédits requis pour continuer",
     "Concurrency limit reached": "Limite de tâches simultanées atteinte",
@@ -395,6 +400,7 @@
     "Free (signup grant)": "Gratuit"
   },
   "ru": {
+    "View plans": "Тарифы",
     "Billing needs attention": "Требуется проверка оплаты",
     "Credits required to continue": "Нужны кредиты для продолжения",
     "Concurrency limit reached": "Достигнут лимит параллельных задач",
@@ -474,6 +480,7 @@
     "Free (signup grant)": "Бесплатно"
   },
   "es": {
+    "View plans": "Ver planes",
     "Billing needs attention": "La facturación requiere atención",
     "Credits required to continue": "Se necesitan créditos para continuar",
     "Concurrency limit reached": "Límite de tareas simultáneas alcanzado",
@@ -553,6 +560,7 @@
     "Free (signup grant)": "Gratis"
   },
   "pt-BR": {
+    "View plans": "Ver planos",
     "Billing needs attention": "Cobrança precisa de atenção",
     "Credits required to continue": "Créditos necessários para continuar",
     "Concurrency limit reached": "Limite de tarefas simultâneas atingido",
@@ -632,6 +640,7 @@
     "Free (signup grant)": "Grátis"
   },
   "it": {
+    "View plans": "Vedi i piani",
     "Billing needs attention": "Fatturazione da verificare",
     "Credits required to continue": "Crediti necessari per continuare",
     "Concurrency limit reached": "Limite di attività simultanee raggiunto",
@@ -711,6 +720,7 @@
     "Free (signup grant)": "Gratis"
   },
   "tr": {
+    "View plans": "Planları gör",
     "Billing needs attention": "Faturalandırma kontrol edilmeli",
     "Credits required to continue": "Devam etmek için kredi gerekli",
     "Concurrency limit reached": "Eşzamanlı görev sınırına ulaşıldı",
