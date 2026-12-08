@@ -187,6 +187,8 @@ export function McpConnectionPage({ openLibrary: openLibraryRaw, openProviders: 
       active={false}
       onNavigate={footerNav?.onNavigate}
       onChooseStudio={footerNav?.onChooseStudio}
+      onModelHub={footerNav?.onModelHub}
+      onOpenAgent={footerNav?.onOpenAgent}
       onBrandKit={footerNav?.onBrandKit}
       onMcp={() => scrollTo('mcp-title')}
       onStartScenario={footerNav?.onStartScenario}

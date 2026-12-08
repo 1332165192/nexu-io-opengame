@@ -433,7 +433,9 @@
     "Company": "公司",
     "Careers": "招聘",
     "FAQ": "常见问题",
-    "Documentation": "文档"
+    "Documentation": "文档",
+    "Become a Partner": "成为合伙人",
+    "Agent models": "Agent 模型"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -869,7 +871,9 @@
     "Company": "会社",
     "Careers": "採用情報",
     "FAQ": "よくある質問",
-    "Documentation": "ドキュメント"
+    "Documentation": "ドキュメント",
+    "Become a Partner": "パートナーになる",
+    "Agent models": "Agent モデル"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1305,7 +1309,9 @@
     "Company": "회사",
     "Careers": "채용",
     "FAQ": "자주 묻는 질문",
-    "Documentation": "문서"
+    "Documentation": "문서",
+    "Become a Partner": "파트너 되기",
+    "Agent models": "Agent 모델"
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -1741,7 +1747,9 @@
     "Company": "Unternehmen",
     "Careers": "Karriere",
     "FAQ": "Häufige Fragen",
-    "Documentation": "Dokumentation"
+    "Documentation": "Dokumentation",
+    "Become a Partner": "Partner werden",
+    "Agent models": "Agent-Modelle"
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -2177,7 +2185,9 @@
     "Company": "Entreprise",
     "Careers": "Carrières",
     "FAQ": "FAQ",
-    "Documentation": "Documentation"
+    "Documentation": "Documentation",
+    "Become a Partner": "Devenir partenaire",
+    "Agent models": "Modèles d’agent"
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -2613,7 +2623,9 @@
     "Company": "Компания",
     "Careers": "Карьера",
     "FAQ": "Частые вопросы",
-    "Documentation": "Документация"
+    "Documentation": "Документация",
+    "Become a Partner": "Стать партнёром",
+    "Agent models": "Модели Agent"
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -3049,7 +3061,9 @@
     "Company": "Empresa",
     "Careers": "Empleo",
     "FAQ": "Preguntas frecuentes",
-    "Documentation": "Documentación"
+    "Documentation": "Documentación",
+    "Become a Partner": "Hazte socio",
+    "Agent models": "Modelos de Agent"
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -3485,7 +3499,9 @@
     "Company": "Empresa",
     "Careers": "Carreiras",
     "FAQ": "Perguntas frequentes",
-    "Documentation": "Documentação"
+    "Documentation": "Documentação",
+    "Become a Partner": "Torne-se parceiro",
+    "Agent models": "Modelos de Agent"
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -3921,7 +3937,9 @@
     "Company": "Azienda",
     "Careers": "Lavora con noi",
     "FAQ": "Domande frequenti",
-    "Documentation": "Documentazione"
+    "Documentation": "Documentazione",
+    "Become a Partner": "Diventa partner",
+    "Agent models": "Modelli Agent"
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -4357,6 +4375,8 @@
     "Company": "Şirket",
     "Careers": "Kariyer",
     "FAQ": "SSS",
-    "Documentation": "Belgeler"
+    "Documentation": "Belgeler",
+    "Become a Partner": "İş ortağı olun",
+    "Agent models": "Agent modelleri"
   }
 }

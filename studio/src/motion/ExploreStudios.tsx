@@ -542,9 +542,23 @@ function ExploreStudiosView({ pathname, ...props }: ExploreProps & { pathname: s
     else { const studio = findTechniqueStudio('game'); if (studio) props.onChooseStudio(studio); }
   };
   const homeTemplatesRoot = useRef<HTMLDivElement>(null);
+  const footer = (
+    <SiteFooter
+      active={props.active}
+      onNavigate={props.onNavigate}
+      onChooseStudio={props.onChooseStudio}
+      onModelHub={props.onModelHub}
+      onOpenAgent={props.onOpenAgent}
+      onBrandKit={props.onBrandKit}
+      onMcp={props.onMcp}
+      onStartScenario={props.onStartScenario}
+      onOpenScenarioHub={props.onOpenScenarioHub}
+    />
+  );
   if (isExploreHome && pathname.replace(/\/$/, '') === HOME_COMMUNITY_PATH) {
     return <main className="om-explore" data-home-community>
       <Suspense fallback={null}><HomeCommunity onOpenGame={id => openGame(id)} onOpenAgent={() => props.onBuildGameInSuperAgent ? props.onBuildGameInSuperAgent() : openGame()} /></Suspense>
+      {footer}
     </main>;
   }
   return <main className="om-explore" data-home-landing={isExploreHome || undefined}>
@@ -575,14 +589,6 @@ function ExploreStudiosView({ pathname, ...props }: ExploreProps & { pathname: s
         <ExploreCollection key={locale + '/' + (community?.id ?? '')} firstPages={firstPages} community={community} blackFridayHero={showBlackFridayHero} {...props} />
       </div>
     </div>}
-    <SiteFooter
-      active={props.active}
-      onNavigate={props.onNavigate}
-      onChooseStudio={props.onChooseStudio}
-      onBrandKit={props.onBrandKit}
-      onMcp={props.onMcp}
-      onStartScenario={props.onStartScenario}
-      onOpenScenarioHub={props.onOpenScenarioHub}
-    />
+    {footer}
   </main>;
 }

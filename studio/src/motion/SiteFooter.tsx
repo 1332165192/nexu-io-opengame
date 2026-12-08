@@ -17,6 +17,9 @@ import { generationMenuModels, imageScene } from './imageMenuModels';
 import { peekCachedGateway } from './gatewayCache';
 import { useMediaCatalog } from './useMediaCatalog';
 import { destinationTarget, reportCreativeClick, type CreativeTarget } from './exploreTracking';
+import { HOME_COMMUNITY_PATH } from './homeRoutes';
+import { workspacePageHref } from './workspacePageRouting';
+import { writeWorkspaceHistory } from '../utils/workspaceHistory';
 import './siteFooter.css';
 
 const OPEN_DESIGN_SITE = 'https://open-design.ai';
@@ -48,9 +51,7 @@ const footerWorkspaceExternalLinks = [
 const footerCompanyLinks: ReadonlyArray<{ label: string; path?: string; href?: string }> = [
   { label: 'About', path: '/about/' },
   { label: 'Careers', path: '/careers/' },
-  { label: 'Terms of Service', path: '/terms/' },
-  { label: 'Privacy Policy', path: '/privacy/' },
-  { label: 'Refund Policy', path: '/refund-policy/' },
+  { label: 'Become a Partner', path: '/affiliates/' },
   { label: 'FAQ', path: '/faq/' },
   { label: 'Report an issue', href: `${GITHUB_REPOSITORY}/issues/new/choose` },
 ];
@@ -66,11 +67,30 @@ const footerStudioOrder: ReadonlyArray<{ id: CreativeStudio['id']; label: string
   { id: 'ads', label: 'Ad Studio' },
 ];
 const footerVideoScene = studioScenes.find(scene => scene.id === 'text-to-video')!;
-const fallbackFooterImageModels = openDesignModels
-  .filter(model => model.modality === 'image')
-  .map(model => ({ key: `image:${model.modelId}`, label: model.label, modelId: `opendesign:${model.modelId}` }));
+const NANO_BANANA_3_MODEL = { key: 'image:nano-banana-3', label: 'Nano Banana 3', modelId: 'opendesign:nano-banana-3-lite' } as const;
+const fallbackFooterImageModels = [
+  ...openDesignModels
+    .filter(model => model.modality === 'image')
+    .map(model => ({ key: `image:${model.modelId}`, label: model.label, modelId: `opendesign:${model.modelId}` })),
+  NANO_BANANA_3_MODEL,
+];
 const fallbackFooterVideoModels = openDesignVideoModels
   .map(model => ({ key: `video:${model.modelId}`, label: model.label, modelId: `opendesign:${model.modelId}` }));
+const footerAgentModels = [
+  { id: 'claude-fable-5-2', label: 'Claude Fable 5.2', hubId: 'fable-5-2' },
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+] as const;
+
+function openCommunityPage() {
+  const explore = new URL(workspacePageHref(window.location.href, { explore: true, community: null, medium: null }), window.location.origin);
+  explore.pathname = HOME_COMMUNITY_PATH;
+  const target = explore.pathname + explore.search + explore.hash;
+  if (window.location.pathname.replace(/\/$/, '') === HOME_COMMUNITY_PATH) {
+    document.querySelector('main.om-explore')?.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
+  writeWorkspaceHistory(target);
+}
 
 const track = (
   element: Parameters<typeof reportCreativeClick>[2],
@@ -93,6 +113,8 @@ function FooterSocialGlyph({ id }: { id: FooterSocialIcon }) {
 export type SiteFooterNavigation = {
   onNavigate?: (destination: StudioDestination) => void;
   onChooseStudio?: (studio: CreativeStudio) => void;
+  onModelHub?: (id: string) => void;
+  onOpenAgent?: () => void;
   onBrandKit?: () => void;
   onMcp?: () => void;
   onStartScenario?: (id: ScenarioId) => void;
@@ -112,6 +134,8 @@ export const SiteFooter = memo(function SiteFooter({
   active = false,
   onNavigate,
   onChooseStudio,
+  onModelHub,
+  onOpenAgent,
   onBrandKit,
   onMcp,
   onStartScenario,
@@ -134,8 +158,21 @@ export const SiteFooter = memo(function SiteFooter({
   const catalogProviders = resolvedCatalog?.status.providers ?? [];
   const liveImageModels = generationMenuModels(catalogModels, catalogProviders, imageScene).slice(0, 6);
   const liveVideoModels = generationMenuModels(catalogModels, catalogProviders, footerVideoScene).slice(0, 6);
-  const imageModels = liveImageModels.length > 0
-    ? liveImageModels.map(family => ({ key: family.key, label: family.label, modelId: family.representative.id }))
+  const mappedLiveImageModels = liveImageModels
+    .map(family => {
+      const isNanoBanana3 = /nano[\s._/-]*banana[\s._/-]*3/i.test(family.representative.modelId)
+        || /nano[\s._/-]*banana[\s._/-]*3/i.test(family.label);
+      return {
+        key: isNanoBanana3 ? NANO_BANANA_3_MODEL.key : family.key,
+        label: isNanoBanana3 ? NANO_BANANA_3_MODEL.label : family.label,
+        modelId: family.representative.id,
+      };
+    })
+    .filter((model, index, list) => list.findIndex(item => item.key === model.key) === index);
+  const imageModels = mappedLiveImageModels.length > 0
+    ? (mappedLiveImageModels.some(model => model.key === NANO_BANANA_3_MODEL.key)
+        ? mappedLiveImageModels
+        : [...mappedLiveImageModels.slice(0, 5), NANO_BANANA_3_MODEL])
     : fallbackFooterImageModels;
   const videoModels = liveVideoModels.length > 0
     ? liveVideoModels.map(family => ({ key: family.key, label: family.label, modelId: family.representative.id }))
@@ -204,7 +241,7 @@ export const SiteFooter = memo(function SiteFooter({
           </div>}
         </div>
 
-        {/* Column 2: Image models + Video models */}
+        {/* Column 2: Image models + Video models + Agent models */}
         <div className="om-capability-column-stack">
           <div className="om-capability-section">
             <h3>{t('Image models')}</h3>
@@ -226,6 +263,18 @@ export const SiteFooter = memo(function SiteFooter({
                   const target = sceneDestination(footerVideoScene, null, model.modelId);
                   track('select_model', { medium: 'video', model: model.modelId, ...destinationTarget(target) });
                   onNavigate?.(target);
+                }}>{model.label}</Button>
+              ))}
+            </div>
+          </div>
+          <div className="om-capability-section">
+            <h3>{t('Agent models')}</h3>
+            <div className="om-capability-list">
+              {footerAgentModels.map(model => (
+                <Button variant="plain" className="om-nav-item" key={model.id} onClick={() => {
+                  track('select_model', { model: model.id });
+                  if ('hubId' in model && onModelHub) onModelHub(model.hubId);
+                  else onOpenAgent?.();
                 }}>{model.label}</Button>
               ))}
             </div>
@@ -253,6 +302,7 @@ export const SiteFooter = memo(function SiteFooter({
           <div className="om-capability-section">
             <h3>{t('Workspace')}</h3>
             <div className="om-capability-list">
+              <Button variant="plain" className="om-nav-item" onClick={() => { track('open_studio', { navTarget: 'community' }); openCommunityPage(); }}>{t('Community', undefined, 'home nav')}</Button>
               <Button variant="plain" className="om-nav-item" onClick={event => { track('template_library'); openLibrary?.(event.currentTarget); }}>{t('Template library')}</Button>
               <Button variant="plain" className="om-nav-item" onClick={() => { track('open_brand_kit'); onBrandKit?.(); }}>{t('Brand Kit')}</Button>
               <Button variant="plain" className="om-nav-item" onClick={() => { track('open_assets'); openAssets?.(); }}>{t('Workspace assets')}</Button>
