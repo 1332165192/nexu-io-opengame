@@ -1526,8 +1526,17 @@ export class DesignProjects {
             const entryPath = path.join(dir, entry);
             const rawHtml = await readFile(entryPath, 'utf8').catch(() => null);
             if (rawHtml !== null) {
+              const cssFiles = new Map<string, string>();
+              if (template) {
+                for (const rel of template.files) {
+                  const safe = cleanDesignPath(rel);
+                  if (fileKind(safe) !== 'css') continue;
+                  const cssText = await readFile(path.join(dir, safe), 'utf8').catch(() => null);
+                  if (cssText !== null) cssFiles.set(safe, cssText);
+                }
+              }
               const tokensHref = tokensCssHrefForEntry(entry, 'tokens.css');
-              const linkedHtml = injectTokensStylesheetLink(rawHtml, tokensHref, entry, 'tokens.css');
+              const linkedHtml = injectTokensStylesheetLink(rawHtml, tokensHref, entry, 'tokens.css', cssFiles);
               if (linkedHtml !== rawHtml) {
                 await writeFile(entryPath, linkedHtml, 'utf8');
               }

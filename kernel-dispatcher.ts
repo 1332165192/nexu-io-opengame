@@ -637,8 +637,7 @@ export async function dispatchKernelTool(
       }
       // studio === 'design': verifier="verify" (or verifier="check" with headless/PPTX options) runs full headless verification.
       const hasDesignVerifyOptions =
-        params.entry !== undefined
-        || params.viewports !== undefined
+        params.viewports !== undefined
         || params.steps !== undefined
         || params.checkExportedPptx !== undefined
         || params.exportId !== undefined;
@@ -656,7 +655,10 @@ export async function dispatchKernelTool(
         };
       }
       // Fast static design check (entry integrity + deterministic design system audit)
-      const checkResult = await designProjectsFor(store.directory).check(args.projectId);
+      const checkResult = await designProjectsFor(store.directory).check(
+        args.projectId,
+        typeof params.entry === 'string' ? { entry: params.entry } : {},
+      );
       return {
         studio: 'design',
         verifier: 'check',

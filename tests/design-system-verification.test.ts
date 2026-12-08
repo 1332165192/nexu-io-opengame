@@ -96,6 +96,68 @@ test('tokensCssHrefForEntry and injectTokensStylesheetLink handle root, nested e
   const injectedRootAbs = injectTokensStylesheetLink(rootAbsolute, './tokens.css', 'index.html');
   assert.match(injectedRootAbs, /<link rel="stylesheet" href="\.\/tokens\.css" \/>/);
 
+  // Inline <script> string containing <link ... tokens.css> and </head> must neither spoof link detection nor hijack injection placement.
+  const scriptSpoof = `<!doctype html>
+<html>
+<head>
+  <title>Script Fixture</title>
+  <script>
+    const snippet = '<head><link rel="stylesheet" href="./tokens.css" /></head>';
+  </script>
+  <style>/* </head> */ body { margin: 0; }</style>
+</head>
+<body></body>
+</html>`;
+  const injectedScriptSpoof = injectTokensStylesheetLink(scriptSpoof, './tokens.css', 'index.html');
+  assert.notEqual(injectedScriptSpoof, scriptSpoof);
+  assert.ok(
+    injectedScriptSpoof.includes(`const snippet = '<head><link rel="stylesheet" href="./tokens.css" /></head>';`),
+    'script literal must remain completely intact',
+  );
+  const realLinkIdx = injectedScriptSpoof.lastIndexOf('<link rel="stylesheet" href="./tokens.css" />');
+  const scriptCloseIdx = injectedScriptSpoof.indexOf('</script>');
+  const styleCloseIdx = injectedScriptSpoof.indexOf('</style>');
+  const realHeadCloseIdx = injectedScriptSpoof.lastIndexOf('</head>');
+  assert.ok(realLinkIdx > scriptCloseIdx, 'injected link must appear after </script>');
+  assert.ok(realLinkIdx > styleCloseIdx, 'injected link must appear after </style>');
+  assert.ok(realLinkIdx < realHeadCloseIdx, 'injected link must appear before the real </head>');
+  assert.equal(
+    injectTokensStylesheetLink(injectedScriptSpoof, './tokens.css', 'index.html'),
+    injectedScriptSpoof,
+    'second injection after script-spoof fixture must be idempotent',
+  );
+
+  // Transitive @import via linked CSS avoids injecting a duplicate <link> when project files are supplied.
+  const transitiveHtml = `<!doctype html>
+<html>
+<head>
+  <link rel="stylesheet" href="./styles/app.css" />
+</head>
+<body></body>
+</html>`;
+  assert.equal(
+    injectTokensStylesheetLink(transitiveHtml, './tokens.css', 'index.html', 'tokens.css', {
+      'styles/app.css': '@import "../tokens.css";\nbody { color: var(--fg); }',
+    }),
+    transitiveHtml,
+    'transitive @import of tokens.css must not receive a duplicate <link>',
+  );
+  assert.equal(
+    injectTokensStylesheetLink(transitiveHtml, './tokens.css', 'index.html', 'tokens.css', {
+      'styles/app.css': '@import "./base.css";',
+      'styles/base.css': '@import url("../tokens.css");',
+    }),
+    transitiveHtml,
+    'multi-hop transitive @import must not receive a duplicate <link>',
+  );
+  assert.match(
+    injectTokensStylesheetLink(transitiveHtml, './tokens.css', 'index.html', 'tokens.css', {
+      'styles/app.css': 'body { margin: 0; }',
+    }),
+    /<link rel="stylesheet" href="\.\/tokens\.css" \/>/,
+    'linked CSS without tokens.css @import must still receive the <link>',
+  );
+
   // Nested entry injects ../tokens.css and is idempotent.
   const nested = '<html><head><title>Deck</title></head><body></body></html>';
   const nestedOnce = injectTokensStylesheetLink(nested, '../tokens.css', 'assets/template.html');
@@ -245,7 +307,7 @@ test('auditDesignSystem enforces hard diagnostics for missing link, deleted toke
   assert.equal(missingLink.tokensLinked, false);
   assert.ok(missingLink.hardDiagnostics.some(d => d.code === 'TOKENS_LINK_MISSING'));
 
-  // 3. Commented-out link still hard fails.
+  // 3. Commented-out link or <script>-embedded link string still hard fails.
   const commentedHtml = validHtml.replace(
     '<link rel="stylesheet" href="./tokens.css" />',
     '<!-- <link rel="stylesheet" href="./tokens.css" /> -->',
@@ -258,6 +320,23 @@ test('auditDesignSystem enforces hard diagnostics for missing link, deleted toke
   });
   assert.equal(commentedLink.ok, false);
   assert.ok(commentedLink.hardDiagnostics.some(d => d.code === 'TOKENS_LINK_MISSING'));
+
+  const scriptStringHtml = `<!doctype html>
+<html>
+<head>
+  <script>const html = '<link rel="stylesheet" href="./tokens.css" /><style>@import "./tokens.css";</style>';</script>
+</head>
+<body><h1>Not really linked</h1></body>
+</html>`;
+  const scriptStringAudit = auditDesignSystem({
+    entry: 'index.html',
+    files: { 'index.html': scriptStringHtml, 'tokens.css': SAMPLE_TOKENS_CSS },
+    designSystemId: 'stripe',
+    expectedTokensCss: SAMPLE_TOKENS_CSS,
+  });
+  assert.equal(scriptStringAudit.ok, false);
+  assert.equal(scriptStringAudit.tokensLinked, false);
+  assert.ok(scriptStringAudit.hardDiagnostics.some(d => d.code === 'TOKENS_LINK_MISSING'));
 
   // 3b. Root-absolute /tokens.css breaks under /api/design/raw/<id>/ preview routes and exported ZIPs -> hard fails.
   const rootAbsHtml = validHtml.replace('href="./tokens.css"', 'href="/tokens.css"');
@@ -660,6 +739,58 @@ test('opendesign_verify verifier="check" enforces DS guard for both catalog DS a
     assert.equal(customCheckWarn.ok, true, 'soft warning must not fail check');
     assert.equal(customCheckWarn.designSystemAudit.softWarnings.length, 1);
     assert.ok(customCheckWarn.warnings.length >= 1);
+
+    // 7. Passing `entry` to verifier="check" stays on the fast static check path (never escalates to headless verify).
+    const multiPage = await service.create({
+      requestId: 'kernel-ds-check-entry-create',
+      scenario: 'prototype',
+      designSystemId: 'stripe',
+      title: 'Multi-page Fast Check',
+    });
+    await service.write(multiPage.id, {
+      requestId: 'kernel-ds-check-entry-pages',
+      expectedRevision: multiPage.revision,
+      files: [
+        {
+          path: 'pricing.html',
+          content: '<!doctype html><html><head><title>Pricing</title></head><body><h1>No tokens link</h1></body></html>',
+        },
+      ],
+    });
+    const fastCheckDefault: any = await phase1.callKernel('opendesign_verify', {
+      studio: 'design',
+      projectId: multiPage.id,
+      verifier: 'check',
+      entry: 'index.html',
+    });
+    assert.equal(fastCheckDefault.verifier, 'check');
+    assert.equal(fastCheckDefault.entry, 'index.html');
+    assert.equal(fastCheckDefault.ok, true);
+    assert.equal(fastCheckDefault.viewports, undefined, 'verifier="check" with entry must stay on fast static path');
+    assert.equal(fastCheckDefault.contactSheetPath, undefined);
+
+    const fastCheckPricing: any = await phase1.callKernel('opendesign_verify', {
+      studio: 'design',
+      projectId: multiPage.id,
+      verifier: 'check',
+      entry: 'pricing.html',
+    });
+    assert.equal(fastCheckPricing.verifier, 'check');
+    assert.equal(fastCheckPricing.entry, 'pricing.html');
+    assert.equal(fastCheckPricing.ok, false);
+    assert.equal(fastCheckPricing.viewports, undefined, 'verifier="check" with entry must not launch headless verify');
+    assert.ok(fastCheckPricing.designSystemAudit.hardDiagnostics.some((d: any) => d.code === 'TOKENS_LINK_MISSING'));
+
+    const fastCheckNestedParams: any = await phase1.callKernel('opendesign_verify', {
+      studio: 'design',
+      projectId: multiPage.id,
+      verifier: 'check',
+      params: { entry: 'pricing.html' },
+    });
+    assert.equal(fastCheckNestedParams.verifier, 'check');
+    assert.equal(fastCheckNestedParams.entry, 'pricing.html');
+    assert.equal(fastCheckNestedParams.ok, false);
+    assert.equal(fastCheckNestedParams.viewports, undefined);
   } finally {
     await cleanup();
   }

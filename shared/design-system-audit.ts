@@ -230,11 +230,6 @@ function maskCssComments(css: string): string {
   return out;
 }
 
-/** Mask HTML comments only, preserving exact character offsets and line numbers. */
-function maskHtmlComments(html: string): string {
-  return html.replace(/<!--[\s\S]*?(?:-->|$)/g, match => maskSpanPreservingNewlines(match));
-}
-
 function findTagEnd(html: string, start: number): number {
   let quote: string | null = null;
   for (let i = start; i < html.length; i++) {
@@ -392,10 +387,12 @@ function extractCssImports(css: string): string[] {
 }
 
 function extractEntryStylesheetRefs(html: string, entryPath: string): string[] {
-  const noComments = maskHtmlComments(html);
+  // Mask comments, <script>, and <svg> blocks so string literals inside scripts
+  // or SVG subtrees cannot spoof active document stylesheet links.
+  const masked = maskHtmlExcludedBlocks(html);
   const refs: string[] = [];
 
-  for (const match of noComments.matchAll(/<link\b[^>]*>/gi)) {
+  for (const match of masked.matchAll(/<link\b[^>]*>/gi)) {
     const attrs = parseHtmlAttributes(match[0]);
     const relTokens = (attrs.rel ?? '').toLowerCase().split(/\s+/).filter(Boolean);
     if (!relTokens.includes('stylesheet') || relTokens.includes('alternate')) continue;
@@ -404,7 +401,7 @@ function extractEntryStylesheetRefs(html: string, entryPath: string): string[] {
     if (resolved) refs.push(resolved);
   }
 
-  for (const match of noComments.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
+  for (const match of masked.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
     for (const imp of extractCssImports(match[1])) {
       const resolved = resolveLocalAssetRef(entryPath, imp);
       if (resolved) refs.push(resolved);
@@ -455,27 +452,42 @@ function entryLinksTokensTransitively(
 /**
  * Idempotently inject `<link rel="stylesheet" href="..." />` into an entry HTML
  * document's `<head>`. Never duplicates if the HTML already links or imports
- * `tokens.css` (ignoring HTML/CSS comments).
+ * `tokens.css` directly (or transitively through linked CSS files when `files`
+ * is provided), while ignoring HTML/CSS comments, `<script>`, and `<svg>` blocks.
  */
 export function injectTokensStylesheetLink(
   html: string,
   href = './tokens.css',
   entryPath = 'index.html',
   tokensPath = 'tokens.css',
+  files?: ReadonlyMap<string, string | Buffer> | Readonly<Record<string, string | Buffer>>,
 ): string {
+  const normalizedEntry = normalizePosixPath(entryPath || 'index.html');
   const normalizedTokens = normalizePosixPath(tokensPath);
   const resolvedHref = resolveLocalAssetRef(entryPath, href) ?? normalizedTokens;
-  if (
-    htmlLinksTokensDirectly(html, entryPath, normalizedTokens)
-    || htmlLinksTokensDirectly(html, entryPath, resolvedHref)
-  ) {
+  const fileMap = files ? toFileMap(files, normalizedEntry) : undefined;
+  const alreadyLinked = fileMap
+    ? (
+      entryLinksTokensTransitively(html, entryPath, normalizedTokens, fileMap)
+      || entryLinksTokensTransitively(html, entryPath, resolvedHref, fileMap)
+    )
+    : (
+      htmlLinksTokensDirectly(html, entryPath, normalizedTokens)
+      || htmlLinksTokensDirectly(html, entryPath, resolvedHref)
+    );
+  if (alreadyLinked) {
     return html;
   }
 
   const linkTag = `<link rel="stylesheet" href="${href}" />`;
-  const noComments = maskHtmlComments(html);
+  // Mask comments, <script>, <svg>, and raw-text <style> bodies so string literals
+  // or CSS comments like `</head>` never hijack head-tag insertion indices.
+  const maskedForHeadPlacement = maskHtmlExcludedBlocks(html).replace(
+    /<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/gi,
+    match => maskSpanPreservingNewlines(match),
+  );
 
-  const headCloseMatch = /<\/head\s*>/i.exec(noComments);
+  const headCloseMatch = /<\/head\s*>/i.exec(maskedForHeadPlacement);
   if (headCloseMatch) {
     const idx = headCloseMatch.index;
     const prevNewline = html.lastIndexOf('\n', idx - 1);
@@ -488,13 +500,13 @@ export function injectTokensStylesheetLink(
     return `${html.slice(0, idx)}${linkTag}${html.slice(idx)}`;
   }
 
-  const headOpenMatch = /<head\b[^>]*>/i.exec(noComments);
+  const headOpenMatch = /<head\b[^>]*>/i.exec(maskedForHeadPlacement);
   if (headOpenMatch) {
     const after = headOpenMatch.index + headOpenMatch[0].length;
     return `${html.slice(0, after)}\n  ${linkTag}${html.slice(after)}`;
   }
 
-  const htmlOpenMatch = /<html\b[^>]*>/i.exec(noComments);
+  const htmlOpenMatch = /<html\b[^>]*>/i.exec(maskedForHeadPlacement);
   if (htmlOpenMatch) {
     const after = htmlOpenMatch.index + htmlOpenMatch[0].length;
     return `${html.slice(0, after)}\n<head>\n  ${linkTag}\n</head>${html.slice(after)}`;
