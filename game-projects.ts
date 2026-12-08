@@ -2446,7 +2446,8 @@ export class GameProjects {
       try { return await readFile(await safeFile(root, folder === 'playtests' ? rest.join('/') : name)); }
       catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
     },
-    remove: async gameId => { await rm(this.playtestDiagnosticsDir(gameId), { recursive: true, force: true }).catch(() => {}); },
+    // `delete()` removes the playtest folder and the trailer folder goes with the game's folder.
+    remove: async () => {},
   };
   /** A workspace game's metadata; GAME_NOT_FOUND when there is no such game. */
   private async storedGame(id: string): Promise<StoredGame> {
