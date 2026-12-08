@@ -34,6 +34,10 @@ test('Strict self-test reports reject absent, malformed and false results with r
   const [failure] = normalizeSelfTestAssertions({ score: { pass: false, detail: 'Award ten points per coin.' } }, true);
   assert.equal(failure.name, 'selfTest:score');
   assert.equal(failure.reason, 'Award ten points per coin.');
+  for (const name of ['pass', 'passed']) {
+    const checks = normalizeSelfTestAssertions({ score: { pass: true }, [name]: { pass: false } }, true);
+    assert.equal(checks.find(check => check.name === `selfTest:${name}`)?.passed, false);
+  }
 });
 
 test('Authoring requires a passing playtest for the current source revision', async t => {
