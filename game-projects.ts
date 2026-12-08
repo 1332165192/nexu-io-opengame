@@ -3101,6 +3101,8 @@ export class GameProjects {
     const { reaction: _reaction, favorite: _favorite, trailer:_trailer, shareStats: _shareStats, ...stored } = game;
     await this.games.save(jsonCopy({ ...stored, id }), basis).catch(error => {
       if (error?.code === GAME_SAVE_CONFLICT) throw new GameError('The game was changed by another request. Reload it and try again.', 409, GAME_SAVE_CONFLICT, false);
+      // The game was deleted meanwhile, for example by another replica; the save wrote nothing.
+      if (error?.code === 'ENOENT') throw new GameError('Game not found', 404, 'GAME_NOT_FOUND', false);
       throw error;
     });
   }
@@ -4308,8 +4310,11 @@ server.listen(port, '127.0.0.1', () => {
       }
       // Metadata is the final commit step; a failure restores the entire source batch.
       metadataAttempted = true;
-      // A save refused because the game changed elsewhere wrote nothing, so there is nothing to restore.
-      await this.save(id, stored).catch(error => { if (error?.code === GAME_SAVE_CONFLICT) metadataAttempted = false; throw error; });
+      // A save refused because the game changed or was deleted elsewhere wrote nothing, so there is nothing to restore.
+      await this.save(id, stored).catch(error => {
+        if (error?.code === GAME_SAVE_CONFLICT || error?.code === 'GAME_NOT_FOUND') metadataAttempted = false;
+        throw error;
+      });
       return await result();
     } catch (error) {
       const failures: unknown[] = [];

@@ -35,7 +35,8 @@ export interface GameStore {
   /**
    * Saves the game's metadata. `basis` is the record this store read that the save changes: when another process
    * saved the game since that read, the save is refused with `GAME_SAVE_CONFLICT`. After a save, `game` and `basis`
-   * count as read at the saved version. A store kept by one process alone may ignore `basis`.
+   * count as read at the saved version. A store kept by one process alone may ignore `basis`. When there is no such
+   * game, for example because it was deleted since, the save writes nothing and is refused with `ENOENT`.
    */
   save(game: StoredGameRecord, basis?: StoredGameRecord): Promise<void>;
   /** Removes the game's metadata; nothing happens when there is none. */
