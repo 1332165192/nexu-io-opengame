@@ -1,5 +1,6 @@
 import { and, eq, inArray, lt } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
+import { asUpdate } from '../db/helpers.ts';
 import type { CloudTrackingHandle } from '../cloud-tracking.ts';
 import { workspaces } from '../db/schema/auth.ts';
 import { jobs } from '../db/schema/jobs.ts';
@@ -103,7 +104,7 @@ export async function reconcileLostCloudTasks(
   // 1. Reconcile orphaned in-flight turns -> turn_finished(outcome='lost')
   const lostTurns = await options.db
     .update(trackingTurnRuns)
-    .set({ status: 'lost', settledAt: now })
+    .set(asUpdate(trackingTurnRuns, { status: 'lost', settledAt: now }))
     .where(and(eq(trackingTurnRuns.status, 'running'), lt(trackingTurnRuns.heartbeatAt, turnCutoff)))
     .returning();
 
@@ -145,13 +146,13 @@ export async function reconcileLostCloudTasks(
   // 2. Reconcile orphaned media_generate jobs -> generation_finished(outcome='lost')
   const lostMediaJobs = await options.db
     .update(jobs)
-    .set({
+    .set(asUpdate(jobs, {
       state: 'failed',
       errorCode: 'RECONCILED_LOST',
       errorMessage: 'Media generation job timed out without terminal settlement',
       terminalAt: now,
       updatedAt: now,
-    })
+    }))
     .where(
       and(
         eq(jobs.kind, 'media_generate'),
@@ -216,13 +217,13 @@ export async function reconcileLostCloudTasks(
   // 3. Reconcile orphaned export_render jobs -> export_finished(outcome='lost')
   const lostExportJobs = await options.db
     .update(jobs)
-    .set({
+    .set(asUpdate(jobs, {
       state: 'failed',
       errorCode: 'RECONCILED_LOST',
       errorMessage: 'Export job timed out without terminal settlement',
       terminalAt: now,
       updatedAt: now,
-    })
+    }))
     .where(
       and(
         eq(jobs.kind, 'export_render'),

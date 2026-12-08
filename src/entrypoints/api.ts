@@ -2778,7 +2778,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       try {
         await db
           .insert(trackingTurnRuns)
-          .values({
+          .values(asInsert(trackingTurnRuns, {
             turnId: event.turnId,
             chatId: event.chatId,
             workId: event.workId ?? null,
@@ -2795,7 +2795,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
             status: 'running',
             startedAt: now,
             heartbeatAt: now,
-          })
+          }))
           .onConflictDoNothing({ target: trackingTurnRuns.turnId });
       } catch {
         // Best-effort turn run ledger persistence; never block turn execution.
@@ -2809,7 +2809,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       try {
         await db
           .insert(trackingTurnRuns)
-          .values({
+          .values(asInsert(trackingTurnRuns, {
             turnId: event.turnId,
             chatId: event.chatId,
             workId: event.workId ?? null,
@@ -2827,17 +2827,17 @@ export function createApiApp(deps: CreateApiAppDeps): {
             startedAt: startedAtFallback,
             heartbeatAt: now,
             settledAt: now,
-          })
+          }))
           .onConflictDoUpdate({
             target: trackingTurnRuns.turnId,
-            set: {
+            set: asUpdate(trackingTurnRuns, {
               status: 'settled',
               settledAt: now,
               ...(event.workId ? { workId: event.workId } : {}),
               ...(event.isWorkUsableBeforeTurn ? { isWorkUsableBeforeTurn: true } : {}),
               workType: event.workType,
               studio: event.studio,
-            },
+            }),
           });
       } catch {
         // Best-effort turn run ledger settlement; never block analytics emission.
@@ -2914,7 +2914,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       try {
         await db
           .insert(workFeedback)
-          .values({
+          .values(asInsert(workFeedback, {
             feedbackId: event.feedbackId,
             latestSubmissionId: event.submissionId,
             feedbackScene: event.feedbackScene,
@@ -2933,10 +2933,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
             workspaceId: actor.externalWorkspaceId,
             createdAt: now,
             updatedAt: now,
-          })
+          }))
           .onConflictDoUpdate({
             target: workFeedback.feedbackId,
-            set: {
+            set: asUpdate(workFeedback, {
               latestSubmissionId: event.submissionId,
               action: event.action,
               rating: event.rating ?? null,
@@ -2945,7 +2945,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
               hasNote: Boolean(noteText),
               note: noteText,
               updatedAt: now,
-            },
+            }),
           });
       } catch {
         // Best-effort PG persistence; analytics emission below still proceeds without free-text note.

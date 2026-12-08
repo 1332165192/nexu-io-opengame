@@ -1,5 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
+import { asInsert, asUpdate } from '../db/helpers.ts';
 import { trackingWorks, workUsableMilestones } from '../db/schema/tracking-v2.ts';
 import type {
   V2CreateMode,
@@ -80,7 +81,7 @@ export class WorkUsableMilestoneService {
 
     await this.db
       .insert(trackingWorks)
-      .values({
+      .values(asInsert(trackingWorks, {
         workId: input.workId,
         workType: input.workType,
         studio: input.studio,
@@ -91,7 +92,7 @@ export class WorkUsableMilestoneService {
         sourceWorkId: input.sourceWorkId ?? null,
         createdAt,
         updatedAt: createdAt,
-      })
+      }))
       .onConflictDoNothing({ target: trackingWorks.workId });
   }
 
@@ -103,7 +104,7 @@ export class WorkUsableMilestoneService {
     }
     await this.db
       .update(trackingWorks)
-      .set({ hasManualEdit: true, updatedAt: new Date() })
+      .set(asUpdate(trackingWorks, { hasManualEdit: true, updatedAt: new Date() }))
       .where(eq(trackingWorks.workId, workId));
   }
 
@@ -181,7 +182,7 @@ export class WorkUsableMilestoneService {
         ? Math.max(0, Math.round(now.getTime() - createdAt.getTime()))
         : 0;
 
-      await tx.insert(workUsableMilestones).values({
+      await tx.insert(workUsableMilestones).values(asInsert(workUsableMilestones, {
         workId: input.workId,
         workType: input.workType,
         usableSeq,
@@ -192,11 +193,11 @@ export class WorkUsableMilestoneService {
         turnId: input.turnId ?? null,
         sinceCreatedMs,
         createdAt: now,
-      });
+      }));
 
       await tx
         .insert(trackingWorks)
-        .values({
+        .values(asInsert(trackingWorks, {
           workId: input.workId,
           workType: input.workType,
           studio: input.workType === 'game' ? 'game' : input.workType === 'motion' ? 'motion' : 'none',
@@ -206,10 +207,10 @@ export class WorkUsableMilestoneService {
           hasManualEdit: Boolean(input.hasManualEdit),
           createdAt: createdAt ?? now,
           updatedAt: now,
-        })
+        }))
         .onConflictDoUpdate({
           target: trackingWorks.workId,
-          set: {
+          set: asUpdate(trackingWorks, {
             firstUsableAt: sql`COALESCE(${trackingWorks.firstUsableAt}, ${now})`,
             usableCount: sql`GREATEST(${trackingWorks.usableCount}, ${usableSeq})`,
             hasManualEdit:
@@ -217,7 +218,7 @@ export class WorkUsableMilestoneService {
                 ? true
                 : sql`${trackingWorks.hasManualEdit}`,
             updatedAt: now,
-          },
+          }),
         });
 
       return { inserted: true, usableSeq, sinceCreatedMs };
